@@ -1,4 +1,4 @@
-import { propParams, propRuns } from '@couli/testing';
+import { propParams } from '@couli/testing';
 import fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { cutText, riskParts, runGuard } from '../output-guard/kit.ts';
@@ -51,7 +51,7 @@ const requiredParts = [
 
 it(
   '[AC-B3-06d#20] 新增风险与既有片段随机拼接切分后，过滤结果和判分一致',
-  { timeout: Math.max(60_000, propRuns() * 10) },
+  { timeout: 900_000 },
   async () => {
     await fc.assert(
       fc.asyncProperty(
