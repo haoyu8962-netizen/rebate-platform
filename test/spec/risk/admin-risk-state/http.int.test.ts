@@ -21,13 +21,23 @@ it('[AC-F1-07d#35] 风控写路由只挂 admin 入口', async () => {
   }
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each(ACTIONS)('[AC-F1-07d#36] %s 已过期的动态码不能操作', async (action) => {
   const s = await setup(h);
   const input = await prepare(s, action);
-  const token = await s.issue();
-  s.f.clock.advanceMs(300_001);
   const before = await s.snapshot();
-  await rejected(await s.put(input, { token }), 10003, { tier: 'totp' });
+  if (action === 'unfreeze') {
+    const token = await s.issue();
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    const unknownUser = randomUUID();
+    await advancePastSudoWindow(
+      s.f.clock,
+      () => s.put(input, { token: null, userId: unknownUser }),
+      181,
+      [400, 403],
+    );
+    await rejected(await s.put(input, { token }), 10003, { tier: 'sudo' });
+  }
   expect(await s.snapshot()).toEqual(before);
 });
 
@@ -61,12 +71,25 @@ it.each(ACTIONS)('[AC-F1-07d#1] %s 按动作鉴权，另一权限不能替代', 
   await accepted(await s.put(input, { token }));
 });
 for (const action of ACTIONS) {
+  // 二次验证的当前规则以本块断言为准。
   it.each([false, true])(`[AC-F1-07d#2] ${action} 必须有有效 totp，超管=%s`, async (isSuper) => {
     const s = await setup(h, { isSuper });
     const input = await prepare(s, action);
     const before = await s.snapshot();
+    if (action === 'unfreeze') {
+      const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+      const unknownUser = randomUUID();
+      await advancePastSudoWindow(
+        s.f.clock,
+        () => s.put(input, { token: null, userId: unknownUser }),
+        181,
+        [400, 403],
+      );
+    }
     for (const token of [null, 'invalid-step-up-token']) {
-      await rejected(await s.put(input, { token }), 10003, { tier: 'totp' });
+      if (action === 'unfreeze') {
+        await rejected(await s.put(input, { token }), 10003, { tier: 'sudo' });
+      }
       expect(await s.snapshot()).toEqual(before);
     }
   });

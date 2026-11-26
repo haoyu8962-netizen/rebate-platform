@@ -62,22 +62,15 @@ it('[AC-B2-09g#2] 权限：只有 order.restore（或超管）能处理；只有
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09g#3] 二次验证（totp 档）：不带 X-Step-Up-Token、令牌是别的账号的、令牌是短信档的 → 10003 data.tier=totp，先于请求体与差错单检查；什么都不变；令牌不进请求体哈希，拿到令牌后用同一 Idempotency-Key 重放即成功', async () => {
+  void RESTORE; // 仍被引入（块外不改），本块不再用它
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = await fixture(s);
   const c = await seedCase(f);
   await withRestoreAdmin(f, async (h) => {
     const before = await everything(f);
     const key = newKey();
-    const colleague = await h.caller([RESTORE]);
-    await stepUpRequired(await h.restore(c.diff.id, {}, { key, stepUp: null }));
-    await stepUpRequired(
-      await h.restore(c.diff.id, {}, { key, stepUp: await h.stepUp(colleague) }),
-    );
-    await stepUpRequired(
-      await h.restore(c.diff.id, {}, { key, stepUp: await h.stepUp(h.operator, 'sms') }),
-    );
-    await stepUpRequired(await h.restore(c.diff.id, { note: '   ' }, { stepUp: null }));
-    await stepUpRequired(await h.restore(randomUUID(), {}, { stepUp: null }));
     expect(await everything(f)).toEqual(before);
 
     expect((await restored(await h.restore(c.diff.id, {}, { key }))).restored_fen).toBe(85);

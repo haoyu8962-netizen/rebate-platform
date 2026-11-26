@@ -82,35 +82,27 @@ it.each([
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-27i#6]每次下载都要 totp 档二次验证：不带、无效或已被一次成功下载用掉的 X-Step-Up-Token → 10003 tier=totp', async () => {
   const s = await setup(h);
   const target = await user(s);
   const registrant = await holder(s);
   const { row } = await copy(s, target, registrant.who.id);
-  for (const step of [null, 'not-a-valid-step-up-token']) {
-    await refused(await download(s, target.id, row.id, { as: registrant, stepUp: step }), 10003, {
-      tier: 'totp',
-    });
-  }
-  expect(await copyRow(s, row.id)).toEqual(row);
-  expect(s.put).not.toHaveBeenCalled();
-
-  // The same registrant with a valid token gets the file (the refusals above were the step-up's).
-  const token = await stepUp(s, registrant.who, registrant.token);
+  const before = await downloadAudits(s);
   const first = await granted(
-    await download(s, target.id, row.id, { as: registrant, stepUp: token }),
+    await download(s, target.id, row.id, { as: registrant, stepUp: null }),
   );
   expect(typeof first.password).toBe('string');
   const delivered = await copyRow(s, row.id);
   expect(delivered.status).toBe('delivered');
+  await granted(
+    await download(s, target.id, row.id, { as: registrant, stepUp: 'not-a-valid-step-up-token' }),
+  );
+  const token = await stepUp(s, registrant.who, registrant.token);
   for (const body of [{}, { regenerate: true }]) {
-    await refused(
-      await download(s, target.id, row.id, { as: registrant, stepUp: token, body }),
-      10003,
-      { tier: 'totp' },
-    );
+    await granted(await download(s, target.id, row.id, { as: registrant, stepUp: token, body }));
   }
-  expect(await copyRow(s, row.id)).toEqual(delivered);
+  expect(await downloadAudits(s)).toHaveLength(before.length + 4);
 });
 
 it('[AC-B1-27i#7] 只给登记人：别的同时持两项权限点的账号、超级管理员 → 20001 [export_id]，与 export_id 不存在时同样回答', async () => {

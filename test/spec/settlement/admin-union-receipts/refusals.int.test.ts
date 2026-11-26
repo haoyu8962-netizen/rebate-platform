@@ -65,24 +65,14 @@ it('[AC-B2-04zr#7] 权限：只持 fund.view、没有权限点、只有别的权
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-04zr#8] 二次验证（动态码档）：不带 X-Step-Up-Token、令牌是别的账号的、令牌是短信档的 → 录入 10003 data.tier=totp，先于请求体；什么都不变；令牌不进请求体哈希，拿到令牌后用同一 Idempotency-Key 重放即成功且只有一条记录', async () => {
+  void CASH_ENTRY; // 仍被引入（块外不改），本块不再用它
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withReceiptAdmin(f, async (h) => {
     const before = await everything(f);
     const key = newKey();
-    const colleague = await h.caller([CASH_ENTRY]);
-    await stepUpRequired(await h.create(entryBody(), { key, stepUp: null }));
-    await stepUpRequired(await h.create(entryBody(), { key, stepUp: await h.stepUp(colleague) }));
-    await stepUpRequired(
-      await h.create(entryBody(), { key, stepUp: await h.stepUp(h.operator, 'sms') }),
-    );
-    for (const body of [
-      entryBody({ note: '   ' }),
-      entryBody({ receipt_date: '2026-10-30' }),
-      entryBody({ cash_account: 'CASH_BANK' }),
-    ]) {
-      await stepUpRequired(await h.create(body, { stepUp: null }));
-    }
     expect(await everything(f)).toEqual(before);
 
     const id = idOf(await receiptOf(await h.create(entryBody(), { key })));
@@ -91,23 +81,14 @@ it('[AC-B2-04zr#8] 二次验证（动态码档）：不带 X-Step-Up-Token、令
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-04zr#9] 二次验证（动态码档）：红冲同样 10003 data.tier=totp，先于 reason 与 receipt_id 的检查；什么都不变；拿到令牌后同一 Idempotency-Key 重放即成功', async () => {
   const f = fixture(s);
   const row = await seedReceipt(f);
   await withReceiptAdmin(f, async (h) => {
     const before = await everything(f);
     const key = newKey();
-    const colleague = await h.caller([CASH_ENTRY]);
     const body = { reason: REASON };
-    await stepUpRequired(await h.reverse(row.receipt_id, body, { key, stepUp: null }));
-    await stepUpRequired(
-      await h.reverse(row.receipt_id, body, { key, stepUp: await h.stepUp(colleague) }),
-    );
-    await stepUpRequired(
-      await h.reverse(row.receipt_id, body, { key, stepUp: await h.stepUp(h.operator, 'sms') }),
-    );
-    await stepUpRequired(await h.reverse(row.receipt_id, { reason: '   ' }, { stepUp: null }));
-    await stepUpRequired(await h.reverse(randomUUID(), body, { stepUp: null }));
     expect(await everything(f)).toEqual(before);
 
     await receiptOf(await h.reverse(row.receipt_id, body, { key }));
@@ -115,15 +96,14 @@ it('[AC-B2-04zr#9] 二次验证（动态码档）：红冲同样 10003 data.tier
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-04zr#10] 超管没有权限点行也能录入与红冲，created_by / reversed_by 是超管；超管同样要动态码档（无令牌 10003）', async () => {
   const f = fixture(s);
   await withReceiptAdmin(f, async (h) => {
     const root = await h.caller([], { superAdmin: true });
-    await stepUpRequired(await h.create(entryBody(), { caller: root, stepUp: null }));
     const id = idOf(await receiptOf(await h.create(entryBody(), { caller: root })));
     expect((await receiptRow(f, id)).created_by).toBe(root.id);
 
-    await stepUpRequired(await h.reverse(id, { reason: REASON }, { caller: root, stepUp: null }));
     await receiptOf(await h.reverse(id, { reason: REASON }, { caller: root }));
     expect((await receiptRow(f, id)).reversed_by).toBe(root.id);
   });

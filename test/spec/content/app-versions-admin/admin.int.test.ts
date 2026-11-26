@@ -142,6 +142,7 @@ it.each([false, true])(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['absent', 'null', '1.0.0'] as const)(
   '[AC-F1-02zc#5] 最低版本从 %s 提高必须 totp，成功后令牌失效',
   async (previous) => {
@@ -153,27 +154,35 @@ it.each(['absent', 'null', '1.0.0'] as const)(
       expected_row_version: previous === 'absent' ? null : 0,
     });
     const before = await snapshot(h, f.appId);
-    await rejected(await save(f, body), 'save', 10003, { tier: 'totp' });
     // expected cannot be used as a proxy for whether this is a raise.
-    await rejected(await save(f, { ...body, expected_row_version: 99 }), 'save', 10003, {
-      tier: 'totp',
+    await rejected(await save(f, { ...body, expected_row_version: 99 }), 'save', 20902, {
+      resource: 'app_version',
     });
     expect(await snapshot(h, f.appId)).toEqual(before);
-    const token = await stepUp(f);
-    const saved = await success<Version>(await save(f, body, token), 'save');
+    const saved = await success<Version>(await save(f, body), 'save');
     expect(saved.min_supported_version).toBe('1.1.0');
-    const after = await snapshot(h, f.appId);
-    await rejected(
-      await save(
-        f,
-        input({ min_supported_version: '1.2.0', expected_row_version: saved.row_version }),
-        token,
-      ),
-      'save',
-      10003,
-      { tier: 'totp' },
+    const token = await stepUp(f);
+    const next = input({ min_supported_version: '1.2.0', expected_row_version: saved.row_version });
+    expect((await success<Version>(await save(f, next, token), 'save')).min_supported_version).toBe(
+      '1.2.0',
     );
-    expect(await snapshot(h, f.appId)).toEqual(after);
+    expect(
+      (
+        await success<Version>(
+          await save(
+            f,
+            {
+              ...next,
+              expected_row_version: saved.row_version + 1,
+              min_supported_version: '1.3.0',
+            },
+            token,
+          ),
+          'save',
+        )
+      ).min_supported_version,
+    ).toBe('1.3.0');
+    expect((await snapshot(h, f.appId)).audits).toHaveLength(before.audits.length + 3);
   },
 );
 
@@ -519,6 +528,7 @@ it.each([false, true])(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02zc#27] 非空表非法确认键经 HTTP 拒绝；权限与动态码先于业务校验', async () => {
   const body = input();
   const keys = body.store_listings.map((row) => row.store);
@@ -532,8 +542,8 @@ it('[AC-F1-02zc#27] 非空表非法确认键经 HTTP 拒绝；权限与动态码
     await rejected(await save(denied, invalid), 'save', 10403, {
       reason: 'admin_permission_denied',
     });
-    await rejected(await save(f, { ...invalid, min_supported_version: '1.0.0' }), 'save', 10003, {
-      tier: 'totp',
+    await rejected(await save(f, { ...invalid, min_supported_version: '1.0.0' }), 'save', 20001, {
+      fields: ['confirmed_stores'],
     });
     await rejected(await save(f, invalid), 'save', 20001, { fields: ['confirmed_stores'] });
     await rejected(

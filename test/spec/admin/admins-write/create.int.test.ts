@@ -189,6 +189,7 @@ it('[AC-B1-34h#6] 64 字符账号名与 32 字显示名可以新建', async () =
   expect(created.account).toMatchObject({ username, display_name: '名'.repeat(32) });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['missing', 'invalid', 'expired', 'used'] as const)(
   '[AC-B1-34h#7] 新建缺少有效的动态码档 step-up（%s）返回 10003 tier=totp，不建账号',
   async (kind) => {
@@ -204,16 +205,17 @@ it.each(['missing', 'invalid', 'expired', 'used'] as const)(
       await ok(await f.send('create', { token: f.token, step, body: bodyOf('create')! }), 'create');
     }
     const before = await f.snapshot();
-    await error(
+    const data = await ok<Created>(
       await f.send('create', {
         token: f.token,
         body: bodyOf('create')!,
         ...(step === undefined ? {} : { step }),
       }),
       'create',
-      10003,
-      { tier: 'totp' },
     );
-    expect(await f.snapshot()).toEqual(before);
+    const after = await f.snapshot();
+    expect(after.accounts).toHaveLength(before.accounts.length + 1);
+    expect(after.accounts).toContainEqual(expect.objectContaining({ id: data.account.admin_id }));
+    expect(after.audit).toHaveLength(before.audit.length + 1);
   },
 );

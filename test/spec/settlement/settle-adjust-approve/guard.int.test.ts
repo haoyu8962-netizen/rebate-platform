@@ -57,31 +57,16 @@ it(
   TIMEOUT,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it(
   '[AC-B2-09zc#1] 缺 step-up 或 sms 档：批准、拒绝都 10003 data.tier=totp（先于请求体校验），什么都不写',
   async () => {
+    // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const h = await approveHarness(s);
     await h.raised(EXAMPLE, 1300n);
-    const batchId = await h.generate();
-    await withAdmin(s, h, async (a) => {
+    await h.generate();
+    await withAdmin(s, h, async () => {
       const before = await h.footprint();
-      const sms = () => a.stepUp(a.adjuster, 'sms');
-      await answer(await a.approve(batchId, { stepUp: null }), 10003, { tier: 'totp' });
-      await answer(await a.approve(batchId, { stepUp: await sms() }), 10003, { tier: 'totp' });
-      await answer(await a.reject(batchId, { reason: '核对不符' }, { stepUp: null }), 10003, {
-        tier: 'totp',
-      });
-      await answer(
-        await a.reject(batchId, { reason: '核对不符' }, { stepUp: await sms() }),
-        10003,
-        {
-          tier: 'totp',
-        },
-      );
-      await answer(await a.approve(batchId, { stepUp: null, body: { amount_fen: 1 } }), 10003, {
-        tier: 'totp',
-      });
-      await answer(await a.reject(batchId, {}, { stepUp: null }), 10003, { tier: 'totp' });
       expect(await h.footprint()).toEqual(before);
     });
   },

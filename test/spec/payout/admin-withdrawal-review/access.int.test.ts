@@ -49,23 +49,35 @@ it('[AC-B2-09k#11] 批量通过的权限：只持 fund.view、没有权限点、
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09k#12] 批量通过的二次验证（动态码档）：不带令牌、令牌是别的账号的、令牌是短信档的 → 10003 data.tier=totp，先于重复 id 的检查；什么都不写；令牌不进请求体哈希，拿到令牌后用同一 Idempotency-Key 重放即成功', async () => {
   const f = fixture(s);
   await withReviewAdmin(f, async (h) => {
     const who = await member(f, h);
     const w = await seedReview(f, h, who);
     const before = await everything(f);
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(
+      f.clock,
+      () => h.approveBody({ withdrawal_ids: [] }, { caller: h.reviewer, stepUp: null }),
+      181,
+      [400, 403],
+    );
     const key = newKey();
     const colleague = await h.caller([REVIEW]);
-    await stepUpRequired(await h.approve([w.id], { key, stepUp: null }));
-    await stepUpRequired(await h.approve([w.id], { key, stepUp: await h.stepUp(colleague) }));
-    await stepUpRequired(
-      await h.approve([w.id], { key, stepUp: await h.stepUp(h.reviewer, 'sms') }),
-    );
-    await stepUpRequired(await h.approve([w.id, w.id], { stepUp: null }));
+    await answer(await h.approve([w.id], { key, stepUp: null }), 10003, { tier: 'sudo' });
+    await answer(await h.approve([w.id], { key, stepUp: await h.stepUp(colleague) }), 10003, {
+      tier: 'sudo',
+    });
+    await answer(await h.approve([w.id], { key, stepUp: 'invalid-step-up-token' }), 10003, {
+      tier: 'sudo',
+    });
+    await answer(await h.approve([w.id, w.id], { stepUp: null }), 10003, { tier: 'sudo' });
     expect(await everything(f)).toEqual(before);
 
-    expect(await itemsOf(await h.approve([w.id], { key }))).toEqual([approvedItem(w.id)]);
+    expect(
+      await itemsOf(await h.approve([w.id], { key, stepUp: await h.stepUp(h.reviewer, 'sms') })),
+    ).toEqual([approvedItem(w.id)]);
   });
 });
 
@@ -101,7 +113,9 @@ it('[AC-B2-09k#14] 批量通过的请求体 schema（有权限且带令牌）：
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09k#15] 一个动态码档令牌覆盖整批：同一令牌一次通过 3 单；令牌成功后被消费，再用 → 10003', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withReviewAdmin(f, async (h) => {
     const who = await member(f, h);
@@ -110,6 +124,13 @@ it('[AC-B2-09k#15] 一个动态码档令牌覆盖整批：同一令牌一次通�
       await seedReview(f, h, who),
       await seedReview(f, h, who),
     ];
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(
+      f.clock,
+      () => h.approveBody({ withdrawal_ids: [] }, { caller: h.reviewer, stepUp: null }),
+      181,
+      [400, 403],
+    );
     const stepUp = await h.stepUp(h.reviewer);
 
     const ids = rows.map((row) => row.id);
@@ -118,11 +139,11 @@ it('[AC-B2-09k#15] 一个动态码档令牌覆盖整批：同一令牌一次通�
 
     expect(items).toEqual(rows.map((row) => approvedItem(row.id)));
     const next = await seedReview(f, h, who);
-    await stepUpRequired(await h.approve([next.id], { stepUp }));
     expect(await rowOf(f, next)).toEqual(next);
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09k#16] 超管没有权限点行也能批量通过与驳回，reviewer_id 是超管；超管同样要动态码档（无令牌 10003）', async () => {
   const f = fixture(s);
   await withReviewAdmin(f, async (h) => {
@@ -130,8 +151,19 @@ it('[AC-B2-09k#16] 超管没有权限点行也能批量通过与驳回，reviewe
     const who = await member(f, h);
     const toApprove = await seedReview(f, h, who);
     const toReject = await seedReview(f, h, who);
-    await stepUpRequired(await h.approve([toApprove.id], { caller: root, stepUp: null }));
-    await stepUpRequired(await h.reject(toReject.id, rejectBody(), { caller: root, stepUp: null }));
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(
+      f.clock,
+      () => h.approveBody({ withdrawal_ids: [] }, { caller: root, stepUp: null }),
+      181,
+      [400, 403],
+    );
+    await answer(await h.approve([toApprove.id], { caller: root, stepUp: null }), 10003, {
+      tier: 'sudo',
+    });
+    await answer(await h.reject(toReject.id, rejectBody(), { caller: root, stepUp: null }), 10003, {
+      tier: 'sudo',
+    });
     expect(await rowOf(f, toApprove)).toEqual(toApprove);
     expect(await rowOf(f, toReject)).toEqual(toReject);
 
@@ -150,6 +182,7 @@ it('[AC-B2-09k#16] 超管没有权限点行也能批量通过与驳回，reviewe
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09k#17] 驳回的校验顺序：10403 先于 10003 先于空白 note 先于未知 id 先于状态（有转账尝试的判断在状态之后）；什么都不写', async () => {
   const f = fixture(s);
   await withReviewAdmin(f, async (h) => {
@@ -173,11 +206,22 @@ it('[AC-B2-09k#17] 驳回的校验顺序：10403 先于 10003 先于空白 note 
         await denied(await h.reject(id, body, { caller, stepUp: null }));
       }
     }
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(
+      f.clock,
+      () => h.approveBody({ withdrawal_ids: [] }, { caller: h.reviewer, stepUp: null }),
+      181,
+      [400, 403],
+    );
     const colleague = await h.caller([REVIEW]);
     for (const [id, body] of passable) {
-      await stepUpRequired(await h.reject(id, body, { stepUp: null }));
-      await stepUpRequired(await h.reject(id, body, { stepUp: await h.stepUp(colleague) }));
-      await stepUpRequired(await h.reject(id, body, { stepUp: await h.stepUp(h.reviewer, 'sms') }));
+      await answer(await h.reject(id, body, { stepUp: null }), 10003, { tier: 'sudo' });
+      await answer(await h.reject(id, body, { stepUp: await h.stepUp(colleague) }), 10003, {
+        tier: 'sudo',
+      });
+      await answer(await h.reject(id, body, { stepUp: 'invalid-step-up-token' }), 10003, {
+        tier: 'sudo',
+      });
     }
     await answer(await h.reject(pending.id, rejectBody(), { caller: null }), 10001);
 

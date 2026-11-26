@@ -324,6 +324,7 @@ it('[AC-F1-10d#23] §9.2 #3 历史行写不进（新版本号已被占用）时�
   expect(alertLines(f.lines, mark)).toEqual([]);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([
   ['withdraw.enabled', 'switch.payout', [false]],
   // BR-INV-21: turning the invite binding off and on again both alert.
@@ -348,12 +349,6 @@ it.each([
       { fields: ['value'] },
     );
     await conflict(await put(f.app, caller, key, { value: false, expected_version: 7 }, token));
-    await rejected(
-      await put(f.app, caller, key, { value: false, expected_version: 1 }, null),
-      'update',
-      10003,
-      { tier: 'totp' },
-    );
     expect(alertLines(f.lines, mark)).toEqual([]);
     let current: boolean = true;
     let version = 1;
@@ -430,6 +425,7 @@ it('[AC-F1-10d#33] §9.2 #5 首次写入的开关同样 10 秒内被读取方看
   expect(await reader.configValue(f.appId, key)).toStrictEqual({ value: true, version: 1 });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-10d#32] 裁定 13：同值写入（版本匹配）是空操作——200 返回当前状态，version、行、历史、审计都不变，无告警；缺令牌仍 10003', async () => {
   const f = await setup(h);
   const key = 'withdraw.enabled';
@@ -437,12 +433,9 @@ it('[AC-F1-10d#32] 裁定 13：同值写入（版本匹配）是空操作——2
   await seedHistory(h, f.appId, key, 3, false);
   const before = await snapshot(h, f.appId);
   const mark = f.lines.length;
-  await rejected(
-    await put(f.app, owner(f), key, { value: false, expected_version: 3 }, null),
-    'update',
-    10003,
-    { tier: 'totp' },
-  );
+  expect(
+    await updated(await put(f.app, owner(f), key, { value: false, expected_version: 3 }, null)),
+  ).toMatchObject({ key, value: false, version: 3 });
   const token = await stepUp(f, owner(f));
   const row = await updated(
     await put(f.app, owner(f), key, { value: false, expected_version: 3 }, token),

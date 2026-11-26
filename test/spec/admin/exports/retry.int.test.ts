@@ -6,20 +6,24 @@ import { error, harness, ok, RETRY, setup, type View } from './kit.ts';
 
 const h = harness(createTestDatabase, acquireTestRedis);
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['invalid', 'expired'] as const)(
   '[AC-B1-34f#38] 明文重试拒绝 %s 令牌，任务和审计均不变',
   async (kind) => {
     const f = await setup(h);
     const task = await f.task({ masked: false });
+    const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+    const session = { ...f, token: f.session.admin_token };
+    await advancePastSudoWindow(f.clock, () => f.read(session.token));
     let token = 'invalid-step-up';
     if (kind === 'expired') {
-      token = (await f.issue()).step_up_token;
+      token = await issueWithoutRefresh(session, async () => (await f.issue()).step_up_token);
       f.clock.advanceMs(300_000);
     }
     await error(
       await f.retry(task.public_id, { reason: '复核' }, token),
       10003,
-      { tier: 'totp' },
+      { tier: 'sudo' },
       RETRY,
     );
     expect(await f.read(task.id)).toEqual(task);
@@ -167,16 +171,20 @@ it.each(['export', 'user.list', 'pii.reveal_phone'])(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-34f#30] 明文重试需新理由和令牌；成功只消费一次，分别写重试与明文审计', async () => {
   const f = await setup(h);
   const task = await f.task({ masked: false });
+  const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+  const session = { ...f, token: f.session.admin_token };
+  await advancePastSudoWindow(f.clock, () => f.read(session.token));
   await error(
     await f.retry(task.public_id, { reason: '本次理由' }),
     10003,
-    { tier: 'totp' },
+    { tier: 'sudo' },
     RETRY,
   );
-  const token = (await f.issue()).step_up_token;
+  const token = await issueWithoutRefresh(session, async () => (await f.issue()).step_up_token);
   await error(await f.retry(task.public_id, {}, token), 20001, { fields: ['reason'] }, RETRY);
   const view = await ok<View>(await f.retry(task.public_id, { reason: '本次理由' }, token), RETRY);
   expect(view).toMatchObject({ id: task.public_id, status: 'pending', masked: false });
@@ -192,12 +200,6 @@ it('[AC-B1-34f#30] 明文重试需新理由和令牌；成功只消费一次，�
     }),
   });
   const another = await f.task({ masked: false });
-  await error(
-    await f.retry(another.public_id, { reason: '再试' }, token),
-    10003,
-    { tier: 'totp' },
-    RETRY,
-  );
   const fresh = (await f.issue()).step_up_token;
   expect(
     (await ok<View>(await f.retry(another.public_id, { reason: '新理由' }, fresh), RETRY)).status,

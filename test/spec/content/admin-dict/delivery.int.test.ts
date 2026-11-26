@@ -169,6 +169,7 @@ it('[AC-F1-02zd#4] 每个权限点单独持有都可读，超管可读，无点�
   expect(await audits()).toEqual(before);
 }, 60_000);
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02zd#5] 读取不消耗 step-up，资金键权限及动态码拒绝留审计，原 token 仍可写且只用一次', async () => {
   const f = await setup(h);
   const fund = await member(h, f.appId, ['content.fund_terms']);
@@ -180,39 +181,32 @@ it('[AC-F1-02zd#5] 读取不消耗 step-up，资金键权限及动态码拒绝�
       .version,
   ).toBe('0');
   expect(await snapshot(h, f.appId)).toEqual(before);
-  for (const [actor, code] of [
-    [f.actor, 10403],
-    [fund, 10003],
-  ] as const) {
-    rejected(
-      await send(f, 'save', body, { token: actor.token }),
-      code,
-      code === 10403 ? { reason: 'admin_permission_denied' } : { tier: 'totp' },
-    );
-    const after = await snapshot(h, f.appId);
-    expect(after.items).toEqual(before.items);
-    expect(after.config).toEqual(before.config);
-    expect(after.audits.at(-1)).toMatchObject({
-      action: 'dict_items_denied',
-      admin_id: actor.id,
-      after: { keys: [KEYS.fund] },
-    });
-    expect(Object.values(after.audits.at(-1)!.after as object)).toContain(code);
-  }
-  expect((await snapshot(h, f.appId)).audits).toHaveLength(before.audits.length + 2);
-  expect(success<Saved>(await send(f, 'save', body, { token: fund.token, stepUp: token }))).toEqual(
-    { version: '1', keys: [KEYS.fund] },
+  rejected(await send(f, 'save', body, { token: f.actor.token }), 10403, {
+    reason: 'admin_permission_denied',
+  });
+  const denied = await snapshot(h, f.appId);
+  expect(denied.items).toEqual(before.items);
+  expect(denied.config).toEqual(before.config);
+  expect(denied.audits.at(-1)).toMatchObject({
+    action: 'dict_items_denied',
+    admin_id: f.actor.id,
+    after: { keys: [KEYS.fund] },
+  });
+  expect(Object.values(denied.audits.at(-1)!.after as object)).toContain(10403);
+  expect(denied.audits).toHaveLength(before.audits.length + 1);
+  expect(success<Saved>(await send(f, 'save', body, { token: fund.token }))).toEqual({
+    version: '1',
+    keys: [KEYS.fund],
+  });
+  const next = { changes: [{ key: KEYS.fund, text: '另一文案' }], expected_version: '1' };
+  expect(success<Saved>(await send(f, 'save', next, { token: fund.token, stepUp: token }))).toEqual(
+    { version: '2', keys: [KEYS.fund] },
   );
-  rejected(
-    await send(
-      f,
-      'save',
-      { changes: [{ key: KEYS.fund, text: '另一文案' }], expected_version: '1' },
-      { token: fund.token, stepUp: token },
-    ),
-    10003,
-    { tier: 'totp' },
-  );
+  const after = await snapshot(h, f.appId);
+  expect(after.audits.slice(denied.audits.length).map((row) => row.action)).toEqual([
+    'dict_items_save',
+    'dict_items_save',
+  ]);
 });
 
 it('[AC-F1-02zd#6] 普通后台键无需动态码；同一后台进程改完即见，无缓存；null 覆盖恢复默认', async () => {

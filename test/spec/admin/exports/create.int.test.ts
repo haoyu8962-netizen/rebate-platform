@@ -14,8 +14,14 @@ const full = {
   reason: '核对封禁账号',
 };
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-34f#33] 明文创建拒绝短信档令牌，必须使用 pii 权限点的 totp 档', async () => {
   const f = await setup(h);
+  const { advancePastSudoWindow } = await import('../step-up-tiers/kit.ts');
+  await advancePastSudoWindow(f.clock, () => f.read(f.session.admin_token));
+  await error(await f.create(full), 10003, { tier: 'sudo' });
+  expect(await f.tasks()).toEqual([]);
+  expect(await f.audits()).toEqual([]);
   const surface = await adminSurface();
   const tokens = surface.createAdminStepUpTokens({
     clock: f.clock,
@@ -31,9 +37,8 @@ it('[AC-B1-34f#33] 明文创建拒绝短信档令牌，必须使用 pii 权限�
     sessionId: sessionId as string,
     tier: 'sms',
   });
-  await error(await f.create(full, token.step_up_token), 10003, { tier: 'totp' });
-  expect(await f.tasks()).toEqual([]);
-  expect(await f.audits()).toEqual([]);
+  const view = await ok<View>(await f.create(full, token.step_up_token));
+  expect(view.masked).toBe(false);
 });
 
 it('[AC-B1-34f#34] 明文创建的二次审计失败时不得留下任务和第一份审计', async () => {
@@ -170,9 +175,13 @@ it('[AC-B1-34f#6] audit_logs 只需 export，保留来源筛选、始终脱敏',
   expect((await f.tasks())[0]).toMatchObject({ filters, masked: true });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-34f#7] 明文创建用 pii.reveal_phone 守卫，202 消耗令牌并分别审计', async () => {
   const f = await setup(h);
-  const token = (await f.issue()).step_up_token;
+  const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+  const session = { ...f, token: f.session.admin_token };
+  await advancePastSudoWindow(f.clock, () => f.read(session.token));
+  const token = await issueWithoutRefresh(session, async () => (await f.issue()).step_up_token);
   const view = await ok<View>(await f.create(full, token));
   expect(view.masked).toBe(false);
   expect(f.guarded.mock.calls.map(([input]) => input.permission)).toContain('pii.reveal_phone');
@@ -190,22 +199,25 @@ it('[AC-B1-34f#7] 明文创建用 pii.reveal_phone 守卫，202 消耗令牌并�
   });
   expect(text(audits)).not.toContain(token);
   expect(text(f.lines)).not.toContain(token);
-  await error(await f.create(full, token), 10003, { tier: 'totp' });
   expect(await f.tasks()).toHaveLength(1);
   expect(await f.audits()).toHaveLength(2);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['missing', 'invalid', 'expired'] as const)(
   '[AC-B1-34f#8] 明文创建拒绝 %s 动态码令牌',
   async (kind) => {
     const f = await setup(h);
+    const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+    const session = { ...f, token: f.session.admin_token };
+    await advancePastSudoWindow(f.clock, () => f.read(session.token));
     let token: string | undefined;
     if (kind === 'invalid') token = 'invalid-step-up';
     if (kind === 'expired') {
-      token = (await f.issue()).step_up_token;
+      token = await issueWithoutRefresh(session, async () => (await f.issue()).step_up_token);
       f.clock.advanceMs(300_000);
     }
-    await error(await f.create(full, token), 10003, { tier: 'totp' });
+    await error(await f.create(full, token), 10003, { tier: 'sudo' });
     expect(await f.tasks()).toEqual([]);
     expect(await f.audits()).toEqual([]);
   },

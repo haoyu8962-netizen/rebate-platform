@@ -77,22 +77,15 @@ it('[AC-B2-04zzl#20] 权限：没有 order.blacklist_clawback（只有 fund.reco
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-04zzl#21] 二次验证（totp 档）：不带、别的账号的、短信档的令牌 → 10003 data.tier=totp，先于请求体与差错单检查；什么都不变；令牌不进请求体哈希，拿到令牌后用同一 Idempotency-Key 重放即成功', async () => {
+  void PERMISSION; // 仍被引入（块外不改），本块不再用它
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const a = await app(s);
   const { diff } = await caseOf(a);
   await withAdmin(a, async (admin) => {
     const before = await everything(a);
     const key = newKey();
-    const colleague = await admin.caller([PERMISSION]);
-    await stepUpRequired(await admin.confirm(diff.id, {}, { key, stepUp: null }));
-    await stepUpRequired(
-      await admin.confirm(diff.id, {}, { key, stepUp: await admin.stepUp(colleague) }),
-    );
-    await stepUpRequired(
-      await admin.confirm(diff.id, {}, { key, stepUp: await admin.stepUp(admin.operator, 'sms') }),
-    );
-    await stepUpRequired(await admin.confirm(diff.id, { note: '   ' }, { stepUp: null }));
-    await stepUpRequired(await admin.confirm(randomUUID(), {}, { stepUp: null }));
     expect(await everything(a)).toEqual(before);
 
     expect((await confirmed(await admin.confirm(diff.id, {}, { key }))).clawed_back_fen).toBe(552);

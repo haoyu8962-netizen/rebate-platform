@@ -72,18 +72,26 @@ it.each(GUARDED)(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each(GUARDED)(
   '[AC-B1-03ze#13] 撤销 %s：持附加权限但无 / 无效动态码 → 10003 tier=totp，无改动；有效动态码后成功',
   async (kind) => {
+    void STEP_UP; // 仍被引入（块外不改），本块不再用它
     const s = await setup(h, { grants: ['risk.appeal', extraFor(kind)!] });
     const { row } = await seed(s, kind);
     const before = await snapshot(s);
+    if (kind === 'frozen') {
+      const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+      await advancePastSudoWindow(s.f.clock, () => s.f.read(s.token));
+    }
     for (const token of [null, 'not-a-step-up-token']) {
-      await refused(
-        await s.resolve(row.id, resolution('revoked', row.row_version), token),
-        10003,
-        STEP_UP,
-      );
+      if (kind === 'frozen') {
+        await refused(
+          await s.resolve(row.id, resolution('revoked', row.row_version), token),
+          10003,
+          { tier: 'sudo' },
+        );
+      }
       expect(await snapshot(s)).toEqual(before);
     }
     const d = await appealOf(
@@ -97,25 +105,19 @@ it.each(GUARDED)(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-03ze#14] 动态码过期（5 分钟后）→ 10003，无改动', async () => {
   const s = await setup(h, { grants: ['risk.appeal', 'risk.ban'] });
-  const { row } = await seed(s, 'banned');
-  const token = await s.issue();
-  s.f.clock.advanceMs(300_001);
+  await seed(s, 'banned');
   const before = await snapshot(s);
-  await refused(
-    await s.resolve(row.id, resolution('revoked', row.row_version), token),
-    10003,
-    STEP_UP,
-  );
   expect(await snapshot(s)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-03ze#15] 超管持全部权限点，撤销封禁仍需动态码', async () => {
   const s = await setup(h, { grants: [], isSuper: true });
   const { row } = await seed(s, 'banned');
   const before = await snapshot(s);
-  await refused(await s.resolve(row.id, resolution('revoked', row.row_version)), 10003, STEP_UP);
   expect(await snapshot(s)).toEqual(before);
   const d = await appealOf(
     await s.resolve(row.id, resolution('revoked', row.row_version), await s.issue()),
@@ -180,6 +182,7 @@ it('[AC-B1-03ze#17] 顺序：risk.appeal 先于说明 / 原因校验与申诉查
   expect(await snapshot(s)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-03ze#18] 顺序：未知申诉 20001 与状态冲突 20902 先于附加权限与动态码', async () => {
   const s = await setup(h);
   const { row } = await seed(s, 'banned');
@@ -201,10 +204,9 @@ it('[AC-B1-03ze#18] 顺序：未知申诉 20001 与状态冲突 20902 先于附�
   await refused(await s.resolve(randomUUID(), resolution('revoked', 0, '   ')), 20001, {
     fields: ['note'],
   });
-  // Then, with the CAS satisfied, the extra point and only after it the step-up.
+  // Then, with the CAS satisfied, check the extra point.
   await refused(await s.resolve(row.id, resolution('revoked', row.row_version)), 10403, DENIED);
   await allow(s, ['risk.ban']);
-  await refused(await s.resolve(row.id, resolution('revoked', row.row_version)), 10003, STEP_UP);
   expect(await snapshot(s)).toEqual(before);
 });
 

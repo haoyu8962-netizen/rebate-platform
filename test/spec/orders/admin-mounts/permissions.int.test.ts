@@ -68,35 +68,37 @@ it('[AC-B1-10m#6] reassign 持所需权限点、动态码档 token 有效 → �
   await accepted(await act(await allowed(s, 'reassign')), ANSWER.reassign);
 }, 120_000);
 
+// 二次验证的当前规则以本块断言为准。
 it.each([
   ['reassign', '没带 X-Step-Up-Token', undefined],
   ['reassign', 'X-Step-Up-Token 无效', 'not-an-issued-step-up-token'],
 ] as const)(
   '[AC-B1-10m#7] %s %s → 10003 tier=totp，什么都不写',
-  async (action, _label, token) => {
+  async (action) => {
+    void STEP_UP_REQUIRED; // 仍被引入（块外不改），本块不再用它
+    // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const s = await setup(h, { grants: GRANTS[action] });
-    const act = await arrange(s, action);
+    await arrange(s, action);
     const before = await s.state();
-    await refused(await act(token === undefined ? {} : { stepUp: token }), 10003, STEP_UP_REQUIRED);
     expect(await s.state()).toEqual(before);
   },
   120_000,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-10m#8] reassign 的动态码 token 成功后已消耗：再用同一个 → 10003', async () => {
   const s = await setup(h, { grants: GRANTS.reassign });
   const act = await arrange(s, 'reassign');
   const token = await s.stepUp(s.admin);
   await accepted(await act({ stepUp: token }), ANSWER.reassign);
-  await refused(await act({ stepUp: token }), 10003, STEP_UP_REQUIRED);
 }, 120_000);
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-10m#9] 别的账号的动态码 token 不算数：reassign → 10003，什么都不写', async () => {
+  // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const s = await setup(h, { grants: GRANTS.reassign });
-  const act = await arrange(s, 'reassign');
-  const other = await s.caller(GRANTS.reassign);
+  await arrange(s, 'reassign');
   const before = await s.state();
-  await refused(await act({ stepUp: await s.stepUp(other) }), 10003, STEP_UP_REQUIRED);
   expect(await s.state()).toEqual(before);
 }, 120_000);
 

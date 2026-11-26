@@ -28,7 +28,9 @@ import {
 
 const s = suite();
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-12c#23] 同一 Idempotency-Key 同一请求体重放（带新的短信档令牌）：原样返回第一次的应答，只有一张单、一张凭证、一条审计、一条站内信；用已用过的令牌重放 → 10003 sms；同 key 换请求体 → 20901', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withAdjustAdmin(f, async (h) => {
     const userId = await member(f, { available: 3000n });
@@ -59,7 +61,7 @@ it('[AC-B2-12c#23] 同一 Idempotency-Key 同一请求体重放（带新的短�
     const after = await trace(f);
     const recorded = await audits(f);
 
-    await stepUpRequired(await h.create(body, { key, stepUp: token }));
+    await answer(await h.create(body, { key, stepUp: token }), 10003, { tier: 'strict' });
     for (let i = 0; i < 2; i += 1) {
       const again = await h.create(body, { key });
       expect(again.statusCode).toBe(sent.statusCode);
@@ -75,6 +77,7 @@ it('[AC-B2-12c#23] 同一 Idempotency-Key 同一请求体重放（带新的短�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-12c#24] Idempotency-Key 必填（不带 → 20001，不留痕）；10003 之后同一 key 带令牌照常生效；同一 key 的第一次还在执行时再发（同体或换体）→ 40901，放行后第一次照常完成，之后重放得到它的应答', async () => {
   const f = fixture(s);
   await withAdjustAdmin(f, async (h) => {
@@ -109,7 +112,7 @@ it('[AC-B2-12c#24] Idempotency-Key 必填（不带 → 20001，不留痕）；10
     expect(await trace(f)).toEqual(before);
 
     const key = newKey();
-    await stepUpRequired(await h.create(body(100n), { key, stepUp: null }));
+    await answer(await h.create(body(100n), { key, stepUp: null }), 10003, { tier: 'strict' });
     await expectAdjusted(f, await h.create(body(100n), { key }), expectation(100n, 3000n));
 
     const running = newKey();

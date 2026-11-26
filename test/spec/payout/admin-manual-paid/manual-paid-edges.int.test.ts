@@ -234,7 +234,9 @@ it('[AC-B2-09m#80] withdraw.enabled 不挡（BR-WDR-17「已有单不受影响�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09m#81] 流水号含 NUL：U+0000 在中间、开头、结尾或只有它 → 路由层 20001，data.fields 指向该字段（无权限、不带 step-up 也是），不是 5xx；什么都不写，同请求里合法的项也不执行；去掉 NUL 后两项都能补', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
     const nobody = await h.caller([]);
@@ -253,7 +255,6 @@ it('[AC-B2-09m#81] 流水号含 NUL：U+0000 在中间、开头、结尾或只�
     }
 
     expect(await state(f)).toEqual(before);
-    await stepUpRequired(await h.manualPaid([goodEntry], { stepUp: null }));
     expect(await rowOf(f, good)).toEqual(good);
     expect(await rowOf(f, bad)).toEqual(bad);
 

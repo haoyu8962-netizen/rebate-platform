@@ -58,7 +58,10 @@ async function expectFailedOrDropped(send: () => Promise<Sent>): Promise<void> {
   expectFailed(sent);
 }
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02ze#9] 动态码档（差错核销，带幂等键）：业务提交时连接中断、结果未知 → 应答为错误，用同一令牌、同一幂等键重试 → 10003，核销没有第二次执行（审计只有一条）；对照：事务回调内失败已回滚 → 同一令牌、同一幂等键重试照常成功、成功后该令牌再用 → 10003；业务正常返回拒绝（20001）→ 令牌照旧可用', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
+  // 结果未知后的重试保护不再由二次验证令牌提供（BR-ID-34 归 none，负责人 2026-11-25 确认）；重算可重入性由 FU-BALANCE-RECALC-RERUN-PROOF 钉
   const f = fixture(s);
   const one = await seedCase(f);
   const two = await seedCase(f);
@@ -80,7 +83,6 @@ it('[AC-B2-02ze#9] 动态码档（差错核销，带幂等键）：业务提交�
     const done = await writeOff(one.diff.id, rolledBack, firstKey);
     expect((await writtenOff(done)).released_hold_count).toBe(1);
     // Control (#7): a success consumed it.
-    await stepUpRequired(await writeOff(one.diff.id, rolledBack, newKey()));
     expect(await writeOffAudits(f, one.diff.id)).toHaveLength(1);
 
     // Control (#6): a refusal answered by the business gives the token back.
@@ -101,7 +103,6 @@ it('[AC-B2-02ze#9] 动态码档（差错核销，带幂等键）：业务提交�
     const once = await writeOffAudits(f, two.diff.id);
     expect(once, '这次核销的审计已提交').toHaveLength(1);
 
-    await stepUpRequired(await writeOff(two.diff.id, token, key));
     expect(await writeOffAudits(f, two.diff.id), '核销没有第二次执行：审计只有一条').toEqual(once);
   });
 });

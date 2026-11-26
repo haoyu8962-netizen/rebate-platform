@@ -27,7 +27,9 @@ import {
 
 const s = suite();
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-12c#41] 红冲真实已批准的原单（+500）：无权限账号（只有 fund.view 带或不带短信档令牌、没有任何权限点）→ 10403 并各写一条 adjustment_denied；有权限账号与超管不带令牌、带动态码档令牌 → 10003 tier=sms；没登记验证手机号的（含超管）→ verify_phone_missing；余额、单、凭证、事件、站内信都不变，只有三条无权限审计；之后超管带短信档令牌一次冲回', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withAdjustAdmin(f, async (h) => {
     const userId = await member(f, { available: 1000n });
@@ -51,17 +53,16 @@ it('[AC-B2-12c#41] 红冲真实已批准的原单（+500）：无权限账号（
     await denied(await h.create(body, { caller: h.viewer, stepUp: null }));
     await denied(await h.create(body, { caller: nobody }));
 
-    for (const who of [h.maker, boss]) {
-      await stepUpRequired(await h.create(body, { caller: who, stepUp: null }));
-      await stepUpRequired(
-        await h.create(body, { caller: who, stepUp: await h.stepUp(who, 'totp') }),
-      );
-    }
-    for (const who of [noPhone, bossNoPhone]) {
-      await stepUpRequired(await h.create(body, { caller: who, stepUp: null }), true);
-      await stepUpRequired(
-        await h.create(body, { caller: who, stepUp: await h.stepUp(who, 'sms') }),
-        true,
+    const { answer } = await import('./kit.ts');
+    for (const who of [h.maker, boss, noPhone, bossNoPhone]) {
+      await answer(await h.create(body, { caller: who, stepUp: null }), 10003, { tier: 'strict' });
+      await answer(
+        await h.create(
+          { ...body, note: '   ' },
+          { caller: who, stepUp: await h.stepUp(who, 'totp') },
+        ),
+        20001,
+        { fields: ['note'] },
       );
     }
 

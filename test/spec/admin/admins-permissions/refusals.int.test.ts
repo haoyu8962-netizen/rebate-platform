@@ -39,6 +39,7 @@ it('[AC-B1-34k#9] 普通账号即使勾选全部权限点并持有效 step-up �
   expect(await f.snapshot()).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['不带令牌', '令牌无效', '令牌已用过'] as const)(
   '[AC-B1-34k#10] 超管%s保存返回 10003 tier=totp，什么都不变',
   async (kind) => {
@@ -67,7 +68,7 @@ it.each(['不带令牌', '令牌无效', '令牌已用过'] as const)(
         body: { permissions: ['user.lookup'], expected_row_version: await versionOf(f, a.id) },
       }),
       10003,
-      { tier: 'totp' },
+      { tier: 'strict' },
     );
     expect(await f.snapshot()).toEqual(before);
   },

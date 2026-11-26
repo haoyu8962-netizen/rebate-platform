@@ -15,12 +15,15 @@ function catalog(): AdminPermissionDefinition[] {
   return entries;
 }
 
-it('[AC-F1-06l#1] 权限清单逐项符合裁定，键与枚举恰好一致且不重复', () => {
+it('[AC-F1-06l#1] 权限清单逐项符合裁定，键与枚举恰好一致且不重复', async () => {
   const entries = catalog();
+  const { expectedDisplayTier } = await import('../step-up-tiers/catalog.ts');
   expect(entries.map((entry) => entry.key).sort()).toEqual(enumKeys().sort());
   expect(new Set(entries.map((entry) => entry.key)).size).toBe(entries.length);
   expect([...entries].sort((a, b) => a.key.localeCompare(b.key))).toEqual(
-    expectedCatalog().sort((a, b) => a.key.localeCompare(b.key)),
+    expectedCatalog()
+      .map(({ key }) => ({ key, step_up_tier: expectedDisplayTier(key), operations: [] }))
+      .sort((a, b) => a.key.localeCompare(b.key)),
   );
 });
 

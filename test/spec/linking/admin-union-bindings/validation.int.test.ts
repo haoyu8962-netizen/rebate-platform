@@ -47,6 +47,7 @@ it.each(ACTIONS)('[AC-F1-07c#6] %s 精确权限点，另一权限不能替代', 
 });
 
 for (const action of ACTIONS) {
+  // 二次验证的当前规则以本块断言为准。
   it.each([false, true])(
     `[AC-F1-07c#7] ${action} 缺失或无效动态码均拒绝，超管=%s`,
     async (isSuper) => {
@@ -56,16 +57,21 @@ for (const action of ACTIONS) {
         action === 'enable' ? { status: 'blocked', blocked_reason: 'admin_disable' } : {},
       );
       const before = await snapshot(s);
-      for (const token of [null, 'invalid-step-up-token']) {
-        await rejected(
-          await s.post(
-            action,
-            { reason: REASON, expected_row_version: row.row_version },
-            { token },
-          ),
-          10003,
-          { tier: 'totp' },
+      const input = { reason: REASON, expected_row_version: row.row_version };
+      if (action === 'reset') {
+        const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+        const unknownUser = randomUUID();
+        await advancePastSudoWindow(
+          s.f.clock,
+          () => s.post(action, input, { token: null, userId: unknownUser }),
+          181,
+          [400, 403],
         );
+      }
+      for (const token of [null, 'invalid-step-up-token']) {
+        if (action === 'reset') {
+          await rejected(await s.post(action, input, { token }), 10003, { tier: 'sudo' });
+        }
         expect(await snapshot(s)).toEqual(before);
       }
     },

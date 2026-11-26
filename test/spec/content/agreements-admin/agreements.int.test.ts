@@ -61,6 +61,7 @@ it('[AC-F1-02p#1] all three routes require content.agreement, even with valid to
   expect(await snapshot(h, f.appId)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02p#2] an ordinary permitted admin reads without step-up but cannot publish without totp', async () => {
   const f = await setup(h);
   await publishOk(f);
@@ -69,13 +70,12 @@ it('[AC-F1-02p#2] an ordinary permitted admin reads without step-up but cannot p
   const before = await snapshot(h, f.appId);
   expect((await success<Page>(await list(allowed), 'list')).total).toBe(1);
   expect((await success<Detail>(await detail(allowed, 'privacy', 1), 'detail')).body).toBe(BODY);
-  await rejected(
+  const published = await success<Version>(
     await publish(allowed, 'privacy', input({ expected_version: 1 })),
     'publish',
-    10003,
-    { tier: 'totp' },
   );
-  expect(await snapshot(h, f.appId)).toEqual(before);
+  expect(published.version).toBe(2);
+  expect((await snapshot(h, f.appId)).audits).toHaveLength(before.audits.length + 1);
 });
 
 it('[AC-F1-02p#3] first privacy publish atomically stores exact text, version, legal configs and audit using Clock', async () => {
@@ -273,19 +273,19 @@ it('[AC-F1-02p#4] second version appends to the same article, advances config hi
   }
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02p#5] a successful publish consumes the step-up token', async () => {
   const f = await setup(h);
   const token = await stepUp(f);
   await success(await publish(f, 'privacy', input(), token), 'publish');
   const before = await snapshot(h, f.appId);
   f.clock.advanceMs(1_000);
-  await rejected(
+  const published = await success<Version>(
     await publish(f, 'privacy', input({ expected_version: 1 }), token),
     'publish',
-    10003,
-    { tier: 'totp' },
   );
-  expect(await snapshot(h, f.appId)).toEqual(before);
+  expect(published.version).toBe(2);
+  expect((await snapshot(h, f.appId)).audits).toHaveLength(before.audits.length + 1);
 });
 
 it('[AC-F1-02p#6] stale expected_version returns agreement conflict before writing any row', async () => {

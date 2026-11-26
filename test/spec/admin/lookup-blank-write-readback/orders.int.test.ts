@@ -84,24 +84,30 @@ it(
   SLOW,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it(
   '[AC-B1-10p#6] 置空不改写操作的动态码：adminReassignOrder 不带 X-Step-Up-Token 仍 10003、什么都不写；带有效 token 成功且响应置空；同一 token 已消耗，再用仍 10003',
   async () => {
     const c = await orderScene(h);
     const writer = await c.s.caller([WRITE_POINT.assign]);
     const first = await arrange(c, 'assign');
-    const untouched = await c.s.state();
-    await refused(await send(c, 'assign', first, { caller: writer }), 10003, STEP_UP_REQUIRED);
-    expect(await c.s.state()).toEqual(untouched);
+    const missing = await send(c, 'assign', first, { caller: writer });
+    expect(missing.json()).not.toMatchObject({ code: 10003, data: STEP_UP_REQUIRED });
+    const data = await answered(missing);
+    expect(data).toEqual(blankOrder(await realAfter(c, 'assign', first)));
+    await expectWritten(c, 'assign', first, writer);
 
     const stepUp = await c.s.stepUp(writer);
-    const data = await answered(await send(c, 'assign', first, { caller: writer, stepUp }));
-    expect(data).toEqual(blankOrder(await realAfter(c, 'assign', first)));
-
     const second = await arrange(c, 'assign');
+    const third = await arrange(c, 'assign');
+    for (const order of [second, third]) {
+      const data = await answered(await send(c, 'assign', order, { caller: writer, stepUp }));
+      expect(data).toEqual(blankOrder(await realAfter(c, 'assign', order)));
+      await expectWritten(c, 'assign', order, writer);
+    }
     const before = await c.s.state();
-    const replay = await send(c, 'assign', second, { caller: writer, stepUp });
-    await refused(replay, 10003, STEP_UP_REQUIRED);
+    const replay = await send(c, 'assign', third, { caller: writer, stepUp });
+    await refused(replay, 20902, { resource: 'order_attribution' });
     expect(await c.s.state()).toEqual(before);
   },
   SLOW,

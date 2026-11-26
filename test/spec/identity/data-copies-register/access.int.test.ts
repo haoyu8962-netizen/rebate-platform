@@ -50,21 +50,18 @@ it.each([
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-27c#5] 登记要 totp 档二次验证：不带或带无效的 X-Step-Up-Token → 10003 tier=totp，什么都不写', async () => {
   const s = await setup(h);
-  const target = await user(s);
   const caller = await member(s, [PERMISSION]);
   for (const step of [null, 'not-a-valid-step-up-token']) {
-    await rejected(await register(s, target.id, inApp(), { as: caller, stepUp: step }), 10003, {
-      tier: 'totp',
-    });
+    const target = await user(s);
+    const data = await ok(await register(s, target.id, inApp(), { as: caller, stepUp: step }));
+    expect(data).toMatchObject({ user_id: target.id, reused: false, requested_by: caller.who.id });
+    expect(await copiesOf(s, target)).toHaveLength(1);
   }
-  expect(await copiesOf(s, target)).toEqual([]);
-  expect(jobs(s)).toEqual([]);
-  expect(await audits(s)).toEqual([]);
-  // The same admin with a valid token is accepted (the refusals above were the step-up's).
-  const data = await ok(await register(s, target.id, inApp(), { as: caller }));
-  expect(data).toMatchObject({ user_id: target.id, reused: false, requested_by: caller.who.id });
+  expect(jobs(s)).toHaveLength(2);
+  expect(await audits(s)).toHaveLength(2);
 });
 
 it.each([

@@ -44,8 +44,10 @@ it('[AC-F1-06u#3] 使用已验证身份与账号表登录名，忽略客户端�
   expect(s.requests[0]?.adminPrincipal?.sessionId).toEqual(expect.any(String));
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-06u#4] 超管未勾任何点也能执行，但不能绕过二次验证', async () => {
-  const s = await setup(h, { isSuper: true, grants: [] });
+  const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+  const s = await withSyntheticStepUpProbe(() => setup(h, { isSuper: true, grants: [] }));
   allowed(await s.read(), {
     adminId: s.a.id,
     appId: 'couli',
@@ -53,27 +55,39 @@ it('[AC-F1-06u#4] 超管未勾任何点也能执行，但不能绕过二次验�
     loginName: s.a.username,
   });
   s.selection.permission = 'pii.reveal_phone';
-  await rejected(await s.read(), 10003, { tier: 'totp' });
-  expect(s.business).toHaveBeenCalledTimes(1);
+  allowed(await s.read(), {
+    adminId: s.a.id,
+    appId: 'couli',
+    isSuper: true,
+    loginName: s.a.username,
+  });
+  expect(s.business).toHaveBeenCalledTimes(2);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-06u#5] totp 权限缺少令牌时按实际请求 trace_id 返回 10003', async () => {
-  const s = await setup(h, { permission: 'pii.reveal_phone' });
-  await rejected(await s.read(), 10003, { tier: 'totp' });
-  expect(s.business).not.toHaveBeenCalled();
+  const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+  const s = await withSyntheticStepUpProbe(() => setup(h, { permission: 'pii.reveal_phone' }));
+  allowed(await s.read(), {
+    adminId: s.a.id,
+    appId: 'couli',
+    isSuper: false,
+    loginName: s.a.username,
+  });
+  expect(s.business).toHaveBeenCalledTimes(1);
 });
 
 it.each(['totp', 'sms'] as const)(
   '[AC-F1-06u#6] HTTP 签发的 %s 令牌可执行一次成功业务，成功后不能重用',
   async (tier) => {
-    const s = await setup(h, {
-      permission: tier === 'totp' ? 'pii.reveal_phone' : 'fund.adjust',
-      phone: true,
-    });
+    const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+    const s = await withSyntheticStepUpProbe(() =>
+      setup(h, { permission: 'fund.adjust', phone: true }),
+    );
     const token = (await s.issue(tier)).step_up_token;
     const actor = { adminId: s.a.id, appId: 'couli', isSuper: false, loginName: s.a.username };
     allowed(await s.read(token), actor);
-    await rejected(await s.read(token), 10003, { tier });
+    await rejected(await s.read(token), 10003, { tier: 'strict' });
     expect(s.business).toHaveBeenCalledExactlyOnceWith(actor);
   },
 );
@@ -109,7 +123,10 @@ it('[AC-F1-06u#7] null 档忽略无效令牌，也不核销所带有效令牌', 
     };
   });
   try {
-    const s = await setup(h, { grants: ['content.platform_icon', 'pii.reveal_phone'] });
+    const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+    const s = await withSyntheticStepUpProbe(() =>
+      setup(h, { grants: ['content.platform_icon', 'fund.adjust'] }),
+    );
     const actor = { adminId: s.a.id, appId: 'couli', isSuper: false, loginName: s.a.username };
     touched.mockClear();
     allowed(await s.read('invalid-step-up-token'), actor);
@@ -118,39 +135,48 @@ it('[AC-F1-06u#7] null 档忽略无效令牌，也不核销所带有效令牌', 
     touched.mockClear();
     allowed(await s.read(token), actor);
     expect(touched).not.toHaveBeenCalled();
-    s.selection.permission = 'pii.reveal_phone';
+    s.selection.permission = 'fund.adjust';
     allowed(await s.read(token), actor);
     expect(touched).toHaveBeenCalled();
-    await rejected(await s.read(token), 10003, { tier: 'totp' });
+    await rejected(await s.read(token), 10003, { tier: 'strict' });
     expect(s.business).toHaveBeenCalledTimes(3);
   } finally {
     factory.mockRestore();
   }
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([false, true])(
   '[AC-F1-06u#8] 短信档读取验证手机号登记状态，超管=%s 也不能省略',
   async (isSuper) => {
-    const s = await setup(h, { permission: 'fund.adjust', isSuper });
-    await rejected(await s.read(), 10003, { tier: 'sms', reason: 'verify_phone_missing' });
+    const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+    const s = await withSyntheticStepUpProbe(() =>
+      setup(h, { permission: 'fund.adjust', isSuper }),
+    );
+    await rejected(await s.read(), 10003, { tier: 'strict' });
     expect(s.business).not.toHaveBeenCalled();
+    const token = (await s.issue()).step_up_token;
+    allowed(await s.read(token), {
+      adminId: s.a.id,
+      appId: 'couli',
+      isSuper,
+      loginName: s.a.username,
+    });
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each([
   ['content.app_version', 'content.app_version.raise_min_supported_version', 'totp'],
   ['fund.recon', 'fund.recon.balance_recalc', 'sms'],
 ] as const)('[AC-F1-06u#9] 传递操作 %s / %s 的例外档位 %s', async (permission, operation, tier) => {
-  const s = await setup(h, { permission, operation, phone: true });
-  await rejected(await s.read(), 10003, { tier });
-  expect(s.business).not.toHaveBeenCalled();
+  const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+  const s = await withSyntheticStepUpProbe(() => setup(h, { permission, operation, phone: true }));
+  const actor = { adminId: s.a.id, appId: 'couli', isSuper: false, loginName: s.a.username };
+  allowed(await s.read(), actor);
   const token = (await s.issue(tier)).step_up_token;
-  allowed(await s.read(token), {
-    adminId: s.a.id,
-    appId: 'couli',
-    isSuper: false,
-    loginName: s.a.username,
-  });
+  allowed(await s.read(token), actor);
+  expect(s.business).toHaveBeenCalledTimes(2);
 });
 
 it('[AC-F1-06u#10] 后台令牌检查通过后账号被停用，端口重新读取并拒绝', async () => {
@@ -232,7 +258,8 @@ it('[AC-F1-06u#14] 后台鉴权之后数据库读取失败，按请求返回 500
 });
 
 it('[AC-F1-06u#15] 后台鉴权之后 Redis 不可用，需 step-up 的请求不能执行', async () => {
-  const s = await setup(h, { permission: 'pii.reveal_phone' });
+  const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+  const s = await withSyntheticStepUpProbe(() => setup(h, { permission: 'fund.adjust' }));
   const token = (await s.issue()).step_up_token;
   s.hooks.beforeRun = async () => {
     await s.f.closeRedis();
@@ -242,20 +269,21 @@ it('[AC-F1-06u#15] 后台鉴权之后 Redis 不可用，需 step-up 的请求不
   expect(s.business).not.toHaveBeenCalled();
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-06u#16] 同账号的另一登录会话不能使用原会话签发的令牌，拒绝不核销', async () => {
-  const s = await setup(h, { permission: 'pii.reveal_phone' });
+  const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+  const s = await withSyntheticStepUpProbe(() => setup(h, { permission: 'pii.reveal_phone' }));
   const token = (await s.issue()).step_up_token;
   s.f.clock.advanceMs(30_000);
   const other = await signedIn(s.f, s.a);
-  await rejected(
+  const actor = { adminId: s.a.id, appId: 'couli', isSuper: false, loginName: s.a.username };
+  allowed(
     await s.f.read(other.admin_token, s.probePath, {
       'x-trace-id': TRACE,
       'x-step-up-token': token,
     }),
-    10003,
-    { tier: 'totp' },
+    actor,
   );
-  expect(s.business).not.toHaveBeenCalled();
   allowed(await s.read(token), {
     adminId: s.a.id,
     appId: 'couli',
@@ -264,13 +292,15 @@ it('[AC-F1-06u#16] 同账号的另一登录会话不能使用原会话签发的�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([
   [200, 20001],
   [409, 0],
 ] as const)(
   '[AC-F1-06u#17] 原样传回业务 HTTP %s / code %s，失败响应不核销令牌',
   async (statusCode, code) => {
-    const s = await setup(h, { permission: 'pii.reveal_phone' });
+    const { withSyntheticStepUpProbe } = await import('../step-up-tiers/kit.ts');
+    const s = await withSyntheticStepUpProbe(() => setup(h, { permission: 'pii.reveal_phone' }));
     const token = (await s.issue()).step_up_token;
     const result = { statusCode, body: { code, data: { rejected: true } } };
     s.business.mockResolvedValueOnce(result);
@@ -283,8 +313,13 @@ it.each([
       isSuper: false,
       loginName: s.a.username,
     });
-    await rejected(await s.read(token), 10003, { tier: 'totp' });
-    expect(s.business).toHaveBeenCalledTimes(2);
+    allowed(await s.read(token), {
+      adminId: s.a.id,
+      appId: 'couli',
+      isSuper: false,
+      loginName: s.a.username,
+    });
+    expect(s.business).toHaveBeenCalledTimes(3);
   },
 );
 

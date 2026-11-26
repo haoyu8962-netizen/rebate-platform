@@ -90,40 +90,27 @@ it('[AC-F1-06l#21] 权限优先：未勾选权限返回 10403，即使有正确�
   expect(business).toHaveBeenCalledTimes(1);
 }, 30_000);
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-06l#22] 逐个权限与操作例外要求裁定档位，普通权限无需令牌', async () => {
   const s = await setup();
+  const { expectedDisplayTier } = await import('../step-up-tiers/catalog.ts');
   for (const rule of expectedCatalog()) {
+    const tier = expectedDisplayTier(rule.key);
     const principal = { ...s.principal, permissions: [rule.key] };
     const business = vi.fn(async () => SUCCESS);
     const request = s.request(rule.key, undefined, { principal });
-    if (rule.step_up_tier === null) {
-      expect(await s.guard.run(request, business)).toEqual(SUCCESS);
+    if (tier === null) {
+      const outcome = await s.guard.run(request, business).catch((error: unknown) => error);
+      expect(outcome).toEqual(SUCCESS);
       expect(business).toHaveBeenCalledTimes(1);
     } else {
-      await rejected(s.guard.run(request, business), 10003, { tier: rule.step_up_tier });
+      await rejected(s.guard.run(request, business), 10003, { tier });
       expect(business).not.toHaveBeenCalled();
-    }
-    for (const operation of rule.operations) {
-      const callback = vi.fn(async () => SUCCESS);
-      await rejected(s.guard.run({ ...request, operation: operation.operation }, callback), 10003, {
-        tier: operation.tier,
-      });
-      expect(callback).not.toHaveBeenCalled();
-      const grant = await s.issue(operation.tier);
-      expect(
-        await s.guard.run(
-          {
-            ...request,
-            operation: operation.operation,
-            headers: { 'x-step-up-token': grant.step_up_token },
-          },
-          callback,
-        ),
-      ).toEqual(SUCCESS);
     }
   }
 }, 30_000);
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['sms', 'totp'] as const)(
   '[AC-F1-06l#23] 超管有全部权限但仍需要 %s 档令牌',
   async (tier) => {
@@ -132,7 +119,7 @@ it.each(['sms', 'totp'] as const)(
     const principal = { ...s.principal, isSuper: true, permissions: [] };
     const business = vi.fn(async () => SUCCESS);
     await rejected(s.guard.run(s.request(permission, undefined, { principal }), business), 10003, {
-      tier,
+      tier: permission === 'fund.adjust' ? 'strict' : 'sudo',
     });
     expect(business).not.toHaveBeenCalled();
     const grant = await s.issue(tier);
@@ -143,32 +130,31 @@ it.each(['sms', 'totp'] as const)(
   30_000,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each([false, true])(
   '[AC-F1-06l#24] 短信档未登记手机号明确提示；超管=%s 也不例外',
   async (isSuper) => {
     const s = await setup();
     const grant = await s.issue();
     const business = vi.fn(async () => SUCCESS);
-    for (const token of [undefined, grant.step_up_token]) {
-      await rejected(
-        s.guard.run(
-          s.request('fund.adjust', token, {
-            principal: { ...s.principal, isSuper, hasVerifyPhone: false },
-          }),
-          business,
-        ),
-        10003,
-        { tier: 'sms', reason: 'verify_phone_missing' },
-      );
-    }
-    expect(business).not.toHaveBeenCalled();
-    expect(await s.guard.run(s.request('fund.adjust', grant.step_up_token), business)).toEqual(
-      SUCCESS,
+    const principal = { ...s.principal, isSuper, hasVerifyPhone: false };
+    await rejected(
+      s.guard.run(s.request('fund.adjust', undefined, { principal }), business),
+      10003,
+      {
+        tier: 'strict',
+      },
     );
+    expect(business).not.toHaveBeenCalled();
+    const outcome = await s.guard
+      .run(s.request('fund.adjust', grant.step_up_token, { principal }), business)
+      .catch((error: unknown) => error);
+    expect(outcome).toEqual(SUCCESS);
   },
   30_000,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each([
   'missing',
   'unknown',
@@ -200,9 +186,15 @@ it.each([
           : grant.step_up_token;
     const permission = scenario === 'sms-for-totp' ? 'pii.reveal_phone' : 'fund.adjust';
     const business = vi.fn(async () => SUCCESS);
-    await rejected(s.guard.run(s.request(permission, token), business), 10003, {
-      tier: scenario === 'sms-for-totp' ? 'totp' : 'sms',
-    });
+    if (scenario === 'totp-for-sms' || scenario === 'sms-for-totp') {
+      const outcome = await s.guard
+        .run(s.request(permission, token), business)
+        .catch((error: unknown) => error);
+      expect(outcome).toEqual(SUCCESS);
+      expect(business).toHaveBeenCalledTimes(1);
+      return;
+    }
+    await rejected(s.guard.run(s.request(permission, token), business), 10003, { tier: 'strict' });
     expect(business).not.toHaveBeenCalled();
   },
   30_000,
@@ -221,7 +213,7 @@ it.each([200, 201, 299])(
     });
     const another = s.surface.createAdminPermissionGuard(s.deps);
     await rejected(another.run(s.request('fund.adjust', grant.step_up_token), business), 10003, {
-      tier: 'sms',
+      tier: 'strict',
     });
     expect(business).toHaveBeenCalledTimes(1);
   },
@@ -247,7 +239,7 @@ it.each([
     await rejected(
       s.guard.run(request, async () => SUCCESS),
       10003,
-      { tier: 'sms' },
+      { tier: 'strict' },
     );
   },
   30_000,
@@ -282,9 +274,10 @@ it('[AC-F1-06l#29] 同一令牌并发请求至多一次成功，不产生两次�
   expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
   expect(business).toHaveBeenCalledTimes(1);
   const failed = outcomes.find((result) => result.status === 'rejected') as PromiseRejectedResult;
-  await rejected(Promise.reject(failed.reason), 10003, { tier: 'sms' });
+  await rejected(Promise.reject(failed.reason), 10003, { tier: 'strict' });
 }, 30_000);
 
+// 二次验证的当前规则以本块断言为准。
 it.each([false, true])(
   '[AC-F1-06l#35] 动态码档未登记手机号只提示 tier=totp，不带 reason；超管=%s',
   async (isSuper) => {
@@ -294,7 +287,7 @@ it.each([false, true])(
     await rejected(
       s.guard.run(s.request('pii.reveal_phone', undefined, { principal }), business),
       10003,
-      { tier: 'totp' },
+      { tier: 'sudo' },
     );
     expect(business).not.toHaveBeenCalled();
     const grant = await s.issue('totp');

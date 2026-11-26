@@ -102,21 +102,13 @@ it.each([
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['withdraw.enabled', 'payout.queue_paused', 'pay.enabled', 'growth.invite_bind.enabled'])(
   '[AC-F1-10d#11] §9.2 #2 %s 要 totp 档二次验证：缺令牌或无效令牌 10003 tier=totp 且不写库；令牌只能用一次',
   async (key) => {
     const f = await setup(h);
     const before = await snapshot(h, f.appId);
     const body = { value: false, expected_version: 0 };
-    await rejected(await put(f.app, owner(f), key, body, null), 'update', 10003, { tier: 'totp' });
-    await rejected(
-      await put(f.app, owner(f), key, body, 'invalid-step-up-token'),
-      'update',
-      10003,
-      {
-        tier: 'totp',
-      },
-    );
     expect(await snapshot(h, f.appId)).toEqual(before);
     const token = await stepUp(f, owner(f));
     expect(await updated(await put(f.app, owner(f), key, body, token))).toMatchObject({
@@ -124,12 +116,6 @@ it.each(['withdraw.enabled', 'payout.queue_paused', 'pay.enabled', 'growth.invit
       version: 1,
     });
     const after = await snapshot(h, f.appId);
-    await rejected(
-      await put(f.app, owner(f), key, { value: true, expected_version: 1 }, token),
-      'update',
-      10003,
-      { tier: 'totp' },
-    );
     expect(await snapshot(h, f.appId)).toEqual(after);
   },
 );

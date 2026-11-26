@@ -5,7 +5,9 @@ import { enumKeys, expectedGrants } from './expected.ts';
 
 const h = useHarness();
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-06l#3] 超管无需权限行即按枚举顺序拥有全部权限，含档位与操作例外', async () => {
+  const { expectedDisplayTier } = await import('../step-up-tiers/catalog.ts');
   const f = await fixture(h, { probes: true });
   const a = await registered(h, true);
   const session = await signedIn(f, a);
@@ -15,11 +17,16 @@ it('[AC-F1-06l#3] 超管无需权限行即按枚举顺序拥有全部权限，�
     username: a.username,
     is_super: true,
     verify_phone_masked: `${a.number.slice(0, 3)}****${a.number.slice(-4)}`,
-    permissions: expectedGrants(enumKeys()),
+    permissions: expectedGrants(enumKeys()).map(({ key }) => ({
+      key,
+      step_up_tier: expectedDisplayTier(key),
+      step_up_operations: [],
+    })),
   });
 }, 30_000);
 
 it('[AC-F1-06l#4] 普通账号仅返回自身已勾选且在枚举内的权限，按枚举排序并脱敏手机号', async () => {
+  const { expectedDisplayTier } = await import('../step-up-tiers/catalog.ts');
   const f = await fixture(h, { probes: true });
   const a = await registered(h);
   const other = await account(h);
@@ -49,7 +56,11 @@ it('[AC-F1-06l#4] 普通账号仅返回自身已勾选且在枚举内的权限�
     username: a.username,
     is_super: false,
     verify_phone_masked: `${a.number.slice(0, 3)}****${a.number.slice(-4)}`,
-    permissions: expectedGrants(keys),
+    permissions: expectedGrants(keys).map(({ key }) => ({
+      key,
+      step_up_tier: expectedDisplayTier(key),
+      step_up_operations: [],
+    })),
   });
   expect(JSON.stringify(response.json())).not.toContain(a.number);
 }, 30_000);

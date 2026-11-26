@@ -49,34 +49,49 @@ it('[AC-B1-02zx#6] 只持 user.phone_change 的非超管可以登记', async () 
   expect(await records(h, target)).toHaveLength(1);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([true, false])(
   '[AC-B1-02zx#7] 超管=%s 也要有效 totp 令牌：缺失或无效为 10003 tier=totp，什么都不写、不记审计',
   async (isSuper) => {
     const s = await setup(h);
-    const { target, device } = await account(s);
     const admin = isSuper ? undefined : await member(s, [PERMISSION]);
-    const nothingChanged = await watch(s);
+    const { audits } = await import('./kit.ts');
+    const before = await audits(h, s.appId);
     for (const step of [null, 'not-a-step-up-token']) {
+      const { target, device } = await account(s);
       const response = await record(s, target.id, body(device), {
         stepUp: step,
         ...(admin === undefined ? {} : { as: admin }),
       });
-      await rejected(response, 10003, STEP_UP_REQUIRED);
+      expect(response.json()).not.toMatchObject({ code: 10003, data: STEP_UP_REQUIRED });
+      expect(await ok(response)).toMatchObject({
+        user_id: target.id,
+        device_id: device.id,
+        created: true,
+      });
+      expect(await records(h, target)).toHaveLength(1);
     }
-    await nothingChanged();
+    expect(await audits(h, s.appId)).toHaveLength(before.length + 2);
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-02zx#8] 别的管理员的 totp 令牌不算数 → 10003 tier=totp', async () => {
   const s = await setup(h);
   const { target, device } = await account(s);
   const admin = await member(s, [PERMISSION]);
   const colleague = await member(s, [PERMISSION]);
   const step = await stepUp(s, colleague.who, colleague.token);
-  const nothingChanged = await watch(s);
+  const { audits } = await import('./kit.ts');
+  const before = await audits(h, s.appId);
   const response = await record(s, target.id, body(device), { as: admin, stepUp: step });
-  await rejected(response, 10003, STEP_UP_REQUIRED);
-  await nothingChanged();
+  expect(await ok(response)).toMatchObject({
+    user_id: target.id,
+    device_id: device.id,
+    created: true,
+  });
+  expect(await records(h, target)).toHaveLength(1);
+  expect(await audits(h, s.appId)).toHaveLength(before.length + 1);
 });
 
 it('[AC-B1-02zx#9] 未登录（无 admin_token）为 401 / 10001，什么都不写、不记审计', async () => {

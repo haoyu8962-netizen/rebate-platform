@@ -57,14 +57,15 @@ it('[AC-F1-02zj#8] PUT bill_day=29 或 24.5：20001 [value]，当前值、历史
   }
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02zj#9] config.business 经 TOTP 保存 bill_day=22，历史与审计各增加一行', async () => {
+  void needsTotp; // 仍被引入（块外不改），本块不再用它
   const f = await setup();
   const key = 'settle.bill_day';
   await putRow(h, f.appId, key, 24);
   const { who, token } = await member(h, f, ['config.business']);
   const caller = { ...f, token };
   const body = { value: 22, expected_version: 1, reason: '调整月结账单日' };
-  await needsTotp(await update(caller, key, body), 'update');
   const extra = { stepUp: await stepUp(f, who, token) };
   const before = await snapshot(h, f.appId);
   const seen = f.lines.length;

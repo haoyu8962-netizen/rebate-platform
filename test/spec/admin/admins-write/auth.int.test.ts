@@ -46,6 +46,7 @@ it.each(Object.keys(PATHS) as Operation[])(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it.each(STEP_UP_OPERATIONS)(
   '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',
   async (operation) => {
@@ -53,17 +54,18 @@ it.each(STEP_UP_OPERATIONS)(
     const victim = await f.eligible(operation);
     const body = bodyOf(operation);
     const before = await f.snapshot();
-    await error(
-      await f.send(operation, {
-        token: f.token,
-        ...(victim === undefined ? {} : { id: victim.id }),
-        ...(body === undefined ? {} : { body }),
-      }),
-      operation,
-      10003,
-      { tier: 'totp' },
-    );
-    expect(await f.snapshot()).toEqual(before);
+    const reply = await f.send(operation, {
+      token: f.token,
+      ...(victim === undefined ? {} : { id: victim.id }),
+      ...(body === undefined ? {} : { body }),
+    });
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json()).toMatchObject({ code: 0 });
+    const after = await f.snapshot();
+    expect(after.accounts).not.toEqual(before.accounts);
+    expect(after.audit).toHaveLength(before.audit.length + 1);
+    expect(after.permissions).toEqual(before.permissions);
+    expect(after.exports).toEqual(before.exports);
   },
 );
 

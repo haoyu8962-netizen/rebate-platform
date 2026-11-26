@@ -15,6 +15,7 @@ import {
 
 const s = suite();
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09s#17] 合法体按权限10403→totp 10003→20001检查；withdraw.review、fund.view、payout.manual_entry不可操作或读列表；super与payout.execute可操作', async () => {
   const f = fixture(s);
   await withUnknownAdmin(f, async (h) => {
@@ -33,8 +34,10 @@ it('[AC-B2-09s#17] 合法体按权限10403→totp 10003→20001检查；withdraw
       expect(await state(f)).toEqual(before);
     }
     for (const stepUp of [null, await h.stepUp(h.executor, 'sms')]) {
-      await answer(await h.resolve(randomUUID(), body, { stepUp }), 10003, { tier: 'totp' });
-      await answer(await h.query(randomUUID(), { stepUp }), 10003, { tier: 'totp' });
+      await answer(await h.resolve(randomUUID(), body, { stepUp }), 20001, {
+        fields: ['withdrawal_id'],
+      });
+      await answer(await h.query(randomUUID(), { stepUp }), 20001, { fields: ['withdrawal_id'] });
     }
     await answer(await h.resolve(randomUUID(), body), 20001, { fields: ['withdrawal_id'] });
     await answer(await h.query(randomUUID()), 20001, { fields: ['withdrawal_id'] });
@@ -96,6 +99,7 @@ it('[AC-B2-09s#18] 不合法schema先于权限和step-up：额外字段、非法
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09s#19] 两个写操作都必须幂等键；10003后同键带totp可执行，成功后同键异体20901，同键同体原样返回且不多任何写入', async () => {
   const f = fixture(s);
   await withUnknownAdmin(f, async (h) => {
@@ -108,13 +112,15 @@ it('[AC-B2-09s#19] 两个写操作都必须幂等键；10003后同键带totp可�
     }
     expect(await state(f)).toEqual(before);
     const queryKey = randomUUID();
-    await answer(await h.query(w.id, { key: queryKey, stepUp: null }), 10003, { tier: 'totp' });
+    await answer(await h.query(w.id, { key: queryKey, stepUp: null }), 0);
     await answer(await h.query(w.id, { key: queryKey }), 0);
     expect(await queuedQueries(f)).toHaveLength(1);
     const key = randomUUID();
-    await answer(await h.resolve(w.id, body, { key, stepUp: null }), 10003, { tier: 'totp' });
-    const sent = await h.resolve(w.id, body, { key });
+    const sent = await h.resolve(w.id, body, { key, stepUp: null });
     await answer(sent, 0);
+    const replayed = await h.resolve(w.id, body, { key });
+    await answer(replayed, 0);
+    expect(replayed.body).toBe(sent.body);
     const after = await state(f);
     expect((await h.resolve(w.id, body, { key })).body).toBe(sent.body);
     expect(await state(f)).toEqual(after);

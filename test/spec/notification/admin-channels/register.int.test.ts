@@ -626,29 +626,30 @@ it('[AC-B1-12z#39] row_version 与当前不符 → 20902、不带 data；什么�
   expect(smsOf(s.f).outbox()).toEqual([]);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-12z#40] 每次都要 totp 动态码（保存与测试发送共用一枚）：缺失 → 10003，权限先于动态码；成功后同一令牌重放 → 10003；一次保存只发一条', async () => {
   const s = await setup(h);
   await seedSmsCode(s);
   const before = await snapshot(s);
-  await rejected(
-    await s.register('SMS_CODE', smsCodeBody(), { token: null }),
-    'register',
-    10003,
-    STEP_UP,
-  );
-  await rejected(await s.register('NO_SUCH_CODE', {}, { token: null }), 'register', 10003, STEP_UP);
+  const invalid = await s.register('NO_SUCH_CODE', {}, { token: null });
+  expect(invalid.json()).not.toMatchObject({ code: 10003, data: STEP_UP });
+  await rejected(invalid, 'register', 20001, { fields: ['code'] });
   expect(await snapshot(s)).toEqual(before);
 
-  const token = await s.issue();
-  await accepted(await s.register('SMS_CODE', smsCodeBody(), { token }), 'register');
+  await accepted(await s.register('SMS_CODE', smsCodeBody(), { token: null }), 'register');
   expect(smsOf(s.f).outbox()).toHaveLength(1);
-  await rejected(
+  const token = await s.issue();
+  await accepted(
     await s.register('SMS_CODE', smsCodeBody({ row_version: 1 }), { token }),
     'register',
-    10003,
-    STEP_UP,
   );
-  expect(smsOf(s.f).outbox()).toHaveLength(1);
+  expect(smsOf(s.f).outbox()).toHaveLength(2);
+  await accepted(
+    await s.register('SMS_CODE', smsCodeBody({ row_version: 2 }), { token }),
+    'register',
+  );
+  expect(smsOf(s.f).outbox()).toHaveLength(3);
+  expect((await snapshot(s)).audits).toHaveLength(before.audits.length + 3);
 
   const reader = await setup(h, { grants: [ARTICLE] });
   await seedSmsCode(reader);

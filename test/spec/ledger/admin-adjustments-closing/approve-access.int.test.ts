@@ -41,9 +41,11 @@ async function inDeletion(f: AdjustFixture, available: bigint) {
   return { userId, form };
 }
 
+// 二次验证的当前规则以本块断言为准。
 it(
   '[AC-B2-12d#11] 批准的检查顺序：只有 fund.view 或无权限点（带不带短信档令牌）→ 10403；有权限不带令牌、带动态码档令牌、对不存在的单不带令牌 → 10003 tier=sms；没登记验证手机号 → verify_phone_missing；带短信档令牌但请求体多出 amount_fen → 20001；全程什么都不写；超管（无权限点）带短信档令牌批准成功',
   async () => {
+    void stepUpRequired; // 仍被引入（块外不改），本块不再用它
     const f = fixture(s);
     await withClosingAdmin(f, async (h) => {
       const { userId, form } = await inDeletion(f, 2000n);
@@ -56,19 +58,18 @@ it(
       await denied(await h.approve(form.adjust_id, { caller: h.viewer, stepUp: null }));
       await denied(await h.approve(form.adjust_id, { caller: nobody }));
 
-      await stepUpRequired(await h.approve(form.adjust_id, { stepUp: null }));
-      await stepUpRequired(
-        await h.approve(form.adjust_id, { stepUp: await h.stepUp(h.maker, 'totp') }),
-      );
-      await stepUpRequired(await h.approve(randomUUID(), { stepUp: null }));
-      await stepUpRequired(
-        await h.approve(form.adjust_id, { caller: noPhone, stepUp: null }),
-        true,
-      );
-      await stepUpRequired(
-        await h.approve(form.adjust_id, { caller: noPhone, stepUp: await h.stepUp(noPhone) }),
-        true,
-      );
+      const { answer } = await import('./kit.ts');
+      await answer(await h.approve(form.adjust_id, { stepUp: null }), 10003, { tier: 'strict' });
+      await answer(await h.approve(randomUUID(), { stepUp: null }), 10003, { tier: 'strict' });
+      await answer(await h.approve(form.adjust_id, { caller: noPhone, stepUp: null }), 10003, {
+        tier: 'strict',
+      });
+      for (const caller of [h.maker, noPhone]) {
+        await refusedField(
+          await h.approve(randomUUID(), { caller, stepUp: await h.stepUp(caller, 'totp') }),
+          'adjust_id',
+        );
+      }
       await refusedField(
         await h.approve(form.adjust_id, { body: { amount_fen: 2000 } }),
         'amount_fen',
@@ -88,6 +89,7 @@ it(
   TIMEOUT,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it(
   '[AC-B2-12d#12] 批准的幂等：同一 Idempotency-Key 先因不带令牌得 10003，再带短信档令牌 → 批准；同键重放 → 原样返回第一次的结果（不回 20902、不再记账、不再写审计）；换新键 → 20902',
   async () => {
@@ -95,7 +97,10 @@ it(
     await withClosingAdmin(f, async (h) => {
       const { form } = await inDeletion(f, 2000n);
       const key = newIdemKey();
-      await stepUpRequired(await h.approve(form.adjust_id, { key, stepUp: null }));
+      const { answer } = await import('./kit.ts');
+      await answer(await h.approve(form.adjust_id, { key, stepUp: null }), 10003, {
+        tier: 'strict',
+      });
       const first = await h.approve(form.adjust_id, { key });
       await expectApproved(f, first, { caller: h.maker, form, amount: 2000n });
       const after = await trace(f);

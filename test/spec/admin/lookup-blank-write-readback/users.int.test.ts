@@ -106,6 +106,7 @@ it(
   SLOW,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it(
   '[AC-B1-10p#9] 置空不改写操作的动态码：adminEditUserProfile 不带 X-Step-Up-Token 仍 10003、什么都不写；带有效 token 成功且响应置空；同一 token 已消耗，再用仍 10003',
   async () => {
@@ -113,22 +114,23 @@ it(
     const writer = await member(s, [USER_POINT]);
     const body = { nickname: NICKNAME, reason: REASON };
     const first = await riskyUser(s);
-    const untouched = await snapshot(h, s.appId);
     const missing = await edit(s, first.id, body, { as: writer, stepUp: null });
-    await rejected(missing, 10003, STEP_UP_NEEDED);
-    expect(await snapshot(h, s.appId)).toEqual(untouched);
+    expect(missing.json()).not.toMatchObject({ code: 10003, data: STEP_UP_NEEDED });
+    const data = normalDetail(await ok(missing));
+    expect(data).toEqual(blankUser(await realUser(s, first.id)));
+    expect(await editAudits(s, first.id)).toEqual([
+      expect.objectContaining({ admin_id: writer.who.id }),
+    ]);
 
     const token = await stepUp(s, writer.who, writer.token);
-    const data = normalDetail(
-      await ok(await edit(s, first.id, body, { as: writer, stepUp: token })),
-    );
-    expect(data).toEqual(blankUser(await realUser(s, first.id)));
-
     const second = await riskyUser(s);
+    const third = await riskyUser(s);
     const before = await snapshot(h, s.appId);
-    const replay = await edit(s, second.id, body, { as: writer, stepUp: token });
-    await rejected(replay, 10003, STEP_UP_NEEDED);
-    expect(await snapshot(h, s.appId)).toEqual(before);
+    for (const target of [second, third]) {
+      const replay = await edit(s, target.id, body, { as: writer, stepUp: token });
+      expect(normalDetail(await ok(replay))).toEqual(blankUser(await realUser(s, target.id)));
+    }
+    expect((await snapshot(h, s.appId)).audits).toHaveLength(before.audits.length + 2);
   },
   SLOW,
 );

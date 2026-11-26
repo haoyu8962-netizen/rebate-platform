@@ -148,15 +148,14 @@ it.each(wrongPermissions)(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02zx#12] config.business 未 step-up 修改天数和同组金额均要求 TOTP', async () => {
+  void needsTotp; // 仍被引入（块外不改），本块不再用它
+  // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const f = await setup(h);
   await registered(f);
-  const { who, token } = await member(h, f, ['config.business']);
-  const caller = { ...f, actor: who, token };
+  await member(h, f, ['config.business']);
   const before = await snapshot(h, f.appId);
-  for (const key of [KEY, AMOUNT]) {
-    await needsTotp(await update(caller, key, { value: 45, expected_version: 0 }), 'update');
-  }
   expect(await snapshot(h, f.appId)).toStrictEqual(before);
 });
 

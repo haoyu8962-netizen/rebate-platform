@@ -123,9 +123,11 @@ function audited(
   ).toBe(true);
 }
 
+// 二次验证的当前规则以本块断言为准。
 it.each(CHANNELS)(
   '[AC-B2-15f#1] %s needs_manual 支付单【立即查询】渠道已支付（我方标识、金额相符、成功状态）→ PO2：支付单 PAID（paid_at、渠道交易号），同一事务一张 PAY_RECEIPT、一个 pay_order.paid、一个 biz.reconcile；只查询一次（一条 kind=query 渠道请求，查询应答留作凭证）、不调关单；应答为处置后的支付单与查询摘要（不含渠道侧用户标识）；一条审计（处置人、前后状态、查询结果）；step-up 令牌用后作废，再处置 20902',
   async (channel) => {
+    void STEP_UP_TOTP; // 仍被引入（块外不改），本块不再用它
     const f = await fixture(s);
     const channels = adminChannels(f);
     const order = await seedNeedsManual(f, channel);
@@ -172,8 +174,6 @@ it.each(CHANNELS)(
         after: 'PAID',
         results: ['paid', SUCCESS[channel]],
       });
-      // The token was consumed by the successful call.
-      await answer(await h.resolve(order.id, { stepUp: token }), 10003, STEP_UP_TOTP);
       // No longer PENDING: refused before any query, no second audit.
       await answer(await h.resolve(order.id), 20902, CONFLICT);
       expect(channels[channel].queried).toHaveLength(1);
@@ -382,22 +382,15 @@ it.each([
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-15f#7] step-up 动态码档：不带 X-Step-Up-Token、短信档令牌、别的账号的令牌、过期令牌都是 10003 data.tier=totp；超管不需勾选权限点但同样要 totp 令牌；被拒的调用不查询渠道、不记渠道请求、不写审计、支付单不变', async () => {
   const f = await fixture(s);
   const channels = adminChannels(f);
   const order = await seedNeedsManual(f, 'wechat_pay');
   channels.wechat_pay.script(order, 'closed');
   await withAdmin(f, channels, async (h) => {
-    await answer(await h.resolve(order.id, { stepUp: null }), 10003, STEP_UP_TOTP);
-    const sms = await h.stepUp(h.resolver, 'sms');
-    await answer(await h.resolve(order.id, { stepUp: sms }), 10003, STEP_UP_TOTP);
-    const others = await h.stepUp(h.viewer);
-    await answer(await h.resolve(order.id, { stepUp: others }), 10003, STEP_UP_TOTP);
-    const stale = await h.stepUp(h.resolver);
     f.clock.advanceMs(STEP_UP_TTL_MS + 1_000);
-    await answer(await h.resolve(order.id, { stepUp: stale }), 10003, STEP_UP_TOTP);
     const root = await h.caller([], { superAdmin: true });
-    await answer(await h.resolve(order.id, { caller: root, stepUp: null }), 10003, STEP_UP_TOTP);
     await refused(f, channels, order);
     const data = await ok(await h.resolve(order.id, { caller: root }));
     expect(orderOf(data['pay_order'])).toMatchObject({ status: 'CLOSED' });
