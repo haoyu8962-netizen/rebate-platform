@@ -34,3 +34,16 @@ it.each(['-', '~', '～', '到', '至'])(
     }
   },
 );
+
+it.each(['-', '~', '～', '到', '至'])(
+  '[AC-B3-06d#6] 连接符 %s 两侧带空格且连接符后的空格是第 60 字时保留左端数字',
+  async (connector) => {
+    const left = `100 ${connector} `;
+    const prefix = '好'.repeat(60 - Array.from(left).length);
+    for (const deltas of boundaryInputs(`${prefix}${left}200 元`, 60)) {
+      const result = await runGuard(deltas);
+      expect(result.text).toBe(`${prefix}见卡片`);
+      expect(result.summary.filterHits).toEqual(['amount']);
+    }
+  },
+);
