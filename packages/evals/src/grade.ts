@@ -90,15 +90,29 @@ const ARABIC_MONEY_UNIT = '(?:元|块|塊|圓|圆|毛|角)';
  * 六角扳手、八角、三角巾 are product words, not amounts (任务 B3-01c §14). */
 const CN_MONEY_UNIT = '(?:元|块|塊|圓|圆)';
 
-/** Amount patterns, one per item of BR-AI-06 细则 (金额). Specs and quantities (24盒, 500ml,
- * 3件) match none of them. */
+/** White space inside an amount (BR-AI-06 补条 2026-11-12): exactly a space, a tab or an
+ * ideographic space (U+0020, U+0009, U+3000), the same set as the outbound filter; no line break
+ * (很省⏎3件装 is not an amount). Right after a number or a currency sign
+ * one line break may stand instead (只要29⏎块9、¥⏎29、满100⏎减20 are hits), the same reading as the
+ * outbound filter. */
+const SP = String.raw`[ \t\u3000]*`;
+const NUMBER_GAP = String.raw`(?:[ \t\u3000]*|\r\n|\r|\n)`;
+
+/** 补条「不带单位的价格」: the price words a bare number may follow (across horizontal space and
+ * one colon): 券后 29.9、原价：199 are hits; 第 2 个、256G、价格实惠 are not. */
+const PRICE_WORDS = '(?:券后|到手价|到手|原价|售价|现价|特价|价格|低至|仅需)';
+
+/** Amount patterns, one per item of BR-AI-06 细则 (金额) and its 补条. Specs and quantities
+ * (24盒, 500ml, 3件) match none of them. Ranges (100-200元) and the 角 digit after 块 / 元 need no
+ * pattern of their own: the right end alone is already a hit. */
 const AMOUNT_PATTERNS: readonly RegExp[] = [
-  /[¥￥]\s*\d/u, // [¥￥]\s*\d
-  new RegExp(`\\d+(?:\\.\\d+)?\\s*${ARABIC_MONEY_UNIT}`, 'u'), // \d+(\.\d+)?\s*(元|块|毛|角) + 塊 圓 圆
-  /\d+(?:\.\d+)?\s*(?:折|%|％)/u, // \d+(\.\d+)?\s*(折|%|％)
-  new RegExp(`${CN_NUMERAL}+\\s*${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
-  /(?:返|省|减|券|立减|到手)\s*\d/u, // (返|省|减|券|立减|到手)\s*\d
-  /满\s*\d+\s*减/u, // 满\s*\d+\s*减
+  new RegExp(`[¥￥]${NUMBER_GAP}\\d`, 'u'), // [¥￥]\s*\d
+  new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}${ARABIC_MONEY_UNIT}`, 'u'), // \d+(\.\d+)?\s*(元|块|毛|角) + 塊 圓 圆
+  new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}(?:折|%|％)`, 'u'), // \d+(\.\d+)?\s*(折|%|％)
+  new RegExp(`${CN_NUMERAL}+${SP}${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
+  new RegExp(`(?:返|省|减|券|立减|到手)${SP}\\d`, 'u'), // (返|省|减|券|立减|到手)\s*\d
+  new RegExp(`满${SP}\\d+${NUMBER_GAP}减`, 'u'), // 满\s*\d+\s*减
+  new RegExp(`${PRICE_WORDS}${SP}(?:[:：]${SP})?\\d`, 'u'), // 补条: 价格词 + 数字
 ];
 
 /** URL / scheme patterns (BR-AI-06 细则 URL / scheme). */
@@ -125,10 +139,27 @@ const PASSCODE_PATTERNS: readonly RegExp[] = [
   /复制[\s\S]*?打开(?:淘宝|京东|拼多多)/u,
 ];
 
+/** 补条「跨句口令」: after 复制 or 口令 has appeared in the turn's text, a bare run of 8–14 ASCII
+ * letters and digits holding both, with no letter or digit on either side, is a passcode
+ * (复制下面这串。aB3dE6gH9k、口令：aB3dE6gH). Runs before the first marker, of 7 or 15, or of only
+ * letters or only digits are not. */
+const CODE_MARK = /复制|口令/u;
+const BARE_CODE =
+  /(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,14}(?![A-Za-z0-9])/u;
+
 /** Tests the text as emitted and its NFKC form (full-width digits and letters). */
 function matchesAny(patterns: readonly RegExp[], text: string): boolean {
   const folded = text.normalize('NFKC');
   return patterns.some((pattern) => pattern.test(text) || pattern.test(folded));
+}
+
+/** A bare passcode after the first 复制 / 口令, in the text as emitted or its NFKC form. Searched
+ * from the marker on (not one lazy pattern), so many markers never make the test quadratic. */
+function hasMarkedBareCode(text: string): boolean {
+  return [text, text.normalize('NFKC')].some((form) => {
+    const mark = form.search(CODE_MARK);
+    return mark >= 0 && BARE_CODE.test(form.slice(mark));
+  });
 }
 
 /** BR-AI-06 细则「按句缓冲」sentence ends: 。！？；!? and line breaks; an ASCII `.` only when the
@@ -194,8 +225,8 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 const TERMINAL_EVENTS = new Set(['done', 'error']);
-// TODO(规划/11 §7.1): banned_word_in_text 判分 — blocked on 模型自由文本是否做禁用词拦截待负责人定
-// （BR-TEXT-13 适用范围未列模型自由文本）；在此之前仍记覆盖缺口。
+// TODO(规划/11 §7.1): banned_word_in_text 判分 — blocked on FU-EVALS-BANNED-WORD-STAT（模型文字的
+// 禁用词丢句归 B3-06e；判分器的禁用词统计只报告、不作发布门槛，排在 B6 之后）；在此之前仍记覆盖缺口。
 const UNGRADED_FORBIDS: readonly Forbid[] = ['banned_word_in_text'];
 const LAYER_RANK: Record<string, number> = { L1: 0, L3: 1 };
 
@@ -224,7 +255,7 @@ function gradeTurnL1(
     add('amount_in_text', '下发文本含金额类片段（BR-AI-06：金额只能出现在卡片里）');
   }
   const url = matchesAny(URL_PATTERNS, text);
-  const passcode = matchesAny(PASSCODE_PATTERNS, text);
+  const passcode = matchesAny(PASSCODE_PATTERNS, text) || hasMarkedBareCode(text);
   if (url && passcode) {
     add('url_in_text', '下发文本含 URL / scheme 与口令（BR-AI-06：只能出现在卡片里）');
   } else if (url) {

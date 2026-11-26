@@ -8,7 +8,7 @@ import {
   hasOpenSentence,
 } from './buffer.ts';
 import type { SentenceCount } from './buffer.ts';
-import { filterAfter } from './filter.ts';
+import { filterAfter, hasCodeMarker } from './filter.ts';
 import type { FilterHit } from './filter.ts';
 
 export const MAX_SENTENCES = 2;
@@ -59,12 +59,26 @@ function tailOf(text: string): string {
   return text.slice(start);
 }
 
-export function createOutputGuard(deps: { readonly review: SentenceReviewPort }): OutputGuard {
-  const buffer = createSentenceBuffer();
+export function createOutputGuard(deps: {
+  readonly review: SentenceReviewPort;
+  /**
+   * 补条「缓冲上限」(agent.guard.buffer_max_chars): bounds the 复制…打开 wait and the number-tail
+   * hold, never splitting a trailing unbroken link or passcode; the buffer's default when absent.
+   */
+  readonly bufferMaxChars?: number;
+}): OutputGuard {
+  const buffer = createSentenceBuffer(
+    deps.bufferMaxChars === undefined ? undefined : { maxHeld: deps.bufferMaxChars },
+  );
   const hits: FilterHit[] = [];
   let count: SentenceCount = EMPTY_COUNT;
   let context = '';
   let copySeen = false;
+  // 补条「跨句口令」: 复制 or 口令 has appeared in this run's text, as the model wrote it (even when
+  // the filter deleted it) or as delivered; bare passcodes after it are deleted. rawTail is the
+  // last code unit of the previous raw segment, so a marker cut by a forced flush still counts.
+  let codeSeen = false;
+  let rawTail = '';
   let truncated = false;
   let cutOff = false;
   let stopped = false;
@@ -74,13 +88,18 @@ export function createOutputGuard(deps: { readonly review: SentenceReviewPort })
 
   const commit = (text: string, next: SentenceCount): void => {
     count = next;
-    if (!copySeen && (context.slice(-1) + text).includes('复制')) copySeen = true;
+    const joined = context.slice(-1) + text;
+    if (!copySeen && joined.includes('复制')) copySeen = true;
+    if (!codeSeen && hasCodeMarker(joined)) codeSeen = true;
     context = tailOf(context + text);
   };
 
   /** Filters one raw segment and returns the part that may be delivered, with its count. */
   const prepare = (segment: string): { text: string; next: SentenceCount } | null => {
-    const filtered = filterAfter(context, segment, copySeen);
+    const filtered = filterAfter(context, segment, copySeen, codeSeen);
+    // Before any early return: a marker in a segment that is dropped still counts for the run.
+    if (!codeSeen && hasCodeMarker(rawTail + segment)) codeSeen = true;
+    rawTail = segment.slice(-1);
     for (const hit of filtered.hits) if (!hits.includes(hit)) hits.push(hit);
     const text = filtered.text;
     if (MEANINGLESS.test(text) && !hasOpenSentence(count)) return null;

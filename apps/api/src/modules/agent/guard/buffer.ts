@@ -2,7 +2,7 @@
 // Segments come out as raw text (unfiltered); the guard filters them. Neither a sentence end nor
 // a forced cut falls inside a link, passcode or amount: an ASCII ? or ! inside a link is not a
 // sentence end, and a forced cut steps back before any hit or open token it would split.
-import { riskSpans } from './filter.ts';
+import { isAmountSpace, riskSpans } from './filter.ts';
 
 export interface SentenceBuffer {
   push(delta: string): string[];
@@ -13,9 +13,14 @@ const SENTENCE_ENDS = new Set(['。', '！', '？', '；', '!', '?', '\n', '\r']
 const FORCE_AT = 60;
 // BR-AI-06「复制…打开(淘宝|京东|拼多多)」: once 复制 is in the open sentence and its 打开X has not
 // arrived, the forced flush at FORCE_AT waits, so a passcode between them is not delivered before
-// the whole match can be deleted. The wait is bounded (memory): from COPY_HOLD_LIMIT code points
-// on, the usual forced-flush rule applies again.
-const COPY_HOLD_LIMIT = 2000;
+// the whole match can be deleted. 补条「缓冲上限」: that wait, and the hold of a number tail
+// (a buffer of amount characters only), are bounded by maxHeld code points
+// (agent.guard.buffer_max_chars, default DEFAULT_MAX_HELD); at the limit the buffer goes out as a
+// sentence and the usual forced-flush rule applies again. A buffer that ends in an unbroken
+// ASCII-like token (a link or passcode, not digits only) is never cut by the limit: it waits on
+// whole, as before the limit existed, until the token ends, a sentence ends or the run ends,
+// since the back half of a split link no longer reads as a link and would go out unfiltered.
+const DEFAULT_MAX_HELD = 2000;
 const COPY_OPEN_ENDS = ['打开淘宝', '打开京东', '打开拼多多'];
 const DIGIT = /^\p{Nd}$/u;
 const SPACE = /^\s$/u;
@@ -27,6 +32,12 @@ const AMOUNT_CHAR =
   /^[\s\p{Nd}.．%％\p{Sc}零〇一二两兩三四五六七八九十百千万萬亿億壹贰貳叁叄參肆伍陆陸柒捌玖拾佰仟块塊元圓圆]$/u;
 const TRIGGERS = ['立减', '到手', '返', '省', '减', '券', '满'];
 const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '打开', '打', '复', '立', '到'];
+// 补条「价格区间」: the connectors that join a number before them to the amount after them.
+const RANGE_CONNECTOR: ReadonlySet<string> = new Set('-~～到至');
+// 补条「换行」: the number tail of a line (Arabic digits of either width, a decimal point, a
+// currency sign; not Chinese numerals) waits for the next line, which may complete the amount.
+const LINE_TAIL = /^[\p{Nd}.．\p{Sc}]$/u;
+const LINE_TAIL_CORE = /^[\p{Nd}\p{Sc}]$/u;
 
 function previousCodePointStart(text: string, end: number): number {
   const low = text.charCodeAt(end - 1);
@@ -62,12 +73,29 @@ function isTokenAt(text: string, start: number): boolean {
 }
 
 /**
+ * When `text` before `i` ends with a number, a range connector and only horizontal space after
+ * it (100-, 100 至 ), the offset right after that number's last digit; otherwise -1. The space
+ * class is the amount patterns' own, so a tab or an ideographic space counts as well.
+ */
+function rangeLeftEnd(text: string, i: number): number {
+  let k = i;
+  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  if (k === 0 || !RANGE_CONNECTOR.has(text.charAt(k - 1))) return -1;
+  k -= 1;
+  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  if (k === 0 || !DIGIT.test(text.charAt(k - 1))) return -1;
+  return k;
+}
+
+/**
  * UTF-16 offset where the retained tail of a forced cut starts: the BR-AI-06 run of digits,
  * points, white space and currency signs, widened (O-G4) until it neither splits an ASCII-like
- * token, an amount trigger word, nor a hit span; an amount hit at the cut is kept whole, so a
- * neighbouring amount in the next text still merges into one placeholder.
+ * token, an amount trigger word, a range's left number and connector, nor a hit span; an amount
+ * hit at the cut is kept whole, so a neighbouring amount in the next text still merges into one
+ * placeholder. `tokenFrom` is where the trailing token run starts (the buffer tracks it per code
+ * point), so a long run is not rescanned on every forced-cut check.
  */
-function retainFrom(text: string): number {
+function retainFrom(text: string, tokenFrom: number): number {
   let i = text.length;
   for (const partial of PARTIAL_AT_END) {
     if (text.endsWith(partial)) {
@@ -75,13 +103,15 @@ function retainFrom(text: string): number {
       break;
     }
   }
-  i = stripWhile(text, i, TOKEN_CHAR);
+  i = i === text.length ? Math.min(tokenFrom, i) : stripWhile(text, i, TOKEN_CHAR);
   let spans: readonly { start: number; end: number; kind: string }[] | null = null;
   for (;;) {
     const before = i;
     i = stripWhile(text, i, AMOUNT_CHAR);
     const trigger = TRIGGERS.find((word) => text.startsWith(word, i - word.length));
     if (trigger !== undefined) i -= trigger.length;
+    const rangeLeft = rangeLeftEnd(text, i);
+    if (rangeLeft >= 0) i = rangeLeft;
     if (i > 0 && isTokenAt(text, previousCodePointStart(text, i)) && isTokenAt(text, i)) {
       i = stripWhile(text, i, TOKEN_CHAR);
     }
@@ -123,6 +153,35 @@ function insideLink(text: string): boolean {
   return run !== '' && LINK_LIKE.test(run.toLowerCase());
 }
 
+/**
+ * 补条「换行」: where the number tail of the line that `text` just ended (with \n, \r or \r\n)
+ * starts, or -1 when the line does not end in a number. The tail takes the ASCII-like token it
+ * ends (a passcode or link is never split), a 满 before it (满100⏎减20), and a range's left number
+ * and connector (100 - 200⏎元).
+ */
+function lineTailStart(text: string): number {
+  let end = text.length - 1;
+  if (text.charAt(end) === '\n' && text.charAt(end - 1) === '\r') end -= 1;
+  let start = stripWhile(text, end, LINE_TAIL);
+  if (start === end) return -1;
+  let core = false;
+  for (const ch of text.slice(start, end)) if (LINE_TAIL_CORE.test(ch)) core = true;
+  if (!core) return -1;
+  if (start > 0 && isTokenAt(text, start - 1)) start = stripWhile(text, start, TOKEN_CHAR);
+  let k = start;
+  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  if (text.charAt(k - 1) === '满') return k - 1;
+  const rangeLeft = rangeLeftEnd(text, start);
+  if (rangeLeft >= 0) start = stripWhile(text, rangeLeft, LINE_TAIL);
+  return start;
+}
+
+function heldLimit(maxHeld: number | undefined): number {
+  if (maxHeld === undefined || !Number.isFinite(maxHeld)) return DEFAULT_MAX_HELD;
+  // Below FORCE_AT nothing is held yet, so a smaller limit would only shorten every sentence.
+  return Math.max(FORCE_AT, Math.floor(maxHeld));
+}
+
 function countCodePoints(text: string): number {
   let n = 0;
   for (const ch of text) {
@@ -132,7 +191,8 @@ function countCodePoints(text: string): number {
   return n;
 }
 
-export function createSentenceBuffer(): SentenceBuffer {
+export function createSentenceBuffer(options?: { readonly maxHeld?: number }): SentenceBuffer {
+  const maxHeld = heldLimit(options?.maxHeld);
   let buffer = '';
   let size = 0;
   let pendingHigh = '';
@@ -142,6 +202,14 @@ export function createSentenceBuffer(): SentenceBuffer {
   // exactly 0 (nothing can be cut), so a long unbroken run is not rescanned per code point.
   let allToken = true;
   let allAmount = true;
+  // UTF-16 offset where the trailing run of ASCII-like token characters starts.
+  let tokenFrom = 0;
+  // The last forced-cut check found nothing to cut: the whole buffer is a tail that may still
+  // grow into a hit. While it grows only by token or amount characters it is held on (a number
+  // tail until maxHeld; a trailing token until it ends), so the check is not repeated per code
+  // point (linear time on a long run such as「 1 2 3」+ letters); any other character runs it
+  // again.
+  let stuck = false;
   // 复制 is in the buffer and no 打开X has followed it yet.
   let copyOpen = false;
 
@@ -151,6 +219,8 @@ export function createSentenceBuffer(): SentenceBuffer {
     size = 0;
     allToken = true;
     allAmount = true;
+    tokenFrom = 0;
+    stuck = false;
     copyOpen = false;
   };
 
@@ -161,11 +231,24 @@ export function createSentenceBuffer(): SentenceBuffer {
       copyStart >= 0 && !COPY_OPEN_ENDS.some((end) => buffer.indexOf(end, copyStart + 2) >= 0);
     allToken = true;
     allAmount = true;
+    tokenFrom = 0;
+    stuck = false;
+    let offset = 0;
     for (const ch of buffer) {
       if (allToken && !TOKEN_CHAR.test(ch)) allToken = false;
       if (allAmount && !AMOUNT_CHAR.test(ch)) allAmount = false;
-      if (!allToken && !allAmount) break;
+      offset += ch.length;
+      if (!TOKEN_CHAR.test(ch)) tokenFrom = offset;
     }
+  };
+
+  /** Delivers buffer[0, keep) and keeps the rest as the open sentence. */
+  const cutAt = (keep: number, out: string[]): void => {
+    if (keep <= 0) return;
+    out.push(buffer.slice(0, keep));
+    buffer = buffer.slice(keep);
+    size = countCodePoints(buffer);
+    rescan();
   };
 
   const feed = (ch: string, out: string[]): void => {
@@ -176,25 +259,34 @@ export function createSentenceBuffer(): SentenceBuffer {
     const linkMark = (ch === '?' || ch === '!') && insideLink(buffer);
     buffer += ch;
     size += 1;
-    if (allToken && !TOKEN_CHAR.test(ch)) allToken = false;
-    if (allAmount && !AMOUNT_CHAR.test(ch)) allAmount = false;
+    const token = TOKEN_CHAR.test(ch);
+    const amount = AMOUNT_CHAR.test(ch);
+    if (allToken && !token) allToken = false;
+    if (allAmount && !amount) allAmount = false;
+    if (!token) tokenFrom = buffer.length;
+    if (!token && !amount) stuck = false;
     if (SENTENCE_ENDS.has(ch) && !linkMark) {
-      flush(out);
+      const tail = ch === '\n' || ch === '\r' ? lineTailStart(buffer) : -1;
+      if (tail < 0) flush(out);
+      else cutAt(tail, out);
     } else if (ch === '.' && !DIGIT.test(previous)) {
       pendingDot = true;
     }
     previous = ch;
     if (buffer.endsWith('复制')) copyOpen = true;
     else if (copyOpen && COPY_OPEN_ENDS.some((end) => buffer.endsWith(end))) copyOpen = false;
-    const holding = copyOpen && size < COPY_HOLD_LIMIT;
-    if (size >= FORCE_AT && !allToken && !allAmount && !holding) {
-      const keep = retainFrom(buffer);
-      if (keep > 0) {
-        out.push(buffer.slice(0, keep));
-        buffer = buffer.slice(keep);
-        size = countCodePoints(buffer);
-        rescan();
+    if (size >= FORCE_AT && (allAmount || !allToken)) {
+      if (!copyOpen && !allAmount && !stuck) {
+        const keep = retainFrom(buffer, tokenFrom);
+        if (keep > 0) cutAt(keep, out);
+        else stuck = true;
       }
+      // 补条「缓冲上限」: what the forced cut still holds (复制 waiting for 打开X, a number tail)
+      // goes out as one sentence at maxHeld. A buffer that ends in an unbroken ASCII-like token
+      // (tokenFrom before its end) waits on whole, so the limit never splits a link or passcode
+      // (O(1) per code point while the token grows); a buffer of amount characters only is a
+      // number tail and goes out at the limit even when it ends in digits.
+      if (size >= maxHeld && (allAmount || tokenFrom === buffer.length)) flush(out);
     }
   };
 
