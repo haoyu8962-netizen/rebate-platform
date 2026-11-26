@@ -312,19 +312,84 @@ it.each([
   expect((await run([input])).summary.filterHits).toEqual(['amount']);
 });
 
-it.each([
-  '很省\n\t3件装更划算',
-  '支持退返\n  2024款',
-  '价格：\n\t100',
-  '共3\n  款颜色。',
-  '29 \n块9',
-])(
+it.each(['很省\n\t3件装更划算', '支持退返\n  2024款', '价格：\n\t100', '共3\n  款颜色。'])(
   '[AC-B3-06d#9] %j: trigger words and a line not ending in a number take no indented next line',
   async (input) => {
     for (const text of await everySplit(input)) expect(text).toBe(input);
     expect((await run(Array.from(input))).summary.filterHits).toEqual([]);
   },
 );
+
+it.each([
+  ['只要29 \n块9包邮', '只要见卡片包邮'],
+  ['只要29　\n块9包邮', '只要见卡片包邮'],
+  ['只要29\t\n\t块9包邮', '只要见卡片包邮'],
+  ['只要29  \r\n  块9包邮', '只要见卡片包邮'],
+  ['到手价 29  \n块9', '到手价见卡片'],
+  ['¥ \n29', '见卡片'],
+  ['满100 \n减20', '见卡片'],
+  ['只要29. \n9元', '只要见卡片'],
+])(
+  '[AC-B3-06d#7] %j: horizontal space before the line break is no content, the number still joins',
+  async (input, out) => {
+    for (const text of await everySplit(input)) expect(text).toBe(out);
+    expect((await run([input])).summary.filterHits).toEqual(['amount']);
+    expect((await run(Array.from(input))).summary.filterHits).toEqual(['amount']);
+  },
+);
+
+it.each(['只要29 \n块9包邮', '只要29  \r\n  块9包邮', '¥ \n29', '满100 \n减20', '只要29. \n9元'])(
+  '[AC-B3-06d#7] %j: the filter reads space around one line break as amount space',
+  (input) => {
+    expect(filterSegment(input).hits).toEqual(['amount']);
+    expect(filterSegment(input).text).not.toMatch(/\d/u);
+  },
+);
+
+it('[AC-B3-06d#8] a line ending in a number and space holds number, space and break', () => {
+  const buffer = createSentenceBuffer();
+  expect(buffer.push('共3 \n')).toEqual(['共']);
+  expect(buffer.end()).toEqual(['3 \n']);
+
+  const crlf = createSentenceBuffer();
+  expect(crlf.push('共3\t\r\n')).toEqual(['共']);
+  expect(crlf.push('款。')).toEqual(['3\t\r\n款。']);
+
+  const spaced = createSentenceBuffer();
+  expect(spaced.push('到手价 29  \n')).toEqual(['到手价']);
+  expect(spaced.end()).toEqual([' 29  \n']);
+
+  const spaceOnly = createSentenceBuffer();
+  expect(spaceOnly.push('好的  \n')).toEqual(['好的  \n']);
+});
+
+it.each([
+  '共3 \n款颜色。',
+  '共3  \n  款颜色。',
+  '共3　\n款颜色。',
+  '很省 \n3件装更划算',
+  '支持退返  \n2024款',
+  '价格： \n100',
+  '好的  \n下一行',
+  '共3\n款颜色。',
+])('[AC-B3-06d#9] %j: no amount across the line break, delivered whole', async (input) => {
+  for (const text of await everySplit(input)) expect(text).toBe(input);
+  expect((await run([input])).summary.filterHits).toEqual([]);
+  expect((await run(Array.from(input))).summary.filterHits).toEqual([]);
+});
+
+it.each([
+  ['29块 \n9', '见卡片 \n9'],
+  ['只要29\n块9包邮', '只要见卡片包邮'],
+  ['只要29\n\t块9包邮', '只要见卡片包邮'],
+])('[AC-B3-06d#9] %j: line ends without trailing space keep their result', async (input, out) => {
+  for (const text of await everySplit(input)) expect(text).toBe(out);
+  expect((await run([input])).summary.filterHits).toEqual(['amount']);
+});
+
+it('[AC-B3-06d#9] a decimal point and space alone do not continue the number', () => {
+  expect(filterSegment('29. 9元')).toEqual({ text: '29.见卡片', hits: ['amount'] });
+});
 
 it.each(['复制', '满'])(
   '[AC-B3-06d#15] %s + 2,100 digits: a trailing digit-only run is bounded by maxHeld',

@@ -94,12 +94,13 @@ const CN_MONEY_UNIT = '(?:元|块|塊|圓|圆)';
  * ideographic space (U+0020, U+0009, U+3000), the same set as the outbound filter; no line break
  * (很省⏎3件装 is not an amount). The set is read after NFKC folding: matchesAny also tests the
  * folded text, so a compatibility space that folds to U+0020 (U+00A0 in 29\u00a0元) still counts,
- * as in the outbound filter. Right after a number or a currency sign one
- * line break (\n, \r, \r\n) followed by horizontal space may stand instead (只要29⏎块9、
- * 只要29⏎⇥块9、¥⏎ 29、满100⏎  减20 are hits), the same reading as the outbound filter; amount
- * trigger and price words never reach across a line break. */
+ * as in the outbound filter. Right after a number or a currency sign the gap may also hold one
+ * line break (\n, \r, \r\n) with horizontal space on either side of it, since space before the
+ * break (a Markdown hard break) is no content (只要29⏎块9、只要29⏎⇥块9、只要29␠␠⏎块9、¥␠⏎29、
+ * 满100␠⏎减20、满100⏎  减20 are hits), the same reading as the outbound filter; amount trigger and
+ * price words never reach across a line break. */
 const SP = String.raw`[ \t\u3000]*`;
-const NUMBER_GAP = String.raw`(?:\r\n|\r|\n)?[ \t\u3000]*`;
+const NUMBER_GAP = String.raw`[ \t\u3000]*(?:(?:\r\n|\r|\n)[ \t\u3000]*)?`;
 
 /** 补条「不带单位的价格」: the price words a bare number may follow (across horizontal space and
  * one colon): 券后 29.9、原价：199 are hits; 第 2 个、256G、价格实惠 are not. */

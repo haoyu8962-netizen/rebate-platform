@@ -39,7 +39,8 @@ const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '
 // 补条「价格区间」: the connectors that join a number before them to the amount after them.
 const RANGE_CONNECTOR: ReadonlySet<string> = new Set('-~～到至');
 // 补条「换行」: the number tail of a line (Arabic digits of either width, a decimal point, a
-// currency sign; not Chinese numerals) waits for the next line, which may complete the amount.
+// currency sign; not Chinese numerals), with any horizontal space between it and the break, waits
+// for the next line, which may complete the amount.
 const LINE_TAIL = /^[\p{Nd}.．\p{Sc}]$/u;
 const LINE_TAIL_CORE = /^[\p{Nd}\p{Sc}]$/u;
 
@@ -159,24 +160,32 @@ function insideLink(text: string): boolean {
 
 /**
  * 补条「换行」: where the number tail of the line that `text` just ended (with \n, \r or \r\n)
- * starts, or -1 when the line does not end in a number. The tail takes the ASCII-like token it
- * ends (a passcode or link is never split), a 满 before it (满100⏎减20), and a range's left number
- * and connector (100 - 200⏎元).
+ * starts, or -1 when the line does not end in a number. Horizontal space right before the break
+ * (the amount patterns' own set: a Markdown hard break「29␠␠⏎」) is no content, so the line still
+ * ends in that number and the space is held with it; a line of only space is not held. The tail
+ * takes the ASCII-like token it ends (a passcode or link is never split), a 满 before it
+ * (满100⏎减20), a range's left number and connector (100 - 200⏎元), and the horizontal space
+ * before the number (not before a token), so a hit in the next segment still takes that space as
+ * it does in one text (到手价 29⏎块9 → 到手价见卡片).
  */
 function lineTailStart(text: string): number {
   let end = text.length - 1;
   if (text.charAt(end) === '\n' && text.charAt(end - 1) === '\r') end -= 1;
+  while (end > 0 && isAmountSpace(text.charAt(end - 1))) end -= 1;
   let start = stripWhile(text, end, LINE_TAIL);
   if (start === end) return -1;
   let core = false;
   for (const ch of text.slice(start, end)) if (LINE_TAIL_CORE.test(ch)) core = true;
   if (!core) return -1;
-  if (start > 0 && isTokenAt(text, start - 1)) start = stripWhile(text, start, TOKEN_CHAR);
+  const token = start > 0 && isTokenAt(text, start - 1);
+  if (token) start = stripWhile(text, start, TOKEN_CHAR);
   let k = start;
   while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
   if (text.charAt(k - 1) === '满') return k - 1;
   const rangeLeft = rangeLeftEnd(text, start);
-  if (rangeLeft >= 0) start = stripWhile(text, rangeLeft, LINE_TAIL);
+  if (rangeLeft < 0) return token ? start : k;
+  start = stripWhile(text, rangeLeft, LINE_TAIL);
+  while (start > 0 && isAmountSpace(text.charAt(start - 1))) start -= 1;
   return start;
 }
 
