@@ -1,43 +1,66 @@
 // Admin step-up tokens and the permission guard of admin operations (F1-06l; 08 BR-ID-34
-// 「后台 step-up 分两档」, BR-ID-08 「只能用于 1 次成功的业务请求」 as the admin side follows it; 04 §7
-// 10003 / 10403; 04 §11; ruling §9.2 #4, #5).
+// 「二次验证分三档」: none / sudo / strict, whitelist only; BR-ID-08 「只能用于 1 次成功的业务请求」
+// as the admin side follows it; 04 §7 10003 / 10403; 04 §11).
 //
 // Tokens: an opaque random string (32 random bytes, base64url) handed out by POST
 // /admin/v1/auth/step-up. Redis (namespace `admin-step-up`) keeps, under the SHA-256 of the
-// token, the account, app and admin session that obtained it, its tier and its expiry by the
-// Clock (5 minutes); the Redis TTL only cleans up.
+// token, the account, app and admin session that obtained it, the second-factor method (record
+// only) and its expiry by the Clock (5 minutes); the Redis TTL only cleans up. Tokens are not
+// tiered (BR-ID-34: sudo and strict do not differ by method): a live token of this account and
+// session that no operation has taken yet serves any sudo or strict operation.
 //
 // Guard (for the admin operations of every module, through ../index.ts), in this order:
 //   1. permission: a super admin has every point; another account needs the point ticked, else
 //      10403 data.reason=admin_permission_denied (nothing else is read, no token is used);
-//   2. tier = the operation's tier under the point (specs/permissions.yaml), null → run the
-//      operation without touching any token, also when one is sent;
-//   3. sms tier on an account without a verify phone → 10003 data {tier: sms, reason:
-//      verify_phone_missing} (super admins too);
-//   4. X-Step-Up-Token missing, unknown, expired, of another account, app or session, of
-//      another tier, issued before the account's voiding instant (B1-34h: disable, authenticator
-//      reset, initial password regeneration), or in use by a concurrent request → 10003 data
-//      {tier} (super admins too);
-//   5. the token is claimed (SET NX of a claim key, atomically with its existence check), so
-//      concurrent requests with one token run the operation at most once; the operation runs;
-//      HTTP 2xx with code 0 consumes the token (the claim stays until the token's expiry);
-//      any other answer (a business refusal), or a thrown error that is a known roll-back,
-//      releases the claim: the token stays usable while it is valid. A thrown error whose
-//      outcome is unknown (B2-02ze, BR-ID-34 一次性: the COMMIT failed or its acknowledgement
-//      was lost — SQLSTATE class 08, 57P01–57P03, a driver's dropped-connection error without
-//      SQLSTATE, IdempotencyError('outcome_unknown'), the agreed AdminOutcomeUnknownError;
-//      classifier and its reasons in ./step-up-outcome.ts) keeps the claim until the token's
-//      expiry: the token is void, a retry needs a fresh step-up, and the error is rethrown.
+//   2. tier = the tier of the route's contract operation (operationId) in specs/step-up.yaml
+//      (./step-up.gen.ts; keyed or conditional entries only when the call site names a listed
+//      key / condition); not listed → none: run the operation without reading or touching any
+//      token, also when one is sent. A read-only call never takes a tier. A call without an
+//      operationId (no explicit one, route outside the contract table) takes the point's display
+//      tier of specs/permissions.yaml instead (a list: one shared tier, else 50001);
+//   3. sudo: the admin session's last second-factor verification (secondFactorAtMs on the
+//      session record: login second step or any successful step-up; a record without it counts
+//      from the session's issuance) lies within 180 minutes by the Clock → run the operation, no
+//      token read; otherwise a token is needed, and a success on it restarts the window;
+//   4. strict (and sudo outside its window): X-Step-Up-Token missing, unknown, expired, of another
+//      account, app or session, issued before the account's voiding instant (B1-34h: disable,
+//      authenticator reset, initial password regeneration), bound to another operation, or in
+//      use by a concurrent request → 10003 data {tier} (super admins too);
+//   5. the token is claimed (SET NX of a claim key, atomically with its existence and binding
+//      checks), so concurrent requests with one token run the operation at most once. The first
+//      strict operation that claims a token binds it to its operationId: from then on only that
+//      operation may retry with it until it expires (a sudo use never binds). The operation runs;
+//      a business success (HTTP 2xx, code 0, and an `outcome` other than rejected where the answer
+//      has one) consumes the token (the claim stays until the token's expiry); any other answer
+//      (a business refusal, code 0 with outcome=rejected), or a thrown error that is a known
+//      roll-back, releases the claim: the token stays usable while it is valid. A thrown error
+//      whose outcome is unknown (B2-02ze; classifier in ./step-up-outcome.ts) keeps the claim
+//      until the token's expiry: the token is void, a retry needs a fresh step-up, and the error
+//      is rethrown.
 //
 // Pure module apart from Nest's HttpException (no decorators, erasable syntax).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type { Clock, RedisNamespace } from '../../platform/index.ts';
-import { later } from '../domain/login-policy.ts';
-import { requiredStepUpTier, type AdminStepUpTier } from '../domain/permission-catalog.ts';
+import { ADMIN_TOKEN_TTL_SEC, later } from '../domain/login-policy.ts';
+import {
+  getAdminPermissionCatalog,
+  type AdminPermissionEntry,
+  type AdminStepUpMethod,
+  type AdminStepUpTier,
+} from '../domain/permission-catalog.ts';
+import { adminStepUpTierOf } from '../domain/step-up-catalog.ts';
 import { issuedBeforeVoid, type AdminRevocations } from '../infra/admin-revocations.ts';
-import { STEP_UP_CLEANUP_MARGIN_SEC, STEP_UP_TOKEN_TTL_MS } from '../domain/step-up-policy.ts';
+import type { AdminSessions } from '../infra/admin-sessions.ts';
+import {
+  STEP_UP_CLEANUP_MARGIN_SEC,
+  STEP_UP_TOKEN_TTL_MS,
+  SUDO_WINDOW_MS,
+} from '../domain/step-up-policy.ts';
 import { isOutcomeUnknown } from './step-up-outcome.ts';
+
+/** What a token records of its issuance (record only; the guard never compares it). */
+export type AdminStepUpRecordedTier = AdminStepUpTier | AdminStepUpMethod;
 
 /** Redis namespace shared by the HTTP issuance and every guarded operation. */
 export const ADMIN_STEP_UP_NAMESPACE = 'admin-step-up';
@@ -48,12 +71,12 @@ export interface AdminStepUpBinding {
   readonly appId: string;
   readonly adminId: string;
   readonly sessionId: string;
-  readonly tier: AdminStepUpTier;
+  readonly tier: AdminStepUpRecordedTier;
 }
 
 export interface AdminStepUpGrant {
   readonly step_up_token: string;
-  readonly tier: AdminStepUpTier;
+  readonly tier: AdminStepUpRecordedTier;
   readonly expire_at: string;
 }
 
@@ -67,14 +90,27 @@ export interface AdminPermissionPrincipal {
   readonly sessionId: string;
   readonly isSuper: boolean;
   readonly permissions: readonly string[];
-  readonly hasVerifyPhone: boolean;
+  /**
+   * Accepted from older callers and ignored: whether a verify phone is registered no longer decides
+   * anything in the guard (BR-ID-34: sudo / strict do not differ by method; `verify_phone_missing`
+   * is only the issuance's and the SMS sends' business precondition).
+   */
+  readonly hasVerifyPhone?: boolean;
 }
 
 export interface AdminPermissionRequest {
   /** Trusted server-injected account/session/grants, never request body fields. */
   readonly principal: AdminPermissionPrincipal;
   readonly permission: string | readonly string[];
-  readonly operation?: string;
+  /**
+   * operationId of the contract operation being run (the matched route's, server-derived).
+   * Without one (a route outside the contract table) the tier falls back to the permission
+   * point's display tier of specs/permissions.yaml, and a strict token binds to
+   * `permission:<points>[#<operations>]`.
+   */
+  readonly operationId?: string;
+  /** Config key(s), switch name or request condition of a keyed / conditional entry. */
+  readonly operation?: string | readonly string[];
   readonly readOnly?: boolean;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
   /** trace_id of the error envelopes (the request id); a fresh UUID when absent. */
@@ -87,7 +123,7 @@ export interface AdminBusinessResponse {
 }
 
 export interface AdminPermissionGuard {
-  /** Reject with an HTTP error envelope; consume only after a 2xx/code=0 result. */
+  /** Reject with an HTTP error envelope; consume only after a business success. */
   run(
     request: AdminPermissionRequest,
     business: () => Promise<AdminBusinessResponse>,
@@ -105,24 +141,32 @@ interface TokenRecord {
   readonly appId: string;
   readonly adminId: string;
   readonly sessionId: string;
-  readonly tier: AdminStepUpTier;
+  readonly tier: AdminStepUpRecordedTier;
   readonly expiresAtMs: number;
 }
 
 const tokenKey = (digest: string): string => `token:${digest}`;
 const claimKey = (digest: string): string => `token-claim:${digest}`;
+const boundKey = (digest: string): string => `token-bound:${digest}`;
 const digestOf = (token: string): string => createHash('sha256').update(token).digest('hex');
 
-/** Claim a live token: KEYS[1] token, KEYS[2] claim; 1 = claimed by this request. */
+/**
+ * Claim a live token: KEYS[1] token, KEYS[2] claim, KEYS[3] the operation it is bound to;
+ * ARGV[1] lifetime, ARGV[2] operationId, ARGV[3] '1' = bind on first claim (strict).
+ * 1 = claimed by this request; 0 = gone or held; -1 = bound to another operation.
+ */
 const CLAIM_SCRIPT = `if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
-if redis.call('SET', KEYS[2], '1', 'NX', 'EX', ARGV[1]) then return 1 end
-return 0`;
+local bound = redis.call('GET', KEYS[3])
+if bound and bound ~= ARGV[2] then return -1 end
+if not redis.call('SET', KEYS[2], '1', 'NX', 'EX', ARGV[1]) then return 0 end
+if ARGV[3] == '1' and not bound then redis.call('SET', KEYS[3], ARGV[2], 'EX', ARGV[1]) end
+return 1`;
 /** Consume after a successful operation: the token goes, the claim stays until it expires. */
 const CONSUME_SCRIPT = `return redis.call('DEL', KEYS[1])`;
-/** Release the claim after an operation that did not succeed. */
+/** Release the claim after an operation that did not succeed (a binding stays). */
 const RELEASE_SCRIPT = `return redis.call('DEL', KEYS[1])`;
 
-const TIERS: ReadonlySet<unknown> = new Set(['totp', 'sms']);
+const TIERS: ReadonlySet<unknown> = new Set(['sudo', 'strict', 'totp', 'sms']);
 
 function parseRecord(value: unknown): TokenRecord | undefined {
   if (typeof value !== 'string') return undefined;
@@ -148,17 +192,25 @@ function ttlUntil(expiresAtMs: number, nowMs: number): number {
   return Math.max(1, Math.ceil((expiresAtMs - nowMs) / 1000)) + STEP_UP_CLEANUP_MARGIN_SEC;
 }
 
-/** 10003 with data.tier (and data.reason=verify_phone_missing for an sms tier without phone). */
-export function stepUpRequired(
-  tier: AdminStepUpTier,
-  traceId: string,
-  verifyPhoneMissing = false,
-): HttpException {
+/** 10003 with data.tier (sudo / strict). */
+export function stepUpRequired(tier: AdminStepUpTier, traceId: string): HttpException {
+  return new HttpException(
+    { code: 10003, msg: STEP_UP_MESSAGES[10003], data: { tier }, trace_id: traceId },
+    403,
+  );
+}
+
+/**
+ * 10003 data.reason=verify_phone_missing: a business precondition (no verify phone registered),
+ * never the guard's. Only the step-up issuance (method sms), the step-up SMS and the notify SMS
+ * retest answer it (BR-ID-34 / BR-ID-45).
+ */
+export function verifyPhoneMissing(traceId: string): HttpException {
   return new HttpException(
     {
       code: 10003,
-      msg: verifyPhoneMissing ? STEP_UP_MESSAGES.verify_phone_missing : STEP_UP_MESSAGES[10003],
-      data: verifyPhoneMissing ? { tier, reason: 'verify_phone_missing' } : { tier },
+      msg: STEP_UP_MESSAGES.verify_phone_missing,
+      data: { reason: 'verify_phone_missing' },
       trace_id: traceId,
     },
     403,
@@ -206,19 +258,38 @@ function headerToken(headers: AdminPermissionRequest['headers']): string | undef
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
-const succeeded = (result: AdminBusinessResponse): boolean =>
-  result.statusCode >= 200 && result.statusCode <= 299 && result.body.code === 0;
+/**
+ * A business success spends the token (BR-ID-34 「验证结果只能用于一次成功的操作」): HTTP 2xx,
+ * code 0 and, for an answer that carries an `outcome`, an outcome other than rejected (code 0
+ * with outcome=rejected is a definite refusal: the token stays usable for a retry).
+ */
+function succeeded(result: AdminBusinessResponse): boolean {
+  if (result.statusCode < 200 || result.statusCode > 299 || result.body.code !== 0) return false;
+  const data = result.body.data;
+  const outcome =
+    typeof data === 'object' && data !== null ? (data as { outcome?: unknown }).outcome : undefined;
+  return outcome !== 'rejected';
+}
 
 export interface AdminStepUpGateRequest {
   /** The verified admin_token's account and session (server-injected). */
   readonly principal: Pick<AdminPermissionPrincipal, 'appId' | 'adminId' | 'sessionId'>;
-  readonly tier: AdminStepUpTier;
+  /**
+   * sudo or strict. The former tier words totp / sms of internal callers are still accepted and
+   * run as strict (a token every time, no sudo window), as they always needed a token.
+   */
+  readonly tier: AdminStepUpTier | AdminStepUpMethod;
+  /**
+   * The contract operation being run: a strict token is bound to it on first use. An internal
+   * call without one binds nothing (a token already bound to an operation is still refused).
+   */
+  readonly operationId?: string;
   readonly headers: AdminPermissionRequest['headers'];
   readonly traceId: string;
 }
 
 export interface AdminStepUpGate {
-  /** Steps 4 and 5 of the guard for a known tier (super-only operations use it directly). */
+  /** Steps 3 to 5 of the guard for a known tier (super-only operations use it directly). */
   run(
     request: AdminStepUpGateRequest,
     business: () => Promise<AdminBusinessResponse>,
@@ -226,15 +297,35 @@ export interface AdminStepUpGate {
 }
 
 /**
- * The step-up token part of the guard (steps 4 and 5) for an operation whose tier is fixed by the
- * contract rather than by a permission point (B1-34h: the super admin's /admin/v1/admins writes).
+ * The step-up part of the guard (steps 3 to 5) for an operation whose tier is already known
+ * (B1-34h: the super admin's /admin/v1/admins writes use it directly).
  */
 export function createAdminStepUpGate(deps: {
   readonly clock: Clock;
   readonly redis: RedisNamespace;
   readonly revocations?: AdminRevocations;
+  /** Admin sessions (namespace admin-auth): the sudo window. Without it sudo always needs a token. */
+  readonly sessions?: AdminSessions;
 }): AdminStepUpGate {
   const { clock, redis } = deps;
+
+  /** Step 3: the session's last second-factor verification lies within the sudo window. */
+  const inSudoWindow = async (principal: AdminStepUpGateRequest['principal']): Promise<boolean> => {
+    if (deps.sessions === undefined) return false;
+    const session = await deps.sessions.read(principal.sessionId);
+    if (
+      session === undefined ||
+      session.appId !== principal.appId ||
+      session.adminId !== principal.adminId
+    ) {
+      return false;
+    }
+    // A record written before secondFactorAtMs existed counts from the session's issuance (the
+    // login second step that opened it): its absolute expiry minus the admin_token lifetime.
+    const startMs = session.secondFactorAtMs ?? session.expiresAtMs - ADMIN_TOKEN_TTL_SEC * 1000;
+    const nowMs = clock.now().getTime();
+    return nowMs >= startMs && nowMs - startMs < SUDO_WINDOW_MS;
+  };
 
   /** Best effort: a failure leaves the claim in place, which keeps the token unusable. */
   const quietly = async (script: string, key: string): Promise<void> => {
@@ -254,7 +345,9 @@ export function createAdminStepUpGate(deps: {
 
   return {
     async run(request, business) {
-      const { principal, tier, traceId } = request;
+      const { principal, operationId, traceId } = request;
+      const tier: AdminStepUpTier = request.tier === 'sudo' ? 'sudo' : 'strict';
+      if (tier === 'sudo' && (await inSudoWindow(principal))) return await business();
       const token = headerToken(request.headers);
       if (token === undefined) throw stepUpRequired(tier, traceId);
       const digest = digestOf(token);
@@ -266,14 +359,13 @@ export function createAdminStepUpGate(deps: {
         record.appId !== principal.appId ||
         record.adminId !== principal.adminId ||
         record.sessionId !== principal.sessionId ||
-        record.tier !== tier ||
         (await voided(record))
       ) {
         throw stepUpRequired(tier, traceId);
       }
       const claimed = await redis.eval(CLAIM_SCRIPT, {
-        keys: [tokenKey(digest), claimKey(digest)],
-        args: [],
+        keys: [tokenKey(digest), claimKey(digest), boundKey(digest)],
+        args: [operationId ?? '', tier === 'strict' && operationId !== undefined ? '1' : '0'],
         ttlSeconds: ttlUntil(record.expiresAtMs, nowMs),
       });
       if (claimed !== 1) throw stepUpRequired(tier, traceId);
@@ -286,11 +378,64 @@ export function createAdminStepUpGate(deps: {
         if (!isOutcomeUnknown(error)) await quietly(RELEASE_SCRIPT, claimKey(digest));
         throw error;
       }
-      if (succeeded(result)) await quietly(CONSUME_SCRIPT, tokenKey(digest));
-      else await quietly(RELEASE_SCRIPT, claimKey(digest));
+      if (succeeded(result)) {
+        await quietly(CONSUME_SCRIPT, tokenKey(digest));
+        // A sudo operation done on a token restarts the sudo window (best effort).
+        if (tier === 'sudo' && deps.sessions !== undefined) {
+          try {
+            await deps.sessions.markSecondFactor(principal.sessionId, clock.now().getTime());
+          } catch {
+            // The window only stays as it was; the operation has succeeded.
+          }
+        }
+      } else {
+        await quietly(RELEASE_SCRIPT, claimKey(digest));
+      }
       return result;
     },
   };
+}
+
+const TIER_RANK: Readonly<Record<AdminStepUpTier, number>> = { sudo: 1, strict: 2 };
+const DISPLAY_BY_KEY: ReadonlyMap<string, AdminPermissionEntry> = new Map(
+  getAdminPermissionCatalog().map((entry) => [entry.key, entry]),
+);
+
+/**
+ * Fallback tier of a call without a contract operation: the point's display tier of
+ * specs/permissions.yaml (the highest tier of its operations), or the tier of a listed operation
+ * under the point that the call names (a list: the highest of the named ones). A key outside the
+ * catalog is a programming error of the calling route, never a pass.
+ */
+function displayStepUpTierOf(
+  permission: string,
+  operation: string | readonly string[] | undefined,
+): AdminStepUpTier | null {
+  const entry = DISPLAY_BY_KEY.get(permission);
+  if (entry === undefined) throw new Error(`admin: unknown permission point ${permission}`);
+  const named: readonly string[] =
+    operation === undefined ? [] : typeof operation === 'string' ? [operation] : operation;
+  const special = entry.operations.filter((item) => named.includes(item.operation));
+  if (special.length === 0) return entry.step_up_tier;
+  return special.reduce<AdminStepUpTier | null>(
+    (top, item) =>
+      item.tier !== null && (top === null || TIER_RANK[item.tier] > TIER_RANK[top])
+        ? item.tier
+        : top,
+    null,
+  );
+}
+
+/** Stable stand-in for the operationId a strict token binds to when there is none. */
+function fallbackBindingKey(
+  points: readonly string[],
+  operation: string | readonly string[] | undefined,
+): string {
+  const named: readonly string[] =
+    operation === undefined ? [] : typeof operation === 'string' ? [operation] : operation;
+  return named.length === 0
+    ? `permission:${points.join(',')}`
+    : `permission:${points.join(',')}#${named.join(',')}`;
 }
 
 export function createAdminPermissionGuard(deps: {
@@ -298,36 +443,61 @@ export function createAdminPermissionGuard(deps: {
   readonly redis: RedisNamespace;
   /** B1-34h voiding instants (namespace admin-auth); the admin entry always passes it. */
   readonly revocations?: AdminRevocations;
+  /** Admin sessions (namespace admin-auth): the sudo window. */
+  readonly sessions?: AdminSessions;
 }): AdminPermissionGuard {
   const gate = createAdminStepUpGate(deps);
 
   return {
     async run(request, business) {
-      const { principal, permission, operation, readOnly } = request;
+      const { principal, permission, operationId, operation, readOnly } = request;
       const traceId = request.traceId ?? randomUUID();
       const points = typeof permission === 'string' ? [permission] : permission;
       const [first] = points;
       if (first === undefined) throw new Error('admin: empty permission selection');
-
-      // Validate every point of a write list, even those this account does not hold.
-      // A read deliberately never resolves tiers (including operation-specific overrides).
-      let tier: AdminStepUpTier | null = null;
-      if (typeof permission !== 'string' && readOnly !== true) {
-        tier = requiredStepUpTier(first, operation);
-        if (points.some((point) => requiredStepUpTier(point, operation) !== tier)) {
-          throw new Error('admin: permission selection has differing step-up tiers');
+      if (operationId === undefined) {
+        // No contract operation (no explicit operationId, the matched route is not in the
+        // contract table): the point's display tier decides, with the point-list rules as before.
+        let fallbackTier: AdminStepUpTier | null = null;
+        if (typeof permission !== 'string' && readOnly !== true) {
+          fallbackTier = displayStepUpTierOf(first, operation);
+          if (points.some((point) => displayStepUpTierOf(point, operation) !== fallbackTier)) {
+            throw new Error('admin: permission selection has differing step-up tiers');
+          }
         }
+        if (!principal.isSuper && !points.some((point) => principal.permissions.includes(point))) {
+          throw permissionDenied(traceId);
+        }
+        if (readOnly === true) return await business();
+        if (typeof permission === 'string') {
+          fallbackTier = displayStepUpTierOf(permission, operation);
+        }
+        if (fallbackTier === null) return await business();
+        return await gate.run(
+          {
+            principal,
+            tier: fallbackTier,
+            operationId: fallbackBindingKey(points, operation),
+            headers: request.headers,
+            traceId,
+          },
+          business,
+        );
       }
       if (!principal.isSuper && !points.some((point) => principal.permissions.includes(point))) {
         throw permissionDenied(traceId);
       }
-      if (readOnly === true) return await business();
-      // Preserve single-point writes: check the permission before resolving its tier.
-      if (typeof permission === 'string') tier = requiredStepUpTier(permission, operation);
+      const tier = adminStepUpTierOf(operationId, operation);
+      if (readOnly === true) {
+        // A read-only check never verifies; a listed operation marked so is a wiring error.
+        if (tier !== null) throw new Error(`admin: ${operationId} needs ${tier}, not read-only`);
+        return await business();
+      }
       if (tier === null) return await business();
-      if (tier === 'sms' && !principal.hasVerifyPhone) throw stepUpRequired(tier, traceId, true);
-
-      return await gate.run({ principal, tier, headers: request.headers, traceId }, business);
+      return await gate.run(
+        { principal, tier, operationId, headers: request.headers, traceId },
+        business,
+      );
     },
   };
 }

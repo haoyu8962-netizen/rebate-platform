@@ -1,7 +1,7 @@
 // B2-09b: POST /admin/v1/recon-diffs/{recon_diff_id}/close (contracts/openapi.yaml
 // closeAdminReconDiff; 08 BR-FUND-19 差错单关闭时解除冻结记录, BR-FUND-22 「已关闭（不处理）」,
 // BR-WDR-05 冻结记录逐条解除; B2-09h: 编排裁定 D10-447 ②, BR-FUND-04 ④ 结构化结论). The controller (http/admin/) only authorises through the
-// AdminOperationGuard (fund.recon, no step-up), takes the parameters and calls closeAdminReconDiff.
+// AdminOperationGuard (fund.recon; sudo when the close releases a hold, BR-ID-34), takes the parameters and calls closeAdminReconDiff.
 //
 // closeAdminReconDiff runs under platform idempotency in its transactional mode (subject
 // a:<admin_users.id>, the concrete path, the Idempotency-Key header): a missing or malformed key is
@@ -42,6 +42,15 @@ export interface ReconDiffHoldRelease {
     trx: Transaction<DB>,
     input: { readonly appId: string; readonly sourceRef: string; readonly releasedBy: string },
   ): Promise<{ readonly released: number }>;
+  /**
+   * B1-18l (08 BR-ID-34): payout's read-only check whether an unreleased hold of `sourceRef`
+   * exists (payout owns withdraw_holds; ledger never reads the table). Needed only where a close
+   * is decided by it (the admin route, `holdsAllowed`); without it such a close fails closed.
+   */
+  hasUnreleasedBySource?(
+    db: Kysely<DB> | Transaction<DB>,
+    input: { readonly appId: string; readonly sourceRef: string },
+  ): Promise<boolean>;
 }
 
 export interface CloseAdminReconDiffDeps {
@@ -65,6 +74,45 @@ export interface ReconDiffCloseRequest {
   /** The Idempotency-Key header, or undefined (→ 20001 by the idempotency module). */
   readonly key: string | undefined;
   readonly traceId: string;
+  /**
+   * BR-ID-34: true = the guard ran this close as sudo (it found unreleased holds of the diff);
+   * false = it ran as none, so a close that would release a hold after all is refused 20902
+   * (holds came meanwhile). Absent: holds are released as before (no check, no extra read).
+   */
+  readonly holdsAllowed?: boolean;
+}
+
+/**
+ * Whether closing the diff would release a withdraw hold (an unreleased hold whose source_ref is
+ * `recon_diff:<id>`), read through payout's port: BR-ID-34 puts such a close on sudo
+ * (「解除提现冻结」, closeAdminReconDiff `when`). Without the port the answer is true (fail closed:
+ * the close is treated as releasing and needs sudo).
+ */
+export async function reconDiffReleasesHold(
+  deps: Pick<CloseAdminReconDiffDeps, 'db' | 'holds'>,
+  appId: string,
+  reconDiffId: string,
+): Promise<boolean> {
+  const { holds } = deps;
+  if (holds.hasUnreleasedBySource === undefined) return true;
+  return await holds.hasUnreleasedBySource(deps.db, {
+    appId,
+    sourceRef: reconDiffHoldSource(reconDiffId.toLowerCase()),
+  });
+}
+
+/** The in-transaction re-check of a close the guard ran as none (`holdsAllowed: false`). */
+async function holdsAppeared(
+  deps: CloseAdminReconDiffDeps,
+  trx: Transaction<DB>,
+  appId: string,
+  id: string,
+): Promise<boolean> {
+  const { holds } = deps;
+  if (holds.hasUnreleasedBySource === undefined) {
+    throw new Error('ledger: a close decided by its holds needs the payout hold check');
+  }
+  return await holds.hasUnreleasedBySource(trx, { appId, sourceRef: reconDiffHoldSource(id) });
 }
 
 type ReconDiffOutcome = Schema<'AdminReconDiffOutcome'>;
@@ -158,6 +206,11 @@ export function closeAdminReconDiff(
       if (row === undefined) return fieldsRefusal(['recon_diff_id'], traceId);
       if (row.status !== 'open' && row.status !== 'processing') return conflictRefusal(traceId);
       if (outcome !== undefined && !takesOutcome(row)) return fieldsRefusal(['outcome'], traceId);
+      // BR-ID-34: the guard ran this close as none (no hold to release then); a hold added since
+      // would be released without sudo, so the close is refused instead (20902, nothing changed).
+      if (request.holdsAllowed === false && (await holdsAppeared(deps, trx, appId, id))) {
+        return conflictRefusal(traceId);
+      }
       const closed = await closeAdminReconDiffRow(trx, {
         appId,
         id,

@@ -240,6 +240,8 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
       appId: account.appId,
       expiresAtMs: expiresAt.getTime(),
       lastSeenMs: now.getTime(),
+      // The login second step is a second-factor verification: the sudo window opens here.
+      secondFactorAtMs: now.getTime(),
     });
     if (await voidedSince(account, openedAtMs)) {
       await sessions.revoke(claims.sessionId);

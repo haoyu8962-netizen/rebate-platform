@@ -5,8 +5,11 @@
 // Mounted only by LedgerAdminModule.forAdmin on the admin entry. The admin request check has
 // verified the admin_token and the route schema the body, the path and the Idempotency-Key header
 // before this runs; the AdminOperationGuard re-reads the account and checks the permission point
-// fund.recon (fund.view is not enough; a super admin holds every point; step-up tier null: no
-// X-Step-Up-Token is read). Inside the guard the use case runs under platform idempotency (subject
+// fund.recon (fund.view is not enough; a super admin holds every point). BR-ID-34: a close that
+// would release a withdraw hold is sudo (closeAdminReconDiff, `when` fund.recon.close_releasing_hold
+// in specs/step-up.yaml), decided before the guard through payout's read-only hold check; any other
+// close is none (no X-Step-Up-Token is read), and its transaction refuses 20902 should a hold have
+// appeared meanwhile. Inside the guard the use case runs under platform idempotency (subject
 // a:<admin_users.id>) and returns the exact bytes to send — the stored first answer on a replay —
 // so the reply is written raw here, as payment's admin refunds do. Without the database or the
 // idempotency primitive (isolated HTTP unit tests) the route still registers and every call fails
@@ -16,20 +19,23 @@ import { RouteSchema } from '@nestjs/platform-fastify';
 import type { Schema } from '@couli/contracts-ts';
 import {
   AdminOperationGuard,
+  adminPrincipal,
   contractRouteSchema,
   type CheckedRequest,
   type IdempotentResponse,
 } from '../../../platform/index.ts';
 import {
   closeAdminReconDiff,
+  reconDiffReleasesHold,
   type CloseAdminReconDiffDeps,
 } from '../../application/admin-recon-diff-close.ts';
 
 /** Nest token of the use case dependencies (null in a process without database or idempotency). */
 export const RECON_DIFF_CLOSE_DEPS = Symbol('LEDGER_RECON_DIFF_CLOSE_DEPS');
 
-/** specs/permissions.yaml: fund.recon, step-up tier null. */
+/** specs/permissions.yaml: fund.recon; specs/step-up.yaml: sudo only for a close releasing a hold. */
 const PERMISSION = 'fund.recon';
+const CLOSE_RELEASING_HOLD = 'fund.recon.close_releasing_hold';
 
 export interface AdminReconDiffCloseRequest extends CheckedRequest {
   /** Trace id set by `genReqId`. */
@@ -66,7 +72,17 @@ export class AdminReconDiffCloseController {
     reply: AdminReconDiffCloseRawReply,
   ): Promise<void> {
     let sent: IdempotentResponse | undefined;
-    await this.#guard.run({ request, permission: PERMISSION }, async (actor) => {
+    // BR-ID-34: a close that releases a withdraw freeze is sudo, any other close none. The app is
+    // the verified principal's (the guard re-checks the account before anything runs).
+    const principal = adminPrincipal(request);
+    const releasing =
+      this.#deps !== null &&
+      principal !== undefined &&
+      (await reconDiffReleasesHold(this.#deps, principal.appId, reconDiffId));
+    const access = releasing
+      ? { request, permission: PERMISSION, operation: CLOSE_RELEASING_HOLD }
+      : { request, permission: PERMISSION };
+    await this.#guard.run(access, async (actor) => {
       const deps = this.#deps;
       if (deps === null) {
         throw new Error('ledger: closing a recon diff needs the database and idempotency');
@@ -79,9 +95,14 @@ export class AdminReconDiffCloseController {
           ip: typeof request.ip === 'string' && request.ip.length > 0 ? request.ip : null,
         },
         reconDiffId,
-        { body, key: header(request, 'idempotency-key'), traceId: request.id },
+        {
+          body,
+          key: header(request, 'idempotency-key'),
+          traceId: request.id,
+          holdsAllowed: releasing,
+        },
       );
-      // The guard reads the code (no step-up for fund.recon); the bytes are sent below.
+      // The guard reads the code; the bytes are sent below.
       return { statusCode: sent.status, body: JSON.parse(sent.body) as { code: number } };
     });
     if (sent === undefined) throw new Error('ledger: admin guard returned without an answer');

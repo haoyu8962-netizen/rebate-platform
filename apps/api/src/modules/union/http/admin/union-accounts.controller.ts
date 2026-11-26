@@ -7,7 +7,7 @@
 // Mounted only by UnionAdminModule on the admin entry, as union-pids.controller.ts. The admin
 // request check has verified the admin_token and the route schema the JSON bodies before this
 // runs; AdminOperationGuard checks the account and the permission point union.account_auth
-// (list, result and callback read-only, without step-up; start and credential with the totp
+// (list, result and callback read-only, without step-up; start and credential with the sudo
 // step-up, whose token is consumed only after a 200 with code 0). Refusals are thrown inside the
 // guard, so a refused change never uses up the token. No Idempotency-Key (contract).
 import {

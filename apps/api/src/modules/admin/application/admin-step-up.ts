@@ -1,23 +1,19 @@
-// Admin step-up and the signed-in account's permissions (F1-06l; 08 BR-ID-34 「后台 step-up 分两
-// 档」; contract operations adminSendStepUpSms, adminStepUp, adminGetMyPermissions; ruling §9.2
-// #2–#4). The caller is the principal the admin token check verified (account active and not
-// locked, session live); nothing here trusts the request body for identity.
+// Admin step-up and the signed-in account's permissions (F1-06l; 08 BR-ID-34 「二次验证分三档」,
+// 「第二因子」; contract operations adminSendStepUpSms, adminStepUp, adminGetMyPermissions). The
+// caller is the principal the admin token check verified (account active and not locked, session
+// live); nothing here trusts the request body for identity.
 //
-//   sendSms: an account without a verify phone → 10003 (sms, verify_phone_missing), nothing sent;
-//     else one 6-digit code to the registered verify phone through identity's SmsSender port
-//     (purpose step_up), at most one per account every 60 seconds by the Clock (42901 with
-//     Retry-After); the code is valid 300 seconds and replaces any earlier one. The code is
-//     recorded before the SMS goes out (failing that: nothing sent, slot freed, 50001); a definite
-//     rejection by the provider withdraws the new code and frees the slot (50001); an unknown
-//     outcome (or a thrown error) counts as sent.
-//   stepUp: tier=totp accepts only the authenticator code (F1-06b verifier with the PG replay
-//     store, shared with the login step); tier=sms accepts only the latest SMS code sent, once
-//     (none pending, or a replaced, used or expired code → 20003, not counted; never a fallback
-//     to the authenticator code);
-//     tier=sms without a verify phone → 10003 (sms, verify_phone_missing). A wrong code of either
-//     tier is 20002 and counts towards the login-failure lock (F1-06k's counter: the 5th sets the
-//     lock and still answers 20002; afterwards the token check answers 10001). Success issues a
-//     step_up_token bound to the account, the admin session and the tier (5 minutes).
+//   sendSms: an account without a verify phone → 10003, nothing sent; else one 6-digit code to the
+//     registered verify phone through identity's SmsSender port (purpose step_up), at most one per
+//     account every 60 seconds by the Clock (42901 with Retry-After); the code is valid 300
+//     seconds and replaces any earlier one (record first, a definite rejection withdraws it).
+//   stepUp(method totp | sms): totp accepts only the authenticator code (F1-06b verifier with the
+//     PG replay store); sms accepts only the latest SMS code sent to the verify phone, once (none
+//     pending, or a replaced, used or expired code → 20003, not counted; no verify phone →
+//     10003). A wrong code is 20002 and counts towards the login-failure lock. Success issues a
+//     step_up_token bound to the account and the admin session (5 minutes; the method is stored
+//     as a record only — the token serves any sudo or strict operation) and restarts the
+//     session's sudo window (BR-ID-34 「sudo 窗口」).
 //   me: the account, its permission points (every point for a super admin) with their step-up
 //     annotation, and its verify phone masked (BR-ID-33) or null.
 //
@@ -26,7 +22,7 @@ import { randomInt } from 'node:crypto';
 import type { Clock, FieldCrypto } from '../../platform/index.ts';
 import {
   grantedPermissions,
-  type AdminPermissionDefinition,
+  type AdminStepUpMethod,
   type AdminStepUpTier,
 } from '../domain/permission-catalog.ts';
 import {
@@ -40,6 +36,7 @@ import {
 import type { TotpVerifier } from '../domain/totp.ts';
 import type { AdminAccount, AdminAccounts } from '../infra/admin-accounts.ts';
 import type { AdminProfile, AdminProfiles } from '../infra/admin-profiles.ts';
+import type { AdminSessions } from '../infra/admin-sessions.ts';
 import type { StepUpSmsCodes } from '../infra/step-up-sms-codes.ts';
 import { ADMIN_ACTIVE_STATUS, ADMIN_AUTH_AUDIT } from './admin-login.ts';
 import type { AdminStepUpGrant, AdminStepUpTokens } from './permission-guard.ts';
@@ -81,7 +78,7 @@ export type SendStepUpSmsResult =
 export type StepUpResult =
   | { readonly code: 0; readonly grant: AdminStepUpGrant }
   | { readonly code: 10001 }
-  /** sms tier without a registered verify phone. */
+  /** sms without a registered verify phone. */
   | { readonly code: 10003 }
   | { readonly code: 20002 }
   | { readonly code: 20003 };
@@ -94,7 +91,10 @@ export interface AdminMe {
   readonly permissions: readonly {
     readonly key: string;
     readonly step_up_tier: AdminStepUpTier | null;
-    readonly step_up_operations: AdminPermissionDefinition['operations'];
+    readonly step_up_operations: readonly {
+      readonly operation: string;
+      readonly tier: AdminStepUpTier;
+    }[];
   }[];
 }
 
@@ -102,7 +102,7 @@ export type AdminMeResult = { readonly code: 0; readonly me: AdminMe } | { reado
 
 export interface AdminStepUpService {
   sendSms(caller: AdminCaller): Promise<SendStepUpSmsResult>;
-  stepUp(caller: AdminCaller, tier: AdminStepUpTier, code: string): Promise<StepUpResult>;
+  stepUp(caller: AdminCaller, method: AdminStepUpMethod, code: string): Promise<StepUpResult>;
   me(caller: AdminCaller): Promise<AdminMeResult>;
 }
 
@@ -115,6 +115,8 @@ export interface AdminStepUpDeps {
   readonly smsCodes: StepUpSmsCodes;
   readonly sender: AdminSmsSender;
   readonly tokens: AdminStepUpTokens;
+  /** Admin sessions: a successful step-up restarts the sudo window. */
+  readonly sessions: Pick<AdminSessions, 'markSecondFactor'>;
   /** Field cipher: the verify phone, and the keyed hash (blind index) of SMS codes. */
   readonly crypto: Pick<FieldCrypto, 'decrypt' | 'blindIndex'>;
 }
@@ -131,7 +133,7 @@ const codeContext = (caller: AdminCaller): string =>
   `admin_step_up.sms_code:${caller.appId}:${caller.adminId}`;
 
 export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpService {
-  const { clock, accounts, profiles, totp, smsCodes, sender, tokens, crypto } = deps;
+  const { clock, accounts, profiles, totp, smsCodes, sender, tokens, sessions, crypto } = deps;
 
   const activeProfile = async (caller: AdminCaller): Promise<AdminProfile | undefined> => {
     const profile = await profiles.byId(caller.appId, caller.adminId);
@@ -156,15 +158,17 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
     return WRONG;
   };
 
-  const issue = async (caller: AdminCaller, tier: AdminStepUpTier): Promise<StepUpResult> => ({
-    code: 0,
-    grant: await tokens.issue({
+  const issue = async (caller: AdminCaller, tier: AdminStepUpMethod): Promise<StepUpResult> => {
+    const grant = await tokens.issue({
       appId: caller.appId,
       adminId: caller.adminId,
       sessionId: caller.sessionId,
       tier,
-    }),
-  });
+    });
+    // BR-ID-34 「sudo 窗口」: any successful sudo / strict verification restarts the window.
+    await sessions.markSecondFactor(caller.sessionId, clock.now().getTime());
+    return { code: 0, grant };
+  };
 
   return {
     async sendSms(caller) {
@@ -237,10 +241,10 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
       };
     },
 
-    async stepUp(caller, tier, code) {
+    async stepUp(caller, method, code) {
       const account = await accounts.byId(caller.appId, caller.adminId);
       if (account === undefined || account.status !== ADMIN_ACTIVE_STATUS) return EXPIRED;
-      if (tier === 'sms') {
+      if (method === 'sms') {
         const profile = await activeProfile(caller);
         if (profile === undefined) return EXPIRED;
         if (profile.verifyPhoneCipher === null) return PHONE_MISSING;
@@ -286,7 +290,9 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
           permissions: grantedPermissions(profile.isSuper, ticked).map((entry) => ({
             key: entry.key,
             step_up_tier: entry.step_up_tier,
-            step_up_operations: entry.operations,
+            step_up_operations: entry.operations.flatMap((item) =>
+              item.tier === null ? [] : [{ operation: item.operation, tier: item.tier }],
+            ),
           })),
         },
       };

@@ -69,7 +69,6 @@ it('[AC-F1-06u-UNIT#1] passes the fresh account and grants to the F1-06l guard a
       sessionId: 'sess-1',
       isSuper: false,
       permissions: ['content.platform_icon'],
-      hasVerifyPhone: true,
     },
     permission: 'content.platform_icon',
     operation: 'op',
@@ -154,4 +153,25 @@ it('[AC-F1-10c-UNIT#1] read-only requests forward the selection without accessin
   expect(headers).not.toHaveBeenCalled();
   expect(s.seen[0]).toMatchObject({ permission, readOnly: true, headers: {} });
   expect(business).toHaveBeenCalledOnce();
+});
+
+it('[AC-B1-18l-UNIT#8] the operationId comes from the matched contract route unless given; a route outside the contract has none', async () => {
+  const s = setup();
+  const business = vi.fn(async () => OK);
+  const routed = {
+    ...s.request,
+    method: 'post',
+    routeOptions: { url: '/admin/v1/users/:user_id/reveal' },
+  };
+  await s.port.run({ request: routed, permission: 'x.y' }, business);
+  expect(s.seen[0]).toMatchObject({ operationId: 'adminRevealUserField' });
+  await s.port.run(
+    { request: routed, permission: 'x.y', operationId: 'adminCreateExport' },
+    business,
+  );
+  expect(s.seen[1]).toMatchObject({ operationId: 'adminCreateExport' });
+  const probe = { ...s.request, method: 'GET', routeOptions: { url: '/__guard_mount_probe' } };
+  await s.port.run({ request: probe, permission: 'x.y' }, business);
+  expect(s.seen[2]).not.toHaveProperty('operationId');
+  expect(business).toHaveBeenCalledTimes(3);
 });

@@ -74,7 +74,7 @@ export class NotifyConflictError extends Error {
   }
 }
 
-/** 10003 data {tier: totp, reason: verify_phone_missing}: a retest without a verify phone. */
+/** 10003 data {reason: verify_phone_missing}: a retest without a verify phone. */
 export class NotifyVerifyPhoneMissingError extends Error {
   constructor() {
     super('notify channels: no verify phone for the test SMS');

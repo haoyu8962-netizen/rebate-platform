@@ -107,7 +107,11 @@ export type {
   RejectWithdrawalCommand,
   WithdrawalCommandResult,
 } from './application/withdrawal-commands.ts';
-export { createWithdrawHolds, releaseWithdrawHoldsBySource } from './application/withdraw-holds.ts';
+export {
+  createWithdrawHolds,
+  hasUnreleasedWithdrawHoldsBySource,
+  releaseWithdrawHoldsBySource,
+} from './application/withdraw-holds.ts';
 export { createWithdrawalInFlightReader } from './application/withdrawal-in-flight.ts';
 export { createWentNegativeConsumer, WENT_NEGATIVE_CONSUMER } from './application/went-negative.ts';
 export type { WentNegativeConsumer, WentNegativeOptions } from './application/went-negative.ts';

@@ -72,7 +72,11 @@ export type { AdminHttpPolicy } from './admin-auth.module.ts';
 export { ADMIN_CHECK, ADMIN_HTTP_POLICY } from './application/tokens.ts';
 export { isAdminCheck } from './application/admin-check.ts';
 export { getAdminPermissionCatalog } from './domain/permission-catalog.ts';
-export type { AdminPermissionDefinition, AdminStepUpTier } from './domain/permission-catalog.ts';
+export type {
+  AdminPermissionDefinition,
+  AdminPermissionEntry,
+  AdminStepUpTier,
+} from './domain/permission-catalog.ts';
 export {
   createAdminPermissionGuard,
   createAdminStepUpTokens,

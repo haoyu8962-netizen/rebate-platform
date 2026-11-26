@@ -24,6 +24,7 @@ async function setup(account: Partial<AdminAccount>, voidedAt: number | null) {
     create: async () => undefined,
     read: async () => record,
     touch: async () => true,
+    markSecondFactor: async () => true,
     revoke: async () => undefined,
   };
   const row: AdminAccount = {

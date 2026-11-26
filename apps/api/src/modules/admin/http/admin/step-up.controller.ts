@@ -19,7 +19,7 @@ import type {
   StepUpResult,
 } from '../../application/admin-step-up.ts';
 import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
-import { stepUpRequired } from '../../application/permission-guard.ts';
+import { verifyPhoneMissing } from '../../application/permission-guard.ts';
 import { ADMIN_STEP_UP } from '../../application/tokens.ts';
 
 type SendResponse = Schema<'SendSmsCodeResponse'>;
@@ -66,7 +66,8 @@ function failure(
     case 10001:
       return new HttpException({ code: 10001, msg: ADMIN_MESSAGES[10001], trace_id: traceId }, 401);
     case 10003:
-      return stepUpRequired('sms', traceId, true);
+      // No registered verify phone (a business precondition, not a tier; BR-ID-34 / BR-ID-45).
+      return verifyPhoneMissing(traceId);
     case 20002:
     case 20003:
       return new HttpException(
@@ -105,7 +106,7 @@ export class AdminStepUpController {
     };
   }
 
-  /** adminStepUp: an authenticator or SMS code → a step_up_token of that tier. */
+  /** adminStepUp: an authenticator or SMS code (by method) → a step_up_token for sudo / strict. */
   @Post('auth/step-up')
   @HttpCode(200)
   @RouteSchema(contractRouteSchema('adminStepUp'))
@@ -123,7 +124,14 @@ export class AdminStepUpController {
     }
     const result = await this.stepUp.stepUp(caller(request), method, request.body.code);
     if (result.code !== 0) throw failure(result, request.id);
-    return { code: 0, msg: '', data: { ...result.grant }, trace_id: request.id };
+    const { step_up_token, expire_at } = result.grant;
+    // tier echoes the request's method (record only).
+    return {
+      code: 0,
+      msg: '',
+      data: { step_up_token, tier: method, expire_at },
+      trace_id: request.id,
+    };
   }
 
   /** adminGetMyPermissions: the account, its permission points and their step-up tiers. */

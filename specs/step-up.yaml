@@ -1,0 +1,163 @@
+# 后台二次验证档位的机读清单（08 BR-ID-34「二次验证分三档」「白名单制与防漂移」第 3 条）。
+# 逐个后台操作（contracts/openapi.yaml 的 operationId）登记 sudo 或 strict；没有登记的后台操作一律 none
+# （不做二次验证，守卫不读 X-Step-Up-Token、不回 10003）。代理不得自行增加条目或提档（白名单制）。
+#
+# 结构：
+#   version     每次改动递增
+#   operations  每条 {operation_id, tier, category, permissions, when?}
+#     operation_id  contracts/openapi.yaml 里 /admin/v1 操作的 operationId；其 x-step-up 必须等于 tier
+#     tier          sudo（会话最近一次第二因子验证起 180 分钟内不重问）/ strict（每次验证）
+#     category      BR-ID-34 两张清单里的类别（只作说明）
+#     permissions   该操作所在的权限点（me/permissions 的展示档位由此推出；超管专属操作为 []）
+#     when          可选。只有调用点声明的条件命中其中一项时才按 tier 验证，否则 none：
+#                   按配置键或开关名分档的，登记键名（批量改含任一项即按 tier）；按请求内容分档的，
+#                   登记调用点传入的条件名。没有 when 的操作每次都按 tier。
+#
+# 运行时不解析本文件：apps/api/src/modules/admin/scripts/generate-step-up.ts 生成
+# apps/api/src/modules/admin/domain/step-up.gen.ts，并在生成时核对：本清单与契约 x-step-up 一一对应、
+# specs/permissions.yaml 的展示档位等于本清单推出的值。改动本文件或契约后重新生成。
+version: '1'
+operations:
+  # ---- strict ----
+  - operation_id: adminSaveAdminPermissions
+    tier: strict
+    category: 分配或变更权限
+    permissions: []
+  - operation_id: adminCreateAdjustment
+    tier: strict
+    category: 人工调账
+    permissions: [fund.adjust]
+  - operation_id: adminApproveAdjustment
+    tier: strict
+    category: 人工调账
+    permissions: [fund.adjust]
+  - operation_id: adminApproveBadDebtWriteoff
+    tier: strict
+    category: 坏账核销
+    permissions: [fund.writeoff]
+  - operation_id: adminCreatePayoutBatch
+    tier: strict
+    category: 执行打款
+    permissions: [payout.execute]
+  - operation_id: adminUpdateKillSwitch
+    tier: strict
+    category: 改自动到账开关与上限
+    permissions: [switch.all]
+    when:
+      - withdraw.auto_payout.enabled
+  - operation_id: adminUpdateConfigItem
+    tier: strict
+    category: 改自动到账开关与上限
+    permissions: [config.business]
+    when:
+      - withdraw.auto_payout.max_amount_fen
+      - withdraw.auto_payout.platform_daily_max_fen
+      - withdraw.auto_payout.payee_daily_max_count
+      - withdraw.auto_payout.payee_monthly_max_count
+      - withdraw.auto_payout.user_daily_max_count
+      - withdraw.auto_payout.user_monthly_max_count
+      - payout.single_cap_fen
+      - payout.daily_cap_fen
+      - payout.wechat.single_cap_fen
+      - payout.wechat.daily_cap_fen
+  - operation_id: adminBatchUpdateConfigItems
+    tier: strict
+    category: 改自动到账开关与上限
+    permissions: [config.business]
+    when:
+      - withdraw.auto_payout.max_amount_fen
+      - withdraw.auto_payout.platform_daily_max_fen
+      - withdraw.auto_payout.payee_daily_max_count
+      - withdraw.auto_payout.payee_monthly_max_count
+      - withdraw.auto_payout.user_daily_max_count
+      - withdraw.auto_payout.user_monthly_max_count
+      - payout.single_cap_fen
+      - payout.daily_cap_fen
+      - payout.wechat.single_cap_fen
+      - payout.wechat.daily_cap_fen
+  - operation_id: adminRollbackConfigItem
+    tier: strict
+    category: 改自动到账开关与上限
+    permissions: [config.business]
+    when:
+      - withdraw.auto_payout.max_amount_fen
+      - withdraw.auto_payout.platform_daily_max_fen
+      - withdraw.auto_payout.payee_daily_max_count
+      - withdraw.auto_payout.payee_monthly_max_count
+      - withdraw.auto_payout.user_daily_max_count
+      - withdraw.auto_payout.user_monthly_max_count
+      - payout.single_cap_fen
+      - payout.daily_cap_fen
+      - payout.wechat.single_cap_fen
+      - payout.wechat.daily_cap_fen
+  # ---- sudo ----
+  - operation_id: adminBatchApproveWithdrawals
+    tier: sudo
+    category: 提现审核
+    permissions: [withdraw.review]
+  - operation_id: adminRejectWithdrawal
+    tier: sudo
+    category: 提现审核
+    permissions: [withdraw.review]
+  - operation_id: adminUpdateUserRiskState
+    tier: sudo
+    category: 解除提现冻结
+    permissions: [risk.freeze]
+    when:
+      - risk.freeze.unfreeze
+  - operation_id: adminResolveAppeal
+    tier: sudo
+    category: 解除提现冻结
+    permissions: [risk.freeze]
+    when:
+      - risk.freeze.unfreeze
+  - operation_id: closeAdminReconDiff
+    tier: sudo
+    category: 解除提现冻结
+    permissions: [fund.recon]
+    when:
+      - fund.recon.close_releasing_hold
+  - operation_id: adminRevealUserField
+    tier: sudo
+    category: 查看完整手机号与证件号
+    permissions: [pii.reveal_phone]
+  - operation_id: adminCreateExport
+    tier: sudo
+    category: 查看完整手机号与证件号
+    permissions: [pii.reveal_phone, tax.export_full]
+    when:
+      - export.unmasked
+  - operation_id: adminRetryExport
+    tier: sudo
+    category: 查看完整手机号与证件号
+    permissions: [pii.reveal_phone, tax.export_full]
+    when:
+      - export.unmasked
+  - operation_id: adminCreateUnionPid
+    tier: sudo
+    category: 改推广位 PID
+    permissions: [union.pid]
+  - operation_id: adminUpdateUnionPid
+    tier: sudo
+    category: 改推广位 PID
+    permissions: [union.pid]
+  - operation_id: adminActivateUnionPid
+    tier: sudo
+    category: 改推广位 PID
+    permissions: [union.pid]
+  - operation_id: adminRetireUnionPid
+    tier: sudo
+    category: 改推广位 PID
+    permissions: [union.pid]
+  - operation_id: adminStartUnionReauthorization
+    tier: sudo
+    category: 换绑或重置联盟账号
+    permissions: [union.account_auth]
+  - operation_id: adminPutUnionCredential
+    tier: sudo
+    category: 换绑或重置联盟账号
+    permissions: [union.account_auth]
+  - operation_id: adminResetUserUnionBinding
+    tier: sudo
+    category: 换绑或重置联盟账号
+    permissions: [union.binding_reset]

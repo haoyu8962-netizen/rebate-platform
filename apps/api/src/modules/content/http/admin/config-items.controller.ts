@@ -40,7 +40,7 @@ const READ_ACCESS = {
   permission: ['config.general', 'config.risk', 'config.business'],
   readOnly: true,
 } as const;
-type Access = Pick<AdminOperationInput, 'permission' | 'readOnly'>;
+type Access = Pick<AdminOperationInput, 'permission' | 'operation' | 'readOnly'>;
 
 /** Mounted on the admin entry only; guard identities are the sole source of app and author. */
 export class AdminConfigItemsController {
@@ -90,7 +90,7 @@ export class AdminConfigItemsController {
   ): Promise<Schema<'AdminConfigItemResponse'>> {
     return this.#run(
       request,
-      () => ({ permission: requireConfigItem(key, true).permission }),
+      () => ({ permission: requireConfigItem(key, true).permission, operation: key }),
       (actor) => this.#items.update(actor, key, body),
     );
   }
@@ -101,7 +101,10 @@ export class AdminConfigItemsController {
   ): Promise<Schema<'AdminConfigItemListResponse'>> {
     return this.#run(
       request,
-      () => ({ permission: configBatchPermission(body.items) }),
+      () => ({
+        permission: configBatchPermission(body.items),
+        operation: body.items.map((item) => item.key),
+      }),
       (actor) => this.#items.batch(actor, body),
     );
   }
@@ -113,7 +116,7 @@ export class AdminConfigItemsController {
   ): Promise<Schema<'AdminConfigItemResponse'>> {
     return this.#run(
       request,
-      () => ({ permission: requireConfigItem(key, true).permission }),
+      () => ({ permission: requireConfigItem(key, true).permission, operation: key }),
       (actor) => this.#items.rollback(actor, key, body),
     );
   }

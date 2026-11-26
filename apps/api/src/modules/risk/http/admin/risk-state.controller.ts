@@ -2,7 +2,7 @@
 // only by RiskAdminModule on the admin entry. The admin request check has verified the
 // admin_token and the route schema the body before this runs; the operation guard checks the
 // account, the permission point (ban / unban: risk.ban; freeze / unfreeze: risk.freeze) and its
-// totp step-up, and consumes the step-up token only after a 200 with code 0. Refusals are thrown
+// step-up (BR-ID-34: only unfreeze is sudo 「解除提现冻结」; freeze, ban, unban none), and consumes the step-up token only after a 200 with code 0. Refusals are thrown
 // inside the guard so a refused change never uses up the token. No Idempotency-Key (04 §6.6): the
 // row_version compare-and-set makes a repeat a 20902.
 import { Body, Controller, HttpCode, HttpException, Inject, Param, Put, Req } from '@nestjs/common';
@@ -29,9 +29,12 @@ interface RiskStateRequest extends CheckedRequest {
 type UpdateBody = Schema<'AdminUserRiskStateUpdateRequest'>;
 type UpdateResponse = Schema<'AdminUserRiskStateResponse'>;
 
-/** specs/permissions.yaml: both points are of the totp tier. */
-function permissionOf(action: unknown): string {
-  return action === 'ban' || action === 'unban' ? 'risk.ban' : 'risk.freeze';
+/** specs/permissions.yaml: risk.freeze.unfreeze is sudo; the rest of both points none. */
+function accessOf(action: unknown): { permission: string; operation?: string } {
+  if (action === 'ban' || action === 'unban') return { permission: 'risk.ban' };
+  return action === 'unfreeze'
+    ? { permission: 'risk.freeze', operation: 'risk.freeze.unfreeze' }
+    : { permission: 'risk.freeze' };
 }
 
 export class AdminRiskStateController {
@@ -49,7 +52,7 @@ export class AdminRiskStateController {
     body: UpdateBody,
   ): Promise<UpdateResponse> {
     let response: UpdateResponse | undefined;
-    await this.#guard.run({ request, permission: permissionOf(body.action) }, async (actor) => {
+    await this.#guard.run({ request, ...accessOf(body.action) }, async (actor) => {
       try {
         const data = await this.#service.apply({
           appId: actor.appId,

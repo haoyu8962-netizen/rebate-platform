@@ -27,12 +27,21 @@ export interface AdminOperationInput {
   readonly request: object;
   /**
    * Permission key of specs/permissions.yaml, or a non-empty list of keys of which the account
-   * must hold any one (F1-10c). A list on a write must share one step-up tier; an empty list or
-   * a write list of differing tiers is a programming error (50001).
+   * must hold any one (F1-10c). An empty list is a programming error (50001).
    */
   readonly permission: AdminPermissionSelector;
-  /** Operation under the permission, when its step-up tier departs from the permission's. */
-  readonly operation?: string;
+  /**
+   * operationId of the contract operation being run. Default: the operation at the request's
+   * matched route (method + template). Its step-up tier comes from specs/step-up.yaml (08 BR-ID-34
+   * machine-readable list); an operation not listed there is none.
+   */
+  readonly operationId?: string;
+  /**
+   * For an entry of specs/step-up.yaml with `when`: the config key, switch name or request
+   * condition of this call (a list: one write touching several keys; any listed one gives the
+   * tier). Without a listed one the call is none.
+   */
+  readonly operation?: string | readonly string[];
   /**
    * A read-only operation (F1-10c): holding the point (any one of the list) is enough; no
    * step-up is required and X-Step-Up-Token is neither read nor consumed. Default false.
@@ -53,7 +62,8 @@ export interface AdminOperationResponse {
 /**
  * Checks, in order: the verified admin principal (none → 50001, a programming error), the account
  * re-read (missing or not active → 10001), the permission point (10403), the step-up tier
- * (10003); then runs `business` and consumes the step-up token only after HTTP 2xx with code 0.
+ * of the operation (10003); then runs `business` and consumes the step-up token only after a
+ * business success (HTTP 2xx, code 0, outcome other than rejected).
  * Rejections are thrown as error envelopes for the global error handling; a failing database or
  * Redis ends as 50001, never as an allowed operation.
  */

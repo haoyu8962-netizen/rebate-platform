@@ -1,43 +1,47 @@
-// The admin permission points and their step-up tiers (F1-06l; 04 §11 step-up column; 08 BR-ID-34
-// 「后台 step-up 分两档」). The table is specs/permissions.yaml, snapshotted at build time into
-// ./permissions.gen.ts (admin/scripts/generate-permissions.ts); nothing parses YAML at run time.
+// The admin permission points and their display step-up tiers (F1-06l; 04 §11 step-up column;
+// 08 BR-ID-34 「二次验证分三档」: sudo / strict / null = none). The table is specs/permissions.yaml,
+// snapshotted at build time into ./permissions.gen.ts (admin/scripts/generate-permissions.ts);
+// nothing parses YAML at run time. The tiers here are display only (GET me/permissions: the
+// highest tier of the point's operations); the guard decides by operationId (./step-up-catalog.ts).
 // Its keys are exactly contracts/enums/admin.yaml `admin_permission`, in enum order
 // (permission-catalog.test.ts).
 //
 // Pure module (no decorators, erasable syntax).
 import { ADMIN_PERMISSIONS } from './permissions.gen.ts';
 
-export type AdminStepUpTier = 'totp' | 'sms';
+export type AdminStepUpTier = 'sudo' | 'strict';
+/** Second-factor method of a step-up (record only: a token serves any sudo / strict operation). */
+export type AdminStepUpMethod = 'totp' | 'sms';
 
-export interface AdminPermissionDefinition {
+/** One point of the catalog as generated: display tier sudo / strict / null (none). */
+export interface AdminPermissionEntry {
   readonly key: string;
   readonly step_up_tier: AdminStepUpTier | null;
-  readonly operations: readonly { readonly operation: string; readonly tier: AdminStepUpTier }[];
-}
-
-const CATALOG: readonly AdminPermissionDefinition[] = ADMIN_PERMISSIONS.permissions;
-const BY_KEY: ReadonlyMap<string, AdminPermissionDefinition> = new Map(
-  CATALOG.map((entry) => [entry.key, entry]),
-);
-
-/** Runtime view of the generated permissions snapshot; never parses YAML at runtime. */
-export function getAdminPermissionCatalog(): readonly AdminPermissionDefinition[] {
-  return CATALOG;
+  readonly operations: readonly {
+    readonly operation: string;
+    readonly tier: AdminStepUpTier | null;
+  }[];
 }
 
 /**
- * The tier an operation under `permission` needs: the operation's own tier where the table lists
- * one, else the permission's (null = no step-up). A key outside the catalog is a programming
- * error of the calling route, never a pass.
+ * The shape of a point as other readers describe it (the specification file, older fixtures):
+ * the former tier words totp / sms are still accepted in the type so those readers compile; the
+ * catalog itself only ever holds AdminPermissionEntry values.
  */
-export function requiredStepUpTier(permission: string, operation?: string): AdminStepUpTier | null {
-  const entry = BY_KEY.get(permission);
-  if (entry === undefined) throw new Error(`admin: unknown permission point ${permission}`);
-  if (operation !== undefined) {
-    const special = entry.operations.find((item) => item.operation === operation);
-    if (special !== undefined) return special.tier;
-  }
-  return entry.step_up_tier;
+export interface AdminPermissionDefinition {
+  readonly key: string;
+  readonly step_up_tier: AdminStepUpTier | AdminStepUpMethod | null;
+  readonly operations: readonly {
+    readonly operation: string;
+    readonly tier: AdminStepUpTier | AdminStepUpMethod | null;
+  }[];
+}
+
+const CATALOG: readonly AdminPermissionEntry[] = ADMIN_PERMISSIONS.permissions;
+
+/** Runtime view of the generated permissions snapshot; never parses YAML at runtime. */
+export function getAdminPermissionCatalog(): readonly AdminPermissionEntry[] {
+  return CATALOG;
 }
 
 /**
@@ -47,7 +51,7 @@ export function requiredStepUpTier(permission: string, operation?: string): Admi
 export function grantedPermissions(
   isSuper: boolean,
   ticked: Iterable<string>,
-): readonly AdminPermissionDefinition[] {
+): readonly AdminPermissionEntry[] {
   if (isSuper) return CATALOG;
   const wanted = new Set(ticked);
   return CATALOG.filter((entry) => wanted.has(entry.key));

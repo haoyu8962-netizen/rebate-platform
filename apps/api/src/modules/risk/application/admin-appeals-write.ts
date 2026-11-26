@@ -94,9 +94,15 @@ export interface AppealResolveRequirementInput {
 export interface AppealResolveRequirement {
   /** The extra permission point; null when risk.appeal alone is enough. */
   readonly permission: Schema<'AdminAppealRevokePermission'> | null;
-  /** The step-up tier; null when no step-up is needed. */
-  readonly step_up: 'totp' | null;
+  /**
+   * The step-up tier; null when no step-up is needed. sudo is specs/step-up.yaml's
+   * adminResolveAppeal under the condition APPEAL_REVOKE_FREEZE_CONDITION.
+   */
+  readonly step_up: 'sudo' | null;
 }
+
+/** specs/step-up.yaml `when` of adminResolveAppeal: the resolution lifts a freeze (sudo). */
+export const APPEAL_REVOKE_FREEZE_CONDITION = 'risk.freeze.unfreeze';
 
 const NO_REQUIREMENT: AppealResolveRequirement = Object.freeze({ permission: null, step_up: null });
 const TEXT_MAX = 200;
@@ -104,14 +110,16 @@ const TEXT_MAX = 200;
 /**
  * The extra permission point and step-up tier of a resolution: revoking an account appeal against
  * a ban needs risk.ban, against a freeze risk.freeze, and revoking a blocked_request appeal with
- * cause blocklist risk.blocklist, each with a totp step-up; anything else needs neither.
+ * cause blocklist risk.blocklist; anything else needs none. BR-ID-34 三档: only revoking a freeze
+ * (申诉结案撤销冻结, 「解除提现冻结」) is sudo; revoking a ban or a blocklist block is none.
  */
 export function appealResolveRequirement(
   input: AppealResolveRequirementInput,
 ): AppealResolveRequirement {
   if (input.decision !== 'revoked') return NO_REQUIREMENT;
   const permission = appealRevokePermission(input);
-  return permission === null ? NO_REQUIREMENT : { permission, step_up: 'totp' };
+  if (permission === null) return NO_REQUIREMENT;
+  return { permission, step_up: permission === 'risk.freeze' ? 'sudo' : null };
 }
 
 /**
