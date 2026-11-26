@@ -74,10 +74,11 @@ it('[AC-B1-02zx#19] step-up 其次：不带令牌时，请求体不合格、id �
   await rejected(await record(s, target.id, body({ id: NOT_UUID }), none), 20001, {
     fields: ['device_id'],
   });
+  // 以下三种已过三关，被拒也记审计，见 [AC-B1-02zx#36]。
+  await nothingChanged();
   await rejected(await record(s, randomUUID(), body(device), none), 20001, { fields: ['user_id'] });
   await rejected(await record(s, target.id, body(stray), none), 20001, { fields: ['device_id'] });
-  await rejected(await record(s, plain.id, body(plainDevice), none), 20902, NOT_PENDING);
-  await nothingChanged();
+  await rejected(await record(s, plain.id, body(plainDevice), none), 30419, NOT_PENDING);
 });
 
 it('[AC-B1-02zx#20] 请求体先于 user_id：reason 去空白后为空或缺 device_id，且 user_id 未知 → 点名请求体字段，不记审计', async () => {

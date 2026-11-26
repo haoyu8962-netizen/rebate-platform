@@ -74,7 +74,9 @@ it.each([
   ['reassign', 'X-Step-Up-Token 无效', 'not-an-issued-step-up-token'],
 ] as const)(
   '[AC-B1-10m#7] %s %s → 10003 tier=totp，什么都不写',
-  async (action) => {
+  async (action, description, stepUp) => {
+    void description;
+    void stepUp;
     void STEP_UP_REQUIRED; // 仍被引入（块外不改），本块不再用它
     // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const s = await setup(h, { grants: GRANTS[action] });

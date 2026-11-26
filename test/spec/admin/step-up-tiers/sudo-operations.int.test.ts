@@ -136,7 +136,12 @@ async function fullExport(action: 'create' | 'retry'): Promise<Operation> {
   const reason = '合规核对完整手机号';
   const task = action === 'retry' ? await s.task({ masked: false }) : undefined;
   return {
-    session: { ...s, token: s.session.admin_token },
+    session: {
+      ...s,
+      read: (token: string) =>
+        s.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+      token: s.session.admin_token,
+    },
     issue: async () => (await s.issue()).step_up_token,
     request: (token) =>
       task === undefined

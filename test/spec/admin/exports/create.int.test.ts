@@ -18,7 +18,7 @@ const full = {
 it('[AC-B1-34f#33] 明文创建拒绝短信档令牌，必须使用 pii 权限点的 totp 档', async () => {
   const f = await setup(h);
   const { advancePastSudoWindow } = await import('../step-up-tiers/kit.ts');
-  await advancePastSudoWindow(f.clock, () => f.read(f.session.admin_token));
+  await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
   await error(await f.create(full), 10003, { tier: 'sudo' });
   expect(await f.tasks()).toEqual([]);
   expect(await f.audits()).toEqual([]);
@@ -179,8 +179,13 @@ it('[AC-B1-34f#6] audit_logs 只需 export，保留来源筛选、始终脱敏',
 it('[AC-B1-34f#7] 明文创建用 pii.reveal_phone 守卫，202 消耗令牌并分别审计', async () => {
   const f = await setup(h);
   const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-  const session = { ...f, token: f.session.admin_token };
-  await advancePastSudoWindow(f.clock, () => f.read(session.token));
+  const session = {
+    ...f,
+    read: (token: string) =>
+      f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+    token: f.session.admin_token,
+  };
+  await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
   const token = await issueWithoutRefresh(session, async () => (await f.issue()).step_up_token);
   const view = await ok<View>(await f.create(full, token));
   expect(view.masked).toBe(false);
@@ -209,8 +214,13 @@ it.each(['missing', 'invalid', 'expired'] as const)(
   async (kind) => {
     const f = await setup(h);
     const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-    const session = { ...f, token: f.session.admin_token };
-    await advancePastSudoWindow(f.clock, () => f.read(session.token));
+    const session = {
+      ...f,
+      read: (token: string) =>
+        f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+      token: f.session.admin_token,
+    };
+    await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
     let token: string | undefined;
     if (kind === 'invalid') token = 'invalid-step-up';
     if (kind === 'expired') {

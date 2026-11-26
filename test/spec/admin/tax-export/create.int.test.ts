@@ -126,8 +126,13 @@ it('[AC-B2-08e#6] fund.* 全持也不隐含 tax.export_full：全量版 10403，
 it('[AC-B2-08e#7] 全量版只要 tax.export_full：不需 export、fund.view，202 后令牌已核销', async () => {
   const f = await open(h, [FULL_POINT]);
   const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-  const session = { ...f, token: f.session.admin_token };
-  await advancePastSudoWindow(f.clock, () => f.read(session.token));
+  const session = {
+    ...f,
+    read: (token: string) =>
+      f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+    token: f.session.admin_token,
+  };
+  await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
   const token = await issueWithoutRefresh(session, f.token);
   const view = await ok<View>(await f.create(FULL, token));
   expect(view).toMatchObject({ resource: 'tax_withdrawals', masked: false, status: 'pending' });
@@ -162,8 +167,13 @@ it.each(['缺令牌', '令牌无效', '令牌过期', '短信档'] as const)(
   async (kind) => {
     const f = await open(h, [FULL_POINT]);
     const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-    const session = { ...f, token: f.session.admin_token };
-    await advancePastSudoWindow(f.clock, () => f.read(session.token));
+    const session = {
+      ...f,
+      read: (token: string) =>
+        f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+      token: f.session.admin_token,
+    };
+    await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
     let token: string | undefined;
     if (kind === '令牌无效') token = 'invalid-step-up';
     if (kind === '令牌过期') {

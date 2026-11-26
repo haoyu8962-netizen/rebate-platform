@@ -175,6 +175,10 @@ it.each(['absent', 'null', '1.0.0'] as const)(
               ...next,
               expected_row_version: saved.row_version + 1,
               min_supported_version: '1.3.0',
+              store_listings: next.store_listings.map((row) => ({
+                ...row,
+                listed_version: '1.3.0',
+              })),
             },
             token,
           ),

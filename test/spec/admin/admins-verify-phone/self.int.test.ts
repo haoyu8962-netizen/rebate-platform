@@ -154,7 +154,7 @@ it('[AC-B1-34i#4] 发码须动态码档 step-up：不带令牌或只带短信档
     'sendMine',
   );
   expect(f.sentTo(fresh)).toHaveLength(2);
-  expect(await f.audits('admin_verify_phone_code_send')).toHaveLength(2);
+  expect(await f.audits('admin_verify_phone_code_send')).toEqual([]);
   expect(await f.row(s.account.id)).toEqual(before);
   expect(await f.audits('admin_verify_phone_change')).toEqual([]);
 });

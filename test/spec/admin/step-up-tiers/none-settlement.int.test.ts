@@ -74,6 +74,7 @@ const settleCommands: SettleCommand[] = [
     operationId: 'resumeAdminSettleBatch',
     action: commands.RESUME_ACTION,
     async send(f, admin) {
+      await commands.setSwitch(f, commands.creditSwitch('taobao'), true);
       const batch = await commands.seedBatch(f, await commands.seedBill(f, '2026-06'), {
         status: 'PARTIAL',
         row_version: 3,
@@ -85,6 +86,7 @@ const settleCommands: SettleCommand[] = [
     operationId: 'createAdminSettleSupplementBatches',
     action: commands.SUPPLEMENT_ACTION,
     async send(f, admin) {
+      await commands.setSwitch(f, commands.creditSwitch('taobao'), true);
       const bill = await commands.seedBill(f, '2026-05');
       return admin.supplement(bill.bill_id, { platform: 'taobao' }, noStepUp);
     },

@@ -13,8 +13,13 @@ it.each(['invalid', 'expired'] as const)(
     const f = await setup(h);
     const task = await f.task({ masked: false });
     const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-    const session = { ...f, token: f.session.admin_token };
-    await advancePastSudoWindow(f.clock, () => f.read(session.token));
+    const session = {
+      ...f,
+      read: (token: string) =>
+        f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+      token: f.session.admin_token,
+    };
+    await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
     let token = 'invalid-step-up';
     if (kind === 'expired') {
       token = await issueWithoutRefresh(session, async () => (await f.issue()).step_up_token);
@@ -176,8 +181,13 @@ it('[AC-B1-34f#30] 明文重试需新理由和令牌；成功只消费一次，�
   const f = await setup(h);
   const task = await f.task({ masked: false });
   const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-  const session = { ...f, token: f.session.admin_token };
-  await advancePastSudoWindow(f.clock, () => f.read(session.token));
+  const session = {
+    ...f,
+    read: (token: string) =>
+      f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+    token: f.session.admin_token,
+  };
+  await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
   await error(
     await f.retry(task.public_id, { reason: '本次理由' }),
     10003,

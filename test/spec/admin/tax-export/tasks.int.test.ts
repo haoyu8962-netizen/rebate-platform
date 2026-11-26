@@ -133,8 +133,8 @@ it('[AC-B2-08e#33] 只持 tax.export_full 能重试本人失败的全量任务�
   await verified(h, member, OLD);
   const reason = '补齐实名后重新申报';
   const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
-  const session = { ...f, token: f.session.admin_token };
-  await advancePastSudoWindow(f.clock, () => f.read(session.token));
+  const session = { ...authFixture(f), token: f.session.admin_token };
+  await advancePastSudoWindow(f.clock, () => authFixture(f).read(session.token));
   const token = await issueWithoutRefresh(session, f.token);
   await error(await f.retry(view.id, {}, token), 20001, { fields: ['reason'] }, RETRY);
   await error(await f.retry(view.id, { reason }), 10003, { tier: 'sudo' }, RETRY);
