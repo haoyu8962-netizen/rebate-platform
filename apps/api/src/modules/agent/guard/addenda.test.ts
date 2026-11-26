@@ -299,3 +299,64 @@ it.each(['29\v元', '返\f5'])(
 it.each(['29　元', '29\t元'])('[AC-B3-06d#9] %j: tab and U+3000 still join an amount', (input) => {
   expect(filterSegment(input)).toEqual({ text: '见卡片', hits: ['amount'] });
 });
+
+it.each([
+  ['只要29\n\t块9包邮', '只要见卡片包邮'],
+  ['只要29\n  块9包邮', '只要见卡片包邮'],
+  ['只要29\r\n\t块9包邮', '只要见卡片包邮'],
+  ['¥\n 29', '见卡片'],
+  ['满100\n  减20', '见卡片'],
+  ['只要29.\n\t9元', '只要见卡片'],
+])('[AC-B3-06d#7] %j: a line break and the indent after it join the amount', async (input, out) => {
+  for (const text of await everySplit(input)) expect(text).toBe(out);
+  expect((await run([input])).summary.filterHits).toEqual(['amount']);
+});
+
+it.each([
+  '很省\n\t3件装更划算',
+  '支持退返\n  2024款',
+  '价格：\n\t100',
+  '共3\n  款颜色。',
+  '29 \n块9',
+])(
+  '[AC-B3-06d#9] %j: trigger words and a line not ending in a number take no indented next line',
+  async (input) => {
+    for (const text of await everySplit(input)) expect(text).toBe(input);
+    expect((await run(Array.from(input))).summary.filterHits).toEqual([]);
+  },
+);
+
+it.each(['复制', '满'])(
+  '[AC-B3-06d#15] %s + 2,100 digits: a trailing digit-only run is bounded by maxHeld',
+  (lead) => {
+    const input = lead + '9'.repeat(2100);
+    const buffer = createSentenceBuffer();
+    const pushed = chunks(input, 50).flatMap((delta) => buffer.push(delta));
+    const ended = buffer.end();
+    expect(pushed).toEqual([lead + '9'.repeat(2000 - Array.from(lead).length)]);
+    for (const segment of [...pushed, ...ended]) {
+      expect(Array.from(segment).length).toBeLessThanOrEqual(2000);
+    }
+    expect([...pushed, ...ended].join('')).toBe(input);
+  },
+);
+
+it('[AC-B3-06d#15] the segment cut at maxHeld takes no place among the two sentences', async () => {
+  const input = `复制${'好'.repeat(1998)}这里是用法。还有一条提醒。`;
+  for (const deltas of [[input], chunks(input, 50)]) {
+    const result = await run(deltas);
+    expect(result.calls.length).toBeGreaterThan(1);
+    expect(result.text).toBe(input);
+    expect(result.summary.outputTruncated).toBe(false);
+  }
+});
+
+it.each([
+  ['29 元', '见卡片'],
+  ['现价 29', '现价见卡片'],
+])(
+  '[AC-B3-06d#9] %j: the space set is read after NFKC, so U+00A0 still joins an amount',
+  (input, out) => {
+    expect(filterSegment(input)).toEqual({ text: out, hits: ['amount'] });
+  },
+);

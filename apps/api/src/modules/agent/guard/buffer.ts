@@ -17,9 +17,13 @@ const FORCE_AT = 60;
 // (a buffer of amount characters only), are bounded by maxHeld code points
 // (agent.guard.buffer_max_chars, default DEFAULT_MAX_HELD); at the limit the buffer goes out as a
 // sentence and the usual forced-flush rule applies again. A buffer that ends in an unbroken
-// ASCII-like token (a link or passcode, not digits only) is never cut by the limit: it waits on
-// whole, as before the limit existed, until the token ends, a sentence ends or the run ends,
-// since the back half of a split link no longer reads as a link and would go out unfiltered.
+// ASCII-like token holding any character other than amount characters (a link or passcode) is
+// never cut by the limit: it waits on whole, as before the limit existed, until the token ends, a
+// sentence ends or the run ends, since the back half of a split link no longer reads as a link
+// and would go out unfiltered. A trailing run of amount characters only (digits, points, currency
+// signs: 复制 or 满 + a long digit run) is a number tail and is bounded like any other hold. The
+// limit flush is no sentence end: like the forced flush at FORCE_AT it only hands the held text
+// to the filter and the review, so it takes no place among the ≤2 sentences.
 const DEFAULT_MAX_HELD = 2000;
 const COPY_OPEN_ENDS = ['打开淘宝', '打开京东', '打开拼多多'];
 const DIGIT = /^\p{Nd}$/u;
@@ -204,6 +208,9 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
   let allAmount = true;
   // UTF-16 offset where the trailing run of ASCII-like token characters starts.
   let tokenFrom = 0;
+  // That trailing run holds amount characters only (true when it is empty); kept per code point,
+  // so the limit check never looks back over the run.
+  let tokenAmount = true;
   // The last forced-cut check found nothing to cut: the whole buffer is a tail that may still
   // grow into a hit. While it grows only by token or amount characters it is held on (a number
   // tail until maxHeld; a trailing token until it ends), so the check is not repeated per code
@@ -220,6 +227,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     allToken = true;
     allAmount = true;
     tokenFrom = 0;
+    tokenAmount = true;
     stuck = false;
     copyOpen = false;
   };
@@ -232,13 +240,21 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     allToken = true;
     allAmount = true;
     tokenFrom = 0;
+    tokenAmount = true;
     stuck = false;
     let offset = 0;
     for (const ch of buffer) {
-      if (allToken && !TOKEN_CHAR.test(ch)) allToken = false;
-      if (allAmount && !AMOUNT_CHAR.test(ch)) allAmount = false;
+      const token = TOKEN_CHAR.test(ch);
+      const amount = AMOUNT_CHAR.test(ch);
+      if (allToken && !token) allToken = false;
+      if (allAmount && !amount) allAmount = false;
       offset += ch.length;
-      if (!TOKEN_CHAR.test(ch)) tokenFrom = offset;
+      if (!token) {
+        tokenFrom = offset;
+        tokenAmount = true;
+      } else if (!amount) {
+        tokenAmount = false;
+      }
     }
   };
 
@@ -263,7 +279,12 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     const amount = AMOUNT_CHAR.test(ch);
     if (allToken && !token) allToken = false;
     if (allAmount && !amount) allAmount = false;
-    if (!token) tokenFrom = buffer.length;
+    if (!token) {
+      tokenFrom = buffer.length;
+      tokenAmount = true;
+    } else if (!amount) {
+      tokenAmount = false;
+    }
     if (!token && !amount) stuck = false;
     if (SENTENCE_ENDS.has(ch) && !linkMark) {
       const tail = ch === '\n' || ch === '\r' ? lineTailStart(buffer) : -1;
@@ -282,11 +303,12 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
         else stuck = true;
       }
       // 补条「缓冲上限」: what the forced cut still holds (复制 waiting for 打开X, a number tail)
-      // goes out as one sentence at maxHeld. A buffer that ends in an unbroken ASCII-like token
-      // (tokenFrom before its end) waits on whole, so the limit never splits a link or passcode
-      // (O(1) per code point while the token grows); a buffer of amount characters only is a
-      // number tail and goes out at the limit even when it ends in digits.
-      if (size >= maxHeld && (allAmount || tokenFrom === buffer.length)) flush(out);
+      // goes out at maxHeld. A buffer that ends in an unbroken ASCII-like token with a letter or
+      // other non-amount character in it waits on whole, so the limit never splits a link or
+      // passcode (O(1) per code point while the token grows); a buffer of amount characters only,
+      // or one whose trailing run is amount characters only (复制 / 满 + digits), is a number tail
+      // and goes out at the limit. This flush ends no sentence (the ≤2 count is untouched).
+      if (size >= maxHeld && (allAmount || tokenAmount)) flush(out);
     }
   };
 

@@ -16,15 +16,18 @@ interface Span {
 const CN = '零〇一二两兩三四五六七八九十百千万萬亿億壹贰貳叁叄參肆伍陆陸柒捌玖拾佰仟';
 // BR-AI-06 补条 (2026-11-12): white space inside an amount is exactly a space, a tab or an
 // ideographic space (U+0020, U+0009, U+3000; no line break, \v, \f or other white space), so
-// 很省⏎3件 is no hit. One line break may stand only
-// right after a number or a currency sign, which is the tail the sentence buffer keeps at a line
-// end (只要29⏎块9 is one hit). Each quantifier is unambiguous, so no pattern backtracks more than
-// once over a run of spaces.
+// 很省⏎3件 is no hit. The set is read after NFKC folding: scan() also matches the folded form, so a
+// compatibility space that folds to U+0020 (U+00A0 in 29\u00a0元) still joins an amount, as the
+// grader's matchesAny does. Right after a number (or its decimal point) or a currency sign, one
+// line break (\n, \r, \r\n) followed by horizontal space may stand instead, which is the tail the
+// sentence buffer keeps at a line end (只要29⏎块9 and 只要29⏎⇥块9 are one hit); amount trigger and
+// price words never reach across a line break. Each quantifier is unambiguous, so no pattern
+// backtracks more than once over a run of spaces.
 const SP = String.raw`[ \t\u3000]`;
 const H = `${SP}*`;
 const LB = String.raw`(?:\r\n|\r|\n)`;
-const GAP = `(?:${H}|${LB})`;
-const NUM = String.raw`\d+(?:\.${LB}?\d+)?`;
+const GAP = `(?:${LB})?${H}`;
+const NUM = String.raw`\d+(?:\.(?:${LB}${H})?\d+)?`;
 const AMOUNT_PATTERNS: readonly RegExp[] = [
   new RegExp(`[¥￥]${GAP}${NUM}`, 'gu'),
   new RegExp(`(?<!\\d)${NUM}${GAP}(?:元|块|塊|圓|圆|毛|角|折|%|％)`, 'gu'),

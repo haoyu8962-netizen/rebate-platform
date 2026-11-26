@@ -64,6 +64,8 @@ export function createOutputGuard(deps: {
   /**
    * 补条「缓冲上限」(agent.guard.buffer_max_chars): bounds the 复制…打开 wait and the number-tail
    * hold, never splitting a trailing unbroken link or passcode; the buffer's default when absent.
+   * A segment cut at the limit is not a sentence: sentences are counted on the delivered text by
+   * its own sentence ends, so (like the forced flush at 60) it takes none of the ≤2 places.
    */
   readonly bufferMaxChars?: number;
 }): OutputGuard {
