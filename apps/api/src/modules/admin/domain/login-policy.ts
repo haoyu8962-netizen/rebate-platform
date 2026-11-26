@@ -19,6 +19,18 @@ export const ADMIN_TICKET_TTL_MS = 5 * 60 * 1000;
 export const ADMIN_TOKEN_TTL_SEC = 8 * 60 * 60;
 /** Idle timeout of an admin session (BR-ID-34: 30 minutes without a checked request). */
 export const ADMIN_IDLE_TIMEOUT_SEC = 30 * 60;
+/**
+ * Whether an admin session record is live at `nowMs` by the Clock (BR-ID-34: 8 hours absolute,
+ * 30 minutes idle): before its absolute expiry and less than the idle timeout after its last
+ * checked request. The admin entry's token check and the sudo window judge it alike.
+ */
+export function adminSessionLive(
+  session: { readonly expiresAtMs: number; readonly lastSeenMs: number },
+  nowMs: number,
+): boolean {
+  return session.expiresAtMs > nowMs && nowMs - session.lastSeenMs < ADMIN_IDLE_TIMEOUT_SEC * 1000;
+}
+
 /** Audience of every admin_token (02 §12.1). */
 export const ADMIN_TOKEN_AUDIENCE = 'admin';
 /** Issuer of every admin_token. */

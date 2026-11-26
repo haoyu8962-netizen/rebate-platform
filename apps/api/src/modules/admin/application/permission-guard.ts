@@ -20,14 +20,18 @@
 //      tier of specs/permissions.yaml instead (a list: one shared tier, else 50001);
 //   3. sudo: the admin session's last second-factor verification (secondFactorAtMs on the
 //      session record: login second step or any successful step-up; a record without it counts
-//      from the session's issuance) lies within 180 minutes by the Clock → run the operation, no
-//      token read; otherwise a token is needed, and a success on it restarts the window;
+//      from the session's issuance) lies within 180 minutes by the Clock, and the session itself
+//      is still live by the same Clock reading (absolute expiry and idle period as the admin
+//      entry's token check judges them, ../domain/login-policy.ts) → run the operation, no token
+//      read; otherwise a token is needed, and a success on it restarts the window;
 //   4. strict (and sudo outside its window): X-Step-Up-Token missing, unknown, expired, of another
 //      account, app or session, issued before the account's voiding instant (B1-34h: disable,
 //      authenticator reset, initial password regeneration), bound to another operation, or in
 //      use by a concurrent request → 10003 data {tier} (super admins too);
 //   5. the token is claimed (SET NX of a claim key, atomically with its existence and binding
-//      checks), so concurrent requests with one token run the operation at most once. The first
+//      checks), so concurrent requests with one token run the operation at most once; a token
+//      whose expiry the Clock has passed by the time the claim is made gives the claim back and
+//      answers 10003 without running the operation. The first
 //      strict operation that claims a token binds it to its operationId: from then on only that
 //      operation may retry with it until it expires (a sudo use never binds). The operation runs;
 //      a business success (HTTP 2xx, code 0, and an `outcome` other than rejected where the answer
@@ -42,7 +46,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type { Clock, RedisNamespace } from '../../platform/index.ts';
-import { ADMIN_TOKEN_TTL_SEC, later } from '../domain/login-policy.ts';
+import { ADMIN_TOKEN_TTL_SEC, adminSessionLive, later } from '../domain/login-policy.ts';
 import {
   getAdminPermissionCatalog,
   type AdminPermissionEntry,
@@ -320,10 +324,13 @@ export function createAdminStepUpGate(deps: {
     ) {
       return false;
     }
+    const nowMs = clock.now().getTime();
+    // A session past its absolute expiry or its idle period (judged as the admin entry's token
+    // check does) has no window, even while Redis still holds the record for its cleanup margin.
+    if (!adminSessionLive(session, nowMs)) return false;
     // A record written before secondFactorAtMs existed counts from the session's issuance (the
     // login second step that opened it): its absolute expiry minus the admin_token lifetime.
     const startMs = session.secondFactorAtMs ?? session.expiresAtMs - ADMIN_TOKEN_TTL_SEC * 1000;
-    const nowMs = clock.now().getTime();
     return nowMs >= startMs && nowMs - startMs < SUDO_WINDOW_MS;
   };
 
@@ -369,6 +376,13 @@ export function createAdminStepUpGate(deps: {
         ttlSeconds: ttlUntil(record.expiresAtMs, nowMs),
       });
       if (claimed !== 1) throw stepUpRequired(tier, traceId);
+      // The claim script only sees the token key, which outlives the expiry by the cleanup
+      // margin: should the Clock have passed the expiry since the record was read, the token is
+      // expired and never runs the operation (the claim is given back, best effort).
+      if (record.expiresAtMs <= clock.now().getTime()) {
+        await quietly(RELEASE_SCRIPT, claimKey(digest));
+        throw stepUpRequired(tier, traceId);
+      }
 
       let result: AdminBusinessResponse;
       try {

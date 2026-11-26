@@ -1,6 +1,7 @@
 // Unit tests of the step-up gate (B1-34h; B1-18l: 08 BR-ID-34 sudo window and strict tokens) over
 // a minimal in-memory Redis double that applies the claim script by its effect (claim, binding)
-// and an in-memory admin session store.
+// and an in-memory admin session store. `keepAlive` stands for the admin entry's token check, which
+// records every checked request on the session before the guard runs.
 import { randomUUID } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import { expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import {
   type AdminStepUpGateRequest,
 } from './permission-guard.ts';
 
-function memoryRedis(): RedisNamespace {
+function memoryRedis(onClaim?: () => void): RedisNamespace {
   const data = new Map<string, string>();
   return {
     get: (key) => Promise.resolve(data.get(key) ?? null),
@@ -24,6 +25,7 @@ function memoryRedis(): RedisNamespace {
     eval: (script: string, options: RedisScriptOptions) => {
       const [first, second, third] = options.keys;
       if (script.includes("'NX'")) {
+        onClaim?.();
         if (!data.has(first!)) return Promise.resolve(0);
         const [operationId, bind] = options.args;
         const bound = third === undefined ? undefined : data.get(third);
@@ -70,9 +72,9 @@ function memorySessions(): AdminSessions & { readonly records: Map<string, Sessi
 
 const MINUTE = 60_000;
 
-function setup(voidedAt: () => number | null = () => null) {
+function setup(voidedAt: () => number | null = () => null, onClaim?: () => void) {
   const clock = new FixedClock('2026-10-09T02:00:00.000Z');
-  const redis = memoryRedis();
+  const redis = memoryRedis(onClaim);
   const sessions = memorySessions();
   const revocations: AdminRevocations = {
     voidBefore: async () => undefined,
@@ -97,6 +99,15 @@ function setup(voidedAt: () => number | null = () => null) {
 }
 
 type Setup = ReturnType<typeof setup>;
+
+/** A request that passed the admin token check now (its lastSeen moves to the Clock). */
+function keepAlive(s: Setup): void {
+  const record = s.sessions.records.get(s.principal.sessionId)!;
+  s.sessions.records.set(s.principal.sessionId, {
+    ...record,
+    lastSeenMs: s.clock.now().getTime(),
+  });
+}
 
 const SUCCESS = { statusCode: 200, body: { code: 0 } };
 
@@ -195,8 +206,10 @@ it('[AC-B1-18l-UNIT#4] sudo runs without a token for 180 minutes from the last s
   const sudo = { tier: 'sudo', operationId: 'adminRevealUserField' } as const;
   const business = vi.fn(async () => SUCCESS);
   s.clock.advanceMs(180 * MINUTE - 1);
+  keepAlive(s);
   expect(await s.gate.run(attempt(s, sudo), business)).toBe(SUCCESS);
   s.clock.advanceMs(1);
+  keepAlive(s);
   expect(await refusal(s.gate.run(attempt(s, sudo), business))).toMatchObject({
     code: 10003,
     data: { tier: 'sudo' },
@@ -220,8 +233,10 @@ it('[AC-B1-18l-UNIT#5] a session record without the second-factor instant counts
   s.sessions.records.set(s.principal.sessionId, older);
   const sudo = { tier: 'sudo', operationId: 'adminRevealUserField' } as const;
   s.clock.advanceMs(179 * MINUTE);
+  keepAlive(s);
   expect(await s.gate.run(attempt(s, sudo), async () => SUCCESS)).toBe(SUCCESS);
   s.clock.advanceMs(2 * MINUTE);
+  keepAlive(s);
   await refusal(s.gate.run(attempt(s, sudo), async () => SUCCESS));
   const unknown = attempt(s, { ...sudo, principal: { ...s.principal, sessionId: randomUUID() } });
   await refusal(s.gate.run(unknown, async () => SUCCESS));
@@ -248,4 +263,58 @@ it('[AC-B1-34t-UNIT#1] the former tier words without an operationId still run, a
     code: 10003,
     data: { tier: 'strict' },
   });
+});
+
+it('[AC-B1-18l-UNIT#11] a session past its idle period or its absolute expiry has no sudo window, though Redis still holds it', async () => {
+  const sudo = { tier: 'sudo', operationId: 'adminRevealUserField' } as const;
+  const business = vi.fn(async () => SUCCESS);
+  // Idle: well inside 180 minutes of the second factor, but 30 minutes without a checked request.
+  const idle = setup();
+  idle.clock.advanceMs(30 * MINUTE - 1);
+  expect(await idle.gate.run(attempt(idle, sudo), business)).toBe(SUCCESS);
+  idle.clock.advanceMs(1);
+  expect(await refusal(idle.gate.run(attempt(idle, sudo), business))).toMatchObject({
+    code: 10003,
+    data: { tier: 'sudo' },
+  });
+  // Absolute expiry: kept active and verified a minute ago, but the session's 8 hours are over.
+  const late = setup();
+  const record = late.sessions.records.get(late.principal.sessionId)!;
+  const nowMs = late.clock.now().getTime();
+  late.sessions.records.set(late.principal.sessionId, {
+    ...record,
+    expiresAtMs: nowMs + MINUTE,
+    secondFactorAtMs: nowMs,
+  });
+  late.clock.advanceMs(MINUTE - 1);
+  keepAlive(late);
+  expect(await late.gate.run(attempt(late, sudo), business)).toBe(SUCCESS);
+  late.clock.advanceMs(1);
+  keepAlive(late);
+  expect(await refusal(late.gate.run(attempt(late, sudo), business))).toMatchObject({
+    code: 10003,
+    data: { tier: 'sudo' },
+  });
+  expect(business).toHaveBeenCalledTimes(2);
+});
+
+it('[AC-B1-18l-UNIT#12] a token whose expiry the Clock passes while it is claimed is refused 10003, the operation never runs and the claim is given back', async () => {
+  let onClaim: (() => void) | undefined;
+  const s = setup(undefined, () => onClaim?.());
+  const grant = await s.tokens.issue({ ...s.principal, tier: 'totp' });
+  const token = grant.step_up_token;
+  // Still valid when the record is read, expired once the claim is made.
+  s.clock.advanceMs(5 * MINUTE - 1);
+  onClaim = () => s.clock.advanceMs(1);
+  const business = vi.fn(async () => SUCCESS);
+  expect(await refusal(s.gate.run(attempt(s, { token }), business))).toMatchObject({
+    code: 10003,
+    data: { tier: 'strict' },
+  });
+  expect(business).not.toHaveBeenCalled();
+  // The claim was given back: before the expiry again, the same token serves the operation once.
+  onClaim = undefined;
+  s.clock.advanceMs(-1);
+  expect(await s.gate.run(attempt(s, { token }), business)).toBe(SUCCESS);
+  expect(business).toHaveBeenCalledTimes(1);
 });

@@ -26,7 +26,7 @@ import {
   type RequestCheck,
   type RequestCheckInput,
 } from '../../platform/index.ts';
-import { ADMIN_IDLE_TIMEOUT_SEC, isLocked } from '../domain/login-policy.ts';
+import { adminSessionLive, isLocked } from '../domain/login-policy.ts';
 import type { AdminAccounts } from '../infra/admin-accounts.ts';
 import { issuedBeforeVoid, type AdminRevocations } from '../infra/admin-revocations.ts';
 import type { AdminSessions } from '../infra/admin-sessions.ts';
@@ -44,7 +44,6 @@ export const ADMIN_MESSAGES = Object.freeze({
 
 const ADMIN_PREFIX = '/admin/v1/';
 const BEARER = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/;
-const IDLE_MS = ADMIN_IDLE_TIMEOUT_SEC * 1000;
 
 const marked = new WeakSet<RequestCheck>();
 
@@ -101,8 +100,7 @@ export function createAdminRequestCheck(deps: {
       session === undefined ||
       session.adminId !== claims.adminId ||
       session.appId !== claims.appId ||
-      session.expiresAtMs <= now ||
-      now - session.lastSeenMs >= IDLE_MS
+      !adminSessionLive(session, now)
     ) {
       throw unauthenticated();
     }
