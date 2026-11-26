@@ -57,3 +57,16 @@ it('[AC-B3-06d#14] 裸串横跨第 60 字边界时完整删除，各种 delta �
     expect(result.summary.filterHits).toEqual(['tpwd']);
   }
 });
+
+it.each(['口令', '复制'])(
+  '[AC-B3-06d#14] 标记 %s 横跨第 60 字边界时仍删除后续裸串',
+  async (marker) => {
+    const expected = `${'好'.repeat(59)}${marker}在这里。`;
+    const input = `${expected}${bareCode}`;
+    for (const deltas of boundaryInputs(input, 60)) {
+      const result = await runGuard(deltas);
+      expect(result.text).toBe(expected);
+      expect(result.summary.filterHits).toEqual(['tpwd']);
+    }
+  },
+);

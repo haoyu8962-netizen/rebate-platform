@@ -23,11 +23,14 @@ it('[AC-B3-06d#5] 区间左端须为数字，保留前面的型号与说明', ()
   expect(filterSegment('型号X-3，24盒')).toEqual({ text: '型号X-3，24盒', hits: [] });
 });
 
-it('[AC-B3-06d#6] 第 60 字是区间连接符时保留左端数字等待右端', async () => {
-  const prefix = '好'.repeat(60 - '100到'.length);
-  for (const deltas of boundaryInputs(`${prefix}100到200元`, 60)) {
-    const result = await runGuard(deltas);
-    expect(result.text).toBe(`${prefix}见卡片`);
-    expect(result.summary.filterHits).toEqual(['amount']);
-  }
-});
+it.each(['-', '~', '～', '到', '至'])(
+  '[AC-B3-06d#6] 第 60 字是区间连接符 %s 时保留左端数字等待右端',
+  async (connector) => {
+    const prefix = '好'.repeat(60 - Array.from(`100${connector}`).length);
+    for (const deltas of boundaryInputs(`${prefix}100${connector}200元`, 60)) {
+      const result = await runGuard(deltas);
+      expect(result.text).toBe(`${prefix}见卡片`);
+      expect(result.summary.filterHits).toEqual(['amount']);
+    }
+  },
+);

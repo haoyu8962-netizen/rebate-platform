@@ -66,6 +66,7 @@ it(
           expect(split.text).toBe(whole.text);
           expect(split.summary).toEqual(whole.summary);
           expect(leaks(split.emits)).toEqual([]);
+          return true;
         },
       ),
       propParams(),

@@ -82,7 +82,13 @@ export const priceNonMatches = [
   '价格：\n100',
 ];
 
-export const newLineNonMatches = ['很省\n3件装更划算', '支持退返\n2024款'];
+export const newLineNonMatches = [
+  '很省\n3件装更划算',
+  '支持退返\n2024款',
+  '第三\n元旦促销',
+  '满\n100减免运费',
+  '立减\n2024款',
+];
 
 export const bareCode = 'aB3dE6gH9k';
 export const unmarkedModel = '推荐 WH1000XM5 这款';

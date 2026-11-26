@@ -43,6 +43,16 @@ it('[AC-B3-06d#8] 行末数字先扣住，下一段无法组成金额时连换�
 
   const chineseDigits = createSentenceBuffer();
   expect(chineseDigits.push('共三\n')).toEqual(['共三\n']);
+
+  for (const lineBreak of lineBreaks) {
+    const finalBuffer = createSentenceBuffer();
+    expect(finalBuffer.push(`共3${lineBreak}`)).toEqual(['共']);
+    expect(finalBuffer.end()).toEqual([`3${lineBreak}`]);
+  }
+
+  const finalResult = await runGuard(['共3\n']);
+  expect(finalResult.text).toBe('共3\n');
+  expect(finalResult.summary.filterHits).toEqual([]);
 });
 
 it('[AC-B3-06d#9] [AC-B3-06d#10] 换行不连接跨行的金额触发词或角位', async () => {
