@@ -5,6 +5,7 @@ import {
   createServer,
   diff,
   failure,
+  orderAppealRestore,
   restorePath,
   restored,
   SERVER_MSG,
@@ -142,6 +143,64 @@ it(
     await waitFor(() => expect(compact(row(item).textContent)).toContain('已调账'));
     expect(server.writes()).toHaveLength(2);
     expectRestoreRequest(server.writes()[1]!, item, { note: '修正备注' });
+  },
+  FLOW_TIMEOUT,
+);
+
+it.each([
+  ['[AC-F1-08ef-RESTORE#5] 作废订单申诉', 'VOID', 0, 'WAITING'],
+  ['[AC-F1-08ef-RESTORE#6] 扣回订单申诉', 'CLAWED_BACK', 8470, 'CREDITED'],
+] as const)(
+  '%s 可打开确认框并以空对象提交，成功后列表和详情均显示已调账',
+  async (_title, rebateStatus, restoredFen, rebateStatusAfter) => {
+    const item = orderAppealRestore(1, rebateStatus);
+    const server = createServer([item]);
+    server.once('POST', restorePath(item), () =>
+      restored(item, { restored_fen: restoredFen, rebate_status_after: rebateStatusAfter }),
+    );
+    await mount(server);
+    const modal = await openRestore(server, item);
+    expect(server.writes()).toEqual([]);
+    await click(action(modal, SUBMIT));
+    await waitFor(() => {
+      expect(compact(row(item).textContent)).toContain('已调账');
+      expect(compact(drawer(item).textContent)).toContain('已调账');
+    });
+    const writes = server.writes();
+    expect(writes).toHaveLength(1);
+    expectRestoreRequest(writes[0]!, item, {});
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08ef-RESTORE#7] 作废订单的平台恢复返回零金额时，成功提示显示 ¥0.00',
+  async () => {
+    const item = diff(1, 'platform_restore', 'open', {
+      ref_id: 'taobao:72001#RESTORE#91',
+      expected_fen: 123_456,
+      diff_fen: 123_456,
+      resolution: {
+        reason_code: 'REFUND',
+        rebate_status: 'VOID',
+        trigger: 'status',
+        platform_status: 'RECEIVED',
+      },
+    });
+    const server = createServer([item]);
+    server.once('POST', restorePath(item), () =>
+      restored(item, { restored_fen: 0, rebate_status_after: 'WAITING' }),
+    );
+    await mount(server);
+    const modal = await openRestore(server, item);
+    const before = notices();
+    await click(action(modal, SUBMIT));
+    await waitFor(() => {
+      expect(compact(row(item).textContent)).toContain('已调账');
+      const notice = freshNotice(before);
+      expect(notice).toMatch(/¥0\.00(?!\d)/);
+      expect(notice).not.toContain('1,234.56');
+    });
   },
   FLOW_TIMEOUT,
 );

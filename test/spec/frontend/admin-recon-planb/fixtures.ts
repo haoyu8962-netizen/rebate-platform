@@ -65,6 +65,25 @@ export function diff(
   };
 }
 
+export function orderAppealRestore(number: number, rebateStatus: 'VOID' | 'CLAWED_BACK'): Diff {
+  const item = diff(number, 'appeal_restore');
+  const orderKey = item.ref_id;
+  const suffix = String(number).padStart(12, '0');
+  return {
+    ...item,
+    ref_id: `${orderKey}#RESTORE#${number}`,
+    resolution: {
+      reason_code: 'BLACKLIST',
+      appeal_id: 'b0000000-0000-4000-8000-' + suffix,
+      order_id: 'c0000000-0000-4000-8000-' + suffix,
+      order_key: orderKey,
+      user_id: TRACE,
+      rebate_status: rebateStatus,
+      platform_status: rebateStatus === 'VOID' ? 'RECEIVED' : 'SETTLED',
+    },
+  };
+}
+
 export function adjusted(item: Diff): Diff {
   return {
     ...item,
@@ -79,11 +98,15 @@ export function ok(data: unknown): Response {
   return Response.json({ code: 0, msg: '', data, trace_id: TRACE });
 }
 
-export function restored(item: Diff): Response {
+export function restored(
+  item: Diff,
+  outcome?: Pick<Schema<'AdminReconDiffRestore'>, 'restored_fen' | 'rebate_status_after'>,
+): Response {
   const result: Schema<'AdminReconDiffRestore'> = {
     recon_diff: adjusted(item),
     restored_fen: 8470,
     ...(item.type === 'platform_restore' ? { rebate_status_after: 'CREDITED' } : {}),
+    ...outcome,
   };
   return ok(result);
 }

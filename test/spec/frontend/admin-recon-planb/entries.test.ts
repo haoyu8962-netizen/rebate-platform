@@ -6,6 +6,7 @@ import {
   createServer,
   diff,
   ok,
+  orderAppealRestore,
   type Diff,
   type DiffType,
   type Status,
@@ -203,6 +204,19 @@ it(
     const writes = await checkDrawers(items, (item) =>
       item === channelR1 ? [CLOSE] : matrix[item.type],
     );
+    expect(writes).toEqual([]);
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08ef-ENTRIES#11] 持恢复权限的账号查看待处理订单申诉，作废和扣回单均只有关闭与确认恢复',
+  async () => {
+    const items = [orderAppealRestore(1, 'VOID'), orderAppealRestore(2, 'CLAWED_BACK')];
+    const writes = await checkDrawers(items, () => matrix.appeal_restore, [
+      'fund.recon',
+      'order.restore',
+    ]);
     expect(writes).toEqual([]);
   },
   FLOW_TIMEOUT,
