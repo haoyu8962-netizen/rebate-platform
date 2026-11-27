@@ -424,3 +424,27 @@ it('[AC-B3-08t#4] exit settleFields/intent (money r2 S2): U-7 withheld → null 
   });
   expect(x.recorder.settleFields(RUN)?.intent).toBeNull();
 });
+
+it('[AC-B3-06e#20] 记录器（runFields）：banned_word 照存，契约外的值仍丢弃', async () => {
+  const q = queue();
+  const clock = { now: () => new Date(0) };
+  const recorder = createRunTraceRecorder({ queue: q, runFields: { clock } as never });
+  const body = recorder.body(input(), async () => {
+    recorder.inputPassed(RUN);
+    recorder.sink.record(RUN, {
+      ...trace([]),
+      filter_hits: [
+        'banned_word',
+        'unknown' as never,
+        'amount',
+        'banned_word',
+        'BANNED_WORD' as never,
+      ],
+      output_filtered: true,
+    });
+    return DONE;
+  });
+  expect(await body(context())).toEqual(DONE);
+  await flushed();
+  expect(q.persist.mock.calls[0]?.[0].runFields?.filter_hits).toEqual(['banned_word', 'amount']);
+});

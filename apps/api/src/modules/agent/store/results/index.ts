@@ -99,7 +99,7 @@ export interface RunFieldsRecord {
   readonly ttft_ms: number | null;
   readonly latency_ms: number | null;
   /** output_filtered is written as filter_hits being non-empty (the table's CHECK). */
-  readonly filter_hits: readonly ('amount' | 'url' | 'tpwd')[];
+  readonly filter_hits: readonly ('amount' | 'url' | 'tpwd' | 'banned_word')[];
   readonly output_truncated: boolean;
   readonly page_guide_reject_reason: PageGuideRejectReason | null;
 }

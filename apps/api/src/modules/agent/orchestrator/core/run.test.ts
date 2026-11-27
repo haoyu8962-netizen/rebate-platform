@@ -778,3 +778,75 @@ it('[AC-B3-09m#u11] 未出内容时预算降级仍走无模型降级路径', asy
   });
   expect(deps.degraded.run).toHaveBeenCalledTimes(1);
 });
+
+function textRun(text: string): ModelOutcome[] {
+  return [
+    modelRound([
+      { t: 'text_delta', text },
+      { t: 'done', reason: 'stop' },
+    ]),
+  ];
+}
+
+const noTools: AgentRunBodyDeps['tools']['execute'] = async () => ({
+  kind: 'ok',
+  modelView: {},
+  cards: [],
+});
+
+it('[AC-B3-06e#14] without guardOptions the guard is built as before: nothing is dropped', async () => {
+  const traces: OrchestratorTrace[] = [];
+  const deps: AgentRunBodyDeps = {
+    ...baseDeps(textRun('这款是全网最低。质量不错。'), noTools),
+    trace: { record: (_runId, trace) => traces.push(trace) },
+  };
+  const out = context();
+  await createAgentRunBody(deps)(input())(out.ctx);
+  expect(out.texts.join('')).toBe('这款是全网最低。质量不错。');
+  expect(traces[0]?.filter_hits).toEqual([]);
+  expect(traces[0]?.output_filtered).toBe(false);
+});
+
+it('[AC-B3-06e#14] [AC-B3-06e#20] guardOptions of the run app reach the guard', async () => {
+  const traces: OrchestratorTrace[] = [];
+  const forRun = vi.fn(async () => ({
+    bannedWords: (text: string) => (text.includes('全网最低') ? ['全网最低'] : []),
+  }));
+  const deps: AgentRunBodyDeps = {
+    ...baseDeps(textRun('这款是全网最低。质量不错。'), noTools),
+    trace: { record: (_runId, trace) => traces.push(trace) },
+    guardOptions: { forRun },
+  };
+  const out = context();
+  expect(await createAgentRunBody(deps)(input())(out.ctx)).toEqual({
+    kind: 'done',
+    finishReason: 'stop',
+  });
+  expect(forRun).toHaveBeenCalledTimes(1);
+  expect(forRun).toHaveBeenCalledWith('synthetic-app');
+  expect(out.texts.join('')).toBe('质量不错。');
+  expect(traces[0]?.filter_hits).toEqual(['banned_word']);
+  expect(traces[0]?.output_filtered).toBe(true);
+});
+
+it('[AC-B3-06e#21] guardOptions.bufferMaxChars bounds the held text; a failed read is the default', async () => {
+  const text = '复制' + '好'.repeat(150);
+  const limited = context();
+  await createAgentRunBody({
+    ...baseDeps(textRun(text), noTools),
+    guardOptions: { forRun: async () => ({ bufferMaxChars: 100 }) },
+  })(input())(limited.ctx);
+  expect(limited.texts[0]).toBe('复制' + '好'.repeat(98));
+  expect(limited.texts.join('')).toBe(text);
+
+  const failed = context();
+  await createAgentRunBody({
+    ...baseDeps(textRun(text), noTools),
+    guardOptions: {
+      forRun: async () => {
+        throw new Error('synthetic options failure');
+      },
+    },
+  })(input())(failed.ctx);
+  expect(failed.texts).toEqual([text]);
+});

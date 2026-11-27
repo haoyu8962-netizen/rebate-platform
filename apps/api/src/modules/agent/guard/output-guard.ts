@@ -59,6 +59,19 @@ function tailOf(text: string): string {
   return text.slice(start);
 }
 
+/** 补条「禁用词」: the BR-TEXT-13 words found in one piece of model text (none: empty). */
+export type BannedWordsPort = (text: string) => readonly string[];
+
+const SENTENCE_END_CHARS: ReadonlySet<string> = new Set('。！？；!?\n\r');
+
+/** The part of `text` after its last sentence end (all of it when it has none). */
+function afterLastEnd(text: string): string {
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    if (SENTENCE_END_CHARS.has(text.charAt(i))) return text.slice(i + 1);
+  }
+  return text;
+}
+
 export function createOutputGuard(deps: {
   readonly review: SentenceReviewPort;
   /**
@@ -68,10 +81,27 @@ export function createOutputGuard(deps: {
    * its own sentence ends, so (like the forced flush at 60) it takes none of the ≤2 places.
    */
   readonly bufferMaxChars?: number;
+  /**
+   * 补条「禁用词」(BR-TEXT-13 through an injected matcher; the guard imports no word list). Absent:
+   * nothing is judged and the guard behaves exactly as without it. Present: each segment is judged
+   * on its raw text (before the filter) together with the raw tail of its sentence already
+   * delivered, so a word cut by the forced flush at 60 is still found. A hit drops that segment
+   * and every later segment of the same sentence (what went out stays); dropped text is never
+   * reviewed and records banned_word, a sentence with a word and an amount or link goes whole. A
+   * dropped sentence keeps its place among the ≤2 (no third one is sent for it), and a 复制 or
+   * 口令 in it still marks the run for later bare passcodes. The run goes on.
+   */
+  readonly bannedWords?: BannedWordsPort;
 }): OutputGuard {
   const buffer = createSentenceBuffer(
     deps.bufferMaxChars === undefined ? undefined : { maxHeld: deps.bufferMaxChars },
   );
+  const bannedWords = deps.bannedWords;
+  // Raw delivered tail of the open sentence (the last CONTEXT_UNITS code units: room for any
+  // listed word with the spaces or punctuation its match normalization removes), and whether that
+  // sentence already lost a segment.
+  let sentenceRaw = '';
+  let dropping = false;
   const hits: FilterHit[] = [];
   let count: SentenceCount = EMPTY_COUNT;
   let context = '';
@@ -96,15 +126,39 @@ export function createOutputGuard(deps: {
     context = tailOf(context + text);
   };
 
+  const addHit = (hit: FilterHit): void => {
+    if (!hits.includes(hit)) hits.push(hit);
+  };
+
+  /** 补条「禁用词」: whether `segment` goes unsent because its sentence holds a banned word. */
+  const banned = (segment: string): boolean => {
+    if (bannedWords === undefined) return false;
+    if (dropping) return true;
+    try {
+      return bannedWords(sentenceRaw + segment).length > 0;
+    } catch {
+      // Fail-close, as a failing review port (O-G8): an unjudged sentence is not sent.
+      return true;
+    }
+  };
+
   /** Filters one raw segment and returns the part that may be delivered, with its count. */
   const prepare = (segment: string): { text: string; next: SentenceCount } | null => {
+    const drop = banned(segment);
     const filtered = filterAfter(context, segment, copySeen, codeSeen);
     // Before any early return: a marker in a segment that is dropped still counts for the run.
-    if (!codeSeen && hasCodeMarker(rawTail + segment)) codeSeen = true;
+    const joinedRaw = rawTail + segment;
+    if (!codeSeen && hasCodeMarker(joinedRaw)) codeSeen = true;
+    // A 复制 in a banned sentence is delivered nowhere, so commit() never sees it: count it here.
+    if (drop && !copySeen && joinedRaw.includes('复制')) copySeen = true;
     rawTail = segment.slice(-1);
-    for (const hit of filtered.hits) if (!hits.includes(hit)) hits.push(hit);
+    // A dropped segment's own filter hits are not recorded: none of its text is sent at all.
+    if (!drop) for (const hit of filtered.hits) addHit(hit);
     const text = filtered.text;
-    if (MEANINGLESS.test(text) && !hasOpenSentence(count)) return null;
+    if (MEANINGLESS.test(text) && !hasOpenSentence(count)) {
+      if (bannedWords !== undefined) sentenceRaw = '';
+      return null;
+    }
     let state = count;
     let offset = 0;
     for (const ch of text) {
@@ -119,6 +173,19 @@ export function createOutputGuard(deps: {
     }
     const kept = text.slice(0, offset);
     if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
+    if (drop) {
+      // 「说明文字 ≤2 句」 counts the sentences before the drop: the dropped text keeps its place.
+      addHit('banned_word');
+      count = state;
+      dropping = hasOpenSentence(state);
+      sentenceRaw = '';
+      return null;
+    }
+    if (bannedWords !== undefined) {
+      const rest = afterLastEnd(segment);
+      const before = rest.length < segment.length ? '' : sentenceRaw;
+      sentenceRaw = hasOpenSentence(state) ? tailOf(before + rest) : '';
+    }
     return { text: kept, next: state };
   };
 

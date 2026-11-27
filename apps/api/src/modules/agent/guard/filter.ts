@@ -1,14 +1,17 @@
 // BR-AI-06 细则「过滤正则」: outbound text filter. Written from 08 independently of
 // packages/evals; the detection surface also covers the grader's stricter forms (塊 圓 圆,
 // traditional and financial numerals, every currency symbol as a passcode wrapper, NFKC).
-export type FilterHit = 'amount' | 'url' | 'tpwd';
+// 补条「禁用词」: a sentence of model text dropped for a BR-TEXT-13 word is recorded as
+// banned_word; the filter itself never reports it (the guard judges words through its port).
+type SpanKind = 'amount' | 'url' | 'tpwd';
+export type FilterHit = SpanKind | 'banned_word';
 
 export const AMOUNT_PLACEHOLDER = '见卡片';
 
 interface Span {
   start: number;
   end: number;
-  kind: FilterHit;
+  kind: SpanKind;
   /** For 复制…打开X: where 打开X starts; a match that began in delivered text loses only that. */
   open?: number | undefined;
 }
@@ -45,10 +48,13 @@ const PRICE_NUMBER = new RegExp(
 );
 const AMOUNT_SPACE = /^[ \t\u3000]$/u;
 
-/** White space as the amount patterns read it: space, tab, ideographic space (shared with the
- * sentence buffer). */
+/**
+ * White space as the amount patterns read it: space, tab, ideographic space, or a character whose
+ * NFKC form is one of them (U+00A0, U+2002: scan() also matches the folded text, where they are
+ * spaces). Shared with the sentence buffer, so the buffer holds exactly what the filter can join.
+ */
 export function isAmountSpace(ch: string): boolean {
-  return AMOUNT_SPACE.test(ch);
+  return AMOUNT_SPACE.test(ch) || AMOUNT_SPACE.test(foldedChar(ch));
 }
 
 // URL characters: the full RFC 3986 ASCII set (unreserved, gen-delims, sub-delims and %), so a
@@ -90,6 +96,16 @@ const foldCache = new Map<string, string>();
 // CJK prose punctuation stays as is, so a fullwidth comma or bracket never extends a link.
 const KEEP_UNFOLDED: ReadonlySet<string> = new Set('，；！？（）');
 
+/** One code point (or lone surrogate) as the folded scan reads it. */
+function foldedChar(ch: string): string {
+  let folded = foldCache.get(ch);
+  if (folded === undefined) {
+    folded = KEEP_UNFOLDED.has(ch) ? ch : ch.normalize('NFKC');
+    if (foldCache.size < 4096) foldCache.set(ch, folded);
+  }
+  return folded;
+}
+
 /** Per code point NFKC with a map back to the original UTF-16 offsets; null when unchanged. */
 function fold(text: string): Folded | null {
   if (text.normalize('NFKC') === text) return null;
@@ -98,11 +114,7 @@ function fold(text: string): Folded | null {
   const to: number[] = [];
   let offset = 0;
   for (const ch of text) {
-    let folded = foldCache.get(ch);
-    if (folded === undefined) {
-      folded = KEEP_UNFOLDED.has(ch) ? ch : ch.normalize('NFKC');
-      if (foldCache.size < 4096) foldCache.set(ch, folded);
-    }
+    const folded = foldedChar(ch);
     for (let i = 0; i < folded.length; i += 1) {
       from.push(offset);
       to.push(offset + ch.length);
@@ -187,17 +199,54 @@ function numberStart(text: string, from: number): number {
   return s;
 }
 
+/**
+ * Start of the Arabic number (either width) that ends right before `end`, read as numberStart
+ * reads it on the folded text: decimal points between digits and thousands commas (a comma with
+ * exactly three digits after it) belong to the number, so 1,000 starts at its 1. `end` when no
+ * digit ends there. Shared with the sentence buffer's line-tail and range holds.
+ */
+export function arabicNumberStart(text: string, end: number): number {
+  const digitAt = (i: number): boolean => {
+    const folded = i >= 0 ? foldedChar(text.charAt(i)) : '';
+    return folded.length === 1 && isDigit(folded);
+  };
+  if (!digitAt(end - 1)) return end;
+  let s = end - 1;
+  while (s > 0) {
+    const before = foldedChar(text.charAt(s - 1));
+    if (digitAt(s - 1)) s -= 1;
+    else if (before === '.' && digitAt(s - 2)) s -= 2;
+    else if (
+      before === ',' &&
+      digitAt(s - 2) &&
+      digitAt(s) &&
+      digitAt(s + 1) &&
+      digitAt(s + 2) &&
+      !digitAt(s + 3)
+    ) {
+      s -= 2;
+    } else break;
+  }
+  return s;
+}
+
 // 补条「价格区间」: an Arabic number (either width, by the NFKC pass) and a connector right before an
 // amount hit, with horizontal space on either side of the connector, join the hit (100-200元).
 // Currency-first (¥100-200) and Chinese-numeral ranges are left alone.
 const RANGE_CONNECTOR: ReadonlySet<string> = new Set('-~～到至');
+
+/** A range connector, by its own or its NFKC form (fullwidth －), as the folded scan reads it;
+ * shared with the sentence buffer. */
+export function isRangeConnector(ch: string): boolean {
+  return RANGE_CONNECTOR.has(ch) || RANGE_CONNECTOR.has(foldedChar(ch));
+}
 
 function rangeStart(text: string, from: number): number {
   let s = from;
   for (;;) {
     let k = s;
     while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
-    if (k === 0 || !RANGE_CONNECTOR.has(text.charAt(k - 1))) return s;
+    if (k === 0 || !isRangeConnector(text.charAt(k - 1))) return s;
     k -= 1;
     while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
     if (k === 0 || !isDigit(text.charAt(k - 1))) return s;
@@ -224,7 +273,7 @@ function extendAmount(text: string, start: number, end: number): [number, number
   return [s, e];
 }
 
-type Add = (start: number, end: number, kind: FilterHit, open?: number) => void;
+type Add = (start: number, end: number, kind: SpanKind, open?: number) => void;
 
 /** `codeFrom`: offset from which bare passcodes count (-1: none, no 复制 / 口令 seen yet). */
 function scanForm(text: string, add: Add, codeFrom: number): void {
@@ -397,9 +446,7 @@ export function filterSegment(text: string): {
 }
 
 /** Hit spans of a raw buffer (raw and NFKC forms), for the sentence buffer's cut points. */
-export function riskSpans(
-  text: string,
-): readonly { start: number; end: number; kind: FilterHit }[] {
+export function riskSpans(text: string): readonly { start: number; end: number; kind: SpanKind }[] {
   return scan(text, false, false);
 }
 

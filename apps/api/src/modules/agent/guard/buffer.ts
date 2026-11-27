@@ -2,7 +2,7 @@
 // Segments come out as raw text (unfiltered); the guard filters them. Neither a sentence end nor
 // a forced cut falls inside a link, passcode or amount: an ASCII ? or ! inside a link is not a
 // sentence end, and a forced cut steps back before any hit or open token it would split.
-import { isAmountSpace, riskSpans } from './filter.ts';
+import { arabicNumberStart, isAmountSpace, isRangeConnector, riskSpans } from './filter.ts';
 
 export interface SentenceBuffer {
   push(delta: string): string[];
@@ -36,8 +36,6 @@ const AMOUNT_CHAR =
   /^[\s\p{Nd}.．%％\p{Sc}零〇一二两兩三四五六七八九十百千万萬亿億壹贰貳叁叄參肆伍陆陸柒捌玖拾佰仟块塊元圓圆]$/u;
 const TRIGGERS = ['立减', '到手', '返', '省', '减', '券', '满'];
 const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '打开', '打', '复', '立', '到'];
-// 补条「价格区间」: the connectors that join a number before them to the amount after them.
-const RANGE_CONNECTOR: ReadonlySet<string> = new Set('-~～到至');
 // 补条「换行」: the number tail of a line (Arabic digits of either width, a decimal point, a
 // currency sign; not Chinese numerals), with any horizontal space between it and the break, waits
 // for the next line, which may complete the amount.
@@ -78,14 +76,16 @@ function isTokenAt(text: string, start: number): boolean {
 }
 
 /**
- * When `text` before `i` ends with a number, a range connector and only horizontal space after
- * it (100-, 100 至 ), the offset right after that number's last digit; otherwise -1. The space
- * class is the amount patterns' own, so a tab or an ideographic space counts as well.
+ * 补条「价格区间」: when `text` before `i` ends with a number, a range connector and only
+ * horizontal space after it (100-, 100 至 ), the offset right after that number's last digit;
+ * otherwise -1. Space and connector are the filter's own predicates (after NFKC: U+00A0 is a
+ * space, a fullwidth － a connector), so the buffer never delivers a left end the filter would
+ * still join to the amount after it.
  */
 function rangeLeftEnd(text: string, i: number): number {
   let k = i;
   while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
-  if (k === 0 || !RANGE_CONNECTOR.has(text.charAt(k - 1))) return -1;
+  if (k === 0 || !isRangeConnector(text.charAt(k - 1))) return -1;
   k -= 1;
   while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
   if (k === 0 || !DIGIT.test(text.charAt(k - 1))) return -1;
@@ -164,11 +164,33 @@ function insideLink(text: string): boolean {
  * (the amount patterns' own set: a Markdown hard break「29␠␠⏎」) is no content, so the line still
  * ends in that number and the space is held with it; a line of only space is not held. The tail
  * takes the ASCII-like token it ends (a passcode or link is never split), a 满 before it
- * (满100⏎减20), a range's left number and connector (100 - 200⏎元), and the horizontal space
- * before the number (not before a token), so a hit in the next segment still takes that space as
- * it does in one text (到手价 29⏎块9 → 到手价见卡片).
+ * (满100⏎减20), a range's left number and connector with that number whole (thousands commas
+ * included: 约1,000 - 2,000⏎元), and the horizontal space before the number (not before a token),
+ * so a hit in the next segment still takes that space as it does in one text (到手价 29⏎块9 →
+ * 到手价见卡片). A cut that would still fall inside a hit of the line (只要29块9⏎: the 角 digit is
+ * part of 29块9; 满100减20⏎; 到手 29⏎) steps back to the start of that hit, as a forced cut
+ * does: the first half would go out filtered on its own and the rest of the hit would leak.
  */
 function lineTailStart(text: string): number {
+  const start = numberTailStart(text);
+  if (start <= 0) return start;
+  const spans = riskSpans(text);
+  let cut = start;
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const span of spans) {
+      if (span.start < cut && cut < span.end) {
+        cut = span.start;
+        moved = true;
+      }
+    }
+  }
+  if (cut === start) return start;
+  while (cut > 0 && isAmountSpace(text.charAt(cut - 1))) cut -= 1;
+  return cut;
+}
+
+function numberTailStart(text: string): number {
   let end = text.length - 1;
   if (text.charAt(end) === '\n' && text.charAt(end - 1) === '\r') end -= 1;
   while (end > 0 && isAmountSpace(text.charAt(end - 1))) end -= 1;
@@ -184,7 +206,7 @@ function lineTailStart(text: string): number {
   if (text.charAt(k - 1) === '满') return k - 1;
   const rangeLeft = rangeLeftEnd(text, start);
   if (rangeLeft < 0) return token ? start : k;
-  start = stripWhile(text, rangeLeft, LINE_TAIL);
+  start = stripWhile(text, arabicNumberStart(text, rangeLeft), LINE_TAIL);
   while (start > 0 && isAmountSpace(text.charAt(start - 1))) start -= 1;
   return start;
 }

@@ -1,0 +1,212 @@
+// B3-06e · BR-AI-06 细则补条 (2026-11-12): implementer unit tests for the line-tail cut (a complete
+// amount at a line end is never split), the NFKC-folded space and connector of the buffer, and the
+// guard's banned-word sentence drop over an injected matcher. The rule tests live in
+// test/spec/agent/output-guard-addenda and test/spec/agent/output-guard-banned-word. This file
+// stays inside guard/'s import boundary (no content module, no word list, no file system).
+import { expect, it } from 'vitest';
+
+import { createSentenceBuffer } from './buffer.ts';
+import { arabicNumberStart, isAmountSpace, isRangeConnector } from './filter.ts';
+import { createOutputGuard } from './output-guard.ts';
+import type { BannedWordsPort, GuardSummary } from './output-guard.ts';
+
+async function run(
+  deltas: readonly string[],
+  bannedWords?: BannedWordsPort,
+): Promise<{ text: string; calls: string[]; summary: GuardSummary }> {
+  const calls: string[] = [];
+  const guard = createOutputGuard({
+    review: {
+      review: (text) => {
+        calls.push(text);
+        return Promise.resolve('pass');
+      },
+    },
+    ...(bannedWords === undefined ? {} : { bannedWords }),
+  });
+  let text = '';
+  for (const delta of deltas) {
+    for (const emit of await guard.push(delta)) if (emit.kind === 'text') text += emit.text;
+  }
+  for (const emit of await guard.end()) if (emit.kind === 'text') text += emit.text;
+  return { text, calls, summary: guard.summary() };
+}
+
+/** Whole, one code point at a time, and cut at every UTF-16 offset. */
+async function everySplit(input: string, bannedWords?: BannedWordsPort): Promise<string[]> {
+  const texts = [
+    (await run([input], bannedWords)).text,
+    (await run(Array.from(input), bannedWords)).text,
+  ];
+  for (let cut = 1; cut < input.length; cut += 1) {
+    texts.push((await run([input.slice(0, cut), input.slice(cut)], bannedWords)).text);
+  }
+  return texts;
+}
+
+/** A synthetic matcher: the listed words, after removing spaces and punctuation. */
+function matcher(words: readonly string[]): BannedWordsPort & { readonly seen: string[] } {
+  const seen: string[] = [];
+  const port = (text: string): readonly string[] => {
+    seen.push(text);
+    const normalized = text.replace(/[\s\p{P}]/gu, '');
+    return words.filter((word) => normalized.includes(word));
+  };
+  return Object.assign(port, { seen });
+}
+
+const WORDS = matcher(['全网最低', '稳赚']);
+
+it.each([
+  ['只要29块9\n包邮', '只要见卡片\n包邮'],
+  ['3块5\n一斤', '见卡片\n一斤'],
+  ['二十九元5\n包邮', '见卡片\n包邮'],
+  ['29元5\n下一行', '见卡片\n下一行'],
+  ['9块 9\n包邮', '见卡片\n包邮'],
+  ['满100减20\n包邮', '见卡片\n包邮'],
+  ['到手 29\n包邮', '见卡片\n包邮'],
+  ['立减 20\n包邮', '见卡片\n包邮'],
+  ['返5\n包邮', '见卡片\n包邮'],
+  ['很省 10\n包邮', '很见卡片\n包邮'],
+  ['￥ 29.9\n包邮', '见卡片\n包邮'],
+  ['只要29块9 \n包邮', '只要见卡片 \n包邮'],
+  ['只要29块9\r\n包邮', '只要见卡片\r\n包邮'],
+  ['满100减20\r\n包邮', '见卡片\r\n包邮'],
+  ['约1,000 - 2,000\n元', '约见卡片'],
+  ['券后 29\n包邮', '券后见卡片\n包邮'],
+  ['到手价 29\n包邮', '到手价见卡片\n包邮'],
+])('[AC-B3-06e#1] %j: a complete amount at the line end goes whole', async (input, out) => {
+  for (const text of await everySplit(input)) expect(text, JSON.stringify(input)).toBe(out);
+  expect((await run([input])).summary.filterHits).toEqual(['amount']);
+});
+
+it('[AC-B3-06e#1] the line-tail cut steps back to the start of the hit it would split', () => {
+  const cases: readonly (readonly [string, readonly string[]])[] = [
+    ['只要29块9\n', ['只要']],
+    ['满100减20\n', []],
+    ['很省 10\n', ['很']],
+    ['到手 29\n', []],
+    ['只要 29块9\n', ['只要']],
+    // Unchanged: no hit around the cut.
+    ['共3\n', ['共']],
+    ['到手价 29\n', ['到手价']],
+    ['价位100 - 200\n', ['价位']],
+  ];
+  for (const [input, pushed] of cases) {
+    const buffer = createSentenceBuffer();
+    expect(buffer.push(input), JSON.stringify(input)).toEqual(pushed);
+    expect([...pushed, ...buffer.end()].join(''), JSON.stringify(input)).toBe(input);
+  }
+});
+
+it('[AC-B3-06e#4] a range left end is held whole, thousands commas included', () => {
+  const buffer = createSentenceBuffer();
+  expect(buffer.push('约1,000 - 2,000\n')).toEqual(['约']);
+  expect(buffer.end()).toEqual(['1,000 - 2,000\n']);
+
+  expect(arabicNumberStart('约1,000', 6)).toBe(1);
+  expect(arabicNumberStart('9.9', 3)).toBe(0);
+  expect(arabicNumberStart('好１，０００', 6)).toBe(3);
+  expect(arabicNumberStart('1,00', 4)).toBe(2);
+  expect(arabicNumberStart('好', 1)).toBe(1);
+});
+
+it('[AC-B3-06e#7] space and connector are read after NFKC, as the filter reads them', () => {
+  for (const ch of [' ', '\t', '　', ' ', ' ']) expect(isAmountSpace(ch)).toBe(true);
+  for (const ch of ['\n', '\v', '好', '-']) expect(isAmountSpace(ch)).toBe(false);
+  for (const ch of ['-', '~', '～', '到', '至', '－']) expect(isRangeConnector(ch)).toBe(true);
+  for (const ch of ['—', '+', ' ']) expect(isRangeConnector(ch)).toBe(false);
+});
+
+it.each([
+  ['只要29 \n块9包邮', '只要见卡片包邮'],
+  ['只要29 \n块9包邮', '只要见卡片包邮'],
+  ['好'.repeat(54) + '100 - 200 元', '好'.repeat(54) + '见卡片'],
+  ['好'.repeat(54) + '100 － 200 元', '好'.repeat(54) + '见卡片'],
+])('[AC-B3-06e#7] %j: folded space or connector keeps the left number', async (input, out) => {
+  for (const text of await everySplit(input)) expect(text).toBe(out);
+  expect((await run([input])).summary.filterHits).toEqual(['amount']);
+});
+
+it('[AC-B3-06e#14] without the port nothing is judged and the text goes as before', async () => {
+  const input = '这款是全网最低。质量不错。';
+  const plain = await run([input]);
+  expect(plain.text).toBe(input);
+  expect(plain.calls).toEqual(['这款是全网最低。', '质量不错。']);
+  expect(plain.summary.filterHits).toEqual([]);
+});
+
+it.each([
+  ['这款是全网最低。质量不错。', '质量不错。'],
+  ['质量不错。这款是全网最低。', '质量不错。'],
+  ['全 网 最 低！值得买。', '值得买。'],
+  ['稳赚不赔', ''],
+])(
+  '[AC-B3-06e#14] [AC-B3-06e#15] %j: only the banned sentence is dropped, unreviewed',
+  async (input, kept) => {
+    for (const text of await everySplit(input, WORDS)) expect(text).toBe(kept);
+    const result = await run([input], WORDS);
+    expect(result.calls).toEqual(kept === '' ? [] : [kept]);
+    expect(result.summary.filterHits).toEqual(['banned_word']);
+    expect(result.summary.outputFiltered).toBe(true);
+  },
+);
+
+it('[AC-B3-06e#16] a word cut by the forced flush is judged with the sentence tail', async () => {
+  const input = '好'.repeat(57) + '全网最低，值得买。下一句照常。';
+  const result = await run([input], WORDS);
+  expect(result.text).toBe('好'.repeat(57) + '全网最下一句照常。');
+  expect(result.calls).toEqual(['好'.repeat(57) + '全网最', '下一句照常。']);
+
+  const later = '好'.repeat(60) + '这款是全网最低' + '好'.repeat(60) + '。下一句照常。';
+  const dropped = await run(Array.from(later), WORDS);
+  expect(dropped.text).toBe('好'.repeat(60) + '下一句照常。');
+  expect(dropped.calls).toEqual(['好'.repeat(60), '下一句照常。']);
+});
+
+it('[AC-B3-06e#16] the sentence tail starts after the last sentence end', async () => {
+  const words = matcher(['最低']);
+  // 最 ends the first sentence and 低 opens the next: no word across a sentence end.
+  const result = await run(['好最。低' + '好'.repeat(70) + '。'], words);
+  expect(result.text).toBe('好最。低' + '好'.repeat(70) + '。');
+  expect(result.summary.filterHits).toEqual([]);
+});
+
+it('[AC-B3-06e#17] a dropped sentence keeps its place among the two', async () => {
+  const result = await run(['这款是全网最低。第二句。第三句。'], WORDS);
+  expect(result.text).toBe('第二句。');
+  expect(result.summary.outputTruncated).toBe(true);
+});
+
+it('[AC-B3-06e#18] 复制 and 口令 in a dropped sentence still mark the run', async () => {
+  const bare = await run(['全网最低，复制这串。aB3dE6gH9k 就可以。'], WORDS);
+  expect(bare.text).toBe(' 就可以。');
+  expect(bare.summary.filterHits).toEqual(['banned_word', 'tpwd']);
+
+  const open = await run(['全网最低，复制这段。', '打开淘宝看看。'], WORDS);
+  expect(open.text).toBe('看看。');
+  expect(open.summary.filterHits).toEqual(['banned_word', 'tpwd']);
+});
+
+it('[AC-B3-06e#19] a sentence with a word and an amount or link goes whole', async () => {
+  const amount = await run(['全网最低 99 元，很划算。后一句。'], WORDS);
+  expect(amount.text).toBe('后一句。');
+  expect(amount.summary.filterHits).toEqual(['banned_word']);
+
+  const link = await run(['链接 https://example.com/全网最低 供参考。后一句。'], WORDS);
+  expect(link.text).toBe('后一句。');
+  expect(link.summary.filterHits).toEqual(['banned_word']);
+});
+
+it('[AC-B3-06e#14] the matcher sees raw text and a throwing matcher drops the sentence', async () => {
+  const words = matcher([]);
+  await run(['到手价 29 元。'], words);
+  expect(words.seen).toEqual(['到手价 29 元。']);
+
+  const failing = await run(['好的。'], () => {
+    throw new Error('synthetic matcher failure');
+  });
+  expect(failing.text).toBe('');
+  expect(failing.calls).toEqual([]);
+  expect(failing.summary.filterHits).toEqual(['banned_word']);
+});

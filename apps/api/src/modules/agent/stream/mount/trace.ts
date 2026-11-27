@@ -126,13 +126,20 @@ function intentOf(run: AgentRunTrace, verdict: IntentVerdict | null) {
   });
 }
 
-/** B3-08t: the core's filter hits as stored (the three contract values, once each). */
+/** The contract's filter hit values (B3-06e adds banned_word, BR-AI-06 补条「禁用词」). */
+const STORED_HITS: readonly RunFieldsRecord['filter_hits'][number][] = [
+  'amount',
+  'url',
+  'tpwd',
+  'banned_word',
+];
+
+/** B3-08t: the core's filter hits as stored (the contract's values only, once each). */
 function filterHits(core: OrchestratorTrace | null): RunFieldsRecord['filter_hits'] {
   const hits: RunFieldsRecord['filter_hits'][number][] = [];
   for (const hit of core?.filter_hits ?? []) {
-    if ((hit === 'amount' || hit === 'url' || hit === 'tpwd') && !hits.includes(hit)) {
-      hits.push(hit);
-    }
+    const stored = STORED_HITS.find((value) => value === hit);
+    if (stored !== undefined && !hits.includes(stored)) hits.push(stored);
   }
   return hits;
 }
