@@ -171,7 +171,7 @@ export const reconTexts = {
     failed: '扣回失败，请稍后重试。',
   },
   restore: {
-    title: '确认恢复（申诉恢复 / 平台恢复）',
+    title: '确认恢复',
     note: '确认后由服务端按规则重新计算并补发返利（或把订单恢复到对应状态）；实补金额以服务端计算为准，可能与下面的差错单金额不同，也可能为 ¥0.00。不恢复请用【已关闭（不处理）】结案。',
     target: (id: string): string => `差错单号：${id}`,
     type: (name: string): string => `类型：${name}`,
@@ -198,7 +198,7 @@ export const reconTexts = {
     },
     reasons: {
       restore_not_supported:
-        '不能恢复：该差错单不是可处理的申诉恢复或平台恢复（类型或关联订单不符）；差错单保持不变，可用【已关闭（不处理）】结案。',
+        '不能恢复：该差错单的类型或关联订单不支持恢复；差错单保持不变，可用【已关闭（不处理）】结案。',
       restore_user_deleted:
         '不能恢复：该会员已注销，无法补发；差错单保持不变，请用【已关闭（不处理）】结案。',
       restore_platform_invalid:
