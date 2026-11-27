@@ -1,10 +1,12 @@
 // 差错单页的数据辅助：R1–R3 的类型 / 来源 / 状态取值与后台字典名（BR-TEXT-25，字典缺键时类型名取
-// texts/recon.ts，再缺显示编码）、黑名单差错单的订单与命中维度（F1-08ec）、
+// texts/recon.ts，再缺显示编码）、黑名单差错单的订单与命中维度（F1-08ec）、详情抽屉的操作入口判定与
+// 联盟对账不一致的订单关联拆分（F1-08ef）、【确认恢复】失败的分类（F1-08ef，D10-1731）、
 // 后台金额（BR-TEXT-10，经 @couli/money，只用整数分）、北京时间、筛选条件到查询参数、错误分类。
 // 这里不放文案。
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { recon_diff_status, type Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { PLATFORMS } from '../orders/model.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 
 export type ReconDiff = Schema<'AdminReconDiff'>;
@@ -330,7 +332,163 @@ export const codeOf = (cause: unknown): number | undefined =>
 export const isNetwork = (cause: unknown): boolean =>
   cause instanceof AdminApiError && cause.kind === 'network';
 
-/** A new Idempotency-Key for one close / write-off / clawback dialog. */
+/** The two difference types 【确认恢复】 applies to (restoreAdminReconDiff, BR-FUND-22). */
+export const RESTORE_TYPES: readonly ReconDiffType[] = ['appeal_restore', 'platform_restore'];
+
+/**
+ * 【确认恢复】: appeal_restore (account or order appeal alike, resolution is not read) and
+ * platform_restore differences still open / processing. order.restore is checked by the caller.
+ */
+export const restorable = (item: { type: string; status: ReconDiffStatus }): boolean =>
+  RESTORE_TYPES.some((type) => type === item.type) && closable(item.status);
+
+export type PlatformCode = Schema<'PlatformCode'>;
+
+/** The order a union_mismatch difference names: its platform and sub-order number. */
+export interface UnionOrderRef {
+  readonly platform: PlatformCode;
+  readonly orderNo: string;
+}
+
+/**
+ * The order of an order-linked ref_id: the order_key is the part before the first `#` (a
+ * COMMISSION_ZERO review is `{order_key}#COMMISSION_ZERO#{event}`), the platform the part of it
+ * before the first `:` and the sub-order number the rest (`{platform}:{sub_order_id}`, 04 §3.2).
+ * Undefined when ref_type is not order, either part is empty, or the platform is not one of the
+ * order page's platforms.
+ */
+export function unionOrderRef(item: {
+  ref_type: string;
+  ref_id: string;
+}): UnionOrderRef | undefined {
+  if (item.ref_type !== 'order') return undefined;
+  const hash = item.ref_id.indexOf('#');
+  const orderKey = hash < 0 ? item.ref_id : item.ref_id.slice(0, hash);
+  const colon = orderKey.indexOf(':');
+  if (colon <= 0) return undefined;
+  const code = orderKey.slice(0, colon);
+  const orderNo = orderKey.slice(colon + 1);
+  const platform = PLATFORMS.find((entry) => entry === code);
+  if (platform === undefined || orderNo === '') return undefined;
+  return { platform, orderNo };
+}
+
+/** The order list opened on that order (`/orders?platform=…&q=…`, encoded). */
+export function ordersAddress(ref: UnionOrderRef): string {
+  return `/orders?${new URLSearchParams({ platform: ref.platform, q: ref.orderNo }).toString()}`;
+}
+
+/** What the account holds, as the page computes it with access.can(...). */
+export interface DrawerGrants {
+  /** fund.recon: 【已关闭（不处理）】. */
+  readonly canClose: boolean;
+  /** payout.execute: 【核销】. */
+  readonly canWriteOff: boolean;
+  /** order.blacklist_clawback: 【确认扣回】. */
+  readonly canClawback: boolean;
+  /** order.restore: 【确认恢复】. */
+  readonly canRestore: boolean;
+  /** order.view: 【去订单详情】【按单号手动同步】. */
+  readonly canViewOrders: boolean;
+}
+
+/** The actions of the detail drawer for one difference. */
+export interface DrawerEntries {
+  readonly close: boolean;
+  readonly writeOff: boolean;
+  readonly clawback: boolean;
+  readonly restore: boolean;
+  /** The order of a union_mismatch (both union entries), when shown. */
+  readonly union: UnionOrderRef | undefined;
+}
+
+/**
+ * The drawer's actions (plan B, F1-08ef): close for every type still open / processing; 【核销】
+ * for R2; 【确认扣回】 for blacklist_after_credit; 【确认恢复】 for appeal_restore and
+ * platform_restore; the two order entries for a union_mismatch whose ref_id names an order of a
+ * known platform. No type gets 【去调账】, 【追回】 or 【重算余额缓存】.
+ */
+export function drawerEntries(
+  item: { type: string; source: string; status: ReconDiffStatus; ref_type: string; ref_id: string },
+  grants: DrawerGrants,
+): DrawerEntries {
+  const union =
+    grants.canViewOrders && item.type === 'union_mismatch' && closable(item.status)
+      ? unionOrderRef(item)
+      : undefined;
+  return {
+    close: grants.canClose && closable(item.status),
+    writeOff: grants.canWriteOff && writableOff(item),
+    clawback: grants.canClawback && clawable(item),
+    restore: grants.canRestore && restorable(item),
+    union,
+  };
+}
+
+/** The five data.reason values of a refused restore (20001, data.fields=[recon_diff_id]). */
+export const RESTORE_REASONS = [
+  'restore_not_supported',
+  'restore_user_deleted',
+  'restore_platform_invalid',
+  'restore_commission_zero',
+  'restore_snapshot_unavailable',
+] as const;
+export type RestoreReason = (typeof RESTORE_REASONS)[number];
+
+/** Why the outcome of a sent restore stays unknown (a hint next to the unknown notice). */
+export type UnknownHint = 'running' | 'expired' | 'forbidden' | 'rateLimited' | 'other';
+
+/**
+ * What a failed restore came to (D10-1731 / D10-1739). Only these are definite answers (nothing
+ * was written): a known reason, a refused note, an unknown difference, a 20902, and — only while
+ * no earlier send of the dialog is unknown — 10403, 10001 and 429. Everything else (network,
+ * timeout, unreadable answer, 5xx, 40901, 20901, an unexpected code, and 10403 / 10001 / 429
+ * after an unknown outcome) leaves the outcome unknown: the same key and body may only be resent.
+ */
+export type RestoreFailure =
+  | { readonly kind: 'refused'; readonly reason: RestoreReason }
+  | { readonly kind: 'note' }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'conflict'; readonly resource: 'recon_diff' | 'order' }
+  | { readonly kind: 'forbidden' }
+  | { readonly kind: 'expired' }
+  | { readonly kind: 'rateLimited' }
+  | { readonly kind: 'unknown'; readonly hint: UnknownHint };
+
+const isRateLimited = (cause: unknown): boolean =>
+  cause instanceof AdminApiError &&
+  cause.kind === 'api' &&
+  (cause.code === 42901 || cause.httpStatus === 429);
+
+/** Classifies a failed restore; `uncertain`: an earlier send of the same dialog is unknown. */
+export function restoreFailureOf(cause: unknown, uncertain: boolean): RestoreFailure {
+  const code = cause instanceof AdminApiError && cause.kind === 'api' ? cause.code : undefined;
+  if (code === 20001) {
+    const reason = dataOf(cause)?.['reason'];
+    const known = RESTORE_REASONS.find((item) => item === reason);
+    if (known !== undefined) return { kind: 'refused', reason: known };
+    return rejectedFields(cause).includes('note') ? { kind: 'note' } : { kind: 'missing' };
+  }
+  if (code === 20902)
+    return {
+      kind: 'conflict',
+      resource: conflictResource(cause) === 'order' ? 'order' : 'recon_diff',
+    };
+  const limited = isRateLimited(cause);
+  if (!uncertain) {
+    if (code === 10403) return { kind: 'forbidden' };
+    if (code === 10001) return { kind: 'expired' };
+    if (limited) return { kind: 'rateLimited' };
+  }
+  let hint: UnknownHint = 'other';
+  if (code === 40901) hint = 'running';
+  else if (code === 10001) hint = 'expired';
+  else if (code === 10403) hint = 'forbidden';
+  else if (limited) hint = 'rateLimited';
+  return { kind: 'unknown', hint };
+}
+
+/** A new Idempotency-Key for one close / write-off / clawback / restore dialog. */
 export function newRequestKey(): string {
   return globalThis.crypto.randomUUID();
 }

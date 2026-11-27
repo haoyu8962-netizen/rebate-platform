@@ -1,24 +1,28 @@
 // 差错单详情抽屉（getAdminReconDiff）：三项金额（分 → 元）、类型 / 来源 / 状态（后台字典名）、周期、
 // 关联单据、创建 / 更新 / 结案时刻、处理人（未处理时显示文案）、resolution.reason（有才显示；
-// resolution 的其他键不读）。持 fund.recon 且状态为待处理 / 处理中时给【已关闭（不处理）】；持
+// resolution 的其他键不读）。操作入口由 model.ts 的 drawerEntries 判定（方案 B，F1-08ef），权限由页面
+// 以 access.can(...) 算好传入：持 fund.recon 且状态为待处理 / 处理中时给【已关闭（不处理）】；持
 // payout.execute 且为 R2、待处理 / 处理中时给【核销】（F1-08eb，W11 凭账单行）；持
-// order.blacklist_clawback 且为 blacklist_after_credit、待处理 / 处理中时给【确认扣回】（F1-08ec）。
-// TODO(规划/11 §7): 申诉恢复、去调账、重算余额缓存的操作区 — blocked on 契约未出
+// order.blacklist_clawback 且为 blacklist_after_credit、待处理 / 处理中时给【确认扣回】（F1-08ec）；持
+// order.restore 且为 appeal_restore / platform_restore、待处理 / 处理中时给【确认恢复】（F1-08ef）；持
+// order.view 且为 union_mismatch、待处理 / 处理中、ref_id 拆得出订单页认识的平台与子订单号时给
+// 【去订单详情】【按单号手动同步】（F1-08ef）。任何类型都不给【去调账】（服务端拒绝人工关联联盟 /
+// 通道对账差错单的调账，B2-17 ④）与【重算余额缓存】；channel_mismatch 的【追回】属 F1-08eg。
 import { Alert, Button, Descriptions, Drawer, Flex, Result, Tag, Typography, theme } from 'antd';
 import type { ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import {
   beijingTime,
-  clawable,
   closable,
+  drawerEntries,
   money,
   resolutionReason,
   sourceLabel,
   statusColor,
   statusLabel,
   typeLabel,
-  writableOff,
   type ReconDiffDetail,
+  type UnionOrderRef,
 } from './model.ts';
 
 const t = reconTexts.drawer;
@@ -37,7 +41,13 @@ export interface DetailDrawerProps {
   readonly canWriteOff: boolean;
   /** The account holds order.blacklist_clawback (【确认扣回】 of blacklist_after_credit). */
   readonly canClawback: boolean;
-  /** A close, write-off or clawback is under way (its dialog is open). */
+  /** The account holds order.restore (【确认恢复】 of appeal_restore / platform_restore). */
+  readonly canRestore: boolean;
+  /** The account holds order.view (the two order entries of union_mismatch). */
+  readonly canViewOrders: boolean;
+  /** A manual order sync of the drawer is in flight. */
+  readonly syncing: boolean;
+  /** A close, write-off, clawback or restore is under way (its dialog is open). */
   readonly closing: boolean;
   /**
    * A step-up dialog is open above: the drawer drops its antd title meanwhile (it is inert then).
@@ -49,6 +59,9 @@ export interface DetailDrawerProps {
   readonly onCloseDiff: (item: ReconDiffDetail) => void;
   readonly onWriteOff: (item: ReconDiffDetail) => void;
   readonly onClawback: (item: ReconDiffDetail) => void;
+  readonly onRestore: (item: ReconDiffDetail) => void;
+  readonly onOpenOrder: (order: UnionOrderRef) => void;
+  readonly onSyncOrder: (order: UnionOrderRef) => void;
 }
 
 export function DetailDrawer({
@@ -57,6 +70,9 @@ export function DetailDrawer({
   canClose,
   canWriteOff,
   canClawback,
+  canRestore,
+  canViewOrders,
+  syncing,
   closing,
   covered,
   onClose,
@@ -64,6 +80,9 @@ export function DetailDrawer({
   onCloseDiff,
   onWriteOff,
   onClawback,
+  onRestore,
+  onOpenOrder,
+  onSyncOrder,
 }: DetailDrawerProps): ReactElement {
   const { token } = theme.useToken();
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
@@ -86,9 +105,20 @@ export function DetailDrawer({
   } else {
     const item = state.data;
     const reason = resolutionReason(item.resolution);
-    const showClose = closable(item.status) && canClose;
-    const showWriteOff = canWriteOff && writableOff(item);
-    const showClawback = canClawback && clawable(item);
+    const entries = drawerEntries(item, {
+      canClose,
+      canWriteOff,
+      canClawback,
+      canRestore,
+      canViewOrders,
+    });
+    const union = entries.union;
+    const any =
+      entries.close ||
+      entries.writeOff ||
+      entries.clawback ||
+      entries.restore ||
+      union !== undefined;
     body = (
       <Flex vertical gap={16}>
         <Descriptions
@@ -140,19 +170,38 @@ export function DetailDrawer({
               : [{ key: 'resolution', label: t.resolution, children: reason }]),
           ]}
         />
-        {showClose || showWriteOff || showClawback ? (
+        {any ? (
           <Flex gap={8} wrap>
-            {showClawback ? (
+            {entries.restore ? (
+              <Button type="primary" disabled={closing} onClick={() => onRestore(item)}>
+                {t.restoreEntry}
+              </Button>
+            ) : null}
+            {entries.clawback ? (
               <Button type="primary" danger disabled={closing} onClick={() => onClawback(item)}>
                 {t.clawbackEntry}
               </Button>
             ) : null}
-            {showWriteOff ? (
+            {entries.writeOff ? (
               <Button type="primary" disabled={closing} onClick={() => onWriteOff(item)}>
                 {t.writeOffEntry}
               </Button>
             ) : null}
-            {showClose ? (
+            {union === undefined ? null : (
+              <Button disabled={closing} onClick={() => onOpenOrder(union)}>
+                {t.ordersEntry}
+              </Button>
+            )}
+            {union === undefined ? null : (
+              <Button
+                loading={syncing}
+                disabled={closing || syncing}
+                onClick={() => onSyncOrder(union)}
+              >
+                {t.syncEntry}
+              </Button>
+            )}
+            {entries.close ? (
               <Button danger disabled={closing} onClick={() => onCloseDiff(item)}>
                 {t.closeEntry}
               </Button>
