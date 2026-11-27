@@ -210,3 +210,74 @@ it('[AC-B3-06e#14] the matcher sees raw text and a throwing matcher drops the se
   expect(failing.calls).toEqual([]);
   expect(failing.summary.filterHits).toEqual(['banned_word']);
 });
+
+it.each([
+  ['这款是全网最低. 可以看看。', ' 可以看看。'],
+  ['This is 全网最低. Next one is fine.', ' Next one is fine.'],
+  // Unchanged: a sentence end other than a `.` before white space.
+  ['这款是全网最低。可以看看。', '可以看看。'],
+  ['这款是全网最低.\n可以看看。', '可以看看。'],
+  ['这款是全网最低! 可以看看。', ' 可以看看。'],
+])('[AC-B3-06e#14] %j: a `.` confirmed by the next segment ends the drop', async (input, kept) => {
+  for (const text of await everySplit(input, WORDS)) expect(text, JSON.stringify(input)).toBe(kept);
+  const result = await run([input], WORDS);
+  expect(result.calls).toEqual([kept]);
+  expect(result.summary.filterHits).toEqual(['banned_word']);
+});
+
+it('[AC-B3-06e#16] a decimal point or a `.` before text does not end a sentence cut at 60', async () => {
+  const input = '这款是全网最低' + '好'.repeat(55) + '型号v2.0好用ver.x，价格29.9 元左右。下一句。';
+  for (const text of await everySplit(input, WORDS)) expect(text).toBe('下一句。');
+  const result = await run(Array.from(input), WORDS);
+  expect(result.calls).toEqual(['下一句。']);
+  expect(result.summary.filterHits).toEqual(['banned_word']);
+});
+
+it('[AC-B3-06e#17] a banned sentence the filter empties is still dropped and counted', async () => {
+  const input = '复制这条全网最低的商品口令打开淘宝。第二句。第三句。';
+  for (const text of await everySplit(input, WORDS)) expect(text).toBe('第二句。');
+  const result = await run([input], WORDS);
+  expect(result.calls).toEqual(['第二句。']);
+  expect(result.summary.filterHits).toContain('banned_word');
+  expect(result.summary.outputTruncated).toBe(true);
+
+  // Without the port: as before (the passcode is deleted, the sentence of only 。 takes no place).
+  const plain = await run(['复制这条好商品口令打开淘宝。第二句。第三句。']);
+  expect(plain.text).toBe('第二句。第三句。');
+  expect(plain.summary.filterHits).toEqual(['tpwd']);
+  expect(plain.summary.outputTruncated).toBe(false);
+});
+
+it.each([
+  ['1至', '至'],
+  ['1到', '到'],
+])('[AC-B3-06e#4] %j × 6,000 + 1元: a long range chain is cut in linear time', async (unit) => {
+  const input = unit.repeat(6000) + '1元';
+  const deltas = chunks(input, 50);
+  const start = performance.now();
+  const buffer = createSentenceBuffer();
+  const segments = [...deltas.flatMap((delta) => buffer.push(delta)), ...buffer.end()];
+  expect(performance.now() - start).toBeLessThan(1500);
+  expect(segments.join('')).toBe(input);
+  // Held whole up to the default limit (2,000 code points), as before.
+  expect(segments.map((segment) => segment.length)).toEqual([
+    2000, 2000, 2000, 2000, 2000, 2000, 2,
+  ]);
+  const guardStart = performance.now();
+  await run(deltas);
+  expect(performance.now() - guardStart).toBeLessThan(3000);
+});
+
+it.each([
+  ['1至2至3元', '见卡片'],
+  ['1-2-3元', '见卡片'],
+  ['买1到2件', '买1到2件'],
+])('[AC-B3-06e#4] %j: short range chains go as before', async (input, out) => {
+  for (const text of await everySplit(input)) expect(text).toBe(out);
+});
+
+function chunks(input: string, size: number): string[] {
+  const deltas: string[] = [];
+  for (let at = 0; at < input.length; at += size) deltas.push(input.slice(at, at + size));
+  return deltas;
+}

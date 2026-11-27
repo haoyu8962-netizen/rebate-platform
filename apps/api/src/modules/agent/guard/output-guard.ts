@@ -40,6 +40,11 @@ const BLOCKED: GuardEmit = { kind: 'fixed', key: 'agent.refuse.output_blocked' }
 const TIMED_OUT: GuardEmit = { kind: 'fixed', key: 'agent.refuse.safety_timeout' };
 const CONTEXT_UNITS = 96;
 const MEANINGLESS = /^[\s\p{P}]*$/u;
+// The sentence count's white space (a `.` before it ends the sentence: buffer.ts countStep).
+const WHITE_SPACE = /^\s$/u;
+// Counted, never sent: the content of a dropped sentence that the filter deleted (any character
+// other than white space, a sentence end, a `.` or a digit opens the sentence and nothing else).
+const DROPPED_CONTENT = '\u{FFFC}';
 
 async function reviewSafely(port: SentenceReviewPort, text: string): Promise<ReviewVerdict> {
   try {
@@ -142,8 +147,53 @@ export function createOutputGuard(deps: {
     }
   };
 
+  /**
+   * 补条「禁用词」: drops a segment of a banned sentence, whatever the filter left of it. 「说明文字
+   * ≤2 句」 counts the sentences before the drop, so the dropped text keeps its place: it is counted
+   * on the filtered text, and when the filter deleted all of its content (复制这条全网最低的商品口令
+   * 打开淘宝。→「。」) a stand-in for that content is counted where it stood (before the first
+   * character other than white space), so the raw sentence still takes its place. A segment past
+   * the ≤2 is cut off unrecorded, as one that is not dropped.
+   */
+  const dropSegment = (text: string): null => {
+    let counted = text;
+    if (MEANINGLESS.test(text)) {
+      const at = text.length - text.trimStart().length;
+      counted = text.slice(0, at) + DROPPED_CONTENT + text.slice(at);
+    }
+    let state = count;
+    let offset = 0;
+    for (const ch of counted) {
+      const next = countStep(state, ch);
+      if (finalCount(next) > MAX_SENTENCES) {
+        truncated = true;
+        cutOff = true;
+        break;
+      }
+      state = next;
+      offset += ch.length;
+    }
+    const kept = counted.slice(0, offset);
+    if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
+    addHit('banned_word');
+    count = state;
+    dropping = hasOpenSentence(state);
+    sentenceRaw = '';
+    return null;
+  };
+
   /** Filters one raw segment and returns the part that may be delivered, with its count. */
   const prepare = (segment: string): { text: string; next: SentenceCount } | null => {
+    // 补条「禁用词」: a segment whose first character confirms the pending `.` of the last one as
+    // a sentence end (这款是全网最低. 可以看看。) starts a new sentence: the last sentence's drop and
+    // its raw tail end there, before this segment is judged. A dropped sentence is closed right
+    // there, as one ended by 。 or !, so white space alone after it is not sent (最低.⏎可以看看。).
+    const first = segment.charAt(0);
+    if (count.dot && !count.dotAfterDigit && WHITE_SPACE.test(first)) {
+      if (dropping) count = countStep(count, first);
+      dropping = false;
+      sentenceRaw = '';
+    }
     const drop = banned(segment);
     const filtered = filterAfter(context, segment, copySeen, codeSeen);
     // Before any early return: a marker in a segment that is dropped still counts for the run.
@@ -155,6 +205,7 @@ export function createOutputGuard(deps: {
     // A dropped segment's own filter hits are not recorded: none of its text is sent at all.
     if (!drop) for (const hit of filtered.hits) addHit(hit);
     const text = filtered.text;
+    if (drop) return dropSegment(text);
     if (MEANINGLESS.test(text) && !hasOpenSentence(count)) {
       if (bannedWords !== undefined) sentenceRaw = '';
       return null;
@@ -173,14 +224,6 @@ export function createOutputGuard(deps: {
     }
     const kept = text.slice(0, offset);
     if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
-    if (drop) {
-      // 「说明文字 ≤2 句」 counts the sentences before the drop: the dropped text keeps its place.
-      addHit('banned_word');
-      count = state;
-      dropping = hasOpenSentence(state);
-      sentenceRaw = '';
-      return null;
-    }
     if (bannedWords !== undefined) {
       const rest = afterLastEnd(segment);
       const before = rest.length < segment.length ? '' : sentenceRaw;

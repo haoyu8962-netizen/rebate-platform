@@ -211,6 +211,11 @@ function numberTailStart(text: string): number {
   return start;
 }
 
+/** `ch` ends `text` at `end` and is a range connector whose left number rangeLeftEnd finds. */
+function rangeLink(text: string, end: number, ch: string): boolean {
+  return isRangeConnector(ch) && rangeLeftEnd(text, end) >= 0;
+}
+
 function heldLimit(maxHeld: number | undefined): number {
   if (maxHeld === undefined || !Number.isFinite(maxHeld)) return DEFAULT_MAX_HELD;
   // Below FORCE_AT nothing is held yet, so a smaller limit would only shorten every sentence.
@@ -237,6 +242,12 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
   // exactly 0 (nothing can be cut), so a long unbroken run is not rescanned per code point.
   let allToken = true;
   let allAmount = true;
+  // 补条「价格区间」: every code point of the buffer is an amount character or a range connector
+  // right after a number (rangeLeftEnd finds that number: 1至2至3, 100 - 200 -). From any offset
+  // of such a buffer the retainFrom walk keeps stepping left (over the amount characters, then
+  // from each connector to its left number) down to 0, so retainFrom is exactly 0 and a long
+  // chain is not walked back again on every connector (linear time on「1至」× n).
+  let allRange = true;
   // UTF-16 offset where the trailing run of ASCII-like token characters starts.
   let tokenFrom = 0;
   // That trailing run holds amount characters only (true when it is empty); kept per code point,
@@ -257,6 +268,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     size = 0;
     allToken = true;
     allAmount = true;
+    allRange = true;
     tokenFrom = 0;
     tokenAmount = true;
     stuck = false;
@@ -270,6 +282,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       copyStart >= 0 && !COPY_OPEN_ENDS.some((end) => buffer.indexOf(end, copyStart + 2) >= 0);
     allToken = true;
     allAmount = true;
+    allRange = true;
     tokenFrom = 0;
     tokenAmount = true;
     stuck = false;
@@ -280,6 +293,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       if (allToken && !token) allToken = false;
       if (allAmount && !amount) allAmount = false;
       offset += ch.length;
+      if (allRange && !amount) allRange = rangeLink(buffer, offset, ch);
       if (!token) {
         tokenFrom = offset;
         tokenAmount = true;
@@ -310,6 +324,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     const amount = AMOUNT_CHAR.test(ch);
     if (allToken && !token) allToken = false;
     if (allAmount && !amount) allAmount = false;
+    if (allRange && !amount) allRange = rangeLink(buffer, buffer.length, ch);
     if (!token) {
       tokenFrom = buffer.length;
       tokenAmount = true;
@@ -329,7 +344,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     else if (copyOpen && COPY_OPEN_ENDS.some((end) => buffer.endsWith(end))) copyOpen = false;
     if (size >= FORCE_AT && (allAmount || !allToken)) {
       if (!copyOpen && !allAmount && !stuck) {
-        const keep = retainFrom(buffer, tokenFrom);
+        const keep = allRange ? 0 : retainFrom(buffer, tokenFrom);
         if (keep > 0) cutAt(keep, out);
         else stuck = true;
       }
