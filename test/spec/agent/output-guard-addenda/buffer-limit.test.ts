@@ -1,10 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import { expect, it } from 'vitest';
-import {
-  createOutputGuard,
-  createSentenceBuffer,
-} from '../../../../apps/api/src/modules/agent/guard/index.ts';
+import { createSentenceBuffer } from '../../../../apps/api/src/modules/agent/guard/index.ts';
 import { reviewScript, runGuard, textOf } from '../output-guard/kit.ts';
+import { createOutputGuardNext, createSentenceBufferNext } from './next-signatures.ts';
 
 function longestSegment(segments: readonly string[]): number {
   return Math.max(...segments.map((segment) => Array.from(segment).length));
@@ -12,12 +10,14 @@ function longestSegment(segments: readonly string[]): number {
 
 it('[AC-B3-06d#15] 等待复制配对最多保留 maxHeld 个 code point，默认为 2000', () => {
   const input = '复制' + '好'.repeat(2100);
-  const limited = createSentenceBuffer({ maxHeld: 100 });
+  const limited = createSentenceBufferNext({ maxHeld: 100 });
   expect(limited.push(input)[0]).toBe('复制' + '好'.repeat(98));
   expect(createSentenceBuffer().push(input)[0]).toBe('复制' + '好'.repeat(1998));
 
   const withEmoji = '复制' + '😀'.repeat(2100);
-  expect(createSentenceBuffer({ maxHeld: 100 }).push(withEmoji)[0]).toBe('复制' + '😀'.repeat(98));
+  expect(createSentenceBufferNext({ maxHeld: 100 }).push(withEmoji)[0]).toBe(
+    '复制' + '😀'.repeat(98),
+  );
   expect(createSentenceBuffer().push(withEmoji)[0]).toBe('复制' + '😀'.repeat(1998));
 });
 
@@ -32,7 +32,7 @@ it.each([
   expect(defaultSegments.join('')).toBe(input);
   expect(longestSegment(defaultSegments)).toBeLessThanOrEqual(2000);
 
-  const buffer = createSentenceBuffer({ maxHeld: 100 });
+  const buffer = createSentenceBufferNext({ maxHeld: 100 });
   const pushed = buffer.push(input);
   expect(pushed.length).toBeGreaterThan(0);
   const segments = [...pushed, ...buffer.end()];
@@ -40,7 +40,7 @@ it.each([
   expect(longestSegment(segments)).toBeLessThanOrEqual(100);
 
   const review = reviewScript();
-  const guard = createOutputGuard({ review: review.port, bufferMaxChars: 100 });
+  const guard = createOutputGuardNext({ review: review.port, bufferMaxChars: 100 });
   const emits = await guard.push(input);
   expect(textOf(emits).length).toBeGreaterThan(0);
   expect(textOf([...emits, ...(await guard.end())])).toBe(input);
