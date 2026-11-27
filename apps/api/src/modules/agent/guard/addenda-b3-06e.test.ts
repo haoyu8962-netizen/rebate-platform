@@ -248,6 +248,40 @@ it('[AC-B3-06e#17] a banned sentence the filter empties is still dropped and cou
   expect(plain.summary.outputTruncated).toBe(false);
 });
 
+// 60 characters, banned at its start, no sentence end: the forced flush at 60 cuts right after it.
+const AT_FLUSH =
+  '这款是全网最低，轻便好收纳，平时放在桌上不占地方，出门随手就能带上，日常使用也方便，想了解更多细节可以先看看商品详细介绍';
+
+it('[AC-B3-06e#17] the banned line ending at the forced flush is 60 characters long', () => {
+  expect(Array.from(AT_FLUSH)).toHaveLength(60);
+});
+
+it.each([
+  [AT_FLUSH + '\n详情见卡片。', '详情见卡片。', false],
+  [AT_FLUSH + '\r\n详情见卡片。', '详情见卡片。', false],
+  [AT_FLUSH + '好'.repeat(60) + '\n详情见卡片。', '详情见卡片。', false],
+  [AT_FLUSH + '\n\n详情见卡片。', '详情见卡片。', false],
+  [AT_FLUSH + '\n第二句。第三句。', '第二句。', true],
+  // Unchanged: the line break is not a segment of its own, or the sentence ends otherwise.
+  [AT_FLUSH.slice(0, 59) + '\n详情见卡片。', '详情见卡片。', false],
+  [AT_FLUSH + '好\n详情见卡片。', '详情见卡片。', false],
+  [AT_FLUSH + '。详情见卡片。', '详情见卡片。', false],
+  ['这款是全网最低\n详情见卡片。', '详情见卡片。', false],
+  ['这款是全网最低. 可以看看。', ' 可以看看。', false],
+  ['复制这条全网最低的商品口令打开淘宝。第二句。第三句。', '第二句。', true],
+])(
+  '[AC-B3-06e#17] %j: a line break sent alone after a banned sentence ends it, unfilled',
+  async (input, kept, truncated) => {
+    for (const deltas of [[input], Array.from(input)]) {
+      const result = await run(deltas, WORDS);
+      expect(result.text, JSON.stringify(deltas)).toBe(kept);
+      expect(result.calls, JSON.stringify(deltas)).toEqual([kept]);
+      expect(result.summary.filterHits, JSON.stringify(deltas)).toEqual(['banned_word']);
+      expect(result.summary.outputTruncated, JSON.stringify(deltas)).toBe(truncated);
+    }
+  },
+);
+
 it.each([
   ['1至', '至'],
   ['1到', '到'],

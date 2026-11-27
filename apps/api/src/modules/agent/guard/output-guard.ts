@@ -152,12 +152,14 @@ export function createOutputGuard(deps: {
    * ≤2 句」 counts the sentences before the drop, so the dropped text keeps its place: it is counted
    * on the filtered text, and when the filter deleted all of its content (复制这条全网最低的商品口令
    * 打开淘宝。→「。」) a stand-in for that content is counted where it stood (before the first
-   * character other than white space), so the raw sentence still takes its place. A segment past
-   * the ≤2 is cut off unrecorded, as one that is not dropped.
+   * character other than white space), so the raw sentence still takes its place. A segment that
+   * is only white space or punctuation as written (a line break the forced flush at 60 sent alone)
+   * had no content to stand in for: it is counted as it is, so its line break ends the sentence. A
+   * segment past the ≤2 is cut off unrecorded, as one that is not dropped.
    */
-  const dropSegment = (text: string): null => {
+  const dropSegment = (raw: string, text: string): null => {
     let counted = text;
-    if (MEANINGLESS.test(text)) {
+    if (MEANINGLESS.test(text) && !MEANINGLESS.test(raw)) {
       const at = text.length - text.trimStart().length;
       counted = text.slice(0, at) + DROPPED_CONTENT + text.slice(at);
     }
@@ -205,7 +207,7 @@ export function createOutputGuard(deps: {
     // A dropped segment's own filter hits are not recorded: none of its text is sent at all.
     if (!drop) for (const hit of filtered.hits) addHit(hit);
     const text = filtered.text;
-    if (drop) return dropSegment(text);
+    if (drop) return dropSegment(segment, text);
     if (MEANINGLESS.test(text) && !hasOpenSentence(count)) {
       if (bannedWords !== undefined) sentenceRaw = '';
       return null;
