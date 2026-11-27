@@ -3128,7 +3128,7 @@ CASE
     WHEN (cardinality(filter_hits) = 0) THEN true
     WHEN (array_ndims(filter_hits) = 1) THEN
     CASE
-        WHEN (array_position(filter_hits, NULL::text) IS NULL) THEN (filter_hits <@ ARRAY['amount'::text, 'url'::text, 'tpwd'::text])
+        WHEN (array_position(filter_hits, NULL::text) IS NULL) THEN (filter_hits <@ ARRAY['amount'::text, 'url'::text, 'tpwd'::text, 'banned_word'::text])
         ELSE false
     END
     ELSE false
