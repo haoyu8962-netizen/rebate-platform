@@ -523,6 +523,50 @@ it('[AC-B1-18l-UNIT#22] a voiding instant no later than the session issuance (an
   }
 });
 
+it('[AC-B1-18l-UNIT#23] the Clock passing the 180-minute cut-off while the voiding instant is read: sudo without a token is refused 10003 and the operation does not run; with the Clock still, it runs in its window', async () => {
+  let duringRead: (() => void) | undefined;
+  const s = setup(() => {
+    duringRead?.();
+    return null;
+  });
+  const business = vi.fn(async () => SUCCESS);
+  // One millisecond before the cut-off when the session is read; past it once the read returns.
+  s.clock.advanceMs(180 * MINUTE - 1);
+  keepAlive(s);
+  duringRead = () => s.clock.advanceMs(1);
+  expect(await refusal(s.gate.run(attempt(s, SUDO), business))).toMatchObject({
+    code: 10003,
+    data: { tier: 'sudo' },
+  });
+  expect(business).not.toHaveBeenCalled();
+  // The same request with the Clock still during the read runs in its window.
+  duringRead = undefined;
+  s.clock.advanceMs(-1);
+  expect(await s.gate.run(attempt(s, SUDO), business)).toBe(SUCCESS);
+  expect(business).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-B1-18l-UNIT#24] the Clock passing the session absolute expiry while the voiding instant is read answers 401 / 10001 and the operation does not run', async () => {
+  let crossing = false;
+  const s = setup(() => {
+    if (crossing) s.clock.advanceMs(1);
+    return null;
+  });
+  const record = s.sessions.records.get(s.principal.sessionId)!;
+  s.sessions.records.set(s.principal.sessionId, {
+    ...record,
+    expiresAtMs: s.clock.now().getTime() + MINUTE,
+  });
+  // One millisecond before the absolute expiry when the session is read; past it once the read
+  // returns.
+  s.clock.advanceMs(MINUTE - 1);
+  keepAlive(s);
+  crossing = true;
+  const business = vi.fn(async () => SUCCESS);
+  await expectUnauthenticated(s.gate.run(attempt(s, SUDO), business));
+  expect(business).not.toHaveBeenCalled();
+});
+
 it('[AC-B1-18l-UNIT#12] a token whose expiry the Clock passes while it is claimed is refused 10003, the operation never runs and the claim is given back', async () => {
   let onClaim: (() => void) | undefined;
   const s = setup(undefined, () => onClaim?.());

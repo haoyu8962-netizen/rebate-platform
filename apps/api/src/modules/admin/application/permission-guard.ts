@@ -418,13 +418,18 @@ export function createAdminStepUpGate(deps: {
     async run(request, business) {
       const { principal, operationId, traceId } = request;
       const tier: AdminStepUpTier = request.tier === 'sudo' ? 'sudo' : 'strict';
-      // Step 3: a session that is gone, of another account or app, expired or voided is refused as
+      // Step 3: a session that is gone, of another account or app, voided or expired is refused as
       // the admin entry refuses it (401 / 10001) before the window is judged or any token is read.
+      // The Clock is read once, after both reads (session record, voiding instant) have returned:
+      // the session's expiry and the sudo window are judged on that one reading, and nothing is
+      // awaited between it and the window's pass.
       const session = await sessionOf(principal);
+      if (session !== undefined && (await sessionVoided(principal, session))) {
+        throw adminUnauthenticated();
+      }
       const sessionNowMs = clock.now().getTime();
-      if (session !== undefined) {
-        if (!adminSessionLive(session, sessionNowMs)) throw adminUnauthenticated();
-        if (await sessionVoided(principal, session)) throw adminUnauthenticated();
+      if (session !== undefined && !adminSessionLive(session, sessionNowMs)) {
+        throw adminUnauthenticated();
       }
       if (tier === 'sudo' && inSudoWindow(session, sessionNowMs)) return await business();
       const token = headerToken(request.headers);
