@@ -18,17 +18,23 @@
 //      token, also when one is sent. A read-only call never takes a tier. A call without an
 //      operationId (no explicit one, route outside the contract table) takes the point's display
 //      tier of specs/permissions.yaml instead (a list: one shared tier, else 50001);
-//   3. sudo: the admin session's last second-factor verification (secondFactorAtMs on the
+//   3. sudo and strict: the admin session record is read once (when a session store is wired).
+//      A record of this account and app that is no longer live by the Clock (absolute expiry or
+//      idle period, adminSessionLive of ../domain/login-policy.ts, as the admin entry's token check
+//      judges it) → 401 / 10001, the admin entry's own refusal (adminUnauthenticated of
+//      ./admin-check.ts): no token is read or claimed and the operation does not run. No store, no
+//      record, or a record of another account or app changes nothing here (sudo then counts as
+//      outside its window); a failing read is an error, never a pass;
+//   4. sudo: the live session's last second-factor verification (secondFactorAtMs on the
 //      session record: login second step or any successful step-up; a record without it counts
-//      from the session's issuance) lies within 180 minutes by the Clock, and the session itself
-//      is still live by the same Clock reading (absolute expiry and idle period as the admin
-//      entry's token check judges them, ../domain/login-policy.ts) → run the operation, no token
-//      read; otherwise a token is needed, and a success on it restarts the window;
-//   4. strict (and sudo outside its window): X-Step-Up-Token missing, unknown, expired, of another
+//      from the session's issuance) lies within 180 minutes by the Clock reading of step 3 → run
+//      the operation, no token read; otherwise a token is needed, and a success on it restarts
+//      the window;
+//   5. strict (and sudo outside its window): X-Step-Up-Token missing, unknown, expired, of another
 //      account, app or session, issued before the account's voiding instant (B1-34h: disable,
 //      authenticator reset, initial password regeneration), bound to another operation, or in
 //      use by a concurrent request → 10003 data {tier} (super admins too);
-//   5. the token is claimed (SET NX of a claim key, atomically with its existence and binding
+//   6. the token is claimed (SET NX of a claim key, atomically with its existence and binding
 //      checks), so concurrent requests with one token run the operation at most once; a token
 //      whose expiry the Clock has passed by the time the claim is made gives the claim back and
 //      answers 10003 without running the operation. The first
@@ -42,7 +48,8 @@
 //      until the token's expiry: the token is void, a retry needs a fresh step-up, and the error
 //      is rethrown.
 //
-// Pure module apart from Nest's HttpException (no decorators, erasable syntax).
+// Pure module apart from Nest's HttpException and the admin entry's 10001 refusal (no decorators,
+// erasable syntax).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type { Clock, RedisNamespace } from '../../platform/index.ts';
@@ -55,12 +62,13 @@ import {
 } from '../domain/permission-catalog.ts';
 import { adminStepUpTierOf } from '../domain/step-up-catalog.ts';
 import { issuedBeforeVoid, type AdminRevocations } from '../infra/admin-revocations.ts';
-import type { AdminSessions } from '../infra/admin-sessions.ts';
+import type { AdminSessions, SessionRecord } from '../infra/admin-sessions.ts';
 import {
   STEP_UP_CLEANUP_MARGIN_SEC,
   STEP_UP_TOKEN_TTL_MS,
   SUDO_WINDOW_MS,
 } from '../domain/step-up-policy.ts';
+import { adminUnauthenticated } from './admin-check.ts';
 import { isOutcomeUnknown } from './step-up-outcome.ts';
 
 /** What a token records of its issuance (record only; the guard never compares it). */
@@ -293,7 +301,7 @@ export interface AdminStepUpGateRequest {
 }
 
 export interface AdminStepUpGate {
-  /** Steps 3 to 5 of the guard for a known tier (super-only operations use it directly). */
+  /** Steps 3 to 6 of the guard for a known tier (super-only operations use it directly). */
   run(
     request: AdminStepUpGateRequest,
     business: () => Promise<AdminBusinessResponse>,
@@ -301,33 +309,45 @@ export interface AdminStepUpGate {
 }
 
 /**
- * The step-up part of the guard (steps 3 to 5) for an operation whose tier is already known
+ * The step-up part of the guard (steps 3 to 6) for an operation whose tier is already known
  * (B1-34h: the super admin's /admin/v1/admins writes use it directly).
  */
 export function createAdminStepUpGate(deps: {
   readonly clock: Clock;
   readonly redis: RedisNamespace;
   readonly revocations?: AdminRevocations;
-  /** Admin sessions (namespace admin-auth): the sudo window. Without it sudo always needs a token. */
+  /**
+   * Admin sessions (namespace admin-auth): the expired-session check and the sudo window. Without
+   * it no session is judged here and sudo always needs a token.
+   */
   readonly sessions?: AdminSessions;
 }): AdminStepUpGate {
   const { clock, redis } = deps;
 
-  /** Step 3: the session's last second-factor verification lies within the sudo window. */
-  const inSudoWindow = async (principal: AdminStepUpGateRequest['principal']): Promise<boolean> => {
-    if (deps.sessions === undefined) return false;
+  /**
+   * Step 3's one read: the caller's session record, or undefined without a session store, without
+   * a record, or for a record of another account or app. A failing read throws (never a pass).
+   */
+  const sessionOf = async (
+    principal: AdminStepUpGateRequest['principal'],
+  ): Promise<SessionRecord | undefined> => {
+    if (deps.sessions === undefined) return undefined;
     const session = await deps.sessions.read(principal.sessionId);
     if (
       session === undefined ||
       session.appId !== principal.appId ||
       session.adminId !== principal.adminId
     ) {
-      return false;
+      return undefined;
     }
-    const nowMs = clock.now().getTime();
-    // A session past its absolute expiry or its idle period (judged as the admin entry's token
-    // check does) has no window, even while Redis still holds the record for its cleanup margin.
-    if (!adminSessionLive(session, nowMs)) return false;
+    return session;
+  };
+
+  /** Step 4: the live session's last second-factor verification lies within the sudo window. */
+  const inSudoWindow = (session: SessionRecord | undefined, nowMs: number): boolean => {
+    // No record: outside the window. A session past its absolute expiry or its idle period has no
+    // window either (step 3 has refused it already; kept here so the window never outlives it).
+    if (session === undefined || !adminSessionLive(session, nowMs)) return false;
     // A record written before secondFactorAtMs existed counts from the session's issuance (the
     // login second step that opened it): its absolute expiry minus the admin_token lifetime.
     const startMs = session.secondFactorAtMs ?? session.expiresAtMs - ADMIN_TOKEN_TTL_SEC * 1000;
@@ -354,7 +374,14 @@ export function createAdminStepUpGate(deps: {
     async run(request, business) {
       const { principal, operationId, traceId } = request;
       const tier: AdminStepUpTier = request.tier === 'sudo' ? 'sudo' : 'strict';
-      if (tier === 'sudo' && (await inSudoWindow(principal))) return await business();
+      // Step 3: an expired session of this account and app is refused as the admin entry refuses
+      // it (401 / 10001) before the window is judged or any token is read.
+      const session = await sessionOf(principal);
+      const sessionNowMs = clock.now().getTime();
+      if (session !== undefined && !adminSessionLive(session, sessionNowMs)) {
+        throw adminUnauthenticated();
+      }
+      if (tier === 'sudo' && inSudoWindow(session, sessionNowMs)) return await business();
       const token = headerToken(request.headers);
       if (token === undefined) throw stepUpRequired(tier, traceId);
       const digest = digestOf(token);
@@ -457,7 +484,7 @@ export function createAdminPermissionGuard(deps: {
   readonly redis: RedisNamespace;
   /** B1-34h voiding instants (namespace admin-auth); the admin entry always passes it. */
   readonly revocations?: AdminRevocations;
-  /** Admin sessions (namespace admin-auth): the sudo window. */
+  /** Admin sessions (namespace admin-auth): the expired-session check and the sudo window. */
   readonly sessions?: AdminSessions;
 }): AdminPermissionGuard {
   const gate = createAdminStepUpGate(deps);

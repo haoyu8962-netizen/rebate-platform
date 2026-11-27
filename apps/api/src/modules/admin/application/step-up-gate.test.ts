@@ -5,24 +5,38 @@
 import { randomUUID } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import { expect, it, vi } from 'vitest';
-import { FixedClock, type RedisNamespace, type RedisScriptOptions } from '../../platform/index.ts';
+import {
+  FixedClock,
+  RequestRejection,
+  type RedisNamespace,
+  type RedisScriptOptions,
+} from '../../platform/index.ts';
 import type { AdminRevocations } from '../infra/admin-revocations.ts';
 import type { AdminSessions, SessionRecord } from '../infra/admin-sessions.ts';
+import { adminUnauthenticated } from './admin-check.ts';
 import {
   createAdminStepUpGate,
   createAdminStepUpTokens,
   type AdminStepUpGateRequest,
 } from './permission-guard.ts';
 
-function memoryRedis(onClaim?: () => void): RedisNamespace {
+/** The double also records which of its calls ran (get / set / eval), in order. */
+function memoryRedis(onClaim?: () => void): RedisNamespace & { readonly calls: string[] } {
   const data = new Map<string, string>();
+  const calls: string[] = [];
   return {
-    get: (key) => Promise.resolve(data.get(key) ?? null),
+    calls,
+    get: (key) => {
+      calls.push('get');
+      return Promise.resolve(data.get(key) ?? null);
+    },
     set: (key, value) => {
+      calls.push('set');
       data.set(key, value);
       return Promise.resolve();
     },
     eval: (script: string, options: RedisScriptOptions) => {
+      calls.push('eval');
       const [first, second, third] = options.keys;
       if (script.includes("'NX'")) {
         onClaim?.();
@@ -92,6 +106,8 @@ function setup(voidedAt: () => number | null = () => null, onClaim?: () => void)
   return {
     clock,
     principal,
+    redis,
+    revocations,
     sessions,
     tokens: createAdminStepUpTokens({ clock, redis }),
     gate: createAdminStepUpGate({ clock, redis, revocations, sessions }),
@@ -133,6 +149,18 @@ async function refusal(promise: Promise<unknown>): Promise<unknown> {
   );
   expect(error).toBeInstanceOf(HttpException);
   return (error as HttpException).getResponse();
+}
+
+/** The admin entry's own 401 / 10001 for an expired session (same constructor, same text). */
+async function expectUnauthenticated(promise: Promise<unknown>): Promise<void> {
+  const error = await promise.then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(RequestRejection);
+  const entry = adminUnauthenticated();
+  expect(error).toMatchObject({ code: 10001, statusCode: 401, message: entry.message });
+  expect(entry).toMatchObject({ code: 10001, statusCode: 401 });
 }
 
 it('[AC-B1-34h] strict needs a token of the caller whatever its method, consumed on success only', async () => {
@@ -265,37 +293,134 @@ it('[AC-B1-34t-UNIT#1] the former tier words without an operationId still run, a
   });
 });
 
-it('[AC-B1-18l-UNIT#11] a session past its idle period or its absolute expiry has no sudo window, though Redis still holds it', async () => {
-  const sudo = { tier: 'sudo', operationId: 'adminRevealUserField' } as const;
+const SUDO = { tier: 'sudo', operationId: 'adminRevealUserField' } as const;
+const STRICT = { tier: 'strict', operationId: 'adminSaveAdminPermissions' } as const;
+
+/** Moves the session to the point its absolute expiry has just passed (kept active till then). */
+function pastAbsoluteExpiry(s: Setup): void {
+  const record = s.sessions.records.get(s.principal.sessionId)!;
+  s.sessions.records.set(s.principal.sessionId, {
+    ...record,
+    expiresAtMs: s.clock.now().getTime() + MINUTE,
+  });
+  s.clock.advanceMs(MINUTE);
+  keepAlive(s);
+}
+
+/** Thirty minutes without a checked request: well inside the 8 hours and the 180-minute window. */
+function pastIdlePeriod(s: Setup): void {
+  s.clock.advanceMs(30 * MINUTE);
+}
+
+it('[AC-B1-18l-UNIT#11] a session past its idle period or its absolute expiry answers 401 / 10001 for sudo and strict though a valid token is sent: no token is read or claimed and the operation does not run', async () => {
   const business = vi.fn(async () => SUCCESS);
-  // Idle: well inside 180 minutes of the second factor, but 30 minutes without a checked request.
+  const expiries = { idle: pastIdlePeriod, absolute: pastAbsoluteExpiry } as const;
+  for (const [kind, expire] of Object.entries(expiries)) {
+    for (const operation of [SUDO, STRICT]) {
+      const claims = vi.fn();
+      const s = setup(undefined, claims);
+      expire(s);
+      // Issued after the expiry, so the token itself is valid for its 5 minutes.
+      const grant = await s.tokens.issue({ ...s.principal, tier: 'totp' });
+      const token = grant.step_up_token;
+      s.redis.calls.length = 0;
+      await expectUnauthenticated(s.gate.run(attempt(s, { ...operation, token }), business));
+      expect(s.redis.calls, `${kind} ${operation.tier}`).toEqual([]);
+      expect(claims).not.toHaveBeenCalled();
+      expect(business).not.toHaveBeenCalled();
+      // The token was not taken: once the session is live again (outside the sudo window) it
+      // serves the operation once.
+      const record = s.sessions.records.get(s.principal.sessionId)!;
+      const nowMs = s.clock.now().getTime();
+      s.sessions.records.set(s.principal.sessionId, {
+        ...record,
+        expiresAtMs: nowMs + 8 * 60 * MINUTE,
+        lastSeenMs: nowMs,
+        secondFactorAtMs: nowMs - 181 * MINUTE,
+      });
+      expect(await s.gate.run(attempt(s, { ...operation, token }), business)).toBe(SUCCESS);
+      expect(claims).toHaveBeenCalledTimes(1);
+      business.mockClear();
+    }
+  }
+});
+
+it('[AC-B1-18l-UNIT#17] up to the expiry the session is judged live (sudo window, strict token); the instant it passes, 401 / 10001', async () => {
+  const business = vi.fn(async () => SUCCESS);
+  // Idle: one millisecond before thirty minutes without a checked request.
   const idle = setup();
   idle.clock.advanceMs(30 * MINUTE - 1);
-  expect(await idle.gate.run(attempt(idle, sudo), business)).toBe(SUCCESS);
+  expect(await idle.gate.run(attempt(idle, SUDO), business)).toBe(SUCCESS);
+  const idleGrant = await idle.tokens.issue({ ...idle.principal, tier: 'totp' });
+  const idleStrict = attempt(idle, { ...STRICT, token: idleGrant.step_up_token });
+  expect(await idle.gate.run(idleStrict, business)).toBe(SUCCESS);
   idle.clock.advanceMs(1);
-  expect(await refusal(idle.gate.run(attempt(idle, sudo), business))).toMatchObject({
-    code: 10003,
-    data: { tier: 'sudo' },
-  });
-  // Absolute expiry: kept active and verified a minute ago, but the session's 8 hours are over.
+  await expectUnauthenticated(idle.gate.run(attempt(idle, SUDO), business));
+  await expectUnauthenticated(idle.gate.run(attempt(idle, STRICT), business));
+  // Absolute expiry: kept active, one millisecond before the 8 hours are over.
   const late = setup();
   const record = late.sessions.records.get(late.principal.sessionId)!;
-  const nowMs = late.clock.now().getTime();
   late.sessions.records.set(late.principal.sessionId, {
     ...record,
-    expiresAtMs: nowMs + MINUTE,
-    secondFactorAtMs: nowMs,
+    expiresAtMs: late.clock.now().getTime() + MINUTE,
   });
   late.clock.advanceMs(MINUTE - 1);
   keepAlive(late);
-  expect(await late.gate.run(attempt(late, sudo), business)).toBe(SUCCESS);
+  expect(await late.gate.run(attempt(late, SUDO), business)).toBe(SUCCESS);
   late.clock.advanceMs(1);
   keepAlive(late);
-  expect(await refusal(late.gate.run(attempt(late, sudo), business))).toMatchObject({
-    code: 10003,
-    data: { tier: 'sudo' },
-  });
-  expect(business).toHaveBeenCalledTimes(2);
+  await expectUnauthenticated(late.gate.run(attempt(late, SUDO), business));
+  await expectUnauthenticated(late.gate.run(attempt(late, STRICT), business));
+  expect(business).toHaveBeenCalledTimes(3);
+});
+
+it('[AC-B1-18l-UNIT#18] no session record, a record of another account or app (expired even), or no session store: sudo and strict take the token path as before', async () => {
+  const variants = {
+    'no record': (s: Setup) => {
+      s.sessions.records.delete(s.principal.sessionId);
+      return s.gate;
+    },
+    'another account': (s: Setup) => {
+      const record = s.sessions.records.get(s.principal.sessionId)!;
+      const nowMs = s.clock.now().getTime();
+      s.sessions.records.set(s.principal.sessionId, {
+        ...record,
+        adminId: randomUUID(),
+        expiresAtMs: nowMs - 1,
+      });
+      return s.gate;
+    },
+    'another app': (s: Setup) => {
+      const record = s.sessions.records.get(s.principal.sessionId)!;
+      s.sessions.records.set(s.principal.sessionId, {
+        ...record,
+        appId: 'another-app',
+        lastSeenMs: s.clock.now().getTime() - 31 * MINUTE,
+      });
+      return s.gate;
+    },
+    'no session store': (s: Setup) =>
+      createAdminStepUpGate({ clock: s.clock, redis: s.redis, revocations: s.revocations }),
+  } as const;
+  for (const [variant, gateOf] of Object.entries(variants)) {
+    for (const operation of [SUDO, STRICT]) {
+      const s = setup();
+      const gate = gateOf(s);
+      const business = vi.fn(async () => SUCCESS);
+      expect(
+        await refusal(gate.run(attempt(s, operation), business)),
+        `${variant} ${operation.tier}`,
+      ).toMatchObject({ code: 10003, data: { tier: operation.tier } });
+      const grant = await s.tokens.issue({ ...s.principal, tier: 'totp' });
+      const token = grant.step_up_token;
+      expect(await gate.run(attempt(s, { ...operation, token }), business)).toBe(SUCCESS);
+      expect(
+        await refusal(gate.run(attempt(s, { ...operation, token }), business)),
+        `${variant} ${operation.tier} consumed`,
+      ).toMatchObject({ code: 10003, data: { tier: operation.tier } });
+      expect(business).toHaveBeenCalledTimes(1);
+    }
+  }
 });
 
 it('[AC-B1-18l-UNIT#12] a token whose expiry the Clock passes while it is claimed is refused 10003, the operation never runs and the claim is given back', async () => {

@@ -299,7 +299,24 @@ function configCall(
   }
 }
 
-it('[AC-B1-18l-UNIT#13] config item writes: each listed cap key reaches the guard as strict, a same-point key outside the list as none, a batch with one listed key as strict', async () => {
+/**
+ * The batch write of `specs` in this order: judged as `expected`, and every guard input of the
+ * operation carries exactly the submitted keys in the submitted order (none dropped, none moved).
+ */
+async function expectBatch(
+  h: Harness,
+  controller: ConfigItemsController,
+  specs: readonly ConfigItemSpec[],
+  expected: AdminStepUpTier | null,
+): Promise<void> {
+  const operationId = 'adminBatchUpdateConfigItems';
+  await expectTier(h, operationId, configCall(operationId, controller, specs), expected);
+  const inputs = h.seen.filter((input) => input.operationId === operationId);
+  expect(inputs.length).toBeGreaterThan(0);
+  for (const input of inputs) expect(input.operation).toEqual(specs.map((spec) => spec.key));
+}
+
+it('[AC-B1-18l-UNIT#13] config item writes: each listed cap key reaches the guard as strict, a same-point key outside the list as none, a batch with one listed key as strict whether it comes last or first, the guard seeing every key of the batch in order', async () => {
   for (const operationId of CONFIG_OPERATIONS) {
     const entry = entryOf(operationId);
     const listed = entry.when.map((key) => ({
@@ -332,8 +349,10 @@ it('[AC-B1-18l-UNIT#13] config item writes: each listed cap key reaches the guar
       }
       await expectTier(h, operationId, configCall(operationId, controller, [spec]), entry.tier);
       if (operationId === 'adminBatchUpdateConfigItems') {
-        const mixed = configCall(operationId, controller, [sibling, spec]);
-        await expectTier(h, operationId, mixed, entry.tier);
+        // Mixed batches in both orders (the listed key last, then first): the whole batch is
+        // judged, whatever the place of the listed key.
+        await expectBatch(h, controller, [sibling, spec], entry.tier);
+        await expectBatch(h, controller, [spec, sibling], entry.tier);
       }
     }
     const h = harness();

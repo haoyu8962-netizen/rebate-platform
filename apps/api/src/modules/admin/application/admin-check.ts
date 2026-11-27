@@ -62,7 +62,12 @@ function forbidden(
   );
 }
 
-const unauthenticated = (): RequestRejection =>
+/**
+ * 401 / 10001 without data: the refusal of a request whose admin_token or admin session is not
+ * valid. The step-up gate (./permission-guard.ts) answers a session it finds expired with this same
+ * refusal, so both places give one answer.
+ */
+export const adminUnauthenticated = (): RequestRejection =>
   new RequestRejection(10001, 401, ADMIN_MESSAGES[10001]);
 
 export function createAdminRequestCheck(deps: {
@@ -90,9 +95,9 @@ export function createAdminRequestCheck(deps: {
     if (auth !== 'admin' && auth !== 'super') return;
 
     const token = bearer(request);
-    if (token === undefined) throw unauthenticated();
+    if (token === undefined) throw adminUnauthenticated();
     const claims = await tokens.verify(token);
-    if (claims === null) throw unauthenticated();
+    if (claims === null) throw adminUnauthenticated();
     const sessions = deps.sessions();
     const session = await sessions.read(claims.sessionId);
     const now = clock.now().getTime();
@@ -102,7 +107,7 @@ export function createAdminRequestCheck(deps: {
       session.appId !== claims.appId ||
       !adminSessionLive(session, now)
     ) {
-      throw unauthenticated();
+      throw adminUnauthenticated();
     }
     const account = await deps.accounts().byId(claims.appId, claims.adminId);
     if (
@@ -111,17 +116,17 @@ export function createAdminRequestCheck(deps: {
       account.totpBoundAt === null ||
       isLocked(account.lockedUntil, clock.now())
     ) {
-      throw unauthenticated();
+      throw adminUnauthenticated();
     }
     if (deps.revocations !== undefined) {
       const voidedAt = await deps
         .revocations()
         .voidedAt({ appId: claims.appId, adminId: claims.adminId });
       // iat is whole seconds: a token of the voiding second counts as issued before it.
-      if (issuedBeforeVoid(claims.issuedAt * 1000, voidedAt)) throw unauthenticated();
+      if (issuedBeforeVoid(claims.issuedAt * 1000, voidedAt)) throw adminUnauthenticated();
     }
     if (!(await sessions.touch(claims.sessionId, { ...session, lastSeenMs: now }))) {
-      throw unauthenticated();
+      throw adminUnauthenticated();
     }
     if (auth === 'super' && !account.isSuper) throw forbidden('admin_permission_denied', request);
     request.adminPrincipal = {
