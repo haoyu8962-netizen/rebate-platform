@@ -215,6 +215,9 @@ export const reconTexts = {
     forbidden: '无权限确认恢复（需要 order.restore）。',
     expired: '登录已失效，本次未恢复；请重新登录后再提交。',
     rateLimited: '操作过于频繁，本次未恢复；请稍后再提交。',
+    // 10003 (D10-3467): the server still asks this action for a verification the console does
+    // not run (D10-3425 ①); nothing was written.
+    stepUpRequired: '服务端暂时还要求本操作先完成身份验证，本次未执行恢复；可稍后再提交。',
   },
   union: {
     syncRejected: '同步请求未被接受（平台或子订单号不符合要求）；差错单保持不变。',

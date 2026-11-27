@@ -8,6 +8,8 @@
 // order.view 且为 union_mismatch、待处理 / 处理中、ref_id 拆得出订单页认识的平台与子订单号时给
 // 【去订单详情】【按单号手动同步】（F1-08ef）。任何类型都不给【去调账】（服务端拒绝人工关联联盟 /
 // 通道对账差错单的调账，B2-17 ④）与【重算余额缓存】；channel_mismatch 的【追回】属 F1-08eg。
+// 本抽屉发起的【确认恢复】与【按单号手动同步】的结果提示在抽屉打开时显示在抽屉顶部（页面传入 notice，
+// 同一条不再同时显示在列表上方），窄窗口下抽屉盖住列表时也看得到。
 import { Alert, Button, Descriptions, Drawer, Flex, Result, Tag, Typography, theme } from 'antd';
 import type { ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
@@ -33,6 +35,12 @@ export type DetailState =
   | { readonly status: 'missing' }
   | { readonly status: 'failed' };
 
+/** A result notice of this drawer's own action (shown at its top; the page shows it nowhere else). */
+export interface DrawerNotice {
+  readonly type: 'success' | 'info' | 'warning' | 'error';
+  readonly text: string;
+}
+
 export interface DetailDrawerProps {
   readonly open: boolean;
   readonly state: DetailState;
@@ -47,6 +55,8 @@ export interface DetailDrawerProps {
   readonly canViewOrders: boolean;
   /** A manual order sync of the drawer is in flight. */
   readonly syncing: boolean;
+  /** The result of a restore or an order sync started from this drawer, while it is current. */
+  readonly notice: DrawerNotice | undefined;
   /** A close, write-off, clawback or restore is under way (its dialog is open). */
   readonly closing: boolean;
   /**
@@ -73,6 +83,7 @@ export function DetailDrawer({
   canRestore,
   canViewOrders,
   syncing,
+  notice,
   closing,
   covered,
   onClose,
@@ -223,7 +234,15 @@ export function DetailDrawer({
       destroyOnHidden
       onClose={onClose}
     >
-      {body}
+      {notice === undefined ? (
+        body
+      ) : (
+        <Flex vertical gap={16}>
+          {/* Not closable: the drawer's only 关闭 / close control stays its own. */}
+          <Alert type={notice.type} showIcon message={notice.text} />
+          {body}
+        </Flex>
+      )}
     </Drawer>
   );
 }

@@ -441,9 +441,13 @@ export type UnknownHint = 'running' | 'expired' | 'forbidden' | 'rateLimited' | 
 /**
  * What a failed restore came to (D10-1731 / D10-1739). Only these are definite answers (nothing
  * was written): a known reason, a refused note, an unknown difference, a 20902, and — only while
- * no earlier send of the dialog is unknown — 10403, 10001 and 429. Everything else (network,
- * timeout, unreadable answer, 5xx, 40901, 20901, an unexpected code, and 10403 / 10001 / 429
- * after an unknown outcome) leaves the outcome unknown: the same key and body may only be resent.
+ * no earlier send of the dialog is unknown — 10403, 10001, 10003 and 429. Everything else
+ * (network, timeout, unreadable answer, 5xx, 40901, 20901, an unexpected code, and 10403 / 10001
+ * / 10003 / 429 after an unknown outcome) leaves the outcome unknown: the same key and body may
+ * only be resent.
+ *
+ * 10003 (D10-3467): the server still asks order.restore for a step-up and refuses before it
+ * writes; the console does not verify (D10-3425 ①), so a first 10003 is a definite refusal.
  */
 export type RestoreFailure =
   | { readonly kind: 'refused'; readonly reason: RestoreReason }
@@ -452,6 +456,7 @@ export type RestoreFailure =
   | { readonly kind: 'conflict'; readonly resource: 'recon_diff' | 'order' }
   | { readonly kind: 'forbidden' }
   | { readonly kind: 'expired' }
+  | { readonly kind: 'stepUpRequired' }
   | { readonly kind: 'rateLimited' }
   | { readonly kind: 'unknown'; readonly hint: UnknownHint };
 
@@ -478,6 +483,7 @@ export function restoreFailureOf(cause: unknown, uncertain: boolean): RestoreFai
   if (!uncertain) {
     if (code === 10403) return { kind: 'forbidden' };
     if (code === 10001) return { kind: 'expired' };
+    if (code === 10003) return { kind: 'stepUpRequired' };
     if (limited) return { kind: 'rateLimited' };
   }
   let hint: UnknownHint = 'other';

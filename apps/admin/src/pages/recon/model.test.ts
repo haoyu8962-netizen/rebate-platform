@@ -218,3 +218,19 @@ it('[AC-F1-08ef-UNIT#10] restoreFailureOf 网络、不可解析、5xx、40901、
     });
   }
 });
+
+it('[AC-F1-08ef-UNIT#11] restoreFailureOf 首次 10003（服务端暂要求二次验证）是确定拒绝，结果未知之后仍是未知', () => {
+  expect(restoreFailureOf(apiError(403, 10003, { tier: 'totp' }), false)).toEqual({
+    kind: 'stepUpRequired',
+  });
+  expect(restoreFailureOf(apiError(403, 10003, { tier: 'strict' }), false)).toEqual({
+    kind: 'stepUpRequired',
+  });
+  expect(restoreFailureOf(apiError(403, 10003, { reason: 'verify_phone_missing' }), false)).toEqual(
+    { kind: 'stepUpRequired' },
+  );
+  expect(restoreFailureOf(apiError(403, 10003, { tier: 'totp' }), true)).toEqual({
+    kind: 'unknown',
+    hint: 'other',
+  });
+});

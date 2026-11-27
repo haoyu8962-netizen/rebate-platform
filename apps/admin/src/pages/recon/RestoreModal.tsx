@@ -26,7 +26,7 @@ export interface RestoreModalProps {
   readonly unknownHint: string | undefined;
   /** Error next to the note field (server 20001 [note]). */
   readonly fieldError: string | undefined;
-  /** Outcome of the last submit that keeps the dialog open (10403, 10001, 429). */
+  /** Outcome of the last submit that keeps the dialog open (10403, 10001, 10003, 429). */
   readonly error: string | undefined;
   /** False after an answer that must not be resent from this dialog (10403). */
   readonly canSubmit: boolean;

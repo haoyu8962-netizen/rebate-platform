@@ -109,6 +109,12 @@ interface ListData {
 type Notice = {
   readonly type: 'success' | 'info' | 'error' | 'warning';
   readonly text: string;
+  /**
+   * The difference whose drawer action this notice answers (restore, order sync). While that
+   * difference's drawer is open the notice is shown in the drawer instead of above the list (a
+   * narrow window's drawer covers the list); it is never shown in both places at once.
+   */
+  readonly scope?: string | undefined;
 };
 
 /** The open drawer: which difference, and a counter so every 【详情】 reads it again. */
@@ -815,7 +821,11 @@ function ReconContent({
       setRestore(undefined);
       applyItem(response.data.recon_diff);
       // What this call paid, as the server answered (0 is shown as 0; never expected_fen).
-      setNotice({ type: 'success', text: t.restore.done(money(response.data.restored_fen)) });
+      setNotice({
+        type: 'success',
+        text: t.restore.done(money(response.data.restored_fen)),
+        scope: current.id,
+      });
     } catch (cause) {
       if (!alive.current) return;
       const failure = restoreFailureOf(cause, current.unknown);
@@ -828,14 +838,14 @@ function ReconContent({
         case 'refused':
           // Nothing was written; the difference stays as it is (it can still be closed).
           setRestore(undefined);
-          setNotice({ type: 'error', text: t.restore.reasons[failure.reason] });
+          setNotice({ type: 'error', text: t.restore.reasons[failure.reason], scope: current.id });
           break;
         case 'note':
           definite({ fieldError: t.restore.rejected });
           break;
         case 'missing':
           setRestore(undefined);
-          setNotice({ type: 'error', text: t.restore.missing });
+          setNotice({ type: 'error', text: t.restore.missing, scope: current.id });
           reload();
           readDetailAgain();
           break;
@@ -845,6 +855,7 @@ function ReconContent({
           setNotice({
             type: 'warning',
             text: failure.resource === 'order' ? t.restore.conflictOrder : t.restore.conflictDiff,
+            scope: current.id,
           });
           reload();
           readDetailAgain();
@@ -854,6 +865,11 @@ function ReconContent({
           break;
         case 'expired':
           definite({ error: t.restore.expired });
+          break;
+        case 'stepUpRequired':
+          // Refused before any write (D10-3467); no verification here (D10-3425 ①): a later
+          // submit is a new request with a new key, like every other definite refusal.
+          definite({ error: t.restore.stepUpRequired });
           break;
         case 'rateLimited':
           definite({ error: t.restore.rateLimited });
@@ -886,12 +902,23 @@ function ReconContent({
 
   const syncOrder = async (order: UnionOrderRef) => {
     if (sync.busy) return;
+    // The difference whose drawer started the sync (its result is shown there while it is open).
+    const scope = drawerRef.current?.id;
     setNotice(undefined);
     const outcome = await sync.send({ platform: order.platform, order_nos: [order.orderNo] });
     // undefined: a sync was already in flight (nothing sent) or the page went away.
     if (outcome === undefined || !alive.current) return;
-    setNotice(noticeOf(outcome) ?? { type: 'error', text: t.union.syncRejected });
+    const result: Omit<Notice, 'scope'> = noticeOf(outcome) ?? {
+      type: 'error',
+      text: t.union.syncRejected,
+    };
+    setNotice({ ...result, scope });
   };
+
+  // A notice of the open drawer's own action is shown in the drawer, otherwise above the list.
+  const drawerNotice =
+    notice !== undefined && drawer !== undefined && notice.scope === drawer.id ? notice : undefined;
+  const listNotice = drawerNotice === undefined ? notice : undefined;
 
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
@@ -1077,12 +1104,12 @@ function ReconContent({
       </Typography.Title>
       <Typography.Text type="secondary">{t.runsPending}</Typography.Text>
       <Alert type="info" showIcon role="note" message={t.r4Notice} />
-      {notice === undefined ? null : (
+      {listNotice === undefined ? null : (
         <Alert
-          type={notice.type}
+          type={listNotice.type}
           showIcon
           closable
-          message={notice.text}
+          message={listNotice.text}
           onClose={() => setNotice(undefined)}
         />
       )}
@@ -1166,6 +1193,7 @@ function ReconContent({
         canRestore={canRestore}
         canViewOrders={canViewOrders}
         syncing={sync.busy}
+        notice={drawerNotice}
         closing={
           flow !== undefined ||
           writeOff !== undefined ||
