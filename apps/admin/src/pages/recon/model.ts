@@ -373,6 +373,15 @@ export function unionOrderRef(item: {
   return { platform, orderNo };
 }
 
+/**
+ * The notice of a 【按单号手动同步】 refused with 20001: `order_nos` named means the platform has no
+ * sync by order number (its `max_order_nos` is 0, adminCreateOrderSync), so the operator is sent
+ * to the order page's sync by time window; any other field is the general refusal.
+ */
+export function syncRefusedText(fields: readonly string[]): string {
+  return fields.includes('order_nos') ? t.union.syncUnsupported : t.union.syncRejected;
+}
+
 /** The order list opened on that order (`/orders?platform=…&q=…`, encoded). */
 export function ordersAddress(ref: UnionOrderRef): string {
   return `/orders?${new URLSearchParams({ platform: ref.platform, q: ref.orderNo }).toString()}`;

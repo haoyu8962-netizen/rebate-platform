@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { reconTexts } from '../../texts/recon.ts';
 import {
   TYPES,
   drawerEntries,
   ordersAddress,
   restorable,
   restoreFailureOf,
+  syncRefusedText,
   unionOrderRef,
   type DrawerGrants,
   type ReconDiffStatus,
@@ -233,4 +235,15 @@ it('[AC-F1-08ef-UNIT#11] restoreFailureOf 首次 10003（服务端暂要求二�
     kind: 'unknown',
     hint: 'other',
   });
+});
+
+it('[AC-F1-08ef-UNIT#12] syncRefusedText 20001 点名 order_nos 是该平台不支持按单号同步（指去订单页按时间窗），其他字段是笼统拒绝', () => {
+  const texts = reconTexts.union;
+  expect(syncRefusedText(['order_nos'])).toBe(texts.syncUnsupported);
+  expect(syncRefusedText(['platform', 'order_nos'])).toBe(texts.syncUnsupported);
+  expect(texts.syncUnsupported).toMatch(/不支持按单号同步/);
+  expect(texts.syncUnsupported).toMatch(/时间窗/);
+  expect(syncRefusedText(['platform'])).toBe(texts.syncRejected);
+  expect(syncRefusedText([])).toBe(texts.syncRejected);
+  expect(texts.syncRejected).not.toBe(texts.syncUnsupported);
 });

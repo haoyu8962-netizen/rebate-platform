@@ -8,8 +8,8 @@
 // order.view 且为 union_mismatch、待处理 / 处理中、ref_id 拆得出订单页认识的平台与子订单号时给
 // 【去订单详情】【按单号手动同步】（F1-08ef）。任何类型都不给【去调账】（服务端拒绝人工关联联盟 /
 // 通道对账差错单的调账，B2-17 ④）与【重算余额缓存】；channel_mismatch 的【追回】属 F1-08eg。
-// 本抽屉发起的【确认恢复】与【按单号手动同步】的结果提示在抽屉打开时显示在抽屉顶部（页面传入 notice，
-// 同一条不再同时显示在列表上方），窄窗口下抽屉盖住列表时也看得到。
+// 本抽屉发起的【确认恢复】与【按单号手动同步】的结果提示在抽屉打开时显示在抽屉顶部（页面只传入属于
+// 当前这张差错单的 notice，同一条不再同时显示在列表上方），窄窗口下抽屉盖住列表时也看得到。
 import { Alert, Button, Descriptions, Drawer, Flex, Result, Tag, Typography, theme } from 'antd';
 import type { ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';

@@ -20,7 +20,10 @@
 // 网络、超时、不可解析、5xx、40901 等，未知之后的 10403 / 10001 / 429 也算）锁定备注、只许原键原体重试；
 // 拿到确定答复才解锁，确定拒绝之后再交才换新键；关框或去核对时先重读该差错单与列表。
 // 联盟对账不一致（F1-08ef）：【去订单详情】跳 /orders?platform=…&q=…；【按单号手动同步】经订单页的
-// useSyncRequest 发 {platform, order_nos: [子订单号]}，提示同订单页（noticeOf），差错单不变。
+// useSyncRequest 发 {platform, order_nos: [子订单号]}，提示同订单页（noticeOf），差错单不变；20001
+// [order_nos]（该平台 max_order_nos 为 0）提示不支持按单号同步、请到订单页按时间窗同步。
+// 【确认恢复】与【按单号手动同步】的结果提示记着所属差错单：该差错单的抽屉开着时显示在抽屉里，
+// 否则（含别的差错单的迟到结果）显示在列表上方，不覆盖、不清掉当前抽屉的提示。
 // TODO(规划/11 §7): 「对账任务」页签（任务列表、手动触发 R1、月末三项、导出）与工作台计数 — blocked on 契约未出
 import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -80,6 +83,7 @@ import {
   restoreFailureOf,
   rowOf,
   sourceLabel,
+  syncRefusedText,
   statusColor,
   statusLabel,
   typeLabel,
@@ -109,13 +113,14 @@ interface ListData {
 type Notice = {
   readonly type: 'success' | 'info' | 'error' | 'warning';
   readonly text: string;
-  /**
-   * The difference whose drawer action this notice answers (restore, order sync). While that
-   * difference's drawer is open the notice is shown in the drawer instead of above the list (a
-   * narrow window's drawer covers the list); it is never shown in both places at once.
-   */
-  readonly scope?: string | undefined;
 };
+
+/**
+ * The result of a drawer action (restore, order sync) and the difference it answers. While that
+ * difference's drawer is open it is shown in the drawer (a narrow window's drawer covers the
+ * list), otherwise above the list; never in both places at once.
+ */
+type OwnNotice = Notice & { readonly scope: string };
 
 /** The open drawer: which difference, and a counter so every 【详情】 reads it again. */
 interface DrawerTarget {
@@ -267,6 +272,7 @@ function ReconContent({
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
   const [notice, setNotice] = useState<Notice>();
+  const [ownNotice, setOwnNotice] = useState<OwnNotice>();
   const [drawer, setDrawer] = useState<DrawerTarget>();
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
   const [flow, setFlowState] = useState<CloseFlow>();
@@ -425,9 +431,26 @@ function ReconContent({
     if (drawerRef.current?.id === item.recon_diff_id) setDetail({ status: 'ready', data: item });
   };
 
+  /** A new action of the operator starts without the notices of earlier ones. */
+  const clearNotices = () => {
+    setNotice(undefined);
+    setOwnNotice(undefined);
+  };
+
+  /**
+   * The result of a restore or an order sync of difference `scope`: kept as that difference's own
+   * notice (shown in its drawer) while its drawer is the open one. A late result, whose drawer was
+   * closed or moved on to another difference, goes above the list and never replaces or clears the
+   * notice of the difference now open.
+   */
+  const postResult = (scope: string | undefined, result: Notice) => {
+    if (scope !== undefined && drawerRef.current?.id === scope) setOwnNotice({ ...result, scope });
+    else setNotice(result);
+  };
+
   const startClose = (item: ReconDiffDetail) => {
     if (!canClose || busyElsewhere()) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new close: a new Idempotency-Key (kept for every retry inside it).
     setFlow({
       id: item.recon_diff_id,
@@ -503,7 +526,7 @@ function ReconContent({
   const startWriteOff = (item: ReconDiffDetail) => {
     if (!canWriteOff || busyElsewhere()) return;
     if (item.source !== 'R2' || (item.status !== 'open' && item.status !== 'processing')) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new write-off: a new Idempotency-Key (kept for every retry inside it).
     setWriteOff({
       id: item.recon_diff_id,
@@ -639,7 +662,7 @@ function ReconContent({
 
   const startClawback = (item: ReconDiffDetail) => {
     if (!canClawback || busyElsewhere() || !clawable(item)) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new clawback: a new Idempotency-Key (kept for every retry inside it).
     setClawback({
       id: item.recon_diff_id,
@@ -766,7 +789,7 @@ function ReconContent({
 
   const startRestore = (item: ReconDiffDetail) => {
     if (!canRestore || busyElsewhere() || !restorable(item)) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new restore: a new Idempotency-Key (kept for every resend inside it).
     setRestore({
       dialog: newRequestKey(),
@@ -821,10 +844,9 @@ function ReconContent({
       setRestore(undefined);
       applyItem(response.data.recon_diff);
       // What this call paid, as the server answered (0 is shown as 0; never expected_fen).
-      setNotice({
+      postResult(current.id, {
         type: 'success',
         text: t.restore.done(money(response.data.restored_fen)),
-        scope: current.id,
       });
     } catch (cause) {
       if (!alive.current) return;
@@ -838,24 +860,23 @@ function ReconContent({
         case 'refused':
           // Nothing was written; the difference stays as it is (it can still be closed).
           setRestore(undefined);
-          setNotice({ type: 'error', text: t.restore.reasons[failure.reason], scope: current.id });
+          postResult(current.id, { type: 'error', text: t.restore.reasons[failure.reason] });
           break;
         case 'note':
           definite({ fieldError: t.restore.rejected });
           break;
         case 'missing':
           setRestore(undefined);
-          setNotice({ type: 'error', text: t.restore.missing, scope: current.id });
+          postResult(current.id, { type: 'error', text: t.restore.missing });
           reload();
           readDetailAgain();
           break;
         case 'conflict':
           // Handled meanwhile, or the order moved on: nothing was written; read it again.
           setRestore(undefined);
-          setNotice({
+          postResult(current.id, {
             type: 'warning',
             text: failure.resource === 'order' ? t.restore.conflictOrder : t.restore.conflictDiff,
-            scope: current.id,
           });
           reload();
           readDetailAgain();
@@ -904,21 +925,23 @@ function ReconContent({
     if (sync.busy) return;
     // The difference whose drawer started the sync (its result is shown there while it is open).
     const scope = drawerRef.current?.id;
-    setNotice(undefined);
+    clearNotices();
     const outcome = await sync.send({ platform: order.platform, order_nos: [order.orderNo] });
     // undefined: a sync was already in flight (nothing sent) or the page went away.
     if (outcome === undefined || !alive.current) return;
-    const result: Omit<Notice, 'scope'> = noticeOf(outcome) ?? {
-      type: 'error',
-      text: t.union.syncRejected,
-    };
-    setNotice({ ...result, scope });
+    // 20001 [order_nos]: the platform has no sync by order number (sent to the window sync).
+    const result: Notice =
+      outcome.kind === 'fields'
+        ? { type: 'error', text: syncRefusedText(outcome.fields) }
+        : (noticeOf(outcome) ?? { type: 'error', text: t.union.syncRejected });
+    postResult(scope, result);
   };
 
-  // A notice of the open drawer's own action is shown in the drawer, otherwise above the list.
+  // The open drawer shows only the result of its own difference; a result of another difference
+  // (or of this one once its drawer is closed) stays above the list.
   const drawerNotice =
-    notice !== undefined && drawer !== undefined && notice.scope === drawer.id ? notice : undefined;
-  const listNotice = drawerNotice === undefined ? notice : undefined;
+    ownNotice !== undefined && drawer?.id === ownNotice.scope ? ownNotice : undefined;
+  const ownListNotice = drawerNotice === undefined ? ownNotice : undefined;
 
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
@@ -1104,13 +1127,22 @@ function ReconContent({
       </Typography.Title>
       <Typography.Text type="secondary">{t.runsPending}</Typography.Text>
       <Alert type="info" showIcon role="note" message={t.r4Notice} />
-      {listNotice === undefined ? null : (
+      {notice === undefined ? null : (
         <Alert
-          type={listNotice.type}
+          type={notice.type}
           showIcon
           closable
-          message={listNotice.text}
+          message={notice.text}
           onClose={() => setNotice(undefined)}
+        />
+      )}
+      {ownListNotice === undefined ? null : (
+        <Alert
+          type={ownListNotice.type}
+          showIcon
+          closable
+          message={ownListNotice.text}
+          onClose={() => setOwnNotice(undefined)}
         />
       )}
       <Card>

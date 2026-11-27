@@ -221,5 +221,8 @@ export const reconTexts = {
   },
   union: {
     syncRejected: '同步请求未被接受（平台或子订单号不符合要求）；差错单保持不变。',
+    // 20001 [order_nos]: the platform has no sync by order number (its max_order_nos is 0).
+    syncUnsupported:
+      '该平台暂不支持按单号同步，本次未提交；请点【去订单详情】到订单页改用按时间窗同步。差错单保持不变。',
   },
 } as const;
