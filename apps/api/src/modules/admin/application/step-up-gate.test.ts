@@ -106,6 +106,8 @@ function setup(voidedAt: () => number | null = () => null, onClaim?: () => void)
   return {
     clock,
     principal,
+    /** The session's admin_token issuance (iat × 1000; the record's expiry minus 8 hours). */
+    issuedAtMs: nowMs,
     redis,
     revocations,
     sessions,
@@ -151,7 +153,7 @@ async function refusal(promise: Promise<unknown>): Promise<unknown> {
   return (error as HttpException).getResponse();
 }
 
-/** The admin entry's own 401 / 10001 for an expired session (same constructor, same text). */
+/** The admin entry's own 401 / 10001 for a session it refuses (same constructor, same text). */
 async function expectUnauthenticated(promise: Promise<unknown>): Promise<void> {
   const error = await promise.then(
     () => undefined,
@@ -185,11 +187,18 @@ it('[AC-B1-34h] strict needs a token of the caller whatever its method, consumed
 it('[AC-B1-34h] a step-up token issued before the account voided its credentials is refused', async () => {
   let voided: number | null = null;
   const s = setup(() => voided);
+  // No session store: only the token's own issuance is judged (with one, the voided session is
+  // refused first, 401 / 10001: [AC-B1-18l-UNIT#21]).
+  const gate = createAdminStepUpGate({
+    clock: s.clock,
+    redis: s.redis,
+    revocations: s.revocations,
+  });
   const grant = await s.tokens.issue({ ...s.principal, tier: 'totp' });
   voided = s.clock.now().getTime() + 1;
   const business = vi.fn(async () => SUCCESS);
   expect(
-    await refusal(s.gate.run(attempt(s, { token: grant.step_up_token }), business)),
+    await refusal(gate.run(attempt(s, { token: grant.step_up_token }), business)),
   ).toMatchObject({ code: 10003, data: { tier: 'strict' } });
   expect(business).not.toHaveBeenCalled();
 });
@@ -253,7 +262,7 @@ it('[AC-B1-18l-UNIT#4] sudo runs without a token for 180 minutes from the last s
   expect(business).toHaveBeenCalledTimes(3);
 });
 
-it('[AC-B1-18l-UNIT#5] a session record without the second-factor instant counts from its issuance; no record means outside the window', async () => {
+it('[AC-B1-18l-UNIT#5] a session record without the second-factor instant counts from its issuance; no record is refused 401 / 10001, no session store means outside the window', async () => {
   const s = setup();
   const record = s.sessions.records.get(s.principal.sessionId)!;
   const { secondFactorAtMs, ...older } = record;
@@ -267,7 +276,7 @@ it('[AC-B1-18l-UNIT#5] a session record without the second-factor instant counts
   keepAlive(s);
   await refusal(s.gate.run(attempt(s, sudo), async () => SUCCESS));
   const unknown = attempt(s, { ...sudo, principal: { ...s.principal, sessionId: randomUUID() } });
-  await refusal(s.gate.run(unknown, async () => SUCCESS));
+  await expectUnauthenticated(s.gate.run(unknown, async () => SUCCESS));
   const detached = createAdminStepUpGate({ clock: s.clock, redis: memoryRedis() });
   await refusal(detached.run(attempt(s, sudo), async () => SUCCESS));
 });
@@ -374,52 +383,143 @@ it('[AC-B1-18l-UNIT#17] up to the expiry the session is judged live (sudo window
   expect(business).toHaveBeenCalledTimes(3);
 });
 
-it('[AC-B1-18l-UNIT#18] no session record, a record of another account or app (expired even), or no session store: sudo and strict take the token path as before', async () => {
-  const variants = {
-    'no record': (s: Setup) => {
-      s.sessions.records.delete(s.principal.sessionId);
-      return s.gate;
-    },
-    'another account': (s: Setup) => {
-      const record = s.sessions.records.get(s.principal.sessionId)!;
-      const nowMs = s.clock.now().getTime();
-      s.sessions.records.set(s.principal.sessionId, {
-        ...record,
-        adminId: randomUUID(),
-        expiresAtMs: nowMs - 1,
-      });
-      return s.gate;
-    },
-    'another app': (s: Setup) => {
-      const record = s.sessions.records.get(s.principal.sessionId)!;
-      s.sessions.records.set(s.principal.sessionId, {
-        ...record,
-        appId: 'another-app',
-        lastSeenMs: s.clock.now().getTime() - 31 * MINUTE,
-      });
-      return s.gate;
-    },
-    'no session store': (s: Setup) =>
-      createAdminStepUpGate({ clock: s.clock, redis: s.redis, revocations: s.revocations }),
-  } as const;
-  for (const [variant, gateOf] of Object.entries(variants)) {
+it('[AC-B1-18l-UNIT#18] no session store (a direct use of the gate): sudo and strict take the token path as before, a voided account included', async () => {
+  for (const voids of [false, true]) {
     for (const operation of [SUDO, STRICT]) {
-      const s = setup();
-      const gate = gateOf(s);
+      let voided: number | null = null;
+      const s = setup(() => voided);
+      const gate = createAdminStepUpGate({
+        clock: s.clock,
+        redis: s.redis,
+        revocations: s.revocations,
+      });
+      const principal = { ...s.principal, issuedAtMs: s.issuedAtMs };
+      s.clock.advanceMs(MINUTE);
+      // A voiding instant after the session's issuance changes nothing without a session store:
+      // only the token's own issuance is judged (the token below is issued at the instant).
+      if (voids) voided = s.clock.now().getTime();
+      const label = `${voids ? 'voided' : 'not voided'} ${operation.tier}`;
       const business = vi.fn(async () => SUCCESS);
       expect(
-        await refusal(gate.run(attempt(s, operation), business)),
-        `${variant} ${operation.tier}`,
+        await refusal(gate.run(attempt(s, { ...operation, principal }), business)),
+        label,
       ).toMatchObject({ code: 10003, data: { tier: operation.tier } });
       const grant = await s.tokens.issue({ ...s.principal, tier: 'totp' });
       const token = grant.step_up_token;
-      expect(await gate.run(attempt(s, { ...operation, token }), business)).toBe(SUCCESS);
+      expect(await gate.run(attempt(s, { ...operation, principal, token }), business), label).toBe(
+        SUCCESS,
+      );
       expect(
-        await refusal(gate.run(attempt(s, { ...operation, token }), business)),
-        `${variant} ${operation.tier} consumed`,
+        await refusal(gate.run(attempt(s, { ...operation, principal, token }), business)),
+        `${label} consumed`,
       ).toMatchObject({ code: 10003, data: { tier: operation.tier } });
       expect(business).toHaveBeenCalledTimes(1);
     }
+  }
+});
+
+/** A sudo request in its window without a token and a strict one with a valid token. */
+async function bothTiers(
+  s: Setup,
+): Promise<readonly [AdminStepUpGateRequest, AdminStepUpGateRequest]> {
+  const grant = await s.tokens.issue({ ...s.principal, tier: 'totp' });
+  const principal = { ...s.principal, issuedAtMs: s.issuedAtMs };
+  return [
+    attempt(s, { ...SUDO, principal }),
+    attempt(s, { ...STRICT, principal, token: grant.step_up_token }),
+  ];
+}
+
+/** 401 / 10001 with no read or write of the step-up Redis and without running the operation. */
+async function refusedUntouched(
+  s: Setup,
+  request: AdminStepUpGateRequest,
+  label: string,
+): Promise<void> {
+  const business = vi.fn(async () => SUCCESS);
+  s.redis.calls.length = 0;
+  await expectUnauthenticated(s.gate.run(request, business));
+  expect(s.redis.calls, label).toEqual([]);
+  expect(business, label).not.toHaveBeenCalled();
+}
+
+it('[AC-B1-18l-UNIT#19] a session record that is gone or of another account or app answers 401 / 10001 for sudo and strict though a valid token is sent: no token is read and the operation does not run', async () => {
+  const variants = {
+    'no record': (s: Setup) => {
+      s.sessions.records.delete(s.principal.sessionId);
+    },
+    'another account': (s: Setup) => {
+      const record = s.sessions.records.get(s.principal.sessionId)!;
+      s.sessions.records.set(s.principal.sessionId, { ...record, adminId: randomUUID() });
+    },
+    'another app': (s: Setup) => {
+      const record = s.sessions.records.get(s.principal.sessionId)!;
+      s.sessions.records.set(s.principal.sessionId, { ...record, appId: 'another-app' });
+    },
+  } as const;
+  for (const [variant, change] of Object.entries(variants)) {
+    const s = setup();
+    const requests = await bothTiers(s);
+    change(s);
+    for (const request of requests)
+      await refusedUntouched(s, request, `${variant} ${request.tier}`);
+  }
+});
+
+it('[AC-B1-18l-UNIT#20] a logout between the admin entry check and the gate (session revoked) answers 401 / 10001 for sudo and strict with a valid token: no token is read and the operation does not run', async () => {
+  const s = setup();
+  s.clock.advanceMs(10 * MINUTE);
+  keepAlive(s);
+  const requests = await bothTiers(s);
+  // The entry has checked the request; the logout lands before the gate.
+  await s.sessions.revoke(s.principal.sessionId);
+  for (const request of requests) await refusedUntouched(s, request, request.tier);
+});
+
+it('[AC-B1-18l-UNIT#21] a disable between the admin entry check and the gate (voiding instant after the session issuance) answers 401 / 10001: sudo inside its window without a token, strict with a valid token; no token is read and the operation does not run', async () => {
+  let voided: number | null = null;
+  const s = setup(() => voided);
+  // Ten minutes after the login: well inside the 180-minute sudo window.
+  s.clock.advanceMs(10 * MINUTE);
+  keepAlive(s);
+  const [sudo, strict] = await bothTiers(s);
+  // The disable records its Clock instant (the strict token, issued at this instant, is not
+  // voided itself: only the session is).
+  voided = s.clock.now().getTime();
+  await refusedUntouched(s, sudo, 'sudo');
+  await refusedUntouched(s, strict, 'strict');
+  // Within the second of the admin_token's iat (B1-34h: a token of the voiding second counts as
+  // issued before it), by the entry's issuance or, without it, by the record's.
+  voided = s.issuedAtMs + 1;
+  await refusedUntouched(s, sudo, 'sudo, voiding second');
+  await refusedUntouched(s, { ...strict, principal: s.principal }, 'strict, record issuance');
+  await refusedUntouched(s, { ...sudo, principal: s.principal }, 'sudo, record issuance');
+});
+
+it('[AC-B1-18l-UNIT#22] a voiding instant no later than the session issuance (an earlier disable, then a new login) refuses nothing: sudo runs in its window, strict on its token; the session is read once per call', async () => {
+  for (const offsetMs of [-60 * MINUTE, 0]) {
+    let voided: number | null = null;
+    const s = setup(() => voided);
+    voided = s.issuedAtMs + offsetMs;
+    s.clock.advanceMs(10 * MINUTE);
+    keepAlive(s);
+    const reads = vi.spyOn(s.sessions, 'read');
+    const [sudo, strict] = await bothTiers(s);
+    const business = vi.fn(async () => SUCCESS);
+    s.redis.calls.length = 0;
+    expect(await s.gate.run(sudo, business), `${offsetMs} sudo`).toBe(SUCCESS);
+    expect(s.redis.calls, `${offsetMs} sudo`).toEqual([]);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(await s.gate.run(strict, business), `${offsetMs} strict`).toBe(SUCCESS);
+    expect(reads).toHaveBeenCalledTimes(2);
+    // The token was taken: a replay is refused on the token path.
+    expect(await refusal(s.gate.run(strict, business))).toMatchObject({
+      code: 10003,
+      data: { tier: 'strict' },
+    });
+    // Without the entry's issuance, the record's (the same instant) refuses nothing either.
+    expect(await s.gate.run({ ...sudo, principal: s.principal }, business)).toBe(SUCCESS);
+    expect(business).toHaveBeenCalledTimes(3);
   }
 });
 

@@ -24,7 +24,7 @@ import {
 } from '../../platform/index.ts';
 import { adminOperationIdOf } from '../domain/step-up-catalog.ts';
 import type { AdminProfiles } from '../infra/admin-profiles.ts';
-import { ADMIN_MESSAGES } from './admin-check.ts';
+import { ADMIN_MESSAGES, verifiedIssuedAtMs } from './admin-check.ts';
 import { ADMIN_ACTIVE_STATUS } from './admin-login.ts';
 import type { AdminPermissionGuard, AdminPermissionRequest } from './permission-guard.ts';
 
@@ -97,6 +97,9 @@ export class AdminOperationGuardImpl extends AdminOperationGuard {
       loginName: profile.loginName,
       ...(withPermissions === true ? { permissions } : {}),
     };
+    // The admin_token issuance the token check verified: the step-up gate compares it with the
+    // account's voiding instant, as that check did.
+    const issuedAtMs = verifiedIssuedAtMs(principal);
     return await this.#deps.guard.run(
       {
         principal: {
@@ -105,6 +108,7 @@ export class AdminOperationGuardImpl extends AdminOperationGuard {
           sessionId: principal.sessionId,
           isSuper: profile.isSuper,
           permissions,
+          ...(issuedAtMs === undefined ? {} : { issuedAtMs }),
         },
         permission,
         ...(operationId === undefined ? {} : { operationId }),

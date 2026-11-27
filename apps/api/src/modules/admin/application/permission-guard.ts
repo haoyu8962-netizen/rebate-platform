@@ -18,13 +18,18 @@
 //      token, also when one is sent. A read-only call never takes a tier. A call without an
 //      operationId (no explicit one, route outside the contract table) takes the point's display
 //      tier of specs/permissions.yaml instead (a list: one shared tier, else 50001);
-//   3. sudo and strict: the admin session record is read once (when a session store is wired).
-//      A record of this account and app that is no longer live by the Clock (absolute expiry or
-//      idle period, adminSessionLive of ../domain/login-policy.ts, as the admin entry's token check
-//      judges it) → 401 / 10001, the admin entry's own refusal (adminUnauthenticated of
-//      ./admin-check.ts): no token is read or claimed and the operation does not run. No store, no
-//      record, or a record of another account or app changes nothing here (sudo then counts as
-//      outside its window); a failing read is an error, never a pass;
+//   3. sudo and strict, when a session store is wired: the admin session record is read once and
+//      judged as the admin entry's token check judges it (./admin-check.ts), so a logout or a
+//      voiding change that lands between that check and this step still stops the operation. No
+//      record, a record of another account or app, a record no longer live by the Clock (absolute
+//      expiry or idle period, adminSessionLive of ../domain/login-policy.ts) or, when the voiding
+//      instants are wired too, a session whose admin_token was issued before the account's voiding
+//      instant (B1-34h: disable, authenticator reset, initial password regeneration; the entry's
+//      own comparison, issuedBeforeVoid on the issuance it verified, principal.issuedAtMs)
+//      → 401 / 10001, the admin entry's own refusal (adminUnauthenticated of ./admin-check.ts),
+//      judged before the sudo window: no token is read or claimed and the operation does not run.
+//      Without a session store nothing is judged here (sudo then counts as outside its window); a
+//      failing read is an error, never a pass;
 //   4. sudo: the live session's last second-factor verification (secondFactorAtMs on the
 //      session record: login second step or any successful step-up; a record without it counts
 //      from the session's issuance) lies within 180 minutes by the Clock reading of step 3 → run
@@ -108,6 +113,13 @@ export interface AdminPermissionPrincipal {
    * is only the issuance's and the SMS sends' business precondition).
    */
   readonly hasVerifyPhone?: boolean;
+  /**
+   * Issuance of the session's admin_token as the admin entry verified it (iat × 1000, epoch ms;
+   * VerifiedAdminPrincipal of ./admin-check.ts): what the gate compares with the account's voiding
+   * instant. Without it the gate takes the session record's issuance (its absolute expiry minus the
+   * admin_token lifetime).
+   */
+  readonly issuedAtMs?: number;
 }
 
 export interface AdminPermissionRequest {
@@ -284,8 +296,11 @@ function succeeded(result: AdminBusinessResponse): boolean {
 }
 
 export interface AdminStepUpGateRequest {
-  /** The verified admin_token's account and session (server-injected). */
-  readonly principal: Pick<AdminPermissionPrincipal, 'appId' | 'adminId' | 'sessionId'>;
+  /** The verified admin_token's account, session and issuance (server-injected). */
+  readonly principal: Pick<
+    AdminPermissionPrincipal,
+    'appId' | 'adminId' | 'sessionId' | 'issuedAtMs'
+  >;
   /**
    * sudo or strict. The former tier words totp / sms of internal callers are still accepted and
    * run as strict (a token every time, no sudo window), as they always needed a token.
@@ -315,18 +330,23 @@ export interface AdminStepUpGate {
 export function createAdminStepUpGate(deps: {
   readonly clock: Clock;
   readonly redis: RedisNamespace;
+  /**
+   * B1-34h voiding instants (namespace admin-auth): step 5's token issuance and, with a session
+   * store, step 3's session issuance.
+   */
   readonly revocations?: AdminRevocations;
   /**
-   * Admin sessions (namespace admin-auth): the expired-session check and the sudo window. Without
-   * it no session is judged here and sudo always needs a token.
+   * Admin sessions (namespace admin-auth): the session check of step 3 and the sudo window.
+   * Without it no session is judged here and sudo always needs a token.
    */
   readonly sessions?: AdminSessions;
 }): AdminStepUpGate {
   const { clock, redis } = deps;
 
   /**
-   * Step 3's one read: the caller's session record, or undefined without a session store, without
-   * a record, or for a record of another account or app. A failing read throws (never a pass).
+   * Step 3's one read: the caller's session record, or undefined without a session store. No
+   * record, or a record of another account or app, is refused as the admin entry refuses it
+   * (401 / 10001). A failing read throws (never a pass).
    */
   const sessionOf = async (
     principal: AdminStepUpGateRequest['principal'],
@@ -338,15 +358,39 @@ export function createAdminStepUpGate(deps: {
       session.appId !== principal.appId ||
       session.adminId !== principal.adminId
     ) {
-      return undefined;
+      throw adminUnauthenticated();
     }
     return session;
   };
 
+  /**
+   * Step 3 with the voiding instants wired: the session's admin_token was issued before the
+   * account's voiding instant, by the admin entry's own comparison (issuedBeforeVoid on iat × 1000,
+   * whole seconds: a token of the voiding second counts as issued before it). The issuance is the
+   * one the entry verified (principal.issuedAtMs); a caller that does not carry it falls back to
+   * the record's (absolute expiry minus the admin_token lifetime: the login writes that expiry as
+   * exp × 1000 = (iat + lifetime) × 1000, so it is the same iat × 1000). A failing read throws.
+   */
+  const sessionVoided = async (
+    principal: AdminStepUpGateRequest['principal'],
+    session: SessionRecord,
+  ): Promise<boolean> => {
+    if (deps.revocations === undefined) return false;
+    const issuedAtMs =
+      typeof principal.issuedAtMs === 'number'
+        ? principal.issuedAtMs
+        : session.expiresAtMs - ADMIN_TOKEN_TTL_SEC * 1000;
+    const at = await deps.revocations.voidedAt({
+      appId: principal.appId,
+      adminId: principal.adminId,
+    });
+    return issuedBeforeVoid(issuedAtMs, at);
+  };
+
   /** Step 4: the live session's last second-factor verification lies within the sudo window. */
   const inSudoWindow = (session: SessionRecord | undefined, nowMs: number): boolean => {
-    // No record: outside the window. A session past its absolute expiry or its idle period has no
-    // window either (step 3 has refused it already; kept here so the window never outlives it).
+    // No session store: outside the window. A session past its absolute expiry or its idle period
+    // has no window either (step 3 has refused it already; kept so the window never outlives it).
     if (session === undefined || !adminSessionLive(session, nowMs)) return false;
     // A record written before secondFactorAtMs existed counts from the session's issuance (the
     // login second step that opened it): its absolute expiry minus the admin_token lifetime.
@@ -374,12 +418,13 @@ export function createAdminStepUpGate(deps: {
     async run(request, business) {
       const { principal, operationId, traceId } = request;
       const tier: AdminStepUpTier = request.tier === 'sudo' ? 'sudo' : 'strict';
-      // Step 3: an expired session of this account and app is refused as the admin entry refuses
-      // it (401 / 10001) before the window is judged or any token is read.
+      // Step 3: a session that is gone, of another account or app, expired or voided is refused as
+      // the admin entry refuses it (401 / 10001) before the window is judged or any token is read.
       const session = await sessionOf(principal);
       const sessionNowMs = clock.now().getTime();
-      if (session !== undefined && !adminSessionLive(session, sessionNowMs)) {
-        throw adminUnauthenticated();
+      if (session !== undefined) {
+        if (!adminSessionLive(session, sessionNowMs)) throw adminUnauthenticated();
+        if (await sessionVoided(principal, session)) throw adminUnauthenticated();
       }
       if (tier === 'sudo' && inSudoWindow(session, sessionNowMs)) return await business();
       const token = headerToken(request.headers);
@@ -484,7 +529,7 @@ export function createAdminPermissionGuard(deps: {
   readonly redis: RedisNamespace;
   /** B1-34h voiding instants (namespace admin-auth); the admin entry always passes it. */
   readonly revocations?: AdminRevocations;
-  /** Admin sessions (namespace admin-auth): the expired-session check and the sudo window. */
+  /** Admin sessions (namespace admin-auth): the session check of step 3 and the sudo window. */
   readonly sessions?: AdminSessions;
 }): AdminPermissionGuard {
   const gate = createAdminStepUpGate(deps);
