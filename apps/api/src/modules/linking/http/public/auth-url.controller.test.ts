@@ -7,7 +7,11 @@ import {
   type UnionAuthUrlInput,
   type UnionAuthUrlService,
 } from '../../application/union-auth-url.ts';
-import { createDemoUnionAuthApps } from '../../infra/auth-apps.ts';
+import {
+  DEMO_TAOBAO_SDK_APP_KEY,
+  createDemoUnionAuthApps,
+  parseTaobaoSdkAppRef,
+} from '../../infra/auth-apps.ts';
 import { UnionAuthUrlController } from './auth-url.controller.ts';
 
 const TRACE = '0199a3b4-5c6d-7000-8000-0000000000aa';
@@ -94,8 +98,13 @@ describe('createUnionAuthUrl without a signed-in user', () => {
 describe('createDemoUnionAuthApps', () => {
   it('[AC-B1-06g#9] gives a synthetic reference per environment, client and method, never a secret', async () => {
     const apps = createDemoUnionAuthApps();
-    const result = await apps.resolve('a1', 'staging', 'harmony', 'sdk_token');
-    expect(result).toEqual({ ref: 'demo/staging/taobao/harmony/sdk_token' });
+    // B1-04zzzzr: sdk_token's demo reference is taobao-sdk-app/v1 over the fixed demo app key.
+    const sdk = await apps.resolve('a1', 'staging', 'harmony', 'sdk_token');
+    expect(Object.keys(sdk)).toEqual(['ref']);
+    expect(parseTaobaoSdkAppRef(sdk.ref)).toEqual({ appKey: DEMO_TAOBAO_SDK_APP_KEY });
+    expect(sdk.ref).not.toMatch(/secret/i);
+    const web = await apps.resolve('a1', 'staging', 'harmony', 'web_code');
+    expect(web).toEqual({ ref: 'demo/staging/taobao/harmony/web_code' });
   });
 
   it('[AC-B1-06g#10] has no production application: prod resolution fails closed', async () => {
