@@ -105,9 +105,20 @@ it('[AC-F1-05a-POSTER#2] poster_url 为空时保存海报不可用或不出现�
   expect(controls(COPY_LINK)).toHaveLength(1);
 });
 
-it('[AC-F1-05a-POSTER#3] 相册权限被拒（saved=false）显示被拒提示，页面不崩溃可继续操作', async () => {
+it('[AC-F1-05a-POSTER#3] 相册权限被拒（逐张结果全部失败、原因为相册权限被拒）显示被拒提示，页面不崩溃可继续操作', async () => {
   const http = inviteServer({
-    saveImage: (request) => ({ id: request.id, code: 0, msg: '', data: { saved: false } }),
+    saveImage: (request) => ({
+      id: request.id,
+      code: 0,
+      msg: '',
+      data: {
+        total: 1,
+        succeeded: 0,
+        failed: 1,
+        cancelled: 0,
+        items: [{ index: 0, status: 'failed', reason: 'permission_denied' }],
+      },
+    }),
   });
   mount(http.api);
   await screen.findAllByText(inviteCode, { exact: false });
