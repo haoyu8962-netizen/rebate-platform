@@ -70,13 +70,20 @@ export type BannedWordsPort = (text: string) => readonly string[];
 const COUNTED_ENDS: ReadonlySet<string> = new Set('。！？；!?\n\r');
 const NOT_AN_END = 'x';
 
-/** `raw` with every countStep sentence end that the buffer does not judge one read as text. */
+/**
+ * `raw` with every countStep sentence end that the buffer does not judge one read as text. A `.`
+ * inside the segment that sentenceEnds does not count (a decimal point after a held break block:
+ * 2⏎9⏎. 9元, whose breaks are read as text here) is read as text too, so countStep does not end a
+ * sentence on it; the first and the last `.` are left to countStep (its pending dot spans segments).
+ */
 function asBufferEnds(raw: string, ends: readonly number[]): string {
   const at = new Set(ends);
   let out = '';
   let last = 0;
   for (let i = 0; i < raw.length; i += 1) {
-    if (!COUNTED_ENDS.has(raw.charAt(i)) || at.has(i)) continue;
+    const ch = raw.charAt(i);
+    const dot = ch === '.' && i > 0 && i < raw.length - 1;
+    if ((!COUNTED_ENDS.has(ch) && !dot) || at.has(i)) continue;
     out += raw.slice(last, i) + NOT_AN_END;
     last = i + 1;
   }

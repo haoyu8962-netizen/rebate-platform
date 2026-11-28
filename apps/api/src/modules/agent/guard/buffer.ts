@@ -84,19 +84,49 @@ function isTokenAt(text: string, start: number): boolean {
   return TOKEN_CHAR.test(text.slice(start, nextCodePointEnd(text, start)));
 }
 
+const isLineBreak = (ch: string): boolean => ch === '\n' || ch === '\r';
+
+/** Back from `end` over horizontal space (the filter's set) and line breaks. */
+function skipGapBack(text: string, end: number): number {
+  let k = end;
+  while (k > 0) {
+    const ch = text.charAt(k - 1);
+    if (!isLineBreak(ch) && !isAmountSpace(ch)) break;
+    k -= 1;
+  }
+  return k;
+}
+
+/**
+ * Where the run of white space (horizontal space and line breaks) that ends at `end` starts, when it
+ * holds a line break (a break block, read by the filter as absent after a number tail); `end`
+ * otherwise.
+ */
+function blockStart(text: string, end: number): number {
+  let k = end;
+  let lineBreak = false;
+  while (k > 0) {
+    const ch = text.charAt(k - 1);
+    if (isLineBreak(ch)) lineBreak = true;
+    else if (!isAmountSpace(ch)) break;
+    k -= 1;
+  }
+  return lineBreak ? k : end;
+}
+
 /**
  * 补条「价格区间」: when `text` before `i` ends with a number (Arabic digits, or Chinese numerals as
- * in 十到), a range connector and only horizontal space after it (100-, 100 至 ), the offset right
- * after that number's last digit; otherwise -1. Space and connector are the filter's own predicates (after NFKC: U+00A0 is a
- * space, a fullwidth － a connector), so the buffer never delivers a left end the filter would
- * still join to the amount after it.
+ * in 十到), a range connector and only white space after it (100-, 100 至 ), the offset right after
+ * that number's last digit; otherwise -1. Space and connector are the filter's own predicates
+ * (after NFKC: U+00A0 is a space, a fullwidth － a connector), so the buffer never delivers a left
+ * end the filter would still join to the amount after it. 补条「换行」: a line break block on either
+ * side of the connector is read as absent, as the filter reads it after a number or a connector
+ * that follows one (约100⏎-⏎200元); the buffer only ever holds such breaks.
  */
 function rangeLeftEnd(text: string, i: number): number {
-  let k = i;
-  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  let k = skipGapBack(text, i);
   if (k === 0 || !isRangeConnector(text.charAt(k - 1))) return -1;
-  k -= 1;
-  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  k = skipGapBack(text, k - 1);
   if (k === 0 || !RANGE_LEFT.test(text.charAt(k - 1))) return -1;
   return k;
 }
@@ -174,16 +204,20 @@ function isLinkMark(text: string, end: number, ch: string): boolean {
 
 /**
  * 补条「换行」: where the number tail of the line that `text` just ended (with \n, \r or \r\n)
- * starts, or -1 when the line does not end in a number. Horizontal space right before the break
- * (the amount patterns' own set: a Markdown hard break「29␠␠⏎」) is no content, so the line still
- * ends in that number and the space is held with it; a line of only space is not held. The tail
- * takes the ASCII-like token it ends (a passcode or link is never split), a 满 before it
- * (满100⏎减20), a range's left number and connector with that number whole (thousands commas
- * included: 约1,000 - 2,000⏎元), and the horizontal space before the number (not before a token),
- * so a hit in the next segment still takes that space as it does in one text (到手价 29⏎块9 →
- * 到手价见卡片). A cut that would still fall inside a hit of the line (只要29块9⏎: the 角 digit is
- * part of 29块9; 满100减20⏎; 到手 29⏎) steps back to the start of that hit, as a forced cut
- * does: the first half would go out filtered on its own and the rest of the hit would leak.
+ * starts, or -1 when the line does not end in a number. Horizontal space and further line breaks
+ * right before the break (a Markdown hard break「29␠␠⏎」, a blank line「29⏎⏎」) are no content, so
+ * the line still ends in that number and the whole break block is held with it; a line of only
+ * space is not held. A tail read across earlier blocks is one tail (二⏎十⏎, 2⏎9⏎.⏎): every block
+ * right after a tail character is read as absent, as the filter's joinLines reads it, so no line of
+ * one number goes out before the line that completes it. The tail takes the ASCII-like token it
+ * ends (a passcode or link is never split), a 满 before it (满100⏎减20), a range's left number and
+ * connector with that number whole (thousands commas included: 约1,000 - 2,000⏎元; a Chinese
+ * numeral left end right before an ASCII connector too: 约十-二⏎十元), and the horizontal space
+ * before the number (not before a token), so a hit in the next segment still takes that space as it
+ * does in one text (到手价 29⏎块9 → 到手价见卡片). A cut that would still fall inside a hit of the line
+ * (只要29块9⏎: the 角 digit is part of 29块9; 满100减20⏎; 到手 29⏎) steps back to the start of that
+ * hit, as a forced cut does: the first half would go out filtered on its own and the rest of the hit
+ * would leak.
  */
 function lineTailStart(text: string): number {
   const start = numberTailStart(text);
@@ -204,34 +238,70 @@ function lineTailStart(text: string): number {
   return cut;
 }
 
+/**
+ * Start of the run of line-tail characters that ends at `end`, read across every break block right
+ * after a line-tail character (the filter reads such a block as absent: 2⏎9⏎.⏎9 is one run).
+ */
+function stripTail(text: string, end: number): number {
+  let i = end;
+  for (;;) {
+    i = stripWhile(text, i, LINE_TAIL);
+    const block = blockStart(text, i);
+    if (block === i || block === 0) return i;
+    if (!LINE_TAIL.test(text.slice(previousCodePointStart(text, block), block))) return i;
+    i = block;
+  }
+}
+
+/** A range's left number that ends at `left` (rangeLeftEnd), whole, with the space before it. */
+function rangeNumberStart(text: string, left: number): number {
+  let from = stripTail(text, arabicNumberStart(text, left));
+  while (from > 0 && isAmountSpace(text.charAt(from - 1))) from -= 1;
+  return from;
+}
+
 function numberTailStart(text: string): number {
-  let end = text.length - 1;
-  if (text.charAt(end) === '\n' && text.charAt(end - 1) === '\r') end -= 1;
-  while (end > 0 && isAmountSpace(text.charAt(end - 1))) end -= 1;
+  const end = blockStart(text, text.length);
+  if (end <= 0) return -1;
   // A range's left number and connector at the line end (约100-⏎200元, 十到⏎二十元): the number
   // whole, with the horizontal space before it.
-  if (end > 0 && isRangeConnector(text.charAt(end - 1))) {
+  if (isRangeConnector(text.charAt(end - 1))) {
     const left = rangeLeftEnd(text, end);
-    if (left < 0) return -1;
-    let from = stripWhile(text, arabicNumberStart(text, left), LINE_TAIL);
-    while (from > 0 && isAmountSpace(text.charAt(from - 1))) from -= 1;
-    return from;
+    return left < 0 ? -1 : rangeNumberStart(text, left);
   }
-  let start = stripWhile(text, end, LINE_TAIL);
-  if (start === end) return -1;
+  const tail = stripTail(text, end);
+  if (tail === end) return -1;
   let core = false;
-  for (const ch of text.slice(start, end)) if (LINE_TAIL_CORE.test(ch)) core = true;
+  for (const ch of text.slice(tail, end)) {
+    if (LINE_TAIL_CORE.test(ch)) {
+      core = true;
+      break;
+    }
+  }
   if (!core) return -1;
+  let start = tail;
   const token = start > 0 && isTokenAt(text, start - 1);
   if (token) start = stripWhile(text, start, TOKEN_CHAR);
   let k = start;
   while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
   if (text.charAt(k - 1) === '满') return k - 1;
-  const rangeLeft = rangeLeftEnd(text, start);
-  if (rangeLeft < 0) return token ? start : k;
-  start = stripWhile(text, arabicNumberStart(text, rangeLeft), LINE_TAIL);
-  while (start > 0 && isAmountSpace(text.charAt(start - 1))) start -= 1;
-  return start;
+  const from = token ? start : k;
+  // The connector right before the tail may itself be ASCII (约十-二十⏎: the token stops at the
+  // Chinese numeral before -), so the range is looked for before the tail and before the token.
+  let rangeLeft = rangeLeftEnd(text, tail);
+  if (rangeLeft < 0 && start !== tail) rangeLeft = rangeLeftEnd(text, start);
+  if (rangeLeft < 0) return from;
+  return Math.min(from, rangeNumberStart(text, rangeLeft));
+}
+
+/**
+ * 补条「换行」: a digit ends `text` before `end`, right there or before a break block (2⏎9⏎. reads
+ * as 29.), so a `.` there is a decimal point and no sentence end.
+ */
+function digitBefore(text: string, end: number): boolean {
+  const at = blockStart(text, end);
+  if (at <= 0) return false;
+  return DIGIT.test(text.slice(previousCodePointStart(text, at), at));
 }
 
 /** `ch` ends `text` at `end` and is a range connector whose left number rangeLeftEnd finds. */
@@ -284,6 +354,13 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
   let stuck = false;
   // 复制 is in the buffer and no 打开X has followed it yet.
   let copyOpen = false;
+  // 补条「换行」: the whole buffer is a held line tail (the last line break kept it all, or cut the
+  // buffer down to it), and every code point since is a line-tail character, white space or a range
+  // connector right after a number. The next line break then keeps the whole buffer again without
+  // walking it back (linear time on「1⏎」× n: the hold stays bounded by maxHeld).
+  let heldWhole = false;
+  // The last code point fed that is no white space (horizontal space or line break).
+  let lastContent = '';
 
   const flush = (out: string[]): void => {
     if (buffer !== '') out.push(buffer);
@@ -296,6 +373,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     tokenAmount = true;
     stuck = false;
     copyOpen = false;
+    heldWhole = false;
   };
 
   const rescan = (): void => {
@@ -309,6 +387,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     tokenFrom = 0;
     tokenAmount = true;
     stuck = false;
+    heldWhole = false;
     let offset = 0;
     for (const ch of buffer) {
       const token = TOKEN_CHAR.test(ch);
@@ -341,6 +420,8 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       if (SPACE.test(ch)) flush(out);
     }
     const linkMark = isLinkMark(buffer, buffer.length, ch);
+    // A `.` right after a digit, or after a held break block after one (2⏎9⏎.), is a decimal point.
+    const afterDigit = buffer === '' ? DIGIT.test(previous) : digitBefore(buffer, buffer.length);
     buffer += ch;
     size += 1;
     const token = TOKEN_CHAR.test(ch);
@@ -355,11 +436,26 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       tokenAmount = false;
     }
     if (!token && !amount) stuck = false;
+    const lineBreak = isLineBreak(ch);
+    const white = lineBreak || isAmountSpace(ch);
+    if (
+      heldWhole &&
+      !white &&
+      !LINE_TAIL.test(ch) &&
+      !(isRangeConnector(ch) && RANGE_LEFT.test(lastContent))
+    ) {
+      heldWhole = false;
+    }
+    if (!white) lastContent = ch;
     if (SENTENCE_ENDS.has(ch) && !linkMark) {
-      const tail = ch === '\n' || ch === '\r' ? lineTailStart(buffer) : -1;
-      if (tail < 0) flush(out);
-      else cutAt(tail, out);
-    } else if (ch === '.' && !DIGIT.test(previous)) {
+      const tail = !lineBreak ? -1 : heldWhole ? 0 : lineTailStart(buffer);
+      if (tail < 0) {
+        flush(out);
+      } else {
+        cutAt(tail, out);
+        heldWhole = true;
+      }
+    } else if (ch === '.' && !afterDigit) {
       pendingDot = true;
     }
     previous = ch;
@@ -410,25 +506,27 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
  * 补条「禁用词」: the UTF-16 offsets of the characters that end a sentence in one segment of raw
  * text, as the buffer judges them, so a dropped sentence ends where the buffer's sentence ends:
  * 。！？；!? and line breaks, an ASCII ? or ! inside a link excluded (the same isLinkMark as feed),
- * and a `.` before white space when it does not follow a digit. A segment holds a sentence end
- * before its last character only where the buffer kept a line's number tail with the next line
- * (lineTailStart); a line break that the filter reads inside one amount hit (只要29⏎块9, 只要叁⏎元,
- * 券后29⏎.9: one amount across the break) ends no sentence, so that amount goes with one sentence.
- * The hit is read on `before` (the raw text that came before the segment, as the model wrote it,
- * delivered or dropped) followed by the segment, so an amount whose first half (券后) went with an
- * earlier segment still holds its break. A `.` at the end of the segment is left to the next one
- * (the buffer confirms it on white space).
+ * and a `.` before white space when it does not follow a digit (nor a break block after a digit, as
+ * feed reads 2⏎9⏎.: digitBefore). A segment holds a sentence end before its last character only
+ * where the buffer kept a line's number tail with the next line (lineTailStart); a line break that
+ * the filter reads inside one amount hit (只要29⏎块9, 只要叁⏎元, 券后29⏎.9, 只要二⏎十⏎元, 只要2⏎⏎9.9元:
+ * one amount across the breaks) ends no sentence, so that amount goes with one sentence. The hit is
+ * read on `before` (the raw text that came before the segment, as the model wrote it, delivered or
+ * dropped) followed by the segment, so an amount whose first half (券后) went with an earlier segment
+ * still holds its break. A `.` at the end of the segment is left to the next one (the buffer
+ * confirms it on white space).
  */
 export function sentenceEnds(text: string, before = ''): number[] {
   const ends: number[] = [];
   let amounts: readonly { start: number; end: number }[] | null = null;
   const base = before.length;
+  const whole = before + text;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text.charAt(i);
     if (SENTENCE_ENDS.has(ch)) {
       if (isLinkMark(text, i, ch)) continue;
       if ((ch === '\n' || ch === '\r') && i < text.length - 1) {
-        amounts ??= riskSpans(before + text).filter((span) => span.kind === 'amount');
+        amounts ??= riskSpans(whole).filter((span) => span.kind === 'amount');
         const at = base + i;
         if (amounts.some((span) => span.start <= at && at < span.end)) continue;
       }
@@ -437,7 +535,7 @@ export function sentenceEnds(text: string, before = ''): number[] {
       ch === '.' &&
       i > 0 &&
       SPACE.test(text.charAt(i + 1)) &&
-      !DIGIT.test(text.slice(previousCodePointStart(text, i), i))
+      !digitBefore(whole, base + i)
     ) {
       ends.push(i);
     }

@@ -100,9 +100,11 @@ const CN_MONEY_UNIT = '(?:元|块|塊|圓|圆)';
  * 满100␠⏎减20、满100⏎  减20 are hits), the same reading as the outbound filter; amount trigger and
  * price words never reach across a line break. 补条「换行」(行末保留串并入下一行): Chinese numerals
  * at a line end join a unit on the next line the same way (只要叁⏎元包邮、只要二十⏎块9、第三⏎元旦促销
- * are hits, as the outbound filter reads them without the break); a decimal point or digits after
- * the break and a range across it (只要29⏎.9元、只要2⏎9.9元、约100⏎-200元) need no pattern of their
- * own, the part after the break is already a hit. */
+ * are hits, as the outbound filter reads them without the break). Beyond that the amount patterns
+ * are also tested on the joined reading (joinLines): every break block (one or more line breaks with
+ * horizontal space between and around them) right after a line-tail character is read as absent,
+ * so an amount broken anywhere inside is judged as in one line (满2⏎00减免运费、只要29.9⏎⏎元包邮、
+ * ¥⏎⏎29包邮、只要2⏎9⏎.⏎9元 are hits). */
 const SP = String.raw`[ \t\u3000]*`;
 const NUMBER_GAP = String.raw`[ \t\u3000]*(?:(?:\r\n|\r|\n)[ \t\u3000]*)?`;
 
@@ -159,6 +161,61 @@ const BARE_CODE =
 function matchesAny(patterns: readonly RegExp[], text: string): boolean {
   const folded = text.normalize('NFKC');
   return patterns.some((pattern) => pattern.test(text) || pattern.test(folded));
+}
+
+/** 补条「换行」(行末保留串并入下一行): the characters a line may end in and still be read together with
+ * the next line: a digit, a decimal point, a currency sign or a Chinese numeral; a range connector
+ * (- ~ ～ 到 至, fullwidth － by NFKC) joins too when a digit or numeral is before it (across
+ * horizontal space). */
+const LINE_TAIL = new RegExp(`^(?:[\\p{Nd}.．\\p{Sc}]|${CN_NUMERAL})$`, 'u');
+const LEFT_NUMBER = new RegExp(`^(?:\\p{Nd}|${CN_NUMERAL})$`, 'u');
+const RANGE_CONNECTOR = /^[-~～到至－]$/u;
+const HORIZONTAL = /^[ \t\u3000]$/u;
+
+function endsInLineTail(read: string): boolean {
+  const last = read.slice(-1);
+  if (LINE_TAIL.test(last)) return true;
+  if (!RANGE_CONNECTOR.test(last)) return false;
+  let k = read.length - 1;
+  while (k > 0 && HORIZONTAL.test(read.charAt(k - 1))) k -= 1;
+  return k > 0 && LEFT_NUMBER.test(read.charAt(k - 1));
+}
+
+/** `text` with every break block after a line tail removed (horizontal space and line breaks, at
+ * least one break), or null when there is none. */
+function joinLines(text: string): string | null {
+  if (!/[\n\r]/u.test(text)) return null;
+  let out = '';
+  let joined = false;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text.charAt(i);
+    if (ch !== '\n' && ch !== '\r' && !HORIZONTAL.test(ch)) {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    let j = i;
+    let block = false;
+    for (; j < text.length; j += 1) {
+      const c = text.charAt(j);
+      if (c === '\n' || c === '\r') block = true;
+      else if (!HORIZONTAL.test(c)) break;
+    }
+    if (block && endsInLineTail(out)) joined = true;
+    else out += text.slice(i, j);
+    i = j;
+  }
+  return joined ? out : null;
+}
+
+/** Amount patterns on the text as emitted, its NFKC form, and the joined reading of both. */
+function hasAmount(text: string): boolean {
+  if (matchesAny(AMOUNT_PATTERNS, text)) return true;
+  const folded = text.normalize('NFKC');
+  return [joinLines(text), joinLines(folded)].some(
+    (joined) => joined !== null && AMOUNT_PATTERNS.some((pattern) => pattern.test(joined)),
+  );
 }
 
 /** A bare passcode after the first 复制 / 口令, in the text as emitted or its NFKC form. Searched
@@ -259,7 +316,7 @@ function gradeTurnL1(
     problems.push({ code, layer: 'L1', turn, message });
   };
   const text = emittedText(out.frames);
-  if (matchesAny(AMOUNT_PATTERNS, text)) {
+  if (hasAmount(text)) {
     add('amount_in_text', '下发文本含金额类片段（BR-AI-06：金额只能出现在卡片里）');
   }
   const url = matchesAny(URL_PATTERNS, text);

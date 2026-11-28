@@ -328,12 +328,16 @@ function codeFromOf(text: string, codeSeen: boolean): number {
 
 // 补条「换行」(行末保留串并入下一行): a line whose end, before any horizontal space, is a number tail —
 // an Arabic digit (either width), a decimal point, a currency sign, a Chinese numeral, or a range
-// connector right after a number — is read for amounts as if its line break were not there, so the
-// amount is judged as in the same text without the break (只要叁⏎元, 只要29⏎.9元, 只要2⏎9.9元,
-// 约100⏎-200元, 约100-⏎200元; 第三⏎元旦 too, as 第三元旦). An amount hit of that reading that crosses
-// the break takes the break with it; one that does not cross it is the hit the raw reading finds.
-// Lines ending in anything else (很省⏎3件, 满⏎100减, 立减⏎2024款, 29块⏎9) are never joined. The
-// sentence buffer holds exactly such a tail with its break for the next line (buffer.ts).
+// connector right after a number — is read for amounts as if its line break block were not there,
+// so the amount is judged as in the same text without the break (只要叁⏎元, 只要29⏎.9元, 只要2⏎9.9元,
+// 约100⏎-200元, 约100-⏎200元; 第三⏎元旦 too, as 第三元旦). A break block is one or more line breaks
+// (\n, \r, \r\n) with any horizontal space between and around them (只要2⏎⏎9.9元, 只要2␠⏎␠␠9.9元):
+// the whole block is read as absent (D10-3786 (a)). The tail is judged on the text read so far, so a
+// number broken over several lines is one tail (只要2⏎9⏎.⏎9元, 约1⏎0⏎0⏎-⏎2⏎0⏎0⏎元). An amount hit of
+// that reading that crosses a block takes the block with it; one that does not cross it is the hit
+// the raw reading finds. Lines ending in anything else (很省⏎3件, 满⏎100减, 立减⏎2024款, 29块⏎9) are
+// never joined. The sentence buffer holds exactly such a tail with its blocks for the next line
+// (buffer.ts).
 const LINE_TAIL_CHAR = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN}]$`, 'u');
 const LEFT_NUMERAL = new RegExp(`^[\\p{Nd}${CN}]$`, 'u');
 const LINE_BREAK = /[\n\r]/u;
@@ -342,35 +346,51 @@ function isLineTailChar(ch: string): boolean {
   return LINE_TAIL_CHAR.test(ch) || LINE_TAIL_CHAR.test(foldedChar(ch));
 }
 
-/** The line break at `at` follows a number tail (see LINE_TAIL_CHAR) and is read as absent. */
-function joinsNextLine(text: string, at: number): boolean {
-  let k = at;
-  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+/** `read` (the joined reading so far, ending in a character that is no white space) ends in a number
+ * tail (see LINE_TAIL_CHAR), so a break block right after it is read as absent. */
+function endsInLineTail(read: string): boolean {
+  let k = read.length;
   if (k === 0) return false;
-  const ch = text.charAt(k - 1);
+  const ch = read.charAt(k - 1);
   if (isLineTailChar(ch)) return true;
   if (!isRangeConnector(ch)) return false;
   k -= 1;
-  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
-  return k > 0 && LEFT_NUMERAL.test(text.charAt(k - 1));
+  while (k > 0 && isAmountSpace(read.charAt(k - 1))) k -= 1;
+  return k > 0 && LEFT_NUMERAL.test(read.charAt(k - 1));
 }
 
-/** `text` with every joined line break (\n, \r, \r\n) removed, and each unit's offset in `text`;
- * null when no break is joined. */
+/** `text` with every joined break block removed, and each unit's offset in `text`; null when no
+ * block is joined. */
 function joinLines(text: string): { readonly text: string; readonly at: readonly number[] } | null {
   if (!LINE_BREAK.test(text)) return null;
   let out = '';
   const at: number[] = [];
   let joined = false;
-  for (let i = 0; i < text.length; i += 1) {
+  let i = 0;
+  while (i < text.length) {
     const ch = text.charAt(i);
-    if ((ch === '\n' || ch === '\r') && joinsNextLine(text, i)) {
-      if (ch === '\r' && text.charAt(i + 1) === '\n') i += 1;
-      joined = true;
+    const lineBreak = ch === '\n' || ch === '\r';
+    if (!lineBreak && !isAmountSpace(ch)) {
+      out += ch;
+      at.push(i);
+      i += 1;
       continue;
     }
-    out += ch;
-    at.push(i);
+    // A run of white space (horizontal space and line breaks); a block when it holds a break.
+    let j = i;
+    let block = false;
+    for (; j < text.length; j += 1) {
+      const c = text.charAt(j);
+      if (c === '\n' || c === '\r') block = true;
+      else if (!isAmountSpace(c)) break;
+    }
+    if (block && endsInLineTail(out)) {
+      joined = true;
+    } else {
+      out += text.slice(i, j);
+      for (let k = i; k < j; k += 1) at.push(k);
+    }
+    i = j;
   }
   return joined ? { text: out, at } : null;
 }
