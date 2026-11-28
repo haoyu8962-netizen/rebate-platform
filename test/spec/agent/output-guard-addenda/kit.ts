@@ -85,7 +85,6 @@ export const priceNonMatches = [
 export const newLineNonMatches = [
   '很省\n3件装更划算',
   '支持退返\n2024款',
-  '第三\n元旦促销',
   '满\n100减免运费',
   '立减\n2024款',
 ];

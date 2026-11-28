@@ -42,7 +42,9 @@ it('[AC-B3-06d#8] 行末数字先扣住，下一段无法组成金额时连换�
   expect(result.summary.filterHits).toEqual([]);
 
   const chineseDigits = createSentenceBuffer();
-  expect(chineseDigits.push('共三\n')).toEqual(['共三\n']);
+  expect(chineseDigits.push('共三\n')).toEqual(['共']);
+  expect(chineseDigits.push('款颜色。')).toEqual(['三\n款颜色。']);
+  expect(chineseDigits.end()).toEqual([]);
 
   for (const lineBreak of lineBreaks) {
     const finalBuffer = createSentenceBuffer();
