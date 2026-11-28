@@ -6,7 +6,7 @@ type: impl
 # ① 适配器：开关开、validCode 17、payMonth 已过（按注入时钟的北京时间日期；payMonth 为 0、空串、非法 → 未过）时给出已结算信号与 settle_commission_fen = actualFee（元转分照现有写法，算不出就 null、绝不按 0）；开关读口照 serviceFeeBp / productKeyMode 的写法注入，不读系统时间。
 # ② orders：jd.csv 不加已结算行（冻结 [AC-B1-04zg#1 / #4 / #21]），在 orders 侧加「京东 17 + 已结算信号 → 按已结算迁移（P5；首次入库 P12）」；settled_at 取 payMonth 当日 00:00（+08:00，细则第 1 点），不取当前时间（结算记录去重按金额与 settled_at）；payMonth 已判已结算后又变回未来日期按 P10 倒退处理（细则第 3 点）。
 # ③ 补拉：payMonth 过后京东通常不再更新、按更新时间的增量与 30 天回扫拉不到（D10-2603）。每日任务挑京东 RECEIVED、尚无结算记录的单，经 raw_payload_id 取已归档报文、按 sub_order_id 找行、用当时时钟重映射后走 update-step；报文已过保留期的记告警、不臆造。不加迁移。
-# ④ 配置注册表登记 union.jd.settle_by_pay_month.enabled（默认 on，BR-FUND-02 细则第 4 点；注册表无默认字段，读口须「未配 = 开」，off 时京东不写结算佣金）。注册表冻结清单用例只追加（D10-1670 类，D10-2628 编排放行），写测前逐条登 modify_existing。
+# ④ 配置注册表登记 union.jd.settle_by_pay_month.enabled（默认 on，BR-FUND-02 细则第 4 点；注册表无默认字段，读口须「未配 = 开」，off 时京东不写结算佣金）。注册表冻结清单用例只追加（D10-1670 类，D10-2628 编排放行）；补丁 2 按探针（couli-runs/B2-19a/tests/1，登在 union.pdd.service_fee_bp 之后）逐条登 10 条 modify_existing。
 # 落在 paths 之外的（specs/attribution.md 京东一段的过时说明）另记 FU。两平台真实订单核对（09 V-50）是上线前事项，不在本单验收内。
 refs: [BR-FUND-02, BR-FUND-09, BR-CALC-03]
 refs_hash:
@@ -23,6 +23,73 @@ paths:
   - 'apps/api/src/app.module.ts'
 test_paths:
   - 'test/spec/orders/jd-settle-pay-month/**'
+  - 'test/spec/content/config-items/read.int.test.ts'
+  - 'test/spec/content/config-items/registry.test.ts'
+  - 'test/spec/content/config-settle/registry.test.ts'
+  - 'test/spec/content/config-settle/writes.int.test.ts'
+  - 'test/spec/content/invite-reward-config/registry.test.ts'
+  - 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+modify_existing:
+  - file: 'test/spec/content/config-items/read.int.test.ts'
+    test: '[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 value=null、version=0、无作者与时间'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-settle/writes.int.test.ts'
+    test: '[AC-F1-02zj#13] GET 配置列表包含全部 16 项，enum 选项按契约返回'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 agent.page_guide.routes、external_hosts，不多不少不重复'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 object）'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加在裁定 14 之后，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登记（紧接 settle.* 之后、其后是 eligibility_days、payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接 ip_window_hours 登记、其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项（按登记顺序，逐键值类型、options、权限点、可改标记；options 为 null、config.business、可改）'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/config-settle/registry.test.ts'
+    test: '[AC-F1-02zj#2] 16 项按裁定顺序追加；原 29 项及其无 range 行为保持不变'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/invite-reward-config/registry.test.ts'
+    test: '[AC-F1-02zn#2] 五项按指定顺序追加在 SETTLE 之后'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
+  - file: 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+    test: '[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天数紧接 IP 窗口，其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项'
+    reason: rule_change
+    br: [BR-FUND-02]
+    ruling: D10-3885
+    note: 'B2-19a：配置注册表登记 union.jd.settle_by_pay_month.enabled（boolean、config.business，紧跟 union.pdd.service_fee_bp；BR-FUND-02 细则第 4 点，不播种、未配 = 开）——块内期望的键清单 / 顺序 / 计数随之多这一项，其余键与断言不动（D10-2628 编排放行的注册表只追加，D10-3885）'
 impl: claude
 tester: claude-independent
 accept:
