@@ -340,7 +340,9 @@ function whitelistEntries(): CaseEntry[] {
  * error and a user cancel settle exactly once (bad params, logged out, no gesture and timeouts
  * have their own rows). ⑧ photos granted / denied / cancelled: the same request in each state; a
  * denial is still a code-0 terminal result, checked by content (settlement.ts resultCheck); a
- * cancel in the album permission dialog ends with 90004, so a code-0 reply there never passes.
+ * cancel in the album permission dialog ends with 90004 for both media.saveImage and perm.request,
+ * so a code-0 reply there never passes. Rows that wait in that dialog get the longer user-dialog
+ * window instead of the 15 s case watchdog (settlement.ts awaitsUserDialog).
  * ⑨ hosts: inside the App app.getEnv succeeds; without a bridge the SDK ends it with 90001 instead
  * of hanging. Every row runs unchanged in both trusted hosts (`?host=standalone|overlay`, see
  * settlement.ts declaredHost), including the destroy row: nav.close while a media.saveImage call
@@ -364,6 +366,9 @@ function settlementEntries(): CaseEntry[] {
     harness('media.saveImage', RA03.photosCancelled, { code: 90004 }, save),
     harness('perm.request', RA03.photosGranted, { ok: true }, photos),
     harness('perm.request', RA03.photosDenied, { ok: true }, photos),
+    // Cancel in the album permission dialog: 90004; a code-0 reply ({granted: false} included)
+    // fails the row, as on the media.saveImage cancel row.
+    harness('perm.request', RA03.photosCancelled, { code: 90004 }, photos),
     harness('app.getEnv', RA03.hostInApp, { ok: true }, env),
     harness('app.getEnv', RA03.hostNoBridge, { code: 90001 }, env),
     harness('nav.close', RA03.closeWhilePending, { ok: true }, VALID_PARAMS['nav.close']),

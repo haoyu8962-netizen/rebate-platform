@@ -2,8 +2,9 @@
 // exactly once", §5.5 ⑦ reply counting, ⑧ after grant / denial / cancel, ⑨ different hosts). The
 // rows themselves are built in cases.ts like every other row; this file holds what only these rows
 // need: the check that a code-0 reply also carries the result the arranged permission state
-// implies (a bare code 0 is not a pass), the declared trusted host, and the call the destroy row
-// leaves open before closing the page. Result data is only inspected, never stored.
+// implies (a bare code 0 is not a pass), the per-image summary the media.saveImage normal row must
+// get back, the declared trusted host, and the call the destroy row leaves open before closing the
+// page. Result data is only inspected, never stored.
 import type { bridge } from '@couli/contracts-ts';
 import type { ConformanceHost } from './model.ts';
 
@@ -59,6 +60,38 @@ export function isSaveSummary(value: unknown): value is SaveImageResult {
   );
 }
 
+const SUMMARY_KEYS: readonly string[] = ['total', 'succeeded', 'failed', 'cancelled', 'items'];
+const ITEM_KEYS: readonly string[] = ['index', 'status', 'reason'];
+
+/** No field beyond `allowed` (the result and its items have additionalProperties: false). */
+function hasOnlyKeys(value: object, allowed: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+/** Number of images the call sent (params.urls), or null when the params carry no urls list. */
+function sentImages(params: unknown): number | null {
+  const urls = isRecord(params) ? params['urls'] : undefined;
+  return Array.isArray(urls) ? urls.length : null;
+}
+
+/**
+ * media.saveImage normal row (04 §9): the reply is the per-image summary of exactly the images
+ * sent, with no field outside the contract. The former {saved: true}, a missing field, counters
+ * that disagree with the items, an index outside the images or given twice, a reason on a status
+ * other than failed, or a total other than the number of urls sent all fail. Which images were
+ * saved is not judged here: any well-formed summary is the normal call's terminal result.
+ */
+function summaryOfSent(data: unknown, params: unknown): boolean {
+  const sent = sentImages(params);
+  return (
+    sent !== null &&
+    isSaveSummary(data) &&
+    data.total === sent &&
+    hasOnlyKeys(data, SUMMARY_KEYS) &&
+    data.items.every((item) => hasOnlyKeys(item, ITEM_KEYS))
+  );
+}
+
 /** Photos denied: nothing saved, every image failed because of the album permission. */
 function savedNothingDenied(data: unknown): boolean {
   return (
@@ -91,7 +124,11 @@ export const SETTLEMENT_VARIANTS = {
   closeWhilePending: 'close_while_pending',
 } as const;
 
-const RESULT_CHECKS: Readonly<Record<string, (data: unknown) => boolean>> = {
+/** A row's result check; `params` are the params the row sent (only the normal row reads them). */
+type ResultCheck = (data: unknown, params: unknown) => boolean;
+
+const RESULT_CHECKS: Readonly<Record<string, ResultCheck>> = {
+  'media.saveImage/normal': summaryOfSent,
   [`media.saveImage/negative/${SETTLEMENT_VARIANTS.photosGranted}`]: savedWithPermission,
   [`media.saveImage/negative/${SETTLEMENT_VARIANTS.photosDenied}`]: savedNothingDenied,
   [`perm.request/negative/${SETTLEMENT_VARIANTS.photosGranted}`]: grantedIs(true),
@@ -99,11 +136,37 @@ const RESULT_CHECKS: Readonly<Record<string, (data: unknown) => boolean>> = {
 };
 
 /**
- * The result check of a row, or null when a code-0 reply alone is the expected outcome. A reply
- * that fails its check is recorded as 90500 (native error), so the row fails without its data.
+ * The result check of a row sending `params`, or null when a code-0 reply alone is the expected
+ * outcome. A reply that fails its check is recorded as 90500 (native error), so the row fails
+ * without its data.
  */
-export function resultCheck(id: string): ((data: unknown) => boolean) | null {
-  return Object.hasOwn(RESULT_CHECKS, id) ? RESULT_CHECKS[id]! : null;
+export function resultCheck(id: string, params: unknown): ((data: unknown) => boolean) | null {
+  if (!Object.hasOwn(RESULT_CHECKS, id)) return null;
+  const check = RESULT_CHECKS[id]!;
+  return (data) => check(data, params);
+}
+
+/**
+ * Rows whose call waits for the tester in the system album permission dialog (03 §5.5 ⑧: the
+ * granted / denied / cancelled states are reached through that dialog). The list names each row;
+ * other rows of the same methods (native_error, the destroy row's own call, ...) are not on it.
+ */
+const USER_DIALOG_IDS: ReadonlySet<string> = new Set([
+  `media.saveImage/negative/${SETTLEMENT_VARIANTS.photosGranted}`,
+  `media.saveImage/negative/${SETTLEMENT_VARIANTS.photosDenied}`,
+  `media.saveImage/negative/${SETTLEMENT_VARIANTS.photosCancelled}`,
+  `perm.request/negative/${SETTLEMENT_VARIANTS.photosGranted}`,
+  `perm.request/negative/${SETTLEMENT_VARIANTS.photosDenied}`,
+  `perm.request/negative/${SETTLEMENT_VARIANTS.photosCancelled}`,
+]);
+
+/**
+ * Whether a row waits for the tester's choice in a system dialog. A named run gives such a row the
+ * user-dialog window (controller.ts USER_DIALOG_WAIT_MS) instead of the 15 s case watchdog, so a
+ * choice made after 15 s is recorded as native reports it.
+ */
+export function awaitsUserDialog(id: string): boolean {
+  return USER_DIALOG_IDS.has(id);
 }
 
 /** Id of the destroy row (cases.ts builds it as `nav.close/negative/<variant>`). */

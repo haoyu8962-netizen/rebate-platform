@@ -35,7 +35,7 @@ import {
   recordOutcome,
   replaceCases,
 } from './result.ts';
-import { declaredHost, resultCheck } from './settlement.ts';
+import { awaitsUserDialog, declaredHost, resultCheck } from './settlement.ts';
 
 export const FRAME_MESSAGE_TYPE: FrameReport['type'] = 'couli.bridge-conformance/frame';
 /** Without a report from the subframe within this time, the subframe call did not succeed. */
@@ -48,6 +48,12 @@ const FRAME_SILENT: CaseOutcome = { ok: false, code: 90003 };
  * have a timeout get it on top, so the SDK's own 90003 always comes first.
  */
 export const CASE_WATCHDOG_MS = 15_000;
+/**
+ * Replaces CASE_WATCHDOG_MS for rows that wait for the tester in a system dialog (settlement.ts
+ * awaitsUserDialog): reading the permission prompt may take longer than 15 s, and that wait is not
+ * a silent native side. It stays finite so a dialog nobody answers still ends the run with 90003.
+ */
+export const USER_DIALOG_WAIT_MS = 45_000;
 const CASE_SILENT: CaseOutcome = { ok: false, code: 90003 };
 const NATIVE_ERROR = 90500;
 const CONTEXT_SCHEMA: ConformanceContext['schema'] = 'couli.bridge-conformance-context/1';
@@ -243,7 +249,8 @@ export class ConformanceController {
   /**
    * `guarded`: the automatic run arms the watchdog so one silent call cannot stall the queue.
    * Button rows are not guarded: they block nothing, and their native flows (login, platform
-   * authorisation, system dialogs) may legitimately take longer than the watchdog.
+   * authorisation, system dialogs) may legitimately take longer than the watchdog. Guarded rows
+   * that wait in a system dialog get the longer user-dialog window (see watch).
    */
   private async execute(row: ConformanceCase, guarded: boolean): Promise<void> {
     if (row.category === 'no_gesture') await this.waitForNoGesture();
@@ -252,8 +259,9 @@ export class ConformanceController {
     const settle = this.settleOnce(row.id, since);
     const pending = pendingCallForCase(row);
     if (pending !== null) this.openPending(row.id, pending.method, pending.params);
-    const call = probe(row.method, paramsForCase(row), resultCheck(row.id));
-    const outcome = guarded ? await this.watch(call, row.method) : await call;
+    // The check gets its own copy of the params, so it counts the urls this row sent.
+    const call = probe(row.method, paramsForCase(row), resultCheck(row.id, paramsForCase(row)));
+    const outcome = guarded ? await this.watch(call, row) : await call;
     settle(outcome);
   }
 
@@ -297,9 +305,13 @@ export class ConformanceController {
     );
   }
 
-  /** First of the reply and the watchdog wins; a reply after the watchdog is ignored. */
-  private watch(call: Promise<CaseOutcome>, method: string): Promise<CaseOutcome> {
-    const ms = (contractTimeoutMs(method) ?? 0) + CASE_WATCHDOG_MS;
+  /**
+   * First of the reply and the watchdog wins; a reply after the watchdog is ignored. Rows that wait
+   * for the tester in a system dialog are timed by USER_DIALOG_WAIT_MS, not CASE_WATCHDOG_MS.
+   */
+  private watch(call: Promise<CaseOutcome>, row: ConformanceCase): Promise<CaseOutcome> {
+    const wait = awaitsUserDialog(row.id) ? USER_DIALOG_WAIT_MS : CASE_WATCHDOG_MS;
+    const ms = (contractTimeoutMs(row.method) ?? 0) + wait;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.watchdogs.delete(timer);
