@@ -8,6 +8,7 @@ type: contract
 # ③ 冻结测试须与 H5 原子升级：test/spec/frontend/h5-invite/**（[AC-F1-05a-POSTER#3] 钉 saved=false、invite-fixtures 默认应答 {saved: true}），以及底稿漏的 test/spec/frontend/h5-conformance/kit.ts、test/spec/frontend/h5-image/trunk/invite-page.tsx.txt（bundle.test 用的邀请页主干副本）——fe 写测前跑探针定冻结块清单，以台账补丁补登 modify_existing，按 approvals #24 编排核后加标签。
 # 台账补丁 1（2026-11-28 fe，D10-3744；台账 ③ 写测前探针 couli-runs/CT-18d/probe.txt）：探针在任务头上只做契约改形 + 邀请页最小改，h5-invite / h5-conformance / h5-image 三处非浏览器 205 条只红 [AC-F1-05a-POSTER#3] 一条，--browser 全绿；h5-conformance/kit.ts 只按方法名列 media.saveImage、h5-image 的 trunk/invite-page.tsx.txt 只供 bundle 体积对照（构建不做类型检查），两处都不用改，不登。invite-fixtures.ts 缺省应答 {saved: true} 现在不让任何用例变红，是否改形等实现后按实际红点再定（若改则补 support 条目、reverse_red 取那时变红的用例）。
 # 台账补丁 2（2026-11-28 fe，编排 D10-3853，approvals 245 常设授权下 Jev 定的追加写测 1 次）：契约评审 r3 S1-1 要给一致性页 media.saveImage/normal 行加新形状结果校验，被冻结 h5-conformance/page.test.ts 的 [AC-F1-01d-PAGE#1] 挡住（.each 对每个 normal 方法回同一份通用假回包 {token, user, nested}，断言该行 ok、pass true；实现 4 交回 couli-runs/CT-18d/impl-r4.json）。该表行名由 kit.ts 的 normalMethods 算出、展不开，按模板原文整块登（CT-06zzzzzzzc）；写测只把 media.saveImage 那一行的回包换成与发出张数一致的逐张摘要，其余行与全部断言一字不动。
+# 台账补丁 3（2026-11-29 fe）：paths 补邀请页实现方单测 save-result.test.tsx（实现 1 起就有，#1050 的 guard-git path-guard 报「added outside the task paths」；其余改动文件都在原 paths 内）。
 refs: [BR-TEXT-14, BR-ID-13]
 refs_hash:
   BR-TEXT-14: ba6b92fa997e
@@ -18,6 +19,7 @@ paths:
   - 'contracts/bridge.schema.json'
   - 'packages/contracts-ts/**'
   - 'apps/h5/src/entries/app/pages/invite/invite-page.tsx'
+  - 'apps/h5/src/entries/app/pages/invite/save-result.test.tsx'
   - 'apps/h5/src/entries/conformance/**'
 test_paths:
   - 'test/spec/contracts/bridge-save-image-and-settlement/**'
