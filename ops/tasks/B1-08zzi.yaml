@@ -8,8 +8,7 @@ type: impl
 # 口径：按命中时（改前）的场景（D10-3808，Jev 1.0：jev-1.14.0 选 at_hit，见 couli-runs/B1-08zzi/jev-1128.md）；08 BR-CALC-19 / BR-CALC-10 由编排排进规划回写批。
 # 做法：① 迁移两条（照 0159 / 0160 成对，D10-3808 ④）：app.orders 加 attr_pid_scene text NULL 无默认 + 具名 CHECK orders_attr_pid_scene_check（NULL 或与 union_pids_pid_scene_check 同一组值）NOT VALID；
 #   第二条 VALIDATE。不回填（存量 NULL）。授权沿用表级 UPDATE。lint:migrations 测试机实跑确认（入账前探针 0161 / 0162 已过，couli-runs/B1-08zzi/fast-part/2）。 ② 写：首次入库写首次快照判定用的场景（pipeline-port snapshotPidScene，含未归因单）；未归因重跑命中时写命中行场景（update-step 同一条 CAS，WHERE user_id IS NULL 已在）；订单已归因后任何路径不再写。
-#   ③ 读：update-step 首次快照与补偿、claim-review、admin-assign 取场景先读 orders.attr_pid_scene，非空即用，为空才走现查（存量行为不变）；本次命中的 knownPidScene 仍最优先。
-#   ④ 生成物：db/schema.sql、packages/db/src/db.gen.ts 沙箱外 db:snapshot 重出（outside_needed），不手改；不占契约槽（D10-3808 ④），与 B3-06f 共用，后落地者变基后重出。
+#   ③ 读：update-step 首次快照与补偿、claim-review、admin-assign 取场景先读 orders.attr_pid_scene，非空即用，为空才走现查（存量行为不变）；本次命中的 knownPidScene 仍最优先。 ④ 生成物：db/schema.sql、packages/db/src/db.gen.ts 沙箱外 db:snapshot 重出（outside_needed），不手改；不占契约槽（D10-3808 ④），与 B3-06f 共用，后落地者变基后重出。
 # 不做（范围外一律 out_of_scope）：R12 补快照（commission-snapshot-step-restore.ts、app.module.ts readOrderPidScene；B1-08zzg 在改）登 FU-RESTORE-SNAPSHOT-SCENE-PERSIST，排在 B1-08zzg 落地后（D10-3808 ③）； 扫描路径 snapshot-retry-input.ts 淘宝照旧 skip；已归属待补店铺的来源重跑（update-step :597）照现查；存量回补（未上线，D10-3808 ⑥；scope.md §7 两条只读 SQL 留作上线后核对）；契约、linking、union。
 # 规则测试钉（新目录）：① D10-3552 原场景：未归因淘宝单重跑命中 taolijin、无已发布版本进待处理 → 后台改同一登记行为 share → 发布版本 → 下一条报文补偿 → none、用户份额 0；② 入库即归因同样待处理后改场景 →
 #   补偿仍按入库时 taolijin；③ 已归因未付款（DEPOSIT_PAID）期间改场景 → 跨入 PAID 的首次快照按入库时场景；④ 未归因期间改场景后重跑命中 → 按新命中场景（D10-3454 不变），列随之更新；
@@ -50,4 +49,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/orders/**'
   - 'test/spec/db/orders/**'
-status: todo
+status: done
+pr: 1043
