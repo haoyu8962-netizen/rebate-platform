@@ -3,8 +3,10 @@
 // only), and the exchange side resolves exactly what was recorded for that method, nothing else. No database, no network; synthetic values.
 import { describe, expect, it } from 'vitest';
 import {
+  DEMO_TAOBAO_SDK_APP_KEY,
   createDemoUnionAuthApps,
   createTaobaoUnionAuthApps,
+  sdkAppKeyOf,
   parseTaobaoSdkAppRef,
   parseTaobaoUserOAuthRef,
   resolveIssuedTaobaoOAuthApp,
@@ -201,5 +203,42 @@ describe('taobaoFilingConfigured', () => {
     };
     expect(taobaoFilingConfigured('local', empty)).toBe(true);
     expect(taobaoFilingConfigured('test', empty)).toBe(true);
+  });
+});
+
+describe('sdk_app_key 的引用解析（B1-04zzzzr）', () => {
+  it('[AC-B1-04zzzzr-UNIT#3] 演示解析器：sdk_token 用 taobao-sdk-app/v1 格式与固定演示 appKey，web_code 照旧，prod 仍拒绝', async () => {
+    const demo = createDemoUnionAuthApps();
+    for (const environment of ['local', 'test', 'staging'] as const) {
+      for (const client of ['ios', 'android', 'harmony'] as const) {
+        const { ref } = await demo.resolve('synthetic_app', environment, client, 'sdk_token');
+        expect(ref).toBe(taobaoSdkAppRef({ appKey: DEMO_TAOBAO_SDK_APP_KEY }));
+        expect(parseTaobaoSdkAppRef(ref)).toEqual({ appKey: DEMO_TAOBAO_SDK_APP_KEY });
+        expect(demo.sdkAppKey?.(ref)).toBe(DEMO_TAOBAO_SDK_APP_KEY);
+        await expect(
+          demo.resolve('synthetic_app', environment, client, 'web_code'),
+        ).resolves.toEqual({ ref: `demo/${environment}/taobao/${client}/web_code` });
+      }
+    }
+    for (const method of ['sdk_token', 'web_code'] as const) {
+      await expect(demo.resolve('synthetic_app', 'prod', 'ios', method)).rejects.toThrow(Error);
+    }
+  });
+
+  it('[AC-B1-04zzzzr-UNIT#3] 解析函数只认 sdk_token 引用：取回记下的 appKey，其余一律 null', async () => {
+    const apps = createTaobaoUnionAuthApps(APP);
+    const { ref } = await apps.resolve('synthetic_app', 'staging', 'ios', 'sdk_token');
+    expect(apps.sdkAppKey?.(ref)).toBe(APP.appKey);
+    // Read from the reference, never from the instance's current configuration.
+    const other = createTaobaoUnionAuthApps({ ...APP, appKey: 'synthetic-other-key' });
+    expect(other.sdkAppKey?.(ref)).toBe(APP.appKey);
+    for (const bad of [
+      taobaoUserOAuthRef(APP),
+      'demo/test/taobao/ios/web_code',
+      'taobao-sdk-app/v1/synthetic-malformed-reference',
+      '',
+    ]) {
+      expect(sdkAppKeyOf(bad)).toBeNull();
+    }
   });
 });

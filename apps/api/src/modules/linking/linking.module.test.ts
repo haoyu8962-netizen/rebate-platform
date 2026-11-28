@@ -20,7 +20,11 @@ import type { UnionBindPublisher } from './application/union-binding-exchanger.t
 import { withBindingUnionAccount } from './application/union-binding-exchanger.ts';
 import { createUnionAuthUrl } from './application/union-auth-url.ts';
 import { taobaoAuthUrlPlan } from './application/union-auth-state.ts';
-import { parseTaobaoSdkAppRef } from './infra/auth-apps.ts';
+import {
+  DEMO_TAOBAO_SDK_APP_KEY,
+  parseTaobaoSdkAppRef,
+  taobaoSdkAppRef,
+} from './infra/auth-apps.ts';
 import { authAppsFor, taobaoBindingExchanger } from './linking.module.ts';
 
 const APP_ID = 'unit-app';
@@ -173,4 +177,28 @@ it('[AC-B1-04zzzzq-UNIT#13] 应用标识、邀请码或其账号任缺一项：�
     expect(taobaoBindingExchanger(livePorts(bind), appConfig).filingReady(ACCOUNT)).toBe(false);
   }
   expect(bind).not.toHaveBeenCalled();
+});
+
+it('[AC-B1-04zzzzr-UNIT#9] 模块接线：staging 的 auth-url 带 sdk_app_key = state 记下的 sdk_token 引用里的 appKey', async () => {
+  const { envelope, inserted, authApps } = await authUrl(liveConfig(), ['sdk_token']);
+  expect(authApps.sdkAppKey).toBeTypeOf('function');
+  expect(envelope).toMatchObject({ code: 0, data: { auth_methods: ['sdk_token'] } });
+  expect(inserted).toHaveLength(1);
+  const refs = JSON.parse(
+    inserted[0]!.find((value) => typeof value === 'string' && value.startsWith('{')) as string,
+  ) as Record<string, unknown>;
+  expect(parseTaobaoSdkAppRef(refs['sdk_token'])).toEqual({ appKey: APP_KEY });
+  expect(envelope.data).toHaveProperty('sdk_app_key', APP_KEY);
+});
+
+it('[AC-B1-04zzzzr-UNIT#9] 模块接线：外部给的端口没有解析函数时补上同一解析；local / test 默认演示解析器自带', async () => {
+  const bind = vi.fn<UnionBindPublisher>();
+  const provided = { resolve: async () => ({ ref: 'unit-ref' }) };
+  const live = authAppsFor(provided, liveConfig(), livePorts(bind));
+  const sdkRef = taobaoSdkAppRef({ appKey: 'unit-recorded-key' });
+  expect(live.sdkAppKey?.(sdkRef)).toBe('unit-recorded-key');
+  expect(live.sdkAppKey?.('unit-ref')).toBeNull();
+  const local = authAppsFor(undefined, liveConfig({ appEnv: 'test' }), undefined);
+  const { ref } = await local.resolve(APP_ID, 'test', 'ios', 'sdk_token');
+  expect(local.sdkAppKey?.(ref)).toBe(DEMO_TAOBAO_SDK_APP_KEY);
 });

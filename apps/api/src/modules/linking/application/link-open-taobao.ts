@@ -78,19 +78,23 @@ import {
 import { AuthConfigError, createUnionAuthReads, type AuthClient } from './union-auth-reads.ts';
 import {
   AUTH_STATE_TTL_MS,
-  authAppRefs,
   deviceClientOf,
   insertAuthSession,
   issuableTaobaoMethods,
   newAuthState,
   taobaoAuthUrl,
   taobaoAuthUrlPlan,
+  taobaoIssuedMethods,
+  type AuthAlertLogger,
 } from './union-auth-state.ts';
 import type { UnionAuthUrlOptions } from './union-auth-url.ts';
 
 /** B1-06f: composition boundary; authorization must not enter the shared requote core. */
 export type TaobaoLinkOpenOptions = WiredLinkOpenOptions &
-  Pick<UnionAuthUrlOptions, 'appEnv' | 'authApps'>;
+  Pick<UnionAuthUrlOptions, 'appEnv' | 'authApps'> & {
+    /** B1-04zzzzr: `error` takes the configuration alert of the 30101 / 30102 issuance. */
+    readonly logger: WiredLinkOpenOptions['logger'] & Partial<AuthAlertLogger>;
+  };
 
 type PidScene = Parameters<WiredLinkOpenOptions['pids']['getActivePid']>[0]['pidScene'];
 type Step = LinkOpenJump['primary'];
@@ -263,6 +267,11 @@ export interface TaobaoAuthIssueDeps {
   readonly clock: WiredLinkOpenOptions['clock'];
   readonly appEnv: TaobaoLinkOpenOptions['appEnv'];
   readonly authApps: TaobaoLinkOpenOptions['authApps'];
+  /**
+   * B1-04zzzzr: where the alert of an sdk_token reference naming no app key goes (error level);
+   * absent (a caller wiring none) → sdk_token is still dropped, without the log.
+   */
+  readonly logger?: Partial<AuthAlertLogger>;
 }
 
 /**
@@ -287,6 +296,8 @@ export async function issueTaobaoAuthState(
     readonly code: 30101 | 30102;
     readonly linkId: string | null;
     readonly accountId?: string;
+    /** B1-04zzzzr: the request's trace id, for the issuance's configuration alert. */
+    readonly traceId?: string;
   },
 ): Promise<Extract<LinkOpenAuthorization, { kind: 'refused' }>> {
   const { config, pids, clock, appEnv, authApps } = deps;
@@ -314,12 +325,22 @@ export async function issueTaobaoAuthState(
     throw error;
   }
   if (client === 'missing') return { kind: 'refused', code: 10001 };
-  // 补丁 2: under the real user OAuth only web_code is handed out; nothing left → auth_unavailable.
-  const methods = issuableTaobaoMethods(plan, await reads.configuredMethods(appId, client));
+  // The configured methods this plan can issue (sdk_token per configuration under the real user
+  // OAuth, B1-04zzzzq; never in production). B1-04zzzzr: sdk_token dropped (with an alert) when its
+  // reference names no app key; nothing left → auth_unavailable, no state.
+  const issuable = issuableTaobaoMethods(plan, await reads.configuredMethods(appId, client));
+  if (issuable.length === 0) {
+    return { kind: 'refused', code, data: { reason: 'auth_unavailable' } };
+  }
+  const { methods, refs, sdkAppKey } = await taobaoIssuedMethods(
+    authApps,
+    appEnv,
+    { appId, client, traceId: input.traceId, logger: deps.logger },
+    issuable,
+  );
   if (methods.length === 0) {
     return { kind: 'refused', code, data: { reason: 'auth_unavailable' } };
   }
-  const refs = await authAppRefs(authApps, appEnv, appId, client, methods);
   const now = clock.now();
   // A second reading of the injected clock, moved by the TTL (no `new Date` outside the clock).
   const expireAt = clock.now();
@@ -341,7 +362,13 @@ export async function issueTaobaoAuthState(
   return {
     kind: 'refused',
     code,
-    data: { auth_url: taobaoAuthUrl(plan, state), state, auth_methods: [...methods] },
+    data: {
+      auth_url: taobaoAuthUrl(plan, state),
+      state,
+      auth_methods: [...methods],
+      // B1-04zzzzr: only with sdk_token, from the reference this state recorded.
+      ...(sdkAppKey === null ? {} : { sdk_app_key: sdkAppKey }),
+    },
   };
 }
 
@@ -493,7 +520,7 @@ function createTaobaoConversion(
       authorized.set(owner, await unattributed());
       return { kind: 'allowed' };
     }
-    return issue(executor, caller, owner, subject, code, accountId);
+    return issue(executor, caller, owner, subject, code, accountId, input.traceId);
   }
 
   /** 30101 / 30102 with a one-time state bound to uid + device + the link this open serves. */
@@ -504,14 +531,16 @@ function createTaobaoConversion(
     userId: string,
     code: 30101 | 30102,
     accountId: string,
+    traceId: string,
   ): Promise<LinkOpenAuthorization> {
-    return issueTaobaoAuthState({ config, pids, clock, appEnv, authApps }, executor, {
+    return issueTaobaoAuthState({ config, pids, clock, appEnv, authApps, logger }, executor, {
       appId: owner.link.app_id,
       caller,
       userId,
       code,
       linkId: owner.link.link_id,
       accountId,
+      traceId,
     });
   }
 

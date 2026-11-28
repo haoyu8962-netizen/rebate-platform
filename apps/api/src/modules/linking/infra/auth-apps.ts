@@ -14,8 +14,17 @@ import type {
 export type UnionAuthApps = UnionAuthUrlOptions['authApps'];
 
 /**
+ * B1-04zzzzr: the fixed demo union app key the local / test sdk_token reference names. A demo
+ * value, not a real Taobao platform identifier.
+ */
+export const DEMO_TAOBAO_SDK_APP_KEY = 'demo-taobao-sdk-app-key';
+
+/**
  * Synthetic references per environment for non-production environments. In prod there is no
  * union application yet: resolution fails, so auth-url answers 50001 and issues no state.
+ * B1-04zzzzr: sdk_token's reference has the real taobao-sdk-app/v1 format over the fixed demo app
+ * key (DEMO_TAOBAO_SDK_APP_KEY), so a non-production sdk_token carries sdk_app_key as well;
+ * web_code's stays demo/<env>/taobao/<client>/web_code.
  * TODO(规划/11 §4.5): the real per-environment union application registry — blocked on 推广位 /
  * siteId 与联盟应用.
  */
@@ -31,8 +40,12 @@ export function createDemoUnionAuthApps(): UnionAuthApps {
       if (environment === 'prod') {
         return Promise.reject(new Error('linking: no union application configured for prod'));
       }
+      if (method === 'sdk_token') {
+        return Promise.resolve({ ref: taobaoSdkAppRef({ appKey: DEMO_TAOBAO_SDK_APP_KEY }) });
+      }
       return Promise.resolve({ ref: `demo/${environment}/taobao/${client}/${method}` });
     },
+    sdkAppKey: sdkAppKeyOf,
   };
 }
 
@@ -135,6 +148,13 @@ export function parseTaobaoSdkAppRef(ref: unknown): IssuedTaobaoSdkApp | null {
 }
 
 /**
+ * B1-04zzzzr (UnionAuthAppsPort.sdkAppKey): the app key an sdk_token reference names, or null.
+ */
+export function sdkAppKeyOf(ref: string): string | null {
+  return parseTaobaoSdkAppRef(ref)?.appKey ?? null;
+}
+
+/**
  * The staging / prod resolver: the user-level Taobao OAuth of this process (the Taobao app key,
  * TAOBAO_USER_OAUTH_REDIRECT_URI) for the auth address, and per issued method the reference above
  * (web_code: app key + redirect URI; sdk_token: app key only); an incomplete configuration resolves
@@ -149,6 +169,7 @@ export function createTaobaoUnionAuthApps(oauth: {
   const redirectUri = oauth.redirectUri === '' ? null : oauth.redirectUri;
   return {
     taobaoUserOAuth: { appKey, redirectUri },
+    sdkAppKey: sdkAppKeyOf,
     resolve(
       appId: string,
       environment: AppEnv,

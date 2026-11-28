@@ -19,7 +19,11 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { FixedClock } from '../../platform/index.ts';
 import type { UnionPidRow } from '../../union/index.ts';
-import { createDemoUnionAuthApps } from '../infra/auth-apps.ts';
+import {
+  DEMO_TAOBAO_SDK_APP_KEY,
+  createDemoUnionAuthApps,
+  parseTaobaoSdkAppRef,
+} from '../infra/auth-apps.ts';
 import { appSchemeOf, buildDefaultLinkJump, pathsOf } from './link-open-conversion.ts';
 import type { LinkOpenApps, LinkOpenEnvironment } from './link-open-wiring.ts';
 import { createUnionAuthUrl, type UnionAuthUrlOptions } from './union-auth-url.ts';
@@ -50,6 +54,10 @@ interface Scenario {
   readonly authorityUrl?: 'answers' | 'missing' | 'fails';
   /** D10-662: the union answers no schema_url (the scheme step is then derived). */
   readonly noSchemaUrl?: boolean;
+  /** B1-04zzzzr: union.taobao.auth_methods.<client>; absent → not configured (the default). */
+  readonly methods?: readonly string[];
+  readonly authApps?: UnionAuthUrlOptions['authApps'];
+  readonly logger?: UnionAuthUrlOptions['logger'];
 }
 
 const ATTR_CODE = 'a1b2c3d4';
@@ -130,8 +138,14 @@ function setup(scenario: Scenario) {
     clock,
     appEnv: 'test',
     callerContext: { current: async () => ({ appId: APP, userId: USER, deviceId: DEVICE }) },
-    config: { configValue: async () => null },
-    authApps: createDemoUnionAuthApps(),
+    config: {
+      configValue: async (_app: string, key: string) =>
+        scenario.methods !== undefined && key.startsWith('union.taobao.auth_methods.')
+          ? { value: [...scenario.methods], version: 1 }
+          : null,
+    },
+    authApps: scenario.authApps ?? createDemoUnionAuthApps(),
+    ...(scenario.logger === undefined ? {} : { logger: scenario.logger }),
     pids: { getActivePid },
     attrCodes: { attrCode: async () => ATTR_CODE },
     ...(scenario.authorityUrl === 'missing' ? {} : { registry }),
@@ -331,5 +345,119 @@ describe('createUnionAuthUrl pinduoduo filing link (B1-06zf)', () => {
     expect(result.envelope).toMatchObject({ code: 50301, data: { reason: 'maintenance' } });
     expect(pddAuthorityUrl).not.toHaveBeenCalled();
     expect(inserts).toEqual([]);
+  });
+});
+
+describe('createUnionAuthUrl sdk_app_key (B1-04zzzzr)', () => {
+  const taobao = {
+    client: 'ios',
+    accounts: [{ id: VALID_ACCOUNT, platform: 'taobao', auth_status: 'active' }],
+    pidAccount: VALID_ACCOUNT,
+  } as const;
+  const BROKEN = 'taobao-sdk-app/v1/unit-broken-reference';
+
+  /** The recorded auth_methods and auth_app_refs of the one insert. */
+  function recorded(inserts: readonly CompiledQuery[]) {
+    expect(inserts).toHaveLength(1);
+    const parameters = inserts[0]!.parameters;
+    const methods = parameters.find((value) => Array.isArray(value)) as string[];
+    const refs = JSON.parse(
+      parameters.find((value) => typeof value === 'string' && value.startsWith('{')) as string,
+    ) as Record<string, string>;
+    return { methods, refs };
+  }
+
+  /** The demo resolver with the sdk_token reference replaced. */
+  function brokenSdk(ref: string): UnionAuthUrlOptions['authApps'] {
+    const demo = createDemoUnionAuthApps();
+    return {
+      ...demo,
+      async resolve(...args) {
+        const issued = await demo.resolve(...args);
+        return args[3] === 'sdk_token' ? { ref } : issued;
+      },
+    };
+  }
+
+  it.each([[['sdk_token', 'web_code']], [['web_code', 'sdk_token']], [['sdk_token']]] as const)(
+    '[AC-B1-04zzzzr-UNIT#4] 配置 %j：data 带 sdk_app_key，等于 state 记下的 sdk_token 引用里的 appKey',
+    async (methods) => {
+      const error = vi.fn();
+      const { auth, inserts } = setup({ ...taobao, methods, logger: { warn: vi.fn(), error } });
+      const result = await auth.get({ platform: 'taobao', reportedClient: 'ios', traceId: TRACE });
+      expect(result.envelope).toMatchObject({ code: 0, data: { auth_methods: methods } });
+      const data = result.envelope.data as Record<string, unknown>;
+      const { methods: stored, refs } = recorded(inserts);
+      expect(stored).toEqual(methods);
+      expect(parseTaobaoSdkAppRef(refs['sdk_token'])).toEqual({ appKey: DEMO_TAOBAO_SDK_APP_KEY });
+      expect(data['sdk_app_key']).toBe(DEMO_TAOBAO_SDK_APP_KEY);
+      expect(error).not.toHaveBeenCalled();
+    },
+  );
+
+  it('[AC-B1-04zzzzr-UNIT#4] 只配 web_code、拼多多：data 没有 sdk_app_key 这个键', async () => {
+    const web = setup({ ...taobao, methods: ['web_code'] });
+    const result = await web.auth.get({
+      platform: 'taobao',
+      reportedClient: 'ios',
+      traceId: TRACE,
+    });
+    expect(result.envelope).toMatchObject({ code: 0, data: { auth_methods: ['web_code'] } });
+    expect(result.envelope.data).not.toHaveProperty('sdk_app_key');
+
+    const pdd = setup({
+      client: 'ios',
+      accounts: [{ id: VALID_ACCOUNT, platform: 'pdd', auth_status: 'active' }],
+      pidAccount: VALID_ACCOUNT,
+      methods: ['sdk_token', 'web_code'],
+    });
+    const jump = await pdd.auth.get({ platform: 'pdd', reportedClient: 'ios', traceId: TRACE });
+    expect(jump.envelope).toMatchObject({ code: 0 });
+    expect(jump.envelope.data).not.toHaveProperty('sdk_app_key');
+    expect(jump.envelope.data).not.toHaveProperty('auth_methods');
+  });
+
+  it.each([BROKEN, ''])(
+    '[AC-B1-04zzzzr-UNIT#5] sdk_token 引用 %j 取不出 appKey：只签 web_code、不带 sdk_app_key、一条 error 告警',
+    async (ref) => {
+      const error = vi.fn();
+      const { auth, inserts } = setup({
+        ...taobao,
+        methods: ['sdk_token', 'web_code'],
+        authApps: brokenSdk(ref),
+        logger: { warn: vi.fn(), error },
+      });
+      const result = await auth.get({ platform: 'taobao', reportedClient: 'ios', traceId: TRACE });
+      expect(result.envelope).toMatchObject({ code: 0, data: { auth_methods: ['web_code'] } });
+      expect(result.envelope.data).not.toHaveProperty('sdk_app_key');
+      expect(recorded(inserts)).toEqual({
+        methods: ['web_code'],
+        refs: { web_code: 'demo/test/taobao/ios/web_code' },
+      });
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0]?.[0]).toEqual({
+        event: 'linking.auth.sdk_app_key_unavailable',
+        alert: 'linking.auth.sdk_app_key_unavailable',
+        app_id: APP,
+        trace_id: TRACE,
+        client: 'ios',
+      });
+      expect(JSON.stringify(error.mock.calls)).not.toContain(BROKEN);
+    },
+  );
+
+  it('[AC-B1-04zzzzr-UNIT#5] 只配 sdk_token 且取不出 appKey：30101 auth_unavailable、不签 state、照样告警', async () => {
+    const error = vi.fn();
+    const { auth, inserts } = setup({
+      ...taobao,
+      methods: ['sdk_token'],
+      authApps: brokenSdk(BROKEN),
+      logger: { warn: vi.fn(), error },
+    });
+    const result = await auth.get({ platform: 'taobao', reportedClient: 'ios', traceId: TRACE });
+    expect(result.envelope).toMatchObject({ code: 30101, data: { reason: 'auth_unavailable' } });
+    expect(result.envelope.data).toEqual({ reason: 'auth_unavailable' });
+    expect(inserts).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 });

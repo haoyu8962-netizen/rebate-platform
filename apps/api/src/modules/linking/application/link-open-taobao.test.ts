@@ -1,5 +1,26 @@
-import { describe, expect, it } from 'vitest';
-import { taobaoCacheTag, taobaoTaoke, type TaobaoAuthorized } from './link-open-taobao.ts';
+import type { DB } from '@couli/db';
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  type CompiledQuery,
+} from 'kysely';
+import { describe, expect, it, vi } from 'vitest';
+import { FixedClock } from '../../platform/index.ts';
+import {
+  DEMO_TAOBAO_SDK_APP_KEY,
+  createDemoUnionAuthApps,
+  parseTaobaoSdkAppRef,
+} from '../infra/auth-apps.ts';
+import {
+  issueTaobaoAuthState,
+  taobaoCacheTag,
+  taobaoTaoke,
+  type TaobaoAuthIssueDeps,
+  type TaobaoAuthorized,
+} from './link-open-taobao.ts';
 
 // Synthetic union account ids (two accounts of one app) and slots.
 const ACCOUNT_X = '0199a3b4-5c6d-7000-8000-0000000000a1';
@@ -78,5 +99,146 @@ describe('Taobao cache tag (B1-06f)', () => {
     expect(taobaoCacheTag({ relationId: null, bindingAccountId: null, slot: SLOT_X }, false)).toBe(
       'unauthorized',
     );
+  });
+});
+
+// B1-04zzzzr: the open's 30101 / 30102 data and state, on an in-memory query stub (no database).
+describe('issueTaobaoAuthState sdk_app_key (B1-04zzzzr)', () => {
+  const APP = 'unit-app';
+  const USER = 'unit-user';
+  const DEVICE = 'unit-device';
+  const LINK = 'unit-link';
+  const TRACE = 'unit-trace';
+  const BROKEN = 'taobao-sdk-app/v1/unit-broken-reference';
+
+  async function issue(
+    methods: readonly string[],
+    options: {
+      readonly code?: 30101 | 30102;
+      readonly sdkRef?: string;
+      readonly logger?: TaobaoAuthIssueDeps['logger'];
+    } = {},
+  ) {
+    const driver = new DummyDriver();
+    const connection = await driver.acquireConnection();
+    const inserted: (readonly unknown[])[] = [];
+    connection.executeQuery = async <Row>(query: CompiledQuery) => {
+      const { sql, parameters } = query;
+      if (sql.startsWith('insert into "union_auth_sessions"')) {
+        inserted.push(parameters);
+        return { rows: [] };
+      }
+      if (sql.includes('from "devices"')) {
+        return { rows: [{ platform: 'ios', revoked_at: null }] as Row[] };
+      }
+      throw new Error('unit: unexpected query');
+    };
+    driver.acquireConnection = async () => connection;
+    const db = new Kysely<DB>({
+      dialect: {
+        createDriver: () => driver,
+        createAdapter: () => new PostgresAdapter(),
+        createIntrospector: (handle) => new PostgresIntrospector(handle),
+        createQueryCompiler: () => new PostgresQueryCompiler(),
+      },
+    });
+    const demo = createDemoUnionAuthApps();
+    const { sdkRef } = options;
+    const authApps: TaobaoAuthIssueDeps['authApps'] = {
+      ...demo,
+      async resolve(...args) {
+        const issued = await demo.resolve(...args);
+        return sdkRef !== undefined && args[3] === 'sdk_token' ? { ref: sdkRef } : issued;
+      },
+    };
+    try {
+      const refused = await issueTaobaoAuthState(
+        {
+          config: { configValue: async () => ({ value: [...methods], version: 1 }) },
+          pids: { getActivePid: async () => null },
+          clock: new FixedClock('2032-04-01T00:00:00.000Z'),
+          appEnv: 'test',
+          authApps,
+          ...(options.logger === undefined ? {} : { logger: options.logger }),
+        },
+        db,
+        {
+          appId: APP,
+          caller: { userId: USER, deviceId: DEVICE },
+          userId: USER,
+          code: options.code ?? 30101,
+          linkId: LINK,
+          traceId: TRACE,
+        },
+      );
+      const params = inserted[0] ?? [];
+      const stored = params.find((value) => Array.isArray(value));
+      const refsParam = params.find(
+        (value) => typeof value === 'string' && value.startsWith('{'),
+      ) as string | undefined;
+      const refs = refsParam === undefined ? undefined : (JSON.parse(refsParam) as object);
+      return { refused, inserted, stored, refs };
+    } finally {
+      await db.destroy();
+    }
+  }
+
+  it.each([30101, 30102] as const)(
+    '[AC-B1-04zzzzr-UNIT#7] open %i：含 sdk_token 时 data 带 state 记下的 sdk_token 引用里的 appKey',
+    async (code) => {
+      for (const methods of [
+        ['sdk_token', 'web_code'],
+        ['web_code', 'sdk_token'],
+      ]) {
+        const { refused, stored, refs } = await issue(methods, { code });
+        expect(refused).toMatchObject({ kind: 'refused', code, data: { auth_methods: methods } });
+        expect(stored).toEqual(methods);
+        const recorded = parseTaobaoSdkAppRef((refs as Record<string, unknown>)['sdk_token']);
+        expect(recorded).toEqual({ appKey: DEMO_TAOBAO_SDK_APP_KEY });
+        expect(refused.data).toHaveProperty('sdk_app_key', recorded?.appKey);
+      }
+      const web = await issue(['web_code'], { code });
+      expect(web.refused.data).toMatchObject({ auth_methods: ['web_code'] });
+      expect(web.refused.data).not.toHaveProperty('sdk_app_key');
+    },
+  );
+
+  it.each([BROKEN, ''])(
+    '[AC-B1-04zzzzr-UNIT#8] open 的 sdk_token 引用 %j 取不出 appKey：只签 web_code、一条带 trace_id 的告警，不抛错',
+    async (sdkRef) => {
+      const error = vi.fn();
+      const { refused, stored, refs } = await issue(['sdk_token', 'web_code'], {
+        sdkRef,
+        logger: { error },
+      });
+      expect(refused).toMatchObject({ kind: 'refused', code: 30101 });
+      expect(refused.data).toMatchObject({ auth_methods: ['web_code'], state: expect.any(String) });
+      expect(refused.data).not.toHaveProperty('sdk_app_key');
+      expect(stored).toEqual(['web_code']);
+      expect(refs).toEqual({ web_code: 'demo/test/taobao/ios/web_code' });
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0]?.[0]).toEqual({
+        event: 'linking.auth.sdk_app_key_unavailable',
+        alert: 'linking.auth.sdk_app_key_unavailable',
+        app_id: APP,
+        trace_id: TRACE,
+        client: 'ios',
+      });
+      expect(JSON.stringify(error.mock.calls)).not.toContain(BROKEN);
+    },
+  );
+
+  it('[AC-B1-04zzzzr-UNIT#8] open 只配 sdk_token 且取不出 appKey：auth_unavailable、不签 state；没接日志也不抛错', async () => {
+    const error = vi.fn();
+    const only = await issue(['sdk_token'], { sdkRef: BROKEN, logger: { error } });
+    expect(only.refused).toEqual({
+      kind: 'refused',
+      code: 30101,
+      data: { reason: 'auth_unavailable' },
+    });
+    expect(only.inserted).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
+    const silent = await issue(['sdk_token', 'web_code'], { sdkRef: '' });
+    expect(silent.refused.data).toMatchObject({ auth_methods: ['web_code'] });
   });
 });

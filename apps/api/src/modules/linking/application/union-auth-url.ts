@@ -48,13 +48,14 @@ import { createLinkingPidReader } from '../infra/pid-reader.ts';
 import { AuthConfigError, createUnionAuthReads, type AuthClient } from './union-auth-reads.ts';
 import {
   AUTH_STATE_TTL_MS,
-  authAppRefs,
   deviceClientOf,
   insertAuthSession,
   issuableTaobaoMethods,
   newAuthState,
   taobaoAuthUrl,
   taobaoAuthUrlPlan,
+  taobaoIssuedMethods,
+  type TaobaoIssuedMethods,
   type UnionAuthAppsPort,
 } from './union-auth-state.ts';
 
@@ -86,8 +87,11 @@ export interface UnionAuthUrlOptions {
    * LINK_OPEN_PORTS) → the bridge's apps.json outside prod; prod fails closed.
    */
   readonly jumpEnvironment?: LinkOpenEnvironment;
-  /** Risk log of a declared X-Platform that disagrees with the device record (optional). */
-  readonly logger?: Pick<RootLogger, 'warn'>;
+  /**
+   * Risk log of a declared X-Platform that disagrees with the device record (optional).
+   * B1-04zzzzr: `error` takes the configuration alert of an sdk_token reference naming no app key.
+   */
+  readonly logger?: Pick<RootLogger, 'warn'> & Partial<Pick<RootLogger, 'error'>>;
   /**
    * B1-06zf: the governed union adapters the Pinduoduo filing link is generated through. Absent →
    * every Pinduoduo auth-url answers 50303 (no placeholder address, no state).
@@ -266,20 +270,33 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
       });
     }
 
-    // 补丁 2: under the real user OAuth only web_code is handed out (issuableTaobaoMethods); a
-    // configuration left with no method answers auth_unavailable without a state.
-    const methods =
-      platform === 'taobao'
-        ? issuableTaobaoMethods(
-            taobaoPlan ?? { kind: 'synthetic' },
-            await reads.configuredMethods(appId, client),
-          )
-        : null;
-    if (methods !== null && methods.length === 0) {
-      return fail(status === 'invalid' ? 30102 : 30101, input.traceId, {
-        reason: 'auth_unavailable',
-      });
+    // The configured methods this plan can issue (issuableTaobaoMethods): under the real user
+    // OAuth sdk_token is issued per configuration as web_code is (B1-04zzzzq); production never
+    // issues it (configuredMethods filters it out there). B1-04zzzzr: each method's reference, and
+    // sdk_token dropped (with an alert) when its reference names no app key. A configuration left
+    // with no method answers auth_unavailable without a state.
+    let taobao: TaobaoIssuedMethods | null = null;
+    if (platform === 'taobao') {
+      const issuable = issuableTaobaoMethods(
+        taobaoPlan ?? { kind: 'synthetic' },
+        await reads.configuredMethods(appId, client),
+      );
+      taobao =
+        issuable.length === 0
+          ? null
+          : await taobaoIssuedMethods(
+              authApps,
+              appEnv,
+              { appId, client, traceId: input.traceId, logger },
+              issuable,
+            );
+      if (taobao === null || taobao.methods.length === 0) {
+        return fail(status === 'invalid' ? 30102 : 30101, input.traceId, {
+          reason: 'auth_unavailable',
+        });
+      }
     }
+    const methods = taobao?.methods ?? null;
     let pddLink: PddAuthorityLink | null = null;
     if (platform === 'pdd') {
       // The identity the conversion and the filing query use (no state exists yet).
@@ -337,8 +354,7 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
             expireAt,
           )
         : null;
-    const refs =
-      methods === null ? null : await authAppRefs(authApps, appEnv, appId, client, methods);
+    const refs = taobao?.refs ?? null;
 
     await insertAuthSession(db, {
       state,
@@ -354,10 +370,18 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
       refs,
     });
 
+    // B1-04zzzzr: sdk_app_key only with sdk_token, from the reference this state recorded.
     const data =
       methods === null
         ? { auth_url: authUrl, state, auth_jump: authJump }
-        : { auth_url: authUrl, state, auth_methods: [...methods] };
+        : {
+            auth_url: authUrl,
+            state,
+            auth_methods: [...methods],
+            ...(taobao === null || taobao.sdkAppKey === null
+              ? {}
+              : { sdk_app_key: taobao.sdkAppKey }),
+          };
     return {
       status: 200,
       envelope: { code: 0, msg: MESSAGES[0]!, data, trace_id: input.traceId },

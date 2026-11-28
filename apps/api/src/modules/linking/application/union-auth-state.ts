@@ -38,6 +38,15 @@ export interface UnionAuthAppsPort {
     client: AuthClient,
     method: UnionAuthMethod,
   ): Promise<{ readonly ref: string }>;
+  /**
+   * B1-04zzzzr (D10-3797 ①; BR-ID-17 细则「授权方式」): the union app key (a public identifier) an
+   * sdk_token reference this port resolved names, or null when the reference names none (another
+   * format, damaged). The response's sdk_app_key is read from the reference recorded in the state
+   * through this, never from the instance's current configuration nor from the client. Absent
+   * (hand-built ports of earlier rule tests): the reference is recorded as before and no
+   * sdk_app_key is handed out.
+   */
+  readonly sdkAppKey?: (ref: string) => string | null;
 }
 
 /**
@@ -177,13 +186,106 @@ export async function authAppRefs(
 ): Promise<Record<string, string>> {
   const refs: Record<string, string> = {};
   for (const method of methods) {
-    const { ref } = await authApps.resolve(appId, appEnv, client, method);
-    if (typeof ref !== 'string' || ref.trim() === '') {
-      throw new AuthConfigError('linking: no application reference for an auth method');
-    }
-    refs[method] = ref;
+    refs[method] = await requiredRef(authApps, appEnv, appId, client, method);
   }
   return refs;
+}
+
+async function requiredRef(
+  authApps: UnionAuthAppsPort,
+  appEnv: AppEnv,
+  appId: string,
+  client: AuthClient,
+  method: UnionAuthMethod,
+): Promise<string> {
+  const { ref } = await authApps.resolve(appId, appEnv, client, method);
+  if (typeof ref !== 'string' || ref.trim() === '') {
+    throw new AuthConfigError('linking: no application reference for an auth method');
+  }
+  return ref;
+}
+
+/** The error-level log a configuration alert goes to (pino's error, flat fields). */
+export interface AuthAlertLogger {
+  error(fields: Readonly<Record<string, unknown>>, message: string): void;
+}
+
+/** B1-04zzzzr: the alert (and event) of an sdk_token reference that names no app key. */
+export const SDK_APP_KEY_UNAVAILABLE = 'linking.auth.sdk_app_key_unavailable';
+
+/** What a Taobao state is issued with: the methods kept, their references, the sdk app key. */
+export interface TaobaoIssuedMethods {
+  readonly methods: readonly UnionAuthMethod[];
+  readonly refs: Readonly<Record<string, string>>;
+  /** The app key of refs.sdk_token (present only while sdk_token is issued); null otherwise. */
+  readonly sdkAppKey: string | null;
+}
+
+function isAppKey(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value === value.trim();
+}
+
+/**
+ * B1-04zzzzr (D10-3797 ① / D10-3807; BR-ID-17 细则「授权方式」): each issuable method's application
+ * reference, plus the app key the sdk_token reference names (sdk_app_key comes from exactly the
+ * reference recorded in this state). An sdk_token reference that is empty or names no app key
+ * (port's sdkAppKey → null) does not stop the authorization: sdk_token is dropped from both the
+ * response and the state, the other methods are issued as usual, and one error-level alert is
+ * logged (event = alert, app_id, trace_id, the client; never the reference itself). Nothing left
+ * → the caller answers auth_unavailable and issues no state. Other methods keep the strict rule
+ * (an empty reference is a configuration fault, AuthConfigError).
+ */
+export async function taobaoIssuedMethods(
+  authApps: UnionAuthAppsPort,
+  appEnv: AppEnv,
+  scope: {
+    readonly appId: string;
+    readonly client: AuthClient;
+    readonly traceId: string | undefined;
+    readonly logger: Partial<AuthAlertLogger> | undefined;
+  },
+  methods: readonly UnionAuthMethod[],
+): Promise<TaobaoIssuedMethods> {
+  const { appId, client } = scope;
+  const kept: UnionAuthMethod[] = [];
+  const refs: Record<string, string> = {};
+  let sdkAppKey: string | null = null;
+  let dropped = false;
+  for (const method of methods) {
+    if (method !== 'sdk_token') {
+      refs[method] = await requiredRef(authApps, appEnv, appId, client, method);
+      kept.push(method);
+      continue;
+    }
+    const { ref } = await authApps.resolve(appId, appEnv, client, method);
+    if (typeof ref !== 'string' || ref.trim() === '') {
+      dropped = true;
+      continue;
+    }
+    if (authApps.sdkAppKey !== undefined) {
+      const appKey = authApps.sdkAppKey(ref);
+      if (!isAppKey(appKey)) {
+        dropped = true;
+        continue;
+      }
+      sdkAppKey = appKey;
+    }
+    refs[method] = ref;
+    kept.push(method);
+  }
+  if (dropped) {
+    scope.logger?.error?.(
+      {
+        event: SDK_APP_KEY_UNAVAILABLE,
+        alert: SDK_APP_KEY_UNAVAILABLE,
+        app_id: appId,
+        trace_id: scope.traceId,
+        client,
+      },
+      'linking: the sdk_token application reference names no app key; sdk_token not issued',
+    );
+  }
+  return { methods: kept, refs, sdkAppKey };
 }
 
 export interface AuthSessionValues {

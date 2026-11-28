@@ -125,6 +125,23 @@ interface Warn {
   warn(fields: Readonly<Record<string, unknown>>, message: string): void;
 }
 
+/**
+ * The share's Taobao 30101 data from GET auth-url's: auth_url, state, auth_methods, and
+ * B1-04zzzzr's sdk_app_key exactly when auth-url handed one out (it comes with sdk_token, read
+ * from the reference the state recorded); nothing else of that answer.
+ */
+export function taobaoAuthRefusalData(
+  data: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const { auth_url: authUrl, state, auth_methods: methods, sdk_app_key: sdkAppKey } = data;
+  return {
+    auth_url: authUrl,
+    state,
+    auth_methods: methods,
+    ...(typeof sdkAppKey === 'string' ? { sdk_app_key: sdkAppKey } : {}),
+  };
+}
+
 export interface SharesOptions {
   readonly db: Kysely<DB>;
   readonly clock: Clock;
@@ -652,7 +669,7 @@ class ComposedShares extends SharesService {
   }
 
   /**
-   * 30101 (Taobao: auth_url, state, auth_methods) or 30111 (Pinduoduo: auth_jump) from the
+   * 30101 (Taobao: auth_url, state, auth_methods, plus sdk_app_key with sdk_token) or 30111 (Pinduoduo: auth_jump) from the
    * auth-url service's one-time state (uid + device record, link_id empty, 10 minutes). Its own
    * refusals pass through (10001, 30153, 50301 maintenance); Taobao's site authorization being
    * unavailable is 30101 data.reason=auth_unavailable.
@@ -667,8 +684,7 @@ class ComposedShares extends SharesService {
     const answer = issued.envelope as { code: number; data?: Record<string, unknown> };
     const data = answer.data ?? {};
     if (answer.code === 0 && platform === 'taobao') {
-      const { auth_url: authUrl, state, auth_methods: methods } = data;
-      return refused(30101, { auth_url: authUrl, state, auth_methods: methods });
+      return refused(30101, taobaoAuthRefusalData(data));
     }
     if (answer.code === 0) return refused(30111, { auth_jump: data['auth_jump'] });
     const unavailable = data['reason'] === 'auth_unavailable';
