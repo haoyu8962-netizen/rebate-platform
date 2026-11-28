@@ -144,3 +144,56 @@ it('[AC-CT-18d-UNIT#4] 桥报错时不出结果提示，按钮仍可再点', asy
   await userEvent.click(button);
   expect(bridge.calls).toHaveLength(2);
 });
+
+it('[AC-CT-18d-UNIT#11] 计数与逐张明细矛盾时以 items 为准判失败：只提示一次保存失败，绝不报成功', async () => {
+  const timeout: Item = { index: 0, status: 'failed', reason: 'timeout' };
+  const contradictory: [string, unknown][] = [
+    // 评审 r1 的例子：计数说成功 1 张，明细是 0 张成功。
+    [
+      'succeeded 与 saved 项数不符',
+      { total: 1, succeeded: 1, failed: 1, cancelled: 0, items: [timeout] },
+    ],
+    [
+      'total 与 items 长度不符',
+      { ...summary([{ index: 0, status: 'saved' }]), total: 2, succeeded: 2 },
+    ],
+    [
+      'failed 计数不符',
+      {
+        ...summary([
+          { index: 0, status: 'saved' },
+          { ...timeout, index: 1 },
+        ]),
+        failed: 0,
+      },
+    ],
+    [
+      'cancelled 计数不符',
+      {
+        ...summary([
+          { index: 0, status: 'saved' },
+          { index: 1, status: 'cancelled' },
+        ]),
+        cancelled: 0,
+      },
+    ],
+    [
+      'index 重复',
+      summary([
+        { index: 0, status: 'saved' },
+        { index: 0, status: 'saved' },
+      ]),
+    ],
+    [
+      'saved 项带 reason',
+      summary([{ index: 0, status: 'saved', reason: 'timeout' } as unknown as Item]),
+    ],
+  ];
+  for (const [name, result] of contradictory) {
+    expect(saveResultNotice(result as Parameters<typeof saveResultNotice>[0]), name).toBe(
+      t('share.save_images.failed'),
+    );
+  }
+  const calls = await saveOnce(() => Promise.resolve(contradictory[0]![1]));
+  expect(calls).toEqual([[t('share.save_images.failed')]]);
+});

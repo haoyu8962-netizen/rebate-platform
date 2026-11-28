@@ -1,4 +1,5 @@
-// Runs the selected cases and publishes window.__RESULT__ (规划/03 §5.5). Bridge calls go only
+// Runs the selected cases and publishes window.__RESULT__ (规划/03 §5.5), with the run context
+// (declared host, pending-call markers) in window.__RESULT_CONTEXT__. Bridge calls go only
 // through the untyped conformance `invoke`; events through the conformance `onRaw()`, which keeps
 // native data unfiltered so contract violations stay visible. Method results are never stored:
 // a success is recorded as `{ ok: true }` and a failure as its code.
@@ -14,14 +15,18 @@ import {
   isPlatform,
   needsGesture,
   paramsForCase,
+  pendingCallForCase,
   selectCases,
 } from './cases.ts';
 import type {
   CaseOutcome,
   ConformanceCase,
+  ConformanceContext,
+  ConformanceHost,
   ConformancePlatform,
   ConformanceResult,
   FrameReport,
+  PendingCall,
 } from './model.ts';
 import {
   completeAutoRuns,
@@ -30,7 +35,7 @@ import {
   recordOutcome,
   replaceCases,
 } from './result.ts';
-import { resultCheck } from './settlement.ts';
+import { declaredHost, resultCheck } from './settlement.ts';
 
 export const FRAME_MESSAGE_TYPE: FrameReport['type'] = 'couli.bridge-conformance/frame';
 /** Without a report from the subframe within this time, the subframe call did not succeed. */
@@ -45,6 +50,7 @@ const FRAME_SILENT: CaseOutcome = { ok: false, code: 90003 };
 export const CASE_WATCHDOG_MS = 15_000;
 const CASE_SILENT: CaseOutcome = { ok: false, code: 90003 };
 const NATIVE_ERROR = 90500;
+const CONTEXT_SCHEMA: ConformanceContext['schema'] = 'couli.bridge-conformance-context/1';
 
 function isBridgeErrorCode(code: unknown): code is number {
   return (bridge.bridgeErrorCodes as readonly unknown[]).includes(code);
@@ -103,11 +109,18 @@ function publish(result: ConformanceResult): void {
   (window as unknown as { __RESULT__?: ConformanceResult }).__RESULT__ = result;
 }
 
+function publishContext(context: ConformanceContext): void {
+  (window as unknown as { __RESULT_CONTEXT__?: ConformanceContext }).__RESULT_CONTEXT__ = context;
+}
+
 /** Page state for one load of the conformance entry; React reads it as an external store. */
 export class ConformanceController {
   /** Same-origin URL of the subframe probe, or null when that case is not selected. */
   readonly frameSrc: string | null;
+  /** Trusted host declared by `?host=`; the same rows run unchanged in either host. */
+  readonly host: ConformanceHost;
   private result: ConformanceResult;
+  private context: ConformanceContext;
   /** Selected rows before the platform filter (platform-limited rows wait for app.getEnv). */
   private readonly selected: ConformanceCase[];
   private readonly explicit: boolean;
@@ -129,7 +142,10 @@ export class ConformanceController {
       : null;
     // Until the platform is known only unrestricted rows exist (and none has run yet).
     this.result = createResult(casesForPlatform(cases, null), isInApp(), unknown_cases);
+    this.host = declaredHost(search);
+    this.context = { schema: CONTEXT_SCHEMA, host: this.host, pending_calls: [] };
     publish(this.result);
+    publishContext(this.context);
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -213,6 +229,12 @@ export class ConformanceController {
     for (const listener of this.listeners) listener();
   }
 
+  private updateContext(change: (context: ConformanceContext) => ConformanceContext): void {
+    if (this.disposed) return;
+    this.context = change(this.context);
+    publishContext(this.context);
+  }
+
   private finishOne(): void {
     this.remaining -= 1;
     if (this.remaining === 0) this.update(completeAutoRuns);
@@ -228,6 +250,8 @@ export class ConformanceController {
     if (this.disposed) return;
     const since = performance.now();
     const settle = this.settleOnce(row.id, since);
+    const pending = pendingCallForCase(row);
+    if (pending !== null) this.openPending(row.id, pending.method, pending.params);
     const call = probe(row.method, paramsForCase(row), resultCheck(row.id));
     const outcome = guarded ? await this.watch(call, row.method) : await call;
     settle(outcome);
@@ -245,6 +269,32 @@ export class ConformanceController {
       settled = true;
       this.update((result) => recordOutcome(result, id, outcome, elapsed(since)));
     };
+  }
+
+  /**
+   * RA-03 destroy flow: sends the call and leaves it open, then publishes the "sent, not settled"
+   * marker before the row's own call goes out (the SDK posts the request before invoke returns).
+   * The marker turns 'settled' only if a reply really arrives while the page is alive; after the
+   * page is closed nothing is written, and the cancel is checked by native tooling, not here.
+   */
+  private openPending(caseId: string, method: string, params: unknown): void {
+    const reply = probe(method, params);
+    const index = this.context.pending_calls.length;
+    this.updateContext((context) => ({
+      ...context,
+      pending_calls: [
+        ...context.pending_calls,
+        { case_id: caseId, method, state: 'sent', outcome: null },
+      ],
+    }));
+    void reply.then((outcome) =>
+      this.updateContext((context) => ({
+        ...context,
+        pending_calls: context.pending_calls.map((call, position): PendingCall =>
+          position === index ? { ...call, state: 'settled', outcome: { ...outcome } } : call,
+        ),
+      })),
+    );
   }
 
   /** First of the reply and the watchdog wins; a reply after the watchdog is ignored. */

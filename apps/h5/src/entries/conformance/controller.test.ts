@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ConformanceController } from './controller.ts';
-import type { CaseResult } from './model.ts';
+import type { CaseResult, ConformanceContext, ConformanceResult } from './model.ts';
 
 // 单元测试：原生桥是内存假实现。conformance 的 invoke 按 native.answer 应答；app.getEnv 先返回平台。
 type Answer = (method: string, params: unknown) => PromiseLike<unknown>;
@@ -33,6 +33,7 @@ afterEach(() => {
   native.calls.length = 0;
   vi.useRealTimers();
   Reflect.deleteProperty(window, '__RESULT__');
+  Reflect.deleteProperty(window, '__RESULT_CONTEXT__');
 });
 
 const deniedSummary = {
@@ -86,8 +87,8 @@ function rejectedTwice(code: number, then: unknown): PromiseLike<unknown> {
  * 启动只选 id 这一行的控制器；每次该行被写入新结果（行对象换了且已有结果）都记一笔，不去重——
  * 同一毫秒写入两次相同结果也会记成两笔。
  */
-function start(id: string) {
-  const controller = new ConformanceController(`?cases=${encodeURIComponent(id)}`, '/');
+function start(id: string, query = '') {
+  const controller = new ConformanceController(`?cases=${encodeURIComponent(id)}${query}`, '/');
   const records: CaseResult[] = [];
   let last: CaseResult | undefined;
   const row = () => controller.getSnapshot().cases.find((candidate) => candidate.id === id);
@@ -179,4 +180,123 @@ it('[AC-CT-18d-UNIT#10] 同一行点两次是两次调用，各自只记一次',
   expect(native.calls.filter((call) => call.method === 'media.saveImage')).toHaveLength(2);
   expect(run.records).toHaveLength(2);
   expect(run.row()).toMatchObject({ outcome: { ok: true }, pass: true });
+});
+
+function publishedContext(): ConformanceContext | undefined {
+  return (window as unknown as { __RESULT_CONTEXT__?: ConformanceContext }).__RESULT_CONTEXT__;
+}
+
+const CANCELLED_ID = 'media.saveImage/negative/photos_cancelled';
+
+it('[AC-CT-18d-UNIT#12] 相册授权弹窗点取消：90004 恰好结算一次判通过；码 0 的应答（含全取消摘要）不算通过', async () => {
+  native.answer = () => Promise.reject({ code: 90004 });
+  const cancelled = start(CANCELLED_ID);
+  await vi.waitFor(() => expect(cancelled.controller.getSnapshot().status).toBe('done'));
+  await settle();
+  expect(native.calls.filter((call) => call.method === 'media.saveImage')).toHaveLength(1);
+  expect(cancelled.records).toHaveLength(1);
+  expect(cancelled.row()).toMatchObject({ outcome: { ok: false, code: 90004 }, pass: true });
+
+  const allCancelled = {
+    total: 1,
+    succeeded: 0,
+    failed: 0,
+    cancelled: 1,
+    items: [{ index: 0, status: 'cancelled' }],
+  };
+  for (const data of [savedSummary, allCancelled]) {
+    native.calls.length = 0;
+    native.answer = () => Promise.resolve(data);
+    const run = start(CANCELLED_ID);
+    await vi.waitFor(() => expect(run.controller.getSnapshot().status).toBe('done'));
+    await settle();
+    expect(run.records).toHaveLength(1);
+    expect(run.row()?.pass, '取消后不报成功').toBe(false);
+  }
+});
+
+it('[AC-CT-18d-UNIT#13] ?host= 声明的可信宿主写进 __RESULT_CONTEXT__，同一用例在两种宿主下同样运行，未声明记 unknown', async () => {
+  const id = 'media.saveImage/negative/photos_denied';
+  const hosts: [string, ConformanceContext['host']][] = [
+    ['&host=standalone', 'standalone'],
+    ['&host=overlay', 'overlay'],
+    ['', 'unknown'],
+    ['&host=browser', 'unknown'],
+  ];
+  for (const [query, host] of hosts) {
+    native.calls.length = 0;
+    native.answer = () => Promise.resolve(deniedSummary);
+    const run = start(id, query);
+    expect(run.controller.host).toBe(host);
+    await vi.waitFor(() => expect(run.controller.getSnapshot().status).toBe('done'));
+    await settle();
+    expect(publishedContext()).toEqual({
+      schema: 'couli.bridge-conformance-context/1',
+      host,
+      pending_calls: [],
+    });
+    expect(native.calls.map((call) => call.method)).toEqual(['bootstrap', 'media.saveImage']);
+    expect(run.records).toHaveLength(1);
+    expect(run.row()).toMatchObject({ outcome: { ok: true }, pass: true });
+    const result = (window as unknown as { __RESULT__: ConformanceResult }).__RESULT__;
+    expect(Object.keys(result), '__RESULT__ 的字段不变').not.toContain('host');
+  }
+});
+
+const CLOSE_ID = 'nav.close/negative/close_while_pending';
+
+it('[AC-CT-18d-UNIT#14] 调用未结束时关闭页面：先发出保存并记「已发出、未结算」，再发 nav.close；页面销毁后迟到应答不改标记', async () => {
+  const reply = { deliver: (): void => undefined };
+  let atClose: ConformanceContext | undefined;
+  native.answer = (method) => {
+    if (method === 'media.saveImage') {
+      return new Promise((resolve) => {
+        reply.deliver = () => resolve(savedSummary);
+      });
+    }
+    atClose = structuredClone(publishedContext());
+    return Promise.resolve({});
+  };
+  const run = start(CLOSE_ID, '&host=overlay');
+  await vi.waitFor(() => expect(run.controller.getSnapshot().status).toBe('done'));
+  expect(native.calls.map((call) => call.method)).toEqual([
+    'bootstrap',
+    'media.saveImage',
+    'nav.close',
+  ]);
+  const marker = { case_id: CLOSE_ID, method: 'media.saveImage', state: 'sent', outcome: null };
+  expect(atClose, 'nav.close 发出时标记已在').toEqual({
+    schema: 'couli.bridge-conformance-context/1',
+    host: 'overlay',
+    pending_calls: [marker],
+  });
+  expect(run.records).toHaveLength(1);
+  expect(run.row()).toMatchObject({ outcome: { ok: true }, pass: true });
+  for (const stop of stops.splice(0)) stop();
+  reply.deliver();
+  await settle();
+  expect(publishedContext()?.pending_calls, '销毁后不伪造结算').toEqual([marker]);
+});
+
+it('[AC-CT-18d-UNIT#15] 关闭未生效、页面仍在时，挂起的调用如实应答一次才把标记改为已结算', async () => {
+  const reply = { deliver: (): void => undefined };
+  native.answer = (method) =>
+    method === 'media.saveImage'
+      ? new Promise((_resolve, reject) => {
+          reply.deliver = () => reject({ code: 90004 });
+        })
+      : Promise.resolve({});
+  const run = start(CLOSE_ID);
+  await vi.waitFor(() => expect(run.controller.getSnapshot().status).toBe('done'));
+  expect(publishedContext()?.pending_calls).toMatchObject([{ state: 'sent', outcome: null }]);
+  reply.deliver();
+  await settle();
+  expect(publishedContext()?.pending_calls).toEqual([
+    {
+      case_id: CLOSE_ID,
+      method: 'media.saveImage',
+      state: 'settled',
+      outcome: { ok: false, code: 90004 },
+    },
+  ]);
 });

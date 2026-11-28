@@ -1,9 +1,11 @@
 // RA-03 bridge settlement scenarios of the conformance page (规划/03 §5.3 "every call settles
-// exactly once", §5.5 ⑦ reply counting, ⑧ after grant / after denial, ⑨ different hosts). The rows
-// themselves are built in cases.ts like every other row; this file holds what only these rows
+// exactly once", §5.5 ⑦ reply counting, ⑧ after grant / denial / cancel, ⑨ different hosts). The
+// rows themselves are built in cases.ts like every other row; this file holds what only these rows
 // need: the check that a code-0 reply also carries the result the arranged permission state
-// implies (a bare code 0 is not a pass). Result data is only inspected, never stored.
+// implies (a bare code 0 is not a pass), the declared trusted host, and the call the destroy row
+// leaves open before closing the page. Result data is only inspected, never stored.
 import type { bridge } from '@couli/contracts-ts';
+import type { ConformanceHost } from './model.ts';
 
 type SaveImageResult = bridge.BridgeMethods['media.saveImage']['result'];
 type SaveItem = SaveImageResult['items'][number];
@@ -81,8 +83,12 @@ export const SETTLEMENT_VARIANTS = {
   cancelled: 'cancelled',
   photosGranted: 'photos_granted',
   photosDenied: 'photos_denied',
+  /** The album permission dialog closed with cancel: 90004 (03 §5.3 "拒绝/取消后（90004）"). */
+  photosCancelled: 'photos_cancelled',
   hostInApp: 'host_in_app',
   hostNoBridge: 'host_no_bridge',
+  /** nav.close while a call that waits for the user is still open (destroy cancels it). */
+  closeWhilePending: 'close_while_pending',
 } as const;
 
 const RESULT_CHECKS: Readonly<Record<string, (data: unknown) => boolean>> = {
@@ -98,4 +104,16 @@ const RESULT_CHECKS: Readonly<Record<string, (data: unknown) => boolean>> = {
  */
 export function resultCheck(id: string): ((data: unknown) => boolean) | null {
   return Object.hasOwn(RESULT_CHECKS, id) ? RESULT_CHECKS[id]! : null;
+}
+
+/** Id of the destroy row (cases.ts builds it as `nav.close/negative/<variant>`). */
+export const CLOSE_WHILE_PENDING_ID = `nav.close/negative/${SETTLEMENT_VARIANTS.closeWhilePending}`;
+
+/** The two trusted WebView hosts every RA-03 row runs in (03 §5.5 ⑨). */
+const TRUSTED_HOSTS: readonly ConformanceHost[] = ['standalone', 'overlay'];
+
+/** `?host=standalone|overlay` as declared by the native suite; anything else is 'unknown'. */
+export function declaredHost(search: string): ConformanceHost {
+  const host = new URLSearchParams(search).get('host');
+  return TRUSTED_HOSTS.find((candidate) => candidate === host) ?? 'unknown';
 }

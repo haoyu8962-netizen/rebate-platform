@@ -39,3 +39,31 @@ export interface FrameReport {
   type: 'couli.bridge-conformance/frame';
   outcome: CaseOutcome;
 }
+
+/**
+ * Trusted host the page was opened in, as declared by the native suite with `?host=` (app.getEnv
+ * does not report it); 'unknown' when the query has no recognised value.
+ */
+export type ConformanceHost = 'standalone' | 'overlay' | 'unknown';
+
+/**
+ * A bridge call a case sends first and deliberately leaves open (RA-03 destroy flow). 'sent' is
+ * the "sent, not settled" marker; 'settled' only if the reply arrived while the page was alive,
+ * with its outcome (success or code only).
+ */
+export interface PendingCall {
+  case_id: string;
+  method: string;
+  state: 'sent' | 'settled';
+  outcome: CaseOutcome | null;
+}
+
+/**
+ * window.__RESULT_CONTEXT__: run context next to window.__RESULT__, whose key set stays fixed.
+ * The native suites read the host and the pending-call markers from here.
+ */
+export interface ConformanceContext {
+  schema: 'couli.bridge-conformance-context/1';
+  host: ConformanceHost;
+  pending_calls: PendingCall[];
+}

@@ -10,7 +10,7 @@ import type {
   ConformanceCase,
   ConformancePlatform,
 } from './model.ts';
-import { SETTLEMENT_VARIANTS as RA03 } from './settlement.ts';
+import { CLOSE_WHILE_PENDING_ID, SETTLEMENT_VARIANTS as RA03 } from './settlement.ts';
 
 type MethodName = bridge.BridgeMethodName;
 type MethodMeta = (typeof bridge.bridgeMethods)[MethodName];
@@ -338,9 +338,13 @@ function whitelistEntries(): CaseEntry[] {
  * RA-03 (03 §5.3, §5.5 ⑦⑧⑨): harness rows, run only when named in `?cases=` after the native UI
  * suite has arranged the host, the permission state or the fault. ⑦ reply counting: a native
  * error and a user cancel settle exactly once (bad params, logged out, no gesture and timeouts
- * have their own rows). ⑧ photos granted / denied: the same request in both states; a denial is
- * still a code-0 terminal result, checked by content (settlement.ts resultCheck). ⑨ hosts: inside
- * the App app.getEnv succeeds; without a bridge the SDK ends it with 90001 instead of hanging.
+ * have their own rows). ⑧ photos granted / denied / cancelled: the same request in each state; a
+ * denial is still a code-0 terminal result, checked by content (settlement.ts resultCheck); a
+ * cancel in the album permission dialog ends with 90004, so a code-0 reply there never passes.
+ * ⑨ hosts: inside the App app.getEnv succeeds; without a bridge the SDK ends it with 90001 instead
+ * of hanging. Every row runs unchanged in both trusted hosts (`?host=standalone|overlay`, see
+ * settlement.ts declaredHost), including the destroy row: nav.close while a media.saveImage call
+ * is still open (pendingCallForCase); native tooling checks that call is settled as cancelled.
  */
 function settlementEntries(): CaseEntry[] {
   const save = VALID_PARAMS['media.saveImage'];
@@ -357,11 +361,25 @@ function settlementEntries(): CaseEntry[] {
     harness('share.open', RA03.cancelled, { code: 90004 }, VALID_PARAMS['share.open']),
     harness('media.saveImage', RA03.photosGranted, { ok: true }, save),
     harness('media.saveImage', RA03.photosDenied, { ok: true }, save),
+    harness('media.saveImage', RA03.photosCancelled, { code: 90004 }, save),
     harness('perm.request', RA03.photosGranted, { ok: true }, photos),
     harness('perm.request', RA03.photosDenied, { ok: true }, photos),
     harness('app.getEnv', RA03.hostInApp, { ok: true }, env),
     harness('app.getEnv', RA03.hostNoBridge, { code: 90001 }, env),
+    harness('nav.close', RA03.closeWhilePending, { ok: true }, VALID_PARAMS['nav.close']),
   ];
+}
+
+/**
+ * The call a row sends first and deliberately leaves open before its own call, or null. Only the
+ * destroy row has one: media.saveImage (the native suite arranges an undecided album permission,
+ * so the call waits in the permission dialog), then the row's own nav.close closes the page.
+ */
+export function pendingCallForCase(
+  testCase: ConformanceCase,
+): { method: MethodName; params: unknown } | null {
+  if (testCase.id !== CLOSE_WHILE_PENDING_ID) return null;
+  return { method: 'media.saveImage', params: structuredClone(VALID_PARAMS['media.saveImage']) };
 }
 
 /** Code-unit order, the same as Array.prototype.sort() on the ids. */
