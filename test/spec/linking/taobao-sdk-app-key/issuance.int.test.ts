@@ -216,7 +216,7 @@ it.each([
   { entry: 'open 30102', badRef: BAD_REF, kind: '损坏' },
   { entry: 'auth-url', badRef: '', kind: '缺失' },
 ] as const)(
-  '[AC-B1-04zzzzr#5] $entry 的 SDK 应用引用$kind时告警并只保留网页授权，无剩余方式时不签 state',
+  '[AC-B1-04zzzzr#5] $entry 的 SDK 应用引用 $kind 时告警并只保留网页授权，无剩余方式时不签 state',
   async ({ entry, badRef }) => {
     const f = await setup(database());
     if (entry === 'open 30102') await f.bind('invalid');
