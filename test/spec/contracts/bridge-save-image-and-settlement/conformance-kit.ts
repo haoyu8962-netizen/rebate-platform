@@ -9,7 +9,7 @@ import type {
   ConformanceCase,
   ConformanceResult,
 } from '../../../../apps/h5/src/entries/conformance/model.ts';
-import { failed, saved, summary } from './samples.ts';
+import { cancelled, failed, saved, summary } from './samples.ts';
 
 // CT-18d 一致性页的 RA-03 三类场景（规划/03 §5.3「每次调用恰好结算一次」、§5.5 ⑦⑧⑨；任务书 9.3）。
 // 新用例照 cases.ts 现有写法登记：id 为 `<方法>/<类别>/<变体>`，类别沿用 negative（五类之外的场景都登在
@@ -74,6 +74,72 @@ export const PERMISSION_CASES: readonly NewCase[] = [
     method: 'perm.request',
     expect: { ok: true },
     reply: { code: 0, data: { granted: false } },
+  },
+];
+
+/** 原生在某一权限状态下误回的应答（码 0，但结果内容与该状态不符）。 */
+export interface Misreport {
+  /** 被测的那条授权后 / 拒绝后用例。 */
+  id: string;
+  name: string;
+  reply: Reply;
+}
+
+const SAVE_DENIED = 'media.saveImage/negative/photos_denied';
+const SAVE_GRANTED = 'media.saveImage/negative/photos_granted';
+const PERM_DENIED = 'perm.request/negative/photos_denied';
+const PERM_GRANTED = 'perm.request/negative/photos_granted';
+
+/**
+ * ② 的反例：只收到桥码 0 不算通过，结果内容须与权限状态相符（任务书第 10 节 3）。被拒时 perm.request
+ * 须为未授予；media.saveImage 须为全部 failed、reason 都是 permission_denied、succeeded 为 0、没有 saved
+ * 项。已授时 perm.request 须为已授予，media.saveImage 不得是全部因相册权限被拒而失败。
+ */
+export const MISREPORTS: readonly Misreport[] = [
+  {
+    id: SAVE_DENIED,
+    name: '被拒却误回全部已保存',
+    reply: { code: 0, data: summary([saved(0)]) },
+  },
+  {
+    id: SAVE_DENIED,
+    name: '被拒却误回旧形状 saved=false',
+    reply: { code: 0, data: { saved: false } },
+  },
+  {
+    id: SAVE_DENIED,
+    name: '被拒却误回失败原因为超时',
+    reply: { code: 0, data: summary([failed(0, 'timeout')]) },
+  },
+  {
+    id: SAVE_DENIED,
+    name: '被拒却误回失败不带原因',
+    reply: { code: 0, data: summary([failed(0)]) },
+  },
+  {
+    id: SAVE_DENIED,
+    name: '被拒却误回用户取消',
+    reply: { code: 0, data: summary([cancelled(0)]) },
+  },
+  {
+    id: SAVE_DENIED,
+    name: '被拒却把成功计数报成 1',
+    reply: { code: 0, data: { ...summary([failed(0, 'permission_denied')]), succeeded: 1 } },
+  },
+  {
+    id: PERM_DENIED,
+    name: '被拒却误回 granted=true',
+    reply: { code: 0, data: { granted: true } },
+  },
+  {
+    id: PERM_GRANTED,
+    name: '已授却误回 granted=false',
+    reply: { code: 0, data: { granted: false } },
+  },
+  {
+    id: SAVE_GRANTED,
+    name: '已授却误回全部因相册权限被拒失败',
+    reply: { code: 0, data: summary([failed(0, 'permission_denied')]) },
   },
 ];
 

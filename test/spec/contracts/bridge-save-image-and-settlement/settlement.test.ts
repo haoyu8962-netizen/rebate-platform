@@ -19,6 +19,7 @@ import {
 import {
   HOST_IN_APP,
   HOST_NO_BRIDGE,
+  MISREPORTS,
   NEW_CASES,
   PERMISSION_CASES,
   caseRow,
@@ -30,6 +31,7 @@ import {
   publishedRow,
   repeatedReply,
   select,
+  type Misreport,
   type NewCase,
   type Reply,
 } from './conformance-kit.ts';
@@ -58,9 +60,14 @@ function pendingReply(reply: Reply) {
   return { native, deliver: () => deliver?.() };
 }
 
-/** 原生按用例预期给出的第一次应答（成功时给一张已保存的摘要，页面不看 data）。 */
-function replyFor(expected: ConformanceCase['expect']): Reply {
-  if ('code' in expected) return { code: expected.code as BridgeErrorCode };
+/**
+ * 原生按用例预期给出的第一次应答：RA-03 新用例用登记的应答（相册权限被拒的用例给全部因权限被拒失败的
+ * 摘要，不给 saved）；其余成功用例给一张已保存的摘要，失败用例给预期的码。
+ */
+function replyFor(row: ConformanceCase): Reply {
+  const registered = NEW_CASES.find((item) => item.id === row.id);
+  if (registered !== undefined) return registered.reply;
+  if ('code' in row.expect) return { code: row.expect.code as BridgeErrorCode };
   return { code: 0, data: summary([saved(0)]) };
 }
 
@@ -164,7 +171,7 @@ it('[AC-CT-18d-SETTLE#5] media.saveImage 的每条用例在原生重复应答时
     expect(ids, '含 RA-03 新用例').toContain(item.id);
   }
   for (const row of rows) {
-    const first = replyFor(row.expect);
+    const first = replyFor(row);
     installBridge((request) =>
       repeatedReply(envelope(request, first), envelope(request, conflicting(first))),
     );
@@ -197,6 +204,58 @@ it.each(cases(PERMISSION_CASES))(
       expect(encoded, '方法结果不进 window.__RESULT__').not.toContain(leaked);
     }
     assertResultSchema(published());
+  },
+);
+
+type MisreportRow = [string, string, Misreport];
+const misreports = MISREPORTS.map((item): MisreportRow => [item.id, item.name, item]);
+
+it.each(misreports)(
+  '[AC-CT-18d-PERM#2] %s：原生%s时（码 0 但结果与权限状态不符）用例恰好结算一次、判不通过',
+  async (_id, _name, item) => {
+    const row = caseRow(item.id);
+    const native = installBridge((request) => envelope(request, item.reply));
+    select(row.id);
+    render(createConformanceShell());
+    await waitFor(() => expect(published().status).toBe('done'));
+    expect(native.postMessage).toHaveBeenCalledTimes(1);
+    expect(native.postMessage.mock.calls[0]?.[0]).toMatchObject({
+      method: row.method,
+      params: paramsForCase(row),
+    });
+    const settled = publishedRow(row.id);
+    expect(settled.outcome, '已结算').not.toBeNull();
+    expect(settled.pass, '只收到码 0 不算通过，结果内容须与权限状态相符').toBe(false);
+    expect(published().summary).toMatchObject({ total: 1, passed: 0, failed: 1, pending: 0 });
+    const encoded = JSON.stringify(published());
+    for (const leaked of ['"granted"', '"succeeded"', '"items"', '"saved"', 'permission_denied']) {
+      expect(encoded, '方法结果不进 window.__RESULT__').not.toContain(leaked);
+    }
+    assertResultSchema(published());
+  },
+);
+
+it.each(cases(PERMISSION_CASES))(
+  '[AC-CT-18d-PERM#3] %s：原生先后给出相符与不符的结果时只按第一次结算一次',
+  async (_id, item) => {
+    caseRow(item.id);
+    const wrong = MISREPORTS.find((candidate) => candidate.id === item.id);
+    expect(wrong, `${item.id} 有误回的反例`).toBeDefined();
+    const orders: [Reply, Reply, boolean, string][] = [
+      [item.reply, wrong!.reply, true, '相符的先到，判通过'],
+      [wrong!.reply, item.reply, false, '不符的先到，判不通过'],
+    ];
+    for (const [first, second, pass, label] of orders) {
+      installBridge((request) =>
+        repeatedReply(envelope(request, first), envelope(request, second)),
+      );
+      const run = observe(item.id);
+      await waitFor(() => expect(run.controller.getSnapshot().status).toBe('done'));
+      await waitFor(() => expect(run.row()?.outcome).not.toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(run.recordings, `${label}：恰好结算一次`).toHaveLength(1);
+      expect(run.row()?.pass, label).toBe(pass);
+    }
   },
 );
 

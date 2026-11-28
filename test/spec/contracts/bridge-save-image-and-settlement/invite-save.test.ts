@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import type { BridgeRequest, BridgeResponse } from '@couli/bridge-sdk';
 import dictionary from '../../../../contracts/texts.default.json' with { type: 'json' };
 import {
@@ -17,6 +17,7 @@ import {
   mount,
   noticeShown,
   savePoster,
+  squash,
 } from '../../frontend/h5-invite/invite-helpers.ts';
 import {
   MAX_IMAGES,
@@ -33,7 +34,9 @@ import {
 // 成功报成功」；BR-ID-13 相册权限被拒；BR-TEXT-14 文案键取自 contracts/texts.default.json，不写死原句）：
 // 全部 saved → share.saved（n = succeeded）；0 < succeeded < total → share.save_images.partial；
 // succeeded = 0 且全部 failed、每项 reason 都是 permission_denied → perm.photos.denied_forever；
-// succeeded = 0 且有 failed（不全是 permission_denied）→ share.save_images.failed；全部 cancelled → 不提示。
+// 其余 succeeded = 0（有 failed 但不全是 permission_denied，或全部 cancelled）→ share.save_images.failed
+// （BR-TEXT-14 表 C：严禁 0 张成功报成功，用户主动取消也不报成功；第 1 次写的「全取消不提示」作废）。
+// 每次应答恰好出一条结果提示：上面四种提示里只出现预期那一条，其余三条都不出现。
 
 const SAVE_POSTER = /保存海报/;
 const COPY_CODE = /复制邀请码/;
@@ -66,9 +69,67 @@ function deniedNotice(): string {
   return text('perm.photos.denied_forever');
 }
 
+// 页面文字的每一次变化都记下来：一闪而过、随后被替换掉的提示同样算出现过（原生 toast 本来就逐条记录）。
+const pageTexts: string[] = [];
+let watcher: MutationObserver | null = null;
+
+function watchPage(): void {
+  watcher?.disconnect();
+  pageTexts.splice(0);
+  watcher = new MutationObserver(() => {
+    pageTexts.push(squash(document.body.textContent));
+  });
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+
+afterEach(() => {
+  watcher?.disconnect();
+  watcher = null;
+  pageTexts.splice(0);
+});
+
+/** 自进入页面以来，这句提示在页面里或经 ui.toast 出现过。 */
+function everShown(http: InviteServer, notice: string): boolean {
+  const wanted = squash(notice);
+  return noticeShown(http, notice) || pageTexts.some((snapshot) => snapshot.includes(wanted));
+}
+
 /** 任何张数的「已保存 n 张图片到相册」都算报成功。 */
 function savedShown(http: InviteServer): boolean {
-  return range(MAX_IMAGES + 1).some((n) => noticeShown(http, savedNotice(n)));
+  return range(MAX_IMAGES + 1).some((n) => everShown(http, savedNotice(n)));
+}
+
+/** 任何「已保存 s/t 张图片」都算提示了部分成功。 */
+function partialShown(http: InviteServer): boolean {
+  const counts = range(MAX_IMAGES + 1);
+  for (const succeeded of counts) {
+    for (const total of counts) {
+      if (everShown(http, partialNotice(succeeded, total))) return true;
+    }
+  }
+  return false;
+}
+
+type ResultNotice =
+  | 'share.saved'
+  | 'share.save_images.partial'
+  | 'share.save_images.failed'
+  | 'perm.photos.denied_forever';
+
+/** 保存海报的四种结果提示里，自进入页面以来出现过的那些（按固定顺序）。 */
+function resultNotices(http: InviteServer): ResultNotice[] {
+  const shown: [ResultNotice, boolean][] = [
+    ['share.saved', savedShown(http)],
+    ['share.save_images.partial', partialShown(http)],
+    ['share.save_images.failed', everShown(http, failedNotice())],
+    ['perm.photos.denied_forever', everShown(http, deniedNotice())],
+  ];
+  return shown.filter(([, seen]) => seen).map(([key]) => key);
+}
+
+/** 一次保存恰好出一条结果提示：只有 expected 出现过，其余三条都没出现。 */
+function expectOnlyNotice(http: InviteServer, expected: ResultNotice): void {
+  expect(resultNotices(http), `一次保存只出 ${expected} 这一条结果提示`).toEqual([expected]);
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -91,6 +152,7 @@ function answers(replies: readonly SaveSummary[]): Answer {
 
 async function saveWith(...replies: SaveSummary[]): Promise<Session> {
   const http = inviteServer({ saveImage: answers(replies) });
+  watchPage();
   mount(http.api);
   await screen.findAllByText(inviteCode, { exact: false });
   const user = userEvent.setup();
@@ -120,7 +182,7 @@ async function stillUsable({ http, user }: Session): Promise<void> {
   await expectNotice(http, copy.copyCodeDone);
 }
 
-it('[AC-CT-18d-INVITE#1] 全部保存成功提示 share.saved，不出现失败或被拒提示', async () => {
+it('[AC-CT-18d-INVITE#1] 全部保存成功只提示 share.saved，不出现部分成功、失败或被拒提示', async () => {
   const session = await saveWith(summary([saved(0)]));
   const { http } = session;
   await expectNotice(http, savedNotice(1));
@@ -130,6 +192,8 @@ it('[AC-CT-18d-INVITE#1] 全部保存成功提示 share.saved，不出现失败�
     { urls: [posterUrl] },
   ]);
   await stillUsable(session);
+  // 复制邀请码的提示出来时，保存的应答早已处理完；此后再看有没有多出别的结果提示。
+  expectOnlyNotice(http, 'share.saved');
 });
 
 const partialCases: [string, SaveItem[]][] = [
@@ -141,7 +205,7 @@ const partialCases: [string, SaveItem[]][] = [
 ];
 
 it.each(partialCases)(
-  '[AC-CT-18d-INVITE#2] 部分成功（%s）提示 share.save_images.partial（succeeded / total），不报全部成功',
+  '[AC-CT-18d-INVITE#2] 部分成功（%s）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒',
   async (_name, items) => {
     const result = summary(items);
     const session = await saveWith(result);
@@ -150,6 +214,10 @@ it.each(partialCases)(
     expect(savedShown(http), '部分成功不报全部成功').toBe(false);
     expect(noticeShown(http, failedNotice()), '部分成功不提示全部失败').toBe(false);
     await stillUsable(session);
+    expectOnlyNotice(http, 'share.save_images.partial');
+    const others = range(MAX_IMAGES + 1).filter((n) => n !== result.succeeded);
+    const miscounted = others.some((n) => everShown(http, partialNotice(n, result.total)));
+    expect(miscounted, '部分成功的张数如实').toBe(false);
   },
 );
 
@@ -161,7 +229,7 @@ const failureCases: [string, SaveItem[]][] = [
 ];
 
 it.each(failureCases)(
-  '[AC-CT-18d-INVITE#3] 0 张成功且有失败、不全是相册权限被拒（%s）提示 share.save_images.failed，不报成功',
+  '[AC-CT-18d-INVITE#3] 0 张成功且有失败、不全是相册权限被拒（%s）只提示 share.save_images.failed，不报成功、部分成功或被拒',
   async (_name, items) => {
     const session = await saveWith(summary(items));
     const { http } = session;
@@ -169,6 +237,8 @@ it.each(failureCases)(
     expect(savedShown(http), '0 张成功不得报成功').toBe(false);
     expect(noticeShown(http, deniedNotice()), '不全是相册权限被拒时不提示被拒').toBe(false);
     await stillUsable(session);
+    // 单张超时不得再多出「已保存 0/1 张图片」一类的部分成功提示。
+    expectOnlyNotice(http, 'share.save_images.failed');
   },
 );
 
@@ -178,16 +248,16 @@ const cancelCases: [string, SaveItem[]][] = [
 ];
 
 it.each(cancelCases)(
-  '[AC-CT-18d-INVITE#4] 用户取消、全部 cancelled（%s）时既不提示成功也不提示失败，页面可继续操作',
+  '[AC-CT-18d-INVITE#4] 用户取消、全部 cancelled（%s）时只提示 share.save_images.failed（BR-TEXT-14 表 C），不报成功，页面可继续操作',
   async (_name, items) => {
     const session = await saveWith(summary(items));
     const { http } = session;
-    // 复制邀请码的提示出来时，保存的应答早已处理完。
+    await expectNotice(http, failedNotice());
     await stillUsable(session);
     expect(savedShown(http), '0 张成功不得报成功').toBe(false);
-    expect(noticeShown(http, partialNotice(0, items.length)), '不提示部分成功').toBe(false);
-    expect(noticeShown(http, failedNotice()), '用户取消不提示保存失败').toBe(false);
-    expect(noticeShown(http, deniedNotice()), '用户取消不提示相册权限被拒').toBe(false);
+    expect(partialShown(http), '不提示部分成功').toBe(false);
+    expect(everShown(http, deniedNotice()), '用户取消不提示相册权限被拒').toBe(false);
+    expectOnlyNotice(http, 'share.save_images.failed');
   },
 );
 
@@ -197,13 +267,16 @@ const deniedCases: [string, SaveItem[]][] = [
 ];
 
 it.each(deniedCases)(
-  '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）提示被拒、不提示失败；再次保存全部成功时提示已保存',
+  '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存',
   async (_name, items) => {
     const session = await saveWith(summary(items), summary([saved(0)]));
     const { http } = session;
     await expectNotice(http, deniedNotice());
     expect(noticeShown(http, failedNotice()), '相册权限被拒不提示保存失败').toBe(false);
     expect(savedShown(http), '0 张成功不得报成功').toBe(false);
+    await stillUsable(session);
+    // 单张权限被拒不得再多出「已保存 0/1 张图片」或保存失败提示。
+    expectOnlyNotice(http, 'perm.photos.denied_forever');
     await saveAgain(session);
     await expectNotice(http, savedNotice(1));
     await stillUsable(session);
