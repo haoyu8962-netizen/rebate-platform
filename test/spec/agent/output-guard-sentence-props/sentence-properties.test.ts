@@ -16,8 +16,9 @@ interface Sentence {
   readonly delivered: string | null;
 }
 
-const lineAndPunctuationEndings = ['。', '！', '？', '\n', '\r\n', '。\n'];
-const allEndings = [...lineAndPunctuationEndings, '. '];
+const linkEndings = ['。', '！', '？', '；', '\n', '\r\n', '。\n'];
+const nonLinkEndings = [...linkEndings, '!', '?'];
+const allEndings = [...nonLinkEndings, '. '];
 const thirtyGoodChars = '好'.repeat(30);
 
 function withEndings(
@@ -60,8 +61,8 @@ const bannedSentence = fc.constantFrom(
   ...[
     `${bannedBody}，商品链接 https://example.com/item?sku=123`,
     `${bannedBody}，看 https://example.com/a?b=1&c=2!x`,
-    `${bannedBody}，券后29.9`,
-  ].flatMap((raw) => withEndings(raw, null, lineAndPunctuationEndings)),
+  ].flatMap((raw) => withEndings(raw, null, linkEndings)),
+  ...withEndings(`${bannedBody}，券后29.9`, null, nonLinkEndings),
 );
 
 it(

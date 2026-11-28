@@ -152,3 +152,51 @@ it('[AC-B3-06f#25] 金额跨行时整段禁用句只占一句', async () => {
     expect(result.text, mode).not.toMatch(/[0-9块]/u);
   }
 });
+
+it('[AC-B3-06f#28] 半角感叹号和空格结束丢句', async () => {
+  await expectBannedOutput(`${bannedBody}! 质量不错。`, '质量不错。', false);
+});
+
+it('[AC-B3-06f#29] 中文分号结束丢句并截断第三句', async () => {
+  await expectBannedOutput(`${bannedBody}；质量不错。第三句。`, '质量不错。', true);
+});
+
+it('[AC-B3-06f#30] 半角问号紧接下一句时结束丢句', async () => {
+  await expectBannedOutput(`${bannedBody}?第二句。`, '第二句。', false);
+});
+
+it('[AC-B3-06f#31] 小数金额后的中文分号结束丢句', async () => {
+  await expectBannedOutput(`${bannedBody}，券后29.9；这款不错。`, '这款不错。', false);
+});
+
+it('[AC-B3-06f#32] 小数金额后的半角感叹号结束丢句', async () => {
+  await expectBannedOutput(`${bannedBody}，券后29.9!这款不错。`, '这款不错。', false);
+});
+
+it('[AC-B3-06f#33] 链接内问号不拆句，链接后的中文分号结束丢句', async () => {
+  await expectBannedOutput(
+    `${bannedBody}，商品链接 https://example.com/item?sku=123；这款不错。`,
+    '这款不错。',
+    false,
+  );
+});
+
+it('[AC-B3-06f#34] 滤空的禁用句由中文分号结束并占一句', async () => {
+  await expectBannedOutput(`${erasedBannedBody}；第二句。第三句。`, '第二句。', true);
+});
+
+it('[AC-B3-06f#35] 滤空的禁用句由半角感叹号结束', async () => {
+  await expectBannedOutput(`${erasedBannedBody}!第二句。`, '第二句。', false);
+});
+
+it('[AC-B3-06f#36] 首句以中文分号结束时禁用句占第二句', async () => {
+  await expectBannedOutput(`第一句；${bannedBody}！第三句。`, '第一句；', true);
+});
+
+it('[AC-B3-06f#37] 半角感叹号结束首句，半角问号结束第二句的丢句', async () => {
+  await expectBannedOutput(`详情见卡片!${bannedBody}?第三句。`, '详情见卡片!', true);
+});
+
+it('[AC-B3-06f#38] 文本末尾的半角句点结束第二句的丢句', async () => {
+  await expectBannedOutput(`第一句。${bannedBody}.`, '第一句。', false);
+});
