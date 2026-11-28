@@ -32,4 +32,5 @@ tester: codex
 accept:
   - 'pnpm verify:fast'
   - 'test/spec/ci/modify-existing-template-title/**'
-status: todo
+status: done
+pr: 1042
