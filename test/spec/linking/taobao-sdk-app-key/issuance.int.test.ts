@@ -227,7 +227,11 @@ it.each([
     const error = vi.fn<(...args: unknown[]) => void>();
     const apps = authApps(badRef);
 
-    await expectIssued(await issue(f, entry, BOTH, { apps, error }), f, entry, WEB_ONLY);
+    const issued = await issue(f, entry, BOTH, { apps, error }).catch((cause: unknown) => ({
+      rejected: String(cause),
+    }));
+    expect(issued).not.toHaveProperty('rejected');
+    await expectIssued(issued as HandlerResult, f, entry, WEB_ONLY);
     expectAlert(error, f.appId);
     const before = await f.sessions();
 
