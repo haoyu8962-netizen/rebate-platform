@@ -2,7 +2,7 @@ id: B2-19a
 repo: rebate-platform
 title: 'B2-19a：京东 validCode 17 且 payMonth 已过按已结算写结算佣金（开关 union.jd.settle_by_pay_month.enabled），payMonth 过后京东不再更新的订单由本地日跑重映射补上'
 type: impl
-# 2026-11-22 be 入账（从 B2-19 拆出，编排 D10-2624 / D10-2628；盘点 couli-runs/B2-19/inventory.md；口径 BR-FUND-02 细则「京东、拼多多已结算时的结算佣金」）。资金单：Claude 实现、独立方写测、Codex 全量 spec-test 与资金评审。排在京东接口权限开通之后（D10-2580）。
+# 2026-11-22 be 入账（从 B2-19 拆出，编排 D10-2624 / D10-2628；盘点 couli-runs/B2-19/inventory.md；口径 BR-FUND-02 细则「京东、拼多多已结算时的结算佣金」）。资金单：Claude 实现、独立方写测、Codex 全量 spec-test 与资金评审。只用订单接口、不等京东商品查询权限（D10-3838，改 D10-2580 的排期；staging 11-28 只读探针 jd.union.open.order.row.query 内层 200、字段含 validCode / payMonth，couli-runs OPS-lane/jd-probe-1128.md）；写测只用现有适配器已有的字段形状与这份实测形状，不新造报文（AGENTS §4 第 7 条）。
 # ① 适配器：开关开、validCode 17、payMonth 已过（按注入时钟的北京时间日期；payMonth 为 0、空串、非法 → 未过）时给出已结算信号与 settle_commission_fen = actualFee（元转分照现有写法，算不出就 null、绝不按 0）；开关读口照 serviceFeeBp / productKeyMode 的写法注入，不读系统时间。
 # ② orders：jd.csv 不加已结算行（冻结 [AC-B1-04zg#1 / #4 / #21]），在 orders 侧加「京东 17 + 已结算信号 → 按已结算迁移（P5；首次入库 P12）」；settled_at 取 payMonth 当日 00:00（+08:00，细则第 1 点），不取当前时间（结算记录去重按金额与 settled_at）；payMonth 已判已结算后又变回未来日期按 P10 倒退处理（细则第 3 点）。
 # ③ 补拉：payMonth 过后京东通常不再更新、按更新时间的增量与 30 天回扫拉不到（D10-2603）。每日任务挑京东 RECEIVED、尚无结算记录的单，经 raw_payload_id 取已归档报文、按 sub_order_id 找行、用当时时钟重映射后走 update-step；报文已过保留期的记告警、不臆造。不加迁移。
