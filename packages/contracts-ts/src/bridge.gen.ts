@@ -203,8 +203,19 @@ export interface components {
         MediaSaveImageParams: {
             urls: string[];
         };
+        /** @description Per-image summary returned only after every image is done (04 §9, RA-05; replaces the former single boolean saved before 1.0.0). succeeded = 0 must never be reported as success (03 §5.5) */
         MediaSaveImageResult: {
-            saved: boolean;
+            total: number;
+            succeeded: number;
+            failed: number;
+            cancelled: number;
+            items: {
+                index: number;
+                /** @enum {string} */
+                status: "saved" | "failed" | "cancelled";
+                /** @enum {string} */
+                reason?: "permission_denied" | "too_large" | "unsupported_type" | "decode_failed" | "download_failed" | "timeout";
+            }[];
         };
         MediaPreviewImageParams: {
             urls: string[];

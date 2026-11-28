@@ -1,4 +1,4 @@
-import { call, has } from '@couli/bridge-sdk';
+import { call, has, type BridgeMethods } from '@couli/bridge-sdk';
 import { formatYuan } from '@couli/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactElement, type ReactNode } from 'react';
@@ -214,6 +214,38 @@ function openArticle(target: HelpTarget): void {
   call(navOpen, target).catch(() => undefined);
 }
 
+type SaveImageResult = BridgeMethods['media.saveImage']['result'];
+
+function isCount(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+function isPermissionDenied(item: unknown): boolean {
+  if (typeof item !== 'object' || item === null) return false;
+  const { status, reason } = item as Record<string, unknown>;
+  return status === 'failed' && reason === 'permission_denied';
+}
+
+/**
+ * media.saveImage 逐张汇总 → 恰好一条结果提示的文案（规划/04 §9 RA-05；BR-TEXT-14 表 C；BR-ID-13）：
+ * 全部保存 → share.saved；0 < succeeded < total → share.save_images.partial；0 张成功时一律
+ * share.save_images.failed（含全部取消），唯一例外是全部 failed 且原因都是 permission_denied →
+ * perm.photos.denied_forever。形状不对的应答按 0 张成功处理，绝不报成功。
+ */
+export function saveResultNotice(result: SaveImageResult | null | undefined): string {
+  const fields: Partial<Record<keyof SaveImageResult, unknown>> = result ?? {};
+  const { total, succeeded, items } = fields;
+  if (!isCount(total, 9) || total === 0 || !isCount(succeeded, total)) {
+    return t('share.save_images.failed');
+  }
+  if (succeeded === total) return t('share.saved', { n: String(succeeded) });
+  if (succeeded > 0) {
+    return t('share.save_images.partial', { succeeded: String(succeeded), total: String(total) });
+  }
+  const denied = Array.isArray(items) && items.length === total && items.every(isPermissionDenied);
+  return denied ? t('perm.photos.denied_forever') : t('share.save_images.failed');
+}
+
 export function CodeCard({
   code,
   link,
@@ -252,16 +284,16 @@ export function CodeCard({
     call(handle, { urls: [posterUrl] }).catch(() => undefined);
   }
 
-  // 保存服务端出图（TECH-13）；相册权限说明由原生在首次保存前给出，被拒（saved=false）时提示（BR-ID-13）。
+  // 保存服务端出图（TECH-13）；相册权限说明由原生在首次保存前给出。每次应答只在这一处回调里
+  // 出恰好一条结果提示（saveResultNotice），桥报错时不提示。
   function save(): void {
     if (posterUrl === null) return;
     const handle = has('media.saveImage');
     if (handle === null) return;
-    call(handle, { urls: [posterUrl] })
-      .then((result) => {
-        if (!result.saved) notify(t('perm.photos.denied_forever'));
-      })
-      .catch(() => undefined);
+    call(handle, { urls: [posterUrl] }).then(
+      (result) => notify(saveResultNotice(result)),
+      () => undefined,
+    );
   }
 
   return (

@@ -10,6 +10,7 @@ import type {
   ConformanceCase,
   ConformancePlatform,
 } from './model.ts';
+import { SETTLEMENT_VARIANTS as RA03 } from './settlement.ts';
 
 type MethodName = bridge.BridgeMethodName;
 type MethodMeta = (typeof bridge.bridgeMethods)[MethodName];
@@ -333,6 +334,36 @@ function whitelistEntries(): CaseEntry[] {
   return rows;
 }
 
+/**
+ * RA-03 (03 §5.3, §5.5 ⑦⑧⑨): harness rows, run only when named in `?cases=` after the native UI
+ * suite has arranged the host, the permission state or the fault. ⑦ reply counting: a native
+ * error and a user cancel settle exactly once (bad params, logged out, no gesture and timeouts
+ * have their own rows). ⑧ photos granted / denied: the same request in both states; a denial is
+ * still a code-0 terminal result, checked by content (settlement.ts resultCheck). ⑨ hosts: inside
+ * the App app.getEnv succeeds; without a bridge the SDK ends it with 90001 instead of hanging.
+ */
+function settlementEntries(): CaseEntry[] {
+  const save = VALID_PARAMS['media.saveImage'];
+  const photos: bridge.BridgeMethods['perm.request']['params'] = { type: 'photos' };
+  const env = VALID_PARAMS['app.getEnv'];
+  const harness = (
+    method: MethodName,
+    variant: string,
+    expect: CaseExpectation,
+    params: unknown,
+  ): CaseEntry => entry(method, 'negative', variant, expect, 'harness', params);
+  return [
+    harness('media.saveImage', RA03.nativeError, { code: 90500 }, save),
+    harness('share.open', RA03.cancelled, { code: 90004 }, VALID_PARAMS['share.open']),
+    harness('media.saveImage', RA03.photosGranted, { ok: true }, save),
+    harness('media.saveImage', RA03.photosDenied, { ok: true }, save),
+    harness('perm.request', RA03.photosGranted, { ok: true }, photos),
+    harness('perm.request', RA03.photosDenied, { ok: true }, photos),
+    harness('app.getEnv', RA03.hostInApp, { ok: true }, env),
+    harness('app.getEnv', RA03.hostNoBridge, { code: 90001 }, env),
+  ];
+}
+
 /** Code-unit order, the same as Array.prototype.sort() on the ids. */
 function byId(a: CaseEntry, b: CaseEntry): number {
   if (a.testCase.id === b.testCase.id) return 0;
@@ -348,6 +379,7 @@ function entries(): CaseEntry[] {
     ...methods.flatMap(([method, meta]) => methodEntries(method, meta)),
     entry(UNKNOWN_METHOD, 'unsupported', null, { code: 90001 }, 'auto', {}),
     ...whitelistEntries(),
+    ...settlementEntries(),
     {
       testCase: {
         id: FRAME_CASE_ID,

@@ -30,6 +30,7 @@ import {
   recordOutcome,
   replaceCases,
 } from './result.ts';
+import { resultCheck } from './settlement.ts';
 
 export const FRAME_MESSAGE_TYPE: FrameReport['type'] = 'couli.bridge-conformance/frame';
 /** Without a report from the subframe within this time, the subframe call did not succeed. */
@@ -49,10 +50,18 @@ function isBridgeErrorCode(code: unknown): code is number {
   return (bridge.bridgeErrorCodes as readonly unknown[]).includes(code);
 }
 
-/** Success, or the failure code only (never the native message or data). */
-export async function probe(method: string, params: unknown): Promise<CaseOutcome> {
+/**
+ * Success, or the failure code only (never the native message or data). With `check`, a code-0
+ * reply counts as success only when its data passes; otherwise it is recorded as 90500.
+ */
+export async function probe(
+  method: string,
+  params: unknown,
+  check: ((data: unknown) => boolean) | null = null,
+): Promise<CaseOutcome> {
   try {
-    await invoke(method, params);
+    const data = await invoke(method, params);
+    if (check !== null && !check(data)) return { ok: false, code: NATIVE_ERROR };
     return { ok: true };
   } catch (error) {
     const code: unknown =
@@ -218,9 +227,24 @@ export class ConformanceController {
     if (row.category === 'no_gesture') await this.waitForNoGesture();
     if (this.disposed) return;
     const since = performance.now();
-    const call = probe(row.method, paramsForCase(row));
+    const settle = this.settleOnce(row.id, since);
+    const call = probe(row.method, paramsForCase(row), resultCheck(row.id));
     const outcome = guarded ? await this.watch(call, row.method) : await call;
-    this.update((result) => recordOutcome(result, row.id, outcome, elapsed(since)));
+    settle(outcome);
+  }
+
+  /**
+   * The single terminal record of one bridge call (03 §5.3): the first outcome is written and
+   * published, any later one for the same call (a repeated or late native reply) is dropped.
+   * A new call — another tap on the same row — gets its own record.
+   */
+  private settleOnce(id: string, since: number): (outcome: CaseOutcome) => void {
+    let settled = false;
+    return (outcome) => {
+      if (settled) return;
+      settled = true;
+      this.update((result) => recordOutcome(result, id, outcome, elapsed(since)));
+    };
   }
 
   /** First of the reply and the watchdog wins; a reply after the watchdog is ignored. */

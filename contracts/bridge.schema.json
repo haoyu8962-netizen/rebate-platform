@@ -950,12 +950,77 @@
       "result": {
         "type": "object",
         "additionalProperties": false,
+        "description": "Per-image summary returned only after every image is done (04 §9, RA-05; replaces the former single boolean saved before 1.0.0). succeeded = 0 must never be reported as success (03 §5.5)",
         "properties": {
-          "saved": {
-            "type": "boolean"
+          "total": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          },
+          "cancelled": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "One entry per requested url; index is the position in params.urls; reason only on status=failed",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["saved", "failed", "cancelled"]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "permission_denied",
+                    "too_large",
+                    "unsupported_type",
+                    "decode_failed",
+                    "download_failed",
+                    "timeout"
+                  ]
+                }
+              },
+              "required": ["index", "status"],
+              "if": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "const": "failed"
+                  }
+                }
+              },
+              "else": {
+                "type": "object",
+                "properties": {
+                  "reason": false
+                }
+              }
+            }
           }
         },
-        "required": ["saved"]
+        "required": ["total", "succeeded", "failed", "cancelled", "items"]
       }
     },
     "media.previewImage": {
