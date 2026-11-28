@@ -42,9 +42,6 @@ const CONTEXT_UNITS = 96;
 const MEANINGLESS = /^[\s\p{P}]*$/u;
 // The sentence count's white space (a `.` before it ends the sentence: buffer.ts countStep).
 const WHITE_SPACE = /^\s$/u;
-// Counted, never sent: the content of a dropped sentence that the filter deleted (any character
-// other than white space, a sentence end, a `.` or a digit opens the sentence and nothing else).
-const DROPPED_CONTENT = '\u{FFFC}';
 
 async function reviewSafely(port: SentenceReviewPort, text: string): Promise<ReviewVerdict> {
   try {
@@ -150,22 +147,14 @@ export function createOutputGuard(deps: {
   /**
    * 补条「禁用词」: drops a segment of a banned sentence, whatever the filter left of it. 「说明文字
    * ≤2 句」 counts the sentences before the drop, so the dropped text keeps its place: it is counted
-   * on the filtered text, and when the filter deleted all of its content (复制这条全网最低的商品口令
-   * 打开淘宝。→「。」) a stand-in for that content is counted where it stood (before the first
-   * character other than white space), so the raw sentence still takes its place. A segment that
-   * is only white space or punctuation as written (a line break the forced flush at 60 sent alone)
-   * had no content to stand in for: it is counted as it is, so its line break ends the sentence. A
-   * segment past the ≤2 is cut off unrecorded, as one that is not dropped.
+   * on its raw text, as the model wrote it (复制这条全网最低的商品口令打开淘宝。 is one sentence even
+   * when the filter leaves only 「。」). A segment past the ≤2 is cut off unrecorded, as one that is
+   * not dropped.
    */
-  const dropSegment = (raw: string, text: string): null => {
-    let counted = text;
-    if (MEANINGLESS.test(text) && !MEANINGLESS.test(raw)) {
-      const at = text.length - text.trimStart().length;
-      counted = text.slice(0, at) + DROPPED_CONTENT + text.slice(at);
-    }
+  const dropSegment = (raw: string): null => {
     let state = count;
     let offset = 0;
-    for (const ch of counted) {
+    for (const ch of raw) {
       const next = countStep(state, ch);
       if (finalCount(next) > MAX_SENTENCES) {
         truncated = true;
@@ -175,7 +164,7 @@ export function createOutputGuard(deps: {
       state = next;
       offset += ch.length;
     }
-    const kept = counted.slice(0, offset);
+    const kept = raw.slice(0, offset);
     if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
     addHit('banned_word');
     count = state;
@@ -207,7 +196,7 @@ export function createOutputGuard(deps: {
     // A dropped segment's own filter hits are not recorded: none of its text is sent at all.
     if (!drop) for (const hit of filtered.hits) addHit(hit);
     const text = filtered.text;
-    if (drop) return dropSegment(segment, text);
+    if (drop) return dropSegment(segment);
     if (MEANINGLESS.test(text) && !hasOpenSentence(count)) {
       if (bannedWords !== undefined) sentenceRaw = '';
       return null;

@@ -282,6 +282,30 @@ it.each([
   },
 );
 
+// A banned sentence the filter empties (the passcode and what it opens go) and a plain banned one.
+const EMPTIED = '复制这条全网最低的商品口令打开淘宝';
+const PLAIN = '这款是全网最低';
+
+it.each([
+  [EMPTIED + '\n第二句。第三句。', '第二句。', true],
+  ['Next one is fine. ' + EMPTIED + '。' + PLAIN + '！', 'Next one is fine.', true],
+  [PLAIN + '. ' + EMPTIED + '\n好好好！', '', true],
+  // Unchanged.
+  ['第一句。' + EMPTIED + '。' + PLAIN + '！', '第一句。', true],
+  [EMPTIED + '。第二句。第三句。', '第二句。', true],
+  [PLAIN + '. 可以看看。', ' 可以看看。', false],
+])(
+  '[AC-B3-06e#17] %j: a dropped segment is counted on its raw text, as written',
+  async (input, kept, truncated) => {
+    for (const deltas of [[input], Array.from(input)]) {
+      const result = await run(deltas, WORDS);
+      expect(result.text, JSON.stringify(deltas)).toBe(kept);
+      expect(result.summary.filterHits, JSON.stringify(deltas)).toEqual(['banned_word']);
+      expect(result.summary.outputTruncated, JSON.stringify(deltas)).toBe(truncated);
+    }
+  },
+);
+
 it.each([
   ['1至', '至'],
   ['1到', '到'],
