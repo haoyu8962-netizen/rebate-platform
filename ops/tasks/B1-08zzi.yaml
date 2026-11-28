@@ -14,8 +14,7 @@ type: impl
 # 规则测试钉（新目录）：① D10-3552 原场景：未归因淘宝单重跑命中 taolijin、无已发布版本进待处理 → 后台改同一登记行为 share → 发布版本 → 下一条报文补偿 → none、用户份额 0；② 入库即归因同样待处理后改场景 →
 #   补偿仍按入库时 taolijin；③ 已归因未付款（DEPOSIT_PAID）期间改场景 → 跨入 PAID 的首次快照按入库时场景；④ 未归因期间改场景后重跑命中 → 按新命中场景（D10-3454 不变），列随之更新；
 #   ⑤ 找回审核 / 指定归属在改场景后按持久化场景；⑥ 列为空的存量单照现查；⑦ 已归因后的同步不改列；⑧ 列形状：可空 text、无默认、CHECK 拒表外值、couli_app 可写； ⑨ rights-port/kit.ts 的 order() 键集合等于库里 orders 的列集合（读 information_schema；给下面 modify_existing 的 reverse_red 一条真会红的用例，D10-1962）。
-# 冻结用例：modify_existing 两处——rights-port/kit.ts 支撑文件一行，与 [AC-B1-08k#26] 块内补一句置空（实现 1 后 --tests tests/1 查出，D10-3847）；kit.ts 一处（入账前测试机 fast-part base 实跑：tsc 只红 kit.ts:29 TS2719，补行后十步全过，couli-runs/B1-08zzi/fast-part/1、2，D10-3808 ⑦）；行为类已核不受影响：
-#   [AC-B1-08zzd#2]、[AC-B1-08zze#1]–[#4]、[AC-B1-10m#31]、[AC-B1-08n#15]；test/spec/db/orders 的列断言只核存在 / 子集。资金类支撑文件，落地照例要负责人标签。 迁移号：现按 0163 / 0164 写（主干到 0160，B3-06f 分支占 0161 / 0162）；land 时照 D10-2828 取主干下一个空号，后落地的变基改号并重出生成物。认领若被 B1-08zzg 的 glob 拒，停下报编排（D10-3808 ⑤）。
+# 冻结用例：modify_existing 两处——rights-port/kit.ts 支撑文件一行，与 [AC-B1-08k#26] 块内补一句置空（实现 1 后 --tests tests/1 查出，D10-3847）；kit.ts 一处（入账前测试机 fast-part base 实跑：tsc 只红 kit.ts:29 TS2719，补行后十步全过，couli-runs/B1-08zzi/fast-part/1、2，D10-3808 ⑦）；行为类已核不受影响： [AC-B1-08zzd#2]、[AC-B1-08zze#1]–[#4]、[AC-B1-10m#31]、[AC-B1-08n#15]；test/spec/db/orders 的列断言只核存在 / 子集。资金类支撑文件，落地照例要负责人标签。 迁移号：现按 0163 / 0164 写（主干到 0160，B3-06f 分支占 0161 / 0162）；land 时照 D10-2828 取主干下一个空号，后落地的变基改号并重出生成物。认领若被 B1-08zzg 的 glob 拒，停下报编排（D10-3808 ⑤）。
 refs: [BR-CALC-19, BR-CALC-10]
 refs_hash:
   BR-CALC-19: dc5707a12393
@@ -26,6 +25,7 @@ paths:
   - 'db/migrations/*_orders-attr-pid-scene*.sql'
   - 'db/schema.sql'
   - 'packages/db/src/db.gen.ts'
+  - 'test/spec/orders/rights-port/kit.ts' # order() 字面量补一行新列，须与重出的 db.gen.ts 同在实现之后（D10-3832 / D10-3869）
 test_paths:
   - 'test/spec/orders/snapshot-scene-persist/**' # 新目录
   - 'test/spec/db/orders/attr-pid-scene/**' # 新目录
