@@ -114,7 +114,7 @@ it.each(['\n', '\r\n'])('[AC-B3-06d#8] a line ending in a number (%j) holds that
 
 it('[AC-B3-06d#8] what a line holds: Arabic tails, the token they end, 满 and a range', () => {
   const cases: readonly (readonly [string, readonly string[]])[] = [
-    ['共三\n', ['共三\n']],
+    ['共三\n', ['共']],
     ['好．\n', ['好．\n']],
     ['看 abc12\n', ['看 ']],
     ['满 100\n', []],
@@ -145,7 +145,6 @@ it.each([
   ['共3\n款颜色。', []],
   ['很省\n3件装', []],
   ['满\n100减免运费', []],
-  ['第三\n元旦促销', []],
   ['29块\n9', ['amount']],
 ])('[AC-B3-06d#9] %j: a line break joins no other amount form', async (input, hits) => {
   const result = await run(Array.from(input));

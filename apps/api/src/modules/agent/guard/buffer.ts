@@ -2,7 +2,13 @@
 // Segments come out as raw text (unfiltered); the guard filters them. Neither a sentence end nor
 // a forced cut falls inside a link, passcode or amount: an ASCII ? or ! inside a link is not a
 // sentence end, and a forced cut steps back before any hit or open token it would split.
-import { arabicNumberStart, isAmountSpace, isRangeConnector, riskSpans } from './filter.ts';
+import {
+  CN_NUMERALS,
+  arabicNumberStart,
+  isAmountSpace,
+  isRangeConnector,
+  riskSpans,
+} from './filter.ts';
 
 export interface SentenceBuffer {
   push(delta: string): string[];
@@ -37,10 +43,13 @@ const AMOUNT_CHAR =
 const TRIGGERS = ['立减', '到手', '返', '省', '减', '券', '满'];
 const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '打开', '打', '复', '立', '到'];
 // 补条「换行」: the number tail of a line (Arabic digits of either width, a decimal point, a
-// currency sign; not Chinese numerals), with any horizontal space between it and the break, waits
-// for the next line, which may complete the amount.
-const LINE_TAIL = /^[\p{Nd}.．\p{Sc}]$/u;
-const LINE_TAIL_CORE = /^[\p{Nd}\p{Sc}]$/u;
+// currency sign, Chinese numerals as the filter reads them, financial and traditional forms
+// included; or a range connector right after a number), with any horizontal space between it and
+// the break, waits for the next line, which may complete the amount (the filter reads the break of
+// such a line as absent: filter.ts joinLines).
+const LINE_TAIL = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN_NUMERALS}]$`, 'u');
+const LINE_TAIL_CORE = new RegExp(`^[\\p{Nd}\\p{Sc}${CN_NUMERALS}]$`, 'u');
+const RANGE_LEFT = new RegExp(`^[\\p{Nd}${CN_NUMERALS}]$`, 'u');
 
 function previousCodePointStart(text: string, end: number): number {
   const low = text.charCodeAt(end - 1);
@@ -76,9 +85,9 @@ function isTokenAt(text: string, start: number): boolean {
 }
 
 /**
- * 补条「价格区间」: when `text` before `i` ends with a number, a range connector and only
- * horizontal space after it (100-, 100 至 ), the offset right after that number's last digit;
- * otherwise -1. Space and connector are the filter's own predicates (after NFKC: U+00A0 is a
+ * 补条「价格区间」: when `text` before `i` ends with a number (Arabic digits, or Chinese numerals as
+ * in 十到), a range connector and only horizontal space after it (100-, 100 至 ), the offset right
+ * after that number's last digit; otherwise -1. Space and connector are the filter's own predicates (after NFKC: U+00A0 is a
  * space, a fullwidth － a connector), so the buffer never delivers a left end the filter would
  * still join to the amount after it.
  */
@@ -88,7 +97,7 @@ function rangeLeftEnd(text: string, i: number): number {
   if (k === 0 || !isRangeConnector(text.charAt(k - 1))) return -1;
   k -= 1;
   while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
-  if (k === 0 || !DIGIT.test(text.charAt(k - 1))) return -1;
+  if (k === 0 || !RANGE_LEFT.test(text.charAt(k - 1))) return -1;
   return k;
 }
 
@@ -199,6 +208,15 @@ function numberTailStart(text: string): number {
   let end = text.length - 1;
   if (text.charAt(end) === '\n' && text.charAt(end - 1) === '\r') end -= 1;
   while (end > 0 && isAmountSpace(text.charAt(end - 1))) end -= 1;
+  // A range's left number and connector at the line end (约100-⏎200元, 十到⏎二十元): the number
+  // whole, with the horizontal space before it.
+  if (end > 0 && isRangeConnector(text.charAt(end - 1))) {
+    const left = rangeLeftEnd(text, end);
+    if (left < 0) return -1;
+    let from = stripWhile(text, arabicNumberStart(text, left), LINE_TAIL);
+    while (from > 0 && isAmountSpace(text.charAt(from - 1))) from -= 1;
+    return from;
+  }
   let start = stripWhile(text, end, LINE_TAIL);
   if (start === end) return -1;
   let core = false;
@@ -394,20 +412,25 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
  * 。！？；!? and line breaks, an ASCII ? or ! inside a link excluded (the same isLinkMark as feed),
  * and a `.` before white space when it does not follow a digit. A segment holds a sentence end
  * before its last character only where the buffer kept a line's number tail with the next line
- * (lineTailStart); a line break that the filter reads inside one amount hit of the segment (只要29
- * ⏎块9: one amount across the break) ends no sentence, so that amount goes with one sentence. A
- * `.` at the end of the segment is left to the next one (the buffer confirms it on white space).
+ * (lineTailStart); a line break that the filter reads inside one amount hit (只要29⏎块9, 只要叁⏎元,
+ * 券后29⏎.9: one amount across the break) ends no sentence, so that amount goes with one sentence.
+ * The hit is read on `before` (the raw text that came before the segment, as the model wrote it,
+ * delivered or dropped) followed by the segment, so an amount whose first half (券后) went with an
+ * earlier segment still holds its break. A `.` at the end of the segment is left to the next one
+ * (the buffer confirms it on white space).
  */
-export function sentenceEnds(text: string): number[] {
+export function sentenceEnds(text: string, before = ''): number[] {
   const ends: number[] = [];
   let amounts: readonly { start: number; end: number }[] | null = null;
+  const base = before.length;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text.charAt(i);
     if (SENTENCE_ENDS.has(ch)) {
       if (isLinkMark(text, i, ch)) continue;
       if ((ch === '\n' || ch === '\r') && i < text.length - 1) {
-        amounts ??= riskSpans(text).filter((span) => span.kind === 'amount');
-        if (amounts.some((span) => span.start <= i && i < span.end)) continue;
+        amounts ??= riskSpans(before + text).filter((span) => span.kind === 'amount');
+        const at = base + i;
+        if (amounts.some((span) => span.start <= at && at < span.end)) continue;
       }
       ends.push(i);
     } else if (

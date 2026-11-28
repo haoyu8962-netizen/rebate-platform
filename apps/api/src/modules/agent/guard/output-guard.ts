@@ -87,8 +87,8 @@ function asBufferEnds(raw: string, ends: readonly number[]): string {
  * Where `segment` splits into sentences before its end: right after each run of sentence ends
  * (sentenceEnds) that more text follows; [] when its only sentence end, if any, is at its end.
  */
-function sentenceCuts(segment: string): number[] {
-  const ends = sentenceEnds(segment);
+function sentenceCuts(segment: string, before: string): number[] {
+  const ends = sentenceEnds(segment, before);
   const cuts: number[] = [];
   for (let k = 0; k < ends.length; k += 1) {
     const cut = (ends[k] as number) + 1;
@@ -116,7 +116,9 @@ export function createOutputGuard(deps: {
    * dropped sentence keeps its place among the ≤2 (no third one is sent for it), and a 复制 or
    * 口令 in it still marks the run for later bare passcodes. The run goes on. A dropped sentence
    * ends where the buffer ends a sentence (sentenceEnds: no ? or ! inside a link, no line break
-   * inside one amount); what follows that end in the same segment is a new sentence.
+   * inside one amount, read with the raw text before the segment, so a dropped sentence's amount
+   * that crosses a line break is dropped whole); what follows that end in the same segment is a
+   * new sentence.
    */
   readonly bannedWords?: BannedWordsPort;
 }): OutputGuard {
@@ -129,6 +131,9 @@ export function createOutputGuard(deps: {
   // sentence already lost a segment.
   let sentenceRaw = '';
   let dropping = false;
+  // 补条「禁用词」: the raw tail (last CONTEXT_UNITS code units) of every segment handled so far,
+  // delivered or dropped, so sentenceEnds reads an amount whose first half went earlier.
+  let rawBefore = '';
   const hits: FilterHit[] = [];
   let count: SentenceCount = EMPTY_COUNT;
   let context = '';
@@ -176,10 +181,10 @@ export function createOutputGuard(deps: {
    * when the filter leaves only 「。」), by the buffer's sentence ends (sentenceEnds: a ? or ! in a
    * link ends nothing). A segment past the ≤2 is cut off unrecorded, as one that is not dropped.
    */
-  const dropSegment = (raw: string): null => {
+  const dropSegment = (raw: string, before: string): null => {
     let state = count;
     let offset = 0;
-    for (const ch of asBufferEnds(raw, sentenceEnds(raw))) {
+    for (const ch of asBufferEnds(raw, sentenceEnds(raw, before))) {
       const next = countStep(state, ch);
       if (finalCount(next) > MAX_SENTENCES) {
         truncated = true;
@@ -223,6 +228,8 @@ export function createOutputGuard(deps: {
     judged?: boolean,
   ): { text: string; next: SentenceCount } | null => {
     closePendingDot(segment);
+    const rawPrev = rawBefore;
+    if (bannedWords !== undefined) rawBefore = tailOf(rawBefore + segment);
     const drop = judged ?? banned(segment);
     const filtered = filterAfter(context, segment, copySeen, codeSeen);
     // Before any early return: a marker in a segment that is dropped still counts for the run.
@@ -234,7 +241,7 @@ export function createOutputGuard(deps: {
     // A dropped segment's own filter hits are not recorded: none of its text is sent at all.
     if (!drop) for (const hit of filtered.hits) addHit(hit);
     const text = filtered.text;
-    if (drop) return dropSegment(segment);
+    if (drop) return dropSegment(segment, rawPrev);
     if (MEANINGLESS.test(text) && !hasOpenSentence(count)) {
       if (bannedWords !== undefined) sentenceRaw = '';
       return null;
@@ -254,7 +261,7 @@ export function createOutputGuard(deps: {
     const kept = text.slice(0, offset);
     if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
     if (bannedWords !== undefined) {
-      const ends = sentenceEnds(segment);
+      const ends = sentenceEnds(segment, rawPrev);
       const last = ends.length === 0 ? -1 : (ends[ends.length - 1] as number);
       const rest = segment.slice(last + 1);
       const before = rest.length < segment.length ? '' : sentenceRaw;
@@ -295,7 +302,7 @@ export function createOutputGuard(deps: {
   const handle = async (segment: string, out: GuardEmit[]): Promise<void> => {
     if (stopped || cutOff) return;
     if (bannedWords !== undefined) {
-      const cuts = sentenceCuts(segment);
+      const cuts = sentenceCuts(segment, rawBefore);
       if (cuts.length > 0) {
         closePendingDot(segment);
         if (!banned(segment)) {

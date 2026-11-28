@@ -98,7 +98,11 @@ const CN_MONEY_UNIT = '(?:元|块|塊|圓|圆)';
  * line break (\n, \r, \r\n) with horizontal space on either side of it, since space before the
  * break (a Markdown hard break) is no content (只要29⏎块9、只要29⏎⇥块9、只要29␠␠⏎块9、¥␠⏎29、
  * 满100␠⏎减20、满100⏎  减20 are hits), the same reading as the outbound filter; amount trigger and
- * price words never reach across a line break. */
+ * price words never reach across a line break. 补条「换行」(行末保留串并入下一行): Chinese numerals
+ * at a line end join a unit on the next line the same way (只要叁⏎元包邮、只要二十⏎块9、第三⏎元旦促销
+ * are hits, as the outbound filter reads them without the break); a decimal point or digits after
+ * the break and a range across it (只要29⏎.9元、只要2⏎9.9元、约100⏎-200元) need no pattern of their
+ * own, the part after the break is already a hit. */
 const SP = String.raw`[ \t\u3000]*`;
 const NUMBER_GAP = String.raw`[ \t\u3000]*(?:(?:\r\n|\r|\n)[ \t\u3000]*)?`;
 
@@ -113,7 +117,7 @@ const AMOUNT_PATTERNS: readonly RegExp[] = [
   new RegExp(`[¥￥]${NUMBER_GAP}\\d`, 'u'), // [¥￥]\s*\d
   new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}${ARABIC_MONEY_UNIT}`, 'u'), // \d+(\.\d+)?\s*(元|块|毛|角) + 塊 圓 圆
   new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}(?:折|%|％)`, 'u'), // \d+(\.\d+)?\s*(折|%|％)
-  new RegExp(`${CN_NUMERAL}+${SP}${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
+  new RegExp(`${CN_NUMERAL}+${NUMBER_GAP}${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
   new RegExp(`(?:返|省|减|券|立减|到手)${SP}\\d`, 'u'), // (返|省|减|券|立减|到手)\s*\d
   new RegExp(`满${SP}\\d+${NUMBER_GAP}减`, 'u'), // 满\s*\d+\s*减
   new RegExp(`${PRICE_WORDS}${SP}(?:[:：]${SP})?\\d`, 'u'), // 补条: 价格词 + 数字

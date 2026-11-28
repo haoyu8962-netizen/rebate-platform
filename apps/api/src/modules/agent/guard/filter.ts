@@ -17,6 +17,9 @@ interface Span {
 }
 
 const CN = '零〇一二两兩三四五六七八九十百千万萬亿億壹贰貳叁叄參肆伍陆陸柒捌玖拾佰仟';
+/** The Chinese numerals the amount patterns read (simplified, financial and traditional forms);
+ * shared with the sentence buffer's line-tail hold. */
+export const CN_NUMERALS = CN;
 // BR-AI-06 补条 (2026-11-12): white space inside an amount is exactly a space, a tab or an
 // ideographic space (U+0020, U+0009, U+3000; no line break, \v, \f or other white space), so
 // 很省⏎3件 is no hit. The set is read after NFKC folding: scan() also matches the folded form, so a
@@ -230,9 +233,10 @@ export function arabicNumberStart(text: string, end: number): number {
   return s;
 }
 
-// 补条「价格区间」: an Arabic number (either width, by the NFKC pass) and a connector right before an
-// amount hit, with horizontal space on either side of the connector, join the hit (100-200元).
-// Currency-first (¥100-200) and Chinese-numeral ranges are left alone.
+// 补条「价格区间」: a number (Arabic of either width, by the NFKC pass, or Chinese numerals, financial
+// and traditional forms included) and a connector right before an amount hit, with horizontal space
+// on either side of the connector, join the hit (100-200元, 十到二十元, 壹佰-贰佰元, 十 - 二十元).
+// Currency-first ranges (¥100-200) are left alone.
 const RANGE_CONNECTOR: ReadonlySet<string> = new Set('-~～到至');
 
 /** A range connector, by its own or its NFKC form (fullwidth －), as the folded scan reads it;
@@ -249,7 +253,7 @@ function rangeStart(text: string, from: number): number {
     if (k === 0 || !isRangeConnector(text.charAt(k - 1))) return s;
     k -= 1;
     while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
-    if (k === 0 || !isDigit(text.charAt(k - 1))) return s;
+    if (k === 0 || !isNumeral(text.charAt(k - 1))) return s;
     s = numberStart(text, k - 1);
   }
 }
@@ -322,12 +326,75 @@ function codeFromOf(text: string, codeSeen: boolean): number {
   return codeSeen ? 0 : text.search(CODE_MARK);
 }
 
+// 补条「换行」(行末保留串并入下一行): a line whose end, before any horizontal space, is a number tail —
+// an Arabic digit (either width), a decimal point, a currency sign, a Chinese numeral, or a range
+// connector right after a number — is read for amounts as if its line break were not there, so the
+// amount is judged as in the same text without the break (只要叁⏎元, 只要29⏎.9元, 只要2⏎9.9元,
+// 约100⏎-200元, 约100-⏎200元; 第三⏎元旦 too, as 第三元旦). An amount hit of that reading that crosses
+// the break takes the break with it; one that does not cross it is the hit the raw reading finds.
+// Lines ending in anything else (很省⏎3件, 满⏎100减, 立减⏎2024款, 29块⏎9) are never joined. The
+// sentence buffer holds exactly such a tail with its break for the next line (buffer.ts).
+const LINE_TAIL_CHAR = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN}]$`, 'u');
+const LEFT_NUMERAL = new RegExp(`^[\\p{Nd}${CN}]$`, 'u');
+const LINE_BREAK = /[\n\r]/u;
+
+function isLineTailChar(ch: string): boolean {
+  return LINE_TAIL_CHAR.test(ch) || LINE_TAIL_CHAR.test(foldedChar(ch));
+}
+
+/** The line break at `at` follows a number tail (see LINE_TAIL_CHAR) and is read as absent. */
+function joinsNextLine(text: string, at: number): boolean {
+  let k = at;
+  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  if (k === 0) return false;
+  const ch = text.charAt(k - 1);
+  if (isLineTailChar(ch)) return true;
+  if (!isRangeConnector(ch)) return false;
+  k -= 1;
+  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
+  return k > 0 && LEFT_NUMERAL.test(text.charAt(k - 1));
+}
+
+/** `text` with every joined line break (\n, \r, \r\n) removed, and each unit's offset in `text`;
+ * null when no break is joined. */
+function joinLines(text: string): { readonly text: string; readonly at: readonly number[] } | null {
+  if (!LINE_BREAK.test(text)) return null;
+  let out = '';
+  const at: number[] = [];
+  let joined = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if ((ch === '\n' || ch === '\r') && joinsNextLine(text, i)) {
+      if (ch === '\r' && text.charAt(i + 1) === '\n') i += 1;
+      joined = true;
+      continue;
+    }
+    out += ch;
+    at.push(i);
+  }
+  return joined ? { text: out, at } : null;
+}
+
 /**
- * All hit spans of `text` in its own UTF-16 offsets, from the raw and the NFKC form. `codeSeen`:
- * 复制 or 口令 appeared earlier in the run, so every bare passcode counts; otherwise only those
- * after a marker in `text` itself.
+ * All hit spans of `text` in its own UTF-16 offsets, from the raw and the NFKC form, and the amount
+ * hits of its joined-lines reading (joinLines). `codeSeen`: 复制 or 口令 appeared earlier in the
+ * run, so every bare passcode counts; otherwise only those after a marker in `text` itself.
  */
 function scan(text: string, copySeen: boolean, codeSeen: boolean): Span[] {
+  const spans = scanText(text, copySeen, codeSeen);
+  const joined = joinLines(text);
+  if (joined !== null) {
+    for (const span of scanText(joined.text, false, false)) {
+      if (span.kind !== 'amount') continue;
+      const s = joined.at[span.start];
+      const e = joined.at[span.end - 1];
+      if (s !== undefined && e !== undefined) spans.push({ start: s, end: e + 1, kind: 'amount' });
+    }
+  }
+  return spans;
+}
+
+function scanText(text: string, copySeen: boolean, codeSeen: boolean): Span[] {
   const spans: Span[] = [];
   scanForm(
     text,
