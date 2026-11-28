@@ -113,10 +113,12 @@ it.each(['\n', '\r\n'])('[AC-B3-06d#8] a line ending in a number (%j) holds that
 });
 
 it('[AC-B3-06d#8] what a line holds: Arabic tails, the token they end, 满 and a range', () => {
+  // B3-06g: a joined break holds the trailing amount-alphabet run, so the space before the token
+  // the cut steps back over is held too (看 abc12⏎: 看 goes, not 看␠).
   const cases: readonly (readonly [string, readonly string[]])[] = [
     ['共三\n', ['共']],
     ['好．\n', ['好．\n']],
-    ['看 abc12\n', ['看 ']],
+    ['看 abc12\n', ['看']],
     ['满 100\n', []],
     ['价位100 - 200\n', ['价位']],
     ['好¥\n', ['好']],

@@ -1,14 +1,18 @@
 // BR-AI-06 细则「按句缓冲」: sentence buffer shared with output-side review (BR-AI-18).
 // Segments come out as raw text (unfiltered); the guard filters them. Neither a sentence end nor
-// a forced cut falls inside a link, passcode or amount: an ASCII ? or ! inside a link is not a
-// sentence end, and a forced cut steps back before any hit or open token it would split.
+// a cut falls inside a link, passcode or amount: an ASCII ? or ! inside a link is not a sentence
+// end, and a cut is placed by one rule (cutPoint) that splits no ASCII-like token and no hit.
 import {
-  CN_NUMERALS,
-  arabicNumberStart,
+  EMPTY_READING,
+  endsInDigit,
+  isAmountAlphabet,
   isAmountSpace,
-  isRangeConnector,
+  isPoint,
+  joinsBreak,
+  readUnit,
   riskSpans,
 } from './filter.ts';
+import type { LineReading } from './filter.ts';
 
 export interface SentenceBuffer {
   push(delta: string): string[];
@@ -18,38 +22,26 @@ export interface SentenceBuffer {
 const SENTENCE_ENDS = new Set(['。', '！', '？', '；', '!', '?', '\n', '\r']);
 const FORCE_AT = 60;
 // BR-AI-06「复制…打开(淘宝|京东|拼多多)」: once 复制 is in the open sentence and its 打开X has not
-// arrived, the forced flush at FORCE_AT waits, so a passcode between them is not delivered before
-// the whole match can be deleted. 补条「缓冲上限」: that wait, and the hold of a number tail
-// (a buffer of amount characters only), are bounded by maxHeld code points
+// arrived, no cut is made, so a passcode between them is not delivered before the whole match can
+// be deleted. 补条「缓冲上限」: that wait, and the hold of a trailing amount-alphabet run (a buffer
+// of amount-alphabet characters only), are bounded by maxHeld code points
 // (agent.guard.buffer_max_chars, default DEFAULT_MAX_HELD); at the limit the buffer goes out as a
 // sentence and the usual forced-flush rule applies again. A buffer that ends in an unbroken
-// ASCII-like token holding any character other than amount characters (a link or passcode) is
-// never cut by the limit: it waits on whole, as before the limit existed, until the token ends, a
-// sentence ends or the run ends, since the back half of a split link no longer reads as a link
-// and would go out unfiltered. A trailing run of amount characters only (digits, points, currency
-// signs: 复制 or 满 + a long digit run) is a number tail and is bounded like any other hold. The
-// limit flush is no sentence end: like the forced flush at FORCE_AT it only hands the held text
-// to the filter and the review, so it takes no place among the ≤2 sentences.
+// ASCII-like token holding any character outside the amount alphabet (a link or passcode) is never
+// cut by the limit: it waits on whole, as before the limit existed, until the token ends, a
+// sentence ends or the run ends, since the back half of a split link no longer reads as a link and
+// would go out unfiltered. A trailing token of amount-alphabet characters only (复制 or 满 + a long
+// digit run) is bounded like any other hold. The limit flush is no sentence end: like the forced
+// flush at FORCE_AT it only hands the held text to the filter and the review, so it takes no place
+// among the ≤2 sentences.
 const DEFAULT_MAX_HELD = 2000;
 const COPY_OPEN_ENDS = ['打开淘宝', '打开京东', '打开拼多多'];
 const DIGIT = /^\p{Nd}$/u;
 const SPACE = /^\s$/u;
-// A forced cut keeps a tail that may still grow into a hit (O-G4 and cross-segment links,
-// passcodes and 打开…): an ASCII-like token, then amount characters (with 块 / 元, so the 角
-// digit after them is never split off) and amount trigger words.
+// ASCII-like token characters (links, passcodes): a cut never falls between two of them.
 const TOKEN_CHAR = /^[\x21-\x7e！-～\p{Sc}]$/u;
-const AMOUNT_CHAR =
-  /^[\s\p{Nd}.．%％\p{Sc}零〇一二两兩三四五六七八九十百千万萬亿億壹贰貳叁叄參肆伍陆陸柒捌玖拾佰仟块塊元圓圆]$/u;
-const TRIGGERS = ['立减', '到手', '返', '省', '减', '券', '满'];
-const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '打开', '打', '复', '立', '到'];
-// 补条「换行」: the number tail of a line (Arabic digits of either width, a decimal point, a
-// currency sign, Chinese numerals as the filter reads them, financial and traditional forms
-// included; or a range connector right after a number), with any horizontal space between it and
-// the break, waits for the next line, which may complete the amount (the filter reads the break of
-// such a line as absent: filter.ts joinLines).
-const LINE_TAIL = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN_NUMERALS}]$`, 'u');
-const LINE_TAIL_CORE = new RegExp(`^[\\p{Nd}\\p{Sc}${CN_NUMERALS}]$`, 'u');
-const RANGE_LEFT = new RegExp(`^[\\p{Nd}${CN_NUMERALS}]$`, 'u');
+// The start of 打开X or 复制 at the end of the buffer is held, so the whole word reaches the filter.
+const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '打开', '打', '复'];
 
 function previousCodePointStart(text: string, end: number): number {
   const low = text.charCodeAt(end - 1);
@@ -58,16 +50,6 @@ function previousCodePointStart(text: string, end: number): number {
     if (high >= 0xd800 && high <= 0xdbff) return end - 2;
   }
   return end - 1;
-}
-
-function stripWhile(text: string, end: number, test: RegExp): number {
-  let i = end;
-  while (i > 0) {
-    const start = previousCodePointStart(text, i);
-    if (!test.test(text.slice(start, i))) break;
-    i = start;
-  }
-  return i;
 }
 
 function nextCodePointEnd(text: string, start: number): number {
@@ -86,21 +68,9 @@ function isTokenAt(text: string, start: number): boolean {
 
 const isLineBreak = (ch: string): boolean => ch === '\n' || ch === '\r';
 
-/** Back from `end` over horizontal space (the filter's set) and line breaks. */
-function skipGapBack(text: string, end: number): number {
-  let k = end;
-  while (k > 0) {
-    const ch = text.charAt(k - 1);
-    if (!isLineBreak(ch) && !isAmountSpace(ch)) break;
-    k -= 1;
-  }
-  return k;
-}
-
 /**
  * Where the run of white space (horizontal space and line breaks) that ends at `end` starts, when it
- * holds a line break (a break block, read by the filter as absent after a number tail); `end`
- * otherwise.
+ * holds a line break; `end` otherwise.
  */
 function blockStart(text: string, end: number): number {
   let k = end;
@@ -115,60 +85,25 @@ function blockStart(text: string, end: number): number {
 }
 
 /**
- * 补条「价格区间」: when `text` before `i` ends with a number (Arabic digits, or Chinese numerals as
- * in 十到), a range connector and only white space after it (100-, 100 至 ), the offset right after
- * that number's last digit; otherwise -1. Space and connector are the filter's own predicates
- * (after NFKC: U+00A0 is a space, a fullwidth － a connector), so the buffer never delivers a left
- * end the filter would still join to the amount after it. 补条「换行」: a line break block on either
- * side of the connector is read as absent, as the filter reads it after a number or a connector
- * that follows one (约100⏎-⏎200元); the buffer only ever holds such breaks.
+ * 补条「换行」: a digit ends `text` before `end`, right there or before a break block (2⏎9⏎. reads
+ * as 29.), so a `.` there is a decimal point and no sentence end.
  */
-function rangeLeftEnd(text: string, i: number): number {
-  let k = skipGapBack(text, i);
-  if (k === 0 || !isRangeConnector(text.charAt(k - 1))) return -1;
-  k = skipGapBack(text, k - 1);
-  if (k === 0 || !RANGE_LEFT.test(text.charAt(k - 1))) return -1;
-  return k;
+function digitBefore(text: string, end: number): boolean {
+  const at = blockStart(text, end);
+  if (at <= 0) return false;
+  return DIGIT.test(text.slice(previousCodePointStart(text, at), at));
 }
 
 /**
- * UTF-16 offset where the retained tail of a forced cut starts: the BR-AI-06 run of digits,
- * points, white space and currency signs, widened (O-G4) until it neither splits an ASCII-like
- * token, an amount trigger word, a range's left number and connector, nor a hit span; an amount
- * hit at the cut is kept whole, so a neighbouring amount in the next text still merges into one
- * placeholder. `tokenFrom` is where the trailing token run starts (the buffer tracks it per code
- * point), so a long run is not rescanned on every forced-cut check.
+ * A cut position of `text`: no ASCII-like token is split there and the character before it cannot
+ * be part of an amount hit (an amount hit is a run of amount-alphabet characters, so it never
+ * crosses such a position). The start of the text is one.
  */
-function retainFrom(text: string, tokenFrom: number): number {
-  let i = text.length;
-  for (const partial of PARTIAL_AT_END) {
-    if (text.endsWith(partial)) {
-      i -= partial.length;
-      break;
-    }
-  }
-  i = i === text.length ? Math.min(tokenFrom, i) : stripWhile(text, i, TOKEN_CHAR);
-  let spans: readonly { start: number; end: number; kind: string }[] | null = null;
-  for (;;) {
-    const before = i;
-    i = stripWhile(text, i, AMOUNT_CHAR);
-    const trigger = TRIGGERS.find((word) => text.startsWith(word, i - word.length));
-    if (trigger !== undefined) i -= trigger.length;
-    const rangeLeft = rangeLeftEnd(text, i);
-    if (rangeLeft >= 0) i = rangeLeft;
-    if (i > 0 && isTokenAt(text, previousCodePointStart(text, i)) && isTokenAt(text, i)) {
-      i = stripWhile(text, i, TOKEN_CHAR);
-    }
-    if (i > 0) {
-      spans ??= riskSpans(text);
-      for (const span of spans) {
-        if (span.start < i && (i < span.end || (i === span.end && span.kind === 'amount'))) {
-          i = span.start;
-        }
-      }
-    }
-    if (i === before || i === 0) return i;
-  }
+function isStop(text: string, at: number): boolean {
+  if (at <= 0) return true;
+  const before = text.slice(previousCodePointStart(text, at), at);
+  if (isAmountAlphabet(before)) return false;
+  return !TOKEN_CHAR.test(before) || !isTokenAt(text, at);
 }
 
 // An ASCII ? or ! continues a link when the URL-character run before it already reads as one
@@ -202,126 +137,10 @@ function isLinkMark(text: string, end: number, ch: string): boolean {
   return (ch === '?' || ch === '!') && insideLink(text, end);
 }
 
-/**
- * 补条「换行」: where the number tail of the line that `text` just ended (with \n, \r or \r\n)
- * starts, or -1 when the line does not end in a number. Horizontal space and further line breaks
- * right before the break (a Markdown hard break「29␠␠⏎」, a blank line「29⏎⏎」) are no content, so
- * the line still ends in that number and the whole break block is held with it; a line of only
- * space is not held. A tail read across earlier blocks is one tail (二⏎十⏎, 2⏎9⏎.⏎): every block
- * right after a tail character is read as absent, as the filter's joinLines reads it, so no line of
- * one number goes out before the line that completes it. The tail takes the ASCII-like token it
- * ends (a passcode or link is never split), a 满 before it (满100⏎减20), a range's left number and
- * connector with that number whole (thousands commas included: 约1,000 - 2,000⏎元; a Chinese
- * numeral left end right before an ASCII connector too: 约十-二⏎十元), and the horizontal space
- * before the number (not before a token), so a hit in the next segment still takes that space as it
- * does in one text (到手价 29⏎块9 → 到手价见卡片). A cut that would still fall inside a hit of the line
- * (只要29块9⏎: the 角 digit is part of 29块9; 满100减20⏎; 到手 29⏎) steps back to the start of that
- * hit, as a forced cut does: the first half would go out filtered on its own and the rest of the hit
- * would leak.
- */
-function lineTailStart(text: string): number {
-  const start = numberTailStart(text);
-  if (start <= 0) return start;
-  const spans = riskSpans(text);
-  let cut = start;
-  for (let moved = true; moved;) {
-    moved = false;
-    for (const span of spans) {
-      if (span.start < cut && cut < span.end) {
-        cut = span.start;
-        moved = true;
-      }
-    }
-  }
-  if (cut === start) return start;
-  while (cut > 0 && isAmountSpace(text.charAt(cut - 1))) cut -= 1;
-  return cut;
-}
-
-/**
- * Start of the run of line-tail characters that ends at `end`, read across every break block right
- * after a line-tail character (the filter reads such a block as absent: 2⏎9⏎.⏎9 is one run).
- */
-function stripTail(text: string, end: number): number {
-  let i = end;
-  for (;;) {
-    i = stripWhile(text, i, LINE_TAIL);
-    const block = blockStart(text, i);
-    if (block === i || block === 0) return i;
-    if (!LINE_TAIL.test(text.slice(previousCodePointStart(text, block), block))) return i;
-    i = block;
-  }
-}
-
-/** A range's left number that ends at `left` (rangeLeftEnd), whole, with the space before it. */
-function rangeNumberStart(text: string, left: number): number {
-  let from = stripTail(text, arabicNumberStart(text, left));
-  while (from > 0 && isAmountSpace(text.charAt(from - 1))) from -= 1;
-  return from;
-}
-
-function numberTailStart(text: string): number {
-  const end = blockStart(text, text.length);
-  if (end <= 0) return -1;
-  // A range's left number and connector at the line end (约100-⏎200元, 十到⏎二十元): the number
-  // whole, with the horizontal space before it.
-  if (isRangeConnector(text.charAt(end - 1))) {
-    const left = rangeLeftEnd(text, end);
-    return left < 0 ? -1 : rangeNumberStart(text, left);
-  }
-  const tail = stripTail(text, end);
-  if (tail === end) return -1;
-  let core = false;
-  for (const ch of text.slice(tail, end)) {
-    if (LINE_TAIL_CORE.test(ch)) {
-      core = true;
-      break;
-    }
-  }
-  if (!core) return -1;
-  let start = tail;
-  const token = start > 0 && isTokenAt(text, start - 1);
-  if (token) start = stripWhile(text, start, TOKEN_CHAR);
-  let k = start;
-  while (k > 0 && isAmountSpace(text.charAt(k - 1))) k -= 1;
-  if (text.charAt(k - 1) === '满') return k - 1;
-  const from = token ? start : k;
-  // The connector right before the tail may itself be ASCII (约十-二十⏎: the token stops at the
-  // Chinese numeral before -), so the range is looked for before the tail and before the token.
-  let rangeLeft = rangeLeftEnd(text, tail);
-  if (rangeLeft < 0 && start !== tail) rangeLeft = rangeLeftEnd(text, start);
-  if (rangeLeft < 0) return from;
-  return Math.min(from, rangeNumberStart(text, rangeLeft));
-}
-
-/**
- * 补条「换行」: a digit ends `text` before `end`, right there or before a break block (2⏎9⏎. reads
- * as 29.), so a `.` there is a decimal point and no sentence end.
- */
-function digitBefore(text: string, end: number): boolean {
-  const at = blockStart(text, end);
-  if (at <= 0) return false;
-  return DIGIT.test(text.slice(previousCodePointStart(text, at), at));
-}
-
-/** `ch` ends `text` at `end` and is a range connector whose left number rangeLeftEnd finds. */
-function rangeLink(text: string, end: number, ch: string): boolean {
-  return isRangeConnector(ch) && rangeLeftEnd(text, end) >= 0;
-}
-
 function heldLimit(maxHeld: number | undefined): number {
   if (maxHeld === undefined || !Number.isFinite(maxHeld)) return DEFAULT_MAX_HELD;
   // Below FORCE_AT nothing is held yet, so a smaller limit would only shorten every sentence.
   return Math.max(FORCE_AT, Math.floor(maxHeld));
-}
-
-function countCodePoints(text: string): number {
-  let n = 0;
-  for (const ch of text) {
-    void ch;
-    n += 1;
-  }
-  return n;
 }
 
 export function createSentenceBuffer(options?: { readonly maxHeld?: number }): SentenceBuffer {
@@ -330,88 +149,130 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
   let size = 0;
   let pendingHigh = '';
   let pendingDot = false;
-  let previous = '';
-  // The whole buffer is one ASCII-like token, or only amount characters: retainFrom is then
-  // exactly 0 (nothing can be cut), so a long unbroken run is not rescanned per code point.
+  // 补条「换行」: the filter's joined-lines reading of the whole run so far (filter.ts readUnit), and
+  // the last code point of it that is no white space: whether a line break is read as absent
+  // (joinsBreak) and whether a `.` follows a digit come from the filter's own judgement.
+  let reading: LineReading = EMPTY_READING;
+  let lastContent = '';
+  // That code point is a point with no digit right before it in the reading: no decimal point, so
+  // in no amount hit (the filter's NUM and numberStart take a point only after a digit), and a break
+  // after it is no part of one either (这款是全网最低.⏎可以看看。, 好．⏎).
+  let lonePoint = false;
+  // The whole buffer is ASCII-like token characters / amount-alphabet characters.
   let allToken = true;
   let allAmount = true;
-  // 补条「价格区间」: every code point of the buffer is an amount character or a range connector
-  // right after a number (rangeLeftEnd finds that number: 1至2至3, 100 - 200 -). From any offset
-  // of such a buffer the retainFrom walk keeps stepping left (over the amount characters, then
-  // from each connector to its left number) down to 0, so retainFrom is exactly 0 and a long
-  // chain is not walked back again on every connector (linear time on「1至」× n).
-  let allRange = true;
-  // UTF-16 offset where the trailing run of ASCII-like token characters starts.
+  // UTF-16 offsets where the trailing run of amount-alphabet characters and the trailing run of
+  // token characters start (buffer.length when the last code point is not one).
+  let runFrom = 0;
   let tokenFrom = 0;
-  // That trailing run holds amount characters only (true when it is empty); kept per code point,
-  // so the limit check never looks back over the run.
+  // The trailing token run holds amount-alphabet characters only (true when it is empty); kept per
+  // code point, so the limit check never looks back over the run.
   let tokenAmount = true;
-  // The last forced-cut check found nothing to cut: the whole buffer is a tail that may still
-  // grow into a hit. While it grows only by token or amount characters it is held on (a number
-  // tail until maxHeld; a trailing token until it ends), so the check is not repeated per code
-  // point (linear time on a long run such as「 1 2 3」+ letters); any other character runs it
-  // again.
+  // The largest cut position (isStop) below buffer.length, and whether the last code point is an
+  // amount-alphabet / token character: kept per code point, so the cut needs no backward scan.
+  let lastStop = 0;
+  let lastAmount = false;
+  let lastToken = false;
+  // The last forced-cut check found nothing to cut. Only a code point outside both the alphabet and
+  // the token characters can make a later cut possible, so the check waits for one (linear time
+  // on a long run such as「 1 2 3」+ letters).
   let stuck = false;
   // 复制 is in the buffer and no 打开X has followed it yet.
   let copyOpen = false;
-  // 补条「换行」: the whole buffer is a held line tail (the last line break kept it all, or cut the
-  // buffer down to it), and every code point since is a line-tail character, white space or a range
-  // connector right after a number. The next line break then keeps the whole buffer again without
-  // walking it back (linear time on「1⏎」× n: the hold stays bounded by maxHeld).
-  let heldWhole = false;
-  // The last code point fed that is no white space (horizontal space or line break).
-  let lastContent = '';
 
-  const flush = (out: string[]): void => {
-    if (buffer !== '') out.push(buffer);
+  const reset = (): void => {
     buffer = '';
     size = 0;
     allToken = true;
     allAmount = true;
-    allRange = true;
+    runFrom = 0;
     tokenFrom = 0;
     tokenAmount = true;
+    lastStop = 0;
+    lastAmount = false;
+    lastToken = false;
     stuck = false;
     copyOpen = false;
-    heldWhole = false;
   };
 
-  const rescan = (): void => {
-    // A forced cut may have delivered 复制; only an unmatched one in the retained tail holds it.
-    const copyStart = buffer.lastIndexOf('复制');
-    copyOpen =
-      copyStart >= 0 && !COPY_OPEN_ENDS.some((end) => buffer.indexOf(end, copyStart + 2) >= 0);
-    allToken = true;
-    allAmount = true;
-    allRange = true;
-    tokenFrom = 0;
-    tokenAmount = true;
-    stuck = false;
-    heldWhole = false;
-    let offset = 0;
-    for (const ch of buffer) {
-      const token = TOKEN_CHAR.test(ch);
-      const amount = AMOUNT_CHAR.test(ch);
-      if (allToken && !token) allToken = false;
-      if (allAmount && !amount) allAmount = false;
-      offset += ch.length;
-      if (allRange && !amount) allRange = rangeLink(buffer, offset, ch);
-      if (!token) {
-        tokenFrom = offset;
-        tokenAmount = true;
-      } else if (!amount) {
-        tokenAmount = false;
-      }
+  /** Appends one code point and keeps the per-code-point state. */
+  const append = (ch: string): void => {
+    const amount = isAmountAlphabet(ch);
+    const token = TOKEN_CHAR.test(ch);
+    const at = buffer.length;
+    if (at === 0 || (!lastAmount && !(lastToken && token))) lastStop = at;
+    buffer += ch;
+    size += 1;
+    if (allToken && !token) allToken = false;
+    if (allAmount && !amount) allAmount = false;
+    if (!amount) runFrom = buffer.length;
+    if (!token) {
+      tokenFrom = buffer.length;
+      tokenAmount = true;
+    } else if (!amount) {
+      tokenAmount = false;
     }
+    lastAmount = amount;
+    lastToken = token;
+  };
+
+  const flush = (out: string[]): void => {
+    if (buffer !== '') out.push(buffer);
+    reset();
+  };
+
+  /** The largest cut position at or before `at` (at < buffer.length). */
+  const stopAtOrBefore = (at: number): number => {
+    // No cut position lies between lastStop and the end of the buffer.
+    if (at >= lastStop) return lastStop;
+    let k = at;
+    while (k > 0 && !isStop(buffer, k)) k = previousCodePointStart(buffer, k);
+    return k;
+  };
+
+  /**
+   * Where the buffer is cut, at a line break the filter reads as absent and at the forced flush:
+   * the start of the trailing amount-alphabet run (with the trailing token, which may still grow,
+   * and a trailing start of 打开X / 复制), stepped back to a cut position (isStop: no token split, no
+   * amount-alphabet character before it) and back before any hit it would split (an amount hit that
+   * ends there too, so a neighbouring amount in the next text still merges into one placeholder).
+   * Nothing is cut while 复制 waits for its 打开X. Everything before the cut goes out now.
+   */
+  const cutPoint = (): number => {
+    if (copyOpen) return 0;
+    const end = buffer.length;
+    let start = Math.min(runFrom, tokenFrom);
+    const partial = PARTIAL_AT_END.find((word) => buffer.endsWith(word));
+    if (partial !== undefined) start = Math.min(start, end - partial.length);
+    if (start >= end) return end;
+    let cut = stopAtOrBefore(start);
+    let spans: ReturnType<typeof riskSpans> | null = null;
+    while (cut > 0) {
+      spans ??= riskSpans(buffer);
+      let moved = false;
+      for (const span of spans) {
+        if (span.start < cut && (cut < span.end || (cut === span.end && span.kind === 'amount'))) {
+          cut = span.start;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+      cut = stopAtOrBefore(cut);
+    }
+    return cut;
   };
 
   /** Delivers buffer[0, keep) and keeps the rest as the open sentence. */
   const cutAt = (keep: number, out: string[]): void => {
     if (keep <= 0) return;
     out.push(buffer.slice(0, keep));
-    buffer = buffer.slice(keep);
-    size = countCodePoints(buffer);
-    rescan();
+    const rest = buffer.slice(keep);
+    reset();
+    for (const ch of rest) append(ch);
+    // A cut may have delivered 复制; only an unmatched one in the retained tail holds it.
+    const copyStart = buffer.lastIndexOf('复制');
+    copyOpen =
+      copyStart >= 0 && !COPY_OPEN_ENDS.some((word) => buffer.indexOf(word, copyStart + 2) >= 0);
   };
 
   const feed = (ch: string, out: string[]): void => {
@@ -420,59 +281,41 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       if (SPACE.test(ch)) flush(out);
     }
     const linkMark = isLinkMark(buffer, buffer.length, ch);
-    // A `.` right after a digit, or after a held break block after one (2⏎9⏎.), is a decimal point.
-    const afterDigit = buffer === '' ? DIGIT.test(previous) : digitBefore(buffer, buffer.length);
-    buffer += ch;
-    size += 1;
-    const token = TOKEN_CHAR.test(ch);
-    const amount = AMOUNT_CHAR.test(ch);
-    if (allToken && !token) allToken = false;
-    if (allAmount && !amount) allAmount = false;
-    if (allRange && !amount) allRange = rangeLink(buffer, buffer.length, ch);
-    if (!token) {
-      tokenFrom = buffer.length;
-      tokenAmount = true;
-    } else if (!amount) {
-      tokenAmount = false;
-    }
-    if (!token && !amount) stuck = false;
     const lineBreak = isLineBreak(ch);
-    const white = lineBreak || isAmountSpace(ch);
-    if (
-      heldWhole &&
-      !white &&
-      !LINE_TAIL.test(ch) &&
-      !(isRangeConnector(ch) && RANGE_LEFT.test(lastContent))
-    ) {
-      heldWhole = false;
+    // Read before this code point: the filter reads this break block as absent / the reading has a
+    // digit right before this `.` (2⏎9⏎. reads as 29.; 29 . does not; ①. reads as 1.).
+    const joined = lineBreak && joinsBreak(reading) && !lonePoint;
+    const afterDigit = reading.gap !== 1 && endsInDigit(lastContent);
+    for (let unit = 0; unit < ch.length; unit += 1) reading = readUnit(reading, ch.charAt(unit));
+    if (!lineBreak && !isAmountSpace(ch)) {
+      lastContent = ch;
+      lonePoint = isPoint(ch) && !afterDigit;
     }
-    if (!white) lastContent = ch;
+    append(ch);
+    if (!lastAmount && !lastToken) stuck = false;
     if (SENTENCE_ENDS.has(ch) && !linkMark) {
-      const tail = !lineBreak ? -1 : heldWhole ? 0 : lineTailStart(buffer);
-      if (tail < 0) {
-        flush(out);
-      } else {
-        cutAt(tail, out);
-        heldWhole = true;
-      }
+      // 补条「换行」: a break the filter reads as absent holds the trailing run with it for the next
+      // line, which may complete the amount (not after a lone point, which no hit holds); any other
+      // sentence end delivers the whole buffer.
+      if (joined) cutAt(cutPoint(), out);
+      else flush(out);
     } else if (ch === '.' && !afterDigit) {
       pendingDot = true;
     }
-    previous = ch;
     if (buffer.endsWith('复制')) copyOpen = true;
-    else if (copyOpen && COPY_OPEN_ENDS.some((end) => buffer.endsWith(end))) copyOpen = false;
+    else if (copyOpen && COPY_OPEN_ENDS.some((word) => buffer.endsWith(word))) copyOpen = false;
     if (size >= FORCE_AT && (allAmount || !allToken)) {
       if (!copyOpen && !allAmount && !stuck) {
-        const keep = allRange ? 0 : retainFrom(buffer, tokenFrom);
+        const keep = cutPoint();
         if (keep > 0) cutAt(keep, out);
         else stuck = true;
       }
-      // 补条「缓冲上限」: what the forced cut still holds (复制 waiting for 打开X, a number tail)
-      // goes out at maxHeld. A buffer that ends in an unbroken ASCII-like token with a letter or
-      // other non-amount character in it waits on whole, so the limit never splits a link or
-      // passcode (O(1) per code point while the token grows); a buffer of amount characters only,
-      // or one whose trailing run is amount characters only (复制 / 满 + digits), is a number tail
-      // and goes out at the limit. This flush ends no sentence (the ≤2 count is untouched).
+      // 补条「缓冲上限」: what the forced cut still holds (复制 waiting for 打开X, a trailing
+      // amount-alphabet run) goes out at maxHeld. A buffer that ends in an unbroken ASCII-like token
+      // with a character outside the amount alphabet waits on whole, so the limit never splits a
+      // link or passcode (O(1) per code point while the token grows); a buffer of amount-alphabet
+      // characters only, or one whose trailing token is (复制 / 满 + digits), goes out at the limit.
+      // This flush ends no sentence (the ≤2 count is untouched).
       if (size >= maxHeld && (allAmount || tokenAmount)) flush(out);
     }
   };
@@ -496,7 +339,9 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       pendingHigh = '';
       pendingDot = false;
       flush(out);
-      previous = '';
+      reading = EMPTY_READING;
+      lastContent = '';
+      lonePoint = false;
       return out;
     },
   };
@@ -508,7 +353,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
  * 。！？；!? and line breaks, an ASCII ? or ! inside a link excluded (the same isLinkMark as feed),
  * and a `.` before white space when it does not follow a digit (nor a break block after a digit, as
  * feed reads 2⏎9⏎.: digitBefore). A segment holds a sentence end before its last character only
- * where the buffer kept a line's number tail with the next line (lineTailStart); a line break that
+ * where the buffer kept a line's tail with the next line (cutPoint); a line break that
  * the filter reads inside one amount hit (只要29⏎块9, 只要叁⏎元, 券后29⏎.9, 只要二⏎十⏎元, 只要2⏎⏎9.9元:
  * one amount across the breaks) ends no sentence, so that amount goes with one sentence. The hit is
  * read on `before` (the raw text that came before the segment, as the model wrote it, delivered or

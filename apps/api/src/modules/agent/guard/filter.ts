@@ -17,8 +17,7 @@ interface Span {
 }
 
 const CN = '零〇一二两兩三四五六七八九十百千万萬亿億壹贰貳叁叄參肆伍陆陸柒捌玖拾佰仟';
-/** The Chinese numerals the amount patterns read (simplified, financial and traditional forms);
- * shared with the sentence buffer's line-tail hold. */
+/** The Chinese numerals the amount patterns read (simplified, financial and traditional forms). */
 export const CN_NUMERALS = CN;
 // BR-AI-06 补条 (2026-11-12): white space inside an amount is exactly a space, a tab or an
 // ideographic space (U+0020, U+0009, U+3000; no line break, \v, \f or other white space), so
@@ -36,12 +35,20 @@ const H = `${SP}*`;
 const LB = String.raw`(?:\r\n|\r|\n)`;
 const GAP = `${H}(?:${LB}${H})?`;
 const NUM = String.raw`\d+(?:\.(?:${H}${LB}${H})?\d+)?`;
+// The pieces the amount patterns are built from; the amount alphabet (isAmountAlphabet) is derived
+// from the same constants, so a new unit or trigger word changes both at once.
+const CURRENCY = '¥￥';
+const UNITS: readonly string[] = ['元', '块', '塊', '圓', '圆', '毛', '角', '折', '%', '％'];
+const CN_UNITS: readonly string[] = ['元', '块', '塊', '圓', '圆'];
+const TRIGGERS: readonly string[] = ['立减', '到手', '返', '省', '减', '券'];
+const FULL = '满';
+const OFF = '减';
 const AMOUNT_PATTERNS: readonly RegExp[] = [
-  new RegExp(`[¥￥]${GAP}${NUM}`, 'gu'),
-  new RegExp(`(?<!\\d)${NUM}${GAP}(?:元|块|塊|圓|圆|毛|角|折|%|％)`, 'gu'),
-  new RegExp(`(?<![${CN}])[${CN}]+${H}(?:元|块|塊|圓|圆)`, 'gu'),
-  new RegExp(`(?:立减|到手|返|省|减|券)${H}${NUM}`, 'gu'),
-  new RegExp(`满${H}\\d+${GAP}减`, 'gu'),
+  new RegExp(`[${CURRENCY}]${GAP}${NUM}`, 'gu'),
+  new RegExp(`(?<!\\d)${NUM}${GAP}(?:${UNITS.join('|')})`, 'gu'),
+  new RegExp(`(?<![${CN}])[${CN}]+${H}(?:${CN_UNITS.join('|')})`, 'gu'),
+  new RegExp(`(?:${TRIGGERS.join('|')})${H}${NUM}`, 'gu'),
+  new RegExp(`${FULL}${H}\\d+${GAP}${OFF}`, 'gu'),
 ];
 // 补条「不带单位的价格」: the number right after a price word (across horizontal space and one
 // colon) is an amount hit; only the number (group 1) is replaced, the word and colon stay.
@@ -54,7 +61,7 @@ const AMOUNT_SPACE = /^[ \t\u3000]$/u;
 /**
  * White space as the amount patterns read it: space, tab, ideographic space, or a character whose
  * NFKC form is one of them (U+00A0, U+2002: scan() also matches the folded text, where they are
- * spaces). Shared with the sentence buffer, so the buffer holds exactly what the filter can join.
+ * spaces). Shared with the sentence buffer's line reading (readUnit).
  */
 export function isAmountSpace(ch: string): boolean {
   return AMOUNT_SPACE.test(ch) || AMOUNT_SPACE.test(foldedChar(ch));
@@ -154,14 +161,26 @@ function trimEnd(text: string, start: number, end: number, min: number): number 
 // point and a digit. So 9块3件 loses the 3.
 const CN_SET: ReadonlySet<string> = new Set(CN);
 const PLACE_SET: ReadonlySet<string> = new Set('十百千万萬亿億拾佰仟');
-const JIAO_UNIT: ReadonlySet<string> = new Set('块塊元圓圆');
+const JIAO_UNIT: ReadonlySet<string> = new Set(CN_UNITS);
 const JIAO_CN_DIGIT: ReadonlySet<string> = new Set(
   '〇零一二两兩三四五六七八九壹贰貳叁叄參肆伍陆陸柒捌玖',
 );
 const isDigit = (ch: string): boolean => ch >= '0' && ch <= '9';
 const isNumeral = (ch: string): boolean => isDigit(ch) || CN_SET.has(ch);
 const isAnyWidthDigit = (ch: string): boolean => isDigit(ch) || (ch >= '０' && ch <= '９');
-const isPoint = (ch: string): boolean => ch === '.' || ch === '．';
+/** A decimal point as the amount patterns read it raw; shared with the sentence buffer. */
+export const isPoint = (ch: string): boolean => ch === '.' || ch === '．';
+const DECIMAL_DIGIT = /^\p{Nd}$/u;
+
+/**
+ * `ch` (one code point) reads as ending in a digit, itself or by its NFKC form as the folded scan
+ * reads it (２, ①, ¼): a point right after it may be a decimal point. Shared with the sentence buffer.
+ */
+export function endsInDigit(ch: string): boolean {
+  if (DECIMAL_DIGIT.test(ch)) return true;
+  const folded = foldedChar(ch);
+  return folded !== '' && isDigit(folded.charAt(folded.length - 1));
+}
 
 /** End offset of the 角 digit after a 块 / 元 that ends at `i`, or `i` when there is none. */
 function jiaoEnd(text: string, i: number): number {
@@ -206,7 +225,7 @@ function numberStart(text: string, from: number): number {
  * Start of the Arabic number (either width) that ends right before `end`, read as numberStart
  * reads it on the folded text: decimal points between digits and thousands commas (a comma with
  * exactly three digits after it) belong to the number, so 1,000 starts at its 1. `end` when no
- * digit ends there. Shared with the sentence buffer's line-tail and range holds.
+ * digit ends there.
  */
 export function arabicNumberStart(text: string, end: number): number {
   const digitAt = (i: number): boolean => {
@@ -239,10 +258,49 @@ export function arabicNumberStart(text: string, end: number): number {
 // Currency-first ranges (¥100-200) are left alone.
 const RANGE_CONNECTOR: ReadonlySet<string> = new Set('-~～到至');
 
-/** A range connector, by its own or its NFKC form (fullwidth －), as the folded scan reads it;
- * shared with the sentence buffer. */
+/** A range connector, by its own or its NFKC form (fullwidth －), as the folded scan reads it. */
 export function isRangeConnector(ch: string): boolean {
   return RANGE_CONNECTOR.has(ch) || RANGE_CONNECTOR.has(foldedChar(ch));
+}
+
+// The amount alphabet: every character an amount hit can hold, from the constants the amount
+// patterns, extendAmount and joinLines are built from — digits, Chinese numerals (financial and
+// traditional forms), currency signs, decimal points, the thousands comma, the units, the range
+// connectors, the trigger words of the amount patterns, horizontal space (the patterns' own and the
+// HORIZONTAL_SPACE the 角 digit and the space before a hit are read across) and line breaks (a
+// joined break block). Price words are not in it: they are never part of a hit.
+const AMOUNT_ALPHABET: ReadonlySet<string> = new Set([
+  ...'0123456789',
+  ...CN,
+  ...CURRENCY,
+  '.',
+  '．',
+  ',',
+  ...UNITS.join(''),
+  ...RANGE_CONNECTOR,
+  ...TRIGGERS.join(''),
+  FULL,
+  OFF,
+  ' ',
+  '\t',
+  '　',
+  '\n',
+  '\r',
+]);
+
+function inAmountAlphabet(ch: string): boolean {
+  return AMOUNT_ALPHABET.has(ch) || isLineTailChar(ch) || HORIZONTAL_SPACE.test(ch);
+}
+
+/**
+ * Whether `ch` (one code point) can be part of an amount hit: it is in the amount alphabet, or its
+ * NFKC form (as the folded scan reads it) holds a character that is (U+00A0, －, ２, ①, ¼). A hit is
+ * a run of such characters, so the sentence buffer holds only the trailing run of them.
+ */
+export function isAmountAlphabet(ch: string): boolean {
+  if (inAmountAlphabet(ch)) return true;
+  for (const folded of foldedChar(ch)) if (inAmountAlphabet(folded)) return true;
+  return false;
 }
 
 function rangeStart(text: string, from: number): number {
@@ -336,8 +394,8 @@ function codeFromOf(text: string, codeSeen: boolean): number {
 // number broken over several lines is one tail (只要2⏎9⏎.⏎9元, 约1⏎0⏎0⏎-⏎2⏎0⏎0⏎元). An amount hit of
 // that reading that crosses a block takes the block with it; one that does not cross it is the hit
 // the raw reading finds. Lines ending in anything else (很省⏎3件, 满⏎100减, 立减⏎2024款, 29块⏎9) are
-// never joined. The sentence buffer holds exactly such a tail with its blocks for the next line
-// (buffer.ts).
+// never joined. At such a break the sentence buffer holds its trailing amount-alphabet run, blocks
+// included, for the next line (buffer.ts cutPoint).
 const LINE_TAIL_CHAR = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN}]$`, 'u');
 const LEFT_NUMERAL = new RegExp(`^[\\p{Nd}${CN}]$`, 'u');
 const LINE_BREAK = /[\n\r]/u;
@@ -346,17 +404,38 @@ function isLineTailChar(ch: string): boolean {
   return LINE_TAIL_CHAR.test(ch) || LINE_TAIL_CHAR.test(foldedChar(ch));
 }
 
-/** `read` (the joined reading so far, ending in a character that is no white space) ends in a number
- * tail (see LINE_TAIL_CHAR), so a break block right after it is read as absent. */
-function endsInLineTail(read: string): boolean {
-  let k = read.length;
-  if (k === 0) return false;
-  const ch = read.charAt(k - 1);
-  if (isLineTailChar(ch)) return true;
-  if (!isRangeConnector(ch)) return false;
-  k -= 1;
-  while (k > 0 && isAmountSpace(read.charAt(k - 1))) k -= 1;
-  return k > 0 && LEFT_NUMERAL.test(read.charAt(k - 1));
+/**
+ * The joined-lines reading (joinLines) as far as a break block's join depends on it, kept one UTF-16
+ * unit at a time (readUnit), O(1) per unit. Shared with the sentence buffer, so the buffer holds at a
+ * line break exactly when the filter reads that break as absent, and reads a `.` as a decimal point
+ * exactly when the reading has a digit right before it.
+ */
+export interface LineReading {
+  /** The last content unit (no line break, no amount space) of the reading; '' when none. */
+  readonly last: string;
+  /** The content unit before `last` across amount space only ('' when none, or when a kept break
+   * block lies between them): the left number of a range connector in `last`. */
+  readonly before: string;
+  /** White space since `last`: 0 none, 1 amount space only, 2 a run that holds a line break. */
+  readonly gap: 0 | 1 | 2;
+}
+
+export const EMPTY_READING: LineReading = { last: '', before: '', gap: 0 };
+
+/** The reading ends in a number tail (see LINE_TAIL_CHAR): a break block right after it is absent. */
+export function joinsBreak(reading: LineReading): boolean {
+  const { last, before } = reading;
+  if (last === '') return false;
+  if (isLineTailChar(last)) return true;
+  return isRangeConnector(last) && before !== '' && LEFT_NUMERAL.test(before);
+}
+
+/** The reading after one more UTF-16 unit of the text. */
+export function readUnit(reading: LineReading, unit: string): LineReading {
+  if (unit === '\n' || unit === '\r') return reading.gap === 2 ? reading : { ...reading, gap: 2 };
+  if (isAmountSpace(unit)) return reading.gap === 0 ? { ...reading, gap: 1 } : reading;
+  const keptBlock = reading.gap === 2 && !joinsBreak(reading);
+  return { last: unit, before: keptBlock ? '' : reading.last, gap: 0 };
 }
 
 /** `text` with every joined break block removed, and each unit's offset in `text`; null when no
@@ -366,6 +445,7 @@ function joinLines(text: string): { readonly text: string; readonly at: readonly
   let out = '';
   const at: number[] = [];
   let joined = false;
+  let reading = EMPTY_READING;
   let i = 0;
   while (i < text.length) {
     const ch = text.charAt(i);
@@ -373,6 +453,7 @@ function joinLines(text: string): { readonly text: string; readonly at: readonly
     if (!lineBreak && !isAmountSpace(ch)) {
       out += ch;
       at.push(i);
+      reading = readUnit(reading, ch);
       i += 1;
       continue;
     }
@@ -384,12 +465,13 @@ function joinLines(text: string): { readonly text: string; readonly at: readonly
       if (c === '\n' || c === '\r') block = true;
       else if (!isAmountSpace(c)) break;
     }
-    if (block && endsInLineTail(out)) {
+    if (block && joinsBreak(reading)) {
       joined = true;
     } else {
       out += text.slice(i, j);
       for (let k = i; k < j; k += 1) at.push(k);
     }
+    for (let k = i; k < j; k += 1) reading = readUnit(reading, text.charAt(k));
     i = j;
   }
   return joined ? { text: out, at } : null;
