@@ -56,34 +56,40 @@ it.each([
   expect(sentenceEnds(text)).toEqual(ends);
 });
 
+// B3-06g: the dropped sentence also records the filter's hit types in it (a link: url; an amount,
+// with its price word in an earlier dropped segment of the sentence: amount).
+const B = ['banned_word'];
+const BU = ['banned_word', 'url'];
+const AB = ['amount', 'banned_word'];
+
 it.each([
   // An ASCII ? or ! inside a link ends no sentence.
-  ['这款是全网最低，链接 https://example.com/item?sku=1。第二句。第三句。', '第二句。', true],
-  ['这款是全网最低，看 https://a.cn/x?a=1!b。第二句。', '第二句。', false],
-  ['这款是全网最低，链接 https://example.com/item?sku=1；这款不错。', '这款不错。', false],
+  ['这款是全网最低，链接 https://example.com/item?sku=1。第二句。第三句。', '第二句。', true, BU],
+  ['这款是全网最低，看 https://a.cn/x?a=1!b。第二句。', '第二句。', false, BU],
+  ['这款是全网最低，链接 https://example.com/item?sku=1；这款不错。', '这款不错。', false, BU],
   // A `.` after a digit ends no sentence; one after other text before white space does.
-  ['全网最低只要29. 第二句。第三句。', '第三句。', false],
-  ['这款是全网最低. 可以看看。', ' 可以看看。', false],
+  ['全网最低只要29. 第二句。第三句。', '第三句。', false, B],
+  ['这款是全网最低. 可以看看。', ' 可以看看。', false, B],
   // A line ending in a number (kept by the buffer with the next line) still ends the drop there.
-  ['这款是全网最低，券后29.9\n这款不错。', '这款不错。', false],
-  ['这款是全网最低，券后29.9\n这款不错。第三句。', '这款不错。', true],
-  ['这款是全网最低29\n这款不错。', '这款不错。', false],
-  ['这款是全网最低，券后29.9\r\n这款不错。', '这款不错。', false],
-  ['这款是全网最低，链接 https://example.com/item?sku=123\n这款不错。', '这款不错。', false],
+  ['这款是全网最低，券后29.9\n这款不错。', '这款不错。', false, AB],
+  ['这款是全网最低，券后29.9\n这款不错。第三句。', '这款不错。', true, AB],
+  ['这款是全网最低29\n这款不错。', '这款不错。', false, B],
+  ['这款是全网最低，券后29.9\r\n这款不错。', '这款不错。', false, AB],
+  ['这款是全网最低，链接 https://example.com/item?sku=123\n这款不错。', '这款不错。', false, BU],
   // One amount across the line break: both lines are one sentence and go together.
-  ['这款是全网最低，只要29\n块9包邮。第二句。', '第二句。', false],
+  ['这款是全网最低，只要29\n块9包邮。第二句。', '第二句。', false, AB],
   // Half-width ! and ? and the Chinese semicolon end the drop.
-  ['这款是全网最低! 质量不错。', ' 质量不错。', false],
-  ['这款是全网最低?第二句。', '第二句。', false],
-  ['这款是全网最低；质量不错。第三句。', '质量不错。', true],
+  ['这款是全网最低! 质量不错。', ' 质量不错。', false, B],
+  ['这款是全网最低?第二句。', '第二句。', false, B],
+  ['这款是全网最低；质量不错。第三句。', '质量不错。', true, B],
 ])(
-  '[AC-B3-06f#20] %j: a dropped sentence ends at the buffer sentence end',
-  async (input, kept, truncated) => {
+  '[AC-B3-06f#20] [AC-B3-06g#10] %j: a dropped sentence ends at the buffer sentence end',
+  async (input, kept, truncated, hits) => {
     for (const deltas of everySplit(input)) {
       const result = await run(deltas, WORDS);
       expect(result.text, JSON.stringify(deltas)).toBe(kept);
       expect(result.calls, JSON.stringify(deltas)).toEqual([kept]);
-      expect(result.summary.filterHits, JSON.stringify(deltas)).toEqual(['banned_word']);
+      expect([...result.summary.filterHits].sort(), JSON.stringify(deltas)).toEqual(hits);
       expect(result.summary.outputTruncated, JSON.stringify(deltas)).toBe(truncated);
     }
   },

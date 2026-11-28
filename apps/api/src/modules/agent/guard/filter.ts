@@ -405,16 +405,18 @@ function isLineTailChar(ch: string): boolean {
 }
 
 /**
- * The joined-lines reading (joinLines) as far as a break block's join depends on it, kept one UTF-16
- * unit at a time (readUnit), O(1) per unit. Shared with the sentence buffer, so the buffer holds at a
- * line break exactly when the filter reads that break as absent, and reads a `.` as a decimal point
- * exactly when the reading has a digit right before it.
+ * The joined-lines reading (joinLines) as far as a break block's join depends on it, kept one code
+ * point at a time (readUnit), O(1) per code point. Code points, not UTF-16 units: a supplementary
+ * character whose NFKC form is a digit (𝟗) is a number tail as the folded scan reads it, as 9 is.
+ * Shared with the sentence buffer, so the buffer holds at a line break exactly when the filter
+ * reads that break as absent, and reads a `.` as a decimal point exactly when the reading has a
+ * digit right before it.
  */
 export interface LineReading {
-  /** The last content unit (no line break, no amount space) of the reading; '' when none. */
+  /** The last content code point (no line break, no amount space) of the reading; '' when none. */
   readonly last: string;
-  /** The content unit before `last` across amount space only ('' when none, or when a kept break
-   * block lies between them): the left number of a range connector in `last`. */
+  /** The content code point before `last` across amount space only ('' when none, or when a kept
+   * break block lies between them): the left number of a range connector in `last`. */
   readonly before: string;
   /** White space since `last`: 0 none, 1 amount space only, 2 a run that holds a line break. */
   readonly gap: 0 | 1 | 2;
@@ -430,16 +432,26 @@ export function joinsBreak(reading: LineReading): boolean {
   return isRangeConnector(last) && before !== '' && LEFT_NUMERAL.test(before);
 }
 
-/** The reading after one more UTF-16 unit of the text. */
-export function readUnit(reading: LineReading, unit: string): LineReading {
-  if (unit === '\n' || unit === '\r') return reading.gap === 2 ? reading : { ...reading, gap: 2 };
-  if (isAmountSpace(unit)) return reading.gap === 0 ? { ...reading, gap: 1 } : reading;
+/** The reading after one more code point of the text (a lone surrogate counts as one). */
+export function readUnit(reading: LineReading, ch: string): LineReading {
+  if (ch === '\n' || ch === '\r') return reading.gap === 2 ? reading : { ...reading, gap: 2 };
+  if (isAmountSpace(ch)) return reading.gap === 0 ? { ...reading, gap: 1 } : reading;
   const keptBlock = reading.gap === 2 && !joinsBreak(reading);
-  return { last: unit, before: keptBlock ? '' : reading.last, gap: 0 };
+  return { last: ch, before: keptBlock ? '' : reading.last, gap: 0 };
+}
+
+/** End offset of the code point that starts at `start` (a lone surrogate is one unit). */
+function codePointEnd(text: string, start: number): number {
+  const high = text.charCodeAt(start);
+  if (high >= 0xd800 && high <= 0xdbff) {
+    const low = text.charCodeAt(start + 1);
+    if (low >= 0xdc00 && low <= 0xdfff) return start + 2;
+  }
+  return start + 1;
 }
 
 /** `text` with every joined break block removed, and each unit's offset in `text`; null when no
- * block is joined. */
+ * block is joined. The reading goes by code point (readUnit), so a surrogate pair is read whole. */
 function joinLines(text: string): { readonly text: string; readonly at: readonly number[] } | null {
   if (!LINE_BREAK.test(text)) return null;
   let out = '';
@@ -451,10 +463,11 @@ function joinLines(text: string): { readonly text: string; readonly at: readonly
     const ch = text.charAt(i);
     const lineBreak = ch === '\n' || ch === '\r';
     if (!lineBreak && !isAmountSpace(ch)) {
-      out += ch;
-      at.push(i);
-      reading = readUnit(reading, ch);
-      i += 1;
+      const end = codePointEnd(text, i);
+      out += text.slice(i, end);
+      for (let k = i; k < end; k += 1) at.push(k);
+      reading = readUnit(reading, text.slice(i, end));
+      i = end;
       continue;
     }
     // A run of white space (horizontal space and line breaks); a block when it holds a break.

@@ -188,20 +188,25 @@ it('[AC-B3-06e#18] 复制 and 口令 in a dropped sentence still mark the run', 
   expect(open.summary.filterHits).toEqual(['banned_word', 'tpwd']);
 });
 
-it('[AC-B3-06e#19] a sentence with a word and an amount or link goes whole', async () => {
+it('[AC-B3-06e#19] [AC-B3-06g#10] a sentence with a word and an amount or link goes whole', async () => {
+  // B3-06g: the dropped sentence records the filter's hit types in it too.
   const amount = await run(['全网最低 99 元，很划算。后一句。'], WORDS);
   expect(amount.text).toBe('后一句。');
-  expect(amount.summary.filterHits).toEqual(['banned_word']);
+  expect([...amount.summary.filterHits].sort()).toEqual(['amount', 'banned_word']);
 
   const link = await run(['链接 https://example.com/全网最低 供参考。后一句。'], WORDS);
   expect(link.text).toBe('后一句。');
-  expect(link.summary.filterHits).toEqual(['banned_word']);
+  expect([...link.summary.filterHits].sort()).toEqual(['banned_word', 'url']);
 });
 
-it('[AC-B3-06e#14] the matcher sees raw text and a throwing matcher drops the sentence', async () => {
+it('[AC-B3-06e#14] [AC-B3-06g#9] the matcher sees raw text, then the filtered sentence; a throwing matcher drops the sentence', async () => {
   const words = matcher([]);
   await run(['到手价 29 元。'], words);
-  expect(words.seen).toEqual(['到手价 29 元。']);
+  // B3-06g: the filtered same sentence is judged too, when the filter changed it.
+  expect(words.seen).toEqual(['到手价 29 元。', '到手价见卡片。']);
+  const clean = matcher([]);
+  await run(['质量不错。'], clean);
+  expect(clean.seen).toEqual(['质量不错。']);
 
   const failing = await run(['好的。'], () => {
     throw new Error('synthetic matcher failure');
@@ -230,7 +235,8 @@ it('[AC-B3-06e#16] a decimal point or a `.` before text does not end a sentence 
   for (const text of await everySplit(input, WORDS)) expect(text).toBe('下一句。');
   const result = await run(Array.from(input), WORDS);
   expect(result.calls).toEqual(['下一句。']);
-  expect(result.summary.filterHits).toEqual(['banned_word']);
+  // B3-06g: the amount of the dropped sentence (价格29.9 元) is recorded too.
+  expect([...result.summary.filterHits].sort()).toEqual(['amount', 'banned_word']);
 });
 
 it('[AC-B3-06e#17] a banned sentence the filter empties is still dropped and counted', async () => {
@@ -257,26 +263,32 @@ it('[AC-B3-06e#17] the banned line ending at the forced flush is 60 characters l
 });
 
 it.each([
-  [AT_FLUSH + '\n详情见卡片。', '详情见卡片。', false],
-  [AT_FLUSH + '\r\n详情见卡片。', '详情见卡片。', false],
-  [AT_FLUSH + '好'.repeat(60) + '\n详情见卡片。', '详情见卡片。', false],
-  [AT_FLUSH + '\n\n详情见卡片。', '详情见卡片。', false],
-  [AT_FLUSH + '\n第二句。第三句。', '第二句。', true],
+  [AT_FLUSH + '\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  [AT_FLUSH + '\r\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  [AT_FLUSH + '好'.repeat(60) + '\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  [AT_FLUSH + '\n\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  [AT_FLUSH + '\n第二句。第三句。', '第二句。', true, ['banned_word']],
   // Unchanged: the line break is not a segment of its own, or the sentence ends otherwise.
-  [AT_FLUSH.slice(0, 59) + '\n详情见卡片。', '详情见卡片。', false],
-  [AT_FLUSH + '好\n详情见卡片。', '详情见卡片。', false],
-  [AT_FLUSH + '。详情见卡片。', '详情见卡片。', false],
-  ['这款是全网最低\n详情见卡片。', '详情见卡片。', false],
-  ['这款是全网最低. 可以看看。', ' 可以看看。', false],
-  ['复制这条全网最低的商品口令打开淘宝。第二句。第三句。', '第二句。', true],
+  [AT_FLUSH.slice(0, 59) + '\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  [AT_FLUSH + '好\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  [AT_FLUSH + '。详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  ['这款是全网最低\n详情见卡片。', '详情见卡片。', false, ['banned_word']],
+  ['这款是全网最低. 可以看看。', ' 可以看看。', false, ['banned_word']],
+  // B3-06g: the dropped sentence's passcode (复制…打开淘宝) is recorded too.
+  [
+    '复制这条全网最低的商品口令打开淘宝。第二句。第三句。',
+    '第二句。',
+    true,
+    ['banned_word', 'tpwd'],
+  ],
 ])(
-  '[AC-B3-06e#17] %j: a line break sent alone after a banned sentence ends it, unfilled',
-  async (input, kept, truncated) => {
+  '[AC-B3-06e#17] [AC-B3-06g#10] %j: a line break sent alone after a banned sentence ends it, unfilled',
+  async (input, kept, truncated, hits) => {
     for (const deltas of [[input], Array.from(input)]) {
       const result = await run(deltas, WORDS);
       expect(result.text, JSON.stringify(deltas)).toBe(kept);
       expect(result.calls, JSON.stringify(deltas)).toEqual([kept]);
-      expect(result.summary.filterHits, JSON.stringify(deltas)).toEqual(['banned_word']);
+      expect([...result.summary.filterHits].sort(), JSON.stringify(deltas)).toEqual(hits);
       expect(result.summary.outputTruncated, JSON.stringify(deltas)).toBe(truncated);
     }
   },
@@ -286,21 +298,27 @@ it.each([
 const EMPTIED = '复制这条全网最低的商品口令打开淘宝';
 const PLAIN = '这款是全网最低';
 
+// B3-06g: a dropped EMPTIED sentence records its passcode (tpwd) too.
 it.each([
-  [EMPTIED + '\n第二句。第三句。', '第二句。', true],
-  ['Next one is fine. ' + EMPTIED + '。' + PLAIN + '！', 'Next one is fine.', true],
-  [PLAIN + '. ' + EMPTIED + '\n好好好！', '', true],
+  [EMPTIED + '\n第二句。第三句。', '第二句。', true, ['banned_word', 'tpwd']],
+  [
+    'Next one is fine. ' + EMPTIED + '。' + PLAIN + '！',
+    'Next one is fine.',
+    true,
+    ['banned_word', 'tpwd'],
+  ],
+  [PLAIN + '. ' + EMPTIED + '\n好好好！', '', true, ['banned_word', 'tpwd']],
   // Unchanged.
-  ['第一句。' + EMPTIED + '。' + PLAIN + '！', '第一句。', true],
-  [EMPTIED + '。第二句。第三句。', '第二句。', true],
-  [PLAIN + '. 可以看看。', ' 可以看看。', false],
+  ['第一句。' + EMPTIED + '。' + PLAIN + '！', '第一句。', true, ['banned_word', 'tpwd']],
+  [EMPTIED + '。第二句。第三句。', '第二句。', true, ['banned_word', 'tpwd']],
+  [PLAIN + '. 可以看看。', ' 可以看看。', false, ['banned_word']],
 ])(
-  '[AC-B3-06e#17] %j: a dropped segment is counted on its raw text, as written',
-  async (input, kept, truncated) => {
+  '[AC-B3-06e#17] [AC-B3-06g#10] %j: a dropped segment is counted on its raw text, as written',
+  async (input, kept, truncated, hits) => {
     for (const deltas of [[input], Array.from(input)]) {
       const result = await run(deltas, WORDS);
       expect(result.text, JSON.stringify(deltas)).toBe(kept);
-      expect(result.summary.filterHits, JSON.stringify(deltas)).toEqual(['banned_word']);
+      expect([...result.summary.filterHits].sort(), JSON.stringify(deltas)).toEqual(hits);
       expect(result.summary.outputTruncated, JSON.stringify(deltas)).toBe(truncated);
     }
   },

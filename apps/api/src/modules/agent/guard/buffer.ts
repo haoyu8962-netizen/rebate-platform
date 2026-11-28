@@ -283,10 +283,11 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     const linkMark = isLinkMark(buffer, buffer.length, ch);
     const lineBreak = isLineBreak(ch);
     // Read before this code point: the filter reads this break block as absent / the reading has a
-    // digit right before this `.` (2⏎9⏎. reads as 29.; 29 . does not; ①. reads as 1.).
+    // digit right before this `.` (2⏎9⏎. reads as 29.; 29 . does not; ①. reads as 1.). The reading
+    // takes whole code points, as joinLines does (𝟗⏎元 is read as 𝟗元, as 9⏎元 is).
     const joined = lineBreak && joinsBreak(reading) && !lonePoint;
     const afterDigit = reading.gap !== 1 && endsInDigit(lastContent);
-    for (let unit = 0; unit < ch.length; unit += 1) reading = readUnit(reading, ch.charAt(unit));
+    reading = readUnit(reading, ch);
     if (!lineBreak && !isAmountSpace(ch)) {
       lastContent = ch;
       lonePoint = isPoint(ch) && !afterDigit;

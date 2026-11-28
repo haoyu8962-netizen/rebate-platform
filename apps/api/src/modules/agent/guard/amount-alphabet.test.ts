@@ -8,7 +8,8 @@
 import { expect, it } from 'vitest';
 
 import { createSentenceBuffer } from './buffer.ts';
-import { CN_NUMERALS, isAmountAlphabet, riskSpans } from './filter.ts';
+import { CN_NUMERALS, filterSegment, isAmountAlphabet, riskSpans } from './filter.ts';
+import { createOutputGuard } from './output-guard.ts';
 
 /** Fixed-seed PRNG (mulberry32), so every run checks the same sample. */
 function random(seed: number): () => number {
@@ -66,6 +67,17 @@ const AMOUNTS = [
   '①元',
   '¼元',
   '𝟗元',
+  // Supplementary-plane digits (two UTF-16 units each, NFKC a digit): bold, double-struck,
+  // sans-serif bold and monospace forms.
+  '𝟐𝟗.𝟗元',
+  '¥𝟐𝟗',
+  '到手𝟐𝟗',
+  '𝟏𝟎𝟎-𝟐𝟎𝟎元',
+  '𝟗块𝟗',
+  '𝟘𝟡元',
+  '𝟱折',
+  '满𝟭𝟬𝟬减𝟮𝟬',
+  '𝟸𝟿 元',
 ] as const;
 const PIECES = [
   '1',
@@ -105,6 +117,12 @@ const PIECES = [
   '\n  ',
   ' \n',
   '\n\n',
+  '𝟗',
+  '𝟎',
+  '𝟐𝟗',
+  '𝟘',
+  '𝟵',
+  '𝟶',
 ] as const;
 const PRICE_WORDS = [
   '券后',
@@ -140,12 +158,22 @@ const BLOCKS = ['\n', '\r\n', '\r', '\n\n', '\n \n', '\n  ', ' \n', '　\n　', 
 // A character after which the filter reads a break block as absent (a number tail).
 const TAIL = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN_NUMERALS}]$`, 'u');
 
-/** `text` with a break block inserted at one line-tail position inside an amount hit, if any. */
+/** The code point that ends right before `at` ('' at the start). */
+function codePointBefore(text: string, at: number): string {
+  return Array.from(text.slice(Math.max(0, at - 2), at)).pop() ?? '';
+}
+
+/**
+ * `text` with a break block inserted at one line-tail position inside an amount hit, if any. The
+ * positions are code point boundaries, so a supplementary digit (𝟗) is a line tail as a whole.
+ */
 function withBlock(text: string, next: () => number): string {
   const positions: number[] = [];
   for (const span of amountSpans(text)) {
     for (let at = span.start + 1; at < span.end; at += 1) {
-      if (TAIL.test(text.charAt(at - 1))) positions.push(at);
+      const unit = text.charCodeAt(at);
+      if (unit >= 0xdc00 && unit <= 0xdfff) continue;
+      if (TAIL.test(codePointBefore(text, at))) positions.push(at);
     }
   }
   if (positions.length === 0) return text;
@@ -245,3 +273,51 @@ it(
     expect(cuts).toBeGreaterThan(1000);
   },
 );
+
+/** The guard's delivered text for `deltas` (review passes everything). */
+async function guarded(deltas: readonly string[]): Promise<string> {
+  const guard = createOutputGuard({ review: { review: () => Promise.resolve('pass') } });
+  let text = '';
+  for (const delta of deltas) {
+    for (const emit of await guard.push(delta)) if (emit.kind === 'text') text += emit.text;
+  }
+  for (const emit of await guard.end()) if (emit.kind === 'text') text += emit.text;
+  return text;
+}
+
+it.each([
+  ['只要𝟗\n元。', '只要𝟗元。'],
+  ['只要𝟗\r\n元。', '只要𝟗元。'],
+  ['只要𝟗\n\n元。', '只要𝟗元。'],
+  ['只要𝟗 \n  元。', '只要𝟗元。'],
+  ['只要𝟐𝟗.\n𝟗元。', '只要𝟐𝟗.𝟗元。'],
+  ['只要𝟐\n𝟗.𝟗元。', '只要𝟐𝟗.𝟗元。'],
+  ['券后𝟐𝟗\n.𝟗元。', '券后𝟐𝟗.𝟗元。'],
+  ['约𝟏𝟎𝟎-\n𝟐𝟎𝟎元。', '约𝟏𝟎𝟎-𝟐𝟎𝟎元。'],
+  ['约𝟏𝟎𝟎\n-𝟐𝟎𝟎元。', '约𝟏𝟎𝟎-𝟐𝟎𝟎元。'],
+  ['只要𝟘\n𝟡元。', '只要𝟘𝟡元。'],
+  // Unchanged: basic-plane digits.
+  ['只要9\n元。', '只要9元。'],
+  ['只要２\n９元。', '只要２９元。'],
+])(
+  '[AC-B3-06g#5] %j: a supplementary digit at a line end is a line tail, read by code point',
+  async (input, sameLine) => {
+    const expected = filterSegment(sameLine).text;
+    // The whole-text filter reads the break as absent, as on one line.
+    expect(filterSegment(input).text).toBe(expected);
+    const splits = [[input], Array.from(input)];
+    for (let cut = 1; cut < input.length; cut += 1) {
+      splits.push([input.slice(0, cut), input.slice(cut)]);
+    }
+    for (const deltas of splits) {
+      expect(await guarded(deltas), JSON.stringify(deltas)).toBe(expected);
+    }
+  },
+);
+
+it('[AC-B3-06g#5] the buffer holds a supplementary digit with its line break', () => {
+  const buffer = createSentenceBuffer();
+  const segments = [...buffer.push('只要𝟗\n元。'), ...buffer.end()];
+  expect(segments).toEqual(['只要', '𝟗\n元。']);
+  expect(filterSegment('只要𝟗\n元。').text).toBe('只要见卡片。');
+});
