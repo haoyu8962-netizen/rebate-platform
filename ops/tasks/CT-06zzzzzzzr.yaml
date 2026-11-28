@@ -2,6 +2,7 @@ id: CT-06zzzzzzzr
 repo: rebate-platform
 title: CT-06zzzzzzzr：证据 modify_existing 的 rule_change 记录加「只删不增」的记法 removal_check（块内只删语句、不增不改断言时，以「合并基原块 × 头提交实现为红」的对照代替 mutation；只删由门禁机读判定，有新增或改写的块照旧必须 mutation killed；D10-3780 / D10-3781）
 type: guard-change
+# 2026-11-28 置 void（二次验证线，编排 D10-3872 / D10-3873）：换方案另开 CT-06zzzzzzzt。经过照实记：写测 2 次、规则测试评审 2 轮（r1 fail S1×3 / S2×3 → r2 pass）、实现 3 次（常规用完）、Codex 码评审 2 轮（r1 fail S1×2 + S2×1：行数据改写被当只删、switch 分支误拒、带符号指数被拆；r2 fail S1×2：行内注释误拒、switch 分支换序被放过），Codex 调用 4 次；实现 3 之后、最后一轮码评审之前做的不计次只读对抗通读又找出 2 条放行方向的 S1（带返回类型的函数体未当作体致跨语句拼接、.each<T> 绕过表格检查）与 3 条 S2，最后一轮码评审没有送。编排用 Jev 判「追加一次修这两条」对「停单重想方案」：jev-1.14.0 选重想，置信 0.94（记录 couli-runs/HANDOFF-jev-1128-extra-rounds.md）——三轮里每轮都冒出新的放行方向绕过，说明按记号做子序列、要判断哪个 { 是函数体这条路口子太多；门禁放行方向的漏洞不能带着上。分支 task/CT-06zzzzzzzr（头 dc718c68d，规则测试提交 117d452a4）未合并、原样保留供新单取用：evidence-check.ts 的记录形状校验、行尾注比较、指数合并可留，24 条规则测试里 19 条期望不变。评估 couli-runs/CT-06zzzzzzzr/rethink.md。
 # 2026-11-28 二次验证线入账（编排 D10-3780 取乙、D10-3781 核草稿并定判据；来由 B1-18lb，D10-3743）。第三类门禁改动（tools/**）：任务 PR 的批准标签由编排转负责人。
 # 起因：B1-18lb 台账 203 条 rule_change 里，一批块的改动只是拿掉「无令牌 / 别人的令牌 / 已用令牌 / 过期令牌 → 10003」那几步（approvals 211：拿掉、不改成成功）。测试机实测（couli-runs/B1-18lb/，红因全是 AssertionError）：
 #   实现变异 m1（实现退回主干）杀 147 块、m2（清单外操作重新要 strict 凭证）再杀 3 块、m4（sudo 窗口外带有效凭证仍拒）再杀 5 块；余 48 块里已不再断言该行为，不存在能把它打红的实现变异；
@@ -32,5 +33,5 @@ tester: codex
 accept:
   - 'pnpm verify:fast'
   - 'test/spec/ci/evidence-removal-check/**'
-status: todo
+status: void
 pr: null
