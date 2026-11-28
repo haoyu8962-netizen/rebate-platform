@@ -2,6 +2,7 @@
 // the issuing OAuth application (web_code: app key + redirect URI; B1-04zzzzq sdk_token: app key
 // only), and the exchange side resolves exactly what was recorded for that method, nothing else. No database, no network; synthetic values.
 import { describe, expect, it } from 'vitest';
+import { SdkAppUnavailableError } from '../application/union-auth-state.ts';
 import {
   DEMO_TAOBAO_SDK_APP_KEY,
   createDemoUnionAuthApps,
@@ -240,5 +241,37 @@ describe('sdk_app_key 的引用解析（B1-04zzzzr）', () => {
     ]) {
       expect(sdkAppKeyOf(bad)).toBeNull();
     }
+  });
+});
+
+describe('真实解析器的 sdk_token 应用不可用（B1-04zzzzr r3）', () => {
+  it('[AC-B1-04zzzzr-UNIT#14] appKey 尾带空格、为空、只有空白：sdk_token 以 SdkAppUnavailableError 拒绝且不含 appKey；web_code 未配置、prod 演示仍是普通错误', async () => {
+    for (const appKey of ['123456 ', '', ' \t ', null]) {
+      const apps = createTaobaoUnionAuthApps({ appKey, redirectUri: APP.redirectUri });
+      const rejection = await apps.resolve('synthetic_app', 'staging', 'android', 'sdk_token').then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(rejection).toBeInstanceOf(SdkAppUnavailableError);
+      if (appKey !== null && appKey.trim() !== '') {
+        expect((rejection as Error).message).not.toContain(appKey);
+      }
+    }
+    const webUnconfigured = await createTaobaoUnionAuthApps({ appKey: null, redirectUri: null })
+      .resolve('synthetic_app', 'staging', 'ios', 'web_code')
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(webUnconfigured).toBeInstanceOf(Error);
+    expect(webUnconfigured).not.toBeInstanceOf(SdkAppUnavailableError);
+    const prod = await createDemoUnionAuthApps()
+      .resolve('synthetic_app', 'prod', 'ios', 'sdk_token')
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(prod).toBeInstanceOf(Error);
+    expect(prod).not.toBeInstanceOf(SdkAppUnavailableError);
   });
 });

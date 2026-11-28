@@ -213,6 +213,17 @@ export interface AuthAlertLogger {
 /** B1-04zzzzr: the alert (and event) of an sdk_token reference that names no app key. */
 export const SDK_APP_KEY_UNAVAILABLE = 'linking.auth.sdk_app_key_unavailable';
 
+/**
+ * B1-04zzzzr r3 (D10-3881; money review S1): what a resolver rejects sdk_token's resolution with
+ * when the union application is missing or its app key could not be recorded (an empty value, a
+ * value with surrounding whitespace such as `123456 `, any other app key no recorded reference
+ * could name again). A dedicated error class rather than an empty reference, so the port keeps
+ * `{ ref: string }`; taobaoIssuedMethods takes it, and only it, as "no sdk app key" and degrades
+ * (D10-3807). Its message never carries the app key. Any other rejection (prod without an
+ * application, web_code's OAuth not configured) is not this class and still propagates.
+ */
+export class SdkAppUnavailableError extends Error {}
+
 /** What a Taobao state is issued with: the methods kept, their references, the sdk app key. */
 export interface TaobaoIssuedMethods {
   readonly methods: readonly UnionAuthMethod[];
@@ -231,7 +242,9 @@ function isAppKey(value: unknown): value is string {
  * reference recorded in this state). An sdk_token reference that is empty or names no app key
  * (port's sdkAppKey → null) does not stop the authorization: sdk_token is dropped from both the
  * response and the state, the other methods are issued as usual, and one error-level alert is
- * logged (event = alert, app_id, trace_id, the client; never the reference itself). Nothing left
+ * logged (event = alert, app_id, trace_id, the client; never the reference itself). r3: the same
+ * holds when the resolver rejects sdk_token with SdkAppUnavailableError (the application missing
+ * or its app key unrecordable); any other rejection propagates as before. Nothing left
  * → the caller answers auth_unavailable and issues no state. Other methods keep the strict rule
  * (an empty reference is a configuration fault, AuthConfigError).
  */
@@ -257,7 +270,16 @@ export async function taobaoIssuedMethods(
       kept.push(method);
       continue;
     }
-    const { ref } = await authApps.resolve(appId, appEnv, client, method);
+    let ref: string;
+    try {
+      ({ ref } = await authApps.resolve(appId, appEnv, client, method));
+    } catch (error) {
+      // r3 (D10-3881): only a missing / unrecordable union application degrades; every other
+      // resolution failure stays a failure of the request.
+      if (!(error instanceof SdkAppUnavailableError)) throw error;
+      dropped = true;
+      continue;
+    }
     if (typeof ref !== 'string' || ref.trim() === '') {
       dropped = true;
       continue;

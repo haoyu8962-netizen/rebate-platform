@@ -22,6 +22,7 @@ import type { UnionPidRow } from '../../union/index.ts';
 import {
   DEMO_TAOBAO_SDK_APP_KEY,
   createDemoUnionAuthApps,
+  createTaobaoUnionAuthApps,
   parseTaobaoSdkAppRef,
 } from '../infra/auth-apps.ts';
 import { appSchemeOf, buildDefaultLinkJump, pathsOf } from './link-open-conversion.ts';
@@ -459,5 +460,121 @@ describe('createUnionAuthUrl sdk_app_key (B1-04zzzzr)', () => {
     expect(result.envelope.data).toEqual({ reason: 'auth_unavailable' });
     expect(inserts).toEqual([]);
     expect(error).toHaveBeenCalledTimes(1);
+  });
+});
+
+// B1-04zzzzr r3 (D10-3881; money review S1): the real resolver rejects sdk_token for an app key it
+// cannot record; issuance degrades exactly like an unusable reference instead of answering 50001.
+describe('createUnionAuthUrl sdk_token 应用不可用（B1-04zzzzr r3）', () => {
+  const taobao = {
+    client: 'ios',
+    accounts: [{ id: VALID_ACCOUNT, platform: 'taobao', auth_status: 'active' }],
+    pidAccount: VALID_ACCOUNT,
+  } as const;
+  const BAD_KEYS = [
+    ['尾带空格', '123456 '],
+    ['为空', ''],
+    ['格式不对（只有空白）', ' \t '],
+  ] as const;
+
+  /** sdk_token through the real resolver over `appKey`; web_code through the demo one. */
+  function realSdk(appKey: string): UnionAuthUrlOptions['authApps'] {
+    const demo = createDemoUnionAuthApps();
+    const real = createTaobaoUnionAuthApps({ appKey, redirectUri: null });
+    return {
+      ...demo,
+      resolve: (...args) =>
+        args[3] === 'sdk_token' ? real.resolve(...args) : demo.resolve(...args),
+    };
+  }
+
+  it.each(BAD_KEYS)(
+    '[AC-B1-04zzzzr-UNIT#11] 真实解析器 appKey %s：[sdk_token, web_code] 只签 web_code、恰好一条 error 告警，[sdk_token] 答 auth_unavailable 不签 state',
+    async (_label, appKey) => {
+      const error = vi.fn();
+      const both = setup({
+        ...taobao,
+        methods: ['sdk_token', 'web_code'],
+        authApps: realSdk(appKey),
+        logger: { warn: vi.fn(), error },
+      });
+      const issued = await both.auth.get({
+        platform: 'taobao',
+        reportedClient: 'ios',
+        traceId: TRACE,
+      });
+      expect(issued.envelope).toMatchObject({ code: 0, data: { auth_methods: ['web_code'] } });
+      expect(issued.envelope.data).not.toHaveProperty('sdk_app_key');
+      expect(both.inserts).toHaveLength(1);
+      expect(both.inserts[0]!.parameters).toContainEqual(['web_code']);
+      expect(both.inserts[0]!.parameters).toContainEqual(
+        JSON.stringify({ web_code: 'demo/test/taobao/ios/web_code' }),
+      );
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0]?.[0]).toEqual({
+        event: 'linking.auth.sdk_app_key_unavailable',
+        alert: 'linking.auth.sdk_app_key_unavailable',
+        app_id: APP,
+        trace_id: TRACE,
+        client: 'ios',
+      });
+      if (appKey.trim() !== '') expect(JSON.stringify(error.mock.calls)).not.toContain(appKey);
+
+      const onlyError = vi.fn();
+      const only = setup({
+        ...taobao,
+        methods: ['sdk_token'],
+        authApps: realSdk(appKey),
+        logger: { warn: vi.fn(), error: onlyError },
+      });
+      const refused = await only.auth.get({
+        platform: 'taobao',
+        reportedClient: 'ios',
+        traceId: TRACE,
+      });
+      expect(refused.envelope).toMatchObject({ code: 30101 });
+      expect(refused.envelope.data).toEqual({ reason: 'auth_unavailable' });
+      expect(only.inserts).toEqual([]);
+      expect(onlyError).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('[AC-B1-04zzzzr-UNIT#12] 其他解析失败照旧抛：web_code 的 OAuth 未配置、sdk_token 的普通拒绝都不降级、不告警、不签 state', async () => {
+    const demo = createDemoUnionAuthApps();
+    const webUnconfigured = createTaobaoUnionAuthApps({ appKey: null, redirectUri: null });
+    const cases: readonly [readonly string[], UnionAuthUrlOptions['authApps']][] = [
+      [
+        ['sdk_token', 'web_code'],
+        {
+          ...demo,
+          resolve: (...args) =>
+            args[3] === 'web_code' ? webUnconfigured.resolve(...args) : demo.resolve(...args),
+        },
+      ],
+      [
+        ['sdk_token', 'web_code'],
+        {
+          ...demo,
+          resolve: (...args) =>
+            args[3] === 'sdk_token'
+              ? Promise.reject(new Error('linking: no union application configured for prod'))
+              : demo.resolve(...args),
+        },
+      ],
+    ];
+    for (const [methods, authApps] of cases) {
+      const error = vi.fn();
+      const { auth, inserts } = setup({
+        ...taobao,
+        methods,
+        authApps,
+        logger: { warn: vi.fn(), error },
+      });
+      await expect(
+        auth.get({ platform: 'taobao', reportedClient: 'ios', traceId: TRACE }),
+      ).rejects.toThrow(Error);
+      expect(inserts).toEqual([]);
+      expect(error).not.toHaveBeenCalled();
+    }
   });
 });

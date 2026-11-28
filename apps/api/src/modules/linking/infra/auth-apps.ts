@@ -5,6 +5,7 @@
 import { Buffer } from 'node:buffer';
 import type { AppEnv } from '../../platform/index.ts';
 import type { UnionAdapter } from '../../union/index.ts';
+import { SdkAppUnavailableError } from '../application/union-auth-state.ts';
 import type {
   AuthClient,
   UnionAuthMethod,
@@ -181,15 +182,18 @@ export function createTaobaoUnionAuthApps(oauth: {
       void client;
       if (method === 'sdk_token') {
         // B1-04zzzzq: the SDK authorization names the union application only (no callback).
+        // B1-04zzzzr r3 (D10-3881): missing or unrecordable (e.g. `123456 `) → the dedicated
+        // SdkAppUnavailableError, so issuance drops sdk_token with one alert (D10-3807) instead
+        // of failing the request; the message never carries the app key.
         if (appKey === null) {
           return Promise.reject(
-            new Error('linking: the taobao union application is not configured'),
+            new SdkAppUnavailableError('linking: the taobao union application is not configured'),
           );
         }
         const ref = taobaoSdkAppRef({ appKey });
         if (parseTaobaoSdkAppRef(ref) === null) {
           return Promise.reject(
-            new Error('linking: the taobao union application cannot be recorded'),
+            new SdkAppUnavailableError('linking: the taobao union application cannot be recorded'),
           );
         }
         return Promise.resolve({ ref });

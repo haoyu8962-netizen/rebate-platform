@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { AuthConfigError } from './union-auth-reads.ts';
 import {
   SDK_APP_KEY_UNAVAILABLE,
+  SdkAppUnavailableError,
   issuableTaobaoMethods,
   taobaoAuthUrl,
   taobaoAuthUrlPlan,
@@ -168,4 +169,66 @@ it('[AC-B1-04zzzzr-UNIT#2] 端口没有解析函数：照旧记下引用、不�
   await expect(taobaoIssuedMethods(emptyWeb, 'test', scope, ['web_code'])).rejects.toThrow(
     AuthConfigError,
   );
+});
+
+it('[AC-B1-04zzzzr-UNIT#13] 解析器以 SdkAppUnavailableError 拒绝 sdk_token：去掉 sdk_token、一条告警；其他拒绝照旧抛、不告警', async () => {
+  const scope = { appId: 'unit-app', client: 'android', traceId: TRACE } as const;
+  const rejecting = (error: Error): UnionAuthAppsPort => ({
+    resolve: async (_app, _env, _client, method) => {
+      if (method === 'sdk_token') throw error;
+      return { ref: WEB_REF };
+    },
+    sdkAppKey: parseUnit,
+  });
+  const unavailable = new SdkAppUnavailableError('unit: sdk app unavailable');
+  const error = vi.fn();
+  await expect(
+    taobaoIssuedMethods(rejecting(unavailable), 'staging', { ...scope, logger: { error } }, [
+      'sdk_token',
+      'web_code',
+    ]),
+  ).resolves.toEqual({ methods: ['web_code'], refs: { web_code: WEB_REF }, sdkAppKey: null });
+  expect(error).toHaveBeenCalledExactlyOnceWith(
+    {
+      event: SDK_APP_KEY_UNAVAILABLE,
+      alert: SDK_APP_KEY_UNAVAILABLE,
+      app_id: 'unit-app',
+      trace_id: TRACE,
+      client: 'android',
+    },
+    expect.any(String),
+  );
+  const onlyError = vi.fn();
+  await expect(
+    taobaoIssuedMethods(
+      rejecting(unavailable),
+      'staging',
+      { ...scope, logger: { error: onlyError } },
+      ['sdk_token'],
+    ),
+  ).resolves.toEqual({ methods: [], refs: {}, sdkAppKey: null });
+  expect(onlyError).toHaveBeenCalledTimes(1);
+
+  const other = new Error('unit: prod has no union application');
+  const silent = vi.fn();
+  await expect(
+    taobaoIssuedMethods(rejecting(other), 'prod', { ...scope, logger: { error: silent } }, [
+      'sdk_token',
+      'web_code',
+    ]),
+  ).rejects.toBe(other);
+  const webFails: UnionAuthAppsPort = {
+    resolve: async (_app, _env, _client, method) => {
+      if (method === 'web_code') throw new Error('unit: web_code OAuth not configured');
+      return { ref: SDK_REF };
+    },
+    sdkAppKey: parseUnit,
+  };
+  await expect(
+    taobaoIssuedMethods(webFails, 'staging', { ...scope, logger: { error: silent } }, [
+      'sdk_token',
+      'web_code',
+    ]),
+  ).rejects.toThrow('unit: web_code OAuth not configured');
+  expect(silent).not.toHaveBeenCalled();
 });
