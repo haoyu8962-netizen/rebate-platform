@@ -82,6 +82,7 @@ async function expectIssued(
   f: Fixture,
   entry: Entry,
   methods: readonly UnionAuthMethod[],
+  expectedLinkId = f.row.link_id,
 ) {
   const code = entryCode(entry);
   expect(result).toMatchObject({
@@ -97,7 +98,7 @@ async function expectIssued(
     expect.objectContaining({
       platform: 'taobao',
       client: 'ios',
-      link_id: entry === 'auth-url' ? null : f.row.link_id,
+      link_id: entry === 'auth-url' ? null : expectedLinkId,
       auth_methods: methods,
     }),
   ]);
@@ -178,8 +179,11 @@ it.each([
     const f = await setup(database(), reason === 'sharer_auth_invalid' ? 'share' : 'detail');
     const eligible = await issue(f, 'open 30101', BOTH);
     const before = await f.sessions();
+    let expectedLinkId: string | undefined;
     if (reason === 'auth_unavailable') await expireSite(f);
     if (reason === 'sharer_auth_invalid') {
+      expectedLinkId = (await f.links()).find((link) => link.link_id !== f.row.link_id)?.link_id;
+      expect(expectedLinkId).toBeDefined();
       await f.bind('active', f.b);
       f.opener(f.b);
     }
@@ -190,7 +194,7 @@ it.each([
       expectNoIssuance(await issue(f, 'auth-url', BOTH), code, reason);
     }
     expect(await f.sessions()).toEqual(before);
-    await expectIssued(eligible, f, 'open 30101', BOTH);
+    await expectIssued(eligible, f, 'open 30101', BOTH, expectedLinkId);
   },
   60_000,
 );
