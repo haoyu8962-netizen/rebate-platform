@@ -66,5 +66,16 @@ it.each(amountCases)(
       const prefix = '好'.repeat(60 - Array.from(input.slice(0, boundary)).length);
       await expectAmountOutput(prefix + input, prefix + expected);
     }
+
+    for (const position of positions) {
+      for (const block of lineBreakBlocks) {
+        const variant = insertLineBreaks(input, [[position, block]]);
+        const variantEnd = end + block.length;
+        for (let boundary = start; boundary <= variantEnd; boundary += 1) {
+          const prefix = '好'.repeat(60 - Array.from(variant.slice(0, boundary)).length);
+          await expectAmountOutput(prefix + variant, prefix + expected);
+        }
+      }
+    }
   },
 );

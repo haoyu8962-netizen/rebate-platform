@@ -45,6 +45,7 @@ it(
           expect(result.text, context).toBe(expected);
           expect(result.summary.filterHits, context).toEqual(['amount']);
         }
+        return true;
       }),
       propParams(),
     );
@@ -65,6 +66,7 @@ it(
           expect(result.summary.outputTruncated, context).toBe(false);
           expect(withoutWhitespace(result.text), context).toBe(details);
         }
+        return true;
       }),
       propParams(),
     );
@@ -89,6 +91,7 @@ it(
           const beforeDetails = delivered.slice(0, -details.length);
           expect(withoutWhitespace(prefix).startsWith(beforeDetails), context).toBe(true);
         }
+        return true;
       }),
       propParams(),
     );

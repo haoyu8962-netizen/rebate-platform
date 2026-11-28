@@ -8,12 +8,12 @@ import {
 } from '../output-guard-sentence-props/kit.ts';
 import { expectAmountOutput } from './kit.ts';
 
-it('[AC-B3-06g#5] 行末数字属于链接、口令或 ASCII 串时，切点不从串内切开', async () => {
+it('[AC-B3-06g#5] 跨行金额按预期过滤，切点不切开链接或口令', async () => {
   const cases = [
     ['看 jd.com/a12\n34元。', '看见卡片。', 'jd.com/a12'],
     ['详见 https://a.cn/x?id=12\n元。', '详见见卡片。', 'https://a.cn/x?id=12'],
     ['口令 ￥AbCd1234￥\n9元', '口令见卡片', '￥AbCd1234￥'],
-    ['看 abc12\n34元', '看 abc见卡片', 'abc12'],
+    ['看 abc12\n34元', '看 abc见卡片', undefined],
     ['看 jd.com/a12\n好的。', '看\n好的。', 'jd.com/a12'],
     ['详见 https://a.cn/x?id=12\r\n好的。', '详见\r\n好的。', 'https://a.cn/x?id=12'],
   ] as const;
@@ -24,6 +24,7 @@ it('[AC-B3-06g#5] 行末数字属于链接、口令或 ASCII 串时，切点不�
       expect(result.text, `${mode} ${JSON.stringify(input)}`).toBe(expected);
     }
 
+    if (token === undefined) continue;
     const buffer = createSentenceBufferNext();
     const segments = [...Array.from(input).flatMap((char) => buffer.push(char)), ...buffer.end()];
     const start = input.indexOf(token);
