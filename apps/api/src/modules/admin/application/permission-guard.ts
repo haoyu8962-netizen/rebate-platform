@@ -422,9 +422,20 @@ export function createAdminStepUpGate(deps: {
       // the admin entry refuses it (401 / 10001) before the window is judged or any token is read.
       // The Clock is read once, after both reads (session record, voiding instant) have returned:
       // the session's expiry and the sudo window are judged on that one reading, and nothing is
-      // awaited between it and the window's pass.
+      // awaited between it and the window's pass. Should the voiding instant read fail, the
+      // session's expiry is judged on a Clock reading taken once the failure has returned: an
+      // expired session is refused 401 / 10001, a live one gets the failure itself (never a pass).
       const session = await sessionOf(principal);
-      if (session !== undefined && (await sessionVoided(principal, session))) {
+      let isVoided = false;
+      if (session !== undefined) {
+        try {
+          isVoided = await sessionVoided(principal, session);
+        } catch (error) {
+          if (!adminSessionLive(session, clock.now().getTime())) throw adminUnauthenticated();
+          throw error;
+        }
+      }
+      if (isVoided) {
         throw adminUnauthenticated();
       }
       const sessionNowMs = clock.now().getTime();

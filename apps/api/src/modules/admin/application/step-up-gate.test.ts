@@ -567,6 +567,71 @@ it('[AC-B1-18l-UNIT#24] the Clock passing the session absolute expiry while the 
   expect(business).not.toHaveBeenCalled();
 });
 
+it('[AC-B1-18l-UNIT#25] the voiding instant read failing for a session past its idle period or its absolute expiry answers 401 / 10001 for sudo and strict though a valid token is sent: no token is read and the operation does not run', async () => {
+  const failure = new Error('voiding instant read timed out');
+  const expiries = { idle: pastIdlePeriod, absolute: pastAbsoluteExpiry } as const;
+  for (const [kind, expire] of Object.entries(expiries)) {
+    let reads = 0;
+    const s = setup(() => {
+      reads += 1;
+      throw failure;
+    });
+    expire(s);
+    // Issued after the expiry, so the strict token itself is valid for its 5 minutes.
+    const requests = await bothTiers(s);
+    for (const request of requests) await refusedUntouched(s, request, `${kind} ${request.tier}`);
+    expect(reads, kind).toBe(2);
+  }
+  // The Clock passing the absolute expiry while the failing read is awaited: the expiry is judged
+  // on the instant the failure returns.
+  let crossing = false;
+  let lateReads = 0;
+  const late = setup(() => {
+    lateReads += 1;
+    if (crossing) late.clock.advanceMs(1);
+    throw failure;
+  });
+  const record = late.sessions.records.get(late.principal.sessionId)!;
+  late.sessions.records.set(late.principal.sessionId, {
+    ...record,
+    expiresAtMs: late.clock.now().getTime() + MINUTE,
+  });
+  late.clock.advanceMs(MINUTE - 1);
+  keepAlive(late);
+  const [sudo] = await bothTiers(late);
+  crossing = true;
+  await refusedUntouched(late, sudo, 'crossing sudo');
+  expect(lateReads).toBe(1);
+});
+
+it('[AC-B1-18l-UNIT#26] the voiding instant read failing for a live session throws that failure itself: sudo inside its window without a token and strict with a valid token; no token is read and the operation does not run', async () => {
+  const failure = new Error('voiding instant read timed out');
+  // Ten minutes in, and one millisecond before thirty minutes without a checked request.
+  for (const elapsedMs of [10 * MINUTE, 30 * MINUTE - 1]) {
+    let reads = 0;
+    const s = setup(() => {
+      reads += 1;
+      throw failure;
+    });
+    s.clock.advanceMs(elapsedMs);
+    if (elapsedMs === 10 * MINUTE) keepAlive(s);
+    const requests = await bothTiers(s);
+    for (const request of requests) {
+      const label = `${elapsedMs} ${request.tier}`;
+      const business = vi.fn(async () => SUCCESS);
+      s.redis.calls.length = 0;
+      const thrown = await s.gate.run(request, business).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(thrown, label).toBe(failure);
+      expect(s.redis.calls, label).toEqual([]);
+      expect(business, label).not.toHaveBeenCalled();
+    }
+    expect(reads, String(elapsedMs)).toBe(2);
+  }
+});
+
 it('[AC-B1-18l-UNIT#12] a token whose expiry the Clock passes while it is claimed is refused 10003, the operation never runs and the claim is given back', async () => {
   let onClaim: (() => void) | undefined;
   const s = setup(undefined, () => onClaim?.());
