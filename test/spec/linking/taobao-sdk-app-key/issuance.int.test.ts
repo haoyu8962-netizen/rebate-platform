@@ -122,6 +122,8 @@ it.each([
   ['open 30101', BOTH],
   ['open 30102', BOTH],
   ['auth-url', SDK_ONLY],
+  ['auth-url', WEB_FIRST],
+  ['open 30101', WEB_FIRST],
   ['open 30102', WEB_FIRST],
 ] as const)(
   '[AC-B1-04zzzzr#1] %s 配置 %j 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段',
@@ -215,6 +217,8 @@ it.each([
   { entry: 'open 30101', badRef: BAD_REF, kind: '损坏' },
   { entry: 'open 30102', badRef: BAD_REF, kind: '损坏' },
   { entry: 'auth-url', badRef: '', kind: '缺失' },
+  { entry: 'open 30101', badRef: '', kind: '缺失' },
+  { entry: 'open 30102', badRef: '', kind: '缺失' },
 ] as const)(
   '[AC-B1-04zzzzr#5] $entry 的 SDK 应用引用 $kind 时告警并只保留网页授权，无剩余方式时不签 state',
   async ({ entry, badRef }) => {

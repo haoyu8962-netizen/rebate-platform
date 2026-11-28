@@ -9,8 +9,9 @@ import { bodyOf, expectRefused, sharesHarness } from '../shares/kit.ts';
 const h = sharesHarness({ createTestDatabase, acquireTestRedis });
 const WEB_ONLY = ['web_code'] as const;
 const BOTH = ['sdk_token', 'web_code'] as const;
+const WEB_FIRST = ['web_code', 'sdk_token'] as const;
 
-async function shareWithoutBinding(methods: typeof WEB_ONLY | typeof BOTH) {
+async function shareWithoutBinding(methods: typeof WEB_ONLY | typeof BOTH | typeof WEB_FIRST) {
   const t = await h.tenant();
   await h
     .db()
@@ -65,4 +66,11 @@ it('[AC-B1-04zzzzr#6] 分享 30101 转出 state 的 SDK 应用标识，网页授
   const demo = createDemoUnionAuthApps();
   const local = await demo.resolve('synthetic-other-app', 'local', 'android', 'sdk_token');
   expect(parseTaobaoSdkAppRef(local.ref)).toEqual(recorded);
+}, 120_000);
+
+it('[AC-B1-04zzzzr#6] 网页授权排在首位时，分享 30101 仍转出 state 的 SDK 应用标识', async () => {
+  const sdk = await shareWithoutBinding(WEB_FIRST);
+  expect(sdk.data).toHaveProperty('sdk_app_key', expect.stringMatching(/\S/));
+  const recorded = parseTaobaoSdkAppRef(sdk.refs?.['sdk_token']);
+  expect(recorded).toEqual({ appKey: sdk.data?.['sdk_app_key'] });
 }, 120_000);
