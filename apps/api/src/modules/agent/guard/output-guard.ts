@@ -6,6 +6,7 @@ import {
   createSentenceBuffer,
   finalCount,
   hasOpenSentence,
+  sentenceEnds,
 } from './buffer.ts';
 import type { SentenceCount } from './buffer.ts';
 import { filterAfter, hasCodeMarker } from './filter.ts';
@@ -64,14 +65,36 @@ function tailOf(text: string): string {
 /** 补条「禁用词」: the BR-TEXT-13 words found in one piece of model text (none: empty). */
 export type BannedWordsPort = (text: string) => readonly string[];
 
-const SENTENCE_END_CHARS: ReadonlySet<string> = new Set('。！？；!?\n\r');
+// The characters countStep reads as sentence ends; one the buffer does not end a sentence with
+// (sentenceEnds: an ASCII ? or ! in a link, a line break inside one amount) is counted as text.
+const COUNTED_ENDS: ReadonlySet<string> = new Set('。！？；!?\n\r');
+const NOT_AN_END = 'x';
 
-/** The part of `text` after its last sentence end (all of it when it has none). */
-function afterLastEnd(text: string): string {
-  for (let i = text.length - 1; i >= 0; i -= 1) {
-    if (SENTENCE_END_CHARS.has(text.charAt(i))) return text.slice(i + 1);
+/** `raw` with every countStep sentence end that the buffer does not judge one read as text. */
+function asBufferEnds(raw: string, ends: readonly number[]): string {
+  const at = new Set(ends);
+  let out = '';
+  let last = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    if (!COUNTED_ENDS.has(raw.charAt(i)) || at.has(i)) continue;
+    out += raw.slice(last, i) + NOT_AN_END;
+    last = i + 1;
   }
-  return text;
+  return out + raw.slice(last);
+}
+
+/**
+ * Where `segment` splits into sentences before its end: right after each run of sentence ends
+ * (sentenceEnds) that more text follows; [] when its only sentence end, if any, is at its end.
+ */
+function sentenceCuts(segment: string): number[] {
+  const ends = sentenceEnds(segment);
+  const cuts: number[] = [];
+  for (let k = 0; k < ends.length; k += 1) {
+    const cut = (ends[k] as number) + 1;
+    if (cut < segment.length && ends[k + 1] !== cut) cuts.push(cut);
+  }
+  return cuts;
 }
 
 export function createOutputGuard(deps: {
@@ -91,7 +114,9 @@ export function createOutputGuard(deps: {
    * and every later segment of the same sentence (what went out stays); dropped text is never
    * reviewed and records banned_word, a sentence with a word and an amount or link goes whole. A
    * dropped sentence keeps its place among the ≤2 (no third one is sent for it), and a 复制 or
-   * 口令 in it still marks the run for later bare passcodes. The run goes on.
+   * 口令 in it still marks the run for later bare passcodes. The run goes on. A dropped sentence
+   * ends where the buffer ends a sentence (sentenceEnds: no ? or ! inside a link, no line break
+   * inside one amount); what follows that end in the same segment is a new sentence.
    */
   readonly bannedWords?: BannedWordsPort;
 }): OutputGuard {
@@ -148,13 +173,13 @@ export function createOutputGuard(deps: {
    * 补条「禁用词」: drops a segment of a banned sentence, whatever the filter left of it. 「说明文字
    * ≤2 句」 counts the sentences before the drop, so the dropped text keeps its place: it is counted
    * on its raw text, as the model wrote it (复制这条全网最低的商品口令打开淘宝。 is one sentence even
-   * when the filter leaves only 「。」). A segment past the ≤2 is cut off unrecorded, as one that is
-   * not dropped.
+   * when the filter leaves only 「。」), by the buffer's sentence ends (sentenceEnds: a ? or ! in a
+   * link ends nothing). A segment past the ≤2 is cut off unrecorded, as one that is not dropped.
    */
   const dropSegment = (raw: string): null => {
     let state = count;
     let offset = 0;
-    for (const ch of raw) {
+    for (const ch of asBufferEnds(raw, sentenceEnds(raw))) {
       const next = countStep(state, ch);
       if (finalCount(next) > MAX_SENTENCES) {
         truncated = true;
@@ -173,19 +198,32 @@ export function createOutputGuard(deps: {
     return null;
   };
 
-  /** Filters one raw segment and returns the part that may be delivered, with its count. */
-  const prepare = (segment: string): { text: string; next: SentenceCount } | null => {
-    // 补条「禁用词」: a segment whose first character confirms the pending `.` of the last one as
-    // a sentence end (这款是全网最低. 可以看看。) starts a new sentence: the last sentence's drop and
-    // its raw tail end there, before this segment is judged. A dropped sentence is closed right
-    // there, as one ended by 。 or !, so white space alone after it is not sent (最低.⏎可以看看。).
+  /**
+   * 补条「禁用词」: a segment whose first character confirms the pending `.` of the last one as a
+   * sentence end (这款是全网最低. 可以看看。) starts a new sentence: the last sentence's drop and its
+   * raw tail end there, before this segment is judged. A dropped sentence is closed right there, as
+   * one ended by 。 or !, so white space alone after it is not sent (最低.⏎可以看看。). Repeating it
+   * on the same segment changes nothing.
+   */
+  const closePendingDot = (segment: string): void => {
     const first = segment.charAt(0);
     if (count.dot && !count.dotAfterDigit && WHITE_SPACE.test(first)) {
       if (dropping) count = countStep(count, first);
       dropping = false;
       sentenceRaw = '';
     }
-    const drop = banned(segment);
+  };
+
+  /**
+   * Filters one raw segment and returns the part that may be delivered, with its count. `judged`:
+   * the banned-word verdict handle() already took for this segment (the port is asked once).
+   */
+  const prepare = (
+    segment: string,
+    judged?: boolean,
+  ): { text: string; next: SentenceCount } | null => {
+    closePendingDot(segment);
+    const drop = judged ?? banned(segment);
     const filtered = filterAfter(context, segment, copySeen, codeSeen);
     // Before any early return: a marker in a segment that is dropped still counts for the run.
     const joinedRaw = rawTail + segment;
@@ -216,16 +254,17 @@ export function createOutputGuard(deps: {
     const kept = text.slice(0, offset);
     if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
     if (bannedWords !== undefined) {
-      const rest = afterLastEnd(segment);
+      const ends = sentenceEnds(segment);
+      const last = ends.length === 0 ? -1 : (ends[ends.length - 1] as number);
+      const rest = segment.slice(last + 1);
       const before = rest.length < segment.length ? '' : sentenceRaw;
       sentenceRaw = hasOpenSentence(state) ? tailOf(before + rest) : '';
     }
     return { text: kept, next: state };
   };
 
-  const handle = async (segment: string, out: GuardEmit[]): Promise<void> => {
-    if (stopped || cutOff) return;
-    const prepared = prepare(segment);
+  const handleOne = async (segment: string, out: GuardEmit[], judged?: boolean): Promise<void> => {
+    const prepared = prepare(segment, judged);
     if (prepared === null) return;
     if (held !== null) {
       held += prepared.text;
@@ -244,6 +283,36 @@ export function createOutputGuard(deps: {
       held = prepared.text;
       commit(prepared.text, prepared.next);
     }
+  };
+
+  /**
+   * 补条「禁用词」: a segment that holds a sentence end before its end (the buffer kept a line's
+   * number tail with the next line: 券后29.9⏎这款不错。) and is dropped, as the rest of a banned
+   * sentence or for a word of its own, is handled sentence by sentence: a banned sentence is
+   * dropped only up to its sentence end, and each sentence after it is judged, filtered, reviewed
+   * and delivered on its own. A segment that is not dropped goes whole, as without the port.
+   */
+  const handle = async (segment: string, out: GuardEmit[]): Promise<void> => {
+    if (stopped || cutOff) return;
+    if (bannedWords !== undefined) {
+      const cuts = sentenceCuts(segment);
+      if (cuts.length > 0) {
+        closePendingDot(segment);
+        if (!banned(segment)) {
+          await handleOne(segment, out, false);
+          return;
+        }
+        // Each sentence is judged again on its own text (with its own raw tail).
+        let from = 0;
+        for (const cut of [...cuts, segment.length]) {
+          await handleOne(segment.slice(from, cut), out);
+          if (stopped || cutOff) return;
+          from = cut;
+        }
+        return;
+      }
+    }
+    await handleOne(segment, out);
   };
 
   const pushNow = async (delta: string): Promise<GuardEmit[]> => {

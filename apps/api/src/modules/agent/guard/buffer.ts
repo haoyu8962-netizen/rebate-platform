@@ -146,8 +146,8 @@ function asciiForm(ch: string): string {
   return ch;
 }
 
-function insideLink(text: string): boolean {
-  let i = text.length;
+function insideLink(text: string, end: number): boolean {
+  let i = end;
   let run = '';
   while (i > 0) {
     const ascii = asciiForm(text.charAt(i - 1));
@@ -156,6 +156,11 @@ function insideLink(text: string): boolean {
     i -= 1;
   }
   return run !== '' && LINK_LIKE.test(run.toLowerCase());
+}
+
+/** `ch`, right after `text` before `end`, is an ASCII ? or ! that continues a link (no sentence end). */
+function isLinkMark(text: string, end: number, ch: string): boolean {
+  return (ch === '?' || ch === '!') && insideLink(text, end);
 }
 
 /**
@@ -317,7 +322,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       pendingDot = false;
       if (SPACE.test(ch)) flush(out);
     }
-    const linkMark = (ch === '?' || ch === '!') && insideLink(buffer);
+    const linkMark = isLinkMark(buffer, buffer.length, ch);
     buffer += ch;
     size += 1;
     const token = TOKEN_CHAR.test(ch);
@@ -381,6 +386,40 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       return out;
     },
   };
+}
+
+/**
+ * 补条「禁用词」: the UTF-16 offsets of the characters that end a sentence in one segment of raw
+ * text, as the buffer judges them, so a dropped sentence ends where the buffer's sentence ends:
+ * 。！？；!? and line breaks, an ASCII ? or ! inside a link excluded (the same isLinkMark as feed),
+ * and a `.` before white space when it does not follow a digit. A segment holds a sentence end
+ * before its last character only where the buffer kept a line's number tail with the next line
+ * (lineTailStart); a line break that the filter reads inside one amount hit of the segment (只要29
+ * ⏎块9: one amount across the break) ends no sentence, so that amount goes with one sentence. A
+ * `.` at the end of the segment is left to the next one (the buffer confirms it on white space).
+ */
+export function sentenceEnds(text: string): number[] {
+  const ends: number[] = [];
+  let amounts: readonly { start: number; end: number }[] | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if (SENTENCE_ENDS.has(ch)) {
+      if (isLinkMark(text, i, ch)) continue;
+      if ((ch === '\n' || ch === '\r') && i < text.length - 1) {
+        amounts ??= riskSpans(text).filter((span) => span.kind === 'amount');
+        if (amounts.some((span) => span.start <= i && i < span.end)) continue;
+      }
+      ends.push(i);
+    } else if (
+      ch === '.' &&
+      i > 0 &&
+      SPACE.test(text.charAt(i + 1)) &&
+      !DIGIT.test(text.slice(previousCodePointStart(text, i), i))
+    ) {
+      ends.push(i);
+    }
+  }
+  return ends;
 }
 
 /**
