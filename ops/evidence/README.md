@@ -23,7 +23,7 @@
 | `reviews[]` | 每条评审的结论：`reviewer`（`codex`；台账 `impl: codex` 的任务另有 `claude`；Codex 不可用时由 `claude-independent` 顶替缺的那一家，第 36 条）、`engine`（产出它的引擎，必填，等于 `reviewer`）、`model`（`codex` 条目 `gpt-6-astra`，`claude-independent` 条目 `claude-opus-5-5`，取自运行的 `meta.json`）、`verdict`、未关闭的 S0 / S1 数、资金清单是否齐全 | 评审输出（`tools/agent/schemas/review.schema.json`；独立 Claude 的是 `review-claude-independent.json`） |
 | `handover` | 只在超限换家时有（规划/11 §2.5）：`implementer`（`codex`）、`commit`（换家实现提交）、`note`（原因）。换家时 Claude 评审条目另写 `commit`（评审对象：换家实现提交或其后、头提交的祖先），见下面的合并规则 | 编排者 |
 | `trees` | 受保护代码目录的树哈希：路径 → `git rev-parse HEAD:<路径>` | git |
-| `longrun` | 长跑属性测试：次数、种子、结果、对应的资金目录树哈希 | 长跑运行 |
+| `longrun` | 长跑属性测试，按实际来源三选一写 `mode`（`ci` / `local` / `required-check`，见下面「longrun 的来源」）；`tree` 必填，等于 `trees` 里某个树哈希 | 长跑运行；填证据时还没跑的由必过检查 `longrun-props` 跑 |
 
 示意（字段名在生成器落地时以它为准）：
 
@@ -40,11 +40,19 @@
     { "reviewer": "codex", "engine": "codex", "model": "gpt-6-astra", "verdict": "pass", "open_s0_s1": 0, "checklist_complete": true }
   ],
   "trees": { "packages/money": "<树哈希>" },
-  "longrun": { "runs": 1000000, "seed": 20261001, "passed": true, "tree": "<树哈希>" }
+  "longrun": { "mode": "required-check", "check": "longrun-props", "tree": "<树哈希>" }
 }
 ```
 
-`mode: ci`：**暂不接受**（Codex 评审 CR2-06，2026-10-05）。CI 证据归档 `rebate-private/ci-evidence/<run_id>/` 还没接入，检查器核对不了运行、报告内容（实际跑了哪些测试、失败原因、跳过数）和浏览器 job 身份，所以任何 `mode: ci` 记录都报「CI 证据归档未接入，暂不接受」。接入后的口径见规划/11 §3.2（运行链接与 `run_id`、`run_attempt=1`、工作流与 job、被测提交与树哈希、报告 sha256；红测绑定 `spec_commit` 的树，绿测为头提交的祖先且只差本任务证据文件）。
+longrun 的来源（CT-06zzzzzzzu，编排 D10-3924 / D10-3956 / D10-3972；可信副本有 `tools/ci/longrun-source.json` 且 `required` 为 true 时生效，没有该文件时只校 `passed` 与 `tree`，读不懂即拒）：各写法只许下列字段，多一个即拒。
+
+- `ci`：`passed: true`、`runs`（正整数）、`job`（作业链接，`https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/<数字>/job/<数字>`）、`head`（该作业检出的 40 位提交号）、`tree`，可有 `note`；CI 不设种子，不写 `seed`。
+- `local`（含测试机）：`passed: true`、`runs`、`log`（`couli-runs/` 开头的相对路径，不含 `..`、反斜杠、空白）、`tree`，可有 `seed`（整数）、`files`、`tests`、`note`。
+- `required-check`：填证据时还没跑的写这个，`check: "longrun-props"`、`tree`，可有 `note`；不写 `passed`、`runs`、`seed` 等结果。这一种检查器不要求 `passed`，由 PR 头上的必过检查 `longrun-props` 兜底。
+
+已知边界：检查器不联网，不核作业是否真成功、作业跑的树是否就是 `tree`；只拦没写来源与自相矛盾，不拦编造的链接。旧证据不清查（只判 PR 自己带的证据）。
+
+`mode: ci`（指 `runs[]` 的 `mode`）：**暂不接受**（Codex 评审 CR2-06，2026-10-05）。CI 证据归档 `rebate-private/ci-evidence/<run_id>/` 还没接入，检查器核对不了运行、报告内容（实际跑了哪些测试、失败原因、跳过数）和浏览器 job 身份，所以任何 `mode: ci` 记录都报「CI 证据归档未接入，暂不接受」。接入后的口径见规划/11 §3.2（运行链接与 `run_id`、`run_attempt=1`、工作流与 job、被测提交与树哈希、报告 sha256；红测绑定 `spec_commit` 的树，绿测为头提交的祖先且只差本任务证据文件）。
 
 红测（Codex 评审 CR2-05、CR3-03）：除了台账 `tester: none` 的任务和 `tools/guard/legacy-tasks.json` 里的旧台账，其余任务，证据必须有一条有效的容器红测记录：`script: red`、`exit_code: 0`（red-check 通过）、`tree` 等于 `spec_commit` 的树、`expected` 覆盖本任务在 `test_paths` 内新增的每个规则测试文件（基线到 `spec_commit`）、每个文件在 `red_tests` 里至少有一条；缺了就拒绝。台账读不到也拒绝。
 
