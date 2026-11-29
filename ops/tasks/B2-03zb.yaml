@@ -26,4 +26,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/commission/**'
-status: todo
+status: done
+pr: 1082
