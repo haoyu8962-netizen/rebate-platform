@@ -17,6 +17,7 @@ import {
   shareConversion,
   shareImages,
   shareUrlOf,
+  taobaoAuthRefusalData,
   type SharesOptions,
 } from './shares.ts';
 
@@ -315,5 +316,26 @@ describe('shares use case: early answers (B1-15w)', () => {
     const result = await service.create(INPUT);
     expect(result).toMatchObject({ status: 503, envelope: { code: 50301 } });
     expect(result.envelope.data).toStrictEqual({ platform: 'jd', reason: 'not_launched' });
+  });
+});
+
+describe('taobaoAuthRefusalData (B1-04zzzzr)', () => {
+  it('[AC-B1-04zzzzr-UNIT#6] 分享 30101 原样转出 auth-url 的 sdk_app_key；没有就不带，其余字段不转', () => {
+    const base = { auth_url: 'https://oauth.example.test/x', state: 'st_unit' };
+    expect(
+      taobaoAuthRefusalData({
+        ...base,
+        auth_methods: ['web_code', 'sdk_token'],
+        sdk_app_key: 'unit-sdk-app-key',
+        other: 'unit-other',
+      }),
+    ).toEqual({
+      ...base,
+      auth_methods: ['web_code', 'sdk_token'],
+      sdk_app_key: 'unit-sdk-app-key',
+    });
+    const web = taobaoAuthRefusalData({ ...base, auth_methods: ['web_code'] });
+    expect(web).toEqual({ ...base, auth_methods: ['web_code'] });
+    expect(web).not.toHaveProperty('sdk_app_key');
   });
 });

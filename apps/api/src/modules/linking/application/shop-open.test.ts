@@ -1,12 +1,26 @@
 import type { DB } from '@couli/db';
-import type { Kysely, Transaction } from 'kysely';
+import {
+  DummyDriver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  type CompiledQuery,
+  type Transaction,
+} from 'kysely';
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  HandlerResult,
-  Idempotency,
-  IdempotentRequest,
-  IdempotentResponse,
+import {
+  FixedClock,
+  type HandlerResult,
+  type Idempotency,
+  type IdempotentRequest,
+  type IdempotentResponse,
 } from '../../platform/index.ts';
+import {
+  DEMO_TAOBAO_SDK_APP_KEY,
+  createDemoUnionAuthApps,
+  parseTaobaoSdkAppRef,
+} from '../infra/auth-apps.ts';
 import {
   ShopEntryNeedsAuthState,
   ShopEntryNeedsConvert,
@@ -15,6 +29,7 @@ import {
   type ShopEntryMode,
   type ShopOpenOptions,
 } from './shop-open.ts';
+import type { UnionAuthAppsPort } from './union-auth-state.ts';
 
 // r6 (D10-3129 ⑤): the issuance and the reads are replaced so the account handed to the issuance
 // can be observed without a database (the other link-open-taobao functions stay as they are).
@@ -25,6 +40,7 @@ const issued = vi.hoisted(() => ({
     authAccountId: vi.fn(),
     siteAuthAvailable: vi.fn(),
     userBanned: vi.fn(),
+    configuredMethods: vi.fn(),
   },
 }));
 vi.mock('./link-open-taobao.ts', async (importOriginal) => ({
@@ -247,4 +263,189 @@ it('[AC-B1-04zzzzn] 进店把站长授权检查用的那个账号传给签发（
   });
   // The account is selected once per attempt; the issuance never looks it up again.
   expect(issued.reads.authAccountId).toHaveBeenCalledTimes(2);
+});
+
+// B1-04zzzzr (D10-3861): the shop entry's 30101 / 30102 through the real issuance, on an in-memory
+// query stub (no database): sdk_app_key from the recorded sdk_token reference, and the alert.
+describe('shop entry sdk_app_key (B1-04zzzzr)', () => {
+  const APP = 'synthetic-app';
+  const TRACE = 'synthetic-shop-trace';
+  const BROKEN = 'taobao-sdk-app/v1/unit-broken-reference';
+
+  function stubDb() {
+    const driver = new DummyDriver();
+    const inserted: (readonly unknown[])[] = [];
+    const acquire = driver.acquireConnection.bind(driver);
+    driver.acquireConnection = async () => {
+      const connection = await acquire();
+      connection.executeQuery = async <Row>(query: CompiledQuery) => {
+        const { sql, parameters } = query;
+        if (sql.startsWith('insert into "union_auth_sessions"')) {
+          inserted.push(parameters);
+          return { rows: [] };
+        }
+        if (sql.includes('from "devices"')) {
+          return { rows: [{ platform: 'ios', revoked_at: null }] as Row[] };
+        }
+        throw new Error('unit: unexpected query');
+      };
+      return connection;
+    };
+    const db = new Kysely<DB>({
+      dialect: {
+        createDriver: () => driver,
+        createAdapter: () => new PostgresAdapter(),
+        createIntrospector: (handle) => new PostgresIntrospector(handle),
+        createQueryCompiler: () => new PostgresQueryCompiler(),
+      },
+    });
+    return { db, inserted };
+  }
+
+  async function enter(
+    methods: readonly string[],
+    options: { readonly status?: 'unbound' | 'invalid'; readonly sdkRef?: string } = {},
+  ) {
+    vi.clearAllMocks();
+    const real =
+      await vi.importActual<typeof import('./link-open-taobao.ts')>('./link-open-taobao.ts');
+    issued.issue.mockImplementation(real.issueTaobaoAuthState);
+    issued.reads.binding.mockResolvedValue({
+      status: options.status ?? 'unbound',
+      accountId: null,
+    });
+    issued.reads.authAccountId.mockResolvedValue('synthetic-account');
+    issued.reads.siteAuthAvailable.mockResolvedValue(true);
+    issued.reads.configuredMethods.mockResolvedValue([...methods]);
+    const { db, inserted } = stubDb();
+    const idempotency: Pick<Idempotency, 'execute' | 'executeInTransaction'> = {
+      async execute(_request, handler) {
+        const out = await handler();
+        return { status: out.status, body: JSON.stringify(out.envelope), source: 'handler' };
+      },
+      async executeInTransaction(_request, handler) {
+        const out = await handler(db as unknown as Transaction<DB>);
+        return { status: out.status, body: JSON.stringify(out.envelope), source: 'handler' };
+      },
+    };
+    const demo = createDemoUnionAuthApps();
+    const { sdkRef } = options;
+    const settings: Record<string, unknown> = {
+      'shop.entry.enabled.taobao': true,
+      'shop.entry.source.taobao': 'synthetic-source',
+      'convert.enabled.taobao': true,
+    };
+    const authApps: UnionAuthAppsPort = {
+      ...demo,
+      async resolve(...args) {
+        const ref = await demo.resolve(...args);
+        return sdkRef !== undefined && args[3] === 'sdk_token' ? { ref: sdkRef } : ref;
+      },
+    };
+    const error = vi.fn();
+    const shopOpen = createShopOpen({
+      db,
+      clock: new FixedClock('2032-04-01T00:00:00.000Z'),
+      callerContext: {
+        current: async () => ({
+          appId: APP,
+          userId: 'synthetic-user',
+          deviceId: 'synthetic-device',
+        }),
+      },
+      config: {
+        configValue: async (_appId: string, key: string) =>
+          key in settings ? { value: settings[key], version: 1 } : null,
+      },
+      pids: {},
+      registry: { get: () => ({ shopConvertSources: ['synthetic-source'] }) },
+      shops: {},
+      cache: {},
+      idempotency,
+      logger: { warn: () => undefined, error },
+      appEnv: 'test',
+      authApps,
+    } as unknown as ShopOpenOptions);
+    try {
+      const out = await shopOpen.open({
+        productKey: 'synthetic-key',
+        body: { platform: 'taobao' } as never,
+        idempotencyKey: 'synthetic-shop-open-key',
+        traceId: TRACE,
+        client: 'ios' as never,
+      });
+      const params = inserted[0] ?? [];
+      const stored = params.find((value) => Array.isArray(value));
+      const refsParam = params.find(
+        (value) => typeof value === 'string' && value.startsWith('{'),
+      ) as string | undefined;
+      const refs =
+        refsParam === undefined ? undefined : (JSON.parse(refsParam) as Record<string, unknown>);
+      return {
+        out,
+        data: out.envelope.data as Record<string, unknown>,
+        inserted,
+        stored,
+        refs,
+        error,
+      };
+    } finally {
+      await db.destroy();
+    }
+  }
+
+  it.each([
+    ['unbound', 30101],
+    ['invalid', 30102],
+  ] as const)(
+    '[AC-B1-04zzzzr-UNIT#9] 进店 %s → %i：含 sdk_token 时 data 带 state 记下的 sdk_token 引用里的 appKey，不含时不带',
+    async (status, code) => {
+      for (const methods of [
+        ['sdk_token', 'web_code'],
+        ['web_code', 'sdk_token'],
+      ]) {
+        const { out, data, stored, refs, error } = await enter(methods, { status });
+        expect(out.envelope.code).toBe(code);
+        expect(data).toMatchObject({ auth_methods: methods, state: expect.any(String) });
+        expect(stored).toEqual(methods);
+        const recorded = parseTaobaoSdkAppRef(refs?.['sdk_token']);
+        expect(recorded).toEqual({ appKey: DEMO_TAOBAO_SDK_APP_KEY });
+        expect(data).toHaveProperty('sdk_app_key', recorded?.appKey);
+        expect(error).not.toHaveBeenCalled();
+      }
+      const web = await enter(['web_code'], { status });
+      expect(web.out.envelope.code).toBe(code);
+      expect(web.data).toMatchObject({ auth_methods: ['web_code'] });
+      expect(web.data).not.toHaveProperty('sdk_app_key');
+    },
+  );
+
+  it.each([BROKEN, ''])(
+    '[AC-B1-04zzzzr-UNIT#10] 进店的 sdk_token 引用 %j 取不出 appKey：只签 web_code、恰好一条 error 告警（不含引用原文）',
+    async (sdkRef) => {
+      const { out, data, stored, refs, error } = await enter(['sdk_token', 'web_code'], { sdkRef });
+      expect(out.envelope.code).toBe(30101);
+      expect(data).toMatchObject({ auth_methods: ['web_code'], state: expect.any(String) });
+      expect(data).not.toHaveProperty('sdk_app_key');
+      expect(stored).toEqual(['web_code']);
+      expect(refs).toEqual({ web_code: 'demo/test/taobao/ios/web_code' });
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0]?.[0]).toEqual({
+        event: 'linking.auth.sdk_app_key_unavailable',
+        alert: 'linking.auth.sdk_app_key_unavailable',
+        app_id: APP,
+        trace_id: TRACE,
+        client: 'ios',
+      });
+      expect(JSON.stringify(error.mock.calls)).not.toContain(BROKEN);
+    },
+  );
+
+  it('[AC-B1-04zzzzr-UNIT#10] 进店只配 sdk_token 且取不出 appKey：auth_unavailable、不签 state，告警一条', async () => {
+    const { out, inserted, error } = await enter(['sdk_token'], { sdkRef: BROKEN });
+    expect(out.envelope.code).toBe(30101);
+    expect(out.envelope.data).toEqual({ reason: 'auth_unavailable' });
+    expect(inserted).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
 });

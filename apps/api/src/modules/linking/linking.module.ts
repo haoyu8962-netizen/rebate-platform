@@ -115,6 +115,7 @@ import {
   createDemoUnionAuthApps,
   createTaobaoUnionAuthApps,
   resolveIssuedTaobaoOAuthApp,
+  sdkAppKeyOf,
   taobaoFilingConfigured,
   taobaoLiveFilingReady,
   type TaobaoFilingSettings,
@@ -505,6 +506,8 @@ export function authAppsFor(
   return {
     ...(base.taobaoUserOAuth === undefined ? {} : { taobaoUserOAuth: base.taobaoUserOAuth }),
     taobaoFilingReadyFor,
+    // B1-04zzzzr: sdk_app_key is read from the recorded sdk_token reference (taobao-sdk-app/v1).
+    sdkAppKey: base.sdkAppKey ?? sdkAppKeyOf,
     resolve: (appId, environment, client, method) =>
       base.resolve(appId, environment, client, method),
   };
@@ -555,6 +558,7 @@ function authAppsWithOAuth(
   if (authApps === undefined) return createTaobaoUnionAuthApps({ appKey, redirectUri });
   return {
     taobaoUserOAuth: { appKey: appKey === '' ? null : appKey, redirectUri },
+    sdkAppKey: authApps.sdkAppKey ?? sdkAppKeyOf,
     resolve: (appId, environment, client, method) =>
       authApps.resolve(appId, environment, client, method),
   };

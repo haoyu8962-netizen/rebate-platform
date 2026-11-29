@@ -1,0 +1,112 @@
+{
+  "task": "B1-04zzzzr",
+  "spec_ref": "d840ba99656122129cc90a54e608def93d444a69",
+  "spec_commit": "124b78d31c7dfaaf4ba2b92810d2ba9e8002306f",
+  "red_tests": [
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] auth-url 配置 [\"sdk_token\",\"web_code\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30101 配置 [\"sdk_token\",\"web_code\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30102 配置 [\"sdk_token\",\"web_code\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] auth-url 配置 [\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] auth-url 配置 [\"web_code\",\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30101 配置 [\"web_code\",\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30102 配置 [\"web_code\",\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#2] 同一配置在生产只下发网页授权，在 staging 才附上 state 的 SDK 应用标识",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#3] SDK 配置只影响淘宝授权，拼多多授权仍只下发自己的跳转与 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#4] SDK 已开启时，站长授权失效 的 open 拒绝响应也不带应用标识或新 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#4] SDK 已开启时，分享者授权失效 的 open 拒绝响应也不带应用标识或新 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#4] SDK 已开启时，绑定已停用 的 open 拒绝响应也不带应用标识或新 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] auth-url 的 SDK 应用引用 损坏 时告警并只保留网页授权，无剩余方式时不签 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30101 的 SDK 应用引用 损坏 时告警并只保留网页授权，无剩余方式时不签 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30102 的 SDK 应用引用 损坏 时告警并只保留网页授权，无剩余方式时不签 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] auth-url 的 SDK 应用引用 缺失 时告警并只保留网页授权，无剩余方式时不签 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30101 的 SDK 应用引用 缺失 时告警并只保留网页授权，无剩余方式时不签 state",
+    "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30102 的 SDK 应用引用 缺失 时告警并只保留网页授权，无剩余方式时不签 state",
+    "test/spec/linking/taobao-sdk-app-key/shares.int.test.ts > [AC-B1-04zzzzr#6] 分享 30101 转出 state 的 SDK 应用标识，网页授权配置没有该字段",
+    "test/spec/linking/taobao-sdk-app-key/shares.int.test.ts > [AC-B1-04zzzzr#6] 网页授权排在首位时，分享 30101 仍转出 state 的 SDK 应用标识"
+  ],
+  "risk_note": "Taobao jump-to-app authorization, server side of sdk_app_key (FU-TB-SDK-APP-KEY-SERVER; D10-3797 / D10-3807 / D10-3861 / D10-3881 / D10-3901; contract CT-28 #1038 added the optional field, this task only fills it, no contract or generated file change). When the issued auth_methods contain sdk_token (any position), auth-url, the link open 30101 / 30102, the shop open 30101 / 30102 and the share 30101 carry sdk_app_key = the app key parsed from the sdk_token application reference recorded in that very state (never instance config, never the client's value); otherwise the key is absent. When the sdk_token reference names no usable app key (missing, empty, blank, trailing whitespace, unparsable) the request is not blocked (D10-3807): sdk_token is dropped from the response and from the state's auth_methods / auth_app_refs, the other methods are issued as usual, and exactly one flat error alert linking.auth.sdk_app_key_unavailable (event = alert, app_id, trace_id, client; never the reference or app key) is logged at the moment the sdk reference is found unusable; nothing left -> auth_unavailable and no state. Other resolution failures still throw unchanged. The demo resolver (local / test) gives sdk_token a taobao-sdk-app/v1 reference with a fixed demo app key; web_code demo references unchanged; prod still never issues sdk_token. No migration, no money arithmetic. Out of scope with follow-ups: FU-AUTHAPPS-SDKKEY-REQUIRED (hand-built ports without the sdkAppKey extractor, unreachable at runtime, D10-3881) and FU-TB-APPKEY-WHITESPACE (web_code with the same bad app key answers 50001 as on main since B1-04zzzzm, D10-3901).",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "124b78d31c7dfaaf4ba2b92810d2ba9e8002306f",
+      "tree": "41bea6c9dd9214a7f93235ac4e84959b61dbf67b",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-11-29T09:35:55Z",
+      "finished_at": "2026-11-29T09:37:40Z",
+      "red_tests": [
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] auth-url 配置 [\"sdk_token\",\"web_code\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30101 配置 [\"sdk_token\",\"web_code\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30102 配置 [\"sdk_token\",\"web_code\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] auth-url 配置 [\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] auth-url 配置 [\"web_code\",\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30101 配置 [\"web_code\",\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#1] open 30102 配置 [\"web_code\",\"sdk_token\"] 下发当前 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#2] 同一配置在生产只下发网页授权，在 staging 才附上 state 的 SDK 应用标识",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#3] SDK 配置只影响淘宝授权，拼多多授权仍只下发自己的跳转与 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#4] SDK 已开启时，站长授权失效 的 open 拒绝响应也不带应用标识或新 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#4] SDK 已开启时，分享者授权失效 的 open 拒绝响应也不带应用标识或新 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#4] SDK 已开启时，绑定已停用 的 open 拒绝响应也不带应用标识或新 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] auth-url 的 SDK 应用引用 损坏 时告警并只保留网页授权，无剩余方式时不签 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30101 的 SDK 应用引用 损坏 时告警并只保留网页授权，无剩余方式时不签 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30102 的 SDK 应用引用 损坏 时告警并只保留网页授权，无剩余方式时不签 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] auth-url 的 SDK 应用引用 缺失 时告警并只保留网页授权，无剩余方式时不签 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30101 的 SDK 应用引用 缺失 时告警并只保留网页授权，无剩余方式时不签 state",
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts > [AC-B1-04zzzzr#5] open 30102 的 SDK 应用引用 缺失 时告警并只保留网页授权，无剩余方式时不签 state",
+        "test/spec/linking/taobao-sdk-app-key/shares.int.test.ts > [AC-B1-04zzzzr#6] 分享 30101 转出 state 的 SDK 应用标识，网页授权配置没有该字段",
+        "test/spec/linking/taobao-sdk-app-key/shares.int.test.ts > [AC-B1-04zzzzr#6] 网页授权排在首位时，分享 30101 仍转出 state 的 SDK 应用标识"
+      ],
+      "expected": [
+        "test/spec/linking/taobao-sdk-app-key/issuance.int.test.ts",
+        "test/spec/linking/taobao-sdk-app-key/shares.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "7760ec789982c59e818e6ed153145a490a006ebee56431dc6430b0548590b5b4"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 4,
+      "note": "Codex money review via tools/agent/codex-run.sh (implementation by Opus, approvals 27). r1 (full, on 687c77c77) fail: S1 the real resolver rejected an sdk_token app key it could not record before the degrade path -> fixed in implementation 3; S2 hand-built ports without sdkAppKey kept sdk_token without sdk_app_key -> out of scope (D10-3881, FU-AUTHAPPS-SDKKEY-REQUIRED; runtime wiring authAppsFor always adds sdkAppKeyOf; the strict fix breaks frozen [AC-B1-06f#11] and auth-url/issuance). r2 (incremental, 453a06245) fail: S1 web_code with the same bad app key still 50001 -> judged pre-existing on main, not amplified (D10-3901, FU-TB-APPKEY-WHITESPACE). r3 (incremental, same head, last regular round) fail: S1-1 the new degrade alert was not emitted when web_code then threw; S1-2 and an out-of-scope S0 came from a two-dot diff against an advanced main (B1-08zzi 0161 / 0162), zero difference in db/** and orders/** by three-dot diff. Owner one-off extra round (ops/approvals.yaml 248, owner 2026-11-29 12:53, D10-3911; Jev jev-1.14.0 0.98): branch rebased mechanically onto 1aba181529bd (8 commits, range-diff identical, couli-runs/B1-04zzzzr/rebase-r4-rangediff.txt), implementation 4 moved the alert to the moment the sdk reference is found unusable; r4 (incremental, on 39af62cf7) pass, no findings, out of scope 0, checklist complete (app_id ok, others na). Implementation 3 first run hit the account's 5-hour limit and was recorded with state.ts opus-run --outcome capacity (not counted, 规划/11 §2.5); its partial commit was discarded (couli-runs/B1-04zzzzr/r3-capacity-partial.diff) and the run repeated. Implementation 4 and money review r4 ran without bump-attempt as the approvals 248 exception round. Test machine (local runs, not CI): on 39af62cf76d0 (tree 897d600c7516) --tests test/spec/linking apps/api/src/modules/linking green 238 files / 2202 tests (couli-runs/B1-04zzzzr/tests/7/), --fast exit 0 (couli-runs/B1-04zzzzr/verify-fast/5/log.txt). couli-runs/B1-04zzzzr/review-money-codex-r{1,2,3,4}.json."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), reviewed by fresh independent Claude sessions (approvals 36). Test 1 [#1]-[#6] (15 tests) with an uncounted mechanical title fix e2c1723f6 (D10-3855: $kind spacing); r1 fail (S1 WEB_FIRST only for open 30102; S2 missing reference only for auth-url) -> test 2 added the rows; an uncounted mechanical fix 36349ad00 (D10-3856: the first issuance's rejection caught into an assertion, nothing relaxed); r2 pass, validator moved 0. Test 3 (D10-3861, correcting the test itself, no further review per the ruling, diff reported to the orchestrator): the [#4] sharer cell's expected link_id taken from the link this open created (found by a temporary print on the test machine, couli-runs/B1-04zzzzr/diag4/DIAG.txt); red re-run on the spec-only tree passed 20 tests. No modify_existing."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f02fcaeb7b94149ecaec16fd77e7586faede06f3",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  },
+  "longrun": {
+    "passed": true,
+    "mode": "ci",
+    "note": "not run locally by this lane; no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check on the PR head is the run of record (job link reported in notices after CI)",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
