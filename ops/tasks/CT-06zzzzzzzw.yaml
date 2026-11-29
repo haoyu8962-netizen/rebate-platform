@@ -1,0 +1,24 @@
+id: CT-06zzzzzzzw
+repo: rebate-platform
+title: CT-06zzzzzzzw：longrun-props.yml 的触发树由五棵扩到 packages、apps/api/src、test、specs、pnpm-lock.yaml——长跑真正读到的代码与规格表变了就跑，只变严
+type: guard-change
+# 2026-11-29 ops 入账（编排 D10-3980 派、D10-3981 认草稿并定五项；由 CT-06zzzzzzzu 码评审 r1 的 S1 引出，先于它落地）。.github 属第三类保护路径：PR 的标签由负责人加，编排问时一并说明这个缺口。
+# 现状（主干 .github/workflows/longrun-props.yml:43–47）：trees_of 只比 packages/money、packages/domain、packages/testing、test/properties、test/spec 五棵树；与基线相同就跳过 longrun-run，必过检查 longrun-props 以 n/a 成功。
+# 缺口（从 25 个长跑文件求静态 import 闭包，共 90 个文件；脚本 couli-runs/OPS-lane/longrun-closure.mjs）：五棵树以外还读 apps/api/src 的 modules/payout/domain/auto-decision.ts、modules/payout/domain/watermark.ts、modules/platform/crypto/index.ts，与 packages/db/src/pg-url.ts；
+#   另经 fixtures 读盘 specs/ledger-templates.csv、specs/commission-examples.csv。只改这些而不动五棵树的 PR，长跑一次不跑也能合并。
+# 做法：只改 trees_of 的路径列表，由五棵改为 packages、apps/api/src、test、specs、pnpm-lock.yaml（前三项包含原五棵，后两项是规格表与依赖版本），其余一行不动（longrun-detect / longrun-run / longrun-props 三个作业、时限、PROP_RUNS、并发组、汇总判法都照旧）。
+#   pnpm-lock.yaml 是文件不是目录，git rev-parse --verify "$1:pnpm-lock.yaml" 取 blob 哈希，写法不用变。
+# specs 一项由 ops 补提、编排 D10-3981 定加上：上面两份 csv 是长跑输入，只改表也该跑。
+# 只变严：原来会跑的仍会跑（新列表包含原五棵树）；多跑的只是原来 n/a 的那些。样本（主干 11-19 12:17 起改过 ops/evidence 的 120 个提交）：原来 n/a 13 个，改后还 n/a 5 个，多跑 8 个（含不含 specs 都是 8），每次约 20 分钟；原来会跑的 107 个改后都仍会跑（couli-runs/CT-06zzzzzzzw/judge.sh）。
+# 不覆盖（照实写明）：根目录 vitest.shared.ts、package.json、.nvmrc 等配置改动不触发（第二类保护路径，另有负责人标签）；外部依赖只按锁文件。规划/11 §3.2「资金目录树哈希」的触发范围由编排在规划仓库补一句（D10-3980）。
+# 验证：没有规则测试（工作流改动，tester: none，先例 CT-06za #868）；tools/ci/check-workflows 照跑（verify:fast 内）；本机用改前 / 改后两段 trees_of 对上述 120 个提交各判一遍，断言「原来 changed=true 的改后仍 true」，结果写进 PR；PR 自己的 CI 上 longrun-detect 须正常出 changed。
+# 走法（照 CT-06za / approvals 12）：非 task 分支、不带证据文件、本台账随同一 PR（status 在合并后另开 done 台账）；Claude 实现、Codex 只读对抗评审一轮；停止条件：实现 2、码评审 2，用完即停报编排。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - '.github/workflows/longrun-props.yml'
+impl: claude
+tester: none
+accept: ['pnpm verify:fast']
+status: todo
