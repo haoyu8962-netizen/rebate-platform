@@ -145,6 +145,28 @@
 //              difference between its spec_commit and head content lies inside the declared
 //              blocks (compareModifiedBlocks: the code outside the tests and every other test
 //              unchanged, nothing added, removed or moved); anything else stays refused.
+//              Removal only (CT-06zzzzzzzt, D10-3873 / D10-3874, patches D10-3884 / D10-3899; from
+//              B1-18lb, D10-3743, replacing CT-06zzzzzzzr): a rule_change record carries exactly one
+//              of `mutation` and `removal_check` (both or neither: refused). removal_check is
+//              { control: a non-empty description, run: the test-machine run <kind>/<n> (e.g.
+//              "tests/39"), tree: the 40-hex tree hash under test, result: "red" } and nothing
+//              else, and its record's `note` is required (non-empty); it says: this block put back
+//              to its merge-base text, the implementation kept at the head, the block is red. It is
+//              only for a block that removes whole statements only, judged by machine on the
+//              located before / after (tools/guard/lib/removal-only.ts removalOnlyProblems, no
+//              statement parsing): both sides tokenized and cut after every `;`, `{` and `}`; the
+//              head's pieces, added `void <identifier>;` statements left out, are merge-base pieces
+//              token for token in their order (greedy from the left); the pieces left out form
+//              whole statements, brackets balanced over the statement, each starting a statement
+//              in a block's statement list (the `{` around it after `)`, `=>`, try, else, do or
+//              finally), none labelled nor holding return / throw / break / continue; the row line
+//              of a block located row by row is the base's (its head character for character, its
+//              row text token for token); otherwise refused naming the pieces, and such a block
+//              needs mutation killed. tighten_only, ruling_correction and flake_fix records may not
+//              carry it; br, before, after and the other checks are unchanged. Known limit: a whole
+//              arranging statement removed makes the kept assertions run on another arrangement;
+//              the backstops are the red control itself, the owner label and the rule-test review
+//              (the landing review lists every removed statement that is no assertion).
 //              A rule-test file whose every change against the merge base (base..spec_commit)
 //              lies in its declared blocks, each found and changed, is left out of the expected
 //              list (red-check.ts modifiedOnlyFiles, as outsideOnlyFiles); a file that also adds a
@@ -231,6 +253,7 @@ import {
   supportTokensText,
 } from '../guard/lib/test-blocks.ts';
 import type { ImportedModules, ModifiedComparison } from '../guard/lib/test-blocks.ts';
+import { removalOnlyProblems } from '../guard/lib/removal-only.ts';
 import {
   expectedRuleTests,
   expectedValuesHit,
@@ -577,6 +600,54 @@ function class1Hits(
 export const MODIFY_LOOPS_MIN = 20;
 
 /**
+ * A run of the test machine named by a rule_change record's removal_check (CT-06zzzzzzzt): a run
+ * directory of tools/ops/verify-container.sh, `<kind>/<n>` (e.g. "tests/39").
+ */
+const REMOVAL_CHECK_RUN =
+  /^(?:tests|verify|verify-fast|fast-part|related|red|browser|int-shard)\/[0-9]+$/;
+const REMOVAL_CHECK_TREE = /^[0-9a-f]{40}$/;
+const REMOVAL_CHECK_FIELDS = ['control', 'run', 'tree', 'result'];
+
+/**
+ * Problems of a rule_change record's `removal_check` (CT-06zzzzzzzt, D10-3873): the control in
+ * place of a killed mutant — the block put back to its merge-base text, the implementation kept
+ * at the head, the block is red — written { control: what was run, run: the test-machine run,
+ * tree: the 40-hex tree hash under test, result: "red" }, nothing else.
+ */
+function removalCheckShapeProblems(value: unknown, field: string): string[] {
+  const shape = '{ control, run, tree, result: "red" }';
+  if (!isRecord(value)) return [`${field}: must be an object ${shape}`];
+  const problems: string[] = [];
+  for (const key of Object.keys(value)) {
+    if (!REMOVAL_CHECK_FIELDS.includes(key)) {
+      problems.push(`${field}.${key}: unknown field (a removal_check is ${shape})`);
+    }
+  }
+  const control = value['control'];
+  if (typeof control !== 'string' || control.trim() === '') {
+    problems.push(
+      `${field}.control: must say what was run: the block put back to the merge base, the implementation kept at the head`,
+    );
+  }
+  const run = value['run'];
+  if (typeof run !== 'string' || !REMOVAL_CHECK_RUN.test(run)) {
+    problems.push(
+      `${field}.run: must name the test-machine run of the control, <kind>/<n> (e.g. "tests/39")`,
+    );
+  }
+  const tree = value['tree'];
+  if (typeof tree !== 'string' || !REMOVAL_CHECK_TREE.test(tree)) {
+    problems.push(`${field}.tree: must be the 40-hex tree hash the control ran on`);
+  }
+  if (value['result'] !== 'red') {
+    problems.push(
+      `${field}.result: must be "red": the merge-base block is red on the head implementation`,
+    );
+  }
+  return problems;
+}
+
+/**
  * What a ledger's modify_existing needs (CT-06zzzg, D10-701): its entries (trusted ledger, in
  * order), the merge base the `before` blocks are read from, and the owner approval of the head
  * (null: not looked up).
@@ -921,7 +992,7 @@ function modifyRecordProblems(
   if (!Array.isArray(value)) {
     at(
       field,
-      `must list one record per ledger entry (${n}), in ledger order: { file, test, reason, before, after, mutation | loops }`,
+      `must list one record per ledger entry (${n}), in ledger order: { file, test, reason, before, after, mutation | removal_check | loops }`,
     );
     return problems;
   }
@@ -966,12 +1037,13 @@ function modifyRecordProblems(
       return;
     }
     // CT-06zzzzw (D10-1299 ③): a rule_change record has the reverse check in `mutation`, as
-    // tighten_only, and repeats the ledger's `br`; only flake_fix has `loops`.
+    // tighten_only, and repeats the ledger's `br`; only flake_fix has `loops`. CT-06zzzzzzzt
+    // (D10-3873): a rule_change record may carry `removal_check` instead of `mutation`.
     const extra =
       entry.reason === 'tighten_only'
         ? ['mutation']
         : entry.reason === 'rule_change'
-          ? ['mutation', 'br']
+          ? ['mutation', 'removal_check', 'br']
           : entry.reason === 'ruling_correction'
             ? ['mutation', 'overturned', 'basis']
             : ['loops'];
@@ -984,7 +1056,9 @@ function modifyRecordProblems(
           `${where}.${key}`,
           key === 'retitle_to'
             ? 'unknown field: the ledger entry does not rename its test (no retitle_to)'
-            : `unknown field for a ${entry.reason} record`,
+            : key === 'removal_check'
+              ? `unknown field for a ${entry.reason} record: removal_check is only allowed on a rule_change record`
+              : `unknown field for a ${entry.reason} record`,
         );
       }
     }
@@ -1022,6 +1096,8 @@ function modifyRecordProblems(
       }
     }
     const found = actual(entry.file);
+    // The block's texts at the merge base and the head, once located and changed.
+    let located: { before: string; after: string } | null = null;
     const block =
       typeof found === 'string' || !found.ok
         ? null
@@ -1039,6 +1115,7 @@ function modifyRecordProblems(
     } else if (!block.changed) {
       at(where, "the declared block is the merge base's: the entry is redundant");
     } else {
+      located = { before: block.before, after: block.after };
       // CT-06zzzzzzzc (D10-2559 B): a whole-block entry takes rule_change only, its note required.
       const whole = block.whole === undefined ? null : wholeBlockEntryProblem(entry);
       if (whole !== null) at(where, whole);
@@ -1052,11 +1129,7 @@ function modifyRecordProblems(
         at(`${where}.after`, "must be the block's text at the head, character for character");
       }
     }
-    if (
-      entry.reason === 'tighten_only' ||
-      entry.reason === 'rule_change' ||
-      entry.reason === 'ruling_correction'
-    ) {
+    const mutationProblem = (): void => {
       const mutation = record['mutation'];
       const good =
         Array.isArray(mutation) &&
@@ -1077,6 +1150,46 @@ function modifyRecordProblems(
             : `a ${entry.reason} record lists at least one { mutant, result: "killed" }: the reverse check, the implementation put back to the old rule turns the changed test red`,
         );
       }
+    };
+    if (entry.reason === 'rule_change') {
+      // CT-06zzzzzzzt (D10-3873): exactly one of mutation and removal_check; the removal_check
+      // only for a block that removes whole statements only (tools/guard/lib/removal-only.ts),
+      // its record's note required.
+      const hasMutation = record['mutation'] !== undefined;
+      const hasRemoval = record['removal_check'] !== undefined;
+      if (!hasMutation && !hasRemoval) {
+        at(
+          `${where}.mutation`,
+          'a rule_change record has exactly one of mutation (at least one { mutant, result: "killed" }: the reverse check, the implementation put back to the old rule turns the changed test red) and removal_check ({ control, run, tree, result: "red" }, for a block that only removes whole statements): neither is given',
+        );
+      } else if (hasMutation && hasRemoval) {
+        at(
+          where,
+          'a rule_change record has exactly one of mutation and removal_check: both are given',
+        );
+      }
+      if (hasMutation) mutationProblem();
+      if (hasRemoval) {
+        const check = `${where}.removal_check`;
+        problems.push(...removalCheckShapeProblems(record['removal_check'], check));
+        const note = record['note'];
+        if (typeof note !== 'string' || note.trim() === '') {
+          at(
+            `${where}.note`,
+            'a record with removal_check must say in a non-empty note why the block only removes and what the removed statements were',
+          );
+        }
+        if (located !== null) {
+          for (const problem of removalOnlyProblems(located.before, located.after)) {
+            at(
+              check,
+              `the block does not only remove whole statements (such a block needs mutation killed): ${problem}`,
+            );
+          }
+        }
+      }
+    } else if (entry.reason === 'tighten_only' || entry.reason === 'ruling_correction') {
+      mutationProblem();
     } else {
       const loops = record['loops'];
       const good =
