@@ -222,6 +222,7 @@ async function expectRestoredSnapshot(
   sent: AdminSent,
   mode: 'none' | null,
   ownFen: bigint,
+  role: 'self' | 'share' = 'self',
 ) {
   const data = await platformRestored(sent);
   expect(data.rebate_status_after).toBe('ESTIMATED');
@@ -235,7 +236,7 @@ async function expectRestoredSnapshot(
     .where('order_id', '=', target.orderId)
     .where('commission_version', '=', 1)
     .execute();
-  expect(amounts).toEqual([{ user_id: target.userId, role: 'self', amount_fen: ownFen }]);
+  expect(amounts).toEqual([{ user_id: target.userId, role, amount_fen: ownFen }]);
   expect(await orderRow(f, target.orderId)).toMatchObject({
     rebate_status: 'ESTIMATED',
     commission_version: 1,
@@ -318,6 +319,7 @@ it(
         await h.restore(appealDiff.id),
         null,
         ORDINARY_SHARE_FEN,
+        'share',
       );
     });
     await withRestoreAdmin(platform.f, async (h): Promise<void> => {
@@ -327,6 +329,7 @@ it(
         await h.restore(platformDiff.id),
         null,
         ORDINARY_SHARE_FEN,
+        'share',
       );
     });
   },
