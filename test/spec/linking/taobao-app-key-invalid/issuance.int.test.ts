@@ -54,6 +54,7 @@ const BAD_KEYS = [
 ];
 const ENTRIES = [
   { entry: 'auth-url', code: 30101 },
+  { entry: 'auth-url 绑定失效', code: 30102 },
   { entry: '商品 open 未绑定', code: 30101 },
   { entry: '商品 open 绑定失效', code: 30102 },
 ] as const;
@@ -102,7 +103,7 @@ function issuanceOptions(
 }
 
 function issue(f: Fixture, entry: Entry, options: ReturnType<typeof issuanceOptions>) {
-  return entry === 'auth-url'
+  return entry === 'auth-url' || entry === 'auth-url 绑定失效'
     ? createUnionAuthUrl({ ...f.options, ...options }).get({
         platform: 'taobao',
         reportedClient: 'ios',
@@ -190,6 +191,40 @@ it('[AC-B1-04zzzzs#2] 店铺 open 的双方式共用坏 appKey 时返回 30101 �
   expect(await f.sessions()).toEqual([]);
   expectAlert(options.logger.error, WEB_ALERT, f.appId, SHOP_TRACE, appKeyAndRefs(TRAILING_SPACE));
 }, 60_000);
+
+it('[AC-B1-04zzzzs#6] 店铺 open 绑定失效且双方式共用坏 appKey 时返回 30102 并只告警一次', async () => {
+  const f = await setupShop(database());
+  await f.bind('invalid');
+  const options = issuanceOptions(f, SDK_FIRST, stagingApps(f.account, TRAILING_SPACE));
+  const result = await response(composeShop(f, options)());
+
+  await expectUnavailable(result, 30102);
+  expect(await f.sessions()).toEqual([]);
+  expectAlert(options.logger.error, WEB_ALERT, f.appId, SHOP_TRACE, appKeyAndRefs(TRAILING_SPACE));
+}, 60_000);
+
+it.each(ENTRIES.flatMap((target) => BAD_KEYS.map((badKey) => ({ ...target, ...badKey }))))(
+  '[AC-B1-04zzzzs#7] $entry 的 appKey 含 $problem 时两种配置均返回 $code 且各告警一次，启用 web_code 后切换告警',
+  async ({ entry, code, appKey }) => {
+    const f = await setupOpen(database());
+    if (code === 30102) await f.bind('invalid');
+    const apps = stagingApps(f.account, appKey);
+    const forbidden = appKeyAndRefs(appKey);
+
+    for (const [methods, alert] of [
+      [SDK_ONLY, SDK_ALERT],
+      [SDK_FIRST, WEB_ALERT],
+    ] as const) {
+      const options = issuanceOptions(f, methods, apps);
+      const result = await response(issue(f, entry, options));
+
+      await expectUnavailable(result, code);
+      expect(await f.sessions()).toEqual([]);
+      expectAlert(options.logger.error, alert, f.appId, TRACE, forbidden);
+    }
+  },
+  60_000,
+);
 
 function unexpectedShareRead(): never {
   return expect.fail('授权被拒绝时不应读取分享商品或返利预估');
