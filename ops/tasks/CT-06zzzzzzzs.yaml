@@ -11,7 +11,7 @@ type: guard-change
 # 规则测试至少钉：① 两层嵌套、两张字面量表（pids-by-account/queries.int 形状），只改最内层 it 块体，按模板原文登记 → namesWholeBlock 为 true、整块定位、changed 判对，文件改动全在登记块内 → 整个文件移出先红名单（modifiedLeftOut，同 [AC-CT-06zzzzzzzc#9]）；② 外层具名顶层 const 表 + 内层具名表、绑定为 `{ a, b }`（open-pid-before-requote/pdd.int 形状）同上；三层嵌套同上； ③ 任一层循环头或具名表的声明变一个字符（块外改动）→ 照旧整文件重判、登记无效；
 #   ④ 外层循环体里除内层循环外还有别的语句、或某层里有 describe、或绑定是默认值 / 嵌套解构 / 重命名 / 展开 → 不认； ⑤ 同一原文命中两块（两个嵌套链；嵌套链与单层 for…of；嵌套链与 .each）、差一个字符 → 拒；⑥ 登记成 rule_change 以外的种类（tighten_only、ruling_correction、flake_fix）或缺 note / note 全空白 → 拒； ⑦ 嵌套链上 forOfRows 返回 null（不走逐行判）；⑧ 回归：单层 for…of（具名表 / 字面量表）、模板标题普通块（CT-06zzzzzzzq）、.each / .for 逐行与整块、静态标题，现有登记照旧；
 #   ⑨ 登记无效时照现有冻结口径逐条判、未改用例照 CT-06p 豁免（[CT-06zzzg] red-check.test.ts、[CT-06zzzzzv#2]），不得要求「登记无效就整文件判」。
-# 停止条件（编排 D10-3817，写死）：写规则测试 3 次、实现 3 次、规则测试评审 2 轮、码评审 3 轮内过不了就停，报编排，不追加。实现中发现规则测试与现有冻结口径冲突，停下、不硬改。
+# 停止条件（编排 D10-3817，写死）：写规则测试 3 次、实现 3 次、规则测试评审 2 轮、码评审 3 轮内过不了就停，报编排，不追加。实现中发现规则测试与现有冻结口径冲突，停下、不硬改。 台账补丁 2（D10-3908）：规则测试评审 r1 的 S1-1 证实本单与冻结 [AC-CT-06zzzzzzzj#6]「嵌套循环」一项冲突，编排定口径——该项改为接受，登 modify_existing（见下），test_paths 加该冻结文件；#6 其余各项照旧拒绝。
 # 台账补丁 1（编排 D10-3820，B1-08zzg be 18:48，couli-runs/B1-08zzg/patch6v2-draft.yaml）：wiring/app.int 走混合路径（red-check.ts mixedOnlyFiles，主干 :851–:905）时， 未改的 it.each 块 [AC-B1-06w#10] / #11 / #12 的表是内联字面量 `[...] as const`，compareOutsideChanged（test-blocks.ts:2146）对它算出了 inlineEach（:2233–:2236），但 mixedOnlyFiles 只给**改过的**块用：主干 red-check.ts:887 `names: b.names ?? (b.changed ? (b.inlineEach ?? null) : null)`，未改块 names 为 null → :889 不移出，整文件留在名单里（剩 19 条）。
 #   做法：未改的块也用 inlineEach 给全名，与改过的块同口径展开（同一 EachExpansion，table '' 内联）；展不开的照旧 null（fail-closed，文件照旧留在名单里）。只改这一处取名； mixedOnlyFiles 其余条件一律不动：块外改动由指名本文件的 red_exempt_outside / scope: support 覆盖、每个改过的块是已登记且找到且改了的块、其余未改用例**逐条**登进 red_exempt、 没有新增 / 删除 / 挪动的用例、全名不重复。未改块有了全名后，它的每一行也须逐条登进 red_exempt 才能移出（不因有名自动豁免）。
 #   因此 red-check.ts 进 paths：取名在 red-check.ts:887，不改它就不生效（compareOutsideChanged 已算出 inlineEach，test-blocks.ts 这一项不用改）。 要改的实现方单测：tools/guard/lib/red-check.test.ts:4762–4774 原断言「An unchanged .each([…] as const) block stays without names: exempt rows do not leave it out」—— 那是 CT-06zzzzzr r2（D10-2125）只修改过块时为不放宽别处而钉的保守断言，不是规则测试，也没有裁定；
@@ -30,10 +30,19 @@ paths:
 test_paths:
   - 'test/spec/ci/modify-existing-nested-for-of/**'
   - 'test/spec/ci/mixed-inline-each-unchanged/**'
+  - 'test/spec/ci/modify-existing-for-of-template/whole-block.test.ts'
 impl: claude
 tester: codex
 accept:
   - 'pnpm verify:fast'
   - 'test/spec/ci/modify-existing-nested-for-of/**'
   - 'test/spec/ci/mixed-inline-each-unchanged/**'
+modify_existing:
+  - file: 'test/spec/ci/modify-existing-for-of-template/whole-block.test.ts'
+    test: '[AC-CT-06zzzzzzzj#6] 只接受顶层循环体内直接调用的普通测试'
+    reason: ruling_correction
+    overturned: D10-3107
+    ruling: D10-3908
+    basis: '规划/11 §4.4'
+    note: '编排 D10-3817 准开、D10-3908 定口径：自 CT-06zzzzzzzs 起，嵌套的顶层 for…of 循环链（最外层是顶层语句，每层循环体只含下一层 for…of，最内层恰一个无修饰、带 ${…} 模板标题、以 ; 结尾的 it / test）可按模板原文整块登记。只把 #6 拒绝列表里「嵌套循环」那一项从拒绝改为接受，#6 其余各项照旧拒绝、一字不动。'
 status: todo
