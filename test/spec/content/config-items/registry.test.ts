@@ -195,6 +195,8 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
         ...BLACKLIST_CLAWBACK_UNSEEDED,
         ...SUBSIDY_ITEMIZED_UNSEEDED,
         ...SERVICE_FEE_BP_UNSEEDED,
+        // B2-19a (BR-FUND-02, D10-3885): on by default through the reader, hence no seed row.
+        'union.jd.settle_by_pay_month.enabled',
         ...AUTO_CORRECT_UNSEEDED,
         ...DEFAULT_WORD_UNSEEDED,
         ...AGENT_A10_UNSEEDED,
@@ -223,6 +225,7 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
     ...BLACKLIST_CLAWBACK_UNSEEDED,
     ...SUBSIDY_ITEMIZED_UNSEEDED,
     ...SERVICE_FEE_BP_UNSEEDED,
+    'union.jd.settle_by_pay_month.enabled',
     ...AUTO_CORRECT_UNSEEDED,
     ...DEFAULT_WORD_UNSEEDED,
     ...AGENT_A10_UNSEEDED,
@@ -273,6 +276,7 @@ it('[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 a
         ...BLACKLIST_CLAWBACK,
         ...SUBSIDY_ITEMIZED,
         ...SERVICE_FEE_BP,
+        { key: 'union.jd.settle_by_pay_month.enabled' },
         ...AUTO_CORRECT,
         ...DEFAULT_WORD,
         ...AGENT_A10.flatMap((entry) =>
@@ -314,6 +318,7 @@ it('[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 o
   // agent.page_guide.routes has no seed row; B2-11dz: neither have AUTO_ENABLE_UNSEEDED;
   // B1-05s: nor POOL_UNSEEDED; B1-06ze: nor PROMO_LINK_UNSEEDED; B1-04zq: nor
   // ORDER_RESCAN_UNSEEDED; B2-04zo: nor ADVANCE_ALERT_UNSEEDED.
+  // B2-19a (D10-3885): nor union.jd.settle_by_pay_month.enabled (the last 1).
   expect(checked).toBe(
     configRegistry().length -
       1 -
@@ -340,6 +345,7 @@ it('[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 o
       DEFAULT_WORD_UNSEEDED.length -
       AGENT_A10_UNSEEDED.length -
       10 -
+      1 -
       1,
   );
   expect(registered('agent.page_guide.routes').valueType).toBe('object');
@@ -497,6 +503,8 @@ it('[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加
     ...BLACKLIST_CLAWBACK,
     ...SUBSIDY_ITEMIZED,
     ...SERVICE_FEE_BP,
+    // B2-19a (BR-FUND-02, D10-3885): then union.jd.settle_by_pay_month.enabled.
+    { key: 'union.jd.settle_by_pay_month.enabled' },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
     ...AGENT_A10.flatMap((entry) =>
@@ -582,6 +590,8 @@ it('[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登
     ...BLACKLIST_CLAWBACK,
     ...SUBSIDY_ITEMIZED,
     ...SERVICE_FEE_BP,
+    // B2-19a (BR-FUND-02, D10-3885): then union.jd.settle_by_pay_month.enabled.
+    { key: 'union.jd.settle_by_pay_month.enabled' },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
     ...AGENT_A10.flatMap((entry) =>
@@ -676,6 +686,8 @@ it('[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接
       ...BLACKLIST_CLAWBACK,
       ...SUBSIDY_ITEMIZED,
       ...SERVICE_FEE_BP,
+      // B2-19a (BR-FUND-02, D10-3885): then union.jd.settle_by_pay_month.enabled.
+      { key: 'union.jd.settle_by_pay_month.enabled' },
       ...AUTO_CORRECT,
       ...DEFAULT_WORD,
       ...AGENT_A10.flatMap((entry) =>
@@ -715,6 +727,12 @@ it('[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接
     ...BLACKLIST_CLAWBACK,
     ...SUBSIDY_ITEMIZED,
     ...SERVICE_FEE_BP,
+    {
+      key: 'union.jd.settle_by_pay_month.enabled',
+      valueType: 'boolean',
+      permission: 'config.business',
+      adminEditable: true,
+    },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
   ]) {

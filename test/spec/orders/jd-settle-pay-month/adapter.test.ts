@@ -260,8 +260,16 @@ function dayOf(index: number): { readonly text: string; readonly startMs: number
   };
 }
 
+/** 2^31 + 1 与 2^53 + 1：int4 与 JS number 都装不下的分。 */
+const OVER_INT4 = 2_147_483_649n;
+const OVER_NUMBER = 9_007_199_254_740_993n;
+
 it('[AC-B2-19a#13] 属性：任意 payMonth 日、任意时刻、任意正负 actualFee：当且仅当时刻不早于次日 00:00（+08:00）时结算佣金 = est，settled_at 恒为 payMonth 当日 00:00', async () => {
-  const cents = fc.integer({ min: -999_999, max: 999_999 });
+  const cents = fc.oneof(
+    fc.bigInt({ min: -999_999n, max: 999_999n }),
+    fc.constantFrom(0n, 1n, -1n, 7n, -333n, OVER_INT4, -OVER_INT4, OVER_NUMBER),
+    fc.bigInt({ min: OVER_INT4, max: OVER_NUMBER }),
+  );
   await fc.assert(
     fc.asyncProperty(
       fc.integer({ min: 0, max: 1500 }),
@@ -271,23 +279,36 @@ it('[AC-B2-19a#13] 属性：任意 payMonth 日、任意时刻、任意正负 ac
       async (index, offsetMs, fee, asText) => {
         const day = dayOf(index);
         const now = day.startMs + DAY_MS + offsetMs;
-        const sign = fee < 0 ? '-' : '';
-        const abs = Math.abs(fee);
-        const yuan = `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+        const abs = fee < 0n ? -fee : fee;
+        const sign = fee < 0n ? '-' : '';
+        const yuan = `${sign}${String(abs / 100n)}.${String(abs % 100n).padStart(2, '0')}`;
         const order = await listedOne(
           finishedRow({
             payMonth: asText ? day.text : num(day.text),
-            // JSON 里的 -0.00 没有意义，按 0.00 写。
-            actualFee: num(fee === 0 ? '0.00' : yuan),
+            actualFee: num(yuan),
           }),
           { now: new Date(now).toISOString() },
         );
-        if (offsetMs >= 0) expectSettled(order, BigInt(fee), new Date(day.startMs));
+        if (offsetMs >= 0) expectSettled(order, fee, new Date(day.startMs));
         else expectNotSettled(order);
-        expect(order.est_commission_fen).toBe(BigInt(fee));
+        expect(order.est_commission_fen).toBe(fee);
+        return true;
       },
     ),
-    // 每例走一次完整的 listOrders：长跑档的例数在这里封顶。
-    { ...propParams(), numRuns: Math.min(propParams().numRuns, 10_000) },
+    {
+      ...propParams(),
+      // 0、±1、奇数与大于 2^31 的金额、当日边界两侧：任何种子下都先跑这几例。
+      examples: [
+        [0, 0, 0n, false],
+        [0, 0, 1n, true],
+        [1, -1, 1n, false],
+        [58, 1, -1n, true],
+        [364, DAY_MS, -333n, false],
+        [789, -DAY_MS, 7n, true],
+        [1500, 0, OVER_INT4, false],
+        [1500, 1, -OVER_INT4, true],
+        [323, 0, OVER_NUMBER, false],
+      ],
+    },
   );
 }, 900_000);

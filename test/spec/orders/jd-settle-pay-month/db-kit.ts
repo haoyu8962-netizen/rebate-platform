@@ -31,8 +31,8 @@ import { num, row } from '../../union/jd-orders/kit.ts';
 import { capture } from '../attribution/kit.ts';
 import { keyedWorker } from '../rebate-wiring/kit.ts';
 import { runtime } from '../wiring/context-kit.ts';
-import { account, pid, user } from '../wiring/db-kit.ts';
-import { ON, finishedRow, listed, type SettleSwitch } from './kit.ts';
+import { account, at, pid, user } from '../wiring/db-kit.ts';
+import { KEY, ON, finishedRow, listed, type SettleSwitch } from './kit.ts';
 
 export const TIMEOUT = 120_000;
 export const REMAP_JOB: JdSettleRemapJob = 'jd_settle_remap';
@@ -131,6 +131,58 @@ async function startWorker(db: Kysely<DB>) {
         .execute();
     }
 
+    /** 开关的配置行：首次写入或改值（适配器侧另用同值的 SettleSwitch，两处始终一致）。 */
+    async function setSwitch(target: App, on: boolean): Promise<void> {
+      const stored = await db
+        .selectFrom('config_items')
+        .select('version')
+        .where('app_id', '=', target.appId)
+        .where('key', '=', KEY)
+        .executeTakeFirst();
+      if (stored === undefined) return setConfig(target, KEY, on);
+      await db
+        .updateTable('config_items')
+        .set({ value: JSON.stringify(on), version: stored.version + 1 })
+        .where('app_id', '=', target.appId)
+        .where('key', '=', KEY)
+        .execute();
+    }
+
+    /**
+     * 直接写库 count 张报文未归档（raw_payload_id 为空）的已收货京东单，下单与入库时刻都是 atIso；
+     * 子订单号与订单 id 都以 lead 开头，供排在别的单之前或之后。
+     */
+    async function strays(target: App, count: number, atIso: string, lead: string): Promise<void> {
+      const when = at(atIso);
+      const rows = Array.from({ length: count }, () => ({
+        order_id: `${lead.repeat(8)}${randomUUID().slice(8)}`,
+        app_id: target.appId,
+        platform: 'jd',
+        sub_order_id: `${lead}${digits()}`,
+        attr_at: when,
+        created_at: when,
+      }));
+      for (let start = 0; start < count; start += 200) {
+        const keys = rows.slice(start, start + 200);
+        await db.insertInto('order_keys').values(keys).execute();
+        await db
+          .insertInto('orders')
+          .values(
+            keys.map((key) => ({
+              ...key,
+              raw_item_id: 'synthetic-item',
+              pay_amount_fen: 4410n,
+              est_commission_fen: 789n,
+              platform_status: 'RECEIVED',
+              paid_at: when,
+              received_at: when,
+              updated_at: when,
+            })),
+          )
+          .execute();
+      }
+    }
+
     /** 一条 DTO 经生产流水线；worker 的注入时钟拨到 now。 */
     function process(
       target: Pick<App, 'appId' | 'accountId'>,
@@ -198,6 +250,18 @@ async function startWorker(db: Kysely<DB>) {
           .where('reason', '=', 'ILLEGAL_TRANSITION')
           .execute();
       }
+      /** 同步信号写的维权记录类型（P7 → INVALID_AFTER_SETTLE），按写入先后。 */
+      async function rightsTypes(): Promise<string[]> {
+        const current = await stored();
+        const rows = await db
+          .selectFrom('order_rights')
+          .select('type')
+          .where('app_id', '=', target.appId)
+          .where('order_id', '=', current.order_id)
+          .orderBy('created_at')
+          .execute();
+        return rows.map((r) => r.type);
+      }
       /** 别的任务导入的结算明细记录（source=STATEMENT）。 */
       async function statement(fen: bigint, settledAt: Date): Promise<void> {
         const current = await stored();
@@ -215,7 +279,7 @@ async function startWorker(db: Kysely<DB>) {
           })
           .execute();
       }
-      return { subOrderId, stored, records, history, pending, statement };
+      return { subOrderId, stored, records, history, pending, rightsTypes, statement };
     }
 
     /** 本 App 成员名下的一张京东单：归因串、推广位与夹具一致；报文只改 overrides。 */
@@ -255,12 +319,27 @@ async function startWorker(db: Kysely<DB>) {
       };
     }
 
-    /** 直接跑任务处理器：真实流水线、真实归档读取；归档读取的入参与日志可观察。 */
-    async function remap(target: App, now: string, settle: SettleSwitch = ON) {
+    /**
+     * 直接跑任务处理器：真实流水线、真实归档读取；归档读取的入参与日志可观察。
+     * afterRead 在第一次读完归档、结果交给处理器之前跑一次（插入一次新报文同步）。
+     */
+    async function remap(
+      target: App,
+      now: string,
+      settle: SettleSwitch = ON,
+      afterRead?: () => Promise<void>,
+    ) {
       clock.set(now);
       const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
       const real = createJdArchivedOrders({ db, clock, settleByPayMonth: settle });
-      const read = vi.fn((ref: JdArchivedOrderRef) => real.read(ref));
+      let pendingHook = afterRead;
+      const read = vi.fn(async (ref: JdArchivedOrderRef) => {
+        const result = await real.read(ref);
+        const hook = pendingHook;
+        pendingHook = undefined;
+        await hook?.();
+        return result;
+      });
       await handleJdSettleRemap(jobOf(target), {
         db,
         clock,
@@ -300,6 +379,8 @@ async function startWorker(db: Kysely<DB>) {
       clock,
       app,
       setConfig,
+      setSwitch,
+      strays,
       process,
       order,
       orderBy,

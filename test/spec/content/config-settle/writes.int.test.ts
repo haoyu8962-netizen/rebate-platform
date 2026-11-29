@@ -334,6 +334,8 @@ it('[AC-F1-02zj#13] GET 配置列表包含全部 16 项，enum 选项按契约�
     'union.pdd.subsidy_itemized',
     'union.taobao.service_fee_bp',
     'union.pdd.service_fee_bp',
+    // B2-19a (BR-FUND-02, D10-3885): then union.jd.settle_by_pay_month.enabled.
+    'union.jd.settle_by_pay_month.enabled',
     'ledger.auto_correct.enabled',
     'ledger.auto_correct.max_accounts',
     'search.default_word',

@@ -24,7 +24,10 @@ export interface JdSettleRemapDeps {
   readonly archived: JdArchivedOrders;
 }
 
-/** 只挑 payload.app_id 的京东、platform_status=RECEIVED、尚无 order_settlements 记录的单；跳过一单不影响其余。 */
+/**
+ * 只挑 payload.app_id 的京东、platform_status=RECEIVED、尚无 order_settlements 记录的单，一轮挑完（补不上的单不占住
+ * 别的单）；跳过一单不影响其余。读归档之后订单又收到新报文（raw_payload_id 或状态变了）的，旧归档不再处理。
+ */
 export function handleJdSettleRemap(job: ReceivedJob, deps: JdSettleRemapDeps): Promise<void> {
   void job;
   void deps;

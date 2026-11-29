@@ -248,6 +248,8 @@ it('[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天�
     ...BLACKLIST_CLAWBACK_KEYS,
     ...SUBSIDY_ITEMIZED_KEYS,
     ...SERVICE_FEE_BP_KEYS,
+    // B2-19a (BR-FUND-02, D10-3885): then union.jd.settle_by_pay_month.enabled.
+    'union.jd.settle_by_pay_month.enabled',
     ...AUTO_CORRECT_KEYS,
     ...DEFAULT_WORD_KEYS,
     ...AGENT_A10_KEYS.flatMap((key) =>

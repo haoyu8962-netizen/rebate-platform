@@ -317,3 +317,68 @@ it(
   },
   TIMEOUT,
 );
+
+/** 说明、新报文改的字段、新报文同步后的订单列、新报文同步后的结算记录。 */
+type Interleaved = [
+  string,
+  Record<string, unknown>,
+  Record<string, unknown>,
+  ReturnType<typeof brief>,
+];
+const INTERLEAVED: Interleaved[] = [
+  [
+    '改金额（actualFee 6.00）',
+    { actualFee: num('6.00') },
+    { platform_status: 'SETTLED', settle_commission_fen: 600n },
+    [[1, 'API', 600n, SETTLED_ISO]],
+  ],
+  ['失效（validCode 3）', { validCode: num('3') }, { platform_status: 'INVALID' }, []],
+];
+
+// 错实现：整批列出候选后不在处理前重核 raw_payload_id 与状态：旧归档把新报文的金额 / 失效盖回去（多一条旧金额记录，
+// 失效的单经 P9 回到 SETTLED，raw_payload_id 退回旧报文）。
+it.each(INTERLEAVED)(
+  '[AC-B2-19a#40] 读完归档、处理之前插入一次新报文同步——%s：最终状态、金额、raw_payload_id 都取新报文，旧归档不追加记录、不改订单',
+  async (_name, overrides, expected, records) => {
+    await withJdWorker(db, async (w) => {
+      const app = await w.app();
+      const o = await receivedOrder(w, app);
+      const old = await o.stored();
+      const synced: Awaited<ReturnType<typeof o.stored>>[] = [];
+      const run = await w.remap(app, LATER, ON, async () => {
+        await o.sync(o.doneRow({ ...overrides, modifyTime: '2026-11-28 09:00:00' }), LATER);
+        synced.push(await o.stored());
+      });
+      expect(run.refs).toHaveLength(1);
+      expect(synced).toHaveLength(1);
+      expect(synced[0]).toMatchObject(expected);
+      expect(synced[0]!.raw_payload_id).not.toEqual(old.raw_payload_id);
+      expect(await o.stored()).toEqual(synced[0]);
+      expect(brief(await o.records())).toEqual(records);
+    });
+  },
+  TIMEOUT,
+);
+
+// 错实现：固定 LIMIT、固定顺序、不翻页：补不上的单一直占满一批，后面 payMonth 已过的单永远轮不到（正序、倒序各占一头）。
+it(
+  '[AC-B2-19a#41] 同一 App 前后各有 600 张补不上的 RECEIVED 京东单（报文未归档）：夹在中间的好单一轮就补上',
+  async () => {
+    await withJdWorker(db, async (w) => {
+      const app = await w.app();
+      await w.strays(app, 600, '2026-10-29T02:00:00.000Z', '0');
+      const good = await receivedOrder(w, app);
+      await w.strays(app, 600, '2026-11-10T02:00:00.000Z', '9');
+
+      const run = await w.remap(app, LATER);
+      expect(run.refs.map((ref) => ref.subOrderId)).toContain(good.subOrderId);
+      expect(await good.stored()).toMatchObject({
+        platform_status: 'SETTLED',
+        settle_commission_fen: FEE_FEN,
+        settled_at: PAY_MONTH_AT,
+      });
+      expect(brief(await good.records())).toEqual([[1, 'API', FEE_FEN, SETTLED_ISO]]);
+    });
+  },
+  TIMEOUT,
+);
