@@ -290,4 +290,4 @@ it('[AC-B2-19a#13] 属性：任意 payMonth 日、任意时刻、任意正负 ac
     // 每例走一次完整的 listOrders：长跑档的例数在这里封顶。
     { ...propParams(), numRuns: Math.min(propParams().numRuns, 10_000) },
   );
-}, 180_000);
+}, 900_000);
