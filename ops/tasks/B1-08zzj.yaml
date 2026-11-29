@@ -1,0 +1,33 @@
+id: B1-08zzj
+repo: rebate-platform
+title: 'FU-RESTORE-SNAPSHOT-SCENE-PERSIST：R12 补首份分佣快照先读 orders.attr_pid_scene（命中时的推广位场景），为空才现查——后台改登记行场景后经申诉 / 平台恢复的淘礼金单不再按普通单分佣'
+type: impl
+# 2026-11-29 funds 入账（编排 D10-3903：上线前必修，不再等 B1-08zzg；来源 B1-08zzi Codex 资金评审 r1 范围外 S0，D10-3857）。归属 / 金额类，RV2，Codex 资金评审。
+# 现状（主干 fc6a42ea9）：orders/application/commission-snapshot-step-restore.ts :97–104 在 R12 补首份快照时按 orders.pid 经 deps.pidScene 现查 union_pids 的场景。已归因的淘宝单命中 taolijin 登记行（attr_pid_scene=taolijin），
+#   入库时被黑名单作废（R6，不出快照）→ 运营把同一登记行改成 share → 申诉 / 平台恢复走 R12 → 现查得 share → 首份快照按普通单（净佣 1000 分、5000 基点时本人 500 分，应 0，BR-CALC-19）。
+#   R12 的两个入口（settlement platform-restore.ts :257、admin-recon-restore.ts）都调同一个 createRestoreSnapshot；订单行由 readRebateOrder（rebate-store.ts :20）selectAll 读出，已带 attr_pid_scene。
+# 口径：沿用 D10-3808（命中时场景，Jev 1.0），与 B1-08zzi 一致。
+# 做法：restoreSnapshot 取场景改为 order.attr_pid_scene 非空即用（不调 pidScene 端口）；为空（存量单，或 0161 之前入库的）才照现状按 orders.pid 现查，现查不到且淘宝 → pid_scene_unknown 照旧拒恢复。不改 deps 形状、不改 app.module.ts、不改 settlement；实现方单测补「列非空不调端口」「列为空照现查」。
+# 不做（范围外一律 out_of_scope）：B1-08zzg 的拼多多 link 判定（它在同一文件加 linkPidScene / judgingLinkScene；本单列优先，be 复工变基时把「列非空即用」放在它的 link 判定之前或照列优先合并，D10-3903）；扫描路径 snapshot-retry-input.ts；契约。
+# 规则测试钉（新目录）：① 已归因淘宝单命中 taolijin、入库即黑名单作废（真实流水线入库，attr_pid_scene=taolijin、无快照）→ 后台把同一登记行改成 share → 发布版本 → 申诉恢复 R12 → 首份快照 rebate_mode none、用户份额 0；
+#   ② 同 ① 但走平台恢复（差错单）R12 入口；③ 列为空的存量 VOID 单（直插 orders，pid 命中 share 登记行）→ R12 照现查按 share 出普通分佣；④ 列为空且现查不到的淘宝单 → 照旧 20001 restore_snapshot_unavailable；
+#   ⑤ 列非空而登记行 pid 已改、现查落空 → 仍按列出快照（不拒恢复）。每条开头可断言列存在（主干已有列，先红靠行为断言即可）。
+# 冻结用例：modify_existing 预计 0——order-appeal-restore 的 kit 直插 orders 不带 attr_pid_scene（列为空 → 现查），[AC-B2-09gd#6] 等照旧绿；入账前探针已实跑（临时树只改这一处，主干 429123264347，--tests test/spec/settlement + orders 模块单测：399 文件 / 2265 条全绿）。
+# 重叠：B1-08zzg（be，todo，台账 glob orders/application/**、app.module.ts；实际 diff 改本单的 commission-snapshot-step-restore(.test).ts 与 app.module.ts）——本单只改前两者、不改 app.module.ts；
+#   B2-19a（be，todo，glob orders/**、app.module.ts；工作树暂无改动）——glob 重叠、无文本重叠。认领被拒即在公告请 be 暂放 B1-08zzg 认领（D10-3885）。
+refs: [BR-CALC-19, BR-CALC-10]
+refs_hash:
+  BR-CALC-19: dc5707a12393
+  BR-CALC-10: 93337079f138
+deps: [B1-08zzi]
+paths:
+  - 'apps/api/src/modules/orders/application/{commission-snapshot-step-restore,commission-snapshot-step-restore.test}.ts'
+test_paths:
+  - 'test/spec/settlement/restore-scene-persist/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/settlement/**'
+  - 'test/spec/orders/**'
+status: todo
