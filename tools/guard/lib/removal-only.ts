@@ -1,9 +1,9 @@
 // Whether a frozen test block changed by removing whole statements only (CT-06zzzzzzzt, D10-3873
-// / D10-3874, patch 1 D10-3884, patch 2 D10-3899): the machine check behind an evidence
-// rule_change record's `removal_check` (tools/ci/evidence-check.ts modifyRecordProblems). A block
-// whose change only takes whole statements away may prove its point by the control "the
-// merge-base block on the head implementation is red" instead of a killed mutant; anything else
-// needs mutation killed. No statement parsing: tokens, brackets and one-token look-backs only.
+// / D10-3874, patch 1 D10-3884, patch 2 D10-3899, patch 3 D10-3947): the machine check behind an
+// evidence rule_change record's `removal_check` (tools/ci/evidence-check.ts
+// modifyRecordProblems). A block whose change only takes whole statements away may prove its
+// point by the control "the merge-base block on the head implementation is red" instead of a
+// killed mutant; anything else needs mutation killed. No statement parsing: tokens, brackets and one-token look-backs only.
 //
 // - Tokens (①): test-blocks.ts tokenize (comments are no tokens; a string, template, regular
 //   expression or number literal is one token, compared by kind and exact text). A number with a
@@ -16,20 +16,30 @@
 // - The head's pieces, the added `void <identifier>;` statements left out (④: exactly those three
 //   tokens, in a statement list, the identifier one the merge-base block names; `void` of anything
 //   else stays and is compared), must be merge-base pieces, token for token, in their order (②).
-//   They are aligned greedily from the left, each with the first merge-base piece not yet passed
-//   that is equal and starts at the same bracket depth (the brackets open around its first
-//   token, counted over all of that side's tokens; removing whole statements leaves a kept
-//   piece's depth as it was, so this is a necessary condition, no loosening); no other alignment
-//   is tried (a change only another alignment would explain is refused: wrong-refusal
-//   direction). A head piece with no such merge-base piece is named.
-// - Every run of merge-base pieces left unaligned must split into whole units (③): from the
+//   An alignment pairs each such head piece with a merge-base piece that is equal and starts at
+//   the same bracket depth (the brackets open around its first token, counted over all of that
+//   side's tokens; removing whole statements leaves a kept piece's depth as it was, so this is a
+//   necessary condition, no loosening), keeping the order (patch 3: no reordering, no pairing
+//   out of order). The block only removes when some such alignment leaves every run of
+//   merge-base pieces it does not pair a run of whole units (below); it is searched piece by
+//   piece (the set of merge-base positions reachable after each head piece, the runs' verdicts
+//   remembered by their bounds: polynomial, no backtracking). When there is none, the problems
+//   named are those of the greedy alignment from the left (each head piece with the first equal
+//   merge-base piece at its depth not yet passed): a head piece with no such merge-base piece is
+//   named, and so is every run it leaves that is no run of whole units.
+// - A run of merge-base pieces left unaligned must split into whole units (③): from the
 //   run's first piece on, pieces are taken until the brackets of all the unit's tokens balance
 //   (never closing a bracket the unit did not open: a `for (;;)` head cut by its `;` is not
 //   whole on its own) at a piece ending in `;` or `}`; a following piece of the run that cannot
 //   start a statement (`;`, `)`, `else`, `catch`, `finally`, the `while` of a `do {…}`, …) is
-//   taken too (the statement's closing piece); such a closing piece the head keeps right after a
-//   unit refuses it, and so does a unit that ends at the `}` of a `do` body (its `while (…);`
-//   is not removed with it). Each unit must start a statement: the innermost
+//   taken too (the statement's closing piece); a unit that ends at the `}` of a `do` body is
+//   refused (its `while (…);` is not removed with it), and so is one the head keeps a closing
+//   piece of right after it: the kept token after the unit must be `}`, or one that can start a
+//   statement there (after `;` as below; after the unit's `}` an identifier that is no
+//   continuation word, and — only when that `}` closes a `{` whose one token before it is `)`,
+//   try, else or finally, a statement's block or a function's body — also a literal, `(`, `[` or
+//   a prefix operator; never a `{`, and nothing else after a `}` that closes an object literal, a
+//   type, an arrow's body and the like). Each unit must start a statement: the innermost
 //   bracket around it is none or a `{` whose one token before it is `)`, `=>`, try, else, do or
 //   finally (patch 2: a `{` after `(`, `,`, `:`, `=`, `[`, return, a type `): T`, or with no token
 //   before it opens no statement list, so nothing inside it is removed this way; the look-back
@@ -37,10 +47,12 @@
 //   a statement can start with after the token before it (after `}` only an identifier that is no
 //   continuation word such as else / catch / finally / as / in / instanceof; after `;` or `{`
 //   also a literal, `(`, `[`, `{` or a prefix operator; nothing after the `}` of a `do` body). A
-//   unit starting with a label (`<identifier> :`), with case / default, or a `do` without its
-//   `{`, is refused; so is a unit holding a token return / throw / break / continue anywhere,
-//   inside a nested function or a template's `${…}` too, as a property name too (⑥, patch 1:
-//   wrong-refusal direction).
+//   unit starting with a label (`<identifier> :`) or with case / default is refused, and so is a
+//   unit holding anywhere a token `do` whose next token is no `{` (a `do` without braces, as in
+//   `if (c) do x(); while (d);`, cannot be told from its `while` by tokens; a property named do
+//   counts too: wrong-refusal direction); so is a unit holding a token return / throw / break /
+//   continue anywhere, inside a nested function or a template's `${…}` too, as a property name
+//   too (⑥, patch 1: wrong-refusal direction).
 // - The row of a block located row by row (⑤): compareModifiedBlocks appends to an `.each` /
 //   `.for` row's block `\n// .each row <k> of <n>: <the row's raw text>` and to a for…of row's
 //   `\n// for…of row <k> of <n>: <the row's raw text>`. That tail — from the first such line whose
@@ -55,7 +67,10 @@
 // run, not for the values they see; `void <identifier>;` may throw (a name not declared at that
 // point) or run a getter of the global object; after a merge-base statement written without its
 // `;` (prettier writes it here, D10-3939), removing the next statement can join that one to the
-// kept one after it — not checked.
+// kept one after it — not checked; the `}` of a function expression follows `)` like a block's,
+// so removing `x = function () {…}` from `x = function () {…}(args);` (or `[k]`, a tagged
+// template, `- y`) keeps the rest as a statement of its own — the kept tokens are evaluated as
+// before, the function (no jump in it) is no longer called and x no longer assigned.
 //
 // Node built-ins and test-blocks.ts only; a pure function.
 
@@ -70,6 +85,7 @@ const ROW_TAG = /\n\/\/ (?:\.each|for…of) row [1-9][0-9]* of [1-9][0-9]*: /y;
 const JUMPS = new Set(['return', 'throw', 'break', 'continue']);
 /** The words whose following `{` opens a block (besides `)` and `=>`; patch 2). */
 const BLOCK_WORDS = new Set(['try', 'else', 'do', 'finally']);
+const DO = new Set(['do']);
 /** Identifiers that continue a statement or a clause rather than start one. */
 const NOT_START = new Set([
   'else',
@@ -297,6 +313,24 @@ function startsAfter(side: Side, i: number, prev: number): boolean {
   return t.kind === 'punct' && START_PUNCT.has(t.text);
 }
 
+/**
+ * The kept token after a removed unit ending at token last can start a statement there (see the
+ * header): `}`, or what startsAfter takes after the unit's `;`; after the unit's `}` an
+ * identifier that is no continuation word, and a literal, `(`, `[` or a prefix operator (never
+ * `{`) only when that `}` closes a `{` right after `)`, try, else or finally. A `do` body's `}` is
+ * refused before this is asked.
+ */
+function keptStartsAfter(side: Side, last: number): boolean {
+  const t = side.tokens[last + 1];
+  if (t === undefined || punct(t, '}')) return true;
+  if (!punct(side.tokens[last], '}')) return startsAfter(side, last + 1, last);
+  if (t.kind === 'id') return !NOT_START.has(t.text);
+  const before = side.tokens[(side.match[last] ?? -1) - 1];
+  if (!punct(before, ')') && !word(before, BLOCK_WORDS)) return false;
+  if (t.kind === 'str' || t.kind === 'num' || t.kind === 'tpl' || t.kind === 're') return true;
+  return t.kind === 'punct' && t.text !== '{' && START_PUNCT.has(t.text);
+}
+
 /** The tokens hold return / throw / break / continue, a template's `${…}` included. */
 function holdsJump(tokens: readonly Token[]): boolean {
   return tokens.some((t) => word(t, JUMPS) || (t.inner !== undefined && holdsJump(t.inner)));
@@ -360,7 +394,10 @@ function runProblems(side: Side, s: number, e: number): string[] {
     if (head?.kind === 'id' && punct(tokens[start + 1], ':')) {
       why.push(`it is labelled "${head.text} :"`);
     }
-    if (head?.kind === 'id' && head.text === 'do' && !punct(tokens[start + 1], '{')) {
+    // A token `do` anywhere in the unit whose next token is no `{` (a do without braces).
+    let at = start;
+    while (at <= last && !(word(tokens[at], DO) && !punct(tokens[at + 1], '{'))) at += 1;
+    if (at <= last) {
       why.push('a do statement is removed whole only with its body in braces');
     }
     // Its closing pieces go with it: a unit ending at the `}` of a do body leaves its
@@ -369,7 +406,7 @@ function runProblems(side: Side, s: number, e: number): string[] {
     const kept = tokens[last + 1];
     if (punct(tokens[last], '}') && tokens[(side.match[last] ?? -1) - 1]?.text === 'do') {
       why.push('its do body is removed without the while (…); that closes the do statement');
-    } else if (kept !== undefined && !punct(kept, '}') && !startsAfter(side, last + 1, last)) {
+    } else if (kept !== undefined && !keptStartsAfter(side, last)) {
       const tail = pieces.find(([from, to]) => from <= last + 1 && last + 1 <= to) ?? [
         last + 1,
         last + 1,
@@ -412,6 +449,46 @@ function addedVoid(side: Side, [from, to]: [number, number], names: ReadonlySet<
       punct(side.tokens[to + 1], '}') ||
       startsAfter(side, to + 1, from - 1))
   );
+}
+
+/**
+ * Some order-keeping alignment pairs every head piece but the added voids with an equal merge-base
+ * piece at the same depth and leaves only runs of whole units (runProblems empty) unpaired
+ * (patch 3). `reach` holds the merge-base pieces from which the next head piece may be paired;
+ * a run's verdict is remembered by its bounds, so the search is polynomial.
+ */
+function someAlignment(b: Side, a: Side, names: ReadonlySet<string>): boolean {
+  const n = b.pieces.length;
+  const verdicts = new Map<number, boolean>();
+  const whole = (s: number, e: number): boolean => {
+    if (s > e) return true;
+    const key = s * n + e;
+    let verdict = verdicts.get(key);
+    if (verdict === undefined) {
+      verdict = runProblems(b, s, e).length === 0;
+      verdicts.set(key, verdict);
+    }
+    return verdict;
+  };
+  let reach = new Set<number>([0]);
+  for (const piece of a.pieces) {
+    if (addedVoid(a, piece, names)) continue;
+    const depth = a.depth[piece[0]];
+    const equal: number[] = [];
+    b.pieces.forEach((other, k) => {
+      if (samePiece(b, other, a, piece) && b.depth[other[0]] === depth) equal.push(k);
+    });
+    const next = new Set<number>();
+    for (const j of reach) {
+      for (const k of equal) {
+        if (k >= j && !next.has(k + 1) && whole(j, k - 1)) next.add(k + 1);
+      }
+    }
+    if (next.size === 0) return false;
+    reach = next;
+  }
+  for (const j of reach) if (whole(j, n - 1)) return true;
+  return false;
 }
 
 /** The source reads as whole tokens with balanced brackets. */
@@ -476,6 +553,9 @@ export function removalOnlyProblems(before: string, after: string): string[] {
       .filter((t, k) => t.kind === 'id' && !punct(b.tokens[k - 1], '.', '?.'))
       .map((t) => t.text),
   );
+  // Some alignment explains the change: only the row's problems (patch 3). Else the greedy
+  // alignment from the left names what does not fit.
+  if (someAlignment(b, a, names)) return problems;
   const kept = new Array<boolean>(b.pieces.length).fill(false);
   let next = 0;
   for (const piece of a.pieces) {

@@ -1,5 +1,6 @@
-// Unit tests of removal-only.ts (CT-06zzzzzzzt, D10-3873 / D10-3874 / D10-3884 / D10-3899): the
-// implementer's own cases next to the frozen rule tests in test/spec/ci/evidence-removal-check.
+// Unit tests of removal-only.ts (CT-06zzzzzzzt, D10-3873 / D10-3874 / D10-3884 / D10-3899 /
+// D10-3947): the implementer's own cases next to the frozen rule tests in
+// test/spec/ci/evidence-removal-check.
 import { expect, it } from 'vitest';
 import { removalOnlyProblems } from './removal-only.ts';
 
@@ -167,4 +168,89 @@ it('[AC-CT-06zzzzzzzt-UNIT#19] an if removed while its else is kept (the else wo
   const problems = removalOnlyProblems(before, after);
   expect(problems).toHaveLength(1);
   expect(problems[0]).toMatch(/the kept "else \{" after it[^\n]*: if \( q \) \{ b \( \) ; \}$/u);
+});
+
+const result = 'const result = await h.op();';
+const legacy = 'if (checkLegacy) {\n    expect(result.code).toBe(10003);\n  }';
+const resultOk = 'expect(result.ok).toBe(true);';
+
+it('[AC-CT-06zzzzzzzt-UNIT#20] a whole if is removed when the kept statement after it starts with `[`, `(` or a string', () => {
+  for (const kept of [
+    '[result].forEach((row) => expect(row.ok).toBe(true));',
+    '(h.check)(result);',
+    "'ok'.repeat(1);",
+  ]) {
+    expect(removalOnlyProblems(block([result, legacy, kept]), block([result, kept]))).toEqual([]);
+  }
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#21] after a removed `}` a kept else, a lone `;`, a `{`, or a `[` after an object literal is refused', () => {
+  const withElse = `${legacy} else {\n    h.reset();\n  }`;
+  const elseLeft = removalOnlyProblems(
+    block([result, withElse, resultOk]),
+    block([result, 'else {\n    h.reset();\n  }', resultOk]),
+  );
+  expect(elseLeft).toHaveLength(1);
+  expect(elseLeft[0]).toMatch(/the kept "else \{" after it[^\n]*: if \( checkLegacy \) \{/u);
+  const semiLeft = removalOnlyProblems(
+    block([result, `${legacy};`, resultOk]),
+    block([result, ';', resultOk]),
+  );
+  expect(semiLeft).toHaveLength(1);
+  expect(semiLeft[0]).toMatch(
+    /the kept ";" after it[^\n]*: if \( checkLegacy \) \{ expect \( result \. code \) \. toBe \( 10003 \) ; \}$/u,
+  );
+  const typed = removalOnlyProblems(
+    block(['function shape(): { a: number } {\n    h.reset();\n  }', assertion]),
+    block(['{\n    h.reset();\n  }', assertion]),
+  );
+  expect(typed).toHaveLength(1);
+  expect(typed[0]).toMatch(
+    /the kept "\{" after it[^\n]*: function shape \( \) : \{ a : number \}$/u,
+  );
+  const indexed = removalOnlyProblems(
+    block(['const m = { a: 1 }[key];', 'expect(m).toBe(1);']),
+    block(['[key];', 'expect(m).toBe(1);']),
+  );
+  expect(indexed).toHaveLength(1);
+  expect(indexed[0]).toMatch(/the kept "\[ key \] ;" after it[^\n]*: const m = \{ a : 1 \}$/u);
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#22] a removed statement holding a do without braces is refused; a braced do…while inside an if is removed whole', () => {
+  const braceless = 'if (enabled) do n += 1; while (n < limit);';
+  const problems = removalOnlyProblems(
+    block([...counted, braceless, counts]),
+    block([...counted, 'while (n < limit);', counts]),
+  );
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatch(
+    /removed whole only with its body in braces\): if \( enabled \) do n \+= 1 ;$/u,
+  );
+  const braced = 'if (enabled) do {\n    n += 1;\n  } while (n < limit);';
+  const kept = block([...counted, counts]);
+  expect(removalOnlyProblems(block([...counted, braced, counts]), kept)).toEqual([]);
+});
+
+const validOne = 'expect(validate({ id: 1 })).toBe(true);';
+const validTwo = 'expect(validate({ id: 2 })).toBe(false);';
+
+it('[AC-CT-06zzzzzzzt-UNIT#23] with statements that start alike, removing the first or the second is taken (some alignment fits)', () => {
+  const before = block([validOne, validTwo]);
+  expect(removalOnlyProblems(before, block([validTwo]))).toEqual([]);
+  expect(removalOnlyProblems(before, block([validOne]))).toEqual([]);
+  const postOne = "await f.post('/x', { a: 1 });";
+  const postTwo = "await f.post('/x', { a: 2 });";
+  expect(
+    removalOnlyProblems(block([postOne, postTwo, assertion]), block([postTwo, assertion])),
+  ).toEqual([]);
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#24] with statements that start alike, moving the second one’s argument into the first, or swapping them, is refused', () => {
+  const before = block([validOne, validTwo]);
+  const moved = removalOnlyProblems(before, block(['expect(validate({ id: 2 })).toBe(true);']));
+  expect(moved).not.toEqual([]);
+  expect(moved[0]).toMatch(/no merge-base piece in its order[^\n]*: \) \) \. toBe \( true \) ;$/u);
+  const swapped = removalOnlyProblems(before, block([validTwo, validOne]));
+  expect(swapped).not.toEqual([]);
+  expect(swapped.join('\n')).toMatch(/no merge-base piece in its order[^\n]*: id : 1 \}/u);
 });
