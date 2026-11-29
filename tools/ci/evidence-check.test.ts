@@ -3403,6 +3403,118 @@ it('[CT-06zzzzw] tighten_only and flake_fix records may not carry br (unknown fi
   expect(f.problems.join('\n')).toMatch(/modify_existing\[0\]\.br: unknown field/);
 });
 
+// CT-06zzzzzzzt (D10-3873 / D10-3874): a rule_change record may carry removal_check instead of
+// mutation, for a block that only removes whole statements (tools/guard/lib/removal-only.ts):
+// the head block below drops the base block's only statement and adds `void waitFor;` (left out
+// by the judgement); the record's note is required.
+const RM_NEW = modTest(MOD_TEST, 'void waitFor;');
+const REMOVAL_CHECK = {
+  control: 'the block put back to the merge base, the implementation kept at the head',
+  run: 'tests/39',
+  tree: 'b'.repeat(40),
+  result: 'red',
+};
+const rmRecord = (extra: Evidence = {}): Evidence =>
+  rwRecord({
+    after: RM_NEW,
+    mutation: undefined,
+    removal_check: REMOVAL_CHECK,
+    note: 'the wait is no longer part of the rule; the merge-base block is red on the head',
+    ...extra,
+  });
+
+it('[AC-CT-06zzzzzzzt-UNIT#14] a rule_change record with a removal_check on a block that only removes passes with the label; both records, neither, a bad field or no note is refused', () => {
+  const trusted = rwTrusted('trusted-removal-check');
+  const head = modBranch('rm-good', modSource(RM_NEW), modEvidence([rmRecord()]));
+  const ok = modCheck(head, trusted, approved(head));
+  expect(ok.problems).toEqual([]);
+  expect(ok).toMatchObject({ ok: true, risk: 'RV2', task: 'B2-09v', approval_wanted: true });
+  const cases: [string, Evidence, RegExp][] = [
+    ['both', { mutation: REVERSE }, /modify_existing\[0\]: [^\n]*both are given/],
+    [
+      'neither',
+      { removal_check: undefined },
+      /modify_existing\[0\]\.mutation: [^\n]*removal_check[^\n]*neither is given/,
+    ],
+    [
+      'result killed',
+      { removal_check: { ...REMOVAL_CHECK, result: 'killed' } },
+      /modify_existing\[0\]\.removal_check\.result: /,
+    ],
+    [
+      'run without its kind',
+      { removal_check: { ...REMOVAL_CHECK, run: '39' } },
+      /modify_existing\[0\]\.removal_check\.run: /,
+    ],
+    [
+      'run of no kind of the test machine',
+      { removal_check: { ...REMOVAL_CHECK, run: 'logs/39' } },
+      /modify_existing\[0\]\.removal_check\.run: /,
+    ],
+    [
+      'tree in upper case',
+      { removal_check: { ...REMOVAL_CHECK, tree: 'B'.repeat(40) } },
+      /modify_existing\[0\]\.removal_check\.tree: /,
+    ],
+    [
+      'blank control',
+      { removal_check: { ...REMOVAL_CHECK, control: ' ' } },
+      /modify_existing\[0\]\.removal_check\.control: /,
+    ],
+    [
+      'extra field',
+      { removal_check: { ...REMOVAL_CHECK, mutant: 'x' } },
+      /modify_existing\[0\]\.removal_check\.mutant: unknown field/,
+    ],
+    [
+      'not an object',
+      { removal_check: 'red' },
+      /modify_existing\[0\]\.removal_check: must be an object/,
+    ],
+    ['no note', { note: undefined }, /modify_existing\[0\]\.note: /],
+    ['blank note', { note: ' ' }, /modify_existing\[0\]\.note: /],
+  ];
+  for (const [name, extra, want] of cases) {
+    const branch = modBranch(
+      `rm-rec-${name.replace(/ /g, '-')}`,
+      modSource(RM_NEW),
+      modEvidence([rmRecord(extra)]),
+    );
+    const report = modCheck(branch, trusted, approved(branch));
+    expect(report.ok, name).toBe(false);
+    expect(report.problems.join('\n'), name).toMatch(want);
+  }
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#15] removal_check on a block that adds a statement is refused naming it; mutation stays the way for such a block', () => {
+  const trusted = rwTrusted('trusted-removal-check-adds');
+  const head = modBranch(
+    'rm-adds',
+    modSource(MOD_NEW),
+    modEvidence([rmRecord({ after: MOD_NEW })]),
+  );
+  const report = modCheck(head, trusted, approved(head));
+  expect(report.ok).toBe(false);
+  expect(report.problems.join('\n')).toMatch(
+    /modify_existing\[0\]\.removal_check: the block does not only remove whole statements \(such a block needs mutation killed\): [^\n]*: f \. send = \( \) => expect \. fail \( 'sent' \) ;/,
+  );
+  const mutated = modBranch('rm-adds-mutation', modSource(MOD_NEW), modEvidence([rwRecord()]));
+  expect(modCheck(mutated, trusted, approved(mutated)).problems).toEqual([]);
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#16] a tighten_only record may not carry removal_check', () => {
+  const head = modBranch(
+    'rm-tighten',
+    modSource(MOD_NEW),
+    modEvidence([modRecord({ removal_check: REMOVAL_CHECK })]),
+  );
+  const report = modCheck(head, modTrusted('trusted-modify', 'tighten_only'), approved(head));
+  expect(report.ok).toBe(false);
+  expect(report.problems.join('\n')).toMatch(
+    /modify_existing\[0\]\.removal_check: unknown field for a tighten_only record: removal_check is only allowed on a rule_change record/,
+  );
+});
+
 // CT-06zzzzzb (D10-1356 ②): a trusted ledger whose rule_change br names an id outside its refs is
 // refused by parseTaskFile, so evidence-check cannot read it: as for any unreadable trusted ledger
 // (readTrustedLedger) no modify_existing applies, the change of the frozen test is refused and the

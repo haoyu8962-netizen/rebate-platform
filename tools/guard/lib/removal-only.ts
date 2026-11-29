@@ -1,5 +1,485 @@
+// Whether a frozen test block changed by removing whole statements only (CT-06zzzzzzzt, D10-3873
+// / D10-3874, patch 1 D10-3884, patch 2 D10-3899): the machine check behind an evidence
+// rule_change record's `removal_check` (tools/ci/evidence-check.ts modifyRecordProblems). A block
+// whose change only takes whole statements away may prove its point by the control "the
+// merge-base block on the head implementation is red" instead of a killed mutant; anything else
+// needs mutation killed. No statement parsing: tokens, brackets and one-token look-backs only.
+//
+// - Tokens (①): test-blocks.ts tokenize (comments are no tokens; a string, template, regular
+//   expression or number literal is one token, compared by kind and exact text). A number with a
+//   signed exponent, which tokenize cuts in three (`1e`, `-`, `9`), is joined back into one token
+//   when the three stand together (no space or comment between them) and the first is a decimal
+//   mantissa ending in `e` / `E` (`0x1e-9`, a subtraction, stays three). A side the lexer cannot
+//   read, or whose brackets do not balance, is refused (⑦).
+// - Pieces: each side is cut after every `;`, `{` and `}`; which `{` is a body and which an
+//   object literal is not asked.
+// - The head's pieces, the added `void <identifier>;` statements left out (④: exactly those three
+//   tokens, in a statement list, the identifier one the merge-base block names; `void` of anything
+//   else stays and is compared), must be merge-base pieces, token for token, in their order (②).
+//   They are aligned greedily from the left, each with the first equal merge-base piece not yet
+//   passed; no other alignment is tried (a change only another alignment would explain is
+//   refused: wrong-refusal direction). A head piece with no such merge-base piece is named.
+// - Every run of merge-base pieces left unaligned must split into whole units (③): from the
+//   run's first piece on, pieces are taken until the brackets of all the unit's tokens balance
+//   (never closing a bracket the unit did not open: a `for (;;)` head cut by its `;` is not
+//   whole on its own) at a piece ending in `;` or `}`; a following piece of the run that cannot
+//   start a statement (`;`, `)`, `else`, `catch`, `finally`, the `while` of a `do {…}`, …) is
+//   taken too (the statement's closing piece). Each unit must start a statement: the innermost
+//   bracket around it is none or a `{` whose one token before it is `)`, `=>`, try, else, do or
+//   finally (patch 2: a `{` after `(`, `,`, `:`, `=`, `[`, return, a type `): T`, or with no token
+//   before it opens no statement list, so nothing inside it is removed this way; the look-back
+//   is that one token, applied to the `{` around every removed unit), and its first token is one
+//   a statement can start with after the token before it (after `}` only an identifier that is no
+//   continuation word such as else / catch / finally / as / in / instanceof; after `;` or `{`
+//   also a literal, `(`, `[`, `{` or a prefix operator; nothing after the `}` of a `do` body). A
+//   unit starting with a label (`<identifier> :`), with case / default, or a `do` without its
+//   `{`, is refused; so is a unit holding a token return / throw / break / continue anywhere,
+//   inside a nested function or a template's `${…}` too, as a property name too (⑥, patch 1:
+//   wrong-refusal direction). The token after the run must be able to follow the token before it
+//   (the end, a `}`, or a statement start as above), else the removal joins two statements.
+// - The row of a block located row by row (⑤): compareModifiedBlocks appends to an `.each` /
+//   `.for` row's block `\n// .each row <k> of <n>: <the row's raw text>` and to a for…of row's
+//   `\n// for…of row <k> of <n>: <the row's raw text>`. That tail — from the first such line whose
+//   text before it reads as whole tokens with balanced brackets, to the end — is cut off on both
+//   sides; its head (kind, k, n) must be the same character for character and the row's raw text
+//   the same token for token (comments left out; nothing added, removed, changed or moved).
+//
+// Known limits (the backstops are the red control itself, the owner label and the rule-test
+// review, which lists every removed statement that is no assertion): removing a whole statement
+// that arranges (a setup, an await, a mock, a declaration shadowing an outer name) makes the
+// kept assertions run on another arrangement — D10-3874's reason holds for which statements
+// run, not for the values they see; `void <identifier>;` may throw (a name not declared at that
+// point) or run a getter of the global object.
+//
+// Node built-ins and test-blocks.ts only; a pure function.
+
+import { tokenize } from './test-blocks.ts';
+import type { Token } from './token.ts';
+
+/** A decimal mantissa that tokenize ended at an exponent's sign (`1e`, `1.5E`, `.5e`). */
+const MANTISSA_E = /^(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)[eE]$/;
+const EXPONENT_DIGITS = /^[0-9][0-9_]*$/;
+/** The line compareModifiedBlocks appends to a block located row by row (see the header). */
+const ROW_TAG = /\n\/\/ (?:\.each|for…of) row [1-9][0-9]* of [1-9][0-9]*: /y;
+const JUMPS = new Set(['return', 'throw', 'break', 'continue']);
+/** The words whose following `{` opens a block (besides `)` and `=>`; patch 2). */
+const BLOCK_WORDS = new Set(['try', 'else', 'do', 'finally']);
+/** Identifiers that continue a statement or a clause rather than start one. */
+const NOT_START = new Set([
+  'else',
+  'catch',
+  'finally',
+  'case',
+  'default',
+  'as',
+  'satisfies',
+  'in',
+  'instanceof',
+  'of',
+  'from',
+  'extends',
+  'implements',
+]);
+/** Punctuators a statement may start with after `;` or `{`. */
+const START_PUNCT = new Set(['(', '[', '{', '!', '~', '+', '-', '++', '--']);
+/** Words that are no plain identifier after `void`. */
+const RESERVED = new Set([
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'import',
+  'in',
+  'instanceof',
+  'let',
+  'new',
+  'null',
+  'return',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+]);
+const CLOSERS: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+
+/** A side read: its tokens, bracket matches, the innermost open bracket around each token. */
+type Side = {
+  tokens: Token[];
+  /** Index of the matching bracket of a bracket token, else -1. */
+  match: number[];
+  /** Index of the innermost open bracket around token i (-1: none). */
+  around: number[];
+  /** The pieces: [first, last] token indexes, cut after every `;`, `{` and `}`. */
+  pieces: [number, number][];
+};
+
+function punct(t: Token | undefined, ...texts: string[]): boolean {
+  return t !== undefined && t.kind === 'punct' && texts.includes(t.text);
+}
+
+function word(t: Token | undefined, words: ReadonlySet<string>): boolean {
+  return t !== undefined && t.kind === 'id' && words.has(t.text);
+}
+
+/** A token's text with its line breaks written `\n`. */
+function oneLine(text: string): string {
+  return text.replace(/\r\n|[\n\r\u2028\u2029]/g, '\\n');
+}
+
+/**
+ * The tokens with each number of a signed exponent joined back into one token: `1e`, `+` / `-`,
+ * digits, with nothing between them in the source (see the header).
+ */
+function joinExponents(tokens: readonly Token[]): Token[] {
+  const out: Token[] = [];
+  for (let k = 0; k < tokens.length; k += 1) {
+    const t = tokens[k] as Token;
+    const sign = tokens[k + 1];
+    const digits = tokens[k + 2];
+    if (
+      t.kind === 'num' &&
+      MANTISSA_E.test(t.text) &&
+      sign !== undefined &&
+      punct(sign, '+', '-') &&
+      sign.gap === '' &&
+      digits?.kind === 'num' &&
+      EXPONENT_DIGITS.test(digits.text) &&
+      digits.gap === ''
+    ) {
+      out.push({ ...t, text: `${t.text}${sign.text}${digits.text}` });
+      k += 2;
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+/** The tokens of a source, signed exponents joined; null when the lexer cannot read it. */
+function tokensOf(source: string): Token[] | null {
+  try {
+    return joinExponents(tokenize(source));
+  } catch {
+    return null;
+  }
+}
+
+/** The side read (see Side), or why it cannot be read. */
+function readSide(source: string): Side | string {
+  let tokens: Token[];
+  try {
+    tokens = joinExponents(tokenize(source));
+  } catch (error) {
+    return `cannot be read as tokens (${error instanceof Error ? error.message : String(error)})`;
+  }
+  const match = new Array<number>(tokens.length).fill(-1);
+  const around = new Array<number>(tokens.length).fill(-1);
+  const stack: number[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i] as Token;
+    const opener = t.kind === 'punct' ? CLOSERS[t.text] : undefined;
+    if (opener !== undefined) {
+      const open = stack.pop();
+      if (open === undefined || tokens[open]?.text !== opener) {
+        return `has brackets that do not balance (an unmatched "${t.text}")`;
+      }
+      match[open] = i;
+      match[i] = open;
+    }
+    around[i] = stack[stack.length - 1] ?? -1;
+    if (punct(t, '(', '[', '{')) stack.push(i);
+  }
+  if (stack.length > 0) return 'has brackets that do not balance (a bracket is never closed)';
+  const pieces: [number, number][] = [];
+  let from = 0;
+  tokens.forEach((t, i) => {
+    if (punct(t, ';', '{', '}')) {
+      pieces.push([from, i]);
+      from = i + 1;
+    }
+  });
+  if (from < tokens.length) pieces.push([from, tokens.length - 1]);
+  return { tokens, match, around, pieces };
+}
+
+/** The tokens first..last of a side joined by one space, on one line. */
+function textOf(side: Side, first: number, last: number): string {
+  return side.tokens
+    .slice(first, last + 1)
+    .map((t) => oneLine(t.text))
+    .join(' ');
+}
+
+function samePiece(
+  a: Side,
+  [af, al]: [number, number],
+  b: Side,
+  [bf, bl]: [number, number],
+): boolean {
+  if (al - af !== bl - bf) return false;
+  for (let k = 0; k <= al - af; k += 1) {
+    const x = a.tokens[af + k];
+    const y = b.tokens[bf + k];
+    if (x === undefined || y === undefined || x.kind !== y.kind || x.text !== y.text) return false;
+  }
+  return true;
+}
+
+/**
+ * Why token i stands in no statement list (null when it does): the innermost bracket around it
+ * is none, or a `{` whose one token before it is `)`, `=>`, try, else, do or finally (patch 2).
+ */
+function listProblem(side: Side, i: number): string | null {
+  const open = side.around[i] ?? -1;
+  if (open < 0) return null;
+  const brace = side.tokens[open];
+  if (!punct(brace, '{')) {
+    return `it stands inside "${brace?.text ?? ''}…", not in a block's statement list`;
+  }
+  const before = side.tokens[open - 1];
+  if (before === undefined) {
+    return 'the "{" around it has no token before it (only a "{" after ")", "=>", try, else, do or finally is taken for a block)';
+  }
+  if (punct(before, ')', '=>') || word(before, BLOCK_WORDS)) return null;
+  return `the "{" around it follows "${oneLine(before.text)}" (only a "{" after ")", "=>", try, else, do or finally is taken for a block)`;
+}
+
+/**
+ * Token i can start a statement right after token prev (-1: none): see the header. Used for the
+ * first token of a removed unit, for what follows a removed run, and around an added void.
+ */
+function startsAfter(side: Side, i: number, prev: number): boolean {
+  const t = side.tokens[i];
+  if (t === undefined) return false;
+  const p = prev >= 0 ? side.tokens[prev] : undefined;
+  if (punct(p, '}')) {
+    // Only `while` follows the `}` of a `do` body.
+    if (side.tokens[(side.match[prev] ?? 0) - 1]?.text === 'do') return false;
+    return t.kind === 'id' && !NOT_START.has(t.text);
+  }
+  if (p !== undefined && !punct(p, ';', '{')) return false;
+  if (t.kind === 'id') return !NOT_START.has(t.text);
+  if (t.kind === 'str' || t.kind === 'num' || t.kind === 'tpl' || t.kind === 're') return true;
+  return t.kind === 'punct' && START_PUNCT.has(t.text);
+}
+
+/** The tokens hold return / throw / break / continue, a template's `${…}` included. */
+function holdsJump(tokens: readonly Token[]): boolean {
+  return tokens.some((t) => word(t, JUMPS) || (t.inner !== undefined && holdsJump(t.inner)));
+}
+
+/**
+ * The problems of a run of merge-base pieces s..e the head leaves out: it must split into whole
+ * units, each a statement (see the header), holding no jump and no label.
+ */
+function runProblems(side: Side, s: number, e: number): string[] {
+  const { tokens, pieces } = side;
+  const problems: string[] = [];
+  const first = (pieces[s] as [number, number])[0];
+  let u = s;
+  while (u <= e) {
+    const start = (pieces[u] as [number, number])[0];
+    let depth = 0;
+    let v = u;
+    let end = -1;
+    let broken = false;
+    for (;;) {
+      const [from, to] = pieces[v] as [number, number];
+      for (let k = from; k <= to && !broken; k += 1) {
+        const t = tokens[k];
+        if (punct(t, '(', '[', '{')) depth += 1;
+        else if (punct(t, ')', ']', '}')) {
+          depth -= 1;
+          if (depth < 0) broken = true;
+        }
+      }
+      if (broken) break;
+      if (depth === 0 && punct(tokens[to], ';', '}')) {
+        // The statement's closing pieces: what cannot start a statement goes with it.
+        const next = pieces[v + 1];
+        if (v < e && next !== undefined && !startsAfter(side, next[0], to)) {
+          v += 1;
+          continue;
+        }
+        end = v;
+        break;
+      }
+      if (v === e) break;
+      v += 1;
+    }
+    const last = (pieces[end >= 0 ? end : Math.min(v, e)] as [number, number])[1];
+    const text = textOf(side, start, last);
+    if (end < 0) {
+      problems.push(
+        `merge-base tokens the head leaves out are no whole statements (only whole statements, brackets balanced over the statement, may be removed): ${text}`,
+      );
+      return problems;
+    }
+    const why: string[] = [];
+    const list = listProblem(side, start);
+    if (list !== null) why.push(list);
+    else if (!startsAfter(side, start, start - 1)) {
+      why.push(
+        `it does not start a statement after "${oneLine(tokens[start - 1]?.text ?? '')}" (a removal must start at the start of a statement)`,
+      );
+    }
+    const head = tokens[start];
+    if (head?.kind === 'id' && punct(tokens[start + 1], ':')) {
+      why.push(`it is labelled "${head.text} :"`);
+    }
+    if (head?.kind === 'id' && head.text === 'do' && !punct(tokens[start + 1], '{')) {
+      why.push('a do statement is removed whole only with its body in braces');
+    }
+    if (holdsJump(tokens.slice(start, last + 1))) {
+      why.push(
+        'it holds return / throw / break / continue (removing it changes which kept statements run)',
+      );
+    }
+    if (why.length > 0) {
+      problems.push(`a removed merge-base statement is refused (${why.join('; ')}): ${text}`);
+    }
+    u = end + 1;
+  }
+  const after = (pieces[e] as [number, number])[1] + 1;
+  if (after < tokens.length && !punct(tokens[after], '}') && !startsAfter(side, after, first - 1)) {
+    const next = pieces.find(([from, to]) => from <= after && after <= to) ?? [after, after];
+    problems.push(
+      `once the removed merge-base statements are gone, the kept "${textOf(side, next[0], next[1])}" follows "${oneLine(tokens[first - 1]?.text ?? '')}" and would continue its statement: ${textOf(side, first, after - 1)}`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * The head piece is an added `void <identifier>;` statement (④): those three tokens exactly, the
+ * identifier one of `names`, standing in a statement list where a statement can start and the
+ * token after it can follow the token before it.
+ */
+function addedVoid(side: Side, [from, to]: [number, number], names: ReadonlySet<string>): boolean {
+  const [v, name, semi] = side.tokens.slice(from, to + 1);
+  return (
+    to - from === 2 &&
+    v?.kind === 'id' &&
+    v.text === 'void' &&
+    name?.kind === 'id' &&
+    !RESERVED.has(name.text) &&
+    names.has(name.text) &&
+    punct(semi, ';') &&
+    listProblem(side, from) === null &&
+    startsAfter(side, from, from - 1) &&
+    (to + 1 >= side.tokens.length ||
+      punct(side.tokens[to + 1], '}') ||
+      startsAfter(side, to + 1, from - 1))
+  );
+}
+
+/** The source reads as whole tokens with balanced brackets. */
+function readsWhole(source: string): boolean {
+  return typeof readSide(source) !== 'string';
+}
+
+/**
+ * A block's text split into the block itself and the row line compareModifiedBlocks appended
+ * (`row` empty when there is none): the first row line whose text before it reads whole.
+ */
+function splitRow(text: string): { block: string; row: string } {
+  const tag = new RegExp(ROW_TAG.source, 'y');
+  for (let at = text.indexOf('\n// '); at >= 0; at = text.indexOf('\n// ', at + 1)) {
+    tag.lastIndex = at;
+    if (!tag.test(text)) continue;
+    const block = text.slice(0, at);
+    if (readsWhole(block)) return { block, row: text.slice(at) };
+  }
+  return { block: text, row: '' };
+}
+
+/**
+ * The row lines (splitRow) of both sides name the same row with the same data: the head of the
+ * line character for character, the row's raw text token for token (⑤).
+ */
+function sameRow(a: string, b: string): boolean {
+  if (a === b) return true;
+  const head = (row: string): string | undefined => new RegExp(ROW_TAG.source, 'y').exec(row)?.[0];
+  const x = head(a);
+  if (x === undefined || x !== head(b)) return false;
+  const ta = tokensOf(a.slice(x.length));
+  const tb = tokensOf(b.slice(x.length));
+  return (
+    ta !== null &&
+    tb !== null &&
+    ta.length === tb.length &&
+    ta.every((t, k) => t.kind === tb[k]?.kind && t.text === tb[k]?.text)
+  );
+}
+
+/** The problems of `after` against `before`: empty when after only removes (see the header). */
 export function removalOnlyProblems(before: string, after: string): string[] {
-  void before;
-  void after;
-  throw new Error('NotImplemented: removalOnlyProblems');
+  const base = splitRow(before);
+  const head = splitRow(after);
+  const problems: string[] = [];
+  if (!sameRow(base.row, head.row)) {
+    const shown = (row: string): string =>
+      row === '' ? 'no row line' : JSON.stringify(row.slice(1));
+    problems.push(
+      `the table row of the block differs from the merge base's (a row's data is compared token for token, comments left out, never judged removal only): at the merge base ${shown(base.row)}, at the head ${shown(head.row)}`,
+    );
+  }
+  const b = readSide(base.block);
+  const a = readSide(head.block);
+  if (typeof b === 'string') problems.push(`the merge-base block ${b}`);
+  if (typeof a === 'string') problems.push(`the head block ${a}`);
+  if (typeof b === 'string' || typeof a === 'string') return problems;
+  // The names the merge-base block uses (a member name after `.` / `?.` is none).
+  const names = new Set(
+    b.tokens
+      .filter((t, k) => t.kind === 'id' && !punct(b.tokens[k - 1], '.', '?.'))
+      .map((t) => t.text),
+  );
+  const kept = new Array<boolean>(b.pieces.length).fill(false);
+  let next = 0;
+  for (const piece of a.pieces) {
+    if (addedVoid(a, piece, names)) continue;
+    let j = next;
+    while (j < b.pieces.length && !samePiece(b, b.pieces[j] as [number, number], a, piece)) j += 1;
+    if (j === b.pieces.length) {
+      problems.push(
+        `a head piece is no merge-base piece in its order (only whole statements may be removed; the one addition allowed is \`void <identifier>;\`): ${textOf(a, piece[0], piece[1])}`,
+      );
+      continue;
+    }
+    kept[j] = true;
+    next = j + 1;
+  }
+  for (let s = 0; s < kept.length; s += 1) {
+    if (kept[s]) continue;
+    let e = s;
+    while (e + 1 < kept.length && !kept[e + 1]) e += 1;
+    problems.push(...runProblems(b, s, e));
+    s = e;
+  }
+  return problems;
 }
