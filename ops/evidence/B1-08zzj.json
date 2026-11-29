@@ -1,0 +1,74 @@
+{
+  "risk_note": "RV2 (orders). FU-RESTORE-SNAPSHOT-SCENE-PERSIST, before launch (the out-of-scope S0 of the B1-08zzi Codex money review r1, D10-3857; D10-3903 / D10-3907): a Taobao order that hit a taolijin registration and was voided by the blacklist at import (no snapshot) took the slot's scene again from union_pids when restored through R12 (appeal or platform restore), so a registration switched to share afterwards gave an ordinary split (user 340 of N 800 after the 1500 bp reserve instead of 0, BR-CALC-19). Rule D10-3808 (Jev 1.0): the first snapshot uses the scene at hit time, persisted by B1-08zzi in orders.attr_pid_scene. Change: apps/api/src/modules/orders/application/commission-snapshot-step-restore.ts only — a non-empty attr_pid_scene is the scene and the pidScene port is not called; an empty column (stored orders) keeps main's live lookup and the Taobao pid_scene_unknown refusal. Not touched: app.module.ts (readOrderPidScene), settlement, the deps shape, contracts. Both R12 entries (settlement platform-restore.ts :255-257, admin-recon-restore.ts) call this one function on readRebateOrder's selectAll row. Frozen tests: none changed (pre-entry probe on a scratch tree with this change, test/spec/settlement plus the orders module: 399 files / 2265 tests green). Test machine on the head before the rebase: test/spec/settlement, test/spec/orders/snapshot-scene-persist, test/spec/orders/commission-snapshot and the orders module 411 files / 2354 tests green; verify:fast in its four parts exit 0. B1-08zzg (be) edits the same file for the pdd link basis and rebases onto this one when it resumes (D10-3903).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "review_type": "money",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh, round 1 (full, head f74e323e5e2a): pass, 0 findings, nothing moved, no out-of-scope item; checklist rounding / sign / idempotency / concurrency / app_id ok, partial_refund / clock n/a."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), three rounds. r1 (independent Claude, full): fail S1 1 — every main order was imported under a taolijin registration, so an implementation trusting the column only when it says taolijin passed; round 2 added [AC-B1-08zzj#4] (imported under share, registration switched to taolijin, both R12 entries → ordinary split). r2 (incremental): pass, 0 findings. Round 3 (no review round; the orchestrator read the diff and released it, D10-3937 / D10-3940): after implementation 1 the test machine showed [#4] red only on the own-share role — the actual row was role share / 340 / the member (a share order's own role is share), the shared helper hard-coded self; expectRestoredSnapshot got a role parameter (default self) and [#4] passes share, amounts and every other assertion unchanged. Red: red/1, red/2, red/3 PASS (every test red on the main order's behaviour assertion)."
+  },
+  "longrun": {
+    "runs": 1000000,
+    "seed": 20261001,
+    "passed": true,
+    "mode": "ci",
+    "note": "no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check runs on the PR head",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "task": "B1-08zzj",
+  "spec_commit": "fc115265464d09190b85cac067173342eae9144a",
+  "spec_ref": "d840ba99656122129cc90a54e608def93d444a69",
+  "red_tests": [
+    "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#1] 申诉恢复 R12：登记场景改为分享后，主单仍按入库的淘礼金场景分佣，存量单现查后按普通单分佣",
+    "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#2] 平台恢复 R12：登记场景改为分享后，主单仍按入库的淘礼金场景分佣，存量单现查后按普通单分佣",
+    "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#3] 登记 PID 改动后现查落空：主单按入库场景恢复，存量单返回 20001 并保持 VOID、无快照",
+    "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#4] 申诉与平台恢复 R12：登记场景改为淘礼金后，入库时命中分享场景的订单仍按普通单分佣"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "fc115265464d09190b85cac067173342eae9144a",
+      "tree": "0c886cf261432dd634d11b2e428eb75975e6f87a",
+      "prop_seed": 20261001,
+      "started_at": "2026-11-29T10:05:28Z",
+      "finished_at": "2026-11-29T10:07:03Z",
+      "red_tests": [
+        "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#1] 申诉恢复 R12：登记场景改为分享后，主单仍按入库的淘礼金场景分佣，存量单现查后按普通单分佣",
+        "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#2] 平台恢复 R12：登记场景改为分享后，主单仍按入库的淘礼金场景分佣，存量单现查后按普通单分佣",
+        "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#3] 登记 PID 改动后现查落空：主单按入库场景恢复，存量单返回 20001 并保持 VOID、无快照",
+        "test/spec/settlement/restore-scene-persist/restore.int.test.ts > [AC-B1-08zzj#4] 申诉与平台恢复 R12：登记场景改为淘礼金后，入库时命中分享场景的订单仍按普通单分佣"
+      ],
+      "expected": ["test/spec/settlement/restore-scene-persist/restore.int.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "47e2ca0a43ce8476aa44300927341bf48c3ea8036a29cd8fb5cba969f2a18e6a"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "0fada3b5939f98313c61de8a4d72c2843fdc0d71",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  }
+}
