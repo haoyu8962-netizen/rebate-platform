@@ -35,13 +35,6 @@ it('[AC-CT-06zzzzzzzt-UNIT#3] a statement ending in `};` is removed with its `;`
   expect(removalOnlyProblems(before, block([';', assertion]))).not.toEqual([]);
 });
 
-it('[AC-CT-06zzzzzzzt-UNIT#4] a removal that would join the statement before it to the kept one after it is refused', () => {
-  const fn = 'const f = function () {\n    calls.push(1);\n  }';
-  const before = block([fn, 'h.prepare();', '(h.run)();', assertion]);
-  const problems = removalOnlyProblems(before, block([fn, '(h.run)();', assertion]));
-  expect(problems.join('\n')).toMatch(/would continue its statement[^\n]*\bprepare\b/u);
-});
-
 it('[AC-CT-06zzzzzzzt-UNIT#5] an added void of a name the merge-base block does not use, or one that splits a statement, is refused', () => {
   const ghost = removalOnlyProblems(block([assertion]), block(['void ghost;', assertion]));
   expect(ghost.join('\n')).toMatch(/\bvoid ghost ;/u);
@@ -117,4 +110,61 @@ it('[AC-CT-06zzzzzzzt-UNIT#13] with the same row line a statement is removed; a 
   const before = `${block([setup, 'expect(r).toEqual(row.expected);'])}${row}`;
   expect(removalOnlyProblems(before, `${block([setup])}${row}`)).toEqual([]);
   expect(removalOnlyProblems(before, block([setup])).join('\n')).toMatch(/\btable row\b/u);
+});
+
+const doLoop = 'do {\n    h.step();\n    n += 1;\n  } while (n < limit);';
+const counted = ['const limit = 1;', 'let n = 1;'];
+const counts = 'expect(n).toBe(1);';
+
+it('[AC-CT-06zzzzzzzt-UNIT#14] a do body removed while its `while (…);` is kept is refused', () => {
+  const before = block([...counted, doLoop, counts]);
+  const problems = removalOnlyProblems(before, block([...counted, 'while (n < limit);', counts]));
+  expect(problems).toHaveLength(1);
+  expect(problems.join('\n')).toMatch(
+    /without the while \(…\); that closes the do statement[^\n]*: do \{ h \. step \( \) ; n \+= 1 ; \}$/u,
+  );
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#15] a whole do…while is removed; so is a whole statement inside its body', () => {
+  const before = block([...counted, doLoop, counts]);
+  expect(removalOnlyProblems(before, block([...counted, counts]))).toEqual([]);
+  const inner = block([...counted, 'do {\n    n += 1;\n  } while (n < limit);', counts]);
+  expect(removalOnlyProblems(before, inner)).toEqual([]);
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#16] a whole if removed as the callback’s last statement is taken (its `}` is not the callback’s)', () => {
+  const setup = 'const result = await h.op();';
+  const ok = 'expect(result.ok).toBe(true);';
+  const legacy = 'if (checkLegacy) {\n    expect(result.code).toBe(10003);\n  }';
+  expect(removalOnlyProblems(block([setup, ok, legacy]), block([setup, ok]))).toEqual([]);
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#17] a whole for…of removed as the last statement of a nested block is taken', () => {
+  const before = block([
+    'if (enabled) {\n    await h.prepare();\n    for (const row of rows) {\n      await h.check(row);\n    }\n  }',
+    assertion,
+  ]);
+  const after = block(['if (enabled) {\n    await h.prepare();\n  }', assertion]);
+  expect(removalOnlyProblems(before, after)).toEqual([]);
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#18] a statement moved out of the callback it stood in is refused at its depth, the wrapper call whole or not', () => {
+  const before = block([
+    'await h.withSession(async () => {\n    await h.prepare();\n  });',
+    assertion,
+  ]);
+  const problems = removalOnlyProblems(before, block(['await h.prepare();', assertion]));
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatch(
+    /no merge-base piece in its order[^\n]*: await h \. prepare \( \) ;$/u,
+  );
+});
+
+it('[AC-CT-06zzzzzzzt-UNIT#19] an if removed while its else is kept (the else would join the if before it) is refused', () => {
+  const first = 'if (p) {\n    a();\n  }';
+  const before = block([first, 'if (q) {\n    b();\n  } else {\n    c();\n  }', assertion]);
+  const after = block([`${first} else {\n    c();\n  }`, assertion]);
+  const problems = removalOnlyProblems(before, after);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatch(/the kept "else \{" after it[^\n]*: if \( q \) \{ b \( \) ; \}$/u);
 });

@@ -16,15 +16,20 @@
 // - The head's pieces, the added `void <identifier>;` statements left out (④: exactly those three
 //   tokens, in a statement list, the identifier one the merge-base block names; `void` of anything
 //   else stays and is compared), must be merge-base pieces, token for token, in their order (②).
-//   They are aligned greedily from the left, each with the first equal merge-base piece not yet
-//   passed; no other alignment is tried (a change only another alignment would explain is
-//   refused: wrong-refusal direction). A head piece with no such merge-base piece is named.
+//   They are aligned greedily from the left, each with the first merge-base piece not yet passed
+//   that is equal and starts at the same bracket depth (the brackets open around its first
+//   token, counted over all of that side's tokens; removing whole statements leaves a kept
+//   piece's depth as it was, so this is a necessary condition, no loosening); no other alignment
+//   is tried (a change only another alignment would explain is refused: wrong-refusal
+//   direction). A head piece with no such merge-base piece is named.
 // - Every run of merge-base pieces left unaligned must split into whole units (③): from the
 //   run's first piece on, pieces are taken until the brackets of all the unit's tokens balance
 //   (never closing a bracket the unit did not open: a `for (;;)` head cut by its `;` is not
 //   whole on its own) at a piece ending in `;` or `}`; a following piece of the run that cannot
 //   start a statement (`;`, `)`, `else`, `catch`, `finally`, the `while` of a `do {…}`, …) is
-//   taken too (the statement's closing piece). Each unit must start a statement: the innermost
+//   taken too (the statement's closing piece); such a closing piece the head keeps right after a
+//   unit refuses it, and so does a unit that ends at the `}` of a `do` body (its `while (…);`
+//   is not removed with it). Each unit must start a statement: the innermost
 //   bracket around it is none or a `{` whose one token before it is `)`, `=>`, try, else, do or
 //   finally (patch 2: a `{` after `(`, `,`, `:`, `=`, `[`, return, a type `): T`, or with no token
 //   before it opens no statement list, so nothing inside it is removed this way; the look-back
@@ -35,8 +40,7 @@
 //   unit starting with a label (`<identifier> :`), with case / default, or a `do` without its
 //   `{`, is refused; so is a unit holding a token return / throw / break / continue anywhere,
 //   inside a nested function or a template's `${…}` too, as a property name too (⑥, patch 1:
-//   wrong-refusal direction). The token after the run must be able to follow the token before it
-//   (the end, a `}`, or a statement start as above), else the removal joins two statements.
+//   wrong-refusal direction).
 // - The row of a block located row by row (⑤): compareModifiedBlocks appends to an `.each` /
 //   `.for` row's block `\n// .each row <k> of <n>: <the row's raw text>` and to a for…of row's
 //   `\n// for…of row <k> of <n>: <the row's raw text>`. That tail — from the first such line whose
@@ -49,7 +53,9 @@
 // that arranges (a setup, an await, a mock, a declaration shadowing an outer name) makes the
 // kept assertions run on another arrangement — D10-3874's reason holds for which statements
 // run, not for the values they see; `void <identifier>;` may throw (a name not declared at that
-// point) or run a getter of the global object.
+// point) or run a getter of the global object; after a merge-base statement written without its
+// `;` (prettier writes it here, D10-3939), removing the next statement can join that one to the
+// kept one after it — not checked.
 //
 // Node built-ins and test-blocks.ts only; a pure function.
 
@@ -133,6 +139,8 @@ type Side = {
   match: number[];
   /** Index of the innermost open bracket around token i (-1: none). */
   around: number[];
+  /** How many brackets are open around token i (a bracket and its match: the same). */
+  depth: number[];
   /** The pieces: [first, last] token indexes, cut after every `;`, `{` and `}`. */
   pieces: [number, number][];
 };
@@ -198,6 +206,7 @@ function readSide(source: string): Side | string {
   }
   const match = new Array<number>(tokens.length).fill(-1);
   const around = new Array<number>(tokens.length).fill(-1);
+  const depth = new Array<number>(tokens.length).fill(0);
   const stack: number[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i] as Token;
@@ -211,6 +220,7 @@ function readSide(source: string): Side | string {
       match[i] = open;
     }
     around[i] = stack[stack.length - 1] ?? -1;
+    depth[i] = stack.length;
     if (punct(t, '(', '[', '{')) stack.push(i);
   }
   if (stack.length > 0) return 'has brackets that do not balance (a bracket is never closed)';
@@ -223,7 +233,7 @@ function readSide(source: string): Side | string {
     }
   });
   if (from < tokens.length) pieces.push([from, tokens.length - 1]);
-  return { tokens, match, around, pieces };
+  return { tokens, match, around, depth, pieces };
 }
 
 /** The tokens first..last of a side joined by one space, on one line. */
@@ -270,7 +280,7 @@ function listProblem(side: Side, i: number): string | null {
 
 /**
  * Token i can start a statement right after token prev (-1: none): see the header. Used for the
- * first token of a removed unit, for what follows a removed run, and around an added void.
+ * first token of a removed unit, for the piece after one, and around an added void.
  */
 function startsAfter(side: Side, i: number, prev: number): boolean {
   const t = side.tokens[i];
@@ -299,7 +309,6 @@ function holdsJump(tokens: readonly Token[]): boolean {
 function runProblems(side: Side, s: number, e: number): string[] {
   const { tokens, pieces } = side;
   const problems: string[] = [];
-  const first = (pieces[s] as [number, number])[0];
   let u = s;
   while (u <= e) {
     const start = (pieces[u] as [number, number])[0];
@@ -354,6 +363,21 @@ function runProblems(side: Side, s: number, e: number): string[] {
     if (head?.kind === 'id' && head.text === 'do' && !punct(tokens[start + 1], '{')) {
       why.push('a do statement is removed whole only with its body in braces');
     }
+    // Its closing pieces go with it: a unit ending at the `}` of a do body leaves its
+    // `while (…);` behind; a kept piece after the unit that cannot start a statement there
+    // (else, catch, finally, a lone `;`, …) closes the removed statement.
+    const kept = tokens[last + 1];
+    if (punct(tokens[last], '}') && tokens[(side.match[last] ?? -1) - 1]?.text === 'do') {
+      why.push('its do body is removed without the while (…); that closes the do statement');
+    } else if (kept !== undefined && !punct(kept, '}') && !startsAfter(side, last + 1, last)) {
+      const tail = pieces.find(([from, to]) => from <= last + 1 && last + 1 <= to) ?? [
+        last + 1,
+        last + 1,
+      ];
+      why.push(
+        `the kept "${textOf(side, tail[0], tail[1])}" after it cannot start a statement there, so it closes the removed statement (a statement is removed with its closing pieces)`,
+      );
+    }
     if (holdsJump(tokens.slice(start, last + 1))) {
       why.push(
         'it holds return / throw / break / continue (removing it changes which kept statements run)',
@@ -363,13 +387,6 @@ function runProblems(side: Side, s: number, e: number): string[] {
       problems.push(`a removed merge-base statement is refused (${why.join('; ')}): ${text}`);
     }
     u = end + 1;
-  }
-  const after = (pieces[e] as [number, number])[1] + 1;
-  if (after < tokens.length && !punct(tokens[after], '}') && !startsAfter(side, after, first - 1)) {
-    const next = pieces.find(([from, to]) => from <= after && after <= to) ?? [after, after];
-    problems.push(
-      `once the removed merge-base statements are gone, the kept "${textOf(side, next[0], next[1])}" follows "${oneLine(tokens[first - 1]?.text ?? '')}" and would continue its statement: ${textOf(side, first, after - 1)}`,
-    );
   }
   return problems;
 }
@@ -463,8 +480,19 @@ export function removalOnlyProblems(before: string, after: string): string[] {
   let next = 0;
   for (const piece of a.pieces) {
     if (addedVoid(a, piece, names)) continue;
+    // The first merge-base piece not yet passed that is the same token for token and stands at
+    // the same bracket depth (whole statements removed leave every kept piece's depth as it was).
+    const depth = a.depth[piece[0]];
     let j = next;
-    while (j < b.pieces.length && !samePiece(b, b.pieces[j] as [number, number], a, piece)) j += 1;
+    while (
+      j < b.pieces.length &&
+      !(
+        samePiece(b, b.pieces[j] as [number, number], a, piece) &&
+        b.depth[(b.pieces[j] as [number, number])[0]] === depth
+      )
+    ) {
+      j += 1;
+    }
     if (j === b.pieces.length) {
       problems.push(
         `a head piece is no merge-base piece in its order (only whole statements may be removed; the one addition allowed is \`void <identifier>;\`): ${textOf(a, piece[0], piece[1])}`,
