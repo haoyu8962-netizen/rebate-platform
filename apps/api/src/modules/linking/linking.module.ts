@@ -494,14 +494,14 @@ export function authAppsFor(
 ): UnionAuthApps {
   const live = appConfig.appEnv === 'staging' || appConfig.appEnv === 'prod';
   if (!live) return authApps ?? createDemoUnionAuthApps();
-  if (!taobaoFilingReady(appConfig, ports)) {
+  if (!taobaoFilingReady(appConfig, ports, undefined, ISSUANCE)) {
     const resolve: UnionAuthApps['resolve'] = () =>
       Promise.reject(new Error('linking: the real taobao filing adapter is not ready'));
     return { taobaoUserOAuth: { appKey: null, redirectUri: null }, resolve };
   }
   // B1-04zzzzn r4 (D10-2872): every live issuance also asks the readiness for the account it uses.
   const taobaoFilingReadyFor = (accountId: string | null): boolean =>
-    accountId !== null && taobaoFilingReady(appConfig, ports, accountId);
+    accountId !== null && taobaoFilingReady(appConfig, ports, accountId, ISSUANCE);
   const base = authAppsWithOAuth(authApps, appConfig);
   return {
     ...(base.taobaoUserOAuth === undefined ? {} : { taobaoUserOAuth: base.taobaoUserOAuth }),
@@ -552,6 +552,7 @@ function authAppsWithOAuth(
     appConfig.appEnv,
     filingSettings(appConfig),
     'web_code',
+    ISSUANCE,
   )
     ? (appConfig.taobaoUserOAuthRedirectUri ?? null)
     : null;
@@ -581,6 +582,7 @@ function taobaoFilingReady(
   appConfig: AppConfig,
   ports: Pick<LinkOpenPorts, 'union'> | undefined,
   unionAccountId?: string,
+  options?: Parameters<typeof taobaoFilingConfigured>[3],
 ): boolean {
   if (unionAccountId !== undefined && unionAccountId !== appConfig.taobaoInviterAccountId) {
     return false;
@@ -589,9 +591,16 @@ function taobaoFilingReady(
     taobaoLiveFilingReady(
       appConfig.appEnv,
       ports === undefined ? undefined : () => ports.union.adapter('taobao'),
-    ) && taobaoFilingConfigured(appConfig.appEnv, filingSettings(appConfig))
+    ) && taobaoFilingConfigured(appConfig.appEnv, filingSettings(appConfig), undefined, options)
   );
 }
+
+/**
+ * B1-04zzzzs (D10-3961 ①–②): issuance judges a set app key as configured, so one that cannot be
+ * recorded (e.g. all whitespace) reaches the resolver and degrades with its one alert instead of
+ * a silent auth_unavailable; the submission (the exchanger's `ready`) keeps the strict reading.
+ */
+const ISSUANCE = { appKeySet: true } as const;
 
 /** The server settings of the real Taobao filing (taobaoFilingConfigured's input). */
 function filingSettings(appConfig: AppConfig): TaobaoFilingSettings {

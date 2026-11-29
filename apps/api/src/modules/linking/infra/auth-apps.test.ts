@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   SDK_APP_KEY_UNAVAILABLE,
   SdkAppUnavailableError,
+  TAOBAO_APP_UNAVAILABLE,
+  TaobaoAppUnavailableError,
   taobaoIssuedMethods,
 } from '../application/union-auth-state.ts';
 import {
@@ -199,6 +201,26 @@ describe('taobaoFilingConfigured', () => {
     }
   });
 
+  it('[AC-B1-04zzzzs-UNIT#3] 签发口径（appKeySet）：appKey 设了即算有，是否可记录交解析器；空值仍不就绪，提交口径不变', () => {
+    for (const env of ['staging', 'prod'] as const) {
+      for (const appKey of ['  ', ' \t ', 'synthetic-app-key ']) {
+        const settings = { ...complete, appKey };
+        expect(taobaoFilingConfigured(env, settings, 'web_code', { appKeySet: true })).toBe(true);
+        expect(taobaoFilingConfigured(env, settings, undefined, { appKeySet: true })).toBe(true);
+      }
+      for (const appKey of [undefined, null, '']) {
+        const settings = { ...complete, appKey };
+        expect(taobaoFilingConfigured(env, settings, undefined, { appKeySet: true })).toBe(false);
+      }
+      expect(taobaoFilingConfigured(env, { ...complete, appKey: '  ' })).toBe(false);
+      expect(
+        taobaoFilingConfigured(env, { ...complete, inviterCode: '  ' }, undefined, {
+          appKeySet: true,
+        }),
+      ).toBe(false);
+    }
+  });
+
   it('[AC-B1-04zzzzn#11] local / test 不判配置', () => {
     const empty = {
       appKey: null,
@@ -279,28 +301,27 @@ describe('真实解析器的 sdk_token 应用不可用（B1-04zzzzr r3）', () =
     expect(prod).not.toBeInstanceOf(SdkAppUnavailableError);
   });
 
-  it('[AC-B1-04zzzzr-UNIT#15] 共用 appKey 尾带空格：两种顺序都恰好一条降级告警，web_code 照旧抛普通错误', async () => {
+  // B1-04zzzzs (D10-3961 / D10-3962): a shared unrecordable app key no longer fails the request —
+  // web_code degrades like sdk_token, and the issuance's one alert is taobao_app_unavailable.
+  it('[AC-B1-04zzzzr-UNIT#15] 共用 appKey 尾带空格：两种顺序都去掉两种方式、不抛，恰好一条 taobao_app_unavailable 告警', async () => {
     const apps = createTaobaoUnionAuthApps({ appKey: '123456 ', redirectUri: APP.redirectUri });
     for (const order of [
       ['sdk_token', 'web_code'],
       ['web_code', 'sdk_token'],
     ] as const) {
       const error = vi.fn();
-      const rejection = await taobaoIssuedMethods(
-        apps,
-        'staging',
-        { appId: 'synthetic_app', client: 'android', traceId: 'unit-trace', logger: { error } },
-        order,
-      ).then(
-        () => null,
-        (failure: unknown) => failure,
-      );
-      expect(rejection).toBeInstanceOf(Error);
-      expect(rejection).not.toBeInstanceOf(SdkAppUnavailableError);
+      await expect(
+        taobaoIssuedMethods(
+          apps,
+          'staging',
+          { appId: 'synthetic_app', client: 'android', traceId: 'unit-trace', logger: { error } },
+          order,
+        ),
+      ).resolves.toEqual({ methods: [], refs: {}, sdkAppKey: null });
       expect(error).toHaveBeenCalledExactlyOnceWith(
         {
-          event: SDK_APP_KEY_UNAVAILABLE,
-          alert: SDK_APP_KEY_UNAVAILABLE,
+          event: TAOBAO_APP_UNAVAILABLE,
+          alert: TAOBAO_APP_UNAVAILABLE,
           app_id: 'synthetic_app',
           trace_id: 'unit-trace',
           client: 'android',
@@ -308,6 +329,57 @@ describe('真实解析器的 sdk_token 应用不可用（B1-04zzzzr r3）', () =
         expect.any(String),
       );
       expect(JSON.stringify(error.mock.calls)).not.toContain('123456');
+    }
+  });
+
+  it('[AC-B1-04zzzzs-UNIT#1] web_code 的 appKey 无法记录（首尾空白、只有空白）以 TaobaoAppUnavailableError 拒绝且不含 appKey；未配置、prod 演示仍是普通错误', async () => {
+    for (const appKey of ['123456 ', ' 123456', ' \t ']) {
+      const apps = createTaobaoUnionAuthApps({ appKey, redirectUri: APP.redirectUri });
+      const rejection = await apps.resolve('synthetic_app', 'staging', 'ios', 'web_code').then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(rejection).toBeInstanceOf(TaobaoAppUnavailableError);
+      expect(rejection).not.toBeInstanceOf(SdkAppUnavailableError);
+      expect((rejection as Error).message).not.toContain('123456');
+    }
+    for (const oauth of [
+      { appKey: null, redirectUri: APP.redirectUri },
+      { appKey: APP.appKey, redirectUri: null },
+      { appKey: '', redirectUri: '' },
+    ]) {
+      const rejection = await createTaobaoUnionAuthApps(oauth)
+        .resolve('synthetic_app', 'staging', 'ios', 'web_code')
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(rejection).toBeInstanceOf(Error);
+      expect(rejection).not.toBeInstanceOf(TaobaoAppUnavailableError);
+    }
+    const prod = await createDemoUnionAuthApps()
+      .resolve('synthetic_app', 'prod', 'ios', 'web_code')
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(prod).not.toBeInstanceOf(TaobaoAppUnavailableError);
+  });
+
+  it('[AC-B1-04zzzzs-UNIT#2] 只配 sdk_token、appKey 无法记录：不签、恰好一条 sdk_app_key_unavailable', async () => {
+    for (const appKey of ['123456 ', ' \t ']) {
+      const apps = createTaobaoUnionAuthApps({ appKey, redirectUri: APP.redirectUri });
+      const error = vi.fn();
+      await expect(
+        taobaoIssuedMethods(
+          apps,
+          'staging',
+          { appId: 'synthetic_app', client: 'ios', traceId: 'unit-trace', logger: { error } },
+          ['sdk_token'],
+        ),
+      ).resolves.toEqual({ methods: [], refs: {}, sdkAppKey: null });
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0]![0]).toMatchObject({ event: SDK_APP_KEY_UNAVAILABLE });
     }
   });
 });
