@@ -39,13 +39,16 @@ const NET_FEN = 800n;
 // 800 分先预留 1500 基点，剩 680 分。本人比例 5000 基点，应得 340 分。
 const ORDINARY_SHARE_FEN = 340n;
 
-async function importBlacklistedOrder(f: RestoreFixture) {
+type PidScene = 'share' | 'taolijin';
+type RegistrationChange = { pid_scene: PidScene } | { pid: string };
+
+async function importBlacklistedOrder(f: RestoreFixture, initialScene: PidScene = 'taolijin') {
   const { db, appId, clock } = f;
   const union = await account(db, { app_id: appId, platform: 'taobao', status: 'active' });
   const registration = await pid(db, union, {
     pid: FULL_PID,
     site_id: SITE,
-    pid_scene: 'taolijin',
+    pid_scene: initialScene,
   });
   const userId = await memberOf(f);
   await db
@@ -145,7 +148,7 @@ async function importBlacklistedOrder(f: RestoreFixture) {
   const orderId = result.order_id!;
   expect(await orderRow(f, orderId)).toMatchObject({
     pid: FULL_PID,
-    attr_pid_scene: 'taolijin',
+    attr_pid_scene: initialScene,
     user_id: userId,
     platform_status: 'PAID',
     rebate_status: 'VOID',
@@ -178,9 +181,9 @@ async function importBlacklistedOrder(f: RestoreFixture) {
   return { target, registration };
 }
 
-async function prepareOrders(change: { pid_scene: 'share' } | { pid: string }) {
+async function prepareBlacklistedOrder(change: RegistrationChange, initialScene: PidScene) {
   const f = bareFixture(s);
-  const { target, registration } = await importBlacklistedOrder(f);
+  const { target, registration } = await importBlacklistedOrder(f, initialScene);
   // 在同一登记行模拟运营已提交的变更。
   await f.db
     .updateTable('union_pids')
@@ -198,6 +201,11 @@ async function prepareOrders(change: { pid_scene: 'share' } | { pid: string }) {
       reserves: [{ platform: 'taobao', reserve_bp: 1500 }],
     }),
   );
+  return { f, target };
+}
+
+async function prepareOrders(change: RegistrationChange, initialScene: PidScene = 'taolijin') {
+  const { f, target } = await prepareBlacklistedOrder(change, initialScene);
   const legacy = await seedVoid(f, { platform: 'taobao', pid: FULL_PID, est: NET_FEN });
   expect(await orderRow(f, legacy.orderId)).toMatchObject({
     attr_pid_scene: null,
@@ -289,6 +297,37 @@ it(
         commission_version: 0,
       });
       expect(await splitsOf(f, legacy.orderId)).toEqual([]);
+    });
+  },
+  TIMEOUT,
+);
+
+it(
+  '[AC-B1-08zzj#4] 申诉与平台恢复 R12：登记场景改为淘礼金后，入库时命中分享场景的订单仍按普通单分佣',
+  async (): Promise<void> => {
+    const change = { pid_scene: 'taolijin' } as const;
+    const appeal = await prepareBlacklistedOrder(change, 'share');
+    const platform = await prepareBlacklistedOrder(change, 'share');
+    const appealDiff = await seedAppealDiff(appeal.f, appeal.target);
+    const platformDiff = await seedPlatformDiff(platform.f, platform.target);
+
+    await withRestoreAdmin(appeal.f, async (h): Promise<void> => {
+      await expectRestoredSnapshot(
+        appeal.f,
+        appeal.target,
+        await h.restore(appealDiff.id),
+        null,
+        ORDINARY_SHARE_FEN,
+      );
+    });
+    await withRestoreAdmin(platform.f, async (h): Promise<void> => {
+      await expectRestoredSnapshot(
+        platform.f,
+        platform.target,
+        await h.restore(platformDiff.id),
+        null,
+        ORDINARY_SHARE_FEN,
+      );
     });
   },
   TIMEOUT,
