@@ -86,6 +86,24 @@ it('[AC-CT-18e-TYPE#1] Schema 与类型逐项比对并检查必填字段', () =>
       const label = `Schema 与类型一致：${JSON.stringify(value)}`;
       cases.push(resultCase(label, value, validate(value)));
     }
+
+    const item = { index: 0, status };
+    const validItems =
+      status === 'failed' ? [item, { ...item, reason: 'timeout' } as const] : [item];
+    for (const validItem of validItems) {
+      const result = summary([validItem]);
+      const sample = `${status} 项${'reason' in validItem ? '带' : '省略'} reason`;
+      const invalidItems = [
+        ['缺 index', without(validItem, 'index')],
+        ['缺 status', without(validItem, 'status')],
+        ['index 为字符串', { ...validItem, index: '0' }],
+        ['多出 url', { ...validItem, url: 'image.png' }],
+      ] as const;
+      for (const [label, invalidItem] of invalidItems) {
+        const value = { ...result, items: [invalidItem] };
+        cases.push(resultCase(`${sample}，${label}`, value, validate(value)));
+      }
+    }
   }
 
   const item = saved(0);
@@ -129,6 +147,8 @@ it('[AC-CT-18e-TYPE#2] 先存为变量再赋值时，只有 failed 项可带 rea
     setup.push(
       `const ${status}WithoutReason = ${JSON.stringify(item)} as const;`,
       `const ${status}WithReason = ${JSON.stringify(withReason)} as const;`,
+      `const ${status}WithoutIndex = ${JSON.stringify(without(item, 'index'))} as const;`,
+      `const ${status}WithStringIndex = ${JSON.stringify({ ...item, index: '0' })} as const;`,
     );
     cases.push(
       {
@@ -140,6 +160,16 @@ it('[AC-CT-18e-TYPE#2] 先存为变量再赋值时，只有 failed 项可带 rea
         label: `${status} 变量带 reason`,
         statement: `const ${status}WithReasonResult: Item = ${status}WithReason;`,
         accepts: status === 'failed',
+      },
+      {
+        label: `${status} 变量缺 index`,
+        statement: `const ${status}WithoutIndexResult: Item = ${status}WithoutIndex;`,
+        accepts: false,
+      },
+      {
+        label: `${status} 变量的 index 为字符串`,
+        statement: `const ${status}WithStringIndexResult: Item = ${status}WithStringIndex;`,
+        accepts: false,
       },
     );
   }
@@ -184,9 +214,29 @@ it('[AC-CT-18e-TYPE#3] 直接读取 reason 并按 status 缩窄', () => {
       },
     );
   }
+  for (const status of STATUSES) {
+    cases.push(
+      {
+        label: `${status} 项的 index 可以读作 number`,
+        statement: `if (item.status === '${status}') { const index: number = item.index; }`,
+        accepts: true,
+      },
+      {
+        label: `${status} 项的 index 类型容纳 number`,
+        statement: `if (item.status === '${status}') { const index: typeof item.index = sampleIndex; }`,
+        accepts: true,
+      },
+      {
+        label: `${status} 项的 index 类型不容纳 undefined`,
+        statement: `if (item.status === '${status}') { const index: typeof item.index = undefined; }`,
+        accepts: false,
+      },
+    );
+  }
   checkTypes(cases, [
     'declare const item: Item;',
     `type ExpectedReason = ${REASONS.map((reason) => JSON.stringify(reason)).join(' | ')} | undefined;`,
     'declare const expectedReason: ExpectedReason;',
+    'declare const sampleIndex: number;',
   ]);
 });
