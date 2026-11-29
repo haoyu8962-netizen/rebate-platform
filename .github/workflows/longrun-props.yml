@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           # One line per path: "<path> <tree hash | missing>"; the combined hash names the tree.
           trees_of() {
-            for p in packages/money packages/domain packages/testing test/properties test/spec; do
+            for p in packages apps/api/src test specs pnpm-lock.yaml; do
               printf '%s %s\n' "$p" "$(git rev-parse --verify --quiet "$1:$p" || echo missing)"
             done
           }
