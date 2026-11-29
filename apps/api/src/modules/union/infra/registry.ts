@@ -148,6 +148,8 @@ export interface JdLiveOptions {
   readonly productKeyMode?: { read(appId: string): Promise<JdProductKeyMode> };
   /** D10-500 ①: handed to the adapter as is; without it convert is `adapter_unimplemented`. */
   readonly siteId?: string | null;
+  /** B2-19a (BR-FUND-02): handed to the adapter as is; without it no jd order counts as settled. */
+  readonly settleByPayMonth?: { read(appId: string): Promise<boolean> };
 }
 
 export interface UnionRegistryOptions extends DemoUnionRegistryOptions {
@@ -299,6 +301,10 @@ export function createUnionRegistry(options?: UnionRegistryOptions): UnionRegist
           ...(live.productKeyMode === undefined ? {} : { productKeyMode: live.productKeyMode }),
           // B1-04zd (D10-500 ①): as is; without it the adapter refuses convert.
           ...(live.siteId === undefined ? {} : { siteId: live.siteId }),
+          // B2-19a: the settled switch as is.
+          ...(live.settleByPayMonth === undefined
+            ? {}
+            : { settleByPayMonth: live.settleByPayMonth }),
         });
       }
     }

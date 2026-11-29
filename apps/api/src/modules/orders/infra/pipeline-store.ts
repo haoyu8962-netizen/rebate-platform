@@ -239,6 +239,41 @@ export type PendingReason =
   | 'AMOUNT_PARSE_FAILED'
   | 'ORDER_ROW_INVALID';
 
+/**
+ * B2-19a：该子订单在这页归档之后还有被拒收的报文：open 的 ORDER_ROW_INVALID（好行一到就解决，open 即说明更晚的行坏了），
+ * 或 raw_payload_id 比这页更新的 open ILLEGAL_TRANSITION。
+ */
+export async function hasNewerRefused(
+  trx: Trx,
+  input: {
+    readonly app_id: string;
+    readonly platform: string;
+    readonly sub_order_id: string;
+    readonly raw_payload_id: bigint;
+  },
+): Promise<boolean> {
+  const row = await trx
+    .withSchema('app')
+    .selectFrom('order_sync_pending')
+    .select('id')
+    .where('app_id', '=', input.app_id)
+    .where('platform', '=', input.platform)
+    .where('sub_order_id', '=', input.sub_order_id)
+    .where('status', '=', 'open')
+    .where((eb) =>
+      eb.or([
+        eb('reason', '=', 'ORDER_ROW_INVALID'),
+        eb.and([
+          eb('reason', '=', 'ILLEGAL_TRANSITION'),
+          eb('raw_payload_id', '>', input.raw_payload_id),
+        ]),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 export interface PendingInput {
   readonly app_id: string;
   readonly platform: string;

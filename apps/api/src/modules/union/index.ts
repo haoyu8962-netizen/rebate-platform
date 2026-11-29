@@ -146,6 +146,8 @@ export type {
   UnionSyncAccessOptions,
   UnionSyncAccount,
 } from './application/order-sync-ports.ts';
+// B2-19a (BR-FUND-02): the per-app jd settings over a configuration port, as the live adapter reads them.
+export { jdProductKeyMode, jdSettleByPayMonth } from './union.module.ts';
 // B2-19a (BR-FUND-02): one archived jd order remapped at the injected clock, for orders' daily run.
 export { createJdArchivedOrders } from './application/jd-archived-orders.ts';
 export type {

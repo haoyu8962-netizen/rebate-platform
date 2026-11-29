@@ -162,3 +162,44 @@ it('[AC-B1-04zb#88] 缺 itemId 时 item 模式给 null，不用 skuId 顶替', a
   const page = await single(orderRow({ itemId: '' }));
   expect(page.items[0]?.item_id).toBeNull();
 });
+
+// 错实现：每次 listOrders 都读开关（没有候选行的页也多读一个配置键），或每行读一次。
+it('[AC-B2-19a-UNIT#21] 已结算开关：页里有 17 且 payMonth 已过的行才读，一页一次', async () => {
+  const read = vi.fn(async () => true);
+  const list = async (rows: readonly unknown[]) => {
+    const adapter = new JdUnionAdapter({
+      clock: new FixedClock('2026-10-30T15:55:42.000Z'),
+      credentials: async () => ({ appKey: 'k', appSecret: 's' }),
+      transport: async () => ({
+        status: 200,
+        headers: {},
+        body: JSON.stringify({
+          [JD_ORDER_KEYS.envelope]: {
+            code: '0',
+            [JD_ORDER_KEYS.resultKey]: JSON.stringify({ code: 200, data: rows, hasMore: false }),
+          },
+        }),
+      }),
+      endpoint: {
+        platform: 'jd',
+        mode: 'live',
+        baseUrl: 'https://jd-gateway.invalid/routerjson',
+        quotaKey: 'jd-example',
+      },
+      settleByPayMonth: { read },
+    });
+    return (await adapter.listOrders(win, {}, ctx)).items;
+  };
+  const past = orderRow({ validCode: 17, actualFee: 7.89, payMonth: 20261029 });
+  await list([]);
+  await list([
+    orderRow({ payMonth: 20261029 }),
+    { ...past, payMonth: 20261030 },
+    { ...past, payMonth: 0 },
+    { ...past, payMonth: '00001029' },
+  ]);
+  expect(read).not.toHaveBeenCalled();
+  const items = await list([past, { ...past, id: '2' }]);
+  expect(items.map((order) => order.settle_commission_fen)).toEqual([789n, 789n]);
+  expect(read).toHaveBeenCalledExactlyOnceWith('app-synthetic');
+});

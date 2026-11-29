@@ -146,6 +146,11 @@ import type { RightsCommandPort } from './application/rights-ports.ts';
 import { handleRightsImport } from './jobs/rights-import.ts';
 import { handlePunishWindow, handleRightsWindow } from './jobs/rights-sync.ts';
 import { createPunishPendingRecorder } from './application/punish-pending.ts';
+import {
+  JD_SETTLE_REMAP_JOB,
+  createJdSettleRemapDispatch,
+  handleJdSettleRemap,
+} from './jobs/jd-settle-remap.ts';
 import { handleManualSyncJob, isManualSyncJob } from './jobs/manual-sync.ts';
 import { createOrderSyncRequestProgress } from './infra/order-sync-requests.ts';
 
@@ -262,9 +267,15 @@ export interface OrderSyncReadPorts {
    * B2-19a (BR-FUND-02): union's archived jd orders over content's configuration
    * (union.jd.settle_by_pay_month.enabled, unset = on; product_key.jd.mode), called once at assembly
    * and reading nothing until used. Given: the handler routes 'jd_settle_remap' to
-   * jobs/jd-settle-remap.ts and start() also arms its daily dispatch. Absent → neither.
+   * jobs/jd-settle-remap.ts and the jd increment loop also sends its daily job. Absent → neither.
    */
   readonly jdArchivedOrders?: (db: Kysely<DB>, clock: Clock) => JdArchivedOrders;
+  /**
+   * B2-19a (BR-FUND-02 细则第 4 点): union.jd.settle_by_pay_month.enabled of one App, unset = on. Called
+   * once at assembly and reading nothing until used; the update step asks it only before it would
+   * hold a settled jd order's 17 as a regression. Absent → on.
+   */
+  readonly settleByPayMonth?: (db: Kysely<DB>, clock: Clock) => (appId: string) => Promise<boolean>;
 }
 
 export interface OrderSyncRuntimeDeps {
@@ -397,6 +408,8 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
   const platformRestore = deps.ports.platformRestore?.(clock);
   // B1-18c: the subsidy_itemized reader (built here, read on use); the pipeline passes its trx.
   const readSubsidyItemized = deps.ports.subsidyItemized?.(db, clock);
+  // B2-19a: the jd settle switch of the update step (built here, read on use).
+  const settleByPayMonth = deps.ports.settleByPayMonth?.(db, clock);
   // B1-09n: one rebate object for both steps (built here, read on use).
   const rebate = deps.ports.rebate?.({ db, clock, logger, events }) ?? NO_REBATE_PORT;
   const updateStep = createOrderUpdateStep({
@@ -412,6 +425,7 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
     ...(snapshots === undefined ? {} : { snapshots }),
     ...(blacklist === undefined ? {} : { blacklist }),
     ...(platformRestore === undefined ? {} : { platformRestore }),
+    ...(settleByPayMonth === undefined ? {} : { settleByPayMonth }),
   });
   const pipeline = createOrderPipeline({
     db,
@@ -482,8 +496,23 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
     if (adapter === undefined) return true;
     return adapter.orderSources ?? typeof adapter.listOrders === 'function';
   };
+  // B2-19a: the daily remap of archived jd orders, only with union's archived orders injected; its
+  // dispatch rides on the jd increment loop (no timer of its own).
+  const archived = deps.ports.jdArchivedOrders?.(db, clock);
+  const remapHandler =
+    archived === undefined ? undefined : { db, clock, logger, pipeline, archived };
   const sync = createOrderSyncScheduler(
-    { clock, queue, cursors, access, logger, orderSources },
+    {
+      clock,
+      queue,
+      cursors,
+      access,
+      logger,
+      orderSources,
+      ...(archived === undefined
+        ? {}
+        : { afterRound: createJdSettleRemapDispatch({ clock, queue, access }) }),
+    },
     DEFAULT_INTERVAL,
   );
   const rescanHandler = {
@@ -537,13 +566,15 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
           logger,
         });
   const windowJob = (job: ReceivedJob): Promise<void> =>
-    rightsHandler !== undefined && job.name === RIGHTS_SYNC_JOB
-      ? handleRightsWindow(job, rightsHandler)
-      : rightsHandler !== undefined && job.name === PUNISH_SYNC_JOB
-        ? handlePunishWindow(job, rightsHandler)
-        : job.name === ORDER_RESCAN_JOB
-          ? handleOrderRescanWindow(job, rescanHandler)
-          : handleOrderSyncWindow(job, handler);
+    remapHandler !== undefined && job.name === JD_SETTLE_REMAP_JOB
+      ? handleJdSettleRemap(job, remapHandler)
+      : rightsHandler !== undefined && job.name === RIGHTS_SYNC_JOB
+        ? handleRightsWindow(job, rightsHandler)
+        : rightsHandler !== undefined && job.name === PUNISH_SYNC_JOB
+          ? handlePunishWindow(job, rightsHandler)
+          : job.name === ORDER_RESCAN_JOB
+            ? handleOrderRescanWindow(job, rescanHandler)
+            : handleOrderSyncWindow(job, handler);
   const rescanConfig = deps.ports.rescanConfig?.(db, clock);
   const rescan =
     rescanConfig === undefined

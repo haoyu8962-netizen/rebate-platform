@@ -4,7 +4,7 @@
 
 # 京东订单映射（B1-04zb）
 
-接口 `jd.union.open.order.row.query`，实现在 `apps/api/src/modules/union/infra/jd/orders.ts`。本文件记本单定下的映射；依据 D10-520、D10-522，结算与 `validCode` 的口径以 D10-529 为准（撤回 D10-520 ①）。
+接口 `jd.union.open.order.row.query`，实现在 `apps/api/src/modules/union/infra/jd/orders.ts`。本文件记本单定下的映射；依据 D10-520、D10-522，`validCode` 的口径以 D10-529 为准（撤回 D10-520 ①），已结算的判定与结算佣金以 BR-FUND-02 细则「京东、拼多多已结算时的结算佣金」为准（B2-19a）。
 
 ## 请求
 
@@ -28,10 +28,10 @@
 | `raw_status` | `validCode` | 原文字符串；不映射订单状态 |
 | `modified_at` | `modifyTime` | 必填 |
 | `received_at` | `finishTime` | 空串或缺键为 null |
-| `settled_at` | 无 | 恒为 null；`payMonth` 只是预估，不读 |
+| `settled_at` | `payMonth` | 判定已结算时为 `payMonth` 当日 00:00（+08:00），否则 null；见下节 |
 | `est_commission_fen` | `actualFee` / `estimateFee` | 见下节；保留原值，可为负 |
 | `commission_fen` | 同 `est_commission_fen` | 负值取 0 |
-| `settle_commission_fen` | 无 | 恒为 null，见下节 |
+| `settle_commission_fen` | `actualFee` | 判定已结算时取值，否则 null；见下节 |
 | `paid_fen` | `actualCosPrice` / `estimateCosPrice` | 见下节 |
 | `service_fee_fen` | 无 | 不给 |
 | `raw_payload_id` | 无 | 该页归档行 id，取传输回传的元数据，不读报文 |
@@ -42,13 +42,21 @@
 
 元转分用 `@couli/money` 的 `yuanStrToFen`，只认报文数字的原文（BR-CALC-26），两位小数以外数学 floor。要读的金额字段缺失或非数字时整页 `invalid_dto`，不按 0 处理；订单同步带 `CallCtx.rowErrors: 'collect'` 调用时，逐行映射错误不整页失败，该行进 `rejected`，由 orders 写待处理（`ORDER_ROW_INVALID`，BR-CALC-03、D10-570），`data`、`hasMore` 与商品键模式的错误仍然抛出。
 
-- **`settle_commission_fen`**：京东 Adapter 不写，任何 `validCode` 都是 null，不看 `actualFee`，也不看 `payMonth`。结算额只由联盟结算明细导入写 `order_settlements`（`source=STATEMENT`）。原因：BR-FUND-02 规定 Adapter 只在平台明确已结算时才写这一列，而京东官方的 `validCode` 没有已结算码，17 只是已完成，18 这个码不存在。
+- **已结算的判定**：京东官方的 `validCode` 没有已结算码（17 只是已完成，18 这个码不存在）。开关 `union.jd.settle_by_pay_month.enabled` 开、`validCode` 17、`payMonth`（yyyyMMdd，数字或字符串）是合法日期且早于注入 `Clock` 的 +08:00 当日 → 已结算。`payMonth` 为 0、空、缺失、不合法、等于或晚于当日都不算，该行照常映射。
+- **开关**：按 `ctx.appId` 读，不缓存；未配为开，只有 JSON `false` 才关；页里有 17 且 `payMonth` 已过的行才读；读失败整页失败，由订单同步重试。没有读口的适配器不判已结算。
+- **`settle_commission_fen`**：已结算时取 `actualFee`，与 17 的 `est_commission_fen` 同一取法（0 与负数照写）；`settled_at` 取 `payMonth` 当日 00:00（+08:00），不随同步时刻变。其余 null，`actualFee` 只作预估。
 - **`est_commission_fen`**：17 取 `actualFee`，其余取 `estimateFee`。未完成单的 `actualFee` 是 0.0，取它就把预估佣金冲成 0；17 下 `actualFee` 真为 0（如退款后）时才是 0n。
 - **`commission_fen`**：`max(0, est_commission_fen)`。
 - **`paid_fen`**：17 取 `actualCosPrice`，其余取 `estimateCosPrice`。两个原值都留在归档的原始报文里。
 - **18 不特殊**：与其他非 17 的码同样处理。
 - **只读用得上的字段**：17 不读 `estimateFee`、`estimateCosPrice`，其余状态不读 `actualFee`、`actualCosPrice`；没读的字段缺失、为负、非数字都不影响该行。
 - **负数（D10-522）**：`est_commission_fen` 保留原值，`'-3.20'` → -320，`'-3.205'` → -321。`commission_fen`、`paid_fen` 必填非负，取 0；原值留在归档报文。
+
+## 已结算的落库与日跑补拉（B2-19a）
+
+- `specs/order-status-map/jd.csv` 仍把 17 映射为 `PLATFORM_RECEIVED`；17 的 DTO 同时带 `settle_commission_fen` 与 `settled_at` 时，orders 按 `PLATFORM_SETTLED` 迁移：RECEIVED 走 P4，PAID 走 P5，首次入库走 P12，写 `order_settlements`（`source=API`）。内容不变不追加，变了 seq+1。
+- 已 SETTLED 的单再收到不带已结算信号的 17（`payMonth` 变回未来、0 或空）：P10，写待处理并告警，整条报文不落库。开关关着时不算倒退：状态保持 SETTLED，结算佣金不重算、不追加记录，其余列照写。
+- `payMonth` 过后京东通常不再更新订单：任务 `jd_settle_remap` 每个启用的京东账号每日一次，挑本 App 京东、RECEIVED、尚无结算记录的单，按 `raw_payload_id` 取归档页、按 `id` 找行，用此刻的时钟和该 App 的商品键模式重映射，已结算的走同一条流水线。归档不在、没有归档或页里没有该行只告警，不写结算；订单又有新报文的不处理。不发上游请求。
 
 ## 付款时点
 
@@ -60,7 +68,7 @@
 
 这是**下单时刻近似付款时刻**：文档列的 `orderPayTime` 实际不出现，只能用 `orderTime`。15 不读 `orderTime`。
 
-适配器只为金额与付款时点读 `validCode`，不判订单状态，不丢弃无效单，不按推广位过滤。
+适配器只为金额、已结算判定与付款时点读 `validCode`，不判订单状态，不丢弃无效单，不按推广位过滤。
 
 ## 时间
 

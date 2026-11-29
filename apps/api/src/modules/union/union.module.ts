@@ -162,7 +162,8 @@ export const UNION_ENDPOINTS_DIR = fileURLToPath(
  * staging with both JD_APP_KEY and JD_APP_SECRET_FILE reads the secret file once here and assembles
  * the real JdUnionAdapter over its own archived HTTPS transport (registry option `jdLive`); staging
  * with neither variable keeps jd unimplemented and logs nothing (D10-479). The adapter reads
- * product_key.jd.mode per call over the configuration port (BR-PROD-03).
+ * product_key.jd.mode per call over the configuration port (BR-PROD-03), and on a page with a
+ * finished row whose payMonth has passed union.jd.settle_by_pay_month.enabled (B2-19a, BR-FUND-02).
  * TODO(规划/11 §4.5): 配额桶容量与 Redis 令牌桶 — blocked on CAP-TB-12、CAP-JD-12、CAP-PDD-12 配额口径
  */
 /** BR-PRICE-01 / BR-PRICE-02 alarms as flat pino fields: the code, and for an unknown name only
@@ -494,7 +495,7 @@ const JD_PRODUCT_KEY_MODE_READ_FAILED = 'JD_PRODUCT_KEY_MODE_READ_FAILED';
  */
 export function jdProductKeyMode(
   source: PriceConfigSource | undefined,
-  logger: Pick<RootLogger, 'warn'>,
+  logger?: Pick<RootLogger, 'warn'>,
 ): { read(appId: string): Promise<JdProductKeyMode> } {
   return {
     async read(appId) {
@@ -504,7 +505,7 @@ export function jdProductKeyMode(
       try {
         answer = await reader.configValue(appId, JD_PRODUCT_KEY_MODE_KEY);
       } catch {
-        logger.warn(
+        logger?.warn(
           { event: JD_PRODUCT_KEY_MODE_READ_FAILED, key: JD_PRODUCT_KEY_MODE_KEY },
           'jd product key mode cannot be read',
         );
@@ -521,6 +522,44 @@ export function jdProductKeyMode(
       }
       const value: unknown = (answer as { readonly value: unknown }).value;
       return value === null || value === undefined ? 'item' : checkJdProductKeyMode(value);
+    },
+  };
+}
+
+/** B2-19a (BR-FUND-02 细则第 4 点): the per-app switch of jd settlement by payMonth. */
+const JD_SETTLE_BY_PAY_MONTH_KEY = 'union.jd.settle_by_pay_month.enabled';
+/** The fixed warn event of a failed read of that key; the fields are this and the key. */
+const JD_SETTLE_BY_PAY_MONTH_READ_FAILED = 'JD_SETTLE_BY_PAY_MONTH_READ_FAILED';
+
+/**
+ * B2-19a: the switch, read per call. On by default: no configuration source, an unset key and any
+ * value but JSON false are on. A read that fails counts as neither: like the product key mode it
+ * fails as a transport failure (the order sync retries), and neither the error nor the log carries
+ * anything of what was read.
+ */
+export function jdSettleByPayMonth(
+  source: PriceConfigSource | undefined,
+  logger?: Pick<RootLogger, 'warn'>,
+): { read(appId: string): Promise<boolean> } {
+  return {
+    async read(appId) {
+      const reader = source?.reader;
+      if (reader === undefined) return true;
+      let answer: unknown;
+      try {
+        answer = await reader.configValue(appId, JD_SETTLE_BY_PAY_MONTH_KEY);
+      } catch {
+        logger?.warn(
+          { event: JD_SETTLE_BY_PAY_MONTH_READ_FAILED, key: JD_SETTLE_BY_PAY_MONTH_KEY },
+          'jd settle switch cannot be read',
+        );
+        throw new UnionError(
+          'upstream_unavailable',
+          'jd orders: settle switch cannot be read',
+          'jd',
+        );
+      }
+      return (answer as { readonly value?: unknown } | null | undefined)?.value !== false;
     },
   };
 }
@@ -763,6 +802,8 @@ async function startUnionRegistry(
       transport: archivedTransport(createUnionHttpTransport(), source, clock, logger),
       warn: (warning: JdWarning) => logJdWarning(logger, warning),
       productKeyMode: jdProductKeyMode(priceConfig, logger),
+      // B2-19a (BR-FUND-02): on unless the app's switch is JSON false.
+      settleByPayMonth: jdSettleByPayMonth(priceConfig, logger),
       // B1-04zd (D10-500 ①): JD_SITE_ID is optional; without it the entry starts and convert is
       // refused `adapter_unimplemented`.
       ...(config.jdSiteId == null ? {} : { siteId: config.jdSiteId }),

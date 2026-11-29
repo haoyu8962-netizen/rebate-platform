@@ -64,6 +64,7 @@ import {
   jdOrderRows,
   jdOrderWindow,
   jdRowIdentity,
+  jdSettledAt,
   mapJdOrder,
   parseJdOrderCursor,
   type JdProductKeyMode,
@@ -169,6 +170,7 @@ export class JdUnionAdapter implements UnionAdapter {
   readonly #warn: ((event: JdWarning) => void) | undefined;
   readonly #productKeyMode: JdAdapterOptions['productKeyMode'];
   readonly #siteId: string | null | undefined;
+  readonly #settleByPayMonth: JdAdapterOptions['settleByPayMonth'];
 
   constructor(options: JdAdapterOptions) {
     if (options.endpoint.platform !== 'jd') {
@@ -181,6 +183,7 @@ export class JdUnionAdapter implements UnionAdapter {
     this.#warn = options.warn;
     this.#productKeyMode = options.productKeyMode;
     this.#siteId = options.siteId;
+    this.#settleByPayMonth = options.settleByPayMonth;
   }
 
   /** Internal request foundation; returns the inner object of the registered result key. */
@@ -286,6 +289,13 @@ export class JdUnionAdapter implements UnionAdapter {
   async #keyMode(ctx: CallCtx): Promise<JdProductKeyMode> {
     const modes = this.#productKeyMode;
     return checkJdProductKeyMode(modes === undefined ? 'item' : await modes.read(ctx?.appId));
+  }
+
+  /** 没有读口恒 false；有候选行才读，按 ctx.appId、不缓存。 */
+  async #settlesByPayMonth(rows: readonly unknown[], now: Date, ctx: CallCtx): Promise<boolean> {
+    const reader = this.#settleByPayMonth;
+    if (reader === undefined || !rows.some((row) => jdSettledAt(row, now) !== null)) return false;
+    return (await reader.read(ctx?.appId)) === true;
   }
 
   /** goods.query 的一次请求：带取消信号与归档上下文（kind=query）。 */
@@ -423,6 +433,7 @@ export class JdUnionAdapter implements UnionAdapter {
    * 游标与商品键模式都在取凭据、发请求之前校验；商品键模式每次调用读一次，不缓存。
    * 不带推广位参数（positionId 不是过滤参数），不按推广位或 validCode 过滤。
    * B1-04zv：ctx.rowErrors 为 collect 时，mapper 拒绝的行进 rejected，其余行与游标照常。
+   * B2-19a（BR-FUND-02）：页里有 17 且 payMonth 已过的行才读一次已结算开关；读失败整页失败，不当作开或关。
    */
   async listOrders(win: TimeWindow, opt: OrderQueryOpt, ctx: CallCtx): Promise<OrderPage> {
     if ((opt?.queryMode ?? 'increment') !== 'increment') {
@@ -443,7 +454,9 @@ export class JdUnionAdapter implements UnionAdapter {
       ctx,
     );
     const { rows, hasMore } = jdOrderRows(inner);
-    const page = { rawPayloadId, like: this.#clock.now(), productKeyMode };
+    const now = this.#clock.now();
+    const settleByPayMonth = await this.#settlesByPayMonth(rows, now, ctx);
+    const page = { rawPayloadId, like: now, productKeyMode, settleByPayMonth };
     const map = (row: unknown): UnionOrder => mapJdOrder(row, page);
     return {
       ...(ctx?.rowErrors === 'collect'

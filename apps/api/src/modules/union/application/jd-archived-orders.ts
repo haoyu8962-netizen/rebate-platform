@@ -3,9 +3,21 @@
 // 规则测试：test/spec/orders/jd-settle-pay-month/**。
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
+import { gunzipSync } from 'node:zlib';
 import type { Clock } from '../../platform/index.ts';
 import type { UnionOrder } from '../domain/types.ts';
-import type { JdProductKeyMode } from '../infra/jd/orders.ts';
+import {
+  JD_ORDER_INNER_CODES,
+  JD_ORDER_KEYS,
+  JD_ORDER_ROW_QUERY,
+  checkJdProductKeyMode,
+  jdOrderRows,
+  jdRowIdentity,
+  jdSettledAt,
+  mapJdOrder,
+  type JdProductKeyMode,
+} from '../infra/jd/orders.ts';
+import { unwrapJdResponse } from '../infra/jd/response.ts';
 
 export interface JdArchivedOrderRef {
   readonly appId: string;
@@ -36,7 +48,54 @@ export interface JdArchivedOrdersDeps {
   readonly settleByPayMonth?: { read(appId: string): Promise<boolean> };
 }
 
+const DECIMAL = /^[0-9]+$/;
+
+/**
+ * 归档页按适配器同一套解包与映射重做（数字无损）；找到行才读商品键模式，该行 17 且 payMonth 已过才读开关，
+ * 读失败照抛，不当作开或关。同一页同一子订单有多行时取最后一行（同步按页内顺序处理，最后一行留下）。
+ */
 export function createJdArchivedOrders(deps: JdArchivedOrdersDeps): JdArchivedOrders {
-  void deps;
-  throw new Error('NotImplemented: createJdArchivedOrders');
+  const { db, clock, productKeyMode, settleByPayMonth } = deps;
+  return {
+    async read(ref) {
+      if (!DECIMAL.test(ref.rawPayloadId)) return { kind: 'payload_missing' };
+      const stored = await db
+        .withSchema('app')
+        .selectFrom('union_raw_payloads')
+        .select('payload')
+        .where('id', '=', BigInt(ref.rawPayloadId))
+        .where('app_id', '=', ref.appId)
+        .where('platform', '=', 'jd')
+        .where('kind', '=', 'order')
+        .executeTakeFirst();
+      if (stored === undefined) return { kind: 'payload_missing' };
+      const inner = unwrapJdResponse(
+        JD_ORDER_ROW_QUERY,
+        JD_ORDER_KEYS,
+        { status: 200, headers: {}, body: gunzipSync(stored.payload).toString('utf8') },
+        undefined,
+        JD_ORDER_INNER_CODES,
+      );
+      const row = jdOrderRows(inner)
+        .rows.filter((input) => jdRowIdentity(input).sub_order_id === ref.subOrderId)
+        .at(-1);
+      if (row === undefined) return { kind: 'row_missing' };
+      const mode =
+        productKeyMode === undefined
+          ? 'item'
+          : checkJdProductKeyMode(await productKeyMode.read(ref.appId));
+      const now = clock.now();
+      const settles =
+        settleByPayMonth !== undefined &&
+        jdSettledAt(row, now) !== null &&
+        (await settleByPayMonth.read(ref.appId)) === true;
+      const order = mapJdOrder(row, {
+        rawPayloadId: ref.rawPayloadId,
+        like: now,
+        productKeyMode: mode,
+        settleByPayMonth: settles,
+      });
+      return { kind: 'order', order };
+    },
+  };
 }
