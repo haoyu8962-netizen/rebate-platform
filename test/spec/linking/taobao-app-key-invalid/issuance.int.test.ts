@@ -81,7 +81,7 @@ function stagingApps(account: string, appKey: string): AuthApps {
   const adapter = {
     endpointMode: 'live',
     bindPublisher: vi.fn<NonNullable<UnionAdapter['bindPublisher']>>(),
-  } as UnionAdapter;
+  } as unknown as UnionAdapter;
   return authAppsFor(undefined, appConfig as AppConfig, { union: { adapter: () => adapter } });
 }
 
@@ -91,7 +91,7 @@ function issuanceOptions(
   authApps: AuthApps,
   appEnv: AppEnv = 'staging',
 ) {
-  const error = vi.fn<(fields: Readonly<Record<string, unknown>>, message: string) => void>();
+  const error = vi.fn();
   const config = {
     configValue: async (appId: string, key: string) =>
       appId === f.appId && key === 'union.taobao.auth_methods.ios'
