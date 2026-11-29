@@ -23,10 +23,9 @@
   },
   "longrun": {
     "runs": 1000000,
-    "seed": 20261001,
     "passed": true,
     "mode": "ci",
-    "note": "no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check runs on the PR head",
+    "note": "Correction (D10-3956, D10-3924): this block was copied from an earlier task and written before CI ran on the head; the seed had no source and is removed. Source: the longrun-props check on PR #1064 head d7a9cd1d6392, https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/46233880511/job/141260450555 (run job https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/46233880511/job/141255519815: checked out d7a9cd1d6392, PROP_RUNS 1000000, 25 test files and 91 tests passed; no seed in the log)",
     "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
   },
   "red_tests": [
