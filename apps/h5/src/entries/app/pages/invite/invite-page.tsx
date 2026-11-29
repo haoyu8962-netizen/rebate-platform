@@ -2,7 +2,6 @@ import { call, has, type BridgeMethods } from '@couli/bridge-sdk';
 import { formatYuan } from '@couli/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import {
   AsyncImage,
   Button,
@@ -67,11 +66,14 @@ interface InviteConfig {
   links: InviteLinks;
 }
 
-/** 一次页内播报：seq 逐次递增，区分文案相同的前后两次。 */
+/** 一条页内提示：seq 逐条递增作渲染的 key，文案相同的两条也各占一个元素。 */
 interface Notice {
   seq: number;
   text: string;
 }
+
+/** 页内提示最多同时保留的条数，超出丢最旧的。 */
+const MAX_NOTICES = 3;
 
 const NO_CONFIG: InviteConfig = { reward: null, links: NO_LINKS };
 
@@ -115,15 +117,17 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
     ...NO_AUTO_FETCH,
   });
   const config = useQuery({ queryKey: CONFIG_KEY, queryFn: loadConfig, ...NO_AUTO_FETCH });
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notices, setNotices] = useState<readonly Notice[]>([]);
 
-  // 页内播报：序号递增，播报句按序号重新挂载，文案相同也是新的一次；逐次同步提交，
-  // 同一轮任务里连着来的两次不被合并成一次渲染。
+  // 页内播报：每次追加独立的一条，不替换前一条；更新只依赖上一状态，同一批到达的几次合并渲染也不丢条。
   function announce(text: string): void {
-    flushSync(() => setNotice((last) => ({ seq: (last?.seq ?? 0) + 1, text })));
+    setNotices((shown) => {
+      const seq = (shown.at(-1)?.seq ?? 0) + 1;
+      return [...shown, { seq, text }].slice(-MAX_NOTICES);
+    });
   }
 
-  /** 轻提示：有 ui.toast 走原生，没有或调用被拒时页内播报；只在异步应答里调用。 */
+  /** 轻提示：有 ui.toast 走原生，没有或调用被拒时页内播报。 */
   function notify(text: string): void {
     const toast = has('ui.toast');
     if (toast === null) {
@@ -204,10 +208,14 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
       <CountCard count={data.direct_count} />
       {reward === null ? null : <RewardCard reward={reward} link={links.rewardRules} />}
       <RulesCard rewardOn={reward !== null} link={links.rules} />
-      {notice === null ? null : (
-        <p key={notice.seq} role="status" className={`${CAPTION} text-center`}>
-          {notice.text}
-        </p>
+      {notices.length === 0 ? null : (
+        <div className="flex flex-col gap-couli-1">
+          {notices.map(({ seq, text }) => (
+            <p key={seq} role="status" className={`${CAPTION} text-center`}>
+              {text}
+            </p>
+          ))}
+        </div>
       )}
     </Page>
   );

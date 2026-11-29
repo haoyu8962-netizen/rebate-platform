@@ -273,7 +273,12 @@ it('[AC-F1-05d-UNIT#3] 经 CodeCard 单张保存成功恰好一条提示，张�
   expect(calls).toEqual([[t('share.saved', { n: '1' })]]);
 });
 
-/** 挂上整页（getMyInvite 应答固定），记下页内播报句（role="status"）每一次插入或改字后的文案。 */
+const STATUS = '[role="status"]';
+
+/**
+ * 挂上整页（getMyInvite 应答固定），记下页内提示（role="status"）每一次插入或改字后的文案：shown 按先后平铺，
+ * batches 按同一批 DOM 变化分组（连同容器一起插入的提示逐条计，同一个元素只计一次插入）。
+ */
 async function mountPage() {
   const api = createApiClient({
     baseUrl: 'https://api.example.invalid',
@@ -309,20 +314,43 @@ async function mountPage() {
   );
   const button = await screen.findByRole('button', { name: t('invite.share.save_poster') });
   const shown: (string | null)[] = [];
+  const batches: (string | null)[][] = [];
+  const counted = new Set<Element>();
   const observer = new MutationObserver((records) => {
+    const texts: (string | null)[] = [];
     for (const { type, target, addedNodes } of records) {
       if (type === 'characterData') {
-        if (target.parentElement?.closest('[role="status"]')) shown.push(target.textContent);
+        if (target.parentElement?.closest(STATUS)) texts.push(target.textContent);
         continue;
       }
       for (const node of addedNodes) {
-        const element = node instanceof Element ? node : node.parentElement;
-        if (element?.closest('[role="status"]')) shown.push(node.textContent);
+        if (!(node instanceof Element)) {
+          if (node.parentElement?.closest(STATUS)) texts.push(node.textContent);
+          continue;
+        }
+        const added = node.closest(STATUS) ? [node] : node.querySelectorAll(STATUS);
+        for (const element of added) {
+          if (counted.has(element)) continue;
+          counted.add(element);
+          texts.push(element.textContent);
+        }
       }
     }
+    if (texts.length === 0) return;
+    shown.push(...texts);
+    batches.push(texts);
   });
   observer.observe(document.body, { subtree: true, childList: true, characterData: true });
-  return { button, shown, stop: () => observer.disconnect() };
+  return { button, shown, batches, stop: () => observer.disconnect() };
+}
+
+/** 页面上此刻的全部页内提示，按文档顺序。 */
+function statuses(): HTMLElement[] {
+  return screen.queryAllByRole('status');
+}
+
+function statusTexts(): (string | null)[] {
+  return statuses().map((element) => element.textContent);
 }
 
 /** 让出几轮任务，使应答、提示与渲染都落定。 */
@@ -340,7 +368,7 @@ const repeatedReplies: [string, unknown, string][] = [
 ];
 
 it.each(repeatedReplies)(
-  '[AC-F1-05d-UNIT#4] 没有 ui.toast 时连续两次%s（文案相同），页内各出一次提示',
+  '[AC-F1-05d-UNIT#4] 没有 ui.toast 时连续两次%s（文案相同），页内各出一次提示，两条同时在页面上',
   async (_name, result, text) => {
     bridge.reply = () => Promise.resolve(result);
     const { button, shown, stop } = await mountPage();
@@ -350,7 +378,7 @@ it.each(repeatedReplies)(
         await waitFor(() => expect(shown).toEqual(expected));
         await settle();
         expect(shown).toEqual(expected);
-        expect(screen.getByRole('status').textContent).toBe(text);
+        expect(statusTexts()).toEqual(expected);
       }
       expect(bridge.calls).toHaveLength(2);
     } finally {
@@ -360,20 +388,22 @@ it.each(repeatedReplies)(
 );
 
 it.each(repeatedReplies)(
-  '[AC-F1-05d-UNIT#5] 没有 ui.toast 时两次%s的应答同一轮到达，页内仍各出一次提示',
+  '[AC-F1-05d-UNIT#5] 没有 ui.toast 时两次%s的应答（文案相同）同一批到达，页面上同时有两条提示',
   async (_name, result, text) => {
     const pending: ((value: unknown) => void)[] = [];
     bridge.reply = () => new Promise((resolve) => pending.push(resolve));
-    const { button, shown, stop } = await mountPage();
+    const { button, shown, batches, stop } = await mountPage();
     try {
       await userEvent.click(button);
       await userEvent.click(button);
       expect(pending).toHaveLength(2);
       expect(shown).toEqual([]);
       for (const resolve of pending) resolve(result);
+      await waitFor(() => expect(statusTexts()).toEqual([text, text]));
       await settle();
+      expect(statusTexts()).toEqual([text, text]);
       expect(shown).toEqual([text, text]);
-      expect(screen.getAllByRole('status')).toHaveLength(1);
+      expect(batches, '两条在同一批里出现').toHaveLength(1);
     } finally {
       stop();
     }
@@ -392,6 +422,7 @@ it.each(repeatedReplies)(
         await waitFor(() => expect(shown).toEqual(expected));
         await settle();
         expect(shown).toEqual(expected);
+        expect(statusTexts()).toEqual(expected);
       }
       expect(bridge.toasts).toEqual([{ text }, { text }]);
     } finally {
@@ -420,3 +451,100 @@ it.each(repeatedReplies)(
     }
   },
 );
+
+const failedItem: Item = { index: 0, status: 'failed', reason: 'download_failed' };
+const SAVED_TEXT = t('share.saved', { n: '1' });
+const FAILED_TEXT = t('share.save_images.failed');
+const DENIED_TEXT = t('perm.photos.denied_forever');
+
+const mixedReplies: [string, [unknown, string][]][] = [
+  [
+    '先成后败',
+    [
+      [summary([saved(0)]), SAVED_TEXT],
+      [summary([failedItem]), FAILED_TEXT],
+    ],
+  ],
+  [
+    '先败后成',
+    [
+      [summary([failedItem]), FAILED_TEXT],
+      [summary([saved(0)]), SAVED_TEXT],
+    ],
+  ],
+];
+
+it.each(mixedReplies)(
+  '[AC-F1-05d-UNIT#8] 没有 ui.toast 时同一批到达一成一败两条应答（%s），页面上同时有两条提示，文案各如其应答',
+  async (_name, replies) => {
+    const pending: ((value: unknown) => void)[] = [];
+    bridge.reply = () => new Promise((resolve) => pending.push(resolve));
+    const { button, shown, batches, stop } = await mountPage();
+    try {
+      await userEvent.click(button);
+      await userEvent.click(button);
+      expect(pending).toHaveLength(2);
+      expect(statuses()).toHaveLength(0);
+      const texts = replies.map(([, text]) => text);
+      replies.forEach(([result], index) => pending[index]!(result));
+      await waitFor(() => expect(statusTexts()).toEqual(texts));
+      await settle();
+      expect(statusTexts()).toEqual(texts);
+      expect(shown).toEqual(texts);
+      expect(batches, '两条在同一批里出现').toHaveLength(1);
+    } finally {
+      stop();
+    }
+  },
+);
+
+// 四条应答里最旧的一条文案独有；留下的三条正序与倒序不同，顺序反了也能看出来。
+const fourReplies: [unknown, string][] = [
+  [summary([denied(0)]), DENIED_TEXT],
+  [summary([saved(0)]), SAVED_TEXT],
+  [summary([failedItem]), FAILED_TEXT],
+  [summary([failedItem]), FAILED_TEXT],
+];
+const fourTexts = fourReplies.map(([, text]) => text);
+
+it('[AC-F1-05d-UNIT#9] 没有 ui.toast 时四条应答逐条到达，只留最近三条、从旧到新，留下的元素不重新挂载', async () => {
+  let next = 0;
+  bridge.reply = () => Promise.resolve(fourReplies[next++]![0]);
+  const { button, shown, stop } = await mountPage();
+  try {
+    let before: HTMLElement[] = [];
+    for (let count = 1; count <= fourReplies.length; count += 1) {
+      await userEvent.click(button);
+      await waitFor(() => expect(shown).toEqual(fourTexts.slice(0, count)));
+      await settle();
+      expect(shown).toEqual(fourTexts.slice(0, count));
+      expect(statusTexts()).toEqual(fourTexts.slice(0, count).slice(-3));
+      const now = statuses();
+      const kept = before.slice(before.length - (now.length - 1));
+      kept.forEach((element, index) => expect(now[index]).toBe(element));
+      before = now;
+    }
+    expect(screen.queryByText(DENIED_TEXT)).toBeNull();
+  } finally {
+    stop();
+  }
+});
+
+it('[AC-F1-05d-UNIT#10] 没有 ui.toast 时四条应答同一批到达，只留最近三条、从旧到新，最旧的不在', async () => {
+  const pending: ((value: unknown) => void)[] = [];
+  bridge.reply = () => new Promise((resolve) => pending.push(resolve));
+  const { button, batches, stop } = await mountPage();
+  try {
+    for (let count = 0; count < fourReplies.length; count += 1) await userEvent.click(button);
+    expect(pending).toHaveLength(fourReplies.length);
+    expect(statuses()).toHaveLength(0);
+    fourReplies.forEach(([result], index) => pending[index]!(result));
+    await waitFor(() => expect(statusTexts()).toEqual(fourTexts.slice(-3)));
+    await settle();
+    expect(statusTexts()).toEqual([SAVED_TEXT, FAILED_TEXT, FAILED_TEXT]);
+    expect(screen.queryByText(DENIED_TEXT)).toBeNull();
+    expect(batches, '应答在同一批里处理').toHaveLength(1);
+  } finally {
+    stop();
+  }
+});
