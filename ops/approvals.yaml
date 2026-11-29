@@ -1522,3 +1522,15 @@ approvals:
     granted: true
     date: '2026-11-29'
     note: '负责人 2026-11-29 12:53 在编排会话回「三个都批，授权按你说的放宽」（编排 D10-3913），其中「授权按你说的放宽」即本条。编排对这句授权的理解是内容本身不碰钱和订单归属，条件的字面由编排 D10-3916 / D10-3918 照此收齐（refs 六类、不动 db/invariants/** 与后台提现调账页面、另登时写明核过的迁移与表列），不是负责人原话。本条只扩展第 245 条的第 ① 条，第 245 条原文不改，其余条件与边界照旧：第 ② 条（只修已列明的问题）、第 ③ 条（Jev 建议追加且置信度 ≥ 0.85）、每次按本条追加都要在本文件另登一条（写 Jev 版本号、置信度、范围，写明核过哪几份迁移、动了哪些表和列，并引用第 245 条与本条编号），没有那一条就不算追加获准；不改各类上限本身，不放宽密钥扫描，不删不削弱任何规则测试，不涉生产。上列条件任一不满足、Jev 置信度不足、或编排拿不准，都照旧问负责人。开时主干末条 249，无别的 approvals PR 在开。'
+  - id: 251
+    row: 4
+    title: '更正第 246、247 条（CT-18d；编排 D10-3921 / D10-3932；两条原文不改）：两条 note 里「规则测试不命中 isMoneyOrAttributionTest」有误，负责人 2026-11-29 13:43「追认，F1-05d 也批」里的「追认」即追认这两条'
+    granted: true
+    date: '2026-11-29'
+    note: '负责人原话由编排 D10-3932 转述；起草人 fe 没有见到提问原文。第 246、247 条的 note 由 fe 起草，当时没有实跑该函数就写了「不命中」。2026-11-29 用主干 1aba181529bd 的 tools/lib/task-file.ts 实跑（脚本 couli-runs/CT-18d/money-hit-all.ts，输出 money-hit-all.txt）：命中（true）的是 test/spec/contracts/bridge-save-image-and-settlement/ 下全部 6 个文件（conformance-kit.ts、contract.test.ts、invite-save.test.ts、kit.ts、samples.ts、settlement.test.ts）；不命中（false）的是 test/spec/frontend/h5-conformance/page.test.ts 与 test/spec/frontend/h5-invite/invite-actions.test.ts。命中原因是目录名 bridge-save-image-and-settlement 含关键词 settle；编排核过其中的 settlement.test.ts 是 H5 桥调用结果落定的一致性测试，实质不是资金（D10-3921）。第 245 条不覆盖命中的规则测试，所以第 246、247 条依第 245 条第 ① 项成立的说法没有依据，编排裁定 D10-3853（第 246 条）与 D10-3877（第 247 条）的依据有误。两条实际做的：第 246 条，写规则测试 1 次（提交 4228fa42f，只改 page.test.ts，不命中）与实现 1 次（只改 apps/h5/src/entries/conformance/**）；第 247 条，Codex 契约评审（contract）第 5 轮、增量，没有改测试与代码，结论 pass。CT-18d 已于 2026-11-29 合并（#1050，1aba181529bd），编排 D10-3921 定不回退。以后依第 245 条及其扩展登的记录，note 写 isMoneyOrAttributionTest 须附实跑的文件清单与结果，不实跑不写（D10-3921）。开时主干末条 250。'
+  - id: 252
+    row: 4
+    title: 'F1-05d 准改冻结测试 test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts（负责人 2026-11-29 13:43「追认，F1-05d 也批」里的「F1-05d 也批」，编排 D10-3932；只这一张单）：范围写死为 [AC-CT-18d-INVITE#2] 两行与 [AC-CT-18d-INVITE#5] 两行（表体共用，单张行随表登记）——回包张数与调用方式改为 total 与请求张数一致（多张行直接调 saveResultNotice 并传请求张数），期望的提示不变、断言不减弱；超出这四行即停报'
+    granted: true
+    date: '2026-11-29'
+    note: '负责人原话由编排 D10-3932 转述；起草人 fe 没有见到提问原文。登这条是因为该文件命中 isMoneyOrAttributionTest（主干 1aba181529bd 实跑 true，couli-runs/CT-18d/money-hit-all.txt；原因是目录名含关键词 settle，内容是邀请页保存结果提示，不是资金），这类冻结测试的改动须负责人本人确认（tools/lib/task-file.ts 的说明，D10-1356），编排裁定不能代替；门禁本身没有要求引 approvals 编号的字段，owner 标签照旧要挂。登记口径：台账 modify_existing 用 rule_change，br 为 BR-TEXT-14 / BR-ID-13，ruling D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，口径出自编排 D10-3803，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」（D10-3925）。新目录 test/spec/frontend/h5-invite-save-count/ 的文件写出后再逐个实跑该函数。不改金额计算、订单归属与授权规则，不放宽密钥扫描，不涉生产。开时主干末条 250。'
