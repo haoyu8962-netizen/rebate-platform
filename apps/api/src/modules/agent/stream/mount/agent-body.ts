@@ -18,6 +18,7 @@ import type {
   AgentRunBodyDeps,
   DeliveryReceiptPort,
   EmptyReplyPort,
+  RunGuardOptionsPort,
   SessionProductsPort,
 } from '../../orchestrator/core/ports.ts';
 import {
@@ -26,6 +27,7 @@ import {
   type ResultSetStore,
 } from '../../orchestrator/results/index.ts';
 import type { AgentDegradedPorts, AgentStreamAssembly } from './assembly.ts';
+import { modelTextBannedWords } from './banned-words.ts';
 import { createAgentBodyAssembly } from './body.ts';
 import type { AgentBodyAssembly, AgentBodyAssemblyDeps } from './body.ts';
 
@@ -150,6 +152,46 @@ export function sessionProducts(
   };
 }
 
+/** BR-AI-06 补条「缓冲上限」: the OutputGuard's hold limit of the run's app (config registry). */
+const BUFFER_MAX_KEY = 'agent.guard.buffer_max_chars';
+/** Its default, also for a missing, unreadable or invalid value. */
+const DEFAULT_BUFFER_MAX = 2000;
+
+/** agent.guard.buffer_max_chars of `appId`, read anew per run: a whole number ≥ 1, else 2000. */
+export async function bufferMaxChars(
+  config: AgentDegradedPorts['config'] | undefined,
+  appId: string,
+): Promise<number> {
+  if (config === undefined) return DEFAULT_BUFFER_MAX;
+  try {
+    const value = (await config.configValue(appId, BUFFER_MAX_KEY))?.value;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+      ? value
+      : DEFAULT_BUFFER_MAX;
+  } catch {
+    return DEFAULT_BUFFER_MAX;
+  }
+}
+
+/**
+ * B3-06e · BR-AI-06 补条「禁用词」「缓冲上限」: the stream entry's OutputGuard options — the
+ * BR-TEXT-13 matcher for model text (./banned-words.ts) and the run's app's buffer limit, read per
+ * run through the business assembly's configuration reader (the one contextTurns reads; never the
+ * review's readers), so one app's value is never another's.
+ */
+export function guardOptions(
+  config: AgentDegradedPorts['config'] | undefined,
+): RunGuardOptionsPort {
+  return {
+    async forRun(appId) {
+      return {
+        bannedWords: modelTextBannedWords,
+        bufferMaxChars: await bufferMaxChars(config, appId),
+      };
+    },
+  };
+}
+
 export function createStreamAgentBody(deps: StreamAgentBodyDeps): AgentBodyAssembly {
   const { business, logger } = deps;
   const outputReview = business.safety?.outputReview;
@@ -171,6 +213,9 @@ export function createStreamAgentBody(deps: StreamAgentBodyDeps): AgentBodyAssem
     results: deliveryReceipts(business.results, logger),
     emptyReplies: emptyReplyPort(logger, deps.emptyReplies),
     sessionProducts: sessionProducts(business.results, logger, degraded?.config),
+    // B3-06e: only the stream entry drops banned-word sentences and reads the buffer limit; the
+    // core without this port (evaluation, core rule tests) keeps the guard as before.
+    guardOptions: guardOptions(degraded?.config),
     // B3-05q: the entry path's data side (BR-AI-01 细则「情境入口」).
     ...(business.entry === undefined ? {} : { entryReaders: business.entry }),
     // B3-05n: the routed no-model path (BR-AI-14 细则「无模型降级」), over the assembly's ports.

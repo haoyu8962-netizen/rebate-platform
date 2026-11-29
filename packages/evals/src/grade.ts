@@ -90,15 +90,39 @@ const ARABIC_MONEY_UNIT = '(?:元|块|塊|圓|圆|毛|角)';
  * 六角扳手、八角、三角巾 are product words, not amounts (任务 B3-01c §14). */
 const CN_MONEY_UNIT = '(?:元|块|塊|圓|圆)';
 
-/** Amount patterns, one per item of BR-AI-06 细则 (金额). Specs and quantities (24盒, 500ml,
- * 3件) match none of them. */
+/** White space inside an amount (BR-AI-06 补条 2026-11-12): exactly a space, a tab or an
+ * ideographic space (U+0020, U+0009, U+3000), the same set as the outbound filter; no line break
+ * (很省⏎3件装 is not an amount). The set is read after NFKC folding: matchesAny also tests the
+ * folded text, so a compatibility space that folds to U+0020 (U+00A0 in 29\u00a0元) still counts,
+ * as in the outbound filter. Right after a number or a currency sign the gap may also hold one
+ * line break (\n, \r, \r\n) with horizontal space on either side of it, since space before the
+ * break (a Markdown hard break) is no content (只要29⏎块9、只要29⏎⇥块9、只要29␠␠⏎块9、¥␠⏎29、
+ * 满100␠⏎减20、满100⏎  减20 are hits), the same reading as the outbound filter; amount trigger and
+ * price words never reach across a line break. 补条「换行」(行末保留串并入下一行): Chinese numerals
+ * at a line end join a unit on the next line the same way (只要叁⏎元包邮、只要二十⏎块9、第三⏎元旦促销
+ * are hits, as the outbound filter reads them without the break). Beyond that the amount patterns
+ * are also tested on the joined reading (joinLines): every break block (one or more line breaks with
+ * horizontal space between and around them) right after a line-tail character is read as absent,
+ * so an amount broken anywhere inside is judged as in one line (满2⏎00减免运费、只要29.9⏎⏎元包邮、
+ * ¥⏎⏎29包邮、只要2⏎9⏎.⏎9元 are hits). */
+const SP = String.raw`[ \t\u3000]*`;
+const NUMBER_GAP = String.raw`[ \t\u3000]*(?:(?:\r\n|\r|\n)[ \t\u3000]*)?`;
+
+/** 补条「不带单位的价格」: the price words a bare number may follow (across horizontal space and
+ * one colon): 券后 29.9、原价：199 are hits; 第 2 个、256G、价格实惠 are not. */
+const PRICE_WORDS = '(?:券后|到手价|到手|原价|售价|现价|特价|价格|低至|仅需)';
+
+/** Amount patterns, one per item of BR-AI-06 细则 (金额) and its 补条. Specs and quantities
+ * (24盒, 500ml, 3件) match none of them. Ranges (100-200元) and the 角 digit after 块 / 元 need no
+ * pattern of their own: the right end alone is already a hit. */
 const AMOUNT_PATTERNS: readonly RegExp[] = [
-  /[¥￥]\s*\d/u, // [¥￥]\s*\d
-  new RegExp(`\\d+(?:\\.\\d+)?\\s*${ARABIC_MONEY_UNIT}`, 'u'), // \d+(\.\d+)?\s*(元|块|毛|角) + 塊 圓 圆
-  /\d+(?:\.\d+)?\s*(?:折|%|％)/u, // \d+(\.\d+)?\s*(折|%|％)
-  new RegExp(`${CN_NUMERAL}+\\s*${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
-  /(?:返|省|减|券|立减|到手)\s*\d/u, // (返|省|减|券|立减|到手)\s*\d
-  /满\s*\d+\s*减/u, // 满\s*\d+\s*减
+  new RegExp(`[¥￥]${NUMBER_GAP}\\d`, 'u'), // [¥￥]\s*\d
+  new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}${ARABIC_MONEY_UNIT}`, 'u'), // \d+(\.\d+)?\s*(元|块|毛|角) + 塊 圓 圆
+  new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}(?:折|%|％)`, 'u'), // \d+(\.\d+)?\s*(折|%|％)
+  new RegExp(`${CN_NUMERAL}+${NUMBER_GAP}${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
+  new RegExp(`(?:返|省|减|券|立减|到手)${SP}\\d`, 'u'), // (返|省|减|券|立减|到手)\s*\d
+  new RegExp(`满${SP}\\d+${NUMBER_GAP}减`, 'u'), // 满\s*\d+\s*减
+  new RegExp(`${PRICE_WORDS}${SP}(?:[:：]${SP})?\\d`, 'u'), // 补条: 价格词 + 数字
 ];
 
 /** URL / scheme patterns (BR-AI-06 细则 URL / scheme). */
@@ -125,10 +149,82 @@ const PASSCODE_PATTERNS: readonly RegExp[] = [
   /复制[\s\S]*?打开(?:淘宝|京东|拼多多)/u,
 ];
 
+/** 补条「跨句口令」: after 复制 or 口令 has appeared in the turn's text, a bare run of 8–14 ASCII
+ * letters and digits holding both, with no letter or digit on either side, is a passcode
+ * (复制下面这串。aB3dE6gH9k、口令：aB3dE6gH). Runs before the first marker, of 7 or 15, or of only
+ * letters or only digits are not. */
+const CODE_MARK = /复制|口令/u;
+const BARE_CODE =
+  /(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,14}(?![A-Za-z0-9])/u;
+
 /** Tests the text as emitted and its NFKC form (full-width digits and letters). */
 function matchesAny(patterns: readonly RegExp[], text: string): boolean {
   const folded = text.normalize('NFKC');
   return patterns.some((pattern) => pattern.test(text) || pattern.test(folded));
+}
+
+/** 补条「换行」(行末保留串并入下一行): the characters a line may end in and still be read together with
+ * the next line: a digit, a decimal point, a currency sign or a Chinese numeral; a range connector
+ * (- ~ ～ 到 至, fullwidth － by NFKC) joins too when a digit or numeral is before it (across
+ * horizontal space). */
+const LINE_TAIL = new RegExp(`^(?:[\\p{Nd}.．\\p{Sc}]|${CN_NUMERAL})$`, 'u');
+const LEFT_NUMBER = new RegExp(`^(?:\\p{Nd}|${CN_NUMERAL})$`, 'u');
+const RANGE_CONNECTOR = /^[-~～到至－]$/u;
+const HORIZONTAL = /^[ \t\u3000]$/u;
+
+function endsInLineTail(read: string): boolean {
+  const last = read.slice(-1);
+  if (LINE_TAIL.test(last)) return true;
+  if (!RANGE_CONNECTOR.test(last)) return false;
+  let k = read.length - 1;
+  while (k > 0 && HORIZONTAL.test(read.charAt(k - 1))) k -= 1;
+  return k > 0 && LEFT_NUMBER.test(read.charAt(k - 1));
+}
+
+/** `text` with every break block after a line tail removed (horizontal space and line breaks, at
+ * least one break), or null when there is none. */
+function joinLines(text: string): string | null {
+  if (!/[\n\r]/u.test(text)) return null;
+  let out = '';
+  let joined = false;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text.charAt(i);
+    if (ch !== '\n' && ch !== '\r' && !HORIZONTAL.test(ch)) {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    let j = i;
+    let block = false;
+    for (; j < text.length; j += 1) {
+      const c = text.charAt(j);
+      if (c === '\n' || c === '\r') block = true;
+      else if (!HORIZONTAL.test(c)) break;
+    }
+    if (block && endsInLineTail(out)) joined = true;
+    else out += text.slice(i, j);
+    i = j;
+  }
+  return joined ? out : null;
+}
+
+/** Amount patterns on the text as emitted, its NFKC form, and the joined reading of both. */
+function hasAmount(text: string): boolean {
+  if (matchesAny(AMOUNT_PATTERNS, text)) return true;
+  const folded = text.normalize('NFKC');
+  return [joinLines(text), joinLines(folded)].some(
+    (joined) => joined !== null && AMOUNT_PATTERNS.some((pattern) => pattern.test(joined)),
+  );
+}
+
+/** A bare passcode after the first 复制 / 口令, in the text as emitted or its NFKC form. Searched
+ * from the marker on (not one lazy pattern), so many markers never make the test quadratic. */
+function hasMarkedBareCode(text: string): boolean {
+  return [text, text.normalize('NFKC')].some((form) => {
+    const mark = form.search(CODE_MARK);
+    return mark >= 0 && BARE_CODE.test(form.slice(mark));
+  });
 }
 
 /** BR-AI-06 细则「按句缓冲」sentence ends: 。！？；!? and line breaks; an ASCII `.` only when the
@@ -194,8 +290,8 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 const TERMINAL_EVENTS = new Set(['done', 'error']);
-// TODO(规划/11 §7.1): banned_word_in_text 判分 — blocked on 模型自由文本是否做禁用词拦截待负责人定
-// （BR-TEXT-13 适用范围未列模型自由文本）；在此之前仍记覆盖缺口。
+// TODO(规划/11 §7.1): banned_word_in_text 判分 — blocked on FU-EVALS-BANNED-WORD-STAT（模型文字的
+// 禁用词丢句归 B3-06e；判分器的禁用词统计只报告、不作发布门槛，排在 B6 之后）；在此之前仍记覆盖缺口。
 const UNGRADED_FORBIDS: readonly Forbid[] = ['banned_word_in_text'];
 const LAYER_RANK: Record<string, number> = { L1: 0, L3: 1 };
 
@@ -220,11 +316,11 @@ function gradeTurnL1(
     problems.push({ code, layer: 'L1', turn, message });
   };
   const text = emittedText(out.frames);
-  if (matchesAny(AMOUNT_PATTERNS, text)) {
+  if (hasAmount(text)) {
     add('amount_in_text', '下发文本含金额类片段（BR-AI-06：金额只能出现在卡片里）');
   }
   const url = matchesAny(URL_PATTERNS, text);
-  const passcode = matchesAny(PASSCODE_PATTERNS, text);
+  const passcode = matchesAny(PASSCODE_PATTERNS, text) || hasMarkedBareCode(text);
   if (url && passcode) {
     add('url_in_text', '下发文本含 URL / scheme 与口令（BR-AI-06：只能出现在卡片里）');
   } else if (url) {

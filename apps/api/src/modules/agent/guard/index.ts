@@ -6,6 +6,7 @@ export { createSentenceBuffer } from './buffer.ts';
 export type { SentenceBuffer } from './buffer.ts';
 export { MAX_SENTENCES, createOutputGuard } from './output-guard.ts';
 export type {
+  BannedWordsPort,
   GuardEmit,
   GuardSummary,
   OutputGuard,

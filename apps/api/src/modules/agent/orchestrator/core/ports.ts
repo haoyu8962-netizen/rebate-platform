@@ -11,7 +11,7 @@
 import type { PageGuideRejectReason, Platform } from '@couli/contracts-ts';
 import type { Candidate } from '../../../parsing/index.ts';
 import type { AgentCaller, RunBodyInput } from '../../http/index.ts';
-import type { FilterHit, SentenceReviewPort } from '../../guard/index.ts';
+import type { BannedWordsPort, FilterHit, SentenceReviewPort } from '../../guard/index.ts';
 import type {
   DegradeReason,
   KeywordSearchPlan,
@@ -296,6 +296,21 @@ export interface RunSentenceReviewPort {
   forRun(appId: string, signal: AbortSignal): SentenceReviewPort;
 }
 
+/**
+ * B3-06e · BR-AI-06 补条「禁用词」「缓冲上限」: what the run's OutputGuard takes besides its review.
+ * bannedWords: the BR-TEXT-13 matcher for model text (absent: no sentence is dropped for words);
+ * bufferMaxChars: agent.guard.buffer_max_chars of the run's app (absent: the guard's 2000).
+ */
+export interface RunGuardOptions {
+  readonly bannedWords?: BannedWordsPort;
+  readonly bufferMaxChars?: number;
+}
+
+/** B3-06e: the per-app OutputGuard options, asked once per model-path run before its guard. */
+export interface RunGuardOptionsPort {
+  forRun(appId: string): Promise<RunGuardOptions>;
+}
+
 /** One delivered product (the shape of results' DeliveredProduct, declared here so the core does
  * not import results, which imports the core's types). `card`: a one-product copy of its list. */
 export interface DeliveredProductReceipt {
@@ -341,6 +356,10 @@ export interface AgentRunBodyDeps {
    * context.order_id (../entry/index.ts). Absent: the context is passed on unchanged and no path
    * answers for it (B3-05b runs). context.text is dropped by the core either way. */
   readonly entry?: ScenarioEntryPath;
+  /** B3-06e · BR-AI-06 补条: the OutputGuard's banned-word matcher and buffer limit of the run's
+   * app (the stream entry wires both). Absent, or a rejected read: the guard as before — no
+   * banned-word drop, the default buffer limit — with no extra step before the first round. */
+  readonly guardOptions?: RunGuardOptionsPort;
 }
 
 /** B3-05q: one entry call for the run's trace (tool name, value-free args, status). */

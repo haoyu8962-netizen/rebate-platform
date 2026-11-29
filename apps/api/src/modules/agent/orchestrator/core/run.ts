@@ -56,10 +56,22 @@ import type {
   EntryQuoteResult,
   InputProceed,
   OrchestratorTrace,
+  RunGuardOptions,
+  RunGuardOptionsPort,
   ToolContext,
   ToolOutcome,
   ToolTraceFragment,
 } from './ports.ts';
+
+/** B3-06e: a failed options read is the guard's defaults (as without the port), never a failure
+ * of the run. */
+async function guardOptionsOf(port: RunGuardOptionsPort, appId: string): Promise<RunGuardOptions> {
+  try {
+    return await port.forRun(appId);
+  } catch {
+    return {};
+  }
+}
 
 const ABORTED: unique symbol = Symbol('aborted');
 type Aborted = typeof ABORTED;
@@ -746,8 +758,23 @@ class AgentRun {
     // B3-08m: a template tool on offer may be called in any later round (reply-templates.ts).
     this.holding = tools.some((tool) => isReplyTemplateTool(tool.name));
     const clock = this.deps.modelClock();
+    // B3-06e: the banned-word matcher and buffer limit of this run's app, when wired; without the
+    // port the guard is built exactly as before (no read, no await).
+    const guardPort = this.deps.guardOptions;
+    let guardOptions: RunGuardOptions = {};
+    if (guardPort !== undefined) {
+      const read = await this.wait(guardOptionsOf(guardPort, this.appId));
+      if (read === ABORTED) return done('stop');
+      guardOptions = read;
+    }
     // B3-03p · BR-AI-18: this run's app's sentence review (its own budget), when wired.
-    this.guard = createOutputGuard({ review: this.runReview() });
+    this.guard = createOutputGuard({
+      review: this.runReview(),
+      ...(guardOptions.bannedWords === undefined ? {} : { bannedWords: guardOptions.bannedWords }),
+      ...(guardOptions.bufferMaxChars === undefined
+        ? {}
+        : { bufferMaxChars: guardOptions.bufferMaxChars }),
+    });
     const messages: ChatMessage[] = [{ role: 'user', content: proceed.modelText }];
     for (let round = 1; ; round += 1) {
       const outcome = await this.wait(
