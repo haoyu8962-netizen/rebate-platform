@@ -36,5 +36,5 @@ tester: codex
 accept:
   - 'pnpm verify:fast'
   - 'test/spec/ci/evidence-removal-check/**'
-status: todo
-pr: null
+status: done
+pr: 1079
