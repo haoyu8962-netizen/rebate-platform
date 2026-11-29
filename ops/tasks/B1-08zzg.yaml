@@ -4,7 +4,7 @@ title: 拼多多单推广位与必带 lk（PDD A′ 实现 ②）：各 scene �
 type: impl
 # 2026-11-27 be 入账（编排 D10-3338 / D10-3472 / D10-3475；范围 couli-runs/PDD-lane/impl2-scope.md；方案页 A′ 定稿 ④ 第 5 步）。deps B1-08zzf（夹具补 lk 先落）。规则 BR-ATTR-08（拼多多只用一个推广位、按我方登记的链接判、没有 lk 一律 self）。
 # ① 取位：getActivePid 由平台规则表新字段决定，拼多多各转链 scene 与 query 共用同一 active 推广位，不按 pid_scene 过滤；京东、淘宝不变，不写平台字面量。② 拼多多去掉「推广位行 pid_scene = 请求 scene」核对（link-open-conversion、pdd-authority、link-registration、link-open-pdd-auth、link-open-requote 等），links.pid_scene 仍记请求的 scene。③ 拼多多转链不看 attr.click_code.pdd、一律发号带 lk，取不到 lk 不转链按 paused；no_rebate 照旧不带用户归因参数。④ catalog 查询与转链共用该推广位。⑤ orders 规则表拼多多 missingLinkBuyTypeBasis 切 self（D10-3278 过渡口径退场）。
-# ⑥ 必满足（D10-3475 ⒝，资金评审书点名）：回溯快照（app.module readOrderPidScene → createRestoreSnapshot，B2-09gd）不得再按订单 pid 反查场景，拼多多改用订单已落的判定（buy_type / scene_basis）。约 14 个冻结用例（link-code / bindings-pdd-* / catalog 取位）实现前探针定、台账补丁登 modify_existing。预计无迁移；若要，取主干下一个空号（0162 之后）。上线门槛（四推广位期间「分享单落 self」比例）登 followups，上线前须负责人定，不挡入账。补丁 1（D10-3615 取甲）：冻结块并入本单，test_paths 加冻结所在目录、登 127 条 modify_existing（含 [AC-B1-08zza#14]），Codex 写测 3 逐批改、逐批报编排核。 补丁 5（approvals 242，D10-3775）：[AC-B1-08s#24] / [#21] 两条 modify_existing 的 ruling 与 note 改为新口径（自己名下缺 lk 的拼多多返利打开也为本人新登记带 lk 的 link，发号失败才 50301），条目数不变。
+# ⑥ 必满足（D10-3475 ⒝，资金评审书点名）：回溯快照（app.module readOrderPidScene → createRestoreSnapshot，B2-09gd）不得再按订单 pid 反查场景，拼多多改用订单已落的判定（buy_type / scene_basis）。约 14 个冻结用例（link-code / bindings-pdd-* / catalog 取位）实现前探针定、台账补丁登 modify_existing。预计无迁移；若要，取主干下一个空号（0162 之后）。上线门槛（四推广位期间「分享单落 self」比例）登 followups，上线前须负责人定，不挡入账。补丁 1（D10-3615 取甲）：冻结块并入本单，test_paths 加冻结所在目录、登 127 条 modify_existing（含 [AC-B1-08zza#14]），Codex 写测 3 逐批改、逐批报编排核。 补丁 5（approvals 242，D10-3775）：[AC-B1-08s#24] / [#21] 两条 modify_existing 的 ruling 与 note 改为新口径（自己名下缺 lk 的拼多多返利打开也为本人新登记带 lk 的 link，发号失败才 50301），条目数不变。 补丁 6（D10-3816 / D10-3821）：先红登记按门禁口径登齐——表展不开的 .each 与嵌套 for…of 按标题模板原文整块登记，同表其余行补登，wiring/app.int 走混合路径（scope: support + red_exempt）；可信根试判 problems 0。
 refs: [BR-ATTR-08]
 refs_hash:
   BR-ATTR-08: 6ec3fe019a3d
@@ -119,18 +119,6 @@ modify_existing:
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：夹具按 cacheKey(row) 直接写入的拼多多缓存条目不带 linkCode；D10-3602 起拼多多的 lk 不进缓存键而记在条目上，条目所记 lk 须与本 link 的 lk 相同才可复用，条目缺 lk 即不复用（否则会答出不带 lk 的跳转），降级分支查不到缓存回 50303（§14 ①）。'
-  - file: 'test/spec/linking/open-jdpdd/open.int.test.ts'
-    test: '[AC-B1-06e#24] BR-ATTR-05：分享接线忽略打开者 0199a3b4-5c6d-7000-8000-000000000002 的 no_rebate，缓存与日志均保留分享归因'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多分享转链的 custom_parameters 只有 app/uid/sc；现多带 lk（§9-3）。'
-  - file: 'test/spec/linking/open-jdpdd/open.int.test.ts'
-    test: '[AC-B1-06e#24] BR-ATTR-05：分享接线忽略打开者 null 的 no_rebate，缓存与日志均保留分享归因'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多分享转链的 custom_parameters 只有 app/uid/sc；现多带 lk（§9-3）。'
   - file: 'test/spec/linking/open-pdd-auth/activation.int.test.ts'
     test: '[AC-B1-06v#1] 本人 active 直接 200，不查询或重写绑定'
     reason: rule_change
@@ -191,114 +179,6 @@ modify_existing:
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：同上：custom_parameters 多 lk，分享用例期望 share 行 pid，现用共用位（§9-1/§9-3）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd-unfiled.int.test.ts'
-    test: '[AC-B1-22n#5] 拼多多 absent/agent 未备案且所用账号无该场景 active 推广位：不调用备案查询、回 50301 maintenance（D10-654）、不写授权会话，不复核、不调用任何联盟接口；有推广位时查一次备案、回 30111'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「所用账号无 agent 场景 active 位 → 50301」；单推广位下 agent 取 self_buy 共用位、有位即继续，回 422（30111 备案）而非 503（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd-unfiled.int.test.ts'
-    test: '[AC-B1-22n#5] 拼多多 invalid/agent 未备案且所用账号无该场景 active 推广位：不调用备案查询、回 50301 maintenance（D10-654）、不写授权会话，不复核、不调用任何联盟接口；有推广位时查一次备案、回 30111'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「所用账号无 agent 场景 active 位 → 50301」；单推广位下 agent 取 self_buy 共用位、有位即继续，回 422（30111 备案）而非 503（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd-unfiled.int.test.ts'
-    test: '[AC-B1-22n#5] 拼多多 pending_auth/agent 未备案且所用账号无该场景 active 推广位：不调用备案查询、回 50301 maintenance（D10-654）、不写授权会话，不复核、不调用任何联盟接口；有推广位时查一次备案、回 30111'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「所用账号无 agent 场景 active 位 → 50301」；单推广位下 agent 取 self_buy 共用位、有位即继续，回 422（30111 备案）而非 503（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#3] 拼多多 active agent/a 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 off_shelf）；有推广位时照旧复核得 30141'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#3] 拼多多 active agent/a 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 price_changed）；有推广位时照旧复核得 0'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#3] 拼多多 active agent/a 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 unavailable）；有推广位时照旧复核得 50303'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#3] 拼多多 active share/b 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 off_shelf）；有推广位时照旧复核得 30141'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#3] 拼多多 active share/b 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 price_changed）；有推广位时照旧复核得 0'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#3] 拼多多 active share/b 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 unavailable）；有推广位时照旧复核得 50303'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 absent/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 off_shelf）；有推广位时照旧查一次备案、复核得 30141'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 absent/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 price_changed）；有推广位时照旧查一次备案、复核得 0'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 absent/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 unavailable）；有推广位时照旧查一次备案、复核得 50303'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 invalid/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 off_shelf）；有推广位时照旧查一次备案、复核得 30141'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 invalid/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 price_changed）；有推广位时照旧查一次备案、复核得 0'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 invalid/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 unavailable）；有推广位时照旧查一次备案、复核得 50303'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 pending_auth/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 off_shelf）；有推广位时照旧查一次备案、复核得 30141'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 pending_auth/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 price_changed）；有推广位时照旧查一次备案、复核得 0'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
-  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
-    test: '[AC-B1-22n#6] 拼多多 pending_auth/agent 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 unavailable）；有推广位时照旧查一次备案、复核得 50303'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：前提「无 agent/share 场景位 → 先回 50301」；现 agent/share 取 self_buy 共用位、有位即进入复核（§9-1/§9-2）。'
   - file: 'test/spec/linking/pdd-auth-link/open.int.test.ts'
     test: '[AC-B1-06zf#23] 自己的 agent 场景 link 未备案（该场景有推广位）：pddAuthorityUrl 用 agent 推广位、sc=agent，与本次 open 的备案查询同一身份，不用 self_buy 位；session 绑这个 link'
     reason: rule_change
@@ -377,54 +257,6 @@ modify_existing:
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多分享转链 claims 用 share 场景推广位；现用 self_buy 共用位，且 custom_parameters 带 lk（§9-1/§9-3）。'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#10] prod pdd 的 CAP 外跳路径全未验证时不能下发方案'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#11] prod pdd 只验证 H5 时主路径是 H5，fallback 也不能夹带未验证路径'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#13] 京东标记不能放行拼多多，候选 scheme 不能靠平台名称自动获准'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#14] 已验证拼多多 scheme synthetic-pdd-a 来自注入的 apps.json，不写死 pinduoduo'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#14] 已验证拼多多 scheme synthetic-pdd-b 来自注入的 apps.json，不写死 pinduoduo'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#15] apps.json 未给拼多多 scheme，即使标记为已验证也不能凭空补一个'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#16] prod pdd 的缓存主路径和 fallback 同样须验证'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
-  - file: 'test/spec/linking/wiring/app.int.test.ts'
-    test: '[AC-B1-06w#1] 真实应用 pdd open 经治理取价和转链、重算卡片、注册新 link 并把 jump 写进 Redis'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '夹具复制 link 行撞 (app_id, lk) 唯一键：只给夹具补独立 lk（补业务信息），断言不动（D10-3602 ③）'
   - file: 'test/spec/orders/pdd-buy-type-by-link/flow.int.test.ts'
     test: '[AC-B1-08zza#14] 完全缺 lk 且规则默认 pid，沿用推广位及原本的 sc 回退'
     reason: rule_change
@@ -479,42 +311,6 @@ modify_existing:
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
-  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
-    test: '[AC-B1-08q#7] 开关只接受 JSON true，"true" 不能启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
-  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
-    test: '[AC-B1-08q#7] 开关只接受 JSON true，1 不能启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
-  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
-    test: '[AC-B1-08q#7] 开关只接受 JSON true，false 不能启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
-  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
-    test: '[AC-B1-08q#7] 开关只接受 JSON true，null 不能启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
-  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
-    test: '[AC-B1-08q#7] 开关只接受 JSON true，undefined 不能启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
-  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
-    test: '[AC-B1-08q#7] 开关只接受 JSON true，{} 不能启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: "随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 sourceConfig(app,'pdd') 的 clickCodeEnabled 随 attr.click_code.pdd（缺省 / 非 JSON true 为 false）；现拼多多不读开关、恒为 true（§14 ②）。#6 的窗口用例同用 toEqual 整体比对 {clickCodeEnabled:false, backfillWindo"
   - file: 'test/spec/union/archive/wiring.int.test.ts'
     test: '[AC-B1-04p-WIRING#1] staging pdd live 的 HTTPS 装配在一次商品调用后提交一行；demo 装配无归档'
     reason: rule_change
@@ -540,53 +336,11 @@ modify_existing:
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：夹具造多条 query 位断言选取顺序与候选计数；现只读 self_buy 行，选到的是夹具里的 self_buy 行（§9-4/§11）。'
   - file: 'test/spec/union/pids-by-account/pdd.int.test.ts'
-    test: '[AC-B1-19d#7] 拼多多 active/agent: 查询备案和转链均用绑定账号 A 的推广位'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多 agent 场景用账号 A 的 agent 位、无该场景位即停；现取账号 A 的 self_buy 共用位（§9-1，仍按账号过滤）。'
-  - file: 'test/spec/union/pids-by-account/pdd.int.test.ts'
-    test: '[AC-B1-19d#7] 拼多多 invalid/agent: 查询备案和转链均用绑定账号 A 的推广位'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多 agent 场景用账号 A 的 agent 位、无该场景位即停；现取账号 A 的 self_buy 共用位（§9-1，仍按账号过滤）。'
-  - file: 'test/spec/union/pids-by-account/pdd.int.test.ts'
-    test: '[AC-B1-19d#7] 拼多多 pending_auth/agent: 查询备案和转链均用绑定账号 A 的推广位'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多 agent 场景用账号 A 的 agent 位、无该场景位即停；现取账号 A 的 self_buy 共用位（§9-1，仍按账号过滤）。'
-  - file: 'test/spec/union/pids-by-account/pdd.int.test.ts'
     test: '[AC-B1-19d#9] 拼多多指定账号没有该场景位时停止，不借用 B 或 self_buy'
     reason: rule_change
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言拼多多 agent 场景用账号 A 的 agent 位、无该场景位即停；现取账号 A 的 self_buy 共用位（§9-1，仍按账号过滤）。'
-  - file: 'test/spec/union/pids-by-account/queries.int.test.ts'
-    test: '[AC-B1-19d#1] pdd/agent: 同账号第二条 active 被拒；跨账号各一条时按账号取本账号那条，不带账号取最早启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 getActivePid(pdd, agent/query/share/taolijin) 返回该场景行；现拼多多只返回 self_buy 共用位，夹具无 self_buy 行即 null（§9-1/§11）。'
-  - file: 'test/spec/union/pids-by-account/queries.int.test.ts'
-    test: '[AC-B1-19d#1] pdd/query: 同账号第二条 active 被拒；跨账号各一条时按账号取本账号那条，不带账号取最早启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 getActivePid(pdd, agent/query/share/taolijin) 返回该场景行；现拼多多只返回 self_buy 共用位，夹具无 self_buy 行即 null（§9-1/§11）。'
-  - file: 'test/spec/union/pids-by-account/queries.int.test.ts'
-    test: '[AC-B1-19d#1] pdd/share: 同账号第二条 active 被拒；跨账号各一条时按账号取本账号那条，不带账号取最早启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 getActivePid(pdd, agent/query/share/taolijin) 返回该场景行；现拼多多只返回 self_buy 共用位，夹具无 self_buy 行即 null（§9-1/§11）。'
-  - file: 'test/spec/union/pids-by-account/queries.int.test.ts'
-    test: '[AC-B1-19d#1] pdd/taolijin: 同账号第二条 active 被拒；跨账号各一条时按账号取本账号那条，不带账号取最早启用'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：断言 getActivePid(pdd, agent/query/share/taolijin) 返回该场景行；现拼多多只返回 self_buy 共用位，夹具无 self_buy 行即 null（§9-1/§11）。'
   - file: 'test/spec/linking/link-code/identity.test.ts'
     test: '[AC-B1-08s#17] pdd 开关即时关闭或非 JSON true、或 lk NULL，逐字节保持旧身份'
     reason: rule_change
@@ -635,36 +389,6 @@ modify_existing:
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：拼多多 link 夹具没有 lk，期望照常转链；现缺 lk 回 50301 link_code_unavailable（§9-3）。'
-  - file: 'test/spec/linking/pdd-schema-url-step/conversion.test.ts'
-    test: '[AC-B1-06zp#2] schema_url scheme 名只有相同开头 时，已装和 unknown 都只给出 mobile_url'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：拼多多 link 夹具没有 lk，期望照常转链；现缺 lk 回 50301 link_code_unavailable（§9-3）。'
-  - file: 'test/spec/linking/pdd-schema-url-step/conversion.test.ts'
-    test: '[AC-B1-06zp#2] schema_url 为空 时，已装和 unknown 都只给出 mobile_url'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：拼多多 link 夹具没有 lk，期望照常转链；现缺 lk 回 50301 link_code_unavailable（§9-3）。'
-  - file: 'test/spec/linking/pdd-schema-url-step/conversion.test.ts'
-    test: '[AC-B1-06zp#2] schema_url 是网页地址 时，已装和 unknown 都只给出 mobile_url'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：拼多多 link 夹具没有 lk，期望照常转链；现缺 lk 回 50301 link_code_unavailable（§9-3）。'
-  - file: 'test/spec/linking/pdd-schema-url-step/conversion.test.ts'
-    test: '[AC-B1-06zp#2] schema_url 缺失 时，已装和 unknown 都只给出 mobile_url'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：拼多多 link 夹具没有 lk，期望照常转链；现缺 lk 回 50301 link_code_unavailable（§9-3）。'
-  - file: 'test/spec/linking/pdd-schema-url-step/conversion.test.ts'
-    test: '[AC-B1-06zp#2] schema_url 缺少双斜杠 时，已装和 unknown 都只给出 mobile_url'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：拼多多 link 夹具没有 lk，期望照常转链；现缺 lk 回 50301 link_code_unavailable（§9-3）。'
   - file: 'test/spec/orders/source-backfill/ports.test.ts'
     test: '[AC-B1-08j#20] clickCode=false 时有 lk 也不查 exact；缺省窗口为 360h'
     reason: rule_change
@@ -702,66 +426,6 @@ modify_existing:
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
   - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"app_id":"synthetic-app-b"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"pid_scene":"agent"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"pid_scene":"fallback"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"pid_scene":"self_buy"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"pid_scene":"share"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"pid_scene":"taolijin"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"platform":"jd"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"platform":"taobao"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"status":"pending"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
-    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 {"status":"retired"}'
-    reason: rule_change
-    br: [BR-ATTR-08]
-    ruling: D10-3615
-    note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：桩数据库断言查询读入口的 SQL 条件 pid_scene=query；现为 self_buy（§9-4/§11）。'
-  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
     test: '[AC-B1-04x-READ#3] 每次重查 active 查询位，不缓存退役或其他 app 的结果'
     reason: rule_change
     br: [BR-ATTR-08]
@@ -785,6 +449,244 @@ modify_existing:
     br: [BR-ATTR-08]
     ruling: D10-3615
     note: '随规则变的期望 / 前提（拼多多单推广位、必带 lk、来源回填不看开关；D10-3475 / D10-3583 / D10-3602）：同上，装配用例的桩库断言 pid_scene=query（§9-4）。'
+  - file: 'test/spec/linking/open-jdpdd/open.int.test.ts'
+    test: '[AC-B1-06e#24] BR-ATTR-05：分享接线忽略打开者 %s 的 no_rebate，缓存与日志均保留分享归因'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：表展不开（行里引用标识符 / 模板 / 空数组行），按 CT-06zzzzzzzc 以标题模板原文整块登记（D10-3816 ②）；块内随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记），其余行期望不变。'
+  - file: 'test/spec/linking/pdd-schema-url-step/conversion.test.ts'
+    test: '[AC-B1-06zp#2] schema_url %s 时，已装和 unknown 都只给出 mobile_url'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：表展不开（行里引用标识符 / 模板 / 空数组行），按 CT-06zzzzzzzc 以标题模板原文整块登记（D10-3816 ②）；块内随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记），其余行期望不变。'
+  - file: 'test/spec/orders/source-wiring/config.int.test.ts'
+    test: '[AC-B1-08q#7] 开关只接受 JSON true，%j 不能启用'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：表展不开（行里引用标识符 / 模板 / 空数组行），按 CT-06zzzzzzzc 以标题模板原文整块登记（D10-3816 ②）；块内随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记），其余行期望不变。'
+  - file: 'test/spec/union/pdd-query-identity/reader.test.ts'
+    test: '[AC-B1-04x-READ#2] 没有查询位时返回 null，不能回退到 %j'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：表展不开（行里引用标识符 / 模板 / 空数组行），按 CT-06zzzzzzzc 以标题模板原文整块登记（D10-3816 ②）；块内随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记），其余行期望不变。'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：块外支撑改动按 CT-06zzzzzi 文件级条目登记（D10-3816 ③ 混合路径）：start() 给拼多多旧 link 造 lk 前提、setup() 的 open 多一个 openedLinkId 参数并返回 linkId；只造数据与调用，不含断言；改了的块逐条登 modify_existing，其余未改测试逐条 red_exempt。'
+  - file: 'test/spec/linking/link-code/cache.int.test.ts'
+    test: '[AC-B1-08s#24] jd 同用户同商品同 pid 两个 lk 分开缓存；未注入时不出现 linkCode 字段'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/link-code/disabled-paths.int.test.ts'
+    test: '[AC-B1-08s#31] jd owner 新登记在字符串开关或缺失时保持 NULL，不抽号也不继承原码'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/link-code/disabled-paths.int.test.ts'
+    test: '[AC-B1-08s#32] jd convert 与 pending 新登记同样严格判断开关；不抽号'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/link-code/identity.test.ts'
+    test: '[AC-B1-08s#17] jd 开关即时关闭或非 JSON true、或 lk NULL，逐字节保持旧身份'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/link-code/paths.int.test.ts'
+    test: '[AC-B1-08s#21] jd 改价 pending 新登记用新 lk、旧行 NULL 不补发；重放不再登记'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/link-code/registration.int.test.ts'
+    test: '[AC-B1-08s#5] jd 登记从注入随机源发号、持久化；缺省发号也是六位 base36'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/link-code/registration.int.test.ts'
+    test: '[AC-B1-08s#6] jd 开关只认 JSON true，关闭时不抽号、不补发旧行'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#36] BR-PRICE-08/13 jd：50303 内部失败结果同时给出商品键生成的无推广购买目标'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#33] BR-PROD-10 jd：关闭搜索不关闭转链'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#1] BR-ATTR-05/06 jd：演示适配器收到服务端身份与 attr_code，不收到用户主键'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#2] BR-ATTR-05 jd：伪造身份字段不能替换端口返回的身份'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-jdpdd/conversion.test.ts'
+    test: '[AC-B1-06e#4] BR-ATTR-05 jd：匿名/他人打开分享 link，no_rebate 不能剥离分享者归因'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-pdd-auth/ownership.int.test.ts'
+    test: '[AC-B1-06v#20] B 打开 A 非分享 link：先新登记，查询 B，authorized=false'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/open-pdd-auth/ownership.int.test.ts'
+    test: '[AC-B1-06v#21] A 打开自己的分享 link：改 self_buy 新 link，再判 A authorized=false'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/shares/create.int.test.ts'
+    test: '[AC-B1-15w#2] jd：以分享者身份登记一条新的 share link（pid_scene=share）并实时转链，share_materials 恰好一行（share_url 为转链结果、tpwd 为空、app_id 取自该 link），响应 link_id / share_url 与之一致、tpwd 与 poster_url 为 null；source_link_id 只记来源，原 link 不变'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/shares/create.int.test.ts'
+    test: '[AC-B1-15w#2] jd：请求体只有 platform 与 product_key（收藏页打开，无 item_ref、无 source_link_id）也照样以分享者身份新登记 share link 并转链，share_materials 恰好一行，copy 按商品返回的字段渲染'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/orders/source-backfill/ports.test.ts'
+    test: '[AC-B1-08j#41] 其他平台开关开启不能让 jd 走 exact'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/orders/source-wiring/config-routing.test.ts'
+    test: '[AC-B1-08q#2] 新异步配置端口按 App/平台调用并覆盖旧端口，exact 开关=true'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6：同一 it.each / 同一块的这一行在旧实现上照样绿——共用回调随 pdd 口径改（单推广位、必带 lk、缺 lk 新登记，D10-3615 / D10-3775），本行期望不变（门禁要求全表各行都登，CT-06zzzg）。'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#1] 真实应用 jd open 经治理取价和转链、重算卡片、注册新 link 并把 jump 写进 Redis'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6（混合路径，D10-3816 ③）：块随 pdd 口径改（单推广位、必带 lk、缓存命中复用原 link 与 lk）；同块 jd 行期望不变（门禁要求全表各行都登）。'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#1] 真实应用 pdd open 经治理取价和转链、重算卡片、注册新 link 并把 jump 写进 Redis'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6（混合路径，D10-3816 ③）：块随 pdd 口径改（单推广位、必带 lk、缓存命中复用原 link 与 lk）；同块 jd 行期望不变（门禁要求全表各行都登）。'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#16] prod jd 的缓存主路径和 fallback 同样须验证'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6（混合路径，D10-3816 ③）：块随 pdd 口径改（单推广位、必带 lk、缓存命中复用原 link 与 lk）；同块 jd 行期望不变（门禁要求全表各行都登）。'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#16] prod pdd 的缓存主路径和 fallback 同样须验证'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3816
+    note: '补丁 6（混合路径，D10-3816 ③）：块随 pdd 口径改（单推广位、必带 lk、缓存命中复用原 link 与 lk）；同块 jd 行期望不变（门禁要求全表各行都登）。'
+  - file: 'test/spec/linking/open-pid-before-requote/pdd-unfiled.int.test.ts'
+    test: '[AC-B1-22n#5] 拼多多 ${binding}/${scene} 未备案且所用账号无该场景 active 推广位：不调用备案查询、回 50301 maintenance（D10-654）、不写授权会话，不复核、不调用任何联盟接口；有推广位时查一次备案、回 30111'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3821
+    note: '补丁 6：嵌套 for…of 里的模板标题块，按 CT-06zzzzzzzs 以标题模板原文整块登记（D10-3821）；块内随 pdd 口径改（单推广位取 self_buy 共用位、必带 lk，D10-3583 / D10-3615），其他平台与其余行期望不变。'
+  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
+    test: '[AC-B1-22n#3] 拼多多 active ${scene}/${opener} 所用账号无该场景 active 推广位：先回 50301、不做价格复核（复核注入 ${recheck}）；有推广位时照旧复核得 ${withSlot}'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3821
+    note: '补丁 6：嵌套 for…of 里的模板标题块，按 CT-06zzzzzzzs 以标题模板原文整块登记（D10-3821）；块内随 pdd 口径改（单推广位取 self_buy 共用位、必带 lk，D10-3583 / D10-3615），其他平台与其余行期望不变。'
+  - file: 'test/spec/linking/open-pid-before-requote/pdd.int.test.ts'
+    test: '[AC-B1-22n#6] 拼多多 ${binding}/${scene} 平台侧已备案但绑定非 active、所用账号无该场景 active 推广位：不查备案、回 50301 maintenance（D10-654）、不写授权会话、不复核、绑定不变（复核注入 ${recheck}）；有推广位时照旧查一次备案、复核得 ${withSlot}'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3821
+    note: '补丁 6：嵌套 for…of 里的模板标题块，按 CT-06zzzzzzzs 以标题模板原文整块登记（D10-3821）；块内随 pdd 口径改（单推广位取 self_buy 共用位、必带 lk，D10-3583 / D10-3615），其他平台与其余行期望不变。'
+  - file: 'test/spec/union/pids-by-account/pdd.int.test.ts'
+    test: '[AC-B1-19d#7] 拼多多 ${binding}/${scene}: 查询备案和转链均用绑定账号 A 的推广位'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3821
+    note: '补丁 6：嵌套 for…of 里的模板标题块，按 CT-06zzzzzzzs 以标题模板原文整块登记（D10-3821）；块内随 pdd 口径改（单推广位取 self_buy 共用位、必带 lk，D10-3583 / D10-3615），其他平台与其余行期望不变。'
+  - file: 'test/spec/union/pids-by-account/queries.int.test.ts'
+    test: '[AC-B1-19d#1] ${platform}/${pidScene}: 同账号第二条 active 被拒；跨账号各一条时按账号取本账号那条，不带账号取最早启用'
+    reason: rule_change
+    br: [BR-ATTR-08]
+    ruling: D10-3821
+    note: '补丁 6：嵌套 for…of 里的模板标题块，按 CT-06zzzzzzzs 以标题模板原文整块登记（D10-3821）；块内随 pdd 口径改（单推广位取 self_buy 共用位、必带 lk，D10-3583 / D10-3615），其他平台与其余行期望不变。'
+red_exempt:
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#2] 身份端口不替换时，真实游客非分享 open 返回 10001 而非暂停占位 50301'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#10] prod jd 的 CAP 外跳路径全未验证时不能下发方案'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#10] prod pdd 的 CAP 外跳路径全未验证时不能下发方案'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#11] prod jd 只验证 H5 时主路径是 H5，fallback 也不能夹带未验证路径'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#11] prod pdd 只验证 H5 时主路径是 H5，fallback 也不能夹带未验证路径'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#12] ios 验证标记不能放行 android 客户端'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#12] ios 验证标记不能放行 harmony 客户端'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#12] ios 验证标记不能放行 h5 客户端'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#12] ios 验证标记不能放行 web 客户端'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#13] 京东标记不能放行拼多多，候选 scheme 不能靠平台名称自动获准'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#14] 已验证拼多多 scheme synthetic-pdd-a 来自注入的 apps.json，不写死 pinduoduo'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#14] 已验证拼多多 scheme synthetic-pdd-b 来自注入的 apps.json，不写死 pinduoduo'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#15] apps.json 未给拼多多 scheme，即使标记为已验证也不能凭空补一个'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#17] prod 京东验证了三种路径后保留已安装端的主路径与回退顺序'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
+  - file: 'test/spec/linking/wiring/app.int.test.ts'
+    test: '[AC-B1-06w#18] prod 已验证 H5 缓存仍可复用，不必重新转链'
+    reason: '补丁 6：本用例体自基线未改；文件因共用辅助 start / setup 的块外支撑改动（scope: support）整文件判，按混合路径逐条豁免（D10-3816 ③）'
 impl: claude
 tester: codex
 accept:
