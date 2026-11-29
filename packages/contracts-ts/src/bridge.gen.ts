@@ -209,13 +209,18 @@ export interface components {
             succeeded: number;
             failed: number;
             cancelled: number;
-            items: {
+            items: ({
                 index: number;
                 /** @enum {string} */
-                status: "saved" | "failed" | "cancelled";
+                status: "failed";
                 /** @enum {string} */
                 reason?: "permission_denied" | "too_large" | "unsupported_type" | "decode_failed" | "download_failed" | "timeout";
-            }[];
+            } | {
+                index: number;
+                /** @enum {string} */
+                status: "saved" | "cancelled";
+                reason?: never;
+            })[];
         };
         MediaPreviewImageParams: {
             urls: string[];
