@@ -237,6 +237,32 @@ function isAppKey(value: unknown): value is string {
 }
 
 /**
+ * sdk_token's reference and the app key it names, or null when it is unavailable (an empty
+ * reference, no app key, or the resolver's SdkAppUnavailableError); any other rejection
+ * propagates as before. Without a port sdkAppKey the reference is kept with no app key.
+ */
+async function sdkTokenRef(
+  authApps: UnionAuthAppsPort,
+  appEnv: AppEnv,
+  appId: string,
+  client: AuthClient,
+): Promise<{ readonly ref: string; readonly appKey: string | null } | null> {
+  let ref: string;
+  try {
+    ({ ref } = await authApps.resolve(appId, appEnv, client, 'sdk_token'));
+  } catch (error) {
+    // r3 (D10-3881): only a missing / unrecordable union application degrades; every other
+    // resolution failure stays a failure of the request.
+    if (!(error instanceof SdkAppUnavailableError)) throw error;
+    return null;
+  }
+  if (typeof ref !== 'string' || ref.trim() === '') return null;
+  if (authApps.sdkAppKey === undefined) return { ref, appKey: null };
+  const appKey = authApps.sdkAppKey(ref);
+  return isAppKey(appKey) ? { ref, appKey } : null;
+}
+
+/**
  * B1-04zzzzr (D10-3797 ① / D10-3807; BR-ID-17 细则「授权方式」): each issuable method's application
  * reference, plus the app key the sdk_token reference names (sdk_app_key comes from exactly the
  * reference recorded in this state). An sdk_token reference that is empty or names no app key
@@ -260,52 +286,41 @@ export async function taobaoIssuedMethods(
   methods: readonly UnionAuthMethod[],
 ): Promise<TaobaoIssuedMethods> {
   const { appId, client } = scope;
+  // r4 (D10-3911; money review r3 S1): sdk_token is resolved first, whatever its configured
+  // position, and its one alert is logged the moment its reference is found unavailable — so a
+  // later failure of another method (web_code under the same unrecordable app key, which still
+  // throws as before) can no longer swallow the alert. At most one alert per issuance.
+  let sdkRef: string | null = null;
+  let sdkAppKey: string | null = null;
+  if (methods.includes('sdk_token')) {
+    const sdk = await sdkTokenRef(authApps, appEnv, appId, client);
+    if (sdk === null) {
+      scope.logger?.error?.(
+        {
+          event: SDK_APP_KEY_UNAVAILABLE,
+          alert: SDK_APP_KEY_UNAVAILABLE,
+          app_id: appId,
+          trace_id: scope.traceId,
+          client,
+        },
+        'linking: the sdk_token application reference names no app key; sdk_token not issued',
+      );
+    } else {
+      sdkRef = sdk.ref;
+      sdkAppKey = sdk.appKey;
+    }
+  }
   const kept: UnionAuthMethod[] = [];
   const refs: Record<string, string> = {};
-  let sdkAppKey: string | null = null;
-  let dropped = false;
   for (const method of methods) {
-    if (method !== 'sdk_token') {
-      refs[method] = await requiredRef(authApps, appEnv, appId, client, method);
+    if (method === 'sdk_token') {
+      if (sdkRef === null) continue;
+      refs[method] = sdkRef;
       kept.push(method);
       continue;
     }
-    let ref: string;
-    try {
-      ({ ref } = await authApps.resolve(appId, appEnv, client, method));
-    } catch (error) {
-      // r3 (D10-3881): only a missing / unrecordable union application degrades; every other
-      // resolution failure stays a failure of the request.
-      if (!(error instanceof SdkAppUnavailableError)) throw error;
-      dropped = true;
-      continue;
-    }
-    if (typeof ref !== 'string' || ref.trim() === '') {
-      dropped = true;
-      continue;
-    }
-    if (authApps.sdkAppKey !== undefined) {
-      const appKey = authApps.sdkAppKey(ref);
-      if (!isAppKey(appKey)) {
-        dropped = true;
-        continue;
-      }
-      sdkAppKey = appKey;
-    }
-    refs[method] = ref;
+    refs[method] = await requiredRef(authApps, appEnv, appId, client, method);
     kept.push(method);
-  }
-  if (dropped) {
-    scope.logger?.error?.(
-      {
-        event: SDK_APP_KEY_UNAVAILABLE,
-        alert: SDK_APP_KEY_UNAVAILABLE,
-        app_id: appId,
-        trace_id: scope.traceId,
-        client,
-      },
-      'linking: the sdk_token application reference names no app key; sdk_token not issued',
-    );
   }
   return { methods: kept, refs, sdkAppKey };
 }

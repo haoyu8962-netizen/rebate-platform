@@ -1,8 +1,12 @@
 // Unit tests of the staging / prod Taobao auth apps resolver (B1-04zzzzm 补丁 2): the state records
 // the issuing OAuth application (web_code: app key + redirect URI; B1-04zzzzq sdk_token: app key
 // only), and the exchange side resolves exactly what was recorded for that method, nothing else. No database, no network; synthetic values.
-import { describe, expect, it } from 'vitest';
-import { SdkAppUnavailableError } from '../application/union-auth-state.ts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  SDK_APP_KEY_UNAVAILABLE,
+  SdkAppUnavailableError,
+  taobaoIssuedMethods,
+} from '../application/union-auth-state.ts';
 import {
   DEMO_TAOBAO_SDK_APP_KEY,
   createDemoUnionAuthApps,
@@ -273,5 +277,37 @@ describe('真实解析器的 sdk_token 应用不可用（B1-04zzzzr r3）', () =
       );
     expect(prod).toBeInstanceOf(Error);
     expect(prod).not.toBeInstanceOf(SdkAppUnavailableError);
+  });
+
+  it('[AC-B1-04zzzzr-UNIT#15] 共用 appKey 尾带空格：两种顺序都恰好一条降级告警，web_code 照旧抛普通错误', async () => {
+    const apps = createTaobaoUnionAuthApps({ appKey: '123456 ', redirectUri: APP.redirectUri });
+    for (const order of [
+      ['sdk_token', 'web_code'],
+      ['web_code', 'sdk_token'],
+    ] as const) {
+      const error = vi.fn();
+      const rejection = await taobaoIssuedMethods(
+        apps,
+        'staging',
+        { appId: 'synthetic_app', client: 'android', traceId: 'unit-trace', logger: { error } },
+        order,
+      ).then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      expect(rejection).toBeInstanceOf(Error);
+      expect(rejection).not.toBeInstanceOf(SdkAppUnavailableError);
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        {
+          event: SDK_APP_KEY_UNAVAILABLE,
+          alert: SDK_APP_KEY_UNAVAILABLE,
+          app_id: 'synthetic_app',
+          trace_id: 'unit-trace',
+          client: 'android',
+        },
+        expect.any(String),
+      );
+      expect(JSON.stringify(error.mock.calls)).not.toContain('123456');
+    }
   });
 });
