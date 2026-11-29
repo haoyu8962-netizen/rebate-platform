@@ -877,14 +877,15 @@ export function mixedOnlyFiles(
     // The changes outside the tests, and which head blocks are the base's (CT-06zzzc's reading).
     const lenient = compareOutsideChanged(before, after, modules);
     if (lenient.whole || lenient.lines === '') continue;
-    // The exact full names of every block, distinct (as outsideOnlyFiles). A changed block whose
-    // table is an inline array of literal rows followed by `as const` (CT-06zzzzzr r2, B1-02zzzb's
-    // concurrency.int.test.ts) is named as modify_existing expands it (ComparedBlock.inlineEach);
-    // it must then be a declared block (below), and any other block keeps its names or none.
+    // The exact full names of every block, distinct (as outsideOnlyFiles). A block whose table is
+    // an inline array of literal rows, e.g. followed by `as const` (CT-06zzzzzr r2, B1-02zzzb's
+    // concurrency.int.test.ts; an unchanged one CT-06zzzzzzzs, D10-3820 / D10-3823), is named as
+    // modify_existing expands it (ComparedBlock.inlineEach): changed, it must be a declared block;
+    // unchanged, every row must be in red_exempt (below). Any other block keeps its names or none.
     if (lenient.blocks.length === 0) continue;
     const blocks = lenient.blocks.map((b) => ({
       ...b,
-      names: b.names ?? (b.changed ? (b.inlineEach ?? null) : null),
+      names: b.names ?? b.inlineEach ?? null,
     }));
     if (blocks.some((b) => !Array.isArray(b.names) || b.names.length === 0)) continue;
     const allNames = blocks.flatMap((b) => b.names as string[]);
