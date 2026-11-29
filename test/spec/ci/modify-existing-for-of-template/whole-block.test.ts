@@ -188,9 +188,17 @@ it('[AC-CT-06zzzzzzzj#5] 整块登记沿用 rule_change 和非空 note 的门槛
 it('[AC-CT-06zzzzzzzj#6] 只接受顶层循环体内直接调用的普通测试', () => {
   expect(leftOut(base, head, entry)).toEqual([{ file: FILE, tests: [TITLE] }]);
 
+  const nestedBase = source(loop(LOOP_HEADER, loop('for (const i of [0])', before)));
+  const nestedHead = source(loop(LOOP_HEADER, loop('for (const i of [0])', after)));
+  expect(namesWholeBlock(nestedBase, TITLE)).toBe(true);
+  expect(compareModifiedBlocks(nestedBase, nestedHead, [TITLE])).toMatchObject({
+    ok: true,
+    blocks: [{ test: TITLE, found: true, changed: true }],
+  });
+  expect(leftOut(nestedBase, nestedHead, entry)).toEqual([{ file: FILE, tests: [TITLE] }]);
+
   const suite = (body: string) => `${'describe'}('group', () => {\n${body}\n});`;
   const cases = [
-    ['嵌套循环', (block: string) => loop(LOOP_HEADER, loop('for (const i of [0])', block))],
     ['循环内 describe', (block: string) => loop(LOOP_HEADER, suite(block))],
     ['describe 内循环', (block: string) => suite(loop(LOOP_HEADER, block))],
     ['条件循环', (block: string) => `if (enabled) ${loop(LOOP_HEADER, block)}`],

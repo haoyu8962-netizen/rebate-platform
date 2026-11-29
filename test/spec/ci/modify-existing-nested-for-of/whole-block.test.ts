@@ -171,19 +171,20 @@ it('[AC-CT-06zzzzzzzs#3] 每层循环头和具名表声明的改动仍使整文�
   expectNestedLeftOut(oldSource, newSource, title);
 });
 
+const INVALID_BINDINGS = [
+  'const { scene = "admin" } of SCENES',
+  'const { scene: { label } } of SCENES',
+  'const { scene: label } of SCENES',
+  'const { scene, ...rest } of SCENES',
+  'const { ["scene"]: label } of SCENES',
+  'const [locale = "zh", region] of LOCALES',
+  'const [[locale], region] of LOCALES',
+  'const [locale, ...rest] of LOCALES',
+];
+
 it('[AC-CT-06zzzzzzzs#4] 拒绝不合形的循环链、末层调用和解构绑定', () => {
   const modifier = 'sk' + 'ip';
   const suite = (body: string) => `${DESCRIBE}('分组', () => {\n${body}\n});`;
-  const bindings = [
-    'const { scene = "admin" } of SCENES',
-    'const { scene: { label } } of SCENES',
-    'const { scene: label } of SCENES',
-    'const { scene, ...rest } of SCENES',
-    'const { ["scene"]: label } of SCENES',
-    'const [locale = "zh", region] of LOCALES',
-    'const [[locale], region] of LOCALES',
-    'const [locale, ...rest] of LOCALES',
-  ];
   const invalid = [
     (block: string) => loop(OUTER, 'void scene;', loop(INNER, block)),
     (block: string) => loop(OUTER, loop(INNER, block), 'void scene;'),
@@ -197,7 +198,9 @@ it('[AC-CT-06zzzzzzzs#4] 拒绝不合形的循环链、末层调用和解构绑�
     (block: string) => loop(OUTER, loop(INNER, block, stable)),
     (block: string) => loop(OUTER, loop(INNER, block.slice(0, -1))),
     (block: string) => loop(OUTER, loop(INNER, `it.${modifier}(${block.slice(3)}`)),
-    ...bindings.map((binding) => (block: string) => loop(OUTER, loop(binding, loop(INNER, block)))),
+    ...INVALID_BINDINGS.map(
+      (binding) => (block: string) => loop(OUTER, loop(binding, loop(INNER, block))),
+    ),
   ];
   for (const wrap of invalid) {
     const oldSource = source(NAMED_SCENES, NAMED_LOCALES, wrap(before));
@@ -369,4 +372,70 @@ it('[AC-CT-06zzzzzzzs#9] 登记不合形的链时仍逐条判，未改用例沿�
   expect(valid.result.red).toEqual([`${FILE} > ${NEW}`]);
   const modified = valid.result.exempt?.filter((entry) => entry.modified);
   expect(modified?.map((entry) => entry.test)).toEqual(REPORT_NAMES);
+});
+
+it('[AC-CT-06zzzzzzzs#10] 三层链逐层检查循环头并允许外层和中间层的空语句', () => {
+  const title = '[AC-DEMO#10] 三层循环 ${name}';
+  const declaration = { ...ENTRY, test: title };
+  const oldBlock = call(template(title), 0, 'it', '2');
+  const newBlock = call(template(title), 1, 'it', '2');
+  const headers = [OUTER, 'const index of [0]', INNER];
+  const invalidHeaders = [
+    'let item of [0]',
+    'var item of [0]',
+    'const item in [0]',
+    ...INVALID_BINDINGS,
+  ];
+  const validBindings = ['const { a, b } of [{ a: 1, b: 2 }]', 'const [a, b] of [[1, 2]]'];
+
+  function threeLayerSource(
+    block: string,
+    depth: number,
+    wrap: (header: string, body: string) => string,
+  ): string {
+    const chain = headers.reduceRight(
+      (body, header, index) => (index === depth ? wrap(header, body) : loop(header, body)),
+      block,
+    );
+    return source('const name = "三层";', NAMED_SCENES, NAMED_LOCALES, chain);
+  }
+
+  function expectAccepted(depth: number, wrap: (header: string, body: string) => string) {
+    const oldSource = threeLayerSource(oldBlock, depth, wrap);
+    const newSource = threeLayerSource(newBlock, depth, wrap);
+    expect(namesWholeBlock(oldSource, title), oldSource).toBe(true);
+    expect(compareModifiedBlocks(oldSource, newSource, [title]), oldSource).toMatchObject({
+      ok: true,
+      outside: null,
+      blocks: [{ test: title, found: true, changed: true, whole: { head: 0 } }],
+    });
+    expect(leftOut(oldSource, newSource, declaration), oldSource).toMatchObject({
+      expected: [],
+      modifiedLeftOut: [FILE],
+    });
+  }
+
+  for (const [depth] of headers.entries()) {
+    for (const header of invalidHeaders) {
+      const wrap = (_header: string, body: string) => loop(header, body);
+      const oldSource = threeLayerSource(oldBlock, depth, wrap);
+      const newSource = threeLayerSource(newBlock, depth, wrap);
+      expect(namesWholeBlock(oldSource, title), oldSource).toBe(false);
+      expect(compareModifiedBlocks(oldSource, newSource, [title]), oldSource).toMatchObject({
+        ok: true,
+        blocks: [{ test: title, found: false }],
+      });
+      expect(leftOut(oldSource, newSource, declaration), oldSource).toMatchObject({
+        expected: [FILE],
+        modifiedLeftOut: [],
+      });
+    }
+    for (const header of validBindings) {
+      expectAccepted(depth, (_header, body) => loop(header, body));
+    }
+  }
+
+  for (const depth of [0, 1]) {
+    expectAccepted(depth, (header, body) => loop(header, ';', body, ';'));
+  }
 });
