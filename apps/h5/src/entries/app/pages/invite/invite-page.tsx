@@ -2,6 +2,7 @@ import { call, has, type BridgeMethods } from '@couli/bridge-sdk';
 import { formatYuan } from '@couli/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactElement, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AsyncImage,
   Button,
@@ -66,6 +67,12 @@ interface InviteConfig {
   links: InviteLinks;
 }
 
+/** 一次页内播报：seq 逐次递增，区分文案相同的前后两次。 */
+interface Notice {
+  seq: number;
+  text: string;
+}
+
 const NO_CONFIG: InviteConfig = { reward: null, links: NO_LINKS };
 
 /** 经桥读奖励活动与帮助入口配置；桥没有该能力或调用失败都按活动无效、入口不显示，不让整页失败。 */
@@ -108,16 +115,22 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
     ...NO_AUTO_FETCH,
   });
   const config = useQuery({ queryKey: CONFIG_KEY, queryFn: loadConfig, ...NO_AUTO_FETCH });
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
-  /** 轻提示：有 ui.toast 走原生，否则页内播报。 */
+  // 页内播报：序号递增，播报句按序号重新挂载，文案相同也是新的一次；逐次同步提交，
+  // 同一轮任务里连着来的两次不被合并成一次渲染。
+  function announce(text: string): void {
+    flushSync(() => setNotice((last) => ({ seq: (last?.seq ?? 0) + 1, text })));
+  }
+
+  /** 轻提示：有 ui.toast 走原生，没有或调用被拒时页内播报；只在异步应答里调用。 */
   function notify(text: string): void {
     const toast = has('ui.toast');
     if (toast === null) {
-      setNotice(text);
+      announce(text);
       return;
     }
-    call(toast, { text }).catch(() => setNotice(text));
+    call(toast, { text }).catch(() => announce(text));
   }
 
   const data = invite.data;
@@ -192,8 +205,8 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
       {reward === null ? null : <RewardCard reward={reward} link={links.rewardRules} />}
       <RulesCard rewardOn={reward !== null} link={links.rules} />
       {notice === null ? null : (
-        <p role="status" className={`${CAPTION} text-center`}>
-          {notice}
+        <p key={notice.seq} role="status" className={`${CAPTION} text-center`}>
+          {notice.text}
         </p>
       )}
     </Page>
