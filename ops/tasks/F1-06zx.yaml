@@ -1,0 +1,23 @@
+id: F1-06zx
+repo: rebate-platform
+title: 后台前端权限快照的二次验证档位认新旧四个词——access-control 的 STEP_UP_TIERS 同时认 totp / sms / sudo / strict（向前兼容；为 B1-18lb #1097 的 [AC-F1-06zb#1] 让路）
+type: impl
+# 2026-11-30 二次验证线入账（编排 D10-3999 / D10-4002）。来由：B1-18lb（#1097）让服务端 /admin/v1/me/permissions 的 step_up_tier 从 totp / sms 改发 sudo / strict（BR-ID-34）；
+#   主干前端 apps/admin/src/providers/access-control/index.ts 写死 STEP_UP_TIERS = { totp, sms }，不认的词映射成 null，于是 #1097 的 CI verify-int-5 里冻结用例 [AC-F1-06zb#1]
+#   （前端快照 == 服务端应答）确定性红。用例没错，不登 modify_existing；改前端这一处。
+# 做法：STEP_UP_TIERS 同时认契约 AdminStepUpTier 的四个词（totp / sms 是过渡期旧词，sudo / strict 是 BR-ID-34 的新词）；未知词仍映射成 null、未知权限点仍丢弃。只改识别，不改任何界面行为：
+#   服务端还发旧词时结果不变；界面按新档位怎么提示归 F1-08ef（等 #1097 合并后做）。若改后类型检查发现消费方（components/step-up 等只认 totp / sms 的地方）编不过，停下报编排，不在本单扩范围。
+# 实现方单测（本单没有规则测试作者）：新建 access-control/index.test.ts，钉 permissionsFromMe 对四个词都映射成同名档位（点的默认档与逐操作例外各一组）、未知词映射成 null（逐操作例外里的未知词被丢弃）。
+# 不依赖 #1097，可先合；合并后 #1097 变基重跑，[AC-F1-06zb#1] 应转绿。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'apps/admin/src/providers/access-control/index.ts'
+  - 'apps/admin/src/providers/access-control/index.test.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
+pr: null
