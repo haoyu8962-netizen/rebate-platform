@@ -55,6 +55,7 @@ it(
           const context = JSON.stringify(deltas);
           expect(result.text, context).toBe(expected);
           expect(result.summary.filterHits, context).toEqual(['amount']);
+          return true;
         },
       ),
       propParams(),

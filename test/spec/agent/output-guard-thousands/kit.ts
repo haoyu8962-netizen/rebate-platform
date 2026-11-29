@@ -14,6 +14,8 @@ export const thousandsCases = [
   ['满1,000减100。', '满1,000减100', '见卡片。'],
   ['满10,000减1,000。', '满10,000减1,000', '见卡片。'],
   ['买了2,300元的那款更好。', '2,300元', '买了见卡片的那款更好。'],
+  ['满1,000减免运费。', '满1,000减', '见卡片免运费。'],
+  ['满 1,000 减免运费。', '满 1,000 减', '见卡片免运费。'],
 ] as const;
 
 export function thousandsCommaPositions(input: string, amount: string): number[] {

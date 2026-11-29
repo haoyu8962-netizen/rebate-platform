@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { modelTextBannedWords } from '../../../../apps/api/src/modules/agent/stream/mount/banned-words.ts';
+import { leaks } from '../output-guard-addenda/kit.ts';
 import { expectAmountOutput, insertLineBreaks } from '../output-guard-hold/kit.ts';
 import { inputVariants, runGuardInput } from '../output-guard-sentence-props/kit.ts';
 import { thousandsCases, thousandsCommaPositions } from './kit.ts';
@@ -29,6 +30,7 @@ it('[AC-B3-06h#4] 只合并符合千分位定义的跨行金额，非金额原�
       expect(result.text, context).toBe(expected);
       expect(result.summary.filterHits, context).toEqual(hits);
     }
+    expect(leaks([{ kind: 'text', text: expected }]), input).not.toContain('amount_in_text');
   }
 });
 
