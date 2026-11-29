@@ -5130,6 +5130,14 @@ it('[CT-06zzzzzzzj] shapes not recognised name no whole block (the file is judge
   const testLoop = foShape((c) => foLoop(c), 1, 'test');
   expect(namesWholeBlock(itLoop, FO20)).toBe(true);
   expect(namesWholeBlock(testLoop, FO20)).toBe(true);
+  // A loop that holds nothing but the next loop: named whole since CT-06zzzzzzzs (D10-3908).
+  const nestedLoop = (c: string): string => foLoop(`for (const i of [0]) {\n${c};\n}`);
+  expect(namesWholeBlock(foShape(nestedLoop), FO20)).toBe(true);
+  expect(compareModifiedBlocks(foShape(nestedLoop), foShape(nestedLoop, 2), [FO20])).toMatchObject({
+    ok: true,
+    outside: null,
+    blocks: [{ test: FO20, found: true, changed: true }],
+  });
   const refused: [string, (c: string) => string][] = [
     ['let head', (c) => foLoop(c, 'for (let row of ROWS)')],
     ['destructuring head', (c) => foLoop(c, 'for (const [row] of [ROWS])')],
@@ -5141,7 +5149,6 @@ it('[CT-06zzzzzzzj] shapes not recognised name no whole block (the file is judge
     ['loop under else', (c) => `if (on) {} else ${foLoop(c)}`],
     ['loop inside a function', (c) => `function f() {\n${foLoop(c)}\n}`],
     ['loop inside a block', (c) => `{\n${foLoop(c)}\n}`],
-    ['nested loop', (c) => foLoop(`for (const i of [0]) {\n${c};\n}`)],
     ['while around', (c) => `while (on) {\n  ${c};\n}`],
     ['loop with a describe', (c) => foLoop(`describe('d', () => {});\n  ${c}`)],
     ['describe in the loop', (c) => foLoop(`describe('d', () => {\n${c};\n})`)],
@@ -5385,6 +5392,232 @@ it('[CT-06zzzzzzzj] merge base → head: a declared row that did not change is f
   expect(
     forOfRows(mBase, rowHead, ['[AC-S1-64#8] timeout 30 分钟后重试一次，仍失败只后台告警']),
   ).toBeNull();
+});
+
+// CT-06zzzzzzzs (D10-3817 / D10-3908, after B1-08zzg's open-pid-before-requote and pids-by-account):
+// a chain of for…of loops, each outer body the next loop alone, whose innermost body holds the one
+// plain it / test with a template title.
+const NL = '[AC-N#1] ${scene} 的 ${mode}';
+const nlCall = (n: number, callee = 'it'): string =>
+  `${callee}(\`${NL}\`, () => {\n  expect(scene.length + mode.length).toBeGreaterThan(${n});\n});`;
+const NL_HEADS = ['const scene of SCENES', 'const locale of [0]', "const mode of ['a', 'b']"];
+/** The loops of `heads` around `body`, the outermost first; `pad` around the body of each but the last. */
+const nlChain = (heads: readonly string[], body: string, pad = ''): string =>
+  heads.reduceRight(
+    (inner, head, i) =>
+      i === heads.length - 1
+        ? `for (${head}) {\n${inner}\n}`
+        : `for (${head}) {\n${pad}${inner}${pad}\n}`,
+    body,
+  );
+const nlFile = (...statements: string[]): string =>
+  [
+    "import { describe, expect, it, test } from 'vitest';",
+    "const SCENES = ['x', 'y'];",
+    "it('[AC-N#0] 静态', () => {\n  expect(1).toBe(1);\n});",
+    ...statements,
+    '',
+  ].join('\n');
+const nlFound = (base: string, head: string) => {
+  const got = compareModifiedBlocks(base, head, [NL]);
+  return { whole: namesWholeBlock(base, NL), found: got.ok && got.blocks[0]?.found === true };
+};
+
+// Wrong implementation: only two layers walked, or `;` next to an inner loop taken for a statement.
+it('[CT-06zzzzzzzs] a chain of two, three or four for…of loops names its innermost it / test whole, empty statements aside', () => {
+  const four = ['const z of [1]', ...NL_HEADS];
+  for (const heads of [NL_HEADS.slice(1), NL_HEADS, four]) {
+    for (const pad of ['', ';']) {
+      for (const callee of ['it', 'test']) {
+        const at = (n: number) => nlFile(nlChain(heads, nlCall(n, callee), pad));
+        const label = at(0);
+        expect(namesWholeBlock(at(0), NL), label).toBe(true);
+        expect(compareModifiedBlocks(at(0), at(1), [NL]), label).toMatchObject({
+          ok: true,
+          outside: null,
+          blocks: [{ test: NL, found: true, changed: true, whole: { head: 1 } }],
+        });
+      }
+    }
+  }
+  // A statement of the innermost body besides the test: as in a loop alone (in the shared rest).
+  const local = (n: number) =>
+    nlFile(nlChain(NL_HEADS, `const k = scene + mode;\n${nlCall(n)}\nvoid k;`));
+  expect(nlFound(local(0), local(1))).toEqual({ whole: true, found: true });
+});
+
+// Wrong implementation: the binding checked on the outermost (or innermost) layer only.
+it('[CT-06zzzzzzzs] every layer takes one identifier, { a, b } or [a, b]; a head of any other form on any layer names nothing', () => {
+  const good = [
+    'const { a, b } of [{ a: 1, b: 2 }]',
+    'const { a } of [{ a: 1 }]',
+    'const {\n  a,\n  b,\n} of [{ a: 1, b: 2 }]',
+    'const [a, b] of [[1, 2]]',
+    'const row of [1].map((x) => [x])',
+  ];
+  const bad = [
+    'let a of [1]',
+    'var a of [1]',
+    'a of [1]',
+    'const a in [1]',
+    'let a = 0; a < 2; a++',
+    'const { a = 1 } of [{ a: 1 }]',
+    'const { a: b } of [{ a: 1 }]',
+    'const { a: { b } } of [{ a: { b: 1 } }]',
+    "const { ['a']: b } of [{ a: 1 }]",
+    'const { a, ...b } of [{ a: 1 }]',
+    'const {} of [{}]',
+    'const [] of [[]]',
+    'const [a = 1] of [[1]]',
+    'const [[a]] of [[[1]]]',
+    'const [{ a }] of [[{ a: 1 }]]',
+    'const [a, ...b] of [[1]]',
+    'const [, a] of [[1, 2]]',
+    'const [a, , b] of [[1, 2, 3]]',
+  ];
+  const withHead = (depth: number, head: string, n: number) =>
+    nlFile(
+      nlChain(
+        NL_HEADS.map((h, i) => (i === depth ? head : h)),
+        nlCall(n),
+      ),
+    );
+  for (const depth of NL_HEADS.keys()) {
+    for (const [heads, want] of [
+      [good, true],
+      [bad, false],
+    ] as const) {
+      for (const head of heads) {
+        const got = nlFound(withHead(depth, head, 0), withHead(depth, head, 1));
+        expect(got, `${depth}: ${head}`).toEqual({ whole: want, found: want });
+      }
+    }
+    // `for await` on that layer.
+    const awaited = (n: number) =>
+      withHead(depth, '@', n).replace('for (@)', 'for await (const a of [1])');
+    expect(nlFound(awaited(0), awaited(1)), `${depth}: for await`).toEqual({
+      whole: false,
+      found: false,
+    });
+  }
+  // A loop alone keeps the one identifier.
+  for (const head of good.slice(0, 4)) {
+    const alone = (n: number) => nlFile(nlChain([head], nlCall(n)));
+    expect(nlFound(alone(0), alone(1)), head).toEqual({ whole: false, found: false });
+  }
+});
+
+// Wrong implementation: only the innermost body looked at (a statement, a test, a describe or a
+// loop of an outer body let through).
+it('[CT-06zzzzzzzs] a chain of any other shape names nothing', () => {
+  const [outer, middle, inner] = NL_HEADS as [string, string, string];
+  const loop = (head: string, body: string) => `for (${head}) {\n${body}\n}`;
+  const plain = "it('[AC-N#8] 静态', () => {});";
+  const group = `${'describe'}('组', () => {});`;
+  const twoLayers = (wrap: (c: string) => string) => (c: string) => loop(outer, wrap(c));
+  const skipped = ['it', 'skip('].join('.');
+  const refused: [string, (c: string) => string][] = [];
+  for (const [what, extra] of [
+    ['a statement', 'void 0;'],
+    ['a declaration', 'const k = 1;'],
+    ['a block', '{}'],
+    ['a test', plain],
+    ['a describe', group],
+    ['a loop', 'while (false) {}'],
+  ] as const) {
+    refused.push(
+      [`${what} before the inner loop`, (c) => loop(outer, `${extra}\n${loop(inner, c)}`)],
+      [`${what} after the inner loop`, (c) => loop(outer, `${loop(inner, c)}\n${extra}`)],
+      [
+        `${what} in the middle body`,
+        (c) => loop(outer, loop(middle, `${loop(inner, c)}\n${extra}`)),
+      ],
+    );
+  }
+  refused.push(
+    ['another test in the innermost body', (c) => nlChain(NL_HEADS, `${c}\n${plain}`)],
+    ['a describe in the innermost body', (c) => nlChain(NL_HEADS, `${group}\n${c}`)],
+    ['a loop in the innermost body', (c) => nlChain(NL_HEADS, `while (false) {}\n${c}`)],
+    [
+      'a loop in an inner head',
+      (c) => loop(outer, loop('const mode of (() => { for (;;) break; return [1]; })()', c)),
+    ],
+    ['an inner loop without braces', (c) => loop(outer, `for (${inner}) ${c}`)],
+    ['an outer loop without braces', (c) => `for (${outer}) ${loop(inner, c)}`],
+    ['a labelled inner loop', twoLayers((c) => `here: ${loop(inner, c)}`)],
+    ['an inner loop under if', twoLayers((c) => `if (true) ${loop(inner, c)}`)],
+    ['an inner loop in a block', twoLayers((c) => `{\n${loop(inner, c)}\n}`)],
+    ['an inner loop in a function', twoLayers((c) => `function f() {\n${loop(inner, c)}\n}`)],
+    ['a while between', twoLayers((c) => `while (true) {\n${loop(inner, c)}\n}`)],
+    ['a chain under if', (c) => `if (true) ${nlChain(NL_HEADS, c)}`],
+    ['a labelled chain', (c) => `here: ${nlChain(NL_HEADS, c)}`],
+    ['a chain in a block', (c) => `{\n${nlChain(NL_HEADS, c)}\n}`],
+    ['a chain in a describe', (c) => `${'describe'}('组', () => {\n${nlChain(NL_HEADS, c)}\n});`],
+    ['a call without its ;', (c) => nlChain(NL_HEADS, c.slice(0, -1))],
+    ['a call under if', (c) => nlChain(NL_HEADS, `if (true) ${c}`)],
+    ['a modifier', (c) => nlChain(NL_HEADS, c.replace(/^it\(/, skipped))],
+  );
+  for (const [name, wrap] of refused) {
+    const got = nlFound(nlFile(wrap(nlCall(0))), nlFile(wrap(nlCall(1))));
+    expect(got, name).toEqual({ whole: false, found: false });
+  }
+});
+
+// Wrong implementation: a chain counted apart from the other kinds (the first hit taken).
+it('[CT-06zzzzzzzs] one text names one block: a second chain, a loop alone, a table or a plain call with it, or one character off, is refused', () => {
+  const chain = (n: number) => nlChain(NL_HEADS, nlCall(n));
+  const base = nlFile(chain(0));
+  const head = nlFile(chain(1));
+  for (const other of [
+    chain(1),
+    nlChain(NL_HEADS.slice(2), nlCall(1)),
+    nlCall(1, 'it.each([1])'),
+    nlCall(1, 'test.for([1])'),
+    nlCall(1),
+  ]) {
+    expect(nlFound(nlFile(chain(0), other), head), other).toEqual({ whole: false, found: false });
+    const got = compareModifiedBlocks(base, nlFile(chain(1), other), [NL]);
+    expect(foReason(got), other).toContain('2 test blocks');
+  }
+  const off = NL.replace('${scene}', '${ scene }');
+  expect(namesWholeBlock(base, off)).toBe(false);
+  expect(compareModifiedBlocks(base, head, [off])).toMatchObject({ blocks: [{ found: false }] });
+  expect(compareModifiedBlocks(base, head.replace(NL, off), [NL])).toMatchObject({
+    blocks: [{ found: false }],
+  });
+});
+
+// Wrong implementation: the inner loop's inline table compared row by row (a row entry accepted),
+// or a head's change let through with the block's.
+it('[CT-06zzzzzzzs] a chain is never compared row by row: forOfRows is null, and a head or a table by name changed is a difference besides', () => {
+  const at = (n: number) =>
+    nlFile(nlChain(["const scene of ['x', 'y']", NL_HEADS[2] ?? ''], nlCall(n)));
+  const base = at(0);
+  for (const [from, to] of [
+    // The heads (not `const SCENES`).
+    ["'b']) {", "'c']) {"],
+    ["'y']) {", "'z']) {"],
+  ] as const) {
+    const rowHead = base.replace(from, to);
+    expect(rowHead, from).not.toBe(base);
+    expect(forOfRows(base, rowHead), from).toBeNull();
+    const row = compareModifiedBlocks(base, rowHead, ['[AC-N#1] x 的 c']);
+    expect(row, from).toMatchObject({ ok: true, blocks: [{ found: false }] });
+    const whole = compareModifiedBlocks(base, at(1).replace(from, to), [NL]);
+    expect(whole.ok && whole.outside, from).toEqual(
+      expect.stringContaining('code outside the tests'),
+    );
+  }
+  expect(forOfRows(base, base, [], true)).toBeNull();
+  // Next to a loop alone, which is still compared row by row: the chain is none of its loops.
+  const beside = (row: string) =>
+    `${base}for (const row of ['p', '${row}']) {\n  it(\`[AC-N#2] \${row}\`, () => {\n    expect(row).toBeTruthy();\n  });\n}\n`;
+  const rows = forOfRows(beside('q'), beside('r'));
+  expect(rows?.loops.map((l) => l.headTest)).toEqual([2]);
+  // A table by name.
+  const named = (n: number) => nlFile(nlChain(NL_HEADS, nlCall(n)));
+  const table = compareModifiedBlocks(named(0), named(1).replace("'y'", "'z'"), [NL]);
+  expect(table.ok && table.outside).toEqual(expect.stringContaining('code outside the tests'));
 });
 
 // CT-06zzzzzzzq (D10-3624 / D10-3769, after CT-26zs's card-bridge-diagnostic-fields:98): a plain

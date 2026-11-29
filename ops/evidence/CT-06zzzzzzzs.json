@@ -1,0 +1,114 @@
+{
+  "risk_note": "RV2 by path (tools/guard). Gate tooling only, no money moves (B1-08zzg gate gap 1; orchestrator D10-3814 / D10-3817 / D10-3820 / D10-3823 / D10-3908 / D10-3910). (1) test-blocks.ts forOfTemplateTests recognises a chain of top-level for…of loops (each body holds only the next loop, optional `;`; every layer fully checked: const … of, a single identifier or an identifiers-only { a, b } / [a, b]; the innermost layer as before) so that its one template-titled plain it / test can be declared whole in modify_existing by its verbatim template text; rule_change only, note required (wholeBlockEntryProblem unchanged); whole block only (forOfRows null); a changed loop header or named table still rejudges the file; single-layer loops behave as before. Fail-closed. (2) red-check.ts mixedOnlyFiles: one line, an unchanged inline literal .each block also takes its expanded names (inlineEach); every row must still be listed in red_exempt, every other condition unchanged, a table that cannot be expanded keeps no names. task-file.ts, evidence-check.ts, task.ts untouched; no import of typescript. One frozen block changed: [AC-CT-06zzzzzzzj#6] 'nested loop' moves from refused to accepted (ledger patch 2, ruling_correction, overturned D10-3107, basis as ruled in D10-3910). Third-class protected paths: the task PR's owner-approved label is decided by the owner.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex code review r1 (full) pass, one S2, fail-closed (FU-CT06S-S2): an object key spelled `for` in an inner loop header (`[{ for: '5m' }]`) is read as another loop, so the registration is refused and the file stays expected. The brief named the two implementer unit tests changed on rulings (test-blocks.test.ts 'nested loop' row, D10-3908; red-check.test.ts conservative .each assertion, D10-3823). Implementation: Opus r1 7bfc9224a (1 of 3). Test machine on that head: --tests (test/spec/ci, tools/guard, tools/lib, tools/ci: 119 files, 2264 tests) exit 0; verify:fast exit 0."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex in two writes ([AC-CT-06zzzzzzzs#1]-[#13]). r1 fail, two S1: conflict with the frozen [AC-CT-06zzzzzzzj#6] (orchestrator D10-3908 ruled, ledger patch 2 #1056) and header checks tested on one layer only; write 2 closed both and the out-of-scope item. r2 (incremental) pass, no findings. Red runs red/1, red/2, red/3 passed; red/3 on the rebased spec with evidence shape 0."
+  },
+  "longrun": {
+    "runs": 1000000,
+    "seed": 20261001,
+    "passed": true,
+    "mode": "ci",
+    "note": "no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check runs on the PR head",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "red_tests": [
+    "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#10] 内联参数表各行均登记时，有无 as const 都可移出混合文件",
+    "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#11] 缺任一行豁免、覆盖指错文件或有用例增删挪时保留混合文件",
+    "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#12] 未改的参数表展不开时，即使申报所有运行名也保留文件",
+    "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#13] 已有混合路径继续适用，证据与先红门禁的应跑清单一致",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#1] 两层内联表只改最内层 it 时按模板原文登记并移出文件",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#2] 两层具名表接受对象解构，三层链也接受只含标识符的数组解构",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#3] 每层循环头和具名表声明的改动仍使整文件重判",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#4] 拒绝不合形的循环链、末层调用和解构绑定",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#5] 模板原文差一个字符或在基线及头提交命中多个块时拒绝",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#6] 嵌套模板登记只接受 rule_change 与非空 note",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#7] 嵌套链只按模板整块登记，表中一行变化也不能按展开名登记",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#8] 原有单层循环、普通模板、参数表和静态标题的登记继续适用",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#9] 登记不合形的链时仍逐条判，未改用例沿用 CT-06p 豁免",
+    "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#10] 三层链逐层检查循环头并允许外层和中间层的空语句"
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/ci/modify-existing-for-of-template/whole-block.test.ts",
+      "test": "[AC-CT-06zzzzzzzj#6] 只接受顶层循环体内直接调用的普通测试",
+      "reason": "ruling_correction",
+      "overturned": "D10-3107",
+      "basis": "规划/11 §4.4",
+      "before": "it('[AC-CT-06zzzzzzzj#6] 只接受顶层循环体内直接调用的普通测试', () => {\n  expect(leftOut(base, head, entry)).toEqual([{ file: FILE, tests: [TITLE] }]);\n\n  const suite = (body: string) => `${'describe'}('group', () => {\\n${body}\\n});`;\n  const cases = [\n    ['嵌套循环', (block: string) => loop(LOOP_HEADER, loop('for (const i of [0])', block))],\n    ['循环内 describe', (block: string) => loop(LOOP_HEADER, suite(block))],\n    ['describe 内循环', (block: string) => suite(loop(LOOP_HEADER, block))],\n    ['条件循环', (block: string) => `if (enabled) ${loop(LOOP_HEADER, block)}`],\n    ['条件调用', (block: string) => loop(LOOP_HEADER, `if (enabled) ${block}`)],\n    ['带修饰符', (block: string) => loop(LOOP_HEADER, block.replace(/^it\\(/, 'it.concurrent('))],\n  ] as const;\n  for (const [name, wrap] of cases) {\n    const otherBase = source(wrap(before));\n    const otherHead = source(wrap(after));\n    expect(namesWholeBlock(otherBase, TITLE), name).toBe(false);\n    expect(compareModifiedBlocks(otherBase, otherHead, [TITLE]), name).not.toMatchObject({\n      ok: true,\n      blocks: [{ found: true }],\n    });\n    expect(leftOut(otherBase, otherHead, entry), name).toEqual([]);\n  }\n});",
+      "after": "it('[AC-CT-06zzzzzzzj#6] 只接受顶层循环体内直接调用的普通测试', () => {\n  expect(leftOut(base, head, entry)).toEqual([{ file: FILE, tests: [TITLE] }]);\n\n  const nestedBase = source(loop(LOOP_HEADER, loop('for (const i of [0])', before)));\n  const nestedHead = source(loop(LOOP_HEADER, loop('for (const i of [0])', after)));\n  expect(namesWholeBlock(nestedBase, TITLE)).toBe(true);\n  expect(compareModifiedBlocks(nestedBase, nestedHead, [TITLE])).toMatchObject({\n    ok: true,\n    blocks: [{ test: TITLE, found: true, changed: true }],\n  });\n  expect(leftOut(nestedBase, nestedHead, entry)).toEqual([{ file: FILE, tests: [TITLE] }]);\n\n  const suite = (body: string) => `${'describe'}('group', () => {\\n${body}\\n});`;\n  const cases = [\n    ['循环内 describe', (block: string) => loop(LOOP_HEADER, suite(block))],\n    ['describe 内循环', (block: string) => suite(loop(LOOP_HEADER, block))],\n    ['条件循环', (block: string) => `if (enabled) ${loop(LOOP_HEADER, block)}`],\n    ['条件调用', (block: string) => loop(LOOP_HEADER, `if (enabled) ${block}`)],\n    ['带修饰符', (block: string) => loop(LOOP_HEADER, block.replace(/^it\\(/, 'it.concurrent('))],\n  ] as const;\n  for (const [name, wrap] of cases) {\n    const otherBase = source(wrap(before));\n    const otherHead = source(wrap(after));\n    expect(namesWholeBlock(otherBase, TITLE), name).toBe(false);\n    expect(compareModifiedBlocks(otherBase, otherHead, [TITLE]), name).not.toMatchObject({\n      ok: true,\n      blocks: [{ found: true }],\n    });\n    expect(leftOut(otherBase, otherHead, entry), name).toEqual([]);\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "old implementation (main's forOfTemplateTests, top-level single layer only): the rule-test head aa22b8293 without the implementation commit, in a detached worktree on the test machine (couli-runs/CT-06zzzzzzzs/tests/2): this block red on an assertion (expected false to be true), the other 6 tests of the file green",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "task": "CT-06zzzzzzzs",
+  "spec_commit": "a9d59bdb7e9c76cf367cfaca34addb86b8e91100",
+  "spec_ref": "d840ba99656122129cc90a54e608def93d444a69",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "a9d59bdb7e9c76cf367cfaca34addb86b8e91100",
+      "tree": "5c52d5ba91cf86d916b8ef0cfdf316b19b25086a",
+      "prop_seed": 20261001,
+      "started_at": "2026-11-29T06:29:02Z",
+      "finished_at": "2026-11-29T06:30:31Z",
+      "red_tests": [
+        "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#10] 内联参数表各行均登记时，有无 as const 都可移出混合文件",
+        "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#11] 缺任一行豁免、覆盖指错文件或有用例增删挪时保留混合文件",
+        "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#12] 未改的参数表展不开时，即使申报所有运行名也保留文件",
+        "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts > [AC-CT-06zzzzzzzs#13] 已有混合路径继续适用，证据与先红门禁的应跑清单一致",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#1] 两层内联表只改最内层 it 时按模板原文登记并移出文件",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#2] 两层具名表接受对象解构，三层链也接受只含标识符的数组解构",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#3] 每层循环头和具名表声明的改动仍使整文件重判",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#4] 拒绝不合形的循环链、末层调用和解构绑定",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#5] 模板原文差一个字符或在基线及头提交命中多个块时拒绝",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#6] 嵌套模板登记只接受 rule_change 与非空 note",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#7] 嵌套链只按模板整块登记，表中一行变化也不能按展开名登记",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#8] 原有单层循环、普通模板、参数表和静态标题的登记继续适用",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#9] 登记不合形的链时仍逐条判，未改用例沿用 CT-06p 豁免",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts > [AC-CT-06zzzzzzzs#10] 三层链逐层检查循环头并允许外层和中间层的空语句"
+      ],
+      "expected": [
+        "test/spec/ci/mixed-inline-each-unchanged/mixed.test.ts",
+        "test/spec/ci/modify-existing-nested-for-of/whole-block.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "70fe3a9c1ff6ee4a8e0d0c9066ede1823e146939c565d4eba719374f53465771"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "8861258b121ba8b01ecabb3278d00403620f5548",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  }
+}

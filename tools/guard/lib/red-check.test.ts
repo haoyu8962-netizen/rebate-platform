@@ -4759,18 +4759,100 @@ it('[CT-06zzzzzr] mixedOnlyFiles keeps the as-const file expected when one row o
     mixed: [],
     expected: [R2_FILE],
   });
-  // An unchanged .each([…] as const) block stays without names: exempt rows do not leave it out.
+  // CT-06zzzzzzzs (D10-3820 / D10-3823; CT-06zzzzzr r2 kept it without names): an unchanged
+  // .each([…] as const) block is named as a changed one — left out when every row of it is
+  // red_exempt, kept when one row is missing.
   const unchangedEach = mixedFile(
     [r2Each(30, R2_ROWS30, 'bound(mode)'), r2Each(31, R2_ROWS31, 'mode'), R2_PLAIN, R2_PLAIN2],
     "import { bound } from '../step-up-digest/payout-summary.ts';",
   );
+  const plainTests = ['[AC-R2#32] 竞态', '[AC-R2#33] 锁'];
+  expect(r2Run(unchangedEach, r2Names.slice(0, 3), [...r2Names.slice(3), ...plainTests])).toEqual({
+    mixed: [R2_FILE],
+    expected: [],
+  });
+  for (const missing of r2Names.slice(3)) {
+    expect(
+      r2Run(unchangedEach, r2Names.slice(0, 3), [
+        ...r2Names.slice(3).filter((n) => n !== missing),
+        ...plainTests,
+      ]),
+      missing,
+    ).toEqual({ mixed: [], expected: [R2_FILE] });
+  }
+});
+
+// Wrong implementation: an unchanged block that cannot be expanded given names (its template, or
+// the rows the ledger writes), or an undeclared changed block taken for an unchanged one.
+it('[CT-06zzzzzzzs] mixedOnlyFiles names an unchanged inline .each table: left out with every row exempt, kept with one row missing or a table that cannot be expanded', () => {
+  const file = `${MIXED_DIR}/unchanged-each.test.ts`;
+  const each = (table: string, title: string, body = 'expect(mode).toBeTruthy();') =>
+    `it.each(${table})('${title}', (mode) => {\n  ${body}\n});`;
+  const run = (
+    blocks: readonly string[],
+    exempt: readonly string[],
+    prelude = '',
+    headBlocks = blocks,
+  ) => {
+    const base = mixedFile([prelude, MX_B, ...blocks], null);
+    const head = mixedFile([prelude, MX_B2, ...headBlocks], MX_IMPORT);
+    const read = {
+      base: (p: string) => (p === file ? base : null),
+      head: (p: string) => (p === file ? head : null),
+    };
+    const task = {
+      renames: [],
+      expected_values: [],
+      red_exempt_outside: [{ file, reason: 'imports the step-up helper' }],
+      red_exempt: exempt.map((t) => mxExempt(file, t)),
+      modify_existing: [mxModify(file, '[AC-X#2] b')],
+    };
+    return ruleTestsLeftOut([file], read, task).expected;
+  };
+  const rows = ['[AC-U#1] x', '[AC-U#1] y'];
+  for (const table of ["['x', 'y'] as const", "['x', 'y']", "['x' as const, 'y'] as const"]) {
+    const block = each(table, '[AC-U#1] %s');
+    expect(run([block], rows), table).toEqual([]);
+    for (const missing of rows) {
+      expect(
+        run(
+          [block],
+          rows.filter((n) => n !== missing),
+        ),
+        `${table} ${missing}`,
+      ).toEqual([file]);
+    }
+    // Only its title declared, a row too many, or the block changed but not declared.
+    expect(run([block], ['[AC-U#1] %s']), table).toEqual([file]);
+    expect(run([block], [...rows, '[AC-U#1] z']), table).toEqual([file]);
+    const changed = each(table, '[AC-U#1] %s', 'expect(await stepUp(mode)).toBeTruthy();');
+    expect(run([block], rows, '', [changed]), table).toEqual([file]);
+  }
+  // A describe around it: the full name with the describe's.
+  const grouped = `${'describe'}('组', () => {\n${each("['x', 'y'] as const", '[AC-U#1] %s')}\n});`;
+  const groupImport = `import { ${'describe'} } from 'vitest';`;
   expect(
-    r2Run(unchangedEach, r2Names.slice(0, 3), [
-      ...r2Names.slice(3),
-      '[AC-R2#32] 竞态',
-      '[AC-R2#33] 锁',
-    ]),
-  ).toEqual({ mixed: [], expected: [R2_FILE] });
+    run(
+      [grouped],
+      rows.map((n) => `组 > ${n}`),
+      groupImport,
+    ),
+  ).toEqual([]);
+  expect(run([grouped], rows, groupImport)).toEqual([file]);
+  // Not expanded: no names, kept whatever is declared.
+  for (const [table, title, prelude] of [
+    ['MODES', '[AC-U#1] %s', "const MODES = ['x', 'y'];"],
+    ["[X, 'y'] as const", '[AC-U#1] %s', "const X = 'x';"],
+    ["[`${X}`, 'y'] as const", '[AC-U#1] %s', "const X = 'x';"],
+    ["['x', 'y'] as const", '[AC-U#1] %o', ''],
+    ["['x', 'y'] as const", '[AC-U#1] %j', ''],
+    ["['x', 'x'] as const", '[AC-U#1] %s', ''],
+  ] as const) {
+    const label = `${table} ${title}`;
+    expect(run([each(table, title)], rows, prelude), label).toEqual([file]);
+  }
+  const looped = `for (const i of [0]) {\n${each("['x', 'y'] as const", '[AC-U#1] %s')}\n}`;
+  expect(run([looped], rows)).toEqual([file]);
 });
 
 // CT-06zzzzzv (D10-2152 / D10-2163): a top-level for…of table over an inline array literal is

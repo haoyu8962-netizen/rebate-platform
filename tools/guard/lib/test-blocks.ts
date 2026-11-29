@@ -792,7 +792,8 @@ export type ComparedBlock = {
    * full names of an `.each` / `.for` block whose table is an inline array of literal rows,
    * `as const` after it or not, expanded as modify_existing expands it (EachExpansion, `table`
    * '': inline), null for any other block or when that expansion fails. Only mixedOnlyFiles
-   * reads it, and only for a changed block whose `names` are null; `names` is unchanged.
+   * reads it, for a block (changed or, CT-06zzzzzzzs, not) whose `names` are null; `names` is
+   * unchanged.
    */
   inlineEach?: string[] | null;
   /**
@@ -2827,14 +2828,22 @@ export function forOfRowBlocks(
 //   modifier, no type arguments) whose title is one template literal with `${…}`, written as a
 //   statement right inside the body of a top-level `for (const <x> of <expression>) { … }` loop,
 //   is named whole by the same verbatim template text (forOfTemplateTests): it covers the block
-//   on every row of the loop. Recognised by the tokens alone; anything else — a nested loop, a
-//   loop with a describe or another loop in its body, a loop or call under a condition, a
-//   labelled or `for await` loop, a destructuring or `let` head, a call that is no statement of
-//   its own or has no `;`, a modifier — is no such block (the file is judged as before). The loop
-//   head and the body's other statements are in the shared rest and its other tests are blocks
-//   of their own, so any change of them is a difference besides (`outside`). The base's block
-//   and the head's must be of one kind (.each / .for table, or for…of plain call); a block whose
-//   for…of rows changed (CT-06zzzzzv) is declared row by row, never by its template.
+//   on every row of the loop. Recognised by the tokens alone; anything else — a loop nested
+//   otherwise than CT-06zzzzzzzs says, a loop with a describe or another loop in its body, a loop
+//   or call under a condition, a labelled or `for await` loop, a destructuring or `let` head, a
+//   call that is no statement of its own or has no `;`, a modifier — is no such block (the file is
+//   judged as before). The loop head and the body's other statements are in the shared rest and
+//   its other tests are blocks of their own, so any change of them is a difference besides
+//   (`outside`). The base's block and the head's must be of one kind (.each / .for table, or
+//   for…of plain call); a block whose for…of rows changed (CT-06zzzzzv) is declared row by row,
+//   never by its template.
+//   CT-06zzzzzzzs (D10-3817 / D10-3908, after B1-08zzg): likewise in a chain of for…of loops — the
+//   outermost a statement of the top level, the body of each outer loop the next loop alone (empty
+//   statements aside), every head `for (const <binding> of <expression>) {` with a binding that is
+//   one identifier or `{ a, b }` / `[a, b]` of identifiers alone, and the innermost body as above
+//   with that one test only. Any loop of the chain of another form: no such block. A chain is
+//   named whole only (forOfRows does not read it), and every head is in the shared rest. A loop
+//   that is no chain keeps the one-identifier head.
 // - CT-06zzzzzzzq (D10-3624 / D10-3769, after CT-26zs): a plain it / test (no modifier, no type
 //   arguments) whose title is one template literal with `${…}`, written as a statement of its own
 //   ended by `;` at the top level or right inside the callback body (`() => { … }` or
@@ -2919,11 +2928,6 @@ type BlockView = {
 /** Keywords of a loop statement (forOfTemplateTests: none in the loop body outside a test). */
 const LOOP_KEYWORDS = new Set(['for', 'while', 'do']);
 
-/**
- * CT-06zzzzzzzj (D10-3107 / D10-3143 甲): the indexes, among the outermost test calls, of the
- * calls that may be named whole by their title template inside a for…of loop (see the comment
- * above ModifiedBlock). Fail-closed: a shape not recognised here is not one.
- */
 /** parent[k]: the innermost open bracket around token k (-1: the top level). */
 function bracketParents(tokens: readonly Token[]): number[] {
   const parent = new Array<number>(tokens.length).fill(-1);
@@ -2936,6 +2940,12 @@ function bracketParents(tokens: readonly Token[]): number[] {
   return parent;
 }
 
+/**
+ * CT-06zzzzzzzj (D10-3107 / D10-3143 甲): the indexes, among the outermost test calls, of the
+ * calls that may be named whole by their title template inside a for…of loop or (CT-06zzzzzzzs,
+ * D10-3817 / D10-3908) the innermost loop of a chain of for…of loops (see the comment above
+ * ModifiedBlock). Fail-closed: a shape not recognised here is not one.
+ */
 function forOfTemplateTests(scanned: Scanned): Set<number> {
   const { tokens, match, suites, tests } = scanned;
   const parent = bracketParents(tokens);
@@ -2943,18 +2953,58 @@ function forOfTemplateTests(scanned: Scanned): Set<number> {
   for (const c of tests) for (let k = c.start; k <= c.end; k += 1) inTest[k] = true;
   const is = (k: number, text: string, kind: Token['kind']): boolean =>
     tokens[k]?.text === text && tokens[k]?.kind === kind;
+  // Only `;` (empty statements) from token `from` up to token `to` (exclusive).
+  const onlyEmpty = (from: number, to: number): boolean => {
+    for (let k = from; k < to; k += 1) if (!is(k, ';', 'punct')) return false;
+    return true;
+  };
+  // The loop whose body opens at `brace`: `for (const <binding> of <expression>) {`, the binding
+  // one identifier (`single`) or `{ a, b }` / `[a, b]` of identifiers alone (CT-06zzzzzzzs: no
+  // default, nesting, rename, computed key, rest or hole). Null: anything else (`for await` has no
+  // `for (`).
+  const loopAt = (brace: number): { at: number; single: boolean } | null => {
+    if (brace < 0 || !is(brace, '{', 'punct') || !is(brace - 1, ')', 'punct')) return null;
+    const op = match[brace - 1] as number;
+    if (!is(op - 1, 'for', 'id') || !is(op + 1, 'const', 'id')) return null;
+    let of = op + 3;
+    const single = tokens[op + 2]?.kind === 'id';
+    if (!single) {
+      if (!is(op + 2, '{', 'punct') && !is(op + 2, '[', 'punct')) return null;
+      const close = match[op + 2] as number;
+      if (close === op + 3) return null;
+      // Identifier, comma, identifier … (a last comma allowed).
+      for (let k = op + 3; k < close; k += 1) {
+        if ((k - op) % 2 === 1 ? tokens[k]?.kind !== 'id' : !is(k, ',', 'punct')) return null;
+      }
+      of = close + 1;
+    }
+    if (!is(of, 'of', 'id') || of + 1 >= brace - 1) return null;
+    return { at: op - 1, single };
+  };
   const out = new Set<number>();
   tests.forEach((c, ti) => {
-    // The loop: `for (const <x> of <expression>) {`, a statement of the top level.
+    // The loops, from the one right around the call out to a statement of the top level: every
+    // one of them of the form of loopAt, and the body of each outer one the next loop alone.
     const brace = parent[c.start] as number;
-    if (brace < 0 || !is(brace, '{', 'punct') || !is(brace - 1, ')', 'punct')) return;
-    const op = match[brace - 1] as number;
-    const f = op - 1;
-    if (!is(f, 'for', 'id') || parent[f] !== -1) return;
-    // After `;` or `}` (not `if (…) for`, `else for`, a label …; `for await` has no `for (`).
-    if (f > 0 && !is(f - 1, ';', 'punct') && !is(f - 1, '}', 'punct')) return;
-    if (!is(op + 1, 'const', 'id') || tokens[op + 2]?.kind !== 'id') return;
-    if (!is(op + 3, 'of', 'id') || op + 4 >= brace - 1) return;
+    const fors = new Set<number>();
+    let outer = brace;
+    for (;;) {
+      const loop = loopAt(outer);
+      if (loop === null) return;
+      fors.add(loop.at);
+      const up = parent[loop.at] as number;
+      if (up === -1) {
+        const f = loop.at;
+        // After `;` or `}` (not `if (…) for`, `else for`, a label …).
+        if (f > 0 && !is(f - 1, ';', 'punct') && !is(f - 1, '}', 'punct')) return;
+        // One loop alone: one identifier, as before CT-06zzzzzzzs.
+        if (fors.size === 1 && !loop.single) return;
+        break;
+      }
+      if (!onlyEmpty(up + 1, loop.at)) return;
+      if (!onlyEmpty((match[outer] as number) + 1, match[up] as number)) return;
+      outer = up;
+    }
     // The call: a statement of its own right in the loop body, ended by `;`.
     if (c.start - 1 !== brace && !is(c.start - 1, ';', 'punct')) return;
     if (c.end === c.close || !is(c.end, ';', 'punct')) return;
@@ -2963,12 +3013,14 @@ function forOfTemplateTests(scanned: Scanned): Set<number> {
     const title = tokens[c.open + 1];
     if (title?.kind !== 'tpl' || title.parts === undefined || title.parts.length < 2) return;
     if (title.parts.includes(null) || !is(c.open + 2, ',', 'punct')) return;
-    // The loop body: no describe, no other loop outside the tests.
-    const end = match[brace] as number;
-    if (suites.some((s) => brace < s.start && s.start < end)) return;
-    for (let k = brace + 1; k < end; k += 1) {
+    // The loop body (of a chain, the outermost's): no describe, no other loop outside the tests;
+    // a chain holds this one test alone.
+    const end = match[outer] as number;
+    if (suites.some((s) => outer < s.start && s.start < end)) return;
+    if (fors.size > 1 && tests.some((x) => x !== c && outer < x.start && x.start < end)) return;
+    for (let k = outer + 1; k < end; k += 1) {
       const t = tokens[k] as Token;
-      if (inTest[k] || t.kind !== 'id' || !LOOP_KEYWORDS.has(t.text)) continue;
+      if (inTest[k] || fors.has(k) || t.kind !== 'id' || !LOOP_KEYWORDS.has(t.text)) continue;
       if (tokens[k - 1]?.text !== '.' && tokens[k - 1]?.text !== '?.') return;
     }
     out.add(ti);
