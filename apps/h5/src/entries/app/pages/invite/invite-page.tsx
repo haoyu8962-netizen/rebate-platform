@@ -1,4 +1,4 @@
-import { call, has } from '@couli/bridge-sdk';
+import { call, has, type BridgeMethods } from '@couli/bridge-sdk';
 import { formatYuan } from '@couli/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactElement, type ReactNode } from 'react';
@@ -214,6 +214,79 @@ function openArticle(target: HelpTarget): void {
   call(navOpen, target).catch(() => undefined);
 }
 
+type SaveImageResult = BridgeMethods['media.saveImage']['result'];
+type SaveItem = SaveImageResult['items'][number];
+
+/** 逐张结果的 status 与 failed 项可带的 reason（规划/04 §9；D10-3748），按生成的契约定型。 */
+const SAVE_STATUSES: readonly SaveItem['status'][] = ['saved', 'failed', 'cancelled'];
+const SAVE_REASONS: readonly NonNullable<SaveItem['reason']>[] = [
+  'permission_denied',
+  'too_large',
+  'unsupported_type',
+  'decode_failed',
+  'download_failed',
+  'timeout',
+];
+/** urls 沿用既有上限 9 张。 */
+const MAX_SAVE_IMAGES = 9;
+
+function isCount(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+function isSaveItem(value: unknown, total: number): value is SaveItem {
+  if (typeof value !== 'object' || value === null) return false;
+  const { index, status, reason } = value as Record<string, unknown>;
+  if (!isCount(index, total - 1)) return false;
+  if (!(SAVE_STATUSES as readonly unknown[]).includes(status)) return false;
+  if (reason === undefined) return true;
+  return status === 'failed' && (SAVE_REASONS as readonly unknown[]).includes(reason);
+}
+
+/**
+ * 以逐张明细为准核对汇总：items 恰有 total 项、每个 index 只出现一次，succeeded / failed / cancelled
+ * 分别等于 status 为 saved / failed / cancelled 的项数。任何一处对不上返回 null（按保存失败处理）。
+ */
+function consistentSummary(value: unknown): SaveImageResult | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { total, succeeded, failed, cancelled, items } = value as Record<string, unknown>;
+  if (!isCount(total, MAX_SAVE_IMAGES) || total === 0) return null;
+  if (!Array.isArray(items) || items.length !== total) return null;
+  if (!items.every((item) => isSaveItem(item, total))) return null;
+  const list = items as SaveItem[];
+  if (new Set(list.map((item) => item.index)).size !== total) return null;
+  const count = (status: SaveItem['status']) =>
+    list.filter((item) => item.status === status).length;
+  if (
+    succeeded !== count('saved') ||
+    failed !== count('failed') ||
+    cancelled !== count('cancelled')
+  ) {
+    return null;
+  }
+  return value as SaveImageResult;
+}
+
+/**
+ * media.saveImage 逐张汇总 → 恰好一条结果提示的文案（规划/04 §9 RA-05；BR-TEXT-14 表 C；BR-ID-13）：
+ * 全部保存 → share.saved；0 < succeeded < total → share.save_images.partial；0 张成功时一律
+ * share.save_images.failed（含全部取消），唯一例外是全部 failed 且原因都是 permission_denied →
+ * perm.photos.denied_forever。形状不对、或计数与逐张明细对不上的应答按保存失败处理，绝不报成功。
+ */
+export function saveResultNotice(result: SaveImageResult | null | undefined): string {
+  const summary = consistentSummary(result);
+  if (summary === null) return t('share.save_images.failed');
+  const { total, succeeded, items } = summary;
+  if (succeeded === total) return t('share.saved', { n: String(succeeded) });
+  if (succeeded > 0) {
+    return t('share.save_images.partial', { succeeded: String(succeeded), total: String(total) });
+  }
+  const denied = items.every(
+    (item) => item.status === 'failed' && item.reason === 'permission_denied',
+  );
+  return denied ? t('perm.photos.denied_forever') : t('share.save_images.failed');
+}
+
 export function CodeCard({
   code,
   link,
@@ -252,16 +325,16 @@ export function CodeCard({
     call(handle, { urls: [posterUrl] }).catch(() => undefined);
   }
 
-  // 保存服务端出图（TECH-13）；相册权限说明由原生在首次保存前给出，被拒（saved=false）时提示（BR-ID-13）。
+  // 保存服务端出图（TECH-13）；相册权限说明由原生在首次保存前给出。每次应答只在这一处回调里
+  // 出恰好一条结果提示（saveResultNotice），桥报错时不提示。
   function save(): void {
     if (posterUrl === null) return;
     const handle = has('media.saveImage');
     if (handle === null) return;
-    call(handle, { urls: [posterUrl] })
-      .then((result) => {
-        if (!result.saved) notify(t('perm.photos.denied_forever'));
-      })
-      .catch(() => undefined);
+    call(handle, { urls: [posterUrl] }).then(
+      (result) => notify(saveResultNotice(result)),
+      () => undefined,
+    );
   }
 
   return (

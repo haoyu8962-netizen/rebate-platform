@@ -12,7 +12,7 @@ function ConformancePage({ controller }: { controller: ConformanceController }):
   useEffect(() => controller.start(() => frameRef.current?.contentWindow ?? null), [controller]);
   const taps = result.cases.filter(controller.awaitsTap);
   return (
-    <main className="min-h-dvh p-4" data-status={result.status}>
+    <main className="min-h-dvh p-4" data-status={result.status} data-host={controller.host}>
       {controller.frameSrc === null ? null : (
         <iframe
           ref={frameRef}

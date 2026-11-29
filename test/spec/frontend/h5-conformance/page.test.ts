@@ -50,16 +50,27 @@ it.each(normalMethods)(
       user: { phone: 'fixture-phone' },
       nested: { signing: 'fixture-only-signature' },
     };
+    const id = `${method}/normal`;
+    const definition = buildCaseTable().find((row) => row.id === id)!;
+    const saveCount =
+      method === 'media.saveImage'
+        ? (paramsForCase(definition) as { urls: unknown[] }).urls.length
+        : 0;
+    const saveSummary = {
+      total: saveCount,
+      succeeded: saveCount,
+      failed: 0,
+      cancelled: 0,
+      items: Array.from({ length: saveCount }, (_, index) => ({ index, status: 'saved' })),
+    };
     const native = installBridge((request) => ({
       id: request.id,
       code: 0,
       msg: 'private-native-message',
-      data: secret,
+      data: request.method === 'media.saveImage' ? saveSummary : secret,
     }));
-    const id = `${method}/normal`;
     select(id);
     const page = render(createConformanceShell());
-    const definition = buildCaseTable().find((row) => row.id === id)!;
     await waitFor(() => expect(result().cases.map((row) => row.id)).toEqual([id]));
     expect(result().bridge_present).toBe(true);
     if (definition.trigger === 'tap') {

@@ -1,4 +1,5 @@
-// Runs the selected cases and publishes window.__RESULT__ (规划/03 §5.5). Bridge calls go only
+// Runs the selected cases and publishes window.__RESULT__ (规划/03 §5.5), with the run context
+// (declared host, pending-call markers) in window.__RESULT_CONTEXT__. Bridge calls go only
 // through the untyped conformance `invoke`; events through the conformance `onRaw()`, which keeps
 // native data unfiltered so contract violations stay visible. Method results are never stored:
 // a success is recorded as `{ ok: true }` and a failure as its code.
@@ -14,14 +15,18 @@ import {
   isPlatform,
   needsGesture,
   paramsForCase,
+  pendingCallForCase,
   selectCases,
 } from './cases.ts';
 import type {
   CaseOutcome,
   ConformanceCase,
+  ConformanceContext,
+  ConformanceHost,
   ConformancePlatform,
   ConformanceResult,
   FrameReport,
+  PendingCall,
 } from './model.ts';
 import {
   completeAutoRuns,
@@ -30,6 +35,7 @@ import {
   recordOutcome,
   replaceCases,
 } from './result.ts';
+import { awaitsUserDialog, declaredHost, resultCheck } from './settlement.ts';
 
 export const FRAME_MESSAGE_TYPE: FrameReport['type'] = 'couli.bridge-conformance/frame';
 /** Without a report from the subframe within this time, the subframe call did not succeed. */
@@ -42,17 +48,32 @@ const FRAME_SILENT: CaseOutcome = { ok: false, code: 90003 };
  * have a timeout get it on top, so the SDK's own 90003 always comes first.
  */
 export const CASE_WATCHDOG_MS = 15_000;
+/**
+ * Replaces CASE_WATCHDOG_MS for rows that wait for the tester in a system dialog (settlement.ts
+ * awaitsUserDialog): reading the permission prompt may take longer than 15 s, and that wait is not
+ * a silent native side. It stays finite so a dialog nobody answers still ends the run with 90003.
+ */
+export const USER_DIALOG_WAIT_MS = 45_000;
 const CASE_SILENT: CaseOutcome = { ok: false, code: 90003 };
 const NATIVE_ERROR = 90500;
+const CONTEXT_SCHEMA: ConformanceContext['schema'] = 'couli.bridge-conformance-context/1';
 
 function isBridgeErrorCode(code: unknown): code is number {
   return (bridge.bridgeErrorCodes as readonly unknown[]).includes(code);
 }
 
-/** Success, or the failure code only (never the native message or data). */
-export async function probe(method: string, params: unknown): Promise<CaseOutcome> {
+/**
+ * Success, or the failure code only (never the native message or data). With `check`, a code-0
+ * reply counts as success only when its data passes; otherwise it is recorded as 90500.
+ */
+export async function probe(
+  method: string,
+  params: unknown,
+  check: ((data: unknown) => boolean) | null = null,
+): Promise<CaseOutcome> {
   try {
-    await invoke(method, params);
+    const data = await invoke(method, params);
+    if (check !== null && !check(data)) return { ok: false, code: NATIVE_ERROR };
     return { ok: true };
   } catch (error) {
     const code: unknown =
@@ -94,11 +115,18 @@ function publish(result: ConformanceResult): void {
   (window as unknown as { __RESULT__?: ConformanceResult }).__RESULT__ = result;
 }
 
+function publishContext(context: ConformanceContext): void {
+  (window as unknown as { __RESULT_CONTEXT__?: ConformanceContext }).__RESULT_CONTEXT__ = context;
+}
+
 /** Page state for one load of the conformance entry; React reads it as an external store. */
 export class ConformanceController {
   /** Same-origin URL of the subframe probe, or null when that case is not selected. */
   readonly frameSrc: string | null;
+  /** Trusted host declared by `?host=`; the same rows run unchanged in either host. */
+  readonly host: ConformanceHost;
   private result: ConformanceResult;
+  private context: ConformanceContext;
   /** Selected rows before the platform filter (platform-limited rows wait for app.getEnv). */
   private readonly selected: ConformanceCase[];
   private readonly explicit: boolean;
@@ -120,7 +148,10 @@ export class ConformanceController {
       : null;
     // Until the platform is known only unrestricted rows exist (and none has run yet).
     this.result = createResult(casesForPlatform(cases, null), isInApp(), unknown_cases);
+    this.host = declaredHost(search);
+    this.context = { schema: CONTEXT_SCHEMA, host: this.host, pending_calls: [] };
     publish(this.result);
+    publishContext(this.context);
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -204,6 +235,12 @@ export class ConformanceController {
     for (const listener of this.listeners) listener();
   }
 
+  private updateContext(change: (context: ConformanceContext) => ConformanceContext): void {
+    if (this.disposed) return;
+    this.context = change(this.context);
+    publishContext(this.context);
+  }
+
   private finishOne(): void {
     this.remaining -= 1;
     if (this.remaining === 0) this.update(completeAutoRuns);
@@ -212,20 +249,69 @@ export class ConformanceController {
   /**
    * `guarded`: the automatic run arms the watchdog so one silent call cannot stall the queue.
    * Button rows are not guarded: they block nothing, and their native flows (login, platform
-   * authorisation, system dialogs) may legitimately take longer than the watchdog.
+   * authorisation, system dialogs) may legitimately take longer than the watchdog. Guarded rows
+   * that wait in a system dialog get the longer user-dialog window (see watch).
    */
   private async execute(row: ConformanceCase, guarded: boolean): Promise<void> {
     if (row.category === 'no_gesture') await this.waitForNoGesture();
     if (this.disposed) return;
     const since = performance.now();
-    const call = probe(row.method, paramsForCase(row));
-    const outcome = guarded ? await this.watch(call, row.method) : await call;
-    this.update((result) => recordOutcome(result, row.id, outcome, elapsed(since)));
+    const settle = this.settleOnce(row.id, since);
+    const pending = pendingCallForCase(row);
+    if (pending !== null) this.openPending(row.id, pending.method, pending.params);
+    // The check gets its own copy of the params, so it counts the urls this row sent.
+    const call = probe(row.method, paramsForCase(row), resultCheck(row.id, paramsForCase(row)));
+    const outcome = guarded ? await this.watch(call, row) : await call;
+    settle(outcome);
   }
 
-  /** First of the reply and the watchdog wins; a reply after the watchdog is ignored. */
-  private watch(call: Promise<CaseOutcome>, method: string): Promise<CaseOutcome> {
-    const ms = (contractTimeoutMs(method) ?? 0) + CASE_WATCHDOG_MS;
+  /**
+   * The single terminal record of one bridge call (03 §5.3): the first outcome is written and
+   * published, any later one for the same call (a repeated or late native reply) is dropped.
+   * A new call — another tap on the same row — gets its own record.
+   */
+  private settleOnce(id: string, since: number): (outcome: CaseOutcome) => void {
+    let settled = false;
+    return (outcome) => {
+      if (settled) return;
+      settled = true;
+      this.update((result) => recordOutcome(result, id, outcome, elapsed(since)));
+    };
+  }
+
+  /**
+   * RA-03 destroy flow: sends the call and leaves it open, then publishes the "sent, not settled"
+   * marker before the row's own call goes out (the SDK posts the request before invoke returns).
+   * The marker turns 'settled' only if a reply really arrives while the page is alive; after the
+   * page is closed nothing is written, and the cancel is checked by native tooling, not here.
+   */
+  private openPending(caseId: string, method: string, params: unknown): void {
+    const reply = probe(method, params);
+    const index = this.context.pending_calls.length;
+    this.updateContext((context) => ({
+      ...context,
+      pending_calls: [
+        ...context.pending_calls,
+        { case_id: caseId, method, state: 'sent', outcome: null },
+      ],
+    }));
+    void reply.then((outcome) =>
+      this.updateContext((context) => ({
+        ...context,
+        pending_calls: context.pending_calls.map((call, position): PendingCall =>
+          position === index ? { ...call, state: 'settled', outcome: { ...outcome } } : call,
+        ),
+      })),
+    );
+  }
+
+  /**
+   * First of the reply and the watchdog wins; a reply after the watchdog is ignored. Rows that wait
+   * for the tester in a system dialog are timed by USER_DIALOG_WAIT_MS, not CASE_WATCHDOG_MS.
+   */
+  private watch(call: Promise<CaseOutcome>, row: ConformanceCase): Promise<CaseOutcome> {
+    const wait = awaitsUserDialog(row.id) ? USER_DIALOG_WAIT_MS : CASE_WATCHDOG_MS;
+    const ms = (contractTimeoutMs(row.method) ?? 0) + wait;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.watchdogs.delete(timer);
