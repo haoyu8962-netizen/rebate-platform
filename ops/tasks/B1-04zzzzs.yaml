@@ -1,0 +1,32 @@
+id: B1-04zzzzs
+repo: rebate-platform
+title: '淘宝 appKey 首尾空白等坏值不再让授权签发 50001：web_code 因 appKey 不可用时与 sdk_token 同样降级——两种都不可用答 auth_unavailable、不签 state、恰好一条告警；只 web_code 可用时照常'
+type: impl
+# 2026-11-29 w1 入账（编排 D10-3961 / D10-3962；FU-TB-APPKEY-WHITESPACE，D10-3901；来由 B1-04zzzzr 资金评审 r2 / r3 S1，主干 B1-04zzzzm 起既有）。用户授权边界，RV2，Codex 资金评审。部署侧 appKey 首尾空白校验 ops 已挂进 staging 构建（D10-3956），本单是服务端兜底。
+# 现状（主干 1f2093cdd92b）：TAOBAO_APP_KEY 一个值同时供 sdk_token 与 web_code。taobaoAuthUrlPlan（application/union-auth-state.ts:92）只判空串；taobaoFilingConfigured（infra/auth-apps.ts:281）用 trim 判有无，首尾空白都放行。
+#   sdk_token：真实解析器遇无法记录的 appKey 抛 SdkAppUnavailableError（auth-apps.ts:186–196），taobaoIssuedMethods（union-auth-state.ts:277）去掉 sdk_token 并即刻打一条 linking.auth.sdk_app_key_unavailable（B1-04zzzzr，D10-3807）。
+#   web_code：同一坏 appKey 在 taobaoUserOAuthRef → parseTaobaoUserOAuthRef 失败处抛普通 Error（「cannot be recorded」），taobaoIssuedMethods 照「其他失败照旧抛」抛出 → auth-url / 商品 open / 店铺 open / 分享整次 50001、无告警。
+# 做法：① web_code 因 appKey（或其 OAuth 引用）不可记录而不可用时，解析器给可区分的结果（如与 SdkAppUnavailableError 同类的专用错误），签发处把 web_code 也按 D10-3807 去掉；其余方式照常签发；一种不剩照现有「无可签方式」路径答 30101 / 30102 reason=auth_unavailable、不签 state。
+#   ② 告警：每次签发恰好一条 error 级平铺告警（event = alert、app_id、trace_id、client，不含 appKey 值与引用原文）。只 sdk_token 不可用 → 沿用 linking.auth.sdk_app_key_unavailable（B1-04zzzzr 已钉）；web_code 不可用（不论 sdk_token 是否也不可用）→ 一条 linking.auth.taobao_app_unavailable，不再另打 sdk 那条。
+#   告警登记（D10-3962 核）：无登记处，照 sdk_app_key_unavailable 先例——事件名常量与 SDK_APP_KEY_UNAVAILABLE 并列定义在 union-auth-state.ts；infra/monitoring/rules/*.yaml 是 Prometheus 指标规则、不登日志事件，union.module.ts 的 TAOBAO_PUBLISHER_CODES 只管联盟适配器告警码，contracts 与规划 04 均无告警事件表。
+#   ③ 其他解析失败（prod 无应用、回调地址未配置等现有路径、非配置类错误）处理不变，不得被这条降级吞掉；生产照旧不下发 sdk_token；只 web_code 可用、appKey 合法时行为不变。
+#   ④ 不改启动检查（platform/config/taobao-startup.ts 不在本单；部署侧校验见 D10-3956）；taobaoFilingConfigured 与 taobaoAuthUrlPlan 是否也把首尾空白判为未配置由实现定，但对外行为须满足上面 ①–③ 与规则测试。
+# 规则测试钉（真实解析器 createTaobaoUnionAuthApps 为主，staging，假传输）：(a) 只配 ["web_code"]、appKey 坏（尾空格 / 首空格 / 全空白各一）→ auth-url 30101、商品 open 30101 与 30102 都 auth_unavailable、不签 state、恰好一条 taobao_app_unavailable；(b) 两种都配（["sdk_token","web_code"] 与 ["web_code","sdk_token"] 两种顺序）、共用坏 appKey → 同 (a)，全请求只一条告警；
+#   (c) sdk 坏 web 好（组合解析器：sdk_token 引用不可用、web_code 正常）→ 只发 web_code、state 只记 web_code、不带 sdk_app_key、恰好一条 sdk_app_key_unavailable（回归）；(d) 两种都好 → 照配置下发、带 sdk_app_key、无告警（回归）；店铺 open 与分享 30101 至少各一例 (b)；prod 与其他解析失败照旧。
+refs: [BR-ID-17]
+refs_hash:
+  BR-ID-17: abf653e68588
+deps: []
+paths:
+  - 'apps/api/src/modules/linking/application/{union-auth-state,union-auth-state.test,union-auth-url,union-auth-url.test,link-open-taobao,link-open-taobao.test,shop-open,shop-open.test,shares,shares.test}.ts'
+  - 'apps/api/src/modules/linking/infra/{auth-apps,auth-apps.test}.ts'
+  - 'apps/api/src/modules/linking/{linking.module,linking.module.test}.ts'
+test_paths:
+  - 'test/spec/linking/taobao-app-key-invalid/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/taobao-app-key-invalid/**'
+status: todo
+pr: null
