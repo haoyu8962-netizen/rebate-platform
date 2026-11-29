@@ -8,6 +8,8 @@
 //   published rule version can be selected: 'unavailable', nothing written; the caller does not restore.
 // - A commission not reported yet, or a selected version without the platform's rule or reserve: 'ready'
 //   with the usual snapshot-class pending row, which the retry scan and the update path pick up.
+// - B1-08zzj (BR-CALC-19): the scene is first orders.attr_pid_scene (the promotion-spot scene at the hit,
+//   D10-3808 / B1-08zzi); only when that column is empty is the order pid's scene read now.
 // Everything goes through runCommissionSnapshot; a port failure rejects and rolls the restore back.
 // Logs carry flat fields only.
 import type { DB } from '@couli/db';
@@ -92,14 +94,19 @@ export function createRestoreSnapshot(deps: RestoreSnapshotDeps) {
     });
     if (paid === null) return refused(order, 'paid_at_unknown');
 
+    // B1-08zzj: the scene stored at the hit (D10-3808 / B1-08zzi) wins; only an empty column reads the
+    // registration. `?? null` so a row without the column (a unit-test double) counts as empty.
+    const storedScene = order.attr_pid_scene ?? null;
     const scene =
-      order.pid === null || order.pid === ''
-        ? null
-        : await deps.pidScene(trx, {
-            appId: order.app_id,
-            platform: order.platform,
-            pid: order.pid,
-          });
+      storedScene !== null
+        ? storedScene
+        : order.pid === null || order.pid === ''
+          ? null
+          : await deps.pidScene(trx, {
+              appId: order.app_id,
+              platform: order.platform,
+              pid: order.pid,
+            });
     if (scene === null && findPlatformRules(order.platform)?.taolijinPidScene === true) {
       return refused(order, 'pid_scene_unknown');
     }
