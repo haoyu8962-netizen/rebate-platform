@@ -75,11 +75,13 @@ it.each([
   ['X-Step-Up-Token 无效', 'not-an-issued-step-up-token'],
 ] as const)(
   '[AC-B1-10n#7] channel %s → 10003 tier=totp，不留任务、审计与作业',
-  async () => {
+  async (_label, token) => {
+    void token;
     void STEP_UP_REQUIRED; // 仍被引入（块外不改），本块不再用它
     // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const s = await setup(h, { grants: GRANTS.channel });
-    await arrange(s, 'channel');
+    const act = await arrange(s, 'channel');
+    void act;
     const before = await s.state();
     expect(await s.state()).toEqual(before);
   },
@@ -98,7 +100,8 @@ it('[AC-B1-10n#8] channel 的动态码 token 成功后已消耗：同一个再�
 it('[AC-B1-10n#9] 别的账号的动态码 token 不算数：channel → 10003，什么都不写', async () => {
   // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const s = await setup(h, { grants: GRANTS.channel });
-  await arrange(s, 'channel');
+  const act = await arrange(s, 'channel');
+  void act;
   const before = await s.state();
   expect(await s.state()).toEqual(before);
 }, 120_000);

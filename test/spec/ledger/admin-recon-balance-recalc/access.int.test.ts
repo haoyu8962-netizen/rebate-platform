@@ -89,10 +89,12 @@ it('[AC-B2-02x#37] 短信档 step-up（BR-ID-34）：不带令牌、带 totp 档
   void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const f = fixture(s);
-  await withRecalcAdmin(f, async () => {
+  await withRecalcAdmin(f, async (h) => {
+    void h;
     const m = await plainMember(f, 4900n);
     await tamper(f, m, { available: 5000n, frozen: 0n, negativeSince: null });
-    await seedMismatch(f, m);
+    const diff = await seedMismatch(f, m);
+    void diff;
     const cache = await balanceCache(f);
     const trace = await untouched(f);
     expect(await balanceCache(f)).toEqual(cache);

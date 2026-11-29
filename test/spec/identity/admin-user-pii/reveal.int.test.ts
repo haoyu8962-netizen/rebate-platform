@@ -102,8 +102,8 @@ it('[AC-F1-07a#9] totp 令牌成功后不可复用；新令牌的相同请求仍
   const first = await stepUp(f);
   await success(await reveal(f, target.id, { stepUp: first }), target);
   const afterFirst = await audits(h, f);
-  const second = await stepUp(f);
   expect(await audits(h, f)).toEqual(afterFirst);
+  const second = await stepUp(f);
   await success(await reveal(f, target.id, { stepUp: second }), target);
   const rows = (await audits(h, f)).filter((row) => row.action === 'user_pii_reveal');
   expect(rows).toHaveLength(2);

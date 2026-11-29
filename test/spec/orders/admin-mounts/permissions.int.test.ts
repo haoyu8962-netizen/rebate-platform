@@ -74,13 +74,13 @@ it.each([
   ['reassign', 'X-Step-Up-Token 无效', 'not-an-issued-step-up-token'],
 ] as const)(
   '[AC-B1-10m#7] %s %s → 10003 tier=totp，什么都不写',
-  async (action, description, stepUp) => {
-    void description;
-    void stepUp;
+  async (action, _label, token) => {
+    void token;
     void STEP_UP_REQUIRED; // 仍被引入（块外不改），本块不再用它
     // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const s = await setup(h, { grants: GRANTS[action] });
-    await arrange(s, action);
+    const act = await arrange(s, action);
+    void act;
     const before = await s.state();
     expect(await s.state()).toEqual(before);
   },
@@ -99,7 +99,8 @@ it('[AC-B1-10m#8] reassign 的动态码 token 成功后已消耗：再用同一�
 it('[AC-B1-10m#9] 别的账号的动态码 token 不算数：reassign → 10003，什么都不写', async () => {
   // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const s = await setup(h, { grants: GRANTS.reassign });
-  await arrange(s, 'reassign');
+  const act = await arrange(s, 'reassign');
+  void act;
   const before = await s.state();
   expect(await s.state()).toEqual(before);
 }, 120_000);

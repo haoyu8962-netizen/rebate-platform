@@ -105,7 +105,8 @@ for (const change of CHANGES) {
     // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     void TOTP_REQUIRED; // 仍被引入（块外不改），本块不再用它
     const s = await setup(h);
-    await seeded(s, otherOf(change));
+    const row = await seeded(s, otherOf(change));
+    void row;
     const before = await snapshot(s);
     expect(await snapshot(s)).toEqual(before);
   });

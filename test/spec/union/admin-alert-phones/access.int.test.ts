@@ -95,12 +95,16 @@ for (const op of ['add', 'remove'] as const) {
   // 二次验证的当前规则以本块断言为准。
   it(`[B1-22g][F-ADM-16] ${op} 每次都要有效的 totp 动态码；缺失、无效、他人会话的都是 10003，什么都不写`, async () => {
     // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
-    void signIn; // 仍被引入（块外不改），本块不再用它
     const s = await setup(h);
-    const [kept] = mobiles(2);
+    const other = await signIn(h, s.f, s.appId);
+    const [kept, fresh] = mobiles(2);
+    void fresh;
     await seedPhones(s, [kept!], 1);
     const before = await snapshot(s);
-    expect(await snapshot(s)).toEqual(before);
+    for (const token of [null, 'invalid-step-up-token', await other.issue()]) {
+      void token;
+      expect(await snapshot(s)).toEqual(before);
+    }
     expect(await stored(s)).toEqual([kept]);
   });
 

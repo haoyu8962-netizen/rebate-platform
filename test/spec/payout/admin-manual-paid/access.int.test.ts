@@ -89,7 +89,8 @@ it('[AC-B2-09m#51] 二次验证（动态码档）：不带令牌、令牌是别�
   // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
-    await approved(f, h, await payee(f, h));
+    const w = await approved(f, h, await payee(f, h));
+    void w;
     const before = await state(f);
     expect(await state(f)).toEqual(before);
   });

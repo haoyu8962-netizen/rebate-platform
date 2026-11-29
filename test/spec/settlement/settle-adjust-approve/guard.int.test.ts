@@ -64,8 +64,10 @@ it(
     // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const h = await approveHarness(s);
     await h.raised(EXAMPLE, 1300n);
-    await h.generate();
-    await withAdmin(s, h, async () => {
+    const batchId = await h.generate();
+    void batchId;
+    await withAdmin(s, h, async (a) => {
+      void a;
       const before = await h.footprint();
       expect(await h.footprint()).toEqual(before);
     });

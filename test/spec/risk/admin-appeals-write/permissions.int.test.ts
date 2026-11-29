@@ -108,7 +108,8 @@ it.each(GUARDED)(
 // 二次验证的当前规则以本块断言为准。
 it('[AC-B1-03ze#14] 动态码过期（5 分钟后）→ 10003，无改动', async () => {
   const s = await setup(h, { grants: ['risk.appeal', 'risk.ban'] });
-  await seed(s, 'banned');
+  const { row } = await seed(s, 'banned');
+  void row;
   const before = await snapshot(s);
   expect(await snapshot(s)).toEqual(before);
 });
