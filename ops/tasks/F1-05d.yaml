@@ -6,6 +6,7 @@ type: impl
 # 实现（写死）：saveResultNotice / consistentSummary 加「本次发出的张数」参数，要求 total 等于它，不等一律 share.save_images.failed；邀请页调用处传实际 urls 条数。save-result.test.tsx 经 CodeCard 回多张的 [AC-CT-18d-UNIT#1] 两行改为直接调用，补 total 不等的单测。
 # 规则测试（改冻结的准许：ops/approvals.yaml 第 252 条，只限 modify_existing 的四行）：① 冻结 invite-save.test.ts 的 INVITE#2 两行、INVITE#5 两行（表体共用，单张行随表登记）改为 total 与发出张数一致：多张行直接调 saveResultNotice 并传请求张数，单张行仍走页面；标题、期望的提示不变、断言不减弱。② 新目录 h5-invite-save-count：经页面发 1 张、回 total=2 的内部一致摘要 → 只出失败一条；同一结果提示恰好一次（按 ui.toast 与页面逐次文字计次）、张数如实。
 #   INVITE#3、#4 的多张行改后仍绿但走的是「张数不等 → 失败」，原分支由 ② 直接调用补（混合失败、全部取消、传入张数与 total 相等）。规格提交上签名仍是一个参数，写测按将来签名以类型断言调用，不致类型检查红。
+# 台账补丁 1（2026-11-29 fe）：modify_existing 由四行逐行登改为两块整块登——两张表的行由函数算出、展不开（先红 red/1 报「declaration does not apply」，可信副本 namesWholeBlock 两块都为 true）；改动范围仍是 approvals 第 252 条的四行。
 refs: [BR-TEXT-14, BR-ID-13]
 refs_hash:
   BR-TEXT-14: ba6b92fa997e
@@ -26,26 +27,14 @@ status: todo
 pr: null
 modify_existing:
   - file: 'test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts'
-    test: '[AC-CT-18d-INVITE#2] 部分成功（2 张中 1 张下载失败）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒'
+    test: '[AC-CT-18d-INVITE#2] 部分成功（%s）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒'
     reason: rule_change
     br: [BR-TEXT-14]
     ruling: D10-3803
-    note: '本行在只发 1 张的请求上回多张摘要；改为直接调 saveResultNotice 并传与 total 一致的请求张数，期望的提示不变。口径出自编排 D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」；派工依据 D10-3919。'
+    note: '整块登记（表行由 saved / failed 函数算出、展不开）：两行都改为直接调 saveResultNotice 并传与 total 一致的请求张数，期望的提示不变。口径出自编排 D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」；派工依据 D10-3919；改冻结的准许见 approvals 第 252 条。'
   - file: 'test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts'
-    test: '[AC-CT-18d-INVITE#2] 部分成功（3 张中 1 张保存、2 张相册权限被拒）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒'
-    reason: rule_change
-    br: [BR-TEXT-14]
-    ruling: D10-3803
-    note: '本行在只发 1 张的请求上回多张摘要；改为直接调 saveResultNotice 并传与 total 一致的请求张数，期望的提示不变。口径出自编排 D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」；派工依据 D10-3919。'
-  - file: 'test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts'
-    test: '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（单张）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存'
+    test: '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存'
     reason: rule_change
     br: [BR-ID-13]
     ruling: D10-3803
-    note: '本行仍走页面、期望不变；表体与「两张」行共用，随表一并登记。口径出自编排 D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」；派工依据 D10-3919。'
-  - file: 'test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts'
-    test: '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（两张）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存'
-    reason: rule_change
-    br: [BR-ID-13]
-    ruling: D10-3803
-    note: '本行在只发 1 张的请求上回多张摘要；改为直接调 saveResultNotice 并传与 total 一致的请求张数，期望的提示不变。口径出自编排 D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」；派工依据 D10-3919。'
+    note: '整块登记（表行由 failed 函数算出、展不开）：「两张」行改为直接调 saveResultNotice 并传请求张数 2，「单张」行照旧走页面、断言不变；期望的提示不变。口径出自编排 D10-3803；08 BR-TEXT-14 第 1210 行未写明 total 与本次 urls 条数的关系，依据是 04 §9 第 974 行 urls[] → {total, …} 的形状与 01 F-SHARE-12「保存张数与提示一致」；派工依据 D10-3919；改冻结的准许见 approvals 第 252 条。'
