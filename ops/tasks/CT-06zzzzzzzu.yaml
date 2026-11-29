@@ -1,0 +1,35 @@
+id: CT-06zzzzzzzu
+repo: rebate-platform
+title: CT-06zzzzzzzu：evidence-check 要求 longrun 写明来源——ci 带作业链接、local 带日志路径、填证据时还没跑的写 required-check；来源不全或自相矛盾即拒
+type: guard-change
+# 2026-11-29 ops 入账（编排 D10-3953 ③ 派、D10-3956 ③ 认草稿与 required-check、D10-3972 准开；FU-EVIDENCE-SOURCE-CHECK，D10-3924）。第三类门禁改动：任务 PR 的标签由负责人加，编排问时一并说明「写 required-check 的证据，门禁不再要求 longrun.passed 为真」。
+# 来由：主干 tools/ci/evidence-check.ts 对 longrun 只校 passed === true 与 tree 在 trees 内，别的单照抄来的次数与种子照过。已证实两例：CT-18d（#1060 更正）、CT-06zzzzzzzs（主干证据写 seed 20261001，longrun-props.yml 不设 PROP_SEED；写证据时该头的 CI 还没跑）。
+# 时序：证据提交先于它所在头的 CI，longrun-run 在 PR 头上才跑，写证据时没有作业可链；所以除 ci、local 外加第三种写法 required-check（编排 D10-3956 / D10-3972 定：这一种不要求 longrun.passed 为真，改由必过检查 longrun-props 兜底；ci、local 两种照旧要求 passed 为真）。
+# 写法（longrun 是对象，tree 照旧必填且须等于 trees 里的某个树哈希；多余字段一律拒）：
+#   ① mode: ci —— passed: true、runs 正整数、job 必填且逐字符合 https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/<数字>/job/<数字>、head 为 40 位提交号（该作业检出的头）；可有 note；不许 seed（CI 不设 PROP_SEED，日志里没有）、不许 log。
+#   ② mode: local —— passed: true、runs 正整数、log 必填（couli-runs/ 开头的相对路径，不含 ..、反斜杠、空白）；可有 seed（整数）、files、tests、note；不许 job。
+#   ③ mode: required-check —— check 只认 longrun-props；不许 passed、runs、seed、job、log、files、tests（没跑不写）；可有 note。合并由 PR 头上的必过检查 longrun-props 兜底（approvals 21，ops/branch-protection.json 已列必过）。
+#   其余 mode（含缺 mode、github-actions）一律拒。
+# 兼容：新校验写成独立函数，只在可信副本里有 tools/ci/longrun-source.json（本单新增，内容 {"required": true}，有文件而内容读不懂即拒）时由 checkEvidence 调用；evidenceProblems 的行为不变，③ 只在开关开时免掉 passed 必填。
+#   这样冻结夹具（test/spec/ci/evidence-spec-test-not-code-review/evidence.test.ts:65、modify-existing-support/kit.ts:377、:564）一字不动：它们的可信根里没有该文件。关掉开关须改第三类路径，另由规则测试钉住「仓库根有该文件且 required 为 true」。
+#   只判 PR 自己带的证据（现状），旧证据不清查（D10-3924 ②）；在途任务变基时照新写法改，合并前编排先在公告里发一次。
+# 已知边界（照实写进 README）：不联网核作业是否真成功、作业的树是否同 tree；只拦没写来源与自相矛盾，不拦编造链接；必过检查 longrun-props 仍是真正的闸。
+# 规则测试（test/spec/ci/evidence-longrun-source/）至少钉：三种写法各一条过；ci 缺 job / job 换仓库、换主机、带查询串、带尾部空白 / 带 seed / 缺 head → 拒；local 缺 log / 绝对路径 / 含 .. / 带 job → 拒；
+#   required-check 带 passed 或 runs / check 写别的名字 → 拒；缺 mode、github-actions、未知字段、longrun 不是对象 → 拒；passed 不是 true（ci、local）→ 拒；tree 不在 trees 内（三种都试）→ 拒；
+#   可信根没有开关文件 → 判法与现在相同（含 { passed: true, tree }）；开关文件内容坏 → 拒；PR 侧自带开关文件不作数（只读可信根）；仓库根开关为 true。
+# 停止条件：写测 3、规则测试评审 2、实现 3、码评审 3，用完即停报编排。与冻结口径冲突就停，不硬改。
+# 仓库外配套（不属本单）：couli-runs/scripts/rebase-verify.sh 现要求模板 longrun.passed 为真并照搬模板，落地前由 ops 改成只认三种写法。
+refs: []
+refs_hash: {}
+deps:
+  - CT-06zzzzzzzt
+paths:
+  - 'tools/ci/evidence-check{,.test}.ts'
+  - 'tools/ci/longrun-source.json'
+  - 'ops/evidence/README.md'
+test_paths:
+  - 'test/spec/ci/evidence-longrun-source/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify:fast', 'test/spec/ci/evidence-longrun-source/**']
+status: todo
