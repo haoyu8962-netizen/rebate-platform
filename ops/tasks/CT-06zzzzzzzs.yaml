@@ -15,8 +15,7 @@ type: guard-change
 # 台账补丁 1（编排 D10-3820，B1-08zzg be 18:48，couli-runs/B1-08zzg/patch6v2-draft.yaml）：wiring/app.int 走混合路径（red-check.ts mixedOnlyFiles，主干 :851–:905）时， 未改的 it.each 块 [AC-B1-06w#10] / #11 / #12 的表是内联字面量 `[...] as const`，compareOutsideChanged（test-blocks.ts:2146）对它算出了 inlineEach（:2233–:2236），但 mixedOnlyFiles 只给**改过的**块用：主干 red-check.ts:887 `names: b.names ?? (b.changed ? (b.inlineEach ?? null) : null)`，未改块 names 为 null → :889 不移出，整文件留在名单里（剩 19 条）。
 #   做法：未改的块也用 inlineEach 给全名，与改过的块同口径展开（同一 EachExpansion，table '' 内联）；展不开的照旧 null（fail-closed，文件照旧留在名单里）。只改这一处取名； mixedOnlyFiles 其余条件一律不动：块外改动由指名本文件的 red_exempt_outside / scope: support 覆盖、每个改过的块是已登记且找到且改了的块、其余未改用例**逐条**登进 red_exempt、 没有新增 / 删除 / 挪动的用例、全名不重复。未改块有了全名后，它的每一行也须逐条登进 red_exempt 才能移出（不因有名自动豁免）。
 #   因此 red-check.ts 进 paths：取名在 red-check.ts:887，不改它就不生效（compareOutsideChanged 已算出 inlineEach，test-blocks.ts 这一项不用改）。 要改的实现方单测：tools/guard/lib/red-check.test.ts:4762–4774 原断言「An unchanged .each([…] as const) block stays without names: exempt rows do not leave it out」—— 那是 CT-06zzzzzr r2（D10-2125）只修改过块时为不放宽别处而钉的保守断言，不是规则测试，也没有裁定；
-#   本补丁改为「未改块各行都登 red_exempt 时移出，缺一行照旧留在名单里」，注释写明 D10-3820。 冻结规则测试 test/spec/ci/red-check-mixed-leave-out/** 不钉未改块无名（核过主干），不动。
-#   补钉规则测试（同一目录 test/spec/ci/modify-existing-nested-for-of/ 之外另开 test/spec/ci/mixed-inline-each-unchanged/）： ⑩ 混合文件：块外改动有 support / red_exempt_outside 覆盖、改过的块已登记，未改的 `it.each([...] as const)` 与不带 as const 的内联字面量 .each 各行都登 red_exempt → 整文件移出（mixed 含该文件）； ⑪ 同上但未改的 .each 少登一行 red_exempt → 照旧留在名单里；
+#   本补丁改为「未改块各行都登 red_exempt 时移出，缺一行照旧留在名单里」，注释写明 D10-3820。 冻结规则测试 test/spec/ci/red-check-mixed-leave-out/** 不钉未改块无名（核过主干），不动。 补钉规则测试（同一目录 test/spec/ci/modify-existing-nested-for-of/ 之外另开 test/spec/ci/mixed-inline-each-unchanged/）： ⑩ 混合文件：块外改动有 support / red_exempt_outside 覆盖、改过的块已登记，未改的 `it.each([...] as const)` 与不带 as const 的内联字面量 .each 各行都登 red_exempt → 整文件移出（mixed 含该文件）； ⑪ 同上但未改的 .each 少登一行 red_exempt → 照旧留在名单里；
 #   ⑫ 未改的 .each 表是具名常量、含标识符行、含 `${…}` 模板行、或标题用 %o / %j 等展不开 → names 照旧 null、文件照旧留在名单里； ⑬ 回归：现有混合路径（改过的 as const 块、kit 表、support 条目、red_exempt_outside）用例照旧，evidence-check 的 expectedRedFiles 与 red-check 同一份应跑清单。
 # deps：CT-06zzzzzzzq（同改 test-blocks.ts，不并行；本单在其合并后从主干起）。
 refs: []
@@ -45,4 +44,5 @@ modify_existing:
     ruling: D10-3908
     basis: '规划/11 §4.4'
     note: '编排 D10-3817 准开、D10-3908 定口径：自 CT-06zzzzzzzs 起，嵌套的顶层 for…of 循环链（最外层是顶层语句，每层循环体只含下一层 for…of，最内层恰一个无修饰、带 ${…} 模板标题、以 ; 结尾的 it / test）可按模板原文整块登记。只把 #6 拒绝列表里「嵌套循环」那一项从拒绝改为接受，#6 其余各项照旧拒绝、一字不动。'
-status: todo
+status: done
+pr: 1064
