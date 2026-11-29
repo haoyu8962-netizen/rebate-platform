@@ -30,8 +30,8 @@ tester: claude-independent
 accept:
   - 'pnpm verify'
   - 'test/spec/contracts/bridge-save-image-and-settlement/**'
-status: todo
-pr: null
+status: done
+pr: 1050
 modify_existing:
   - file: 'test/spec/frontend/h5-invite/invite-actions.test.ts'
     test: '[AC-F1-05a-POSTER#3] 相册权限被拒（saved=false）显示被拒提示，页面不崩溃可继续操作'
