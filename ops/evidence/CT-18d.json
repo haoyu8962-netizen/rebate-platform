@@ -105,7 +105,7 @@
       "checklist_complete": true,
       "review_type": "contract",
       "round": 5,
-      "note": "Codex contract reviews via tools/agent/codex-run.sh. r1 (full) fail 3 S1 + 1 S2, fixed by implementation 2 except S1-1 (bridge has one answer per request). r2 (incremental) fail 2 S1 (native-only observability) + 1 S2: S1s ruled out of scope (D10-3800, FU-RA03-NATIVE-EXIT-ONCE), S2 conflicts with this task's rule tests INVITE#2/#5 and was filed as FU-CT18D-SAVE-TOTAL-MATCH (D10-3803). r3 (full) fail 3 new S1 on the conformance page + 1 S2; one-off implementation 4/5 and rule-test write 3 (approvals 244 / 246, D10-3853 / D10-3867). r4 (incremental) closed all three; one S1 on the branch base (rule-test commit 3 predated ledger patch 2), resolved by rebasing (red/4 on the rebased spec commit: ok, 93 assertion reds, typecheck 0); S2 (generated type lets a saved item carry reason) filed as FU-CT18D-GEN-SAVED-REASON. r5 (incremental confirmation, approvals 247, D10-3877) on head eb8564a184db: pass, no findings, nothing out of scope (couli-runs/CT-18d/review-contract-r5.json). Test machine on that head: verify:fast exit 0 (verify-fast/3), --browser exit 0 (browser/4)."
+      "note": "Codex contract reviews via tools/agent/codex-run.sh. r1 (full) fail 3 S1 + 1 S2, fixed by implementation 2 except S1-1 (bridge has one answer per request). r2 (incremental) fail 2 S1 (native-only observability) + 1 S2: S1s ruled out of scope (D10-3800, FU-RA03-NATIVE-EXIT-ONCE), S2 conflicts with this task's rule tests INVITE#2/#5 and was filed as FU-CT18D-SAVE-TOTAL-MATCH (D10-3803). r3 (full) fail 3 new S1 on the conformance page + 1 S2; one-off implementation 4/5 and rule-test write 3 (approvals 244 / 246, D10-3853 / D10-3867). r4 (incremental) closed all three; one S1 on the branch base (rule-test commit 3 predated ledger patch 2), resolved by rebasing (red/4 on the rebased spec commit: ok, 93 assertion reds, typecheck 0); S2 (generated type lets a saved item carry reason) filed as FU-CT18D-GEN-SAVED-REASON. r5 (incremental confirmation, approvals 247, D10-3877) on head eb8564a184db: pass, no findings, nothing out of scope (couli-runs/CT-18d/review-contract-r5.json). Correction (D10-3924): the test machine runs were on the pre-rebase head 5e49e407175b (tree 286f817139ee), not on eb8564a184db: verify:fast exit 0 (couli-runs/CT-18d/verify-fast/3/result.json), --browser exit 0 (couli-runs/CT-18d/browser/4/result.json); git diff 5e49e407175b..eb8564a184db is empty for apps/h5, contracts, packages/contracts-ts and the h5-conformance, h5-invite and bridge-save-image-and-settlement rule-test directories; the final head 09ae43099a46 is covered by the CI checks of PR #1050."
     }
   ],
   "spec_test_review": {
@@ -119,12 +119,9 @@
   },
   "longrun": {
     "runs": 1000000,
-    "seed": 20261001,
     "passed": true,
-    "mode": "local",
-    "tests": 33,
-    "files": 7,
-    "note": "PROP_RUNS=1000000 PROP_SEED=20261001; packages/money and test/properties are unchanged from main",
+    "mode": "ci",
+    "note": "Correction (D10-3924): this line did not run the long-run tier locally (the earlier local / 33 tests / 7 files record was copied from another task). Source: the longrun-props check on PR #1050 head 09ae43099a46, https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/46170639976/job/141065988873 (run job https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/46170639976/job/141058117030: PROP_RUNS 1000000, 25 test files passed)",
     "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
   },
   "modify_existing": [
