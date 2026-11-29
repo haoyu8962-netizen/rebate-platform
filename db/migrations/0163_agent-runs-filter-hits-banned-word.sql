@@ -11,7 +11,7 @@
 -- The new CHECK is added NOT VALID (new rows and updates are checked at once; existing rows were
 -- checked by the narrower CHECK, so they hold): squawk's constraint-missing-not-valid applies, and
 -- the two statements below are one replacement of the same name (precedent 0115). The next
--- migration, 0162_agent-runs-filter-hits-banned-word-validate.sql, validates it.
+-- migration, 0164_agent-runs-filter-hits-banned-word-validate.sql, validates it.
 -- Recovery: no down migration. Undoing it is a later migration that narrows the CHECK again, once
 -- no row holds banned_word.
 --
