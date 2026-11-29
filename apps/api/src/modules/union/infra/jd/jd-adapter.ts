@@ -104,6 +104,11 @@ export interface JdAdapterOptions {
   readonly productKeyMode?: { read(appId: string): Promise<JdProductKeyMode> };
   /** D10-500 ①：promotion.common.get 的 siteId，十进制文本；缺失时 convert 报 adapter_unimplemented。 */
   readonly siteId?: string | null;
+  /**
+   * B2-19a（BR-FUND-02 细则第 1、4 点）：union.jd.settle_by_pay_month.enabled，按 ctx.appId 读、不缓存；
+   * 缺省（没有读口）不判已结算。读失败时 listOrders 失败，不当作开或关。
+   */
+  readonly settleByPayMonth?: { read(appId: string): Promise<boolean> };
 }
 
 /** The business object; 360buy_param_json is its JSON text and its only carrier. */

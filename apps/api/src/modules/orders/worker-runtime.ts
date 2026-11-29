@@ -83,6 +83,7 @@ import {
   createGovernedSyncAdapter,
   createUnionOrderReaders,
   createUnionSyncAccess,
+  type JdArchivedOrders,
   type RegisteredPlatform,
   type UnionAdapter,
   type UnionEndpoint,
@@ -257,6 +258,13 @@ export interface OrderSyncReadPorts {
    * 'punish.window' to jobs/rights-sync.ts.
    */
   readonly rightsSync?: (assembly: OrderRebateAssembly) => RightsCommandPort | undefined;
+  /**
+   * B2-19a (BR-FUND-02): union's archived jd orders over content's configuration
+   * (union.jd.settle_by_pay_month.enabled, unset = on; product_key.jd.mode), called once at assembly
+   * and reading nothing until used. Given: the handler routes 'jd_settle_remap' to
+   * jobs/jd-settle-remap.ts and start() also arms its daily dispatch. Absent → neither.
+   */
+  readonly jdArchivedOrders?: (db: Kysely<DB>, clock: Clock) => JdArchivedOrders;
 }
 
 export interface OrderSyncRuntimeDeps {
