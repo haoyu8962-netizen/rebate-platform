@@ -207,17 +207,25 @@ const partialCases: [string, SaveItem[]][] = [
 it.each(partialCases)(
   '[AC-CT-18d-INVITE#2] 部分成功（%s）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒',
   async (_name, items) => {
+    const { saveResultNotice } =
+      await import('../../../../apps/h5/src/entries/app/pages/invite/invite-page.tsx');
+    const noticeFor = saveResultNotice as unknown as (result: SaveSummary, sent: number) => string;
     const result = summary(items);
-    const session = await saveWith(result);
-    const { http } = session;
-    await expectNotice(http, partialNotice(result.succeeded, result.total));
-    expect(savedShown(http), '部分成功不报全部成功').toBe(false);
-    expect(noticeShown(http, failedNotice()), '部分成功不提示全部失败').toBe(false);
-    await stillUsable(session);
-    expectOnlyNotice(http, 'share.save_images.partial');
-    const others = range(MAX_IMAGES + 1).filter((n) => n !== result.succeeded);
-    const miscounted = others.some((n) => everShown(http, partialNotice(n, result.total)));
-    expect(miscounted, '部分成功的张数如实').toBe(false);
+    const notice = noticeFor(result, items.length);
+    const counts = range(MAX_IMAGES + 1);
+    expect(notice).toBe(partialNotice(result.succeeded, result.total));
+    expect(counts.map(savedNotice), '部分成功不报全部成功').not.toContain(notice);
+    expect(notice, '部分成功不提示全部失败').not.toBe(failedNotice());
+    expect(notice, '部分成功不提示相册权限被拒').not.toBe(deniedNotice());
+    const otherCounts = counts.flatMap((succeeded) =>
+      counts
+        .filter((total) => succeeded !== result.succeeded || total !== result.total)
+        .map((total) => partialNotice(succeeded, total)),
+    );
+    expect(otherCounts, '部分成功的张数如实').not.toContain(notice);
+    expect(noticeFor(result, items.length + 1), '部分成功的应答少一张时提示保存失败').toBe(
+      failedNotice(),
+    );
   },
 );
 
@@ -268,7 +276,27 @@ const deniedCases: [string, SaveItem[]][] = [
 
 it.each(deniedCases)(
   '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存',
-  async (_name, items) => {
+  async (name, items) => {
+    const { saveResultNotice } =
+      await import('../../../../apps/h5/src/entries/app/pages/invite/invite-page.tsx');
+    type NoticeFor = (result: SaveSummary, sent: number) => string;
+    const noticeFor = saveResultNotice as unknown as NoticeFor;
+    if (name === '两张') {
+      const notice = noticeFor(summary(items), 2);
+      const counts = range(MAX_IMAGES + 1);
+      expect(notice).toBe(deniedNotice());
+      expect(notice, '相册权限被拒不提示保存失败').not.toBe(failedNotice());
+      expect(counts.map(savedNotice), '0 张成功不得报成功').not.toContain(notice);
+      const partials = counts.flatMap((succeeded) =>
+        counts.map((total) => partialNotice(succeeded, total)),
+      );
+      expect(partials, '相册权限被拒不提示部分成功').not.toContain(notice);
+      expect(noticeFor(summary([saved(0)]), 1)).toBe(savedNotice(1));
+      expect(noticeFor(summary(items), 3), '请求三张、只回两张权限被拒时提示保存失败').toBe(
+        failedNotice(),
+      );
+      return;
+    }
     const session = await saveWith(summary(items), summary([saved(0)]));
     const { http } = session;
     await expectNotice(http, deniedNotice());
@@ -280,5 +308,8 @@ it.each(deniedCases)(
     await saveAgain(session);
     await expectNotice(http, savedNotice(1));
     await stillUsable(session);
+    expect(noticeFor(summary(items), 2), '请求两张、只回一张权限被拒时提示保存失败').toBe(
+      failedNotice(),
+    );
   },
 );

@@ -1,0 +1,107 @@
+{
+  "red_tests": [
+    "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#1] 应答与发出的张数一致时按明细提示，张数向任一方向不等都提示失败",
+    "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#2] 明细缺项、索引重复或越界都提示失败，明细完整时也须核对发出张数",
+    "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#3] 原生可提示时连续保存，两张应答只报一次失败，下一次只报一次已保存一张",
+    "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#3] 原生没有提示能力时连续保存，两张应答只报一次失败，下一次只报一次已保存一张"
+  ],
+  "risk_note": "F1-05d. apps/h5 invite page only: saveResultNotice / consistentSummary take the number of images sent and answer share.save_images.failed when total differs; the call passes urls.length; without ui.toast every notice is its own role=status element (key = increasing seq, latest 3 kept, no timer, no queue; D10-3969 / D10-3973, the ledger's fixed implementation list does not name this part, the orchestrator ruled it in scope). Frozen INVITE#2 / INVITE#5 changed as whole-block modify_existing (owner approval: approvals 252; D10-3803: 08 BR-TEXT-14 line 1210 does not state how total relates to the urls count, D10-3925). Known limits: the all-cancelled unit case gives the same failed text whether or not the count is checked; more than 3 notices in one frame drop the oldest; no browser or device check of the same-frame case. Round 2's implementation brief carried an extra sentence (two notices in quick succession) that was not in D10-3969; fe's wording.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "general",
+      "round": 3,
+      "note": "Codex general code reviews through tools/agent/codex-run.sh (the general type has no funds checklist). r1 full on fbf05c7f095a: fail, 1 S1 (the same notice text twice in a row without ui.toast was not re-shown; the code predates this task, F1-05a), fixed by implementation 2. r2 incremental on c49d7e28d39c: fail, 1 S1 (two answers in one frame showed only the last), fixed by implementation 3 (D10-3973). r3 incremental on 4393bc2ad37b: pass, no findings, nothing out of scope; the reviewer ran no tests. After r3 only the rule tests changed (rule-test write 2, D10-3978) and the branch was rebased; no further code review (D10-3968, D10-3978). Test machine on 4393bc2ad37b (tree 3817f6c6cd9a, before the rebase): verify:fast exit 0 (couli-runs/F1-05d/verify-fast/3/result.json), --browser exit 0 (couli-runs/F1-05d/browser/3/result.json); the final head is covered by the required CI checks."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex, writes 1 and 2). Independent Claude through tools/agent/claude-run.sh: r1 full on c1f9187a706b pass, 1 S2 (total below sent only checked on an all-saved reply); it could not read the assertion map, which lay outside its sandbox. r2 incremental on 03cc60311807 pass, no findings, r1's S2 closed. Why the frozen assertions are not weakened (orchestrator D10-3958 and D10-3978) and what replaced each removed page assertion:\n# F1-05d 冻结断言对照（写测 1，spec 66ee0e984；依据 frozen-diff.patch 与 save-count.test.ts 原文；编排 D10-3958 判「认」）\n\n| 去掉的页面断言（行） | 现在由哪条接住 | 没有原样接住的部分 |\n| --- | --- | --- |\n| INVITE#2 两行：expectNotice(partialNotice)（页面或 toast 出现这句） | 同一行直接调 saveResultNotice，返回值 toBe(partialNotice(succeeded, total)) | 不再经页面；发 1 张的页面不会出现多张的部分提示 |\n| INVITE#2 两行：savedShown 为 false（不报全部成功） | 同一行返回值不在 savedNotice(0…9) 中 | 不再经页面 |\n| INVITE#2 两行：noticeShown(failedNotice) 为 false | 同一行返回值 not.toBe(failedNotice()) | 不再经页面 |\n| INVITE#2 两行：stillUsable（邀请码仍在、无加载失败、复制邀请码可用） | SAVE#3（发 1 张、回 2 张的四种应答，各接一次再保存）：邀请码仍在、copy.loadFailed 不出现、复制邀请码提示出现 | SAVE#3 断言的是「失败」提示后的页面，不是部分成功后的页面 |\n| INVITE#2 两行：expectOnlyNotice(partial)（四种提示只出这一条） | 返回值等于部分提示，且不等于被拒、失败与任何张数的「已保存」；SAVE#3 按次数断言页面上每次应答恰好一条 | 「部分提示」在页面上的恰好一条不再有断言（不可达） |\n| INVITE#2 两行：miscounted 为 false（张数如实） | 返回值不在其余全部 partialNotice(s, t) 中 | 不再经页面 |\n| INVITE#5「两张」：expectNotice(deniedNotice) | 返回值 toBe(deniedNotice()) | 不再经页面；单张行仍经页面 |\n| INVITE#5「两张」：不提示失败、不报成功、stillUsable、expectOnlyNotice(被拒) | 返回值不等于失败、不在 savedNotice 与 partialNotice 中；页面性质由「单张」行（未改）与 SAVE#3 | 两张的被拒提示在页面上的恰好一条不再有断言（不可达） |\n| INVITE#5「两张」：再次保存（saveAgain）提示已保存 1 张 | 返回值 noticeFor(summary([saved(0)]), 1) 等于 savedNotice(1)；经页面由「单张」行与 SAVE#3 的第二次保存 | 不再经页面 |\n\n「单张」行：原流程一字未动（参数名 _name 改为 name，供「两张」分支判断）。\n\n写测 2（03cc60311807，D10-3978）只增断言：INVITE#2 两行各加「请求张数 items.length + 1 → 失败」，INVITE#5「两张」加「请求 3 张 → 失败」，「单张」在未改的页面流程之后加「请求 2 张 → 失败」；#5 的动态 import 与类型断言从「两张」分支移到块体开头共用；没有删改已有断言。\n"
+  },
+  "longrun": {
+    "passed": true,
+    "mode": "ci",
+    "note": "not run locally by this lane; no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check on the PR head is the run of record (job link reported in notices after CI)",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts",
+      "test": "[AC-CT-18d-INVITE#2] 部分成功（%s）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒",
+      "reason": "rule_change",
+      "before": "it.each(partialCases)(\n  '[AC-CT-18d-INVITE#2] 部分成功（%s）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒',\n  async (_name, items) => {\n    const result = summary(items);\n    const session = await saveWith(result);\n    const { http } = session;\n    await expectNotice(http, partialNotice(result.succeeded, result.total));\n    expect(savedShown(http), '部分成功不报全部成功').toBe(false);\n    expect(noticeShown(http, failedNotice()), '部分成功不提示全部失败').toBe(false);\n    await stillUsable(session);\n    expectOnlyNotice(http, 'share.save_images.partial');\n    const others = range(MAX_IMAGES + 1).filter((n) => n !== result.succeeded);\n    const miscounted = others.some((n) => everShown(http, partialNotice(n, result.total)));\n    expect(miscounted, '部分成功的张数如实').toBe(false);\n  },\n);",
+      "after": "it.each(partialCases)(\n  '[AC-CT-18d-INVITE#2] 部分成功（%s）只提示 share.save_images.partial（succeeded / total），不报全部成功、失败或被拒',\n  async (_name, items) => {\n    const { saveResultNotice } =\n      await import('../../../../apps/h5/src/entries/app/pages/invite/invite-page.tsx');\n    const noticeFor = saveResultNotice as unknown as (result: SaveSummary, sent: number) => string;\n    const result = summary(items);\n    const notice = noticeFor(result, items.length);\n    const counts = range(MAX_IMAGES + 1);\n    expect(notice).toBe(partialNotice(result.succeeded, result.total));\n    expect(counts.map(savedNotice), '部分成功不报全部成功').not.toContain(notice);\n    expect(notice, '部分成功不提示全部失败').not.toBe(failedNotice());\n    expect(notice, '部分成功不提示相册权限被拒').not.toBe(deniedNotice());\n    const otherCounts = counts.flatMap((succeeded) =>\n      counts\n        .filter((total) => succeeded !== result.succeeded || total !== result.total)\n        .map((total) => partialNotice(succeeded, total)),\n    );\n    expect(otherCounts, '部分成功的张数如实').not.toContain(notice);\n    expect(noticeFor(result, items.length + 1), '部分成功的应答少一张时提示保存失败').toBe(\n      failedNotice(),\n    );\n  },\n);",
+      "br": ["BR-TEXT-14"],
+      "mutation": [
+        {
+          "mutant": "Reverse check, the literal one (2026-11-29, head 9eba83fd10f2 = rule-test commit 03cc60311807 plus the three implementation commits): apps/h5/src/entries/app/pages/invite/invite-page.tsx put back to main 3400f313c620 (one-argument saveResultNotice), tree c48fe13d209467cd19d69eb395932f6f1c264b8a, verify-container --tests on this file on the test machine (couli-runs/F1-05d/tests/9/tests.json): 11 tests, exactly the two [AC-CT-18d-INVITE#2] rows and the two [AC-CT-18d-INVITE#5] rows red, the other 7 green, no load errors; with the implementation in place (tests/7, tree 070dab69007a) all 11 green.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/bridge-save-image-and-settlement/invite-save.test.ts",
+      "test": "[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存",
+      "reason": "rule_change",
+      "before": "it.each(deniedCases)(\n  '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存',\n  async (_name, items) => {\n    const session = await saveWith(summary(items), summary([saved(0)]));\n    const { http } = session;\n    await expectNotice(http, deniedNotice());\n    expect(noticeShown(http, failedNotice()), '相册权限被拒不提示保存失败').toBe(false);\n    expect(savedShown(http), '0 张成功不得报成功').toBe(false);\n    await stillUsable(session);\n    // 单张权限被拒不得再多出「已保存 0/1 张图片」或保存失败提示。\n    expectOnlyNotice(http, 'perm.photos.denied_forever');\n    await saveAgain(session);\n    await expectNotice(http, savedNotice(1));\n    await stillUsable(session);\n  },\n);",
+      "after": "it.each(deniedCases)(\n  '[AC-CT-18d-INVITE#5] 全部因相册权限被拒失败（%s）只提示被拒、不提示失败或部分成功；再次保存全部成功时提示已保存',\n  async (name, items) => {\n    const { saveResultNotice } =\n      await import('../../../../apps/h5/src/entries/app/pages/invite/invite-page.tsx');\n    type NoticeFor = (result: SaveSummary, sent: number) => string;\n    const noticeFor = saveResultNotice as unknown as NoticeFor;\n    if (name === '两张') {\n      const notice = noticeFor(summary(items), 2);\n      const counts = range(MAX_IMAGES + 1);\n      expect(notice).toBe(deniedNotice());\n      expect(notice, '相册权限被拒不提示保存失败').not.toBe(failedNotice());\n      expect(counts.map(savedNotice), '0 张成功不得报成功').not.toContain(notice);\n      const partials = counts.flatMap((succeeded) =>\n        counts.map((total) => partialNotice(succeeded, total)),\n      );\n      expect(partials, '相册权限被拒不提示部分成功').not.toContain(notice);\n      expect(noticeFor(summary([saved(0)]), 1)).toBe(savedNotice(1));\n      expect(noticeFor(summary(items), 3), '请求三张、只回两张权限被拒时提示保存失败').toBe(\n        failedNotice(),\n      );\n      return;\n    }\n    const session = await saveWith(summary(items), summary([saved(0)]));\n    const { http } = session;\n    await expectNotice(http, deniedNotice());\n    expect(noticeShown(http, failedNotice()), '相册权限被拒不提示保存失败').toBe(false);\n    expect(savedShown(http), '0 张成功不得报成功').toBe(false);\n    await stillUsable(session);\n    // 单张权限被拒不得再多出「已保存 0/1 张图片」或保存失败提示。\n    expectOnlyNotice(http, 'perm.photos.denied_forever');\n    await saveAgain(session);\n    await expectNotice(http, savedNotice(1));\n    await stillUsable(session);\n    expect(noticeFor(summary(items), 2), '请求两张、只回一张权限被拒时提示保存失败').toBe(\n      failedNotice(),\n    );\n  },\n);",
+      "br": ["BR-ID-13"],
+      "mutation": [
+        {
+          "mutant": "Reverse check, the literal one (2026-11-29, head 9eba83fd10f2 = rule-test commit 03cc60311807 plus the three implementation commits): apps/h5/src/entries/app/pages/invite/invite-page.tsx put back to main 3400f313c620 (one-argument saveResultNotice), tree c48fe13d209467cd19d69eb395932f6f1c264b8a, verify-container --tests on this file on the test machine (couli-runs/F1-05d/tests/9/tests.json): 11 tests, exactly the two [AC-CT-18d-INVITE#2] rows and the two [AC-CT-18d-INVITE#5] rows red, the other 7 green, no load errors; with the implementation in place (tests/7, tree 070dab69007a) all 11 green.",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "task": "F1-05d",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "spec_commit": "03cc60311807711a55effc6b163183863fb9d162",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "03cc60311807711a55effc6b163183863fb9d162",
+      "tree": "02714c1456ec481c19e3daa7200354315581648c",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-11-29T13:50:22Z",
+      "finished_at": "2026-11-29T13:52:51Z",
+      "red_tests": [
+        "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#1] 应答与发出的张数一致时按明细提示，张数向任一方向不等都提示失败",
+        "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#2] 明细缺项、索引重复或越界都提示失败，明细完整时也须核对发出张数",
+        "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#3] 原生可提示时连续保存，两张应答只报一次失败，下一次只报一次已保存一张",
+        "test/spec/frontend/h5-invite-save-count/save-count.test.ts > [AC-F1-05d-SAVE#3] 原生没有提示能力时连续保存，两张应答只报一次失败，下一次只报一次已保存一张"
+      ],
+      "expected": ["test/spec/frontend/h5-invite-save-count/save-count.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "813ed0a144a6632b672c5fa3b60bdd8eef572783ec40a61d198ab24c0f405d0a"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "a65763e39e65f8edfe2751acb2f88d4cd79135c1",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  }
+}

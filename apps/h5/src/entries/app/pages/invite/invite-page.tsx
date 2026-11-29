@@ -66,6 +66,15 @@ interface InviteConfig {
   links: InviteLinks;
 }
 
+/** 一条页内提示：seq 逐条递增作渲染的 key，文案相同的两条也各占一个元素。 */
+interface Notice {
+  seq: number;
+  text: string;
+}
+
+/** 页内提示最多同时保留的条数，超出丢最旧的。 */
+const MAX_NOTICES = 3;
+
 const NO_CONFIG: InviteConfig = { reward: null, links: NO_LINKS };
 
 /** 经桥读奖励活动与帮助入口配置；桥没有该能力或调用失败都按活动无效、入口不显示，不让整页失败。 */
@@ -108,16 +117,24 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
     ...NO_AUTO_FETCH,
   });
   const config = useQuery({ queryKey: CONFIG_KEY, queryFn: loadConfig, ...NO_AUTO_FETCH });
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notices, setNotices] = useState<readonly Notice[]>([]);
 
-  /** 轻提示：有 ui.toast 走原生，否则页内播报。 */
+  // 页内播报：每次追加独立的一条，不替换前一条；更新只依赖上一状态，同一批到达的几次合并渲染也不丢条。
+  function announce(text: string): void {
+    setNotices((shown) => {
+      const seq = (shown.at(-1)?.seq ?? 0) + 1;
+      return [...shown, { seq, text }].slice(-MAX_NOTICES);
+    });
+  }
+
+  /** 轻提示：有 ui.toast 走原生，没有或调用被拒时页内播报。 */
   function notify(text: string): void {
     const toast = has('ui.toast');
     if (toast === null) {
-      setNotice(text);
+      announce(text);
       return;
     }
-    call(toast, { text }).catch(() => setNotice(text));
+    call(toast, { text }).catch(() => announce(text));
   }
 
   const data = invite.data;
@@ -191,10 +208,14 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
       <CountCard count={data.direct_count} />
       {reward === null ? null : <RewardCard reward={reward} link={links.rewardRules} />}
       <RulesCard rewardOn={reward !== null} link={links.rules} />
-      {notice === null ? null : (
-        <p role="status" className={`${CAPTION} text-center`}>
-          {notice}
-        </p>
+      {notices.length === 0 ? null : (
+        <div className="flex flex-col gap-couli-1">
+          {notices.map(({ seq, text }) => (
+            <p key={seq} role="status" className={`${CAPTION} text-center`}>
+              {text}
+            </p>
+          ))}
+        </div>
       )}
     </Page>
   );
@@ -244,13 +265,15 @@ function isSaveItem(value: unknown, total: number): value is SaveItem {
 }
 
 /**
- * 以逐张明细为准核对汇总：items 恰有 total 项、每个 index 只出现一次，succeeded / failed / cancelled
- * 分别等于 status 为 saved / failed / cancelled 的项数。任何一处对不上返回 null（按保存失败处理）。
+ * 以逐张明细为准核对汇总：total 等于 sent（本次发出的张数），items 恰有 total 项、每个 index 只出现一次，
+ * succeeded / failed / cancelled 分别等于 status 为 saved / failed / cancelled 的项数。任何一处对不上返回
+ * null（按保存失败处理）。total 只认 1–9 的整数，所以 sent 不是正整数或超过 9 时必然对不上。
  */
-function consistentSummary(value: unknown): SaveImageResult | null {
+function consistentSummary(value: unknown, sent: number): SaveImageResult | null {
   if (typeof value !== 'object' || value === null) return null;
   const { total, succeeded, failed, cancelled, items } = value as Record<string, unknown>;
   if (!isCount(total, MAX_SAVE_IMAGES) || total === 0) return null;
+  if (total !== sent) return null;
   if (!Array.isArray(items) || items.length !== total) return null;
   if (!items.every((item) => isSaveItem(item, total))) return null;
   const list = items as SaveItem[];
@@ -271,10 +294,12 @@ function consistentSummary(value: unknown): SaveImageResult | null {
  * media.saveImage 逐张汇总 → 恰好一条结果提示的文案（规划/04 §9 RA-05；BR-TEXT-14 表 C；BR-ID-13）：
  * 全部保存 → share.saved；0 < succeeded < total → share.save_images.partial；0 张成功时一律
  * share.save_images.failed（含全部取消），唯一例外是全部 failed 且原因都是 permission_denied →
- * perm.photos.denied_forever。形状不对、或计数与逐张明细对不上的应答按保存失败处理，绝不报成功。
+ * perm.photos.denied_forever。sent 是本次请求实际发出的张数（urls 条数）：应答的 total 与它不等（多、少都算）
+ * 一律 share.save_images.failed，各分支都不例外。形状不对、或计数与逐张明细对不上的应答同样按保存失败处理，
+ * 绝不报成功。
  */
-export function saveResultNotice(result: SaveImageResult | null | undefined): string {
-  const summary = consistentSummary(result);
+export function saveResultNotice(result: SaveImageResult | null | undefined, sent: number): string {
+  const summary = consistentSummary(result, sent);
   if (summary === null) return t('share.save_images.failed');
   const { total, succeeded, items } = summary;
   if (succeeded === total) return t('share.saved', { n: String(succeeded) });
@@ -326,13 +351,14 @@ export function CodeCard({
   }
 
   // 保存服务端出图（TECH-13）；相册权限说明由原生在首次保存前给出。每次应答只在这一处回调里
-  // 出恰好一条结果提示（saveResultNotice），桥报错时不提示。
+  // 出恰好一条结果提示（saveResultNotice），桥报错时不提示。请求参数与核对用的张数取自同一个 urls。
   function save(): void {
     if (posterUrl === null) return;
     const handle = has('media.saveImage');
     if (handle === null) return;
-    call(handle, { urls: [posterUrl] }).then(
-      (result) => notify(saveResultNotice(result)),
+    const urls = [posterUrl];
+    call(handle, { urls }).then(
+      (result) => notify(saveResultNotice(result, urls.length)),
       () => undefined,
     );
   }
