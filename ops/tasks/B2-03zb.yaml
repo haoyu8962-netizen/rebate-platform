@@ -1,0 +1,29 @@
+id: B2-03zb
+repo: rebate-platform
+title: 'test-change（伴随测试单）：淘礼金 none 模式分佣快照补规则测试——平台预留非 0 时用户份额 0、预留与 platform_retain_fen 合计等于 N，红包未匹配时合计行 tlj_redpacket_fen / platform_est_profit_fen 双 null，间推开启时各层 0 分'
+type: test-change
+# 2026-11-29 funds 入账（编排 D10-3965；来源 B1-08zzj 规则测试评审 r1 范围外 S2，FU-COMMISSION-NONE-MODE-PLATFORM-RETAIN-TEST）。资金类规则测试，RV2；只补规则测试，不改实现。
+# 08 口径（规划仓库 SPEC_REF ebe85a6，05_CALC）：BR-CALC-19 主表 :67「rebate_mode=none：本人份额与直推份额都等于 0，全部 N 归平台」；BR-CALC-02 主表 :50 reserve_bp「每个平台一个值，不按等级、订单类型或个人区分」、快照取定；
+#   §5 不变式 :591「B 未被截为 0 时 Σ用户份额 + platform_retain_fen + reserve_fen + tlj_deduct_fen = max(0, N_base)」；BR-CALC-27 主表 :75（④ 利润 = n_total − Σ用户份额 − tlj_redpacket_fen；我方淘礼金匹配不到时 tlj_redpacket_fen 与利润记 null，不论 rebate_mode）、算例 :723（none，N=500、红包 300 → ① 500 ② 0 ③ 500，用户 0，④ 200）。
+# 主干现状（只读核过，主干 eb0c95d89）：commission/domain/snapshot.ts :174–262 none 模式把各层比例置 0、照常按 reserve_bp 算预留与 B（splitCommission），platform_retain_fen = B − Σ用户份额，红包 null 时利润 null 并告警——与上述口径一致，未见实现缺陷。
+#   已钉：test/spec/commission/snapshot/snapshot.int.test.ts [AC-B2-03g#7]「淘礼金 none」一格（reserve_bp 0、红包 300、间推关）核了 splits 的 reserve_fen / base_fen / platform_retain_fen 与合计行六列。
+#   缺：① none + reserve_bp 非 0（例 N=500、1500 基点 → 预留 75、B 425、platform_retain 425、用户 0、合计 ② 75 ③ 425 ④ 500 − 红包）；② none + 红包未匹配（null）→ 合计行红包与利润双 null、告警（现只有 normal 一格）；③ none + 间推开启且有直推 / 间推 → 各层 amount 0、platform_retain = B；④ none 时 Σ用户份额 + platform_retain_fen + reserve_fen = max(0, N) 的性质（N 取正、零、负）。
+# 口径（D10-3966 确认，依据 08 原文）：none 照常扣预留（BR-CALC-02 :50 预留不分订单类型、随快照取定；BR-CALC-27 ② 含 reserve_fen）；预留与 retain 都归平台、账上分两栏。例 N=500、1500 基点 → 预留 75、B 425、retain 425、用户 0。
+# 规则测试（新目录，顶层 it，标题 [AC-B2-03zb#n]）：照 snapshot.int.test.ts 的 input / dependencies / seedOrder / seedVersion / readRows 写法（只读引用，不改原文件），各格断言 splits（reserve_bp / reserve_fen / base_fen / platform_retain_fen / rebate_mode）、amounts（每层 0）、totals 六列。
+# 伴随单走法（同 B2-05va / B2-06ja）：主干实现上全绿即合格，不要求先红；探针证有牙——P1 none 不扣预留（reserve 当 0）、P2 none 下 platform_retain 少记一项、P3 none 红包 null 时利润按 0 记，各杀至少一条。
+refs: [BR-CALC-19, BR-CALC-27, BR-CALC-02]
+refs_hash:
+  BR-CALC-19: dc5707a12393
+  BR-CALC-27: 45de21c98df0
+  BR-CALC-02: 0ffe8a4d0b65
+deps: [B2-03g]
+paths:
+  - 'test/spec/commission/snapshot-none-mode/**'
+test_paths:
+  - 'test/spec/commission/snapshot-none-mode/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/commission/**'
+status: todo
