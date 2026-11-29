@@ -164,12 +164,16 @@ it('[AC-B3-06e#16] a word cut by the forced flush is judged with the sentence ta
   expect(dropped.calls).toEqual(['好'.repeat(60), '下一句照常。']);
 });
 
-it('[AC-B3-06e#16] the sentence tail starts after the last sentence end', async () => {
+it('[AC-B3-06e#16] [AC-B3-06g#12] the sentence tail starts after the last sentence end', async () => {
   const words = matcher(['最低']);
-  // 最 ends the first sentence and 低 opens the next: no word across a sentence end.
+  // 最 ends the first sentence and 低 opens the next: the raw tail of the second sentence starts
+  // after 。, so the first sentence goes. B3-06g: the second one, read after the delivered 好最。,
+  // reads 好最低 as the user sees it, so it is dropped (it keeps its place: nothing is truncated).
   const result = await run(['好最。低' + '好'.repeat(70) + '。'], words);
-  expect(result.text).toBe('好最。低' + '好'.repeat(70) + '。');
-  expect(result.summary.filterHits).toEqual([]);
+  expect(result.text).toBe('好最。');
+  expect(result.calls).toEqual(['好最。']);
+  expect(result.summary.filterHits).toEqual(['banned_word']);
+  expect(result.summary.outputTruncated).toBe(false);
 });
 
 it('[AC-B3-06e#17] a dropped sentence keeps its place among the two', async () => {

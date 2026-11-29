@@ -117,11 +117,13 @@ export function createOutputGuard(deps: {
    * 补条「禁用词」(BR-TEXT-13 through an injected matcher; the guard imports no word list). Absent:
    * nothing is judged and the guard behaves exactly as without it. Present: each segment is judged
    * on its raw text (before the filter) together with the raw tail of its sentence already
-   * delivered, so a word cut by the forced flush at 60 is still found, and again on the filtered
-   * same sentence: the filtered text of its segments already delivered and of this one, as the user
-   * would see it (links and passcodes deleted, amounts replaced: 这款全网 https://… 最低 reads as
-   * 全网最低). A hit either way drops that segment and every later segment of the same sentence
-   * (what went out stays); dropped text is never reviewed and records banned_word together with
+   * delivered, so a word cut by the forced flush at 60 is still found, and again on what the user
+   * would see: the filtered text this segment would deliver, appended to all the text this run
+   * has delivered so far (links and passcodes deleted, amounts replaced: 这款全网 https://… 最低
+   * reads as 全网最低; two sentences that only hit joined, 这款全网。最低档…, hit too). So the
+   * whole delivered text of a run, judged again, never holds a word. A hit either way drops that
+   * segment and every later segment of the same sentence (what went out stays); a throwing
+   * matcher counts as a hit. Dropped text is never reviewed and records banned_word together with
    * every hit type the filter finds in it (amount, url, tpwd), a sentence with a word and an amount
    * or link goes whole. A
    * dropped sentence keeps its place among the ≤2 (no third one is sent for it), and a 复制 or
@@ -141,9 +143,10 @@ export function createOutputGuard(deps: {
   // listed word with the spaces or punctuation its match normalization removes), and whether that
   // sentence already lost a segment.
   let sentenceRaw = '';
-  // The same tail as delivered (filtered: what the user sees of the open sentence so far).
-  let sentenceFiltered = '';
   let dropping = false;
+  // 补条「禁用词」: all the text this run has delivered (committed: sent, or held for the review), as
+  // the user reads it; the text of each segment is judged appended to it, whole (≤2 sentences).
+  let shown = '';
   // 补条「禁用词」: the raw tail (last CONTEXT_UNITS code units) of every segment handled so far,
   // delivered or dropped, so sentenceEnds reads an amount whose first half went earlier.
   let rawBefore = '';
@@ -169,33 +172,44 @@ export function createOutputGuard(deps: {
     if (!copySeen && joined.includes('复制')) copySeen = true;
     if (!codeSeen && hasCodeMarker(joined)) codeSeen = true;
     context = tailOf(context + text);
+    if (bannedWords !== undefined) shown += text;
   };
 
   const addHit = (hit: FilterHit): void => {
     if (!hits.includes(hit)) hits.push(hit);
   };
 
-  /**
-   * 补条「禁用词」: whether `segment` goes unsent because its sentence holds a banned word, on its raw
-   * text or on its filtered text (`filtered`: the filter's text of this segment). The filtered same
-   * sentence is judged only when it differs from the raw one (the port is asked once otherwise).
-   */
-  const banned = (segment: string, filtered: string): boolean => {
+  /** 补条「禁用词」: whether the port finds a word in `text`; a throwing port counts as a hit. */
+  const judge = (text: string): boolean => {
     const port = bannedWords;
     if (port === undefined) return false;
+    try {
+      return port(text).length > 0;
+    } catch {
+      // Fail-close, as a failing review port (O-G8): an unjudged sentence is not sent.
+      return true;
+    }
+  };
+
+  /**
+   * 补条「禁用词」: whether `segment` goes unsent on its raw text: the rest of a dropped sentence, or
+   * a word in it together with the raw tail of its sentence already delivered.
+   */
+  const bannedRaw = (segment: string): boolean => {
+    if (bannedWords === undefined) return false;
     if (dropping) return true;
-    const judge = (text: string): boolean => {
-      try {
-        return port(text).length > 0;
-      } catch {
-        // Fail-close, as a failing review port (O-G8): an unjudged sentence is not sent.
-        return true;
-      }
-    };
-    const raw = sentenceRaw + segment;
-    if (judge(raw)) return true;
-    const seen = sentenceFiltered + filtered;
-    return seen !== raw && judge(seen);
+    return judge(sentenceRaw + segment);
+  };
+
+  /**
+   * 补条「禁用词」: whether `text` (the filtered text `segment` would deliver) holds a word read after
+   * all the text delivered so far. Asked after bannedRaw(segment) said no, before sentenceRaw moves
+   * on: a text that equals the raw one judged there is not judged again (same verdict).
+   */
+  const bannedShown = (text: string, segment: string): boolean => {
+    if (bannedWords === undefined) return false;
+    const seen = shown + text;
+    return seen !== sentenceRaw + segment && judge(seen);
   };
 
   /**
@@ -231,7 +245,6 @@ export function createOutputGuard(deps: {
     count = state;
     dropping = hasOpenSentence(state);
     sentenceRaw = '';
-    sentenceFiltered = '';
     return null;
   };
 
@@ -248,17 +261,17 @@ export function createOutputGuard(deps: {
       if (dropping) count = countStep(count, first);
       dropping = false;
       sentenceRaw = '';
-      sentenceFiltered = '';
     }
   };
 
   /**
-   * Filters one raw segment and returns the part that may be delivered, with its count. `judged`:
-   * the banned-word verdict handle() already took for this segment (the port is asked once).
+   * Filters one raw segment and returns the part that may be delivered, with its count. `rawJudged`:
+   * the raw banned-word verdict handle() already took for this segment (asked once). The part that
+   * may be delivered is judged once more, appended to the delivered text (bannedShown).
    */
   const prepare = (
     segment: string,
-    judged?: boolean,
+    rawJudged?: boolean,
   ): { text: string; next: SentenceCount } | null => {
     closePendingDot(segment);
     const rawPrev = rawBefore;
@@ -268,14 +281,14 @@ export function createOutputGuard(deps: {
     const copyIn = copySeen;
     const codeIn = codeSeen;
     const filtered = filterAfter(context, segment, copyIn, codeIn);
-    const drop = judged ?? banned(segment, filtered.text);
+    const rawDrop = rawJudged ?? bannedRaw(segment);
     // Before any early return: a marker in a segment that is dropped still counts for the run.
     const joinedRaw = rawTail + segment;
     if (!codeSeen && hasCodeMarker(joinedRaw)) codeSeen = true;
-    // A 复制 in a banned sentence is delivered nowhere, so commit() never sees it: count it here.
-    if (drop && !copySeen && joinedRaw.includes('复制')) copySeen = true;
     rawTail = segment.slice(-1);
-    if (drop) {
+    const drop = (): null => {
+      // A 复制 in a banned sentence is delivered nowhere, so commit() never sees it: count it here.
+      if (!copySeen && joinedRaw.includes('复制')) copySeen = true;
       // 补条「禁用词」: a dropped segment records the filter's hit types too (its text is sent nowhere),
       // read after the delivered text and after the raw text before it (delivered or dropped), so
       // a hit whose first part went with an earlier dropped segment of the sentence is read whole
@@ -287,50 +300,52 @@ export function createOutputGuard(deps: {
         return [...own, ...read.filter((hit) => !own.includes(hit))];
       };
       return dropSegment(segment, rawPrev, hitsOf);
-    }
-    for (const hit of filtered.hits) addHit(hit);
+    };
+    if (rawDrop) return drop();
     const text = filtered.text;
     if (MEANINGLESS.test(text) && !hasOpenSentence(count)) {
-      if (bannedWords !== undefined) {
-        sentenceRaw = '';
-        sentenceFiltered = '';
-      }
+      for (const hit of filtered.hits) addHit(hit);
+      if (bannedWords !== undefined) sentenceRaw = '';
       return null;
     }
     let state = count;
     let offset = 0;
-    // Where the sentence still open at the end of the delivered text starts in it (its filtered
-    // tail: after the last point where countStep closes a sentence).
-    let openFrom = 0;
+    let over = false;
     for (const ch of text) {
       const next = countStep(state, ch);
       if (finalCount(next) > MAX_SENTENCES) {
-        truncated = true;
-        cutOff = true;
+        over = true;
         break;
       }
       state = next;
       offset += ch.length;
-      if (!hasOpenSentence(state)) openFrom = offset;
     }
     const kept = text.slice(0, offset);
-    if (kept === '' || (MEANINGLESS.test(kept) && !hasOpenSentence(count))) return null;
+    const deliverable = kept !== '' && !(MEANINGLESS.test(kept) && !hasOpenSentence(count));
+    // 补条「禁用词」: exactly the text that would go, read after all the text delivered before it.
+    if (deliverable && bannedShown(kept, segment)) return drop();
+    for (const hit of filtered.hits) addHit(hit);
+    if (over) {
+      truncated = true;
+      cutOff = true;
+    }
+    if (!deliverable) return null;
     if (bannedWords !== undefined) {
       const ends = sentenceEnds(segment, rawPrev);
       const last = ends.length === 0 ? -1 : (ends[ends.length - 1] as number);
       const rest = segment.slice(last + 1);
       const before = rest.length < segment.length ? '' : sentenceRaw;
       sentenceRaw = hasOpenSentence(state) ? tailOf(before + rest) : '';
-      const filteredBefore = openFrom === 0 ? sentenceFiltered : '';
-      sentenceFiltered = hasOpenSentence(state)
-        ? tailOf(filteredBefore + kept.slice(openFrom))
-        : '';
     }
     return { text: kept, next: state };
   };
 
-  const handleOne = async (segment: string, out: GuardEmit[], judged?: boolean): Promise<void> => {
-    const prepared = prepare(segment, judged);
+  const handleOne = async (
+    segment: string,
+    out: GuardEmit[],
+    rawJudged?: boolean,
+  ): Promise<void> => {
+    const prepared = prepare(segment, rawJudged);
     if (prepared === null) return;
     if (held !== null) {
       held += prepared.text;
@@ -364,8 +379,10 @@ export function createOutputGuard(deps: {
       const cuts = sentenceCuts(segment, rawBefore);
       if (cuts.length > 0) {
         closePendingDot(segment);
-        const filtered = filterAfter(context, segment, copySeen, codeSeen).text;
-        if (!banned(segment, filtered)) {
+        // The whole segment's filtered text after the delivered text: no word, it goes whole (its
+        // delivered part is judged again in prepare); a word, sentence by sentence.
+        const whole = filterAfter(context, segment, copySeen, codeSeen).text;
+        if (!bannedRaw(segment) && !bannedShown(whole, segment)) {
           await handleOne(segment, out, false);
           return;
         }
