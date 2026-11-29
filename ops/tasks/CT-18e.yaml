@@ -1,0 +1,28 @@
+id: CT-18e
+repo: rebate-platform
+title: '契约生成类型：media.saveImage 的 items 按 status 分支——reason 只在 failed 上（可选），saved / cancelled 带 reason 在类型层就报错，与 bridge.schema.json 一致（FU-CT18D-GEN-SAVED-REASON）'
+type: contract
+# 2026-11-29 fe 起草（编排 D10-3984；出处 CT-18d 契约评审 r3 / r4 的 S2）。动 packages/contracts-ts，开工前登契约槽。
+# 现状：bridge.schema.json 的 items 用 if status=failed / else reason:false 表达「reason 只在 failed」，openapi-typescript 不渲染 if / else，生成类型接受 {status:'saved', reason:'timeout'}，JSON Schema 拒绝。
+# 做法（写死）：只改生成器 packages/contracts-ts/scripts/bridge.ts——渲染 TypeScript 之前，把「按一个枚举字段 if / else、else 里某属性为 false」的对象形状改写成按该字段分支的 oneOf（另一分支该属性渲染成 ?: never），只用于出类型；重生成 bridge.gen.ts。contracts/bridge.schema.json 与其余生成物不变（三端原生生成器都读这份 schema）。
+# 不做：failed 必须带 reason——04 §9 是 reason?，冻结 [AC-CT-18d-SCHEMA#*]、INVITE#3「单张失败不带 reason」都认 failed 不带 reason 合法，改了是改契约。
+# 试做（couli-runs/CT-18e/spike，只跑 codegen，没跑 tsc）：改成 oneOf 后生成 ({… status: "failed"; reason?: …} | {… status: "saved" | "cancelled"; reason?: never})[]；冻结 [AC-CT-18d-GEN#1] 的文本断言按原文看仍满足，以测试机为准。
+# apps/h5 两个文件只在类型检查因此报错时才改，行为不变。规则测试：新目录用 typescript 编译片段取诊断（不用 ts-expect-error，规格提交上类型检查须 0 错），status × reason 全组合逐个比对「JSON Schema 接受 ⇔ 类型接受」。
+refs: [BR-TEXT-14]
+refs_hash:
+  BR-TEXT-14: ba6b92fa997e
+contract_sections: ['9']
+deps: [CT-18d]
+paths:
+  - 'packages/contracts-ts/**'
+  - 'apps/h5/src/entries/app/pages/invite/invite-page.tsx'
+  - 'apps/h5/src/entries/conformance/settlement.ts'
+test_paths:
+  - 'test/spec/contracts/bridge-save-image-types/**'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify:fast'
+  - 'test/spec/contracts/bridge-save-image-types/**'
+status: todo
+pr: null
