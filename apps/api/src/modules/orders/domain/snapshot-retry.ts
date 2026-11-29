@@ -9,7 +9,8 @@
 // - paidAt 按库内 paid_at_source：platform → paid_at；observed → 首条到 PAID+ 的历史时刻；platform_modified
 //   （预售迁到 PAID 那条报文的平台更新时间）不可恢复 → skip paid_at_unknown；为空 → chooseSnapshotPaidAt
 //   （movedToPaidNow=false），由调用方照 B1-08k 写入 paid_at_source。
-// - 淘礼金场景：推广位场景取不到（扫描路径无 pids 端口）的淘宝单 → skip pid_scene_unknown，不替它选返利模式。
+// - 淘礼金场景：扫描读 orders.attr_pid_scene（命中时持久化，B1-08zzk）；③ 淘宝且 orders.attr_pid_scene 为空
+//   （扫描路径无 pids 端口，不现查）→ skip pid_scene_unknown，不替它选返利模式。
 // - 扫描排序（B1-08v，待编排裁定 3）：isScanSkipCertain 判定扫描路径必然 skip 的单，候选排序把它们排在末尾。
 // 金额只经 @couli/money（整数分）。
 import {
@@ -131,7 +132,7 @@ export interface PlanSnapshotRetryInput {
   readonly paid: SnapshotRetryPaid | null;
   /** 服务费（拼多多、淘宝）：流水线为本次报文的值（null = 报文没给）；扫描为订单当前列，列为空传 'unknown'。 */
   readonly serviceFeeFen: bigint | null | 'unknown';
-  /** 订单推广位的 pid_scene；'unknown' = 无从查询（扫描路径无 pids 端口）。 */
+  /** 订单推广位的 pid_scene；扫描为 orders.attr_pid_scene，列为空传 'unknown'（扫描路径无 pids 端口，不现查）。 */
   readonly pidScene: string | null | 'unknown';
 }
 
@@ -143,7 +144,7 @@ const TAOLIJIN_SCENE = 'taolijin';
  */
 export const SERVICE_FEE_PLATFORM = 'pdd' as const;
 /**
- * 推广位场景（淘礼金）决定返利模式的平台；扫描路径查不到场景，此平台的单一律 skip。B1-08za：判定只查规则表的
+ * 推广位场景（淘礼金）决定返利模式的平台；扫描路径场景列为空时查不到场景，此平台的这类单 skip。B1-08za：判定只查规则表的
  * taolijinPidScene；本常量只留作 SQL 的单平台取值，须与规则表一致。
  */
 export const PID_SCENE_PLATFORM = 'taobao' as const;
@@ -202,13 +203,15 @@ export interface ScanSkipOrder {
   readonly service_fee_fen: bigint | null;
   readonly paid_at_source: string | null;
   readonly paid_at: Date | null;
+  /** 命中时持久化的推广位场景（B1-08zzk）；可选：不带这一列的调用方按「列为空」处理。 */
+  readonly attr_pid_scene?: string | null;
 }
 
 /**
  * B1-08v（待编排裁定 3）：扫描路径对该单是否必然 skip（只看订单列，不读状态历史）。与 readSnapshotRetryInput →
  * planSnapshotRetry 的 skip 分支同口径：佣金基数可得（否则是 pending AMOUNT_PARSE_FAILED，会刷新 detected_at），且
  * ① paidAt 不可恢复（platform 而 paid_at 为空；platform_modified 或未知来源），或
- * ③ 淘宝（推广位场景未知）。observed 而状态历史没有到 PAID+ 的记录也会 skip，但要读历史，这里不计（排在前面只是多试一次）。
+ * ③ 淘宝且 orders.attr_pid_scene 为空。observed 而状态历史没有到 PAID+ 的记录也会 skip，但要读历史，这里不计（排在前面只是多试一次）。
  * skip 不刷新 detected_at、不离开候选；selectDueSubOrders 按同一口径把这类单排在候选末尾，免得它们占满每轮名额
  * 饿死后面的订单。两处须同改（SQL 在 infra/snapshot-retry-store.ts）。
  */
@@ -218,5 +221,5 @@ export function isScanSkipCertain(order: ScanSkipOrder): boolean {
   const source = order.paid_at_source;
   if (source === 'platform' && order.paid_at === null) return true;
   if (source !== null && source !== 'platform' && source !== 'observed') return true;
-  return rules?.taolijinPidScene === true;
+  return rules?.taolijinPidScene === true && (order.attr_pid_scene ?? null) === null;
 }
