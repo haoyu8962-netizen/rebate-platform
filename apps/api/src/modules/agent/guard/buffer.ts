@@ -5,12 +5,14 @@
 import {
   EMPTY_READING,
   endsInDigit,
+  endsInThousandsComma,
   isAmountAlphabet,
   isAmountSpace,
   isPoint,
   joinsBreak,
   readUnit,
   riskSpans,
+  thousandsGroup,
 } from './filter.ts';
 import type { LineReading } from './filter.ts';
 
@@ -42,6 +44,47 @@ const SPACE = /^\s$/u;
 const TOKEN_CHAR = /^[\x21-\x7e！-～\p{Sc}]$/u;
 // The start of 打开X or 复制 at the end of the buffer is held, so the whole word reaches the filter.
 const PARTIAL_AT_END = ['打开拼多', '打开淘', '打开京', '打开拼', '打开', '打', '复'];
+// B3-06h: UTF-16 units of delivered raw text read before a deferred run (a price word, a colon and
+// the space before the number), the same window as the guard's filter context.
+const PRE_SCAN = 96;
+
+/**
+ * B3-06h (D10-3983 ②, D10-3996): a break block after a thousands comma (filter.ts
+ * endsInThousandsComma) whose join is not known yet. `comma` and `after` are offsets in the buffer
+ * followed by the deferred text.
+ */
+interface CommaBlock {
+  readonly comma: number;
+  /** Offset of the first code point after the block; -1 while the block goes on. */
+  after: number;
+  /** The code points after the block read so far, until thousandsGroup gives a verdict. */
+  ahead: string;
+  /** thousandsGroup's verdict (null: not yet). */
+  verdict: boolean | null;
+  /** The filter reads an amount hit across the block (only for verdict true). */
+  join: boolean;
+}
+
+/**
+ * The code points that came after a break following a thousands comma, unread (feed) until the
+ * filter's judgement of that break is known: queued with the block each white-space code point
+ * belongs to (-1: none), and the joined-lines reading over them (the same readUnit as feed).
+ */
+interface Deferred {
+  /** Buffer offset of the trailing amount-alphabet run when the deferral began. */
+  readonly runFrom: number;
+  readonly items: { readonly ch: string; readonly block: number }[];
+  text: string;
+  count: number;
+  readonly blocks: CommaBlock[];
+  reading: LineReading;
+  /** Offset (buffer, then deferred text) of the last code point that is no white space. */
+  contentAt: number;
+  /** The block whose white space or following code points are being read; -1 none. */
+  open: number;
+  /** Blocks with verdict true. */
+  candidates: number;
+}
 
 function previousCodePointStart(text: string, end: number): number {
   const low = text.charCodeAt(end - 1);
@@ -179,6 +222,12 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
   let stuck = false;
   // 复制 is in the buffer and no 打开X has followed it yet.
   let copyOpen = false;
+  // Buffer offset of the last code point that is no white space (-1: none), kept per code point.
+  let contentAt = -1;
+  // The raw text delivered last (at most PRE_SCAN units), read before a deferred run.
+  let delivered = '';
+  // B3-06h: the break after a thousands comma being deferred, or null.
+  let deferred: Deferred | null = null;
 
   const reset = (): void => {
     buffer = '';
@@ -193,6 +242,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     lastToken = false;
     stuck = false;
     copyOpen = false;
+    contentAt = -1;
   };
 
   /** Appends one code point and keeps the per-code-point state. */
@@ -214,10 +264,18 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     }
     lastAmount = amount;
     lastToken = token;
+    if (!isLineBreak(ch) && !isAmountSpace(ch)) contentAt = at;
+  };
+
+  /** Hands `text` out and keeps its raw tail for a later deferral's reading. */
+  const deliver = (text: string, out: string[]): void => {
+    out.push(text);
+    const tail = delivered + text;
+    delivered = tail.length > PRE_SCAN ? tail.slice(tail.length - PRE_SCAN) : tail;
   };
 
   const flush = (out: string[]): void => {
-    if (buffer !== '') out.push(buffer);
+    if (buffer !== '') deliver(buffer, out);
     reset();
   };
 
@@ -265,7 +323,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
   /** Delivers buffer[0, keep) and keeps the rest as the open sentence. */
   const cutAt = (keep: number, out: string[]): void => {
     if (keep <= 0) return;
-    out.push(buffer.slice(0, keep));
+    deliver(buffer.slice(0, keep), out);
     const rest = buffer.slice(keep);
     reset();
     for (const ch of rest) append(ch);
@@ -275,17 +333,46 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       copyStart >= 0 && !COPY_OPEN_ENDS.some((word) => buffer.indexOf(word, copyStart + 2) >= 0);
   };
 
-  const feed = (ch: string, out: string[]): void => {
+  /**
+   * Reads one code point. `thousands`: the verdict for a line break of a deferred thousands-comma
+   * block (true: the filter reads the block as absent and an amount hit across it, so the break is
+   * held like any joined break; false: read exactly as without the thousands reading); undefined
+   * for every other code point.
+   */
+  const step = (ch: string, out: string[], thousands?: boolean): void => {
+    const lineBreak = isLineBreak(ch);
+    // B3-06h: the first break after a thousands comma that is still in the buffer is deferred
+    // (nothing before it has been cut, so the comma's line is still whole).
+    if (
+      thousands === undefined &&
+      lineBreak &&
+      reading.gap !== 2 &&
+      contentAt >= 0 &&
+      endsInThousandsComma(reading)
+    ) {
+      deferred = {
+        runFrom: Math.min(runFrom, contentAt),
+        items: [],
+        text: '',
+        count: 0,
+        blocks: [],
+        reading,
+        contentAt,
+        open: -1,
+        candidates: 0,
+      };
+      queue(ch, out);
+      return;
+    }
     if (pendingDot) {
       pendingDot = false;
       if (SPACE.test(ch)) flush(out);
     }
     const linkMark = isLinkMark(buffer, buffer.length, ch);
-    const lineBreak = isLineBreak(ch);
     // Read before this code point: the filter reads this break block as absent / the reading has a
     // digit right before this `.` (2⏎9⏎. reads as 29.; 29 . does not; ①. reads as 1.). The reading
     // takes whole code points, as joinLines does (𝟗⏎元 is read as 𝟗元, as 9⏎元 is).
-    const joined = lineBreak && joinsBreak(reading) && !lonePoint;
+    const joined = lineBreak && (thousands === true || (joinsBreak(reading) && !lonePoint));
     const afterDigit = reading.gap !== 1 && endsInDigit(lastContent);
     reading = readUnit(reading, ch);
     if (!lineBreak && !isAmountSpace(ch)) {
@@ -321,6 +408,91 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     }
   };
 
+  /**
+   * B3-06h: queues one code point of a deferral and reads it for the thousands judgement: the white
+   * space of the open block, then the code points after it until thousandsGroup gives a verdict; a
+   * new block starts at the first break after another thousands comma (as step would defer it).
+   * The deferral ends as soon as every verdict is in and either none is true or the amount-alphabet
+   * run that holds the blocks has ended (an amount hit lies inside such a run, so the filter's
+   * judgement of the run is then known), or when the held text reaches maxHeld.
+   */
+  const queue = (ch: string, out: string[]): void => {
+    const d = deferred as Deferred;
+    const at = buffer.length + d.text.length;
+    const space = isLineBreak(ch) || isAmountSpace(ch);
+    let block = -1;
+    const open = d.open < 0 ? undefined : d.blocks[d.open];
+    if (open !== undefined) {
+      if (space && open.after < 0) {
+        block = d.open;
+      } else {
+        if (open.after < 0) open.after = at;
+        open.ahead += ch;
+        const verdict = thousandsGroup(open.ahead, false);
+        if (verdict !== null) {
+          open.verdict = verdict;
+          if (verdict) d.candidates += 1;
+          d.open = -1;
+        }
+      }
+    } else if (isLineBreak(ch) && d.reading.gap !== 2 && endsInThousandsComma(d.reading)) {
+      d.blocks.push({ comma: d.contentAt, after: -1, ahead: '', verdict: null, join: false });
+      d.open = d.blocks.length - 1;
+      block = d.open;
+    }
+    d.reading = readUnit(d.reading, ch);
+    if (!space) d.contentAt = at;
+    d.items.push({ ch, block });
+    d.text += ch;
+    d.count += 1;
+    if (d.open < 0 && (d.candidates === 0 || !isAmountAlphabet(ch))) resolve(out, false);
+    else if (size + d.count >= maxHeld) resolve(out, false);
+  };
+
+  /**
+   * B3-06h: ends the deferral. A block whose verdict is true joins when the filter's reading of the
+   * run (with the delivered text before it, as the guard's filter reads it) has an amount hit from
+   * the comma's line across the block; every other block is read as without the thousands reading
+   * (共 3,⏎299 件 and 只要1,⏎29元 go out as before B3-06h). `complete`: the run ends here. The
+   * queued code points are then read in order (step), so the cuts and flushes fall as they would.
+   */
+  const resolve = (out: string[], complete: boolean): void => {
+    const d = deferred as Deferred;
+    deferred = null;
+    const open = d.open < 0 ? undefined : d.blocks[d.open];
+    if (open !== undefined && thousandsGroup(open.ahead, complete) === true) {
+      open.verdict = true;
+      d.candidates += 1;
+    }
+    if (d.candidates > 0) {
+      const head = delivered + buffer.slice(0, d.runFrom);
+      const pre = head.slice(Math.max(0, head.length - PRE_SCAN));
+      const shift = pre.length - d.runFrom;
+      const spans = riskSpans(pre + buffer.slice(d.runFrom) + d.text);
+      for (const block of d.blocks) {
+        if (block.verdict !== true) continue;
+        const comma = block.comma + shift;
+        const after = block.after + shift;
+        block.join = spans.some(
+          (span) => span.kind === 'amount' && span.start <= comma && span.end > after,
+        );
+      }
+    }
+    for (const item of d.items) {
+      if (deferred !== null) {
+        queue(item.ch, out);
+        continue;
+      }
+      const block = item.block < 0 ? undefined : d.blocks[item.block];
+      step(item.ch, out, block?.join);
+    }
+  };
+
+  const feed = (ch: string, out: string[]): void => {
+    if (deferred !== null) queue(ch, out);
+    else step(ch, out);
+  };
+
   return {
     push(delta) {
       const out: string[] = [];
@@ -338,11 +510,13 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       const out: string[] = [];
       if (pendingHigh !== '') feed(pendingHigh, out);
       pendingHigh = '';
+      while (deferred !== null) resolve(out, true);
       pendingDot = false;
       flush(out);
       reading = EMPTY_READING;
       lastContent = '';
       lonePoint = false;
+      delivered = '';
       return out;
     },
   };

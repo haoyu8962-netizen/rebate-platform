@@ -43,12 +43,18 @@ const CN_UNITS: readonly string[] = ['元', '块', '塊', '圓', '圆'];
 const TRIGGERS: readonly string[] = ['立减', '到手', '返', '省', '减', '券'];
 const FULL = '满';
 const OFF = '减';
+// B3-06h (D10-3983 ①): the number of 满…减 may hold thousands commas (a half-width comma with
+// exactly three digits after it), so 满1,000减100, 满 1,000 减 100 and 满1,000减免运费 are one hit
+// from 满 to 减, as the other amount patterns already read 1,000 (extendAmount). 满1,00减 and
+// 满1,0000减 are not (the comma is no thousands comma); each repetition starts at its comma, so
+// the pattern never backtracks over a digit run.
+const THOUSANDS = String.raw`(?:,\d{3}(?!\d))*`;
 const AMOUNT_PATTERNS: readonly RegExp[] = [
   new RegExp(`[${CURRENCY}]${GAP}${NUM}`, 'gu'),
   new RegExp(`(?<!\\d)${NUM}${GAP}(?:${UNITS.join('|')})`, 'gu'),
   new RegExp(`(?<![${CN}])[${CN}]+${H}(?:${CN_UNITS.join('|')})`, 'gu'),
   new RegExp(`(?:${TRIGGERS.join('|')})${H}${NUM}`, 'gu'),
-  new RegExp(`${FULL}${H}\\d+${GAP}${OFF}`, 'gu'),
+  new RegExp(`${FULL}${H}\\d+${THOUSANDS}${GAP}${OFF}`, 'gu'),
 ];
 // 补条「不带单位的价格」: the number right after a price word (across horizontal space and one
 // colon) is an amount hit; only the number (group 1) is replaced, the word and colon stay.
@@ -396,6 +402,15 @@ function codeFromOf(text: string, codeSeen: boolean): number {
 // the raw reading finds. Lines ending in anything else (很省⏎3件, 满⏎100减, 立减⏎2024款, 29块⏎9) are
 // never joined. At such a break the sentence buffer holds its trailing amount-alphabet run, blocks
 // included, for the next line (buffer.ts cutPoint).
+// B3-06h (D10-3983 ②, D10-3996): a line whose reading ends in a digit and a thousands comma — a
+// half-width comma right after a digit (either width; no space or kept block between them) — is
+// read the same way when the text right after its break block is exactly three digits (either
+// width) and the fourth character is no digit (or the text ends): 只要1,⏎299元 reads as
+// 只要1,299元, 满1,⏎000减免运费 as 满1,000减免运费. A fullwidth ， is no thousands comma, and
+// 1,⏎29元, 1,⏎2999元, 1,⏎二百元 are not joined. As for every joined block, only an amount hit
+// that crosses the block takes it; when none does (共 3,⏎299 件) the raw reading stands. The
+// break block is the same definition as above. endsInThousandsComma and thousandsGroup are the
+// one judgement the sentence buffer reads too (buffer.ts defers at such a break until it knows).
 const LINE_TAIL_CHAR = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN}]$`, 'u');
 const LEFT_NUMERAL = new RegExp(`^[\\p{Nd}${CN}]$`, 'u');
 const LINE_BREAK = /[\n\r]/u;
@@ -420,9 +435,13 @@ export interface LineReading {
   readonly before: string;
   /** White space since `last`: 0 none, 1 amount space only, 2 a run that holds a line break. */
   readonly gap: 0 | 1 | 2;
+  /** `last` follows `before` directly in the reading: nothing between them, or only a break block
+   * the reading joins (joinsBreak). A block joined for a thousands comma is not counted here: the
+   * code point after it is a digit, whose `before` no judgement reads. */
+  readonly tight: boolean;
 }
 
-export const EMPTY_READING: LineReading = { last: '', before: '', gap: 0 };
+export const EMPTY_READING: LineReading = { last: '', before: '', gap: 0, tight: false };
 
 /** The reading ends in a number tail (see LINE_TAIL_CHAR): a break block right after it is absent. */
 export function joinsBreak(reading: LineReading): boolean {
@@ -432,12 +451,37 @@ export function joinsBreak(reading: LineReading): boolean {
   return isRangeConnector(last) && before !== '' && LEFT_NUMERAL.test(before);
 }
 
+/**
+ * B3-06h: the reading ends in a thousands comma (a half-width comma right after a digit of either
+ * width): a break block right after it is absent when thousandsGroup says so for the text after it.
+ */
+export function endsInThousandsComma(reading: LineReading): boolean {
+  return reading.last === ',' && reading.tight && isAnyWidthDigit(reading.before);
+}
+
+/**
+ * B3-06h: whether `after`, the text right after a break block that follows a thousands comma (as
+ * far as it is known), makes the block absent: exactly three digits (either width) and then no
+ * digit. `complete`: the text ends where `after` ends (an end is no digit). null when `after` is
+ * too short to tell and the text goes on. Shared with the sentence buffer, which reads `after`
+ * code point by code point.
+ */
+export function thousandsGroup(after: string, complete: boolean): boolean | null {
+  for (let i = 0; i < 3; i += 1) {
+    if (i >= after.length) return complete ? false : null;
+    if (!isAnyWidthDigit(after.charAt(i))) return false;
+  }
+  if (after.length > 3) return !isAnyWidthDigit(after.charAt(3));
+  return complete ? true : null;
+}
+
 /** The reading after one more code point of the text (a lone surrogate counts as one). */
 export function readUnit(reading: LineReading, ch: string): LineReading {
   if (ch === '\n' || ch === '\r') return reading.gap === 2 ? reading : { ...reading, gap: 2 };
   if (isAmountSpace(ch)) return reading.gap === 0 ? { ...reading, gap: 1 } : reading;
   const keptBlock = reading.gap === 2 && !joinsBreak(reading);
-  return { last: ch, before: keptBlock ? '' : reading.last, gap: 0 };
+  const tight = reading.gap === 0 || (reading.gap === 2 && !keptBlock);
+  return { last: ch, before: keptBlock ? '' : reading.last, gap: 0, tight };
 }
 
 /** End offset of the code point that starts at `start` (a lone surrogate is one unit). */
@@ -478,7 +522,9 @@ function joinLines(text: string): { readonly text: string; readonly at: readonly
       if (c === '\n' || c === '\r') block = true;
       else if (!isAmountSpace(c)) break;
     }
-    if (block && joinsBreak(reading)) {
+    const thousands =
+      block && endsInThousandsComma(reading) && thousandsGroup(text.slice(j, j + 4), true) === true;
+    if (block && (joinsBreak(reading) || thousands)) {
       joined = true;
     } else {
       out += text.slice(i, j);
