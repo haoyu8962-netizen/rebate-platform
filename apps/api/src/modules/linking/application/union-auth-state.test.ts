@@ -5,6 +5,8 @@ import { AuthConfigError } from './union-auth-reads.ts';
 import {
   SDK_APP_KEY_UNAVAILABLE,
   SdkAppUnavailableError,
+  TAOBAO_APP_UNAVAILABLE,
+  TaobaoAppUnavailableError,
   issuableTaobaoMethods,
   taobaoAuthUrl,
   taobaoAuthUrlPlan,
@@ -231,4 +233,137 @@ it('[AC-B1-04zzzzr-UNIT#13] 解析器以 SdkAppUnavailableError 拒绝 sdk_token
     ]),
   ).rejects.toThrow('unit: web_code OAuth not configured');
   expect(silent).not.toHaveBeenCalled();
+});
+
+// B1-04zzzzs (D10-3961 / D10-3962): web_code rejected with TaobaoAppUnavailableError degrades like
+// sdk_token; one alert per issuance, chosen after every method is resolved.
+function failing(over: Partial<Record<'sdk_token' | 'web_code', Error>>): UnionAuthAppsPort {
+  return {
+    resolve: async (_app, _env, _client, method) => {
+      const error = over[method];
+      if (error !== undefined) throw error;
+      return { ref: method === 'sdk_token' ? SDK_REF : WEB_REF };
+    },
+    sdkAppKey: parseUnit,
+  };
+}
+
+const ALERT_FIELDS = (event: string) => ({
+  event,
+  alert: event,
+  app_id: 'unit-app',
+  trace_id: TRACE,
+  client: 'ios',
+});
+
+it('[AC-B1-04zzzzs-UNIT#4] web_code 应用不可记录：去掉 web_code、其余照签，恰好一条 taobao_app_unavailable', async () => {
+  const scope = { appId: 'unit-app', client: 'ios', traceId: TRACE } as const;
+  const webGone = new TaobaoAppUnavailableError('unit: web app unrecordable');
+  for (const methods of [
+    ['sdk_token', 'web_code'],
+    ['web_code', 'sdk_token'],
+  ] as const) {
+    const error = vi.fn();
+    await expect(
+      taobaoIssuedMethods(
+        failing({ web_code: webGone }),
+        'staging',
+        { ...scope, logger: { error } },
+        methods,
+      ),
+    ).resolves.toEqual({
+      methods: ['sdk_token'],
+      refs: { sdk_token: SDK_REF },
+      sdkAppKey: UNIT_SDK_KEY,
+    });
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      ALERT_FIELDS(TAOBAO_APP_UNAVAILABLE),
+      expect.any(String),
+    );
+  }
+  const onlyWeb = vi.fn();
+  await expect(
+    taobaoIssuedMethods(
+      failing({ web_code: webGone }),
+      'staging',
+      { ...scope, logger: { error: onlyWeb } },
+      ['web_code'],
+    ),
+  ).resolves.toEqual({ methods: [], refs: {}, sdkAppKey: null });
+  expect(onlyWeb).toHaveBeenCalledExactlyOnceWith(
+    ALERT_FIELDS(TAOBAO_APP_UNAVAILABLE),
+    expect.any(String),
+  );
+});
+
+it('[AC-B1-04zzzzs-UNIT#5] 两种都不可用只打 taobao_app_unavailable 一条；只 sdk_token 不可用仍是 sdk_app_key_unavailable', async () => {
+  const scope = { appId: 'unit-app', client: 'ios', traceId: TRACE } as const;
+  const both = failing({
+    sdk_token: new SdkAppUnavailableError('unit: sdk'),
+    web_code: new TaobaoAppUnavailableError('unit: web'),
+  });
+  for (const methods of [
+    ['sdk_token', 'web_code'],
+    ['web_code', 'sdk_token'],
+  ] as const) {
+    const error = vi.fn();
+    await expect(
+      taobaoIssuedMethods(both, 'staging', { ...scope, logger: { error } }, methods),
+    ).resolves.toEqual({ methods: [], refs: {}, sdkAppKey: null });
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      ALERT_FIELDS(TAOBAO_APP_UNAVAILABLE),
+      expect.any(String),
+    );
+  }
+  const sdkOnly = vi.fn();
+  await expect(
+    taobaoIssuedMethods(
+      failing({ sdk_token: new SdkAppUnavailableError('unit: sdk') }),
+      'staging',
+      { ...scope, logger: { error: sdkOnly } },
+      ['web_code', 'sdk_token'],
+    ),
+  ).resolves.toEqual({ methods: ['web_code'], refs: { web_code: WEB_REF }, sdkAppKey: null });
+  expect(sdkOnly).toHaveBeenCalledExactlyOnceWith(
+    ALERT_FIELDS(SDK_APP_KEY_UNAVAILABLE),
+    expect.any(String),
+  );
+});
+
+it('[AC-B1-04zzzzs-UNIT#6] 其他失败照旧抛：web_code 普通错误、sdk_token 收到 TaobaoAppUnavailableError；已到期的 sdk 告警不被吞', async () => {
+  const scope = { appId: 'unit-app', client: 'ios', traceId: TRACE } as const;
+  const plain = new Error('unit: web_code OAuth not configured');
+  const silent = vi.fn();
+  await expect(
+    taobaoIssuedMethods(
+      failing({ web_code: plain }),
+      'staging',
+      { ...scope, logger: { error: silent } },
+      ['sdk_token', 'web_code'],
+    ),
+  ).rejects.toBe(plain);
+  const misplaced = new TaobaoAppUnavailableError("unit: not sdk_token's class");
+  await expect(
+    taobaoIssuedMethods(
+      failing({ sdk_token: misplaced }),
+      'staging',
+      { ...scope, logger: { error: silent } },
+      ['sdk_token', 'web_code'],
+    ),
+  ).rejects.toBe(misplaced);
+  expect(silent).not.toHaveBeenCalled();
+
+  const error = vi.fn();
+  await expect(
+    taobaoIssuedMethods(
+      failing({ sdk_token: new SdkAppUnavailableError('unit: sdk'), web_code: plain }),
+      'staging',
+      { ...scope, logger: { error } },
+      ['web_code', 'sdk_token'],
+    ),
+  ).rejects.toBe(plain);
+  expect(error).toHaveBeenCalledExactlyOnceWith(
+    ALERT_FIELDS(SDK_APP_KEY_UNAVAILABLE),
+    expect.any(String),
+  );
 });

@@ -224,6 +224,25 @@ export const SDK_APP_KEY_UNAVAILABLE = 'linking.auth.sdk_app_key_unavailable';
  */
 export class SdkAppUnavailableError extends Error {}
 
+/**
+ * B1-04zzzzs (D10-3961 ② / D10-3962): the alert (and event) of a Taobao issuance whose web_code
+ * could not be resolved because the union application's app key (or the OAuth reference naming
+ * it) cannot be recorded. Logged instead of SDK_APP_KEY_UNAVAILABLE whenever web_code is dropped,
+ * whether or not sdk_token was dropped as well: one alert per issuance.
+ */
+export const TAOBAO_APP_UNAVAILABLE = 'linking.auth.taobao_app_unavailable';
+
+/**
+ * B1-04zzzzs (D10-3961 ①): what a resolver rejects web_code's resolution with when the app key
+ * (or the user OAuth reference over it) could not be recorded — surrounding whitespace, an
+ * all-whitespace value, any reference the exchange could not resolve again. The web_code
+ * counterpart of SdkAppUnavailableError: taobaoIssuedMethods takes it, and only it, as "web_code
+ * unavailable" and drops web_code. Its message never carries the app key. An OAuth that is not
+ * configured at all, prod without an application or any other rejection is not this class and
+ * still propagates.
+ */
+export class TaobaoAppUnavailableError extends Error {}
+
 /** What a Taobao state is issued with: the methods kept, their references, the sdk app key. */
 export interface TaobaoIssuedMethods {
   readonly methods: readonly UnionAuthMethod[];
@@ -270,7 +289,9 @@ async function sdkTokenRef(
  * response and the state, the other methods are issued as usual, and one error-level alert is
  * logged (event = alert, app_id, trace_id, the client; never the reference itself). r3: the same
  * holds when the resolver rejects sdk_token with SdkAppUnavailableError (the application missing
- * or its app key unrecordable); any other rejection propagates as before. Nothing left
+ * or its app key unrecordable); any other rejection propagates as before. B1-04zzzzs (D10-3961):
+ * web_code rejected with TaobaoAppUnavailableError (the shared app key unrecordable) is dropped
+ * the same way, and the issuance's single alert is then TAOBAO_APP_UNAVAILABLE. Nothing left
  * → the caller answers auth_unavailable and issues no state. Other methods keep the strict rule
  * (an empty reference is a configuration fault, AuthConfigError).
  */
@@ -286,25 +307,19 @@ export async function taobaoIssuedMethods(
   methods: readonly UnionAuthMethod[],
 ): Promise<TaobaoIssuedMethods> {
   const { appId, client } = scope;
-  // r4 (D10-3911; money review r3 S1): sdk_token is resolved first, whatever its configured
-  // position, and its one alert is logged the moment its reference is found unavailable — so a
-  // later failure of another method (web_code under the same unrecordable app key, which still
-  // throws as before) can no longer swallow the alert. At most one alert per issuance.
+  // r4 (D10-3911): sdk_token is resolved first, whatever its configured position.
+  // B1-04zzzzs (D10-3961 ②): the one alert of this issuance is logged once every method has been
+  // resolved — web_code dropped → TAOBAO_APP_UNAVAILABLE (whether or not sdk_token went too), else
+  // sdk_token dropped → SDK_APP_KEY_UNAVAILABLE — and in `finally`, so a later failure of another
+  // method that still propagates never swallows an sdk_token alert already due.
   let sdkRef: string | null = null;
   let sdkAppKey: string | null = null;
+  let sdkDropped = false;
+  let webDropped = false;
   if (methods.includes('sdk_token')) {
     const sdk = await sdkTokenRef(authApps, appEnv, appId, client);
     if (sdk === null) {
-      scope.logger?.error?.(
-        {
-          event: SDK_APP_KEY_UNAVAILABLE,
-          alert: SDK_APP_KEY_UNAVAILABLE,
-          app_id: appId,
-          trace_id: scope.traceId,
-          client,
-        },
-        'linking: the sdk_token application reference names no app key; sdk_token not issued',
-      );
+      sdkDropped = true;
     } else {
       sdkRef = sdk.ref;
       sdkAppKey = sdk.appKey;
@@ -312,15 +327,37 @@ export async function taobaoIssuedMethods(
   }
   const kept: UnionAuthMethod[] = [];
   const refs: Record<string, string> = {};
-  for (const method of methods) {
-    if (method === 'sdk_token') {
-      if (sdkRef === null) continue;
-      refs[method] = sdkRef;
+  try {
+    for (const method of methods) {
+      if (method === 'sdk_token') {
+        if (sdkRef === null) continue;
+        refs[method] = sdkRef;
+        kept.push(method);
+        continue;
+      }
+      let ref: string;
+      try {
+        ref = await requiredRef(authApps, appEnv, appId, client, method);
+      } catch (error) {
+        // B1-04zzzzs (D10-3961 ①): only web_code's unrecordable application degrades; every
+        // other resolution failure stays a failure of the request (③).
+        if (method !== 'web_code' || !(error instanceof TaobaoAppUnavailableError)) throw error;
+        webDropped = true;
+        continue;
+      }
+      refs[method] = ref;
       kept.push(method);
-      continue;
     }
-    refs[method] = await requiredRef(authApps, appEnv, appId, client, method);
-    kept.push(method);
+  } finally {
+    const event = webDropped ? TAOBAO_APP_UNAVAILABLE : sdkDropped ? SDK_APP_KEY_UNAVAILABLE : null;
+    if (event !== null) {
+      scope.logger?.error?.(
+        { event, alert: event, app_id: appId, trace_id: scope.traceId, client },
+        webDropped
+          ? 'linking: the taobao application cannot be recorded; web_code not issued'
+          : 'linking: the sdk_token application reference names no app key; sdk_token not issued',
+      );
+    }
   }
   return { methods: kept, refs, sdkAppKey };
 }

@@ -50,7 +50,11 @@ function livePorts(bind: UnionBindPublisher) {
 }
 
 /** GET auth-url for an unbound android user, the device configured with `methods`. */
-async function authUrl(appConfig: AppConfig, methods: readonly string[]) {
+async function authUrl(
+  appConfig: AppConfig,
+  methods: readonly string[],
+  logger?: Parameters<typeof createUnionAuthUrl>[0]['logger'],
+) {
   const driver = new DummyDriver();
   const connection = await driver.acquireConnection();
   const inserted: (readonly unknown[])[] = [];
@@ -88,6 +92,7 @@ async function authUrl(appConfig: AppConfig, methods: readonly string[]) {
       pids: { getActivePid: async () => null },
       authApps,
       db,
+      ...(logger === undefined ? {} : { logger }),
       callerContext: {
         current: async () => ({ appId: APP_ID, userId: USER_ID, deviceId: DEVICE_ID }),
       },
@@ -201,4 +206,24 @@ it('[AC-B1-04zzzzr-UNIT#9] 模块接线：外部给的端口没有解析函数�
   const local = authAppsFor(undefined, liveConfig({ appEnv: 'test' }), undefined);
   const { ref } = await local.resolve(APP_ID, 'test', 'ios', 'sdk_token');
   expect(local.sdkAppKey?.(ref)).toBe(DEMO_TAOBAO_SDK_APP_KEY);
+});
+
+it('[AC-B1-04zzzzs-UNIT#7] 模块接线：appKey 只有空白时签发不再静默拒绝——两种方式都去掉、30101 auth_unavailable、恰好一条 taobao_app_unavailable；提交口径照旧不就绪', async () => {
+  const REDIRECT = 'https://user-auth.example.test/callback';
+  const appConfig = liveConfig({
+    taobao: { appKey: ' \t ' },
+    taobaoUserOAuthRedirectUri: REDIRECT,
+  } as unknown as Partial<AppConfig>);
+  const error = vi.fn();
+  const { envelope, inserted, authApps } = await authUrl(appConfig, ['sdk_token', 'web_code'], {
+    warn: vi.fn(),
+    error,
+  });
+  expect(authApps.taobaoUserOAuth).toEqual({ appKey: ' \t ', redirectUri: REDIRECT });
+  expect(envelope).toMatchObject({ code: 30101, data: { reason: 'auth_unavailable' } });
+  expect(inserted).toEqual([]);
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error.mock.calls[0]![0]).toMatchObject({ event: 'linking.auth.taobao_app_unavailable' });
+  const bind = vi.fn<UnionBindPublisher>();
+  expect(taobaoBindingExchanger(livePorts(bind), appConfig).filingReady(ACCOUNT)).toBe(false);
 });

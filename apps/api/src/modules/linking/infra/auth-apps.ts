@@ -5,7 +5,10 @@
 import { Buffer } from 'node:buffer';
 import type { AppEnv } from '../../platform/index.ts';
 import type { UnionAdapter } from '../../union/index.ts';
-import { SdkAppUnavailableError } from '../application/union-auth-state.ts';
+import {
+  SdkAppUnavailableError,
+  TaobaoAppUnavailableError,
+} from '../application/union-auth-state.ts';
 import type {
   AuthClient,
   UnionAuthMethod,
@@ -205,9 +208,13 @@ export function createTaobaoUnionAuthApps(oauth: {
         return Promise.reject(new Error('linking: the taobao user OAuth is not configured'));
       }
       const ref = taobaoUserOAuthRef({ appKey, redirectUri });
-      // Never record a reference the exchange could not resolve again.
+      // Never record a reference the exchange could not resolve again. B1-04zzzzs (D10-3961 ①):
+      // the dedicated TaobaoAppUnavailableError, so issuance drops web_code with one alert instead
+      // of failing the request; the message never carries the app key.
       if (parseTaobaoUserOAuthRef(ref) === null) {
-        return Promise.reject(new Error('linking: the taobao user OAuth cannot be recorded'));
+        return Promise.reject(
+          new TaobaoAppUnavailableError('linking: the taobao user OAuth cannot be recorded'),
+        );
       }
       return Promise.resolve({ ref });
     },
@@ -282,12 +289,25 @@ export function taobaoFilingConfigured(
   appEnv: AppEnv,
   settings: TaobaoFilingSettings,
   method?: UnionAuthMethod,
+  options?: {
+    /**
+     * B1-04zzzzs (D10-3961 ①–②): issuance's reading — the app key counts as configured once it
+     * is set (any non-empty value); whether it can be recorded (no surrounding / only whitespace)
+     * is the resolver's judgement, which drops the method with one alert instead of a silent
+     * refusal. Without it (the submission): blank counts as missing, as before.
+     */
+    readonly appKeySet?: boolean;
+  },
 ): boolean {
   if (appEnv !== 'staging' && appEnv !== 'prod') return true;
   const present = (value: string | null | undefined) =>
     typeof value === 'string' && value.trim() !== '';
+  const appKeyPresent =
+    options?.appKeySet === true
+      ? typeof settings.appKey === 'string' && settings.appKey !== ''
+      : present(settings.appKey);
   return (
-    present(settings.appKey) &&
+    appKeyPresent &&
     (method !== 'web_code' || present(settings.userRedirectUri)) &&
     present(settings.inviterCode) &&
     present(settings.inviterAccountId)
