@@ -7,6 +7,7 @@ type: impl
 # ② orders：jd.csv 不加已结算行（冻结 [AC-B1-04zg#1 / #4 / #21]），在 orders 侧加「京东 17 + 已结算信号 → 按已结算迁移（P5；首次入库 P12）」；settled_at 取 payMonth 当日 00:00（+08:00，细则第 1 点），不取当前时间（结算记录去重按金额与 settled_at）；payMonth 已判已结算后又变回未来日期按 P10 倒退处理（细则第 3 点）。
 # ③ 补拉：payMonth 过后京东通常不再更新、按更新时间的增量与 30 天回扫拉不到（D10-2603）。每日任务挑京东 RECEIVED、尚无结算记录的单，经 raw_payload_id 取已归档报文、按 sub_order_id 找行、用当时时钟重映射后走 update-step；报文已过保留期的记告警、不臆造。不加迁移。
 # ④ 配置注册表登记 union.jd.settle_by_pay_month.enabled（默认 on，BR-FUND-02 细则第 4 点；注册表无默认字段，读口须「未配 = 开」，off 时京东不写结算佣金）。注册表冻结清单用例只追加（D10-1670 类，D10-2628 编排放行）；补丁 2 按探针（couli-runs/B2-19a/tests/1，登在 union.pdd.service_fee_bp 之后）逐条登 10 条 modify_existing。
+# 补丁 3（探针 couli-runs/B2-19a/tests/1）：paths 加 content/application/config-item-admin.test.ts——实现方单测 [AC-F1-02zj#11] 钉着配置项总数 190，登记新键后为 191，只改这个数。
 # 落在 paths 之外的（specs/attribution.md 京东一段的过时说明）另记 FU。两平台真实订单核对（09 V-50）是上线前事项，不在本单验收内。
 refs: [BR-FUND-02, BR-FUND-09, BR-CALC-03]
 refs_hash:
@@ -18,6 +19,7 @@ paths:
   - 'apps/api/src/modules/union/**'
   - 'apps/api/src/modules/orders/**'
   - 'apps/api/src/modules/content/domain/config-registry*.ts'
+  - 'apps/api/src/modules/content/application/config-item-admin.test.ts'
   - 'specs/order-status-map/jd.csv'
   - 'specs/union/jd.md'
   - 'apps/api/src/app.module.ts'
