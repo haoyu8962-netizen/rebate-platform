@@ -135,7 +135,7 @@
       "br": ["BR-ID-13"],
       "mutation": [
         {
-          "mutant": "reverse check on the rebased task head eb8564a184db: invite-page.tsx saveResultNotice with the all-permission_denied branch switched off (const denied = false && …, tree acf160ba475b); verify-container --tests test/spec/frontend/h5-invite/invite-actions.test.ts on the test machine (CT-18d tests/3): only [AC-F1-05a-POSTER#3] red, the other 8 tests green, no load errors",
+          "mutant": "targeted mutation on the rebased task head eb8564a184db (not the implementation put back to the old rule): invite-page.tsx saveResultNotice with the all-permission_denied branch switched off (const denied = false && …, tree acf160ba475b); verify-container --tests test/spec/frontend/h5-invite/invite-actions.test.ts on the test machine (CT-18d tests/3): only [AC-F1-05a-POSTER#3] red, the other 8 tests green, no load errors Correction (D10-3978, 2026-11-29): this is not the reverse check the gate describes. With the old implementation put back on the landed head 09ae43099a46 (contracts/bridge.schema.json, packages/contracts-ts, the invite page and the conformance page from merge base 49fe53f24, tree d4b91a1ec60a) this file stays green (couli-runs/CT-18d/tests/5, 9 tests, none red). The unchanged original block on the landed implementation is red, this test only (couli-runs/CT-18d/tests/7, tree 27447f3a2855).",
           "result": "killed"
         }
       ]
@@ -149,7 +149,7 @@
       "br": ["BR-ID-13"],
       "mutation": [
         {
-          "mutant": "reverse check on the rebased task head eb8564a184db: conformance settlement.ts summaryOfSent requires total === sent + 1 instead of total === sent (tree 9de76c7b949c); verify-container --tests test/spec/frontend/h5-conformance/page.test.ts on the test machine (CT-18d tests/4): of 68 tests only the media.saveImage row of [AC-F1-01d-PAGE#1] red, every other method row and test green, no load errors",
+          "mutant": "targeted mutation on the rebased task head eb8564a184db (not the implementation put back to the old rule): conformance settlement.ts summaryOfSent requires total === sent + 1 instead of total === sent (tree 9de76c7b949c); verify-container --tests test/spec/frontend/h5-conformance/page.test.ts on the test machine (CT-18d tests/4): of 68 tests only the media.saveImage row of [AC-F1-01d-PAGE#1] red, every other method row and test green, no load errors Correction (D10-3978, 2026-11-29): this is not the reverse check the gate describes. With the old implementation put back on the landed head 09ae43099a46 (contracts/bridge.schema.json, packages/contracts-ts, the invite page and the conformance page from merge base 49fe53f24, tree d4b91a1ec60a) this file stays green (couli-runs/CT-18d/tests/6, 68 tests, none red). The unchanged original block on the landed implementation is red, the media.saveImage row only (couli-runs/CT-18d/tests/8, tree 27447f3a2855).",
           "result": "killed"
         }
       ]
