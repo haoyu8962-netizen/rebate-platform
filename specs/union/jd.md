@@ -56,7 +56,7 @@
 
 - `specs/order-status-map/jd.csv` 仍把 17 映射为 `PLATFORM_RECEIVED`；17 的 DTO 同时带 `settle_commission_fen` 与 `settled_at` 时，orders 按 `PLATFORM_SETTLED` 迁移：RECEIVED 走 P4，PAID 走 P5，首次入库走 P12，写 `order_settlements`（`source=API`）。内容不变不追加，变了 seq+1。
 - 已 SETTLED 的单再收到不带已结算信号的 17（`payMonth` 变回未来、0 或空）：P10，写待处理并告警，整条报文不落库。开关关着时不算倒退：状态保持 SETTLED，结算佣金不重算、不追加记录，其余列照写。
-- `payMonth` 过后京东通常不再更新订单：任务 `jd_settle_remap` 每个启用的京东账号每日一次，挑本 App 京东、RECEIVED、尚无结算记录的单，按 `raw_payload_id` 取归档页、按 `id` 找行，用此刻的时钟和该 App 的商品键模式重映射，已结算的走同一条流水线。归档不在、没有归档或页里没有该行只告警，不写结算；订单又有新报文的不处理：内容没变的 17 报文到达 RECEIVED 的单时，`orders.raw_payload_id` 也推进到那一页（`payMonth` 不进 DTO，只看内容会停在旧 `payMonth` 的页上）；这页归档之后有被拒收的报文且待处理未关的也不处理。每日一次按会计日（+08:00），前一天没跑完的任务不挡当天的。不发上游请求。
+- `payMonth` 过后京东通常不再更新订单：任务 `jd_settle_remap` 每个启用的京东账号每日一次，挑本 App 京东、RECEIVED、尚无结算记录的单，按 `raw_payload_id` 取归档页、按 `id` 找行，用此刻的时钟和该 App 的商品键模式重映射，已结算的走同一条流水线。归档不在、没有归档或页里没有该行只告警，不写结算；订单又有新报文的不处理：内容没变的 17 报文到达 RECEIVED 的单时，`orders.raw_payload_id` 也跟到那一页（`payMonth` 不进 DTO，只看内容会停在旧 `payMonth` 的页上），只在归档号更大时推进，那份报文没有归档就置空，原来为空就补上；这页归档之后有被拒收的报文且待处理未关的也不处理：先后只比归档号，`ORDER_ROW_INVALID` 未关即不处理，`ILLEGAL_TRANSITION`、`UNMAPPED_STATUS` 未关且归档号为空或比这页大的不处理。为此京东 RECEIVED 的单被整条拒收、合并进已有未关的待处理时，除 `detected_at` 外也更新该行的 `raw_payload_id`（本次没有归档置空，否则取大的）。每日一次按会计日（+08:00），前一天没跑完的任务不挡当天的。不发上游请求。
 
 ## 付款时点
 

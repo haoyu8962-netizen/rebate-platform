@@ -1,4 +1,4 @@
-// B2-19a 源码旁单元测试：日跑从旧归档重映射来的 DTO（ctx.archived）在锁内重核；内容没变的同步报文推进归档号。
+// B2-19a 源码旁单元测试：日跑从旧归档重映射来的 DTO（ctx.archived）在锁内重核；内容没变的同步报文改归档号。
 // 不连库：脚本化驱动按语句回行，对 orders 的 UPDATE 照 SQL 的条件改内存里的那一行。
 import type { DB } from '@couli/db';
 import {
@@ -29,18 +29,16 @@ const stored = {
   content_hash: 'old',
   platform_modified_at: null,
 };
-/** 归档 7 的入档时刻。 */
-const FETCHED = '2026-11-02T02:00:00.000Z';
 
 interface Refused {
+  readonly reason: string;
   readonly raw_payload_id: bigint | null;
-  readonly detected_at: Date;
 }
 
 interface Rows {
   readonly key?: readonly unknown[];
   readonly order?: Omit<typeof stored, 'raw_payload_id'> & { raw_payload_id: bigint | null };
-  /** 该单 open 的 ILLEGAL_TRANSITION（同键至多一条）。 */
+  /** 该单一条 open 的待处理。 */
   readonly refused?: Refused;
 }
 
@@ -48,20 +46,19 @@ function scriptedDb(rows: Rows) {
   const sqls: string[] = [];
   const orderWrites: { sql: string; parameters: readonly unknown[] }[] = [];
   let row = rows.order ?? stored;
-  /** 锁内重核的查询：按 SQL 里写了的比较逐条求值（少写一条就少认一种）。 */
+  /** 锁内重核的查询：按 SQL 里写了的原因与比较求值（少写一条就少认一种）。 */
   const matches = (sql: string, parameters: readonly unknown[], refused: Refused): boolean => {
     const id = parameters.find((value) => typeof value === 'bigint');
-    const time = parameters.find((value) => value instanceof Date);
-    const newerId =
-      sql.includes('"raw_payload_id" > ') &&
+    if (!parameters.includes(refused.reason)) return false;
+    if (refused.reason === 'ORDER_ROW_INVALID') return true;
+    const unknown = sql.includes('"raw_payload_id" is null') && refused.raw_payload_id === null;
+    const refusedId = refused.raw_payload_id;
+    const newer =
       id !== undefined &&
-      refused.raw_payload_id !== null &&
-      refused.raw_payload_id > id;
-    const later =
-      sql.includes('"detected_at" > ') &&
-      time !== undefined &&
-      refused.detected_at.getTime() > time.getTime();
-    return newerId || later;
+      refusedId !== null &&
+      ((sql.includes('"raw_payload_id" > ') && refusedId > id) ||
+        (sql.includes('"raw_payload_id" >= ') && refusedId >= id));
+    return unknown || newer;
   };
   const answer = (sql: string, parameters: readonly unknown[]): readonly unknown[] => {
     if (sql.includes('"app"."order_keys"')) return rows.key ?? [key];
@@ -74,8 +71,7 @@ function scriptedDb(rows: Rows) {
     }
     if (sql.startsWith('update "app"."orders"')) {
       orderWrites.push({ sql, parameters });
-      const id = parameters.find((value) => typeof value === 'bigint');
-      if (id !== undefined) row = { ...row, raw_payload_id: id };
+      row = { ...row, raw_payload_id: parameters[0] as bigint | null };
       return [];
     }
     return sql.startsWith('select') && sql.includes('"app"."orders"') ? [row] : [];
@@ -140,7 +136,7 @@ async function process(
     window_start: NOW,
     window_end: NOW,
     requestId: 'unit-request',
-    ...(archived ? { archived: { raw_payload_id: '7', fetched_at: FETCHED } } : {}),
+    ...(archived ? { archived: { raw_payload_id: '7' } } : {}),
   };
   const pipeline = createOrderPipeline({
     db,
@@ -175,7 +171,7 @@ it.each<[string, Rows]>([
   ['报文没有归档', { order: { ...stored, raw_payload_id: null } }],
   ['已失效', { order: { ...stored, platform_status: 'INVALID' } }],
   ['已结算', { order: { ...stored, platform_status: 'SETTLED' } }],
-  ['之后有被拒收的报文', { refused: { raw_payload_id: 8n, detected_at: at(FETCHED) } }],
+  ['之后有被拒收的报文', { refused: { reason: 'ILLEGAL_TRANSITION', raw_payload_id: 8n } }],
 ])('[AC-B2-19a-UNIT#10] 锁内重核不过（%s）→ stale，不走更新步、不写库', async (_name, rows) => {
   const { result, apply, writes } = await process(rows, true);
   expect(result).toEqual({ kind: 'stale', order_id: key.order_id });
@@ -190,35 +186,40 @@ it('[AC-B2-19a-UNIT#11] 没有订单键：旧归档不建新单', async () => {
   expect(writes).toEqual([]);
 });
 
-/** 归档 6（拒）→ 7（收）→ 8（拒）：8 并进 6 那条 open 记录，归档号仍是 6，只刷新 detected_at。 */
-const FIRST_REFUSED = { raw_payload_id: 6n, detected_at: at('2026-11-01T02:00:00.000Z') };
-const MERGED = { raw_payload_id: 6n, detected_at: at('2026-11-02T02:00:00.001Z') };
+const REASONS = ['ILLEGAL_TRANSITION', 'UNMAPPED_STATUS'] as const;
 
-// 错实现：只比归档号 → 前两例红（8 的拒收认不出，旧归档照样结算）；只看有没有 open → 后两例红；detected_at 用 >= → #25 红。
-// 改成只比 detected_at → 上面「之后有被拒收的报文」红；入档时刻取此刻的时钟 → jd-archived-orders.test.ts #17、#18 红。
-it.each<[string, Refused, 'stale' | 'updated']>([
-  ['拒 → 收 → 拒（合并）：不处理', MERGED, 'stale'],
-  ['拒（报文未归档）→ 收 → 拒（合并）：不处理', { ...MERGED, raw_payload_id: null }, 'stale'],
-  ['拒 → 收：照常处理', FIRST_REFUSED, 'updated'],
-  ['detected_at 等于入档时刻：照常处理', { ...MERGED, detected_at: at(FETCHED) }, 'updated'],
-])(
-  '[AC-B2-19a-UNIT#24] 旧归档遇到 open 的 ILLEGAL_TRANSITION——%s',
-  async (_name, refused, kind) => {
-    const { result, apply, writes } = await process({ refused }, true);
-    expect(result).toMatchObject({ kind });
-    expect(apply).toHaveBeenCalledTimes(kind === 'updated' ? 1 : 0);
-    expect(writes).toEqual([]);
-  },
-);
+// 错实现：只认 ILLEGAL_TRANSITION → UNMAPPED_STATUS 的 8 与「没有归档号」红；不认空号 → 两条「没有归档号」红；比较用 >= →
+// 两条「同号」红；只看有没有 open → 6、7 各例红；拿处理时刻比收包时刻 → #25 红（先后只看归档号）。
+it.each(
+  REASONS.flatMap((reason): [string, string, bigint | null, 'stale' | 'updated'][] => [
+    [reason, '归档之后被拒（8）：不处理', 8n, 'stale'],
+    [reason, '没有归档号：不处理', null, 'stale'],
+    [reason, '同号（同一页里先后两行）：照常处理', 7n, 'updated'],
+    [reason, '归档之前被拒（6），处理得再晚也照常处理', 6n, 'updated'],
+  ]),
+)('[AC-B2-19a-UNIT#24] 旧归档遇到 open 的 %s——%s', async (reason, _name, raw_payload_id, kind) => {
+  const { result, apply, writes } = await process({ refused: { reason, raw_payload_id } }, true);
+  expect(result).toMatchObject({ kind });
+  expect(apply).toHaveBeenCalledTimes(kind === 'updated' ? 1 : 0);
+  expect(writes).toEqual([]);
+});
 
-// 错实现：两个比较与别的原因并列（括号错位）：别的原因的旧待处理也会挡住补拉。
-it('[AC-B2-19a-UNIT#25] 重核的条件：ORDER_ROW_INVALID，或 ILLEGAL_TRANSITION 且（归档号更大或 detected_at 更晚）', async () => {
+// 错实现：比较与别的原因并列（括号错位）：别的原因的旧待处理也会挡住补拉；仍比 detected_at。
+it('[AC-B2-19a-UNIT#25] 重核的条件：ORDER_ROW_INVALID，或 ILLEGAL_TRANSITION / UNMAPPED_STATUS 且（归档号为空或更大）', async () => {
   const scripted = scriptedDb({});
   await process({}, true, order, scripted);
-  const sql = scripted.sqls.find((text) => text.includes('"detected_at" > '));
+  const sql = scripted.sqls.find((text) => text.includes(' or '));
   expect(sql?.replaceAll(/\$\d+/g, '?')).toContain(
-    'and ("reason" = ? or ("reason" = ? and ("raw_payload_id" > ? or "detected_at" > ?)))',
+    'and ("reason" = ? or ("reason" in (?, ?) and ("raw_payload_id" is null or "raw_payload_id" > ?)))',
   );
+  expect(sql).not.toContain('detected_at');
+  const others = ['NO_RECEIVED_AT', 'UNFREEZE_SIGNAL', 'AMOUNT_PARSE_FAILED'];
+  for (const reason of others) {
+    const refused = { reason, raw_payload_id: null };
+    expect((await process({ refused }, true)).result).toMatchObject({ kind: 'updated' });
+  }
+  const refused = { reason: 'ORDER_ROW_INVALID', raw_payload_id: 6n };
+  expect((await process({ refused }, true)).result).toMatchObject({ kind: 'stale' });
 });
 
 /** 内容相同、只换了归档号的同步报文；未到 payMonth 所以结算字段都空。 */
@@ -230,47 +231,77 @@ const unsettled: UnionOrder = {
 };
 const sameContent = { ...stored, content_hash: orderContentHash(unsettled) };
 
-// 错实现：unchanged 不推进 → 归档号停在 7，补拉按旧 payMonth 结算；顺手改 row_version / updated_at、WHERE 不核旧号与状态。
-it('[AC-B2-19a-UNIT#26] 京东 17、RECEIVED、内容没变：只把归档号推进到这页，旧归档随后不再处理', async () => {
-  const scripted = scriptedDb({ order: sameContent });
-  const synced = await process({}, false, unsettled, scripted);
-  expect(synced.result).toEqual({ kind: 'unchanged', order_id: key.order_id });
-  expect(synced.apply).not.toHaveBeenCalled();
-  expect(synced.orderWrites).toEqual([
-    {
-      sql:
-        'update "app"."orders" set "raw_payload_id" = $1 where "order_id" = $2 and "attr_at" = $3' +
-        ' and "app_id" = $4 and "platform_status" = $5 and "raw_payload_id" < $6',
-      parameters: [8n, key.order_id, key.attr_at, key.app_id, 'RECEIVED', 8n],
-    },
-  ]);
-  // 除归档号外整行不动；历史、结算记录都不写。
-  expect(scripted.row()).toEqual({ ...sameContent, raw_payload_id: 8n });
-  expect(synced.writes.filter((sql) => !sql.includes('"order_sync_pending"'))).toHaveLength(1);
-  const late = await process({}, true, order, scripted);
-  expect(late.result).toEqual({ kind: 'stale', order_id: key.order_id });
-  expect(late.apply).not.toHaveBeenCalled();
+// 错实现：unchanged 不写 → 三例都红（归档号停在 7，补拉按旧 payMonth 结算；或一直为空补不上）；没归档就提前返回 → 「置空」红；
+// 原来为空就提前返回 → 「补上」红；顺手改 row_version / updated_at、WHERE 不核旧号与状态 → 三例都红。
+it.each<[string, string | null, bigint | null, bigint | null]>([
+  ['新号更大：推进', '8', 7n, 8n],
+  ['这次没有归档：置空', null, 7n, null],
+  ['原来为空：补上', '8', null, 8n],
+])(
+  '[AC-B2-19a-UNIT#26] 京东 17、RECEIVED、内容没变（%s）：只写归档号，归档 7 随后不再处理',
+  async (_name, incoming, before, after) => {
+    const row = { ...sameContent, raw_payload_id: before };
+    const scripted = scriptedDb({ order: row });
+    const synced = await process({}, false, { ...unsettled, raw_payload_id: incoming }, scripted);
+    expect(synced.result).toEqual({ kind: 'unchanged', order_id: key.order_id });
+    expect(synced.apply).not.toHaveBeenCalled();
+    expect(synced.orderWrites).toEqual([
+      {
+        sql:
+          'update "app"."orders" set "raw_payload_id" = $1 where "order_id" = $2 and "attr_at" = $3' +
+          ' and "app_id" = $4 and "platform_status" = $5 and "raw_payload_id" is not distinct from $6',
+        parameters: [after, key.order_id, key.attr_at, key.app_id, 'RECEIVED', before],
+      },
+    ]);
+    // 除归档号外整行不动；历史、结算记录都不写。
+    expect(scripted.row()).toEqual({ ...row, raw_payload_id: after });
+    expect(synced.writes.filter((sql) => !sql.includes('"order_sync_pending"'))).toHaveLength(1);
+    const late = await process({}, true, order, scripted);
+    expect(late.result).toEqual({ kind: 'stale', order_id: key.order_id });
+    expect(late.apply).not.toHaveBeenCalled();
+  },
+);
+
+// 置空之后同内容的报文又归档成功：指针补回，补拉可用。
+it('[AC-B2-19a-UNIT#31] 归档失败置空 → 下一份有归档的同内容报文补上 → 补拉照常处理', async () => {
+  const scripted = scriptedDb({ order: { ...sameContent, raw_payload_id: 6n } });
+  await process({}, false, { ...unsettled, raw_payload_id: null }, scripted);
+  expect(scripted.row().raw_payload_id).toBeNull();
+  await process({}, false, { ...unsettled, raw_payload_id: '7' }, scripted);
+  expect(scripted.row().raw_payload_id).toBe(7n);
+  expect((await process({}, true, order, scripted)).result).toMatchObject({ kind: 'updated' });
 });
 
 type Stored = NonNullable<Rows['order']>;
 
-// 错实现：不限平台 / 码 / 状态 → 前几例红；不比新旧号（回退、同号也写）、补拉自己也推进、没归档号时乱写 → 后几例红。
+const ELSEWHERE: readonly [string, Partial<UnionOrder>, Partial<Stored>][] = [
+  ['拼多多', { platform: 'pdd' }, { platform: 'pdd' }],
+  ['淘宝', { platform: 'taobao' }, { platform: 'taobao' }],
+  ['京东 16', { raw_status: '16' }, {}],
+  ['京东没有码', { raw_status: null }, {}],
+  ['库内 PAID', {}, { platform_status: 'PAID' }],
+  ['库内 SETTLED', {}, { platform_status: 'SETTLED' }],
+  ['库内 INVALID', {}, { platform_status: 'INVALID' }],
+];
+
+// 错实现：不限平台 / 码 / 状态 → ELSEWHERE 各例红（新号、置空、补上三种都试）；不比新旧号（回退、同号也写）、两边都空也写、
+// 补拉自己也写 → 后几例红。
 it.each<[string, Partial<UnionOrder>, Partial<Stored>, boolean]>([
-  ['拼多多', { platform: 'pdd' }, { platform: 'pdd' }, false],
-  ['淘宝', { platform: 'taobao' }, { platform: 'taobao' }, false],
-  ['京东 16', { raw_status: '16' }, {}, false],
-  ['京东没有码', { raw_status: null }, {}, false],
-  ['库内 PAID', {}, { platform_status: 'PAID' }, false],
-  ['库内 SETTLED', {}, { platform_status: 'SETTLED' }, false],
-  ['库内 INVALID', {}, { platform_status: 'INVALID' }, false],
+  ...ELSEWHERE.flatMap(
+    ([name, report, row]): [string, Partial<UnionOrder>, Partial<Stored>, boolean][] => [
+      [`${name}，新号`, report, row, false],
+      [`${name}，报文没有归档`, { ...report, raw_payload_id: null }, row, false],
+      [`${name}，订单没有归档号`, report, { ...row, raw_payload_id: null }, false],
+    ],
+  ),
   ['旧号', { raw_payload_id: '6' }, {}, false],
   ['位数更少的旧号', { raw_payload_id: '9' }, { raw_payload_id: 10n }, false],
   ['同号', { raw_payload_id: '7' }, {}, false],
-  ['报文没有归档', { raw_payload_id: null }, {}, false],
-  ['订单没有归档号', {}, { raw_payload_id: null }, false],
-  ['补拉自己', { raw_payload_id: '8' }, {}, true],
+  ['两边都没有归档号', { raw_payload_id: null }, { raw_payload_id: null }, false],
+  ['补拉自己，新号', { raw_payload_id: '8' }, {}, true],
+  ['补拉自己，没有归档', { raw_payload_id: null }, {}, true],
 ])(
-  '[AC-B2-19a-UNIT#27] 内容没变而不该推进（%s）：unchanged，orders 一列不写',
+  '[AC-B2-19a-UNIT#27] 内容没变而不该写（%s）：unchanged，orders 一列不写',
   async (_name, report, row, archived) => {
     const incoming: UnionOrder = { ...unsettled, ...report };
     const scripted = scriptedDb({

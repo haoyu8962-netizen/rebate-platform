@@ -84,7 +84,7 @@ import {
   type CommissionSnapshotPlan,
   type PlanCommissionSnapshotInput,
 } from '../domain/commission-snapshot.ts';
-import { isFinishedUnsettled } from '../domain/jd-status.ts';
+import { isFinishedUnsettled, tracksRefusedArchive } from '../domain/jd-status.ts';
 import { rawPayloadId } from '../domain/order-fields.ts';
 import { planSnapshotRetry, resolveRetryPaidAt } from '../domain/snapshot-retry.ts';
 import {
@@ -340,7 +340,8 @@ export function createOrderUpdateStep(
   /**
    * 整条报文不落 orders：只写待处理并告警；同键 open 记录只刷新 detected_at。被拒的行 content_hash 不变，回扫每轮
    * 都会再拒一次：同键 open 的 raw_status、detail 都与本次相同才不打 P1 日志（B1-04zs），新开或任一列不同都打
-   * （BR-FUND-02）；事件照常发（同一 open 记录事件 ID 不变，总线去重）。
+   * （BR-FUND-02）；事件照常发（同一 open 记录事件 ID 不变，总线去重）。日跑补拉的候选（domain tracksRefusedArchive）
+   * 另推进同键 open 记录的归档号，补拉据此认出归档之后的拒收。
    */
   async function reject(
     trx: Transaction<DB>,
@@ -350,17 +351,21 @@ export function createOrderUpdateStep(
     plan: OrderUpdatePlan,
   ): Promise<OrderPipelineResult> {
     const reason = plan.pending ?? 'ILLEGAL_TRANSITION';
-    const { id: pendingId, repeat } = await writePending(trx, {
-      app_id: current.app_id,
-      platform,
-      sub_order_id: current.sub_order_id,
-      order_id: current.order_id,
-      reason,
-      raw_status: incoming.raw_status ?? null,
-      raw_payload_id: rawPayloadId(incoming),
-      detected_at: deps.clock.now(),
-      detail: pendingDetail(plan, current.platform_status),
-    });
+    const { id: pendingId, repeat } = await writePending(
+      trx,
+      {
+        app_id: current.app_id,
+        platform,
+        sub_order_id: current.sub_order_id,
+        order_id: current.order_id,
+        reason,
+        raw_status: incoming.raw_status ?? null,
+        raw_payload_id: rawPayloadId(incoming),
+        detected_at: deps.clock.now(),
+        detail: pendingDetail(plan, current.platform_status),
+      },
+      { trackRawPayload: tracksRefusedArchive(platform, current.platform_status) },
+    );
     if (reason === 'ILLEGAL_TRANSITION') {
       await publishIllegalTransition(deps.events, trx, {
         appId: current.app_id,

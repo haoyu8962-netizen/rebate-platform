@@ -31,6 +31,14 @@ export function isFinishedReport(order: FinishedReport): boolean {
   return order.platform === PAY_MONTH_PLATFORM && order.raw_status === '17';
 }
 
+/**
+ * 整条拒收的先后要留给日跑补拉核对的单：按 payMonth 补拉的平台、库内 RECEIVED（补拉的候选）。只有它们的拒收合并进已有
+ * open 待处理时推进归档号。
+ */
+export function tracksRefusedArchive(platform: string, platformStatus: string): boolean {
+  return platform === PAY_MONTH_PLATFORM && platformStatus === 'RECEIVED';
+}
+
 function carriesSettlement(order: FinishedReport): boolean {
   return (order.settle_commission_fen ?? null) !== null && (order.settled_at ?? null) !== null;
 }

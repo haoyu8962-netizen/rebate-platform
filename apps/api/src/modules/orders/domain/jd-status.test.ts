@@ -6,6 +6,7 @@ import {
   isFinishedSettled,
   isFinishedUnsettled,
   isOrderSourceMismatch,
+  tracksRefusedArchive,
 } from './jd-status.ts';
 
 it('[AC-B1-04zg#6] 京东 14、40 算来源不符', () => {
@@ -77,5 +78,16 @@ it('[AC-B2-19a-UNIT#30] 已完成的报文 = 京东 17，不看带没带已结�
     { platform: 'taobao' as const },
   ]) {
     expect(isFinishedReport({ ...report, ...other })).toBe(false);
+  }
+});
+
+// 错实现：不限平台；不限状态。
+it('[AC-B2-19a-UNIT#32] 拒收推进待处理归档号的单 = 京东且库内 RECEIVED', () => {
+  expect(tracksRefusedArchive('jd', 'RECEIVED')).toBe(true);
+  for (const platform of ['pdd', 'taobao']) {
+    expect(tracksRefusedArchive(platform, 'RECEIVED')).toBe(false);
+  }
+  for (const status of ['DEPOSIT_PAID', 'PAID', 'SETTLED', 'INVALID']) {
+    expect(tracksRefusedArchive('jd', status)).toBe(false);
   }
 });

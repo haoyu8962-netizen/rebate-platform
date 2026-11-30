@@ -22,9 +22,8 @@ export interface OrderPipelineContext extends OrderSyncWindow {
   /**
    * B2-19a：这条 DTO 由旧归档重映射而来，不是新报文。取锁后重核：订单仍是 RECEIVED、raw_payload_id 仍是这一页，且没有
    * 之后被拒收的报文（待处理），否则结果 stale、不写任何列；不解决 ORDER_ROW_INVALID（它不是新的好行），不建新单。
-   * fetched_at 是这页的入档时刻（ISO），用来认出之后被拒收而并进旧待处理的报文。
    */
-  readonly archived?: { readonly raw_payload_id: string; readonly fetched_at: string };
+  readonly archived?: { readonly raw_payload_id: string };
 }
 
 export interface PidRow {

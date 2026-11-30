@@ -109,7 +109,7 @@ async function remapOne(
       window_start: now,
       window_end: now,
       requestId: `order-sync:${job.id}:${String(job.attempt)}`,
-      archived: { raw_payload_id: rawPayloadId, fetched_at: found.fetchedAt.toISOString() },
+      archived: { raw_payload_id: rawPayloadId },
     };
     await deps.pipeline.process(found.order, ctx);
     return 'processed';

@@ -17,7 +17,6 @@ import type { SyncAccount } from '../application/sync-ports.ts';
 import { createJdSettleRemapDispatch, handleJdSettleRemap } from './jd-settle-remap.ts';
 
 const NOW = '2026-11-21T02:00:00.000Z';
-const FETCHED = new FixedClock('2026-11-02T02:00:00.000Z').now();
 
 interface Candidate {
   readonly order_id: string;
@@ -107,7 +106,7 @@ it('[AC-B2-19a-UNIT#12] 整页就翻下一页，翻到不满一页为止；送�
   const first = candidates(500);
   const second = candidates(1, 500);
   const { asked, process, failure } = await remap([first, second], (ref) =>
-    Promise.resolve({ kind: 'order', order: dto(ref, true), fetchedAt: FETCHED }),
+    Promise.resolve({ kind: 'order', order: dto(ref, true) }),
   );
   expect(failure).toBeNull();
   expect(process).toHaveBeenCalledTimes(501);
@@ -117,14 +116,14 @@ it('[AC-B2-19a-UNIT#12] 整页就翻下一页，翻到不满一页为止；送�
   expect(process.mock.calls[500]?.[1]).toMatchObject({
     ...PAYLOAD,
     platform: 'jd',
-    archived: { raw_payload_id: '501', fetched_at: FETCHED.toISOString() },
+    archived: { raw_payload_id: '501' },
   });
 });
 
 // 错实现：未到 payMonth 的单也拿旧归档去走更新（配置或映射变过时会改写订单）。
 it('[AC-B2-19a-UNIT#13] 重映射后仍未到已结算的不送流水线，也不告警', async () => {
   const { process, logger, failure } = await remap([candidates(1)], (ref) =>
-    Promise.resolve({ kind: 'order', order: dto(ref, false), fetchedAt: FETCHED }),
+    Promise.resolve({ kind: 'order', order: dto(ref, false) }),
   );
   expect(failure).toBeNull();
   expect(process).not.toHaveBeenCalled();
@@ -136,7 +135,7 @@ it('[AC-B2-19a-UNIT#14] 一单抛错：其余照跑，最后任务失败；日�
   const { process, logger, failure } = await remap([candidates(2)], (ref) =>
     ref.subOrderId === 'sub-0'
       ? Promise.reject(new Error('unit failure of sub-0'))
-      : Promise.resolve({ kind: 'order', order: dto(ref, true), fetchedAt: FETCHED }),
+      : Promise.resolve({ kind: 'order', order: dto(ref, true) }),
   );
   expect(failure).toContain('JD_SETTLE_REMAP_FAILED: 1 orders');
   expect(process).toHaveBeenCalledTimes(1);

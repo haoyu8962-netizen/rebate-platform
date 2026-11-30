@@ -1491,3 +1491,56 @@ it('[AC-B2-19a-UNIT#8] 开关读失败：抛错、整事务回滚，不当作开
     settledReport('jd', '17', () => Promise.reject(new Error('unit: config store down'))),
   ).rejects.toThrow('unit: config store down');
 });
+
+const JD_MAP: StatusMap = {
+  platform: 'jd',
+  entries: new Map([['16', { event: 'PLATFORM_PAID', source: 'unit', verified: false, note: '' }]]),
+};
+const TRACKS = '"raw_payload_id" = case when excluded.raw_payload_id is null';
+
+// 错实现：reject 不传选项 → 前两例红；不限平台 / 状态 → 中间各例红；P10 开关关（不整条拒收）也推进 → 末例红。
+it.each<[string, Partial<Row>, string, boolean, boolean]>([
+  ['京东 RECEIVED 倒退', {}, '16', true, true],
+  ['京东 RECEIVED 已入账收到表外码', { rebate_status: 'CREDITED' }, '999', true, true],
+  [
+    '京东 PAID 已入账收到表外码',
+    { platform_status: 'PAID', rebate_status: 'CREDITED' },
+    '999',
+    true,
+    false,
+  ],
+  ['京东 SETTLED 倒退', { platform_status: 'SETTLED' }, '16', true, false],
+  [
+    '京东 INVALID 已入账收到表外码',
+    { platform_status: 'INVALID', rebate_status: 'CREDITED' },
+    '999',
+    true,
+    false,
+  ],
+  ['拼多多 RECEIVED 倒退', { platform: 'pdd' }, '16', true, false],
+  ['淘宝 RECEIVED 倒退', { platform: 'taobao' }, '16', true, false],
+  ['京东 RECEIVED 未入账收到表外码', {}, '999', true, false],
+  ['京东 RECEIVED 倒退而 P10 开关关', {}, '16', false, false],
+])(
+  '[AC-B2-19a-UNIT#36] 整条拒收合并待处理时推进归档号只限京东 RECEIVED——%s',
+  async (_name, patch, raw_status, regressionHold, tracked) => {
+    const row: Row = { ...current, platform: 'jd', ...patch };
+    const platform = row.platform as OrderPipelineContext['platform'];
+    const { db, calls } = scriptedDb(
+      () => 1n,
+      () => row,
+    );
+    const d: OrderUpdateDeps = {
+      ...deps([]),
+      statusMaps: () => ({ ...JD_MAP, platform }),
+      regressionHold: () => regressionHold,
+    };
+    await run(db, d, row, incoming({ platform, raw_status }), { ...ctx, platform });
+    const inserts = calls.filter(({ sql }) =>
+      sql.startsWith('insert into "app"."order_sync_pending"'),
+    );
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]?.sql.includes(TRACKS)).toBe(tracked);
+    expect(inserts[0]?.parameters).toContain(2n);
+  },
+);
