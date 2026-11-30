@@ -2143,6 +2143,15 @@ export interface SyncCursors {
   updated_at: Timestamp;
 }
 
+export interface SyncDropAlertSent {
+  app_id: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<ColumnType<bigint, bigint, bigint>>;
+  platform: string;
+  reason: string;
+  sub_order_id: string;
+}
+
 export interface TaxYtd {
   app_id: string;
   continuous_months: Generated<number>;
@@ -2614,6 +2623,7 @@ export interface DB {
   share_materials: ShareMaterials;
   sms_send_attempts: SmsSendAttempts;
   sync_cursors: SyncCursors;
+  sync_drop_alert_sent: SyncDropAlertSent;
   tax_ytd: TaxYtd;
   union_accounts: UnionAccounts;
   union_auth_alerts: UnionAuthAlerts;
