@@ -19,10 +19,16 @@ import {
   thousandsGroup,
 } from './filter.ts';
 import { createOutputGuard } from './output-guard.ts';
-import type { GuardSummary } from './output-guard.ts';
+import type { GuardSummary, SentenceReviewPort } from './output-guard.ts';
 
-async function run(deltas: readonly string[]): Promise<{ text: string; summary: GuardSummary }> {
-  const guard = createOutputGuard({ review: { review: () => Promise.resolve('pass') } });
+async function run(
+  deltas: readonly string[],
+  bufferMaxChars?: number,
+): Promise<{ text: string; summary: GuardSummary }> {
+  const review: SentenceReviewPort = { review: () => Promise.resolve('pass') };
+  const guard = createOutputGuard(
+    bufferMaxChars === undefined ? { review } : { review, bufferMaxChars },
+  );
   let text = '';
   for (const delta of deltas) {
     for (const emit of await guard.push(delta)) if (emit.kind === 'text') text += emit.text;
@@ -308,12 +314,12 @@ it('[AC-B3-06h#4] rows that are no thousands amount go out as on main, with ever
   }
 });
 
-function medianMs(input: string): number {
+function medianMs(input: string, maxHeld?: number): number {
   const chars = Array.from(input);
   const samples: number[] = [];
   for (let sample = 0; sample < 5; sample += 1) {
     const started = performance.now();
-    const buffer = createSentenceBuffer();
+    const buffer = createSentenceBuffer(maxHeld === undefined ? undefined : { maxHeld });
     let longest = 0;
     for (const ch of chars) {
       for (const segment of buffer.push(ch))
@@ -340,6 +346,84 @@ it(
     ] as const;
     for (const [name, input] of cases) {
       expect(medianMs(input), name).toBeLessThanOrEqual(reference * 5 + 150);
+    }
+  },
+);
+
+// 判据 8 (B3-06h 实现第 2 次): while the break after a thousands comma is deferred, the limit counts
+// only what is really held (the deferred run and the queue); the prose before it goes out at the
+// FORCE_AT-th code point as the forced cut would give it without the deferral.
+const LIMITS = [60, 61, 64, 100, 2000] as const;
+const LIMIT_FORMS = [
+  ['满1,', '000减免运费。'],
+  ['到手价 1,', '299，很划算。'],
+  ['只要1,', '299元包邮。'],
+] as const;
+const LIMIT_BLOCKS = ['\n', '\r\n', '\n\n'] as const;
+
+function feeds(text: string, next: () => number): string[][] {
+  return [[text], Array.from(text), randomChunks(text, next)];
+}
+
+it(
+  '[AC-B3-06h#3] at every buffer limit, a block after the thousands comma goes out as the same line does',
+  { timeout: 900_000 },
+  async () => {
+    const next = random(0x3000);
+    for (const maxHeld of LIMITS) {
+      for (let pad = 0; pad <= 75; pad += 1) {
+        const prefix = '好'.repeat(pad);
+        for (const [head, tail] of LIMIT_FORMS) {
+          const line = await run([prefix + head + tail], maxHeld);
+          for (const block of LIMIT_BLOCKS) {
+            const text = prefix + head + block + tail;
+            for (const deltas of feeds(text, next)) {
+              const result = await run(deltas, maxHeld);
+              const context = `${maxHeld} ${JSON.stringify(deltas)}`;
+              expect(result.text, context).toBe(line.text);
+              expect(result.summary.filterHits, context).toEqual(line.summary.filterHits);
+            }
+          }
+        }
+      }
+    }
+  },
+);
+
+it('[AC-B3-06h#3] the rows of 判据 8 go out with the whole amount replaced', async () => {
+  const rows = [
+    [60, '好'.repeat(53), '满1,\n000减免运费。', '见卡片免运费。'],
+    [60, '好'.repeat(49), '到手价 1,\r\n299，很划算。', '到手价见卡片，很划算。'],
+    [61, '好'.repeat(53), '只要1,\n299元包邮。', '只要见卡片包邮。'],
+  ] as const;
+  for (const [maxHeld, prefix, body, expected] of rows) {
+    const text = prefix + body;
+    for (const deltas of [[text], Array.from(text)]) {
+      const result = await run(deltas, maxHeld);
+      const context = `${maxHeld} ${JSON.stringify(deltas)}`;
+      expect(result.text, context).toBe(prefix + expected);
+      expect(result.summary.filterHits, context).toEqual(['amount']);
+    }
+  }
+});
+
+it(
+  '[AC-B3-06h#6] at the lowest limit, long thousands-comma runs still take time linear in their length',
+  { timeout: 900_000 },
+  () => {
+    const length = 16_000;
+    const reference = medianMs('好'.repeat(length), 60);
+    const row = '好'.repeat(53) + '满1,\n000减免运费。';
+    const cases = [
+      ['1,⏎ repeated', '1,\n'.repeat(Math.floor(length / 3))],
+      ['只要1 and ,⏎000 repeated', '只要1' + ',\n000'.repeat(length / 5) + '元。'],
+      ['prose and ,⏎000 repeated', ('好'.repeat(50) + '只要1' + ',\n000'.repeat(20)).repeat(100)],
+      ['spaces after the comma', '只要1,' + ' '.repeat(length) + '299元。'],
+      ['spaces after the comma and a break', '只要1,\n' + ' '.repeat(length) + '299元。'],
+      ['prose before a thousands block, repeated', row.repeat(Math.floor(length / row.length))],
+    ] as const;
+    for (const [name, input] of cases) {
+      expect(medianMs(input, 60), name).toBeLessThanOrEqual(reference * 5 + 150);
     }
   },
 );

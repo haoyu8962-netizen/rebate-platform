@@ -231,13 +231,34 @@ function joinLines(text: string): string | null {
   return joined ? out : null;
 }
 
-/** Amount patterns on the text as emitted, its NFKC form, and the joined reading of both. */
-function hasAmount(text: string): boolean {
-  if (matchesAny(AMOUNT_PATTERNS, text)) return true;
+/** B3-06h 判据 9: stands in, in the folded reading, for a comma that NFKC made of something other
+ * than a half-width comma in the text as emitted (，、﹐、🄂 …), so only a half-width comma there is
+ * read as a thousands comma (THOUSANDS, endsInThousandsComma), as in the outbound filter. A private
+ * use code point: NFKC keeps it, and no amount pattern reads it. */
+const FOLDED_COMMA = '\ue000';
+
+/** `text` in NFKC form, with every comma that is not a half-width comma in `text` read as
+ * FOLDED_COMMA; everything else NFKC does stays as it is (全角数字、全角字母、U+00A0 …). */
+function foldForAmount(text: string): string {
   const folded = text.normalize('NFKC');
-  return [joinLines(text), joinLines(folded)].some(
-    (joined) => joined !== null && AMOUNT_PATTERNS.some((pattern) => pattern.test(joined)),
-  );
+  // NFKC keeps every half-width comma and makes none disappear, so the same count means none is new.
+  if (folded.split(',').length === text.split(',').length) return folded;
+  let marked = '';
+  for (const ch of text) {
+    const form = ch === ',' ? ch : ch.normalize('NFKC');
+    marked += form !== ch && form.includes(',') ? form.replaceAll(',', FOLDED_COMMA) : ch;
+  }
+  return marked.normalize('NFKC');
+}
+
+/** Amount patterns on the text as emitted, its NFKC form (foldForAmount), and the joined reading
+ * of both. */
+function hasAmount(text: string): boolean {
+  const matches = (form: string | null): boolean =>
+    form !== null && AMOUNT_PATTERNS.some((pattern) => pattern.test(form));
+  if (matches(text)) return true;
+  const folded = foldForAmount(text);
+  return matches(folded) || matches(joinLines(text)) || matches(joinLines(folded));
 }
 
 /** A bare passcode after the first 复制 / 口令, in the text as emitted or its NFKC form. Searched

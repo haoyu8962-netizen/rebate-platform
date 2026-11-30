@@ -54,7 +54,8 @@ const PRE_SCAN = 96;
  * followed by the deferred text.
  */
 interface CommaBlock {
-  readonly comma: number;
+  /** Shifted with the buffer when the text before the deferred run is cut (cutBeforeDeferral). */
+  comma: number;
   /** Offset of the first code point after the block; -1 while the block goes on. */
   after: number;
   /** The code points after the block read so far, until thousandsGroup gives a verdict. */
@@ -71,8 +72,9 @@ interface CommaBlock {
  * belongs to (-1: none), and the joined-lines reading over them (the same readUnit as feed).
  */
 interface Deferred {
-  /** Buffer offset of the trailing amount-alphabet run when the deferral began. */
-  readonly runFrom: number;
+  /** Buffer offset of the trailing amount-alphabet run when the deferral began (shifted with the
+   * buffer by cutBeforeDeferral). */
+  runFrom: number;
   readonly items: { readonly ch: string; readonly block: number }[];
   text: string;
   count: number;
@@ -84,6 +86,9 @@ interface Deferred {
   open: number;
   /** Blocks with verdict true. */
   candidates: number;
+  /** The forced cut before the deferred run has been tried (the buffer does not change while the
+   * deferral lasts, so once is enough). */
+  cutTried: boolean;
 }
 
 function previousCodePointStart(text: string, end: number): number {
@@ -294,12 +299,13 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
    * and a trailing start of 打开X / 复制), stepped back to a cut position (isStop: no token split, no
    * amount-alphabet character before it) and back before any hit it would split (an amount hit that
    * ends there too, so a neighbouring amount in the next text still merges into one placeholder).
-   * Nothing is cut while 复制 waits for its 打开X. Everything before the cut goes out now.
+   * Nothing is cut while 复制 waits for its 打开X. Everything before the cut goes out now. `bound`:
+   * no cut after it (the start of a deferred run, cutBeforeDeferral).
    */
-  const cutPoint = (): number => {
+  const cutPoint = (bound = buffer.length): number => {
     if (copyOpen) return 0;
     const end = buffer.length;
-    let start = Math.min(runFrom, tokenFrom);
+    let start = Math.min(runFrom, tokenFrom, bound);
     const partial = PARTIAL_AT_END.find((word) => buffer.endsWith(word));
     if (partial !== undefined) start = Math.min(start, end - partial.length);
     if (start >= end) return end;
@@ -360,6 +366,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
         contentAt,
         open: -1,
         candidates: 0,
+        cutTried: false,
       };
       queue(ch, out);
       return;
@@ -445,8 +452,36 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     d.items.push({ ch, block });
     d.text += ch;
     d.count += 1;
-    if (d.open < 0 && (d.candidates === 0 || !isAmountAlphabet(ch))) resolve(out, false);
-    else if (size + d.count >= maxHeld) resolve(out, false);
+    if (d.open < 0 && (d.candidates === 0 || !isAmountAlphabet(ch))) {
+      resolve(out, false);
+      return;
+    }
+    // B3-06h 判据 8: at the FORCE_AT-th code point the text before the deferred run goes out as the
+    // forced cut would give it without the deferral; the limit then counts only what is still held
+    // (the run and the queue).
+    if (!d.cutTried && size + d.count >= FORCE_AT) cutBeforeDeferral(d, out);
+    if (size + d.count >= maxHeld) resolve(out, false);
+  };
+
+  /**
+   * B3-06h 判据 8: the forced cut while a deferral lasts, by the same rule as step's (cutPoint: no
+   * hit, ASCII-like token, link or passcode split; nothing while 复制 waits for 打开X; none for a
+   * buffer of token or amount-alphabet characters only), never after the start of the deferred
+   * run. Tried once per deferral (the buffer is unchanged until it ends), so a long hold stays
+   * linear. The deferral's offsets move with the buffer.
+   */
+  const cutBeforeDeferral = (d: Deferred, out: string[]): void => {
+    d.cutTried = true;
+    if (copyOpen || allAmount || allToken || stuck) return;
+    const keep = cutPoint(d.runFrom);
+    if (keep <= 0) return;
+    cutAt(keep, out);
+    d.runFrom -= keep;
+    d.contentAt -= keep;
+    for (const block of d.blocks) {
+      block.comma -= keep;
+      if (block.after >= 0) block.after -= keep;
+    }
   };
 
   /**
