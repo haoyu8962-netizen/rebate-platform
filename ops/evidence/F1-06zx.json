@@ -1,0 +1,37 @@
+{
+  "risk_note": "RV1 (apps/admin/**). The admin front end's permission snapshot now recognises every tier of the contract enum admin_step_up_tier (totp, sms, sudo, strict; the set is taken from the @couli/contracts-ts export) instead of totp / sms only; an unknown tier is still null and an unknown permission point is still dropped. Recognition only, no UI behaviour is changed (orchestrator D10-3999 / D10-4002 / D10-4004). Reason: B1-18lb (#1097, not merged) makes the server send sudo / strict (BR-ID-34), and the frozen test [AC-F1-06zb#1] (front-end snapshot equals the server answer) went red there; this task lands first, it does not depend on #1097. No money, ledger or attribution code. Not verified here: that [AC-F1-06zb#1] turns green with a server sending the new words (only after #1097 is rebased onto this). Follow-up for F1-08ef: the comment at AppVersionEditor.tsx:155 (\"the access snapshot only yields totp / sms\") is no longer accurate, and a snapshot mixing legacy and new words for one point would now prompt totp where it prompted sms (Codex r1 S2; the server never sends such a mix).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "general",
+      "round": 1,
+      "note": "Codex code review r1 (general, RV1, full scope) pass, 1 S2 (a snapshot mixing legacy and new tier words for content.app_version would change the prompt on the app-version page; the server sends one vocabulary at a time; left to F1-08ef), nothing out of scope. couli-runs/F1-06zx/review-codex.r1.json. Implementation by a Claude Opus subagent, one attempt (opus-run opus-impl1-1130); no rule-test author (tester none), six implementer unit tests [AC-F1-06zx-UNIT#1]-[#6]. Test machine on the tree before the landing rebase (e4e5b6ea6273): verify-sharded fast-only green, parts base spec-1 spec-2 spec-3; --tests test/spec/frontend/admin-live apps/admin/src green (40 files, 252 tests). Not run on the test machine: the browser projects and the other integration shards (the PR's CI runs them)."
+    }
+  ],
+  "longrun": {
+    "runs": 1000000,
+    "seed": 20261001,
+    "passed": true,
+    "mode": "ci",
+    "note": "no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check runs on the PR head",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "task": "F1-06zx",
+  "spec_commit": "d33eaacc09cf309944d69577ae43a27c230fd9db",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "red_tests": [],
+  "runs": [],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "ad0a9bdbb017fa6017e0ae6f67bd485cab8260c2",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  }
+}
