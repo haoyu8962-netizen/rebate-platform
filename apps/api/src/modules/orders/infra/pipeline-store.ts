@@ -92,6 +92,11 @@ export interface DropInput {
   readonly reason: string;
   /** Accounting date YYYY-MM-DD (+08:00). */
   readonly date: string;
+  /**
+   * B1-08zzl（S1-1）：丢弃键的建键时刻，调用方取注入 Clock 的当前时刻；显式写进 created_at，与补发截止
+   * （Clock.now() 减宽限）同一个时钟，不用库的 DEFAULT now()。
+   */
+  readonly at: Date;
 }
 
 /**
@@ -107,6 +112,7 @@ export async function recordDrop(trx: Trx, input: DropInput): Promise<boolean> {
       platform: input.platform,
       sub_order_id: input.sub_order_id,
       reason: input.reason,
+      created_at: input.at,
     })
     .onConflict((oc) => oc.columns(['app_id', 'platform', 'sub_order_id', 'reason']).doNothing())
     .executeTakeFirst();

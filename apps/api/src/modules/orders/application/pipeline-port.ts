@@ -93,6 +93,7 @@ import {
   type OrderPipelineDeps,
   type OrderPipelineResult,
 } from './pipeline-types.ts';
+import type { SyncLogger } from './sync-ports.ts';
 import type { OrderUpdateDeps } from './update-step.ts';
 
 export type { OrderPipeline, OrderPipelineContext, OrderPipelinePort } from './pipeline-types.ts';
@@ -113,6 +114,19 @@ export interface DropAlertRedispatchPort {
     readonly app_id: string;
     readonly platform: RegisteredPlatform;
   }): Promise<number>;
+}
+
+/**
+ * B1-08zzl（S1-2）：P1 能否真正发出——只有它为真时才记已发行；首发与补发共用这一个判定。
+ * 做法取「端口上的可选方法」：SyncLogger 只 Pick 了 info / warn / error，这里按结构读可选的
+ * isLevelEnabled（生产注入的是 pino 根 logger，带这个方法，LOG_LEVEL 高于 error 时返回 false）；
+ * 没有这个方法的 logger 视为不按级别过滤（如测试里的假日志，每次调用都收得到），按启用处理。
+ * 级别关着时每轮补发的 P1 只是被过滤，不记已发行，级别打开后的下一轮补发恰好补上。
+ */
+function errorLevelEnabled(logger: SyncLogger & { readonly isLevelEnabled?: unknown }): boolean {
+  const probe = logger.isLevelEnabled;
+  if (typeof probe !== 'function') return true;
+  return (probe as (level: string) => unknown).call(logger, 'error') === true;
 }
 
 const NO_PARAMS: UnionOrderAttrParams = {
@@ -154,13 +168,16 @@ export function createOrderPipeline(
     attrAt: Date | null,
   ): Promise<boolean> {
     // 待编排裁定 2：无 attr_at 的丢弃按 Clock.now() 的 +08:00 日计数。
-    const date = accountingDate(attrAt ?? deps.clock.now());
+    // B1-08zzl（S1-1）：建键时刻也取这次的 Clock.now()，与补发截止同一个时钟。
+    const now = deps.clock.now();
+    const date = accountingDate(attrAt ?? now);
     return recordDrop(trx, {
       app_id: ctx.app_id,
       platform: order.platform,
       sub_order_id: order.sub_order_id,
       reason,
       date,
+      at: now,
     });
   }
 
@@ -205,9 +222,11 @@ export function createOrderPipeline(
   /**
    * B1-08zzl：发一条 SITE_MISMATCH 的 P1（字段照 B1-08zzc：平台、App、原因、outcome；不含订单号、金额、会员标识），
    * 紧接着插该键的已发行。插失败只 warn（字段同样不含订单号），不抛：键没有已发行，下一轮补发会再发一次。
+   * S1-2：首发与补发都走这里；P1 没真正交给日志出口（无 logger 或 error 级别被过滤）时不插已发行，留给补发。
    */
   async function sendSiteMismatchAlert(key: DropAlertKey): Promise<void> {
-    log?.error(
+    if (log === undefined || !errorLevelEnabled(log)) return;
+    log.error(
       {
         alert: 'P1',
         platform: key.platform,
@@ -220,7 +239,7 @@ export function createOrderPipeline(
     try {
       await recordDropAlertSent(deps.db, key, deps.clock.now());
     } catch (error) {
-      log?.warn(
+      log.warn(
         {
           platform: key.platform,
           app_id: key.app_id,

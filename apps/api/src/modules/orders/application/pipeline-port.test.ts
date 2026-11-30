@@ -530,11 +530,19 @@ function tbRow(
   return { pid, site_id, pid_scene, status };
 }
 
+/** B1-08zzl（S1-1 / S1-2）：注入时钟的起点、logger 的级别探针（pino isLevelEnabled 的替身）、或不注入 logger。 */
+interface LogOptions {
+  readonly clockAt?: string;
+  readonly isLevelEnabled?: (level: string) => boolean;
+  readonly noLogger?: boolean;
+}
+
 function slotSetup(
   rows: readonly SlotPidRow[],
   dropKeyInserted = false,
   failCommit = false,
   alertDb: AlertDbOptions = {},
+  logOptions: LogOptions = {},
 ) {
   const { db, statements } = recordingDb(dropKeyInserted, failCommit, alertDb);
   const slotCandidates = vi.fn<NonNullable<OrderPipelineDeps['pids']['slotCandidates']>>(() =>
@@ -553,23 +561,27 @@ function slotSetup(
         statements.push({ sql: 'P1 alert', parameters: [] });
       }
     }),
+    ...(logOptions.isLevelEnabled === undefined
+      ? {}
+      : { isLevelEnabled: logOptions.isLevelEnabled }),
   };
+  const clock = new FixedClock(logOptions.clockAt ?? NOW);
   const pipeline = createOrderPipeline({
     db,
-    clock: new FixedClock(NOW),
+    clock,
     statusMaps: statusMap,
     pids: { find, slotCandidates },
     accounts: { syncStartAt },
     users: { findByAttrCode: () => Promise.resolve(USER) },
     bindings: { findByRelation: () => Promise.resolve([]) },
     rebate: { onImported: () => Promise.resolve() },
-    logger,
+    ...(logOptions.noLogger === true ? {} : { logger }),
   });
   const p1 = () =>
     [...logger.info.mock.calls, ...logger.warn.mock.calls, ...logger.error.mock.calls].filter(
       ([fields]) => (fields as { alert?: string } | undefined)?.alert === 'P1',
     );
-  return { pipeline, statements, slotCandidates, find, syncStartAt, p1, logger };
+  return { pipeline, statements, slotCandidates, find, syncStartAt, p1, logger, clock };
 }
 
 function taobaoOrder(patch: Partial<UnionOrder> = {}): UnionOrder {
@@ -629,6 +641,7 @@ it.each([
       'taobao',
       'unit-child',
       'SITE_MISMATCH',
+      at(NOW),
     ]);
     expect(t.statements.some(writesOrder)).toBe(false);
     expect(t.syncStartAt).not.toHaveBeenCalled();
@@ -874,6 +887,67 @@ it('[AC-B1-08zzl#u5] 补发：逐键先发一条 P1 再插已发记录；插失�
   expect(failing.p1()).toHaveLength(2);
   expect(failing.logger.warn).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(failing.logger.warn.mock.calls)).not.toMatch(/k-1|k-2/);
+});
+
+it('[AC-B1-08zzl#u6] 丢弃键的建键时刻显式写注入 Clock 的当前时刻，不用库的 DEFAULT now()；各丢弃原因一样', async () => {
+  const CLOCK_AT = '2031-01-02T03:04:05.000Z';
+  const mismatch = slotSetup([tbRow('3001')], true, false, {}, { clockAt: CLOCK_AT });
+  await mismatch.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX);
+  const notOurs = slotSetup([], true, false, {}, { clockAt: CLOCK_AT });
+  await expect(notOurs.pipeline.process(taobaoOrder(), TB_CTX)).resolves.toMatchObject({
+    reason: 'PID_NOT_OURS',
+  });
+  for (const t of [mismatch, notOurs]) {
+    const insert = dropKeyInsert(t.statements);
+    expect(insert?.sql).toMatch(
+      /^insert into "app"\."order_sync_drop_keys" \("app_id", "platform", "sub_order_id", "reason", "created_at"\) values \(\$1, \$2, \$3, \$4, \$5\)/,
+    );
+    expect(insert?.sql).not.toContain('now()');
+    expect(insert?.parameters[4]).toEqual(at(CLOCK_AT));
+  }
+  // 推进注入时钟后再丢一单：建键时刻跟着 Clock 走（库时钟没变）。
+  const later = slotSetup([tbRow('3001')], true, false, {}, { clockAt: CLOCK_AT });
+  later.clock.advanceMs(42_000);
+  await later.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX);
+  expect(dropKeyInsert(later.statements)?.parameters[4]).toEqual(
+    new Date(at(CLOCK_AT).getTime() + 42_000),
+  );
+});
+
+it('[AC-B1-08zzl#u7] error 级别关着或没注入 logger：首发与补发都不记已发；级别打开后补发恰好一条并记已发', async () => {
+  let enabled = false;
+  const isLevelEnabled = vi.fn((level: string) => enabled && level === 'error');
+  const off = slotSetup([tbRow('3001')], true, false, {}, { isLevelEnabled });
+  await expect(off.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX)).resolves.toEqual({
+    kind: 'dropped',
+    reason: 'SITE_MISMATCH',
+  });
+  expect(isLevelEnabled).toHaveBeenCalledWith('error');
+  expect(sentInserts(off.statements)).toEqual([]);
+  expect(off.p1()).toEqual([]);
+
+  const key = { app_id: APP, platform: 'taobao', sub_order_id: 'k-1', reason: 'SITE_MISMATCH' };
+  const redispatch = slotSetup([], false, false, { unsentRows: [key] }, { isLevelEnabled });
+  // 级别仍关着：补发读到键，但不记已发（键留给下一轮）。
+  await redispatch.pipeline.redispatchDropAlerts({ app_id: APP, platform: 'taobao' });
+  expect(sentInserts(redispatch.statements)).toEqual([]);
+  expect(redispatch.p1()).toEqual([]);
+  // 级别打开：下一轮补发恰好一条 P1，并记已发。
+  enabled = true;
+  await expect(
+    redispatch.pipeline.redispatchDropAlerts({ app_id: APP, platform: 'taobao' }),
+  ).resolves.toBe(1);
+  expect(redispatch.p1().map(([fields]) => fields)).toEqual([P1_FIELDS]);
+  const inserts = sentInserts(redispatch.statements);
+  expect(inserts).toHaveLength(1);
+  expect(inserts[0]!.parameters).toEqual([APP, 'taobao', 'k-1', 'SITE_MISMATCH', at(NOW)]);
+
+  // 没注入 logger：首发与补发都不记已发。
+  const none = slotSetup([tbRow('3001')], true, false, { unsentRows: [key] }, { noLogger: true });
+  await none.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX);
+  await none.pipeline.redispatchDropAlerts({ app_id: APP, platform: 'taobao' });
+  expect(sentInserts(none.statements)).toEqual([]);
+  expect(none.p1()).toEqual([]);
 });
 
 // —— B1-08zzi（D10-3808，BR-CALC-19）：首次入库把命中时的推广位场景写进 orders.attr_pid_scene ——
