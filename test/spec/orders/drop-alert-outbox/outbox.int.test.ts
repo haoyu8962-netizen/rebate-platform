@@ -47,7 +47,7 @@ afterAll(async () => {
 
 async function setup(plugin?: KyselyPlugin) {
   const table = await sql<{ present: boolean }>`
-    select to_regclass('app.order_drop_alert_sent') is not null as present
+    select to_regclass('app.sync_drop_alert_sent') is not null as present
   `.execute(db);
   expect(table.rows).toEqual([{ present: true }]);
 
@@ -140,7 +140,7 @@ function alertKey(appId: string, subOrderId: string, platform = 'taobao') {
 
 async function sentKeys(conn: Kysely<DB>, appId: string) {
   const result = await sql<ReturnType<typeof alertKey>>`
-    select app_id, platform, sub_order_id, reason from app.order_drop_alert_sent
+    select app_id, platform, sub_order_id, reason from app.sync_drop_alert_sent
     where app_id = ${appId}
     order by platform, sub_order_id, reason
   `.execute(conn);
@@ -281,7 +281,7 @@ it('[AC-B1-08zzl#4] 两轮并发补发无行锁认领，每个丢弃键 1–2 �
       if (/^\s*(select|with)\b.*\border_sync_drop_keys\b/is.test(query)) {
         dropKeyReads.add(queryId);
       }
-      if (/\binsert\s+into\s+(?:"?app"?\.)?"?order_drop_alert_sent\b/i.test(query)) {
+      if (/\binsert\s+into\s+(?:"?app"?\.)?"?sync_drop_alert_sent\b/i.test(query)) {
         // 日志没有订单号，按紧随告警的已发记录写入识别丢弃键。
         const total = countAlerts();
         writes.push({
@@ -356,7 +356,7 @@ it('[AC-B1-08zzl#5] 存量丢弃键已有已发记录，空轮和重拉都不补
   await seedDropKey(h.appId, key.sub_order_id, at(OLD));
   // 模拟迁移为存量 SITE_MISMATCH 键补插的已发记录。
   await sql`
-    insert into app.order_drop_alert_sent (app_id, platform, sub_order_id, reason)
+    insert into app.sync_drop_alert_sent (app_id, platform, sub_order_id, reason)
     values (${key.app_id}, ${key.platform}, ${key.sub_order_id}, ${key.reason})
   `.execute(db);
 
