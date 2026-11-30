@@ -1,7 +1,12 @@
 // Permission snapshot of the signed-in account and the CASL ability built from it (规划/03 §9.2).
 // The snapshot comes from GET /admin/v1/me/permissions (permissionsFromMe) or an injected
 // provider; menus and buttons are hidden by it and the server checks every action again (10403).
-import { admin_permission, type AdminPermission, type Schema } from '@couli/contracts-ts';
+import {
+  admin_permission,
+  admin_step_up_tier,
+  type AdminPermission,
+  type Schema,
+} from '@couli/contracts-ts';
 import { createMongoAbility, type MongoAbility } from '@casl/ability';
 
 export type KnownPermission = AdminPermission;
@@ -30,7 +35,9 @@ export interface AccessControl {
 }
 
 const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set<string>(admin_permission);
-const STEP_UP_TIERS: ReadonlySet<string> = new Set<StepUpTier>(['totp', 'sms']);
+// Every tier of the contract enum admin_step_up_tier (contracts/enums/admin.yaml): the legacy
+// totp / sms and the BR-ID-34 sudo / strict. Recognition only; how the UI prompts is elsewhere.
+const STEP_UP_TIERS: ReadonlySet<string> = new Set<StepUpTier>(admin_step_up_tier);
 
 /** True only for contract keys (contracts/enums/admin.yaml); anything else grants nothing. */
 export function isKnownPermission(value: string): value is KnownPermission {
@@ -43,7 +50,8 @@ function isStepUpTier(value: unknown): value is StepUpTier {
 
 /**
  * Converts the `data` of /admin/v1/me/permissions. Keys outside the contract (typos, wildcards,
- * future points) are dropped together with their annotations; the input is not modified.
+ * future points) are dropped together with their annotations; a tier outside the contract enum
+ * becomes a null default or drops that operation exception. The input is not modified.
  */
 export function permissionsFromMe(meResponseData: Schema<'AdminMe'>): PermissionSnapshot {
   const permissions: KnownPermission[] = [];
