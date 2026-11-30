@@ -18,8 +18,8 @@ const MERGE =
   'on conflict ("app_id", "platform", "sub_order_id", "reason") where "status" = \'open\' do update set ' +
   '"detected_at" = "excluded"."detected_at"';
 const TRACK =
-  ', "raw_payload_id" = case when excluded.raw_payload_id is null then null else ' +
-  'greatest(order_sync_pending.raw_payload_id, excluded.raw_payload_id) end';
+  ', "raw_payload_id" = case when order_sync_pending.raw_payload_id is null or ' +
+  'excluded.raw_payload_id is null then null else greatest(order_sync_pending.raw_payload_id, excluded.raw_payload_id) end';
 const RETURNING = ' returning "id", "raw_status", "detail", (xmax = 0) as "inserted"';
 const key = { app_id: 'unit-app', platform: 'jd', sub_order_id: '9001' };
 const at = (iso: string) => new FixedClock(iso).now();
@@ -47,8 +47,9 @@ function pendingTable() {
       open = { ...open, detected_at: row['detected_at'] };
       if (sql.includes(TRACK)) {
         const before = open.raw_payload_id;
-        const latest = incoming === null || before === null || incoming > before;
-        open = { ...open, raw_payload_id: latest ? incoming : before };
+        const known = before !== null && incoming !== null;
+        const latest = known ? (incoming > before ? incoming : before) : null;
+        open = { ...open, raw_payload_id: latest };
       }
     }
     return [{ ...open, inserted }];
@@ -112,7 +113,10 @@ function pendingTable() {
     );
   const blocks = (raw_payload_id: bigint) =>
     db.transaction().execute((trx) => hasNewerRefused(trx, { ...key, raw_payload_id }));
-  return { sqls, refuse, blocks, open: () => open };
+  const close = () => {
+    open = undefined;
+  };
+  return { sqls, refuse, blocks, close, open: () => open };
 }
 
 // 错实现：不传选项也推进（别的平台、首次入库、坏行隔离跟着变）→ 前三例红。
@@ -140,12 +144,15 @@ it('[AC-B2-19a-UNIT#34] 推进归档号的合并：raw_status、detail 不变，
   expect(await refuse(8n, track, { detected_at })).toEqual({ id: 1n, repeat: true });
   expect(await refuse(9n, track, { raw_status: '22' })).toEqual({ id: 1n, repeat: false });
   expect(open()).toMatchObject({ raw_status: '16', detail: 'unit', raw_payload_id: 9n });
+  expect(await refuse(null, track)).toEqual({ id: 1n, repeat: true });
+  expect(await refuse(12n, track)).toEqual({ id: 1n, repeat: true });
+  expect(open()).toMatchObject({ raw_status: '16', detail: 'unit', raw_payload_id: null });
 });
 
-type Refusals = readonly (bigint | null)[];
+type Refusals = readonly (bigint | null | 'close')[];
 
-// 合并表达式的写法由 #33 逐字钉住，这里按它的含义求值。错实现：合并不推进、取大而不置空、总取本次的号 → #33 的 true 一例与
-// 本条「12 拒（合并）」「合并进来的没号」等红；先后比处理时刻 → 「10 拒处理得晚」红。
+// 合并表达式的写法由 #33 逐字钉住，这里按它的含义求值。错实现：合并不推进、取大而不置空、总取本次的号、存量为空时补本次的号 →
+// #33 的 true 一例与本条「12 拒（合并）」「合并进来的没号」等红；先后比处理时刻 → 「10 拒处理得晚」红。
 it.each<[string, Refusals, bigint, boolean]>([
   ['10 拒处理得晚，指针已是 11：照常处理', [10n], 11n, false],
   ['10 拒 → 11 收 → 12 拒（合并）：不处理', [10n, 12n], 11n, true],
@@ -154,11 +161,18 @@ it.each<[string, Refusals, bigint, boolean]>([
   ['11 收之后合并一条更旧的 9：照常处理', [10n, 9n], 11n, false],
   ['8 拒 → 11 收 → 合并更旧的 9：照常处理', [8n, 9n], 11n, false],
   ['12 拒 → 合并更旧的 9，指针 11：不处理', [12n, 9n], 11n, true],
-  ['先没号，后一次拒收有号 12，指针 13：恢复', [null, 12n], 13n, false],
+  ['先没号，后一次拒收有号 12，指针 13：不处理', [null, 12n], 13n, true],
   ['先没号，后一次拒收有号 12，指针 11：不处理', [null, 12n], 11n, true],
+  ['先没号，后合并更旧的 10，指针 11：不处理', [null, 10n], 11n, true],
+  ['先有号 10，再没号，再有号 9，指针 11：不处理', [10n, null, 9n], 11n, true],
+  ['没号的关闭后新开的行有号 10，指针 11：照常处理', [null, 'close', 10n], 11n, false],
+  ['没号的关闭后新开的行有号 12，指针 11：不处理', [null, 'close', 12n], 11n, true],
   ['10 位数与 9 位数按数值比', [999_999_999n, 1_000_000_000n], 999_999_999n, true],
 ])('[AC-B2-19a-UNIT#35] 拒收先后只看归档号——%s', async (_name, refusals, pointer, blocked) => {
-  const { refuse, blocks } = pendingTable();
-  for (const id of refusals) await refuse(id, { trackRawPayload: true });
+  const { refuse, blocks, close } = pendingTable();
+  for (const id of refusals) {
+    if (id === 'close') close();
+    else await refuse(id, { trackRawPayload: true });
+  }
   expect(await blocks(pointer)).toBe(blocked);
 });

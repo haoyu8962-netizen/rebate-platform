@@ -1496,7 +1496,8 @@ const JD_MAP: StatusMap = {
   platform: 'jd',
   entries: new Map([['16', { event: 'PLATFORM_PAID', source: 'unit', verified: false, note: '' }]]),
 };
-const TRACKS = '"raw_payload_id" = case when excluded.raw_payload_id is null';
+const TRACKS =
+  '"raw_payload_id" = case when order_sync_pending.raw_payload_id is null or excluded.raw_payload_id is null';
 
 // 错实现：reject 不传选项 → 前两例红；不限平台 / 状态 → 中间各例红；P10 开关关（不整条拒收）也推进 → 末例红。
 it.each<[string, Partial<Row>, string, boolean, boolean]>([

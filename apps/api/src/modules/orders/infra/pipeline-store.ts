@@ -324,16 +324,16 @@ export interface PendingWrite {
 
 export interface PendingWriteOptions {
   /**
-   * B2-19a：同键 open 已存在时另推进它的 raw_payload_id，使它始终是最近一次拒收的归档号：本次没号 → 置空；存量为空 →
-   * 本次的号；都有 → 取大的。缺省不碰这一列。
+   * B2-19a：同键 open 已存在时另更新它的 raw_payload_id：存量或本次任一边没号 → 空，都有 → 取大的。一旦为空就保持为空，
+   * 直到该行关闭。缺省不碰这一列。
    */
   readonly trackRawPayload?: boolean;
 }
 
-/** GREATEST 略过 NULL：存量为空即取本次的号。 */
+/** GREATEST 略过 NULL，所以先判空：后到的号不一定比没号的那次新，不能拿来补空。 */
 const LATEST_RAW_PAYLOAD = sql<
   bigint | null
->`case when excluded.raw_payload_id is null then null else greatest(order_sync_pending.raw_payload_id, excluded.raw_payload_id) end`;
+>`case when order_sync_pending.raw_payload_id is null or excluded.raw_payload_id is null then null else greatest(order_sync_pending.raw_payload_id, excluded.raw_payload_id) end`;
 
 /**
  * 待处理记录：同键 open 记录已存在时只更新 detected_at（order_sync_pending_open_key），PendingWriteOptions 另说的除外。
