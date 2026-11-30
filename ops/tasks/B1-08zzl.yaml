@@ -4,9 +4,9 @@ title: '淘宝 SITE_MISMATCH 丢弃的 P1 告警改为发件箱：与丢弃键�
 type: impl
 # 2026-11-30 w1 草稿（编排 D10-4017；FU-ORDER-DROP-ALERT-OUTBOX，D10-3454，B1-08zzc 资金评审 r2 S1；D10-3797 曾定上线后做，D10-4017 改为从三张未入账 FU 里挑）。订单路径，RV2，Codex 资金评审。不改资金期望值、不碰订单归属与丢弃判定。
 # 现状（主干 d33eaacc0）：orders/application/pipeline-port.ts:160 dropSiteMismatch 在 recordDrop（infra/pipeline-store.ts:100，order_sync_drop_keys 按 (app_id, platform, sub_order_id, reason) 唯一插入，首次才 true）后把 P1 推进内存 afterCommit（:170），process 在事务回调返回后才发（:665）。提交已落库而客户端没收到 COMMIT 回执抛错时，告警漏发；重试读到已存在的丢弃键（first=false）不再发——这一单的 P1 永久丢失（丢弃计数照样对）。
-# 做法：① 迁移（取主干当时最大号 + 1，现为 0165）给 app.order_sync_drop_keys 加 alert_pending boolean NOT NULL DEFAULT false（常量默认、存量行不重写、不补发旧告警），GRANT UPDATE (alert_pending) 给 couli_app；补发查询用的部分索引（reason = 'SITE_MISMATCH' AND alert_pending）照迁移门禁（squawk，CONCURRENTLY 规则）另一条迁移建。② SITE_MISMATCH 首次插入丢弃键时同事务写 alert_pending = true；提交成功后照现字段发 P1（alert P1、platform、app_id、reason、outcome，不含订单号 / 金额 / 会员标识），再以单独语句把该键 alert_pending 置 false（WHERE alert_pending，置成功才算已发）。
-#   ③ 补发：订单同步（orders/jobs/order-sync.ts）每轮开始前取本 App 本平台 alert_pending 且建键早于 Clock.now() 减宽限（常量，如 5 分钟）的键，FOR UPDATE SKIP LOCKED 逐条发 P1 并清标记——至少一次，崩溃窗口内可能重发一次，接受；不读 DB 时钟。④ 其他丢弃原因、丢弃计数（order_sync_drops）、PID 匹配与入库行为一律不变；保留期清理（0102）不动这张表的现状不变。
-# 规则测试钉（真实库，假传输 / 假日志）：(a) 正常提交 → 恰好一条 P1、该键 alert_pending 为 false；(b) 提交已落库、P1 未发（直接造 alert_pending = true 的键，或注入提交后抛错）→ 下一轮同步补发恰好一条、清标记；同一单再拉不重复发；(c) 事务回滚 → 无键、无告警；(d) 两个同步并发补发同一批键 → 每键一条；(e) 迁移前存量键（alert_pending 默认 false）不补发；(f) 宽限内的待发键不被补发抢先；(g) 告警字段与现状一致、不含订单号；(h) 非 SITE_MISMATCH 丢弃不写 alert_pending。
+# 做法（补丁 1，D10-4036 取乙改写；原「丢弃键表加 alert_pending 列」作废：该表是只增归因表，0035 只授 SELECT, INSERT 并带 order_sync_drop_keys_append_only 触发器，实现 r1 重建触发器被 lint-migrations 拒）：① 丢弃键表一字不动、本身就是待发来源；迁移（主干最大号 + 1）新建只增表 app.order_drop_alert_sent（(app_id, platform, sub_order_id, reason) 唯一，只授 couli_app SELECT, INSERT，不 UPDATE / DELETE），并在同一迁移里给迁移前已有的 SITE_MISMATCH 丢弃键补插已发行（INSERT … SELECT，存量不补发）。② SITE_MISMATCH 首次插入丢弃键的事务提交后照现字段发 P1，再插已发行（ON CONFLICT DO NOTHING）。
+#   ③ 补发：订单同步（orders/jobs/order-sync.ts）每轮在账号核对之后（[AC-B1-08n#u10] 不动）取本 App 本平台、建键早于 Clock.now() 减宽限（常量，如 5 分钟）、没有已发行的 SITE_MISMATCH 键，逐条发 P1 再插已发行（ON CONFLICT DO NOTHING）；没有行锁认领，并发补发同一键最多重发一次，告警按至少一次处理（照 D10-3163 边角认）；不读 DB 时钟。④ 其他丢弃原因、丢弃计数（order_sync_drops）、PID 匹配与入库行为一律不变。
+# 规则测试钉（真实库，假传输 / 假日志；写测 3 把 alert_pending 的期望改成已发记录表的，断言不放宽）：(a) 正常提交 → 恰好一条 P1、该键有已发行；(b) 提交已落库、P1 未发（造无已发行的键）→ 下一轮同步补发恰好一条并插已发行，同一单再拉不重复发；(c) 事务回滚 → 无键、无已发行、无告警；(d) 两个同步并发补发同一批键 → 每键至少一条、至多两条，且只有一条已发行；(e) 迁移前存量键（迁移补插了已发行）不补发；(f) 宽限内的键不被补发抢先；(g) 告警字段与现状一致、不含订单号；(h) 非 SITE_MISMATCH 丢弃不产生已发行。
 refs: [BR-ATTR-02]
 refs_hash:
   BR-ATTR-02: c496154f5bcf
@@ -15,7 +15,7 @@ paths:
   - 'apps/api/src/modules/orders/application/{pipeline-port,pipeline-port.test}.ts'
   - 'apps/api/src/modules/orders/infra/{pipeline-store,pipeline-store.test}.ts'
   - 'apps/api/src/modules/orders/jobs/{order-sync,order-sync.test}.ts'
-  - 'db/migrations/*_order-sync-drop-keys-alert*.sql' # 新增，号取主干最大 + 1
+  - 'db/migrations/*_order-drop-alert-sent*.sql' # 新增，号取主干最大 + 1（补丁 1）
   - 'db/schema.sql' # 生成物，db:snapshot（outside_needed）
   - 'packages/db/src/db.gen.ts' # 生成物，db:snapshot（outside_needed）
 test_paths:
