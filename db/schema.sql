@@ -6736,6 +6736,35 @@ ALTER TABLE app.sync_cursors ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: sync_drop_alert_sent; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.sync_drop_alert_sent (
+    id bigint NOT NULL,
+    app_id text NOT NULL,
+    platform text NOT NULL,
+    sub_order_id text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sync_drop_alert_sent_reason_check CHECK ((reason <> ''::text))
+);
+
+
+--
+-- Name: sync_drop_alert_sent_id_seq; Type: SEQUENCE; Schema: app; Owner: -
+--
+
+ALTER TABLE app.sync_drop_alert_sent ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME app.sync_drop_alert_sent_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: tax_ytd; Type: TABLE; Schema: app; Owner: -
 --
 
@@ -9402,6 +9431,22 @@ ALTER TABLE ONLY app.sync_cursors
 
 
 --
+-- Name: sync_drop_alert_sent sync_drop_alert_sent_key; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.sync_drop_alert_sent
+    ADD CONSTRAINT sync_drop_alert_sent_key UNIQUE (app_id, platform, sub_order_id, reason);
+
+
+--
+-- Name: sync_drop_alert_sent sync_drop_alert_sent_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.sync_drop_alert_sent
+    ADD CONSTRAINT sync_drop_alert_sent_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: tax_ytd tax_ytd_identity_key; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -11916,6 +11961,13 @@ CREATE TRIGGER rights_import_failures_append_only BEFORE DELETE OR UPDATE ON app
 --
 
 CREATE TRIGGER share_materials_append_only BEFORE DELETE OR UPDATE ON app.share_materials FOR EACH ROW EXECUTE FUNCTION app.reject_update_delete();
+
+
+--
+-- Name: sync_drop_alert_sent sync_drop_alert_sent_append_only; Type: TRIGGER; Schema: app; Owner: -
+--
+
+CREATE TRIGGER sync_drop_alert_sent_append_only BEFORE DELETE OR UPDATE ON app.sync_drop_alert_sent FOR EACH ROW EXECUTE FUNCTION app.reject_update_delete();
 
 
 --
@@ -18805,6 +18857,14 @@ GRANT UPDATE(updated_at) ON TABLE app.sms_send_attempts TO couli_app;
 
 GRANT SELECT,INSERT,UPDATE ON TABLE app.sync_cursors TO couli_app;
 GRANT SELECT ON TABLE app.sync_cursors TO couli_readonly;
+
+
+--
+-- Name: TABLE sync_drop_alert_sent; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE app.sync_drop_alert_sent TO couli_app;
+GRANT SELECT ON TABLE app.sync_drop_alert_sent TO couli_readonly;
 
 
 --

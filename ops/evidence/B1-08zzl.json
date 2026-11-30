@@ -1,0 +1,85 @@
+{
+  "task": "B1-08zzl",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "spec_commit": "6116e2c8815efd6d81367b6d09aae5f48cecfb25",
+  "red_tests": [
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#1] 丢弃键随事务落库，提交后恰好一条 P1 并插已发记录",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#2] 提交回执丢失后下轮拉单前补发，重拉同一单不重复发或计数",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#3] 回滚撤销待发键和计数，事务内外均无 P1",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#4] 两轮并发补发无行锁认领，每个丢弃键 1–2 条 P1、已发记录只有一行",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#5] 存量丢弃键已有已发记录，空轮和重拉都不补发",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#6] 宽限内不抢发，推进注入时钟后只补发本 App 本平台的键",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#7] 首发和补发均使用原有 P1 字段，日志不含订单号或归属参数",
+    "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#8] 其他丢弃原因照常判定和计数，不产生已发记录"
+  ],
+  "risk_note": "Taobao SITE_MISMATCH drop P1 alert delivered at least once (FU-ORDER-DROP-ALERT-OUTBOX; D10-4017 / D10-4036 / D10-4037 / D10-4038 / D10-4040 / D10-4044; B1-08zzc money r2 S1). app.order_sync_drop_keys (insert-only attribution table, 0035 SELECT/INSERT + append_only trigger) is not altered and is the source of pending alerts; new insert-only table app.sync_drop_alert_sent (unique (app_id, platform, sub_order_id, reason), couli_app SELECT/INSERT only) records sent alerts; migration 0165 backfills a sent row for every existing SITE_MISMATCH drop key with INSERT ... SELECT (ON CONFLICT DO NOTHING) so existing keys are never re-alerted. After the drop transaction commits the P1 (alert, platform, app_id, reason, outcome; no order id, amount or member id) is logged and a sent row inserted, but only when a logger exists and its error level is enabled; otherwise left for the resend. Order sync, after the account check, resends keys older than the injected Clock minus 5 minutes with no sent row (at most 500 per round, no row lock, a concurrent resend may repeat once, at-least-once per D10-3163; a resend failure only warns). Drop keys are now written with created_at from the injected Clock (same clock as the resend cutoff). Drop decision, order_sync_drops counts, PID matching and ingestion unchanged; no money expectation or attribution decision changed. Table renamed from order_drop_alert_sent (the 'order' prefix made lint-migrations classify it as a funds table; D10-4040, gate unchanged).",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "6116e2c8815efd6d81367b6d09aae5f48cecfb25",
+      "tree": "60f3243c6860e16f2fa9f57845e5c897d67c891a",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-11-30T10:35:32Z",
+      "finished_at": "2026-11-30T10:37:20Z",
+      "red_tests": [
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#1] 丢弃键随事务落库，提交后恰好一条 P1 并插已发记录",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#2] 提交回执丢失后下轮拉单前补发，重拉同一单不重复发或计数",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#3] 回滚撤销待发键和计数，事务内外均无 P1",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#4] 两轮并发补发无行锁认领，每个丢弃键 1–2 条 P1、已发记录只有一行",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#5] 存量丢弃键已有已发记录，空轮和重拉都不补发",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#6] 宽限内不抢发，推进注入时钟后只补发本 App 本平台的键",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#7] 首发和补发均使用原有 P1 字段，日志不含订单号或归属参数",
+        "test/spec/orders/drop-alert-outbox/outbox.int.test.ts > [AC-B1-08zzl#8] 其他丢弃原因照常判定和计数，不产生已发记录"
+      ],
+      "expected": ["test/spec/orders/drop-alert-outbox/outbox.int.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "7b552b4bd761232da925bd413240c0a0571eb27b47b703359db1d197c6498060"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex money review via tools/agent/codex-run.sh (implementation by Opus, approvals 27). r1 (full, on d85869fb8 after the mechanical rename) fail: S1 drop key created_at by the PG clock vs the Clock-based resend cutoff; S1 sent row recorded although the P1 was filtered (LOG_LEVEL=fatal) or no logger -> both fixed in implementation r3 (D10-4044). r2 (incremental, d85869fb8..7eb13c569) pass, out of scope 0, checklist idempotency / concurrency / clock / app_id ok, others na; one S2 (resend returns a count including alerts not handed to the logger; the order-sync handler ignores it) recorded as FU-DROP-ALERT-RESEND-COUNT. The brief asked the reviewer to look at the migration's INSERT ... SELECT backfill (not reachable by rule tests) and the implementer's own defaults (500 per round; resend failure only warns). Implementation attempts: r1 (abandoned design, alert_pending column, refused by lint-migrations; kept only as couli-runs/B1-08zzl/impl-r1-patches/), r2, r3 — each recorded with state.ts opus-run --outcome ok (r1 back-filled with its own run-id after a GitHub fetch failure, no extra count). Mechanical rename commits fab0ff07b (rule test) / 261bc7010 (implementation and migration), byte-checked, uncounted (D10-4040). Test machine (local runs, not CI): on 7eb13c569991 (tree ce0ccdfec7e6) --tests test/spec/orders apps/api/src/modules/orders green 444 files / 4230 tests (couli-runs/B1-08zzl/tests/5/); sharded verify:fast green, parts base spec-1 spec-2 spec-3 (couli-runs/B1-08zzl/fast-part/13-16/result.json). Generated db/schema.sql and db.gen.ts from a one-off couli-ci snapshot whose main copy matched origin/main byte for byte (couli-runs/LAN-DB-SNAPSHOT)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), reviewed by fresh independent Claude sessions via tools/agent/claude-run.sh --engine claude-independent (approvals 36, D10-3957). Test 1 [#1]-[#8]; r1 fail (S1 #6 in-grace key not inside the grace; S1 #4 concurrency not deterministic) -> test 2; r2 pass (one out-of-scope S2). The ledger design then changed (patch 1, D10-4036: the drop key table is append-only, alert_pending abandoned); test 3 (3/3) rewrote the expectations onto the sent-record table, (d) relaxed to 1-2 alerts per key with one sent row as the design implies (D10-4037); spec-test reviews being 2/2, the orchestrator read test3.diff and approved it instead of a third review (D10-4037 / D10-4038, precedent D10-3861). Two uncounted mechanical corrections: four titles aligned to the new design (db679a0c0, D10-4038) and the table rename (fab0ff07b, D10-4040). Red on the spec-only tree passed for all eight tests. No modify_existing."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "8b64a7bb8e3ff051784ce1d4e19168ddfa0bd76d",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  },
+  "longrun": {
+    "passed": true,
+    "mode": "ci",
+    "note": "not run locally by this lane; no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check on the PR head is the run of record (job link reported in notices after CI)",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -8,11 +8,15 @@
 // (application/row-quarantine.ts), the other rows go on and the cursor moves. Only a page with no
 // good row and enough refused ones still fails the window, so a changed upstream format stops the
 // cursor instead of emptying the window into the pending table.
+// B1-08zzl (D10-4036 乙): after the account check (a window of another account touches nothing,
+// [AC-B1-08n#u10]) and before fetching, the pipeline re-sends the SITE_MISMATCH P1 of this App and
+// platform whose sent record is missing (application/pipeline-port.ts redispatchDropAlerts). A
+// failure there is logged and does not fail the window: order sync goes on as before.
 import type { ReceivedJob } from '../../platform/index.ts';
 import type { RegisteredPlatform } from '../../union/index.ts';
 import { parseInstantMs, scheduledPlatforms } from '../domain/sync-window.ts';
 import { fetchWindow } from '../application/fetch-window.ts';
-import type { OrderPipelinePort } from '../application/pipeline-port.ts';
+import type { DropAlertRedispatchPort, OrderPipelinePort } from '../application/pipeline-port.ts';
 import { quarantineRejected } from '../application/row-quarantine.ts';
 import type {
   OrderSyncWindow,
@@ -26,7 +30,8 @@ export interface OrderSyncHandlerDeps {
   readonly access: SyncAccessPort;
   readonly cursors: SyncCursorStore;
   readonly registry: SyncRegistry;
-  readonly pipeline: OrderPipelinePort;
+  /** redispatchDropAlerts 可选只为测试替身：生产的流水线（createOrderPipeline）都有。 */
+  readonly pipeline: OrderPipelinePort & Partial<DropAlertRedispatchPort>;
   readonly logger?: SyncLogger;
 }
 
@@ -96,6 +101,20 @@ export async function handleOrderSyncWindow(
         'order_sync_window_account_mismatch',
       );
       return;
+    }
+  }
+  if (deps.pipeline.redispatchDropAlerts !== undefined) {
+    try {
+      await deps.pipeline.redispatchDropAlerts({ app_id: win.app_id, platform: win.platform });
+    } catch (error) {
+      deps.logger?.warn(
+        {
+          ...fields,
+          outcome: 'drop_alert_redispatch_failed',
+          error_name: error instanceof Error ? error.name : typeof error,
+        },
+        'order_sync_drop_alert_redispatch_failed',
+      );
     }
   }
   // BR-ID-24 ④: a job already queued when site auth lapsed is taken off without fetching; the

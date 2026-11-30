@@ -34,6 +34,10 @@
 //   r2（D10-3406）：淘宝命中后 orders.pid 写命中那一行 union_pids.pid 的原值（mm_ 或纯数字，BR-CALC-19 /
 //   BR-ATTR-15：后续 pid_scene 按它等值查得到）；京东、拼多多仍写订单推广位（与命中行 pid 相同）。SITE_MISMATCH
 //   的 P1 只在丢弃键首次插入、且本事务提交成功之后发：回调里记下待发，execute resolve 后再发，回滚 / 抛错不发。
+// - B1-08zzl（D10-4036 乙，至少一次）：丢弃键表本身就是待发来源，sync_drop_alert_sent 记已发（只增）。首发：提交后
+//   发 P1，再插已发行（ON CONFLICT DO NOTHING），插失败只 warn、本单照常返回。补发：redispatchDropAlerts 由订单同步
+//   每轮调用，取本 App 本平台、建键早于 Clock.now() 减宽限、没有已发行的 SITE_MISMATCH 键，逐条发 P1 再插已发行；
+//   不取行锁，并发两轮可能同键各发一次（D10-3163）。丢弃判定、丢弃键与丢弃计数不变。
 // 日志只打平铺字段（platform、app_id、reason、outcome），不打子订单号与买家参数。
 import { accountingDate } from '@couli/domain';
 import type { DB } from '@couli/db';
@@ -62,7 +66,10 @@ import {
   readOrder,
   readOrderKey,
   readSubsidyItemized,
+  readUnsentDropAlerts,
   recordDrop,
+  recordDropAlertSent,
+  type DropAlertKey,
   upsertPending,
   type OrderKeyRow,
 } from '../infra/pipeline-store.ts';
@@ -86,11 +93,41 @@ import {
   type OrderPipelineDeps,
   type OrderPipelineResult,
 } from './pipeline-types.ts';
+import type { SyncLogger } from './sync-ports.ts';
 import type { OrderUpdateDeps } from './update-step.ts';
 
 export type { OrderPipeline, OrderPipelineContext, OrderPipelinePort } from './pipeline-types.ts';
 
 export type DropReason = 'PID_NOT_OURS' | 'SITE_MISMATCH' | 'NO_PAY_TIME' | 'BEFORE_SYNC_START';
+
+/**
+ * B1-08zzl：补发只取建键早于 Clock.now() 减这段宽限的键，留时间给正在提交的事务自己首发（规则测试 [AC-B1-08zzl#6]）。
+ * 任务书给的默认值（台账 ③「常量，如 5 分钟」）。
+ */
+export const DROP_ALERT_GRACE_MS = 5 * 60_000;
+/** B1-08zzl：每轮补发至多这么多个键，剩下的下一轮再补；任务书未定，实现取的默认值。 */
+export const DROP_ALERT_REDISPATCH_LIMIT = 500;
+
+/** B1-08zzl：订单同步每轮在账号核对之后调用的 SITE_MISMATCH 告警补发；返回本轮补发的键数。 */
+export interface DropAlertRedispatchPort {
+  redispatchDropAlerts(scope: {
+    readonly app_id: string;
+    readonly platform: RegisteredPlatform;
+  }): Promise<number>;
+}
+
+/**
+ * B1-08zzl（S1-2）：P1 能否真正发出——只有它为真时才记已发行；首发与补发共用这一个判定。
+ * 做法取「端口上的可选方法」：SyncLogger 只 Pick 了 info / warn / error，这里按结构读可选的
+ * isLevelEnabled（生产注入的是 pino 根 logger，带这个方法，LOG_LEVEL 高于 error 时返回 false）；
+ * 没有这个方法的 logger 视为不按级别过滤（如测试里的假日志，每次调用都收得到），按启用处理。
+ * 级别关着时每轮补发的 P1 只是被过滤，不记已发行，级别打开后的下一轮补发恰好补上。
+ */
+function errorLevelEnabled(logger: SyncLogger & { readonly isLevelEnabled?: unknown }): boolean {
+  const probe = logger.isLevelEnabled;
+  if (typeof probe !== 'function') return true;
+  return (probe as (level: string) => unknown).call(logger, 'error') === true;
+}
 
 const NO_PARAMS: UnionOrderAttrParams = {
   relation_id: null,
@@ -117,7 +154,7 @@ export function createOrderPipeline(
       platform: RegisteredPlatform,
     ) => Promise<boolean>;
   },
-): OrderPipeline {
+): OrderPipeline & DropAlertRedispatchPort {
   const log = deps.logger;
   const subsidyItemized = deps.subsidyItemized ?? readSubsidyItemized;
   const onBlacklistHit = deps.rebate.onBlacklistHit;
@@ -131,13 +168,16 @@ export function createOrderPipeline(
     attrAt: Date | null,
   ): Promise<boolean> {
     // 待编排裁定 2：无 attr_at 的丢弃按 Clock.now() 的 +08:00 日计数。
-    const date = accountingDate(attrAt ?? deps.clock.now());
+    // B1-08zzl（S1-1）：建键时刻也取这次的 Clock.now()，与补发截止同一个时钟。
+    const now = deps.clock.now();
+    const date = accountingDate(attrAt ?? now);
     return recordDrop(trx, {
       app_id: ctx.app_id,
       platform: order.platform,
       sub_order_id: order.sub_order_id,
       reason,
       date,
+      at: now,
     });
   }
 
@@ -156,6 +196,7 @@ export function createOrderPipeline(
    * BR-ATTR-02：淘宝 adzone 命中而 site_id 不符 → 不入库、照 PID_NOT_OURS 计数，并发 P1（订单模块现有的日志告警出口）。
    * 告警只在该子订单首次记这条丢弃时发，重拉同一单不重复；字段只有平台、App 与原因，不含订单号、金额、会员标识。
    * r2（D10-3406）：这里只把告警记进本次事务的 afterCommit，由 process 在事务提交成功后发；回滚时丢弃键与告警一起作废。
+   * B1-08zzl：提交后发 P1 再插已发行；提交回执丢失（execute 抛错）时两者都不做，由订单同步的补发兜底。
    */
   async function dropSiteMismatch(
     trx: Transaction<DB>,
@@ -163,24 +204,52 @@ export function createOrderPipeline(
     ctx: OrderPipelineContext,
     platform: RegisteredPlatform,
     attrAt: Date | null,
-    afterCommit: (() => void)[],
+    afterCommit: (() => Promise<void>)[],
   ): Promise<OrderPipelineResult> {
     const first = await countDrop(trx, order, ctx, 'SITE_MISMATCH', attrAt);
     if (first) {
-      afterCommit.push(() =>
-        log?.error(
-          {
-            alert: 'P1',
-            platform,
-            app_id: ctx.app_id,
-            reason: 'SITE_MISMATCH',
-            outcome: 'dropped',
-          },
-          'taobao order adzone registered under another site_id',
-        ),
-      );
+      const key: DropAlertKey = {
+        app_id: ctx.app_id,
+        platform,
+        sub_order_id: order.sub_order_id,
+        reason: 'SITE_MISMATCH',
+      };
+      afterCommit.push(() => sendSiteMismatchAlert(key));
     }
     return { kind: 'dropped', reason: 'SITE_MISMATCH' };
+  }
+
+  /**
+   * B1-08zzl：发一条 SITE_MISMATCH 的 P1（字段照 B1-08zzc：平台、App、原因、outcome；不含订单号、金额、会员标识），
+   * 紧接着插该键的已发行。插失败只 warn（字段同样不含订单号），不抛：键没有已发行，下一轮补发会再发一次。
+   * S1-2：首发与补发都走这里；P1 没真正交给日志出口（无 logger 或 error 级别被过滤）时不插已发行，留给补发。
+   */
+  async function sendSiteMismatchAlert(key: DropAlertKey): Promise<void> {
+    if (log === undefined || !errorLevelEnabled(log)) return;
+    log.error(
+      {
+        alert: 'P1',
+        platform: key.platform,
+        app_id: key.app_id,
+        reason: 'SITE_MISMATCH',
+        outcome: 'dropped',
+      },
+      'taobao order adzone registered under another site_id',
+    );
+    try {
+      await recordDropAlertSent(deps.db, key, deps.clock.now());
+    } catch (error) {
+      log.warn(
+        {
+          platform: key.platform,
+          app_id: key.app_id,
+          reason: key.reason,
+          outcome: 'alert_sent_record_failed',
+          error_name: error instanceof Error ? error.name : typeof error,
+        },
+        'drop alert sent record failed; the order sync will alert again',
+      );
+    }
   }
 
   /** BR-ATTR-01：开启乱序判定（attr.mtime_ordering）而平台没有返回修改时间。 */
@@ -249,7 +318,7 @@ export function createOrderPipeline(
     order: UnionOrder & { sub_order_id: string },
     ctx: OrderPipelineContext,
     platform: RegisteredPlatform,
-    afterCommit: (() => void)[],
+    afterCommit: (() => Promise<void>)[],
   ): Promise<OrderPipelineResult> {
     const attrAt = order.deposit_paid_at ?? order.paid_at ?? null;
     // ① App 归属（BR-ATTR-02）：判定顺序 PID_NOT_OURS → SITE_MISMATCH → 无付款时间 → 同步起点（D10-3355）。
@@ -649,7 +718,7 @@ export function createOrderPipeline(
         );
       }
       // r2（D10-3406）：只在事务提交成功后才发的告警（SITE_MISMATCH 的 P1）；回调抛错或回滚时不发。
-      const afterCommit: (() => void)[] = [];
+      const afterCommit: (() => Promise<void>)[] = [];
       const committed = await deps.db.transaction().execute(async (trx) => {
         afterCommit.length = 0;
         await lockOrderKey(trx, platform, subOrderId);
@@ -663,9 +732,23 @@ export function createOrderPipeline(
         }
         return result;
       });
-      for (const emit of afterCommit) emit();
+      for (const emit of afterCommit) await emit();
       return committed;
     },
     quarantine: (rows, ctx) => quarantineRows(deps, rows, ctx),
+    async redispatchDropAlerts(scope) {
+      // clock.now() 每次给新的 Date，就地减宽限（app 代码不写 new Date）。
+      const before = deps.clock.now();
+      before.setTime(before.getTime() - DROP_ALERT_GRACE_MS);
+      const keys = await readUnsentDropAlerts(deps.db, {
+        app_id: scope.app_id,
+        platform: scope.platform,
+        reason: 'SITE_MISMATCH',
+        before,
+        limit: DROP_ALERT_REDISPATCH_LIMIT,
+      });
+      for (const key of keys) await sendSiteMismatchAlert(key);
+      return keys.length;
+    },
   };
 }
