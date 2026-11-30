@@ -33,10 +33,17 @@ interface Statement {
   readonly parameters: readonly unknown[];
 }
 
+/** B1-08zzl：已发记录的 INSERT 抛错；补发读未发键时回这些行。 */
+interface AlertDbOptions {
+  readonly failSentInsert?: boolean;
+  readonly unsentRows?: readonly Record<string, unknown>[];
+}
+
 /** dropKeyInserted：丢弃键 INSERT 回 1 行（首次写入）；缺省 0 行（DummyDriver 原样，视为已记过）。 */
 function recordingDb(
   dropKeyInserted = false,
   failCommit = false,
+  alertDb: AlertDbOptions = {},
 ): { db: Kysely<DB>; statements: Statement[] } {
   const statements: Statement[] = [];
   const mark = (sql: string): Promise<void> => {
@@ -47,6 +54,15 @@ function recordingDb(
     override acquireConnection(): Promise<DatabaseConnection> {
       return Promise.resolve({
         executeQuery<R>(compiled: { sql: string }): Promise<QueryResult<R>> {
+          if (
+            alertDb.failSentInsert === true &&
+            compiled.sql.startsWith('insert into "app"."order_drop_alert_sent"')
+          ) {
+            return Promise.reject(new Error('unit: sent record insert failed'));
+          }
+          if (compiled.sql.startsWith('select') && compiled.sql.includes('order_sync_drop_keys')) {
+            return Promise.resolve({ rows: [...(alertDb.unsentRows ?? [])] as R[] });
+          }
           const pending = compiled.sql.startsWith('insert into "app"."order_sync_pending"');
           const dropKey =
             dropKeyInserted && compiled.sql.startsWith('insert into "app"."order_sync_drop_keys"');
@@ -514,8 +530,13 @@ function tbRow(
   return { pid, site_id, pid_scene, status };
 }
 
-function slotSetup(rows: readonly SlotPidRow[], dropKeyInserted = false, failCommit = false) {
-  const { db, statements } = recordingDb(dropKeyInserted, failCommit);
+function slotSetup(
+  rows: readonly SlotPidRow[],
+  dropKeyInserted = false,
+  failCommit = false,
+  alertDb: AlertDbOptions = {},
+) {
+  const { db, statements } = recordingDb(dropKeyInserted, failCommit, alertDb);
   const slotCandidates = vi.fn<NonNullable<OrderPipelineDeps['pids']['slotCandidates']>>(() =>
     Promise.resolve(rows),
   );
@@ -548,7 +569,7 @@ function slotSetup(rows: readonly SlotPidRow[], dropKeyInserted = false, failCom
     [...logger.info.mock.calls, ...logger.warn.mock.calls, ...logger.error.mock.calls].filter(
       ([fields]) => (fields as { alert?: string } | undefined)?.alert === 'P1',
     );
-  return { pipeline, statements, slotCandidates, find, syncStartAt, p1 };
+  return { pipeline, statements, slotCandidates, find, syncStartAt, p1, logger };
 }
 
 function taobaoOrder(patch: Partial<UnionOrder> = {}): UnionOrder {
@@ -723,6 +744,136 @@ it('[AC-B1-08zzc#u12] SITE_MISMATCH：提交失败不发 P1；提交成功后才
   const marks = ok.statements.map((statement) => statement.sql);
   expect(marks.indexOf('P1 alert')).toBeGreaterThan(marks.indexOf('commit'));
   expect(marks.indexOf('commit')).toBeGreaterThan(-1);
+});
+
+// —— B1-08zzl（D10-4036 乙）：SITE_MISMATCH 的 P1 至少一次：首发后插已发记录，订单同步补发缺已发记录的键 ——
+
+const sentInserts = (statements: Statement[]) =>
+  statements.filter((s) => s.sql.startsWith('insert into "app"."order_drop_alert_sent"'));
+const P1_FIELDS = {
+  alert: 'P1',
+  platform: 'taobao',
+  app_id: APP,
+  reason: 'SITE_MISMATCH',
+  outcome: 'dropped',
+};
+
+it('[AC-B1-08zzl#u1] 首发：commit 之后发 P1，紧接着在事务外插该键的已发记录（同键冲突不写）', async () => {
+  const t = slotSetup([tbRow('3001')], true);
+  await expect(t.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX)).resolves.toEqual({
+    kind: 'dropped',
+    reason: 'SITE_MISMATCH',
+  });
+  const marks = t.statements.map((statement) => statement.sql);
+  const commit = marks.indexOf('commit');
+  const alert = marks.indexOf('P1 alert');
+  const inserts = sentInserts(t.statements);
+  expect(inserts).toHaveLength(1);
+  const insert = marks.indexOf(inserts[0]!.sql);
+  expect(commit).toBeGreaterThan(-1);
+  expect(alert).toBeGreaterThan(commit);
+  expect(insert).toBeGreaterThan(alert);
+  expect(inserts[0]!.sql).toContain(
+    'on conflict on constraint "order_drop_alert_sent_key" do nothing',
+  );
+  expect(inserts[0]!.parameters).toEqual([APP, 'taobao', 'unit-child', 'SITE_MISMATCH', at(NOW)]);
+  expect(t.p1().map(([fields]) => fields)).toEqual([P1_FIELDS]);
+});
+
+it('[AC-B1-08zzl#u2] 已发记录插入失败只记 warn（不含订单号），本单照常返回 dropped', async () => {
+  const t = slotSetup([tbRow('3001')], true, false, { failSentInsert: true });
+  await expect(t.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX)).resolves.toEqual({
+    kind: 'dropped',
+    reason: 'SITE_MISMATCH',
+  });
+  expect(t.p1()).toHaveLength(1);
+  expect(t.logger.warn).toHaveBeenCalledExactlyOnceWith(
+    {
+      platform: 'taobao',
+      app_id: APP,
+      reason: 'SITE_MISMATCH',
+      outcome: 'alert_sent_record_failed',
+      error_name: 'Error',
+    },
+    expect.any(String),
+  );
+  expect(JSON.stringify(t.logger.warn.mock.calls)).not.toContain('unit-child');
+});
+
+it('[AC-B1-08zzl#u3] 丢弃键已记过、提交失败或其他丢弃原因：都不写已发记录', async () => {
+  const again = slotSetup([tbRow('3001')], false);
+  await again.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX);
+  expect(sentInserts(again.statements)).toEqual([]);
+
+  const failed = slotSetup([tbRow('3001')], true, true);
+  await expect(failed.pipeline.process(taobaoOrder({ site_id: '3003' }), TB_CTX)).rejects.toThrow(
+    'connection lost',
+  );
+  expect(sentInserts(failed.statements)).toEqual([]);
+
+  const other = slotSetup([], true);
+  await expect(other.pipeline.process(taobaoOrder(), TB_CTX)).resolves.toEqual({
+    kind: 'dropped',
+    reason: 'PID_NOT_OURS',
+  });
+  expect(sentInserts(other.statements)).toEqual([]);
+  expect(other.p1()).toEqual([]);
+});
+
+it('[AC-B1-08zzl#u4] 补发只读本 App、本平台、宽限外、无已发记录的 SITE_MISMATCH 键，不加锁', async () => {
+  const t = slotSetup([]);
+  await expect(t.pipeline.redispatchDropAlerts({ app_id: APP, platform: 'taobao' })).resolves.toBe(
+    0,
+  );
+  expect(t.statements).toHaveLength(1);
+  const read = t.statements[0]!;
+  expect(read.sql).toMatch(/^select .* from "app"\."order_sync_drop_keys" as "k" /);
+  expect(read.sql).toContain(
+    'not exists (select 1 as "one" from "app"."order_drop_alert_sent" as "s" where "s"."app_id" = "k"."app_id" and "s"."platform" = "k"."platform" and "s"."sub_order_id" = "k"."sub_order_id" and "s"."reason" = "k"."reason")',
+  );
+  expect(read.sql).toContain('"k"."created_at" < $4');
+  expect(read.sql).not.toMatch(/for update|for share|skip locked/);
+  // 宽限 5 分钟，只用注入的 Clock（NOW），不读库时钟。
+  expect(read.parameters).toEqual([
+    APP,
+    'taobao',
+    'SITE_MISMATCH',
+    new Date(at(NOW).getTime() - 5 * 60_000),
+    500,
+  ]);
+  expect(read.sql).not.toContain('now()');
+  expect(t.p1()).toEqual([]);
+  expect(t.statements.some((s) => s.sql === 'begin')).toBe(false);
+});
+
+it('[AC-B1-08zzl#u5] 补发：逐键先发一条 P1 再插已发记录；插失败只 warn，其余键照发', async () => {
+  const keys = ['k-1', 'k-2'].map((sub_order_id) => ({
+    app_id: APP,
+    platform: 'taobao',
+    sub_order_id,
+    reason: 'SITE_MISMATCH',
+  }));
+  const t = slotSetup([], false, false, { unsentRows: keys });
+  await expect(t.pipeline.redispatchDropAlerts({ app_id: APP, platform: 'taobao' })).resolves.toBe(
+    2,
+  );
+  const marks = t.statements.map((s) => (s.sql === 'P1 alert' ? 'P1' : s.sql.split(' (')[0]));
+  expect(marks.slice(1)).toEqual([
+    'P1',
+    'insert into "app"."order_drop_alert_sent"',
+    'P1',
+    'insert into "app"."order_drop_alert_sent"',
+  ]);
+  expect(sentInserts(t.statements).map((s) => s.parameters[2])).toEqual(['k-1', 'k-2']);
+  expect(t.p1().map(([fields]) => fields)).toEqual([P1_FIELDS, P1_FIELDS]);
+
+  const failing = slotSetup([], false, false, { unsentRows: keys, failSentInsert: true });
+  await expect(
+    failing.pipeline.redispatchDropAlerts({ app_id: APP, platform: 'taobao' }),
+  ).resolves.toBe(2);
+  expect(failing.p1()).toHaveLength(2);
+  expect(failing.logger.warn).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(failing.logger.warn.mock.calls)).not.toMatch(/k-1|k-2/);
 });
 
 // —— B1-08zzi（D10-3808，BR-CALC-19）：首次入库把命中时的推广位场景写进 orders.attr_pid_scene ——

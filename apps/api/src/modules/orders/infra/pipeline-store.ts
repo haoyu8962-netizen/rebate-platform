@@ -6,6 +6,7 @@ import {
   type Expression,
   type ExpressionBuilder,
   type Insertable,
+  type Kysely,
   type Selectable,
   type SqlBool,
   type Transaction,
@@ -126,6 +127,78 @@ export async function recordDrop(trx: Trx, input: DropInput): Promise<boolean> {
     )
     .execute();
   return true;
+}
+
+/** 丢弃键 (app_id, platform, sub_order_id, reason)：order_sync_drop_keys 与 order_drop_alert_sent 共用。 */
+export interface DropAlertKey {
+  readonly app_id: string;
+  readonly platform: string;
+  readonly sub_order_id: string;
+  readonly reason: string;
+}
+
+/**
+ * B1-08zzl（D10-4036 乙）：记该丢弃键的告警已发（order_drop_alert_sent 只增；同键已有行时什么也不写）。在 P1 发出
+ * 之后调用，不在丢弃键的事务里：漏写只会让补发再发一次（至少一次）。created_at 取注入的 Clock。
+ */
+export async function recordDropAlertSent(
+  db: Kysely<DB>,
+  key: DropAlertKey,
+  at: Date,
+): Promise<void> {
+  await db
+    .withSchema('app')
+    .insertInto('order_drop_alert_sent')
+    .values({
+      app_id: key.app_id,
+      platform: key.platform,
+      sub_order_id: key.sub_order_id,
+      reason: key.reason,
+      created_at: at,
+    })
+    .onConflict((oc) => oc.constraint('order_drop_alert_sent_key').doNothing())
+    .execute();
+}
+
+/**
+ * B1-08zzl：本 App、本平台、该原因、建键早于 before（调用方按注入的 Clock 减宽限算，不读库时钟）且还没有已发行的
+ * 丢弃键，按建键先后至多 limit 条。只读，不取行锁：并发的两轮可能读到同一批键（告警至少一次，D10-3163）。
+ */
+export async function readUnsentDropAlerts(
+  db: Kysely<DB>,
+  scope: {
+    readonly app_id: string;
+    readonly platform: string;
+    readonly reason: string;
+    readonly before: Date;
+    readonly limit: number;
+  },
+): Promise<DropAlertKey[]> {
+  return db
+    .withSchema('app')
+    .selectFrom('order_sync_drop_keys as k')
+    .select(['k.app_id', 'k.platform', 'k.sub_order_id', 'k.reason'])
+    .where('k.app_id', '=', scope.app_id)
+    .where('k.platform', '=', scope.platform)
+    .where('k.reason', '=', scope.reason)
+    .where('k.created_at', '<', scope.before)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('order_drop_alert_sent as s')
+            .select(sql.lit(1).as('one'))
+            .whereRef('s.app_id', '=', 'k.app_id')
+            .whereRef('s.platform', '=', 'k.platform')
+            .whereRef('s.sub_order_id', '=', 'k.sub_order_id')
+            .whereRef('s.reason', '=', 'k.reason'),
+        ),
+      ),
+    )
+    .orderBy('k.created_at')
+    .orderBy('k.id')
+    .limit(scope.limit)
+    .execute();
 }
 
 export type SyncCounter = 'attr_param_invalid' | 'attr_binding_miss' | 'order_sync_no_mtime';

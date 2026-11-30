@@ -76,3 +76,48 @@ it('[AC-B1-08g#u11] 端口未提供 queryableAccount 时行为不变', async () 
   expect(s.listOrders).toHaveBeenCalledTimes(1);
   expect(s.advance).toHaveBeenCalledExactlyOnceWith(win);
 });
+
+// B1-08zzl（D10-4036 乙）：账号核对之后、拉单之前补发 SITE_MISMATCH 的 P1；补发失败不影响本窗。
+function withRedispatch(queryable: SyncAccessPort['queryableAccount'], fail = false) {
+  const s = setup(queryable);
+  const redispatchDropAlerts = vi.fn(() =>
+    fail ? Promise.reject(new Error('unit: redispatch failed')) : Promise.resolve(0),
+  );
+  const deps: OrderSyncHandlerDeps = {
+    ...s.deps,
+    pipeline: { process: vi.fn().mockResolvedValue(undefined), redispatchDropAlerts },
+  };
+  return { ...s, deps, redispatchDropAlerts };
+}
+
+it('[AC-B1-08zzl#u6] 账号一致：先按本 App、本平台补发，再拉单、推进水位', async () => {
+  const s = withRedispatch(vi.fn().mockResolvedValue(B));
+  await handleOrderSyncWindow(job, s.deps);
+  expect(s.redispatchDropAlerts).toHaveBeenCalledExactlyOnceWith({
+    app_id: 'unit',
+    platform: 'pdd',
+  });
+  expect(s.redispatchDropAlerts.mock.invocationCallOrder[0]).toBeLessThan(
+    s.listOrders.mock.invocationCallOrder[0]!,
+  );
+  expect(s.advance).toHaveBeenCalledExactlyOnceWith(win);
+});
+
+it('[AC-B1-08zzl#u7] 账号不符：不补发、不拉取、不推进', async () => {
+  const s = withRedispatch(vi.fn().mockResolvedValue(A));
+  await handleOrderSyncWindow(job, s.deps);
+  expect(s.redispatchDropAlerts).not.toHaveBeenCalled();
+  expect(s.listOrders).not.toHaveBeenCalled();
+  expect(s.advance).not.toHaveBeenCalled();
+});
+
+it('[AC-B1-08zzl#u8] 补发抛错：记 warn，本窗照常拉取并推进水位', async () => {
+  const s = withRedispatch(vi.fn().mockResolvedValue(B), true);
+  await expect(handleOrderSyncWindow(job, s.deps)).resolves.toBeUndefined();
+  expect(s.logger.warn).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ outcome: 'drop_alert_redispatch_failed', error_name: 'Error' }),
+    'order_sync_drop_alert_redispatch_failed',
+  );
+  expect(s.listOrders).toHaveBeenCalledTimes(1);
+  expect(s.advance).toHaveBeenCalledExactlyOnceWith(win);
+});
