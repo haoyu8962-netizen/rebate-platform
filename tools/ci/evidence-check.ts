@@ -211,7 +211,8 @@
 //              tools/ci/longrun-source.json ({"required": true}) in the trusted root (never the
 //              PR's), `longrun` says where its result comes from, by `mode`: "ci" (passed true,
 //              runs, job: the link of the Actions job, head: the commit it checked out), "local"
-//              (passed true, runs, log: a couli-runs/ path; seed / files / tests optional) or
+//              (passed true, runs, log: a file path under couli-runs/, its last segment neither empty
+//              nor "."; seed / files / tests optional) or
 //              "required-check" (check "longrun-props": not run yet when the evidence is written,
 //              the required check of that name on the PR head is the gate, so `passed` is not
 //              asked). `tree` stays required and `note` is optional in all three; any other key
@@ -1447,8 +1448,13 @@ const LONGRUN_JOB =
   /^https:\/\/github\.com\/haoyu8962-netizen\/rebate-platform\/actions\/runs\/[0-9]+\/job\/[0-9]+$/;
 /** Exactly 40 hex digits: SHA above also takes longer ids. */
 const LONGRUN_HEAD = /^[0-9a-f]{40}$/;
-/** A path under couli-runs/, no backslash and no white space (`..` is looked for apart). */
+/**
+ * A path under couli-runs/, no backslash and no white space (`..` and a last segment that names a
+ * directory, LONGRUN_LOG_DIR, are looked for apart).
+ */
 const LONGRUN_LOG = /^couli-runs\/[^\\\s\p{White_Space}]+$/u;
+/** The last segment is empty or exactly `.`: a directory, not a log file. */
+const LONGRUN_LOG_DIR = /\/\.?$/;
 
 /**
  * Whether the trusted root asks for the source of the long run. Absent file: off. Present: on, and
@@ -1516,8 +1522,16 @@ export function longrunSourceProblems(longrun: unknown): string[] {
     return problems;
   }
   const log = longrun['log'];
-  if (typeof log !== 'string' || !LONGRUN_LOG.test(log) || log.includes('..')) {
-    at('log', 'must be a path under couli-runs/ without "..", backslash or white space');
+  if (
+    typeof log !== 'string' ||
+    !LONGRUN_LOG.test(log) ||
+    log.includes('..') ||
+    LONGRUN_LOG_DIR.test(log)
+  ) {
+    at(
+      'log',
+      'must be a file path under couli-runs/ without "..", backslash or white space, its last segment neither empty nor "."',
+    );
   }
   if (Object.hasOwn(longrun, 'seed') && !Number.isInteger(longrun['seed'])) {
     at('seed', 'must be an integer when given');

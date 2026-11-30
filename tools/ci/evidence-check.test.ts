@@ -4405,6 +4405,10 @@ it('[CT-06zzzzzzzu] longrunSourceProblems: the three forms pass, with their opti
     { ...LONGRUN_CI, tree: 't', note: 'n' },
     LONGRUN_LOCAL,
     { ...LONGRUN_LOCAL, tree: 't', note: 'n', seed: 0, files: 2, tests: 3 },
+    // Only a last segment that is empty or exactly `.` is refused, not a dot in a name.
+    { ...LONGRUN_LOCAL, log: 'couli-runs/a/longrun.log' },
+    { ...LONGRUN_LOCAL, log: 'couli-runs/.hidden/x.log' },
+    { ...LONGRUN_LOCAL, log: 'couli-runs/a/.log' },
     LONGRUN_CHECK,
     { ...LONGRUN_CHECK, tree: 't', note: 'n' },
   ]) {
@@ -4424,6 +4428,8 @@ it('[CT-06zzzzzzzu] longrunSourceProblems: one bad or missing field is one probl
     [LONGRUN_LOCAL, 'log', ['couli-runs/../a.log', 'couli-runs/a\\b.log', 'couli-runs/a b.log']],
     [LONGRUN_LOCAL, 'log', ['couli-runs/a.log\n', 'couli-runs/a .log', 'couli-runs/a\u0085']],
     [LONGRUN_LOCAL, 'log', [['couli-runs/a.log']]],
+    // The last segment names a directory, not a log file.
+    [LONGRUN_LOCAL, 'log', ['couli-runs/.', 'couli-runs/a/', 'couli-runs/a/.']],
     [LONGRUN_LOCAL, 'seed', [1.5, '1', null]],
     [LONGRUN_CHECK, 'check', [undefined, 'verify-int', null]],
     [LONGRUN_CI, 'mode', [undefined, null, '', 'CI', 'github-actions', 'constructor', ['ci']]],

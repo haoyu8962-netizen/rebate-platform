@@ -47,8 +47,8 @@
 longrun 的来源（CT-06zzzzzzzu，编排 D10-3924 / D10-3956 / D10-3972；可信副本有 `tools/ci/longrun-source.json` 且 `required` 为 true 时生效，没有该文件时只校 `passed` 与 `tree`，读不懂即拒）：各写法只许下列字段，多一个即拒。
 
 - `ci`：`passed: true`、`runs`（正整数）、`job`（作业链接，`https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/<数字>/job/<数字>`）、`head`（该作业检出的 40 位提交号）、`tree`，可有 `note`；CI 不设种子，不写 `seed`。
-- `local`（含测试机）：`passed: true`、`runs`、`log`（`couli-runs/` 开头的相对路径，不含 `..`、反斜杠、空白）、`tree`，可有 `seed`（整数）、`files`、`tests`、`note`。
-- `required-check`：填证据时还没跑的写这个，`check: "longrun-props"`、`tree`，可有 `note`；不写 `passed`、`runs`、`seed` 等结果。这一种检查器不要求 `passed`，由 PR 头上的必过检查 `longrun-props` 兜底。
+- `local`（含测试机）：`passed: true`、`runs`、`log`（`couli-runs/` 开头的相对路径，不含 `..`、反斜杠、空白，末段不为空、不是 `.`）、`tree`，可有 `seed`（整数）、`files`、`tests`、`note`。
+- `required-check`：填证据时还没跑的写这个，`check: "longrun-props"`、`tree`，可有 `note`；不写 `passed`、`runs`、`seed` 等结果。这一种检查器不要求 `passed`，由 PR 头上的必过检查 `longrun-props` 兜底：`packages`、`apps/api/src`、`test`、`specs`、`pnpm-lock.yaml` 与基线有一处不同就真跑，都相同则以 n/a 成功（CT-06zzzzzzzw）。
 
 已知边界：检查器不联网，不核作业是否真成功、作业跑的树是否就是 `tree`；只拦没写来源与自相矛盾，不拦编造的链接。旧证据不清查（只判 PR 自己带的证据）。
 
