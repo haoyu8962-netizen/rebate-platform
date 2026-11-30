@@ -107,6 +107,10 @@ const CN_MONEY_UNIT = '(?:元|块|塊|圓|圆)';
  * ¥⏎⏎29包邮、只要2⏎9⏎.⏎9元 are hits). */
 const SP = String.raw`[ \t\u3000]*`;
 const NUMBER_GAP = String.raw`[ \t\u3000]*(?:(?:\r\n|\r|\n)[ \t\u3000]*)?`;
+/** B3-06h (D10-3983 ①): thousands commas inside the number of 满…减 (a half-width comma with exactly
+ * three digits after it): 满1,000减100、满 1,000 减 100、满1,000减免运费 are hits; 满1,00减、满1,0000减
+ * are not read that way. */
+const THOUSANDS = String.raw`(?:,\d{3}(?!\d))*`;
 
 /** 补条「不带单位的价格」: the price words a bare number may follow (across horizontal space and
  * one colon): 券后 29.9、原价：199 are hits; 第 2 个、256G、价格实惠 are not. */
@@ -121,7 +125,7 @@ const AMOUNT_PATTERNS: readonly RegExp[] = [
   new RegExp(`\\d+(?:\\.\\d+)?${NUMBER_GAP}(?:折|%|％)`, 'u'), // \d+(\.\d+)?\s*(折|%|％)
   new RegExp(`${CN_NUMERAL}+${NUMBER_GAP}${CN_MONEY_UNIT}`, 'u'), // 中文数字 + (元|块) + 塊 圓 圆
   new RegExp(`(?:返|省|减|券|立减|到手)${SP}\\d`, 'u'), // (返|省|减|券|立减|到手)\s*\d
-  new RegExp(`满${SP}\\d+${NUMBER_GAP}减`, 'u'), // 满\s*\d+\s*减
+  new RegExp(`满${SP}\\d+${THOUSANDS}${NUMBER_GAP}减`, 'u'), // 满\s*\d+\s*减 + 千分位
   new RegExp(`${PRICE_WORDS}${SP}(?:[:：]${SP})?\\d`, 'u'), // 补条: 价格词 + 数字
 ];
 
@@ -172,6 +176,22 @@ const LEFT_NUMBER = new RegExp(`^(?:\\p{Nd}|${CN_NUMERAL})$`, 'u');
 const RANGE_CONNECTOR = /^[-~～到至－]$/u;
 const HORIZONTAL = /^[ \t\u3000]$/u;
 
+/** B3-06h (D10-3983 ②, D10-3996): a line read so far that ends in a digit (半角或全角) and a half-width
+ * comma is read together with the next line when the text right after the break block is exactly
+ * three digits (either width) followed by no digit (or the end): 只要1,⏎299元、满1,⏎000减免运费 are
+ * hits; 只要1,⏎29元 and 只要1,⏎2999元 are not joined (their 29元 / 2999元 alone are the hits), and
+ * a fullwidth ， never joins. */
+const ANY_DIGIT = /^[0-9０-９]$/u;
+
+function endsInThousandsComma(read: string): boolean {
+  return read.endsWith(',') && ANY_DIGIT.test(read.charAt(read.length - 2));
+}
+
+function thousandsGroupAt(text: string, at: number): boolean {
+  for (let k = at; k < at + 3; k += 1) if (!ANY_DIGIT.test(text.charAt(k))) return false;
+  return !ANY_DIGIT.test(text.charAt(at + 3));
+}
+
 function endsInLineTail(read: string): boolean {
   const last = read.slice(-1);
   if (LINE_TAIL.test(last)) return true;
@@ -182,7 +202,8 @@ function endsInLineTail(read: string): boolean {
 }
 
 /** `text` with every break block after a line tail removed (horizontal space and line breaks, at
- * least one break), or null when there is none. */
+ * least one break), and every break block after a thousands comma that exactly three digits follow,
+ * or null when there is none. */
 function joinLines(text: string): string | null {
   if (!/[\n\r]/u.test(text)) return null;
   let out = '';
@@ -202,20 +223,42 @@ function joinLines(text: string): string | null {
       if (c === '\n' || c === '\r') block = true;
       else if (!HORIZONTAL.test(c)) break;
     }
-    if (block && endsInLineTail(out)) joined = true;
+    const thousands = block && endsInThousandsComma(out) && thousandsGroupAt(text, j);
+    if (block && (endsInLineTail(out) || thousands)) joined = true;
     else out += text.slice(i, j);
     i = j;
   }
   return joined ? out : null;
 }
 
-/** Amount patterns on the text as emitted, its NFKC form, and the joined reading of both. */
-function hasAmount(text: string): boolean {
-  if (matchesAny(AMOUNT_PATTERNS, text)) return true;
+/** B3-06h 判据 9: stands in, in the folded reading, for a comma that NFKC made of something other
+ * than a half-width comma in the text as emitted (，、﹐、🄂 …), so only a half-width comma there is
+ * read as a thousands comma (THOUSANDS, endsInThousandsComma), as in the outbound filter. A private
+ * use code point: NFKC keeps it, and no amount pattern reads it. */
+const FOLDED_COMMA = '\ue000';
+
+/** `text` in NFKC form, with every comma that is not a half-width comma in `text` read as
+ * FOLDED_COMMA; everything else NFKC does stays as it is (全角数字、全角字母、U+00A0 …). */
+function foldForAmount(text: string): string {
   const folded = text.normalize('NFKC');
-  return [joinLines(text), joinLines(folded)].some(
-    (joined) => joined !== null && AMOUNT_PATTERNS.some((pattern) => pattern.test(joined)),
-  );
+  // NFKC keeps every half-width comma and makes none disappear, so the same count means none is new.
+  if (folded.split(',').length === text.split(',').length) return folded;
+  let marked = '';
+  for (const ch of text) {
+    const form = ch === ',' ? ch : ch.normalize('NFKC');
+    marked += form !== ch && form.includes(',') ? form.replaceAll(',', FOLDED_COMMA) : ch;
+  }
+  return marked.normalize('NFKC');
+}
+
+/** Amount patterns on the text as emitted, its NFKC form (foldForAmount), and the joined reading
+ * of both. */
+function hasAmount(text: string): boolean {
+  const matches = (form: string | null): boolean =>
+    form !== null && AMOUNT_PATTERNS.some((pattern) => pattern.test(form));
+  if (matches(text)) return true;
+  const folded = foldForAmount(text);
+  return matches(folded) || matches(joinLines(text)) || matches(joinLines(folded));
 }
 
 /** A bare passcode after the first 复制 / 口令, in the text as emitted or its NFKC form. Searched
