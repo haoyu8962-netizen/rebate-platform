@@ -42,19 +42,6 @@ modify_existing:
     br: [BR-AI-06]
     ruling: D10-4043
     note: '编排 D10-4043 / D10-4052（与 D10-4032 同一行为，负责人批准扩大，第 2 / 3 例的值按原型核定后改正）：只改 cases 的第 2、3 例的 text 期望：第 2 例由 sixtyChars 改为 sixtyChars.slice(0, -2) + 最低档也适合通勤。（第 60 字处的词头「全网」扣住、跨删掉的链接补成「全网最低」后丢弃；词头没下发，后一句接在已下发全文后不再命中，照常下发、算第 2 句）；第 3 例由 padding + 全网最 改为 padding + 低价好物可以看看。（同理）。第 1 例照 D10-4051 甲不改（被链接隔开的词头照今天漏，FU-AGENT-GUARD-LINK-SPLIT-PREFIX）。其余例、outputTruncated 与回调断言一字不动，标题不改。'
-red_exempt:
-  - file: test/spec/agent/output-guard-banned-cut/plain-tail.test.ts
-    test: '[AC-B3-06i#6] 末尾没有禁用词词头时第 60 个码点照常下发'
-    reason: 钉的是基点已有的行为（末尾不是词头的照旧在第 60 字下发），新口径不能把它弄坏；基点不扣尾巴，本来就绿（D10-4034 ②）
-  - file: test/spec/agent/output-guard-banned-cut/linear-time.test.ts
-    test: '[AC-B3-06i#8] 逐字符处理长词头串的耗时与等长普通正文同量级'
-    reason: 耗时相对门槛：基点不扣尾巴、本来线性，本来就绿；钉的是新扣留不得把它变成非线性（D10-4034 ②）
-  - file: test/spec/agent/output-guard-banned-cut/no-port.test.ts
-    test: '[AC-B3-06i#9] 没有禁用词端口时强制切点照常下发词头并保留原文'
-    reason: 钉的是「没注入禁用词端口时行为与今天相同」，基点本来就是这样，本来就绿（D10-4034 ②）
-  - file: test/spec/agent/output-guard-banned-cut/whole-hit.test.ts
-    test: '[AC-B3-06i#10] 整段已有禁用词时照旧整段丢弃'
-    reason: 钉的是 D10-4052 判据「整段已命中照现行整段丢、不扣尾巴」，基点本来就整段丢，本来就绿；防实现把已完整的词拆开（原型第 1 轮踩过）
 impl: claude
 tester: codex
 accept:
