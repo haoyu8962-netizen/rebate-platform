@@ -129,7 +129,7 @@ export async function recordDrop(trx: Trx, input: DropInput): Promise<boolean> {
   return true;
 }
 
-/** 丢弃键 (app_id, platform, sub_order_id, reason)：order_sync_drop_keys 与 order_drop_alert_sent 共用。 */
+/** 丢弃键 (app_id, platform, sub_order_id, reason)：order_sync_drop_keys 与 sync_drop_alert_sent 共用。 */
 export interface DropAlertKey {
   readonly app_id: string;
   readonly platform: string;
@@ -138,7 +138,7 @@ export interface DropAlertKey {
 }
 
 /**
- * B1-08zzl（D10-4036 乙）：记该丢弃键的告警已发（order_drop_alert_sent 只增；同键已有行时什么也不写）。在 P1 发出
+ * B1-08zzl（D10-4036 乙）：记该丢弃键的告警已发（sync_drop_alert_sent 只增；同键已有行时什么也不写）。在 P1 发出
  * 之后调用，不在丢弃键的事务里：漏写只会让补发再发一次（至少一次）。created_at 取注入的 Clock。
  */
 export async function recordDropAlertSent(
@@ -148,7 +148,7 @@ export async function recordDropAlertSent(
 ): Promise<void> {
   await db
     .withSchema('app')
-    .insertInto('order_drop_alert_sent')
+    .insertInto('sync_drop_alert_sent')
     .values({
       app_id: key.app_id,
       platform: key.platform,
@@ -156,7 +156,7 @@ export async function recordDropAlertSent(
       reason: key.reason,
       created_at: at,
     })
-    .onConflict((oc) => oc.constraint('order_drop_alert_sent_key').doNothing())
+    .onConflict((oc) => oc.constraint('sync_drop_alert_sent_key').doNothing())
     .execute();
 }
 
@@ -186,7 +186,7 @@ export async function readUnsentDropAlerts(
       eb.not(
         eb.exists(
           eb
-            .selectFrom('order_drop_alert_sent as s')
+            .selectFrom('sync_drop_alert_sent as s')
             .select(sql.lit(1).as('one'))
             .whereRef('s.app_id', '=', 'k.app_id')
             .whereRef('s.platform', '=', 'k.platform')

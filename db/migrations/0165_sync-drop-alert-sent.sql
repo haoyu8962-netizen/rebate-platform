@@ -8,9 +8,9 @@
 -- alert for SITE_MISMATCH keys older than a grace period that have no row here (at least once: two
 -- concurrent rounds may send one key twice, only one row is kept).
 --
--- app.order_drop_alert_sent: one row per drop key whose alert was sent.
+-- app.sync_drop_alert_sent: one row per drop key whose alert was sent.
 --   - (app_id, platform, sub_order_id, reason) is the drop key of app.order_sync_drop_keys;
---     order_drop_alert_sent_key makes it unique, writers insert with ON CONFLICT DO NOTHING.
+--     sync_drop_alert_sent_key makes it unique, writers insert with ON CONFLICT DO NOTHING.
 --   - No foreign key to order_sync_drop_keys: that table's unique key is not referenced by anything
 --     today and its constraints are not touched here; the writer inserts only keys it read from it.
 --   - created_at: the application writes the injected Clock; the default only covers this
@@ -24,7 +24,7 @@
 -- same process (or lost it long ago); it gets a sent row with the key's own created_at, so the new
 -- re-send never alerts the backlog. Other reasons get no row (only SITE_MISMATCH alerts). The
 -- statement only reads app.order_sync_drop_keys (no lock beyond ACCESS SHARE, no row written there)
--- and is safe to run again: ON CONFLICT ON CONSTRAINT order_drop_alert_sent_key DO NOTHING skips
+-- and is safe to run again: ON CONFLICT ON CONSTRAINT sync_drop_alert_sent_key DO NOTHING skips
 -- keys that already have a row.
 -- Deploy window: keys the old application inserts after this migration commits and before the new
 -- application runs get no sent row; the new order-sync round alerts them once more (a duplicate P1,
@@ -40,27 +40,27 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
-CREATE TABLE app.order_drop_alert_sent (
+CREATE TABLE app.sync_drop_alert_sent (
   id           bigint GENERATED ALWAYS AS IDENTITY,
   app_id       text NOT NULL,
   platform     text NOT NULL,
   sub_order_id text NOT NULL,
   reason       text NOT NULL,
   created_at   timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT order_drop_alert_sent_pkey PRIMARY KEY (id),
-  CONSTRAINT order_drop_alert_sent_key UNIQUE (app_id, platform, sub_order_id, reason),
-  CONSTRAINT order_drop_alert_sent_reason_check CHECK (reason <> '')
+  CONSTRAINT sync_drop_alert_sent_pkey PRIMARY KEY (id),
+  CONSTRAINT sync_drop_alert_sent_key UNIQUE (app_id, platform, sub_order_id, reason),
+  CONSTRAINT sync_drop_alert_sent_reason_check CHECK (reason <> '')
 );
 
-CREATE TRIGGER order_drop_alert_sent_append_only
-  BEFORE UPDATE OR DELETE ON app.order_drop_alert_sent
+CREATE TRIGGER sync_drop_alert_sent_append_only
+  BEFORE UPDATE OR DELETE ON app.sync_drop_alert_sent
   FOR EACH ROW EXECUTE FUNCTION app.reject_update_delete();
 
-GRANT SELECT, INSERT ON app.order_drop_alert_sent TO couli_app;
-GRANT SELECT ON app.order_drop_alert_sent TO couli_readonly;
+GRANT SELECT, INSERT ON app.sync_drop_alert_sent TO couli_app;
+GRANT SELECT ON app.sync_drop_alert_sent TO couli_readonly;
 
-INSERT INTO app.order_drop_alert_sent (app_id, platform, sub_order_id, reason, created_at)
+INSERT INTO app.sync_drop_alert_sent (app_id, platform, sub_order_id, reason, created_at)
 SELECT k.app_id, k.platform, k.sub_order_id, k.reason, k.created_at
   FROM app.order_sync_drop_keys AS k
  WHERE k.reason = 'SITE_MISMATCH'
-ON CONFLICT ON CONSTRAINT order_drop_alert_sent_key DO NOTHING;
+ON CONFLICT ON CONSTRAINT sync_drop_alert_sent_key DO NOTHING;

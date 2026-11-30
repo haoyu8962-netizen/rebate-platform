@@ -56,7 +56,7 @@ function recordingDb(
         executeQuery<R>(compiled: { sql: string }): Promise<QueryResult<R>> {
           if (
             alertDb.failSentInsert === true &&
-            compiled.sql.startsWith('insert into "app"."order_drop_alert_sent"')
+            compiled.sql.startsWith('insert into "app"."sync_drop_alert_sent"')
           ) {
             return Promise.reject(new Error('unit: sent record insert failed'));
           }
@@ -749,7 +749,7 @@ it('[AC-B1-08zzc#u12] SITE_MISMATCH：提交失败不发 P1；提交成功后才
 // —— B1-08zzl（D10-4036 乙）：SITE_MISMATCH 的 P1 至少一次：首发后插已发记录，订单同步补发缺已发记录的键 ——
 
 const sentInserts = (statements: Statement[]) =>
-  statements.filter((s) => s.sql.startsWith('insert into "app"."order_drop_alert_sent"'));
+  statements.filter((s) => s.sql.startsWith('insert into "app"."sync_drop_alert_sent"'));
 const P1_FIELDS = {
   alert: 'P1',
   platform: 'taobao',
@@ -774,7 +774,7 @@ it('[AC-B1-08zzl#u1] 首发：commit 之后发 P1，紧接着在事务外插该�
   expect(alert).toBeGreaterThan(commit);
   expect(insert).toBeGreaterThan(alert);
   expect(inserts[0]!.sql).toContain(
-    'on conflict on constraint "order_drop_alert_sent_key" do nothing',
+    'on conflict on constraint "sync_drop_alert_sent_key" do nothing',
   );
   expect(inserts[0]!.parameters).toEqual([APP, 'taobao', 'unit-child', 'SITE_MISMATCH', at(NOW)]);
   expect(t.p1().map(([fields]) => fields)).toEqual([P1_FIELDS]);
@@ -829,7 +829,7 @@ it('[AC-B1-08zzl#u4] 补发只读本 App、本平台、宽限外、无已发记�
   const read = t.statements[0]!;
   expect(read.sql).toMatch(/^select .* from "app"\."order_sync_drop_keys" as "k" /);
   expect(read.sql).toContain(
-    'not exists (select 1 as "one" from "app"."order_drop_alert_sent" as "s" where "s"."app_id" = "k"."app_id" and "s"."platform" = "k"."platform" and "s"."sub_order_id" = "k"."sub_order_id" and "s"."reason" = "k"."reason")',
+    'not exists (select 1 as "one" from "app"."sync_drop_alert_sent" as "s" where "s"."app_id" = "k"."app_id" and "s"."platform" = "k"."platform" and "s"."sub_order_id" = "k"."sub_order_id" and "s"."reason" = "k"."reason")',
   );
   expect(read.sql).toContain('"k"."created_at" < $4');
   expect(read.sql).not.toMatch(/for update|for share|skip locked/);
@@ -860,9 +860,9 @@ it('[AC-B1-08zzl#u5] 补发：逐键先发一条 P1 再插已发记录；插失�
   const marks = t.statements.map((s) => (s.sql === 'P1 alert' ? 'P1' : s.sql.split(' (')[0]));
   expect(marks.slice(1)).toEqual([
     'P1',
-    'insert into "app"."order_drop_alert_sent"',
+    'insert into "app"."sync_drop_alert_sent"',
     'P1',
-    'insert into "app"."order_drop_alert_sent"',
+    'insert into "app"."sync_drop_alert_sent"',
   ]);
   expect(sentInserts(t.statements).map((s) => s.parameters[2])).toEqual(['k-1', 'k-2']);
   expect(t.p1().map(([fields]) => fields)).toEqual([P1_FIELDS, P1_FIELDS]);

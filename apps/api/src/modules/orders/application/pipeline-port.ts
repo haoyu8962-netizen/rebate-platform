@@ -34,7 +34,7 @@
 //   r2（D10-3406）：淘宝命中后 orders.pid 写命中那一行 union_pids.pid 的原值（mm_ 或纯数字，BR-CALC-19 /
 //   BR-ATTR-15：后续 pid_scene 按它等值查得到）；京东、拼多多仍写订单推广位（与命中行 pid 相同）。SITE_MISMATCH
 //   的 P1 只在丢弃键首次插入、且本事务提交成功之后发：回调里记下待发，execute resolve 后再发，回滚 / 抛错不发。
-// - B1-08zzl（D10-4036 乙，至少一次）：丢弃键表本身就是待发来源，order_drop_alert_sent 记已发（只增）。首发：提交后
+// - B1-08zzl（D10-4036 乙，至少一次）：丢弃键表本身就是待发来源，sync_drop_alert_sent 记已发（只增）。首发：提交后
 //   发 P1，再插已发行（ON CONFLICT DO NOTHING），插失败只 warn、本单照常返回。补发：redispatchDropAlerts 由订单同步
 //   每轮调用，取本 App 本平台、建键早于 Clock.now() 减宽限、没有已发行的 SITE_MISMATCH 键，逐条发 P1 再插已发行；
 //   不取行锁，并发两轮可能同键各发一次（D10-3163）。丢弃判定、丢弃键与丢弃计数不变。
