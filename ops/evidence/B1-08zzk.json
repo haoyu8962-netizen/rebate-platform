@@ -1,0 +1,177 @@
+{
+  "risk_note": "RV2 (orders). FU-SNAPSHOT-SCAN-PERSISTED-SCENE (D10-3979 / D10-3985): the snapshot-retry scan hard-coded pidScene 'unknown', so a Taobao order whose first snapshot went pending was skipped (pid_scene_unknown) until the 24-hour hand-off. Change 1 (implementation 1): infra/snapshot-retry-input.ts takes orders.attr_pid_scene (the scene at hit time, D10-3808 / B1-08zzi), an empty column still 'unknown' with no live lookup (D10-3985 ①); the candidate ordering (store SCAN_SKIP_CERTAIN) and domain isScanSkipCertain treat only a Taobao order with an empty column as a certain skip. Change 2 (implementation 2, the S0 of the Codex money review r1): a JD / PDD slot registered as taolijin (a misconfiguration; registration side left to FU-PID-TLJ-SCENE-TAOBAO-ONLY) gave the user 0 on the sync paths (main) and, after change 1, on the scan; both shared judgments (domain/commission-snapshot.ts planCommissionSnapshot, domain/snapshot-retry.ts planSnapshotRetry, which R12 restore also calls) now take none only when the platform rules declare taolijinPidScene (Taobao) (BR-CALC-19, D10-3997). Frozen tests: six block entries (ledger patch 2, #1113), [AC-B1-08za#16]'s expectation change approved by the owner (D10-4048, approvals 257), see modify_existing. Test machine on the head before the rebase (b2268840568e): test/spec/orders, test/spec/commission, test/spec/settlement and the orders module 823 files / 6455 tests green (tests/3); verify:fast by parts green (verify-sharded: base spec-1 spec-2 spec-3, tree 5e217fc7645b). No migration.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "review_type": "money",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh. Round 1 (full, head 21a2a6d29bbd = implementation 1): fail, S0 1 — snapshot-retry-input.ts :59, a JD slot registered as taolijin gave rebate_mode none / user 0 on the scan (and on the sync paths of main); orchestrator D10-3997 / D10-4001 / D10-4048, fixed by implementation 2. Round 2 (incremental, head b2268840568e): pass, 0 findings, nothing moved, no out-of-scope item; the S0 confirmed closed on import, update, retry, claim, admin reassign and R12 restore; checklist rounding / clock / app_id ok, sign / idempotency / concurrency / partial_refund n/a."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), two rounds; reviews by an independent Claude via tools/agent/claude-run.sh --engine claude-independent. r1 (full, 28666a71259f): pass, 0 findings (one out-of-scope S2: the ordering test uses a share column only). r2 (incremental, 95f820b68b84 — the three frozen blocks of ledger patch 2 and [AC-B1-08zzk#5]): pass, 0 findings. Red: red/1 PASS (4 tests red on behaviour assertions), red/2 PASS (5 tests; the modify_existing blocks left out of the expected list as red-check does). For round 2 the implementation was set aside (backup/B1-08zzk-impl1) and reapplied unchanged afterwards (c2261e0f8)."
+  },
+  "longrun": {
+    "runs": 1000000,
+    "seed": 20261001,
+    "passed": true,
+    "mode": "ci",
+    "note": "no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check runs on the PR head",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/orders/service-fee-column/starvation.int.test.ts",
+      "test": "[AC-B1-08v#15] 100 张必然跳过的 platform_paid_at_missing 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过",
+      "reason": "rule_change",
+      "before": "it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(\n  '[AC-B1-08v#15] 100 张必然跳过的 %s 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过',\n  async (skip) => {\n    await requireFeeColumn(db);\n    // 对照：服务费列为空的拼多多单不跳过，到期扫描照常调端口，N 是 est。\n    const unskipped = await setup(db);\n    await setFee(db, unskipped.ctx.app_id, null);\n    unskipped.clock.advanceMs(HOUR);\n    await unskipped.scan();\n    expect(unskipped.port.create).toHaveBeenCalledTimes(1);\n    expect(unskipped.port.create.mock.calls[0]?.[1]).toMatchObject({\n      platform: 'pdd',\n      nBaseFen: 789n,\n    });\n\n    const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);\n    if (skip === 'platform_paid_at_missing') {\n      // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。\n      await db\n        .updateTable('orders')\n        .set({ paid_at: null })\n        .where('app_id', '=', f.ctx.app_id)\n        .where('platform', '=', 'pdd')\n        .execute();\n    }\n    const ordersBefore = (await f.read()).orders;\n    await f.scan();\n    expect(f.port.create).toHaveBeenCalledTimes(1);\n    expect(f.port.create.mock.calls[0]?.[1]).toMatchObject({\n      orderId: jdRow.order_id,\n      platform: 'jd',\n    });\n    expect((await f.pending()).find((p) => p.order_id === jdRow.order_id)?.status).toBe('resolved');\n    expect((await f.pending()).filter((p) => p.platform !== 'jd')).toEqual(\n      before.filter((p) => p.platform !== 'jd'),\n    );\n    expect((await f.read()).orders).toEqual(ordersBefore);\n    expect(await splits(db, f.ctx.app_id)).toEqual([\n      expect.objectContaining({ order_id: jdRow.order_id }),\n    ]);\n  },\n);\n// .each row 1 of 3: 'platform_paid_at_missing'",
+      "after": "it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(\n  '[AC-B1-08v#15] 100 张必然跳过的 %s 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过',\n  async (skip) => {\n    await requireFeeColumn(db);\n    // 对照：服务费列为空的拼多多单不跳过，到期扫描照常调端口，N 是 est。\n    const unskipped = await setup(db);\n    await setFee(db, unskipped.ctx.app_id, null);\n    unskipped.clock.advanceMs(HOUR);\n    await unskipped.scan();\n    expect(unskipped.port.create).toHaveBeenCalledTimes(1);\n    expect(unskipped.port.create.mock.calls[0]?.[1]).toMatchObject({\n      platform: 'pdd',\n      nBaseFen: 789n,\n    });\n\n    const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);\n    await db\n      .updateTable('orders')\n      .set({ attr_pid_scene: null })\n      .where('app_id', '=', f.ctx.app_id)\n      .execute();\n    if (skip === 'platform_paid_at_missing') {\n      // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。\n      await db\n        .updateTable('orders')\n        .set({ paid_at: null })\n        .where('app_id', '=', f.ctx.app_id)\n        .where('platform', '=', 'pdd')\n        .execute();\n    }\n    const ordersBefore = (await f.read()).orders;\n    await f.scan();\n    expect(f.port.create).toHaveBeenCalledTimes(1);\n    expect(f.port.create.mock.calls[0]?.[1]).toMatchObject({\n      orderId: jdRow.order_id,\n      platform: 'jd',\n    });\n    expect((await f.pending()).find((p) => p.order_id === jdRow.order_id)?.status).toBe('resolved');\n    expect((await f.pending()).filter((p) => p.platform !== 'jd')).toEqual(\n      before.filter((p) => p.platform !== 'jd'),\n    );\n    expect((await f.read()).orders).toEqual(ordersBefore);\n    expect(await splits(db, f.ctx.app_id)).toEqual([\n      expect.objectContaining({ order_id: jdRow.order_id }),\n    ]);\n  },\n);\n// .each row 1 of 3: 'platform_paid_at_missing'",
+      "br": ["BR-CALC-19"],
+      "mutation": [
+        {
+          "mutant": "Not an old-rule replay: under the old rule (main, before this task) this rewritten block is green as well — every taobao order of the cohort was a certain skip there, and the inserted statement only empties attr_pid_scene (red-check's ATTENTION case, as [AC-B1-08k#26] of B1-08zzi, D10-3857). Real mutant of the task's implementation instead: apps/api/src/modules/orders/infra/snapshot-retry-store.ts SCAN_SKIP_CERTAIN, the paid_at-missing term (paid_at_source 'platform' and paid_at null) replaced by false (MB). Run on the test machine on a detached scratch worktree of the task head b2268840568e, never committed (couli-runs/FUNDS-quote/work/b108zzk-mutants.sh, diff couli-runs/B1-08zzk/mut/MB.diff), --tests test/spec/orders/{service-fee-column,commission-snapshot,platform-rules,snapshot-scan-scene}: this cell ([AC-B1-08v#15] platform_paid_at_missing) fails — the skipped orders are no longer sorted last and starve the JD order; no other test fails (couli-runs/B1-08zzk/tests/5); unmutated the same directories are green (tests/3, the task's verification run on the same head).",
+          "result": "killed"
+        }
+      ],
+      "note": "Rule change (BR-CALC-19 with D10-3808 / D10-3985 ②): a Taobao order with a persisted attr_pid_scene is no longer a certain skip of the snapshot-retry scan; this it.each block keeps pinning stored orders, so one statement after cohort(...) empties the App's attr_pid_scene. Assertions, expectations and the title are main's. One it.each block, three expanded names, the same insertion."
+    },
+    {
+      "file": "test/spec/orders/service-fee-column/starvation.int.test.ts",
+      "test": "[AC-B1-08v#15] 100 张必然跳过的 platform_modified 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过",
+      "reason": "rule_change",
+      "before": "it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(\n  '[AC-B1-08v#15] 100 张必然跳过的 %s 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过',\n  async (skip) => {\n    await requireFeeColumn(db);\n    // 对照：服务费列为空的拼多多单不跳过，到期扫描照常调端口，N 是 est。\n    const unskipped = await setup(db);\n    await setFee(db, unskipped.ctx.app_id, null);\n    unskipped.clock.advanceMs(HOUR);\n    await unskipped.scan();\n    expect(unskipped.port.create).toHaveBeenCalledTimes(1);\n    expect(unskipped.port.create.mock.calls[0]?.[1]).toMatchObject({\n      platform: 'pdd',\n      nBaseFen: 789n,\n    });\n\n    const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);\n    if (skip === 'platform_paid_at_missing') {\n      // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。\n      await db\n        .updateTable('orders')\n        .set({ paid_at: null })\n        .where('app_id', '=', f.ctx.app_id)\n        .where('platform', '=', 'pdd')\n        .execute();\n    }\n    const ordersBefore = (await f.read()).orders;\n    await f.scan();\n    expect(f.port.create).toHaveBeenCalledTimes(1);\n    expect(f.port.create.mock.calls[0]?.[1]).toMatchObject({\n      orderId: jdRow.order_id,\n      platform: 'jd',\n    });\n    expect((await f.pending()).find((p) => p.order_id === jdRow.order_id)?.status).toBe('resolved');\n    expect((await f.pending()).filter((p) => p.platform !== 'jd')).toEqual(\n      before.filter((p) => p.platform !== 'jd'),\n    );\n    expect((await f.read()).orders).toEqual(ordersBefore);\n    expect(await splits(db, f.ctx.app_id)).toEqual([\n      expect.objectContaining({ order_id: jdRow.order_id }),\n    ]);\n  },\n);\n// .each row 2 of 3: 'platform_modified'",
+      "after": "it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(\n  '[AC-B1-08v#15] 100 张必然跳过的 %s 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过',\n  async (skip) => {\n    await requireFeeColumn(db);\n    // 对照：服务费列为空的拼多多单不跳过，到期扫描照常调端口，N 是 est。\n    const unskipped = await setup(db);\n    await setFee(db, unskipped.ctx.app_id, null);\n    unskipped.clock.advanceMs(HOUR);\n    await unskipped.scan();\n    expect(unskipped.port.create).toHaveBeenCalledTimes(1);\n    expect(unskipped.port.create.mock.calls[0]?.[1]).toMatchObject({\n      platform: 'pdd',\n      nBaseFen: 789n,\n    });\n\n    const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);\n    await db\n      .updateTable('orders')\n      .set({ attr_pid_scene: null })\n      .where('app_id', '=', f.ctx.app_id)\n      .execute();\n    if (skip === 'platform_paid_at_missing') {\n      // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。\n      await db\n        .updateTable('orders')\n        .set({ paid_at: null })\n        .where('app_id', '=', f.ctx.app_id)\n        .where('platform', '=', 'pdd')\n        .execute();\n    }\n    const ordersBefore = (await f.read()).orders;\n    await f.scan();\n    expect(f.port.create).toHaveBeenCalledTimes(1);\n    expect(f.port.create.mock.calls[0]?.[1]).toMatchObject({\n      orderId: jdRow.order_id,\n      platform: 'jd',\n    });\n    expect((await f.pending()).find((p) => p.order_id === jdRow.order_id)?.status).toBe('resolved');\n    expect((await f.pending()).filter((p) => p.platform !== 'jd')).toEqual(\n      before.filter((p) => p.platform !== 'jd'),\n    );\n    expect((await f.read()).orders).toEqual(ordersBefore);\n    expect(await splits(db, f.ctx.app_id)).toEqual([\n      expect.objectContaining({ order_id: jdRow.order_id }),\n    ]);\n  },\n);\n// .each row 2 of 3: 'platform_modified'",
+      "br": ["BR-CALC-19"],
+      "mutation": [
+        {
+          "mutant": "Not an old-rule replay: under the old rule (main, before this task) this rewritten block is green as well — every taobao order of the cohort was a certain skip there, and the inserted statement only empties attr_pid_scene (red-check's ATTENTION case, as [AC-B1-08k#26] of B1-08zzi, D10-3857). Real mutant of the task's implementation instead: apps/api/src/modules/orders/infra/snapshot-retry-store.ts SCAN_SKIP_CERTAIN, the unknown-paid_at_source term (paid_at_source not in platform / observed) replaced by false (MC). Run on the test machine on a detached scratch worktree of the task head b2268840568e, never committed (couli-runs/FUNDS-quote/work/b108zzk-mutants.sh, diff couli-runs/B1-08zzk/mut/MC.diff), --tests test/spec/orders/{service-fee-column,commission-snapshot,platform-rules,snapshot-scan-scene}: this cell ([AC-B1-08v#15] platform_modified) fails; no other test fails (couli-runs/B1-08zzk/tests/6); unmutated the same directories are green (tests/3, the task's verification run on the same head).",
+          "result": "killed"
+        }
+      ],
+      "note": "Same block as the previous record (it.each, platform_modified cell): the inserted statement only empties attr_pid_scene; assertions unchanged."
+    },
+    {
+      "file": "test/spec/orders/service-fee-column/starvation.int.test.ts",
+      "test": "[AC-B1-08v#15] 100 张必然跳过的 taobao 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过",
+      "reason": "rule_change",
+      "before": "it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(\n  '[AC-B1-08v#15] 100 张必然跳过的 %s 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过',\n  async (skip) => {\n    await requireFeeColumn(db);\n    // 对照：服务费列为空的拼多多单不跳过，到期扫描照常调端口，N 是 est。\n    const unskipped = await setup(db);\n    await setFee(db, unskipped.ctx.app_id, null);\n    unskipped.clock.advanceMs(HOUR);\n    await unskipped.scan();\n    expect(unskipped.port.create).toHaveBeenCalledTimes(1);\n    expect(unskipped.port.create.mock.calls[0]?.[1]).toMatchObject({\n      platform: 'pdd',\n      nBaseFen: 789n,\n    });\n\n    const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);\n    if (skip === 'platform_paid_at_missing') {\n      // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。\n      await db\n        .updateTable('orders')\n        .set({ paid_at: null })\n        .where('app_id', '=', f.ctx.app_id)\n        .where('platform', '=', 'pdd')\n        .execute();\n    }\n    const ordersBefore = (await f.read()).orders;\n    await f.scan();\n    expect(f.port.create).toHaveBeenCalledTimes(1);\n    expect(f.port.create.mock.calls[0]?.[1]).toMatchObject({\n      orderId: jdRow.order_id,\n      platform: 'jd',\n    });\n    expect((await f.pending()).find((p) => p.order_id === jdRow.order_id)?.status).toBe('resolved');\n    expect((await f.pending()).filter((p) => p.platform !== 'jd')).toEqual(\n      before.filter((p) => p.platform !== 'jd'),\n    );\n    expect((await f.read()).orders).toEqual(ordersBefore);\n    expect(await splits(db, f.ctx.app_id)).toEqual([\n      expect.objectContaining({ order_id: jdRow.order_id }),\n    ]);\n  },\n);\n// .each row 3 of 3: 'taobao'",
+      "after": "it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(\n  '[AC-B1-08v#15] 100 张必然跳过的 %s 候选排后，首轮就处理京东且跳过单不变；拼多多服务费列为空不再算必然跳过',\n  async (skip) => {\n    await requireFeeColumn(db);\n    // 对照：服务费列为空的拼多多单不跳过，到期扫描照常调端口，N 是 est。\n    const unskipped = await setup(db);\n    await setFee(db, unskipped.ctx.app_id, null);\n    unskipped.clock.advanceMs(HOUR);\n    await unskipped.scan();\n    expect(unskipped.port.create).toHaveBeenCalledTimes(1);\n    expect(unskipped.port.create.mock.calls[0]?.[1]).toMatchObject({\n      platform: 'pdd',\n      nBaseFen: 789n,\n    });\n\n    const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);\n    await db\n      .updateTable('orders')\n      .set({ attr_pid_scene: null })\n      .where('app_id', '=', f.ctx.app_id)\n      .execute();\n    if (skip === 'platform_paid_at_missing') {\n      // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。\n      await db\n        .updateTable('orders')\n        .set({ paid_at: null })\n        .where('app_id', '=', f.ctx.app_id)\n        .where('platform', '=', 'pdd')\n        .execute();\n    }\n    const ordersBefore = (await f.read()).orders;\n    await f.scan();\n    expect(f.port.create).toHaveBeenCalledTimes(1);\n    expect(f.port.create.mock.calls[0]?.[1]).toMatchObject({\n      orderId: jdRow.order_id,\n      platform: 'jd',\n    });\n    expect((await f.pending()).find((p) => p.order_id === jdRow.order_id)?.status).toBe('resolved');\n    expect((await f.pending()).filter((p) => p.platform !== 'jd')).toEqual(\n      before.filter((p) => p.platform !== 'jd'),\n    );\n    expect((await f.read()).orders).toEqual(ordersBefore);\n    expect(await splits(db, f.ctx.app_id)).toEqual([\n      expect.objectContaining({ order_id: jdRow.order_id }),\n    ]);\n  },\n);\n// .each row 3 of 3: 'taobao'",
+      "br": ["BR-CALC-19"],
+      "mutation": [
+        {
+          "mutant": "Not an old-rule replay: under the old rule (main, before this task) this rewritten block is green as well — every taobao order of the cohort was a certain skip there, and the inserted statement only empties attr_pid_scene (red-check's ATTENTION case, as [AC-B1-08k#26] of B1-08zzi, D10-3857). Real mutant of the task's implementation instead: apps/api/src/modules/orders/infra/snapshot-retry-store.ts SCAN_SKIP_CERTAIN, the task's new term (taobao and attr_pid_scene is null) replaced by false (MA): an empty-column Taobao order is no longer a certain skip. Run on the test machine on a detached scratch worktree of the task head b2268840568e, never committed (couli-runs/FUNDS-quote/work/b108zzk-mutants.sh, diff couli-runs/B1-08zzk/mut/MA.diff), --tests test/spec/orders/{service-fee-column,commission-snapshot,platform-rules,snapshot-scan-scene}: this cell ([AC-B1-08v#15] taobao) fails, with [AC-B1-08zzk#3]; no other test fails (couli-runs/B1-08zzk/tests/4); unmutated the same directories are green (tests/3, the task's verification run on the same head).",
+          "result": "killed"
+        }
+      ],
+      "note": "Same block (taobao cell): its 100 orders are ingested through the pipeline and carry the column; emptied they stay stored orders, still a certain skip, so the starvation case holds; assertions unchanged."
+    },
+    {
+      "file": "test/spec/orders/commission-snapshot/amounts.test.ts",
+      "test": "[AC-B1-08k#13] 淘礼金面额未匹配仍生成快照，红包记空且默认不返利",
+      "reason": "rule_change",
+      "before": "it('[AC-B1-08k#13] 淘礼金面额未匹配仍生成快照，红包记空且默认不返利', () => {\n  expect(planCommissionSnapshot(input({ pidScene: 'taolijin' }))).toMatchObject({\n    kind: 'call',\n    input: { tljRedpacketFen: null, rebateMode: 'none' },\n  });\n});",
+      "after": "it('[AC-B1-08k#13] 淘礼金面额未匹配仍生成快照，红包记空且默认不返利', () => {\n  const order = { ...input().order, platform: 'taobao' as const };\n  expect(planCommissionSnapshot(input({ pidScene: 'taolijin', order }))).toMatchObject({\n    kind: 'call',\n    input: { tljRedpacketFen: null, rebateMode: 'none' },\n  });\n});",
+      "br": ["BR-CALC-19"],
+      "mutation": [
+        {
+          "mutant": "Not an old-rule replay: this block's order is now Taobao, and under the old rule (no platform guard) a Taobao taolijin slot gives none as well, so the block is green there too. Real mutant of the task's implementation instead: apps/api/src/modules/orders/domain/commission-snapshot.ts, the new guard inverted (findPlatformRules(order.platform)?.taolijinPidScene !== true) (MD). Run on the test machine on a detached scratch worktree of the task head b2268840568e, never committed (couli-runs/FUNDS-quote/work/b108zzk-mutants.sh, diff couli-runs/B1-08zzk/mut/MD.diff), --tests test/spec/orders/{service-fee-column,commission-snapshot,platform-rules,snapshot-scan-scene}: [AC-B1-08k#13] fails (rebateMode null instead of none), with [AC-B1-08k#39], [AC-B1-08za#16] and [AC-B1-08zzk#5] (couli-runs/B1-08zzk/tests/7); unmutated the same directories are green (tests/3, the task's verification run on the same head).",
+          "result": "killed"
+        }
+      ],
+      "note": "Rule change (BR-CALC-19, D10-3997: taolijin only on a platform whose rules declare taolijinPidScene, i.e. Taobao; ledger ruling D10-4001, a fixture-only change released by the orchestrator): the block's input order was PDD with a taolijin scene; only the order's platform is now taobao (the input's service fee 31n keeps it a call). Assertions and title unchanged."
+    },
+    {
+      "file": "test/spec/orders/commission-snapshot/pending.int.test.ts",
+      "test": "[AC-B1-08k#39] 淘礼金面额未匹配仍调用快照，传 null 面额与 none 模式",
+      "reason": "rule_change",
+      "before": "it('[AC-B1-08k#39] 淘礼金面额未匹配仍调用快照，传 null 面额与 none 模式', async () => {\n  const f = await fresh(db);\n  f.findPid.mockResolvedValue([{ pid_scene: 'taolijin', status: 'active', site_id: null }]);\n  const port = fakePort();\n  expect(await runFresh(f, port)).toMatchObject({ ok: true, value: { kind: 'inserted' } });\n  expect(port.create).toHaveBeenCalledTimes(1);\n  expect(port.create.mock.calls[0]?.[1]).toMatchObject({\n    tljRedpacketFen: null,\n    rebateMode: 'none',\n  });\n  expect((await f.read()).orders).toHaveLength(1);\n  expect(f.onImported.mock.calls[0]?.[1]).toMatchObject({ snapshot: 'created' });\n});",
+      "after": "it('[AC-B1-08k#39] 淘礼金面额未匹配仍调用快照，传 null 面额与 none 模式', async () => {\n  const f = await fresh(db, {\n    platform: 'taobao',\n    attr_params: {\n      relation_id: 'synthetic-relation',\n      sub_union_id: null,\n      custom_parameters: null,\n    },\n  });\n  f.findBindings.mockResolvedValue([\n    { user_id: f.userId, bound_at: f.incoming.paid_at!, released_at: null, cooldown_until: null },\n  ]);\n  f.findPid.mockResolvedValue([{ pid_scene: 'taolijin', status: 'active', site_id: null }]);\n  const port = fakePort();\n  expect(await runFresh(f, port)).toMatchObject({ ok: true, value: { kind: 'inserted' } });\n  expect(port.create).toHaveBeenCalledTimes(1);\n  expect(port.create.mock.calls[0]?.[1]).toMatchObject({\n    tljRedpacketFen: null,\n    rebateMode: 'none',\n  });\n  expect((await f.read()).orders).toHaveLength(1);\n  expect(f.onImported.mock.calls[0]?.[1]).toMatchObject({ snapshot: 'created' });\n});",
+      "br": ["BR-CALC-19"],
+      "mutation": [
+        {
+          "mutant": "Not an old-rule replay (as the [AC-B1-08k#13] record: a Taobao order gives none under the old rule too). Real mutant MD: apps/api/src/modules/orders/domain/commission-snapshot.ts guard inverted (taolijinPidScene !== true). Run on the test machine on a detached scratch worktree of the task head b2268840568e, never committed (couli-runs/FUNDS-quote/work/b108zzk-mutants.sh, diff couli-runs/B1-08zzk/mut/MD.diff), --tests test/spec/orders/{service-fee-column,commission-snapshot,platform-rules,snapshot-scan-scene}: [AC-B1-08k#39] fails (the port gets rebateMode null), with [AC-B1-08k#13], [AC-B1-08za#16] and [AC-B1-08zzk#5] (couli-runs/B1-08zzk/tests/7); unmutated the same directories are green (tests/3, the task's verification run on the same head).",
+          "result": "killed"
+        }
+      ],
+      "note": "Rule change (BR-CALC-19, D10-3997; D10-4001, fixture only): the block's fresh() order was JD; it is now a Taobao order with relation_id and one active binding so it attributes and reaches the snapshot port, findPid still deciding the scene (pipeline-port :374–375). The four assertions and the title are unchanged."
+    },
+    {
+      "file": "test/spec/orders/platform-rules/funds.test.ts",
+      "test": "[AC-B1-08za#16] 淘礼金推广位场景已知时不按平台分支：任何平台推广位为 taolijin → rebate_mode none、红包记空；其余场景 → 空模式、红包 0",
+      "retitle_to": "[AC-B1-08za#16] 淘礼金只认声明 taolijinPidScene 的平台：淘宝推广位为 taolijin → rebate_mode none、红包记空；其它平台与其余场景 → 空模式、红包 0",
+      "reason": "rule_change",
+      "before": "it('[AC-B1-08za#16] 淘礼金推广位场景已知时不按平台分支：任何平台推广位为 taolijin → rebate_mode none、红包记空；其余场景 → 空模式、红包 0', () => {\n  const platforms: readonly PlatformCode[] = [...REGISTERED_PLATFORMS, ...UNREGISTERED];\n  for (const platform of REGISTERED_PLATFORMS) {\n    const rules = rulesOf(platform);\n    expect(rules.taolijinPidScene, platform).toBe(PINNED[platform].taolijinPidScene);\n  }\n  for (const platform of platforms) {\n    const fee = 0n;\n    for (const pidScene of ['taolijin', 'share', 'self_buy', 'agent', 'fallback', null]) {\n      const taolijin = pidScene === 'taolijin';\n      expect(\n        planCommissionSnapshot(snapshotInput(platform, { fee, pidScene })),\n        `${platform} ${pidScene}`,\n      ).toEqual(called(platform, 1000n, taolijin));\n      expect(\n        planSnapshotRetry(retryInput(platform, { fee, pidScene })),\n        `${platform} ${pidScene}`,\n      ).toEqual(called(platform, 1000n, taolijin));\n    }\n  }\n});",
+      "after": "it('[AC-B1-08za#16] 淘礼金只认声明 taolijinPidScene 的平台：淘宝推广位为 taolijin → rebate_mode none、红包记空；其它平台与其余场景 → 空模式、红包 0', () => {\n  const platforms: readonly PlatformCode[] = [...REGISTERED_PLATFORMS, ...UNREGISTERED];\n  for (const platform of REGISTERED_PLATFORMS) {\n    const rules = rulesOf(platform);\n    expect(rules.taolijinPidScene, platform).toBe(PINNED[platform].taolijinPidScene);\n  }\n  for (const platform of platforms) {\n    const fee = 0n;\n    for (const pidScene of ['taolijin', 'share', 'self_buy', 'agent', 'fallback', null]) {\n      const taolijin =\n        pidScene === 'taolijin' &&\n        REGISTERED_PLATFORMS.some(\n          (registered) => registered === platform && PINNED[registered].taolijinPidScene,\n        );\n      expect(\n        planCommissionSnapshot(snapshotInput(platform, { fee, pidScene })),\n        `${platform} ${pidScene}`,\n      ).toEqual(called(platform, 1000n, taolijin));\n      expect(\n        planSnapshotRetry(retryInput(platform, { fee, pidScene })),\n        `${platform} ${pidScene}`,\n      ).toEqual(called(platform, 1000n, taolijin));\n    }\n  }\n});",
+      "br": ["BR-CALC-19"],
+      "mutation": [
+        {
+          "mutant": "Old-rule replay (the reverse check): both guards removed — apps/api/src/modules/orders/domain/commission-snapshot.ts back to input.pidScene === TAOLIJIN_SCENE and domain/snapshot-retry.ts back to pidScene === TAOLIJIN_SCENE, i.e. main's rule (ME). Run on the test machine on a detached scratch worktree of the task head b2268840568e, never committed (couli-runs/FUNDS-quote/work/b108zzk-mutants.sh, diff couli-runs/B1-08zzk/mut/ME.diff), --tests test/spec/orders/{service-fee-column,commission-snapshot,platform-rules,snapshot-scan-scene}: [AC-B1-08za#16] fails on the JD / PDD taolijin cells (none instead of the ordinary split), with [AC-B1-08zzk#5]; no other test fails (couli-runs/B1-08zzk/tests/8); unmutated the same directories are green (tests/3, the task's verification run on the same head).",
+          "result": "killed"
+        }
+      ],
+      "note": "Rule change of a frozen money test, approved by the owner (2026-11-30 18:26 \"B1-08zzk 批\", orchestrator D10-4048, ops/approvals.yaml entry 257): the expectation 'any platform's taolijin slot → none' becomes 'only a platform declaring taolijinPidScene (Taobao) → none; JD / PDD / unregistered → empty mode, red packet 0' (BR-CALC-19, D10-3997). Inside the block only the taolijin line changes; the title follows the ledger's retitle_to; every other statement and assertion is main's."
+    }
+  ],
+  "task": "B1-08zzk",
+  "spec_commit": "c95720ac6a5ec16a410dd9179149145c53370a61",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "red_tests": [
+    "test/spec/orders/snapshot-scan-scene/platform-guard.int.test.ts > [AC-B1-08zzk#5] taolijin 场景的京东单同步和扫描均按普通分佣，淘宝单同步仍用 none",
+    "test/spec/orders/snapshot-scan-scene/scan.int.test.ts > [AC-B1-08zzk#1] 扫描按持久化的淘礼金场景补首份快照，空场景和已转人工单保持待处理",
+    "test/spec/orders/snapshot-scan-scene/scan.int.test.ts > [AC-B1-08zzk#2] 扫描按持久化的分享场景补首份普通分佣快照",
+    "test/spec/orders/snapshot-scan-scene/scan.int.test.ts > [AC-B1-08zzk#3] 有场景的淘宝单与京东单按发现时间排，空场景的淘宝单排末尾",
+    "test/spec/orders/snapshot-scan-scene/skip-certain.test.ts > [AC-B1-08zzk#4] 扫描必然跳过的淘宝单要求场景列为空，其它平台仍按原条件判定"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "c95720ac6a5ec16a410dd9179149145c53370a61",
+      "tree": "aec31e5fccb667193c752519e4ccc104fabad346",
+      "prop_seed": 20261001,
+      "started_at": "2026-11-30T13:55:15Z",
+      "finished_at": "2026-11-30T13:56:47Z",
+      "red_tests": [
+        "test/spec/orders/snapshot-scan-scene/platform-guard.int.test.ts > [AC-B1-08zzk#5] taolijin 场景的京东单同步和扫描均按普通分佣，淘宝单同步仍用 none",
+        "test/spec/orders/snapshot-scan-scene/scan.int.test.ts > [AC-B1-08zzk#1] 扫描按持久化的淘礼金场景补首份快照，空场景和已转人工单保持待处理",
+        "test/spec/orders/snapshot-scan-scene/scan.int.test.ts > [AC-B1-08zzk#2] 扫描按持久化的分享场景补首份普通分佣快照",
+        "test/spec/orders/snapshot-scan-scene/scan.int.test.ts > [AC-B1-08zzk#3] 有场景的淘宝单与京东单按发现时间排，空场景的淘宝单排末尾",
+        "test/spec/orders/snapshot-scan-scene/skip-certain.test.ts > [AC-B1-08zzk#4] 扫描必然跳过的淘宝单要求场景列为空，其它平台仍按原条件判定"
+      ],
+      "expected": [
+        "test/spec/orders/snapshot-scan-scene/platform-guard.int.test.ts",
+        "test/spec/orders/snapshot-scan-scene/scan.int.test.ts",
+        "test/spec/orders/snapshot-scan-scene/skip-certain.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "50ac7832269e27205bc9118115fb5c8d93ff94ec0da3141fde1bc7c8041158c2"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "dc0376b80c4f4af038f71f1f9092748b7b664a1c076e2315ca01285010e51c1d"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "c59704f3ea1a1e9f1e1be5852445382826382612",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  }
+}
