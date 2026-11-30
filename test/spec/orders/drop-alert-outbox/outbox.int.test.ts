@@ -189,7 +189,7 @@ async function processWithCommitHooks(
   }
 }
 
-it('[AC-B1-08zzl#1] 丢弃键随事务记待发，提交后恰好一条 P1 并清标记', async () => {
+it('[AC-B1-08zzl#1] 丢弃键随事务落库，提交后恰好一条 P1 并插已发记录', async () => {
   const h = await setup();
   const key = alertKey(h.appId, h.incoming.sub_order_id);
   const beforeCommitReturns = vi.fn();
@@ -265,7 +265,7 @@ it('[AC-B1-08zzl#3] 回滚撤销待发键和计数，事务内外均无 P1', asy
   expect(inside.mock.calls).toEqual([[[expect.objectContaining(key)], [], []]]);
 });
 
-it('[AC-B1-08zzl#4] 两轮并发补发跳过锁定键，每个丢弃键只发一次', async () => {
+it('[AC-B1-08zzl#4] 两轮并发补发无行锁认领，每个丢弃键 1–2 条 P1、已发记录只有一行', async () => {
   const selected = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const dropKeyReads = new WeakSet<QueryId>();
@@ -350,7 +350,7 @@ it('[AC-B1-08zzl#4] 两轮并发补发跳过锁定键，每个丢弃键只发一
   expect(await sentKeys(db, h.appId)).toEqual(expectedSent);
 });
 
-it('[AC-B1-08zzl#5] 旧丢弃键使用待发默认值 false，空轮和重拉都不补发', async () => {
+it('[AC-B1-08zzl#5] 存量丢弃键已有已发记录，空轮和重拉都不补发', async () => {
   const h = await setup();
   const key = alertKey(h.appId, h.incoming.sub_order_id);
   await seedDropKey(h.appId, key.sub_order_id, at(OLD));
@@ -425,7 +425,7 @@ it('[AC-B1-08zzl#7] 首发和补发均使用原有 P1 字段，日志不含订�
   }
 });
 
-it('[AC-B1-08zzl#8] 其他丢弃原因照常判定和计数，待发标记保持 false', async () => {
+it('[AC-B1-08zzl#8] 其他丢弃原因照常判定和计数，不产生已发记录', async () => {
   const h = await setup();
   const ours = { ...h.incoming, site_id: SITE, deposit_paid_at: null };
   const cases = [
