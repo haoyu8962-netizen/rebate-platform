@@ -658,16 +658,178 @@ function rewriteRefs(node: unknown): unknown {
   return out;
 }
 
+/** Keywords holding a schema (or a list / map of schemas) of another value: an `if` may be there. */
+const CHILD_SCHEMAS = ['items', 'prefixItems', 'additionalProperties'];
+const CHILD_SCHEMA_MAPS = ['properties', 'patternProperties', '$defs', 'definitions'];
+/** Keywords holding schemas combined with the one they are in, or not rendered: no `if` inside. */
+const COMBINED_SCHEMAS = [
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'not',
+  'contains',
+  'propertyNames',
+  'unevaluatedItems',
+  'unevaluatedProperties',
+  'contentSchema',
+];
+const COMBINED_SCHEMA_MAPS = ['dependentSchemas', 'dependencies'];
+/** Keywords next to an `if` that a split into branches would not keep as they are. */
+const NOT_WITH_IF = [
+  '$ref',
+  '$dynamicRef',
+  'const',
+  'enum',
+  ...COMBINED_SCHEMAS,
+  ...COMBINED_SCHEMA_MAPS,
+];
+/** Keywords that stay on the oneOf itself: they describe the value, not one branch of it. */
+const ANNOTATIONS = ['$comment', 'title', 'description', 'deprecated', 'default', 'examples'];
+
+function onlyKeys(schema: Obj, allowed: readonly string[]): boolean {
+  return Object.keys(schema).every((key) => allowed.includes(key));
+}
+
+/** The single property of an `if` / `else` schema `{type?: 'object', properties: {<name>: …}}`. */
+function singleProperty(
+  where: string,
+  schema: unknown,
+  extra: readonly string[],
+): [string, unknown] {
+  if (!isObj(schema) || !onlyKeys(schema, ['type', 'properties', ...extra])) {
+    fail(where, `only type and properties${extra.map((key) => `, ${key}`).join('')} are supported`);
+  }
+  if ('type' in schema && schema['type'] !== 'object') fail(where, 'type must be object');
+  const entries = isObj(schema['properties']) ? Object.entries(schema['properties']) : [];
+  const [entry] = entries;
+  if (entry === undefined || entries.length !== 1) fail(where, 'exactly one property expected');
+  return entry;
+}
+
+/** The value an `if` property is compared with: `{const: v}` or `{enum: [v]}`. */
+function comparedValue(where: string, schema: unknown): unknown {
+  if (isObj(schema) && Object.keys(schema).length === 1) {
+    if ('const' in schema) return schema['const'];
+    if (Array.isArray(schema['enum']) && schema['enum'].length === 1) return schema['enum'][0];
+  }
+  return fail(where, 'must be {"const": value} (or an enum with one value)');
+}
+
+/** `node` is an object schema with `if`; its child schemas are already rewritten. */
+function splitByEnum(where: string, node: Obj): Obj {
+  const beside = NOT_WITH_IF.filter((key) => key in node);
+  if (beside.length > 0) fail(where, `${beside.join(', ')} next to if is not supported`);
+  if (node['type'] !== 'object') fail(where, 'if needs type object');
+  const then = node['then'];
+  if ('then' in node && then !== true && !(isObj(then) && Object.keys(then).length === 0)) {
+    fail(`${where}.then`, 'must be absent or empty');
+  }
+  if (!('else' in node)) fail(where, 'if without else is not supported');
+  const props = isObj(node['properties']) ? node['properties'] : fail(where, 'properties missing');
+  const required = Array.isArray(node['required']) ? (node['required'] as unknown[]) : [];
+
+  const [field, condition] = singleProperty(`${where}.if`, node['if'], ['required']);
+  const value = comparedValue(`${where}.if.properties.${field}`, condition);
+  const ifRequired = (node['if'] as Obj)['required'];
+  if (ifRequired !== undefined && !(Array.isArray(ifRequired) && sameSet(ifRequired, [field]))) {
+    fail(`${where}.if`, `required can only be ["${field}"]`);
+  }
+  // Without `required`, an object that lacks the field also meets the `if`.
+  if (!required.includes(field)) fail(where, `${field} (compared by if) must be required`);
+  const fieldSchema = Object.hasOwn(props, field) ? props[field] : undefined;
+  const fieldAt = `${where}.properties.${field}`;
+  if (!isObj(fieldSchema) || !Array.isArray(fieldSchema['enum'])) {
+    fail(fieldAt, 'compared by if, so it must be an inline enum');
+  }
+  if (!onlyKeys(fieldSchema, ['type', 'enum', 'description', '$comment', 'title'])) {
+    fail(fieldAt, 'compared by if, so it can only have type, enum and a description');
+  }
+  const values: unknown[] = fieldSchema['enum'];
+  if (
+    (fieldSchema['type'] ?? 'string') !== 'string' ||
+    !values.every((v) => typeof v === 'string') ||
+    new Set(values).size !== values.length
+  ) {
+    fail(fieldAt, 'compared by if, so its enum must be distinct strings');
+  }
+  const rest = values.filter((v) => v !== value);
+  if (rest.length === values.length) fail(`${where}.if`, `${String(value)} is not in the enum`);
+  if (rest.length === 0) fail(fieldAt, 'compared by if, so its enum needs a second value');
+
+  const [banned, bannedSchema] = singleProperty(`${where}.else`, node['else'], []);
+  if (bannedSchema !== false) fail(`${where}.else.properties.${banned}`, 'must be false');
+  if (banned === field || !Object.hasOwn(props, banned) || required.includes(banned)) {
+    fail(`${where}.else`, `${banned} must be another, optional property of the object`);
+  }
+
+  const outer: Obj = {};
+  const common: Obj = {};
+  for (const [key, v] of Object.entries(node)) {
+    if (key === 'if' || key === 'then' || key === 'else') continue;
+    (ANNOTATIONS.includes(key) ? outer : common)[key] = v;
+  }
+  const branch = (allowed: unknown[], overrides: Obj): Obj => ({
+    ...common,
+    properties: { ...props, [field]: { ...fieldSchema, enum: allowed }, ...overrides },
+  });
+  return { ...outer, oneOf: [branch([value], {}), branch(rest, { [banned]: false })] };
+}
+
+/**
+ * For the TypeScript view only: openapi-typescript drops if / then / else, so an object whose `if`
+ * compares one required enum property F with one value and whose `else` only forbids one optional
+ * property P becomes a oneOf over F — the compared value with all properties, the other values
+ * with P false (rendered `P?: never`). Any other use of if / then / else is an error rather than a
+ * type that is wider than the schema. The input is not modified; a schema without `if` comes back
+ * equal.
+ */
+export function branchIfElse(where: string, schema: unknown, inCombinator = false): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map((item, i) => branchIfElse(`${where}[${i}]`, item, inCombinator));
+  }
+  if (!isObj(schema)) return schema;
+  if (!('if' in schema) && ('then' in schema || 'else' in schema)) {
+    fail(where, 'then / else without if');
+  }
+  if ('if' in schema && inCombinator) fail(where, 'if inside a combined schema is not supported');
+  const out: Obj = {};
+  for (const [key, value] of Object.entries(schema)) {
+    const here = `${where}.${key}`;
+    const combined = COMBINED_SCHEMAS.includes(key) || COMBINED_SCHEMA_MAPS.includes(key);
+    const inside = inCombinator || combined;
+    if (CHILD_SCHEMAS.includes(key) || COMBINED_SCHEMAS.includes(key)) {
+      out[key] = branchIfElse(here, value, inside);
+    } else if (
+      isObj(value) &&
+      (CHILD_SCHEMA_MAPS.includes(key) || COMBINED_SCHEMA_MAPS.includes(key))
+    ) {
+      out[key] = Object.fromEntries(
+        Object.entries(value).map(([name, v]) => [
+          name,
+          branchIfElse(`${here}.${name}`, v, inside),
+        ]),
+      );
+    } else out[key] = value;
+  }
+  return 'if' in out ? splitByEnum(where, out) : out;
+}
+
 export async function renderBridge(cat: BridgeCatalog): Promise<string> {
   const schemas: Obj = {};
   const defs = isObj(cat.bridge['$defs']) ? cat.bridge['$defs'] : {};
-  for (const [k, v] of Object.entries(defs)) schemas[k] = rewriteRefs(v);
+  const schema = (where: string, v: unknown): unknown => rewriteRefs(branchIfElse(where, v));
+  const file = 'contracts/bridge.schema.json';
+  for (const [k, v] of Object.entries(defs)) schemas[k] = schema(`${file} $defs.${k}`, v);
   for (const m of cat.methods) {
-    schemas[`${pascal(m.name)}Params`] = rewriteRefs(m.params);
-    schemas[`${pascal(m.name)}Result`] = rewriteRefs(m.result);
+    schemas[`${pascal(m.name)}Params`] = schema(`${file} ${m.name}.params`, m.params);
+    schemas[`${pascal(m.name)}Result`] = schema(`${file} ${m.name}.result`, m.result);
   }
-  for (const e of cat.events) schemas[`${pascal(e.name)}Event`] = rewriteRefs(e.data);
-  for (const r of cat.routes) schemas[`Route${r.name}Params`] = rewriteRefs(r.params);
+  for (const e of cat.events) {
+    schemas[`${pascal(e.name)}Event`] = schema(`bridge event ${e.name}`, e.data);
+  }
+  for (const r of cat.routes) {
+    schemas[`Route${r.name}Params`] = schema(`contracts/routes.json ${r.name}.params`, r.params);
+  }
   const doc = {
     openapi: '3.1.0',
     info: { title: 'bridge', version: '1' },
