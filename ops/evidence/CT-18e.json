@@ -1,0 +1,75 @@
+{
+  "red_tests": [
+    "test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts > [AC-CT-18e-TYPE#1] Schema 与类型逐项比对并检查必填字段",
+    "test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts > [AC-CT-18e-TYPE#2] 先存为变量再赋值时，只有 failed 项可带 reason",
+    "test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts > [AC-CT-18e-TYPE#3] 直接读取 reason 并按 status 缩窄"
+  ],
+  "risk_note": "CT-18e. packages/contracts-ts only: the generator scripts/bridge.ts rewrites the one if/else object shape (an enum field F compared by if, one optional property P forbidden by else) into a oneOf for the TypeScript view; any other if/then/else shape is an error. contracts/bridge.schema.json is unchanged and the generated file changes only in MediaSaveImageResult.items (saved | cancelled branch: reason?: never). No runtime code change, no money, db or server change. Known limit (contract review r1 S2, registered FU-CT18E-NESTED-REF-TARGET): a $ref into a sub-path of such a split object would point at a target the rewrite moved; no such $ref exists today. A failed item may omit reason (04 §9 reason?, D10-3986).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "contract",
+      "round": 1,
+      "note": "Codex contract review through tools/agent/codex-run.sh (the contract type has no funds checklist), r1 full on 25b807f6ef37: pass, 1 S2 (nested $ref target, not reachable in the repository today), nothing out of scope; the reviewer ran no tests. Test machine on 25b807f6ef37, tree 398fcef7bd1b: verify:fast in the parts base, spec-1, spec-2, spec-3 all exit 0 (couli-runs/CT-18e/fast-part/1 to 4, run 2026-11-30 11:01-11:32 after the local reboot cut off an earlier unrecorded verify:fast run). --browser was not run (no H5 file changed). The final head is covered by the required CI checks. Rule-test author and implementer: Codex and Claude Opus, see spec_test_review and the opus-run record CT-18e-impl-1 (ok)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex, writes 1 and 2) through codex-run.sh. Independent Claude through tools/agent/claude-run.sh: r1 full on 7266a3586800 fail, 1 S1 (required fields and extra keys only checked on a saved item), closed by write 2 (+49 lines, nothing removed); r2 incremental on da4924eab745 pass, no findings. One S2 moved out of scope (status outside the enum not probed), covered by implementation unit tests. Counts: spec-test 2 of 2, test 2 of 3."
+  },
+  "longrun": {
+    "passed": true,
+    "mode": "ci",
+    "note": "not run locally by this lane; no change under test/properties, packages/money, packages/domain or packages/testing; the required longrun-props check on the PR head is the run of record (job link reported in notices after CI)",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "task": "CT-18e",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "spec_commit": "255562eefc05f71dffa7c6d0737eb6e58cf9a260",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "255562eefc05f71dffa7c6d0737eb6e58cf9a260",
+      "tree": "4a5adde490fada5badf921b5262c67450a80babd",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-11-30T03:38:31Z",
+      "finished_at": "2026-11-30T03:40:15Z",
+      "red_tests": [
+        "test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts > [AC-CT-18e-TYPE#1] Schema 与类型逐项比对并检查必填字段",
+        "test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts > [AC-CT-18e-TYPE#2] 先存为变量再赋值时，只有 failed 项可带 reason",
+        "test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts > [AC-CT-18e-TYPE#3] 直接读取 reason 并按 status 缩窄"
+      ],
+      "expected": ["test/spec/contracts/bridge-save-image-types/bridge-save-image-types.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "d415fe3f6e838658e8e61e8c9978b9942ffbb3ed0b6f767f25258d47e6be9f0f"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "cdd7f80db72e351950589030d09f9ee2a1310ef5",
+    "specs": "abdf240228855d53675eb0bbb81fea885eb897e9"
+  }
+}
