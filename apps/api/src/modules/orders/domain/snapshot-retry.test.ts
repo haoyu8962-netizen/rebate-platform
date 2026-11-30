@@ -261,3 +261,19 @@ it('[AC-B1-08zzk#U2] isScanSkipCertain：淘宝场景列非空不算必然 skip�
   expect(isScanSkipCertain({ ...base, platform: 'jd', attr_pid_scene: null })).toBe(false);
   expect(isScanSkipCertain({ ...base, platform: 'jd', attr_pid_scene: 'taolijin' })).toBe(false);
 });
+
+it('[AC-B1-08zzk#U5] 淘礼金只认淘宝：京东 / 拼多多场景 taolijin 按普通分佣 call，淘宝 taolijin → none', () => {
+  // BR-CALC-19，D10-3997：别的平台推广位即使登成 taolijin 也不是我方淘礼金。
+  for (const platform of ['jd', 'pdd'] as const) {
+    const order = { ...input().order, platform };
+    expect(planSnapshotRetry(input({ order, pidScene: 'taolijin' })), platform).toMatchObject({
+      kind: 'call',
+      input: { platform, rebateMode: null, tljRedpacketFen: 0n, tljDeductFen: 0n },
+    });
+  }
+  const taobao = { ...input().order, platform: 'taobao' as const };
+  expect(planSnapshotRetry(input({ order: taobao, pidScene: 'taolijin' }))).toMatchObject({
+    kind: 'call',
+    input: { platform: 'taobao', rebateMode: 'none', tljRedpacketFen: null, tljDeductFen: 0n },
+  });
+});

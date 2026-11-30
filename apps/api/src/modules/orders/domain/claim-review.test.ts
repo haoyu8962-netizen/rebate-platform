@@ -108,13 +108,21 @@ it('[AC-B1-10k#34] 拼多多 est 为空（报文没给服务费）：不调端�
   expect(known.kind).toBe('call');
 });
 
-it('[AC-B1-10k#35] 淘礼金推广位按 rebate_mode=none、红包面额空；无付款时间取首条已付历史', () => {
+it('[AC-B1-10k#35] 淘宝淘礼金推广位按 rebate_mode=none、红包面额空，京东同样入参按普通分佣；无付款时间取首条已付历史', () => {
   const first = new Date('2027-12-20T00:00:00.000Z');
   const plan = planCommissionSnapshot(
-    claimSnapshotInput(order({ paid_at: null }), U, 'taolijin', first, NOW),
+    claimSnapshotInput(order({ platform: 'taobao', paid_at: null }), U, 'taolijin', first, NOW),
   );
   expect(plan).toMatchObject({
     kind: 'call',
     input: { rebateMode: 'none', tljRedpacketFen: null, paidAt: first, paidAtSource: 'observed' },
+  });
+  // 非淘宝平台的推广位登成 taolijin 按普通分佣（BR-CALC-19，D10-3997）。
+  const jd = planCommissionSnapshot(
+    claimSnapshotInput(order({ paid_at: null }), U, 'taolijin', first, NOW),
+  );
+  expect(jd).toMatchObject({
+    kind: 'call',
+    input: { platform: 'jd', rebateMode: null, tljRedpacketFen: 0n },
   });
 });

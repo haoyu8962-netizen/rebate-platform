@@ -174,7 +174,9 @@ export function planSnapshotRetry(input: PlanSnapshotRetryInput): SnapshotRetryP
   } else {
     pidScene = input.pidScene;
   }
-  const taolijin = pidScene === TAOLIJIN_SCENE;
+  // 淘礼金只认声明 taolijinPidScene 的平台（淘宝）；别的平台推广位即使登成 taolijin 也按普通分佣
+  // （BR-CALC-19，D10-3997）。
+  const taolijin = rules?.taolijinPidScene === true && pidScene === TAOLIJIN_SCENE;
   return {
     kind: 'call',
     input: {
