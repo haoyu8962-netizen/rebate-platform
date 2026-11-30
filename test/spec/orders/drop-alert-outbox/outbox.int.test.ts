@@ -2,7 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createDb, destroyDb, type DB } from '@couli/db';
 import { createTestDatabase, type TestDatabase } from '@couli/db/testing';
-import { sql, type Kysely, type Transaction } from 'kysely';
+import {
+  PostgresDriver,
+  PostgresQueryCompiler,
+  sql,
+  type Kysely,
+  type KyselyPlugin,
+  type QueryId,
+  type Transaction,
+} from 'kysely';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createOrderPipeline } from '../../../../apps/api/src/modules/orders/application/pipeline-port.ts';
 import type { OrderSyncWindow } from '../../../../apps/api/src/modules/orders/application/sync-ports.ts';
@@ -38,7 +46,7 @@ afterAll(async () => {
   }
 }, 30_000);
 
-async function setup() {
+async function setup(plugin?: KyselyPlugin) {
   const acc = await account(db, { platform: 'taobao', status: 'active' });
   await pid(db, acc, { pid: FULL_PID, site_id: SITE });
   const window: OrderSyncWindow = {
@@ -57,7 +65,7 @@ async function setup() {
   };
   const clock = new FixedClock('2026-10-30T04:00:00.000Z');
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  const pipelineDb = db.withSchema('app');
+  const pipelineDb = plugin ? db.withPlugin(plugin) : db.withSchema('app');
   const pipeline = await built(() =>
     createOrderPipeline({
       db: pipelineDb,
@@ -267,42 +275,109 @@ it('[AC-B1-08zzl#3] 回滚撤销待发键和计数，事务内外均无 P1', asy
 });
 
 it('[AC-B1-08zzl#4] 两轮并发补发跳过锁定键，每个丢弃键只发一次', async () => {
-  const h = await setup();
+  const selected = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<void>();
+  const pendingReads = new WeakSet<QueryId>();
+  const compiler = new PostgresQueryCompiler();
+  let firstRead = false;
+  const h = await setup({
+    transformQuery({ node, queryId }) {
+      const { sql: query } = compiler.compileQuery(node, queryId);
+      const readsDropKeys = /\bselect\b.+\border_sync_drop_keys\b/is.test(query);
+      if (readsDropKeys && /\balert_pending\b/i.test(query)) {
+        pendingReads.add(queryId);
+      }
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (!firstRead && pendingReads.has(queryId) && result.rows.length > 0) {
+        firstRead = true;
+        selected.resolve(result.rows.length);
+        await release.promise;
+      }
+      return result;
+    },
+  });
   await seedPending(h.appId, 'locked', at(OLD));
   await seedPending(h.appId, 'ready-a', at(OLD));
   await seedPending(h.appId, 'ready-b', at(OLD));
 
-  let rounds: Promise<unknown> | undefined;
-  const concurrent = await capture(() =>
-    db.transaction().execute(async (trx) => {
-      await trx
-        .selectFrom('order_sync_drop_keys')
-        .select('id')
-        .where('app_id', '=', h.appId)
-        .where('sub_order_id', '=', 'locked')
-        .forUpdate()
-        .executeTakeFirstOrThrow();
-      const timeout = new AbortController();
-      rounds = Promise.all([h.sync(), h.sync()]);
-      try {
-        return await Promise.race([
-          rounds,
-          delay(10_000, '同步仍在等待锁定键', { signal: timeout.signal }),
-        ]);
-      } finally {
-        timeout.abort();
+  const afterFirstCommit = vi.fn();
+  const commit = PostgresDriver.prototype.commitTransaction;
+  let observeCommit = false;
+  const spy = vi
+    .spyOn(PostgresDriver.prototype, 'commitTransaction')
+    .mockImplementation(async function (this: PostgresDriver, connection) {
+      await commit.call(this, connection);
+      if (observeCommit) {
+        observeCommit = false;
+        afterFirstCommit(h.alerts().length, await dropKeys(db, h.appId));
       }
-    }),
-  );
-  // 先释放夹具锁再等两轮收尾，阻塞实现也能报出断言失败。
-  await rounds;
-  expect(concurrent).toEqual({ ok: true, value: [SYNCED, SYNCED] });
-  expect(h.alerts()).toHaveLength(2);
-  expect(await dropKeys(db, h.appId)).toMatchObject([
+    });
+  const rounds: ReturnType<typeof h.sync>[] = [];
+  const concurrent = await capture(async () => {
+    try {
+      return await db.transaction().execute(async (trx) => {
+        await trx
+          .selectFrom('order_sync_drop_keys')
+          .select('id')
+          .where('app_id', '=', h.appId)
+          .where('sub_order_id', '=', 'locked')
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        const timeout = new AbortController();
+        const deadline = delay(10_000, '同步未在持锁期间完成交错', { signal: timeout.signal });
+        try {
+          const first = h.sync();
+          rounds.push(first);
+          const claimCount = await Promise.race([selected.promise, first, deadline]);
+          if (typeof claimCount !== 'number') return { firstBeforeClaim: claimCount };
+
+          const second = h.sync();
+          rounds.push(second);
+          const secondWhilePaused = await Promise.race([second, deadline]);
+          if (typeof secondWhilePaused === 'string') return { secondWhilePaused };
+          const alertsWhilePaused = h.alerts().length;
+          // SELECT 的结果钩子也会暂停尚未提交的只读事务。额外观察它释放锁的时刻。
+          observeCommit = true;
+          release.resolve();
+          return {
+            claimCount,
+            secondWhilePaused,
+            alertsWhilePaused,
+            rounds: await Promise.race([Promise.all(rounds), deadline]),
+          };
+        } finally {
+          timeout.abort();
+        }
+      });
+    } finally {
+      // 先释放夹具锁再等两轮收尾，阻塞实现也能报出断言失败。
+      release.resolve();
+      await Promise.all(rounds);
+      spy.mockRestore();
+    }
+  });
+  const afterConcurrent = [
     { sub_order_id: 'locked', alert_pending: true },
     { sub_order_id: 'ready-a', alert_pending: false },
     { sub_order_id: 'ready-b', alert_pending: false },
-  ]);
+  ];
+  expect(concurrent).toEqual({
+    ok: true,
+    value: {
+      claimCount: expect.any(Number),
+      secondWhilePaused: SYNCED,
+      alertsWhilePaused: expect.any(Number),
+      rounds: [SYNCED, SYNCED],
+    },
+  });
+  if (concurrent.ok && typeof concurrent.value.claimCount === 'number') {
+    expect(concurrent.value.alertsWhilePaused).toBe(2 - concurrent.value.claimCount);
+  }
+  expect(afterFirstCommit.mock.calls).toMatchObject([[2, afterConcurrent]]);
+  expect(h.alerts()).toHaveLength(2);
+  expect(await dropKeys(db, h.appId)).toMatchObject(afterConcurrent);
 
   expect(await h.sync()).toEqual(SYNCED);
   expect(h.alerts()).toHaveLength(3);
@@ -337,32 +412,40 @@ it('[AC-B1-08zzl#6] 宽限内不抢发，推进注入时钟后只补发本 App �
   const h = await setup();
   const otherApp = randomUUID();
   const subOrderId = h.incoming.sub_order_id;
+  const oneMinuteOld = randomUUID();
   h.clock.set('2099-10-30T04:00:00.000Z');
-  await seedPending(h.appId, subOrderId, h.clock.now());
+  const seedClock = new FixedClock(h.clock.now());
+  seedClock.advanceMs(-1_000);
+  await seedPending(h.appId, subOrderId, seedClock.now());
+  seedClock.advanceMs(-59_000);
+  await seedPending(h.appId, oneMinuteOld, seedClock.now());
   await seedPending(h.appId, subOrderId, at(OLD), 'jd');
   await seedPending(otherApp, subOrderId, at(OLD));
 
   expect(await h.sync()).toEqual(SYNCED);
   expect(h.alerts()).toEqual([]);
+  const recentKeys = [subOrderId, oneMinuteOld];
   expect(await dropKeys(db, h.appId)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        sub_order_id: subOrderId,
-        platform: 'taobao',
-        alert_pending: true,
-      }),
-    ]),
+    expect.arrayContaining(
+      recentKeys.map((id) =>
+        expect.objectContaining({ sub_order_id: id, platform: 'taobao', alert_pending: true }),
+      ),
+    ),
   );
   h.clock.advanceMs(DAY_MS);
   expect(await h.sync()).toEqual(SYNCED);
-  expect(h.alerts()).toHaveLength(1);
+  expect(h.alerts()).toHaveLength(2);
   expect(await dropKeys(db, h.appId)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ platform: 'taobao', alert_pending: false }),
+      ...recentKeys.map((id) =>
+        expect.objectContaining({ sub_order_id: id, platform: 'taobao', alert_pending: false }),
+      ),
       expect.objectContaining({ platform: 'jd', alert_pending: true }),
     ]),
   );
   expect(await dropKeys(db, otherApp)).toMatchObject([{ alert_pending: true }]);
+  expect(await h.sync()).toEqual(SYNCED);
+  expect(h.alerts()).toHaveLength(2);
 });
 
 it('[AC-B1-08zzl#7] 首发和补发均使用原有 P1 字段，日志不含订单号或归属参数', async () => {
