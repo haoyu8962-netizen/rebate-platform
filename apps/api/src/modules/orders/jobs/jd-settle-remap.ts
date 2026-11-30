@@ -109,7 +109,7 @@ async function remapOne(
       window_start: now,
       window_end: now,
       requestId: `order-sync:${job.id}:${String(job.attempt)}`,
-      archived: { raw_payload_id: rawPayloadId },
+      archived: { raw_payload_id: rawPayloadId, fetched_at: found.fetchedAt.toISOString() },
     };
     await deps.pipeline.process(found.order, ctx);
     return 'processed';
@@ -135,7 +135,8 @@ export interface JdSettleRemapDispatchDeps {
 /**
  * 日跑的投递，挂在该平台增量循环每轮末尾（OrderSyncSchedulerDeps.afterRound），不另起定时器：每个启用的账号每个会计日
  * （+08:00）投一次，当日都投过就不再查库；投递抛错由循环记日志，没投成的下一轮再投。已投日只记在内存里：重启后当日可能
- * 再投一次（任务幂等），不会因为重启跨过某个钟点而漏掉一天。
+ * 再投一次（任务幂等），不会因为重启跨过某个钟点而漏掉一天。去重键带会计日：前一天没跑完的任务不挡当天的（两个可并存，
+ * 流水线锁内重核，幂等）；send 返回 null 即同一会计日的任务已在队列里，算当日已投。
  */
 export function createJdSettleRemapDispatch(
   deps: JdSettleRemapDispatchDeps,
@@ -154,7 +155,7 @@ export function createJdSettleRemapDispatch(
         ORDER_SYNC_QUEUE,
         JD_SETTLE_REMAP_JOB,
         { app_id, union_account_id },
-        { trx: null, singletonKey: `jd-settle-remap:${key}` },
+        { trx: null, singletonKey: `jd-settle-remap:${key}:${today}` },
       );
       sentOn.set(key, today);
     }

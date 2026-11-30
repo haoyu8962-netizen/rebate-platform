@@ -27,11 +27,12 @@ export interface JdArchivedOrderRef {
 }
 
 /**
- * order：归档页里 sub_order_id 的那一行按注入时钟此刻重映射的 DTO，raw_payload_id 是该归档行 id；
+ * order：归档页里 sub_order_id 的那一行按注入时钟此刻重映射的 DTO，raw_payload_id 是该归档行 id，fetchedAt 是该归档行的
+ * 入档时刻（union_raw_payloads.fetched_at，归档传输收到回包时的注入时钟）；
  * payload_missing：本 App 没有这条京东归档（已过保留期或不属于本 App）；row_missing：归档页里没有这一行。
  */
 export type JdArchivedOrder =
-  | { readonly kind: 'order'; readonly order: UnionOrder }
+  | { readonly kind: 'order'; readonly order: UnionOrder; readonly fetchedAt: Date }
   | { readonly kind: 'payload_missing' }
   | { readonly kind: 'row_missing' };
 
@@ -62,7 +63,7 @@ export function createJdArchivedOrders(deps: JdArchivedOrdersDeps): JdArchivedOr
       const stored = await db
         .withSchema('app')
         .selectFrom('union_raw_payloads')
-        .select('payload')
+        .select(['payload', 'fetched_at'])
         .where('id', '=', BigInt(ref.rawPayloadId))
         .where('app_id', '=', ref.appId)
         .where('platform', '=', 'jd')
@@ -95,7 +96,7 @@ export function createJdArchivedOrders(deps: JdArchivedOrdersDeps): JdArchivedOr
         productKeyMode: mode,
         settleByPayMonth: settles,
       });
-      return { kind: 'order', order };
+      return { kind: 'order', order, fetchedAt: stored.fetched_at };
     },
   };
 }

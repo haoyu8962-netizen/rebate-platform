@@ -22,6 +22,8 @@ const PAYLOAD_ID = '4242';
 const SYNCED = '2026-11-02T02:00:00.000Z';
 const BEFORE_PAY = '2026-11-20T15:59:59.999Z';
 const PAST = '2026-11-20T16:00:00.000Z';
+/** 归档行的入档时刻，原样带出（不取此刻的时钟）。 */
+const FETCHED = new FixedClock(SYNCED).now();
 
 function rowOf(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -88,7 +90,7 @@ function archive(body: string | null, now: string, deps: Partial<JdArchivedOrder
       return Promise.resolve({
         executeQuery<R>(compiled: { parameters: readonly unknown[] }): Promise<QueryResult<R>> {
           asked.push(compiled.parameters);
-          const rows = body === null ? [] : [{ payload: gzipSync(body) }];
+          const rows = body === null ? [] : [{ payload: gzipSync(body), fetched_at: FETCHED }];
           return Promise.resolve({ rows: rows as R[] });
         },
         streamQuery() {
@@ -126,7 +128,7 @@ it.each([
     });
     const original = (await synced(body, mode))[1];
     expect(original).toMatchObject({ sub_order_id: '9001', item_id: itemId });
-    expect(await read()).toEqual({ kind: 'order', order: original });
+    expect(await read()).toEqual({ kind: 'order', order: original, fetchedAt: FETCHED });
     expect(modes).toHaveBeenCalledWith(APP);
     expect(asked[0]).toEqual(expect.arrayContaining([BigInt(PAYLOAD_ID), APP, 'jd', 'order']));
   },
@@ -147,6 +149,7 @@ it('[AC-B2-19a-UNIT#18] payMonth 过后：除结算佣金与结算时间外与�
       settle_commission_fen: 789n,
       settled_at: new FixedClock('2026-11-19T16:00:00.000Z').now(),
     },
+    fetchedAt: FETCHED,
   });
   expect(settle).toHaveBeenCalledExactlyOnceWith(APP);
 });

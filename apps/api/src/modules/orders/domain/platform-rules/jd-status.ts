@@ -26,7 +26,8 @@ type FinishedReport = Pick<
   'platform' | 'raw_status' | 'settle_commission_fen' | 'settled_at'
 >;
 
-function isFinished(order: FinishedReport): boolean {
+/** 已完成的报文（京东 17）：payMonth 只随它起作用，不管带没带已结算信号。 */
+export function isFinishedReport(order: FinishedReport): boolean {
   return order.platform === PAY_MONTH_PLATFORM && order.raw_status === '17';
 }
 
@@ -39,10 +40,10 @@ function carriesSettlement(order: FinishedReport): boolean {
  * 结算佣金（0 与负数都算）与结算时间才是已结算。
  */
 export function isFinishedSettled(order: FinishedReport): boolean {
-  return isFinished(order) && carriesSettlement(order);
+  return isFinishedReport(order) && carriesSettlement(order);
 }
 
 /** 17 而适配器没给已结算信号：payMonth 未过或没有值，或者开关关着。 */
 export function isFinishedUnsettled(order: FinishedReport): boolean {
-  return isFinished(order) && !carriesSettlement(order);
+  return isFinishedReport(order) && !carriesSettlement(order);
 }

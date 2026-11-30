@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { FixedClock } from '../../platform/index.ts';
 import {
   isAwaitingPaymentDrop,
+  isFinishedReport,
   isFinishedSettled,
   isFinishedUnsettled,
   isOrderSourceMismatch,
@@ -61,5 +62,20 @@ it('[AC-B2-19a-UNIT#1] 已结算信号 = 京东 17 且结算佣金（0 与负数
     const order = { ...report, ...other };
     expect(isFinishedSettled(order)).toBe(false);
     expect(isFinishedUnsettled({ ...order, settle_commission_fen: null })).toBe(false);
+  }
+});
+
+// 错实现：不限平台或码；要求带已结算信号。
+it('[AC-B2-19a-UNIT#30] 已完成的报文 = 京东 17，不看带没带已结算信号', () => {
+  expect(isFinishedReport(report)).toBe(true);
+  expect(isFinishedReport({ ...report, settle_commission_fen: null, settled_at: null })).toBe(true);
+  for (const other of [
+    { raw_status: '16' },
+    { raw_status: '017' },
+    { raw_status: null },
+    { platform: 'pdd' as const },
+    { platform: 'taobao' as const },
+  ]) {
+    expect(isFinishedReport({ ...report, ...other })).toBe(false);
   }
 });

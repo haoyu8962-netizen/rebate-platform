@@ -4,6 +4,7 @@
 export {
   PAY_MONTH_PLATFORM,
   isAwaitingPaymentDrop,
+  isFinishedReport,
   isFinishedSettled,
   isFinishedUnsettled,
   isOrderSourceMismatch,

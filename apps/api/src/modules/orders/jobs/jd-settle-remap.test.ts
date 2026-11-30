@@ -17,6 +17,7 @@ import type { SyncAccount } from '../application/sync-ports.ts';
 import { createJdSettleRemapDispatch, handleJdSettleRemap } from './jd-settle-remap.ts';
 
 const NOW = '2026-11-21T02:00:00.000Z';
+const FETCHED = new FixedClock('2026-11-02T02:00:00.000Z').now();
 
 interface Candidate {
   readonly order_id: string;
@@ -106,7 +107,7 @@ it('[AC-B2-19a-UNIT#12] 整页就翻下一页，翻到不满一页为止；送�
   const first = candidates(500);
   const second = candidates(1, 500);
   const { asked, process, failure } = await remap([first, second], (ref) =>
-    Promise.resolve({ kind: 'order', order: dto(ref, true) }),
+    Promise.resolve({ kind: 'order', order: dto(ref, true), fetchedAt: FETCHED }),
   );
   expect(failure).toBeNull();
   expect(process).toHaveBeenCalledTimes(501);
@@ -116,14 +117,14 @@ it('[AC-B2-19a-UNIT#12] 整页就翻下一页，翻到不满一页为止；送�
   expect(process.mock.calls[500]?.[1]).toMatchObject({
     ...PAYLOAD,
     platform: 'jd',
-    archived: { raw_payload_id: '501' },
+    archived: { raw_payload_id: '501', fetched_at: FETCHED.toISOString() },
   });
 });
 
 // 错实现：未到 payMonth 的单也拿旧归档去走更新（配置或映射变过时会改写订单）。
 it('[AC-B2-19a-UNIT#13] 重映射后仍未到已结算的不送流水线，也不告警', async () => {
   const { process, logger, failure } = await remap([candidates(1)], (ref) =>
-    Promise.resolve({ kind: 'order', order: dto(ref, false) }),
+    Promise.resolve({ kind: 'order', order: dto(ref, false), fetchedAt: FETCHED }),
   );
   expect(failure).toBeNull();
   expect(process).not.toHaveBeenCalled();
@@ -135,7 +136,7 @@ it('[AC-B2-19a-UNIT#14] 一单抛错：其余照跑，最后任务失败；日�
   const { process, logger, failure } = await remap([candidates(2)], (ref) =>
     ref.subOrderId === 'sub-0'
       ? Promise.reject(new Error('unit failure of sub-0'))
-      : Promise.resolve({ kind: 'order', order: dto(ref, true) }),
+      : Promise.resolve({ kind: 'order', order: dto(ref, true), fetchedAt: FETCHED }),
   );
   expect(failure).toContain('JD_SETTLE_REMAP_FAILED: 1 orders');
   expect(process).toHaveBeenCalledTimes(1);
@@ -193,4 +194,71 @@ it('[AC-B2-19a-UNIT#16] 投递：失败的账号下一轮再投，已投的当�
   clock.set('2026-11-21T16:00:00.000Z');
   await dispatch('jd');
   expect(sent()).toEqual(['a', 'b', 'b', 'a', 'b']);
+});
+
+/** 排他队列：同键任务还没完就返回 null，不入队（platform/queue 第 4 节）。 */
+function exclusiveQueue() {
+  const held = new Set<string>();
+  const accepted: string[] = [];
+  const send = vi.fn<JobQueue['send']>(async (_queue, _name, _payload, options) => {
+    const { singletonKey = '' } = options;
+    if (held.has(singletonKey)) return null;
+    held.add(singletonKey);
+    accepted.push(singletonKey);
+    return 'unit';
+  });
+  return { send, accepted, finish: (singletonKey: string) => held.delete(singletonKey) };
+}
+
+const dispatcher = (clock: FixedClock, send: JobQueue['send']) =>
+  createJdSettleRemapDispatch({
+    clock,
+    queue: { send },
+    access: {
+      listEnabledAccounts: () =>
+        Promise.resolve([
+          { ...PAYLOAD, platform: 'jd' as const, sync_start_at: null },
+          { ...PAYLOAD, union_account_id: 'other', platform: 'jd' as const, sync_start_at: null },
+        ]),
+    },
+  });
+
+// 错实现：键不带会计日（前一天的任务还在，当天返回 null 却记成已投，漏一天）→ 次日没有新任务；键按 UTC 日 → 北京 00:00
+// 仍是同一个键；键少了账号 → 第二个账号被挡；键带时刻 → 同一天重启后又投。
+it('[AC-B2-19a-UNIT#28] 昨天的任务还没跑完，北京次日 00:00 起照投当天的；各账号各一个', async () => {
+  const clock = new FixedClock('2026-11-28T15:59:59.999Z');
+  const { send, accepted } = exclusiveQueue();
+  const dispatch = dispatcher(clock, send);
+  await dispatch('jd');
+  expect(accepted).toHaveLength(2);
+  clock.set('2026-11-28T16:00:00.000Z');
+  await dispatch('jd');
+  expect(accepted).toEqual([
+    'jd-settle-remap:unit-app:unit-account:2026-11-28',
+    'jd-settle-remap:unit-app:other:2026-11-28',
+    'jd-settle-remap:unit-app:unit-account:2026-11-29',
+    'jd-settle-remap:unit-app:other:2026-11-29',
+  ]);
+});
+
+// 错实现：返回 null 当没投成，每轮重投重查。
+it('[AC-B2-19a-UNIT#29] 同一会计日 send 返回 null（重启后同日任务还在）：记已投，当天不再投；次日照投', async () => {
+  const clock = new FixedClock('2026-11-29T02:00:00.000Z');
+  const { send, accepted, finish } = exclusiveQueue();
+  await dispatcher(clock, send)('jd');
+  const restarted = dispatcher(clock, send);
+  await restarted('jd');
+  expect(send).toHaveBeenCalledTimes(4);
+  expect(accepted).toHaveLength(2);
+  // 同日的任务跑完、键放开后也不再投。
+  for (const singletonKey of accepted) finish(singletonKey);
+  clock.set('2026-11-29T15:59:59.999Z');
+  await restarted('jd');
+  expect(send).toHaveBeenCalledTimes(4);
+  clock.set('2026-11-29T16:00:00.000Z');
+  await restarted('jd');
+  expect(accepted.slice(2)).toEqual([
+    'jd-settle-remap:unit-app:unit-account:2026-11-30',
+    'jd-settle-remap:unit-app:other:2026-11-30',
+  ]);
 });

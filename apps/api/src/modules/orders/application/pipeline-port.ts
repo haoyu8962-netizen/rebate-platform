@@ -39,7 +39,8 @@
 //   每轮调用，取本 App 本平台、建键早于 Clock.now() 减宽限、没有已发行的 SITE_MISMATCH 键，逐条发 P1 再插已发行；
 //   不取行锁，并发两轮可能同键各发一次（D10-3163）。丢弃判定、丢弃键与丢弃计数不变。
 // - B2-19a（BR-FUND-02）：京东 17 带已结算信号的首态按 PLATFORM_SETTLED（P12，domain/order-event.ts）；ctx.archived 是日跑
-//   从旧归档重映射来的 DTO，锁内重核后才走更新，不满足即 stale。
+//   从旧归档重映射来的 DTO，锁内重核后才走更新，不满足即 stale。京东 17 内容没变（unchanged）而单仍 RECEIVED 时，把
+//   orders.raw_payload_id 推进到本次归档：payMonth 不进 DTO，只看内容会让补拉留在旧 payMonth 那页上。
 // 日志只打平铺字段（platform、app_id、reason、outcome），不打子订单号与买家参数。
 import { accountingDate } from '@couli/domain';
 import type { DB } from '@couli/db';
@@ -56,13 +57,19 @@ import {
 } from '../domain/commission-snapshot.ts';
 import { orderContentHash } from '../domain/content-hash.ts';
 import { planImportState } from '../domain/import-state.ts';
-import { isAwaitingPaymentDrop, isOrderSourceMismatch } from '../domain/jd-status.ts';
+import {
+  isAwaitingPaymentDrop,
+  isFinishedReport,
+  isOrderSourceMismatch,
+} from '../domain/jd-status.ts';
 import { mapOrderStatus } from '../domain/order-event.ts';
 import { rawItemId, rawPayloadId } from '../domain/order-fields.ts';
 import { incomingShopId, shouldDeferOrderSource } from '../domain/source-shop.ts';
+import { instantAt, parseInstantMs } from '../domain/sync-window.ts';
 import { reportedSettleFen } from '../domain/update-plan.ts';
 import { lockOrderKey } from '../infra/order-lock.ts';
 import {
+  advanceRawPayload,
   bumpCounter,
   hasNewerRefused,
   insertImportedOrder,
@@ -284,7 +291,35 @@ export function createOrderPipeline(
     const stored = current.raw_payload_id;
     if (current.platform_status !== 'RECEIVED' || stored === null) return false;
     if (stored.toString(10) !== archived.raw_payload_id) return false;
-    return !(await hasNewerRefused(trx, { ...current, raw_payload_id: stored }));
+    const { app_id, platform, sub_order_id } = current;
+    return !(await hasNewerRefused(trx, {
+      app_id,
+      platform,
+      sub_order_id,
+      raw_payload_id: stored,
+      fetched_at: instantAt(
+        deps.clock.now(),
+        parseInstantMs(archived.fetched_at, 'archived.fetched_at'),
+      ),
+    }));
+  }
+
+  /**
+   * B2-19a：内容没变的同步报文仍可能换了 payMonth（不进 DTO）。待结算的单把归档号推进到这页，补拉按最新的判；
+   * 补拉自己不推进，旧号不回退，原来没有归档号的不补。
+   */
+  async function followArchive(
+    trx: Transaction<DB>,
+    current: Selectable<DB['orders']>,
+    order: UnionOrder,
+    ctx: OrderPipelineContext,
+  ): Promise<void> {
+    if (ctx.archived !== undefined) return;
+    if (current.platform_status !== 'RECEIVED' || !isFinishedReport(order)) return;
+    const incoming = rawPayloadId(order);
+    const stored = current.raw_payload_id;
+    if (incoming === null || stored === null || incoming <= stored) return;
+    await advanceRawPayload(trx, current, incoming);
   }
 
   async function existing(
@@ -324,6 +359,7 @@ export function createOrderPipeline(
       }
     }
     if (orderContentHash(order) === current.content_hash) {
+      await followArchive(trx, current, order, ctx);
       return { kind: 'unchanged', order_id: current.order_id };
     }
     if (deps.updateStep === undefined) {

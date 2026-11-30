@@ -50,6 +50,27 @@ export async function readOrder(
     .executeTakeFirst();
 }
 
+/**
+ * B2-19a：内容没变的新报文把 RECEIVED 单的归档号推进到它那页，只在新号更大时；只写这一列（row_version、updated_at、
+ * 历史都不动）。状态与新旧号在 WHERE 里再核一次。
+ */
+export async function advanceRawPayload(
+  trx: Trx,
+  order: Pick<Selectable<DB['orders']>, 'order_id' | 'attr_at' | 'app_id'>,
+  rawPayloadId: bigint,
+): Promise<void> {
+  await trx
+    .withSchema('app')
+    .updateTable('orders')
+    .set({ raw_payload_id: rawPayloadId })
+    .where('order_id', '=', order.order_id)
+    .where('attr_at', '=', order.attr_at)
+    .where('app_id', '=', order.app_id)
+    .where('platform_status', '=', 'RECEIVED')
+    .where('raw_payload_id', '<', rawPayloadId)
+    .execute();
+}
+
 /** The sub-order numbers an order_keys lookup asks for: one number, or several (IN). */
 export interface OrderKeyLookup {
   readonly app_id: string;
@@ -241,7 +262,8 @@ export type PendingReason =
 
 /**
  * B2-19a：该子订单在这页归档之后还有被拒收的报文：open 的 ORDER_ROW_INVALID（好行一到就解决，open 即说明更晚的行坏了），
- * 或 raw_payload_id 比这页更新的 open ILLEGAL_TRANSITION。
+ * 或 open 的 ILLEGAL_TRANSITION 满足其一——raw_payload_id 比这页大，或 detected_at 晚于这页的入档时刻。同键 open 合并时
+ * 只刷新 detected_at、raw_payload_id 仍是首条（writePending），只比归档号认不出合并进去的后一次拒收。
  */
 export async function hasNewerRefused(
   trx: Trx,
@@ -250,6 +272,8 @@ export async function hasNewerRefused(
     readonly platform: string;
     readonly sub_order_id: string;
     readonly raw_payload_id: bigint;
+    /** 这页归档的入档时刻（union_raw_payloads.fetched_at）。 */
+    readonly fetched_at: Date;
   },
 ): Promise<boolean> {
   const row = await trx
@@ -265,7 +289,10 @@ export async function hasNewerRefused(
         eb('reason', '=', 'ORDER_ROW_INVALID'),
         eb.and([
           eb('reason', '=', 'ILLEGAL_TRANSITION'),
-          eb('raw_payload_id', '>', input.raw_payload_id),
+          eb.or([
+            eb('raw_payload_id', '>', input.raw_payload_id),
+            eb('detected_at', '>', input.fetched_at),
+          ]),
         ]),
       ]),
     )
