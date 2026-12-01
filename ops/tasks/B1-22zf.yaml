@@ -1,0 +1,32 @@
+id: B1-22zf
+repo: rebate-platform
+title: 'FU-PID-TLJ-SCENE-TAOBAO-ONLY：推广位登记 / 修改拒「非淘宝平台 + pid_scene taolijin」（后台 adminCreateUnionPid / adminUpdateUnionPid 与推广位 CLI 两个写入口，回 20001 字段 pid_scene），淘宝 taolijin 照旧'
+type: impl
+# 2026-12-01 funds 入账（编排 D10-4126 / D10-4128；来源 B1-08zzk 资金评审 r1 S0 的登记侧，D10-3997：BR-CALC-19 的「我方淘礼金推广位」即淘宝淘礼金，京东 / 拼多多登成 taolijin 是配置错）。union 归属表写入口，RV2。
+# 现状（主干 809fa9743，只读核过）：union_pids 只有两个应用写入口——① 后台 application/admin-pids.ts（create :266、update :324 合并行后都过 checkIdentity :218，只校验 isPidScene；activate 不复核身份字段）；
+#   ② CLI pids/service.ts registerPid :474（只 isPidScene）。DB 约束 union_pids_pid_scene_check 只限值集合、不与平台关联；无迁移种子、联盟同步不写 union_pids。后台表单 apps/admin unions/model.ts PID_SCENES 对三平台同一组六值。
+# 错登的影响（B1-08zzk 已在计算侧兜住：planCommissionSnapshot / planSnapshotRetry 只认 taolijinPidScene 平台）：① 快照返利模式——已兜；② buy_type——taolijin 与 self_buy 同映射 self（orders/domain/attribution.ts），无差；
+#   ③ 转链——scene=taolijin 受 tlj.enabled 门（默认关，D7），开关打开后京东 / 拼多多可取到错登的 taolijin 位（linking 不按平台限 scene），本单从登记侧堵住；④ 拼多多 custom_parameters.sc 带 pid_scene，只作统计。
+# 做法：两个写入口在现有场景合法校验之后加一句「pid_scene = taolijin 且 platform ≠ taobao → 拒」：后台走现有 AdminPidFieldsError(['pid_scene'])（20001，字段 pid_scene，契约现有形状，不新增错误码、不改契约）；
+#   CLI 走现有 invalid（UNION_PIDS_EXIT 参数 / 服务拒绝，照现码）。update 对合并后的行判（改平台或改场景都拦）。不写库、不写审计、不占幂等键（与其它字段错同一路径）。二次验证档位照现行（写入口已 super + step-up），不新加机制。
+# 不做（D10-4128）：DB 约束（要迁移、会撞冻结 [AC-B1-19b#21] / [#22] 的京东 taolijin 种子直插）；存量错登行（编排请 ops 在 staging 只读计数，非零另定，不挡本单）；activate 不加复核；后台表单按平台收选项（FU-ADMIN-PID-SCENE-BY-PLATFORM，前端排后）；契约不改。
+# 规则测试钉（新目录）：① 后台 POST 京东 / 拼多多 + taolijin → 20001 字段 pid_scene，不建行、无审计；② 后台 PATCH 一条 pending 的京东行把场景改成 taolijin、或把 pending 的淘宝 taolijin 行平台改成京东 → 同拒，行不变；
+#   ③ 淘宝 + taolijin 照旧可登记（POST 成功、pending）；④ 其余场景在京东 / 拼多多照旧；⑤ CLI registerPid 京东 + taolijin → 拒、不写行与审计，淘宝 taolijin 照旧。每条主干上先红（主干全部接受）。
+# 冻结用例：入账前探针（临时树两入口加此校验，--tests test/spec/union、linking、admin 与 union 模块）725 文件 / 9460 条全绿（couli-runs/FU-PIDTLJ/probe.done，B1-08zzk/tests/9）→ modify_existing 0（现有用例的京东 taolijin 行都是直插种子，不经写入口）。
+# 08 BR-ATTR-02 细则「后台登记与启停」补这条，编排放进规划回写批次（D10-4128 ⑤）。
+refs: [BR-ATTR-02, BR-CALC-19]
+refs_hash:
+  BR-ATTR-02: c496154f5bcf
+  BR-CALC-19: dc5707a12393
+deps: [B1-08zzk]
+paths:
+  - 'apps/api/src/modules/union/application/{admin-pids,admin-pids.test}.ts'
+  - 'apps/api/src/modules/union/pids/{service,service.test}.ts'
+test_paths:
+  - 'test/spec/union/pids-tlj-taobao-only/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/union/**'
+status: todo
