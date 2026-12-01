@@ -96,7 +96,8 @@ it('[AC-B1-08k#12] PDD est 有值时本次报文缺服务费照常生成；est �
 });
 
 it('[AC-B1-08k#13] 淘礼金面额未匹配仍生成快照，红包记空且默认不返利', () => {
-  expect(planCommissionSnapshot(input({ pidScene: 'taolijin' }))).toMatchObject({
+  const order = { ...input().order, platform: 'taobao' as const };
+  expect(planCommissionSnapshot(input({ pidScene: 'taolijin', order }))).toMatchObject({
     kind: 'call',
     input: { tljRedpacketFen: null, rebateMode: 'none' },
   });

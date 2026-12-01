@@ -20,7 +20,8 @@ function orderBuyType(value: string | null): 'self' | 'share' {
  * 平台，即拼多多与淘宝）：N 已是适配器算好的净额（B1-08zh / B1-04zz），这里不再扣；N 为空时该列为空 →
  * SERVICE_FEE_RATE_MISSING，否则 AMOUNT_PARSE_FAILED。platform_modified 缺首次迁移报文时同样 skip，由扫描器记 warn。
  * 佣金基数：结算收入非空取结算、否则预估（BR-CALC-02）；observed 的 paidAt 取状态历史首条到 PAID+ 的时刻。
- * 扫描路径没有推广位场景端口：淘宝单（可能是淘礼金）同样 skip，其余平台按非淘礼金。只读，不写库。
+ * 推广位场景读 orders.attr_pid_scene（命中时持久化，B1-08zzi / B1-08zzk）：非空即用；为空时扫描路径没有推广位端口、
+ * 不现查——淘宝单（可能是淘礼金）skip pid_scene_unknown，其余平台按非淘礼金。只读，不写库。
  */
 export async function readSnapshotRetryInput(
   trx: Transaction<DB>,
@@ -54,6 +55,7 @@ export async function readSnapshotRetryInput(
     ownerUserId: order.user_id,
     paid,
     serviceFeeFen: order.service_fee_fen ?? 'unknown',
-    pidScene: 'unknown',
+    // B1-08zzk（D10-3979 / D10-3985 ①）：命中时持久化的场景；用 ?? 兼容不带这一列的替身行，列为空照旧 'unknown'。
+    pidScene: order.attr_pid_scene ?? 'unknown',
   });
 }

@@ -174,6 +174,11 @@ it.each(['platform_paid_at_missing', 'platform_modified', 'taobao'] as const)(
     });
 
     const { f, before, jdRow } = await cohort(skip === 'platform_paid_at_missing' ? 'none' : skip);
+    await db
+      .updateTable('orders')
+      .set({ attr_pid_scene: null })
+      .where('app_id', '=', f.ctx.app_id)
+      .execute();
     if (skip === 'platform_paid_at_missing') {
       // paid_at_source 是 platform 而 paid_at 为空：paidAt 不可恢复，扫描必然 skip。
       await db

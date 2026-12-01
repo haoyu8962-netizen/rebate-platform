@@ -149,7 +149,7 @@ it('[AC-B1-08k#U4] 金额缺失与服务费缺失进 pending，不按 0；N 已�
   ).toMatchObject({ kind: 'call', input: { nBaseFen: 500n } });
 });
 
-it('[AC-B1-08k#U5] 入参逐字段：淘礼金 none + 红包空，非淘礼金红包 0；补贴、活动、归属照传', () => {
+it('[AC-B1-08k#U5] 入参逐字段：淘宝淘礼金 none + 红包空，非淘礼金与非淘宝的 taolijin 红包 0；补贴、活动、归属照传', () => {
   const order = { ...input().order, activity_type: 'unit-activity', subsidy_commission_fen: 7n };
   expect(planCommissionSnapshot(input({ order }))).toEqual({
     kind: 'call',
@@ -169,9 +169,15 @@ it('[AC-B1-08k#U5] 入参逐字段：淘礼金 none + 红包空，非淘礼金�
       ownerUserId: 'unit-owner',
     },
   });
-  expect(planCommissionSnapshot(input({ pidScene: 'taolijin' }))).toMatchObject({
+  const taobao = { ...input().order, platform: 'taobao' as const };
+  expect(planCommissionSnapshot(input({ order: taobao, pidScene: 'taolijin' }))).toMatchObject({
     kind: 'call',
     input: { rebateMode: 'none', tljRedpacketFen: null, tljDeductFen: 0n },
+  });
+  // 非淘宝平台的推广位登成 taolijin 按普通分佣（BR-CALC-19，D10-3997）。
+  expect(planCommissionSnapshot(input({ pidScene: 'taolijin' }))).toMatchObject({
+    kind: 'call',
+    input: { platform: 'pdd', rebateMode: null, tljRedpacketFen: 0n },
   });
   expect(planCommissionSnapshot(input({ pidScene: null }))).toMatchObject({
     kind: 'call',

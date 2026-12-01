@@ -160,7 +160,11 @@ export function planCommissionSnapshot(input: PlanCommissionSnapshotInput): Comm
   // BR-CALC-19 / 27：淘礼金面额匹配（tlj_grants）未实现，一律视为匹配不到 → 照常生成、rebate_mode=none、
   // 红包面额记空（D10-68；待处理与告警由调用方写）；非淘礼金 rebate_mode 为空、红包 0。
   // 淘礼金扣除只在 normal 模式下非 0，这里恒为 0。
-  const taolijin = input.pidScene === TAOLIJIN_SCENE;
+  // 淘礼金只认声明 taolijinPidScene 的平台（淘宝）；别的平台推广位即使登成 taolijin 也按普通分佣
+  // （BR-CALC-19，D10-3997）。
+  const taolijin =
+    findPlatformRules(order.platform)?.taolijinPidScene === true &&
+    input.pidScene === TAOLIJIN_SCENE;
   return {
     kind: 'call',
     input: {

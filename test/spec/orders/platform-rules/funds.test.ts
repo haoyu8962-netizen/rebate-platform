@@ -268,7 +268,7 @@ it('[AC-B1-08za#15] 淘礼金推广位场景（补偿重试）：只有淘宝在
   expect(REGISTERED_PLATFORMS.filter((p) => PINNED[p].taolijinPidScene)).toEqual(['taobao']);
 });
 
-it('[AC-B1-08za#16] 淘礼金推广位场景已知时不按平台分支：任何平台推广位为 taolijin → rebate_mode none、红包记空；其余场景 → 空模式、红包 0', () => {
+it('[AC-B1-08za#16] 淘礼金只认声明 taolijinPidScene 的平台：淘宝推广位为 taolijin → rebate_mode none、红包记空；其它平台与其余场景 → 空模式、红包 0', () => {
   const platforms: readonly PlatformCode[] = [...REGISTERED_PLATFORMS, ...UNREGISTERED];
   for (const platform of REGISTERED_PLATFORMS) {
     const rules = rulesOf(platform);
@@ -277,7 +277,11 @@ it('[AC-B1-08za#16] 淘礼金推广位场景已知时不按平台分支：任何
   for (const platform of platforms) {
     const fee = 0n;
     for (const pidScene of ['taolijin', 'share', 'self_buy', 'agent', 'fallback', null]) {
-      const taolijin = pidScene === 'taolijin';
+      const taolijin =
+        pidScene === 'taolijin' &&
+        REGISTERED_PLATFORMS.some(
+          (registered) => registered === platform && PINNED[registered].taolijinPidScene,
+        );
       expect(
         planCommissionSnapshot(snapshotInput(platform, { fee, pidScene })),
         `${platform} ${pidScene}`,

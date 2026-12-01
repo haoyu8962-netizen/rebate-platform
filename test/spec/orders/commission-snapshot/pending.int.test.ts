@@ -125,7 +125,17 @@ it.each(['AMOUNT_PARSE_FAILED', 'SERVICE_FEE_RATE_MISSING'])(
 );
 
 it('[AC-B1-08k#39] 淘礼金面额未匹配仍调用快照，传 null 面额与 none 模式', async () => {
-  const f = await fresh(db);
+  const f = await fresh(db, {
+    platform: 'taobao',
+    attr_params: {
+      relation_id: 'synthetic-relation',
+      sub_union_id: null,
+      custom_parameters: null,
+    },
+  });
+  f.findBindings.mockResolvedValue([
+    { user_id: f.userId, bound_at: f.incoming.paid_at!, released_at: null, cooldown_until: null },
+  ]);
   f.findPid.mockResolvedValue([{ pid_scene: 'taolijin', status: 'active', site_id: null }]);
   const port = fakePort();
   expect(await runFresh(f, port)).toMatchObject({ ok: true, value: { kind: 'inserted' } });

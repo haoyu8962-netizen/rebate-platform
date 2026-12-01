@@ -217,3 +217,63 @@ it('[AC-B1-08v#U3] 必然 skip 的两类：platform_modified、淘宝；拼多�
   expect(isScanSkipCertain({ ...base, platform: 'taobao' })).toBe(true);
   expect(isScanSkipCertain({ ...base, platform: 'pdd', est_commission_fen: null })).toBe(false);
 });
+
+// —— B1-08zzk：扫描读 orders.attr_pid_scene；淘宝只在场景列为空时必然 skip ——
+
+it('[AC-B1-08zzk#U1] 淘宝按传入场景选返利模式：taolijin → none，share → 普通，unknown 仍 skip pid_scene_unknown', () => {
+  const taobao = { ...input().order, platform: 'taobao' as const };
+  expect(planSnapshotRetry(input({ order: taobao, pidScene: 'taolijin' }))).toMatchObject({
+    kind: 'call',
+    input: { platform: 'taobao', rebateMode: 'none', tljRedpacketFen: null },
+  });
+  expect(planSnapshotRetry(input({ order: taobao, pidScene: 'share' }))).toMatchObject({
+    kind: 'call',
+    input: { platform: 'taobao', rebateMode: null, tljRedpacketFen: 0n },
+  });
+  expect(planSnapshotRetry(input({ order: taobao, pidScene: 'unknown' }))).toEqual({
+    kind: 'skip',
+    reason: 'pid_scene_unknown',
+  });
+});
+
+it('[AC-B1-08zzk#U2] isScanSkipCertain：淘宝场景列非空不算必然 skip，列 null 或不带这一列仍算；与 planSnapshotRetry 一致', () => {
+  const base: ScanSkipOrder = {
+    platform: 'taobao',
+    est_commission_fen: 789n,
+    settle_commission_fen: null,
+    service_fee_fen: null,
+    paid_at_source: 'platform',
+    paid_at: at('2026-10-17T10:00:00.000Z'),
+  };
+  const taobao = { ...input().order, platform: 'taobao' as const };
+  for (const scene of ['taolijin', 'share']) {
+    expect(isScanSkipCertain({ ...base, attr_pid_scene: scene }), scene).toBe(false);
+    expect(planSnapshotRetry(input({ order: taobao, pidScene: scene })).kind, scene).toBe('call');
+  }
+  expect(isScanSkipCertain({ ...base, attr_pid_scene: null })).toBe(true);
+  expect(isScanSkipCertain(base)).toBe(true);
+  expect(planSnapshotRetry(input({ order: taobao })).kind).toBe('skip');
+  // 场景列非空时其余必然 skip 条件照旧成立。
+  expect(
+    isScanSkipCertain({ ...base, attr_pid_scene: 'share', paid_at_source: 'platform_modified' }),
+  ).toBe(true);
+  // 别的平台场景列不影响判定。
+  expect(isScanSkipCertain({ ...base, platform: 'jd', attr_pid_scene: null })).toBe(false);
+  expect(isScanSkipCertain({ ...base, platform: 'jd', attr_pid_scene: 'taolijin' })).toBe(false);
+});
+
+it('[AC-B1-08zzk#U5] 淘礼金只认淘宝：京东 / 拼多多场景 taolijin 按普通分佣 call，淘宝 taolijin → none', () => {
+  // BR-CALC-19，D10-3997：别的平台推广位即使登成 taolijin 也不是我方淘礼金。
+  for (const platform of ['jd', 'pdd'] as const) {
+    const order = { ...input().order, platform };
+    expect(planSnapshotRetry(input({ order, pidScene: 'taolijin' })), platform).toMatchObject({
+      kind: 'call',
+      input: { platform, rebateMode: null, tljRedpacketFen: 0n, tljDeductFen: 0n },
+    });
+  }
+  const taobao = { ...input().order, platform: 'taobao' as const };
+  expect(planSnapshotRetry(input({ order: taobao, pidScene: 'taolijin' }))).toMatchObject({
+    kind: 'call',
+    input: { platform: 'taobao', rebateMode: 'none', tljRedpacketFen: null, tljDeductFen: 0n },
+  });
+});
