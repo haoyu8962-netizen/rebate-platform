@@ -1148,6 +1148,16 @@ export interface OrderKeys {
   sub_order_id: string;
 }
 
+export interface OrderReportMarks {
+  accepted_payload_id: ColumnType<bigint, bigint, bigint> | null;
+  accepted_seq: ColumnType<bigint, bigint, bigint> | null;
+  app_id: string;
+  last_seq: ColumnType<bigint, bigint, bigint>;
+  platform: string;
+  sub_order_id: string;
+  updated_at: Timestamp;
+}
+
 export interface OrderRights {
   amount_fen: ColumnType<bigint, bigint, bigint> | null;
   answered_at: Timestamp | null;
@@ -2557,6 +2567,7 @@ export interface DB {
   notify_templates: NotifyTemplates;
   order_assignments: OrderAssignments;
   order_keys: OrderKeys;
+  order_report_marks: OrderReportMarks;
   order_rights: OrderRights;
   order_settlements: OrderSettlements;
   order_status_history: OrderStatusHistory;

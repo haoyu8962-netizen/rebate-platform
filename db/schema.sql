@@ -4827,6 +4827,23 @@ CREATE TABLE app.order_keys (
 
 
 --
+-- Name: order_report_marks; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.order_report_marks (
+    app_id text NOT NULL,
+    platform text NOT NULL,
+    sub_order_id text NOT NULL,
+    last_seq bigint NOT NULL,
+    accepted_seq bigint,
+    accepted_payload_id bigint,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT order_report_marks_accepted_check CHECK ((accepted_seq <= last_seq)),
+    CONSTRAINT order_report_marks_payload_check CHECK (((accepted_payload_id IS NULL) OR ((accepted_seq IS NOT NULL) AND (accepted_payload_id = accepted_seq))))
+);
+
+
+--
 -- Name: order_rights; Type: TABLE; Schema: app; Owner: -
 --
 
@@ -8580,6 +8597,14 @@ ALTER TABLE ONLY app.order_keys
 
 ALTER TABLE ONLY app.order_keys
     ADD CONSTRAINT order_keys_pkey PRIMARY KEY (platform, sub_order_id);
+
+
+--
+-- Name: order_report_marks order_report_marks_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.order_report_marks
+    ADD CONSTRAINT order_report_marks_pkey PRIMARY KEY (app_id, platform, sub_order_id);
 
 
 --
@@ -16651,6 +16676,14 @@ GRANT SELECT ON TABLE app.order_keys TO couli_readonly;
 
 
 --
+-- Name: TABLE order_report_marks; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE app.order_report_marks TO couli_app;
+GRANT SELECT ON TABLE app.order_report_marks TO couli_readonly;
+
+
+--
 -- Name: TABLE order_rights; Type: ACL; Schema: app; Owner: -
 --
 
@@ -19102,6 +19135,13 @@ GRANT SELECT ON TABLE app.union_pids TO couli_readonly;
 
 GRANT SELECT,INSERT ON TABLE app.union_raw_payloads TO couli_app;
 GRANT SELECT ON TABLE app.union_raw_payloads TO couli_readonly;
+
+
+--
+-- Name: SEQUENCE union_raw_payloads_id_seq; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE app.union_raw_payloads_id_seq TO couli_app;
 
 
 --

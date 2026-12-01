@@ -265,6 +265,8 @@ it('classifies every table of db/schema.sql: the funds and attribution tables an
     'order_assignments',
     // B1-09i: per-window progress of manual order sync (order prefix, attribution side).
     'order_sync_request_windows',
+    // B2-19c: per-order report marks of the jd settle remap (order prefix; D10-4112).
+    'order_report_marks',
     // B2-07a: R2 channel reconciliation (BR-WDR-23) — the daily run record (payout prefix) and the
     // detail rows (listed by name, CT-06zxj).
     'payout_recon_runs',
