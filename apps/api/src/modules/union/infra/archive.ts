@@ -12,7 +12,8 @@
 // - B1-04zzzzo：请求带 archiveOmitParams 时，点名的参数不进请求摘要（线路与签名不受影响）；缺省时摘要不变。
 // - B2-19c：请求带 archiveReserveId 时，inner 成功返回后、改写正文之前先取归档行 id（序列 nextval），再以该号
 //   插入；插入失败时把号以不可枚举的 receive_seq 挂在响应对象上。取号失败只记一条 warn，照旧用身份列默认值
-//   插入。取号与插入各自自动提交（同一事务里取号出错会连带插入失败）。inner 抛错不取号。
+//   插入。取号与插入各自自动提交（同一事务里取号出错会连带插入失败）。inner 抛错不取号。同一进程、同一 db
+//   句柄上的取号按响应到达次序逐个发出（前一个有了结果才发下一个）；改写与插入不排队。跨进程不保证次序。
 // 演示适配器不经传输，因此从不归档。
 import type { DB } from '@couli/db';
 import { sql, type Insertable, type Kysely } from 'kysely';
@@ -243,6 +244,26 @@ function attach(
 
 type ArchiveValues = Omit<Insertable<DB['union_raw_payloads']>, 'id' | 'created_at'>;
 
+/** B2-19c: per database handle, settles when the last queued id draw has settled; never rejects. */
+const lastDraws = new WeakMap<Kysely<DB>, Promise<void>>();
+
+/**
+ * B2-19c: runs `draw` once every draw queued earlier on the same handle has settled (fulfilled or
+ * rejected), so pooled connections cannot reorder them. The place in the queue is taken
+ * synchronously. Only the tail is kept, and it holds neither a result nor an error.
+ */
+function inArrivalOrder<T>(db: Kysely<DB>, draw: () => Promise<T>): Promise<T> {
+  const drawn = (lastDraws.get(db) ?? Promise.resolve()).then(draw);
+  lastDraws.set(
+    db,
+    drawn.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return drawn;
+}
+
 /** B2-19c: the same single-row insert under a drawn id (the identity column is GENERATED ALWAYS). */
 async function insertReserved(
   db: Kysely<DB>,
@@ -313,15 +334,20 @@ export function createArchivingTransport(
     return { body: '', failed: ARCHIVE_BODY_FAILED };
   };
 
-  /** B2-19c: the next archive row id, or undefined (one warn log) when it cannot be drawn. */
+  /**
+   * B2-19c: the next archive row id, or undefined (one warn log) when it cannot be drawn. Nothing
+   * may be awaited before inArrivalOrder: its call fixes this response's place in the order.
+   */
   const reserveId = async (
     request: UnionTransportRequest,
     context: ArchiveContext,
   ): Promise<string | undefined> => {
     try {
-      const { rows } = await sql<{ id: string }>`
-        SELECT nextval('app.union_raw_payloads_id_seq')::text AS id
-      `.execute(db);
+      const { rows } = await inArrivalOrder(db, () =>
+        sql<{ id: string }>`
+          SELECT nextval('app.union_raw_payloads_id_seq')::text AS id
+        `.execute(db),
+      );
       const id = rows[0]?.id;
       if (typeof id === 'string' && DECIMAL.test(id)) return id;
       throw new TypeError('sequence gave no decimal id');
