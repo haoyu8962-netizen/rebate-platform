@@ -474,7 +474,7 @@ paths:
                     refresh_token: example-refresh-token-one
                     refresh_expires_at: '2026-11-01T09:30:00+08:00'
                     session_scope: full
-                  personalization_off: false
+                  personalization_off: true
                   invite_bind:
                     result: bound
                     code: null
@@ -38408,7 +38408,10 @@ components:
           type: boolean
           description: |
             Effective personalization switch of the account after this login; the client
-            overwrites its local value with it. Value and merge: BR-ID-13.
+            overwrites its local value with it. Optional in the schema only for compatibility:
+            a server that supports personalization sync returns it in every successful login
+            response and in every successful /v1/auth/merge response; an older server may omit
+            it. Value and merge: BR-ID-13.
     LoginResponse:
       type: object
       additionalProperties: false
