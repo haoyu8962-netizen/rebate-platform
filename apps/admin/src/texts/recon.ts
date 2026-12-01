@@ -1,5 +1,5 @@
 // 对账与差错页文案（规格 admin-recon.md，画板 AdmReconDiffsList / AdmReconDiffs；F1-08e，核销 F1-08eb，
-// 黑名单复核确认扣回 F1-08ec）。差错单类型、来源、状态的中文名先从后台字典读（BR-TEXT-25
+// 黑名单复核确认扣回 F1-08ec，申诉恢复 / 平台恢复与联盟对账不一致的订单入口 F1-08ef）。差错单类型、来源、状态的中文名先从后台字典读（BR-TEXT-25
 // admin_dict.recon_diff_type.*、admin_dict.recon_diffs.source.*、admin_dict.recon_diff_status.*，
 // contracts/texts.admin.default.json）；字典还没有的类型（blacklist_after_credit）用下面 `types` 的名字，
 // 都没有时显示编码。错误措辞按 contracts/error-codes.yaml（BR-TEXT-14）；20001 的
@@ -84,6 +84,9 @@ export const reconTexts = {
     readOnly: '当前账号只读（fund.view），关闭差错单需要 fund.recon。',
     writeOffEntry: '核销',
     clawbackEntry: '确认扣回',
+    restoreEntry: '确认恢复',
+    ordersEntry: '去订单详情',
+    syncEntry: '按单号手动同步',
   },
   close: {
     title: '关闭差错单（不处理）',
@@ -166,5 +169,60 @@ export const reconTexts = {
     forbidden: '无权限确认扣回（需要 order.blacklist_clawback）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '扣回失败，请稍后重试。',
+  },
+  restore: {
+    title: '确认恢复',
+    note: '确认后由服务端按规则重新计算并补发返利（或把订单恢复到对应状态）；实补金额以服务端计算为准，可能与下面的差错单金额不同，也可能为 ¥0.00。不恢复请用【已关闭（不处理）】结案。',
+    target: (id: string): string => `差错单号：${id}`,
+    type: (name: string): string => `类型：${name}`,
+    ref: (ref: string): string => `关联单据：${ref}`,
+    expected: (amount: string): string => `差错单金额（登记时的金额，仅作展示）：${amount}`,
+    label: '备注（选填）',
+    placeholder: '选填，最多 200 字，会记入处理结果与操作日志',
+    submit: '确认恢复',
+    cancel: '取消',
+    retry: '原样重试',
+    check: '去核对最新状态',
+    invalid: '备注去掉首尾空白后最多 200 字',
+    rejected: '备注不符合要求（去掉首尾空白后 1–200 字），请修改后再提交',
+    done: (amount: string): string =>
+      `恢复完成：实补 ${amount}（服务端计算），差错单状态为「已调账」。`,
+    unknown:
+      '上次提交结果未知：未确认是否已恢复。备注已锁定，只能点【原样重试】（沿用同一次提交，不会重复补发），或去核对差错单最新状态。',
+    unknownHint: {
+      running: '服务端仍在处理上一次提交。',
+      expired: '登录已失效，重新登录后再点【原样重试】。',
+      forbidden: '当前账号暂无恢复权限，权限恢复后再点【原样重试】。',
+      rateLimited: '操作过于频繁，请稍候再点【原样重试】。',
+      other: '网络或服务异常，没有拿到确定答复。',
+    },
+    reasons: {
+      restore_not_supported:
+        '不能恢复：该差错单的类型或关联订单不支持恢复；差错单保持不变，可用【已关闭（不处理）】结案。',
+      restore_user_deleted:
+        '不能恢复：该会员已注销，无法补发；差错单保持不变，请用【已关闭（不处理）】结案。',
+      restore_platform_invalid:
+        '不能恢复：平台已再次判定该订单无效（或已有结算后失效记录）；差错单与资金都未变动，可用【已关闭（不处理）】结案。',
+      restore_commission_zero:
+        '不能恢复：该订单当前的联盟佣金为 0，不满足恢复条件；差错单保持不变，可用【已关闭（不处理）】结案。',
+      restore_snapshot_unavailable:
+        '不能恢复：该订单的佣金快照暂时无法生成（规则版本、付款时间或推广位场景不可用）；差错单保持不变，可稍后再处理或用【已关闭（不处理）】结案。',
+    },
+    conflictDiff: '该差错单的状态已变化（可能已被他人处理），本次未恢复；已重新读取最新状态。',
+    conflictOrder:
+      '本次未恢复：关联订单的状态已变化（已不是登记时的作废 / 扣回状态），差错单已过时；已重新读取，请用【已关闭（不处理）】结案。',
+    missing: '差错单不存在或已不可见，本次未恢复；已重新读取。',
+    forbidden: '无权限确认恢复（需要 order.restore）。',
+    expired: '登录已失效，本次未恢复；请重新登录后再提交。',
+    rateLimited: '操作过于频繁，本次未恢复；请稍后再提交。',
+    // 10003 (D10-3467): the server still asks this action for a verification the console does
+    // not run (D10-3425 ①); nothing was written.
+    stepUpRequired: '服务端暂时还要求本操作先完成身份验证，本次未执行恢复；可稍后再提交。',
+  },
+  union: {
+    syncRejected: '同步请求未被接受（平台或子订单号不符合要求）；差错单保持不变。',
+    // 20001 [order_nos]: the platform has no sync by order number (its max_order_nos is 0).
+    syncUnsupported:
+      '该平台暂不支持按单号同步，本次未提交；请点【去订单详情】到订单页改用按时间窗同步。差错单保持不变。',
   },
 } as const;

@@ -12,6 +12,18 @@
 // expected_fen 只作展示）→ 动态码（totp，每次新取令牌）→ 请求带 X-Step-Up-Token、Idempotency-Key
 // （打开对话框时生成，同框重试与 10003 重放沿用，新开换新）与 {note?}（空则 {}），从不传金额；
 // 实扣以返回的 clawed_back_fen 为准。各种拒绝都不把差错单移出列表、不在本地改状态。
+// 【确认恢复】POST …/{id}/restore（F1-08ef，restoreAdminReconDiff，BR-FUND-22）：只给 order.restore、
+// appeal_restore / platform_restore、待处理 / 处理中（账号申诉与订单申诉一样判，不读 resolution）；
+// 确认对话框（expected_fen 只作展示）→ 请求带 Idempotency-Key（打开对话框时生成，同框重试沿用）与
+// {note?}（空则 {}），从不传金额；不走二次验证、不带 X-Step-Up-Token（BR-ID-34 归 none，D10-3425 ①）。
+// 成功以返回的 recon_diff 刷新、提示金额取 restored_fen（0 也照显）。结果未知（D10-1731 / D10-1739：
+// 网络、超时、不可解析、5xx、40901 等，未知之后的 10403 / 10001 / 429 也算）锁定备注、只许原键原体重试；
+// 拿到确定答复才解锁，确定拒绝之后再交才换新键；关框或去核对时先重读该差错单与列表。
+// 联盟对账不一致（F1-08ef）：【去订单详情】跳 /orders?platform=…&q=…；【按单号手动同步】经订单页的
+// useSyncRequest 发 {platform, order_nos: [子订单号]}，提示同订单页（noticeOf），差错单不变；20001
+// [order_nos]（该平台 max_order_nos 为 0）提示不支持按单号同步、请到订单页按时间窗同步。
+// 【确认恢复】与【按单号手动同步】的结果提示记着所属差错单：该差错单的抽屉开着时显示在抽屉里，
+// 否则（含别的差错单的迟到结果）显示在列表上方，不覆盖、不清掉当前抽屉的提示。
 // TODO(规划/11 §7): 「对账任务」页签（任务列表、手动触发 R1、月末三项、导出）与工作台计数 — blocked on 契约未出
 import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -33,15 +45,17 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { noticeOf, useSyncRequest } from '../orders/sync.ts';
 import { ClawbackModal } from './ClawbackModal.tsx';
 import { CloseModal } from './CloseModal.tsx';
 import { DetailDrawer, type DetailState } from './DetailDrawer.tsx';
+import { RestoreModal } from './RestoreModal.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
 import {
   EMPTY_DRAFT,
@@ -63,9 +77,13 @@ import {
   listQuery,
   money,
   newRequestKey,
+  ordersAddress,
   rejectedFields,
+  restorable,
+  restoreFailureOf,
   rowOf,
   sourceLabel,
+  syncRefusedText,
   statusColor,
   statusLabel,
   typeLabel,
@@ -77,6 +95,8 @@ import {
   type ReconDiffSource,
   type ReconDiffStatus,
   type ReconDiffType,
+  type UnionOrderRef,
+  type UnknownHint,
 } from './model.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
@@ -90,7 +110,17 @@ interface ListData {
   readonly total: number;
 }
 
-type Notice = { readonly type: 'success' | 'error' | 'warning'; readonly text: string };
+type Notice = {
+  readonly type: 'success' | 'info' | 'error' | 'warning';
+  readonly text: string;
+};
+
+/**
+ * The result of a drawer action (restore, order sync) and the difference it answers. While that
+ * difference's drawer is open it is shown in the drawer (a narrow window's drawer covers the
+ * list), otherwise above the list; never in both places at once.
+ */
+type OwnNotice = Notice & { readonly scope: string };
 
 /** The open drawer: which difference, and a counter so every 【详情】 reads it again. */
 interface DrawerTarget {
@@ -148,6 +178,32 @@ interface ClawbackFlow {
   readonly canSubmit: boolean;
 }
 
+/**
+ * One restore dialog. `requestKey` is generated when it opens and kept for every resend of the
+ * same body; it is replaced only after a definite refusal that leaves the dialog open (nothing was
+ * written, the next body may differ). `unknown`: the last send has no definite answer — the note
+ * stays as sent (`note`) and only the same key and body may be resent.
+ */
+interface RestoreFlow {
+  /** Identifies the dialog (its React key); stays while the dialog is open. */
+  readonly dialog: string;
+  readonly id: string;
+  readonly type: ReconDiffType;
+  readonly refId: string;
+  readonly expectedFen: number;
+  readonly requestKey: string;
+  readonly sending: boolean;
+  /** The note of the last send (undefined: none). */
+  readonly note?: string | undefined;
+  readonly unknown: boolean;
+  readonly hint?: UnknownHint;
+  /** A request was sent from this dialog: leaving it reads the difference again. */
+  readonly sent: boolean;
+  readonly fieldError?: string;
+  readonly error?: string;
+  readonly canSubmit: boolean;
+}
+
 export interface ReconPageProps {
   readonly access: AccessControl;
 }
@@ -170,6 +226,8 @@ export function ReconPage({ access }: ReconPageProps): ReactElement {
       canClose={access.can('fund.recon')}
       canWriteOff={access.can('payout.execute')}
       canClawback={access.can('order.blacklist_clawback')}
+      canRestore={access.can('order.restore')}
+      canViewOrders={access.can('order.view')}
     />
   );
 }
@@ -178,10 +236,14 @@ function ReconContent({
   canClose,
   canWriteOff,
   canClawback,
+  canRestore,
+  canViewOrders,
 }: {
   readonly canClose: boolean;
   readonly canWriteOff: boolean;
   readonly canClawback: boolean;
+  readonly canRestore: boolean;
+  readonly canViewOrders: boolean;
 }): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
@@ -195,6 +257,8 @@ function ReconContent({
     ref: useId(),
   };
   const location = useLocation();
+  const navigate = useNavigate();
+  const sync = useSyncRequest();
   // The address's status (a workbench card) is only the starting filter, applied from the first
   // read on; from then on the page's own draft and applied filters are all there is.
   const [initial] = useState<Draft>(() => draftFromSearch(location.search));
@@ -208,6 +272,7 @@ function ReconContent({
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
   const [notice, setNotice] = useState<Notice>();
+  const [ownNotice, setOwnNotice] = useState<OwnNotice>();
   const [drawer, setDrawer] = useState<DrawerTarget>();
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
   const [flow, setFlowState] = useState<CloseFlow>();
@@ -216,6 +281,8 @@ function ReconContent({
   const writeOffRef = useRef<WriteOffFlow | undefined>(undefined);
   const [clawback, setClawbackState] = useState<ClawbackFlow>();
   const clawbackRef = useRef<ClawbackFlow | undefined>(undefined);
+  const [restore, setRestoreState] = useState<RestoreFlow>();
+  const restoreRef = useRef<RestoreFlow | undefined>(undefined);
   const drawerRef = useRef<DrawerTarget | undefined>(undefined);
   const alive = useRef(true);
 
@@ -238,11 +305,16 @@ function ReconContent({
     clawbackRef.current = next;
     setClawbackState(next);
   };
-  /** A close, write-off or clawback dialog is open. */
+  const setRestore = (next: RestoreFlow | undefined) => {
+    restoreRef.current = next;
+    setRestoreState(next);
+  };
+  /** A close, write-off, clawback or restore dialog is open. */
   const busyElsewhere = (): boolean =>
     flowRef.current !== undefined ||
     writeOffRef.current !== undefined ||
-    clawbackRef.current !== undefined;
+    clawbackRef.current !== undefined ||
+    restoreRef.current !== undefined;
   const openDrawer = (next: DrawerTarget | undefined) => {
     drawerRef.current = next;
     setDrawer(next);
@@ -359,9 +431,26 @@ function ReconContent({
     if (drawerRef.current?.id === item.recon_diff_id) setDetail({ status: 'ready', data: item });
   };
 
+  /** A new action of the operator starts without the notices of earlier ones. */
+  const clearNotices = () => {
+    setNotice(undefined);
+    setOwnNotice(undefined);
+  };
+
+  /**
+   * The result of a restore or an order sync of difference `scope`: kept as that difference's own
+   * notice (shown in its drawer) while its drawer is the open one. A late result, whose drawer was
+   * closed or moved on to another difference, goes above the list and never replaces or clears the
+   * notice of the difference now open.
+   */
+  const postResult = (scope: string | undefined, result: Notice) => {
+    if (scope !== undefined && drawerRef.current?.id === scope) setOwnNotice({ ...result, scope });
+    else setNotice(result);
+  };
+
   const startClose = (item: ReconDiffDetail) => {
     if (!canClose || busyElsewhere()) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new close: a new Idempotency-Key (kept for every retry inside it).
     setFlow({
       id: item.recon_diff_id,
@@ -437,7 +526,7 @@ function ReconContent({
   const startWriteOff = (item: ReconDiffDetail) => {
     if (!canWriteOff || busyElsewhere()) return;
     if (item.source !== 'R2' || (item.status !== 'open' && item.status !== 'processing')) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new write-off: a new Idempotency-Key (kept for every retry inside it).
     setWriteOff({
       id: item.recon_diff_id,
@@ -573,7 +662,7 @@ function ReconContent({
 
   const startClawback = (item: ReconDiffDetail) => {
     if (!canClawback || busyElsewhere() || !clawable(item)) return;
-    setNotice(undefined);
+    clearNotices();
     // A new dialog is a new clawback: a new Idempotency-Key (kept for every retry inside it).
     setClawback({
       id: item.recon_diff_id,
@@ -697,6 +786,162 @@ function ReconContent({
       }
     }
   };
+
+  const startRestore = (item: ReconDiffDetail) => {
+    if (!canRestore || busyElsewhere() || !restorable(item)) return;
+    clearNotices();
+    // A new dialog is a new restore: a new Idempotency-Key (kept for every resend inside it).
+    setRestore({
+      dialog: newRequestKey(),
+      id: item.recon_diff_id,
+      type: item.type,
+      refId: item.ref_id,
+      expectedFen: item.expected_fen,
+      requestKey: newRequestKey(),
+      sending: false,
+      unknown: false,
+      sent: false,
+      canSubmit: true,
+    });
+  };
+
+  /** Leaves the dialog; after a send the difference and the list are read again first. */
+  const leaveRestore = () => {
+    const current = restoreRef.current;
+    if (current === undefined || current.sending) return;
+    setRestore(undefined);
+    if (current.sent) {
+      reload();
+      readDetailAgain();
+    }
+  };
+
+  const sendRestore = async (current: RestoreFlow, note: string | undefined) => {
+    const sending: RestoreFlow = {
+      dialog: current.dialog,
+      id: current.id,
+      type: current.type,
+      refId: current.refId,
+      expectedFen: current.expectedFen,
+      requestKey: current.requestKey,
+      sending: true,
+      note,
+      unknown: current.unknown,
+      sent: true,
+      canSubmit: true,
+    };
+    setRestore(sending);
+    // Only the optional note: the console never sends an amount (the server calculates it).
+    const payload: Schema<'AdminReconDiffRestoreRequest'> = note === undefined ? {} : { note };
+    try {
+      const response = await customOf()<Schema<'AdminReconDiffRestore'>>({
+        url: `${itemUrl(current.id)}/restore`,
+        method: 'post',
+        payload,
+        meta: { idempotencyKey: current.requestKey },
+      });
+      if (!alive.current) return;
+      setRestore(undefined);
+      applyItem(response.data.recon_diff);
+      // What this call paid, as the server answered (0 is shown as 0; never expected_fen).
+      postResult(current.id, {
+        type: 'success',
+        text: t.restore.done(money(response.data.restored_fen)),
+      });
+    } catch (cause) {
+      if (!alive.current) return;
+      const failure = restoreFailureOf(cause, current.unknown);
+      const idle: RestoreFlow = { ...sending, sending: false, unknown: false };
+      // A definite refusal that keeps the dialog open: nothing was written, the next body may
+      // differ, so the next submit is a new request with a new key.
+      const definite = (patch: Partial<RestoreFlow>) =>
+        setRestore({ ...idle, requestKey: newRequestKey(), ...patch });
+      switch (failure.kind) {
+        case 'refused':
+          // Nothing was written; the difference stays as it is (it can still be closed).
+          setRestore(undefined);
+          postResult(current.id, { type: 'error', text: t.restore.reasons[failure.reason] });
+          break;
+        case 'note':
+          definite({ fieldError: t.restore.rejected });
+          break;
+        case 'missing':
+          setRestore(undefined);
+          postResult(current.id, { type: 'error', text: t.restore.missing });
+          reload();
+          readDetailAgain();
+          break;
+        case 'conflict':
+          // Handled meanwhile, or the order moved on: nothing was written; read it again.
+          setRestore(undefined);
+          postResult(current.id, {
+            type: 'warning',
+            text: failure.resource === 'order' ? t.restore.conflictOrder : t.restore.conflictDiff,
+          });
+          reload();
+          readDetailAgain();
+          break;
+        case 'forbidden':
+          definite({ error: t.restore.forbidden, canSubmit: false });
+          break;
+        case 'expired':
+          definite({ error: t.restore.expired });
+          break;
+        case 'stepUpRequired':
+          // Refused before any write (D10-3467); no verification here (D10-3425 ①): a later
+          // submit is a new request with a new key, like every other definite refusal.
+          definite({ error: t.restore.stepUpRequired });
+          break;
+        case 'rateLimited':
+          definite({ error: t.restore.rateLimited });
+          break;
+        case 'unknown':
+          // Not known whether it was restored: the same key and body only, never a new request.
+          setRestore({ ...sending, sending: false, unknown: true, hint: failure.hint });
+          break;
+      }
+    }
+  };
+
+  /** The dialog's confirm (editable state only). */
+  const submitRestore = (note: string | undefined) => {
+    const current = restoreRef.current;
+    if (current === undefined || current.sending || current.unknown || !current.canSubmit) return;
+    void sendRestore(current, note);
+  };
+
+  /** 【原样重试】 after an unknown outcome: the same key and the same body. */
+  const retryRestore = () => {
+    const current = restoreRef.current;
+    if (current === undefined || current.sending || !current.unknown) return;
+    void sendRestore(current, current.note);
+  };
+
+  const openOrder = (order: UnionOrderRef) => {
+    void navigate(ordersAddress(order));
+  };
+
+  const syncOrder = async (order: UnionOrderRef) => {
+    if (sync.busy) return;
+    // The difference whose drawer started the sync (its result is shown there while it is open).
+    const scope = drawerRef.current?.id;
+    clearNotices();
+    const outcome = await sync.send({ platform: order.platform, order_nos: [order.orderNo] });
+    // undefined: a sync was already in flight (nothing sent) or the page went away.
+    if (outcome === undefined || !alive.current) return;
+    // 20001 [order_nos]: the platform has no sync by order number (sent to the window sync).
+    const result: Notice =
+      outcome.kind === 'fields'
+        ? { type: 'error', text: syncRefusedText(outcome.fields) }
+        : (noticeOf(outcome) ?? { type: 'error', text: t.union.syncRejected });
+    postResult(scope, result);
+  };
+
+  // The open drawer shows only the result of its own difference; a result of another difference
+  // (or of this one once its drawer is closed) stays above the list.
+  const drawerNotice =
+    ownNotice !== undefined && drawer?.id === ownNotice.scope ? ownNotice : undefined;
+  const ownListNotice = drawerNotice === undefined ? ownNotice : undefined;
 
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
@@ -891,6 +1136,15 @@ function ReconContent({
           onClose={() => setNotice(undefined)}
         />
       )}
+      {ownListNotice === undefined ? null : (
+        <Alert
+          type={ownListNotice.type}
+          showIcon
+          closable
+          message={ownListNotice.text}
+          onClose={() => setOwnNotice(undefined)}
+        />
+      )}
       <Card>
         <Form layout="vertical" component="div">
           <Flex wrap gap={16} align="flex-end">
@@ -968,13 +1222,25 @@ function ReconContent({
         canClose={canClose}
         canWriteOff={canWriteOff}
         canClawback={canClawback}
-        closing={flow !== undefined || writeOff !== undefined || clawback !== undefined}
+        canRestore={canRestore}
+        canViewOrders={canViewOrders}
+        syncing={sync.busy}
+        notice={drawerNotice}
+        closing={
+          flow !== undefined ||
+          writeOff !== undefined ||
+          clawback !== undefined ||
+          restore !== undefined
+        }
         covered={writeOff?.phase === 'verifying' || clawback?.phase === 'verifying'}
         onClose={() => openDrawer(undefined)}
         onRetry={readDetailAgain}
         onCloseDiff={startClose}
         onWriteOff={startWriteOff}
         onClawback={startClawback}
+        onRestore={startRestore}
+        onOpenOrder={openOrder}
+        onSyncOrder={(order) => void syncOrder(order)}
       />
       {flow === undefined ? null : (
         <CloseModal
@@ -1044,6 +1310,29 @@ function ReconContent({
         onClose={cancelClawbackStepUp}
         onVerified={(stepUpToken) => void submitClawback(stepUpToken)}
       />
+      {restore === undefined ? null : (
+        <RestoreModal
+          key={restore.dialog}
+          reconDiffId={restore.id}
+          typeName={typeLabel(restore.type)}
+          refId={restore.refId}
+          expectedFen={restore.expectedFen}
+          busy={restore.sending}
+          unknown={restore.unknown}
+          unknownHint={
+            restore.unknown && restore.hint !== undefined
+              ? t.restore.unknownHint[restore.hint]
+              : undefined
+          }
+          fieldError={restore.fieldError}
+          error={restore.error}
+          canSubmit={restore.canSubmit}
+          onCancel={leaveRestore}
+          onSubmit={submitRestore}
+          onRetry={retryRestore}
+          onCheck={leaveRestore}
+        />
+      )}
     </Flex>
   );
 }

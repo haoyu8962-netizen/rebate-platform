@@ -1,0 +1,151 @@
+{
+  "red_tests": [
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#1] 待处理十种类型按矩阵显示操作，打开详情不写入",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#2] 处理中十种类型按矩阵显示操作，打开详情不写入",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#3] 已调账十种类型均无操作，同账号待处理单仍有恢复入口",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#4] 已核销十种类型均无操作，同账号待处理单仍有恢复入口",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#5] 已关闭十种类型均无操作，同账号待处理单仍有恢复入口",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#6] 缺 order.restore 时两类都无确认恢复，同账号联盟入口及原操作仍在",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#7] 缺 order.view 时联盟单保留关闭，持 order.restore 的同账号仍可确认恢复",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#8] 只读对账账号凭两个独立权限使用联盟和恢复入口，旧写入口仍受各自权限限制",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#9] 待处理申诉单同时提供确认恢复和原关闭入口，原关闭仍必填原因并走 close",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#10] 核销仍限 R2，同账号的 R1 通道类样本无核销、联盟单照常有订单入口",
+    "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#11] 持恢复权限的账号查看待处理订单申诉，作废和扣回单均只有关闭与确认恢复",
+    "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#1] 五种 20001 restore 原因各有具体提示，不展示服务端消息，也不进入结果未知或重发",
+    "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#2] 20001 [recon_diff_id] 没有 reason 时，给提示并重新读取差错单",
+    "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#3] 20902 的两种资源各给不同提示，并重新读取详情与列表",
+    "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#4] 首次提交收到 10403 时显示无权限，本次不能再交且不进入结果未知",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#1] 预估金额只展示，空备注只送空对象，连点只发一次且免二次验证，成功按响应金额和差错单刷新",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#2] 平台恢复备注去首尾空白，以码点计数，201 字前端拦截，200 字只送 note",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#3] 备注只有空白时可提交且不附带 note",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#4] 20001 [note] 在备注旁给出可纠正的提示，修改后可重新提交",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#5] 作废订单申诉 可打开确认框并以空对象提交，成功后列表和详情均显示已调账",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#6] 扣回订单申诉 可打开确认框并以空对象提交，成功后列表和详情均显示已调账",
+    "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#7] 作废订单的平台恢复返回零金额时，成功提示显示 ¥0.00",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#1] 去订单详情用第一个冒号和井号拆出平台与子订单号，正确编码且不写入",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#2] 无法拆分、平台不支持或非 order 关联时不出联盟入口，同账号合法关联仍正常显示",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#3] 同步已创建 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#4] 同步已复用 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#5] 同步无权限 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#6] 同步断网 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#7] 同步被限流 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+    "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#8] 站长授权暂停 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#1] 网络中断 后锁定备注，不自动重发，只能原样重试或核对",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#2] 超时 后锁定备注，不自动重发，只能原样重试或核对",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#3] 无法解析的响应 后锁定备注，不自动重发，只能原样重试或核对",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#4] 带外壳的 5xx 后锁定备注，不自动重发，只能原样重试或核对",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#5] 不带外壳的 5xx 后锁定备注，不自动重发，只能原样重试或核对",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#6] 结果未知后重试收到 40901、10403、10001 或 429 仍锁定，确定拒绝后才可改备注",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#7] 从核对入口离开后重读详情，读到已调账便不再显示恢复入口",
+    "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#8] 关闭恢复对话框后重读详情，读到已调账便不再显示恢复入口"
+  ],
+  "risk_note": "F1-08ef (RV2: rule tests under test/spec/**; a funds ticket because 【确认恢复】 posts money back, D10-3415). Admin front end only: apps/admin/src/pages/recon/** and texts/recon.ts. Restore differences get 【确认恢复】 (restoreAdminReconDiff, Idempotency-Key, body {} or {note}); an unknown outcome may only be retried with the same key and body; the amount shown is the server's restored_fen. union_mismatch differences get 【去订单详情】 and 【按单号手动同步】; no type gets 【去调账】. No server, contract, db or money-package change, no frozen test changed. Step-up: at money review r3 main still had order.restore at tier totp; since B1-18lb (#1097) the guard looks the operation up in specs/step-up.yaml, restoreAdminReconDiff is not listed there and the contract has no x-step-up, so the tier is none. The first-10003 branch stays as defence. No code changed for this and no further money review was run (D10-4122, D10-3968). Open follow-ups: FU-F108EF-RESTORE-UNKNOWN-RELOGIN, FU-ADMIN-ORDER-SYNC-CREATED-FAILED, FU-F108EF-NOTICE-SLOT, FU-RECON-RESTORE-STEPUP-COMMENT.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex money reviews through tools/agent/codex-run.sh, 7-item funds checklist filled each round; the reviewer ran no tests. r1 (full, head 8ee8483c5) fail, 2 S1 + 1 S2: S1-1 (server still asked totp for order.restore) ruled D10-3467: no step-up in the front end, first 10003 made a definite refusal (implementation 2), landing waited for B1-18lb; S1-2 (original key lost after a re-login during an unknown outcome) was not fixed: lowered by the orchestrator in D10-3467 (the server re-checks the status under a row lock and the entry uniq_key carries recon_diff_id) and filed as FU-F108EF-RESTORE-UNKNOWN-RELOGIN; S2 fixed by implementation 2; one S0 moved out of scope (caused by the old branch base). r2 (full, head 378c05ab1) fail, 2 S1 + 1 S2, none on the restore path: S1-a (platforms without sync by order number) and S2 fixed by implementation 3; S1-b (sync created as failed shown as queued) is in the shared hook pages/orders/sync.ts outside this task's paths and was not fixed here, filed as FU-ADMIN-ORDER-SYNC-CREATED-FAILED (D10-3489). r3 (incremental, head 434404b70e51) pass, 1 S2 filed as FU-F108EF-NOTICE-SLOT, nothing out of scope (couli-runs/F1-08ef/review-money-r3.json). The reviewed head was rebased onto 29727da241ff as 6a785ee13b53; git range-diff shows all 6 commits equal. Test machine on 6a785ee13b53, tree e849fb92b863, 2026-12-01: --tests on the recon rule tests and pages/recon unit tests 28 files, 131 tests, 0 failed (couli-runs/F1-08ef/tests/4); verify:fast in the parts base, spec-1, spec-2, spec-3 all exit 0 (fast-part/1 to 4); --browser exit 0 (browser/4). The final head is covered by the required CI checks."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex, writes 1 and 2) through codex-run.sh. Independent Claude through tools/agent/claude-run.sh: r1 full on d4c0c8795 fail, 2 S1 (no order-appeal restore sample; restored_fen 0 not sampled), closed by write 2; r2 incremental on 53f0a8ef1 pass, no findings. One S2 moved out of scope in each round (server audit row; order-appeal sample in ENTRIES#6). The reviewed commits were rebased without content change. One earlier start (2026-11-27T02:42:36Z) ended for capacity without output and is not counted. Attempt counts were backfilled on 2026-11-29 (D10-3957): test 2, impl 3, spec-test 2, code 3."
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "note": "not run locally by this lane; no change under test/properties, packages/money, packages/domain or packages/testing"
+  },
+  "task": "F1-08ef",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "spec_commit": "141ef0613779aac675aab5aae4c19ffd6d53c28c",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "141ef0613779aac675aab5aae4c19ffd6d53c28c",
+      "tree": "b28613a09dad0607411d01e975594b040a119936",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-01T08:52:53Z",
+      "finished_at": "2026-12-01T08:54:53Z",
+      "red_tests": [
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#1] 待处理十种类型按矩阵显示操作，打开详情不写入",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#2] 处理中十种类型按矩阵显示操作，打开详情不写入",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#3] 已调账十种类型均无操作，同账号待处理单仍有恢复入口",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#4] 已核销十种类型均无操作，同账号待处理单仍有恢复入口",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#5] 已关闭十种类型均无操作，同账号待处理单仍有恢复入口",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#6] 缺 order.restore 时两类都无确认恢复，同账号联盟入口及原操作仍在",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#7] 缺 order.view 时联盟单保留关闭，持 order.restore 的同账号仍可确认恢复",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#8] 只读对账账号凭两个独立权限使用联盟和恢复入口，旧写入口仍受各自权限限制",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#9] 待处理申诉单同时提供确认恢复和原关闭入口，原关闭仍必填原因并走 close",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#10] 核销仍限 R2，同账号的 R1 通道类样本无核销、联盟单照常有订单入口",
+        "test/spec/frontend/admin-recon-planb/entries.test.ts > [AC-F1-08ef-ENTRIES#11] 持恢复权限的账号查看待处理订单申诉，作废和扣回单均只有关闭与确认恢复",
+        "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#1] 五种 20001 restore 原因各有具体提示，不展示服务端消息，也不进入结果未知或重发",
+        "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#2] 20001 [recon_diff_id] 没有 reason 时，给提示并重新读取差错单",
+        "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#3] 20902 的两种资源各给不同提示，并重新读取详情与列表",
+        "test/spec/frontend/admin-recon-planb/refusals.test.ts > [AC-F1-08ef-REFUSAL#4] 首次提交收到 10403 时显示无权限，本次不能再交且不进入结果未知",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#1] 预估金额只展示，空备注只送空对象，连点只发一次且免二次验证，成功按响应金额和差错单刷新",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#2] 平台恢复备注去首尾空白，以码点计数，201 字前端拦截，200 字只送 note",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#3] 备注只有空白时可提交且不附带 note",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#4] 20001 [note] 在备注旁给出可纠正的提示，修改后可重新提交",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#5] 作废订单申诉 可打开确认框并以空对象提交，成功后列表和详情均显示已调账",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#6] 扣回订单申诉 可打开确认框并以空对象提交，成功后列表和详情均显示已调账",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts > [AC-F1-08ef-RESTORE#7] 作废订单的平台恢复返回零金额时，成功提示显示 ¥0.00",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#1] 去订单详情用第一个冒号和井号拆出平台与子订单号，正确编码且不写入",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#2] 无法拆分、平台不支持或非 order 关联时不出联盟入口，同账号合法关联仍正常显示",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#3] 同步已创建 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#4] 同步已复用 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#5] 同步无权限 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#6] 同步断网 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#7] 同步被限流 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+        "test/spec/frontend/admin-recon-planb/union.test.ts > [AC-F1-08ef-UNION#8] 站长授权暂停 时按订单页结果提示，飞行中连点只发一次，差错单不自动结案",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#1] 网络中断 后锁定备注，不自动重发，只能原样重试或核对",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#2] 超时 后锁定备注，不自动重发，只能原样重试或核对",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#3] 无法解析的响应 后锁定备注，不自动重发，只能原样重试或核对",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#4] 带外壳的 5xx 后锁定备注，不自动重发，只能原样重试或核对",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#5] 不带外壳的 5xx 后锁定备注，不自动重发，只能原样重试或核对",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#6] 结果未知后重试收到 40901、10403、10001 或 429 仍锁定，确定拒绝后才可改备注",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#7] 从核对入口离开后重读详情，读到已调账便不再显示恢复入口",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts > [AC-F1-08ef-UNKNOWN#8] 关闭恢复对话框后重读详情，读到已调账便不再显示恢复入口"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-recon-planb/entries.test.ts",
+        "test/spec/frontend/admin-recon-planb/refusals.test.ts",
+        "test/spec/frontend/admin-recon-planb/restore.test.ts",
+        "test/spec/frontend/admin-recon-planb/union.test.ts",
+        "test/spec/frontend/admin-recon-planb/unknown.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "b07f4ae6398dd93739eb0e299559ff0041d79c4eafebf0c45f65f6f54a2f5304"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "063e28e6622a53b61bb61d5f1f51fa9c23d68df1",
+    "specs": "9b0823d87ddd3c11df862d6577879180200d7c52"
+  }
+}
