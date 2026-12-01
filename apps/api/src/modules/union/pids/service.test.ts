@@ -406,3 +406,38 @@ it('[AC-B1-22i-UNIT#4] 退役不做场景预检', async () => {
   ).resolves.toMatchObject({ id: TARGET, status: 'retired' });
   expect(statements.some((st) => st.sql.includes('"id" <> $'))).toBe(false);
 });
+
+// B1-22zf (BR-CALC-19; D10-3997 / D10-4128): our 淘礼金 PID is Taobao's only.
+it('[AC-B1-22zf#U5] CLI 登记：京东 / 拼多多 + taolijin 在校验动态码之前就被拒（invalid_input），不碰数据库、不写审计', async () => {
+  const { service, verify, append } = setup({ appId: APP, adminId: ADMIN });
+  for (const platform of ['jd', 'pdd'] as const) {
+    await expect(
+      service.registerPid({
+        ...ctx,
+        platform,
+        unionAccountId: PID_ID,
+        siteId: null,
+        pid: '4002',
+        pidScene: 'taolijin',
+      }),
+    ).rejects.toMatchObject({ name: 'UnionPidError', code: 'invalid_input' });
+  }
+  expect(verify).not.toHaveBeenCalled();
+  expect(append).not.toHaveBeenCalled();
+});
+
+it('[AC-B1-22zf#U6] CLI 登记：淘宝 + taolijin 不被这条规则拒，照常走到校验动态码', async () => {
+  const { service, verify, append } = setup(null);
+  await expect(
+    service.registerPid({
+      ...ctx,
+      platform: 'taobao',
+      unionAccountId: PID_ID,
+      siteId: '2',
+      pid: 'mm_1_2_3',
+      pidScene: 'taolijin',
+    }),
+  ).rejects.toMatchObject({ code: 'not_verified' });
+  expect(verify).toHaveBeenCalledExactlyOnceWith({ appId: APP, adminId: ADMIN, code: '123456' });
+  expect(append).not.toHaveBeenCalled();
+});

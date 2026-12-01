@@ -10,10 +10,12 @@
 // that transaction, action union_pid_<create|update|activate|retire>, reason in `after`):
 //   - create: lock the union account (app, platform), refuse a duplicate (app, platform, pid) in
 //     any status, insert a pending row, and write the account's sync_start_at when it has none
-//     (the first PID of the account, BR-ATTR-02);
+//     (the first PID of the account, BR-ATTR-02); pid_scene taolijin is taobao only (20001
+//     [pid_scene], D10-4128);
 //   - update: lock the row; only a pending row at the expected row_version changes; the merged row
-//     is checked as a new one; moving to an account without sync_start_at writes it at the time
-//     of the change; hjy confirmation fields are left as they are;
+//     is checked as a new one (so taolijin on a non-taobao platform is refused the same way,
+//     D10-4128); moving to an account without sync_start_at writes it at the time of the change;
+//     hjy confirmation fields are left as they are;
 //   - activate: the screenshot is checked from its bytes and stored before the transaction (a
 //     failing store changes no row); the transaction first takes an advisory lock on the
 //     PID's app × platform × union_account_id × pid_scene, then locks every row of that account's
@@ -233,6 +235,11 @@ function checkIdentity(row: {
   }
   if (typeof row.pid !== 'string' || !CODE.test(row.pid)) throw new AdminPidFieldsError(['pid']);
   if (!isPidScene(row.pid_scene)) throw new AdminPidFieldsError(['pid_scene']);
+  // Our 淘礼金 PID is Taobao's only: a jd / pdd PID of scene taolijin is a misconfiguration
+  // (BR-CALC-19, D10-3997 / D10-4128).
+  if (row.pid_scene === 'taolijin' && row.platform !== 'taobao') {
+    throw new AdminPidFieldsError(['pid_scene']);
+  }
 }
 
 export class AdminUnionPids {

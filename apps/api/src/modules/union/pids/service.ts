@@ -475,6 +475,10 @@ export function createUnionPidService(deps: PidServiceDeps): UnionPidService {
       if (!isPlatform(input.platform)) invalid('unknown platform');
       if (!isUuid(input.unionAccountId)) invalid('unionAccountId must be a UUID');
       if (!isPidScene(input.pidScene)) invalid('unknown pid_scene');
+      // Our 淘礼金 PID is Taobao's only (BR-CALC-19, D10-3997 / D10-4128).
+      if (input.pidScene === 'taolijin' && input.platform !== 'taobao') {
+        invalid('pid_scene taolijin is taobao only');
+      }
       // Rejected, never rewritten: a stored value must equal what the union reports (BR-ATTR-02).
       const identity = checkPidIdentity(input.platform, input.pid, input.siteId);
       const actor = await verify(input);
