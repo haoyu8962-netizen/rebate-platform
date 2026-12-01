@@ -14,8 +14,7 @@ type: impl
 #   ④ 选单排序：有列的淘宝单与京东单同按 detected_at 排，列为空的淘宝单仍排末尾、不饿死后面；⑤ 已转人工的照旧不试。每条开头先在主干上红（主干对有列淘宝单也 skip）。
 # 冻结用例：modify_existing 一处（探针：临时树改上述三处，--tests 跑 snapshot-retry / own-lookup-index / service-fee-column / snapshot-retry-alert / platform-rules / pdd-net-n 与 orders 模块，101 文件 / 638 条只红一条）：
 #   starvation.int.test.ts [AC-B1-08v#15] 的 it.each（三行同一块）——taobao 那格的 100 单经真实流水线入库、列有值，按新口径不再是必然跳过。块内只在 cohort 之后补一句把该 App 订单 attr_pid_scene 置 NULL（存量单），断言不动；按展开名登三条（同一块，rule_change，BR-CALC-19），编排放行（D10-3985 ②）；写测前干跑 evidence 核这种登法，不认即停报。
-# 补丁 2（2026-11-30 funds，编排 D10-3997 / D10-4001）：资金评审 r1 S0——京东 / 拼多多推广位登成 taolijin（配置错，登记侧另登 FU-PID-TLJ-SCENE-TAOBAO-ONLY）时，扫描与同步都按 none 给用户 0 分。两处共用判定（domain/commission-snapshot.ts :163、snapshot-retry.ts :177；restore 经 planSnapshotRetry 同覆盖）
-#   改为「平台规则 taolijinPidScene 且 pidScene 为 taolijin」才 none（BR-CALC-19 我方淘礼金推广位即淘宝）。探针（任务头 + 两处守卫，822 文件 / 6453 条）红 5：冻结 [AC-B1-08k#13] / [#39] 只把夹具平台换淘宝、断言不动（D10-4001 放行）；单测 [AC-B1-08k#U5]、[AC-B1-10k#35] 由实现方照新口径改；[AC-B1-08za#16] 期望改为只认淘宝、改标题（负责人 2026-11-30 批，D10-4048，approvals 第 257 条）。
+# 补丁 2（2026-11-30 funds，编排 D10-3997 / D10-4001）：资金评审 r1 S0——京东 / 拼多多推广位登成 taolijin（配置错，登记侧另登 FU-PID-TLJ-SCENE-TAOBAO-ONLY）时，扫描与同步都按 none 给用户 0 分。两处共用判定（domain/commission-snapshot.ts :163、snapshot-retry.ts :177；restore 经 planSnapshotRetry 同覆盖） 改为「平台规则 taolijinPidScene 且 pidScene 为 taolijin」才 none（BR-CALC-19 我方淘礼金推广位即淘宝）。探针（任务头 + 两处守卫，822 文件 / 6453 条）红 5：冻结 [AC-B1-08k#13] / [#39] 只把夹具平台换淘宝、断言不动（D10-4001 放行）；单测 [AC-B1-08k#U5]、[AC-B1-10k#35] 由实现方照新口径改；[AC-B1-08za#16] 期望改为只认淘宝、改标题（负责人 2026-11-30 批，D10-4048，approvals 第 257 条）。
 refs: [BR-CALC-19, BR-CALC-10]
 refs_hash:
   BR-CALC-19: dc5707a12393
@@ -75,4 +74,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/orders/**'
-status: todo
+status: done
+pr: 1120
