@@ -2071,6 +2071,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/privacy-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My privacy settings
+         * @description Reads back the account-side privacy settings (04 §6.1): `personalization_off` and
+         *     `personalization_switched_at` (time of the latest account-side switch, null when never
+         *     switched). Value and merge: BR-ID-13. Read only: the switch is written through
+         *     POST /v1/consents (type=personalization). Not signed and no Idempotency-Key: 04 §6
+         *     marks neither S nor I.
+         */
+        get: operations["getPrivacySettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/notification-settings": {
         parameters: {
             query?: never;
@@ -12326,6 +12350,20 @@ export interface components {
             /** Format: int32 */
             agreement: number;
         };
+        /**
+         * @description Optional. The guest's local personalization switch and the time of its latest local
+         *     switch (client clock); omitted when the user never switched it on this device. Value
+         *     and merge with the account side: BR-ID-13.
+         */
+        LoginPersonalization: {
+            /** @description Whether personalization is switched off locally. */
+            off: boolean;
+            /**
+             * Format: date-time
+             * @description Time of the latest local switch (client clock).
+             */
+            switched_at: string;
+        };
         LoginBySmsRequest: {
             phone: components["schemas"]["Phone"];
             code: string;
@@ -12337,6 +12375,7 @@ export interface components {
             consent_at: string;
             /** @description Optional invite code; ignored for an existing account (BR-INV-06). */
             invite_code?: string;
+            personalization?: components["schemas"]["LoginPersonalization"];
         };
         /**
          * @description Third-party identity provider (enum login_provider, BR-ID-04).
@@ -12421,6 +12460,7 @@ export interface components {
             legal_versions: components["schemas"]["LegalVersions"];
             /** Format: date-time */
             consent_at: string;
+            personalization?: components["schemas"]["LoginPersonalization"];
         };
         LoginByAppleRequest: {
             attempt_id: components["schemas"]["Id"];
@@ -12429,6 +12469,7 @@ export interface components {
             legal_versions: components["schemas"]["LegalVersions"];
             /** Format: date-time */
             consent_at: string;
+            personalization?: components["schemas"]["LoginPersonalization"];
         };
         LoginByHuaweiRequest: {
             attempt_id: components["schemas"]["Id"];
@@ -12436,6 +12477,7 @@ export interface components {
             legal_versions: components["schemas"]["LegalVersions"];
             /** Format: date-time */
             consent_at: string;
+            personalization?: components["schemas"]["LoginPersonalization"];
         };
         StepUpBySmsRequest: {
             action: components["schemas"]["StepUpAction"];
@@ -12636,6 +12678,11 @@ export interface components {
             is_new_user: boolean;
             tokens: components["schemas"]["TokenPair"];
             invite_bind?: components["schemas"]["InviteBind"];
+            /**
+             * @description Effective personalization switch of the account after this login; the client
+             *     overwrites its local value with it. Value and merge: BR-ID-13.
+             */
+            personalization_off?: boolean;
         };
         LoginResponse: {
             code: components["schemas"]["SuccessCode"];
@@ -14202,6 +14249,21 @@ export interface components {
             code: components["schemas"]["SuccessCode"];
             msg: string;
             data: components["schemas"]["UnreadMessageCountData"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        PrivacySettings: {
+            /** @description Whether personalization is switched off for the account (BR-ID-13). */
+            personalization_off: boolean;
+            /**
+             * Format: date-time
+             * @description Time of the latest account-side switch; null when never switched (BR-ID-13).
+             */
+            personalization_switched_at: string | null;
+        };
+        PrivacySettingsResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["PrivacySettings"];
             trace_id: components["schemas"]["TraceId"];
         };
         NotificationSettings: {
@@ -24020,7 +24082,11 @@ export interface operations {
                  *         "agreement": 2
                  *       },
                  *       "consent_at": "2026-10-02T09:30:00+08:00",
-                 *       "invite_code": "K7Q2MZ"
+                 *       "invite_code": "K7Q2MZ",
+                 *       "personalization": {
+                 *         "off": true,
+                 *         "switched_at": "2026-10-01T20:15:00+08:00"
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["LoginBySmsRequest"];
@@ -24048,6 +24114,7 @@ export interface operations {
                      *           "refresh_expires_at": "2026-11-01T09:30:00+08:00",
                      *           "session_scope": "full"
                      *         },
+                     *         "personalization_off": false,
                      *         "invite_bind": {
                      *           "result": "bound",
                      *           "code": null
@@ -24202,7 +24269,8 @@ export interface operations {
                      *           "refresh_token": "example-refresh-token-one",
                      *           "refresh_expires_at": "2026-11-01T09:30:00+08:00",
                      *           "session_scope": "full"
-                     *         }
+                     *         },
+                     *         "personalization_off": false
                      *       },
                      *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
                      *     }
@@ -24284,7 +24352,8 @@ export interface operations {
                      *           "refresh_token": "example-refresh-token-one",
                      *           "refresh_expires_at": "2026-11-01T09:30:00+08:00",
                      *           "session_scope": "full"
-                     *         }
+                     *         },
+                     *         "personalization_off": false
                      *       },
                      *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
                      *     }
@@ -24365,7 +24434,8 @@ export interface operations {
                      *           "refresh_token": "example-refresh-token-one",
                      *           "refresh_expires_at": "2026-11-01T09:30:00+08:00",
                      *           "session_scope": "full"
-                     *         }
+                     *         },
+                     *         "personalization_off": false
                      *       },
                      *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
                      *     }
@@ -24448,7 +24518,8 @@ export interface operations {
                      *           "refresh_token": "example-refresh-token-one",
                      *           "refresh_expires_at": "2026-11-01T09:30:00+08:00",
                      *           "session_scope": "full"
-                     *         }
+                     *         },
+                     *         "personalization_off": false
                      *       },
                      *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
                      *     }
@@ -28267,6 +28338,56 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["EmptyResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            "4XX": components["responses"]["ClientError"];
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    getPrivacySettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description App (brand) the request belongs to; before login it must match the app_id the device was registered with (10403, BR-ID-07). */
+                "X-App-Id": components["parameters"]["AppId"];
+                /** @description Client platform (enum client_platform, 03 §4.2). */
+                "X-Platform": components["parameters"]["Platform"];
+                /** @description SemVer, the same number on all three apps (拍板第二批 TECH-07). */
+                "X-App-Version": components["parameters"]["AppVersion"];
+                /** @description Build number of the client. */
+                "X-Build"?: components["parameters"]["Build"];
+                /** @description Install channel of the app package (enum install_channel); absent for H5. */
+                "X-Channel"?: components["parameters"]["Channel"];
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
+                "X-Device-Id": components["parameters"]["DeviceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description My privacy settings. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "personalization_off": true,
+                     *         "personalization_switched_at": "2026-10-02T09:30:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PrivacySettingsResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];

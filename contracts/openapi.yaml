@@ -449,6 +449,9 @@ paths:
                 agreement: 2
               consent_at: '2026-10-02T09:30:00+08:00'
               invite_code: K7Q2MZ
+              personalization:
+                'off': true
+                switched_at: '2026-10-01T20:15:00+08:00'
       responses:
         '200':
           description: Logged in.
@@ -471,6 +474,7 @@ paths:
                     refresh_token: example-refresh-token-one
                     refresh_expires_at: '2026-11-01T09:30:00+08:00'
                     session_scope: full
+                  personalization_off: false
                   invite_bind:
                     result: bound
                     code: null
@@ -651,6 +655,7 @@ paths:
                     refresh_token: example-refresh-token-one
                     refresh_expires_at: '2026-11-01T09:30:00+08:00'
                     session_scope: full
+                  personalization_off: false
                 trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -735,6 +740,7 @@ paths:
                     refresh_token: example-refresh-token-one
                     refresh_expires_at: '2026-11-01T09:30:00+08:00'
                     session_scope: full
+                  personalization_off: false
                 trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -817,6 +823,7 @@ paths:
                     refresh_token: example-refresh-token-one
                     refresh_expires_at: '2026-11-01T09:30:00+08:00'
                     session_scope: full
+                  personalization_off: false
                 trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -901,6 +908,7 @@ paths:
                     refresh_token: example-refresh-token-one
                     refresh_expires_at: '2026-11-01T09:30:00+08:00'
                     session_scope: full
+                  personalization_off: false
                 trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -5394,6 +5402,56 @@ paths:
                 code: 0
                 msg: ''
                 data: {}
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /v1/me/privacy-settings:
+    get:
+      operationId: getPrivacySettings
+      tags:
+        - identity
+      summary: My privacy settings
+      description: |
+        Reads back the account-side privacy settings (04 §6.1): `personalization_off` and
+        `personalization_switched_at` (time of the latest account-side switch, null when never
+        switched). Value and merge: BR-ID-13. Read only: the switch is written through
+        POST /v1/consents (type=personalization). Not signed and no Idempotency-Key: 04 §6
+        marks neither S nor I.
+      x-auth: login
+      x-signed: false
+      x-idempotent: false
+      x-implementation: planned
+      x-error-codes: []
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: My privacy settings.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  personalization_off: true
+                  personalization_switched_at: '2026-10-02T09:30:00+08:00'
                 trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -37562,6 +37620,24 @@ components:
           type: integer
           format: int32
           minimum: 1
+    LoginPersonalization:
+      type: object
+      description: |
+        Optional. The guest's local personalization switch and the time of its latest local
+        switch (client clock); omitted when the user never switched it on this device. Value
+        and merge with the account side: BR-ID-13.
+      additionalProperties: false
+      required:
+        - off
+        - switched_at
+      properties:
+        'off':
+          type: boolean
+          description: Whether personalization is switched off locally.
+        switched_at:
+          type: string
+          format: date-time
+          description: Time of the latest local switch (client clock).
     LoginBySmsRequest:
       type: object
       additionalProperties: false
@@ -37586,6 +37662,8 @@ components:
           type: string
           description: Optional invite code; ignored for an existing account (BR-INV-06).
           maxLength: 32
+        personalization:
+          $ref: '#/components/schemas/LoginPersonalization'
     LoginProvider:
       type: string
       description: Third-party identity provider (enum login_provider, BR-ID-04).
@@ -37783,6 +37861,8 @@ components:
         consent_at:
           type: string
           format: date-time
+        personalization:
+          $ref: '#/components/schemas/LoginPersonalization'
     LoginByAppleRequest:
       type: object
       additionalProperties: false
@@ -37804,6 +37884,8 @@ components:
         consent_at:
           type: string
           format: date-time
+        personalization:
+          $ref: '#/components/schemas/LoginPersonalization'
     LoginByHuaweiRequest:
       type: object
       additionalProperties: false
@@ -37822,6 +37904,8 @@ components:
         consent_at:
           type: string
           format: date-time
+        personalization:
+          $ref: '#/components/schemas/LoginPersonalization'
     StepUpBySmsRequest:
       type: object
       additionalProperties: false
@@ -38320,6 +38404,11 @@ components:
           $ref: '#/components/schemas/TokenPair'
         invite_bind:
           $ref: '#/components/schemas/InviteBind'
+        personalization_off:
+          type: boolean
+          description: |
+            Effective personalization switch of the account after this login; the client
+            overwrites its local value with it. Value and merge: BR-ID-13.
     LoginResponse:
       type: object
       additionalProperties: false
@@ -41757,6 +41846,39 @@ components:
           type: string
         data:
           $ref: '#/components/schemas/UnreadMessageCountData'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    PrivacySettings:
+      type: object
+      additionalProperties: false
+      required:
+        - personalization_off
+        - personalization_switched_at
+      properties:
+        personalization_off:
+          type: boolean
+          description: Whether personalization is switched off for the account (BR-ID-13).
+        personalization_switched_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: Time of the latest account-side switch; null when never switched (BR-ID-13).
+    PrivacySettingsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/PrivacySettings'
         trace_id:
           $ref: '#/components/schemas/TraceId'
     NotificationSettings:
