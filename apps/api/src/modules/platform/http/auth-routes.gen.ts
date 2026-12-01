@@ -338,6 +338,11 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/v1/me/privacy-settings",
+    "auth": "login"
+  },
+  {
+    "method": "GET",
     "path": "/v1/me/notification-settings",
     "auth": "login"
   },

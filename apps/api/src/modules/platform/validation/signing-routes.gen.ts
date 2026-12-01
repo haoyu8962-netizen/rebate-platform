@@ -338,6 +338,11 @@ export const CONTRACT_SIGNING_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/v1/me/privacy-settings",
+    "signed": false
+  },
+  {
+    "method": "GET",
     "path": "/v1/me/notification-settings",
     "signed": false
   },
