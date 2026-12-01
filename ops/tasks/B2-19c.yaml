@@ -16,6 +16,7 @@ paths:
   - 'apps/api/src/modules/union/infra/{archive,archive.test,replay,order-row}.ts'
   - 'apps/api/src/modules/union/infra/jd/**'
   - 'apps/api/src/modules/orders/domain/{content-hash,content-hash.test}.ts'
+  - 'specs/union/jd.md' # 补丁 1（D10-4135）：写明同进程按到达次序取号、跨进程不保证先后
   - 'db/migrations/*_order-report-marks*.sql'
   - 'db/schema.sql' # 生成物（outside_needed）
   - 'packages/db/src/db.gen.ts' # 生成物（outside_needed）
