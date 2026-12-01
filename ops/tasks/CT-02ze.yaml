@@ -1,0 +1,28 @@
+id: CT-02ze
+repo: rebate-platform
+title: '契约小单（FU-PERSONALIZATION-ACCOUNT-SYNC）：GET /v1/me/privacy-settings 读回账号侧个性化开关；五个登录接口请求体加可选 personalization{off, switched_at}、响应加 personalization_off'
+type: contract
+# 2026-12-01 w1 草稿（编排 D10-4110 / D10-4111；只读核查 couli-runs/W1-search-linking/personalization-sync.md）。依据 08 BR-ID-13（SPEC_REF ebe85a6aa778）与 04 §6.1。05 任务行 CT-02（openapi 随功能补齐）续号；契约槽排序由编排定，写测不占槽。
+# ① GET /v1/me/privacy-settings（04 §6.1 第 633 行已规划，契约与实现都没有 → 同步缺陷）：login；响应 data { personalization_off: boolean, personalization_switched_at: date-time | null }（账号侧最近一次切换时刻，取最新一条 user 级 type=personalization 同意记录的 client_at，从未切换为 null）。**不做 PUT**：04 §6.1 原文只写「个性化推荐开关等（BR-ID-13）」，没点名别的开关；个性化写入只经 POST /v1/consents（type=personalization，D10-4111 ②），PUT 若日后要管别的开关另开单。
+# ② POST /v1/auth/login/{sms,wechat,apple,huawei,one-tap} 请求体共有字段加可选 personalization（additionalProperties: false）：off（boolean，游客本地是否关闭个性化）、switched_at（date-time，本地最近一次切换时刻）；整个字段缺省 = 本地从未切换。各登录响应 data 加必带 personalization_off（boolean，合并后的生效值，客户端据此覆盖本地）。说明文字写合并口径的指针（BR-ID-13，取较晚一方；不在契约里写取值）。04 §6.1 这几句由编排放进规划回写批次（契约先行，D10-4111）。
+# 零破坏增量：只加可选请求字段与响应字段、加一个 GET 路径。重生成 packages/contracts-ts/** 与路由生成物。
+refs: [BR-ID-13]
+refs_hash:
+  BR-ID-13: 543d698b66e7
+contract_sections: ['6.1']
+deps: []
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/platform/validation/{signing-routes,route-schemas}.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+test_paths:
+  - 'test/spec/contracts/personalization-sync/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/contracts/personalization-sync/**'
+status: todo
+pr: null
