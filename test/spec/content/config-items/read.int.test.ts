@@ -87,6 +87,20 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
     ...configRegistry()
       .filter((spec) => !calendarKeys.includes(spec.key))
       .map((spec) => {
+        // B2-19a (BR-FUND-02, D10-3885): never seeded, unset = on through the reader.
+        if (spec.key === 'union.jd.settle_by_pay_month.enabled') {
+          return {
+            key: 'union.jd.settle_by_pay_month.enabled',
+            value: null,
+            value_type: 'boolean',
+            options: null,
+            permission: 'config.business',
+            admin_editable: true,
+            version: 0,
+            updated_by: null,
+            updated_at: null,
+          };
+        }
         if (spec.key !== 'agent.models') return unwritten(spec.key);
         return {
           key: 'agent.models',
@@ -153,6 +167,8 @@ it('[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 
     ...BLACKLIST_CLAWBACK,
     ...SUBSIDY_ITEMIZED,
     ...SERVICE_FEE_BP,
+    // B2-19a (BR-FUND-02, D10-3885): + union.jd.settle_by_pay_month.enabled.
+    { key: 'union.jd.settle_by_pay_month.enabled' },
     ...AUTO_CORRECT,
     ...DEFAULT_WORD,
     ...AGENT_A10.flatMap((entry) =>

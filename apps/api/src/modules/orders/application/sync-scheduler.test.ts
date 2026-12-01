@@ -1,7 +1,9 @@
 // D10-36: one credential set per platform; only the account those credentials belong to syncs.
 import { expect, it, vi } from 'vitest';
 import { FixedClock, type JobQueue } from '../../platform/index.ts';
-import { scheduleOrderSync } from './sync-scheduler.ts';
+import type { RegisteredPlatform } from '../../union/index.ts';
+import { scheduledPlatforms } from '../domain/sync-window.ts';
+import { createOrderSyncScheduler, scheduleOrderSync } from './sync-scheduler.ts';
 import type { SyncAccount, SyncAccessPort, SyncLogger, SyncSchedulerDeps } from './sync-ports.ts';
 
 const A = '10000000-0000-4000-8000-00000000000a';
@@ -82,4 +84,33 @@ it('[AC-B1-04zt#u6] 起点要收紧而水位存储没有 rewind：打 warn，本
     { platform: 'jd', account: A },
     'order_sync_start_clamp_unavailable',
   );
+});
+
+// 错实现：afterRound 抛错让循环停掉（不再起下一轮）；窗口投递失败就不调；别的平台的循环不调。
+it('[AC-B2-19a-UNIT#23] 每个平台每轮末尾调一次 afterRound：本轮投递失败也调，它抛错只记日志、下一轮照常', async () => {
+  vi.useFakeTimers();
+  try {
+    const s = setup();
+    vi.mocked(s.deps.access.listEnabledAccounts).mockRejectedValue(new Error('unit: db down'));
+    const afterRound = vi.fn((platform: RegisteredPlatform) =>
+      Promise.reject(new Error(`unit: after ${platform}`)),
+    );
+    const running = createOrderSyncScheduler(
+      { ...s.deps, afterRound },
+      { get: async () => undefined },
+    ).start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(afterRound.mock.calls.map(([platform]) => platform).sort()).toEqual(
+      [...scheduledPlatforms()].sort(),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(afterRound).toHaveBeenCalledTimes(2 * scheduledPlatforms().length);
+    expect(
+      s.logger.error.mock.calls.filter(([, text]) => text === 'order_sync_after_round_failed'),
+    ).toHaveLength(afterRound.mock.calls.length);
+    await running.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -525,9 +525,12 @@ import {
   UnionAuthModule,
   UnionModule,
   createGovernedAdapter,
+  createJdArchivedOrders,
   createUnionPidService,
   createUnionQuotaSource,
   isRegisteredPlatform,
+  jdProductKeyMode,
+  jdSettleByPayMonth,
   type RegisteredPlatform,
   type UnionAdapter,
   type UnionEndpoint,
@@ -2185,6 +2188,31 @@ function orderSyncPorts(
       get: async (key) =>
         (await createContentReader({ db, clock }).configValue(ORDER_SYNC_APP_ID, key))?.value,
     }),
+    // B2-19a (BR-FUND-02): the daily remap of archived jd orders under the app's product key mode
+    // and settle switch, and the same switch for the update step.
+    jdArchivedOrders: (db, clock) => {
+      const source = orderConfigSource(db, clock);
+      return createJdArchivedOrders({
+        db,
+        clock,
+        productKeyMode: jdProductKeyMode(source),
+        settleByPayMonth: jdSettleByPayMonth(source),
+      });
+    },
+    settleByPayMonth: (db, clock) => {
+      const settle = jdSettleByPayMonth(orderConfigSource(db, clock));
+      return (appId) => settle.read(appId);
+    },
+  };
+}
+
+/** B2-19a: content's configuration as union's port, a fresh reader per read (no cached switch). */
+function orderConfigSource(db: Kysely<Database>, clock: Clock) {
+  return {
+    reader: {
+      configValue: (appId: string, key: string) =>
+        createContentReader({ db, clock }).configValue(appId, key),
+    },
   };
 }
 

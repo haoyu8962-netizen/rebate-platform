@@ -1399,3 +1399,149 @@ it('[AC-B1-08zzi#u4] 未归因重跑命中但仍未归因：照写命中场景�
   const missed = await taobaoUnattributed('mm_1001_3001_2002', '2002', []);
   expect(missed.set.has('attr_pid_scene')).toBe(false);
 });
+
+// —— 京东已结算的开关（B2-19a，BR-FUND-02 细则第 4 点）——
+
+const jdMap: StatusMap = {
+  platform: 'jd',
+  entries: new Map(
+    (
+      [
+        ['16', 'PLATFORM_PAID'],
+        ['17', 'PLATFORM_RECEIVED'],
+      ] as [string, PlatformStatusEvent][]
+    ).map(([code, event]) => [code, { event, source: 'unit', verified: false, note: '' }]),
+  ),
+};
+const settledRow = {
+  ...current,
+  platform_status: 'SETTLED',
+  settle_commission_fen: 789n,
+  settled_at: at('2026-10-16T16:00:00.000Z'),
+} as Row;
+
+/** 一张已 SETTLED 的单收到 raw_status；返回结果、开关读口、UPDATE 条数与同步后的结算佣金参数。 */
+async function settledReport(
+  platform: 'jd' | 'pdd' | 'taobao',
+  rawStatus: string,
+  answer: (() => Promise<boolean>) | null,
+) {
+  const { db, log } = scriptedDb(
+    () => 1n,
+    () => settledRow,
+  );
+  const settle = vi.fn((appId: string) => {
+    expect(appId).toBe('unit-app');
+    return answer === null ? Promise.resolve(true) : answer();
+  });
+  const { d } = withBus([], {
+    statusMaps: () => jdMap,
+    ...(answer === null ? {} : { settleByPayMonth: settle }),
+  });
+  const { outcome } = await run(
+    db,
+    d,
+    { ...settledRow, platform },
+    incoming({ platform, raw_status: rawStatus }),
+    { ...ctx, platform },
+  );
+  const updates = log.filter((sql) => sql.startsWith('update "app"."orders"')).length;
+  return { outcome, settle, updates, onUpdated: vi.mocked(d.rebate.onUpdated) };
+}
+
+const PENDING = { kind: 'pending', reason: 'ILLEGAL_TRANSITION' };
+
+// 错实现：不读开关（关着也 P10）；未注入当关。
+it('[AC-B2-19a-UNIT#6] 已 SETTLED 的京东单收到不带信号的 17：关 → 照写且状态、结算佣金不变；开或未注入 → P10 整条不落库', async () => {
+  const off = await settledReport('jd', '17', () => Promise.resolve(false));
+  expect(off.outcome).toMatchObject({ kind: 'updated' });
+  expect(off.updates).toBe(1);
+  expect(off.onUpdated.mock.calls[0]?.[1]).toMatchObject({
+    from_status: 'SETTLED',
+    to_status: 'SETTLED',
+    settle_commission_fen: 789n,
+    commission_moved: false,
+  });
+  for (const answer of [() => Promise.resolve(true), null]) {
+    const on = await settledReport('jd', '17', answer);
+    expect(on.outcome).toMatchObject(PENDING);
+    expect(on.updates).toBe(0);
+    expect(on.onUpdated).not.toHaveBeenCalled();
+  }
+});
+
+// 错实现：开关关就豁免京东的一切倒退；不限平台（同一 App 的拼多多、淘宝也豁免）。
+it.each([
+  ['jd', '16'],
+  ['pdd', '17'],
+  ['taobao', '17'],
+] as const)(
+  '[AC-B2-19a-UNIT#7] 京东开关为 false：%s 的 SETTLED 单收到倒退的 %s 仍走 P10，不读开关',
+  async (platform, rawStatus) => {
+    const result = await settledReport(platform, rawStatus, () => Promise.resolve(false));
+    expect(result.outcome).toMatchObject(PENDING);
+    expect(result.updates).toBe(0);
+    expect(result.settle).not.toHaveBeenCalled();
+  },
+);
+
+// 错实现：读失败当关（照写）或当开（写待处理）。
+it('[AC-B2-19a-UNIT#8] 开关读失败：抛错、整事务回滚，不当作开或关', async () => {
+  await expect(
+    settledReport('jd', '17', () => Promise.reject(new Error('unit: config store down'))),
+  ).rejects.toThrow('unit: config store down');
+});
+
+const JD_MAP: StatusMap = {
+  platform: 'jd',
+  entries: new Map([['16', { event: 'PLATFORM_PAID', source: 'unit', verified: false, note: '' }]]),
+};
+const TRACKS =
+  '"raw_payload_id" = case when order_sync_pending.raw_payload_id is null or excluded.raw_payload_id is null';
+
+// 错实现：reject 不传选项 → 前两例红；不限平台 / 状态 → 中间各例红；P10 开关关（不整条拒收）也推进 → 末例红。
+it.each<[string, Partial<Row>, string, boolean, boolean]>([
+  ['京东 RECEIVED 倒退', {}, '16', true, true],
+  ['京东 RECEIVED 已入账收到表外码', { rebate_status: 'CREDITED' }, '999', true, true],
+  [
+    '京东 PAID 已入账收到表外码',
+    { platform_status: 'PAID', rebate_status: 'CREDITED' },
+    '999',
+    true,
+    false,
+  ],
+  ['京东 SETTLED 倒退', { platform_status: 'SETTLED' }, '16', true, false],
+  [
+    '京东 INVALID 已入账收到表外码',
+    { platform_status: 'INVALID', rebate_status: 'CREDITED' },
+    '999',
+    true,
+    false,
+  ],
+  ['拼多多 RECEIVED 倒退', { platform: 'pdd' }, '16', true, false],
+  ['淘宝 RECEIVED 倒退', { platform: 'taobao' }, '16', true, false],
+  ['京东 RECEIVED 未入账收到表外码', {}, '999', true, false],
+  ['京东 RECEIVED 倒退而 P10 开关关', {}, '16', false, false],
+])(
+  '[AC-B2-19a-UNIT#36] 整条拒收合并待处理时推进归档号只限京东 RECEIVED——%s',
+  async (_name, patch, raw_status, regressionHold, tracked) => {
+    const row: Row = { ...current, platform: 'jd', ...patch };
+    const platform = row.platform as OrderPipelineContext['platform'];
+    const { db, calls } = scriptedDb(
+      () => 1n,
+      () => row,
+    );
+    const d: OrderUpdateDeps = {
+      ...deps([]),
+      statusMaps: () => ({ ...JD_MAP, platform }),
+      regressionHold: () => regressionHold,
+    };
+    await run(db, d, row, incoming({ platform, raw_status }), { ...ctx, platform });
+    const inserts = calls.filter(({ sql }) =>
+      sql.startsWith('insert into "app"."order_sync_pending"'),
+    );
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]?.sql.includes(TRACKS)).toBe(tracked);
+    expect(inserts[0]?.parameters).toContain(2n);
+  },
+);

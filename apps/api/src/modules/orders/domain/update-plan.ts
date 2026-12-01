@@ -7,6 +7,9 @@
 // - P7 / P8 / P15：noop，不写 history，规则编号交 settlement。
 // - P3 / P14 缺收货时间、P5 缺收货与结算时间：不越过 PAID，pending NO_RECEIVED_AT（待编排裁定 4）。
 // - P5（及到 SETTLED 而库内无收货时间的其他步）：received_at = 平台收货时间 ?? 平台结算时间（BR-FUND-02）。
+// - B2-19a（BR-FUND-02 细则第 4 点）：京东 17 由适配器判已结算时事件即 PLATFORM_SETTLED（order-event.ts）；
+//   settleWithheld（已结算开关关着）时，已 SETTLED 的京东单再收到不带已结算信号的 17 按同状态（P15）处理，不算倒退。
+//   只豁免这一种：别的码、别的平台照原迁移。
 // 每一步都再经 transitionOrderPlatform 判定（P5 自 DEPOSIT_PAID 三步、自 PAID 两步；P14 两步）。
 import { transitionOrderPlatform, type OrderPlatformState } from '@couli/domain';
 import type { DB } from '@couli/db';
@@ -14,8 +17,10 @@ import type { Selectable } from 'kysely';
 import type { UnionOrder } from '../../union/index.ts';
 import { orderContentHash } from './content-hash.ts';
 import type { ImportHistory } from './import-state.ts';
+import { isFinishedUnsettled } from './jd-status.ts';
+import { mapOrderStatus } from './order-event.ts';
 import { rawItemId, rawPayloadId } from './order-fields.ts';
-import { mapPlatformStatus, type PlatformStatusEvent, type StatusMap } from './status-map.ts';
+import type { PlatformStatusEvent, StatusMap } from './status-map.ts';
 
 export interface UpdateStateInput {
   readonly platform_status: OrderPlatformState;
@@ -86,11 +91,27 @@ function walk(from: OrderPlatformState, states: readonly OrderPlatformState[]): 
   return { history, to: cursor, rule };
 }
 
+/** 因关开关而从已结算映回已收货的京东 17：状态保持，事件按当前状态（P15）。 */
+function keepsSettled(
+  from: OrderPlatformState,
+  incoming: UnionOrder,
+  event: PlatformStatusEvent,
+  settleWithheld: boolean,
+): boolean {
+  return (
+    settleWithheld &&
+    from === 'SETTLED' &&
+    event === 'PLATFORM_RECEIVED' &&
+    isFinishedUnsettled(incoming)
+  );
+}
+
 export function planOrderUpdate(
   current: UpdateStateInput,
   incoming: UnionOrder,
   map: StatusMap,
   regressionHold: boolean,
+  settleWithheld = false,
 ): OrderUpdatePlan {
   const from = current.platform_status;
   const incomingReceived = incoming.received_at ?? null;
@@ -112,12 +133,14 @@ export function planOrderUpdate(
     event,
   });
 
-  const mapped = mapPlatformStatus(map, incoming.raw_status ?? null);
+  const mapped = mapOrderStatus(map, incoming);
   if (mapped.kind === 'unmapped') {
     const booked = BOOKED_REBATE.has(current.rebate_status);
     return stay(booked ? 'pending' : 'update', 'UNMAPPED_STATUS', null, null);
   }
-  const event = mapped.event;
+  const event = keepsSettled(from, incoming, mapped.event, settleWithheld)
+    ? STEP_EVENTS[from]
+    : mapped.event;
   const result = transitionOrderPlatform(from, event);
   if (!result.ok) {
     if (result.reason === 'backward') {

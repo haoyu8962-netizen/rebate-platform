@@ -1,6 +1,6 @@
 // 京东订单接口（jd.union.open.order.row.query，B1-04zb）的时间窗、游标、翻页判定与 DTO 映射。
 // 规则测试：test/spec/union/jd-orders/**、jd-orders-settle/**；映射口径见 specs/union/jd.md
-// （D10-520、D10-522、D10-529）。
+// （D10-520、D10-522、D10-529；已结算的判定 B2-19a / BR-FUND-02）。
 // 只读下面映射到的字段，从不 spread 整份报文；订单号与金额都取内层数字的原文（JdRawNumber），
 // 不经 JS number。错误信息只带字段名，不带报文内容。
 // 不做：按推广位过滤、拆时间窗（归 order-sync）；状态映射（归 B1-04zg）；图片。
@@ -40,23 +40,29 @@ export const JD_ORDER_WARN_CODES: ReadonlySet<string> = new Set(['2002403']);
 const MAX_SPAN_SECONDS = 3_600;
 const MAX_AGE_MS = 90 * 86_400_000;
 
-/** 只有已完成单有实际佣金与实际计佣金额（D10-529）；它不是已结算，官方 validCode 没有已结算码。 */
+/** 只有已完成单有实际佣金与实际计佣金额（D10-529）；官方 validCode 没有已结算码，17 单独不是已结算（见 jdSettledAt）。 */
 const FINISHED_CODE = '17';
 const AWAITING_PAYMENT_CODE = '15';
 const DEPOSIT_PAID_CODE = '24';
 
 const DECIMAL_ID = /^[0-9]+$/;
 const VALID_CODE = /^-?[0-9]+$/;
+/** payMonth 的 yyyyMMdd（预估结算日）。 */
+const PAY_DAY = /^([1-9][0-9]{3})([0-9]{2})([0-9]{2})$/;
 const WIRE_TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/;
 
 /** BR-PROD-03 / 05：订单的商品键取 itemId 全串还是 skuId。 */
 export type JdProductKeyMode = 'sku' | 'item';
 
-/** 一页订单报文的元数据；rawPayloadId 是该页归档行 id，like 只作构造 Date 的模板（同 PddOrderPage）。 */
+/**
+ * 一页订单报文的元数据；rawPayloadId 是该页归档行 id，like 是注入时钟的此刻：构造 Date 的模板（同 PddOrderPage），
+ * 也是判 payMonth 已过的当日。settleByPayMonth：union.jd.settle_by_pay_month.enabled，只有 true 才判已结算。
+ */
 export interface JdOrderPage {
   readonly rawPayloadId: string | null;
   readonly like: Date;
   readonly productKeyMode: JdProductKeyMode;
+  readonly settleByPayMonth?: boolean;
 }
 
 function invalid(message: string): UnionError {
@@ -203,6 +209,24 @@ function wireTime(value: unknown, name: string, like: Date): Date {
   return result;
 }
 
+/**
+ * BR-FUND-02 细则「京东、拼多多已结算时的结算佣金」第 1 点：validCode 17 且 payMonth（yyyyMMdd，数字原文或字符串）是合法
+ * 日期、早于 now 的 +08:00 当日 → payMonth 当日 00:00（+08:00）；其余（0、空、非法、等于或晚于当日、别的 validCode）为
+ * null。不看开关，不抛错。
+ */
+export function jdSettledAt(row: unknown, now: Date): Date | null {
+  if (!isRecord(row) || scalarText(row.validCode) !== FINISHED_CODE) return null;
+  const match = PAY_DAY.exec(scalarText(row.payMonth) ?? '');
+  if (match === null) return null;
+  const day = `${match[1]}-${match[2]}-${match[3]}`;
+  const ms = Date.parse(`${day}T00:00:00+08:00`);
+  if (!Number.isFinite(ms)) return null;
+  const settledAt = instant(ms, now);
+  // Date.parse 会把 02-30 滚到下月：转回文本不是同一天就不是合法日期。
+  if (!jdTimestamp(settledAt).startsWith(day)) return null;
+  return day < jdTimestamp(now).slice(0, day.length) ? settledAt : null;
+}
+
 /** 下单时刻近似付款时刻（文档列的 orderPayTime 实际不出现），定金单与待付款单单列（D10-520）。 */
 function paymentTimes(
   row: Record<string, unknown>,
@@ -230,7 +254,7 @@ export function jdRowIdentity(input: unknown): OrderRowIdentity {
 /**
  * 一条订单行（内层数字都是 JdRawNumber）→ UnionOrder。validCode 只用于选金额字段与付款时点，
  * 不判订单状态、不丢弃无效单。actualFee、actualCosPrice 只在 17 读，estimateFee、estimateCosPrice
- * 只在其余状态读：没读的字段缺失或不合格都不影响该行。
+ * 只在其余状态读：没读的字段缺失或不合格都不影响该行。payMonth 只用于判已结算，不合格只是没过，不影响该行。
  */
 export function mapJdOrder(
   input: unknown,
@@ -251,6 +275,7 @@ export function mapJdOrder(
   });
   const parentId = optionalId(input, 'parentId');
   const finishTime = optionalText(input, 'finishTime');
+  const settledAt = page.settleByPayMonth === true ? jdSettledAt(input, page.like) : null;
   return Object.freeze({
     ...base,
     sub_order_id: requiredId(input, 'id'),
@@ -264,13 +289,11 @@ export function mapJdOrder(
     raw_status: validCode,
     ...paymentTimes(input, validCode, page.like),
     received_at: finishTime === null ? null : wireTime(finishTime, 'finishTime', page.like),
-    // payMonth 只是预估结算月，不读。
-    settled_at: null,
+    settled_at: settledAt,
     modified_at: wireTime(input.modifyTime, 'modifyTime', page.like),
     est_commission_fen: estimated,
-    // BR-FUND-02：只有平台明确已结算才写，京东官方 validCode 没有已结算码，所以恒不写；
-    // 结算额只由联盟结算明细导入写 order_settlements（source=STATEMENT）。
-    settle_commission_fen: null,
+    // BR-FUND-02：判定已结算才写，取 actualFee（与 17 的预估同一取法，负数保留）；否则 null，actualFee 只作预估。
+    settle_commission_fen: settledAt === null ? null : estimated,
     raw_payload_id: page.rawPayloadId,
     ...jdQuantityFields(input),
   });

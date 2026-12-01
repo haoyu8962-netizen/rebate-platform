@@ -38,10 +38,13 @@
 //   发 P1，再插已发行（ON CONFLICT DO NOTHING），插失败只 warn、本单照常返回。补发：redispatchDropAlerts 由订单同步
 //   每轮调用，取本 App 本平台、建键早于 Clock.now() 减宽限、没有已发行的 SITE_MISMATCH 键，逐条发 P1 再插已发行；
 //   不取行锁，并发两轮可能同键各发一次（D10-3163）。丢弃判定、丢弃键与丢弃计数不变。
+// - B2-19a（BR-FUND-02）：京东 17 带已结算信号的首态按 PLATFORM_SETTLED（P12，domain/order-event.ts）；ctx.archived 是日跑
+//   从旧归档重映射来的 DTO，锁内重核后才走更新，不满足即 stale。京东 17 内容没变（unchanged）而单仍 RECEIVED 时，
+//   orders.raw_payload_id 跟到本次归档（本次没归档即置空）：payMonth 不进 DTO，只看内容会让补拉留在旧 payMonth 那页上。
 // 日志只打平铺字段（platform、app_id、reason、outcome），不打子订单号与买家参数。
 import { accountingDate } from '@couli/domain';
 import type { DB } from '@couli/db';
-import type { Insertable, Transaction } from 'kysely';
+import type { Insertable, Selectable, Transaction } from 'kysely';
 import { newUuidV7 } from '../../platform/index.ts';
 import type { RegisteredPlatform, UnionOrder, UnionOrderAttrParams } from '../../union/index.ts';
 import { isKnownPidScene } from '../domain/attribution.ts';
@@ -54,15 +57,21 @@ import {
 } from '../domain/commission-snapshot.ts';
 import { orderContentHash } from '../domain/content-hash.ts';
 import { planImportState } from '../domain/import-state.ts';
-import { isAwaitingPaymentDrop, isOrderSourceMismatch } from '../domain/jd-status.ts';
+import {
+  isAwaitingPaymentDrop,
+  isFinishedReport,
+  isOrderSourceMismatch,
+} from '../domain/jd-status.ts';
+import { mapOrderStatus } from '../domain/order-event.ts';
 import { rawItemId, rawPayloadId } from '../domain/order-fields.ts';
 import { incomingShopId, shouldDeferOrderSource } from '../domain/source-shop.ts';
-import { mapPlatformStatus } from '../domain/status-map.ts';
 import { reportedSettleFen } from '../domain/update-plan.ts';
 import { lockOrderKey } from '../infra/order-lock.ts';
 import {
   bumpCounter,
+  hasNewerRefused,
   insertImportedOrder,
+  moveRawPayload,
   readOrder,
   readOrderKey,
   readSubsidyItemized,
@@ -272,6 +281,37 @@ export function createOrderPipeline(
     });
   }
 
+  /** B2-19a：锁内重核旧归档仍是这张单最后的报文，且单仍待结算（OrderPipelineContext.archived）。 */
+  async function archiveStands(
+    trx: Transaction<DB>,
+    current: Selectable<DB['orders']>,
+    archived: NonNullable<OrderPipelineContext['archived']>,
+  ): Promise<boolean> {
+    const stored = current.raw_payload_id;
+    if (current.platform_status !== 'RECEIVED' || stored === null) return false;
+    if (stored.toString(10) !== archived.raw_payload_id) return false;
+    return !(await hasNewerRefused(trx, { ...current, raw_payload_id: stored }));
+  }
+
+  /**
+   * B2-19a：内容没变的同步报文仍可能换了 payMonth（不进 DTO）。待结算的单归档号跟到这页，补拉按最新的判：
+   * 这次没归档 → 置空（补拉不拿旧页结算）；原来没有号 → 补上；都有 → 只在新号更大时推进。补拉自己不写。
+   */
+  async function followArchive(
+    trx: Transaction<DB>,
+    current: Selectable<DB['orders']>,
+    order: UnionOrder,
+    ctx: OrderPipelineContext,
+  ): Promise<void> {
+    if (ctx.archived !== undefined) return;
+    if (current.platform_status !== 'RECEIVED' || !isFinishedReport(order)) return;
+    const incoming = rawPayloadId(order);
+    const stored = current.raw_payload_id;
+    if (incoming === stored) return;
+    if (incoming !== null && stored !== null && incoming < stored) return;
+    await moveRawPayload(trx, current, incoming);
+  }
+
   async function existing(
     trx: Transaction<DB>,
     key: OrderKeyRow,
@@ -291,6 +331,10 @@ export function createOrderPipeline(
     if (current === undefined) {
       throw new Error('ORDER_ROW_MISSING: order_keys 有键但 orders 无对应行');
     }
+    if (ctx.archived !== undefined && !(await archiveStands(trx, current, ctx.archived))) {
+      log?.info({ platform, app_id: ctx.app_id, outcome: 'stale' }, 'stale archived order dropped');
+      return { kind: 'stale', order_id: current.order_id };
+    }
     const ordering = deps.mtimeOrdering?.(platform) ?? false;
     if (ordering) {
       const incomingMtime = order.modified_at ?? null;
@@ -305,6 +349,7 @@ export function createOrderPipeline(
       }
     }
     if (orderContentHash(order) === current.content_hash) {
+      await followArchive(trx, current, order, ctx);
       return { kind: 'unchanged', order_id: current.order_id };
     }
     if (deps.updateStep === undefined) {
@@ -356,7 +401,7 @@ export function createOrderPipeline(
     const payloadId = rawPayloadId(order);
     const rawStatus = order.raw_status ?? null;
     // 首态（BR-FUND-01 / 02）：表外码与非法首态不建订单行，只写待处理。
-    const mapped = mapPlatformStatus(deps.statusMaps(platform), rawStatus);
+    const mapped = mapOrderStatus(deps.statusMaps(platform), order);
     const plan =
       mapped.kind === 'event'
         ? planImportState(mapped.event, order.received_at ?? null, order.settled_at ?? null)
@@ -719,19 +764,22 @@ export function createOrderPipeline(
       }
       // r2（D10-3406）：只在事务提交成功后才发的告警（SITE_MISMATCH 的 P1）；回调抛错或回滚时不发。
       const afterCommit: (() => Promise<void>)[] = [];
-      const committed = await deps.db.transaction().execute(async (trx) => {
-        afterCommit.length = 0;
-        await lockOrderKey(trx, platform, subOrderId);
-        const key = await readOrderKey(trx, platform, subOrderId);
-        const result =
-          key !== undefined
-            ? await existing(trx, key, order, ctx, platform)
-            : await fresh(trx, withSub, ctx, platform, afterCommit);
-        if (ROW_INVALID_SETTLED_BY.has(result.kind)) {
-          await resolveRowInvalid(trx, deps.clock, withSub, ctx);
-        }
-        return result;
-      });
+      const committed = await deps.db
+        .transaction()
+        .execute(async (trx): Promise<OrderPipelineResult> => {
+          afterCommit.length = 0;
+          await lockOrderKey(trx, platform, subOrderId);
+          const key = await readOrderKey(trx, platform, subOrderId);
+          if (key === undefined && ctx.archived !== undefined) return { kind: 'stale' };
+          const result =
+            key !== undefined
+              ? await existing(trx, key, order, ctx, platform)
+              : await fresh(trx, withSub, ctx, platform, afterCommit);
+          if (ctx.archived === undefined && ROW_INVALID_SETTLED_BY.has(result.kind)) {
+            await resolveRowInvalid(trx, deps.clock, withSub, ctx);
+          }
+          return result;
+        });
       for (const emit of afterCommit) await emit();
       return committed;
     },

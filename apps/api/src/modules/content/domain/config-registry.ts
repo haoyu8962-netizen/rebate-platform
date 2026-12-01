@@ -456,6 +456,11 @@ const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   // Registration only.
   spec('union.taobao.service_fee_bp', 'object', 'config.business'),
   spec('union.pdd.service_fee_bp', 'object', 'config.business'),
+  // B2-19a (BR-FUND-02 细则「京东、拼多多已结算时的结算佣金」第 4 点): whether a finished jd order row whose
+  // payMonth has passed counts as settled, config.business, editable. No seed row; unset = on, only
+  // JSON false is off (`value !== false`), which is 08's default. Registration only; union and orders
+  // read it.
+  spec('union.jd.settle_by_pay_month.enabled', 'boolean', 'config.business'),
   // B2-02zda（B2-02zd 前置；D10-2219 / D10-2224 / D10-2230 / D10-2299，BR-FUND-19 细则「差异以分录为准修正」）:
   // the daily ledger check's auto-correction switch and its per-run account cap, config.business,
   // editable. No seed rows: unset = off (the reader's `value === true`; 08's default false until

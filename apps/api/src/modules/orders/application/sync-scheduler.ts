@@ -31,6 +31,11 @@ import type { OrderSyncWindow, SyncAccount, SyncSchedulerDeps, SyncStream } from
  */
 export interface OrderSyncSchedulerDeps extends SyncSchedulerDeps {
   readonly orderSources?: (platform: RegisteredPlatform) => boolean;
+  /**
+   * B2-19a: called at the end of every round of the platform's loop, after its windows, whether they
+   * were dispatched or failed. A failure is logged only; the loop goes on.
+   */
+  readonly afterRound?: (platform: RegisteredPlatform) => Promise<void>;
 }
 
 export const ORDER_SYNC_QUEUE = 'order-sync';
@@ -240,6 +245,11 @@ function startLoop(
     } catch (error) {
       // D10-33: a failed round is logged only; later rounds keep running.
       deps.logger?.error({ platform, err: error }, 'order_sync_round_failed');
+    }
+    try {
+      await deps.afterRound?.(platform);
+    } catch (error) {
+      deps.logger?.error({ platform, err: error }, 'order_sync_after_round_failed');
     }
     if (!stopped) await arm();
   };

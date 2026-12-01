@@ -50,6 +50,27 @@ export async function readOrder(
     .executeTakeFirst();
 }
 
+/**
+ * B2-19a：内容没变的新报文改 RECEIVED 单的归档号（null 即置空）；只写这一列（row_version、updated_at、历史都不动）。
+ * 状态与调用方锁内读到的旧号（order.raw_payload_id）在 WHERE 里再核一次。
+ */
+export async function moveRawPayload(
+  trx: Trx,
+  order: Pick<Selectable<DB['orders']>, 'order_id' | 'attr_at' | 'app_id' | 'raw_payload_id'>,
+  rawPayloadId: bigint | null,
+): Promise<void> {
+  await trx
+    .withSchema('app')
+    .updateTable('orders')
+    .set({ raw_payload_id: rawPayloadId })
+    .where('order_id', '=', order.order_id)
+    .where('attr_at', '=', order.attr_at)
+    .where('app_id', '=', order.app_id)
+    .where('platform_status', '=', 'RECEIVED')
+    .where('raw_payload_id', 'is not distinct from', order.raw_payload_id)
+    .execute();
+}
+
 /** The sub-order numbers an order_keys lookup asks for: one number, or several (IN). */
 export interface OrderKeyLookup {
   readonly app_id: string;
@@ -239,6 +260,45 @@ export type PendingReason =
   | 'AMOUNT_PARSE_FAILED'
   | 'ORDER_ROW_INVALID';
 
+/**
+ * B2-19a：该子订单在这页归档之后还有被拒收的报文：open 的 ORDER_ROW_INVALID（好行一到就解决），或 open 的
+ * ILLEGAL_TRANSITION / UNMAPPED_STATUS（已入账的单收到表外码也是整条拒收）且归档号为空或比这页大。先后只比归档号，
+ * 不比时刻；合并进去的后一次拒收由 writePending 的 trackRawPayload 推进归档号。
+ */
+export async function hasNewerRefused(
+  trx: Trx,
+  input: {
+    readonly app_id: string;
+    readonly platform: string;
+    readonly sub_order_id: string;
+    readonly raw_payload_id: bigint;
+  },
+): Promise<boolean> {
+  const row = await trx
+    .withSchema('app')
+    .selectFrom('order_sync_pending')
+    .select('id')
+    .where('app_id', '=', input.app_id)
+    .where('platform', '=', input.platform)
+    .where('sub_order_id', '=', input.sub_order_id)
+    .where('status', '=', 'open')
+    .where((eb) =>
+      eb.or([
+        eb('reason', '=', 'ORDER_ROW_INVALID'),
+        eb.and([
+          eb('reason', 'in', ['ILLEGAL_TRANSITION', 'UNMAPPED_STATUS']),
+          eb.or([
+            eb('raw_payload_id', 'is', null),
+            eb('raw_payload_id', '>', input.raw_payload_id),
+          ]),
+        ]),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 export interface PendingInput {
   readonly app_id: string;
   readonly platform: string;
@@ -262,13 +322,30 @@ export interface PendingWrite {
   readonly repeat: boolean;
 }
 
+export interface PendingWriteOptions {
+  /**
+   * B2-19a：同键 open 已存在时另更新它的 raw_payload_id：存量或本次任一边没号 → 空，都有 → 取大的。一旦为空就保持为空，
+   * 直到该行关闭。缺省不碰这一列。
+   */
+  readonly trackRawPayload?: boolean;
+}
+
+/** GREATEST 略过 NULL，所以先判空：后到的号不一定比没号的那次新，不能拿来补空。 */
+const LATEST_RAW_PAYLOAD = sql<
+  bigint | null
+>`case when order_sync_pending.raw_payload_id is null or excluded.raw_payload_id is null then null else greatest(order_sync_pending.raw_payload_id, excluded.raw_payload_id) end`;
+
 /**
- * 待处理记录：同键 open 记录已存在时只更新 detected_at（order_sync_pending_open_key）。「真重复」取自同一条语句
- * 的返回值，不先查后写：xmax = 0 只出现在新插入的行上，走 DO UPDATE 的行带着冲突时加的行锁；DO UPDATE 不改
+ * 待处理记录：同键 open 记录已存在时只更新 detected_at（order_sync_pending_open_key），PendingWriteOptions 另说的除外。
+ * 「真重复」取自同一条语句的返回值，不先查后写：xmax = 0 只出现在新插入的行上，走 DO UPDATE 的行带着冲突时加的行锁；DO UPDATE 不改
  * raw_status、detail，返回的就是存量值。不用 RETURNING old：那是 PostgreSQL 18 才有的写法，而 ADR-0001 留着
  * 退回 17 的路。
  */
-export async function writePending(trx: Trx, input: PendingInput): Promise<PendingWrite> {
+export async function writePending(
+  trx: Trx,
+  input: PendingInput,
+  options: PendingWriteOptions = {},
+): Promise<PendingWrite> {
   const row = await trx
     .withSchema('app')
     .insertInto('order_sync_pending')
@@ -278,7 +355,10 @@ export async function writePending(trx: Trx, input: PendingInput): Promise<Pendi
       oc
         .columns(['app_id', 'platform', 'sub_order_id', 'reason'])
         .where('status', '=', sql.lit('open'))
-        .doUpdateSet((eb) => ({ detected_at: eb.ref('excluded.detected_at') })),
+        .doUpdateSet((eb) => ({
+          detected_at: eb.ref('excluded.detected_at'),
+          ...(options.trackRawPayload === true ? { raw_payload_id: LATEST_RAW_PAYLOAD } : {}),
+        })),
     )
     .returning(['id', 'raw_status', 'detail', sql<boolean>`(xmax = 0)`.as('inserted')])
     .executeTakeFirst();

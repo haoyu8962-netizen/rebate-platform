@@ -6,7 +6,12 @@ import {
   type RootLogger,
 } from '../../platform/index.ts';
 import { UnionError, type CallCtx, type UnionEndpoint, type UnionMode } from '../domain/types.ts';
-import { UNION_REGISTRY, UnionModule, jdProductKeyMode } from '../union.module.ts';
+import {
+  UNION_REGISTRY,
+  UnionModule,
+  jdProductKeyMode,
+  jdSettleByPayMonth,
+} from '../union.module.ts';
 import { JdUnionAdapter } from './jd/jd-adapter.ts';
 import { PddUnionAdapter } from './pdd/pdd-adapter.ts';
 import { createUnionRegistry, type UnionRegistry } from './registry.ts';
@@ -235,3 +240,25 @@ it.each(['sku', 5, { version: 1 }])(
     });
   },
 );
+
+it('[AC-B2-19a-UNIT#22] 已结算开关：只有 JSON false 关；没有配置来源或没设为开；读失败报 upstream_unavailable，日志与错误不带读取内容', async () => {
+  const read = (answer: unknown) =>
+    jdSettleByPayMonth({
+      reader: { configValue: async () => answer },
+    }).read('fake-app');
+  expect(await read({ value: false, version: 1 })).toBe(false);
+  for (const on of [null, undefined, { value: null }, { value: true }, { value: 'false' }]) {
+    expect(await read(on)).toBe(true);
+  }
+  expect(await jdSettleByPayMonth(undefined).read('fake-app')).toBe(true);
+  expect(await jdSettleByPayMonth({ reader: undefined }).read('fake-app')).toBe(true);
+  const warn = vi.fn();
+  const configValue = async () => Promise.reject(new Error('FAKE_CONFIG_STORE_TEXT'));
+  const error = await refusal(() =>
+    jdSettleByPayMonth({ reader: { configValue } }, { warn } as unknown as RootLogger).read('a'),
+  );
+  expect(error).toMatchObject({ code: 'upstream_unavailable', platform: 'jd' });
+  expect((error as Error).message).not.toContain('FAKE_CONFIG_STORE_TEXT');
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('FAKE_CONFIG_STORE_TEXT');
+});

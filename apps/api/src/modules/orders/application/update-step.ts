@@ -63,6 +63,8 @@
 //   写进 orders.pid）。京东、拼多多（无键函数）照旧等值比较、未归因时写本次报文推广位。
 //   命中时（B1-08zze，D10-3485）命中行的 pid_scene 即本次已知场景：⑤ 来源回填与 ⑥ 首次快照（含未注入 sources）
 //   都复用它，不再按 pid 或 adzone 二次查 union_pids——两次查询之间后台改登记行也不丢场景。
+// - 京东已结算（B2-19a，BR-FUND-02 细则「京东、拼多多已结算时的结算佣金」）：17 带已结算信号按 PLATFORM_SETTLED 迁移；
+//   已 SETTLED 再收到不带信号的 17 → P10，开关 union.jd.settle_by_pay_month.enabled 关着时才状态保持、其余列照写。
 // 日志只打平铺字段（platform、app_id、reason、outcome、rule、event），不打子订单号与买家参数。
 import type { DB } from '@couli/db';
 import type { OrderPlatformState } from '@couli/domain';
@@ -82,6 +84,7 @@ import {
   type CommissionSnapshotPlan,
   type PlanCommissionSnapshotInput,
 } from '../domain/commission-snapshot.ts';
+import { isFinishedUnsettled, tracksRefusedArchive } from '../domain/jd-status.ts';
 import { rawPayloadId } from '../domain/order-fields.ts';
 import { planSnapshotRetry, resolveRetryPaidAt } from '../domain/snapshot-retry.ts';
 import {
@@ -274,6 +277,11 @@ export interface OrderUpdateDeps extends Pick<
   readonly blacklist?: OrderBlacklistDeps;
   /** 领域事件 order.updated 与三个告警事件共用的总线；与本次写库同一事务入队，抛错整事务回滚。 */
   readonly events: Pick<EventBus, 'publish'>;
+  /**
+   * B2-19a（BR-FUND-02 细则第 4 点）：该 App 的 union.jd.settle_by_pay_month.enabled（未设为开）。只在京东已 SETTLED 的单
+   * 收到不带已结算信号的 17 时读；读失败抛错整事务回滚。未注入按开（照 P10）。
+   */
+  readonly settleByPayMonth?: (appId: string) => Promise<boolean>;
   readonly regressionHold?: (platform: Parameters<OrderPipelineDeps['statusMaps']>[0]) => boolean;
   /** 分佣快照端口（B1-08k）；同 OrderPipelineDeps.snapshots，未注入时第 ⑥ 步整步跳过。订单推广位场景经 pids 取。 */
   readonly snapshots?: CommissionSnapshotPort;
@@ -332,7 +340,8 @@ export function createOrderUpdateStep(
   /**
    * 整条报文不落 orders：只写待处理并告警；同键 open 记录只刷新 detected_at。被拒的行 content_hash 不变，回扫每轮
    * 都会再拒一次：同键 open 的 raw_status、detail 都与本次相同才不打 P1 日志（B1-04zs），新开或任一列不同都打
-   * （BR-FUND-02）；事件照常发（同一 open 记录事件 ID 不变，总线去重）。
+   * （BR-FUND-02）；事件照常发（同一 open 记录事件 ID 不变，总线去重）。日跑补拉的候选（domain tracksRefusedArchive）
+   * 另推进同键 open 记录的归档号，补拉据此认出归档之后的拒收。
    */
   async function reject(
     trx: Transaction<DB>,
@@ -342,17 +351,21 @@ export function createOrderUpdateStep(
     plan: OrderUpdatePlan,
   ): Promise<OrderPipelineResult> {
     const reason = plan.pending ?? 'ILLEGAL_TRANSITION';
-    const { id: pendingId, repeat } = await writePending(trx, {
-      app_id: current.app_id,
-      platform,
-      sub_order_id: current.sub_order_id,
-      order_id: current.order_id,
-      reason,
-      raw_status: incoming.raw_status ?? null,
-      raw_payload_id: rawPayloadId(incoming),
-      detected_at: deps.clock.now(),
-      detail: pendingDetail(plan, current.platform_status),
-    });
+    const { id: pendingId, repeat } = await writePending(
+      trx,
+      {
+        app_id: current.app_id,
+        platform,
+        sub_order_id: current.sub_order_id,
+        order_id: current.order_id,
+        reason,
+        raw_status: incoming.raw_status ?? null,
+        raw_payload_id: rawPayloadId(incoming),
+        detected_at: deps.clock.now(),
+        detail: pendingDetail(plan, current.platform_status),
+      },
+      { trackRawPayload: tracksRefusedArchive(platform, current.platform_status) },
+    );
     if (reason === 'ILLEGAL_TRANSITION') {
       await publishIllegalTransition(deps.events, trx, {
         appId: current.app_id,
@@ -413,16 +426,21 @@ export function createOrderUpdateStep(
     const platform = ctx.platform;
     const from = current.platform_status as OrderPlatformState;
     const hold = deps.regressionHold?.(platform) ?? true;
-    const plan = planOrderUpdate(
-      {
-        platform_status: from,
-        rebate_status: current.rebate_status,
-        received_at: current.received_at,
-      },
-      incoming,
-      deps.statusMaps(platform),
-      hold,
-    );
+    const state = {
+      platform_status: from,
+      rebate_status: current.rebate_status,
+      received_at: current.received_at,
+    };
+    const map = deps.statusMaps(platform);
+    let plan = planOrderUpdate(state, incoming, map, hold);
+    // B2-19a：17 没带已结算信号而被判倒退时才读开关；关着则按状态保持重新判定。
+    if (
+      plan.rule === 'P10' &&
+      isFinishedUnsettled(incoming) &&
+      (await deps.settleByPayMonth?.(current.app_id)) === false
+    ) {
+      plan = planOrderUpdate(state, incoming, map, hold, true);
+    }
     if (plan.kind === 'pending') return reject(trx, current, incoming, platform, plan);
 
     const settlements = rebatePort.settlements;

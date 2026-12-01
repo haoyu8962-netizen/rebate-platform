@@ -361,3 +361,74 @@ describe('platform_modified_at 只前进（B1-18i，Codex money r1 S1）', () =>
     ).toBe(true);
   });
 });
+
+describe('planOrderUpdate：京东 17 的已结算（B2-19a）', () => {
+  const events: [string, PlatformStatusEvent][] = [
+    ['16', 'PLATFORM_PAID'],
+    ['17', 'PLATFORM_RECEIVED'],
+    ['3', 'PLATFORM_INVALID'],
+  ];
+  const codes: StatusMap = {
+    platform: 'jd',
+    entries: new Map(
+      events.map(([code, event]) => [code, { event, source: 'unit', verified: false, note: '' }]),
+    ),
+  };
+  const settled = { rebate_status: 'WAITING', received_at: at(RECEIVED) };
+  const plan = (patch: Partial<UnionOrder>, withheld: boolean, hold = true) =>
+    planOrderUpdate(
+      { ...settled, platform_status: 'SETTLED' },
+      order({ platform: 'jd', raw_status: '17', ...patch }),
+      codes,
+      hold,
+      withheld,
+    );
+
+  it('[AC-B2-19a-UNIT#2] 带信号的 17：RECEIVED → P4，PAID → P5，SETTLED → 同状态', () => {
+    const signal = { settle_commission_fen: -321n, settled_at: at(SETTLED) };
+    const step = (from: 'RECEIVED' | 'PAID' | 'SETTLED') =>
+      planOrderUpdate(
+        { ...settled, platform_status: from },
+        order({ platform: 'jd', raw_status: '17', ...signal }),
+        codes,
+        true,
+      );
+    expect(step('RECEIVED')).toMatchObject({ platform_status: 'SETTLED', rule: 'P4' });
+    expect(step('PAID')).toMatchObject({ platform_status: 'SETTLED', rule: 'P5' });
+    expect(step('SETTLED')).toMatchObject({ platform_status: 'SETTLED', rule: 'P15', history: [] });
+  });
+
+  // 错实现：忽略 settleWithheld，或 17 不带信号就一律豁免。
+  it('[AC-B2-19a-UNIT#3] 已 SETTLED 收到不带信号的 17：开关开 → P10；关 → 状态保持、照写', () => {
+    expect(plan({}, false)).toMatchObject({ kind: 'pending', rule: 'P10' });
+    expect(plan({}, true)).toMatchObject({
+      kind: 'update',
+      platform_status: 'SETTLED',
+      pending: null,
+      rule: 'P15',
+      history: [],
+    });
+  });
+
+  // 错实现：off 时 SETTLED 一律保持（16 也照写、失效不走 P7）。
+  it('[AC-B2-19a-UNIT#4] 开关关：16 仍按 P10 倒退，失效仍走 P7', () => {
+    expect(plan({ raw_status: '16' }, true)).toMatchObject({
+      kind: 'pending',
+      pending: 'ILLEGAL_TRANSITION',
+      rule: 'P10',
+    });
+    expect(plan({ raw_status: '3' }, true)).toMatchObject({ kind: 'update', rule: 'P7' });
+  });
+
+  // 错实现：off 分支没有限定 platform=jd。
+  it.each(['pdd', 'taobao'] as const)(
+    '[AC-B2-19a-UNIT#5] 开关关：%s 的 SETTLED 单映射回 RECEIVED 仍走 P10',
+    (platform) => {
+      expect(plan({ platform }, true)).toMatchObject({
+        kind: 'pending',
+        pending: 'ILLEGAL_TRANSITION',
+        rule: 'P10',
+      });
+    },
+  );
+});
