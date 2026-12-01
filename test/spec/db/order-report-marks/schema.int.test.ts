@@ -91,17 +91,33 @@ it('[AC-B2-19c#8] 标记表拒绝重键、超过末次号、归档号不等及�
 
 it('[AC-B2-19c#9] 应用角色只可查增改标记且可取归档号，只读角色只可查标记', async () => {
   // 错实现：给角色 DELETE / TRUNCATE，漏给只读角色 SELECT 或漏给应用角色序列 USAGE。
+  // 给打款角色表权限或给应用角色序列 UPDATE 也不符合授权范围。
   await requireTable();
-  const privileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
+  const privileges = [
+    'SELECT',
+    'INSERT',
+    'UPDATE',
+    'DELETE',
+    'TRUNCATE',
+    'REFERENCES',
+    'TRIGGER',
+    'MAINTAIN',
+  ];
   for (const privilege of privileges) {
-    const { rows } = await sql<{ app_allowed: boolean; readonly_allowed: boolean }>`
+    const { rows } = await sql<{
+      app_allowed: boolean;
+      readonly_allowed: boolean;
+      payout_allowed: boolean;
+    }>`
       SELECT has_table_privilege('couli_app', ${TABLE}, ${privilege}) AS app_allowed,
-        has_table_privilege('couli_readonly', ${TABLE}, ${privilege}) AS readonly_allowed
+        has_table_privilege('couli_readonly', ${TABLE}, ${privilege}) AS readonly_allowed,
+        has_table_privilege('couli_payout', ${TABLE}, ${privilege}) AS payout_allowed
     `.execute(app);
     expect(rows, privilege).toEqual([
       {
         app_allowed: ['SELECT', 'INSERT', 'UPDATE'].includes(privilege),
         readonly_allowed: privilege === 'SELECT',
+        payout_allowed: false,
       },
     ]);
   }
@@ -111,5 +127,9 @@ it('[AC-B2-19c#9] 应用角色只可查增改标记且可取归档号，只读�
       has_sequence_privilege('couli_readonly', ${SEQUENCE}, 'USAGE') AS readonly_allowed
   `.execute(app);
   expect(usage.rows).toEqual([{ app_allowed: true, readonly_allowed: false }]);
+  const update = await sql<{ app_allowed: boolean }>`
+    SELECT has_sequence_privilege('couli_app', ${SEQUENCE}, 'UPDATE') AS app_allowed
+  `.execute(app);
+  expect(update.rows).toEqual([{ app_allowed: false }]);
   expect(await sqlState(sql`SELECT nextval(${SEQUENCE}::regclass)`.execute(app))).toBe('ok');
 });

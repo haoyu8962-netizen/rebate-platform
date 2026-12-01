@@ -47,7 +47,7 @@ afterAll(async () => {
   if (database) await database.drop();
 }, TIMEOUT);
 
-function jdArchive(db: Kysely<DB>, upstream: UnionTransport) {
+function jdArchive(db: Kysely<DB>, upstream: UnionTransport, callCtx = ctx) {
   const archive = harness(db);
   archive.clock.set(instant);
   const transport = createArchivingTransport(upstream, archive);
@@ -63,7 +63,7 @@ function jdArchive(db: Kysely<DB>, upstream: UnionTransport) {
         return response;
       },
     });
-    return adapter.listOrders(win, {}, { ...ctx, appId, rowErrors: 'collect' });
+    return adapter.listOrders(win, {}, { ...callCtx, appId, rowErrors: 'collect' });
   }
   return { ...archive, page, returned };
 }
@@ -209,6 +209,27 @@ it('[AC-B2-19c#3] 写失败时有可用序列才给号，取号和写入均失�
   expect(failed.items[0]?.raw_payload_id).toBeNull();
   expect(allowed.logger.error).toHaveBeenCalledTimes(1);
 
+  // 错实现：只有直连分支给京东订单请求标记预取号。
+  const gateSignal = new AbortController().signal;
+  let upstreamSignal: AbortSignal | undefined;
+  const gated = jdArchive(
+    app,
+    async (request) => {
+      upstreamSignal = request.signal;
+      return reply(inner(ORDERS, false));
+    },
+    { ...ctx, gateUpstream: (send) => send(gateSignal) },
+  );
+  const gatedPage = await gated.page(`${gated.appId}\u0000`);
+  expect(upstreamSignal).toBe(gateSignal);
+  expect(gatedPage.items).toHaveLength(1);
+  expect(gatedPage.rejected).toHaveLength(1);
+  const gatedSeq = decimalId(receiveSeq(gatedPage.items[0]!));
+  expect(decimalId(receiveSeq(gatedPage.rejected![0]!))).toBe(gatedSeq);
+  expect(gatedPage.items[0]?.raw_payload_id).toBeNull();
+  expect(gatedPage.rejected![0]?.raw_payload_id).toBeNull();
+  expect(gated.logger.error).toHaveBeenCalledTimes(1);
+
   expect(await sqlState(sql`SELECT nextval('app.union_raw_payloads_id_seq')`.execute(reader))).toBe(
     '42501',
   );
@@ -225,6 +246,71 @@ it('[AC-B2-19c#3] 写失败时有可用序列才给号，取号和写入均失�
   expect(await lastSequenceValue()).toBe(before);
   expect(await rows(app, denied.appId)).toEqual([]);
   expect(denied.logger.error).toHaveBeenCalledTimes(1);
+});
+
+// 错实现：在发请求前预取号，使先发后到的响应排到先收到的响应之前。
+it('[AC-B2-19c#10] 按响应到达顺序取号，已发未收到响应的请求不推进序列', async () => {
+  const before = await lastSequenceValue();
+  const firstStarted = Promise.withResolvers<void>();
+  const firstReply = Promise.withResolvers<UnionTransportResponse>();
+  const firstWire = reply(inner(ORDERS, false));
+  const first = jdArchive(app, () => {
+    firstStarted.resolve();
+    return firstReply.promise;
+  });
+  const second = jdArchive(app, async () => reply(inner(ORDERS, false)));
+
+  const firstPage = first.page(`${first.appId}\u0000`);
+  try {
+    await Promise.race([firstStarted.promise, firstPage]);
+    expect(await lastSequenceValue()).toBe(before);
+    await second.page();
+    const saved = await archivedId(second.appId);
+
+    firstReply.resolve(firstWire);
+    const failed = await firstPage;
+    expect(failed.items).toHaveLength(1);
+    expect(decimalId(receiveSeq(failed.items[0]!))).toBeGreaterThan(saved);
+    expect(failed.items[0]?.raw_payload_id).toBeNull();
+  } finally {
+    firstReply.resolve(firstWire);
+    await firstPage.catch(() => undefined);
+  }
+});
+
+// 错实现：首条取号语句失败就放弃归档，或回退成功后仍给 DTO 接收号。
+it('[AC-B2-19c#11] 取号失败后仍用身份列归档，订单结果只增加实际归档号', async () => {
+  let firstQueryFailed = false;
+  const db = app.withPlugin({
+    transformQuery({ node }) {
+      if (!firstQueryFailed) {
+        firstQueryFailed = true;
+        throw new Error('合成的首条归档语句失败');
+      }
+      return node;
+    },
+    async transformResult({ result }) {
+      return result;
+    },
+  });
+  const wire = reply(inner(ORDERS, false));
+  const archive = jdArchive(db, async () => wire);
+  const { adapter } = setupJd({ transport: async () => reply(inner(ORDERS, false)) });
+  const reference = await adapter.listOrders(win, {}, { ...ctx, rowErrors: 'collect' });
+
+  const page = await archive.page();
+  expect(firstQueryFailed).toBe(true);
+  const rawPayloadId = (await archivedId(archive.appId)).toString();
+  expect(page).toStrictEqual({
+    ...reference,
+    items: reference.items.map((dto) => ({ ...dto, raw_payload_id: rawPayloadId })),
+    rejected: reference.rejected?.map((dto) => ({ ...dto, raw_payload_id: rawPayloadId })),
+  });
+  for (const dto of [...page.items, ...page.rejected!]) {
+    expect(Object.hasOwn(dto, 'receive_seq')).toBe(false);
+  }
+  expect(archive.returned[0]).toBe(wire);
+  expect(archive.logger.error.mock.calls.length).toBeLessThanOrEqual(1);
 });
 
 async function expectIdentityInsert(
