@@ -32,4 +32,5 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify:fast', 'test/spec/ci/evidence-longrun-source/**']
-status: todo
+status: done
+pr: 1114
