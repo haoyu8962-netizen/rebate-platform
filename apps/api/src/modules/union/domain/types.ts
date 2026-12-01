@@ -245,6 +245,8 @@ export interface RejectedOrderRow {
   readonly raw_status: string | null;
   /** Archive row of the page (same as UnionOrder.raw_payload_id). */
   readonly raw_payload_id: string | null;
+  /** Receive number of the page (same as UnionOrder.receive_seq). */
+  readonly receive_seq?: string;
   /** Field name and reason only, never a value of the row. */
   readonly detail: string;
   /** sub_order_id, or `row:` + the first 32 hex digits of the row's sha256 when there is none. */
@@ -565,12 +567,21 @@ export interface UnionOrderQuantityFields {
   readonly refunded_quantity?: number | null;
 }
 
+/**
+ * B2-19c：该订单所在那页报文的接收号（十进制字符串，与 union_raw_payloads.id 同一序列，收到响应时取）。
+ * 只在 raw_payload_id 为 null 且号已取到时有这个键：归档成功时接收号就是 raw_payload_id。只有京东映射给出。
+ */
+export interface UnionOrderReceiveFields {
+  readonly receive_seq?: string;
+}
+
 export interface UnionOrder
   extends
     ItemRef,
     PddOrderFields,
     TaobaoOrderFields,
     UnionOrderQuantityFields,
+    UnionOrderReceiveFields,
     Partial<UnionOrderNeutralFields> {
   /** B1-08p：undefined = 平台无店铺字段；null = 本条缺失 / 非法；字符串 = 店铺标识。
    * 拼多多来源：pdd.ddk.order.list.increment.get / list.range.get / detail.get 的 mall_id。

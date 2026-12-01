@@ -119,16 +119,30 @@ export interface JdRequestOptions extends JdResponseKeys {
   readonly signal?: AbortSignal;
   /** Rides on the transport request for the archiving transport only. */
   readonly archive?: ArchiveContext;
+  /** B2-19c: rides on the transport request as is, for the archiving transport only. */
+  readonly archiveReserveId?: boolean;
   /** Per-method refinement of the inner code (see response.ts). */
   readonly innerCodes?: JdInnerCodeMap;
   /** Inner codes warned once on top of 403, by the same rule (method and code only). */
   readonly warnCodes?: ReadonlySet<string>;
 }
 
-/** 订单接口一次响应的内层对象，与这页报文的归档行 id（没有为 null）。 */
+/** 订单接口一次响应的内层对象，与这页报文的归档行 id、接收号（没有为 null）。 */
 interface JdOrderReply {
   readonly inner: JdInner;
   readonly rawPayloadId: string | null;
+  readonly receiveSeq: string | null;
+}
+
+const DECIMAL_ID = /^[0-9]+$/;
+
+/** 归档传输挂在响应上的号；不是十进制串的不认。 */
+function archiveNumber(
+  response: UnionTransportResponse,
+  name: 'raw_payload_id' | 'receive_seq',
+): string | null {
+  const value: unknown = Reflect.get(response, name);
+  return typeof value === 'string' && DECIMAL_ID.test(value) ? value : null;
 }
 
 const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded;charset=utf-8';
@@ -210,7 +224,7 @@ export class JdUnionAdapter implements UnionAdapter {
   async #send(
     method: string,
     parameters: JdBusinessParameters,
-    { signal, archive }: JdRequestOptions,
+    { signal, archive, archiveReserveId }: JdRequestOptions,
   ): Promise<UnionTransportResponse> {
     const url = this.#endpoint.baseUrl;
     if (url === null) {
@@ -241,6 +255,7 @@ export class JdUnionAdapter implements UnionAdapter {
         body: form.toString(),
         ...(signal === undefined ? {} : { signal }),
         ...(archive === undefined ? {} : { archive }),
+        ...(archiveReserveId === undefined ? {} : { archiveReserveId }),
       });
     } catch (error) {
       if (error instanceof UnionError) throw error;
@@ -249,7 +264,10 @@ export class JdUnionAdapter implements UnionAdapter {
     }
   }
 
-  /** 订单接口的一次请求；归档行 id 只取传输回传的元数据，不读报文里的同名值。 */
+  /**
+   * 订单接口的一次请求；归档行 id 与接收号只取传输回传的元数据，不读报文里的同名值。
+   * B2-19c：只有这里带 archiveReserveId（收到响应先取归档行 id）。
+   */
   async #requestOrders(
     parameters: JdBusinessParameters,
     signal: AbortSignal | undefined,
@@ -259,6 +277,7 @@ export class JdUnionAdapter implements UnionAdapter {
       ...JD_ORDER_KEYS,
       ...(signal === undefined ? {} : { signal }),
       ...(archive === undefined ? {} : { archive }),
+      archiveReserveId: true,
     });
     const inner = unwrapJdResponse(
       JD_ORDER_ROW_QUERY,
@@ -269,8 +288,11 @@ export class JdUnionAdapter implements UnionAdapter {
       JD_ORDER_WARN_CODES,
       JD_ORDER_WINDOW_TOO_LARGE_CODES,
     );
-    const id: unknown = Reflect.get(response, 'raw_payload_id');
-    return { inner, rawPayloadId: typeof id === 'string' && /^[0-9]+$/.test(id) ? id : null };
+    return {
+      inner,
+      rawPayloadId: archiveNumber(response, 'raw_payload_id'),
+      receiveSeq: archiveNumber(response, 'receive_seq'),
+    };
   }
 
   /**
@@ -442,7 +464,7 @@ export class JdUnionAdapter implements UnionAdapter {
     const window = jdOrderWindow(win, this.#clock.now());
     const pageIndex = opt?.cursor === undefined ? 1 : parseJdOrderCursor(opt.cursor);
     const productKeyMode = await this.#keyMode(ctx);
-    const { inner, rawPayloadId } = await this.#fetchOrders(
+    const { inner, rawPayloadId, receiveSeq } = await this.#fetchOrders(
       {
         orderReq: {
           pageIndex,
@@ -456,11 +478,11 @@ export class JdUnionAdapter implements UnionAdapter {
     const { rows, hasMore } = jdOrderRows(inner);
     const now = this.#clock.now();
     const settleByPayMonth = await this.#settlesByPayMonth(rows, now, ctx);
-    const page = { rawPayloadId, like: now, productKeyMode, settleByPayMonth };
+    const page = { rawPayloadId, receiveSeq, like: now, productKeyMode, settleByPayMonth };
     const map = (row: unknown): UnionOrder => mapJdOrder(row, page);
     return {
       ...(ctx?.rowErrors === 'collect'
-        ? collectOrderRows(rows, rawPayloadId, map, jdRowIdentity)
+        ? collectOrderRows(rows, rawPayloadId, map, jdRowIdentity, receiveSeq)
         : { items: rows.map(map) }),
       nextCursor: hasMore ? jdOrderCursor(pageIndex + 1) : null,
     };

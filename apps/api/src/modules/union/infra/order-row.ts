@@ -17,12 +17,24 @@ function rowKey(row: unknown): string {
   return `row:${digest.slice(0, 32)}`;
 }
 
+/**
+ * B2-19c: the receive number of a page, as the key a DTO of that page carries. Only a page without
+ * an archive row has one: otherwise the archive row id is the receive number.
+ */
+export function receiveSeqField(
+  rawPayloadId: string | null,
+  receiveSeq: string | null | undefined,
+): { readonly receive_seq?: string } {
+  return rawPayloadId === null && typeof receiveSeq === 'string' ? { receive_seq: receiveSeq } : {};
+}
+
 /** Items and refused rows of one page, in upstream order. */
 export function collectOrderRows(
   rows: readonly unknown[],
   rawPayloadId: string | null,
   map: (row: unknown) => UnionOrder,
   identify: (row: unknown) => OrderRowIdentity,
+  receiveSeq: string | null = null,
 ): { readonly items: readonly UnionOrder[]; readonly rejected: readonly RejectedOrderRow[] } {
   const items: UnionOrder[] = [];
   const rejected: RejectedOrderRow[] = [];
@@ -35,6 +47,7 @@ export function collectOrderRows(
       rejected.push({
         ...identity,
         raw_payload_id: rawPayloadId,
+        ...receiveSeqField(rawPayloadId, receiveSeq),
         detail: error.message,
         row_key: identity.sub_order_id ?? rowKey(row),
       });
