@@ -1,0 +1,82 @@
+{
+  "risk_note": "First of two tasks closing the early-settlement residual of B2-19a (D10-4108 / D10-4109; design couli-runs/B2-19a/nullfill-design.md). JD order pages only: after the response arrives and before any body rewrite, the archive row id is drawn with nextval and the row is inserted under it; when the insert fails the drawn id is kept as a non-enumerable receive_seq on the response and as an optional DTO field (only when raw_payload_id is null), excluded from the order content hash. When the draw fails the row is archived with the identity default exactly as on main. Draw and insert autocommit separately. In one process and on one database handle draws are issued in order of arrival; inserts are not queued. Requests without the flag and other platforms are unchanged. Migration adds app.order_report_marks (funds-table guard: order prefix, named constraints, couli_app SELECT / INSERT / UPDATE, couli_readonly SELECT) and USAGE on app.union_raw_payloads_id_seq; no backfill, no reader or writer of the table in this task. No judgement on orders, pending rows, the daily re-map or settlement is changed. tools/ci/lint-migrations.test.ts (protected) gains one table name (D10-4112, owner label needed). Known residuals, not fixed here: FU-JD-SEQ-FALLBACK-UNTRUSTED (draw failed, insert succeeded: the row number is that of the insert and may exceed a later arrival's; EARLY settlement direction; same as every archive row on main today, not made worse; to be closed by B2-19d before launch, D10-4135 / D10-4136); two worker processes are not ordered (known boundary, D10-4135); FU-JD-SEQ-QUEUE-STALL (S2 of money review r2: a draw that never settles holds later draws on the same handle).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex money review via tools/agent/codex-run.sh (implementation by Opus in independent processes, approvals 27). r1 (full, 9adae48a7) fail 1xS0: pooled connections could reorder the draws of two responses -> implementation 2 queues draws in arrival order. r2 (incremental, ebfcdb370) pass, 1xS2 (a stalled draw holds the queue, FU-JD-SEQ-QUEUE-STALL), out of scope 0. Test machine, not CI, on ebfcdb370: --tests run 10 exit 0 (1458 files / 15523 tests), verify:fast in parts green on tree 26a581da4704: base spec-1 spec-2 spec-3. After r2 the branch was rebased onto main without conflicts (range-diff couli-runs/B2-19c/rebase-land-rangediff.txt). On the rebased head 721002a809fd (before any further rebase while landing): --tests run 11 exit 0 (1461 files / 15535 tests); verify-sharded: fast-only green tree 1124afe2a8dde14f05548cd263f14e30704dc7fa parts: base spec-1 spec-2 spec-3. couli-runs/B2-19c/review-money-r{1,2}.json."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), reviewed by fresh independent Claude sessions (approvals 36). Write-test 1 [#1]-[#9]; r1 fail (2xS1: drawing before the request was sent and giving up the archive when the draw fails were not recognised; 2xS2) -> write-test 2 added [#10], [#11], the governed path and privileges, nothing relaxed; r2 pass (1xS2: draw and insert must not share a transaction, kept as an implementation and money review point). The task brief was assembled by hand (D10-3906 precedent). No modify_existing."
+  },
+  "task": "B2-19c",
+  "spec_commit": "8ad7291e7b43fd47aeeef9856ac1157488b2ac24",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "red_tests": [
+    "test/spec/db/order-report-marks/schema.int.test.ts > [AC-B2-19c#7] 标记表是普通表，保存每个 app、平台、子订单的接收号和逻辑归档引用",
+    "test/spec/db/order-report-marks/schema.int.test.ts > [AC-B2-19c#8] 标记表拒绝重键、超过末次号、归档号不等及归档号无对应接收号",
+    "test/spec/db/order-report-marks/schema.int.test.ts > [AC-B2-19c#9] 应用角色只可查增改标记且可取归档号，只读角色只可查标记",
+    "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#1] [AC-B2-19c#2] [AC-B2-19c#4] [AC-B2-19c#6] 京东先收到的页写失败也保有较小的号，成功页的好行和坏行只带归档号",
+    "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#3] 写失败时有可用序列才给号，取号和写入均失败只记一条日志",
+    "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#10] 按响应到达顺序取号，已发未收到响应的请求不推进序列",
+    "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#11] 取号失败后仍用身份列归档，订单结果只增加实际归档号",
+    "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#5] 京东订单改写正文前已取号，其余请求只消耗身份列的号"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "8ad7291e7b43fd47aeeef9856ac1157488b2ac24",
+      "tree": "0d1aaae72df8eab51aeadf47aac773263bb1dc33",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-01T12:33:27Z",
+      "finished_at": "2026-12-01T12:34:58Z",
+      "red_tests": [
+        "test/spec/db/order-report-marks/schema.int.test.ts > [AC-B2-19c#7] 标记表是普通表，保存每个 app、平台、子订单的接收号和逻辑归档引用",
+        "test/spec/db/order-report-marks/schema.int.test.ts > [AC-B2-19c#8] 标记表拒绝重键、超过末次号、归档号不等及归档号无对应接收号",
+        "test/spec/db/order-report-marks/schema.int.test.ts > [AC-B2-19c#9] 应用角色只可查增改标记且可取归档号，只读角色只可查标记",
+        "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#1] [AC-B2-19c#2] [AC-B2-19c#4] [AC-B2-19c#6] 京东先收到的页写失败也保有较小的号，成功页的好行和坏行只带归档号",
+        "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#3] 写失败时有可用序列才给号，取号和写入均失败只记一条日志",
+        "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#10] 按响应到达顺序取号，已发未收到响应的请求不推进序列",
+        "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#11] 取号失败后仍用身份列归档，订单结果只增加实际归档号",
+        "test/spec/union/jd-receive-seq/receive-seq.int.test.ts > [AC-B2-19c#5] 京东订单改写正文前已取号，其余请求只消耗身份列的号"
+      ],
+      "expected": [
+        "test/spec/db/order-report-marks/schema.int.test.ts",
+        "test/spec/union/jd-receive-seq/receive-seq.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "c01f6782570f5e159661b38b9374bfcd8776ad5af0eaa1289e16c49cd77f0687"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f6eadd42eb5896a67c52f0c75fe1386088ebd244",
+    "specs": "9b0823d87ddd3c11df862d6577879180200d7c52"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
