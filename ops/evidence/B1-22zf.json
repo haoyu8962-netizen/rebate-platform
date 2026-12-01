@@ -1,0 +1,79 @@
+{
+  "risk_note": "RV2 (union, attribution whitelist). FU-PID-TLJ-SCENE-TAOBAO-ONLY (D10-4126 / D10-4128; the registration side of the B1-08zzk money review r1 S0, D10-3997: our 淘礼金 PID is Taobao's). The two application write entries of union_pids accepted pid_scene taolijin on JD / PDD (only the scene's membership was checked): the admin console (application/admin-pids.ts create / update, both through checkIdentity, update on the merged row) and the PID CLI service (pids/service.ts registerPid). The calculation side is already guarded by B1-08zzk (#1120); the main risk left was tlj.enabled turning on and linking taking a misregistered JD / PDD taolijin PID. Change: one statement in each entry after the scene check — taolijin on a platform other than taobao is refused: admin AdminPidFieldsError(['pid_scene']) (20001, field pid_scene, the contract's existing shape), CLI invalid (invalid_input) before the one-time code is verified; no row, audit or idempotency key is written. No contract, migration or DB constraint change; activate not re-checked (D10-4128). Staging held 0 such rows (ops read-only count, D10-4130). Frozen tests: none changed (pre-entry probe with this change: test/spec/union, linking, admin and the union module 725 files / 9460 tests green). Test machine on the head before the rebase (d1a04c80db00): test/spec/union, test/spec/linking, test/spec/admin and the union module 728 files / 9472 tests green (tests/1); verify:fast by parts green (base spec-1 spec-2 spec-3). Out of scope, existing on main (D10-4132): the admin PID write entries admit a non-super admin holding union.pid (union-pids.controller.ts #write :97) while BR-ATTR-02's main text asks for super — opened as FU-ADMIN-PID-WRITE-SUPER (before launch, admin lane).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "review_type": "money",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh. Round 1 (full, head d1a04c80db00): fail, S0 1 — union-pids.controller.ts :97, a non-super admin with union.pid can write the PID whitelist (BR-ATTR-02 main text asks for super; its detail rule 后台登记与启停 says union.pid + sudo); existing on main, not touched or widened by this task; orchestrator D10-4132 moved it out of scope as FU-ADMIN-PID-WRITE-SUPER. The round also confirmed the task's change itself. Round 2 (full again, same head, the brief stating the ruling): pass, 0 findings; the controller S0 recorded under out_of_scope; checklist idempotency / concurrency / app_id ok, rounding / sign / partial_refund / clock n/a."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), one round, test/spec/union/pids-tlj-taobao-only/{admin,cli}.int.test.ts, [AC-B1-22zf#1]–[#4] (6 expanded tests). Review r1 by an independent Claude via tools/agent/claude-run.sh --engine claude-independent (full): pass, 0 findings (one out-of-scope S2: fixture strength of 'other scenes unchanged'). Red: red/1 PASS — every test red on its behaviour assertion (expected 400 / a rejection, got success)."
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "note": "not run by this lane; no change under test/properties, packages/money, packages/domain or packages/testing — the required longrun-props check on the PR head decides",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "task": "B1-22zf",
+  "spec_commit": "8c3bc6a698492d8deffd0c795f6a09abaeb159ae",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "red_tests": [
+    "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#1] 后台 POST 拒绝 jd 淘礼金推广位，其他场景照常登记",
+    "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#1] 后台 POST 拒绝 pdd 淘礼金推广位，其他场景照常登记",
+    "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#2] 后台 PATCH 拒绝把京东推广位改成淘礼金 [AC-B1-22zf#3] 淘宝照常登记和修改",
+    "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#2] 后台 PATCH 拒绝把淘宝淘礼金推广位移到京东，行、版本和审计不变",
+    "test/spec/union/pids-tlj-taobao-only/cli.int.test.ts > [AC-B1-22zf#4] CLI 登记拒绝 jd 淘礼金推广位，库和审计不变，淘宝仍可登记",
+    "test/spec/union/pids-tlj-taobao-only/cli.int.test.ts > [AC-B1-22zf#4] CLI 登记拒绝 pdd 淘礼金推广位，库和审计不变，淘宝仍可登记"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "8c3bc6a698492d8deffd0c795f6a09abaeb159ae",
+      "tree": "ea6181cb98514ca814508196291793e2c5fcaa1b",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-01T09:53:37Z",
+      "finished_at": "2026-12-01T09:55:24Z",
+      "red_tests": [
+        "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#1] 后台 POST 拒绝 jd 淘礼金推广位，其他场景照常登记",
+        "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#1] 后台 POST 拒绝 pdd 淘礼金推广位，其他场景照常登记",
+        "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#2] 后台 PATCH 拒绝把京东推广位改成淘礼金 [AC-B1-22zf#3] 淘宝照常登记和修改",
+        "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts > [AC-B1-22zf#2] 后台 PATCH 拒绝把淘宝淘礼金推广位移到京东，行、版本和审计不变",
+        "test/spec/union/pids-tlj-taobao-only/cli.int.test.ts > [AC-B1-22zf#4] CLI 登记拒绝 jd 淘礼金推广位，库和审计不变，淘宝仍可登记",
+        "test/spec/union/pids-tlj-taobao-only/cli.int.test.ts > [AC-B1-22zf#4] CLI 登记拒绝 pdd 淘礼金推广位，库和审计不变，淘宝仍可登记"
+      ],
+      "expected": [
+        "test/spec/union/pids-tlj-taobao-only/admin.int.test.ts",
+        "test/spec/union/pids-tlj-taobao-only/cli.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "16eb9b32a911277036ffd070689900fb5dd1dc73a1562475cdc9b950abae9816"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d79f8d97b92a72fd5a6df89f7b2068bd0d038b59",
+    "specs": "9b0823d87ddd3c11df862d6577879180200d7c52"
+  }
+}
