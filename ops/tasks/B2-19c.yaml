@@ -1,0 +1,32 @@
+id: B2-19c
+repo: rebate-platform
+title: 'B2-19c：京东订单页收到响应先取归档行号再写入（写失败也有号），新建每单一行的报文标记表 order_report_marks（本单不读不写它、不改任何判定）'
+type: impl
+# 2026-12-01 be 入账（编排 D10-4108 / D10-4109 / D10-4112 / D10-4124；设计 couli-runs/B2-19a/nullfill-design.md；FU-JD-REMAP-NULL-POINTER-OLD-FILL 上线前根治的第一张）。
+# ① 迁移（号取主干最大 + 1，开 PR 前再取）：app.order_report_marks（app_id, platform, sub_order_id 主键；last_seq 非空；accepted_seq、accepted_payload_id 可空；updated_at）+ 命名 CHECK（accepted_seq ≤ last_seq；accepted_payload_id 非空则等于 accepted_seq）；couli_app 只 SELECT / INSERT / UPDATE，couli_readonly SELECT；GRANT USAGE ON SEQUENCE app.union_raw_payloads_id_seq TO couli_app；不回填、不分区、不建外键。
+# ② 归档传输：请求带取号标志（只京东订单查询带）时，收到响应先 nextval 取号、再以该号插入；插入失败把号以不可枚举属性 receive_seq 挂响应；取号也失败则不挂，照现状归档。error 日志合计仍一条。不带标志的请求语句条数与形状逐字不变（冻结 [AC-B1-04p-ORDER#1]、[AC-B1-08e-ARCHIVE#1 / #2]）。
+# ③ UnionOrder、RejectedOrderRow 加可选 receive_seq，只在 raw_payload_id 为空时给；order content_hash 的输入排除它。
+# ④ 表名用 order 前缀受资金表迁移门禁（D10-4112；门禁只管迁移 DDL、不禁 UPDATE）：tools/ci/lint-migrations.test.ts 的资金表集合加 order_report_marks（受保护路径，跟本单 PR 一起请负责人标签）。
+refs: [BR-FUND-02]
+refs_hash:
+  BR-FUND-02: e33b5a1ec5af
+deps: [B2-19a]
+paths:
+  - 'apps/api/src/modules/union/domain/types.ts'
+  - 'apps/api/src/modules/union/infra/{archive,archive.test,replay,order-row}.ts'
+  - 'apps/api/src/modules/union/infra/jd/**'
+  - 'apps/api/src/modules/orders/domain/{content-hash,content-hash.test}.ts'
+  - 'db/migrations/*_order-report-marks*.sql'
+  - 'db/schema.sql' # 生成物（outside_needed）
+  - 'packages/db/src/db.gen.ts' # 生成物（outside_needed）
+  - 'tools/ci/lint-migrations.test.ts' # 受保护，只加一个表名；由编排侧改，不由实现代理改
+test_paths:
+  - 'test/spec/union/jd-receive-seq/**' # 新目录
+  - 'test/spec/db/order-report-marks/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/union/jd-receive-seq/**'
+  - 'test/spec/db/order-report-marks/**'
+status: todo
