@@ -207,6 +207,18 @@
 //              at the head is refused as redundant.
 //              CI records (`mode: ci`) in the evidence file are refused (CR2-06): nothing a copied
 //              record says can be checked against a run; the CI checks count by themselves.
+//              Source of the long run (CT-06zzzzzzzu, D10-3956 / D10-3972 / D10-3974): with
+//              tools/ci/longrun-source.json ({"required": true}) in the trusted root (never the
+//              PR's), `longrun` says where its result comes from, by `mode`: "ci" (passed true,
+//              runs, job: the link of the Actions job, head: the commit it checked out), "local"
+//              (passed true, runs, log: a file path under couli-runs/, its last segment neither empty
+//              nor "."; seed / files / tests optional) or
+//              "required-check" (check "longrun-props": not run yet when the evidence is written,
+//              the required check of that name on the PR head is the gate, so `passed` is not
+//              asked). `tree` stays required and `note` is optional in all three; any other key
+//              (a null value too) and any other mode are refused. An unreadable switch is refused;
+//              without the file `longrun` is judged as before. Known limit: no network, so a job
+//              or a log that does not exist is not found out.
 //              Owner waiver (owner decision 2026-10-02, ops/approvals.yaml id 12): on a branch
 //              that is not task/<id> (test-change and gate-change PRs), the evidence file is
 //              not required when the PR carries a valid owner approval label for the head (the
@@ -224,7 +236,7 @@
 //   a remote — blocked on GitHub remote.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { git, tryGit } from '../lib/git.ts';
 import type { Change } from '../lib/git.ts';
@@ -1423,6 +1435,110 @@ export function expectedValuesConfirmed(
   });
 }
 
+/** The switch of the long-run source check, read from the trusted root only (CT-06zzzzzzzu). */
+export const LONGRUN_SOURCE_FILE = 'tools/ci/longrun-source.json';
+
+/** Keys a long-run record of each mode may have; anything else is refused, whatever its value. */
+const LONGRUN_KEYS: ReadonlyMap<unknown, readonly string[]> = new Map([
+  ['ci', ['mode', 'passed', 'runs', 'job', 'head', 'tree', 'note']],
+  ['local', ['mode', 'passed', 'runs', 'log', 'seed', 'files', 'tests', 'tree', 'note']],
+  ['required-check', ['mode', 'check', 'tree', 'note']],
+]);
+const LONGRUN_JOB =
+  /^https:\/\/github\.com\/haoyu8962-netizen\/rebate-platform\/actions\/runs\/[0-9]+\/job\/[0-9]+$/;
+/** Exactly 40 hex digits: SHA above also takes longer ids. */
+const LONGRUN_HEAD = /^[0-9a-f]{40}$/;
+/**
+ * A path under couli-runs/, no backslash and no white space (`..` and a last segment that names a
+ * directory, LONGRUN_LOG_DIR, are looked for apart).
+ */
+const LONGRUN_LOG = /^couli-runs\/[^\\\s\p{White_Space}]+$/u;
+/** The last segment is empty or exactly `.`: a directory, not a log file. */
+const LONGRUN_LOG_DIR = /\/\.?$/;
+
+/**
+ * Whether the trusted root asks for the source of the long run. Absent file: off. Present: on, and
+ * `problem` says why when it is not a JSON object with `required: true` (fail-closed: it cannot
+ * be switched off by its content, nor by being unreadable or a dangling link).
+ */
+function longrunSourceSwitch(trusted: string): { on: boolean; problem: string | null } {
+  const file = join(trusted, LONGRUN_SOURCE_FILE);
+  if (lstatSync(file, { throwIfNoEntry: false }) === undefined) return { on: false, problem: null };
+  const bad = (why: string): { on: boolean; problem: string | null } => ({
+    on: true,
+    problem: `${LONGRUN_SOURCE_FILE} (trusted root, longrun): must be {"required": true}: ${why}`,
+  });
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    return bad(err instanceof Error ? err.message : String(err));
+  }
+  if (!isRecord(value)) return bad('not a JSON object');
+  if (value['required'] !== true) return bad(`required is ${JSON.stringify(value['required'])}`);
+  return { on: true, problem: null };
+}
+
+/**
+ * The source of the long run (CT-06zzzzzzzu, D10-3956 / D10-3972 / D10-3974; the header says what
+ * each mode needs). Called by checkEvidence when the trusted switch is on, next to
+ * evidenceProblems, which judges `tree` (every mode) and `passed` (ci, local: true).
+ */
+export function longrunSourceProblems(longrun: unknown): string[] {
+  if (!isRecord(longrun)) {
+    return ['longrun: must be an object with mode ci, local or required-check'];
+  }
+  const problems: string[] = [];
+  const at = (field: string, message: string): void => {
+    problems.push(`longrun.${field}: ${message} (got ${JSON.stringify(longrun[field])})`);
+  };
+  const mode = longrun['mode'];
+  const keys = LONGRUN_KEYS.get(mode);
+  if (keys === undefined) {
+    at('mode', 'must be "ci", "local" or "required-check"');
+    return problems;
+  }
+  for (const key of Object.keys(longrun)) {
+    if (!keys.includes(key)) at(key, `not allowed with mode ${String(mode)} (${keys.join(', ')})`);
+  }
+  if (mode === 'required-check') {
+    if (longrun['check'] !== 'longrun-props') at('check', 'must be "longrun-props"');
+    return problems;
+  }
+  const runs = longrun['runs'];
+  if (!Number.isInteger(runs) || Number(runs) <= 0) at('runs', 'must be a positive integer');
+  if (mode === 'ci') {
+    const job = longrun['job'];
+    if (typeof job !== 'string' || !LONGRUN_JOB.test(job)) {
+      at(
+        'job',
+        'must be https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/<digits>/job/<digits>',
+      );
+    }
+    const head = longrun['head'];
+    if (typeof head !== 'string' || !LONGRUN_HEAD.test(head)) {
+      at('head', 'must be the commit the job checked out, exactly 40 lower-case hex digits');
+    }
+    return problems;
+  }
+  const log = longrun['log'];
+  if (
+    typeof log !== 'string' ||
+    !LONGRUN_LOG.test(log) ||
+    log.includes('..') ||
+    LONGRUN_LOG_DIR.test(log)
+  ) {
+    at(
+      'log',
+      'must be a file path under couli-runs/ without "..", backslash or white space, its last segment neither empty nor "."',
+    );
+  }
+  if (Object.hasOwn(longrun, 'seed') && !Number.isInteger(longrun['seed'])) {
+    at('seed', 'must be an integer when given');
+  }
+  return problems;
+}
+
 /** Validates one evidence document against the PR; returns the problems found. */
 export function evidenceProblems(
   doc: unknown,
@@ -1448,6 +1564,11 @@ export function evidenceProblems(
      * when the ledger declares none (an evidence modify_existing list is then refused).
      */
     modify?: ModifyRequirement;
+    /**
+     * CT-06zzzzzzzu: the trusted switch asks for the source of the long run, so a required-check
+     * record (longrunSourceProblems) needs no `passed`; absent: `passed` is always required.
+     */
+    longrunSource?: boolean;
   },
 ): string[] {
   const problems: string[] = [];
@@ -1916,7 +2037,8 @@ export function evidenceProblems(
   if (!isRecord(longrun)) {
     at('longrun', 'must be an object (长跑属性测试, 规划/11 §3.2)');
   } else {
-    if (longrun['passed'] !== true) at('longrun.passed', 'must be true');
+    const notRunYet = ctx.longrunSource === true && longrun['mode'] === 'required-check';
+    if (!notRunYet && longrun['passed'] !== true) at('longrun.passed', 'must be true');
     if (typeof longrun['tree'] !== 'string' || !treeValues.includes(longrun['tree'])) {
       at('longrun.tree', 'must equal one of the tree hashes recorded in `trees`');
     }
@@ -2245,6 +2367,9 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
         `${evidencePath}: not valid JSON (${err instanceof Error ? err.message : String(err)})`,
       );
     }
+    // CT-06zzzzzzzu: the trusted root's switch (never the PR's).
+    const source = longrunSourceSwitch(input.trusted);
+    if (source.problem !== null) problems.push(source.problem);
     if (doc !== undefined) {
       problems.push(
         ...evidenceProblems(doc, {
@@ -2256,8 +2381,12 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
           handover: handoverPolicy(input, task, changed, riskMap, cfg),
           ...implementerOf(input, readLedger(input, task), mergeBase, doc),
           ...(modify === undefined ? {} : { modify }),
+          longrunSource: source.on,
         }).map((p) => `${evidencePath}: ${p}`),
       );
+      if (source.on && isRecord(doc)) {
+        problems.push(...longrunSourceProblems(doc['longrun']).map((p) => `${evidencePath}: ${p}`));
+      }
     }
   }
   return {

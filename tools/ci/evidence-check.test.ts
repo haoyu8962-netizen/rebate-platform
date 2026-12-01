@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   CI_REFUSED,
+  LONGRUN_SOURCE_FILE,
   MONEY_PATHS,
   checkEarly,
   checkEvidence,
@@ -15,6 +16,7 @@ import {
   expectedRedFiles,
   handoverPolicy,
   headTreeWithoutEvidence,
+  longrunSourceProblems,
   redRequirement,
   renamesConfirmed,
   specTestReviewers,
@@ -4389,4 +4391,170 @@ it('[CT-06zzzzzzzc] r2 S1-2: checkEarly refuses a whole-block entry that is not 
   expect(report.problems).toHaveLength(1);
   expect(report.problems[0]).toContain(`"${EARLY_FROZEN} > ${WHOLE_TPL}"`);
   expect(report.problems[0]).toContain('rule_change only, not tighten_only');
+});
+
+// CT-06zzzzzzzu (D10-3956 / D10-3972 / D10-3974): the source of the long run.
+const JOB = 'https://github.com/haoyu8962-netizen/rebate-platform/actions/runs/12/job/34';
+const LONGRUN_CI = { mode: 'ci', passed: true, runs: 5, job: JOB, head: 'a1'.repeat(20) };
+const LONGRUN_LOCAL = { mode: 'local', passed: true, runs: 5, log: 'couli-runs/X1-01/longrun.log' };
+const LONGRUN_CHECK = { mode: 'required-check', check: 'longrun-props' };
+
+it('[CT-06zzzzzzzu] longrunSourceProblems: the three forms pass, with their optional keys', () => {
+  for (const longrun of [
+    LONGRUN_CI,
+    { ...LONGRUN_CI, tree: 't', note: 'n' },
+    LONGRUN_LOCAL,
+    { ...LONGRUN_LOCAL, tree: 't', note: 'n', seed: 0, files: 2, tests: 3 },
+    // Only a last segment that is empty or exactly `.` is refused, not a dot in a name.
+    { ...LONGRUN_LOCAL, log: 'couli-runs/a/longrun.log' },
+    { ...LONGRUN_LOCAL, log: 'couli-runs/.hidden/x.log' },
+    { ...LONGRUN_LOCAL, log: 'couli-runs/a/.log' },
+    LONGRUN_CHECK,
+    { ...LONGRUN_CHECK, tree: 't', note: 'n' },
+  ]) {
+    expect(longrunSourceProblems(longrun), JSON.stringify(longrun)).toEqual([]);
+  }
+});
+
+it('[CT-06zzzzzzzu] longrunSourceProblems: one bad or missing field is one problem naming it', () => {
+  const cases: [Evidence, string, unknown[]][] = [
+    [LONGRUN_CI, 'runs', [undefined, 0, -1, 1.5, '5', true, [5]]],
+    [LONGRUN_CI, 'job', [undefined, `${JOB}\n`, ` ${JOB}`, `${JOB}/`, `${JOB}?a=1`, [JOB]]],
+    [LONGRUN_CI, 'job', [JOB.replace('rebate-platform', 'couli'), JOB.replace('.', 'x')]],
+    [LONGRUN_CI, 'head', [undefined, 'a'.repeat(39), 'a'.repeat(41), 'a'.repeat(64)]],
+    [LONGRUN_CI, 'head', ['A'.repeat(40), 'g'.repeat(40), `${'a'.repeat(40)}\n`, ['a'.repeat(40)]]],
+    [LONGRUN_LOCAL, 'runs', [undefined, 0, 2.5, '5']],
+    [LONGRUN_LOCAL, 'log', [undefined, '', 'couli-runs/', '/couli-runs/a.log', 'runs/a.log']],
+    [LONGRUN_LOCAL, 'log', ['couli-runs/../a.log', 'couli-runs/a\\b.log', 'couli-runs/a b.log']],
+    [LONGRUN_LOCAL, 'log', ['couli-runs/a.log\n', 'couli-runs/a .log', 'couli-runs/a\u0085']],
+    [LONGRUN_LOCAL, 'log', [['couli-runs/a.log']]],
+    // The last segment names a directory, not a log file.
+    [LONGRUN_LOCAL, 'log', ['couli-runs/.', 'couli-runs/a/', 'couli-runs/a/.']],
+    [LONGRUN_LOCAL, 'seed', [1.5, '1', null]],
+    [LONGRUN_CHECK, 'check', [undefined, 'verify-int', null]],
+    [LONGRUN_CI, 'mode', [undefined, null, '', 'CI', 'github-actions', 'constructor', ['ci']]],
+  ];
+  for (const [form, field, values] of cases) {
+    for (const value of values) {
+      const problems = longrunSourceProblems({ ...form, [field]: value });
+      expect(problems, `${field} ${JSON.stringify(value)}`).toHaveLength(1);
+      expect(problems[0]).toMatch(new RegExp(`^longrun\\.${field}: must be `, 'u'));
+    }
+  }
+  for (const value of [undefined, null, [], 'ci', 1]) {
+    expect(longrunSourceProblems(value)).toEqual([
+      'longrun: must be an object with mode ci, local or required-check',
+    ]);
+  }
+});
+
+it('[CT-06zzzzzzzu] longrunSourceProblems: a key outside the form is refused, a null one too', () => {
+  const cases: [Evidence, string[]][] = [
+    [LONGRUN_CI, ['seed', 'log', 'files', 'tests', 'check', 'extra']],
+    [LONGRUN_LOCAL, ['job', 'head', 'check', 'extra']],
+    [LONGRUN_CHECK, ['passed', 'runs', 'seed', 'job', 'head', 'log', 'files', 'tests', 'extra']],
+  ];
+  for (const [form, keys] of cases) {
+    for (const key of keys) {
+      for (const value of [null, 1]) {
+        const problems = longrunSourceProblems({ ...form, [key]: value });
+        expect(problems, `${String(form['mode'])} ${key}`).toHaveLength(1);
+        expect(problems[0]).toContain(`longrun.${key}: not allowed with mode`);
+      }
+    }
+  }
+  // JSON.parse makes it an own key: it is refused like any other.
+  const proto: unknown = JSON.parse(
+    '{"mode":"required-check","check":"longrun-props","__proto__":1}',
+  );
+  expect(longrunSourceProblems(proto).join('\n')).toContain('longrun.__proto__: not allowed');
+});
+
+it('[CT-06zzzzzzzu] checkEvidence asks for the source only with the trusted switch, and refuses a bad one', () => {
+  const dir = join(SCRATCH, 'longrun-repo');
+  mkdirSync(dir, { recursive: true });
+  git(dir, ['init', '-q', '-b', 'main']);
+  write(dir, { SPEC_REF: `${SPEC_REF}\n`, 'test/a.txt': 'a\n' });
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'base']);
+  const start = git(dir, ['rev-parse', 'HEAD']);
+  const tree = git(dir, ['rev-parse', 'HEAD:test']);
+  const trustedWith = (name: string, content?: string): string => {
+    const root = modTrusted(`trusted-longrun-${name}`, null);
+    if (content !== undefined) write(root, { [LONGRUN_SOURCE_FILE]: content });
+    return root;
+  };
+  const headOf = (longrun: unknown): string => {
+    git(dir, ['checkout', '-q', '--detach', start]);
+    const doc = {
+      ...modEvidence('omit')(tree),
+      spec_commit: start,
+      trees: { test: tree },
+      longrun,
+    };
+    // The PR's own copy of the switch is never read.
+    write(dir, {
+      'ops/evidence/B2-09v.json': JSON.stringify(doc),
+      [LONGRUN_SOURCE_FILE]: '{"required": false}',
+    });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'evidence']);
+    return git(dir, ['rev-parse', 'HEAD']);
+  };
+  const judge = (head: string, trusted: string): string[] =>
+    checkEvidence({ prDir: dir, base: start, head, headRef: 'task/B2-09v', trusted }).problems;
+  const problemsOf = (longrun: unknown, trusted: string): string[] =>
+    judge(headOf(longrun), trusted);
+  const off = trustedWith('off');
+  const on = trustedWith('on', readFileSync(join(REPO, LONGRUN_SOURCE_FILE), 'utf8'));
+  const prefix = 'ops/evidence/B2-09v.json: ';
+
+  // Without the switch: as before, whatever the source.
+  expect(problemsOf({ passed: true, tree }, off)).toEqual([]);
+  expect(problemsOf({ ...LONGRUN_CHECK, tree }, off)).toEqual([
+    `${prefix}longrun.passed: must be true`,
+  ]);
+
+  // With it: the three forms pass, the old one is refused.
+  for (const form of [LONGRUN_CI, LONGRUN_LOCAL, LONGRUN_CHECK]) {
+    expect(problemsOf({ ...form, tree }, on), form.mode).toEqual([]);
+    // `tree` is asked of every form, required-check too.
+    for (const other of [undefined, start]) {
+      expect(problemsOf({ ...form, tree: other }, on), form.mode).toEqual([
+        `${prefix}longrun.tree: must equal one of the tree hashes recorded in \`trees\``,
+      ]);
+    }
+  }
+  expect(problemsOf({ passed: true, tree }, on).join('\n')).toContain(
+    `${prefix}longrun.mode: must be "ci", "local" or "required-check"`,
+  );
+  // Only required-check is let off `passed`; with the key it is refused.
+  for (const form of [LONGRUN_CI, LONGRUN_LOCAL]) {
+    for (const passed of [undefined, false, 'true']) {
+      expect(problemsOf({ ...form, tree, passed }, on), form.mode).toEqual([
+        `${prefix}longrun.passed: must be true`,
+      ]);
+    }
+  }
+  expect(problemsOf({ ...LONGRUN_CHECK, tree, passed: true }, on).join('\n')).toContain(
+    `${prefix}longrun.passed: not allowed with mode required-check`,
+  );
+  expect(problemsOf([], on).join('\n')).toContain(`${prefix}longrun: must be an object`);
+
+  // A switch that cannot be read, or says anything but true, refuses (fail-closed).
+  const stated = [LONGRUN_CI, LONGRUN_CHECK].map((form) => headOf({ ...form, tree }));
+  const legacy = headOf({ passed: true, tree });
+  const bad = ['{', '', 'null', 'true', '[{"required": true}]', '{}', '{"required": false}'];
+  for (const [i, content] of [...bad, '{"required": "true"}'].entries()) {
+    const root = trustedWith(`bad-${i}`, content);
+    for (const head of stated) {
+      const problems = judge(head, root);
+      expect(problems, content).toHaveLength(1);
+      expect(problems[0]).toContain(`${LONGRUN_SOURCE_FILE} (trusted root, longrun): must be`);
+    }
+    expect(judge(legacy, root).length, content).toBeGreaterThan(1);
+  }
+  const folder = trustedWith('folder');
+  mkdirSync(join(folder, LONGRUN_SOURCE_FILE), { recursive: true });
+  for (const head of stated) expect(judge(head, folder)).toHaveLength(1);
 });
