@@ -1,0 +1,25 @@
+id: B1-02zzzf
+repo: rebate-platform
+title: '个性化开关账号同步（服务端）：GET /v1/me/privacy-settings 读回；登录时按 BR-ID-13 合并本地上报的 personalization{off, switched_at} 与账号侧（取较晚一方，比 client_at），以本地为准时写 user 级同意记录并更新 users.personalization_off；登录响应带生效值'
+type: impl
+# 2026-12-01 w1 草稿（编排 D10-4110 / D10-4111；FU-PERSONALIZATION-ACCOUNT-SYNC；只读核查 couli-runs/W1-search-linking/personalization-sync.md）。同意记录与登录口径，RV1（identity），规则测试 + 码评审常规；不是资金单。
+# 现状（主干 917b2d510）：写入已有——POST /v1/consents type=personalization 同事务写 consent_records 并 CAS 设 users.personalization_off = !accepted（identity/application/consents.ts:12、:164–193）；缺读回与登录合并。
+# 做法：① GET /v1/me/privacy-settings：返回 users.personalization_off 与最新一条 user 级 type=personalization 同意记录的 client_at（从未切换为 null）。不做 PUT（D10-4111 ②，见 CT-02ze）。
+#   ② 登录合并（五个登录接口共用一处）：请求带 personalization 且 off 与 users.personalization_off 不同时，比本地 switched_at 与账号侧最新一条 user 级 type=personalization 记录的 client_at，取较晚一方；账号侧从未切换（无该记录）以本地为准；上报的 switched_at 晚于服务端收到时刻的按收到时刻截断（D10-4111 ①，防设备时钟超前永远赢）；跨设备时钟偏差记已知限制。以本地为准时按「每次切换写同意记录」走 POST /v1/consents 同一写路径（同事务写 user 级 consent，type=personalization、accepted = !off、channel login_merge、client_at = 截断后的 switched_at，并 CAS 更新 users.personalization_off）。受限登录（版本过低、session_scope 受限）不合并，只登录。新建账号的登录同样合并（本地状态即初值）。
+#   ③ 各登录响应带 personalization_off（合并后的生效值）。时间只读注入 Clock；不改其他同意类型、不改登录其余行为。
+# 规则测试钉：本地较晚 → 以本地为准、写一条 login_merge 同意记录并更新 users；账号较晚 → 账号不变、不写记录、响应为账号值；账号从未切换 → 以本地为准；switched_at 超前 → 按收到时刻截断后再比；状态相同 → 不写记录；未带 personalization → 不合并；受限登录 → 不合并；GET 读回值与 client_at；五个登录入口都走同一合并。
+refs: [BR-ID-13]
+refs_hash:
+  BR-ID-13: 543d698b66e7
+deps: [CT-02ze]
+paths:
+  - 'apps/api/src/modules/identity/**'
+test_paths:
+  - 'test/spec/identity/personalization-sync/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/identity/personalization-sync/**'
+status: todo
+pr: null
