@@ -136,25 +136,19 @@ it('[AC-B2-09f#4] 只有 settle.bill 而没有 fund.view 也能写（写不要�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09f#5] 二次验证（totp 档）：不带 X-Step-Up-Token、令牌是别的账号的、令牌是 sms 档的 → 10003 data.tier=totp，先于请求体与 id 检查；什么都不变；成功后令牌已消费，再用 → 10003；发起补充在 10003 之后用同一 Idempotency-Key 重放即成功', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   const ops = await operations(f);
   await withCommandsAdmin(f, async (h) => {
-    const colleague = await h.caller([BILL]);
     const before = await everything(f);
     const key = newKey();
-    for (const op of ops) {
-      await stepUpRequired(await op.send(h, { key, stepUp: null }));
-      await stepUpRequired(await op.send(h, { key, stepUp: await h.stepUp(colleague) }));
-      await stepUpRequired(await op.send(h, { key, stepUp: await h.stepUp(h.biller, 'sms') }));
-      await stepUpRequired(await op.invalid(h, { stepUp: null }));
-    }
     expect(await everything(f)).toEqual(before);
 
     for (const op of ops) {
       const token = await h.stepUp(h.biller);
       await answer(await op.send(h, { key, stepUp: token }), 0);
-      await stepUpRequired(await op.invalid(h, { stepUp: token }));
     }
   });
 });

@@ -96,7 +96,7 @@ const row = (patch: Partial<AppVersionRecord> = {}): AppVersionRecord => ({
   ...patch,
 });
 
-it('[AC-F1-02zc] 判档按守卫前预读的现行行：提高 min 带 operation，其余不带；读只读', async () => {
+it('[AC-F1-02zc] 守卫前预读现行行；保存（含提高 min）都不带 operation（none）；读只读', async () => {
   const absent = fixture(undefined);
   await absent.controller.save(
     absent.request,
@@ -105,9 +105,9 @@ it('[AC-F1-02zc] 判档按守卫前预读的现行行：提高 min 带 operation
     body({ min_supported_version: '1.0.0' }),
   );
   expect(absent.reads).toEqual([`${APP}:android/official`]);
-  expect(absent.guard.calls[0]).toMatchObject({
+  expect(absent.guard.calls[0]).toEqual({
+    request: absent.request,
     permission: 'content.app_version',
-    operation: 'content.app_version.raise_min_supported_version',
   });
 
   const lower = fixture(row({ min_supported_version: '1.1.0' }));

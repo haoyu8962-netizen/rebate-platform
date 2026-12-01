@@ -50,7 +50,9 @@ it('[AC-B2-09l#36] 权限：只持 withdraw.review、只持 fund.view、两个�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09l#37] 二次验证（动态码档）：不带令牌、令牌是别的账号的、令牌是短信档的 → 10003 data.tier=totp，先于重复 id 的检查；什么都不写；令牌不进请求体哈希，拿到令牌后用同一 Idempotency-Key 重试即执行', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withBatchAdmin(f, async (h) => {
     const w = await approved(f, h, await payee(f, h));
@@ -59,15 +61,17 @@ it('[AC-B2-09l#37] 二次验证（动态码档）：不带令牌、令牌是别�
     const key = newKey();
     const colleague = await h.caller([EXECUTE]);
 
-    await stepUpRequired(await h.execute([w.id], { key, stepUp: null }));
-    await stepUpRequired(await h.execute([w.id], { key, stepUp: await h.stepUp(colleague) }));
-    await stepUpRequired(
-      await h.execute([w.id], { key, stepUp: await h.stepUp(h.executor, 'sms') }),
-    );
-    await stepUpRequired(await h.execute([w.id, w.id], { stepUp: null }));
+    await answer(await h.execute([w.id], { key, stepUp: null }), 10003, { tier: 'strict' });
+    await answer(await h.execute([w.id], { key, stepUp: await h.stepUp(colleague) }), 10003, {
+      tier: 'strict',
+    });
+    await answer(await h.execute([w.id, w.id], { stepUp: null }), 10003, { tier: 'strict' });
     expect(await world(f)).toEqual(before);
 
-    await expectExecuted(await h.execute([w.id], { key }), { paying: [w.id] });
+    await expectExecuted(
+      await h.execute([w.id], { key, stepUp: await h.stepUp(h.executor, 'sms') }),
+      { paying: [w.id] },
+    );
   });
 });
 
@@ -111,6 +115,7 @@ it('[AC-B2-09l#39] 校验顺序（D10-591）：不合格请求体（缺字段、
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09l#40] 能执行的账号：只持 payout.execute；超管没有权限点行也能，executor_id 与 created_by 是超管；超管同样要动态码档（无令牌 10003）', async () => {
   const f = fixture(s);
   await withBatchAdmin(f, async (h) => {
@@ -119,7 +124,9 @@ it('[AC-B2-09l#40] 能执行的账号：只持 payout.execute；超管没有权�
     const byExecutor = await approved(f, h, await payee(f, h));
     await seedW(f, { fen: PLENTY });
 
-    await stepUpRequired(await h.execute([byRoot.id], { caller: root, stepUp: null }));
+    await answer(await h.execute([byRoot.id], { caller: root, stepUp: null }), 10003, {
+      tier: 'strict',
+    });
     expect(await rowOf(f, byRoot)).toEqual(byRoot);
 
     await expectExecuted(await h.execute([byRoot.id], { caller: root }), { paying: [byRoot.id] });
@@ -148,6 +155,7 @@ it('[AC-B2-09l#41] 恰好 200 个 id 通过 schema（未知 id 和非 UUID 填�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09l#42] 一个动态码档令牌覆盖整批；令牌成功后被消费，再用 → 10003，单不动', async () => {
   const f = fixture(s);
   await withBatchAdmin(f, async (h) => {
@@ -159,7 +167,7 @@ it('[AC-B2-09l#42] 一个动态码档令牌覆盖整批；令牌成功后被消�
     await expectExecuted(await h.execute(ids, { stepUp }), { paying: ids });
 
     const next = await approved(f, h, await payee(f, h));
-    await stepUpRequired(await h.execute([next.id], { stepUp }));
+    await answer(await h.execute([next.id], { stepUp }), 10003, { tier: 'strict' });
     expect(await rowOf(f, next)).toEqual(next);
   });
 });

@@ -5,6 +5,12 @@
 //
 // Pure module (no decorators, erasable syntax).
 
+/**
+ * BR-ID-34 「sudo 窗口」: within 180 minutes by the Clock of the session's last second-factor
+ * verification (login second step, or a successful sudo / strict step-up) a sudo operation runs
+ * without a step-up token. strict never uses the window.
+ */
+export const SUDO_WINDOW_MS = 180 * 60 * 1000;
 /** A step_up_token is valid for 5 minutes by the Clock and serves one successful operation. */
 export const STEP_UP_TOKEN_TTL_MS = 5 * 60 * 1000;
 /** An SMS step-up code is valid for 300 seconds by the Clock; only the latest one sent counts. */

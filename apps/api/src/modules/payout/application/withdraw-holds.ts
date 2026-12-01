@@ -5,7 +5,7 @@
 // interleave) and is audited through platform's AuditPort on the same transaction (an audit
 // failure rolls the change back). No logging of the user.
 import type { DB } from '@couli/db';
-import type { Transaction } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import { newUuidV7, type AuditPort, type Clock } from '../../platform/index.ts';
 import type { WithdrawApplyOptions } from './withdraw-apply.ts';
 
@@ -125,6 +125,28 @@ export interface ReleaseWithdrawHoldsBySource {
   /** Matched exactly against withdraw_holds.source_ref (`recon_diff:<recon_diffs.id>`, B2-07c). */
   sourceRef: string;
   releasedBy: string;
+}
+
+/**
+ * B1-18l (08 BR-ID-34 「解除提现冻结」): read only — whether the app has a hold whose source_ref is
+ * exactly `sourceRef` and released_at is null, i.e. whether releasing that source would lift a
+ * withdraw freeze. No lock and no write (payout stays the single writer of withdraw_holds); a
+ * caller that acts on the answer re-checks it on its own transaction.
+ */
+export async function hasUnreleasedWithdrawHoldsBySource(
+  db: Kysely<DB> | Transaction<DB>,
+  input: { readonly appId: string; readonly sourceRef: string },
+): Promise<boolean> {
+  const row = await db
+    .withSchema('app')
+    .selectFrom('withdraw_holds')
+    .select('id')
+    .where('app_id', '=', input.appId)
+    .where('source_ref', '=', input.sourceRef)
+    .where('released_at', 'is', null)
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 /**

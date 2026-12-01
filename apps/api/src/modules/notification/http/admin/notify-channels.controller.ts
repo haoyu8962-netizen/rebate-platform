@@ -205,7 +205,8 @@ export function refusal(error: unknown, traceId: string): unknown {
       {
         code: 10003,
         msg: MESSAGES[10003],
-        data: { tier: 'totp', reason: 'verify_phone_missing' },
+        // A business precondition, not a step-up tier (BR-ID-34: the guard never answers it).
+        data: { reason: 'verify_phone_missing' },
         trace_id: traceId,
       },
       403,

@@ -94,6 +94,7 @@ it('[B1-22g][BR-ID-33] 明文号码不出现在响应、错误、审计与日志
   }
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[B1-22g][BR-ID-33] 被拒的新增（已满 10 个、号码不合格、缺或无效动态码、缺权限点）也不把输入的号码写进日志或错误', async () => {
   const s = await setup(h);
   const viewer = await signIn(h, s.f, s.appId, { grants: [] });
@@ -125,8 +126,8 @@ it('[B1-22g][BR-ID-33] 被拒的新增（已满 10 个、号码不合格、缺�
     await rejected(
       keep(await s.add({ phone: stepped, expected_version: 3 }, { token })),
       'add',
-      10003,
-      { tier: 'totp' },
+      20001,
+      { fields: ['phone'] },
     );
   }
   // No union.account_auth, with or without a step-up token.

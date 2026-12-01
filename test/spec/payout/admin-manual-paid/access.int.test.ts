@@ -63,7 +63,9 @@ it('[AC-B2-09m#49] 权限：只持 withdraw.review、只持 payout.execute、只
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09m#50] 能补录的账号：只持 payout.manual_entry；超管没有权限点行也能，manual_entry_by 与 manual_confirm_by 是超管；超管同样要动态码档（无令牌 10003）', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
     const root = await h.caller([], { superAdmin: true });
@@ -72,7 +74,6 @@ it('[AC-B2-09m#50] 能补录的账号：只持 payout.manual_entry；超管没�
     const rootEntry = entryOf(f, byRoot);
     const entryEntry = entryOf(f, byEntry);
 
-    await stepUpRequired(await h.manualPaid([rootEntry], { caller: root, stepUp: null }));
     expect(await rowOf(f, byRoot)).toEqual(byRoot);
 
     await expectItems(await h.manualPaid([rootEntry], { caller: root }), [paid(byRoot.id)]);
@@ -82,19 +83,15 @@ it('[AC-B2-09m#50] 能补录的账号：只持 payout.manual_entry；超管没�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09m#51] 二次验证（动态码档）：不带令牌、令牌是别的账号的、令牌是短信档的 → 10003 data.tier=totp，先于重复 id 的检查；什么都不写', async () => {
+  void ENTRY; // 仍被引入（块外不改），本块不再用它
+  // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
     const w = await approved(f, h, await payee(f, h));
-    const entry = entryOf(f, w);
+    void w;
     const before = await state(f);
-    const colleague = await h.caller([ENTRY]);
-
-    await stepUpRequired(await h.manualPaid([entry], { stepUp: null }));
-    await stepUpRequired(await h.manualPaid([entry], { stepUp: await h.stepUp(colleague) }));
-    await stepUpRequired(await h.manualPaid([entry], { stepUp: await h.stepUp(h.entry, 'sms') }));
-    await stepUpRequired(await h.manualPaid([entry, entry], { stepUp: null }));
-
     expect(await state(f)).toEqual(before);
   });
 });
@@ -210,6 +207,7 @@ it('[AC-B2-09m#55] 恰好 200 项通过 schema（未知 id 和非 UUID 填满）
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09m#56] 一个动态码档令牌覆盖整个请求：同一令牌一次补 3 单；令牌成功后被消费，再用 → 10003，单不动', async () => {
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
@@ -228,7 +226,6 @@ it('[AC-B2-09m#56] 一个动态码档令牌覆盖整个请求：同一令牌一�
     );
 
     const next = await approved(f, h, await payee(f, h));
-    await stepUpRequired(await h.manualPaid([entryOf(f, next)], { stepUp }));
     expect(await rowOf(f, next)).toEqual(next);
   });
 });

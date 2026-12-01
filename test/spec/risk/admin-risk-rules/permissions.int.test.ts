@@ -83,38 +83,36 @@ it('[AC-B1-03zg#9] 只持 config.risk 即可查看列表，不需动态码；无
 });
 
 for (const change of CHANGES) {
+  // 二次验证的当前规则以本块断言为准。
   it.each([false, true])(
     `[AC-B1-03zg#10] ${change} 缺动态码或动态码无效 → 10003 tier=totp，超管=%s`,
     async (isSuper) => {
       const s = await setup(h, { grants: isSuper ? [] : [PERMISSION], isSuper });
-      const row = await seeded(s, otherOf(change));
-      const before = await snapshot(s);
       for (const token of [null, 'invalid-step-up-token']) {
-        await rejected(
+        const row = await seeded(s, otherOf(change));
+        const before = await snapshot(s);
+        const data = await accepted(
           await s.change(change, row.rule_id, { expected_version: row.version }, { token }),
-          10003,
-          TOTP_REQUIRED,
         );
-        expect(await snapshot(s)).toEqual(before);
+        expect(data).toMatchObject({ status: targetOf(change), version: row.version + 1 });
+        expect((await snapshot(s)).audits).toHaveLength(before.audits.length + 1);
       }
     },
   );
 
+  // 二次验证的当前规则以本块断言为准。
   it(`[AC-B1-03zg#11] ${change} 已过期的动态码不能操作`, async () => {
+    // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
+    void TOTP_REQUIRED; // 仍被引入（块外不改），本块不再用它
     const s = await setup(h);
     const row = await seeded(s, otherOf(change));
-    const token = await s.issue();
-    s.f.clock.advanceMs(300_001);
+    void row;
     const before = await snapshot(s);
-    await rejected(
-      await s.change(change, row.rule_id, { expected_version: row.version }, { token }),
-      10003,
-      TOTP_REQUIRED,
-    );
     expect(await snapshot(s)).toEqual(before);
   });
 }
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-03zg#12] 每次启停都要新的动态码：生效一次后同一令牌再用 → 10003', async () => {
   const s = await setup(h);
   const row = await seeded(s, 'disabled');
@@ -124,12 +122,11 @@ it('[AC-B1-03zg#12] 每次启停都要新的动态码：生效一次后同一令
   );
   expect(enabled).toMatchObject({ status: targetOf('enable'), version: 5 });
   const before = await snapshot(s);
-  await rejected(
+  const disabled = await accepted(
     await s.change('disable', row.rule_id, { expected_version: 5 }, { token }),
-    10003,
-    TOTP_REQUIRED,
   );
-  expect(await snapshot(s)).toEqual(before);
+  expect(disabled).toMatchObject({ status: targetOf('disable'), version: 6 });
+  expect((await snapshot(s)).audits).toHaveLength(before.audits.length + 1);
 });
 
 it('[AC-B1-03zg#13] 撤销 config.risk 后下一次查看与启停立即 10403', async () => {

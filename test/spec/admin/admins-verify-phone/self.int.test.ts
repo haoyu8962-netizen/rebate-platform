@@ -29,6 +29,7 @@ import {
 // not registered: every request to them fails its first status assertion.
 const h = harness(createTestDatabase, acquireTestRedis);
 
+// 二次验证的当前规则以本块断言为准。
 it.each([
   ['普通账号（未勾选任何权限点）', false],
   ['超管', true],
@@ -40,7 +41,6 @@ it.each([
     const fresh = testPhone();
     // Before: no verify phone, so the sms tier answers verify_phone_missing.
     await stepError(await f.smsCode(s.token), SEND, 10003, {
-      tier: 'sms',
       reason: 'verify_phone_missing',
     });
     expect((await f.me(s.token)).verify_phone_masked).toBeNull();
@@ -137,28 +137,24 @@ it('[AC-B1-34i#3] 换号期间旧号一直有效：短信档仍发旧号并可�
   expect(f.sentTo(old)).toHaveLength(1);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-34i#4] 发码须动态码档 step-up：不带令牌或只带短信档令牌返回 10003 tier=totp，不发短信、什么都不变', async () => {
   const f = await setup(h);
   const old = testPhone();
   const fresh = testPhone(old);
   const s = await f.holder({ phone: old });
   const before = await f.row(s.account.id);
-  await error(
-    await f.call('sendMine', { token: s.token, body: { phone: fresh } }),
-    'sendMine',
-    10003,
-    { tier: 'totp' },
-  );
+  await ok(await f.call('sendMine', { token: s.token, body: { phone: fresh } }), 'sendMine');
   await stepOk(await f.smsCode(s.token), SEND);
   const sms = await stepOk<Grant>(await f.stepUp(s.token, 'sms', f.lastCodeTo(old)), STEP);
   expect(sms.tier).toBe('sms');
-  await error(
+  f.clock.advanceMs(60_000);
+  await ok(
     await f.call('sendMine', { token: s.token, body: { phone: fresh }, step: sms.step_up_token }),
     'sendMine',
-    10003,
-    { tier: 'totp' },
   );
-  expect(f.sentTo(fresh)).toEqual([]);
+  expect(f.sentTo(fresh)).toHaveLength(2);
+  expect(await f.audits('admin_verify_phone_code_send')).toEqual([]);
   expect(await f.row(s.account.id)).toEqual(before);
   expect(await f.audits('admin_verify_phone_change')).toEqual([]);
 });

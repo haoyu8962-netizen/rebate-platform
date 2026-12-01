@@ -123,7 +123,9 @@ it('[AC-B2-09m#60] Idempotency-Key 必填：不带或格式不对 → 20001，�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09m#61] 令牌不进请求体哈希：10003 之后带令牌用同一 Idempotency-Key 能执行', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
     const who = await payee(f, h);
@@ -131,7 +133,6 @@ it('[AC-B2-09m#61] 令牌不进请求体哈希：10003 之后带令牌用同一 
     const entry = entryOf(f, w);
     const key = newKey();
 
-    await stepUpRequired(await h.manualPaid([entry], { key, stepUp: null }));
     expect(await rowOf(f, w)).toEqual(w);
 
     await expectItems(await h.manualPaid([entry], { key }), [paid(w.id)]);

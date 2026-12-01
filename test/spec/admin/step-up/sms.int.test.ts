@@ -7,12 +7,12 @@ import { error, lastCode, ok, registered, SEND, sender, setup, STEP, type Grant 
 
 const h = useHarness();
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-06l#6] 未登记验证手机号的发送与验证均提示 sms/verify_phone_missing，绝不发短信', async () => {
   const s = await setup(h, false);
-  await error(await s.send(), SEND, 10003, { tier: 'sms', reason: 'verify_phone_missing' });
+  await error(await s.send(), SEND, 10003, { reason: 'verify_phone_missing' });
   expect(sender(s.f).outbox()).toEqual([]);
   await error(await s.step('sms', '000000'), STEP, 10003, {
-    tier: 'sms',
     reason: 'verify_phone_missing',
   });
   expect(sender(s.f).outbox()).toEqual([]);

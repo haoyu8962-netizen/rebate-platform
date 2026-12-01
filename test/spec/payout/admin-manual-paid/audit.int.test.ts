@@ -84,6 +84,7 @@ it('[AC-B2-09m#64] 同一请求两项 paid、两项跳过：恰两条审计，�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09m#65] 被拒的请求（10403、10003、重复 id、不合格请求体）不写 withdrawal_manual_paid 审计', async () => {
   const f = fixture(s);
   await withManualAdmin(f, async (h) => {
@@ -91,12 +92,12 @@ it('[AC-B2-09m#65] 被拒的请求（10403、10003、重复 id、不合格请求
     const entry = entryOf(f, w);
     const sent = [
       await h.manualPaid([entry], { caller: h.viewer }),
-      await h.manualPaid([entry], { stepUp: null }),
       await h.manualPaid([entry, entry]),
       await h.manualPaidBody({ items: [] }),
     ];
 
-    expect(sent.map((item) => item.statusCode)).toEqual([403, 403, 400, 400]);
+    expect(sent.map((item) => item.statusCode)).toEqual([403, 400, 400]);
     expect(await audits(f, ACTION)).toEqual([]);
+    await expectItems(await h.manualPaid([entry], { stepUp: null }), [paid(w.id)]);
   });
 });

@@ -104,7 +104,7 @@ it('[AC-B1-03ze#3] requirement: upholding needs nothing extra whatever the targe
   ).toEqual({ permission: null, step_up: null });
 });
 
-it('[AC-B1-03ze#4] requirement: revoking a freeze needs risk.freeze with totp, a rule block nothing', () => {
+it('[AC-B1-03ze#4] requirement: revoking a freeze needs risk.freeze with sudo, a rule block nothing', () => {
   expect(
     appealResolveRequirement({
       decision: 'revoked',
@@ -112,7 +112,7 @@ it('[AC-B1-03ze#4] requirement: revoking a freeze needs risk.freeze with totp, a
       prev_risk_state: 'frozen',
       cause: null,
     }),
-  ).toEqual({ permission: 'risk.freeze', step_up: 'totp' });
+  ).toEqual({ permission: 'risk.freeze', step_up: 'sudo' });
   expect(
     appealResolveRequirement({
       decision: 'revoked',

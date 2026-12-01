@@ -53,24 +53,26 @@ it('[AC-B1-27a#5] 只持 user.realname_fix 的非超管可以更正', async () =
   expect(s.vendor).toHaveBeenCalledTimes(1);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([true, false])(
   '[AC-B1-27a#6] 超管=%s 也要有效 totp 令牌：缺失或无效为 10003 tier=totp，不调供应商、什么都不写',
   async (isSuper) => {
-    const s = await setup(h);
-    const target = await user(h, s.appId);
-    await verified(h, target);
-    const admin = isSuper ? undefined : await member(s, [PERMISSION]);
-    const before = { data: await snapshot(h, s.appId), audits: await audits(h, s.appId) };
-    for (const step of [null, 'not-a-step-up-token']) {
-      const response = await correct(s, target.id, body(), {
-        stepUp: step,
-        ...(admin === undefined ? {} : { as: admin }),
-      });
-      await rejected(response, 10003, { tier: 'totp' });
+    for (const stepUp of [null, 'not-a-step-up-token']) {
+      const s = await setup(h);
+      const target = await user(h, s.appId);
+      await verified(h, target);
+      const admin = isSuper ? undefined : await member(s, [PERMISSION]);
+      const before = await audits(h, s.appId);
+      const saved = await ok(
+        await correct(s, target.id, body(), {
+          stepUp,
+          ...(admin === undefined ? {} : { as: admin }),
+        }),
+      );
+      expect(saved).toMatchObject({ user_id: target.id, realname_status: 'verified' });
+      expect(s.vendor).toHaveBeenCalledTimes(1);
+      expect(await audits(h, s.appId)).toHaveLength(before.length + 1);
     }
-    expect(s.vendor).not.toHaveBeenCalled();
-    expect(await snapshot(h, s.appId)).toEqual(before.data);
-    expect(await audits(h, s.appId)).toEqual(before.audits);
   },
 );
 

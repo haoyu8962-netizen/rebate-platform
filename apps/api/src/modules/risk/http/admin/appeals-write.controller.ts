@@ -7,7 +7,7 @@
 // contract's order — body → appeal_id → state / version → the extra point → its step-up — by
 // asking the service what the decision needs and, when it needs risk.ban / risk.freeze /
 // risk.blocklist, running the write inside a second guard call for that point, which checks the
-// totp step-up and consumes the token only after the write succeeded. Refusals are thrown inside
+// step-up (sudo for revoking a freeze, none otherwise) and consumes a token only after the write succeeded. Refusals are thrown inside
 // the guards so a refused write never uses up a token. No Idempotency-Key (04 §6.6): the
 // row_version compare-and-set (claim, resolve) and the processing appeal (register) make a repeat
 // harmless.
@@ -35,6 +35,7 @@ import {
   AdminAppealConflictError,
   AdminAppealsWrite,
   AdminAppealsWriteFieldsError,
+  APPEAL_REVOKE_FREEZE_CONDITION,
   type AdminAppealsWriteActor,
 } from '../../application/admin-appeals-write.ts';
 import { AdminAppealsFieldsError } from '../../application/admin-appeals-read.ts';
@@ -79,9 +80,14 @@ export class AdminAppealsWriteController {
       const prepared = await this.#writes.prepareResolve(actor, appealId, body);
       const extra = prepared.requirement.permission;
       if (extra === null) return prepared.run();
-      // The extra point and its totp step-up, checked only now (after the CAS check).
+      // The extra point and its step-up (sudo for revoking a freeze), checked only now (after the
+      // CAS check).
+      const access =
+        prepared.requirement.step_up === 'sudo'
+          ? { request, permission: extra, operation: APPEAL_REVOKE_FREEZE_CONDITION }
+          : { request, permission: extra };
       let data: Detail | undefined;
-      await this.#guard.run({ request, permission: extra }, async () => {
+      await this.#guard.run(access, async () => {
         try {
           data = await prepared.run();
         } catch (error) {

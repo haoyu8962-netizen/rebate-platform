@@ -2,11 +2,9 @@
 // adminSendMyVerifyPhoneCode, adminChangeMyVerifyPhone, adminSendAdminVerifyPhoneCode,
 // adminChangeAdminVerifyPhone). Served by the admin entry only. The admin request check
 // (application/admin-check.ts) has already verified the admin_token (x-auth admin: any signed-in
-// account; x-auth super: a super admin, else 10403) before the body schema ran. The sends run behind
-// the totp-tier step-up gate (claimed before, consumed only by the 2xx answer; refusals are thrown
-// inside the gate, so they keep the step-up token usable); the changes check no step-up token
-// (the step-up was made when the code was sent). The handlers only take the principal and the
-// parameters, call the use case and map its answer.
+// account; x-auth super: a super admin, else 10403) before the body schema ran. No step-up
+// (BR-ID-34 三档: registering or changing a verify phone is none since 2026-11-23). The handlers
+// only take the principal and the parameters, call the use case and map its answer.
 import {
   Body,
   Controller,
@@ -36,8 +34,7 @@ import type {
   VerifyPhoneRefused,
   VerifyPhoneSendAnswer,
 } from '../../application/admin-verify-phone.ts';
-import type { AdminStepUpGate } from '../../application/permission-guard.ts';
-import { ADMIN_STEP_UP_GATE, ADMIN_VERIFY_PHONE } from '../../application/tokens.ts';
+import { ADMIN_VERIFY_PHONE } from '../../application/tokens.ts';
 
 type SendResponse = Schema<'SendSmsCodeResponse'>;
 type MineResponse = Schema<'AdminVerifyPhoneResponse'>;
@@ -147,35 +144,22 @@ function refused(
 
 @Controller('admin/v1')
 export class AdminVerifyPhoneController {
-  constructor(
-    @Inject(ADMIN_VERIFY_PHONE) private readonly service: AdminVerifyPhoneService,
-    @Inject(ADMIN_STEP_UP_GATE) private readonly gate: AdminStepUpGate,
-  ) {}
+  constructor(@Inject(ADMIN_VERIFY_PHONE) private readonly service: AdminVerifyPhoneService) {}
 
-  /** Runs `send` behind the totp-tier step-up; a refusal is thrown (token stays usable). */
+  /** Runs `send` (BR-ID-34: none — no step-up since 2026-11-23); a refusal is thrown. */
   private async stepped(
     request: VerifyPhoneRequest,
     reply: HeaderReply,
     send: () => Promise<VerifyPhoneSendAnswer>,
   ): Promise<SendResponse> {
-    const principal = principalOf(request);
-    let response: SendResponse | undefined;
-    await this.gate.run(
-      { principal, tier: 'totp', headers: request.headers, traceId: request.id },
-      async () => {
-        const answer = await send();
-        if (answer.kind !== 'sent') throw refused(answer, request.id, reply);
-        response = {
-          code: 0,
-          msg: '',
-          data: { resend_after_sec: answer.resendAfterSec, expires_in_sec: answer.expiresInSec },
-          trace_id: request.id,
-        };
-        return { statusCode: 200, body: response };
-      },
-    );
-    if (response === undefined) throw new Error('admin: step-up gate returned without an answer');
-    return response;
+    const answer = await send();
+    if (answer.kind !== 'sent') throw refused(answer, request.id, reply);
+    return {
+      code: 0,
+      msg: '',
+      data: { resend_after_sec: answer.resendAfterSec, expires_in_sec: answer.expiresInSec },
+      trace_id: request.id,
+    };
   }
 
   /** adminSendMyVerifyPhoneCode: a code to the signed-in account's new verify phone. */

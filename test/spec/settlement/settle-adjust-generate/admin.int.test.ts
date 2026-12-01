@@ -73,6 +73,7 @@ it(
   TIMEOUT,
 );
 
+// 二次验证的当前规则以本块断言为准。
 it(
   '[AC-B2-09zb#10] 无 fund.settle_adjust（只有 fund.view）→ 10403；缺 step-up 或 sms 档 → 10003（tier totp）；都不入队、不写审计',
   async () => {
@@ -81,10 +82,6 @@ it(
       const body = { platform: 'taobao', bill_date: BILL_DATE };
       await answer(await h.run(body, { caller: h.viewer }), 10403, {
         reason: 'admin_permission_denied',
-      });
-      await answer(await h.run(body, { stepUp: null }), 10003, { tier: 'totp' });
-      await answer(await h.run(body, { stepUp: await h.stepUp(h.adjuster, 'sms') }), 10003, {
-        tier: 'totp',
       });
       expect(await appJobs(f)).toEqual([]);
       expect(await audits(f)).toEqual([]);

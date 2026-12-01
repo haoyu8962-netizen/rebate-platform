@@ -12,7 +12,9 @@
 //      voiding instant (disable, authenticator reset, initial password regeneration;
 //      ../infra/admin-revocations.ts); else 10001 without data. A
 //      passing request records its activity (the idle period restarts) and carries the
-//      adminPrincipal. A super route then needs a super account: else 10403
+//      adminPrincipal, which also holds the verified issuance (issuedAtMs = iat × 1000, the value
+//      compared with the voiding instant here) for the step-up gate's own session check
+//      (./permission-guard.ts step 3). A super route then needs a super account: else 10403
 //      data.reason=admin_permission_denied.
 // Redis or the database failing is an error (50001), never a pass.
 //
@@ -22,11 +24,12 @@ import { HttpException } from '@nestjs/common';
 import {
   RequestRejection,
   contractAuthOf,
+  type AdminPrincipal,
   type Clock,
   type RequestCheck,
   type RequestCheckInput,
 } from '../../platform/index.ts';
-import { ADMIN_IDLE_TIMEOUT_SEC, isLocked } from '../domain/login-policy.ts';
+import { adminSessionLive, isLocked } from '../domain/login-policy.ts';
 import type { AdminAccounts } from '../infra/admin-accounts.ts';
 import { issuedBeforeVoid, type AdminRevocations } from '../infra/admin-revocations.ts';
 import type { AdminSessions } from '../infra/admin-sessions.ts';
@@ -44,7 +47,6 @@ export const ADMIN_MESSAGES = Object.freeze({
 
 const ADMIN_PREFIX = '/admin/v1/';
 const BEARER = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/;
-const IDLE_MS = ADMIN_IDLE_TIMEOUT_SEC * 1000;
 
 const marked = new WeakSet<RequestCheck>();
 
@@ -63,8 +65,29 @@ function forbidden(
   );
 }
 
-const unauthenticated = (): RequestRejection =>
+/**
+ * 401 / 10001 without data: the refusal of a request whose admin_token or admin session is not
+ * valid. The step-up gate (./permission-guard.ts) answers a session it finds expired with this same
+ * refusal, so both places give one answer.
+ */
+export const adminUnauthenticated = (): RequestRejection =>
   new RequestRejection(10001, 401, ADMIN_MESSAGES[10001]);
+
+/**
+ * The adminPrincipal this check attaches: the platform's AdminPrincipal plus the issuance of the
+ * admin_token it verified (iat × 1000, epoch ms: the value compared with the account's voiding
+ * instant here). Admin's own field: the platform carrier keeps the same object, so the step-up
+ * gate compares the voiding instant with the very same issuance.
+ */
+export interface VerifiedAdminPrincipal extends AdminPrincipal {
+  readonly issuedAtMs: number;
+}
+
+/** The verified issuance on an attached adminPrincipal (undefined when it carries none). */
+export function verifiedIssuedAtMs(principal: AdminPrincipal): number | undefined {
+  const value = (principal as Partial<VerifiedAdminPrincipal>).issuedAtMs;
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
 
 export function createAdminRequestCheck(deps: {
   readonly clock: Clock;
@@ -91,9 +114,9 @@ export function createAdminRequestCheck(deps: {
     if (auth !== 'admin' && auth !== 'super') return;
 
     const token = bearer(request);
-    if (token === undefined) throw unauthenticated();
+    if (token === undefined) throw adminUnauthenticated();
     const claims = await tokens.verify(token);
-    if (claims === null) throw unauthenticated();
+    if (claims === null) throw adminUnauthenticated();
     const sessions = deps.sessions();
     const session = await sessions.read(claims.sessionId);
     const now = clock.now().getTime();
@@ -101,10 +124,9 @@ export function createAdminRequestCheck(deps: {
       session === undefined ||
       session.adminId !== claims.adminId ||
       session.appId !== claims.appId ||
-      session.expiresAtMs <= now ||
-      now - session.lastSeenMs >= IDLE_MS
+      !adminSessionLive(session, now)
     ) {
-      throw unauthenticated();
+      throw adminUnauthenticated();
     }
     const account = await deps.accounts().byId(claims.appId, claims.adminId);
     if (
@@ -113,25 +135,28 @@ export function createAdminRequestCheck(deps: {
       account.totpBoundAt === null ||
       isLocked(account.lockedUntil, clock.now())
     ) {
-      throw unauthenticated();
+      throw adminUnauthenticated();
     }
+    // iat is whole seconds: a token of the voiding second counts as issued before it.
+    const issuedAtMs = claims.issuedAt * 1000;
     if (deps.revocations !== undefined) {
       const voidedAt = await deps
         .revocations()
         .voidedAt({ appId: claims.appId, adminId: claims.adminId });
-      // iat is whole seconds: a token of the voiding second counts as issued before it.
-      if (issuedBeforeVoid(claims.issuedAt * 1000, voidedAt)) throw unauthenticated();
+      if (issuedBeforeVoid(issuedAtMs, voidedAt)) throw adminUnauthenticated();
     }
     if (!(await sessions.touch(claims.sessionId, { ...session, lastSeenMs: now }))) {
-      throw unauthenticated();
+      throw adminUnauthenticated();
     }
     if (auth === 'super' && !account.isSuper) throw forbidden('admin_permission_denied', request);
-    request.adminPrincipal = {
+    const principal: VerifiedAdminPrincipal = {
       adminId: account.id,
       appId: account.appId,
       sessionId: claims.sessionId,
       isSuper: account.isSuper,
+      issuedAtMs,
     };
+    request.adminPrincipal = principal;
   };
   marked.add(check);
   return check;

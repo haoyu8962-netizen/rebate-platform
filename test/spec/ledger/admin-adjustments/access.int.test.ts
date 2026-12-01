@@ -78,7 +78,9 @@ it('[AC-B2-12c#20] schema 先于守卫（D10-590 ⑥）：不合 schema 的请�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-12c#21] 短信档 step-up：有 fund.adjust 的账号与超管，不带令牌、带动态码档令牌 → 10003 tier=sms；没登记验证手机号的（超管也一样）→ 10003 verify_phone_missing；都不留痕、不写 adjustment_denied；之后带短信档令牌一次生效', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withAdjustAdmin(f, async (h) => {
     const userId = await member(f, { available: 3000n });
@@ -97,19 +99,19 @@ it('[AC-B2-12c#21] 短信档 step-up：有 fund.adjust 的账号与超管，不�
     const bossNoPhone = await h.caller([], { superAdmin: true, phone: false });
     const before = await trace(f);
 
-    for (const who of [h.maker, boss]) {
-      await stepUpRequired(await h.create(body, { caller: who, stepUp: null }));
-      await stepUpRequired(
-        await h.create(body, { caller: who, stepUp: await h.stepUp(who, 'totp') }),
+    const { answer } = await import('./kit.ts');
+    for (const who of [h.maker, boss, noPhone, bossNoPhone]) {
+      await answer(await h.create(body, { caller: who, stepUp: null }), 10003, { tier: 'strict' });
+      await answer(
+        await h.create(
+          { ...body, user_id: '00000000-0000-4000-8000-000000000000' },
+          { caller: who, stepUp: await h.stepUp(who, 'totp') },
+        ),
+        20001,
+        { fields: ['user_id'] },
       );
     }
-    for (const who of [noPhone, bossNoPhone]) {
-      await stepUpRequired(await h.create(body, { caller: who, stepUp: null }), true);
-      await stepUpRequired(
-        await h.create(body, { caller: who, stepUp: await h.stepUp(who, 'sms') }),
-        true,
-      );
-    }
+
     expect(await trace(f)).toEqual(before);
     expect(await audits(f, DENIED_ACTION)).toEqual([]);
 

@@ -351,6 +351,7 @@ export class AdminAuthModule {
               smsCodes: createStepUpSmsCodes({ redis: stores.stepUp() }),
               sender,
               tokens: createAdminStepUpTokens({ clock, redis: stores.stepUp() }),
+              sessions: stores.sessions(),
               crypto,
             });
           },
@@ -472,11 +473,12 @@ export class AdminAuthModule {
                 clock,
                 redis: stores.stepUp(),
                 revocations: stores.revocations(),
+                sessions: stores.sessions(),
               }),
             }),
         },
         {
-          // B1-34h: the totp-tier step-up of the super admin's account writes.
+          // B1-34h: the step-up of the super admin's account writes (BR-ID-34: only saving points, strict).
           provide: ADMIN_STEP_UP_GATE,
           inject: [CLOCK, ADMIN_STORES],
           useFactory: (clock: Clock, stores: AdminStores): AdminStepUpGate =>
@@ -484,6 +486,7 @@ export class AdminAuthModule {
               clock,
               redis: stores.stepUp(),
               revocations: stores.revocations(),
+              sessions: stores.sessions(),
             }),
         },
         {

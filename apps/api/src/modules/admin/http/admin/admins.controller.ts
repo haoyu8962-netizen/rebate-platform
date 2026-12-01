@@ -1,10 +1,10 @@
 // /admin/v1/admins (F1-06m; contract operations adminListAdmins, adminGetAdmin): read-only admin
 // accounts, super admin only. B1-34h adds the writes adminCreateAdmin,
 // adminRegenerateAdminInitialPassword, adminDisableAdmin, adminEnableAdmin, adminResetAdminTotp
-// (totp-tier step-up through the step-up gate: claimed before, consumed only by the 2xx answer)
-// and adminUpdateAdminDisplayName (no step-up); B1-34k adds adminSaveAdminPermissions (totp-tier
-// step-up, CAS on expected_row_version) and row_version on the reads; refusals are thrown inside
-// the gate, so they keep the step-up token usable. The answers with a one-time initial password carry
+// and adminUpdateAdminDisplayName (no step-up: BR-ID-34 none since 2026-11-23); B1-34k adds
+// adminSaveAdminPermissions (strict step-up through the step-up gate: claimed before, consumed only
+// by the 2xx answer; CAS on expected_row_version) and row_version on the reads; refusals are thrown
+// inside the gate, so they keep the step-up token usable. The answers with a one-time initial password carry
 // Cache-Control: no-store. The admin request check (application/admin-check.ts) has already
 // verified the admin_token and refused any account that is not a super admin (10403
 // admin_permission_denied) before the query schema ran; the handlers only take the parameters,
@@ -41,6 +41,7 @@ import type {
   CreatedAnswer,
 } from '../../application/admin-accounts-write.ts';
 import type { AdminStepUpGate } from '../../application/permission-guard.ts';
+import { adminStepUpTierOf } from '../../domain/step-up-catalog.ts';
 import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
 import {
   ADMIN_ACCOUNTS_READ,
@@ -144,15 +145,22 @@ export class AdminAccountsController {
     @Inject(ADMIN_STEP_UP_GATE) private readonly gate: AdminStepUpGate,
   ) {}
 
-  /** Runs `write` behind the totp-tier step-up; a refusal is thrown (token stays usable). */
+  /**
+   * Runs `write` behind the step-up of the contract operation `operationId` as specs/step-up.yaml
+   * lists it (BR-ID-34: only saving points is strict; the other account writes are none since
+   * 2026-11-23); a refusal is thrown (token stays usable).
+   */
   private async stepped<T extends AccountResponse | CreatedResponse>(
     request: AdminsRequest,
+    operationId: string,
     write: () => Promise<T>,
   ): Promise<T> {
+    const tier = adminStepUpTierOf(operationId);
+    if (tier === null) return await write();
     const principal = principalOf(request);
     let response: T | undefined;
     await this.gate.run(
-      { principal, tier: 'totp', headers: request.headers, traceId: request.id },
+      { principal, tier, operationId, headers: request.headers, traceId: request.id },
       async () => {
         response = await write();
         return { statusCode: 200, body: response };
@@ -194,7 +202,7 @@ export class AdminAccountsController {
     @Res({ passthrough: true }) reply: HeaderReply,
   ): Promise<CreatedResponse> {
     reply.header('Cache-Control', 'no-store');
-    return this.stepped(request, async () =>
+    return this.stepped(request, 'adminCreateAdmin', async () =>
       this.created(request, await this.writer.create(actorOf(request), body)),
     );
   }
@@ -208,7 +216,7 @@ export class AdminAccountsController {
     @Res({ passthrough: true }) reply: HeaderReply,
   ): Promise<CreatedResponse> {
     reply.header('Cache-Control', 'no-store');
-    return this.stepped(request, async () =>
+    return this.stepped(request, 'adminRegenerateAdminInitialPassword', async () =>
       this.created(request, await this.writer.regenerate(actorOf(request), this.target(request))),
     );
   }
@@ -221,7 +229,7 @@ export class AdminAccountsController {
     @Req() request: AdminsRequest,
     @Body() body: Schema<'AdminReasonRequest'>,
   ): Promise<AccountResponse> {
-    return this.stepped(request, async () =>
+    return this.stepped(request, 'adminDisableAdmin', async () =>
       this.account(
         request,
         await this.writer.disable(actorOf(request), this.target(request), body.reason),
@@ -234,7 +242,7 @@ export class AdminAccountsController {
   @HttpCode(200)
   @RouteSchema(contractRouteSchema('adminEnableAdmin'))
   async enable(@Req() request: AdminsRequest): Promise<AccountResponse> {
-    return this.stepped(request, async () =>
+    return this.stepped(request, 'adminEnableAdmin', async () =>
       this.account(request, await this.writer.enable(actorOf(request), this.target(request))),
     );
   }
@@ -247,7 +255,7 @@ export class AdminAccountsController {
     @Req() request: AdminsRequest,
     @Body() body: Schema<'AdminReasonRequest'>,
   ): Promise<AccountResponse> {
-    return this.stepped(request, async () =>
+    return this.stepped(request, 'adminResetAdminTotp', async () =>
       this.account(
         request,
         await this.writer.resetTotp(actorOf(request), this.target(request), body.reason),
@@ -275,7 +283,7 @@ export class AdminAccountsController {
     @Req() request: AdminsRequest,
     @Body() body: Schema<'AdminPermissionsSaveRequest'>,
   ): Promise<AccountResponse> {
-    return this.stepped(request, async () =>
+    return this.stepped(request, 'adminSaveAdminPermissions', async () =>
       this.account(
         request,
         await this.writer.savePermissions(actorOf(request), this.target(request), body),

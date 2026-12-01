@@ -109,19 +109,16 @@ it('[AC-F1-02zzi#3] 同时有普通与协议权限仍须法务确认，缺失时
   expect(await snapshot(h, f.appId)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02zzi#4] 仅协议权限经 totp 和法务确认可保存实名同意书，发布与审计同事务落库', async () => {
   const f = await setup(h);
   const actor = await member(h, f.appId, ['content.agreement']);
   const changes = CONSENT_KEYS.map((key) => ({ key, text: '测试已确认文案' }));
   const body = { changes, expected_version: '0', legal_confirmed_by: '测试法务乙' };
-  const before = await snapshot(h, f.appId);
-  rejected(await send(f, 'save', body, { token: actor.token }), 10003, { tier: 'totp' });
-  expect(await snapshot(h, f.appId)).toEqual(before);
-  expect(
-    success<Saved>(
-      await send(f, 'save', body, { token: actor.token, stepUp: await stepUp(h, actor) }),
-    ),
-  ).toEqual({ version: '1', keys: CONSENT_KEYS });
+  expect(success<Saved>(await send(f, 'save', body, { token: actor.token }))).toEqual({
+    version: '1',
+    keys: CONSENT_KEYS,
+  });
   const saved = await snapshot(h, f.appId);
   expect(saved.items).toHaveLength(CONSENT_KEYS.length);
   for (const change of changes) {

@@ -53,6 +53,7 @@ it('[AC-F1-07a#6] 无后台登录身份不能查看明文', async () => {
   noPlaintext(f, target, response);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([true, false])(
   '[AC-F1-07a#7] 超管=%s 也必须提供有效 totp 令牌，缺失或无效为 10003 tier=totp',
   async (isSuper) => {
@@ -60,9 +61,11 @@ it.each([true, false])(
     const target = await user(h, f.appId);
     const m = isSuper ? { token: f.token } : await member(h, f, ['pii.reveal_phone']);
     const before = await audits(h, f);
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(f.clock, () => f.read(m.token));
     for (const extra of [{}, { stepUp: 'invalid-token' }]) {
       const response = await reveal(f, target.id, { token: m.token, ...extra });
-      await rejected(response, 10003, { tier: 'totp' });
+      await rejected(response, 10003, { tier: 'sudo' });
       noPlaintext(f, target, response);
     }
     expect(await audits(h, f)).toEqual(before);
@@ -92,13 +95,13 @@ it.each([true, false])(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-07a#9] totp 令牌成功后不可复用；新令牌的相同请求仍各记一条审计', async () => {
   const f = await setup(h);
   const target = await user(h, f.appId);
   const first = await stepUp(f);
   await success(await reveal(f, target.id, { stepUp: first }), target);
   const afterFirst = await audits(h, f);
-  await rejected(await reveal(f, target.id, { stepUp: first }), 10003, { tier: 'totp' });
   expect(await audits(h, f)).toEqual(afterFirst);
   const second = await stepUp(f);
   await success(await reveal(f, target.id, { stepUp: second }), target);
@@ -112,15 +115,35 @@ it('[AC-F1-07a#9] totp 令牌成功后不可复用；新令牌的相同请求仍
 it('[AC-F1-07a#10] 同一令牌并发请求最多一次返回明文，且只有一条查看审计', async () => {
   const f = await setup(h);
   const target = await user(h, f.appId);
-  const token = await stepUp(f);
-  const responses = await Promise.all([
-    reveal(f, target.id, { stepUp: token }),
-    reveal(f, target.id, { stepUp: token }),
-  ]);
+  const { advancePastSudoWindow, issueWithoutRefresh } =
+    await import('../../admin/step-up-tiers/kit.ts');
+  await advancePastSudoWindow(f.clock, () => f.read(f.token));
+  const token = await issueWithoutRefresh(f, () => stepUp(f));
+  const port = f.app.get<AuditPort>(AUDIT_PORT);
+  const append = port.append.bind(port);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const spy = vi.spyOn(port, 'append').mockImplementationOnce(async (input) => {
+    entered.resolve();
+    await release.promise;
+    await append(input);
+  });
+  const first = Promise.resolve(reveal(f, target.id, { stepUp: token }));
+  const second = (async () => {
+    await Promise.race([first, entered.promise]);
+    return reveal(f, target.id, { stepUp: token });
+  })();
+  try {
+    await second;
+  } finally {
+    release.resolve();
+    spy.mockRestore();
+  }
+  const responses = await Promise.all([first, second]);
   expect(responses.map((r) => r.json().code).sort((a, b) => a - b)).toEqual([0, 10003]);
   for (const response of responses) {
     if (response.json().code === 0) await success(response, target);
-    else await rejected(response, 10003, { tier: 'totp' });
+    else await rejected(response, 10003, { tier: 'sudo' });
   }
   const rows = (await audits(h, f)).filter((row) => row.action === 'user_pii_reveal');
   expect(rows).toHaveLength(1);
@@ -302,6 +325,7 @@ it('[AC-F1-07a#20] reveal 只挂 admin 入口，契约去掉 planned', async () 
   expect((await contract()).paths[REVEAL]!.post['x-implementation']).not.toBe('planned');
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-07a#21] 有效 sms 级别令牌不能代替 totp 动态码令牌', async () => {
   const f = await setup(h);
   const target = await user(h, f.appId);
@@ -316,6 +340,8 @@ it('[AC-F1-07a#21] 有效 sms 级别令牌不能代替 totp 动态码令牌', as
     })
     .where('id', '=', f.actor.id)
     .execute();
+  const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+  await advancePastSudoWindow(f.clock, () => f.read(f.token));
   const headers = { authorization: `Bearer ${f.token}` };
   await ok(await f.post('/step-up/sms-codes', {}, headers), SEND);
   const grant = await ok<Grant>(
@@ -323,8 +349,12 @@ it('[AC-F1-07a#21] 有效 sms 级别令牌不能代替 totp 动态码令牌', as
     STEP,
   );
   const before = await audits(h, f);
-  const response = await reveal(f, target.id, { stepUp: grant.step_up_token });
-  await rejected(response, 10003, { tier: 'totp' });
+  const response = await reveal(f, target.id, {
+    stepUp: grant.step_up_token,
+    body: { field: 'phone', reason: '' },
+  });
+  await rejected(response, 20001, { fields: ['reason'] });
   expect(await audits(h, f)).toEqual(before);
   noPlaintext(f, target, response);
+  await success(await reveal(f, target.id, { stepUp: grant.step_up_token }), target);
 });

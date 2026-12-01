@@ -41,6 +41,7 @@ it('[AC-F1-02zk#11] 系统关闭后后台列表显示 system，新旧写者共�
   expect(await snapshot(h.db, f.appId)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02zk#12] 系统不需 step-up；重新打开仍需 switch.all 与 totp，无令牌 10003，有令牌 200', async () => {
   const s = fixture();
   const f = await adminSetup(s.input.appId);
@@ -56,12 +57,6 @@ it('[AC-F1-02zk#12] 系统不需 step-up；重新打开仍需 switch.all 与 tot
     { reason: 'admin_permission_denied' },
   );
   const before = await snapshot(h.db, f.appId);
-  await rejected(
-    await put(f.app, allowed, KEY, { value: true, expected_version: 1 }, null),
-    'update',
-    10003,
-    { tier: 'totp' },
-  );
   expect(await snapshot(h.db, f.appId)).toEqual(before);
   const token = await stepUp(f, allowed);
   expect(

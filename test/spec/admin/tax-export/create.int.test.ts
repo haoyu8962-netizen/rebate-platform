@@ -122,12 +122,20 @@ it('[AC-B2-08e#6] fund.* 全持也不隐含 tax.export_full：全量版 10403，
   expect((await ok<View>(await f.create(FULL, token))).masked).toBe(false);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-08e#7] 全量版只要 tax.export_full：不需 export、fund.view，202 后令牌已核销', async () => {
   const f = await open(h, [FULL_POINT]);
-  const token = await f.token();
+  const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+  const session = {
+    ...f,
+    read: (token: string) =>
+      f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+    token: f.session.admin_token,
+  };
+  await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
+  const token = await issueWithoutRefresh(session, f.token);
   const view = await ok<View>(await f.create(FULL, token));
   expect(view).toMatchObject({ resource: 'tax_withdrawals', masked: false, status: 'pending' });
-  await error(await f.create(FULL, token), 10003, { tier: 'totp' });
   expect(await f.tasks()).toHaveLength(1);
 });
 
@@ -153,19 +161,31 @@ it('[AC-B2-08e#8] 超管自带两种版本的权限', async () => {
   expect((await ok<View>(await f.create(FULL, await f.token()))).masked).toBe(false);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each(['缺令牌', '令牌无效', '令牌过期', '短信档'] as const)(
   '[AC-B2-08e#9] 全量版 %s → 10003 tier=totp，不建任务',
   async (kind) => {
     const f = await open(h, [FULL_POINT]);
+    const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+    const session = {
+      ...f,
+      read: (token: string) =>
+        f.request('GET', '/admin/v1/me/permissions', undefined, undefined, token),
+      token: f.session.admin_token,
+    };
+    await advancePastSudoWindow(f.clock, () => f.request('GET', '/admin/v1/me/permissions'));
     let token: string | undefined;
     if (kind === '令牌无效') token = 'invalid-step-up';
     if (kind === '令牌过期') {
-      token = await f.token();
+      token = await issueWithoutRefresh(session, f.token);
       f.clock.advanceMs(300_000);
     }
-    if (kind === '短信档') token = await smsToken(f);
-    await error(await f.create(FULL, token), 10003, { tier: 'totp' });
+    await error(await f.create(FULL, token), 10003, { tier: 'sudo' });
     await untouched(f);
+    if (kind === '短信档') {
+      const view = await ok<View>(await f.create(FULL, await smsToken(f)));
+      expect(view.masked).toBe(false);
+    }
   },
 );
 

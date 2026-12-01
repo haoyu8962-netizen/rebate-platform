@@ -22,15 +22,15 @@ it.each([
 it.each([
   [
     { target_type: 'account', prev_risk_state: 'banned', cause: null },
-    { permission: 'risk.ban', step_up: 'totp' },
+    { permission: 'risk.ban', step_up: null },
   ],
   [
     { target_type: 'account', prev_risk_state: 'frozen', cause: null },
-    { permission: 'risk.freeze', step_up: 'totp' },
+    { permission: 'risk.freeze', step_up: 'sudo' },
   ],
   [
     { target_type: 'blocked_request', prev_risk_state: null, cause: 'blocklist' },
-    { permission: 'risk.blocklist', step_up: 'totp' },
+    { permission: 'risk.blocklist', step_up: null },
   ],
   [{ target_type: 'blocked_request', prev_risk_state: null, cause: 'rule' }, NONE],
   [{ target_type: 'order', prev_risk_state: null, cause: null }, NONE],

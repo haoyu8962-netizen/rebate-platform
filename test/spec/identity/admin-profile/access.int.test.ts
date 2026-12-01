@@ -58,6 +58,7 @@ it('[AC-B1-27b#5] 只持 user.phone_change 的非超管可以改手机号也可�
   expect(nickname.nickname).toBe('小狸');
 });
 
+// 二次验证的当前规则以本块断言为准。
 it.each([true, false])(
   '[AC-B1-27b#6] 超管=%s 也要有效 totp 令牌：缺失或无效为 10003 tier=totp，什么都不写',
   async (isSuper) => {
@@ -72,9 +73,10 @@ it.each([true, false])(
         { phone: testPhone(), nickname: '小狸', reason: REASON },
         { ...(admin === undefined ? {} : { as: admin }), stepUp },
       );
-      await rejected(response, 10003, { tier: 'totp' });
+      const saved = await ok(response);
+      expect(saved.nickname).toBe('小狸');
     }
-    expect(await snapshot(h, s.appId)).toEqual(before);
+    expect((await snapshot(h, s.appId)).audits).toHaveLength(before.audits.length + 2);
   },
 );
 

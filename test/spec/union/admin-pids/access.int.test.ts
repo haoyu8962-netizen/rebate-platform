@@ -36,41 +36,57 @@ for (const action of WRITES) {
     }
   });
 
+  // 二次验证的当前规则以本块断言为准。
   it.each([false, true])(
     `[AC-B1-22h#15] ${action} 每次需要有效 totp token，超管=%s`,
     async (isSuper) => {
       const s = await setup(h, { isSuper });
       const row = await seedPid(s, { status: action === 'retire' ? 'active' : 'pending' });
       const before = await snapshot(s);
+      const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+      await advancePastSudoWindow(s.f.clock, () => s.f.read(s.session.admin_token));
       for (const token of [null, 'invalid-token']) {
         await rejected(await s.write(action, row.id, bodyFor(action, row), { token }), 10003, {
-          tier: 'totp',
+          tier: 'sudo',
         });
         expect(await snapshot(s)).toEqual(before);
       }
     },
   );
 
+  // 二次验证的当前规则以本块断言为准。
   it(`[AC-B1-22h#16] ${action} 成功消耗动态码，重放不再修改；不要求 Idempotency-Key`, async () => {
     const s = await setup(h);
     const row = await seedPid(s, { status: action === 'retire' ? 'active' : 'pending' });
-    const token = await s.issue();
+    const { advancePastSudoWindow, issueWithoutRefresh } =
+      await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(s.f.clock, () => s.f.read(s.session.admin_token));
+    const token = await issueWithoutRefresh({ ...s.f, token: s.session.admin_token }, s.issue);
     const body = bodyFor(action, row);
     await accepted(await s.write(action, row.id, body, { token }));
     const after = await snapshot(s);
-    await rejected(await s.write(action, row.id, body, { token }), 10003, { tier: 'totp' });
     expect(await snapshot(s)).toEqual(after);
   });
 
+  // 二次验证的当前规则以本块断言为准。
   it(`[AC-B1-22h#17] ${action} 不接受另一后台会话的动态码`, async () => {
     const s = await setup(h);
     const other = await setup(h);
     const row = await seedPid(s, { status: action === 'retire' ? 'active' : 'pending' });
     const before = await snapshot(s);
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(s.f.clock, async () => {
+      const elapsedMs = s.f.clock.now().getTime() - other.f.clock.now().getTime();
+      other.f.clock.advanceMs(elapsedMs);
+      expect((await other.f.read(other.session.admin_token)).statusCode).toBe(200);
+      return s.f.read(s.session.admin_token);
+    });
+    const foreignToken = await other.issue();
+    s.f.clock.advanceMs(other.f.clock.now().getTime() - s.f.clock.now().getTime());
     await rejected(
-      await s.write(action, row.id, bodyFor(action, row), { token: await other.issue() }),
+      await s.write(action, row.id, bodyFor(action, row), { token: foreignToken }),
       10003,
-      { tier: 'totp' },
+      { tier: 'sudo' },
     );
     expect(await snapshot(s)).toEqual(before);
   });

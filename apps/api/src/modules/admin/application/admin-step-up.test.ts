@@ -132,6 +132,8 @@ function setup(
     },
   };
   const totpCodes = new Set(['totp-ok']);
+  /** Every restart of the sudo window the service asked for. */
+  const marks: { sessionId: string; atMs: number }[] = [];
   const tokens: AdminStepUpTokens = {
     issue: (binding) =>
       Promise.resolve({ step_up_token: `t-${binding.tier}`, tier: binding.tier, expire_at: 'e' }),
@@ -144,6 +146,12 @@ function setup(
     smsCodes: codes,
     sender,
     tokens,
+    sessions: {
+      markSecondFactor: (sessionId, atMs) => {
+        marks.push({ sessionId, atMs });
+        return Promise.resolve(true);
+      },
+    },
     crypto: {
       decrypt: (cipher) => cipher.replace(/^cipher:/, ''),
       blindIndex,
@@ -152,7 +160,7 @@ function setup(
   const caller = { appId: 'couli', adminId: id, sessionId: randomUUID(), ip: '127.0.0.1' };
   const hashOf = (code: string): string =>
     blindIndex(code, `admin_step_up.sms_code:${caller.appId}:${caller.adminId}`);
-  return { clock, service, caller, outbox, results, failures, codes, atSend, hashOf };
+  return { clock, service, caller, outbox, results, failures, codes, atSend, hashOf, marks };
 }
 
 it('[AC-F1-06l#7] [AC-F1-06l#8] sends six digits to the verify phone, then limits for 60 seconds', async () => {
@@ -193,7 +201,7 @@ it('[AC-F1-06l#9] a rejected send frees the slot; an unknown outcome counts as s
   expect(await s.service.stepUp(s.caller, 'sms', code)).toMatchObject({ code: 0 });
 });
 
-it('[AC-F1-06l#33] each tier accepts only its own code; a cross-tier code is a counted 20002', async () => {
+it('[AC-F1-06l#33] each method accepts only its own code; a cross-method code is a counted 20002', async () => {
   const s = setup();
   expect((await s.service.sendSms(s.caller)).code).toBe(0);
   const sms = s.outbox.at(-1)!.code;
@@ -208,6 +216,12 @@ it('[AC-F1-06l#33] each tier accepts only its own code; a cross-tier code is a c
     code: 0,
     grant: { tier: 'sms' },
   });
+  // BR-ID-34 「sudo 窗口」: each successful step-up restarts the session's window, failures never.
+  const at = s.clock.now().getTime();
+  expect(s.marks).toEqual([
+    { sessionId: s.caller.sessionId, atMs: at },
+    { sessionId: s.caller.sessionId, atMs: at },
+  ]);
 });
 
 it('[AC-F1-06l#10] [AC-F1-06l#12] no pending code, a used or replaced code is 20003 and not counted', async () => {
@@ -244,11 +258,7 @@ it('[AC-F1-06l#4] [AC-F1-06l#5] me: ticked points in enum order, masked phone or
       verify_phone_masked: '138****5678',
       permissions: [
         { key: 'user.list', step_up_tier: null, step_up_operations: [] },
-        {
-          key: 'fund.recon',
-          step_up_tier: null,
-          step_up_operations: [{ operation: 'fund.recon.balance_recalc', tier: 'sms' }],
-        },
+        { key: 'fund.recon', step_up_tier: 'sudo', step_up_operations: [] },
       ],
     },
   });

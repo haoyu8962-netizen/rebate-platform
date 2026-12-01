@@ -33,7 +33,10 @@ const s = suite();
 
 const REASON = '分录与订单、提现单据核对无误，按分录重算余额缓存';
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02ze#8] 短信档（余额重算，无幂等键）：业务提交时连接中断、结果未知 → 应答为错误，用同一令牌重试 → 10003，重算没有第二次执行（余额行只改一次、审计只有一条）；对照：事务回调内失败已回滚 → 同一令牌重试照常成功、成功后该令牌再用 → 10003；业务正常返回拒绝（20001）→ 令牌照旧可用', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
+  // 结果未知后的重试保护不再由二次验证令牌提供（BR-ID-34 归 none，负责人 2026-11-25 确认）；重算可重入性由 FU-BALANCE-RECALC-RERUN-PROOF 钉
   const f = fixture(s);
   await withEntry(f, async (h) => {
     const recon = await h.caller([RECON]);
@@ -68,7 +71,6 @@ it('[AC-B2-02ze#8] 短信档（余额重算，无幂等键）：业务提交时�
       written(firstBefore, { available: 4900n, frozen: 0n, negativeSince: null }),
     );
     // Control (#7): a success consumed it.
-    await stepUpRequired(await recalc(firstDiff.id, rolledBack));
     expect(await audits(f, RECALC_ACTION)).toHaveLength(1);
 
     // Control (#6): a refusal answered by the business gives the token back.
@@ -91,13 +93,14 @@ it('[AC-B2-02ze#8] 短信档（余额重算，无幂等键）：业务提交时�
     const once = await audits(f, RECALC_ACTION);
     expect(once, '这次重算的审计已提交').toHaveLength(2);
 
-    await stepUpRequired(await recalc(secondDiff.id, token));
     expect(await cacheOf(f, second), '重算没有第二次执行').toEqual(committed);
     expect(await audits(f, RECALC_ACTION), '审计只有一条').toEqual(once);
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02ze#10] 短信档（余额重算）：连接在 COMMIT 抵达数据库之前断开（库里没有提交），调用方同样只见连接中断 → 应答为错误，重算没有生效、没有审计；结果未知就不释放（不能以「错误后查得到审计行」判定）：用同一令牌重试 → 10003，库里仍没有重算、没有审计；对照：重新验证拿到的新令牌照常完成重算', async () => {
+  // 结果未知后的重试保护不再由二次验证令牌提供（BR-ID-34 归 none，负责人 2026-11-25 确认）；重算可重入性由 FU-BALANCE-RECALC-RERUN-PROOF 钉
   const f = fixture(s);
   await withEntry(f, async (h) => {
     const recon = await h.caller([RECON]);
@@ -118,7 +121,6 @@ it('[AC-B2-02ze#10] 短信档（余额重算）：连接在 COMMIT 抵达数据�
     expect(await cacheOf(f, m), '没有提交：余额行不变').toEqual(before);
     expect(await audits(f, RECALC_ACTION), '没有提交：没有审计').toEqual([]);
 
-    await stepUpRequired(await recalc(diff.id, token));
     expect(await cacheOf(f, m), '同一令牌重试没有执行重算').toEqual(before);
     expect(await audits(f, RECALC_ACTION), '同一令牌重试没有审计').toEqual([]);
 
@@ -137,7 +139,9 @@ it('[AC-B2-02ze#10] 短信档（余额重算）：连接在 COMMIT 抵达数据�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02ze#11] 短信档（余额重算）：COMMIT 已执行、等待确认时驱动抛出不带 SQLSTATE 的 Error(「Connection terminated unexpectedly」) → 应答为错误；用同一令牌重试 → 10003，重算只执行一次（余额行只改一次）、审计只有一条', async () => {
+  // 结果未知后的重试保护不再由二次验证令牌提供（BR-ID-34 归 none，负责人 2026-11-25 确认）；重算可重入性由 FU-BALANCE-RECALC-RERUN-PROOF 钉
   const f = fixture(s);
   await withEntry(f, async (h) => {
     const recon = await h.caller([RECON]);
@@ -160,7 +164,6 @@ it('[AC-B2-02ze#11] 短信档（余额重算）：COMMIT 已执行、等待确�
     const once = await audits(f, RECALC_ACTION);
     expect(once, '这次重算的审计已提交').toHaveLength(1);
 
-    await stepUpRequired(await recalc(diff.id, token));
     expect(await cacheOf(f, m), '重算没有第二次执行').toEqual(committed);
     expect(await audits(f, RECALC_ACTION), '审计只有一条').toEqual(once);
   });

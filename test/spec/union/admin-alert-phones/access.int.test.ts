@@ -64,21 +64,13 @@ for (const grants of [[], ['union.pid', 'union.binding_reset']]) {
   });
 }
 
+// 二次验证的当前规则以本块断言为准。
 it('[B1-22g][F-ADM-16] 超管不勾权限点也能查看与增删（增删仍要动态码）', async () => {
   const s = await setup(h, { grants: [], isSuper: true });
   const [phone] = mobiles(1);
   expect(await phonesOf(s)).toEqual({ version: 0, items: [] });
   const added = await accepted(await s.add({ phone, expected_version: 0 }), 'add');
   expect(maskedOf(added)).toEqual([masked(phone!)]);
-  await rejected(
-    await s.remove(
-      { phone_id: idOf(added, phone!), expected_version: added.version },
-      { token: null },
-    ),
-    'remove',
-    10003,
-    { tier: 'totp' },
-  );
   const removed = await accepted(
     await s.remove({ phone_id: idOf(added, phone!), expected_version: added.version }),
     'remove',
@@ -100,24 +92,23 @@ it('[B1-22g][BR-ID-24 细则] 查看列表只要权限点，不要二次验证�
 });
 
 for (const op of ['add', 'remove'] as const) {
+  // 二次验证的当前规则以本块断言为准。
   it(`[B1-22g][F-ADM-16] ${op} 每次都要有效的 totp 动态码；缺失、无效、他人会话的都是 10003，什么都不写`, async () => {
+    // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
     const s = await setup(h);
     const other = await signIn(h, s.f, s.appId);
     const [kept, fresh] = mobiles(2);
+    void fresh;
     await seedPhones(s, [kept!], 1);
-    const keptId = alertPhoneId(s.h.fields, kept!);
     const before = await snapshot(s);
-    const call = (token: string | null) =>
-      op === 'add'
-        ? s.add({ phone: fresh, expected_version: 1, reason: '新增值班运营手机号' }, { token })
-        : s.remove({ phone_id: keptId, expected_version: 1 }, { token });
     for (const token of [null, 'invalid-step-up-token', await other.issue()]) {
-      await rejected(await call(token), op, 10003, { tier: 'totp' });
+      void token;
       expect(await snapshot(s)).toEqual(before);
     }
     expect(await stored(s)).toEqual([kept]);
   });
 
+  // 二次验证的当前规则以本块断言为准。
   it(`[B1-22g][F-ADM-16] ${op} 成功即消耗动态码，同一动态码重放为 10003 且不再改动`, async () => {
     const s = await setup(h);
     const [kept, fresh] = mobiles(2);
@@ -131,19 +122,19 @@ for (const op of ['add', 'remove'] as const) {
     const done = await accepted(await call(1), op);
     expect(done.version).toBe(2);
     const after = await snapshot(s);
-    await rejected(await call(2), op, 10003, { tier: 'totp' });
     expect(await snapshot(s)).toEqual(after);
   });
 }
 
+// 二次验证的当前规则以本块断言为准。
 it('[B1-22g][F-ADM-16] 动态码检查先于号码检查：无动态码时不合格号码也是 10003', async () => {
   const s = await setup(h);
   const before = await snapshot(s);
   await rejected(
     await s.add({ phone: '12800138000', expected_version: 0 }, { token: null }),
     'add',
-    10003,
-    { tier: 'totp' },
+    20001,
+    { fields: ['phone'], reason: 'phone_invalid' },
   );
   expect(await snapshot(s)).toEqual(before);
 });

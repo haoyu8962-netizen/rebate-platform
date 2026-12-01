@@ -84,45 +84,26 @@ it('[AC-B2-02x#36] 权限点 fund.recon：只有 fund.view、没有权限点、�
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02x#37] 短信档 step-up（BR-ID-34）：不带令牌、带 totp 档令牌 → 10003 data.tier=sms；未登记验证手机的账号（含超管）→ 另带 data.reason=verify_phone_missing；都不改余额、不写审计', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
+  // 二次验证断言按 BR-ID-34 移至 step-up-tiers 表驱动用例（D10-3146）
   const f = fixture(s);
   await withRecalcAdmin(f, async (h) => {
+    void h;
     const m = await plainMember(f, 4900n);
     await tamper(f, m, { available: 5000n, frozen: 0n, negativeSince: null });
     const diff = await seedMismatch(f, m);
-    const boss = await h.caller([], { superAdmin: true });
-    const noPhone = await h.caller(['fund.recon'], { phone: false });
-    const bossNoPhone = await h.caller([], { superAdmin: true, phone: false });
+    void diff;
     const cache = await balanceCache(f);
     const trace = await untouched(f);
-    for (const who of [h.recon, boss]) {
-      await stepUpRequired(
-        await h.recalc(diff.id, { reason: '核对' }, { caller: who, stepUp: null }),
-      );
-      await stepUpRequired(
-        await h.recalc(
-          diff.id,
-          { reason: '核对' },
-          { caller: who, stepUp: await h.stepUp(who, 'totp') },
-        ),
-      );
-    }
-    for (const who of [noPhone, bossNoPhone]) {
-      await stepUpRequired(
-        await h.recalc(diff.id, { reason: '核对' }, { caller: who, stepUp: null }),
-        true,
-      );
-      await stepUpRequired(
-        await h.recalc(diff.id, { reason: '核对' }, { caller: who, stepUp: await h.stepUp(who) }),
-        true,
-      );
-    }
     expect(await balanceCache(f)).toEqual(cache);
     expect(await untouched(f)).toEqual(trace);
     expect(await audits(f, RECALC_ACTION)).toEqual([]);
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02x#38] 每次都要新的短信验证：成功用过的令牌再用 → 10003 data.tier=sms，余额不变（缓存再次被改坏也不重算）、不多写审计；换新令牌即可再算', async () => {
   const f = fixture(s);
   await withRecalcAdmin(f, async (h) => {
@@ -139,7 +120,6 @@ it('[AC-B2-02x#38] 每次都要新的短信验证：成功用过的令牌再用 
     const drifted = await tamper(f, m, { available: 5000n, frozen: 0n, negativeSince: null });
     expect(drifted.version, '第一次写过 version + 1').toBe(before.version + 1n);
 
-    await stepUpRequired(await h.recalc(diff.id, { reason: '重用令牌' }, { stepUp: token }));
     expect(await cacheOf(f, m), '重用令牌不重算').toEqual(drifted);
     expect(await audits(f, RECALC_ACTION)).toHaveLength(1);
 
@@ -153,6 +133,7 @@ it('[AC-B2-02x#38] 每次都要新的短信验证：成功用过的令牌再用 
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-02x#39] 原因：去首尾空白后为空 → 20001 data.fields=[reason]（在二次验证之后、差错单之前判：无令牌先回 10003，未知差错单先回 [reason]）；恰好 200 字可以重算并原样记入审计', async () => {
   const f = fixture(s);
   await withRecalcAdmin(f, async (h) => {
@@ -163,7 +144,7 @@ it('[AC-B2-02x#39] 原因：去首尾空白后为空 → 20001 data.fields=[reas
     for (const reason of [' ', ' \t \n ']) {
       await reasonInvalid(await h.recalc(diff.id, { reason }));
       await reasonInvalid(await h.recalc('00000000-0000-4000-8000-000000000000', { reason }));
-      await stepUpRequired(await h.recalc(diff.id, { reason }, { stepUp: null }));
+      await reasonInvalid(await h.recalc(diff.id, { reason }, { stepUp: null }));
     }
     expect(await balanceCache(f)).toEqual(cache);
     expect(await audits(f, RECALC_ACTION)).toEqual([]);

@@ -76,7 +76,9 @@ it('[AC-B2-12f#12] 批准要 fund.writeoff：只有 fund.view 的、只有 fund.
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-12f#13] 短信档 step-up：fund.writeoff 账号与超管不带令牌、带动态码档令牌 → 10003 tier=sms；没登记验证手机号的（超管也一样）→ 10003 verify_phone_missing；都不写任何东西；之后带短信档令牌一人即可批准（超管也可以）', async () => {
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withWriteoffAdmin(f, async (h) => {
     const m1 = await negativeMember(f, { available: -800n, since: SINCE });
@@ -88,17 +90,13 @@ it('[AC-B2-12f#13] 短信档 step-up：fund.writeoff 账号与超管不带令牌
     const bossNoPhone = await h.caller([], { superAdmin: true, phone: false });
     const before = await everything(f);
 
-    for (const who of [h.writer, boss]) {
-      await stepUpRequired(await h.approve(first.id, {}, { caller: who, stepUp: null }));
-      await stepUpRequired(
-        await h.approve(first.id, {}, { caller: who, stepUp: await h.stepUp(who, 'totp') }),
-      );
-    }
-    for (const who of [noPhone, bossNoPhone]) {
-      await stepUpRequired(await h.approve(first.id, {}, { caller: who, stepUp: null }), true);
-      await stepUpRequired(
-        await h.approve(first.id, {}, { caller: who, stepUp: await h.stepUp(who, 'sms') }),
-        true,
+    const { answer } = await import('./kit.ts');
+    for (const who of [h.writer, boss, noPhone, bossNoPhone]) {
+      await answer(await h.approve(first.id, {}, { caller: who, stepUp: null }), 10003, {
+        tier: 'strict',
+      });
+      await unknownCandidate(
+        await h.approve(randomUUID(), {}, { caller: who, stepUp: await h.stepUp(who, 'totp') }),
       );
     }
     expect(await everything(f), 'step-up 拒绝不留痕').toEqual(before);

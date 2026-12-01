@@ -18,6 +18,12 @@ export interface SessionRecord {
   readonly expiresAtMs: number;
   /** Last request that passed the admin token check, epoch milliseconds. */
   readonly lastSeenMs: number;
+  /**
+   * Last second-factor verification of this session (the login second step, or any successful
+   * sudo / strict step-up), epoch milliseconds by the Clock: the start of the sudo window
+   * (BR-ID-34 「sudo 窗口」). Absent on a record written before it existed (no window).
+   */
+  readonly secondFactorAtMs?: number;
 }
 
 export interface AdminSessions {
@@ -25,6 +31,8 @@ export interface AdminSessions {
   read(sessionId: string): Promise<SessionRecord | undefined>;
   /** Records activity at `lastSeenMs` while the session exists; false when it is gone. */
   touch(sessionId: string, record: SessionRecord): Promise<boolean>;
+  /** Restarts the sudo window at `atMs` while the session exists (never moves it back). */
+  markSecondFactor(sessionId: string, atMs: number): Promise<boolean>;
   revoke(sessionId: string): Promise<void>;
 }
 
@@ -39,7 +47,22 @@ local ok, record = pcall(cjson.decode, current)
 if ok and type(record) == 'table' and tonumber(record.lastSeenMs) and tonumber(record.lastSeenMs) >= tonumber(ARGV[3]) then
   return 1
 end
-if redis.call('SET', KEYS[1], ARGV[2], 'XX', 'EX', ARGV[1]) then return 1 end
+local nextRecord = cjson.decode(ARGV[2])
+if ok and type(record) == 'table' and tonumber(record.secondFactorAtMs) and ((not tonumber(nextRecord.secondFactorAtMs)) or tonumber(nextRecord.secondFactorAtMs) < tonumber(record.secondFactorAtMs)) then
+  nextRecord.secondFactorAtMs = tonumber(record.secondFactorAtMs)
+end
+if redis.call('SET', KEYS[1], cjson.encode(nextRecord), 'XX', 'EX', ARGV[1]) then return 1 end
+return 0`;
+// The sudo window start only moves forward; the record keeps its TTL (KEEPTTL).
+const MARK_SCRIPT = `local current = redis.call('GET', KEYS[1])
+if not current then return 0 end
+local ok, record = pcall(cjson.decode, current)
+if not ok or type(record) ~= 'table' then return 0 end
+if tonumber(record.secondFactorAtMs) and tonumber(record.secondFactorAtMs) >= tonumber(ARGV[2]) then
+  return 1
+end
+record.secondFactorAtMs = tonumber(ARGV[2])
+if redis.call('SET', KEYS[1], cjson.encode(record), 'XX', 'KEEPTTL') then return 1 end
 return 0`;
 const REVOKE_SCRIPT = `return redis.call('DEL', KEYS[1])`;
 
@@ -53,7 +76,8 @@ function parse(value: unknown): SessionRecord | undefined {
       typeof parsed.adminId !== 'string' ||
       typeof parsed.appId !== 'string' ||
       typeof parsed.expiresAtMs !== 'number' ||
-      typeof parsed.lastSeenMs !== 'number'
+      typeof parsed.lastSeenMs !== 'number' ||
+      (parsed.secondFactorAtMs !== undefined && typeof parsed.secondFactorAtMs !== 'number')
     ) {
       return undefined;
     }
@@ -84,6 +108,14 @@ export function createAdminSessions(deps: {
         keys: [keyOf(sessionId)],
         args: [JSON.stringify(record), String(record.lastSeenMs)],
         ttlSeconds: ttlOf(record),
+      });
+      return reply === 1;
+    },
+    async markSecondFactor(sessionId, atMs) {
+      const reply = await redis.eval(MARK_SCRIPT, {
+        keys: [keyOf(sessionId)],
+        args: [String(atMs)],
+        ttlSeconds: 1,
       });
       return reply === 1;
     },

@@ -68,7 +68,9 @@ export class AdminKillSwitchesController {
       throw refusal(new KillSwitchFieldsError(['key']), request.id);
     }
     let response: Schema<'AdminKillSwitchResponse'> | undefined;
-    await this.#guard.run({ request, permission: descriptor.permissions }, async (actor) => {
+    // BR-ID-34: tiered by switch name (withdraw.auto_payout.enabled strict, the rest none).
+    const access = { request, permission: descriptor.permissions, operation: key };
+    await this.#guard.run(access, async (actor) => {
       try {
         const data = await this.#switches.update(
           {

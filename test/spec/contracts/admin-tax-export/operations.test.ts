@@ -37,10 +37,11 @@ it('[AC-CT-24zi#1] 枚举登记权限点 tax.export_full 与导出来源 tax_wit
   expect(declaredValues('export_resource')).toContain('tax_withdrawals');
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-CT-24zi#2] tax.export_full 的 step-up 档位是 totp，没有另定档位的操作', () => {
   const entries = list(yaml('specs/permissions.yaml')['permissions']).map(object);
   expect(entries.filter((entry) => entry['key'] === 'tax.export_full')).toEqual([
-    { key: 'tax.export_full', step_up_tier: 'totp', operations: [] },
+    { key: 'tax.export_full', step_up_tier: 'sudo', operations: [] },
   ]);
 });
 

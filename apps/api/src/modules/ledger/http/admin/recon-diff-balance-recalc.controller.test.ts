@@ -1,6 +1,5 @@
 // B2-02x unit tests (no database, no listen): the recalculation controller asks the guard for
-// fund.recon with operation fund.recon.balance_recalc (sms tier), hands the guard the code of the
-// answer (only code 0 spends the step-up token) and writes the answer on the raw reply; without its
+// fund.recon (no operation: BR-ID-34 none), hands the guard the code of the answer and writes the answer on the raw reply; without its
 // dependencies it fails inside the guard (50001). The use case is replaced here.
 import { expect, it, vi } from 'vitest';
 import type {
@@ -72,7 +71,7 @@ function reply() {
 
 const REQUEST = { id: 'trace-9', ip: '10.0.0.1' } as unknown as AdminReconDiffBalanceRecalcRequest;
 
-it('[AC-B2-02x-UNIT#17] 守卫取 fund.recon + fund.recon.balance_recalc（短信档）；用例得到守卫给的应用与账号、请求的 IP 与 trace；应答原样写回，守卫读到同一个 code', async () => {
+it('[AC-B2-02x-UNIT#17] 守卫取 fund.recon（不带操作，二次验证 none）；用例得到守卫给的应用与账号、请求的 IP 与 trace；应答原样写回，守卫读到同一个 code', async () => {
   const seen: { input?: AdminOperationInput; response?: AdminOperationResponse } = {};
   const controller = new AdminReconDiffBalanceRecalcController(
     guard(seen),
@@ -83,8 +82,8 @@ it('[AC-B2-02x-UNIT#17] 守卫取 fund.recon + fund.recon.balance_recalc（短�
   expect(seen.input).toMatchObject({
     request: REQUEST,
     permission: 'fund.recon',
-    operation: 'fund.recon.balance_recalc',
   });
+  expect(seen.input?.operation).toBeUndefined();
   expect(seen.input?.readOnly).toBeUndefined();
   expect(answer.calls[0]?.slice(1)).toEqual([
     { appId: 'app_unit', adminId: 'admin-1', ip: '10.0.0.1' },

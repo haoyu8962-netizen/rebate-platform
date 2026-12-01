@@ -126,14 +126,18 @@ it('[AC-B2-08e#32] 只持 tax.export_full 能下载本人全量文件：现签 5
   expect(text(added)).not.toContain(data.url);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-08e#33] 只持 tax.export_full 能重试本人失败的全量任务：要新 reason 与新令牌，生成后审计记新用途', async () => {
   const f = await started(h, [FULL_POINT]);
   const { view, member, withdrawal } = await failedTask(f);
   await verified(h, member, OLD);
   const reason = '补齐实名后重新申报';
-  const token = await f.token();
+  const { advancePastSudoWindow, issueWithoutRefresh } = await import('../step-up-tiers/kit.ts');
+  const session = { ...authFixture(f), token: f.session.admin_token };
+  await advancePastSudoWindow(f.clock, () => authFixture(f).read(session.token));
+  const token = await issueWithoutRefresh(session, f.token);
   await error(await f.retry(view.id, {}, token), 20001, { fields: ['reason'] }, RETRY);
-  await error(await f.retry(view.id, { reason }), 10003, { tier: 'totp' }, RETRY);
+  await error(await f.retry(view.id, { reason }), 10003, { tier: 'sudo' }, RETRY);
   const retried = await ok<View>(await f.retry(view.id, { reason }, token), RETRY);
   expect(retried).toMatchObject({
     id: view.id,

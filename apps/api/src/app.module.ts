@@ -305,6 +305,7 @@ import {
   createWithdrawalProvenSuccess,
   holdActive,
   releaseWithdrawHoldsBySource,
+  hasUnreleasedWithdrawHoldsBySource,
   createWithdrawRules,
   createWithdrawSwitchCheck,
   isWithdrawalApplication,
@@ -5368,6 +5369,9 @@ export class AppModule {
                       trx,
                       input,
                     ),
+                  // B1-18l (BR-ID-34): the admin close asks payout, read only, whether it would
+                  // release a hold (sudo) before the guard, and again on its transaction.
+                  hasUnreleasedBySource: hasUnreleasedWithdrawHoldsBySource,
                 }),
                 // B2-07e (BR-WDR-08 W11, D10-428): payout's W11 on the write-off transaction —
                 // users row → ledger.lockBalances, the CAS to PAID_API, the success voucher, the

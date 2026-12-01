@@ -2,12 +2,12 @@
 // adminDownloadExport, adminRetryExport; 08 BR-ID-42). The admin request check has verified the
 // admin_token and the route schema the parameters and body before these run. Every operation goes
 // through the platform AdminOperationGuard with the point `export` (10001 / 10403); an unmasked
-// create or retry then runs inside a second guard call on `pii.reveal_phone`, whose totp tier
-// claims X-Step-Up-Token and consumes it only after the 2xx answer (a refusal or a failure keeps
-// it usable). Refusals are thrown inside the guard. The download answers Cache-Control: no-store.
+// create or retry then runs inside a second guard call on `pii.reveal_phone` with the condition
+// export.unmasked, the sudo step-up of specs/step-up.yaml (BR-ID-34 「查看完整手机号与证件号」;
+// a token, when one is needed, is consumed only after the 2xx answer). Refusals are thrown inside the guard. The download answers Cache-Control: no-store.
 // tax_withdrawals (B2-08e; BR-WDR-21): the masked version is `export` plus fund.view (use case); the
 // full version enters on tax.export_full instead, then its request rules, then a second guard call
-// on that point for the totp step-up. List, download and retry enter on either point without a
+// on that point for the sudo step-up. List, download and retry enter on either point without a
 // token (readOnly); the use case decides per task what tax.export_full reaches. No branch here
 // skips the guard for a super admin.
 // ledger (CT-24zzm): `export` plus fund.view or user.lookup (use case), always masked, so it never
@@ -138,6 +138,9 @@ function answered<T>(response: T | undefined): T {
   return response;
 }
 
+/** specs/step-up.yaml condition of adminCreateExport / adminRetryExport: full values (sudo). */
+const UNMASKED = 'export.unmasked';
+
 @Controller('admin/v1/exports')
 export class AdminExportsController {
   constructor(
@@ -174,9 +177,10 @@ export class AdminExportsController {
           return { statusCode: 202, body: response };
         };
         if (masked) return await run();
-        // Full values: the resource's point and its totp step-up, consumed only by this success.
+        // Full values: the resource's point and the sudo step-up (specs/step-up.yaml when
+        // export.unmasked), a token consumed only by this success.
         return await this.guard.run(
-          { request, permission: exportFullPoint(command.resource) },
+          { request, permission: exportFullPoint(command.resource), operation: UNMASKED },
           run,
         );
       } catch (error) {
@@ -275,7 +279,7 @@ export class AdminExportsController {
         if (target.task.masked) return await run();
         // Every generation of a full-value file is verified anew (new token, new reason).
         const point = exportFullPoint(target.task.resource as ExportResource);
-        return await this.guard.run({ request, permission: point }, run);
+        return await this.guard.run({ request, permission: point, operation: UNMASKED }, run);
       } catch (error) {
         throw refusal(error, request.id);
       }

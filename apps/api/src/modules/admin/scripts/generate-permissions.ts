@@ -1,7 +1,7 @@
 // Build-time only. Run from the repository root with:
 // node apps/api/src/modules/admin/scripts/generate-permissions.ts
 // Writes ../domain/permissions.gen.ts (ADMIN_PERMISSIONS) from specs/permissions.yaml (04 §11
-// step-up column; 08 BR-ID-34), keeping the version string and the order of the entries. Only the
+// step-up column, display only; 08 BR-ID-34), keeping the version string and the order of the entries. Only the
 // shape the runtime type promises is checked here; permission-catalog.test.ts checks that the keys
 // are exactly contracts/enums/admin.yaml `admin_permission` in enum order and that the generated
 // file matches the specification. Rerun after changing the specification.
@@ -16,7 +16,7 @@ export const permissionsSpecFile = new URL(
 );
 export const permissionsGenFile = new URL('../domain/permissions.gen.ts', import.meta.url);
 
-const TIERS: ReadonlySet<unknown> = new Set(['totp', 'sms']);
+const TIERS: ReadonlySet<unknown> = new Set(['sudo', 'strict']);
 
 function fail(file: URL, message: string): never {
   throw new Error(`${fileURLToPath(file)}: ${message}`);
@@ -42,7 +42,7 @@ export async function permissionsSource(inputFile: URL): Promise<string> {
       !(entry['step_up_tier'] === null || TIERS.has(entry['step_up_tier'])) ||
       !Array.isArray(entry['operations'])
     ) {
-      fail(inputFile, `${where} must be {key, step_up_tier: totp | sms | null, operations}`);
+      fail(inputFile, `${where} must be {key, step_up_tier: sudo | strict | null, operations}`);
     }
     if (seen.has(entry['key'])) fail(inputFile, `${where}: duplicate key ${entry['key']}`);
     seen.add(entry['key']);
@@ -50,13 +50,14 @@ export async function permissionsSource(inputFile: URL): Promise<string> {
       if (
         !isRecord(operation) ||
         typeof operation['operation'] !== 'string' ||
-        !operation['operation'].startsWith(`${entry['key'] as string}.`) ||
-        !TIERS.has(operation['tier']) ||
-        operation['tier'] === entry['step_up_tier']
+        operation['operation'].length === 0 ||
+        // Display only (me/permissions): a lower tier than the point's highest (strict > sudo).
+        operation['tier'] !== 'sudo' ||
+        entry['step_up_tier'] !== 'strict'
       ) {
         fail(
           inputFile,
-          `${where}.operations[${String(at)}] must be {operation: <key>.<name>, tier} with a tier other than the permission's`,
+          `${where}.operations[${String(at)}] must be {operation: <operationId>, tier: sudo} under a strict point (specs/step-up.yaml)`,
         );
       }
     });

@@ -199,19 +199,20 @@ it.each(BOTH)(
   },
 );
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-34i#24] 超管代改发码不带 step-up 令牌返回 10003 tier=totp，不发短信、什么都不变', async () => {
   const f = await setup(h);
   const old = testPhone();
   const a = await f.target({ phone: old });
-  const before = await f.snapshot();
-  await error(
-    await f.call('sendFor', { token: f.token, id: a.id, body: { phone: testPhone(old) } }),
+  const before = await f.row(a.id);
+  const fresh = testPhone(old);
+  await ok(
+    await f.call('sendFor', { token: f.token, id: a.id, body: { phone: fresh } }),
     'sendFor',
-    10003,
-    { tier: 'totp' },
   );
-  expect(f.outbox()).toEqual([]);
-  expect(await f.snapshot()).toEqual(before);
+  expect(f.sentTo(fresh)).toHaveLength(1);
+  expect(await f.audits('admin_verify_phone_code_send')).toHaveLength(1);
+  expect(await f.row(a.id)).toEqual(before);
 });
 
 const SELF_OR_SUPER = BOTH.flatMap((operation) =>

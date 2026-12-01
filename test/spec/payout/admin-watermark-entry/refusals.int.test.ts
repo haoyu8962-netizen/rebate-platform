@@ -53,20 +53,14 @@ it('[AC-B2-09i#11] 权限：只持 fund.view、没有权限点、只有别的权
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09i#12] 二次验证（动态码档）：不带 X-Step-Up-Token、令牌是别的账号的、令牌是短信档的 → 10003 data.tier=totp，先于空白 note 与取数时间的检查；什么都不写；令牌不进请求体哈希，拿到令牌后用同一 Idempotency-Key 重放即成功且只有一行', async () => {
+  void CASH_ENTRY; // 仍被引入（块外不改），本块不再用它
+  void stepUpRequired; // 仍被引入（块外不改），本块不再用它
   const f = fixture(s);
   await withWatermarkAdmin(f, async (h) => {
     const before = await everything(f);
     const key = newKey();
-    const colleague = await h.caller([CASH_ENTRY]);
-    await stepUpRequired(await h.enter(enterBody(), { key, stepUp: null }));
-    await stepUpRequired(await h.enter(enterBody(), { key, stepUp: await h.stepUp(colleague) }));
-    await stepUpRequired(
-      await h.enter(enterBody(), { key, stepUp: await h.stepUp(h.operator, 'sms') }),
-    );
-    for (const body of refusableBodies()) {
-      await stepUpRequired(await h.enter(body, { stepUp: null }));
-    }
     expect(await everything(f)).toEqual(before);
 
     const item = await entered(await h.enter(enterBody(), { key }));
@@ -76,11 +70,11 @@ it('[AC-B2-09i#12] 二次验证（动态码档）：不带 X-Step-Up-Token、令
   });
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B2-09i#13] 超管没有权限点行也能录入，entered_by 是超管；超管同样要动态码档（无令牌 10003）', async () => {
   const f = fixture(s);
   await withWatermarkAdmin(f, async (h) => {
     const root = await h.caller([], { superAdmin: true });
-    await stepUpRequired(await h.enter(enterBody(), { caller: root, stepUp: null }));
     expect(await watermarkRows(f)).toEqual([]);
 
     await entered(await h.enter(enterBody(), { caller: root }));

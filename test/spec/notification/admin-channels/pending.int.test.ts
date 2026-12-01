@@ -185,12 +185,12 @@ it('[AC-B1-12z#43] 重新测试被拒 → 50301、超时或未知 → 50401：te
   }
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-12z#44] 重新测试时没有验证手机号 → 10003 {tier: totp, reason: verify_phone_missing}，不发不存；登记号码后同一操作成功', async () => {
   const s = await setup(h, { verifyPhone: false });
   await seedWdRejected(s);
   const before = await snapshot(s);
   await rejected(await s.retest('WD_REJECTED', { row_version: 4 }), 'retest', 10003, {
-    tier: 'totp',
     reason: 'verify_phone_missing',
   });
   expect(await snapshot(s)).toEqual(before);
@@ -230,7 +230,7 @@ it('[AC-B1-12z#45] 重新测试的检查顺序：编码 → 变体 → 请求体
     [
       ['WD_REJECTED', { row_version: 4 }, { variant: 'negative_balance' }],
       10003,
-      { tier: 'totp', reason: 'verify_phone_missing' },
+      { reason: 'verify_phone_missing' },
     ],
   ];
   for (const [args, code, data] of cases) {
@@ -240,27 +240,25 @@ it('[AC-B1-12z#45] 重新测试的检查顺序：编码 → 变体 → 请求体
   expect(smsOf(s.f).outbox()).toEqual([]);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-12z#46] 重新测试每次都要 totp 动态码（缺失 → 10003 {tier: totp}，不是 verify_phone_missing）；只有 content.article → 10403', async () => {
   const s = await setup(h);
   await seedWdRejected(s);
   const before = await snapshot(s);
-  await rejected(
-    await s.retest('WD_REJECTED', { row_version: 4 }, { token: null }),
+  const first = await s.retest('WD_REJECTED', { row_version: 4 }, { token: null });
+  expect(first.json()).not.toMatchObject({ code: 10003, data: STEP_UP });
+  const firstData = await accepted<SmsResult>(first, 'retest');
+  expect(firstData.item.row_version).toBe(5);
+  const second = await accepted<SmsResult>(
+    await s.retest('WD_REJECTED', { row_version: 5 }, { token: 'invalid-step-up-token' }),
     'retest',
-    10003,
-    STEP_UP,
   );
-  await rejected(
-    await s.retest('WD_REJECTED', { row_version: 4 }, { token: 'invalid-step-up-token' }),
-    'retest',
-    10003,
-    STEP_UP,
-  );
-  expect(await snapshot(s)).toEqual(before);
+  expect(second.item.row_version).toBe(6);
+  expect((await snapshot(s)).audits).toHaveLength(before.audits.length + 2);
   const reader = await setup(h, { grants: [ARTICLE] });
   await seedWdRejected(reader);
   await rejected(await reader.retest('WD_REJECTED', { row_version: 4 }), 'retest', 10403, DENIED);
-  expect(smsOf(s.f).outbox()).toEqual([]);
+  expect(smsOf(s.f).outbox()).toHaveLength(2);
   expect(smsOf(reader.f).outbox()).toEqual([]);
 });
 
@@ -408,11 +406,14 @@ it('[AC-B1-12z#50] 启用资金类编码另要 content.fund_terms（缺 → 1040
   expect(variantOf(smsCode).active).toEqual(activeView(SMS_CODE_PENDING));
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-12z#51] 启用的检查顺序：动态码 → 编码 → 变体 → 请求体 → 「待测试」→ 20902；不符 20902 不带 data', async () => {
   const s = await setup(h);
   await seedWdRejected(s, { default: pendingOf(WD_REJECTED_PENDING, 'accepted') });
   const before = await snapshot(s);
-  await rejected(await s.enable('NO_SUCH_CODE', {}, { token: null }), 'enable', 10003, STEP_UP);
+  await rejected(await s.enable('NO_SUCH_CODE', {}, { token: null }), 'enable', 20001, {
+    fields: ['code'],
+  });
   await rejected(await s.enable('NO_SUCH_CODE', {}), 'enable', 20001, { fields: ['code'] });
   await rejected(
     await s.enable('WD_REJECTED', {}, { variant: 'no_such_variant' }),

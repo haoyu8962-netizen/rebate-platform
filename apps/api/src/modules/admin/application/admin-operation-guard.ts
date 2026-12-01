@@ -6,7 +6,9 @@
 //   2. admin_users by (app_id, id), every call (no cache): missing or status not active → 10001,
 //      so an account disabled between the token check and this read cannot act;
 //   3. admin_permissions ticked for the account, every call: a revoked point applies at once;
-//   4. the permission guard (10403, tier, 10003, claim / consume of X-Step-Up-Token);
+//   4. the permission guard (10403, the tier of the route's contract operation by operationId —
+//      input.operationId, else the operation at the matched Fastify route (method + template,
+//      ../domain/step-up-catalog.ts) — 10003, claim / consume of X-Step-Up-Token);
 //   5. business(actor), actor.loginName from the row read in 2.
 // A failing database or Redis throws a plain error: the global error handling answers 50001.
 //
@@ -20,8 +22,9 @@ import {
   type AdminOperationInput,
   type AdminOperationResponse,
 } from '../../platform/index.ts';
+import { adminOperationIdOf } from '../domain/step-up-catalog.ts';
 import type { AdminProfiles } from '../infra/admin-profiles.ts';
-import { ADMIN_MESSAGES } from './admin-check.ts';
+import { ADMIN_MESSAGES, verifiedIssuedAtMs } from './admin-check.ts';
 import { ADMIN_ACTIVE_STATUS } from './admin-login.ts';
 import type { AdminPermissionGuard, AdminPermissionRequest } from './permission-guard.ts';
 
@@ -35,6 +38,14 @@ export interface AdminOperationGuardDeps {
 interface RequestShape {
   readonly id?: unknown;
   readonly headers?: unknown;
+  readonly method?: unknown;
+  readonly routeOptions?: { readonly url?: unknown } | null;
+}
+
+/** operationId of the contract operation at the request's matched route (none outside it). */
+function operationIdOf(request: object): string | undefined {
+  const { method, routeOptions } = request as RequestShape;
+  return adminOperationIdOf(method, routeOptions?.url);
 }
 
 function traceIdOf(request: object): string {
@@ -66,6 +77,7 @@ export class AdminOperationGuardImpl extends AdminOperationGuard {
     business: (actor: AdminActor) => Promise<AdminOperationResponse>,
   ): Promise<AdminOperationResponse> {
     const { request, permission, operation, readOnly, withPermissions } = input;
+    const operationId = input.operationId ?? operationIdOf(request);
     const principal = adminPrincipal(request);
     if (principal === undefined) {
       // Not a client error: a business route that is not x-auth admin / super used the guard.
@@ -85,6 +97,9 @@ export class AdminOperationGuardImpl extends AdminOperationGuard {
       loginName: profile.loginName,
       ...(withPermissions === true ? { permissions } : {}),
     };
+    // The admin_token issuance the token check verified: the step-up gate compares it with the
+    // account's voiding instant, as that check did.
+    const issuedAtMs = verifiedIssuedAtMs(principal);
     return await this.#deps.guard.run(
       {
         principal: {
@@ -93,9 +108,10 @@ export class AdminOperationGuardImpl extends AdminOperationGuard {
           sessionId: principal.sessionId,
           isSuper: profile.isSuper,
           permissions,
-          hasVerifyPhone: profile.verifyPhoneCipher !== null,
+          ...(issuedAtMs === undefined ? {} : { issuedAtMs }),
         },
         permission,
+        ...(operationId === undefined ? {} : { operationId }),
         ...(operation === undefined ? {} : { operation }),
         ...(readOnly === undefined ? {} : { readOnly }),
         headers: readOnly === true ? {} : headersOf(request),

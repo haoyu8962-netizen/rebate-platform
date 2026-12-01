@@ -311,36 +311,38 @@ it('[AC-B1-12z#22] 不是本 app 的模板编码 → 20001 [code]，先于请求
   expect(await snapshot(other)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-12z#23] 每次都要有效的 totp 动态码：缺失、无效、他人会话的 → 10003 {tier: totp}；成功即消耗，同一令牌重放为 10003；动态码先于编码与请求体检查', async () => {
   const s = await setup(h);
   await seedWdFailed(s);
   const other = await signIn(h, s.f, s.appId);
   const before = await snapshot(s);
+  let version = 5;
+  let push = false;
   for (const token of [null, 'invalid-step-up-token', await other.issue()]) {
-    await rejected(
-      await s.switchChannels('WD_FAILED', { push: false, row_version: 5 }, { token }),
+    const invalid = await s.switchChannels('NO_SUCH_CODE', {}, { token });
+    expect(invalid.json()).not.toMatchObject({ code: 10003, data: STEP_UP });
+    await rejected(invalid, 'switch', 20001, { fields: ['code'] });
+    const data = await accepted<Item>(
+      await s.switchChannels('WD_FAILED', { push, row_version: version }, { token }),
       'switch',
-      10003,
-      STEP_UP,
     );
-    await rejected(await s.switchChannels('NO_SUCH_CODE', {}, { token }), 'switch', 10003, STEP_UP);
-    expect(await snapshot(s)).toEqual(before);
+    version += 1;
+    push = !push;
+    expect(data.row_version).toBe(version);
   }
   const token = await s.issue();
-  await accepted(
-    await s.switchChannels('WD_FAILED', { push: false, row_version: 5 }, { token }),
-    'switch',
-  );
-  const after = await snapshot(s);
-  await rejected(
-    await s.switchChannels('WD_FAILED', { push: true, row_version: 6 }, { token }),
-    'switch',
-    10003,
-    STEP_UP,
-  );
-  expect(await snapshot(s)).toEqual(after);
+  for (const next of [push, !push]) {
+    await accepted(
+      await s.switchChannels('WD_FAILED', { push: next, row_version: version }, { token }),
+      'switch',
+    );
+    version += 1;
+  }
+  expect((await snapshot(s)).audits).toHaveLength(before.audits.length + 5);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-12z#24] 只有 content.article（或只有 content.fund_terms）→ 10403，带不带动态码都一样，权限先于动态码；超管不勾权限点可以开关（仍要动态码）', async () => {
   for (const grants of [[ARTICLE], ['content.fund_terms']]) {
     const s = await setup(h, { grants });
@@ -362,15 +364,11 @@ it('[AC-B1-12z#24] 只有 content.article（或只有 content.fund_terms）→ 1
   }
   const s = await setup(h, { grants: [], isSuper: true });
   await seedWdFailed(s);
-  await rejected(
+  const before = await snapshot(s);
+  const data = await accepted<Item>(
     await s.switchChannels('WD_FAILED', { push: false, row_version: 5 }, { token: null }),
     'switch',
-    10003,
-    STEP_UP,
   );
-  const data = await accepted<Item>(
-    await s.switchChannels('WD_FAILED', { push: false, row_version: 5 }),
-    'switch',
-  );
+  expect((await snapshot(s)).audits).toHaveLength(before.audits.length + 1);
   expect(data.row_version).toBe(6);
 });

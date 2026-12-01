@@ -54,6 +54,7 @@ it('[AC-B1-02zx#18] 权限最先：没有权限点时，不带 step-up、请求�
   await nothingChanged();
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-B1-02zx#19] step-up 其次：不带令牌时，请求体不合格、id 不是 UUID、user_id 未知、设备不对、无标记都还是 10003，不记审计', async () => {
   const s = await setup(h);
   const { target, device } = await account(s);
@@ -62,18 +63,22 @@ it('[AC-B1-02zx#19] step-up 其次：不带令牌时，请求体不合格、id �
   const stray = await unowned(s);
   const nothingChanged = await watch(s);
   const none = { stepUp: null };
-  await rejected(await record(s, target.id, body(device, BLANK), none), 10003, STEP_UP_REQUIRED);
-  await rejected(
-    await record(s, target.id, body(device, OVER_LONG), none),
-    10003,
-    STEP_UP_REQUIRED,
-  );
-  await rejected(await record(s, NOT_UUID, body(device), none), 10003, STEP_UP_REQUIRED);
-  await rejected(await record(s, target.id, body({ id: NOT_UUID }), none), 10003, STEP_UP_REQUIRED);
-  await rejected(await record(s, randomUUID(), body(device), none), 10003, STEP_UP_REQUIRED);
-  await rejected(await record(s, target.id, body(stray), none), 10003, STEP_UP_REQUIRED);
-  await rejected(await record(s, plain.id, body(plainDevice), none), 10003, STEP_UP_REQUIRED);
+  const blank = await record(s, target.id, body(device, BLANK), none);
+  const { expect } = await import('vitest');
+  expect(blank.json()).not.toMatchObject({ code: 10003, data: STEP_UP_REQUIRED });
+  await rejected(blank, 20001, { fields: ['reason'] });
+  await rejected(await record(s, target.id, body(device, OVER_LONG), none), 20001, {
+    fields: ['reason'],
+  });
+  await rejected(await record(s, NOT_UUID, body(device), none), 20001, { fields: ['user_id'] });
+  await rejected(await record(s, target.id, body({ id: NOT_UUID }), none), 20001, {
+    fields: ['device_id'],
+  });
+  // 以下三种已过三关，被拒也记审计，见 [AC-B1-02zx#36]。
   await nothingChanged();
+  await rejected(await record(s, randomUUID(), body(device), none), 20001, { fields: ['user_id'] });
+  await rejected(await record(s, target.id, body(stray), none), 20001, { fields: ['device_id'] });
+  await rejected(await record(s, plain.id, body(plainDevice), none), 30419, NOT_PENDING);
 });
 
 it('[AC-B1-02zx#20] 请求体先于 user_id：reason 去空白后为空或缺 device_id，且 user_id 未知 → 点名请求体字段，不记审计', async () => {

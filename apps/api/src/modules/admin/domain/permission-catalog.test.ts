@@ -6,16 +6,18 @@ import {
   permissionsSource,
   permissionsSpecFile,
 } from '../scripts/generate-permissions.ts';
-import {
-  getAdminPermissionCatalog,
-  grantedPermissions,
-  requiredStepUpTier,
-} from './permission-catalog.ts';
+import { stepUpGenFile, stepUpSource } from '../scripts/generate-step-up.ts';
+import { getAdminPermissionCatalog, grantedPermissions } from './permission-catalog.ts';
+import { adminStepUpEntries } from './step-up-catalog.ts';
 
 it('[AC-F1-06l#2] the generated snapshot matches specs/permissions.yaml', async () => {
   expect(await readFile(permissionsGenFile, 'utf8')).toBe(
     await permissionsSource(permissionsSpecFile),
   );
+});
+
+it('[AC-B1-18l-UNIT#1] the generated step-up snapshot matches specs/step-up.yaml and the contract', async () => {
+  expect(await readFile(stepUpGenFile, 'utf8')).toBe(await stepUpSource());
 });
 
 it('[AC-F1-06l#1] the catalog keys are the admin_permission enum, in enum order', () => {
@@ -24,19 +26,25 @@ it('[AC-F1-06l#1] the catalog keys are the admin_permission enum, in enum order'
   ]);
 });
 
-it('[AC-F1-06l#22] an operation listed under a point takes its own tier, others the point tier', () => {
-  expect(requiredStepUpTier('fund.adjust')).toBe('sms');
-  expect(requiredStepUpTier('withdraw.review')).toBe('totp');
-  expect(requiredStepUpTier('fund.view')).toBeNull();
-  expect(requiredStepUpTier('fund.recon')).toBeNull();
-  expect(requiredStepUpTier('fund.recon', 'fund.recon.balance_recalc')).toBe('sms');
-  expect(requiredStepUpTier('fund.recon', 'fund.recon.other')).toBeNull();
-  expect(
-    requiredStepUpTier('content.app_version', 'content.app_version.raise_min_supported_version'),
-  ).toBe('totp');
-  // An operation key of another point never borrows that point's tier.
-  expect(requiredStepUpTier('fund.view', 'fund.recon.balance_recalc')).toBeNull();
-  expect(() => requiredStepUpTier('retired.unknown')).toThrow();
+it('[AC-F1-06l#22] display tiers: the highest tier of the operations listed under the point', () => {
+  const tierOf = (key: string) =>
+    getAdminPermissionCatalog().find((entry) => entry.key === key)?.step_up_tier;
+  expect(tierOf('fund.adjust')).toBe('strict');
+  expect(tierOf('config.business')).toBe('strict');
+  expect(tierOf('withdraw.review')).toBe('sudo');
+  expect(tierOf('fund.recon')).toBe('sudo');
+  expect(tierOf('risk.freeze')).toBe('sudo');
+  expect(tierOf('fund.view')).toBeNull();
+  expect(tierOf('content.app_version')).toBeNull();
+  expect(tierOf('risk.ban')).toBeNull();
+  for (const entry of getAdminPermissionCatalog()) {
+    expect(entry.operations, entry.key).toEqual([]);
+    const listed = adminStepUpEntries()
+      .filter((item) => item.permissions.includes(entry.key))
+      .map((item) => item.tier);
+    const highest = listed.includes('strict') ? 'strict' : listed.includes('sudo') ? 'sudo' : null;
+    expect(entry.step_up_tier, entry.key).toBe(highest);
+  }
 });
 
 it('[AC-F1-06l#3] [AC-F1-06l#4] grants: every point for a super admin, ticked known points otherwise', () => {

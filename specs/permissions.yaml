@@ -1,16 +1,18 @@
-# 后台权限点的 step-up 档位（规划/04 §11 权限点表的 step-up 列；08 BR-ID-34「后台 step-up 分两档」）。
+# 后台权限点（规划/04 §11 权限点表）及其二次验证展示档位（GET /admin/v1/me/permissions，只作展示）。
 # 键集合与 contracts/enums/admin.yaml 的 admin_permission 完全一致，按枚举顺序排列。
+# 守卫不读本文件的档位：实际档位按 operationId 查 specs/step-up.yaml（08 BR-ID-34 机读清单）。
 #
 # 结构：
 #   version      每次改动递增
 #   permissions  每条 {key, step_up_tier, operations}
 #     key            admin_permission 的值
-#     step_up_tier   该权限点的操作所需档位：totp（动态码）/ sms（短信，发到账号登记的验证手机号）/ null（不需要）
-#     operations     档位与 step_up_tier 不同的操作，每条 {operation, tier}；没有则为 []
+#     step_up_tier   specs/step-up.yaml 里登记在该权限点下的操作的最高档：strict > sudo > null（都不验证）
+#     operations     该权限点下档位低于 step_up_tier 的验证操作，每条 {operation: operationId, tier}；没有则为 []。
 #
+# 两个字段都由 specs/step-up.yaml 推出：admin/scripts/generate-step-up.ts 生成时核对，不一致即失败。
 # 运行时不解析本文件：apps/api/src/modules/admin/scripts/generate-permissions.ts 生成
 # apps/api/src/modules/admin/domain/permissions.gen.ts，单元测试核对两者一致；改动本文件后重新生成。
-version: '6'
+version: '8'
 permissions:
   - key: dashboard.view
     step_up_tier: null
@@ -22,10 +24,10 @@ permissions:
     step_up_tier: null
     operations: []
   - key: pii.reveal_phone
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: pii.reveal_identity
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: fund.view
     step_up_tier: null
@@ -49,81 +51,79 @@ permissions:
     step_up_tier: null
     operations: []
   - key: content.agreement
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: content.poster
     step_up_tier: null
     operations: []
   - key: content.app_version
     step_up_tier: null
-    operations:
-      - operation: content.app_version.raise_min_supported_version
-        tier: totp
+    operations: []
   - key: content.fund_terms
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: content.platform_icon
     step_up_tier: null
     operations: []
   - key: notify.channels
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: config.general
     step_up_tier: null
     operations: []
   - key: config.risk
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: config.business
-    step_up_tier: totp
+    step_up_tier: strict
     operations: []
   - key: switch.all
-    step_up_tier: totp
+    step_up_tier: strict
     operations: []
   - key: switch.payout
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: switch.pay
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: risk.freeze
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: risk.ban
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: risk.blocklist
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: risk.appeal
     step_up_tier: null
     operations: []
   - key: union.binding_reset
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: union.binding_disable
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: union.account_auth
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: union.pid
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: user.level
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: user.inviter
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: user.realname_fix
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: user.phone_change
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: user.data_export
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: order.view
     step_up_tier: null
@@ -132,22 +132,22 @@ permissions:
     step_up_tier: null
     operations: []
   - key: order.assign
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: order.hold
     step_up_tier: null
     operations: []
   - key: order.restore
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: order.blacklist_clawback
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: withdraw.review
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: payout.execute
-    step_up_tier: totp
+    step_up_tier: strict
     operations: []
   - key: pay.view
     step_up_tier: null
@@ -156,36 +156,34 @@ permissions:
     step_up_tier: null
     operations: []
   - key: pay.resolve
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: payout.manual_entry
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: settle.bill
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: settle.statement_upload
     step_up_tier: null
     operations: []
   - key: fund.adjust
-    step_up_tier: sms
+    step_up_tier: strict
     operations: []
   - key: fund.writeoff
-    step_up_tier: sms
+    step_up_tier: strict
     operations: []
   - key: fund.settle_adjust
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: fund.recon
-    step_up_tier: null
-    operations:
-      - operation: fund.recon.balance_recalc
-        tier: sms
+    step_up_tier: sudo
+    operations: []
   - key: fund.cash_entry
-    step_up_tier: totp
+    step_up_tier: null
     operations: []
   - key: tax.export_full
-    step_up_tier: totp
+    step_up_tier: sudo
     operations: []
   - key: agent.trace
     step_up_tier: null

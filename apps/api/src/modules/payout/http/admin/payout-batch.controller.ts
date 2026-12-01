@@ -4,7 +4,7 @@
 //
 // Mounted only by PayoutAdminModule.forAdmin on the admin entry. The AdminOperationGuard re-reads
 // the account and checks the permission point (a super admin holds every point). The batch takes
-// payout.execute with the totp-tier X-Step-Up-Token (10003 data.tier=totp) and runs under platform
+// payout.execute with the strict X-Step-Up-Token (10003 data.tier=strict) and runs under platform
 // idempotency (subject a:<admin_users.id>), its exact bytes written raw here. The overview takes
 // payout.execute or fund.view, read only. Without the database, the event bus, the queue or the
 // idempotency primitive the routes still register and every call fails closed (50001).
@@ -30,7 +30,7 @@ import {
 export const ADMIN_PAYOUT_BATCH = Symbol('PAYOUT_ADMIN_PAYOUT_BATCH');
 export const ADMIN_PAYOUT_OVERVIEW = Symbol('PAYOUT_ADMIN_PAYOUT_OVERVIEW');
 
-/** specs/permissions.yaml: payout.execute, step-up tier totp (read by the guard). */
+/** Point payout.execute; adminCreatePayoutBatch is strict in specs/step-up.yaml (BR-ID-34 执行打款). */
 const EXECUTE = 'payout.execute';
 /** The overview: either point suffices, read only and without step-up. */
 const OVERVIEW = ['payout.execute', 'fund.view'] as const;

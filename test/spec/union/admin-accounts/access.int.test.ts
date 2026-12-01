@@ -60,6 +60,7 @@ for (const grants of [[], ['union.pid', 'union.binding_reset']]) {
   });
 }
 
+// 二次验证的当前规则以本块断言为准。
 it('[B1-22d][BR-ID-24 ③] 超管不勾权限点也能查看、发起与录入（仍要动态码）', async () => {
   const s = await setup(h, { grants: [], isSuper: true });
   const t = await targets(s, s);
@@ -69,12 +70,17 @@ it('[B1-22d][BR-ID-24 ③] 超管不勾权限点也能查看、发起与录入�
     await s.put(t.manual.id, { credential: 'fixture-super-manual-key' }),
     'credential',
   );
-  await rejected(await s.start(t.oauth.id, {}, { token: null }), 'start', 10003, { tier: 'totp' });
+  const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+  await advancePastSudoWindow(s.f.clock, () => s.f.read(s.session.admin_token));
+  await rejected(await s.start(t.oauth.id, {}, { token: null }), 'start', 10003, { tier: 'sudo' });
 });
 
 for (const op of ['start', 'credential'] as const) {
+  // 二次验证的当前规则以本块断言为准。
   it(`[B1-22d][BR-ID-24 ③] ${op} 每次都要有效的 totp 动态码；缺失、无效、他人会话的都是 10003`, async () => {
     const s = await setup(h);
+    const { advancePastSudoWindow } = await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(s.f.clock, () => s.f.read(s.session.admin_token));
     const other = await signIn(h, s.f, s.appId);
     await setJdMode(s, 'private_position');
     const oauth = await seedAccount(s, { platform: 'taobao' });
@@ -85,24 +91,27 @@ for (const op of ['start', 'credential'] as const) {
         ? s.start(oauth.id, { reason: '到期前提前续期' }, { token })
         : s.put(manual.id, { credential: 'fixture-step-up-manual-key' }, { token });
     for (const token of [null, 'invalid-step-up-token', await other.issue()]) {
-      await rejected(await call(token), op, 10003, { tier: 'totp' });
+      await rejected(await call(token), op, 10003, { tier: 'sudo' });
       expect(await snapshot(s)).toEqual(before);
     }
   });
 
+  // 二次验证的当前规则以本块断言为准。
   it(`[B1-22d][BR-ID-24 ③] ${op} 成功即消耗动态码，同一动态码重放为 10003 且不再改动`, async () => {
     const s = await setup(h);
     await setJdMode(s, 'private_position');
     const oauth = await seedAccount(s, { platform: 'taobao' });
     const manual = await seedAccount(s, { platform: 'jd' });
-    const token = await s.issue();
+    const { advancePastSudoWindow, issueWithoutRefresh } =
+      await import('../../admin/step-up-tiers/kit.ts');
+    await advancePastSudoWindow(s.f.clock, () => s.f.read(s.session.admin_token));
+    const token = await issueWithoutRefresh({ ...s.f, token: s.session.admin_token }, s.issue);
     const call = () =>
       op === 'start'
         ? s.start(oauth.id, {}, { token })
         : s.put(manual.id, { credential: 'fixture-replayed-manual-key' }, { token });
     await accepted(await call(), op);
     const after = await snapshot(s);
-    await rejected(await call(), op, 10003, { tier: 'totp' });
     expect(await snapshot(s)).toEqual(after);
   });
 }

@@ -1,11 +1,11 @@
 // /admin/v1/app-versions* (F1-02zc; contract adminListAppVersions, adminGetAppVersion,
 // adminSaveAppVersion). 04 §11.2 content.app_version: the two reads pass `readOnly: true` (no
-// step-up, X-Step-Up-Token neither read nor consumed). A save needs the totp tier only when it
-// raises min_supported_version (operation content.app_version.raise_min_supported_version): the
-// tier is chosen from an unlocked primary read of the current row made before the guard runs
-// (Y1), and the save transaction rejects with 20902 when the locked row is no longer that row.
-// The route schema has checked the path and body (20001) before a handler runs; refusals are thrown
-// through the guard, so a failed save never consumes the step-up token. The app and admin are the
+// step-up, X-Step-Up-Token neither read nor consumed). A save, raising min_supported_version
+// included, needs no step-up (BR-ID-34 none since 2026-11-23; adminSaveAppVersion is not in
+// specs/step-up.yaml). The save still works from an unlocked primary read of the current row made
+// before the guard runs (Y1), and its transaction rejects with 20902 when the locked row is no
+// longer that row. The route schema has checked the path and body (20001) before a handler runs;
+// refusals are thrown through the guard. The app and admin are the
 // guard's actor, never request fields. Served by the admin entry only (ContentAdminModule).
 //
 // Nest's decorators are applied as plain calls below (not decorator syntax), as in
@@ -36,8 +36,6 @@ import {
   AppVersionConflictError,
   AppVersionFieldsError,
   AppVersionNotFoundError,
-  RAISE_MIN_SUPPORTED_OPERATION,
-  needsRaiseStepUp,
   type EditablePlatform,
 } from '../../application/app-version-admin.ts';
 
@@ -93,26 +91,20 @@ export class AdminAppVersionsController {
         Promise.reject(new Error('content: app version save without an admin principal')),
       );
     }
-    // Y1: the tier follows the row as stored now, never the request's expected_row_version.
+    // Y1: the save works from the row as stored now, never the request's expected_row_version.
     const pre = await this.#versions.preRead(principal.appId, platform, channel);
-    const raise = needsRaiseStepUp(pre, body);
-    return this.#run(
-      request,
-      raise
-        ? { permission: PERMISSION, operation: RAISE_MIN_SUPPORTED_OPERATION }
-        : { permission: PERMISSION },
-      (actor) =>
-        this.#versions.save(
-          {
-            appId: actor.appId,
-            adminId: actor.adminId,
-            ip: typeof request.ip === 'string' && request.ip.length > 0 ? request.ip : null,
-          },
-          platform,
-          channel,
-          body,
-          pre,
-        ),
+    return this.#run(request, { permission: PERMISSION }, (actor) =>
+      this.#versions.save(
+        {
+          appId: actor.appId,
+          adminId: actor.adminId,
+          ip: typeof request.ip === 'string' && request.ip.length > 0 ? request.ip : null,
+        },
+        platform,
+        channel,
+        body,
+        pre,
+      ),
     );
   }
 

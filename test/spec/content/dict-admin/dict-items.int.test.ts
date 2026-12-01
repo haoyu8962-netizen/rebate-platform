@@ -160,6 +160,7 @@ it('[AC-F1-02t#2] 混类和空集合在选权限点前整批拒绝，保存与�
   expect(await snapshot(h, f.appId)).toEqual(before);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02t#3] 资金与未知键选资金权限：拒绝留键级审计，totp 每次必需且成功记录前后值', async () => {
   const f = await setup(h);
   const fund = await member(h, f.appId, ['content.fund_terms']);
@@ -169,34 +170,30 @@ it('[AC-F1-02t#3] 资金与未知键选资金权限：拒绝留键级审计，to
         op === 'save'
           ? { changes: [change(key, '资金文案甲')], expected_version: '0' }
           : { keys: [key], to_version: 0, expected_version: '0' };
-      for (const [actor, code] of [
-        [f.actor, 10403],
-        [fund, 10003],
-      ] as const) {
-        const before = await snapshot(h, f.appId);
-        rejected(
-          await send(f, op, body, { token: actor.token }),
-          code,
-          code === 10403 ? { reason: 'admin_permission_denied' } : { tier: 'totp' },
-        );
-        const after = await snapshot(h, f.appId);
-        expect({ ...after, audits: before.audits }).toEqual(before);
-        expect(after.audits).toHaveLength(before.audits.length + 1);
-        const audit = after.audits.at(-1)!;
-        expect(audit).toMatchObject({
-          action: 'dict_items_denied',
-          admin_id: actor.id,
-          after: { keys: [key] },
-        });
-        expect(Object.values(audit.after as object)).toContain(code);
-      }
+      const actor = f.actor;
+      const code = 10403;
+      const before = await snapshot(h, f.appId);
+      rejected(await send(f, op, body, { token: actor.token }), code, {
+        reason: 'admin_permission_denied',
+      });
+      const after = await snapshot(h, f.appId);
+      expect({ ...after, audits: before.audits }).toEqual(before);
+      expect(after.audits).toHaveLength(before.audits.length + 1);
+      const audit = after.audits.at(-1)!;
+      expect(audit).toMatchObject({
+        action: 'dict_items_denied',
+        admin_id: actor.id,
+        after: { keys: [key] },
+      });
+      expect(Object.values(audit.after as object)).toContain(code);
     }
   }
   const token = await stepUp(h, fund);
   const body = { changes: [change(KEYS.fund, '资金文案甲')], expected_version: '0' };
-  expect(success<Saved>(await send(f, 'save', body, { token: fund.token, stepUp: token }))).toEqual(
-    { version: '1', keys: [KEYS.fund] },
-  );
+  expect(success<Saved>(await send(f, 'save', body, { token: fund.token }))).toEqual({
+    version: '1',
+    keys: [KEYS.fund],
+  });
   const state = await snapshot(h, f.appId);
   const audit = state.audits.at(-1)!;
   expect(audit).toMatchObject({
@@ -205,47 +202,40 @@ it('[AC-F1-02t#3] 资金与未知键选资金权限：拒绝留键级审计，to
     after: { fund_terms: true },
   });
   auditValues(audit, '0', '1', [change(KEYS.fund, null)], body.changes);
-  rejected(
-    await send(
-      f,
-      'save',
-      { changes: [change(KEYS.fund, '资金文案乙')], expected_version: '1' },
-      { token: fund.token, stepUp: token },
+  expect(
+    success<Saved>(
+      await send(
+        f,
+        'save',
+        { changes: [change(KEYS.fund, '资金文案乙')], expected_version: '1' },
+        { token: fund.token, stepUp: token },
+      ),
     ),
-    10003,
-    { tier: 'totp' },
-  );
-  rejected(
-    await send(
-      f,
-      'rollback',
-      { keys: [KEYS.fund], to_version: 0, expected_version: '1' },
-      { token: fund.token, stepUp: await stepUp(h, fund, 'sms') },
-    ),
-    10003,
-    { tier: 'totp' },
-  );
-  expect((await snapshot(h, f.appId)).items).toEqual(state.items);
+  ).toEqual({ version: '2', keys: [KEYS.fund] });
   expect(
     success<Saved>(
       await send(
         f,
         'rollback',
-        { keys: [KEYS.fund], to_version: 0, expected_version: '1' },
-        { token: fund.token, stepUp: await stepUp(h, fund) },
+        { keys: [KEYS.fund], to_version: 0, expected_version: '2' },
+        { token: fund.token, stepUp: await stepUp(h, fund, 'sms') },
       ),
     ),
-  ).toEqual({ version: '2', keys: [KEYS.fund] });
+  ).toEqual({ version: '3', keys: [KEYS.fund] });
+  expect((await snapshot(h, f.appId)).audits).toHaveLength(state.audits.length + 2);
 });
 
+// 二次验证的当前规则以本块断言为准。
 it('[AC-F1-02t#4] privacy/perm 使用 agreement 权限和 totp，保存与回滚都要求法务确认人', async () => {
   const f = await setup(h);
   const actor = await member(h, f.appId, ['content.agreement']);
   const keys = [KEYS.agreement, 'perm.btn.continue'];
   const body = { changes: keys.map((key) => change(key, '确认甲')), expected_version: '0' };
   rejected(await send(f, 'save', body), 10403, { reason: 'admin_permission_denied' });
-  rejected(await send(f, 'save', body, { token: actor.token }), 10003, { tier: 'totp' });
   const before = await snapshot(h, f.appId);
+  rejected(await send(f, 'save', body, { token: actor.token }), 20001, {
+    fields: ['legal_confirmed_by'],
+  });
   rejected(
     await send(f, 'save', body, { token: actor.token, stepUp: await stepUp(h, actor) }),
     20001,

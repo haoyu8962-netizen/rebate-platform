@@ -64,7 +64,7 @@ it.each(['sms', 'totp'] as const)(
       expect(result).toMatchObject({ getResponse: expect.any(Function) });
       expect((result as { getResponse(): unknown }).getResponse()).toMatchObject({
         code: 10003,
-        data: { tier },
+        data: { tier: permission === 'fund.adjust' ? 'strict' : 'sudo' },
       });
       expect(business).not.toHaveBeenCalled();
     }
@@ -77,7 +77,7 @@ it.each(['sms', 'totp'] as const)(
     expect(replay).toMatchObject({ getResponse: expect.any(Function) });
     expect((replay as { getResponse(): unknown }).getResponse()).toMatchObject({
       code: 10003,
-      data: { tier },
+      data: { tier: permission === 'fund.adjust' ? 'strict' : 'sudo' },
     });
     expect(business).toHaveBeenCalledTimes(1);
   },
