@@ -425,6 +425,26 @@ export const CONTRACT_ROUTE_SCHEMAS = {
           "type": "string",
           "description": "Optional invite code; ignored for an existing account (BR-INV-06).",
           "maxLength": 32
+        },
+        "personalization": {
+          "type": "object",
+          "description": "Optional. The guest's local personalization switch and the time of its latest local\nswitch (client clock); omitted when the user never switched it on this device. Value\nand merge with the account side: BR-ID-13.\n",
+          "additionalProperties": false,
+          "required": [
+            "off",
+            "switched_at"
+          ],
+          "properties": {
+            "off": {
+              "type": "boolean",
+              "description": "Whether personalization is switched off locally."
+            },
+            "switched_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Time of the latest local switch (client clock)."
+            }
+          }
         }
       }
     }
@@ -778,6 +798,26 @@ export const CONTRACT_ROUTE_SCHEMAS = {
         "consent_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "personalization": {
+          "type": "object",
+          "description": "Optional. The guest's local personalization switch and the time of its latest local\nswitch (client clock); omitted when the user never switched it on this device. Value\nand merge with the account side: BR-ID-13.\n",
+          "additionalProperties": false,
+          "required": [
+            "off",
+            "switched_at"
+          ],
+          "properties": {
+            "off": {
+              "type": "boolean",
+              "description": "Whether personalization is switched off locally."
+            },
+            "switched_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Time of the latest local switch (client clock)."
+            }
+          }
         }
       }
     }
@@ -911,6 +951,26 @@ export const CONTRACT_ROUTE_SCHEMAS = {
         "consent_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "personalization": {
+          "type": "object",
+          "description": "Optional. The guest's local personalization switch and the time of its latest local\nswitch (client clock); omitted when the user never switched it on this device. Value\nand merge with the account side: BR-ID-13.\n",
+          "additionalProperties": false,
+          "required": [
+            "off",
+            "switched_at"
+          ],
+          "properties": {
+            "off": {
+              "type": "boolean",
+              "description": "Whether personalization is switched off locally."
+            },
+            "switched_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Time of the latest local switch (client clock)."
+            }
+          }
         }
       }
     }

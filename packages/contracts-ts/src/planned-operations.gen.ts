@@ -15,5 +15,6 @@ export const plannedOperations: ReadonlySet<string> = new Set([
   "adminUpdateSearchHotWords",
   "adminUpdateSearchKeywordRoutes",
   "bindOauthIdentity",
+  "getPrivacySettings",
   "loginByHuawei",
 ]);

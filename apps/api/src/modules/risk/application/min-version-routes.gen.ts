@@ -687,6 +687,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "getPrivacySettings",
+    "method": "GET",
+    "path": "/v1/me/privacy-settings",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "getNotificationSettings",
     "method": "GET",
     "path": "/v1/me/notification-settings",
