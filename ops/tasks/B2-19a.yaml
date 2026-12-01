@@ -97,4 +97,5 @@ tester: claude-independent
 accept:
   - 'pnpm verify'
   - 'test/spec/orders/jd-settle-pay-month/**'
-status: todo
+status: done
+pr: 1123
