@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { QueueLimits } from '../queue/worker-plan.ts';
 import { APP_ENVS, type AppEnv } from './app-env.ts';
 import { readAdminAuthConfig, type AdminAuthConfig } from './admin-auth.ts';
+import type { AgentModelConfig } from './agent-model.ts';
 import { readAgentReviewConfig, type AgentReviewConfig } from './agent-review.ts';
 import { readAgentUserHashConfig } from './agent-user-hash.ts';
 import { readConfigSignKeyConfig, type ConfigSignKeyConfig } from './config-sign-key.ts';
@@ -177,6 +178,7 @@ type EnvKey = keyof z.input<typeof envSchema>;
 const ENV_KEYS = Object.keys(envSchema.shape) as EnvKey[];
 
 export interface AppConfig {
+  readonly agentModel?: AgentModelConfig | null;
   /**
    * CONFIG_SIGN_KEY_FILE / CONFIG_SIGN_KEY_ID (./config-sign-key.ts, F1-02zzzb): the api entry's
    * configuration signing key (bridge_origins JWS), separate from JWT. Both or neither; present

@@ -33,6 +33,12 @@ function dropReason(
   return null;
 }
 
+export function routeEntryUsable(entry: RouteEntry, gates: RouteGates): boolean {
+  void entry;
+  void gates;
+  throw new Error('NotImplemented: routeEntryUsable');
+}
+
 export function resolveRoute(
   table: RouteTable,
   selection: RouteSelection,

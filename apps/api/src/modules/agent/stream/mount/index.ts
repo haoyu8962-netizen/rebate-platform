@@ -131,6 +131,7 @@ import {
 import type { AgentRunBodyDeps } from '../../orchestrator/core/ports.ts';
 import { createRunModelClock, type ResolvedRoute } from '../../model-gateway/routing/index.ts';
 import type { VendorGateway } from '../../model-gateway/vendors/index.ts';
+import type { AgentStreamModelOptions } from './model.ts';
 import { createAgentRedactor } from '../../preprocess/redact/index.ts';
 import { agentSessionDefaults, createPgAgentSessionStore } from '../../store/index.ts';
 import { createPgAgentTraceWriter } from '../../store/results/index.ts';
@@ -235,6 +236,7 @@ export function agentConsentReaderToken(): symbol {
 
 export interface AgentStreamRuntimeDeps {
   readonly assembly?: AgentStreamAssemblyFactory;
+  readonly model?: AgentStreamModelOptions;
   readonly db: Kysely<Database>;
   readonly clock: Clock;
   readonly logger: RootLogger;
@@ -287,6 +289,7 @@ export interface AgentStreamRuntime {
 }
 
 export interface AgentStreamModuleOptions {
+  readonly model?: AgentStreamModelOptions;
   /** B3-03j: the business assembly (app.module passes createProductionStreamAssembly); absent,
    * the minimal B3-03f mount. Called once per runtime with {db, clock, logger, scheduler,
    * contentReader} (B3-08k) and the value of agentStreamPortsToken() when one is provided. */
@@ -299,6 +302,12 @@ export interface AgentStreamModuleOptions {
 }
 
 const STREAM_RUNTIME = Symbol('AGENT_STREAM_RUNTIME');
+
+export {
+  createProductionModelRouting,
+  type AgentStreamModelOptions,
+  type ProductionModelRoutingDeps,
+} from './model.ts';
 
 export function agentStreamToken(): symbol {
   return STREAM_RUNTIME;

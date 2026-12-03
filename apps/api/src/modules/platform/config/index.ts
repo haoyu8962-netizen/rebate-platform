@@ -59,6 +59,7 @@ export type { ExportStoreConfig } from './export-store.ts';
 export { readPddConfig } from './pdd.ts';
 export type { PddClientConfig } from './pdd.ts';
 // Agent content safety review (B3-03m): Aliyun AccessKey pair and endpoint, staging / prod only.
+export { readAgentModelConfig, type AgentModelConfig } from './agent-model.ts';
 export { AGENT_REVIEW_ENDPOINT_ENV, readAgentReviewConfig } from './agent-review.ts';
 export type { AgentReviewConfig } from './agent-review.ts';
 // SMS provider (B1-12w): Aliyun AccessKey pair, signature name and template CODE, staging / prod only.
