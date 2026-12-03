@@ -210,3 +210,37 @@ it('[AC-B3-03t#9][BR-AI-14][BR-AI-21][BR-AI-16] 千问按 app 路由并逐次计
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('[AC-B3-03t#9][BR-AI-14][BR-AI-21] 生产路由经同一套闸门：未签字、档位不符、不存在的条目都被剔除', async () => {
+  const { deps, logs } = setup();
+  const table = {
+    entries: [entry('flash'), entry('plus'), entry('unsigned', { evaluation: null })],
+    crossVendor: [],
+  };
+  deps.selection
+    .mockResolvedValueOnce({ mode: 'models', primary: 'unsigned', backup: 'plus' })
+    .mockResolvedValueOnce({ mode: 'models', primary: 'plus', backup: null })
+    .mockResolvedValueOnce({ mode: 'models', primary: 'missing', backup: null });
+
+  const routing = createProductionModelRouting({ ...deps, table });
+  expect(routing).toBeDefined();
+  expect(logs.of('agent_model_path_on')).toEqual([
+    expect.objectContaining({ level: LEVEL.info, route_entries: 2 }),
+  ]);
+  expect(await routing!.route('synthetic-app')).toEqual({
+    mode: 'models',
+    attempts: [entry('plus')],
+    dropped: [{ id: 'unsigned', reason: 'not_evaluated' }],
+  });
+  expect(await routing!.route('synthetic-app')).toEqual({
+    mode: 'models',
+    attempts: [],
+    dropped: [{ id: 'plus', reason: 'tier_mismatch' }],
+  });
+  expect(await routing!.route('synthetic-app')).toEqual({
+    mode: 'models',
+    attempts: [],
+    dropped: [{ id: 'missing', reason: 'unknown_entry' }],
+  });
+  expect(deps.fetch).not.toHaveBeenCalled();
+});

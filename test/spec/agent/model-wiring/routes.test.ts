@@ -152,6 +152,12 @@ it('[AC-B3-03t#2][BR-AI-14] 同意范围逐条约束路由，同意也不能启�
   );
 });
 
+it('[AC-B3-03t#2][BR-AI-14] 同意清单里只能离线的厂商单独报问题', () => {
+  const problems = checkConsent({ crossVendor: [], entries: [entry('flash')] }, ['qwen', 'glm']);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain('glm');
+});
+
 it('[AC-B3-03t#3][BR-AI-14][BR-AI-21] 可用性按条目自身档位及同意、快照、签字和报告判断', () => {
   const qwen = { consentVendors: ['qwen'] };
   expect(routeEntryUsable(entry('flash'), qwen)).toBe(true);
