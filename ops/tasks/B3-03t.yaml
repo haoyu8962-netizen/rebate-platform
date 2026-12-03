@@ -1,0 +1,38 @@
+id: B3-03t
+repo: rebate-platform
+title: 'B3-03t（B3-03k 第一段）：接真模型的接线——路由文件与同意厂商清单、百炼凭据读取、私有提示词加载器、stream 生产装配；四把锁默认关，合并后生产仍走无模型'
+type: impl
+# 2026-12-03 入账（real-model-20261203 会话；负责人在该会话单独放行 Agent 线接真模型：先核实缺口再接线，做到开出 PR、CI 跑完为止，不合并、不加批准标签）。另开新号而不改 B3-03k：B3-03k 是 10-22 只登记不开工的占位单（paths 只有 stream/mount/**、test_paths 指向不存在的目录），在任务 PR 里改它 CI 仍按主干旧台账判路径；新号由任务 PR 自己加入（approvals 第 17 条）。B3-03k 留作后续段。缺口与依据：couli-runs/AGENT-lane/real-model-20261203/gap-report.md；契约细节：couli-runs/B3-03t/brief-extra.md。
+# 只做：① 路由文件 specs/agent-model-routes.yaml（cross_vendor 空、endpoints.qwen = 百炼北京区 OpenAI 兼容地址、entries 本单为空；条目 id / vendor / tier / model / evaluation，只经 PR 改，BR-AI-21）；② 同意厂商清单 specs/agent-consent-vendors.yaml（vendors = [qwen]，BR-AI-14 细则点名的文件）；③ 两份文件的运行时镜像（model-gateway/routing/table.ts 的 consentVendors() / vendorEndpoints() / modelRouteTable()；先例 preprocess/input/keywords.ts），规则测试逐项比对并做 BR-AI-14 细则的 CI 校验（条目厂商 ⊆ 同意清单 ⊆ 在线登记厂商、id 不重复、tier 合法、锁定快照、cross_vendor 空、接入点 https）；④ agent.model_route 读取：routeSelectionOf（null → 无模型，形状不对 → 无模型并告警、不记值）+ 已有 resolveRoute 与同意清单闸门；routeEntryUsable 按条目自身档位判可用。
+# ⑤ 提示词版本引用 prompts/refs.yaml（name@version + sha256 + 长度上限；正文在 rebate-private prompts/<name>/<version>.md，02 §9.2「Prompt 管理」）与镜像 agentMainPromptRef()；加载器 loadPromptFile 启动时读一次，核 sha256、UTF-8、非空、长度，任一不过即失败；⑥ platform/config/agent-model.ts 读 BAILIAN_API_KEY（只 staging / prod；登进 credential-env，local / test 设了拒绝启动）与 AGENT_PROMPT_DIR（绝对路径），AppConfig.agentModel，值不进日志、错误与问题列表。
+# ⑦ stream 生产装配 stream/mount/model.ts createProductionModelRouting：四把锁（没 Key 不建；路由文件无可用条目不建且不读提示词；提示词目录没设或加载失败不建并告警；agent.model_route 为空或不合法则该 run 无模型）任一成立都照旧走现在的无模型路径；都过时建百炼 HTTP 传输 + 计量网关 + 路由读取 + 提示词，交给已有预算路径（B3-09o）。模型文字照旧过出站过滤与内容审核，工具仍是那 8 个，出卡不预转链。AgentStreamModuleOptions / AgentStreamRuntimeDeps 加可选 model，app.module 只在 staging / prod 且有 config.agentModel 时传。⑧ infra/staging：stream 加可选只读目录 /etc/couli-agent-prompts → /run/couli-agent-prompts 与 AGENT_PROMPT_DIR；README 写启用步骤（不含真实值）。
+# 不做（范围外一律 out_of_scope）：真实路由条目（等 B3-11 评测与负责人签字，或负责人另批 staging 试用）；后台可改 agent.model_route；熔断与单次时限改 model.qwen 生产值、路由告警接线；逐字流式；显式缓存；内容拒绝错误码；上下文块；评测入口（B3-11）；提示词正文（私有库另提 PR）；出站过滤逻辑（guard/ 由另一会话重做）；GLM。不改金额口径、业务规则取值与任何冻结测试的期望值。
+# 验收：规则测试 test/spec/agent/model-wiring/**（Codex 先写、先红）。合并后生产不变：主干路由文件为空 → 不建模型路径（无模型帧与今天相同，零外发请求）。RV2（platform/config、app.module、specs/、prompts/、infra/ 未列入 risk-map），码评审 money + 独立 Claude。
+refs: [BR-AI-14, BR-AI-21, BR-AI-16]
+refs_hash:
+  BR-AI-14: baabccb5a4f1
+  BR-AI-21: c569f8bb74db
+  BR-AI-16: ccd19b96b346
+deps: [B3-03j, B3-03m, B3-03n, B3-03p, B3-03q, B3-03r, B3-05s, B3-09o, B3-09n]
+paths:
+  - 'specs/agent-consent-vendors.yaml'
+  - 'specs/agent-model-routes.yaml'
+  - 'prompts/**'
+  - 'apps/api/src/modules/agent/model-gateway/routing/**'
+  - 'apps/api/src/modules/agent/model-gateway/index.ts'
+  - 'apps/api/src/modules/agent/prompt/**'
+  - 'apps/api/src/modules/agent/stream/mount/**'
+  - 'apps/api/src/modules/agent/agent.module.ts'
+  - 'apps/api/src/modules/agent/index.ts'
+  - 'apps/api/src/modules/platform/config/{agent-model,credential-env,config,index}*.ts'
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/app.module.test.ts'
+  - 'apps/api/src/app.module.stream.test.ts'
+  - 'infra/staging/{compose.yaml,README.md}'
+test_paths:
+  - 'test/spec/agent/model-wiring/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/agent/model-wiring/**']
+status: todo
+pr: null
