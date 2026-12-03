@@ -33,10 +33,13 @@ function dropReason(
   return null;
 }
 
+/**
+ * B3-03t: the same drop checks as resolveRoute, with the entry's own tier (online vendor, in the
+ * consent list, pinned snapshot, signed with a non-blank report). Position in a selection plays no
+ * part; createProductionModelRouting counts the usable entries with it.
+ */
 export function routeEntryUsable(entry: RouteEntry, gates: RouteGates): boolean {
-  void entry;
-  void gates;
-  throw new Error('NotImplemented: routeEntryUsable');
+  return dropReason(entry, entry.tier, gates) === null;
 }
 
 export function resolveRoute(

@@ -188,6 +188,8 @@ services:
       # boot.mjs reads the access-token verification public key (es256.pub.pem, key-id) from
       # this mounted directory into the process environment; stream only verifies tokens.
       COULI_JWT_PUB_DIR: /run/couli-jwt-pub
+      # 不是密钥；B3-03t：Agent 私有提示词目录（容器内路径，与下面的只读挂载对应）。
+      AGENT_PROMPT_DIR: /run/couli-agent-prompts
     ports:
       - host_ip: 127.0.0.1
         target: '${STREAM_PORT:-3101}'
@@ -238,6 +240,14 @@ services:
       - type: bind
         source: /etc/couli-taobao
         target: /run/couli-taobao
+        read_only: true
+        bind:
+          create_host_path: true
+      # Agent 提示词正文（rebate-private prompts/<名字>/<版本>.md，B3-03t）；属主 uid 1000，目录 500、
+      # 文件 400；没有这个目录时 stream 照常启动、模型路径不建。
+      - type: bind
+        source: /etc/couli-agent-prompts
+        target: /run/couli-agent-prompts
         read_only: true
         bind:
           create_host_path: true
