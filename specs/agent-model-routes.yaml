@@ -1,0 +1,22 @@
+# 路由文件（BR-AI-21、BR-AI-14；02 §9.2「模型路由」；B3-03t 定位置）。
+# - 路由条目（厂商、档位、锁定日期快照、评测报告路径与签字）只在这里维护、只经 PR 修改；
+#   后台只在已通过评测的条目之间选（agent.model_route），单价在 agent.models（BR-AI-16）。
+# - 条目进来的前提：全量评测报告（≥300 条，BR-AI-21 门槛）且负责人在报告上签字；
+#   没签字（evaluation 为 null 或 signed 为 false）的条目在路由时被剔除（resolve.ts not_evaluated）。
+# - cross_vendor：跨厂商兜底槽位的条目 id，按 BR-AI-14 保持为空（同意文案与登记覆盖新厂商之前不得开）。
+# - endpoints：各在线厂商的 OpenAI 兼容接入点（https，不含凭据与查询串；不是密钥）。
+# 条目写法（示例，不是真实条目）：
+#   entries:
+#     - id: qwen-flash-2025-07-28
+#       vendor: qwen
+#       tier: flash            # flash = 主位，plus = 备位
+#       model: 'qwen-flash-2025-07-28'
+#       evaluation:
+#         report: 'rebate-private/evals/reports/<日期>-<快照>.md'
+#         signed: true
+# 运行时读镜像常量 MODEL_ROUTE_TABLE / VENDOR_ENDPOINTS
+# （apps/api/src/modules/agent/model-gateway/routing/table.ts），规则测试逐项比对。
+cross_vendor: []
+endpoints:
+  qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+entries: []

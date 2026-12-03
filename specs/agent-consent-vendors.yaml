@@ -1,0 +1,7 @@
+# 同意厂商清单（BR-AI-14 细则「多厂商接入」：线上处理用户输入的厂商须同时列在 AgentConsent
+# 当前版本、登记材料与本文件中）。B3-03t 起由规则测试 test/spec/agent/model-wiring/** 做 CI 校验：
+# 路由文件 specs/agent-model-routes.yaml 的每个条目厂商都在本清单里，本清单的厂商都是已登记的
+# 在线厂商（model-gateway/vendors/registry.ts）。运行时读镜像常量 CONSENT_VENDORS
+# （apps/api/src/modules/agent/model-gateway/routing/table.ts），不读本文件。
+# 改本文件 = 改对用户的数据流向承诺：先改 AgentConsent 文案（版本 +1）与登记，再经 PR 改这里（00 §8 第 ② 类）。
+vendors: [qwen]

@@ -1,0 +1,11 @@
+# 提示词版本引用（BR-AI-21；02 §9.2「Prompt 管理」）。公开仓库只放引用：名字、版本、正文的 sha256
+# （按文件原始字节算）与长度上限（解码后的 Unicode 码点数）。正文只在私有库 rebate-private 的
+# prompts/<名字>/<版本>.md；部署时放进 stream 的只读目录（AGENT_PROMPT_DIR，infra/staging/README.md）。
+# 加载器（apps/api/src/modules/agent/prompt/）启动时读一次 <AGENT_PROMPT_DIR>/<名字>/<版本>.md，
+# 哈希、编码、非空、长度任一对不上：这个进程不建模型路径、按无模型运行并告警。
+# 换版本 = 私有库新增 <版本>.md（旧版本保留以便回滚）+ 本文件改 version 与 sha256，经 PR；
+# 线上不得直接编辑。运行时读镜像常量 AGENT_MAIN_PROMPT_REF，规则测试逐项比对。
+agent-main:
+  version: 1
+  sha256: '40dda7539876de2477b5a5d37b904a048a29d065e4e42bc2aa410e960a2d3927'
+  max_chars: 20000
