@@ -25,7 +25,7 @@ it('[AC-B3-03t#5][BR-AI-21] a name that could leave the prompt directory is refu
 });
 
 it('[AC-B3-03t#6][BR-AI-21] reads <dir>/<name>/<version>.md and keeps inner BOM and whitespace', async () => {
-  const text = '首行\n﻿中间\t';
+  const text = '首行\n\uFEFF中间\t';
   const bytes = new TextEncoder().encode(text);
   const readFile = vi.fn<(path: string) => Uint8Array>(() => bytes);
   const result = loadPromptFile('/synthetic/prompts', refFor(bytes), readFile);

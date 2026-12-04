@@ -1,7 +1,10 @@
 // B3-09m · BR-AI-16 (全局日预算与成本记账, 负责人 2026-11-25 取「甲」): the stream runtime's budgeted
-// model path. Built by createAgentStreamRuntime only with a model gateway (today the test seam
-// AgentStreamSeams.modelRouting; the production route is still fixed to no_model, B3-03k wires
-// the real one); without it nothing here runs and no budget row is touched.
+// model path. Built by createAgentStreamRuntime only with a model gateway (the test seam
+// AgentStreamSeams.modelRouting, or B3-03t's production path ./model.ts once its four locks open);
+// without it nothing here runs and no budget row is touched. B3-03t: a run whose app routes no
+// model at admission (agent.model_route null / no_model / not valid) is not budgeted either — no
+// reservation, no booking, no finish by budget, and its prompt is null so the run body takes the
+// no-model path at once — the same as on a runtime without a model gateway.
 // - admit(): before the admission transaction (pg/admit.ts F0, nothing held) the run's plan is
 //   read: agent.daily_budget_fen / agent.budget.reserve_mfen_per_run across every app (content's
 //   configValuesByKey; the smallest budget, the largest reservation), the run's app's own
@@ -97,6 +100,11 @@ interface PlannedRun {
   readonly route: ResolvedRoute;
   readonly prices: ModelPrices;
   readonly modelTimeoutMs: number;
+  /**
+   * B3-03t: the run's app routes no model. The admission gets a blocked plan (nothing reserved,
+   * no stale-run alert check against it) but the run is not exhausted: no finish by budget.
+   */
+  readonly unbudgeted?: true;
 }
 
 interface BudgetedRun {
@@ -224,6 +232,27 @@ export function createBudgetedModelPath(deps: BudgetedModelPathDeps): BudgetedMo
       prices: parseModelPrices(undefined),
       modelTimeoutMs,
     });
+    let route: ResolvedRoute;
+    try {
+      route = structuredClone(await deps.route(appId));
+    } catch (error) {
+      // Not a budget verdict: the run's model call reports an unavailable route as before.
+      logger.warn({ run_id: runId, error_name: errorName(error) }, 'agent.budget_route_unread');
+      route = { mode: 'models', attempts: [], dropped: [] };
+    }
+    // B3-03t: the app routes no model, so the run is not budgeted (nothing reserved or booked, no
+    // finish by budget), whatever the budget keys say — as without a model gateway. The admission
+    // gets a blocked plan (no reservation; pg/admit.ts unchanged); admit() below does not count
+    // the run as exhausted.
+    if (route.mode === 'no_model') {
+      return {
+        plan: { blocked: true, budgetMfen: 0n, reserveMfen: 0n, priceVersion: null },
+        route,
+        prices: parseModelPrices(undefined),
+        modelTimeoutMs,
+        unbudgeted: true,
+      };
+    }
     let config: BudgetConfig;
     try {
       config = await budgetConfig(runId);
@@ -242,14 +271,6 @@ export function createBudgetedModelPath(deps: BudgetedModelPathDeps): BudgetedMo
         error_name: errorName(error),
       });
       return blocked();
-    }
-    let route: ResolvedRoute;
-    try {
-      route = structuredClone(await deps.route(appId));
-    } catch (error) {
-      // Not a budget verdict: the run's model call reports an unavailable route as before.
-      logger.warn({ run_id: runId, error_name: errorName(error) }, 'agent.budget_route_unread');
-      route = { mode: 'models', attempts: [], dropped: [] };
     }
     let fixed: ModelPrice | undefined;
     if (route.mode === 'models') {
@@ -328,10 +349,13 @@ export function createBudgetedModelPath(deps: BudgetedModelPathDeps): BudgetedMo
       planned.delete(runId);
       if (result.kind !== 'accepted') return result;
       const verdict = budgetVerdictOf(result);
-      // An accepted run without a verdict is never sent to a model (fail-close).
+      // An accepted run without a verdict is never sent to a model (fail-close). B3-03t: an
+      // unbudgeted run (its app routes no model) is not exhausted: it takes the no-model path
+      // through its null prompt, not the budget's.
+      const unbudgeted = one?.unbudgeted === true;
       runs.set(runId, {
         runId,
-        exhausted: verdict === undefined || one === undefined || verdict.exhausted,
+        exhausted: !unbudgeted && (verdict === undefined || one === undefined || verdict.exhausted),
         route: one?.route ?? NO_MODEL,
         spend: {
           reserveMfen: verdict?.reserved === true ? verdict.plan.reserveMfen : 0n,
@@ -368,6 +392,9 @@ export function createBudgetedModelPath(deps: BudgetedModelPathDeps): BudgetedMo
             }
           }
           if (run.exhausted) return { ...BUDGET_PROMPT };
+          // B3-03t: no model routed for this run's app: the no-model path at once (no tool list,
+          // no model call), as without a model gateway.
+          if (run.route.mode === 'no_model') return null;
           try {
             return await inner.current(appId);
           } catch (error) {

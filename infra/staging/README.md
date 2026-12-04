@@ -534,7 +534,7 @@ infra/staging/sync-aliyun-review.sh --apply <staging 节点> [--identity <私钥
 | `AGENT_PROMPT_DIR`（`compose.yaml` 已写死） | `/run/couli-agent-prompts`，不是密钥；对应节点目录 `/etc/couli-agent-prompts` 的只读挂载，只挂给 stream |
 
 - `APP_ENV` 为 local 或 test 时设了 `BAILIAN_API_KEY` 会拒绝启动（报错只写变量名）；本地 `.env` 不放它。
-- `AGENT_PROMPT_DIR` 设了但不是绝对路径时，读 `staging.env` 的入口启动时配置校验不过、拒绝启动（报错只写变量名）。
+- `AGENT_PROMPT_DIR` 设了但不是绝对路径时（空值 `AGENT_PROMPT_DIR=` 也算设了），读 `staging.env` 的入口启动时配置校验不过、拒绝启动（报错只写变量名）。
 - `staging.env` 由 api、stream、worker、admin 四个进程共读，与规划 02 §12.6「千问 Key 只给 stream / worker」不一致；这条例外**尚未登记**（先例见 `ops/approvals.yaml` 第 28 条②）。只有 stream 用这个值；生产走 KMS，不用这个文件。TODO(规划/11 §7.1): 登记 staging 千问 Key 共读例外与本机 Key 文件的读取授权 — blocked on 负责人确认。
 
 #### 启用步骤（顺序不能反）
