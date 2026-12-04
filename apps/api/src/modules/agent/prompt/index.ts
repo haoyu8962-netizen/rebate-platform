@@ -21,8 +21,8 @@ export interface PromptRef {
 /** prompts/refs.yaml 的 agent-main 镜像；sha256 随私有库正文定稿经 PR 一起改。 */
 const AGENT_MAIN_PROMPT_REF: PromptRef = Object.freeze({
   name: 'agent-main',
-  version: 1,
-  sha256: '9e6bd97d3d413244b19f3dc74d072c24a68a9f2aeb8dc6b181e96751cac3a945',
+  version: 2,
+  sha256: 'f9941034ccf3242aef20be3fee307fe8f4a1ba2cafb845fbc58b0fd9e392d050',
   maxChars: 20000,
 });
 
