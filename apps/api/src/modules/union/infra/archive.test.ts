@@ -23,7 +23,24 @@ import {
 } from './archive.ts';
 import type { UnionTransportRequest } from './replay.ts';
 
-function fakeDb(fail = false, id?: bigint) {
+/** 取号与插入可分别失败的假库；statements 按发出次序记。 */
+function reservingDb(options: { reserve?: unknown; insert?: 'fails' } = {}) {
+  const failing = options.reserve === undefined;
+  return fakeDb(false, undefined, (query) => {
+    if (/nextval/.test(query.sql)) {
+      if (failing) throw new RangeError('fake reservation refused');
+      return [{ id: options.reserve }];
+    }
+    if (options.insert === 'fails') throw new EvalError('fake insert refused');
+    return [{ id: 99n }];
+  });
+}
+
+function fakeDb(
+  fail = false,
+  id?: bigint,
+  answer?: (query: CompiledQuery) => unknown[] | Promise<unknown[]>,
+) {
   const statements: CompiledQuery[] = [];
   const db = new Kysely<DB>({
     dialect: {
@@ -36,6 +53,9 @@ function fakeDb(fail = false, id?: bigint) {
           async executeQuery<R>(query: CompiledQuery): Promise<QueryResult<R>> {
             statements.push(query);
             if (fail) throw new RangeError('fake insert refused');
+            if (answer !== undefined) {
+              return { rows: (await answer(query)) as R[], numAffectedRows: 1n };
+            }
             return { rows: (id === undefined ? [] : [{ id }]) as R[], numAffectedRows: 1n };
           },
           async *streamQuery() {
@@ -420,4 +440,321 @@ it('[AC-B1-04zzzzo-UNIT#2] archiveOmitParams 只影响存下的摘要：inner �
   expect(inner).toHaveBeenCalledWith(request);
   expect(statements).toHaveLength(1);
   expect(JSON.stringify(statements[0]!.parameters)).not.toContain('Unit03');
+});
+
+const reserving: UnionTransportRequest = { ...base, archiveReserveId: true };
+
+function reservingSetup(
+  database: ReturnType<typeof fakeDb>,
+  inner?: (
+    request: UnionTransportRequest,
+  ) => Promise<{ status: number; headers: Record<string, string>; body: string }>,
+) {
+  const logger = { warn: vi.fn(), error: vi.fn() };
+  const reply = { status: 200, headers: {}, body: 'raw' };
+  const send = createArchivingTransport(inner ?? (async () => reply), {
+    db: database.db,
+    clock: new FixedClock('2026-12-01T00:00:00.000Z'),
+    logger,
+  });
+  return { logger, reply, send, statements: database.statements };
+}
+
+// 错实现：插入仍用身份列默认值（另取第二个号，语句里没有 OVERRIDING）、成功也挂 receive_seq、两步包进事务（多出语句）。
+it('[AC-B2-19c-UNIT#1] 带取号标志：先取号，再以该号插入；成功只挂 raw_payload_id', async () => {
+  const { logger, reply, send, statements } = reservingSetup(reservingDb({ reserve: '99' }));
+  const result = await send(reserving);
+  expect(result).toBe(reply);
+  expect(statements).toHaveLength(2);
+  expect(statements[0]!.sql).toMatch(/nextval\('app\.union_raw_payloads_id_seq'\)/);
+  expect(statements[0]!.parameters).toEqual([]);
+  expect(statements[1]!.sql).toMatch(
+    /INSERT INTO app\.union_raw_payloads[\s\S]*OVERRIDING SYSTEM VALUE[\s\S]*RETURNING id/,
+  );
+  expect(statements[1]!.parameters.slice(0, 4)).toEqual(['99', 'unit-app', 'pdd', 'query']);
+  expect(statements[1]!.parameters).toHaveLength(10);
+  expect(gunzipSync(statements[1]!.parameters[4] as Buffer).toString()).toBe('raw');
+  expect(result.raw_payload_id).toBe('99');
+  expect(result).not.toHaveProperty('receive_seq');
+  expect(Object.keys(result)).toEqual(['status', 'headers', 'body']);
+  expect(logger.warn).not.toHaveBeenCalled();
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+// 错实现：插入失败丢号；失败后才取号；receive_seq 可枚举（响应的可枚举内容变了）；error 日志带号或多记一条。
+it('[AC-B2-19c-UNIT#2] 取号成、插入失败：挂不可枚举的 receive_seq，没有 raw_payload_id，error 恰一条且字段照旧', async () => {
+  const { logger, reply, send, statements } = reservingSetup(
+    reservingDb({ reserve: '9007199254740993', insert: 'fails' }),
+  );
+  const result = await send(reserving);
+  expect(result).toBe(reply);
+  expect(statements).toHaveLength(2);
+  expect(statements[0]!.sql).toContain('nextval');
+  expect(result).not.toHaveProperty('raw_payload_id');
+  expect(Object.getOwnPropertyDescriptor(result, 'receive_seq')).toEqual({
+    value: '9007199254740993',
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  expect(result).toEqual({ status: 200, headers: {}, body: 'raw' });
+  expect(logger.warn).not.toHaveBeenCalled();
+  expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+    {
+      event: 'union.raw_payload.archive_failed',
+      platform: 'pdd',
+      kind: 'query',
+      error_name: 'EvalError',
+    },
+    'union raw payload archive failed',
+  );
+});
+
+// 错实现：取号失败就不归档；把非十进制的号当号用（再以它插入或挂上响应）；取号失败记 error。
+it.each([
+  ['抛错', undefined],
+  ['不是十进制串', '-1'],
+  ['不是字符串', 99],
+] as const)(
+  '[AC-B2-19c-UNIT#3] 取号%s：照旧用身份列默认值插入，不挂 receive_seq，只记一条不带正文的 warn',
+  async (_label, reserve) => {
+    const { logger, send, statements } = reservingSetup(reservingDb({ reserve }));
+    const result = await send(reserving);
+    expect(statements).toHaveLength(2);
+    expect(statements[1]!.sql).toMatch(/^insert into "app"\."union_raw_payloads"/);
+    expect(statements[1]!.sql).not.toMatch(/overriding|"id",/i);
+    expect(result.raw_payload_id).toBe('99');
+    expect(result).not.toHaveProperty('receive_seq');
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        event: 'union.raw_payload.reserve_id_failed',
+        platform: 'pdd',
+        kind: 'query',
+        error_name: reserve === undefined ? 'RangeError' : 'TypeError',
+      },
+      expect.any(String),
+    );
+  },
+);
+
+// 错实现：取号失败与插入失败各记一条 error，或任一失败改变调用结果。
+it('[AC-B2-19c-UNIT#4] 取号与插入都失败：调用结果不变，两个号都没有，error 合计一条', async () => {
+  const { logger, reply, send, statements } = reservingSetup(reservingDb({ insert: 'fails' }));
+  const result = await send(reserving);
+  expect(result).toBe(reply);
+  expect(statements).toHaveLength(2);
+  expect(result).not.toHaveProperty('raw_payload_id');
+  expect(result).not.toHaveProperty('receive_seq');
+  expect(logger.error).toHaveBeenCalledTimes(1);
+  expect(logger.error.mock.calls[0]?.[0]).toMatchObject({
+    event: 'union.raw_payload.archive_failed',
+    error_name: 'EvalError',
+  });
+});
+
+// 错实现：发请求前取号（inner 抛错也取了号）；inner 抛错时不归档或换了错误。
+it('[AC-B2-19c-UNIT#5] inner 抛错不取号，照旧归档并原样抛出', async () => {
+  const failure = new UnionError('upstream_unavailable', 'unit failure', 'pdd');
+  const { logger, send, statements } = reservingSetup(reservingDb({ reserve: '99' }), async () => {
+    throw failure;
+  });
+  await expect(send(reserving)).rejects.toBe(failure);
+  expect(statements).toHaveLength(1);
+  expect(inserted(statements[0]!)).toMatchObject({ error_code: 'upstream_unavailable' });
+  expect(statements[0]!.sql).not.toMatch(/nextval|overriding/i);
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+// 错实现：不看标志一律取号（语句多一条）；标志为 false 也取号；标志进请求摘要。
+it('[AC-B2-19c-UNIT#6] 不带标志：恰一条插入，语句、参数与带默认身份列时相同，插入失败也不挂号', async () => {
+  const plain = reservingSetup(reservingDb({ reserve: '99' }));
+  await plain.send(base);
+  const off = reservingSetup(reservingDb({ reserve: '99' }));
+  await off.send({ ...base, archiveReserveId: false });
+  for (const { statements } of [plain, off]) {
+    expect(statements).toHaveLength(1);
+    expect(statements[0]!.sql).toMatch(/^insert into "app"\."union_raw_payloads"/);
+  }
+  expect(off.statements[0]!.sql).toBe(plain.statements[0]!.sql);
+  expect(off.statements[0]!.parameters).toEqual(plain.statements[0]!.parameters);
+  expect(requestSummary(reserving)).toEqual(requestSummary(base));
+
+  const failing = reservingSetup(reservingDb({ reserve: '99', insert: 'fails' }));
+  expect(await failing.send(base)).not.toHaveProperty('receive_seq');
+  expect(failing.statements).toHaveLength(1);
+  expect(failing.logger.error).toHaveBeenCalledTimes(1);
+});
+
+// 错实现：改写正文之后才取号，改写等得久的页会拿到比后到的页更大的号。
+it('[AC-B2-19c-UNIT#7] 取号在改写正文之前', async () => {
+  const { send, statements } = reservingSetup(reservingDb({ reserve: '99' }));
+  const seen: number[] = [];
+  await send({
+    ...reserving,
+    archiveBody: async (body) => {
+      seen.push(statements.length);
+      return body;
+    },
+  });
+  expect(seen).toEqual([1]);
+  expect(statements).toHaveLength(2);
+});
+
+/**
+ * 受控假库：取号语句按发出次序各等一道闸（draws），放行时才给号（号按执行次序递增，同 nextval）；
+ * 以取到的号插入时按号等闸（holdInsert 点名的才等），各自计数。
+ */
+function heldDb() {
+  const draws: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
+  const inserts: string[] = [];
+  const heldInserts = new Map<string, Promise<void>>();
+  let next = 100;
+  const database = fakeDb(false, undefined, async (query) => {
+    if (/nextval/.test(query.sql)) {
+      const gate = Promise.withResolvers<void>();
+      draws.push(gate);
+      await gate.promise;
+      return [{ id: String(next++) }];
+    }
+    const id = /OVERRIDING/.test(query.sql) ? String(query.parameters[0]) : 'identity';
+    inserts.push(id);
+    await heldInserts.get(id);
+    return [{ id: id === 'identity' ? 7n : BigInt(id) }];
+  });
+  return {
+    ...database,
+    draws,
+    inserts,
+    holdInsert(id: string) {
+      const gate = Promise.withResolvers<void>();
+      heldInserts.set(id, gate.promise);
+      return gate;
+    },
+  };
+}
+
+/** 让已能推进的调用都推进到等闸为止：假库与传输全在微任务里走，不用定时器。 */
+async function drainMicrotasks(): Promise<void> {
+  for (let turn = 0; turn < 200; turn += 1) await Promise.resolve();
+}
+
+// 错实现：不排队（B 的取号在 A 完成前就发出，两个号可以颠倒）。
+it('[AC-B2-19c-UNIT#11] 先到的取号被挡住时，后到的取号不发出；放行后先到的号较小', async () => {
+  const database = heldDb();
+  const { send, logger } = reservingSetup(database, async () => ({
+    status: 200,
+    headers: {},
+    body: 'raw',
+  }));
+  const first = send(reserving);
+  await drainMicrotasks();
+  const second = send(reserving);
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(1);
+  expect(database.inserts).toEqual([]);
+
+  database.draws[0]!.resolve();
+  const a = await first;
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(2);
+  database.draws[1]!.resolve();
+  const b = await second;
+  expect(a.raw_payload_id).toBe('100');
+  expect(b.raw_payload_id).toBe('101');
+  expect(logger.warn).not.toHaveBeenCalled();
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+// 错实现：前一个失败让队列断掉（后面的跟着拒绝、不再取号），或失败后后面的不再等；失败的不回退到默认值。
+it('[AC-B2-19c-UNIT#12] 前一个取号失败：自己回退到身份列默认值，后面的照常依次取号', async () => {
+  const database = heldDb();
+  const { send, logger } = reservingSetup(database, async () => ({
+    status: 200,
+    headers: {},
+    body: 'raw',
+  }));
+  const first = send(reserving);
+  const second = send(reserving);
+  const third = send(reserving);
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(1);
+
+  database.draws[0]!.reject(new RangeError('fake reservation refused'));
+  const a = await first;
+  await drainMicrotasks();
+  expect(a.raw_payload_id).toBe('7');
+  expect(a).not.toHaveProperty('receive_seq');
+  expect(database.draws).toHaveLength(2);
+  database.draws[1]!.resolve();
+  expect((await second).raw_payload_id).toBe('100');
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(3);
+  database.draws[2]!.resolve();
+  expect((await third).raw_payload_id).toBe('101');
+  expect(logger.warn).toHaveBeenCalledTimes(1);
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+// 错实现：队列挂在传输实例上（同句柄的另一个实例不等）；队列全进程一条（别的句柄也被挡住）。
+it('[AC-B2-19c-UNIT#13] 同一句柄的两个传输实例同队，别的句柄不受影响', async () => {
+  const database = heldDb();
+  const other = heldDb();
+  const inner = async () => ({ status: 200, headers: {}, body: 'raw' });
+  const first = reservingSetup(database, inner).send(reserving);
+  await drainMicrotasks();
+  const second = reservingSetup(database, inner).send(reserving);
+  const elsewhere = reservingSetup(other, inner).send(reserving);
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(1);
+  expect(other.draws).toHaveLength(1);
+
+  other.draws[0]!.resolve();
+  expect((await elsewhere).raw_payload_id).toBe('100');
+  database.draws[0]!.resolve();
+  expect((await first).raw_payload_id).toBe('100');
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(2);
+  database.draws[1]!.resolve();
+  expect((await second).raw_payload_id).toBe('101');
+});
+
+// 错实现：连改写、插入也排队（A 卡在改写或插入上，B 取不到号）；不带标志的请求也进队。
+it('[AC-B2-19c-UNIT#14] 只有取号排队：先到的卡在改写或插入上、不带标志的请求，都不互相挡', async () => {
+  const database = heldDb();
+  const { send } = reservingSetup(database, async () => ({
+    status: 200,
+    headers: {},
+    body: 'raw',
+  }));
+  const insertGate = database.holdInsert('100');
+  const rewriteGate = Promise.withResolvers<string>();
+  const inserting = send(reserving);
+  await drainMicrotasks();
+
+  // 不带标志的请求在取号被挡住时照样插入完成。
+  const plain = await send(base);
+  expect(plain.raw_payload_id).toBe('7');
+  expect(database.inserts).toEqual(['identity']);
+
+  database.draws[0]!.resolve();
+  await drainMicrotasks();
+  expect(database.inserts).toEqual(['identity', '100']);
+  const rewriting = send({ ...reserving, archiveBody: () => rewriteGate.promise });
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(2);
+  database.draws[1]!.resolve();
+  await drainMicrotasks();
+
+  const last = send(reserving);
+  await drainMicrotasks();
+  expect(database.draws).toHaveLength(3);
+  database.draws[2]!.resolve();
+  expect((await last).raw_payload_id).toBe('102');
+  expect(database.inserts).toEqual(['identity', '100', '102']);
+
+  rewriteGate.resolve('rewritten');
+  expect((await rewriting).raw_payload_id).toBe('101');
+  insertGate.resolve();
+  expect((await inserting).raw_payload_id).toBe('100');
 });

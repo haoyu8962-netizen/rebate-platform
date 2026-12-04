@@ -203,3 +203,101 @@ it('[AC-B2-19a-UNIT#21] 已结算开关：页里有 17 且 payMonth 已过的行
   expect(items.map((order) => order.settle_commission_fen)).toEqual([789n, 789n]);
   expect(read).toHaveBeenCalledExactlyOnceWith('app-synthetic');
 });
+
+/** 一好一坏两行的订单页；metadata 是归档传输挂在响应上的不可枚举属性。 */
+async function pageWith(metadata: Record<string, unknown>, gate = false) {
+  const requests: UnionTransportRequest[] = [];
+  const adapter = new JdUnionAdapter({
+    clock: new FixedClock('2026-10-30T15:55:42.000Z'),
+    credentials: async () => ({ appKey: 'k', appSecret: 's' }),
+    transport: async (request) => {
+      requests.push(request);
+      const response = {
+        status: 200,
+        headers: {},
+        body: JSON.stringify({
+          [JD_ORDER_KEYS.envelope]: {
+            code: '0',
+            [JD_ORDER_KEYS.resultKey]: JSON.stringify({
+              code: 200,
+              hasMore: false,
+              data: [orderRow(), orderRow({ id: '2026103012345678902', modifyTime: '' })],
+            }),
+          },
+        }),
+      };
+      for (const [name, value] of Object.entries(metadata)) {
+        Object.defineProperty(response, name, { value, enumerable: false });
+      }
+      return response;
+    },
+    endpoint: {
+      platform: 'jd',
+      mode: 'live',
+      baseUrl: 'https://jd-gateway.invalid/routerjson',
+      quotaKey: 'jd-example',
+    },
+  });
+  const page = await adapter.listOrders(
+    win,
+    {},
+    {
+      ...ctx,
+      rowErrors: 'collect',
+      ...(gate ? { gateUpstream: (send) => send(new AbortController().signal) } : {}),
+    },
+  );
+  expect(page.items).toHaveLength(1);
+  expect(page.rejected).toHaveLength(1);
+  return { dtos: [...page.items, ...page.rejected!], requests };
+}
+
+// 错实现：归档成功也给 receive_seq；没有号时给 null / undefined 键；不验十进制；坏行不带号。
+it('[AC-B2-19c-UNIT#8] 接收号只在没有归档行 id 且是十进制串时给出，好行与坏行一致', async () => {
+  for (const { dtos } of [
+    await pageWith({ receive_seq: '9007199254740993' }),
+    await pageWith({ receive_seq: '9007199254740993', raw_payload_id: 'not-decimal' }),
+  ]) {
+    for (const dto of dtos) {
+      expect(dto).toMatchObject({ raw_payload_id: null, receive_seq: '9007199254740993' });
+    }
+  }
+  for (const [metadata, rawPayloadId] of [
+    [{}, null],
+    [{ raw_payload_id: '41' }, '41'],
+    [{ raw_payload_id: '41', receive_seq: '42' }, '41'],
+    [{ receive_seq: 42 }, null],
+    [{ receive_seq: '-42' }, null],
+    [{ receive_seq: '' }, null],
+    [{ receive_seq: '42x' }, null],
+  ] as const) {
+    const { dtos } = await pageWith(metadata);
+    for (const dto of dtos) {
+      expect(dto.raw_payload_id).toBe(rawPayloadId);
+      expect(Object.hasOwn(dto, 'receive_seq')).toBe(false);
+    }
+  }
+});
+
+// 错实现：只有直连一路带标志；标志带到别的京东请求；标志进了表单。
+it('[AC-B2-19c-UNIT#9] 取号标志只在订单请求上（直连与 gateUpstream 两路），不上线路', async () => {
+  for (const gate of [false, true]) {
+    const { requests } = await pageWith({}, gate);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      archiveReserveId: true,
+      archive: { appId: 'app-synthetic', kind: 'order' },
+    });
+    expect(requests[0]!.body).not.toContain('archiveReserveId');
+    expect(JSON.stringify(requests[0]!.headers)).not.toContain('archiveReserveId');
+  }
+  const { adapter, transport } = setup(() => ({ code: 200 }));
+  await adapter
+    .request('jd.union.open.synthetic.get', {}, { ...JD_ORDER_KEYS })
+    .catch(() => undefined);
+  await adapter.searchItems({ keyword: '合成商品' }, ctx).catch(() => undefined);
+  expect(transport).toHaveBeenCalledTimes(2);
+  for (const [request] of transport.mock.calls) {
+    expect(request).not.toHaveProperty('archiveReserveId');
+  }
+});

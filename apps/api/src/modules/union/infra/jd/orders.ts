@@ -12,7 +12,7 @@ import {
   type UnionOrder,
   type UnionOrderNeutralFields,
 } from '../../domain/types.ts';
-import type { OrderRowIdentity } from '../order-row.ts';
+import { receiveSeqField, type OrderRowIdentity } from '../order-row.ts';
 import { JdRawNumber, type JdInner, type JdInnerCodeMap, type JdResponseKeys } from './response.ts';
 import { jdTimestamp } from './sign.ts';
 
@@ -56,10 +56,11 @@ export type JdProductKeyMode = 'sku' | 'item';
 
 /**
  * 一页订单报文的元数据；rawPayloadId 是该页归档行 id，like 是注入时钟的此刻：构造 Date 的模板（同 PddOrderPage），
- * 也是判 payMonth 已过的当日。settleByPayMonth：union.jd.settle_by_pay_month.enabled，只有 true 才判已结算。
+ * 也是判 payMonth 已过的当日。receiveSeq：没有归档行时这页的接收号（B2-19c）。settleByPayMonth：union.jd.settle_by_pay_month.enabled，只有 true 才判已结算。
  */
 export interface JdOrderPage {
   readonly rawPayloadId: string | null;
+  readonly receiveSeq?: string | null;
   readonly like: Date;
   readonly productKeyMode: JdProductKeyMode;
   readonly settleByPayMonth?: boolean;
@@ -295,6 +296,7 @@ export function mapJdOrder(
     // BR-FUND-02：判定已结算才写，取 actualFee（与 17 的预估同一取法，负数保留）；否则 null，actualFee 只作预估。
     settle_commission_fen: settledAt === null ? null : estimated,
     raw_payload_id: page.rawPayloadId,
+    ...receiveSeqField(page.rawPayloadId, page.receiveSeq),
     ...jdQuantityFields(input),
   });
 }

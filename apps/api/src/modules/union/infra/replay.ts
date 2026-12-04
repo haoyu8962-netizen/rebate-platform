@@ -72,6 +72,13 @@ export interface UnionTransportRequest {
    * it (see the note above createUnionFileReplay).
    */
   readonly archiveOmitParams?: readonly string[];
+  /**
+   * B2-19c: the archiving transport draws the archive row id as soon as the response arrives and
+   * inserts with it, so a response whose insert fails still carries its number (receive_seq below).
+   * Read only by the archiving transport, kept apart from `archive`, never put on the wire. Absent:
+   * the id comes from the identity column, exactly as before.
+   */
+  readonly archiveReserveId?: boolean;
 }
 
 export interface UnionTransportResponse {
@@ -83,6 +90,11 @@ export interface UnionTransportResponse {
    * 以不可枚举属性挂在 inner 返回的同一个响应对象上；插入失败、无归档上下文或未经归档时没有。
    */
   readonly raw_payload_id?: string;
+  /**
+   * B2-19c：请求带 archiveReserveId、号已取到而归档插入失败时的接收号（与归档行 id 同一序列的十进制
+   * 字符串），以不可枚举属性挂在同一个响应对象上；插入成功时没有（接收号就是 raw_payload_id）。
+   */
+  readonly receive_seq?: string;
 }
 
 export type UnionTransport = (request: UnionTransportRequest) => Promise<UnionTransportResponse>;

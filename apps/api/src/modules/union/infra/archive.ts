@@ -10,9 +10,13 @@
 // - B1-04zzu：archiveBody 可以返回 Promise；它以 ArchiveBodyLookupError 失败（改写要用的查询失败）时照样插入，
 //   payload 存收到的原文、error_code 记 archive_body_lookup_failed（非 2xx 仍记 http_<status>），日志只带错误名。
 // - B1-04zzzzo：请求带 archiveOmitParams 时，点名的参数不进请求摘要（线路与签名不受影响）；缺省时摘要不变。
+// - B2-19c：请求带 archiveReserveId 时，inner 成功返回后、改写正文之前先取归档行 id（序列 nextval），再以该号
+//   插入；插入失败时把号以不可枚举的 receive_seq 挂在响应对象上。取号失败只记一条 warn，照旧用身份列默认值
+//   插入。取号与插入各自自动提交（同一事务里取号出错会连带插入失败）。inner 抛错不取号。同一进程、同一 db
+//   句柄上的取号按响应到达次序逐个发出（前一个有了结果才发下一个）；改写与插入不排队。跨进程不保证次序。
 // 演示适配器不经传输，因此从不归档。
 import type { DB } from '@couli/db';
-import type { Kysely } from 'kysely';
+import { sql, type Insertable, type Kysely } from 'kysely';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { Clock, RootLogger } from '../../platform/index.ts';
@@ -206,24 +210,76 @@ type Outcome =
   | { readonly ok: true; readonly response: UnionTransportResponse }
   | { readonly ok: false; readonly error: unknown };
 
+const DECIMAL = /^[0-9]+$/;
+
 function errorName(error: unknown): string {
   if (error instanceof Error && error.name.trim() !== '') return error.name;
   return typeof error;
 }
 
+/** 一次归档的结果：插入成功有 rawPayloadId；插入失败而号已取到有 receiveSeq；否则两者都没有。 */
+interface Archived {
+  readonly rawPayloadId?: string;
+  readonly receiveSeq?: string;
+}
+
 /**
- * B1-08e：把归档行 id 以不可枚举属性挂在 inner 返回的同一个响应对象上（调用方拿到的引用与可枚举
- * 内容都不变）。对象不可扩展或已有该属性时不挂（不覆盖 inner 自带的值）。
+ * B1-08e：把归档行 id（B2-19c：或接收号）以不可枚举属性挂在 inner 返回的同一个响应对象上（调用方拿到的
+ * 引用与可枚举内容都不变）。对象不可扩展或已有该属性时不挂（不覆盖 inner 自带的值）。
  */
-function attachRawPayloadId(response: UnionTransportResponse, rawPayloadId: string): void {
+function attach(
+  response: UnionTransportResponse,
+  name: 'raw_payload_id' | 'receive_seq',
+  value: string,
+): void {
   if (typeof response !== 'object' || response === null || !Object.isExtensible(response)) return;
-  if (Object.hasOwn(response, 'raw_payload_id')) return;
-  Object.defineProperty(response, 'raw_payload_id', {
-    value: rawPayloadId,
+  if (Object.hasOwn(response, name)) return;
+  Object.defineProperty(response, name, {
+    value,
     enumerable: false,
     writable: false,
     configurable: false,
   });
+}
+
+type ArchiveValues = Omit<Insertable<DB['union_raw_payloads']>, 'id' | 'created_at'>;
+
+/** B2-19c: per database handle, settles when the last queued id draw has settled; never rejects. */
+const lastDraws = new WeakMap<Kysely<DB>, Promise<void>>();
+
+/**
+ * B2-19c: runs `draw` once every draw queued earlier on the same handle has settled (fulfilled or
+ * rejected), so pooled connections cannot reorder them. The place in the queue is taken
+ * synchronously. Only the tail is kept, and it holds neither a result nor an error.
+ */
+function inArrivalOrder<T>(db: Kysely<DB>, draw: () => Promise<T>): Promise<T> {
+  const drawn = (lastDraws.get(db) ?? Promise.resolve()).then(draw);
+  lastDraws.set(
+    db,
+    drawn.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return drawn;
+}
+
+/** B2-19c: the same single-row insert under a drawn id (the identity column is GENERATED ALWAYS). */
+async function insertReserved(
+  db: Kysely<DB>,
+  id: string,
+  row: ArchiveValues,
+): Promise<{ readonly id: bigint } | undefined> {
+  const { rows } = await sql<{ id: bigint }>`
+    INSERT INTO app.union_raw_payloads
+      (id, app_id, platform, kind, payload, fetched_at, content_hash, request_summary, latency_ms,
+        error_code)
+    OVERRIDING SYSTEM VALUE
+    VALUES (${id}, ${row.app_id}, ${row.platform}, ${row.kind}, ${row.payload}, ${row.fetched_at},
+      ${row.content_hash}, ${row.request_summary}, ${row.latency_ms}, ${row.error_code})
+    RETURNING id
+  `.execute(db);
+  return rows[0];
 }
 
 export function createArchivingTransport(
@@ -278,13 +334,50 @@ export function createArchivingTransport(
     return { body: '', failed: ARCHIVE_BODY_FAILED };
   };
 
+  /**
+   * B2-19c: the next archive row id, or undefined (one warn log) when it cannot be drawn. Nothing
+   * may be awaited before inArrivalOrder: its call fixes this response's place in the order.
+   */
+  const reserveId = async (
+    request: UnionTransportRequest,
+    context: ArchiveContext,
+  ): Promise<string | undefined> => {
+    try {
+      const { rows } = await inArrivalOrder(db, () =>
+        sql<{ id: string }>`
+          SELECT nextval('app.union_raw_payloads_id_seq')::text AS id
+        `.execute(db),
+      );
+      const id = rows[0]?.id;
+      if (typeof id === 'string' && DECIMAL.test(id)) return id;
+      throw new TypeError('sequence gave no decimal id');
+    } catch (error) {
+      logger.warn(
+        {
+          event: 'union.raw_payload.reserve_id_failed',
+          platform: request.platform,
+          kind: context.kind,
+          error_name: errorName(error),
+        },
+        'union raw payload id reservation failed; using the identity default',
+      );
+      return undefined;
+    }
+  };
+
   const archive = async (
     request: UnionTransportRequest,
     context: ArchiveContext,
     started: Date,
     ended: Date,
     outcome: Outcome,
-  ): Promise<string | undefined> => {
+  ): Promise<Archived> => {
+    // Drawn first: a rewrite may wait, and the number has to follow the order of arrival.
+    const reserved =
+      outcome.ok && request.archiveReserveId === true
+        ? await reserveId(request, context)
+        : undefined;
+    const unarchived: Archived = reserved === undefined ? {} : { receiveSeq: reserved };
     try {
       const stored = outcome.ok ? await storedBody(request, context, outcome.response) : null;
       const payload = gzipSync(stored === null ? '' : stored.body);
@@ -293,23 +386,27 @@ export function createArchivingTransport(
         : outcome.error instanceof UnionError
           ? outcome.error.code
           : null;
-      const row = await db
-        .withSchema('app')
-        .insertInto('union_raw_payloads')
-        .values({
-          app_id: context.appId,
-          platform: request.platform,
-          kind: context.kind,
-          payload,
-          fetched_at: ended,
-          content_hash: createHash('sha256').update(payload).digest('hex'),
-          request_summary: JSON.stringify(requestSummary(request)),
-          latency_ms: Math.max(0, Math.round(ended.getTime() - started.getTime())),
-          error_code: errorCode,
-        })
-        .returning('id')
-        .executeTakeFirst();
-      return row === undefined ? undefined : String(row.id);
+      const values = {
+        app_id: context.appId,
+        platform: request.platform,
+        kind: context.kind,
+        payload,
+        fetched_at: ended,
+        content_hash: createHash('sha256').update(payload).digest('hex'),
+        request_summary: JSON.stringify(requestSummary(request)),
+        latency_ms: Math.max(0, Math.round(ended.getTime() - started.getTime())),
+        error_code: errorCode,
+      };
+      const row =
+        reserved === undefined
+          ? await db
+              .withSchema('app')
+              .insertInto('union_raw_payloads')
+              .values(values)
+              .returning('id')
+              .executeTakeFirst()
+          : await insertReserved(db, reserved, values);
+      return row === undefined ? unarchived : { rawPayloadId: String(row.id) };
     } catch (error) {
       logger.error(
         {
@@ -320,7 +417,7 @@ export function createArchivingTransport(
         },
         'union raw payload archive failed',
       );
-      return undefined;
+      return unarchived;
     }
   };
 
@@ -340,9 +437,11 @@ export function createArchivingTransport(
     } catch (error) {
       outcome = { ok: false, error };
     }
-    const rawPayloadId = await archive(request, context, started, clock.now(), outcome);
+    const archived = await archive(request, context, started, clock.now(), outcome);
     if (!outcome.ok) throw outcome.error;
-    if (rawPayloadId !== undefined) attachRawPayloadId(outcome.response, rawPayloadId);
+    const { rawPayloadId, receiveSeq } = archived;
+    if (rawPayloadId !== undefined) attach(outcome.response, 'raw_payload_id', rawPayloadId);
+    if (receiveSeq !== undefined) attach(outcome.response, 'receive_seq', receiveSeq);
     return outcome.response;
   };
 }
