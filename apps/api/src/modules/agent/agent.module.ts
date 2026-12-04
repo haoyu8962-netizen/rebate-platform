@@ -54,7 +54,8 @@
 //   provider injects agentCallerReaderToken() (./stream/mount/caller.ts) instead of
 //   options.callerReader, and the stream runtime's provider injects agentContentReaderToken() and
 //   agentConsentReaderToken() instead of options.consentReader (review r1); forStream's options
-//   keep assembly and safety only.
+//   keep assembly and safety only (B3-03t adds the optional model path settings `model`, passed on
+//   to createAgentStreamRuntime unchanged).
 // B3-08m (contract: ./rag/chunks/worker.ts): forWorker() also provides and exports
 //   agentRuleSyncToken(), the worker's rule chunk sync runtime, over the published-articles reader
 //   app.module provides as agentRuleArticlesToken() (optional: an isolated worker context without

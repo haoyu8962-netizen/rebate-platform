@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { QueueLimits } from '../queue/worker-plan.ts';
 import { APP_ENVS, type AppEnv } from './app-env.ts';
 import { readAdminAuthConfig, type AdminAuthConfig } from './admin-auth.ts';
+import { readAgentModelConfig, type AgentModelConfig } from './agent-model.ts';
 import { readAgentReviewConfig, type AgentReviewConfig } from './agent-review.ts';
 import { readAgentUserHashConfig } from './agent-user-hash.ts';
 import { readConfigSignKeyConfig, type ConfigSignKeyConfig } from './config-sign-key.ts';
@@ -177,6 +178,12 @@ type EnvKey = keyof z.input<typeof envSchema>;
 const ENV_KEYS = Object.keys(envSchema.shape) as EnvKey[];
 
 export interface AppConfig {
+  /**
+   * BAILIAN_API_KEY / AGENT_PROMPT_DIR (./agent-model.ts, B3-03t): staging / prod only, the stream
+   * entry's model path (the Bailian key and the private prompt directory). Absent (left out of
+   * loadConfig's result) or null: the stream keeps the no-model path.
+   */
+  readonly agentModel?: AgentModelConfig | null;
   /**
    * CONFIG_SIGN_KEY_FILE / CONFIG_SIGN_KEY_ID (./config-sign-key.ts, F1-02zzzb): the api entry's
    * configuration signing key (bridge_origins JWS), separate from JWT. Both or neither; present
@@ -531,6 +538,7 @@ export function loadConfig(
     problems.push(...readTaobaoUserOAuthConfig(env).problems);
     if (appEnv.success)
       problems.push(...readUnionEndpointOverrideConfig(appEnv.data, env).problems);
+    if (appEnv.success) problems.push(...readAgentModelConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readAgentUserHashConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readStagingTestPhoneConfig(appEnv.data, env).problems);
     if (appEnv.success) {
@@ -606,6 +614,8 @@ export function loadConfig(
   violations.push(...overrideProblems);
   const { agentReview, problems: agentReviewProblems } = readAgentReviewConfig(values.APP_ENV, env);
   violations.push(...agentReviewProblems);
+  const { agentModel, problems: agentModelProblems } = readAgentModelConfig(values.APP_ENV, env);
+  violations.push(...agentModelProblems);
   const { agentUserHashKey, problems: agentUserHashProblems } = readAgentUserHashConfig(
     values.APP_ENV,
     env,
@@ -673,6 +683,8 @@ export function loadConfig(
     taobaoSearchSource,
     // Only present when configured, so the documented shape of an unconfigured result is unchanged.
     ...(agentReview === null ? {} : { agentReview }),
+    // Only present when configured (B3-03t), so the documented shape of an unconfigured result is unchanged.
+    ...(agentModel === null ? {} : { agentModel }),
     // Only present when configured, so the documented shape of an unconfigured result is unchanged.
     ...(sms === undefined ? {} : { sms }),
     agentUserHashKey,

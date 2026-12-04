@@ -64,6 +64,13 @@
 //   transaction (cost_mfen / price_version). Its alerts go to the runtime's logger (pino events
 //   agent.budget_80 / agent.budget_100 / agent.budget_price_missing) and the process counter.
 //   Without it (production today) nothing above changes and no budget row is touched.
+//   B3-03t (BR-AI-14, BR-AI-21): deps.model (AgentStreamModuleOptions.model, passed on by
+//   agentStreamProvider; app.module gives it on staging / prod with a Bailian key only) builds
+//   that same modelRouting in production through createProductionModelRouting (./model.ts) when no
+//   seam gives one: its route reads the run's app's agent.model_route through the agent.* config
+//   reader. With the repository route file holding no usable entry, no prompt directory or a
+//   prompt that does not load, it returns undefined (one log line) and nothing above changes.
+//   Without deps.model the runtime is exactly as before.
 //   B3-08q (BR-AI-19; rule tests test/spec/agent/trace-persist/**): the core's tool calls
 //   (AgentRunBodyDeps.trace, the RunTraceSink) are written to app.agent_tool_calls by
 //   agent/store/results createPgAgentTraceWriter (obtained at build), after the run's body settled
@@ -131,6 +138,11 @@ import {
 import type { AgentRunBodyDeps } from '../../orchestrator/core/ports.ts';
 import { createRunModelClock, type ResolvedRoute } from '../../model-gateway/routing/index.ts';
 import type { VendorGateway } from '../../model-gateway/vendors/index.ts';
+import {
+  createProductionModelRouting,
+  labelsRoute,
+  type AgentStreamModelOptions,
+} from './model.ts';
 import { createAgentRedactor } from '../../preprocess/redact/index.ts';
 import { agentSessionDefaults, createPgAgentSessionStore } from '../../store/index.ts';
 import { createPgAgentTraceWriter } from '../../store/results/index.ts';
@@ -235,6 +247,7 @@ export function agentConsentReaderToken(): symbol {
 
 export interface AgentStreamRuntimeDeps {
   readonly assembly?: AgentStreamAssemblyFactory;
+  readonly model?: AgentStreamModelOptions;
   readonly db: Kysely<Database>;
   readonly clock: Clock;
   readonly logger: RootLogger;
@@ -287,6 +300,7 @@ export interface AgentStreamRuntime {
 }
 
 export interface AgentStreamModuleOptions {
+  readonly model?: AgentStreamModelOptions;
   /** B3-03j: the business assembly (app.module passes createProductionStreamAssembly); absent,
    * the minimal B3-03f mount. Called once per runtime with {db, clock, logger, scheduler,
    * contentReader} (B3-08k) and the value of agentStreamPortsToken() when one is provided. */
@@ -300,12 +314,20 @@ export interface AgentStreamModuleOptions {
 
 const STREAM_RUNTIME = Symbol('AGENT_STREAM_RUNTIME');
 
+export {
+  createProductionModelRouting,
+  type AgentStreamModelOptions,
+  labelsRoute,
+  type ProductionModelRouting,
+  type ProductionModelRoutingDeps,
+} from './model.ts';
+
 export function agentStreamToken(): symbol {
   return STREAM_RUNTIME;
 }
 
 export function agentStreamProvider(
-  options: Pick<AgentStreamModuleOptions, 'assembly' | 'safety'>,
+  options: Pick<AgentStreamModuleOptions, 'assembly' | 'safety' | 'model'>,
 ): FactoryProvider {
   return {
     provide: agentStreamToken(),
@@ -352,6 +374,7 @@ export function agentStreamProvider(
             };
       const factory = options.assembly;
       const safety = options.safety;
+      const model = options.model;
       const assembly: AgentStreamAssemblyFactory | undefined =
         factory === undefined
           ? undefined
@@ -369,6 +392,7 @@ export function agentStreamProvider(
         consentReader,
         ...(assembly === undefined ? {} : { assembly }),
         ...(signals === undefined ? {} : { signals }),
+        ...(model === undefined ? {} : { model }),
       });
     },
   };
@@ -424,8 +448,22 @@ export function createAgentStreamRuntime(
     texts,
     ...(deps.signals === undefined ? {} : { signals: deps.signals }),
   });
-  // B3-09m · BR-AI-16: the budgeted model path, only with a model gateway (the test seam today).
-  const modelRouting = seams?.modelRouting;
+  // B3-09m · BR-AI-16: the budgeted model path, only with a model gateway.
+  // B3-03t: a test seam's gateway wins; otherwise, with deps.model (app.module: staging / prod with a
+  // Bailian key), the production path (./model.ts), whose route reads this run's app's
+  // agent.model_route through the agent.* reader (1 s cache; no row → null → no model). Without
+  // deps.model nothing is built and nothing is logged here.
+  const modelRouting: AgentStreamSeams['modelRouting'] =
+    seams?.modelRouting ??
+    (deps.model === undefined
+      ? undefined
+      : createProductionModelRouting({
+          options: deps.model,
+          selection: async (appId) =>
+            (await switches.configValue(appId, 'agent.model_route'))?.value ?? null,
+          clock,
+          logger,
+        }));
   const budgeted =
     modelRouting === undefined
       ? undefined
@@ -506,7 +544,10 @@ export function createAgentStreamRuntime(
     attempts: [],
     dropped: [],
   });
-  const route = modelRouting?.route ?? noModelRoute;
+  // B3-03t: the run labels read the route before admission; a failed read of agent.model_route
+  // there labels the run as no-model instead of refusing the message (50001). The model port reads
+  // the route again with the budget plan (./budget.ts, agent.budget_route_unread).
+  const route = modelRouting === undefined ? noModelRoute : labelsRoute(modelRouting.route, logger);
   // B3-09m: on the budgeted path the budget verdict comes before the prompt (./budget.ts).
   const prompt: AgentRunBodyDeps['prompt'] =
     modelRouting === undefined || budgeted === undefined

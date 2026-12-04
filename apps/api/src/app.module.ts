@@ -41,6 +41,7 @@ import {
   type AgentConsentReaderFactory,
   type AgentPrivacyCheck,
   type AgentContentReader,
+  type AgentStreamModelOptions,
   type AgentStreamProvidedPorts,
   type RuleSyncArticles,
   type StreamReviewOptions,
@@ -3535,6 +3536,19 @@ function agentStreamSafety(config: AppConfig): StreamReviewOptions {
   return { appEnv: config.appEnv, credentials: review.credentials, endpoint: review.endpoint };
 }
 
+/**
+ * B3-03t (BR-AI-14, BR-AI-21): the stream entry's model path settings, read by loadConfig
+ * (platform/config/agent-model.ts). Only staging / prod with a Bailian key pass `model`; local /
+ * test, or no key, pass nothing (the stream options stay exactly as before and the runtime keeps
+ * the no-model path). The runtime still builds the path only with a usable route entry and a
+ * prompt file matching prompts/refs.yaml (agent/stream/mount/model.ts). Values are never logged.
+ */
+function agentStreamModel(config: AppConfig): { readonly model?: AgentStreamModelOptions } {
+  const agentModel = config.agentModel ?? null;
+  if (agentModel === null || (config.appEnv !== 'staging' && config.appEnv !== 'prod')) return {};
+  return { model: { apiKey: agentModel.bailianApiKey, promptDir: agentModel.promptDir } };
+}
+
 type AgentDailyCounter = NonNullable<AgentStreamProvidedPorts['dailyCounter']>;
 
 /** Redis namespace of the Agent's per-day counters (explain_order by number, BR-AI-07 判定 4). */
@@ -5802,8 +5816,10 @@ export class AppModule {
           : []),
         // B3-03j: the Agent's business ports (union / catalog / linking / parsing) and its
         // production assembly; B3-03m: input check and sentence review over the Aliyun content
-        // safety review (fail-closed without its configuration); model routing stays minimal
-        // (B3-03k). B3-08k: the content, caller and consent readers agent reads through.
+        // safety review (fail-closed without its configuration); B3-03t: on staging / prod with a
+        // Bailian key the model options go along (agentStreamModel) and the runtime's four locks
+        // decide whether the model path is built (agent/stream/mount/model.ts). B3-08k: the
+        // content, caller and consent readers agent reads through.
         ...(options.entry === 'stream' && union !== undefined
           ? [
               agentStreamPorts(union, unionQuotaSource),
@@ -5813,6 +5829,7 @@ export class AppModule {
               AgentModule.forStream({
                 assembly: createProductionStreamAssembly,
                 safety: agentStreamSafety(options.config),
+                ...agentStreamModel(options.config),
               }),
             ]
           : []),

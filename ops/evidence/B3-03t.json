@@ -1,0 +1,151 @@
+{
+  "task": "B3-03t",
+  "spec_ref": "ebe85a6aa77801743c6cf5352f41d1c9362d0f99",
+  "spec_commit": "517c6452a5302a674ee9a4056b99c2d638903eab",
+  "red_tests": [
+    "test/spec/agent/model-wiring/app-module.test.ts > [AC-B3-03t#11][BR-AI-14] 只有 staging 或 prod 的 stream 且有模型设置时才传递 model",
+    "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14] local 与 test 不读取模型环境变量值",
+    "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14][BR-AI-21] staging 与 prod 只接受绝对路径并保留假 Key 原值",
+    "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14] 百炼变量进入已声明凭据名单，local 与 test 启动错误只暴露变量名",
+    "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14][BR-AI-21] staging 启动配置传递模型设置，违规路径进入启动问题且不携带变量值",
+    "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#8][BR-AI-14][BR-AI-21] 无可用条目先关闭模型路径，连提示词也不读",
+    "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#8][BR-AI-21] 提示词目录未设时告警并关闭模型路径",
+    "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#8][BR-AI-21] 提示词加载失败时按原因关停并保护日志",
+    "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#9][BR-AI-14][BR-AI-21][BR-AI-16] 千问按 app 路由并逐次计量",
+    "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#9][BR-AI-14][BR-AI-21] 生产路由经同一套闸门：未签字、档位不符、不存在的条目都被剔除",
+    "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#5][BR-AI-21] 公开提示词只记录合法的版本、哈希和长度上限，运行时引用与文件一致",
+    "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#5][BR-AI-21] 提示词引用拒绝非法名称、版本、摘要、长度和字段",
+    "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#6][BR-AI-21] 相对目录优先拒绝，绝对路径读取出错只报不可读",
+    "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#6][BR-AI-21] 按原始字节校验哈希，再依次校验编码、空白和码点数",
+    "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#6][BR-AI-21] 正好达到码点上限仍可用，只去掉 BOM，多个 app 共享同次加载",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#1][BR-AI-14][BR-AI-21] 仓库路由通过同意检查并与运行时镜像逐项一致",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#1][BR-AI-21] 已签、待签与未评测的锁定快照均可写入路由文件",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#1][BR-AI-14][BR-AI-21] 路由拒绝坏形状且问题只定位键或条目",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 仓库同意清单与运行时镜像一致",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 同意清单只接收非空且去重的已登记厂商数组",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 同意范围逐条约束路由，同意也不能启用仅限离线的厂商",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 同意清单里只能离线的厂商单独报问题",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#3][BR-AI-14][BR-AI-21] 可用性按条目自身档位及同意、快照、签字和报告判断",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#4][BR-AI-14] 无配置按无模型处理，有效选择返回独立对象",
+    "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#4][BR-AI-14] 无效选择全部关回无模型",
+    "test/spec/agent/model-wiring/runtime-selection.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-21] 运行时按本 run 所属 app 的 agent.model_route 决定是否调模型",
+    "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-21] 空路由保持无模型帧且零次 fetch",
+    "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-16] 模型在预算内调工具出卡并下发说明",
+    "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-16] 模型调用 rejected 后走无模型降级，仍返回商品卡且没有 error 帧",
+    "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-16] 模型调用 timeout 后走无模型降级，仍返回商品卡且没有 error 帧"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "517c6452a5302a674ee9a4056b99c2d638903eab",
+      "tree": "59ea3b02bc720c2643ed6e5bc04cf31c1a7159b6",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-04T04:27:02Z",
+      "finished_at": "2026-12-04T04:28:40Z",
+      "red_tests": [
+        "test/spec/agent/model-wiring/app-module.test.ts > [AC-B3-03t#11][BR-AI-14] 只有 staging 或 prod 的 stream 且有模型设置时才传递 model",
+        "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14] local 与 test 不读取模型环境变量值",
+        "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14][BR-AI-21] staging 与 prod 只接受绝对路径并保留假 Key 原值",
+        "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14] 百炼变量进入已声明凭据名单，local 与 test 启动错误只暴露变量名",
+        "test/spec/agent/model-wiring/config.test.ts > [AC-B3-03t#7][BR-AI-14][BR-AI-21] staging 启动配置传递模型设置，违规路径进入启动问题且不携带变量值",
+        "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#8][BR-AI-14][BR-AI-21] 无可用条目先关闭模型路径，连提示词也不读",
+        "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#8][BR-AI-21] 提示词目录未设时告警并关闭模型路径",
+        "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#8][BR-AI-21] 提示词加载失败时按原因关停并保护日志",
+        "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#9][BR-AI-14][BR-AI-21][BR-AI-16] 千问按 app 路由并逐次计量",
+        "test/spec/agent/model-wiring/production.test.ts > [AC-B3-03t#9][BR-AI-14][BR-AI-21] 生产路由经同一套闸门：未签字、档位不符、不存在的条目都被剔除",
+        "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#5][BR-AI-21] 公开提示词只记录合法的版本、哈希和长度上限，运行时引用与文件一致",
+        "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#5][BR-AI-21] 提示词引用拒绝非法名称、版本、摘要、长度和字段",
+        "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#6][BR-AI-21] 相对目录优先拒绝，绝对路径读取出错只报不可读",
+        "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#6][BR-AI-21] 按原始字节校验哈希，再依次校验编码、空白和码点数",
+        "test/spec/agent/model-wiring/prompt.test.ts > [AC-B3-03t#6][BR-AI-21] 正好达到码点上限仍可用，只去掉 BOM，多个 app 共享同次加载",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#1][BR-AI-14][BR-AI-21] 仓库路由通过同意检查并与运行时镜像逐项一致",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#1][BR-AI-21] 已签、待签与未评测的锁定快照均可写入路由文件",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#1][BR-AI-14][BR-AI-21] 路由拒绝坏形状且问题只定位键或条目",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 仓库同意清单与运行时镜像一致",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 同意清单只接收非空且去重的已登记厂商数组",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 同意范围逐条约束路由，同意也不能启用仅限离线的厂商",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#2][BR-AI-14] 同意清单里只能离线的厂商单独报问题",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#3][BR-AI-14][BR-AI-21] 可用性按条目自身档位及同意、快照、签字和报告判断",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#4][BR-AI-14] 无配置按无模型处理，有效选择返回独立对象",
+        "test/spec/agent/model-wiring/routes.test.ts > [AC-B3-03t#4][BR-AI-14] 无效选择全部关回无模型",
+        "test/spec/agent/model-wiring/runtime-selection.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-21] 运行时按本 run 所属 app 的 agent.model_route 决定是否调模型",
+        "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-21] 空路由保持无模型帧且零次 fetch",
+        "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-16] 模型在预算内调工具出卡并下发说明",
+        "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-16] 模型调用 rejected 后走无模型降级，仍返回商品卡且没有 error 帧",
+        "test/spec/agent/model-wiring/stream.int.test.ts > [AC-B3-03t#10][BR-AI-14][BR-AI-16] 模型调用 timeout 后走无模型降级，仍返回商品卡且没有 error 帧"
+      ],
+      "expected": [
+        "test/spec/agent/model-wiring/app-module.test.ts",
+        "test/spec/agent/model-wiring/config.test.ts",
+        "test/spec/agent/model-wiring/production.test.ts",
+        "test/spec/agent/model-wiring/prompt.test.ts",
+        "test/spec/agent/model-wiring/routes.test.ts",
+        "test/spec/agent/model-wiring/runtime-selection.int.test.ts",
+        "test/spec/agent/model-wiring/stream.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "5578922fd4e8b5746a7575b8e88e788b2cdf456c558d073f79978cfb17ed80fd"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "c5eafb437653baa0a07a3ad0becdb2b9f6a01b828484bce4fcbf5fb03734a247"
+        }
+      ]
+    }
+  ],
+  "risk_note": "RV2 (agent model-gateway routing, agent prompt loader, stream mount and its budget plan, platform/config, app.module, specs/, prompts/, infra/staging). B3-03t (new ledger number under approvals id 17; owner authorised this session on 2026-12-03 to wire the real model; B3-03k stays not started) wires the Qwen (Bailian, OpenAI-compatible) model path into the stream entry behind four locks: no BAILIAN_API_KEY (staging / prod only), no usable signed entry in specs/agent-model-routes.yaml (main: entries []), no private prompt matching prompts/refs.yaml, or the app's agent.model_route null / no_model / invalid. Production is unchanged by the merge: the route file on main has no entries, so the model path is never built, no prompt is read and no request leaves the process. Funds: amounts, BR-AI-16 values and the budget formulas are unchanged; the budgeted path of B3-09o is reused. Money review round 1 found that, once the path is built, a run of an app routing no model would reserve 5,000 mfen and be booked R after a crash (S0); round 2 found the same for a route with no callable candidate (S0). Both are fixed in stream/mount/budget.ts only: such a run gets a blocked plan from the admission (no reservation, pg/admit.ts unchanged) and is not exhausted (no finish by budget); a no_model route also gets a null prompt so the run body takes the no-model path at once, exactly as on a runtime without a model gateway; an empty-candidate route degrades route_unavailable as before. Other reservations (all candidates unpriced -> blocked/budget; failed budget read -> blocked; failed / timed-out / circuit-open calls -> reserved and settled) are BR-AI-16 / B3-09o as written. Other implementation choices outside the frozen contract: labelsRoute (a failed agent.model_route read for the display labels before admission labels the run no-model, warn agent.labels_route_unread, instead of refusing it with 50001; production.test.ts still requires route() itself to reject); key_malformed (a key with whitespace keeps the path off at start-up; config.test.ts requires readAgentModelConfig to keep the raw key); endpoint_unset; an empty AGENT_PROMPT_DIR is set and refused (money r1 S1). Tool allowlist stays 8, cards are not pre-converted, the model decides no amount, attribution or condition tag, all model text still passes the outbound guard (guard/ not touched). Prompt text is private (rebate-private PR #2, agent-main@1 sha256 9e6bd97d3d41...); this repo only holds the reference. Test machine: targeted run tests/4 on 8c1014464 green (181 files, 1,445 tests: the model-wiring rule tests, 26 related frozen rule-test groups and the changed modules' unit tests); fast-only sharded verify fast3 on bb97d684f green (base incl. typecheck, depcruise, guard:static; spec-1..3), fast4 on 8c1014464 (tree 25dab4a2237b) green. The rebased head is verified by the required CI checks. BR-AI-21 merge gate (private replay smoke set) not executed: no Bailian key and no route entry to record replays against; see agent_smoke. The owner decides whether this PR waits for it. History re-ordered after CI guard-git (path-guard-author) on PR #1143 head 7d5b9d9: the data commit (route file, consent list, prompt refs) moved after spec_commit; the two rule-test commits were replayed unchanged (7b9f9563f -> 162b3166c, ba82bef4e -> ae4c200c9), Codex test attempt 3 (517c6452a) only makes kit.readYaml assert the file exists before reading it; the implementation commits were cherry-picked unchanged (75c80e1d2 -> e44467ddc, 518efcd1a -> 4b4295661, 0d7707914 -> 631c6b662, bb97d684f -> 03d84961f, 8c1014464 -> c96c47eb5): the head tree differs from the reviewed 8c1014464 only in test/spec/agent/model-wiring/kit.ts, so the code reviews stand without a further round (precedent D10-2828). Red at 517c6452a without the data files: red/4 PASS (30 rule tests, tsc -b test 0 errors).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 3,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "r1 (full, head 0d7707914) fail, S0 1 + S1 1; its output failed the schema check on one checklist path (review-money-1-codex.rejected.json), both findings verified and fixed in bb97d684f (no-model app runs not budgeted; empty AGENT_PROMPT_DIR refused). r2 (full again, head bb97d684f) fail: r1 S0 / S1 closed, new S0 (route with no callable candidate still reserved), fixed in 8c1014464. r3 (incremental, head 8c1014464) pass, no findings; checklist: rounding na, sign ok, idempotency ok, concurrency ok, partial_refund na, clock na, app_id ok. Files: couli-runs/B3-03t/review-money-2-codex.json, review-money-3-codex.json. Commit ids are those before the history re-order (same content: 8c1014464 -> c96c47eb5)."
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "Fresh independent Claude via tools/agent/claude-run.sh, full review of bf41ce80..8c1014464 after the Codex rounds: pass, no S0 / S1 / S2; checklist rounding, sign, idempotency, concurrency, clock, app_id ok, partial_refund na. File: couli-runs/B3-03t/review-money-claude-1.json. Reviewed head 8c1014464 = c96c47eb5 after the re-order (same content)."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "eb199e38d98169cb5e50efe72f9b451c32353ebb",
+    "specs": "e4c9fc21961f571c43977c578cf35de38c1c4492"
+  },
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "note": "Fresh independent Claude via tools/agent/claude-run.sh (Codex wrote the tests). r1 (full, spec 7b9f9563f) fail, 1 S1 + 2 S2 (route() could bypass resolveRoute; consent list with an offline-only vendor; which app's agent.model_route the runtime reads) -> Codex test attempt 2 added them; r2 (incremental, spec ba82bef4e) pass, all closed. After CI path-guard-author on PR #1143 the data commit moved after spec_commit and Codex test attempt 3 (517c6452a) made kit.readYaml assert the file exists first; r3 (incremental, judged by content) pass: only kit.ts changed, no assertion removed or value changed, a missing file is now a valid assertion red. Files: couli-runs/B3-03t/review-spec-test-1.json, review-spec-test-2.json, review-spec-test-3.json."
+  },
+  "agent_smoke": {
+    "executed": false,
+    "status": "blocked",
+    "note": "BR-AI-21 private replay smoke set (rebate-private evals/agent/smoke, manifest smoke-private@2, 56 cases) not run: no Bailian key in this session's environment and no route entry, so no replay can be recorded against the real model. A fake-model rehearsal of 7 cases through the production run body passed (couli-runs/AGENT-lane/real-model-20261203/smoke.md); it is not a substitute. Merged as is, production stays on the no-model path (route file entries [])."
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

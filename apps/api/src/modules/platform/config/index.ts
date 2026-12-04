@@ -58,6 +58,12 @@ export type { ExportStoreConfig } from './export-store.ts';
 // Pinduoduo live adapter credentials (B1-04t): staging reads the secret file once at startup.
 export { readPddConfig } from './pdd.ts';
 export type { PddClientConfig } from './pdd.ts';
+// Agent model path (B3-03t): Bailian key and private prompt directory, staging / prod only.
+export {
+  AGENT_PROMPT_DIR_ENV,
+  readAgentModelConfig,
+  type AgentModelConfig,
+} from './agent-model.ts';
 // Agent content safety review (B3-03m): Aliyun AccessKey pair and endpoint, staging / prod only.
 export { AGENT_REVIEW_ENDPOINT_ENV, readAgentReviewConfig } from './agent-review.ts';
 export type { AgentReviewConfig } from './agent-review.ts';

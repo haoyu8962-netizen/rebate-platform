@@ -16,7 +16,7 @@
 
 | 文件 | 给谁用 | 内容（只列变量名） |
 | --- | --- | --- |
-| `/etc/couli/staging.env` | api、stream、worker、admin | API_PORT / STREAM_PORT / ADMIN_PORT、DATABASE_URL、DATABASE_READ_URL、DATABASE_MAINT_URL、REDIS_URL、FIELD_KEY_PROVIDER、FIELD_KEYRING_FILE、FIELD_MASTER_KEY_FILE；可选 SMS_ACCESS_KEY_ID、SMS_ACCESS_KEY_SECRET、SMS_SIGN_NAME、SMS_TEMPLATE_VERIFY_CODE（见 1.6），AGENT_REVIEW_ALIYUN_ACCESS_KEY_ID、AGENT_REVIEW_ALIYUN_ACCESS_KEY_SECRET、AGENT_REVIEW_ALIYUN_ENDPOINT（见 1.13） |
+| `/etc/couli/staging.env` | api、stream、worker、admin | API_PORT / STREAM_PORT / ADMIN_PORT、DATABASE_URL、DATABASE_READ_URL、DATABASE_MAINT_URL、REDIS_URL、FIELD_KEY_PROVIDER、FIELD_KEYRING_FILE、FIELD_MASTER_KEY_FILE；可选 SMS_ACCESS_KEY_ID、SMS_ACCESS_KEY_SECRET、SMS_SIGN_NAME、SMS_TEMPLATE_VERIFY_CODE（见 1.6），AGENT_REVIEW_ALIYUN_ACCESS_KEY_ID、AGENT_REVIEW_ALIYUN_ACCESS_KEY_SECRET、AGENT_REVIEW_ALIYUN_ENDPOINT（见 1.13），BAILIAN_API_KEY（见 1.14） |
 | `/etc/couli/staging-payout.env` | 只给 payout | payout 自己的 DATABASE_URL，以及同样的三个 FIELD_* 变量（payout 不连 Redis，ADR-0001 §4.2 第 20 项） |
 | `/etc/couli/staging-migrator.env` | 只给迁移步骤 | MIGRATOR_DATABASE_URL |
 
@@ -516,6 +516,44 @@ infra/staging/sync-aliyun-review.sh --apply <staging 节点> [--identity <私钥
 6. 打印一行 `apply: <目标文件>: replaced <n>, added <m>, other lines unchanged; backup removed`。
 
 同步只改了文件，正在运行的进程不会读到新值。同步之后按第 3 节用**当前在跑的标签**重新部署一次（`deploy.sh <当前标签>`），再按上面的方法用合成文本实测。轮换密钥：本机文件换成新值后重跑 `--check`、`--apply`，再重新部署；停用：从 `staging.env` 删掉三行后重新部署，回到 fail-closed。
+
+### 1.14 百炼（千问）模型路径（Agent，B3-03t）
+
+依据 BR-AI-14（模型供应商与数据流向）、BR-AI-21（路由与提示词只经仓库 PR）、BR-AI-16（日预算）。stream 入口的 Agent 能否「让模型理解用户的话、自己调工具、出卡和说明」，由下面**四把锁**决定，**任一成立 stream 都照旧走无模型**（关键词搜索出卡 + 固定话术），不发任何模型请求：
+
+1. 没有 Key：`/etc/couli/staging.env` 里没有 `BAILIAN_API_KEY`（未设、空串或全空白）；
+2. 路由文件没有可用条目：仓库 `specs/agent-model-routes.yaml` 里没有一个「千问、在同意清单 `specs/agent-consent-vendors.yaml` 里、锁定日期快照、评测报告已由负责人签字」的条目（今天 `entries: []`，所以合并后这把锁是关的）；
+3. 提示词目录里没有对得上 `prompts/refs.yaml` 的文件（目录未设、文件缺、哈希 / 编码 / 空白 / 长度任一不对）；
+4. 本 app 的 `agent.model_route` 为空（null）或为 `{"mode":"no_model"}`，或形状不对。
+
+前三把在 stream 启动时判一次（改了要重新部署）；第四把每条消息都判：受理前取显示标签时解析一次，受理时做预算计划再解析一次（读库受 1 秒缓存限制），改了之后的消息起生效，不用重启。
+
+| 变量 / 位置 | 取值 |
+| --- | --- |
+| `BAILIAN_API_KEY`（`staging.env`） | 阿里云百炼的 API Key（是密钥）；不加引号，值里不能有 `$`（1.2），也不能有空白（首尾空格、行尾 `\r` 都算；有的话启动日志记 `agent_model_path_off {reason: key_malformed}`，路径不建） |
+| `AGENT_PROMPT_DIR`（`compose.yaml` 已写死） | `/run/couli-agent-prompts`，不是密钥；对应节点目录 `/etc/couli-agent-prompts` 的只读挂载，只挂给 stream |
+
+- `APP_ENV` 为 local 或 test 时设了 `BAILIAN_API_KEY` 会拒绝启动（报错只写变量名）；本地 `.env` 不放它。
+- `AGENT_PROMPT_DIR` 设了但不是绝对路径时（空值 `AGENT_PROMPT_DIR=` 也算设了），读 `staging.env` 的入口启动时配置校验不过、拒绝启动（报错只写变量名）。
+- `staging.env` 由 api、stream、worker、admin 四个进程共读，与规划 02 §12.6「千问 Key 只给 stream / worker」不一致；这条例外**尚未登记**（先例见 `ops/approvals.yaml` 第 28 条②）。只有 stream 用这个值；生产走 KMS，不用这个文件。TODO(规划/11 §7.1): 登记 staging 千问 Key 共读例外与本机 Key 文件的读取授权 — blocked on 负责人确认。
+
+#### 启用步骤（顺序不能反）
+
+1. **Key**：写进 `/etc/couli/staging.env` 的 `BAILIAN_API_KEY`。建议值只存在负责人本机的 `~/.couli/bailian.env`，只由 ops 经 ssh 标准输入同步到节点，做法同 1.13 的 `sync-aliyun-review.sh`（值不出现在命令参数、进程列表、shell 历史与输出里）；ops 读这个文件要先按上面的 TODO 登记授权（先例：`ops/approvals.yaml` 第 159、163 条逐个文件授权）；各开发线、评审与其他会话都不读这个文件，也不读节点上的 `staging.env`；值不进本仓库、不进任何日志与对话。TODO(规划/11 §6): 百炼 Key 的专用同步脚本 — blocked on 另开 infra 任务（`sync-aliyun-review.sh` 只认 1.13 的三个键）。
+2. **提示词文件**：把私有库 rebate-private 的 `prompts/agent-main/<版本>.md` **按文件拷贝**到节点（不要粘贴进编辑器：哈希按原始字节算，结尾换行、CRLF、缩进任一变化都对不上）：`scp` 到节点临时目录，再 `install -d -o 1000 -g 1000 -m 500 /etc/couli-agent-prompts/agent-main` 与 `install -o 1000 -g 1000 -m 400 <临时文件> /etc/couli-agent-prompts/agent-main/<版本>.md`，删掉临时文件；内容不进命令行。放好后 `sha256sum /etc/couli-agent-prompts/agent-main/<版本>.md`，与仓库 `prompts/refs.yaml` 里的 `sha256` 一致才往下走。版本与文件哈希必须与 `prompts/refs.yaml` 一致；不一致时 stream 照常启动，启动日志记一条 `agent.prompt_unavailable`（只带原因与 `agent-main@<版本>`），按无模型运行。没有这个目录时 stream 也照常启动（挂载带 `create_host_path`），模型路径不建。
+3. **单价与内测名单**：后台填 `agent.models` 的单价（BR-AI-16；没配单价的快照不调模型、按预算收尾）与内测名单（BR-AI-12）。
+4. **路由条目**：经仓库 PR 写入 `specs/agent-model-routes.yaml`（附全量评测报告路径，负责人签字，BR-AI-21），合并后构建新镜像。
+5. **选路由**：`agent.model_route` 由 ops 直接写库（后台不可改）成 `{"mode":"models","primary":"<flash 条目 id>","backup":"<plus 条目 id 或 null>"}`。
+6. **部署**：按第 3 节用当前标签重新部署（`deploy.sh <当前标签>`；第 4 步换了镜像就用新标签）。
+
+#### 验证与回退
+
+- 验证（看 stream 启动日志）：
+  - 没读到 Key（第一把锁，含变量名拼错）时，**一条模型路径日志都没有**；
+  - 读到了 Key，就恰有下面一条：`agent_model_path_on`（字段 `prompt_version`、`route_entries`，不带 Key 与正文），或 `agent_model_path_off`（`reason`：`no_route_entries` / `prompt_dir_unset` / `endpoint_unset` / `key_malformed`），或 `agent.prompt_unavailable`（只带原因与 `agent-main@<版本>`）。所以在第 4 步之前，看到 `no_route_entries` 就说明 Key 已经读到。
+  - `agent_model_path_on` 只说明路径建了，不说明 Key 有效：Key 错或已失效时，每次调用百炼回 401 / 403，按 `vendor_misconfigured` 退回无模型，没有错误日志，也没有 `agent.model_usage`。所以启用后要发一条消息，确认出现 `agent.model_usage`（厂商、快照、输入输出 token 数；只在厂商回了用量时记，401、429、5xx、网络错误或超时且没收到用量的调用不记）。
+  - `agent.model_route` 形状不对时，每条消息最多两条 `agent.model_route_invalid`（只带 app_id；显示标签与受理时各一条，额度拒掉的消息也已记了第一条）；受理前读 `agent.model_route` 出错时记 `agent.labels_route_unread`，这条消息按无模型显示标签，不报错。
+- 回退：把 `agent.model_route` 改回 null（下一个 run 起无模型，不用重启）；或从 `staging.env` 删掉 `BAILIAN_API_KEY` / 撤掉提示词文件后按第 3 节重新部署。
 
 ## 2. 在开发机构建并传到节点
 
