@@ -138,7 +138,11 @@ import {
 import type { AgentRunBodyDeps } from '../../orchestrator/core/ports.ts';
 import { createRunModelClock, type ResolvedRoute } from '../../model-gateway/routing/index.ts';
 import type { VendorGateway } from '../../model-gateway/vendors/index.ts';
-import { createProductionModelRouting, type AgentStreamModelOptions } from './model.ts';
+import {
+  createProductionModelRouting,
+  labelsRoute,
+  type AgentStreamModelOptions,
+} from './model.ts';
 import { createAgentRedactor } from '../../preprocess/redact/index.ts';
 import { agentSessionDefaults, createPgAgentSessionStore } from '../../store/index.ts';
 import { createPgAgentTraceWriter } from '../../store/results/index.ts';
@@ -313,6 +317,8 @@ const STREAM_RUNTIME = Symbol('AGENT_STREAM_RUNTIME');
 export {
   createProductionModelRouting,
   type AgentStreamModelOptions,
+  labelsRoute,
+  type ProductionModelRouting,
   type ProductionModelRoutingDeps,
 } from './model.ts';
 
@@ -447,7 +453,7 @@ export function createAgentStreamRuntime(
   // Bailian key), the production path (./model.ts), whose route reads this run's app's
   // agent.model_route through the agent.* reader (1 s cache; no row → null → no model). Without
   // deps.model nothing is built and nothing is logged here.
-  const modelRouting =
+  const modelRouting: AgentStreamSeams['modelRouting'] =
     seams?.modelRouting ??
     (deps.model === undefined
       ? undefined
@@ -538,7 +544,10 @@ export function createAgentStreamRuntime(
     attempts: [],
     dropped: [],
   });
-  const route = modelRouting?.route ?? noModelRoute;
+  // B3-03t: the run labels read the route before admission; a failed read of agent.model_route
+  // there labels the run as no-model instead of refusing the message (50001). The model port reads
+  // the route again with the budget plan (./budget.ts, agent.budget_route_unread).
+  const route = modelRouting === undefined ? noModelRoute : labelsRoute(modelRouting.route, logger);
   // B3-09m: on the budgeted path the budget verdict comes before the prompt (./budget.ts).
   const prompt: AgentRunBodyDeps['prompt'] =
     modelRouting === undefined || budgeted === undefined

@@ -2,8 +2,8 @@
 // directory of the private prompt files of the stream entry. Pure: only looks at the given object,
 // never echoes a value in a problem.
 //
-// - local / test: nothing is read (no real model there, AGENTS.md §6); setting BAILIAN_API_KEY is
-//   refused by startupViolations (./credential-env.ts lists the name).
+// - local / test: nothing is read (no real model there; 规划/11 §8「真实密钥被本地栈加载」); setting
+//   BAILIAN_API_KEY is refused by startupViolations (./credential-env.ts lists the name).
 // - staging / prod: AGENT_PROMPT_DIR set but not an absolute path → problem; BAILIAN_API_KEY unset
 //   or blank → null (the stream keeps the no-model path; not a problem); otherwise the key as set
 //   and the directory (null when unset).

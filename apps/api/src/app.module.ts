@@ -5816,8 +5816,10 @@ export class AppModule {
           : []),
         // B3-03j: the Agent's business ports (union / catalog / linking / parsing) and its
         // production assembly; B3-03m: input check and sentence review over the Aliyun content
-        // safety review (fail-closed without its configuration); model routing stays minimal
-        // (B3-03k). B3-08k: the content, caller and consent readers agent reads through.
+        // safety review (fail-closed without its configuration); B3-03t: on staging / prod with a
+        // Bailian key the model options go along (agentStreamModel) and the runtime's four locks
+        // decide whether the model path is built (agent/stream/mount/model.ts). B3-08k: the
+        // content, caller and consent readers agent reads through.
         ...(options.entry === 'stream' && union !== undefined
           ? [
               agentStreamPorts(union, unionQuotaSource),

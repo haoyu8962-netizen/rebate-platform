@@ -6,6 +6,8 @@
 //   2. no prompt directory → warn agent_model_path_off {reason: prompt_dir_unset};
 //   3. the private prompt does not load (agent/prompt loadPromptFile) → error
 //      agent.prompt_unavailable {reason, prompt: name@version};
+//   (no Qwen endpoint → warn {reason: endpoint_unset}; a key with whitespace, which the transport
+//   would refuse on every call → warn {reason: key_malformed});
 //   (4. agent.model_route null / no_model / invalid, per run, through route(appId).)
 // Otherwise info agent_model_path_on {prompt_version, route_entries}. The defaults of table,
 // consentVendors, endpoints and promptRef are read when the path is built, from routing/table.ts
@@ -27,12 +29,22 @@ import {
   type UsageSink,
   type VendorId,
 } from '../../model-gateway/index.ts';
+import type { ResolvedRoute } from '../../model-gateway/routing/index.ts';
+import type { VendorGateway } from '../../model-gateway/vendors/index.ts';
+import type { PromptSource } from '../../orchestrator/core/ports.ts';
 import { agentMainPromptRef, loadPromptFile, type PromptRef } from '../../prompt/index.ts';
-import type { AgentStreamSeams } from './index.ts';
 
 export interface AgentStreamModelOptions {
   readonly apiKey: string;
   readonly promptDir: string | null;
+}
+
+/** What the production path hands createAgentStreamRuntime (AgentStreamSeams.modelRouting without a
+ * review). Declared here, not taken from ./index.ts, so the two files do not import each other. */
+export interface ProductionModelRouting {
+  readonly gateway: VendorGateway;
+  readonly route: (appId: string) => Promise<ResolvedRoute>;
+  readonly prompt: PromptSource;
 }
 
 export interface ProductionModelRoutingDeps {
@@ -48,12 +60,23 @@ export interface ProductionModelRoutingDeps {
   readonly readFile?: (path: string) => Uint8Array;
 }
 
-/** globalThis.fetch, looked up on every call. */
-const platformFetch: FetchLike = (url, init) => globalThis.fetch(url, init);
+/**
+ * globalThis.fetch, looked up on every call. Node's response body (a node:stream/web ReadableStream)
+ * is async-iterable and is handed over as is; the DOM lib types the test project compiles with do
+ * not say so, hence the cast.
+ */
+const platformFetch: FetchLike = async (url, init) => {
+  const response = await globalThis.fetch(url, init);
+  return {
+    status: response.status,
+    body: response.body as unknown as AsyncIterable<Uint8Array> | null,
+    text: () => response.text(),
+  };
+};
 
 export function createProductionModelRouting(
   deps: ProductionModelRoutingDeps,
-): NonNullable<AgentStreamSeams['modelRouting']> | undefined {
+): ProductionModelRouting | undefined {
   const { options, logger } = deps;
   const table = deps.table ?? modelRouteTable();
   const gates = { consentVendors: deps.consentVendors ?? defaultConsentVendors() };
@@ -79,6 +102,12 @@ export function createProductionModelRouting(
   const baseUrl = (deps.endpoints ?? vendorEndpoints()).qwen;
   if (baseUrl === undefined) {
     logger.warn({ reason: 'endpoint_unset' }, 'agent_model_path_off');
+    return undefined;
+  }
+  // The transport refuses a key with whitespace on every call (auth → vendor_misconfigured, no usage
+  // line); say so once here instead of degrading silently per run. The key itself is not logged.
+  if (/\s/.test(options.apiKey)) {
+    logger.warn({ reason: 'key_malformed' }, 'agent_model_path_off');
     return undefined;
   }
   const usage: UsageSink = {
@@ -118,5 +147,28 @@ export function createProductionModelRouting(
       return resolveRoute(table, selection, gates);
     },
     prompt: loaded.source,
+  };
+}
+
+/**
+ * The route the run labels read before admission (createRunLabels). A failed read of
+ * agent.model_route there labels the run as no-model (warn agent.labels_route_unread {app_id,
+ * error_name}) instead of refusing the message with 50001; the model port reads the route again
+ * with the budget plan (./budget.ts, agent.budget_route_unread).
+ */
+export function labelsRoute(
+  route: (appId: string) => Promise<ResolvedRoute>,
+  logger: Pick<RootLogger, 'warn'>,
+): (appId: string) => Promise<ResolvedRoute> {
+  return async (appId) => {
+    try {
+      return await route(appId);
+    } catch (error) {
+      logger.warn(
+        { app_id: appId, error_name: error instanceof Error ? error.name : typeof error },
+        'agent.labels_route_unread',
+      );
+      return { mode: 'no_model', attempts: [], dropped: [] };
+    }
   };
 }
