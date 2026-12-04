@@ -2,6 +2,7 @@ id: B2-07h
 repo: rebate-platform
 title: 'B2-07h：payout 通道对账——同一已付提现单在另一个账单日又出现一条不同通道单号的成功行，按重复打款登记差错单并冻结（现记成正常匹配，漏报）'
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C1：生产首单后、白名单内测放量前，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-11-21 funds 入账（编排 D10-2417 (5)，FU-R2-DUPLICATE-LINE-CROSS-DAY；入账时定为上线前必修、排在 B2-17 之前，2026-11-25 已移出上线前阻断，见下方 D10-3162 那一行）。资金单：Claude 实现、独立方写测、Codex 全量 spec-test 与资金评审。
 # 实跑证据（测试机，主干 d77abe549，临时探针不入库，couli-runs/FU-R2-DUPLICATE-LINE-CROSS-DAY/）：同一账单日两条成功行 → 登记 duplicate_line 差错单并冻结（绿）；账单日 D 一条成功行已匹配，D+1 又来一条同 out_biz_no、同额、不同 channel_order_id 的成功行 → 记成 matched，差错单 0 张、冻结 0 条（红）。原因：payout/jobs/recon-job.ts 日跑判「同一提现单第二条成功行」只靠单次运行内的 seen 集合，跨账单日不查；latePaidCheck 对 PAID_API 也把各日成功行都算作本单的。
 # 范围：日跑与 latePaidCheck 遇成功行按 out_biz_no 对上已付（PAID_*）提现单时，若该提现单在别的账单日已有通道单号不同的成功行 → 这条按 BR-WDR-23 ③ 登记 channel_mismatch（与同日 duplicate_line 同一口径：关联账单行的通道单号、应付 0 / 实付行金额）、冻结该会员（recon_diff）、告警；同一通道单号在两天账单上重复列示仍是同一笔付款，不登记；重跑、重投不重复登记。先后到达的顺序不同（先到的那条是哪一天）结果一致。
@@ -10,7 +11,7 @@ type: impl
 refs: [BR-WDR-23]
 refs_hash:
   BR-WDR-23: 7e643fce9aca
-deps: [B2-07i]
+deps: [B2-07i, CT-06zzzzzzzx]
 # 2026-11-22 台账补丁（编排 D10-2494）：Codex money r1 的 S0（缺单占位行被后来的成功流水覆盖时继承更早的写入先后）要在冲突更新里重给 recon_channel.created_at，而 couli_app 没有这一列的 UPDATE 授权——paths 加一条只含列级授权 GRANT UPDATE (created_at) 的迁移与两份生成物；迁移不带数据修改，号落地时按主干现取，落地设主干冻结；FU-RECON-CHANNEL-SEQ（加序号列与提现单关联列，上线前必须）做时收回这条授权。
 # 2026-11-22 台账补丁 2（编排 D10-2525）：换路——存储底座先由 B2-07i 做（recon_channel 加提现单关联列与序号列），本单在它合并后按新底座重写取数与写入；上一条补丁加的授权迁移弃用（未落地），paths 撤回迁移与生成物，deps 加 B2-07i。纯函数与已评过的规则测试保留。
 paths:

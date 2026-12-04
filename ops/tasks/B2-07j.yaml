@@ -2,6 +2,7 @@ id: B2-07j
 repo: rebate-platform
 title: 'B2-07j：payout 提现对账的取锁顺序与事务步骤——日跑先收齐本次涉及的会员、按 user_id 升序一次锁齐、锁内重读稳定后才写；迟到复核与对账复查先锁会员再登记差错；是否已登记只认差错单；到账时入队迟到复核；复核任务改为会员 → 提现单（FU-RECON-DAILY-TX-SCOPE，并关 FU-PAYOUT-REVIEW-JOB-LOCK-ORDER）'
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C1：生产首单后、白名单内测放量前，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-11-25 funds 入账（编排 D10-2665 定为上线前必须 / D10-2784 开单顺序第 3 张 / D10-2986 认可方案第五节修订 / D10-2990 定范围）。方案 couli-runs/FUNDS-quote/plan-settlement-recon-locks.md 第二节与第五节（以第五节为准）；只读盘点 couli-runs/FU-RECON-DAILY-TX-SCOPE/inventory.md（主干 afa9f47b7017；至 44f25bb2dd35 payout、ledger 差错单登记、identity 锁用户端口与 test/spec/payout 无改动）。资金单（RV2，payout）：Claude 实现、Codex 写规则测试、Codex 全量资金评审。
 # 来历：B2-07i 三轮资金评审的共同根因是日跑一边处理一边才知道要锁哪些会员——先写明细再锁会员，与「会员 → 提现单」的人工处置互等（r1）；先锁账单里的会员则漏单候选只能提前读，读完后才到账的漏掉（r2）；循环后重读补锁，补的锁与先前的不成升序，与邀请奖励的双锁互等（r3）。本单在主干现有存储上把取锁顺序与事务步骤定下；B2-07i（提现单关联列、序号、两条迁移、按应用的对账写锁、状态更正落库、人工处置认关联列）与 B2-07h 在它之上重做（D10-2990 (1)）。
 # ① 日跑 reconcile()：一个应用一个账单日仍是一个事务。步骤改为：只读收集（账单流水、流水点名的提现单、漏单候选）得到本次涉及的会员集合 → 经冻结端口按 user_id 升序一次锁齐 → 锁内把同一批重读一遍；出现集合之外的会员则整次回滚、并入集合后重来（有次数上限，超限走现有失败分支交队列重试）→ 集合稳定后才写明细、登记差错、加冻结、写运行记录、入队。锁齐之前不写任何业务表、不入队。
@@ -19,7 +20,7 @@ type: impl
 refs: [BR-WDR-23]
 refs_hash:
   BR-WDR-23: 7e643fce9aca
-deps: []
+deps: [CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/payout/**'
   - 'apps/api/src/modules/payout/AGENTS.md'

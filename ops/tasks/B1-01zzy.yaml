@@ -2,6 +2,7 @@ id: B1-01zzy
 repo: rebate-platform
 title: infra/staging README 补「带需要停后台的迁移（目前只有 0157）时的手工部署顺序」：先停 admin、再部署、失败拉回；回退不回退数据库、回退后暂停人工调账（FU-DEPLOY-0157-ADMIN-QUIESCE，D10-3296）
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-11-26 ops 入账（编排 D10-3251 → D10-3293 → D10-3296 取乙）。来由：B2-17 资金评审 r2 的 S0——发布带 0157（adjustment_recon_diffs 存量回填）的版本时，
 #   回填提交之后、旧版后台被换掉之前，旧版后台若再执行人工调账，那张调账单没有关联行、也不在回填里。迁移文件头已写明部署顺序（提交 c0737ffaa）。
 # 不改 deploy.sh（D10-3296）：自动化「迁移前停 admin」要放弃 B1-01zc 冻结的「迁移成功前不碰任何运行中的进程」并改 4 个冻结文件，不划算；
@@ -19,7 +20,7 @@ type: impl
 #   现有 README 规则测试不受影响。
 refs: []
 refs_hash: {}
-deps: []
+deps: [CT-06zzzzzzzx]
 paths:
   - 'infra/staging/README.md'
   - 'ops/tasks/B1-01zzy.yaml'

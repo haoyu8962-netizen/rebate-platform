@@ -2,6 +2,7 @@ id: B1-02zzzf
 repo: rebate-platform
 title: '个性化开关账号同步（服务端）：GET /v1/me/privacy-settings 读回；登录时按 BR-ID-13 合并本地上报的 personalization{off, switched_at} 与账号侧（取较晚一方，比 client_at），以本地为准时写 user 级同意记录并更新 users.personalization_off；登录响应带生效值'
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-12-01 w1 草稿（编排 D10-4110 / D10-4111；FU-PERSONALIZATION-ACCOUNT-SYNC；只读核查 couli-runs/W1-search-linking/personalization-sync.md）。同意记录与登录口径，RV1（identity），规则测试 + 码评审常规；不是资金单。
 # 现状（主干 917b2d510）：写入已有——POST /v1/consents type=personalization 同事务写 consent_records 并 CAS 设 users.personalization_off = !accepted（identity/application/consents.ts:12、:164–193）；缺读回与登录合并。
 # 做法：① GET /v1/me/privacy-settings：返回 users.personalization_off 与最新一条 user 级 type=personalization 同意记录的 client_at（从未切换为 null）。不做 PUT（D10-4111 ②，见 CT-02ze）。
@@ -11,7 +12,7 @@ type: impl
 refs: [BR-ID-13]
 refs_hash:
   BR-ID-13: 543d698b66e7
-deps: [CT-02ze]
+deps: [CT-02ze, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/identity/**'
 test_paths:
