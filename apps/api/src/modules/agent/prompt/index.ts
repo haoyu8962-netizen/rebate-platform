@@ -22,7 +22,7 @@ export interface PromptRef {
 const AGENT_MAIN_PROMPT_REF: PromptRef = Object.freeze({
   name: 'agent-main',
   version: 1,
-  sha256: '40dda7539876de2477b5a5d37b904a048a29d065e4e42bc2aa410e960a2d3927',
+  sha256: '9e6bd97d3d413244b19f3dc74d072c24a68a9f2aeb8dc6b181e96751cac3a945',
   maxChars: 20000,
 });
 
