@@ -98,37 +98,70 @@ it('[AC-B3-03t#9][BR-AI-16] 不预算的 run 提示词为空、模型按 route_n
   expect(await built.settleFields('synthetic-run')).toMatchObject({ spentMfen: 0n, calls: 0 });
 });
 
-it('[AC-B3-03t#9][BR-AI-16] 有模型的路由照旧预算；读路由失败仍按有模型计划（不当成无模型）', async () => {
-  const flash: ResolvedRoute = {
+const FLASH: ResolvedRoute = {
+  mode: 'models',
+  attempts: [
+    {
+      id: 'flash',
+      vendor: 'qwen',
+      tier: 'flash',
+      model: MODEL,
+      evaluation: { report: 'reports/synthetic.md', signed: true },
+    },
+  ],
+  dropped: [],
+};
+
+it('[AC-B3-03t#9][BR-AI-16] 有候选的路由照旧预算（预占默认 5,000 mfen、取定单价版本）', async () => {
+  const { built } = path(async () => FLASH);
+  let plan: RunBudgetPlan | undefined;
+  await built.admit(request, async (budgeted) => {
+    plan = await budgeted.budget!.plan('synthetic-app');
+    return accepted;
+  });
+  expect(plan).toEqual({
+    blocked: false,
+    budgetMfen: 100_000n,
+    reserveMfen: 5_000n,
+    priceVersion: 'v1',
+  });
+});
+
+it('[AC-B3-03t#9][BR-AI-16] 路由没有候选（条目不在表里、全被剔除或读路由失败）时不预算，模型调用照旧按 route_unavailable 降级', async () => {
+  const empty: ResolvedRoute = {
     mode: 'models',
-    attempts: [
-      {
-        id: 'flash',
-        vendor: 'qwen',
-        tier: 'flash',
-        model: MODEL,
-        evaluation: { report: 'reports/synthetic.md', signed: true },
-      },
-    ],
-    dropped: [],
+    attempts: [],
+    dropped: [{ id: 'flash-v2', reason: 'unknown_entry' }],
   };
-  const cases: readonly [() => Promise<ResolvedRoute>, string | null][] = [
-    [async () => flash, 'v1'],
-    // Unread route: as before, a models plan without candidates (reserved; the call degrades).
-    [async () => Promise.reject(new Error('synthetic route failure')), null],
+  const routes: (() => Promise<ResolvedRoute>)[] = [
+    async () => empty,
+    async () => Promise.reject(new Error('synthetic route failure')),
   ];
-  for (const [route, priceVersion] of cases) {
-    const { built } = path(route);
+  for (const route of routes) {
+    const { built, gateway } = path(route, ['agent.daily_budget_fen']);
+    const inner = { current: vi.fn(async () => ({ version: '1', system: 'synthetic' })) };
+    const prompt = built.prompt(inner);
     let plan: RunBudgetPlan | undefined;
     await built.admit(request, async (budgeted) => {
       plan = await budgeted.budget!.plan('synthetic-app');
       return accepted;
     });
-    expect(plan).toEqual({
-      blocked: false,
-      budgetMfen: 100_000n,
-      reserveMfen: 5_000n,
-      priceVersion,
+    expect(plan).toEqual(UNBUDGETED);
+    const body = built.bind({ runId: 'synthetic-run' } as RunBodyInput, async () => {
+      // Not the budget's prompt: the run goes the model path and its call finds no candidate.
+      expect(await prompt.current('synthetic-app')).toEqual({ version: '1', system: 'synthetic' });
+      const outcome = await built.model.complete(
+        { system: 'synthetic', tools: [], messages: [] },
+        {
+          clock: { remainingMs: () => 1_000, charge: () => undefined },
+          signal: new AbortController().signal,
+        },
+      );
+      expect(outcome).toMatchObject({ kind: 'degraded', reason: 'route_unavailable' });
+      return { kind: 'done', finishReason: 'stop' };
     });
+    await body({} as RunContext);
+    expect(gateway.invoke).not.toHaveBeenCalled();
+    expect(await built.settleFields('synthetic-run')).toMatchObject({ spentMfen: 0n, calls: 0 });
   }
 });
