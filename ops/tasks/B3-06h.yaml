@@ -7,7 +7,7 @@ type: impl
 # 不做：禁用词判定不改（判定对象仍是「已下发全文 + 本段」，D10-3883 / D10-3949）；全角逗号不算千分位；「复制…打开」跨行（FU-AGENT-GUARD-CODE-CROSS-LINE）、链接尾部标点（FU-AGENT-GUARD-LINK-TAIL-PUNCT-COUNT、LINK-MARK-RESCAN）另单。停止条件：写测 3、规则测试评审 2、实现 3、码评审 3，用完即停。
 refs: [BR-AI-06]
 refs_hash:
-  BR-AI-06: 12d5a1059bd7
+  BR-AI-06: 64f8d2cd2cc1
 deps: [B3-06g]
 paths:
   - 'apps/api/src/modules/agent/guard/{filter,buffer}.ts'
