@@ -9,7 +9,7 @@ type: impl
 refs: [BR-AI-05, BR-AI-06]
 refs_hash:
   BR-AI-05: 2ac35e2cd8ef
-  BR-AI-06: 12d5a1059bd7
+  BR-AI-06: 64f8d2cd2cc1
 deps: [B3-05b]
 paths:
   - 'apps/api/src/modules/agent/orchestrator/core/**'
