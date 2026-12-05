@@ -19,6 +19,7 @@ paths:
   - 'apps/api/src/modules/identity/infra/fake-realname-verifier.ts'
   - 'apps/api/src/modules/identity/infra/fake-realname-verifier.test.ts'
   - 'apps/api/src/modules/identity/identity.module.ts'
+  - 'apps/api/src/modules/identity/identity-admin.module.ts' # 补丁 1：后台实名更正的生产装配在这里（写测 1 发现）
   - 'apps/api/src/modules/identity/ports/realname-verifier.ts'
   - 'apps/api/src/modules/platform/config/**'
   - '.env.example'
