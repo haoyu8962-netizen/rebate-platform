@@ -1,0 +1,33 @@
+id: B1-13o
+repo: rebate-platform
+title: 'A5 实名二要素真实供应商适配器：阿里云实名认证 Id2MetaVerify 接入 RealnameVerifierPort（staging / prod 配了凭据即用，自助实名与后台更正同用；次数、年龄线、占用等前置校验不变）'
+type: impl
+# 2026-12-04 be 入账（编排恢复开工通知 D10-4147；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4 A5；供应商与开通：负责人 2026-11-22 拍板阿里云 D10-2636 ①、服务开通 D10-2638、RAM 子账号凭据 D10-2641；规划/06 Q-C21、规划/09 CAP-X-08）。属用户身份与合规，照严格评审；完成须有真实环境闭环证据（staging 一次真实调用，身份由负责人定），假数据跑绿不算完成。
+# 现状：identity/infra/fake-realname-verifier.ts createRealnameVerifier 在 staging / prod 返回 null（50301 不计次），identity.module.ts 装配；staging 测试身份（B1-13n）照旧。
+# ① 适配器（identity/infra/aliyun-realname-verifier.ts）：经平台的 ACS3-HMAC-SHA256 签名（platform/aliyun/acs3.ts，与短信、内容安全同一个），POST https://cloudauth.aliyuncs.com，Action Id2MetaVerify、Version 2019-03-07，ParamType=normal，姓名与身份证号只放请求体（不进 URL 查询串）。Code=200 且 ResultObject.BizCode 1 → match、2 → mismatch，provider 记 aliyun-id2meta；其余 Code / BizCode、HTTP 非 2xx、报文不合 → unavailable；超时（适配器自带，默认 5 秒，工程默认值）→ timeout。服务端返回、错误对象一律不进日志与报错（可能带提交值），日志只带平铺字段（结果类别、Code、BizCode、耗时）。
+# ② 凭据只按环境变量名读：ALIYUN_REALNAME_AK_ID、ALIYUN_REALNAME_AK_SECRET（D10-2641 的键名）。只 staging / prod 读，须两个都设且非空；local / test 设了即拒绝启动；值不进日志、不进报错。prod 改走 KMS 不在本单（A6 环境准备另做）。
+# ③ 装配：staging / prod 有凭据 → 真实适配器（会员自助实名与后台实名更正都用）；没有 → 照旧 null + warn。staging 测试身份名单（B1-13n）仍优先：名单内照旧判一致；名单外改为交真实适配器（未配凭据时照旧 unavailable）。local / test 的假实现不变。prod 不得出现任何测试身份（照旧硬关）。
+# ④ 不改：格式与校验位、年龄线（BR-ID-26）、每日 3 次与预留、身份证占用（30405）、计次口径（超时 / 异常 50301 不计，D10-2636 ①）、存储与审计、错误码；不加迁移、不改契约。
+# ⑤ 真实环境闭环（编排 / ops 在合并后做）：照 D10-2641 由 ops 开 approvals 只把这两个键推到 staging，用一次真实调用验通（用谁的身份由负责人定，不用任何第三人信息），脱敏证据进 evidence/capabilities/CAP-X-08（规划/09 §5.2）。
+refs: [BR-ID-25]
+refs_hash:
+  BR-ID-25: 69554a09956e
+deps: []
+paths:
+  - 'apps/api/src/modules/identity/infra/aliyun-realname-verifier.ts'
+  - 'apps/api/src/modules/identity/infra/aliyun-realname-verifier.test.ts'
+  - 'apps/api/src/modules/identity/infra/fake-realname-verifier.ts'
+  - 'apps/api/src/modules/identity/infra/fake-realname-verifier.test.ts'
+  - 'apps/api/src/modules/identity/identity.module.ts'
+  - 'apps/api/src/modules/identity/ports/realname-verifier.ts'
+  - 'apps/api/src/modules/platform/config/**'
+  - '.env.example'
+  - 'infra/staging/README.md'
+test_paths:
+  - 'test/spec/identity/realname-aliyun/**'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/identity/realname-aliyun/**'
+status: todo
