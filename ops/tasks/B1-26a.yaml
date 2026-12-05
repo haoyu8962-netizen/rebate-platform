@@ -1,0 +1,29 @@
+id: B1-26a
+repo: rebate-platform
+title: B1-26a：生产最小环境的准备（放行范围 A6）——三台机（应用、打款、数据库）的部署与冒烟脚本、数据库与备份、恢复演练做法、告警、反代与证书、KMS 实连与配置签名密钥的接法，加上线前核对清单；只出脚本、配置模板与 runbook，不碰生产
+type: impl
+# 2026-12-04 ops 入账（编排恢复开工通知，负责人 D10-4147 口径；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4 A6、§1.7 第 2 项「照现行 3 台」；05 B1-26；ADR-0002）。随本任务 PR 入账。
+# 现状（2026-12-04 盘点）：infra/ 下只有 staging（deploy.sh、compose.yaml 写死 APP_ENV staging，五个进程同一镜像）；仓库里没有 pgBackRest / WAL 归档 / 恢复演练脚本，没有 nginx 与证书配置；KMS 适配器（platform/kms，B1-30a）只用桩验证过，sdk.ts 自注未对真 KMS 验证；配置签名私钥（config-sign-key.ts）prod 缺失即拒启动，可读文件或 KMS；告警在 infra/monitoring（B1-25a–d）。
+# 做（都放 infra/prod/，环境无关的部分优先复用 staging 与 monitoring，不复制一份再改）：
+#   ① 部署与冒烟：三台机的 compose / systemd 分工（应用机 api、stream、worker、admin；打款机 payout，出网只放支付宝；数据库机 PG + Redis），APP_ENV=prod；部署、回滚、冒烟脚本（健康检查 + smoke-entries + /v1/config 验签 + 版本检查接口）；先迁移再切换，照 staging 的顺序。
+#   ② 数据库：Pigsty 单节点的配置模板（强制 SSL、保护开关、口令随机化与离线留存、archive_timeout 60s）、Redis；首次安装 runbook。
+#   ③ 备份与恢复演练：pgBackRest 到加密 OSS 仓库（周全量、日增量、WAL 归档）的配置模板；恢复到一次性实例 → 不变量 SQL → 分录与事件留痕核对 → 记耗时 的演练脚本与 runbook；结果记 rebate-private 的 records.csv（仓库外）。
+#   ④ 告警：prod 的 Alertmanager / vmalert / 转发器取值模板与 B1-25 宕机类、备份过期、WAL 归档失败规则的接法；critical 短信路径。
+#   ⑤ 反代与证书：nginx（Pigsty infra_portal）六个子域与分享页主机的配置模板，admin / admin-api 来源 IP 白名单，stream 不缓冲、读超时 ≥90 秒；DNS-01 签发与续期（备案前），备案后切 HTTP-01。
+#   ⑥ KMS 实连：只读探针（取一个专用测试密钥、只出是否取到与长度类别、不出值），KMS_* 四个变量与 RAM 角色的接法；配置签名私钥放 KMS、公钥给安卓生产包（A10），签名下发的 bridge_origins 生产取值与验签核对脚本。
+#   ⑦ 上线前核对清单（infra/prod/README.md）：生产短信真发验证（SMS_* 四项、签名与模板已审、白名单号码真收一条）、客服链接配置键、协议版本必读配置键（legal.<type>.*）、版本检查接口的最低版本取值，逐项写「谁做、怎么核、证据放哪」。
+# 不做：不连生产、不跑任何生产命令（命令只由负责人按 runbook 执行，05 B1-26）；不写真实密钥、域名以外的生产取值；缺负责人材料的地方写 TODO(规划/11 §7.1): … — blocked on …，不留假装能用的文件。
+# 规则测试（Codex 先写、先红，test/spec/infra/prod/，不连网、不起真服务，桩跑脚本）：部署脚本不是 APP_ENV=prod 就拒、先迁移后切换、冒烟不过就回滚；KMS 探针与签名核对脚本任何输出不含密钥值；打款机出网放行表只有支付宝；配置模板里没有真实密钥与明文口令；核对清单每项有「谁做、怎么核、证据位置」。
+# 资金相关（打款机出网、密钥只从 KMS 读）照严格评审：Codex 只读对抗评审；停止条件写测 3、规则测试评审 2、实现 3、码评审 3。配置模板能用各自工具 --check / -t 校验的写进 PR。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'infra/prod/**'
+  - 'ops/tasks/B1-26a.yaml'
+test_paths:
+  - 'test/spec/infra/prod/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify:fast', 'test/spec/infra/prod/**']
+status: todo
