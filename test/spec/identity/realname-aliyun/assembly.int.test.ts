@@ -88,23 +88,39 @@ afterAll(async () => {
   }
 });
 
-interface FactoryProvider {
-  readonly provide: unknown;
-  readonly inject?: readonly unknown[];
-  useFactory(...deps: unknown[]): unknown;
-}
+type ProviderClass = new (...deps: unknown[]) => unknown;
+
+type Provider = { readonly provide: unknown } & (
+  | { readonly inject?: readonly unknown[]; useFactory(...deps: unknown[]): unknown }
+  | { readonly useValue: unknown }
+  | { readonly useClass: ProviderClass }
+  | { readonly useExisting: unknown }
+);
 
 interface ModuleAssembly {
-  readonly providers?: readonly unknown[];
+  readonly providers?: readonly (Provider | ProviderClass)[];
 }
 
-function isFactory(provider: unknown): provider is FactoryProvider {
-  return (
-    typeof provider === 'object' &&
-    provider !== null &&
-    'provide' in provider &&
-    'useFactory' in provider &&
-    typeof provider.useFactory === 'function'
+function findProvider(module: ModuleAssembly, token: unknown): Provider | undefined {
+  const provider = module.providers?.find((item) =>
+    typeof item === 'function' ? item === token : item.provide === token,
+  );
+  return typeof provider === 'function' ? { provide: token, useClass: provider } : provider;
+}
+
+function classDependencies(type: ProviderClass): unknown[] {
+  // Nest loads reflect-metadata. Explicit @Inject tokens override emitted constructor types.
+  const metadata = Reflect as typeof Reflect & {
+    getMetadata(key: string, target: ProviderClass): unknown;
+  };
+  const inferred = metadata.getMetadata('design:paramtypes', type) as unknown[] | undefined;
+  const overrides = metadata.getMetadata('self:paramtypes', type);
+  const explicit = overrides as { index: number; param: unknown }[] | undefined;
+  const optional = metadata.getMetadata('optional:paramtypes', type) as number[] | undefined;
+  const tokens = [...(inferred ?? [])];
+  for (const { index, param } of explicit ?? []) tokens[index] = param;
+  return Array.from(tokens, (token, index) =>
+    optional?.includes(index) ? { token, optional: true } : token,
   );
 }
 
@@ -115,19 +131,22 @@ async function service<T>(
   values: Map<unknown, unknown>,
 ): Promise<T> {
   if (values.has(token)) return values.get(token) as T;
-  const provider = module.providers?.find(
-    (item): item is FactoryProvider => isFactory(item) && item.provide === token,
-  );
-  expect(provider, String(token)).toBeDefined();
+  const found = findProvider(module, token);
+  expect(found, String(token)).toBeDefined();
+  const provider = found!;
+  if ('useValue' in provider) return provider.useValue as T;
+  if ('useExisting' in provider) return service(module, provider.useExisting, values);
+
+  const inject = 'useClass' in provider ? classDependencies(provider.useClass) : provider.inject;
   const deps = await Promise.all(
-    (provider?.inject ?? []).map((dep) => {
+    (inject ?? []).map((dep) => {
       if (typeof dep === 'object' && dep !== null && 'token' in dep) {
         const key = dep.token;
         if (
           'optional' in dep &&
           dep.optional === true &&
           !values.has(key) &&
-          !module.providers?.some((item) => isFactory(item) && item.provide === key)
+          !findProvider(module, key)
         ) {
           return undefined;
         }
@@ -136,9 +155,10 @@ async function service<T>(
       return service(module, dep, values);
     }),
   );
-  const instance = (await provider!.useFactory(...deps)) as T;
+  const instance =
+    'useClass' in provider ? new provider.useClass(...deps) : await provider.useFactory(...deps);
   values.set(token, instance);
-  return instance;
+  return instance as T;
 }
 
 function transport() {
@@ -379,6 +399,12 @@ it.each(['staging', 'prod'] as const)(
     expect(await user.count()).toBe(0);
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(auditLines(lines)).toHaveLength(0);
+    expectNoLeak(lines.join(''), [
+      IDENTITY.name,
+      IDENTITY.id_no,
+      CREDENTIALS.accessKeySecret,
+      RESPONSE_MARKER,
+    ]);
   },
 );
 

@@ -104,6 +104,18 @@ it('[AC-B1-13o#1] POST 按实际发出的正文签名，错实现会把姓名证
 it.each([
   { label: '明确不一致', status: 200, raw: vendorBody('2'), outcome: 'mismatch' },
   { label: '服务 Code 非 200', status: 200, raw: vendorBody('2', '500'), outcome: 'unavailable' },
+  {
+    label: '服务 Code 非 200 且 BizCode 一致',
+    status: 200,
+    raw: vendorBody('1', '500'),
+    outcome: 'unavailable',
+  },
+  {
+    label: '服务 Code 不是数字串且 BizCode 一致',
+    status: 200,
+    raw: vendorBody('1', '200-invalid'),
+    outcome: 'unavailable',
+  },
   { label: 'BizCode 其他值', status: 200, raw: vendorBody('3'), outcome: 'unavailable' },
   { label: 'BizCode 缺失', status: 200, raw: vendorBody(), outcome: 'unavailable' },
   { label: 'HTTP 非 2xx', status: 429, raw: vendorBody('1'), outcome: 'unavailable' },
