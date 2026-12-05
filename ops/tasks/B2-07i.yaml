@@ -2,6 +2,7 @@ id: B2-07i
 repo: rebate-platform
 title: 'B2-07i：payout 通道对账明细的存储底座——recon_channel 加提现单关联列与显式序号列；成功列示一经写入不可变、同日同业务单号不同通道单号另存一行、先后只看序号（FU-RECON-CHANNEL-SEQ 提前）'
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C1：生产首单后、白名单内测放量前，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-11-22 funds 入账（编排 D10-2525；原 FU-RECON-CHANNEL-SEQ，提前做，上线前必须）。资金单：Claude 实现、独立方写测、Codex 全量 spec-test 与资金评审。
 # 来由：B2-07h（跨账单日重复打款漏报）两轮资金评审的 S0 都出在同一处——借 recon_channel「一个账单日一个业务单号一行」来表示一张提现单的多条流水与先后：
 #   占位行被后来的成功流水覆盖时继承旧先后（r1）；补跑账单换了一条成功流水把已存的那条盖掉（r2）。不再在 B2-07h 里打补丁，先把存储语义定死，B2-07h 的判定建在它上面。
@@ -19,7 +20,7 @@ type: impl
 refs: [BR-WDR-23]
 refs_hash:
   BR-WDR-23: 7e643fce9aca
-deps: [B2-07j]
+deps: [B2-07j, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/payout/**'
   - 'db/migrations/*_recon-channel-*.sql'

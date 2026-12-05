@@ -2,6 +2,7 @@ id: F1-08ao
 repo: rebate-platform
 title: F1-08ao：打款队列行操作【查询通道结果】与【驳回】（adminQueryPayoutResult、adminRejectWithdrawal，按 BR-WDR-08 / 15 / 17 的条件显示）
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-11-18 入账（前端线 fe，编排 D10-2017：be 核出缺口乙类里后端已有的项，couli-runs/BE-codex/gap-plan-B11-15-20261118.md 第一张表；排在 F1-08al → F1-08fc → 导出记录页 → 小链接之后）。
 # 范围：apps/admin/src/pages/withdrawals/PayoutTabs.tsx 的打款队列行。【查询通道结果】只存凭证、不改状态（BR-WDR-14：只查不重提），对 PAYING 或已有转账尝试的单显示；【驳回】只对未发出转账、可驳回的单（BR-WDR-08 W9 / BR-WDR-10，守卫以服务端为准），必填原因、动态码。条件所需字段以 listAdminWithdrawals 现有字段为准（hold_reason 等）；【重新执行】要等 be ② 批次成员字段，不做（D10-2017）。
 # 资金写操作（RV2）：money 评审。
@@ -12,7 +13,7 @@ refs_hash:
   BR-WDR-17: 25dba2f638b0
   BR-WDR-10: cc2b291be1fd
   BR-ID-34: 6ed9502449a2
-deps: [F1-08bd]
+deps: [F1-08bd, CT-06zzzzzzzx]
 paths:
   - 'apps/admin/src/pages/withdrawals/**'
   - 'apps/admin/src/texts/withdrawals.ts'

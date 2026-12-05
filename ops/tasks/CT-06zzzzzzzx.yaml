@@ -1,0 +1,21 @@
+id: CT-06zzzzzzzx
+repo: rebate-platform
+title: CT-06zzzzzzzx：冻结闸——冻结清单 C1 / C2 里未完成台账的共同前置依赖，本身永不结项；解冻某张即去掉它对本任务的依赖
+type: sync
+# FROZEN 闸本身（2026-12-04 ops 入账；编号取门禁行 CT-06 的下一个空号——它是台账侧的拦截机制，§1.4 第 2 步要求的，不属于 C2 冻结的「门禁继续细化」；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4「怎么执行」第 2 步、§1.7 第 12 项；负责人 2026-12-02 决策 4）。
+# 用途：status.ts 只按「依赖是否都完成」判可开工；冻结任务依赖本任务后，本任务不结项，它们就不会出现在可开工列表里。
+# 不得认领、不得实现、不得置 done / void；不开分支、不起任何轮次。看板上它自己会显示为可开工，忽略（看板显示「冻结」是第 3 步，另起）。
+# 解冻只有一个入口——负责人一句话；解冻某张时，在那张台账里去掉对 CT-06zzzzzzzx 的依赖与它首行的 FROZEN 注释，别的不动。
+# C1（首单后、白名单内测放量前解冻）：B2-07h、B2-07i、B2-07j、B1-08zzg、B2-17a、B2-04zq、CT-24zl。
+# C2（内测之后解冻）：CT-06zzzzze、CT-06zzzzzzzi、B3-03k、B3-07a、B3-07b、B3-06i（§1.6 第 4 项）、CT-27a、B1-36、B2-08g、B2-08h、B2-11za、CT-24zzq、CT-24zzr、CT-24zzs、B2-03y、F1-08ao、B2-02zd、B1-01zzy、B1-02zzzf。
+# 不加闸：CT-24zzw（放行范围 A4，§1.8）；B2-19c（§1.6 第 3 项定 #1142 加标签落地，落地后京东线冻结）；CT-02ze（契约 #1137 已合并，待 done 台账；它的服务端接线 B1-02zzzf 在 C2，已加闸）。
+# 以后新入账的、属于 C1 / C2 的台账，入账时就写这条依赖与首行注释。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'ops/tasks/CT-06zzzzzzzx.yaml'
+impl: claude
+tester: none
+accept: ['pnpm verify:fast']
+status: todo

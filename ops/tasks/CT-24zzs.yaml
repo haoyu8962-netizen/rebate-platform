@@ -2,6 +2,7 @@ id: CT-24zzs
 repo: rebate-platform
 title: 契约：导出记录【重新导出】——POST /admin/v1/exports/{id}/re-export 按一条已有导出任务新建一条任务（同来源、同筛选、同脱敏与否），发起人记当前操作人，按当前权限重新校验；不脱敏的重新要权限、step-up 与理由（D10-2061）
 type: contract
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-11-18 be 入账（编排 D10-2061，fe F1-08fd 缺此契约；排在缺口乙类四对之后，不急）。契约由 Claude 写；实现另开 B2-08h。
 # 只读核过：BR-ID-42 细则「后台导出任务」与 04 §6.6 exports 只定了「重试」（adminRetryExport：只限创建人、只有 failed 可重试、同一任务 id 回到 pending、按当前权限重验、不脱敏的须新 totp step-up 与新理由），没有「重新导出」的说法；BR-ID-33 只管脱敏口径。以下按 D10-2061 作默认写进说明，注明出处为编排默认、待规划回写。
 # 行为：读源任务的 resource、filters、masked，按 adminCreateExport 的规则新建一条任务（新 id、created_by = 当前账号、状态 pending）；源任务不变。校验全部按当前调用者的现有权限重做（导出权限点 export、该来源列表的权限点；只持 user.lookup 的照来源规则要 user_id），不沿用源任务的创建人或理由。
@@ -13,7 +14,7 @@ refs_hash:
   BR-ID-42: 2f9cd1710ed3
   BR-ID-33: a446ae3deba5
 contract_sections: ['11.1']
-deps: []
+deps: [CT-06zzzzzzzx]
 paths:
   - 'contracts/openapi.yaml'
   - 'contracts/oasdiff-accepted.txt'
