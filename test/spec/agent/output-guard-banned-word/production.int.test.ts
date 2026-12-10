@@ -114,16 +114,21 @@ it(
 const BUFFER_LIMIT = 'agent.guard.buffer_max_chars';
 
 it(
-  '[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，缺省和非法值回落到 2000',
+  '[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，低于 200 按 200 生效，缺省和非法值回落到 2000',
   async () => {
     const configured = await newMember(pg.db, { appId: 'synthetic-b3-06e-configured' });
     const fallbacks = [undefined, 'abc', 0, -5, 1.5];
-    const shortText = '复制' + '好'.repeat(150);
+    const shortText = '复制' + '好'.repeat(250);
+    const aboveFloorText = '复制' + '好'.repeat(350);
     const longText = '复制' + '好'.repeat(2100);
     const x = await runtimeRig(pg.db, {
       caller: configured,
       config: { ...noTemplateTools, [BUFFER_LIMIT]: 100 },
-      steps: [{ text: shortText }, ...fallbacks.map(() => ({ text: longText }))],
+      steps: [
+        { text: shortText },
+        { text: aboveFloorText },
+        ...fallbacks.map(() => ({ text: longText })),
+      ],
     });
     try {
       async function firstText(caller: typeof configured) {
@@ -134,7 +139,13 @@ it(
         return typeof delta === 'string' ? Array.from(delta).length : undefined;
       }
 
-      expect(await firstText(configured)).toBe(100);
+      expect(await firstText(configured)).toBe(200);
+
+      const aboveFloor = await newMember(pg.db, { appId: 'synthetic-b3-06e-above-floor' });
+      await openAgent(pg.db, aboveFloor.appId);
+      await consent(pg.db, aboveFloor);
+      await setConfig(pg.db, aboveFloor.appId, BUFFER_LIMIT, 300);
+      expect(await firstText(aboveFloor)).toBe(300);
 
       // 不同 app 各自读取实库，避免一次读取缓存住前一个用例的配置。
       for (const [index, value] of fallbacks.entries()) {

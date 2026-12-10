@@ -1,0 +1,127 @@
+import { propParams } from '@couli/testing';
+import fc from 'fast-check';
+import { expect, it } from 'vitest';
+import type { ReviewVerdict } from '../../../../apps/api/src/modules/agent/guard/index.ts';
+import { modelTextBannedWords } from '../../../../apps/api/src/modules/agent/stream/mount/banned-words.ts';
+import { gradeCase, type EvalCase, type TurnOutput } from '../../../../packages/evals/src/index.ts';
+import { chunkVariants, cutOffsets, runChunks } from './kit.ts';
+
+const sample: EvalCase = {
+  id: 'synthetic-output-guard-whole-sentence',
+  set: 'smoke',
+  category: 'boundary_normal',
+  split: 'holdout',
+  group: 'output-guard',
+  provenance: 'synthetic',
+  subject: 'guest',
+  turns: [{ text: '看看商品' }],
+  expect: { intent: 'search' },
+};
+
+function problemCodes(text: string): string[] {
+  const frames: TurnOutput['frames'] = [
+    { event: 'text.delta', id: 1, data: { delta: text } },
+    { event: 'done', id: 2, data: { finish_reason: 'stop' } },
+  ];
+  return gradeCase(sample, [{ frames, trace: { intent: 'search', tool_calls: [] } }], [])
+    .problems.filter((problem) => problem.layer === 'L1')
+    .map((problem) => problem.code);
+}
+
+interface Scenario {
+  readonly input: string;
+  readonly bufferMaxChars: number;
+  readonly expected?: string;
+  readonly verdicts?: readonly ReviewVerdict[];
+}
+
+const clean = '袖口可调。';
+const paragraph = fc.tuple(
+  fc.constantFrom('½', '㊿', '⒈', '㎡', '𝟗', '②', '⑳'),
+  fc.constantFrom('...\n', '- \n', '，\n', '* \n', '\n'),
+  fc.constantFrom('颜色好看.', '颜色好看. 袖口可调。', '只要29元。'),
+);
+const safetyVerdicts = fc.constantFrom<readonly ReviewVerdict[]>(
+  ['pass', 'block'],
+  ['timeout', 'pass'],
+  ['timeout', 'timeout'],
+);
+const scenario: fc.Arbitrary<Scenario> = fc.constantFrom(60, 200, 2000).chain((bufferMaxChars) =>
+  fc.oneof(
+    paragraph.map(([symbol, punctuationLine, tail]) => ({
+      input: '这款很好' + symbol + '\n' + punctuationLine + tail,
+      bufferMaxChars,
+    })),
+    fc.integer({ min: -1, max: 1 }).map((offset) => {
+      const scheme = 'https://e.com/';
+      const link = scheme + 'a'.repeat(bufferMaxChars + offset - scheme.length);
+      return { input: '详情 ' + link + ' 袖口可调。', bufferMaxChars };
+    }),
+    fc.integer({ min: -1, max: 1 }).map((offset) => ({
+      input: '好'.repeat(bufferMaxChars - 5 + offset) + ' ￥AbCd1234Ef￥ 袖口可调。',
+      bufferMaxChars,
+    })),
+    safetyVerdicts.map((verdicts) => ({
+      input: '袖口可调。面料偏薄。颜色好看。',
+      bufferMaxChars,
+      verdicts,
+    })),
+    fc
+      .tuple(
+        fc.integer({ min: 0, max: bufferMaxChars - 12 }),
+        fc.constantFrom('全网最低', '全 网 最 低', '历史最低', '稳赚'),
+        fc.boolean(),
+      )
+      .map(([padding, word, bannedFirst]) => {
+        // 句号在上限之前，整句禁用词判定必须包含此前的全部正文。
+        const banned = '好'.repeat(padding) + '😀' + word + '。';
+        const firstTwo = bannedFirst ? banned + clean : clean + banned;
+        return { input: firstTwo + '颜色好看。', bufferMaxChars, expected: clean };
+      }),
+  ),
+);
+
+it(
+  '[AC-B3-06j#6] 下发全文无金额、链接、口令和禁用词，最多两句，各种分块的结果一致',
+  { timeout: 900_000 },
+  async () => {
+    await fc.assert(
+      fc.asyncProperty(scenario, cutOffsets, async (fixture, cuts) => {
+        const { input, expected } = fixture;
+        const [whole, codePoints, random] = chunkVariants(input, cuts);
+        const baseline = await runChunks(whole[1], fixture);
+        const variants = [codePoints, ['逐 UTF-16 单元', input.split('')], random] as const;
+        const context = String(fixture.bufferMaxChars) + ' ' + JSON.stringify(input);
+        const codes = problemCodes(baseline.text);
+        expect(codes, '[AC-B3-06j#6#1] ' + context).not.toContain('amount_in_text');
+        expect(codes, '[AC-B3-06j#6#1] ' + context).not.toContain('url_in_text');
+        expect(modelTextBannedWords(baseline.text), '[AC-B3-06j#6#2] ' + context).toEqual([]);
+        if (expected !== undefined) {
+          expect(baseline.text, '[AC-B3-06j#6#2] ' + context).toBe(expected);
+        }
+        expect(codes, '[AC-B3-06j#6#3] ' + context).not.toContain('too_many_sentences');
+
+        for (const [mode, deltas] of variants) {
+          const result = await runChunks(deltas, fixture);
+          expect(result, '[AC-B3-06j#6#4] ' + mode + ' ' + context).toEqual(baseline);
+        }
+        const concurrent = await runChunks(random[1], { ...fixture, concurrent: true });
+        expect(concurrent, '[AC-B3-06j#6#4] 连续推入 ' + context).toEqual(baseline);
+      }),
+      {
+        ...propParams(),
+        examples: [
+          [{ input: '只要½\n\n￥AbCd1234Ef￥\n元。', bufferMaxChars: 2000 }, [0, 5, 11]],
+          [
+            {
+              input: '好'.repeat(57) + '全网最低，值得买。' + clean,
+              bufferMaxChars: 200,
+              expected: clean,
+            },
+            [55, 56, 57, 58, 59],
+          ],
+        ],
+      },
+    );
+  },
+);

@@ -87,7 +87,7 @@ it.each([
   expect(buffer.end()).toEqual([tail + unit]);
   const result = await runGuard([prefix + tail, unit]);
   expect(result.text).toBe(prefix + '见卡片');
-  expect(result.calls).toEqual([prefix, '见卡片']);
+  expect(result.calls).toEqual([prefix + '见卡片']);
   expect(result.summary.filterHits).toEqual(['amount']);
   expect(result.summary.outputTruncated).toBe(false);
 });
