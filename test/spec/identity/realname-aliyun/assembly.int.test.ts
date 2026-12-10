@@ -337,7 +337,7 @@ it.each(['staging', 'prod'] as const)(
     expect(await user.row()).toEqual(failed);
     const timedOut = await timeOut(() => user.submit(live));
     // BR-ID-25 and submitRealname's OpenAPI description disagree on the upstream timeout code.
-    expect([50301, 50401]).toContain(timedOut.code);
+    expect(timedOut.code).toBe(50301);
     expect(await user.count()).toBe(1);
     expect(await user.row()).toEqual(failed);
     answer('1');
