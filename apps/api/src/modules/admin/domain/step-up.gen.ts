@@ -958,6 +958,46 @@ export const ADMIN_STEP_UP = {
     },
     {
       "method": "GET",
+      "path": "/admin/v1/commission-rules",
+      "operation_id": "adminListCommissionRuleVersions"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/commission-rules",
+      "operation_id": "adminCreateCommissionRuleDraft"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/v1/commission-rules/:rule_version_id",
+      "operation_id": "adminGetCommissionRuleVersion"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/v1/commission-rules/:rule_version_id",
+      "operation_id": "adminDeleteCommissionRuleDraft"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/v1/commission-rules/:rule_version_id/validation",
+      "operation_id": "adminValidateCommissionRuleDraft"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/commission-rules/:rule_version_id/trials",
+      "operation_id": "adminRunCommissionRuleTrial"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/commission-rules/:rule_version_id/publish",
+      "operation_id": "adminPublishCommissionRuleVersion"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/v1/commission-rules/:rule_version_id/revoke",
+      "operation_id": "adminRevokeCommissionRuleVersion"
+    },
+    {
+      "method": "GET",
       "path": "/admin/v1/appeals",
       "operation_id": "adminListAppeals"
     },
