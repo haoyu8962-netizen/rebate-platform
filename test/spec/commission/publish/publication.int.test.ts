@@ -209,7 +209,15 @@ it('[AC-B2-03k#3] BR-CALC-06/07 校验原样返回领域结果且只读', async 
   ]);
   expect(result).toBe(validator.mock.results.at(-1)?.value);
   expect(await stored(db, f.input.appId)).toEqual(before);
-  expect(f.append).not.toHaveBeenCalled();
+  expect(f.append.mock.calls).toEqual([
+    [
+      expect.objectContaining({
+        action: 'commission.rule.validate',
+        target: f.draftId,
+        after: expect.objectContaining({ valid: true }),
+      }),
+    ],
+  ]);
 });
 
 const invalidDrafts: {
