@@ -241,7 +241,7 @@ it('[AC-B1-13d#8] 成功二要素调用、规范化号码与加密落库、Clock
 });
 
 it.each(['timeout', 'unavailable', 'throw'] as const)(
-  '[AC-B1-13d#9] 供应商 %s 回 50301，预占回退，不写失败密文且不泄露异常内容',
+  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',
   async (mode) => {
     const f = await fixture(kit);
     if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));
