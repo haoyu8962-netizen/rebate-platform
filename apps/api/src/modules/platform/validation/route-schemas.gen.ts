@@ -16344,6 +16344,409 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       }
     }
   },
+  "adminListCommissionRuleVersions": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "querystring": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 1
+        },
+        "page_size": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 20
+        },
+        "status": {
+          "type": "string",
+          "description": "contracts/enums/fund.yaml `commission_rule_status` (BR-CALC-11, BR-CALC-22): draft = saved,\nnot published (editable only by deleting it and drafting again); published = published,\nnever edited; revoked = a published version revoked before its effective_from.\n",
+          "enum": [
+            "draft",
+            "published",
+            "revoked"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "adminCreateCommissionRuleDraft": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "body": {
+      "type": "object",
+      "description": "A new draft (BR-CALC-22). Rows may be missing or above the BR-CALC-07 total limit: such a\ndraft is saved and GET …/validation lists the problems.\n",
+      "additionalProperties": false,
+      "required": [
+        "effective_from",
+        "base_version_id",
+        "indirect_enabled",
+        "rules",
+        "reserves"
+      ],
+      "properties": {
+        "effective_from": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the version is to take effect (+08:00, BR-CALC-11); at publishing it must be at\nor after the publishing moment and later than every published, unrevoked version's.\n"
+        },
+        "base_version_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The latest published version the draft is drafted on (BR-CALC-22); null while the app\nhas no published version. Saving checks only that it is a valid published version\n(unknown, revoked or never published → 20001 data.fields=[base_version_id]; saving never\nanswers base_version_changed); the trial and publishing both compare it with the latest\npublished version (different → 20902 data.resource=commission_rule_version,\ndata.reason=base_version_changed).\n"
+        },
+        "indirect_enabled": {
+          "type": "boolean",
+          "description": "Whether the version pays the indirect share r_indirect_bp (BR-CALC-05)."
+        },
+        "rules": {
+          "type": "array",
+          "description": "Rule rows (BR-CALC-06); an empty or incomplete list is saved.",
+          "items": {
+            "type": "object",
+            "description": "One rule row of a version (BR-CALC-06): the ratios for one platform, level and order type.\nr_own_bp goes to the order's owner by the owner's level, r_direct_bp to the direct upline\nby the upline's level, r_indirect_bp to the indirect upline by that account's level, and\nonly when the version has indirect_enabled (BR-CALC-04, BR-CALC-05, BR-CALC-24).\n",
+            "additionalProperties": false,
+            "required": [
+              "platform",
+              "level",
+              "order_type",
+              "r_own_bp",
+              "r_direct_bp",
+              "r_indirect_bp"
+            ],
+            "properties": {
+              "platform": {
+                "type": "string",
+                "description": "Platform (contracts/enums/platform.yaml platform).",
+                "enum": [
+                  "taobao",
+                  "jd",
+                  "pdd",
+                  "meituan",
+                  "vip",
+                  "douyin",
+                  "eleme",
+                  "kuaishou",
+                  "suning"
+                ]
+              },
+              "level": {
+                "type": "string",
+                "description": "Distribution level of the user (enum user_level; not shown to the user, OPS-20).",
+                "enum": [
+                  "L1",
+                  "L2",
+                  "L3"
+                ]
+              },
+              "order_type": {
+                "type": "string",
+                "description": "Self purchase or share (contracts/enums/trade.yaml buy_type; BR-ATTR-08).",
+                "enum": [
+                  "self",
+                  "share"
+                ]
+              },
+              "r_own_bp": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0,
+                "maximum": 8000,
+                "description": "A commission ratio in basis points (1/10000); a single ratio is 0–8000 (BR-CALC-07)."
+              },
+              "r_direct_bp": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0,
+                "maximum": 8000,
+                "description": "A commission ratio in basis points (1/10000); a single ratio is 0–8000 (BR-CALC-07)."
+              },
+              "r_indirect_bp": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0,
+                "maximum": 8000,
+                "description": "A commission ratio in basis points (1/10000); a single ratio is 0–8000 (BR-CALC-07)."
+              }
+            }
+          }
+        },
+        "reserves": {
+          "type": "array",
+          "description": "Reserve rows, one per platform (BR-CALC-06); an empty or incomplete list is saved.",
+          "items": {
+            "type": "object",
+            "description": "The platform reserve ratio of a version, one per platform (BR-CALC-02, BR-CALC-06); not by\nlevel, order type or person.\n",
+            "additionalProperties": false,
+            "required": [
+              "platform",
+              "reserve_bp"
+            ],
+            "properties": {
+              "platform": {
+                "type": "string",
+                "description": "Platform (contracts/enums/platform.yaml platform).",
+                "enum": [
+                  "taobao",
+                  "jd",
+                  "pdd",
+                  "meituan",
+                  "vip",
+                  "douyin",
+                  "eleme",
+                  "kuaishou",
+                  "suning"
+                ]
+              },
+              "reserve_bp": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "Platform reserve ratio in basis points (1/10000), 0–10000 (BR-CALC-02)."
+              }
+            }
+          }
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40,
+          "description": "Optional note, at most 40 characters (longer → 20001 with data.fields=[note])."
+        }
+      }
+    }
+  },
+  "adminGetCommissionRuleVersion": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "rule_version_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "rule_version_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "adminDeleteCommissionRuleDraft": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "rule_version_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "rule_version_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "adminValidateCommissionRuleDraft": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "rule_version_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "rule_version_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "adminRunCommissionRuleTrial": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "rule_version_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "rule_version_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "adminPublishCommissionRuleVersion": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "rule_version_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "rule_version_id"
+      ],
+      "additionalProperties": false
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trial_id"
+      ],
+      "properties": {
+        "trial_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    }
+  },
+  "adminRevokeCommissionRuleVersion": {
+    "headers": {
+      "type": "object",
+      "properties": {
+        "x-trace-id": {
+          "type": "string",
+          "description": "Echo of a well-formed X-Trace-Id request header, otherwise a generated UUID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": []
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "rule_version_id": {
+          "type": "string",
+          "description": "Entity id, a UUIDv7 string (04 §5).",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "rule_version_id"
+      ],
+      "additionalProperties": false
+    }
+  },
   "adminListAppeals": {
     "headers": {
       "type": "object",
