@@ -1,0 +1,30 @@
+id: B1-26a
+repo: rebate-platform
+title: B1-26a：生产最小环境的准备（放行范围 A6）——prod 装在现有 staging 那台机上、两套同机（规划 20261205 §7）：prod 的部署与冒烟脚本、单独的库与备份、恢复演练做法、告警（含磁盘）、反代与证书、KMS 实连与配置签名密钥的接法，加上线前核对清单；只出脚本、配置模板与 runbook，不碰生产
+type: impl
+# 2026-12-04 ops 入账（编排恢复开工通知，负责人 D10-4147 口径；规划 20261202 §1.4 A6；05 B1-26；ADR-0002）。12-07 按负责人 12-05 两次改定重写范围（规划 docs/changes/20261205-生产内测起单机.md 全文、§7；D10-4151 / D10-4152）：生产不另开机器，装在现有 staging 那台上，staging 保留。单独开入账 PR（写测按惯例读主干台账，先例 #1084）。
+# 现状（12-04 盘点）：infra/ 只有 staging（compose 写死 APP_ENV staging，五个进程同一镜像）；仓库里没有 pgBackRest / WAL 归档 / 恢复演练脚本，没有 nginx 与证书配置；KMS 适配器（B1-30a）只用桩验过；配置签名私钥 prod 缺就拒启动（文件或 KMS），签 /v1/config 的 bridge_origins；告警在 infra/monitoring（B1-25a–d）。机器（12-05 只读）：4 核、7.5G（可用约 3.8G）、单盘 70G 已用 23G、无数据盘。
+# 做（都放 infra/prod/，环境无关的部分复用 staging 与 monitoring，不复制一份再改）：
+#   ① 部署与冒烟：prod 自己的 compose 项目、系统用户、环境文件（只放非密钥项，密钥只从 KMS 读、不进 staging 的环境文件）；APP_ENV=prod；部署、回滚、冒烟脚本（健康检查 + smoke-entries + /v1/config 验签 + 版本检查接口），先迁移再切换；两套的端口、网络、卷名互不重叠。
+#   ② payout 隔离（BR-WDR-13 不改，规划 20261205 §2）：prod payout 单独容器与系统用户，不映射入站端口；打款通道密钥用只发给 prod payout 的专用 RAM 凭据从 KMS 读（不用整机实例角色）；出站白名单按容器网络用本机防火墙做，只放支付宝；prod 与 staging 两个 payout 两份凭据。
+#   ③ 数据库：prod 单独的库与角色，staging 的任何角色连不上 prod 的库（pg_hba 与授权两层）；强制 SSL、口令随机化与离线留存；PG 与 Redis 内存参数按同机重算（给出取值与依据）。
+#   ④ 备份与恢复演练：prod 单独的加密 OSS 备份 bucket（周全量、日增量、WAL 归档、archive_timeout 60s）的 pgBackRest 配置模板；恢复到一次性实例 → 不变量 SQL → 分录与事件留痕核对 → 记耗时 的演练脚本与 runbook；恢复演练在同机做时的磁盘余量核算。
+#   ⑤ 告警：prod 的 Alertmanager / vmalert / 转发器接法与 B1-25 宕机类、备份过期、WAL 归档失败规则；加整机磁盘占用告警与清理做法（镜像、日志、旧备份，单盘写满会同时停两套）；critical 短信路径。
+#   ⑥ 反代与证书：prod 域名与证书和 staging 分开（备案前 DNS-01），admin / admin-api 来源 IP 白名单，stream 不缓冲、读超时 ≥90 秒。
+#   ⑦ KMS 实连：只读探针（取专用测试项、只出取到与否、不出值）；验「用应用容器的身份取打款通道密钥被拒」；配置签名私钥放 KMS、公钥给安卓生产包（A10），bridge_origins 生产取值与验签核对脚本。
+#   ⑧ 上线前核对清单（infra/prod/README.md）：生产短信真发、客服链接配置键、协议版本必读配置键（legal.<type>.*）、版本检查最低版本，逐项写谁做、怎么核、证据放哪；另列「同机放不下或不安全」的地方。
+# 不做：不连生产、不跑任何生产命令（命令只由负责人照 runbook 执行，05 B1-26）；不写真实密钥；缺负责人材料处写 TODO(规划/11 §7.1): … — blocked on …。
+# 规则测试（Codex 先写、先红，test/spec/infra/prod/，不连网、不起真服务，桩跑脚本）：部署脚本不是 APP_ENV=prod 就拒、先迁移后切换、冒烟不过就回滚；prod 与 staging 的 compose 项目名、端口、卷名、环境文件路径不重叠；prod payout 无入站端口、出站放行表只有支付宝；KMS 探针与签名核对输出不含密钥值；模板无真实密钥与明文口令；清单每项有人有法有证据位置。
+# 资金相关照严格评审：Codex 只读对抗评审；停止条件写测 3、规则测试评审 2、实现 3、码评审 3。配置模板能用各自工具 --check / -t 校验的写进 PR。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'infra/prod/**'
+  - 'ops/tasks/B1-26a.yaml'
+test_paths:
+  - 'test/spec/infra/prod/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify:fast', 'test/spec/infra/prod/**']
+status: todo
