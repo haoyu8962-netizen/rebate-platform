@@ -292,7 +292,7 @@ codes:
     sources: [BR-ID-01, BR-WDR-03, BR-WDR-07]
   - code: 20902
     http: 409
-    meaning: 状态已变化（并发修改冲突；后台分佣规则版本 data.resource=commission_rule_version 时 data.reason 为 base_version_changed（发布时最新已发布版本已不是草稿的基准版本，须基于新版本重新起草、试算，BR-CALC-22）或 already_effective（撤销已生效的版本，BR-CALC-11），不带 reason 为版本状态不对；data.resource=commission_rule_trial 时 data.reason 为 trial_expired（试算超过 10 分钟）或 trial_sample_changed（试算后样本数据变了；样本订单只因补贴类佣金变化写了新金额版本、各方份额不变的不算变化，原试算仍可发布，BR-CALC-22 细则、D10-1258），须重新试算）
+    meaning: 状态已变化（并发修改冲突；后台分佣规则版本 data.resource=commission_rule_version 时 data.reason 为 base_version_changed（试算或发布时最新已发布版本已不是草稿的基准版本，须基于新版本重新起草、试算，BR-CALC-22；起草只查基准是不是有效的已发布版本，不回此 reason）或 already_effective（撤销已生效的版本，BR-CALC-11），不带 reason 为版本状态不对；data.resource=commission_rule_trial 时 data.reason 为 trial_expired（试算超过 10 分钟）或 trial_sample_changed（试算后样本数据变了，样本窗口以试算请求时刻为锚，[试算时刻 − 7 天, 试算时刻)；样本订单只因补贴类佣金变化写了新金额版本、各方份额不变的不算变化，原试算仍可发布，BR-CALC-22 细则、D10-1258），须重新试算）
     action: 刷新详情
     retry: 刷新后
     retry_kind: after_action
