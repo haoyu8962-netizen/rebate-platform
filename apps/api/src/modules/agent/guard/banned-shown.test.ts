@@ -49,46 +49,46 @@ const sorted = (hits: readonly string[]): string[] => [...hits].sort();
 
 const LONG_LINK =
   'https://example.com/item?sku=764032123456&campaign=autumn-shopping-recommendation&channel=agent!';
-// 60 code units ending in 全网: the forced flush delivers them before the rest of the sentence.
+// 60 code units ending in 全网: the forced flush at 60 (wholeSentences false) cut the sentence here.
 const SIXTY =
   '这款适合日常通勤，容量够放雨伞和水杯，肩带也可以调节，如果你更在意轻便，可以先看卡片里的尺寸和重量，这一款卖家还号称全网';
 
-it('[AC-B3-06g#12] a sentence cut at 60 whose link leaves its ! to the text reads on after it', async () => {
+it('[AC-B3-06g#12] a long sentence whose link leaves its ! to the text is judged whole and dropped whole', async () => {
   // Review round 2 · A: the ! after the link is the link's in the raw text and text once the link
-  // is deleted; what follows it is still read after 这款全网.
+  // is deleted; the whole sentence, filtered, reads 这款全网 ! 最低 and goes unsent.
   const input = `这款全网 ${LONG_LINK} 最低。`;
   for (const deltas of everySplit(input)) {
     const result = await run(deltas, WORDS);
     const context = JSON.stringify(deltas);
-    expect(result.text.startsWith('这款全网'), context).toBe(true);
+    expect(result.text, context).toBe('');
+    expect(result.calls, context).toEqual([]);
     expect(WORDS(result.text), context).toEqual([]);
     expect(result.summary.filterHits, context).toContain('banned_word');
     for (const call of result.calls) expect(call, context).not.toContain('最低');
   }
 });
 
-it('[AC-B3-06g#12] the sentence after a dropped one is read after the delivered text', async () => {
-  // Review round 2 · B: 这一款卖家还号称全网 went out; the rest of its sentence is dropped, and the
-  // next sentence 最低档也适合通勤。 reads 全网最低 after it, so it is dropped too, keeping its place.
+it('[AC-B3-06g#12] a long sentence dropped whole leaves no head behind: the next sentence is read alone and goes', async () => {
+  // Review round 2 · B: the first sentence, read whole, holds 全网 最低 once its link is deleted and
+  // goes unsent; nothing of it was delivered, so the next sentence 最低档也适合通勤。 reads alone.
   const input = `${SIXTY} https://example.com 最低。最低档也适合通勤。`;
   for (const deltas of everySplit(input)) {
     const result = await run(deltas, WORDS);
     const context = JSON.stringify(deltas);
-    expect(result.text, context).toBe(SIXTY);
-    expect(result.calls, context).toEqual([SIXTY]);
+    expect(result.text, context).toBe('最低档也适合通勤。');
+    expect(result.calls, context).toEqual(['最低档也适合通勤。']);
     expect(sorted(result.summary.filterHits), context).toEqual(['banned_word', 'url']);
     expect(result.summary.outputTruncated, context).toBe(false);
   }
 });
 
-it('[AC-B3-06g#12] the raw judgment path of the same shape: the next sentence completes the word', async () => {
-  const head = '好'.repeat(57) + '全网最';
+it('[AC-B3-06g#12] the raw judgment path of the same shape: the long sentence is dropped whole and the next one goes', async () => {
   const input = '好'.repeat(57) + '全网最低，值得买。低价好物可以看看。';
   for (const deltas of everySplit(input)) {
     const result = await run(deltas, WORDS);
     const context = JSON.stringify(deltas);
-    expect(result.text, context).toBe(head);
-    expect(result.calls, context).toEqual([head]);
+    expect(result.text, context).toBe('低价好物可以看看。');
+    expect(result.calls, context).toEqual(['低价好物可以看看。']);
     expect(result.summary.filterHits, context).toEqual(['banned_word']);
     expect(result.summary.outputTruncated, context).toBe(false);
   }
