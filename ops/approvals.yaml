@@ -1649,3 +1649,9 @@ approvals:
     granted: true
     date: '2026-12-10'
     note: '编排 D10-4165 回 ops 12-10 20:28：第 268 条那轮追加评审报一条 S1（属实）——防火墙只挂在 DOCKER-USER（FORWARD），而 PG、Redis 跑在本机、容器用节点内网地址连（infra/staging/README.md 第 29 行），这种包走 INPUT，payout 仍能连本机 Redis 等服务；另两条 S2 与范围外一条误红。BR-WDR-13 属打款隔离，本轮只加严测试，不动实现与码评审次数，不碰生产。止损：这一轮评审再不过，不再加轮，剩余发现写成实现硬要求交码评审卡，并报负责人。写测次数照先例停在上限（D10-3957，FU-STATE-EXTRA-ROUNDS）。不改金额计算、订单归属与授权规则，不放宽密钥扫描。开时主干末条 269，合并时顺延为 271（270 已由 B3-06j 的追加评审占用）。'
+  - id: 272
+    row: 4
+    title: 'B1-26a 规则测试更正两处断言并追加 1 轮只看这两处的增量规则测试评审（编排 D10-4169，依规划/11 §7.1 由编排定）——[AC-B1-26a#18#2] pgBackRest 没有 oss 仓库类型，改钉 repo1-type=s3、repo1-s3-bucket 含 prod 不含 staging、repo1-s3-endpoint 以 aliyuncs.com 结尾；[AC-B1-26a#18#1] 角色名单在迁移 GRANT … TO 之外加认 OWNER TO 出现的角色（couli_migrator）。由 ops 机械改，不走 Codex，不计写测与实现次数；评审独立 Claude、增量，只评这两处'
+    granted: true
+    date: '2026-12-10'
+    note: '编排 D10-4169 回 ops 12-10 22:40：实现 1（Opus）报两处规则测试与现实冲突，都是 ops 写测事实页写错、正确模板必红——pgBackRest 仓库类型只有 azure / cifs / gcs / posix / s3 / sftp，OSS 走 S3 兼容接口；迁移角色 couli_migrator 在迁移里只以 OWNER TO 出现，原名单只读 GRANT … TO，pg_hba 放不进它、生产迁移连不上库。更正后 cipher、prod 桶名、库名、行类型与方法要求不变，迁移里 OWNER TO 只出现 couli_migrator 一个角色。第三处（payout 出站与 KMS、专用凭据）属 BR-WDR-13 取值，本单保持 dry_run + TODO、README 列为上线真打款前必须定，编排报负责人，不在本条。不改金额计算、订单归属与授权规则，不放宽密钥扫描，不涉生产。开时主干末条 271。'
