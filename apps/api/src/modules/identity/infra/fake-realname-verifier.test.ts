@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createRootLogger, type LogLevel } from '../../platform/index.ts';
 import { maskName } from '../domain/mask-name.ts';
+import type { RealnameVerificationResult } from '../ports/realname-verifier.ts';
 import {
   FAKE_REALNAME_PROVIDER,
   STAGING_TEST_REALNAME_AUDIT_EVENT,
@@ -162,4 +163,52 @@ it('[AC-B1-13n#u7] 根 logger 级别高于 info（LOG_LEVEL=warn / error / silen
     });
     expect(lines.some((line) => line['msg'] === 'unit_root_info')).toBe(false);
   }
+});
+
+// B1-13o. Wrong implementations caught: a listed user_id sent to the vendor (billed, real answer
+// instead of the test identity), an unlisted one refused although a vendor is configured, the
+// vendor's answer replaced, a test identity honoured outside staging.
+it('[AC-B1-13o#u8] staging 名单优先：名单内判一致、不调用 fallback；名单外与非 staging 交 fallback，原样返回其结果', async () => {
+  const { logger, lines } = memoryLogger();
+  const vendor = vi
+    .fn<(request: ReturnType<typeof input>) => Promise<RealnameVerificationResult>>()
+    .mockResolvedValue({ outcome: 'mismatch', provider: 'unit-vendor' });
+  const options: Parameters<typeof createStagingTestRealnameVerifier>[0] & { appEnv: string } = {
+    appEnv: 'staging',
+    userIds: LISTED,
+    logger,
+    fallback: { verify: vendor },
+  };
+  const verifier = createStagingTestRealnameVerifier(options);
+  await expect(verifier!.verify(input(LISTED[0]!))).resolves.toEqual({
+    outcome: 'match',
+    provider: STAGING_TEST_REALNAME_PROVIDER,
+  });
+  expect(vendor).not.toHaveBeenCalled();
+  await expect(verifier!.verify(input(OUTSIDER))).resolves.toEqual({
+    outcome: 'mismatch',
+    provider: 'unit-vendor',
+  });
+  expect(vendor).toHaveBeenCalledExactlyOnceWith(input(OUTSIDER));
+  vendor.mockResolvedValueOnce({ outcome: 'timeout' });
+  await expect(verifier!.verify(input(OUTSIDER))).resolves.toEqual({ outcome: 'timeout' });
+
+  (options as { appEnv: string }).appEnv = 'prod';
+  await expect(verifier!.verify(input(LISTED[0]!))).resolves.toEqual({
+    outcome: 'mismatch',
+    provider: 'unit-vendor',
+  });
+  expect(vendor).toHaveBeenCalledTimes(3);
+  expect(lines.filter((line) => line['event'] === STAGING_TEST_REALNAME_AUDIT_EVENT)).toHaveLength(
+    1,
+  );
+
+  // A null fallback keeps the B1-13n answer for outsiders.
+  const without = createStagingTestRealnameVerifier({
+    appEnv: 'staging',
+    userIds: LISTED,
+    logger,
+    fallback: null,
+  });
+  await expect(without!.verify(input(OUTSIDER))).resolves.toEqual({ outcome: 'unavailable' });
 });

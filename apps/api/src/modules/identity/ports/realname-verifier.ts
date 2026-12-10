@@ -3,11 +3,11 @@
 // attempt, after the format, age, daily-attempt and occupied-ID checks.
 // - match / mismatch: a definite answer of the vendor (counts one attempt); `provider` names the
 //   vendor (non-blank, stored in realname.provider).
-// - timeout / unavailable: no definite answer (released, not counted; 50401 / 50301). A rejection
-//   is treated as unavailable; its error is never logged or echoed (it may carry the submitted
-//   values).
-// The adapter owns its own timeout. Only the fake adapter exists (local / test); staging / prod
-// inject none until a vendor is chosen (50301).
+// - timeout / unavailable: no definite answer (released, not counted; the member submission answers
+//   50301 for both, the admin correction 50401 / 50301). A rejection is treated as unavailable; its
+//   error is never logged or echoed (it may carry the submitted values).
+// The adapter owns its own timeout. The fake adapter serves local / test; staging / prod use the
+// Aliyun Id2MetaVerify adapter when its AccessKey pair is configured (B1-13o), else none (50301).
 //
 // Also compiled by the `test` project: erasable syntax only.
 

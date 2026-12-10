@@ -13,7 +13,8 @@
 // The real-name correction (B1-27a; BR-ID-25 细则「实名更正」): app.module also hands in payout's
 // withdrawal readers, a read-only id_no blocklist match over risk's digests and the token of the
 // isolated store's own field cipher (PRIOR_IDENTITY_FIELD_CRYPTO); the two-element vendor is
-// createRealnameVerifier of the environment, assembled while the entry starts. Its age line reads
+// createConfiguredRealnameVerifier of the configuration (the Aliyun adapter in staging / prod when its
+// AccessKey pair is configured, B1-13o), assembled while the entry starts. Its age line reads
 // minor.min_realname_age (BR-ID-26 细则「配置」) through content's configuration reader over the
 // entry's database — the one app.module hands in as dataCopyCalendar (the admin entry assembles no
 // IdentityModule, so IDENTITY_CONFIG is not there); without it the line is 14. Without a database,
@@ -82,7 +83,7 @@ import {
   type AdminRealnameCorrectionOptions,
 } from './application/admin-realname-correction.ts';
 import { AdminUserRealnameController } from './http/admin/user-realname.controller.ts';
-import { createRealnameVerifier } from './infra/fake-realname-verifier.ts';
+import { createConfiguredRealnameVerifier } from './infra/aliyun-realname-verifier.ts';
 import { createNicknameReview } from './infra/nickname-review.ts';
 import { AdminUserReveal, type AdminRevealStore } from './application/admin-user-reveal.ts';
 import { AdminUserRevealController } from './http/admin/user-reveal.controller.ts';
@@ -247,8 +248,10 @@ export class IdentityAdminModule {
             priorCrypto?: FieldCrypto,
             events?: EventBus,
           ): AdminRealnameCorrection => {
-            // BR-ID-25: the fake two-element verifier in local / test; none in staging / prod yet.
-            const verifier = createRealnameVerifier(config.appEnv);
+            // BR-ID-25: the fake two-element verifier in local / test; staging / prod use the Aliyun
+            // adapter when its AccessKey pair is configured (B1-13o), else none (50301). Never the
+            // staging test identity.
+            const verifier = createConfiguredRealnameVerifier(config, { clock, logger });
             if (verifier === null) logger.warn({}, 'admin_realname_verifier_unconfigured');
             return db === undefined ||
               crypto === undefined ||

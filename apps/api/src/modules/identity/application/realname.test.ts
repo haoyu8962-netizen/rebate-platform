@@ -333,10 +333,10 @@ it('[AC-B1-13d][BR-ID-25] the same key with other values is another request (cou
   expect(t.verify).toHaveBeenCalledTimes(2);
 });
 
-it('[AC-B1-13d][BR-ID-25] after 50401 the same key reserves again and finally counts once', async () => {
+it('[AC-B1-13d][BR-ID-25] after a vendor timeout (50301) the same key reserves again and finally counts once', async () => {
   const t = setup();
   t.verify.mockResolvedValueOnce({ outcome: 'timeout' });
-  await expect(t.submit('key-bbbbbbbb')).resolves.toEqual({ code: 50401 });
+  await expect(t.submit('key-bbbbbbbb')).resolves.toEqual({ code: 50301 });
   expect(t.redis.store.get(COUNT_KEY)).toBe('0');
   expect([...t.redis.store.keys()]).toEqual([COUNT_KEY]);
   t.verify.mockResolvedValueOnce({ outcome: 'mismatch', provider: 'unit' });
