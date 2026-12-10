@@ -8150,11 +8150,12 @@ export interface paths {
          *     Base version: an unknown `base_version_id` (or one of another app) is 20001 with
          *     `data.fields=[base_version_id]`; so is one that exists but is not a published, unrevoked
          *     version (a revoked version, or a draft that was never published) — 20001 with
-         *     `data.fields=[base_version_id]`, no reason. Saving does not answer 20902
-         *     `data.reason=base_version_changed` for the base: only publishing compares the base with
-         *     the latest published version (a newer version published after the base → 20902
-         *     `data.resource=commission_rule_version`, `data.reason=base_version_changed` on POST
-         *     …/publish). Writes an audit record.
+         *     `data.fields=[base_version_id]`, no reason. Saving only checks that the base is a valid
+         *     published version and never answers 20902 `data.reason=base_version_changed`. Both the
+         *     trial (POST …/trials) and publishing (POST …/publish) compare the draft's
+         *     `base_version_id` with the latest published version; when they differ, each answers 20902
+         *     `data.resource=commission_rule_version`, `data.reason=base_version_changed` (draft again
+         *     on the new version). Writes an audit record.
          *     The response is the saved draft as GET /admin/v1/commission-rules/{rule_version_id}
          *     returns it. Planned: no server route yet.
          */
@@ -8255,17 +8256,24 @@ export interface paths {
          *     `data.reason=admin_permission_denied`. No step-up and no Idempotency-Key; no request body.
          *     The difference report of BR-CALC-22 compares the current version with the draft. Samples:
          *     the orders with `paid_at` in [`sample_from`, `sample_to`) (start included, end excluded)
-         *     that already have a commission snapshot, where `sample_to` is the moment of the trial and
-         *     `sample_from` is 7 days before it; paid orders not yet attributed or without a snapshot
-         *     are not counted. Each sample is split with the current version and with the draft, and
+         *     that already have a commission snapshot; paid orders not yet attributed or without a
+         *     snapshot are not counted. The trial request is the start of the publish application: the
+         *     sample window is anchored at the moment of the trial request — [trial moment − 7 days,
+         *     trial moment), `sample_to` being the trial moment and `sample_from` 7 days before it.
+         *     When publishing, if the samples have changed (except the subsidy-only exception described
+         *     on POST …/publish), publishing answers 20902 `data.resource=commission_rule_trial`,
+         *     `data.reason=trial_sample_changed` and the trial must be run again. Orders whose snapshot
+         *     appears between the trial and publishing are not in this report; the report is for
+         *     reference only and moves no money. Each sample is split with the current version and with the draft, and
          *     the report gives per platform the reserve ratio and the totals in fen of the reserve, the
          *     owners', direct and indirect shares and the platform retained part, `current` beside
          *     `draft`. `current` is the version in effect at the moment of the trial (the published,
          *     unrevoked version with the greatest `effective_from` at or before that moment, BR-CALC-11)
          *     — not the draft's `base_version_id`, which may be a published version not yet in effect;
          *     `current` is null when no version is in effect or that version has no reserve row for
-         *     the platform. The publish conflict is still decided on the draft's `base_version_id`: when
-         *     the latest published version at publishing ≠ the base, publishing answers 20902
+         *     the platform. The base-version conflict is still decided on the draft's
+         *     `base_version_id`: both this trial and publishing compare it with the latest published
+         *     version, and when they differ answer 20902 `data.resource=commission_rule_version`,
          *     `data.reason=base_version_changed`. Only the total `sample_count` is returned, not a count
          *     per platform.
          *
@@ -8308,17 +8316,21 @@ export interface paths {
          *     `data.fields=[trial_id]`; older than 10 minutes → 20902 with
          *     `data.resource=commission_rule_trial`, `data.reason=trial_expired`; the sample data
          *     changed since the trial → 20902 with `data.resource=commission_rule_trial`,
-         *     `data.reason=trial_sample_changed` (run a new trial). Exception (BR-CALC-22 detail,
+         *     `data.reason=trial_sample_changed` (run a new trial). The trial request is the start of
+         *     the publish application: the samples are re-checked in the trial's own window, anchored at
+         *     the moment of the trial request ([trial moment − 7 days, trial moment), the trial's
+         *     `sample_from` / `sample_to`); orders whose snapshot appears after the trial are not in
+         *     its report, which is for reference only and moves no money. Exception (BR-CALC-22 detail,
          *     D10-1258): a sample order that, between the trial and publishing, only got a new amount
          *     version because its subsidy-type commission changed (BR-CALC-27 “subsidy-only version”),
          *     with every party's share unchanged, does not count as a sample change — the trial can
          *     still be published; any other change to the samples answers trial_sample_changed. The
          *     sample count is not looked at: a trial with sample_count 0 can be published.
          *
-         *     Checked again at publishing: the draft's `base_version_id` must still be the latest
-         *     published version, otherwise 20902 with `data.resource=commission_rule_version`,
-         *     `data.reason=base_version_changed` (draft again on the new version and run a new trial,
-         *     BR-CALC-22); every check of GET …/validation, with `effective_from` at or after the
+         *     Checked again at publishing (as at the trial): the draft's `base_version_id` must still
+         *     be the latest published version, otherwise 20902 with
+         *     `data.resource=commission_rule_version`, `data.reason=base_version_changed` (draft again
+         *     on the new version and run a new trial, BR-CALC-22); every check of GET …/validation, with `effective_from` at or after the
          *     publishing moment and later than every published, unrevoked version's (BR-CALC-11),
          *     otherwise 20001 with `data.reason=commission_rule_invalid`; a version that is no longer a
          *     draft → 20902 with `data.resource=commission_rule_version`. A sample order whose split
@@ -17590,7 +17602,10 @@ export interface components {
             effective_from: string;
             /**
              * @description The published version the draft was drafted on (BR-CALC-22); null when the app had no
-             *     published version then (and for the system seed version).
+             *     published version then (and for the system seed version). Saving checks only that it
+             *     is a valid published version (unknown, revoked or never published → 20001
+             *     data.fields=[base_version_id]); the trial and publishing both compare it with the
+             *     latest published version (different → 20902 base_version_changed).
              */
             base_version_id: string | null;
             /** @description Whether the version pays the indirect share r_indirect_bp (BR-CALC-05). */
@@ -17677,7 +17692,11 @@ export interface components {
             effective_from: string;
             /**
              * @description The latest published version the draft is drafted on (BR-CALC-22); null while the app
-             *     has no published version.
+             *     has no published version. Saving checks only that it is a valid published version
+             *     (unknown, revoked or never published → 20001 data.fields=[base_version_id]; saving never
+             *     answers base_version_changed); the trial and publishing both compare it with the latest
+             *     published version (different → 20902 data.resource=commission_rule_version,
+             *     data.reason=base_version_changed).
              */
             base_version_id: string | null;
             /** @description Whether the version pays the indirect share r_indirect_bp (BR-CALC-05). */
@@ -17744,7 +17763,7 @@ export interface components {
              *     unrevoked version with the greatest effective_from at or before it, BR-CALC-11), not
              *     the draft's base_version_id; null when no version is in effect or that version has no
              *     reserve row for the platform. The publish conflict is still decided on the draft's
-             *     base_version_id (latest published version at publishing ≠ base → 20902
+             *     base_version_id (latest published version at the trial or at publishing ≠ base → 20902
              *     base_version_changed).
              */
             current: null | components["schemas"]["AdminCommissionRuleTrialTotals"];
@@ -17758,14 +17777,18 @@ export interface components {
             trial_id: components["schemas"]["Id"];
             /**
              * Format: date-time
-             * @description Start of the sample window (included): the moment of the trial minus 7 days (+08:00).
-             *     Samples are the orders with paid_at in [sample_from, sample_to) that already have a
-             *     commission snapshot.
+             * @description Start of the sample window (included): the moment of the trial request minus 7 days
+             *     (+08:00). The trial request is the start of the publish application and anchors the
+             *     window; publishing re-checks the samples in this same window (changed, except the
+             *     subsidy-only exception → 20902 commission_rule_trial / trial_sample_changed, run the
+             *     trial again). Samples are the orders with paid_at in [sample_from, sample_to) that
+             *     already have a commission snapshot.
              */
             sample_from: string;
             /**
              * Format: date-time
-             * @description End of the sample window (excluded), the moment of the trial (+08:00).
+             * @description End of the sample window (excluded): the moment of the trial request (+08:00), the
+             *     anchor of the window; orders whose snapshot appears after it are not in this report.
              */
             sample_to: string;
             /**
