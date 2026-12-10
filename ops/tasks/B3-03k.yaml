@@ -2,6 +2,7 @@ id: B3-03k
 repo: rebate-platform
 title: 模型路由与提示词装配（里程碑 3，暂不开工）：stream 装配接路由文件、模型网关与私有提示词，替换固定 no_model
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-10-22 入账（agent2-acct4，D10-134：只登记不开工）。依赖 B3-11 私有提示词、路由文件、百炼 Key（Q-C21）与快照签字；届时编排再问负责人（花钱与外部供应商），
 # 开工前按当时的装配重写 refs / paths / test_paths。
 # 2026-10-23：deps 加 B3-03n（启用模型路径前的接线补齐，followups 第 46–48 条）。
@@ -12,7 +13,7 @@ refs: []
 refs_hash: {}
 # 2026-11-13：deps 加 B3-05s（C-32：模型给的检索词填 {q_short} 前过 OutputGuard，D10-1469）。
 # 2026-11-25（D10-2668 ⑤ / D10-2849 / D10-2922 (d)）：deps 加 B3-09m（日预算熔断须先在）、B3-09n（agent.models 进后台列表，负责人填单价前须能看到）；必做（2026-11-25 BR-AI-16 取甲后改，D10-3037）：路由 / 模型条目的输出上限 M_cfg 可选；每次调用的 max_tokens 由 B3-09m 按 run 剩余预占额算出，真实接线时必须把它写进发给厂商的请求，真实路由接线时沿用 app.module agentReaders 上的 configValuesByKey。
-deps: [B3-03j, B3-03m, B3-03n, B3-03p, B3-03q, B3-03r, B3-05s, B3-09o, B3-09n]
+deps: [B3-03j, B3-03m, B3-03n, B3-03p, B3-03q, B3-03r, B3-05s, B3-09o, B3-09n, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/agent/stream/mount/**'
 test_paths:

@@ -2,6 +2,7 @@ id: B3-07b
 repo: rebate-platform
 title: 素材第二段（暂不开工）：素材结构化（标题、素材参考价两行、券、规格；缺失规格不补猜）与未知权益提示（淘礼金一律 unknown）
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-10-06 草稿（会话 codex-impl-six 拆分）。规划/11 §1.1 例外条、§7.3 第 14 项；docs/changes/20261006-部分任务改由Codex实现.md。
 # 2026-10-21（agent2-acct4）改回 Claude 实现：ops/approvals.yaml 第 34 条，未开工（无 spec_commit、test(spec) 或实现提交）的清单任务改回 impl: claude、tester: codex 并移出 tools/guard/codex-impl-tasks.json。流程：Codex 先写规则测试（先红）→ Claude 新子代理过审 → Opus 5.5 实现 → Codex 新只读会话对抗评审（第 27 条；Codex 不可用按第 36 条由独立 Claude）。
 # 05 B3-07 验收「缺失规格与未验证权益不冒充确定结论」；BR-TEXT-15（首版只用 unknown 与关闭分支）、BR-PRICE-10（素材参考价不可信、两行展示）。
@@ -13,7 +14,7 @@ refs_hash:
   BR-TEXT-15: de8d5a3a0b48
   BR-PRICE-10: 43f0c5212c55
   BR-AI-17: 7ef46d5cc3c8
-deps: [B3-07a]
+deps: [B3-07a, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/parsing/material/structure/**'
   - 'apps/api/src/modules/parsing/index.ts'

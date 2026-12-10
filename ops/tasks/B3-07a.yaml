@@ -2,6 +2,7 @@ id: B3-07a
 repo: rebate-platform
 title: 素材第一段（暂不开工）：黑话词典 specs/material-slang.csv 与归一化函数（parsing 模块内的代码部分）
 type: impl
+# FROZEN post-beta 2026-12-02（解冻条件：冻结清单 C2：内测之后，负责人一句话解冻；解冻即去掉对 CT-06zzzzzzzx 的依赖与本行；规划 docs/changes/20261202-首单闭环聚焦与冻结.md §1.4）
 # 2026-10-06 草稿（会话 codex-impl-six 拆分）。规划/11 §1.1 例外条、§7.3 第 14 项；docs/changes/20261006-部分任务改由Codex实现.md。
 # 2026-10-21（agent2-acct4）改回 Claude 实现：ops/approvals.yaml 第 34 条，未开工（无 spec_commit、test(spec) 或实现提交）的清单任务改回 impl: claude、tester: codex 并移出 tools/guard/codex-impl-tasks.json。流程：Codex 先写规则测试（先红）→ Claude 新子代理过审 → Opus 5.5 实现 → Codex 新只读会话对抗评审（第 27 条；Codex 不可用按第 36 条由独立 Claude）。
 # 05 B3-07（开工条件：V-07 通用素材样本到位，人工）；01 F-AGENT-02、AF-11；02 §4.1 parsing 行「素材结构化中的代码部分、黑话词典」、§16.2 specs/material-slang.csv。
@@ -9,7 +10,7 @@ type: impl
 # 词条只从 V-07 样本整理，不臆造；样本未到位前不写任务书。
 refs: []
 refs_hash: {}
-deps: [B1-07b]
+deps: [B1-07b, CT-06zzzzzzzx]
 paths:
   - 'specs/material-slang.csv'
   - 'apps/api/src/modules/parsing/material/slang/**'
