@@ -110,7 +110,8 @@ it.each([
   [
     '这款是全网最低，券后29.9\n这款不错。第三句。',
     '这款是全网最低，券后见卡片\n这款不错。',
-    ['这款是全网最低，券后见卡片\n这款不错。'],
+    // B3-06j 实现第 2 次 (S1-1): no amount across the held break, each sentence reviewed alone.
+    ['这款是全网最低，券后见卡片\n', '这款不错。'],
     true,
   ],
   ['看 https://example.com/a?b=1。第二句。第三句。', '看。第二句。', ['看。', '第二句。'], true],

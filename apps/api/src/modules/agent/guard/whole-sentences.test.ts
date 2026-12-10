@@ -149,9 +149,10 @@ const ROWS: readonly {
       text: '这款是全网最低，券后见卡片\n这款不错。',
       calls: ['这款是全网最低，券后', '见卡片\n这款不错。'],
     },
+    // B3-06j 实现第 2 次 (S1-1): no amount across the held break, so each sentence is reviewed alone.
     now: {
       text: '这款是全网最低，券后见卡片\n这款不错。',
-      calls: ['这款是全网最低，券后见卡片\n这款不错。'],
+      calls: ['这款是全网最低，券后见卡片\n', '这款不错。'],
     },
     hits: ['amount'],
     truncated: true,
