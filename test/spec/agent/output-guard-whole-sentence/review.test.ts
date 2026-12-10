@@ -26,6 +26,7 @@ it(
           expect(result.calls, '[AC-B3-06j#7#1] ' + context).toEqual(fixture.calls);
           expect(result.calls.join(''), '[AC-B3-06j#7#2] ' + context).toBe(result.text);
         }
+        return true;
       }),
       { ...propParams(), examples: fixtureExamples(reviews) },
     );
@@ -55,6 +56,7 @@ it(
           expect(review.calls, '[AC-B3-06j#8#3] ' + mode).toEqual([firstReview, expected]);
           expect(delivered, '[AC-B3-06j#8#3] ' + mode).toBe(review.calls[1]);
         }
+        return true;
       }),
       { ...propParams(), examples: [[[58, 59, 60, 61, 120, 121, 122]]] },
     );

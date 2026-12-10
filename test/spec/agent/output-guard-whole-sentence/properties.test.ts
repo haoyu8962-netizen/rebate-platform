@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import type { ReviewVerdict } from '../../../../apps/api/src/modules/agent/guard/index.ts';
 import { modelTextBannedWords } from '../../../../apps/api/src/modules/agent/stream/mount/banned-words.ts';
 import { gradeCase, type EvalCase, type TurnOutput } from '../../../../packages/evals/src/index.ts';
-import { chunkVariants, cutOffsets, runChunks } from './kit.ts';
+import { chunkVariants, cutOffsets, fixtureExamples, runChunks } from './kit.ts';
 
 const sample: EvalCase = {
   id: 'synthetic-output-guard-whole-sentence',
@@ -107,6 +107,7 @@ it(
         }
         const concurrent = await runChunks(random[1], { ...fixture, concurrent: true });
         expect(concurrent, '[AC-B3-06j#6#4] 连续推入 ' + context).toEqual(baseline);
+        return true;
       }),
       {
         ...propParams(),
@@ -122,6 +123,50 @@ it(
           ],
         ],
       },
+    );
+  },
+);
+
+it(
+  '[AC-B3-06j#10] 到缓冲上限时保留末尾数字串，金额整体换成见卡片',
+  { timeout: 900_000 },
+  async () => {
+    const fixtures = [
+      {
+        input: '好'.repeat(198) + '29元。袖口可调。',
+        expected: '好'.repeat(198) + '见卡片。袖口可调。',
+      },
+      {
+        input: '好'.repeat(197) + '29块9包邮。',
+        expected: '好'.repeat(197) + '见卡片包邮。',
+      },
+      {
+        input: '好'.repeat(199) + '29元。袖口可调。',
+        expected: '好'.repeat(199) + '见卡片。袖口可调。',
+      },
+      { input: '好'.repeat(196) + '1,299元。好。', expected: '好'.repeat(196) + '见卡片。好。' },
+    ];
+    const counterexample = {
+      input: '只要29\n/e.com/' + 'a'.repeat(200) + '\t\n元。',
+      expected: '只要29\n见卡片。',
+    };
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...fixtures, counterexample),
+        cutOffsets,
+        async ({ input, expected }, cuts) => {
+          for (const [mode, deltas] of chunkVariants(input, cuts)) {
+            const { text } = await runChunks(deltas, { bufferMaxChars: 200 });
+            const context = mode + ' ' + JSON.stringify(input);
+            expect(text, '[AC-B3-06j#10#1] ' + context).toBe(expected);
+            const codes = problemCodes(text);
+            expect(codes, '[AC-B3-06j#10#2] ' + context).not.toContain('amount_in_text');
+          }
+          return true;
+        },
+      ),
+      { ...propParams(), examples: fixtureExamples([counterexample, ...fixtures]) },
     );
   },
 );
