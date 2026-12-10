@@ -178,3 +178,73 @@ it('[AC-B2-03l#10] 发布未提交时删除同一草稿，提交后拒绝删除�
   expect(items.find((item) => item.rule_version_id === id)).toMatchObject(version);
   expect(await accepted(await s.api.detail(id), 'detail')).toMatchObject(version);
 });
+
+it('[AC-B2-03l#11] 删除未提交时发布同一草稿，提交后按版本不存在拒绝发布', async () => {
+  // setup 先断言 deleted_at 列存在。
+  const s = await setup(h);
+  const { rule_version_id: id } = await accepted(await s.api.create(s.body), 'detail');
+  const { trial_id: trialId } = await accepted(await s.api.trial(id), 'trial');
+  const deletedAt = s.f.clock.now();
+  let publication: ReturnType<typeof s.api.publish> | undefined;
+  try {
+    await withHeldTransaction(
+      async (tx) => {
+        await tx
+          .selectFrom('commission_rule_versions')
+          .select('rule_version_id')
+          .where('app_id', '=', s.appId)
+          .orderBy('rule_version_id')
+          .forUpdate()
+          .execute();
+        const { rows } = await sql<{ rule_version_id: string }>`
+          update app.commission_rule_versions
+          set deleted_at = ${deletedAt}
+          where app_id = ${s.appId} and rule_version_id = ${id}
+            and status = 'draft' and deleted_at is null
+          returning rule_version_id
+        `.execute(tx);
+        expect(rows).toEqual([{ rule_version_id: id }]);
+      },
+      async (holderPid) => {
+        expect(await s.versionRow(id)).toMatchObject({ status: 'draft', deleted_at: null });
+
+        publication = s.api.publish(id, trialId);
+        void publication.catch(() => undefined);
+        // PostgreSQL 确认发布在等删除事务的锁后，才放行提交。
+        await vi.waitFor(
+          async () => {
+            const { rows } = await sql<{ waiting: boolean }>`
+              select exists (
+                select 1 from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'
+                  and ${holderPid}::int = any(pg_blocking_pids(pid))
+              ) as waiting
+            `.execute(h.db);
+            expect(rows[0]?.waiting, '发布等待删除事务的锁').toBe(true);
+          },
+          { timeout: 5_000, interval: 20 },
+        );
+      },
+    );
+  } finally {
+    await publication?.catch(() => undefined);
+  }
+
+  expect(publication).toBeDefined();
+  const unknownVersion = { fields: ['rule_version_id'] };
+  await rejected(await publication!, 20001, unknownVersion);
+  const { rows } = await sql<{
+    status: string;
+    published_at: Date | null;
+    deleted_at: Date | null;
+  }>`
+    select status, published_at, deleted_at
+    from app.commission_rule_versions
+    where app_id = ${s.appId} and rule_version_id = ${id}
+  `.execute(h.db);
+  expect(rows).toEqual([{ status: 'draft', published_at: null, deleted_at: deletedAt }]);
+  const { items } = await accepted(await s.api.list(), 'list');
+  expect(items.some((item) => item.rule_version_id === id)).toBe(false);
+  await rejected(await s.api.detail(id), 20001, unknownVersion);
+  expect((await s.audits()).filter((row) => row.action === 'commission.rule.publish')).toEqual([]);
+});
