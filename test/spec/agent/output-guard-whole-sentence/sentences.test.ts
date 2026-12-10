@@ -64,6 +64,7 @@ it(
           expect(summary.outputFiltered, '[AC-B3-06j#1#4] ' + at).toBe(true);
           expect(hits, '[AC-B3-06j#1#5] ' + at).toEqual(new Set(fixture.hits));
         }
+        return true;
       }),
       { ...propParams(), examples: fixtureExamples(bannedCases) },
     );
@@ -91,6 +92,7 @@ it(
           expect(hits, '[AC-B3-06j#2#3] ' + at).toEqual(new Set(['amount', fixture.removal]));
           expect(summary.outputTruncated, '[AC-B3-06j#2#4] ' + at).toBe(false);
         }
+        return true;
       }),
       { ...propParams(), examples: fixtureExamples(joinedCases) },
     );
@@ -158,6 +160,7 @@ it(
           expect(text, '[AC-B3-06j#3#1] ' + at).toBe(fixture.text);
           expect(summary.outputTruncated, '[AC-B3-06j#3#2] ' + at).toBe(fixture.truncated);
         }
+        return true;
       }),
       { ...propParams(), examples: fixtureExamples(punctuationCases) },
     );
@@ -198,6 +201,7 @@ it(
               amount ? ['amount'] : [],
             );
           }
+          return true;
         },
       ),
       { ...propParams(), examples: fixtureExamples(lineCases) },
