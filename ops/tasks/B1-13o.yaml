@@ -21,11 +21,28 @@ paths:
   - 'apps/api/src/modules/identity/identity.module.ts'
   - 'apps/api/src/modules/identity/identity-admin.module.ts' # 补丁 1：后台实名更正的生产装配在这里（写测 1 发现）
   - 'apps/api/src/modules/identity/ports/realname-verifier.ts'
+  - 'apps/api/src/modules/identity/application/realname.ts' # 补丁 2（D10-4155）：自助实名的供应商超时 / 异常回 50301、不计次
+  - 'apps/api/src/modules/identity/application/realname.test.ts'
   - 'apps/api/src/modules/platform/config/**'
   - '.env.example'
   - 'infra/staging/README.md'
 test_paths:
   - 'test/spec/identity/realname-aliyun/**'
+  - 'test/spec/identity/realname/submit.int.test.ts' # 补丁 2：只为登记下面两条 modify_existing
+modify_existing:
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容'
+    retitle_to: '[AC-B1-13d#9] 供应商 %s 回 50301，预占回退，不写失败密文且不泄露异常内容'
+    reason: rule_change
+    br: [BR-ID-25]
+    ruling: D10-4155
+    note: 'B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#23] 已有两次明确失败后供应商超时，只退本次预占，不能清空历史次数'
+    reason: rule_change
+    br: [BR-ID-25]
+    ruling: D10-4155
+    note: 'B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
 impl: claude
 tester: codex
 accept:
