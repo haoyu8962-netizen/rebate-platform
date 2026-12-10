@@ -8,6 +8,7 @@ type: impl
 # ② 凭据只按环境变量名读：ALIYUN_REALNAME_AK_ID、ALIYUN_REALNAME_AK_SECRET（D10-2641 的键名）。只 staging / prod 读，须两个都设且非空；local / test 设了即拒绝启动；值不进日志、不进报错。prod 改走 KMS 不在本单（A6 环境准备另做）。
 # ③ 装配：staging / prod 有凭据 → 真实适配器（会员自助实名与后台实名更正都用）；没有 → 照旧 null + warn。staging 测试身份名单（B1-13n）仍优先：名单内照旧判一致；名单外改为交真实适配器（未配凭据时照旧 unavailable）。local / test 的假实现不变。prod 不得出现任何测试身份（照旧硬关）。
 # ④ 不改：格式与校验位、年龄线（BR-ID-26）、每日 3 次与预留、身份证占用（30405）、计次口径（超时 / 异常 50301 不计，D10-2636 ①）、存储与审计、错误码；不加迁移、不改契约。
+# 补丁 3（2026-12-10 be）：先红 red/3 不认补丁 2 的两处写法——[AC-B1-13d#9] 是 it.each 表须逐行按展开全名登记；同文件因夹具动态导入被整文件受判，未改的 31 条登 red_exempt。
 # ⑤ 真实环境闭环（编排 / ops 在合并后做）：照 D10-2641 由 ops 开 approvals 只把这两个键推到 staging，用一次真实调用验通（用谁的身份由负责人定，不用任何第三人信息），脱敏证据进 evidence/capabilities/CAP-X-08（规划/09 §5.2）。
 refs: [BR-ID-25]
 refs_hash:
@@ -31,18 +32,123 @@ test_paths:
   - 'test/spec/identity/realname/submit.int.test.ts' # 补丁 2：只为登记下面两条 modify_existing
 modify_existing:
   - file: 'test/spec/identity/realname/submit.int.test.ts'
-    test: '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容'
-    retitle_to: '[AC-B1-13d#9] 供应商 %s 回 50301，预占回退，不写失败密文且不泄露异常内容'
+    test: '[AC-B1-13d#9] 供应商 timeout 回 50401/50301，预占回退，不写失败密文且不泄露异常内容'
     reason: rule_change
     br: [BR-ID-25]
     ruling: D10-4155
-    note: 'B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
+    note: '补丁 3：it.each 表按 Vitest 展开全名逐行登记、不改名（补丁 2 用了标题模板与改名，先红不认；.each 表不许改名，标题保留原文）；把这一行期望的 50401 改为 50301（自助超时）。B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#9] 供应商 unavailable 回 50401/50301，预占回退，不写失败密文且不泄露异常内容'
+    reason: rule_change
+    br: [BR-ID-25]
+    ruling: D10-4155
+    note: '补丁 3：it.each 表按 Vitest 展开全名逐行登记、不改名（补丁 2 用了标题模板与改名，先红不认；.each 表不许改名，标题保留原文）；这一行期望本就是 50301、断言与标题都不动，只因共用回调改写而算改动。B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#9] 供应商 throw 回 50401/50301，预占回退，不写失败密文且不泄露异常内容'
+    reason: rule_change
+    br: [BR-ID-25]
+    ruling: D10-4155
+    note: '补丁 3：it.each 表按 Vitest 展开全名逐行登记、不改名（补丁 2 用了标题模板与改名，先红不认；.each 表不许改名，标题保留原文）；这一行期望本就是 50301、断言与标题都不动，只因共用回调改写而算改动。B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
   - file: 'test/spec/identity/realname/submit.int.test.ts'
     test: '[AC-B1-13d#23] 已有两次明确失败后供应商超时，只退本次预占，不能清空历史次数'
     reason: rule_change
     br: [BR-ID-25]
     ruling: D10-4155
     note: 'B1-13o 补丁 2（编排 D10-4155）：会员自助实名的供应商超时照 08 BR-ID-25 细则（D10-2636 ①，11-26 回写）回 50301、不计当日次数；块内只把自助超时那一处期望的 50401 改为 50301，不计次、预占回退、不写密文、不泄露等断言不动。后台实名更正的超时口径（50401）不动。'
+red_exempt:
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#10] 计次按用户独立，+08:00 自然日零点重置而非 UTC 或滚动 24 小时'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#11] 六个并发请求只允许三次供应商调用，预占防止超额'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#12] 不一致的幂等重放不重复调用或计次；新键第三次后封顶'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#13] verified 重提直接返回已存脱敏姓名，忽略新证件且不改行不计次'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#14] verified 仍先检查手机和最新同意'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#15] 成功前其他账号抢先实名，真实 PG 部分唯一冲突回 30405 并计一次'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#16] 不同 app 的已实名号码不占用本 app，失败行不占用证件'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#17] Redis 不可用封闭失败 50001，不调用供应商也不存密文'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#18] 公共只读出口使用调用方事务，隔离 app、不缓存、不改库'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#19] AppModule 给守卫⑨装配真实读取，verified 放行且 failed 再次拒绝'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#1] 提交操作去掉 planned 并通过真实 AppModule 注册'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#22] 未装配供应商时真实路由返回 50301，重复请求不产生实名行'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#24] 已占用号码的小写 x 与空白规范化后仍 30405，不能绕过去重'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#25] 校验位错误且未满 14 岁时先回 20001，不计次不调供应商'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#2] 未绑手机先于单独同意、格式、年龄且不计次'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#3] user 级当前实名同意缺失（device）先于格式，不接受其他同意'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#3] user 级当前实名同意缺失（missing）先于格式，不接受其他同意'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#3] user 级当前实名同意缺失（other-type）先于格式，不接受其他同意'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#3] user 级当前实名同意缺失（other-user）先于格式，不接受其他同意'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#3] user 级当前实名同意缺失（withdrawn）先于格式，不接受其他同意'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#4] 身份证格式或校验位失败 ""：20001 fields，不计次不存敏感字段'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#4] 身份证格式或校验位失败 "110105194912310020"：20001 fields，不计次不存敏感字段'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#4] 身份证格式或校验位失败 "110105199902300023"：20001 fields，不计次不存敏感字段'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#4] 身份证格式或校验位失败 "110105491231002"：20001 fields，不计次不存敏感字段'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#5] 出生 2012-02-29 满 14 岁须生日次日 +08:00；闰日非闰年按 3 月 2 日'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#5] 出生 2012-09-29 满 14 岁须生日次日 +08:00；闰日非闰年按 3 月 2 日'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#6] 次数已满仍先校验格式、年龄，再拒绝占用证件且不暴露对方'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#7] 不一致计次并持久化 failed；同一用户下一次可成功且 Me 实时接表'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#8] 成功二要素调用、规范化号码与加密落库、Clock 时间、响应不含原文'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#9] 供应商 throw 回 50301，预占回退，不写失败密文且不泄露异常内容'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
+  - file: 'test/spec/identity/realname/submit.int.test.ts'
+    test: '[AC-B1-13d#9] 供应商 unavailable 回 50301，预占回退，不写失败密文且不泄露异常内容'
+    reason: '冻结 B1-13d 用例，测试体未改；同文件只按 D10-4155 改 [AC-B1-13d#9] 与 #23，且夹具按算出的名字导入模块、被判可能读到本单新夹具，整文件受判（补丁 3）'
 impl: claude
 tester: codex
 accept:
