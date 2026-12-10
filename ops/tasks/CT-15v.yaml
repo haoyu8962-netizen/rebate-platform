@@ -1,0 +1,23 @@
+id: CT-15v
+repo: rebate-platform
+title: 契约：submitRealname（POST /v1/me/realname）的描述与错误码表改为「供应商超时与服务异常回 50301、不计当日次数」（08 BR-ID-25 细则，D10-4155），只改说明与 x-error-codes，不改形状
+type: contract
+# 2026-12-10 be 入账（编排 D10-4155）：08 BR-ID-25 细则（D10-2636 ①，11-26 回写）写会员自助实名的供应商超时与服务异常回 50301、不计次；契约 submitRealname 的描述仍写「vendor timeout or error (50401 / 50301) do not count」，x-error-codes 列 50401、没列 50301。照「04 管形状、08 管取值」改引用处，不改规则。
+# 只改 contracts/openapi.yaml 里 submitRealname 的 description 与 x-error-codes：超时与异常写 50301；x-error-codes 加 50301。50401 保留给「同一幂等键的上一次请求结果未落定」那一支（identity/application/realname.ts 现有行为，非本次供应商超时），描述写明。后台实名更正（admin）的 50401 / 50301 口径不动。
+# 生成物照 pnpm codegen 重出（若错误码表进生成物）；RV1。实现侧改动在 B1-13o（补丁 2）。
+refs: []
+refs_hash: {}
+contract_sections: ['6.1']
+deps: []
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/platform/validation/signing-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+  - 'pnpm contracts:check'
+status: todo
