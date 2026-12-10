@@ -1,0 +1,81 @@
+id: B3-06j
+repo: rebate-platform
+title: 'B3-06j：B5 出站过滤按整句放行——一句话到句末才过滤、判禁用词、送审、下发；缓冲上限配置低于 200 按 200 生效；行末 ½、㊿ 一类字符的行读法补齐（BR-AI-06 2026-12-04 改口径；B3-06i 并入）'
+type: impl
+# 2026-12-10 agent 线入账（编排 D10-4157；负责人 2026-12-04 对《出站过滤重设计》八项全部拍板，规划变更记录 couli docs/changes/20261204-出站过滤按整句放行.md：前三项与 08 回写于 couli 0e96413，第 4–8 项回写与 26 条冻结测试改动一次批准见 couli 08b5d1ec8e95 的 docs/changes/20261210-出站过滤冻结测试改动与余项回写.md，负责人 2026-12-10 回「合并 #54」）。来由：08 BR-AI-06 原细则「满 60 字强制下发」与「命中禁用词这一句不下发」不能同时成立，B3-06d–i 六张单评审不收敛，主干 [AC-B3-06g#4] 随种子偶发红；B3-06i（扣词头）作废并入本单。起点：只读原型候选树的补丁 couli-runs/AGENT-lane/guard-redesign-20261203/ticket-1-start.patch（相对 bf41ce80b，四个文件），实现方可以照它起步，以规则测试为准。排期：冻结期放行名单里 agent 线只为本单放行（D10-4157），不占 A4–A6 的在途名额；真模型对用户开放之前落地。
+# 口径（08 BR-AI-06 新细则 + 负责人 2026-12-04 第 2、8 项）：① 守卫默认按整句放行：一句话到句末（或缓冲上限）才过滤、判禁用词、送审、下发，句内不在第 60 字切，行末数字并入下一行时不先交出前半句；到上限仍按一句处理（整句不下发并留痕是第二张单）。② agent.guard.buffer_max_chars 配置低于 200 按 200 生效（在读配置处取下限；默认 2000、非法值回落 2000 不变）。③ 一段过滤后只剩标点和空白的句子不下发、不占最多 2 句的名额，拿掉后把剩下的文字接着已下发文字再过滤到稳定。④ 域名扫描、链接尾括号回退改成线性，命中结果不变。⑤ 行读法按规整（NFKC）后的末字符读：½、㊿、⒈ 一类算行末数字；区间连接符左边的数、千分位逗号前的数、逗号后换行的三位数同样按规整后读；规整后以点结尾而点前不是数字的（…、㏘）不算。⑥ 一段末尾没写完、只有标点的余句（悬着的半角句点、到上限被切开、流结束）同样不下发、不占名额，在 ③ 稳定之后再判。缓冲的旧路径（不带开关时满 60 字切）保留，守卫保留可回到旧行为的开关，做成代码里的开关、不进配置登记表（D10-4157；变更记录 §5 恢复方式）；删旧路径是第二张单。
+# 规则测试（Codex 写、先红；新目录 test/spec/agent/output-guard-whole-sentence/）：整句不发（禁用词在第 60 字之后、骑在原切点上、句中带链接或跨行金额；整段 / 逐码点 / 随机分块）；删句后再过滤；纯标点句不占名额；行读法 ⑤ 的四处与反例；悬点纯标点句 ⑥；配置下限 ②（100、199 读成 200，200、201、300 原样）；四条不变式的属性测试。冻结用例改口径共 26 条：规则测试 14 条（下面 modify_existing 的 7 个块），实现方单测 12 条（在 paths 内）；逐条旧期望 / 新期望见规划变更记录（规划/11 §3.5 第 3 条，负责人批）。除这 7 个块外的冻结规则测试一个字不动，[AC-B3-06g#4] 不改。
+# 验收（负责人 2026-12-04 定，变更记录 §5；细节见任务书）：四条不变式加一条相对主干不退步。① 下发全文判分器不报 amount_in_text、url_in_text；② 接禁用词端口时下发全文不含禁用词，含词的句子一个字都不下发；③ 判分器不报 too_many_sentences；④ 同一输入任何分块到达，下发全文与留痕摘要相同；⑤ 相对主干不退步：主干不违反 ①–③ 的输入本单也不违反，26 条之外主干上通过的规则测试与单测照旧通过，主干属性测试 [AC-B3-06g#4] 在种子 2647708804、1385973872、1029226544 下不再红。主干既有的问题（清单见任务书）登记后续项，不算本单阻塞。评审：照资金单的严格评审走（负责人定，变更记录 §5）；本单 paths 只在 agent 模块内，台账算出的风险级是 RV1，门禁不会强制资金评审，由编排派评审时显式指定资金评审。
+# 不做：到上限整句不下发并留痕、删缓冲旧路径与只为它存在的机制、把「哪里算句末」收成一处（第二张单，内测后）；金额不由模型写（负责人第 7 项，等真模型在 staging 有真实输出）；判分器、契约、禁用词词表与归一化、配置登记表的取值范围、三端客户端。停止条件：写测 3、规则测试评审 2、实现 3、资金评审 3，用完即停报编排。refs_hash 按 SPEC_REF e4f4e4d（含 0e96413；08b5d1e 没改 BR-AI-06 原文）取。
+refs: [BR-AI-06, BR-TEXT-13]
+refs_hash:
+  BR-AI-06: 64f8d2cd2cc1
+  BR-TEXT-13: 0170cefbc162
+deps: [B3-06h]
+paths:
+  - 'apps/api/src/modules/agent/guard/{filter,buffer,output-guard}.ts'
+  - 'apps/api/src/modules/agent/guard/*.test.ts'
+  - 'apps/api/src/modules/agent/stream/mount/agent-body.ts'
+  - 'apps/api/src/modules/agent/stream/mount/banned-words.test.ts'
+test_paths:
+  - 'test/spec/agent/output-guard-whole-sentence/**'
+  - 'test/spec/agent/output-guard/review-regressions.test.ts'
+  - 'test/spec/agent/output-guard/safety.test.ts'
+  - 'test/spec/agent/output-guard-banned-word/guard.test.ts'
+  - 'test/spec/agent/output-guard-banned-word/production.int.test.ts'
+  - 'test/spec/agent/output-guard-hold/visible-stream.test.ts'
+  - 'test/spec/agent/orchestrator-core/lifecycle.test.ts'
+modify_existing:
+  - file: 'test/spec/agent/output-guard/review-regressions.test.ts'
+    test: '[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    note: '08 BR-AI-06 改为按整句放行（负责人 2026-12-04，变更记录 20261204-出站过滤按整句放行）：整块登记，表的 6 行都只改第 90 行送审调用的期望，由 [prefix, 见卡片] 两段改为 [prefix + 见卡片] 一段（句内不再在第 60 字切，整句一次送审）；第 85–87 行（直接测缓冲的旧路径）与第 89、91、92 行一字不动，标题不改。下发文字不变。'
+  - file: 'test/spec/agent/output-guard/safety.test.ts'
+    test: '[AC-B3-06a#13] 60 字切开的长句仍只占一整句，片段分别送审'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    retitle_to: '[AC-B3-06a#13] 超过 60 字的长句整句送审下发，只占一句，第三句截断'
+    note: '同上口径：只改第 49 行送审调用的期望，由四段 [好×60, 好×60, 好。, 第二句。] 改为两段 [long, 第二句。]；第 48 行下发文字、第 50 行截断标记一字不动。标题随之改（编号不变）。'
+  - file: 'test/spec/agent/output-guard/safety.test.ts'
+    test: '[AC-B3-06a#16] 强制片段超时后扣住同句剩余部分，复审保留长句及第二句'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    retitle_to: '[AC-B3-06a#16] 长句整句送审超时后扣住第二句，end 复审保留长句及第二句'
+    note: '同上口径：只改第 147、150 行送审调用的第 1 项，由 好×60 改为 好×60 + 尾见卡片。（第一句到句号才整句过滤后送审，超时那次送审的就是整句）；第 145、146 行两次 push 不下发、第 149 行最终下发文字一字不动。标题随之改（编号不变）。'
+  - file: 'test/spec/agent/output-guard-banned-word/guard.test.ts'
+    test: '[AC-B3-06e#16] 60 字切分后仍按同一句判定 %j'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    retitle_to: '[AC-B3-06e#16] 超过 60 字的长句命中禁用词时整句不下发、不送审 %j'
+    note: '同上口径，更严：整块登记，表的 2 行都改——下发由 sentBeforeHit + 下一句照常。改为只有 下一句照常。，送审调用由两项改为 [下一句照常。]（含禁用词的长句一个字都不下发、不送审；主干会先发出第 60 字之前的部分，第 2 行连禁用词的前三个字也发出）；第 50 行命中类型含 banned_word 一字不动。B3-06i 对本块的旧登记（D10-4043）随 B3-06i 作废。'
+  - file: 'test/spec/agent/output-guard-hold/visible-stream.test.ts'
+    test: '[AC-B3-06g#12] 拼接已下发文字命中禁用词时丢弃后续，丢句照占句数'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    retitle_to: '[AC-B3-06g#12] 命中禁用词的句子整句不发；拼接已下发文字命中禁用词时丢弃后续，丢句照占句数'
+    note: '同上口径，更严：只改 cases 的第 1、2、3 例。第 1 例由 prefix: 这款全网 改为 text 为空串、outputTruncated: false（含词句整句不发）；改后已无例子带 prefix，循环里按 prefix 分支的那一支成死分支，准删去该分支与其 else 外壳，else 里两条断言原样保留。第 2 例 text 由 sixtyChars 改为 最低档也适合通勤。；第 3 例由 padding + 全网最 改为 低价好物可以看看。（含词句不发，后一句单独读不含禁用词，照常下发）。第 4、5 例与第 97、98 行一字不动。B3-06i 对本块的旧登记（D10-4043 / D10-4118）随 B3-06i 作废。'
+  - file: 'test/spec/agent/orchestrator-core/lifecycle.test.ts'
+    test: '[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：%s'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    note: '同上口径：整块登记，表的 2 行（sequential、interleaved）改法相同——夹具靠第 60 字切段凑出每个 run 259 帧，整句放行后是 17 帧，第 63 行「帧数大于 200」不再成立。改法：本例把 limits.contentFrames 覆盖成 30，第 63、64 行改成大于 15 且小于 30（单个 run 不超限，两个 run 共用计数器即 34 超限，仍测得出帧计数器隔离），第 8–10 行注释同步；其余断言一字不动，标题不改。下发文字不变。'
+  - file: 'test/spec/agent/output-guard-banned-word/production.int.test.ts'
+    test: '[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，缺省和非法值回落到 2000'
+    reason: rule_change
+    br: [BR-AI-06]
+    ruling: D10-4157
+    retitle_to: '[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，低于 200 按 200 生效，缺省和非法值回落到 2000'
+    note: '08 BR-AI-06 缓冲上限一条新增「配置低于 200 时按 200 生效」（同一变更记录决定 2）：配置 100 的 app 第一帧由 100 个码点改为 200 个（第 121 行夹具由 150 个字加长到 250 个字，第 137 行期望由 100 改为 200），另加一个配置 300 的 app 断言第一帧 300（不低于 200 时原样生效）；缺省与非法值回落 2000 的 5 例一字不动。标题随之改（编号不变）。'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/agent/output-guard-whole-sentence/**'
+status: todo
