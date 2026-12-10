@@ -11,9 +11,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { FixedClock, type AuditPort, type Clock } from '../../platform/index.ts';
 import {
   RulePublicationError,
+  createDraft,
+  deleteDraft,
+  fieldOfProblem,
+  problemsOf,
   publish,
   revoke,
   runTrial,
+  validateDraft,
+  versionInEffect,
   type RulePublicationDependencies,
 } from './rule-publication.ts';
 import type { SnapshotBeneficiaries, SnapshotBeneficiaryResolver } from './snapshot.ts';
@@ -405,5 +411,319 @@ it('[AC-B2-03k-UNIT#12] 发布在取得版本行锁后读 Clock：锁等待使�
   );
   expect(log.findIndex((sql) => sql.endsWith('for update'))).toBeGreaterThanOrEqual(0);
   expect(log.some((sql) => sql.startsWith('update'))).toBe(false);
+  expect(append).not.toHaveBeenCalled();
+});
+
+// ---- B2-03l: version_no, note, soft delete, validation audit, current column, content fields ----
+
+const completeDraftInput = {
+  appId: APP,
+  actor: { adminUserId: 'drafter' },
+  effectiveFrom: new Date('2030-06-13T12:00:00+08:00'),
+  baseVersionId: null,
+  indirectEnabled: false,
+  rules: rules(0).map((r) => ({
+    platform: r.platform,
+    level: r.level as 'L1' | 'L2' | 'L3',
+    order_type: r.order_type as 'self' | 'share',
+    r_own_bp: BigInt(r.r_own_bp),
+    r_direct_bp: BigInt(r.r_direct_bp),
+    r_indirect_bp: BigInt(r.r_indirect_bp),
+  })),
+  reserves: PLATFORMS.map((platform) => ({ platform, reserve_bp: 0n })),
+};
+
+/** Answers createDraft: the lock, the app's greatest version_no and the inserts. */
+function draftResponder(maxNo: number | null, inserted: unknown[][]): Responder {
+  return (query) => {
+    const { sql, parameters: p } = query;
+    if (sql.endsWith('for update')) return [];
+    if (sql.includes('max("version_no")')) return [{ max_no: maxNo }];
+    if (sql.startsWith('insert into "app"."commission_rule_versions"')) {
+      inserted.push([...p]);
+      return [
+        versionRow({
+          rule_version_id: p[0],
+          version_no: p[7],
+          note: p[8],
+          deleted_at: null,
+          created_at: p[9],
+        }),
+      ];
+    }
+    if (sql.startsWith('insert into')) return [];
+    throw new Error(`unexpected statement ${sql}`);
+  };
+}
+
+it('[AC-B2-03l-UNIT#1] 起草在 FOR UPDATE 锁内取本 App 历史最大版本号（不滤已删）加一，备注照存', async () => {
+  const log: string[] = [];
+  const inserted: unknown[][] = [];
+  const db = await fakeDb(draftResponder(7, inserted), log);
+  const { deps: d, append } = deps();
+  const row = await db
+    .transaction()
+    .execute((tx) => createDraft(tx, { ...completeDraftInput, note: '京东自购上调' }, d));
+  expect(row).toMatchObject({ version_no: 8, note: '京东自购上调' });
+  const lock = log.findIndex((sql) => sql.endsWith('for update'));
+  const max = log.findIndex((sql) => sql.includes('max("version_no")'));
+  expect(lock).toBeGreaterThanOrEqual(0);
+  expect(max).toBeGreaterThan(lock);
+  // 已删草稿的号也算在内：取最大号的语句不带 deleted_at 条件。
+  expect(log[max]).not.toContain('deleted_at');
+  expect(inserted[0]?.slice(7, 9)).toEqual([8, '京东自购上调']);
+  expect(append).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: 'commission.rule.draft',
+      after: expect.objectContaining({ version_no: 8, note: '京东自购上调' }),
+    }),
+  );
+});
+
+it('[AC-B2-03l-UNIT#2] 本 App 尚无版本号时从 1 起；备注缺省存 null；超过 40 字拒绝且不写库', async () => {
+  const inserted: unknown[][] = [];
+  const db = await fakeDb(draftResponder(null, inserted), []);
+  const row = await db
+    .transaction()
+    .execute((tx) => createDraft(tx, completeDraftInput, deps().deps));
+  expect(row).toMatchObject({ version_no: 1, note: null });
+
+  const log: string[] = [];
+  const refused = await fakeDb(draftResponder(3, []), log);
+  const { deps: d, append } = deps();
+  await expectCode(
+    refused
+      .transaction()
+      .execute((tx) => createDraft(tx, { ...completeDraftInput, note: '调'.repeat(41) }, d)),
+    'NOTE_TOO_LONG',
+  );
+  expect(log.some((sql) => sql.startsWith('insert'))).toBe(false);
+  expect(append).not.toHaveBeenCalled();
+  // 四十个字（按字符计，不按字节）可以保存。
+  const ok = await fakeDb(draftResponder(3, []), []);
+  const forty = await ok
+    .transaction()
+    .execute((tx) =>
+      createDraft(tx, { ...completeDraftInput, note: '调'.repeat(40) }, deps().deps),
+    );
+  expect(forty.version_no).toBe(4);
+});
+
+it('[AC-B2-03l-UNIT#3] 起草不可存内容带上所在字段：重复规则 → rules，未配置平台的预留 → reserves', async () => {
+  const db = await fakeDb(draftResponder(1, []), []);
+  const duplicate = [...completeDraftInput.rules, completeDraftInput.rules[0]!];
+  const error = await db
+    .transaction()
+    .execute((tx) => createDraft(tx, { ...completeDraftInput, rules: duplicate }, deps().deps))
+    .catch((e: unknown) => e);
+  expect(error).toMatchObject({ code: 'DUPLICATE_RULE', fields: ['rules'] });
+  const reserves = [...completeDraftInput.reserves, { platform: 'meituan', reserve_bp: 0n }];
+  const unknown = await db
+    .transaction()
+    .execute((tx) => createDraft(tx, { ...completeDraftInput, reserves }, deps().deps))
+    .catch((e: unknown) => e);
+  expect(unknown).toMatchObject({ code: 'UNKNOWN_PLATFORM', fields: ['reserves'] });
+});
+
+it('[AC-B2-03l-UNIT#4] 问题所在字段：规则行、预留行、间推开关、生效时间各归其位', () => {
+  const at = (code: string, extra: object = {}) =>
+    fieldOfProblem({ code, detail: '', ...extra } as Parameters<typeof fieldOfProblem>[0]);
+  expect(at('UNKNOWN_PLATFORM', { platform: 'x', level: 'L1', order_type: 'self' })).toBe('rules');
+  expect(at('UNKNOWN_PLATFORM', { platform: 'x' })).toBe('reserves');
+  expect(at('MISSING_RULE')).toBe('rules');
+  expect(at('TOTAL_RATIO_EXCEEDED')).toBe('rules');
+  expect(at('MISSING_RESERVE')).toBe('reserves');
+  expect(at('RESERVE_OUT_OF_RANGE')).toBe('reserves');
+  expect(at('INDIRECT_DISABLED')).toBe('indirect_enabled');
+  expect(at('EFFECTIVE_BEFORE_PUBLISH')).toBe('effective_from');
+  expect(at('EFFECTIVE_NOT_INCREASING')).toBe('effective_from');
+});
+
+/** Answers deleteDraft: the lock, the app's (not deleted) versions and the soft delete. */
+function deleteResponder(rows: unknown[], log: unknown[][]): Responder {
+  return (query) => {
+    const { sql, parameters: p } = query;
+    if (sql.endsWith('for update')) return rows;
+    if (sql.startsWith('update "app"."commission_rule_versions"')) {
+      log.push([...p]);
+      return [
+        {
+          ...(rows.find(
+            (r) => (r as { rule_version_id: string }).rule_version_id === p[2],
+          ) as object),
+          deleted_at: p[0],
+        },
+      ];
+    }
+    if (sql.includes('"commission_rule_versions"')) return rows;
+    throw new Error(`unexpected statement ${sql}`);
+  };
+}
+
+it('[AC-B2-03l-UNIT#5] 删除只软删草稿：锁后只写 deleted_at（条件 draft 且未删），审计 draft_delete', async () => {
+  const log: string[] = [];
+  const updates: unknown[][] = [];
+  const row = { ...draft, version_no: 2, note: null, deleted_at: null };
+  const db = await fakeDb(deleteResponder([base, row], updates), log);
+  const { deps: d, append } = deps();
+  const result = await db
+    .transaction()
+    .execute((tx) =>
+      deleteDraft(tx, { appId: APP, actor: { adminUserId: 'd' }, draftId: 'draft' }, d),
+    );
+  expect(result).toEqual({ ruleVersionId: 'draft', deletedAt: new Date(NOW) });
+  const update = log.find((sql) => sql.startsWith('update'))!;
+  expect(update).toContain('set "deleted_at" = $1');
+  expect(update).toContain('"status" = $4');
+  expect(update).toContain('"deleted_at" is null');
+  expect(update).not.toContain('"status" = $1');
+  expect(updates[0]).toEqual([new Date(NOW), APP, 'draft', 'draft']);
+  expect(log.findIndex((sql) => sql.endsWith('for update'))).toBeLessThan(log.indexOf(update));
+  // 读版本的语句排除已删行。
+  expect(log.some((sql) => sql.includes('select *') && sql.includes('"deleted_at" is null'))).toBe(
+    true,
+  );
+  expect(append).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      action: 'commission.rule.draft_delete',
+      actor: 'd',
+      target: 'draft',
+      after: expect.objectContaining({ deleted_at: expect.stringMatching(/\+08:00$/) }),
+    }),
+  );
+});
+
+it('[AC-B2-03l-UNIT#6] 已发布或已撤销不能删 → ILLEGAL_TRANSITION；不存在（含已删） → VERSION_NOT_FOUND；均不写', async () => {
+  for (const status of ['published', 'revoked']) {
+    const log: string[] = [];
+    const row = versionRow({
+      rule_version_id: 'v',
+      status,
+      version_no: 2,
+      note: null,
+      deleted_at: null,
+    });
+    const db = await fakeDb(deleteResponder([row], []), log);
+    const { deps: d, append } = deps();
+    await expectCode(
+      db
+        .transaction()
+        .execute((tx) =>
+          deleteDraft(tx, { appId: APP, actor: { adminUserId: 'd' }, draftId: 'v' }, d),
+        ),
+      'ILLEGAL_TRANSITION',
+    );
+    expect(log.some((sql) => sql.startsWith('update'))).toBe(false);
+    expect(append).not.toHaveBeenCalled();
+  }
+  const db = await fakeDb(deleteResponder([base], []), []);
+  await expectCode(
+    db
+      .transaction()
+      .execute((tx) =>
+        deleteDraft(tx, { appId: APP, actor: { adminUserId: 'd' }, draftId: 'gone' }, deps().deps),
+      ),
+    'VERSION_NOT_FOUND',
+  );
+});
+
+it('[AC-B2-03l-UNIT#7] 校验在 FOR SHARE 后读版本，写一条审计（target 草稿，after 含 valid 与问题），返回领域结果', async () => {
+  const log: string[] = [];
+  const respond = trialResponder();
+  const db = await fakeDb(
+    (q) => (q.sql.includes('"commission_rule_reserves"') ? [] : respond(q)),
+    log,
+  );
+  const { deps: d, append } = deps();
+  const result = await db.transaction().execute((tx) => validateDraft(tx, context, d));
+  expect(result.ok).toBe(false);
+  expect(log[0]).toMatch(/for share$/);
+  expect(append).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      action: 'commission.rule.validate',
+      actor: 'trialist',
+      target: 'draft',
+      before: null,
+      after: expect.objectContaining({
+        valid: false,
+        problems: expect.arrayContaining([{ code: 'missing_reserve', platform: 'pdd' }]),
+      }),
+    }),
+  );
+  expect(problemsOf({ ok: true })).toEqual([]);
+});
+
+it('[AC-B2-03l-UNIT#8] 生效版本：只看已发布未撤销且生效时刻 ≤ 当时（到秒）者中最晚的，草稿与撤销版不入选', () => {
+  const at = new Date('2030-06-12T12:00:00.500+08:00');
+  const later = versionRow({
+    rule_version_id: 'later',
+    status: 'published',
+    effective_from: new Date('2030-06-12T12:00:00.900+08:00'),
+  });
+  const revoked = versionRow({
+    rule_version_id: 'revoked',
+    status: 'revoked',
+    effective_from: new Date('2030-06-10T00:00:00+08:00'),
+    revoked_at: new Date('2030-06-09T00:00:00+08:00'),
+  });
+  const pastDraft = versionRow({
+    rule_version_id: 'old-draft',
+    effective_from: new Date('2030-06-11T00:00:00+08:00'),
+  });
+  const future = versionRow({
+    rule_version_id: 'future',
+    status: 'published',
+    effective_from: new Date('2030-06-13T00:00:00+08:00'),
+  });
+  type Rows = Parameters<typeof versionInEffect>[0];
+  const rows = [base, revoked, pastDraft, future] as unknown as Rows;
+  expect(versionInEffect(rows, at)?.rule_version_id).toBe('base');
+  // 同一秒内毫秒未到也算已生效（BR-CALC-11 到秒比较）。
+  expect(versionInEffect([...rows, later] as unknown as Rows, at)?.rule_version_id).toBe('later');
+  expect(versionInEffect([pastDraft, future] as unknown as Rows, at)).toBeNull();
+});
+
+it('[AC-B2-03l-UNIT#9] 试算现行列取生效版而非草稿的基准；基准已不是最新已发布版 → BASE_VERSION_MISMATCH 且不写', async () => {
+  const pending = versionRow({
+    rule_version_id: 'pending',
+    status: 'published',
+    effective_from: new Date('2030-06-13T00:00:00+08:00'),
+    published_at: new Date('2030-06-12T10:00:00+08:00'),
+  });
+  const next = versionRow({
+    rule_version_id: 'draft',
+    indirect_enabled: true,
+    base_version_id: 'pending',
+    effective_from: new Date('2030-06-14T00:00:00+08:00'),
+  });
+  const respond = trialResponder();
+  const read: unknown[] = [];
+  const db = await fakeDb((q) => {
+    if (q.sql.includes('"commission_rules"')) read.push(q.parameters[1]);
+    if (q.sql.includes('"commission_rule_versions"') && !q.sql.startsWith('insert')) {
+      return [base, pending, next];
+    }
+    return respond(q);
+  }, []);
+  const resolver = resolverOf(async () => ({ owner, direct, indirect: grand, warnings: [] }));
+  const result = await db.transaction().execute((tx) => runTrial(tx, context, deps(resolver).deps));
+  // 现行列读的是生效中的 base，不是草稿的基准 pending（已发布未生效）。
+  expect(read).toEqual(['draft', 'base']);
+  expect(result.expiresAt).toEqual(new Date('2030-06-12T12:10:00+08:00'));
+
+  const stale = { ...next, base_version_id: 'base' };
+  const log: string[] = [];
+  const staleDb = await fakeDb((q) => {
+    if (q.sql.includes('"commission_rule_versions"') && !q.sql.startsWith('insert')) {
+      return [base, pending, stale];
+    }
+    return respond(q);
+  }, log);
+  const { deps: d, append } = deps(resolver);
+  await expectCode(
+    staleDb.transaction().execute((tx) => runTrial(tx, context, d)),
+    'BASE_VERSION_MISMATCH',
+  );
+  expect(log.some((sql) => sql.startsWith('insert'))).toBe(false);
   expect(append).not.toHaveBeenCalled();
 });

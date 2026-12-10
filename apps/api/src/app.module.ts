@@ -86,6 +86,7 @@ import {
   createSelfRebateEstimateReader,
   createBeneficiaryShareReader,
   COMMISSION_QUOTE_CONFIG_KEYS,
+  CommissionAdminModule,
   createCommissionEstimates,
   createCommissionRebateQuoter,
   createCommissionSnapshotPort,
@@ -5257,6 +5258,27 @@ export class AppModule {
               RiskRulesAdminModule.forAdmin({
                 auditWriter: (db, clock) =>
                   createAuditWriter({ db, clock, sensitiveKeys: SENSITIVE_KEYS }),
+              }),
+            ]
+          : []),
+        // commission's /admin/v1 rule versions (B2-03l, CT-24zzw; BR-CALC-22, BR-CALC-11): guarded
+        // by AdminOperationGuard (list / detail config.business or fund.view read only, the writes
+        // config.business, no step-up); each use case and its audit row (admin's writer bound to
+        // the use case's transaction) commit together. commission.platforms through content's
+        // reader on the same transaction; the trial's indirect person through the B2-03p resolver
+        // (growth's history, identity's deletion reader), as the order snapshot port's.
+        ...(options.entry === 'admin'
+          ? [
+              CommissionAdminModule.forAdmin({
+                auditWriter: (db, clock) =>
+                  createAuditWriter({ db, clock, sensitiveKeys: SENSITIVE_KEYS }),
+                configValue: async (db, clock, appId, key) =>
+                  (await createContentReader({ db, clock }).configValue(appId, key))?.value,
+                beneficiaries: (db, logger) =>
+                  createSnapshotBeneficiaryResolver({
+                    growth: createGrowthHistory({ logger }),
+                    deletion: createUserDeletionStatusReader({ db }),
+                  }),
               }),
             ]
           : []),

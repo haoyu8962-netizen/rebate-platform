@@ -1,6 +1,7 @@
 // B2-03k: Kysely access of the rule publication service, always inside the caller's transaction.
 // Writes only this module's tables: commission_rule_versions (insert drafts; update status,
-// publisher_id, published_at, revoked_at — the only columns couli_app may update, 0032),
+// publisher_id, published_at, revoked_at — the columns couli_app may update since 0032 — and, B2-03l,
+// deleted_at, the soft delete of a draft, the only column 0167 adds to couli_app's UPDATE grant),
 // commission_rules / commission_rule_reserves (insert with the draft) and commission_rule_trials
 // (insert only, 0043). Reads the snapshot sample from commission_splits /
 // commission_split_amounts and the order platform from order_keys. No SQL clock: every timestamp
@@ -31,17 +32,40 @@ export async function lockAppVersions(trx: Transaction<DB>, appId: string): Prom
     .execute();
 }
 
-/** All version rows of the app (a fresh statement: sees what committed while the lock waited). */
+/**
+ * B2-03l: FOR SHARE on every version row of the app, in the same fixed order as lockAppVersions.
+ * Validation and the trial take it: they wait for a publish, revoke, draft or delete that holds
+ * FOR UPDATE until it commits (and such a writer waits for them), but not for each other or for
+ * the snapshot writer's FOR SHARE. The same order as the FOR UPDATE lock: no deadlock between them.
+ */
+export async function shareAppVersions(trx: Transaction<DB>, appId: string): Promise<void> {
+  await trx
+    .withSchema('app')
+    .selectFrom('commission_rule_versions')
+    .select('rule_version_id')
+    .where('app_id', '=', appId)
+    .orderBy('rule_version_id')
+    .forShare()
+    .execute();
+}
+
+/**
+ * All version rows of the app that are not deleted drafts (a fresh statement: sees what committed
+ * while the lock waited). B2-03l: a deleted draft is, for every use case, a version that does not
+ * exist; only drafts are ever deleted, so the published / revoked set is the same either way.
+ */
 export async function readAppVersions(trx: Transaction<DB>, appId: string): Promise<VersionRow[]> {
   return trx
     .withSchema('app')
     .selectFrom('commission_rule_versions')
     .selectAll()
     .where('app_id', '=', appId)
+    .where('deleted_at', 'is', null)
     .orderBy('rule_version_id')
     .execute();
 }
 
+/** One version of the app; a deleted draft is not found (B2-03l). */
 export async function findVersion(
   trx: Transaction<DB>,
   appId: string,
@@ -53,7 +77,68 @@ export async function findVersion(
     .selectAll()
     .where('app_id', '=', appId)
     .where('rule_version_id', '=', ruleVersionId)
+    .where('deleted_at', 'is', null)
     .executeTakeFirst();
+}
+
+/**
+ * B2-03l: the greatest version_no the app has ever used, deleted drafts included (a number is never
+ * reused), or null when none has one yet. Called with the app's versions locked FOR UPDATE.
+ */
+export async function maxVersionNo(trx: Transaction<DB>, appId: string): Promise<number | null> {
+  const row = await trx
+    .withSchema('app')
+    .selectFrom('commission_rule_versions')
+    .select((eb) => eb.fn.max('version_no').as('max_no'))
+    .where('app_id', '=', appId)
+    .executeTakeFirst();
+  const value: unknown = row?.max_no ?? null;
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`commission: app ${appId} has a malformed version_no ${String(value)}`);
+  }
+  return value;
+}
+
+export interface VersionPageQuery {
+  readonly appId: string;
+  readonly status: string | null;
+  /** 1-based page. */
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+/**
+ * B2-03l: one page of the app's version rows, deleted drafts left out, newest created_at first
+ * (rule_version_id descending breaks ties so pages do not overlap), and the total of the filter.
+ */
+export async function readVersionPage(
+  trx: Transaction<DB>,
+  q: VersionPageQuery,
+): Promise<{ rows: VersionRow[]; total: number }> {
+  const app = trx.withSchema('app');
+  let rows = app
+    .selectFrom('commission_rule_versions')
+    .selectAll()
+    .where('app_id', '=', q.appId)
+    .where('deleted_at', 'is', null);
+  let count = app
+    .selectFrom('commission_rule_versions')
+    .select((eb) => eb.fn.countAll<string>().as('total'))
+    .where('app_id', '=', q.appId)
+    .where('deleted_at', 'is', null);
+  if (q.status !== null) {
+    rows = rows.where('status', '=', q.status);
+    count = count.where('status', '=', q.status);
+  }
+  const page = await rows
+    .orderBy('created_at', 'desc')
+    .orderBy('rule_version_id', 'desc')
+    .limit(q.pageSize)
+    .offset((q.page - 1) * q.pageSize)
+    .execute();
+  const counted = await count.executeTakeFirstOrThrow();
+  return { rows: page, total: Number(counted.total) };
 }
 
 export interface VersionContent {
@@ -124,6 +209,10 @@ export interface DraftWrite {
   readonly indirectEnabled: boolean;
   readonly baseVersionId: string | null;
   readonly drafterId: string;
+  /** B2-03l: the app's next number (greatest so far + 1), assigned under the FOR UPDATE lock. */
+  readonly versionNo: number;
+  /** B2-03l: at most 40 characters (CHECK commission_rule_versions_note_check), or null. */
+  readonly note: string | null;
   readonly rules: readonly RuleVersionRow[];
   readonly reserves: readonly RuleVersionReserve[];
   readonly createdAt: Date;
@@ -142,6 +231,8 @@ export async function insertDraft(trx: Transaction<DB>, w: DraftWrite): Promise<
       indirect_enabled: w.indirectEnabled,
       base_version_id: w.baseVersionId,
       drafter_id: w.drafterId,
+      version_no: w.versionNo,
+      note: w.note,
       created_at: w.createdAt,
     })
     .returningAll()
@@ -301,6 +392,7 @@ export async function markPublished(
     .where('app_id', '=', w.appId)
     .where('rule_version_id', '=', w.ruleVersionId)
     .where('status', '=', w.fromStatus)
+    .where('deleted_at', 'is', null)
     .returningAll()
     .executeTakeFirst();
 }
@@ -323,6 +415,27 @@ export async function markRevoked(
     .where('app_id', '=', w.appId)
     .where('rule_version_id', '=', w.ruleVersionId)
     .where('status', '=', w.fromStatus)
+    .returningAll()
+    .executeTakeFirst();
+}
+
+/**
+ * B2-03l: soft delete of a draft — only deleted_at is set (couli_app's UPDATE (deleted_at), 0167);
+ * the row, its rule and reserve rows and its version_no stay. Guarded by status = 'draft' and not yet
+ * deleted; undefined when no row matched.
+ */
+export async function markDeleted(
+  trx: Transaction<DB>,
+  w: { readonly appId: string; readonly ruleVersionId: string; readonly deletedAt: Date },
+): Promise<VersionRow | undefined> {
+  return trx
+    .withSchema('app')
+    .updateTable('commission_rule_versions')
+    .set({ deleted_at: w.deletedAt })
+    .where('app_id', '=', w.appId)
+    .where('rule_version_id', '=', w.ruleVersionId)
+    .where('status', '=', 'draft')
+    .where('deleted_at', 'is', null)
     .returningAll()
     .executeTakeFirst();
 }
