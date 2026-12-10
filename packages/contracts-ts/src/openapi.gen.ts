@@ -8117,10 +8117,15 @@ export interface paths {
         /**
          * Save a new commission rule draft
          * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
-         *     `data.reason=admin_permission_denied`. No step-up (BR-CALC-22, BR-ID-34) and no
-         *     Idempotency-Key. Saves a new draft (BR-CALC-22): `effective_from` (+08:00, required,
-         *     BR-CALC-11), `base_version_id` (the latest published version the draft is drafted on;
-         *     null while the app has no published version), `indirect_enabled`, the rule rows `rules`,
+         *     `data.reason=admin_permission_denied`. No step-up (BR-CALC-22, BR-ID-34). This operation
+         *     takes no Idempotency-Key (settled ruling D10-3373 ①, kept by D10-4160): every request
+         *     saves a new draft, so a retry after a timeout may leave one more draft and move
+         *     `version_no` on; the extra draft can be removed with DELETE
+         *     /admin/v1/commission-rules/{rule_version_id} (adminDeleteCommissionRuleDraft). No money
+         *     moves on saving a draft. Saves a new draft (BR-CALC-22): `effective_from` (+08:00,
+         *     required, BR-CALC-11), `base_version_id` (the published version the draft is drafted on,
+         *     normally the latest; null while the app has no published version), `indirect_enabled`,
+         *     the rule rows `rules`,
          *     the reserve rows `reserves` and an optional `note` (at most 40 characters; longer → 20001
          *     with `data.fields=[note]`). The server assigns `version_no` (increasing within the app,
          *     never reused) and records the account as `drafter_id`; the drafter may also publish
@@ -8128,18 +8133,28 @@ export interface paths {
          *
          *     Save boundary: saving rejects only the six problems a draft cannot be stored with —
          *     `unknown_platform`, `duplicate_rule`, `duplicate_reserve`, `ratio_out_of_range`,
-         *     `reserve_out_of_range` and `invalid_effective_from` — as 20001 with
+         *     `reserve_out_of_range` and `invalid_effective_from` — as 20001. They are refused at two
+         *     layers. (1) Request validation: a body the request schema refuses — a ratio outside
+         *     0–8000 or a reserve outside 0–10000, a platform outside PlatformCode, a field of the
+         *     wrong type or a required field missing — is 20001 with `data.fields` naming the fields
+         *     and no `data.reason`. (2) Service checks: content the schema accepts but that cannot be
+         *     stored — a platform not in configuration `commission.platforms`, a duplicate rule or
+         *     reserve row, an effective time that cannot be stored — is 20001 with
          *     `data.reason=commission_rule_invalid` and `data.fields` naming `rules`, `reserves` or
-         *     `effective_from` (a body the request schema refuses already, such as a platform outside
-         *     PlatformCode or a ratio outside 0–8000, is 20001 with `data.fields` and no reason). Every
+         *     `effective_from`. `commission_rule_invalid` is used only for these service-layer content
+         *     problems on saving and for content that fails the checks at trial or publish. Every
          *     other problem is saved as is (missing rule or reserve rows, the BR-CALC-07 total limit,
          *     the indirect ratios, the effective time against publishing): GET …/validation lists it,
          *     and trial and publish reject it with 20001 `data.reason=commission_rule_invalid`.
          *
-         *     An unknown `base_version_id` (or one of another app) is 20001 with
-         *     `data.fields=[base_version_id]`; a `base_version_id` that is not the latest published
-         *     version is 20902 with `data.resource=commission_rule_version`,
-         *     `data.reason=base_version_changed` (draft on the latest version). Writes an audit record.
+         *     Base version: an unknown `base_version_id` (or one of another app) is 20001 with
+         *     `data.fields=[base_version_id]`; so is one that exists but is not a published, unrevoked
+         *     version (a revoked version, or a draft that was never published) — 20001 with
+         *     `data.fields=[base_version_id]`, no reason. Saving does not answer 20902
+         *     `data.reason=base_version_changed` for the base: only publishing compares the base with
+         *     the latest published version (a newer version published after the base → 20902
+         *     `data.resource=commission_rule_version`, `data.reason=base_version_changed` on POST
+         *     …/publish). Writes an audit record.
          *     The response is the saved draft as GET /admin/v1/commission-rules/{rule_version_id}
          *     returns it. Planned: no server route yet.
          */
@@ -8207,8 +8222,10 @@ export interface paths {
          *     false) and BR-CALC-11 (effective_from at or after now and later than every published,
          *     unrevoked version's). Answers 200 with `valid` and every problem found; a problem is not
          *     an error. Each problem has its `code` (one of the fifteen service checks) and, where it
-         *     applies, `platform`, `level` and `order_type`; no free-text detail. Nothing is written:
-         *     no audit record, no state. Trial and publish run the same checks and reject a draft with
+         *     applies, `platform`, `level` and `order_type`; no free-text detail. Validating does not
+         *     change the draft's status and does not store any draft content; it writes one audit
+         *     record (the account, the version, and whether the check passed), as every rule-release
+         *     operation does (BR-CALC-22). Trial and publish run the same checks and reject a draft with
          *     problems as 20001 `data.reason=commission_rule_invalid`. Only a draft is validated: a
          *     published or revoked version is 20902 with `data.resource=commission_rule_version`. An
          *     unknown `rule_version_id` (or a deleted draft) is 20001 with
@@ -8236,15 +8253,24 @@ export interface paths {
          * Run a trial of a commission rule draft over the recent orders
          * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
          *     `data.reason=admin_permission_denied`. No step-up and no Idempotency-Key; no request body.
-         *     The difference report of BR-CALC-22: the orders paid in the last 7 days (`sample_from` to
-         *     `sample_to`) are split with the version in effect now and with the draft, and the report
-         *     gives per platform the reserve ratio and the totals in fen of the reserve, the owners',
-         *     direct and indirect shares and the platform retained part, `current` beside `draft`
-         *     (`current` null when no version is in effect or it has no reserve row for the platform).
-         *     Only the total `sample_count` is returned, not a count per platform.
+         *     The difference report of BR-CALC-22 compares the current version with the draft. Samples:
+         *     the orders with `paid_at` in [`sample_from`, `sample_to`) (start included, end excluded)
+         *     that already have a commission snapshot, where `sample_to` is the moment of the trial and
+         *     `sample_from` is 7 days before it; paid orders not yet attributed or without a snapshot
+         *     are not counted. Each sample is split with the current version and with the draft, and
+         *     the report gives per platform the reserve ratio and the totals in fen of the reserve, the
+         *     owners', direct and indirect shares and the platform retained part, `current` beside
+         *     `draft`. `current` is the version in effect at the moment of the trial (the published,
+         *     unrevoked version with the greatest `effective_from` at or before that moment, BR-CALC-11)
+         *     — not the draft's `base_version_id`, which may be a published version not yet in effect;
+         *     `current` is null when no version is in effect or that version has no reserve row for
+         *     the platform. The publish conflict is still decided on the draft's `base_version_id`: when
+         *     the latest published version at publishing ≠ the base, publishing answers 20902
+         *     `data.reason=base_version_changed`. Only the total `sample_count` is returned, not a count
+         *     per platform.
          *
-         *     Zero samples: sample_count can be 0 (no orders paid in the window, as for the first
-         *     production version); the report is still produced, with zero totals, and the draft can
+         *     Zero samples: sample_count can be 0 (no order with a snapshot paid in the window, as for
+         *     the first production version); the report is still produced, with zero totals, and the draft can
          *     still be published on it — publishing does not look at the sample count.
          *
          *     The trial is kept for 10 minutes (`expires_at`); POST …/publish takes its `trial_id`. The
@@ -8282,8 +8308,12 @@ export interface paths {
          *     `data.fields=[trial_id]`; older than 10 minutes → 20902 with
          *     `data.resource=commission_rule_trial`, `data.reason=trial_expired`; the sample data
          *     changed since the trial → 20902 with `data.resource=commission_rule_trial`,
-         *     `data.reason=trial_sample_changed` (run a new trial). The sample count is not looked at:
-         *     a trial with sample_count 0 can be published.
+         *     `data.reason=trial_sample_changed` (run a new trial). Exception (BR-CALC-22 detail,
+         *     D10-1258): a sample order that, between the trial and publishing, only got a new amount
+         *     version because its subsidy-type commission changed (BR-CALC-27 “subsidy-only version”),
+         *     with every party's share unchanged, does not count as a sample change — the trial can
+         *     still be published; any other change to the samples answers trial_sample_changed. The
+         *     sample count is not looked at: a trial with sample_count 0 can be published.
          *
          *     Checked again at publishing: the draft's `base_version_id` must still be the latest
          *     published version, otherwise 20902 with `data.resource=commission_rule_version`,
@@ -17710,8 +17740,12 @@ export interface components {
         AdminCommissionRuleTrialPlatform: {
             platform: components["schemas"]["PlatformCode"];
             /**
-             * @description The totals under the version in effect now; null when no version is in effect or it
-             *     has no reserve row for the platform.
+             * @description The totals under the version in effect at the moment of the trial (the published,
+             *     unrevoked version with the greatest effective_from at or before it, BR-CALC-11), not
+             *     the draft's base_version_id; null when no version is in effect or that version has no
+             *     reserve row for the platform. The publish conflict is still decided on the draft's
+             *     base_version_id (latest published version at publishing ≠ base → 20902
+             *     base_version_changed).
              */
             current: null | components["schemas"]["AdminCommissionRuleTrialTotals"];
             draft: components["schemas"]["AdminCommissionRuleTrialTotals"];
@@ -17724,17 +17758,21 @@ export interface components {
             trial_id: components["schemas"]["Id"];
             /**
              * Format: date-time
-             * @description Start of the sample window, 7 days before sample_to (+08:00).
+             * @description Start of the sample window (included): the moment of the trial minus 7 days (+08:00).
+             *     Samples are the orders with paid_at in [sample_from, sample_to) that already have a
+             *     commission snapshot.
              */
             sample_from: string;
             /**
              * Format: date-time
-             * @description End of the sample window, the moment of the trial (+08:00).
+             * @description End of the sample window (excluded), the moment of the trial (+08:00).
              */
             sample_to: string;
             /**
              * Format: int32
-             * @description Number of sample orders in total (not per platform); 0 is allowed.
+             * @description Number of sample orders in total (not per platform): orders with paid_at in
+             *     [sample_from, sample_to) that already have a commission snapshot (paid orders not yet
+             *     attributed or without a snapshot are not counted); 0 is allowed.
              */
             sample_count: number;
             /**
