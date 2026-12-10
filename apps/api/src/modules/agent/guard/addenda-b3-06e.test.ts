@@ -152,16 +152,16 @@ it.each([
   },
 );
 
-it('[AC-B3-06e#16] a word cut by the forced flush is judged with the sentence tail', async () => {
+it('[AC-B3-06e#16] a banned sentence longer than 60 is judged and dropped whole: none of its head goes out', async () => {
   const input = '好'.repeat(57) + '全网最低，值得买。下一句照常。';
   const result = await run([input], WORDS);
-  expect(result.text).toBe('好'.repeat(57) + '全网最下一句照常。');
-  expect(result.calls).toEqual(['好'.repeat(57) + '全网最', '下一句照常。']);
+  expect(result.text).toBe('下一句照常。');
+  expect(result.calls).toEqual(['下一句照常。']);
 
   const later = '好'.repeat(60) + '这款是全网最低' + '好'.repeat(60) + '。下一句照常。';
   const dropped = await run(Array.from(later), WORDS);
-  expect(dropped.text).toBe('好'.repeat(60) + '下一句照常。');
-  expect(dropped.calls).toEqual(['好'.repeat(60), '下一句照常。']);
+  expect(dropped.text).toBe('下一句照常。');
+  expect(dropped.calls).toEqual(['下一句照常。']);
 });
 
 it('[AC-B3-06e#16] [AC-B3-06g#12] the sentence tail starts after the last sentence end', async () => {

@@ -191,8 +191,23 @@ function heldLimit(maxHeld: number | undefined): number {
   return Math.max(FORCE_AT, Math.floor(maxHeld));
 }
 
-export function createSentenceBuffer(options?: { readonly maxHeld?: number }): SentenceBuffer {
+export function createSentenceBuffer(options?: {
+  readonly maxHeld?: number;
+  /**
+   * BR-AI-06 细则「按句缓冲」(2026-12-04, 一句话到句末才下发): no cut inside a sentence. The forced
+   * flush moves from FORCE_AT to the held limit (maxHeld), where the trailing amount-alphabet run
+   * is still kept for the next segment (cutPoint), and a line break the filter reads as absent
+   * holds the whole open sentence instead of handing out the text before the trailing run.
+   * Segments are then whole sentences (one or more), except at the held limit and at the run's end.
+   * Absent or false: the forced flush at FORCE_AT, as before (the direct buffer tests read it; the
+   * guard turns it on by default).
+   */
+  readonly wholeSentences?: boolean;
+}): SentenceBuffer {
   const maxHeld = heldLimit(options?.maxHeld);
+  const wholeSentences = options?.wholeSentences === true;
+  // Where the forced flush applies: FORCE_AT, or only at the held limit (whole sentences).
+  const forceAt = wholeSentences ? maxHeld : FORCE_AT;
   let buffer = '';
   let size = 0;
   let pendingHigh = '';
@@ -392,14 +407,14 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
       // 补条「换行」: a break the filter reads as absent holds the trailing run with it for the next
       // line, which may complete the amount (not after a lone point, which no hit holds); any other
       // sentence end delivers the whole buffer.
-      if (joined) cutAt(cutPoint(), out);
-      else flush(out);
+      if (!joined) flush(out);
+      else if (!wholeSentences) cutAt(cutPoint(), out);
     } else if (ch === '.' && !afterDigit) {
       pendingDot = true;
     }
     if (buffer.endsWith('复制')) copyOpen = true;
     else if (copyOpen && COPY_OPEN_ENDS.some((word) => buffer.endsWith(word))) copyOpen = false;
-    if (size >= FORCE_AT && (allAmount || !allToken)) {
+    if (size >= forceAt && (allAmount || !allToken)) {
       if (!copyOpen && !allAmount && !stuck) {
         const keep = cutPoint();
         if (keep > 0) cutAt(keep, out);
@@ -459,7 +474,7 @@ export function createSentenceBuffer(options?: { readonly maxHeld?: number }): S
     // B3-06h 判据 8: at the FORCE_AT-th code point the text before the deferred run goes out as the
     // forced cut would give it without the deferral; the limit then counts only what is still held
     // (the run and the queue).
-    if (!d.cutTried && size + d.count >= FORCE_AT) cutBeforeDeferral(d, out);
+    if (!d.cutTried && size + d.count >= forceAt) cutBeforeDeferral(d, out);
     if (size + d.count >= maxHeld) resolve(out, false);
   };
 

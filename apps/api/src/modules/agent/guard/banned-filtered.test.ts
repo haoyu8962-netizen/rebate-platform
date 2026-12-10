@@ -86,15 +86,15 @@ it.each([
   }
 });
 
-it('[AC-B3-06g#9] a sentence cut at 60 is judged on its filtered segments joined', async () => {
-  // The forced flush delivers 好…全网 before the link; the rest, filtered, reads 全网 最低 with it.
+it('[AC-B3-06g#9] a sentence longer than 60 is judged on its filtered text whole and dropped whole', async () => {
+  // No cut inside the sentence: filtered whole, it reads 全网 最低 once the link is deleted.
   const head = '好'.repeat(57) + '全网';
   const input = head + ' https://example.com 最低，值得买。下一句照常。';
   for (const deltas of [[input], Array.from(input)]) {
     const result = await run(deltas, WORDS);
-    // What went out stays; the sentence is dropped from the segment that completes the word.
-    expect(result.text, JSON.stringify(deltas)).toBe(head + '下一句照常。');
-    expect(result.calls, JSON.stringify(deltas)).toEqual([head, '下一句照常。']);
+    // The sentence is dropped whole: none of its head goes out.
+    expect(result.text, JSON.stringify(deltas)).toBe('下一句照常。');
+    expect(result.calls, JSON.stringify(deltas)).toEqual(['下一句照常。']);
     expect(sorted(result.summary.filterHits), JSON.stringify(deltas)).toEqual([
       'banned_word',
       'url',

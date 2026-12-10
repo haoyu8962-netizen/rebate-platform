@@ -80,10 +80,57 @@ const U = String.raw`[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]`;
 const TLD = '(?:com|cn|net|top|cc|vip)';
 const SCHEME = new RegExp(String.raw`(?<![A-Za-z0-9+.\-])[A-Za-z0-9+.\-]+:\/\/${U}*`, 'gu');
 const WWW = new RegExp(String.raw`www\.${U}*`, 'giu');
-const DOMAIN = new RegExp(
-  String.raw`(?<![\p{L}\p{N}\p{M}\-])((?:[\p{L}\p{N}\p{M}\-]+\.)+${TLD})(?![A-Za-z0-9\-])(?:[/?#:]${U}*)?`,
-  'giu',
-);
+// A bare domain: labels joined by single dots up to a listed suffix that no ASCII letter, digit
+// or hyphen follows, with the path after it. As one pattern,
+//   (?<!L)((?:L+\.)+TLD)(?![A-Za-z0-9\-])(?:[/?#:]U*)?   (L: a label character, flags giu),
+// every label start of a run of dotted labels is tried and each try reads to the end of the run:
+// quadratic on a long run with no suffix (好.-好.-…), which a whole sentence held up to the buffer
+// limit can be (BR-AI-06 补条「缓冲上限」: linear). domainMatches gives the same matches in one pass
+// over the runs.
+const LABEL = String.raw`[\p{L}\p{N}\p{M}\-]`;
+const HOST_RUN = new RegExp(String.raw`(?<!${LABEL})${LABEL}+(?:\.${LABEL}+)+`, 'giu');
+const SUFFIX_AT = new RegExp(String.raw`${TLD}(?![A-Za-z0-9\-])`, 'iuy');
+const PATH_AT = new RegExp(String.raw`[/?#:]${U}*`, 'iuy');
+
+/**
+ * The bare domains of `text`, in order: where each starts, where its host ends (the end of the
+ * suffix) and where it ends (after the path). A match starts at the first label of a run at or
+ * after the end of the match before it and takes the last suffix of the run after that label, as
+ * the greedy pattern above does; a run gives one match at most (no suffix follows its last one).
+ */
+function domainMatches(text: string): { index: number; hostEnd: number; end: number }[] {
+  const out: { index: number; hostEnd: number; end: number }[] = [];
+  let from = 0;
+  for (const run of text.matchAll(HOST_RUN)) {
+    const labels = run[0];
+    if (run.index + labels.length <= from) continue;
+    let start = -1;
+    let hostEnd = -1;
+    let at = 0;
+    for (;;) {
+      const here = run.index + at;
+      if (here >= from) {
+        if (start < 0) {
+          start = here;
+        } else {
+          SUFFIX_AT.lastIndex = here;
+          const suffix = SUFFIX_AT.exec(text);
+          if (suffix !== null) hostEnd = here + suffix[0].length;
+        }
+      }
+      const dot = labels.indexOf('.', at);
+      if (dot < 0) break;
+      at = dot + 1;
+    }
+    if (hostEnd < 0) continue;
+    PATH_AT.lastIndex = hostEnd;
+    const path = PATH_AT.exec(text);
+    const end = path === null ? hostEnd : hostEnd + path[0].length;
+    out.push({ index: start, hostEnd, end });
+    from = end;
+  }
+  return out;
+}
 const TRAILING_PUNCT = /[.,:;!?'*~]$/u;
 const ASCII_HOST_CHAR = /[A-Za-z0-9.\-]/u;
 const ASCII_ALNUM = /[A-Za-z0-9]/u;
@@ -143,6 +190,10 @@ function fold(text: string): Folded | null {
 
 function trimEnd(text: string, start: number, end: number, min: number): number {
   let e = end;
+  // Brackets of text[start, e), counted once at the first closing bracket met and kept up as e
+  // moves back (an opening bracket is never given back): a long run of ) is read once, not once
+  // per bracket (linear on a whole sentence held up to the buffer limit).
+  let counts: Record<string, number> | null = null;
   for (;;) {
     if (e <= min) break;
     const ch = text.charAt(e - 1);
@@ -152,8 +203,15 @@ function trimEnd(text: string, start: number, end: number, min: number): number 
     }
     const open = ch === ')' ? '(' : ch === ']' ? '[' : '';
     if (open === '') break;
-    const body = text.slice(start, e);
-    if (body.split(open).length >= body.split(ch).length) break;
+    if (counts === null) {
+      counts = { '(': 0, ')': 0, '[': 0, ']': 0 };
+      for (let i = start; i < e; i += 1) {
+        const c = text.charAt(i);
+        if (c === '(' || c === ')' || c === '[' || c === ']') counts[c] = (counts[c] ?? 0) + 1;
+      }
+    }
+    if ((counts[open] ?? 0) >= (counts[ch] ?? 0)) break;
+    counts[ch] = (counts[ch] ?? 0) - 1;
     e -= 1;
   }
   return Math.max(e, start + 1);
@@ -363,14 +421,13 @@ function scanForm(text: string, add: Add, codeFrom: number): void {
   for (const m of text.matchAll(WWW)) {
     add(m.index, trimEnd(text, m.index, m.index + m[0].length, m.index + 4), 'url');
   }
-  for (const m of text.matchAll(DOMAIN)) {
-    const host = m[1] ?? '';
-    const hostEnd = m.index + host.length;
+  for (const m of domainMatches(text)) {
+    const host = text.slice(m.index, m.hostEnd);
     // Prefer the ASCII host before the suffix (好jd.com → jd.com) so CJK prose is kept.
     let k = host.length;
     while (k > 0 && ASCII_HOST_CHAR.test(host.charAt(k - 1))) k -= 1;
     const start = k > 0 && ASCII_ALNUM.test(host.charAt(k)) ? m.index + k : m.index;
-    add(start, trimEnd(text, start, m.index + m[0].length, hostEnd), 'url');
+    add(start, trimEnd(text, start, m.end, m.hostEnd), 'url');
   }
   for (const pattern of TPWD_PATTERNS) {
     for (const m of text.matchAll(pattern)) add(m.index, m.index + m[0].length, 'tpwd');
@@ -391,8 +448,9 @@ function codeFromOf(text: string, codeSeen: boolean): number {
 }
 
 // 补条「换行」(行末保留串并入下一行): a line whose end, before any horizontal space, is a number tail —
-// an Arabic digit (either width), a decimal point, a currency sign, a Chinese numeral, or a range
-// connector right after a number — is read for amounts as if its line break block were not there,
+// an Arabic digit, a decimal point, a currency sign, a Chinese numeral, or a range connector right
+// after a number, each by the code point itself or by the last character of its NFKC form (５, ½,
+// ㊿, ㎡ and ⒈ end in a digit; … and ㏘ end in a point after no digit and are no tail) — is read for amounts as if its line break block were not there,
 // so the amount is judged as in the same text without the break (只要叁⏎元, 只要29⏎.9元, 只要2⏎9.9元,
 // 约100⏎-200元, 约100-⏎200元; 第三⏎元旦 too, as 第三元旦). A break block is one or more line breaks
 // (\n, \r, \r\n) with any horizontal space between and around them (只要2⏎⏎9.9元, 只要2␠⏎␠␠9.9元):
@@ -403,9 +461,10 @@ function codeFromOf(text: string, codeSeen: boolean): number {
 // never joined. At such a break the sentence buffer holds its trailing amount-alphabet run, blocks
 // included, for the next line (buffer.ts cutPoint).
 // B3-06h (D10-3983 ②, D10-3996): a line whose reading ends in a digit and a thousands comma — a
-// half-width comma right after a digit (either width; no space or kept block between them) — is
-// read the same way when the text right after its break block is exactly three digits (either
-// width) and the fourth character is no digit (or the text ends): 只要1,⏎299元 reads as
+// half-width comma (the comma itself is never read by its NFKC form) right after a code point
+// that ends in an Arabic digit by its NFKC form (5, ５, ⑤, ㊿; no space or kept block between
+// them) — is read the same way when the text right after its break block is, as the folded scan
+// reads it code point by code point, exactly three digits and then no digit (or the text ends): 只要1,⏎299元 reads as
 // 只要1,299元, 满1,⏎000减免运费 as 满1,000减免运费. A fullwidth ， is no thousands comma, and
 // 1,⏎29元, 1,⏎2999元, 1,⏎二百元 are not joined. As for every joined block, only an amount hit
 // that crosses the block takes it; when none does (共 3,⏎299 件) the raw reading stands. The
@@ -415,8 +474,35 @@ const LINE_TAIL_CHAR = new RegExp(`^[\\p{Nd}.．\\p{Sc}${CN}]$`, 'u');
 const LEFT_NUMERAL = new RegExp(`^[\\p{Nd}${CN}]$`, 'u');
 const LINE_BREAK = /[\n\r]/u;
 
+/** The last character of `ch` (one code point) as the folded scan reads it; '' when there is none. */
+function foldedTail(ch: string): string {
+  const folded = foldedChar(ch);
+  return folded.charAt(folded.length - 1);
+}
+
+// The line reading goes by code point, the folded scan by the NFKC form, which may be several
+// characters for one code point (½ is 1⁄2, ㊿ is 50, ⒈ is 1.). Every judgement of the reading
+// therefore takes the last character of that form, as endsInDigit does (满㊿⏎000减, 满⑤,⏎000减,
+// 满1,⏎⓪⓪⓪减 and 约⑤-⏎9元 are one amount to the grader, which folds first, and so to the filter).
 function isLineTailChar(ch: string): boolean {
-  return LINE_TAIL_CHAR.test(ch) || LINE_TAIL_CHAR.test(foldedChar(ch));
+  if (LINE_TAIL_CHAR.test(ch)) return true;
+  const folded = foldedChar(ch);
+  const tail = folded.charAt(folded.length - 1);
+  if (!LINE_TAIL_CHAR.test(tail)) return false;
+  // A point that ends a form of several characters is a number tail only right after a digit (⒈):
+  // … (...) and ㏘ (p.m.) end no number, as a lone `.` holds no line in the sentence buffer.
+  return folded.length === 1 || !isPoint(tail) || isDigit(folded.charAt(folded.length - 2));
+}
+
+/** `ch` (one code point) reads as a digit or a Chinese numeral, itself or by the last character of
+ * its NFKC form (⑤, ㊿, ½): the left number of a range connector. */
+function isLeftNumeral(ch: string): boolean {
+  return LEFT_NUMERAL.test(ch) || LEFT_NUMERAL.test(foldedTail(ch));
+}
+
+/** `ch` (one code point) ends in an Arabic digit as the folded scan reads it (5, ５, ⑤, ㊿, 𝟓). */
+function endsInArabicDigit(ch: string): boolean {
+  return isDigit(foldedTail(ch));
 }
 
 /**
@@ -448,30 +534,37 @@ export function joinsBreak(reading: LineReading): boolean {
   const { last, before } = reading;
   if (last === '') return false;
   if (isLineTailChar(last)) return true;
-  return isRangeConnector(last) && before !== '' && LEFT_NUMERAL.test(before);
+  return isRangeConnector(last) && before !== '' && isLeftNumeral(before);
 }
 
 /**
- * B3-06h: the reading ends in a thousands comma (a half-width comma right after a digit of either
- * width): a break block right after it is absent when thousandsGroup says so for the text after it.
+ * B3-06h: the reading ends in a thousands comma (a half-width comma right after a code point that
+ * ends in an Arabic digit by its NFKC form: 5, ５, ⑤, ㊿): a break block right after it is absent
+ * when thousandsGroup says so for the text after it.
  */
 export function endsInThousandsComma(reading: LineReading): boolean {
-  return reading.last === ',' && reading.tight && isAnyWidthDigit(reading.before);
+  return reading.last === ',' && reading.tight && endsInArabicDigit(reading.before);
 }
 
 /**
  * B3-06h: whether `after`, the text right after a break block that follows a thousands comma (as
- * far as it is known), makes the block absent: exactly three digits (either width) and then no
- * digit. `complete`: the text ends where `after` ends (an end is no digit). null when `after` is
+ * far as it is known), makes the block absent: read by the NFKC form of each code point (３ and
+ * ⓪ are one digit, ⑳ is two), exactly three digits and then no digit. `complete`: the text ends where `after` ends (an end is no digit). null when `after` is
  * too short to tell and the text goes on. Shared with the sentence buffer, which reads `after`
  * code point by code point.
  */
 export function thousandsGroup(after: string, complete: boolean): boolean | null {
-  for (let i = 0; i < 3; i += 1) {
-    if (i >= after.length) return complete ? false : null;
-    if (!isAnyWidthDigit(after.charAt(i))) return false;
+  // Read as the folded scan reads it, code point by code point (⓪ is 0, ㊿ is 50).
+  let digits = '';
+  for (const ch of after) {
+    digits += foldedChar(ch);
+    if (digits.length > 3) break;
   }
-  if (after.length > 3) return !isAnyWidthDigit(after.charAt(3));
+  for (let i = 0; i < 3; i += 1) {
+    if (i >= digits.length) return complete ? false : null;
+    if (!isDigit(digits.charAt(i))) return false;
+  }
+  if (digits.length > 3) return !isDigit(digits.charAt(3));
   return complete ? true : null;
 }
 
@@ -492,6 +585,13 @@ function codePointEnd(text: string, start: number): number {
     if (low >= 0xdc00 && low <= 0xdfff) return start + 2;
   }
   return start + 1;
+}
+
+/** The first `count` code points of `text` from `start` (fewer when the text ends). */
+function headOf(text: string, start: number, count: number): string {
+  let end = start;
+  for (let n = 0; n < count && end < text.length; n += 1) end = codePointEnd(text, end);
+  return text.slice(start, end);
 }
 
 /** `text` with every joined break block removed, and each unit's offset in `text`; null when no
@@ -523,7 +623,7 @@ function joinLines(text: string): { readonly text: string; readonly at: readonly
       else if (!isAmountSpace(c)) break;
     }
     const thousands =
-      block && endsInThousandsComma(reading) && thousandsGroup(text.slice(j, j + 4), true) === true;
+      block && endsInThousandsComma(reading) && thousandsGroup(headOf(text, j, 4), true) === true;
     if (block && (joinsBreak(reading) || thousands)) {
       joined = true;
     } else {
