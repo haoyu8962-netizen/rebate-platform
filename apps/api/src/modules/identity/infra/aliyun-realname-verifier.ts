@@ -7,11 +7,17 @@
 //     IdentifyNum, UserName; the URL carries no query string (the name and the ID number never go
 //     into a URL). Headers come from platform's createAliyunAcs3Signer over the exact body sent
 //     (Clock and nonce injected), x-acs-action Id2MetaVerify, x-acs-version 2019-03-07.
+//   - The request sets redirect: 'error', so the body only ever goes to that fixed endpoint; a
+//     redirect (the transport's rejection, a 3xx, or a response that reports it was redirected) is
+//     unavailable.
 //   - One deadline (`timeoutMs`, default 5000 ms) covers signing, the request and reading the body;
 //     reaching it aborts the request and answers timeout.
+//   - The HTTP status is classified as soon as the response headers arrive: not 2xx → unavailable at
+//     once, the body is cancelled and the request aborted (never waited for). Only a 2xx body is
+//     read, within what is left of the deadline.
 //   - HTTP 2xx, a JSON body whose Code is the string "200" and ResultObject.BizCode "1" → match,
-//     "2" → mismatch, both with provider 'aliyun-id2meta'. Anything else (HTTP not 2xx, a body that
-//     is not JSON, another or a missing Code / BizCode, a rejected transport or body) → unavailable.
+//     "2" → mismatch, both with provider 'aliyun-id2meta'. Anything else (a body that is not JSON,
+//     another or a missing Code / BizCode, a rejected transport or body) → unavailable.
 //   - One log line per call with flat fields only: outcome, the stage that decided it, HTTP status,
 //     Code and BizCode when they are short digit strings, elapsed milliseconds. Never the name, the
 //     ID number, a credential, the response body or an error.
@@ -34,12 +40,23 @@ export interface AliyunRealnameFetchInit {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
   readonly signal: AbortSignal;
+  /** Never follow a redirect: the form carries the name and the ID number. */
+  readonly redirect: 'error';
+}
+
+export interface AliyunRealnameResponse {
+  readonly status: number;
+  /** True when the transport followed a redirect (WHATWG Response.redirected). */
+  readonly redirected?: boolean;
+  /** The body stream, cancelled unread when the status already decides the call. */
+  readonly body?: { cancel(): Promise<void> } | null;
+  text(): Promise<string>;
 }
 
 export type AliyunRealnameFetch = (
   url: string,
   init: AliyunRealnameFetchInit,
-) => Promise<{ readonly status: number; text(): Promise<string> }>;
+) => Promise<AliyunRealnameResponse>;
 
 export interface AliyunRealnameVerifierDeps {
   readonly credentials: AliyunCredentials;
@@ -67,7 +84,8 @@ const BIZ_MISMATCH = '2';
 /** Only short digit strings of Code / BizCode reach the log (a vendor could echo anything). */
 const LOGGABLE_CODE = /^[0-9]{1,4}$/u;
 
-type Stage = 'sign' | 'transport' | 'http' | 'body' | 'code' | 'biz_code' | 'answer' | 'deadline';
+type Stage =
+  'sign' | 'transport' | 'redirect' | 'http' | 'body' | 'code' | 'biz_code' | 'answer' | 'deadline';
 
 interface Exchange {
   readonly outcome: 'match' | 'mismatch' | 'unavailable';
@@ -98,9 +116,21 @@ function ids(code: string | undefined): { readonly code?: string } {
   return code === undefined ? {} : { code };
 }
 
-/** Maps one HTTP answer; only Code "200" with BizCode "1" / "2" is a definite vendor answer. */
+function isSuccess(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
+/** Best-effort: stop reading a body nobody will look at (the request is aborted as well). */
+function discard(response: AliyunRealnameResponse): void {
+  try {
+    response.body?.cancel().catch(() => undefined);
+  } catch {
+    // A body that cannot be cancelled is left to the abort.
+  }
+}
+
+/** Maps one 2xx body; only Code "200" with BizCode "1" / "2" is a definite vendor answer. */
 function classify(status: number, text: string): Exchange {
-  if (status < 200 || status >= 300) return { outcome: 'unavailable', stage: 'http', status };
   const reply = parseJson(text);
   if (reply === undefined) return { outcome: 'unavailable', stage: 'body', status };
   const rawCode = field(reply, 'Code');
@@ -123,8 +153,9 @@ export function createAliyunRealnameVerifier(
   /** Never rejects: every failure becomes unavailable with the stage it happened at. */
   async function exchange(
     input: RealnameVerificationInput,
-    signal: AbortSignal,
+    controller: AbortController,
   ): Promise<Exchange> {
+    const signal = controller.signal;
     const body = new URLSearchParams([
       ['ParamType', 'normal'],
       ['IdentifyNum', input.id_no],
@@ -148,14 +179,27 @@ export function createAliyunRealnameVerifier(
     } catch {
       return { outcome: 'unavailable', stage: 'sign' };
     }
-    let response: Awaited<ReturnType<AliyunRealnameFetch>>;
+    let response: AliyunRealnameResponse;
     try {
-      response = await deps.fetch(ENDPOINT, { method: 'POST', headers, body, signal });
+      response = await deps.fetch(ENDPOINT, {
+        method: 'POST',
+        headers,
+        body,
+        signal,
+        redirect: 'error',
+      });
     } catch {
       // The transport error is dropped on purpose: it may echo the request.
       return { outcome: 'unavailable', stage: 'transport' };
     }
     const status = response.status;
+    const early: Stage | null =
+      response.redirected === true ? 'redirect' : isSuccess(status) ? null : 'http';
+    if (early !== null) {
+      discard(response);
+      controller.abort();
+      return { outcome: 'unavailable', stage: early, status };
+    }
     let text: string;
     try {
       text = await response.text();
@@ -178,7 +222,7 @@ export function createAliyunRealnameVerifier(
       });
       let settled: Exchange;
       try {
-        settled = await Promise.race([exchange(input, controller.signal), deadline]);
+        settled = await Promise.race([exchange(input, controller), deadline]);
       } finally {
         clearTimeout(timer);
       }

@@ -103,6 +103,7 @@ it('[AC-B1-13o#u1] one signed POST with the form body only; the signature is rec
   expect(url).toBe('https://cloudauth.aliyuncs.com/');
   expect(new URL(url).search).toBe('');
   expect(init.method).toBe('POST');
+  expect(init.redirect).toBe('error');
   expect(init.signal).toBeInstanceOf(AbortSignal);
   const form = new URLSearchParams(init.body);
   expect([...form.keys()].sort()).toEqual(['IdentifyNum', 'ParamType', 'UserName']);
@@ -301,8 +302,122 @@ it('[AC-B1-13o#u7] configured vendor: Aliyun only in staging / prod with the pai
     expect(global).toHaveBeenCalledTimes(1);
     const [url, init] = global.mock.calls[0]!;
     expect(url).toBe('https://cloudauth.aliyuncs.com/');
+    expect(init?.redirect).toBe('error');
     const nonce = new Headers(init?.headers).get('x-acs-signature-nonce');
     expect(nonce).toMatch(/^[0-9a-f-]{36}$/);
     vi.unstubAllGlobals();
   }
+});
+
+/** A response whose headers have arrived but whose body never finishes. */
+function stalled(status: number, extra: { readonly redirected?: boolean } = {}) {
+  const text = vi.fn(() => new Promise<string>(() => undefined));
+  const cancel = vi.fn(() => Promise.resolve());
+  const fetch = vi.fn<AliyunRealnameFetch>(() =>
+    Promise.resolve({ status, ...extra, body: { cancel }, text }),
+  );
+  return { fetch, text, cancel };
+}
+
+// Wrong implementations caught: reading the error body before classifying the status (the call
+// hangs until the deadline and answers timeout → 50401 on the admin correction instead of 50301),
+// leaving the body stream open, not aborting the request.
+it.each([503, 500, 429, 403])(
+  '[AC-B1-13o#u8] HTTP %i headers with a stalled body: unavailable at once, body cancelled unread',
+  async (status) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { fetch, text, cancel } = stalled(status);
+    const { verifier, lines } = build(fetch);
+    const settled = vi.fn();
+    void verifier.verify(INPUT).then(settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ outcome: 'unavailable' });
+    expect(text).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![1].signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fieldsOf(lines()[0])).toMatchObject({
+      outcome: 'unavailable',
+      stage: 'http',
+      http_status: status,
+    });
+  },
+);
+
+// Wrong implementations caught: following a redirect (the form with the name and ID number sent a
+// second time, possibly to another host), trusting a 2xx that came after a redirect, taking a 3xx
+// body as an answer.
+it.each([301, 302, 303, 307, 308])(
+  '[AC-B1-13o#u9] HTTP %i: unavailable, one request with redirect error, body never read',
+  async (status) => {
+    const { fetch, text, cancel } = stalled(status);
+    const { verifier, lines } = build(fetch);
+    await expect(verifier.verify(INPUT)).resolves.toEqual({ outcome: 'unavailable' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![0]).toBe('https://cloudauth.aliyuncs.com/');
+    expect(fetch.mock.calls[0]![1].redirect).toBe('error');
+    expect(text).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(fieldsOf(lines()[0])).toMatchObject({ stage: 'http', http_status: status });
+  },
+);
+
+it('[AC-B1-13o#u9] a 2xx reached through a redirect is unavailable, its body unread', async () => {
+  const text = vi.fn(() => Promise.resolve(body('1')));
+  const cancel = vi.fn(() => Promise.resolve());
+  const fetch = vi.fn<AliyunRealnameFetch>(() =>
+    Promise.resolve({ status: 200, redirected: true, body: { cancel }, text }),
+  );
+  const { verifier, lines } = build(fetch);
+  await expect(verifier.verify(INPUT)).resolves.toEqual({ outcome: 'unavailable' });
+  expect(text).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(fieldsOf(lines()[0])).toMatchObject({ stage: 'redirect', http_status: 200 });
+});
+
+// Wrong implementations caught: the global fetch called without redirect: 'error' (it would follow
+// a 307 / 308 and resend the form), its redirect rejection or a real 3xx Response taken as anything
+// but unavailable.
+it('[AC-B1-13o#u9] global transport: redirect error is passed, a 3xx or its rejection is unavailable', async () => {
+  const { logger } = memoryLogger();
+  const verifier = createConfiguredRealnameVerifier(
+    { appEnv: 'prod', aliyunRealname: CONFIGURED },
+    { clock: CLOCK, logger },
+  );
+  const global = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal('fetch', global);
+  global.mockResolvedValueOnce(
+    new Response(body('1'), { status: 307, headers: { location: 'https://elsewhere.invalid/' } }),
+  );
+  global.mockRejectedValueOnce(new TypeError('fetch failed', { cause: new Error('redirect') }));
+  for (let call = 0; call < 2; call += 1) {
+    await expect(verifier!.verify(INPUT)).resolves.toEqual({ outcome: 'unavailable' });
+  }
+  expect(global).toHaveBeenCalledTimes(2);
+  for (const [, init] of global.mock.calls) expect(init?.redirect).toBe('error');
+});
+
+// Wrong implementations caught: a fresh deadline for the body once the headers arrive (the call
+// would last headers + timeoutMs), a 2xx body not bounded at all.
+it('[AC-B1-13o#u10] 2xx headers at 10 ms with a stalled body: timeout at 40 ms, the remaining time', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const text = vi.fn(() => new Promise<string>(() => undefined));
+  const fetch = vi.fn<AliyunRealnameFetch>(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve({ status: 200, text }), 10);
+      }),
+  );
+  const { verifier, lines } = build(fetch, 40);
+  const settled = vi.fn();
+  void verifier.verify(INPUT).then(settled);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(text).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(29);
+  expect(settled).not.toHaveBeenCalled();
+  expect(fetch.mock.calls[0]![1].signal.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(settled).toHaveBeenCalledExactlyOnceWith({ outcome: 'timeout' });
+  expect(fetch.mock.calls[0]![1].signal.aborted).toBe(true);
+  expect(fieldsOf(lines()[0])).toMatchObject({ outcome: 'timeout', stage: 'deadline' });
 });
