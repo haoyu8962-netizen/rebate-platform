@@ -10,8 +10,7 @@ type: contract
 #   保存边界照服务层：起草只拒无法落库的六类（UNKNOWN_PLATFORM、DUPLICATE_RULE / RESERVE、RATIO / RESERVE_OUT_OF_RANGE、INVALID_EFFECTIVE_FROM，rule-publication.ts :169）→ 20001 reason commission_rule_invalid，其余照存，由校验列出、试算 / 发布时 20001 拒。
 #   零样本写进说明：近 7 天无样本时试算照常出报告（sample_count 0），发布不看样本数、可以发布（生产首版必经，[AC-B2-03k#10]）。撤销无请求体、不收原因；试算只返回总 sample_count；不做发布即生效（起草必给 effective_from）；不加试算报告事后读取 / 导出；列表按 created_at 倒序。
 #   其余照原：校验 200 返回 valid 与问题清单（带 platform / level / order_type）；试算返回 trial_id、样本窗口、expires_at（+10 分钟）与各平台现行 / 草稿对比（_fen int64、_bp int32）；发布请求体只有 trial_id。全部标 x-implementation: planned（A4 后端单落地时去掉）。
-# 错误码不新增：版本 / 基准版本 / 试算号不存在或不匹配 → 20001 data.fields；内容不合规 → 20001 data.reason=commission_rule_invalid；状态不对、base_version_changed、already_effective → 20902 resource commission_rule_version；
-#   trial_expired、trial_sample_changed → 20902 resource commission_rule_trial；试算因样本数据算不了 → 50001（D10-3373 ②）。status 绑 enums/fund.yaml commission_rule_status（conformance ENUM_BINDINGS）。规划侧 04 §6.6、08 §13.11 同步由编排排（FU-PLAN-COMMISSION-RULES-ADMIN-API）。
+# 错误码不新增：版本 / 基准版本 / 试算号不存在或不匹配 → 20001 data.fields；内容不合规 → 20001 data.reason=commission_rule_invalid；状态不对、base_version_changed、already_effective → 20902 resource commission_rule_version； trial_expired、trial_sample_changed → 20902 resource commission_rule_trial；试算因样本数据算不了 → 50001（D10-3373 ②）。status 绑 enums/fund.yaml commission_rule_status（conformance ENUM_BINDINGS）。规划侧 04 §6.6、08 §13.11 同步由编排排（FU-PLAN-COMMISSION-RULES-ADMIN-API）。
 # 不在本单（D10-4150 戊）：deleted_at / version_no / note 三列迁移、服务层补删除用例 / 列表详情读口 / 起草收 note、路由与 specs/step-up.yaml 登 none——A4 后端接口单（入账时 deps CT-24zzw；B1-18lb 已 done #1097）。新操作不新增权限点，不碰 [AC-CT-24zzv#1] 档位白名单与 admin_permission 计数；planned-operations 与三个路由生成物重出。冻结用例若变红，停下按清单类报编排、台账补丁登记。占用契约槽（funds 12-04 占），落地后公告还槽。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07]
 refs_hash:
@@ -28,6 +27,7 @@ paths:
   - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
   - 'apps/api/src/modules/platform/validation/signing-routes.gen.ts'
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'apps/api/src/modules/admin/domain/step-up.gen.ts' # 补丁 2：generate-step-up.ts 把全部 /admin/v1 操作（含 planned）写进方法 + 路径 → operationId 表，契约新增八个操作后须重出
 test_paths:
   - 'test/spec/contracts/admin-commission-rules/**' # 新目录
 impl: claude
