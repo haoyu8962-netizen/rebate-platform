@@ -5,8 +5,7 @@ type: impl
 # 2026-12-10 funds 入账（A4 放行，D10-4147；契约 CT-24zzw #1170 已合并 14f38ece7；规格即契约与台账 ops/tasks/CT-24zzw.yaml 注释，裁定 D10-4150 甲–戊、D10-4160、D10-4162）。资金入口，RV2，Codex 资金评审，要真实环境闭环证据。
 # 做法（在已合并服务层上加，不重写）：① 迁移（号 land 时取主干下一空号，现按 0167 / 0168 写）：commission_rule_versions 加 version_no int（App 内递增、起草时分配、永不复用，unique (app_id, version_no)，存量种子补 1）、 note text（≤ 40，CHECK）、deleted_at timestamptz（只给 couli_app UPDATE(deleted_at)；不物理删、不给 DELETE）；NOT NULL / 约束照成对迁移先例。生成物 schema.sql / db.gen.ts 沙箱外重出。 ② 服务层：createDraft 收 note、锁内分配 version_no；新增 deleteDraft（只删 draft，写 deleted_at + 审计 commission.rule.draft_delete；已发布 / 已撤销 → ILLEGAL_TRANSITION）；新增列表（分页、status 筛选、created_at 倒序、不含已删）与详情读口；in_effect 复用报价读口的选择逻辑； 已删草稿对详情 / 校验 / 试算 / 发布 / 删除一律按不存在（20001 fields [rule_version_id]）。③ 契约义务（CT-24zzw 契约评审 r1 / r2）：试算 current 取试算时刻正在生效的版本（现取 base_version_id，要改）；校验写审计（现不写）； 起草时基准不存在 / 已撤销 / 从未发布 → 20001 fields [base_version_id]，试算与发布时 base ≠ 最新已发布 → 20902 base_version_changed（路由层按场景映射）；补贴例外（D10-1258）服务层已由 B1-18h 做（sampleDigest 只随份额，[AC-B1-18h#1–3、#7]），只核不改；样本窗口以试算请求时刻为锚（D10-4162，服务层现状）。 ④ HTTP：commission/http/admin/ 新控制器 + commission-admin.module.ts，app.module 注册；守卫权限点：列表 / 详情 config.business 或 fund.view，其余 config.business；不带二次验证（specs/step-up.yaml 不登即 none）、不收 Idempotency-Key；错误映射照契约 x-error-codes 与说明。 ⑤ 契约去掉八个操作的 x-implementation: planned，重出 planned-operations / 路由生成物（contracts-ts codegen 与四个路由脚本、admin step-up.gen.ts）。
 # 不做：后台页面（A4 页面由编排加后台前端线承接，D10-4147）；契约字段改动（另开契约单）；生产首版发布（运营在后台做）。
-# 规则测试钉（新目录）：八个接口走真实 HTTP + 库（权限两档、fund.view 只读看见草稿、写操作只限 config.business、不要求动态码）；起草 version_no 递增不复用（删后不回收）、note ≤ 40；删除只删草稿、留痕、审计、删后读不到且其余操作回 20001； 保存边界（六类回 20001 commission_rule_invalid，其余照存）；校验写审计；试算 current = 生效版本（构造「已发布未生效的 base」场景）；零样本试算与发布成功；起草基准无效 20001、试算 / 发布基准过期 20902；发布 / 撤销路径照 B2-03k 原语义。每条主干先红（主干无路由）。 冻结用例：入账后探针（主干 1392399188c0 临时树加 runTrial current 取生效版本、校验写审计；--tests commission / admin 218 文件 1788 条）只红 [AC-B2-03k#3]（钉「校验不写审计」，与 BR-CALC-22「所有操作写审计」冲突），补丁 1 登块级 modify_existing（D10-4171）；current 改法不碰冻结。
-# 真实环境闭环（资金入口）：staging 上用真实后台会话（config.business 账号）走 起草 → 校验 → 试算（含零样本）→ 发布 → 撤销未生效版 / 删除草稿，读审计与列表；fund.view 账号只读。账号与 TOTP 由负责人 / ops 提供，缺料时报。
+# 规则测试钉（新目录）：八个接口走真实 HTTP + 库（权限两档、fund.view 只读看见草稿、写操作只限 config.business、不要求动态码）；起草 version_no 递增不复用（删后不回收）、note ≤ 40；删除只删草稿、留痕、审计、删后读不到且其余操作回 20001； 保存边界（六类回 20001 commission_rule_invalid，其余照存）；校验写审计；试算 current = 生效版本（构造「已发布未生效的 base」场景）；零样本试算与发布成功；起草基准无效 20001、试算 / 发布基准过期 20902；发布 / 撤销路径照 B2-03k 原语义。每条主干先红（主干无路由）。 冻结用例：入账后探针（主干 1392399188c0 临时树加 runTrial current 取生效版本、校验写审计；--tests commission / admin 218 文件 1788 条）只红 [AC-B2-03k#3]（钉「校验不写审计」，与 BR-CALC-22「所有操作写审计」冲突），补丁 1 登块级 modify_existing（D10-4171）；current 改法不碰冻结。 真实环境闭环（资金入口）：staging 上用真实后台会话（config.business 账号）走 起草 → 校验 → 试算（含零样本）→ 发布 → 撤销未生效版 / 删除草稿，读审计与列表；fund.view 账号只读。账号与 TOTP 由负责人 / ops 提供，缺料时报。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07]
 refs_hash:
   BR-CALC-22: 2655002e85fb
@@ -32,6 +31,7 @@ paths:
 test_paths:
   - 'test/spec/commission/admin-rules/**' # 新目录
   - 'test/spec/commission/publish/publication.int.test.ts' # 补丁 1 modify_existing：[AC-B2-03k#3] 块内只换一句
+  - 'test/spec/contracts/admin-commission-rules/operations.test.ts' # 补丁 2 modify_existing：[AC-CT-24zzw#1] planned 断言改为不再带 planned
 modify_existing:
   - file: 'test/spec/commission/publish/publication.int.test.ts'
     test: '[AC-B2-03k#3] BR-CALC-06/07 校验原样返回领域结果且只读'
@@ -39,6 +39,12 @@ modify_existing:
     br: [BR-CALC-22]
     ruling: D10-4171
     note: 'BR-CALC-22 正文「所有操作写审计日志」，契约 CT-24zzw 校验操作写审计（D10-4160 ④）；块末 expect(f.append).not.toHaveBeenCalled() 钉的是 B2-03k 当年「校验不写审计」。块内只换这一句为断言恰好写一条审计（action commission.rule.validate、target 为草稿 id、after 含 valid true），stored(db) 不变等其余断言与标题不动（库内规则行不动，审计走端口，「只读」仍成立）。'
+  - file: 'test/spec/contracts/admin-commission-rules/operations.test.ts'
+    test: '[AC-CT-24zzw#1] 八个操作的路由和公共约定'
+    reason: rule_change
+    br: [BR-CALC-22]
+    ruling: D10-4178
+    note: '冻结的契约规则测试把八个操作钉成 x-implementation: planned（尚未实现的标记）；本单按台账 ⑤ 挂路由后去掉 planned 是既定结果。块内只把 toMatchObject 里 x-implementation: planned 一行移出，改为 expect(operation).not.toHaveProperty(x-implementation, planned)，正向钉住已实现；该用例其余断言一字不动。'
 impl: claude
 tester: codex
 accept:
