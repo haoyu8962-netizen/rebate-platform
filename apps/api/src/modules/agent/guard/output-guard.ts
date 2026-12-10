@@ -503,6 +503,13 @@ export function createOutputGuard(deps: {
     truncated = saved.truncated;
     cutOff = saved.cutOff;
   };
+  // The hit types as a set: each is recorded once (addHit), in the order the filter met it, and
+  // that order differs between one segment and its sentences read one by one (券后(AbCd1234Ef)29⏎
+  // 袖口可调 https://e.com/a 。: the whole segment meets the passcode and the link before the amount
+  // the passcode hid, its sentences the passcode, the amount, then the link). The other items are
+  // values whose order is their content (texts, tails) or single flags and counts.
+  const sameHits = (a: readonly FilterHit[], b: readonly FilterHit[]): boolean =>
+    a.length === b.length && a.every((hit) => b.includes(hit));
   const sameState = (a: Saved, b: Saved): boolean =>
     a.count.count === b.count.count &&
     a.count.open === b.count.open &&
@@ -517,7 +524,7 @@ export function createOutputGuard(deps: {
     a.sentenceRaw === b.sentenceRaw &&
     a.dropping === b.dropping &&
     a.shown === b.shown &&
-    a.hits.join('\n') === b.hits.join('\n') &&
+    sameHits(a.hits, b.hits) &&
     a.truncated === b.truncated &&
     a.cutOff === b.cutOff;
 
@@ -547,10 +554,10 @@ export function createOutputGuard(deps: {
    * 可调。); when the filter reads no amount across the break, the two lines are two sentences.
    * They stand on their own when handling them one after another delivers, with every review
    * passing, exactly the text the whole segment delivers and leaves the same state (sentence count,
-   * hit types, filter context, the 复制 / 口令 marks, the banned-word tails). An amount read across
-   * the break (只要29⏎元包邮。; 只要29⏎￥AbCd1234Ef￥⏎元包邮。 once the passcode line is gone), a
-   * punctuation sentence taken out of the whole segment, or anything else that reads differently
-   * keeps the segment whole, reviewed once, as before.
+   * hit types as a set, filter context, the 复制 / 口令 marks, the banned-word tails). An amount
+   * read across the break (只要29⏎元包邮。; 只要29⏎￥AbCd1234Ef￥⏎元包邮。 once the passcode line is
+   * gone), a punctuation sentence taken out of the whole segment, or anything else that reads
+   * differently keeps the segment whole, reviewed once, as before.
    */
   const standAlone = (segment: string, pieces: readonly string[]): boolean => {
     const whole = dryRun([segment]);
