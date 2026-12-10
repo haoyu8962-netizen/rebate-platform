@@ -3694,8 +3694,14 @@ CREATE TABLE app.commission_rule_versions (
     indirect_approver_id uuid,
     indirect_approved_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    version_no integer,
+    note text,
+    deleted_at timestamp with time zone,
+    CONSTRAINT commission_rule_versions_deleted_at_check CHECK (((deleted_at IS NULL) OR (status = 'draft'::text))),
     CONSTRAINT commission_rule_versions_effective_from_check CHECK (((status = 'draft'::text) OR (effective_from IS NOT NULL))),
-    CONSTRAINT commission_rule_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'revoked'::text])))
+    CONSTRAINT commission_rule_versions_note_check CHECK ((char_length(note) <= 40)),
+    CONSTRAINT commission_rule_versions_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'published'::text, 'revoked'::text]))),
+    CONSTRAINT commission_rule_versions_version_no_check CHECK ((version_no >= 1))
 );
 
 
@@ -10281,6 +10287,13 @@ CREATE INDEX commission_rule_trials_version_created_idx ON app.commission_rule_t
 
 
 --
+-- Name: commission_rule_versions_app_id_version_no_key; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE UNIQUE INDEX commission_rule_versions_app_id_version_no_key ON app.commission_rule_versions USING btree (app_id, version_no);
+
+
+--
 -- Name: commission_rule_versions_published_effective_from_key; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -15891,6 +15904,13 @@ GRANT UPDATE(indirect_approver_id) ON TABLE app.commission_rule_versions TO coul
 --
 
 GRANT UPDATE(indirect_approved_at) ON TABLE app.commission_rule_versions TO couli_app;
+
+
+--
+-- Name: COLUMN commission_rule_versions.deleted_at; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT UPDATE(deleted_at) ON TABLE app.commission_rule_versions TO couli_app;
 
 
 --
