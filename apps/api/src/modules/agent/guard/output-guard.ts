@@ -381,7 +381,7 @@ export function createOutputGuard(deps: {
   ): { text: string; next: SentenceCount } | null => {
     closePendingDot(segment);
     const rawPrev = rawBefore;
-    if (bannedWords !== undefined) rawBefore = tailOf(rawBefore + segment);
+    if (bannedWords !== undefined || wholeSentences) rawBefore = tailOf(rawBefore + segment);
     // The filter's reading of this segment, as it follows the delivered text (copySeen and codeSeen
     // as before this segment), for the text, the banned-word judgment and the dropped hit types.
     const copyIn = copySeen;
@@ -473,37 +473,140 @@ export function createOutputGuard(deps: {
     }
   };
 
+  /** Everything prepare and commit move: what a dry run (`dryRun`) puts back. */
+  const save = () => ({
+    count,
+    context,
+    copySeen,
+    codeSeen,
+    rawTail,
+    rawBefore,
+    sentenceRaw,
+    dropping,
+    shown,
+    hits: [...hits],
+    truncated,
+    cutOff,
+  });
+  type Saved = ReturnType<typeof save>;
+  const load = (saved: Saved): void => {
+    count = saved.count;
+    context = saved.context;
+    copySeen = saved.copySeen;
+    codeSeen = saved.codeSeen;
+    rawTail = saved.rawTail;
+    rawBefore = saved.rawBefore;
+    sentenceRaw = saved.sentenceRaw;
+    dropping = saved.dropping;
+    shown = saved.shown;
+    hits.splice(0, hits.length, ...saved.hits);
+    truncated = saved.truncated;
+    cutOff = saved.cutOff;
+  };
+  const sameState = (a: Saved, b: Saved): boolean =>
+    a.count.count === b.count.count &&
+    a.count.open === b.count.open &&
+    a.count.dot === b.count.dot &&
+    a.count.dotAfterDigit === b.count.dotAfterDigit &&
+    a.count.previous === b.count.previous &&
+    a.context === b.context &&
+    a.copySeen === b.copySeen &&
+    a.codeSeen === b.codeSeen &&
+    a.rawTail === b.rawTail &&
+    a.rawBefore === b.rawBefore &&
+    a.sentenceRaw === b.sentenceRaw &&
+    a.dropping === b.dropping &&
+    a.shown === b.shown &&
+    a.hits.join('\n') === b.hits.join('\n') &&
+    a.truncated === b.truncated &&
+    a.cutOff === b.cutOff;
+
   /**
-   * 补条「禁用词」: a segment that holds a sentence end before its end (the buffer kept a line's
-   * number tail with the next line: 券后29.9⏎这款不错。) and is dropped, as the rest of a banned
-   * sentence or for a word of its own, is handled sentence by sentence: a banned sentence is
-   * dropped only up to its sentence end, and each sentence after it is judged, filtered, reviewed
-   * and delivered on its own. A segment that is not dropped goes whole, as without the port.
+   * The text `pieces` would deliver, handled one after another as handleOne handles them with every
+   * review passing, and the state they would leave; the state is put back before it returns.
+   */
+  const dryRun = (pieces: readonly string[]): { readonly text: string; readonly after: Saved } => {
+    const start = save();
+    let text = '';
+    for (const piece of pieces) {
+      if (cutOff) break;
+      const prepared = prepare(piece);
+      if (prepared === null) continue;
+      commit(prepared.text, prepared.next);
+      text += prepared.text;
+    }
+    const after = save();
+    load(start);
+    return { text, after };
+  };
+
+  /**
+   * Whole sentences: whether the sentences of `segment` (`pieces`, cut at its sentence ends) stand
+   * on their own, so each may be filtered, judged, reviewed and delivered by itself. The buffer
+   * keeps a line whose tail may be the first half of an amount with the next line (尺码可选29⏎袖口
+   * 可调。); when the filter reads no amount across the break, the two lines are two sentences.
+   * They stand on their own when handling them one after another delivers, with every review
+   * passing, exactly the text the whole segment delivers and leaves the same state (sentence count,
+   * hit types, filter context, the 复制 / 口令 marks, the banned-word tails). An amount read across
+   * the break (只要29⏎元包邮。; 只要29⏎￥AbCd1234Ef￥⏎元包邮。 once the passcode line is gone), a
+   * punctuation sentence taken out of the whole segment, or anything else that reads differently
+   * keeps the segment whole, reviewed once, as before.
+   */
+  const standAlone = (segment: string, pieces: readonly string[]): boolean => {
+    const whole = dryRun([segment]);
+    const split = dryRun(pieces);
+    return whole.text === split.text && sameState(whole.after, split.after);
+  };
+
+  const handlePieces = async (pieces: readonly string[], out: GuardEmit[]): Promise<void> => {
+    for (const piece of pieces) {
+      await handleOne(piece, out);
+      if (stopped || cutOff) return;
+    }
+  };
+
+  /**
+   * A segment that holds a sentence end before its end (the buffer kept a line's number tail with
+   * the next line: 券后29.9⏎这款不错。) is handled sentence by sentence, each sentence judged,
+   * filtered, reviewed and delivered on its own (a sentence that passes goes out even when the one
+   * after it is blocked), when
+   * - 补条「禁用词」: it is dropped, as the rest of a banned sentence or for a word of its own: a
+   *   banned sentence is dropped only up to its sentence end; or
+   * - whole sentences: its sentences stand on their own (standAlone).
+   * Otherwise it goes whole, reviewed once.
    */
   const handle = async (segment: string, out: GuardEmit[]): Promise<void> => {
     if (stopped || cutOff) return;
+    const cuts =
+      bannedWords !== undefined || wholeSentences ? sentenceCuts(segment, rawBefore) : [];
+    if (cuts.length === 0) {
+      await handleOne(segment, out);
+      return;
+    }
+    const pieces: string[] = [];
+    let from = 0;
+    for (const cut of [...cuts, segment.length]) {
+      pieces.push(segment.slice(from, cut));
+      from = cut;
+    }
+    let rawJudged: boolean | undefined;
     if (bannedWords !== undefined) {
-      const cuts = sentenceCuts(segment, rawBefore);
-      if (cuts.length > 0) {
-        closePendingDot(segment);
-        // The whole segment's filtered text after the delivered text: no word, it goes whole (its
-        // delivered part is judged again in prepare); a word, sentence by sentence.
-        const whole = filterAfter(context, segment, copySeen, codeSeen).text;
-        if (!bannedRaw(segment) && !bannedShown(whole, segment)) {
-          await handleOne(segment, out, false);
-          return;
-        }
-        // Each sentence is judged again on its own text (with its own raw tail).
-        let from = 0;
-        for (const cut of [...cuts, segment.length]) {
-          await handleOne(segment.slice(from, cut), out);
-          if (stopped || cutOff) return;
-          from = cut;
-        }
+      closePendingDot(segment);
+      // The whole segment's filtered text after the delivered text: a word, sentence by sentence
+      // (each sentence is judged again on its own text, with its own raw tail); no word, its
+      // delivered part is judged again in prepare.
+      const whole = filterAfter(context, segment, copySeen, codeSeen).text;
+      if (bannedRaw(segment) || bannedShown(whole, segment)) {
+        await handlePieces(pieces, out);
         return;
       }
+      rawJudged = false;
     }
-    await handleOne(segment, out);
+    if (wholeSentences && standAlone(segment, pieces)) {
+      await handlePieces(pieces, out);
+      return;
+    }
+    await handleOne(segment, out, rawJudged);
   };
 
   const pushNow = async (delta: string): Promise<GuardEmit[]> => {
