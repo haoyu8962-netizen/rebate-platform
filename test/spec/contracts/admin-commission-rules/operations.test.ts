@@ -20,6 +20,7 @@ import {
   yaml,
   type Obj,
 } from '../admin-order-actions/kit.ts';
+import { closed } from '../order-claims/kit.ts';
 import { bindings } from '../order-claims/source-kit.ts';
 
 // 独立预期来自任务书第 9 节及台账补丁 1。
@@ -211,6 +212,27 @@ it('[AC-CT-24zzw#3] 起草的必填字段和六类保存异常', () => {
     reserves: [],
   };
   accepts(doc, schema, [incomplete, { ...incomplete, note: null }], []);
+  const rule = {
+    platform: 'taobao',
+    level: 'L1',
+    order_type: 'self',
+    r_own_bp: 500,
+    r_direct_bp: 200,
+    r_indirect_bp: 0,
+  };
+  const reserve = { platform: 'taobao', reserve_bp: 100 };
+  const draft = { ...incomplete, rules: [rule], reserves: [reserve] };
+  accepts(
+    doc,
+    schema,
+    [draft],
+    [
+      { ...draft, rules: [{ ...rule, order_type: 'shared' }] },
+      { ...draft, rules: [{ ...rule, level: 4 }] },
+      { ...draft, rules: [without(rule, 'platform')] },
+      { ...draft, reserves: [without(reserve, 'platform')] },
+    ],
+  );
 
   const desc = wording(description(doc, collection));
   expect(desc).toMatch(/20001/i);
@@ -458,4 +480,27 @@ it('[AC-CT-24zzw#10] 列表分页、状态筛选和创建时间倒序', () => {
   expect(wording(description(doc, collection, 'get'))).toMatch(
     /created_at.{0,25}(?:desc|倒序|降序)|(?:descending|倒序|降序).{0,25}created_at/i,
   );
+});
+
+it('[AC-CT-24zzw#11] 规则行与预留行的必填维度和详情响应', () => {
+  const doc = contract();
+  const rule = resolve(doc, at(doc, 'components', 'schemas', 'AdminCommissionRule'));
+  const reserve = resolve(doc, at(doc, 'components', 'schemas', 'AdminCommissionRuleReserve'));
+  const detail = data(doc, version, 'get');
+  const ruleArrays = propertiesIn(doc, detail, 'rules');
+  const reserveArrays = propertiesIn(doc, detail, 'reserves');
+  expect(ruleArrays).toHaveLength(1);
+  expect(reserveArrays).toHaveLength(1);
+
+  const platformRef = `${componentPrefix}PlatformCode`;
+  for (const row of [rule, arrayItem(doc, object(ruleArrays[0]))]) {
+    closed(row, ['platform', 'level', 'order_type', 'r_own_bp', 'r_direct_bp', 'r_indirect_bp']);
+    expect(at(row, 'properties', 'platform')['$ref']).toBe(platformRef);
+    enumField(doc, row, 'level', ['L1', 'L2', 'L3']);
+    enumField(doc, row, 'order_type', ['self', 'share']);
+  }
+  for (const row of [reserve, arrayItem(doc, object(reserveArrays[0]))]) {
+    closed(row, ['platform', 'reserve_bp']);
+    expect(at(row, 'properties', 'platform')['$ref']).toBe(platformRef);
+  }
 });
