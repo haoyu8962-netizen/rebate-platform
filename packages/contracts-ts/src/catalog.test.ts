@@ -203,6 +203,8 @@ it('identity codes of 08 §13.11 (功能对照补缺 1–3 批) carry their data
     'resolve_order_id_other_order',
     'resolve_order_id_mismatch',
     'resolve_amount_mismatch',
+    // CT-24zzw: admin-only commission rule version content refusals (BR-CALC-22, BR-CALC-11).
+    'commission_rule_invalid',
   ]);
   expect(errorCodes[30701].sources).toEqual(['规划/04 §7', 'BR-ID-10', 'BR-ID-40']);
 });
@@ -309,6 +311,9 @@ it('[AC-CT-01c#3] limits 20902 resources to active contracts (04 §7)', () => {
     'settle_adjust_batch',
     // CT-24zzi: AI reply report handle CAS (04 §6.6 agent-traces, BR-ID-15).
     'agent_report',
+    // CT-24zzw: admin commission rule version publish / revoke and trial CAS (BR-CALC-22, BR-CALC-11).
+    'commission_rule_version',
+    'commission_rule_trial',
   ]);
 });
 
