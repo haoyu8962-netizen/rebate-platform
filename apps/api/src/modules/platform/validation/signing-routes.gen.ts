@@ -1198,6 +1198,46 @@ export const CONTRACT_SIGNING_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/commission-rules",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/commission-rules/:rule_version_id",
+    "signed": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/v1/commission-rules/:rule_version_id",
+    "signed": false
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/commission-rules/:rule_version_id/validation",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/trials",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/publish",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/revoke",
+    "signed": false
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/appeals",
     "signed": false
   },

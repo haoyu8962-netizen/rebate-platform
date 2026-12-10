@@ -2415,6 +2415,86 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminListCommissionRuleVersions",
+    "method": "GET",
+    "path": "/admin/v1/commission-rules",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminCreateCommissionRuleDraft",
+    "method": "POST",
+    "path": "/admin/v1/commission-rules",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminGetCommissionRuleVersion",
+    "method": "GET",
+    "path": "/admin/v1/commission-rules/:rule_version_id",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminDeleteCommissionRuleDraft",
+    "method": "DELETE",
+    "path": "/admin/v1/commission-rules/:rule_version_id",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminValidateCommissionRuleDraft",
+    "method": "GET",
+    "path": "/admin/v1/commission-rules/:rule_version_id/validation",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminRunCommissionRuleTrial",
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/trials",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminPublishCommissionRuleVersion",
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/publish",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminRevokeCommissionRuleVersion",
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/revoke",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminListAppeals",
     "method": "GET",
     "path": "/admin/v1/appeals",

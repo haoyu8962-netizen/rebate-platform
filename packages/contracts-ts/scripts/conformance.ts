@@ -98,6 +98,7 @@ export const ENUM_BINDINGS: Readonly<Record<string, string>> = {
   AdminOrderBeneficiaryRole: 'beneficiary_role',
   AdminOrderForfeitReason: 'forfeit_reason',
   AdminRiskRuleStatus: 'risk_rule_status',
+  AdminCommissionRuleStatus: 'commission_rule_status',
   AdminRiskAction: 'risk_action',
   AdminInviteRewardStatus: 'invite_reward_status',
   AdminInviteRewardPartyResult: 'invite_reward_party_result',

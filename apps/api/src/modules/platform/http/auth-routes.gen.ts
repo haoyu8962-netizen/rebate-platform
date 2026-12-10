@@ -1198,6 +1198,46 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "GET",
+    "path": "/admin/v1/commission-rules",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/commission-rules/:rule_version_id",
+    "auth": "admin"
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/v1/commission-rules/:rule_version_id",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/commission-rules/:rule_version_id/validation",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/trials",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/publish",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/commission-rules/:rule_version_id/revoke",
+    "auth": "admin"
+  },
+  {
+    "method": "GET",
     "path": "/admin/v1/appeals",
     "auth": "admin"
   },

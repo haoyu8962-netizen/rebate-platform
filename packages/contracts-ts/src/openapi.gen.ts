@@ -8092,6 +8092,253 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/commission-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Commission rule versions of the console's app, newest first
+         * @description Permission point `config.business` or `fund.view` (either one; 04 §11.2): `fund.view` is
+         *     read-only and sees draft rows as well; lacking both is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up. Every commission rule version of the
+         *     console's app (BR-CALC-22, BR-CALC-11) — drafts, published and revoked versions — ordered
+         *     by `created_at` descending (newest first), page by page (`page`, `page_size` ≤ 200, above
+         *     that 20001); `status` keeps one status only (another value → 20001 with
+         *     `data.fields=[status]`). Deleted drafts are not listed. Each row is the version header
+         *     only; the rule and reserve rows are read with GET
+         *     /admin/v1/commission-rules/{rule_version_id}. `in_effect` marks the version orders paid
+         *     now are split with (BR-CALC-11). Planned: no server route yet.
+         */
+        get: operations["adminListCommissionRuleVersions"];
+        put?: never;
+        /**
+         * Save a new commission rule draft
+         * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up (BR-CALC-22, BR-ID-34) and no
+         *     Idempotency-Key. Saves a new draft (BR-CALC-22): `effective_from` (+08:00, required,
+         *     BR-CALC-11), `base_version_id` (the latest published version the draft is drafted on;
+         *     null while the app has no published version), `indirect_enabled`, the rule rows `rules`,
+         *     the reserve rows `reserves` and an optional `note` (at most 40 characters; longer → 20001
+         *     with `data.fields=[note]`). The server assigns `version_no` (increasing within the app,
+         *     never reused) and records the account as `drafter_id`; the drafter may also publish
+         *     (BR-CALC-22).
+         *
+         *     Save boundary: saving rejects only the six problems a draft cannot be stored with —
+         *     `unknown_platform`, `duplicate_rule`, `duplicate_reserve`, `ratio_out_of_range`,
+         *     `reserve_out_of_range` and `invalid_effective_from` — as 20001 with
+         *     `data.reason=commission_rule_invalid` and `data.fields` naming `rules`, `reserves` or
+         *     `effective_from` (a body the request schema refuses already, such as a platform outside
+         *     PlatformCode or a ratio outside 0–8000, is 20001 with `data.fields` and no reason). Every
+         *     other problem is saved as is (missing rule or reserve rows, the BR-CALC-07 total limit,
+         *     the indirect ratios, the effective time against publishing): GET …/validation lists it,
+         *     and trial and publish reject it with 20001 `data.reason=commission_rule_invalid`.
+         *
+         *     An unknown `base_version_id` (or one of another app) is 20001 with
+         *     `data.fields=[base_version_id]`; a `base_version_id` that is not the latest published
+         *     version is 20902 with `data.resource=commission_rule_version`,
+         *     `data.reason=base_version_changed` (draft on the latest version). Writes an audit record.
+         *     The response is the saved draft as GET /admin/v1/commission-rules/{rule_version_id}
+         *     returns it. Planned: no server route yet.
+         */
+        post: operations["adminCreateCommissionRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/commission-rules/{rule_version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One commission rule version with its rule and reserve rows
+         * @description Permission point `config.business` or `fund.view` (either one; 04 §11.2): `fund.view` is
+         *     read-only and sees drafts as well; lacking both is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up. The version header as the list shows
+         *     it, with the rule rows `rules` (one per platform, level and order type) and the reserve
+         *     rows `reserves` (one per platform; BR-CALC-06) as saved: a draft may still be incomplete
+         *     or above the BR-CALC-07 limit, and GET …/validation lists its problems. An unknown
+         *     `rule_version_id`, one of another app or a deleted draft is 20001 with
+         *     `data.fields=[rule_version_id]`. Planned: no server route yet.
+         */
+        get: operations["adminGetCommissionRuleVersion"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a commission rule draft
+         * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up and no Idempotency-Key; no request body.
+         *     Deletes a draft only. The row is kept (a soft delete: `deleted_at` is set, the
+         *     `version_no` is not reused) and an audit record is written. Afterwards the version no
+         *     longer appears in the list or the detail, and every operation on it answers 20001 with
+         *     `data.fields=[rule_version_id]`, as for a version that does not exist. A published or
+         *     revoked version cannot be deleted: 20902 with `data.resource=commission_rule_version`. An
+         *     unknown or already deleted `rule_version_id` is 20001 with
+         *     `data.fields=[rule_version_id]`. Planned: no server route yet.
+         */
+        delete: operations["adminDeleteCommissionRuleDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/commission-rules/{rule_version_id}/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validate a commission rule draft and list its problems
+         * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up. Checks a draft as of now against
+         *     BR-CALC-06 (a rule row for every platform of configuration `commission.platforms` × L1–L3
+         *     × self / share, a reserve row for every such platform, no duplicates), BR-CALC-07 (each
+         *     ratio 0–8000; per platform and order type the highest own + direct + indirect ratio plus
+         *     the activity bonus at most 8000, indirect ratios counted 0 when `indirect_enabled` is
+         *     false) and BR-CALC-11 (effective_from at or after now and later than every published,
+         *     unrevoked version's). Answers 200 with `valid` and every problem found; a problem is not
+         *     an error. Each problem has its `code` (one of the fifteen service checks) and, where it
+         *     applies, `platform`, `level` and `order_type`; no free-text detail. Nothing is written:
+         *     no audit record, no state. Trial and publish run the same checks and reject a draft with
+         *     problems as 20001 `data.reason=commission_rule_invalid`. Only a draft is validated: a
+         *     published or revoked version is 20902 with `data.resource=commission_rule_version`. An
+         *     unknown `rule_version_id` (or a deleted draft) is 20001 with
+         *     `data.fields=[rule_version_id]`. Planned: no server route yet.
+         */
+        get: operations["adminValidateCommissionRuleDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/commission-rules/{rule_version_id}/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a trial of a commission rule draft over the recent orders
+         * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up and no Idempotency-Key; no request body.
+         *     The difference report of BR-CALC-22: the orders paid in the last 7 days (`sample_from` to
+         *     `sample_to`) are split with the version in effect now and with the draft, and the report
+         *     gives per platform the reserve ratio and the totals in fen of the reserve, the owners',
+         *     direct and indirect shares and the platform retained part, `current` beside `draft`
+         *     (`current` null when no version is in effect or it has no reserve row for the platform).
+         *     Only the total `sample_count` is returned, not a count per platform.
+         *
+         *     Zero samples: sample_count can be 0 (no orders paid in the window, as for the first
+         *     production version); the report is still produced, with zero totals, and the draft can
+         *     still be published on it — publishing does not look at the sample count.
+         *
+         *     The trial is kept for 10 minutes (`expires_at`); POST …/publish takes its `trial_id`. The
+         *     report is not kept for later reading or export. Rejections: the draft fails any check of
+         *     GET …/validation → 20001 with `data.reason=commission_rule_invalid` and `data.fields`
+         *     naming `rules`, `reserves`, `effective_from` or `indirect_enabled`; not a draft → 20902
+         *     with `data.resource=commission_rule_version`; its `base_version_id` is no longer the
+         *     latest published version → 20902 with `data.resource=commission_rule_version`,
+         *     `data.reason=base_version_changed`; a sample order whose split cannot be computed (a data
+         *     problem the operator cannot fix) → 50001. An unknown `rule_version_id` (or a deleted
+         *     draft) is 20001 with `data.fields=[rule_version_id]`. Planned: no server route yet.
+         */
+        post: operations["adminRunCommissionRuleTrial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/commission-rules/{rule_version_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish a commission rule draft with its trial
+         * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up (BR-CALC-22, BR-ID-34 since
+         *     2026-11-23) and no Idempotency-Key. The body holds only `trial_id`, a trial of this
+         *     draft from POST …/trials: unknown, or a trial of another draft → 20001 with
+         *     `data.fields=[trial_id]`; older than 10 minutes → 20902 with
+         *     `data.resource=commission_rule_trial`, `data.reason=trial_expired`; the sample data
+         *     changed since the trial → 20902 with `data.resource=commission_rule_trial`,
+         *     `data.reason=trial_sample_changed` (run a new trial). The sample count is not looked at:
+         *     a trial with sample_count 0 can be published.
+         *
+         *     Checked again at publishing: the draft's `base_version_id` must still be the latest
+         *     published version, otherwise 20902 with `data.resource=commission_rule_version`,
+         *     `data.reason=base_version_changed` (draft again on the new version and run a new trial,
+         *     BR-CALC-22); every check of GET …/validation, with `effective_from` at or after the
+         *     publishing moment and later than every published, unrevoked version's (BR-CALC-11),
+         *     otherwise 20001 with `data.reason=commission_rule_invalid`; a version that is no longer a
+         *     draft → 20902 with `data.resource=commission_rule_version`. A sample order whose split
+         *     cannot be computed → 50001.
+         *
+         *     Publishing sets `status` to published, records the account as `publisher_id` (it may be
+         *     the drafter; recorded only, not checked) and `published_at`, and writes an audit record.
+         *     The version takes effect at `effective_from` (which may equal the publishing moment) for
+         *     orders paid from then on; snapshots already written are not changed (BR-CALC-11). A
+         *     published version is never edited; a rollback is a new version. The response is the
+         *     version header as it is now. An unknown `rule_version_id` (or a deleted draft) is 20001
+         *     with `data.fields=[rule_version_id]`. Planned: no server route yet.
+         */
+        post: operations["adminPublishCommissionRuleVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/commission-rules/{rule_version_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a published commission rule version not yet in effect
+         * @description Permission point `config.business` only (04 §11.2); lacking it is 10403 with
+         *     `data.reason=admin_permission_denied`. No step-up (BR-CALC-11, BR-ID-34 since
+         *     2026-11-23) and no Idempotency-Key; no request body, no reason taken. Revokes a published
+         *     version whose `effective_from` has not come yet (BR-CALC-11): `status` becomes revoked
+         *     and `revoked_at` is set, the content is not changed, and an audit record is written. A
+         *     version already in effect (`effective_from` not after now) cannot be revoked: 20902 with
+         *     `data.resource=commission_rule_version`, `data.reason=already_effective`; a rollback is a
+         *     new version. A draft or an already revoked version is 20902 with
+         *     `data.resource=commission_rule_version`. An unknown `rule_version_id` (or a deleted draft)
+         *     is 20001 with `data.fields=[rule_version_id]`. The response is the version header as it is
+         *     now. Planned: no server route yet.
+         */
+        post: operations["adminRevokeCommissionRuleVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/appeals": {
         parameters: {
             query?: never;
@@ -17253,6 +17500,274 @@ export interface components {
             reason?: components["schemas"]["AdminConfigReason"];
         };
         /**
+         * @description contracts/enums/fund.yaml `commission_rule_status` (BR-CALC-11, BR-CALC-22): draft = saved,
+         *     not published (editable only by deleting it and drafting again); published = published,
+         *     never edited; revoked = a published version revoked before its effective_from.
+         * @enum {string}
+         */
+        AdminCommissionRuleStatus: "draft" | "published" | "revoked";
+        /**
+         * Format: int32
+         * @description A commission ratio in basis points (1/10000); a single ratio is 0–8000 (BR-CALC-07).
+         */
+        AdminCommissionRuleRatioBp: number;
+        /**
+         * @description One rule row of a version (BR-CALC-06): the ratios for one platform, level and order type.
+         *     r_own_bp goes to the order's owner by the owner's level, r_direct_bp to the direct upline
+         *     by the upline's level, r_indirect_bp to the indirect upline by that account's level, and
+         *     only when the version has indirect_enabled (BR-CALC-04, BR-CALC-05, BR-CALC-24).
+         */
+        AdminCommissionRule: {
+            platform: components["schemas"]["PlatformCode"];
+            level: components["schemas"]["AdminUserLevel"];
+            order_type: components["schemas"]["AdminOrderBuyType"];
+            r_own_bp: components["schemas"]["AdminCommissionRuleRatioBp"];
+            r_direct_bp: components["schemas"]["AdminCommissionRuleRatioBp"];
+            r_indirect_bp: components["schemas"]["AdminCommissionRuleRatioBp"];
+        };
+        /**
+         * @description The platform reserve ratio of a version, one per platform (BR-CALC-02, BR-CALC-06); not by
+         *     level, order type or person.
+         */
+        AdminCommissionRuleReserve: {
+            platform: components["schemas"]["PlatformCode"];
+            /**
+             * Format: int32
+             * @description Platform reserve ratio in basis points (1/10000), 0–10000 (BR-CALC-02).
+             */
+            reserve_bp: number;
+        };
+        /**
+         * @description The header of one commission rule version (BR-CALC-22, BR-CALC-11): the row of the version
+         *     list, and the version part of the detail. The rule and reserve rows are in the detail only.
+         */
+        AdminCommissionRuleVersion: {
+            rule_version_id: components["schemas"]["Id"];
+            /**
+             * Format: int32
+             * @description Number of the version within the app, assigned when the draft is saved, increasing and
+             *     never reused (a deleted draft keeps its number).
+             */
+            version_no: number;
+            /** @description The drafter's note on the version, at most 40 characters; null when none was given. */
+            note: string | null;
+            status: components["schemas"]["AdminCommissionRuleStatus"];
+            /**
+             * Format: date-time
+             * @description When the version takes effect (+08:00, BR-CALC-11): orders paid at or after it (to the
+             *     second) are split with it, until a later published, unrevoked version takes effect.
+             */
+            effective_from: string;
+            /**
+             * @description The published version the draft was drafted on (BR-CALC-22); null when the app had no
+             *     published version then (and for the system seed version).
+             */
+            base_version_id: string | null;
+            /** @description Whether the version pays the indirect share r_indirect_bp (BR-CALC-05). */
+            indirect_enabled: boolean;
+            /**
+             * @description Admin account that saved the draft; null for the system seed version (the development
+             *     placeholder version seeded with the database, not drafted by an account).
+             */
+            drafter_id: string | null;
+            /**
+             * @description Admin account that published the version, null until published; it may be the drafter
+             *     (BR-CALC-22: recorded only, not checked).
+             */
+            publisher_id: string | null;
+            /**
+             * Format: date-time
+             * @description When the draft was saved (+08:00); the list is ordered by it, newest first.
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the version was published (+08:00); null for a draft.
+             */
+            published_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the version was revoked (+08:00); null unless status is revoked.
+             */
+            revoked_at: string | null;
+            /**
+             * @description True for the one version orders paid now are split with: published, not revoked, and
+             *     with the latest effective_from not after now (BR-CALC-11). False for every other row.
+             */
+            in_effect: boolean;
+        };
+        /**
+         * @description One version: its header and its rule and reserve rows as saved. A draft may still be
+         *     incomplete or above the BR-CALC-07 limit; GET …/validation lists its problems.
+         */
+        AdminCommissionRuleVersionDetail: {
+            /** @description Rule rows, one per platform, level and order type (BR-CALC-06). */
+            rules: components["schemas"]["AdminCommissionRule"][];
+            /** @description Reserve rows, one per platform (BR-CALC-02, BR-CALC-06). */
+            reserves: components["schemas"]["AdminCommissionRuleReserve"][];
+        } & components["schemas"]["AdminCommissionRuleVersion"];
+        AdminCommissionRuleVersionList: {
+            /** @description Versions of the console's app by created_at, newest first; deleted drafts are left out. */
+            items: components["schemas"]["AdminCommissionRuleVersion"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int32 */
+            total: number;
+        };
+        AdminCommissionRuleVersionListResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCommissionRuleVersionList"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCommissionRuleVersionResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCommissionRuleVersion"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCommissionRuleVersionDetailResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCommissionRuleVersionDetail"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /**
+         * @description A new draft (BR-CALC-22). Rows may be missing or above the BR-CALC-07 total limit: such a
+         *     draft is saved and GET …/validation lists the problems.
+         */
+        AdminCommissionRuleDraftRequest: {
+            /**
+             * Format: date-time
+             * @description When the version is to take effect (+08:00, BR-CALC-11); at publishing it must be at
+             *     or after the publishing moment and later than every published, unrevoked version's.
+             */
+            effective_from: string;
+            /**
+             * @description The latest published version the draft is drafted on (BR-CALC-22); null while the app
+             *     has no published version.
+             */
+            base_version_id: string | null;
+            /** @description Whether the version pays the indirect share r_indirect_bp (BR-CALC-05). */
+            indirect_enabled: boolean;
+            /** @description Rule rows (BR-CALC-06); an empty or incomplete list is saved. */
+            rules: components["schemas"]["AdminCommissionRule"][];
+            /** @description Reserve rows, one per platform (BR-CALC-06); an empty or incomplete list is saved. */
+            reserves: components["schemas"]["AdminCommissionRuleReserve"][];
+            /** @description Optional note, at most 40 characters (longer → 20001 with data.fields=[note]). */
+            note?: string | null;
+        };
+        /**
+         * @description One problem found by validation. `platform`, `level` and `order_type` are given where the
+         *     problem is about one platform, level or order type, as stored in the draft.
+         */
+        AdminCommissionRuleProblem: {
+            /**
+             * @description The service's check that failed, in lower snake case: rows missing or duplicated
+             *     (missing_rule, duplicate_rule, missing_reserve, duplicate_reserve, unknown_platform;
+             *     BR-CALC-06), ratios out of range (ratio_out_of_range, reserve_out_of_range,
+             *     activity_bonus_out_of_range, total_ratio_exceeded, indirect_disabled; BR-CALC-07,
+             *     BR-CALC-05) and the effective time (invalid_effective_from, invalid_publish_at,
+             *     invalid_published_effective_from, effective_before_publish, effective_not_increasing;
+             *     BR-CALC-11). No free-text detail.
+             * @enum {string}
+             */
+            code: "missing_rule" | "duplicate_rule" | "unknown_platform" | "missing_reserve" | "duplicate_reserve" | "ratio_out_of_range" | "reserve_out_of_range" | "activity_bonus_out_of_range" | "total_ratio_exceeded" | "indirect_disabled" | "invalid_effective_from" | "invalid_publish_at" | "invalid_published_effective_from" | "effective_before_publish" | "effective_not_increasing";
+            /** @description The platform of the problem, as stored (unknown_platform gives the unknown code). */
+            platform?: string;
+            /** @description The level of the problem (L1, L2 or L3). */
+            level?: string;
+            /** @description The order type of the problem (self or share). */
+            order_type?: string;
+        };
+        AdminCommissionRuleValidation: {
+            /** @description True when no problem was found (then problems is empty). */
+            valid: boolean;
+            problems: components["schemas"]["AdminCommissionRuleProblem"][];
+        };
+        AdminCommissionRuleValidationResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCommissionRuleValidation"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /**
+         * @description For one platform, the reserve ratio and the totals over the sample orders in fen
+         *     (BR-CALC-02, BR-CALC-04, BR-CALC-24): reserve, the owners' share, the direct and the
+         *     indirect uplines' shares and the platform retained part (without the reserve).
+         */
+        AdminCommissionRuleTrialTotals: {
+            /** Format: int32 */
+            reserve_bp: number;
+            reserve_fen: components["schemas"]["Fen"];
+            own_fen: components["schemas"]["Fen"];
+            direct_fen: components["schemas"]["Fen"];
+            indirect_fen: components["schemas"]["Fen"];
+            platform_retain_fen: components["schemas"]["Fen"];
+        };
+        AdminCommissionRuleTrialPlatform: {
+            platform: components["schemas"]["PlatformCode"];
+            /**
+             * @description The totals under the version in effect now; null when no version is in effect or it
+             *     has no reserve row for the platform.
+             */
+            current: null | components["schemas"]["AdminCommissionRuleTrialTotals"];
+            draft: components["schemas"]["AdminCommissionRuleTrialTotals"];
+        };
+        AdminCommissionRuleTrialReport: {
+            /** @description One entry per platform of the draft's reserve rows. */
+            platforms: components["schemas"]["AdminCommissionRuleTrialPlatform"][];
+        };
+        AdminCommissionRuleTrial: {
+            trial_id: components["schemas"]["Id"];
+            /**
+             * Format: date-time
+             * @description Start of the sample window, 7 days before sample_to (+08:00).
+             */
+            sample_from: string;
+            /**
+             * Format: date-time
+             * @description End of the sample window, the moment of the trial (+08:00).
+             */
+            sample_to: string;
+            /**
+             * Format: int32
+             * @description Number of sample orders in total (not per platform); 0 is allowed.
+             */
+            sample_count: number;
+            /**
+             * Format: date-time
+             * @description 10 minutes after the trial; POST …/publish with this trial_id is refused after it.
+             */
+            expires_at: string;
+            report: components["schemas"]["AdminCommissionRuleTrialReport"];
+        };
+        AdminCommissionRuleTrialResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCommissionRuleTrial"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        AdminCommissionRulePublishRequest: {
+            trial_id: components["schemas"]["Id"];
+        };
+        AdminCommissionRuleDeleted: {
+            rule_version_id: components["schemas"]["Id"];
+            /**
+             * Format: date-time
+             * @description When the draft was deleted (+08:00).
+             */
+            deleted_at: string;
+        };
+        AdminCommissionRuleDeletedResponse: {
+            code: components["schemas"]["SuccessCode"];
+            msg: string;
+            data: components["schemas"]["AdminCommissionRuleDeleted"];
+            trace_id: components["schemas"]["TraceId"];
+        };
+        /**
          * @description A risk rule's business code (risk_rules.rule_id, unique per app; 04 §3.2), as the rule seed
          *     registered it (B1-03, BR-ID-36), for example `DEVICE_REGISTER_LIMIT` or `inv_08_self`.
          */
@@ -23368,6 +23883,11 @@ export interface components {
         AdminPage: number;
         /** @description Page size of an admin list, at most 200 (04 §5 后台分页); above that → 20001. */
         AdminPageSize: number;
+        /**
+         * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+         *     draft → 20001 with data.fields=[rule_version_id].
+         */
+        AdminCommissionRuleVersionIdPath: components["schemas"]["Id"];
         /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */
         AdminIdPath: components["schemas"]["Id"];
         /** @description user_id of an app user of the console's app; unknown → 20001 with data.fields=[user_id]. */
@@ -41280,6 +41800,572 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             /** @description Not changed (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminListCommissionRuleVersions: {
+        parameters: {
+            query?: {
+                /** @description Page number of an admin list, from 1 (04 §5 后台分页). */
+                page?: components["parameters"]["AdminPage"];
+                /** @description Page size of an admin list, at most 200 (04 §5 后台分页); above that → 20001. */
+                page_size?: components["parameters"]["AdminPageSize"];
+                /** @description Only versions in this status; all statuses when absent. */
+                status?: components["schemas"]["AdminCommissionRuleStatus"];
+            };
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of versions, newest first. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "items": [
+                     *           {
+                     *             "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a03",
+                     *             "version_no": 3,
+                     *             "note": "京东自购上调",
+                     *             "status": "draft",
+                     *             "effective_from": "2026-12-15T00:00:00+08:00",
+                     *             "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                     *             "indirect_enabled": false,
+                     *             "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *             "publisher_id": null,
+                     *             "created_at": "2026-12-10T10:00:00+08:00",
+                     *             "published_at": null,
+                     *             "revoked_at": null,
+                     *             "in_effect": false
+                     *           },
+                     *           {
+                     *             "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                     *             "version_no": 2,
+                     *             "note": "首个正式版本",
+                     *             "status": "published",
+                     *             "effective_from": "2026-12-01T00:00:00+08:00",
+                     *             "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a01",
+                     *             "indirect_enabled": false,
+                     *             "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *             "publisher_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *             "created_at": "2026-11-30T15:00:00+08:00",
+                     *             "published_at": "2026-11-30T16:00:00+08:00",
+                     *             "revoked_at": null,
+                     *             "in_effect": true
+                     *           },
+                     *           {
+                     *             "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a01",
+                     *             "version_no": 1,
+                     *             "note": null,
+                     *             "status": "published",
+                     *             "effective_from": "2026-10-01T00:00:00+08:00",
+                     *             "base_version_id": null,
+                     *             "indirect_enabled": false,
+                     *             "drafter_id": null,
+                     *             "publisher_id": null,
+                     *             "created_at": "2026-10-01T00:00:00+08:00",
+                     *             "published_at": "2026-10-01T00:00:00+08:00",
+                     *             "revoked_at": null,
+                     *             "in_effect": false
+                     *           }
+                     *         ],
+                     *         "page": 1,
+                     *         "page_size": 20,
+                     *         "total": 3
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCommissionRuleVersionListResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not available (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminCreateCommissionRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effective_from": "2026-12-15T00:00:00+08:00",
+                 *       "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                 *       "indirect_enabled": false,
+                 *       "note": "京东自购上调",
+                 *       "rules": [
+                 *         {
+                 *           "platform": "jd",
+                 *           "level": "L1",
+                 *           "order_type": "self",
+                 *           "r_own_bp": 5500,
+                 *           "r_direct_bp": 1000,
+                 *           "r_indirect_bp": 0
+                 *         }
+                 *       ],
+                 *       "reserves": [
+                 *         {
+                 *           "platform": "jd",
+                 *           "reserve_bp": 1000
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCommissionRuleDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved draft with its rows. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a03",
+                     *         "version_no": 3,
+                     *         "note": "京东自购上调",
+                     *         "status": "draft",
+                     *         "effective_from": "2026-12-15T00:00:00+08:00",
+                     *         "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                     *         "indirect_enabled": false,
+                     *         "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *         "publisher_id": null,
+                     *         "created_at": "2026-12-10T10:00:00+08:00",
+                     *         "published_at": null,
+                     *         "revoked_at": null,
+                     *         "in_effect": false,
+                     *         "rules": [
+                     *           {
+                     *             "platform": "jd",
+                     *             "level": "L1",
+                     *             "order_type": "self",
+                     *             "r_own_bp": 5500,
+                     *             "r_direct_bp": 1000,
+                     *             "r_indirect_bp": 0
+                     *           }
+                     *         ],
+                     *         "reserves": [
+                     *           {
+                     *             "platform": "jd",
+                     *             "reserve_bp": 1000
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCommissionRuleVersionDetailResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not saved (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminGetCommissionRuleVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /**
+                 * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+                 *     draft → 20001 with data.fields=[rule_version_id].
+                 */
+                rule_version_id: components["parameters"]["AdminCommissionRuleVersionIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version with its rows. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a03",
+                     *         "version_no": 3,
+                     *         "note": "京东自购上调",
+                     *         "status": "draft",
+                     *         "effective_from": "2026-12-15T00:00:00+08:00",
+                     *         "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                     *         "indirect_enabled": false,
+                     *         "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *         "publisher_id": null,
+                     *         "created_at": "2026-12-10T10:00:00+08:00",
+                     *         "published_at": null,
+                     *         "revoked_at": null,
+                     *         "in_effect": false,
+                     *         "rules": [
+                     *           {
+                     *             "platform": "jd",
+                     *             "level": "L1",
+                     *             "order_type": "self",
+                     *             "r_own_bp": 5500,
+                     *             "r_direct_bp": 1000,
+                     *             "r_indirect_bp": 0
+                     *           },
+                     *           {
+                     *             "platform": "jd",
+                     *             "level": "L1",
+                     *             "order_type": "share",
+                     *             "r_own_bp": 5000,
+                     *             "r_direct_bp": 1000,
+                     *             "r_indirect_bp": 0
+                     *           }
+                     *         ],
+                     *         "reserves": [
+                     *           {
+                     *             "platform": "jd",
+                     *             "reserve_bp": 1000
+                     *           }
+                     *         ]
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCommissionRuleVersionDetailResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not available (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminDeleteCommissionRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /**
+                 * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+                 *     draft → 20001 with data.fields=[rule_version_id].
+                 */
+                rule_version_id: components["parameters"]["AdminCommissionRuleVersionIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft is deleted. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a03",
+                     *         "deleted_at": "2026-12-10T11:00:00+08:00"
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCommissionRuleDeletedResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not deleted (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminValidateCommissionRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /**
+                 * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+                 *     draft → 20001 with data.fields=[rule_version_id].
+                 */
+                rule_version_id: components["parameters"]["AdminCommissionRuleVersionIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the draft is valid, and its problems. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCommissionRuleValidationResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not validated (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminRunCommissionRuleTrial: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /**
+                 * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+                 *     draft → 20001 with data.fields=[rule_version_id].
+                 */
+                rule_version_id: components["parameters"]["AdminCommissionRuleVersionIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trial and its report. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCommissionRuleTrialResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description No trial (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminPublishCommissionRuleVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /**
+                 * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+                 *     draft → 20001 with data.fields=[rule_version_id].
+                 */
+                rule_version_id: components["parameters"]["AdminCommissionRuleVersionIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "trial_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f8c01"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCommissionRulePublishRequest"];
+            };
+        };
+        responses: {
+            /** @description The version, published. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a03",
+                     *         "version_no": 3,
+                     *         "note": "京东自购上调",
+                     *         "status": "published",
+                     *         "effective_from": "2026-12-15T00:00:00+08:00",
+                     *         "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                     *         "indirect_enabled": false,
+                     *         "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *         "publisher_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *         "created_at": "2026-12-10T10:00:00+08:00",
+                     *         "published_at": "2026-12-10T10:08:00+08:00",
+                     *         "revoked_at": null,
+                     *         "in_effect": false
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCommissionRuleVersionResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not published (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminRevokeCommissionRuleVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /**
+                 * @description Id of a commission rule version of the console's app; unknown, of another app or a deleted
+                 *     draft → 20001 with data.fields=[rule_version_id].
+                 */
+                rule_version_id: components["parameters"]["AdminCommissionRuleVersionIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version, revoked. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "rule_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a03",
+                     *         "version_no": 3,
+                     *         "note": "京东自购上调",
+                     *         "status": "revoked",
+                     *         "effective_from": "2026-12-15T00:00:00+08:00",
+                     *         "base_version_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a02",
+                     *         "indirect_enabled": false,
+                     *         "drafter_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *         "publisher_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f7b01",
+                     *         "created_at": "2026-12-10T10:00:00+08:00",
+                     *         "published_at": "2026-12-10T10:08:00+08:00",
+                     *         "revoked_at": "2026-12-11T09:00:00+08:00",
+                     *         "in_effect": false
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCommissionRuleVersionResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not revoked (codes in contracts/error-codes.yaml). */
             "4XX": {
                 headers: {
                     "X-Trace-Id": components["headers"]["TraceId"];
