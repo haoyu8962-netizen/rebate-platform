@@ -5,8 +5,8 @@ import { context, input, notice, setup, toolCall } from './kit.ts';
 it.each(['sequential', 'interleaved'] as const)(
   '[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：%s',
   async (mode) => {
-    // Each run: 2 model rounds, 3 tools, 8 cards, 14948 code points, >200 frames.
-    // Defaults (02 §9.1–9.2): 3 rounds / 4 tools / 12 cards / 20000 cp / 400 frames.
+    // Each run: 2 model rounds, 3 tools, 8 cards, 14948 code points, >15 frames.
+    // Defaults (02 §9.1–9.2): 3 rounds / 4 tools / 12 cards / 20000 cp. This case sets 30 frames.
     // Each total fits; sharing ANY counter across the two runs exceeds its limit.
     // Two sentences consume the per-run guard budget as well. Emoji distinguish cp from UTF-16.
     const firstText = `${'😀'.repeat(14940)}第一句。`;
@@ -34,7 +34,7 @@ it.each(['sequential', 'interleaved'] as const)(
       return { kind: 'ok', modelView: {}, cards: group };
     });
     // Intentionally instantiate ONCE: setup.run() is unsuitable for this regression.
-    const body = createAgentRunBody(r.deps);
+    const body = createAgentRunBody({ ...r.deps, limits: { ...r.deps.limits, contentFrames: 30 } });
     const first = body({ ...input(), runId: a.ctx.runId })(a.ctx);
     let firstResult;
     let secondResult;
@@ -60,8 +60,8 @@ it.each(['sequential', 'interleaved'] as const)(
       expect(output.events.filter((event) => event.kind === 'card')).toEqual(
         cards.map((card) => ({ kind: 'card', card })),
       );
-      expect(output.content().length).toBeGreaterThan(200);
-      expect(output.content().length).toBeLessThan(400);
+      expect(output.content().length).toBeGreaterThan(15);
+      expect(output.content().length).toBeLessThan(30);
       const completions = r.complete.mock.calls.filter(
         ([, ctx]) => ctx.signal === output.ctx.signal,
       );
