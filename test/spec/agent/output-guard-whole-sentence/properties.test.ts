@@ -146,6 +146,39 @@ it(
       },
       { input: '好'.repeat(196) + '1,299元。好。', expected: '好'.repeat(196) + '见卡片。好。' },
     ];
+    const amountTails = [
+      ['二十九元', '见卡片'],
+      ['三百块', '见卡片'],
+      ['一千零五十元', '见卡片'],
+      ['两万元', '见卡片'],
+      ['29.9元', '见卡片'],
+      ['29 元', '见卡片'],
+      ['29\t元', '见卡片'],
+      ['¥29', '见卡片'],
+      ['￥29', '见卡片'],
+      ['¥ 29', '见卡片'],
+      ['２９元', '见卡片'],
+      ['29块9', '见卡片'],
+      ['29-39元', '见卡片'],
+      ['29～39元', '见卡片'],
+      ['1,299元', '见卡片'],
+      ['8折', '见卡片'],
+      ['8.5折', '见卡片'],
+      ['15%', '见卡片'],
+      ['15 ％', '见卡片'],
+      ['三块五', '见卡片'],
+      ['29元起', '见卡片起'],
+    ] as const;
+    for (const [amount, tail] of amountTails) {
+      const codePointCount = [...amount].length;
+      for (let cut = 1; cut < codePointCount; cut += 1) {
+        const prefix = '好'.repeat(200 - cut);
+        fixtures.push({
+          input: prefix + amount + '，袖口可调。',
+          expected: prefix + tail + '，袖口可调。',
+        });
+      }
+    }
     const counterexample = {
       input: '只要29\n/e.com/' + 'a'.repeat(200) + '\t\n元。',
       expected: '只要29\n见卡片。',
