@@ -249,7 +249,7 @@ it.each(['timeout', 'unavailable', 'throw'] as const)(
     const responses = [];
     for (let i = 0; i < 4; i++) {
       const response = await f.submit();
-      envelope(kit, response, mode === 'timeout' ? 50401 : 50301);
+      envelope(kit, response, 50301);
       responses.push(response);
     }
     expect(await f.rows()).toEqual([]);
@@ -467,7 +467,7 @@ it('[AC-B1-13d#23] 已有两次明确失败后供应商超时，只退本次预�
   for (let i = 0; i < 2; i++) envelope(kit, await f.submit(), 30406);
   const before = await f.rows();
   kit.vendor.mockResolvedValueOnce({ outcome: 'timeout' });
-  envelope(kit, await f.submit(), 50401);
+  envelope(kit, await f.submit(), 50301);
   expect(await f.rows()).toEqual(before);
   envelope(kit, await f.submit(), 30406);
   envelope(kit, await f.submit(), 30410);

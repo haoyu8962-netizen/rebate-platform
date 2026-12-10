@@ -4,16 +4,19 @@
 // - createFakeRealnameVerifier: local and test only (any other APP_ENV throws). Every request is a
 //   match under the provider name FAKE_REALNAME_PROVIDER; it imitates no vendor's messages and
 //   keeps and logs nothing of the submitted name or ID number.
-// - createRealnameVerifier: what identity.module provides as the verifier: the fake in local /
-//   test; in staging / prod null until a two-element vendor is chosen (the request then answers
-//   50301 and the attempt is not counted). No vendor answer is ever faked outside local / test.
+// - createRealnameVerifier: the verifier of an environment without vendor credentials: the fake in
+//   local / test; in staging / prod null (the request then answers 50301 and the attempt is not
+//   counted). With the Aliyun AccessKey pair configured, staging / prod use the Aliyun adapter
+//   instead (./aliyun-realname-verifier.ts, B1-13o). No vendor answer is ever faked outside local /
+//   test.
 //
 // - createStagingTestRealnameVerifier (B1-13n; owner's consent 2026-11-22, D10-2636 ②): the
 //   member-side verifier of a staging node that lists test user_ids
 //   (STAGING_TEST_REALNAME_USER_IDS). Only APP_ENV=staging with a non-empty list builds it, and
 //   every call judges the environment again: a listed user_id is a match under the provider
 //   'staging-test-identity' with one pino audit line (event staging_test_realname_verified; app_id,
-//   user_id, provider only), any other user_id is unavailable (50301, not counted). Never the name
+//   user_id, provider only); any other user_id goes to the `fallback` verifier (B1-13o: the Aliyun
+//   adapter when configured), or is unavailable without one (50301, not counted). Never the name
 //   or the ID number in a log, an audit line or an error; prod never gets a match. The admin
 //   real-name correction keeps createRealnameVerifier (no test identity there). The audit line
 //   goes through a child logger of its own fixed level 'info', so a higher LOG_LEVEL (warn,
@@ -41,6 +44,11 @@ export interface StagingTestRealnameVerifierOptions {
    * is fixed at 'info' (independent of LOG_LEVEL).
    */
   readonly logger: Pick<RootLogger, 'warn' | 'child'>;
+  /**
+   * B1-13o: the verifier of every user_id the test identity does not honour (the vendor of the
+   * environment). Absent or null: those requests are unavailable.
+   */
+  readonly fallback?: RealnameVerifierPort | null;
 }
 
 /** realname.provider of the rows the fake verifies. */
@@ -69,9 +77,8 @@ export function createFakeRealnameVerifier(appEnv: string): RealnameVerifierPort
   });
 }
 
-/** The application assembly uses this factory. No configured vendor in staging / prod: null. */
+/** The verifier without vendor credentials: the fake in local / test, null in staging / prod. */
 export function createRealnameVerifier(appEnv: string): RealnameVerifierPort | null {
-  // TODO(规划/11 §7.1): 二要素核验供应商的真实适配器 — blocked on 负责人选型与开通（BR-ID-25 细则「供应商」）
   return isFakeEnvironment(appEnv) ? createFakeRealnameVerifier(appEnv) : null;
 }
 
@@ -102,6 +109,7 @@ export function createStagingTestRealnameVerifier(
     );
   }
   const { logger } = options;
+  const fallback = options.fallback ?? null;
   const honoured = stagingTestIdentityJudge(options);
   // No bindings (the line keeps exactly its own fields); its own level, so LOG_LEVEL never hides it.
   const audit = logger.child({}, { level: AUDIT_LEVEL });
@@ -111,7 +119,9 @@ export function createStagingTestRealnameVerifier(
     verify: (input: RealnameVerificationInput): Promise<RealnameVerificationResult> => {
       // Judged again on every call: outside staging nothing is ever a test identity.
       if (!honoured(input.user_id)) {
-        return Promise.resolve({ outcome: 'unavailable' } as const);
+        return fallback === null
+          ? Promise.resolve({ outcome: 'unavailable' } as const)
+          : fallback.verify(input);
       }
       // Fixed message; app_id, user_id and provider only — never the name or the ID number.
       audit.info(

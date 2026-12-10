@@ -1,0 +1,186 @@
+{
+  "risk_note": "A5 of the first-order scope (planning docs/changes/20261202 §1.4): the real two-element real-name vendor adapter, Aliyun real-name verification Id2MetaVerify (owner 2026-11-22, D10-2636 / D10-2638 / D10-2641), behind RealnameVerifierPort. staging / prod with ALIYUN_REALNAME_AK_ID / ALIYUN_REALNAME_AK_SECRET (read by name only, pair required, refused in local / test) use it for the member self-service submission and the admin correction; without credentials the answer stays 50301 as before. The staging test identity list (B1-13n) still answers first for listed users; unlisted users go to the vendor. Request: ACS3-HMAC-SHA256 through the platform signer, name and ID number only in the form body, no redirects followed; only Code \"200\" with BizCode 1 / 2 is an answer, any non-2xx is unavailable at once (body not awaited), a 5 s deadline gives timeout. No name, ID number, secret or vendor body in logs or errors. Member self-service: vendor timeout and error now answer 50301 and are not counted (08 BR-ID-25 detail D10-2636 ①, ruling D10-4155); the 'earlier attempt with the same idempotency key not settled' branch and the admin correction keep 50401. Two frozen B1-13d cases change with it (modify_existing, rule_change BR-ID-25, D10-4155; owner label needed). The contract description is aligned by CT-15v. Prechecks, counting, storage and error codes otherwise unchanged; no migration. Real-environment closure (one real call on staging, identity chosen by the owner) is done after merge by ops / the owner.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex review with the money checklist via tools/agent/codex-run.sh (RV2 gate; implementation by Opus in independent processes). r1 (full) fail 1xS1 (on a non-2xx the adapter still waited for the body and the admin correction answered 50401 instead of 50301) + 1xS2 (redirects followed) -> implementation 2; r2 (incremental) pass, no findings, out of scope 0. A first review call with --review-type general was refused before it started (RV2 needs money) and its count was given back. Test machine, not CI: on the rebased head bebb5f57131b: --tests run 5 exit 0 (750 files / 6905 tests); verify-sharded: fast-only green tree 42dc22356ef9caf3a9222be2a138b710dca9cdf4 parts: base spec-1 spec-2 spec-3. After r2 the branch was rebased onto main without conflicts (couli-runs/B1-13o/rebase-land-rangediff.txt). couli-runs/B1-13o/review-money-r{1,2}.json."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex), reviewed by fresh independent Claude sessions. Write-test 1 [AC-B1-13o#1]-#11 with a skeleton (be mechanical fix: the fixture's fake AccessKeySecret built at run time, same value, so the secret scan does not flag it); r1 pass with an out-of-scope S1 (admin logs not checked for leaks) and 2xS2 -> write-test 2; r2 pass. Write-test 3 (ruling D10-4155): [AC-B1-13o#7] narrowed to 50301 only and the frozen [AC-B1-13d#9] timeout row / [AC-B1-13d#23] changed from 50401 to 50301; be restored the .each title of [AC-B1-13d#9] that write-test 3 had renamed (.each tables cannot be renamed; assertions unchanged). One extra rule-test review round (ops/approvals.yaml 267, D10-4158), incremental, on these changes only: pass; it also confirmed the ledger's red_exempt entries of submit.int.test.ts (unchanged frozen cases, bodies byte-identical to base). Two of those red_exempt names still carry the renamed title and match no test; the latest red run (red/4) found the file's changes confined to the declared blocks and did not need the exemptions."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/identity/realname/submit.int.test.ts",
+      "test": "[AC-B1-13d#9] 供应商 timeout 回 50401/50301，预占回退，不写失败密文且不泄露异常内容",
+      "reason": "rule_change",
+      "br": ["BR-ID-25"],
+      "before": "it.each(['timeout', 'unavailable', 'throw'] as const)(\n  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',\n  async (mode) => {\n    const f = await fixture(kit);\n    if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));\n    else kit.vendor.mockResolvedValue({ outcome: mode });\n    const responses = [];\n    for (let i = 0; i < 4; i++) {\n      const response = await f.submit();\n      envelope(kit, response, mode === 'timeout' ? 50401 : 50301);\n      responses.push(response);\n    }\n    expect(await f.rows()).toEqual([]);\n    kit.vendor.mockResolvedValue({ outcome: 'mismatch', provider: 'test-two-elements' });\n    for (let i = 0; i < 3; i++) envelope(kit, await f.submit(), 30406);\n    envelope(kit, await f.submit(), 30410);\n    expect(kit.vendor).toHaveBeenCalledTimes(7);\n    privateDataAbsent(kit, responses);\n  },\n);\n// .each row 1 of 3: 'timeout'",
+      "after": "it.each(['timeout', 'unavailable', 'throw'] as const)(\n  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',\n  async (mode) => {\n    const f = await fixture(kit);\n    if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));\n    else kit.vendor.mockResolvedValue({ outcome: mode });\n    const responses = [];\n    for (let i = 0; i < 4; i++) {\n      const response = await f.submit();\n      envelope(kit, response, 50301);\n      responses.push(response);\n    }\n    expect(await f.rows()).toEqual([]);\n    kit.vendor.mockResolvedValue({ outcome: 'mismatch', provider: 'test-two-elements' });\n    for (let i = 0; i < 3; i++) envelope(kit, await f.submit(), 30406);\n    envelope(kit, await f.submit(), 30410);\n    expect(kit.vendor).toHaveBeenCalledTimes(7);\n    privateDataAbsent(kit, responses);\n  },\n);\n// .each row 1 of 3: 'timeout'",
+      "mutation": [
+        {
+          "mutant": "reverse check: identity/application/realname.ts answering the self-service vendor timeout and error with 50401 again (one return statement, everything else at the reviewed head): this block fails (test machine, verify-container --tests test/spec/identity/realname/submit.int.test.ts, couli-runs/B1-13o/tests/6; all 4 declared blocks red)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/identity/realname/submit.int.test.ts",
+      "test": "[AC-B1-13d#9] 供应商 unavailable 回 50401/50301，预占回退，不写失败密文且不泄露异常内容",
+      "reason": "rule_change",
+      "br": ["BR-ID-25"],
+      "before": "it.each(['timeout', 'unavailable', 'throw'] as const)(\n  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',\n  async (mode) => {\n    const f = await fixture(kit);\n    if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));\n    else kit.vendor.mockResolvedValue({ outcome: mode });\n    const responses = [];\n    for (let i = 0; i < 4; i++) {\n      const response = await f.submit();\n      envelope(kit, response, mode === 'timeout' ? 50401 : 50301);\n      responses.push(response);\n    }\n    expect(await f.rows()).toEqual([]);\n    kit.vendor.mockResolvedValue({ outcome: 'mismatch', provider: 'test-two-elements' });\n    for (let i = 0; i < 3; i++) envelope(kit, await f.submit(), 30406);\n    envelope(kit, await f.submit(), 30410);\n    expect(kit.vendor).toHaveBeenCalledTimes(7);\n    privateDataAbsent(kit, responses);\n  },\n);\n// .each row 2 of 3: 'unavailable'",
+      "after": "it.each(['timeout', 'unavailable', 'throw'] as const)(\n  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',\n  async (mode) => {\n    const f = await fixture(kit);\n    if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));\n    else kit.vendor.mockResolvedValue({ outcome: mode });\n    const responses = [];\n    for (let i = 0; i < 4; i++) {\n      const response = await f.submit();\n      envelope(kit, response, 50301);\n      responses.push(response);\n    }\n    expect(await f.rows()).toEqual([]);\n    kit.vendor.mockResolvedValue({ outcome: 'mismatch', provider: 'test-two-elements' });\n    for (let i = 0; i < 3; i++) envelope(kit, await f.submit(), 30406);\n    envelope(kit, await f.submit(), 30410);\n    expect(kit.vendor).toHaveBeenCalledTimes(7);\n    privateDataAbsent(kit, responses);\n  },\n);\n// .each row 2 of 3: 'unavailable'",
+      "mutation": [
+        {
+          "mutant": "reverse check: identity/application/realname.ts answering the self-service vendor timeout and error with 50401 again (one return statement, everything else at the reviewed head): this block fails (test machine, verify-container --tests test/spec/identity/realname/submit.int.test.ts, couli-runs/B1-13o/tests/6; all 4 declared blocks red)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/identity/realname/submit.int.test.ts",
+      "test": "[AC-B1-13d#9] 供应商 throw 回 50401/50301，预占回退，不写失败密文且不泄露异常内容",
+      "reason": "rule_change",
+      "br": ["BR-ID-25"],
+      "before": "it.each(['timeout', 'unavailable', 'throw'] as const)(\n  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',\n  async (mode) => {\n    const f = await fixture(kit);\n    if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));\n    else kit.vendor.mockResolvedValue({ outcome: mode });\n    const responses = [];\n    for (let i = 0; i < 4; i++) {\n      const response = await f.submit();\n      envelope(kit, response, mode === 'timeout' ? 50401 : 50301);\n      responses.push(response);\n    }\n    expect(await f.rows()).toEqual([]);\n    kit.vendor.mockResolvedValue({ outcome: 'mismatch', provider: 'test-two-elements' });\n    for (let i = 0; i < 3; i++) envelope(kit, await f.submit(), 30406);\n    envelope(kit, await f.submit(), 30410);\n    expect(kit.vendor).toHaveBeenCalledTimes(7);\n    privateDataAbsent(kit, responses);\n  },\n);\n// .each row 3 of 3: 'throw'",
+      "after": "it.each(['timeout', 'unavailable', 'throw'] as const)(\n  '[AC-B1-13d#9] 供应商 %s 回 50401/50301，预占回退，不写失败密文且不泄露异常内容',\n  async (mode) => {\n    const f = await fixture(kit);\n    if (mode === 'throw') kit.vendor.mockRejectedValue(new Error(`vendor error ${NAME} ${ID}`));\n    else kit.vendor.mockResolvedValue({ outcome: mode });\n    const responses = [];\n    for (let i = 0; i < 4; i++) {\n      const response = await f.submit();\n      envelope(kit, response, 50301);\n      responses.push(response);\n    }\n    expect(await f.rows()).toEqual([]);\n    kit.vendor.mockResolvedValue({ outcome: 'mismatch', provider: 'test-two-elements' });\n    for (let i = 0; i < 3; i++) envelope(kit, await f.submit(), 30406);\n    envelope(kit, await f.submit(), 30410);\n    expect(kit.vendor).toHaveBeenCalledTimes(7);\n    privateDataAbsent(kit, responses);\n  },\n);\n// .each row 3 of 3: 'throw'",
+      "mutation": [
+        {
+          "mutant": "reverse check: identity/application/realname.ts answering the self-service vendor timeout and error with 50401 again (one return statement, everything else at the reviewed head): this block fails (test machine, verify-container --tests test/spec/identity/realname/submit.int.test.ts, couli-runs/B1-13o/tests/6; all 4 declared blocks red)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/identity/realname/submit.int.test.ts",
+      "test": "[AC-B1-13d#23] 已有两次明确失败后供应商超时，只退本次预占，不能清空历史次数",
+      "reason": "rule_change",
+      "br": ["BR-ID-25"],
+      "before": "it('[AC-B1-13d#23] 已有两次明确失败后供应商超时，只退本次预占，不能清空历史次数', async () => {\n  const f = await fixture(kit);\n  for (let i = 0; i < 2; i++) envelope(kit, await f.submit(), 30406);\n  const before = await f.rows();\n  kit.vendor.mockResolvedValueOnce({ outcome: 'timeout' });\n  envelope(kit, await f.submit(), 50401);\n  expect(await f.rows()).toEqual(before);\n  envelope(kit, await f.submit(), 30406);\n  envelope(kit, await f.submit(), 30410);\n  expect(kit.vendor).toHaveBeenCalledTimes(4);\n});",
+      "after": "it('[AC-B1-13d#23] 已有两次明确失败后供应商超时，只退本次预占，不能清空历史次数', async () => {\n  const f = await fixture(kit);\n  for (let i = 0; i < 2; i++) envelope(kit, await f.submit(), 30406);\n  const before = await f.rows();\n  kit.vendor.mockResolvedValueOnce({ outcome: 'timeout' });\n  envelope(kit, await f.submit(), 50301);\n  expect(await f.rows()).toEqual(before);\n  envelope(kit, await f.submit(), 30406);\n  envelope(kit, await f.submit(), 30410);\n  expect(kit.vendor).toHaveBeenCalledTimes(4);\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check: identity/application/realname.ts answering the self-service vendor timeout and error with 50401 again (one return statement, everything else at the reviewed head): this block fails (test machine, verify-container --tests test/spec/identity/realname/submit.int.test.ts, couli-runs/B1-13o/tests/6; all 4 declared blocks red)",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "task": "B1-13o",
+  "spec_commit": "4e63c28ec3869c2383b7c156589a832003cbdb69",
+  "spec_ref": "e4f4e4daf0b7e65ed3162ed2b9abda25bd626bed",
+  "red_tests": [
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#1] POST 按实际发出的正文签名，错实现会把姓名证件号放进查询串、换 API 版本或跳过签名",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 明确不一致 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 服务 Code 非 200 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 服务 Code 非 200 且 BizCode 一致 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 服务 Code 不是数字串且 BizCode 一致 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] BizCode 其他值 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] BizCode 缺失 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] HTTP 非 2xx 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 上游 HTTP 504 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 正文不是 JSON 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 异常 Code 回显敏感值 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 异常 BizCode 回显敏感值 按确定性映射，错实现会错误计次或回显上游报文",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#3] fetch 抛出的上游异常归 unavailable，错实现会透传含敏感值的错误或原因",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#3] body 抛出的上游异常归 unavailable，错实现会透传含敏感值的错误或原因",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#4] fetch 卡在 5000 毫秒截止，错实现会无限等待正文或将超时当作服务异常",
+    "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#4] body 卡在 30 毫秒截止，错实现会无限等待正文或将超时当作服务异常",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#7] staging 自助实名使用凭据，错装配会继续报 50301 或把上游失败当成一次核验",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#7] prod 自助实名使用凭据，错装配会继续报 50301 或把上游失败当成一次核验",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#8] staging 后台更正也使用凭据，错装配会继续报 50301 或让名单绕过核验",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#8] prod 后台更正也使用凭据，错装配会继续报 50301 或让名单绕过核验",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#9] staging 名单优先且保留审计，名单外走阿里云，错实现会覆盖测试身份或拦下名单外用户",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#10] 前置校验按格式、年龄、次数、占用执行，错实现会提前调用供应商或错误计次",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#11] local 保留假实现且和已配置的 staging 隔离，错实现会误用同一个核验器",
+    "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#11] test 保留假实现且和已配置的 staging 隔离，错实现会误用同一个核验器",
+    "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#5] staging 凭据必须成对且非空，错实现会接受半套凭据或回显值",
+    "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#5] prod 凭据必须成对且非空，错实现会接受半套凭据或回显值",
+    "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#6] local 任一个实名凭据都拒绝启动，错实现会忽略该键或回显其值",
+    "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#6] test 任一个实名凭据都拒绝启动，错实现会忽略该键或回显其值"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "4e63c28ec3869c2383b7c156589a832003cbdb69",
+      "tree": "5f7f2c5cbc76ead908acc3638220a1a1f64925a3",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-10T17:09:45Z",
+      "finished_at": "2026-12-10T17:11:55Z",
+      "red_tests": [
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#1] POST 按实际发出的正文签名，错实现会把姓名证件号放进查询串、换 API 版本或跳过签名",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 明确不一致 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 服务 Code 非 200 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 服务 Code 非 200 且 BizCode 一致 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 服务 Code 不是数字串且 BizCode 一致 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] BizCode 其他值 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] BizCode 缺失 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] HTTP 非 2xx 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 上游 HTTP 504 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 正文不是 JSON 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 异常 Code 回显敏感值 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#2] 异常 BizCode 回显敏感值 按确定性映射，错实现会错误计次或回显上游报文",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#3] fetch 抛出的上游异常归 unavailable，错实现会透传含敏感值的错误或原因",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#3] body 抛出的上游异常归 unavailable，错实现会透传含敏感值的错误或原因",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#4] fetch 卡在 5000 毫秒截止，错实现会无限等待正文或将超时当作服务异常",
+        "test/spec/identity/realname-aliyun/adapter.test.ts > [AC-B1-13o#4] body 卡在 30 毫秒截止，错实现会无限等待正文或将超时当作服务异常",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#7] staging 自助实名使用凭据，错装配会继续报 50301 或把上游失败当成一次核验",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#7] prod 自助实名使用凭据，错装配会继续报 50301 或把上游失败当成一次核验",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#8] staging 后台更正也使用凭据，错装配会继续报 50301 或让名单绕过核验",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#8] prod 后台更正也使用凭据，错装配会继续报 50301 或让名单绕过核验",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#9] staging 名单优先且保留审计，名单外走阿里云，错实现会覆盖测试身份或拦下名单外用户",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#10] 前置校验按格式、年龄、次数、占用执行，错实现会提前调用供应商或错误计次",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#11] local 保留假实现且和已配置的 staging 隔离，错实现会误用同一个核验器",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts > [AC-B1-13o#11] test 保留假实现且和已配置的 staging 隔离，错实现会误用同一个核验器",
+        "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#5] staging 凭据必须成对且非空，错实现会接受半套凭据或回显值",
+        "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#5] prod 凭据必须成对且非空，错实现会接受半套凭据或回显值",
+        "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#6] local 任一个实名凭据都拒绝启动，错实现会忽略该键或回显其值",
+        "test/spec/identity/realname-aliyun/config.test.ts > [AC-B1-13o#6] test 任一个实名凭据都拒绝启动，错实现会忽略该键或回显其值"
+      ],
+      "expected": [
+        "test/spec/identity/realname-aliyun/adapter.test.ts",
+        "test/spec/identity/realname-aliyun/assembly.int.test.ts",
+        "test/spec/identity/realname-aliyun/config.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "cdb2cbc9cb0717b699b4e7a5495293f8a1134c51756736ad8d42602ed2e1dec6"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "8c4514ed0fb376423e81bf554f170088b8eb5dff88d6d6788759cb62fa1fe71b"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "70a5797bcbf1af68523516a8bad51f6baf759ed9",
+    "specs": "e4c9fc21961f571c43977c578cf35de38c1c4492"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -16,7 +16,7 @@
 
 | 文件 | 给谁用 | 内容（只列变量名） |
 | --- | --- | --- |
-| `/etc/couli/staging.env` | api、stream、worker、admin | API_PORT / STREAM_PORT / ADMIN_PORT、DATABASE_URL、DATABASE_READ_URL、DATABASE_MAINT_URL、REDIS_URL、FIELD_KEY_PROVIDER、FIELD_KEYRING_FILE、FIELD_MASTER_KEY_FILE；可选 SMS_ACCESS_KEY_ID、SMS_ACCESS_KEY_SECRET、SMS_SIGN_NAME、SMS_TEMPLATE_VERIFY_CODE（见 1.6），AGENT_REVIEW_ALIYUN_ACCESS_KEY_ID、AGENT_REVIEW_ALIYUN_ACCESS_KEY_SECRET、AGENT_REVIEW_ALIYUN_ENDPOINT（见 1.13），BAILIAN_API_KEY（见 1.14） |
+| `/etc/couli/staging.env` | api、stream、worker、admin | API_PORT / STREAM_PORT / ADMIN_PORT、DATABASE_URL、DATABASE_READ_URL、DATABASE_MAINT_URL、REDIS_URL、FIELD_KEY_PROVIDER、FIELD_KEYRING_FILE、FIELD_MASTER_KEY_FILE；可选 SMS_ACCESS_KEY_ID、SMS_ACCESS_KEY_SECRET、SMS_SIGN_NAME、SMS_TEMPLATE_VERIFY_CODE（见 1.6），AGENT_REVIEW_ALIYUN_ACCESS_KEY_ID、AGENT_REVIEW_ALIYUN_ACCESS_KEY_SECRET、AGENT_REVIEW_ALIYUN_ENDPOINT（见 1.13），BAILIAN_API_KEY（见 1.14），ALIYUN_REALNAME_AK_ID、ALIYUN_REALNAME_AK_SECRET（见 1.11b） |
 | `/etc/couli/staging-payout.env` | 只给 payout | payout 自己的 DATABASE_URL，以及同样的三个 FIELD_* 变量（payout 不连 Redis，ADR-0001 §4.2 第 20 项） |
 | `/etc/couli/staging-migrator.env` | 只给迁移步骤 | MIGRATOR_DATABASE_URL |
 
@@ -416,7 +416,7 @@ chmod 500 /etc/couli-staging-test
 
 ### 1.11a 实名测试身份（只在 staging）
 
-依据负责人 2026-11-22 同意（编排 D10-2636 ②，B1-13n）。二要素核验供应商开通前，staging 的会员实名提交一律 50301；名单里的测试账号（user_id）提交实名时，核验器直接判一致，实名记录的 provider 记为 `staging-test-identity`。其余规则照旧：格式、校验位、年龄线、证件号被他人占用（30405）、每日次数都不放宽；名单外用户仍 50301、不计次；后台实名更正不走测试身份（仍 50301）。**只在 `APP_ENV=staging` 生效**：其他环境设了这个变量即拒绝启动。名单只在节点配置里，不写进本仓库。
+依据负责人 2026-11-22 同意（编排 D10-2636 ②，B1-13n）。没配 1.11b 的阿里云凭据时，staging 的会员实名提交一律 50301；名单里的测试账号（user_id）提交实名时，核验器直接判一致，实名记录的 provider 记为 `staging-test-identity`。其余规则照旧：格式、校验位、年龄线、证件号被他人占用（30405）、每日次数都不放宽；名单外用户配了 1.11b 的阿里云凭据时走阿里云，没配时仍 50301、不计次；后台实名更正不走测试身份（没配阿里云凭据时仍 50301）。**只在 `APP_ENV=staging` 生效**：其他环境设了这个变量即拒绝启动。名单只在节点配置里，不写进本仓库。
 
 #### 变量
 
@@ -426,7 +426,7 @@ chmod 500 /etc/couli-staging-test
 | --- | --- |
 | `STAGING_TEST_REALNAME_USER_IDS` | 测试账号的 user_id（`app.users.id`，小写标准 UUID），英文逗号分隔，1 到 10 个，不重复、不留空项 |
 
-不设或留空：与原来一样（staging 实名 50301）。名单不合格（空项、不是小写 UUID、超过 10 个、重复）时 api 拒绝启动，报错只写变量名与原因，不带取值。具体 user_id 见私有仓库的说明，不写在这里。
+不设或留空：没有测试身份（staging 实名按 1.11b：配了阿里云凭据走阿里云，没配 50301）。名单不合格（空项、不是小写 UUID、超过 10 个、重复）时 api 拒绝启动，报错只写变量名与原因，不带取值。具体 user_id 见私有仓库的说明，不写在这里。
 
 启用时 api 启动打一条 warn `staging_test_realname_enabled`，只带个数（`count`）。每次名单内用户核验通过，api 写一条审计日志 `staging_test_realname_verified`（字段只有 event、app_id、user_id、provider），不带姓名和证件号。测试账号提交的姓名与证件号只用虚构值（证件号用不存在的地区码，如 99 开头），不用真人信息。
 
@@ -435,6 +435,23 @@ chmod 500 /etc/couli-staging-test
 - 增减或换账号：改 `staging.env` 里的 `STAGING_TEST_REALNAME_USER_IDS` 后重新部署（第 3 节）；api 只在启动时读一次。要手工只重建 api，先按第 5 节导出当前镜像标签（`export COULI_API_TAG=$(cat /var/lib/couli/staging-api.tag)`，新开的 shell 里没有这个变量，compose 会报缺变量、api 仍用旧名单），再执行 `docker compose -f infra/staging/compose.yaml --env-file /etc/couli/staging.env up -d api`。
 - 换下来的账号已经写下的实名记录不会撤销；要重测同一账号，先按正常流程处理该账号的实名记录。
 - 停用：从 `staging.env` 删掉这个变量后重新部署。
+
+### 1.11b 实名二要素核验：阿里云实名认证（staging / prod）
+
+依据负责人 2026-11-22 拍板（编排 D10-2636 ①，服务开通 D10-2638，RAM 子账号凭据 D10-2641；B1-13o）。在 `/etc/couli/staging.env` 设下面两个变量后，api 的会员实名提交（`POST /v1/me/realname`）与 admin 的后台实名更正都调用阿里云实名认证 `Id2MetaVerify`（姓名 + 身份证号二要素），核验一致的实名记录 provider 记为 `aliyun-id2meta`。
+
+| 变量 | 取值 |
+| --- | --- |
+| `ALIYUN_REALNAME_AK_ID` | 实名专用 RAM 子账号的 AccessKey ID |
+| `ALIYUN_REALNAME_AK_SECRET` | 同一子账号的 AccessKey Secret |
+
+- **值只放节点环境文件，由 ops 推送**（D10-2641），不进本仓库、不写进本文档、不出现在命令行或对话里；值里不要出现 `$`（见 1.2）。
+- **两个一起设或都不设**：只设一个、或设成空白，api 与 admin 拒绝启动，报错只写变量名，不带取值。都不设时维持现状：实名提交与后台更正一律 50301（不计当日次数），入口启动时各打一条 warn（`realname_verifier_unconfigured` / `admin_realname_verifier_unconfigured`）。
+- `APP_ENV` 为 local 或 test 时设了任何一个都会拒绝启动；本地 `.env` 不放它们。
+- 与 1.11a 的测试身份同时配置时：名单内账号照旧由测试身份判一致、不调用阿里云；名单外账号走阿里云。后台实名更正不走测试身份。
+- 格式与校验位、年龄线、每日 3 次、身份证被占用（30405）等前置校验照旧，未通过时不调用阿里云（按调用计费）。阿里云超时（5 秒）或服务异常时会员实名回 50301、不计次；后台更正超时回 50401、异常回 50301。
+- 日志每次调用一行 `identity_realname_aliyun_call`，只带结果类别、阶段、HTTP 状态、Code、BizCode 与耗时，不带姓名、身份证号、密钥或阿里云原始返回。
+- 轮换：ops 推送新的一对值后重新部署（第 3 节）；入口只在启动时读一次。停用：删掉两个变量后重新部署。
 
 ### 1.12 配置签名私钥（bridge_origins 签名白名单）
 

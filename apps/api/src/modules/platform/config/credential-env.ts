@@ -22,6 +22,9 @@
 // Agent model path (B3-03t; BR-AI-14): the Bailian (Qwen) API key of the stream entry, read by
 // ./agent-model.ts in staging / prod only.
 //
+// Aliyun two-element real-name verification (B1-13o; D10-2636 ①, D10-2641): the AccessKey pair of the
+// Id2MetaVerify adapter, read by ./aliyun-realname.ts in staging / prod only.
+//
 // Real collection channels (B2-15k, BR-PAY-08): the identities and key files of WeChat Pay and Alipay,
 // read by ./pay-channels.ts in staging / prod only.
 //
@@ -84,6 +87,12 @@ export const AGENT_REVIEW_CREDENTIAL_ENV_NAMES: readonly string[] = Object.freez
   'AGENT_REVIEW_ALIYUN_ACCESS_KEY_SECRET',
 ]);
 
+/** Credential variables of the Aliyun real-name verification (B1-13o; D10-2641 key names). */
+export const ALIYUN_REALNAME_CREDENTIAL_ENV_NAMES: readonly string[] = Object.freeze([
+  'ALIYUN_REALNAME_AK_ID',
+  'ALIYUN_REALNAME_AK_SECRET',
+]);
+
 /** The Bailian (Qwen) API key variable of the Agent model path (B3-03t; BR-AI-14). */
 export const BAILIAN_API_KEY_ENV = 'BAILIAN_API_KEY';
 
@@ -118,13 +127,14 @@ const DECLARED_NAMES = new Set(
     ...DATAOKE_CREDENTIAL_ENV_NAMES,
     ...JD_CREDENTIAL_ENV_NAMES,
     ...AGENT_REVIEW_CREDENTIAL_ENV_NAMES,
+    ...ALIYUN_REALNAME_CREDENTIAL_ENV_NAMES,
     ...AGENT_MODEL_CREDENTIAL_ENV_NAMES,
     ...PAY_CREDENTIAL_ENV_NAMES,
   ].map((name) => name.toUpperCase()),
 );
 
 /**
- * True for a declared SMS, Pinduoduo, Taobao, 大淘客, Jingdong, Agent review, Agent model or collection channel credential name (compared without regard to case) and for a name with
+ * True for a declared SMS, Pinduoduo, Taobao, 大淘客, Jingdong, Agent review, Aliyun real-name, Agent model or collection channel credential name (compared without regard to case) and for a name with
  * prefix UNION_/ALIPAY_/BANK_ and suffix _SECRET/_PRIVATE_KEY/_ACCESS_KEY.
  */
 export function looksLikeRealCredentialEnvName(name: string): boolean {

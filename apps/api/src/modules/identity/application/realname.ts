@@ -32,9 +32,10 @@
 //      rule). Redis unavailable → 50001 (fail closed, nothing called).
 //   6. 30405 — the blind index of the normalised ID number is verified on another user of this
 //      app (the occupant is never revealed). Counts one attempt (no vendor call).
-//   7. vendor: none assembled or an answer that is not definite (unavailable / malformed /
-//      rejection) → 50301; timeout → 50401; both release this request's reservation only (a
-//      decrement, never a reset). match / mismatch keep it (one attempt).
+//   7. vendor: none assembled or an answer that is not definite (timeout / unavailable /
+//      malformed / rejection) → 50301 (BR-ID-25 细则「供应商」, D10-2636 ①; D10-4155); it releases
+//      this request's reservation only (a decrement, never a reset). match / mismatch keep it
+//      (one attempt).
 //      mismatch → 30406 and the user's row becomes status failed without any ciphertext (E27).
 //      match → the row becomes verified with name / ID number / birth date ciphertexts, the blind
 //      index, provider and verified_at (Clock). A concurrent verification of the same ID number on
@@ -127,7 +128,7 @@ export interface RealnameServiceOptions {
   readonly crypto: FieldCrypto;
   /** Null when the process has no Redis: every counted step answers 50001. */
   readonly redis: RedisHandle | null;
-  /** Null when no vendor is assembled (staging / prod for now): 50301, not counted. */
+  /** Null when no vendor is assembled (staging / prod without credentials): 50301, not counted. */
   readonly verifier: RealnameVerifierPort | null;
   readonly logger: Pick<RootLogger, 'info' | 'warn'>;
   readonly reverify: ReverifyGate;
@@ -511,7 +512,7 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
             { app_id: command.appId, user_id: command.userId, outcome },
             'identity_realname_vendor_failed',
           );
-          return { code: outcome === 'timeout' ? 50401 : 50301 };
+          return { code: 50301 };
         }
         // A definite answer counts, whatever happens to the write below; it is kept with the
         // request's mark before the write, so a retry after a failed write replays it.

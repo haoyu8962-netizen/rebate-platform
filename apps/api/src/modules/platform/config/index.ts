@@ -18,6 +18,7 @@ export type {
 export { PRIOR_IDENTITY_FIELD_CRYPTO } from './keyring-prior-identity.ts';
 export type { PriorIdentityKeyringConfig } from './keyring-prior-identity.ts';
 export {
+  ALIYUN_REALNAME_CREDENTIAL_ENV_NAMES,
   DATAOKE_CREDENTIAL_ENV_NAMES,
   JD_CREDENTIAL_ENV_NAMES,
   PAY_CREDENTIAL_ENV_NAMES,
@@ -67,6 +68,13 @@ export {
 // Agent content safety review (B3-03m): Aliyun AccessKey pair and endpoint, staging / prod only.
 export { AGENT_REVIEW_ENDPOINT_ENV, readAgentReviewConfig } from './agent-review.ts';
 export type { AgentReviewConfig } from './agent-review.ts';
+// Aliyun two-element real-name verification (B1-13o): AccessKey pair, staging / prod only.
+export {
+  ALIYUN_REALNAME_AK_ID_ENV,
+  ALIYUN_REALNAME_AK_SECRET_ENV,
+  readAliyunRealnameConfig,
+} from './aliyun-realname.ts';
+export type { AliyunRealnameConfig, AliyunRealnameConfigResult } from './aliyun-realname.ts';
 // SMS provider (B1-12w): Aliyun AccessKey pair, signature name and template CODE, staging / prod only.
 export { readSmsConfig } from './sms.ts';
 export type { SmsConfig } from './sms.ts';

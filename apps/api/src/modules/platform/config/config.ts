@@ -6,6 +6,7 @@ import { APP_ENVS, type AppEnv } from './app-env.ts';
 import { readAdminAuthConfig, type AdminAuthConfig } from './admin-auth.ts';
 import { readAgentModelConfig, type AgentModelConfig } from './agent-model.ts';
 import { readAgentReviewConfig, type AgentReviewConfig } from './agent-review.ts';
+import { readAliyunRealnameConfig, type AliyunRealnameConfig } from './aliyun-realname.ts';
 import { readAgentUserHashConfig } from './agent-user-hash.ts';
 import { readConfigSignKeyConfig, type ConfigSignKeyConfig } from './config-sign-key.ts';
 import { findCredentialLikeEnvNames } from './credential-env.ts';
@@ -348,6 +349,13 @@ export interface AppConfig {
    */
   readonly agentReview?: AgentReviewConfig | null;
   /**
+   * ALIYUN_REALNAME_AK_ID / ALIYUN_REALNAME_AK_SECRET (./aliyun-realname.ts, B1-13o): staging / prod
+   * only, identity's two-element real-name vendor (member submission and admin correction). Absent
+   * (left out of loadConfig's result) or null: no vendor (50301). A hand-built config without it
+   * counts as null.
+   */
+  readonly aliyunRealname?: AliyunRealnameConfig | null;
+  /**
    * SMS_ACCESS_KEY_ID / SMS_ACCESS_KEY_SECRET / SMS_SIGN_NAME / SMS_TEMPLATE_VERIFY_CODE
    * (./sms.ts, B1-12w): staging / prod only, the Aliyun SendSms channel of the verification code.
    * Absent (left out of loadConfig's result) or null: the entry keeps the sender that rejects
@@ -544,6 +552,7 @@ export function loadConfig(
     if (appEnv.success) {
       problems.push(...readStagingTestRealnameConfig(appEnv.data, env).problems);
     }
+    if (appEnv.success) problems.push(...readAliyunRealnameConfig(appEnv.data, env).problems);
     problems.push(...readQueueConcurrencyConfig(env).problems);
     problems.push(...readConfigSignKeyConfig(env).problems);
     if (appEnv.success && entry !== undefined) {
@@ -629,6 +638,11 @@ export function loadConfig(
   const { stagingTestRealnameUserIds, problems: stagingTestRealnameProblems } =
     readStagingTestRealnameConfig(values.APP_ENV, env);
   violations.push(...stagingTestRealnameProblems);
+  const { aliyunRealname, problems: aliyunRealnameProblems } = readAliyunRealnameConfig(
+    values.APP_ENV,
+    env,
+  );
+  violations.push(...aliyunRealnameProblems);
   const { queueLimits, problems: queueProblems } = readQueueConcurrencyConfig(env);
   violations.push(...queueProblems);
   const { configSignKey, problems: configSignKeyProblems } = readConfigSignKeyConfig(env);
@@ -694,6 +708,8 @@ export function loadConfig(
     // Only present when configured (staging only, B1-13n), so the documented shape of an
     // unconfigured result is unchanged.
     ...(stagingTestRealnameUserIds === null ? {} : { stagingTestRealnameUserIds }),
+    // Only present when configured (staging / prod, B1-13o), same reason.
+    ...(aliyunRealname === null ? {} : { aliyunRealname }),
     // Only present when configured, so the documented shape of an unconfigured result is unchanged.
     ...(values.METRICS_PORT === undefined
       ? {}
