@@ -15,6 +15,13 @@
 // the binding and cardReference throws (the tool then fails) instead of binding to another call.
 // Once the core has settled a call, its scope is closed and cardReference throws too, so a tool
 // keeping an old context cannot issue references that would no longer be resolved.
+//
+// B3-05x · BR-AI-05: productReference(ctx, index, item) is the same kind of reference to the
+// item-th product embedded in outcome.cards[index] (a product_list item, a rebate_quote's product),
+// issued in the same call scope. After delivery it resolves to the card_id that product itself
+// took, as the core's delivery receipt records it (core/run.ts), never to the frame's: the model
+// then quotes, by that id, the product it means. cardReference(ctx, index) keeps addressing the
+// frame (the list card itself included).
 import { randomBytes } from 'node:crypto';
 import type { ToolContext } from './ports.ts';
 
@@ -24,11 +31,17 @@ export type CardReferenceContext = Pick<
   'runId' | 'sessionId' | 'signal' | 'placeholders'
 >;
 
+/** outcome.cards[card] itself (item null), or the item-th product embedded in it (B3-05x). */
+interface Target {
+  readonly card: number;
+  readonly item: number | null;
+}
+
 interface CallScope {
-  /** `@card-ref:<nonce>:<encodeURIComponent(callId)>:`; the index follows. */
+  /** `@card-ref:<nonce>:<encodeURIComponent(callId)>:`; the index (and `:<item>`) follows. */
   readonly prefix: string;
-  /** Issued reference → outcome.cards index. Only these strings are ever resolved. */
-  readonly issued: Map<string, number>;
+  /** Issued reference → its target in outcome.cards. Only these strings are ever resolved. */
+  readonly issued: Map<string, Target>;
   open: boolean;
 }
 
@@ -57,17 +70,61 @@ const DROPPED: unique symbol = Symbol('dropped');
  * until that execute call has been settled; otherwise it throws.
  */
 export function cardReference(ctx: CardReferenceContext, index: number): string {
-  const scope = scopes.get(ctx.placeholders);
-  if (scope === undefined) {
-    throw new Error('cardReference: not the context of a running orchestrator tool call');
-  }
-  if (!scope.open) throw new Error('cardReference: this tool call has already been settled');
-  if (!Number.isSafeInteger(index) || index < 0) {
+  const scope = openScope(ctx, 'cardReference');
+  if (!isPosition(index)) {
     throw new RangeError('cardReference: index must be a non-negative integer');
   }
   const reference = `${scope.prefix}${index}`;
-  scope.issued.set(reference, index);
+  scope.issued.set(reference, { card: index, item: null });
   return reference;
+}
+
+/**
+ * B3-05x / BR-AI-05: tools inject this function as deps.productReference(ctx, index, item).
+ * index addresses outcome.cards as for cardReference; item is the position of the product
+ * embedded in that card (a product_list's items[item]; 0 for a rebate_quote's product). The core
+ * resolves it to that product's own delivered card_id, the one its delivery receipt records (so
+ * a later get_rebate_quote by that card_id finds this product), and removes it like an
+ * undelivered card's reference when the frame was not confirmed as written or the product got no
+ * receipt. Same scope, validity and whole-string rules as cardReference.
+ * Wire format: @card-ref:<nonce>:<encodeURIComponent(callId)>:<index>:<item>.
+ */
+export function productReference(ctx: CardReferenceContext, index: number, item: number): string {
+  const scope = openScope(ctx, 'productReference');
+  if (!isPosition(index) || !isPosition(item)) {
+    throw new RangeError('productReference: index and item must be non-negative integers');
+  }
+  const reference = `${scope.prefix}${index}:${item}`;
+  scope.issued.set(reference, { card: index, item });
+  return reference;
+}
+
+/** Re-issue only an actual reference of this open call, without parsing opaque values. */
+export function shiftIssuedReference(
+  ctx: CardReferenceContext,
+  value: string,
+  offset: number,
+): string {
+  const scope = scopes.get(ctx.placeholders);
+  if (!scope?.open) return value;
+  const target = scope.issued.get(value);
+  if (target === undefined) return value;
+  const card = target.card + offset;
+  return target.item === null ? cardReference(ctx, card) : productReference(ctx, card, target.item);
+}
+
+/** The open scope of ctx's call; throws for a context the core did not open or has settled. */
+function openScope(ctx: CardReferenceContext, name: string): CallScope {
+  const scope = scopes.get(ctx.placeholders);
+  if (scope === undefined) {
+    throw new Error(`${name}: not the context of a running orchestrator tool call`);
+  }
+  if (!scope.open) throw new Error(`${name}: this tool call has already been settled`);
+  return scope;
+}
+
+function isPosition(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {
@@ -115,17 +172,28 @@ function resolveDeep(value: unknown, ids: ReadonlyMap<string, string | null>): u
 export interface CardCall {
   /** Whether the tool issued any reference; without one every value is returned unchanged. */
   readonly used: boolean;
-  /** The next outcome.cards entry: its delivered frame card_id, or null when not delivered. */
-  delivered(cardId: string | null): void;
+  /**
+   * The next outcome.cards entry: its delivered frame card_id, or null when not delivered.
+   * B3-05x: `products` is the card_id each embedded product took, by item position, as its
+   * delivery receipt records it (null: no receipt); ignored when the frame was not delivered.
+   * Absent: every productReference to this card is removed.
+   */
+  delivered(cardId: string | null, products?: readonly (string | null)[]): void;
   /** No reference can be issued for this call afterwards. */
   close(): void;
   view(modelView: unknown): unknown;
   records<T extends object>(entries: readonly T[], keys: readonly (keyof T & string)[]): T[];
 }
 
+/** One outcome.cards entry as delivered: its frame card_id and its embedded products' (B3-05x). */
+interface DeliveredCard {
+  readonly frame: string | null;
+  readonly products: readonly (string | null)[];
+}
+
 class ToolCallReferences implements CardCall {
   readonly #scope: CallScope;
-  readonly #delivered: (string | null)[] = [];
+  readonly #delivered: DeliveredCard[] = [];
 
   constructor(scope: CallScope) {
     this.#scope = scope;
@@ -135,20 +203,25 @@ class ToolCallReferences implements CardCall {
     return this.#scope.issued.size > 0;
   }
 
-  delivered(cardId: string | null): void {
-    this.#delivered.push(cardId);
+  delivered(cardId: string | null, products: readonly (string | null)[] = []): void {
+    this.#delivered.push({ frame: cardId, products: cardId === null ? [] : [...products] });
   }
 
   close(): void {
     this.#scope.open = false;
   }
 
-  /** Issued reference → delivered card_id, null for a card not (confirmed) delivered. */
+  /**
+   * Issued reference → delivered card_id, null for a card not (confirmed) delivered. A product
+   * reference (B3-05x) takes its product's own receipt card_id, null without one.
+   */
   #ids(): ReadonlyMap<string, string | null> {
     this.close();
     const ids = new Map<string, string | null>();
-    for (const [reference, index] of this.#scope.issued) {
-      ids.set(reference, this.#delivered[index] ?? null);
+    for (const [reference, target] of this.#scope.issued) {
+      const card = this.#delivered[target.card];
+      const id = target.item === null ? card?.frame : card?.products[target.item];
+      ids.set(reference, id ?? null);
     }
     return ids;
   }
@@ -200,7 +273,7 @@ export function openCardCall(callId: string, table: Readonly<Record<string, stri
   const nonce = randomBytes(16).toString('hex');
   const scope: CallScope = {
     prefix: `@card-ref:${nonce}:${encodeURIComponent(callId)}:`,
-    issued: new Map<string, number>(),
+    issued: new Map<string, Target>(),
     open: true,
   };
   scopes.set(table, scope);

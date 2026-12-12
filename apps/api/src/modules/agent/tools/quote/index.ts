@@ -58,6 +58,14 @@ export interface RebateQuoteDeps {
    * model view carries no card_id and the card cannot be referenced later.
    */
   readonly cardReference?: (context: ToolCallContext, index: number) => string;
+  /**
+   * B3-05x: the core's productReference (orchestrator/core/card-references.ts), injected by the
+   * production assembly for the model tool: a reference to the product embedded in
+   * outcome.cards[index] (item 0 of a rebate_quote), which the core resolves to that product's own
+   * delivered card_id (its receipt's), so the model can quote it again by that id. Takes
+   * precedence over cardReference; absent, the view keeps cardReference's quote card id.
+   */
+  readonly productReference?: (context: ToolCallContext, index: number, item: number) => string;
 }
 
 /** Internal outcomes for B3-05e, not new public error codes or fabricated wire cards. */
@@ -272,8 +280,9 @@ function agentProduct(card: ProductCard): Record<string, unknown> {
 }
 
 /**
- * BR-AI-05: the model sees card_id (a whole-value core reference to outcome.cards[index]), the
- * title (untrusted, escaped), platform and benefit_tags only.
+ * BR-AI-05: the model sees card_id (a whole-value core reference to the product embedded in
+ * outcome.cards[index] with productReference, B3-05x; else to that card), the title (untrusted,
+ * escaped), platform and benefit_tags only.
  */
 function modelView(
   deps: RebateQuoteDeps,
@@ -281,11 +290,14 @@ function modelView(
   card: ProductCard,
   index: number,
 ): unknown {
+  const product = deps.productReference;
   const reference = deps.cardReference;
+  // The rebate_quote card embeds exactly one product: item 0.
+  const cardId = product === undefined ? reference?.(ctx, index) : product(ctx, index, 0);
   return {
     products: [
       {
-        ...(reference === undefined ? {} : { card_id: reference(ctx, index) }),
+        ...(cardId === undefined ? {} : { card_id: cardId }),
         title: wrapUntrusted(card.title ?? ''),
         platform: card.platform,
         benefit_tags: card.benefit_tags.filter((tag) => typeof tag === 'string'),

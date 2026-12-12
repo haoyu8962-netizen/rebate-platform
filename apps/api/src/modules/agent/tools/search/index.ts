@@ -257,8 +257,16 @@ function modelItems(
   // position; a product dropped before delivery never appears here and takes no reference.
   const listIndex = outcomeCards.findIndex((card) => card.type === 'product_list');
   if (listIndex < 0) return [];
-  return products.map((card) => ({
-    card_id: deps.cardReference(ctx, listIndex),
+  // B3-05x: products are that list's items in this order (productList), so with productReference
+  // product i references item i of the list, resolved to its own delivered card_id; without it,
+  // the list card as before.
+  const productReference = deps.productReference;
+  const reference = (item: number): string =>
+    productReference === undefined
+      ? deps.cardReference(ctx, listIndex)
+      : productReference(ctx, listIndex, item);
+  return products.map((card, item) => ({
+    card_id: reference(item),
     title: card.title === null ? null : wrapUntrusted(card.title),
     platform: card.platform,
     benefit_tags: [...card.benefit_tags],
