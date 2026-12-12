@@ -1,0 +1,77 @@
+{
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": false,
+    "note": "先行规则在真实只读行的说明单元格检查运维、已完成评测及回退，旧文案因缺少运维提示失败，测试类型和证据检查通过。Opus 独立核对无误报或冻结冲突。"
+  },
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "独立复核只读行及操作边界，更新限于单行文案，不改开关可写性、权限、请求或路由。gpt-6-astra 无 S0、S1、S2。"
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "Opus 5.5 xhigh 第一轮通过。复核后台只读行、路由放行的评测前提与现有运维回退流程。隔离容器 7 文件 45 条测试通过。"
+    }
+  ],
+  "risk_note": "只纠正只读提示。通用写接口仍不接受模型路由，受限选择接口、审计及生产手册另随 #1190 处理。实现树 dcd0a1f3 通过定向 45 条、verify:fast 基础 10 步。未运行真实浏览器，没有更改部署配置或发起模型请求。",
+  "spec_ref": "e4f4e4daf0b7e65ed3162ed2b9abda25bd626bed",
+  "spec_commit": "32988b8ad7061fbf368e59d3f01e2b48b6f1bb25",
+  "task": "B3-03v",
+  "red_tests": [
+    "test/spec/frontend/admin-agent-route-readonly/impact.test.ts > [AC-B3-03v#1][BR-AI-14][BR-AI-21] 路由只读行指明由运维切换已评测路由或回退无模型，不承诺页面可直接操作"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "32988b8ad7061fbf368e59d3f01e2b48b6f1bb25",
+      "tree": "1247b184722dbd43b0e26ec79b7e599e4d6953de",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-12T22:00:32Z",
+      "finished_at": "2026-12-12T22:02:03Z",
+      "red_tests": [
+        "test/spec/frontend/admin-agent-route-readonly/impact.test.ts > [AC-B3-03v#1][BR-AI-14][BR-AI-21] 路由只读行指明由运维切换已评测路由或回退无模型，不承诺页面可直接操作"
+      ],
+      "expected": ["test/spec/frontend/admin-agent-route-readonly/impact.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "76cb4e45762e5e5286381a31805a6b32a69e6d1fa19729aac23493e5666241e7"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "e82e69573ff2aeea743412534427f1d811da87cb",
+    "specs": "e4c9fc21961f571c43977c578cf35de38c1c4492"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
