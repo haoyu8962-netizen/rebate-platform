@@ -109,9 +109,11 @@ function rawItemIdOf(item: UnionItem, jdMode: 'item' | 'sku'): string | undefine
  * caller's app and purpose `online` (the governance wrapper adds signal, base URL and headers).
  * Union pages are cursor based; the cursor of page n+1 is remembered per (app, platform, query)
  * in Redis for a session's lifetime, and a missing one is re-derived by walking from page 1.
- * The union search query carries only the keyword today: sort, coupon and price lower bound are
+ * The union search query carries the keyword and, for an explicit sales_desc only, the normalized
+ * order intent (B3-04m); each adapter maps it or ignores it. The cursor ledger key includes the
+ * sort, so a relevance cursor never continues a sales_desc search. Coupon and price lower bound are
  * filtered on our side (BR-PRICE-15) until the adapters accept them.
- * TODO(规划/11 §4.5): 向联盟透传 sort / has_coupon / price_min_fen 与查询专用推广位 — blocked on 真实适配器的检索参数（CAP-*-03）
+ * TODO(规划/11 §4.5): 向联盟透传 has_coupon / price_min_fen 与查询专用推广位，大淘客、京东、拼多多的销量排序 — blocked on 真实适配器的检索参数（CAP-*-03）
  * The BR-PROD-07 page cache wraps this upstream (infra/product-cache.ts cacheSearchUpstream).
  * The no-result fallback reads the selected whitelisted channel through union's ranking port
  * (B1-22p), never the general material feed (BR-TEXT-17 细则「联盟物料频道」): a channel gone from the
@@ -220,8 +222,14 @@ export function createUnionSearchUpstream(options: UnionSearchUpstreamOptions): 
     pageNo: number,
     cursor: string | undefined,
   ): Promise<{ readonly page: Page<UnionItem>; readonly saved: boolean }> {
+    // B3-04m: only an explicit sales_desc goes out; relevance sends no sort (the union default).
+    // First page, continuation and the cursor walk all build the request here.
     const page = await adapterOf(input.platform).searchItems(
-      { keyword: input.keyword, ...(cursor === undefined ? {} : { cursor }) },
+      {
+        keyword: input.keyword,
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(input.sort === 'sales_desc' ? { sort: 'sales_desc' as const } : {}),
+      },
       context(input.appId),
     );
     if (ledger !== null && page.nextCursor !== null) {
