@@ -158,17 +158,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** A written product_list's result set and its items' receipts, by item position. */
+interface ListReceipts {
+  readonly resultSetId: string;
+  readonly items: readonly (DeliveredProductReceipt | null)[];
+}
+
 /**
- * B3-03n · BR-AI-05: the receipts of a written product_list whose frame took `frameCardId`. The
- * embedded products are numbered right after their container, in item order (04 §8.2, the
- * RunManager's numberCard), so item i took c<frame + 1 + i>. Each receipt keeps a one-product copy
- * of the list (no card_id: a later re-delivery is numbered afresh). An item without a product key,
- * a known platform or an integer final price is skipped (nothing to resolve it to).
+ * B3-03n · BR-AI-05: the receipts of a written product_list whose frame took `frameCardId`, by
+ * item position. The embedded products are numbered right after their container, in item order
+ * (04 §8.2, the RunManager's numberCard), so item i took c<frame + 1 + i>. Each receipt keeps a
+ * one-product copy of the list (no card_id: a later re-delivery is numbered afresh). An item
+ * without a product key, a known platform or an integer final price has none (null: nothing to
+ * resolve it to).
  */
-function deliveredProductsOf(
-  card: UnnumberedCard,
-  frameCardId: string,
-): { readonly resultSetId: string; readonly items: readonly DeliveredProductReceipt[] } | null {
+function listReceipts(card: UnnumberedCard, frameCardId: string): ListReceipts | null {
   if (card.type !== 'product_list' || !isRecord(card.data)) return null;
   const resultSetId = card.data['result_set_id'];
   const items = card.data['items'];
@@ -176,27 +180,26 @@ function deliveredProductsOf(
   if (typeof resultSetId !== 'string' || resultSetId === '' || !Array.isArray(items)) return null;
   if (frame === null) return null;
   const first = Number(frame[1]);
-  const out: DeliveredProductReceipt[] = [];
-  items.forEach((item: unknown, index) => {
-    if (!isRecord(item)) return;
+  const receipt = (item: unknown, index: number): DeliveredProductReceipt | null => {
+    if (!isRecord(item)) return null;
     const productKey = item['product_key'];
     const platform = item['platform'];
     const finalPrice = item['final_price_fen'];
     const no = first + 1 + index;
-    if (typeof productKey !== 'string' || productKey === '') return;
-    if (typeof platform !== 'string' || !PLATFORMS.includes(platform)) return;
-    if (typeof finalPrice !== 'number' || !Number.isSafeInteger(finalPrice)) return;
-    if (!Number.isSafeInteger(no)) return;
+    if (typeof productKey !== 'string' || productKey === '') return null;
+    if (typeof platform !== 'string' || !PLATFORMS.includes(platform)) return null;
+    if (typeof finalPrice !== 'number' || !Number.isSafeInteger(finalPrice)) return null;
+    if (!Number.isSafeInteger(no)) return null;
     const product = Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'card_id'));
-    out.push({
+    return {
       card_id: `c${String(no)}`,
       product_key: productKey,
       platform: platform as Platform,
       final_price_fen: finalPrice,
       card: { ...card, data: { ...card.data, items: [product] } },
-    });
-  });
-  return out.length === 0 ? null : { resultSetId, items: out };
+    };
+  };
+  return { resultSetId, items: (items as readonly unknown[]).map(receipt) };
 }
 
 /**
@@ -228,6 +231,25 @@ function quotedProductOf(
     final_price_fen: finalPrice,
     card: { ...card, data: { ...card.data, product: copy } },
   };
+}
+
+type ProductReceipts = ListReceipts | { readonly quote: DeliveredProductReceipt };
+
+/** Build once, in wire order. Missing items keep their ordinal but never receive an id. */
+function productReceiptsOf(card: UnnumberedCard, frameCardId: string): ProductReceipts | null {
+  try {
+    if (card.type !== 'rebate_quote') return listReceipts(card, frameCardId);
+    const quote = quotedProductOf(card, frameCardId);
+    return quote === null ? null : { quote };
+  } catch {
+    return null;
+  }
+}
+
+function embeddedCardIds(receipts: ProductReceipts | null): (string | null)[] {
+  if (receipts === null) return [];
+  if ('quote' in receipts) return [receipts.quote.card_id];
+  return receipts.items.map((item) => item?.card_id ?? null);
 }
 
 /** Whole text without surrounding white space and one ``` fence (closed or not). */
@@ -719,7 +741,7 @@ class AgentRun {
         const written = await this.out.deliver(card);
         if (written.cardId === null) return;
         delivered?.(written.cardId);
-        await this.receipt(card, written.cardId);
+        await this.receipt(productReceiptsOf(card, written.cardId));
       },
       suggestions: (items) => ctx.suggestions(items),
     };
@@ -1331,7 +1353,8 @@ class AgentRun {
 
   /**
    * Cards and suggestions of a successful call, in order; a result means the run ends here.
-   * Each card's delivered frame card_id is recorded for this call's references (B3-05i).
+   * Each card's delivered frame card_id is recorded for this call's references (B3-05i), with its
+   * embedded products' own card_ids (B3-05x, embeddedCardIds).
    */
   private async toolOutput(
     outcome: Extract<ToolOutcome, { readonly kind: 'ok' }>,
@@ -1345,9 +1368,12 @@ class AgentRun {
         }
         const written = await this.deliver(card);
         if (written === ABORTED) return done('stop');
-        refs.delivered(written.cardId);
+        const cardId = written.cardId;
+        // B3-05x: the embedded products' own card_ids, the ones the receipt below records.
+        const receipts = cardId === null ? null : productReceiptsOf(card, cardId);
+        refs.delivered(cardId, embeddedCardIds(receipts));
         if (written.written) this.delivered = true;
-        if (written.cardId !== null && (await this.receipt(card, written.cardId)) === ABORTED) {
+        if (receipts !== null && (await this.receipt(receipts)) === ABORTED) {
           return done('stop');
         }
         // B3-08p: settled for a cap, the run ends here even if the card was dropped as invalid.
@@ -1379,13 +1405,12 @@ class AgentRun {
    * failed record never changes the run: the card is already out; the reference to it then
    * resolves as unknown (invalid_args), as before receipts existed.
    */
-  private async receipt(card: UnnumberedCard, cardId: string): Promise<void | Aborted> {
+  private async receipt(receipts: ProductReceipts | null): Promise<void | Aborted> {
     const port = this.deps.results;
-    if (port === undefined) return undefined;
+    if (port === undefined || receipts === null) return undefined;
     let pending: Promise<void>;
     try {
-      const quoted = card.type === 'rebate_quote' ? quotedProductOf(card, cardId) : null;
-      if (quoted !== null) {
+      if ('quote' in receipts) {
         // B3-03p: the quote card's product, outside every result set (ports.ts recordQuoted).
         if (port.recordQuoted === undefined) return undefined;
         const scope = {
@@ -1393,11 +1418,13 @@ class AgentRun {
           sessionId: this.input.sessionId,
           runId: this.input.runId,
         };
-        pending = port.recordQuoted(scope, [quoted]);
+        pending = port.recordQuoted(scope, [receipts.quote]);
       } else {
-        const delivered = deliveredProductsOf(card, cardId);
-        if (delivered === null) return undefined;
-        pending = port.recordDelivered(delivered.resultSetId, delivered.items);
+        const items = receipts.items.filter(
+          (item): item is DeliveredProductReceipt => item !== null,
+        );
+        if (items.length === 0) return undefined;
+        pending = port.recordDelivered(receipts.resultSetId, items);
       }
     } catch {
       return undefined;

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { RunContext, UnnumberedCard } from '../../stream/run/index.ts';
-import { cardReference, openCardCall } from './card-references.ts';
+import { cardReference, openCardCall, productReference } from './card-references.ts';
 import { orchestratorLimitsDefaults } from './factories.ts';
 import { RunOutput } from './output.ts';
 
@@ -75,6 +75,52 @@ it('[B3-05i][BR-AI-05] only whole values issued by this call resolve; splices, k
   expect(refs.view(r0)).toBe('c7');
   expect(refs.view(r1)).toBeNull();
   expect(refs.view({ ['__proto__']: r0 })).toEqual(JSON.parse('{"__proto__":"c7"}'));
+});
+
+it('[B3-05x][BR-AI-05] a product reference resolves to its own receipt id, never to the frame', () => {
+  const table = Object.freeze({});
+  const refs = openCardCall('synthetic-call', table);
+  const ctx = callContext(table);
+  const frame = cardReference(ctx, 1);
+  const [p0, p1, p2] = [0, 1, 2].map((item) => productReference(ctx, 1, item));
+  // Card 0 is delivered with no embedded product; card 2 is not delivered at all.
+  const onNotice = productReference(ctx, 0, 0);
+  const undelivered = productReference(ctx, 2, 0);
+  expect(p0).toBe(`${frame}:0`);
+  expect(p0).toMatch(/^@card-ref:[0-9a-f]{32}:synthetic-call:1:0$/u);
+  expect(productReference(ctx, 1, 0)).toBe(p0);
+  expect(() => productReference(ctx, 1, -1)).toThrow(RangeError);
+  expect(() => productReference(ctx, 0.5, 0)).toThrow(RangeError);
+  expect(() => productReference(callContext({ ...table }), 1, 0)).toThrow(/not the context/u);
+  refs.delivered('c14');
+  refs.delivered('c41', ['c42', null]);
+  // Products of a frame that was not confirmed as written are never used.
+  refs.delivered(null, ['c99']);
+  const view = {
+    frame,
+    products: [{ card_id: p0, title: 'a' }, { card_id: p1, title: 'b' }, { card_id: p2 }],
+    onNotice,
+    undelivered,
+  };
+  expect(refs.view(view)).toEqual({
+    frame: 'c41',
+    products: [{ card_id: 'c42', title: 'a' }, { title: 'b' }, {}],
+  });
+  expect(() => productReference(ctx, 1, 0)).toThrow(/settled/u);
+});
+
+it('[B3-05x] product references alone mark the call as referenced; a settled call issues none', () => {
+  const table = Object.freeze({});
+  const refs = openCardCall('synthetic-call', table);
+  expect(refs.used).toBe(false);
+  const ref = productReference(callContext(table), 0, 0);
+  expect(refs.used).toBe(true);
+  refs.close();
+  expect(() => productReference(callContext(table), 0, 1)).toThrow(/settled/u);
+  // Nothing delivered (a cancelled or capped call): the reference is removed, never kept.
+  expect(refs.view({ card_id: ref })).toEqual({});
+  const links = [{ link_id: 'synthetic-link', product_key: ref }];
+  expect(refs.records(links, ['product_key'])).toEqual([]);
 });
 
 it('[B3-05i] without issued references views and trace records come back unchanged', () => {

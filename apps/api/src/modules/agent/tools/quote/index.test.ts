@@ -4,6 +4,7 @@ import type { ParsedUrlProduct } from '../../../parsing/index.ts';
 import {
   cardReference as coreCardReference,
   openCardCall,
+  productReference as coreProductReference,
 } from '../../orchestrator/core/card-references.ts';
 import type { ToolCallContext } from '../registry/index.ts';
 import { createLinkQuoteRunner, createRebateQuoteHandler, type RebateQuoteDeps } from './index.ts';
@@ -68,7 +69,11 @@ function productCard(): ProductCard {
   };
 }
 
-function setup(options: { cardReference?: RebateQuoteDeps['cardReference']; noCard?: boolean }) {
+function setup(options: {
+  cardReference?: RebateQuoteDeps['cardReference'];
+  productReference?: RebateQuoteDeps['productReference'];
+  noCard?: boolean;
+}) {
   const assemble = vi.fn(async (input: CatalogCardInput) => {
     void input;
     if (options.noCard === true) return { kind: 'price_unavailable' as const };
@@ -81,6 +86,9 @@ function setup(options: { cardReference?: RebateQuoteDeps['cardReference']; noCa
     catalog: { readProduct: vi.fn(async () => product()), cards: () => ({ assemble }) },
     references: { resolve: vi.fn(async () => ({ kind: 'product' as const, productKey: KEY })) },
     ...(options.cardReference === undefined ? {} : { cardReference: options.cardReference }),
+    ...(options.productReference === undefined
+      ? {}
+      : { productReference: options.productReference }),
   };
   return { deps, assemble };
 }
@@ -163,6 +171,53 @@ describe('B3-04c get_rebate_quote card references (B3-05i)', () => {
     expect(outcome.cards).toHaveLength(1);
     expect(cardReference).toHaveBeenCalledWith(expect.anything(), 0);
     expect(outcome.modelView).toMatchObject({ products: [{ card_id: '@ref-0' }] });
+  });
+});
+
+describe('B3-05x get_rebate_quote product reference', () => {
+  it('[B3-05x#unit-1] with productReference the view references item 0 of the quote card', async () => {
+    const cardReference = vi.fn(() => '@frame');
+    const productReference = vi.fn((_c: ToolCallContext, i: number, n: number) => `@ref-${i}-${n}`);
+    const { deps } = setup({ cardReference, productReference });
+    const ctx = context();
+    const outcome = await createRebateQuoteHandler(deps).run({ product_key: KEY }, ctx);
+    expect(outcome.kind).toBe('ok');
+    if (outcome.kind !== 'ok') return;
+    expect(productReference).toHaveBeenCalledExactlyOnceWith(ctx, 0, 0);
+    expect(cardReference).not.toHaveBeenCalled();
+    expect(outcome.modelView).toMatchObject({ products: [{ card_id: '@ref-0-0' }] });
+  });
+
+  it('[B3-05x#unit-2] the core resolves it to the product’s own id, not the quote frame', async () => {
+    const table = Object.freeze({});
+    const call = openCardCall('synthetic-call', table);
+    const { deps } = setup({
+      cardReference: coreCardReference,
+      productReference: coreProductReference,
+    });
+    const outcome = await createRebateQuoteHandler(deps).run({ product_key: KEY }, context(table));
+    expect(outcome.kind).toBe('ok');
+    if (outcome.kind !== 'ok') return;
+    expect(call.used).toBe(true);
+    call.delivered('c60', ['c61']);
+    expect(call.view(outcome.modelView)).toEqual({
+      products: [
+        {
+          card_id: 'c61',
+          title: '<untrusted>合成单测商品</untrusted>',
+          platform: 'jd',
+          benefit_tags: ['有券'],
+        },
+      ],
+    });
+  });
+
+  it('[B3-05x#unit-3] no card goes out: no product reference is issued', async () => {
+    const productReference = vi.fn(() => '@ref');
+    const { deps } = setup({ productReference, noCard: true });
+    const outcome = await createRebateQuoteHandler(deps).run({ product_key: KEY }, context());
+    expect(outcome.kind).toBe('failed');
+    expect(productReference).not.toHaveBeenCalled();
   });
 });
 
