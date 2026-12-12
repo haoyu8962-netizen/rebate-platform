@@ -676,6 +676,12 @@ export interface UnionPunish {
 export interface SearchQuery {
   readonly keyword: string;
   readonly cursor?: string;
+  /**
+   * B3-04m (#1188): the normalized order intent, only an explicit item-sales descending order;
+   * absent is the union's default order. Each adapter maps it to its own parameter, or ignores it
+   * until that union's parameter and values are verified.
+   */
+  readonly sort?: 'sales_desc';
 }
 export interface ResolvedLink {
   readonly item: ItemRef;

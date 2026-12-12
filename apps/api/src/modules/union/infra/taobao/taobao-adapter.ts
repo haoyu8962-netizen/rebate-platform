@@ -134,6 +134,7 @@ import {
   officialSearchNextCursor,
   officialSearchPage,
   officialSearchParameters,
+  officialSearchSort,
   parseOfficialSearchCursor,
   reportSearchSkip,
   searchAdzone,
@@ -1063,8 +1064,9 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     if (typeof q?.keyword !== 'string' || q.keyword.trim() === '') {
       throw new UnionError('invalid_dto', 'taobao searchItems: keyword is blank', 'taobao');
     }
-    // 关键词、游标先校验：不合格的调用不读推广位、不取凭据、不发请求。
+    // 关键词、游标、排序先校验：不合格的调用不读推广位、不取凭据、不发请求。
     const page = q.cursor === undefined ? 1 : parseOfficialSearchCursor(q.cursor);
+    const sort = officialSearchSort(q.sort);
     const pid = await readSlot(ctx);
     const adzone = pid === null ? undefined : searchAdzone(pid);
     if (adzone === undefined) throw unimplemented('searchItems');
@@ -1072,7 +1074,7 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     try {
       inner = await this.request(
         TAOBAO_OFFICIAL_SEARCH,
-        officialSearchParameters(q.keyword, page, adzone),
+        officialSearchParameters(q.keyword, page, adzone, sort),
         {
           envelope: TAOBAO_OFFICIAL_SEARCH_ENVELOPE,
           archive: archiveOf(ctx, 'query'),
