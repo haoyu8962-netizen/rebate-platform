@@ -1,0 +1,21 @@
+id: B3-05x
+repo: rebate-platform
+title: '模型使用单件商品编号重新报价，保留消息帧编号与序号引用（#1182）'
+type: impl
+# 2026-12-13 负责人指定复核修复。台账随本单，按 SPEC_REF 绑定业务规则。冻结期望不改。
+refs: [BR-AI-05]
+refs_hash:
+  BR-AI-05: 2ac35e2cd8ef
+deps: [B3-05i, B3-03q]
+paths:
+  - 'apps/api/src/modules/agent/orchestrator/core/**'
+  - 'apps/api/src/modules/agent/orchestrator/results/**'
+  - 'apps/api/src/modules/agent/tools/search/**'
+  - 'apps/api/src/modules/agent/tools/quote/**'
+  - 'apps/api/src/modules/agent/stream/mount/assembly.ts'
+test_paths:
+  - 'test/spec/agent/embedded-product-refs/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/agent/embedded-product-refs/**']
+status: todo
