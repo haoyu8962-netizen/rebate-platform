@@ -4,7 +4,8 @@
 // config reads; one agreement by type and version (F1-02ze) is read afresh on every request.
 // app.module imports this module on
 // the api entry only and passes identity's request viewer as the ConfigViewerContext provider
-// (content never imports identity). Config reads use a process-wide ContentReader; article reads
+// and identity's phone binding reader behind agent.entry.visible (B3-03u); content never imports
+// identity. Config reads use a process-wide ContentReader; article reads
 // always query the primary handle DB afresh; page reads cache the page pointer and version rows
 // (F1-09d) and filter per request. app.module may hand in the ContentReader so the version check
 // shares one cache with risk's minimum-version gate (F1-02e followup). Without a database handle the routes still
@@ -32,6 +33,7 @@ import {
   ClientConfigService,
   ConfigViewerContext,
   type BridgeOriginsSource,
+  type PhoneBindingReader,
 } from './application/client-config.ts';
 import { BRIDGE_ORIGINS_KEY, BridgeOriginsSigner } from './domain/bridge-origins.ts';
 import type { InviteRewardBudgetReader } from './application/invite-reward-budget-reader.ts';
@@ -99,6 +101,12 @@ export interface ContentPublicPorts {
    * /v1/config invite.reward_enabled. When absent (or null), reward_enabled is always false.
    */
   readonly inviteRewardBudget?: Omit<FactoryProvider<InviteRewardBudgetReader | null>, 'provide'>;
+  /**
+   * B3-03u (BR-AI-12): identity's current phone binding behind /v1/config features.flags
+   * 'agent.entry.visible' under the whitelist. When absent (or null), a whitelist member's entry
+   * stays hidden.
+   */
+  readonly phoneBinding?: Omit<FactoryProvider<PhoneBindingReader | null>, 'provide'>;
 }
 
 const AUDIENCE_READS = Symbol('AUDIENCE_READS');
@@ -138,6 +146,7 @@ async function bridgeOriginsSigning(config: AppConfig): Promise<BridgeOriginsSig
   };
 }
 const INVITE_REWARD_BUDGET = Symbol('INVITE_REWARD_BUDGET');
+const PHONE_BINDING = Symbol('PHONE_BINDING');
 
 /** F1-02zzzb: the row is read afresh from the primary handle on every request (never cached). */
 function bridgeOriginsSource(
@@ -266,6 +275,10 @@ export class ContentPublicModule {
           }),
         },
         {
+          provide: PHONE_BINDING,
+          ...(ports.phoneBinding ?? { useFactory: (): PhoneBindingReader | null => null }),
+        },
+        {
           provide: BRIDGE_ORIGINS_SIGNING,
           inject: [APP_CONFIG],
           useFactory: bridgeOriginsSigning,
@@ -279,6 +292,7 @@ export class ContentPublicModule {
             APP_CONFIG,
             INVITE_REWARD_BUDGET,
             BRIDGE_ORIGINS_SIGNING,
+            PHONE_BINDING,
           ],
           useFactory: (
             reader: ContentReader,
@@ -287,10 +301,12 @@ export class ContentPublicModule {
             config: AppConfig,
             inviteRewardBudget: InviteRewardBudgetReader | null,
             signing: BridgeOriginsSigning,
+            phoneBinding: PhoneBindingReader | null,
           ): ClientConfigService =>
             new ClientConfigService({
               reader,
               inviteRewardBudget,
+              phoneBinding,
               bridgeOrigins: bridgeOriginsSource(db, config, signing),
               platformIcons: (appId) => {
                 if (db === undefined) {
