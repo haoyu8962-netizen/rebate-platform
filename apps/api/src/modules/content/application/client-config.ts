@@ -1,17 +1,20 @@
 // GET /v1/config use case (task F1-02c): reads every key of domain/client-config.ts through the
 // cached ContentReader in parallel (raw values only are cached; everything that depends on the
-// caller is derived per request), then assembles the caller's Config. A failed read or a
-// required key that is absent or of the wrong shape rejects (the global filter answers 50001);
-// a rejected optional value falls back to its default with a warning naming the key.
+// caller is derived per request, B3-03u's phone binding behind agent.entry.visible included),
+// then assembles the caller's Config. A failed read or a required key that is absent or of the
+// wrong shape rejects (the global filter answers 50001); a rejected optional value falls back to
+// its default with a warning naming the key.
 //
 // Also compiled by the `test` project: erasable syntax only, `import type` for type-only imports.
 import type { Logger } from 'pino';
 import { MediaStoreUnavailableError, type MaterialChannelsSpec } from '../../platform/index.ts';
 import {
+  agentEntry,
   buildClientConfig,
   CLIENT_CONFIG_KEYS,
   inviteRewardSwitchOn,
   type ClientConfig,
+  type ConfigValues,
   type ConfigViewer,
 } from '../domain/client-config.ts';
 import { configEtag, rankPlatforms } from '../domain/config-etag.ts';
@@ -27,6 +30,14 @@ import type { PublishedPlatformIcons } from './published-platform-icons.ts';
 /** The caller of one request, resolved by identity (content never imports identity). */
 export abstract class ConfigViewerContext {
   abstract current(): Promise<ConfigViewer>;
+}
+
+/**
+ * B3-03u (BR-AI-12): identity's current phone binding of a user (app.module hands in identity's
+ * agent caller reader; content never imports identity). Read-only and uncached.
+ */
+export interface PhoneBindingReader {
+  phoneBound(appId: string, userId: string): Promise<boolean>;
 }
 
 export class ClientConfigUnavailableError extends Error {
@@ -68,6 +79,13 @@ export interface ClientConfigDeps {
    * on, and never cached here.
    */
   readonly inviteRewardBudget?: InviteRewardBudgetReader | null;
+  /**
+   * B3-03u (BR-AI-12): the caller's current phone binding behind features.flags
+   * 'agent.entry.visible' under the whitelist. Asked at most once per request, only for a
+   * whitelist member of an open agent, and never cached here. Null or absent: such a member's
+   * entry stays hidden.
+   */
+  readonly phoneBinding?: PhoneBindingReader | null;
   readonly logger: Pick<Logger, 'warn' | 'error'>;
 }
 
@@ -99,7 +117,11 @@ export class ClientConfigService {
     for (const { key, row } of rows) {
       if (row !== null) values.set(key, row.value);
     }
-    const inviteRewardBudgetFen = await this.#inviteRewardBudget(viewer.appId, values);
+    // Neither read rejects (each degrades on its own), so they run side by side.
+    const [inviteRewardBudgetFen, agentPhoneBound] = await Promise.all([
+      this.#inviteRewardBudget(viewer.appId, values),
+      this.#agentPhoneBound(viewer, values),
+    ]);
     const missing: string[] = [];
     const config = buildClientConfig({
       values,
@@ -108,6 +130,7 @@ export class ClientConfigService {
       linkPatterns: this.#deps.linkPatterns(),
       rankPlatforms: rankPlatforms(this.#deps.materialChannels()),
       ...(inviteRewardBudgetFen === undefined ? {} : { inviteRewardBudgetFen }),
+      ...(agentPhoneBound === undefined ? {} : { agentPhoneBound }),
       report: {
         missing: (key) => {
           missing.push(key);
@@ -177,6 +200,34 @@ export class ClientConfigService {
         'bridge_origins could not be signed',
       );
       throw new ClientConfigUnavailableError([BRIDGE_ORIGINS_KEY]);
+    }
+  }
+
+  /**
+   * B3-03u (BR-AI-12): the caller's current phone binding, or undefined when agent.entry.visible
+   * does not depend on it (agentEntry is not 'phone': guests, outsiders, a closed agent, an
+   * operator's hide, the whitelist off, F1-02c apps), so identity is not asked. Asked afresh on
+   * every request, so a binding or an account switch shows on the next one. Not installed, a
+   * rejection or any answer but true is unbound (the entry is hidden, /v1/config still answers);
+   * a rejection warns naming the app only, never the user.
+   */
+  async #agentPhoneBound(viewer: ConfigViewer, values: ConfigValues): Promise<boolean | undefined> {
+    const { userId } = viewer;
+    if (userId === null || agentEntry(values, userId) !== 'phone') return undefined;
+    const port = this.#deps.phoneBinding;
+    if (port === undefined || port === null) return false;
+    try {
+      return (await port.phoneBound(viewer.appId, userId)) === true;
+    } catch (error) {
+      this.#deps.logger.warn(
+        {
+          event: 'content_config_agent_entry_unverified',
+          app_id: viewer.appId,
+          error_name: error instanceof Error ? error.name : typeof error,
+        },
+        'phone binding read failed; agent entry hidden',
+      );
+      return false;
     }
   }
 

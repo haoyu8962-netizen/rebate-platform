@@ -5572,6 +5572,23 @@ export class AppModule {
                       ? null
                       : createInviteRewardBudgetReader({ db, config: transactionConfig(clock) }),
                 },
+                // B3-03u (BR-AI-12): features.flags 'agent.entry.visible' under the whitelist reads
+                // the caller's current phone binding through identity's agent caller reader over
+                // the primary handle's app schema. Resolve the schema only when this reader is
+                // used. A config-independent API can start with just its own database ports.
+                phoneBinding: {
+                  inject: [{ token: DB, optional: true }],
+                  useFactory: (db?: Kysely<Database>) =>
+                    db === undefined
+                      ? null
+                      : {
+                          phoneBound: (appId: string, userId: string) =>
+                            createAgentCallerReader({ db: db.withSchema('app') }).phoneBound(
+                              appId,
+                              userId,
+                            ),
+                        },
+                },
               }),
               NotificationModule.forApi((db, clock) => createContentReader({ db, clock })),
               // GET /v1/orders and /v1/orders/{order_id} over the shared OrderQueries (B1-08l):

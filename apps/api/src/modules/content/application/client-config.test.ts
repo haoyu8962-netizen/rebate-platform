@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { MediaStoreUnavailableError, type MaterialChannelsSpec } from '../../platform/index.ts';
-import type { ClientConfig } from '../domain/client-config.ts';
+import { agentEntry, type ClientConfig } from '../domain/client-config.ts';
 import {
   ClientConfigService,
   ClientConfigUnavailableError,
   type ClientConfigDeps,
+  type PhoneBindingReader,
 } from './client-config.ts';
 import type { ContentReader } from './content-reader.ts';
 import type { InviteRewardBudgetReader } from './invite-reward-budget-reader.ts';
@@ -299,4 +300,215 @@ it('[AC-F1-02zze] a malformed eligibility_days still answers 30 with one warning
       app_id: 'a',
     }),
   ]);
+});
+
+// ---- B3-03u (BR-AI-12): agent.entry.visible derived per caller ----
+
+const ENTRY = 'agent.entry.visible';
+const MEMBER = 'user-member-1';
+const OTHER = 'user-member-2';
+
+function phones(answer: (userId: string) => Promise<boolean>) {
+  const calls: string[] = [];
+  const port: PhoneBindingReader = {
+    phoneBound: (appId, userId) => {
+      calls.push(`${appId}:${userId}`);
+      return answer(userId);
+    },
+  };
+  return { port, calls };
+}
+
+function entryService(values: Record<string, unknown>, port: PhoneBindingReader | null) {
+  const warns: Record<string, unknown>[] = [];
+  const reader: ContentReader = {
+    appVersion: () => Promise.resolve(null),
+    minSupportedVersion: () => Promise.resolve(null),
+    configValue: (_appId, key) => {
+      const app = { ...REQUIRED, ...values };
+      return Promise.resolve(
+        Object.hasOwn(app, key) ? { value: app[key] as never, version: 1 } : null,
+      );
+    },
+  };
+  const svc = new ClientConfigService({
+    reader,
+    platformIcons: () => Promise.resolve({}),
+    linkPatterns: () =>
+      ({ version: 'lp', rules: [] }) as NonNullable<ClientConfig['link_patterns']>,
+    materialChannels: () => ({ version: 'empty', channels: [] }),
+    phoneBinding: port,
+    logger: {
+      warn: ((o: Record<string, unknown>) => void warns.push(o)) as never,
+      error: (() => undefined) as never,
+    },
+  });
+  const read = (userId: string | null) => svc.read({ appId: 'a', userId }, null);
+  return { read, warns };
+}
+
+const entryOf = (config: ClientConfig) => config.features.flags[ENTRY];
+
+it('[AC-B3-03u] a whitelist member is asked once per request and sees the entry only while bound', async () => {
+  const bound = new Set([MEMBER]);
+  const p = phones((userId) => Promise.resolve(bound.has(userId)));
+  const s = entryService(
+    {
+      'agent.enabled': true,
+      'agent.whitelist_user_ids': [MEMBER, OTHER],
+      'features.flags': { [ENTRY]: true, other: true },
+    },
+    p.port,
+  );
+  const member = await s.read(MEMBER);
+  const before = await s.read(OTHER);
+  bound.add(OTHER);
+  const after = await s.read(OTHER);
+  expect([member, before, after].map(entryOf)).toEqual([true, false, true]);
+  // agent.enabled keeps agentOpen's meaning: an unbound member is still open.
+  expect([member, before, after].map((c) => c.agent.enabled)).toEqual([true, true, true]);
+  expect(before.features.flags).toMatchObject({ other: true });
+  expect(p.calls).toEqual([`a:${MEMBER}`, `a:${OTHER}`, `a:${OTHER}`]);
+  expect(after.config_version).not.toBe(before.config_version);
+  expect(JSON.stringify(after)).not.toContain(OTHER);
+  expect(s.warns).toEqual([]);
+});
+
+it('[AC-B3-03u] a bound member is hidden without asking identity while the master switch is not true', async () => {
+  for (const enabled of [false, 'on', 1, null, 'true', {}]) {
+    const p = phones(() => Promise.resolve(true));
+    const s = entryService(
+      { 'agent.enabled': enabled, 'agent.whitelist_user_ids': [MEMBER] },
+      p.port,
+    );
+    const config = await s.read(MEMBER);
+    expect([config.agent.enabled, entryOf(config)]).toEqual([false, false]);
+    expect(p.calls).toEqual([]);
+  }
+  // The master key absent but the entry flag configured: still derived, still closed.
+  const p = phones(() => Promise.resolve(true));
+  const s = entryService(
+    { 'agent.whitelist_user_ids': [MEMBER], 'features.flags': { [ENTRY]: true } },
+    p.port,
+  );
+  expect(entryOf(await s.read(MEMBER))).toBe(false);
+  expect(p.calls).toEqual([]);
+});
+
+it('[AC-B3-03u] an identity failure hides the entry with one warning naming no user; config still answers', async () => {
+  const values = { 'agent.enabled': true, 'agent.whitelist_user_ids': [MEMBER] };
+  const failures: PhoneBindingReader[] = [
+    { phoneBound: () => Promise.reject(new Error('synthetic down')) },
+    {
+      phoneBound: () => {
+        throw new TypeError('synthetic sync');
+      },
+    },
+  ];
+  for (const port of failures) {
+    const s = entryService(values, port);
+    const config = await s.read(MEMBER);
+    expect([config.agent.enabled, entryOf(config)]).toEqual([true, false]);
+    expect(s.warns).toEqual([
+      expect.objectContaining({ event: 'content_config_agent_entry_unverified', app_id: 'a' }),
+    ]);
+    expect(JSON.stringify(s.warns)).not.toContain(MEMBER);
+  }
+  // Any answer but true, or no port installed, is unbound without a warning.
+  for (const answer of ['true', 1, null, undefined]) {
+    const s = entryService(values, phones(() => Promise.resolve(answer as never)).port);
+    expect(entryOf(await s.read(MEMBER))).toBe(false);
+    expect(s.warns).toEqual([]);
+  }
+  const absent = entryService(values, null);
+  expect(entryOf(await absent.read(MEMBER))).toBe(false);
+  expect(absent.warns).toEqual([]);
+});
+
+it('[AC-B3-03u] full opening shows the entry to guests and every user without asking identity', async () => {
+  const p = phones(() => Promise.resolve(false));
+  const open = { 'agent.enabled': true, 'agent.whitelist_only': false };
+  const s = entryService(open, p.port);
+  expect([entryOf(await s.read(null)), entryOf(await s.read(OTHER))]).toEqual([true, true]);
+  // An operator's explicit hide still wins for everyone.
+  const hidden = entryService({ ...open, 'features.flags': { [ENTRY]: false } }, p.port);
+  expect([entryOf(await hidden.read(null)), entryOf(await hidden.read(OTHER))]).toEqual([
+    false,
+    false,
+  ]);
+  expect(p.calls).toEqual([]);
+});
+
+it('[AC-B3-03u] under the whitelist guests and outsiders are hidden without asking identity', async () => {
+  const p = phones(() => Promise.resolve(true));
+  const base = { 'agent.enabled': true, 'features.flags': { [ENTRY]: true } };
+  for (const whitelistOnly of [true, 'off', 0, null, undefined]) {
+    const s = entryService(
+      {
+        ...base,
+        ...(whitelistOnly === undefined ? {} : { 'agent.whitelist_only': whitelistOnly }),
+        'agent.whitelist_user_ids': [MEMBER],
+      },
+      p.port,
+    );
+    expect([entryOf(await s.read(null)), entryOf(await s.read(OTHER))]).toEqual([false, false]);
+  }
+  // A malformed list holds nobody, so even the listed id is an outsider.
+  for (const list of [MEMBER, [MEMBER, 2], { [MEMBER]: true }]) {
+    const s = entryService({ ...base, 'agent.whitelist_user_ids': list }, p.port);
+    expect(entryOf(await s.read(MEMBER))).toBe(false);
+  }
+  expect(p.calls).toEqual([]);
+});
+
+it('[AC-B3-03u] without agent.enabled and the entry flag the base dictionary is sent as is', async () => {
+  const p = phones(() => Promise.resolve(true));
+  const s = entryService(
+    { 'agent.whitelist_user_ids': [MEMBER], 'features.flags': { other: true } },
+    p.port,
+  );
+  for (const userId of [null, MEMBER]) {
+    expect((await s.read(userId)).features.flags).toEqual({
+      other: true,
+      'external_page.union_host_block': true,
+      'earnings.dashboard.visible': true,
+      product_feedback: true,
+      jd_plus_note: true,
+    });
+  }
+  expect(p.calls).toEqual([]);
+});
+
+it('[AC-B3-03u] any stored JSON: only an explicit false hides, even beside a malformed flag', async () => {
+  const p = phones(() => Promise.resolve(true));
+  const open = { 'agent.enabled': true, 'agent.whitelist_only': false };
+  const broken = entryService({ ...open, 'features.flags': { [ENTRY]: false, x: 'y' } }, p.port);
+  const config = await broken.read(null);
+  expect(entryOf(config)).toBe(false);
+  expect(config.features.flags).not.toHaveProperty('x');
+  expect(broken.warns).toEqual([
+    expect.objectContaining({
+      event: 'content_config_value_invalid',
+      config_key: 'features.flags',
+    }),
+  ]);
+  for (const flags of [{ [ENTRY]: 'false' }, { [ENTRY]: null }, [false], 'x', 0, null]) {
+    const s = entryService({ ...open, 'features.flags': flags }, p.port);
+    expect(entryOf(await s.read(null))).toBe(true);
+  }
+  expect(p.calls).toEqual([]);
+});
+
+it('[AC-B3-03u] agentEntry decides when the entry depends on the phone binding', () => {
+  const entry = (values: Record<string, unknown>, userId: string | null) =>
+    agentEntry(new Map(Object.entries(values)), userId);
+  const listed = { 'agent.enabled': true, 'agent.whitelist_user_ids': [MEMBER] };
+  expect(entry({}, MEMBER)).toBeUndefined();
+  expect(entry({ 'agent.whitelist_user_ids': [MEMBER] }, MEMBER)).toBeUndefined();
+  expect(entry(listed, MEMBER)).toBe('phone');
+  expect(entry(listed, OTHER)).toBe(false);
+  expect(entry(listed, null)).toBe(false);
+  expect(entry({ ...listed, 'agent.whitelist_only': false }, null)).toBe(true);
+  expect(entry({ ...listed, 'features.flags': { [ENTRY]: false } }, MEMBER)).toBe(false);
+  expect(entry({ ...listed, 'agent.enabled': false }, MEMBER)).toBe(false);
 });
