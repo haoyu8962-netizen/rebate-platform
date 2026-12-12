@@ -3,7 +3,17 @@
 // (additionalProperties=false); the other intents' fields are defined in types.ts (IntentOutput).
 import { platform as PLATFORM_CODES } from '@couli/contracts-ts';
 import type { Platform } from '@couli/contracts-ts';
-import type { ClarifySlot, IntentOutput, ParsedIntent } from './types.ts';
+import {
+  maxExcludeKeywordLength,
+  maxExcludeKeywords,
+  maxHintLength,
+  maxQueryLength,
+  maxSpecLength,
+  searchBenefits,
+  searchSorts,
+  validPageSize,
+} from '../../tools/search/schema.ts';
+import type { ClarifySlot, IntentOutput, ParsedIntent, RefineChanges } from './types.ts';
 
 /** What the final text is, before shape validation. */
 export type RawIntent =
@@ -54,6 +64,76 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+/** A string of 1..max code points, as the search tool's JSON Schema minLength / maxLength. */
+function boundedText(value: unknown, max: number): value is string {
+  if (typeof value !== 'string' || value === '') return false;
+  return [...value].length <= max;
+}
+
+/** An array whose every element passes `item`, with no element twice when `unique`. */
+function listOf<T>(
+  value: unknown,
+  item: (v: unknown) => v is T,
+  unique: boolean,
+): value is readonly T[] {
+  if (!Array.isArray(value) || !value.every(item)) return false;
+  return !unique || new Set(value).size === value.length;
+}
+
+/** B3-05za: the conditions one refine may change, in the order they are applied. */
+export const REFINE_KEYS = [
+  'q',
+  'platform',
+  'platforms',
+  'sort',
+  'price_min_fen',
+  'price_max_fen',
+  'limit',
+  'spec',
+  'benefits',
+  'brand',
+  'category_hint',
+  'exclude_keywords',
+] as const satisfies readonly (keyof RefineChanges)[];
+
+/** One refine condition against the search tool's own bounds (tools/search/schema.ts). */
+function validChange(key: (typeof REFINE_KEYS)[number], value: unknown): boolean {
+  switch (key) {
+    case 'q':
+      return boundedText(value, maxQueryLength());
+    case 'platform':
+      return isPlatform(value);
+    case 'platforms':
+      return listOf(value, isPlatform, true) && value.length > 0;
+    case 'sort':
+      return typeof value === 'string' && (searchSorts() as readonly string[]).includes(value);
+    case 'price_min_fen':
+    case 'price_max_fen':
+      // BR-AI-08: an out-of-range price still reaches the one price question downstream.
+      return isFiniteNumber(value);
+    case 'limit':
+      return validPageSize(value);
+    case 'spec':
+      return boundedText(value, maxSpecLength());
+    case 'brand':
+    case 'category_hint':
+      return boundedText(value, maxHintLength());
+    case 'benefits':
+      // Empty cancels the benefit filter.
+      return listOf(
+        value,
+        (v): v is string => (searchBenefits() as readonly unknown[]).includes(v),
+        true,
+      );
+    case 'exclude_keywords':
+      // Empty cancels the excluded words.
+      return (
+        listOf(value, (v): v is string => boundedText(v, maxExcludeKeywordLength()), false) &&
+        value.length <= maxExcludeKeywords()
+      );
+  }
+}
+
 function refineConditions(
   value: unknown,
 ): Extract<IntentOutput, { agent_intent: 'refine' }>['conditions'] | null {
@@ -66,20 +146,17 @@ function refineConditions(
   if (Object.hasOwn(value, 'next_batch')) {
     return keys.length === 1 && value['next_batch'] === true ? { next_batch: true } : null;
   }
-  if (keys.length === 0 || !onlyKeys(value, ['platform', 'price_min_fen', 'price_max_fen'])) {
-    return null;
+  // B3-05za · BR-AI-05: only the search tool's own parameters; page stays the server's.
+  if (keys.length === 0 || !onlyKeys(value, REFINE_KEYS)) return null;
+  if (Object.hasOwn(value, 'platform') && Object.hasOwn(value, 'platforms')) return null;
+  const changes: Record<string, unknown> = {};
+  for (const key of REFINE_KEYS) {
+    if (!Object.hasOwn(value, key)) continue;
+    const change = value[key];
+    if (!validChange(key, change)) return null;
+    changes[key] = Array.isArray(change) ? [...(change as unknown[])] : change;
   }
-  const platform = value['platform'];
-  const min = value['price_min_fen'];
-  const max = value['price_max_fen'];
-  if (platform !== undefined && !isPlatform(platform)) return null;
-  if (min !== undefined && !isFiniteNumber(min)) return null;
-  if (max !== undefined && !isFiniteNumber(max)) return null;
-  return {
-    ...(platform === undefined ? {} : { platform }),
-    ...(min === undefined ? {} : { price_min_fen: min }),
-    ...(max === undefined ? {} : { price_max_fen: max }),
-  };
+  return changes as RefineChanges;
 }
 
 /** Closed-shape validation of one intent object; null when anything is missing or extra. */
