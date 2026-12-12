@@ -21,6 +21,8 @@ export type SearchConditions = {
   readonly price_max_fen?: number;
   readonly spec?: string;
   readonly page?: number;
+  /** B3-05za · BR-AI-05: cards per page, kept so 换一批 asks the next page of the same length. */
+  readonly limit?: number;
   /** B3-04k: kept so 换一批 / 再便宜点 / 换平台 continue with the same benefit and word filters. */
   readonly benefits?: readonly SearchBenefit[];
   readonly brand?: string;
@@ -38,6 +40,24 @@ export interface SessionChain {
   readonly conditions: SearchConditions | null;
 }
 
+/**
+ * B3-05za · BR-AI-05 细则「追问改条件」/ BR-AI-08: the user's own spec and price ceiling that a
+ * no-result relaxation dropped from the effective conditions beside it (放宽只对当次结果有效), as far
+ * as restoring them would still change those: a ceiling only when lower than the one in effect (a
+ * server-tightened ceiling is never loosened). Server-only (relaxed.ts): stored with its chain or
+ * result set, never a tool argument, a model view, a card or an effective condition. Absent:
+ * nothing to restore (older rows, or nothing was relaxed).
+ */
+export type RelaxedConditions = {
+  readonly spec?: string;
+  readonly price_max_fen?: number;
+};
+
+/** B3-05za: a chain with what was relaxed behind its conditions (ResultSetStore.currentSearch). */
+export interface SearchState extends SessionChain {
+  readonly relaxed?: RelaxedConditions;
+}
+
 /** Only actual delivery receipts populate this server-only snapshot. */
 export interface DeliveredProduct {
   readonly card_id: string;
@@ -53,6 +73,8 @@ export interface ResultSetInput {
   readonly sessionId: string;
   readonly runId: string;
   readonly conditions: SearchConditions;
+  /** B3-05za: what was relaxed behind `conditions`; saved and read apart from them. */
+  readonly relaxed?: RelaxedConditions;
 }
 
 export interface StoredResultSet extends ResultSetInput {
@@ -68,10 +90,17 @@ export interface ResultSetStore {
   /** Earlier rounds remain addressable; all lookup dimensions come from server context. */
   findDelivered(appId: string, sessionId: string, cardId: string): Promise<DeliveredProduct | null>;
   takeOnce(scope: ClarificationScope, slot: ClarifySlot): Promise<boolean>;
-  /** Last append for this app/session, or null; never falls back to delivered result sets. */
+  /** Last append for this app/session, or null; never falls back to delivered result sets.
+   * Only the effective shape: never what was relaxed behind it (currentSearch reads that). */
   currentChain?(appId: string, sessionId: string): Promise<SessionChain | null>;
-  /** Append only. Reject has_products with null conditions or a mismatching chain_id. */
-  appendChain?(appId: string, sessionId: string, chain: SessionChain): Promise<void>;
+  /**
+   * B3-05za: the same last append with what was relaxed behind its conditions, in the same one
+   * read. Optional: without it continuations read currentChain and restore nothing (as before).
+   */
+  currentSearch?(appId: string, sessionId: string): Promise<SearchState | null>;
+  /** Append only. Reject has_products with null conditions or a mismatching chain_id. `relaxed`
+   * (B3-05za) is written with the conditions, and only with them. */
+  appendChain?(appId: string, sessionId: string, chain: SearchState): Promise<void>;
 }
 
 /**
@@ -100,8 +129,9 @@ export interface RecentQuoteReader {
 export interface PendingBatch {
   readonly appId: string;
   readonly sessionId: string;
-  /** has_products, with the conditions that produced the batch. */
-  readonly chain: SessionChain;
+  /** has_products, with the conditions that produced the batch (and what was relaxed behind
+   * them, B3-05za: committed with the chain on the same receipt). */
+  readonly chain: SearchState;
   /** The batch's product_list result_set_ids (already saved). */
   readonly resultSetIds: readonly string[];
 }

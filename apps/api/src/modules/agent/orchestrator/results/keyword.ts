@@ -12,6 +12,8 @@
 // records) switches its batch's chain at that very moment, through `kept`, exactly as its receipt
 // would have: the chain rows of a disconnected run come in the same order, with the same reuse
 // and conditions, as when it was delivered (a later search of the same round reads that chain).
+// B3-05za: a batch's chain carries what was relaxed behind its conditions; it is committed with the
+// chain on that same receipt (or kept list), never before.
 import type { KeywordSearchPlan } from '../../model-gateway/degraded/index.ts';
 import type { UnnumberedCard } from '../../stream/run/index.ts';
 import type { ToolContext } from '../core/ports.ts';
@@ -23,14 +25,14 @@ import type {
   QuotedReceiptStore,
   RecentQuoteReader,
   ResultSetStore,
-  SessionChain,
+  SearchState,
 } from './types.ts';
 
 /** A saved batch waiting for its first delivery receipt. */
 interface Waiting {
   readonly appId: string;
   readonly sessionId: string;
-  readonly chain: SessionChain;
+  readonly chain: SearchState;
   readonly ids: readonly string[];
 }
 
@@ -147,6 +149,7 @@ export function createKeywordResults(store: ResultSetStore): KeywordResults {
       };
       const chains = chainPort(store);
       wrapped.currentChain = (appId, sessionId) => chains.currentChain(appId, sessionId);
+      wrapped.currentSearch = (appId, sessionId) => chains.currentSearch(appId, sessionId);
       wrapped.appendChain = (appId, sessionId, chain) =>
         chains.appendChain(appId, sessionId, chain);
       if (keepsQuoted(store)) {

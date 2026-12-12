@@ -34,6 +34,14 @@
 //   currentChain / appendChain — agent_result_chains, the largest seq is current; appends take
 //     max(seq) + 1 under an advisory lock per session so concurrent appends get 1..N. Invalid
 //     chains are rejected by chainProblem first (the table CHECKs are the backstop).
+//   B3-05za (BR-AI-05 细则「追问改条件」, BR-AI-08): what was relaxed behind a chain's or a result
+//     set's conditions (only a valid spec and price ceiling) is kept inside that same conditions
+//     JSON under one internal key (orchestrator/results/relaxed.ts), so it is written in the same
+//     INSERT and read in the same SELECT as the conditions — no extra round trip, table or column;
+//     a row without it keeps exactly its former shape. Every read takes the key out of the
+//     conditions: currentChain and latestWithProducts return the effective conditions as before
+//     (latestWithProducts adds `relaxed` beside them), currentSearch is currentChain with `relaxed`.
+//     The detached-session skip and the deletion purge (conditions → {} / {chain_id}) cover it too.
 //   B3-08zh (BR-AI-22, review r1 S2 ①): save, recordDelivered, recordQuoted and appendChain each
 //     run in ONE transaction that first locks the session row FOR SHARE (exclusive with the
 //     deletion purge's FOR NO KEY UPDATE) and writes nothing when the session is detached from its
@@ -57,6 +65,7 @@ import { fenToJsonNumber, parseFen } from '@couli/money';
 import type { PageGuideRejectReason } from '@couli/contracts-ts';
 import type { Kysely } from 'kysely';
 import { sql } from 'kysely';
+import { fromStored, toStored } from '../../orchestrator/results/relaxed.ts';
 import { chainProblem } from '../../orchestrator/results/store.ts';
 import type {
   ChainStatus,
@@ -64,7 +73,7 @@ import type {
   QuotedReceiptStore,
   RecentQuoteReader,
   ResultSetStore,
-  SearchConditions,
+  SearchState,
   SessionChain,
   StoredResultSet,
 } from '../../orchestrator/results/types.ts';
@@ -252,6 +261,29 @@ export function createPgResultSetStore(deps: {
     return rows.map(deliveredOf);
   }
 
+  /** The session's current chain row (largest seq), its conditions split from what was relaxed
+   * behind them (B3-05za); one read. */
+  async function lastChain(appId: string, sessionId: string): Promise<SearchState | null> {
+    if (!isUuid(sessionId)) return null;
+    const row = await db
+      .selectFrom('agent_result_chains')
+      .select(['chain_id', 'status', 'conditions'])
+      .where('app_id', '=', appId)
+      .where('session_id', '=', sessionId)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    if (row === undefined) return null;
+    const chain: SessionChain = {
+      chainId: row.chain_id,
+      status: row.status as ChainStatus,
+      conditions: null,
+    };
+    if (row.conditions === null) return chain;
+    const stored = fromStored(row.conditions);
+    return { ...chain, ...stored };
+  }
+
   return {
     async save(value) {
       const run =
@@ -276,7 +308,8 @@ export function createPgResultSetStore(deps: {
             id: value.id,
             app_id: value.appId,
             run_id: value.runId,
-            conditions: JSON.stringify(value.conditions),
+            // B3-05za: what was relaxed behind them, in the same JSON (absent: unchanged shape).
+            conditions: JSON.stringify(toStored(value.conditions, value.relaxed)),
           })
           .onConflict((oc) => oc.column('id').doNothing())
           .execute();
@@ -378,7 +411,8 @@ export function createPgResultSetStore(deps: {
         appId: row.app_id,
         sessionId: row.session_id,
         runId: row.run_id,
-        conditions: row.conditions as unknown as SearchConditions,
+        // B3-05za: the effective conditions, and what was relaxed behind them beside them.
+        ...fromStored(row.conditions),
         delivered: await deliveries(db, row.app_id, row.id),
       };
       return result;
@@ -436,27 +470,24 @@ export function createPgResultSetStore(deps: {
     },
 
     async currentChain(appId, sessionId) {
-      if (!isUuid(sessionId)) return null;
-      const row = await db
-        .selectFrom('agent_result_chains')
-        .select(['chain_id', 'status', 'conditions'])
-        .where('app_id', '=', appId)
-        .where('session_id', '=', sessionId)
-        .orderBy('seq', 'desc')
-        .limit(1)
-        .executeTakeFirst();
-      if (row === undefined) return null;
+      const last = await lastChain(appId, sessionId);
+      if (last === null) return null;
+      // Only the effective shape (B3-05za): what was relaxed stays with currentSearch.
       const chain: SessionChain = {
-        chainId: row.chain_id,
-        status: row.status as ChainStatus,
-        conditions: row.conditions as unknown as SearchConditions | null,
+        chainId: last.chainId,
+        status: last.status,
+        conditions: last.conditions,
       };
       return chain;
     },
 
+    currentSearch: lastChain,
+
     async appendChain(appId, sessionId, chain) {
       const problem = chainProblem(chain);
       if (problem !== null) throw new Error(`appendChain: ${problem}`);
+      // B3-05za: what was relaxed behind the conditions goes inside them, never without them.
+      const stored = chain.conditions === null ? null : toStored(chain.conditions, chain.relaxed);
       await db.transaction().execute(async (tx) => {
         // B3-08zh: a detached session gets no new chain conditions (BR-AI-22).
         if (await sessionDetached(tx, appId, sessionId)) return;
@@ -475,7 +506,7 @@ export function createPgResultSetStore(deps: {
             seq: (last?.max ?? 0) + 1,
             chain_id: chain.chainId,
             status: chain.status,
-            conditions: chain.conditions === null ? null : JSON.stringify(chain.conditions),
+            conditions: stored === null ? null : JSON.stringify(stored),
           })
           .execute();
       });
