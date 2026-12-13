@@ -8,18 +8,17 @@ import type { H5ApiClient } from '../../../../shared/api/index.ts';
 import { mediaOrigins } from '../../../../shared/env.ts';
 import { agreementsTexts } from '../../../../texts/agreements.ts';
 import { Component as PagePending } from '../page-pending.tsx';
-import {
-  ARTICLE_STALE_MS,
-  beijingDate,
-  CenteredState,
-  isArticleNotFound,
-  Page,
-  TITLE,
-} from '../notices/common.tsx';
+import { beijingDate, CenteredState, isArticleNotFound, Page, TITLE } from '../notices/common.tsx';
 import { useSearchParams } from '../notices/router.ts';
 
-/** Agreement types of the route (routes.json `type`); each one's article_id equals the type. */
-const AGREEMENT_TYPES = ['agreement', 'privacy', 'sdk_list'] as const;
+/** Public agreement and notice types on the Agreement route (contracts/routes.json). */
+const AGREEMENT_TYPES = [
+  'agreement',
+  'privacy',
+  'sdk_list',
+  'collect_list',
+  'labor_agreement',
+] as const;
 type AgreementType = (typeof AGREEMENT_TYPES)[number];
 
 /** A missing or unknown type falls back to the user agreement; the raw value never reaches a URL. */
@@ -32,10 +31,7 @@ const CHIP =
 /** Agreement text is set smaller than notices: 14 body, 12 between paragraphs (design board). */
 const BODY = '[&_p]:text-couli-footnote [&_p]:leading-couli-footnote [&>div]:gap-couli-3';
 
-/**
- * Agreement route (F1-03c): `/agreement?type=agreement|privacy|sdk_list` shows the current
- * published version of that agreement (anonymous). Any other query parameter is ignored.
- */
+/** Read published text anonymously. Consent and signing stay in the native app. */
 export function AgreementPage(): ReactElement {
   const api = useApi();
   // Outside the App or without build configuration there is no API client: the route keeps the
@@ -46,22 +42,75 @@ export function AgreementPage(): ReactElement {
 
 function AgreementRoute({ api }: { api: H5ApiClient }): ReactElement {
   const [params] = useSearchParams();
-  return <AgreementContent api={api} type={agreementType(params.get('type'))} />;
+  const versions = params.getAll('version');
+  const raw = versions[0];
+  let version: number | undefined;
+  if (raw !== undefined) {
+    // Only an omitted version means "current". Never silently open a different revision.
+    version = Number(raw);
+    if (versions.length !== 1 || !/^\d+$/.test(raw) || version < 1 || version > 2_147_483_647) {
+      return (
+        <Page>
+          <CenteredState>
+            <ErrorState
+              icon={<AlertIcon />}
+              title={agreementsTexts.loadFailedTitle}
+              description={agreementsTexts.invalidVersion}
+            />
+          </CenteredState>
+        </Page>
+      );
+    }
+  }
+  return <AgreementContent api={api} type={agreementType(params.get('type'))} version={version} />;
 }
 
-function AgreementContent({ api, type }: { api: H5ApiClient; type: AgreementType }): ReactElement {
+function AgreementContent({
+  api,
+  type,
+  version,
+}: {
+  api: H5ApiClient;
+  type: AgreementType;
+  version: number | undefined;
+}): ReactElement {
   const configuredOrigins = useMemo(() => mediaOrigins(), []);
   const query = useQuery({
-    queryKey: ['articles', 'detail', type],
-    queryFn: () =>
-      api.request('GET', '/v1/articles/{article_id}', { params: { path: { article_id: type } } }),
-    staleTime: ARTICLE_STALE_MS,
+    queryKey: ['agreements', type, version],
+    // A version can be withdrawn. Share an in-flight read, but recheck on every visit.
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const agreement = await api.request('GET', '/v1/agreements/{type}', {
+        params: { path: { type }, query: version === undefined ? {} : { version } },
+        cache: 'no-store',
+        signal,
+      });
+      signal.throwIfAborted();
+      if (agreement.type !== type || (version !== undefined && agreement.version !== version)) {
+        throw new Error('Unexpected agreement revision');
+      }
+      // The public agreement and its underlying article have independent version sequences.
+      const article = await api.request('GET', '/v1/articles/{article_id}', {
+        params: {
+          path: { article_id: agreement.article_id },
+          query: { version: agreement.article_version },
+        },
+        cache: 'no-store',
+        signal,
+      });
+      if (
+        article.article_id !== agreement.article_id ||
+        article.version !== agreement.article_version
+      ) {
+        throw new Error('Unexpected agreement article');
+      }
+      return { agreement, article };
+    },
   });
 
-  const failed = query.isError && !query.isFetching;
-  // A settled 30701 wins over cached data: an agreement withdrawn after it was read once must not
-  // keep showing its old text (React Query keeps the previous data when a refetch fails).
-  if (failed && (query.data === undefined || isArticleNotFound(query.error))) {
+  // React Query can retain the old data during a refresh or after a refresh error.
+  if (query.isError && !query.isFetching) {
     return (
       <Page>
         <CenteredState>
@@ -84,8 +133,7 @@ function AgreementContent({ api, type }: { api: H5ApiClient; type: AgreementType
     );
   }
 
-  const article = query.data;
-  if (article === undefined) {
+  if (query.isFetching || query.data === undefined) {
     return (
       <Page>
         <div className="flex flex-col gap-couli-2 px-couli-1 pt-couli-2">
@@ -101,13 +149,14 @@ function AgreementContent({ api, type }: { api: H5ApiClient; type: AgreementType
     );
   }
 
-  const date = beijingDate(article.published_at);
+  const { agreement, article } = query.data;
+  const date = beijingDate(agreement.published_at);
   return (
     <Page>
       <header className="flex flex-col gap-couli-2 px-couli-1 pt-couli-2">
         <h1 className={TITLE}>{article.title}</h1>
         <p className="flex flex-wrap gap-couli-2">
-          <span className={CHIP}>{agreementsTexts.version(article.version)}</span>
+          <span className={CHIP}>{agreementsTexts.version(agreement.version)}</span>
           {date === null ? null : <span className={CHIP}>{agreementsTexts.updatedAt(date)}</span>}
         </p>
       </header>
