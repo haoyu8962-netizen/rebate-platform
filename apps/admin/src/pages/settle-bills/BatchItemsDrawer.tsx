@@ -1,6 +1,7 @@
 // 批次明细抽屉（listAdminSettleBatchItems）：子订单 / 补记项、类型、受益人（契约只给 user_id 与
 // 角色）、联盟结算佣金 B_settle 与入账金额（分 → 元，保留负号）、结果（未执行显示 pending 的字典名）、
-// 跳过原因；明细类型 / 结果筛选，页码分页。批次不存在（20001）显示未找到。只读。
+// 跳过原因；明细类型 / 结果筛选，页码分页。批次不存在（20001）显示未找到。只读。子订单行的入账金额
+// 按契约恒为 null（入账落在受益人行），显示「不适用」而不是「未入账」。
 import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
@@ -19,6 +20,7 @@ import {
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
+import { IdText } from '../../components/id-text/index.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { DictName } from './DictName.tsx';
 import {
@@ -27,10 +29,12 @@ import {
   PAGE_SIZE,
   codeOf,
   itemResultLabel,
+  itemAmountText,
   itemTypeLabel,
   itemsQuery,
   itemsUrl,
   money,
+  roleLabel,
   type ItemFilters,
   type SettleBatch,
   type SettleBatchItem,
@@ -123,7 +127,6 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     setPage(pagination.current);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
@@ -131,9 +134,7 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'order',
       title: t.columns.order,
-      render: (_, row) => (
-        <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.order_id}</span>
-      ),
+      render: (_, row) => <IdText value={row.order_id} />,
     },
     {
       key: 'type',
@@ -148,8 +149,12 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
           t.noBeneficiary
         ) : (
           <Flex vertical gap={2}>
-            <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user_id}</span>
-            {row.role === null ? null : <span style={secondary}>{row.role}</span>}
+            <IdText value={row.user_id} />
+            {row.role === null ? null : (
+              <span style={secondary} title={row.role}>
+                {roleLabel(row.role)}
+              </span>
+            )}
           </Flex>
         ),
     },
@@ -167,9 +172,7 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
       key: 'amount',
       title: t.columns.amount,
       align: 'right',
-      render: (_, row) => (
-        <span style={amount}>{row.amount_fen === null ? t.noAmount : money(row.amount_fen)}</span>
-      ),
+      render: (_, row) => <span style={amount}>{itemAmountText(row)}</span>,
     },
     {
       key: 'result',

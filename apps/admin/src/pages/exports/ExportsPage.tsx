@@ -6,7 +6,8 @@
 // opens it (never cached, the file is never fetched here); 【重试】 (failed only) sends POST
 // …/{id}/retry, for an unmasked task after a new reason and a totp step-up. 30417 means the task
 // moved on meanwhile: the current status is told and the list read again. Without the `export`
-// point the page says so and sends nothing.
+// point the page says so and sends nothing. The status tab, the applied conditions and the page
+// live in the address (后台体验 X-1), so the browser's back button and a reload bring them back.
 import type { Schema } from '@couli/contracts-ts';
 import { DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -31,10 +32,12 @@ import {
 import dayjs from 'dayjs';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
 import {
+  ADDRESS_KEYS,
   DAY_FORMAT,
   PAGE_SIZE,
   POLL_MS,
@@ -44,6 +47,7 @@ import {
   dayAfter,
   dayStart,
   inFlight,
+  listStart,
   nextExpiry,
   rejectedStatus,
   resourceLabel,
@@ -70,7 +74,21 @@ interface Filters {
   readonly to?: string | undefined;
 }
 
-const NO_FILTERS: Filters = { resource: 'all' };
+const ADDRESS = { keys: ADDRESS_KEYS } as const;
+
+/** The first query of the page: what the address gives (X-1). */
+function startQuery(values: Readonly<Record<string, string>>): ListQuery {
+  const start = listStart(values);
+  return {
+    page: start.page,
+    status: start.status,
+    filters: {
+      resource: start.resource,
+      ...(start.from === undefined ? {} : { from: start.from }),
+      ...(start.to === undefined ? {} : { to: start.to }),
+    },
+  };
+}
 
 interface ListQuery {
   readonly page: number;
@@ -171,8 +189,10 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const sourceId = useId();
   const fromId = useId();
   const toId = useId();
-  const [query, setQuery] = useState<ListQuery>({ page: 1, status: 'all', filters: NO_FILTERS });
-  const [draft, setDraft] = useState<Filters>(NO_FILTERS);
+  const address = useListAddress(ADDRESS);
+  const [start] = useState(() => startQuery(address.initial));
+  const [query, setQuery] = useState<ListQuery>(start);
+  const [draft, setDraft] = useState<Filters>(start.filters);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
@@ -309,6 +329,19 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       clearTimeout(timer);
     };
   }, [getProvider, query, status, data]);
+
+  // The address follows the tab, the applied conditions and the page once they change.
+  useEffect(() => {
+    if (query === start) return;
+    address.write({
+      status: query.status === 'all' ? undefined : query.status,
+      resource: query.filters.resource === 'all' ? undefined : query.filters.resource,
+      from: query.filters.from,
+      to: query.filters.to,
+      page: query.page > 1 ? String(query.page) : undefined,
+    });
+  }, [address, start, query]);
+  useRestoreScroll(status === 'ready');
 
   // Judged at every render against the injected clock (never frozen at the time of the read).
   const now = clock.now();
@@ -496,6 +529,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'id',
       title: t.columns.id,
+      width: 170,
       render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.id}</span>,
     },
     {
@@ -542,6 +576,8 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'createdBy',
       title: t.columns.createdBy,
+      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
+      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, row) => row.created_by_name ?? t.dash,
     },
     {

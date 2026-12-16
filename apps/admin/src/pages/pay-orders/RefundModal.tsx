@@ -1,7 +1,9 @@
 // 原路退款对话框（画板 AdmPayRefund / AdmPayRefundInvalid；支付单与异常收款共用）：金额按元输入、
 // 经 @couli/money 转成整数分（最多两位小数，不用浮点），必选原因码（pay_refund_reason，中文名取
 // 后台字典），选填备注（≤200 字）。可退金额前端先查，超出在金额旁提示、不发请求；服务端 20001
-// [amount_fen] 也提示在金额旁。不弹动态码。请求由 useRefund 发出，这里只收输入、显示错误。
+// [amount_fen] 也提示在金额旁。不弹动态码。请求由 useRefund 发出，这里只收输入、显示错误。金额合法
+// 且不超过可退金额时，提交按钮左侧复述本次金额（如「本次退回 ¥0.50」），便于提交前再核对一眼；按钮
+// 名保持【确认退款】。
 import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
 import { useEffect, useRef, type ReactElement } from 'react';
 import { codePointLength } from '../../text-length.ts';
@@ -43,6 +45,12 @@ export interface RefundModalProps {
   readonly onSubmit: (body: PayRefundCreateRequest) => void;
 }
 
+/** The amount repeated next to the submit button: a valid amount not above the refundable one, else none. */
+export function refundSubmitFen(text: string | undefined, refundable: bigint): bigint | undefined {
+  const fen = parseRefundAmount(text ?? '');
+  return typeof fen === 'bigint' && fen > 0n && fen <= refundable ? fen : undefined;
+}
+
 export function RefundModal({
   target,
   refundable,
@@ -55,6 +63,7 @@ export function RefundModal({
   onSubmit,
 }: RefundModalProps): ReactElement {
   const [form] = Form.useForm<RefundValues>();
+  const typed = Form.useWatch('amount', form);
   // A double click must not validate (and send) twice before the page marks the dialog sending.
   const lock = useRef(false);
 
@@ -74,6 +83,8 @@ export function RefundModal({
     codePointLength(value ?? '') > REFUND_NOTE_MAX
       ? Promise.reject(new Error(t.noteTooLong))
       : Promise.resolve();
+
+  const shownFen = refundSubmitFen(typed, refundable);
 
   const submit = () => {
     if (lock.current || sending || !canSubmit) return;
@@ -106,7 +117,12 @@ export function RefundModal({
       maskClosable={false}
       onCancel={onCancel}
       footer={
-        <Flex justify="end" gap={8}>
+        <Flex justify="end" align="center" gap={8}>
+          {shownFen === undefined ? null : (
+            <Typography.Text strong style={{ marginInlineEnd: 'auto' }}>
+              {t.submitAmount(moneyOf(shownFen))}
+            </Typography.Text>
+          )}
           <Button onClick={onCancel} disabled={sending}>
             {t.cancel}
           </Button>
@@ -147,12 +163,7 @@ export function RefundModal({
               }))}
             />
           </Form.Item>
-          <Form.Item
-            name="note"
-            label={t.noteLabel}
-            rules={[{ validator: checkNote }]}
-            style={{ marginBottom: 0 }}
-          >
+          <Form.Item name="note" label={t.noteLabel} rules={[{ validator: checkNote }]}>
             <Input.TextArea
               rows={3}
               showCount

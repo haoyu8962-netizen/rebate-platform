@@ -19,6 +19,7 @@ import {
   expectedBatches,
   fieldsOf,
   newRequestKey,
+  platformLabel,
   reasonOf,
   supplementUrl,
   type BatchWrite,
@@ -140,14 +141,15 @@ function WriteShell(props: ShellProps): ReactElement {
   );
 }
 
+/** One batch: its id, platform (name, code on hover), kind and its sub-order count (order_count). */
 function BatchSummary({ batch }: { readonly batch: SettleBatch }): ReactElement {
   const { token } = theme.useToken();
   return (
     <Typography.Text>
-      <span style={{ fontFamily: token.fontFamilyCode }}>
-        {t.batchLine(batch.batch_id, batch.platform)}
+      <span style={{ fontFamily: token.fontFamilyCode }} title={batch.platform}>
+        {t.batchLine(batch.batch_id, platformLabel(batch.platform))}
       </span>{' '}
-      · <DictName>{batchKindLabel(batch.kind)}</DictName>
+      · <DictName>{batchKindLabel(batch.kind)}</DictName>· {t.batchOrders(batch.order_count)}
     </Typography.Text>
   );
 }
@@ -461,7 +463,7 @@ export function SupplementDialog({
       submitText={s.submit}
       canSubmit={platform !== undefined}
       write={write}
-      operation={s.operation(bill.bill_id, platform ?? '')}
+      operation={s.operation(bill.bill_id, platform === undefined ? '' : platformLabel(platform))}
       details={[]}
       error={error}
       onClose={onClose}
@@ -473,7 +475,10 @@ export function SupplementDialog({
           <Radio.Group
             value={platform}
             disabled={write.phase !== 'idle'}
-            options={platforms.map((code) => ({ value: code, label: code }))}
+            options={platforms.map((code) => ({
+              value: code,
+              label: <span title={code}>{platformLabel(code)}</span>,
+            }))}
             onChange={(event) => setPlatform(event.target.value as PlatformCode)}
           />
         </Form.Item>

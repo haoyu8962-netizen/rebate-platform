@@ -2,7 +2,9 @@
 // with the contract's AND filters (blank ones left out). Any signed-in account opens it; which
 // records it sees is the server's decision (audit.view_all), so nothing is filtered or injected
 // here. With the `export` point the header offers 【导出】 (POST /admin/v1/exports with the filters
-// of the last query) and the link to 导出记录. 【查看 <id>】 opens the detail subpage.
+// of the last query) and the link to 导出记录. 【查看 <id>】 opens the detail subpage. The applied
+// conditions (as typed) and the page live in the address (后台体验 X-1): 【返回】 from the detail,
+// the browser's back button and a reload bring them back, with the scroll position.
 import { admin_permission, type Schema } from '@couli/contracts-ts';
 import { ExportOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -26,14 +28,18 @@ import {
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
+import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { auditLogsTexts as t } from '../../texts/audit-logs.ts';
 import {
+  ADDRESS_KEYS,
   EMPTY_DRAFT,
   PAGE_SIZE,
+  addressOf,
   beijingTime,
   filtersOf,
+  listStart,
   type AuditFilters,
   type AuditRow,
   type FilterDraft,
@@ -62,6 +68,8 @@ const FILTER_THEME: ThemeConfig = {
   components: { Input: { controlHeight: 36 }, Select: { controlHeight: 36 } },
 };
 
+const ADDRESS = { keys: ADDRESS_KEYS } as const;
+
 const PERMISSION_OPTIONS = admin_permission.map((key) => ({ value: key, label: key }));
 
 function fieldsOf(error: AdminApiError): readonly unknown[] {
@@ -84,9 +92,16 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
     to: useId(),
   };
   const canExport = access.can('export');
-  const [draft, setDraft] = useState<FilterDraft>(EMPTY_DRAFT);
+  const address = useListAddress(ADDRESS);
+  const [start] = useState(() => listStart(address.initial, admin_permission));
+  const [draft, setDraft] = useState<FilterDraft>(start.draft);
   const [draftError, setDraftError] = useState<{ field: 'from' | 'to'; text: string }>();
-  const [query, setQuery] = useState<ListQuery>({ page: 1, filters: {} });
+  // The draft the list was last queried with (what the address keeps, as typed).
+  const [applied, setApplied] = useState<FilterDraft>(start.draft);
+  const [query, setQuery] = useState<ListQuery>(() => ({
+    page: start.page,
+    filters: start.filters,
+  }));
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
@@ -134,6 +149,13 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
     };
   }, [getProvider, query, attempt]);
 
+  // The address follows the applied conditions and the page once the operator changes them.
+  useEffect(() => {
+    if (applied === start.draft && query.page === start.page) return;
+    address.write(addressOf(applied, query.page));
+  }, [address, start, applied, query.page]);
+  useRestoreScroll(status === 'ready');
+
   const update = (patch: Partial<FilterDraft>) => {
     setDraft((previous) => ({ ...previous, ...patch }));
     if (draftError !== undefined && ('from' in patch || 'to' in patch)) setDraftError(undefined);
@@ -149,12 +171,14 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
       return;
     }
     setDraftError(undefined);
+    setApplied(draft);
     setStatus('loading');
     setQuery({ page: 1, filters: result.filters });
   };
 
   const reset = () => {
     setDraft(EMPTY_DRAFT);
+    setApplied(EMPTY_DRAFT);
     setDraftError(undefined);
     setStatus('loading');
     setQuery({ page: 1, filters: {} });
@@ -263,7 +287,11 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
       title: t.columns.actions,
       width: 80,
       render: (_, row) => (
-        <Link to={`/audit-logs/${encodeURIComponent(row.id)}`} aria-label={t.viewName(row.id)}>
+        <Link
+          to={`/audit-logs/${encodeURIComponent(row.id)}`}
+          state={FROM_LIST}
+          aria-label={t.viewName(row.id)}
+        >
           {t.view}
         </Link>
       ),
