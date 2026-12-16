@@ -23,6 +23,7 @@ import {
   STEP_UP_URL,
   canApprove,
   canReject,
+  channelLabel,
   fieldsOf,
   money,
   newRequestKey,
@@ -384,6 +385,17 @@ function ReviewDialog({
               items={[
                 { key: 'number', label: t.number, children: item.out_biz_no },
                 { key: 'amount', label: t.amount, children: money(item.amount_fen) },
+                // C-4: what is paid and where, shown in the approve dialog only (the request is unchanged).
+                ...(action === 'approve'
+                  ? [
+                      { key: 'net', label: t.net, children: money(item.net_fen) },
+                      {
+                        key: 'channel',
+                        label: t.channel,
+                        children: channelLabel(item.payout_method),
+                      },
+                    ]
+                  : []),
                 { key: 'status', label: t.status, children: statusLabel(item.status) },
               ]}
             />

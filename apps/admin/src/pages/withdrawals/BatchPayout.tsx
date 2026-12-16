@@ -94,6 +94,8 @@ export interface BatchPayoutProps {
   readonly onBusyChange: (busy: boolean) => void;
   /** Another batch of the list is busy: 【一键组批】 waits. */
   readonly locked: boolean;
+  /** The entries sit beside the status tabs (no bar of their own; 后台体验 X-2 首屏). */
+  readonly inline?: boolean;
 }
 
 export function BatchPayout(props: BatchPayoutProps): ReactElement {
@@ -485,10 +487,14 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
         justify="flex-end"
         gap={16}
         wrap
-        style={{
-          padding: `${token.paddingXS}px ${token.padding}px`,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        }}
+        style={
+          props.inline === true
+            ? undefined
+            : {
+                padding: `${token.paddingXS}px ${token.padding}px`,
+                borderBottom: `1px solid ${token.colorBorderSecondary}`,
+              }
+        }
       >
         <Flex gap={8}>
           <Button autoInsertSpace={false} disabled={locked || busy} onClick={group}>
