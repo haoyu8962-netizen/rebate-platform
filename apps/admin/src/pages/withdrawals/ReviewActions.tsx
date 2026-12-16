@@ -2,9 +2,9 @@
 // §4–§6；契约 CT-24y adminBatchApproveWithdrawals / adminRejectWithdrawal，BR-WDR-10、BR-WDR-05）。
 // 只有持 withdraw.review（超管持有全部点）且状态可审时显示：通过只从 PENDING_REVIEW，驳回从
 // PENDING_REVIEW 或 APPROVED；不可审或无权限时不显示。会员有冻结 / 挂起记录照样显示，阻断只由
-// 服务端判。流程：确认框 → 动态码（totp 档）→ 只发一次写请求（带 X-Step-Up-Token 与
-// Idempotency-Key）→ 重新拉详情。通过走批量接口、只传当前这一张，逐单结果被跳过时按契约原因提示，
-// 不报成功。10003 重新要动态码（新凭证、原幂等键、原请求体）；20902 提示并刷新；其余失败提示后
+// 服务端判。流程：确认框 → 写请求（带 Idempotency-Key）→ 重新拉详情；sudo 档（BR-ID-34）同一登录会话
+// 180 分钟内不重问，服务端回 10003 时才要动态码，再以新凭证、原幂等键、原请求体发。通过走批量接口、
+// 只传当前这一张，逐单结果被跳过时按契约原因提示，不报成功。20902 提示并刷新；其余失败提示后
 // 保留确认框，不自动重发。提交中确认框保留、提交按钮禁用；关闭后焦点回触发按钮。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
@@ -130,7 +130,10 @@ interface Pending {
   readonly payload: ApprovePayload | RejectPayload;
 }
 
-/** 动态码与写请求：一次操作一个幂等键；10003 后重新验证，新凭证、原键、原请求体再发。 */
+/**
+ * 写请求与动态码（BR-ID-34 sudo 档，同一登录会话 180 分钟内不重问）：一次操作一个幂等键，先不带凭证
+ * 提交；服务端回 10003 才验证，再以新凭证、原键、原请求体发。要不要验证只由服务端判。
+ */
 function useReviewWrite(options: {
   readonly url: string;
   readonly onDone: (data: unknown) => void;
@@ -164,9 +167,11 @@ function useReviewWrite(options: {
 
   const start = (payload: ApprovePayload | RejectPayload) => {
     if (phaseRef.current !== 'idle') return;
-    pendingRef.current = { key: newRequestKey(), payload };
+    const pending: Pending = { key: newRequestKey(), payload };
+    pendingRef.current = pending;
     setAgain(false);
-    setPhase('verify');
+    setPhase('sending');
+    void send(pending);
   };
 
   const cancel = () => {
@@ -193,13 +198,16 @@ function useReviewWrite(options: {
     }
   };
 
-  const send = async (pending: Pending, stepUpToken: string): Promise<void> => {
+  const send = async (pending: Pending, stepUpToken?: string): Promise<void> => {
     try {
       const response = await customOf()({
         url,
         method: 'post',
         payload: pending.payload,
-        meta: { stepUpToken, idempotencyKey: pending.key },
+        meta: {
+          idempotencyKey: pending.key,
+          ...(stepUpToken === undefined ? {} : { stepUpToken }),
+        },
       });
       if (!alive.current) return;
       pendingRef.current = undefined;
@@ -208,8 +216,9 @@ function useReviewWrite(options: {
     } catch (cause) {
       if (!alive.current) return;
       if (cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
-        // 凭证未被接受：不重用旧凭证，重新验证后以原幂等键与原请求体再发。
-        setAgain(true);
+        // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
+        // 才提示凭证失效。
+        setAgain(stepUpToken !== undefined);
         setPhase('verify');
         return;
       }
