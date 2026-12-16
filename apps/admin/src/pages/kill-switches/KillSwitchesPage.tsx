@@ -46,7 +46,7 @@ import {
   currentOf,
   differs,
   displayName,
-  enumLabel,
+  currentLabel,
   groupOf,
   impactOf,
   isStopping,
@@ -60,6 +60,7 @@ import {
   type SwitchRow,
   type SwitchValue,
 } from './model.ts';
+import { EnumText } from './EnumText.tsx';
 
 export interface KillSwitchesPageProps {
   readonly access: AccessControl;
@@ -247,7 +248,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       setPending(undefined);
       setNotice({
         type: 'success',
-        text: t.success(name, stateLabel(updated, currentOf(updated))),
+        text: t.success(name, currentLabel(updated)),
       });
     } catch (cause) {
       if (request !== writeSequence.current) return;
@@ -289,7 +290,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       text:
         latest === undefined
           ? t.errors.unknownMissing(name)
-          : t.errors.unknownChecked(name, stateLabel(latest, currentOf(latest))),
+          : t.errors.unknownChecked(name, currentLabel(latest)),
     });
   };
 
@@ -360,13 +361,15 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
             aria-busy={writingKey === row.key ? true : undefined}
             onChange={(checked) => openConfirm(row, checked)}
           />
-          <Typography.Text strong>{stateLabel(row, current)}</Typography.Text>
+          <Typography.Text strong>{currentLabel(row)}</Typography.Text>
           {unconfirmedTag(row)}
         </Flex>
       );
     return (
       <Flex vertical align="flex-start" gap={4}>
-        <Tag style={{ whiteSpace: 'normal', marginInlineEnd: 0 }}>{valueLabel(current)}</Tag>
+        <Tag style={{ whiteSpace: 'normal', marginInlineEnd: 0 }}>
+          {typeof current === 'string' ? <EnumText option={current} /> : valueLabel(current)}
+        </Tag>
         {unconfirmedTag(row)}
       </Flex>
     );
@@ -411,7 +414,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
             disabled={locked}
             options={(row.options ?? []).map((option) => ({
               value: option,
-              label: enumLabel(option),
+              label: <EnumText option={option} />,
               disabled: option === current,
             }))}
             onChange={(value) => openConfirm(row, value)}
@@ -473,7 +476,13 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       width: 140,
       render: (_, row) => (
         <Flex vertical align="flex-start" gap={4}>
-          <Typography.Text>{stateLabel(row, row.default)}</Typography.Text>
+          <Typography.Text>
+            {typeof row.default === 'string' ? (
+              <EnumText option={row.default} />
+            ) : (
+              stateLabel(row, row.default)
+            )}
+          </Typography.Text>
           {differs(row) ? (
             <Tag color="warning" icon={<WarningOutlined aria-hidden />} style={warningTag}>
               {t.different}
@@ -515,6 +524,8 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       key: 'actions',
       title: t.columns.actions,
       width: 140,
+      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
+      fixed: 'right',
       render: (_, row) => renderActions(row),
     },
   ];
@@ -706,7 +717,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
             : [
                 t.stepUpDetail(
                   pending.row.key,
-                  stateLabel(pending.row, currentOf(pending.row)),
+                  currentLabel(pending.row),
                   targetLabel(pending.row, pending.next),
                 ),
                 ...(pending.again ? [t.stepUpAgain] : []),

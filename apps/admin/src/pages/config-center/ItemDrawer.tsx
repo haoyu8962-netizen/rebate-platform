@@ -92,6 +92,8 @@ export function ItemDrawer({
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const [form] = Form.useForm<FormValues>();
+  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
+  const [dirty, setDirty] = useState(false);
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   // One read per item version, page and retry; until its answer arrives the history is loading.
@@ -326,8 +328,8 @@ export function ItemDrawer({
       open
       width={640}
       destroyOnHidden
-      maskClosable={!busy}
-      keyboard={!busy}
+      maskClosable={!busy && !dirty}
+      keyboard={!busy && !dirty}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -382,6 +384,7 @@ export function ItemDrawer({
             <Form<FormValues>
               form={form}
               name="config-item-edit"
+              onValuesChange={() => setDirty(true)}
               layout="vertical"
               requiredMark={false}
               disabled={locked}

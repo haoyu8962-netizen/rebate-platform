@@ -170,4 +170,11 @@ export const homeConfigTexts = {
     rateLimited: '操作太频繁，请稍后再试。',
     failed: (msg: string): string => (msg === '' ? '操作失败，请稍后重试。' : `操作失败：${msg}`),
   },
+  // 后台体验 F-3：编辑器里有没保存的修改时切换页面，先确认一次。
+  leave: {
+    title: '切换页面？',
+    content: '当前页面有未保存的修改，切换后这些修改会丢失。',
+    ok: '放弃修改并切换',
+    cancel: '继续编辑',
+  },
 } as const;

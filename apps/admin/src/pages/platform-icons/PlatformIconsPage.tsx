@@ -299,6 +299,8 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
       title: t.columns[5],
       key: 'actions',
       width: 232,
+      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
+      fixed: 'right',
       render: (_, icon) => (
         <Space size={8}>
           <Button

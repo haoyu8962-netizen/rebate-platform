@@ -334,6 +334,8 @@ export function RulesTab(): ReactElement {
       key: 'operations',
       title: t.columns.operations,
       width: 100,
+      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
+      fixed: 'right',
       render: (_, rule) => {
         const change = changeOf(rule);
         const planned = change === 'enable' ? enablePlanned : disablePlanned;

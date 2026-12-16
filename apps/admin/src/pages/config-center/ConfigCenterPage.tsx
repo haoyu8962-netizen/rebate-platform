@@ -540,6 +540,8 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
       key: 'actions',
       title: t.columns.actions,
       width: 100,
+      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能点【编辑】。
+      fixed: 'right',
       render: (_, row) => renderActions(row),
     },
   ];

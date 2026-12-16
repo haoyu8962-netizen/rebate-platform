@@ -100,20 +100,23 @@ export function ConfirmModal({
           <Typography.Text id={reasonId} style={{ fontSize: 12 }}>
             {t.confirm.reasonLabel}
           </Typography.Text>
-          <Input.TextArea
-            aria-labelledby={reasonId}
-            aria-describedby={tooLong ? errorId : undefined}
-            aria-invalid={tooLong ? true : undefined}
-            defaultValue={initialReason}
-            showCount
-            count={{ max: REASON_MAX, strategy: rawCodePointLength }}
-            rows={3}
-            placeholder={t.confirm.reasonPlaceholder}
-            onChange={(event) => {
-              reason.current = event.target.value;
-              if (rawCodePointLength(event.target.value) <= REASON_MAX) setTooLong(false);
-            }}
-          />
+          {/* 后台体验 N-3：字数计数画在文本框下方框外，留出一行高，不被下面的按钮或提示压住。 */}
+          <div style={{ paddingBottom: Math.ceil(token.fontSize * token.lineHeight) }}>
+            <Input.TextArea
+              aria-labelledby={reasonId}
+              aria-describedby={tooLong ? errorId : undefined}
+              aria-invalid={tooLong ? true : undefined}
+              defaultValue={initialReason}
+              showCount
+              count={{ max: REASON_MAX, strategy: rawCodePointLength }}
+              rows={3}
+              placeholder={t.confirm.reasonPlaceholder}
+              onChange={(event) => {
+                reason.current = event.target.value;
+                if (rawCodePointLength(event.target.value) <= REASON_MAX) setTooLong(false);
+              }}
+            />
+          </div>
           {tooLong ? (
             <Typography.Text id={errorId} type="danger" style={{ fontSize: 12 }}>
               {t.confirm.reasonTooLong(REASON_MAX)}
