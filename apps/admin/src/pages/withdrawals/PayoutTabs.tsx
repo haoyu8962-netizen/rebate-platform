@@ -42,6 +42,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router';
+import { FROM_LIST, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { PayoutExecute } from './PayoutExecute.tsx';
@@ -437,6 +438,8 @@ function QueueArea(props: {
   readonly overview: PayoutOverview | undefined;
   /** A batch was executed: read the overview again. */
   readonly onExecuted: () => void;
+  /** Puts the scroll back once the rows are shown (list memory, X-1). */
+  readonly restoreScroll: boolean;
 }): ReactElement {
   const { canList, canExecute: executor, overview, onExecuted } = props;
   const getProvider = useDataProvider();
@@ -447,6 +450,7 @@ function QueueArea(props: {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ReadStatus>(canList ? 'loading' : 'forbidden');
+  useRestoreScroll(props.restoreScroll && status === 'ready');
   const [data, setData] = useState<QueueData>();
   const [drawerRow, setDrawerRow] = useState<WithdrawalRow | null>(null);
   const [selected, setSelected] = useState<readonly string[]>([]);
@@ -607,7 +611,12 @@ function QueueArea(props: {
       title: p.columns.actions,
       render: (_, row) => (
         <Space size={8}>
-          <Button size="small" onClick={() => void navigate(detailRoute(row.withdrawal_id))}>
+          <Button
+            size="small"
+            onClick={() =>
+              void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })
+            }
+          >
             {t.detailEntry}
           </Button>
           <Button size="small" onClick={() => setDrawerRow(row)}>
@@ -840,6 +849,8 @@ function AttemptsBody({ id }: { readonly id: string }): ReactElement {
  * 入口，改后重新读概览。
  */
 export function PayoutQueuePanel(props: {
+  /** This tab was the one shown first: put the scroll back once its rows are shown (X-1). */
+  readonly restoreScroll?: boolean;
   readonly canList: boolean;
   readonly canExecute: boolean;
   readonly canEnter: boolean;
@@ -931,6 +942,7 @@ export function PayoutQueuePanel(props: {
         canExecute={props.canExecute}
         overview={read.overview}
         onExecuted={read.refresh}
+        restoreScroll={props.restoreScroll === true}
       />
     </Flex>
   );
@@ -939,7 +951,14 @@ export function PayoutQueuePanel(props: {
 // ---- 结果待确认 ----------------------------------------------------------------------------------
 
 /** 「结果待确认」：持 payout.execute 时读 unknown-payouts，否则说明无权限、不发请求。 */
-export function UnknownPayoutsPanel({ canList }: { readonly canList: boolean }): ReactElement {
+export function UnknownPayoutsPanel({
+  canList,
+  restoreScroll = false,
+}: {
+  readonly canList: boolean;
+  /** This tab was the one shown first: put the scroll back once its rows are shown (X-1). */
+  readonly restoreScroll?: boolean;
+}): ReactElement {
   const getProvider = useDataProvider();
   const navigate = useNavigate();
   const loadingClock = useLoadingClock();
@@ -947,6 +966,7 @@ export function UnknownPayoutsPanel({ canList }: { readonly canList: boolean }):
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ReadStatus>(canList ? 'loading' : 'forbidden');
+  useRestoreScroll(restoreScroll && status === 'ready');
   const [data, setData] = useState<UnknownPayoutPage>();
 
   useEffect(() => {
@@ -1062,7 +1082,10 @@ export function UnknownPayoutsPanel({ canList }: { readonly canList: boolean }):
       key: 'actions',
       title: u.actions,
       render: (_, row) => (
-        <Button size="small" onClick={() => void navigate(detailRoute(row.withdrawal_id))}>
+        <Button
+          size="small"
+          onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
+        >
           {p.handleEntry}
         </Button>
       ),

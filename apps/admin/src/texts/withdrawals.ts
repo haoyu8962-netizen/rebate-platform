@@ -17,8 +17,18 @@ export const withdrawalsTexts = {
   forbiddenTitle: '无权限查看提现审核',
   forbiddenDescription:
     '当前账号没有提现查看权限点（withdraw.review 或 fund.view），请联系超管勾选。',
-  readOnlyNotice:
-    '勾选待审核的单可【批量通过】，勾选待执行的单可【批量手动打款】或【批量自动打款】（【一键组批】选中本页可执行的待执行单）；导出尚未接入，接口定稿后开放；单张审核通过 / 驳回在提现单详情办理。',
+  /** 列表顶部的一行说明（按权限拼接，后台体验 E-4）：一句话，其余收在【展开说明】里。 */
+  notice: {
+    summary: '勾选列表里的单可以批量办理，单张提现单在详情里办理；导出尚未接入。',
+    viewOnly: '当前账号只能查看提现单；导出尚未接入，接口定稿后开放。',
+    expand: '展开说明',
+    collapse: '收起说明',
+    approve: '勾选待审核的单可【批量通过】；单张审核通过 / 驳回在提现单详情办理。',
+    manual: '勾选待执行的单可【批量手动打款】。',
+    auto: '勾选待执行的单可【批量自动打款】，【一键组批】选中本页可执行的待执行单。',
+  },
+  /** 「待审」页签的口径（BR-WDR-08 细则，后台体验 C-8）。 */
+  pendingTabHint: '「待审」含待审核和已通过还没执行打款的单',
   statusTabs: {
     all: '全部',
     pendingReview: '待审',
@@ -71,14 +81,17 @@ export const withdrawalsTexts = {
   joinList: (items: readonly string[]): string => items.join('、'),
   fee: '手续费',
   tax: '代扣个税',
-  paused: (code: string): string => `暂停（${code}）`,
+  /** 「暂停」标记：括号里是阻断原因的中文名（字典缺键时是编码）。 */
+  paused: (name: string): string => `暂停（${name}）`,
+  /** 执行受阻标记：受保护用例按「执行受阻：编码」逐字比对状态列，这里保留编码。 */
   executeBlocked: (code: string): string => `执行受阻：${code}`,
   needsManual: '待人工处理',
-  holdReason: (code: string): string => `退回待执行：${code}`,
+  /** 退回待执行标记：退回原因的中文名（字典缺键时是编码）。 */
+  holdReason: (name: string): string => `退回待执行：${name}`,
   manualReasons: '转人工原因',
   reviewer: '审核人',
   batch: '批次',
-  rejectReason: '驳回原因码',
+  rejectReason: '驳回原因',
   noRisk: '无',
   detailEntry: '详情',
   detail: {
@@ -99,7 +112,7 @@ export const withdrawalsTexts = {
     reviewDeadline: '审核时限',
     reviewer: '审核人',
     reviewedAt: '审核时间',
-    rejectReason: '驳回原因码',
+    rejectReason: '驳回原因',
     rejectNote: '驳回内部备注',
     executor: '执行人',
     failCode: '失败码',
@@ -182,6 +195,8 @@ export const withdrawalsTexts = {
     rejectSubmit: '确认驳回',
     number: '提现单号',
     amount: '申请金额',
+    net: '实付金额',
+    channel: '收款方式',
     status: '当前状态',
     approveConsequence:
       '通过后单据进入待执行打款，金额仍冻结，打款另由【执行打款】办理；冻结、余额为负等阻断由服务端判定，被跳过时这里会写明原因。',
@@ -306,6 +321,11 @@ export const withdrawalsTexts = {
     plan: '本次处理',
     result: '处理结果',
     willApprove: '将通过',
+    /** 确认框里的汇总（后台体验 C-4）：只算不受阻的单，受阻的单不计。 */
+    willSummary: (count: number, total: string, skipped: number): string =>
+      skipped === 0
+        ? `将通过 ${count} 张，合计实付 ${total}`
+        : `将通过 ${count} 张，合计实付 ${total}（跳过 ${skipped} 张不计）`,
     consequence:
       '通过后单据进入待执行打款，金额仍冻结，打款另由【执行打款】办理；余额为负、受阻等不能通过的单由服务端判定，被跳过时这里会写明原因。',
     submit: '确认通过',
@@ -408,6 +428,18 @@ export const withdrawalsTexts = {
       '没有收到确定的结果，录入可能已经生效。录入内容已锁定：可以【重试】（重新验证动态码后按原内容再提交一次，不会重复录入），或【刷新详情核对】。',
     refreshed: '详情已刷新，请以页面上的最新状态为准。',
   },
+  /** 自动到账判定的执行受阻原因（详情「执行受阻」一栏的中文名；缺的显示编码）。 */
+  executeBlockedNames: {
+    not_approved: '单据已不是待执行状态',
+    member_blocked: '会员有提现阻断',
+    has_transfer_attempt: '已有转账记录',
+    channel_disabled: '打款通道未开通或已暂停',
+    watermark_stale: '所在通道的余额 W 未录入或已过期',
+    watermark_below_forecast: '所在通道的余额 W 低于预计提现 P',
+    watermark_usable_exceeded: '所在通道在途与本批合计超过可用余额',
+    queue_paused: '打款队列已暂停',
+    payout_disabled: '打款开关已关闭',
+  } as Readonly<Record<string, string>>,
   batchKinds: { manual: '手动批次', auto: '自动批次' } as Readonly<Record<string, string>>,
   itemResults: {
     paying: '已发起打款',
