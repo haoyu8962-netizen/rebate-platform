@@ -270,12 +270,14 @@ export function useListAddress(spec: ListAddressSpec): ListAddress {
       if (start.router === 'memory') {
         if (store === undefined) return;
         if (store.currentKey !== undefined && store.currentKey !== keyRef.current) return;
-        const next: Record<string, string> = {};
+        const entry = store.entries.get(keyRef.current) ?? {};
+        // Another part of the page may own other parameters of the same entry: those stay.
+        const next: Record<string, string> = { ...entry.values };
         for (const key of start.keys) {
           const value = desired(key);
-          if (value !== undefined) next[key] = value;
+          if (value === undefined) delete next[key];
+          else next[key] = value;
         }
-        const entry = store.entries.get(keyRef.current) ?? {};
         store.entries.set(keyRef.current, { ...entry, values: next });
         return;
       }

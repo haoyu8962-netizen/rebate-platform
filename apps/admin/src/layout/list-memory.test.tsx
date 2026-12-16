@@ -281,3 +281,42 @@ it('[AC-ADMUX-X-1-UNIT#9] 没有 Provider 时安全退化：读地址、write �
   act(() => screen.getByRole('button', { name: 'back' }).click());
   expect(screen.getByRole('status').textContent).toBe('/list');
 });
+
+function TwoParts(): ReactElement {
+  const tab = useListAddress({ keys: ['tab'] });
+  const list = useListAddress({ keys: ['page'] });
+  useLayoutEffect(() => {
+    parts = { tab, list };
+  }, [tab, list]);
+  return <p>parts {JSON.stringify({ ...tab.initial, ...list.initial })}</p>;
+}
+let parts: { readonly tab: ListAddress; readonly list: ListAddress } | undefined;
+
+it('[AC-ADMUX-X-1-UNIT#10] 内存路由：同一条记录由两处各管各的参数，后写的不冲掉先写的', () => {
+  function TwoPartShell(): ReactElement {
+    const contentRef = useRef<HTMLElement>(null);
+    return (
+      <ListMemoryProvider contentRef={contentRef} router="memory">
+        <main ref={contentRef}>
+          <Navigator />
+          <Routes>
+            <Route path="/list" element={<TwoParts />} />
+            <Route path="/detail" element={<p>detail</p>} />
+          </Routes>
+        </main>
+      </ListMemoryProvider>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={['/list']}>
+      <TwoPartShell />
+    </MemoryRouter>,
+  );
+  act(() => {
+    parts?.tab.write({ tab: 'b' });
+    parts?.list.write({ page: '2' });
+  });
+  act(() => void probe.navigateTo?.('/detail'));
+  act(() => void probe.navigateTo?.(-1));
+  expect(screen.getByText('parts {"tab":"b","page":"2"}')).toBeTruthy();
+});
