@@ -150,6 +150,81 @@ export function checkDraft(draft: Draft): { filters: Filters } | { errors: Draft
   };
 }
 
+// 后台体验 X-1：查询的用户、筛选与页码写在地址里（参数名 user_id、ref、ledger_type、sub_type、
+// sub_account、date_from、date_to、page），返回、后退、刷新后按地址还原。新进入（【查看凭证】、
+// 手输地址）只读 user_id 与 ref（同 prefillFromSearch）。
+
+/** The address parameters of the page (list-memory keys). */
+export const ADDRESS_KEYS = [
+  'user_id',
+  'ref',
+  'ledger_type',
+  'sub_type',
+  'sub_account',
+  'date_from',
+  'date_to',
+  'page',
+] as const;
+/** The parameters a new entry may set (/ledger?user_id=…&ref=…). */
+export const ADDRESS_ENTRY_KEYS = ['user_id', 'ref'] as const;
+
+/** What the page starts from at an address (no user: nothing queried yet). */
+export interface AddressStart {
+  readonly userId?: string;
+  readonly draft: Draft;
+  readonly filters: Filters;
+  readonly page: number;
+}
+
+/**
+ * The queried user, draft, applied filters and page of `values` (the list-memory address
+ * values): a non-contract ledger type or sub-account is left out, days that do not pass
+ * checkDraft are left out, a page that is not a whole number ≥ 1 is page 1. Without a user the
+ * filters and page are not taken.
+ */
+export function addressStart(values: Readonly<Record<string, string>>): AddressStart {
+  const userId = (values['user_id'] ?? '').trim();
+  if (userId === '') return { draft: EMPTY_DRAFT, filters: {}, page: 1 };
+  const base: Draft = {
+    ledgerType: LEDGER_TYPES.find((code) => code === values['ledger_type']),
+    subType: (values['sub_type'] ?? '').trim(),
+    subAccount: SUB_ACCOUNTS.find((code) => code === values['sub_account']),
+    dateFrom: '',
+    dateTo: '',
+    ref: (values['ref'] ?? '').trim(),
+  };
+  const withDays: Draft = {
+    ...base,
+    dateFrom: values['date_from'] ?? '',
+    dateTo: values['date_to'] ?? '',
+  };
+  const draft = 'errors' in checkDraft(withDays) ? base : withDays;
+  const checked = checkDraft(draft);
+  const filters = 'filters' in checked ? checked.filters : {};
+  const pageText = values['page'] ?? '';
+  const page = /^[1-9][0-9]{0,5}$/.test(pageText) ? Number(pageText) : 1;
+  return { userId, draft, filters, page };
+}
+
+/** The address values of the queried user, applied `filters` and `page` (defaults left out). */
+export function addressValues(
+  userId: string | undefined,
+  filters: Filters,
+  page: number,
+): Record<string, string | undefined> {
+  if (userId === undefined) return {};
+  return {
+    user_id: userId,
+    ref: filters.ref,
+    ledger_type: filters.ledgerType,
+    sub_type: filters.subType,
+    sub_account: filters.subAccount,
+    date_from: filters.dateFrom,
+    date_to: filters.dateTo,
+    page: page === 1 ? undefined : String(page),
+  };
+}
+
 /** Query parameters of adminListLedgerEntries (contract names only; empty filters left out). */
 export function ledgerQuery(
   userId: string,

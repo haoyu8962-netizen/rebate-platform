@@ -11,22 +11,27 @@ import {
   Result,
   Table,
   Tag,
+  Tooltip,
   Typography,
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import {
   PAGE_SIZE,
+  WRITEOFFS_ADDRESS_KEYS,
   WRITEOFFS_URL,
   beijingTime,
   codeOf,
   money,
+  pageOf,
   writeoffStatusLabel,
   writeoffsQuery,
   type Writeoff,
@@ -57,9 +62,16 @@ interface Approval {
 export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps): ReactElement {
   const loadingClock = useLoadingClock();
   const { token } = theme.useToken();
-  const [page, setPage] = useState(1);
+  // 后台体验 X-1: the page number lives in the address (read back on return).
+  const address = useListAddress({ keys: WRITEOFFS_ADDRESS_KEYS });
+  const [page, setPage] = useState(() => pageOf(address.initial['writeoff_page']));
   const [attempt, setAttempt] = useState(0);
   const list = useRead<WriteoffPage>(WRITEOFFS_URL, writeoffsQuery(page), attempt);
+  const writeAddress = address.write;
+  useEffect(() => {
+    writeAddress({ writeoff_page: page === 1 ? undefined : String(page) });
+  }, [writeAddress, page]);
+  useRestoreScroll(list.status === 'ready');
   /** The open approval dialog (undefined: closed). */
   const [approval, setApproval] = useState<Approval>();
   const approvePlanned = usePlanned('adminApproveBadDebtWriteoff');
@@ -105,13 +117,13 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
   };
 
   const nowrap = { whiteSpace: 'nowrap' } as const;
-  const code = { fontFamily: token.fontFamilyCode, whiteSpace: 'nowrap' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const c = t.columns;
 
   const columns: TableColumnsType<Writeoff> = [
-    { key: 'id', title: c.id, render: (_, row) => <span style={code}>{row.id}</span> },
-    { key: 'user', title: c.user, render: (_, row) => <span style={code}>{row.user_id}</span> },
+    // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id).
+    { key: 'id', title: c.id, render: (_, row) => <IdText value={row.id} /> },
+    { key: 'user', title: c.user, render: (_, row) => <IdText value={row.user_id} /> },
     {
       key: 'since',
       title: c.since,
@@ -156,16 +168,26 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
             fixed: 'right' as const,
             render: (_: unknown, row: Writeoff) =>
               row.status === 'PENDING' ? (
-                <Button
-                  type="link"
-                  size="small"
-                  danger
-                  autoInsertSpace={false}
-                  {...plannedButtonProps(approvePlanned)}
-                  onClick={(event) => openApprove(row, event.currentTarget)}
-                >
-                  {t.approveEntry}
-                </Button>
+                <Flex vertical gap={2} align="flex-start">
+                  <Button
+                    type="link"
+                    size="small"
+                    danger
+                    autoInsertSpace={false}
+                    {...plannedButtonProps(approvePlanned)}
+                    onClick={(event) => openApprove(row, event.currentTarget)}
+                  >
+                    {t.approveEntry}
+                  </Button>
+                  {/* 后台体验 N-1: only a hint; the entry stays usable (the server decides). */}
+                  {row.approve_blocked ? (
+                    <Tooltip title={t.blockedHint} placement="bottom">
+                      <Tag color="warning" style={{ marginInlineEnd: 0 }} tabIndex={0}>
+                        {t.blocked}
+                      </Tag>
+                    </Tooltip>
+                  ) : null}
+                </Flex>
               ) : (
                 adjustmentsTexts.dash
               ),

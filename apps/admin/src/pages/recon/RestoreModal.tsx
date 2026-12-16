@@ -8,6 +8,7 @@ import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { NOTE_MAX, money, noteLength } from './model.ts';
+import { CountRoom } from './CountRoom.tsx';
 
 const t = reconTexts.restore;
 
@@ -127,22 +128,24 @@ export function RestoreModal({
             {t.expected(money(expectedFen))}
           </Typography.Text>
         </Flex>
-        <Input.TextArea
-          aria-label={t.label}
-          aria-invalid={shownError === undefined ? undefined : true}
-          aria-describedby={shownError === undefined ? undefined : errorId}
-          value={note}
-          rows={3}
-          showCount
-          count={{ max: NOTE_MAX, strategy: noteLength }}
-          status={shownError === undefined ? '' : 'error'}
-          placeholder={t.placeholder}
-          disabled={busy || unknown}
-          onChange={(event) => {
-            setNote(event.target.value);
-            if (invalid) setInvalid(noteTooLong(event.target.value));
-          }}
-        />
+        <CountRoom>
+          <Input.TextArea
+            aria-label={t.label}
+            aria-invalid={shownError === undefined ? undefined : true}
+            aria-describedby={shownError === undefined ? undefined : errorId}
+            value={note}
+            rows={3}
+            showCount
+            count={{ max: NOTE_MAX, strategy: noteLength }}
+            status={shownError === undefined ? '' : 'error'}
+            placeholder={t.placeholder}
+            disabled={busy || unknown}
+            onChange={(event) => {
+              setNote(event.target.value);
+              if (invalid) setInvalid(noteTooLong(event.target.value));
+            }}
+          />
+        </CountRoom>
         {shownError === undefined ? null : (
           <Typography.Text id={errorId} type="danger">
             {shownError}

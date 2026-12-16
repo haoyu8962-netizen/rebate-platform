@@ -230,7 +230,15 @@ export function ApproveDialog({
     const preview = detail.data.balance_preview;
     before = preview === null ? adjustmentsTexts.dash : money(preview.available_before_fen);
     take = preview === null ? adjustmentsTexts.dash : money(preview.amount_fen);
-    after = preview === null ? adjustmentsTexts.dash : money(preview.available_after_fen);
+    // 后台体验 D-6: a balance after approval below 0 reads in the danger colour (display only).
+    after =
+      preview === null ? (
+        adjustmentsTexts.dash
+      ) : preview.available_after_fen < 0 ? (
+        <Typography.Text type="danger">{money(preview.available_after_fen)}</Typography.Text>
+      ) : (
+        money(preview.available_after_fen)
+      );
   } else if (detail.status === 'failed') {
     before = (
       <Flex align="center" gap={8}>

@@ -3,7 +3,7 @@
 // adminGetAdjustment 的 balance_preview（打开时重新读取，经 @couli/money，为负照实显示负数）。唯一的输入是
 // 红冲原因；请求体只有 reverses_adjust_id 与去空白的 note。20902（已被别人红冲）交回页面刷新。
 // 结果未知（没拿到带统一外壳的回答）时红冲原因锁定、不能关闭，只有【重试】（原键原请求体）与【去列表核对】。
-import { Alert, Button, Descriptions, Flex, Form, Input, Modal, theme } from 'antd';
+import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Typography, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
@@ -103,10 +103,20 @@ export function ReverseDialog({
 
   let before: ReactNode;
   let after: ReactNode;
+  /** 后台体验 D-6: the read balance after the reversal is below 0 (display only, never a block). */
+  let negativeAfter = false;
   if (detail.status === 'ready') {
     const preview = detail.data.balance_preview;
+    negativeAfter = preview !== null && preview.available_after_fen < 0;
     before = preview === null ? adjustmentsTexts.dash : money(preview.available_before_fen);
-    after = preview === null ? adjustmentsTexts.dash : money(preview.available_after_fen);
+    after =
+      preview === null ? (
+        adjustmentsTexts.dash
+      ) : negativeAfter ? (
+        <Typography.Text type="danger">{money(preview.available_after_fen)}</Typography.Text>
+      ) : (
+        money(preview.available_after_fen)
+      );
   } else if (detail.status === 'failed') {
     before = (
       <Flex align="center" gap={8}>
@@ -169,6 +179,9 @@ export function ReverseDialog({
     >
       <Flex vertical gap={16}>
         <Alert type="info" showIcon role="note" message={r.notice} />
+        {negativeAfter ? (
+          <Alert type="warning" showIcon role="note" message={r.negativeAfter} />
+        ) : null}
         <Descriptions
           bordered
           size="small"

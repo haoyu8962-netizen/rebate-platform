@@ -23,7 +23,9 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
@@ -32,13 +34,16 @@ import { DetailDrawer, type DetailState } from './DetailDrawer.tsx';
 import { voucherOf } from './links.ts';
 import { ReverseDialog } from './ReverseDialog.tsx';
 import {
+  ADJUSTMENTS_ADDRESS_KEYS,
   ADJUSTMENTS_URL,
   EMPTY_DRAFT,
   PAGE_SIZE,
   REASONS,
   STATUSES,
   adjustmentUrl,
+  adjustmentsAddress,
   adjustmentsQuery,
+  adjustmentsStart,
   beijingTime,
   codeOf,
   directionLabel,
@@ -113,12 +118,15 @@ export function AdjustmentsTab({
   const loadingClock = useLoadingClock();
   const { token } = theme.useToken();
   const ids = { status: useId(), reason: useId(), user: useId() };
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [filters, setFilters] = useState<Filters>({});
-  const [page, setPage] = useState(1);
+  // 后台体验 X-1: conditions, page and the open form live in the address (read back on return).
+  const address = useListAddress({ keys: ADJUSTMENTS_ADDRESS_KEYS });
+  const [start] = useState(() => adjustmentsStart(address.initial));
+  const [draft, setDraft] = useState<Draft>(start.draft);
+  const [filters, setFilters] = useState<Filters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
   /** The form shown in the detail drawer (undefined: closed). */
-  const [target, setTarget] = useState<string | undefined>(initialDetail);
+  const [target, setTarget] = useState<string | undefined>(initialDetail ?? start.detail);
   /** Bumped on every open and retry of the drawer: each one is a new read. */
   const [detailAttempt, setDetailAttempt] = useState(0);
   /** The open reversal dialog (undefined: closed). */
@@ -140,6 +148,12 @@ export function AdjustmentsTab({
     undefined,
     detailAttempt + version,
   );
+
+  const writeAddress = address.write;
+  useEffect(() => {
+    writeAddress(adjustmentsAddress(filters, page, target));
+  }, [writeAddress, filters, page, target]);
+  useRestoreScroll(list.status === 'ready');
 
   const answered = list.status === 'ready' || list.status === 'failed';
   useEffect(() => {
@@ -255,13 +269,14 @@ export function AdjustmentsTab({
   }
 
   const nowrap = { whiteSpace: 'nowrap' } as const;
-  const code = { fontFamily: token.fontFamilyCode, whiteSpace: 'nowrap' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const c = t.columns;
 
   const columns: TableColumnsType<Adjustment> = [
-    { key: 'id', title: c.id, render: (_, row) => <span style={code}>{row.adjust_id}</span> },
-    { key: 'user', title: c.user, render: (_, row) => <span style={code}>{row.user_id}</span> },
+    // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id), so
+    // the status and the actions fit a 1280 screen.
+    { key: 'id', title: c.id, render: (_, row) => <IdText value={row.adjust_id} /> },
+    { key: 'user', title: c.user, render: (_, row) => <IdText value={row.user_id} /> },
     {
       key: 'direction',
       title: c.direction,
@@ -299,11 +314,7 @@ export function AdjustmentsTab({
       key: 'creator',
       title: c.creator,
       render: (_, row) =>
-        row.created_by === null ? (
-          adjustmentsTexts.system
-        ) : (
-          <span style={code}>{row.created_by}</span>
-        ),
+        row.created_by === null ? adjustmentsTexts.system : <IdText value={row.created_by} />,
     },
     {
       key: 'created',

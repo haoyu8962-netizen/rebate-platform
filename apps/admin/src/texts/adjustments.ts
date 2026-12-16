@@ -66,6 +66,10 @@ export const adjustmentsTexts = {
       actions: '操作',
     },
     approveEntry: '批准核销',
+    /** 后台体验 N-1: next to 【批准核销】 on a candidate the server would refuse now (approve_blocked). */
+    blocked: '有冻结提现',
+    blockedHint:
+      '暂不能核销：该用户有冻结中的提现金额，先把提现单处理到终态再批准；现在批准会被拒绝。',
   },
   detail: {
     title: '调账单详情',
@@ -137,6 +141,13 @@ export const adjustmentsTexts = {
     createEntry: '新建调账',
     /** F1-08fe: in a success prompt that wrote a voucher; opens 余额流水 for its user and biz_id. */
     viewVoucher: '查看凭证',
+    /** 后台体验 D-4: Esc or × on a form with something typed (【取消】 still closes at once). */
+    discard: {
+      title: '放弃已填的调账内容？',
+      content: '关闭后已填的内容不会保留，下次新建是空白表单。',
+      keep: '继续填写',
+      discard: '放弃',
+    },
     createTitle: '新建调账',
     oneStep:
       '一步提交并生效：短信验证通过后立即记账，不保存待批、不可撤回；已生效的调账只能整笔红冲后另开新单。',
@@ -189,6 +200,9 @@ export const adjustmentsTexts = {
       noteLabel: '红冲原因',
       balanceLoading: '正在读取余额…',
       balanceFailed: '余额读取失败',
+      /** 后台体验 D-6: shown when the balance after the reversal reads below 0 (not a block). */
+      negativeAfter:
+        '红冲后该用户可用余额将为负数，之后按负余额规则处理；提交后立即记账，不可撤回。',
       summary: {
         id: '原调账单',
         user: '用户',

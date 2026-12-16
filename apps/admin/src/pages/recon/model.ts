@@ -274,6 +274,97 @@ export function checkDraft(draft: Draft): { filters: Filters } | { errors: Draft
   };
 }
 
+// 后台体验 X-1：列表条件、页码与打开的抽屉写在地址里（参数名同 listAdminReconDiffs），返回、后退、
+// 刷新后按地址还原。新进入（工作台卡片、手输地址）只读 status（ADDRESS_ENTRY_KEYS）。
+
+/** The address parameters of the list (list-memory keys). */
+export const ADDRESS_KEYS = [
+  'status',
+  'type',
+  'source',
+  'period_from',
+  'period_to',
+  'ref_id',
+  'page',
+  'detail',
+] as const;
+/** The parameters a new entry may set (a workbench card opens /recon?status=…). */
+export const ADDRESS_ENTRY_KEYS = ['status'] as const;
+
+/** What the page starts from when it comes back to an address it wrote. */
+export interface AddressStart {
+  readonly draft: Draft;
+  readonly filters: Filters;
+  readonly page: number;
+  readonly detail?: string;
+}
+
+/**
+ * The starting draft, applied filters, page and open difference of `values` (the list-memory
+ * address values): a non-contract type / source / status is left out, a period that does not pass
+ * checkDraft is left out, a page that is not a whole number ≥ 1 is page 1.
+ */
+export function addressStart(values: Readonly<Record<string, string>>): AddressStart {
+  const type = TYPES.find((item) => item === values['type']);
+  const source = SOURCES.find((item) => item === values['source']);
+  const status = STATUSES.find((item) => item === values['status']);
+  const base: Draft = {
+    type,
+    source,
+    status,
+    periodFrom: '',
+    periodTo: '',
+    refId: (values['ref_id'] ?? '').trim().slice(0, 64),
+  };
+  const withPeriods: Draft = {
+    ...base,
+    periodFrom: values['period_from'] ?? '',
+    periodTo: values['period_to'] ?? '',
+  };
+  const checked = checkDraft(withPeriods);
+  const draft = 'errors' in checked ? base : withPeriods;
+  const result = checkDraft(draft);
+  const filters = 'filters' in result ? result.filters : {};
+  const pageText = values['page'] ?? '';
+  const page = /^[1-9][0-9]{0,5}$/.test(pageText) ? Number(pageText) : 1;
+  const detail = (values['detail'] ?? '').trim();
+  return detail === '' ? { draft, filters, page } : { draft, filters, page, detail };
+}
+
+/** The address values of the applied `filters`, `page` and open difference (defaults left out). */
+export function addressValues(
+  filters: Filters,
+  page: number,
+  detail: string | undefined,
+): Record<string, string | undefined> {
+  return {
+    status: filters.status,
+    type: filters.type,
+    source: filters.source,
+    period_from: filters.periodFrom,
+    period_to: filters.periodTo,
+    ref_id: filters.refId,
+    page: page === 1 ? undefined : String(page),
+    detail,
+  };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 后台体验 D-5: whole days a difference still open / processing has been waiting since created_at
+ * (0 on its first day); undefined for a closed one or an unreadable time.
+ */
+export function waitingDays(
+  item: { readonly status: ReconDiffStatus; readonly created_at: string },
+  now: number,
+): number | undefined {
+  if (!closable(item.status)) return undefined;
+  const created = Date.parse(item.created_at);
+  if (Number.isNaN(created)) return undefined;
+  return Math.max(0, Math.floor((now - created) / DAY_MS));
+}
+
 /** Query parameters of listAdminReconDiffs for a page under `filters`. */
 export function listQuery(filters: Filters, page: number): Record<string, string | number> {
   return {
