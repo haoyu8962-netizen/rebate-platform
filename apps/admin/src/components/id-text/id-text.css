@@ -9,8 +9,8 @@
 }
 .admin-id-text__value {
   display: inline-block;
-  /* 8 characters plus the ellipsis, in a monospace face where 1ch is one character. */
-  max-width: 9ch;
+  /* 8 characters plus the ellipsis (wider than one character), in a monospace face (1ch each). */
+  max-width: 10ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
