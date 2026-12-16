@@ -106,3 +106,34 @@ export function rejectedStatus(data: unknown): ExportStatus | undefined {
   const status: unknown = data.status;
   return STATUSES.find((item) => item === status);
 }
+
+/** The address parameters of the list (后台体验 X-1): status tab, 来源页面, 发起时间 and page. */
+export const ADDRESS_KEYS = ['status', 'resource', 'from', 'to', 'page'] as const;
+
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** What an address gives: unknown values left out, a reversed day range dropped. */
+export function listStart(values: Readonly<Record<string, string>>): {
+  readonly status: ExportStatus | 'all';
+  readonly resource: ExportResource | 'all';
+  readonly from: string | undefined;
+  readonly to: string | undefined;
+  readonly page: number;
+} {
+  const day = (value: string | undefined) =>
+    value !== undefined && DAY.test(value) ? value : undefined;
+  let from = day(values['from']);
+  let to = day(values['to']);
+  if (from !== undefined && to !== undefined && from > to) {
+    from = undefined;
+    to = undefined;
+  }
+  const page = Number(values['page']);
+  return {
+    status: STATUSES.find((item) => item === values['status']) ?? 'all',
+    resource: RESOURCES.find((item) => item === values['resource']) ?? 'all',
+    from,
+    to,
+    page: Number.isInteger(page) && page > 1 ? page : 1,
+  };
+}

@@ -304,3 +304,58 @@ export function parseRefundAmount(text: string): bigint | 'empty' | 'invalid' {
     return 'invalid';
   }
 }
+
+// ---- list address (后台体验 X-1) ------------------------------------------------------------
+
+/** The tabs of the page; the first is the default (left out of the address). */
+export const PAY_TABS = ['orders', 'anomalies', 'recon'] as const;
+export type PayTab = (typeof PAY_TABS)[number];
+
+/** The tab an address names, else the first. */
+export const tabFrom = (value: string | undefined): PayTab =>
+  PAY_TABS.find((tab) => tab === value) ?? 'orders';
+
+/** A page number from the address: a whole number above 1, else 1. */
+export function pageFrom(value: string | undefined): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 1 ? page : 1;
+}
+
+/** The page as written to the address: page 1 is the default and left out. */
+export const pageParam = (page: number): string | undefined =>
+  page === 1 ? undefined : String(page);
+
+/** The address parameters of the 「支付单」 tab. */
+export const ORDER_KEYS = [
+  'status',
+  'pay_channel',
+  'needs_manual',
+  'out_trade_no',
+  'user_id',
+  'page',
+] as const;
+
+/** The pay order conditions and page an address gives; a user that is not an id drops them all. */
+export function orderStart(values: Readonly<Record<string, string>>): {
+  readonly draft: OrderDraft;
+  readonly filters: OrderFilters;
+  readonly page: number;
+} {
+  const manual = values['needs_manual'];
+  const draft: OrderDraft = {
+    status: ORDER_STATUSES.find((item) => item === values['status']),
+    payChannel: CHANNELS.find((item) => item === values['pay_channel']),
+    needsManual: manual === 'true' ? true : manual === 'false' ? false : undefined,
+    outTradeNo: values['out_trade_no'] ?? '',
+    userId: values['user_id'] ?? '',
+  };
+  const checked = checkOrderDraft(draft);
+  if ('userError' in checked) return { draft: EMPTY_ORDER_DRAFT, filters: {}, page: 1 };
+  return { draft, filters: checked.filters, page: pageFrom(values['page']) };
+}
+
+/** The address parameters of the 「异常收款」 tab. */
+export const ANOMALY_KEYS = ['anomaly_channel', 'anomaly_page'] as const;
+
+/** The address parameters of the 「收款对账」 tab. */
+export const DIFF_KEYS = ['diff_type', 'diff_status', 'diff_page'] as const;

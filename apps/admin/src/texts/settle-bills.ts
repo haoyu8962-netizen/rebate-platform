@@ -15,8 +15,9 @@ export const settleBillsTexts = {
   retryLoad: '重试',
   forbiddenTitle: '无权限查看月结账单',
   forbiddenDescription: '当前账号缺少结算权限点（settle.bill 或 fund.view），请联系超管勾选。',
-  readOnlyNotice:
-    '确认结算、定时执行、驳回、继续执行、发起补充批次等操作尚未接入，接口定稿后开放；本页先提供只读查看。',
+  listWriteNotice: '待确认的账单点【查看】进去，确认执行或驳回其中的批次。',
+  // 列表提示的后半句（不分权限）：本页确实还没有的两项。
+  listNotYet: '上传结算明细与导出尚未接入。',
   totalsNotice:
     '账单合计只反映账单日任务、只作展示；金额核对以批次明细为准。差错单在「对账与差错」页查看。',
   filter: {
@@ -44,6 +45,17 @@ export const settleBillsTexts = {
     actions: '操作',
   },
   viewEntry: '查看',
+  // 平台中文名（与订单、资金台账等页同名）；后台字典有 admin_dict.platform.* 时以字典为准，都没有时显示编码。
+  platforms: {
+    taobao: '淘宝',
+    jd: '京东',
+    pdd: '拼多多',
+    meituan: '美团',
+    vip: '唯品会',
+    douyin: '抖音',
+    eleme: '饿了么',
+    kuaishou: '快手',
+  } as Readonly<Record<string, string>>,
   detail: {
     crumb: '账单详情',
     title: (month: string): string => `月结账单 ${month}`,
@@ -124,13 +136,15 @@ export const settleBillsTexts = {
     cancel: '取消',
     stepUpAgain: '动态码已失效，请重新验证后继续提交',
     batchLine: (id: string, platform: string): string => `批次 ${id} · ${platform}`,
+    batchOrders: (count: number): string => `${count} 单`,
     confirm: {
       titleNow: (month: string): string => `确认立即执行 · ${month}`,
       titleSchedule: (month: string): string => `定时执行 · ${month}`,
       scope: (count: number): string =>
         `将一次确认本账单全部待确认批次，共 ${count} 个；不能只选其中几个。`,
       outsideRound: '（往轮留下的待确认批次）',
-      nowNote: '确认后批次立即进入执行；执行由系统按批次逐单入账，本操作本身不动资金。',
+      nowNote:
+        '确认后批次立即进入执行，由系统按批次逐单入账。立即执行确认后不能撤销（撤销只适用于还没开始的定时执行）；想留出核对时间，请改选【定时执行】。',
       time: '执行时间（北京时间）',
       timeExtra: '须晚于现在，并避开每日 00:00 起的资产快照时段。',
       timeRequired: '请选择执行时间',

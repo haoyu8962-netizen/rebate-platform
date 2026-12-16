@@ -103,6 +103,62 @@ export function filtersOf(draft: FilterDraft): DraftResult {
   return { ok: true, filters };
 }
 
+/** The address parameters of the list (后台体验 X-1): the applied draft as typed, and the page. */
+export const ADDRESS_KEYS = [
+  'actor',
+  'target_type',
+  'target_id',
+  'permission',
+  'from',
+  'to',
+  'page',
+] as const;
+
+/** The address values of an applied draft and page (blank fields and page 1 left out). */
+export function addressOf(draft: FilterDraft, page: number): Record<string, string | undefined> {
+  const value = (text: string | undefined) => {
+    const trimmed = (text ?? '').trim();
+    return trimmed === '' ? undefined : trimmed;
+  };
+  return {
+    actor: value(draft.actor),
+    target_type: value(draft.targetType),
+    target_id: value(draft.targetId),
+    permission: value(draft.permission),
+    from: value(draft.from),
+    to: value(draft.to),
+    page: page > 1 ? String(page) : undefined,
+  };
+}
+
+/**
+ * The draft, the conditions and the page an address gives; a draft that does not pass filtersOf
+ * (or names an unknown permission point) is dropped as a whole.
+ */
+export function listStart(
+  values: Readonly<Record<string, string>>,
+  permissions: readonly string[],
+): { readonly draft: FilterDraft; readonly filters: AuditFilters; readonly page: number } {
+  const permission = values['permission'];
+  const draft: FilterDraft = {
+    actor: values['actor'] ?? '',
+    targetType: values['target_type'] ?? '',
+    targetId: values['target_id'] ?? '',
+    permission,
+    from: values['from'] ?? '',
+    to: values['to'] ?? '',
+  };
+  const result = filtersOf(draft);
+  if (!result.ok || (permission !== undefined && !permissions.includes(permission)))
+    return { draft: EMPTY_DRAFT, filters: {}, page: 1 };
+  const page = Number(values['page']);
+  return {
+    draft,
+    filters: result.filters,
+    page: Number.isInteger(page) && page > 1 ? page : 1,
+  };
+}
+
 /** A missing side of a difference row (new or removed field, or no value recorded at all). */
 export const ABSENT: unique symbol = Symbol('absent');
 export type Side = unknown;
