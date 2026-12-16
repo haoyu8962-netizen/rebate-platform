@@ -650,7 +650,8 @@ it('[AC-B2-03l-UNIT#7] 校验在 FOR SHARE 后读版本，写一条审计（targ
   const { deps: d, append } = deps();
   const result = await db.transaction().execute((tx) => validateDraft(tx, context, d));
   expect(result.ok).toBe(false);
-  expect(log[0]).toMatch(/for share$/);
+  expect(log[0]).toBe('SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))');
+  expect(log[1]).toMatch(/for share$/);
   expect(append).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       action: 'commission.rule.validate',
