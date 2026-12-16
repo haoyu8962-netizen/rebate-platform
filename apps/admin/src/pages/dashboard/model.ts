@@ -130,9 +130,36 @@ function statusOf(value: unknown): DashboardStatus | undefined {
 }
 
 /**
- * The page's view of one answer. Unknown to-do keys (a newer server) are left out quietly; a
- * malformed answer throws, and the page shows its load failure instead of half a page. A null
- * yesterday (no aggregate row yet) is a valid answer, not a malformed one.
+ * What to do first (owner, 2026-12-16): the server answers in enum order, the page reorders.
+ * Keys not listed here follow the listed ones in the server's order.
+ */
+export const TODO_PRIORITY: readonly DashboardTodoKey[] = [
+  'withdraw_review_pending',
+  'recon_diff_open',
+  'settle_bill_pending',
+  'claim_review_pending',
+  'union_auth_expiring',
+  'appeal_pending',
+  'agent_report_overdue',
+];
+
+const rankOf = (key: DashboardTodoKey): number => {
+  const rank = TODO_PRIORITY.indexOf(key);
+  return rank === -1 ? TODO_PRIORITY.length : rank;
+};
+
+/** Cards with work first (by TODO_PRIORITY), cards at 0 last (same order); a stable sort. */
+export function sortTodo(cards: readonly TodoCard[]): TodoCard[] {
+  return [...cards].sort(
+    (a, b) => Number(a.count === 0) - Number(b.count === 0) || rankOf(a.key) - rankOf(b.key),
+  );
+}
+
+/**
+ * The page's view of one answer, to-do cards in working order (sortTodo). Unknown to-do keys (a
+ * newer server) are left out quietly; a malformed answer throws, and the page shows its load
+ * failure instead of half a page. A null yesterday (no aggregate row yet) is a valid answer, not
+ * a malformed one.
  */
 export function toView(data: unknown): DashboardView {
   if (!isRecord(data) || !Array.isArray(data['todo'])) throw new TypeError('dashboard shape');
@@ -147,7 +174,11 @@ export function toView(data: unknown): DashboardView {
       detail: detailOf(item['key'], item),
     });
   }
-  return { todo, yesterday: yesterdayOf(data['yesterday']), status: statusOf(data['status']) };
+  return {
+    todo: sortTodo(todo),
+    yesterday: yesterdayOf(data['yesterday']),
+    status: statusOf(data['status']),
+  };
 }
 
 function yesterdayOf(y: unknown): YesterdayView | null {

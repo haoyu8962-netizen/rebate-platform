@@ -8,8 +8,6 @@ export type DashboardTodoText = {
   readonly title: string;
   /** Name of the page the card opens (「进入…」 and the link name). */
   readonly destination: string;
-  /** Permission point printed on the card (the server trims cards by it). */
-  readonly permission: string;
 };
 
 export const dashboardTexts = {
@@ -19,13 +17,13 @@ export const dashboardTexts = {
   retry: '重试',
   readOnly: '本页只读',
   headerNote: (asOf: string): string =>
-    `待办为当前值 · 昨日概览按日聚合，更新于 ${asOf} · 本页只读`,
+    `待办是打开或刷新时的数 · 昨日概览每天汇总一次，更新于 ${asOf} · 本页只读`,
   loading: '正在读取工作台数据…',
   failedTitle: '工作台数据加载失败',
   failedDescription: '网络错误或服务异常，卡片不显示旧数据；左侧菜单仍可用，可直接进入各功能页。',
   todo: {
     heading: '待办',
-    hint: '整卡可点，直达对应列表并带上筛选条件；只显示本账号有对应权限点的项',
+    hint: '按先做什么排好，有件的在前、0 件的在后；点卡直达对应列表并带上筛选条件',
     empty: '本账号暂无可显示的待办项',
     nothing: '暂无待办',
     oldest: (time: string): string => `最早 ${time}`,
@@ -37,42 +35,34 @@ export const dashboardTexts = {
       withdraw_review_pending: {
         title: '待审提现',
         destination: '提现审核',
-        permission: 'withdraw.review',
       },
       claim_review_pending: {
         title: '待审找回',
         destination: '找回审核',
-        permission: 'order.claim',
       },
       settle_bill_pending: {
         title: '待确认月结账单',
         destination: '月结账单',
-        permission: 'settle.bill',
       },
       recon_diff_open: {
         title: '未关闭差错单',
         destination: '对账与差错',
-        permission: 'fund.recon',
       },
       appeal_pending: {
         title: '待处理申诉',
         destination: '风控 · 申诉',
-        permission: 'risk.appeal',
       },
       agent_report_overdue: {
         title: 'AI 举报超 48 小时',
         destination: 'AI 助手记录',
-        permission: 'agent.report',
       },
       beneficiary_held_overdue: {
         title: '受益人份额 held 满 30 天',
         destination: '风控 · held 告警',
-        permission: 'risk.freeze',
       },
       union_auth_expiring: {
         title: '站长授权到期或失效',
         destination: '联盟账号',
-        permission: 'union.account_auth',
       },
     } satisfies Record<string, DashboardTodoText>,
     /** Known breakdown sub-keys per card; any other sub-key is ignored. */
@@ -85,24 +75,23 @@ export const dashboardTexts = {
   },
   yesterday: {
     heading: (date: string): string => `昨日概览（${date} 整日）`,
-    hint: '与报表同口径、不实时；今日实时数看 Grafana 看板',
+    hint: '每天汇总一次，不是今天的实时数',
     /** No aggregate row at all yet (CT-24zzk, D10-1468). */
     empty: '暂无数据',
     /** The latest row is older than yesterday; same date writing as the heading (D10-1468). */
     asOfDay: (date: string): string => `数据截至 ${date}`,
     links: (day: string): string => `转链数（昨日 ${day}）`,
-    linksHint: 'link_logs 创建时间落在昨日',
+    linksHint: '按生成购买链接的时间算，昨天一整天',
     orders: '成交订单数（昨日）',
-    ordersHint: '按 paid_at 计子订单，不扣之后作废',
+    ordersHint: '按付款时间算，拆单的每单都计；之后作废的不扣',
     rebate: '预估返利合计（昨日订单）',
-    rebateHint: '聚合时刻仍为预估的用户份额',
+    rebateHint: '汇总时仍是预估状态的用户返利之和',
     newUsers: '新增用户（昨日）',
     newUsersHint: '按注册时间',
   },
   status: {
     heading: '系统状态',
-    hint: '资金类状态卡需 fund.view',
-    permission: 'fund.view',
+    hint: '只有能看资金的账号才会看到这一栏',
     linkName: (title: string, state: string, destination: string): string =>
       `${title} ${state}，进入${destination}`,
     queue: {
@@ -133,15 +122,15 @@ export const dashboardTexts = {
       destination: '紧急开关',
       enabled: '已开放',
       disabled: '已关闭',
-      hint: 'settle.auto.enabled · 关闭时账单只能人工确认',
+      hint: '由紧急开关控制；关闭时月结账单只能人工确认',
     },
   },
   notice: {
-    title: '权限与裁剪',
+    title: '怎么用这一页',
     lines: [
-      '打开本页需 dashboard.view；无该权限点的账号登录后落到第一个有权限的菜单，没有任何权限点的仍落「暂无权限」页。',
-      '待办卡按卡对应的操作权限点裁剪（如待审提现需 withdraw.review），服务端只返回有权限的卡；无权限的卡不渲染，不是置灰。',
-      '本页不做任何写操作；点卡进入对应列表后再操作。',
+      '本页只看不改：点卡进入对应列表再处理。',
+      '待办按先做什么排好：有件的卡排在前面、左边有色条；0 件的排在最后，数字变灰。',
+      '看不到某张卡，说明本账号没有这项权限；需要时请超管在「后台账号与权限」里勾选。',
     ],
   },
 } as const;
