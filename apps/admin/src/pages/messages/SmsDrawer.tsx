@@ -115,14 +115,19 @@ export function SmsDrawer({
   };
 
   const canEnable = !readOnly && enableReady(row);
+  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
+  const dirty =
+    sign !== (initial?.sign_name ?? '') ||
+    template !== (initial?.template_code ?? '') ||
+    preview !== (initial?.preview_text ?? '');
 
   return (
     <Drawer
       open
       width={640}
       destroyOnHidden
-      maskClosable={!busy}
-      keyboard={!busy}
+      maskClosable={!busy && !dirty}
+      keyboard={!busy && !dirty}
       onClose={close}
       // 标题自己渲染并用 React useId 关联：antd 在测试环境给 Drawer 与 Modal 的标题同一个 id，
       // 动态码对话框叠在抽屉上时它的可访问名会被抽屉标题顶替。

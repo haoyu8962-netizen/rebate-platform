@@ -10,6 +10,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Card, Flex, Result, Tabs, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { agentTracesTexts as t } from '../../texts/agent-traces.ts';
 import { codeOf, sessionUrl, type SessionDetail } from './model.ts';
@@ -18,6 +19,8 @@ import { SessionsTab } from './SessionsTab.tsx';
 import { TraceDrawer, type TraceState } from './TraceDrawer.tsx';
 
 export type AgentTracesTab = 'sessions' | 'reports';
+
+const TAB_ADDRESS = { keys: ['tab'] } as const;
 
 export interface AgentTracesPageProps {
   readonly access: AccessControl;
@@ -54,10 +57,20 @@ export function AgentTracesPage({
   const canRead = access.can('agent.trace');
   const canHandle = access.can('agent.report');
   const getProvider = useDataProvider();
-  const [tab, setTab] = useState<AgentTracesTab>(initialTab);
+  // 后台体验 X-1：所在页签记在网址里（与本入口默认页签不同时写 tab=），后退、刷新回来仍是同一页签。
+  // 留痕抽屉不记：每读一次留痕服务端都记一条查看审计，只在运营点【查看留痕】时读。
+  const address = useListAddress(TAB_ADDRESS);
+  const [tab, setTab] = useState<AgentTracesTab>(() => {
+    const saved = address.initial['tab'];
+    return saved === 'reports' || saved === 'sessions' ? saved : initialTab;
+  });
   const [trace, setTrace] = useState<TraceTarget>();
   const traceSeq = useRef(0);
   const alive = useRef(true);
+
+  useEffect(() => {
+    address.write({ tab: tab === initialTab ? undefined : tab });
+  }, [address, tab, initialTab]);
 
   useEffect(() => {
     alive.current = true;

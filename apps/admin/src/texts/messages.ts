@@ -94,8 +94,8 @@ export const messagesTexts = {
   goSms: '去「短信」登记 / 处理',
   defaultOn: '默认开',
   defaultOff: '默认关',
-  switchName: (channel: 'push' | 'sms', code: string): string =>
-    `${channel === 'push' ? '推送' : '短信'} ${code}`,
+  switchName: (channel: 'push' | 'sms', code: string, name?: string): string =>
+    `${channel === 'push' ? '推送' : '短信'} ${code}${name === undefined ? '' : `（${name}）`}`,
   switchOperation: (channel: 'push' | 'sms', code: string, on: boolean): string =>
     `${on ? '打开' : '关闭'} ${code} 的${channel === 'push' ? '推送' : '短信'}`,
   switchFailed: (code: string): string => `${code} 的开关没有成功，已恢复原值，请稍后重试。`,

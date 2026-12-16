@@ -22,18 +22,23 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { agentTracesTexts } from '../../texts/agent-traces.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import {
   EMPTY_SESSION_DRAFT,
   PAGE_SIZE,
   SESSIONS_URL,
+  SESSION_ADDRESS_KEYS,
   beijingTime,
   checkSessionDraft,
   codeOf,
   listQuery,
   rejectedFields,
+  sessionAddressOf,
+  sessionStartOf,
   type Flag,
   type SessionDraft,
   type SessionFilters,
@@ -43,6 +48,7 @@ import {
 } from './model.ts';
 
 const t = agentTracesTexts.sessions;
+const SESSION_ADDRESS = { keys: SESSION_ADDRESS_KEYS } as const;
 const f = agentTracesTexts.filter;
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'invalid' | 'forbidden';
@@ -57,7 +63,6 @@ export interface SessionsTabProps {
   readonly onOpenTrace: (sessionId: string) => void;
 }
 
-const code = { wordBreak: 'break-all' } as const;
 const numberStyle = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
 function windowMessage(kind: 'format' | 'range' | undefined): string | undefined {
@@ -77,11 +82,14 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     from: useId(),
     to: useId(),
   };
-  const [draft, setDraft] = useState<SessionDraft>(EMPTY_SESSION_DRAFT);
+  // 后台体验 X-1：已提交的条件与页码记在网址里，后退、刷新回来时首个列表请求就带上。
+  const address = useListAddress(SESSION_ADDRESS);
+  const [start] = useState(() => sessionStartOf(address.initial));
+  const [draft, setDraft] = useState<SessionDraft>(start.draft);
   const [windowErrors, setWindowErrors] = useState<WindowErrors>({});
   const [serverInvalid, setServerInvalid] = useState(false);
-  const [filters, setFilters] = useState<SessionFilters>({});
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<SessionFilters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
@@ -123,6 +131,11 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     };
   }, [getProvider, filters, page, attempt]);
 
+  useEffect(() => {
+    address.write(sessionAddressOf(filters, page));
+  }, [address, filters, page]);
+  useRestoreScroll(status === 'ready');
+
   const reload = () => {
     setStatus('loading');
     setAttempt((value) => value + 1);
@@ -160,7 +173,8 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     {
       key: 'session',
       title: t.columns.session,
-      render: (_, row) => <span style={code}>{row.session_id}</span>,
+      // 后台体验 X-2：长编号只显示前 8 位，悬停看全文、旁边可复制。
+      render: (_, row) => <IdText value={row.session_id} />,
     },
     {
       key: 'user',
@@ -169,7 +183,7 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
         row.user_id === null ? (
           <Typography.Text type="secondary">{agentTracesTexts.guest}</Typography.Text>
         ) : (
-          <span style={code}>{row.user_id}</span>
+          <IdText value={row.user_id} />
         ),
     },
     {
@@ -209,6 +223,7 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     {
       key: 'actions',
       title: t.columns.actions,
+      fixed: 'right',
       render: (_, row) => (
         <Button
           type="link"

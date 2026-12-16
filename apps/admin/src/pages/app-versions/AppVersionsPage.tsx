@@ -123,12 +123,16 @@ function AppVersionList({
     {
       key: 'platform',
       title: t.columns.platform,
-      render: (_, row) => codeLabel('client_platform', row.platform),
+      render: (_, row) => (
+        <span title={row.platform}>{codeLabel('client_platform', row.platform)}</span>
+      ),
     },
     {
       key: 'channel',
       title: t.columns.channel,
-      render: (_, row) => codeLabel('install_channel', row.channel),
+      render: (_, row) => (
+        <span title={row.channel}>{codeLabel('install_channel', row.channel)}</span>
+      ),
     },
     { key: 'latest', title: t.columns.latest, render: (_, row) => row.latest_version },
     {

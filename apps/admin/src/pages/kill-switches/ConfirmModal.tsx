@@ -8,17 +8,17 @@ import { rawCodePointLength } from '../../text-length.ts';
 import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 import {
   displayName,
-  enumLabel,
+  currentLabel,
   impactOf,
   isStopping,
   rawLabel,
-  stateLabel,
   targetLabel,
   verbOf,
   currentOf,
   type SwitchRow,
   type SwitchValue,
 } from './model.ts';
+import { EnumText } from './EnumText.tsx';
 
 export const REASON_MAX = 200;
 
@@ -48,7 +48,7 @@ export function ConfirmModal({
   const name = displayName(row.key);
   const verb = verbOf(row, next);
   const current = currentOf(row);
-  const from = stateLabel(row, current);
+  const from = currentLabel(row);
   const to = targetLabel(row, next);
   const impact = impactOf(row.key);
   const turningOff = isStopping(row, next);
@@ -124,14 +124,19 @@ export function ConfirmModal({
               <Flex vertical gap={8}>
                 {(row.options ?? []).map((option) => (
                   <Radio key={option} value={option} disabled={option === current}>
-                    {enumLabel(option)}
+                    <EnumText option={option} />
                   </Radio>
                 ))}
               </Flex>
             </Radio.Group>
           </Flex>
         ) : null}
-        <Flex vertical gap={6}>
+        {/* 后台体验 N-3：字数计数画在文本框下方框外，底部留出一行高，不被下方提示条压住。 */}
+        <Flex
+          vertical
+          gap={6}
+          style={{ paddingBottom: Math.ceil(token.fontSize * token.lineHeight) }}
+        >
           <Typography.Text id={reasonId} style={{ fontSize: 12 }}>
             {t.reasonLabel}
           </Typography.Text>

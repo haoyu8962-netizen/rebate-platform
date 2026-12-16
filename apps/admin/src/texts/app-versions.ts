@@ -97,4 +97,11 @@ export const appVersionsTexts = {
     ok: '确认并保存',
     cancel: '取消',
   },
+  // 后台体验 F-3：编辑页有没保存的修改时点【返回列表】，先确认一次。
+  leave: {
+    title: '返回列表？',
+    content: '这一行有未保存的修改，返回列表后这些修改会丢失。',
+    ok: '放弃修改并返回',
+    cancel: '继续编辑',
+  },
 } as const;

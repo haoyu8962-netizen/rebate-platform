@@ -120,6 +120,15 @@ export function newListingId(): number {
   return nextListingId;
 }
 
+/** 两份草稿内容相同（商店行的内部 id 不算）：后台体验 F-3 用它判断编辑页有没有未保存的修改。 */
+export function sameDraft(a: Draft, b: Draft): boolean {
+  const plain = (draft: Draft) => ({
+    ...draft,
+    listings: draft.listings.map(({ store, listed }) => ({ store, listed })),
+  });
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
 export function draftOf(row: AppVersionRow | undefined): Draft {
   return {
     latest: row?.latest_version ?? '',
@@ -231,10 +240,10 @@ const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.t
 
 export type DictKind = 'client_platform' | 'install_channel' | 'app_store';
 
-/** 字典有键时「中文 编码」，缺键只显示编码。 */
+/** 字典有键时只显示中文（编码由页面放进悬停提示，后台体验 X-3），缺键只显示编码。 */
 export function codeLabel(kind: DictKind, code: string): string {
   const key = `admin_dict.${kind}.${code}`;
-  return Object.hasOwn(dictionary, key) ? `${dictionary[key]} ${code}` : code;
+  return Object.hasOwn(dictionary, key) ? dictionary[key]! : code;
 }
 
 export function targetLabel(platform: string, channel: string): string {
