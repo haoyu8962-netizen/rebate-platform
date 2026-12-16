@@ -180,7 +180,7 @@ it('[AC-ADMUX-E-4-UNIT#1] 顶部说明按权限：只读账号一句话、不提
   expect(note.textContent).not.toContain(t.notice.approve);
 });
 
-it('[AC-ADMUX-C-4-UNIT#1] 批量通过确认框：表外一行「将通过 N 张，合计实付」只算不受阻的单，受阻的写明跳过张数；列不变', () => {
+it('[AC-ADMUX-C-4-UNIT#1] 批量通过确认框：表格合计行「将通过 N 张，合计实付」只算不受阻的单，受阻的写明跳过张数；列不变', () => {
   const rows = [
     row('1', { net_fen: 49000 }),
     row('2', { net_fen: 100, blocked_reason: 'NEGATIVE_BALANCE' }),

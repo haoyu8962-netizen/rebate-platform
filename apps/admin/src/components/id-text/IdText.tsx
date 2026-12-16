@@ -8,7 +8,7 @@
 // stays the id. The button's name stays exactly 「复制」 (rule tests find it by that name, e.g.
 // admin-orders-standard/cells.test.ts); its description (aria-describedby) is the id it copies.
 import { CheckOutlined, CloseOutlined, CopyOutlined } from '@ant-design/icons';
-import { Button, message } from 'antd';
+import { Button, message, theme } from 'antd';
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, type To } from 'react-router';
@@ -37,6 +37,8 @@ const FEEDBACK_MS = 2000;
 type CopyState = 'idle' | 'copied' | 'failed';
 
 export function IdText({ value, to, state, onClick, copyable = true }: IdTextProps): ReactElement {
+  const { token: design } = theme.useToken();
+  const mono = { fontFamily: design.fontFamilyCode } as const;
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const [notice, noticeHolder] = message.useMessage({ maxCount: 1 });
   const valueId = useId();
@@ -80,7 +82,14 @@ export function IdText({ value, to, state, onClick, copyable = true }: IdTextPro
   let shown: ReactElement;
   if (to !== undefined) {
     shown = (
-      <Link id={valueId} className="admin-id-text__value" to={to} state={state} title={value}>
+      <Link
+        id={valueId}
+        className="admin-id-text__value"
+        style={mono}
+        to={to}
+        state={state}
+        title={value}
+      >
         {value}
       </Link>
     );
@@ -95,14 +104,14 @@ export function IdText({ value, to, state, onClick, copyable = true }: IdTextPro
           onClick();
         }}
       >
-        <span id={valueId} className="admin-id-text__value" title={value}>
+        <span id={valueId} className="admin-id-text__value" style={mono} title={value}>
           {value}
         </span>
       </Button>
     );
   } else {
     shown = (
-      <span id={valueId} className="admin-id-text__value" title={value}>
+      <span id={valueId} className="admin-id-text__value" style={mono} title={value}>
         {value}
       </span>
     );

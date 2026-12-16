@@ -360,17 +360,23 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
               columns={columns}
               dataSource={snapshot as WithdrawalRow[]}
               pagination={false}
+              // C-4: the total row: what will be approved and what it pays; blocked rows are not counted.
+              summary={() =>
+                done ? null : (
+                  <Table.Summary.Row>
+                    <Table.Summary.Cell index={0} colSpan={columns.length}>
+                      <Typography.Text strong>
+                        {t.willSummary(
+                          willApprove.length,
+                          netTotal(willApprove),
+                          snapshot.length - willApprove.length,
+                        )}
+                      </Typography.Text>
+                    </Table.Summary.Cell>
+                  </Table.Summary.Row>
+                )
+              }
             />
-            {done ? null : (
-              // C-4: the rows that will be approved and what they pay; blocked rows are not counted.
-              <Typography.Text strong>
-                {t.willSummary(
-                  willApprove.length,
-                  netTotal(willApprove),
-                  snapshot.length - willApprove.length,
-                )}
-              </Typography.Text>
-            )}
             <Typography.Text type="secondary">{done ? summary : t.consequence}</Typography.Text>
           </Flex>
         </Modal>

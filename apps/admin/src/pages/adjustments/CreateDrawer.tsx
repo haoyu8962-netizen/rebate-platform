@@ -4,7 +4,7 @@
 // 平台）。本地校验不过不发任何请求；通过后短信验证、只发一次 POST（流程见 useAdjustmentWrite）。
 // 写入被拒时抽屉保留、已填不丢；成功后由页面关抽屉、提示新单号与调账前后可用余额并刷新列表。
 // 结果未知（没拿到带统一外壳的回答）时所有输入锁定、不能关闭，只有【重试】（原键原请求体）与【去列表核对】。
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, LoadingOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
@@ -161,7 +161,7 @@ export function CreateDrawer({
       content: w.discard.content,
       okText: w.discard.discard,
       cancelText: w.discard.keep,
-      okButtonProps: { danger: true },
+      okButtonProps: { danger: true, autoInsertSpace: false },
       autoFocusButton: 'cancel',
       onOk: close,
       afterClose: () => {
@@ -191,6 +191,10 @@ export function CreateDrawer({
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const item = { marginBottom: token.margin } as const;
 
+  // Spins while a write is under way; hidden from readers, so the button keeps its name (antd's own
+  // `loading` would add to it).
+  const busyIcon = write.busy ? <LoadingOutlined aria-hidden="true" spin /> : undefined;
+
   const buttons = locked ? (
     <Flex justify="flex-end" gap={8}>
       <Button autoInsertSpace={false} disabled={write.busy} onClick={check}>
@@ -200,7 +204,7 @@ export function CreateDrawer({
         type="primary"
         autoInsertSpace={false}
         disabled={write.busy}
-        loading={write.busy}
+        icon={busyIcon}
         onClick={retry}
       >
         {w.retry}
@@ -215,7 +219,7 @@ export function CreateDrawer({
         type="primary"
         autoInsertSpace={false}
         disabled={write.busy}
-        loading={write.busy}
+        icon={busyIcon}
         aria-disabled={write.phoneMissing ? true : undefined}
         aria-describedby={write.phoneMissing ? ids.phone : undefined}
         {...plannedButtonProps(planned)}
