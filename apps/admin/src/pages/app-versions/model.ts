@@ -129,6 +129,14 @@ export function sameDraft(a: Draft, b: Draft): boolean {
   return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
 }
 
+/**
+ * 编辑页有没有未保存的修改：和读到的行比；还没有记录（新建）时和空白草稿比，填了任何内容都算
+ * （后台体验 S2-4）。
+ */
+export function draftChanged(draft: Draft, original: AppVersionRow | undefined): boolean {
+  return !sameDraft(draft, draftOf(original));
+}
+
 export function draftOf(row: AppVersionRow | undefined): Draft {
   return {
     latest: row?.latest_version ?? '',

@@ -13,6 +13,7 @@
 // No personal data: a value that looks like a mainland mobile number or an e-mail address is never
 // read from or written to the address, and the scroll record holds a number only.
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
@@ -58,6 +59,24 @@ interface Entry {
   scroll?: number;
 }
 
+const BASE_GENERATION = 'base';
+let resetCount = 0;
+
+/**
+ * Router state of 「back to the start」 (the sidebar's current menu): the page is mounted afresh at
+ * its bare address, conditions and scroll at their defaults. Each call is a new token.
+ */
+export function listResetState(): { readonly listReset: string } {
+  resetCount += 1;
+  return { listReset: `r${resetCount.toString(36)}-${Date.now().toString(36)}` };
+}
+
+function resetTokenOf(state: unknown): string | undefined {
+  if (!isRecord(state)) return undefined;
+  const token = state['listReset'];
+  return typeof token === 'string' && token !== '' ? token : undefined;
+}
+
 /** One shell's records (cleared when the shell unmounts, so tests never share them). */
 class Store {
   readonly router: RouterKind;
@@ -65,18 +84,68 @@ class Store {
   readonly entries = new Map<string, Entry>();
   /** The router's current location key (updated after each navigation commits). */
   currentKey: string | undefined = undefined;
+  /** The page instance of each entry (see generationOf). */
+  readonly generations = new Map<string, string>();
+  /** The page instance of the entry rendered last. */
+  lastGeneration = BASE_GENERATION;
 
   constructor(router: RouterKind, contentRef: RefObject<HTMLElement | null>) {
     this.router = router;
     this.contentRef = contentRef;
   }
 
-  /** Notes a committed navigation; a new entry (PUSH) starts at the top, a replaced one keeps its record. */
-  navigated(key: string, type: NavigationType): void {
+  /**
+   * The page instance an entry belongs to. An entry opened by 「back to the start」 (the sidebar's
+   * current menu, LIST_RESET) starts a new instance; an entry opened from it (PUSH / REPLACE) belongs
+   * to the same instance; going back or forward (POP) returns to the instance of that entry (also
+   * after a reload, from history.state). The shell keys the page by it: the page is mounted afresh
+   * exactly when the instance changes. Idempotent per entry (it may run twice while rendering).
+   */
+  generationOf(key: string, type: NavigationType, state: unknown): string {
+    let generation = this.generations.get(key);
+    if (generation === undefined) {
+      generation =
+        resetTokenOf(state) ??
+        (type === NavigationType.Pop
+          ? (this.savedGeneration(key) ?? BASE_GENERATION)
+          : this.lastGeneration);
+      this.generations.set(key, generation);
+    }
+    this.lastGeneration = generation;
+    return generation;
+  }
+
+  private savedGeneration(key: string): string | undefined {
+    if (this.router !== 'browser') return undefined;
+    const state: unknown = window.history.state;
+    if (historyKeyOf(state) !== key || !isRecord(state)) return undefined;
+    const saved = state['adminGeneration'];
+    return typeof saved === 'string' ? saved : undefined;
+  }
+
+  /**
+   * Notes a committed navigation; a new entry (PUSH) starts at the top, a replaced one keeps its
+   * record, an entry back to the start (LIST_RESET) starts at the top with no record.
+   */
+  navigated(key: string, type: NavigationType, state: unknown): void {
     const previous = this.currentKey;
     this.currentKey = key;
     if (previous === undefined || previous === key) return;
-    if (type === NavigationType.Replace) {
+    const generation = this.generations.get(key);
+    if (this.router === 'browser' && generation !== undefined && generation !== BASE_GENERATION) {
+      // Kept for a reload: the entries of a later page instance stay in it.
+      const current: unknown = window.history.state;
+      if (
+        historyKeyOf(current) === key &&
+        isRecord(current) &&
+        current['adminGeneration'] !== generation
+      )
+        window.history.replaceState({ ...current, adminGeneration: generation }, '');
+    }
+    if (resetTokenOf(state) !== undefined) {
+      this.entries.delete(key);
+      this.scrollContent(0);
+    } else if (type === NavigationType.Replace) {
       const entry = this.entries.get(previous);
       if (entry !== undefined) {
         this.entries.delete(previous);
@@ -103,12 +172,24 @@ interface AddressMark {
 const ListMemoryContext = createContext<Store | undefined>(undefined);
 
 const SCROLL_SAVE_MS = 150;
-const MOBILE = /^(?:\+?86)?1\d{10}$/;
+const MOBILE = /^1\d{10}$/;
+/** Spaces (also full-width), dashes and dots people put between the digits of a phone number. */
+const SEPARATORS = /[\s\u3000\-\u2010-\u2015\uFF0D.()（）]/g;
 
-/** A value that must never be in the address: empty, a mobile number or an e-mail address. */
+/** True for a mainland mobile number however it is written: 138 1234 5678, +86-138…, 0086… */
+export function looksLikeMobile(value: string): boolean {
+  const compact = value.replace(SEPARATORS, '').replace(/^(?:\+|00)?86(?=1\d{10}$)/, '');
+  return MOBILE.test(compact);
+}
+
+/**
+ * A value that must never be in the address: empty, a mobile number or an e-mail address. Such a
+ * value is only left out of the address: the page still filters by it while it is open, and an
+ * entry read back later (back, reload) has neither the value nor the filter.
+ */
 function cleanValue(value: string | null | undefined): string | undefined {
   if (value === null || value === undefined || value === '') return undefined;
-  if (MOBILE.test(value.trim()) || value.includes('@')) return undefined;
+  if (looksLikeMobile(value) || value.includes('@')) return undefined;
   return value;
 }
 
@@ -174,9 +255,10 @@ export function ListMemoryProvider({
 
   // A new entry (PUSH) starts at the top; a replaced one keeps its place and its record; going back
   // or forward (POP) leaves the position to the page (useRestoreScroll, once its rows are shown).
+  const locationState: unknown = location.state;
   useLayoutEffect(() => {
-    store.navigated(location.key, navigationType);
-  }, [store, location.key, navigationType]);
+    store.navigated(location.key, navigationType, locationState);
+  }, [store, location.key, navigationType, locationState]);
 
   // The position is recorded for the entry shown when the scroll happened; under the browser router
   // it is also saved in that entry's history.state (debounced, and on leaving the page) for a reload.
@@ -219,6 +301,22 @@ export function ListMemoryProvider({
   }, [store]);
 
   return <ListMemoryContext.Provider value={store}>{children}</ListMemoryContext.Provider>;
+}
+
+/**
+ * The shell's page content, keyed by its page instance (Store.generationOf): mounted afresh after
+ * 「back to the start」 and when back / forward crosses it, and kept mounted otherwise (a page that
+ * keeps its list while showing a detail on the same path, such as 用户查询, still does).
+ */
+export function ListInstance({ children }: { readonly children: ReactNode }): ReactElement {
+  const store = useContext(ListMemoryContext);
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const generation =
+    store === undefined
+      ? BASE_GENERATION
+      : store.generationOf(location.key, navigationType, location.state);
+  return <Fragment key={generation}>{children}</Fragment>;
 }
 
 interface AddressStart {

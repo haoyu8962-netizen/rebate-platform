@@ -60,6 +60,8 @@ import {
   type RiskState,
   type UserDetail,
   type UserRow,
+  nextHanded,
+  type HandedDetail,
 } from './model.ts';
 import { UsersExportEntries } from './ExportUsers.tsx';
 import { RiskTag } from './RiskTag.tsx';
@@ -82,16 +84,6 @@ type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 interface ListData {
   readonly items: readonly UserRow[];
   readonly total: number;
-}
-
-/**
- * A lookup hit's answer, handed to the detail entry it opened (never in the history state): `key`
- * is that entry's location key, set once the entry is shown.
- */
-interface HandedDetail {
-  readonly userId: string;
-  readonly detail: UserDetail;
-  readonly key?: string | undefined;
 }
 
 /**
@@ -215,8 +207,10 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
 
   // The lookup hit's answer belongs to the entry it opened, not to a later opening of that user
   // (adjusted while rendering, as React suggests for state derived from the location).
-  if (handed !== undefined && handed.key === undefined && handed.userId === detailUserId)
-    setHanded({ ...handed, key: location.key });
+  // Used once: dropped as soon as another entry is shown, so coming back to the detail later
+  // (back / forward) reads it again instead of showing an old answer (S2-2).
+  const settledHanded = nextHanded(handed, detailUserId, location.key);
+  if (settledHanded !== handed) setHanded(settledHanded);
 
   useEffect(() => {
     address.write({

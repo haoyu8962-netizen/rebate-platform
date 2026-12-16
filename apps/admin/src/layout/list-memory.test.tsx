@@ -12,7 +12,10 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   FROM_LIST,
+  ListInstance,
   ListMemoryProvider,
+  listResetState,
+  looksLikeMobile,
   useBackToList,
   useListAddress,
   useRestoreScroll,
@@ -25,6 +28,7 @@ import {
 afterEach(() => {
   cleanup();
   probe = {};
+  mounts = 0;
   vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
 });
@@ -37,6 +41,11 @@ interface Probe {
   setReady?: (ready: boolean) => void;
 }
 let probe: Probe = {};
+let mounts = 0;
+/** Counts the mounts of the list page (a fresh page instance mounts it again). */
+function countMount(): void {
+  mounts += 1;
+}
 /** Hands the hooks' results to the test (called from layout effects, after each render). */
 function capture(next: Probe): void {
   probe = { ...probe, ...next };
@@ -47,6 +56,7 @@ function ListPage({ entryKeys }: { readonly entryKeys: readonly string[] }): Rea
   const [ready, setReady] = useState(false);
   useRestoreScroll(ready);
   useLayoutEffect(() => capture({ address, setReady }), [address]);
+  useLayoutEffect(() => countMount(), []);
   return <p>list {JSON.stringify(address.initial)}</p>;
 }
 
@@ -77,11 +87,13 @@ function Shell({ router }: { readonly router: 'browser' | 'memory' }): ReactElem
       <main ref={contentRef}>
         <Navigator />
         <Where />
-        <Routes>
-          <Route path="/list" element={<ListPage entryKeys={['status']} />} />
-          <Route path="/detail" element={<DetailPage />} />
-          <Route path="/other" element={<p>other</p>} />
-        </Routes>
+        <ListInstance>
+          <Routes>
+            <Route path="/list" element={<ListPage entryKeys={['status']} />} />
+            <Route path="/detail" element={<DetailPage />} />
+            <Route path="/other" element={<p>other</p>} />
+          </Routes>
+        </ListInstance>
       </main>
     </ListMemoryProvider>
   );
@@ -319,4 +331,97 @@ it('[AC-ADMUX-X-1-UNIT#10] 内存路由：同一条记录由两处各管各的�
   act(() => void probe.navigateTo?.('/detail'));
   act(() => void probe.navigateTo?.(-1));
   expect(screen.getByText('parts {"tab":"b","page":"2"}')).toBeTruthy();
+});
+
+it('[AC-ADMUX-S2-1-UNIT#1] 侧栏再点当前菜单（内存路由）：页面重新挂载回到初始状态并回顶；后退回到原条目，条件与滚动照旧', async () => {
+  render(
+    <MemoryRouter initialEntries={['/list']}>
+      <Shell router="memory" />
+    </MemoryRouter>,
+  );
+  act(() => probe.setReady!(true));
+  await frame();
+  act(() => probe.address!.write({ status: 'A', page: '3' }));
+  scrollTo(400);
+  expect(mounts).toBe(1);
+
+  act(() => void probe.navigateTo!('/list', { state: listResetState() }));
+  expect(mounts, 'a fresh page instance').toBe(2);
+  expect(probe.address!.restoring).toBe(false);
+  expect(probe.address!.initial).toEqual({});
+  expect(main().scrollTop).toBe(0);
+
+  act(() => void probe.navigateTo!(-1));
+  expect(mounts, 'back to the earlier instance').toBe(3);
+  expect(probe.address!.restoring).toBe(true);
+  expect(probe.address!.initial).toEqual({ status: 'A', page: '3' });
+  act(() => probe.setReady!(true));
+  await frame();
+  expect(main().scrollTop).toBe(400);
+
+  // An ordinary PUSH on the same path (a page opening a detail on its own address) keeps the page.
+  act(() => void probe.navigateTo!('/list?user_id=x', { state: FROM_LIST }));
+  act(() => void probe.navigateTo!(-1));
+  expect(mounts, 'no remount without a reset').toBe(3);
+});
+
+it('[AC-ADMUX-S2-1-UNIT#2] 侧栏再点当前菜单（浏览器路由）：网址回到不带参数，刷新后仍是重置后的页面；后退回到带条件的条目', async () => {
+  window.history.replaceState(null, '', '/list');
+  const first = render(
+    <BrowserRouter>
+      <Shell router="browser" />
+    </BrowserRouter>,
+  );
+  act(() => probe.address!.write({ status: 'A', page: '2' }));
+  expect(window.location.search).toBe('?status=A&page=2');
+  act(() => void probe.navigateTo!('/list', { state: listResetState() }));
+  expect(window.location.search).toBe('');
+  expect(probe.address!.initial).toEqual({});
+  const generation: unknown = (window.history.state as Record<string, unknown>)['adminGeneration'];
+  expect(typeof generation).toBe('string');
+  first.unmount();
+  // A reload of the reset entry: the same (fresh) page.
+  render(
+    <BrowserRouter>
+      <Shell router="browser" />
+    </BrowserRouter>,
+  );
+  expect(probe.address!.initial).toEqual({});
+  await act(async () => {
+    window.history.back();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(window.location.search).toBe('?status=A&page=2');
+  expect(probe.address!.restoring).toBe(true);
+  expect(probe.address!.initial).toEqual({ status: 'A', page: '2' });
+});
+
+it('[AC-ADMUX-S2-5-UNIT#1] 手机号去掉空格、短横线、+86 后再判断；订单号这类带短横线的编号不误伤', () => {
+  for (const phone of [
+    '13812345678',
+    '138 1234 5678',
+    '138-1234-5678',
+    '+86 138 1234 5678',
+    '+86-13812345678',
+    '8613812345678',
+    '0086 138 1234 5678',
+    '138　1234　5678',
+  ])
+    expect(looksLikeMobile(phone), phone).toBe(true);
+  for (const other of ['231006-9000000020', '3f2a9c1e-7b4d-4e8a', '1381234567', '23812345678'])
+    expect(looksLikeMobile(other), other).toBe(false);
+});
+
+it('[AC-ADMUX-S2-5-UNIT#2] 带分隔的手机号不写网址也不进 history.state；读回时同样丢掉', () => {
+  window.history.replaceState(null, '', '/list?status=138%201234%205678&q=%2B86-138-1234-5678');
+  render(
+    <BrowserRouter>
+      <Shell router="browser" />
+    </BrowserRouter>,
+  );
+  expect(probe.address!.initial).toEqual({});
+  act(() => probe.address!.write({ q: '138 1234 5678', page: '2' }));
+  act(() => probe.address!.write({ q: '138-1234-5678', page: '2' }));
+  expect(window.location.search).toBe('?page=2');
+  expect(JSON.stringify(window.history.state)).not.toMatch(/138\D?1234/);
 });

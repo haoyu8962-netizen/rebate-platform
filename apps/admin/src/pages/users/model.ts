@@ -154,3 +154,30 @@ export function revealErrorText(cause: unknown): string {
 export function validReason(reason: string): boolean {
   return reason.trim() !== '' && rawCodePointLength(reason) <= REASON_MAX;
 }
+
+/**
+ * A lookup hit's answer, handed to the detail entry it opened (never in the history state): `key`
+ * is that entry's location key, set once the entry is shown.
+ */
+export interface HandedDetail {
+  readonly userId: string;
+  readonly detail: UserDetail;
+  readonly key?: string | undefined;
+}
+
+/**
+ * The handed answer after showing the entry `locationKey` (detail of `detailUserId`, or the list):
+ * it is bound to the first detail entry of its user that is shown, and dropped as soon as any
+ * other entry is shown, so a later return to that detail (back / forward) reads it again (S2-2).
+ * Returns `handed` itself when nothing changes.
+ */
+export function nextHanded(
+  handed: HandedDetail | undefined,
+  detailUserId: string | undefined,
+  locationKey: string,
+): HandedDetail | undefined {
+  if (handed === undefined) return undefined;
+  if (handed.key === undefined)
+    return handed.userId === detailUserId ? { ...handed, key: locationKey } : handed;
+  return handed.key === locationKey ? handed : undefined;
+}

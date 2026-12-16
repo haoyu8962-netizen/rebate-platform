@@ -24,7 +24,7 @@ import {
   codeLabel,
   codeOf,
   draftOf,
-  sameDraft,
+  draftChanged,
   fieldNameOf,
   fieldsOf,
   isNetwork,
@@ -152,8 +152,9 @@ export function AppVersionEditor({
   }, [read]);
 
   const original = load.status === 'ready' ? load.row : undefined;
-  // 后台体验 F-3：有未保存的修改时，【返回列表】先确认一次，关页或刷新由浏览器确认。
-  const dirty = original !== undefined && !sameDraft(draft, draftOf(original));
+  // 后台体验 F-3：有未保存的修改时，【返回列表】先确认一次，关页或刷新由浏览器确认；还没有记录
+  // （新建）时和空白草稿比（S2-4）。
+  const dirty = load.status === 'ready' && draftChanged(draft, original);
   const [leaveModal, leaveHolder] = Modal.useModal();
   useEffect(() => {
     if (!dirty) return;

@@ -32,3 +32,11 @@
 .admin-id-text .admin-id-text__copy[data-state='failed'] {
   color: var(--color-status-error-text);
 }
+.admin-id-text__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -42,7 +42,7 @@ import {
   type InitialEntry,
 } from 'react-router';
 import { PlannedOperationsContext } from './components/planned/index.ts';
-import { ListMemoryProvider } from './layout/list-memory.tsx';
+import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
 import { TopBar } from './layout/TopBar.tsx';
@@ -857,7 +857,7 @@ function ShellFrame({
             className="admin-content"
             aria-busy={state.status === 'loading'}
           >
-            {content}
+            <ListInstance>{content}</ListInstance>
           </Layout.Content>
         </ListMemoryProvider>
       </Layout>

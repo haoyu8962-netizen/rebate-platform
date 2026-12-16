@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { codeLabel, draftOf, sameDraft } from './model.ts';
+import { codeLabel, draftChanged, draftOf, sameDraft } from './model.ts';
 
 // 后台体验 F-3：编辑页判断有没有未保存的修改；X-3：端与渠道只出中文名。
 
@@ -26,4 +26,15 @@ it('[AC-ADMUX-X-3-UNIT#63] 端、渠道有中文名时只出中文，缺键显�
   expect(codeLabel('client_platform', 'ios')).toBe('iOS App');
   expect(codeLabel('install_channel', 'huawei')).toBe('华为渠道 Android 包');
   expect(codeLabel('app_store', 'demo_store')).toBe('demo_store');
+});
+
+it('[AC-ADMUX-S2-4-UNIT#1] 还没有记录（新建）时也能判断有未保存的内容：空白不算，填了任一项就算', () => {
+  expect(draftChanged(draftOf(undefined), undefined)).toBe(false);
+  expect(draftChanged({ ...draftOf(undefined), latest: '3.9.0' }, undefined)).toBe(true);
+  expect(
+    draftChanged(
+      { ...draftOf(undefined), listings: [{ id: 1, store: 'demo_ready', listed: '' }] },
+      undefined,
+    ),
+  ).toBe(true);
 });
