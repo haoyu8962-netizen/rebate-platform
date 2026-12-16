@@ -19,9 +19,78 @@ import {
   createServer,
   ok,
   samples,
+  type RequestLog,
   type Server,
   type Withdrawal,
 } from '../admin-withdrawals/fixtures.ts';
+
+// BR-ID-34 (2026-11-23): approving withdrawals (batch approval included) is sudo. Within 180
+// minutes of the session's last second factor the server runs it without a step-up token;
+// outside it answers 403 / 10003 data.tier=sudo before doing anything (contract error-codes.yaml
+// 10003; backend permission-guard.ts stepUpRequired), and the console verifies
+// and replays with the token, the same Idempotency-Key and the same body. serverFor() fakes the
+// session OUTSIDE the window unless told otherwise: a batch approval without X-Step-Up-Token is
+// refused there and kept apart from the log (probes()), so writes() and every count of the frozen
+// cases still see the one real write, made with the token. The afterEach and confirm() pin what
+// keeping it apart could hide: one confirmation sends exactly one attempt, nothing goes out
+// without a token apart from a confirmation except a manual replay after an unknown outcome, and
+// every write with a token replays an earlier refused attempt of its own key, path and body.
+export const SUDO_REQUIRED = '这项操作需要二次验证';
+/** Where the fake session's sudo window stands. */
+export type SudoWindow = 'outside' | 'inside';
+type Outcome = 'refused' | 'answered' | 'unknown';
+interface SudoState {
+  readonly window: SudoWindow;
+  /** Batch approvals without a step-up token the server refused with 10003 (outside only). */
+  readonly probes: RequestLog[];
+  /** Every batch approval attempt in order, with what came of it. */
+  readonly attempts: Attempt[];
+  /** confirm() calls: the confirmations that may start an operation. */
+  confirms: number;
+  /** A confirm() is pressing the confirmation and waiting for the step-up. */
+  confirming: boolean;
+}
+interface Attempt {
+  readonly request: RequestLog;
+  outcome: Outcome;
+  /** Sent while a confirm() was pressing the confirmation. */
+  readonly confirmed: boolean;
+}
+const sudo = new WeakMap<Server, SudoState>();
+function sudoOf(server: Server): SudoState {
+  const state = sudo.get(server);
+  expect(state, 'a server made by serverFor()').toBeDefined();
+  return state!;
+}
+function stepUpTokenOf(request: RequestLog): string | null {
+  const token = request.headers.get('X-Step-Up-Token');
+  return token === null || token === '' ? null : token;
+}
+function keyOf(request: RequestLog): string | null {
+  return request.headers.get('Idempotency-Key');
+}
+function requestOf(...[input, init]: Parameters<typeof globalThis.fetch>): RequestLog {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  const raw = init?.body;
+  return {
+    method: (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase(),
+    path: url.pathname,
+    query: Object.fromEntries(url.searchParams),
+    headers: new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)),
+    body: typeof raw === 'string' && raw !== '' ? (JSON.parse(raw) as unknown) : undefined,
+  };
+}
+/** 403 / 10003 data.tier=sudo, as the guard answers outside the sudo window. */
+export function sudoRequired(): Response {
+  return Response.json(
+    { code: 10003, msg: SUDO_REQUIRED, data: { tier: 'sudo' }, trace_id: TRACE_ID },
+    { status: 403 },
+  );
+}
+/** The batch approvals the server refused for want of a step-up token (outside the window). */
+export function probes(server: Server): RequestLog[] {
+  return [...sudoOf(server).probes];
+}
 
 // Only import frozen fixtures: both older mount helpers register suite-specific afterEach
 // guards that disallow this list's writes. Mount the real shell, never a missing new module.
@@ -66,12 +135,43 @@ afterEach(() => {
         ),
         'only list/common reads, dynamic-code verification and batch approval are permitted',
       ).toEqual([]);
+      assertSudoAttempts(server);
     }
   } finally {
     cleanup();
     vi.unstubAllGlobals();
   }
 });
+
+/**
+ * Outside the window: each confirmation sent exactly one attempt without a token; any other
+ * attempt without a token is a manual replay of a key whose last attempt had an unknown outcome;
+ * every write with a token replays an earlier refused attempt of its key, path and body.
+ */
+function assertSudoAttempts(server: Server): void {
+  const state = sudo.get(server);
+  if (state?.window !== 'outside') return;
+  let confirmed = 0;
+  state.attempts.forEach(({ request, confirmed: viaConfirm }, index) => {
+    const key = keyOf(request);
+    expect(key, 'every batch approval has an Idempotency-Key').toEqual(expect.stringMatching(/\S/));
+    const earlier = state.attempts.slice(0, index).filter((one) => keyOf(one.request) === key);
+    if (stepUpTokenOf(request) === null) {
+      if (viaConfirm) confirmed += 1;
+      else
+        expect(
+          earlier.at(-1)?.outcome,
+          'without a confirmation, only a manual replay after an unknown outcome',
+        ).toBe('unknown');
+      return;
+    }
+    const first = earlier.find((one) => stepUpTokenOf(one.request) === null);
+    expect(first, 'a write with a token replays the attempt the server refused').toBeDefined();
+    expect(request.path).toBe(first!.request.path);
+    expect(request.body).toEqual(first!.request.body);
+  });
+  expect(confirmed, 'one write attempt without a token per confirmation').toBe(state.confirms);
+}
 
 /** Five pending rows in list order; gross and net differ, including cents and thousands. */
 export function pendingRows(): Withdrawal[] {
@@ -94,13 +194,37 @@ export function pendingRows(): Withdrawal[] {
   }));
 }
 
-export function serverFor(rows = pendingRows()): Server {
+export function serverFor(rows = pendingRows(), window: SudoWindow = 'outside'): Server {
   const server = createServer(rows);
   for (const pass of ['batch-pass-1', 'batch-pass-2', 'batch-pass-3']) {
     server.once('POST', VERIFY, () =>
       ok({ ['step_up_token']: pass, tier: 'totp', expire_at: '2099-01-01T00:00:00Z' }),
     );
   }
+  const state: SudoState = { window, probes: [], attempts: [], confirms: 0, confirming: false };
+  sudo.set(server, state);
+  const inner = server.fetch;
+  server.fetch = async (input, init) => {
+    const request = requestOf(input, init);
+    if (request.method !== 'POST' || request.path !== APPROVE) return inner(input, init);
+    if (
+      window === 'outside' &&
+      stepUpTokenOf(request) === null &&
+      request.headers.get('Authorization') === 'Bearer example-admin-token'
+    ) {
+      state.probes.push(request);
+      state.attempts.push({ request, outcome: 'refused', confirmed: state.confirming });
+      return sudoRequired();
+    }
+    const attempt: Attempt = { request, outcome: 'answered', confirmed: state.confirming };
+    state.attempts.push(attempt);
+    try {
+      return await inner(input, init);
+    } catch (error) {
+      attempt.outcome = 'unknown';
+      throw error;
+    }
+  };
   return server;
 }
 
@@ -272,12 +396,27 @@ export async function open(): Promise<HTMLElement> {
 
 export async function confirm(server: Server, modal: HTMLElement, twice = false): Promise<void> {
   const before = server.writes().length;
+  const state = sudoOf(server);
+  const probed = state.probes.length;
+  const verified = server.requests('POST', VERIFY).length;
+  state.confirming = true;
   await click(button(modal, '确认通过'), twice);
   const verification = await step();
+  state.confirming = false;
   expect(within(verification).queryAllByLabelText('动态码', { exact: true })).toHaveLength(1);
   expect(within(verification).queryAllByLabelText('验证码', { exact: true })).toEqual([]);
   expect(buttons(verification, '重新发送')).toEqual([]);
   expect(server.writes()).toHaveLength(before);
+  state.confirms += 1;
+  if (state.window !== 'outside') return;
+  // Outside the window the step-up follows the server's 10003, never comes before the attempt.
+  expect(state.probes, 'one attempt without a token per confirmation').toHaveLength(probed + 1);
+  const probe = state.probes.at(-1)!;
+  expect(probe.query).toEqual({});
+  expect(keyOf(probe)).toEqual(expect.stringMatching(/\S/));
+  expect(server.requests('POST', VERIFY), 'no verification before the 10003').toHaveLength(
+    verified,
+  );
 }
 
 export async function verify(twice = false): Promise<void> {
