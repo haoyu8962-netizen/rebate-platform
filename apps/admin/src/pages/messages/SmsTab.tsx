@@ -46,7 +46,7 @@ function Note({ children }: { children: string }): ReactElement {
   );
 }
 
-function StatusCell({ item, row }: SmsRow): ReactElement {
+function StatusCell({ item, row }: Pick<SmsRow, 'item' | 'row'>): ReactElement {
   const status = statusOf(row);
   const fallback = item.sms_deploy_fallback && row.active === null;
   const notes: string[] = [];

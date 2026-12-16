@@ -31,6 +31,6 @@ it('[AC-ADMUX-X-3-UNIT#3] 暂停原因查 order_hold_reason 字典：显示中�
   expect(shown.textContent).toContain(name);
   expect(shown.textContent).toContain('CS');
   cleanup();
-  const unknown = render(<FlagTags flags={HOLD} holdReason="NEW_REASON" />).container;
-  expect(unknown.textContent).toBe(ordersTexts.flags.holdWithReason('NEW_REASON'));
+  const unknown = render(<FlagTags flags={HOLD} holdReason="UNMAPPED_STATUS" />).container;
+  expect(unknown.textContent).toBe(ordersTexts.flags.holdWithReason('UNMAPPED_STATUS'));
 });
