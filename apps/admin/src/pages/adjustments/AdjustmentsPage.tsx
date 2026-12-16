@@ -20,12 +20,13 @@ import {
   useMarkerAccount,
   type MarkerClock,
 } from '../../components/unknown-marker/index.ts';
+import { useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { adjustmentsTexts as t } from '../../texts/adjustments.ts';
 import { AdjustmentsTab, type Notice } from './AdjustmentsTab.tsx';
 import { CreateDrawer } from './CreateDrawer.tsx';
 import { openingOf, voucherOf } from './links.ts';
-import { canReadAdjustments, canReadWriteoffs, money } from './model.ts';
+import { TAB_KEY, canReadAdjustments, canReadWriteoffs, money } from './model.ts';
 import { WriteoffsTab } from './WriteoffsTab.tsx';
 import type { Executed } from './write.ts';
 import { ledgerRoute } from '../ledger/prefill.ts';
@@ -59,6 +60,11 @@ export function AdjustmentsPage({
   const location = useLocation();
   /** Where another page asked to open (read once: later navigation within the page is its own). */
   const [opening] = useState(() => openingOf(location.state));
+  // 后台体验 X-1: the tab shown lives in the address (?tab=writeoffs; the first tab is not written).
+  const tabAddress = useListAddress({ keys: [TAB_KEY] });
+  const [tab, setTab] = useState<string | undefined>(
+    () => opening.tab ?? (tabAddress.initial[TAB_KEY] === 'writeoffs' ? 'writeoffs' : undefined),
+  );
   const entryRef = useRef<HTMLButtonElement>(null);
   /** Every opening of the drawer is a new form (and a new Idempotency-Key). */
   const [createSession, setCreateSession] = useState(0);
@@ -206,9 +212,13 @@ export function AdjustmentsPage({
       )}
       <Tabs
         items={items}
-        {...(opening.tab !== undefined && items.some((item) => item.key === opening.tab)
-          ? { defaultActiveKey: opening.tab }
+        {...(tab !== undefined && items.some((item) => item.key === tab)
+          ? { defaultActiveKey: tab }
           : {})}
+        onChange={(key) => {
+          setTab(key);
+          tabAddress.write({ [TAB_KEY]: key === 'writeoffs' ? 'writeoffs' : undefined });
+        }}
       />
       {canAdjust ? (
         <CreateDrawer

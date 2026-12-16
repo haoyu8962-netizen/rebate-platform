@@ -126,6 +126,65 @@ export function adjustmentsQuery(filters: Filters, page: number): Record<string,
   };
 }
 
+// 后台体验 X-1：页签、两个列表的条件与页码、打开的调账单详情写在地址里（参数名同列表接口），
+// 返回、后退、刷新后按地址还原。只是起始视图，不改读取与写入。
+
+/** The address parameter of the page's tab (only the second tab is written). */
+export const TAB_KEY = 'tab';
+/** The address parameters of the 调账单 tab (list-memory keys). */
+export const ADJUSTMENTS_ADDRESS_KEYS = [
+  'status',
+  'reason_code',
+  'user_id',
+  'page',
+  'detail',
+] as const;
+/** The address parameter of the 坏账核销 tab's page (kept apart from the 调账单 page). */
+export const WRITEOFFS_ADDRESS_KEYS = ['writeoff_page'] as const;
+
+/** A whole page number ≥ 1 written in the address, else page 1. */
+export function pageOf(text: string | undefined): number {
+  return text !== undefined && /^[1-9][0-9]{0,5}$/.test(text) ? Number(text) : 1;
+}
+
+/** What the 调账单 tab starts from at an address. */
+export interface AdjustmentsStart {
+  readonly draft: Draft;
+  readonly filters: Filters;
+  readonly page: number;
+  readonly detail?: string;
+}
+
+/**
+ * The draft, applied filters, page and open form of `values` (the list-memory address values): a
+ * non-contract status or reason is left out.
+ */
+export function adjustmentsStart(values: Readonly<Record<string, string>>): AdjustmentsStart {
+  const draft: Draft = {
+    status: STATUSES.find((value) => value === values['status']),
+    reasonCode: REASONS.find((value) => value === values['reason_code']),
+    userId: (values['user_id'] ?? '').trim(),
+  };
+  const detail = (values['detail'] ?? '').trim();
+  const start = { draft, filters: filtersOf(draft), page: pageOf(values['page']) };
+  return detail === '' ? start : { ...start, detail };
+}
+
+/** The address values of the 调账单 tab (defaults left out). */
+export function adjustmentsAddress(
+  filters: Filters,
+  page: number,
+  detail: string | undefined,
+): Record<string, string | undefined> {
+  return {
+    status: filters.status,
+    reason_code: filters.reasonCode,
+    user_id: filters.userId,
+    page: page === 1 ? undefined : String(page),
+    detail,
+  };
+}
+
 /** Query parameters of adminListBadDebtWriteoffs for a page. */
 export function writeoffsQuery(page: number): Record<string, string | number> {
   return { page, page_size: PAGE_SIZE };

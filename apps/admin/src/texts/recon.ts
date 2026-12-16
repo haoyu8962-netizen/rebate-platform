@@ -59,6 +59,15 @@ export const reconTexts = {
     actions: '操作',
   },
   detailEntry: '详情',
+  /** 后台体验 D-5: under the status of a difference still open / processing (whole days). */
+  waiting: (days: number): string => (days === 0 ? '今天挂起' : `已挂 ${days} 天`),
+  waitingTitle: (time: string): string => `创建时刻：${time}`,
+  /**
+   * 后台体验 D-7: what the close / write-off dialog is about, with the drawer's own labels
+   * (类型 · 我方已记 · 对方 · 差额).
+   */
+  dialogSummary: (type: string, expected: string, actual: string, diff: string): string =>
+    `${type} · 我方已记 ${expected} · 对方 ${actual} · 差额 ${diff}`,
   drawer: {
     title: '差错单详情',
     loading: '正在读取差错单…',

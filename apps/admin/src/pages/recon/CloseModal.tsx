@@ -5,6 +5,7 @@ import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
+import { CountRoom } from './CountRoom.tsx';
 import { REASON_MAX } from './model.ts';
 
 const t = reconTexts.close;
@@ -12,6 +13,8 @@ const t = reconTexts.close;
 export interface CloseModalProps {
   /** The difference being closed (shown in the dialog). */
   readonly reconDiffId: string;
+  /** 后台体验 D-7: its type and amounts, as the drawer labels them (display only). */
+  readonly summary?: string | undefined;
   readonly sending: boolean;
   /** Error next to the reason field (server 20001 [reason]). */
   readonly fieldError: string | undefined;
@@ -30,6 +33,7 @@ function validReason(reason: string): boolean {
 
 export function CloseModal({
   reconDiffId,
+  summary,
   sending,
   fieldError,
   error,
@@ -72,26 +76,35 @@ export function CloseModal({
     >
       <Flex vertical gap={12} style={{ paddingTop: 8 }}>
         <Alert role="note" type="warning" showIcon message={t.note} />
-        <Typography.Text type="secondary" style={{ wordBreak: 'break-all' }}>
-          {t.target(reconDiffId)}
-        </Typography.Text>
-        <Input.TextArea
-          aria-label={t.label}
-          aria-invalid={shownError === undefined ? undefined : true}
-          aria-describedby={shownError === undefined ? undefined : errorId}
-          aria-required
-          value={reason}
-          rows={3}
-          showCount
-          count={{ max: REASON_MAX, strategy: codePointLength }}
-          status={shownError === undefined ? '' : 'error'}
-          placeholder={t.placeholder}
-          disabled={sending}
-          onChange={(event) => {
-            setReason(event.target.value);
-            if (invalid) setInvalid(!validReason(event.target.value));
-          }}
-        />
+        <Flex vertical gap={4}>
+          {summary === undefined ? null : (
+            <Typography.Text style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {summary}
+            </Typography.Text>
+          )}
+          <Typography.Text type="secondary" style={{ wordBreak: 'break-all' }}>
+            {t.target(reconDiffId)}
+          </Typography.Text>
+        </Flex>
+        <CountRoom>
+          <Input.TextArea
+            aria-label={t.label}
+            aria-invalid={shownError === undefined ? undefined : true}
+            aria-describedby={shownError === undefined ? undefined : errorId}
+            aria-required
+            value={reason}
+            rows={3}
+            showCount
+            count={{ max: REASON_MAX, strategy: codePointLength }}
+            status={shownError === undefined ? '' : 'error'}
+            placeholder={t.placeholder}
+            disabled={sending}
+            onChange={(event) => {
+              setReason(event.target.value);
+              if (invalid) setInvalid(!validReason(event.target.value));
+            }}
+          />
+        </CountRoom>
         {shownError === undefined ? null : (
           <Typography.Text id={errorId} type="danger">
             {shownError}

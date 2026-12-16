@@ -26,13 +26,16 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { ledgerTexts as t } from '../../texts/ledger.ts';
 import { linkTarget, userDetailTarget } from './links.ts';
 import {
+  ADDRESS_ENTRY_KEYS,
+  ADDRESS_KEYS,
   EMPTY_DRAFT,
   EXPORTS_URL,
   LEDGER_TYPES,
@@ -40,6 +43,8 @@ import {
   PAGE_SIZE,
   SUB_ACCOUNTS,
   beijingTime,
+  addressStart,
+  addressValues,
   checkDraft,
   exportRejected,
   exportRequest,
@@ -61,7 +66,6 @@ import {
   type LedgerEntry,
   type LedgerEntryPage,
 } from './model.ts';
-import { prefillFromSearch } from './prefill.ts';
 
 /** fund.view or user.lookup reads both operations (contract). */
 export function canReadLedger(access: AccessControl): boolean {
@@ -241,12 +245,14 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
     dateTo: useId(),
     ref: useId(),
   };
-  const location = useLocation();
-  // The address's user and biz_id (【查看凭证】 of 调账与核销) are only the starting query.
-  const [prefill] = useState(() => prefillFromSearch(location.search));
-  const [uidDraft, setUidDraft] = useState(prefill?.userId ?? '');
+  // 后台体验 X-1: the queried user, filters and page live in the address. A new entry (【查看凭证】 of
+  // 调账与核销: user_id and ref) takes only those two as the starting query; coming back (back,
+  // reload) takes everything the page wrote there.
+  const address = useListAddress({ keys: ADDRESS_KEYS, entryKeys: ADDRESS_ENTRY_KEYS });
+  const [start] = useState(() => addressStart(address.initial));
+  const [uidDraft, setUidDraft] = useState(start.userId ?? '');
   const [uidError, setUidError] = useState<string>();
-  const [userId, setUserId] = useState<string | undefined>(prefill?.userId);
+  const [userId, setUserId] = useState<string | undefined>(start.userId);
   // Bumped by every 【查询】 of the UID form: both reads start afresh, earlier answers are dropped.
   const [generation, setGeneration] = useState(0);
   const [forbidden, setForbidden] = useState(false);
@@ -254,14 +260,10 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
   const [summaryAttempt, setSummaryAttempt] = useState(0);
   const [ledger, setLedger] = useState<LedgerState>({ status: 'loading' });
   const [ledgerAttempt, setLedgerAttempt] = useState(0);
-  const [draft, setDraft] = useState<Draft>(() =>
-    prefill?.ref === undefined ? EMPTY_DRAFT : { ...EMPTY_DRAFT, ref: prefill.ref },
-  );
+  const [draft, setDraft] = useState<Draft>(start.draft);
   const [draftErrors, setDraftErrors] = useState<DraftErrors>({});
-  const [filters, setFilters] = useState<Filters>(() =>
-    prefill?.ref === undefined ? {} : { ref: prefill.ref },
-  );
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<Filters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [exporting, setExporting] = useState(false);
   const [exportResult, setExportResult] = useState<ExportNotice>();
   const exportingRef = useRef(false);
@@ -273,6 +275,12 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
       alive.current = false;
     };
   }, []);
+
+  const writeAddress = address.write;
+  useEffect(() => {
+    writeAddress(addressValues(userId, filters, page));
+  }, [writeAddress, userId, filters, page]);
+  useRestoreScroll(ledger.status === 'ready');
 
   // The fund summary of the queried user; `summaryAttempt` reads it again (【重试】).
   useEffect(() => {

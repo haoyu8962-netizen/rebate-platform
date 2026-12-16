@@ -45,11 +45,14 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { noticeOf, useSyncRequest } from '../orders/sync.ts';
 import { ClawbackModal } from './ClawbackModal.tsx';
@@ -58,6 +61,8 @@ import { DetailDrawer, type DetailState } from './DetailDrawer.tsx';
 import { RestoreModal } from './RestoreModal.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
 import {
+  ADDRESS_ENTRY_KEYS,
+  ADDRESS_KEYS,
   EMPTY_DRAFT,
   PAGE_SIZE,
   SOURCES,
@@ -70,8 +75,10 @@ import {
   clawable,
   clawbackReason,
   codeOf,
+  addressStart,
+  addressValues,
+  beijingTime,
   conflictResource,
-  draftFromSearch,
   guardReason,
   isNetwork,
   listQuery,
@@ -80,6 +87,7 @@ import {
   ordersAddress,
   rejectedFields,
   restorable,
+  closable,
   restoreFailureOf,
   rowOf,
   sourceLabel,
@@ -87,6 +95,7 @@ import {
   statusColor,
   statusLabel,
   typeLabel,
+  waitingDays,
   type Draft,
   type DraftErrors,
   type Filters,
@@ -131,6 +140,8 @@ interface DrawerTarget {
 /** One close dialog: its own Idempotency-Key, kept for every retry inside it. */
 interface CloseFlow {
   readonly id: string;
+  /** 后台体验 D-7: type and amounts shown in the dialog (display only). */
+  readonly summary: string;
   readonly requestKey: string;
   readonly sending: boolean;
   readonly fieldError?: string;
@@ -145,6 +156,8 @@ interface CloseFlow {
 interface WriteOffFlow {
   readonly id: string;
   readonly ref: string;
+  /** 后台体验 D-7: type and amounts shown in the dialog (display only). */
+  readonly summary: string;
   readonly requestKey: string;
   readonly phase: 'editing' | 'verifying' | 'sending';
   readonly note?: string | undefined;
@@ -256,24 +269,25 @@ function ReconContent({
     to: useId(),
     ref: useId(),
   };
-  const location = useLocation();
   const navigate = useNavigate();
   const sync = useSyncRequest();
-  // The address's status (a workbench card) is only the starting filter, applied from the first
-  // read on; from then on the page's own draft and applied filters are all there is.
-  const [initial] = useState<Draft>(() => draftFromSearch(location.search));
-  const [draft, setDraft] = useState<Draft>(initial);
+  // 后台体验 X-1: the conditions, page and open drawer live in the address. A new entry (a workbench
+  // card's status) takes only the status as the starting filter, applied from the first read on;
+  // coming back (【返回】, back, reload) takes everything the page wrote there.
+  const address = useListAddress({ keys: ADDRESS_KEYS, entryKeys: ADDRESS_ENTRY_KEYS });
+  const [start] = useState(() => addressStart(address.initial));
+  const [draft, setDraft] = useState<Draft>(start.draft);
   const [draftErrors, setDraftErrors] = useState<DraftErrors>({});
-  const [filters, setFilters] = useState<Filters>(() =>
-    initial.status === undefined ? {} : { status: initial.status },
-  );
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<Filters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
   const [notice, setNotice] = useState<Notice>();
   const [ownNotice, setOwnNotice] = useState<OwnNotice>();
-  const [drawer, setDrawer] = useState<DrawerTarget>();
+  const [drawer, setDrawer] = useState<DrawerTarget | undefined>(() =>
+    start.detail === undefined ? undefined : { id: start.detail, read: 1 },
+  );
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
   const [flow, setFlowState] = useState<CloseFlow>();
   const flowRef = useRef<CloseFlow | undefined>(undefined);
@@ -283,8 +297,15 @@ function ReconContent({
   const clawbackRef = useRef<ClawbackFlow | undefined>(undefined);
   const [restore, setRestoreState] = useState<RestoreFlow>();
   const restoreRef = useRef<RestoreFlow | undefined>(undefined);
-  const drawerRef = useRef<DrawerTarget | undefined>(undefined);
+  const drawerRef = useRef<DrawerTarget | undefined>(drawer);
   const alive = useRef(true);
+
+  const writeAddress = address.write;
+  const openId = drawer?.id;
+  useEffect(() => {
+    writeAddress(addressValues(filters, page, openId));
+  }, [writeAddress, filters, page, openId]);
+  useRestoreScroll(status === 'ready');
 
   useEffect(() => {
     alive.current = true;
@@ -448,12 +469,22 @@ function ReconContent({
     else setNotice(result);
   };
 
+  /** 后台体验 D-7: the difference's type and amounts, labelled as in the drawer (display only). */
+  const summaryOf = (item: ReconDiffDetail): string =>
+    t.dialogSummary(
+      typeLabel(item.type),
+      money(item.expected_fen),
+      money(item.actual_fen),
+      money(item.diff_fen),
+    );
+
   const startClose = (item: ReconDiffDetail) => {
     if (!canClose || busyElsewhere()) return;
     clearNotices();
     // A new dialog is a new close: a new Idempotency-Key (kept for every retry inside it).
     setFlow({
       id: item.recon_diff_id,
+      summary: summaryOf(item),
       requestKey: newRequestKey(),
       sending: false,
       canSubmit: true,
@@ -468,7 +499,13 @@ function ReconContent({
   const submitClose = async (reason: string) => {
     const current = flowRef.current;
     if (current === undefined || current.sending || !current.canSubmit) return;
-    setFlow({ id: current.id, requestKey: current.requestKey, sending: true, canSubmit: true });
+    setFlow({
+      id: current.id,
+      summary: current.summary,
+      requestKey: current.requestKey,
+      sending: true,
+      canSubmit: true,
+    });
     const payload: Schema<'AdminReconDiffCloseRequest'> = { reason };
     try {
       const response = await customOf()<Schema<'AdminReconDiffClose'>>({
@@ -486,6 +523,7 @@ function ReconContent({
       const keep = (patch: Partial<CloseFlow>) =>
         setFlow({
           id: current.id,
+          summary: current.summary,
           requestKey: current.requestKey,
           sending: false,
           canSubmit: true,
@@ -531,6 +569,7 @@ function ReconContent({
     setWriteOff({
       id: item.recon_diff_id,
       ref: item.ref_id,
+      summary: summaryOf(item),
       requestKey: newRequestKey(),
       phase: 'editing',
       canSubmit: true,
@@ -551,6 +590,7 @@ function ReconContent({
     setWriteOff({
       id: current.id,
       ref: current.ref,
+      summary: current.summary,
       requestKey: current.requestKey,
       phase: 'verifying',
       note: sent,
@@ -589,6 +629,7 @@ function ReconContent({
     const sending: WriteOffFlow = {
       id: current.id,
       ref: current.ref,
+      summary: current.summary,
       requestKey: current.requestKey,
       phase: 'sending',
       note: current.note,
@@ -947,25 +988,23 @@ function ReconContent({
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
+  const now = CONSOLE_CLOCK.now();
+  /** 后台体验 D-5: a handled difference reads as done (secondary text; its status Tag keeps its colour). */
+  const settledText = (row: ReconDiff) =>
+    closable(row.status) ? undefined : { color: token.colorTextSecondary };
+  // 后台体验 X-2 / D-5: at 1280 the status, the difference and 【详情】 are on screen without
+  // scrolling sideways: the id shows its first 8 characters (the cell's text is still the full id),
+  // the source and period follow the status, 【详情】 stays on the right.
   const columns: TableColumnsType<ReconDiff> = [
     {
       key: 'id',
       title: t.columns.id,
-      width: 150,
-      render: (_, row) => (
-        <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.recon_diff_id}</span>
-      ),
-    },
-    { key: 'type', title: t.columns.type, render: (_, row) => typeLabel(row.type) },
-    {
-      key: 'source',
-      title: t.columns.source,
-      render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{sourceLabel(row.source)}</span>,
+      render: (_, row) => <IdText value={row.recon_diff_id} />,
     },
     {
-      key: 'period',
-      title: t.columns.period,
-      render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{row.period}</span>,
+      key: 'type',
+      title: t.columns.type,
+      render: (_, row) => <span style={settledText(row)}>{typeLabel(row.type)}</span>,
     },
     {
       key: 'ref',
@@ -973,7 +1012,7 @@ function ReconContent({
       render: (_, row) => (
         <Flex vertical gap={2}>
           <span style={secondary}>{row.ref_type}</span>
-          <span style={code}>{row.ref_id}</span>
+          <span style={{ ...code, ...settledText(row) }}>{row.ref_id}</span>
         </Flex>
       ),
     },
@@ -981,33 +1020,75 @@ function ReconContent({
       key: 'expected',
       title: t.columns.expected,
       align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.expected_fen)}</span>,
+      render: (_, row) => (
+        <span style={{ ...amount, ...settledText(row) }}>{money(row.expected_fen)}</span>
+      ),
     },
     {
       key: 'actual',
       title: t.columns.actual,
       align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.actual_fen)}</span>,
+      render: (_, row) => (
+        <span style={{ ...amount, ...settledText(row) }}>{money(row.actual_fen)}</span>
+      ),
     },
     {
       key: 'diff',
       title: t.columns.diff,
       align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.diff_fen)}</span>,
+      render: (_, row) => (
+        <span
+          style={{
+            ...amount,
+            ...settledText(row),
+            ...(closable(row.status) ? { fontWeight: token.fontWeightStrong } : {}),
+          }}
+        >
+          {money(row.diff_fen)}
+        </span>
+      ),
     },
     {
       key: 'status',
       title: t.columns.status,
+      render: (_, row) => {
+        const days = waitingDays(row, now);
+        return (
+          <Flex vertical gap={2} align="flex-start">
+            <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
+              {statusLabel(row.status)}
+            </Tag>
+            {days === undefined ? null : (
+              <span
+                style={{ ...secondary, whiteSpace: 'nowrap' }}
+                title={t.waitingTitle(beijingTime(row.created_at))}
+              >
+                {t.waiting(days)}
+              </span>
+            )}
+          </Flex>
+        );
+      },
+    },
+    {
+      key: 'source',
+      title: t.columns.source,
       render: (_, row) => (
-        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
-          {statusLabel(row.status)}
-        </Tag>
+        <span style={{ whiteSpace: 'nowrap', ...settledText(row) }}>{sourceLabel(row.source)}</span>
+      ),
+    },
+    {
+      key: 'period',
+      title: t.columns.period,
+      render: (_, row) => (
+        <span style={{ whiteSpace: 'nowrap', ...settledText(row) }}>{row.period}</span>
       ),
     },
     {
       key: 'actions',
       title: t.columns.actions,
       width: 80,
+      fixed: 'right',
       render: (_, row) => (
         <Button size="small" onClick={() => showDetail(row.recon_diff_id)}>
           {t.detailEntry}
@@ -1246,6 +1327,7 @@ function ReconContent({
         <CloseModal
           key={flow.requestKey}
           reconDiffId={flow.id}
+          summary={flow.summary}
           sending={flow.sending}
           fieldError={flow.fieldError}
           error={flow.error}
@@ -1259,6 +1341,7 @@ function ReconContent({
           key={writeOff.requestKey}
           reconDiffId={writeOff.id}
           withdrawalRef={writeOff.ref}
+          summary={writeOff.summary}
           busy={writeOff.phase !== 'editing'}
           covered={writeOff.phase === 'verifying'}
           locked={writeOff.locked === true}

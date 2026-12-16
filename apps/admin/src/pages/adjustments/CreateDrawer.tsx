@@ -12,13 +12,14 @@ import {
   Flex,
   Form,
   Input,
+  Modal,
   Radio,
   Select,
   Table,
   Typography,
   theme,
 } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
@@ -95,6 +96,9 @@ export function CreateDrawer({
   /** After the first press of submit the local checks are shown (and kept up to date). */
   const [checked, setChecked] = useState(false);
   const [writeError, setWriteError] = useState<string>();
+  const [modal, modalHolder] = Modal.useModal();
+  /** The discard question is open (Esc pressed twice asks once). */
+  const asking = useRef(false);
 
   const write = useAdjustmentWrite({
     operation: w.createOperation,
@@ -136,6 +140,35 @@ export function CreateDrawer({
     if (write.busy || locked) return;
     onClose();
   };
+  /**
+   * 后台体验 D-4: Esc and × (easy to hit by mistake) ask before throwing a filled form away;
+   * 【取消】 closes at once. Nothing is kept for the next opening (a new form, a new key).
+   */
+  const closeByMistake = () => {
+    if (write.busy || locked) return;
+    const dirty =
+      JSON.stringify(draft) !== JSON.stringify(EMPTY_NEW) ||
+      refType !== undefined ||
+      refId.trim() !== '';
+    if (!dirty) {
+      onClose();
+      return;
+    }
+    if (asking.current) return;
+    asking.current = true;
+    void modal.confirm({
+      title: w.discard.title,
+      content: w.discard.content,
+      okText: w.discard.discard,
+      cancelText: w.discard.keep,
+      okButtonProps: { danger: true },
+      autoFocusButton: 'cancel',
+      onOk: close,
+      afterClose: () => {
+        asking.current = false;
+      },
+    });
+  };
   const retry = () => {
     if (write.busy || !locked) return;
     setWriteError(undefined);
@@ -158,12 +191,18 @@ export function CreateDrawer({
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const item = { marginBottom: token.margin } as const;
 
-  const footer = locked ? (
+  const buttons = locked ? (
     <Flex justify="flex-end" gap={8}>
       <Button autoInsertSpace={false} disabled={write.busy} onClick={check}>
         {w.check}
       </Button>
-      <Button type="primary" autoInsertSpace={false} disabled={write.busy} onClick={retry}>
+      <Button
+        type="primary"
+        autoInsertSpace={false}
+        disabled={write.busy}
+        loading={write.busy}
+        onClick={retry}
+      >
         {w.retry}
       </Button>
     </Flex>
@@ -176,6 +215,7 @@ export function CreateDrawer({
         type="primary"
         autoInsertSpace={false}
         disabled={write.busy}
+        loading={write.busy}
         aria-disabled={write.phoneMissing ? true : undefined}
         aria-describedby={write.phoneMissing ? ids.phone : undefined}
         {...plannedButtonProps(planned)}
@@ -183,6 +223,13 @@ export function CreateDrawer({
       >
         {w.submit}
       </Button>
+    </Flex>
+  );
+  // 后台体验 D-3: the preview of what will be booked sits next to the buttons (always in view).
+  const footer = (
+    <Flex justify="space-between" align="center" gap={16}>
+      {preview === undefined ? <span /> : <Typography.Text strong>{preview}</Typography.Text>}
+      {buttons}
     </Flex>
   );
 
@@ -196,10 +243,18 @@ export function CreateDrawer({
       closable={!locked}
       keyboard={!locked}
       footer={footer}
-      onClose={close}
+      onClose={closeByMistake}
     >
       <Flex vertical gap={16}>
         <Alert type="info" showIcon role="note" message={w.oneStep} />
+        {/* 后台体验 D-3: what went wrong shows at the top, not below the form out of view. */}
+        {write.phoneMissing ? (
+          <div id={ids.phone}>
+            <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
+          </div>
+        ) : null}
+        {locked ? <Alert type="warning" showIcon message={w.unknown} /> : null}
+        {writeError === undefined ? null : <Alert type="error" showIcon message={writeError} />}
         <Form layout="vertical" component="div">
           <Form.Item label={l.user} htmlFor={ids.user} {...feedback(errors.user)} style={item}>
             <Input
@@ -403,16 +458,9 @@ export function CreateDrawer({
             </Form.Item>
           ) : null}
         </Form>
-        {preview === undefined ? null : <Typography.Text strong>{preview}</Typography.Text>}
-        {write.phoneMissing ? (
-          <div id={ids.phone}>
-            <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
-          </div>
-        ) : null}
-        {locked ? <Alert type="warning" showIcon message={w.unknown} /> : null}
-        {writeError === undefined ? null : <Alert type="error" showIcon message={writeError} />}
       </Flex>
       {write.stepUp}
+      {modalHolder}
     </Drawer>
   );
 }
