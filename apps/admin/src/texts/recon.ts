@@ -59,7 +59,7 @@ export const reconTexts = {
     actions: '操作',
   },
   detailEntry: '详情',
-  /** 后台体验 D-5: under the status of a difference still open / processing (whole days). */
+  /** 后台体验 D-5: under the status of a difference still open / processing (calendar days). */
   waiting: (days: number): string => (days === 0 ? '今天挂起' : `已挂 ${days} 天`),
   waitingTitle: (time: string): string => `创建时刻：${time}`,
   /**

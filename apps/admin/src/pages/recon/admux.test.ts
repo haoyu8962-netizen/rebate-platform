@@ -69,4 +69,17 @@ it('[AC-ADMUX-D-5-UNIT#1] 已挂天数：只给待处理 / 处理中，按整天
   expect(waitingDays({ status: 'closed', created_at: created }, now)).toBeUndefined();
   expect(waitingDays({ status: 'written_off', created_at: created }, now)).toBeUndefined();
   expect(waitingDays({ status: 'open', created_at: 'x' }, now)).toBeUndefined();
+  // Calendar days in Beijing: created late last night reads as one day this morning.
+  expect(
+    waitingDays(
+      { status: 'open', created_at: '2026-12-16T23:00:00+08:00' },
+      Date.parse('2026-12-17T09:00:00+08:00'),
+    ),
+  ).toBe(1);
+  expect(
+    waitingDays(
+      { status: 'open', created_at: '2026-12-17T00:30:00+08:00' },
+      Date.parse('2026-12-17T23:30:00+08:00'),
+    ),
+  ).toBe(0);
 });

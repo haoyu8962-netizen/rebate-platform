@@ -350,10 +350,12 @@ export function addressValues(
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The calendar day in Beijing (+08:00) an instant falls on, as a day number. */
+const beijingDay = (ms: number): number => Math.floor((ms + 8 * 60 * 60 * 1000) / DAY_MS);
 
 /**
- * 后台体验 D-5: whole days a difference still open / processing has been waiting since created_at
- * (0 on its first day); undefined for a closed one or an unreadable time.
+ * 后台体验 D-5: calendar days (Beijing) a difference still open / processing has been waiting since
+ * created_at (0 on its first day); undefined for a closed one or an unreadable time.
  */
 export function waitingDays(
   item: { readonly status: ReconDiffStatus; readonly created_at: string },
@@ -362,7 +364,7 @@ export function waitingDays(
   if (!closable(item.status)) return undefined;
   const created = Date.parse(item.created_at);
   if (Number.isNaN(created)) return undefined;
-  return Math.max(0, Math.floor((now - created) / DAY_MS));
+  return Math.max(0, beijingDay(now) - beijingDay(created));
 }
 
 /** Query parameters of listAdminReconDiffs for a page under `filters`. */
