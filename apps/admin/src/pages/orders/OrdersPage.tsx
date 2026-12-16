@@ -15,6 +15,10 @@
 // detail=<order_id> to the address, so the full address opens it directly; closing it drops the
 // parameter and gives the focus back to that 【查看】, with the conditions, page and rows kept.
 // 【详情】 still goes to the full page. The sync status bar (./SyncStatusBar.tsx) stays above.
+// 后台体验: coming back (browser back, reload, the detail's 【返回】) also puts the scroll position
+// back (X-1); a new page or condition keeps the rows on screen under a loading layer instead of
+// emptying the table (B-8); UIDs show their first 8 characters with the full id on hover and copy
+// (X-2); the drawer has 【打开整页】 (B-6).
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -57,11 +61,15 @@ import {
   type CSSProperties,
   type MouseEvent,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { PlannedPage, plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import { CopyText } from '../../components/copy-text/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { FROM_LIST, useRestoreScroll } from '../../layout/list-memory.tsx';
+import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { ProductCell } from '../../components/product-cell/index.ts';
 import {
   defaultSettings,
@@ -73,7 +81,7 @@ import {
 import { ordersTexts as t } from '../../texts/orders.ts';
 import { platformExtraColumns } from './platforms.ts';
 import { OrderDrawer } from './OrderDrawer.tsx';
-import { FlagTags, StatusTag } from './parts.tsx';
+import { CodeName, FlagTags, StatusTag } from './parts.tsx';
 import { SyncDialog } from './SyncDialog.tsx';
 import { SyncRecords } from './SyncRecords.tsx';
 import { SyncStatusBar } from './SyncStatusBar.tsx';
@@ -273,6 +281,7 @@ export function OrdersPage({ access }: OrdersPageProps): ReactElement {
 }
 
 function OrdersList(): ReactElement {
+  const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const navigate = useNavigate();
   const location = useLocation();
@@ -348,11 +357,14 @@ function OrdersList(): ReactElement {
     };
   }, [getProvider, query, attempt]);
 
+  // The rows read last stay on screen (under the table's loading layer) until the answer comes;
+  // a failed read still clears them (the effect above).
   const load = (next: OrderQuery) => {
     setStatus('loading');
-    setData(undefined);
     setQuery(next);
   };
+
+  useRestoreScroll(status === 'ready');
 
   const retry = () => {
     setStatus('loading');
@@ -426,7 +438,7 @@ function OrdersList(): ReactElement {
   };
 
   const open = (orderId: string) => {
-    const state: OrdersBackState = { ordersQuery: query };
+    const state: OrdersBackState & typeof FROM_LIST = { ordersQuery: query, ...FROM_LIST };
     void navigate(`/orders/${encodeURIComponent(orderId)}`, { state });
   };
 
@@ -462,12 +474,12 @@ function OrdersList(): ReactElement {
     {
       key: 'product',
       title: t.columns.product,
-      width: 220,
+      width: 120,
       render: (_, row) =>
         row.title === null && row.image_url === null ? (
           t.dash
         ) : (
-          <div style={{ maxWidth: 220 }}>
+          <div style={{ maxWidth: 120 }}>
             <ProductCell title={row.title} imageUrl={row.image_url} />
           </div>
         ),
@@ -475,7 +487,7 @@ function OrdersList(): ReactElement {
     {
       key: 'user',
       title: t.columns.user,
-      width: 180,
+      width: 110,
       render: (_, row) =>
         row.user === null ? (
           <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
@@ -483,8 +495,8 @@ function OrdersList(): ReactElement {
           </Typography.Text>
         ) : (
           <Flex vertical gap={2}>
-            <span style={{ ...code, fontSize: token.fontSizeSM, wordBreak: 'break-all' }}>
-              <CopyText text={row.user.user_id} maxLength={WHOLE} />
+            <span style={{ fontSize: token.fontSizeSM }}>
+              <IdText value={row.user.user_id} />
             </span>
             <span style={{ ...code, ...secondary }}>{row.user.phone_masked ?? t.dash}</span>
           </Flex>
@@ -682,7 +694,7 @@ function OrdersList(): ReactElement {
         />
       </div>
     );
-  } else if (status === 'loading' || data === undefined) {
+  } else if (data === undefined || (status === 'loading' && data.items.length === 0)) {
     body = (
       <div style={inner}>
         <Flex
@@ -755,14 +767,25 @@ function OrdersList(): ReactElement {
     );
   } else {
     body = (
-      <Table<OrderRow>
-        rowKey="order_id"
-        size="middle"
-        columns={visibleColumns}
-        dataSource={data.items}
-        scroll={{ x: 'max-content' }}
-        pagination={pagination(data.total)}
-      />
+      <Flex vertical gap={8}>
+        {status === 'loading' ? (
+          <Flex align="center" gap={8}>
+            <ClockCircleOutlined aria-hidden style={{ color: token.colorTextTertiary }} />
+            <Typography.Text type="secondary" role="status">
+              {t.loading}
+            </Typography.Text>
+          </Flex>
+        ) : null}
+        <Table<OrderRow>
+          rowKey="order_id"
+          size="middle"
+          columns={visibleColumns}
+          dataSource={data.items}
+          loading={delayedLoading(status === 'loading', loadingClock)}
+          scroll={{ x: 'max-content' }}
+          pagination={pagination(data.total)}
+        />
+      </Flex>
     );
   }
 
@@ -784,7 +807,7 @@ function OrdersList(): ReactElement {
 
   const statusOptions = (kind: 'platform_status' | 'rebate_status', codes: readonly string[]) => [
     { value: ALL, label: t.filters.all },
-    ...codes.map((value) => ({ value, label: codeLabel(kind, value) })),
+    ...codes.map((value) => ({ value, label: <CodeName kind={kind} code={value} /> })),
   ];
   const pick = (value: string | undefined) => (value === ALL ? undefined : value);
   const cell = { marginBottom: 0, flex: '1 1 220px', minWidth: 200 } as const;
@@ -830,7 +853,11 @@ function OrdersList(): ReactElement {
       )}
       {syncOpen ? <SyncDialog onClose={() => setSyncOpen(false)} onDone={syncDone} /> : null}
       {recordsOpen ? <SyncRecords onClose={() => setRecordsOpen(false)} /> : null}
-      <OrderDrawer orderId={detailId} onClose={() => setDetailId(undefined)} />
+      <OrderDrawer
+        orderId={detailId}
+        onClose={() => setDetailId(undefined)}
+        onOpenFull={detailPlanned ? undefined : open}
+      />
       <Card>
         <ConfigProvider theme={FILTER_THEME}>
           {/* Each Select also carries its label as aria-label: the browser would otherwise read the
@@ -975,7 +1002,7 @@ function OrdersList(): ReactElement {
               name={t.tabs.rebateName}
               items={REBATE_STATUSES.map((value) => ({
                 key: value,
-                label: codeLabel('rebate_status', value),
+                label: <CodeName kind="rebate_status" code={value} />,
               }))}
               active={query.rebateStatus}
               onChoose={chooseRebate}
@@ -997,7 +1024,7 @@ function OrdersList(): ReactElement {
  */
 function ListTabs(props: {
   readonly name: string;
-  readonly items: readonly { readonly key: string; readonly label: string }[];
+  readonly items: readonly { readonly key: string; readonly label: ReactNode }[];
   readonly active: string | undefined;
   readonly onChoose: (key: string) => void;
 }): ReactElement {

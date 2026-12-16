@@ -140,9 +140,14 @@ const label = (names: Readonly<Record<string, string>>, code: string): string =>
   names[code] ?? code;
 export const platformLabel = (code: string): string => label(t.platforms, code);
 export const evidenceLabel = (code: string): string => label(t.evidence, code);
-/** Tag text of an evidence level: name and code; a submitted claim (null, not yet settled) shows the dash. */
+/**
+ * Tag text of an evidence level: its name (后台体验 X-3: the code goes to the hover title, see
+ * evidenceTitle); a submitted claim (null, not yet settled) shows the dash.
+ */
 export const evidenceText = (code: string | null): string =>
-  code === null ? t.dash : `${evidenceLabel(code)} ${code}`;
+  code === null ? t.dash : evidenceLabel(code);
+/** Hover title of an evidence tag: the code (none for the dash). */
+export const evidenceTitle = (code: string | null): string | undefined => code ?? undefined;
 export const statusLabel = (code: string): string => label(t.status, code);
 export const rejectReasonLabel = (code: string): string => label(t.rejectReasons, code);
 /** A historical link record may carry no scene (null): shown as the dash (unknown channel). */

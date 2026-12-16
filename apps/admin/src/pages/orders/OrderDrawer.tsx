@@ -3,8 +3,10 @@
 // GET /admin/v1/orders/{order_id}, once per opening (【重试】 after a failure reads again), and
 // shows the main fields of that order. Every opening shows only its own answer (loading until it
 // arrives, nothing from an earlier opening; ./drawer-state.ts); the full detail page (/orders/<order_id>) is unchanged and
-// stays behind the row's 【详情】. Display only: no amount is computed here.
-import { ReloadOutlined } from '@ant-design/icons';
+// stays behind the row's 【详情】. Display only: no amount is computed here. 后台体验 B-6: the first
+// line offers 【打开整页】 (the same full page as the row's 【详情】), so an order that needs handling
+// is one press away; it sits in the drawer's body because the shared drawer's title takes text only.
+import { ExportOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import { Button, Flex, Typography, theme } from 'antd';
 import { useEffect, useReducer, type ReactElement, type ReactNode } from 'react';
@@ -29,9 +31,15 @@ export interface OrderDrawerProps {
   /** The order shown; undefined: the drawer is closed. */
   readonly orderId: string | undefined;
   readonly onClose: () => void;
+  /** Opens the order's full detail page (as the row's 【详情】). */
+  readonly onOpenFull?: ((orderId: string) => void) | undefined;
 }
 
-export function OrderDrawer({ orderId, onClose }: OrderDrawerProps): ReactElement | null {
+export function OrderDrawer({
+  orderId,
+  onClose,
+  onOpenFull,
+}: OrderDrawerProps): ReactElement | null {
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const [state, dispatch] = useReducer(drawerStep, drawerClosed);
@@ -188,5 +196,30 @@ export function OrderDrawer({ orderId, onClose }: OrderDrawerProps): ReactElemen
     ];
   }
 
-  return <DetailDrawer open title={t.title} groups={groups} onClose={onClose} />;
+  const full: DetailDrawerProps['groups'] =
+    onOpenFull === undefined
+      ? []
+      : [
+          {
+            key: 'fullPage',
+            title: '',
+            fields: [
+              {
+                key: 'fullPage',
+                label: t.fullPageLabel,
+                value: (
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<ExportOutlined aria-hidden />}
+                    onClick={() => onOpenFull(orderId)}
+                  >
+                    {t.fullPage}
+                  </Button>
+                ),
+              },
+            ],
+          },
+        ];
+  return <DetailDrawer open title={t.title} groups={[...full, ...groups]} onClose={onClose} />;
 }
