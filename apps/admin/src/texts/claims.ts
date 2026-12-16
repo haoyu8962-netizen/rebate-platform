@@ -27,6 +27,10 @@ export const claimsTexts = {
   listTitle: '找回申请',
   autoMatchedNote:
     '自动匹配待确认（全部子订单证据为强）置顶显示；每张找回单都要由客服逐个子订单确认。',
+  /** 后台体验 A-5: on another tab while auto-matched claims wait (they are the ones to do first). */
+  autoMatchedWaiting: (count: number): string =>
+    `还有 ${count} 张「自动匹配待确认」的找回单（全部子订单证据为强），建议先处理。`,
+  autoMatchedGo: (count: number): string => `先处理自动匹配（${count}）`,
   columns: {
     claimId: '找回单号',
     orderNo: '订单号',

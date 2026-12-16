@@ -5,6 +5,11 @@
 // provider (GET /admin/v1/claims); the statistic cards and 【一键通过】 of the board are not built
 // this release. The applied conditions come from the address (`?status=` deep links, 【返回】
 // from a claim) and travel to the review page, so 【返回】 restores them.
+// 后台体验: the applied conditions, tab and page are also written to the address, so the browser's
+// back button and a reload keep them, with the scroll position (X-1); a new page or tab keeps the
+// rows on screen under a loading layer (B-8); claim ids and UIDs show their first 8 characters
+// (X-2); evidence shows its name only, the code on hover (X-3); on another tab, waiting
+// auto-matched claims are pointed out with a way to switch to them (A-5).
 import { InboxOutlined, ReloadOutlined, SearchOutlined, WarningOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
@@ -30,7 +35,10 @@ import {
   type ThemeConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
+import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
+import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { claimsTexts as t } from '../../texts/claims.ts';
 import {
@@ -44,6 +52,7 @@ import {
   beijingTime,
   evidenceLabel,
   evidenceText,
+  evidenceTitle,
   evidenceTone,
   failureOf,
   platformLabel,
@@ -67,6 +76,14 @@ export interface ClaimsPageProps {
 /** Router state handed to the review page: the list address 【返回】 goes back to. */
 export interface ClaimsBackState {
   readonly claimsSearch: string;
+}
+
+/** The address parameters of the list (adminListClaims names; searchOf writes them). */
+const ADDRESS_KEYS = ['status', 'platform', 'evidence_level', 'q', 'user_id', 'page'] as const;
+
+/** The list conditions as owned address values (absent ones are the default). */
+function addressOf(query: ClaimQuery): Record<string, string | undefined> {
+  return Object.fromEntries(new URLSearchParams(searchOf(query)));
 }
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'invalid' | 'forbidden';
@@ -123,13 +140,16 @@ export function ClaimsPage({ access }: ClaimsPageProps): ReactElement {
 function ClaimsList(): ReactElement {
   const getProvider = useDataProvider();
   const navigate = useNavigate();
-  const location = useLocation();
+  const loadingClock = useLoadingClock();
   const { token } = theme.useToken();
   const platformId = useId();
   const evidenceId = useId();
   const queryId = useId();
   const userId = useId();
-  const [query, setQuery] = useState<ClaimQuery>(() => queryFromSearch(location.search));
+  const address = useListAddress({ keys: ADDRESS_KEYS });
+  const [query, setQuery] = useState<ClaimQuery>(() =>
+    queryFromSearch(new URLSearchParams(address.initial).toString()),
+  );
   const [draft, setDraft] = useState<Draft>(() => draftOf(query));
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
@@ -163,13 +183,21 @@ function ClaimsList(): ReactElement {
     };
   }, [getProvider, query, attempt]);
 
+  useEffect(() => {
+    address.write(addressOf(query));
+  }, [address, query]);
+
+  useRestoreScroll(status === 'ready');
+
   const load = (next: ClaimQuery) => {
     setStatus('loading');
     setQuery(next);
   };
 
+  // After a failure the earlier rows do not come back while retrying (the skeleton shows instead).
   const retry = () => {
     setStatus('loading');
+    setData(undefined);
     setAttempt((value) => value + 1);
   };
 
@@ -202,7 +230,10 @@ function ClaimsList(): ReactElement {
   };
 
   const open = (claimId: string) => {
-    const state: ClaimsBackState = { claimsSearch: searchOf(query) };
+    const state: ClaimsBackState & typeof FROM_LIST = {
+      claimsSearch: searchOf(query),
+      ...FROM_LIST,
+    };
     void navigate(`/claims/${encodeURIComponent(claimId)}`, { state });
   };
 
@@ -213,9 +244,8 @@ function ClaimsList(): ReactElement {
     {
       key: 'claimId',
       title: t.columns.claimId,
-      width: 150,
-      // A claim's display number is its claim_id (a uuid): wrapped so every column fits.
-      render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.claim_id}</span>,
+      // A claim's display number is its claim_id (a uuid): its first 8 characters, all on hover.
+      render: (_, row) => <IdText value={row.claim_id} />,
     },
     {
       key: 'orderNo',
@@ -234,10 +264,11 @@ function ClaimsList(): ReactElement {
     {
       key: 'user',
       title: t.columns.user,
-      width: 150,
       render: (_, row) => (
         <Flex vertical gap={2}>
-          <span style={{ ...code, wordBreak: 'break-all' }}>{row.user.user_id}</span>
+          <span style={{ fontSize: token.fontSizeSM }}>
+            <IdText value={row.user.user_id} />
+          </span>
           <span style={{ ...code, ...secondary }}>{row.user.phone_masked ?? t.dash}</span>
         </Flex>
       ),
@@ -258,7 +289,11 @@ function ClaimsList(): ReactElement {
       key: 'evidence',
       title: t.columns.evidence,
       render: (_, row) => (
-        <Tag color={evidenceTone(row.evidence_level)} style={{ marginInlineEnd: 0 }}>
+        <Tag
+          color={evidenceTone(row.evidence_level)}
+          title={evidenceTitle(row.evidence_level)}
+          style={{ marginInlineEnd: 0 }}
+        >
           {evidenceText(row.evidence_level)}
         </Tag>
       ),
@@ -275,6 +310,7 @@ function ClaimsList(): ReactElement {
     {
       key: 'actions',
       title: t.columns.actions,
+      fixed: 'right',
       render: (_, row) => {
         const review = awaitsReview(row.status);
         return (
@@ -293,9 +329,12 @@ function ClaimsList(): ReactElement {
   ];
 
   const counts = data?.counts;
+  // Auto-matched claims come first (BR-ATTR-30): their count stands out while any wait.
+  const autoMatched = counts?.auto_matched ?? 0;
   const tabItems = [
     ...STATUSES.map((value: ClaimStatus) => {
       const count = counts?.[value] ?? 0;
+      const first = value === 'auto_matched';
       return {
         key: value,
         label: (
@@ -305,8 +344,11 @@ function ClaimsList(): ReactElement {
               <Badge
                 count={count}
                 overflowCount={Number.MAX_SAFE_INTEGER}
-                color={token.colorFillSecondary}
-                style={{ color: token.colorTextSecondary, boxShadow: 'none' }}
+                color={first ? token.colorWarning : token.colorFillSecondary}
+                style={{
+                  color: first ? token.colorTextLightSolid : token.colorTextSecondary,
+                  boxShadow: 'none',
+                }}
               />
             ) : null}
           </Flex>
@@ -368,7 +410,7 @@ function ClaimsList(): ReactElement {
         />
       </div>
     );
-  } else if (status === 'loading' || data === undefined) {
+  } else if (data === undefined || (status === 'loading' && data.items.length === 0)) {
     body = (
       <div style={inner}>
         <Flex
@@ -422,22 +464,31 @@ function ClaimsList(): ReactElement {
       </div>
     );
   } else {
+    // The rows read last stay under the table's loading layer until the new page answers.
     body = (
-      <Table<ClaimRow>
-        rowKey="claim_id"
-        size="middle"
-        columns={columns}
-        dataSource={data.items}
-        scroll={{ x: 'max-content' }}
-        pagination={{
-          current: query.page,
-          pageSize: PAGE_SIZE,
-          total: data.total,
-          showSizeChanger: false,
-          showTotal: (total) => t.total(total),
-        }}
-        onChange={changePage}
-      />
+      <Flex vertical gap={8}>
+        {status === 'loading' ? (
+          <Typography.Text type="secondary" role="status">
+            {t.loading}
+          </Typography.Text>
+        ) : null}
+        <Table<ClaimRow>
+          rowKey="claim_id"
+          size="middle"
+          columns={columns}
+          dataSource={data.items}
+          loading={delayedLoading(status === 'loading', loadingClock)}
+          scroll={{ x: 'max-content' }}
+          pagination={{
+            current: query.page,
+            pageSize: PAGE_SIZE,
+            total: data.total,
+            showSizeChanger: false,
+            showTotal: (total) => t.total(total),
+          }}
+          onChange={changePage}
+        />
+      </Flex>
     );
   }
 
@@ -487,7 +538,7 @@ function ClaimsList(): ReactElement {
                     { value: ALL, label: t.filters.evidenceAll },
                     ...EVIDENCE_LEVELS.map((value) => ({
                       value,
-                      label: `${evidenceLabel(value)} ${value}`,
+                      label: <span title={value}>{evidenceLabel(value)}</span>,
                     })),
                   ]}
                 />
@@ -544,7 +595,20 @@ function ClaimsList(): ReactElement {
             style={{ marginBottom: 8 }}
           />
           <Flex vertical gap={12}>
-            <Alert type="info" showIcon message={t.autoMatchedNote} />
+            {query.status !== undefined && query.status !== 'auto_matched' && autoMatched > 0 ? (
+              <Alert
+                type="warning"
+                showIcon
+                message={t.autoMatchedWaiting(autoMatched)}
+                action={
+                  <Button size="small" type="primary" onClick={() => changeTab('auto_matched')}>
+                    {t.autoMatchedGo(autoMatched)}
+                  </Button>
+                }
+              />
+            ) : (
+              <Alert type="info" showIcon message={t.autoMatchedNote} />
+            )}
             {body}
           </Flex>
         </Card>
