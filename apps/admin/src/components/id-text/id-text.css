@@ -1,0 +1,34 @@
+/* 后台体验 X-2: a long id (uuid) shows its first 8 characters; the full id stays the only text of
+   the cell (hover shows it, the button copies it). Colours come from @couli/ui-tokens variables. */
+.admin-id-text {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.admin-id-text__value {
+  display: inline-block;
+  /* 8 characters plus the ellipsis, in a monospace face where 1ch is one character. */
+  max-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.admin-id-text .admin-id-text__link[type] {
+  height: auto;
+  padding: 0;
+}
+.admin-id-text .admin-id-text__copy[data-state] {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+.admin-id-text .admin-id-text__copy[data-state='copied'] {
+  color: var(--color-status-success-text);
+}
+.admin-id-text .admin-id-text__copy[data-state='failed'] {
+  color: var(--color-status-error-text);
+}
