@@ -19,23 +19,28 @@ export type AmountRow = Selectable<DB['commission_split_amounts']>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * B2-03l: transaction-level lock of the app's drafting, taken before lockAppVersions. An app without
- * any version has no row to lock, so two first drafts would both read no greatest version_no and
- * take number 1. Only drafting takes it, always first, so it adds no lock cycle. The key space is
- * the 64-bit hash of a name prefixed by this module (as identity's lockDeviceRegistrations).
+ * B2-03l: the one advisory lock key of an app's rule versions, shared by lockAppVersions and
+ * shareAppVersions; a name prefixed by this module (as identity's lockDeviceRegistrations), hashed
+ * to 64 bits by the statement.
  */
-export async function lockAppDrafting(trx: Transaction<DB>, appId: string): Promise<void> {
-  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`commission.rule_drafts:${appId}`}, 0))`.execute(
-    trx,
-  );
+function versionsLockKey(appId: string): string {
+  return `commission.rule_versions:${appId}`;
 }
 
 /**
- * BR-CALC-11 / BR-CALC-22: FOR UPDATE on every version row of the app, in a fixed order (no
- * deadlock between two publishers). Conflicts with the snapshot writer's FOR SHARE on the
- * same rows until the caller commits; other apps' rows are not touched.
+ * BR-CALC-11 / BR-CALC-22: the lock of every use case that writes versions (draft, publish, revoke,
+ * delete), held until the caller's transaction ends. Two statements, in this order:
+ * 1. the app's advisory lock, exclusive. Row locks alone leave two gaps: an app without any version
+ *    has no row to lock (two first drafts would take the same version_no), and a reader that scans
+ *    the rows twice could meet a version inserted in between and wait in a cycle (40P01);
+ * 2. FOR UPDATE on every version row of the app, ordered by id: conflicts with anyone who locks the
+ *    rows directly. A statement of its own, after the wait, so it sees what committed meanwhile.
+ * Other apps' key and rows are not touched.
  */
 export async function lockAppVersions(trx: Transaction<DB>, appId: string): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${versionsLockKey(appId)}, 0))`.execute(
+    trx,
+  );
   await trx
     .withSchema('app')
     .selectFrom('commission_rule_versions')
@@ -47,12 +52,16 @@ export async function lockAppVersions(trx: Transaction<DB>, appId: string): Prom
 }
 
 /**
- * B2-03l: FOR SHARE on every version row of the app, in the same fixed order as lockAppVersions.
- * Validation, the trial and the snapshot writer take it: they wait for a publish, revoke, draft or delete that holds
- * FOR UPDATE until it commits (and such a writer waits for them), but not for each
- * other. The same order as the FOR UPDATE lock: no deadlock between them.
+ * B2-03l: the lock of validation, the trial and the order snapshot: the same advisory key as
+ * lockAppVersions, shared, then FOR SHARE on every version row of the app in the same order. They
+ * wait for a writer until it commits (and a writer waits for them), but not for each other. While
+ * the shared lock is held no version can be inserted or changed through lockAppVersions, so locking
+ * the rows again in a later statement meets no new row.
  */
 export async function shareAppVersions(trx: Transaction<DB>, appId: string): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${versionsLockKey(appId)}, 0))`.execute(
+    trx,
+  );
   await trx
     .withSchema('app')
     .selectFrom('commission_rule_versions')
@@ -292,14 +301,21 @@ export async function insertDraft(trx: Transaction<DB>, w: DraftWrite): Promise<
   return version;
 }
 
-/** Snapshots of the app with paid_at ∈ [from, to), with the order platform; by order_id. */
+/**
+ * Snapshots of the app with paid_at ∈ [from, to), with the order platform; by order_id.
+ * `appearedBy` (B2-03l, AdminCommissionRuleTrial.sample_to): only snapshots that had appeared by
+ * then, judged by the snapshot's own created_at (written from the Clock), that moment included. A
+ * snapshot created before it but committed a little after it counts as appeared. Absent: the whole
+ * window.
+ */
 export async function readSampleSplits(
   trx: Transaction<DB>,
   appId: string,
   from: Date,
   to: Date,
+  appearedBy?: Date,
 ): Promise<SplitRow[]> {
-  return trx
+  let query = trx
     .withSchema('app')
     .selectFrom('commission_splits as s')
     .innerJoin('order_keys as k', (join) =>
@@ -309,31 +325,39 @@ export async function readSampleSplits(
     .select('k.platform')
     .where('s.app_id', '=', appId)
     .where('s.paid_at', '>=', from)
-    .where('s.paid_at', '<', to)
-    .orderBy('s.order_id')
-    .execute();
+    .where('s.paid_at', '<', to);
+  if (appearedBy !== undefined) query = query.where('s.created_at', '<=', appearedBy);
+  return query.orderBy('s.order_id').execute();
 }
 
-/** Every amount version of the sample orders (same window), for the sample digest. */
+/**
+ * Every amount version of the sample orders (same window), for the sample digest. `appearedBy` as
+ * readSampleSplits, on the orders' snapshots and on the amount versions themselves: the same orders
+ * as readSampleSplits, with the amounts they had by then.
+ */
 export async function readSampleAmounts(
   trx: Transaction<DB>,
   appId: string,
   from: Date,
   to: Date,
+  appearedBy?: Date,
 ): Promise<AmountRow[]> {
-  const app = trx.withSchema('app');
-  return app
+  let query = trx
+    .withSchema('app')
     .selectFrom('commission_split_amounts')
     .selectAll()
     .where('app_id', '=', appId)
-    .where('order_id', 'in', (qb) =>
-      qb
+    .where('order_id', 'in', (qb) => {
+      const orders = qb
         .selectFrom('commission_splits')
         .select('order_id')
         .where('app_id', '=', appId)
         .where('paid_at', '>=', from)
-        .where('paid_at', '<', to),
-    )
+        .where('paid_at', '<', to);
+      return appearedBy === undefined ? orders : orders.where('created_at', '<=', appearedBy);
+    });
+  if (appearedBy !== undefined) query = query.where('created_at', '<=', appearedBy);
+  return query
     .orderBy('order_id')
     .orderBy('commission_version')
     .orderBy('role')

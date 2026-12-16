@@ -50,7 +50,6 @@ import {
   findVersion,
   insertDraft,
   insertTrial,
-  lockAppDrafting,
   lockAppVersions,
   markDeleted,
   markPublished,
@@ -410,15 +409,19 @@ interface SampleRows {
   readonly amounts: readonly AmountRow[];
 }
 
-/** The snapshots of [from, to) and every amount version of those orders (database only). */
+/**
+ * The snapshots of [from, to) and every amount version of those orders (database only). With
+ * `appearedBy`, only the snapshots and amount versions created by that moment.
+ */
 async function readSampleRows(
   tx: Transaction<DB>,
   appId: string,
   from: Date,
   to: Date,
+  appearedBy?: Date,
 ): Promise<SampleRows> {
-  const splits = await readSampleSplits(tx, appId, from, to);
-  const amounts = await readSampleAmounts(tx, appId, from, to);
+  const splits = await readSampleSplits(tx, appId, from, to, appearedBy);
+  const amounts = await readSampleAmounts(tx, appId, from, to, appearedBy);
   return { from, to, splits, amounts };
 }
 
@@ -557,9 +560,8 @@ export async function createDraft(
       'effective_from',
     ]);
   }
-  // B2-03l: version_no is the app's greatest + 1, so drafts of one app are serialised: on the
-  // drafting lock first (the app's first drafts find no version row to lock), then on the rows.
-  await lockAppDrafting(tx, input.appId);
+  // B2-03l: version_no is the app's greatest + 1, so drafts of one app are serialised, the first
+  // ones included (lockAppVersions' advisory lock: there is no version row to lock yet).
   await lockAppVersions(tx, input.appId);
   const now = deps.clock.now();
   if (input.baseVersionId !== null) {
@@ -690,6 +692,8 @@ export async function validateDraft(
  * 固定并保存 [请求时刻 - 7 天, 请求时刻) 窗口；发布重验同一窗口，不能滚动窗口。
  * B2-03l：请求时刻在等锁之前取定，窗口、现行列、校验的 publish_at 与 created_at 都用它；
  * 草稿状态、已删与基准仍按拿锁后重读的行判。
+ * 样本只含请求时刻及以前已出现的快照与金额版本，按它们自己的 created_at（写入方的 Clock）判，含等于；
+ * created_at 早于请求、提交略晚于请求的算已出现。发布复查读整个窗口，之后才出现的即样本变化。
  * 审计 action=commission.rule.trial；失败不能留下报告。
  */
 export async function runTrial(
@@ -727,7 +731,8 @@ export async function runTrial(
   const sampleFrom = shiftMs(now, -TRIAL_WINDOW_MS);
   const sampleTo = now;
 
-  const rows = await readSampleRows(tx, input.appId, sampleFrom, sampleTo);
+  // The contract's sample_to: an order whose snapshot appears after the request is not counted.
+  const rows = await readSampleRows(tx, input.appId, sampleFrom, sampleTo, now);
   let sampleHash: string;
   let report: RuleTrialReport;
   try {
@@ -829,7 +834,8 @@ export async function publish(
   const content = await readVersionContent(tx, input.appId, row.rule_version_id);
   rejectInvalid(validateRuleVersion(validationInput(row, content, deps.platforms, now, versions)));
 
-  // The trial's own window again (not a rolling one): any new or changed snapshot → re-run.
+  // The trial's own window again (not a rolling one): any new or changed snapshot → re-run. No
+  // appearedBy here: what appeared after the trial request must show up as a change.
   const rows = await readSampleRows(tx, input.appId, trial.sample_from, trial.sample_to);
   if (rows.splits.length !== trial.sample_count || digestOf(rows) !== trial.sample_hash) {
     throw new RulePublicationError('TRIAL_SAMPLE_CHANGED');

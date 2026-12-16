@@ -160,6 +160,7 @@ function trialResponder(): Responder {
   return (query) => {
     const sql = query.sql;
     const p = query.parameters;
+    if (sql.includes('pg_advisory_xact_lock')) return [];
     if (sql.startsWith('insert into "app"."commission_rule_trials"')) {
       return [
         {
@@ -554,6 +555,7 @@ it('[AC-B2-03l-UNIT#4] 问题所在字段：规则行、预留行、间推开关
 function deleteResponder(rows: unknown[], log: unknown[][]): Responder {
   return (query) => {
     const { sql, parameters: p } = query;
+    if (sql.includes('pg_advisory_xact_lock')) return [];
     if (sql.endsWith('for update')) return rows;
     if (sql.startsWith('update "app"."commission_rule_versions"')) {
       log.push([...p]);
@@ -752,30 +754,77 @@ function runnerOf(db: Kysely<DB>, clock: Clock) {
   return { runner, append };
 }
 
-it('[AC-B2-03l-UNIT#14] 起草先取按 App 的咨询锁，再锁版本行，再取最大号；其他写用例不取这把锁', async () => {
-  const log: string[] = [];
-  const keys: unknown[] = [];
-  const respond = draftResponder(null, []);
-  const db = await fakeDb((q) => {
-    if (q.sql.includes('pg_advisory_xact_lock')) keys.push(...q.parameters);
-    return respond(q);
-  }, log);
-  await db.transaction().execute((tx) => createDraft(tx, completeDraftInput, deps().deps));
-  expect(log[0]).toBe('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))');
-  expect(keys).toEqual([`commission.rule_drafts:${APP}`]);
-  expect(log[1]).toMatch(/"commission_rule_versions".* for update$/);
-  expect(log[2]).toContain('max("version_no")');
-
-  const others: string[] = [];
+it('[AC-B2-03l-UNIT#14] 六个用例先取同一把按 App 的咨询锁（写独占、读共享），再锁全部版本行；起草锁后才取最大号', async () => {
+  const actor = { adminUserId: 'a' };
   const row = { ...draft, version_no: 2, note: null, deleted_at: null };
-  const removing = await fakeDb(deleteResponder([base, row], []), others);
-  await removing
-    .transaction()
-    .execute((tx) =>
-      deleteDraft(tx, { appId: APP, actor: { adminUserId: 'd' }, draftId: 'draft' }, deps().deps),
-    );
-  expect(others[0]).toMatch(/for update$/);
-  expect(others.some((sql) => sql.includes('pg_advisory'))).toBe(false);
+  const onDraft = { appId: APP, actor, draftId: 'draft' };
+  const published = { appId: APP, actor, versionId: 'base' };
+  const d = deps().deps;
+  const exclusive = {
+    advisory: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+    rows: /^select "rule_version_id" from "app"\."commission_rule_versions" where "app_id" = \$1 order by "rule_version_id" for update$/,
+  };
+  const shared = {
+    advisory: 'SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))',
+    rows: /^select "rule_version_id" from "app"\."commission_rule_versions" where "app_id" = \$1 order by "rule_version_id" for share$/,
+  };
+  type Run = (tx: Parameters<typeof createDraft>[0]) => Promise<unknown>;
+  const cases: { name: string; lock: typeof shared; respond: Responder; run: Run }[] = [
+    {
+      name: '起草',
+      lock: exclusive,
+      respond: draftResponder(null, []),
+      run: (tx) => createDraft(tx, completeDraftInput, d),
+    },
+    {
+      name: '发布',
+      lock: exclusive,
+      respond: (q) => (q.sql.includes('"commission_rule_trials"') ? [] : trialResponder()(q)),
+      run: (tx) => expectCode(publish(tx, { ...onDraft, trialId: TRIAL_ID }, d), 'TRIAL_NOT_FOUND'),
+    },
+    {
+      name: '撤销',
+      lock: exclusive,
+      respond: trialResponder(),
+      run: (tx) => expectCode(revoke(tx, published, d), 'VERSION_ALREADY_EFFECTIVE'),
+    },
+    {
+      name: '删除草稿',
+      lock: exclusive,
+      respond: deleteResponder([base, row], []),
+      run: (tx) => deleteDraft(tx, onDraft, d),
+    },
+    {
+      name: '校验',
+      lock: shared,
+      respond: trialResponder(),
+      run: (tx) => validateDraft(tx, onDraft, d),
+    },
+    {
+      name: '试算',
+      lock: shared,
+      respond: trialResponder(),
+      run: (tx) => expectCode(runTrial(tx, onDraft, d), 'TRIAL_FAILED'),
+    },
+  ];
+  for (const c of cases) {
+    const log: string[] = [];
+    const parameters: unknown[] = [];
+    const db = await fakeDb((q) => {
+      parameters.push(q.parameters);
+      return c.respond(q);
+    }, log);
+    await db.transaction().execute(c.run);
+    expect(log[0], c.name).toBe(c.lock.advisory);
+    expect(log[1], c.name).toMatch(c.lock.rows);
+    expect(parameters.slice(0, 2), c.name).toEqual([[`commission.rule_versions:${APP}`], [APP]]);
+    // 只有这一把咨询锁，只取一次。
+    expect(
+      log.filter((sql) => sql.includes('pg_advisory')),
+      c.name,
+    ).toHaveLength(1);
+    if (c.name === '起草') expect(log[2]).toContain('max("version_no")');
+  }
 });
 
 it('[AC-B2-03l-UNIT#15] 列表与详情各在一个 repeatable read 只读事务里读完；写用例不改隔离级别', async () => {
@@ -949,4 +998,87 @@ it('[AC-B2-03l-UNIT#18] 基准或试算编号不是 UUID：不拿去查库，按
   );
   expect(seen).not.toContain('unknown');
   expect(log.some((sql) => /^(insert|update)/.test(sql))).toBe(false);
+});
+
+// ---- B2-03l, money review r2: the trial's sample is what had appeared when it was requested ----
+
+/**
+ * The trial / publish statements over a set of stored snapshots. A sample statement carrying the
+ * created_at condition gets only the snapshots created by its last parameter, as PG would answer.
+ */
+function sampleStore(snapshots: (typeof split)[]) {
+  const respond = trialResponder();
+  const samples: CompiledQuery[] = [];
+  let trial: unknown[] = [];
+  const responder: Responder = (q) => {
+    if (q.sql.startsWith('insert into "app"."commission_rule_trials"')) {
+      trial = respond(q);
+      return trial;
+    }
+    if (q.sql.includes('"commission_rule_trials"')) return trial;
+    if (q.sql.startsWith('update "app"."commission_rule_versions"')) {
+      return [{ ...draft, status: 'published', published_at: new Date(NOW) }];
+    }
+    if (q.sql.includes('"commission_splits"')) samples.push(q);
+    if (q.sql.includes('"commission_splits" as "s"')) {
+      if (!q.sql.includes('"s"."created_at" <=')) return snapshots;
+      const by = q.parameters.at(-1) as Date;
+      return snapshots.filter((s) => s.created_at.getTime() <= by.getTime());
+    }
+    return respond(q);
+  };
+  return { responder, samples };
+}
+
+it('[AC-B2-03l-UNIT#24] 试算两条读样本语句都按请求时刻截止 created_at（含等于）；发布复查不截止，请求后才出现的快照 → TRIAL_SAMPLE_CHANGED', async () => {
+  const requested = new Date(NOW);
+  const from = new Date('2030-06-05T12:00:00+08:00');
+  const resolver = resolverOf(async () => ({ owner, direct, indirect: grand, warnings: [] }));
+  const actor = { adminUserId: 'p' };
+  // split 的 created_at 正好等于请求时刻；late 在付款窗口内付款，请求两秒后才生成快照。
+  const late = {
+    ...split,
+    order_id: 'order-2',
+    created_at: new Date('2030-06-12T12:00:02+08:00'),
+  };
+  const snapshots = [split];
+  const store = sampleStore(snapshots);
+  const log: string[] = [];
+  const db = await fakeDb(store.responder, log);
+  const { deps: d, append } = deps(resolver, new FixedClock('2030-06-12T12:00:05+08:00'));
+  const runOnce = () =>
+    db.transaction().execute((tx) => runTrial(tx, { ...context, requestedAt: requested }, d));
+  const publishWith = (trialId: string) =>
+    db
+      .transaction()
+      .execute((tx) => publish(tx, { appId: APP, actor, draftId: 'draft', trialId }, d));
+
+  const unchanged = await runOnce();
+  expect(unchanged.sampleCount).toBe(1);
+  await expect(publishWith(unchanged.trialId)).resolves.toMatchObject({ status: 'published' });
+
+  snapshots.push(late);
+  store.samples.length = 0;
+  const trial = await runOnce();
+  expect(trial).toMatchObject({ sampleCount: 1, sampleHash: unchanged.sampleHash });
+  expect(trial.report).toEqual(unchanged.report);
+  const [splits, amounts] = store.samples;
+  expect(store.samples).toHaveLength(2);
+  expect(splits?.sql).toContain('"s"."created_at" <= $4');
+  expect(splits?.parameters).toEqual([APP, from, requested, requested]);
+  expect(amounts?.sql.match(/"created_at" <= \$\d/g)).toHaveLength(2);
+  expect(amounts?.parameters).toEqual([APP, APP, from, requested, requested, requested]);
+
+  store.samples.length = 0;
+  log.length = 0;
+  append.mockClear();
+  await expectCode(publishWith(trial.trialId), 'TRIAL_SAMPLE_CHANGED');
+  expect(store.samples).toHaveLength(2);
+  for (const query of store.samples) expect(query.sql).not.toContain('"created_at"');
+  expect(store.samples.map((query) => query.parameters)).toEqual([
+    [APP, from, requested],
+    [APP, APP, from, requested],
+  ]);
+  expect(log.some((sql) => sql.startsWith('update'))).toBe(false);
+  expect(append).not.toHaveBeenCalled();
 });
