@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { ordersTexts } from '../../texts/orders.ts';
 import { OrderDrawer } from './OrderDrawer.tsx';
@@ -17,8 +17,22 @@ configure({ asyncUtilTimeout: 10_000 });
 
 const OID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6a01';
 
+beforeEach(() => {
+  // antd reads breakpoints through matchMedia, which jsdom does not provide.
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
+  }));
+});
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 function mount(onOpenFull?: (orderId: string) => void): void {

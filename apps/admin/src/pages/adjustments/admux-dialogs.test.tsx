@@ -1,6 +1,7 @@
 // 后台体验 D-3 / D-4（新建调账抽屉）、D-6（红冲后余额为负）、N-1（坏账核销拦截提示）的单元测试。
 // 写入与读取不在这里测：useAdjustmentWrite 与 useRead 都换成桩，打开不发任何请求。
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
@@ -52,15 +53,18 @@ afterEach(() => {
 });
 
 function renderCreate(onClose: () => void): HTMLElement {
+  // Without motion: jsdom never ends a leave animation, so a closed dialog would stay in the page.
   render(
-    <CreateDrawer
-      open
-      planned={false}
-      clock={clock}
-      onClose={onClose}
-      onCreated={() => {}}
-      onCheck={() => {}}
-    />,
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <CreateDrawer
+        open
+        planned={false}
+        clock={clock}
+        onClose={onClose}
+        onCreated={() => {}}
+        onCheck={() => {}}
+      />
+    </ConfigProvider>,
   );
   return screen.getByRole('dialog');
 }

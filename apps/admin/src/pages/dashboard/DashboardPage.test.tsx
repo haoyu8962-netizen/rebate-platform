@@ -16,7 +16,13 @@ const custom = vi.fn(() => {
   if (next === undefined) throw new Error('unexpected request');
   return next();
 });
-vi.mock('@refinedev/core', () => ({ useDataProvider: () => () => ({ custom }) }));
+// The same getter on every render, as Refine's useDataProvider (a useCallback) gives.
+const provider = vi.hoisted(() => ({ custom: undefined as unknown }));
+vi.mock('@refinedev/core', () => {
+  const getProvider = () => provider;
+  return { useDataProvider: () => getProvider };
+});
+provider.custom = custom;
 
 const ACCESS = {} as AccessControl;
 const { todo: todoTexts } = t;

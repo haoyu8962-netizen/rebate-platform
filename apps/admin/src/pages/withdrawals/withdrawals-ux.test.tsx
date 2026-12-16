@@ -2,7 +2,7 @@
 // 顶部说明按权限（E-4）、审核通过与批量通过确认框的实付合计（C-4）。只读、不发写请求。
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { addFen, formatYuanAdmin, parseFen } from '@couli/money';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { BatchApprove } from './BatchApprove.tsx';
@@ -25,10 +25,24 @@ vi.mock('@refinedev/core', async (importOriginal) => ({
   useDataProvider: () => () => ({ custom }),
 }));
 
+beforeEach(() => {
+  // antd reads breakpoints through matchMedia, which jsdom does not provide.
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
+  }));
+});
 afterEach(() => {
   cleanup();
   custom.mockReset();
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 const t = withdrawalsTexts;
