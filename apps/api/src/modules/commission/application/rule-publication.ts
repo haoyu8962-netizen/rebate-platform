@@ -50,6 +50,7 @@ import {
   findVersion,
   insertDraft,
   insertTrial,
+  lockAppDrafting,
   lockAppVersions,
   markDeleted,
   markPublished,
@@ -96,6 +97,11 @@ export interface RulePublicationContext {
 export interface CreateRuleDraftInput extends RulePublicationContext {
   /** ISO 8601 +08:00 解析后的时刻；建草稿时写定，比较精度到秒。 */
   readonly effectiveFrom: Date;
+  /**
+   * B2-03l: the request's own text of effectiveFrom, when there is one. It, not the Date, is what
+   * validateRuleVersion judges: without +08:00 → INVALID_EFFECTIVE_FROM (BR-CALC-11).
+   */
+  readonly effectiveFromText?: string;
   readonly baseVersionId: string | null;
   readonly indirectEnabled: boolean;
   readonly rules: readonly RuleVersionRow[];
@@ -109,6 +115,14 @@ export interface RuleDraftInput extends RulePublicationContext {
 }
 
 export type ValidateRuleDraftInput = RuleDraftInput;
+
+export interface RunRuleTrialInput extends RuleDraftInput {
+  /**
+   * B2-03l: the moment the trial was requested, read from the Clock before the transaction began.
+   * Absent: runTrial reads the Clock itself, before it waits for any lock.
+   */
+  readonly requestedAt?: Date;
+}
 
 export interface PublishRuleInput extends RuleDraftInput {
   readonly trialId: string;
@@ -537,13 +551,15 @@ export async function createDraft(
   }
   let effectiveIso: string;
   try {
-    effectiveIso = toChinaIso(input.effectiveFrom);
+    effectiveIso = input.effectiveFromText ?? toChinaIso(input.effectiveFrom);
   } catch {
     throw new RulePublicationError('INVALID_EFFECTIVE_FROM', 'effectiveFrom is out of range', [
       'effective_from',
     ]);
   }
-  // B2-03l: version_no is the app's greatest + 1, so drafts of one app are serialised on the lock.
+  // B2-03l: version_no is the app's greatest + 1, so drafts of one app are serialised: on the
+  // drafting lock first (the app's first drafts find no version row to lock), then on the rows.
+  await lockAppDrafting(tx, input.appId);
   await lockAppVersions(tx, input.appId);
   const now = deps.clock.now();
   if (input.baseVersionId !== null) {
@@ -671,17 +687,19 @@ export async function validateDraft(
 
 /**
  * 样本来自本 app 的 commission_splits（平台经 order_keys），金额版本也纳入摘要。
- * 固定并保存 [Clock - 7 天, Clock) 窗口；发布重验同一窗口，不能滚动窗口。
+ * 固定并保存 [请求时刻 - 7 天, 请求时刻) 窗口；发布重验同一窗口，不能滚动窗口。
+ * B2-03l：请求时刻在等锁之前取定，窗口、现行列、校验的 publish_at 与 created_at 都用它；
+ * 草稿状态、已删与基准仍按拿锁后重读的行判。
  * 审计 action=commission.rule.trial；失败不能留下报告。
  */
 export async function runTrial(
   tx: Transaction<DB>,
-  input: RuleDraftInput,
+  input: RunRuleTrialInput,
   deps: RulePublicationDependencies,
 ): Promise<RuleTrialResult> {
+  const now = input.requestedAt ?? deps.clock.now();
   // B2-03l: FOR SHARE on the app's versions first; a draft deleted meanwhile is not found.
   await shareAppVersions(tx, input.appId);
-  const now = deps.clock.now();
   const versions = await readAppVersions(tx, input.appId);
   const row = versionIn(versions, input.draftId);
   publishStep(row);
@@ -932,7 +950,8 @@ export interface ListRuleVersionsInput {
 
 /**
  * B2-03l: one page of the app's versions, newest created_at first, deleted drafts left out, with
- * in_effect from all the app's versions (versionInEffect at the Clock). Reads only, no audit.
+ * in_effect from all the app's versions (versionInEffect at the Clock). Reads only, no audit. The
+ * caller's transaction is REPEATABLE READ, so the page, the total and in_effect agree.
  */
 export async function listVersions(
   tx: Transaction<DB>,
@@ -954,6 +973,7 @@ export async function listVersions(
 /**
  * B2-03l: one version with its rule and reserve rows; unknown, another app's or a deleted draft →
  * VERSION_NOT_FOUND. One read of the app's versions: a delete either committed before it or not.
+ * The detail route reads on REPEATABLE READ: the content is of the same moment.
  */
 export async function readVersion(
   tx: Transaction<DB>,
@@ -981,7 +1001,7 @@ export interface RulePublicationRunnerOptions {
 
 /** B2-03l: a draft as the admin route receives it, effective_from still the request's text. */
 export interface CreateRuleDraftRequest extends Omit<CreateRuleDraftInput, 'effectiveFrom'> {
-  /** ISO 8601 date-time (route schema format date-time); unparsable → INVALID_EFFECTIVE_FROM. */
+  /** ISO 8601 date-time (route schema format date-time); not +08:00 → INVALID_EFFECTIVE_FROM. */
   readonly effectiveFrom: string;
 }
 
@@ -1033,14 +1053,18 @@ export function createRulePublicationRunner(
     const inEffect = versionInEffect(await readAppVersions(trx, appId), clock.now());
     return { row, inEffect: row.rule_version_id === inEffect?.rule_version_id };
   };
+  /** The reads take several statements: one snapshot for all of them. Writes stay READ COMMITTED. */
+  const snapshot = () =>
+    db.transaction().setIsolationLevel('repeatable read').setAccessMode('read only');
   return {
-    list: (input) => db.transaction().execute((trx) => listVersions(trx, input, { clock })),
-    detail: (input) => db.transaction().execute((trx) => readVersion(trx, input, { clock })),
+    list: (input) => snapshot().execute((trx) => listVersions(trx, input, { clock })),
+    detail: (input) => snapshot().execute((trx) => readVersion(trx, input, { clock })),
     create: (input) =>
       db.transaction().execute(async (trx) => {
         const draft: CreateRuleDraftInput = {
           ...input,
           effectiveFrom: instantOf(input.effectiveFrom, clock),
+          effectiveFromText: input.effectiveFrom,
         };
         const row = await createDraft(trx, draft, await full(trx, input.appId));
         return readVersion(trx, { appId: input.appId, versionId: row.rule_version_id }, { clock });
@@ -1049,8 +1073,16 @@ export function createRulePublicationRunner(
       db
         .transaction()
         .execute(async (trx) => validateDraft(trx, input, await full(trx, input.appId))),
-    trial: (input) =>
-      db.transaction().execute(async (trx) => runTrial(trx, input, await full(trx, input.appId))),
+    trial: async (input) => {
+      // BR-CALC-22: the window ends when the trial was requested, not when a connection or a lock
+      // became free.
+      const requestedAt = clock.now();
+      return db
+        .transaction()
+        .execute(async (trx) =>
+          runTrial(trx, { ...input, requestedAt }, await full(trx, input.appId)),
+        );
+    },
     publish: (input) =>
       db.transaction().execute(async (trx) => {
         const row = await publish(trx, input, await full(trx, input.appId));

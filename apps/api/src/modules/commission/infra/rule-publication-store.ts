@@ -8,7 +8,7 @@
 // comes from the injected Clock.
 import type { DB } from '@couli/db';
 import type { RuleVersionReserve, RuleVersionRow } from '@couli/domain';
-import type { Selectable, Transaction } from 'kysely';
+import { sql, type Selectable, type Transaction } from 'kysely';
 import type { RuleReserve, RuleRow, RuleVersion } from '../domain/rules.ts';
 
 export type VersionRow = Selectable<DB['commission_rule_versions']>;
@@ -16,10 +16,24 @@ export type TrialRow = Selectable<DB['commission_rule_trials']>;
 export type SplitRow = Selectable<DB['commission_splits']> & { readonly platform: string };
 export type AmountRow = Selectable<DB['commission_split_amounts']>;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * B2-03l: transaction-level lock of the app's drafting, taken before lockAppVersions. An app without
+ * any version has no row to lock, so two first drafts would both read no greatest version_no and
+ * take number 1. Only drafting takes it, always first, so it adds no lock cycle. The key space is
+ * the 64-bit hash of a name prefixed by this module (as identity's lockDeviceRegistrations).
+ */
+export async function lockAppDrafting(trx: Transaction<DB>, appId: string): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`commission.rule_drafts:${appId}`}, 0))`.execute(
+    trx,
+  );
+}
+
 /**
  * BR-CALC-11 / BR-CALC-22: FOR UPDATE on every version row of the app, in a fixed order (no
  * deadlock between two publishers). Conflicts with the snapshot writer's FOR SHARE on the
- * published rows until the caller commits; other apps' rows are not touched.
+ * same rows until the caller commits; other apps' rows are not touched.
  */
 export async function lockAppVersions(trx: Transaction<DB>, appId: string): Promise<void> {
   await trx
@@ -34,9 +48,9 @@ export async function lockAppVersions(trx: Transaction<DB>, appId: string): Prom
 
 /**
  * B2-03l: FOR SHARE on every version row of the app, in the same fixed order as lockAppVersions.
- * Validation and the trial take it: they wait for a publish, revoke, draft or delete that holds
- * FOR UPDATE until it commits (and such a writer waits for them), but not for each other or for
- * the snapshot writer's FOR SHARE. The same order as the FOR UPDATE lock: no deadlock between them.
+ * Validation, the trial and the snapshot writer take it: they wait for a publish, revoke, draft or delete that holds
+ * FOR UPDATE until it commits (and such a writer waits for them), but not for each
+ * other. The same order as the FOR UPDATE lock: no deadlock between them.
  */
 export async function shareAppVersions(trx: Transaction<DB>, appId: string): Promise<void> {
   await trx
@@ -65,12 +79,16 @@ export async function readAppVersions(trx: Transaction<DB>, appId: string): Prom
     .execute();
 }
 
-/** One version of the app; a deleted draft is not found (B2-03l). */
+/**
+ * One version of the app; a deleted draft is not found (B2-03l), nor is an id that is not a UUID
+ * (the route only bounds its length; the uuid column would refuse it with a database error).
+ */
 export async function findVersion(
   trx: Transaction<DB>,
   appId: string,
   ruleVersionId: string,
 ): Promise<VersionRow | undefined> {
+  if (!UUID.test(ruleVersionId)) return undefined;
   return trx
     .withSchema('app')
     .selectFrom('commission_rule_versions')
@@ -359,11 +377,13 @@ export async function insertTrial(trx: Transaction<DB>, w: TrialWrite): Promise<
     .executeTakeFirstOrThrow();
 }
 
+/** One trial of the app; an id that is not a UUID is not found (as findVersion). */
 export async function findTrial(
   trx: Transaction<DB>,
   appId: string,
   trialId: string,
 ): Promise<TrialRow | undefined> {
+  if (!UUID.test(trialId)) return undefined;
   return trx
     .withSchema('app')
     .selectFrom('commission_rule_trials')

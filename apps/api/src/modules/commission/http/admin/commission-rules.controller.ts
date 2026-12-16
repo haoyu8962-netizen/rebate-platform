@@ -275,7 +275,7 @@ export class AdminCommissionRulesController {
           appId: actor.appId,
           actor: { adminUserId: actor.adminId },
           ip: ipOf(request),
-          // The route schema checked the date-time format; an unparsable one fails as
+          // The route schema checked the date-time format; one without +08:00 (BR-CALC-11) fails as
           // INVALID_EFFECTIVE_FROM in the service.
           effectiveFrom: body.effective_from,
           baseVersionId: body.base_version_id,

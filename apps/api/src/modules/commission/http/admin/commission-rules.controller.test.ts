@@ -241,3 +241,21 @@ it('[AC-B2-03l-UNIT#13] 不可映射的照原样上抛（50001）：试算算不
   expect(thrown).toBeInstanceOf(HttpException);
   expect((thrown as HttpException).getStatus()).toBe(409);
 });
+
+it('[AC-B2-03l-UNIT#19] 起草：生效时间不带 +08:00、基准不存在，发布：试算不存在，都回 20001 与所在字段', () => {
+  expect(refused(e('INVALID_EFFECTIVE_FROM', ['effective_from']), 'create')).toEqual({
+    status: 400,
+    code: 20001,
+    data: { fields: ['effective_from'], reason: 'commission_rule_invalid' },
+  });
+  expect(refused(e('VERSION_NOT_FOUND'), 'create')).toEqual({
+    status: 400,
+    code: 20001,
+    data: { fields: ['base_version_id'] },
+  });
+  expect(refused(e('TRIAL_NOT_FOUND'), 'publish')).toEqual({
+    status: 400,
+    code: 20001,
+    data: { fields: ['trial_id'] },
+  });
+});
