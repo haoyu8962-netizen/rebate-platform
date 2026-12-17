@@ -8,6 +8,11 @@ type: impl
 # 「发布后立即生效」要等契约把草稿的生效时间改为可空，另开契约单；先做其余部分，契约合并后补这一项，补上之前本单不落地。比例上限只从服务端校验结果取，页面不写死数值。
 # 界面：整页编辑，不用抽屉；发布结果未知时不重发，先核对版本状态；错误文案照 BR-TEXT-14。提交前真实启动后台走一遍，浏览器控制台 0 报错，截 1440 与 1280 宽。
 # 规则决定每单分账，按资金页面评审（money）。规划版本指针升级后 refs_hash 重算。
+# 台账补丁 1（2026-12-17，编排 D10-4187）：拆三张，本单收窄；title 照旧写全页（已存在台账的 title 不改，D10-3492），范围以本段为准。规格与用例编号见运行目录（不入库）。
+#   本单只做：菜单与权限、版本列表、生效版本卡、待生效条、只读详情、撤销、删除草稿、planned 占位（规格用例 001–009、036–039、041、042）。
+#   编辑器、保存、校验、未保存改动、差异高亮在 F1-08ck；试算、发布、金额例子、结果未知、「发布后立即生效」在 F1-08cl。
+#   paths 去掉 contracts/texts.admin.default.json：三个存储状态的中文名已在库里，派生状态名放页面文案。
+#   落地先后改为：八个操作还标 planned 时页面是占位，本单可先落地；F1-08cl 落地前不晋升（取代上文「落地仍排在 B2-03l 之后」与「补上之前本单不落地」）。任务 PR 等 #1207 合并后变基再开。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07, BR-CALC-02]
 refs_hash:
   BR-CALC-22: 2655002e85fb
@@ -22,7 +27,6 @@ paths:
   - 'apps/admin/src/texts/index.ts'
   - 'apps/admin/src/resources/index.ts'
   - 'apps/admin/src/App.tsx'
-  - 'contracts/texts.admin.default.json'
 test_paths:
   - 'test/spec/frontend/admin-commission-rules/**' # 新目录
 impl: claude

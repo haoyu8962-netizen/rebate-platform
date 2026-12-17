@@ -1,0 +1,29 @@
+id: F1-08cl
+repo: rebate-platform
+title: 'F1-08cl：后台「分佣规则」试算与发布——试算报告、发布确认与 10 元例子、发布结果未知先核对、「发布后立即生效」'
+type: impl
+# 2026-12-17 入账（A4 后台页面第三张；负责人 2026-12-17 同意开工，编排 D10-4187 把 F1-08cj 拆成三张）。规格用例 024–034、044–046；规格不入公开仓库。
+# 只做：试算报告（含零样本、过期、样本变化、没有回应）；发布确认（从什么时刻起付款的订单按新比例算、与基准的差异、按当前值算的 10 元例子，写清「按 L1 会员自购、上级也是 L1 举例」）；发布被拒各情形；结果未知时不重发、先核对版本状态；发布成功回列表；生效时间可选「发布后立即生效」；真实浏览器整页走一遍。
+# 依赖还差一张：把草稿生效时间改为可空、比例上限放宽到 100% 的契约单（还没入账、没有编号，等 couli #152 合并）。入账后由台账补丁补进 deps；在那之前不写「发布后立即生效」相关用例，本单也不落地。本单落地前整页不晋升。
+# 例子只用 packages/money 的函数，不引入 @couli/domain；规则测试里用 splitCommission 对照。发布、试算不弹二次验证。
+# 规则决定每单分账，按资金页面评审（money）。画板与截图不入公开仓库。SPEC_REF 升级后 refs_hash 重算。
+refs: [BR-CALC-22, BR-CALC-11, BR-CALC-07, BR-CALC-05, BR-CALC-02]
+refs_hash:
+  BR-CALC-22: 2655002e85fb
+  BR-CALC-11: 32a4bb92195a
+  BR-CALC-07: dabd48fba586
+  BR-CALC-05: a79620a3b077
+  BR-CALC-02: 0ffe8a4d0b65
+deps: [F1-08ck]
+paths:
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+  - 'apps/admin/src/App.tsx'
+test_paths:
+  - 'test/spec/frontend/admin-commission-rules-publish/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-commission-rules-publish/**'
+status: todo
