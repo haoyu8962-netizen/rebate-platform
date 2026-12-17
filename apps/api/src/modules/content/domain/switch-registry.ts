@@ -91,8 +91,9 @@ const REGISTRY: readonly SwitchSpec[] = Object.freeze([
   }),
   spec('search.enabled.<platform>', null, ALL),
   // B1-05zj (D10-664 S-09, D10-736): the product detail v3 switches, in 04 §10.2 table order.
-  // `<platform>` here means taobao / jd / pdd; the registry keeps no platform list, so every key
-  // of a pattern shares the one default (off) and no per-platform override is recorded.
+  // `<platform>` here means taobao / jd / pdd (the admin list spells them out, LISTED_VALUES
+  // below); every key of a pattern shares the one default (off) and no per-platform override is
+  // recorded.
   // 进店 must not default on (BR-PRICE-21 细则「进店」).
   spec('shop.entry.enabled.<platform>', false, ALL),
   // 销量与店铺评分 stay off until measured (BR-TEXT-13 细则「虚拟数据」).
@@ -143,6 +144,59 @@ const REGISTRY: readonly SwitchSpec[] = Object.freeze([
 
 const PLACEHOLDERS = new Set(['<platform>', '<channel>', '<pay_channel>', '<name>']);
 const PATTERNS = REGISTRY.map((entry) => ({ entry, segments: entry.pattern.split('.') }));
+
+/**
+ * F1-10kd: the placeholder values the admin list (GET /admin/v1/kill-switches) spells out as one
+ * row each even before anything is written, so the console has a row for the first change. Display
+ * only: lookups (switchSpecOf), defaults and permissions never read this list, and it records no
+ * default (per-value defaults stay in defaultOverrides).
+ */
+const LISTED_VALUES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  // 04 §10.2 per-platform switches: the platforms in 内测 (contracts/enums/platform.yaml
+  // `platform`: taobao, jd, pdd, all M-内测; the others are P1).
+  '<platform>': Object.freeze(['taobao', 'jd', 'pdd']),
+  // 04 §10.2 payout.channel_enabled.<channel> defaults (alipay on, bank_card / wechat off);
+  // contracts/enums/fund.yaml `payout_method`.
+  '<channel>': Object.freeze(['alipay', 'bank_card', 'wechat']),
+  // 04 §10.2 pay.channel_enabled.wechat_pay / .alipay; contracts/enums/pay.yaml `pay_channel`.
+  '<pay_channel>': Object.freeze(['wechat_pay', 'alipay']),
+  // `<name>` (agent.tools.<name>.enabled) is not spelled out: tool names belong to the agent
+  // module, and every tool has a seeded config_items row, which the list shows as a stored key.
+});
+
+/** F1-10kd: the values the admin list spells out for `placeholder` (empty for `<name>`). */
+export function listedPlaceholderValues(placeholder: string): readonly string[] {
+  return Object.hasOwn(LISTED_VALUES, placeholder) ? (LISTED_VALUES[placeholder] ?? []) : [];
+}
+
+/**
+ * F1-10kd: the concrete keys of the admin list, each once, in list order: entries in registry
+ * order; a literal key as is; a key pattern as the union of its LISTED_VALUES keys, its
+ * defaultOverrides keys and those of `storedKeys` that belong to it (stored keys outside the
+ * listed values included), sorted by key. Stored keys that are not switches are ignored.
+ */
+export function switchListKeys(storedKeys: Iterable<string>): string[] {
+  const stored = [...storedKeys];
+  const keys: string[] = [];
+  for (const { entry, segments } of PATTERNS) {
+    const index = segments.findIndex((segment) => PLACEHOLDERS.has(segment));
+    const placeholder = segments[index];
+    if (placeholder === undefined) {
+      keys.push(entry.pattern);
+      continue;
+    }
+    const concrete = (value: string) =>
+      segments.map((segment, at) => (at === index ? value : segment)).join('.');
+    const own = new Set(
+      [...listedPlaceholderValues(placeholder), ...Object.keys(entry.defaultOverrides)].map(
+        concrete,
+      ),
+    );
+    for (const key of stored) if (switchSpecOf(key) === entry) own.add(key);
+    keys.push(...[...own].sort());
+  }
+  return keys;
+}
 
 /** Every registered switch, one entry per key or key pattern of 04 §10.2. */
 export function switchRegistry(): readonly SwitchSpec[] {

@@ -54,6 +54,8 @@ import {
   permitted,
   stateLabel,
   targetLabel,
+  unsetNote,
+  unsetWithoutDefault,
   valueLabel,
   verbOf,
   writeOutcomeUnknown,
@@ -348,21 +350,42 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       </Tag>
     ) : null;
 
+  // F1-10kd: a never-written row says so under its state (「没设置过，按默认值」).
+  const unsetHint = (row: SwitchRow) => {
+    const note = unsetNote(row);
+    return note === null ? null : (
+      <Typography.Text type="secondary" style={small}>
+        {note}
+      </Typography.Text>
+    );
+  };
+
   const renderCurrent = (row: SwitchRow) => {
     const current = currentOf(row);
     const can = changeable(row, access) && !unconfirmed.has(row.key);
-    if (row.value_type === 'boolean')
+    // F1-10kd: never written and no default: no on/off switch (it would read as off), only 没设置过.
+    if (unsetWithoutDefault(row))
       return (
-        <Flex align="center" gap={8}>
-          <Switch
-            checked={current === true}
-            disabled={!can || locked}
-            aria-label={row.key}
-            aria-busy={writingKey === row.key ? true : undefined}
-            onChange={(checked) => openConfirm(row, checked)}
-          />
+        <Flex align="center" gap={8} wrap>
           <Typography.Text strong>{currentLabel(row)}</Typography.Text>
           {unconfirmedTag(row)}
+        </Flex>
+      );
+    if (row.value_type === 'boolean')
+      return (
+        <Flex vertical align="flex-start" gap={2}>
+          <Flex align="center" gap={8}>
+            <Switch
+              checked={current === true}
+              disabled={!can || locked}
+              aria-label={row.key}
+              aria-busy={writingKey === row.key ? true : undefined}
+              onChange={(checked) => openConfirm(row, checked)}
+            />
+            <Typography.Text strong>{currentLabel(row)}</Typography.Text>
+            {unconfirmedTag(row)}
+          </Flex>
+          {unsetHint(row)}
         </Flex>
       );
     return (
@@ -370,6 +393,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
         <Tag style={{ whiteSpace: 'normal', marginInlineEnd: 0 }}>
           {typeof current === 'string' ? <EnumText option={current} /> : valueLabel(current)}
         </Tag>
+        {unsetHint(row)}
         {unconfirmedTag(row)}
       </Flex>
     );

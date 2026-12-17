@@ -11,7 +11,10 @@ import {
   currentLabel,
   impactOf,
   isStopping,
+  neverWritten,
+  rawCurrentLabel,
   rawLabel,
+  stateLabel,
   targetLabel,
   verbOf,
   currentOf,
@@ -50,6 +53,14 @@ export function ConfirmModal({
   const current = currentOf(row);
   const from = currentLabel(row);
   const to = targetLabel(row, next);
+  // F1-10kd: never written: say what is in force now (its default, or nothing) and that this is
+  // the first setting; the raw value line never shows 「null」.
+  const rawFrom = rawCurrentLabel(row);
+  const unsetLine = !neverWritten(row)
+    ? null
+    : row.default === null
+      ? t.unsetNoDefault
+      : t.unsetByDefault(stateLabel(row, row.default));
   const impact = impactOf(row.key);
   const turningOff = isStopping(row, next);
   const label = (text: string) => (
@@ -107,10 +118,15 @@ export function ConfirmModal({
             {label(t.change)}
             <Typography.Text strong>{`${from} → ${to}`}</Typography.Text>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t.valueChange(rawLabel(current), rawLabel(next))}
+              {t.valueChange(rawFrom, rawLabel(next))}
             </Typography.Text>
           </Flex>
         </div>
+        {unsetLine === null ? null : (
+          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {unsetLine}
+          </Typography.Text>
+        )}
         {row.value_type === 'enum' ? (
           <Flex vertical gap={6}>
             <Typography.Text id={optionsId} strong>
@@ -170,7 +186,7 @@ export function ConfirmModal({
                 {t.alertTitle}
               </Typography.Text>
               <Typography.Text>
-                {t.alertBody(name, row.key, rawLabel(current), rawLabel(next))}
+                {t.alertBody(name, row.key, rawFrom, rawLabel(next))}
               </Typography.Text>
             </Flex>
           }

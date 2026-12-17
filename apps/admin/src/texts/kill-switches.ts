@@ -28,6 +28,12 @@ export const killSwitchesTexts = {
     actions: '操作',
   },
   different: '与默认不同',
+  // F1-10kd: a row the server lists with value null and version 0 (never written).
+  unset: {
+    byDefault: '没设置过，按默认值',
+    never: '没设置过',
+    raw: '未设置',
+  },
   systemInit: '系统初始化',
   dash: '—',
   loading: '正在加载紧急开关…',
@@ -87,6 +93,7 @@ export const killSwitchesTexts = {
     wechat_pay: '微信支付',
   } as Readonly<Record<string, string>>,
   names: {
+    'detail.jd_plus_note.enabled': '京东商品详情 PLUS 提示',
     'parse.tpwd.enabled': '口令解析',
     'pdd.direct_convert.enabled': '拼多多直链降级转链',
     'agent.enabled': 'AI 助手',
@@ -113,12 +120,17 @@ export const killSwitchesTexts = {
     search: (platform: string): string => `${platform}关键词搜索`,
     credit: (platform: string): string => `${platform}订单入账`,
     watch: (platform: string): string => `${platform}商品关注`,
+    shopEntry: (platform: string): string => `${platform}商品详情进店`,
+    sales: (platform: string): string => `${platform}商品详情销量`,
+    shopScores: (platform: string): string => `${platform}商品详情店铺评分`,
+    couponEnd: (platform: string): string => `${platform}商品详情券结束时间`,
     tool: (name: string): string => `AI 工具 ${name}`,
     payoutChannel: (channel: string): string => `${channel}接口打款`,
     payoutPaused: (channel: string): string => `${channel}通道暂停`,
     payChannel: (channel: string): string => `${channel}收款`,
   },
   impacts: {
+    'detail.jd_plus_note.enabled': '暂停后：京东商品详情不显示 PLUS 提示',
     'parse.tpwd.enabled': '暂停后：粘贴的口令不再解析，降级为按标题搜索',
     'pdd.direct_convert.enabled': '开启后：拿不到商品信息的合法链接直接转链，卡片不显示返利金额',
     'agent.enabled': '暂停后：AI 助手对所有用户关闭',
@@ -149,6 +161,13 @@ export const killSwitchesTexts = {
       `暂停后：搜索页不出现${platform}、AI 不检索${platform}；粘贴链接查返利与转链不受影响`,
     credit: (platform: string): string =>
       `未开启时：${platform}订单只展示预估，不生成、不执行结算批次`,
+    watch: (platform: string): string =>
+      `未开启时：不发送${platform}商品的关注提醒；${platform}转链未开放时，提醒也不发送`,
+    shopEntry: (platform: string): string => `未开启时：${platform}商品详情不显示【进店】`,
+    sales: (platform: string): string => `未开启时：${platform}商品详情不显示销量`,
+    shopScores: (platform: string): string => `未开启时：${platform}商品详情不显示店铺评分`,
+    couponEnd: (platform: string): string =>
+      `未开启时：${platform}商品详情的券标签不显示结束时间，只显示券金额`,
     tool: '暂停后：AI 助手不再调用这个工具',
     payoutChannel: (channel: string): string =>
       `未开启时：${channel}收款的单只能线下转账后补录；已审核的单保持已审核`,
@@ -163,6 +182,9 @@ export const killSwitchesTexts = {
   switchTo: '切换',
   change: '变更',
   valueChange: (from: string, to: string): string => `开关值 ${from} → ${to}`,
+  unsetByDefault: (state: string): string =>
+    `这个开关没设置过，现在按默认值「${state}」生效；确认后是第一次设置。`,
+  unsetNoDefault: '这个开关没设置过，默认值也未定；确认后是第一次设置。',
   reasonLabel: '操作说明（发送到告警群并写入操作日志）',
   reasonPlaceholder: '选填，最多 200 字',
   alertTitle: '确认后将在告警群发送通知',
