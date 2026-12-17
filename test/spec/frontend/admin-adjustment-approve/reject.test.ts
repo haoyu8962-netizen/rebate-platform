@@ -18,8 +18,10 @@ import {
   approveDialog,
   assertNoVerification,
   assertRejection,
+  button,
   buttons,
   cellOf,
+  click,
   dialogsTitled,
   drawer,
   fieldValue,
@@ -130,7 +132,7 @@ it(
 );
 
 it(
-  '[AC-F1-08cc-REJECT#4] 未登记验证手机号的账号：【批准并短信验证】发码返回 10003 verify_phone_missing → 提示「这项操作需要短信验证，请先登记验证手机号」、不弹验证、不发批准；同一对话框里【驳回】照常可用，只发一次驳回、不带 X-Step-Up-Token',
+  '[AC-F1-08cc-REJECT#4] 未登记验证手机号的账号：【批准并短信验证】发码返回 10003 verify_phone_missing → 改弹身份验证器动态码、验过之前不发批准；取消后同一对话框里【驳回】照常可用，只发一次驳回、不带 X-Step-Up-Token',
   { timeout: 90_000 },
   async () => {
     const server = createApproveServer({ verifyPhone: false });
@@ -139,12 +141,15 @@ it(
     await pressApprove(dialog);
     await waitFor(() => expect(server.codeSends()).toHaveLength(1));
     await settled(server);
-    await waitFor(() => expect(shows(ERROR.verifyPhoneMissing)).toBe(true));
-    expect(stepUpDialogs()).toEqual([]);
+    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);
+    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));
+    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);
     expect(server.verifications()).toEqual([]);
     expect(server.approvals()).toEqual([]);
     expect(approveDialog()).toBe(dialog);
 
+    await click(button(stepUpDialogs()[0]!, '取消'));
+    await waitFor(() => expect(stepUpDialogs()).toEqual([]));
     await typeReason(dialog, REASON);
     const request = await rejectOnce(server, dialog);
     assertRejection(request, ADJ.prefilled, REASON);

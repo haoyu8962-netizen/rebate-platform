@@ -251,7 +251,7 @@ it(
 );
 
 it(
-  '[AC-F1-08cb-ERROR#7] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：提示「这项操作需要短信验证，请先登记验证手机号」，不弹验证、不发 POST，抽屉保留；再按提交也不再发码、不弹验证',
+  '[AC-F1-08cb-ERROR#7] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：改弹身份验证器动态码，验过之前不发 POST，抽屉保留；取消后再按提交直接弹动态码、不再发码',
   { timeout: 90_000 },
   async () => {
     const server = createWriteServer({ verifyPhone: false });
@@ -261,19 +261,23 @@ it(
     await pressSubmit(root);
     await waitFor(() => expect(server.codeSends()).toHaveLength(1));
     await settled(server);
-    await waitFor(() => expect(shows(ERROR.verifyPhoneMissing)).toBe(true));
-    expect(stepUpDialogs()).toEqual([]);
+    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);
+    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));
+    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);
     expect(server.verifications()).toEqual([]);
     expect(server.writes()).toEqual([]);
     kept(root, USER.recon);
 
+    await click(button(stepUpDialogs()[0]!, '取消'));
+    await waitFor(() => expect(stepUpDialogs()).toEqual([]));
     for (const node of buttons(root, TEXT.submit)) await click(node);
     await settled(server);
-    expect(stepUpDialogs()).toEqual([]);
+    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));
+    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);
     expect(server.codeSends()).toHaveLength(1);
     expect(server.verifications()).toEqual([]);
     expect(server.writes()).toEqual([]);
-    expect(shows(ERROR.verifyPhoneMissing)).toBe(true);
+    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);
   },
 );
 
