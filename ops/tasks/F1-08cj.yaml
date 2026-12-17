@@ -16,11 +16,11 @@ type: impl
 # 台账补丁 2（2026-12-17，编排 D10-4188 ①、D10-4189）：菜单「分佣规则」加认 fund.view（只读查看，契约 CT-24zzw 已合并），冻结的菜单夹具跟着改，只插入两处，见 modify_existing；先例 F1-08e。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07, BR-CALC-02]
 refs_hash:
-  BR-CALC-22: 2655002e85fb
-  BR-CALC-11: 32a4bb92195a
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
   BR-CALC-06: 8cc9b9a9afc7
-  BR-CALC-07: dabd48fba586
-  BR-CALC-02: 0ffe8a4d0b65
+  BR-CALC-07: f734634508c2
+  BR-CALC-02: 5d57762e8a33
 deps: [CT-24zzw]
 paths:
   - 'apps/admin/src/pages/commission-rules/**'

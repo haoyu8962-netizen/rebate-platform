@@ -18,7 +18,7 @@ refs_hash:
   BR-FUND-08: 4135d1b47230
   BR-FUND-09: 891062fdd62b
   BR-CALC-23: c5b3de41bcd6
-  BR-CALC-02: 0ffe8a4d0b65
+  BR-CALC-02: 5d57762e8a33
 deps: [B1-10n, B2-03s]
 paths:
   - 'apps/api/src/modules/settlement/clawback/**'

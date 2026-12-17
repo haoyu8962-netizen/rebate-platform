@@ -9,7 +9,7 @@ type: contract
 refs: [BR-INV-10, BR-INV-14]
 refs_hash:
   BR-INV-10: 530afe1648f3
-  BR-INV-14: b0c33aba1ae3
+  BR-INV-14: 09b7c84a2538
 contract_sections: ['11.2']
 deps: []
 paths:

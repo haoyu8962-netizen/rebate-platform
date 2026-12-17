@@ -14,11 +14,11 @@ type: migration
 # tools/ci/lint-migrations.test.ts 逐表锁定资金表清单，新资金表须同步加入（B2-01d #550 CI 实测；第三类保护路径，带标签）。
 refs: [BR-CALC-02, BR-CALC-05, BR-CALC-06, BR-CALC-07, BR-CALC-11, BR-CALC-17]
 refs_hash:
-  BR-CALC-02: 0ffe8a4d0b65
-  BR-CALC-05: a79620a3b077
+  BR-CALC-02: 5d57762e8a33
+  BR-CALC-05: 83fdd46ec7e1
   BR-CALC-06: 8cc9b9a9afc7
-  BR-CALC-07: dabd48fba586
-  BR-CALC-11: 32a4bb92195a
+  BR-CALC-07: f734634508c2
+  BR-CALC-11: 3da9b8caf808
   BR-CALC-17: '69e927588925'
 deps: []
 paths:

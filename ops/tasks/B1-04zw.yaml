@@ -6,7 +6,7 @@ type: impl
 refs: [BR-CALC-26, BR-CALC-02]
 refs_hash:
   BR-CALC-26: 9ad8be74b506
-  BR-CALC-02: 0ffe8a4d0b65
+  BR-CALC-02: 5d57762e8a33
 deps: []
 paths:
   - 'apps/api/src/modules/union/infra/taobao/orders.ts'

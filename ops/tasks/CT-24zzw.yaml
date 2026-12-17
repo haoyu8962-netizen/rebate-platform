@@ -14,10 +14,10 @@ type: contract
 # 不在本单（D10-4150 戊）：deleted_at / version_no / note 三列迁移、服务层补删除用例 / 列表详情读口 / 起草收 note、路由与 specs/step-up.yaml 登 none——A4 后端接口单（入账时 deps CT-24zzw；B1-18lb 已 done #1097）。新操作不新增权限点，不碰 [AC-CT-24zzv#1] 档位白名单与 admin_permission 计数；planned-operations 与三个路由生成物重出。冻结用例若变红，停下按清单类报编排、台账补丁登记。占用契约槽（funds 12-04 占），落地后公告还槽。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07]
 refs_hash:
-  BR-CALC-22: 2655002e85fb
-  BR-CALC-11: 32a4bb92195a
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
   BR-CALC-06: 8cc9b9a9afc7
-  BR-CALC-07: dabd48fba586
+  BR-CALC-07: f734634508c2
 deps: []
 paths:
   - 'contracts/openapi.yaml'

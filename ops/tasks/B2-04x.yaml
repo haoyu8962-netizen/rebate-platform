@@ -6,7 +6,7 @@ type: impl
 # 状态备注：可开（B2-04f、B2-04i、B2-04j 已合并）。S3：端口类型在 ledger 声明（B2-04w），本任务实现；若 w 未合并先按方案签名实现并在输出写明。
 refs: [BR-CALC-02, BR-FUND-04, BR-FUND-18]
 refs_hash:
-  BR-CALC-02: 0ffe8a4d0b65
+  BR-CALC-02: 5d57762e8a33
   BR-FUND-04: faf2ddd22d5b
   BR-FUND-18: c7ebd23ee75e
 deps: [B2-04f, B2-04i, B2-04j]
