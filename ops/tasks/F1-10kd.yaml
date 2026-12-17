@@ -1,0 +1,39 @@
+id: F1-10kd
+repo: rebate-platform
+title: '后台紧急开关列表：没写过值的分平台、分渠道开关也逐行列出，并标明「没设置过，按默认值」（04 §10.2，契约 adminListKillSwitches）'
+type: impl
+# 2026-12-17 入账（负责人当日在后台体检会话点名「先修紧急开关」；编排 D10-4200 准接，对放行项 A8）。
+# 现状：content/application/kill-switch-admin.ts 的 list() 对带占位符的开关，只列注册表写了逐值默认的和库里已有行的具体键。
+#   于是从没写过值的分平台、分渠道开关在后台看不到，管理员没有入口做第一次设置；写接口本身收得下首次写入（expected_version 0）。
+#   契约说明写的是「每个登记的开关一行，具体键逐个列」，实现少列了。
+# 做（后端）：占位符按固定名单展开——<platform> 取 taobao、jd、pdd（注册表注释的口径）；<channel> 取 alipay、bank_card、wechat；
+#   <pay_channel> 取 wechat_pay、alipay。逐个列一行；没写过的照契约 value null、version 0、updated_by 与 updated_at 为 null，default 照注册表。
+#   库里已有的其他具体键照旧列出；同一开关不重复；组内按键名排序、组间按注册表顺序；total 与分页按展开后的总数算。
+#   agent.tools.<name>.enabled 不展开：工具名归 agent 模块，现有工具都有种子行，列表里本来就有。
+#   名单放 content 域内并写明出处；不要写进 defaultOverrides（它只记逐值默认值，B1-05zj 的单测钉着它为空）。
+# 做（页面）：没写过的行（version 0 且 value 为 null）在「当前状态」旁标明没设置过、按默认值；「最近修改」照旧显示「系统初始化」（冻结用例钉着）；
+#   默认值本身未定的（search.enabled、pay.channel_enabled）显示为未设置，不得显示成已开放或已关闭。新行的中文名核一遍。
+# 不做：不写种子、不改任何默认值、不改写入口径、权限点、二次验证与告警、不改契约；不打开任何开关；不动 B2-05w 的配置注册表文件。
+# 规则测试（Codex 写，新目录）：① 空库时三个平台与两类渠道的每个开关各一行，逐键比对 default、类型、选项、权限点、version 0、value null；
+#   ② 写过一个平台后，只有那行变成真值与新版本，其余平台仍在；③ 库里名单外的具体键仍列出、不重复；④ 每页 7 条逐页拼起来等于整表、total 一致；
+#   ⑤ 从列表取一条没写过的行，用它的 version 直接 PUT，成功且再读为新值（首次设置走得通）；⑥ 只读列表不产生任何库写入；⑦ 页面：没设置过的标明、设置过的不标。
+# 冻结用例：test/spec/content/kill-switches/**、test/spec/frontend/admin-kill-switches/** 不改，须全绿；多红一条就停下报编排。
+# 送审前真实启动后台走一遍列表与首次设置，浏览器控制台 0 报错，截 1440 与 1280 宽。
+refs: []
+refs_hash: {}
+deps: [F1-10d]
+paths:
+  - 'apps/api/src/modules/content/application/kill-switch-admin.ts'
+  - 'apps/api/src/modules/content/domain/**'
+  - 'apps/admin/src/pages/kill-switches/**'
+  - 'apps/admin/src/texts/kill-switches.ts'
+test_paths:
+  - 'test/spec/content/kill-switches-unset/**' # 新目录
+  - 'test/spec/frontend/admin-kill-switches-unset/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/{kill-switches,kill-switches-unset}/**'
+  - 'test/spec/frontend/{admin-kill-switches,admin-kill-switches-unset}/**'
+status: todo

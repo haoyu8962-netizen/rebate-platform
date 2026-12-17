@@ -1,0 +1,35 @@
+id: F1-08cn
+repo: rebate-platform
+title: '后台差错单【已关闭（不处理）】：服务端要求二次验证时弹动态码，验过后原键原体重发（BR-ID-34 sudo 档）'
+type: impl
+# 2026-12-17 入账（负责人当日在后台体检会话点名「先修差错单关闭」；编排 D10-4200 准接）。
+# 现状：关闭会解除提现冻结的差错单时，服务端按 specs/step-up.yaml 的 closeAdminReconDiff（sudo）要二次验证，超过 180 分钟没验过就回 10003。
+#   页面 pages/recon/ReconPage.tsx 的 submitClose 没有处理 10003，只提示「关闭失败，请稍后重试」，管理员在这个页面上关不掉这类差错单。
+# 做：照提现审核页 pages/withdrawals/ReviewActions.tsx 的做法——第一次照旧不带凭证发；服务端回 10003 才打开现有 StepUpModal（tier totp）；
+#   验过后带新凭证、用同一个幂等键和同一份请求体重发；带过凭证仍回 10003 时再验一次并说明上次验证没被接受。要不要验证只由服务端判，页面不自己推断。
+# 结果不明：前一次发送网络中断后再点【确认关闭】遇到 10003，验过后仍是原键原体，由服务端返回首次结果；验证期间原因输入锁定，重发的是已发出的那份。
+# 取消验证：不再发写请求，关闭对话框与已填原因保留，再提交沿用原键；动态码错误留在弹窗里可重输。
+# 不动：核销、扣回、确认恢复三个流程；现有的 20001、20902、20901、40901、10403、网络中断各分支与文案；不改共用的 StepUpModal；不改后端、契约与档位。
+#   5xx 或没有应答外壳时各入口的提示（体检 B2-02）是另一件事，不在本单。
+# 规则测试（Codex 写，新目录）：① 回 10003 后出现动态码弹窗、没有出现失败提示；② 验过后恰好再发一次，幂等键与请求体同第一次、带新凭证，提示已解除的冻结笔数；
+#   ③ 不需要验证的关闭全程不弹、只发一次；④ 动态码错误可重输、取消不发写请求且原因保留；⑤ 凭证不被接受时再要一次；⑥ 网络中断 → 重试 → 10003 → 验过，三次写同键同体，服务端只生效一次；
+#   ⑦ 验过后回 20902、10403 等照现有分支处理，不再弹验证；⑧ 连点不产生第二次写。
+# 冻结用例：admin-recon 的 close.test.ts、close-errors.test.ts 等四个 admin-recon 目录一律不改，须全绿；多红一条就停下报编排。
+# 按资金页严格评审（money，Codex）；送审前真实启动后台走一遍，浏览器控制台 0 报错，截 1440 与 1280 宽。
+refs: [BR-ID-34, BR-FUND-22]
+refs_hash:
+  BR-ID-34: 1f63e8d3898f
+  BR-FUND-22: 71f9d1a05a10
+deps: [F1-08ef]
+paths:
+  - 'apps/admin/src/pages/recon/**'
+  - 'apps/admin/src/texts/recon.ts'
+test_paths:
+  - 'test/spec/frontend/admin-recon-close-stepup/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-recon-close-stepup/**'
+  - 'test/spec/frontend/{admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb}/**'
+status: todo
