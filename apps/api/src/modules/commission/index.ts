@@ -70,8 +70,15 @@ export {
   runTrial,
   publish,
   revoke,
+  deleteDraft,
+  listVersions,
+  readVersion,
+  createRulePublicationRunner,
   RulePublicationError,
 } from './application/rule-publication.ts';
+// B2-03l: the admin rule version console (CT-24zzw), mounted by app.module on the admin entry.
+export { CommissionAdminModule } from './commission-admin.module.ts';
+export type { CommissionAdminOptions } from './commission-admin.module.ts';
 export type {
   RulePublicationActor,
   RulePublicationContext,
@@ -81,6 +88,13 @@ export type {
   ValidateRuleDraftInput,
   PublishRuleInput,
   RevokeRuleInput,
+  DeleteRuleDraftInput,
+  DeletedRuleDraft,
+  ListRuleVersionsInput,
+  RuleVersionHeader,
+  RuleVersionDetail,
+  RulePublicationRunner,
+  RulePublicationRunnerOptions,
   PublishedRuleVersion,
   RuleTrialResult,
   RuleTrialReport,

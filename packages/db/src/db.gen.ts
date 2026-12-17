@@ -582,16 +582,19 @@ export interface CommissionRuleVersions {
   app_id: string;
   base_version_id: string | null;
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
   drafter_id: string | null;
   effective_from: Timestamp | null;
   indirect_approved_at: Timestamp | null;
   indirect_approver_id: string | null;
   indirect_enabled: Generated<boolean>;
+  note: string | null;
   published_at: Timestamp | null;
   publisher_id: string | null;
   revoked_at: Timestamp | null;
   rule_version_id: string;
   status: Generated<string>;
+  version_no: number | null;
 }
 
 export interface CommissionSplitAmounts {

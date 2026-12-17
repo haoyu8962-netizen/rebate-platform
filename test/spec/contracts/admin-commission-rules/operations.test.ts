@@ -124,9 +124,9 @@ it('[AC-CT-24zzw#1] 八个操作的路由和公共约定', () => {
       operationId,
       tags: expect.arrayContaining(['admin-commission-rules']),
       'x-auth': 'admin',
-      'x-implementation': 'planned',
       security: [{ adminBearerAuth: [] }],
     });
+    expect(operation, operationId).not.toHaveProperty('x-implementation', 'planned');
     expect(operation, operationId).not.toHaveProperty('x-step-up');
     const headers = params(doc, path, method)
       .filter((param) => param['in'] === 'header')

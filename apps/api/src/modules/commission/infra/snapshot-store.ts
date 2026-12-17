@@ -1,12 +1,14 @@
 // B2-03g: Kysely access of the snapshot writer, always inside the caller's transaction. Reads this
-// module's rule tables (published, unrevoked versions FOR SHARE so publishing / revoking waits for
-// the caller's commit, BR-CALC-11) and writes the four snapshot tables of migration 0036
+// module's rule tables (the app's versions locked by shareAppVersions first, then the published,
+// unrevoked ones, so publishing / revoking waits for the caller's commit and a publish this waited
+// for is seen, BR-CALC-11) and writes the four snapshot tables of migration 0036
 // (commission_splits, commission_split_amounts v1, commission_split_beneficiary_events,
 // commission_split_totals v1). Inserts only; no SQL clock (created_at comes from the Clock).
 import type { DB } from '@couli/db';
 import { sql, type Selectable, type Transaction } from 'kysely';
 import type { RuleReserve, RuleRow, RuleVersion } from '../domain/rules.ts';
 import type { SnapshotPlan } from '../domain/snapshot.ts';
+import { shareAppVersions } from './rule-publication-store.ts';
 
 export type SplitRow = Selectable<DB['commission_splits']>;
 
@@ -24,11 +26,22 @@ export async function findSplit(
     .executeTakeFirst();
 }
 
-/** Every published, unrevoked version of the app with all its rows; version rows FOR SHARE. */
+/**
+ * Every published, unrevoked version of the app with all its rows (BR-CALC-11). First
+ * shareAppVersions: the app's advisory lock, shared, then FOR SHARE on every version row, drafts,
+ * revoked and deleted ones included; then the published set, read by a new statement. One statement
+ * filtering on the status would miss a draft whose publish commits while it waits for a lock: it
+ * judges the status on the snapshot taken before the wait. The published set is read FOR SHARE too,
+ * but only re-locks rows already held: no writer can add a version while the advisory lock is held,
+ * so this cannot deadlock with one. The locks are the caller's transaction's, held until it ends.
+ * The caller must be READ COMMITTED: under a transaction-wide snapshot the later statements would
+ * not see the commit either.
+ */
 export async function readPublishedVersionsForShare(
   trx: Transaction<DB>,
   appId: string,
 ): Promise<RuleVersion[]> {
+  await shareAppVersions(trx, appId);
   const app = trx.withSchema('app');
   const versions = await app
     .selectFrom('commission_rule_versions')

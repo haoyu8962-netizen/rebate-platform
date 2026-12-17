@@ -106,7 +106,9 @@ it('[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容
   for (const { name } of await columns(h.app, VERSION)) {
     const grant = await sql<{ allowed: boolean }>`SELECT has_column_privilege(
       'couli_app', 'app.commission_rule_versions', ${name}, 'UPDATE') AS allowed`.execute(h.app);
-    expect(grant.rows, name).toEqual([{ allowed: UPDATE_COLUMNS.includes(name) }]);
+    expect(grant.rows, name).toEqual([
+      { allowed: UPDATE_COLUMNS.includes(name) || name === 'deleted_at' },
+    ]);
   }
 });
 
@@ -134,7 +136,10 @@ it('[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除
     ).toBe('42501');
     for (const role of ['couli_app', 'couli_readonly']) {
       for (const { name } of await columns(h.app, table)) {
-        const allowed = role === 'couli_app' && table === VERSION && UPDATE_COLUMNS.includes(name);
+        const allowed =
+          role === 'couli_app' &&
+          table === VERSION &&
+          (UPDATE_COLUMNS.includes(name) || name === 'deleted_at');
         const result = await sql<{ allowed: boolean }>`SELECT has_column_privilege(
           ${role}, ${`app.${table}`}, ${name}, 'UPDATE') AS allowed`.execute(h.app);
         expect(result.rows, `${role}/${table}/${name}/UPDATE`).toEqual([{ allowed }]);

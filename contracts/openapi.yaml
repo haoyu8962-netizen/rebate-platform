@@ -22750,7 +22750,6 @@ paths:
         only; the rule and reserve rows are read with GET
         /admin/v1/commission-rules/{rule_version_id}. `in_effect` marks the version orders paid
         now are split with (BR-CALC-11). Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -22896,7 +22895,6 @@ paths:
         on the new version). Writes an audit record.
         The response is the saved draft as GET /admin/v1/commission-rules/{rule_version_id}
         returns it. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -23005,7 +23003,6 @@ paths:
         or above the BR-CALC-07 limit, and GET …/validation lists its problems. An unknown
         `rule_version_id`, one of another app or a deleted draft is 20001 with
         `data.fields=[rule_version_id]`. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -23095,7 +23092,6 @@ paths:
         revoked version cannot be deleted: 20902 with `data.resource=commission_rule_version`. An
         unknown or already deleted `rule_version_id` is 20001 with
         `data.fields=[rule_version_id]`. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -23170,7 +23166,6 @@ paths:
         published or revoked version is 20902 with `data.resource=commission_rule_version`. An
         unknown `rule_version_id` (or a deleted draft) is 20001 with
         `data.fields=[rule_version_id]`. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -23254,7 +23249,10 @@ paths:
         The difference report of BR-CALC-22 compares the current version with the draft. Samples:
         the orders with `paid_at` in [`sample_from`, `sample_to`) (start included, end excluded)
         that already have a commission snapshot; paid orders not yet attributed or without a
-        snapshot are not counted. The trial request is the start of the publish application: the
+        snapshot are not counted. A snapshot counts as already there when its `created_at` (the
+        moment it was written) is at or before the moment of the trial request, whether or not
+        it was committed and visible then.
+        The trial request is the start of the publish application: the
         sample window is anchored at the moment of the trial request — [trial moment − 7 days,
         trial moment), `sample_to` being the trial moment and `sample_from` 7 days before it.
         When publishing, if the samples have changed (except the subsidy-only exception described
@@ -23287,7 +23285,6 @@ paths:
         `data.reason=base_version_changed`; a sample order whose split cannot be computed (a data
         problem the operator cannot fix) → 50001. An unknown `rule_version_id` (or a deleted
         draft) is 20001 with `data.fields=[rule_version_id]`. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -23430,7 +23427,6 @@ paths:
         published version is never edited; a rollback is a new version. The response is the
         version header as it is now. An unknown `rule_version_id` (or a deleted draft) is 20001
         with `data.fields=[rule_version_id]`. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -23529,7 +23525,6 @@ paths:
         `data.resource=commission_rule_version`. An unknown `rule_version_id` (or a deleted draft)
         is 20001 with `data.fields=[rule_version_id]`. The response is the version header as it is
         now. Planned: no server route yet.
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -49411,6 +49406,9 @@ components:
           description: |
             End of the sample window (excluded): the moment of the trial request (+08:00), the
             anchor of the window; orders whose snapshot appears after it are not in this report.
+            A snapshot appears when it is written: its created_at at or before the moment of the
+            trial request counts as appeared, whether or not it was committed and visible then;
+            publishing re-checks the samples in this same window.
         sample_count:
           type: integer
           format: int32
