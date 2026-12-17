@@ -8,7 +8,7 @@ type: impl
 # 状态备注：等 B2-05d 合并；与 B2-05 / B2-06 同改 payout/**，串行。
 refs: [BR-WDR-29, BR-WDR-03, BR-WDR-02]
 refs_hash:
-  BR-WDR-29: 3f0cf42a584e
+  BR-WDR-29: 7026b4e86846
   BR-WDR-03: 15fa0e1361e5
   BR-WDR-02: 578bf800894a
 deps: [B2-05d, B1-03k, B1-03n, B2-11z]

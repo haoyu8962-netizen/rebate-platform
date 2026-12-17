@@ -7,7 +7,7 @@ type: contract
 # 实现由 B1-34 承接。
 refs: [BR-ID-34]
 refs_hash:
-  BR-ID-34: 6ed9502449a2
+  BR-ID-34: 1f63e8d3898f
 contract_sections: ['11.1']
 deps: []
 paths:

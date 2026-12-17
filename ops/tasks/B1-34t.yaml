@@ -11,7 +11,7 @@ type: impl
 # RV2：admin 模块与 scripts（未列入 risk-map）均 RV2；评审 money 口径（账号与授权边界）。
 refs: [BR-ID-43]
 refs_hash:
-  BR-ID-43: d8bbf2cae2bb
+  BR-ID-43: 16129c2255b8
 deps: []
 paths:
   - 'apps/api/scripts/admin-totp-reset.ts'

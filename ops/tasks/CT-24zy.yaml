@@ -10,9 +10,9 @@ refs: [BR-AI-07, BR-TEXT-22, BR-TEXT-05, BR-TEXT-02, BR-TEXT-13]
 refs_hash:
   BR-AI-07: 008ba010d26b
   BR-TEXT-22: d4b16e1c123a
-  BR-TEXT-05: 34a6ab7e2ca2
-  BR-TEXT-02: 6a9e76de47ef
-  BR-TEXT-13: 0170cefbc162
+  BR-TEXT-05: a20bf390895f
+  BR-TEXT-02: ab6289b64055
+  BR-TEXT-13: f45179e10b76
 deps: []
 paths:
   - 'test/spec/contracts/agent-order-summaries/**'

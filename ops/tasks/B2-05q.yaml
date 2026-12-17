@@ -9,7 +9,7 @@ refs_hash:
   BR-ID-36: 1518efdd5860
   BR-WDR-03: 15fa0e1361e5
   BR-ID-31: 497747587b67
-  BR-WDR-29: 3f0cf42a584e
+  BR-WDR-29: 7026b4e86846
 deps: [B2-11f, B1-03zh]
 paths:
   - 'apps/api/src/modules/risk/ports/blocklist-match.ts'
