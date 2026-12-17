@@ -1709,3 +1709,9 @@ approvals:
     granted: true
     date: '2026-12-17'
     note: '资金评审 r3（Codex money 3 / 3）报 1 条 S1：通过的回答丢失后，同一页的驳回被明确拒绝会清掉通过的原键，再提通过得到「已跳过」而不是首次结果；服务端先查状态，只审核一次，不重复打款。负责人 2026-12-17 选「再改一次，并破例加一轮评审」。止损：这一轮再不过就不再改，回负责人。不改服务端、接口字段、金额计算与授权规则，不涉生产。代码 PR 合并前仍另请负责人点头。'
+  - id: 282
+    row: 4
+    title: 'F1-08cj 准改冻结菜单夹具 test/spec/frontend/admin-shell/fixtures.ts 两处（编排 D10-4188 ①、D10-4189，按第 24 条放行）——「分佣规则」加认 fund.view（只读查看）：MENU 的 commission-rules 行权限由 [config.business] 改为 [config.business, fund.view]；财务小狸的菜单清单在 adjustments 与 switches 之间插入 commission-rules。只插入这两处，其他账号、其他菜单的断言一字不动'
+    granted: true
+    date: '2026-12-17'
+    note: '编排 D10-4188（2026-12-17 15:38）回 fe 15:36：「持 fund.view 只读查看」负责人 2026-12-03 已定，契约 CT-24zzw（列表与详情 config.business 或 fund.view 任一）已合并，这是让菜单用例跟上已定规则，不涉金额、订单归属和资金测试。测试机探针（只把生产菜单改一处）：255 个文件 1294 条里只红四条，都读这份夹具——[AC-F1-06e-MENU#2]、[AC-F1-06e-MENU#3] 财务小狸、[AC-F1-06e-MENU#4] fund.view、[AC-F1-06e-SHELL#1] 财务小狸；浏览器用例不红。编排 D10-4189（16:40）核过旧 → 新断言，同意登记。台账补丁 2 登文件级 modify_existing（scope: support，rule_change）；先例 F1-08e 给「对账与差错」加 fund.view。任务 PR 落地前先报编排。开时主干末条 281。'
