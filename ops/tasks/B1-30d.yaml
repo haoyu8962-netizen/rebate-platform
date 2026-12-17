@@ -32,4 +32,5 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/platform/kms-access-key/**']
-status: todo
+status: done
+pr: 1224
