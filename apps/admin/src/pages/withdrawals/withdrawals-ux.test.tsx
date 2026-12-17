@@ -1,9 +1,11 @@
 // 后台体验（2026-12-16）提现审核页：列表记忆的地址取值（X-1）、附加态与驳回原因的中文名（X-3）、
-// 顶部说明按权限（E-4）、审核通过与批量通过确认框的实付合计（C-4）。只读、不发写请求。
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// 顶部说明按权限（E-4）、审核通过与批量通过确认框的实付合计（C-4）、
+// 单张审核结果未知后的幂等键（F1-08ci）。
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { addFen, formatYuanAdmin, parseFen } from '@couli/money';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { AdminApiError } from '../../providers/data/index.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { BatchApprove } from './BatchApprove.tsx';
 import {
@@ -226,4 +228,51 @@ it('[AC-ADMUX-C-4-UNIT#2] 审核通过确认框多列实付金额与收款方式
   expect(reject.textContent).not.toContain(t.review.net);
   expect(reject.textContent).not.toContain(t.review.channel);
   expect(custom).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-08ci-UNIT#1] 单张通过：结果未知后原样重提沿用原幂等键与请求体；服务端明确拒绝后再提换新键', async () => {
+  const access: AccessControl = {
+    isSuper: false,
+    can: (point) => point === 'withdraw.review',
+    stepUpTier: () => 'totp',
+  };
+  const item = {
+    ...row('1'),
+    payout_method: 'alipay',
+    holds: [],
+  } as unknown as WithdrawalDetail;
+  const lost = new AdminApiError({ kind: 'network', code: 0, msg: '', data: null, httpStatus: 0 });
+  const refused = new AdminApiError({
+    kind: 'api',
+    code: 10403,
+    msg: '',
+    data: null,
+    httpStatus: 403,
+  });
+  custom
+    .mockRejectedValueOnce(lost)
+    .mockRejectedValueOnce(refused)
+    .mockResolvedValueOnce({
+      data: { items: [{ withdrawal_id: '1', result: 'approved', reason: null }] },
+    });
+  const changed = vi.fn();
+  render(<ReviewActions item={item} access={access} onChanged={changed} />);
+  fireEvent.click(screen.getByRole('button', { name: t.review.approve }));
+  const submit = () =>
+    within(screen.getByRole('dialog')).getByRole('button', { name: t.review.approveSubmit });
+  for (const times of [1, 2, 3]) {
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    fireEvent.click(submit());
+    await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+  }
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  const sent = custom.mock.calls.map(
+    ([request]) =>
+      request as { readonly payload: unknown; readonly meta: { readonly idempotencyKey: string } },
+  );
+  const keys = sent.map((request) => request.meta.idempotencyKey);
+  expect(keys[0]).toMatch(/\S/);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+  for (const request of sent) expect(request.payload).toEqual({ withdrawal_ids: ['1'] });
 });

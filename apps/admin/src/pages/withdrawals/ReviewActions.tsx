@@ -25,6 +25,7 @@ import {
   canReject,
   channelLabel,
   fieldsOf,
+  isSettledRejection,
   money,
   newRequestKey,
   reasonOf,
@@ -132,7 +133,8 @@ interface Pending {
 
 /**
  * 写请求与动态码（BR-ID-34 sudo 档，同一登录会话 180 分钟内不重问）：一次操作一个幂等键，先不带凭证
- * 提交；服务端回 10003 才验证，再以新凭证、原键、原请求体发。要不要验证只由服务端判。
+ * 提交；服务端回 10003 才验证，再以新凭证、原键、原请求体发。要不要验证只由服务端判。结果未知（网络、
+ * 40901、5xx）时留住这一键：原样重提沿用它，取回首次结果；内容改了就是新操作、换新键。
  */
 function useReviewWrite(options: {
   readonly url: string;
@@ -144,6 +146,7 @@ function useReviewWrite(options: {
   const [again, setAgain] = useState(false);
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<Pending | undefined>(undefined);
+  const unknownRef = useRef<Pending | undefined>(undefined);
   const alive = useRef(true);
   const { url, onDone, onFailed } = options;
 
@@ -167,7 +170,11 @@ function useReviewWrite(options: {
 
   const start = (payload: ApprovePayload | RejectPayload) => {
     if (phaseRef.current !== 'idle') return;
-    const pending: Pending = { key: newRequestKey(), payload };
+    const unknown = unknownRef.current;
+    const pending: Pending =
+      unknown !== undefined && JSON.stringify(unknown.payload) === JSON.stringify(payload)
+        ? unknown
+        : { key: newRequestKey(), payload };
     pendingRef.current = pending;
     setAgain(false);
     setPhase('sending');
@@ -211,6 +218,7 @@ function useReviewWrite(options: {
       });
       if (!alive.current) return;
       pendingRef.current = undefined;
+      unknownRef.current = undefined;
       setPhase('idle');
       onDone(response.data);
     } catch (cause) {
@@ -223,6 +231,7 @@ function useReviewWrite(options: {
         return;
       }
       pendingRef.current = undefined;
+      unknownRef.current = isSettledRejection(cause) ? undefined : pending;
       setPhase('idle');
       onFailed(cause);
     }
