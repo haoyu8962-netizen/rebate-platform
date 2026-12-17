@@ -1,0 +1,38 @@
+id: F1-06zy
+repo: rebate-platform
+title: 后台二次验证（动态码或短信）通过后把账号的连续失败计数清零——与登录第二步成功清零同一口径（BR-ID-34「连续失败 5 次锁定 30 分钟」）；锁定期内不清零，不动锁定时刻与 row_version，不改契约
+type: impl
+# 2026-12-17 入账（后台体验整批复核 G-3；编排 D10-4197）。现状：step-up 错码与登录共用 admin_users.failed_login_count（冻结 [AC-F1-06l#17]），但 step-up 成功不清零，
+#   计数只在登录第二步成功、首次绑定成功与锁到期后归零，于是两次锁定之间夹着多次成功的零散输错也会攒满 5 次、把本人锁 30 分钟，与正文「连续」不符。
+# 口径：「一次完整的第二因子通过」中断连续——登录第二步成功（冻结 [AC-F1-06k#6] 已清零）与 sudo / strict 的二次验证成功同类（BR-ID-34 细则 sudo 窗口把三者并列）；
+#   只过密码不算（冻结 [AC-F1-06k#3]）。动态码与短信两种方式都算；令牌签发后业务请求失败、令牌没用掉，仍算这次验证成功。
+# 做法（写死）：
+#   ① infra/admin-accounts.ts 的 AdminAccounts 加一个清零方法：单条条件 UPDATE，按 app_id + id 匹配，且锁不在生效中（locked_until 为空或不晚于 Clock 此刻）且 failed_login_count > 0，
+#      只写 failed_login_count = 0 与 updated_at（同文件其他写法取 Clock）；不动 locked_until、row_version、status，不写审计，不读应用层已读到的计数值来算。
+#   ② application/admin-step-up.ts：两种方式校验通过后、签发令牌与续 sudo 窗口之前调用它；写库报错照常抛出（50001，不签令牌、不续窗），不吞错；
+#      条件不满足（锁已生效、计数本来是 0）什么都不写，应答照旧。错码、20003、10003、锁定中被入口拒绝的请求都不调用它。
+#   ③ 两份单测里的假 AdminAccounts（admin-step-up.test.ts、admin-login.test.ts）补上新方法；admin-step-up.test.ts 加单测钉调用时机与报错路径。
+# 不做：不改 recordFailure、completeLogin、bindTotp；不改契约（openapi 里 adminStepUp「错码是否计入锁定留待未定」一句不动）、不改错误码与第 5 次仍回 20002 的应答；
+#   不改验证手机号登记 / 更换的验证码（那一路错码本就不计入，成功也不清零）；不改与锁定交错时 step-up 自身的应答（锁定生效后入口对该账号一律 10001）。
+# 冻结用例一条不动：step-up/**、step-up-*/**、auth/**、totp/**、totp-window/**、operator-totp-reset/** 已逐条核过，新行为不改变任何断言；若实现中发现要动，停下报编排。
+# 影响评估：与登录第二步成功清零同一量级；第 5 次仍锁 30 分钟、踢掉本人全部会话并写锁定审计。防重放与错码计数照旧。
+# 规则测试：Codex 写 test/spec/admin/step-up-reset/**（集成测试，复用 auth、step-up 两个 kit），按附页分「主干先红」与「护栏」。RV2，Claude + Codex 评审。
+refs: [BR-ID-34]
+refs_hash:
+  BR-ID-34: 1f63e8d3898f
+deps: [F1-06l]
+paths:
+  - 'apps/api/src/modules/admin/infra/admin-accounts.ts'
+  - 'apps/api/src/modules/admin/application/admin-step-up.ts'
+  - 'apps/api/src/modules/admin/application/admin-step-up.test.ts'
+  - 'apps/api/src/modules/admin/application/admin-login.test.ts'
+test_paths:
+  - 'test/spec/admin/step-up-reset/**'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/admin/step-up-reset/**'
+  - 'test/spec/admin/step-up/**'
+  - 'test/spec/admin/auth/**'
+status: todo

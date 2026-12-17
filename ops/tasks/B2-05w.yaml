@@ -1,0 +1,108 @@
+id: B2-05w
+repo: rebate-platform
+title: '提现基础限制登记为后台可改：单笔下限、上限、步长、四项次数与自购门槛两键（冻结记录 A18），保存时校验下限 ≤ 上限 ≤ 打款单笔上限'
+type: impl
+# 来源：审计 Q6-04；docs/changes/20261202-首单闭环聚焦与冻结.md §1.4 A18（首单前放行）；负责人 2026-12-02：提现与打款上限留在后台随时调。口径与默认值只看 BR-WDR-04。
+# 现状（主干 38b602e6e）：读取方 payout/application/withdraw-rules.ts:173-207 已读这 9 键、缺行用 DEFAULT_WITHDRAW_LIMITS（与 BR-WDR-04 默认一致）；app.module.ts:4528-4529 每次读都新建 content 读取器，即每次申请直读库，存后下一次申请就按新值。注册表没有这 9 键，config-item-admin.ts:103-109 回 20001 [key]。0 = 不限只在四项次数成立（domain/withdraw-rules.ts:123-126、231-233）。
+# 做 ①：登记 9 键，config.business、可改、无种子行，插在 search.default_word 之后、agent.member_daily_quota 之前（[AC-B1-34s#1] 钉住日历十键收尾，不能追加到末尾）。min_amount_fen / amount_step_fen / max_amount_fen 整数 ≥ 1；四项次数整数 ≥ 0；self_purchase_90d.enabled 布尔；self_purchase_90d.min_fen 整数 ≥ 0；上限一律 int4。
+# 做 ②：新建 payout/domain/withdraw-config.ts，照 autoPayoutWriteRefusals 写保存校验：min ≤ max（被拒键 min）、max ≤ payout.single_cap_fen（被拒键 max）；写了被拒键报它，否则报这次写的另一比较键；缺行按 100 / 500000 / 500000；withinFen 从 auto-config.ts 导出复用。经 payout/index.ts 导出，接进 app.module.ts contentAdminChecks() 的 combineConfigItemSaveChecks。
+#   单改 [value]、批量 [被拒键]、回滚 [to_version]，都是 20001。三条路径都先 #lockSaveKeys（按键序锁全部校验键里已有的行）再 #refuseSave（config-item-admin.ts:280-282、312-315、342-357、404-407）。降 withdraw.max_amount_fen 到自动到账单笔上限以下仍由 autoPayoutWriteRefusals 拒（auto-config.ts:85-86），两项拒绝合并去重。
+# 做 ③：apps/admin/src/texts/config-center.ts 补三键（payee_daily_distinct_users、self_purchase_90d.enabled / min_fen）的名称、说明、适用范围，payee_daily_distinct_users 单位用「个」（进 itemKeys，它数的是会员不是次数）；四项次数说明写明「填 0 表示不限」；payout.single_cap_fen 现在没有名称和说明，本单起它不能低于单笔最高提现金额，被拒时页面只报「新值无效」，所以一并补名称与说明，写明要先调低哪一项。只改文案。
+# 实现方单测：config-registry.test.ts:31、config-item-admin.test.ts:162 总数 191 → 200（按开工时主干实数加 9）；withdraw-config.test.ts 钉三个默认值等于 DEFAULT_WITHDRAW_LIMITS 与 defaultPayoutChannelConfig()。
+# 不做：读取方、契约、迁移、种子、二次验证档位（BR-WDR-17：这 9 键不在 strict 名单，specs/step-up.yaml:51-62 不动）；未成年人月上限、收款方式清单、换账号次数、会员等级不在 A18。
+#   按收款方式单笔上限（withdraw.method_max_amount_fen.*）不登记、它的两条保存校验不做：键不可写，默认 alipay / bank_card 0、wechat 20000（withdraw-rules.ts:202），支付宝那条就是本单的 max ≤ payout.single_cap_fen；银行卡没有通道单笔上限键；微信通道冻结、方式默认不开放。唯一缺口（下限调过 20000 时微信生效上限低于下限）记 FU-B2-05W-METHOD-CAP，开放微信前必须补。
+# 已知缺口（不在本单）：#lockSaveKeys 只锁已存在的行，某 app 全部校验键都没有行时两人同时改 min 与 max 可都通过；正式 app 有种子行（db/seeds/0001_config-defaults.sql:68-109）不触发。
+# 冻结用例 10 块（只在块内清单追加 9 键，不动 kit.ts 与块外代码；先例 B1-34s / B3-09n / B2-19a）；config-settle 两块在资金 / 归属目录，改前须负责人本人同意。评审：严格，资金评审，RV2。与在途 B2-03l、B2-17a、B1-36、B1-08zzg 同改 app.module.ts，后落地的变基；B2-03y 解冻时要带上这 9 键的默认值与上下限。
+refs: [BR-WDR-04]
+refs_hash:
+  BR-WDR-04: 2688a3a29a5a
+deps: []
+paths:
+  - 'apps/api/src/modules/content/domain/{config-registry,config-registry.test}.ts'
+  - 'apps/api/src/modules/content/application/config-item-admin.test.ts'
+  - 'apps/api/src/modules/payout/domain/{withdraw-config,withdraw-config.test}.ts' # 新建
+  - 'apps/api/src/modules/payout/domain/auto-config.ts' # 只导出 withinFen
+  - 'apps/api/src/modules/payout/index.ts'
+  - 'apps/api/src/app.module.ts'
+  - 'apps/admin/src/texts/config-center.ts'
+test_paths:
+  - 'test/spec/payout/withdraw-config/**' # 新建目录
+  - 'test/spec/content/config-items/{registry.test,read.int.test}.ts'
+  - 'test/spec/content/config-settle/{registry.test,writes.int.test}.ts'
+  - 'test/spec/content/{invite-reward-config,invite-reward-eligibility}/registry.test.ts'
+red_exempt:
+  - file: 'test/spec/payout/withdraw-config/apply-now.int.test.ts'
+    test: '[AC-B2-05w-017#1] 存后立即生效：库里改了单笔上限，紧接着的规则接口与提交都按新值（读取方无缓存）'
+    reason: '读取方在主干已每次直读库（app.module.ts:4528-4529），本单不改读取方；此条是放开后台可改后的回归护栏，主干上必然绿'
+  - file: 'test/spec/payout/withdraw-config/apply-now.int.test.ts'
+    test: '[AC-B2-05w-017#2] 0 表示不限：四项次数都为 0 时同日连提三笔都受理；每人每日次数改为 1 后下一笔即 30303 daily_count'
+    reason: '0 = 不限在主干读取方已成立（domain/withdraw-rules.ts:123-126），本单不改读取方；此条是回归护栏，主干上必然绿'
+modify_existing:
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#1] 裁定 14：注册表恰好是种子里全部非开关键加 agent.page_guide.routes、external_hosts，不多不少不重复'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：提现基础限制 9 键登记进注册表、不播种（BR-WDR-04，A18）——块内无种子全集与整表清单各并入这 9 键，其余键与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#3] 裁定 14：值类型取种子值的 JSON 类型（数组记 object）'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：9 键无种子行，块内计数多减 9；其余断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#56] BR-FUND-04 细则 settle.* 一组 16 键整组登记（追加在裁定 14 之后，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：9 键插在 search.default_word 之后、Agent 组之前——块内期望的尾部清单在该处多这 9 项，其余键、顺序与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#57] BR-INV-24 细则 growth.invite_reward.* 一组 5 键整组登记（紧接 settle.* 之后、其后是 eligibility_days、payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项，逐键值类型、options、权限点、可改标记）'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：9 键插在 search.default_word 之后、Agent 组之前——块内期望的尾部清单在该处多这 9 项，其余键、顺序与断言不动'
+  - file: 'test/spec/content/config-items/registry.test.ts'
+    test: '[AC-F1-10e#58] BR-INV-24 细则 growth.invite_reward.eligibility_days 紧接 ip_window_hours 登记、其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项（按登记顺序，逐键值类型、options、权限点、可改标记；options 为 null、config.business、可改）'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：9 键插在 search.default_word 之后、Agent 组之前——块内期望的尾部清单在该处多这 9 项，其余键、顺序与断言不动'
+  - file: 'test/spec/content/config-items/read.int.test.ts'
+    test: '[AC-F1-10e#10] 列表按注册表顺序列出每个配置项，未写过的 value=null、version=0、无作者与时间'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：9 键登记、不播种——块内对这 9 键写出「未写过」期望值（kit 的 unwritten 查不到它们），尾部清单在 search.default_word 之后多这 9 项，其余不动'
+  - file: 'test/spec/content/config-settle/registry.test.ts'
+    test: '[AC-F1-02zj#2] 16 项按裁定顺序追加；原 29 项及其无 range 行为保持不变'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：块内整表尾部清单在 search.default_word 之后多这 9 键；不动任何 settle.* 期望值（资金 / 归属目录，须负责人本人同意）'
+  - file: 'test/spec/content/config-settle/writes.int.test.ts'
+    test: '[AC-F1-02zj#13] GET 配置列表包含全部 16 项，enum 选项按契约返回'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：块内整表尾部清单在 search.default_word 之后多这 9 键；不动任何 settle.* 期望值（资金 / 归属目录，须负责人本人同意）'
+  - file: 'test/spec/content/invite-reward-config/registry.test.ts'
+    test: '[AC-F1-02zn#2] 五项按指定顺序追加在 SETTLE 之后'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：块内整表尾部清单在 search.default_word 之后多这 9 键，其余键、顺序与断言不动'
+  - file: 'test/spec/content/invite-reward-eligibility/registry.test.ts'
+    test: '[AC-F1-02zx#2] 六项邀请奖励配置连续位于 growth 组，资格天数紧接 IP 窗口，其后紧接 payout.* 八项、risk.withdraw.* 六项、withdraw.auto_payout.* 十七项、payout.auto_enable_check.* 四项、rank.cache_ttl_seconds、search.* 两项、retention.* 七项、tax.* 三项、feed.fallback_pool_id 与 pool.* 两项'
+    reason: rule_change
+    br: [BR-WDR-04]
+    ruling: D10-4197
+    note: 'B2-05w：块内 tail 在 DEFAULT_WORD_KEYS 之后多这 9 键（写在块内，不改块外常量），其余不动'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/withdraw-config/**'
+  - 'test/spec/payout/auto-config/**'
+  - 'test/spec/content/**'
+status: todo
