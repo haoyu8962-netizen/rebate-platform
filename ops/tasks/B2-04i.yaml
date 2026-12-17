@@ -6,7 +6,7 @@ type: impl
 # 状态备注：可先开（与 B2-03p 同模块，按合并先后变基）。
 refs: [BR-CALC-02, BR-CALC-10, BR-CALC-13]
 refs_hash:
-  BR-CALC-02: 0ffe8a4d0b65
+  BR-CALC-02: 5d57762e8a33
   BR-CALC-10: 93337079f138
   BR-CALC-13: 194c980d806d
 deps: []

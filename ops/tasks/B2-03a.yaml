@@ -13,9 +13,9 @@ type: impl
 # **代表例经负责人确认前不派实现**（规划/11 §4.2）。风险 RV2（packages/domain）：Codex 写测试，Claude 过审，Opus 实现，Codex 资金评审。
 refs: [BR-CALC-02, BR-CALC-04, BR-CALC-05, BR-CALC-08, BR-CALC-13, BR-CALC-20, BR-CALC-24]
 refs_hash:
-  BR-CALC-02: 0ffe8a4d0b65
+  BR-CALC-02: 5d57762e8a33
   BR-CALC-04: 6a3c3082b870
-  BR-CALC-05: a79620a3b077
+  BR-CALC-05: 83fdd46ec7e1
   BR-CALC-08: fb23c78c03db
   BR-CALC-13: 194c980d806d
   BR-CALC-20: 1fef916eff18

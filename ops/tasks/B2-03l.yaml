@@ -7,10 +7,10 @@ type: impl
 # 规则测试钉（新目录）：八个接口走真实 HTTP + 库（权限两档、fund.view 只读看见草稿、写操作只限 config.business、不要求动态码）；起草 version_no 递增不复用（删后不回收）、note ≤ 40；删除只删草稿、留痕、审计、删后读不到且其余操作回 20001； 保存边界（六类回 20001 commission_rule_invalid，其余照存）；校验写审计；试算 current = 生效版本（构造「已发布未生效的 base」场景）；零样本试算与发布成功；起草基准无效 20001、试算 / 发布基准过期 20902；发布 / 撤销路径照 B2-03k 原语义。每条主干先红（主干无路由）。 冻结用例：入账后探针（主干 1392399188c0 临时树加 runTrial current 取生效版本、校验写审计；--tests commission / admin 218 文件 1788 条）只红 [AC-B2-03k#3]（钉「校验不写审计」，与 BR-CALC-22「所有操作写审计」冲突），补丁 1 登块级 modify_existing（D10-4171）；current 改法不碰冻结。 真实环境闭环（资金入口）：staging 上用真实后台会话（config.business 账号）走 起草 → 校验 → 试算（含零样本）→ 发布 → 撤销未生效版 / 删除草稿，读审计与列表；fund.view 账号只读。账号与 TOTP 由负责人 / ops 提供，缺料时报。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07]
 refs_hash:
-  BR-CALC-22: 2655002e85fb
-  BR-CALC-11: 32a4bb92195a
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
   BR-CALC-06: 8cc9b9a9afc7
-  BR-CALC-07: dabd48fba586
+  BR-CALC-07: f734634508c2
 deps: [CT-24zzw]
 paths:
   - 'db/migrations/*_commission-rule-version-*.sql'
