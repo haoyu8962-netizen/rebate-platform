@@ -1,0 +1,32 @@
+id: F1-08ci
+repo: rebate-platform
+title: 后台日常操作体验整批修改：返回列表保持筛选、页码与滚动，1280 宽不横拖看全状态、金额与操作，待办按钱和时限排序，状态显示中文名，提现审核 180 分钟窗口内不重复要动态码
+type: impl
+# 2026-12-17 入账（负责人 2026-12-16 在对话里要求体检并修改后台，当场解冻整个后台；12-17 回「继续合并」）。实现已在本地做完，本单补登记并走评审与落地。
+# 负责人 2026-12-16 定的口径：详情保持整页、返回原样；待办按「待审提现 → 未关闭差错单 → 待确认月结账单 → 待审找回 → 联盟授权到期 → 申诉 → AI 举报」排，0 件排最后并变淡；
+#   补录中文状态名、主文字只显示中文；提现审核按 sudo 档窗口内不重问动态码。
+# 走非 task 分支（做法同 D10-2264 的 test-change PR）：改动含两个冻结测试辅助文件，负责人只批准这两个——
+#   test/spec/frontend/admin-withdrawal-review/helpers.ts 与 test/spec/frontend/admin-withdrawal-batch-approve/helpers.ts；用例正文不动。批准登记随代码 PR 进 ops/approvals.yaml。
+# 不动：金额计算、记账、打款、幂等键与请求体、执行打款等 strict 档的逐次验证、库表、接口路径与字段；契约只新增 admin_dict 中文名。
+# 资金页面（withdrawals、adjustments）RV2：Codex 资金评审，前端其余部分同轮看；真实后台走一遍提现审核通过、驳回、批量通过。
+refs: [BR-ID-34, BR-TEXT-18, BR-TEXT-25]
+refs_hash:
+  BR-ID-34: 6ed9502449a2
+  BR-TEXT-18: b24fa9193ab8
+  BR-TEXT-25: 5b5f72a27e8b
+deps: []
+paths:
+  - 'apps/admin/src/**'
+  - 'contracts/texts.admin.default.json'
+  - 'specs/fund-term-keys.yaml'
+  - 'apps/api/src/modules/content/specs/fund-term-keys.gen.ts' # 生成物
+  - 'apps/api/src/modules/admin/application/export-worker.ts' # 只改一句失败原因文案
+test_paths:
+  - 'test/spec/frontend/admin-withdrawal-sudo-window/**' # 新目录
+  - 'test/spec/frontend/{admin-withdrawal-review,admin-withdrawal-batch-approve}/helpers.ts'
+impl: claude
+tester: claude-independent # 独立子代理写，不是实现那个上下文
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-withdrawal-*/**'
+status: todo
