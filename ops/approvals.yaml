@@ -1739,3 +1739,9 @@ approvals:
     granted: true
     date: '2026-12-17'
     note: '依据是编排 D10-4199，回 B1-26a 实现 6 的测试机结果：只红 [AC-B1-26a#20#1]、[AC-B1-26a#20#2] 两条，都是 15 秒超时、不是断言不符，原因是这条正则在较长的脚本文本上回溯过多，不是实现错。该文件在本单分支上、没进主干，不是冻结用例。核对：新旧两条正则对 40 万个随机串的匹配结果逐个相同；改后测试机 --tests 全绿。条件：两条若仍红且是断言红，就停下报编排；全绿才起代码评审 r5，评审书写明这处改动，请评审核匹配范围没变。不改金额计算、订单归属与授权规则，不放宽任何检查，不碰生产。开时主干末条 285。'
+  - id: 287
+    row: 4
+    title: 'F1-08ch 准改三条冻结的资金页用例（负责人 2026-12-17 同意，编排 D10-4200、D10-4212 ②）——① [AC-F1-08cb-ERROR#7]（test/spec/frontend/admin-adjustment-create/errors.test.ts）、② [AC-F1-08cc-REJECT#4]（test/spec/frontend/admin-adjustment-approve/reject.test.ts）、③ [AC-F1-08cd-ERROR#8]（test/spec/frontend/admin-writeoff-approve/errors.test.ts）：只把「没登记验证手机号时停住」的期望改为「改弹身份验证器动态码」，标题按台账 retitle_to 改写、用例编号不变；金额与幂等断言一字不动，三个目录的 fixtures.ts、helpers.ts 与其他用例不动'
+    granted: true
+    date: '2026-12-17'
+    note: '负责人 2026-12-17 在规划会话回「都按推荐」，其中一项即同意改这 3 条（规划 docs/changes/20261217-后台验证方式二次验证与打款出站.md：只改「没登记验证手机号时停住」的期望，金额与幂等断言不动，属放行项 A12 的前置）；同日在后台体检会话回「开工，先修紧急开关、差错单关闭和调账验证」，编排 D10-4200 准接。依据 BR-ID-34：二次验证用本人已开启的任一种方式。旧断言（三条相同）：发码回 10003 verify_phone_missing 后，shows(ERROR.verifyPhoneMissing) 为真、stepUpDialogs() 为空；①③ 再按一次提交后这两句仍成立。新断言：① 那句提示不出现，stepUpDialogs() 恰好一个且标题含「动态码」，取消后再按提交又恰好一个，不再发码；② 同样弹出一个，取消后接原来的驳回；③ 同 ①，按的是【批准核销】。一字不动：codeSends 共一次；没验过之前 verifications 与写请求（writes、approvals）为空；抽屉或对话框保留；② 的驳回恰好一次、不带 X-Step-Up-Token。台账 F1-08ch 的 modify_existing 已登这三条。探针若多红一条就停下报编排，不并入本条。不改金额计算、订单归属与授权规则，不放宽任何检查，不涉生产。开时主干末条 286。'
