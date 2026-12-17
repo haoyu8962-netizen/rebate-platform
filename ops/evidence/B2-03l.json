@@ -1,0 +1,151 @@
+{
+  "risk_note": "RV2 commission, funds entry (B2-03l; 08 BR-CALC-22 / 11 / 06 / 07 at SPEC_REF; contract CT-24zzw; orchestrator D10-4147, D10-4150, D10-4160, D10-4162, D10-4171, D10-4175, D10-4178, D10-4183, D10-4184, D10-4192). The eight admin commission-rule operations (list, detail, draft, validate, trial, publish, revoke, delete draft) are routed onto the merged B2-03k service layer under apps/api/src/modules/commission/http/admin and commission-admin.module.ts; migrations 0167 / 0168 add version_no (expand only, unique per app, rows present at migration numbered 1..n per app; NOT NULL deferred per D10-4175), note (<= 40, CHECK) and deleted_at (only couli_app UPDATE(deleted_at), no DELETE) to commission_rule_versions; validate writes an audit row; trial current = the version in effect at the trial request; deleted drafts read as not found (20001). Snapshot-read race (money review r1 S0, D10-4183): all version reads and writes of one app queue on one transaction advisory lock keyed by app (writers exclusive, validate / trial / the order snapshot shared), rows are then locked (FOR UPDATE / FOR SHARE) and the snapshot re-reads the published versions after taking the lock. Trial samples (D10-4184, approvals 279): paid_at in [request - 7 days, request) and snapshot created_at <= the trial request moment, whether or not committed then; publishing re-checks the same window. No amount formula, rounding, ratio limit or selection rule changed; no packages/money, packages/domain or test/properties change. Frozen tests changed only as registered in the ledger's modify_existing: [AC-B2-03k#3] (D10-4171), [AC-CT-24zzw#1] (D10-4178), [AC-B2-01d#13] / [#14] (D10-4192); the owner confirmed [AC-B2-03k#3], [AC-B2-01d#13] and [#14] on 2026-12-17 (approvals 283). Not yet done: real-environment (staging) closed loop — no real-environment evidence in this PR; it runs after merge and staging deployment (D10-4191 / D10-4192) with the config.business and fund.view test accounts. Known gap (D10-4175, FU-COMMISSION-SEED-VERSION-NO): on a brand-new environment, migrating and then running seed 0002 leaves the seed version without version_no, so the list answers 50001 until that small follow-up lands right after this task.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 4,
+      "note": "Codex via tools/agent/codex-run.sh. r1 (full): fail, S0 1 (snapshot read missed a version committed during its lock wait), S1 3, S2 2 -> rule tests 4 for the race (approvals 278, D10-4183) and implementation 2. r2: fail, S1 1 (trial counted snapshots that appeared after the request) + S2 1 (deadlock between two scans) -> implementation 3. r3 (last regular round): fail, S1 1 (a snapshot created before but committed after the request was counted) -> owner 2026-12-17 14:57, D10-4184, approvals 279: implementation 4 changed only the contract wording of the trial sample (created_at at or before the request counts) and regenerated the generated files; r4 (incremental, one-off): pass, no findings, checklist clock ok, others n/a (couli-runs/B2-03l/review-money-r1..r4-codex.json)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 4,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), written four times (the 4th, test/spec/commission/admin-rules/snapshot-race.int.test.ts [AC-B2-03l#12] / [#13], under approvals 278, D10-4183). Spec-test review by a fresh independent Claude via tools/agent/claude-run.sh (approvals 36): r1 fail (S1 2) -> r2 fail (S1 1) -> r3 pass -> r4 (incremental, the snapshot-race tests) pass with one out-of-scope S2 on lock ordering (couli-runs/B2-03l/review-spec-test-r1..r4-claude-independent.json)."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/commission/publish/publication.int.test.ts",
+      "test": "[AC-B2-03k#3] BR-CALC-06/07 校验原样返回领域结果且只读",
+      "reason": "rule_change",
+      "before": "it('[AC-B2-03k#3] BR-CALC-06/07 校验原样返回领域结果且只读', async () => {\n  const f = await setup(db);\n  const validator = vi.spyOn(domain, 'validateRuleVersion');\n  const before = await stored(db, f.input.appId);\n  const result = await db.transaction().execute((tx) =>\n    service.validateDraft(\n      tx,\n      {\n        ...f.context,\n      },\n      f.deps,\n    ),\n  );\n  expect(result).toEqual({ ok: true });\n  expect(validator).toHaveBeenCalledWith(\n    expect.objectContaining({\n      draft: {\n        indirect_enabled: true,\n        effective_from: expect.stringMatching(/\\+08:00$/),\n        rules: expect.arrayContaining([...f.input.rules]),\n        reserves: expect.arrayContaining([...f.input.reserves]),\n      },\n      platforms: PLATFORMS,\n      publish_at: expect.stringMatching(/\\+08:00$/),\n      published_effective_froms: [expect.stringMatching(/\\+08:00$/)],\n    }),\n  );\n  const validated = validator.mock.calls.at(-1)![0];\n  expect(new Date(validated.draft.effective_from)).toEqual(new Date(FUTURE));\n  expect(new Date(validated.publish_at)).toEqual(new Date(NOW));\n  expect(validated.published_effective_froms.map((value) => new Date(value))).toEqual([\n    new Date(BASE_TIME),\n  ]);\n  expect(result).toBe(validator.mock.results.at(-1)?.value);\n  expect(await stored(db, f.input.appId)).toEqual(before);\n  expect(f.append).not.toHaveBeenCalled();\n});",
+      "after": "it('[AC-B2-03k#3] BR-CALC-06/07 校验原样返回领域结果且只读', async () => {\n  const f = await setup(db);\n  const validator = vi.spyOn(domain, 'validateRuleVersion');\n  const before = await stored(db, f.input.appId);\n  const result = await db.transaction().execute((tx) =>\n    service.validateDraft(\n      tx,\n      {\n        ...f.context,\n      },\n      f.deps,\n    ),\n  );\n  expect(result).toEqual({ ok: true });\n  expect(validator).toHaveBeenCalledWith(\n    expect.objectContaining({\n      draft: {\n        indirect_enabled: true,\n        effective_from: expect.stringMatching(/\\+08:00$/),\n        rules: expect.arrayContaining([...f.input.rules]),\n        reserves: expect.arrayContaining([...f.input.reserves]),\n      },\n      platforms: PLATFORMS,\n      publish_at: expect.stringMatching(/\\+08:00$/),\n      published_effective_froms: [expect.stringMatching(/\\+08:00$/)],\n    }),\n  );\n  const validated = validator.mock.calls.at(-1)![0];\n  expect(new Date(validated.draft.effective_from)).toEqual(new Date(FUTURE));\n  expect(new Date(validated.publish_at)).toEqual(new Date(NOW));\n  expect(validated.published_effective_froms.map((value) => new Date(value))).toEqual([\n    new Date(BASE_TIME),\n  ]);\n  expect(result).toBe(validator.mock.results.at(-1)?.value);\n  expect(await stored(db, f.input.appId)).toEqual(before);\n  expect(f.append.mock.calls).toEqual([\n    [\n      expect.objectContaining({\n        action: 'commission.rule.validate',\n        target: f.draftId,\n        after: expect.objectContaining({ valid: true }),\n      }),\n    ],\n  ]);\n});",
+      "br": ["BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "reverse check (old behaviour put back, ruling D10-4171, owner confirmed 2026-12-17 via approvals 283): the validate audit append in apps/api/src/modules/commission/application/rule-publication.ts removed on the task head in a probe worktree; verify-container --tests test/spec/commission/publish/publication.int.test.ts on the test machine: tests/8 (tree 8aa321a7edc6, 1 file 67 tests): [AC-B2-03k#3] red, the other 66 green.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-commission-rules/operations.test.ts",
+      "test": "[AC-CT-24zzw#1] 八个操作的路由和公共约定",
+      "reason": "rule_change",
+      "before": "it('[AC-CT-24zzw#1] 八个操作的路由和公共约定', () => {\n  const doc = contract();\n  const methods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];\n  const registered = Object.entries(at(doc, 'paths')).flatMap(([path, raw]) => {\n    if (path !== collection && !path.startsWith(`${collection}/`)) return [];\n    const pathItem = resolve(doc, raw);\n    return methods.filter((method) => Object.hasOwn(pathItem, method)).map((m) => `${m} ${path}`);\n  });\n  const expected = routes.map(([method, path]) => `${method} ${path}`);\n  expect(registered.toSorted()).toEqual(expected.toSorted());\n\n  for (const [method, path, operationId] of routes) {\n    const operation = op(doc, path, method);\n    expect(operation, operationId).toMatchObject({\n      operationId,\n      tags: expect.arrayContaining(['admin-commission-rules']),\n      'x-auth': 'admin',\n      'x-implementation': 'planned',\n      security: [{ adminBearerAuth: [] }],\n    });\n    expect(operation, operationId).not.toHaveProperty('x-step-up');\n    const headers = params(doc, path, method)\n      .filter((param) => param['in'] === 'header')\n      .map((param) => String(param['name']).toLowerCase());\n    expect(headers, operationId).not.toContain('x-step-up-token');\n    if (method === 'post' || method === 'delete') {\n      expect(headers, operationId).not.toContain('idempotency-key');\n    }\n    const responses = at(operation, 'responses');\n    expect(responses, operationId).toHaveProperty('429');\n    for (const [status, raw] of Object.entries(responses)) {\n      const header = resolve(doc, at(resolve(doc, raw), 'headers', 'X-Trace-Id'));\n      const schema = resolve(doc, at(header, 'schema'));\n      expect(schema['type'], `${operationId} ${status}`).toBe('string');\n    }\n  }\n});",
+      "after": "it('[AC-CT-24zzw#1] 八个操作的路由和公共约定', () => {\n  const doc = contract();\n  const methods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];\n  const registered = Object.entries(at(doc, 'paths')).flatMap(([path, raw]) => {\n    if (path !== collection && !path.startsWith(`${collection}/`)) return [];\n    const pathItem = resolve(doc, raw);\n    return methods.filter((method) => Object.hasOwn(pathItem, method)).map((m) => `${m} ${path}`);\n  });\n  const expected = routes.map(([method, path]) => `${method} ${path}`);\n  expect(registered.toSorted()).toEqual(expected.toSorted());\n\n  for (const [method, path, operationId] of routes) {\n    const operation = op(doc, path, method);\n    expect(operation, operationId).toMatchObject({\n      operationId,\n      tags: expect.arrayContaining(['admin-commission-rules']),\n      'x-auth': 'admin',\n      security: [{ adminBearerAuth: [] }],\n    });\n    expect(operation, operationId).not.toHaveProperty('x-implementation', 'planned');\n    expect(operation, operationId).not.toHaveProperty('x-step-up');\n    const headers = params(doc, path, method)\n      .filter((param) => param['in'] === 'header')\n      .map((param) => String(param['name']).toLowerCase());\n    expect(headers, operationId).not.toContain('x-step-up-token');\n    if (method === 'post' || method === 'delete') {\n      expect(headers, operationId).not.toContain('idempotency-key');\n    }\n    const responses = at(operation, 'responses');\n    expect(responses, operationId).toHaveProperty('429');\n    for (const [status, raw] of Object.entries(responses)) {\n      const header = resolve(doc, at(resolve(doc, raw), 'headers', 'X-Trace-Id'));\n      const schema = resolve(doc, at(header, 'schema'));\n      expect(schema['type'], `${operationId} ${status}`).toBe('string');\n    }\n  }\n});",
+      "br": ["BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "reverse check (ruling D10-4178, approvals 274): x-implementation: planned put back on adminListCommissionRuleVersions in contracts/openapi.yaml on the task head in a probe worktree; verify-container --tests test/spec/contracts/admin-commission-rules/operations.test.ts on the test machine: tests/9 (tree 8aa321a7edc6, 1 file 11 tests): [AC-CT-24zzw#1] red, the other 10 green.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/db/commission/rules/permissions.int.test.ts",
+      "test": "[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容列不可修改",
+      "reason": "rule_change",
+      "before": "it('[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容列不可修改', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  const actor = await admin(h.app, String(parent['app_id']));\n  const values: Record<string, unknown> = {\n    status: 'published',\n    publisher_id: actor,\n    published_at: new Date('2031-12-02T00:00:00+08:00'),\n    revoked_at: new Date('2031-12-03T00:00:00+08:00'),\n    indirect_approver_id: actor,\n    indirect_approved_at: new Date('2031-12-01T01:00:00+08:00'),\n  };\n  for (const field of UPDATE_COLUMNS) {\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${values[field]}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('ok');\n  }\n  for (const field of ['effective_from', 'indirect_enabled']) {\n    const value = field === 'effective_from' ? new Date('2033-01-01T00:00:00+08:00') : true;\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${value}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('42501');\n  }\n  const stored = await sql`SELECT * FROM app.commission_rule_versions\n    WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app);\n  expect(stored.rows).toEqual([\n    expect.objectContaining({\n      ...parent,\n      indirect_enabled: false,\n      ...values,\n    }),\n  ]);\n  for (const { name } of await columns(h.app, VERSION)) {\n    const grant = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n      'couli_app', 'app.commission_rule_versions', ${name}, 'UPDATE') AS allowed`.execute(h.app);\n    expect(grant.rows, name).toEqual([{ allowed: UPDATE_COLUMNS.includes(name) }]);\n  }\n});",
+      "after": "it('[AC-B2-01d#13] versions 只授台账六列 UPDATE，时间与开关等内容列不可修改', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  const actor = await admin(h.app, String(parent['app_id']));\n  const values: Record<string, unknown> = {\n    status: 'published',\n    publisher_id: actor,\n    published_at: new Date('2031-12-02T00:00:00+08:00'),\n    revoked_at: new Date('2031-12-03T00:00:00+08:00'),\n    indirect_approver_id: actor,\n    indirect_approved_at: new Date('2031-12-01T01:00:00+08:00'),\n  };\n  for (const field of UPDATE_COLUMNS) {\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${values[field]}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('ok');\n  }\n  for (const field of ['effective_from', 'indirect_enabled']) {\n    const value = field === 'effective_from' ? new Date('2033-01-01T00:00:00+08:00') : true;\n    expect(\n      await sqlState(\n        sql`UPDATE app.commission_rule_versions\n      SET ${sql.ref(field)} = ${value}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app),\n      ),\n      field,\n    ).toBe('42501');\n  }\n  const stored = await sql`SELECT * FROM app.commission_rule_versions\n    WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.app);\n  expect(stored.rows).toEqual([\n    expect.objectContaining({\n      ...parent,\n      indirect_enabled: false,\n      ...values,\n    }),\n  ]);\n  for (const { name } of await columns(h.app, VERSION)) {\n    const grant = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n      'couli_app', 'app.commission_rule_versions', ${name}, 'UPDATE') AS allowed`.execute(h.app);\n    expect(grant.rows, name).toEqual([\n      { allowed: UPDATE_COLUMNS.includes(name) || name === 'deleted_at' },\n    ]);\n  }\n});",
+      "br": ["BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "reverse check (ruling D10-4192, approvals 283): GRANT UPDATE (deleted_at) removed from db/migrations/0167_commission-rule-version-no-note-deleted.sql on the task head in a probe worktree (test databases are cloned from the migrated template); verify-container --tests test/spec/db/commission/rules/permissions.int.test.ts on the test machine: tests/10 (tree 8aa321a7edc6, 1 file 3 tests): [AC-B2-01d#13] and [AC-B2-01d#14] red, the third green.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/db/commission/rules/permissions.int.test.ts",
+      "test": "[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝",
+      "reason": "rule_change",
+      "before": "it('[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  for (const table of TABLES) {\n    const row = table === VERSION ? parent : table === RULE ? ruleRow(parent) : reserveRow(parent);\n    if (table !== VERSION) expect(await sqlState(insert(h.app, table, row))).toBe('ok');\n    const stored = await sql`SELECT * FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly);\n    expect(stored.rows).toEqual([expect.objectContaining(row)]);\n    expect(await sqlState(insert(h.readonly, table, row))).toBe('42501');\n    expect(\n      await sqlState(\n        sql`UPDATE ${sql.table(`app.${table}`)} SET app_id = app_id\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    expect(\n      await sqlState(\n        sql`DELETE FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    for (const role of ['couli_app', 'couli_readonly']) {\n      for (const { name } of await columns(h.app, table)) {\n        const allowed = role === 'couli_app' && table === VERSION && UPDATE_COLUMNS.includes(name);\n        const result = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'UPDATE') AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${name}/UPDATE`).toEqual([{ allowed }]);\n        const inserting = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'INSERT') AS allowed`.execute(h.app);\n        expect(inserting.rows, `${role}/${table}/${name}/INSERT`).toEqual([\n          { allowed: role === 'couli_app' },\n        ]);\n      }\n      for (const privilege of ['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'UPDATE', 'INSERT']) {\n        const allowed = role === 'couli_app' && privilege === 'INSERT';\n        const result = await sql<{ allowed: boolean }>`SELECT has_table_privilege(\n          ${role}, ${`app.${table}`}, ${privilege}) AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${privilege}`).toEqual([{ allowed }]);\n      }\n    }\n  }\n});",
+      "after": "it('[AC-B2-01d#14] couli_readonly 三表只有 SELECT，写入、更新、删除与额外写权限都被拒绝', async () => {\n  await requireTables(h.app);\n  const parent = await version(h.app);\n  for (const table of TABLES) {\n    const row = table === VERSION ? parent : table === RULE ? ruleRow(parent) : reserveRow(parent);\n    if (table !== VERSION) expect(await sqlState(insert(h.app, table, row))).toBe('ok');\n    const stored = await sql`SELECT * FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly);\n    expect(stored.rows).toEqual([expect.objectContaining(row)]);\n    expect(await sqlState(insert(h.readonly, table, row))).toBe('42501');\n    expect(\n      await sqlState(\n        sql`UPDATE ${sql.table(`app.${table}`)} SET app_id = app_id\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    expect(\n      await sqlState(\n        sql`DELETE FROM ${sql.table(`app.${table}`)}\n      WHERE rule_version_id = ${parent['rule_version_id']}`.execute(h.readonly),\n      ),\n    ).toBe('42501');\n    for (const role of ['couli_app', 'couli_readonly']) {\n      for (const { name } of await columns(h.app, table)) {\n        const allowed =\n          role === 'couli_app' &&\n          table === VERSION &&\n          (UPDATE_COLUMNS.includes(name) || name === 'deleted_at');\n        const result = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'UPDATE') AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${name}/UPDATE`).toEqual([{ allowed }]);\n        const inserting = await sql<{ allowed: boolean }>`SELECT has_column_privilege(\n          ${role}, ${`app.${table}`}, ${name}, 'INSERT') AS allowed`.execute(h.app);\n        expect(inserting.rows, `${role}/${table}/${name}/INSERT`).toEqual([\n          { allowed: role === 'couli_app' },\n        ]);\n      }\n      for (const privilege of ['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'UPDATE', 'INSERT']) {\n        const allowed = role === 'couli_app' && privilege === 'INSERT';\n        const result = await sql<{ allowed: boolean }>`SELECT has_table_privilege(\n          ${role}, ${`app.${table}`}, ${privilege}) AS allowed`.execute(h.app);\n        expect(result.rows, `${role}/${table}/${privilege}`).toEqual([{ allowed }]);\n      }\n    }\n  }\n});",
+      "br": ["BR-CALC-22"],
+      "mutation": [
+        {
+          "mutant": "reverse check (ruling D10-4192, approvals 283): same probe run as [AC-B2-01d#13] (GRANT UPDATE (deleted_at) removed from 0167): tests/10 (tree 8aa321a7edc6, 1 file 3 tests): [AC-B2-01d#13] and [AC-B2-01d#14] red, the third green.",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "task": "B2-03l",
+  "spec_commit": "3c01d08c81e18323032f94204cf45f071887d624",
+  "spec_ref": "4b4295839186d51471c04c601ad8ebce8b614e82",
+  "red_tests": [
+    "test/spec/commission/admin-rules/snapshot-race.int.test.ts > [AC-B2-03l#12] 发布持锁时快照等待提交并按新版本固化",
+    "test/spec/commission/admin-rules/snapshot-race.int.test.ts > [AC-B2-03l#13] 撤销与快照并发时跳过撤销版并锁住草稿",
+    "test/spec/commission/admin-rules/versions-regression.int.test.ts > [AC-B2-03l#9] 生效版本忽略生效时点已过的草稿和撤销版",
+    "test/spec/commission/admin-rules/versions-regression.int.test.ts > [AC-B2-03l#10] 发布未提交时删除同一草稿，提交后拒绝删除且版本仍可读",
+    "test/spec/commission/admin-rules/versions-regression.int.test.ts > [AC-B2-03l#11] 删除未提交时发布同一草稿，提交后按版本不存在拒绝发布",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#1] fund.view 只读草稿，config.business 无二次验证可调八个接口",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#2] 草稿版本号递增且删除后仍不复用，备注允许空值和四十字",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#3] 只软删草稿，写一条审计，删除后各种读写按不存在处理",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#4] 起草区分请求越界和不可存内容，缺预留照存但试算及发布拒绝",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#5] 校验只追加一条审计，版本、比例和预留均不改动",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#6] 试算现行列用生效版，零样本也可发布",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#7] 起草拒绝无效基准，试算和发布拒绝旧基准",
+    "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#8] 带试算编号发布，无请求体撤销，生效时刻起拒绝撤销"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "3c01d08c81e18323032f94204cf45f071887d624",
+      "tree": "cc2dd09026b2eeccd3fd6755f58b5a3fa015f82e",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-17T17:41:04Z",
+      "finished_at": "2026-12-17T17:43:28Z",
+      "red_tests": [
+        "test/spec/commission/admin-rules/snapshot-race.int.test.ts > [AC-B2-03l#12] 发布持锁时快照等待提交并按新版本固化",
+        "test/spec/commission/admin-rules/snapshot-race.int.test.ts > [AC-B2-03l#13] 撤销与快照并发时跳过撤销版并锁住草稿",
+        "test/spec/commission/admin-rules/versions-regression.int.test.ts > [AC-B2-03l#9] 生效版本忽略生效时点已过的草稿和撤销版",
+        "test/spec/commission/admin-rules/versions-regression.int.test.ts > [AC-B2-03l#10] 发布未提交时删除同一草稿，提交后拒绝删除且版本仍可读",
+        "test/spec/commission/admin-rules/versions-regression.int.test.ts > [AC-B2-03l#11] 删除未提交时发布同一草稿，提交后按版本不存在拒绝发布",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#1] fund.view 只读草稿，config.business 无二次验证可调八个接口",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#2] 草稿版本号递增且删除后仍不复用，备注允许空值和四十字",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#3] 只软删草稿，写一条审计，删除后各种读写按不存在处理",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#4] 起草区分请求越界和不可存内容，缺预留照存但试算及发布拒绝",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#5] 校验只追加一条审计，版本、比例和预留均不改动",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#6] 试算现行列用生效版，零样本也可发布",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#7] 起草拒绝无效基准，试算和发布拒绝旧基准",
+        "test/spec/commission/admin-rules/versions.int.test.ts > [AC-B2-03l#8] 带试算编号发布，无请求体撤销，生效时刻起拒绝撤销"
+      ],
+      "expected": [
+        "test/spec/commission/admin-rules/snapshot-race.int.test.ts",
+        "test/spec/commission/admin-rules/versions-regression.int.test.ts",
+        "test/spec/commission/admin-rules/versions.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "868a31d71321acd366a32c43027a1a243fb77a8fcf00de06f1ac5ebb2ccf934d"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "9073c14e4d00d5a4c00d97d0ff964ef16ecc8424",
+    "specs": "478e8e168d56609aa3baee046f43cd04384da910"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
