@@ -13,6 +13,7 @@ type: impl
 #   编辑器、保存、校验、未保存改动、差异高亮在 F1-08ck；试算、发布、金额例子、结果未知、「发布后立即生效」在 F1-08cl。
 #   paths 去掉 contracts/texts.admin.default.json：三个存储状态的中文名已在库里，派生状态名放页面文案。
 #   落地先后改为：八个操作还标 planned 时页面是占位，本单可先落地；F1-08cl 落地前不晋升（取代上文「落地仍排在 B2-03l 之后」与「补上之前本单不落地」）。任务 PR 等 #1207 合并后变基再开。
+# 台账补丁 2（2026-12-17，编排 D10-4188 ①、D10-4189）：菜单「分佣规则」加认 fund.view（只读查看，契约 CT-24zzw 已合并），冻结的菜单夹具跟着改，只插入两处，见 modify_existing；先例 F1-08e。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07, BR-CALC-02]
 refs_hash:
   BR-CALC-22: 2655002e85fb
@@ -29,8 +30,16 @@ paths:
   - 'apps/admin/src/App.tsx'
 test_paths:
   - 'test/spec/frontend/admin-commission-rules/**' # 新目录
+  - 'test/spec/frontend/admin-shell/fixtures.ts' # 只插入两处，见 modify_existing
 impl: claude
 tester: codex
+modify_existing:
+  - file: 'test/spec/frontend/admin-shell/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-CALC-22]
+    ruling: D10-4188
+    note: '「持 fund.view 只读查看分佣规则」已定（契约 CT-24zzw 列表与详情 config.business 或 fund.view 任一）：MENU 的 commission-rules 行权限 [config.business] → [config.business, fund.view]；财务小狸（持 fund.view）的 ids 在 adjustments 与 switches 之间插入 commission-rules。其他账号、其他菜单一字不动；反向验证：夹具改回基线后，[AC-F1-06e-MENU#2]、[AC-F1-06e-MENU#3] 财务小狸、[AC-F1-06e-MENU#4] fund.view、[AC-F1-06e-SHELL#1] 财务小狸 在新实现上变红'
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-commission-rules/**'
