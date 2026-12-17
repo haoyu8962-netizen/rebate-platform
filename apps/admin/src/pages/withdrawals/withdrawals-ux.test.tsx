@@ -230,7 +230,7 @@ it('[AC-ADMUX-C-4-UNIT#2] 审核通过确认框多列实付金额与收款方式
   expect(custom).not.toHaveBeenCalled();
 });
 
-it('[AC-F1-08ci-UNIT#1] 单张通过：结果未知后原样重提沿用原幂等键与请求体；服务端明确拒绝后再提换新键', async () => {
+it('[AC-F1-08ci-UNIT#1] 单张通过：结果未知后原样重提（关掉确认框再打开也一样）沿用原幂等键与请求体；服务端明确拒绝后再提换新键', async () => {
   const access: AccessControl = {
     isSuper: false,
     can: (point) => point === 'withdraw.review',
@@ -264,6 +264,12 @@ it('[AC-F1-08ci-UNIT#1] 单张通过：结果未知后原样重提沿用原幂�
     await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
     fireEvent.click(submit());
     await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+    if (times === 1) {
+      const dialog = within(screen.getByRole('dialog'));
+      await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+      fireEvent.click(dialog.getByRole('button', { name: t.review.cancel }));
+      fireEvent.click(screen.getByRole('button', { name: t.review.approve, hidden: true }));
+    }
   }
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
   const sent = custom.mock.calls.map(

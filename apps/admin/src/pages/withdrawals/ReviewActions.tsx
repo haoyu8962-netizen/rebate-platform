@@ -9,7 +9,15 @@
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
-import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from 'react';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -59,6 +67,7 @@ export function ReviewActions({
   onChanged,
 }: ReviewActionsProps): ReactElement | null {
   const [notify, contextHolder] = message.useMessage();
+  const unknownRef = useRef<Pending | undefined>(undefined);
   const [target, setTarget] = useState<Action>();
   const approveRef = useRef<HTMLButtonElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
@@ -116,6 +125,7 @@ export function ReviewActions({
           item={item}
           action={target}
           notify={notify}
+          unknownRef={unknownRef}
           onClose={close}
           onChanged={onChanged}
         />
@@ -127,6 +137,7 @@ export function ReviewActions({
 type Phase = 'idle' | 'verify' | 'sending';
 
 interface Pending {
+  readonly url: string;
   readonly key: string;
   readonly payload: ApprovePayload | RejectPayload;
 }
@@ -134,10 +145,12 @@ interface Pending {
 /**
  * 写请求与动态码（BR-ID-34 sudo 档，同一登录会话 180 分钟内不重问）：一次操作一个幂等键，先不带凭证
  * 提交；服务端回 10003 才验证，再以新凭证、原键、原请求体发。要不要验证只由服务端判。结果未知（网络、
- * 40901、5xx）时留住这一键：原样重提沿用它，取回首次结果；内容改了就是新操作、换新键。
+ * 40901、5xx）时把这一键留在确认框之外（关掉再打开也在）：原样重提沿用它，取回首次结果；内容改了就是
+ * 新操作、换新键。
  */
 function useReviewWrite(options: {
   readonly url: string;
+  readonly unknownRef: RefObject<Pending | undefined>;
   readonly onDone: (data: unknown) => void;
   readonly onFailed: (cause: unknown) => void;
 }) {
@@ -146,9 +159,8 @@ function useReviewWrite(options: {
   const [again, setAgain] = useState(false);
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<Pending | undefined>(undefined);
-  const unknownRef = useRef<Pending | undefined>(undefined);
   const alive = useRef(true);
-  const { url, onDone, onFailed } = options;
+  const { url, unknownRef, onDone, onFailed } = options;
 
   useEffect(() => {
     alive.current = true;
@@ -172,9 +184,11 @@ function useReviewWrite(options: {
     if (phaseRef.current !== 'idle') return;
     const unknown = unknownRef.current;
     const pending: Pending =
-      unknown !== undefined && JSON.stringify(unknown.payload) === JSON.stringify(payload)
+      unknown !== undefined &&
+      unknown.url === url &&
+      JSON.stringify(unknown.payload) === JSON.stringify(payload)
         ? unknown
-        : { key: newRequestKey(), payload };
+        : { url, key: newRequestKey(), payload };
     pendingRef.current = pending;
     setAgain(false);
     setPhase('sending');
@@ -216,14 +230,16 @@ function useReviewWrite(options: {
           ...(stepUpToken === undefined ? {} : { stepUpToken }),
         },
       });
+      unknownRef.current = undefined;
       if (!alive.current) return;
       pendingRef.current = undefined;
-      unknownRef.current = undefined;
       setPhase('idle');
       onDone(response.data);
     } catch (cause) {
+      const stepUpRefused = cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED;
+      if (!stepUpRefused) unknownRef.current = isSettledRejection(cause) ? undefined : pending;
       if (!alive.current) return;
-      if (cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
+      if (stepUpRefused) {
         // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
         // 才提示凭证失效。
         setAgain(stepUpToken !== undefined);
@@ -231,7 +247,6 @@ function useReviewWrite(options: {
         return;
       }
       pendingRef.current = undefined;
-      unknownRef.current = isSettledRejection(cause) ? undefined : pending;
       setPhase('idle');
       onFailed(cause);
     }
@@ -280,6 +295,7 @@ interface ReviewDialogProps {
   readonly item: WithdrawalDetail;
   readonly action: Action;
   readonly notify: Notify;
+  readonly unknownRef: RefObject<Pending | undefined>;
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }
@@ -288,6 +304,7 @@ function ReviewDialog({
   item,
   action,
   notify,
+  unknownRef,
   onClose,
   onChanged,
 }: ReviewDialogProps): ReactElement {
@@ -308,6 +325,7 @@ function ReviewDialog({
 
   const write = useReviewWrite({
     url: action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id),
+    unknownRef,
     onDone: (data) => {
       if (action === 'reject') {
         finish(() => void notify.success(t.rejected));
