@@ -1,0 +1,25 @@
+id: B1-34u
+repo: rebate-platform
+title: '后台本人登记或更换验证手机号的提交接入 strict 二次验证（BR-ID-34、BR-ID-45 修订）'
+type: impl
+# 2026-12-18 be 入账（编排 D10-4206；负责人 2026-12-17 同意并在冻结期放行）。规则：BR-ID-34、BR-ID-45（2026-12-17 修订）。紧接 CT-24zzz 落地，中间不晋升生产。
+# 做：verify-phone.controller.ts 的 adminChangeMyVerifyPhone（changeMine）走现成的 ADMIN_STEP_UP_GATE，档位用 adminStepUpTierOf 按 operationId 从清单取，不在控制器写死，写法照同目录 admins.controller.ts 的 stepped()；业务拒绝在守卫内抛出（守卫现有行为：业务拒绝时凭证放回）。
+#   同文件现名 stepped() 的发码包装改名；两个控制器里过期的二次验证注释同步改。用本人已开启的任一方式，短信凭证发到当前登记的号。
+# 不做：发码两步、超管代改不加验证；登录流程、守卫不改；不加冷静期或通知；重置验证器、重新生成初始密码的控制器已按清单取档，无需改代码。
+# 规则测试先写（新目录）：未带凭证回 10003 data.tier=strict 且号码与审计不变；sudo 窗口不适用；动态码凭证、发到当前号的短信凭证都可完成提交；新号验证码填错后同一凭证可重试；凭证只用一次、只用于本操作；发码两步照旧不需凭证。
+# 冻结用例：CT-24zzz 合并后跑探针定清单再登 modify_existing（rule_change，br BR-ID-34，裁定号由编排登）；优先只改支撑文件，用例正文不动。
+# 评审：RV2 严格（授权边界），Claude 新会话 + Codex。
+refs: [BR-ID-34, BR-ID-45]
+refs_hash:
+  BR-ID-34: 1f63e8d3898f
+  BR-ID-45: ab3aead92ab3
+deps: [CT-24zzz]
+paths:
+  - 'apps/api/src/modules/admin/http/admin/verify-phone.controller{,.test}.ts'
+  - 'apps/api/src/modules/admin/http/admin/admins.controller.ts' # 只改过期注释
+test_paths:
+  - 'test/spec/admin/verify-phone-step-up/**' # 新建
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/admin/verify-phone-step-up/**']
+status: todo
