@@ -18,10 +18,8 @@ import {
   approveDialog,
   assertNoVerification,
   assertRejection,
-  button,
   buttons,
   cellOf,
-  click,
   dialogsTitled,
   drawer,
   fieldValue,
@@ -148,7 +146,8 @@ it(
     expect(server.approvals()).toEqual([]);
     expect(approveDialog()).toBe(dialog);
 
-    await click(button(stepUpDialogs()[0]!, '取消'));
+    const { click } = await import('./helpers.ts');
+    await click(buttons(stepUpDialogs()[0]!, '取消')[0]!);
     await waitFor(() => expect(stepUpDialogs()).toEqual([]));
     await typeReason(dialog, REASON);
     const request = await rejectOnce(server, dialog);

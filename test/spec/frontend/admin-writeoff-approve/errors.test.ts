@@ -23,7 +23,6 @@ import {
   approveOpen,
   approveWithSms,
   assertApproval,
-  button,
   buttons,
   click,
   dialogsTitled,
@@ -221,7 +220,7 @@ it(
     expect(server.approvals()).toEqual([]);
     expect(approveDialog()).toBe(dialog);
 
-    await click(button(stepUpDialogs()[0]!, '取消'));
+    await click(buttons(stepUpDialogs()[0]!, '取消')[0]!);
     await waitFor(() => expect(stepUpDialogs()).toEqual([]));
     for (const node of buttons(dialog, TEXT.approve)) await click(node);
     await settled(server);
