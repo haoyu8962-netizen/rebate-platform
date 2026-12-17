@@ -25,12 +25,18 @@
 ## 2. 环境与密钥
 
 - [ ] KMS 放置密钥（prod 开通前必须完成）：prod 的收款密钥只存 KMS（BR-PAY-08 ②；裁定 D10-554）。读取适配器已有（B1-30a），但**只打桩验证过，没有真连 KMS**，要负责人开通后实测。
-  - 配 `KMS_REGION_ID`、`KMS_ENDPOINT`、`KMS_KEY_ID`、`KMS_RAM_ROLE`；通用凭据一律建成 **text** 类型（binary 会被拒）。
-  - secret 名（`<env>` 是 `prod`）：`couli/<env>/pay/wechat/merchant-private-key`、`pay/wechat/apiv3-key`、`pay/wechat/platform-public-key`、`pay/alipay/app-private-key`，以及 `pay/alipay/public-key`，或证书三件 `pay/alipay/app-cert`、`pay/alipay/public-cert`、`pay/alipay/root-cert`（配 `PAY_ALIPAY_KEY_MODE=cert`）。联盟：`union/pdd/client-secret`、`union/taobao/app-secret`、`union/jd/app-secret`、`union/dataoke/app-secret`。
+  - 配 `KMS_REGION_ID`、`KMS_ENDPOINT`、`KMS_KEY_ID`，再加一种凭据（两种都设拒绝启动）；通用凭据一律建成 **text** 类型（binary 会被拒）。
+    - 应用各入口：`KMS_RAM_ROLE`，ECS 实例的 RAM 角色。
+    - 只有 prod 的 payout：`KMS_ACCESS_KEY_FILE`，专用 RAM 子账号的访问密钥文件（B1-30d，BR-WDR-13），只挂给 payout，别的入口不挂也不设。dry_run 也要配，启动要解字段密钥。代码不检查哪个入口用哪种凭据，靠部署保证。
+  - secret 名（`<env>` 是 `prod`）：`couli/<env>/pay/wechat/merchant-private-key`、`pay/wechat/apiv3-key`、`pay/wechat/platform-public-key`、`pay/alipay/app-private-key`，以及 `pay/alipay/public-key`，或证书三件 `pay/alipay/app-cert`、`pay/alipay/public-cert`、`pay/alipay/root-cert`（配 `PAY_ALIPAY_KEY_MODE=cert`）。联盟：`union/pdd/client-secret`、`union/taobao/app-secret`、`union/jd/app-secret`、`union/dataoke/app-secret`。打款（只有 payout 在 live 时读）：`payout/alipay/app-private-key`、`payout/alipay/app-cert`、`payout/alipay/public-cert`、`payout/alipay/root-cert`。
   - 字段加密 keyring：用 `apps/api/scripts/keyring-init-kms.ts` 建，主 keyring 和 prior identity keyring 各建一个（不得共用数据密钥，启动时校验），再配 `FIELD_KEY_PROVIDER=kms`、`PRIOR_IDENTITY_KEY_PROVIDER=kms`。
-  - RAM 权限按入口的角色分开：`kms:Decrypt`（`KMS_KEY_ID`）；`kms:GetSecretValue` 收款 secret 只给 api、worker、admin，联盟 secret 只给 api、stream、worker，payout 一个都不给；`kms:Encrypt` 只在建 keyring 时用，不给运行角色。
-  - 启动时读一次，换密钥要重启。读不到时：keyring 和联盟拒启动，收款该渠道不可用（下单 50306）。
-- [ ] 可读进程：只有 api、worker、admin 拿得到密钥，stream、payout 没有挂载也不读（BR-PAY-08 ①）。
+  - RAM 权限按入口分开：
+    - 应用的实例角色：`kms:Decrypt`（`KMS_KEY_ID`）；`kms:GetSecretValue` 收款 secret 只给 api、worker、admin，联盟 secret 只给 api、stream、worker；不授 `couli/prod/payout/*`。
+    - payout 的专用凭据：只授打款四项 `couli/prod/payout/alipay/*` 的 `kms:GetSecretValue` 与 `KMS_KEY_ID` 的 `kms:Decrypt`，收款与联盟的 secret 一个都不给。
+    - `kms:Encrypt` 只在建 keyring 时用，不给运行中的角色和 payout 的专用凭据。
+  - 启动时读一次，换密钥或换 payout 的凭据文件都要重启。读不到时：keyring 和联盟拒启动，收款该渠道不可用（下单 50306），payout 拒启动（凭据文件读不到或不合格也一样，不退回实例角色）。
+  - 开通后实测并留证：payout 的专用凭据能读打款四项、能解字段密钥，读收款与联盟的 secret 被拒；应用的实例角色读 `couli/prod/payout/*` 被拒。
+- [ ] 可读进程：只有 api、worker、admin 拿得到收款密钥，stream、payout 没有挂载也不读（BR-PAY-08 ①）。
 - [ ] 沙箱网关地址：`PAY_ALIPAY_GATEWAY` 的实际地址未实测；微信测试商户走同一个 API 域名（未实测）。
 - [ ] 通知公网可达与限流：`PAY_NOTIFY_BASE_URL` 的 https 证书、网关放行、不重定向、限流（BR-PAY-08 ③）。
 - [ ] 切换步骤按 `infra/staging/README.md` 1.9；生产网关与 `PAY_CHANNEL_IMPL` 的启动拒绝已有规则测试。

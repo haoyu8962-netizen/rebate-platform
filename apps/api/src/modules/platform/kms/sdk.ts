@@ -1,13 +1,17 @@
 // B1-30a (FU-KMS-ADAPTER): the only file of the repository that imports the KMS SDK, with a dynamic
-// import(), so a process without KMS never loads it. The rule tests stub this file with vi.mock and
-// never touch the real SDK or the network; ./sdk.test.ts checks only that the real classes load.
-// - Credentials: the ECS instance's RAM role, IMDSv2 only, never a static AccessKey
-//   (docs-mirror/aliyun-kms/pages/credentials-nodejs.txt: disableIMDSv1). The KMS client refuses to
-//   call without a credential object.
+// import(), so a process without KMS never loads it. The rule tests stub this file with vi.mock, but
+// for test/spec/platform/kms-access-key/credential.test.ts, and none touches the network;
+// ./sdk.test.ts checks only that the real classes load, ./sdk-credential.test.ts what they are given.
+// - Credentials (docs-mirror/aliyun-kms/pages/credentials-nodejs.txt): what ./credential.ts reads, the
+//   ECS instance's RAM role (IMDSv2 only: disableIMDSv1) or, for the prod payout process, the
+//   dedicated access key of KMS_ACCESS_KEY_FILE (B1-30d, BR-WDR-13). Read once, when the client is
+//   created: a new key needs a restart. A bad file rejects and no client is created. The KMS client
+//   refuses to call without a credential object.
 // - GetSecretValue, Encrypt, Decrypt: docs-mirror/aliyun-kms/pages/getsecretvalue.txt, encrypt.txt,
 //   decrypt.txt. Not yet exercised against real KMS: that needs the owner to open it.
 // - Under ESM the classes of these CommonJS packages sit one `.default` deeper than their types say.
 import type { KmsConfig } from '../config/kms.ts';
+import { readKmsCredential } from './credential.ts';
 
 export interface KmsSdkClient {
   getSecretValue(request: {
@@ -38,11 +42,7 @@ export async function createKmsSdkClient(config: KmsConfig): Promise<KmsSdkClien
   const kms = exportsOf<typeof kmsLoaded.default>(kmsLoaded);
   const credentials = exportsOf<typeof credentialsLoaded.default>(credentialsLoaded);
   const credential = new credentials.default(
-    new credentials.Config({
-      type: 'ecs_ram_role',
-      roleName: config.ramRole,
-      disableIMDSv1: true,
-    }),
+    new credentials.Config(await readKmsCredential(config)),
   );
   const client = new kms.default({
     regionId: config.regionId,
