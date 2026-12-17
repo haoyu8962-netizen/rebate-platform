@@ -185,7 +185,8 @@ const APP_ID = /^[a-z0-9_]{1,32}$/;
 const RISK_STATES: ReadonlySet<string> = new Set(['normal', 'frozen', 'appealing', 'banned']);
 const BOM = Uint8Array.of(0xef, 0xbb, 0xbf);
 
-const REASON_ROW_LIMIT = (max: number) => `导出行数超过上限 ${max} 行，请缩小筛选范围后重试`;
+const REASON_ROW_LIMIT = (max: number) =>
+  `导出行数超过上限 ${max} 行；原样【重试】仍会超限，请回到来源页缩小筛选范围后再发起一次导出`;
 const REASON_TAX_ROW_LIMIT = (max: number) =>
   `导出行数超过上限 ${max} 行，涉税明细不能截断，请调大配置项 ${EXPORT_MAX_ROWS_KEY} 后重试`;
 const REASON_REALNAME = '有到账记录读不到实名，未生成文件，请核实后重试';

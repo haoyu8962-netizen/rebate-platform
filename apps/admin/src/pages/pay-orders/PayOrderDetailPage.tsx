@@ -22,7 +22,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router';
+import { useBackToList } from '../../layout/list-memory.tsx';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
@@ -95,7 +95,8 @@ function mayResolve(access: AccessControl, order: PayOrder): boolean {
 
 function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactElement {
   const getProvider = useDataProvider();
-  const navigate = useNavigate();
+  // 【返回列表】回到打开它的那条列表记录（页签、条件、页码、滚动照旧，X-1）。
+  const back = useBackToList('/pay-orders');
   const { token } = theme.useToken();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<DetailState>({ status: 'loading' });
@@ -499,10 +500,7 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
   return (
     <Flex vertical gap={16}>
       <Flex align="center" gap={12} wrap>
-        <Button
-          icon={<ArrowLeftOutlined aria-hidden />}
-          onClick={() => void navigate('/pay-orders')}
-        >
+        <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={back}>
           {t.back}
         </Button>
         <PayTitle>{t.title}</PayTitle>

@@ -70,23 +70,26 @@ export function HandleModal({
         {report.report_reason === null ? null : (
           <Typography.Text>{t.reason(report.report_reason)}</Typography.Text>
         )}
-        <Input.TextArea
-          aria-label={t.label}
-          aria-invalid={shownError === undefined ? undefined : true}
-          aria-describedby={shownError === undefined ? undefined : errorId}
-          aria-required
-          value={note}
-          rows={4}
-          showCount
-          count={{ max: NOTE_MAX, strategy: codePointLength }}
-          status={shownError === undefined ? '' : 'error'}
-          placeholder={t.placeholder}
-          disabled={sending}
-          onChange={(event) => {
-            setNote(event.target.value);
-            if (invalid) setInvalid(!validNote(event.target.value));
-          }}
-        />
+        {/* 后台体验 N-3：字数计数画在文本框下方框外，留出一行高，不被下面的按钮或提示压住。 */}
+        <div style={{ paddingBottom: Math.ceil(token.fontSize * token.lineHeight) }}>
+          <Input.TextArea
+            aria-label={t.label}
+            aria-invalid={shownError === undefined ? undefined : true}
+            aria-describedby={shownError === undefined ? undefined : errorId}
+            aria-required
+            value={note}
+            rows={4}
+            showCount
+            count={{ max: NOTE_MAX, strategy: codePointLength }}
+            status={shownError === undefined ? '' : 'error'}
+            placeholder={t.placeholder}
+            disabled={sending}
+            onChange={(event) => {
+              setNote(event.target.value);
+              if (invalid) setInvalid(!validNote(event.target.value));
+            }}
+          />
+        </div>
         {shownError === undefined ? null : (
           <Typography.Text id={errorId} type="danger">
             {shownError}

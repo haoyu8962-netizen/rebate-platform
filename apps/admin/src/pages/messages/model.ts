@@ -22,6 +22,24 @@ export type Notify = (type?: NoticeType, text?: string) => void;
 /** 抽屉里能填的部分（row_version 在写那一刻取）。 */
 export type RegisterDraft = Omit<RegisterRequest, 'row_version'>;
 
+interface AdminDictionary {
+  readonly texts: Readonly<Record<string, string>>;
+}
+
+// 随包的后台字典（contracts/texts.admin.default.json）：模板编码的中文名（BR-TEXT-25
+// admin_dict.notify_template_code.<code>）。用 Vite glob 让 JSON 留在本包 TS 工程之外（同 pages/unions/model.ts）。
+const loaded = import.meta.glob<AdminDictionary>(
+  '../../../../../contracts/texts.admin.default.json',
+  { eager: true, import: 'default' },
+);
+const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+
+/** 模板编码的中文名；字典没有这一行时 undefined（页面照旧只显示编码）。 */
+export function templateName(code: string): string | undefined {
+  const key = `admin_dict.notify_template_code.${code}`;
+  return Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+}
+
 export const LIST_URL = '/admin/v1/notify-channels';
 export const ME_URL = '/admin/v1/me/permissions';
 export const STEP_UP_URL = '/admin/v1/auth/step-up';

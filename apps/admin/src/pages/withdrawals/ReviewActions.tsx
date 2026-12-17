@@ -2,14 +2,22 @@
 // §4–§6；契约 CT-24y adminBatchApproveWithdrawals / adminRejectWithdrawal，BR-WDR-10、BR-WDR-05）。
 // 只有持 withdraw.review（超管持有全部点）且状态可审时显示：通过只从 PENDING_REVIEW，驳回从
 // PENDING_REVIEW 或 APPROVED；不可审或无权限时不显示。会员有冻结 / 挂起记录照样显示，阻断只由
-// 服务端判。流程：确认框 → 动态码（totp 档）→ 只发一次写请求（带 X-Step-Up-Token 与
-// Idempotency-Key）→ 重新拉详情。通过走批量接口、只传当前这一张，逐单结果被跳过时按契约原因提示，
-// 不报成功。10003 重新要动态码（新凭证、原幂等键、原请求体）；20902 提示并刷新；其余失败提示后
+// 服务端判。流程：确认框 → 写请求（带 Idempotency-Key）→ 重新拉详情；sudo 档（BR-ID-34）同一登录会话
+// 180 分钟内不重问，服务端回 10003 时才要动态码，再以新凭证、原幂等键、原请求体发。通过走批量接口、
+// 只传当前这一张，逐单结果被跳过时按契约原因提示，不报成功。20902 提示并刷新；其余失败提示后
 // 保留确认框，不自动重发。提交中确认框保留、提交按钮禁用；关闭后焦点回触发按钮。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
-import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from 'react';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -23,7 +31,9 @@ import {
   STEP_UP_URL,
   canApprove,
   canReject,
+  channelLabel,
   fieldsOf,
+  isSettledRejection,
   money,
   newRequestKey,
   reasonOf,
@@ -57,6 +67,7 @@ export function ReviewActions({
   onChanged,
 }: ReviewActionsProps): ReactElement | null {
   const [notify, contextHolder] = message.useMessage();
+  const unknownRef = useRef<UnknownWrites>(new Map());
   const [target, setTarget] = useState<Action>();
   const approveRef = useRef<HTMLButtonElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
@@ -114,6 +125,7 @@ export function ReviewActions({
           item={item}
           action={target}
           notify={notify}
+          unknownRef={unknownRef}
           onClose={close}
           onChanged={onChanged}
         />
@@ -129,9 +141,21 @@ interface Pending {
   readonly payload: ApprovePayload | RejectPayload;
 }
 
-/** 动态码与写请求：一次操作一个幂等键；10003 后重新验证，新凭证、原键、原请求体再发。 */
+/** The writes whose outcome is unknown, by endpoint and request body. */
+type UnknownWrites = Map<string, Pending>;
+
+const writeId = (url: string, payload: Pending['payload']): string =>
+  `${url} ${JSON.stringify(payload)}`;
+
+/**
+ * 写请求与动态码（BR-ID-34 sudo 档，同一登录会话 180 分钟内不重问）：一次操作一个幂等键，先不带凭证
+ * 提交；服务端回 10003 才验证，再以新凭证、原键、原请求体发。要不要验证只由服务端判。结果未知（网络、
+ * 40901、5xx）时把这一键按接口与请求体分别留在确认框之外（关掉再打开也在）：原样重提沿用它，取回首次
+ * 结果；内容改了就是新操作、换新键。只有这一次写自己的确定结果才清掉它，别的写（通过 / 驳回）不动它。
+ */
 function useReviewWrite(options: {
   readonly url: string;
+  readonly unknownRef: RefObject<UnknownWrites>;
   readonly onDone: (data: unknown) => void;
   readonly onFailed: (cause: unknown) => void;
 }) {
@@ -141,7 +165,7 @@ function useReviewWrite(options: {
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<Pending | undefined>(undefined);
   const alive = useRef(true);
-  const { url, onDone, onFailed } = options;
+  const { url, unknownRef, onDone, onFailed } = options;
 
   useEffect(() => {
     alive.current = true;
@@ -163,9 +187,14 @@ function useReviewWrite(options: {
 
   const start = (payload: ApprovePayload | RejectPayload) => {
     if (phaseRef.current !== 'idle') return;
-    pendingRef.current = { key: newRequestKey(), payload };
+    const pending: Pending = unknownRef.current.get(writeId(url, payload)) ?? {
+      key: newRequestKey(),
+      payload,
+    };
+    pendingRef.current = pending;
     setAgain(false);
-    setPhase('verify');
+    setPhase('sending');
+    void send(pending);
   };
 
   const cancel = () => {
@@ -192,23 +221,32 @@ function useReviewWrite(options: {
     }
   };
 
-  const send = async (pending: Pending, stepUpToken: string): Promise<void> => {
+  const send = async (pending: Pending, stepUpToken?: string): Promise<void> => {
+    const id = writeId(url, pending.payload);
     try {
       const response = await customOf()({
         url,
         method: 'post',
         payload: pending.payload,
-        meta: { stepUpToken, idempotencyKey: pending.key },
+        meta: {
+          idempotencyKey: pending.key,
+          ...(stepUpToken === undefined ? {} : { stepUpToken }),
+        },
       });
+      unknownRef.current.delete(id);
       if (!alive.current) return;
       pendingRef.current = undefined;
       setPhase('idle');
       onDone(response.data);
     } catch (cause) {
+      const stepUpRefused = cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED;
+      if (!isSettledRejection(cause)) unknownRef.current.set(id, pending);
+      else if (!stepUpRefused) unknownRef.current.delete(id);
       if (!alive.current) return;
-      if (cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
-        // 凭证未被接受：不重用旧凭证，重新验证后以原幂等键与原请求体再发。
-        setAgain(true);
+      if (stepUpRefused) {
+        // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
+        // 才提示凭证失效。
+        setAgain(stepUpToken !== undefined);
         setPhase('verify');
         return;
       }
@@ -261,6 +299,7 @@ interface ReviewDialogProps {
   readonly item: WithdrawalDetail;
   readonly action: Action;
   readonly notify: Notify;
+  readonly unknownRef: RefObject<UnknownWrites>;
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }
@@ -269,6 +308,7 @@ function ReviewDialog({
   item,
   action,
   notify,
+  unknownRef,
   onClose,
   onChanged,
 }: ReviewDialogProps): ReactElement {
@@ -289,6 +329,7 @@ function ReviewDialog({
 
   const write = useReviewWrite({
     url: action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id),
+    unknownRef,
     onDone: (data) => {
       if (action === 'reject') {
         finish(() => void notify.success(t.rejected));
@@ -384,6 +425,17 @@ function ReviewDialog({
               items={[
                 { key: 'number', label: t.number, children: item.out_biz_no },
                 { key: 'amount', label: t.amount, children: money(item.amount_fen) },
+                // C-4: what is paid and where, shown in the approve dialog only (the request is unchanged).
+                ...(action === 'approve'
+                  ? [
+                      { key: 'net', label: t.net, children: money(item.net_fen) },
+                      {
+                        key: 'channel',
+                        label: t.channel,
+                        children: channelLabel(item.payout_method),
+                      },
+                    ]
+                  : []),
                 { key: 'status', label: t.status, children: statusLabel(item.status) },
               ]}
             />

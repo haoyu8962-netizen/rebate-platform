@@ -76,6 +76,28 @@ export function lookupQuery(value: string): { uid: string } | { phone: string } 
   return UUID.test(value) ? { uid: value } : { phone: value };
 }
 
+/** A detail address' user (后台体验 B-1): ?user_id= holds a resolved UID only, never a phone number. */
+const ADDRESS_UID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$/;
+const MOBILE = /^(?:86)?1\d{10}$/;
+
+export function detailUserIdOf(search: string): string | undefined {
+  const value = new URLSearchParams(search).get('user_id')?.trim() ?? '';
+  return ADDRESS_UID.test(value) && !MOBILE.test(value) ? value : undefined;
+}
+
+/** The list's address (risk_state, page; defaults left out), with a detail's user_id when given. */
+export function listSearchOf(
+  query: { readonly page: number; readonly risk: string },
+  userId?: string,
+): string {
+  const params = new URLSearchParams();
+  if (userId !== undefined) params.set('user_id', userId);
+  if (query.risk !== 'all') params.set('risk_state', query.risk);
+  if (query.page !== 1) params.set('page', String(query.page));
+  const text = params.toString();
+  return text === '' ? '' : `?${text}`;
+}
+
 function fieldsOf(error: AdminApiError): readonly unknown[] {
   const data = error.data;
   if (typeof data === 'object' && data !== null && 'fields' in data && Array.isArray(data.fields))
@@ -131,4 +153,31 @@ export function revealErrorText(cause: unknown): string {
 /** Reason accepted by the contract: not blank and at most 200 code points as sent (untrimmed). */
 export function validReason(reason: string): boolean {
   return reason.trim() !== '' && rawCodePointLength(reason) <= REASON_MAX;
+}
+
+/**
+ * A lookup hit's answer, handed to the detail entry it opened (never in the history state): `key`
+ * is that entry's location key, set once the entry is shown.
+ */
+export interface HandedDetail {
+  readonly userId: string;
+  readonly detail: UserDetail;
+  readonly key?: string | undefined;
+}
+
+/**
+ * The handed answer after showing the entry `locationKey` (detail of `detailUserId`, or the list):
+ * it is bound to the first detail entry of its user that is shown, and dropped as soon as any
+ * other entry is shown, so a later return to that detail (back / forward) reads it again (S2-2).
+ * Returns `handed` itself when nothing changes.
+ */
+export function nextHanded(
+  handed: HandedDetail | undefined,
+  detailUserId: string | undefined,
+  locationKey: string,
+): HandedDetail | undefined {
+  if (handed === undefined) return undefined;
+  if (handed.key === undefined)
+    return handed.userId === detailUserId ? { ...handed, key: locationKey } : handed;
+  return handed.key === locationKey ? handed : undefined;
 }

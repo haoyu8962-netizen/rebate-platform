@@ -6,6 +6,7 @@ import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
+import { CountRoom } from './CountRoom.tsx';
 import { NOTE_MAX } from './model.ts';
 
 const t = reconTexts.writeOff;
@@ -15,6 +16,8 @@ export interface WriteOffModalProps {
   readonly reconDiffId: string;
   /** Its withdrawal reference (ref_id). */
   readonly withdrawalRef: string;
+  /** 后台体验 D-7: its type and amounts, as the drawer labels them (display only). */
+  readonly summary?: string | undefined;
   /** A step-up or the request is under way. */
   readonly busy: boolean;
   /**
@@ -40,6 +43,7 @@ const noteTooLong = (note: string): boolean => codePointLength(note) > NOTE_MAX;
 export function WriteOffModal({
   reconDiffId,
   withdrawalRef,
+  summary,
   busy,
   covered,
   locked,
@@ -86,6 +90,11 @@ export function WriteOffModal({
       <Flex vertical gap={12} style={{ paddingTop: 8 }}>
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Flex vertical gap={4}>
+          {summary === undefined ? null : (
+            <Typography.Text style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {summary}
+            </Typography.Text>
+          )}
           <Typography.Text type="secondary" style={{ wordBreak: 'break-all' }}>
             {t.target(reconDiffId)}
           </Typography.Text>
@@ -93,22 +102,24 @@ export function WriteOffModal({
             {t.withdrawal(withdrawalRef)}
           </Typography.Text>
         </Flex>
-        <Input.TextArea
-          aria-label={t.label}
-          aria-invalid={shownError === undefined ? undefined : true}
-          aria-describedby={shownError === undefined ? undefined : errorId}
-          value={note}
-          rows={3}
-          showCount
-          count={{ max: NOTE_MAX, strategy: codePointLength }}
-          status={shownError === undefined ? '' : 'error'}
-          placeholder={t.placeholder}
-          disabled={busy || locked}
-          onChange={(event) => {
-            setNote(event.target.value);
-            if (invalid) setInvalid(noteTooLong(event.target.value));
-          }}
-        />
+        <CountRoom>
+          <Input.TextArea
+            aria-label={t.label}
+            aria-invalid={shownError === undefined ? undefined : true}
+            aria-describedby={shownError === undefined ? undefined : errorId}
+            value={note}
+            rows={3}
+            showCount
+            count={{ max: NOTE_MAX, strategy: codePointLength }}
+            status={shownError === undefined ? '' : 'error'}
+            placeholder={t.placeholder}
+            disabled={busy || locked}
+            onChange={(event) => {
+              setNote(event.target.value);
+              if (invalid) setInvalid(noteTooLong(event.target.value));
+            }}
+          />
+        </CountRoom>
         {shownError === undefined ? null : (
           <Typography.Text id={errorId} type="danger">
             {shownError}

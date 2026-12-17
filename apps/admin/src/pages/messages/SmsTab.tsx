@@ -15,6 +15,7 @@ import {
 } from 'antd';
 import { useEffect, type ReactElement } from 'react';
 import { messagesTexts as t } from '../../texts/messages.ts';
+import { TemplateName } from './TemplateName.tsx';
 import { hasChannel, smsRowsOf, statusOf, type ChannelItem, type SmsRow } from './model.ts';
 
 export interface SmsTabProps {
@@ -45,7 +46,7 @@ function Note({ children }: { children: string }): ReactElement {
   );
 }
 
-function StatusCell({ item, row }: SmsRow): ReactElement {
+function StatusCell({ item, row }: Pick<SmsRow, 'item' | 'row'>): ReactElement {
   const status = statusOf(row);
   const fallback = item.sms_deploy_fallback && row.active === null;
   const notes: string[] = [];
@@ -130,7 +131,7 @@ export function SmsTab({
       title: t.smsColumns.code,
       render: (_, { item, row }) => (
         <span id={row === item.sms_registrations[0] ? rowId(item.code) : undefined}>
-          <Typography.Text code>{`${item.code} · ${row.variant}`}</Typography.Text>
+          <TemplateName code={item.code} suffix={` · ${row.variant}`} />
         </span>
       ),
     },
@@ -201,7 +202,8 @@ export function SmsTab({
     {
       key: 'status',
       title: t.smsColumns.status,
-      render: (_, entry) => <StatusCell {...entry} />,
+      // SmsRow 带 React key（行键），不能整体展开进 JSX。
+      render: (_, { item, row }) => <StatusCell item={item} row={row} />,
     },
     ...(canWrite
       ? [

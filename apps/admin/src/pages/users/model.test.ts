@@ -1,0 +1,36 @@
+import { expect, it } from 'vitest';
+import { detailUserIdOf, listSearchOf, nextHanded, type UserDetail } from './model.ts';
+
+const UID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c01';
+
+it('[AC-ADMUX-B-1-UNIT#1] 详情地址只认 UID：手机号、带 @ 的值和空值都不当用户详情', () => {
+  expect(detailUserIdOf(`?user_id=${UID}&page=2`)).toBe(UID);
+  expect(detailUserIdOf('?user_id=13800005678')).toBeUndefined();
+  expect(detailUserIdOf('?user_id=8613800005678')).toBeUndefined();
+  expect(detailUserIdOf('?user_id=a%40b.com')).toBeUndefined();
+  expect(detailUserIdOf('?user_id=')).toBeUndefined();
+  expect(detailUserIdOf('?page=2')).toBeUndefined();
+});
+
+it('[AC-ADMUX-B-1-UNIT#2] 列表地址只写非默认的风控筛选和页码，详情地址在前面加 user_id', () => {
+  expect(listSearchOf({ page: 1, risk: 'all' })).toBe('');
+  expect(listSearchOf({ page: 2, risk: 'normal' })).toBe('?risk_state=normal&page=2');
+  expect(listSearchOf({ page: 3, risk: 'all' }, UID)).toBe(`?user_id=${UID}&page=3`);
+});
+
+it('[AC-ADMUX-S2-2-UNIT#1] 查找命中带来的详情只用于第一次进入的条目，换到别的条目即丢弃，回来重新读', () => {
+  const detail = { user_id: UID } as UserDetail;
+  const fresh = { userId: UID, detail };
+  // Before the detail entry is shown (still on the list): kept as it is.
+  expect(nextHanded(fresh, undefined, 'list')).toBe(fresh);
+  // The first detail entry of that user binds it.
+  const bound = nextHanded(fresh, UID, 'B');
+  expect(bound).toEqual({ userId: UID, detail, key: 'B' });
+  // While that entry is shown: unchanged (same object, no state update).
+  expect(nextHanded(bound, UID, 'B')).toBe(bound);
+  // Back to the list: dropped; forward to B again then has nothing handed (the detail is read).
+  expect(nextHanded(bound, undefined, 'list')).toBeUndefined();
+  // Another detail entry of the same user (a later opening) does not use it either.
+  expect(nextHanded(bound, UID, 'C')).toBeUndefined();
+  expect(nextHanded(undefined, UID, 'B')).toBeUndefined();
+});

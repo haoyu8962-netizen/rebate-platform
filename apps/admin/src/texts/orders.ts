@@ -88,6 +88,9 @@ export const ordersTexts = {
     platformStatus: '平台状态',
     rebateStatus: '返利状态',
     flags: '标记',
+    /** 后台体验 B-6: the way from the drawer to the full page, where the order is handled. */
+    fullPageLabel: '要处理这笔订单',
+    fullPage: '打开整页',
   },
 
   /** Caption of an order without an attributed user (user null). */

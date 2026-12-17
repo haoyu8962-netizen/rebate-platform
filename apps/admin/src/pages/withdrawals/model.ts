@@ -81,6 +81,18 @@ export function conditionLabel(code: string): string {
   if (risk !== null) return riskLabel(risk[1]!);
   return dictName(`admin_dict.withdrawals.auto_decision.failed_conditions.${code}`, code);
 }
+/** admin_dict.admin_withdrawal_display_status.<code>, else the code. */
+export const displayStatusLabel = (code: string): string =>
+  dictName(`admin_dict.admin_withdrawal_display_status.${code}`, code);
+/** admin_dict.withdraw_reject_reason.<code>, else the code. */
+export const rejectReasonLabel = (code: string): string =>
+  dictName(`admin_dict.withdraw_reject_reason.${code}`, code);
+/** admin_dict.withdrawal_blocked_reason.<code>, else the code. */
+export const blockedReasonLabel = (code: string): string =>
+  dictName(`admin_dict.withdrawal_blocked_reason.${code}`, code);
+/** admin_dict.withdrawal_hold_reason.<code>, else the code. */
+export const holdReasonLabel = (code: string): string =>
+  dictName(`admin_dict.withdrawal_hold_reason.${code}`, code);
 /** The payout channel's name (no admin_dict row), else the code. */
 export const channelLabel = (code: string): string => t.channels[code] ?? code;
 /** A name from `names`, else the code. */
@@ -265,6 +277,99 @@ export function checkDraft(draft: Draft): { filters: Filters } | { errors: Draft
       ...(from === undefined ? {} : { createdFrom: beijingStart(from, 0) }),
       ...(to === undefined ? {} : { createdTo: beijingStart(to, 1) }),
     },
+  };
+}
+
+// ---- 列表记忆（后台体验 X-1） ------------------------------------------------------------------
+
+/**
+ * The review list's own address parameters (list query names): its status tab, the applied
+ * filters and the page. A new entry (typed address, workbench card, 【去处理提现单】) only takes
+ * status and user_id; going back to or reloading an entry the page wrote takes them all.
+ */
+export const LIST_KEYS: readonly string[] = [
+  'display_status',
+  'status',
+  'review_mode',
+  'channel',
+  'risk_flag',
+  'out_biz_no',
+  'user_id',
+  'date_from',
+  'date_to',
+  'page',
+];
+export const LIST_ENTRY_KEYS: readonly string[] = ['status', 'user_id'];
+
+/** The status tab in the address (「全部」 is the default and is not written). */
+const TAB_PARAMS: Readonly<Record<StatusTab, string | undefined>> = {
+  all: undefined,
+  pendingReview: 'pending_review',
+  rejected: 'rejected',
+  manual: 'paid_manual',
+  auto: 'paid_api',
+};
+
+/** Where the review list stands: its status tab, applied filters and page. */
+export interface ListPlace {
+  readonly tab: StatusTab;
+  readonly draft: Draft;
+  readonly page: number;
+}
+
+const PAGE_PARAM = /^[1-9]\d{0,5}$/;
+
+/**
+ * The place of a list opened with `values` (the address parameters the page read). Each value is
+ * taken only when it is valid (an enum value in its exact case, a number, id or date of the
+ * filter's own pattern); anything else is left out. status and user_id are taken as
+ * draftFromSearch takes them.
+ */
+export function placeFromValues(values: Readonly<Record<string, string>>): ListPlace {
+  const pick = <T extends string>(items: readonly T[], value: string | undefined) =>
+    items.find((item) => item === value);
+  const text = (value: string | undefined, pattern: RegExp): string => {
+    const trimmed = (value ?? '').trim();
+    return pattern.test(trimmed) ? trimmed : '';
+  };
+  const date = (value: string | undefined): string => {
+    const trimmed = (value ?? '').trim();
+    return dateParts(trimmed) === undefined ? '' : trimmed;
+  };
+  let draft: Draft = {
+    status: pick(STATUSES, values['status']),
+    reviewMode: pick(REVIEW_MODES, values['review_mode']),
+    channel: pick(CHANNELS, values['channel']),
+    riskFlag: pick(RISK_FLAGS, values['risk_flag']),
+    outBizNo: text(values['out_biz_no'], OUT_BIZ_NO),
+    userId: text(values['user_id'], UUID),
+    dateFrom: date(values['date_from']),
+    dateTo: date(values['date_to']),
+  };
+  // A range that does not hold (from after to) is dropped as a whole.
+  if ('errors' in checkDraft(draft)) draft = { ...draft, dateFrom: '', dateTo: '' };
+  const tab =
+    STATUS_TABS.find((key) => key !== 'all' && TAB_PARAMS[key] === values['display_status']) ??
+    'all';
+  const page = PAGE_PARAM.test(values['page'] ?? '') ? Number(values['page']) : 1;
+  return { tab, draft, page };
+}
+
+/** The address values of a place (defaults left out: 「全部」, no filter, page 1). */
+export function placeValues(place: ListPlace): Record<string, string | undefined> {
+  const { draft } = place;
+  const trimmed = (value: string): string | undefined => value.trim() || undefined;
+  return {
+    display_status: TAB_PARAMS[place.tab],
+    status: draft.status,
+    review_mode: draft.reviewMode,
+    channel: draft.channel,
+    risk_flag: draft.riskFlag,
+    out_biz_no: trimmed(draft.outBizNo),
+    user_id: trimmed(draft.userId),
+    date_from: trimmed(draft.dateFrom),
+    date_to: trimmed(draft.dateTo),
+    page: place.page === 1 ? undefined : String(place.page),
   };
 }
 
@@ -477,11 +582,11 @@ export function oldestFirst(attempts: readonly PayoutAttempt[]): PayoutAttempt[]
 /** The marks shown beside a row's status (「暂停」, 执行受阻, needs_manual, hold_reason). */
 export function marksOf(row: WithdrawalRow): string[] {
   const marks: string[] = [];
-  if (row.blocked_reason !== null) marks.push(t.paused(row.blocked_reason));
+  if (row.blocked_reason !== null) marks.push(t.paused(blockedReasonLabel(row.blocked_reason)));
   const blocked = row.auto_decision?.execute_blocked ?? null;
   if (blocked !== null) marks.push(t.executeBlocked(blocked));
   if (row.needs_manual) marks.push(t.needsManual);
-  if (row.hold_reason !== null) marks.push(t.holdReason(row.hold_reason));
+  if (row.hold_reason !== null) marks.push(t.holdReason(holdReasonLabel(row.hold_reason)));
   return marks;
 }
 

@@ -2,6 +2,8 @@
 // 账单列表 GET /admin/v1/settle-bills（账单月区间 / 账单状态筛选，页码分页），【查看】进
 // settle-bills/{bill_id} 详情。持 settle.bill 或 fund.view 可看；两者都没有时本页说明无权限、不发请求。
 // 合计只作展示（契约 D10-280 ③），按平台照契约原样显示、不在页面上求和。
+// 后台体验 X-1：已查询的条件与页码写进地址（不新增历史记录），从详情【返回】、浏览器后退或刷新时
+// 原样还原，滚动位置也还原；新进入的地址只认 awaiting_confirm（工作台卡片）。
 // TODO(规划/11 §7): 下一期卡（结算数据来源、【上传结算明细】）、导出 — blocked on 契约未出
 import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -24,26 +26,27 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { settleBillsTexts as t } from '../../texts/settle-bills.ts';
 import {
+  AWAITING_PARAM,
   BILL_STATUSES,
   EMPTY_DRAFT,
   LIST_URL,
   PAGE_SIZE,
-  awaitingInSearch,
   beijingTime,
   billStatusLabel,
   checkDraft,
   codeOf,
+  listStart,
   count,
   listQuery,
   money,
   platformEntries,
-  searchWithAwaiting,
   type Draft,
   type DraftErrors,
   type Filters,
@@ -93,28 +96,30 @@ export function SettleBillsPage({ access }: SettleBillsPageProps): ReactElement 
   const planned = usePlanned('listAdminSettleBills');
   if (planned) return <PlannedPage title={t.title} />;
   if (!canReadSettleBills(access)) return <SettleForbidden />;
-  return <SettleBillsContent />;
+  return <SettleBillsContent canWrite={access.can('settle.bill')} />;
 }
 
-function SettleBillsContent(): ReactElement {
+/** The address parameters of the list (X-1); a new entry reads only awaiting_confirm. */
+const ADDRESS = {
+  keys: [AWAITING_PARAM, 'status', 'bill_from', 'bill_to', 'page'],
+  entryKeys: [AWAITING_PARAM],
+} as const;
+
+function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const navigate = useNavigate();
-  const location = useLocation();
   const { token } = theme.useToken();
   const ids = { from: useId(), to: useId(), status: useId() };
   // /settle-bills?awaiting_confirm=true (workbench card settle_bill_pending) starts with 「待确认」
   // on, so the very first read carries it. Which bills wait is the server's call (CT-24zzj).
-  const [initialAwaiting] = useState(() => awaitingInSearch(location.search));
-  const [draft, setDraft] = useState<Draft>(() => ({
-    ...EMPTY_DRAFT,
-    awaitingConfirm: initialAwaiting,
-  }));
+  // Coming back to an entry this list wrote restores every condition and the page as well.
+  const address = useListAddress(ADDRESS);
+  const [start] = useState(() => listStart(address.initial));
+  const [draft, setDraft] = useState<Draft>(start.draft);
   const [draftErrors, setDraftErrors] = useState<DraftErrors>({});
-  const [filters, setFilters] = useState<Filters>(() =>
-    initialAwaiting ? { awaitingConfirm: true } : {},
-  );
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<Filters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
@@ -146,18 +151,25 @@ function SettleBillsContent(): ReactElement {
     };
   }, [getProvider, filters, page, attempt]);
 
+  // The address follows the applied conditions and the page (defaults left out, other
+  // parameters kept, no new history entry). Until the operator changes something the address
+  // stays exactly as it was opened (a workbench card's own parameters included).
+  useEffect(() => {
+    if (filters === start.filters && page === start.page) return;
+    address.write({
+      [AWAITING_PARAM]: filters.awaitingConfirm === true ? 'true' : undefined,
+      status: filters.status,
+      bill_from: filters.billFrom,
+      bill_to: filters.billTo,
+      page: page === 1 ? undefined : String(page),
+    });
+  }, [address, start, filters, page]);
+
+  useRestoreScroll(status === 'ready');
+
   const reload = () => {
     setStatus('loading');
     setAttempt((value) => value + 1);
-  };
-
-  // The address follows the applied 「待确认」 (other parameters kept).
-  const syncAddress = (awaiting: boolean) => {
-    if (awaitingInSearch(location.search) === awaiting) return;
-    void navigate(
-      { pathname: location.pathname, search: searchWithAwaiting(location.search, awaiting) },
-      { replace: true },
-    );
   };
 
   const runQuery = () => {
@@ -169,7 +181,6 @@ function SettleBillsContent(): ReactElement {
     setDraftErrors({});
     setFilters(checked.filters);
     setPage(1);
-    syncAddress(checked.filters.awaitingConfirm === true);
     reload();
   };
 
@@ -178,7 +189,6 @@ function SettleBillsContent(): ReactElement {
     setDraftErrors({});
     setFilters({});
     setPage(1);
-    syncAddress(false);
     reload();
   };
 
@@ -262,10 +272,15 @@ function SettleBillsContent(): ReactElement {
       key: 'actions',
       title: t.columns.actions,
       width: 80,
+      fixed: 'right',
       render: (_, row) => (
         <Button
           size="small"
-          onClick={() => void navigate(`/settle-bills/${encodeURIComponent(row.bill_id)}`)}
+          onClick={() =>
+            void navigate(`/settle-bills/${encodeURIComponent(row.bill_id)}`, {
+              state: FROM_LIST,
+            })
+          }
         >
           {t.viewEntry}
         </Button>
@@ -381,7 +396,12 @@ function SettleBillsContent(): ReactElement {
   return (
     <Flex vertical gap={16}>
       <SettleTitle />
-      <Alert type="info" showIcon role="note" message={t.readOnlyNotice} />
+      <Alert
+        type="info"
+        showIcon
+        role="note"
+        message={`${canWrite ? t.listWriteNotice : t.viewOnlyNotice}${t.listNotYet}`}
+      />
       <Card>
         <Form layout="vertical" component="div">
           <Flex wrap gap={16} align="flex-end">

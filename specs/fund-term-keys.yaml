@@ -110,6 +110,28 @@ fund_terms:
     - admin_dict.withdrawals.auto_decision.failed_conditions.
     - admin_dict.withdrawals.review_mode.
     - admin_dict.withdrawals.risk_flags.
+    # ADMUX X-3（2026-12-16，后台列表中文名补字典）：订单双状态、暂停入账原因、流水类型与子户、扣回 / 补差 / 分佣 /
+    # 奖励子类型、受益角色、月结账单与批次明细、提现展示状态 / 驳回 / 受阻 / 暂缓原因、冻结种类、通知模板编码名，
+    # 说的是返利、入账、扣回、结算或提现，整组归资金术语（BR-TEXT-25 细则；拿不准按资金术语）。
+    - admin_dict.admin_withdrawal_display_status.
+    - admin_dict.beneficiary_role.
+    - admin_dict.clawback_sub_type.
+    - admin_dict.ledger_sub_account.
+    - admin_dict.ledger_type.
+    - admin_dict.notify_template_code.
+    - admin_dict.order_hold_reason.
+    - admin_dict.platform_status.
+    - admin_dict.rebate_status.
+    - admin_dict.referral_credit_sub_type.
+    - admin_dict.reward_sub_type.
+    - admin_dict.settle_adjust_sub_type.
+    - admin_dict.settle_batch_item.item_type.
+    - admin_dict.settle_batch_item.result.
+    - admin_dict.settle_bill.status.
+    - admin_dict.withdraw_hold_kind.
+    - admin_dict.withdraw_reject_reason.
+    - admin_dict.withdrawal_blocked_reason.
+    - admin_dict.withdrawal_hold_reason.
   keys:
     - agent.guide.Wallet
     - agent.guide.WithdrawRecords
@@ -313,6 +335,26 @@ ordinary:
     - admin_dict.union_pids.status.active
     - admin_dict.union_pids.status.pending
     - admin_dict.union_pids.status.retired
+    # ADMUX X-3（2026-12-16）：客户端平台、安装渠道、支付渠道请求类型、推广位场景、风控规则启停，说的是端、渠道、
+    # 作业与开关，不涉金额、余额、返利或提现，逐键归普通。admin_dict.pid_scene.self_buy 暂不进字典（改它要先改受保护测试），
+    # 进字典时再补在这里。
+    - admin_dict.client_platform.admin
+    - admin_dict.client_platform.android
+    - admin_dict.client_platform.h5
+    - admin_dict.client_platform.harmony
+    - admin_dict.client_platform.ios
+    - admin_dict.install_channel.agc
+    - admin_dict.install_channel.appstore
+    - admin_dict.install_channel.huawei
+    - admin_dict.install_channel.official
+    - admin_dict.pay_query_attempt_kind.close
+    - admin_dict.pay_query_attempt_kind.query
+    - admin_dict.pay_query_attempt_kind.refund
+    - admin_dict.pay_query_attempt_kind.refund_query
+    - admin_dict.pid_scene.share
+    - admin_dict.pid_scene.taolijin
+    - admin_dict.risk_rule_status.disabled
+    - admin_dict.risk_rule_status.enabled
     - agent.action_failed
     - agent.back_to_bottom
     - agent.bind_phone

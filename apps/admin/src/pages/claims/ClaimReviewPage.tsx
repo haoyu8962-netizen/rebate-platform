@@ -41,6 +41,7 @@ import { plannedButtonProps, usePlanned } from '../../components/planned/index.t
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { claimsTexts as t } from '../../texts/claims.ts';
 import type { ClaimsBackState } from './ClaimsPage.tsx';
+import { FROM_LIST } from '../../layout/list-memory.tsx';
 import {
   NOTE_MAX,
   STAFF_REJECT_REASONS,
@@ -48,6 +49,7 @@ import {
   claimUrl,
   createRequestGate,
   evidenceText,
+  evidenceTitle,
   evidenceTone,
   failureOf,
   itemActionUrl,
@@ -95,7 +97,15 @@ function backSearchOf(state: unknown): string {
 export function ClaimReviewPage({ access, claimId }: ClaimReviewPageProps): ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
-  const back = () => void navigate(`/claims${backSearchOf(location.state)}`);
+  // 后台体验 X-1 / B-1: opened from a list (FROM_LIST: the claims list, a user's 找回 tab) it goes
+  // back to that very history entry; otherwise to the list address it was handed (or the list).
+  const fromList =
+    typeof location.state === 'object' &&
+    location.state !== null &&
+    'fromList' in location.state &&
+    location.state.fromList === FROM_LIST.fromList;
+  const back = () =>
+    void (fromList ? navigate(-1) : navigate(`/claims${backSearchOf(location.state)}`));
   return (
     <Flex vertical gap={16}>
       {access.can('order.claim') ? (
@@ -458,7 +468,11 @@ function ClaimInfo({ claim }: { readonly claim: ClaimDetail }): ReactElement {
         </Field>
         <Field label={f.paidDate}>{claim.paid_date}</Field>
         <Field label={f.evidence}>
-          <Tag color={evidenceTone(claim.evidence_level)} style={{ marginInlineEnd: 0 }}>
+          <Tag
+            color={evidenceTone(claim.evidence_level)}
+            title={evidenceTitle(claim.evidence_level)}
+            style={{ marginInlineEnd: 0 }}
+          >
             {evidenceText(claim.evidence_level)}
           </Tag>
         </Field>
@@ -535,7 +549,11 @@ function EvidenceView({ claim }: { readonly claim: ClaimDetail }): ReactElement 
                 {t.review.childHeading(index + 1)}
                 <span style={code}>{item.sub_order_id}</span>
               </Typography.Text>
-              <Tag color={evidenceTone(item.evidence)} style={{ marginInlineEnd: 0 }}>
+              <Tag
+                color={evidenceTone(item.evidence)}
+                title={evidenceTitle(item.evidence)}
+                style={{ marginInlineEnd: 0 }}
+              >
                 {evidenceText(item.evidence)}
               </Tag>
             </Flex>
@@ -592,7 +610,11 @@ function ItemCard({ item, draft, busy, outcome, onChange, onSubmit }: ItemCardPr
     </Flex>
   );
   const evidence = (
-    <Tag color={evidenceTone(item.evidence)} style={{ marginInlineEnd: 0 }}>
+    <Tag
+      color={evidenceTone(item.evidence)}
+      title={evidenceTitle(item.evidence)}
+      style={{ marginInlineEnd: 0 }}
+    >
       {evidenceText(item.evidence)}
     </Tag>
   );
@@ -656,11 +678,12 @@ function ItemCard({ item, draft, busy, outcome, onChange, onSubmit }: ItemCardPr
             />
           </Form.Item>
         ) : null}
+        {/* 后台体验 N-3: the character count hangs below the box; 24 keeps it clear of the buttons. */}
         <Form.Item
           label={t.review.noteLabel}
           htmlFor={noteId}
           required
-          style={{ marginBottom: 12 }}
+          style={{ marginBottom: 24 }}
           validateStatus={draft.error === undefined ? '' : 'error'}
           help={
             draft.error === undefined ? undefined : (

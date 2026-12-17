@@ -1,13 +1,17 @@
 // 「收款对账」页签：只读 R4 收款差错单 GET /admin/v1/pay-recon-diffs（类型、状态筛选，页码分页）；
-// 我方 / 渠道金额与差额照契约原样显示（差额保留负号，不在页面上运算）。
+// 我方 / 渠道金额与差额照契约原样显示（差额保留负号，不在页面上运算）。已查询的条件与页码写进地址
+// （X-1）；关联单号只显示短编号（X-2）。
 // TODO(规划/11 §7): 对账任务表、【手动下载并核对】、差错单的处置 — blocked on 读接口 / 写接口契约未出
 import { Button, Card, Flex, Form, Select, Tag, Typography, theme } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
 import { DictName } from './DictName.tsx';
 import {
   DIFFS_URL,
+  DIFF_KEYS,
   DIFF_STATUSES,
   DIFF_TYPES,
   beijingTime,
@@ -15,6 +19,8 @@ import {
   diffStatusLabel,
   diffTypeLabel,
   money,
+  pageFrom,
+  pageParam,
   type DiffFilters,
   type PayReconDiff,
   type PayReconDiffType,
@@ -30,12 +36,41 @@ interface DiffDraft {
 }
 const EMPTY_DRAFT: DiffDraft = { type: undefined, status: undefined };
 
-export function ReconDiffsTab(): ReactElement {
+const ADDRESS = { keys: DIFF_KEYS } as const;
+
+export interface ReconDiffsTabProps {
+  /** This tab was shown first: its rows put the scroll position back after a return. */
+  readonly restoreScroll?: boolean;
+}
+
+export function ReconDiffsTab({ restoreScroll = false }: ReconDiffsTabProps): ReactElement {
   const { token } = theme.useToken();
   const ids = { type: useId(), status: useId() };
-  const [draft, setDraft] = useState<DiffDraft>(EMPTY_DRAFT);
-  const [filters, setFilters] = useState<DiffFilters>({});
-  const read = usePagedRead<PayReconDiff>(DIFFS_URL, diffParams(filters));
+  const address = useListAddress(ADDRESS);
+  const [start] = useState(() => {
+    const type = DIFF_TYPES.find((item) => item === address.initial['diff_type']);
+    const status = DIFF_STATUSES.find((item) => item === address.initial['diff_status']);
+    const filters: DiffFilters = {
+      ...(type === undefined ? {} : { type }),
+      ...(status === undefined ? {} : { status }),
+    };
+    return { filters, page: pageFrom(address.initial['diff_page']) };
+  });
+  const [draft, setDraft] = useState<DiffDraft>({
+    type: start.filters.type,
+    status: start.filters.status,
+  });
+  const [filters, setFilters] = useState<DiffFilters>(start.filters);
+  const read = usePagedRead<PayReconDiff>(DIFFS_URL, diffParams(filters), start.page);
+  useEffect(() => {
+    if (filters === start.filters && read.page === start.page) return;
+    address.write({
+      diff_type: filters.type,
+      diff_status: filters.status,
+      diff_page: pageParam(read.page),
+    });
+  }, [address, start, filters, read.page]);
+  useRestoreScroll(restoreScroll && read.status === 'ready');
 
   const runQuery = () => {
     setFilters({
@@ -50,7 +85,6 @@ export function ReconDiffsTab(): ReactElement {
     read.restart();
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const columns: TableColumnsType<PayReconDiff> = [
     {
@@ -75,7 +109,7 @@ export function ReconDiffsTab(): ReactElement {
           <span style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>
             {row.ref_type}
           </span>
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.ref_id}</span>
+          <IdText value={row.ref_id} />
         </Flex>
       ),
     },

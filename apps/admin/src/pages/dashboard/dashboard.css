@@ -46,6 +46,11 @@ html[data-admin-tier='narrow'] .dashboard-grid {
   height: 100%;
   box-shadow: var(--shadow-card);
 }
+/* A to-do card with work waiting: a coloured leading edge, so it reads apart from the cards at 0
+   (those keep the plain card and a grey number; no opacity, the text stays readable). */
+.dashboard-page .dashboard-card-due {
+  border-inline-start: var(--space-1) solid var(--color-status-warning-text);
+}
 .dashboard-card-link {
   display: block;
   min-width: 0;
@@ -78,12 +83,6 @@ html[data-admin-tier='narrow'] .dashboard-grid {
   gap: var(--space-1);
   color: var(--color-brand-emphasis);
   white-space: nowrap;
-}
-.dashboard-page .dashboard-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--font-size-caption);
-  word-break: break-all;
-  text-align: right;
 }
 .dashboard-tags {
   min-height: 28px;

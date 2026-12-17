@@ -68,9 +68,28 @@ export const itemTypeLabel = (code: string): string =>
 export const itemResultLabel = (code: string): string =>
   dictName(`admin_dict.settle_batch_item.result.${code}`, code);
 
+/** admin_dict.beneficiary_role.<code>, else the code. */
+export const roleLabel = (code: string): string =>
+  dictName(`admin_dict.beneficiary_role.${code}`, code);
+/** admin_dict.platform.<code>, else the name the console pages use, else the code. */
+export function platformLabel(code: string): string {
+  const named = dictName(`admin_dict.platform.${code}`, '');
+  if (named !== '') return named;
+  return Object.hasOwn(t.platforms, code) ? (t.platforms[code] ?? code) : code;
+}
+
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept); null shows the dash. */
 export function money(fen: number | null): string {
   return fen === null ? t.dash : formatYuanAdmin(parseFen(fen));
+}
+
+/**
+ * 入账金额 of a batch item: a sub-order row never carries one (the contract keeps amount_fen null
+ * there, the credit is on the beneficiary rows), so it reads 不适用; else the amount or 未入账.
+ */
+export function itemAmountText(row: Pick<SettleBatchItem, 'item_type' | 'amount_fen'>): string {
+  if (row.item_type === 'order') return t.items.noBeneficiary;
+  return row.amount_fen === null ? t.items.noAmount : money(row.amount_fen);
 }
 
 /** A count as given; null (still generating) shows the dash. */
@@ -165,6 +184,35 @@ export function checkDraft(draft: Draft): { filters: Filters } | { errors: Draft
       ...(draft.awaitingConfirm ? { awaitingConfirm: true as const } : {}),
     },
   };
+}
+
+/**
+ * The conditions and page a list address gives (后台体验 X-1): invalid values are left out; months
+ * that do not pass checkDraft drop every condition but 「待确认」.
+ */
+export function listStart(values: Readonly<Record<string, string>>): {
+  readonly draft: Draft;
+  readonly filters: Filters;
+  readonly page: number;
+} {
+  const status = BILL_STATUSES.find((item) => item === values['status']);
+  const draft: Draft = {
+    billFrom: values['bill_from'] ?? '',
+    billTo: values['bill_to'] ?? '',
+    status,
+    awaitingConfirm: values[AWAITING_PARAM] === 'true',
+  };
+  const checked = checkDraft(draft);
+  if ('errors' in checked) {
+    const awaiting = draft.awaitingConfirm;
+    return {
+      draft: { ...EMPTY_DRAFT, awaitingConfirm: awaiting },
+      filters: awaiting ? { awaitingConfirm: true } : {},
+      page: 1,
+    };
+  }
+  const page = Number(values['page']);
+  return { draft, filters: checked.filters, page: Number.isInteger(page) && page > 1 ? page : 1 };
 }
 
 /** Query parameters of listAdminSettleBills for a page under `filters`. */

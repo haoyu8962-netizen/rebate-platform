@@ -22,6 +22,7 @@ import {
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { usePlanned } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { plannedTexts } from '../../texts/shell.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
@@ -57,6 +58,7 @@ interface Notice {
 }
 
 const ALL = '__all__';
+const PID_ADDRESS = { keys: ['platform', 'scene'] } as const;
 
 export interface PidsTabProps {
   readonly clock: AuthClock;
@@ -84,11 +86,20 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
   const optionsPlanned = usePlanned('adminListUnionAccountOptions');
   const [accounts, setAccounts] = useState<UnionAccountOption[]>();
   const [choices, setChoices] = useState<ChoicesStatus>('loading');
-  const [platformFilter, setPlatformFilter] = useState(ALL);
-  const [sceneFilter, setSceneFilter] = useState(ALL);
+  // 后台体验 X-1：平台、场景两个筛选记在网址里，后退、刷新回来仍是同样的筛选。
+  const address = useListAddress(PID_ADDRESS);
+  const [platformFilter, setPlatformFilter] = useState(() => address.initial['platform'] ?? ALL);
+  const [sceneFilter, setSceneFilter] = useState(() => address.initial['scene'] ?? ALL);
   const [editing, setEditing] = useState<Editing>();
   const [notice, setNotice] = useState<Notice>();
   const sequence = useRef(0);
+  useEffect(() => {
+    address.write({
+      platform: platformFilter === ALL ? undefined : platformFilter,
+      scene: sceneFilter === ALL ? undefined : sceneFilter,
+    });
+  }, [address, platformFilter, sceneFilter]);
+  useRestoreScroll(status === 'ready');
 
   const load = useCallback(() => {
     const request = ++sequence.current;
@@ -266,6 +277,8 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
       key: 'actions',
       title: t.pids.columns.actions,
       width: 120,
+      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
+      fixed: 'right',
       render: (_, row) =>
         row.status === 'pending' ? (
           <Flex gap={12}>

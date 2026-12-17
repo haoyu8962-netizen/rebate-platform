@@ -20,7 +20,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router';
+import { useBackToList } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { auditLogsTexts } from '../../texts/audit-logs.ts';
@@ -46,7 +46,8 @@ export interface AuditLogDetailPageProps {
 
 export function AuditLogDetailPage({ id }: AuditLogDetailPageProps): ReactElement {
   const getProvider = useDataProvider();
-  const navigate = useNavigate();
+  // Back to the very list entry that opened it (conditions, page and scroll as left, X-1).
+  const back = useBackToList('/audit-logs');
   const { token } = theme.useToken();
   const [record, setRecord] = useState<AuditDetail>();
   const [status, setStatus] = useState<LoadStatus>('loading');
@@ -93,7 +94,7 @@ export function AuditLogDetailPage({ id }: AuditLogDetailPageProps): ReactElemen
           {id}
         </Typography.Text>
       </Flex>
-      <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={() => void navigate('/audit-logs')}>
+      <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={back}>
         {t.back}
       </Button>
     </Flex>

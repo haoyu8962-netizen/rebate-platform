@@ -24,7 +24,9 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { agentTracesTexts } from '../../texts/agent-traces.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { HandleModal } from './HandleModal.tsx';
@@ -32,6 +34,7 @@ import {
   EMPTY_REPORT_DRAFT,
   PAGE_SIZE,
   REPORTS_URL,
+  REPORT_ADDRESS_KEYS,
   REPORT_STATUSES,
   beijingTime,
   checkReportDraft,
@@ -39,6 +42,8 @@ import {
   handleUrl,
   listQuery,
   rejectedFields,
+  reportAddressOf,
+  reportStartOf,
   type HandleBody,
   type Report,
   type ReportDraft,
@@ -51,6 +56,7 @@ import {
 const t = agentTracesTexts.reports;
 const f = agentTracesTexts.filter;
 const d = agentTracesTexts.handleDialog;
+const REPORT_ADDRESS = { keys: REPORT_ADDRESS_KEYS } as const;
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'invalid' | 'forbidden';
 
@@ -78,7 +84,6 @@ export interface ReportsTabProps {
   readonly onOpenTrace: (sessionId: string) => void;
 }
 
-const code = { wordBreak: 'break-all' } as const;
 const timeStyle = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
 function windowMessage(kind: 'format' | 'range' | undefined): string | undefined {
@@ -97,12 +102,14 @@ export function ReportsTab({
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const ids = { status: useId(), from: useId(), to: useId() };
-  const startDraft: ReportDraft = { ...EMPTY_REPORT_DRAFT, overdue: initialOverdue };
-  const [draft, setDraft] = useState<ReportDraft>(startDraft);
+  // 后台体验 X-1：已提交的条件与页码记在网址里，后退、刷新回来时首个列表请求就带上。
+  const address = useListAddress(REPORT_ADDRESS);
+  const [start] = useState(() => reportStartOf(address.initial, initialOverdue));
+  const [draft, setDraft] = useState<ReportDraft>(start.draft);
   const [windowErrors, setWindowErrors] = useState<WindowErrors>({});
   const [serverInvalid, setServerInvalid] = useState(false);
-  const [filters, setFilters] = useState<ReportFilters>(initialOverdue ? { overdue: 'true' } : {});
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<ReportFilters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
@@ -153,6 +160,11 @@ export function ReportsTab({
       current = false;
     };
   }, [getProvider, filters, page, attempt]);
+
+  useEffect(() => {
+    address.write(reportAddressOf(filters, page));
+  }, [address, filters, page]);
+  useRestoreScroll(status === 'ready');
 
   const reload = () => {
     setStatus('loading');
@@ -247,7 +259,8 @@ export function ReportsTab({
     {
       key: 'session',
       title: t.columns.session,
-      render: (_, row) => <span style={code}>{row.session_id}</span>,
+      // 后台体验 X-2：长编号只显示前 8 位，悬停看全文、旁边可复制。
+      render: (_, row) => <IdText value={row.session_id} />,
     },
     {
       key: 'user',
@@ -256,27 +269,13 @@ export function ReportsTab({
         row.user_id === null ? (
           <Typography.Text type="secondary">{agentTracesTexts.guest}</Typography.Text>
         ) : (
-          <span style={code}>{row.user_id}</span>
-        ),
-    },
-    {
-      key: 'reported',
-      title: t.columns.reportedAt,
-      render: (_, row) => <span style={timeStyle}>{beijingTime(row.reported_at)}</span>,
-    },
-    {
-      key: 'reason',
-      title: t.columns.reason,
-      render: (_, row) =>
-        row.report_reason === null ? (
-          <Typography.Text type="secondary">{t.reasonMissing}</Typography.Text>
-        ) : (
-          <span style={{ wordBreak: 'break-word' }}>{row.report_reason}</span>
+          <IdText value={row.user_id} />
         ),
     },
     {
       key: 'status',
       title: t.columns.status,
+      // 后台体验 X-2：处理状态、截止时间排在举报理由前面，1280 宽不用拖动就能看到。
       render: (_, row) => (
         <Flex gap={4} wrap={false} align="center">
           {statusTag(row.report_status)}
@@ -292,6 +291,21 @@ export function ReportsTab({
       key: 'deadline',
       title: t.columns.deadlineAt,
       render: (_, row) => <span style={timeStyle}>{beijingTime(row.deadline_at)}</span>,
+    },
+    {
+      key: 'reported',
+      title: t.columns.reportedAt,
+      render: (_, row) => <span style={timeStyle}>{beijingTime(row.reported_at)}</span>,
+    },
+    {
+      key: 'reason',
+      title: t.columns.reason,
+      render: (_, row) =>
+        row.report_reason === null ? (
+          <Typography.Text type="secondary">{t.reasonMissing}</Typography.Text>
+        ) : (
+          <span style={{ wordBreak: 'break-word' }}>{row.report_reason}</span>
+        ),
     },
     {
       key: 'handled',
@@ -314,6 +328,7 @@ export function ReportsTab({
     {
       key: 'actions',
       title: t.columns.actions,
+      fixed: 'right',
       render: (_, row) => (
         <Flex gap={8} wrap={false}>
           <Button

@@ -50,6 +50,8 @@ export function BatchDrawer({
 }: BatchDrawerProps): ReactElement {
   const { token } = theme.useToken();
   const [form] = Form.useForm<FormValues>();
+  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
+  const [dirty, setDirty] = useState(false);
   const permissions = [...new Set(rows.map((row) => row.permission))];
   const [chosen, setChosen] = useState<ConfigPermission | undefined>(permissions[0]);
   const permission = chosen !== undefined && permissions.includes(chosen) ? chosen : permissions[0];
@@ -83,8 +85,8 @@ export function BatchDrawer({
       open
       width={640}
       destroyOnHidden
-      maskClosable={!busy}
-      keyboard={!busy}
+      maskClosable={!busy && !dirty}
+      keyboard={!busy && !dirty}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -129,6 +131,7 @@ export function BatchDrawer({
         <Form<FormValues>
           form={form}
           name="config-batch"
+          onValuesChange={() => setDirty(true)}
           layout="vertical"
           requiredMark={false}
           disabled={busy}

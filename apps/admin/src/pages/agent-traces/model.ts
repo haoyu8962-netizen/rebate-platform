@@ -179,6 +179,114 @@ export function checkReportDraft(
   };
 }
 
+// ---- 列表记忆（后台体验 X-1）：已提交的条件与页码写进网址，后退、刷新时读回 ----------------------
+
+/** 会话留痕页签在网址里的参数（接口查询参数名）。 */
+export const SESSION_ADDRESS_KEYS = [
+  'user_id',
+  'session_id',
+  'badcase',
+  'reported',
+  'from',
+  'to',
+  'page',
+] as const;
+/** AI 举报页签在网址里的参数；时间与页码加 report_ 前缀，和会话留痕页签的同名参数分开。 */
+export const REPORT_ADDRESS_KEYS = [
+  'status',
+  'overdue',
+  'report_from',
+  'report_to',
+  'report_page',
+] as const;
+
+/** 一个页签读回的起点：输入框里的草稿、已提交的条件、页码。 */
+export interface ListStart<D, F> {
+  readonly draft: D;
+  readonly filters: F;
+  readonly page: number;
+}
+
+/** 网址里的页码：正整数，否则第 1 页。 */
+export function pageOf(value: string | undefined): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 0 ? page : 1;
+}
+
+const flagOf = (value: string | undefined): Flag =>
+  value === 'true' || value === 'false' ? value : undefined;
+const timeOf = (iso: string | undefined): string => (iso === undefined ? '' : beijingTime(iso));
+
+/** 会话留痕页签从网址读回的条件；读不懂（时间不合法等）时整组当没给。 */
+export function sessionStartOf(
+  values: Readonly<Record<string, string>>,
+): ListStart<SessionDraft, SessionFilters> {
+  const draft: SessionDraft = {
+    user: values['user_id'] ?? '',
+    session: values['session_id'] ?? '',
+    badcase: flagOf(values['badcase']),
+    reported: flagOf(values['reported']),
+    from: timeOf(values['from']),
+    to: timeOf(values['to']),
+  };
+  const checked = checkSessionDraft(draft);
+  if ('errors' in checked) return { draft: EMPTY_SESSION_DRAFT, filters: {}, page: 1 };
+  return { draft, filters: checked.filters, page: pageOf(values['page']) };
+}
+
+/** 会话留痕页签写进网址的值（默认值不写）。 */
+export function sessionAddressOf(
+  filters: SessionFilters,
+  page: number,
+): Record<string, string | undefined> {
+  return {
+    user_id: filters['user_id'],
+    session_id: filters['session_id'],
+    badcase: filters['badcase'],
+    reported: filters['reported'],
+    from: filters['from'],
+    to: filters['to'],
+    page: page > 1 ? String(page) : undefined,
+  };
+}
+
+/**
+ * AI 举报页签从网址读回的条件。`overdue`：工作台卡片（/agent/reports?overdue=true）带来的只看超时，
+ * 与网址里的 overdue 任一为真即勾上。读不懂时只保留只看超时。
+ */
+export function reportStartOf(
+  values: Readonly<Record<string, string>>,
+  overdue: boolean,
+): ListStart<ReportDraft, ReportFilters> {
+  const status = REPORT_STATUSES.find((value) => value === values['status']);
+  const draft: ReportDraft = {
+    status,
+    overdue: overdue || values['overdue'] === 'true',
+    from: timeOf(values['report_from']),
+    to: timeOf(values['report_to']),
+  };
+  const checked = checkReportDraft(draft);
+  if ('errors' in checked) {
+    const fallback = { ...EMPTY_REPORT_DRAFT, overdue: draft.overdue };
+    return { draft: fallback, filters: draft.overdue ? { overdue: 'true' } : {}, page: 1 };
+  }
+  return { draft, filters: checked.filters, page: pageOf(values['report_page']) };
+}
+
+/** AI 举报页签写进网址的值（默认值不写）。 */
+export function reportAddressOf(
+  filters: ReportFilters,
+  page: number,
+): Record<string, string | undefined> {
+  return {
+    status: filters['status'],
+    overdue: filters['overdue'],
+    report_from: filters['from'],
+    report_to: filters['to'],
+    report_page: page > 1 ? String(page) : undefined,
+  };
+}
+
 /** Query of a list page under `filters` (page and page_size always sent). */
 export function listQuery(
   filters: Readonly<Record<string, string>>,

@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { beijingDateTime, beijingYesterday, formatCount, isConsoleRoute, toView } from './model.ts';
+import {
+  beijingDateTime,
+  beijingYesterday,
+  formatCount,
+  isConsoleRoute,
+  sortTodo,
+  toView,
+  type TodoCard,
+} from './model.ts';
 
 const answer = () => ({
   todo: [
@@ -74,4 +82,48 @@ it('[CT-24zzk] yesterday is the +08:00 accounting day before the instant', () =>
   expect(beijingYesterday(Date.parse('2026-10-11T16:30:00Z'))).toBe('2026-10-11');
   expect(beijingYesterday(Date.parse('2026-10-11T15:59:59Z'))).toBe('2026-10-10');
   expect(beijingYesterday(Date.parse('2026-03-01T00:00:00Z'))).toBe('2026-02-28');
+});
+
+const card = (key: TodoCard['key'], count: number): TodoCard => ({
+  key,
+  count,
+  route: `/${key}`,
+  detail: undefined,
+});
+
+it('[AC-ADMUX-A-1-UNIT#1] 待办按负责人定的先后排序，表外的排在表内之后，0 件的稳定移到最后', () => {
+  const sorted = sortTodo([
+    card('withdraw_review_pending', 0),
+    card('claim_review_pending', 35),
+    card('settle_bill_pending', 1),
+    card('recon_diff_open', 0),
+    card('appeal_pending', 2),
+    card('agent_report_overdue', 0),
+    card('beneficiary_held_overdue', 4),
+    card('union_auth_expiring', 1),
+  ]);
+  expect(sorted.map((card) => `${card.key}:${card.count}`)).toEqual([
+    'settle_bill_pending:1',
+    'claim_review_pending:35',
+    'union_auth_expiring:1',
+    'appeal_pending:2',
+    'beneficiary_held_overdue:4',
+    'withdraw_review_pending:0',
+    'recon_diff_open:0',
+    'agent_report_overdue:0',
+  ]);
+  // toView answers in the same working order (the server sends enum order).
+  const { todo: ordered } = toView({
+    todo: [
+      { key: 'claim_review_pending', count: 3, route: '/orders/claims' },
+      { key: 'recon_diff_open', count: 1, route: '/recon' },
+      { key: 'withdraw_review_pending', count: 0, route: '/withdrawals' },
+    ],
+    yesterday: null,
+  });
+  expect(ordered.map((card) => card.key)).toEqual([
+    'recon_diff_open',
+    'claim_review_pending',
+    'withdraw_review_pending',
+  ]);
 });

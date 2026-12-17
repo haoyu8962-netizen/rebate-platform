@@ -3,7 +3,7 @@
 // 持 settle.bill 或 fund.view 可看。F1-08db 写操作（契约 CT-24zd，只给 settle.bill，每次动态码）：
 // 有待确认批次时标题区【确认立即执行】【定时执行】，待确认批次行【驳回】，定时未开始的已确认批次行
 // 【撤销定时】，PARTIAL 批次行【继续执行】，无待确认批次时【发起补充批次】。写完（或状态已变化）
-// 重新读取账单。读不弹动态码。
+// 重新读取账单。读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -21,8 +21,9 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { useBackToList } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { BatchItemsDrawer } from './BatchItemsDrawer.tsx';
@@ -39,6 +40,7 @@ import {
   count,
   money,
   platformEntries,
+  platformLabel,
   settleModeLabel,
   type BatchWrite,
   type SettleBatch,
@@ -103,7 +105,7 @@ function DetailContent({
   readonly canWrite: boolean;
 }): ReactElement {
   const getProvider = useDataProvider();
-  const navigate = useNavigate();
+  const back = useBackToList('/settle-bills');
   const { token } = theme.useToken();
   const [notice, noticeHolder] = message.useMessage();
   const [attempt, setAttempt] = useState(0);
@@ -167,19 +169,23 @@ function DetailContent({
     return [];
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
   const columns: TableColumnsType<SettleBatch> = [
     {
       key: 'id',
       title: t.batchColumns.id,
-      width: 150,
+      render: (_, row) => <IdText value={row.batch_id} />,
+    },
+    {
+      key: 'platform',
+      title: t.batchColumns.platform,
       render: (_, row) => (
-        <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.batch_id}</span>
+        <span title={row.platform} style={{ whiteSpace: 'nowrap' }}>
+          {platformLabel(row.platform)}
+        </span>
       ),
     },
-    { key: 'platform', title: t.batchColumns.platform, render: (_, row) => row.platform },
     {
       key: 'kind',
       title: t.batchColumns.kind,
@@ -228,11 +234,7 @@ function DetailContent({
       key: 'confirmer',
       title: t.batchColumns.confirmer,
       render: (_, row) =>
-        row.confirmed_by === null ? (
-          settleBillsTexts.dash
-        ) : (
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.confirmed_by}</span>
-        ),
+        row.confirmed_by === null ? settleBillsTexts.dash : <IdText value={row.confirmed_by} />,
     },
     {
       key: 'confirmedAt',
@@ -244,6 +246,7 @@ function DetailContent({
     {
       key: 'actions',
       title: t.batchColumns.actions,
+      fixed: 'right',
       render: (_, row) => (
         <Flex gap={8} wrap={false}>
           <Button
@@ -374,10 +377,7 @@ function DetailContent({
   return (
     <Flex vertical gap={16}>
       <Flex align="center" gap={12} wrap>
-        <Button
-          icon={<ArrowLeftOutlined aria-hidden />}
-          onClick={() => void navigate('/settle-bills')}
-        >
+        <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={back}>
           {t.back}
         </Button>
         <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>

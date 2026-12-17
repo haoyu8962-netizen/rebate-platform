@@ -2,8 +2,8 @@
 // 批量通过对话框、§6；契约 CT-24y adminBatchApproveWithdrawals，BR-WDR-10 批量审核、BR-WDR-05、
 // BR-ID-34 动态码档）。只在勾选了至少一张待审核单时出现：统计「已选 N 张，合计实付」（aria-live）
 // 与【批量通过】。流程：确认框（按列表顺序逐单列本次处理：将通过；受阻待审单写明会被跳过及原因）
-// → 动态码（totp 档）→ 只发一次 batch-approve（body 只有 withdrawal_ids，带 X-Step-Up-Token 与
-// Idempotency-Key）→ 确认框里逐单显示结果，清空已选并重新拉列表。余额为负等阻断只由服务端判。
+// → batch-approve（body 只有 withdrawal_ids，带 Idempotency-Key；sudo 档同一登录会话 180 分钟内不重问，
+// 服务端回 10003 时才要动态码）→ 确认框里逐单显示结果，清空已选并重新拉列表。余额为负等阻断只由服务端判。
 // 幂等键：10003 重新验证与网络错误后不改勾选重提沿用原键；一批完成后或勾选改变后换新键。
 // 其余失败提示后保留确认框与勾选，不自动重发。提交中确认框保留、入口与提交按钮禁用；
 // 关闭后焦点回【批量通过】。
@@ -155,9 +155,12 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
 
   const submit = () => {
     if (phaseRef.current !== 'preview' || snapshot === undefined) return;
-    pendingKey.current = keyFor(snapshot.map((row) => row.withdrawal_id).join(','));
+    const key = keyFor(snapshot.map((row) => row.withdrawal_id).join(','));
+    pendingKey.current = key;
     setAgain(false);
-    setPhase('verify');
+    // BR-ID-34 sudo 档：同一登录会话 180 分钟内不重问。先不带凭证提交，服务端回 10003 才验证。
+    setPhase('sending');
+    void send(snapshot, key);
   };
 
   const cancelVerify = () => {
@@ -186,7 +189,7 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
   const send = async (
     items: readonly WithdrawalRow[],
     key: string,
-    stepUpToken: string,
+    stepUpToken?: string,
   ): Promise<void> => {
     const payload: ApprovePayload = { withdrawal_ids: items.map((row) => row.withdrawal_id) };
     try {
@@ -194,7 +197,10 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
         url: APPROVE_URL,
         method: 'post',
         payload,
-        meta: { stepUpToken, idempotencyKey: key },
+        meta: {
+          idempotencyKey: key,
+          ...(stepUpToken === undefined ? {} : { stepUpToken }),
+        },
       });
       if (!alive.current) return;
       keyRef.current = undefined;
@@ -205,8 +211,9 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
     } catch (cause) {
       if (!alive.current) return;
       if (cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
-        // 凭证未被接受：重新验证后以新凭证、原幂等键与原请求体再发。
-        setAgain(true);
+        // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
+        // 才提示凭证失效。
+        setAgain(stepUpToken !== undefined);
         setPhase('verify');
         return;
       }
@@ -281,6 +288,7 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
     },
   ];
 
+  const willApprove = (snapshot ?? []).filter((row) => row.blocked_reason === null);
   let summary: string | undefined;
   if (done && snapshot !== undefined) {
     const approved = snapshot.filter(
@@ -352,6 +360,22 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
               columns={columns}
               dataSource={snapshot as WithdrawalRow[]}
               pagination={false}
+              // C-4: the total row: what will be approved and what it pays; blocked rows are not counted.
+              summary={() =>
+                done ? null : (
+                  <Table.Summary.Row>
+                    <Table.Summary.Cell index={0} colSpan={columns.length}>
+                      <Typography.Text strong>
+                        {t.willSummary(
+                          willApprove.length,
+                          netTotal(willApprove),
+                          snapshot.length - willApprove.length,
+                        )}
+                      </Typography.Text>
+                    </Table.Summary.Cell>
+                  </Table.Summary.Row>
+                )
+              }
             />
             <Typography.Text type="secondary">{done ? summary : t.consequence}</Typography.Text>
           </Flex>

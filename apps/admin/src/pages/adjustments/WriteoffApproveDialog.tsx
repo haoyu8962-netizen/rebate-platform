@@ -199,6 +199,15 @@ export function WriteoffApproveDialog({
       onCancel={close}
     >
       <Flex vertical gap={16}>
+        {/* 后台体验 N-1: the frozen notice comes first, before the consequence (the entry stays usable). */}
+        {current.approve_blocked || frozenRefused ? (
+          <Alert
+            type="error"
+            showIcon
+            message={w.frozenPending}
+            action={<Link to={userWithdrawalsRoute(item.user_id)}>{w.toWithdrawals}</Link>}
+          />
+        ) : null}
         <Alert type="warning" showIcon role="note" message={w.consequence} />
         <Descriptions
           bordered
@@ -227,14 +236,6 @@ export function WriteoffApproveDialog({
           ]}
         />
         <Typography.Text type="secondary">{w.amountNotice}</Typography.Text>
-        {current.approve_blocked || frozenRefused ? (
-          <Alert
-            type="error"
-            showIcon
-            message={w.frozenPending}
-            action={<Link to={userWithdrawalsRoute(item.user_id)}>{w.toWithdrawals}</Link>}
-          />
-        ) : null}
         {rechecking && reread.status === 'failed' ? (
           <Flex align="center" gap={8}>
             <Typography.Text type="danger">{w.checkFailed}</Typography.Text>

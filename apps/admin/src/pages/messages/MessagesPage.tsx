@@ -9,6 +9,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Result, Tabs, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { messagesTexts as t } from '../../texts/messages.ts';
 import { ChannelsTab } from './ChannelsTab.tsx';
@@ -48,6 +49,8 @@ export interface MessagesPageProps {
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 type TabKey = 'channels' | 'sms';
+
+const TAB_ADDRESS = { keys: ['tab'] } as const;
 
 interface Notice {
   readonly id: number;
@@ -93,11 +96,19 @@ function MessagesContent({
   const [items, setItems] = useState<readonly ChannelItem[]>([]);
   const itemsRef = useRef<readonly ChannelItem[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
-  const [tab, setTab] = useState<TabKey>('channels');
+  // 后台体验 X-1：所在页签记在网址里（tab=sms），后退、刷新回来仍是同一页签和滚动位置。
+  const address = useListAddress(TAB_ADDRESS);
+  const [tab, setTab] = useState<TabKey>(() =>
+    address.initial['tab'] === 'sms' ? 'sms' : 'channels',
+  );
   const [focus, setFocus] = useState<string>();
   const [phone, setPhone] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>();
   const noticeId = useRef(0);
+  useEffect(() => {
+    address.write({ tab: tab === 'sms' ? 'sms' : undefined });
+  }, [address, tab]);
+  useRestoreScroll(status === 'ready');
   const [editing, setEditing] = useState<Editing>();
   const [fieldErrors, setFieldErrors] = useState<DrawerErrors>({});
   const [drawerNotice, setDrawerNotice] = useState<string>();

@@ -6,6 +6,12 @@
 // page read last stay in this component, so 【返回】 from a detail shows the same page and filter.
 // With `export` and user.list the list's title row offers 【导出记录】 and 【导出】 (the applied
 // filter, see ExportUsers.tsx); the detail view never shows them.
+// 后台体验 B-1 / X-1: the list's risk filter and page are written to the address (risk_state, page);
+// a detail is its own history entry at /users?user_id=<UID> (the list's parameters kept), so the
+// browser's back button returns to the list and a reload keeps the detail. Only the UID resolved
+// by the server goes into the address, never the lookup box's input or a phone number; a lookup
+// hit's answer is handed to the detail in memory (not in the history state). The list's rows and
+// scroll position are kept while a detail is shown. UIDs show their first 8 characters (X-2).
 import type { Schema } from '@couli/contracts-ts';
 import {
   CheckCircleOutlined,
@@ -36,6 +42,9 @@ import {
   type ThemeConfig,
 } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
+import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { usersTexts as t } from '../../texts/users.ts';
@@ -43,12 +52,16 @@ import {
   PAGE_SIZE,
   RISK_STATES,
   beijingTime,
+  detailUserIdOf,
+  listSearchOf,
   lookupErrorText,
   lookupQuery,
   riskLabel,
   type RiskState,
   type UserDetail,
   type UserRow,
+  nextHanded,
+  type HandedDetail,
 } from './model.ts';
 import { UsersExportEntries } from './ExportUsers.tsx';
 import { RiskTag } from './RiskTag.tsx';
@@ -73,15 +86,23 @@ interface ListData {
   readonly total: number;
 }
 
-type View =
-  | { readonly kind: 'list' }
-  | {
-      readonly kind: 'detail';
-      readonly userId: string;
-      readonly initial?: UserDetail | undefined;
-      /** Distinguishes two openings of the same user (each starts afresh). */
-      readonly opening: number;
-    };
+/**
+ * Puts the list's scroll position back when the operator returns to its entry. Keyed by the entry
+ * by its parent: the list itself stays mounted while a detail is shown, this part does not.
+ */
+function ScrollBack({ ready }: { readonly ready: boolean }): null {
+  useRestoreScroll(ready);
+  return null;
+}
+
+function riskOf(value: string | undefined): RiskFilter {
+  return RISK_STATES.find((state) => state === value) ?? 'all';
+}
+
+function pageOf(value: string | undefined): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page >= 1 ? page : 1;
+}
 
 const USERS_URL = '/admin/v1/users';
 const LOOKUP_URL = `${USERS_URL}/lookup`;
@@ -129,17 +150,23 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
   const { token } = theme.useToken();
   const lookupId = useId();
   const riskId = useId();
-  const [query, setQuery] = useState<ListQuery>({ page: 1, risk: 'all' });
+  const location = useLocation();
+  const navigate = useNavigate();
+  const address = useListAddress({ keys: ['risk_state', 'page'] });
+  const [query, setQuery] = useState<ListQuery>(() => ({
+    page: pageOf(address.initial['page']),
+    risk: riskOf(address.initial['risk_state']),
+  }));
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
-  const [view, setView] = useState<View>({ kind: 'list' });
   const [search, setSearch] = useState('');
   const [searching, setSearching] = useState(false);
   const [lookupError, setLookupError] = useState<string>();
   const searchingRef = useRef(false);
-  const openings = useRef(0);
+  const [handed, setHanded] = useState<HandedDetail>();
   const alive = useRef(true);
+  const detailUserId = detailUserIdOf(location.search);
 
   useEffect(() => {
     alive.current = true;
@@ -178,6 +205,20 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
     };
   }, [getProvider, canList, query, attempt]);
 
+  // The lookup hit's answer belongs to the entry it opened, not to a later opening of that user
+  // (adjusted while rendering, as React suggests for state derived from the location).
+  // Used once: dropped as soon as another entry is shown, so coming back to the detail later
+  // (back / forward) reads it again instead of showing an old answer (S2-2).
+  const settledHanded = nextHanded(handed, detailUserId, location.key);
+  if (settledHanded !== handed) setHanded(settledHanded);
+
+  useEffect(() => {
+    address.write({
+      risk_state: query.risk === 'all' ? undefined : query.risk,
+      page: query.page === 1 ? undefined : String(query.page),
+    });
+  }, [address, query]);
+
   const retry = () => {
     setStatus('loading');
     setAttempt((value) => value + 1);
@@ -198,9 +239,24 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
     [query],
   );
 
+  // Each opening is a new history entry (a new detail view); 【返回】 or the browser's back button
+  // returns to the entry it was opened from.
   const open = (userId: string, initial?: UserDetail) => {
-    openings.current += 1;
-    setView({ kind: 'detail', userId, initial, opening: openings.current });
+    setHanded(initial === undefined ? undefined : { userId, detail: initial });
+    void navigate(
+      { pathname: location.pathname, search: listSearchOf(query, userId) },
+      { state: { ...FROM_LIST } },
+    );
+  };
+
+  const backToList = () => {
+    const state: unknown = location.state;
+    if (typeof state === 'object' && state !== null && 'fromList' in state) {
+      void navigate(-1);
+      return;
+    }
+    // Opened directly (a pasted address or a reload with no list entry before it).
+    void navigate({ pathname: location.pathname, search: listSearchOf(query) }, { replace: true });
   };
 
   const submitLookup = async () => {
@@ -232,15 +288,23 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
     }
   };
 
-  if (view.kind === 'detail') {
+  if (detailUserId !== undefined) {
+    // A lookup hit hands its answer to the entry it opened (so the detail is not read again).
+    const initial =
+      handed !== undefined &&
+      handed.userId === detailUserId &&
+      handed.detail.user_id === detailUserId &&
+      (handed.key === undefined || handed.key === location.key)
+        ? handed.detail
+        : undefined;
     return (
       <UserDetailView
-        key={`${view.userId}:${view.opening}`}
-        userId={view.userId}
-        initial={view.initial}
+        key={`${detailUserId}:${location.key}`}
+        userId={detailUserId}
+        initial={initial}
         canReveal={canReveal}
         access={access}
-        onBack={() => setView({ kind: 'list' })}
+        onBack={backToList}
         onOpenUser={(userId) => open(userId)}
       />
     );
@@ -260,7 +324,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
     {
       key: 'uid',
       title: t.columns.uid,
-      render: (_, row) => <span style={{ ...code, whiteSpace: 'nowrap' }}>{row.user_id}</span>,
+      render: (_, row) => <IdText value={row.user_id} />,
     },
     { key: 'nickname', title: t.columns.nickname, dataIndex: 'nickname', ellipsis: true },
     {
@@ -288,6 +352,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
       key: 'actions',
       title: t.columns.actions,
       width: 80,
+      fixed: 'right',
       render: (_, row) => (
         <Button
           type="link"
@@ -526,6 +591,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
 
   return (
     <Flex vertical gap={16}>
+      <ScrollBack key={location.key} ready={!canList || status === 'ready'} />
       <Flex justify="space-between" align="center" wrap gap={8}>
         <Typography.Title level={4} style={{ margin: 0 }}>
           {t.title}

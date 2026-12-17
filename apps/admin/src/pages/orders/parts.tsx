@@ -1,11 +1,30 @@
 // Shared pieces of the order list and detail: the status tag (dictionary name and code, the code
 // alone while BR-TEXT-25 has no row) and the order flags, each its own tag so 「已锁定」 and
-// 「归属已锁定」 stand side by side.
+// 「归属已锁定」 stand side by side. 后台体验 X-3: the name is the main text; the code stays visible
+// (BR-TEXT-18) as small secondary text after it (CodeName), also in the list tabs and filters.
 import { LockOutlined, PauseCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import { Flex, Tag, Typography, theme } from 'antd';
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import { ordersTexts as t } from '../../texts/orders.ts';
-import { codeLabel, dictName, toneOf, type DictKind, type OrderRow } from './model.ts';
+import { dictName, toneOf, type DictKind, type OrderRow } from './model.ts';
+
+/** 「中文 CODE」 with the code as small secondary text; the code alone without a dictionary row. */
+export function CodeName(props: { readonly kind: DictKind; readonly code: string }): ReactElement {
+  const { token } = theme.useToken();
+  const name = dictName(props.kind, props.code);
+  if (name === undefined) return <span>{props.code}</span>;
+  const hint: CSSProperties = {
+    fontFamily: token.fontFamilyCode,
+    fontSize: token.fontSizeSM,
+    color: token.colorTextTertiary,
+  };
+  // The text stays 「name code」 (one space), as codeLabel writes it.
+  return (
+    <span title={props.code}>
+      {name} <span style={hint}>{props.code}</span>
+    </span>
+  );
+}
 
 export function StatusTag(props: {
   readonly kind: DictKind;
@@ -28,9 +47,16 @@ export function StatusTag(props: {
       </Flex>
     );
   }
+  if (name === undefined) {
+    return (
+      <Tag color={toneOf(props.code)} style={{ marginInlineEnd: 0, ...codeStyle }}>
+        {props.code}
+      </Tag>
+    );
+  }
   return (
-    <Tag color={toneOf(props.code)} style={{ marginInlineEnd: 0, ...codeStyle }}>
-      {codeLabel(props.kind, props.code)}
+    <Tag color={toneOf(props.code)} style={{ marginInlineEnd: 0 }}>
+      <CodeName kind={props.kind} code={props.code} />
     </Tag>
   );
 }
@@ -78,9 +104,13 @@ export function FlagTags(props: {
         icon={<PauseCircleOutlined aria-hidden />}
         style={{ marginInlineEnd: 0 }}
       >
-        {holdReason === null
-          ? t.flags.hold
-          : t.flags.holdWithReason(codeLabel('hold_reason', holdReason))}
+        {holdReason === null ? (
+          t.flags.hold
+        ) : dictName('order_hold_reason', holdReason) === undefined ? (
+          t.flags.holdWithReason(holdReason)
+        ) : (
+          <CodeName kind="order_hold_reason" code={holdReason} />
+        )}
       </Tag>,
     );
   if (tags.length === 0) return <span>{t.dash}</span>;

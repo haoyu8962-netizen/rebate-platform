@@ -34,9 +34,9 @@ export const noPermissionTexts = {
   viewReports: '查看报表',
   availableTitle: '现在可以做的',
   reportsTitle: '报表',
-  reportsDescription: '转链与成交漏斗、Agent 看板登录即可看；资金看板要 fund.view 权限点',
+  reportsDescription: '转链与成交漏斗、Agent 看板登录即可看；资金看板要有资金查看权限',
   auditLogsTitle: '操作日志',
-  auditLogsDescription: '只能看本人的操作记录；看全部日志要 audit.view_all 权限点',
+  auditLogsDescription: '只能看本人的操作记录；看全部人的日志要有查看全部操作日志的权限',
   accountInfo: (username: string, displayName: string, count: number): string =>
     `账号信息：${username} · ${displayName} · 普通账号 · ${count} 项权限点`,
 } as const;

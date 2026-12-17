@@ -19,6 +19,7 @@ import {
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
@@ -59,6 +60,8 @@ interface Notice {
   readonly text: string;
 }
 
+const TAB_ADDRESS = { keys: ['tab'] } as const;
+
 export function UnionsPage({ access, clock }: UnionsPageProps): ReactElement {
   const permitted = access.can(UNION_PERMISSION);
   const pidPermitted = access.can(PID_PERMISSION);
@@ -66,6 +69,14 @@ export function UnionsPage({ access, clock }: UnionsPageProps): ReactElement {
   // 联盟账号列表或告警手机号的读接口还没上线（planned，D10-284）：联盟账号页签显示占位、不发请求；
   // 推广位页签照常（它的账号选项来自 account-options，F1-10gc）。
   const accountsPlanned = usePlanned('adminListUnionAccounts', 'adminListUnionAlertPhones');
+  // 后台体验 X-1：所在页签记在网址里（tab=pids），后退、刷新回来仍是同一页签。
+  const address = useListAddress(TAB_ADDRESS);
+  const [tab, setTab] = useState<'accounts' | 'pids'>(() =>
+    address.initial['tab'] === 'pids' ? 'pids' : 'accounts',
+  );
+  useEffect(() => {
+    address.write({ tab: tab === 'pids' ? 'pids' : undefined });
+  }, [address, tab]);
   let accountsTab: ReactElement;
   if (!permitted) accountsTab = <Forbidden />;
   else if (accountsPlanned) accountsTab = <PlannedPanel />;
@@ -76,7 +87,8 @@ export function UnionsPage({ access, clock }: UnionsPageProps): ReactElement {
         {t.title}
       </Typography.Title>
       <Tabs
-        defaultActiveKey="accounts"
+        activeKey={tab}
+        onChange={(key) => setTab(key === 'pids' ? 'pids' : 'accounts')}
         items={[
           {
             key: 'accounts',
@@ -112,6 +124,7 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
   const [notice, setNotice] = useState<Notice>();
   const [phones, setPhones] = useState<AlertPhones>();
   const sequence = useRef(0);
+  useRestoreScroll(status === 'ready');
 
   const load = useCallback(() => {
     const request = ++sequence.current;
@@ -268,6 +281,8 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
       key: 'actions',
       title: t.columns.actions,
       width: 120,
+      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
+      fixed: 'right',
       render: (_, row) =>
         row.reauth_mode === 'oauth' ? (
           <Button

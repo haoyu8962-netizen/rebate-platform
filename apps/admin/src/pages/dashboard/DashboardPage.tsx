@@ -71,6 +71,12 @@ export function dashboardTargetOf(state: unknown): string | undefined {
 const CARD = { variant: 'borderless', styles: { body: { padding: 20 } } } as const;
 const VALUE = { fontSize: 28, lineHeight: '35px', fontWeight: 700 } as const;
 const TODO_VALUE = { ...VALUE, color: 'var(--color-status-warning-text)' } as const;
+// A card at 0 sits last, its number grey and regular weight; it stays a full link (no opacity).
+const TODO_VALUE_NONE = {
+  ...VALUE,
+  fontWeight: 400,
+  color: 'var(--color-text-secondary)',
+} as const;
 
 function SectionHeading({ title, hint }: { readonly title: string; readonly hint?: string }) {
   return (
@@ -87,15 +93,12 @@ function SectionHeading({ title, hint }: { readonly title: string; readonly hint
   );
 }
 
-function CardFooter({ destination, permission }: { destination: string; permission: string }) {
+function CardFooter({ destination }: { readonly destination: string }) {
   return (
     <Flex justify="space-between" align="center" gap="small" className="dashboard-card-footer">
       <span className="dashboard-enter">
         {t.todo.enter(destination)} <ArrowRightOutlined aria-hidden="true" />
       </span>
-      <Typography.Text type="secondary" className="dashboard-code">
-        {permission}
-      </Typography.Text>
     </Flex>
   );
 }
@@ -104,13 +107,19 @@ function LinkCard(props: {
   readonly to: string;
   readonly label: string;
   readonly destination: string;
+  /** A to-do card with work waiting: the coloured edge (dashboard.css). */
+  readonly due?: boolean;
   readonly children: ReactNode;
 }) {
   const state: DashboardLinkState = { dashboardTarget: props.destination };
   return (
     <Link to={props.to} state={state} aria-label={props.label} className="dashboard-card-link">
       {/* Whole-card link: hover lifts the card (dashboard.css), beside the :focus-visible ring. */}
-      <Card {...CARD} hoverable className="dashboard-card">
+      <Card
+        {...CARD}
+        hoverable
+        className={props.due === true ? 'dashboard-card dashboard-card-due' : 'dashboard-card'}
+      >
         {props.children}
       </Card>
     </Link>
@@ -125,18 +134,19 @@ function TodoCardView({ card }: { readonly card: TodoCard }) {
       to={card.route}
       label={t.todo.linkName(text.title, formatCount(card.count), text.destination)}
       destination={text.destination}
+      due={card.count > 0}
     >
       <Flex vertical gap={4}>
         <Statistic
           title={text.title}
           value={card.count}
           groupSeparator=","
-          valueStyle={TODO_VALUE}
+          valueStyle={card.count > 0 ? TODO_VALUE : TODO_VALUE_NONE}
         />
         <Typography.Text type="secondary" className="dashboard-small dashboard-detail">
           {detail}
         </Typography.Text>
-        <CardFooter destination={text.destination} permission={text.permission} />
+        <CardFooter destination={text.destination} />
       </Flex>
     </LinkCard>
   );
@@ -199,7 +209,7 @@ function StatusCard(props: {
         <Typography.Text type="secondary" className="dashboard-small">
           {props.hint}
         </Typography.Text>
-        <CardFooter destination={props.destination} permission={t.status.permission} />
+        <CardFooter destination={props.destination} />
       </Flex>
     </LinkCard>
   );
@@ -376,6 +386,8 @@ function DashboardContent({
   const getProvider = useDataProvider();
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
+  // 【刷新】 under way (manual only, not the first read): the button's icon spins, aria-busy.
+  const [refreshing, setRefreshing] = useState(false);
   const sequence = useRef(0);
   const inFlight = useRef(false);
 
@@ -386,11 +398,13 @@ function DashboardContent({
       (view) => {
         if (request !== sequence.current) return;
         inFlight.current = false;
+        setRefreshing(false);
         setLoad({ status: 'ready', view });
       },
       (cause: unknown) => {
         if (request !== sequence.current) return;
         inFlight.current = false;
+        setRefreshing(false);
         // A failed read never keeps the old numbers on screen.
         setLoad(
           cause instanceof AdminApiError && cause.code === 10403
@@ -418,6 +432,7 @@ function DashboardContent({
     // One read at a time: clicks while a read is under way send nothing more.
     if (inFlight.current) return;
     if (clear) setLoad({ status: 'loading' });
+    else setRefreshing(true);
     void read();
   };
 
@@ -457,7 +472,12 @@ function DashboardContent({
               ? t.headerNote(load.view.yesterday.asOf)
               : t.readOnly}
           </Typography.Text>
-          <Button icon={<ReloadOutlined aria-hidden="true" />} onClick={() => again(false)}>
+          {/* Not antd loading: its icon would rename the button while it spins. */}
+          <Button
+            icon={<ReloadOutlined aria-hidden="true" spin={refreshing} />}
+            aria-busy={refreshing}
+            onClick={() => again(false)}
+          >
             {t.refresh}
           </Button>
         </Flex>

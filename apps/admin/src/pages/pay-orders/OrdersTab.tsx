@@ -1,16 +1,21 @@
 // 「支付单」页签：GET /admin/v1/pay-orders（状态、渠道、需人工处理、商户单号、用户筛选，页码分页），
-// 行的【详情】进 pay-orders/{pay_order_id}。只读：不显示渠道侧用户标识（契约不返回）。
+// 行的【详情】进 pay-orders/{pay_order_id}。只读：不显示渠道侧用户标识（契约不返回）。已查询的条件与
+// 页码写进地址（X-1）；1280 宽下状态、金额与【详情】不用横向拖动就能看到（X-2：用户只显示短编号，
+// 渠道排在状态后面，操作列固定在右侧）。
 // TODO(规划/11 §7): 【导出】、需人工处理单的【处置】、创建时间区间筛选 — blocked on 写接口 / 导出契约未出
 import { Button, Card, Flex, Form, Input, Select, Tag, Typography, theme } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
+import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
 import { DictName } from './DictName.tsx';
 import {
   CHANNELS,
   EMPTY_ORDER_DRAFT,
   ORDERS_URL,
+  ORDER_KEYS,
   ORDER_STATUSES,
   beijingTime,
   bizTypeLabel,
@@ -18,7 +23,9 @@ import {
   checkOrderDraft,
   money,
   orderParams,
+  orderStart,
   orderStatusLabel,
+  pageParam,
   refundState,
   type OrderDraft,
   type OrderFilters,
@@ -30,7 +37,14 @@ import { PagedTable, usePagedRead } from './PagedList.tsx';
 
 const t = payOrdersTexts.orders;
 
-export function OrdersTab(): ReactElement {
+const ADDRESS = { keys: ORDER_KEYS } as const;
+
+export interface OrdersTabProps {
+  /** This tab was shown first: its rows put the scroll position back after a return. */
+  readonly restoreScroll?: boolean;
+}
+
+export function OrdersTab({ restoreScroll = false }: OrdersTabProps): ReactElement {
   const navigate = useNavigate();
   const { token } = theme.useToken();
   const ids = {
@@ -40,10 +54,27 @@ export function OrdersTab(): ReactElement {
     outTradeNo: useId(),
     user: useId(),
   };
-  const [draft, setDraft] = useState<OrderDraft>(EMPTY_ORDER_DRAFT);
+  const address = useListAddress(ADDRESS);
+  const [start] = useState(() => orderStart(address.initial));
+  const [draft, setDraft] = useState<OrderDraft>(start.draft);
   const [userError, setUserError] = useState<string>();
-  const [filters, setFilters] = useState<OrderFilters>({});
-  const read = usePagedRead<PayOrder>(ORDERS_URL, orderParams(filters));
+  const [filters, setFilters] = useState<OrderFilters>(start.filters);
+  const read = usePagedRead<PayOrder>(ORDERS_URL, orderParams(filters), start.page);
+
+  // The address follows the applied conditions and the page once the operator changes them.
+  useEffect(() => {
+    if (filters === start.filters && read.page === start.page) return;
+    const params = orderParams(filters);
+    address.write({
+      status: params['status'],
+      pay_channel: params['pay_channel'],
+      needs_manual: params['needs_manual'],
+      out_trade_no: params['out_trade_no'],
+      user_id: params['user_id'],
+      page: pageParam(read.page),
+    });
+  }, [address, start, filters, read.page]);
+  useRestoreScroll(restoreScroll && read.status === 'ready');
 
   const runQuery = () => {
     const checked = checkOrderDraft(draft);
@@ -73,23 +104,12 @@ export function OrdersTab(): ReactElement {
     {
       key: 'user',
       title: t.columns.user,
-      render: (_, row) => (
-        <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user_id}</span>
-      ),
+      render: (_, row) => <IdText value={row.user_id} />,
     },
     {
       key: 'biz',
       title: t.columns.biz,
       render: (_, row) => <DictName>{bizTypeLabel(row.biz_type)}</DictName>,
-    },
-    {
-      key: 'channel',
-      title: t.columns.channel,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>
-          <DictName>{channelLabel(row.pay_channel)}</DictName>
-        </span>
-      ),
     },
     {
       key: 'amount',
@@ -133,6 +153,15 @@ export function OrdersTab(): ReactElement {
       },
     },
     {
+      key: 'channel',
+      title: t.columns.channel,
+      render: (_, row) => (
+        <span style={{ whiteSpace: 'nowrap' }}>
+          <DictName>{channelLabel(row.pay_channel)}</DictName>
+        </span>
+      ),
+    },
+    {
       key: 'created',
       title: t.columns.created,
       render: (_, row) => (
@@ -143,10 +172,15 @@ export function OrdersTab(): ReactElement {
       key: 'actions',
       title: t.columns.actions,
       width: 80,
+      fixed: 'right',
       render: (_, row) => (
         <Button
           size="small"
-          onClick={() => void navigate(`/pay-orders/${encodeURIComponent(row.pay_order_id)}`)}
+          onClick={() =>
+            void navigate(`/pay-orders/${encodeURIComponent(row.pay_order_id)}`, {
+              state: FROM_LIST,
+            })
+          }
         >
           {t.detailEntry}
         </Button>

@@ -28,11 +28,13 @@ import {
   needsStepUpAgain,
   reasonOf,
   smsGreyed,
+  templateName,
   type ChannelItem,
   type Notify,
   type SwitchChannel,
   type SwitchRequest,
 } from './model.ts';
+import { TemplateName } from './TemplateName.tsx';
 import type { StepUp } from './useStepUp.tsx';
 
 export interface ChannelsTabProps {
@@ -184,7 +186,7 @@ export function ChannelsTab({
           <Flex align="center" gap={6}>
             <Switch
               size="small"
-              aria-label={t.switchName(channel, item.code)}
+              aria-label={t.switchName(channel, item.code, templateName(item.code))}
               checked={on}
               loading={pending === key}
               disabled={
@@ -245,7 +247,7 @@ export function ChannelsTab({
     {
       key: 'code',
       title: t.channelColumns.code,
-      render: (_, item) => <Typography.Text code>{item.code}</Typography.Text>,
+      render: (_, item) => <TemplateName code={item.code} />,
     },
     {
       key: 'category',

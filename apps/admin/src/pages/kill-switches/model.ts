@@ -132,13 +132,24 @@ export function valueLabel(value: SwitchValue): string {
   return JSON.stringify(value) ?? t.dash;
 }
 
+/** 枚举选项的中文名；没有中文名时就是编码本身（页面另用 EnumText 把编码作小号灰字保留）。 */
 export function enumLabel(option: string): string {
-  return Object.hasOwn(t.enumLabels, option) ? `${t.enumLabels[option]} ${option}` : option;
+  return Object.hasOwn(t.enumLabels, option) ? t.enumLabels[option]! : option;
 }
 
 /** Label of any value of this row (boolean by business meaning). */
 export function stateLabel(row: SwitchRow, value: SwitchValue): string {
   return typeof value === 'boolean' ? booleanLabel(row, value) : valueLabel(value);
+}
+
+/**
+ * 当前状态的叫法（后台体验 N-2）：布尔开关被人写成 false、而关掉它算「暂停」时，叫「已暂停」，与确认框的
+ * 目标、成功提示一致；没人写过（仍是默认值）时照默认的叫法（如「未开放」）。
+ */
+export function currentLabel(row: SwitchRow): string {
+  const current = currentOf(row);
+  if (current === false && row.value !== null) return targetLabel(row, false);
+  return stateLabel(row, current);
 }
 
 /** Raw value as the confirmation's reference line shows it (on / off, option, JSON). */

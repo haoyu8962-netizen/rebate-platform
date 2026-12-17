@@ -37,14 +37,18 @@ export interface PagedRead<Row> {
   readonly goTo: (page: number) => void;
 }
 
-/** Reads `url` page by page under the filter parameters `filters` (page and page_size added). */
+/**
+ * Reads `url` page by page under the filter parameters `filters` (page and page_size added),
+ * starting at `initialPage` (a page restored from the address, X-1).
+ */
 export function usePagedRead<Row>(
   url: string,
   filters: Readonly<Record<string, string>>,
+  initialPage = 1,
 ): PagedRead<Row> {
   const filterKey = JSON.stringify(filters);
   const getProvider = useDataProvider();
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<Page<Row>>();

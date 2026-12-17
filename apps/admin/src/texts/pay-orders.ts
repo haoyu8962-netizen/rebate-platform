@@ -171,6 +171,7 @@ export const payOrdersTexts = {
     noteTooLong: '备注最多 200 字',
     cancel: '取消',
     submit: '确认退款',
+    submitAmount: (amount: string): string => `本次退回 ${amount}`,
     missingOrder: '支付单不存在或已不可见，未发起退款。',
     missingAnomaly: '异常收款不存在或已不可见，未发起退款。',
     changed:

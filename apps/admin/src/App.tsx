@@ -42,6 +42,7 @@ import {
   type InitialEntry,
 } from 'react-router';
 import { PlannedOperationsContext } from './components/planned/index.ts';
+import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
 import { TopBar } from './layout/TopBar.tsx';
@@ -524,6 +525,8 @@ function ShellFrame({
 }: ShellFrameProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  // The scrolling content area: list pages keep their scroll position per history entry (X-1).
+  const contentRef = useRef<HTMLElement>(null);
 
   // The router may apply the navigation in a transition: landing ends only once the address is the
   // landing page, so the old address (/login) never renders and redirects home in the meantime.
@@ -848,9 +851,15 @@ function ShellFrame({
           onLogout={onLogout}
           onOpenUser={showSearch ? openUser : undefined}
         />
-        <Layout.Content className="admin-content" aria-busy={state.status === 'loading'}>
-          {content}
-        </Layout.Content>
+        <ListMemoryProvider contentRef={contentRef} router={options.router ?? 'memory'}>
+          <Layout.Content
+            ref={contentRef}
+            className="admin-content"
+            aria-busy={state.status === 'loading'}
+          >
+            <ListInstance>{content}</ListInstance>
+          </Layout.Content>
+        </ListMemoryProvider>
       </Layout>
     </Layout>
   );

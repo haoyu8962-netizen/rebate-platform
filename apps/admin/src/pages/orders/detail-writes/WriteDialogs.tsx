@@ -202,14 +202,14 @@ export function HoldDialog(
             disabled={write.locked}
             options={STAFF_HOLD_REASONS.map((code) => ({
               value: code,
-              label: codeLabel('hold_reason', code),
+              label: codeLabel('order_hold_reason', code),
             }))}
             onChange={(event) => setReason(event.target.value as StaffHoldReason)}
           />
         </Form.Item>
       ) : (
         <Form.Item label={h.holdReason}>
-          <Typography.Text>{h.derived(codeLabel('hold_reason', derived))}</Typography.Text>
+          <Typography.Text>{h.derived(codeLabel('order_hold_reason', derived))}</Typography.Text>
         </Form.Item>
       )}
       <NoteField value={note} onChange={setNote} locked={write.locked} invalid={tried && !noteOk} />

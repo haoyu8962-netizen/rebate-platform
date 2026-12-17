@@ -258,7 +258,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'rule',
       title: t.columns.rule,
-      width: 220,
+      width: 190,
       render: (_, rule) => (
         <Flex vertical gap={2}>
           <Typography.Text strong>{rule.name}</Typography.Text>
@@ -271,7 +271,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'scene',
       title: t.columns.scene,
-      width: 140,
+      width: 110,
       render: (_, rule) => (
         <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
           {rule.scene}
@@ -281,7 +281,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'action',
       title: t.columns.action,
-      width: 120,
+      width: 100,
       render: (_, rule) => (
         <Tag style={{ marginInlineEnd: 0 }}>{actionLabel(rule.risk_action)}</Tag>
       ),
@@ -289,7 +289,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'status',
       title: t.columns.status,
-      width: 110,
+      width: 90,
       render: (_, rule) => (
         <Tag
           color={rule.status === 'enabled' ? 'success' : 'default'}
@@ -302,7 +302,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'thresholds',
       title: t.columns.thresholds,
-      width: 260,
+      width: 230,
       render: (_, rule) =>
         rule.threshold_keys.length === 0 ? (
           <Typography.Text type="secondary">{t.dash}</Typography.Text>
@@ -323,7 +323,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'updated',
       title: t.columns.updated,
-      width: 150,
+      width: 140,
       render: (_, rule) => (
         <Typography.Text type="secondary" style={small}>
           {beijingTime(rule.updated_at)}
@@ -403,7 +403,8 @@ export function RulesTab(): ReactElement {
             dataSource={rules}
             pagination={false}
             tableLayout="fixed"
-            scroll={{ x: 1100 }}
+            // 后台体验 X-2：各列合计不超过 1280 宽下的可视宽度，操作列不用固定（固定会盖住阈值链接）。
+            scroll={{ x: 960 }}
           />
         </Flex>
       </ConfigProvider>

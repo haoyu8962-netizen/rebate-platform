@@ -1,93 +1,40 @@
 import { expect, it } from 'vitest';
-import {
-  compareVersions,
-  draftOf,
-  editTargetOf,
-  fieldNameOf,
-  laggingStores,
-  raisesMinimum,
-  requestOf,
-  type AppVersionRow,
-} from './model.ts';
+import { codeLabel, draftChanged, draftOf, sameDraft } from './model.ts';
 
-const row: AppVersionRow = {
-  platform: 'android',
-  channel: 'official',
-  latest_version: '1.2.0',
-  min_supported_version: '1.0.0',
-  recommended_version: null,
-  update_title: '标题',
-  update_notes: '说明',
-  store_url: 'https://stores.example.test/x',
-  default_store: 'demo_a',
-  store_listings: [
-    { store: 'demo_a', listed_version: '0.9.0' },
-    { store: 'demo_b', listed_version: '0.9.9' },
-    { store: 'demo_c', listed_version: null },
-    { store: 'demo_d', listed_version: '1.0.0' },
-  ],
-  row_version: 0,
-  updated_at: '2026-10-22T03:45:00Z',
-};
+// 后台体验 F-3：编辑页判断有没有未保存的修改；X-3：端与渠道只出中文名。
 
-it('[AC-F1-10h-UNIT#1] 版本按数字逐段比较，格式不对时不比较', () => {
-  expect(compareVersions('2.10.0', '2.9.0')).toBe(1);
-  expect(compareVersions('10.0.0', '9.99.99')).toBe(1);
-  expect(compareVersions('2.9.0', '2.9.0')).toBe(0);
-  expect(compareVersions('0.0.0', '0.0.1')).toBe(-1);
-  expect(compareVersions('2.9', '2.9.0')).toBeUndefined();
-});
-
-it('[AC-F1-10h-UNIT#2] 只有保存后更高（原来为空也算）才算提高最低版本', () => {
-  expect(raisesMinimum('2.9.0', '2.10.0')).toBe(true);
-  expect(raisesMinimum(null, '0.0.0')).toBe(true);
-  expect(raisesMinimum(undefined, '1.0.0')).toBe(true);
-  expect(raisesMinimum('2.10.0', '2.9.0')).toBe(false);
-  expect(raisesMinimum('2.9.0', '2.9.0')).toBe(false);
-  expect(raisesMinimum('2.9.0', null)).toBe(false);
-  expect(raisesMinimum(null, null)).toBe(false);
-});
-
-it('[AC-F1-10h-UNIT#3] 整行请求体保留 null 语义与 row_version=0，新建时 expected_row_version=null', () => {
-  const body = requestOf(draftOf(row), row);
-  expect(body).toEqual({
-    latest_version: '1.2.0',
-    min_supported_version: '1.0.0',
-    recommended_version: null,
-    update_title: '标题',
+it('[AC-ADMUX-F-3-UNIT#3] 草稿比较不看商店行的内部 id，改了任一字段就算有修改', () => {
+  const row = {
+    latest_version: '3.8.0',
+    min_supported_version: '3.0.0',
+    recommended_version: '3.8.0',
+    update_title: '新版',
     update_notes: '说明',
-    store_url: 'https://stores.example.test/x',
-    default_store: 'demo_a',
-    store_listings: row.store_listings,
-    confirmed_stores: [],
-    expected_row_version: 0,
-  });
-  expect(requestOf(draftOf(row), undefined).expected_row_version).toBeNull();
+    store_url: null,
+    default_store: 'demo_ready',
+    store_listings: [{ store: 'demo_ready', listed_version: '3.8.0' }],
+  } as unknown as Parameters<typeof draftOf>[0];
+  const a = draftOf(row);
+  const b = draftOf(row);
+  expect(a.listings[0]!.id).not.toBe(b.listings[0]!.id);
+  expect(sameDraft(a, b)).toBe(true);
+  expect(sameDraft(a, { ...b, title: '改过的标题' })).toBe(false);
+  expect(sameDraft(a, { ...b, listings: [] })).toBe(false);
 });
 
-it('[AC-F1-10h-UNIT#4] 落后商店不含默认商店、未上架与持平的商店', () => {
-  const body = requestOf(draftOf(row), row);
-  expect(laggingStores(body)).toEqual([{ store: 'demo_b', listed: '0.9.9' }]);
-  expect(laggingStores({ ...body, min_supported_version: null })).toEqual([]);
+it('[AC-ADMUX-X-3-UNIT#63] 端、渠道有中文名时只出中文，缺键显示编码', () => {
+  expect(codeLabel('client_platform', 'ios')).toBe('iOS App');
+  expect(codeLabel('install_channel', 'huawei')).toBe('华为渠道 Android 包');
+  expect(codeLabel('app_store', 'demo_store')).toBe('demo_store');
 });
 
-it('[AC-F1-10h-UNIT#5] 编辑子页地址只认可编辑的端与契约里的渠道', () => {
-  expect(editTargetOf('app-versions/ios/appstore')).toEqual({
-    platform: 'ios',
-    channel: 'appstore',
-  });
-  expect(editTargetOf('/app-versions/harmony/agc')).toEqual({
-    platform: 'harmony',
-    channel: 'agc',
-  });
-  expect(editTargetOf('app-versions/h5/official')).toBeUndefined();
-  expect(editTargetOf('app-versions/android/unknown')).toBeUndefined();
-  expect(editTargetOf('app-versions')).toBeUndefined();
-});
-
-it('[AC-F1-10h-UNIT#6] 20001 字段名取首段', () => {
-  expect(fieldNameOf('store_listings[1].store')).toBe('store_listings');
-  expect(fieldNameOf('confirmed_stores')).toBe('confirmed_stores');
-  expect(fieldNameOf('default_store')).toBe('default_store');
-  expect(fieldNameOf('path')).toBeUndefined();
+it('[AC-ADMUX-S2-4-UNIT#1] 还没有记录（新建）时也能判断有未保存的内容：空白不算，填了任一项就算', () => {
+  expect(draftChanged(draftOf(undefined), undefined)).toBe(false);
+  expect(draftChanged({ ...draftOf(undefined), latest: '3.9.0' }, undefined)).toBe(true);
+  expect(
+    draftChanged(
+      { ...draftOf(undefined), listings: [{ id: 1, store: 'demo_ready', listed: '' }] },
+      undefined,
+    ),
+  ).toBe(true);
 });

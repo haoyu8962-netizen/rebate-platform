@@ -29,7 +29,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useBackToList } from '../../layout/list-memory.tsx';
 import {
   CONSOLE_CLOCK,
   UnknownMarkerBanner,
@@ -43,10 +43,12 @@ import {
   channelLabel,
   codeOf,
   conditionLabel,
+  displayStatusLabel,
   itemUrl,
   money,
   nameOr,
   percentOf,
+  rejectReasonLabel,
   reviewModeLabel,
   riskLabel,
   statusColor,
@@ -102,7 +104,8 @@ function DetailContent({
   readonly clock: ManualPaidClock;
 }): ReactElement {
   const getProvider = useDataProvider();
-  const navigate = useNavigate();
+  // 【返回列表】: back to the very list entry that opened it (X-1), else to /withdrawals.
+  const back = useBackToList('/withdrawals');
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   // F1-08at: 【手动成功】 / 【执行打款】 here keep the marker of 提现审核; its prompt shows here too.
@@ -170,7 +173,7 @@ function DetailContent({
     <Flex vertical gap={16}>
       <UnknownMarkerBanner scope={{ page: MARKER_PAGE, account }} />
       <Flex align="center" gap={12}>
-        <Button onClick={() => void navigate('/withdrawals')}>{t.back}</Button>
+        <Button onClick={back}>{t.back}</Button>
         <Typography.Title level={4} style={{ margin: 0 }}>
           {state.status === 'ready' ? state.data.out_biz_no : t.crumb}
         </Typography.Title>
@@ -199,6 +202,27 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const id = (value: string | null): ReactNode =>
     value === null ? dash : <span style={code}>{value}</span>;
+  // X-3 / BR-TEXT-18: the detail shows the Chinese name with its code beside it in small grey; a
+  // code without a name shows the code only (BR-TEXT-25).
+  const named = (name: string, value: string): ReactNode =>
+    name === value ? (
+      <span style={code}>{value}</span>
+    ) : (
+      <span>
+        {name}
+        <span
+          style={{
+            ...secondary,
+            ...code,
+            whiteSpace: 'nowrap',
+            wordBreak: 'normal',
+            marginInlineStart: token.marginXS,
+          }}
+        >
+          {value}
+        </span>
+      </span>
+    );
   const marks = marksOf(item);
   const decision = item.auto_decision;
 
@@ -213,7 +237,11 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
         </Tag>
       ),
     },
-    { key: 'display', label: t.displayStatus, children: id(item.display_status) },
+    {
+      key: 'display',
+      label: t.displayStatus,
+      children: named(displayStatusLabel(item.display_status), item.display_status),
+    },
     {
       key: 'marks',
       label: t.marks,
@@ -243,7 +271,13 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
     { key: 'reviewed', label: t.reviewedAt, children: beijingTime(item.reviewed_at) },
     ...(item.reject_reason_code === null
       ? []
-      : [{ key: 'reject', label: t.rejectReason, children: id(item.reject_reason_code) }]),
+      : [
+          {
+            key: 'reject',
+            label: t.rejectReason,
+            children: named(rejectReasonLabel(item.reject_reason_code), item.reject_reason_code),
+          },
+        ]),
     ...(item.reject_note === null
       ? []
       : [{ key: 'note', label: t.rejectNote, children: item.reject_note }]),
@@ -291,7 +325,7 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
           {
             key: 'channelState',
             label: t.channelState,
-            children: withdrawalsTexts.withCode(
+            children: named(
               nameOr(withdrawalsTexts.channelStates, item.channel_state),
               item.channel_state,
             ),
@@ -313,8 +347,7 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
     {
       key: 'result',
       title: t.itemResult,
-      render: (_, row) =>
-        withdrawalsTexts.withCode(nameOr(withdrawalsTexts.itemResults, row.result), row.result),
+      render: (_, row) => named(nameOr(withdrawalsTexts.itemResults, row.result), row.result),
     },
     { key: 'reason', title: t.itemReason, render: (_, row) => id(row.reason) },
     { key: 'moved', title: t.itemMovedTo, render: (_, row) => id(row.moved_to_batch_id) },
@@ -421,7 +454,10 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
                     {
                       key: 'blocked',
                       label: t.executeBlocked,
-                      children: id(decision.execute_blocked),
+                      children: named(
+                        nameOr(withdrawalsTexts.executeBlockedNames, decision.execute_blocked),
+                        decision.execute_blocked,
+                      ),
                     },
                   ]),
               {

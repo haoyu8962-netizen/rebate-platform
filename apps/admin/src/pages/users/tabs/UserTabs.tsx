@@ -6,6 +6,7 @@
 import { Button, Tabs, Tag, Typography, theme, type TableColumnsType } from 'antd';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { FROM_LIST } from '../../../layout/list-memory.tsx';
 import type { AccessControl } from '../../../providers/access-control/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import type { ClaimRow } from '../../claims/model.ts';
@@ -140,7 +141,11 @@ function OrderTab({ userId, canOpenRow }: ListTabProps): ReactElement {
             render: (_: unknown, row: OrderRow) => (
               <OpenButton
                 no={row.sub_order_id}
-                onClick={() => void navigate(`/orders/${encodeURIComponent(row.order_id)}`)}
+                onClick={() =>
+                  void navigate(`/orders/${encodeURIComponent(row.order_id)}`, {
+                    state: { ...FROM_LIST },
+                  })
+                }
               />
             ),
           },
@@ -204,7 +209,11 @@ function ClaimTab({ userId, canOpenRow }: ListTabProps): ReactElement {
             render: (_: unknown, row: ClaimRow) => (
               <OpenButton
                 no={row.claim_id}
-                onClick={() => void navigate(`/claims/${encodeURIComponent(row.claim_id)}`)}
+                onClick={() =>
+                  void navigate(`/claims/${encodeURIComponent(row.claim_id)}`, {
+                    state: { ...FROM_LIST },
+                  })
+                }
               />
             ),
           },
@@ -266,7 +275,7 @@ function WithdrawalTab({ userId }: { userId: string }): ReactElement {
       render: (_, row) => (
         <OpenButton
           no={row.out_biz_no}
-          onClick={() => void navigate(detailRoute(row.withdrawal_id))}
+          onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
         />
       ),
     },

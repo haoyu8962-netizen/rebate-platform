@@ -24,6 +24,7 @@ import {
   codeLabel,
   codeOf,
   draftOf,
+  draftChanged,
   fieldNameOf,
   fieldsOf,
   isNetwork,
@@ -151,6 +152,30 @@ export function AppVersionEditor({
   }, [read]);
 
   const original = load.status === 'ready' ? load.row : undefined;
+  // 后台体验 F-3：有未保存的修改时，【返回列表】先确认一次，关页或刷新由浏览器确认；还没有记录
+  // （新建）时和空白草稿比（S2-4）。
+  const dirty = load.status === 'ready' && draftChanged(draft, original);
+  const [leaveModal, leaveHolder] = Modal.useModal();
+  useEffect(() => {
+    if (!dirty) return;
+    const hold = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', hold);
+    return () => window.removeEventListener('beforeunload', hold);
+  }, [dirty]);
+  const back = (): void => {
+    if (onBack === undefined) return;
+    if (!dirty) {
+      onBack();
+      return;
+    }
+    void leaveModal.confirm({
+      title: t.leave.title,
+      content: t.leave.content,
+      okText: t.leave.ok,
+      cancelText: t.leave.cancel,
+      onOk: onBack,
+    });
+  };
   const stepUpTier = (cause?: unknown): 'totp' | 'sms' => {
     // AdminStepUpTier also lists sudo / strict (CT-24zzv); the access snapshot only yields totp / sms.
     const tier: Schema<'AdminStepUpTier'> =
@@ -329,7 +354,8 @@ export function AppVersionEditor({
       <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
         {t.editor.title(target)}
       </Typography.Title>
-      {onBack === undefined ? null : <Button onClick={onBack}>{t.editor.back}</Button>}
+      {onBack === undefined ? null : <Button onClick={back}>{t.editor.back}</Button>}
+      {leaveHolder}
     </Flex>
   );
 
@@ -391,10 +417,20 @@ export function AppVersionEditor({
         <Card title={t.editor.versionSection} size="small">
           <Flex gap={16} wrap>
             <Form.Item label={t.editor.platform} htmlFor={ids.platform} {...status('platform')}>
-              <Input id={ids.platform} value={codeLabel('client_platform', platform)} readOnly />
+              <Input
+                id={ids.platform}
+                value={codeLabel('client_platform', platform)}
+                title={platform}
+                readOnly
+              />
             </Form.Item>
             <Form.Item label={t.editor.channel} htmlFor={ids.channel} {...status('channel')}>
-              <Input id={ids.channel} value={codeLabel('install_channel', channel)} readOnly />
+              <Input
+                id={ids.channel}
+                value={codeLabel('install_channel', channel)}
+                title={channel}
+                readOnly
+              />
             </Form.Item>
           </Flex>
           <Flex gap={16} wrap>

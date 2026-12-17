@@ -7,7 +7,7 @@
 // resent; an unknown result (network, unreadable answer, 5xxxx) is reported and re-read, never
 // resent; 20001 lists `data.fields` path by path. All requests go through the data provider.
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Card, Flex, Result, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Modal, Result, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
@@ -54,7 +54,7 @@ type Dialog =
   | { readonly kind: 'rollback'; readonly version: number };
 
 type WriteOp =
-  | { readonly kind: 'save'; readonly sections: Section[] }
+  | { readonly kind: 'save'; readonly sections: Section[]; readonly text: string }
   | { readonly kind: 'publish'; readonly version: number; readonly percent: number }
   | { readonly kind: 'adjust'; readonly version: number; readonly percent: number }
   | { readonly kind: 'rollback'; readonly version: number; readonly stop: boolean }
@@ -97,6 +97,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const [page, setPage] = useState<PageConfig | null>(null);
   const [latest, setLatest] = useState<VersionSummary | null>(null);
   const [text, setText] = useState('[]');
+  // 后台体验 F-3：最近读入或保存成功的编辑器内容；与 text 不同即有未保存的修改。
+  const [baseline, setBaseline] = useState('[]');
+  const dirty = text !== baseline;
+  const [leaveModal, leaveHolder] = Modal.useModal();
   const [blocks, setBlocks] = useState<readonly BlockSummary[]>([]);
   const [blocksStale, setBlocksStale] = useState(false);
   const [basedOn, setBasedOn] = useState<number | null>(null);
@@ -178,7 +182,9 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           keys.includes(key) ? keys : [...keys, key].sort((a, b) => a.localeCompare(b)),
         );
       if (resetEditor) {
-        applyText(sectionsText(state.latest?.sections ?? []));
+        const loadedText = sectionsText(state.latest?.sections ?? []);
+        applyText(loadedText);
+        setBaseline(loadedText);
         setBasedOn(state.latest?.version ?? null);
       }
     },
@@ -228,6 +234,14 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
       detailSequence.current += 1;
     };
   }, [allowed, loadAll]);
+
+  // 有未保存的修改时，关页或刷新先由浏览器确认一次。
+  useEffect(() => {
+    if (!dirty) return;
+    const hold = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', hold);
+    return () => window.removeEventListener('beforeunload', hold);
+  }, [dirty]);
 
   const loadVersions = useCallback(
     async (key: string, number: number): Promise<void> => {
@@ -295,6 +309,21 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
 
   const selectPage = (key: string) => {
     if (writingRef.current || key === pageKey) return;
+    if (!dirty) {
+      switchPage(key);
+      return;
+    }
+    void leaveModal.confirm({
+      title: t.leave.title,
+      content: t.leave.content,
+      okText: t.leave.ok,
+      cancelText: t.leave.cancel,
+      onOk: () => switchPage(key),
+    });
+  };
+
+  const switchPage = (key: string) => {
+    if (writingRef.current) return;
     const sequence = ++loadSequence.current;
     setPageKey(key);
     setSwitching(true);
@@ -348,6 +377,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           payload: { sections: op.sections, expected_revision: revision },
         });
         result = response.data;
+        setBaseline(op.text);
         setBasedOn(response.data.version);
         setLatest(summaryOf(response.data));
       } else if (op.kind === 'preview') {
@@ -425,7 +455,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
       setNotice({ type: 'error', text: parsed.message });
       return;
     }
-    void perform({ kind: 'save', sections: parsed.sections });
+    void perform({ kind: 'save', sections: parsed.sections, text });
   };
 
   const openDialog = (next: Dialog) => {
@@ -590,6 +620,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
 
   return (
     <>
+      {leaveHolder}
       {view === 'editor' ? (
         <EditorView
           pageKeys={pageKeys}

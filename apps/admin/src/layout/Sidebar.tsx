@@ -1,6 +1,7 @@
 import { Layout, Menu, Typography, type MenuProps } from 'antd';
-import { useLayoutEffect } from 'react';
-import { Link } from 'react-router';
+import { useLayoutEffect, type MouseEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { listResetState } from './list-memory.tsx';
 import type { AdminMenuGroup } from '../resources/index.ts';
 import { shellTexts } from '../texts/shell.ts';
 import { SIDEBAR_ID, resetSidebar, sidebarOpen, useSidebarState } from './sidebar-state.ts';
@@ -22,6 +23,21 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
   const tier = usePublishedAdminTier();
   const current = useSidebarState();
   const open = sidebarOpen(current, tier);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // The current menu again: back to the page's start (bare address, default conditions, top), as a
+  // new history entry when there is something to go back to, so the screen, the address and the
+  // back button agree (后台体验 S2-1). A plain link would replace the entry and leave a page that
+  // writes its conditions in place showing them under the bare address.
+  const restart = (event: MouseEvent<HTMLAnchorElement>, path: string): void => {
+    if (location.pathname !== path) return;
+    if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey)
+      return;
+    event.preventDefault();
+    const bare = location.search === '' && window.location.search === '';
+    void navigate(path, { replace: bare, state: listResetState() });
+  };
 
   // A newly mounted shell starts with the sidebar open.
   useLayoutEffect(() => {
@@ -36,7 +52,11 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
     children: group.items.map((item) => ({
       key: item.id,
       label: (
-        <Link to={`/${item.id}`} aria-current={item.id === activeId ? 'page' : undefined}>
+        <Link
+          to={`/${item.id}`}
+          aria-current={item.id === activeId ? 'page' : undefined}
+          onClick={(event) => restart(event, `/${item.id}`)}
+        >
           {item.label}
         </Link>
       ),

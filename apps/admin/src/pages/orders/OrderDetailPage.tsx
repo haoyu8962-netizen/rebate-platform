@@ -41,6 +41,7 @@ import {
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { FROM_LIST } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
@@ -168,8 +169,21 @@ function OrderDetailContent({
     if (order !== undefined) reportUnknownCodes(unknownCodesOf(order));
   }, [order]);
 
+  // 后台体验 X-1 / B-1: opened from a list (FROM_LIST, e.g. a user's 订单 tab or the order list) it
+  // goes back to that very history entry, with its conditions, page and scroll. Under a memory
+  // router the order list's later conditions are only in ordersQuery, so that list goes by it.
   const back = () => {
     const query = backQueryOf(location.state);
+    const browser = window.location.pathname === location.pathname;
+    const fromList =
+      typeof location.state === 'object' &&
+      location.state !== null &&
+      'fromList' in location.state &&
+      location.state.fromList === FROM_LIST.fromList;
+    if (fromList && (browser || query === undefined)) {
+      void navigate(-1);
+      return;
+    }
     const state: OrdersBackState | undefined =
       query === undefined ? undefined : { ordersQuery: query };
     void navigate(`/orders${query === undefined ? '' : searchOf(query)}`, { state });
@@ -436,7 +450,7 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     statusItems.push({
       key: 'holdReason',
       label: t.status.holdReason,
-      children: <StatusTag kind="hold_reason" code={order.hold_reason} />,
+      children: <StatusTag kind="order_hold_reason" code={order.hold_reason} />,
     });
 
   const b = t.basic;
