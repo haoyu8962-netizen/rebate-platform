@@ -13,7 +13,7 @@ type: impl
 # 补丁 6（2026-11-26）：for…of 循环里的 7 块（18 条）整块登记——CT-06zzzzzzzj 已落地（D10-3107 取甲、D10-3208 后补安排）；补丁 4 的 4 条 note 里后续单口径更正为「不挡上线，D10-3162」。
 refs: [BR-ID-34]
 refs_hash:
-  BR-ID-34: 6ed9502449a2
+  BR-ID-34: 1f63e8d3898f
 deps: [CT-24zzv]
 paths:
   - 'specs/{step-up,permissions}.yaml'

@@ -6,7 +6,7 @@ type: impl
 refs: [BR-ATTR-10, BR-TEXT-20, BR-PRICE-06, BR-INV-19]
 refs_hash:
   BR-ATTR-10: a49eb8013b1b
-  BR-TEXT-20: 0886adee3e80
+  BR-TEXT-20: a32430561a3c
   BR-PRICE-06: f02f4bf4348e
   BR-INV-19: ae0ccc6cc588
 deps: [CT-15t, B1-15v]

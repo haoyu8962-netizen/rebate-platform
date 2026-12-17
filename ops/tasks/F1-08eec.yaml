@@ -22,7 +22,7 @@ refs_hash:
   BR-FUND-24: 7cca08c02491
   BR-FUND-19: 1d2880a5a146
   BR-WDR-23: 7e643fce9aca
-  BR-ID-34: 6ed9502449a2
+  BR-ID-34: 1f63e8d3898f
 deps: [F1-08ee]
 paths:
   - 'test/spec/frontend/admin-recon-adjust-restore/eec/**'

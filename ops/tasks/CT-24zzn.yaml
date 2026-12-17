@@ -13,7 +13,7 @@ refs: [BR-FUND-19, BR-FUND-16, BR-ID-34]
 refs_hash:
   BR-FUND-19: 1d2880a5a146
   BR-FUND-16: 493ff1223801
-  BR-ID-34: 6ed9502449a2
+  BR-ID-34: 1f63e8d3898f
 contract_sections: ['11.1']
 deps: []
 paths:

@@ -11,7 +11,7 @@ type: contract
 # 台账补丁 3（2026-11-29 fe）：paths 补邀请页实现方单测 save-result.test.tsx（实现 1 起就有，#1050 的 guard-git path-guard 报「added outside the task paths」；其余改动文件都在原 paths 内）。
 refs: [BR-TEXT-14, BR-ID-13]
 refs_hash:
-  BR-TEXT-14: ba6b92fa997e
+  BR-TEXT-14: 03efe07a1523
   BR-ID-13: 543d698b66e7
 contract_sections: ['9']
 deps: [CT-26zs]

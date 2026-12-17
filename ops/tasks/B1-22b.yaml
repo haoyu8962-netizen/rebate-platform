@@ -8,7 +8,7 @@ type: impl
 refs: [BR-ID-24, BR-TEXT-20]
 refs_hash:
   BR-ID-24: 3c3ffd8471cd
-  BR-TEXT-20: 0886adee3e80
+  BR-TEXT-20: a32430561a3c
 deps: [B1-22a]
 paths:
   - 'apps/api/src/modules/union/**'
