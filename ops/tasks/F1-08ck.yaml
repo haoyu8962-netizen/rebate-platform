@@ -1,0 +1,30 @@
+id: F1-08ck
+repo: rebate-platform
+title: 'F1-08ck：后台「分佣规则」编辑器——新建与编辑草稿、比例按百分比输入、保存、发布前校验与定位、未保存改动提醒、与基准版本的差异高亮'
+type: impl
+# 2026-12-17 入账（A4 后台页面第二张；负责人 2026-12-17 同意开工，编排 D10-4187 把 F1-08cj 拆成三张）。规格用例 010–023、035、040、043；规格不入公开仓库。
+# 只做：新建预填最新已发布版本；平台预留与比例矩阵的百分比输入（旁显等值 bp，换算只用整数）；间推开关；备注；指定生效时间；保存（契约没有修改操作，再次保存生成新草稿，旧草稿不自动删）；保存被拒与保存结果未知；校验结果、逐项定位；基准版本已不是最新的提示；在编辑器里删除草稿。
+# 【生成试算报告】【发布】只放按钮与不可用说明，行为在 F1-08cl。比例上限不写死，超限只按服务端说明显示。写操作只限 config.business，不弹二次验证。
+# 规则文字以规划 couli #152（单项与合计上限 100%）合并后的 SPEC_REF 为准，refs_hash 届时重算；写测任务书等升级后再出。
+# 规则决定每单分账，按资金页面评审（money）。送审前真实启动后台走一遍，控制台 0 报错，截 1440 与 1280 宽（1280 单栏点名看）。画板与截图不入公开仓库。
+refs: [BR-CALC-22, BR-CALC-11, BR-CALC-07, BR-CALC-06, BR-CALC-05, BR-CALC-02]
+refs_hash:
+  BR-CALC-22: 2655002e85fb
+  BR-CALC-11: 32a4bb92195a
+  BR-CALC-07: dabd48fba586
+  BR-CALC-06: 8cc9b9a9afc7
+  BR-CALC-05: a79620a3b077
+  BR-CALC-02: 0ffe8a4d0b65
+deps: [F1-08cj]
+paths:
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+  - 'apps/admin/src/App.tsx'
+test_paths:
+  - 'test/spec/frontend/admin-commission-rules-editor/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-commission-rules-editor/**'
+status: todo
