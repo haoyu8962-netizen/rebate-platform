@@ -29,4 +29,5 @@ tester: claude-independent # 独立子代理写，不是实现那个上下文
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-withdrawal-*/**'
-status: todo
+status: done
+pr: 1207
