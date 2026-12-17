@@ -1,8 +1,8 @@
-// Texts of the H5 agreement page (F1-03c: user agreement, privacy policy, third-party SDK list).
+// Texts for the H5 reader of public agreements and notices.
 // 08 BR-TEXT-14 has no keys for them yet; the orchestrator registers that gap. Agreement titles and
 // bodies come from the server.
 export const agreementsTexts = {
-  /** Version chip under the title; `version` is Article.version. */
+  /** Version chip under the title; `version` is the agreement revision, independent of the article. */
   version: (version: number): string => `版本 ${version}`,
   /** Update-date chip; `date` is the Beijing calendar date of the published version. */
   updatedAt: (date: string): string => `更新日期 ${date}`,
@@ -10,6 +10,7 @@ export const agreementsTexts = {
   unpublishedTitle: '协议暂未发布',
   unpublishedDescription: '协议发布后会显示在这里',
   loadFailedTitle: '加载失败',
+  invalidVersion: '协议版本无效，请从原入口重新打开',
   loadFailedDescription: '网络不太稳定，请稍后重试',
   retry: '重试',
 } as const;

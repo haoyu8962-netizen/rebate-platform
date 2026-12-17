@@ -1,0 +1,37 @@
+id: F1-08cj
+repo: rebate-platform
+title: 后台「分佣规则」页：版本列表与生效版本、起草与编辑、校验、试算、发布、撤销、删除草稿；比例按百分比输入；生效时间可填写或选「发布后立即生效」
+type: impl
+# 2026-12-17 入账（A4 后半截；负责人 2026-12-17 在规划会话回「上限改 100%，同意开工」，含后台页面）。编排 D10-4185：契约 CT-24zzw 已合并，页面与后端 B2-03l 并行做，不等后端落地（改 D10-4147 的先后顺序）；落地仍排在 B2-03l 之后。
+# 画板 A4 共 19 张（2026-12-03 过 Codex 审查），清单与校验值在 couli-runs/design-hifi/review-a4-a19-20261203/定稿清单-A4-A19.md；画板与截图不入公开仓库。画板上「待确认」的几项按稿上默认值做，唯一改动是加「发布后立即生效」（规划变更记录 20261217，BR-CALC-22）。
+# 权限：列表与详情 config.business 或 fund.view 任一；写操作只限 config.business；八个操作都不弹二次验证。
+# 「发布后立即生效」要等契约把草稿的生效时间改为可空，另开契约单；先做其余部分，契约合并后补这一项，补上之前本单不落地。比例上限只从服务端校验结果取，页面不写死数值。
+# 界面：整页编辑，不用抽屉；发布结果未知时不重发，先核对版本状态；错误文案照 BR-TEXT-14。提交前真实启动后台走一遍，浏览器控制台 0 报错，截 1440 与 1280 宽。
+# 规则决定每单分账，按资金页面评审（money）。规划版本指针升级后 refs_hash 重算。
+# 台账补丁 1（2026-12-17，编排 D10-4187）：拆三张，本单收窄；title 照旧写全页（已存在台账的 title 不改，D10-3492），范围以本段为准。规格与用例编号见运行目录（不入库）。
+#   本单只做：菜单与权限、版本列表、生效版本卡、待生效条、只读详情、撤销、删除草稿、planned 占位（规格用例 001–009、036–039、041、042）。
+#   编辑器、保存、校验、未保存改动、差异高亮在 F1-08ck；试算、发布、金额例子、结果未知、「发布后立即生效」在 F1-08cl。
+#   paths 去掉 contracts/texts.admin.default.json：三个存储状态的中文名已在库里，派生状态名放页面文案。
+#   落地先后改为：八个操作还标 planned 时页面是占位，本单可先落地；F1-08cl 落地前不晋升（取代上文「落地仍排在 B2-03l 之后」与「补上之前本单不落地」）。任务 PR 等 #1207 合并后变基再开。
+refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07, BR-CALC-02]
+refs_hash:
+  BR-CALC-22: 2655002e85fb
+  BR-CALC-11: 32a4bb92195a
+  BR-CALC-06: 8cc9b9a9afc7
+  BR-CALC-07: dabd48fba586
+  BR-CALC-02: 0ffe8a4d0b65
+deps: [CT-24zzw]
+paths:
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+  - 'apps/admin/src/texts/index.ts'
+  - 'apps/admin/src/resources/index.ts'
+  - 'apps/admin/src/App.tsx'
+test_paths:
+  - 'test/spec/frontend/admin-commission-rules/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-commission-rules/**'
+status: todo
