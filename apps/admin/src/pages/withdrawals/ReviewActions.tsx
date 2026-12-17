@@ -67,7 +67,7 @@ export function ReviewActions({
   onChanged,
 }: ReviewActionsProps): ReactElement | null {
   const [notify, contextHolder] = message.useMessage();
-  const unknownRef = useRef<Pending | undefined>(undefined);
+  const unknownRef = useRef<UnknownWrites>(new Map());
   const [target, setTarget] = useState<Action>();
   const approveRef = useRef<HTMLButtonElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
@@ -137,20 +137,25 @@ export function ReviewActions({
 type Phase = 'idle' | 'verify' | 'sending';
 
 interface Pending {
-  readonly url: string;
   readonly key: string;
   readonly payload: ApprovePayload | RejectPayload;
 }
 
+/** The writes whose outcome is unknown, by endpoint and request body. */
+type UnknownWrites = Map<string, Pending>;
+
+const writeId = (url: string, payload: Pending['payload']): string =>
+  `${url} ${JSON.stringify(payload)}`;
+
 /**
  * 写请求与动态码（BR-ID-34 sudo 档，同一登录会话 180 分钟内不重问）：一次操作一个幂等键，先不带凭证
  * 提交；服务端回 10003 才验证，再以新凭证、原键、原请求体发。要不要验证只由服务端判。结果未知（网络、
- * 40901、5xx）时把这一键留在确认框之外（关掉再打开也在）：原样重提沿用它，取回首次结果；内容改了就是
- * 新操作、换新键。
+ * 40901、5xx）时把这一键按接口与请求体分别留在确认框之外（关掉再打开也在）：原样重提沿用它，取回首次
+ * 结果；内容改了就是新操作、换新键。只有这一次写自己的确定结果才清掉它，别的写（通过 / 驳回）不动它。
  */
 function useReviewWrite(options: {
   readonly url: string;
-  readonly unknownRef: RefObject<Pending | undefined>;
+  readonly unknownRef: RefObject<UnknownWrites>;
   readonly onDone: (data: unknown) => void;
   readonly onFailed: (cause: unknown) => void;
 }) {
@@ -182,13 +187,10 @@ function useReviewWrite(options: {
 
   const start = (payload: ApprovePayload | RejectPayload) => {
     if (phaseRef.current !== 'idle') return;
-    const unknown = unknownRef.current;
-    const pending: Pending =
-      unknown !== undefined &&
-      unknown.url === url &&
-      JSON.stringify(unknown.payload) === JSON.stringify(payload)
-        ? unknown
-        : { url, key: newRequestKey(), payload };
+    const pending: Pending = unknownRef.current.get(writeId(url, payload)) ?? {
+      key: newRequestKey(),
+      payload,
+    };
     pendingRef.current = pending;
     setAgain(false);
     setPhase('sending');
@@ -220,6 +222,7 @@ function useReviewWrite(options: {
   };
 
   const send = async (pending: Pending, stepUpToken?: string): Promise<void> => {
+    const id = writeId(url, pending.payload);
     try {
       const response = await customOf()({
         url,
@@ -230,14 +233,15 @@ function useReviewWrite(options: {
           ...(stepUpToken === undefined ? {} : { stepUpToken }),
         },
       });
-      unknownRef.current = undefined;
+      unknownRef.current.delete(id);
       if (!alive.current) return;
       pendingRef.current = undefined;
       setPhase('idle');
       onDone(response.data);
     } catch (cause) {
       const stepUpRefused = cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED;
-      if (!stepUpRefused) unknownRef.current = isSettledRejection(cause) ? undefined : pending;
+      if (!isSettledRejection(cause)) unknownRef.current.set(id, pending);
+      else if (!stepUpRefused) unknownRef.current.delete(id);
       if (!alive.current) return;
       if (stepUpRefused) {
         // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
@@ -295,7 +299,7 @@ interface ReviewDialogProps {
   readonly item: WithdrawalDetail;
   readonly action: Action;
   readonly notify: Notify;
-  readonly unknownRef: RefObject<Pending | undefined>;
+  readonly unknownRef: RefObject<UnknownWrites>;
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }

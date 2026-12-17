@@ -282,3 +282,66 @@ it('[AC-F1-08ci-UNIT#1] 单张通过：结果未知后原样重提（关掉确�
   expect(keys[2]).not.toBe(keys[0]);
   for (const request of sent) expect(request.payload).toEqual({ withdrawal_ids: ['1'] });
 });
+
+it('[AC-F1-08ci-UNIT#2] 通过的结果未知时，驳回被明确拒绝不清掉通过的原幂等键：再提通过仍沿用原键与请求体', async () => {
+  const access: AccessControl = {
+    isSuper: false,
+    can: (point) => point === 'withdraw.review',
+    stepUpTier: () => 'totp',
+  };
+  const item = {
+    ...row('1'),
+    payout_method: 'alipay',
+    holds: [],
+  } as unknown as WithdrawalDetail;
+  custom
+    .mockRejectedValueOnce(
+      new AdminApiError({ kind: 'network', code: 0, msg: '', data: null, httpStatus: 0 }),
+    )
+    .mockRejectedValueOnce(
+      new AdminApiError({
+        kind: 'api',
+        code: 20001,
+        msg: '',
+        data: { fields: ['withdrawal_id'], reason: 'reject_query_required' },
+        httpStatus: 400,
+      }),
+    )
+    .mockResolvedValueOnce({
+      data: { items: [{ withdrawal_id: '1', result: 'approved', reason: null }] },
+    });
+  const changed = vi.fn();
+  render(<ReviewActions item={item} access={access} onChanged={changed} />);
+  const dialog = () => within(screen.getByRole('dialog'));
+  const act = async (open: string, submit: string, times: number) => {
+    fireEvent.click(screen.getByRole('button', { name: open, hidden: true }));
+    if (open === t.review.reject) fireEvent.click(dialog().getAllByRole('radio')[0]!);
+    fireEvent.click(dialog().getByRole('button', { name: submit }));
+    await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+  };
+  const close = async () => {
+    const cancel = () => dialog().getByRole('button', { name: t.review.cancel });
+    await waitFor(() => expect(cancel()).toHaveProperty('disabled', false));
+    fireEvent.click(cancel());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+  await act(t.review.approve, t.review.approveSubmit, 1);
+  await close();
+  await act(t.review.reject, t.review.rejectSubmit, 2);
+  await close();
+  await act(t.review.approve, t.review.approveSubmit, 3);
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  const [first, rejected, again] = custom.mock.calls.map(
+    ([request]) =>
+      request as {
+        readonly url: string;
+        readonly payload: unknown;
+        readonly meta: { readonly idempotencyKey: string };
+      },
+  );
+  expect(rejected!.url).toContain('/reject');
+  expect(rejected!.meta.idempotencyKey).not.toBe(first!.meta.idempotencyKey);
+  expect(again!.url).toBe(first!.url);
+  expect(again!.meta.idempotencyKey).toBe(first!.meta.idempotencyKey);
+  expect(again!.payload).toEqual(first!.payload);
+});
