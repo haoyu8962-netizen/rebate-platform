@@ -5,6 +5,7 @@ import {
   readKmsConfig,
   type KmsConfig,
 } from '../../../../apps/api/src/modules/platform/config/kms.ts';
+import { createKmsSdkClient } from '../../../../apps/api/src/modules/platform/kms/sdk.ts';
 import { KMS, KMS_ENV, makeDir, removeDir, settled, visible } from '../kms/kit.ts';
 import { CREDENTIAL_JSON, FAKE_KEY_ID, FAKE_KEY_SECRET, fileKmsConfig } from './kit.ts';
 
@@ -107,3 +108,30 @@ it.each([
     }
   },
 );
+
+it('[AC-B1-30d#8] 真的 createKmsSdkClient 遇到坏凭据文件就拒绝、不退回实例角色；好文件建出三个调用', async () => {
+  const dir = makeDir('b1-30d-sdk-credential');
+  try {
+    const missing = join(dir, 'missing.json');
+    const missingOutcome = await settled(() => createKmsSdkClient(fileKmsConfig(missing)));
+    const missingError = missingOutcome.ok ? undefined : missingOutcome.error;
+    expect(missingError).toBeInstanceOf(Error);
+    expect(missingError).toHaveProperty('message', UNREADABLE);
+
+    const invalid = join(dir, 'invalid.json');
+    writeFileSync(invalid, JSON.stringify({ access_key_id: FAKE_KEY_ID }));
+    const invalidOutcome = await settled(() => createKmsSdkClient(fileKmsConfig(invalid)));
+    const invalidError = invalidOutcome.ok ? undefined : invalidOutcome.error;
+    expect(invalidError).toBeInstanceOf(Error);
+    expect(invalidError).toHaveProperty('message', INVALID);
+
+    const valid = join(dir, 'valid.json');
+    writeFileSync(valid, CREDENTIAL_JSON);
+    const client = await createKmsSdkClient(fileKmsConfig(valid));
+    expect(typeof client.getSecretValue).toBe('function');
+    expect(typeof client.encrypt).toBe('function');
+    expect(typeof client.decrypt).toBe('function');
+  } finally {
+    removeDir(dir);
+  }
+});
