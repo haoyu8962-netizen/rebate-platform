@@ -1,0 +1,129 @@
+{
+  "risk_note": "RV2 platform (B1-30d; 08 BR-WDR-13 at SPEC_REF; orchestrator D10-4191, D10-4206). A second credential source for the Aliyun KMS adapter: KMS_ACCESS_KEY_FILE, a dedicated access key file, mutually exclusive with KMS_RAM_ROLE and meant for the prod payout process only. config/kms.ts reads and checks the variables, the new kms/credential.ts reads the file (at most 4096 bytes, a JSON object with two non-blank strings) and refuses anything else with a fixed text, kms/sdk.ts signs with what it returns; there is no fallback to the instance role or to the SDK environment variables. The role form, entry.ts, the payout module, PAYOUT_MODE, amounts, states and transfer steps are unchanged; no frozen test was touched. Not verified: real KMS was never called (stubs and the real SDK classes without a request), RAM grants are checked by the owner's opening checklist. Mounting the file only into payout and opening the KMS address in the prod firewall belong to B1-26b, so this merge alone does not satisfy BR-WDR-13.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh, r1 (full) on implementation 1: pass, no findings, every checklist item n/a (couli-runs/B1-30d/review-code-r1.json)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), three writes: the 1st was red on a thrown ConfigError in two cases instead of an assertion and was never committed, the 2nd fixed that, the 3rd added the real createKmsSdkClient case. Review by a fresh independent Claude via tools/agent/claude-run.sh (approvals 36): r1 fail (S1 1: no rule test ran the real kms/sdk.ts) -> r2 (incremental) pass with one S2, a client that reads the file and still signs with the role, pinned by the unit test sdk-credential.test.ts [AC-B1-30d-U#8] (couli-runs/B1-30d/review-spec-test-r1..r2.json)."
+  },
+  "task": "B1-30d",
+  "spec_commit": "09de148f93569c4db6bec7ac6bc18f74eeeae83b",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#1] staging 用公共三项和绝对文件路径配齐 KMS",
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#1] prod 用公共三项和绝对文件路径配齐 KMS",
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#2] 同时设置文件和实例角色时拒绝配置并隐藏变量值",
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#3] 文件加公共三项的七种真子集都报同一句缺项问题并隐藏路径",
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#4] 文件形态的路径必须是绝对路径，接入点校验先于路径校验",
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#5] local 只设置文件也沿用 KMS 的拒绝文案",
+    "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#5] test 只设置文件也沿用 KMS 的拒绝文案",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#6] 空文件变量保持实例角色形态，凭据逐字段等于现有角色凭据",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#7] 普通 JSON 的文件原样提供访问密钥两项",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#7] 末尾一个换行 的文件原样提供访问密钥两项",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#7] 刚好 4096 字节 的文件原样提供访问密钥两项",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 文件不存在 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 路径是目录 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 空文件 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 只有空白 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 超长的合法 JSON 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 非 JSON 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] JSON 数组 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] JSON 字符串 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] JSON null 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 缺少访问密钥 ID 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 缺少访问密钥 secret 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] ID 是数字 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] secret 是布尔值 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] ID 是空串 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] secret 是空串 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] ID 只有空白 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] secret 只有空白 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+    "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 真的 createKmsSdkClient 遇到坏凭据文件就拒绝、不退回实例角色；好文件建出三个调用",
+    "test/spec/platform/kms-access-key/payout.test.ts > [AC-B1-30d#9] prod dry_run 用同一个文件形态客户端打开两套字段密钥环，且不读 KMS 条目",
+    "test/spec/platform/kms-access-key/payout.test.ts > [AC-B1-30d#10] prod live 用文件形态读打款四项并得到完整证书凭据"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "09de148f93569c4db6bec7ac6bc18f74eeeae83b",
+      "tree": "ab5cfe4e40fff6d984a6f3206d3cec22e539364f",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-17T21:15:45Z",
+      "finished_at": "2026-12-17T21:17:15Z",
+      "red_tests": [
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#1] staging 用公共三项和绝对文件路径配齐 KMS",
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#1] prod 用公共三项和绝对文件路径配齐 KMS",
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#2] 同时设置文件和实例角色时拒绝配置并隐藏变量值",
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#3] 文件加公共三项的七种真子集都报同一句缺项问题并隐藏路径",
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#4] 文件形态的路径必须是绝对路径，接入点校验先于路径校验",
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#5] local 只设置文件也沿用 KMS 的拒绝文案",
+        "test/spec/platform/kms-access-key/config.test.ts > [AC-B1-30d#5] test 只设置文件也沿用 KMS 的拒绝文案",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#6] 空文件变量保持实例角色形态，凭据逐字段等于现有角色凭据",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#7] 普通 JSON 的文件原样提供访问密钥两项",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#7] 末尾一个换行 的文件原样提供访问密钥两项",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#7] 刚好 4096 字节 的文件原样提供访问密钥两项",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 文件不存在 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 路径是目录 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 空文件 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 只有空白 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 超长的合法 JSON 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 非 JSON 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] JSON 数组 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] JSON 字符串 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] JSON null 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 缺少访问密钥 ID 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 缺少访问密钥 secret 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] ID 是数字 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] secret 是布尔值 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] ID 是空串 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] secret 是空串 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] ID 只有空白 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] secret 只有空白 时即使 SDK 环境变量齐全也拒绝，错误不暴露凭据文件信息",
+        "test/spec/platform/kms-access-key/credential.test.ts > [AC-B1-30d#8] 真的 createKmsSdkClient 遇到坏凭据文件就拒绝、不退回实例角色；好文件建出三个调用",
+        "test/spec/platform/kms-access-key/payout.test.ts > [AC-B1-30d#9] prod dry_run 用同一个文件形态客户端打开两套字段密钥环，且不读 KMS 条目",
+        "test/spec/platform/kms-access-key/payout.test.ts > [AC-B1-30d#10] prod live 用文件形态读打款四项并得到完整证书凭据"
+      ],
+      "expected": [
+        "test/spec/platform/kms-access-key/config.test.ts",
+        "test/spec/platform/kms-access-key/credential.test.ts",
+        "test/spec/platform/kms-access-key/payout.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "5004ab346a4fe0a6eaede32124b5cf145d4329ed23b6c32c0d1c1821812cbe9e"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "69d2f9d327ee0046049565ec3907eaa1abde2e12",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
