@@ -1,0 +1,35 @@
+id: B1-30d
+repo: rebate-platform
+title: '阿里云 KMS 适配器增加第二种凭据来源：专用访问密钥文件（KMS_ACCESS_KEY_FILE，与实例角色二选一），只给 prod payout 用，payout 启动解字段密钥与读打款通道密钥都走它'
+type: impl
+# 2026-12-17 ops 入账（编排 D10-4191 准入账；负责人 2026-12-17 00:15 定取「专用 RAM 子账号的凭据文件，只挂给 payout，出站加 KMS 内网地址」；规则已回写 BR-WDR-13，规划 docs/changes/20261217-后台验证方式二次验证与打款出站.md）。放行项 A6。
+# 现状：platform/kms/sdk.ts:40-46 凭据只有 ecs_ram_role 一种；platform/config/kms.ts 四个 KMS_* 必须同设。payout 启动要用 KMS 解两个字段密钥环（platform.module.ts:57-97；[AC-B1-30a#83]、[#84]），dry_run 也一样；prod + live 另读打款四项（payout/payout-mode-kms.ts）。同一份专用凭据要同时够这两件事。
+# 做：① config/kms.ts 加变量 KMS_ACCESS_KEY_FILE（'' 当没设），与 KMS_RAM_ROLE 恰好设一个；KmsConfig 加可选 accessKeyFile，文件形态时 ramRole 为空串（ramRole 仍是 string，旧夹具类型不破），角色形态不出现 accessKeyFile 键；kmsVariablesSet 两种形态都算配齐。
+#   判定顺序与固定文案（不带值）：local / test 设了它照旧按 KMS_* 拒绝启动；两个都设「KMS_RAM_ROLE, KMS_ACCESS_KEY_FILE: set only one」；设了文件但前三项不齐「KMS_REGION_ID, KMS_ENDPOINT, KMS_KEY_ID, KMS_ACCESS_KEY_FILE: must be set together」；接入点照旧；路径不是绝对路径（posix.isAbsolute）「KMS_ACCESS_KEY_FILE: must be an absolute path」。没设文件时原文案一字不变。
+#   ② 新建 kms/credential.ts，导出 readKmsCredential(config)：角色形态返回 { type: 'ecs_ram_role', roleName, disableIMDSv1: true }；文件形态用现成的 readStartupSecretFile（config/startup-secret-file.ts，上限 4096 字节）读一份 JSON { "access_key_id", "access_key_secret" }，返回 { type: 'access_key', accessKeyId, accessKeySecret }。
+#   读不到抛「KMS_ACCESS_KEY_FILE: cannot be read」；空、超长、不是 JSON 对象、缺项、非字符串、空白抛「KMS_ACCESS_KEY_FILE: not a valid credential file」；都不带路径、内容、cause。空值必须在这里拒，不让 SDK 回落到环境变量。
+#   ③ sdk.ts 只把写死的那段换成 new credentials.Config(await readKmsCredential(config))，其余不动；失败沿用现有路径（kms_read_failed / unwrap_failed，拒绝启动），不退回实例角色。启动后不重读，换钥匙要重启。sdk.ts、config/kms.ts 文件头的说明同步改。
+#   ④ .env.example 的 KMS 一节与 specs/pay-channels-launch-checklist.md §2：补第二种凭据只给 prod payout；secret 名补 payout/alipay/ 四项；payout 的授权只有打款四项与 KMS_KEY_ID 的解密，收款与联盟的一个都不给；应用的实例角色不授 couli/prod/payout/*。
+# 不做：entry.ts 与 payout 模块不改；不加「哪个入口只许哪种凭据」的检查；不碰 infra/prod/**（防火墙放行、凭据文件挂载、README 归 B1-26b）；不改转账步骤、金额、状态与 PAYOUT_MODE；不连真实 KMS。
+# 规则测试（Codex 先写先红，新目录，不联网、不碰真 SDK，复用 test/spec/platform/kms 的 kit 与 sdk-stub、payout/alipay-cert-kms/cert-kit.ts，只引用不改；新模块用动态 import，免得整文件装载失败）：
+#   (1) staging / prod 三项加文件 → 配置含 accessKeyFile、ramRole 为空串、无问题，kmsVariablesSet 为真；(2) 文件与角色都设 → 固定问题、kms 为 null、不回显值；(3) 文件加前三项的每个真子集（含空集）→ 固定问题；(4) 相对路径 → 固定问题；(5) local / test 只设文件 → 现有拒绝文案；(6) readKmsCredential 角色形态逐字段相等；
+#   (7) 文件形态：正常、末尾一个换行 → access_key 两项原样；(8) 不存在、是目录、超长、非 JSON、数组、缺项、非字符串、空白 → 上面两条固定文案，错误里没有路径、内容、cause，环境里有同名 SDK 变量也不借用；(9) payout 入口 prod + 文件形态 dry_run：完整启动，两个密钥环解得开，桩只建一个客户端且收到文件形态的配置，不读联盟与收款条目；
+#   (10) prod + live：用真 loadConfig 产出的文件形态配置调 resolvePayoutDecision → 凭据齐全，只读打款四项，桩收到的仍是同一份文件形态配置（不拿手写 config 代替 loadConfig，否则旧代码上就绿）。
+#   实现方单测：sdk-credential.test.ts 用 vi.mock 换掉两个 SDK 包，钉住 Config 收到的字段（角色形态与现在逐字段相同；文件形态只有 access_key 三项、没有 roleName；文件坏时不建客户端）；sdk.test.ts 加一条真包 + 临时凭据文件能建出三个调用、不发请求。
+# 冻结用例：不改。[AC-B1-30a#1]～[#7]、[#10]～[#16]、[#70]、[#71]、[#80]～[#84]、config-sign-key-kms/**、payout/alipay-cert-kms/** 都只用角色形态，应原样绿；任何一条要改就停下报编排。
+# 评审：RV2，money 档。规则测试由独立 Claude 评审；代码评审只跑 Codex（approvals 27）。真 KMS 没连过，PR 写明只打桩验证；真取值与拒取探针等负责人开通 KMS 后在上线清单留证，合并不等于 BR-WDR-13 已满足。
+refs: [BR-WDR-13]
+refs_hash:
+  BR-WDR-13: ed3fdbe0a34e
+deps: [B1-30a, B2-06j]
+paths:
+  - 'apps/api/src/modules/platform/config/{kms,kms.test}.ts'
+  - 'apps/api/src/modules/platform/kms/{sdk,sdk.test,sdk-credential.test,credential,credential.test}.ts' # credential 两个与 sdk-credential.test 新建
+  - '.env.example'
+  - 'specs/pay-channels-launch-checklist.md'
+test_paths:
+  - 'test/spec/platform/kms-access-key/**' # 新目录
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/platform/kms-access-key/**']
+status: todo

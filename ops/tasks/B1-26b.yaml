@@ -1,0 +1,30 @@
+id: B1-26b
+repo: rebate-platform
+title: 'B1-26b：生产首次部署起得来——payout 出站放行 KMS 内网地址并只给它挂专用凭据文件；四个应用进程只读挂生产的联盟端点文件；deploy.sh 在任何变更之前先查这几样，缺就不发布'
+type: impl
+# 2026-12-17 ops 入账（编排 D10-4191 准入账，放行项 A6；规则依据 BR-WDR-13，负责人 2026-12-17 加 KMS 内网地址）。等 B1-26a 与 B1-30d 合并后起；在那之前不写测、不实现。
+# 现状（读代码得出）：① payout 启动就要经 KMS 解字段密钥，dry_run 也一样，而 payout-firewall.sh 只放通道网关与 PG；② 镜像里 config/union-endpoints/ 三个文件都是 demo，prod 有一家不是 live 就拒绝启动（union/infra/endpoints.ts:90-104），api、stream、worker、admin 都起不来。首次部署因此一定失败，且没有上一版可回滚，容器留在原地。
+# 做（只动 infra/prod/）：
+#   ① payout-firewall.sh：多放一个 KMS 内网域名的 443，域名单独写在 /etc/couli-prod/firewall.env（COULI_KMS_HOST），不进通道放行表 payout-egress.allow；只认阿里云 KMS 的内网接入点写法，解析不出就照旧在动规则之前退出；没配时照旧能跑、只是不放行；实例元数据地址照旧挡。放行表与启动预检里「网关」的含义不变，KMS 不算通道网关。
+#   ② compose.yaml：凭据文件只读挂给 payout，来源在 /etc/couli-prod/payout/ 下，别的服务挂不到。
+#   ③ compose.yaml：api、stream、worker、admin 把 /etc/couli-prod/union-endpoints 只读挂到 /app/config/union-endpoints，盖住镜像里的演示文件；目录缺了就起不来，不自动建空目录。
+#   ④ deploy.sh：在动防火墙、迁移、切换之前先查——KMS 域名已配、payout 的凭据文件在、三个端点文件都在且都是 live 与 https 地址；缺一样就退出 2、什么都不改。只报缺什么，不打印文件内容。
+#   ⑤ README.md：节点文件表、第 6 节与第 7 节照上面改，去掉已定的两项待定；上线清单加「KMS 实连」「凭据只够打款四项与解密」「三家联盟端点都是 live」三行，写谁做、怎么核、证据放哪。三家联盟按「都齐了再上线」写。
+# 实测：payout 容器在防火墙生效时能解析 KMS 域名（容器内解析走宿主机，读配置推断，没实测过），在隔离环境做并留输出；不在 staging 那台机器上跑任何 prod 操作。
+# 不做：不连生产、不碰真实密钥；不改镜像里的 config/union-endpoints/*.json，不让 prod 认 UNION_ENDPOINT_OVERRIDE_DIR，不改应用代码；payout 保持 dry_run。
+# 规则测试（Codex 先写先红，test/spec/infra/prod/ 新文件，编号接着 B1-26a 的往后排，不连网、桩跑脚本）：配了 KMS 域名时出站链只多出它的 443 一项（新建与已建立各一条），末条仍是无条件拒绝，INPUT 链不变；没配时规则与现在逐条相同；域名写法不对或解析不出时不动任何规则；凭据文件只有 payout 挂且只读；四个应用服务都有端点挂载且只读、payout 没有；
+#   deploy.sh 缺 KMS 域名、缺凭据文件、端点文件缺 / demo / 非 https 各一例 → 退出 2，且没有调用 systemctl、docker、iptables；输出里没有文件内容。
+# 冻结用例：不改。读断言判断 [AC-B1-26a#5] 一组、[#7]、[#14] 一组、[#21] 一组、[AC-B1-04y-CONFIG#2]、[AC-B1-04zf#6]、[AC-B1-04zzd#10] 都应原样绿，写测后由测试机验证；任何一条要改就停下报编排。
+# 评审：RV2，money 档。规则测试由独立 Claude 评审，代码评审只跑 Codex（approvals 27）。
+refs: [BR-WDR-13]
+refs_hash:
+  BR-WDR-13: ed3fdbe0a34e
+deps: [B1-26a, B1-30d]
+paths:
+  - 'infra/prod/{payout-firewall.sh,deploy.sh,compose.yaml,README.md}'
+test_paths:
+  - 'test/spec/infra/prod/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify:fast', 'test/spec/infra/prod/**']
+status: todo
