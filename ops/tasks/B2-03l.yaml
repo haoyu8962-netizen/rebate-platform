@@ -59,7 +59,6 @@ modify_existing:
     note: "同一原因（tests/6 实红，:140）。块内只把 :137 的 const allowed = role === 'couli_app' && table === VERSION && UPDATE_COLUMNS.includes(name) 换为 … && (UPDATE_COLUMNS.includes(name) || name === 'deleted_at')；couli_readonly 只有 SELECT、另两张表无 UPDATE、INSERT / DELETE 等其余断言一字不动。负责人 2026-12-17 确认。"
 impl: claude
 tester: codex
-accept:
-  - 'pnpm verify'
-  - 'test/spec/commission/**'
-status: todo
+accept: ['pnpm verify', 'test/spec/commission/**']
+status: done
+pr: 1220
