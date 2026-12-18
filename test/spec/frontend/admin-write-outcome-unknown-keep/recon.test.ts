@@ -442,7 +442,7 @@ it(
         // Do not end act until the held A response's body has also arrived.
         await waitFor(() => expect(bodyRead).toBe(true));
       });
-      sameWrite(second.request, first);
+      sameWrite(second.request, first.request);
       await bothReadsSince(flow, flow.server.log.indexOf(second.request) + 1);
       const modal = await dialog(flow.title);
       expect(modal.textContent).toContain('正在重新读取');
