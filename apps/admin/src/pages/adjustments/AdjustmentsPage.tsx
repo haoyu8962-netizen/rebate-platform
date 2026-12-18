@@ -122,8 +122,6 @@ export function AdjustmentsPage({
     setWaitingFor(version + 1);
     setVersion(version + 1);
   };
-  /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
-  const rereadList = () => setVersion((value) => value + 1);
   const cancelCreate = () => {
     setCreateOpen(false);
     entryRef.current?.focus();
@@ -145,6 +143,12 @@ export function AdjustmentsPage({
   const selectTab = (key: string) => {
     setTab(key);
     tabAddress.write({ [TAB_KEY]: key === 'writeoffs' ? 'writeoffs' : undefined });
+  };
+  /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
+  const rereadList = () => {
+    setVersion((value) => value + 1);
+    // Shows 调账单 (no-op when shown): the list read again is in view, not in a hidden 坏账核销 pane.
+    selectTab('adjustments');
   };
   /** 【去列表核对】 of a new adjustment whose result is unknown. */
   const checkCreate = () => {
@@ -179,7 +183,7 @@ export function AdjustmentsPage({
                 canAdjust={canAdjust}
                 planned={writePlanned}
                 version={version}
-                reset={listReset}
+                resetSeq={listReset}
                 clock={clock}
                 {...(opening.detail === undefined ? {} : { initialDetail: opening.detail })}
                 onNotice={setNotice}

@@ -16,8 +16,8 @@ import type { CreateDrawerProps } from './CreateDrawer.tsx';
 const stub = vi.hoisted(() => ({
   /** Every render of the 调账单 tab: the version it was given. */
   listVersions: [] as number[],
-  /** Every render of the 调账单 tab: the reset it was given (F1-08cr). */
-  resets: [] as number[],
+  /** Every render of the 调账单 tab: the resetSeq it was given (F1-08cr). */
+  resetSeqs: [] as number[],
   writeoffMounts: 0,
   /** How the list read of a version answers: at once read ('ok') or failed, or held for the case. */
   answer: 'ok' as 'ok' | 'failed' | 'hold',
@@ -26,9 +26,9 @@ const stub = vi.hoisted(() => ({
 }));
 
 vi.mock('./AdjustmentsTab.tsx', () => ({
-  AdjustmentsTab: ({ version, reset, onListRead }: AdjustmentsTabProps): ReactElement => {
+  AdjustmentsTab: ({ version, resetSeq, onListRead }: AdjustmentsTabProps): ReactElement => {
     stub.listVersions.push(version);
-    stub.resets.push(reset ?? 0);
+    stub.resetSeqs.push(resetSeq ?? 0);
     stub.listRead = onListRead;
     // The list read of this version answers at once (unless held).
     useEffect(() => {
@@ -80,7 +80,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   stub.listVersions.length = 0;
-  stub.resets.length = 0;
+  stub.resetSeqs.length = 0;
   stub.writeoffMounts = 0;
   stub.answer = 'ok';
   stub.listRead = undefined;
@@ -105,7 +105,7 @@ function renderAt(address: string, access: AccessControl): void {
 function unmountAll(): void {
   cleanup();
   stub.listVersions.length = 0;
-  stub.resets.length = 0;
+  stub.resetSeqs.length = 0;
   stub.writeoffMounts = 0;
   stub.answer = 'ok';
   stub.listRead = undefined;
@@ -198,12 +198,12 @@ const rereads = (): HTMLElement[] => screen.queryAllByRole('button', { name: t.w
 const forms = (): HTMLElement[] => screen.queryAllByRole('dialog');
 
 /** New adjustment → 【去列表核对】 (its list read answers ok): the page now rechecks. */
-async function checked(): Promise<void> {
-  renderAt('/adjustments', accessOf('fund.adjust'));
+async function checked(access = accessOf('fund.adjust')): Promise<void> {
+  renderAt('/adjustments', access);
   fireEvent.click(entry());
   fireEvent.click(await screen.findByRole('button', { name: '去列表核对桩' }));
   await waitFor(() => expect(forms()).toEqual([]));
-  expect(stub.resets.at(-1)).toBe(1);
+  expect(stub.resetSeqs.at(-1)).toBe(1);
 }
 
 /** Answers the held list read of `version` through the page's latest onListRead. */
@@ -291,5 +291,29 @@ it('[AC-F1-08cr-UNIT#3] 没有核对标记时【新建调账】直接出表单�
   expect(stub.listVersions.at(-1)).toBe(before);
   expect(loading()).toBe(false);
   expect(prompts()).toEqual([]);
-  expect(stub.resets.at(-1)).toBe(0);
+  expect(stub.resetSeqs.at(-1)).toBe(0);
+});
+
+it('[AC-F1-08cr-UNIT#7] 核对后切到「坏账核销」再新建、读失败出提示：【重新读取】切回「调账单」、只多读一次、不出表单', async () => {
+  await checked(accessOf('fund.adjust', 'fund.writeoff'));
+  expect(selectedTab()).toEqual([t.tabs.adjustments]);
+  fireEvent.click(screen.getByRole('tab', { name: t.tabs.writeoffs }));
+  await waitFor(() => expect(selectedTab()).toEqual([t.tabs.writeoffs]));
+  expect(tabParam()).toBe('writeoffs');
+
+  stub.answer = 'failed';
+  fireEvent.click(entry());
+  await waitFor(() => expect(rereads()).toHaveLength(1));
+  const failed = stub.listVersions.at(-1)!;
+  expect(forms()).toEqual([]);
+  expect(selectedTab()).toEqual([t.tabs.writeoffs]);
+
+  stub.answer = 'ok';
+  fireEvent.click(rereads()[0]!);
+  await waitFor(() => expect(prompts()).toEqual([]));
+  expect(selectedTab()).toEqual([t.tabs.adjustments]);
+  expect(tabParam()).toBeNull();
+  expect(stub.listVersions.at(-1)).toBe(failed + 1);
+  expect(rereads()).toEqual([]);
+  expect(forms()).toEqual([]);
 });

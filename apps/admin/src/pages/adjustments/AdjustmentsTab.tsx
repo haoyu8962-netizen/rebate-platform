@@ -2,7 +2,7 @@
 // 行【详情】打开调账单详情抽屉（adminGetAdjustment）。持 fund.adjust 时已生效、非红冲单、未被红冲的行与
 // 详情另有【红冲】（F1-08cb，ReverseDialog）；成功或 20902 后列表与打开着的详情重新读取，提示交给页面。
 // 页面的 `version` 变了（新建调账生效）也重新读取；每次列表读有了回答都告诉页面（`onListRead`，带上读成功
-// 与否）。页面的 `reset` 变了（新建调账结果未知后【去列表核对】，F1-08cr）时筛选与页码回到第一页全量再读；
+// 与否）。页面的 `resetSeq` 变了（新建调账结果未知后【去列表核对】，F1-08cr）时筛选与页码回到第一页全量再读；
 // 在那之后才挂载的列表直接从第一页全量起步，不先按地址里的条件读。
 // 红冲结果未知时【去列表核对】关对话框并重新读取。持 fund.adjust 时待批准（系统预填）的行与详情另有
 // 【批准】（F1-08cc，ApproveDialog：批准并短信验证 / 驳回）；成功、20902、结果未定后读回已不是待批准，或结果
@@ -96,9 +96,9 @@ export interface AdjustmentsTabProps {
   /**
    * Bumped by the page on 【去列表核对】 of a new adjustment (F1-08cr): the conditions and the page go
    * back to page 1 without conditions, read together with the bumped `version` (one read). A list
-   * mounted after a bump (reset > 0) starts there instead of from the address. Default 0.
+   * mounted after a bump (resetSeq > 0) starts there instead of from the address. Default 0.
    */
-  readonly reset?: number;
+  readonly resetSeq?: number;
   /** adjust_id whose detail opens with the tab (F1-08fe: 余额流水「关联单据」). */
   readonly initialDetail?: string;
 }
@@ -123,7 +123,7 @@ export function AdjustmentsTab({
   onListRead,
   initialDetail,
   clock,
-  reset = 0,
+  resetSeq = 0,
 }: AdjustmentsTabProps): ReactElement {
   const loadingClock = useLoadingClock();
   const { token } = theme.useToken();
@@ -132,17 +132,17 @@ export function AdjustmentsTab({
   const address = useListAddress({ keys: ADJUSTMENTS_ADDRESS_KEYS });
   const [start] = useState(() => {
     const at = adjustmentsStart(address.initial);
-    return reset > 0 ? clearedStart(at) : at;
+    return resetSeq > 0 ? clearedStart(at) : at;
   });
   const [draft, setDraft] = useState<Draft>(start.draft);
   const [filters, setFilters] = useState<Filters>(start.filters);
   const [page, setPage] = useState(start.page);
-  // F1-08cr: a new `reset` clears the conditions and the page while rendering (before any effect), so
-  // the read that goes with the page's bumped `version` is already page 1 without conditions. The
-  // open detail stays; the address follows through the effect below.
-  const [resetSeen, setResetSeen] = useState(reset);
-  if (reset !== resetSeen) {
-    setResetSeen(reset);
+  // F1-08cr: a new `resetSeq` clears the conditions and the page while rendering (before any
+  // effect), so the read that goes with the page's bumped `version` is already page 1 without
+  // conditions. The open detail stays; the address follows through the effect below.
+  const [resetSeen, setResetSeen] = useState(resetSeq);
+  if (resetSeq !== resetSeen) {
+    setResetSeen(resetSeq);
     setDraft(EMPTY_DRAFT);
     setFilters({});
     setPage(1);

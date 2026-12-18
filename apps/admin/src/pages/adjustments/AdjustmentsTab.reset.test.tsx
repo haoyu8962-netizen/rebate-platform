@@ -1,4 +1,4 @@
-// F1-08cr：「调账单」页签的 `reset`（新建调账结果未知后【去列表核对】）——已挂载时筛选与页码回到第一页全量、
+// F1-08cr：「调账单」页签的 `resetSeq`（新建调账结果未知后【去列表核对】）——已挂载时筛选与页码回到第一页全量、
 // 只读一次；在那之后才挂载时直接从第一页全量起步，不先按地址里的残留条件读。读取经 data provider 的 custom
 // （换成桩，立即回答空页），路由用浏览器路由（地址读写 window.location）。
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -42,14 +42,14 @@ const USER = 'c1000001-0000-4000-8000-0000000000f1';
 const LEFTOVER = `/adjustments?status=PENDING&reason_code=OTHER&user_id=${USER}&page=2`;
 const FULL = { page: 1, page_size: PAGE_SIZE };
 
-function tab(version: number, reset: number, onListRead = vi.fn()): ReactElement {
+function tab(version: number, resetSeq: number, onListRead = vi.fn()): ReactElement {
   return (
     <BrowserRouter>
       <AdjustmentsTab
         canAdjust={false}
         planned={false}
         version={version}
-        reset={reset}
+        resetSeq={resetSeq}
         clock={{ now: () => 0 }}
         onNotice={() => {}}
         onListRead={onListRead}
@@ -68,7 +68,7 @@ function expectClearedAddress(): void {
     expect(address().has(key), key).toBe(false);
 }
 
-it('[AC-F1-08cr-UNIT#4] 已挂载、按地址的筛选与第 2 页读过：reset 变了（连同 version）只发一次无筛选第 1 页的读，筛选区与地址都清空', async () => {
+it('[AC-F1-08cr-UNIT#4] 已挂载、按地址的筛选与第 2 页读过：resetSeq 变了（连同 version）只发一次无筛选第 1 页的读，筛选区与地址都清空', async () => {
   window.history.replaceState(null, '', LEFTOVER);
   const onListRead = vi.fn();
   const view = render(tab(0, 0, onListRead));
@@ -91,7 +91,7 @@ it('[AC-F1-08cr-UNIT#4] 已挂载、按地址的筛选与第 2 页读过：reset
     '',
   );
 
-  // The same reset again (another render, e.g. a later write) changes nothing more.
+  // The same resetSeq again (another render, e.g. a later write) changes nothing more.
   custom.mockClear();
   onListRead.mockClear();
   view.rerender(tab(2, 1, onListRead));
@@ -99,7 +99,7 @@ it('[AC-F1-08cr-UNIT#4] 已挂载、按地址的筛选与第 2 页读过：reset
   expect(queries()).toEqual([FULL]);
 });
 
-it('[AC-F1-08cr-UNIT#5] 在 reset 之后才挂载（从坏账核销页签核对）：首次就读无筛选第 1 页，不读地址里的残留条件，地址里的条件与页码清掉', async () => {
+it('[AC-F1-08cr-UNIT#5] 在 resetSeq 之后才挂载（从坏账核销页签核对）：首次就读无筛选第 1 页，不读地址里的残留条件，地址里的条件与页码清掉', async () => {
   window.history.replaceState(null, '', `${LEFTOVER}&tab=writeoffs`);
   const onListRead = vi.fn();
   render(tab(1, 1, onListRead));
