@@ -797,8 +797,16 @@ function readReady(item: Adjustment): void {
     },
   }));
 }
+/**
+ * Open dialogs titled 动态码. antd gives every modal title the same id under test, so the dialog's
+ * accessible name cannot tell two stacked modals apart: read the title inside the dialog.
+ */
 function totpDialogs(): HTMLElement[] {
-  return screen.queryAllByRole('dialog', { name: TOTP_TITLE, hidden: true });
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter((node) => {
+    for (let at: Element | null = node; at !== null; at = at.parentElement)
+      if (at instanceof HTMLElement && at.style.display === 'none') return false;
+    return node.querySelector('.ant-modal-title')?.textContent === TOTP_TITLE;
+  });
 }
 async function press(node: HTMLElement): Promise<void> {
   await act(async () => {
