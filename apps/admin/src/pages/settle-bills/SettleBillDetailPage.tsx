@@ -3,9 +3,11 @@
 // 持 settle.bill 或 fund.view 可看。F1-08db 写操作（契约 CT-24zd，只给 settle.bill，每次动态码）：
 // 有待确认批次时标题区【确认立即执行】【定时执行】，待确认批次行【驳回】，定时未开始的已确认批次行
 // 【撤销定时】，PARTIAL 批次行【继续执行】，无待确认批次时【发起补充批次】。写完（或状态已变化）
-// 重新读取账单；结果未知（F1-08co）的提示常驻在页面上，管理员关掉、下次写完或再开写操作对话框时才清掉，
-// 提示里一行如实跟着这次重读走（正在读 / 已读到与读取时刻 / 没读到）；重读回来之前账单主体回到读取中，
-// 页面上没有写之前的旧批次状态，也没有任何写入口（这四个写请求没有幂等键，照旧状态再点是真的第二次写）。
+// 重新读取账单；结果未知（F1-08co）的提示常驻在页面上，只有管理员关掉、或之后另一次写操作拿到结果时才
+// 更替（明确结果清掉，又一次结果未知换成新的一条）；打开、取消写操作对话框都不清（F1-08cp）。提示里一行
+// 如实跟着这次重读走（正在读 / 已读到与读取时刻 / 没读到），下面有只读的【重新读取】（只发账单的 GET，
+// 读取在途时不可点）；重读回来之前账单主体回到读取中，页面上没有写之前的旧批次状态，也没有任何写入口
+// （这四个写请求没有幂等键，照旧状态再点是真的第二次写）。
 // 读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -143,7 +145,8 @@ function DetailContent({
   const [items, setItems] = useState<ItemsTarget>();
   const [writing, setWriting] = useState<WriteTarget>();
   // F1-08co: an unknown outcome stays on the page (a floating message is gone in seconds) until the
-  // administrator dismisses it, another write ends, or a new write dialog opens.
+  // administrator dismisses it or another write ends (F1-08cp: opening or cancelling a write dialog
+  // keeps it).
   const [unknown, setUnknown] = useState<UnknownNotice>();
   // Sequence of bill reads: the unknown outcome's line follows only reads started after it.
   const readSeq = useRef(0);
@@ -194,6 +197,16 @@ function DetailContent({
     setAttempt((value) => value + 1);
   };
 
+  /** F1-08cp: the bill is being read (【重新读取】 of the unknown-outcome notice waits). */
+  const billReading =
+    state.status === 'loading' || (unknown !== undefined && unknown.read.status === 'reading');
+
+  /** 【重新读取】 of the unknown-outcome notice: the same read as 【重试】 (no write). */
+  const readAgain = () => {
+    if (billReading) return;
+    retry();
+  };
+
   const finished = (outcome: WriteNotice) => {
     setWriting(undefined);
     if (outcome.sticky === true) {
@@ -210,9 +223,11 @@ function DetailContent({
     setRefresh((value) => value + 1);
   };
 
-  /** Opens a write dialog: a new write starts without the unknown outcome of an earlier one. */
+  /**
+   * Opens a write dialog. F1-08cp: an earlier unknown outcome stays on the page meanwhile (it is
+   * still unknown); only this write's own result (finished) replaces it.
+   */
   const startWrite = (target: WriteTarget) => {
-    setUnknown(undefined);
     setWriting(target);
   };
 
@@ -467,9 +482,20 @@ function DetailContent({
           role="alert"
           message={<Typography.Text strong>{unknownTexts.title}</Typography.Text>}
           description={
-            <Flex vertical gap={4}>
+            // Text, the state line, then 【重新读取】 below them on the left (as the recon dialogs):
+            // no action column beside the text, so the text keeps the full width.
+            <Flex vertical gap={4} align="flex-start">
               <span>{unknown.text}</span>
               <span>{unknownLine(unknown.read)}</span>
+              <Button
+                size="small"
+                autoInsertSpace={false}
+                loading={billReading}
+                disabled={billReading}
+                onClick={readAgain}
+              >
+                {unknownTexts.readAgain}
+              </Button>
             </Flex>
           }
           onClose={() => setUnknown(undefined)}

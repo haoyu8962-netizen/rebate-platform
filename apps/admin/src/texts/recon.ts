@@ -109,6 +109,12 @@ export const reconTexts = {
       '这张差错单已经处理完（可能是这次提交已经生效，也可能是别人处理的），不需要再提交，点【取消】离开即可。',
     unread: '没能读到最新状态，可以点【重新读取】再读一次。',
     readAgain: '重新读取',
+    /**
+     * F1-08cp: after an unknown outcome, a later submit was refused with no reply of its own (the
+     * 4xx without a branch). Said in the red line above the unknown-outcome notice; it does not
+     * call it a failure nor ask to submit again.
+     */
+    refusedAgain: '刚才这次提交没有被受理；更早那次提交的结果仍然未知，请先看下面读到的最新状态。',
   },
   close: {
     title: '关闭差错单（不处理）',
