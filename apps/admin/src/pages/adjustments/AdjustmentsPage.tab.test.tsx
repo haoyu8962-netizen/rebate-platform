@@ -88,6 +88,13 @@ function renderAt(address: string, access: AccessControl): void {
   );
 }
 
+/** Unmounts the page and forgets what the tab stubs recorded, before rendering again in the same case. */
+function unmountAll(): void {
+  cleanup();
+  stub.listVersions.length = 0;
+  stub.writeoffMounts = 0;
+}
+
 const tabNames = (): (string | null)[] => screen.getAllByRole('tab').map((n) => n.textContent);
 const selectedTab = (): (string | null)[] =>
   screen.getAllByRole('tab', { selected: true }).map((n) => n.textContent);
@@ -117,7 +124,7 @@ it('[AC-F1-08cq-UNIT#2] 只能读坏账核销的账号：只有「坏账核销�
   expect(screen.queryByRole('button', { name: t.write.createEntry })).toBeNull();
   expect(stub.listVersions).toEqual([]);
   expect(stub.writeoffMounts).toBe(1);
-  cleanup();
+  unmountAll();
 
   renderAt('/adjustments?tab=writeoffs', accessOf('fund.writeoff'));
   expect(selectedTab()).toEqual([t.tabs.writeoffs]);
@@ -128,12 +135,12 @@ it('[AC-F1-08cq-UNIT#3] 地址里的 tab 无效时显示第一个页签；只有
   renderAt('/adjustments?tab=nonsense', accessOf('fund.adjust', 'fund.writeoff'));
   expect(selectedTab()).toEqual([t.tabs.adjustments]);
   expect(stub.writeoffMounts).toBe(0);
-  cleanup();
+  unmountAll();
 
   renderAt('/adjustments?tab=writeoffs', accessOf('fund.adjust', 'fund.writeoff'));
   expect(selectedTab()).toEqual([t.tabs.writeoffs]);
   expect(stub.listVersions).toEqual([]);
-  cleanup();
+  unmountAll();
 
   renderAt('/adjustments?tab=writeoffs', accessOf('fund.adjust'));
   expect(tabNames()).toEqual([t.tabs.adjustments]);
