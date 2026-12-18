@@ -12,6 +12,10 @@ type: impl
 #   ③ 从流水页的核销链接（路由状态）进入时同 ①②；④ 从「调账单」页签起步的原流程不变（并进会红的用例里断言，不单独成条）；⑤ 【去列表核对】之后手动切回「坏账核销」再点【新建调账】，按钮仍然有反应（读完列表后出表单）。每条在主干上须因断言而红。
 # 冻结用例：admin-adjustment-create、admin-adjustment-approve、admin-adjustment-approve-stale-open、admin-adjustment-totp、admin-adjustment-unknown-retry、admin-adjustments-readonly、admin-unknown-retry-refusal 一律不改，须全绿；多红一条就停下报编排。
 # 按资金页严格评审（money，Codex）；送审前真实启动后台走一遍（1440 与 1280 宽，控制台 0 报错），界面改动小，Gemini 把关一并做。证据边界：结果未知要靠假服务制造，验收证据以规则测试加假服务走查为限，PR 里照实写；不等于真实环境闭环。
+# 2026-12-19 落地（#1238，主干 6978efc；编排 D10-4248 两路只读复核后合并）。只改 AdjustmentsPage.tsx：页签改受控，【去列表核对】时切到「调账单」并清地址里的 tab；规则测试 4 条只新增，没有改任何已有测试；新增实现方单测 AdjustmentsPage.tab.test.tsx 4 条。「持 fund.adjust 必能读调账单」只读核对成立（契约与后端读权限都是 fund.adjust 或 fund.view 任一；只读代码与契约，没有用真实账号验证）。实现用 2 轮（第 2 轮只改一条实现方单测；此前一次启动失败、模型没运行，台账工具还回）；资金评审 2 轮均 pass，最终头 0 条；Gemini 界面把关 1 轮，本次改动 0 条 P0 / P1。第一轮线上检查撞上已知偶发的 [AC-B3-06g#4]，照负责人 12-04 第 6 项换提交号重跑后全过，证据里写了原因。
+# 证据边界：测试机 82 个文件 413 条、分段 fast、浏览器用例全绿（落地前的实现提交），整套集成由 PR 必过检查跑过；页面走查 10 种情形 × 1440 / 1280 用真实后台外壳与页面、并在主干版页面复现了原缺陷，接口由假服务应答——没有连真实后端与库，没有真实环境闭环，不算验收完成。
+# 已知、未改 → 下一张 F1-08cr（D10-4246、D10-4248 ③；都是主干既有）：核对后再新建时列表读失败也放行空白表单；读取中点【新建调账】没有反馈；1280 宽「创建时间」列被固定的「操作」列挡住；【去列表核对】让列表按残留的筛选与页码读、刚录的那笔可能不在眼前；规则测试没有断言「从调账单页签起步时页签不变、地址不多写 tab」。另：核对后手动切回坏账核销再新建，表单在坏账核销页签上打开；地址里无效的 tab 值不会被清掉（都不影响操作）。
+# 测试小缺口，归 FU-WRITE-UNKNOWN-TEST-GAPS-2、不另开单（D10-4248 ④）：规则测试 #3 的「地址不带 tab」点击前就成立、且没断言新幂等键；实现方单测 UNIT#4 的桩立刻回报，分不出等与不等（真正钉住的是规则测试的 reopenAfterRead）；四条规则测试在主干上都红在同一行共用断言。
 refs: [BR-FUND-24, BR-ID-10]
 refs_hash:
   BR-FUND-24: 7cca08c02491
@@ -28,4 +32,5 @@ accept:
   - 'test/spec/frontend/admin-adjustment-recheck-tab/**'
   - 'test/spec/frontend/{admin-adjustment-create,admin-adjustment-approve,admin-adjustment-approve-stale-open,admin-adjustment-totp,admin-adjustment-unknown-retry,admin-adjustments-readonly}/**'
   - 'test/spec/frontend/admin-unknown-retry-refusal/**'
-status: todo
+status: done
+pr: 1238
