@@ -170,6 +170,15 @@ export function adjustmentsStart(values: Readonly<Record<string, string>>): Adju
   return detail === '' ? start : { ...start, detail };
 }
 
+/**
+ * `start` without conditions, on page 1 (F1-08cr: the list mounted after the page's 【去列表核对】 of a
+ * new adjustment); the open form, if any, stays.
+ */
+export function clearedStart(start: AdjustmentsStart): AdjustmentsStart {
+  const cleared = { draft: EMPTY_DRAFT, filters: {}, page: 1 };
+  return start.detail === undefined ? cleared : { ...cleared, detail: start.detail };
+}
+
 /** The address values of the 调账单 tab (defaults left out). */
 export function adjustmentsAddress(
   filters: Filters,

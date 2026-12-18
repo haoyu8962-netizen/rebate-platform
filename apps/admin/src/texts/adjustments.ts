@@ -141,6 +141,13 @@ export const adjustmentsTexts = {
     createEntry: '新建调账',
     /** F1-08fe: in a success prompt that wrote a voucher; opens 余额流水 for its user and biz_id. */
     viewVoucher: '查看凭证',
+    /**
+     * F1-08cr: 新建调账结果未知并【去列表核对】后再按【新建调账】，那次调账单列表没读出来（不给空白表单）。
+     * 列表读出来后提示自行消失。
+     */
+    unread:
+      '上次新建调账的提交结果未知，调账单列表这次没读出来。请先点【重新读取】把调账单列表读出来，核对上次那笔是否已生效后再新建。',
+    reread: '重新读取',
     /** 后台体验 D-4: Esc or × on a form with something typed (【取消】 still closes at once). */
     discard: {
       title: '放弃已填的调账内容？',

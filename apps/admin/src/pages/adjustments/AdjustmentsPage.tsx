@@ -6,6 +6,9 @@
 // adminCreateAdjustment 一步提交并生效，成功后在标题下提示新单号与前后可用余额并刷新调账单列表。
 // 新建结果未知时【去列表核对】关抽屉、切到「调账单」页签（地址不再带 tab）并刷新列表；此后再按【新建调账】
 // 先读一次列表，读完才显示空白表单（F1-08cq：从「坏账核销」页签进来时列表因此挂载并读取）。
+// F1-08cr：【去列表核对】同时让调账单列表清掉筛选与页码、读第一页全量；此后再按【新建调账】时按钮转为
+// 读取中，那次列表读成功才显示空白表单。读失败不给表单、「还没核对」保留，标题下提示并给【重新读取】；
+// 之后调账单列表任何一次读成功提示就消失，表单仍要再按【新建调账】（再读一次、读成功）才出。
 // 待批准（系统预填）的行与详情有【批准】（F1-08cc，批准并短信验证 / 驳回），结果提示同样在标题下。
 // 持 fund.writeoff（超管含）时坏账核销待批准的行有【批准核销】（F1-08cd，短信验证），结果提示同样在标题下。
 // F1-08fe：记了凭证的成功提示（新建、红冲、已核销）有【查看凭证】，跳余额流水并预填该用户与凭证 biz_id；
@@ -73,19 +76,35 @@ export function AdjustmentsPage({
   /** Bumped after every write: the 调账单 list and an open detail are read again. */
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<Notice>();
-  /** After 【去列表核对】: the next opening reads the list first. */
+  /**
+   * After 【去列表核对】 of a new adjustment: every opening reads the list first and opens only when
+   * that read succeeds (cleared then, F1-08cr).
+   */
   const [recheck, setRecheck] = useState(false);
   /** The opening waits for the list read of this version (undefined: none waits). */
   const [waitingFor, setWaitingFor] = useState<number>();
+  /** F1-08cr: the read an opening waited for failed; shown until a list read succeeds. */
+  const [unread, setUnread] = useState(false);
+  /** F1-08cr: bumped by 【去列表核对】 of a new adjustment: the 调账单 list goes back to page 1, unfiltered. */
+  const [listReset, setListReset] = useState(0);
   // F1-08at: the account whose result-unknown marker of this page is shown on top.
   const account = useMarkerAccount();
   const listRead = useCallback(
-    (read: number) => {
-      if (waitingFor === undefined || read < waitingFor) return;
+    (read: number, ok: boolean) => {
+      // An answer for an older version than the page's (and so than the one waited for) is stale.
+      if (read < version || (waitingFor !== undefined && read < waitingFor)) return;
+      if (ok) setUnread(false);
+      if (waitingFor === undefined) return;
       setWaitingFor(undefined);
+      if (!ok) {
+        // F1-08cr: no blank form without a list read; 「还没核对」 stays.
+        setUnread(true);
+        return;
+      }
+      setRecheck(false);
       setCreateOpen(true);
     },
-    [waitingFor],
+    [waitingFor, version],
   );
   if (planned) return <PlannedPage title={t.title} />;
   const readsAdjustments = canReadAdjustments(access);
@@ -99,10 +118,12 @@ export function AdjustmentsPage({
       setCreateOpen(true);
       return;
     }
-    setRecheck(false);
+    // The form opens only when this read succeeds (listRead); recheck is cleared there.
     setWaitingFor(version + 1);
     setVersion(version + 1);
   };
+  /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
+  const rereadList = () => setVersion((value) => value + 1);
   const cancelCreate = () => {
     setCreateOpen(false);
     entryRef.current?.focus();
@@ -130,6 +151,8 @@ export function AdjustmentsPage({
     cancelCreate();
     setRecheck(true);
     setVersion((value) => value + 1);
+    // F1-08cr: read together with the bumped version, page 1 without conditions (address cleared too).
+    setListReset((value) => value + 1);
     // F1-08cq: the 调账单 list is shown (mounted and read even when the page opened on 坏账核销).
     // 【去列表核对】 is only in CreateDrawer, shown only with fund.adjust, which always reads 调账单
     // (canReadAdjustments), so the tab is there.
@@ -156,6 +179,7 @@ export function AdjustmentsPage({
                 canAdjust={canAdjust}
                 planned={writePlanned}
                 version={version}
+                reset={listReset}
                 clock={clock}
                 {...(opening.detail === undefined ? {} : { initialDetail: opening.detail })}
                 onNotice={setNotice}
@@ -196,6 +220,8 @@ export function AdjustmentsPage({
             icon={<PlusOutlined aria-hidden />}
             autoInsertSpace={false}
             {...plannedButtonProps(writePlanned)}
+            // F1-08cr: reading the list before an opening (antd ignores clicks while loading).
+            loading={waitingFor !== undefined}
             onClick={openCreate}
           >
             {t.write.createEntry}
@@ -224,6 +250,18 @@ export function AdjustmentsPage({
           onClose={() => setNotice(undefined)}
         />
       )}
+      {unread ? (
+        <Alert
+          type="warning"
+          showIcon
+          message={t.write.unread}
+          action={
+            <Button size="small" autoInsertSpace={false} onClick={rereadList}>
+              {t.write.reread}
+            </Button>
+          }
+        />
+      ) : null}
       <Tabs
         items={items}
         {...(activeTab === undefined ? {} : { activeKey: activeTab })}
