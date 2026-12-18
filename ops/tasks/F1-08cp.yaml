@@ -1,0 +1,38 @@
+id: F1-08cp
+repo: rebate-platform
+title: '后台差错单与月结账单：「结果未知」提示在拿到确定结果前一直保留，并补齐重读入口与用例缺口（F1-08co 留下的）'
+type: impl
+# 2026-12-18 入账（负责人当日在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4238 ③ 定为后续单、排第二、在调账页 B2-01 之前）。是新任务，不是给 F1-08co 加次。
+# 来源：F1-08co（#1234）资金评审的两条 S2 与编排四路复核补的几条；都不会造成重复动账（服务端七个写接口在首次已生效、应答丢失后同键重发或换键重提都不会第二次动账，D10-4238 ①）。
+# 做 a（差错单关闭 / 核销 / 扣回）：结果未知的标记一旦出现，就保留到拿到能确定这次业务结果的应答为止。现状是同框再提交后走到下面四条路径时标记丢了，提示与【重新读取】消失：
+#   进入动态码再取消；收到 40901；收到 10403；收到没有专属分支的 4xx（此时还会重新出现「…失败，请稍后重试」）。改后这四条路径上提示都在；后一次提交被明确拒绝的原因照各分支现有文字显示，
+#   没有专属分支的 4xx 在已有结果未知时不再用「失败…重试」那句，改成不引导重试的说明（后一次没有生效、更早那次仍未知、以读到的最新状态为准）。成功、20902（状态已变并重读）时照旧清掉。
+# 做 b：差错单详情读取加同步递增的序号，旧读取晚到不得改写详情与读取时刻（月结页 F1-08co 已有同类保护）。
+# 做 c：结果未知后点【取消】离开时，顺带只读重读一次列表与详情；锁定后同一份请求体被 20001 字段校验拒绝（fields 含 reason / note）时解锁输入框，现状是输入框一直禁用、只能取消重开；此时结果未知提示清不清，看后端对这个字段的校验是否只看请求体且先于任何写入（只读核对）：是，则同一份请求体上次也没有写入，清掉；不是，则只解锁、提示保留。
+# 做 d（月结账单页）：结果未知后账单读回来，提示条里提供只读的【重新读取】；提示条不再因为打开任一写对话框就清掉，改为管理员手动关掉、或之后一次写操作拿到确定结果时才清（实现方单测 [AC-F1-08co-UNIT#9] 钉着旧行为，一并改）。
+# 页面任何时候都不自动重发写请求；幂等键、锁定的请求体、取消重开换新键、月结结果未知时关对话框这些行为不变。
+# 不动、只记：带业务码的 5xx 仍走业务码分支（现在的后端不会产生这种组合）；月结结果未知时已填的驳回原因与定时时间不保留（四个接口没有幂等键、不能原样重放）；主干既有的「重读失败卸掉在途对话框」另记 FU-SETTLE-REREAD-DROPS-RESULT。不改后端、契约、共用组件、write-outcome.ts 的判定。
+# 规则测试（Codex 写，只新增，新目录）：① a 的四条路径上结果未知提示与【重新读取】仍在、没有新的写请求、幂等键与请求体不变；② 页面层「明确拒绝不算结果未知」补一个没有专属分支的 4xx（F1-08co 只用了会被专属分支先接走的 10403、20902）；
+#   ③ 结果未知后的重读断言列表与详情两个都读了（F1-08co 是任一即可）；④ 不自动重发的观察窗不短于 2 秒（F1-08co 是 300 毫秒）；⑤ b 的旧读取晚到不显示成最新状态；⑥ c、d 各自的行为；⑦ 新出现的提示不含「再点」「重试」。
+# 冻结用例：F1-08co 的 admin-write-outcome-unknown 与八个目录（admin-recon、-writeoff、-blacklist-clawback、-planb、-close-stepup、admin-settle-bills、-write、-awaiting）一律不改，须全绿；多红一条就停下报编排。
+# 按资金页严格评审（money，Codex）；送审前真实启动后台走一遍，浏览器控制台 0 报错，截 1440 与 1280 宽。证据边界同 F1-08co：网关错误无法在真实环境按需制造，验收证据以规则测试加假服务走查为限，PR 里照实写。
+refs: [BR-ID-10]
+refs_hash:
+  BR-ID-10: 7bc8a1bfa5f1
+deps: [F1-08co]
+paths:
+  - 'apps/admin/src/pages/recon/**'
+  - 'apps/admin/src/texts/recon.ts'
+  - 'apps/admin/src/pages/settle-bills/**'
+  - 'apps/admin/src/texts/settle-bills.ts'
+test_paths:
+  - 'test/spec/frontend/admin-write-outcome-unknown-keep/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-write-outcome-unknown-keep/**'
+  - 'test/spec/frontend/admin-write-outcome-unknown/**'
+  - 'test/spec/frontend/{admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb,admin-recon-close-stepup}/**'
+  - 'test/spec/frontend/{admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting}/**'
+status: todo
