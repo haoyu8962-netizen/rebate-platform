@@ -7,8 +7,10 @@
 // 新建结果未知时【去列表核对】关抽屉、切到「调账单」页签（地址不再带 tab）并刷新列表；此后再按【新建调账】
 // 先读一次列表，读完才显示空白表单（F1-08cq：从「坏账核销」页签进来时列表因此挂载并读取）。
 // F1-08cr：【去列表核对】同时让调账单列表清掉筛选与页码、读第一页全量；此后再按【新建调账】时按钮转为
-// 读取中，那次列表读成功才显示空白表单。读失败不给表单、「还没核对」保留，标题下提示并给【重新读取】；
-// 之后调账单列表任何一次读成功提示就消失，表单仍要再按【新建调账】（再读一次、读成功）才出。
+// 读取中，那次列表读成功才显示空白表单。「还没核对」分两档：核对后调账单列表在眼前读成功过一次之前是
+// 「没见过」，之后是「见过」。标记在时列表任何一次读失败，标题下提示并给【重新读取】（不给表单、标记保留）；
+// 之后调账单列表任何一次读成功提示就消失，表单仍要再按【新建调账】（再读一次、读成功）才出。按下时还
+// 「没见过」的，那次读成功也不给表单：切到「调账单」、提示先核对，再按一次（再读、读成功）才出。
 // 待批准（系统预填）的行与详情有【批准】（F1-08cc，批准并短信验证 / 驳回），结果提示同样在标题下。
 // 持 fund.writeoff（超管含）时坏账核销待批准的行有【批准核销】（F1-08cd，短信验证），结果提示同样在标题下。
 // F1-08fe：记了凭证的成功提示（新建、红冲、已核销）有【查看凭证】，跳余额流水并预填该用户与凭证 biz_id；
@@ -37,6 +39,20 @@ import { ledgerRoute } from '../ledger/prefill.ts';
 
 /** The result-unknown marker's page (F1-08at): the menu id of 调账与核销 (see useAdjustmentWrite). */
 const MARKER_PAGE = 'adjustments';
+
+/**
+ * F1-08cr: after 【去列表核对】 of a new adjustment, whether the 调账单 list has been read and shown
+ * since: 'none' no check pending; 'unseen' not yet (the check's read failed, is still on its way, or
+ * answered behind the 坏账核销 tab); 'seen' read successfully while 调账单 was the tab shown.
+ */
+type Recheck = 'none' | 'unseen' | 'seen';
+
+/** An opening of the form waiting for the list read of `version`. */
+interface Waiting {
+  readonly version: number;
+  /** Whether the list had been seen when 【新建调账】 was pressed (that read itself makes it seen). */
+  readonly seen: boolean;
+}
 
 export interface AdjustmentsPageProps {
   readonly access: AccessControl;
@@ -78,48 +94,80 @@ export function AdjustmentsPage({
   const [notice, setNotice] = useState<Notice>();
   /**
    * After 【去列表核对】 of a new adjustment: every opening reads the list first and opens only when
-   * that read succeeds (cleared then, F1-08cr).
+   * that read succeeds and the list had been seen when pressed (cleared then, F1-08cr).
    */
-  const [recheck, setRecheck] = useState(false);
+  const [recheck, setRecheck] = useState<Recheck>('none');
   /** The opening waits for the list read of this version (undefined: none waits). */
-  const [waitingFor, setWaitingFor] = useState<number>();
-  /** F1-08cr: the read an opening waited for failed; shown until a list read succeeds. */
+  const [waitingFor, setWaitingFor] = useState<Waiting>();
+  /** F1-08cr: a list read failed while a check is pending; shown until a list read succeeds. */
   const [unread, setUnread] = useState(false);
+  /** F1-08cr: the waited read succeeded but the list had not been seen: check it before a new one. */
+  const [checkFirst, setCheckFirst] = useState(false);
   /** F1-08cr: bumped by 【去列表核对】 of a new adjustment: the 调账单 list goes back to page 1, unfiltered. */
   const [listReset, setListReset] = useState(0);
   // F1-08at: the account whose result-unknown marker of this page is shown on top.
   const account = useMarkerAccount();
-  const listRead = useCallback(
-    (read: number, ok: boolean) => {
-      // An answer for an older version than the page's (and so than the one waited for) is stale.
-      if (read < version || (waitingFor !== undefined && read < waitingFor)) return;
-      if (ok) setUnread(false);
-      if (waitingFor === undefined) return;
-      setWaitingFor(undefined);
-      if (!ok) {
-        // F1-08cr: no blank form without a list read; 「还没核对」 stays.
-        setUnread(true);
-        return;
-      }
-      setRecheck(false);
-      setCreateOpen(true);
-    },
-    [waitingFor, version],
-  );
-  if (planned) return <PlannedPage title={t.title} />;
   const readsAdjustments = canReadAdjustments(access);
   const readsWriteoffs = canReadWriteoffs(access);
+  // As activeTab below: 调账单 is shown unless 坏账核销 is asked for and there (a list that answers
+  // exists, so 调账单 is among the tabs).
+  const listShown = !(tab === 'writeoffs' && readsWriteoffs);
+  const writeTab = tabAddress.write;
+  /** Shows tab `key` and keeps it in the address (the first tab, 调账单, is not written). */
+  const selectTab = useCallback(
+    (key: string) => {
+      setTab(key);
+      writeTab({ [TAB_KEY]: key === 'writeoffs' ? 'writeoffs' : undefined });
+    },
+    [writeTab],
+  );
+  const listRead = useCallback(
+    (read: number, ok: boolean) => {
+      // An answer for an older version than the page's (and so than the one waited for) is stale:
+      // dropped before anything below moves.
+      if (read < version || (waitingFor !== undefined && read < waitingFor.version)) return;
+      if (ok) {
+        setUnread(false);
+        // F1-08cr: read and in view: the list has been seen (behind 坏账核销 it has not).
+        if (listShown && recheck === 'unseen') setRecheck('seen');
+      } else if (recheck !== 'none') {
+        // F1-08cr: a check pending and the list not read: the prompt with 【重新读取】.
+        setUnread(true);
+        setCheckFirst(false);
+      }
+      // Only the answer an opening waits for opens anything; once handled none waits, so the same
+      // answer reported again goes no further.
+      if (waitingFor === undefined) return;
+      setWaitingFor(undefined);
+      // Failed: no blank form, 「还没核对」 stays (the prompt is shown above).
+      if (!ok) return;
+      if (waitingFor.seen) {
+        setRecheck('none');
+        setCreateOpen(true);
+        return;
+      }
+      // Pressed before the list had been seen: no form yet. The list just read is shown, with a
+      // prompt to check it; the next 【新建调账】 reads again and opens on success.
+      setRecheck('seen');
+      setCheckFirst(true);
+      selectTab('adjustments');
+    },
+    [waitingFor, version, recheck, listShown, selectTab],
+  );
+  if (planned) return <PlannedPage title={t.title} />;
   const canAdjust = access.can('fund.adjust');
 
   const openCreate = () => {
     if (waitingFor !== undefined) return;
+    setCheckFirst(false);
     setCreateSession((value) => value + 1);
-    if (!recheck) {
+    if (recheck === 'none') {
       setCreateOpen(true);
       return;
     }
-    // The form opens only when this read succeeds (listRead); recheck is cleared there.
-    setWaitingFor(version + 1);
+    // The form opens only when this read succeeds and the list had been seen by now (listRead);
+    // recheck is cleared there.
+    setWaitingFor({ version: version + 1, seen: recheck === 'seen' });
     setVersion(version + 1);
   };
   const cancelCreate = () => {
@@ -128,6 +176,7 @@ export function AdjustmentsPage({
   };
   const created = (executed: Executed) => {
     setCreateOpen(false);
+    setCheckFirst(false);
     setNotice({
       type: 'success',
       lines: [
@@ -139,11 +188,6 @@ export function AdjustmentsPage({
     });
     setVersion((value) => value + 1);
   };
-  /** Shows tab `key` and keeps it in the address (the first tab, 调账单, is not written). */
-  const selectTab = (key: string) => {
-    setTab(key);
-    tabAddress.write({ [TAB_KEY]: key === 'writeoffs' ? 'writeoffs' : undefined });
-  };
   /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
   const rereadList = () => {
     setVersion((value) => value + 1);
@@ -153,7 +197,9 @@ export function AdjustmentsPage({
   /** 【去列表核对】 of a new adjustment whose result is unknown. */
   const checkCreate = () => {
     cancelCreate();
-    setRecheck(true);
+    // F1-08cr: not seen until a read of this check (or a later one) succeeds with 调账单 shown.
+    setRecheck('unseen');
+    setCheckFirst(false);
     setVersion((value) => value + 1);
     // F1-08cr: read together with the bumped version, page 1 without conditions (address cleared too).
     setListReset((value) => value + 1);
@@ -258,12 +304,21 @@ export function AdjustmentsPage({
         <Alert
           type="warning"
           showIcon
-          message={t.write.unread}
+          message={t.write.unread.title}
+          description={t.write.unread.description}
           action={
-            <Button size="small" autoInsertSpace={false} onClick={rereadList}>
+            <Button type="primary" autoInsertSpace={false} onClick={rereadList}>
               {t.write.reread}
             </Button>
           }
+        />
+      ) : null}
+      {checkFirst ? (
+        <Alert
+          type="warning"
+          showIcon
+          message={t.write.checkFirst.title}
+          description={t.write.checkFirst.description}
         />
       ) : null}
       <Tabs

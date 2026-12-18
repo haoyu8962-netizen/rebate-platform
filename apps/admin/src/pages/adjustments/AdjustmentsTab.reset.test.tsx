@@ -9,10 +9,16 @@ import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { AdjustmentsTab } from './AdjustmentsTab.tsx';
 import { PAGE_SIZE, adjustmentsStart, clearedStart } from './model.ts';
 
-const custom = vi.fn();
+// One provider getter for every render, as refine's useDataProvider gives: useRead reads again when
+// it changes, so a new function per render would read again on every render.
+const provider = vi.hoisted(() => {
+  const custom = vi.fn();
+  return { custom, get: () => ({ custom }) };
+});
+const custom = provider.custom;
 vi.mock('@refinedev/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@refinedev/core')>()),
-  useDataProvider: () => () => ({ custom }),
+  useDataProvider: () => provider.get,
 }));
 
 vi.setConfig({ testTimeout: 20_000 });
