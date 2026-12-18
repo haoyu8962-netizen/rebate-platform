@@ -1,0 +1,40 @@
+id: F1-08co
+repo: rebate-platform
+title: '后台差错单三个写操作与月结账单四个写操作：结果未知时不再报失败，提示结果未知并重读（体检 B2-02、B2-03）'
+type: impl
+# 2026-12-18 入账（负责人当日在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4234 准接，D10-4235 ① 定为第一张、两条并单）。
+# 现状：差错单【已关闭（不处理）】【核销】【扣回】只把「请求没发出去或中途断开」当结果未知；网关 502 / 504（没有应答外壳）与服务端 5xx 落到「关闭失败 / 核销失败 / 扣回失败」，而这几种情况下写操作可能已经生效。月结账单【确认立即执行 / 定时执行】【撤销定时】【驳回】【继续执行】遇到同样情况一律提示操作失败，也不重读账单，管理员看到的还是旧状态。
+# 判定（写成可复用的一个函数，放 apps/admin/src/providers/data/write-outcome.ts，别的写入口以后直接用）。下面四种算「结果未知」：① 网络中断或超时；② 回复读不成统一应答外壳（网关 502 / 504 的页面等）；③ 外壳 code=0 但 HTTP 状态不是 200；④ 带外壳且 HTTP 状态 ≥ 500。
+#   带业务码且 HTTP 状态 < 500 的回复是服务端的明确拒绝，一律不算结果未知，照各入口现有分支处理（20001、20901、20902、40901、10403、10003 等）。
+# 做（差错单）：三个入口遇到结果未知时显示「结果未知」提示（不是「失败」，也不沿用「网络异常」），并重读差错单；【核销】【扣回】照现有网络中断的做法锁住表单，【已关闭（不处理）】保留已填原因；再次提交沿用同一个幂等键和同一份请求体（BR-ID-10）。
+# 做（月结账单）：四个入口遇到结果未知时显示「结果未知」提示，并重读账单与批次；这几个写操作按行版本防并发，重读后按最新状态决定，页面不自动重发。
+# 提示文字：说明这次操作可能已经生效、页面已重新读取、请先核对最新状态再决定；不引导「再点一次」「稍后重试」。
+# 不动：现有网络中断各用例的行为（幂等键、锁定、取消重开换新键）；F1-08cn 的二次验证流程；【确认恢复】（已有结果未知处理）与【按单号手动同步】（复用订单页的同步入口）；月结【发起补充批次】（冻结用例 [AC-F1-08db-SUPPLEMENT#7] 钉着现有提示）；收款退款页（体检 G-01，在 C2 冻结线上，D10-4235 ② 不并）；
+#   调账页、导出页各自已有的判定不改写法；pages/recon/model.ts 的 isNetwork 含义不改（另加判定）；不改后端、契约、共用组件。
+# 规则测试（Codex 写，只新增，新目录）：① 判定函数——上面四种为真，带业务码的 4xx（20001、20901、20902、40901、10403、10003）为假；② 差错单三个入口遇到各种结果未知：不出现「失败」提示、出现结果未知提示、重读了差错单、核销与扣回表单锁定、再提交同键同体；
+#   ③ 月结四个入口遇到结果未知：出现结果未知提示、重读了账单、没有自动重发写请求；④ 各入口遇到带业务码的明确拒绝时照现有提示，不出现结果未知提示；
+#   ⑤ 结果未知提示不含「再点」「重试」字样。
+# 冻结用例：admin-recon、admin-recon-writeoff、admin-recon-blacklist-clawback、admin-recon-planb、admin-recon-close-stepup、admin-settle-bills、admin-settle-bills-write、admin-settle-bills-awaiting 八个目录一律不改，须全绿；多红一条就停下报编排。
+# 按资金页严格评审（money，Codex）；送审前真实启动后台把两页七个入口走一遍，浏览器控制台 0 报错，截 1440 与 1280 宽。
+# 证据边界先写明：网关错误在真实环境里无法按需制造，本单的验收证据以规则测试加假服务走查为限，PR 里照实写，不写成真实环境验收完成。
+refs: [BR-ID-10]
+refs_hash:
+  BR-ID-10: 7bc8a1bfa5f1
+deps: [F1-08cn, F1-08db]
+paths:
+  - 'apps/admin/src/pages/recon/**'
+  - 'apps/admin/src/texts/recon.ts'
+  - 'apps/admin/src/pages/settle-bills/**'
+  - 'apps/admin/src/texts/settle-bills.ts'
+  - 'apps/admin/src/providers/data/write-outcome.ts'
+  - 'apps/admin/src/providers/data/write-outcome.test.ts'
+test_paths:
+  - 'test/spec/frontend/admin-write-outcome-unknown/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-write-outcome-unknown/**'
+  - 'test/spec/frontend/{admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb,admin-recon-close-stepup}/**'
+  - 'test/spec/frontend/{admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting}/**'
+status: todo
