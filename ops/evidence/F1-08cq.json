@@ -1,0 +1,71 @@
+{
+  "risk_note": "F1-08cq (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit B2-01; orchestrator D10-4235 (3), D10-4243, D10-4245, D10-4246; BR-FUND-24, BR-ID-10). One admin page file, no backend, contract, text, key or body change. Adjustments and write-offs page: when a new adjustment's result is unknown the drawer offers retry (same key, same body) and 'check the list'. 'Check the list' closes the drawer and refreshes the adjustments list; the next 'new adjustment' first reads the list again and shows the blank form only after that read answered. Defect: when the page was opened on the write-offs tab (?tab=writeoffs, or the write-off link of the balance ledger page) the adjustments tab had never been opened, so its list was not mounted; 'check the list' left the page on write-offs with no list read, and the next 'new adjustment' waited for a list-read signal that never came - the button did nothing until a full reload. Change (apps/admin/src/pages/adjustments/AdjustmentsPage.tsx only): the tabs are controlled (activeKey computed with the same condition the default key used: the asked tab when it is among the items, else the first item), the inline onChange became selectTab, and 'check the list' also selects the adjustments tab and removes the tab parameter from the address, so the list mounts and reads; the rest of the flow is as before. Read-only check asked by D10-4245: whoever holds fund.adjust can read adjustments (contract: adminListAdjustments / adminGetAdjustment need fund.adjust or fund.view; backend controller READ is the same pair; the frontend shows the create entry and drawer only with fund.adjust) - read in code and contract, NOT checked with a real account. Not changed: submitting an adjustment, idempotency keys (a new one per opening of the drawer), the unknown-outcome classification and lock, retry, step-up, approval, reversal, the write-offs tab, texts. The page sends no write by itself; what is added is the list read caused by showing the tab. Tests: rule tests only added - new directory test/spec/frontend/admin-adjustment-recheck-tab (4 tests); no rule test that already existed changed; the seven frozen adjustment directories are untouched and green. New implementer unit tests pages/adjustments/AdjustmentsPage.tab.test.tsx ([AC-F1-08cq-UNIT#1]-#4); no existing implementer unit test changed. Test machine at the implementation head before landing (deb10ea6cc39, tree 80e6ac9db957): --tests 82 files 413 tests green, sharded fast (base, spec-1..3) green, --browser exit 0; the whole integration suite is left to the required CI checks. The first run (755641f3ed9b) had 412 green and 1 red: the implementer's own unit test UNIT#3 did not clear its stub records between renders inside one case; implementation round 2 fixed only that test. Browser walkthrough (real admin shell and page, Playwright chromium, 1440x900 and 1280x800; 10 situations, console 0 errors 0 warnings; done on the round-1 page code, which round 2 did not touch): entry by ?tab=writeoffs with the write applied or not applied, entry by the ledger's write-off link, switching back to write-offs after the check, the original flow from the adjustments tab, tabs and permissions (fund.writeoff only, fund.view only, fund.adjust only, an invalid tab value, reload), a slow list read, a failed list read; the defect was also reproduced on the main version of the page. Every API answer came from the rule tests' fake server - NOT run against a real backend or database. A lost answer cannot be produced on demand in a real environment; the ledger says the acceptance evidence of this task is the rule tests plus the fake-server walkthrough, which is not a real-environment acceptance. Gemini 4 Neon UI review, 1 round: no P0 / P1 from this change, nothing out of scope; not sent to a second round. Implementation rounds used: 2 of 3 (规划/11 §2.5); before round 1 one launch failed (wrong brief path, the model did not run; the state tool gave that round back and recorded one no-output run). Known, not changed - pre-existing on main, found by the walkthrough and the UI review, decided by D10-4246 to be fixed by the next task, not here: after 'check the list' a FAILED list read also counts as answered, so with both reads failing the blank form still opens (new key) and an adjustment can be entered again without having seen the list; 'new adjustment' gives no feedback while the list is being read (about 3 s in the slow case); at 1280 px the creation-time column is covered by the fixed actions column (at 1440 px its minutes are cut), which makes telling same-user same-amount rows apart hard. CI note: the first CI run on head ac8cfb10d671 was red only in verify-props-sha-1, at the known intermittent property test [AC-B3-06g#4] (test/spec/agent/output-guard-hold/chunk-properties.test.ts, agent output guard; seed -1400046832 taken from the commit SHA, path 59965:31:31), which this change does not touch; per the owner's 2026-12-04 decision (reseed and rerun, do not change the test) the evidence commit was recreated with this note to get a new commit SHA; code and tests are unchanged. Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at 755641f3ed9b (implementation round 1, full scope): pass, no S0 / S1; one S2 - the implementer's unit test UNIT#3 kept stub records across renders inside one case (the same test was red on the test machine); fixed in implementation round 2. Round 2 at the final head deb10ea6cc39: pass, no finding at any severity, no out-of-scope item; it confirmed the S2 is gone and re-read the whole diff against main (controlled tabs keep the permission filter, the initial tab and manual switching; the read-version mechanism keeps an older answer from opening the new form; the address update does not remount the page; retry with the original key, step-up and the unknown-outcome handling are unchanged). Checklist round 2: idempotency ok, concurrency ok, rounding / sign / partial_refund / clock / app_id n/a (couli-runs/F1-08cq/review-money-r1.json, review-money-r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written once: 4 tests in the new directory test/spec/frontend/admin-adjustment-recheck-tab, all red by assertion on main, typecheck clean, no existing file changed. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass, no finding (couli-runs/F1-08cq/review-spec-r1.json)."
+  },
+  "task": "F1-08cq",
+  "spec_commit": "8877a19fd480964d54a644cb57eb9d5ad505e0f0",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#1] 从 ?tab=writeoffs 进入，结果未知后【去列表核对】关抽屉、焦点回入口，切到调账单并清掉 tab 参数，读列表显示新单，不再写入",
+    "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#2] 从坏账核销直达并核对后再次【新建调账】，先等新列表读完才给空白表单，正常提交使用新幂等键并生效，全程恰好两次写入",
+    "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#3] 从余额流水的核销链接进入坏账核销，结果未知后【去列表核对】切到调账单并读出新单，再次新建读完列表后出现空白表单",
+    "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#4] 核对调账单后手动切回坏账核销，再点【新建调账】仍发起列表读，读完后显示空白表单，不再写入"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "8877a19fd480964d54a644cb57eb9d5ad505e0f0",
+      "tree": "9e7635a779bd7954dc8a3941f6369bfe54371bbd",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-18T16:57:27Z",
+      "finished_at": "2026-12-18T16:59:43Z",
+      "red_tests": [
+        "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#1] 从 ?tab=writeoffs 进入，结果未知后【去列表核对】关抽屉、焦点回入口，切到调账单并清掉 tab 参数，读列表显示新单，不再写入",
+        "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#2] 从坏账核销直达并核对后再次【新建调账】，先等新列表读完才给空白表单，正常提交使用新幂等键并生效，全程恰好两次写入",
+        "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#3] 从余额流水的核销链接进入坏账核销，结果未知后【去列表核对】切到调账单并读出新单，再次新建读完列表后出现空白表单",
+        "test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts > [AC-F1-08cq-RECHECK-TAB#4] 核对调账单后手动切回坏账核销，再点【新建调账】仍发起列表读，读完后显示空白表单，不再写入"
+      ],
+      "expected": ["test/spec/frontend/admin-adjustment-recheck-tab/recheck.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "d684e147c51e70ff73245da51a215118435e3edc00fde138fb69507cc84ea30c"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f689454510f1ce7170e6f63cccf41c750e97186c",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
