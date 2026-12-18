@@ -1,8 +1,9 @@
 // F1-08co：月结账单详情页上，写操作结果未知的提示常驻在页面上（不是几秒就消失的浮层），
-// 提示里一行跟着重读账单走（正在读 / 已读到与读取时刻），再开写操作对话框时清掉。经真实外壳进账单
+// 提示里一行跟着重读账单走（正在读 / 已读到与读取时刻）；F1-08cp 起再开、取消写操作对话框都不清掉，
+// 提示里有只读的【重新读取】。经真实外壳进账单
 // 详情，假服务端只记请求、按脚本作答。结果未知后重读回来之前，账单主体回到读取中：不留旧批次状态，
 // 也没有任何写入口；普通写完照旧不回到读取中。
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
@@ -237,7 +238,7 @@ async function reject(): Promise<void> {
   await submitAndVerify(t.reject.title, t.reject.submit);
 }
 
-it('[AC-F1-08co-UNIT#9] 驳回收不带外壳的 502：对话框关闭、页面常驻结果未知提示并重读账单，只写一次；再开写操作对话框时提示清掉', async () => {
+it('[AC-F1-08co-UNIT#9] 驳回收不带外壳的 502：对话框关闭、页面常驻结果未知提示并重读账单，只写一次；再开写操作对话框、取消对话框时提示仍在（F1-08cp 改）', async () => {
   const server = createServer([() => new Response('<html>test gateway</html>', { status: 502 })]);
   await mount(server.fetch);
   await click(await rejectEntry());
@@ -276,10 +277,14 @@ it('[AC-F1-08co-UNIT#9] 驳回收不带外壳的 502：对话框关闭、页面�
   expect(server.writes(REJECT)).toHaveLength(1);
   expect(unknownNotices()).toHaveLength(1);
 
-  // A new write dialog starts without the earlier unknown outcome.
+  // F1-08cp: the earlier outcome is still unknown while a new write dialog is open, and after it
+  // is cancelled.
   await click(await rejectEntry());
   await waitFor(() => expect(dialogsTitled(t.reject.title)).toHaveLength(1));
-  expect(unknownNotices()).toEqual([]);
+  expect(unknownNotices()).toHaveLength(1);
+  await click(modalButton(dialogsTitled(t.reject.title)[0]!, t.cancel));
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toEqual([]));
+  expect(unknownNotices()).toHaveLength(1);
   expect(server.writes(REJECT)).toHaveLength(1);
 });
 
@@ -468,4 +473,91 @@ it('[AC-F1-08co-UNIT#17] 驳回成功（不是结果未知）：重读账单时�
   await waitFor(() => expect(batchRow(OTHER_ID)).not.toBeNull());
   expect(bodyLoading()).toBe(false);
   expect(server.writes(REJECT)).toHaveLength(1);
+});
+
+/** 【重新读取】 of the unknown-outcome notice. */
+function readAgainButton(): HTMLButtonElement {
+  const [notice] = unknownNotices();
+  expect(notice).toBeTruthy();
+  const buttons = Array.from(notice!.querySelectorAll<HTMLButtonElement>('button')).filter(
+    (node) => node.textContent?.replace(/\s/g, '') === t.outcomeUnknown.readAgain,
+  );
+  expect(buttons).toHaveLength(1);
+  return buttons[0]!;
+}
+
+const busy = (button: HTMLElement): boolean =>
+  button.hasAttribute('disabled') || button.classList.contains('ant-btn-loading');
+
+const billReads = (server: ReturnType<typeof createServer>): number =>
+  server.log.filter((entry) => entry.method === 'GET' && entry.path === BILL_PATH).length;
+
+it('[AC-F1-08cp-UNIT#8] 驳回结果未知、账单读回后：提示条里的【重新读取】在正文下方；点它只发账单 GET、主体回到读取中，在途时是加载态（不带 disabled）、点了不发请求，读回后改写读取时刻', async () => {
+  const server = createServer([() => new Response('<html>test gateway</html>', { status: 502 })]);
+  await mount(server.fetch);
+  await reject();
+  await waitFor(() => expect(unknownNotices()).toHaveLength(1));
+  await waitFor(() =>
+    expect(unknownNotices()[0]!.textContent).toMatch(/已重新读取账单（读取于 \d{2}:\d{2}:\d{2}）/),
+  );
+  await waitFor(() => expect(busy(readAgainButton())).toBe(false));
+  // Below the text on the left: no action column beside it, a small button.
+  const notice = unknownNotices()[0]!;
+  expect(notice.querySelector('.ant-alert-action')).toBeNull();
+  expect(notice.querySelector('.ant-alert-description')?.contains(readAgainButton())).toBe(true);
+  expect(readAgainButton().classList.contains('ant-btn-sm')).toBe(true);
+
+  const posts = server.log.filter((entry) => entry.method === 'POST').length;
+  const reads = billReads(server);
+  server.hold(true);
+  await click(readAgainButton());
+  await waitFor(() => expect(billReads(server)).toBe(reads + 1));
+  await waitFor(() => expect(server.held()).toBe(1));
+  expect(unknownNotices()[0]!.textContent).toContain(t.outcomeUnknown.reading);
+  expect(bodyLoading()).toBe(true);
+  // Loading, not disabled (F1-08cp G4: a disabled button can hardly be read on the warning).
+  expect(readAgainButton().classList.contains('ant-btn-loading')).toBe(true);
+  expect(readAgainButton().hasAttribute('disabled')).toBe(false);
+  // A click while the read is on its way sends nothing.
+  await click(readAgainButton());
+  await pause();
+  expect(billReads(server)).toBe(reads + 1);
+
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  await waitFor(() => expect(busy(readAgainButton())).toBe(false));
+  expect(unknownNotices()[0]!.textContent).toMatch(/已重新读取账单（读取于 \d{2}:\d{2}:\d{2}）/);
+  expect(bodyLoading()).toBe(false);
+  expect(billReads(server)).toBe(reads + 1);
+  expect(server.log.filter((entry) => entry.method === 'POST')).toHaveLength(posts);
+  expect(server.writes(REJECT)).toHaveLength(1);
+});
+
+it('[AC-F1-08cp-UNIT#9] 驳回结果未知后再开写操作对话框并取消：提示条一直在；之后另一次写成功才清掉并照原提示', async () => {
+  const server = createServer([
+    () => new Response('<html>test gateway</html>', { status: 502 }),
+    () => envelope(0, {}),
+  ]);
+  await mount(server.fetch);
+  await reject();
+  await waitFor(() => expect(unknownNotices()).toHaveLength(1));
+  await waitFor(() => expect(bodyLoading()).toBe(false));
+
+  await click(await rejectEntry());
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toHaveLength(1));
+  expect(unknownNotices()).toHaveLength(1);
+  await click(modalButton(dialogsTitled(t.reject.title)[0]!, t.cancel));
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toEqual([]));
+  await pause();
+  expect(unknownNotices()).toHaveLength(1);
+  expect(server.writes(REJECT)).toHaveLength(1);
+
+  // This write's own definite result replaces the earlier unknown outcome.
+  await reject();
+  await waitFor(() => expect(server.writes(REJECT)).toHaveLength(2));
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toEqual([]));
+  await waitFor(() => expect(unknownNotices()).toEqual([]));
+  await waitFor(() => expect(screen.getByText(t.reject.done)).toBeTruthy());
 });

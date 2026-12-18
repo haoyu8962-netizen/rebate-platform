@@ -109,6 +109,13 @@ export const reconTexts = {
       '这张差错单已经处理完（可能是这次提交已经生效，也可能是别人处理的），不需要再提交，点【取消】离开即可。',
     unread: '没能读到最新状态，可以点【重新读取】再读一次。',
     readAgain: '重新读取',
+    /**
+     * F1-08cp: after an unknown outcome, a later submit was refused with no reply of its own (the
+     * 4xx without a branch). Said in the red line above the unknown-outcome notice; it does not
+     * call it a failure nor ask to submit again.
+     */
+    refusedAgain:
+      '刚才的再次提交没有被受理；本窗口此前的提交结果仍然未知，请先看下面读到的最新状态。',
   },
   close: {
     title: '关闭差错单（不处理）',
@@ -120,6 +127,8 @@ export const reconTexts = {
     cancel: '取消',
     invalid: '请填写关闭原因（去掉首尾空白后 1–200 字）',
     rejected: '关闭原因不符合要求，请修改后再提交',
+    /** F1-08cp: the same field refusal after an unknown outcome (that earlier body was never applied). */
+    rejectedAfterUnknown: '关闭原因不符合要求，此前的提交没有生效，请修改后再提交',
     done: (released: number): string => `差错单已关闭（不处理），已解除 ${released} 笔提现冻结。`,
     conflict: '该差错单的状态已变化（可能已被他人处理），已重新读取最新状态。',
     changed: '请求内容有变化，请关闭对话框后重新提交。',
@@ -128,6 +137,9 @@ export const reconTexts = {
     // `outcomeUnknown.title` with the state the page reads again.
     unknown:
       '这次关闭可能已经生效。请先看下面读到的最新状态再决定。只有确认还没生效、仍需关闭时，才在本窗口提交：本窗口内提交只会生效一次；关掉本窗口再打开，算新的一次提交。',
+    /** F1-08cp: the unknown-outcome text once this dialog can no longer submit (10403, 20901). */
+    unknownNoSubmit:
+      '这次关闭可能已经生效。本窗口现在不能再提交，请以下面读到的最新状态为准，核对后点【取消】离开。',
     forbidden: '无权限关闭差错单（需要 fund.recon）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '关闭失败，请稍后重试。',
@@ -145,6 +157,9 @@ export const reconTexts = {
     cancel: '取消',
     invalid: '备注去掉首尾空白后最多 200 字',
     rejected: '备注不符合要求（去掉首尾空白后 1–200 字），请修改后再提交',
+    /** F1-08cp: the same field refusal after an unknown outcome (that earlier body was never applied). */
+    rejectedAfterUnknown:
+      '备注不符合要求（去掉首尾空白后 1–200 字），此前的提交没有生效，请修改后再提交',
     stepUpOperation: '核销差错单（原提现单记为接口打款成功）',
     stepUpAgain: '动态码已失效，请重新验证后继续（沿用同一次提交）。',
     done: (released: number): string =>
@@ -156,6 +171,9 @@ export const reconTexts = {
     running: '上一次提交仍在处理中，请稍后刷新查看结果。',
     unknown:
       '这次核销可能已经生效。请先看下面读到的最新状态再决定。只有确认还没生效、仍需核销时，才在本窗口提交：本窗口内提交只会生效一次；关掉本窗口再打开，算新的一次提交。',
+    /** F1-08cp: the unknown-outcome text once this dialog can no longer submit (10403, 20901). */
+    unknownNoSubmit:
+      '这次核销可能已经生效。本窗口现在不能再提交，请以下面读到的最新状态为准，核对后点【取消】离开。',
     forbidden: '无权限核销差错单（需要 payout.execute）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '核销失败，请稍后重试。',
@@ -181,6 +199,9 @@ export const reconTexts = {
     cancel: '取消',
     invalid: '备注去掉首尾空白后最多 200 字',
     rejected: '备注不符合要求（去掉首尾空白后 1–200 字），请修改后再提交',
+    /** F1-08cp: the same field refusal after an unknown outcome (that earlier body was never applied). */
+    rejectedAfterUnknown:
+      '备注不符合要求（去掉首尾空白后 1–200 字），此前的提交没有生效，请修改后再提交',
     stepUpOperation: '黑名单复核确认扣回（扣回该订单已入账的返利）',
     stepUpAgain: '动态码已失效，请重新验证后继续（沿用同一次提交）。',
     done: (amount: string): string =>
@@ -195,6 +216,9 @@ export const reconTexts = {
     running: '上一次提交仍在处理中，请稍后刷新查看结果。',
     unknown:
       '这次扣回可能已经生效。请先看下面读到的最新状态再决定。只有确认还没生效、仍需扣回时，才在本窗口提交：本窗口内提交只会生效一次；关掉本窗口再打开，算新的一次提交。',
+    /** F1-08cp: the unknown-outcome text once this dialog can no longer submit (10403, 20901). */
+    unknownNoSubmit:
+      '这次扣回可能已经生效。本窗口现在不能再提交，请以下面读到的最新状态为准，核对后点【取消】离开。',
     forbidden: '无权限确认扣回（需要 order.blacklist_clawback）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '扣回失败，请稍后重试。',

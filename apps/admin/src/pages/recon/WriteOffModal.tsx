@@ -3,11 +3,12 @@
 // 动态码与请求由页面处理（同一对话框内重试与 10003 重放沿用同一个 Idempotency-Key），这里只收
 // 备注、显示字段旁错误与本次提交的结果提示。
 import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
 import { CountRoom } from './CountRoom.tsx';
 import { NOTE_MAX } from './model.ts';
+import { useDialogStyles, useRevealNotices } from './dialog-body.ts';
 import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.writeOff;
@@ -65,6 +66,10 @@ export function WriteOffModal({
   onSubmit,
 }: WriteOffModalProps): ReactElement {
   const errorId = useId();
+  const dialogStyles = useDialogStyles();
+  // r2: a new notice is scrolled into view inside the capped body (not on every render).
+  const content = useRef<HTMLElement>(null);
+  useRevealNotices(content, { covered, unknown: unknown !== undefined, error });
   const [note, setNote] = useState('');
   const [invalid, setInvalid] = useState(false);
   const shownError = invalid ? t.invalid : fieldError;
@@ -85,6 +90,7 @@ export function WriteOffModal({
       open
       centered
       width={520}
+      styles={dialogStyles}
       title={covered ? undefined : t.title}
       destroyOnHidden
       maskClosable={false}
@@ -98,7 +104,7 @@ export function WriteOffModal({
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+      <Flex ref={content} vertical gap={12} style={{ paddingTop: 8 }}>
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Flex vertical gap={4}>
           {summary === undefined ? null : (
@@ -138,7 +144,12 @@ export function WriteOffModal({
         )}
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
         {unknown === undefined ? null : (
-          <UnknownOutcomeAlert text={t.unknown} view={unknown} onReadAgain={onReadAgain} />
+          <UnknownOutcomeAlert
+            // G2: once this dialog can no longer submit, the text does not invite a submit here.
+            text={canSubmit ? t.unknown : t.unknownNoSubmit}
+            view={unknown}
+            onReadAgain={onReadAgain}
+          />
         )}
       </Flex>
     </Modal>

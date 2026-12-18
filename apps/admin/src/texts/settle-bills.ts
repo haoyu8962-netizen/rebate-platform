@@ -211,7 +211,9 @@ export const settleBillsTexts = {
       body: '这次操作可能已经生效。请等账单重新读取完成，以读到的最新批次状态为准，核对后再决定下一步。',
       reading: '正在重新读取账单…',
       read: (at: string): string => `已重新读取账单（读取于 ${at}）`,
-      unread: '没能读到最新账单',
+      unread: '没能读到最新账单，可以点【重新读取】再读一次',
+      /** F1-08cp: reads the bill again (no write). */
+      readAgain: '重新读取',
     },
     failed: '操作未完成，请稍后再提交',
   },

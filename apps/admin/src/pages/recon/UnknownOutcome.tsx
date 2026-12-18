@@ -63,8 +63,9 @@ export function UnknownOutcomeAlert({
           <Button
             size="small"
             autoInsertSpace={false}
+            // Loading only, not disabled (G4): a disabled button greys out on the warning and can hardly
+            // be read; antd ignores clicks while loading and the page drops a click while a read runs.
             loading={view.rereading}
-            disabled={view.rereading}
             onClick={onReadAgain}
           >
             {t.readAgain}

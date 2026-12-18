@@ -3,11 +3,12 @@
 // Idempotency-Key），这里只收原因、显示字段旁错误与本次提交的结果提示；验证期间与结果未知之后原因锁定
 // （结果未知时页面重发已发出的那份请求体）。
 import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
 import { CountRoom } from './CountRoom.tsx';
 import { REASON_MAX } from './model.ts';
+import { useDialogStyles, useRevealNotices } from './dialog-body.ts';
 import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.close;
@@ -63,6 +64,10 @@ export function CloseModal({
   onSubmit,
 }: CloseModalProps): ReactElement {
   const errorId = useId();
+  const dialogStyles = useDialogStyles();
+  // r2: a new notice is scrolled into view inside the capped body (not on every render).
+  const content = useRef<HTMLElement>(null);
+  useRevealNotices(content, { covered, unknown: unknown !== undefined, error });
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const shownError = invalid ? t.invalid : fieldError;
@@ -82,6 +87,7 @@ export function CloseModal({
       open
       centered
       width={520}
+      styles={dialogStyles}
       title={covered ? undefined : t.title}
       destroyOnHidden
       maskClosable={false}
@@ -101,7 +107,7 @@ export function CloseModal({
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+      <Flex ref={content} vertical gap={12} style={{ paddingTop: 8 }}>
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Flex vertical gap={4}>
           {summary === undefined ? null : (
@@ -139,7 +145,12 @@ export function CloseModal({
         )}
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
         {unknown === undefined ? null : (
-          <UnknownOutcomeAlert text={t.unknown} view={unknown} onReadAgain={onReadAgain} />
+          <UnknownOutcomeAlert
+            // G2: once this dialog can no longer submit, the text does not invite a submit here.
+            text={canSubmit ? t.unknown : t.unknownNoSubmit}
+            view={unknown}
+            onReadAgain={onReadAgain}
+          />
         )}
       </Flex>
     </Modal>

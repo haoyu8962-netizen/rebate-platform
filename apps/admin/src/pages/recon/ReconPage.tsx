@@ -28,6 +28,11 @@
 // 对话框里的提示如实写这次重读的结果（正在读 / 读到的状态与读取时刻 / 没读到），带只读的【重新读取】；
 // 读到已处理完时只说明不需要再提交，不禁用提交（已生效时同键重发由服务端回首次结果）。
 // 带业务码的明确拒绝先由各自分支接住，轮不到结果未知。
+// F1-08cp：结果未知的标记（连同锁定的请求体）一直带到拿到确定结果为止——成功、20902、守卫原因、不带
+// 字段的 20001 关掉对话框；20001 且字段是原因 / 备注（只按请求体校验、先于任何写入）说明同一份请求体
+// 上次也没有写入，清掉标记并解锁输入框。动态码（含取消）、40901、10403、20901 与其余 4xx 都不是确定
+// 结果：标记与锁定照旧，红色那条只说这次提交怎么了（其余 4xx 不再说「失败」）。结果未知之后点【取消】
+// 离开时只读重读一次列表与详情。详情读取只落在当时的抽屉目标上（同步核对，旧读取晚到不改写页面）。
 // 联盟对账不一致（F1-08ef）：【去订单详情】跳 /orders?platform=…&q=…；【按单号手动同步】经订单页的
 // useSyncRequest 发 {platform, order_nos: [子订单号]}，提示同订单页（noticeOf），差错单不变；20001
 // [order_nos]（该平台 max_order_nos 为 0）提示不支持按单号同步、请到订单页按时间窗同步。
@@ -166,7 +171,10 @@ interface CloseFlow {
   readonly again?: boolean;
   /** A sent body whose outcome is unknown: the reason stays as sent and only `body` is resent. */
   readonly locked?: boolean;
-  /** The last submit has an unknown outcome (its own warning in the dialog, not a failure). */
+  /**
+   * An earlier submit has an unknown outcome (its own warning in the dialog, not a failure); kept
+   * through later submits until a definite answer (see stillUnknown).
+   */
   readonly unknown?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
@@ -189,7 +197,10 @@ interface WriteOffFlow {
   readonly again?: boolean;
   /** A sent body whose outcome is unknown: the note stays as sent. */
   readonly locked?: boolean;
-  /** The last submit has an unknown outcome (its own warning in the dialog, not a failure). */
+  /**
+   * An earlier submit has an unknown outcome (its own warning in the dialog, not a failure); kept
+   * through later submits until a definite answer (see stillUnknown).
+   */
   readonly unknown?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
@@ -212,7 +223,10 @@ interface ClawbackFlow {
   readonly again?: boolean;
   /** A sent body whose outcome is unknown: the note stays as sent. */
   readonly locked?: boolean;
-  /** The last submit has an unknown outcome (its own warning in the dialog, not a failure). */
+  /**
+   * An earlier submit has an unknown outcome (its own warning in the dialog, not a failure); kept
+   * through later submits until a definite answer (see stillUnknown).
+   */
   readonly unknown?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
@@ -243,6 +257,16 @@ interface RestoreFlow {
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
+}
+
+/**
+ * F1-08cp: the unknown-outcome mark of a dialog state, carried into the state rebuilt from it (in
+ * flight, step-up, cancelled step-up, a refusal that keeps the dialog). It goes only with a
+ * definite answer: success, 20902, a guard reason, 20001 (closes the dialog), or 20001 on the
+ * reason / note (unlocks it).
+ */
+function stillUnknown(flow: { readonly unknown?: boolean }): { readonly unknown?: true } {
+  return flow.unknown === true ? { unknown: true } : {};
 }
 
 export interface ReconPageProps {
@@ -410,16 +434,21 @@ function ReconContent({
   useEffect(() => {
     if (drawer === undefined) return;
     let current = true;
+    // F1-08cp: `current` turns false only when the next render commits; a newer read asked for in
+    // the same turn (openDrawer sets drawerRef at once) must already win, so an answer lands only
+    // while this read's target is still the drawer's target.
+    const target = drawer;
+    const lands = (): boolean => current && drawerRef.current === target;
     const custom = getProvider().custom;
     if (custom === undefined) throw new Error('Missing custom data provider');
-    custom<ReconDiffDetail>({ url: itemUrl(drawer.id), method: 'get' }).then(
+    custom<ReconDiffDetail>({ url: itemUrl(target.id), method: 'get' }).then(
       (response) => {
-        if (!current) return;
+        if (!lands()) return;
         setDetail({ status: 'ready', data: response.data });
         setDetailReadAt(CONSOLE_CLOCK.now());
       },
       (cause: unknown) => {
-        if (current) setDetail({ status: codeOf(cause) === 20001 ? 'missing' : 'failed' });
+        if (lands()) setDetail({ status: codeOf(cause) === 20001 ? 'missing' : 'failed' });
       },
     );
     return () => {
@@ -460,6 +489,15 @@ function ReconContent({
    */
   const readUnknownAgain = () => {
     if (status === 'loading' || detail.status === 'loading') return;
+    reload();
+    readDetailAgain();
+  };
+
+  /**
+   * F1-08cp: left a dialog whose outcome is still unknown (【取消】): read the list and the
+   * difference once more — reads only, no write, no new notice.
+   */
+  const leftUnknown = () => {
     reload();
     readDetailAgain();
   };
@@ -563,6 +601,7 @@ function ReconContent({
     const current = flowRef.current;
     if (current === undefined || current.sending || current.verifying === true) return;
     setFlow(undefined);
+    if (current.unknown === true) leftUnknown();
   };
 
   /** The dialog's confirm: always sent first without a step-up value (only the server decides). */
@@ -597,6 +636,7 @@ function ReconContent({
       ...(current.locked === true && current.body !== undefined
         ? { locked: true, body: current.body }
         : {}),
+      ...stillUnknown(current),
       canSubmit: true,
     });
   };
@@ -613,6 +653,7 @@ function ReconContent({
       sending: true,
       body: payload,
       ...(current.locked === true ? { locked: true } : {}),
+      ...stillUnknown(current),
       canSubmit: true,
     };
     setFlow(sending);
@@ -645,6 +686,7 @@ function ReconContent({
           requestKey: current.requestKey,
           sending: false,
           ...(sending.locked === true ? { locked: true, body: payload } : {}),
+          ...stillUnknown(sending),
           canSubmit: true,
           ...patch,
         });
@@ -654,7 +696,18 @@ function ReconContent({
         // Refused before any write: verify, then replay the same key and body (no failure shown).
         setFlow({ ...sending, sending: false, verifying: true, again: stepUpToken !== undefined });
       } else if (code === 20001 && fields.includes('reason')) {
-        keep({ fieldError: t.close.rejected });
+        // Checked on the body alone before anything is written: this body was never applied, so
+        // an earlier unknown outcome is settled; the reason opens for a corrected one (same key).
+        setFlow({
+          id: current.id,
+          summary: current.summary,
+          requestKey: current.requestKey,
+          sending: false,
+          canSubmit: true,
+          // G3: after an unknown outcome the field error also says that earlier submit had no effect
+          // (the notice goes away, so it must not look as if the new error simply replaced it).
+          fieldError: sending.unknown === true ? t.close.rejectedAfterUnknown : t.close.rejected,
+        });
       } else if (code === 20001) {
         // Unknown or no longer visible: the list is read again.
         setFlow(undefined);
@@ -681,7 +734,7 @@ function ReconContent({
         reload();
         readDetailAgain();
       } else {
-        keep({ error: t.close.failed });
+        keep({ error: sending.unknown === true ? t.outcomeUnknown.refusedAgain : t.close.failed });
       }
     }
   };
@@ -702,8 +755,10 @@ function ReconContent({
   };
 
   const cancelWriteOff = () => {
-    if (writeOffRef.current?.phase === 'sending') return;
+    const current = writeOffRef.current;
+    if (current?.phase === 'sending') return;
     setWriteOff(undefined);
+    if (current?.unknown === true) leftUnknown();
   };
 
   /** The dialog's confirm: the step-up comes first (a new totp value for every write). */
@@ -720,6 +775,7 @@ function ReconContent({
       phase: 'verifying',
       note: sent,
       ...(current.locked === true ? { locked: true } : {}),
+      ...stillUnknown(current),
       canSubmit: true,
     });
   };
@@ -759,6 +815,7 @@ function ReconContent({
       phase: 'sending',
       note: current.note,
       ...(current.locked === true ? { locked: true } : {}),
+      ...stillUnknown(current),
       canSubmit: true,
     };
     setWriteOff(sending);
@@ -797,7 +854,19 @@ function ReconContent({
         setWriteOff(undefined);
         setNotice({ type: 'error', text: t.writeOff.guard[reason] });
       } else if (code === 20001 && fields.includes('note')) {
-        keep({ fieldError: t.writeOff.rejected });
+        // Checked on the body alone before anything is written: this body was never applied, so
+        // an earlier unknown outcome is settled; the note opens for a corrected one (same key).
+        setWriteOff({
+          id: current.id,
+          ref: current.ref,
+          summary: current.summary,
+          requestKey: current.requestKey,
+          phase: 'editing',
+          canSubmit: true,
+          // G3: after an unknown outcome the field error also says that earlier submit had no effect.
+          fieldError:
+            sending.unknown === true ? t.writeOff.rejectedAfterUnknown : t.writeOff.rejected,
+        });
       } else if (code === 20001) {
         setWriteOff(undefined);
         setNotice({ type: 'error', text: t.writeOff.missing });
@@ -829,7 +898,9 @@ function ReconContent({
         reload();
         readDetailAgain();
       } else {
-        keep({ error: t.writeOff.failed });
+        keep({
+          error: sending.unknown === true ? t.outcomeUnknown.refusedAgain : t.writeOff.failed,
+        });
       }
     }
   };
@@ -850,8 +921,10 @@ function ReconContent({
   };
 
   const cancelClawback = () => {
-    if (clawbackRef.current?.phase === 'sending') return;
+    const current = clawbackRef.current;
+    if (current?.phase === 'sending') return;
     setClawback(undefined);
+    if (current?.unknown === true) leftUnknown();
   };
 
   /** The dialog's confirm: the step-up comes first (a new totp value for every clawback). */
@@ -869,6 +942,7 @@ function ReconContent({
       phase: 'verifying',
       note: sent,
       ...(current.locked === true ? { locked: true } : {}),
+      ...stillUnknown(current),
       canSubmit: true,
     });
   };
@@ -891,6 +965,7 @@ function ReconContent({
       phase: 'sending',
       note: current.note,
       ...(current.locked === true ? { locked: true } : {}),
+      ...stillUnknown(current),
       canSubmit: true,
     };
     setClawback(sending);
@@ -934,7 +1009,20 @@ function ReconContent({
               : t.clawback.notSupported,
         });
       } else if (code === 20001 && fields.includes('note')) {
-        keep({ fieldError: t.clawback.rejected });
+        // Checked on the body alone before anything is written: this body was never applied, so
+        // an earlier unknown outcome is settled; the note opens for a corrected one (same key).
+        setClawback({
+          id: current.id,
+          orderKey: current.orderKey,
+          dimensions: current.dimensions,
+          expectedFen: current.expectedFen,
+          requestKey: current.requestKey,
+          phase: 'editing',
+          canSubmit: true,
+          // G3: after an unknown outcome the field error also says that earlier submit had no effect.
+          fieldError:
+            sending.unknown === true ? t.clawback.rejectedAfterUnknown : t.clawback.rejected,
+        });
       } else if (code === 20001) {
         setClawback(undefined);
         setNotice({ type: 'error', text: t.clawback.missing });
@@ -964,7 +1052,9 @@ function ReconContent({
         reload();
         readDetailAgain();
       } else {
-        keep({ error: t.clawback.failed });
+        keep({
+          error: sending.unknown === true ? t.outcomeUnknown.refusedAgain : t.clawback.failed,
+        });
       }
     }
   };
