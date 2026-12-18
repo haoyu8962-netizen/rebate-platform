@@ -14,6 +14,10 @@ type: impl
 #   ④ 写入回 10003，再要一次动态码，原键原体重发，不再发短信码；⑤ 动态码写入后结果未知，【重试】直接要动态码，原键原体，服务端只生效一次；⑥ 对照：有手机号仍走短信。
 # 冻结用例只改 modify_existing 的三条（approvals 另开 PR 登）；各目录的 fixtures.ts、helpers.ts 不改。admin-unknown-retry-refusal 的 [AC-F1-08as-ADJUST#4] [#5] 不改。探针多红一条就停下报编排。
 # RV2 资金页严格评审（money，Codex）；送审前真实启动后台走一遍四个操作，浏览器控制台 0 报错，截 1440 与 1280 宽。
+# 2026-12-18 落地（#1229，主干 e02101eef；编排 D10-4222、D10-4224）。证据边界：测试机相关 62 个文件 251 条、分段 fast、浏览器用例全绿，整套集成由 PR 必过检查跑过；页面走查（1440 / 1280，8 种情形）用真实后台外壳与页面，接口由规则测试的假服务应答——没有连真实后端、真实身份验证器与库。
+#   资金页的真实环境闭环（没登记验证手机号的测试账号在 staging 把四个操作各走一遍）还没做，要负责人的账号授权，步骤另报编排；做完之前不算验收完成。
+# 与上面「规则测试」一行的出入（D10-4222 待办二，FU-ADJUST-TOTP-TEST-GAPS）：第 ⑥ 条「对照：有手机号仍走短信」没有进新目录（[AC-F1-08ch-TOTP#6] 钉的是「重开表单是新的一次操作」），短信路径由冻结用例与实现方单测钉着；错码、取消、重开三类在新目录里只测了新建调账，红冲与批准调账的「取消后再提交」由实现方单测 [AC-F1-08ch-UNIT#5] / [#6] 覆盖。下一张动调账页的单补上。
+# 已知、未改：按钮与提示里的「短信验证」字样（FU-ADJUST-SMS-WORDING）；动态码 30 秒内重复提交被当成错码并计入连续失败（服务端既有行为，FU-TOTP-REPLAY-AS-WRONG）；contracts/error-codes.yaml 里 10003 的说明仍是旧口径（D10-4217 ⑥：不并入 CT-24zzz，另登 FU-CONTRACT-10003-ACTION，等下一张动该文件的契约单带）。
 refs: [BR-ID-34, BR-FUND-24, BR-FUND-12]
 refs_hash:
   BR-ID-34: 1f63e8d3898f
@@ -54,4 +58,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-adjustment-totp/**'
   - 'test/spec/frontend/admin-{adjustment-create,adjustment-approve,writeoff-approve,small-links,unknown-retry-refusal,unknown-relogin-marker,unknown-marker-multi-submit,adjustment-unknown-retry,adjustment-approve-stale-open}/**'
-status: todo
+status: done
+pr: 1229
