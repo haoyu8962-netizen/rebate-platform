@@ -3,7 +3,8 @@
 // 持 settle.bill 或 fund.view 可看。F1-08db 写操作（契约 CT-24zd，只给 settle.bill，每次动态码）：
 // 有待确认批次时标题区【确认立即执行】【定时执行】，待确认批次行【驳回】，定时未开始的已确认批次行
 // 【撤销定时】，PARTIAL 批次行【继续执行】，无待确认批次时【发起补充批次】。写完（或状态已变化）
-// 重新读取账单。读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
+// 重新读取账单；结果未知（F1-08co）的提示常驻在页面上，管理员关掉、下次写完或再开写操作对话框时才清掉。
+// 读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -114,6 +115,9 @@ function DetailContent({
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [items, setItems] = useState<ItemsTarget>();
   const [writing, setWriting] = useState<WriteTarget>();
+  // F1-08co: an unknown outcome stays on the page (a floating message is gone in seconds) until the
+  // administrator dismisses it, another write ends, or a new write dialog opens.
+  const [unknownText, setUnknownText] = useState<string>();
 
   useEffect(() => {
     let current = true;
@@ -143,8 +147,19 @@ function DetailContent({
 
   const finished = (outcome: WriteNotice) => {
     setWriting(undefined);
-    void notice.open({ type: outcome.type, content: outcome.text });
+    if (outcome.sticky === true) {
+      setUnknownText(outcome.text);
+    } else {
+      setUnknownText(undefined);
+      void notice.open({ type: outcome.type, content: outcome.text });
+    }
     setRefresh((value) => value + 1);
+  };
+
+  /** Opens a write dialog: a new write starts without the unknown outcome of an earlier one. */
+  const startWrite = (target: WriteTarget) => {
+    setUnknownText(undefined);
+    setWriting(target);
   };
 
   /** The write entries of a batch row (settle.bill only, by the batch's status). */
@@ -156,7 +171,7 @@ function DetailContent({
         size="small"
         danger={danger}
         autoInsertSpace={false}
-        onClick={() => setWriting({ kind: 'batch', action, batch: row })}
+        onClick={() => startWrite({ kind: 'batch', action, batch: row })}
       >
         {text}
       </Button>
@@ -317,14 +332,14 @@ function DetailContent({
             <Flex gap={8} wrap style={{ marginInlineStart: 'auto' }}>
               <Button
                 autoInsertSpace={false}
-                onClick={() => setWriting({ kind: 'confirm', mode: 'SCHEDULED' })}
+                onClick={() => startWrite({ kind: 'confirm', mode: 'SCHEDULED' })}
               >
                 {settleBillsTexts.writes.entries.schedule}
               </Button>
               <Button
                 type="primary"
                 autoInsertSpace={false}
-                onClick={() => setWriting({ kind: 'confirm', mode: 'IMMEDIATE' })}
+                onClick={() => startWrite({ kind: 'confirm', mode: 'IMMEDIATE' })}
               >
                 {settleBillsTexts.writes.entries.confirmNow}
               </Button>
@@ -355,7 +370,7 @@ function DetailContent({
           styles={{ body: { padding: 0 } }}
           extra={
             canWrite && canLaunchSupplement(bill) ? (
-              <Button autoInsertSpace={false} onClick={() => setWriting({ kind: 'supplement' })}>
+              <Button autoInsertSpace={false} onClick={() => startWrite({ kind: 'supplement' })}>
                 {settleBillsTexts.writes.entries.supplement}
               </Button>
             ) : undefined
@@ -390,6 +405,16 @@ function DetailContent({
         role="note"
         message={canWrite ? settleBillsTexts.writeNotice : settleBillsTexts.viewOnlyNotice}
       />
+      {unknownText === undefined ? null : (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          role="alert"
+          message={unknownText}
+          onClose={() => setUnknownText(undefined)}
+        />
+      )}
       {body}
       {items === undefined ? null : (
         <BatchItemsDrawer

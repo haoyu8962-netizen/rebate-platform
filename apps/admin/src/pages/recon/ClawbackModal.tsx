@@ -31,8 +31,10 @@ export interface ClawbackModalProps {
   readonly locked: boolean;
   /** Error next to the note field (server 20001 [note]). */
   readonly fieldError: string | undefined;
-  /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
+  /** Outcome of the last submit that keeps the dialog open (20901, 40901, unknown outcome, …). */
   readonly error: string | undefined;
+  /** `error` tells an unknown outcome: shown as a warning, not as a failure. */
+  readonly unknown?: boolean;
   /** False after an answer that must not be resent from this dialog (20901, 10403). */
   readonly canSubmit: boolean;
   readonly onCancel: () => void;
@@ -53,6 +55,7 @@ export function ClawbackModal({
   locked,
   fieldError,
   error,
+  unknown = false,
   canSubmit,
   onCancel,
   onSubmit,
@@ -130,7 +133,9 @@ export function ClawbackModal({
             {shownError}
           </Typography.Text>
         )}
-        {error === undefined ? null : <Alert type="error" showIcon message={error} />}
+        {error === undefined ? null : (
+          <Alert type={unknown ? 'warning' : 'error'} showIcon message={error} />
+        )}
       </Flex>
     </Modal>
   );

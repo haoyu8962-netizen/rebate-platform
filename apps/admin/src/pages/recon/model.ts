@@ -421,10 +421,6 @@ export function rejectedFields(cause: unknown): readonly string[] {
 export const codeOf = (cause: unknown): number | undefined =>
   cause instanceof AdminApiError ? cause.code : undefined;
 
-/** A failure of the request itself (no answer read): resending the same close is safe. */
-export const isNetwork = (cause: unknown): boolean =>
-  cause instanceof AdminApiError && cause.kind === 'network';
-
 /** The two difference types 【确认恢复】 applies to (restoreAdminReconDiff, BR-FUND-22). */
 export const RESTORE_TYPES: readonly ReconDiffType[] = ['appeal_restore', 'platform_restore'];
 

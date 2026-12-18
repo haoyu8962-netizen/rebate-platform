@@ -204,6 +204,9 @@ export const settleBillsTexts = {
     changed: '状态已变化，已重新读取账单，请核对后再操作',
     forbidden: '当前账号没有 settle.bill 权限，不能执行此操作',
     batchMissing: '批次不存在或已不可见，已重新读取账单',
+    // F1-08co: confirm / reject / cancel-schedule / resume got no definite answer; read again.
+    outcomeUnknown:
+      '结果未知：这次操作可能已经生效，页面已重新读取账单。请先核对最新状态再决定下一步。',
     failed: '操作未完成，请稍后再提交',
   },
 } as const;

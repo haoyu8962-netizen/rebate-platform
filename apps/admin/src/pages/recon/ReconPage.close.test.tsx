@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
-import { STEP_UP_URL, type ReconDiffDetail } from './model.ts';
+import { STEP_UP_URL, statusLabel, type ReconDiffDetail } from './model.ts';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，整条流程可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 30_000 });
@@ -57,21 +57,32 @@ function envelope(code: number, data: unknown, status = 200): Response {
 
 const stepUpRequired = (): Response => envelope(10003, { tier: 'sudo' }, 403);
 const running = (): Response => envelope(40901, null, 409);
+const CLOSED: ReconDiffDetail = {
+  ...DETAIL,
+  status: 'closed',
+  closed_at: '2026-10-21T10:00:00+08:00',
+  updated_at: '2026-10-21T10:00:00+08:00',
+  resolution: { reason: REASON },
+};
 function closed(): Response {
-  const item: ReconDiffDetail = {
-    ...DETAIL,
-    status: 'closed',
-    closed_at: '2026-10-21T10:00:00+08:00',
-    updated_at: '2026-10-21T10:00:00+08:00',
-    resolution: { reason: REASON },
-  };
-  return envelope(0, { recon_diff: item, released_hold_count: 2 });
+  return envelope(0, { recon_diff: CLOSED, released_hold_count: 2 });
 }
 
-/** Answers the list, the detail and the step-up; each close takes the next scripted answer. */
+/**
+ * Answers the list, the detail and the step-up; each close takes the next scripted answer. Reads
+ * answer the difference as `setItem` last left it (DETAIL unless a test changes it); while `hold`
+ * is on, a read is answered only at `release`, with the state it had when it was sent.
+ */
 function createServer(closeAnswers: (() => Response)[]) {
   const log: Logged[] = [];
   let issued = 0;
+  let item: ReconDiffDetail = DETAIL;
+  let holding = false;
+  const held: (() => void)[] = [];
+  const read = (response: Response): Promise<Response> =>
+    holding
+      ? new Promise<Response>((resolve) => held.push(() => resolve(response)))
+      : Promise.resolve(response);
   const fetch: typeof globalThis.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -82,9 +93,8 @@ function createServer(closeAnswers: (() => Response)[]) {
       body: init?.body,
     });
     if (method === 'GET' && url.pathname === LIST)
-      return Promise.resolve(envelope(0, { items: [DETAIL], page: 1, page_size: 20, total: 1 }));
-    if (method === 'GET' && url.pathname === `${LIST}/${ID}`)
-      return Promise.resolve(envelope(0, DETAIL));
+      return read(envelope(0, { items: [item], page: 1, page_size: 20, total: 1 }));
+    if (method === 'GET' && url.pathname === `${LIST}/${ID}`) return read(envelope(0, item));
     if (method === 'POST' && url.pathname === STEP_UP_URL) {
       issued += 1;
       return Promise.resolve(
@@ -105,6 +115,18 @@ function createServer(closeAnswers: (() => Response)[]) {
   };
   return {
     fetch,
+    log,
+    setItem: (next: ReconDiffDetail) => {
+      item = next;
+    },
+    hold: (on: boolean) => {
+      holding = on;
+    },
+    held: () => held.length,
+    /** Answers every held read, oldest first. */
+    release: () => {
+      for (const answer of held.splice(0)) answer();
+    },
     closes: () => log.filter((entry) => entry.method === 'POST' && entry.path === CLOSE),
     verifies: () => log.filter((entry) => entry.method === 'POST' && entry.path === STEP_UP_URL),
   };
@@ -278,4 +300,111 @@ it('[AC-F1-08cn-UNIT#3] 关掉关闭对话框再重新打开是新的一次操�
   expect(fresh.headers.get('Idempotency-Key')).not.toBe(first!.headers.get('Idempotency-Key'));
   expect(server.verifies()).toHaveLength(1);
   expect(stepUpDialogs()).toEqual([]);
+});
+
+it('[AC-F1-08co-UNIT#7] 关闭收不带外壳的 502：提示结果未知并重读，原因锁定；再提交的请求体与第一次逐字节相同、同键', async () => {
+  const gateway = (): Response => new Response('<html>test gateway</html>', { status: 502 });
+  const server = createServer([gateway, closed]);
+  await mount(server.fetch);
+  await openClose(REASON);
+  await click(confirmButton());
+  await waitFor(() => expect(screen.getByText(t.close.unknown)).toBeTruthy());
+  expect(document.body.textContent).not.toContain(t.close.failed);
+  expect(dialogsTitled(t.close.title)).toHaveLength(1);
+  const field = reasonField();
+  expect(field.value).toBe(REASON);
+  expect(field.disabled).toBe(true);
+  // The list and the drawer's difference are read again after the write.
+  await waitFor(() => {
+    const reads = server.log
+      .slice(server.log.indexOf(server.closes()[0]!) + 1)
+      .filter((entry) => entry.method === 'GET');
+    expect(reads.map((entry) => entry.path)).toEqual(
+      expect.arrayContaining([LIST, `${LIST}/${ID}`]),
+    );
+  });
+  // Nothing is resent by the page itself.
+  await act(async () => {
+    await new Promise<void>((done) => setTimeout(done, 300));
+  });
+  expect(server.closes()).toHaveLength(1);
+
+  await click(confirmButton());
+  await waitFor(() => expect(server.closes()).toHaveLength(2));
+  await waitFor(() => expect(screen.getByText(t.close.done(2))).toBeTruthy());
+  const [first, second] = server.closes();
+  expect(second!.headers.get('Idempotency-Key')).toBe(first!.headers.get('Idempotency-Key'));
+  expect(second!.body).toBe(first!.body);
+  expect(JSON.parse(String(second!.body))).toEqual({ reason: REASON });
+  expect(server.verifies()).toEqual([]);
+  expect(dialogsTitled(t.close.title)).toEqual([]);
+});
+
+/** The status tag of the difference's row in the list. */
+function rowStatus(): string {
+  const tags = Array.from(
+    document.querySelectorAll<HTMLElement>(`tr[data-row-key="${ID}"] .ant-tag`),
+  );
+  expect(tags).toHaveLength(1);
+  return tags[0]!.textContent?.trim() ?? '';
+}
+
+/** The status tags (open / closed only) shown in the open drawer. */
+function drawerStatuses(): string[] {
+  const labels = [statusLabel('processing'), statusLabel('closed')];
+  return Array.from(document.querySelectorAll<HTMLElement>('.ant-drawer-open .ant-tag'))
+    .map((node) => node.textContent?.trim() ?? '')
+    .filter((text) => labels.includes(text));
+}
+
+it('[AC-F1-08co-UNIT#8] 关闭结果未知后的重读还没回来时同框再提交成功：迟到的旧读取不把列表与抽屉盖回处理中，成功提示保留', async () => {
+  const answers: (() => Response)[] = [];
+  const server = createServer(answers);
+  answers.push(
+    () => new Response('<html>test gateway</html>', { status: 502 }),
+    () => {
+      // The second submit closes the difference on the server.
+      server.setItem(CLOSED);
+      return closed();
+    },
+  );
+  await mount(server.fetch);
+  await openClose(REASON);
+  expect(rowStatus()).toBe(statusLabel('processing'));
+
+  // The reads sent after the unknown outcome are slow: held, still carrying the older state.
+  server.hold(true);
+  await click(confirmButton());
+  await waitFor(() => expect(screen.getByText(t.close.unknown)).toBeTruthy());
+  await waitFor(() => {
+    const reads = server.log
+      .slice(server.log.indexOf(server.closes()[0]!) + 1)
+      .filter((entry) => entry.method === 'GET');
+    expect(reads.map((entry) => entry.path)).toEqual(
+      expect.arrayContaining([LIST, `${LIST}/${ID}`]),
+    );
+  });
+  expect(server.held()).toBeGreaterThanOrEqual(2);
+
+  server.hold(false);
+  await click(confirmButton());
+  await waitFor(() => expect(server.closes()).toHaveLength(2));
+  await waitFor(() => expect(screen.getByText(t.close.done(2))).toBeTruthy());
+  expect(dialogsTitled(t.close.title)).toEqual([]);
+  // The reads sent after the success answer the closed difference.
+  await waitFor(() => {
+    expect(screen.queryByText(t.loading)).toBeNull();
+    expect(rowStatus()).toBe(statusLabel('closed'));
+    expect(drawerStatuses()).toEqual([statusLabel('closed')]);
+  });
+
+  // The older reads come back late, with the difference still processing.
+  server.release();
+  await act(async () => {
+    await new Promise<void>((done) => setTimeout(done, 100));
+  });
+  expect(rowStatus()).toBe(statusLabel('closed'));
+  expect(drawerStatuses()).toEqual([statusLabel('closed')]);
+  expect(screen.getByText(t.close.done(2))).toBeTruthy();
+  expect(server.closes()).toHaveLength(2);
 });
