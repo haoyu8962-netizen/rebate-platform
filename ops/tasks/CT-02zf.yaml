@@ -1,0 +1,39 @@
+id: CT-02zf
+repo: rebate-platform
+title: '契约小单（D10-4210）：H5 会调的 6 个登录操作 X-Device-Id 改为选填——listMessages、markMessagesRead、getEarningsSummary、listWalletLedger、getMyInvite、listOrderClaims 的 DeviceId 换成现有 OptionalDeviceId'
+type: contract
+# 2026-12-18 funds 线草稿（编排 D10-4210 ②③；native-android 12-18 05:38 诊断）。H5 客户端按设计不发 X-Device-Id（app-api.ts 注释；冻结用例 h5-app-api/headers.test.ts 断言不发），契约却在这 6 个 H5 会调的登录操作上要求必带 → 路由校验 400 / 20001 fields [x-device-id]，H5 五个页面打不开。04 §5 公共请求头只列头名、不说各接口必带；03 §4.2 同。
+# 改法（方案甲）：只把这 6 个 operation 的 `$ref: '#/components/parameters/DeviceId'` 换成 `OptionalDeviceId`（组件已存在，04 §5 未改）；其余 83 个 DeviceId 操作、签名操作（含 POST /v1/orders/claims，经原生 net.signedRequest 发）、H5 代码、headers.test.ts、三端原生都不动。身份、限流、幂等只认令牌（服务端 6 个 controller 已核：不读该头；orders 的 deviceId 取自令牌 principal.device_id）；实现中若发现这 6 个有服务端代码读该头，停下报编排。
+# 零破坏：必填参数改选填，oasdiff 预期非破坏，以 CI 为准。重生成 packages/contracts-ts/** 与 route-schemas.gen.ts；auth / signing / min-version 三份生成物按 pnpm contracts:codegen 结果，无变化不提交。
+# 规则测试两条（任务说明见 couli-runs/CT-02zf/test-brief.md）：甲 H5 客户端实发的请求头过真实契约路由校验，6 个都过，主干上先红；乙 H5 源码里调到的每个操作，契约必填头都在 H5 实发集合里，清单从源码扫，不手抄。
+# 冻结用例（D10-4215 准，approvals 288）：探针（主干改 6 处 + 重生成，--tests 1605 文件 14452 条 + 分段 fast）只红 [CT-04f#1]，登 modify_existing；改动前主干 6 / 6 红（不入库临时测试）。基准文件不变。refs 取 BR-ID-32（H5 凭 h5_token 调接口、签名接口经 net.signedRequest 原生代发），供 rule_change 的 br。
+# 排序（D10-4210 ④）：契约槽一次一张，CT-24zzz 合并后才占槽起实现；分佣上限契约单排在本单之后。落地后 ops 重部署 staging、native-android 复核五页，上线清单加一项（⑤）。评审 Codex contract（不可用按 #36 独立 Claude）。
+refs: [BR-ID-32]
+refs_hash:
+  BR-ID-32: c5f3ac98f9e0
+contract_sections: ['5']
+deps: []
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/platform/validation/{signing-routes,route-schemas}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+test_paths:
+  - 'test/spec/frontend/h5-contract-headers/**' # 新目录
+  - 'test/spec/contracts/order-claims/operations.test.ts' # modify_existing：[CT-04f#1] GET 分支参数期望（D10-4215）
+modify_existing:
+  - file: 'test/spec/contracts/order-claims/operations.test.ts'
+    test: '[CT-04f#1] %s 的 %s 鉴权、签名、幂等和版本门禁完整'
+    reason: rule_change
+    br: [BR-ID-32]
+    ruling: D10-4215
+    note: 'D10-4210 ② 把 listOrderClaims 的 DeviceId 换成 OptionalDeviceId（H5 不发 X-Device-Id，身份只认令牌）。块内只改 :38 GET 分支的参数期望：commonHeaders 去掉 DeviceId、加 OptionalDeviceId；POST 分支（签名领单仍必带 DeviceId）、kit.ts、其余断言与标题一字不动。get 行期望变、post 行期望不变。变异：listOrderClaims 改回 DeviceId 即红。'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'pnpm contracts:check'
+  - 'test/spec/frontend/h5-contract-headers/**'
+status: todo
+pr: null
