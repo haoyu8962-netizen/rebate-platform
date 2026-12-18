@@ -19,7 +19,7 @@ import {
 } from '../../providers/access-control/index.ts';
 import { createAuthProvider, type AdminAuthProvider } from '../../providers/auth/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
-import { selectAdminMenuGroups } from '../../resources/index.ts';
+import { findMenuItem, selectAdminMenuGroups } from '../../resources/index.ts';
 import { loginText } from '../../texts/login.ts';
 import { shellTexts } from '../../texts/shell.ts';
 
@@ -120,12 +120,11 @@ it('[AC-F1-08cs-UNIT#21] a page without its menu is gone back to by an account t
     '/settle-bills/2026-09',
     '/fund-ledger',
     '/adjustments',
-    '/invite-rewards',
   ];
   const viewer = only('fund.view');
   for (const pathname of direct) expect(back(pathname, '', viewer), pathname).toBe(pathname);
-  // 配置中心 itself does not open with its subpage, and nothing here reads users or orders.
-  for (const pathname of ['/config', '/users', `/orders/${ID}`, '/claims'])
+  // 邀请奖励发放记录 exports no check of its own: it goes by 配置中心, which fund.view does not show.
+  for (const pathname of ['/invite-rewards', '/config', '/users', `/orders/${ID}`, '/claims'])
     expect(back(pathname, '', viewer), pathname).toBeUndefined();
 
   // user.lookup reads 余额流水 and none of the others: those would only say 「没有权限」.
@@ -134,6 +133,43 @@ it('[AC-F1-08cs-UNIT#21] a page without its menu is gone back to by an account t
   expect(back('/users', '', support)).toBe('/users');
   for (const pathname of [...direct, '/recon'])
     expect(back(pathname, '', support), pathname).toBeUndefined();
+});
+
+it('[AC-F1-08cs-UNIT#29] a page with its own read check goes by it, even for an account that sees the menu', () => {
+  const menuShows = (id: string, account: PermissionSnapshot) =>
+    findMenuItem(selectAdminMenuGroups(account), id) !== undefined;
+
+  // payout.execute alone works in the payout tabs of /withdrawals, yet reads no withdrawal.
+  const payer = only('dashboard.view', 'payout.execute');
+  expect(menuShows('withdrawals', payer)).toBe(true);
+  expect(back('/withdrawals', '?tab=queue', payer)).toBe('/withdrawals?tab=queue');
+  expect(back(`/withdrawals/${ID}`, '', payer)).toBeUndefined();
+  // payout.manual_entry alone shows the menu too, but has no tab there: only 「没有权限」.
+  const recorder = only('dashboard.view', 'payout.manual_entry');
+  expect(menuShows('withdrawals', recorder)).toBe(true);
+  expect(back('/withdrawals', '', recorder)).toBeUndefined();
+  expect(back(`/withdrawals/${ID}`, '', recorder)).toBeUndefined();
+
+  const uploader = only('settle.statement_upload');
+  expect(menuShows('settle-bills', uploader)).toBe(true);
+  for (const pathname of ['/settle-bills', '/settle-bills/2026-09']) {
+    expect(back(pathname, '', uploader), pathname).toBeUndefined();
+    expect(back(pathname, '', only('settle.bill')), pathname).toBe(pathname);
+  }
+  const cashier = only('fund.cash_entry');
+  expect(menuShows('fund-ledger', cashier)).toBe(true);
+  expect(back('/fund-ledger', '', cashier)).toBeUndefined();
+  const refunder = only('pay.refund');
+  expect(menuShows('pay-orders', refunder)).toBe(true);
+  for (const pathname of ['/pay-orders', `/pay-orders/${ID}`]) {
+    expect(back(pathname, '', refunder), pathname).toBeUndefined();
+    expect(back(pathname, '', only('pay.view')), pathname).toBe(pathname);
+  }
+});
+
+it('[AC-F1-08cs-UNIT#30] /invite-rewards is gone back to by who sees 配置中心', () => {
+  expect(back('/invite-rewards', '', only('config.business'))).toBe('/invite-rewards');
+  expect(back('/invite-rewards', '', only('fund.view'))).toBeUndefined();
 });
 
 function ok(data: unknown): Response {
@@ -317,4 +353,11 @@ it('[AC-F1-08cs-UNIT#26] fund.view alone goes back to the withdrawal it was read
   );
   expect(window.location.pathname).toBe(`/withdrawals/${ID}`);
   expect(screen.queryByText('page:ledger')).toBeNull();
+});
+
+it('[AC-F1-08cs-UNIT#31] payout.execute without a read key lands on its default page, not on the withdrawal', async () => {
+  window.history.replaceState(null, '', `/withdrawals/${ID}`);
+  mount(async () => only('dashboard.view', 'payout.execute'));
+  await login();
+  await expectAt('dashboard', '/dashboard');
 });

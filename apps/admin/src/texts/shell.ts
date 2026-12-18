@@ -37,7 +37,7 @@ export const sessionExpiryTexts = {
   /** 到最长时限的那种：标题就说清这次续不了。 */
   titleAbsolute: '登录即将到期，这次不能延长',
   remaining: timeToExit,
-  /** 点【知道了】之后留在页面顶部的一条。 */
+  /** 点【知道了】之后留在页面底部的一条。 */
   remainingAbsolute: (minutes: number, seconds: number): string =>
     `本次登录不能延长，${timeToExit(minutes, seconds)}，请尽快保存。`,
   idle: '已有一段时间没有操作，到点会自动退出登录，没保存的内容会丢失。要接着用，请点【继续使用】。',

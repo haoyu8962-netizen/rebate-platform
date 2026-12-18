@@ -162,6 +162,9 @@ it('[AC-F1-08cs-UNIT#27] once put away, a line that takes no clicks counts down 
   const line = screen.getByRole('timer');
   expect(line.textContent).toBe(t.remainingAbsolute(1, 55));
   expect(line.parentElement?.style.pointerEvents).toBe('none');
+  // At the bottom: the top holds the titles and the close buttons of the drawers.
+  expect(line.parentElement?.style.bottom).toMatch(/^\d+px$/);
+  expect(line.parentElement?.style.top).toBe('');
   expect(screen.queryByRole('dialog')).toBeNull();
   h.setNow(NOW + 61_000);
   act(() => void vi.advanceTimersByTime(1000));

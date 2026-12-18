@@ -66,6 +66,7 @@ import { KillSwitchesPage } from './pages/kill-switches/index.ts';
 import { MessagesPage } from './pages/messages/index.ts';
 import { OrderDetailPage, OrdersPage } from './pages/orders/index.ts';
 import { PayOrderDetailPage, PayOrdersPage } from './pages/pay-orders/index.ts';
+import { canReadPayOrders } from './pages/pay-orders/PayOrdersPage.tsx';
 import { PlatformIconsPage } from './pages/platform-icons/index.ts';
 import { ReconPage } from './pages/recon/index.ts';
 import { RiskPage } from './pages/risk/index.ts';
@@ -83,7 +84,7 @@ import {
   WithdrawalsPage,
   withdrawalIdOf,
 } from './pages/withdrawals/index.ts';
-import { canRead as canReadWithdrawals } from './pages/withdrawals/model.ts';
+import { canRead as canReadWithdrawals, canSeePayouts } from './pages/withdrawals/model.ts';
 import { UserDetailView } from './pages/users/UserDetailView.tsx';
 import { LoginPage } from './pages/login/index.ts';
 import {
@@ -236,20 +237,17 @@ function menuIdOfPath(path: string): string {
 const LOGIN_ROUTE = 'login';
 
 /**
- * Pages ShellFrame also opens by address without their menu, and who reads them then (the page's own
- * check). Keyed by menu, list and details alike; 邀请奖励发放记录 by its own route, as 配置中心 itself
- * stays closed. 对账与差错 and 用户 open by address too, but their menus already show for every
- * permission that reads them (pages/recon/ReconPage.tsx, pages/users/UsersPage.tsx).
+ * The pages that export their own read check, by menu (list and details alike). Only checks the
+ * pages export stand here: a page without one is judged by its menu (returnTargetOf).
  */
-const READ_WITHOUT_MENU = new Map<string, (access: AccessControl) => boolean>([
+const OWN_READ = new Map<string, (access: AccessControl) => boolean>([
   [WITHDRAWALS_MENU_ID, canReadWithdrawals],
   [SETTLE_BILLS_MENU_ID, canReadSettleBills],
   [LEDGER_MENU_ID, canReadLedger],
   [FUND_LEDGER_MENU_ID, canReadFundLedger],
   // Either tab: one that reads neither 调账单 nor 坏账核销 only sees 「没有权限」.
   [ADJUSTMENTS_MENU_ID, (access) => canReadAdjustments(access) || canReadWriteoffs(access)],
-  // pages/invite-rewards/InviteRewardsPage.tsx (`allowed`).
-  [INVITE_REWARDS_ROUTE, (access) => access.can('fund.view')],
+  [PAY_ORDERS_MENU_ID, canReadPayOrders],
 ]);
 
 /** The address the login page took the place of (F1-08cs); kept in memory only. */
@@ -262,9 +260,12 @@ export interface ReturnAddress {
 
 /**
  * Where a finished login goes back to: `address` itself when it is, as written, a page this account
- * can read — of a menu in `groups` (what it sees), or one of READ_WITHOUT_MENU it reads — else
- * undefined (the usual landing page). Nothing is repaired on the way: doubled or encoded slashes,
- * backslashes and colons are never a page here.
+ * can read, else undefined (the usual landing page). Nothing is repaired on the way: doubled or
+ * encoded slashes, backslashes and colons are never a page here. Who reads a page:
+ * 1. one in OWN_READ: whoever its own check lets read, whether or not the menu shows;
+ * 2. the list address /withdrawals also for who sees its payout tabs (payout.execute alone gets
+ *    打款队列 and 结果待确认 there, without the list); never a withdrawal's detail;
+ * 3. any other: whoever sees its menu in `groups`.
  */
 export function returnTargetOf(
   address: ReturnAddress | undefined,
@@ -277,10 +278,10 @@ export function returnTargetOf(
   const path = pathname.slice(1);
   if (path === '' || path === LOGIN_ROUTE || path === UNION_CALLBACK_ROUTE) return undefined;
   const menuId = menuIdOfPath(path);
-  if (findMenuItem(groups, menuId) === undefined) {
-    const reads = READ_WITHOUT_MENU.get(path === INVITE_REWARDS_ROUTE ? path : menuId);
-    if (reads?.(access) !== true) return undefined;
-  }
+  const ownRead = OWN_READ.get(menuId);
+  let reads = ownRead === undefined ? findMenuItem(groups, menuId) !== undefined : ownRead(access);
+  if (path === WITHDRAWALS_MENU_ID && canSeePayouts(access)) reads = true;
+  if (!reads) return undefined;
   const target = `${pathname}${search}`;
   // Whatever the rules above let through, the router only ever gets a path of this site.
   return /^\/[^/\\]/.test(target) ? target : undefined;

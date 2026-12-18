@@ -3,7 +3,7 @@
 // period runs out, 【继续使用】 reads the operator's own permissions once; the guard extends the
 // session when that read succeeds (and withdraws the notice, which closes the dialog). At the
 // absolute limit nothing can be extended: the dialog says so in its title and, once put away to
-// save, leaves a line with the countdown at the top of the page that takes no clicks.
+// save, leaves a line with the countdown at the bottom of the page that takes no clicks.
 import { Alert, Button, Flex, Modal, Typography, theme } from 'antd';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { AdminAuthProvider, ExpiryNotice } from '../../providers/auth/index.ts';
@@ -33,7 +33,7 @@ interface ExpiryWatchProps {
 
 function ExpiryWatch({ auth, getNotice }: ExpiryWatchProps): ReactElement | null {
   const notice = useSyncExternalStore(auth.subscribe, getNotice, getNotice);
-  // The end 【知道了】 was pressed for: its dialog does not come back, the line at the top stays.
+  // The end 【知道了】 was pressed for: its dialog does not come back, the line stays.
   const [acknowledgedEnd, setAcknowledgedEnd] = useState<number | undefined>(undefined);
   if (notice === null) return null;
   if (notice.endsAt === acknowledgedEnd) return <ExpiryLine auth={auth} endsAt={notice.endsAt} />;
@@ -81,13 +81,20 @@ function ExpiryLine({ auth, endsAt }: ExpiryLineProps): ReactElement {
       style={{
         position: 'fixed',
         insetInline: 0,
-        top: token.marginXS,
+        bottom: token.margin,
         zIndex: Z_INDEX,
         pointerEvents: 'none',
       }}
     >
       {/* role=timer: as an alert it would be read out every second. */}
-      <Alert type="warning" showIcon role="timer" className="tabular-nums" message={text} />
+      <Alert
+        type="warning"
+        showIcon
+        role="timer"
+        className="tabular-nums"
+        message={text}
+        style={{ boxShadow: token.boxShadowSecondary }}
+      />
     </Flex>
   );
 }
