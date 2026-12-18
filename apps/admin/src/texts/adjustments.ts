@@ -177,6 +177,11 @@ export const adjustmentsTexts = {
     reverseOperation: '红冲调账单（整笔冲回）',
     /** 短信发往的号码（权限快照没有掩码号码时的说法）。 */
     verifyPhone: '本账号登记的验证手机号',
+    /**
+     * 发码回 10003 verify_phone_missing 后本次表单改用动态码（BR-ID-34「只开一种的用那一种」）：
+     * 动态码验证弹窗的说明行。
+     */
+    totpFallback: '本账号没有登记验证手机号，本次改用身份验证器动态码验证。',
     labels: {
       user: '用户 ID',
       direction: '方向',

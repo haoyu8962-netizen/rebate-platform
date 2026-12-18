@@ -1,8 +1,22 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { StepUpModalProps } from '../../components/step-up/index.ts';
 import { clearUnknown, markUnknown, readUnknown } from '../../components/unknown-marker/index.ts';
 import { AdminApiError, type AdminApiErrorDetails } from '../../providers/data/index.ts';
+import { adjustmentsTexts } from '../../texts/adjustments.ts';
+import { stepUpTexts } from '../../texts/step-up.ts';
+import { ApproveDialog } from './ApproveDialog.tsx';
+import type { Adjustment } from './model.ts';
+import { ReverseDialog } from './ReverseDialog.tsx';
 import { useAdjustmentWrite } from './useAdjustmentWrite.tsx';
 
 // F1-08at: the hook's result-unknown marker (D10-2075). The data provider answers from `answers`;
@@ -18,6 +32,9 @@ vi.mock('@refinedev/core', () => ({
   useDataProvider: () => () => ({ custom }),
   useActiveAuthProvider: () => ({ getIdentity }),
 }));
+// F1-08ch: the dialogs below read the form through useRead (no request through `custom`).
+const read = vi.fn<(...args: unknown[]) => unknown>(() => ({ status: 'idle' }));
+vi.mock('./useRead.ts', () => ({ useRead: (...args: unknown[]) => read(...args) }));
 
 const SCOPE = { page: 'adjustments', account: 'admin-1' } as const;
 const AT = Date.parse('2026-11-18T04:00:00.000Z');
@@ -533,3 +550,372 @@ it('[AC-F1-08atb-UNIT#16] C7: an answer coming after the dialog was left acts on
   });
   expect(readUnknown(SCOPE)?.at).toBe('2026-11-18T04:00:00.000Z');
 });
+
+// F1-08ch (BR-ID-34「只开一种的用那一种」): the code send refused 10003 verify_phone_missing outside
+// the result-unknown state switches this form to the totp tier; every later verification of it
+// opens the totp dialog without sending a code. Below: the hook alone, then 红冲 and 批准调账 as
+// rendered dialogs (the rule tests pin 新建 and 核销 for the cancel-and-submit-again case).
+const SMS_CODES = '/admin/v1/auth/step-up/sms-codes';
+const STEP_UP = '/admin/v1/auth/step-up';
+const TOTP_TITLE = '二次验证 · 动态码';
+const TOTP_CODE = '135790';
+const tokenOf = (token: string) => () => Promise.resolve({ data: { step_up_token: token } });
+
+type Sent = { url: string; payload?: unknown; meta?: Record<string, unknown> };
+function requests(): Sent[] {
+  return custom.mock.calls.map((call) => (call as unknown as [Sent])[0]);
+}
+const codeSends = () => requests().filter((request) => request.url === SMS_CODES);
+const verifications = () => requests().filter((request) => request.url === STEP_UP);
+const writeRequests = () =>
+  requests().filter((request) => request.meta?.idempotencyKey !== undefined);
+
+it('[AC-F1-08ch-UNIT#1] 钩子：发码回 verify_phone_missing 改用动态码；取消后再提交、写入回 10003、结果未知后【重试】都直接弹动态码，发码只一次，原键原体', async () => {
+  const { hook, failed } = await mountedSms();
+  answers.push(PHONE_MISSING);
+  await act(async () => {
+    hook.result.current.submit({ amount: '880' });
+  });
+  expect(modal(hook).open).toBe(true);
+  expect(modal(hook).tier).toBe('totp');
+  expect(modal(hook).onResend, 'no code to send again').toBeUndefined();
+  expect(modal(hook).details?.join('')).toContain('没有登记验证手机号');
+  expect(modal(hook).details?.join('')).toContain('动态码');
+  expect(hook.result.current.phoneMissing, 'no 先登记手机号 notice').toBe(false);
+  expect(failed).not.toHaveBeenCalled();
+  expect(writeRequests()).toEqual([]);
+
+  // Cancel, then submit again: the totp dialog at once, no code send.
+  act(() => modal(hook).onClose());
+  expect(modal(hook).open).toBe(false);
+  await act(async () => {
+    hook.result.current.submit({ amount: '880' });
+  });
+  expect(modal(hook).open).toBe(true);
+  expect(modal(hook).tier).toBe('totp');
+  expect(codeSends()).toHaveLength(1);
+
+  // A wrong code (20002) and a verification lost on the network: no write, the dialog stays.
+  answers.push(fail({ code: 20002, httpStatus: 400 }), NETWORK);
+  let result: unknown;
+  await act(async () => {
+    result = await modal(hook).onSubmit('000000');
+  });
+  expect(result).toEqual({ ok: false, code: 20002 });
+  await act(async () => {
+    result = await modal(hook).onSubmit(TOTP_CODE);
+  });
+  expect(result).toMatchObject({ ok: false });
+  expect(modal(hook).open).toBe(true);
+  expect(writeRequests()).toEqual([]);
+
+  answers.push(tokenOf('token-1'));
+  await act(async () => {
+    result = await modal(hook).onSubmit(TOTP_CODE);
+  });
+  expect(result).toEqual({ ok: true, stepUpToken: 'token-1' });
+  expect(verifications().map((request) => request.payload)).toEqual([
+    { tier: 'totp', code: '000000' },
+    { tier: 'totp', code: TOTP_CODE },
+    { tier: 'totp', code: TOTP_CODE },
+  ]);
+
+  // The write answers 10003 (the token not accepted): the totp dialog again, no code send.
+  answers.push(VERIFY_EXPIRED);
+  await act(async () => {
+    modal(hook).onVerified('token-1');
+  });
+  expect(modal(hook).open).toBe(true);
+  expect(modal(hook).tier).toBe('totp');
+  expect(codeSends()).toHaveLength(1);
+
+  // The replay gets no answer: unknown; 【重试】 opens the totp dialog without a code send.
+  answers.push(NETWORK);
+  await act(async () => {
+    modal(hook).onVerified('token-2');
+  });
+  expect(hook.result.current.unknown).toBe(true);
+  expect(modal(hook).open).toBe(false);
+  await act(async () => {
+    hook.result.current.retry();
+  });
+  expect(modal(hook).open).toBe(true);
+  expect(modal(hook).tier).toBe('totp');
+  expect(codeSends()).toHaveLength(1);
+  answers.push(DONE);
+  await act(async () => {
+    modal(hook).onVerified('token-3');
+  });
+  expect(hook.result.current.unknown).toBe(false);
+
+  const sent = writeRequests();
+  expect(sent.map((request) => request.meta?.stepUpToken)).toEqual([
+    'token-1',
+    'token-2',
+    'token-3',
+  ]);
+  expect(sent.map((request) => request.payload)).toEqual([
+    { amount: '880' },
+    { amount: '880' },
+    { amount: '880' },
+  ]);
+  expect(sent[1]?.payload, 'the same body object').toBe(sent[0]?.payload);
+  expect(sent[2]?.payload).toBe(sent[0]?.payload);
+  expect(new Set(sent.map((request) => request.meta?.idempotencyKey)).size).toBe(1);
+  expect(codeSends()).toHaveLength(1);
+});
+
+it('[AC-F1-08ch-UNIT#2] 钩子：一次打开一个实例，另一次打开（新实例）重新先发码，换新幂等键', async () => {
+  const first = await mountedSms();
+  answers.push(PHONE_MISSING);
+  await act(async () => {
+    first.hook.result.current.submit({ amount: '880' });
+  });
+  expect(modal(first.hook).tier).toBe('totp');
+  answers.push(DONE);
+  await act(async () => {
+    modal(first.hook).onVerified('token-1');
+  });
+  first.hook.unmount();
+
+  const second = await mountedSms();
+  answers.push(PHONE_MISSING);
+  await act(async () => {
+    second.hook.result.current.submit({ amount: '880' });
+  });
+  expect(codeSends(), 'the new opening sends a code first').toHaveLength(2);
+  expect(modal(second.hook).tier).toBe('totp');
+  answers.push(DONE);
+  await act(async () => {
+    modal(second.hook).onVerified('token-2');
+  });
+  const keys = writeRequests().map((request) => request.meta?.idempotencyKey);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
+it('[AC-F1-08ch-UNIT#3] 钩子：结果未知时【重试】发码回 verify_phone_missing 照旧——仍结果未知、不改用动态码、不弹验证；再【重试】仍先发短信码', async () => {
+  const { hook, failed } = await mountedSms();
+  await submitSms(hook, '880');
+  await verified(hook, NETWORK);
+  expect(hook.result.current.unknown).toBe(true);
+
+  answers.push(PHONE_MISSING);
+  await act(async () => {
+    hook.result.current.retry();
+  });
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(failed.mock.calls[0]?.[1], 'still unknown').toBe(true);
+  expect(hook.result.current.unknown).toBe(true);
+  expect(modal(hook).open).toBe(false);
+  expect(modal(hook).tier, 'no switch to the totp tier').toBe('sms');
+  expect(hook.result.current.phoneMissing).toBe(false);
+
+  answers.push(CODE_SENT);
+  await act(async () => {
+    hook.result.current.retry();
+  });
+  expect(codeSends()).toHaveLength(3);
+  expect(modal(hook).open).toBe(true);
+  expect(modal(hook).tier).toBe('sms');
+  answers.push(tokenOf('token-2'));
+  await act(async () => {
+    await modal(hook).onSubmit('246802');
+  });
+  expect(verifications().map((request) => request.payload)).toEqual([
+    { tier: 'sms', code: '246802' },
+  ]);
+});
+
+it('[AC-F1-08ch-UNIT#4] 钩子：已登记验证手机号的账号照旧先发短信、验 tier sms；写入回 10003 重新发短信码', async () => {
+  const { hook } = await mountedSms();
+  await submitSms(hook, '880');
+  expect(modal(hook).tier).toBe('sms');
+  expect(modal(hook).maskedPhone).toBe(adjustmentsTexts.write.verifyPhone);
+  expect(modal(hook).onResend).toBeTypeOf('function');
+  expect(modal(hook).details).toBeUndefined();
+  answers.push(tokenOf('token-1'));
+  await act(async () => {
+    await modal(hook).onSubmit('112233');
+  });
+  expect(verifications().map((request) => request.payload)).toEqual([
+    { tier: 'sms', code: '112233' },
+  ]);
+  answers.push(VERIFY_EXPIRED, CODE_SENT);
+  await act(async () => {
+    modal(hook).onVerified('token-1');
+  });
+  expect(codeSends(), 'a new code for the new verification').toHaveLength(2);
+  expect(modal(hook).open).toBe(true);
+  expect(modal(hook).tier).toBe('sms');
+});
+
+// ---- 红冲 and 批准调账 as rendered dialogs --------------------------------------------------
+
+function stubMatchMedia(): void {
+  // antd Descriptions reads breakpoints through matchMedia, which jsdom does not provide.
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
+  }));
+}
+afterEach(() => {
+  vi.unstubAllGlobals();
+  read.mockReset();
+  read.mockImplementation(() => ({ status: 'idle' }));
+});
+
+function formOf(status: string, direction: string, reason: string): Adjustment {
+  return {
+    adjust_id: 'adj_example_1',
+    user_id: 'u_example_1',
+    direction,
+    amount_fen: 2000,
+    reason_code: reason,
+    contra_subject: 'COMMISSION_REVENUE',
+    contra_platform: null,
+    refs: [],
+    status,
+    reversed_by_adjust_id: null,
+    reverses_adjust_id: null,
+    created_by: null,
+    created_at: '2026-11-18T00:00:00+08:00',
+  } as unknown as Adjustment;
+}
+function readReady(item: Adjustment): void {
+  read.mockImplementation(() => ({
+    status: 'ready',
+    data: {
+      adjustment: item,
+      balance_preview: { available_before_fen: 5000, available_after_fen: 3000, amount_fen: 2000 },
+    },
+  }));
+}
+function totpDialogs(): HTMLElement[] {
+  return screen.queryAllByRole('dialog', { name: TOTP_TITLE, hidden: true });
+}
+async function press(node: HTMLElement): Promise<void> {
+  await act(async () => {
+    fireEvent.click(node);
+  });
+}
+function control(root: HTMLElement, name: string): HTMLElement {
+  return within(root).getByRole('button', { name, hidden: true });
+}
+
+/** Press 【submit】: the code send is refused, then cancel and press again: the totp dialog at once. */
+async function cancelAndSubmitAgain(root: HTMLElement, submitLabel: string): Promise<void> {
+  answers.push(PHONE_MISSING);
+  await press(control(root, submitLabel));
+  await waitFor(() => expect(totpDialogs()).toHaveLength(1));
+  expect(screen.queryByText(stepUpTexts.verifyPhoneMissing)).toBeNull();
+  expect(totpDialogs()[0]?.textContent).toContain('没有登记验证手机号');
+  expect(codeSends()).toHaveLength(1);
+  expect(verifications()).toEqual([]);
+  expect(writeRequests()).toEqual([]);
+
+  await press(control(totpDialogs()[0]!, stepUpTexts.cancel));
+  await waitFor(() => expect(totpDialogs()).toEqual([]));
+  expect(writeRequests()).toEqual([]);
+
+  await press(control(root, submitLabel));
+  await waitFor(() => expect(totpDialogs()).toHaveLength(1));
+  expect(codeSends(), 'no second code send').toHaveLength(1);
+  expect(verifications()).toEqual([]);
+  expect(writeRequests()).toEqual([]);
+  expect(screen.queryByText(stepUpTexts.verifyPhoneMissing)).toBeNull();
+}
+
+/** Types the totp code and verifies: the write goes out once, answered by `reply`. */
+async function verifyTotp(reply: () => Promise<unknown>): Promise<void> {
+  const dialog = totpDialogs()[0]!;
+  answers.push(tokenOf('token-1'), reply);
+  fireEvent.change(within(dialog).getByLabelText(stepUpTexts.totp.label, { exact: true }), {
+    target: { value: TOTP_CODE },
+  });
+  await press(control(dialog, stepUpTexts.submit));
+  await waitFor(() => expect(writeRequests()).toHaveLength(1));
+  expect(verifications().map((request) => request.payload)).toEqual([
+    { tier: 'totp', code: TOTP_CODE },
+  ]);
+}
+
+it(
+  '[AC-F1-08ch-UNIT#5] 红冲：发码回 verify_phone_missing 弹动态码，取消后再提交直接弹动态码、发码仍只一次；验过只写一次',
+  { timeout: 30_000 },
+  async () => {
+    stubMatchMedia();
+    const item = formOf('APPROVED', 'increase', 'RECON_FIX');
+    readReady(item);
+    const onReversed = vi.fn();
+    render(
+      <ReverseDialog
+        item={item}
+        planned={false}
+        clock={clock}
+        onClose={() => {}}
+        onReversed={onReversed}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />,
+    );
+    await act(async () => {});
+    const root = screen.getByRole('dialog', { name: adjustmentsTexts.write.reverse.title });
+    fireEvent.change(within(root).getByLabelText(adjustmentsTexts.write.reverse.noteLabel), {
+      target: { value: '假数据：红冲原因' },
+    });
+    await cancelAndSubmitAgain(root, adjustmentsTexts.write.submit);
+    await verifyTotp(() => Promise.resolve({ data: { adjust_id: 'adj_example_2' } }));
+    await waitFor(() => expect(onReversed).toHaveBeenCalledTimes(1));
+    const [write] = writeRequests();
+    expect(write?.url).toBe('/admin/v1/adjustments');
+    expect(write?.payload).toEqual({
+      reverses_adjust_id: 'adj_example_1',
+      note: '假数据：红冲原因',
+    });
+    expect(write?.meta?.stepUpToken).toBe('token-1');
+    expect(write?.meta?.idempotencyKey).toEqual(expect.stringMatching(/\S/));
+    expect(codeSends()).toHaveLength(1);
+  },
+);
+
+it(
+  '[AC-F1-08ch-UNIT#6] 批准调账：发码回 verify_phone_missing 弹动态码，取消后再按【批准并短信验证】直接弹动态码、发码仍只一次；验过只批准一次、请求体 {}',
+  { timeout: 30_000 },
+  async () => {
+    stubMatchMedia();
+    const item = formOf('PENDING', 'decrease', 'ACCOUNT_CLOSED');
+    readReady(item);
+    const onApproved = vi.fn();
+    render(
+      <ApproveDialog
+        item={item}
+        approvePlanned={false}
+        rejectPlanned={false}
+        clock={clock}
+        onClose={() => {}}
+        onApproved={onApproved}
+        onRejected={() => {}}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />,
+    );
+    await act(async () => {});
+    const root = screen.getByRole('dialog', { name: adjustmentsTexts.approve.title });
+    await cancelAndSubmitAgain(root, adjustmentsTexts.approve.approve);
+    await verifyTotp(() => Promise.resolve({ data: { adjust_id: 'adj_example_1' } }));
+    await waitFor(() => expect(onApproved).toHaveBeenCalledTimes(1));
+    const [write] = writeRequests();
+    expect(write?.url).toBe('/admin/v1/adjustments/adj_example_1/approve');
+    expect(write?.payload).toEqual({});
+    expect(write?.meta?.stepUpToken).toBe('token-1');
+    expect(write?.meta?.idempotencyKey).toEqual(expect.stringMatching(/\S/));
+    expect(codeSends()).toHaveLength(1);
+  },
+);
