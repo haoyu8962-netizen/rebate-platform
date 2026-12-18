@@ -1,0 +1,90 @@
+{
+  "risk_note": "F1-10kd (owner 2026-12-17 in the admin audit session: fix the kill-switch list first; orchestrator D10-4200, D10-4211; 04 §10.2, contract adminListKillSwitches). List only: KillSwitchAdmin.list now expands the placeholder switches over a fixed name list kept in the content domain (<platform> taobao / jd / pdd, <channel> alipay / bank_card / wechat, <pay_channel> wechat_pay / alipay; agent.tools.<name>.enabled is not expanded), so switches never written are listed with value null, version 0, updated_by / updated_at null and the registry default; keys already stored but outside the list are still listed once; order = registry order, pattern keys by key name; total and paging count the expanded rows. The admin page marks never-written rows (version 0 and value null) as not set yet, using the default; for the switches whose default is undecided (search.enabled, pay.channel_enabled) it shows not set and no toggle. Names and impact notes added for the four detail.* groups, shop / goods watch and detail.jd_plus_note.enabled (meaning per 04 §10.2). Not changed: seeds, defaults (defaultOverrides stays as it was), the write path, permission points, step-up, alerts, the contract; no switch is turned on. No frozen test changed; test/spec/content/kill-switches and test/spec/frontend/admin-kill-switches stay green. Test machine at the implementation tree before the rebase: --tests 88 files 1346 tests green, sharded fast (base, spec-1..3) green, --browser exit 0; the whole integration suite is left to the required CI checks. Browser walkthrough (real admin shell and page, Playwright chromium, 1440 and 1280, 11 situations, console 0 errors 0 warnings): the list was computed by this commit's KillSwitchAdmin.list over an in-memory store and writes were answered by the frozen fake server — NOT run against a real backend or database. Gemini 4 Neon UI review r1: no P0; one P1 not taken here (never-written rows still show the bold 系统初始化 in the last-change column, pinned by the frozen [AC-F1-06zf-LIST#1] and by [AC-F1-10kd-PAGE#1]; reported to the orchestrator for a separate task). Left as before and reported: a switch with an undecided default can only be turned on the first time; growth.invite_reward.payout_paused has no Chinese name. Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, full scope), r1 pass, 0 findings, no out-of-scope item; checklist: idempotency, concurrency, app_id ok, rounding / sign / partial_refund / clock n/a (couli-runs/F1-10kd/review-money-r1.json). Static review only; it ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written once: 10 tests ([AC-F1-10kd-LIST#1]-[#7], [AC-F1-10kd-PAGE#1]-[#3]). Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass, 0 findings, one out-of-scope S2 (the frozen frontend fake server asks for step-up on every PUT while the contract asks for it only on withdraw.auto_payout.enabled; known, not this task) (couli-runs/F1-10kd/review-spec-r1.json)."
+  },
+  "task": "F1-10kd",
+  "spec_commit": "2314edafa427388c389805809f8f2d9065653b42",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#2] 已写的平台使用存储值和版本，其余平台仍各有未设置行",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#3] 名单外已写入的键与补出的键一起按登记项和键名排序",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#4] 每页 7 条拼成完整列表，各页 total 与展开后的总数一致",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#5] 用列表版本首次设置关闭原因成功，旧版本改成另一取值返回 20902",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#6] 其他 app 写过同一具体键，本 app 仍显示未设置",
+    "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#7] 无写入时展开 35 个具体键，工具开关不会被展开",
+    "test/spec/frontend/admin-kill-switches-unset/list.test.ts > [AC-F1-10kd-PAGE#1] 只有未写入的行在当前状态标注按默认值，最近修改仍显示系统初始化",
+    "test/spec/frontend/admin-kill-switches-unset/list.test.ts > [AC-F1-10kd-PAGE#2] 默认值也是 null 时，当前状态只标注没设置过",
+    "test/spec/frontend/admin-kill-switches-unset/list.test.ts > [AC-F1-10kd-PAGE#3] 35 个展开的开关有中文名，未设置行可取消或使用版本 0 提交"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "2314edafa427388c389805809f8f2d9065653b42",
+      "tree": "ed2ab8c10fb599247f6ce7ac6f6810bdd52df673",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-18T00:52:21Z",
+      "finished_at": "2026-12-18T00:54:12Z",
+      "red_tests": [
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#2] 已写的平台使用存储值和版本，其余平台仍各有未设置行",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#3] 名单外已写入的键与补出的键一起按登记项和键名排序",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#4] 每页 7 条拼成完整列表，各页 total 与展开后的总数一致",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#5] 用列表版本首次设置关闭原因成功，旧版本改成另一取值返回 20902",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#6] 其他 app 写过同一具体键，本 app 仍显示未设置",
+        "test/spec/content/kill-switches-unset/list.int.test.ts > [AC-F1-10kd-LIST#7] 无写入时展开 35 个具体键，工具开关不会被展开",
+        "test/spec/frontend/admin-kill-switches-unset/list.test.ts > [AC-F1-10kd-PAGE#1] 只有未写入的行在当前状态标注按默认值，最近修改仍显示系统初始化",
+        "test/spec/frontend/admin-kill-switches-unset/list.test.ts > [AC-F1-10kd-PAGE#2] 默认值也是 null 时，当前状态只标注没设置过",
+        "test/spec/frontend/admin-kill-switches-unset/list.test.ts > [AC-F1-10kd-PAGE#3] 35 个展开的开关有中文名，未设置行可取消或使用版本 0 提交"
+      ],
+      "expected": [
+        "test/spec/content/kill-switches-unset/list.int.test.ts",
+        "test/spec/frontend/admin-kill-switches-unset/list.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "693696a38c9bf64d0eb145021fbbed30bed4e0b57af105737a9b109951308250"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "d6783367ee90175bffdb361a2b3b03264e597247aab410a4b688d725ecbfb31d"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f6459896e262eb52f2515556ea18a060be9f3959",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
