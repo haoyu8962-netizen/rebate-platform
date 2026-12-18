@@ -1,0 +1,79 @@
+{
+  "risk_note": "F1-08cn (owner 2026-12-17 in the admin audit session: fix the difference close; orchestrator D10-4200, D10-4220; BR-ID-34 sudo tier). Admin page only: when POST /admin/v1/recon-diffs/{id}/close answers 10003 (a close that releases withdrawal holds, outside the 180-minute window), the 对账与差错 page now opens the TOTP step-up dialog instead of showing a failed close; after the verification it resends with the same Idempotency-Key and the same body object plus the new step-up token; a 10003 on the replay opens the dialog again (same key and body, with a line saying the last verification was not accepted); cancelling returns to the editable close dialog with the reason kept and sends nothing; inside the window the server asks for nothing and the page shows no step-up. Whether a step-up is needed is decided by the server only. Changed: apps/admin/src/pages/recon/ReconPage.tsx, CloseModal.tsx (new optional prop covered), a new implementer unit test ReconPage.close.test.tsx, two new texts in apps/admin/src/texts/recon.ts. Not changed: the close rule, how the key is made, the request body, the handling of 20001 / 20902 / 20901 / 40901 / 10403 / network, the shared step-up component, the write-off / clawback / restore flows, backend, contracts. No existing test file changed; the frozen admin-recon suites stay green. Test machine at the implementation tree before the rebase: --tests 33 files 168 tests green, sharded fast (base, spec-1..3) green, --browser exit 0; the whole integration suite is left to the required CI checks. Browser walkthrough (real admin shell and page, Playwright chromium, 1440 and 1280, 7 situations, 14 runs, console 0 errors 0 warnings): the API was answered by the rule tests' fake server — NOT run against a real backend, a real authenticator or a database; closing such a difference releases withdrawal holds, so the real-environment walk is still owed after deployment and this PR is not acceptance. Gemini 4 Neon UI review r1: no P0; four P1, none taken here (orchestrator D10-4225 ③): (a) the leftover code in the second dialog is an artefact of the in-page fake answering within one microtask turn — rerun with every answer delayed 40 ms, the second dialog is empty and its button disabled at both widths; (b) the grey 'last verification was not accepted' line goes to FU-STEPUP-METHOD-CHOICE; (c)(d) no type / amount summary in the step-up dialog, and the loading button and stacking underneath, same as the page's write-off and clawback flows, go to FU-RECON-STEPUP-SUMMARY. Also known: the method is fixed to TOTP, so an admin who has registered a verification phone cannot choose SMS this time (FU-STEPUP-METHOD-CHOICE; login forces an authenticator binding, so every signed-in admin can use the TOTP dialog). The task branch was rebased onto main b942cdad7 between review rounds without any code change (range-diff identical); the rebased tree was not rerun on the test machine. Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money, full scope). r1 fail with two S1, neither needing a code change: (1) the adjustments TOTP fallback of F1-08ch looked removed only because the task branch was behind main — rebased onto main, both commits unchanged; (2) an admin with SMS only and no authenticator would be stuck — no such signed-in admin exists (admin-login.ts flow and login-policy.ts nextLoginStep force the binding; a reset voids sessions; checked by the orchestrator too, D10-4229), what remains is the free choice between two enabled methods, registered as FU-STEPUP-METHOD-CHOICE. r2 pass, 0 findings, no out-of-scope item; checklist: idempotency, concurrency, clock, app_id ok, rounding / sign / partial_refund n/a (couli-runs/F1-08cn/review-money-r1.json, review-money-r2.json). Static review only; it ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written once: 8 tests ([AC-F1-08cn-STEPUP#1]-[#8]) in the new directory test/spec/frontend/admin-recon-close-stepup, no existing file changed. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass, 0 findings, one out-of-scope S2 (an admin with SMS only is offered the TOTP dialog; the method choice lives in the shared step-up component; registered by the orchestrator as FU-STEPUP-METHOD-CHOICE) (couli-runs/F1-08cn/review-spec-r1.json)."
+  },
+  "task": "F1-08cn",
+  "spec_commit": "a3e511699732b623220ec6e9a49c08b5ad66eab7",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#1] 服务端回 sudo 10003 才出现动态码弹窗，关闭未生效且不提示关闭失败",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#2] 动态码通过后带新凭证原键原体重发一次，提示释放笔数、关闭弹窗并显示已关闭",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#3] 动态码错误 20002 留在弹窗且不重发；输对后原键原体完成关闭",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#4] 取消动态码保留关闭对话框和原因且不写，再确认仍用原键原体",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#5] 携带凭证仍回 10003 时再次提示验证未被接受，新凭证仍沿用原键原体",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#6] 应答丢失后窗口过期，重试遇 10003 再验证，三次同键同体且只生效一次并显示首次结果",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#7] 验证后 20902 提示状态已变化并重新读取；10403 提示无权限，两者不再验证或写入",
+    "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#8] 验证请求和重发请求在途时连点，不产生重复验证或关闭请求"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "a3e511699732b623220ec6e9a49c08b5ad66eab7",
+      "tree": "d409e3918787118df9a110fd19eda2cef56bdba5",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-18T03:01:10Z",
+      "finished_at": "2026-12-18T03:04:08Z",
+      "red_tests": [
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#1] 服务端回 sudo 10003 才出现动态码弹窗，关闭未生效且不提示关闭失败",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#2] 动态码通过后带新凭证原键原体重发一次，提示释放笔数、关闭弹窗并显示已关闭",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#3] 动态码错误 20002 留在弹窗且不重发；输对后原键原体完成关闭",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#4] 取消动态码保留关闭对话框和原因且不写，再确认仍用原键原体",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#5] 携带凭证仍回 10003 时再次提示验证未被接受，新凭证仍沿用原键原体",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#6] 应答丢失后窗口过期，重试遇 10003 再验证，三次同键同体且只生效一次并显示首次结果",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#7] 验证后 20902 提示状态已变化并重新读取；10403 提示无权限，两者不再验证或写入",
+        "test/spec/frontend/admin-recon-close-stepup/close.test.ts > [AC-F1-08cn-STEPUP#8] 验证请求和重发请求在途时连点，不产生重复验证或关闭请求"
+      ],
+      "expected": ["test/spec/frontend/admin-recon-close-stepup/close.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "369042b7ac8043798e150f7181215c1452da7fbd9adcae041516893a3eef393a"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "55e16c6b6b427d3abb079910094f362abdc07d38",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
