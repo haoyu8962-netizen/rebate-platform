@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"],
+            "timeout": 1800
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)",
+      "Read(*.pem)",
+      "Read(*.key)",
+      "Read(*.p12)",
+      "Read(*.pfx)",
+      "Read(*.keystore)",
+      "Read(*.jks)",
+      "Read(*.mobileprovision)",
+      "Bash(git reset *--hard*)",
+      "Bash(git -C * reset *--hard*)",
+      "Bash(git checkout *-- .)",
+      "Bash(git -C * checkout *-- .)",
+      "Bash(git checkout .)",
+      "Bash(git restore .)",
+      "Bash(git restore *-- .)",
+      "Bash(git restore *--worktree .)",
+      "Bash(git -C * restore .)",
+      "Bash(git clean -*)",
+      "Bash(git -C * clean -*)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear *)",
+      "Bash(gh api *PUT*pulls/*/merge*)",
+      "Bash(gh api *pulls/*/merge*PUT*)",
+      "Bash(gh api *labels*owner-approved*)",
+      "mcp__*merge*",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/scripts/check.sh)"
+    ]
+  }
+}
