@@ -1,7 +1,9 @@
 // 「调账单」页签（adminListAdjustments）：状态 / 原因 / 用户 ID 筛选（契约只有这三项，AND），页码分页，
 // 行【详情】打开调账单详情抽屉（adminGetAdjustment）。持 fund.adjust 时已生效、非红冲单、未被红冲的行与
 // 详情另有【红冲】（F1-08cb，ReverseDialog）；成功或 20902 后列表与打开着的详情重新读取，提示交给页面。
-// 页面的 `version` 变了（新建调账生效）也重新读取；每次列表读有了回答都告诉页面（`onListRead`）。
+// 页面的 `version` 变了（新建调账生效）也重新读取；每次列表读有了回答都告诉页面（`onListRead`，带上读成功
+// 与否）。页面的 `resetSeq` 变了（新建调账结果未知后【去列表核对】，F1-08cr）时筛选与页码回到第一页全量再读；
+// 在那之后才挂载的列表直接从第一页全量起步，不先按地址里的条件读。
 // 红冲结果未知时【去列表核对】关对话框并重新读取。持 fund.adjust 时待批准（系统预填）的行与详情另有
 // 【批准】（F1-08cc，ApproveDialog：批准并短信验证 / 驳回）；成功、20902、结果未定后读回已不是待批准，或结果
 // 未知时【去列表核对】，都关对话框并重新读取列表与打开着的详情。
@@ -45,6 +47,7 @@ import {
   adjustmentsQuery,
   adjustmentsStart,
   beijingTime,
+  clearedStart,
   codeOf,
   directionLabel,
   fieldsOf,
@@ -88,8 +91,14 @@ export interface AdjustmentsTabProps {
   /** The page's injected clock: the moment of the result-unknown marker (F1-08at). */
   readonly clock: MarkerClock;
   readonly onNotice: (notice: Notice) => void;
-  /** The list read for `version` has answered (ready or failed). */
-  readonly onListRead?: (version: number) => void;
+  /** The list read for `version` has answered: `ok` true when it was read, false when it failed. */
+  readonly onListRead?: (version: number, ok: boolean) => void;
+  /**
+   * Bumped by the page on 【去列表核对】 of a new adjustment (F1-08cr): the conditions and the page go
+   * back to page 1 without conditions, read together with the bumped `version` (one read). A list
+   * mounted after a bump (resetSeq > 0) starts there instead of from the address. Default 0.
+   */
+  readonly resetSeq?: number;
   /** adjust_id whose detail opens with the tab (F1-08fe: 余额流水「关联单据」). */
   readonly initialDetail?: string;
 }
@@ -114,16 +123,30 @@ export function AdjustmentsTab({
   onListRead,
   initialDetail,
   clock,
+  resetSeq = 0,
 }: AdjustmentsTabProps): ReactElement {
   const loadingClock = useLoadingClock();
   const { token } = theme.useToken();
   const ids = { status: useId(), reason: useId(), user: useId() };
   // 后台体验 X-1: conditions, page and the open form live in the address (read back on return).
   const address = useListAddress({ keys: ADJUSTMENTS_ADDRESS_KEYS });
-  const [start] = useState(() => adjustmentsStart(address.initial));
+  const [start] = useState(() => {
+    const at = adjustmentsStart(address.initial);
+    return resetSeq > 0 ? clearedStart(at) : at;
+  });
   const [draft, setDraft] = useState<Draft>(start.draft);
   const [filters, setFilters] = useState<Filters>(start.filters);
   const [page, setPage] = useState(start.page);
+  // F1-08cr: a new `resetSeq` clears the conditions and the page while rendering (before any
+  // effect), so the read that goes with the page's bumped `version` is already page 1 without
+  // conditions. The open detail stays; the address follows through the effect below.
+  const [resetSeen, setResetSeen] = useState(resetSeq);
+  if (resetSeq !== resetSeen) {
+    setResetSeen(resetSeq);
+    setDraft(EMPTY_DRAFT);
+    setFilters({});
+    setPage(1);
+  }
   const [attempt, setAttempt] = useState(0);
   /** The form shown in the detail drawer (undefined: closed). */
   const [target, setTarget] = useState<string | undefined>(initialDetail ?? start.detail);
@@ -155,9 +178,10 @@ export function AdjustmentsTab({
   }, [writeAddress, filters, page, target]);
   useRestoreScroll(list.status === 'ready');
 
-  const answered = list.status === 'ready' || list.status === 'failed';
+  /** The answer of the current list read: true read, false failed, undefined not yet. */
+  const answered = list.status === 'ready' ? true : list.status === 'failed' ? false : undefined;
   useEffect(() => {
-    if (answered) onListRead?.(version);
+    if (answered !== undefined) onListRead?.(version, answered);
   }, [answered, version, onListRead]);
 
   const reload = () => setAttempt((value) => value + 1);
@@ -298,6 +322,13 @@ export function AdjustmentsTab({
       title: c.status,
       render: (_, row) => <Tag style={{ marginInlineEnd: 0 }}>{statusLabel(row.status)}</Tag>,
     },
+    // F1-08cr: 创建时间 right after 状态 (with the middle size below) so that it is shown whole, beside
+    // the fixed 操作 column, on a 1280 screen.
+    {
+      key: 'created',
+      title: c.created,
+      render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
+    },
     {
       key: 'reversal',
       title: c.reversal,
@@ -315,11 +346,6 @@ export function AdjustmentsTab({
       title: c.creator,
       render: (_, row) =>
         row.created_by === null ? adjustmentsTexts.system : <IdText value={row.created_by} />,
-    },
-    {
-      key: 'created',
-      title: c.created,
-      render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
     },
     {
       key: 'actions',
@@ -407,6 +433,7 @@ export function AdjustmentsTab({
     body = (
       <Table<Adjustment>
         rowKey="adjust_id"
+        size="middle"
         columns={columns}
         dataSource={rows.items}
         loading={delayedLoading(loading, loadingClock)}
