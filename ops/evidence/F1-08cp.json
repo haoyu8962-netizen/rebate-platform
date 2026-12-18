@@ -1,0 +1,112 @@
+{
+  "risk_note": "F1-08cp (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; orchestrator D10-4238 (3), D10-4240, D10-4241; follow-up of F1-08co #1234; BR-ID-10). Admin pages only, no backend, contract, key or body change. Reconciliation page (close without handling, write-off, clawback dialogs): the unknown-outcome mark of a dialog is now carried through every rebuilt state (in flight, step-up, cancelled step-up, refusals that keep the dialog) and goes only with a definite answer - success, 20902, a guard reason, 20001 without the reason / note field (all close the dialog), or 20001 on the reason / note. After 40901, 10403, 20901 or any other 4xx the notice, its read-again button and the locked body stay; the other-4xx case no longer says 'failed, try again later' when an earlier outcome is unknown, it says this submit was not accepted and the earlier one is still unknown. With the submit button unavailable the notice text no longer invites a submit in this window. 20001 on the reason / note after an unknown outcome unlocks the field, removes the notice and says the earlier submit had no effect: read-only check of the backend on main (the three handlers run under transactional idempotency; a completed same-key same-body record replays the first success and never reaches validation; otherwise the handler validates reason / note first, before any read or write, and a 2xxxx refusal is not stored) - read in the code, NOT replayed in a real environment; the Codex money review checked this reasoning independently and accepted it. Leaving a dialog with an unknown outcome by Cancel reads the list and the difference once more (reads only). A detail read that answers after a newer one was asked for no longer lands (checked against the drawer target synchronously). The three dialog bodies are capped in height and scroll inside; when the notice or the red line appears the body scrolls to its end so the latest state and the read-again button are visible on small screens. Settle bill page: the unknown-outcome notice gets a read-only read-again button (same read as the page's retry; the body shows loading meanwhile); opening or cancelling a write dialog no longer clears the notice. On both pages the read-again button shows loading only while a read runs (no disabled grey); a click then sends nothing. Not changed: the classifier write-outcome.ts, how keys are made and reused, request bodies, the step-up flow, existing texts of the business-code branches, restore, supplement batch. The page never resends a write by itself; everything added is a read. Left as decided by D10-4238 (4): an enveloped 5xx with a business code follows the business-code branch; the settle dialog closes on an unknown outcome and its input is not kept; the pre-existing 'a failed reread unmounts a dialog in flight' on the settle page (FU-SETTLE-REREAD-DROPS-RESULT). Tests: rule tests only added - new directory test/spec/frontend/admin-write-outcome-unknown-keep (23 tests); no rule test that already existed changed, the F1-08co directory and the eight frozen directories are untouched and green. Two implementer unit tests that already existed were changed: pages/settle-bills/SettleBillDetailPage.unknown.test.tsx [AC-F1-08co-UNIT#9] (it pinned 'opening a write dialog clears the notice', the behaviour D10-4238 d asks to change; rewritten to the new behaviour) and pages/recon/ReconPage.close.test.tsx [AC-F1-08co-UNIT#10] (the read-again button while reading: 'disabled' became 'loading and a click sends nothing'). New implementer unit tests: pages/recon/ReconPage.keep.test.tsx ([AC-F1-08cp-UNIT#1]-#7, #10-#13) and [AC-F1-08cp-UNIT#8], #9 in the settle file. Test machine at the implementation head before landing (854363da3364, tree d36df56d4033): --tests 62 files 359 tests green, sharded fast (base, spec-1..3) green, --browser exit 0; the whole integration suite is left to the required CI checks. Browser walkthrough (real admin shell and pages, Playwright chromium; 63 situations, 126 runs, console 0 errors 0 warnings; 1440x900, 1280x900 and real 1280x720 / 1280x620 windows for the dialog scrolling): every API answer came from the rule tests' fake server - NOT run against a real backend or database. A gateway error or a lost answer cannot be produced on demand in a real environment; the ledger says the acceptance evidence of this task is the rule tests plus the fake-server walkthrough, which is not a real-environment acceptance. Gemini 4 Neon UI review, 2 rounds, closed: r1 no P0, five P1 all taken (red line and notice named the submits inconsistently; notice text contradicted a disabled submit; notice vanished silently on a field refusal; read-again unreadable while loading; dialog taller than a small screen); r2 confirmed four of them, no P0, one P1 on the fifth (on a small screen the body stayed at the top and the latest state was below the fold), taken in implementation round 3 and checked by the walkthrough, not sent to a third round. Implementation rounds used: 3 of 3 (规划/11 §2.5): round 1 the task, rounds 2 and 3 the UI review. Known, not changed: at 620 px height the body scrolled to its end hides the dialog's fixed note at the top (it can be scrolled back); whether a scrollbar is visible depends on the system (not verified; none in headless screenshots); the faint text of a locked input is the page's existing disabled style; the four settle writes carry no idempotency key (contract); another settle write with a definite result clears an older unknown-outcome notice (as in F1-08co; the bill has been read again by then). Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at 0051fd9c772b (implementation round 1, full scope): pass, no finding at any severity; it checked independently and accepted that 20001 on the reason / note after a same-key same-body resubmit means the earlier submit had no effect (replay, expiry and concurrent requests give no counter-example). Round 2 at the final head 854363da3364 (the text and style changes of implementation rounds 2 and 3): pass, no S0 / S1 / S2, no out-of-scope item; checklist: idempotency ok, concurrency ok, rounding / sign / partial_refund / clock / app_id n/a (couli-runs/F1-08cp/review-money-r1.json, review-money-r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice: the first had 22 tests red by assertion and one red by a TypeError of its own (a wrong argument), the second fixed that one call; 23 tests in the new directory test/spec/frontend/admin-write-outcome-unknown-keep (recon 19, settle 4), no existing file changed by the rule-test commits. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass, no finding (couli-runs/F1-08cp/review-spec-r1.json)."
+  },
+  "task": "F1-08cp",
+  "spec_commit": "705ae7d5914da223264159b521e3c910722d3a3b",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-STEPUP#1] 关闭：未知后取消动态码保留提示、输入和原请求",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-STEPUP#2] 核销：未知后取消动态码保留提示、输入和原请求",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-STEPUP#3] 扣回：未知后取消动态码保留提示、输入和原请求",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-40901#1] 关闭：未知后仍在处理中时保留未知提示和重读",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-40901#2] 核销：未知后仍在处理中时保留未知提示和重读",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-40901#3] 扣回：未知后仍在处理中时保留未知提示和重读",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-10403#1] 关闭：未知后无权限时保留未知提示和重读",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-10403#2] 核销：未知后无权限时保留未知提示和重读",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-10403#3] 扣回：未知后无权限时保留未知提示和重读",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-4XX#1] 关闭：首次 42901 明确失败，未知后的 42901 保留提示直到明确冲突",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-4XX#2] 核销：首次 42901 明确失败，未知后的 42901 保留提示直到明确冲突",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-4XX#3] 扣回：首次 42901 明确失败，未知后的 42901 保留提示直到明确冲突",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-CANCEL-REREAD#1] 关闭：未知后取消对话框再次读取列表和详情",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-CANCEL-REREAD#2] 核销：未知后取消对话框再次读取列表和详情",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-CANCEL-REREAD#3] 扣回：未知后取消对话框再次读取列表和详情",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-FIELD-UNLOCK#1] 关闭：原请求体字段被拒绝后解除锁定，可修改并提交新内容",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-FIELD-UNLOCK#2] 核销：原请求体字段被拒绝后解除锁定，可修改并提交新内容",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-FIELD-UNLOCK#3] 扣回：原请求体字段被拒绝后解除锁定，可修改并提交新内容",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-STALE-READ#1] 关闭：第二次未知时，同轮到达的旧详情不能覆盖重新读取状态",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-REREAD#1] 驳回：未知后可再次读取账单，在途时禁用按钮并更新状态",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-REREAD#2] 确认立即执行：未知后可再次读取账单，在途时禁用按钮并更新状态",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-KEEP#1] 驳回：打开、取消写对话框均保留提示，明确成功后消失",
+    "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-KEEP#2] 确认立即执行：打开、取消写对话框均保留提示，明确成功后消失"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "705ae7d5914da223264159b521e3c910722d3a3b",
+      "tree": "eac268c546cac42a053d5595934862baebb0692a",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-18T13:43:05Z",
+      "finished_at": "2026-12-18T13:47:27Z",
+      "red_tests": [
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-STEPUP#1] 关闭：未知后取消动态码保留提示、输入和原请求",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-STEPUP#2] 核销：未知后取消动态码保留提示、输入和原请求",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-STEPUP#3] 扣回：未知后取消动态码保留提示、输入和原请求",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-40901#1] 关闭：未知后仍在处理中时保留未知提示和重读",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-40901#2] 核销：未知后仍在处理中时保留未知提示和重读",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-40901#3] 扣回：未知后仍在处理中时保留未知提示和重读",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-10403#1] 关闭：未知后无权限时保留未知提示和重读",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-10403#2] 核销：未知后无权限时保留未知提示和重读",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-10403#3] 扣回：未知后无权限时保留未知提示和重读",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-4XX#1] 关闭：首次 42901 明确失败，未知后的 42901 保留提示直到明确冲突",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-4XX#2] 核销：首次 42901 明确失败，未知后的 42901 保留提示直到明确冲突",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-KEEP-4XX#3] 扣回：首次 42901 明确失败，未知后的 42901 保留提示直到明确冲突",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-CANCEL-REREAD#1] 关闭：未知后取消对话框再次读取列表和详情",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-CANCEL-REREAD#2] 核销：未知后取消对话框再次读取列表和详情",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-CANCEL-REREAD#3] 扣回：未知后取消对话框再次读取列表和详情",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-FIELD-UNLOCK#1] 关闭：原请求体字段被拒绝后解除锁定，可修改并提交新内容",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-FIELD-UNLOCK#2] 核销：原请求体字段被拒绝后解除锁定，可修改并提交新内容",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-FIELD-UNLOCK#3] 扣回：原请求体字段被拒绝后解除锁定，可修改并提交新内容",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts > [AC-F1-08cp-STALE-READ#1] 关闭：第二次未知时，同轮到达的旧详情不能覆盖重新读取状态",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-REREAD#1] 驳回：未知后可再次读取账单，在途时禁用按钮并更新状态",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-REREAD#2] 确认立即执行：未知后可再次读取账单，在途时禁用按钮并更新状态",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-KEEP#1] 驳回：打开、取消写对话框均保留提示，明确成功后消失",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts > [AC-F1-08cp-SETTLE-KEEP#2] 确认立即执行：打开、取消写对话框均保留提示，明确成功后消失"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-write-outcome-unknown-keep/recon.test.ts",
+        "test/spec/frontend/admin-write-outcome-unknown-keep/settle.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "0582cf1bfcbf30fa725c0672d411ffed90aa3c9df75d8db5e777bb8f63461507"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f9daf36f71f8313f44371436a6f2bc931072d3bf",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
