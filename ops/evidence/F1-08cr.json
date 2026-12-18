@@ -1,0 +1,86 @@
+{
+  "risk_note": "F1-08cr (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; orchestrator D10-4246, D10-4248 (3), D10-4250, D10-4251; found by the F1-08cq walkthrough and reviews, all pre-existing on main; BR-FUND-24, BR-ID-10). Admin page only (apps/admin/src/pages/adjustments, texts/adjustments.ts), no backend, contract, key or body change. A new adjustment takes effect on one submit. After an unknown outcome and 'check the list', the page remembers that a check is pending and the next 'new adjustment' first reads the adjustments list; on main the blank form opened as soon as that read ANSWERED, a failed read included, so an adjustment could be entered again (new key) without the list having been seen. Changes: (a) the form opens only when that read SUCCEEDS; while a check is pending a failed list read shows a warning with a read-only 'read again' button (which also shows the adjustments tab), kept until a list read succeeds; without a pending check 'new adjustment' opens at once as before. (a2, D10-4251) the pending mark has two levels: after 'check the list' the list is 'not seen'; it becomes 'seen' when a list read succeeds while the adjustments tab is the one shown. 'New adjustment' takes a snapshot of that level when pressed: read succeeded and it was 'seen' -> blank form (new key); read succeeded but it was 'not seen' (the check's read failed, had not come back yet, or succeeded behind the write-offs tab) -> NO form: the adjustments tab is shown with the list just read and a 'check first' notice; pressing again reads again and opens on success. Older answers are dropped before anything moves, a repeated report of the same answer opens nothing (only the answer an opening waits for can open the form). (b) the 'new adjustment' button shows loading while that read runs; further clicks send nothing. (c) the adjustments table shows the creation time whole at 1280 px: the column moved to after the status column and the table uses the middle size (measured in a real browser before implementing: 128 / 176 px to spare for the two account kinds; at 1440 px all columns are whole, no horizontal scroll). (d) 'check the list' of a new adjustment clears the list's conditions and page (and those address parameters) and reads page 1 unfiltered, once - also when the list mounts for the first time on that click or was on page 2; manual tab switches, the reversal / approval 'check the list' and the list's own reset are unchanged. Not changed: submitting, idempotency keys (a new one per opening), the unknown-outcome classification and lock, retry with the original key and body, step-up, approval, reversal, the write-offs tab and its table. The page sends no write by itself; everything added is a list read. Decision D10-4251 on the UI review's P0: the core case (never saw a successfully read list, yet got a blank form) is closed by (a2); its other half - disabling 'new adjustment' while the warning is shown - is NOT taken: what remains is 'the list was seen once after the check, a later read failed, the next press reads successfully', which protects as much as main's normal path does, and the reviewed rule test READ-FAILED#3 pins that a press after the warning opens the form once the read succeeds; the second UI review round agrees it is no longer a P0. Tests: rule tests only added - new directory test/spec/frontend/admin-adjustment-recheck-read (8 tests: 7 jsdom, 1 real-browser at 1280 px); no rule test that already existed changed; the seven frozen adjustment directories and F1-08cq's admin-adjustment-recheck-tab are untouched and green. The 'not seen' level (a2) is guarded only by implementer unit tests ([AC-F1-08cr-UNIT#8]-#11): the two spec-test review rounds were used up before D10-4251, so its rule tests go to FU-WRITE-UNKNOWN-TEST-GAPS-2 (decided by D10-4251 (6)). Existing implementer unit test changed: pages/adjustments/AdjustmentsPage.tab.test.tsx (F1-08cq) - only its list stub (the callback now carries ok / failed, the tab gets resetSeq) and helpers; the bodies and assertions of [AC-F1-08cq-UNIT#1]-#4 are unchanged. New: [AC-F1-08cr-UNIT#1]-#3, #7-#11 in that file and pages/adjustments/AdjustmentsTab.reset.test.tsx ([AC-F1-08cr-UNIT#4]-#6). Test machine at the final implementation head before landing (20101ff065e4, tree 1c9083409f71): --tests 84 files 431 tests green, sharded fast (base, spec-1..3; tsc, eslint, prettier, package unit tests) green, --browser exit 0 (includes [AC-F1-08cr-BROWSER#1]); the whole integration suite is left to the required CI checks. Earlier heads: round 1 (91f1d5fe5a4e) did not compile on the test machine (a new prop named like an existing function in the component; 70 test files failed to load) - missed in my line-by-line check; round 2 (b2d3beae450c) renamed it and made 'read again' show the adjustments tab: 427 tests, 2 red, both implementer unit tests whose data-provider stub returned a new function on every render (an extra read in the test only); round 3 fixed the stub and made the review changes. Browser walkthrough (real admin shell and page, Playwright chromium, 1440x900 and 1280x800, console 0 errors 0 warnings): round 1 on b2d3beae450c 15 situations, round 2 on the final head 17 situations - a failed read gives no form; 'read again' failing and succeeding; the list's own retry; pressing before the check's read came back; the check's read failed then pressing with the list recovered (no form, 'check first'); the same from the write-offs tab (switches back, no form); loading and repeated clicks; conditions / page 2 cleared on the check; the reversal check keeps its conditions; creation time whole at 1280 px. Every API answer came from the rule tests' fake server - NOT run against a real backend or database. A lost answer or a failed list read cannot be produced on demand in a real environment; the ledger says the acceptance evidence of this task is the rule tests plus the fake-server walkthrough, which is not a real-environment acceptance. Gemini 4 Neon UI review, 2 rounds, closed: r1 one P0 (above) and two P1 (the warning was too faint; its 'read again' and the list's own 'retry' do the same thing on one screen) - warning made title + description with a primary button and the text names the list's retry; r2 at the final head: the P0 is closed, no new P0, four P1 left as known because the implementation rounds are used up. Implementation rounds used: 3 of 3 (规划/11 §2.5). Rule tests written twice, spec-test review 2 of 2. Known, not changed: the two notices look alike (both warning; one has the button); the warning's description breaks badly at 1440 px and says 'the retry in the list' while the write-offs tab may be shown; the 'check first' notice cannot be closed and stays when the write-offs tab is shown; while 'new adjustment' is loading the warning's 'read again' can still be pressed (it replaces the awaited read; the form still needs a successful read and the 'seen' snapshot - checked by the Codex money review, no bypass); a successful read behind the write-offs tab counts as seen once the admin switches back to the adjustments tab (the list is then read and in view); the write-offs table keeps the default size, so the two tabs differ slightly in density, and its creation-time column is still covered at 1280 px (out of scope by the ledger); at 1280 px the creator column is partly under the fixed actions column; a leftover detail parameter in the address still opens the detail drawer when the list first mounts on the check (reachable only by editing the address). Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at b2d3beae450c (implementation round 2): fail - S1: with the check's read failed or still on its way, pressing 'new adjustment' opened the blank form as soon as a read succeeded, so the same adjustment could be entered again with a new key (checklist: idempotency issue); S2: the implementer unit tests UNIT#4 / #5 used a data-provider stub that changed on every render. Both fixed in implementation round 3 (the two-level mark with a snapshot at the press, D10-4251; a stable stub). Round 2 at the final head 20101ff065e4: pass, no finding at any severity, no out-of-scope item; it confirmed S1 and S2 are fixed, that the three-state mark, the snapshot at the press, the dropping of older answers and the handling of repeated callbacks are right, that a success behind the hidden tab counts only once the list is shown again, and that pressing 'read again' while 'new adjustment' waits replaces the read without bypassing the check or sending anything. Checklist round 2: idempotency ok, concurrency ok, rounding / sign / partial_refund / clock / app_id n/a (couli-runs/F1-08cr/review-money-r1.json, review-money-r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice. First: 7 tests, all red by assertion on main, typecheck clean. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): fail - two S1 and one S2, all 'a wrong implementation would still pass': no case checked from a mounted list on page 2; the browser case did not assert the time text is not clipped; no case made 'read again' itself fail. Second writing added [AC-F1-08cr-RESET#3], the clipping assertions and the failing-reread steps: 8 tests in the new directory test/spec/frontend/admin-adjustment-recheck-read, all red by assertion on main, no existing file changed. Review r2: pass (couli-runs/F1-08cr/review-spec-r1.json, review-spec-r2.json)."
+  },
+  "task": "F1-08cr",
+  "spec_commit": "0021fb37eb7999b09bacf24d4a17954812631ac1",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-adjustment-recheck-read/pages.browser.test.ts > [AC-F1-08cr-BROWSER#1] 1280 宽调账单首屏完整显示首行创建时间到秒，整格在表格可视区域内且不被操作列遮挡",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READ-FAILED#1] 核对成功后再新建时列表读失败，保留核对提示；【重新读取】成功不出表单，再新建读成功后才给空白表单，用新幂等键提交",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READ-FAILED#2] 去列表核对与再次新建的两次列表读都失败，不出表单；列表自带【重试】成功后提示消失，再新建读成功才出表单",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READ-FAILED#3] 无未核对标记时列表读失败也可直接新建；有未核对标记且新建前读失败后，再按新建须等新的列表读成功才出表单",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READING#1] 新建前读取列表时页头按钮显示加载态，连点不重复读，成功出空白表单、失败出核对提示时均恢复按钮",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-RESET#1] 带调账单筛选与第二页地址从坏账核销进入，结果未知后去列表核对，清空条件与页码、第一页全量读出新单",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-RESET#2] 从调账单页签筛选后新建结果未知，去列表核对仍在调账单页签且地址无 tab，清除筛选并读取第一页全量",
+    "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-RESET#3] 在已挂载的调账单第二页新建结果未知，去列表核对时每次均读取第一页全量，分页与地址也回到第一页"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "0021fb37eb7999b09bacf24d4a17954812631ac1",
+      "tree": "d1b906ee4d8f8773a4f66cb7b385e0679b0d9815",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-18T20:35:10Z",
+      "finished_at": "2026-12-18T20:36:53Z",
+      "red_tests": [
+        "test/spec/frontend/admin-adjustment-recheck-read/pages.browser.test.ts > [AC-F1-08cr-BROWSER#1] 1280 宽调账单首屏完整显示首行创建时间到秒，整格在表格可视区域内且不被操作列遮挡",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READ-FAILED#1] 核对成功后再新建时列表读失败，保留核对提示；【重新读取】成功不出表单，再新建读成功后才给空白表单，用新幂等键提交",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READ-FAILED#2] 去列表核对与再次新建的两次列表读都失败，不出表单；列表自带【重试】成功后提示消失，再新建读成功才出表单",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READ-FAILED#3] 无未核对标记时列表读失败也可直接新建；有未核对标记且新建前读失败后，再按新建须等新的列表读成功才出表单",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-READING#1] 新建前读取列表时页头按钮显示加载态，连点不重复读，成功出空白表单、失败出核对提示时均恢复按钮",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-RESET#1] 带调账单筛选与第二页地址从坏账核销进入，结果未知后去列表核对，清空条件与页码、第一页全量读出新单",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-RESET#2] 从调账单页签筛选后新建结果未知，去列表核对仍在调账单页签且地址无 tab，清除筛选并读取第一页全量",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts > [AC-F1-08cr-RESET#3] 在已挂载的调账单第二页新建结果未知，去列表核对时每次均读取第一页全量，分页与地址也回到第一页"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-adjustment-recheck-read/pages.browser.test.ts",
+        "test/spec/frontend/admin-adjustment-recheck-read/recheck.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-browser.json",
+          "sha256": "6f99f0b2e4c0d85bc5e10f7252e8b624527cadf280e5da6d3d00617acddcc8bd"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "107099a571f74a9e84905963f597a46bdd7121addc54dd327d937eb18041bb5a"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "59277ad6a4acf8ba88acdd802967320d7c85ec47",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
