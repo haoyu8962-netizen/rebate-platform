@@ -1,0 +1,75 @@
+// 关闭 / 核销 / 扣回拿不到明确结果（F1-08co）时对话框里的提示：加粗标题「本次提交结果未知」，正文先请
+// 管理员核对、说清本窗口提交与关窗重开的边界，下面一行如实写页面重读这张差错单的结果（正在读 / 读到的
+// 状态与读取时刻 / 没读到），旁边【重新读取】只重读差错单与列表、不发写请求。这里不拦提交：关闭已生效时
+// 同键重发由服务端回首次结果（F1-08cn），是否再提交由管理员决定。
+import { Alert, Button, Flex, Typography } from 'antd';
+import type { ReactElement } from 'react';
+import { reconTexts } from '../../texts/recon.ts';
+
+const t = reconTexts.outcomeUnknown;
+
+/** What the page has read of the dialog's difference since the unknown outcome. */
+export type LatestRead =
+  | { readonly status: 'reading' }
+  | {
+      readonly status: 'read';
+      /** The status's Chinese name. */
+      readonly label: string;
+      /** Beijing 时:分:秒 at which that read came back (recorded then, not at render). */
+      readonly at: string;
+      /** No longer open / processing: handled (by this submit or by someone else). */
+      readonly handled: boolean;
+    }
+  | { readonly status: 'unread' };
+
+/** The unknown-outcome state a close / write-off / clawback dialog shows. */
+export interface UnknownOutcomeView {
+  readonly latest: LatestRead;
+  /** The difference or the list is being read again: 【重新读取】 waits. */
+  readonly rereading: boolean;
+}
+
+function latestLine(latest: LatestRead): string {
+  if (latest.status === 'reading') return t.reading;
+  if (latest.status === 'unread') return t.unread;
+  return latest.handled
+    ? `${t.read(latest.label, latest.at)}${t.handled}`
+    : t.read(latest.label, latest.at);
+}
+
+export function UnknownOutcomeAlert({
+  text,
+  view,
+  onReadAgain,
+}: {
+  /** The action's own text (先核对、有条件才在本窗口提交). */
+  readonly text: string;
+  readonly view: UnknownOutcomeView;
+  /** Reads the difference and the list again; never a write. */
+  readonly onReadAgain: () => void;
+}): ReactElement {
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      message={<Typography.Text strong>{t.title}</Typography.Text>}
+      description={
+        <Flex vertical gap={4}>
+          <span>{text}</span>
+          <span>{latestLine(view.latest)}</span>
+        </Flex>
+      }
+      action={
+        <Button
+          size="small"
+          autoInsertSpace={false}
+          loading={view.rereading}
+          disabled={view.rereading}
+          onClick={onReadAgain}
+        >
+          {t.readAgain}
+        </Button>
+      }
+    />
+  );
+}

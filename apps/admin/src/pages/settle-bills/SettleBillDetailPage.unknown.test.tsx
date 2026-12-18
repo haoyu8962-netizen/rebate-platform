@@ -1,12 +1,13 @@
 // F1-08co：月结账单详情页上，写操作结果未知的提示常驻在页面上（不是几秒就消失的浮层），
-// 再开写操作对话框时清掉。经真实外壳进账单详情，假服务端只记请求、按脚本作答。
+// 提示里一行跟着重读账单走（正在读 / 已读到与读取时刻），再开写操作对话框时清掉。经真实外壳进账单
+// 详情，假服务端只记请求、按脚本作答。
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
-import type { SettleBatch, SettleBillDetail } from './model.ts';
+import { beijingClockTime, type SettleBatch, type SettleBillDetail } from './model.ts';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，整条流程可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 30_000 });
@@ -76,15 +77,23 @@ function envelope(code: number, data: unknown, status = 200): Response {
   );
 }
 
-/** Answers the bill and the step-up; each write takes the next scripted answer. */
+/**
+ * Answers the bill and the step-up; each write takes the next scripted answer. While `hold` is on,
+ * a bill read is answered only at `release`.
+ */
 function createServer(writeAnswers: (() => Response)[]) {
   const log: Logged[] = [];
   let issued = 0;
+  let holding = false;
+  const held: (() => void)[] = [];
   const fetch: typeof globalThis.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
     log.push({ method, path: url.pathname });
-    if (method === 'GET' && url.pathname === BILL_PATH) return Promise.resolve(envelope(0, BILL));
+    if (method === 'GET' && url.pathname === BILL_PATH)
+      return holding
+        ? new Promise<Response>((resolve) => held.push(() => resolve(envelope(0, BILL))))
+        : Promise.resolve(envelope(0, BILL));
     if (method === 'POST' && url.pathname === STEP_UP_URL) {
       issued += 1;
       return Promise.resolve(
@@ -106,6 +115,14 @@ function createServer(writeAnswers: (() => Response)[]) {
   return {
     fetch,
     log,
+    hold: (on: boolean) => {
+      holding = on;
+    },
+    held: () => held.length,
+    /** Answers every held bill read. */
+    release: () => {
+      for (const answer of held.splice(0)) answer();
+    },
     writes: (path: string) => log.filter((entry) => entry.method === 'POST' && entry.path === path),
   };
 }
@@ -201,7 +218,18 @@ async function submitAndVerify(title: string, submit: string): Promise<void> {
 function unknownNotices(): HTMLElement[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>('.ant-alert, .ant-message-notice'),
-  ).filter((node) => node.textContent?.includes(t.outcomeUnknown) === true);
+  ).filter((node) => node.textContent?.includes(t.outcomeUnknown.title) === true);
+}
+
+/** Opens 【驳回】, types a reason, submits and passes the step-up. */
+async function reject(): Promise<void> {
+  await click(await rejectEntry());
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toHaveLength(1));
+  const reason = within(dialogsTitled(t.reject.title)[0]!).getByLabelText(t.reject.reason);
+  await act(async () => {
+    fireEvent.change(reason, { target: { value: '测试用原因：批次待核对' } });
+  });
+  await submitAndVerify(t.reject.title, t.reject.submit);
 }
 
 it('[AC-F1-08co-UNIT#9] 驳回收不带外壳的 502：对话框关闭、页面常驻结果未知提示并重读账单，只写一次；再开写操作对话框时提示清掉', async () => {
@@ -225,6 +253,7 @@ it('[AC-F1-08co-UNIT#9] 驳回收不带外壳的 502：对话框关闭、页面�
   expect(shown!.getAttribute('role')).toBe('alert');
   expect(shown!.closest('.ant-message')).toBeNull();
   expect(shown!.closest('.ant-modal')).toBeNull();
+  expect(shown!.textContent).toContain(t.outcomeUnknown.body);
   expect(shown!.textContent).not.toMatch(/操作未完成|失败|再点|重试/);
   // The bill is read again after the write.
   await waitFor(() => {
@@ -247,4 +276,47 @@ it('[AC-F1-08co-UNIT#9] 驳回收不带外壳的 502：对话框关闭、页面�
   await waitFor(() => expect(dialogsTitled(t.reject.title)).toHaveLength(1));
   expect(unknownNotices()).toEqual([]);
   expect(server.writes(REJECT)).toHaveLength(1);
+});
+
+it('[AC-F1-08co-UNIT#13] 驳回结果未知后重读账单还在路上：常驻提示写正在重新读取账单；读回后改写已重新读取与读取时刻，不重发', async () => {
+  const server = createServer([() => new Response('<html>test gateway</html>', { status: 502 })]);
+  await mount(server.fetch);
+  // The bill reads sent after the unknown outcome are slow.
+  server.hold(true);
+  await reject();
+  await waitFor(() => expect(server.writes(REJECT)).toHaveLength(1));
+  await waitFor(() => expect(unknownNotices()).toHaveLength(1));
+  await waitFor(() => expect(server.held()).toBeGreaterThan(0));
+  const reading = unknownNotices()[0]!;
+  expect(reading.textContent).toContain(t.outcomeUnknown.body);
+  expect(reading.textContent).toContain(t.outcomeUnknown.reading);
+  expect(reading.textContent).not.toContain('读取于');
+  expect(reading.textContent).not.toMatch(/操作未完成|失败|再点|重试/);
+
+  const from = Date.now();
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  let line = '';
+  await waitFor(() => {
+    const text = unknownNotices()[0]?.textContent ?? '';
+    expect(text).not.toContain(t.outcomeUnknown.reading);
+    line = /已重新读取账单（读取于 (\d{2}:\d{2}:\d{2})）/.exec(text)?.[1] ?? '';
+    expect(line).not.toBe('');
+  });
+  const to = Date.now();
+  // The time shown is the Beijing time at which the read came back.
+  const times = new Set<string>([beijingClockTime(to)]);
+  for (let ms = from; ms <= to; ms += 1000) times.add(beijingClockTime(ms));
+  expect(times.has(line)).toBe(true);
+  const shown = unknownNotices()[0]!;
+  expect(shown.textContent).toContain(t.outcomeUnknown.title);
+  expect(shown.textContent).toContain(t.outcomeUnknown.read(line));
+  expect(shown.textContent).not.toMatch(/操作未完成|失败|再点|重试/);
+  await act(async () => {
+    await new Promise<void>((done) => setTimeout(done, 300));
+  });
+  expect(server.writes(REJECT)).toHaveLength(1);
+  expect(unknownNotices()).toHaveLength(1);
 });

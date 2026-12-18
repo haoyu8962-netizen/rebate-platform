@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
-import { STEP_UP_URL, statusLabel, type ReconDiffDetail } from './model.ts';
+import { STEP_UP_URL, beijingClockTime, statusLabel, type ReconDiffDetail } from './model.ts';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，整条流程可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 30_000 });
@@ -78,6 +78,7 @@ function createServer(closeAnswers: (() => Response)[]) {
   let issued = 0;
   let item: ReconDiffDetail = DETAIL;
   let holding = false;
+  let detailFails = false;
   const held: (() => void)[] = [];
   const read = (response: Response): Promise<Response> =>
     holding
@@ -94,7 +95,8 @@ function createServer(closeAnswers: (() => Response)[]) {
     });
     if (method === 'GET' && url.pathname === LIST)
       return read(envelope(0, { items: [item], page: 1, page_size: 20, total: 1 }));
-    if (method === 'GET' && url.pathname === `${LIST}/${ID}`) return read(envelope(0, item));
+    if (method === 'GET' && url.pathname === `${LIST}/${ID}`)
+      return detailFails ? Promise.reject(new TypeError('offline')) : read(envelope(0, item));
     if (method === 'POST' && url.pathname === STEP_UP_URL) {
       issued += 1;
       return Promise.resolve(
@@ -122,6 +124,12 @@ function createServer(closeAnswers: (() => Response)[]) {
     hold: (on: boolean) => {
       holding = on;
     },
+    /** While on, reading the difference fails (the list still answers). */
+    failDetail: (on: boolean) => {
+      detailFails = on;
+    },
+    detailReads: () =>
+      log.filter((entry) => entry.method === 'GET' && entry.path === `${LIST}/${ID}`),
     held: () => held.length,
     /** Answers every held read, oldest first. */
     release: () => {
@@ -302,8 +310,10 @@ it('[AC-F1-08cn-UNIT#3] 关掉关闭对话框再重新打开是新的一次操�
   expect(stepUpDialogs()).toEqual([]);
 });
 
+/** A gateway page instead of the API's answer (no envelope). */
+const gateway = (): Response => new Response('<html>test gateway</html>', { status: 502 });
+
 it('[AC-F1-08co-UNIT#7] 关闭收不带外壳的 502：提示结果未知并重读，原因锁定；再提交的请求体与第一次逐字节相同、同键', async () => {
-  const gateway = (): Response => new Response('<html>test gateway</html>', { status: 502 });
   const server = createServer([gateway, closed]);
   await mount(server.fetch);
   await openClose(REASON);
@@ -311,6 +321,11 @@ it('[AC-F1-08co-UNIT#7] 关闭收不带外壳的 502：提示结果未知并重�
   await waitFor(() => expect(screen.getByText(t.close.unknown)).toBeTruthy());
   expect(document.body.textContent).not.toContain(t.close.failed);
   expect(dialogsTitled(t.close.title)).toHaveLength(1);
+  // Its own warning with a bold title, apart from the dialog's standing note.
+  const title = screen.getByText(t.outcomeUnknown.title);
+  expect(title.tagName).toBe('STRONG');
+  expect(title.closest('.ant-alert-warning')).not.toBeNull();
+  expect(title.closest('.ant-modal')).toBe(dialogsTitled(t.close.title)[0]);
   const field = reasonField();
   expect(field.value).toBe(REASON);
   expect(field.disabled).toBe(true);
@@ -407,4 +422,129 @@ it('[AC-F1-08co-UNIT#8] 关闭结果未知后的重读还没回来时同框再�
   expect(drawerStatuses()).toEqual([statusLabel('closed')]);
   expect(screen.getByText(t.close.done(2))).toBeTruthy();
   expect(server.closes()).toHaveLength(2);
+});
+
+/** The open close dialog. */
+function closeDialog(): HTMLElement {
+  const dialogs = dialogsTitled(t.close.title);
+  expect(dialogs).toHaveLength(1);
+  return dialogs[0]!;
+}
+
+/** 【重新读取】 of the unknown-outcome notice in the close dialog. */
+function readAgainButton(): HTMLButtonElement {
+  const buttons = Array.from(closeDialog().querySelectorAll<HTMLButtonElement>('button')).filter(
+    (node) => node.textContent?.replace(/\s/g, '') === t.outcomeUnknown.readAgain,
+  );
+  expect(buttons).toHaveLength(1);
+  return buttons[0]!;
+}
+
+const isDisabled = (button: HTMLElement): boolean =>
+  button.hasAttribute('disabled') || button.classList.contains('ant-btn-loading');
+
+/** The 时:分:秒 after 读取于 in the close dialog ('' when none). */
+function readTime(): string {
+  return /读取于 (\d{2}:\d{2}:\d{2})/.exec(closeDialog().textContent ?? '')?.[1] ?? '';
+}
+
+/** Beijing 时:分:秒 of every second from `from` to `to` (ms). */
+function timesBetween(from: number, to: number): Set<string> {
+  const times = new Set<string>([beijingClockTime(to)]);
+  for (let ms = from; ms <= to; ms += 1000) times.add(beijingClockTime(ms));
+  return times;
+}
+
+it('[AC-F1-08co-UNIT#10] 关闭收 502、重读被扣住：对话框里先写正在重新读取；读回后写读到的状态名与读取时刻；提交按钮始终可点', async () => {
+  const server = createServer([gateway]);
+  await mount(server.fetch);
+  await openClose(REASON);
+  server.hold(true);
+  await click(confirmButton());
+  await waitFor(() => expect(closeDialog().textContent).toContain(t.outcomeUnknown.reading));
+  await waitFor(() => expect(server.held()).toBeGreaterThanOrEqual(1));
+  expect(closeDialog().textContent).toContain(t.close.unknown);
+  expect(readTime()).toBe('');
+  expect(isDisabled(confirmButton())).toBe(false);
+  // 【重新读取】 waits while the read is on its way.
+  expect(isDisabled(readAgainButton())).toBe(true);
+
+  const from = Date.now();
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  await waitFor(() => expect(readTime()).not.toBe(''));
+  const to = Date.now();
+  expect(timesBetween(from, to).has(readTime())).toBe(true);
+  const text = closeDialog().textContent ?? '';
+  expect(text).toContain(t.outcomeUnknown.read(statusLabel('processing'), readTime()));
+  expect(text).not.toContain(t.outcomeUnknown.reading);
+  // Still open / processing: only the state is told, no conclusion.
+  expect(text).not.toContain(t.outcomeUnknown.handled);
+  expect(text).not.toMatch(/操作未完成|失败|再点|重试/);
+  expect(isDisabled(confirmButton())).toBe(false);
+  await waitFor(() => expect(isDisabled(readAgainButton())).toBe(false));
+  expect(server.closes()).toHaveLength(1);
+});
+
+it('[AC-F1-08co-UNIT#11] 关闭已生效但回复 502：重读后对话框说明已处理完、不需要再提交，提交按钮仍可点', async () => {
+  const answers: (() => Response)[] = [];
+  const server = createServer(answers);
+  answers.push(() => {
+    // The close took effect on the server; its answer is lost.
+    server.setItem(CLOSED);
+    return gateway();
+  });
+  await mount(server.fetch);
+  await openClose(REASON);
+  await click(confirmButton());
+  await waitFor(() => expect(closeDialog().textContent).toContain(t.outcomeUnknown.handled));
+  const text = closeDialog().textContent ?? '';
+  expect(text).toContain(t.outcomeUnknown.read(statusLabel('closed'), readTime()));
+  expect(text).toContain(t.outcomeUnknown.title);
+  expect(text).not.toMatch(/操作未完成|失败|再点|重试/);
+  // Told, not blocked: a resend here gets the first result back (same key).
+  expect(isDisabled(confirmButton())).toBe(false);
+  expect(reasonField().value).toBe(REASON);
+  expect(reasonField().disabled).toBe(true);
+  await act(async () => {
+    await new Promise<void>((done) => setTimeout(done, 300));
+  });
+  expect(server.closes()).toHaveLength(1);
+});
+
+it('[AC-F1-08co-UNIT#12] 结果未知后重读差错单出错：写没能读到；点【重新读取】只发读请求，键与锁定不变，读到后写状态', async () => {
+  const server = createServer([gateway, closed]);
+  await mount(server.fetch);
+  await openClose(REASON);
+  server.failDetail(true);
+  await click(confirmButton());
+  await waitFor(() => expect(closeDialog().textContent).toContain(t.outcomeUnknown.unread));
+  expect(readTime()).toBe('');
+  expect(closeDialog().textContent).not.toMatch(/操作未完成|失败|再点|重试/);
+  await waitFor(() => expect(isDisabled(readAgainButton())).toBe(false));
+
+  const posts = server.log.filter((entry) => entry.method === 'POST').length;
+  const reads = server.detailReads().length;
+  server.failDetail(false);
+  await click(readAgainButton());
+  await waitFor(() => expect(server.detailReads().length).toBeGreaterThan(reads));
+  await waitFor(() => expect(readTime()).not.toBe(''));
+  expect(closeDialog().textContent).toContain(
+    t.outcomeUnknown.read(statusLabel('processing'), readTime()),
+  );
+  // Only reads: no write, the dialog, the reason and its lock stay.
+  expect(server.log.filter((entry) => entry.method === 'POST')).toHaveLength(posts);
+  expect(server.closes()).toHaveLength(1);
+  expect(reasonField().value).toBe(REASON);
+  expect(reasonField().disabled).toBe(true);
+
+  // The key is unchanged: the administrator's own submit resends the same close.
+  await click(confirmButton());
+  await waitFor(() => expect(server.closes()).toHaveLength(2));
+  await waitFor(() => expect(screen.getByText(t.close.done(2))).toBeTruthy());
+  const [first, second] = server.closes();
+  expect(second!.headers.get('Idempotency-Key')).toBe(first!.headers.get('Idempotency-Key'));
+  expect(second!.body).toBe(first!.body);
 });

@@ -201,6 +201,11 @@ export function beijingTime(iso: string | null): string {
   return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
 }
 
+/** 时:分:秒 of instant `ms` on the Beijing clock (the time part of beijingTime). */
+export function beijingClockTime(ms: number): string {
+  return beijingTime(new Date(ms).toISOString()).slice(-8);
+}
+
 /** Applied list conditions (what the last 【查询】 sent). */
 export interface Filters {
   readonly type?: ReconDiffType;

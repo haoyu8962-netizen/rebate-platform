@@ -202,7 +202,8 @@ it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、
   await waitFor(() => expect(dialogsTitled(title)).toHaveLength(1));
   const dialog = dialogsTitled(title)[0]!;
   await waitFor(() => expect(dialog.textContent).toContain(t.failed));
-  expect(dialog.textContent).not.toContain(t.outcomeUnknown);
+  expect(dialog.textContent).not.toContain(t.outcomeUnknown.title);
+  expect(dialog.textContent).not.toContain(t.outcomeUnknown.body);
   expect(finished).not.toHaveBeenCalled();
 
   await submitAndVerify(title, t.supplement.submit);
@@ -240,7 +241,7 @@ it('[AC-F1-08co-UNIT#6] 驳回收不带外壳的 502：交回页面提示结果�
   await waitFor(() =>
     expect(finished).toHaveBeenCalledExactlyOnceWith({
       type: 'warning',
-      text: t.outcomeUnknown,
+      text: t.outcomeUnknown.body,
       sticky: true,
     }),
   );
@@ -248,6 +249,13 @@ it('[AC-F1-08co-UNIT#6] 驳回收不带外壳的 502：交回页面提示结果�
     await new Promise<void>((done) => setTimeout(done, 300));
   });
   expect(server.writes(REJECT)).toHaveLength(1);
-  expect(t.outcomeUnknown).toContain('结果未知');
-  expect(t.outcomeUnknown).not.toMatch(/失败|再点|重试|操作未完成|稍后再提交/);
+  expect(t.outcomeUnknown.title).toContain('结果未知');
+  const shown = [
+    t.outcomeUnknown.title,
+    t.outcomeUnknown.body,
+    t.outcomeUnknown.reading,
+    t.outcomeUnknown.read('10:00:00'),
+    t.outcomeUnknown.unread,
+  ];
+  for (const text of shown) expect(text).not.toMatch(/失败|再点|重试|操作未完成|稍后/);
 });

@@ -51,7 +51,8 @@ export interface WriteNotice {
   readonly text: string;
   /**
    * Stays on the page (not a floating message) until dismissed or the next write: set only for an
-   * unknown outcome, which the administrator must check before deciding.
+   * unknown outcome, which the administrator must check before deciding. `text` is then the body
+   * under the page's title, above the line that follows the bill being read again.
    */
   readonly sticky?: boolean;
 }
@@ -78,7 +79,7 @@ function pageNotice(cause: unknown): WriteNotice | undefined {
  */
 function unknownNotice(cause: unknown): WriteNotice | undefined {
   if (codeOf(cause) === FORBIDDEN || !writeOutcomeUnknown(cause)) return undefined;
-  return { type: 'warning', text: t.outcomeUnknown, sticky: true };
+  return { type: 'warning', text: t.outcomeUnknown.body, sticky: true };
 }
 
 /** Text of a failure shown in the dialog when nothing more specific applies. */
