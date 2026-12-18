@@ -16,6 +16,9 @@ type: impl
 #   ⑦ 验过后回 20902、10403 等照现有分支处理，不再弹验证；⑧ 连点不产生第二次写。
 # 冻结用例：admin-recon 的 close.test.ts、close-errors.test.ts 等四个 admin-recon 目录一律不改，须全绿；多红一条就停下报编排。
 # 按资金页严格评审（money，Codex）；送审前真实启动后台走一遍，浏览器控制台 0 报错，截 1440 与 1280 宽。
+# 2026-12-18 落地（#1231，主干 96e47448f；编排 D10-4231 核后合并）。证据边界：测试机 33 个文件 168 条、分段 fast、浏览器用例全绿，整套集成由 PR 必过检查在变基后的树上跑过；页面走查（1440 / 1280，7 种情形）用真实后台外壳与页面，接口由规则测试的假服务应答——没有连真实后端、真实身份验证器与库。真实环境闭环随下一次 staging 部署做，staging 上没有「关了会解除冻结」的差错单就照实写、不造数据（D10-4230 ③）；做完之前不算验收完成。
+# 与上面「规则测试」一行的出入（D10-4231 (1)）：第 ③ 条（不需要验证的关闭全程不弹、只发一次）在新目录没有独立用例，八条实际对应 ①②④④⑤⑥⑦⑧；这条路径由冻结用例 [AC-F1-08e-CLOSE#1] 与实现方单测 [AC-F1-08cn-UNIT#1] 钉着。
+# 已知、未改：FU-RECON-CLOSE-TEST-GAPS——上面那处出入；假服务对 10003 的判定比真实后端严（按原始冻结数判，真实后端按当前是否还有未解除的冻结判），用例 #6 的次序不能当真实后端证据；用例 #2 的锁定断言写在循环里、没先断言对话框存在。FU-RECON-STEPUP-SUMMARY——验证弹窗没带类型与金额摘要，验证期间下层按钮显示加载中、两层叠放露边、下层对话框去掉标题（同页核销、扣回同样）。FU-STEPUP-METHOD-CHOICE——方式固定动态码，登记了验证手机号的管理员不能当次改选短信；「上次验证没有被接受」是灰色说明行（D10-4225 ③、D10-4229）。FU-OPLOG-PERMISSION-BLANK——recon_diff_close 的操作日志在列表里读不出对象与权限点（D10-4230 ②）。
 refs: [BR-ID-34, BR-FUND-22]
 refs_hash:
   BR-ID-34: 1f63e8d3898f
@@ -32,4 +35,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-recon-close-stepup/**'
   - 'test/spec/frontend/{admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb}/**'
-status: todo
+status: done
+pr: 1231

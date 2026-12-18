@@ -18,7 +18,7 @@ type: impl
 #   ② 写过一个平台后，只有那行变成真值与新版本，其余平台仍在；③ 库里名单外的具体键仍列出、不重复；④ 每页 7 条逐页拼起来等于整表、total 一致；
 #   ⑤ 从列表取一条没写过的行，用它的 version 直接 PUT，成功且再读为新值（首次设置走得通）；⑥ 只读列表不产生任何库写入；⑦ 页面：没设置过的标明、设置过的不标。
 # 冻结用例：test/spec/content/kill-switches/**、test/spec/frontend/admin-kill-switches/** 不改，须全绿；多红一条就停下报编排。送审前真实启动后台走一遍列表与首次设置，浏览器控制台 0 报错，截 1440 与 1280 宽。
-# 2026-12-18 落地（#1228，主干 0d1c564b8；编排 D10-4219）。证据边界：测试机相关 88 个文件 1346 条、分段 fast、浏览器用例全绿，整套集成由 PR 必过检查跑过；页面走查（1440 / 1280，11 种情形）用真实后台外壳与页面，列表由本单的列表代码配内存假存储现算、写入由冻结用例的假服务应答——没有连真实后端与库，staging 真后端上的补证（列表与一次首次设置，做完改回）待 ops 部署后做（D10-4219 ④）。已知、未改：没写过的行「最近修改」仍显示「系统初始化」（FU-KILLSWITCH-NEVER-SET-LABEL）；agent 三个键注册表默认开、没有行时实际按关（FU-SWITCH-AGENT-DEFAULT）；pdd.direct_convert.enabled、jev.enabled、watch.enabled.<platform> 没有运行时读取方（FU-SWITCH-NO-READER）；只读对照没有发现「页面显示关、实际开」的键（D10-4221）。
+# 2026-12-18 落地（#1228，主干 0d1c564b8；编排 D10-4219）。证据边界：测试机相关 88 个文件 1346 条、分段 fast、浏览器用例全绿，整套集成由 PR 必过检查跑过；页面走查（1440 / 1280，11 种情形）用真实后台外壳与页面，列表由本单的列表代码配内存假存储现算、写入由冻结用例的假服务应答。真实环境：2026-12-18 已在 staging（e02101eef205）真后端走通——列表 64 行、没写过的 47 行逐条在；ops 用 staging 运营账号在页面上对 detail.sales.enabled.jd 做第一次设置再改回（version 0 → 1 → 2，做完生效值仍是关），控制台 0 报错，其余 63 行前后一致；记录在 couli-runs/F1-10kd/staging-walk-20261218/（D10-4227、D10-4228）。已知、未改：没写过的行「最近修改」仍显示「系统初始化」，同一个关的值写过的叫「已暂停」、没写过的叫「未开启」（FU-KILLSWITCH-NEVER-SET-LABEL）；agent 三个键注册表默认开、没有行时实际按关，默认值未定的行第一次只能设成开（FU-SWITCH-AGENT-DEFAULT）；pdd.direct_convert.enabled、jev.enabled、watch.enabled.<platform> 没有运行时读取方（FU-SWITCH-NO-READER）；只读对照没有发现「页面显示关、实际开」的键（D10-4221）。
 refs: []
 refs_hash: {}
 deps: [F1-10d]
