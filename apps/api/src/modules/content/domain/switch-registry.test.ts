@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { switchRegistry, switchSpecOf } from './switch-registry.ts';
+import {
+  listedPlaceholderValues,
+  switchListKeys,
+  switchRegistry,
+  switchSpecOf,
+} from './switch-registry.ts';
 
 const DETAIL_OFF = [
   ['shop.entry.enabled.<platform>', 'shop.entry.enabled'],
@@ -68,4 +73,95 @@ it('[AC-B1-22y-unit#1] agent.degraded.route_intents：默认 on，布尔、只�
   expect(patterns.indexOf('agent.degraded.route_intents')).toBe(
     patterns.indexOf('agent.page_guide.enabled') + 1,
   );
+});
+
+// F1-10kd: the admin list spells out platform and channel values, never tool names.
+it('[AC-F1-10kd-UNIT#1] 每种占位符的展开名单：<platform> taobao/jd/pdd，<channel> alipay/bank_card/wechat，<pay_channel> wechat_pay/alipay，<name> 不展开', () => {
+  expect([...listedPlaceholderValues('<platform>')]).toStrictEqual(['taobao', 'jd', 'pdd']);
+  expect([...listedPlaceholderValues('<channel>')]).toStrictEqual([
+    'alipay',
+    'bank_card',
+    'wechat',
+  ]);
+  expect([...listedPlaceholderValues('<pay_channel>')]).toStrictEqual(['wechat_pay', 'alipay']);
+  expect(listedPlaceholderValues('<name>')).toStrictEqual([]);
+  expect(listedPlaceholderValues('<unknown>')).toStrictEqual([]);
+  // Every spelled-out key is a registered switch, so the list can describe it.
+  for (const key of switchListKeys([])) expect(switchSpecOf(key), key).not.toBeNull();
+});
+
+it('[AC-F1-10kd-UNIT#2] 空库时每个带平台、渠道占位符的登记项逐值一行（共 35 个），不出现工具开关', () => {
+  const keys = switchListKeys([]);
+  const expanded = keys.filter((key) => switchSpecOf(key)?.pattern.includes('<'));
+  expect(expanded).toHaveLength(35);
+  expect(keys.filter((key) => key.startsWith('agent.tools.'))).toStrictEqual([]);
+  expect(keys.slice(0, 3)).toStrictEqual([
+    'convert.enabled.jd',
+    'convert.enabled.pdd',
+    'convert.enabled.taobao',
+  ]);
+  expect(keys.filter((key) => key.startsWith('pay.channel_enabled.'))).toStrictEqual([
+    'pay.channel_enabled.alipay',
+    'pay.channel_enabled.wechat_pay',
+  ]);
+  expect(keys.filter((key) => key.startsWith('payout.channel_paused.'))).toStrictEqual([
+    'payout.channel_paused.alipay',
+    'payout.channel_paused.bank_card',
+    'payout.channel_paused.wechat',
+  ]);
+  // Literal keys stay once each, in registry order.
+  const literals = switchRegistry()
+    .map((spec) => spec.pattern)
+    .filter((pattern) => !pattern.includes('<'));
+  expect(keys.filter((key) => literals.includes(key))).toStrictEqual(literals);
+});
+
+it('[AC-F1-10kd-UNIT#3] 库里已有的键去重并与名单键一起按键名排序，名单外的具体键与工具键照旧列出，非开关键不列', () => {
+  const keys = switchListKeys([
+    'convert.enabled.pdd',
+    'convert.enabled.meituan',
+    'convert.enabled.pdd',
+    'payout.channel_enabled.zz_probe',
+    'agent.tools.get_my_earnings.enabled',
+    'config.invite.backfill_hours',
+    'convert.enabled.Taobao',
+    'union.auth_alert_phones',
+  ]);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(keys.filter((key) => key.startsWith('convert.enabled.'))).toStrictEqual([
+    'convert.enabled.jd',
+    'convert.enabled.meituan',
+    'convert.enabled.pdd',
+    'convert.enabled.taobao',
+  ]);
+  const payout = keys.filter((key) => key.startsWith('payout.channel_enabled.'));
+  expect(payout).toStrictEqual([
+    'payout.channel_enabled.alipay',
+    'payout.channel_enabled.bank_card',
+    'payout.channel_enabled.wechat',
+    'payout.channel_enabled.zz_probe',
+  ]);
+  // The pattern's keys sit at its registry position, right after payout.queue_paused.
+  expect(keys[keys.indexOf('payout.queue_paused') + 1]).toBe('payout.channel_enabled.alipay');
+  expect(keys.filter((key) => key.startsWith('agent.tools.'))).toStrictEqual([
+    'agent.tools.get_my_earnings.enabled',
+  ]);
+  for (const foreign of [
+    'config.invite.backfill_hours',
+    'convert.enabled.Taobao',
+    'union.auth_alert_phones',
+  ])
+    expect(keys).not.toContain(foreign);
+});
+
+it('[AC-F1-10kd-UNIT#4] 展开名单不改任何登记项：逐值默认仍只有打款渠道三项，平台类无逐值默认', () => {
+  for (const spec of switchRegistry()) {
+    if (spec.pattern === 'payout.channel_enabled.<channel>')
+      expect({ ...spec.defaultOverrides }).toStrictEqual({
+        alipay: true,
+        bank_card: false,
+        wechat: false,
+      });
+    else expect({ ...spec.defaultOverrides }, spec.pattern).toStrictEqual({});
+  }
 });

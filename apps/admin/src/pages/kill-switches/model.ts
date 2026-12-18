@@ -12,10 +12,13 @@ export type SwitchValue = SwitchRow['default'];
 /** Turning it on needs the owner's confirmation (another flow); the console offers off only. */
 export const AUTO_PAYOUT = 'withdraw.auto_payout.enabled';
 
-/** Group of a key by its first segment, in the page order of t.groups. */
+/**
+ * Group of a key by its first segment, in the page order of t.groups. F1-10kd: the product detail
+ * switches (shop.*, detail.*) are per-platform product display, so they join 转链与搜索.
+ */
 export function groupOf(key: string): number {
   const head = key.split('.')[0] ?? '';
-  if (head === 'convert' || head === 'search' || head === 'parse' || head === 'pdd') return 0;
+  if (['convert', 'search', 'parse', 'pdd', 'shop', 'detail'].includes(head)) return 0;
   if (head === 'agent') return 1;
   if (head === 'withdraw' || head === 'payout' || head === 'pay') return 2;
   return 3;
@@ -46,7 +49,27 @@ export function nameOf(key: string): string | null {
   }
   if (parts.length === 4 && a === 'agent' && b === 'tools' && c !== undefined && d === 'enabled')
     return t.patternNames.tool(c);
+  const detail = detailPattern(key);
+  if (detail !== null) return t.patternNames[detail.kind](detail.platform);
   return null;
+}
+
+type DetailKind = 'shopEntry' | 'sales' | 'shopScores' | 'couponEnd';
+const DETAIL_PREFIXES: Readonly<Record<string, DetailKind>> = {
+  'shop.entry.enabled': 'shopEntry',
+  'detail.sales.enabled': 'sales',
+  'detail.shop_scores.enabled': 'shopScores',
+  'detail.coupon_end.enabled': 'couponEnd',
+};
+
+/** F1-10kd: the product detail switch `<prefix>.<platform>` with the platform's name, or null. */
+function detailPattern(key: string): { kind: DetailKind; platform: string } | null {
+  const cut = key.lastIndexOf('.');
+  const prefix = key.slice(0, cut);
+  const part = key.slice(cut + 1);
+  if (cut < 0 || part === '' || !Object.hasOwn(DETAIL_PREFIXES, prefix)) return null;
+  const kind = DETAIL_PREFIXES[prefix];
+  return kind === undefined ? null : { kind, platform: lookup(t.platforms, part) };
 }
 
 export function displayName(key: string): string {
@@ -64,6 +87,7 @@ export function impactOf(key: string): string | null {
     if (a === 'convert' && b === 'off_reason') return t.patternImpacts.offReason(platform);
     if (a === 'search' && b === 'enabled') return t.patternImpacts.search(platform);
     if (a === 'credit' && b === 'enabled') return t.patternImpacts.credit(platform);
+    if (a === 'watch' && b === 'enabled') return t.patternImpacts.watch(platform);
     if (a === 'payout' && b === 'channel_enabled')
       return t.patternImpacts.payoutChannel(lookup(t.payoutChannels, c));
     if (a === 'payout' && b === 'channel_paused') return t.patternImpacts.payoutPaused;
@@ -71,12 +95,33 @@ export function impactOf(key: string): string | null {
       return t.patternImpacts.payChannel(lookup(t.payChannels, c));
   }
   if (parts.length === 4 && a === 'agent' && b === 'tools') return t.patternImpacts.tool;
+  const detail = detailPattern(key);
+  if (detail !== null) return t.patternImpacts[detail.kind](detail.platform);
   return null;
 }
 
 /** The value in force: the written value, or the registered default when never written. */
 export function currentOf(row: SwitchRow): SwitchValue {
   return row.value ?? row.default;
+}
+
+/** F1-10kd: never written (the server lists it with value null and version 0). */
+export function neverWritten(row: SwitchRow): boolean {
+  return row.value === null && row.version === 0;
+}
+
+/**
+ * F1-10kd: the note beside the current state of a never-written row that follows its default
+ * (「没设置过，按默认值」); null for a written row and for one without a default (its current state
+ * itself reads 「没设置过」).
+ */
+export function unsetNote(row: SwitchRow): string | null {
+  return neverWritten(row) && row.default !== null ? t.unset.byDefault : null;
+}
+
+/** F1-10kd: never written and no default either: nothing is in force, on or off. */
+export function unsetWithoutDefault(row: SwitchRow): boolean {
+  return neverWritten(row) && row.default === null;
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -147,6 +192,8 @@ export function stateLabel(row: SwitchRow, value: SwitchValue): string {
  * 目标、成功提示一致；没人写过（仍是默认值）时照默认的叫法（如「未开放」）。
  */
 export function currentLabel(row: SwitchRow): string {
+  // F1-10kd: never written without a default is neither on nor off.
+  if (unsetWithoutDefault(row)) return t.unset.never;
   const current = currentOf(row);
   if (current === false && row.value !== null) return targetLabel(row, false);
   return stateLabel(row, current);
@@ -157,6 +204,11 @@ export function rawLabel(value: SwitchValue): string {
   if (typeof value === 'boolean') return value ? 'on' : 'off';
   if (typeof value === 'string') return value;
   return JSON.stringify(value) ?? t.dash;
+}
+
+/** The current raw value for the confirmation (never 「null」: an unset row without default). */
+export function rawCurrentLabel(row: SwitchRow): string {
+  return unsetWithoutDefault(row) ? t.unset.raw : rawLabel(currentOf(row));
 }
 
 /** Verb of changing the row to `next`. */

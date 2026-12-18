@@ -12,7 +12,7 @@ import {
   killSwitchDescriptor,
   type KillSwitchChecks,
 } from '../domain/kill-switch.ts';
-import { switchRegistry, switchSpecOf } from '../domain/switch-registry.ts';
+import { switchListKeys } from '../domain/switch-registry.ts';
 
 type Json = DB['config_items']['value'];
 type Switch = Schema<'AdminKillSwitch'>;
@@ -147,24 +147,14 @@ export class KillSwitchAdmin {
     // Query types and bounds have already passed the generated contract route schema.
     const page = query.page ?? 1;
     const pageSize = query.page_size ?? 20;
+    // Read only: nothing is written; a key without a row is shown as never written.
     const rows = await this.#store.rows(appId);
     const byKey = new Map(rows.map((row) => [row.key, row]));
-    const items: Switch[] = [];
-    for (const spec of switchRegistry()) {
-      if (!spec.pattern.includes('<')) {
-        items.push(switchOf(spec.pattern, byKey.get(spec.pattern)));
-        continue;
-      }
-      // The contract accepts concrete keys only. Include registered per-placeholder defaults
-      // and this app's stored concrete keys; never manufacture platform or tool names.
-      const keys = new Set(
-        Object.keys(spec.defaultOverrides).map((part) => spec.pattern.replace(/<[^>]+>/u, part)),
-      );
-      for (const row of rows) {
-        if (switchSpecOf(row.key)?.pattern === spec.pattern) keys.add(row.key);
-      }
-      for (const key of [...keys].sort()) items.push(switchOf(key, byKey.get(key)));
-    }
+    // The contract lists concrete keys only. F1-10kd: a key pattern lists the platform and channel
+    // values the registry spells out (switch-registry.ts LISTED_VALUES), its per-placeholder
+    // defaults and this app's stored concrete keys; tool names (`<name>`) are never made up, only
+    // stored tool keys are listed.
+    const items = switchListKeys(byKey.keys()).map((key) => switchOf(key, byKey.get(key)));
     return {
       items: items.slice((page - 1) * pageSize, page * pageSize),
       page,
