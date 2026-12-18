@@ -8,8 +8,10 @@ import { useId, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { NOTE_MAX, dimensionLabel, money, noteLength } from './model.ts';
 import { CountRoom } from './CountRoom.tsx';
+import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.clawback;
+const noop = (): void => {};
 
 export interface ClawbackModalProps {
   /** The difference being confirmed (shown in the dialog). */
@@ -31,8 +33,15 @@ export interface ClawbackModalProps {
   readonly locked: boolean;
   /** Error next to the note field (server 20001 [note]). */
   readonly fieldError: string | undefined;
-  /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
+  /** Outcome of the last submit that keeps the dialog open (20901, 40901, …). */
   readonly error: string | undefined;
+  /**
+   * F1-08co: the last submit has an unknown outcome — shown as its own warning (title, what to check,
+   * the state read again since, 【重新读取】), never as a failure; the submit stays usable.
+   */
+  readonly unknown?: UnknownOutcomeView | undefined;
+  /** 【重新读取】 of the unknown-outcome notice: reads only, never a write. */
+  readonly onReadAgain?: () => void;
   /** False after an answer that must not be resent from this dialog (20901, 10403). */
   readonly canSubmit: boolean;
   readonly onCancel: () => void;
@@ -53,6 +62,8 @@ export function ClawbackModal({
   locked,
   fieldError,
   error,
+  unknown,
+  onReadAgain = noop,
   canSubmit,
   onCancel,
   onSubmit,
@@ -131,6 +142,9 @@ export function ClawbackModal({
           </Typography.Text>
         )}
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
+        {unknown === undefined ? null : (
+          <UnknownOutcomeAlert text={t.unknown} view={unknown} onReadAgain={onReadAgain} />
+        )}
       </Flex>
     </Modal>
   );

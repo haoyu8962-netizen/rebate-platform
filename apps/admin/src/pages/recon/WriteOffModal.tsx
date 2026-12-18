@@ -8,8 +8,10 @@ import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
 import { CountRoom } from './CountRoom.tsx';
 import { NOTE_MAX } from './model.ts';
+import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.writeOff;
+const noop = (): void => {};
 
 export interface WriteOffModalProps {
   /** The difference being written off (shown in the dialog). */
@@ -29,8 +31,15 @@ export interface WriteOffModalProps {
   readonly locked: boolean;
   /** Error next to the note field (server 20001 [note]). */
   readonly fieldError: string | undefined;
-  /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
+  /** Outcome of the last submit that keeps the dialog open (20901, 40901, …). */
   readonly error: string | undefined;
+  /**
+   * F1-08co: the last submit has an unknown outcome — shown as its own warning (title, what to check,
+   * the state read again since, 【重新读取】), never as a failure; the submit stays usable.
+   */
+  readonly unknown?: UnknownOutcomeView | undefined;
+  /** 【重新读取】 of the unknown-outcome notice: reads only, never a write. */
+  readonly onReadAgain?: () => void;
   /** False after an answer that must not be resent from this dialog (20901, 10403). */
   readonly canSubmit: boolean;
   readonly onCancel: () => void;
@@ -49,6 +58,8 @@ export function WriteOffModal({
   locked,
   fieldError,
   error,
+  unknown,
+  onReadAgain = noop,
   canSubmit,
   onCancel,
   onSubmit,
@@ -126,6 +137,9 @@ export function WriteOffModal({
           </Typography.Text>
         )}
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
+        {unknown === undefined ? null : (
+          <UnknownOutcomeAlert text={t.unknown} view={unknown} onReadAgain={onReadAgain} />
+        )}
       </Flex>
     </Modal>
   );

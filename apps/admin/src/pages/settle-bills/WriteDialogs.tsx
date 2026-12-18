@@ -1,10 +1,15 @@
 // 月结账单写操作的对话框（F1-08db，契约 CT-24zd）：确认立即 / 定时（一次确认全部待确认批次）、驳回
 // （必填原因）、撤销定时、继续执行、发起补充批次。每个对话框：说明 → 提交 → 动态码 → 写请求；成功、
 // 20902（状态已变化）与批次不可见交回详情页（关框、提示、重新读取账单），其余失败留在对话框里提示。
+// 确认、驳回、撤销定时、继续执行拿不到明确结果（F1-08co，判定见 providers/data/write-outcome.ts）时同样
+// 交回详情页，提示「结果未知」（页面上常驻、不自动消失）并重读；这几个写请求不带幂等键、靠行版本
+// 防并发，页面从不自动重发。
+// 发起补充批次不走这条路（它有自己的幂等键，失败留在对话框里、同框再提交沿用原键）。
 // 发起补充批次的 Idempotency-Key 在对话框打开时生成，同一对话框再次提交沿用，重新打开换新。
 import { Alert, Button, Flex, Form, Input, Modal, Radio, Typography, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { StepUpModal } from '../../components/step-up/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { DictName } from './DictName.tsx';
@@ -44,6 +49,12 @@ const REASON_MAX = 200;
 export interface WriteNotice {
   readonly type: 'success' | 'info' | 'warning';
   readonly text: string;
+  /**
+   * Stays on the page (not a floating message) until dismissed or the next write: set only for an
+   * unknown outcome, which the administrator must check before deciding. `text` is then the body
+   * under the page's title, above the line that follows the bill being read again.
+   */
+  readonly sticky?: boolean;
 }
 
 interface DialogBase {
@@ -59,6 +70,16 @@ function pageNotice(cause: unknown): WriteNotice | undefined {
   if (code === INVALID && fieldsOf(cause).includes('batch_id') && reasonOf(cause) === undefined)
     return { type: 'warning', text: t.batchMissing };
   return undefined;
+}
+
+/**
+ * After the specific refusals of a confirm / batch write: no definite answer (network, unreadable
+ * reply, 5xx) is handed back to the page like a state change — the write may have taken effect, so
+ * the dialog closes and the bill is read again; nothing is resent. 10403 keeps its own text.
+ */
+function unknownNotice(cause: unknown): WriteNotice | undefined {
+  if (codeOf(cause) === FORBIDDEN || !writeOutcomeUnknown(cause)) return undefined;
+  return { type: 'warning', text: t.outcomeUnknown.body, sticky: true };
 }
 
 /** Text of a failure shown in the dialog when nothing more specific applies. */
@@ -195,6 +216,11 @@ export function ConfirmDialog({
         setError(c.bodyInvalid);
         return;
       }
+      const unknown = unknownNotice(cause);
+      if (unknown !== undefined) {
+        onFinished(unknown);
+        return;
+      }
       setError(generalText(cause));
     },
   });
@@ -325,6 +351,11 @@ export function BatchDialog({
           setError(t.resume.snapshotPending);
           return;
         }
+      }
+      const unknown = unknownNotice(cause);
+      if (unknown !== undefined) {
+        onFinished(unknown);
+        return;
       }
       setError(generalText(cause));
     },

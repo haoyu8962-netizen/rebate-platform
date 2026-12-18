@@ -22,6 +22,12 @@
 // 成功以返回的 recon_diff 刷新、提示金额取 restored_fen（0 也照显）。结果未知（D10-1731 / D10-1739：
 // 网络、超时、不可解析、5xx、40901 等，未知之后的 10403 / 10001 / 429 也算）锁定备注、只许原键原体重试；
 // 拿到确定答复才解锁，确定拒绝之后再交才换新键；关框或去核对时先重读该差错单与列表。
+// 关闭、核销、扣回拿不到明确结果（F1-08co：网络中断或超时、读不成应答外壳、5xx 等，判定见
+// providers/data/write-outcome.ts）时提示「结果未知」，对话框与幂等键保留、已发出的请求体锁定（关闭锁原因，
+// 核销 / 扣回锁备注），并立刻重读列表与抽屉；页面从不自动重发，再发只来自管理员在本框亲手提交（同键同体）。
+// 对话框里的提示如实写这次重读的结果（正在读 / 读到的状态与读取时刻 / 没读到），带只读的【重新读取】；
+// 读到已处理完时只说明不需要再提交，不禁用提交（已生效时同键重发由服务端回首次结果）。
+// 带业务码的明确拒绝先由各自分支接住，轮不到结果未知。
 // 联盟对账不一致（F1-08ef）：【去订单详情】跳 /orders?platform=…&q=…；【按单号手动同步】经订单页的
 // useSyncRequest 发 {platform, order_nos: [子订单号]}，提示同订单页（noticeOf），差错单不变；20001
 // [order_nos]（该平台 max_order_nos 为 0）提示不支持按单号同步、请到订单页按时间窗同步。
@@ -57,11 +63,13 @@ import { IdText } from '../../components/id-text/index.ts';
 import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { noticeOf, useSyncRequest } from '../orders/sync.ts';
 import { ClawbackModal } from './ClawbackModal.tsx';
 import { CloseModal } from './CloseModal.tsx';
 import { DetailDrawer, type DetailState } from './DetailDrawer.tsx';
 import { RestoreModal } from './RestoreModal.tsx';
+import type { LatestRead, UnknownOutcomeView } from './UnknownOutcome.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
 import {
   ADDRESS_ENTRY_KEYS,
@@ -80,10 +88,10 @@ import {
   codeOf,
   addressStart,
   addressValues,
+  beijingClockTime,
   beijingTime,
   conflictResource,
   guardReason,
-  isNetwork,
   listQuery,
   money,
   newRequestKey,
@@ -156,6 +164,10 @@ interface CloseFlow {
   readonly body?: Schema<'AdminReconDiffCloseRequest'>;
   /** The step-up is asked again: a request carrying a step-up value was answered 10003. */
   readonly again?: boolean;
+  /** A sent body whose outcome is unknown: the reason stays as sent and only `body` is resent. */
+  readonly locked?: boolean;
+  /** The last submit has an unknown outcome (its own warning in the dialog, not a failure). */
+  readonly unknown?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -177,6 +189,8 @@ interface WriteOffFlow {
   readonly again?: boolean;
   /** A sent body whose outcome is unknown: the note stays as sent. */
   readonly locked?: boolean;
+  /** The last submit has an unknown outcome (its own warning in the dialog, not a failure). */
+  readonly unknown?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -198,6 +212,8 @@ interface ClawbackFlow {
   readonly again?: boolean;
   /** A sent body whose outcome is unknown: the note stays as sent. */
   readonly locked?: boolean;
+  /** The last submit has an unknown outcome (its own warning in the dialog, not a failure). */
+  readonly unknown?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -301,6 +317,8 @@ function ReconContent({
     start.detail === undefined ? undefined : { id: start.detail, read: 1 },
   );
   const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
+  // F1-08co: when the drawer's difference was last read (shown with an unknown outcome's state line).
+  const [detailReadAt, setDetailReadAt] = useState<number>();
   const [flow, setFlowState] = useState<CloseFlow>();
   const flowRef = useRef<CloseFlow | undefined>(undefined);
   const [writeOff, setWriteOffState] = useState<WriteOffFlow>();
@@ -396,7 +414,9 @@ function ReconContent({
     if (custom === undefined) throw new Error('Missing custom data provider');
     custom<ReconDiffDetail>({ url: itemUrl(drawer.id), method: 'get' }).then(
       (response) => {
-        if (current) setDetail({ status: 'ready', data: response.data });
+        if (!current) return;
+        setDetail({ status: 'ready', data: response.data });
+        setDetailReadAt(CONSOLE_CLOCK.now());
       },
       (cause: unknown) => {
         if (current) setDetail({ status: codeOf(cause) === 20001 ? 'missing' : 'failed' });
@@ -415,6 +435,39 @@ function ReconContent({
   const readDetailAgain = () => {
     const target = drawerRef.current;
     if (target !== undefined) openDrawer({ id: target.id, read: target.read + 1 });
+  };
+
+  /**
+   * F1-08co: what the page has read of difference `id` since an unknown outcome — only from the
+   * open drawer when it is that difference (the dialogs open from it), else nothing was read.
+   */
+  const latestOf = (id: string): LatestRead => {
+    if (drawer?.id !== id) return { status: 'unread' };
+    if (detail.status === 'loading') return { status: 'reading' };
+    if (detail.status !== 'ready' || detail.data.recon_diff_id !== id || detailReadAt === undefined)
+      return { status: 'unread' };
+    return {
+      status: 'read',
+      label: statusLabel(detail.data.status),
+      at: beijingClockTime(detailReadAt),
+      handled: detail.data.status !== 'open' && detail.data.status !== 'processing',
+    };
+  };
+
+  /**
+   * 【重新读取】 of an unknown outcome: only the difference and the list are read again — no write;
+   * the key, the locked body and the dialog stay as they are. Waits while a read is on its way.
+   */
+  const readUnknownAgain = () => {
+    if (status === 'loading' || detail.status === 'loading') return;
+    reload();
+    readDetailAgain();
+  };
+
+  /** The unknown-outcome view of the dialog of difference `id`. */
+  const unknownView = (id: string): UnknownOutcomeView => {
+    const latest = latestOf(id);
+    return { latest, rereading: latest.status === 'reading' || status === 'loading' };
   };
 
   const runQuery = () => {
@@ -461,7 +514,10 @@ function ReconContent({
             ),
           },
     );
-    if (drawerRef.current?.id === item.recon_diff_id) setDetail({ status: 'ready', data: item });
+    if (drawerRef.current?.id === item.recon_diff_id) {
+      setDetail({ status: 'ready', data: item });
+      setDetailReadAt(CONSOLE_CLOCK.now());
+    }
   };
 
   /** A new action of the operator starts without the notices of earlier ones. */
@@ -514,7 +570,9 @@ function ReconContent({
     const current = flowRef.current;
     if (current === undefined || current.sending || current.verifying === true) return;
     if (!current.canSubmit) return;
-    void sendClose(current, { reason });
+    // After an unknown outcome the body that was sent is resent as it is (the reason is locked).
+    const locked = current.locked === true ? current.body : undefined;
+    void sendClose(current, locked ?? { reason });
   };
 
   /** The step-up passed: the same key and the same body object, with this one step-up value. */
@@ -524,7 +582,10 @@ function ReconContent({
     void sendClose(current, current.body, stepUpToken);
   };
 
-  /** Cancelled the step-up: nothing is sent; the dialog and its reason stay, the key is kept. */
+  /**
+   * Cancelled the step-up: nothing is sent; the dialog and its reason stay, the key is kept. After
+   * an unknown outcome the sent body stays locked.
+   */
   const cancelCloseStepUp = () => {
     const current = flowRef.current;
     if (current === undefined || current.verifying !== true) return;
@@ -533,6 +594,9 @@ function ReconContent({
       summary: current.summary,
       requestKey: current.requestKey,
       sending: false,
+      ...(current.locked === true && current.body !== undefined
+        ? { locked: true, body: current.body }
+        : {}),
       canSubmit: true,
     });
   };
@@ -548,6 +612,7 @@ function ReconContent({
       requestKey: current.requestKey,
       sending: true,
       body: payload,
+      ...(current.locked === true ? { locked: true } : {}),
       canSubmit: true,
     };
     setFlow(sending);
@@ -564,6 +629,12 @@ function ReconContent({
       if (!alive.current) return;
       setFlow(undefined);
       applyItem(response.data.recon_diff);
+      // After an unknown outcome a read sent then may still be on its way with the older state:
+      // read again so that read is dropped and the server's latest state is shown.
+      if (sending.locked === true) {
+        reload();
+        readDetailAgain();
+      }
       setNotice({ type: 'success', text: t.close.done(response.data.released_hold_count) });
     } catch (cause) {
       if (!alive.current) return;
@@ -573,6 +644,7 @@ function ReconContent({
           summary: current.summary,
           requestKey: current.requestKey,
           sending: false,
+          ...(sending.locked === true ? { locked: true, body: payload } : {}),
           canSubmit: true,
           ...patch,
         });
@@ -602,9 +674,12 @@ function ReconContent({
         keep({ error: t.close.running });
       } else if (code === 10403) {
         keep({ error: t.close.forbidden, canSubmit: false });
-      } else if (isNetwork(cause)) {
-        // Not known whether it was closed: a retry here resends the same key and body.
-        keep({ error: t.close.network });
+      } else if (writeOutcomeUnknown(cause)) {
+        // Not known whether it was closed: the sent body is locked; only the administrator's own
+        // submit here resends it (same key, same body). Read the difference and the list again.
+        keep({ unknown: true, locked: true, body: payload });
+        reload();
+        readDetailAgain();
       } else {
         keep({ error: t.close.failed });
       }
@@ -701,6 +776,11 @@ function ReconContent({
       if (!alive.current) return;
       setWriteOff(undefined);
       applyItem(response.data.recon_diff);
+      // Locked by an unknown outcome (or a 40901): drop any older read still on its way.
+      if (sending.locked === true) {
+        reload();
+        readDetailAgain();
+      }
       setNotice({ type: 'success', text: t.writeOff.done(response.data.released_hold_count) });
     } catch (cause) {
       if (!alive.current) return;
@@ -742,9 +822,12 @@ function ReconContent({
         keep({ error: t.writeOff.running, locked: true });
       } else if (code === 10403) {
         keep({ error: t.writeOff.forbidden, canSubmit: false });
-      } else if (isNetwork(cause)) {
-        // Not known whether it was written off: a retry here resends the same key and body.
-        keep({ error: t.writeOff.network, locked: true });
+      } else if (writeOutcomeUnknown(cause)) {
+        // Not known whether it was written off: the note is locked; only the administrator's own
+        // submit here resends it (same key, same body). Read the difference and the list again.
+        keep({ unknown: true, locked: true });
+        reload();
+        readDetailAgain();
       } else {
         keep({ error: t.writeOff.failed });
       }
@@ -824,6 +907,11 @@ function ReconContent({
       if (!alive.current) return;
       setClawback(undefined);
       applyItem(response.data.recon_diff);
+      // Locked by an unknown outcome (or a 40901): drop any older read still on its way.
+      if (sending.locked === true) {
+        reload();
+        readDetailAgain();
+      }
       setNotice({ type: 'success', text: t.clawback.done(money(response.data.clawed_back_fen)) });
     } catch (cause) {
       if (!alive.current) return;
@@ -869,9 +957,12 @@ function ReconContent({
         keep({ error: t.clawback.running, locked: true });
       } else if (code === 10403) {
         keep({ error: t.clawback.forbidden, canSubmit: false });
-      } else if (isNetwork(cause)) {
-        // Not known whether it was clawed back: a retry here resends the same key and body.
-        keep({ error: t.clawback.network, locked: true });
+      } else if (writeOutcomeUnknown(cause)) {
+        // Not known whether it was clawed back: the note is locked; only the administrator's own
+        // submit here resends it (same key, same body). Read the difference and the list again.
+        keep({ unknown: true, locked: true });
+        reload();
+        readDetailAgain();
       } else {
         keep({ error: t.clawback.failed });
       }
@@ -1384,8 +1475,11 @@ function ReconContent({
           summary={flow.summary}
           sending={flow.sending}
           covered={flow.verifying === true}
+          locked={flow.locked === true}
           fieldError={flow.fieldError}
           error={flow.error}
+          unknown={flow.unknown === true ? unknownView(flow.id) : undefined}
+          onReadAgain={readUnknownAgain}
           canSubmit={flow.canSubmit}
           onCancel={cancelClose}
           onSubmit={submitClose}
@@ -1414,6 +1508,8 @@ function ReconContent({
           locked={writeOff.locked === true}
           fieldError={writeOff.fieldError}
           error={writeOff.error}
+          unknown={writeOff.unknown === true ? unknownView(writeOff.id) : undefined}
+          onReadAgain={readUnknownAgain}
           canSubmit={writeOff.canSubmit}
           onCancel={cancelWriteOff}
           onSubmit={confirmWriteOff}
@@ -1443,6 +1539,8 @@ function ReconContent({
           locked={clawback.locked === true}
           fieldError={clawback.fieldError}
           error={clawback.error}
+          unknown={clawback.unknown === true ? unknownView(clawback.id) : undefined}
+          onReadAgain={readUnknownAgain}
           canSubmit={clawback.canSubmit}
           onCancel={cancelClawback}
           onSubmit={confirmClawback}

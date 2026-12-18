@@ -201,6 +201,11 @@ export function beijingTime(iso: string | null): string {
   return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
 }
 
+/** 时:分:秒 of instant `ms` on the Beijing clock (the time part of beijingTime). */
+export function beijingClockTime(ms: number): string {
+  return beijingTime(new Date(ms).toISOString()).slice(-8);
+}
+
 /** Applied list conditions (what the last 【查询】 sent). */
 export interface Filters {
   readonly type?: ReconDiffType;
@@ -420,10 +425,6 @@ export function rejectedFields(cause: unknown): readonly string[] {
 
 export const codeOf = (cause: unknown): number | undefined =>
   cause instanceof AdminApiError ? cause.code : undefined;
-
-/** A failure of the request itself (no answer read): resending the same close is safe. */
-export const isNetwork = (cause: unknown): boolean =>
-  cause instanceof AdminApiError && cause.kind === 'network';
 
 /** The two difference types 【确认恢复】 applies to (restoreAdminReconDiff, BR-FUND-22). */
 export const RESTORE_TYPES: readonly ReconDiffType[] = ['appeal_restore', 'platform_restore'];

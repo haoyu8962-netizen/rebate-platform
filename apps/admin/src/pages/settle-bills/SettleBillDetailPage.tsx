@@ -3,7 +3,10 @@
 // 持 settle.bill 或 fund.view 可看。F1-08db 写操作（契约 CT-24zd，只给 settle.bill，每次动态码）：
 // 有待确认批次时标题区【确认立即执行】【定时执行】，待确认批次行【驳回】，定时未开始的已确认批次行
 // 【撤销定时】，PARTIAL 批次行【继续执行】，无待确认批次时【发起补充批次】。写完（或状态已变化）
-// 重新读取账单。读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
+// 重新读取账单；结果未知（F1-08co）的提示常驻在页面上，管理员关掉、下次写完或再开写操作对话框时才清掉，
+// 提示里一行如实跟着这次重读走（正在读 / 已读到与读取时刻 / 没读到）；重读回来之前账单主体回到读取中，
+// 页面上没有写之前的旧批次状态，也没有任何写入口（这四个写请求没有幂等键，照旧状态再点是真的第二次写）。
+// 读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
@@ -20,9 +23,10 @@ import {
   theme,
   type TableColumnsType,
 } from 'antd';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { IdText } from '../../components/id-text/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
 import { useBackToList } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
@@ -31,6 +35,7 @@ import { DictName } from './DictName.tsx';
 import {
   batchKindLabel,
   batchStatusLabel,
+  beijingClockTime,
   beijingTime,
   billStatusLabel,
   billUrl,
@@ -51,6 +56,14 @@ import { SettleForbidden, canReadSettleBills } from './SettleBillsPage.tsx';
 import { BatchDialog, ConfirmDialog, SupplementDialog, type WriteNotice } from './WriteDialogs.tsx';
 
 const t = settleBillsTexts.detail;
+const unknownTexts = settleBillsTexts.writes.outcomeUnknown;
+
+/** The line of the unknown-outcome notice: where the bill read sent after it stands. */
+function unknownLine(read: UnknownRead): string {
+  if (read.status === 'reading') return unknownTexts.reading;
+  if (read.status === 'unread') return unknownTexts.unread;
+  return unknownTexts.read(beijingClockTime(read.at));
+}
 
 type DetailState =
   | { readonly status: 'loading' }
@@ -63,6 +76,20 @@ type DetailState =
 interface ItemsTarget {
   readonly batch: SettleBatch;
   readonly read: number;
+}
+
+/** F1-08co: what became of the bill read sent after an unknown outcome. */
+type UnknownRead =
+  | { readonly status: 'reading' }
+  | { readonly status: 'read'; readonly at: number }
+  | { readonly status: 'unread' };
+
+/** F1-08co: the unknown outcome kept on the page. */
+interface UnknownNotice {
+  readonly text: string;
+  /** Only bill reads started after this one (by sequence) report on it. */
+  readonly after: number;
+  readonly read: UnknownRead;
 }
 
 /** The open write dialog. */
@@ -109,26 +136,47 @@ function DetailContent({
   const { token } = theme.useToken();
   const [notice, noticeHolder] = message.useMessage();
   const [attempt, setAttempt] = useState(0);
-  // Bumped after a write: reads the bill again without going back to the loading state.
+  // Bumped after a write: reads the bill again (without going back to the loading state, except after
+  // an unknown outcome).
   const [refresh, setRefresh] = useState(0);
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [items, setItems] = useState<ItemsTarget>();
   const [writing, setWriting] = useState<WriteTarget>();
+  // F1-08co: an unknown outcome stays on the page (a floating message is gone in seconds) until the
+  // administrator dismisses it, another write ends, or a new write dialog opens.
+  const [unknown, setUnknown] = useState<UnknownNotice>();
+  // Sequence of bill reads: the unknown outcome's line follows only reads started after it.
+  const readSeq = useRef(0);
+  // F1-08co: reads before this sequence no longer land on the page. Set at an unknown outcome, so a
+  // read already on its way (whose effect has not been cleaned up yet) cannot bring the bill as it
+  // was before the write back while the page waits for the read sent after it.
+  const landFrom = useRef(0);
 
   useEffect(() => {
     let current = true;
+    readSeq.current += 1;
+    const seq = readSeq.current;
+    /** Reports this read on an unknown outcome kept since before it was sent. */
+    const report = (read: UnknownRead) =>
+      setUnknown((shown) =>
+        shown === undefined || seq <= shown.after ? shown : { ...shown, read },
+      );
     const custom = getProvider().custom;
     if (custom === undefined) throw new Error('Missing custom data provider');
     custom<SettleBillDetail>({ url: billUrl(billId), method: 'get' }).then(
       (response) => {
-        if (current) setState({ status: 'ready', data: response.data });
+        if (!current || seq < landFrom.current) return;
+        setState({ status: 'ready', data: response.data });
+        // The time it was read is taken when it comes back, not at every render.
+        report({ status: 'read', at: CONSOLE_CLOCK.now() });
       },
       (cause: unknown) => {
-        if (!current) return;
+        if (!current || seq < landFrom.current) return;
         const code = codeOf(cause);
         setState({
           status: code === 20001 ? 'missing' : code === 10403 ? 'forbidden' : 'failed',
         });
+        report({ status: 'unread' });
       },
     );
     return () => {
@@ -138,13 +186,34 @@ function DetailContent({
 
   const retry = () => {
     setState({ status: 'loading' });
+    // The line follows the read this retry sends (every read so far is older).
+    const after = readSeq.current;
+    setUnknown((shown) =>
+      shown === undefined ? shown : { ...shown, after, read: { status: 'reading' } },
+    );
     setAttempt((value) => value + 1);
   };
 
   const finished = (outcome: WriteNotice) => {
     setWriting(undefined);
-    void notice.open({ type: outcome.type, content: outcome.text });
+    if (outcome.sticky === true) {
+      setUnknown({ text: outcome.text, after: readSeq.current, read: { status: 'reading' } });
+      // The bill shown is from before a write that may have taken effect: until the read sent below
+      // comes back, the page shows no batch state and no write entry (state itself says so, so it
+      // holds when the notice is dismissed). Only that read (or a later one) lands.
+      landFrom.current = readSeq.current + 1;
+      setState({ status: 'loading' });
+    } else {
+      setUnknown(undefined);
+      void notice.open({ type: outcome.type, content: outcome.text });
+    }
     setRefresh((value) => value + 1);
+  };
+
+  /** Opens a write dialog: a new write starts without the unknown outcome of an earlier one. */
+  const startWrite = (target: WriteTarget) => {
+    setUnknown(undefined);
+    setWriting(target);
   };
 
   /** The write entries of a batch row (settle.bill only, by the batch's status). */
@@ -156,7 +225,7 @@ function DetailContent({
         size="small"
         danger={danger}
         autoInsertSpace={false}
-        onClick={() => setWriting({ kind: 'batch', action, batch: row })}
+        onClick={() => startWrite({ kind: 'batch', action, batch: row })}
       >
         {text}
       </Button>
@@ -317,14 +386,14 @@ function DetailContent({
             <Flex gap={8} wrap style={{ marginInlineStart: 'auto' }}>
               <Button
                 autoInsertSpace={false}
-                onClick={() => setWriting({ kind: 'confirm', mode: 'SCHEDULED' })}
+                onClick={() => startWrite({ kind: 'confirm', mode: 'SCHEDULED' })}
               >
                 {settleBillsTexts.writes.entries.schedule}
               </Button>
               <Button
                 type="primary"
                 autoInsertSpace={false}
-                onClick={() => setWriting({ kind: 'confirm', mode: 'IMMEDIATE' })}
+                onClick={() => startWrite({ kind: 'confirm', mode: 'IMMEDIATE' })}
               >
                 {settleBillsTexts.writes.entries.confirmNow}
               </Button>
@@ -355,7 +424,7 @@ function DetailContent({
           styles={{ body: { padding: 0 } }}
           extra={
             canWrite && canLaunchSupplement(bill) ? (
-              <Button autoInsertSpace={false} onClick={() => setWriting({ kind: 'supplement' })}>
+              <Button autoInsertSpace={false} onClick={() => startWrite({ kind: 'supplement' })}>
                 {settleBillsTexts.writes.entries.supplement}
               </Button>
             ) : undefined
@@ -390,6 +459,22 @@ function DetailContent({
         role="note"
         message={canWrite ? settleBillsTexts.writeNotice : settleBillsTexts.viewOnlyNotice}
       />
+      {unknown === undefined ? null : (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          role="alert"
+          message={<Typography.Text strong>{unknownTexts.title}</Typography.Text>}
+          description={
+            <Flex vertical gap={4}>
+              <span>{unknown.text}</span>
+              <span>{unknownLine(unknown.read)}</span>
+            </Flex>
+          }
+          onClose={() => setUnknown(undefined)}
+        />
+      )}
       {body}
       {items === undefined ? null : (
         <BatchItemsDrawer

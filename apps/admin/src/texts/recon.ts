@@ -97,6 +97,19 @@ export const reconTexts = {
     ordersEntry: '去订单详情',
     syncEntry: '按单号手动同步',
   },
+  /**
+   * F1-08co: a close / write-off / clawback got no definite answer. The dialog shows a title, the
+   * action's own `unknown` text and a line with what the page read of the difference since then.
+   */
+  outcomeUnknown: {
+    title: '本次提交结果未知',
+    reading: '正在重新读取这张差错单…',
+    read: (status: string, at: string): string => `刚读到的最新状态：${status}（读取于 ${at}）。`,
+    handled:
+      '这张差错单已经处理完（可能是这次提交已经生效，也可能是别人处理的），不需要再提交，点【取消】离开即可。',
+    unread: '没能读到最新状态，可以点【重新读取】再读一次。',
+    readAgain: '重新读取',
+  },
   close: {
     title: '关闭差错单（不处理）',
     label: '关闭原因',
@@ -111,7 +124,10 @@ export const reconTexts = {
     conflict: '该差错单的状态已变化（可能已被他人处理），已重新读取最新状态。',
     changed: '请求内容有变化，请关闭对话框后重新提交。',
     running: '上一次提交仍在处理中，请稍后刷新查看结果。',
-    network: '网络异常，未确认是否关闭成功；可再点【确认关闭】重试（沿用同一次提交）。',
+    // F1-08co: no definite answer (network, timeout, unreadable reply, 5xx); shown under
+    // `outcomeUnknown.title` with the state the page reads again.
+    unknown:
+      '这次关闭可能已经生效。请先看下面读到的最新状态再决定。只有确认还没生效、仍需关闭时，才在本窗口提交：本窗口内提交只会生效一次；关掉本窗口再打开，算新的一次提交。',
     forbidden: '无权限关闭差错单（需要 fund.recon）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '关闭失败，请稍后重试。',
@@ -138,7 +154,8 @@ export const reconTexts = {
       '原提现单的状态已变化（已不是待打款），本次未核销；已重新读取差错单，请核对后再处理。',
     changed: '请求内容有变化，请关闭对话框后重新提交。',
     running: '上一次提交仍在处理中，请稍后刷新查看结果。',
-    network: '网络异常，未确认是否核销成功；可再点【确认核销】重试（沿用同一次提交）。',
+    unknown:
+      '这次核销可能已经生效。请先看下面读到的最新状态再决定。只有确认还没生效、仍需核销时，才在本窗口提交：本窗口内提交只会生效一次；关掉本窗口再打开，算新的一次提交。',
     forbidden: '无权限核销差错单（需要 payout.execute）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '核销失败，请稍后重试。',
@@ -176,7 +193,8 @@ export const reconTexts = {
     conflictDiff: '该差错单的状态已变化（可能已被他人处理），本次未扣回；已重新读取最新状态。',
     changed: '请求内容有变化，请关闭对话框后重新提交。',
     running: '上一次提交仍在处理中，请稍后刷新查看结果。',
-    network: '网络异常，未确认是否扣回成功；可再点【确认扣回】重试（沿用同一次提交）。',
+    unknown:
+      '这次扣回可能已经生效。请先看下面读到的最新状态再决定。只有确认还没生效、仍需扣回时，才在本窗口提交：本窗口内提交只会生效一次；关掉本窗口再打开，算新的一次提交。',
     forbidden: '无权限确认扣回（需要 order.blacklist_clawback）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '扣回失败，请稍后重试。',

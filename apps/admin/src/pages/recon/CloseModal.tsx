@@ -1,14 +1,17 @@
 // 【已关闭（不处理）】的对话框：必填原因（去首尾空白后 1–200 字，前端先查），提示会随单解除提现
 // 冻结。请求与动态码由页面处理（服务端回 10003 才验证；同一对话框内重试与验证后重发沿用同一个
-// Idempotency-Key），这里只收原因、显示字段旁错误与本次提交的结果提示；验证期间原因锁定。
+// Idempotency-Key），这里只收原因、显示字段旁错误与本次提交的结果提示；验证期间与结果未知之后原因锁定
+// （结果未知时页面重发已发出的那份请求体）。
 import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
 import { CountRoom } from './CountRoom.tsx';
 import { REASON_MAX } from './model.ts';
+import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.close;
+const noop = (): void => {};
 
 export interface CloseModalProps {
   /** The difference being closed (shown in the dialog). */
@@ -21,10 +24,19 @@ export interface CloseModalProps {
    * (under NODE_ENV=test antd gives every title the same id, so a title here would name that dialog).
    */
   readonly covered?: boolean;
+  /** A sent close has an unknown outcome: the reason stays as sent (only that body is resent). */
+  readonly locked?: boolean;
   /** Error next to the reason field (server 20001 [reason]). */
   readonly fieldError: string | undefined;
-  /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
+  /** Outcome of the last submit that keeps the dialog open (20901, 40901, …). */
   readonly error: string | undefined;
+  /**
+   * F1-08co: the last submit has an unknown outcome — shown as its own warning (title, what to check,
+   * the state read again since, 【重新读取】), never as a failure; the submit stays usable.
+   */
+  readonly unknown?: UnknownOutcomeView | undefined;
+  /** 【重新读取】 of the unknown-outcome notice: reads only, never a write. */
+  readonly onReadAgain?: () => void;
   /** False after an answer that must not be resent from this dialog (20901). */
   readonly canSubmit: boolean;
   readonly onCancel: () => void;
@@ -41,8 +53,11 @@ export function CloseModal({
   summary,
   sending,
   covered = false,
+  locked = false,
   fieldError,
   error,
+  unknown,
+  onReadAgain = noop,
   canSubmit,
   onCancel,
   onSubmit,
@@ -110,7 +125,7 @@ export function CloseModal({
             count={{ max: REASON_MAX, strategy: codePointLength }}
             status={shownError === undefined ? '' : 'error'}
             placeholder={t.placeholder}
-            disabled={sending || covered}
+            disabled={sending || covered || locked}
             onChange={(event) => {
               setReason(event.target.value);
               if (invalid) setInvalid(!validReason(event.target.value));
@@ -123,6 +138,9 @@ export function CloseModal({
           </Typography.Text>
         )}
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
+        {unknown === undefined ? null : (
+          <UnknownOutcomeAlert text={t.unknown} view={unknown} onReadAgain={onReadAgain} />
+        )}
       </Flex>
     </Modal>
   );
