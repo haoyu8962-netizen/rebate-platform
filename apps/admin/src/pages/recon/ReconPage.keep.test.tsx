@@ -426,6 +426,9 @@ it('[AC-F1-08cp-UNIT#4] 关闭：结果未知 → 再提交回 20901：红色那
     error[0]!.compareDocumentPosition(unknown) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(buttonIn(closeDialog(), t.close.submit).disabled).toBe(true);
+  // G2: the dialog can no longer submit, so the yellow text no longer invites a submit here.
+  expect(unknown.textContent).toContain(t.close.unknownNoSubmit);
+  expect(unknown.textContent).not.toContain('才在本窗口提交');
   const [first, again] = server.posts(CLOSE);
   expect(again!.headers.get('Idempotency-Key')).toBe(first!.headers.get('Idempotency-Key'));
   expect(again!.body).toBe(first!.body);
@@ -466,7 +469,8 @@ it('[AC-F1-08cp-UNIT#6] 关闭：结果未知后同体被 20001 [reason] 拒绝�
   await closeStaysUnknown();
 
   await click(buttonIn(closeDialog(), t.close.submit));
-  await waitFor(() => expect(closeDialog().textContent).toContain(t.close.rejected));
+  // G3: the field error after an unknown outcome also says that earlier submit had no effect.
+  await waitFor(() => expect(closeDialog().textContent).toContain(t.close.rejectedAfterUnknown));
   const field = fieldIn(closeDialog(), t.close.label);
   expect(field.disabled).toBe(false);
   expect(field.getAttribute('aria-invalid')).toBe('true');
@@ -514,4 +518,93 @@ it('[AC-F1-08cp-UNIT#7] 关闭：没有结果未知时取消不发读请求；�
   expect([...server.readsSince(from)].sort()).toEqual([LIST, DETAIL_PATH].sort());
   expect(server.log.slice(from).filter((entry) => entry.method === 'POST')).toEqual([]);
   expect(server.posts(CLOSE)).toHaveLength(2);
+});
+
+it('[AC-F1-08cp-UNIT#10] 关闭：结果未知时提交可用，黄色正文照原文；再提交回 10403 后提交不可用，黄色正文换成不能再提交的那句、不含「才在本窗口提交」', async () => {
+  const server = createServer({ [CLOSE]: [gateway, refused(10403, 403)] });
+  await mount(server.fetch);
+  const modal = await openFrom(t.drawer.closeEntry, t.close.title);
+  await type(fieldIn(modal, t.close.label), NOTE);
+  await click(buttonIn(modal, t.close.submit));
+  await closeStaysUnknown();
+  // Submit usable: the original text, unchanged.
+  expect(buttonIn(closeDialog(), t.close.submit).disabled).toBe(false);
+  expect(unknownAlerts(closeDialog())[0]!.textContent).toContain(t.close.unknown);
+  expect(closeDialog().textContent).not.toContain(t.close.unknownNoSubmit);
+
+  await click(buttonIn(closeDialog(), t.close.submit));
+  await waitFor(() => expect(server.posts(CLOSE)).toHaveLength(2));
+  await waitFor(() => expect(closeDialog().textContent).toContain(t.close.forbidden));
+  await closeStaysUnknown();
+  expect(buttonIn(closeDialog(), t.close.submit).disabled).toBe(true);
+  const unknown = unknownAlerts(closeDialog())[0]!;
+  expect(unknown.textContent).toContain(t.close.unknownNoSubmit);
+  expect(unknown.textContent).not.toContain(t.close.unknown);
+  expect(unknown.textContent).not.toContain('才在本窗口提交');
+  // The state line and 【重新读取】 stay.
+  expect(unknown.textContent).toContain(t.outcomeUnknown.title);
+  expect(buttonIn(unknown, t.outcomeUnknown.readAgain)).toBeTruthy();
+  await pause();
+  expect(server.posts(CLOSE)).toHaveLength(2);
+});
+
+it('[AC-F1-08cp-UNIT#11] 核销：没有结果未知时 20001 [note] 照原字段错误；结果未知后同体被 20001 [note] 拒绝，字段错误换成带「此前的提交没有生效」的那句、解锁', async () => {
+  const noteRefused = refused(20001, 400, { fields: ['note'] });
+  const server = createServer({ [WRITE_OFF]: [noteRefused, gateway, noteRefused] });
+  await mount(server.fetch);
+  await openWriteOff();
+  await writeOffOnce(server, 1);
+  // No unknown outcome before: the original field error, word for word.
+  await waitFor(() => expect(writeOffDialog().textContent).toContain(t.writeOff.rejected));
+  expect(writeOffDialog().textContent).not.toContain(t.writeOff.rejectedAfterUnknown);
+  expect(writeOffDialog().textContent).not.toContain('此前的提交没有生效');
+  expect(unknownAlerts(writeOffDialog())).toEqual([]);
+
+  await writeOffOnce(server, 2);
+  await waitFor(() => expect(unknownAlerts(writeOffDialog())).toHaveLength(1));
+  expect(fieldIn(writeOffDialog(), t.writeOff.label).disabled).toBe(true);
+
+  await writeOffOnce(server, 3);
+  await waitFor(() =>
+    expect(writeOffDialog().textContent).toContain(t.writeOff.rejectedAfterUnknown),
+  );
+  expect(t.writeOff.rejectedAfterUnknown).toContain('此前的提交没有生效');
+  expect(writeOffDialog().textContent).not.toContain(t.writeOff.rejected);
+  expect(unknownAlerts(writeOffDialog())).toEqual([]);
+  const field = fieldIn(writeOffDialog(), t.writeOff.label);
+  expect(field.disabled).toBe(false);
+  expect(field.getAttribute('aria-invalid')).toBe('true');
+  const [first, second, third] = server.posts(WRITE_OFF);
+  const key = first!.headers.get('Idempotency-Key');
+  expect(second!.headers.get('Idempotency-Key')).toBe(key);
+  expect(third!.headers.get('Idempotency-Key')).toBe(key);
+  expect(third!.body).toBe(second!.body);
+});
+
+it('[AC-F1-08cp-UNIT#12] 核销：结果未知后详情重读在途时【重新读取】是加载态、不带 disabled，点它不发任何请求；读回后恢复可点', async () => {
+  const server = createServer({ [WRITE_OFF]: [gateway] });
+  await mount(server.fetch);
+  await openWriteOff();
+  server.holdDetails(1);
+  await writeOffOnce(server, 1);
+  await waitFor(() => expect(server.heldCount()).toBe(1));
+  await waitFor(() => expect(writeOffDialog().textContent).toContain(t.outcomeUnknown.reading));
+  const busy = buttonIn(unknownAlerts(writeOffDialog())[0]!, t.outcomeUnknown.readAgain);
+  expect(busy.classList.contains('ant-btn-loading')).toBe(true);
+  expect(busy.hasAttribute('disabled')).toBe(false);
+  const from = server.log.length;
+  await click(busy);
+  await pause();
+  expect(server.readsSince(from)).toEqual([]);
+  expect(server.log.slice(from).filter((entry) => entry.method === 'POST')).toEqual([]);
+
+  const [read] = server.takeHeld();
+  await act(async () => {
+    read!.release();
+  });
+  await waitFor(() => expect(writeOffDialog().textContent).toContain(readLine('open')));
+  const idle = buttonIn(unknownAlerts(writeOffDialog())[0]!, t.outcomeUnknown.readAgain);
+  expect(idle.classList.contains('ant-btn-loading')).toBe(false);
+  expect(idle.hasAttribute('disabled')).toBe(false);
+  expect(server.posts(WRITE_OFF)).toHaveLength(1);
 });

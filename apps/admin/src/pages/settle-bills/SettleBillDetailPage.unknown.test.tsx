@@ -492,7 +492,7 @@ const busy = (button: HTMLElement): boolean =>
 const billReads = (server: ReturnType<typeof createServer>): number =>
   server.log.filter((entry) => entry.method === 'GET' && entry.path === BILL_PATH).length;
 
-it('[AC-F1-08cp-UNIT#8] 驳回结果未知、账单读回后：提示条里的【重新读取】在正文下方；点它只发账单 GET、主体回到读取中，在途时不可点，读回后改写读取时刻', async () => {
+it('[AC-F1-08cp-UNIT#8] 驳回结果未知、账单读回后：提示条里的【重新读取】在正文下方；点它只发账单 GET、主体回到读取中，在途时是加载态（不带 disabled）、点了不发请求，读回后改写读取时刻', async () => {
   const server = createServer([() => new Response('<html>test gateway</html>', { status: 502 })]);
   await mount(server.fetch);
   await reject();
@@ -515,7 +515,9 @@ it('[AC-F1-08cp-UNIT#8] 驳回结果未知、账单读回后：提示条里的�
   await waitFor(() => expect(server.held()).toBe(1));
   expect(unknownNotices()[0]!.textContent).toContain(t.outcomeUnknown.reading);
   expect(bodyLoading()).toBe(true);
-  expect(busy(readAgainButton())).toBe(true);
+  // Loading, not disabled (F1-08cp G4: a disabled button can hardly be read on the warning).
+  expect(readAgainButton().classList.contains('ant-btn-loading')).toBe(true);
+  expect(readAgainButton().hasAttribute('disabled')).toBe(false);
   // A click while the read is on its way sends nothing.
   await click(readAgainButton());
   await pause();

@@ -6,7 +6,7 @@
 // 重新读取账单；结果未知（F1-08co）的提示常驻在页面上，只有管理员关掉、或之后另一次写操作拿到结果时才
 // 更替（明确结果清掉，又一次结果未知换成新的一条）；打开、取消写操作对话框都不清（F1-08cp）。提示里一行
 // 如实跟着这次重读走（正在读 / 已读到与读取时刻 / 没读到），下面有只读的【重新读取】（只发账单的 GET，
-// 读取在途时不可点）；重读回来之前账单主体回到读取中，页面上没有写之前的旧批次状态，也没有任何写入口
+// 读取在途时是加载态、点了不发请求）；重读回来之前账单主体回到读取中，页面上没有写之前的旧批次状态，也没有任何写入口
 // （这四个写请求没有幂等键，照旧状态再点是真的第二次写）。
 // 读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
@@ -490,8 +490,9 @@ function DetailContent({
               <Button
                 size="small"
                 autoInsertSpace={false}
+                // Loading only, not disabled (as the recon dialogs): antd ignores clicks while loading
+                // and readAgain drops a click while the bill is being read.
                 loading={billReading}
-                disabled={billReading}
                 onClick={readAgain}
               >
                 {unknownTexts.readAgain}

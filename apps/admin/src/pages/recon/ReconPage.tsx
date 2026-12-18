@@ -704,7 +704,9 @@ function ReconContent({
           requestKey: current.requestKey,
           sending: false,
           canSubmit: true,
-          fieldError: t.close.rejected,
+          // G3: after an unknown outcome the field error also says that earlier submit had no effect
+          // (the notice goes away, so it must not look as if the new error simply replaced it).
+          fieldError: sending.unknown === true ? t.close.rejectedAfterUnknown : t.close.rejected,
         });
       } else if (code === 20001) {
         // Unknown or no longer visible: the list is read again.
@@ -861,7 +863,9 @@ function ReconContent({
           requestKey: current.requestKey,
           phase: 'editing',
           canSubmit: true,
-          fieldError: t.writeOff.rejected,
+          // G3: after an unknown outcome the field error also says that earlier submit had no effect.
+          fieldError:
+            sending.unknown === true ? t.writeOff.rejectedAfterUnknown : t.writeOff.rejected,
         });
       } else if (code === 20001) {
         setWriteOff(undefined);
@@ -1015,7 +1019,9 @@ function ReconContent({
           requestKey: current.requestKey,
           phase: 'editing',
           canSubmit: true,
-          fieldError: t.clawback.rejected,
+          // G3: after an unknown outcome the field error also says that earlier submit had no effect.
+          fieldError:
+            sending.unknown === true ? t.clawback.rejectedAfterUnknown : t.clawback.rejected,
         });
       } else if (code === 20001) {
         setClawback(undefined);

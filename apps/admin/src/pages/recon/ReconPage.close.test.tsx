@@ -475,8 +475,13 @@ it('[AC-F1-08co-UNIT#10] 关闭收 502、重读被扣住：对话框里先写正
   expect(closeDialog().textContent).toContain(t.close.unknown);
   expect(readTime()).toBe('');
   expect(isDisabled(confirmButton())).toBe(false);
-  // 【重新读取】 waits while the read is on its way.
-  expect(isDisabled(readAgainButton())).toBe(true);
+  // 【重新读取】 waits while the read is on its way: loading, not disabled (F1-08cp G4); a click then
+  // sends nothing.
+  expect(readAgainButton().classList.contains('ant-btn-loading')).toBe(true);
+  expect(readAgainButton().hasAttribute('disabled')).toBe(false);
+  const logged = server.log.length;
+  await click(readAgainButton());
+  expect(server.log.slice(logged).filter((entry) => entry.path.startsWith(LIST))).toEqual([]);
 
   const from = Date.now();
   server.hold(false);

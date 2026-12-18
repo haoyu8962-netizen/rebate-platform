@@ -8,6 +8,7 @@ import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
 import { CountRoom } from './CountRoom.tsx';
 import { NOTE_MAX } from './model.ts';
+import { useDialogStyles } from './dialog-body.ts';
 import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.writeOff;
@@ -65,6 +66,7 @@ export function WriteOffModal({
   onSubmit,
 }: WriteOffModalProps): ReactElement {
   const errorId = useId();
+  const dialogStyles = useDialogStyles();
   const [note, setNote] = useState('');
   const [invalid, setInvalid] = useState(false);
   const shownError = invalid ? t.invalid : fieldError;
@@ -85,6 +87,7 @@ export function WriteOffModal({
       open
       centered
       width={520}
+      styles={dialogStyles}
       title={covered ? undefined : t.title}
       destroyOnHidden
       maskClosable={false}
@@ -138,7 +141,12 @@ export function WriteOffModal({
         )}
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
         {unknown === undefined ? null : (
-          <UnknownOutcomeAlert text={t.unknown} view={unknown} onReadAgain={onReadAgain} />
+          <UnknownOutcomeAlert
+            // G2: once this dialog can no longer submit, the text does not invite a submit here.
+            text={canSubmit ? t.unknown : t.unknownNoSubmit}
+            view={unknown}
+            onReadAgain={onReadAgain}
+          />
         )}
       </Flex>
     </Modal>
