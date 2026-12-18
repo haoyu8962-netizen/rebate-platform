@@ -34,6 +34,43 @@ export function holdReply(server: ReplyServer, path: string, reply: Reply): () =
   return gate.resolve;
 }
 
+/** Wrap before mounting so the data provider captures the fetch that can hold normal replies. */
+export function withHeldReplies<Server extends ReplyServer & { fetch: typeof globalThis.fetch }>(
+  server: Server,
+) {
+  let next: { path: string; gate: Promise<void> } | undefined;
+  let pending = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+    const gate =
+      next !== undefined && init?.method?.toUpperCase() === 'POST' && next.path === path
+        ? next.gate
+        : undefined;
+    if (gate !== undefined) next = undefined;
+    pending += 1;
+    try {
+      // Let the fixture record and process the request once. Count it as pending until delivery.
+      const reply = await server.fetch(input, init);
+      if (gate !== undefined) await gate;
+      return reply;
+    } finally {
+      pending -= 1;
+    }
+  };
+  return {
+    ...server,
+    fetch,
+    get pending() {
+      return pending;
+    },
+    holdNormalReply(path: string): () => void {
+      const gate = Promise.withResolvers<void>();
+      next = { path, gate: gate.promise };
+      return gate.resolve;
+    },
+  };
+}
+
 /** Let any scheduled automatic resend run before checking the request count. */
 export async function observe(): Promise<void> {
   await act(async () => {

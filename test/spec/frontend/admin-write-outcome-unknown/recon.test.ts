@@ -16,6 +16,7 @@ import {
   observe,
   refusal,
   unknownReplies,
+  withHeldReplies,
   type ReplyServer,
 } from './replies.ts';
 
@@ -25,7 +26,7 @@ type RequestLog = closeFixtures.RequestLog;
 type Snapshot = closeUi.TextSnapshot;
 
 interface Flow {
-  server: ReplyServer & { log: RequestLog[]; hold(method: string, path: string): () => void };
+  server: ReplyServer & { log: RequestLog[]; holdNormalReply(path: string): () => void };
   path: string;
   id: string;
   stepUp: boolean;
@@ -40,7 +41,8 @@ interface Flow {
   success(text: string): void;
 }
 
-function closeFlow(server = createStepUpServer({ recentVerification: true })): Flow {
+function closeFlow(base = createStepUpServer({ recentVerification: true })): Flow {
+  const server = withHeldReplies(base);
   const id = closeFixtures.ID.channel;
   const ref = closeFixtures.REF.channel;
   return {
@@ -61,7 +63,7 @@ function closeFlow(server = createStepUpServer({ recentVerification: true })): F
 }
 
 function writeOffFlow(): Flow {
-  const server = writeOffFixtures.createServer();
+  const server = withHeldReplies(writeOffFixtures.createServer());
   const id = writeOffFixtures.ID.late;
   const ref = writeOffFixtures.REF.late;
   return {
@@ -88,7 +90,7 @@ function writeOffFlow(): Flow {
 }
 
 function clawbackFlow(): Flow {
-  const server = clawbackFixtures.createServer();
+  const server = withHeldReplies(clawbackFixtures.createServer());
   const id = clawbackFixtures.ID.open;
   const ref = clawbackFixtures.REF.open;
   return {
@@ -207,7 +209,7 @@ for (const [ac, name, create] of flows) {
       await observe();
       expect(writes(flow)).toHaveLength(1);
 
-      const retry = await sendHeld(flow, again, flow.server.hold('POST', flow.path));
+      const retry = await sendHeld(flow, again, flow.server.holdNormalReply(flow.path));
       const second = retry.request;
       expect(second.headers.get('Idempotency-Key')).toBe(
         first.request.headers.get('Idempotency-Key'),
