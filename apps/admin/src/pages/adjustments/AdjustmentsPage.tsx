@@ -4,7 +4,8 @@
 // 菜单仍按 resources（fund.adjust 或 fund.writeoff），fund.view 经直达地址只读。
 // 持 fund.adjust（超管含）时标题行有【新建调账】（F1-08cb，CreateDrawer），行与详情有【红冲】；两者都走
 // adminCreateAdjustment 一步提交并生效，成功后在标题下提示新单号与前后可用余额并刷新调账单列表。
-// 新建结果未知时【去列表核对】关抽屉、刷新列表；此后再按【新建调账】先读一次列表，读完才显示空白表单。
+// 新建结果未知时【去列表核对】关抽屉、切到「调账单」页签（地址不再带 tab）并刷新列表；此后再按【新建调账】
+// 先读一次列表，读完才显示空白表单（F1-08cq：从「坏账核销」页签进来时列表因此挂载并读取）。
 // 待批准（系统预填）的行与详情有【批准】（F1-08cc，批准并短信验证 / 驳回），结果提示同样在标题下。
 // 持 fund.writeoff（超管含）时坏账核销待批准的行有【批准核销】（F1-08cd，短信验证），结果提示同样在标题下。
 // F1-08fe：记了凭证的成功提示（新建、红冲、已核销）有【查看凭证】，跳余额流水并预填该用户与凭证 biz_id；
@@ -119,11 +120,20 @@ export function AdjustmentsPage({
     });
     setVersion((value) => value + 1);
   };
+  /** Shows tab `key` and keeps it in the address (the first tab, 调账单, is not written). */
+  const selectTab = (key: string) => {
+    setTab(key);
+    tabAddress.write({ [TAB_KEY]: key === 'writeoffs' ? 'writeoffs' : undefined });
+  };
   /** 【去列表核对】 of a new adjustment whose result is unknown. */
   const checkCreate = () => {
     cancelCreate();
     setRecheck(true);
     setVersion((value) => value + 1);
+    // F1-08cq: the 调账单 list is shown (mounted and read even when the page opened on 坏账核销).
+    // 【去列表核对】 is only in CreateDrawer, shown only with fund.adjust, which always reads 调账单
+    // (canReadAdjustments), so the tab is there.
+    selectTab('adjustments');
   };
   if (!readsAdjustments && !readsWriteoffs) {
     return (
@@ -171,6 +181,10 @@ export function AdjustmentsPage({
         ]
       : []),
   ];
+  // F1-08cq: controlled, so 【去列表核对】 can show 调账单; a tab that is not among the items (no read
+  // permission point, an unknown address value, none asked) shows the first one, as before.
+  const activeTab =
+    tab !== undefined && items.some((item) => item.key === tab) ? tab : items[0]?.key;
   return (
     <Flex vertical gap={16}>
       <Flex align="center" justify="space-between" gap={16} wrap>
@@ -212,13 +226,8 @@ export function AdjustmentsPage({
       )}
       <Tabs
         items={items}
-        {...(tab !== undefined && items.some((item) => item.key === tab)
-          ? { defaultActiveKey: tab }
-          : {})}
-        onChange={(key) => {
-          setTab(key);
-          tabAddress.write({ [TAB_KEY]: key === 'writeoffs' ? 'writeoffs' : undefined });
-        }}
+        {...(activeTab === undefined ? {} : { activeKey: activeTab })}
+        onChange={selectTab}
       />
       {canAdjust ? (
         <CreateDrawer
