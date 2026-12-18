@@ -115,6 +115,8 @@ export const reconTexts = {
     forbidden: '无权限关闭差错单（需要 fund.recon）。',
     missing: '差错单不存在或已不可见，已重新读取列表。',
     failed: '关闭失败，请稍后重试。',
+    stepUpOperation: '关闭差错单（不处理，并解除提现冻结）',
+    stepUpAgain: '上次验证没有被接受，请重新输入动态码后继续（沿用同一次提交）。',
   },
   writeOff: {
     title: '核销差错单（迟到成功）',

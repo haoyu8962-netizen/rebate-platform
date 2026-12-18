@@ -1,7 +1,10 @@
 // 对账与差错（资源 recon，菜单 资金 / 对账与差错；规格 admin-recon.md，F1-08e 第一段）：「差错单」
 // 列表 GET /admin/v1/recon-diffs（只有 R1–R3；类型 / 来源 / 状态 / 周期区间 / 关联单据号筛选，页码
 // 分页）、详情抽屉 GET …/{id}、【已关闭（不处理）】POST …/{id}/close（只给 fund.recon，必填原因，
-// Idempotency-Key：同一对话框内重试沿用、新开对话框换新键；不走动态码）。持 fund.recon 或
+// Idempotency-Key：同一对话框内重试沿用、新开对话框换新键）。第一次照旧不带凭证发；要不要二次验证
+// 只由服务端判（F1-08cn，BR-ID-34 sudo：会解除提现冻结的关闭）——回 10003 才弹动态码（totp），验过后
+// 带新凭证、原键、原样请求体重发（验证期间原因锁定）；带过凭证仍回 10003 再验一次并说明上次没被接受；
+// 取消验证不发写请求、对话框与原因保留。凭证只经参数传给那一次重发，不存。持 fund.recon 或
 // fund.view 可看；两者都没有时本页说明无权限、不发请求。
 // 【核销】POST …/{id}/write-off（F1-08eb，CT-24za；R2 迟到成功 → 提现 W11）：只给 payout.execute、
 // R2、待处理 / 处理中；确认对话框 → 动态码（totp，每次新取令牌，不缓存）→ 请求带 X-Step-Up-Token、
@@ -137,13 +140,22 @@ interface DrawerTarget {
   readonly read: number;
 }
 
-/** One close dialog: its own Idempotency-Key, kept for every retry inside it. */
+/**
+ * One close dialog: its own Idempotency-Key, kept for every retry and 10003 replay inside it.
+ * `verifying`: the server answered 10003, the dynamic-code dialog is open above and `body` (the
+ * body that was sent) is what the replay sends again, byte for byte; the reason is locked meanwhile.
+ */
 interface CloseFlow {
   readonly id: string;
   /** 后台体验 D-7: type and amounts shown in the dialog (display only). */
   readonly summary: string;
   readonly requestKey: string;
   readonly sending: boolean;
+  readonly verifying?: boolean;
+  /** The body of the request in flight or awaiting the step-up replay. */
+  readonly body?: Schema<'AdminReconDiffCloseRequest'>;
+  /** The step-up is asked again: a request carrying a step-up value was answered 10003. */
+  readonly again?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -492,27 +504,62 @@ function ReconContent({
   };
 
   const cancelClose = () => {
-    if (flowRef.current?.sending === true) return;
+    const current = flowRef.current;
+    if (current === undefined || current.sending || current.verifying === true) return;
     setFlow(undefined);
   };
 
-  const submitClose = async (reason: string) => {
+  /** The dialog's confirm: always sent first without a step-up value (only the server decides). */
+  const submitClose = (reason: string) => {
     const current = flowRef.current;
-    if (current === undefined || current.sending || !current.canSubmit) return;
+    if (current === undefined || current.sending || current.verifying === true) return;
+    if (!current.canSubmit) return;
+    void sendClose(current, { reason });
+  };
+
+  /** The step-up passed: the same key and the same body object, with this one step-up value. */
+  const replayClose = (stepUpToken: string) => {
+    const current = flowRef.current;
+    if (current === undefined || current.verifying !== true || current.body === undefined) return;
+    void sendClose(current, current.body, stepUpToken);
+  };
+
+  /** Cancelled the step-up: nothing is sent; the dialog and its reason stay, the key is kept. */
+  const cancelCloseStepUp = () => {
+    const current = flowRef.current;
+    if (current === undefined || current.verifying !== true) return;
     setFlow({
       id: current.id,
       summary: current.summary,
       requestKey: current.requestKey,
-      sending: true,
+      sending: false,
       canSubmit: true,
     });
-    const payload: Schema<'AdminReconDiffCloseRequest'> = { reason };
+  };
+
+  const sendClose = async (
+    current: CloseFlow,
+    payload: Schema<'AdminReconDiffCloseRequest'>,
+    stepUpToken?: string,
+  ) => {
+    const sending: CloseFlow = {
+      id: current.id,
+      summary: current.summary,
+      requestKey: current.requestKey,
+      sending: true,
+      body: payload,
+      canSubmit: true,
+    };
+    setFlow(sending);
     try {
       const response = await customOf()<Schema<'AdminReconDiffClose'>>({
         url: `${itemUrl(current.id)}/close`,
         method: 'post',
         payload,
-        meta: { idempotencyKey: current.requestKey },
+        meta:
+          stepUpToken === undefined
+            ? { idempotencyKey: current.requestKey }
+            : { idempotencyKey: current.requestKey, stepUpToken },
       });
       if (!alive.current) return;
       setFlow(undefined);
@@ -531,7 +578,10 @@ function ReconContent({
         });
       const code = codeOf(cause);
       const fields = rejectedFields(cause);
-      if (code === 20001 && fields.includes('reason')) {
+      if (code === 10003) {
+        // Refused before any write: verify, then replay the same key and body (no failure shown).
+        setFlow({ ...sending, sending: false, verifying: true, again: stepUpToken !== undefined });
+      } else if (code === 20001 && fields.includes('reason')) {
         keep({ fieldError: t.close.rejected });
       } else if (code === 20001) {
         // Unknown or no longer visible: the list is read again.
@@ -1313,7 +1363,11 @@ function ReconContent({
           clawback !== undefined ||
           restore !== undefined
         }
-        covered={writeOff?.phase === 'verifying' || clawback?.phase === 'verifying'}
+        covered={
+          flow?.verifying === true ||
+          writeOff?.phase === 'verifying' ||
+          clawback?.phase === 'verifying'
+        }
         onClose={() => openDrawer(undefined)}
         onRetry={readDetailAgain}
         onCloseDiff={startClose}
@@ -1329,13 +1383,26 @@ function ReconContent({
           reconDiffId={flow.id}
           summary={flow.summary}
           sending={flow.sending}
+          covered={flow.verifying === true}
           fieldError={flow.fieldError}
           error={flow.error}
           canSubmit={flow.canSubmit}
           onCancel={cancelClose}
-          onSubmit={(reason) => void submitClose(reason)}
+          onSubmit={submitClose}
         />
       )}
+      <StepUpModal
+        open={flow?.verifying === true}
+        tier="totp"
+        operation={t.close.stepUpOperation}
+        details={[
+          ...(flow === undefined ? [] : [t.close.target(flow.id)]),
+          ...(flow?.again === true ? [t.close.stepUpAgain] : []),
+        ]}
+        onSubmit={verifyStepUp}
+        onClose={cancelCloseStepUp}
+        onVerified={replayClose}
+      />
       {writeOff === undefined ? null : (
         <WriteOffModal
           key={writeOff.requestKey}

@@ -1,6 +1,6 @@
 // 【已关闭（不处理）】的对话框：必填原因（去首尾空白后 1–200 字，前端先查），提示会随单解除提现
-// 冻结；不走动态码。请求由页面发出（同一对话框内重试沿用同一个 Idempotency-Key），这里只收原因、
-// 显示字段旁错误与本次提交的结果提示。
+// 冻结。请求与动态码由页面处理（服务端回 10003 才验证；同一对话框内重试与验证后重发沿用同一个
+// Idempotency-Key），这里只收原因、显示字段旁错误与本次提交的结果提示；验证期间原因锁定。
 import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
@@ -16,6 +16,11 @@ export interface CloseModalProps {
   /** 后台体验 D-7: its type and amounts, as the drawer labels them (display only). */
   readonly summary?: string | undefined;
   readonly sending: boolean;
+  /**
+   * The step-up dialog is open above: the reason is locked and there is no antd title meanwhile
+   * (under NODE_ENV=test antd gives every title the same id, so a title here would name that dialog).
+   */
+  readonly covered?: boolean;
   /** Error next to the reason field (server 20001 [reason]). */
   readonly fieldError: string | undefined;
   /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
@@ -35,6 +40,7 @@ export function CloseModal({
   reconDiffId,
   summary,
   sending,
+  covered = false,
   fieldError,
   error,
   canSubmit,
@@ -47,7 +53,7 @@ export function CloseModal({
   const shownError = invalid ? t.invalid : fieldError;
 
   const submit = () => {
-    if (sending || !canSubmit) return;
+    if (sending || covered || !canSubmit) return;
     if (!validReason(reason)) {
       setInvalid(true);
       return;
@@ -61,14 +67,20 @@ export function CloseModal({
       open
       centered
       width={520}
-      title={t.title}
+      title={covered ? undefined : t.title}
       destroyOnHidden
       maskClosable={false}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>
           <Button onClick={onCancel}>{t.cancel}</Button>
-          <Button type="primary" danger loading={sending} disabled={!canSubmit} onClick={submit}>
+          <Button
+            type="primary"
+            danger
+            loading={sending || covered}
+            disabled={!canSubmit}
+            onClick={submit}
+          >
             {t.submit}
           </Button>
         </Flex>
@@ -98,7 +110,7 @@ export function CloseModal({
             count={{ max: REASON_MAX, strategy: codePointLength }}
             status={shownError === undefined ? '' : 'error'}
             placeholder={t.placeholder}
-            disabled={sending}
+            disabled={sending || covered}
             onChange={(event) => {
               setReason(event.target.value);
               if (invalid) setInvalid(!validReason(event.target.value));
