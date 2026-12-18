@@ -608,3 +608,60 @@ it('[AC-F1-08cp-UNIT#12] 核销：结果未知后详情重读在途时【重新�
   expect(idle.hasAttribute('disabled')).toBe(false);
   expect(server.posts(WRITE_OFF)).toHaveLength(1);
 });
+
+it('[AC-F1-08cp-UNIT#13] 关闭：对话框主体在结果未知提示出现时、红色那条出现时各滚到底一次；初次打开、状态行从「正在读取」变成「读到了」时不滚', async () => {
+  // jsdom does no layout: the dialog bodies report a height, and every scrollTop set is recorded.
+  const height = 900;
+  const scrollHeight = vi
+    .spyOn(Element.prototype, 'scrollHeight', 'get')
+    .mockImplementation(function (this: unknown) {
+      return this instanceof Element && this.classList.contains('ant-modal-body') ? height : 0;
+    });
+  const scrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+  try {
+    const server = createServer({ [CLOSE]: [gateway, refused(40901, 409)] });
+    await mount(server.fetch);
+    const modal = await openFrom(t.drawer.closeEntry, t.close.title);
+    const body = modal.querySelector<HTMLElement>('.ant-modal-body');
+    expect(body).not.toBeNull();
+    /** The values set on this dialog's body so far. */
+    const scrolled = (): unknown[] =>
+      scrollTop.mock.calls
+        .filter((_, index) => scrollTop.mock.contexts[index] === body)
+        .map(([value]) => value);
+    await type(fieldIn(modal, t.close.label), NOTE);
+    await pause();
+    // Opened with neither notice: not scrolled.
+    expect(scrolled()).toEqual([]);
+
+    server.holdDetails(1);
+    await click(buttonIn(modal, t.close.submit));
+    await waitFor(() => expect(server.heldCount()).toBe(1));
+    await closeStaysUnknown();
+    await waitFor(() => expect(closeDialog().textContent).toContain(t.outcomeUnknown.reading));
+    await pause();
+    // The unknown-outcome notice appeared: the body is scrolled to its end, once.
+    expect(scrolled()).toEqual([height]);
+
+    const [read] = server.takeHeld();
+    await act(async () => {
+      read!.release();
+    });
+    await waitFor(() => expect(closeDialog().textContent).toContain(readLine('open')));
+    await pause();
+    // Only the notice's state line changed: not scrolled again.
+    expect(scrolled()).toEqual([height]);
+
+    await click(buttonIn(closeDialog(), t.close.submit));
+    await waitFor(() => expect(server.posts(CLOSE)).toHaveLength(2));
+    await waitFor(() => expect(closeDialog().textContent).toContain(t.close.running));
+    await closeStaysUnknown();
+    await pause();
+    // The red line appeared (40901): scrolled to the end once more.
+    expect(scrolled()).toEqual([height, height]);
+    expect(closeDialog().querySelector('.ant-modal-body')).toBe(body);
+  } finally {
+    scrollTop.mockRestore();
+    scrollHeight.mockRestore();
+  }
+});

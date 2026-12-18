@@ -4,11 +4,11 @@
 // 重试与 10003 重放沿用同一个 Idempotency-Key），这里只收备注、显示字段旁错误与本次提交的结果提示。
 // 请求体只有可选 note，金额从不由控制台发送。
 import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { NOTE_MAX, dimensionLabel, money, noteLength } from './model.ts';
 import { CountRoom } from './CountRoom.tsx';
-import { useDialogStyles } from './dialog-body.ts';
+import { useDialogStyles, useRevealNotices } from './dialog-body.ts';
 import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.clawback;
@@ -72,6 +72,9 @@ export function ClawbackModal({
   const { token } = theme.useToken();
   const errorId = useId();
   const dialogStyles = useDialogStyles();
+  // r2: a new notice is scrolled into view inside the capped body (not on every render).
+  const content = useRef<HTMLElement>(null);
+  useRevealNotices(content, { covered, unknown: unknown !== undefined, error });
   const [note, setNote] = useState('');
   const [invalid, setInvalid] = useState(false);
   const shownError = invalid ? t.invalid : fieldError;
@@ -109,7 +112,7 @@ export function ClawbackModal({
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: token.paddingXS }}>
+      <Flex ref={content} vertical gap={12} style={{ paddingTop: token.paddingXS }}>
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Flex vertical gap={4}>
           <Typography.Text type="secondary" style={{ wordBreak: 'break-all' }}>

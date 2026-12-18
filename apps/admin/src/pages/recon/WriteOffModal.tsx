@@ -3,12 +3,12 @@
 // 动态码与请求由页面处理（同一对话框内重试与 10003 重放沿用同一个 Idempotency-Key），这里只收
 // 备注、显示字段旁错误与本次提交的结果提示。
 import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
 import { CountRoom } from './CountRoom.tsx';
 import { NOTE_MAX } from './model.ts';
-import { useDialogStyles } from './dialog-body.ts';
+import { useDialogStyles, useRevealNotices } from './dialog-body.ts';
 import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.writeOff;
@@ -67,6 +67,9 @@ export function WriteOffModal({
 }: WriteOffModalProps): ReactElement {
   const errorId = useId();
   const dialogStyles = useDialogStyles();
+  // r2: a new notice is scrolled into view inside the capped body (not on every render).
+  const content = useRef<HTMLElement>(null);
+  useRevealNotices(content, { covered, unknown: unknown !== undefined, error });
   const [note, setNote] = useState('');
   const [invalid, setInvalid] = useState(false);
   const shownError = invalid ? t.invalid : fieldError;
@@ -101,7 +104,7 @@ export function WriteOffModal({
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+      <Flex ref={content} vertical gap={12} style={{ paddingTop: 8 }}>
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Flex vertical gap={4}>
           {summary === undefined ? null : (
