@@ -208,7 +208,7 @@ export const settleBillsTexts = {
     // notice (title, body) with a line that follows the bill being read again.
     outcomeUnknown: {
       title: '本次操作结果未知',
-      body: '这次操作可能已经生效。请以下面重新读到的批次状态为准，核对后再决定下一步。',
+      body: '这次操作可能已经生效。请等账单重新读取完成，以读到的最新批次状态为准，核对后再决定下一步。',
       reading: '正在重新读取账单…',
       read: (at: string): string => `已重新读取账单（读取于 ${at}）`,
       unread: '没能读到最新账单',

@@ -1,6 +1,7 @@
 // F1-08co：月结账单详情页上，写操作结果未知的提示常驻在页面上（不是几秒就消失的浮层），
 // 提示里一行跟着重读账单走（正在读 / 已读到与读取时刻），再开写操作对话框时清掉。经真实外壳进账单
-// 详情，假服务端只记请求、按脚本作答。
+// 详情，假服务端只记请求、按脚本作答。结果未知后重读回来之前，账单主体回到读取中：不留旧批次状态，
+// 也没有任何写入口；普通写完照旧不回到读取中。
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
@@ -78,12 +79,13 @@ function envelope(code: number, data: unknown, status = 200): Response {
 }
 
 /**
- * Answers the bill and the step-up; each write takes the next scripted answer. While `hold` is on,
- * a bill read is answered only at `release`.
+ * Answers the bill (as `setBill` last left it) and the step-up; each write takes the next scripted
+ * answer. While `hold` is on, a bill read is answered only at `release`, with the bill as it is then.
  */
 function createServer(writeAnswers: (() => Response)[]) {
   const log: Logged[] = [];
   let issued = 0;
+  let bill: SettleBillDetail = BILL;
   let holding = false;
   const held: (() => void)[] = [];
   const fetch: typeof globalThis.fetch = (input, init) => {
@@ -92,8 +94,8 @@ function createServer(writeAnswers: (() => Response)[]) {
     log.push({ method, path: url.pathname });
     if (method === 'GET' && url.pathname === BILL_PATH)
       return holding
-        ? new Promise<Response>((resolve) => held.push(() => resolve(envelope(0, BILL))))
-        : Promise.resolve(envelope(0, BILL));
+        ? new Promise<Response>((resolve) => held.push(() => resolve(envelope(0, bill))))
+        : Promise.resolve(envelope(0, bill));
     if (method === 'POST' && url.pathname === STEP_UP_URL) {
       issued += 1;
       return Promise.resolve(
@@ -117,6 +119,9 @@ function createServer(writeAnswers: (() => Response)[]) {
     log,
     hold: (on: boolean) => {
       holding = on;
+    },
+    setBill: (next: SettleBillDetail) => {
+      bill = next;
     },
     held: () => held.length,
     /** Answers every held bill read. */
@@ -319,4 +324,148 @@ it('[AC-F1-08co-UNIT#13] 驳回结果未知后重读账单还在路上：常驻�
   });
   expect(server.writes(REJECT)).toHaveLength(1);
   expect(unknownNotices()).toHaveLength(1);
+});
+
+const OTHER_ID = 'e0000000-0000-4000-8000-0000000000b2';
+
+/** The bill as read again after the rejection took effect: that batch cancelled, another awaiting. */
+const AFTER: SettleBillDetail = {
+  ...BILL,
+  batch_count: 2,
+  draft_batch_count: 1,
+  batches: [
+    { ...BATCH, status: 'CANCELLED', cancelled_reason: '测试用原因：批次待核对', row_version: 5 },
+    { ...BATCH, batch_id: OTHER_ID, platform: 'jd' },
+  ],
+};
+
+const WRITE_ENTRY_TEXTS: readonly string[] = [
+  t.entries.confirmNow,
+  t.entries.schedule,
+  t.entries.reject,
+  t.entries.cancelSchedule,
+  t.entries.resume,
+];
+
+/** Write entries on the page (outside dialogs): confirm now / schedule / reject / cancel / resume. */
+function writeEntries(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('button')).filter(
+    (node) =>
+      node.closest('.ant-modal') === null &&
+      WRITE_ENTRY_TEXTS.includes(node.textContent?.replace(/\s/g, '') ?? ''),
+  );
+}
+
+/** The batch row of `id` in the detail's table (null when none). */
+function batchRow(id: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`tr[data-row-key="${id}"]`);
+}
+
+/** The detail's body is reading the bill (its own role=status line). */
+function bodyLoading(): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="status"]')).some(
+    (node) => node.textContent?.trim() === settleBillsTexts.detail.loading,
+  );
+}
+
+/** Pauses so anything scheduled by the page has had its turn. */
+async function pause(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((done) => setTimeout(done, 300));
+  });
+}
+
+it('[AC-F1-08co-UNIT#15] 驳回结果未知、重读被扣住：主体回到读取中，没有旧批次行、没有任何写入口；读回后显示新账单与读取时刻，写入口按新状态出现', async () => {
+  const server = createServer([() => new Response('<html>test gateway</html>', { status: 502 })]);
+  await mount(server.fetch);
+  server.hold(true);
+  await reject();
+  await waitFor(() => expect(server.writes(REJECT)).toHaveLength(1));
+  await waitFor(() => expect(unknownNotices()).toHaveLength(1));
+  await waitFor(() => expect(server.held()).toBeGreaterThan(0));
+  expect(unknownNotices()[0]!.textContent).toContain(t.outcomeUnknown.reading);
+  // Nothing of the bill as it was before the write, and no way to write again on it.
+  expect(bodyLoading()).toBe(true);
+  expect(batchRow(BATCH_ID)).toBeNull();
+  expect(writeEntries()).toEqual([]);
+  await pause();
+  expect(bodyLoading()).toBe(true);
+  expect(writeEntries()).toEqual([]);
+  expect(server.writes(REJECT)).toHaveLength(1);
+
+  // The rejection had taken effect: the bill read again shows it.
+  server.setBill(AFTER);
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  await waitFor(() => expect(batchRow(OTHER_ID)).not.toBeNull());
+  expect(bodyLoading()).toBe(false);
+  expect(unknownNotices()[0]!.textContent).toMatch(/已重新读取账单（读取于 \d{2}:\d{2}:\d{2}）/);
+  // The entries follow the new state: none on the cancelled batch, reject on the one awaiting.
+  const cancelled = batchRow(BATCH_ID)!;
+  expect(
+    Array.from(cancelled.querySelectorAll('button')).map((node) =>
+      node.textContent?.replace(/\s/g, ''),
+    ),
+  ).not.toContain(t.entries.reject);
+  expect(buttonIn(batchRow(OTHER_ID)!, t.entries.reject)).toBeTruthy();
+  expect(
+    writeEntries()
+      .map((node) => node.textContent?.replace(/\s/g, ''))
+      .sort(),
+  ).toEqual([t.entries.confirmNow, t.entries.reject, t.entries.schedule].sort());
+  expect(server.writes(REJECT)).toHaveLength(1);
+});
+
+it('[AC-F1-08co-UNIT#16] 驳回结果未知、重读在途时手动关掉提示条：主体仍是读取中、没有写入口；读完后显示新账单', async () => {
+  const server = createServer([() => new Response('<html>test gateway</html>', { status: 502 })]);
+  await mount(server.fetch);
+  server.hold(true);
+  await reject();
+  await waitFor(() => expect(unknownNotices()).toHaveLength(1));
+  await waitFor(() => expect(server.held()).toBeGreaterThan(0));
+  const closeIcon = unknownNotices()[0]!.querySelector<HTMLElement>('.ant-alert-close-icon');
+  expect(closeIcon).not.toBeNull();
+  await click(closeIcon!);
+  await waitFor(() => expect(unknownNotices()).toEqual([]));
+  // Dismissing the notice does not bring the bill from before the write back.
+  expect(bodyLoading()).toBe(true);
+  expect(batchRow(BATCH_ID)).toBeNull();
+  expect(writeEntries()).toEqual([]);
+  await pause();
+  expect(bodyLoading()).toBe(true);
+
+  server.setBill(AFTER);
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  await waitFor(() => expect(batchRow(OTHER_ID)).not.toBeNull());
+  expect(bodyLoading()).toBe(false);
+  expect(unknownNotices()).toEqual([]);
+  expect(server.writes(REJECT)).toHaveLength(1);
+});
+
+it('[AC-F1-08co-UNIT#17] 驳回成功（不是结果未知）：重读账单时主体不回到读取中，批次表一直在', async () => {
+  const server = createServer([() => envelope(0, {})]);
+  await mount(server.fetch);
+  server.hold(true);
+  await reject();
+  await waitFor(() => expect(server.writes(REJECT)).toHaveLength(1));
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toEqual([]));
+  await waitFor(() => expect(server.held()).toBeGreaterThan(0));
+  // The read after a plain success refreshes in place: the table stays while it is on its way.
+  expect(bodyLoading()).toBe(false);
+  expect(batchRow(BATCH_ID)).not.toBeNull();
+  expect(unknownNotices()).toEqual([]);
+
+  server.setBill(AFTER);
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  await waitFor(() => expect(batchRow(OTHER_ID)).not.toBeNull());
+  expect(bodyLoading()).toBe(false);
+  expect(server.writes(REJECT)).toHaveLength(1);
 });

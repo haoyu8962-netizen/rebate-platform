@@ -4,7 +4,8 @@
 // 有待确认批次时标题区【确认立即执行】【定时执行】，待确认批次行【驳回】，定时未开始的已确认批次行
 // 【撤销定时】，PARTIAL 批次行【继续执行】，无待确认批次时【发起补充批次】。写完（或状态已变化）
 // 重新读取账单；结果未知（F1-08co）的提示常驻在页面上，管理员关掉、下次写完或再开写操作对话框时才清掉，
-// 提示里一行如实跟着这次重读走（正在读 / 已读到与读取时刻 / 没读到）。
+// 提示里一行如实跟着这次重读走（正在读 / 已读到与读取时刻 / 没读到）；重读回来之前账单主体回到读取中，
+// 页面上没有写之前的旧批次状态，也没有任何写入口（这四个写请求没有幂等键，照旧状态再点是真的第二次写）。
 // 读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -135,7 +136,8 @@ function DetailContent({
   const { token } = theme.useToken();
   const [notice, noticeHolder] = message.useMessage();
   const [attempt, setAttempt] = useState(0);
-  // Bumped after a write: reads the bill again without going back to the loading state.
+  // Bumped after a write: reads the bill again (without going back to the loading state, except after
+  // an unknown outcome).
   const [refresh, setRefresh] = useState(0);
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [items, setItems] = useState<ItemsTarget>();
@@ -145,6 +147,10 @@ function DetailContent({
   const [unknown, setUnknown] = useState<UnknownNotice>();
   // Sequence of bill reads: the unknown outcome's line follows only reads started after it.
   const readSeq = useRef(0);
+  // F1-08co: reads before this sequence no longer land on the page. Set at an unknown outcome, so a
+  // read already on its way (whose effect has not been cleaned up yet) cannot bring the bill as it
+  // was before the write back while the page waits for the read sent after it.
+  const landFrom = useRef(0);
 
   useEffect(() => {
     let current = true;
@@ -159,13 +165,13 @@ function DetailContent({
     if (custom === undefined) throw new Error('Missing custom data provider');
     custom<SettleBillDetail>({ url: billUrl(billId), method: 'get' }).then(
       (response) => {
-        if (!current) return;
+        if (!current || seq < landFrom.current) return;
         setState({ status: 'ready', data: response.data });
         // The time it was read is taken when it comes back, not at every render.
         report({ status: 'read', at: CONSOLE_CLOCK.now() });
       },
       (cause: unknown) => {
-        if (!current) return;
+        if (!current || seq < landFrom.current) return;
         const code = codeOf(cause);
         setState({
           status: code === 20001 ? 'missing' : code === 10403 ? 'forbidden' : 'failed',
@@ -192,6 +198,11 @@ function DetailContent({
     setWriting(undefined);
     if (outcome.sticky === true) {
       setUnknown({ text: outcome.text, after: readSeq.current, read: { status: 'reading' } });
+      // The bill shown is from before a write that may have taken effect: until the read sent below
+      // comes back, the page shows no batch state and no write entry (state itself says so, so it
+      // holds when the notice is dismissed). Only that read (or a later one) lands.
+      landFrom.current = readSeq.current + 1;
+      setState({ status: 'loading' });
     } else {
       setUnknown(undefined);
       void notice.open({ type: outcome.type, content: outcome.text });

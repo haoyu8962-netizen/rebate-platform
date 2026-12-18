@@ -1,6 +1,7 @@
 // 关闭 / 核销 / 扣回拿不到明确结果（F1-08co）时对话框里的提示：加粗标题「本次提交结果未知」，正文先请
 // 管理员核对、说清本窗口提交与关窗重开的边界，下面一行如实写页面重读这张差错单的结果（正在读 / 读到的
-// 状态与读取时刻 / 没读到），旁边【重新读取】只重读差错单与列表、不发写请求。这里不拦提交：关闭已生效时
+// 状态与读取时刻 / 没读到），读到已处理完时另起一行说明不需要再提交；最下面左对齐的小号【重新读取】只重读
+// 差错单与列表、不发写请求（不放在提示右侧，免得挤窄正文）。这里不拦提交：关闭已生效时
 // 同键重发由服务端回首次结果（F1-08cn），是否再提交由管理员决定。
 import { Alert, Button, Flex, Typography } from 'antd';
 import type { ReactElement } from 'react';
@@ -32,9 +33,7 @@ export interface UnknownOutcomeView {
 function latestLine(latest: LatestRead): string {
   if (latest.status === 'reading') return t.reading;
   if (latest.status === 'unread') return t.unread;
-  return latest.handled
-    ? `${t.read(latest.label, latest.at)}${t.handled}`
-    : t.read(latest.label, latest.at);
+  return t.read(latest.label, latest.at);
 }
 
 export function UnknownOutcomeAlert({
@@ -48,27 +47,29 @@ export function UnknownOutcomeAlert({
   /** Reads the difference and the list again; never a write. */
   readonly onReadAgain: () => void;
 }): ReactElement {
+  const { latest } = view;
   return (
     <Alert
       type="warning"
       showIcon
       message={<Typography.Text strong>{t.title}</Typography.Text>}
       description={
-        <Flex vertical gap={4}>
+        // Text, the state line, the handled line (only when handled), then 【重新读取】 below them on
+        // the left: the button takes no column of its own, so the text keeps the full width.
+        <Flex vertical gap={4} align="flex-start">
           <span>{text}</span>
-          <span>{latestLine(view.latest)}</span>
+          <span>{latestLine(latest)}</span>
+          {latest.status === 'read' && latest.handled ? <span>{t.handled}</span> : null}
+          <Button
+            size="small"
+            autoInsertSpace={false}
+            loading={view.rereading}
+            disabled={view.rereading}
+            onClick={onReadAgain}
+          >
+            {t.readAgain}
+          </Button>
         </Flex>
-      }
-      action={
-        <Button
-          size="small"
-          autoInsertSpace={false}
-          loading={view.rereading}
-          disabled={view.rereading}
-          onClick={onReadAgain}
-        >
-          {t.readAgain}
-        </Button>
       }
     />
   );

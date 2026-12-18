@@ -431,11 +431,20 @@ function closeDialog(): HTMLElement {
   return dialogs[0]!;
 }
 
-/** 【重新读取】 of the unknown-outcome notice in the close dialog. */
+/** The unknown-outcome notice (a warning alert) in the close dialog. */
+function unknownAlert(): HTMLElement {
+  const alerts = Array.from(
+    closeDialog().querySelectorAll<HTMLElement>('.ant-alert-warning'),
+  ).filter((node) => node.textContent?.includes(t.outcomeUnknown.title) === true);
+  expect(alerts).toHaveLength(1);
+  return alerts[0]!;
+}
+
+/** 【重新读取】 of the unknown-outcome notice in the close dialog: under its text, not beside it. */
 function readAgainButton(): HTMLButtonElement {
-  const buttons = Array.from(closeDialog().querySelectorAll<HTMLButtonElement>('button')).filter(
-    (node) => node.textContent?.replace(/\s/g, '') === t.outcomeUnknown.readAgain,
-  );
+  const buttons = Array.from(
+    unknownAlert().querySelectorAll<HTMLButtonElement>('.ant-alert-description button'),
+  ).filter((node) => node.textContent?.replace(/\s/g, '') === t.outcomeUnknown.readAgain);
   expect(buttons).toHaveLength(1);
   return buttons[0]!;
 }
@@ -547,4 +556,46 @@ it('[AC-F1-08co-UNIT#12] 结果未知后重读差错单出错：写没能读到�
   const [first, second] = server.closes();
   expect(second!.headers.get('Idempotency-Key')).toBe(first!.headers.get('Idempotency-Key'));
   expect(second!.body).toBe(first!.body);
+});
+
+it('[AC-F1-08co-UNIT#14] 关闭已生效但回复 502：【重新读取】在提示正文下方（不占提示右侧一列），已处理完的说明单独一行；点它只多发读请求，提交按钮仍可点', async () => {
+  const answers: (() => Response)[] = [];
+  const server = createServer(answers);
+  answers.push(() => {
+    server.setItem(CLOSED);
+    return gateway();
+  });
+  await mount(server.fetch);
+  await openClose(REASON);
+  await click(confirmButton());
+  await waitFor(() => expect(closeDialog().textContent).toContain(t.outcomeUnknown.handled));
+  await waitFor(() => expect(isDisabled(readAgainButton())).toBe(false));
+
+  // No action column beside the text: text, state line, handled line, then the button, one per line.
+  const alert = unknownAlert();
+  expect(alert.querySelector('.ant-alert-action')).toBeNull();
+  const lines = Array.from(
+    alert.querySelector<HTMLElement>('.ant-alert-description')!.firstElementChild!.children,
+  ).map((node) => node.textContent?.replace(/\s/g, '') ?? '');
+  const squash = (text: string): string => text.replace(/\s/g, '');
+  expect(lines).toEqual([
+    squash(t.close.unknown),
+    squash(t.outcomeUnknown.read(statusLabel('closed'), readTime())),
+    squash(t.outcomeUnknown.handled),
+    t.outcomeUnknown.readAgain,
+  ]);
+  expect(readAgainButton().classList.contains('ant-btn-sm')).toBe(true);
+
+  // 【重新读取】 reads only: no write, the dialog, the reason and its lock stay; submit stays usable.
+  const posts = server.log.filter((entry) => entry.method === 'POST').length;
+  const reads = server.detailReads().length;
+  await click(readAgainButton());
+  await waitFor(() => expect(server.detailReads().length).toBeGreaterThan(reads));
+  await waitFor(() => expect(isDisabled(readAgainButton())).toBe(false));
+  expect(server.log.filter((entry) => entry.method === 'POST')).toHaveLength(posts);
+  expect(closeDialog().textContent).toContain(t.outcomeUnknown.handled);
+  expect(isDisabled(confirmButton())).toBe(false);
+  expect(reasonField().value).toBe(REASON);
+  expect(reasonField().disabled).toBe(true);
+  expect(server.closes()).toHaveLength(1);
 });
