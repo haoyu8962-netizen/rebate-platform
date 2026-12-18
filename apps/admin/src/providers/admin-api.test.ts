@@ -2,7 +2,13 @@
 // (BR-ID-34), the data provider carries the guard's token, 20001 on the password step keeps the
 // server's fields, and loadPermissions refuses without a session.
 import { afterEach, expect, it, vi } from 'vitest';
-import { createAdminApi, type AdminApi } from './admin-api.ts';
+import {
+  BACKGROUND_EXTENDS_IDLE,
+  createAdminApi,
+  createAdminDataProvider,
+  type AdminApi,
+} from './admin-api.ts';
+import { BACKGROUND_REQUEST } from './data/index.ts';
 
 const BASE_URL = 'https://admin.example.test';
 const NOW = Date.parse('2026-10-07T10:00:00+08:00');
@@ -160,4 +166,53 @@ it('loadPermissions reads /me/permissions every time and returns the account nam
   });
   await api.loadPermissions();
   expect(calls.filter((call) => call.path === '/admin/v1/me/permissions')).toHaveLength(2);
+});
+
+const EXPORTS = { url: '/admin/v1/exports', method: 'get', query: { page: 1 } } as const;
+
+/** The data provider over a fetch that keeps each call's exact arguments. */
+function recording(backgroundExtendsIdle?: boolean) {
+  const { api } = setup();
+  const record = vi.spyOn(api.auth, 'recordSuccessfulRequest');
+  const sent: { input: unknown; init: RequestInit | undefined }[] = [];
+  const data = createAdminDataProvider({
+    baseUrl: BASE_URL,
+    fetch: (input, init) => {
+      sent.push({ input, init });
+      return Promise.resolve(ok({ items: [], total: 0 }));
+    },
+    auth: api.auth,
+    ...(backgroundExtendsIdle === undefined ? {} : { backgroundExtendsIdle }),
+  });
+  return { data, record, sent };
+}
+
+it('[AC-F1-08cs-UNIT#8] a background request that succeeds does not extend the idle period, any other does', async () => {
+  const { data, record } = recording();
+  expect(BACKGROUND_EXTENDS_IDLE).toBe(false);
+  await data.custom({ ...EXPORTS, meta: BACKGROUND_REQUEST });
+  expect(record).not.toHaveBeenCalled();
+  await data.custom(EXPORTS);
+  expect(record).toHaveBeenCalledTimes(1);
+  await data.custom({ ...EXPORTS, meta: { background: false } });
+  expect(record).toHaveBeenCalledTimes(2);
+});
+
+it('[AC-F1-08cs-UNIT#9] with backgroundExtendsIdle a background request extends it as any other', async () => {
+  const { data, record } = recording(true);
+  await data.custom({ ...EXPORTS, meta: BACKGROUND_REQUEST });
+  expect(record).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-F1-08cs-UNIT#10] the marker changes nothing in what is sent', async () => {
+  const { data, sent } = recording();
+  await data.custom(EXPORTS);
+  await data.custom({ ...EXPORTS, meta: BACKGROUND_REQUEST });
+  const [plain, marked] = sent.map(({ input, init }) => ({
+    input,
+    init: { ...init, headers: [...new Headers(init?.headers)] },
+  }));
+  expect(plain?.input).toBe(`${BASE_URL}/admin/v1/exports?page=1`);
+  expect(Object.keys(marked?.init ?? {})).toEqual(Object.keys(plain?.init ?? {}));
+  expect(marked).toEqual(plain);
 });

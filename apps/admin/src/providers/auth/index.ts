@@ -3,7 +3,9 @@
 // holds a login_ticket (memory only); the admin_token arrives after the dynamic code (or the
 // binding) is accepted. The session (token, absolute expiry, idle timeout, last activity) lives in
 // memory and the injected storage — sessionStorage by default, never localStorage. Idle time
-// counts from the last successful authenticated request; input events do not extend it.
+// counts from the last successful authenticated request; input events do not extend it. A while
+// before the session ends (EXPIRY_NOTICE_MS) the provider tells its subscribers so (F1-08cs); the
+// notice itself never extends anything.
 import type {
   AuthActionResponse,
   AuthProvider,
@@ -34,6 +36,16 @@ export interface AuthOptions {
    * that React discards never runs the idle timer. Default: timers run from creation.
    */
   readonly manualStart?: boolean;
+  /** How long before the session ends the notice is given. Default: EXPIRY_NOTICE_MS. */
+  readonly expiryNoticeMs?: number;
+}
+
+/** The session is about to end (F1-08cs); the same object until it changes or goes away. */
+export interface ExpiryNotice {
+  /** `idle`: a successful request still moves the end; `absolute`: the sign-in itself runs out. */
+  readonly kind: 'idle' | 'absolute';
+  /** When the session ends, in epoch ms of the injected clock. */
+  readonly endsAt: number;
 }
 
 export type LoginInput =
@@ -76,6 +88,12 @@ export interface AdminAuthProvider extends AuthProvider {
   getToken(): string | null;
   /** Called only after a successful authenticated request, never on input or failed requests. */
   recordSuccessfulRequest(): void;
+  /** Set from `expiryNoticeMs` before the session ends until it is extended or over, else null. */
+  getExpiryNotice(): ExpiryNotice | null;
+  /** The time of the guard's clock (epoch ms), the one every session time is judged by. */
+  now(): number;
+  /** True when the last session was ended by logout() (the operator left), not by expiry or 10001. */
+  signedOutByUser(): boolean;
   /** Discard the pending login ticket and binding secret when leaving or switching account. */
   resetLogin(): void;
   /** bind_totp: fetch the binding secret again with the same ticket (after a failed fetch). */
@@ -88,6 +106,8 @@ export interface AdminAuthProvider extends AuthProvider {
 const STORAGE_KEY = 'couli.admin.session';
 const LOGIN_PATH = '/login';
 const MAX_TIMER_MS = 2_147_483_647;
+/** Default lead of the 「登录即将到期」 notice before the session ends (F1-08cs). */
+export const EXPIRY_NOTICE_MS = 2 * 60_000;
 /** A revoke still unanswered after this is given up; the local session is already gone. */
 const LOGOUT_TIMEOUT_MS = 10_000;
 /** A binding-secret fetch still unanswered after this counts as failed (retry offered). */
@@ -260,6 +280,7 @@ function loginErrorOf(cause: unknown): LoginError {
 export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
   const storage = options.storage ?? defaultStorage();
   const clock = options.clock ?? { now: () => Date.now() };
+  const noticeLeadMs = options.expiryNoticeMs ?? EXPIRY_NOTICE_MS;
   // Login calls never carry a Bearer token; session calls (me, logout) read the current one.
   const anonymous: AdminDataProvider = createDataProvider({
     baseUrl: options.api.baseUrl,
@@ -292,6 +313,10 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
   // generation is still current (no session started since) joins it.
   let logoutRequest: LogoutRequest | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The notice has a timer of its own; the one above alone ends the session.
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let expiryNotice: ExpiryNotice | null = null;
+  let leftByUser = false;
   let started = options.manualStart !== true;
 
   /** Voids the login flow under way: late answers compare the epoch; a secret fetch is aborted. */
@@ -332,12 +357,57 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
     }, delay);
   }
 
+  function clearNoticeTimer(): void {
+    if (noticeTimer !== undefined) clearTimeout(noticeTimer);
+    noticeTimer = undefined;
+  }
+
+  function setExpiryNotice(next: ExpiryNotice | null): void {
+    if (expiryNotice === next) return;
+    expiryNotice = next;
+    notify();
+  }
+
+  /** How and when `current` ends as things stand: the same moment schedule() waits for. */
+  function endOf(current: StoredSession): ExpiryNotice {
+    const idleEnd = current.lastActive + current.idleMs;
+    return current.expiresAt <= idleEnd
+      ? { kind: 'absolute', endsAt: current.expiresAt }
+      : { kind: 'idle', endsAt: idleEnd };
+  }
+
+  /**
+   * Plans the notice afresh after the session started, was restored or was extended. A notice given
+   * for an end that has moved is withdrawn; one whose end stands (the absolute limit, which no
+   * request moves) stays as it is. When the timer fires, the injected clock decides: too early
+   * waits for the rest, too late leaves it to the timer that ends the session.
+   */
+  function scheduleNotice(): void {
+    clearNoticeTimer();
+    if (session === null || !started) return;
+    const end = endOf(session);
+    if (expiryNotice !== null) {
+      if (expiryNotice.kind === end.kind && expiryNotice.endsAt === end.endsAt) return;
+      setExpiryNotice(null);
+    }
+    const delay = Math.min(Math.max(end.endsAt - noticeLeadMs - clock.now(), 0), MAX_TIMER_MS);
+    noticeTimer = setTimeout(() => {
+      noticeTimer = undefined;
+      if (!valid(session)) return;
+      if (clock.now() < end.endsAt - noticeLeadMs) scheduleNotice();
+      else setExpiryNotice(end);
+    }, delay);
+  }
+
   /**
    * Drops the session. A login page still on the done step (e.g. the binding-done page left idle)
    * goes back to the first step, so 「进入后台」 never leads to a dead session.
    */
   function endSession(): void {
     clearTimer();
+    clearNoticeTimer();
+    // Subscribers hear of it with the session's end below.
+    expiryNotice = null;
     const had = session !== null || identity !== null;
     if (had) generation += 1;
     session = null;
@@ -364,8 +434,10 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
     };
     identity = null;
     generation += 1;
+    leftByUser = false;
     storage.setItem(STORAGE_KEY, serialize(session));
     schedule();
+    scheduleNotice();
   }
 
   /** Back to the first step (ticket and secret dropped), keeping the username shown. */
@@ -584,6 +656,7 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
     session = { ...session, lastActive: clock.now() };
     storage.setItem(STORAGE_KEY, serialize(session));
     schedule();
+    scheduleNotice();
   }
 
   async function onError(error: unknown): Promise<OnErrorResponse> {
@@ -635,6 +708,8 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
     abandonLogin();
     pending = null;
     const token = session?.token ?? null;
+    // Without a session (already over) there was nothing left to leave: the flag stays as it was.
+    if (session !== null) leftByUser = true;
     setSnapshot({ step: 'credentials', username: '' });
     endSession();
     if (token === null) return Promise.resolve({ success: true, redirectTo: LOGIN_PATH });
@@ -672,8 +747,10 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
   }
 
   if (session !== null) {
-    if (valid(session)) schedule();
-    else endSession();
+    if (valid(session)) {
+      schedule();
+      scheduleNotice();
+    } else endSession();
   }
 
   return {
@@ -691,21 +768,30 @@ export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
     },
     getToken,
     recordSuccessfulRequest,
+    getExpiryNotice: () => expiryNotice,
+    now: () => clock.now(),
+    signedOutByUser: () => leftByUser,
     resetLogin,
     retryBindingSecret,
     start() {
       started = true;
       if (session !== null) {
-        if (valid(session)) schedule();
-        else endSession();
+        if (valid(session)) {
+          schedule();
+          scheduleNotice();
+        } else endSession();
       }
       return () => {
         started = false;
         clearTimer();
+        clearNoticeTimer();
+        expiryNotice = null;
       };
     },
     dispose() {
       clearTimer();
+      clearNoticeTimer();
+      expiryNotice = null;
       listeners.clear();
       abandonLogin();
     },

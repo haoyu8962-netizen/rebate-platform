@@ -26,6 +26,21 @@ export const plannedTexts = {
   description: '这项功能的接口还在开发，上线后这里会自动恢复。',
 } as const;
 
+// 会话到期前的提醒（F1-08cs，components/session-expiry）。
+export const sessionExpiryTexts = {
+  title: '登录即将到期',
+  remaining: (minutes: number, seconds: number): string =>
+    minutes > 0
+      ? `还有 ${minutes} 分 ${String(seconds).padStart(2, '0')} 秒自动退出`
+      : `还有 ${seconds} 秒自动退出`,
+  idle: '已有一段时间没有操作，到点会自动退出登录，没保存的内容会丢失。要接着用，请点【继续使用】。',
+  absolute:
+    '本次登录已接近最长时限，不能再延长，到点后需要重新登录。请先保存正在编辑的内容，没保存的会丢失。',
+  stay: '继续使用',
+  acknowledge: '知道了',
+  failed: '没有续上，请检查网络后再点【继续使用】；到点仍会自动退出。',
+} as const;
+
 export const noPermissionTexts = {
   title: '还没有分配权限',
   description: (username: string): string =>

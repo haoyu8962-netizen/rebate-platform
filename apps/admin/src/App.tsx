@@ -42,6 +42,7 @@ import {
   type InitialEntry,
 } from 'react-router';
 import { PlannedOperationsContext } from './components/planned/index.ts';
+import { SessionExpiry } from './components/session-expiry/index.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
@@ -210,6 +211,52 @@ function auditLogIdOf(path: string): string | undefined {
   }
 }
 
+/**
+ * The menu a path (without its leading slash) belongs to: its own, or the one a detail page or
+ * subpage sits under. An unknown path comes back as it is and matches no menu.
+ */
+function menuIdOfPath(path: string): string {
+  if (auditLogIdOf(path) !== undefined || path === EXPORTS_ROUTE) return AUDIT_LOGS_MENU_ID;
+  if (path === UNION_CALLBACK_ROUTE) return UNIONS_MENU_ID;
+  if (path === INVITE_REWARDS_ROUTE) return CONFIG_MENU_ID;
+  if (path === AGENT_REPORTS_ROUTE) return AGENT_TRACES_MENU_ID;
+  if (claimIdOf(path) !== undefined) return CLAIMS_MENU_ID;
+  if (orderIdOf(path) !== undefined) return ORDERS_MENU_ID;
+  if (withdrawalIdOf(path) !== undefined) return WITHDRAWALS_MENU_ID;
+  if (editTargetOf(path) !== undefined) return APP_VERSIONS_MENU_ID;
+  if (settleBillIdOf(path) !== undefined) return SETTLE_BILLS_MENU_ID;
+  if (payOrderIdOf(path) !== undefined) return PAY_ORDERS_MENU_ID;
+  return path;
+}
+
+const LOGIN_ROUTE = 'login';
+
+/** The address the login page took the place of (F1-08cs); kept in memory only. */
+export interface ReturnAddress {
+  readonly pathname: string;
+  readonly search: string;
+}
+
+/**
+ * Where a finished login goes back to: `address` itself when it is, as written, a page of a menu
+ * in `groups` (what this account sees), else undefined (the usual landing page). Nothing is
+ * repaired on the way: doubled or encoded slashes, backslashes and colons are never a page here.
+ */
+export function returnTargetOf(
+  address: ReturnAddress | undefined,
+  groups: readonly AdminMenuGroup[],
+): string | undefined {
+  if (address === undefined) return undefined;
+  const { pathname, search } = address;
+  if (!pathname.startsWith('/') || /[\\:]|\/\/|%2f|%5c|%3a/i.test(pathname)) return undefined;
+  const path = pathname.slice(1);
+  if (path === '' || path === LOGIN_ROUTE || path === UNION_CALLBACK_ROUTE) return undefined;
+  if (findMenuItem(groups, menuIdOfPath(path)) === undefined) return undefined;
+  const target = `${pathname}${search}`;
+  // Whatever the rules above let through, the router only ever gets a path of this site.
+  return /^\/[^/\\]/.test(target) ? target : undefined;
+}
+
 // Refine resources: one per menu, nested under its group (for later Refine menus and hooks).
 const RESOURCES: ResourceProps[] = getAdminMenuGroups().flatMap((group) => [
   { name: group.key, meta: { label: group.label } },
@@ -282,24 +329,52 @@ const HOST_AUTH: AuthProvider = {
   onError: () => Promise.resolve({}),
 };
 
-/** Login route: any other address while signed out shows the login page at /login. */
+/**
+ * The address shown when the login page takes over; undefined for those never gone back to (the
+ * home page, the login page, the union's OAuth redirect). The list pages write their conditions
+ * into the browser's address without telling the router (layout/list-memory), so under the browser
+ * router the query is the window's.
+ */
+function addressReplaced(
+  { pathname, search }: ReturnAddress,
+  router: NonNullable<AdminShellOptions['router']>,
+): ReturnAddress | undefined {
+  if (['/', `/${LOGIN_ROUTE}`, `/${UNION_CALLBACK_ROUTE}`].includes(pathname)) return undefined;
+  const inWindow = router === 'browser' && window.location.pathname.endsWith(pathname);
+  return { pathname, search: inWindow ? window.location.search : search };
+}
+
+/**
+ * Login route: any other address while signed out shows the login page at /login. The address it
+ * replaces is taken on the first render, before <Navigate> runs, and handed over with the finished
+ * login; returnTargetOf judges it then. None after 【退出】: the operator left on purpose.
+ */
 function LoginRoute({
   auth,
   environment,
+  router,
   onComplete,
 }: {
   readonly auth: AdminAuthProvider;
   readonly environment: AdminShellOptions['environment'];
-  readonly onComplete: () => void;
+  readonly router: NonNullable<AdminShellOptions['router']>;
+  readonly onComplete: (replaced: ReturnAddress | undefined) => void;
 }) {
   const location = useLocation();
+  const [replaced] = useState<ReturnAddress | undefined>(() =>
+    auth.signedOutByUser() ? undefined : addressReplaced(location, router),
+  );
   // The union's OAuth redirect in a window without the console session: say so instead of
   // silently dropping state and code on the way to /login (F1-10ga r1 S1).
   if (location.pathname === `/${UNION_CALLBACK_ROUTE}`) return <UnionOAuthCallbackSignedOut />;
   return (
     <>
       {location.pathname === '/login' ? null : <Navigate to="/login" replace />}
-      <LoginPage authProvider={auth} environment={environment} onComplete={onComplete} />
+      <LoginPage
+        authProvider={auth}
+        environment={environment}
+        onComplete={() => onComplete(replaced)}
+      />
     </>
   );
 }
@@ -390,6 +465,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   );
   const [entered, setEntered] = useState(authenticated);
   const [landing, setLanding] = useState(false);
+  // Where the last login came from; judged once by the landing below and dropped with it.
+  const [returnAddress, setReturnAddress] = useState<ReturnAddress | undefined>(undefined);
   if (!authenticated && entered) setEntered(false);
   const signedIn = auth === undefined || (authenticated && entered);
 
@@ -431,6 +508,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     if (!signedIn) {
       setState({ status: 'loading' });
       setSignedInName(undefined);
+      // 【退出】 before the landing was done: nothing to go back to any more.
+      if (auth?.signedOutByUser() === true) setReturnAddress(undefined);
     }
   }
   useEffect(() => {
@@ -478,16 +557,25 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                 access={access}
                 groups={groups}
                 landing={landing}
-                onLanded={() => setLanding(false)}
+                returnAddress={returnAddress}
+                onLanded={() => {
+                  setLanding(false);
+                  setReturnAddress(undefined);
+                }}
                 onRefresh={loadPermissions}
                 onLogout={onLogout}
               />
+              {auth === undefined ? null : <SessionExpiry auth={auth} />}
             </PlannedOperationsContext>
           ) : (
             <LoginRoute
               auth={auth}
               environment={options.environment}
-              onComplete={() => {
+              router={options.router ?? 'memory'}
+              onComplete={(replaced) => {
+                // Opened at /login: an address still waiting for its landing (the session ended
+                // before the permissions were read) is kept.
+                if (replaced !== undefined) setReturnAddress(replaced);
                 setLanding(true);
                 setEntered(true);
               }}
@@ -505,8 +593,12 @@ interface ShellFrameProps {
   readonly access: AccessControl | undefined;
   readonly groups: readonly AdminMenuGroup[];
   readonly account: AdminShellOptions['account'];
-  /** Just signed in: open the first permitted menu, or the home page without permission keys. */
+  /**
+   * Just signed in: open the address the login page replaced when this account has it, else the
+   * first permitted menu, or the home page without permission keys.
+   */
   readonly landing: boolean;
+  readonly returnAddress: ReturnAddress | undefined;
   readonly onLanded: () => void;
   readonly onRefresh: () => void;
   readonly onLogout: () => void | Promise<unknown>;
@@ -519,6 +611,7 @@ function ShellFrame({
   groups,
   account,
   landing,
+  returnAddress,
   onLanded,
   onRefresh,
   onLogout,
@@ -535,18 +628,33 @@ function ShellFrame({
   useEffect(() => {
     if (!landing || state.status === 'loading') return;
     let target = '/';
+    let back: string | undefined;
     if (state.status === 'ready') {
       const { snapshot } = state;
       const first = groups[0]?.items[0];
       const empty = !snapshot.isSuper && snapshot.permissions.length === 0;
       if (!empty && first !== undefined) target = `/${first.id}`;
+      back = returnTargetOf(returnAddress, groups);
     }
-    if (location.pathname !== target) {
-      void navigate(target, { replace: true });
+    const arrived =
+      back === undefined
+        ? location.pathname === target
+        : `${location.pathname}${location.search}` === back;
+    if (!arrived) {
+      void navigate(back ?? target, { replace: true });
       return;
     }
     if (state.status === 'ready') onLanded();
-  }, [landing, state, groups, navigate, onLanded, location.pathname]);
+  }, [
+    landing,
+    returnAddress,
+    state,
+    groups,
+    navigate,
+    onLanded,
+    location.pathname,
+    location.search,
+  ]);
 
   // A user hit of the top-bar search: each opening is a new history entry (its own detail view).
   const openUser = useCallback(
@@ -596,22 +704,7 @@ function ShellFrame({
   const settleBillId = settleBillIdOf(menuId);
   // A pay order's detail page (/pay-orders/<pay_order_id>) belongs to 支付单 (sidebar, crumbs).
   const payOrderId = payOrderIdOf(menuId);
-  const match = findMenuItem(
-    groups,
-    claimId !== undefined
-      ? CLAIMS_MENU_ID
-      : orderId !== undefined
-        ? ORDERS_MENU_ID
-        : withdrawalId !== undefined
-          ? WITHDRAWALS_MENU_ID
-          : appVersionEdit
-            ? APP_VERSIONS_MENU_ID
-            : settleBillId !== undefined
-              ? SETTLE_BILLS_MENU_ID
-              : payOrderId !== undefined
-                ? PAY_ORDERS_MENU_ID
-                : menuId,
-  );
+  const match = findMenuItem(groups, menuIdOfPath(path));
   let subpage = match === undefined ? undefined : (auditSubpage ?? subpageOf(location.state));
   if (match !== undefined && claimId !== undefined) subpage = claimsTexts.review.crumb;
   if (match !== undefined && orderId !== undefined) subpage = ordersTexts.detail.crumb;

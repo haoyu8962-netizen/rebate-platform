@@ -62,6 +62,20 @@ export const LOCAL_MESSAGES = {
 
 export type LocalMessageKey = (typeof LOCAL_MESSAGES)[keyof typeof LOCAL_MESSAGES];
 
+/**
+ * `meta` of a request the page sends on its own (a silent reread), not for anything the operator
+ * did (F1-08cs). It changes nothing on the wire; it only marks the fetch for isBackgroundRequest.
+ */
+export const BACKGROUND_REQUEST = { background: true } as const;
+
+/** The `init` objects of background requests: known by identity, so `init` itself stays as is. */
+const backgroundInits = new WeakSet<RequestInit>();
+
+/** True when this very `init` was handed to fetch for a request with BACKGROUND_REQUEST meta. */
+export function isBackgroundRequest(init: RequestInit | undefined): boolean {
+  return init !== undefined && backgroundInits.has(init);
+}
+
 /** Retry-After default for 42901 when the header is missing or unreadable (error-codes.yaml). */
 const DEFAULT_RETRY_AFTER_SECONDS = 5;
 const RATE_LIMITED_CODE = 42901;
@@ -277,19 +291,22 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
     const requestedSignal: unknown = request.meta?.['signal'];
     const signal = requestedSignal instanceof AbortSignal ? requestedSignal : undefined;
 
+    const init: RequestInit = {
+      method: request.method,
+      headers,
+      ...(body === undefined ? {} : { body }),
+      ...(signal ? { signal } : {}),
+      credentials: 'omit',
+      // A followed redirect would resend the Bearer (and step-up) token to an address outside
+      // /admin/v1, so redirects make fetch reject; that rejection is a network error (-1).
+      redirect: 'error',
+    };
+    if (request.meta?.['background'] === true) backgroundInits.add(init);
+
     let response: Response;
     try {
       signal?.throwIfAborted();
-      response = await options.fetch(request.url.toString(), {
-        method: request.method,
-        headers,
-        ...(body === undefined ? {} : { body }),
-        ...(signal ? { signal } : {}),
-        credentials: 'omit',
-        // A followed redirect would resend the Bearer (and step-up) token to an address outside
-        // /admin/v1, so redirects make fetch reject; that rejection is a network error (-1).
-        redirect: 'error',
-      });
+      response = await options.fetch(request.url.toString(), init);
       signal?.throwIfAborted();
     } catch (cause) {
       throw new AdminApiError({

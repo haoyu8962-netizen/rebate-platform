@@ -1,7 +1,8 @@
 // One place that wires the admin console to /admin/v1 (CT-02f): the login guard (providers/auth),
 // the REST data provider (providers/data) carrying the guard's admin_token, and the permission
 // load from /admin/v1/me/permissions. Only HTTP 200 with code 0 extends the idle period
-// (BR-ID-34); a data error goes to the guard, which ends the session on 10001 without a reason.
+// (BR-ID-34), and not when the page sent the request on its own (F1-08cs); a data error goes to the
+// guard, which ends the session on 10001 without a reason.
 import { permissionsFromMe, type PermissionSnapshot } from './access-control/index.ts';
 import {
   createAuthProvider,
@@ -9,7 +10,13 @@ import {
   type AuthClock,
   type AuthStorage,
 } from './auth/index.ts';
-import { createDataProvider, type AdminDataProvider } from './data/index.ts';
+import { createDataProvider, isBackgroundRequest, type AdminDataProvider } from './data/index.ts';
+
+/**
+ * Whether the success of a background request (data provider BACKGROUND_REQUEST, such as the silent
+ * rereads of 导出记录) extends the idle period. Off: a console left alone ends on time (F1-08cs).
+ */
+export const BACKGROUND_EXTENDS_IDLE: boolean = false;
 
 export interface AdminApiOptions {
   readonly baseUrl: string;
@@ -30,6 +37,8 @@ export interface AdminDataOptions {
   readonly fetch: typeof globalThis.fetch;
   /** The guard whose token the requests carry; without one, requests go unauthenticated. */
   readonly auth?: AdminAuthProvider | undefined;
+  /** Default: BACKGROUND_EXTENDS_IDLE. */
+  readonly backgroundExtendsIdle?: boolean;
 }
 
 /** Success is HTTP 200 with code 0; only that extends the idle period (BR-ID-34). */
@@ -45,14 +54,15 @@ async function recordIfSucceeded(response: Response, auth: AdminAuthProvider): P
 
 /** The REST data provider for /admin/v1, tied to the guard's token and error handling. */
 export function createAdminDataProvider(options: AdminDataOptions): AdminDataProvider {
-  const { auth } = options;
+  const { auth, backgroundExtendsIdle = BACKGROUND_EXTENDS_IDLE } = options;
   return createDataProvider({
     baseUrl: options.baseUrl,
     fetch: async (input, init) => {
       const response = await options.fetch(input, init);
       // Read from a copy before handing the response on, so the idle period is extended by the
       // time the caller sees the answer.
-      if (auth !== undefined && response.status === 200)
+      const counts = backgroundExtendsIdle || !isBackgroundRequest(init);
+      if (auth !== undefined && response.status === 200 && counts)
         await recordIfSucceeded(response.clone(), auth);
       return response;
     },

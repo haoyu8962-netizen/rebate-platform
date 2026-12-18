@@ -34,7 +34,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactEleme
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
-import { AdminApiError } from '../../providers/data/index.ts';
+import { AdminApiError, BACKGROUND_REQUEST } from '../../providers/data/index.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
 import {
   ADDRESS_KEYS,
@@ -257,6 +257,8 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       url: EXPORTS_URL,
       method: 'get',
       query: listParams(query),
+      // Sent by a silent reread, not by the operator: its success does not extend the idle period.
+      ...(silent ? { meta: BACKGROUND_REQUEST } : {}),
     }).then(
       (response) => {
         if (!current) return;
@@ -289,8 +291,9 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
 
   // Silent rereads while a row of the page shown is pending or running: the same page with the
   // same filters, one at a time, POLL_MS after the last answer. A failed reread keeps the rows and
-  // shows nothing; the next one goes ahead. Any new read (tab, filters, page, reload) or leaving
-  // the page drops the timer and ignores an answer still on its way.
+  // shows nothing; the next one goes ahead. They are background requests: the idle period runs on
+  // (F1-08cs), so a console left alone here still ends on time. Any new read (tab, filters, page,
+  // reload) or leaving the page drops the timer and ignores an answer still on its way.
   useEffect(() => {
     if (status !== 'ready' || data === undefined || !data.items.some(inFlight)) return;
     let current = true;
@@ -303,6 +306,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
           url: EXPORTS_URL,
           method: 'get',
           query: listParams(query),
+          meta: BACKGROUND_REQUEST,
         }).then(
           (response) => {
             if (!current) return;
