@@ -88,12 +88,18 @@ export interface AdminAuthProvider extends AuthProvider {
   getToken(): string | null;
   /** Called only after a successful authenticated request, never on input or failed requests. */
   recordSuccessfulRequest(): void;
-  /** Set from `expiryNoticeMs` before the session ends until it is extended or over, else null. */
-  getExpiryNotice(): ExpiryNotice | null;
+  /**
+   * Set from `expiryNoticeMs` before the session ends until it is extended or over, else null.
+   * A guard without it gives no notice.
+   */
+  getExpiryNotice?(): ExpiryNotice | null;
   /** The time of the guard's clock (epoch ms), the one every session time is judged by. */
-  now(): number;
-  /** True when the last session was ended by logout() (the operator left), not by expiry or 10001. */
-  signedOutByUser(): boolean;
+  now?(): number;
+  /**
+   * True when the last session was ended by logout() (the operator left), not by expiry or 10001.
+   * A guard without it never says so.
+   */
+  signedOutByUser?(): boolean;
   /** Discard the pending login ticket and binding secret when leaving or switching account. */
   resetLogin(): void;
   /** bind_totp: fetch the binding secret again with the same ticket (after a failed fetch). */
@@ -101,6 +107,13 @@ export interface AdminAuthProvider extends AuthProvider {
   /** Starts the session timers (see `manualStart`); the returned function stops them again. */
   start(): () => void;
   dispose(): void;
+}
+
+/** The guard createAuthProvider builds: with everything AdminAuthProvider leaves optional. */
+export interface SessionAuthProvider extends AdminAuthProvider {
+  getExpiryNotice(): ExpiryNotice | null;
+  now(): number;
+  signedOutByUser(): boolean;
 }
 
 const STORAGE_KEY = 'couli.admin.session';
@@ -277,7 +290,7 @@ function loginErrorOf(cause: unknown): LoginError {
   }
 }
 
-export function createAuthProvider(options: AuthOptions): AdminAuthProvider {
+export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
   const storage = options.storage ?? defaultStorage();
   const clock = options.clock ?? { now: () => Date.now() };
   const noticeLeadMs = options.expiryNoticeMs ?? EXPIRY_NOTICE_MS;

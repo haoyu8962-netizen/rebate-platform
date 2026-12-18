@@ -6,6 +6,7 @@ import {
   createAuthProvider,
   type AdminAuthProvider,
   type AuthOptions,
+  type SessionAuthProvider,
 } from './index.ts';
 
 const NOW = Date.parse('2026-10-07T10:00:00+08:00');
@@ -55,7 +56,7 @@ function setup(extra: Pick<AuthOptions, 'expiryNoticeMs' | 'manualStart'> = {}) 
     clock: { now: () => now },
     ...extra,
   };
-  const create = (): AdminAuthProvider => {
+  const create = (): SessionAuthProvider => {
     const auth = createAuthProvider(options);
     created.push(auth);
     return auth;

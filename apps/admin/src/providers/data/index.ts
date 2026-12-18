@@ -66,7 +66,7 @@ export type LocalMessageKey = (typeof LOCAL_MESSAGES)[keyof typeof LOCAL_MESSAGE
  * `meta` of a request the page sends on its own (a silent reread), not for anything the operator
  * did (F1-08cs). It changes nothing on the wire; it only marks the fetch for isBackgroundRequest.
  */
-export const BACKGROUND_REQUEST = { background: true } as const;
+export const BACKGROUND_REQUEST = { unattended: true } as const;
 
 /** The `init` objects of background requests: known by identity, so `init` itself stays as is. */
 const backgroundInits = new WeakSet<RequestInit>();
@@ -301,7 +301,7 @@ export function createDataProvider(options: DataProviderOptions): AdminDataProvi
       // /admin/v1, so redirects make fetch reject; that rejection is a network error (-1).
       redirect: 'error',
     };
-    if (request.meta?.['background'] === true) backgroundInits.add(init);
+    if (request.meta?.['unattended'] === true) backgroundInits.add(init);
 
     let response: Response;
     try {

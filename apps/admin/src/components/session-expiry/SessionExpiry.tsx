@@ -2,9 +2,9 @@
 // about to end. Showing it, its countdown, the mouse and the keyboard extend nothing. When the idle
 // period runs out, 【继续使用】 reads the operator's own permissions once; the guard extends the
 // session when that read succeeds (and withdraws the notice, which closes the dialog). At the
-// absolute limit nothing can be extended: the dialog only says so and can be put away to save.
-import { LoadingOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Modal, Typography } from 'antd';
+// absolute limit nothing can be extended: the dialog says so in its title and, once put away to
+// save, leaves a line with the countdown at the top of the page that takes no clicks.
+import { Alert, Button, Flex, Modal, Typography, theme } from 'antd';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { AdminAuthProvider, ExpiryNotice } from '../../providers/auth/index.ts';
 import { sessionExpiryTexts as t } from '../../texts/shell.ts';
@@ -19,11 +19,24 @@ export interface SessionExpiryProps {
   readonly auth: ExpiryGuard;
 }
 
+/** Nothing with a guard that gives no notice. */
 export function SessionExpiry({ auth }: SessionExpiryProps): ReactElement | null {
-  const notice = useSyncExternalStore(auth.subscribe, auth.getExpiryNotice, auth.getExpiryNotice);
-  // The end 【知道了】 was pressed for: that notice does not come back.
+  const { getExpiryNotice } = auth;
+  if (getExpiryNotice === undefined) return null;
+  return <ExpiryWatch auth={auth} getNotice={getExpiryNotice} />;
+}
+
+interface ExpiryWatchProps {
+  readonly auth: ExpiryGuard;
+  readonly getNotice: () => ExpiryNotice | null;
+}
+
+function ExpiryWatch({ auth, getNotice }: ExpiryWatchProps): ReactElement | null {
+  const notice = useSyncExternalStore(auth.subscribe, getNotice, getNotice);
+  // The end 【知道了】 was pressed for: its dialog does not come back, the line at the top stays.
   const [acknowledgedEnd, setAcknowledgedEnd] = useState<number | undefined>(undefined);
-  if (notice === null || notice.endsAt === acknowledgedEnd) return null;
+  if (notice === null) return null;
+  if (notice.endsAt === acknowledgedEnd) return <ExpiryLine auth={auth} endsAt={notice.endsAt} />;
   return (
     <ExpiryDialog
       key={`${notice.kind}:${notice.endsAt}`}
@@ -34,6 +47,51 @@ export function SessionExpiry({ auth }: SessionExpiryProps): ReactElement | null
   );
 }
 
+/** The time left until `endsAt` by the guard's clock, as `write` puts it; follows every second. */
+function useTimeLeft(
+  auth: ExpiryGuard,
+  endsAt: number,
+  write: (minutes: number, seconds: number) => string,
+): string {
+  const [shownAt, setShownAt] = useState(() => timeOf(auth));
+  useEffect(() => {
+    const timer = setInterval(() => setShownAt(timeOf(auth)), TICK_MS);
+    return () => clearInterval(timer);
+  }, [auth]);
+  const left = Math.max(0, Math.ceil((endsAt - shownAt) / 1000));
+  return write(Math.floor(left / 60), left % 60);
+}
+
+function timeOf(auth: ExpiryGuard): number {
+  return auth.now?.() ?? Date.now();
+}
+
+interface ExpiryLineProps {
+  readonly auth: ExpiryGuard;
+  readonly endsAt: number;
+}
+
+/** Over everything, yet what is under it can still be clicked. */
+function ExpiryLine({ auth, endsAt }: ExpiryLineProps): ReactElement {
+  const { token } = theme.useToken();
+  const text = useTimeLeft(auth, endsAt, t.remainingAbsolute);
+  return (
+    <Flex
+      justify="center"
+      style={{
+        position: 'fixed',
+        insetInline: 0,
+        top: token.marginXS,
+        zIndex: Z_INDEX,
+        pointerEvents: 'none',
+      }}
+    >
+      {/* role=timer: as an alert it would be read out every second. */}
+      <Alert type="warning" showIcon role="timer" className="tabular-nums" message={text} />
+    </Flex>
+  );
+}
+
 interface ExpiryDialogProps {
   readonly auth: ExpiryGuard;
   readonly notice: ExpiryNotice;
@@ -41,7 +99,7 @@ interface ExpiryDialogProps {
 }
 
 function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): ReactElement {
-  const [shownAt, setShownAt] = useState(() => auth.now());
+  const remaining = useTimeLeft(auth, notice.endsAt, t.remaining);
   const [extending, setExtending] = useState(false);
   const [failed, setFailed] = useState(false);
   // The click handler reads this, so a second click in the same frame sends nothing.
@@ -51,11 +109,6 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
   const [focusedBefore] = useState(() =>
     document.activeElement === document.body ? null : document.activeElement,
   );
-
-  useEffect(() => {
-    const timer = setInterval(() => setShownAt(auth.now()), TICK_MS);
-    return () => clearInterval(timer);
-  }, [auth]);
 
   useEffect(
     () => () => {
@@ -83,7 +136,6 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
     setFailed(!extended);
   };
 
-  const left = Math.max(0, Math.ceil((notice.endsAt - shownAt) / 1000));
   const idle = notice.kind === 'idle';
   return (
     <Modal
@@ -91,31 +143,38 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
       centered
       width={480}
       zIndex={Z_INDEX}
-      title={t.title}
+      title={idle ? t.title : t.titleAbsolute}
       closable={false}
       maskClosable={false}
       keyboard={false}
       footer={
         idle ? (
+          // antd's loading icon is an image named "loading" that stays while it fades out, so the
+          // button's name is given outright.
           <Button
             type="primary"
             autoInsertSpace={false}
-            loading={extending ? { icon: <LoadingOutlined aria-hidden /> } : false}
+            loading={extending}
+            aria-label={t.stay}
             aria-busy={extending || undefined}
             onClick={() => void extend()}
           >
             {t.stay}
           </Button>
         ) : (
-          <Button type="primary" autoInsertSpace={false} onClick={onAcknowledge}>
+          <Button autoInsertSpace={false} onClick={onAcknowledge}>
             {t.acknowledge}
           </Button>
         )
       }
     >
       <Flex vertical gap={12}>
-        <Typography.Text strong className="tabular-nums">
-          {t.remaining(Math.floor(left / 60), left % 60)}
+        <Typography.Text
+          strong
+          className="tabular-nums"
+          {...(idle ? {} : { type: 'danger' as const })}
+        >
+          {remaining}
         </Typography.Text>
         <Typography.Text>{idle ? t.idle : t.absolute}</Typography.Text>
         {failed ? <Alert type="error" showIcon message={t.failed} /> : null}

@@ -194,7 +194,7 @@ it('[AC-F1-08cs-UNIT#8] a background request that succeeds does not extend the i
   expect(record).not.toHaveBeenCalled();
   await data.custom(EXPORTS);
   expect(record).toHaveBeenCalledTimes(1);
-  await data.custom({ ...EXPORTS, meta: { background: false } });
+  await data.custom({ ...EXPORTS, meta: { unattended: false } });
   expect(record).toHaveBeenCalledTimes(2);
 });
 

@@ -1,5 +1,6 @@
 // Component tests of 「登录即将到期」 (F1-08cs) over a hand-driven guard: one request per press, the
-// failure line, the absolute limit without 【继续使用】, and the countdown that sends nothing.
+// failure line, the absolute limit without 【继续使用】 and the line it leaves once put away, the
+// countdown that sends nothing, and guards that give no notice.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AdminIdentity, ExpiryNotice } from '../../providers/auth/index.ts';
@@ -65,7 +66,7 @@ function guard(first: ExpiryNotice | null) {
 }
 
 function dialog(): HTMLElement | null {
-  return screen.queryByRole('dialog', { name: t.title });
+  return screen.queryByRole('dialog', { name: /即将到期/ });
 }
 
 function press(name: string): void {
@@ -80,6 +81,7 @@ it('[AC-F1-08cs-UNIT#11] 【继续使用】 reads once however often it is press
   expect(dialog()).toBeNull();
   h.give(IDLE);
   expect(dialog()?.textContent).toContain(t.idle);
+  expect(screen.getByText(t.title)).toBeTruthy();
   expect(h.getIdentity).not.toHaveBeenCalled();
 
   await act(async () => {
@@ -108,6 +110,8 @@ it('[AC-F1-08cs-UNIT#12] a failed read keeps the dialog, says so and can be pres
   expect(dialog()?.textContent).not.toContain(t.failed);
   await act(async () => press(t.stay));
   expect(dialog()?.textContent).toContain(t.failed);
+  // The loading icon may still be fading out: the button's name is 【继续使用】 all the same.
+  expect(screen.getByRole('button', { name: t.stay }).getAttribute('aria-busy')).toBeNull();
   // An answer without an account (the session was over by then) is not an extension either.
   await act(async () => press(t.stay));
   expect(dialog()?.textContent).toContain(t.failed);
@@ -117,6 +121,11 @@ it('[AC-F1-08cs-UNIT#12] a failed read keeps the dialog, says so and can be pres
 it('[AC-F1-08cs-UNIT#13] at the absolute limit there is no 【继续使用】; 【知道了】 puts that notice away for good', () => {
   const h = guard(ABSOLUTE);
   render(<SessionExpiry auth={h.auth} />);
+  expect(screen.getByText(t.titleAbsolute)).toBeTruthy();
+  expect(screen.queryByText(t.title)).toBeNull();
+  expect(screen.getByText(t.remaining(2, 0)).closest('.ant-typography-danger')).not.toBeNull();
+  const acknowledge = screen.getByRole('button', { name: t.acknowledge });
+  expect(acknowledge.className).not.toContain('ant-btn-primary');
   expect(dialog()?.textContent).toContain('重新登录');
   expect(screen.queryByRole('button', { name: t.stay })).toBeNull();
   press(t.acknowledge);
@@ -141,4 +150,37 @@ it('[AC-F1-08cs-UNIT#14] the countdown follows the guard clock and sends nothing
   fireEvent.keyDown(dialog()!, { key: 'Escape', keyCode: 27 });
   expect(dialog()).not.toBeNull();
   expect(h.getIdentity).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-08cs-UNIT#27] once put away, a line that takes no clicks counts down until the session is over', () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const h = guard(ABSOLUTE);
+  render(<SessionExpiry auth={h.auth} />);
+  expect(screen.queryByRole('timer')).toBeNull();
+  h.setNow(NOW + 5_000);
+  press(t.acknowledge);
+  const line = screen.getByRole('timer');
+  expect(line.textContent).toBe(t.remainingAbsolute(1, 55));
+  expect(line.parentElement?.style.pointerEvents).toBe('none');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  h.setNow(NOW + 61_000);
+  act(() => void vi.advanceTimersByTime(1000));
+  expect(screen.getByRole('timer').textContent).toBe(
+    '本次登录不能延长，还有 59 秒自动退出，请尽快保存。',
+  );
+  h.give(null);
+  expect(screen.queryByRole('timer')).toBeNull();
+  expect(h.getIdentity).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-08cs-UNIT#28] a guard that gives no notice shows nothing; one without a clock counts by the system time', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(NOW + 30_000);
+  const { subscribe, getExpiryNotice, getIdentity } = guard(IDLE).auth;
+  const { container } = render(<SessionExpiry auth={{ subscribe, getIdentity }} />);
+  expect(container.childElementCount).toBe(0);
+  expect(dialog()).toBeNull();
+  cleanup();
+  render(<SessionExpiry auth={{ subscribe, getIdentity, getExpiryNotice }} />);
+  expect(dialog()?.textContent).toContain(t.remaining(1, 30));
 });
