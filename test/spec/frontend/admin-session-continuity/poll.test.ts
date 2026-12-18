@@ -5,8 +5,20 @@ import { expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../../../apps/admin/src/App.tsx';
 import { createAdminApi } from '../../../../apps/admin/src/providers/admin-api.ts';
 import { ME, NOW, TITLES, harness, signIn } from '../admin-auth/fixtures.ts';
-import { createServer, exportRow } from '../admin-exports-filters/exports-fixtures.ts';
 import {
+  DONE_PATCH,
+  PAGE_SIZE,
+  createServer,
+  exportRow,
+  ids,
+  listQuery,
+  series,
+  update,
+  type ExportRow,
+} from '../admin-exports-filters/exports-fixtures.ts';
+import {
+  chooseTab,
+  nextPage,
   reads,
   readsDone,
   rowsAre,
@@ -18,7 +30,7 @@ import { MINUTE, PERMISSIONS, reminder, track } from './helpers.ts';
 
 const POLL = 15_000;
 
-async function openExports() {
+async function openExports(tasks?: ExportRow[]) {
   // The auth and page clock both read fake Date, which advances with the timers.
   vi.useFakeTimers({
     toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
@@ -27,7 +39,8 @@ async function openExports() {
   const running = exportRow('exp_ExampleRunning01', 'running', {
     created_at: new Date(NOW).toISOString(),
   });
-  const server = createServer(undefined, [running]);
+  const initialTasks = tasks ?? [running];
+  const server = createServer(undefined, initialTasks);
   const loginServer = harness('totp', {
     ...ME,
     permissions: [{ key: 'export', step_up_tier: null, step_up_operations: [] }],
@@ -67,8 +80,8 @@ async function openExports() {
     );
   });
   await readsDone(server, 1);
-  await rowsAre([running.id]);
-  expect(statusOf(running.id)).toContain('生成中');
+  await rowsAre(ids(initialTasks.slice(0, Number(PAGE_SIZE))));
+  expect(statusOf(initialTasks[0]!.id)).toContain('生成中');
 
   let elapsed = 0;
   return {
@@ -121,6 +134,9 @@ it(
     await h.advanceTo(30 * MINUTE);
     const pathAtOldDeadline = window.location.pathname;
     const loggedOutAtOldDeadline = screen.queryByRole('heading', { name: TITLES.credentials });
+    const warnedAtOldDeadline = reminder() !== null;
+    await h.advanceTo(48 * MINUTE);
+    const warnedAtNewReminder = reminder() !== null;
     await h.advanceTo(50 * MINUTE - 1000);
     const pathBeforeNewDeadline = window.location.pathname;
     const loggedOutBeforeNewDeadline = screen.queryByRole('heading', { name: TITLES.credentials });
@@ -130,7 +146,56 @@ it(
     expect(window.location.pathname).toBe('/login');
     expect(pathAtOldDeadline).toBe('/exports');
     expect(loggedOutAtOldDeadline).toBeNull();
+    expect(warnedAtOldDeadline).toBe(false);
+    expect(warnedAtNewReminder).toBe(true);
     expect(pathBeforeNewDeadline).toBe('/exports');
     expect(loggedOutBeforeNewDeadline).toBeNull();
+  },
+);
+
+it(
+  '[AC-F1-08cs-POLL#3] 静默重读发现当前页已空而退回末页时，两次读取均不续空闲',
+  { timeout: 120_000 },
+  async () => {
+    const tasks = series('exp_ExamplePageRun', Number(PAGE_SIZE) + 1, 'running', {
+      created_at: new Date(NOW).toISOString(),
+    });
+    const firstPage = ids(tasks.slice(0, Number(PAGE_SIZE)));
+    const lastRow = tasks[tasks.length - 1]!;
+    const pageOne = listQuery({ status: 'running' });
+    const pageTwo = listQuery({ page: '2', status: 'running' });
+    const h = await openExports(tasks);
+    await chooseTab(h.server, '生成中');
+    await h.advanceTo(MINUTE);
+    await nextPage(h.server);
+    await rowsAre([lastRow.id]);
+    expect(statusOf(lastRow.id)).toContain('生成中');
+    expect(reads(h.server).at(-1)).toEqual(pageTwo);
+    // The page turn is the last operator action. Its successful read sets the idle deadline.
+    const lastAction = Date.now() - NOW;
+    const afterTurn = reads(h.server).length;
+
+    await h.advanceTo(lastAction + 10 * MINUTE);
+    const beforeBack = reads(h.server).length;
+    update(h.server, lastRow.id, DONE_PATCH);
+    await h.advanceTo(lastAction + 10 * MINUTE + POLL);
+    await rowsAre(firstPage);
+    expect(reads(h.server).slice(beforeBack)).toEqual([pageTwo, pageOne]);
+    const afterBack = reads(h.server).length;
+
+    await h.advanceTo(lastAction + 30 * MINUTE - 1000);
+    const pathBeforeDeadline = window.location.pathname;
+    await h.advanceTo(lastAction + 30 * MINUTE);
+    expect(screen.queryByRole('heading', { name: TITLES.credentials })).not.toBeNull();
+    expect(window.location.pathname).toBe('/login');
+    expect(pathBeforeDeadline).toBe('/exports');
+    expect(Math.abs(beforeBack - afterTurn - (10 * MINUTE) / POLL)).toBeLessThanOrEqual(1);
+    const finished = reads(h.server).length;
+    expect(Math.abs(finished - afterBack - (20 * MINUTE - POLL) / POLL)).toBeLessThanOrEqual(1);
+    const ongoingReads = reads(h.server).slice(afterBack);
+    expect(ongoingReads.every((query) => query.page === '1')).toBe(true);
+    expect(reminder()).toBeNull();
+    await h.advanceTo(lastAction + 31 * MINUTE);
+    expect(reads(h.server)).toHaveLength(finished);
   },
 );

@@ -128,6 +128,7 @@ it(
     const h = await signedIn();
     for (let minute = 20; minute < 480; minute += 20) {
       await h.advanceTo(minute * MINUTE);
+      expect(reminder()).toBeNull();
       await act(async () => {
         h.auth.recordSuccessfulRequest();
       });
@@ -137,6 +138,29 @@ it(
     expect(dialog.textContent).toContain('重新登录');
     expect(within(dialog).queryByRole('button', { name: '继续使用' })).toBeNull();
     await h.advanceTo(480 * MINUTE);
+    await expectLoggedOut();
+  },
+);
+
+it(
+  '[AC-F1-08cs-EXPIRY#5] 普通成功请求推迟空闲提醒与到期时刻，续期后仍会提前两分钟提醒',
+  { timeout: 120_000 },
+  async () => {
+    const h = await signedIn();
+    await h.advanceTo(20 * MINUTE);
+    await act(async () => {
+      h.auth.recordSuccessfulRequest();
+    });
+    await h.advanceTo(28 * MINUTE);
+    expect(reminder()).toBeNull();
+    await h.advanceTo(30 * MINUTE);
+    await expectPage('withdrawals');
+    expect(reminder()).toBeNull();
+    await h.advanceTo(48 * MINUTE - 1000);
+    expect(reminder()).toBeNull();
+    await h.advanceTo(48 * MINUTE);
+    expect(within(expectReminder()).queryByRole('button', { name: '继续使用' })).not.toBeNull();
+    await h.advanceTo(50 * MINUTE);
     await expectLoggedOut();
   },
 );
