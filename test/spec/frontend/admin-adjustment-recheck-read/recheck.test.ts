@@ -32,6 +32,7 @@ import {
   idemOf,
   main,
   mount,
+  nextPage,
   nonReadsSince,
   openCreate,
   panel,
@@ -53,9 +54,11 @@ import {
   PAGE_SIZE,
   WRITEOFF_COLUMN,
   WRITEOFF_ORDER,
+  fillerIds,
   statusName,
   tableRead,
   unavailable,
+  withFiller,
 } from '../admin-adjustments-readonly/fixtures.ts';
 import { mount as mountBrowserRouter } from '../admin-planned/kit.ts';
 import { selectedTab } from '../admin-small-links/ledger-helpers.ts';
@@ -187,6 +190,18 @@ async function retryRead(server: WriteServer, entry: HTMLElement): Promise<void>
   expect(server.writes()).toHaveLength(1);
 }
 
+async function failRetryRead(server: WriteServer, entry: HTMLElement): Promise<void> {
+  server.once('GET', ADJUSTMENTS, unavailable, LIST_READ);
+  const before = readCount(server);
+  const since = server.log.length;
+  await click(entry);
+  await answeredRead(server, before);
+  await expectFailedReopen();
+  expect(readCount(server)).toBe(before + 1);
+  expect(nonReadsSince(server, since)).toEqual([]);
+  expect(server.writes()).toHaveLength(1);
+}
+
 async function reopenAfterRead(server: WriteServer): Promise<HTMLElement> {
   const before = readCount(server);
   const since = server.log.length;
@@ -216,6 +231,7 @@ it(
     const first = await checkUnknown(server);
     await failReopen(server);
 
+    await failRetryRead(server, button(main(), RELOAD));
     await retryRead(server, button(main(), RELOAD));
     const again = await reopenAfterRead(server);
     await fillForm(again, { ...FIRST_FORM, amount: '0.08' });
@@ -244,6 +260,7 @@ it(
     expect(server.writes()).toHaveLength(1);
 
     await failReopen(server);
+    await failRetryRead(server, button(panel(), READ_TEXT.retry));
     await retryRead(server, button(panel(), READ_TEXT.retry));
     await reopenAfterRead(server);
   },
@@ -437,6 +454,46 @@ it(
     await waitColumn(COLUMN.id, [createdId(1), ...ADJUSTMENT_ORDER]);
     await waitFor(expectResetAddress);
     expectClearFilters();
+    expect(server.writes()).toHaveLength(1);
+  },
+);
+
+it(
+  '[AC-F1-08cr-RESET#3] 在已挂载的调账单第二页新建结果未知，去列表核对时每次均读取第一页全量，分页与地址也回到第一页',
+  FLOW,
+  async () => {
+    const server = createWriteServer({
+      permissions: ALL_FUND,
+      extra: withFiller(30).slice(ADJUSTMENT_ORDER.length),
+    });
+    await mountBrowserRouter({ route: '/adjustments', fetch: server.fetch, snapshot: SUPER_ADMIN });
+    await waitFor(() => expect(selectedTab()).toBe(READ_TEXT.adjustmentsTab));
+    await waitColumn(COLUMN.id, [...ADJUSTMENT_ORDER, ...fillerIds(30, 19)]);
+    await settled(server);
+
+    const pagedBefore = readCount(server);
+    await nextPage(panel());
+    await answeredRead(server, pagedBefore);
+    expect(server.tableReads(ADJUSTMENTS).at(-1)?.query).toEqual({
+      page: '2',
+      page_size: PAGE_SIZE,
+    });
+    await waitColumn(COLUMN.id, fillerIds(18, 1));
+    await waitFor(() => expect(address().get('page')).toBe('2'));
+    expect(panel().querySelector('.ant-pagination-item-active')?.textContent?.trim()).toBe('2');
+
+    const root = await openCreate();
+    await submitUnknown(server, root);
+    const before = readCount(server);
+    await checkList(server, root);
+    expectFullReads(server, before);
+    await waitColumn(COLUMN.id, [createdId(1), ...ADJUSTMENT_ORDER, ...fillerIds(30, 20)]);
+    await waitFor(expectResetAddress);
+    await waitFor(() =>
+      expect(panel().querySelector('.ant-pagination-item-active')?.textContent?.trim()).toBe('1'),
+    );
+    await settled(server);
+    expectFullReads(server, before);
     expect(server.writes()).toHaveLength(1);
   },
 );

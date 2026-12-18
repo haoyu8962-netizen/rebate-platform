@@ -88,5 +88,37 @@ it(
       Math.min(createdRect.right, actionsRect.right) - Math.max(createdRect.left, actionsRect.left),
       '创建时间与操作格在水平方向不重叠',
     ).toBeLessThanOrEqual(0);
+
+    expect(created!.classList.contains('ant-table-cell-ellipsis')).toBe(false);
+    for (const element of [created!, ...created!.querySelectorAll('*')]) {
+      expect(getComputedStyle(element).textOverflow, '创建时间不可省略显示').not.toBe('ellipsis');
+    }
+    expect(created!.scrollWidth, '创建时间格没有被隐藏的横向溢出').toBeLessThanOrEqual(
+      created!.clientWidth,
+    );
+
+    const style = getComputedStyle(created!);
+    const contentLeft =
+      createdRect.left +
+      Number.parseFloat(style.borderLeftWidth) +
+      Number.parseFloat(style.paddingLeft);
+    const contentRight =
+      createdRect.right -
+      Number.parseFloat(style.borderRightWidth) -
+      Number.parseFloat(style.paddingRight);
+    const walker = document.createTreeWalker(created!, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node.textContent?.trim() === '') continue;
+      range.selectNodeContents(node);
+      const textRect = range.getBoundingClientRect();
+      expect(textRect.width, '创建时间文字实际可见').toBeGreaterThan(0);
+      expect(textRect.left, '创建时间文字左边界在格子内容区内').toBeGreaterThanOrEqual(
+        contentLeft - 1,
+      );
+      expect(textRect.right, '创建时间文字右边界在格子内容区内').toBeLessThanOrEqual(
+        contentRight + 1,
+      );
+    }
   },
 );
