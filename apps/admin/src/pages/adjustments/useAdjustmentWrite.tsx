@@ -1,17 +1,26 @@
 // 调账写入流程（fund.adjust）：adminCreateAdjustment（POST /admin/v1/adjustments，默认）、
-// adminApproveAdjustment（POST …/{adjust_id}/approve，请求体 {}，F1-08cc）共用短信档（BR-ID-34）：每次提交先发
-// 验证码（POST /admin/v1/auth/step-up/sms-codes），弹 StepUpModal（短信档）验证（POST /admin/v1/auth/step-up），
+// adminApproveAdjustment（POST …/{adjust_id}/approve，请求体 {}，F1-08cc）、adminApproveBadDebtWriteoff
+// （F1-08cd）是 strict 档（BR-ID-34）：每次提交都重新验证，验证结果只用于这一次写。先发验证码（POST
+// /admin/v1/auth/step-up/sms-codes），弹 StepUpModal（短信档）验证（POST /admin/v1/auth/step-up，tier sms），
 // 通过后带 X-Step-Up-Token 与 Idempotency-Key 只发一次写请求。adminRejectAdjustment（…/reject，F1-08cc）
 // 不需二次验证（`verify: false`）：直接带 Idempotency-Key 只发一次；下面的结果未知与换键规则对它同样适用。
-// - 10003 data.reason=verify_phone_missing（发码或写入时）：不弹验证、不发写请求，此后本次表单不再发码。
-// - 写入返回 10003（验证已失效）：重新发码、再验证，用新的验证重放同一请求体与同一个键。
+// - 发码回 10003 data.reason=verify_phone_missing、且本表单不在结果未知（F1-08ch，BR-ID-34「只开一种的用
+//   那一种」）：本次表单（这一个实例，即这一次打开）改用动态码：直接弹 StepUpModal（tier totp，说明写明
+//   没登记手机号、改用动态码），验证发 {tier:'totp', code}。此后本实例的每次验证——取消后再提交、写入回 10003、结果未知后的
+//   【重试】——都直接弹动态码、不再发码；仍是每次提交都验。关掉表单重新打开是新实例：重新先发码、换新键。
+//   幂等键、请求体与结果未知的处理与短信档完全相同（只换了取凭证的方式）。
+// - 写入时收到 10003 data.reason=verify_phone_missing（不在结果未知）：不再验证、不发写请求，表单显示先登记
+//   验证手机号的提示，此后本次表单不再提交。
+// - 写入返回 10003（验证已失效）：重新验证（短信档重新发码；动态码档直接弹动态码），用新的验证重放同一请求体
+//   与同一个键。
 // - 没拿到带统一外壳的回答（网络错误、无法解析）：进入「结果未知」（编排 D10-1731）——保留原键与原请求体，
-//   表单由调用方锁定，只能【重试】（原键、同一个请求体对象逐字节相同地重发，需要时重新短信验证）或去列表核对；
+//   表单由调用方锁定，只能【重试】（原键、同一个请求体对象逐字节相同地重发，需要时重新验证）或去列表核对；
 //   重试拿到确定的回答（成功、确定的拒绝）才退出；重试又遇 5xx / 40901 仍留在结果未知。
 //   重试遇到契约里先于幂等回放判、又随状态变化的拒绝（10403 admin_permission_denied；发码或写入时的
 //   10003 data.reason=verify_phone_missing）不算确定的回答：第一次提交仍可能已生效，所以仍留在结果未知
 //   （原键原体保留、表单锁定、只能【重试】或去列表核对），拒绝原文经 onFailed 交调用方显示（F1-08as，
-//   D10-2060 / 2061）。这条对每个决定一致生效，包括不验证的写法（驳回）。
+//   D10-2060 / 2061）。这条对每个决定一致生效，包括不验证的写法（驳回）。结果未知时发码回
+//   verify_phone_missing 也照此处理，不改用动态码（F1-08ch）。
 // - 带外壳的结果未定（5xx、40901）：提示失败，下次提交沿用原键；其余确定的回答（成功、20001、20901、
 //   20902、10403 等）后下次提交换新键。任何失败都不自动重发。
 // 一次打开（抽屉或对话框）一个写操作一个实例；卸载后迟到的回答不再更新表单，但照常作用于结果未知标记（F1-08atb）。
@@ -28,6 +37,7 @@
 // F1-08atb 资金评审 r3 S1（D10-3166 ③、D10-3172）：一笔提交是（幂等键, 请求体），各有自己的标记句柄（内存里的表，
 // 不落存储）。改体、点提交、短信框取消都不碰标记；只有写请求发出（begin）与收到回答时，动这笔提交自己的句柄。所以
 // 改体后又改回原体、原键重放得到确定结果时，释放的正是原提交的标记（状态表第 10 节 C4、C5）；改体的回答只作用于改体。
+import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider, type BaseRecord } from '@refinedev/core';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
@@ -87,18 +97,21 @@ const MARKER_PAGE = 'adjustments';
 export interface AdjustmentWrite<B extends object = CreateRequest> {
   /** A code is being sent, the verification is open or the write is in flight. */
   readonly busy: boolean;
-  /** The account has no registered verify phone (10003 verify_phone_missing). */
+  /**
+   * A write was refused 10003 verify_phone_missing outside the result-unknown state: this form
+   * submits nothing more. (The same refusal of the code send switches to the totp tier instead.)
+   */
   readonly phoneMissing: boolean;
   /**
    * The last submission got no reply in the unified envelope: the form stays locked and only
    * retry() (or checking the list) is offered.
    */
   readonly unknown: boolean;
-  /** Starts one submission of `body` (ignored while busy, unknown or without a verify phone). */
+  /** Starts one submission of `body` (ignored while busy, unknown or after `phoneMissing`). */
   submit(body: B): void;
   /** Sends the unknown submission again: the same key and the same body (verified again). */
   retry(): void;
-  /** The sms-tier verification dialog (render it once). */
+  /** The verification dialog, sms tier or (after verify_phone_missing) totp (render it once). */
   readonly stepUp: ReactElement;
 }
 
@@ -136,6 +149,12 @@ export function useAdjustmentWrite<
   const phaseRef = useRef<Phase>('idle');
   const [missing, setMissingValue] = useState(false);
   const missingRef = useRef(false);
+  /**
+   * F1-08ch: the code send was refused verify_phone_missing (not while unknown): every
+   * verification of this instance (this opening of the form) uses the totp tier, no code is sent.
+   */
+  const [totp, setTotpValue] = useState(false);
+  const totpRef = useRef(false);
   const [unknown, setUnknownValue] = useState(false);
   const unknownRef = useRef(false);
   const bodyRef = useRef<B | undefined>(undefined);
@@ -176,6 +195,12 @@ export function useAdjustmentWrite<
     setMissingValue(true);
     setPhase('idle');
   };
+  /** No verify phone: this form verifies with the totp tier from now on; the dialog opens. */
+  const switchToTotp = () => {
+    totpRef.current = true;
+    setTotpValue(true);
+    setPhase('verify');
+  };
   const customOf = () => {
     const custom = getProvider().custom;
     if (custom === undefined) throw new Error('Missing custom data provider');
@@ -198,7 +223,8 @@ export function useAdjustmentWrite<
         return;
       }
       if (isPhoneMissing(cause)) {
-        markMissing();
+        // Not unknown (handled above): the form verifies with the totp tier instead (BR-ID-34).
+        switchToTotp();
         return;
       }
       // Sent too often: a code sent moments ago is still valid, so the verification opens.
@@ -211,10 +237,19 @@ export function useAdjustmentWrite<
     }
   };
 
-  /** The sms tier: send a code and verify first; without step-up: write right away. */
+  /** Opens a verification: the totp tier at once; the sms tier sends a code first. */
+  const verifyAgain = () => {
+    if (totpRef.current) {
+      setPhase('verify');
+      return;
+    }
+    void requestCode();
+  };
+
+  /** Verify first (every submission, strict); without step-up: write right away. */
   const start = (body: B, key: string) => {
     if (needsStepUp) {
-      void requestCode();
+      verifyAgain();
       return;
     }
     setPhase('writing');
@@ -237,7 +272,7 @@ export function useAdjustmentWrite<
   };
 
   const verify = async (code: string): Promise<StepUpResult> => {
-    const request: { tier: 'sms'; code: string } = { tier: 'sms', code };
+    const request: Schema<'AdminStepUpRequest'> = { tier: totpRef.current ? 'totp' : 'sms', code };
     try {
       const response = await customOf()<{ step_up_token: string }>({
         url: STEP_UP_URL,
@@ -323,11 +358,11 @@ export function useAdjustmentWrite<
         return;
       }
       if (needsStepUp && cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED) {
-        // The verification was not accepted: verify again and replay the same body and key. An
-        // earlier undetermined send of this submission stays unknown.
+        // The verification was not accepted: verify again (the same tier) and replay the same
+        // body and key. An earlier undetermined send of this submission stays unknown.
         unsettled();
         if (!alive.current) return;
-        void requestCode();
+        verifyAgain();
         return;
       }
       if (noEnvelope(cause)) {
@@ -393,7 +428,17 @@ export function useAdjustmentWrite<
     if (phaseRef.current === 'verify') setPhase('idle');
   };
 
-  const stepUp = (
+  const stepUp = totp ? (
+    <StepUpModal
+      open={phase === 'verify'}
+      tier="totp"
+      operation={operation}
+      details={[adjustmentsTexts.write.totpFallback]}
+      onSubmit={verify}
+      onClose={cancel}
+      onVerified={onVerified}
+    />
+  ) : (
     <StepUpModal
       open={phase === 'verify'}
       tier="sms"

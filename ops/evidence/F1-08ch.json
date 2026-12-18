@@ -1,0 +1,143 @@
+{
+  "risk_note": "F1-08ch (audit Q3-02 of 2026-12-16; owner 2026-12-17 agreed to change three frozen cases and named this fix in the admin audit session; orchestrator D10-4200, D10-4212, D10-4213; BR-ID-34, BR-FUND-24, BR-FUND-12 at SPEC_REF). Funds page, credential only: the hook shared by create adjustment, reversal, approve adjustment and approve bad-debt write-off (apps/admin/src/pages/adjustments/useAdjustmentWrite.tsx) used to send an SMS code and stop when the account has no verify phone. Now, when the code request answers 10003 with reason verify_phone_missing and the form is not in the unknown-outcome state, this form switches to the authenticator code: the existing StepUpModal opens with tier totp and one new sentence (texts/adjustments.ts), verification sends tier totp, and every later re-verification of this form (write answered 10003, retry after an unknown outcome) asks for the authenticator code again without requesting an SMS code. Not changed: idempotency key, request body, the unknown-outcome lock and marker, button texts, the shared StepUpModal / StepUpGate, the API and the contract; accounts with a verify phone still use SMS; strict still verifies every time. Three dialog files changed in comments only. Frozen tests changed only as registered in the ledger's modify_existing (three blocks; approvals 287); every change lies inside the registered blocks. Test machine at the head tree before the rebase (d7e7ba815449): --tests 62 files 251 tests green (the new directory, the frozen directories of the ledger's accept list, the package unit tests), sharded fast (base, spec-1..3) green, --browser exit 0; the whole integration suite is left to the required CI checks. Browser walkthrough (real admin shell and page, Playwright chromium, 1440 and 1280, 8 situations, console 0 errors 0 warnings): the API was the rule tests' fake server (code request answers verify_phone_missing, only the authenticator code is accepted) — NOT run against a real backend, a real authenticator or a database; the real-environment closed loop with an account that has no verify phone is still to be done after merge and staging deployment. Gemini 4 Neon UI review r1: no P0 / P1 from this change; one P1 for a separate task (buttons and hints still say SMS verification, pinned word for word by frozen tests; reported to the orchestrator). Known and not this task: the action text of 10003 in contracts/error-codes.yaml still describes the old behaviour (D10-4214, goes with CT-24zzz). Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, full scope), r1 pass, 0 findings, no out-of-scope item; it also read the API side and found the strict guard accepts credentials issued by either method (bound to app, admin, session and validity); checklist: idempotency, concurrency, app_id ok, rounding / sign / partial_refund / clock n/a (couli-runs/F1-08ch/review-money-r1.json). Static review only; it ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice: the first attempt failed the red check because two frozen files got an import outside the registered blocks; the second keeps every change inside the blocks (15 new tests [AC-F1-08ch-TOTP#1]-[#6] plus the three registered frozen cases). Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass, 0 findings, one out-of-scope S2 (reversal and approve lacked a cancel-then-resubmit case; covered by the implementer's unit tests [AC-F1-08ch-UNIT#5] / [#6]) (couli-runs/F1-08ch/review-spec-r1.json)."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/frontend/admin-adjustment-create/errors.test.ts",
+      "test": "[AC-F1-08cb-ERROR#7] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：提示「这项操作需要短信验证，请先登记验证手机号」，不弹验证、不发 POST，抽屉保留；再按提交也不再发码、不弹验证",
+      "retitle_to": "[AC-F1-08cb-ERROR#7] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：改弹身份验证器动态码，验过之前不发 POST，抽屉保留；取消后再按提交直接弹动态码、不再发码",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-08cb-ERROR#7] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：提示「这项操作需要短信验证，请先登记验证手机号」，不弹验证、不发 POST，抽屉保留；再按提交也不再发码、不弹验证',\n  { timeout: 90_000 },\n  async () => {\n    const server = createWriteServer({ verifyPhone: false });\n    await ready(server);\n    const root = await openCreate();\n    await fillForm(root, reconFix(USER.recon));\n    await pressSubmit(root);\n    await waitFor(() => expect(server.codeSends()).toHaveLength(1));\n    await settled(server);\n    await waitFor(() => expect(shows(ERROR.verifyPhoneMissing)).toBe(true));\n    expect(stepUpDialogs()).toEqual([]);\n    expect(server.verifications()).toEqual([]);\n    expect(server.writes()).toEqual([]);\n    kept(root, USER.recon);\n\n    for (const node of buttons(root, TEXT.submit)) await click(node);\n    await settled(server);\n    expect(stepUpDialogs()).toEqual([]);\n    expect(server.codeSends()).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.writes()).toEqual([]);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(true);\n  },\n);",
+      "after": "it(\n  '[AC-F1-08cb-ERROR#7] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：改弹身份验证器动态码，验过之前不发 POST，抽屉保留；取消后再按提交直接弹动态码、不再发码',\n  { timeout: 90_000 },\n  async () => {\n    const server = createWriteServer({ verifyPhone: false });\n    await ready(server);\n    const root = await openCreate();\n    await fillForm(root, reconFix(USER.recon));\n    await pressSubmit(root);\n    await waitFor(() => expect(server.codeSends()).toHaveLength(1));\n    await settled(server);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);\n    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));\n    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.writes()).toEqual([]);\n    kept(root, USER.recon);\n\n    await click(button(stepUpDialogs()[0]!, '取消'));\n    await waitFor(() => expect(stepUpDialogs()).toEqual([]));\n    for (const node of buttons(root, TEXT.submit)) await click(node);\n    await settled(server);\n    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));\n    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);\n    expect(server.codeSends()).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.writes()).toEqual([]);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);\n  },\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check (old behaviour put back; ruling D10-4200, approvals 287, owner agreed 2026-12-17): apps/admin/src/pages/adjustments and apps/admin/src/texts/adjustments.ts put back to main on the task head in a local probe worktree (never pushed); verify-container --tests on the three changed files on the test machine: tests/3 (tree e925e25ac6aa, 3 files 22 tests): [AC-F1-08cb-ERROR#7], [AC-F1-08cc-REJECT#4] and [AC-F1-08cd-ERROR#8] red, the other 19 green.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/frontend/admin-adjustment-approve/reject.test.ts",
+      "test": "[AC-F1-08cc-REJECT#4] 未登记验证手机号的账号：【批准并短信验证】发码返回 10003 verify_phone_missing → 提示「这项操作需要短信验证，请先登记验证手机号」、不弹验证、不发批准；同一对话框里【驳回】照常可用，只发一次驳回、不带 X-Step-Up-Token",
+      "retitle_to": "[AC-F1-08cc-REJECT#4] 未登记验证手机号的账号：【批准并短信验证】发码返回 10003 verify_phone_missing → 改弹身份验证器动态码、验过之前不发批准；取消后同一对话框里【驳回】照常可用，只发一次驳回、不带 X-Step-Up-Token",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-08cc-REJECT#4] 未登记验证手机号的账号：【批准并短信验证】发码返回 10003 verify_phone_missing → 提示「这项操作需要短信验证，请先登记验证手机号」、不弹验证、不发批准；同一对话框里【驳回】照常可用，只发一次驳回、不带 X-Step-Up-Token',\n  { timeout: 90_000 },\n  async () => {\n    const server = createApproveServer({ verifyPhone: false });\n    await ready(server);\n    const dialog = await openApprove(server, rowOf(ADJ.prefilled));\n    await pressApprove(dialog);\n    await waitFor(() => expect(server.codeSends()).toHaveLength(1));\n    await settled(server);\n    await waitFor(() => expect(shows(ERROR.verifyPhoneMissing)).toBe(true));\n    expect(stepUpDialogs()).toEqual([]);\n    expect(server.verifications()).toEqual([]);\n    expect(server.approvals()).toEqual([]);\n    expect(approveDialog()).toBe(dialog);\n\n    await typeReason(dialog, REASON);\n    const request = await rejectOnce(server, dialog);\n    assertRejection(request, ADJ.prefilled, REASON);\n    expect(server.codeSends()).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(stepUpDialogs()).toEqual([]);\n    await waitFor(() => expect(shows(TEXT.rejected(ADJ.prefilled))).toBe(true));\n    expect(server.approvals()).toEqual([]);\n    expect(server.rejections()).toHaveLength(1);\n  },\n);",
+      "after": "it(\n  '[AC-F1-08cc-REJECT#4] 未登记验证手机号的账号：【批准并短信验证】发码返回 10003 verify_phone_missing → 改弹身份验证器动态码、验过之前不发批准；取消后同一对话框里【驳回】照常可用，只发一次驳回、不带 X-Step-Up-Token',\n  { timeout: 90_000 },\n  async () => {\n    const server = createApproveServer({ verifyPhone: false });\n    await ready(server);\n    const dialog = await openApprove(server, rowOf(ADJ.prefilled));\n    await pressApprove(dialog);\n    await waitFor(() => expect(server.codeSends()).toHaveLength(1));\n    await settled(server);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);\n    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));\n    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.approvals()).toEqual([]);\n    expect(approveDialog()).toBe(dialog);\n\n    const { click } = await import('./helpers.ts');\n    await click(buttons(stepUpDialogs()[0]!, '取消')[0]!);\n    await waitFor(() => expect(stepUpDialogs()).toEqual([]));\n    await typeReason(dialog, REASON);\n    const request = await rejectOnce(server, dialog);\n    assertRejection(request, ADJ.prefilled, REASON);\n    expect(server.codeSends()).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(stepUpDialogs()).toEqual([]);\n    await waitFor(() => expect(shows(TEXT.rejected(ADJ.prefilled))).toBe(true));\n    expect(server.approvals()).toEqual([]);\n    expect(server.rejections()).toHaveLength(1);\n  },\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check (old behaviour put back; ruling D10-4200, approvals 287, owner agreed 2026-12-17): apps/admin/src/pages/adjustments and apps/admin/src/texts/adjustments.ts put back to main on the task head in a local probe worktree (never pushed); verify-container --tests on the three changed files on the test machine: tests/3 (tree e925e25ac6aa, 3 files 22 tests): [AC-F1-08cb-ERROR#7], [AC-F1-08cc-REJECT#4] and [AC-F1-08cd-ERROR#8] red, the other 19 green.",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/frontend/admin-writeoff-approve/errors.test.ts",
+      "test": "[AC-F1-08cd-ERROR#8] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：提示「这项操作需要短信验证，请先登记验证手机号」，不弹验证、不发批准，对话框保留；再按【批准核销】也不再发码、不弹验证",
+      "retitle_to": "[AC-F1-08cd-ERROR#8] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：改弹身份验证器动态码，验过之前不发批准，对话框保留；取消后再按【批准核销】直接弹动态码、不再发码",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it(\n  '[AC-F1-08cd-ERROR#8] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：提示「这项操作需要短信验证，请先登记验证手机号」，不弹验证、不发批准，对话框保留；再按【批准核销】也不再发码、不弹验证',\n  { timeout: 90_000 },\n  async () => {\n    const server = createWriteoffServer({ verifyPhone: false });\n    await ready(server);\n    const dialog = await openApprove(server, WO.recent);\n    await pressApprove(dialog);\n    await waitFor(() => expect(server.codeSends()).toHaveLength(1));\n    await settled(server);\n    await waitFor(() => expect(shows(ERROR.verifyPhoneMissing)).toBe(true));\n    expect(stepUpDialogs()).toEqual([]);\n    expect(server.verifications()).toEqual([]);\n    expect(server.approvals()).toEqual([]);\n    expect(approveDialog()).toBe(dialog);\n\n    for (const node of buttons(dialog, TEXT.approve)) await click(node);\n    await settled(server);\n    expect(stepUpDialogs()).toEqual([]);\n    expect(server.codeSends()).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.approvals()).toEqual([]);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(true);\n  },\n);",
+      "after": "it(\n  '[AC-F1-08cd-ERROR#8] 未登记验证手机号（发码返回 10003 data.reason=verify_phone_missing）：改弹身份验证器动态码，验过之前不发批准，对话框保留；取消后再按【批准核销】直接弹动态码、不再发码',\n  { timeout: 90_000 },\n  async () => {\n    const server = createWriteoffServer({ verifyPhone: false });\n    await ready(server);\n    const dialog = await openApprove(server, WO.recent);\n    await pressApprove(dialog);\n    await waitFor(() => expect(server.codeSends()).toHaveLength(1));\n    await settled(server);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);\n    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));\n    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.approvals()).toEqual([]);\n    expect(approveDialog()).toBe(dialog);\n\n    await click(buttons(stepUpDialogs()[0]!, '取消')[0]!);\n    await waitFor(() => expect(stepUpDialogs()).toEqual([]));\n    for (const node of buttons(dialog, TEXT.approve)) await click(node);\n    await settled(server);\n    await waitFor(() => expect(stepUpDialogs()).toHaveLength(1));\n    expect(dialogsTitled('二次验证 · 动态码')).toHaveLength(1);\n    expect(server.codeSends()).toHaveLength(1);\n    expect(server.verifications()).toEqual([]);\n    expect(server.approvals()).toEqual([]);\n    expect(shows(ERROR.verifyPhoneMissing)).toBe(false);\n  },\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check (old behaviour put back; ruling D10-4200, approvals 287, owner agreed 2026-12-17): apps/admin/src/pages/adjustments and apps/admin/src/texts/adjustments.ts put back to main on the task head in a local probe worktree (never pushed); verify-container --tests on the three changed files on the test machine: tests/3 (tree e925e25ac6aa, 3 files 22 tests): [AC-F1-08cb-ERROR#7], [AC-F1-08cc-REJECT#4] and [AC-F1-08cd-ERROR#8] red, the other 19 green.",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "task": "F1-08ch",
+  "spec_commit": "de45b73cc12fef20611b6446a30a949d482a80fc",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 新建调账发码被拒后改用动态码，验证成功才写入一次",
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 红冲发码被拒后改用动态码，验证成功才写入一次",
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 批准调账发码被拒后改用动态码，验证成功才写入一次",
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 批准坏账核销发码被拒后改用动态码，验证成功才写入一次",
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#2] 动态码错误 20002 保留弹窗且不写入，重新输入正确的码后完成",
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#3] 取消动态码不写入且表单保留，再提交直接弹动态码，不再发码",
+    "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#6] 新建调账完成关掉表单后重新打开，重新发码再动态码验证，换新幂等键",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 新建调账写入回 10003，重新动态码验证，原键原体重发且不再发码",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 红冲写入回 10003，重新动态码验证，原键原体重发且不再发码",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 批准调账写入回 10003，重新动态码验证，原键原体重发且不再发码",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 批准坏账核销写入回 10003，重新动态码验证，原键原体重发且不再发码",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 新建调账已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 红冲已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 批准调账已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次",
+    "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 批准坏账核销已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "de45b73cc12fef20611b6446a30a949d482a80fc",
+      "tree": "bb67d639e05bff0a69346683ac5b8ee81a805c13",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-18T01:36:41Z",
+      "finished_at": "2026-12-18T01:38:25Z",
+      "red_tests": [
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 新建调账发码被拒后改用动态码，验证成功才写入一次",
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 红冲发码被拒后改用动态码，验证成功才写入一次",
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 批准调账发码被拒后改用动态码，验证成功才写入一次",
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#1] 批准坏账核销发码被拒后改用动态码，验证成功才写入一次",
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#2] 动态码错误 20002 保留弹窗且不写入，重新输入正确的码后完成",
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#3] 取消动态码不写入且表单保留，再提交直接弹动态码，不再发码",
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts > [AC-F1-08ch-TOTP#6] 新建调账完成关掉表单后重新打开，重新发码再动态码验证，换新幂等键",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 新建调账写入回 10003，重新动态码验证，原键原体重发且不再发码",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 红冲写入回 10003，重新动态码验证，原键原体重发且不再发码",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 批准调账写入回 10003，重新动态码验证，原键原体重发且不再发码",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#4] 批准坏账核销写入回 10003，重新动态码验证，原键原体重发且不再发码",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 新建调账已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 红冲已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 批准调账已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts > [AC-F1-08ch-TOTP#5] 批准坏账核销已生效回答丢失，未知锁定，重试直接动态码，原键原体仅生效一次"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-adjustment-totp/fallback.test.ts",
+        "test/spec/frontend/admin-adjustment-totp/retry.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "faee6354fe8f0345c69b39f1fe72498bf442b1b2a7b400d9c80eca20223edfc4"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "399bdea4ae78442d5885a111e416345fe9b3ab38",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
