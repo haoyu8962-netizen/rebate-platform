@@ -1,0 +1,31 @@
+id: F1-08cq
+repo: rebate-platform
+title: '后台调账页：从「坏账核销」页签进来时，结果未知后【去列表核对】落到调账单列表，【新建调账】不再点了没反应（体检 B2-01）'
+type: impl
+# 2026-12-18 入账（负责人当日在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4235 ③ 排第 3 张，D10-4243 准接）。
+# 现状：用 ?tab=writeoffs 或从流水页的核销链接进入「调账与核销」页时，初始页签是「坏账核销」，「调账单」页签没打开过、它的列表组件没有挂载。这时【新建调账】提交后结果未知，点【去列表核对】：抽屉关了，页面却还停在坏账核销列表；
+#   再点【新建调账】，页面在等「调账单列表读完」这个信号，而列表组件不存在、信号永远不来，按钮从此点了没反应、也没有任何提示；管理员自己切到「调账单」页签后列表读完，抽屉才突然弹出。不会重复入账（服务端有幂等键与凭证唯一键），但管理员没法照 [AC-F1-08cb-ERROR#12] 的流程「先看列表再录」，只能刷新整页，刷新后「先读列表再给空白表单」这道防重复录入的步骤就被绕过了。
+# 做：【去列表核对】时把页签切到「调账单」（Tabs 改为受控），并清掉地址里的 tab 参数，让调账单列表挂载并读取——管理员真的看到列表；之后【新建调账】照现有流程先等这次列表读完再给空白表单。保留现有「切页签写地址」（后台体验 X-1）与从别的页面带进来的初始页签、初始详情。
+#   没有调账单读权限而只有坏账核销读权限的账号本来就没有【新建调账】入口（fund.adjust 持有者都能读调账单），不另作处理；实现时核对这一点，若不成立停下报编排。
+# 不动：调账的提交、幂等键、结果未知的判定与锁定、二次验证、批准与红冲、坏账核销页签本身；【去列表核对】以外的页签行为；不改后端、契约、共用组件、文案。
+# 规则测试（Codex 写，只新增，新目录）：① 从 ?tab=writeoffs 进入 → 新建调账结果未知 →【去列表核对】：当前页签是「调账单」、地址不再带 tab=writeoffs、发出了调账单列表的读请求、抽屉已关；② 接着点【新建调账】：列表读完前不显示表单，读完后出现空白表单，新的幂等键与上一次不同，全程没有新的写请求；
+#   ③ 从流水页的核销链接（路由状态）进入时同 ①②；④ 从「调账单」页签起步的原流程不变（并进会红的用例里断言，不单独成条）；⑤ 【去列表核对】之后手动切回「坏账核销」再点【新建调账】，按钮仍然有反应（读完列表后出表单）。每条在主干上须因断言而红。
+# 冻结用例：admin-adjustment-create、admin-adjustment-approve、admin-adjustment-approve-stale-open、admin-adjustment-totp、admin-adjustment-unknown-retry、admin-adjustments-readonly、admin-unknown-retry-refusal 一律不改，须全绿；多红一条就停下报编排。
+# 按资金页严格评审（money，Codex）；送审前真实启动后台走一遍（1440 与 1280 宽，控制台 0 报错），界面改动小，Gemini 把关一并做。证据边界：结果未知要靠假服务制造，验收证据以规则测试加假服务走查为限，PR 里照实写；不等于真实环境闭环。
+refs: [BR-FUND-24, BR-ID-10]
+refs_hash:
+  BR-FUND-24: 7cca08c02491
+  BR-ID-10: 7bc8a1bfa5f1
+deps: [F1-08ce]
+paths:
+  - 'apps/admin/src/pages/adjustments/**'
+test_paths:
+  - 'test/spec/frontend/admin-adjustment-recheck-tab/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-adjustment-recheck-tab/**'
+  - 'test/spec/frontend/{admin-adjustment-create,admin-adjustment-approve,admin-adjustment-approve-stale-open,admin-adjustment-totp,admin-adjustment-unknown-retry,admin-adjustments-readonly}/**'
+  - 'test/spec/frontend/admin-unknown-retry-refusal/**'
+status: todo
