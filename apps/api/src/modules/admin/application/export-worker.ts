@@ -65,13 +65,14 @@ import {
   type AdminLedgerExportPageInput,
 } from '../../ledger/index.ts';
 import { taxExportQuarterRange } from '../../payout/index.ts';
-import type {
-  Clock,
-  ExportStore,
-  JobHandler,
-  JobQueue,
-  ReceivedJob,
-  RootLogger,
+import {
+  ExportStoreUnavailableError,
+  type Clock,
+  type ExportStore,
+  type JobHandler,
+  type JobQueue,
+  type ReceivedJob,
+  type RootLogger,
 } from '../../platform/index.ts';
 import type { AdminProfiles } from '../infra/admin-profiles.ts';
 import { createAuditWriter } from '../infra/audit-writer.ts';
@@ -193,6 +194,8 @@ const REASON_REALNAME = '有到账记录读不到实名，未生成文件，请�
 const REASON_FILTERS = '导出筛选条件无效';
 const REASON_SOURCE = '读取导出数据失败，请稍后重试';
 const REASON_STORAGE = '导出文件写入失败，请稍后重试';
+const REASON_STORAGE_UNAVAILABLE =
+  '导出存储未接入，现在无法生成导出文件；重试不会成功，请联系技术人员接入后再导出';
 const REASON_COMPLETE = '导出文件生成失败，请稍后重试';
 const REASON_INTERRUPTED = '导出执行中断，请重新发起';
 
@@ -271,6 +274,11 @@ export function lateUploadAction(
 ): 'expire' | 'none' {
   if (row === undefined || row.status !== 'done' || row.row_version === token) return 'none';
   return 'expire';
+}
+
+/** failure_reason of a failed put: only a store without an adapter is said to be beyond a retry. */
+export function storageFailureReason(error: unknown): string {
+  return error instanceof ExportStoreUnavailableError ? REASON_STORAGE_UNAVAILABLE : REASON_STORAGE;
 }
 
 function errorName(error: unknown): string {
@@ -1067,7 +1075,7 @@ export function createExportWorker(options: ExportWorkerOptions): ExportWorker {
         { event: 'export_store_failed', task_id: task.id, error: errorName(error) },
         'export object could not be stored',
       );
-      await settle(lease, key, REASON_STORAGE);
+      await settle(lease, key, storageFailureReason(error));
       return;
     }
 
