@@ -44,7 +44,11 @@ it(
     await rowsAre(ids(TASKS));
 
     expect(sourceShown()).toBe('全部');
-    expect(await sourceOptions()).toEqual([...SOURCE_OPTIONS, '订单列表']);
+    // F1-08cx: every source has a name now; the shared fixture still lists the code.
+    const named = SOURCE_OPTIONS.map((name) =>
+      name === 'tax_withdrawals' ? '涉税季度导出' : name,
+    );
+    expect(await sourceOptions()).toEqual([...named, '订单列表']);
 
     // Picking alone sends nothing and keeps the rows.
     await chooseSource('余额流水');

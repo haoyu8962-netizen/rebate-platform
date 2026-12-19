@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import {
   export_resource,
@@ -95,6 +96,16 @@ it(
       expect(hasRow(item.pid), `筛选后的推广位 ${item.pid}`).toBe(item.pid_scene === 'self_buy');
     }
     expect(server.log).toHaveLength(requestCount);
+
+    const moduleUrl = import.meta.url;
+    const dictionary = JSON.parse(
+      readFileSync(new URL('../../../../contracts/texts.admin.default.json', moduleUrl), 'utf8'),
+    ) as { texts: Record<string, string> };
+    expect(
+      Object.fromEntries(
+        pid_scene.map((scene) => [scene, dictionary.texts[`admin_dict.pid_scene.${scene}`]]),
+      ),
+    ).toEqual(SCENE_NAMES);
   },
   FLOW_TIMEOUT,
 );
