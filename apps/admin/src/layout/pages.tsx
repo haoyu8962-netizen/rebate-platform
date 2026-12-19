@@ -1,5 +1,6 @@
 // Shell-owned pages: no permission yet (design-hifi AdmHomeNoPerm), welcome, a menu whose page
-// is not wired yet, and a failed permission load (antd Result / Card / Empty).
+// is not wired yet, a failed permission load, and what stands in for a page or a shell that failed
+// to render (antd Result / Card / Empty).
 import { LockOutlined } from '@ant-design/icons';
 import { Avatar, Button, Card, Empty, Flex, Result, Typography } from 'antd';
 import type { MouseEvent } from 'react';
@@ -118,5 +119,54 @@ export function LoadFailedPage({ onRetry }: { readonly onRetry: () => void }) {
         }
       />
     </Card>
+  );
+}
+
+/** In the content area instead of a page that threw while rendering (components/error-boundary). */
+export function PageErrorPage({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <Card role="alert">
+      <Result
+        status="error"
+        title={<h2 className="admin-plain-heading">{shellTexts.pageErrorTitle}</h2>}
+        subTitle={
+          <Flex vertical gap="small">
+            <span>{shellTexts.pageErrorRecovery}</span>
+            <Typography.Text strong>{shellTexts.pageErrorCheckFirst}</Typography.Text>
+            <span>{shellTexts.pageErrorReport}</span>
+          </Flex>
+        }
+        extra={
+          <Button type="primary" autoInsertSpace={false} onClick={onRetry}>
+            {shellTexts.retry}
+          </Button>
+        }
+      />
+    </Card>
+  );
+}
+
+const reloadWindow = (): void => window.location.reload();
+
+/**
+ * Instead of the whole shell when the shell itself (or the login page) threw while rendering. It
+ * stands outside the router and Refine: no hook of theirs here.
+ */
+export function ShellErrorPage({ onReload = reloadWindow }: { readonly onReload?: () => void }) {
+  return (
+    <Flex align="center" justify="center" style={{ minHeight: '100vh' }}>
+      <Card role="alert">
+        <Result
+          status="error"
+          title={<h2 className="admin-plain-heading">{shellTexts.shellErrorTitle}</h2>}
+          subTitle={shellTexts.shellErrorDescription}
+          extra={
+            <Button type="primary" autoInsertSpace={false} onClick={onReload}>
+              {shellTexts.reloadPage}
+            </Button>
+          }
+        />
+      </Card>
+    </Flex>
   );
 }
