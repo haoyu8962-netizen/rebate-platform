@@ -161,23 +161,15 @@ it('[AC-F1-08cv-UNIT#3] reporting, asking, staying and withdrawing do not render
   await closed();
   expect(link('/ledger').getAttribute('aria-current')).toBe('page');
 
-  // Ctrl / ⌘ + click opens a new tab: neither asked about nor prevented. The listener runs after
-  // React's and stops jsdom from following the link.
+  // Ctrl / ⌘ + click opens a new tab: neither asked about nor prevented. Read from the event itself:
+  // the menu group stops the click's propagation, so a listener on the document never sees it.
   const modified = createEvent.click(link('/dashboard'), { button: 0, ctrlKey: true });
-  let prevented: boolean | undefined;
-  document.addEventListener(
-    'click',
-    (event) => {
-      prevented = event.defaultPrevented;
-      event.preventDefault();
-    },
-    { once: true },
-  );
   await act(async () => {
     fireEvent(link('/dashboard'), modified);
   });
-  expect(prevented).toBe(false);
+  expect(modified.defaultPrevented).toBe(false);
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(link('/ledger').getAttribute('aria-current')).toBe('page');
 
   await press(screen.getByText('toggle'));
   expect(renderPage).not.toHaveBeenCalled();

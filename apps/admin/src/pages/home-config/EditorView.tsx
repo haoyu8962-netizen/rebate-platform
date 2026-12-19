@@ -4,7 +4,19 @@
 // The preview token panel shows page_key, token, the Beijing expiry and a QR code of the App's
 // HomePreview deep link for this token (drawn as SVG, no icon).
 import { HistoryOutlined } from '@ant-design/icons';
-import { Button, Card, Empty, Flex, Input, QRCode, Select, Tag, Typography, theme } from 'antd';
+import {
+  Alert,
+  Button,
+  Card,
+  Empty,
+  Flex,
+  Input,
+  QRCode,
+  Select,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
 import type { ReactElement, ReactNode } from 'react';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import {
@@ -60,8 +72,6 @@ export function EditorView(props: EditorViewProps): ReactElement {
     publishNote = t.publish.blockedByGray(page.gray_version);
   else if (page !== null && latest !== null && latest.status !== 'draft')
     publishNote = t.publish.notDraft;
-  else if (props.dirty && publishable && latestNumber !== null)
-    publishNote = t.publish.savedOnlyNote(latestNumber);
 
   const tags: ReactNode[] = [];
   if (latestNumber !== null)
@@ -115,6 +125,23 @@ export function EditorView(props: EditorViewProps): ReactElement {
           </Button>
         </Flex>
       </Flex>
+      {props.dirty && publishable && latestNumber !== null ? (
+        <Flex justify="end">
+          <Alert
+            role="note"
+            type="warning"
+            showIcon
+            message={t.publish.savedOnlyNote(latestNumber)}
+            style={{
+              ...small,
+              width: 'fit-content',
+              maxWidth: '100%',
+              paddingBlock: token.paddingXXS,
+              paddingInline: token.paddingSM,
+            }}
+          />
+        </Flex>
+      ) : null}
       <Flex vertical gap={4}>
         <Typography.Text type="secondary" style={small}>
           {t.pageLabel}

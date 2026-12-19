@@ -57,7 +57,7 @@ function ok(data: unknown): Response {
 }
 
 /** The default home configuration page in the shell; gives the paths requested. */
-async function mount(): Promise<string[]> {
+async function mount(page = PAGE, newest = draft(8)): Promise<string[]> {
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
     media,
@@ -69,10 +69,10 @@ async function mount(): Promise<string[]> {
     dispatchEvent: vi.fn(() => true),
   }));
   const answers = new Map<string, unknown>([
-    [LIST_URL, { items: [PAGE], page: 1, page_size: 200, total: 1 }],
-    [pageUrl('home'), PAGE],
-    [versionUrl('home', 8), draft(8)],
-    [versionsUrl('home'), { items: [draft(8), draft(5)], page: 1, page_size: 20, total: 2 }],
+    [LIST_URL, { items: [page], page: 1, page_size: 200, total: 1 }],
+    [pageUrl('home'), page],
+    [versionUrl('home', 8), newest],
+    [versionsUrl('home'), { items: [newest, draft(5)], page: 1, page_size: 20, total: 2 }],
     [
       '/admin/v1/search',
       { items: [{ type: 'user', id: USER_ID, summary: 'example' }], truncated: false },
@@ -163,7 +163,7 @@ it('[AC-F1-08cv-UNIT#6] publishing an older draft from the history names that ve
   await mount();
   expect(screen.queryByText(t.publish.savedOnlyNote(8))).toBeNull();
   await edit();
-  expect(screen.queryByText(t.publish.savedOnlyNote(8))).not.toBeNull();
+  expect(screen.getByText(t.publish.savedOnlyNote(8)).closest('[role="note"]')).not.toBeNull();
   await press(screen.getByRole('button', { name: new RegExp(t.actions.history) }));
   const row = await waitFor(() => {
     const found = screen
@@ -176,3 +176,28 @@ it('[AC-F1-08cv-UNIT#6] publishing an older draft from the history names that ve
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('note').textContent).toBe(t.publish.savedOnlyAlert(5));
 });
+
+it.each<{ id: number; reason: string; page: PageConfig; newest: PageVersion }>([
+  {
+    id: 14,
+    reason: t.publish.blockedByGray(7),
+    page: { ...PAGE, gray_version: 7, gray_percent: 10 },
+    newest: draft(8),
+  },
+  {
+    id: 15,
+    reason: t.publish.notDraft,
+    page: PAGE,
+    newest: { ...draft(8), status: 'published' },
+  },
+])(
+  '[AC-F1-08cv-UNIT#$id] while publishing is not possible only the reason shows, unsaved text or not',
+  async ({ reason, page, newest }) => {
+    await mount(page, newest);
+    expect(screen.queryByText(reason)).not.toBeNull();
+    await edit();
+    expect(screen.queryByText(reason)).not.toBeNull();
+    expect(screen.queryByText(t.publish.savedOnlyNote(8))).toBeNull();
+    expect(screen.queryByRole('note')).toBeNull();
+  },
+);
