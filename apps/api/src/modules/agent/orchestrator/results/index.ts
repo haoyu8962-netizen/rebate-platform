@@ -8,11 +8,13 @@ export type {
   PendingChains,
   QuotedReceiptStore,
   RecentQuoteReader,
+  RelaxedConditions,
   ResultSetInput,
   ResultSetStore,
   ResultsContinuationDeps,
   ResultsDeps,
   SearchConditions,
+  SearchState,
   SessionChain,
   StoredResultSet,
 } from './types.ts';

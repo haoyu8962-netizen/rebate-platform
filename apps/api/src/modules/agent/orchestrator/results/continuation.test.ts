@@ -241,12 +241,19 @@ function emptySearch(spec: string | null): ToolOutcome {
 }
 
 it.each([
-  { conditions: { platform: 'taobao' }, changes: { platforms: ['taobao'] } },
+  // BR-AI-05: changing platform or price restores conditions dropped for this batch only.
+  // Keep the platform page (AC-B3-05g#8) and restart on a new valid price (AC-B3-05k#9).
+  {
+    conditions: { platform: 'taobao' },
+    changes: { platforms: ['taobao'], spec: '24盒', price_max_fen: 5000 },
+  },
   { conditions: { next_batch: true }, changes: { page: 3 } },
-  // AC-B3-05k#9: a valid new price condition restarts at page 1.
-  { conditions: { price_min_fen: 200 }, changes: { price_min_fen: 200, page: 1 } },
+  {
+    conditions: { price_min_fen: 200 },
+    changes: { price_min_fen: 200, page: 1, spec: '24盒', price_max_fen: 5000 },
+  },
 ])(
-  '[AC-B3-05g#8][AC-B3-05g#11] 放宽出卡后跨轮续搜 %j 以实际生效条件为基准',
+  '[AC-B3-05g#8][AC-B3-05g#11] 放宽出卡后续搜 %j 改条件恢复原要求，换一批延续当前条件',
   async ({ conditions, changes }) => {
     const h = harness();
     const save = vi.spyOn(h.store, 'save');
@@ -289,7 +296,7 @@ it.each([
   },
 );
 
-it('[AC-B3-05g#8] 仅放宽规格后换平台不恢复规格，保留价格上限', async () => {
+it('[AC-B3-05g#8] 仅放宽规格后换平台恢复规格，保留价格上限', async () => {
   const h = harness();
   h.execute.mockResolvedValueOnce(emptySearch('24盒'));
   await h.modelSearch({ q: Q, spec: '24盒', price_max_fen: 5000 }, 'relax-run');
@@ -300,7 +307,7 @@ it('[AC-B3-05g#8] 仅放宽规格后换平台不恢复规格，保留价格上�
   expect(h.execute.mock.calls.map(([call]) => call.args)).toEqual([
     { q: Q, spec: '24盒', price_max_fen: 5000 },
     { q: Q, price_max_fen: 5000 },
-    { q: Q, price_max_fen: 5000, platforms: ['taobao'] },
+    { q: Q, spec: '24盒', price_max_fen: 5000, platforms: ['taobao'] },
   ]);
   expect(out.cards.map((card) => card.type)).toEqual(['product_list']);
 });

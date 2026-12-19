@@ -13,6 +13,18 @@ export function defaultPageSize(): number {
   return 8;
 }
 
+/** B3-05za: a `limit` the tool accepts, an integer 1..defaultPageSize(). */
+export function validPageSize(value: unknown): value is number {
+  return (
+    Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= defaultPageSize()
+  );
+}
+
+/** The search term q: 1..100 characters (code points, as JSON Schema maxLength counts). */
+export function maxQueryLength(): number {
+  return 100;
+}
+
 /** B3-04e · BR-AI-05 "换一批" → page+1; 08 sets no cap, 5 only guards abuse. */
 export function maxSearchPage(): number {
   return 5;
@@ -65,7 +77,7 @@ export function searchProductsDefinition(platforms: readonly string[]): ToolDefi
       additionalProperties: false,
       required: ['q'],
       properties: {
-        q: { type: 'string', minLength: 1, maxLength: 100 },
+        q: { type: 'string', minLength: 1, maxLength: maxQueryLength() },
         platforms: {
           type: 'array',
           minItems: 1,

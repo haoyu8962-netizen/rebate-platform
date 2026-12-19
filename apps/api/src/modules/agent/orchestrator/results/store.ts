@@ -2,13 +2,17 @@
 // agent_result_sets / agent_result_chains belongs to B3-09c; it must keep the same semantics:
 // conditions and delivered cards are kept apart, every lookup is scoped by app and session,
 // takeOnce is atomic, chains are append-only and the last append is the current chain.
+// B3-05za: what was relaxed behind a chain's or a result set's conditions is kept with them (only a
+// valid spec and ceiling, relaxed.ts) and read back with them; currentChain never returns it.
 import type { ClarificationScope, ClarifySlot } from '../intents/types.ts';
+import { relaxedOf } from './relaxed.ts';
 import type {
   DeliveredProduct,
   QuotedReceiptStore,
   RecentQuoteReader,
   ResultSetInput,
   ResultSetStore,
+  SearchState,
   SessionChain,
   StoredResultSet,
 } from './types.ts';
@@ -52,6 +56,14 @@ export function readsRecentQuotes<T extends object>(store: T): store is T & Rece
   return typeof (store as Partial<RecentQuoteReader>).quotedRecently === 'function';
 }
 
+/** B3-05za: `value` keeping only a valid spec and ceiling as relaxed (as the PG store stores it). */
+function kept(value: ResultSetInput): ResultSetInput {
+  if (value.relaxed === undefined) return value;
+  const { relaxed, ...rest } = value;
+  const behind = relaxedOf(relaxed);
+  return behind === undefined ? rest : { ...rest, relaxed: behind };
+}
+
 export function createMemoryResultSetStore(): Required<ResultSetStore> &
   QuotedReceiptStore &
   RecentQuoteReader {
@@ -60,7 +72,7 @@ export function createMemoryResultSetStore(): Required<ResultSetStore> &
   const byId = new Map<string, Row>();
   const asked = new Set<string>();
   // Appends per app/session: only the last one is ever read back, so only it is kept here.
-  const chains = new Map<string, SessionChain>();
+  const chains = new Map<string, SearchState>();
   // B3-03p: quoted products (rebate_quote cards) by app/session; outside every result set.
   const quoted = new Map<string, DeliveredProduct[]>();
   // B3-05p: the runs of each app/session in the order this store first saw them (a result set
@@ -79,12 +91,13 @@ export function createMemoryResultSetStore(): Required<ResultSetStore> &
   return {
     async save(value) {
       seen(value.appId, value.sessionId, value.runId);
+      const input = kept(value);
       const existing = byId.get(value.id);
       if (existing !== undefined) {
-        existing.input = value;
+        existing.input = input;
         return;
       }
-      const row: Row = { input: value, delivered: [] };
+      const row: Row = { input, delivered: [] };
       rows.push(row);
       byId.set(value.id, row);
     },
@@ -156,16 +169,30 @@ export function createMemoryResultSetStore(): Required<ResultSetStore> &
 
     async currentChain(appId, sessionId) {
       const last = chains.get(chainKey(appId, sessionId));
+      if (last === undefined) return null;
+      const chain: SessionChain = {
+        chainId: last.chainId,
+        status: last.status,
+        conditions: last.conditions,
+      };
+      return chain;
+    },
+
+    async currentSearch(appId, sessionId) {
+      const last = chains.get(chainKey(appId, sessionId));
       return last === undefined ? null : { ...last };
     },
 
     async appendChain(appId, sessionId, chain) {
       const problem = chainProblem(chain);
       if (problem !== null) throw new Error(`appendChain: ${problem}`);
+      // B3-05za: kept only with conditions, as the PG store keeps it inside them.
+      const behind = chain.conditions === null ? undefined : relaxedOf(chain.relaxed);
       chains.set(chainKey(appId, sessionId), {
         chainId: chain.chainId,
         status: chain.status,
         conditions: chain.conditions,
+        ...(behind === undefined ? {} : { relaxed: behind }),
       });
     },
   };

@@ -12,5 +12,6 @@ export type {
   IntentRequest,
   IntentTrace,
   ParsedIntent,
+  RefineChanges,
   TemplateCall,
 } from './types.ts';

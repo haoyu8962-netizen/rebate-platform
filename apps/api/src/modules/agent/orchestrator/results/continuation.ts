@@ -2,18 +2,30 @@
 // 换平台 / 价格) and reference resolution. Refined searches go through the decorated tools port
 // (deps.tools.execute, looked up on every call) so price checks, relaxation, tagging and result-set
 // saving stay in one place; the chain and the 再便宜点 mode travel as a server-only call marker.
+// B3-05za · BR-AI-05 细则「追问改条件」: any other search parameter may change too, item by item over
+// the conditions in use, with the spec and ceiling relaxed behind them restored (relaxed.ts); the
+// continuations that keep the effective conditions carry what was relaxed on to what they record.
 import type { RebateQuoteDeps } from '../../tools/quote/index.ts';
 import { maxSearchPage } from '../../tools/search/schema.ts';
 import type { RunBodyResult, RunContext } from '../../stream/run/index.ts';
 import type { PathInput, ToolContext, ToolOutcome } from '../core/ports.ts';
-import type { ClarifySlot, IntentDeps, IntentOutput, IntentRequest } from '../intents/types.ts';
+import type {
+  ClarifySlot,
+  IntentDeps,
+  IntentOutput,
+  IntentRequest,
+  RefineChanges,
+} from '../intents/types.ts';
 import { isFallbackIntent, serveIntentFallback, serverCallsOf } from '../core/intent-fallback.ts';
+import { REFINE_KEYS } from '../intents/parse.ts';
 import { openServerCall } from './references.ts';
 import {
   argsOf,
   asksTaolijin,
+  chainPort,
   clarifyOptions,
   currentChain,
+  isModelChain,
   isRecord,
   newChainId,
   noticeCard,
@@ -26,10 +38,53 @@ import {
   type InternalToolCall,
   type ServerCall,
 } from './shared.ts';
-import type { ResultsContinuationDeps, ResultsDeps, SearchConditions } from './types.ts';
+import { restored, withoutCeiling } from './relaxed.ts';
+import type {
+  RelaxedConditions,
+  ResultSetStore,
+  ResultsContinuationDeps,
+  ResultsDeps,
+  SearchConditions,
+} from './types.ts';
 
 type Done = Extract<RunBodyResult, { kind: 'done' }>;
 type Refine = Extract<IntentOutput, { agent_intent: 'refine' }>;
+
+/** The search conditions a continuation starts from, with what was relaxed behind them. */
+interface Search {
+  readonly conditions: SearchConditions;
+  readonly relaxed?: RelaxedConditions;
+}
+
+/**
+ * The latest search conditions of the session: the current chain's last attempt (recorded by the
+ * decorator even when it only asked a clarify question and nothing was shown, BR-AI-08), else the
+ * latest result set that delivered products — each with what was relaxed behind it (B3-05za), read
+ * with it.
+ */
+async function latestSearch(
+  store: ResultSetStore,
+  appId: string,
+  sessionId: string,
+): Promise<Search | null> {
+  const chain = await chainPort(store).currentSearch(appId, sessionId);
+  if (chain !== null && chain.conditions !== null) return searchOf(chain.conditions, chain.relaxed);
+  const latest = await store.latestWithProducts(appId, sessionId);
+  return latest === null ? null : searchOf(latest.conditions, latest.relaxed);
+}
+
+function searchOf(conditions: SearchConditions, relaxed: RelaxedConditions | undefined): Search {
+  return relaxed === undefined ? { conditions } : { conditions, relaxed };
+}
+
+/** A continuation's server marker, with what was relaxed behind its conditions (B3-05za). */
+function marker(
+  kind: 'refine' | 'cheaper',
+  chainId: string,
+  relaxed?: RelaxedConditions,
+): ServerCall {
+  return relaxed === undefined ? { kind, chainId } : { kind, chainId, relaxed };
+}
 
 function done(): Done {
   return { kind: 'done', finishReason: 'stop' };
@@ -182,16 +237,15 @@ export function createClarification(deps: ResultsContinuationDeps): IntentDeps['
     async withoutCondition(slot, request, ctx) {
       const appId = request.input.caller.appId;
       const sessionId = request.input.sessionId;
-      const chain = await currentChain(store, appId, sessionId);
-      const latest = await store.latestWithProducts(appId, sessionId);
-      const base = chain?.conditions ?? latest?.conditions ?? null;
+      const search = await latestSearch(store, appId, sessionId);
       // Nothing was searched in this session: the port already delivered the notice.
-      if (base === null) return done();
+      if (search === null) return done();
+      const base = search.conditions;
       const drop = slot === 'price' ? ['price_min_fen', 'price_max_fen'] : ['platforms'];
-      return runSearch(deps, request, ctx, without(argsOf(base), ...drop), {
-        kind: 'refine',
-        chainId: base.chain_id,
-      });
+      // B3-05za: a dropped price takes the ceiling relaxed behind it along.
+      const behind = slot === 'price' ? withoutCeiling(search.relaxed) : search.relaxed;
+      const next = without(argsOf(base), ...drop);
+      return runSearch(deps, request, ctx, next, marker('refine', base.chain_id, behind));
     },
   };
 }
@@ -220,6 +274,51 @@ function cheaperCeiling(conditions: SearchConditions, prices: readonly number[])
   return ceiling;
 }
 
+/**
+ * B3-05za: tool arguments with one refine's changes over them. The single platform becomes
+ * platforms; empty benefits / exclude_keywords cancel that filter (the key goes, as in a search
+ * that never had it). Keys other than the refine conditions are never taken.
+ */
+function applyChanges(
+  args: Readonly<Record<string, unknown>>,
+  changes: RefineChanges,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...args };
+  for (const key of REFINE_KEYS) {
+    const value = changes[key];
+    if (value === undefined) continue;
+    if (key === 'platform') {
+      next['platforms'] = [value];
+    } else if (!Array.isArray(value)) {
+      next[key] = value;
+    } else if (value.length > 0) {
+      next[key] = [...(value as readonly unknown[])];
+    } else if (key === 'benefits' || key === 'exclude_keywords') {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
+/** Only page selection has special cases for platform-only and price-only refinements. */
+function continuationKind(changes: RefineChanges): 'platform' | 'price' | null {
+  const keys = REFINE_KEYS.filter((key) => changes[key] !== undefined);
+  if (keys.every((key) => key === 'platform' || key === 'platforms')) return 'platform';
+  if (keys.every((key) => key === 'price_min_fen' || key === 'price_max_fen')) return 'price';
+  return null;
+}
+
+/**
+ * B3-05za: the search conditions apart from the page and the chain id, keys sorted — two condition
+ * sets with the same key ask the same search. Values are JSON (strings, numbers, string arrays).
+ */
+function conditionsKey(conditions: Readonly<Record<string, unknown>>): string {
+  const entries = Object.entries(conditions)
+    .filter(([key, value]) => key !== 'page' && key !== 'chain_id' && value !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return JSON.stringify(entries);
+}
+
 export function createRefinement(
   deps: ResultsContinuationDeps,
 ): Pick<IntentDeps['continuation'], 'run'> {
@@ -234,19 +333,10 @@ export function createRefinement(
     return done();
   }
 
-  /**
-   * The latest search conditions of the session for 换一批 / 换平台 / a price answer: the current
-   * chain's last attempt (recorded by the decorator even when it only asked a clarify question and
-   * nothing was shown, BR-AI-08), else the latest result set that delivered products. Delivered
-   * products are not required: a clarify answer continues the chain it answers.
-   */
-  async function latestSearch(request: IntentRequest): Promise<SearchConditions | null> {
-    const appId = request.input.caller.appId;
-    const sessionId = request.input.sessionId;
-    const chain = await currentChain(store, appId, sessionId);
-    if (chain !== null && chain.conditions !== null) return chain.conditions;
-    const latest = await store.latestWithProducts(appId, sessionId);
-    return latest?.conditions ?? null;
+  /** The latest search for 换一批 / 换平台 / a price answer / a condition change. Delivered products
+   * are not required: a clarify answer continues the chain it answers. */
+  function sessionSearch(request: IntentRequest): Promise<Search | null> {
+    return latestSearch(store, request.input.caller.appId, request.input.sessionId);
   }
 
   async function refine(intent: Refine, request: IntentRequest, ctx: RunContext): Promise<Done> {
@@ -255,7 +345,7 @@ export function createRefinement(
     if ('cheaper' in conditions) {
       // B3-04k · BR-AI-17: on a taolijin chain 再便宜点 stays on the taolijin branch (the closed
       // notice), never the products of an earlier chain.
-      const current = await latestSearch(request);
+      const current = (await sessionSearch(request))?.conditions ?? null;
       if (current !== null && asksTaolijin(current)) {
         return runSearch(deps, request, ctx, argsOf(current), {
           kind: 'cheaper',
@@ -277,34 +367,47 @@ export function createRefinement(
       if (ceiling === null) return notice(request, ctx, resultKeys.noCheaper, false);
       // A new price condition and ordering restart at page 1 (编排裁定).
       const next = { ...argsOf(base), price_max_fen: ceiling, sort: 'final_price_asc', page: 1 };
-      return runSearch(deps, request, ctx, next, { kind: 'cheaper', chainId: base.chain_id });
+      // B3-05za: what was relaxed behind the cards shown goes on (a ceiling only while it stays the
+      // lower one: BR-PRICE-15 tightens, never loosens).
+      return runSearch(deps, request, ctx, next, marker('cheaper', base.chain_id, latest.relaxed));
     }
 
-    const base = await latestSearch(request);
+    const search = await sessionSearch(request);
     // Nothing searched in this session (no chain attempt, no result set): nothing to refine.
-    if (base === null) return notice(request, ctx, resultKeys.noResult, true);
-    const chain = { kind: 'refine' as const, chainId: base.chain_id };
+    if (search === null) return notice(request, ctx, resultKeys.noResult, true);
+    const base = search.conditions;
     const args = argsOf(base);
 
     if ('next_batch' in conditions) {
       const page = (base.page ?? 1) + 1;
       if (page > maxSearchPage()) return notice(request, ctx, resultKeys.noResult, false);
-      return runSearch(deps, request, ctx, { ...args, page }, chain);
+      // 换一批 changes no condition: the next page of the conditions in effect (含放宽 and the page
+      // length); what was relaxed behind them goes on to the next condition change.
+      const next = { ...args, page };
+      return runSearch(deps, request, ctx, next, marker('refine', base.chain_id, search.relaxed));
     }
-    const next: Record<string, unknown> = { ...args };
-    if (conditions.platform !== undefined) next['platforms'] = [conditions.platform];
-    let priceChanged = false;
-    for (const key of ['price_min_fen', 'price_max_fen'] as const) {
-      const value = conditions[key];
-      if (value === undefined) continue;
-      next[key] = value;
-      if (value !== base[key]) priceChanged = true;
+
+    // BR-AI-05: restore relaxed conditions on every change, including price or platform alone.
+    // Apply changes first so an explicit new maximum wins and a new floor cannot bring back a
+    // contradictory ceiling. restored() will not loosen a tighter ceiling already in effect.
+    const behind =
+      conditions.price_max_fen === undefined ? search.relaxed : withoutCeiling(search.relaxed);
+    const next = restored(applyChanges(args, conditions), behind);
+    // AC-B3-05g#8 / B3-05k#8,#9 keep the page for a platform-only switch or a price answer
+    // that is still invalid. Otherwise a changed search restarts at page 1.
+    const kind = continuationKind(conditions);
+    if (
+      kind !== 'platform' &&
+      !(kind === 'price' && priceInvalid(next)) &&
+      conditionsKey(next) !== conditionsKey(args)
+    ) {
+      next['page'] = 1;
     }
-    // A valid new price condition restarts at page 1 (编排裁定 AC-B3-05k#9); an answer that is
-    // still invalid keeps the page, and the decorator drops the price after the one ask
-    // (BR-AI-08). 换平台 alone keeps the page.
-    if (priceChanged && !priceInvalid(next)) next['page'] = 1;
-    return runSearch(deps, request, ctx, next, chain);
+    // B3-05s: continuations know whose search term they inherit by the chain id alone, so a term
+    // the model gives on a chain the server started moves to a model chain (its q_short checked).
+    const term = next['q'] !== base.q && !isModelChain(base.chain_id);
+    const chainId = term ? newChainId('model') : base.chain_id;
+    return runSearch(deps, request, ctx, next, marker('refine', chainId));
   }
 
   /** 第 N 个: a fresh quote through get_rebate_quote (the resolver maps the ordinal). An ordinal

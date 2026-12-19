@@ -1,0 +1,31 @@
+id: B3-05za
+repo: rebate-platform
+title: '追问改条件的参数缺失（#1183 子项）支持搜索现有筛选字段并保留未修改的用户条件'
+type: impl
+# 2026-12-13 负责人指定复核修复。台账随本单，按 SPEC_REF 绑定业务规则。冻结期望不改。
+# 仅补齐 refine 普通改条件的白名单、逐项覆盖和合法性检查。平台单值的旧写法兼容，平台数组按工具约束。页码由服务端控制，换一批和再便宜点仍各自单独出现。
+# 改了新增条件时回第 1 页，保留未改的排序、用户原条件、服务端收紧过的有效上限。放宽只对当次有效，换一批按实际条件延续。只改平台时的页码与冻结 B3-05g#8、B3-05k#8/#9 冲突，单列交负责人决定。
+# 不碰送礼改判、空结果翻页、上下文、工具数量、金额口径和冻结断言。原价格错误仍由 BR-AI-08 处理。
+# 隔离库复现后补 production PG 读写范围。恢复依据随链与结果集原有条件同写同读，仅限被放宽的规格和价格上限。
+# 不新增表或额外读写，不向模型或联盟发送恢复元数据。兼容旧记录、脱离会话和原投递确认时机。原先行规则与验收条件不变。
+refs: [BR-AI-02, BR-AI-05, BR-AI-08, BR-AI-09, BR-AI-17, BR-AI-24]
+refs_hash:
+  BR-AI-02: 40bc4f6f4109
+  BR-AI-05: 2ac35e2cd8ef
+  BR-AI-08: e932a052720f
+  BR-AI-09: b0aaba683658
+  BR-AI-17: 7ef46d5cc3c8
+  BR-AI-24: e6144dd5290b
+deps: [B3-04k, B3-05f, B3-05g, B3-05k, B3-09c, B3-08zh]
+paths:
+  - 'apps/api/src/modules/agent/orchestrator/intents/**'
+  - 'apps/api/src/modules/agent/orchestrator/results/**'
+  - 'apps/api/src/modules/agent/tools/search/schema.ts'
+  - 'apps/api/src/modules/agent/store/results/index.ts'
+  - 'apps/api/src/modules/agent/store/results/refine-conditions.int.test.ts'
+test_paths:
+  - 'test/spec/agent/refine-parameters/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/agent/refine-parameters/**']
+status: todo
