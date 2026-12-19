@@ -42,11 +42,13 @@ import {
   type InitialEntry,
 } from 'react-router';
 import { PlannedOperationsContext } from './components/planned/index.ts';
+import { SessionExpiry } from './components/session-expiry/index.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
 import { TopBar } from './layout/TopBar.tsx';
 import { AdjustmentsPage } from './pages/adjustments/index.ts';
+import { canReadAdjustments, canReadWriteoffs } from './pages/adjustments/model.ts';
 import { AdminsPage } from './pages/admins/index.ts';
 import { AgentTracesPage, overdueOf } from './pages/agent-traces/index.ts';
 import { APP_VERSIONS_MENU_ID, AppVersionsPage, editTargetOf } from './pages/app-versions/index.ts';
@@ -56,17 +58,20 @@ import { ConfigCenterPage } from './pages/config-center/index.ts';
 import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
 import { ExportsPage } from './pages/exports/index.ts';
 import { FundLedgerPage } from './pages/fund-ledger/index.ts';
-import { LedgerPage } from './pages/ledger/index.ts';
+import { canReadFundLedger } from './pages/fund-ledger/FundLedgerPage.tsx';
+import { LedgerPage, canReadLedger } from './pages/ledger/index.ts';
 import { InviteRewardsPage } from './pages/invite-rewards/index.ts';
 import { HomeConfigPage } from './pages/home-config/index.ts';
 import { KillSwitchesPage } from './pages/kill-switches/index.ts';
 import { MessagesPage } from './pages/messages/index.ts';
 import { OrderDetailPage, OrdersPage } from './pages/orders/index.ts';
 import { PayOrderDetailPage, PayOrdersPage } from './pages/pay-orders/index.ts';
+import { canReadPayOrders } from './pages/pay-orders/PayOrdersPage.tsx';
 import { PlatformIconsPage } from './pages/platform-icons/index.ts';
 import { ReconPage } from './pages/recon/index.ts';
 import { RiskPage } from './pages/risk/index.ts';
 import { SettleBillDetailPage, SettleBillsPage } from './pages/settle-bills/index.ts';
+import { canReadSettleBills } from './pages/settle-bills/SettleBillsPage.tsx';
 import {
   UnionOAuthCallbackPage,
   UnionOAuthCallbackSignedOut,
@@ -79,6 +84,7 @@ import {
   WithdrawalsPage,
   withdrawalIdOf,
 } from './pages/withdrawals/index.ts';
+import { canRead as canReadWithdrawals, canSeePayouts } from './pages/withdrawals/model.ts';
 import { UserDetailView } from './pages/users/UserDetailView.tsx';
 import { LoginPage } from './pages/login/index.ts';
 import {
@@ -210,6 +216,77 @@ function auditLogIdOf(path: string): string | undefined {
   }
 }
 
+/**
+ * The menu a path (without its leading slash) belongs to: its own, or the one a detail page or
+ * subpage sits under. An unknown path comes back as it is and matches no menu.
+ */
+function menuIdOfPath(path: string): string {
+  if (auditLogIdOf(path) !== undefined || path === EXPORTS_ROUTE) return AUDIT_LOGS_MENU_ID;
+  if (path === UNION_CALLBACK_ROUTE) return UNIONS_MENU_ID;
+  if (path === INVITE_REWARDS_ROUTE) return CONFIG_MENU_ID;
+  if (path === AGENT_REPORTS_ROUTE) return AGENT_TRACES_MENU_ID;
+  if (claimIdOf(path) !== undefined) return CLAIMS_MENU_ID;
+  if (orderIdOf(path) !== undefined) return ORDERS_MENU_ID;
+  if (withdrawalIdOf(path) !== undefined) return WITHDRAWALS_MENU_ID;
+  if (editTargetOf(path) !== undefined) return APP_VERSIONS_MENU_ID;
+  if (settleBillIdOf(path) !== undefined) return SETTLE_BILLS_MENU_ID;
+  if (payOrderIdOf(path) !== undefined) return PAY_ORDERS_MENU_ID;
+  return path;
+}
+
+const LOGIN_ROUTE = 'login';
+
+/**
+ * The pages that export their own read check, by menu (list and details alike). Only checks the
+ * pages export stand here: a page without one is judged by its menu (returnTargetOf).
+ */
+const OWN_READ = new Map<string, (access: AccessControl) => boolean>([
+  [WITHDRAWALS_MENU_ID, canReadWithdrawals],
+  [SETTLE_BILLS_MENU_ID, canReadSettleBills],
+  [LEDGER_MENU_ID, canReadLedger],
+  [FUND_LEDGER_MENU_ID, canReadFundLedger],
+  // Either tab: one that reads neither 调账单 nor 坏账核销 only sees 「没有权限」.
+  [ADJUSTMENTS_MENU_ID, (access) => canReadAdjustments(access) || canReadWriteoffs(access)],
+  [PAY_ORDERS_MENU_ID, canReadPayOrders],
+]);
+
+/** The address the login page took the place of (F1-08cs); kept in memory only. */
+export interface ReturnAddress {
+  readonly pathname: string;
+  readonly search: string;
+  /** The LIST_MARK_KEY value of that history entry, if it had one: passed on, never looked into. */
+  readonly listMark?: unknown;
+}
+
+/**
+ * Where a finished login goes back to: `address` itself when it is, as written, a page this account
+ * can read, else undefined (the usual landing page). Nothing is repaired on the way: doubled or
+ * encoded slashes, backslashes and colons are never a page here. Who reads a page:
+ * 1. one in OWN_READ: whoever its own check lets read, whether or not the menu shows;
+ * 2. the list address /withdrawals also for who sees its payout tabs (payout.execute alone gets
+ *    打款队列 and 结果待确认 there, without the list); never a withdrawal's detail;
+ * 3. any other: whoever sees its menu in `groups`.
+ */
+export function returnTargetOf(
+  address: ReturnAddress | undefined,
+  groups: readonly AdminMenuGroup[],
+  access: AccessControl,
+): string | undefined {
+  if (address === undefined) return undefined;
+  const { pathname, search } = address;
+  if (!pathname.startsWith('/') || /[\\:]|\/\/|%2f|%5c|%3a/i.test(pathname)) return undefined;
+  const path = pathname.slice(1);
+  if (path === '' || path === LOGIN_ROUTE || path === UNION_CALLBACK_ROUTE) return undefined;
+  const menuId = menuIdOfPath(path);
+  const ownRead = OWN_READ.get(menuId);
+  let reads = ownRead === undefined ? findMenuItem(groups, menuId) !== undefined : ownRead(access);
+  if (path === WITHDRAWALS_MENU_ID && canSeePayouts(access)) reads = true;
+  if (!reads) return undefined;
+  const target = `${pathname}${search}`;
+  // Whatever the rules above let through, the router only ever gets a path of this site.
+  return /^\/[^/\\]/.test(target) ? target : undefined;
+}
+
 // Refine resources: one per menu, nested under its group (for later Refine menus and hooks).
 const RESOURCES: ResourceProps[] = getAdminMenuGroups().flatMap((group) => [
   { name: group.key, meta: { label: group.label } },
@@ -272,6 +349,34 @@ function defaultDataProvider(auth: AdminAuthProvider | undefined): DataProvider 
   });
 }
 
+/**
+ * The history.state field in which the list pages mark an entry whose conditions they wrote
+ * (layout/list-memory.tsx, markOf): with it a list takes all its conditions and the page back from
+ * the address, without it only the entry parameters.
+ */
+const LIST_MARK_KEY = 'adminList';
+
+function listMarkOf(state: unknown): unknown {
+  if (typeof state !== 'object' || state === null) return undefined;
+  return (state as Readonly<Record<string, unknown>>)[LIST_MARK_KEY];
+}
+
+/**
+ * Puts the mark `address` had back on the browser's current history entry, when that entry is the
+ * address. Only addresses taken under the browser router carry a mark.
+ */
+function putListMarkBack({ pathname, search, listMark }: ReturnAddress): void {
+  if (listMark === undefined) return;
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+  if (window.location.pathname !== `${base}${pathname}` || window.location.search !== search)
+    return;
+  const state: unknown = window.history.state;
+  window.history.replaceState(
+    { ...(typeof state === 'object' ? state : {}), [LIST_MARK_KEY]: listMark },
+    '',
+  );
+}
+
 const subscribeNothing = (): (() => void) => () => undefined;
 
 /** Memory router without a guard (tests, embedding): the host owns the account. */
@@ -282,24 +387,58 @@ const HOST_AUTH: AuthProvider = {
   onError: () => Promise.resolve({}),
 };
 
-/** Login route: any other address while signed out shows the login page at /login. */
+/**
+ * The address shown when the login page takes over; undefined for those never gone back to (the
+ * home page, the login page, the union's OAuth redirect). The list pages write their conditions
+ * into the browser's address without telling the router (layout/list-memory), so under the browser
+ * router the query is the window's, and the mark they left on the entry is taken along.
+ */
+function addressReplaced(
+  { pathname, search }: ReturnAddress,
+  router: NonNullable<AdminShellOptions['router']>,
+): ReturnAddress | undefined {
+  if (['/', `/${LOGIN_ROUTE}`, `/${UNION_CALLBACK_ROUTE}`].includes(pathname)) return undefined;
+  const inWindow = router === 'browser' && window.location.pathname.endsWith(pathname);
+  if (!inWindow) return { pathname, search };
+  const listMark = listMarkOf(window.history.state);
+  return {
+    pathname,
+    search: window.location.search,
+    ...(listMark === undefined ? {} : { listMark }),
+  };
+}
+
+/**
+ * Login route: any other address while signed out shows the login page at /login. The address it
+ * replaces is taken on the first render, before <Navigate> runs, and handed over with the finished
+ * login; returnTargetOf judges it then. None after 【退出】: the operator left on purpose.
+ */
 function LoginRoute({
   auth,
   environment,
+  router,
   onComplete,
 }: {
   readonly auth: AdminAuthProvider;
   readonly environment: AdminShellOptions['environment'];
-  readonly onComplete: () => void;
+  readonly router: NonNullable<AdminShellOptions['router']>;
+  readonly onComplete: (replaced: ReturnAddress | undefined) => void;
 }) {
   const location = useLocation();
+  const [replaced] = useState<ReturnAddress | undefined>(() =>
+    auth.signedOutByUser?.() === true ? undefined : addressReplaced(location, router),
+  );
   // The union's OAuth redirect in a window without the console session: say so instead of
   // silently dropping state and code on the way to /login (F1-10ga r1 S1).
   if (location.pathname === `/${UNION_CALLBACK_ROUTE}`) return <UnionOAuthCallbackSignedOut />;
   return (
     <>
       {location.pathname === '/login' ? null : <Navigate to="/login" replace />}
-      <LoginPage authProvider={auth} environment={environment} onComplete={onComplete} />
+      <LoginPage
+        authProvider={auth}
+        environment={environment}
+        onComplete={() => onComplete(replaced)}
+      />
     </>
   );
 }
@@ -390,6 +529,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   );
   const [entered, setEntered] = useState(authenticated);
   const [landing, setLanding] = useState(false);
+  // Where the last login came from; judged once by the landing below and dropped with it.
+  const [returnAddress, setReturnAddress] = useState<ReturnAddress | undefined>(undefined);
   if (!authenticated && entered) setEntered(false);
   const signedIn = auth === undefined || (authenticated && entered);
 
@@ -431,6 +572,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     if (!signedIn) {
       setState({ status: 'loading' });
       setSignedInName(undefined);
+      // 【退出】 before the landing was done: nothing to go back to any more.
+      if (auth?.signedOutByUser?.() === true) setReturnAddress(undefined);
     }
   }
   useEffect(() => {
@@ -478,16 +621,25 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                 access={access}
                 groups={groups}
                 landing={landing}
-                onLanded={() => setLanding(false)}
+                returnAddress={returnAddress}
+                onLanded={() => {
+                  setLanding(false);
+                  setReturnAddress(undefined);
+                }}
                 onRefresh={loadPermissions}
                 onLogout={onLogout}
               />
+              {auth === undefined ? null : <SessionExpiry auth={auth} />}
             </PlannedOperationsContext>
           ) : (
             <LoginRoute
               auth={auth}
               environment={options.environment}
-              onComplete={() => {
+              router={options.router ?? 'memory'}
+              onComplete={(replaced) => {
+                // Opened at /login: an address still waiting for its landing (the session ended
+                // before the permissions were read) is kept.
+                if (replaced !== undefined) setReturnAddress(replaced);
                 setLanding(true);
                 setEntered(true);
               }}
@@ -505,8 +657,12 @@ interface ShellFrameProps {
   readonly access: AccessControl | undefined;
   readonly groups: readonly AdminMenuGroup[];
   readonly account: AdminShellOptions['account'];
-  /** Just signed in: open the first permitted menu, or the home page without permission keys. */
+  /**
+   * Just signed in: open the address the login page replaced when this account reads it, else the
+   * first permitted menu, or the home page without permission keys.
+   */
   readonly landing: boolean;
+  readonly returnAddress: ReturnAddress | undefined;
   readonly onLanded: () => void;
   readonly onRefresh: () => void;
   readonly onLogout: () => void | Promise<unknown>;
@@ -519,6 +675,7 @@ function ShellFrame({
   groups,
   account,
   landing,
+  returnAddress,
   onLanded,
   onRefresh,
   onLogout,
@@ -535,18 +692,37 @@ function ShellFrame({
   useEffect(() => {
     if (!landing || state.status === 'loading') return;
     let target = '/';
+    let back: string | undefined;
     if (state.status === 'ready') {
       const { snapshot } = state;
       const first = groups[0]?.items[0];
       const empty = !snapshot.isSuper && snapshot.permissions.length === 0;
       if (!empty && first !== undefined) target = `/${first.id}`;
+      if (access !== undefined) back = returnTargetOf(returnAddress, groups, access);
     }
-    if (location.pathname !== target) {
-      void navigate(target, { replace: true });
+    const arrived =
+      back === undefined
+        ? location.pathname === target
+        : `${location.pathname}${location.search}` === back;
+    if (!arrived) {
+      void navigate(back ?? target, { replace: true });
+      // The router has already replaced the browser's entry (only its own state follows later), and
+      // no page renders before the landing is done: the list finds its mark on its first render.
+      if (back !== undefined && returnAddress !== undefined) putListMarkBack(returnAddress);
       return;
     }
     if (state.status === 'ready') onLanded();
-  }, [landing, state, groups, navigate, onLanded, location.pathname]);
+  }, [
+    landing,
+    returnAddress,
+    state,
+    access,
+    groups,
+    navigate,
+    onLanded,
+    location.pathname,
+    location.search,
+  ]);
 
   // A user hit of the top-bar search: each opening is a new history entry (its own detail view).
   const openUser = useCallback(
@@ -596,22 +772,7 @@ function ShellFrame({
   const settleBillId = settleBillIdOf(menuId);
   // A pay order's detail page (/pay-orders/<pay_order_id>) belongs to 支付单 (sidebar, crumbs).
   const payOrderId = payOrderIdOf(menuId);
-  const match = findMenuItem(
-    groups,
-    claimId !== undefined
-      ? CLAIMS_MENU_ID
-      : orderId !== undefined
-        ? ORDERS_MENU_ID
-        : withdrawalId !== undefined
-          ? WITHDRAWALS_MENU_ID
-          : appVersionEdit
-            ? APP_VERSIONS_MENU_ID
-            : settleBillId !== undefined
-              ? SETTLE_BILLS_MENU_ID
-              : payOrderId !== undefined
-                ? PAY_ORDERS_MENU_ID
-                : menuId,
-  );
+  const match = findMenuItem(groups, menuIdOfPath(path));
   let subpage = match === undefined ? undefined : (auditSubpage ?? subpageOf(location.state));
   if (match !== undefined && claimId !== undefined) subpage = claimsTexts.review.crumb;
   if (match !== undefined && orderId !== undefined) subpage = ordersTexts.detail.crumb;
