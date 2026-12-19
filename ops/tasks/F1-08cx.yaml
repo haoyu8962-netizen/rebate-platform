@@ -1,0 +1,40 @@
+id: F1-08cx
+repo: rebate-platform
+title: '后台两处英文代码补中文名：推广位场景（自购 / AI 助手 / 兜底 / 查价）与导出记录的来源页面（涉税季度导出 / 订单列表）（体检 A2-11、A2-12）'
+type: impl
+# 2026-12-20 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4235 排的最后两条、D10-4276 准接、D10-4277 核过冻结用例改法）。只补显示用的中文名，**不动**请求、筛选参数、接口、权限与写操作。负责人 12-16 定过「页面主文字只显示中文」。
+# ① A2-11 现状：联盟账号页「推广位」页签的场景列、场景筛选、登记推广位的场景下拉，六种场景里只有 share、taolijin 在后台字典里有中文名，另外四种（self_buy、agent、fallback、query）直接显示英文代码。做：后台字典 contracts/texts.admin.default.json 补 admin_dict.pid_scene 四条——自购 / AI 助手 / 兜底 / 查价（「AI 助手」照认领审核页同名来源的现有叫法），按字典规则在 specs/fund-term-keys.yaml 登为普通键并重新生成 gen 文件；场景列改成「中文名 + 下一行小号灰字编码」（后台配置中心、紧急开关、认领审核已有的写法），筛选用中文名，登记下拉沿用现有「中文（编码）」写法。**不改冻结用例**：admin-union-pids 的 LIST#1、BROWSER#1 断言的是行 / 面板文字「包含」self_buy，编码作次要文字保留即原样通过（该目录按门禁算归属类，改它要负责人本人确认，D10-4277 (2)）。 ② A2-12 现状：导出记录页「来源页面」筛选下拉与「资源」列，契约五种导出资源里 tax_withdrawals、orders 没有中文名，显示英文代码。做：texts/exports.ts 的 resource 表补「涉税季度导出」「订单列表」。发给服务端的筛选值仍是编码。
+# 改已有规则测试一条（D10-4277 (1)，编排核 diff 后按 approvals 第 24 条加标签）：admin-exports-filters/source.test.ts 的 SOURCE#1 与它的夹具 exports-fixtures.ts。只换期望的显示文字——夹具 SOURCE_OPTIONS 里 'tax_withdrawals' → '涉税季度导出'；测试体末尾追加项 'orders' → '订单列表'、选中 'tax_withdrawals' → '涉税季度导出'、资源列期望 'tax_withdrawals' → '涉税季度导出'。标题、请求参数断言（resource=tax_withdrawals）、其余断言一字不动。
+# **不做（收尾单 (k)）**：风控规则页的场景列、订单详情「转链记录」的场景列也直接显示编码，是另两组枚举。规划 08 BR-TEXT-25 取值表没有 pid_scene 一行，由规划仓库另补（00 §8 第 ① 类）。 与在途任务重叠：B2-08g（todo）也改 texts/exports.ts 与同一夹具（末尾加「提现单」），位置不同，谁后做谁变基；它登记的「其余五项不变」按本单改后的五项理解。
+# 规则测试（Codex 写）：新目录 test/spec/frontend/admin-code-labels——① 契约里推广位场景的**每一个**取值，在推广位列表的场景列、场景筛选、登记下拉里都有中文名，列表里编码仍作为次要文字在；② 契约里导出资源的**每一个**取值，在来源下拉与资源列里都有中文名、没有英文编码，选中后请求带的仍是编码；契约以后加值忘了补名会红。另按上面改 SOURCE#1。每条在主干上须因断言而红。
+# 冻结用例除 SOURCE#1 外一律不改、须全绿，多红一条就停下报编排：admin-union-pids、admin-union-pids-options、admin-unions、admin-exports-filters、admin-ledger-export、admin-users-export、admin-audit-logs、admin-antd、admin-dashboard，以及读后台字典的 content/admin-dict、content/dict-admin。全局约束照旧：中文只在 texts/** 与契约字典，不许字面色值与颜色名字符串。 评审：体检定普通档（RV1 / L2）；以可信工具按路径算出的档为准。有界面改动：送审前真实启动后台（假服务），1440 与 1280 宽看推广位列表、登记下拉、导出记录来源下拉，截真图送 Gemini（最多 2 轮）。证据边界：规则测试加假服务走查，没有连真实后端。
+refs: [BR-TEXT-25]
+refs_hash:
+  BR-TEXT-25: 07cbf98d4744
+deps: [F1-08cw]
+paths:
+  - 'contracts/texts.admin.default.json'
+  - 'specs/fund-term-keys.yaml'
+  - 'apps/api/src/modules/content/specs/fund-term-keys.gen.ts' # 生成物
+  - 'apps/admin/src/pages/unions/**'
+  - 'apps/admin/src/texts/{exports,unions}.ts'
+test_paths:
+  - 'test/spec/frontend/admin-code-labels/**' # 新目录
+  - 'test/spec/frontend/admin-exports-filters/source.test.ts' # 只改期望的显示文字（见 modify_existing）
+  - 'test/spec/frontend/admin-exports-filters/exports-fixtures.ts' # 只改 SOURCE_OPTIONS 里一项
+modify_existing:
+  - file: 'test/spec/frontend/admin-exports-filters/source.test.ts'
+    test: '[AC-F1-08fd-SOURCE#1] 来源页面列全部 export_resource（中文名取 resource 表、无名显示编码）外加全部，选定后按【查询】才带 resource，选全部不带；任何状态的行都没有【重新导出】'
+    reason: rule_change
+    br: [BR-TEXT-25]
+    ruling: D10-4277
+    note: '导出资源补齐中文名（负责人 12-16 定「页面主文字只显示中文」）：只换期望的显示文字 tax_withdrawals → 涉税季度导出（夹具 SOURCE_OPTIONS 一处、选中一处、资源列一处）、orders → 订单列表（一处）；请求参数断言与其余断言不动'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-code-labels/**'
+  - 'test/spec/frontend/{admin-union-pids,admin-union-pids-options,admin-unions,admin-exports-filters,admin-ledger-export,admin-users-export,admin-audit-logs,admin-antd,admin-dashboard}/**'
+  - 'test/spec/content/{admin-dict,dict-admin}/**'
+status: todo
+pr: null

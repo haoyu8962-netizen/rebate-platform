@@ -11,6 +11,8 @@ type: impl
 # 冻结用例一律不改、须全绿，多红一条就停下报编排：admin-shell、admin-antd、admin-antd-stepup、admin-search、admin-dashboard、admin-list-components、admin-session-continuity、admin-unsaved-guard、admin-honest-notes、admin-auth、admin-planned、admin-withdrawals、admin-route-status-param、admin-user-tabs、admin-responsive、admin-dark。全局约束照旧：中文只在 texts/**，不许字面色值与颜色名字符串。注意 F1-08ct 的教训：新加的这一层不得让外壳多渲染、不得触发页面重读（admin-session-continuity 盯着）。
 # 评审：体检定普通档（RV1 / L2）；以可信工具按路径算出的档为准（动到 App.tsx，预计算成 RV2 → Codex 按 money 口径评）。有界面改动：送审前真实启动后台，实际造一次页面出错（1440 与 1280 宽、深色），把重试、换菜单、退出逐个操作一遍，截真图送 Gemini 把关（最多 2 轮）。证据边界：验收以规则测试加假服务走查为限，没有连真实后端，PR 里照实写。
 # 路径与在途任务重叠：App.tsx 与 F1-08cj / ck / cl、B2-08g、F1-08ao 重叠，照 D10-4271 (1) 不挡（都没人在做或是冻结项）。
+# 2026-12-20 落地（#1250，主干 252b5e2bf）。照上面做了：页面级边界在 ListInstance 里紧包内容，外壳级兜底在 ConfigProvider 之内、路由之外；复位键用历史条目（location.key），**只在已经出错时**才看它变没变，正常页面不因它重挂。规则测试 5 条只新增，**上面列的 ①–⑥ 里 ⑥（没出错时结构与主干相同）没有单独成条**：它在主干上本来就成立、单写不会先红，只在 BOUNDARY#2 里断言了一行（正常页面的父元素就是内容区），另有实现方 UNIT#1 与走查整段结构比对；单独成条归收尾单 (l) FU-ERROR-BOUNDARY-TEST-GAPS（D10-4278；证据文件只写「5 条」没说明，PR 说明已补）（Codex 写 1 次；评审 1 轮 pass，2 条范围外提醒——按地址而不是按菜单复位、正常页面在自己地址上跳转不重挂——由实现方 UNIT#6、#7 钉住）。**第 5 条按「不白屏」理解（D10-4275）**：内容区要么是出错说明、要么正常显示了列表，且侧栏能点到别的菜单；不要求金额为 null 必然出错，以后有人把那一页改成能容错，这条不该红。实现 2 轮（第 2 轮照 Gemini 意见把说明分成三行，「先核对结果、不要直接重复提交」单独加粗）；评审档按 money：Codex 2 轮都 pass 无发现；Gemini 2 轮，第 2 轮无 P0 / P1。
+# 证据边界：真浏览器走查两轮（1440 / 1280 / 深色，真的造出页面出错、详情出错与外壳出错；控制台除人为造的错误外 0），没出错时工作台与提现审核整段页面结构与主干相同；用的是假服务与开发模式起的前端——没有连真实后端、没有真实环境闭环，不算验收完成。已知、未改，归收尾单 (m)：AdminApp 自身函数体（会话、权限、主题）抛错仍没有兜底，要动 main.tsx；出错说明出现时键盘焦点留在侧栏、【重试】仍失败后焦点掉到页面开头。
 refs: []
 refs_hash: {}
 deps: [F1-08cv]
@@ -27,4 +29,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-error-boundary/**'
   - 'test/spec/frontend/{admin-shell,admin-antd,admin-antd-stepup,admin-search,admin-dashboard,admin-list-components,admin-session-continuity,admin-unsaved-guard,admin-honest-notes,admin-auth,admin-planned,admin-withdrawals,admin-route-status-param,admin-user-tabs,admin-responsive,admin-dark}/**'
-status: todo
+status: done
+pr: 1250
