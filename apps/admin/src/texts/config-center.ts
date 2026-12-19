@@ -2,6 +2,10 @@
 // §10). Names, descriptions, scopes and units are display only: which items exist, their type,
 // options, permission point, admin_editable and version always come from the server rows
 // (GET /admin/v1/config-items), never from this file. A key without an entry shows the key alone.
+
+/** F1-08ct: no time is given (D10-4262); why it may take a while is said in drawer.effectText. */
+const EFFECT_NOTE = '除另有说明外，保存后不一定立刻生效';
+
 export const configCenterTexts = {
   title: '配置中心',
   history: '变更记录',
@@ -20,9 +24,9 @@ export const configCenterTexts = {
   groupsFootnote: '返利比例与平台预留在「分佣规则」按版本发布；紧急开关在「紧急开关」页',
   groupDescription: {
     single: (permission: string, stepUp: boolean): string =>
-      `修改立即生效，按版本记录，可回滚；修改需权限点 ${permission}${stepUp ? ' 并二次验证' : '（不需二次验证）'}`,
+      `${EFFECT_NOTE}，按版本记录，可回滚；修改需权限点 ${permission}${stepUp ? ' 并二次验证' : '（不需二次验证）'}`,
     mixed: (permissions: string): string =>
-      `修改立即生效，按版本记录，可回滚；修改需该项的权限点（${permissions}），config.risk 与 config.business 需二次验证`,
+      `${EFFECT_NOTE}，按版本记录，可回滚；修改需该项的权限点（${permissions}），config.risk 与 config.business 需二次验证`,
     empty: '本组暂无配置项',
   },
   placeholderTitle: '经营数值为开发期占位值',
@@ -84,7 +88,8 @@ export const configCenterTexts = {
     current: '当前值',
     scope: '适用范围',
     effect: '生效信息',
-    effectText: '保存后立即生效；已提交的业务单不受影响',
+    effectText:
+      '保存后不一定立刻生效：服务端有缓存，App 与 H5 要等重新取到配置才更新；已提交的业务单不受影响',
     version: '版本',
     updated: '最近修改',
     updatedLine: (by: string, at: string | null): string => (at === null ? by : `${by} · ${at}`),

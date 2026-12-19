@@ -50,9 +50,11 @@ import {
   groupOf,
   impactOf,
   isStopping,
+  isUnconnected,
   nameOf,
   permitted,
   stateLabel,
+  successText,
   targetLabel,
   unsetNote,
   unsetWithoutDefault,
@@ -248,10 +250,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       const updated = response.data;
       setRows((previous) => previous.map((item) => (item.key === updated.key ? updated : item)));
       setPending(undefined);
-      setNotice({
-        type: 'success',
-        text: t.success(name, currentLabel(updated)),
-      });
+      setNotice({ type: 'success', text: successText(updated) });
     } catch (cause) {
       if (request !== writeSequence.current) return;
       if (cause instanceof AdminApiError && cause.code === 10003) {
@@ -483,7 +482,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       title: t.columns.impact,
       width: 220,
       render: (_, row) => (
-        <Typography.Text type="secondary" style={small}>
+        <Typography.Text type={isUnconnected(row.key) ? 'warning' : 'secondary'} style={small}>
           {impactOf(row.key) ?? t.dash}
         </Typography.Text>
       ),

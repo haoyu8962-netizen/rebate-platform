@@ -643,7 +643,8 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
         <Flex vertical gap={16} style={{ flex: 1, minWidth: 0 }}>
           <Card style={{ boxShadow: token.boxShadowTertiary }}>
             <Flex justify="space-between" align="center" gap={16} wrap>
-              <Flex vertical gap={4}>
+              {/* The description wraps in its own column; the search stays beside it while it fits. */}
+              <Flex vertical gap={4} style={{ flex: '1 1 280px', minWidth: 0 }}>
                 <Typography.Title level={5} style={{ margin: 0 }}>
                   {groupLabel(group)}
                 </Typography.Title>
@@ -651,7 +652,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
                   {groupDescription}
                 </Typography.Text>
               </Flex>
-              <Flex gap={8} align="center">
+              <Flex gap={8} align="center" style={{ flex: 'none' }}>
                 <Input
                   allowClear
                   prefix={<SearchOutlined aria-hidden />}

@@ -100,6 +100,11 @@ export function impactOf(key: string): string | null {
   return null;
 }
 
+/** F1-08ct: registered, but no server code reads it yet; changing it only records the value. */
+export function isUnconnected(key: string): boolean {
+  return t.unconnectedKeys.includes(key);
+}
+
 /** The value in force: the written value, or the registered default when never written. */
 export function currentOf(row: SwitchRow): SwitchValue {
   return row.value ?? row.default;
@@ -146,6 +151,7 @@ export function isStopping(row: SwitchRow, next: SwitchValue): boolean {
 
 /** Business label of a boolean value of this row. */
 export function booleanLabel(row: SwitchRow, value: boolean): string {
+  if (isUnconnected(row.key)) return value ? t.unconnected.on : t.unconnected.off;
   if (isPausedKind(row.key)) return value ? t.state.paused : t.state.normal;
   if (row.key === 'agent.whitelist_only') return value ? t.state.whitelist : t.state.everyone;
   if (value) return t.state.open;
@@ -156,11 +162,22 @@ export function booleanLabel(row: SwitchRow, value: boolean): string {
 /** Label of the target state in the confirmation: turning an enabled switch off is a pause. */
 export function targetLabel(row: SwitchRow, value: SwitchValue): string {
   if (typeof value === 'boolean') {
-    if (!value && !isPausedKind(row.key) && row.key !== 'agent.whitelist_only')
+    if (
+      !value &&
+      !isPausedKind(row.key) &&
+      row.key !== 'agent.whitelist_only' &&
+      !isUnconnected(row.key)
+    )
       return t.state.paused;
     return booleanLabel(row, value);
   }
   return valueLabel(value);
+}
+
+/** What the page says once the change was saved; `updated` is the server's answer. */
+export function successText(updated: SwitchRow): string {
+  const success = isUnconnected(updated.key) ? t.unconnected.success : t.success;
+  return success(displayName(updated.key), currentLabel(updated));
 }
 
 /** Readable form of a non-boolean value (enum option, route object). */

@@ -283,6 +283,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
             )}
           </Flex>
           <Alert type="info" showIcon message={t.history.bucketNote(current)} />
+          <Alert type="warning" showIcon message={t.history.healthNote} />
         </Flex>
       </Card>
       {detail}

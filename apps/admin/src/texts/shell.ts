@@ -45,7 +45,7 @@ export const sessionExpiryTexts = {
     '本次登录已接近最长时限，不能再延长，到点后需要重新登录。请先保存正在编辑的内容，没保存的会丢失。',
   stay: '继续使用',
   acknowledge: '知道了',
-  failed: '没有续上，请检查网络后重试；到点仍会自动退出。',
+  failed: '没有续上，请稍后再试；到点仍会自动退出。',
 } as const;
 
 export const noPermissionTexts = {

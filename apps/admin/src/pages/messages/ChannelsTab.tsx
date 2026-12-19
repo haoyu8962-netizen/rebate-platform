@@ -289,6 +289,7 @@ export function ChannelsTab({
 
   return (
     <Flex vertical gap={12}>
+      <Alert type="warning" showIcon message={t.pushNotConnected} />
       <Alert type="info" showIcon message={t.channelsIntro} />
       <Table<ChannelItem>
         rowKey="code"

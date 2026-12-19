@@ -1,0 +1,85 @@
+{
+  "risk_note": "F1-08ct (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit A1-01, A1-02, A1-03, A2-02, A2-03; orchestrator D10-4235, D10-4257 item 1, D10-4259 item 5, D10-4261, D10-4262, D10-4263, D10-4264; BR-ID-34, BR-PRICE-08, BR-TEXT-09). Admin console only - explanatory texts and one piece of login-page wiring; no backend, contract, request, save / toggle / step-up flow change. NOT changed: the session lifetime and idle period, valid(), the moment the session ends, 'only a successful authenticated request extends the idle period', providers/**. Nothing that is not wired is described as working. Seven places. (1)(2) Emergency switches pdd.direct_convert.enabled and jev.enabled: no server code reads either key, so the row notes say 'not connected, switching has no effect'; for these two keys only (texts/kill-switches.ts unconnectedKeys) the state reads 'on / off (not connected)' instead of the business states, the confirmation's first sentence, first-setting line, step-up hint, alert-group addendum, main button ('verify and save') and the success message say that only the value is recorded; the page banner's '10 seconds' sentence excludes switches marked not connected. Every other switch keeps its texts, states and flow word for word; the save request, step-up and error handling of the two keys are the same as before. (3) Message templates, channel tab: a warning above the intro - the push channel is not connected, nothing is delivered; in-app messages are still written. (4) Home config version history: a warning - the render / error / error-rate columns are not reported yet and automatic rollback is not connected. (5) Config center: 'takes effect immediately' replaced by 'unless stated otherwise, not necessarily at once' in the group description, with the reason (server cache; App and H5 update when they fetch the config again) in the edit drawer. NO time is given: D10-4262 allowed 'about a minute' only if every read path was established; a read-only check (couli-runs/F1-08ct/config-effect-check.md) found reader caches of 60 s / 5 s and no invalidation on save, but did not follow every consumer, and the clients' refetch could not be established in this repository. The withdraw group's placeholder note ('business values ... take effect at once') is unchanged; it now reads as the stated exception, while the drawer of those items still carries the general sentence (Gemini r2 P1, left for the follow-up). The description wraps in its own column so the search box stays beside the title. (6) Login page: after the session ended by itself a note above the account form says why - idle end / absolute end / otherwise 'the sign-in is no longer valid'; nothing after the operator's own log out or on a first visit. Inferred in the shell from the guard's last expiry notice and clock at the moment the guard's token goes away (also on the binding-done step, before the shell shows); dropped with the next session and on 'switch account'. Shown as a warning with role=note, never role=alert. (7) Expiry dialog: the failed-extension message no longer points at the network. Not done by decision D10-4261 (2): a note on the config key agent.result_check.provider (follow-up FU-CONFIG-KEY-NOTE-RESULT-CHECK). Regression found and fixed in round 2 (D10-4263). Round 1 subscribed AdminApp to the expiry notice; the notice then rendered the shell, the page shown read again, the successful read extended the idle period and the session no longer ended - frozen [AC-F1-08cs-POLL#1] / [AC-F1-08cs-POLL#2] went red and a real-browser walk reproduced it on six pages. Root cause, read in @refinedev/core 5.0.12: Refine's DataContextProvider wraps a bare data provider in a new { default } object on every render, useDataProvider() memoises on that context value, and about 80 read effects depend on the function - so ANY render of AdminApp (permission reload, colour scheme, account name) made the page shown read once; main has always done this. Fixed at both levels: App.tsx builds the { default } object once (the context value is stable; getProvider() still returns the same provider object), and the notice is kept in a ref - state changes only when a session starts or ends. No frozen test changed. Tests: rule tests only added - new directory test/spec/frontend/admin-honest-notes (8 tests: SWITCH#1, PUSH#1, HOME#1, CONFIG#1, LOGIN#1-#3, EXTEND#1); no existing rule test changed; frozen directories untouched and green. Implementer unit tests [AC-F1-08ct-UNIT#1-#13]: components/session-expiry/sign-out-reason.test.ts and shell-rerender.test.tsx (new), pages/login/signed-out-note.test.tsx (new), pages/kill-switches/KillSwitchesPage.test.tsx (one existing test refactored into helpers with the same assertions, one added), pages/kill-switches/model.test.ts (one added). Test machine at the final implementation head before landing (a54b8a2d7a9c, tree 3ed42ab868b0): --tests 89 files 559 tests green, sharded fast (base, spec-1..3) green, --browser exit 0; the whole integration suite is left to the required CI checks. Round 1 (95c8d3ae3ec2): 87 files 551 tests, the 8 rule tests green, 2 frozen tests red as described. Real-browser walks (real login page and shell, 1440x900 and 1280x800, console 0 errors 0 warnings; Playwright fake clock; every API answered by a fake server - NO real backend): r1 found the regression, the leftover '10 seconds' sentences and the pushed-down search box; r2 at a54b8a2d7a9c: six pages idle 27:00-30:05 send 0 requests, the notice stays, 30:05 back at the login page with the idle note; the exports page keeps only its marked silent rereads and ends on time; a colour-scheme change renders the shell and adds no request; the three reasons, no note after log out / first visit, note gone after 'switch account' and kept after 'back', idle end on the binding-done step; the two unconnected switches switched on and off (no sentence says 'takes effect', 'open' or 'paused'), a normal switch unchanged; config center headers. Gemini 4 Neon UI review, 2 rounds: r1 3 P0 (the regression; the two switches' states and banner; the confirmation's remaining wording) and 3 P1, r2 pass - all P0 resolved, no new P0. Left as known, not fixed here (P1 / S2, reported to the orchestrator for the follow-up task): the confirmation title of the two unconnected switches still uses the verbs 'turn on / pause', and its alert addendum reads oddly when switching off; the withdraw group's placeholder note against the drawer's general sentence; after an idle end on the binding-done step the login page shows the pre-existing red 'please sign in first' together with the new note; Codex r2 S2 - a page reload within the last milliseconds before the end can miss the reason (the session still ends); the dull background of every default warning banner (global theme, D10-4264 (a)); hiding the 'differs from default' badge on unconnected switches (D10-4264 (b)). Evidence boundary: rule tests plus fake-server walks only; no staging or production run, no real 30-minute wait. Texts describe the code as read on main 21368f439c8d; whether a switch or channel is connected was established by reading apps/api, not by running it.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money; D10-4261 (1)). Round 1 at 95c8d3ae3ec2: fail - S1: the expiry notice renders AdminApp, the page reads again and the idle period is extended (same root as the red frozen tests; named the withdrawals list); S1: no reason after an idle end on the binding-done step (the reason followed 'shell shown', not the guard's session); S1: the two unconnected switches still read as live through the banner, the state labels and the first-setting line; S2: the previous account's reason shows again after 'switch account'. Round 2 at the final head a54b8a2d7a9c: pass, no S0 / S1; one S2 - a reload within the last milliseconds before the end can miss the reason (the hook subscribes after the session already ended); display only, the session still ends; left for the follow-up. Checklist: concurrency and clock ok; rounding / sign / idempotency / partial_refund / app_id n/a (couli-runs/F1-08ct/review-money-r1.json, -r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice. First: 8 tests red on main but one typecheck error (a role query option that does not exist), and CONFIG#1 expected a concrete time that D10-4262 then ruled out. Second (9b1311283634): 8 tests in the new directory test/spec/frontend/admin-honest-notes, all red by assertion on main, typecheck clean, no existing file changed. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass; one out-of-scope S2 - expectReason checks each reason's own keyword but not the absence of the other two (couli-runs/F1-08ct/review-spec-r1.json)."
+  },
+  "task": "F1-08ct",
+  "spec_commit": "9b1311283634676548e1e6fea2dd927a0dff11f1",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-honest-notes/config.test.ts > [AC-F1-08ct-CONFIG#1] 分组和抽屉照实说明生效时间，保留已提交业务单与经营数值的说明",
+    "test/spec/frontend/admin-honest-notes/home.test.ts > [AC-F1-08ct-HOME#1] 版本历史说明暂无上报及自动回滚未接入，保留原计数",
+    "test/spec/frontend/admin-honest-notes/push.test.ts > [AC-F1-08ct-PUSH#1] 页头说明推送不会送达，推送与短信列仍按原样显示",
+    "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-LOGIN#1] 服务端判登录失效后的说明使用 note，重新登录后消失",
+    "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-LOGIN#2] 空闲到期与最长时限退出后显示各自的说明",
+    "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-LOGIN#3] 会话失效有说明，主动退出和首次打开登录页没有原因说明",
+    "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-EXTEND#1] 服务端续期失败的提示不指向网络，提醒保留并照常到期退出",
+    "test/spec/frontend/admin-honest-notes/switches.test.ts > [AC-F1-08ct-SWITCH#1] 未接入的两项开关照实说明，仍可操作且进入页面只读原列表"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "9b1311283634676548e1e6fea2dd927a0dff11f1",
+      "tree": "0fee17b398e4f8fced68cf9389bb5e8f3dbf0dbd",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-19T06:01:02Z",
+      "finished_at": "2026-12-19T06:02:42Z",
+      "red_tests": [
+        "test/spec/frontend/admin-honest-notes/config.test.ts > [AC-F1-08ct-CONFIG#1] 分组和抽屉照实说明生效时间，保留已提交业务单与经营数值的说明",
+        "test/spec/frontend/admin-honest-notes/home.test.ts > [AC-F1-08ct-HOME#1] 版本历史说明暂无上报及自动回滚未接入，保留原计数",
+        "test/spec/frontend/admin-honest-notes/push.test.ts > [AC-F1-08ct-PUSH#1] 页头说明推送不会送达，推送与短信列仍按原样显示",
+        "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-LOGIN#1] 服务端判登录失效后的说明使用 note，重新登录后消失",
+        "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-LOGIN#2] 空闲到期与最长时限退出后显示各自的说明",
+        "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-LOGIN#3] 会话失效有说明，主动退出和首次打开登录页没有原因说明",
+        "test/spec/frontend/admin-honest-notes/session.test.ts > [AC-F1-08ct-EXTEND#1] 服务端续期失败的提示不指向网络，提醒保留并照常到期退出",
+        "test/spec/frontend/admin-honest-notes/switches.test.ts > [AC-F1-08ct-SWITCH#1] 未接入的两项开关照实说明，仍可操作且进入页面只读原列表"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-honest-notes/config.test.ts",
+        "test/spec/frontend/admin-honest-notes/home.test.ts",
+        "test/spec/frontend/admin-honest-notes/push.test.ts",
+        "test/spec/frontend/admin-honest-notes/session.test.ts",
+        "test/spec/frontend/admin-honest-notes/switches.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "4407710574cd36e06aa49db78f4c0bbc3c91e7a5224357a93d729e81c8d3033f"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "94bd7bfdc30cfb9d806e2f240200d83c632f772a",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
