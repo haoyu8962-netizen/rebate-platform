@@ -1,0 +1,83 @@
+{
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": false,
+    "note": "Opus 5.5 独立核对红因、默认排序、官方优先、续页和重走以及冻结用例。四例先行用例均在实际出站参数缺少商品销量排序处失败，类型和证据形状通过。"
+  },
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "gpt-6-astra 独立核对请求构造、生产贯通及资金清单。rounding 未改金额换算。sign 新参数进入同一签名与表单。idempotency 无新增写入与重试。concurrency 无新共享状态。partial_refund 未涉及。clock 仍用注入时钟。app_id 保持上下文、推广位、游标与缓存隔离。无 S0、S1。"
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "Opus 5.5 xhigh 验收通过。显式销量降序才加入排序字段，默认与其他渠道维持原行为。核对分页、游标重走、候选顺序、推广位、签名和生产装配。测试树 635950ef，18 文件 300 条通过。"
+    }
+  ],
+  "risk_note": "仅淘宝官方物料搜索按商品销量降序获取候选。找货页保留上游名次还需 B3-04l，平台间销量不能直接比较。未核定的大淘客、京东、拼多多仍按原顺序。部署后存量缓存到期前会有旧顺序。测试使用合成传输，未调用真实供应商。若实际网关拒绝，官方优先模式按既有逻辑回退并冷却。基础 10 步通过。",
+  "spec_ref": "e4f4e4daf0b7e65ed3162ed2b9abda25bd626bed",
+  "spec_commit": "7e27ef87959d6742f3d768af7e43677b79540fe0",
+  "task": "B3-04m",
+  "red_tests": [
+    "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#1][BR-AI-09][BR-PRICE-01][BR-PRICE-11] official 销量降序发商品销量排序，翻页续传，相关性不带排序",
+    "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#1][BR-AI-09][BR-PRICE-01][BR-PRICE-11] official_first 销量降序发商品销量排序，翻页续传，相关性不带排序",
+    "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#2][BR-AI-09] 只有相关性游标或没有游标时，重走前页也必须按销量降序，游标账本 true",
+    "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#2][BR-AI-09] 只有相关性游标或没有游标时，重走前页也必须按销量降序，游标账本 false"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "7e27ef87959d6742f3d768af7e43677b79540fe0",
+      "tree": "5baaa0c0a37f27669ec187f0f776d6275f885b5d",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-12T22:06:58Z",
+      "finished_at": "2026-12-12T22:08:34Z",
+      "red_tests": [
+        "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#1][BR-AI-09][BR-PRICE-01][BR-PRICE-11] official 销量降序发商品销量排序，翻页续传，相关性不带排序",
+        "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#1][BR-AI-09][BR-PRICE-01][BR-PRICE-11] official_first 销量降序发商品销量排序，翻页续传，相关性不带排序",
+        "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#2][BR-AI-09] 只有相关性游标或没有游标时，重走前页也必须按销量降序，游标账本 true",
+        "test/spec/agent/official-sales-sort/catalog.test.ts > [AC-B3-04m#2][BR-AI-09] 只有相关性游标或没有游标时，重走前页也必须按销量降序，游标账本 false"
+      ],
+      "expected": ["test/spec/agent/official-sales-sort/catalog.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "197926822ad995459d8580e40d258df152340f1026689410dfd252c5dc1bf55f"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "c8ec3fcc1ca6b3684aea8f5792ba3d5c3cc7a7ad",
+    "specs": "e4c9fc21961f571c43977c578cf35de38c1c4492"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

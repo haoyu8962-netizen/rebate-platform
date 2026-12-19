@@ -6,7 +6,9 @@
 // 保持 adapter_unimplemented，不取凭据、不发请求。不依赖 orderSource：只有官方凭据、没有大淘客也能走。
 // dataoke 行为不变，不读 searchSlot。
 //
-// ① 请求：业务参数只有 q（SearchQuery.keyword 原样）、page_no、page_size 20、adzone_id；不传 sort。
+// ① 请求：业务参数 q（SearchQuery.keyword 原样）、page_no、page_size 20、adzone_id；SearchQuery.sort 缺省
+//   不传 sort，只有 sales_desc 传 sort=total_sales_des（文档 64759 商品销量降序，B3-04m；tk_total_sales 是
+//   累计推广量，不是商品销量，不用），首页与续页同一映射；其他取值 invalid_dto，不发请求。
 //   adzone_id 取 searchSlot 给出的 query 场景 PID 第 3 段（mm_<member>_<site>_<adzone> 的 adzone，只作
 //   请求参数，返回的链接不用；BR-PROD-07）；searchSlot 给 null 或 PID 取不出 adzone →
 //   adapter_unimplemented，不发请求。空白关键词 invalid_dto，不发请求。归档 kind = query；ctx.signal
@@ -78,6 +80,8 @@ const TAOBAO_OFFICIAL_SEARCH_PAGE_SIZE: TaobaoOfficialSearchPageSize = 20;
 const MAX_SEARCH_PAGE = 9_999;
 const CURSOR_PREFIX = 'taobao-search:';
 const CURSOR_PATTERN = /^taobao-search:([1-9][0-9]{0,3})$/;
+/** 文档 64759 sort：商品销量降序（不是 tk_total_sales 累计推广量）。 */
+const OFFICIAL_SALES_DESC = 'total_sales_des';
 /** 只作匹配键：前缀不进结果，最后一段的切分交给 deriveProductKey（BR-PROD-03）。 */
 const MATCH_PLATFORM = { platform: 'taobao', keyPrefix: 'tb' } as const;
 
@@ -124,17 +128,29 @@ export function searchAdzone(pid: string): string | undefined {
   return adzone;
 }
 
-/** Business parameters q / page_no / page_size / adzone_id of one search request. */
+/**
+ * The official sort value of a SearchQuery.sort (see the header ①): undefined when absent,
+ * total_sales_des (item sales descending) for sales_desc; anything else → invalid_dto.
+ */
+export function officialSearchSort(sort: unknown): string | undefined {
+  if (sort === undefined) return undefined;
+  if (sort === 'sales_desc') return OFFICIAL_SALES_DESC;
+  throw invalid('sort is not supported');
+}
+
+/** Business parameters q / page_no / page_size / adzone_id (and sort when given) of one request. */
 export function officialSearchParameters(
   keyword: string,
   page: number,
   adzone: string,
+  sort?: string,
 ): Readonly<Record<string, string | number>> {
   return {
     q: keyword,
     page_no: page,
     page_size: TAOBAO_OFFICIAL_SEARCH_PAGE_SIZE,
     adzone_id: adzone,
+    ...(sort === undefined ? {} : { sort }),
   };
 }
 
