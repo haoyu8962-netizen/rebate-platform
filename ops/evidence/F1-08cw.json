@@ -1,0 +1,73 @@
+{
+  "risk_note": "F1-08cw (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit A4-01; orchestrator D10-4235, D10-4272, D10-4275, D10-4276). Admin console frontend shell only; no backend, contract, request or session change. Before: the console had no error boundary at all, so an error thrown while any page renders (for instance an amount that is null) unmounted the whole tree - blank page, no sidebar, no log out, and again after every reload while the data stayed so. Now two boundaries, one class component in the new apps/admin/src/components/error-boundary/ (App.tsx only wires it; most of its diff is indentation, see git diff -w). (1) Page level, inside ListInstance right around the content: only the content area is replaced by a notice (role=alert, 'this page failed to display', go on elsewhere or retry, and 'if you have just submitted something check the result first, do not submit it again') with one retry button; sidebar, top bar and log out stay. Retry mounts the page afresh. Leaving the failed state by address: the history entry (useLocation().key) is the reset key and is looked at only while failed, so another menu, the list of the same menu from a failed detail, back / forward and the current menu again all leave it, while a page that works is never mounted again because of it. (2) Shell level, inside ConfigProvider and outside the router: a full-page notice with 'reload the page' when the shell itself or the login page throws. Without an error the boundary renders its children as they are - no element, no key. Failing, retrying and leaving are state of the boundary alone and do not render the shell (the regression F1-08ct ran into; pinned by a unit test). The error text is neither kept nor shown; React's default console output is all there is. NOT done (ledger): error reporting to a server; validating answers against the contract; making the pages that throw tolerant (the withdrawal list still fails on a null amount, it just no longer takes the console down); boundaries of their own inside dialogs; errors thrown by AdminApp's own body (session, permissions, theme), which is outside both boundaries; errors of event handlers and async code. Rule test BOUNDARY#5 is read as 'no blank console' (D10-4275): the content area is either the notice or the list. Tests: rule tests only added - new directory test/spec/frontend/admin-error-boundary (5 tests BOUNDARY#1-#5); no existing rule test changed; the 16 frozen directories named in the ledger untouched and green. Implementer unit tests [AC-F1-08cw-UNIT#1-#8], all in the new components/error-boundary/ErrorBoundary.test.tsx: children as they are and no remount on a new reset key; a failed page leaves no unsaved report behind, so another menu opens without a question (D10-4275 (2)); failing and retrying do not render the shell; the error text is nowhere on the page or in an attribute; the shell-level notice and its reload button; from a failed detail the menu link and the back button both reach the list of the same menu; a page that works stays mounted when it changes its own address; 'check the result first' is an element of its own. Test machine at the final implementation head before landing (fe774ec3802e, tree e1417f92ce00): --tests 130 files 702 tests green, load_errors 0; sharded fast (base, spec-1..3) green; --browser: the first run exited 1 without a failed assertion (the browser connection of one unrelated file, admin-user-relations/pages.browser.test.ts, was closed, so its one test did not run; the same kind of break is in the logs of several earlier tasks), the whole browser suite run again on the same commit: exit 0, 67 files 222 tests and the 8 build-smoke tests green; the whole integration suite is left to the required CI checks. Round 1 (2532e646c735): --tests 130 files 701 tests green, load_errors 0, --browser exit 0; its sharded fast was stopped by us after the first part had started because round 2 was already decided. Round 2 only splits the page notice into three lines (the same words) with 'check the result first, do not submit it again' in bold, plus UNIT#8. Real-browser walks (real shell and pages, vite dev mode, 1440x900 and 1280x800 plus dark; every API answered by a fake server, the errors made on purpose by answers that break the contract - NO real backend): r1 at 2532e646c735, 10 items all passed - the notice on the withdrawal list with sidebar / top bar / log out in place and no error text in the DOM; other menus and back; retry while still broken (one more list read, still the notice) and after recovery; the current menu again; a failed detail left through the menu, back and forward; log out and in; keyboard; the shell-level notice with a real reload; without an error the whole content DOM of the dashboard and the withdrawal list is identical to main; the 'leave this page?' question of F1-08cv still works. Console: only the errors made on purpose (React's default output), nothing else. r2 at fe774ec3802e: three lines, none wraps, the second in weight 600 at 1440, 1280 and dark; the shell-level screenshot byte-identical to r1; regression samples pass. Gemini 4 Neon UI review, 2 rounds: r1 no P0, 1 P1 (the notice was one long grey paragraph with the 'do not submit again' part buried in it - fixed in round 2); r2 pass, no P0 / P1. Left as known: the keyboard focus stays in the sidebar when the notice appears and falls to the body when a retry fails again (24 Tab presses from the sidebar to the retry button); errors thrown by AdminApp's own body are still not caught. Evidence boundary: rule tests plus fake-server walks only; no staging or production run.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money: the tools compute RV2 from App.tsx). Round 1 at 2532e646c735: pass, no findings, nothing out of scope; it read the boundary, the shell, the adjustment write flow, the unknown-result marker, the step-up, the session expiry and the OAuth callback page. Round 2 at the final head fe774ec3802e: pass, no findings. Checklist: idempotency and concurrency ok in r1, the rest n/a (couli-runs/F1-08cw/review-money-r1.json, -r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written once (951583a44148): 5 tests in the new directory test/spec/frontend/admin-error-boundary, all red by assertion on main, typecheck clean, no existing file changed. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass; two out-of-scope S2 gaps - reset by address rather than by menu (a failed detail left for the list of its own menu), and a working page must not be mounted again by a navigation on its own address. Both are pinned by the implementer's UNIT#6 and UNIT#7 (couli-runs/F1-08cw/review-spec-r1.json)."
+  },
+  "task": "F1-08cw",
+  "spec_commit": "951583a44148f9aaaab40e54eb056885341f42c2",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#1] 页面抛错时外壳还在，内容区是出错说明",
+    "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#2] 从出错页点别的菜单能正常显示，回来仍是出错",
+    "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#3] 【重试】重新挂载本页",
+    "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#4] 再点当前菜单也能从出错里出来",
+    "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#5] 真实页面拿到不合契约的金额：不白屏"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "951583a44148f9aaaab40e54eb056885341f42c2",
+      "tree": "cd15b747c428bbbdd799e30c428d1a7a78e0338e",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-19T16:40:10Z",
+      "finished_at": "2026-12-19T16:41:46Z",
+      "red_tests": [
+        "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#1] 页面抛错时外壳还在，内容区是出错说明",
+        "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#2] 从出错页点别的菜单能正常显示，回来仍是出错",
+        "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#3] 【重试】重新挂载本页",
+        "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#4] 再点当前菜单也能从出错里出来",
+        "test/spec/frontend/admin-error-boundary/boundary.test.ts > [AC-F1-08cw-BOUNDARY#5] 真实页面拿到不合契约的金额：不白屏"
+      ],
+      "expected": ["test/spec/frontend/admin-error-boundary/boundary.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "e90fbc996c2ffb63281818afed677ba98782770cd611af00b9a9a462b226d207"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "5e113ae51159077432ba3ab5787b79071c1bcac8",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
