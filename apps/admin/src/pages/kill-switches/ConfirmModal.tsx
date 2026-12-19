@@ -49,6 +49,8 @@ export function ConfirmModal({
   // Uncontrolled: the note never round-trips through page state on every keystroke.
   const reason = useRef('');
   const [tooLong, setTooLong] = useState(false);
+  /** The note holds text now: Esc keeps the dialog (F1-08cv). */
+  const [filled, setFilled] = useState(false);
   const name = displayName(row.key);
   const verb = verbOf(row, next);
   const current = currentOf(row);
@@ -81,6 +83,7 @@ export function ConfirmModal({
       title={t.confirmTitle(verb, name)}
       destroyOnHidden
       maskClosable={false}
+      keyboard={!filled}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>
@@ -172,6 +175,7 @@ export function ConfirmModal({
             placeholder={t.reasonPlaceholder}
             onChange={(event) => {
               reason.current = event.target.value;
+              setFilled(event.target.value !== '');
               setTooLong(rawCodePointLength(event.target.value) > REASON_MAX);
             }}
           />

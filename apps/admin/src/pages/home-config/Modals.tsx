@@ -74,6 +74,8 @@ function PercentField({
 
 export interface PublishModalProps {
   readonly version: number;
+  /** The editor holds unsaved changes: say that `version` is published without them. */
+  readonly dirty: boolean;
   /** Whether the page has a fully released version (otherwise only 100 is accepted). */
   readonly hasCurrent: boolean;
   readonly writing: boolean;
@@ -83,6 +85,7 @@ export interface PublishModalProps {
 
 export function PublishModal({
   version,
+  dirty,
   hasCurrent,
   writing,
   onCancel,
@@ -122,6 +125,9 @@ export function PublishModal({
       }
     >
       <Flex vertical gap={16} style={{ paddingTop: 8 }}>
+        {dirty ? (
+          <Alert role="note" type="warning" showIcon message={t.publish.savedOnlyAlert(version)} />
+        ) : null}
         <Flex vertical gap={4}>
           <Typography.Text type="secondary" style={small}>
             {t.publish.mode}

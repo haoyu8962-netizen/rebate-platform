@@ -31,6 +31,14 @@ const timeToExit = (minutes: number, seconds: number): string =>
     ? `还有 ${minutes} 分 ${String(seconds).padStart(2, '0')} 秒自动退出`
     : `还有 ${seconds} 秒自动退出`;
 
+// 当前页有没保存的修改时，从侧栏菜单或顶栏搜索离开前先确认一次（F1-08cv，components/unsaved）。
+export const unsavedTexts = {
+  title: '离开此页？',
+  content: '当前页面有未保存的修改，离开后这些修改会丢失。',
+  leave: '放弃修改并离开',
+  stay: '继续编辑',
+} as const;
+
 // 会话到期前的提醒（F1-08cs，components/session-expiry）。
 export const sessionExpiryTexts = {
   title: '登录即将到期',

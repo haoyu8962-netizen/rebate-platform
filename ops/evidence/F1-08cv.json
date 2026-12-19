@@ -1,0 +1,97 @@
+{
+  "risk_note": "F1-08cv (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit A4-02, B4-04, B4-03; orchestrator D10-4235, D10-4270, D10-4271, D10-4272). Admin console frontend only - 'ask before leaving / closing' and one explanation; no backend, contract or request change, and no save / publish / step-up flow change. Three things. (1) A4-02: with unsaved input on a whole-page editor (home config editor, app version editor, the auto-payout settings on the withdrawals page) a sidebar menu click (the current menu included) or a top-bar search hit first asks in one dialog ('leave this page?' - keep editing / discard and leave; Esc keeps editing, the mask does not close it); without unsaved input everything works as before, and a modified or middle click is left to the browser. The register (context, hooks, dialog) lives in the new apps/admin/src/components/unsaved/; App.tsx and layout/Sidebar.tsx only wire it (D10-4271). The register is kept in a ref: reporting, withdrawing, asking and 'keep editing' do not render the shell and cause no read (the regression F1-08ct ran into; pinned by a unit test and the walks). The context has a default (nothing reported, proceed at once), so pages and shells mounted without the provider behave as before. The auto-payout settings had no notion of unsaved input: hasUnsavedInput (input that would be sent, or - when the checks refuse the draft - any field differing from what the server holds) plus a beforeunload prompt; its save request, step-up, body and number checks are unchanged. (2) B4-04: six fill-in dialogs / drawers (SMS template drawer, platform icon source and upload dialogs, kill-switch confirmation, export reason dialog, agent report handling dialog) no longer close on Esc or a mask click while they hold input; 'cancel' and the corner close are unchanged, an empty one closes as before, and 'busy' still blocks closing. 'Holds input' is computed from the current values (text put back or emptied again counts as none). The SMS drawer now compares with the registered configuration (row.pending ?? row.active) instead of the draft just submitted, so a refused save or a cancelled step-up no longer makes the text look unchanged. The kill-switch confirmation only gained keyboard={!filled}; its confirmation flow, mandatory reason, step-up and request are unchanged. (3) B4-03 (D10-4270): publishing with unsaved editor text sends the last saved version. Publish is NOT disabled, saving is not forced and no step is added (frozen [AC-F1-09l-ERRORS#2] / #6 require 'edit without saving -> publish -> exactly one request'); only an explanation is shown while there is unsaved text: on the page a small note bar right under the button row, right-aligned ('what is published is the saved vN; the unsaved changes are not part of it; save a draft first to publish them'), and one note bar in the publish dialog naming the version that dialog publishes (an older draft published from the history names that version). Both are role=note warnings, never role=alert, with no button; neither shows without unsaved text, and the page note does not show while publishing is blocked by a gray version or a non-draft latest version. The publish request (version, gray_percent, expected_revision) and their count are unchanged. NOT done (ledger; for the follow-up task): browser back / forward; top-bar log out, session expiry, tab switches inside the withdrawals page; any other page or dialog; a confirmation on 'cancel' / corner close; draft autosave. Stated plainly: the top-bar search is still shown as 'in development' and cannot be used at the real entry, so 'ask before leaving through the search' has no effect online yet (wired, covered by rule tests and walked with the search opened temporarily); the sidebar path is the live one. Tests: rule tests only added - new directory test/spec/frontend/admin-unsaved-guard (15 tests: LEAVE#1-#6, ESC#1-#7, PUBLISH#1-#2); no existing rule test changed; the 22 frozen directories named in the ledger untouched and green. Implementer unit tests [AC-F1-08cv-UNIT#1-#15], all added: components/unsaved/UnsavedProvider.test.tsx, pages/agent-traces/HandleModal.test.tsx, pages/exports/ReasonModal.test.tsx, pages/home-config/HomeConfigPage.test.tsx, pages/kill-switches/ConfirmModal.test.tsx, pages/messages/SmsDrawer.unsaved.test.tsx, pages/platform-icons/SourceFields.test.ts, and two appended to pages/withdrawals/AutoPayoutSettings.test.tsx. Test machine at the final implementation head before landing (6bb10669840b, tree 84f304cfa7cb): --tests 172 files 950 tests green, load_errors 0; sharded fast (base, spec-1..3) green; --browser exit 0; the whole integration suite is left to the required CI checks. Round 1 (e8902a8079c1): 172 files 948 tests, the 15 rule tests green, one implementer unit test red ([AC-F1-08cv-UNIT#3]: it waited on a document listener for a click whose propagation the menu group stops - a test fault, product code unchanged in round 2), --browser exit 1 without a failed assertion (one file lost its browser connection; did not recur in round 2). The report-only visual baseline of that run shows the dashboard and order pages 0.475 percent further from the baseline than in the two previous tasks: the difference is the hover background of one sidebar item (pointer left there by another test file); the same figures appear in three earlier unrelated runs. Real-browser walks (real shell and pages, 1440x900 and 1280x800 plus dark, console 0 errors 0 warnings; every API answered by a fake server - NO real backend): r1 at e8902a8079c1 walked all three parts (stay = 0 new reads; leave lands on the target; six dialogs; publish = one POST with the saved version) and found the page note far from the publish button; r2 at 6bb10669840b: the note bar sits right under the button row, right edges aligned, one line at both widths, no horizontal scroll; absent when clean, after saving, with a gray version and with a non-draft latest version; regression samples of the leave dialog, the auto-payout settings and two dialogs pass. Gemini 4 Neon UI review, 2 rounds: r1 no P0, 2 P1 (the page note too far and too faint - fixed in round 2; the leave dialog's solid primary button is the discarding one - not changed, see below); r2 pass, no P0 / P1. Left as known, not fixed here (reported to the orchestrator for the follow-up task): the leave dialog's primary button is 'discard and leave', the same order as the two existing confirmations of this kind (home config page switch, version editor back), which the ledger says stay as they are - the three are to be changed together (Esc and the default focus already keep editing); Codex r1 S2 - when the config list misses an item (not the case with the real backend, which answers the whole registry) input in that field is not counted as unsaved (FU-AUTOPAYOUT-MISSING-ITEM-INPUT); the content below the note bar moves down about 45 px on the first keystroke; the dull background of every default warning banner (global theme, D10-4264 (a)); the five out-of-scope gaps of the spec-test review (FU-UNSAVED-TEST-GAPS). Evidence boundary: rule tests plus fake-server walks only; no staging or production run.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money: the tools compute RV2 from the paths - App.tsx, the auto-payout settings, the kill switches). Round 1 at e8902a8079c1: pass, no S0 / S1; one S2 - with a config list that misses an item, input in that field is not counted as unsaved (not reachable with the real backend; left for the follow-up). Round 2 at the final head 6bb10669840b (incremental): pass, no findings, nothing out of scope; it confirmed only the three expected files changed, the note's condition is unchanged and exclusive with the two blocking reasons, and UNIT#3 / #6 / #14 / #15 assert what they claim. Checklist r1: rounding and concurrency ok, the rest n/a; r2: all n/a (couli-runs/F1-08cv/review-money-r1.json, -r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice. First (c2078e5e006f): 15 tests red by assertion on main but one typecheck error (a role query option that does not exist). Second (f7503d0d88bc): that one line removed; 15 tests in the new directory test/spec/frontend/admin-unsaved-guard, all red by assertion on main, typecheck clean, no existing file changed. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): pass; five out-of-scope S2 coverage gaps - the router state after 'leave' (search, current menu), refused input on the auto-payout settings, no prompt after a successful save there, text put back / date only / emptied again in the dialogs, the version named when an older draft is published from the history. All five are pinned by the implementer's unit tests (couli-runs/F1-08cv/review-spec-r1.json)."
+  },
+  "task": "F1-08cv",
+  "spec_commit": "f7503d0d88bc192053172937dd4d843e6317e92e",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#1] 短信登记被 20001 拒绝后 Esc 和遮罩不丢正文，取消照旧关闭",
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#2] 短信动态码取消后正文仍受保护，右上角关闭及无修改时 Esc 和遮罩照旧",
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#3] 上传图标选文件后 Esc 和遮罩不关闭，取消、关闭及空弹窗照旧",
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#4] 修改图标来源后 Esc 与遮罩不关闭，显式关闭与未修改时照旧",
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#5] 紧急开关操作说明填写后 Esc 不关，空说明与显式关闭照旧",
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#6] 导出原因填写后 Esc 不关，空原因与显式关闭照旧",
+    "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#7] AI 举报处理备注填写后 Esc 不关，空备注与显式关闭照旧",
+    "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#1] 首页配置改动后侧栏离开先确认，留下保留修改且不重读，离开才跳转",
+    "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#2] 未保存时点击当前首页配置菜单也要确认，留下不重挂载",
+    "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#3] 未保存时顶栏搜索打开用户先确认，留下保留编辑",
+    "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#4] 版本编辑未保存时侧栏离开先确认，留下保留版本号，离开才跳转",
+    "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#5] 自动到账设置未保存时拦侧栏离开及刷新，留下保留金额",
+    "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#6] 无修改或草稿保存成功照旧直接跳转，保留侧栏链接与无修改时的刷新行为",
+    "test/spec/frontend/admin-unsaved-guard/publish.test.ts > [AC-F1-08cv-PUBLISH#1] 未保存时主体与发布弹窗提示已存版本，警示不报错，发布不增加步骤且只发一次",
+    "test/spec/frontend/admin-unsaved-guard/publish.test.ts > [AC-F1-08cv-PUBLISH#2] 未保存时有说明，未修改及草稿保存成功后主体与发布框均无说明"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "f7503d0d88bc192053172937dd4d843e6317e92e",
+      "tree": "180fde44a31d68d0fa07c81eb3e9854b3c9276c2",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-19T12:42:49Z",
+      "finished_at": "2026-12-19T12:45:32Z",
+      "red_tests": [
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#1] 短信登记被 20001 拒绝后 Esc 和遮罩不丢正文，取消照旧关闭",
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#2] 短信动态码取消后正文仍受保护，右上角关闭及无修改时 Esc 和遮罩照旧",
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#3] 上传图标选文件后 Esc 和遮罩不关闭，取消、关闭及空弹窗照旧",
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#4] 修改图标来源后 Esc 与遮罩不关闭，显式关闭与未修改时照旧",
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#5] 紧急开关操作说明填写后 Esc 不关，空说明与显式关闭照旧",
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#6] 导出原因填写后 Esc 不关，空原因与显式关闭照旧",
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts > [AC-F1-08cv-ESC#7] AI 举报处理备注填写后 Esc 不关，空备注与显式关闭照旧",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#1] 首页配置改动后侧栏离开先确认，留下保留修改且不重读，离开才跳转",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#2] 未保存时点击当前首页配置菜单也要确认，留下不重挂载",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#3] 未保存时顶栏搜索打开用户先确认，留下保留编辑",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#4] 版本编辑未保存时侧栏离开先确认，留下保留版本号，离开才跳转",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#5] 自动到账设置未保存时拦侧栏离开及刷新，留下保留金额",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts > [AC-F1-08cv-LEAVE#6] 无修改或草稿保存成功照旧直接跳转，保留侧栏链接与无修改时的刷新行为",
+        "test/spec/frontend/admin-unsaved-guard/publish.test.ts > [AC-F1-08cv-PUBLISH#1] 未保存时主体与发布弹窗提示已存版本，警示不报错，发布不增加步骤且只发一次",
+        "test/spec/frontend/admin-unsaved-guard/publish.test.ts > [AC-F1-08cv-PUBLISH#2] 未保存时有说明，未修改及草稿保存成功后主体与发布框均无说明"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-unsaved-guard/escape.test.ts",
+        "test/spec/frontend/admin-unsaved-guard/leave.test.ts",
+        "test/spec/frontend/admin-unsaved-guard/publish.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "ceaad0d1b3f5ee41e54f21c3ee885d7b64ce3590bff97ae807c2af0c2e5faa85"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d79042128f819569a0a5700fb147072515449202",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

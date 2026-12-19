@@ -116,10 +116,12 @@ export function SmsDrawer({
 
   const canEnable = !readOnly && enableReady(row);
   // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
+  // 和该行已登记的配置比、不和刚提交的草稿比：没存成功的内容仍算没保存（F1-08cv）。
+  const saved = row.pending ?? row.active;
   const dirty =
-    sign !== (initial?.sign_name ?? '') ||
-    template !== (initial?.template_code ?? '') ||
-    preview !== (initial?.preview_text ?? '');
+    sign !== (saved?.sign_name ?? '') ||
+    template !== (saved?.template_code ?? '') ||
+    preview !== (saved?.preview_text ?? '');
 
   return (
     <Drawer

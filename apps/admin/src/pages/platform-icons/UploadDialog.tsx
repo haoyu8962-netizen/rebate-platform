@@ -11,12 +11,20 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import { currentLabel, time, type Version } from './model.ts';
 import { builtinRow, Preview } from './Preview.tsx';
-import { SourceFields, sourcePayload, validSourceUrl, type SourceValues } from './SourceFields.tsx';
+import {
+  SourceFields,
+  sourceChanged,
+  sourcePayload,
+  validSourceUrl,
+  type SourceValues,
+} from './SourceFields.tsx';
 import { StatusTag } from './StatusTag.tsx';
 import { errorFields, uploadErrorMessage } from './upload-error.ts';
 import type { UploadDialogProps } from './upload-types.ts';
 
 type CleanedUpload = Schema<'AdminPlatformIconUpload'>;
+
+const NO_SOURCE: SourceValues = { sourceUrl: '', downloadedOn: '' };
 
 export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDialogProps) {
   const provider = useDataProvider();
@@ -30,7 +38,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
   const [saveError, setSaveError] = useState<string>();
   const [expired, setExpired] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [source, setSource] = useState<SourceValues>({ sourceUrl: '', downloadedOn: '' });
+  const [source, setSource] = useState<SourceValues>(NO_SOURCE);
   const [invalidSource, setInvalidSource] = useState(false);
   const active = useRef(true);
   const operation = useRef<'upload' | 'save' | undefined>(undefined);
@@ -43,6 +51,9 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
     };
   }, []);
 
+  // F1-08cv: with a file chosen or a source filled in, Esc and the mask keep the dialog;
+  // 【取消】 and the corner button close it as before.
+  const filled = file !== undefined || preview !== undefined || sourceChanged(source, NO_SOURCE);
   const close = () => {
     if (operation.current === 'save') return;
     active.current = false;
@@ -163,8 +174,8 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
         </div>
       }
       closable={busy !== 'save'}
-      maskClosable={busy !== 'save'}
-      keyboard={busy !== 'save'}
+      maskClosable={busy !== 'save' && !filled}
+      keyboard={busy !== 'save' && !filled}
       onCancel={close}
       footer={
         <Flex justify={preview ? 'space-between' : 'end'} align="center" gap={12} wrap>
