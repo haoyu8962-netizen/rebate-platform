@@ -135,7 +135,7 @@ export const killSwitchesTexts = {
     'pdd.direct_convert.enabled': '功能未接入，打开无效：服务端还没有读取这个开关',
     'agent.enabled': '暂停后：AI 助手对所有用户关闭',
     'agent.whitelist_only': '改为全部用户前，系统先校验登记号与登记文案（BR-AI-12）',
-    'agent.model_route': '可切换为备用模型，或无模型降级',
+    'agent.model_route': '如需切换到已通过评测的路由或回退到无模型模式，请联系运维。',
     'agent.page_guide.enabled': '暂停后：页面内不再显示 AI 引导入口',
     'agent.degraded.route_intents':
       '暂停后：无模型时不再按问法分流、不抽条件，链接与口令以外一律走关键词搜索',
