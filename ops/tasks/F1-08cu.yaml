@@ -1,0 +1,28 @@
+id: F1-08cu
+repo: rebate-platform
+title: '导出失败原因照实写：导出存储没接入时写明「存储未接入，重试不会成功」，不再说「请稍后重试」（体检 A3-02）'
+type: impl
+# 2026-12-19 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4235 排的第 6 张，D10-4262 准接）。
+# 现状（主干 21368f439c8d 读代码）：staging / prod 的导出存储还没有适配器（createExportStore 在 local / test 之外一律返回 Unavailable 实现，put 每次抛 ExportStoreUnavailableError）；导出 worker 写文件失败时不分原因，一律把 failure_reason 写成「导出文件写入失败，请稍后重试」（export-worker.ts 的 REASON_STORAGE）。运营看到「稍后重试」就反复点【重试】，未脱敏导出每次还要再填理由、再过一次动态码，结果必然还是失败。
+# 做（只动 apps/api/src/modules/admin/application/export-worker.ts 的这一处 catch）：写文件失败且错误是 ExportStoreUnavailableError 时，failure_reason 写一条照实的原因——意思是「导出存储未接入，现在无法生成导出文件；重试不会成功，请联系技术人员」（大白话、200 字以内、不含内部编号 / 状态码 / 配置变量名 / 供应商名）；别的写入失败（超时、存储端报错等）照旧写原来那句。日志事件、任务状态流转（running → failed）、清理对象、重试接口、行数超限等其余原因一律不动。
+# 不做：真接导出存储（那是 B1-30 之后的适配器任务，台账里还没有对应条目——编排另议）；契约不加「原因类型」字段，前端不改、【重试】按钮不隐藏（failure_reason 是自由文本，不靠匹配文案判断）；下载链接获取失败的提示不改（存储没接入时任务到不了「已完成」，走不到下载）。
+# 规则测试（Codex 写，只新增一个文件 test/spec/admin/export-worker/storage-unavailable.int.test.ts，目录里已有文件一律不改）：① 存储 put 抛 ExportStoreUnavailableError → 任务 failed，failure_reason 含「未接入」、不含「稍后重试」、不超过 200 字、不含错误对象里的任何文字；② put 抛别的错误（含带敏感字样的 message）→ failure_reason 不含「未接入」、不含该敏感字样，任务 failed；③ 两种情形都不留下导出对象、之后可按原接口重试（状态回 queued、failure_reason 清空）。①须在主干上因断言而红。
+# 冻结用例：test/spec/admin/export-worker/**、test/spec/admin/exports/**、test/spec/platform/export-store/** 已有文件不改，须全绿（worker.int.test.ts [AC-B1-34e#16] 只断言 failure_reason 非空且不含敏感字样，不钉文案——入账前只读核过）。
+# 评审：普通档（RV1 / L2，体检定级；不碰资金、归属、授权），Codex 一轮起。没有前端改动，不送 Gemini；送审前起后台用假数据看一眼失败行里这句原因在 1440 与 1280 宽下的折行。证据边界：验收以规则测试为限；staging 上「导出失败时显示新原因」随下一次 staging 部署顺带看一眼，不专门造数据。
+refs: [BR-ID-42]
+refs_hash:
+  BR-ID-42: 2f9cd1710ed3
+deps: []
+paths:
+  - 'apps/api/src/modules/admin/application/export-worker.ts'
+  - 'apps/api/src/modules/admin/application/export-worker.test.ts'
+test_paths:
+  - 'test/spec/admin/export-worker/storage-unavailable.int.test.ts' # 新文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/admin/export-worker/**'
+  - 'test/spec/admin/exports/**'
+  - 'test/spec/platform/export-store/**'
+status: todo
