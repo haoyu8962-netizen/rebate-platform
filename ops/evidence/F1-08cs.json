@@ -1,0 +1,89 @@
+{
+  "risk_note": "F1-08cs (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit A4-03, A4-04, A1-05; orchestrator D10-4235, D10-4250, D10-4254, D10-4255, D10-4256, D10-4257; BR-ID-34). Admin console only - the login guard and the session; no backend, contract, header or parameter change. NOT changed: the session lifetime and the idle period (8 hours / 30 minutes idle, values from the login answer), valid(), the moment the session ends (schedule()), check() extends nothing, only a successful authenticated request extends the idle period and mouse / keyboard do not (frozen [AC-F1-06h-APP#4], AUTH#9-#12), step-up tiers and windows, the login steps. Three changes. (1) Back to the address after login: when the login page takes over (opened signed out, or the session ended) the replaced address is remembered in memory; after login it is opened again when this account can read that page, else the usual landing page (01 F-ADM-26's default is unchanged). 'Can read': a page that exports its own read check (withdrawals list and detail, settle bills, ledger, fund ledger, adjustments, pay orders) is judged by that check whether or not its menu shows; the withdrawals list address also for who sees its payout tabs (the page's own canSeePayouts); any other page by its menu. Never returned to: the home page, /login, the union OAuth redirect, an address after the operator pressed log out, and any path containing a doubled or encoded slash, a backslash or a colon (checked before any matching, nothing is normalised); the string given to the router must start with one slash not followed by a slash or backslash. Under the browser router the list pages' own restore mark of that history entry (history.state.adminList, an opaque value of this site's history entry, never built from the address) is put back with the address, so the filters and the page number come back after an expired session; an address pasted in a new tab has no mark and keeps the existing 'entry parameters only' rule. (2) Notice before the session ends: a second timer of its own (the ending timer is untouched) gives a notice EXPIRY_NOTICE_MS (2 minutes, injectable) before the end; the injected clock decides when a timer wakes early. Idle end: a dialog with a countdown and 'continue', which sends exactly one GET /admin/v1/me/permissions; only its success extends the idle period (through the existing recordSuccessfulRequest), a failure says so and extends nothing, a 10001 ends the session at once through the existing onError. Absolute end (the sign-in itself runs out): its own title, nothing to extend, 'got it' puts the dialog away and leaves a countdown line at the bottom that takes no clicks. Every recordSuccessfulRequest re-plans the notice. The three new guard methods are optional on AdminAuthProvider (a frozen rule test builds a guard object by hand); callers treat a guard without them as having no such feature. (3) Silent rereads of the export records page (the timed one and the one that goes back to the last page) are marked as unattended requests in the data layer (a WeakSet of the init objects; nothing on the wire changes) and their success no longer extends the idle period (BACKGROUND_EXTENDS_IDLE, default false); the operator's own query, tab, page and retry still do. Decided by D10-4255: no cap on the rereads and no refresh button; the server still counts those reads as activity (backend unchanged), so after the console ends the session and clears this tab's sign-in the server-side session lives at most one more idle period - the same as closing the tab. As on main, the session's end by timer does not call the server's logout; only the operator's log out does. Tests: rule tests only added - new directory test/spec/frontend/admin-session-continuity (11 tests: return 3, expiry 5, poll 3); no rule test that already existed changed; the frozen directories (admin-auth, admin-auth-qr, admin-exports-filters, admin-data, admin-antd, admin-antd-stepup, admin-shell) are untouched and green. Implementer unit tests: new files providers/auth/expiry.test.ts, components/session-expiry/SessionExpiry.test.tsx, pages/exports/ExportsPage.background.test.tsx, pages/login/return-address.test.tsx; providers/admin-api.test.ts got three new tests, its existing ones unchanged. Test machine at the final implementation head before landing (d3f690d736d8, tree 2e732aca957f): --tests 111 files 700 tests green, sharded fast (base, spec-1..3; tsc, eslint, prettier, package unit tests, all frontend rule tests) green, --browser exit 0; the whole integration suite is left to the required CI checks. Earlier heads: round 1 (6ad200b28230) passed the 11 rule tests but broke the typecheck and the frozen [AC-F1-08anb-SELF#1] (three new required guard methods against a hand-built guard in a frozen test), the frozen source scan [AC-F1-06e-SOURCE#3] (a string literal 'background', an old CSS system colour name) and one of its own unit tests, and put a unit test file outside the ledger paths (my brief's mistake; taken out and re-added inside the paths in round 2); round 2 (f077da8a8d1d) fixed those and the two review rounds' findings; round 3 the last findings. Browser walkthrough (the real login page and shell, Playwright chromium with the browser clock driven, 1440x900 and 1280x800, console 0 errors 0 warnings): round 1 16 situations, round 2 16, round 3 (final head, the two changed points and regressions) - back to a list address with its query and to a detail; no permission / unknown / //evil.example/x / /%2F%2Fevil.example land on the default page with the origin unchanged; after an expired session the same account returns, another account lands by its own permissions, log out is not returned from; filters plus page 2 of the ledger, the withdrawals list and the adjustments list restored after an expired session with the first read already page 2; a fund.view-only account returns to a withdrawal detail, a payout.execute-only account does not; the notice at 28 minutes, 'continue' one request, failure text, 10001, the absolute variant and its line; the exports page ends at 30 minutes with only silent rereads. Every API answer came from a fake server - NOT run against a real backend; nobody waited a real 30 minutes; not a real-environment acceptance. Codex money review 3 rounds: r1 fail (two S1, both 'the return is incomplete', not security), r2 fail (one S1: a visible menu skipped the page's own read check), r3 pass at the final head. Gemini 4 Neon UI review 2 rounds, closed: r1 one P0 (the absolute notice looked like the idle one) and two P1, all taken; r2 confirmed them and found the countdown line at the top covering a drawer's title and close button - moved to the bottom in round 3 and checked by the walkthrough, not sent again. Implementation rounds used: 3 of 3 (规划/11 §2.5). Rule tests written twice, spec-test review 2 of 2 (round 1 found two holes: the notice must follow ordinary successful requests; the reread that goes back to the last page must not extend either). Known, not changed: the login page says nothing about why the session ended (pre-existing; D10-4257 (1) puts it into the next task); while a step-up dialog is open the notice can be clicked but the Tab key stays trapped in the step-up dialog (needs components/step-up, outside the paths; D10-4257 (2), closing task); the countdown line at the bottom covers the middle of one table row on a list's first screen (takes no clicks; only in the last two minutes of an 8-hour sign-in after 'got it'); a payout.execute-only account returned to /withdrawals sees the page's default tab 'no permission' until it picks a payout tab - the same as entering from the menu (pre-existing default tab); pages without an exported read check are judged by their menu, so an account that sees 配置中心 without fund.view returns to /invite-rewards and one without export to /exports, where the page says no permission (as when opened directly); the list's scroll position is not restored; keys typed while the notice pops up are lost until 'continue' (focus returns to the field, its content stays). Written by hand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at 6ad200b28230: fail - S1: a fund.view-only account reaches a withdrawal detail (readable, menu not shown) and is not returned to it after an expired session; S1: the list's filters and page are not fully restored (the history entry's restore mark was lost). Session lifetime, the extension and the silent-read mark: no finding. Round 2 at f077da8a8d1d: fail - both r1 findings fixed; S1: with the menu visible the page's own read check was skipped, so a payout.execute-only account was returned to a withdrawal detail that only says 'no permission'. Round 3 at the final head d3f690d736d8: pass, no S0 / S1, no finding, no out-of-scope item; the r2 S1 is fixed, the payout exception applies only to the list address. Checklist round 3: concurrency ok, clock ok, rounding / sign / idempotency / partial_refund / app_id n/a (couli-runs/F1-08cs/review-money-r1.json, -r2.json, -r3.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice. First: 9 tests, all red by assertion on main, typecheck clean. Spec-test review r1 by a fresh independent Claude (tools/agent/claude-run.sh): fail - two S1, both 'a wrong implementation would still pass': the notice was not required to follow ordinary successful requests; only the timed silent reread was covered, not the one that goes back to the last page. Second writing added [AC-F1-08cs-EXPIRY#5], [AC-F1-08cs-POLL#3] and assertions in EXPIRY#4 / POLL#2: 11 tests in the new directory test/spec/frontend/admin-session-continuity, all red by assertion on main, no existing file changed. Review r2: pass (couli-runs/F1-08cs/review-spec-r1.json, review-spec-r2.json)."
+  },
+  "task": "F1-08cs",
+  "spec_commit": "9aa94203715b6a0fce4eb1c323cabddf173443e0",
+  "spec_ref": "dab3c0c6b0ff00d825901c78751f6fbc13a57a73",
+  "red_tests": [
+    "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#1] 空闲到期前两分钟提醒，倒计时与鼠标键盘活动不发请求、不续期",
+    "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#2] 继续使用只读一次本人权限，成功后从此次成功重新计算空闲到期",
+    "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#3] 续期网络失败保留提醒且原时刻退出，10001 则立即结束会话",
+    "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#4] 持续成功请求也不能延长绝对有效期，最后两分钟仅提示重新登录",
+    "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#5] 普通成功请求推迟空闲提醒与到期时刻，续期后仍会提前两分钟提醒",
+    "test/spec/frontend/admin-session-continuity/poll.test.ts > [AC-F1-08cs-POLL#1] 在途导出每十五秒静默重读但不续空闲，会话到期退出并停止轮询",
+    "test/spec/frontend/admin-session-continuity/poll.test.ts > [AC-F1-08cs-POLL#2] 管理员主动查询会续空闲，之后的静默重读仍不续期",
+    "test/spec/frontend/admin-session-continuity/poll.test.ts > [AC-F1-08cs-POLL#3] 静默重读发现当前页已空而退回末页时，两次读取均不续空闲",
+    "test/spec/frontend/admin-session-continuity/return.test.ts > [AC-F1-08cs-RETURN#1] 登录后恢复有权访问的非默认菜单地址和查询串，也恢复详情地址",
+    "test/spec/frontend/admin-session-continuity/return.test.ts > [AC-F1-08cs-RETURN#2] 会话结束后同账号登录恢复原地址，换账号按新权限落页",
+    "test/spec/frontend/admin-session-continuity/return.test.ts > [AC-F1-08cs-RETURN#3] 默认、登录、无权、未知及畸形地址均安全落到默认菜单"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "9aa94203715b6a0fce4eb1c323cabddf173443e0",
+      "tree": "582e79139e11cc2ecd970b1e44e6a41879a50d27",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-19T00:08:11Z",
+      "finished_at": "2026-12-19T00:10:02Z",
+      "red_tests": [
+        "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#1] 空闲到期前两分钟提醒，倒计时与鼠标键盘活动不发请求、不续期",
+        "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#2] 继续使用只读一次本人权限，成功后从此次成功重新计算空闲到期",
+        "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#3] 续期网络失败保留提醒且原时刻退出，10001 则立即结束会话",
+        "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#4] 持续成功请求也不能延长绝对有效期，最后两分钟仅提示重新登录",
+        "test/spec/frontend/admin-session-continuity/expiry.test.ts > [AC-F1-08cs-EXPIRY#5] 普通成功请求推迟空闲提醒与到期时刻，续期后仍会提前两分钟提醒",
+        "test/spec/frontend/admin-session-continuity/poll.test.ts > [AC-F1-08cs-POLL#1] 在途导出每十五秒静默重读但不续空闲，会话到期退出并停止轮询",
+        "test/spec/frontend/admin-session-continuity/poll.test.ts > [AC-F1-08cs-POLL#2] 管理员主动查询会续空闲，之后的静默重读仍不续期",
+        "test/spec/frontend/admin-session-continuity/poll.test.ts > [AC-F1-08cs-POLL#3] 静默重读发现当前页已空而退回末页时，两次读取均不续空闲",
+        "test/spec/frontend/admin-session-continuity/return.test.ts > [AC-F1-08cs-RETURN#1] 登录后恢复有权访问的非默认菜单地址和查询串，也恢复详情地址",
+        "test/spec/frontend/admin-session-continuity/return.test.ts > [AC-F1-08cs-RETURN#2] 会话结束后同账号登录恢复原地址，换账号按新权限落页",
+        "test/spec/frontend/admin-session-continuity/return.test.ts > [AC-F1-08cs-RETURN#3] 默认、登录、无权、未知及畸形地址均安全落到默认菜单"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-session-continuity/expiry.test.ts",
+        "test/spec/frontend/admin-session-continuity/poll.test.ts",
+        "test/spec/frontend/admin-session-continuity/return.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "d3bd27c98d48fc2841510d2611d595ba72b348047a766b7ae2cca1c0ac4c119f"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "9f7c0a53d689ba1efa619913c9863c4ea363d673",
+    "specs": "771e63f78392907e001d9651918de9e4b5fc7f20"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
