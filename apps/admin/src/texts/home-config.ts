@@ -82,6 +82,11 @@ export const homeConfigTexts = {
     blockedByGray: (n: number): string =>
       `已有灰度版本 v${n}：请先在版本历史中转为全量或停止灰度，再发布其他版本。`,
     notDraft: '最新已保存版本不是草稿，保存新草稿后才能发布。',
+    /** F1-08cv：编辑器里有没保存的修改时，【发布】旁与发布弹窗各说一句发布的是哪一版。 */
+    savedOnlyNote: (n: number): string =>
+      `发布的是已保存的 v${n}；编辑器里还有未保存的修改，不在本次发布内。要发布新内容请先【保存草稿】。`,
+    savedOnlyAlert: (n: number): string =>
+      `发布的是已保存的 v${n}，你还有未保存的修改，不在本次发布内。`,
   },
   gray: {
     title: (n: number): string => `调整 v${n} 灰度比例`,

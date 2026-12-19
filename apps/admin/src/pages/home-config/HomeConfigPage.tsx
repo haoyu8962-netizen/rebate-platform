@@ -9,6 +9,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Modal, Result, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { EditorView } from './EditorView.tsx';
@@ -100,6 +101,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   // 后台体验 F-3：最近读入或保存成功的编辑器内容；与 text 不同即有未保存的修改。
   const [baseline, setBaseline] = useState('[]');
   const dirty = text !== baseline;
+  useUnsavedFlag(dirty);
   const [leaveModal, leaveHolder] = Modal.useModal();
   const [blocks, setBlocks] = useState<readonly BlockSummary[]>([]);
   const [blocksStale, setBlocksStale] = useState(false);
@@ -563,6 +565,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     modal = (
       <PublishModal
         version={dialog.version}
+        dirty={dirty}
         hasCurrent={page !== null && page.current_version !== null}
         writing={writing}
         onCancel={() => setDialog(undefined)}
@@ -628,6 +631,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           page={page}
           latest={latest}
           text={text}
+          dirty={dirty}
           blocks={blocks}
           blocksStale={blocksStale}
           basedOn={basedOn}

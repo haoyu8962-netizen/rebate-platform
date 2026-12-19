@@ -47,11 +47,13 @@ import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode }
 import { useNavigate } from 'react-router';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { endsSession, useUnknownMarker } from '../../components/unknown-marker/index.ts';
+import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import {
   AUTO_KEY,
+  AUTO_PAYOUT_KEYS,
   CONFIG_BATCH_URL,
   CONFIG_ITEMS_URL,
   CONFIG_PAGE_SIZE,
@@ -355,6 +357,30 @@ export function outcomeOf(
   return { kind: 'unknown' };
 }
 
+const isEmptyField = (field: AutoPayoutField | undefined): boolean =>
+  field === undefined || field === '' || (typeof field === 'object' && field.length === 0);
+
+/** Whether a field holds something else than what the form starts with (an emptied one is empty). */
+function fieldDiffers(a: AutoPayoutField | undefined, b: AutoPayoutField | undefined): boolean {
+  if (isEmptyField(a) || isEmptyField(b)) return isEmptyField(a) !== isEmptyField(b);
+  if (typeof a === 'object' && typeof b === 'object')
+    return a.length !== b.length || a.some((code) => !b.includes(code));
+  return a !== b;
+}
+
+/**
+ * F1-08cv: whether the form holds input that is not saved. A draft that passes the save checks:
+ * something would be sent. One that does not (an emptied or malformed field sends nothing): some
+ * field differs from what the server holds, so refused input still counts, while a stored
+ * combination that fails the checks without any input does not.
+ */
+function hasUnsavedInput(items: readonly AutoPayoutItem[], draft: AutoPayoutDraft): boolean {
+  const checked = checkDraft(items, draft);
+  if ('entries' in checked) return checked.entries.length > 0;
+  const stored = draftOf(items);
+  return AUTO_PAYOUT_KEYS.some((key) => fieldDiffers(draft[key], stored[key]));
+}
+
 export function AutoPayoutSettings({
   canReadMaster,
   clock,
@@ -549,6 +575,16 @@ export function AutoPayoutSettings({
   const checked = checkDraft(items, draft);
   const changed = 'entries' in checked ? checked.entries.length : 0;
   const hasErrors = 'errors' in checked;
+  // F1-08cv: leaving through the sidebar or the top-bar search is confirmed by the shell, closing
+  // or reloading the page by the browser.
+  const unsaved = hasUnsavedInput(items, draft);
+  useUnsavedFlag(unsaved);
+  useEffect(() => {
+    if (!unsaved) return;
+    const hold = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', hold);
+    return () => window.removeEventListener('beforeunload', hold);
+  }, [unsaved]);
 
   const edit = (key: AutoPayoutKey, value: AutoPayoutField) => {
     if (phaseRef.current !== 'edit') return;

@@ -53,6 +53,8 @@ export function HandleModal({
       title={t.title}
       destroyOnHidden
       maskClosable={false}
+      // F1-08cv：填了说明后按 Esc 不关。
+      keyboard={note === ''}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>

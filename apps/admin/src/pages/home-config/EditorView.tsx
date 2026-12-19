@@ -23,6 +23,8 @@ export interface EditorViewProps {
   readonly page: PageConfig | null;
   readonly latest: VersionSummary | null;
   readonly text: string;
+  /** The text differs from what was last read or saved. */
+  readonly dirty: boolean;
   readonly blocks: readonly BlockSummary[];
   readonly blocksStale: boolean;
   readonly basedOn: number | null;
@@ -58,6 +60,8 @@ export function EditorView(props: EditorViewProps): ReactElement {
     publishNote = t.publish.blockedByGray(page.gray_version);
   else if (page !== null && latest !== null && latest.status !== 'draft')
     publishNote = t.publish.notDraft;
+  else if (props.dirty && publishable && latestNumber !== null)
+    publishNote = t.publish.savedOnlyNote(latestNumber);
 
   const tags: ReactNode[] = [];
   if (latestNumber !== null)

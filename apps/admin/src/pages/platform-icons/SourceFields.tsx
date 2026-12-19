@@ -18,6 +18,11 @@ export function validSourceUrl(value: string): boolean {
   }
 }
 
+/** Whether a field holds something else than `from` (an emptied one too): by value, not by touch. */
+export function sourceChanged(values: SourceValues, from: SourceValues): boolean {
+  return values.sourceUrl !== from.sourceUrl || values.downloadedOn !== from.downloadedOn;
+}
+
 export function sourcePayload(values: SourceValues) {
   return {
     ...(values.sourceUrl.trim() ? { source_url: values.sourceUrl.trim() } : {}),

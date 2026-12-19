@@ -14,6 +14,7 @@ import { Alert, Button, Card, Flex, Form, Input, Modal, Result, Select, Typograp
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { appVersionsTexts as t } from '../../texts/app-versions.ts';
@@ -155,6 +156,7 @@ export function AppVersionEditor({
   // 后台体验 F-3：有未保存的修改时，【返回列表】先确认一次，关页或刷新由浏览器确认；还没有记录
   // （新建）时和空白草稿比（S2-4）。
   const dirty = load.status === 'ready' && draftChanged(draft, original);
+  useUnsavedFlag(dirty);
   const [leaveModal, leaveHolder] = Modal.useModal();
   useEffect(() => {
     if (!dirty) return;

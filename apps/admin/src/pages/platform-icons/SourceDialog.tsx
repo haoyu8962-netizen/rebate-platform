@@ -5,7 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import { fileLabel, time, type Version } from './model.ts';
-import { SourceFields, sourcePayload, validSourceUrl, type SourceValues } from './SourceFields.tsx';
+import {
+  SourceFields,
+  sourceChanged,
+  sourcePayload,
+  validSourceUrl,
+  type SourceValues,
+} from './SourceFields.tsx';
 import { errorFields } from './upload-error.ts';
 import type { SourceDialogProps } from './upload-types.ts';
 
@@ -19,10 +25,11 @@ export function SourceDialog({
 }: SourceDialogProps) {
   const provider = useDataProvider();
   const { token } = theme.useToken();
-  const [source, setSource] = useState<SourceValues>({
+  const registered: SourceValues = {
     sourceUrl: version.source_url ?? '',
     downloadedOn: version.downloaded_on ?? '',
-  });
+  };
+  const [source, setSource] = useState<SourceValues>(registered);
   const [invalidSource, setInvalidSource] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'version' | 'conflict' | 'failed' | 'key'>();
@@ -47,6 +54,9 @@ export function SourceDialog({
       : {}),
   };
   const hasChanges = Object.keys(changes).length > 0;
+  // F1-08cv: any field other than as registered (an emptied one too, though it cannot be saved)
+  // keeps the dialog on Esc and the mask; 【取消】 and the corner button close it as before.
+  const dirty = sourceChanged(source, registered);
   const close = () => {
     if (!writing.current) onClose();
   };
@@ -99,8 +109,8 @@ export function SourceDialog({
         </div>
       }
       closable={!busy}
-      maskClosable={!busy}
-      keyboard={!busy}
+      maskClosable={!busy && !dirty}
+      keyboard={!busy && !dirty}
       onCancel={close}
       footer={
         <Flex justify="end" gap={8}>

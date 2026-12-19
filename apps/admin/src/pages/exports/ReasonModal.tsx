@@ -35,6 +35,8 @@ export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactEle
       title={t.title}
       destroyOnHidden
       maskClosable={false}
+      // F1-08cv: Esc does not drop a reason already typed.
+      keyboard={reason === ''}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>

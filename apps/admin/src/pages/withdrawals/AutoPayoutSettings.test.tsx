@@ -5,6 +5,7 @@ import { createAdminShell } from '../../App.tsx';
 import { clearUnknown, markUnknown, readUnknown } from '../../components/unknown-marker/marker.ts';
 import type { PermissionSnapshot } from '../../providers/access-control/index.ts';
 import { AdminApiError, createDataProvider } from '../../providers/data/index.ts';
+import { unsavedTexts } from '../../texts/shell.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { AUTO_KEY, CONFIG_BATCH_URL, CONFIG_ITEMS_URL, isValidStored } from './auto-payout.ts';
@@ -938,4 +939,54 @@ it('[F1-08ap-UNIT-MONEY#14] the first read of the tab giving ② without admin_e
     .getAllByRole('button')
     .filter((button) => (button.textContent ?? '').replace(/\s/g, '') === t.retry);
   expect(retries, '【重试】 offered').toHaveLength(1);
+});
+
+/** Whether closing or reloading the page now is confirmed by the browser. */
+function unloadHeld(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+const configLink = () => document.querySelector<HTMLElement>('nav a[href="/config"]')!;
+
+it('[AC-F1-08cv-UNIT#12] input that fails the checks (malformed, emptied) counts as unsaved although nothing would be sent; the stored text typed back does not', async () => {
+  const { panel } = await openTab(BUSINESS);
+  expect(unloadHeld()).toBe(false);
+  for (const value of ['abc', '']) {
+    await act(async () => {
+      fireEvent.change(amountOf(panel), { target: { value } });
+    });
+    expect(unloadHeld(), `unload (${value})`).toBe(true);
+    await act(async () => {
+      fireEvent.click(configLink());
+    });
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: unsavedTexts.stay }));
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(configLink().getAttribute('aria-current')).toBeNull();
+    expect(amountOf(panel).value).toBe(value);
+  }
+  await act(async () => {
+    fireEvent.change(amountOf(panel), { target: { value: '500.00' } });
+  });
+  expect(unloadHeld()).toBe(false);
+});
+
+it('[AC-F1-08cv-UNIT#13] once the save is answered nothing is unsaved: the menu opens at once and closing the page is not held', async () => {
+  const { panel } = await openTab(BUSINESS, (method, path) =>
+    method === 'POST' && path === CONFIG_BATCH_URL
+      ? Promise.resolve(ok({ items: [STORED] }))
+      : undefined,
+  );
+  await saveAmount(panel);
+  await waitFor(() => expect(within(panel).getByText(t.saved)).toBeTruthy());
+  expect(amountOf(panel).value).toBe('300.00');
+  expect(unloadHeld()).toBe(false);
+  await act(async () => {
+    fireEvent.click(configLink());
+  });
+  expect(screen.queryByText(unsavedTexts.title)).toBeNull();
+  expect(configLink().getAttribute('aria-current')).toBe('page');
 });

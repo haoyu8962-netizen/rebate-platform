@@ -48,6 +48,7 @@ import {
   useSignOutReason,
   type SignOutReason,
 } from './components/session-expiry/index.ts';
+import { UnsavedProvider, useLeaveGuard } from './components/unsaved/index.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
@@ -637,21 +638,23 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
         >
           {signedIn || auth === undefined ? (
             <PlannedOperationsContext value={options.plannedOperations ?? NO_PLANNED}>
-              <ShellFrame
-                options={options}
-                account={account}
-                state={state}
-                access={access}
-                groups={groups}
-                landing={landing}
-                returnAddress={returnAddress}
-                onLanded={() => {
-                  setLanding(false);
-                  setReturnAddress(undefined);
-                }}
-                onRefresh={loadPermissions}
-                onLogout={onLogout}
-              />
+              <UnsavedProvider>
+                <ShellFrame
+                  options={options}
+                  account={account}
+                  state={state}
+                  access={access}
+                  groups={groups}
+                  landing={landing}
+                  returnAddress={returnAddress}
+                  onLanded={() => {
+                    setLanding(false);
+                    setReturnAddress(undefined);
+                  }}
+                  onRefresh={loadPermissions}
+                  onLogout={onLogout}
+                />
+              </UnsavedProvider>
               {auth === undefined ? null : <SessionExpiry auth={auth} />}
             </PlannedOperationsContext>
           ) : (
@@ -707,6 +710,7 @@ function ShellFrame({
 }: ShellFrameProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const guardLeave = useLeaveGuard();
   // The scrolling content area: list pages keep their scroll position per history entry (X-1).
   const contentRef = useRef<HTMLElement>(null);
 
@@ -750,12 +754,14 @@ function ShellFrame({
   ]);
 
   // A user hit of the top-bar search: each opening is a new history entry (its own detail view).
+  // Unsaved input on the page is confirmed first (F1-08cv).
   const openUser = useCallback(
-    (userId: string) => {
-      const target: SearchUserState = { searchUser: userId };
-      void navigate(`/${USERS_MENU_ID}`, { state: target });
-    },
-    [navigate],
+    (userId: string) =>
+      guardLeave(() => {
+        const target: SearchUserState = { searchUser: userId };
+        void navigate(`/${USERS_MENU_ID}`, { state: target });
+      }),
+    [guardLeave, navigate],
   );
 
   const path = location.pathname.replace(/^\/+/, '');
