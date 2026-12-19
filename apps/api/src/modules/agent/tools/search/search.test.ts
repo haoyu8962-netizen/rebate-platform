@@ -262,6 +262,38 @@ describe('card references (B3-05i: index addresses outcome.cards)', () => {
   });
 });
 
+describe('product references (B3-05x: item i of the list card)', () => {
+  it('[B3-05x] each product references its own list item, after a dropped one too', async () => {
+    const rows = [
+      candidate('tb:synthetic-1', 'taobao'),
+      candidate('tb:synthetic-2', 'taobao'),
+      candidate('tb:synthetic-3', 'taobao'),
+    ];
+    const h = setup(rows, new Set(['tb:synthetic-2']));
+    const cardReference = vi.fn<SearchProductsDeps['cardReference']>(() => '@frame');
+    const deps: SearchProductsDeps = {
+      ...h.deps,
+      cardReference,
+      productReference: (_c, index, item) => `@ref:${index}:${item}`,
+    };
+    const outcome = await createSearchProductsHandler(deps).run(
+      { q: '合成商品', platforms: ['taobao'] },
+      ctx(),
+    );
+    expect(outcome.kind).toBe('ok');
+    if (outcome.kind !== 'ok') return;
+    expect(listKeys(outcome.cards)).toEqual(['tb:synthetic-1', 'tb:synthetic-3']);
+    const view = outcome.modelView as { items: { card_id: string; title: string }[] };
+    // Positions in the list card's items, not in the upstream rows.
+    expect(view.items.map((item) => item.card_id)).toEqual(['@ref:0:0', '@ref:0:1']);
+    expect(view.items.map((item) => item.title)).toEqual([
+      '<untrusted>合成商品 tb:synthetic-1</untrusted>',
+      '<untrusted>合成商品 tb:synthetic-3</untrusted>',
+    ]);
+    expect(cardReference).not.toHaveBeenCalled();
+  });
+});
+
 function guestCtx(): ToolCallContext {
   return { ...ctx(), userId: null, phoneBound: false };
 }

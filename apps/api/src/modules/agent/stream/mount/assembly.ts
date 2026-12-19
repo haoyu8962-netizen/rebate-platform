@@ -27,7 +27,7 @@ import {
   type OrchestratorTools,
   type ToolContext,
 } from '../../orchestrator/index.ts';
-import { cardReference } from '../../orchestrator/core/card-references.ts';
+import { cardReference, productReference } from '../../orchestrator/core/card-references.ts';
 import { createDeterministicPath } from '../../orchestrator/deterministic/index.ts';
 import { createIntentPort, type IntentDeps } from '../../orchestrator/intents/index.ts';
 import {
@@ -307,10 +307,14 @@ export function createAgentStreamAssembly(deps: AgentStreamAssemblyDeps): AgentS
     cardEntry: cardsFor,
     newResultSetId: () => randomUUID(),
     cardReference,
+    // B3-05x · BR-AI-05: each product the model sees carries its own delivered card_id (the one
+    // its receipt records), not the list frame's, so get_rebate_quote by that id quotes it.
+    productReference,
     texts: (appId, key) => texts.text(appId, key),
   };
   // The deterministic runner never numbers cards (no card call scope on that path): no
-  // cardReference there; the model tool gets the core's.
+  // cardReference there; the model tool gets the core's, and B3-05x's productReference so the
+  // quoted product's own card_id (not the quote card's) reaches the model.
   // B1-04zzzzo (BR-AI-04, D10-2917): every parse the Agent asks for carries origin 'agent', so the
   // union adapter never sends it to a third-party parse service. Bound here once: the deterministic
   // runner uses runnerDeps and the model's get_rebate_quote uses quoteDeps, which spreads it.
@@ -324,7 +328,7 @@ export function createAgentStreamAssembly(deps: AgentStreamAssemblyDeps): AgentS
     catalog: { readProduct: ports.readProduct, cards: cardsFor },
     references: createReferenceResolver({ store }),
   };
-  const quoteDeps: RebateQuoteDeps = { ...runnerDeps, cardReference };
+  const quoteDeps: RebateQuoteDeps = { ...runnerDeps, cardReference, productReference };
   const searchHandler = createSearchProductsHandler(searchDeps);
   const handlers: ToolHandler[] = [searchHandler, createRebateQuoteHandler(quoteDeps)];
   // Identity reaches every port only from the server-built call context (BR-AI-03).

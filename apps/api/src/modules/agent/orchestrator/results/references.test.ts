@@ -3,7 +3,7 @@ import type { RunBodyInput } from '../../http/index.ts';
 import type { ModelOutcome } from '../../model-gateway/routing/index.ts';
 import type { RedactedText } from '../../stream/admission/index.ts';
 import type { RunContext, UnnumberedCard } from '../../stream/run/index.ts';
-import { cardReference, openCardCall } from '../core/card-references.ts';
+import { cardReference, openCardCall, productReference } from '../core/card-references.ts';
 import { createAgentRunBody, orchestratorLimitsDefaults } from '../core/factories.ts';
 import type {
   AgentRunBodyDeps,
@@ -258,6 +258,59 @@ it('[AC-B3-05g#4][BR-AI-05] 只改写本次调用的引用：别的调用或看�
   expect(shiftCardReferences(view, { ...ctx, placeholders: table }, 0)).toBe(view);
   expect(shiftCardReferences(view, { ...ctx, placeholders: {} }, 2)).toEqual(view);
   refs.close();
+});
+
+it('[B3-05x] 位移只处理本次调用真正签发的引用，不按同前缀补签', () => {
+  const placeholders = Object.freeze({});
+  const refs = openCardCall('own', placeholders);
+  const ctx = {
+    runId: 'r',
+    sessionId: SESSION,
+    signal: new AbortController().signal,
+    placeholders,
+  };
+  const frame = cardReference(ctx, 0);
+  const unissued = `${frame}:1`;
+  expect(shiftCardReferences(unissued, ctx, 1)).toBe(unissued);
+  refs.close();
+  expect(shiftCardReferences(frame, ctx, 1)).toBe(frame);
+});
+
+it('[B3-05x][BR-AI-05] 单件商品引用随提示卡位移、件序号不变，modelView 与 trace 都解析为该件自己的编号', () => {
+  const table = Object.freeze({});
+  const refs = openCardCall('call-a', table);
+  const ctx = {
+    runId: 'r',
+    sessionId: SESSION,
+    signal: new AbortController().signal,
+    placeholders: table,
+  };
+  const frame = cardReference(ctx, 0);
+  const [a, b] = [0, 1].map((item) => productReference(ctx, 0, item));
+  const other = Object.freeze({});
+  openCardCall('call-b', other);
+  const foreign = productReference({ ...ctx, placeholders: other }, 0, 1);
+  const fake = `@card-ref:${'0'.repeat(32)}:call-a:0:1`;
+  const view = { frame, products: [{ card_id: a }, { card_id: b }], foreign, fake };
+  const trace = { link_registrations: [{ link_id: 'synthetic-link', product_key: b }] };
+  const shifted = shiftCardReferences(view, ctx, 1) as typeof view;
+  const movedTrace = shiftCardReferences(trace, ctx, 1) as typeof trace;
+  const prefix = frame.slice(0, frame.lastIndexOf(':') + 1);
+  expect(shifted.frame).toBe(`${prefix}1`);
+  expect(shifted.products).toEqual([{ card_id: `${prefix}1:0` }, { card_id: `${prefix}1:1` }]);
+  expect(shifted.foreign).toBe(foreign);
+  expect(shifted.fake).toBe(fake);
+  refs.delivered('c14');
+  refs.delivered('c41', ['c42', 'c43']);
+  expect(refs.view(shifted)).toEqual({
+    frame: 'c41',
+    products: [{ card_id: 'c42' }, { card_id: 'c43' }],
+    foreign,
+    fake,
+  });
+  expect(refs.records(movedTrace.link_registrations, ['link_id', 'product_key'])).toEqual([
+    { link_id: 'synthetic-link', product_key: 'c43' },
+  ]);
 });
 
 function request(runId: string): PathInput & { readonly text: string } {
