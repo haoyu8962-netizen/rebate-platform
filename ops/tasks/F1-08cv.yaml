@@ -10,6 +10,9 @@ type: impl
 # 规则测试（Codex 写，只新增，新目录）：① 三页各一组——有改动时点侧栏别的菜单、再点当前菜单、顶栏搜索命中用户，都先出确认，选留下则地址与内容不变、不发新读取，选离开才跳转；没有改动、保存成功之后直接跳转不出确认；菜单项仍是原 href 的链接。② 六处各一条——有输入时按 Esc、点遮罩都不关且内容还在，没有输入时照旧能关，【取消】照旧直接关；短信抽屉另一条：保存被 20001 拒绝（或取消动态码）之后按 Esc 不关、内容还在。③ 各钉一条（D10-4270）：改了不保存——【发布】仍可点，按钮旁与弹窗都出现那句说明（含已保存的版本号），确认后发布请求恰一次（版本是已保存的那一版）；没有改动、或保存成功后——不出现。每条在主干上须因断言而红。
 # 冻结用例一律不改、须全绿，多红一条就停下报编排：admin-home-config、admin-home-config-qr、admin-app-versions、admin-withdrawal-auto-payout-settings、admin-messages、admin-platform-icons、admin-platform-icons-upload、admin-kill-switches、admin-kill-switches-unset、admin-honest-notes、admin-exports-filters、admin-users-export、admin-ledger-export、admin-agent-traces、admin-agent-traces-empty-text、admin-shell、admin-antd、admin-antd-stepup、admin-search、admin-dashboard、admin-list-components、admin-session-continuity。全局约束照旧：中文只在 texts/**，不许字面色值与颜色名字符串，紧急开关页不得出现「待接入」，首页配置文案不得含 `://`。
 # 评审：体检定普通档（RV1 / L2）；以可信工具按路径算出的档为准（动到 App.tsx、自动到账设置、紧急开关，预计算成 RV2 → Codex 按 money 口径评）。有界面改动：送审前真实启动后台，把三页的离开确认、六处弹窗抽屉、发布说明逐个实际操作一遍（1440 与 1280 宽，控制台 0 报错），截真图送 Gemini 把关（最多 2 轮）。证据边界：验收以规则测试加假服务走查为限，没有连真实后端，PR 里照实写。
+# 2026-12-19 落地（#1248，主干 c1eb583de；编排 D10-4273 读过实现并起三路复核后合并）。三件都在这一张里，没有拆。照上面与 D10-4270 / 4271 做了：登记本体在 components/unsaved（放在 ref 里，登记 / 撤销 / 弹确认 / 留下都不重渲染外壳、不触发读取），App.tsx 与 Sidebar 只接线；六处弹窗抽屉的「有没有内容」按当前值现算；首页配置的说明是按钮行正下方右对齐的一条说明条与发布弹窗里的一条（都是 role=note），发布请求仍恰一次。规则测试 15 条只新增（Codex 写 2 次：第 1 次一处类型错；评审 1 轮 pass，5 条范围外提醒由实现方单测钉住）。实现 2 轮（第 1 轮只红了实现方自己的一条单测，是测试写法问题；第 2 轮修它并照 Gemini 意见把页面上的说明挪到【发布】下方）；评审档实际按 money（工具按路径算出 RV2）：Codex 2 轮都 pass；Gemini 2 轮，第 2 轮无 P0 / P1。
+# 证据边界：测试机相关 172 个文件 950 条、分段 fast 四段、浏览器用例全绿，整套由 PR 必过检查跑过；真浏览器走查两轮（1440 / 1280 / 深色，控制台 0）用的是假服务——没有连真实后端、没有真实环境闭环，不算验收完成。**真实入口里顶栏搜索还是「功能开发中」、点不了，「从顶栏搜索离开先确认」线上暂时用不到**，现在起作用的是侧栏。**更正**：证据文件 ops/evidence/F1-08cv.json 的说明里写离开确认框「默认焦点已在继续编辑」（the default focus already keep editing）不成立——代码没有设默认焦点，也没有用例钉；PR 说明已更正（D10-4273）。
+# 已知、未改，归收尾单（D10-4273）：(h) 离开确认框的实心主按钮是【放弃修改并离开】，与原有两处同类确认（首页配置切页面、版本编辑返回列表）一致——三处主次一起改，顺带让默认焦点落在【继续编辑】；(i) 确认框开着时按浏览器后退，原页面已卸载但框还在，点【放弃修改并离开】按点菜单时的旧地址算、可能盖掉刚退回的那条历史——登记撤空时关掉提问、离开时读当下地址，随后退 / 前进拦截一起做；(j) FU-AUTOPAYOUT-MISSING-ITEM-INPUT（配置项返回不全这种非正常情形下，缺失项的输入不算未保存；做法：缺失时禁用输入框）、FU-UNSAVED-TEST-GAPS（规则测试评审的 5 条范围外提醒）与上面「不做」各项。结果未知时自动到账设置仍算未保存、离开要确认——复核判对，不改。首次输入时说明条出现会让下方内容下移约 45px（Gemini 判可接受）。
 refs: []
 refs_hash: {}
 deps: [F1-08ct]
@@ -29,4 +32,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-unsaved-guard/**'
   - 'test/spec/frontend/{admin-home-config,admin-home-config-qr,admin-app-versions,admin-withdrawal-auto-payout-settings,admin-messages,admin-platform-icons,admin-platform-icons-upload,admin-kill-switches,admin-kill-switches-unset,admin-honest-notes,admin-exports-filters,admin-users-export,admin-ledger-export,admin-agent-traces,admin-agent-traces-empty-text,admin-shell,admin-antd,admin-antd-stepup,admin-search,admin-dashboard,admin-list-components,admin-session-continuity}/**'
-status: todo
+status: done
+pr: 1248
