@@ -13,7 +13,7 @@ type: impl
 # 风险级：agent 模块（白名单 RV1）；refund.int.test.ts 涉及扣次数 / 退还用例，门禁若判 RV2 以门禁为准。spec-test 任务书原样附 D10-2317 ①；本机只跑单文件，重活上测试机（D10-2262）。
 refs: [BR-AI-15, BR-TEXT-22]
 refs_hash:
-  BR-AI-15: d3070a739c03
+  BR-AI-15: b7873473d5eb
   BR-TEXT-22: d4b16e1c123a
 deps: [B3-05u, CT-26zq]
 paths:

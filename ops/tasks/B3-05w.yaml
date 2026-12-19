@@ -15,7 +15,7 @@ type: impl
 refs: [BR-PRICE-08, BR-AI-15, BR-TEXT-22]
 refs_hash:
   BR-PRICE-08: 58cd34d9197a
-  BR-AI-15: d3070a739c03
+  BR-AI-15: b7873473d5eb
   BR-TEXT-22: d4b16e1c123a
 deps: [B3-05v]
 paths:
