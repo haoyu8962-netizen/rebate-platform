@@ -3,8 +3,8 @@
 // options, permission point, admin_editable and version always come from the server rows
 // (GET /admin/v1/config-items), never from this file. A key without an entry shows the key alone.
 
-/** F1-08ct: no time is given; how long each reader keeps a value is not established (D10-4262). */
-const EFFECT_NOTE = '保存后不一定立刻生效（服务端有缓存，App 与 H5 要等重新取到配置才更新）';
+/** F1-08ct: no time is given (D10-4262); why it may take a while is said in drawer.effectText. */
+const EFFECT_NOTE = '除另有说明外，保存后不一定立刻生效';
 
 export const configCenterTexts = {
   title: '配置中心',

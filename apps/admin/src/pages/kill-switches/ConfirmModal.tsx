@@ -11,6 +11,7 @@ import {
   currentLabel,
   impactOf,
   isStopping,
+  isUnconnected,
   neverWritten,
   rawCurrentLabel,
   rawLabel,
@@ -56,11 +57,15 @@ export function ConfirmModal({
   // F1-10kd: never written: say what is in force now (its default, or nothing) and that this is
   // the first setting; the raw value line never shows 「null」.
   const rawFrom = rawCurrentLabel(row);
+  // F1-08ct: nothing reads the switch yet, so no line may say that the change takes effect.
+  const unconnected = isUnconnected(row.key);
   const unsetLine = !neverWritten(row)
     ? null
-    : row.default === null
-      ? t.unsetNoDefault
-      : t.unsetByDefault(stateLabel(row, row.default));
+    : unconnected
+      ? t.unconnected.unset
+      : row.default === null
+        ? t.unsetNoDefault
+        : t.unsetByDefault(stateLabel(row, row.default));
   const impact = impactOf(row.key);
   const turningOff = isStopping(row, next);
   const label = (text: string) => (
@@ -87,14 +92,14 @@ export function ConfirmModal({
             icon={<SafetyOutlined aria-hidden />}
             onClick={() => onConfirm(reason.current)}
           >
-            {t.submit(verb)}
+            {unconnected ? t.unconnected.submit : t.submit(verb)}
           </Button>
         </Flex>
       }
     >
       <Flex vertical gap={16} style={{ paddingTop: 8 }}>
         <Typography.Paragraph style={{ margin: 0 }}>
-          {t.effect(verb, name)}
+          {unconnected ? t.unconnected.effect : t.effect(verb, name)}
           {impact === null ? null : impact}
         </Typography.Paragraph>
         <div
@@ -187,13 +192,14 @@ export function ConfirmModal({
               </Typography.Text>
               <Typography.Text>
                 {t.alertBody(name, row.key, rawFrom, rawLabel(next))}
+                {unconnected ? t.unconnected.alertNote : null}
               </Typography.Text>
             </Flex>
           }
         />
         <Flex vertical gap={4}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            <SafetyOutlined aria-hidden /> {t.stepUpHint}
+            <SafetyOutlined aria-hidden /> {unconnected ? t.unconnected.stepUpHint : t.stepUpHint}
           </Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {t.permissionLine(row.permissions.join(' / '))}

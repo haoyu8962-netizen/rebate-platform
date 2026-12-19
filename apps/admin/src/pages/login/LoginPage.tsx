@@ -54,6 +54,8 @@ export interface LoginPageProps {
   readonly onComplete: () => void;
   /** Why the operator is back here (the session ended by itself), above the account form. */
   readonly signedOutNote?: string | undefined;
+  /** 【换账号】: what was said about the account before (signedOutNote) no longer applies. */
+  readonly onSwitchAccount?: (() => void) | undefined;
 }
 
 const SHANGHAI = 'Asia/Shanghai';
@@ -361,6 +363,7 @@ export function LoginPage({
   environment,
   onComplete,
   signedOutNote,
+  onSwitchAccount,
 }: LoginPageProps): ReactElement {
   const snapshot: LoginSnapshot = useSyncExternalStore(
     authProvider.subscribe,
@@ -529,8 +532,10 @@ export function LoginPage({
     runId.current += 1;
     setSubmitting(false);
     authProvider.resetLogin();
-    if (!keepUsername) typed.set('username', '');
     typed.set('password', '');
+    if (keepUsername) return;
+    typed.set('username', '');
+    onSwitchAccount?.();
   }
 
   async function copySecret(secret: string): Promise<void> {
@@ -566,7 +571,10 @@ export function LoginPage({
       body = (
         <>
           <LoginSteps second={loginText('steps.totp')} stage="first" />
-          {signedOutNote === undefined ? null : <InfoBanner text={signedOutNote} />}
+          {signedOutNote === undefined ? null : (
+            // Stands out from the note below the form, yet is no error: role=note, not alert.
+            <Alert type="warning" showIcon role="note" message={signedOutNote} />
+          )}
           <Form key={view} layout="vertical" onFinish={() => void submitCredentials()}>
             <Field
               label={loginText('credentials.username')}

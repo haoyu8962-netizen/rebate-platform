@@ -8,6 +8,7 @@ import {
   type AccessControlProvider,
   type AuthProvider,
   type DataProvider,
+  type DataProviders,
   type ResourceProps,
 } from '@refinedev/core';
 import routerProvider from '@refinedev/react-router';
@@ -429,12 +430,14 @@ function LoginRoute({
   environment,
   router,
   signOutReason,
+  onSwitchAccount,
   onComplete,
 }: {
   readonly auth: AdminAuthProvider;
   readonly environment: AdminShellOptions['environment'];
   readonly router: NonNullable<AdminShellOptions['router']>;
   readonly signOutReason: SignOutReason | undefined;
+  readonly onSwitchAccount: () => void;
   readonly onComplete: (replaced: ReturnAddress | undefined) => void;
 }) {
   const location = useLocation();
@@ -451,6 +454,7 @@ function LoginRoute({
         authProvider={auth}
         environment={environment}
         onComplete={() => onComplete(replaced)}
+        onSwitchAccount={onSwitchAccount}
         signedOutNote={
           signOutReason === undefined ? undefined : loginText(SIGNED_OUT_NOTE[signOutReason])
         }
@@ -528,9 +532,11 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const ownAuth = ownApi?.auth;
   useEffect(() => ownAuth?.start(), [ownAuth]);
   const auth = options.authProvider ?? ownAuth;
-  const [dataProvider] = useState(
-    () => options.dataProvider ?? ownApi?.data ?? defaultDataProvider(auth),
-  );
+  // Built once, with the `default` key: Refine wraps a bare provider in a new object on every render,
+  // which gives useDataProvider() a new function and makes the page shown read again (F1-08ct).
+  const [dataProviders] = useState<DataProviders>(() => ({
+    default: options.dataProvider ?? ownApi?.data ?? defaultDataProvider(auth),
+  }));
   const [state, setState] = useState<PermissionState>({ status: 'loading' });
   const [signedInName, setSignedInName] = useState<string | undefined>(undefined);
   const latestRequest = useRef(0);
@@ -549,7 +555,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const [returnAddress, setReturnAddress] = useState<ReturnAddress | undefined>(undefined);
   if (!authenticated && entered) setEntered(false);
   const signedIn = auth === undefined || (authenticated && entered);
-  const signOutReason = useSignOutReason({ auth, subscribe, authenticated, signedIn });
+  const { reason: signOutReason, forget: forgetSignOutReason } = useSignOutReason(auth, subscribe);
 
   // With its own guard the app reads permissions (and the account name) from /me/permissions.
   const permissionsProvider = useMemo<PermissionsProvider>(() => {
@@ -624,7 +630,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
         <Refine
           routerProvider={routerProvider}
           resources={RESOURCES}
-          dataProvider={dataProvider}
+          dataProvider={dataProviders}
           accessControlProvider={accessControlProvider}
           authProvider={auth ?? HOST_AUTH}
           options={{ disableTelemetry: true }}
@@ -654,6 +660,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
               environment={options.environment}
               router={options.router ?? 'memory'}
               signOutReason={signOutReason}
+              onSwitchAccount={forgetSignOutReason}
               onComplete={(replaced) => {
                 // Opened at /login: an address still waiting for its landing (the session ended
                 // before the permissions were read) is kept.

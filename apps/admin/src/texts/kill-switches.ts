@@ -6,7 +6,7 @@ export const killSwitchesTexts = {
   history: '变更记录',
   bannerTitle: '修改紧急开关需二次验证，并在告警群发送通知',
   bannerBody:
-    '变更 10 秒内生效。状态按业务含义显示（如「已开放 / 已暂停」），开关键与取值只作参考。本页按服务端登记的顺序分组列出全部开关，按平台、通道的开关同样逐个列出。',
+    '变更 10 秒内生效（标了「未接入」的开关除外：只记下取值，没有实际效果）。状态按业务含义显示（如「已开放 / 已暂停」），开关键与取值只作参考。本页按服务端登记的顺序分组列出全部开关，按平台、通道的开关同样逐个列出。',
   searchPlaceholder: '搜索功能名或开关键',
   searchLabel: '搜索开关',
   statusFilterLabel: '按状态筛选',
@@ -173,6 +173,19 @@ export const killSwitchesTexts = {
       `未开启时：${channel}收款的单只能线下转账后补录；已审核的单保持已审核`,
     payoutPaused: '系统遇到通道异常时自动暂停该通道；解除需人工操作，不动打款队列与其他通道',
     payChannel: (channel: string): string => `按渠道停止新下单：${channel}能力验证前保持关闭`,
+  },
+  // F1-08ct: registered switches no server code reads yet. A change is saved and has no effect, so
+  // their state, confirmation and success message say that instead of the lines further down.
+  unconnectedKeys: ['pdd.direct_convert.enabled', 'jev.enabled'] as readonly string[],
+  unconnected: {
+    on: '开（未接入）',
+    off: '关（未接入）',
+    effect: '保存后只记下取值，不会有实际效果。',
+    unset: '这个开关没设置过；确认后是第一次设置。',
+    alertNote: '这个开关尚未接入，通知不代表功能已开启。',
+    stepUpHint: '点击后进行二次验证，验证通过后只保存取值，不会有实际效果。',
+    submit: '验证并保存',
+    success: (name: string, to: string): string => `${name}已保存为「${to}」，不会有实际效果。`,
   },
   // Confirmation (AdmSwitchOff).
   confirmTitle: (verb: string, name: string): string => `${verb}${name}`,

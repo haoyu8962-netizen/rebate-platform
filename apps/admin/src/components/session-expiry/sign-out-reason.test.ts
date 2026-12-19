@@ -15,35 +15,39 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The guard and the part of the shell that reads it; `live` is the session. */
-function shell(live: boolean) {
+/** The guard, its subscribers and the component that reads the reason; `live` is the session. */
+function shell(live: boolean, strict = false) {
   let state = { live, now: NOW, byUser: false, notice: null as ExpiryNotice | null };
+  let renders = 0;
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   };
   const auth = {
+    getToken: () => (state.live ? 'example-admin-token' : null),
     getExpiryNotice: () => state.notice,
     now: () => state.now,
     signedOutByUser: () => state.byUser,
   };
-  const { result, rerender } = renderHook(() =>
-    useSignOutReason({
-      auth,
-      subscribe,
-      authenticated: state.live,
-      signedIn: state.live,
-    }),
+  const { result, unmount } = renderHook(
+    () => {
+      renders += 1;
+      return useSignOutReason(auth, subscribe);
+    },
+    { reactStrictMode: strict },
   );
   return {
-    reason: () => result.current,
+    reason: () => result.current.reason,
+    forget: () => act(() => result.current.forget()),
+    renders: () => renders,
+    listeners,
+    unmount,
     set(next: Partial<typeof state>) {
       state = { ...state, ...next };
       act(() => {
         for (const listener of [...listeners]) listener();
       });
-      rerender();
     },
   };
 }
@@ -108,13 +112,52 @@ it('[AC-F1-08ct-UNIT#5] a guard without the optional methods breaks nothing; wit
   vi.setSystemTime(IDLE.endsAt);
   expect(signOutReasonOf({ signedOutByUser: () => false }, IDLE)).toBe('idle');
 
-  const subscribe = () => () => undefined;
-  for (const auth of [{}, undefined]) {
-    const { result, rerender } = renderHook(
-      (live: boolean) => useSignOutReason({ auth, subscribe, authenticated: live, signedIn: live }),
-      { initialProps: true },
-    );
-    rerender(false);
-    expect(result.current).toBeUndefined();
+  let live = true;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  const bare = { getToken: () => (live ? 'example-admin-token' : null) };
+  for (const auth of [bare, undefined]) {
+    live = true;
+    const { result } = renderHook(() => useSignOutReason(auth, subscribe));
+    live = false;
+    act(() => {
+      for (const listener of [...listeners]) listener();
+    });
+    expect(result.current.reason).toBeUndefined();
+    cleanup();
+  }
+});
+
+it("[AC-F1-08ct-UNIT#13] a notice given, changed or withdrawn renders nothing; only the session's end does", () => {
+  const h = shell(true);
+  const before = h.renders();
+  h.set({ notice: IDLE });
+  h.set({ notice: null });
+  h.set({ notice: ABSOLUTE });
+  h.set({});
+  expect(h.renders()).toBe(before);
+  h.set({ live: false, notice: null, now: ABSOLUTE.endsAt });
+  expect(h.renders()).toBeGreaterThan(before);
+  expect(h.reason()).toBe('absolute');
+  expect(h.listeners.size).toBe(1);
+  h.unmount();
+  expect(h.listeners.size).toBe(0);
+});
+
+it('[AC-F1-08ct-UNIT#10] a later notification keeps the reason, forget() drops it, effects run twice make none', () => {
+  for (const strict of [false, true]) {
+    const h = shell(true, strict);
+    expect(h.reason()).toBeUndefined();
+    h.set({ notice: IDLE });
+    h.set({ live: false, notice: null, now: IDLE.endsAt });
+    h.set({});
+    expect(h.reason()).toBe('idle');
+    h.forget();
+    h.set({});
+    expect(h.reason()).toBeUndefined();
+    cleanup();
   }
 });

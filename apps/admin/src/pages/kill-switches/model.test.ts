@@ -5,10 +5,12 @@ import {
   enumLabel,
   groupOf,
   impactOf,
+  isUnconnected,
   nameOf,
   neverWritten,
   rawCurrentLabel,
   stateLabel,
+  successText,
   targetLabel,
   unsetNote,
   unsetWithoutDefault,
@@ -112,4 +114,31 @@ it('[AC-F1-10kd-UNIT#7] 进店、销量、店铺评分、券结束时间与商�
   expect(groupOf('watch.enabled.jd')).toBe(3);
   expect(groupOf('credit.enabled.taobao')).toBe(3);
   expect(groupOf('detail.jd_plus_note.enabled')).toBe(0);
+});
+
+// F1-08ct：还没接入的两个开关，状态与成功提示都不说成已经生效；别的开关不变。
+
+it('[AC-F1-08ct-UNIT#9] 未接入的两个键只说开 / 关（未接入），成功提示写明没有实际效果；别的键照旧', () => {
+  for (const key of ['pdd.direct_convert.enabled', 'jev.enabled']) {
+    expect(isUnconnected(key), key).toBe(true);
+    for (const [value, label] of [
+      [true, t.unconnected.on],
+      [false, t.unconnected.off],
+    ] as const) {
+      const written = row(key, value, false);
+      expect(currentLabel(written), key).toBe(label);
+      expect(targetLabel(written, value), key).toBe(label);
+      expect(stateLabel(written, value), key).toBe(label);
+      expect(currentLabel(unset(key, value)), key).toBe(label);
+      expect(successText(written), key).toBe(t.unconnected.success(nameOf(key)!, label));
+    }
+  }
+  expect(t.unconnected.on).toBe('开（未接入）');
+  expect(t.unconnected.off).toBe('关（未接入）');
+  for (const key of ['pdd', 'convert.enabled.pdd', 'withdraw.enabled', 'payout.enabled'])
+    expect(isUnconnected(key), key).toBe(false);
+  const paused = row('withdraw.enabled', false, true);
+  expect(currentLabel(paused)).toBe(t.state.paused);
+  expect(currentLabel(row('withdraw.enabled', true, true))).toBe(t.state.open);
+  expect(successText(paused)).toBe(t.success(nameOf('withdraw.enabled')!, t.state.paused));
 });
