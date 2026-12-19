@@ -42,12 +42,12 @@ export const TAB_NAMES: readonly string[] = [
   '已取消',
 ];
 
-/** 来源页面 options: 全部, then export_resource in enum order (no name: the code is shown). */
+/** 来源页面 options: 全部, then export_resource in enum order (names from the resource table). */
 export const SOURCE_OPTIONS: readonly string[] = [
   '全部',
   '用户列表',
   '操作日志',
-  'tax_withdrawals',
+  '涉税季度导出',
   '余额流水',
 ];
 

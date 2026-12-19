@@ -44,7 +44,7 @@ it(
     await rowsAre(ids(TASKS));
 
     expect(sourceShown()).toBe('全部');
-    expect(await sourceOptions()).toEqual([...SOURCE_OPTIONS, 'orders']);
+    expect(await sourceOptions()).toEqual([...SOURCE_OPTIONS, '订单列表']);
 
     // Picking alone sends nothing and keeps the rows.
     await chooseSource('余额流水');
@@ -57,11 +57,11 @@ it(
     await rowsAre([LEDGER_EXPIRED.id]);
     expect(resourceOf(LEDGER_EXPIRED.id)).toBe('余额流水');
 
-    await chooseSource('tax_withdrawals');
+    await chooseSource('涉税季度导出');
     await query(server);
     expect(reads(server)[2]).toEqual(listQuery({ resource: 'tax_withdrawals' }));
     await rowsAre([TAX_DONE.id]);
-    expect(resourceOf(TAX_DONE.id)).toBe('tax_withdrawals');
+    expect(resourceOf(TAX_DONE.id)).toBe('涉税季度导出');
 
     await chooseSource('用户列表');
     await query(server);
