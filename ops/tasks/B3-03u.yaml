@@ -1,0 +1,24 @@
+id: B3-03u
+repo: rebate-platform
+title: '内测入口按名单和手机绑定状态下发，兼容显式隐藏（#1184）'
+type: impl
+# 2026-12-13 负责人指定复核修复。台账随本单，按 SPEC_REF 绑定业务规则。冻结期望不改。
+# BR-AI-12 与 F1-02c 并行。agent.enabled 只表示总开关和名单判定。features.flags 的入口隐藏优先。
+# 已安装 Agent 的应用（B1-22za 写入总开关，或显式提供入口开关）必须逐请求派生入口。配置均不存在的旧应用保留原字典。
+# 只有白名单内且需核实绑定时通过身份端口现查一次，失败收起入口。全量开放不查手机。不改消息准入、契约或已有冻结期望。
+refs: [BR-AI-12]
+refs_hash:
+  BR-AI-12: e14696942da7
+deps: [B1-02x, F1-02c, F1-02zzze, B1-22za]
+paths:
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/modules/content/content-public.module.ts'
+  - 'apps/api/src/modules/content/application/client-config.ts'
+  - 'apps/api/src/modules/content/application/client-config.test.ts'
+  - 'apps/api/src/modules/content/domain/client-config.ts'
+test_paths:
+  - 'test/spec/agent/entry-visibility/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/agent/entry-visibility/**']
+status: todo
