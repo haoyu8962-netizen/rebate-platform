@@ -104,7 +104,6 @@ async function mount(path: string, pageFetch: typeof globalThis.fetch) {
 function menu(name: string): HTMLElement {
   return within(screen.getByRole('navigation', { name: '主导航' })).getByRole('link', {
     name,
-    exact: true,
   });
 }
 
