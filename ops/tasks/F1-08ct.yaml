@@ -1,0 +1,38 @@
+id: F1-08ct
+repo: rebate-platform
+title: '后台照实说明七处：没接线的开关与配置标「未接入」、推送未接入、首页配置健康数据暂无上报、配置生效时间照实写、被退出后登录页说明原因、续期失败提示不再只说网络（体检 A3-04、B4-02、A3-03、A3-06、A3-05）'
+type: impl
+# 2026-12-19 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4235 排的「照实说明五处」，D10-4257 ① 并入第六处、D10-4259 ⑤ 并入第七处，D10-4256 准接）。
+# **只改说明文字与一两处提示条，不改任何行为**（D10-4235：不得把还没接线的功能写成可用）；真接线各有前置（B3-12、DSX-40、MobPush 适配器），不在本单。新文案一律放 apps/admin/src/texts/**，大白话，不出现状态码与内部编号，不承诺上线时间。
+# ① 紧急开关页 pdd.direct_convert.enabled（拼多多直链降级转链）：服务端没有任何代码读它，打开后没有效果，页面却照常提示已生效。做：这一行的说明里写明「功能未接入，打开无效」。（体检 A3-04）
+# ② 紧急开关页 jev.enabled（TypeSafe Jev 结果核对）与配置中心的 agent.result_check.provider：服务端不读，结果核对一直按规则进行。做：两处都标明「尚未接入，修改不起作用」；配置中心若没有按键放说明的位置，就在该项的行或抽屉里加一句，做不到不碰冻结用例则只做开关页那一处并报编排。（体检 B4-02）
+# ③ 消息模板页：推送通道还是演示桩，线上每条推送都不会送达，页面却照常显示推送「开」。做：页头加一条固定提示「推送通道未接入，线上不会送达；站内信照常」。不放进推送列（冻结用例 [AC-F1-06zv-LIST#6] 钉着推送格不显示「未就绪」）。（体检 A3-03）
+# ④ 首页配置的版本历史：「渲染次数 / 错误数 / 错误率」没有上报来源、恒为 0 或「—」，超阈值自动回滚也没接入，灰度时会被当成健康数据。做：表格上方加一句说明（这三列暂无上报、不能据此判断灰度是否正常、自动回滚未接入）；单元格不动（冻结用例逐格断言 '0'）。（体检 A3-06）
+# ⑤ 配置中心写「修改立即生效」「保存后立即生效」：实际服务端每个进程缓存约 1 分钟，客户端启动或回到前台才拉取。做：改成照实的说法（最长约 1 分钟内在服务端生效，客户端下次启动或回到前台时更新）；经营数值那句「立即生效」是「按支付时间选版本、不回溯」的另一层意思，不改；不能写成所有键都延迟（提现限额等即时读取的照实区分，拿不准的不写具体时间）。（体检 A3-05）
+# ⑥ 登录页：会话到点或被服务端判登录失效（不是管理员自己点【退出】）回到登录页时，页面上没有任何说明。做：表单上方加一句原因（例如「登录已失效，请重新登录」；有原地址可回时可加「登录后会回到刚才的页面」），用说明样式、不用报错样式（冻结的登录用例按 role=alert 找报错）；管理员自己退出、首次打开登录页都不显示。（D10-4257 ①；F1-08cs 的 Gemini 把关提出）
+# ⑦ 到期提醒里【继续使用】失败的提示一律写「请检查网络后重试」：服务端报错、限流等情形网络其实是好的。做：改成不指向网络的说法（例如「没有续上，请稍后再试；到点仍会自动退出」），仍须含「没有续上」（F1-08cs 的规则测试按它找）。只改这一句文字。（D10-4259 ⑤）
+# 禁用的写法（冻结用例）：紧急开关页不得出现「待接入」「页面建设中」；首页配置文案不得含「://」；后台源码里中文只许出现在 texts/**；不得出现字面色值。
+# 规则测试（Codex 写，只新增，新目录）：七处各一条——对应的说明文字出现在对应位置（按关键词「未接入」「不会送达」「暂无上报」「约 1 分钟」「登录已失效」「没有续上」且不含「网络」等），且开关 / 配置 / 表格单元格 / 登录步骤的现有行为与请求一字不变；⑥ 另断言主动退出与首次打开不显示、会话到点与 10001 显示。每条在主干上须因断言而红。
+# 冻结用例：admin-kill-switches、admin-kill-switches-unset、admin-messages、admin-home-config、admin-config-center、admin-auth、admin-auth-qr、admin-antd、admin-antd-stepup、admin-session-continuity、admin-shell、visual-baseline 一律不改，须全绿；入账前只读核过（couli-runs/F1-08ct/frozen-precheck.md），实现中发现要改就停下报编排。
+# 评审：Codex 一轮起（含登录页一处，按 money 口径送）；送审前真实启动后台把七处各看一遍（1440 与 1280 宽，控制台 0 报错），Gemini 把关文案。证据边界：只改说明文字，验收以规则测试加走查为限；「未接入」的事实来自体检时读代码与本单动手前的只读复核，PR 里写明复核到的提交。
+refs: [BR-ID-34, BR-PRICE-08, BR-TEXT-09]
+refs_hash:
+  BR-ID-34: 1f63e8d3898f
+  BR-PRICE-08: 58cd34d9197a
+  BR-TEXT-09: 00b5038b8224
+deps: [F1-08cs]
+paths:
+  - 'apps/admin/src/texts/{kill-switches,messages,home-config,config-center,login,shell}.ts'
+  - 'apps/admin/src/pages/{kill-switches,messages,home-config,config-center,login}/**'
+  - 'apps/admin/src/App.tsx'
+  - 'apps/admin/src/components/session-expiry/**'
+test_paths:
+  - 'test/spec/frontend/admin-honest-notes/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-honest-notes/**'
+  - 'test/spec/frontend/{admin-kill-switches,admin-kill-switches-unset,admin-messages,admin-home-config,admin-config-center}/**'
+  - 'test/spec/frontend/{admin-auth,admin-auth-qr,admin-antd,admin-antd-stepup,admin-session-continuity,admin-shell}/**'
+status: todo
