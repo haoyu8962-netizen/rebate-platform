@@ -34,14 +34,16 @@ it(
       permissions: ['config.general', 'config.risk', 'config.business'],
     });
     await loaded();
+    const descriptions: string[] = [];
     for (const group of [...GROUPS, '其他']) {
       await click(within(mainElement()).getByRole('menuitem', { name: new RegExp(group) }));
       await settled(server);
-      const heading = within(mainElement()).getByRole('heading', { name: group, exact: true });
+      const heading = within(mainElement()).getByRole('heading', { name: group });
       const description = heading.parentElement?.textContent ?? '';
       expect(description, group).not.toContain('修改立即生效');
-      expect(description, group).toContain('最长约 1 分钟');
-      expect(description, group).toContain('启动或回到前台');
+      expect(description, group).not.toMatch(/分钟|秒/);
+      expect(description, group).toContain('不一定立刻生效');
+      descriptions.push(description);
 
       if (group === '提现设置') {
         const placeholder = within(mainElement())
@@ -55,7 +57,11 @@ it(
     const drawer = await openEditor(server, 'favorites.max_per_user');
     const effect = within(drawer).getByText('生效信息', { exact: true }).parentElement?.textContent;
     expect(effect).not.toContain('保存后立即生效');
-    expect(effect).toContain('最长约 1 分钟');
+    expect(effect).not.toMatch(/分钟|秒/);
+    expect(effect).toContain('不一定立刻生效');
     expect(effect).toContain('不受影响');
+    const allDescriptions = [...descriptions, effect].join('\n');
+    expect(allDescriptions).toContain('缓存');
+    expect(allDescriptions).toContain('App');
   },
 );
