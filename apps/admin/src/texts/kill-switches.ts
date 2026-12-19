@@ -132,7 +132,7 @@ export const killSwitchesTexts = {
   impacts: {
     'detail.jd_plus_note.enabled': '暂停后：京东商品详情不显示 PLUS 提示',
     'parse.tpwd.enabled': '暂停后：粘贴的口令不再解析，降级为按标题搜索',
-    'pdd.direct_convert.enabled': '开启后：拿不到商品信息的合法链接直接转链，卡片不显示返利金额',
+    'pdd.direct_convert.enabled': '功能未接入，打开无效：服务端还没有读取这个开关',
     'agent.enabled': '暂停后：AI 助手对所有用户关闭',
     'agent.whitelist_only': '改为全部用户前，系统先校验登记号与登记文案（BR-AI-12）',
     'agent.model_route': '可切换为备用模型，或无模型降级',
@@ -147,7 +147,7 @@ export const killSwitchesTexts = {
     'settle.auto.enabled': '暂停后：执行中的批次停在部分完成，恢复后由有权限的账号手动继续',
     'claims.enabled': '暂停后：用户提交找回时提示暂停（30206）',
     'order_sync.promo_mode': '开启后：订单同步按大促频率运行',
-    'jev.enabled': '未开启时：结果核对按规则进行，文案预检跳过',
+    'jev.enabled': '尚未接入，修改不起作用：结果核对目前一直按规则进行',
     'growth.invite_bind.enabled': '暂停后：新的邀请关系不再绑定；后台改上级不受影响',
     'growth.invite_reward.enabled':
       '暂停后：不再新增邀请奖励资格；已取得的资格不撤销，奖励照常发放（停发用邀请奖励暂停发放开关）',

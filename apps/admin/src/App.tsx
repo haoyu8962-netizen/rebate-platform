@@ -42,7 +42,11 @@ import {
   type InitialEntry,
 } from 'react-router';
 import { PlannedOperationsContext } from './components/planned/index.ts';
-import { SessionExpiry } from './components/session-expiry/index.ts';
+import {
+  SessionExpiry,
+  useSignOutReason,
+  type SignOutReason,
+} from './components/session-expiry/index.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
@@ -109,6 +113,7 @@ import { claimsTexts } from './texts/claims.ts';
 import { auditLogsTexts } from './texts/audit-logs.ts';
 import { exportsTexts } from './texts/exports.ts';
 import { inviteRewardsTexts } from './texts/invite-rewards.ts';
+import { loginText, type LoginTextKey } from './texts/login.ts';
 import { ordersTexts } from './texts/orders.ts';
 import { payOrdersTexts } from './texts/pay-orders.ts';
 import { settleBillsTexts } from './texts/settle-bills.ts';
@@ -408,6 +413,12 @@ function addressReplaced(
   };
 }
 
+const SIGNED_OUT_NOTE = {
+  idle: 'signed_out.idle',
+  absolute: 'signed_out.absolute',
+  invalid: 'signed_out.invalid',
+} as const satisfies Record<SignOutReason, LoginTextKey>;
+
 /**
  * Login route: any other address while signed out shows the login page at /login. The address it
  * replaces is taken on the first render, before <Navigate> runs, and handed over with the finished
@@ -417,11 +428,13 @@ function LoginRoute({
   auth,
   environment,
   router,
+  signOutReason,
   onComplete,
 }: {
   readonly auth: AdminAuthProvider;
   readonly environment: AdminShellOptions['environment'];
   readonly router: NonNullable<AdminShellOptions['router']>;
+  readonly signOutReason: SignOutReason | undefined;
   readonly onComplete: (replaced: ReturnAddress | undefined) => void;
 }) {
   const location = useLocation();
@@ -438,6 +451,9 @@ function LoginRoute({
         authProvider={auth}
         environment={environment}
         onComplete={() => onComplete(replaced)}
+        signedOutNote={
+          signOutReason === undefined ? undefined : loginText(SIGNED_OUT_NOTE[signOutReason])
+        }
       />
     </>
   );
@@ -533,6 +549,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const [returnAddress, setReturnAddress] = useState<ReturnAddress | undefined>(undefined);
   if (!authenticated && entered) setEntered(false);
   const signedIn = auth === undefined || (authenticated && entered);
+  const signOutReason = useSignOutReason({ auth, subscribe, authenticated, signedIn });
 
   // With its own guard the app reads permissions (and the account name) from /me/permissions.
   const permissionsProvider = useMemo<PermissionsProvider>(() => {
@@ -636,6 +653,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
               auth={auth}
               environment={options.environment}
               router={options.router ?? 'memory'}
+              signOutReason={signOutReason}
               onComplete={(replaced) => {
                 // Opened at /login: an address still waiting for its landing (the session ended
                 // before the permissions were read) is kept.

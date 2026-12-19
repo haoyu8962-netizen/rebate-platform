@@ -52,6 +52,8 @@ export interface LoginPageProps {
   readonly authProvider: AdminAuthProvider;
   readonly environment: AdminEnvironment;
   readonly onComplete: () => void;
+  /** Why the operator is back here (the session ended by itself), above the account form. */
+  readonly signedOutNote?: string | undefined;
 }
 
 const SHANGHAI = 'Asia/Shanghai';
@@ -354,7 +356,12 @@ class TypedValues {
   }
 }
 
-export function LoginPage({ authProvider, environment, onComplete }: LoginPageProps): ReactElement {
+export function LoginPage({
+  authProvider,
+  environment,
+  onComplete,
+  signedOutNote,
+}: LoginPageProps): ReactElement {
   const snapshot: LoginSnapshot = useSyncExternalStore(
     authProvider.subscribe,
     authProvider.getSnapshot,
@@ -559,6 +566,7 @@ export function LoginPage({ authProvider, environment, onComplete }: LoginPagePr
       body = (
         <>
           <LoginSteps second={loginText('steps.totp')} stage="first" />
+          {signedOutNote === undefined ? null : <InfoBanner text={signedOutNote} />}
           <Form key={view} layout="vertical" onFinish={() => void submitCredentials()}>
             <Field
               label={loginText('credentials.username')}

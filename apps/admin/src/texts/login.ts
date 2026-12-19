@@ -52,6 +52,10 @@ const texts = {
   'credentials.hide_password': '隐藏密码',
   'credentials.note':
     '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
+  // Why the last session ended (F1-08ct); never after 【退出】.
+  'signed_out.idle': '已有较长时间没有操作，登录已自动退出，请重新登录。',
+  'signed_out.absolute': '本次登录已到最长时限，请重新登录。',
+  'signed_out.invalid': '登录已失效，请重新登录。',
   'field.username_required': '请输入账号',
   'field.password_required': '请输入密码',
   // Beside a field the server named in 20001 data.fields (the alert line is error.20001).
