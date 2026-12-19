@@ -196,6 +196,19 @@ it('[AC-F1-08cw-UNIT#4] the error itself is nowhere on the page, neither as text
   expect(document.documentElement.outerHTML).not.toContain(DETAIL);
 });
 
+it('[AC-F1-08cw-UNIT#8] the notice of a failed page keeps "check the result first" in an element of its own', async () => {
+  await openShell('ledger', () => <Fragile />);
+  await press(await screen.findByText('break'));
+  await failed();
+  const notice = within(main().getByRole('alert'));
+  // getByText compares an element's own text as a whole: a longer sentence around it does not match.
+  const checkFirst = notice.getByText(shellTexts.pageErrorCheckFirst);
+  expect(checkFirst.textContent).toBe(shellTexts.pageErrorCheckFirst);
+  for (const other of [shellTexts.pageErrorRecovery, shellTexts.pageErrorReport]) {
+    expect(notice.getByText(other).contains(checkFirst)).toBe(false);
+  }
+});
+
 it('[AC-F1-08cw-UNIT#5] an error of the shell itself shows the full-page notice with a reload button', async () => {
   // Thrown by renderPage itself, which the shell calls while it renders: outside the page boundary.
   const { container } = await openShell('ledger', () => {

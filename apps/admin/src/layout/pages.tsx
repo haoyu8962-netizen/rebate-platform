@@ -129,7 +129,13 @@ export function PageErrorPage({ onRetry }: { readonly onRetry: () => void }) {
       <Result
         status="error"
         title={<h2 className="admin-plain-heading">{shellTexts.pageErrorTitle}</h2>}
-        subTitle={shellTexts.pageErrorDescription}
+        subTitle={
+          <Flex vertical gap="small">
+            <span>{shellTexts.pageErrorRecovery}</span>
+            <Typography.Text strong>{shellTexts.pageErrorCheckFirst}</Typography.Text>
+            <span>{shellTexts.pageErrorReport}</span>
+          </Flex>
+        }
         extra={
           <Button type="primary" autoInsertSpace={false} onClick={onRetry}>
             {shellTexts.retry}
