@@ -1,0 +1,289 @@
+{
+  "task": "B3-06j",
+  "spec_ref": "e4f4e4daf0b7e65ed3162ed2b9abda25bd626bed",
+  "spec_commit": "001f1d381b392799065bc32bc1ee697ecc0ae175",
+  "red_tests": [
+    "test/spec/agent/output-guard-whole-sentence/config.test.ts > [AC-B3-06j#5] 缓冲配置有效值最低 200，缺省和非法值回落到 2000",
+    "test/spec/agent/output-guard-whole-sentence/properties.test.ts > [AC-B3-06j#6] 下发全文无金额、链接、口令和禁用词，最多两句，各种分块的结果一致",
+    "test/spec/agent/output-guard-whole-sentence/properties.test.ts > [AC-B3-06j#10] 到缓冲上限时保留末尾数字串，金额整体换成见卡片",
+    "test/spec/agent/output-guard-whole-sentence/review.test.ts > [AC-B3-06j#7] 每句送审一次，纯标点句和余句不送审，通过后按送审顺序下发",
+    "test/spec/agent/output-guard-whole-sentence/review.test.ts > [AC-B3-06j#8] 整句送审超时后扣住后续文字，end 复审的文字等于最终下发全文",
+    "test/spec/agent/output-guard-whole-sentence/review.test.ts > [AC-B3-06j#9] 句内和跨行金额未读完时暂存正文，到句末才过滤、判词、送审和下发",
+    "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#1] 命中禁用词的长句或跨行句整句丢弃，照占一句并保留命中留痕",
+    "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#2] 移除只剩标点的链接或口令行后，跨行金额合并过滤并整句送审",
+    "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#3] 清理悬着的句点、到达缓冲上限及流结束时的纯标点余句，不占说明句数",
+    "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#4] 跨行数字按 NFKC 规整后的末字符判读，千分位保留半角逗号条件"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "001f1d381b392799065bc32bc1ee697ecc0ae175",
+      "tree": "35b14b43f1851b197f2a915f1454ed2fdf567c31",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-12T20:16:58Z",
+      "finished_at": "2026-12-12T20:18:25Z",
+      "red_tests": [
+        "test/spec/agent/output-guard-whole-sentence/config.test.ts > [AC-B3-06j#5] 缓冲配置有效值最低 200，缺省和非法值回落到 2000",
+        "test/spec/agent/output-guard-whole-sentence/properties.test.ts > [AC-B3-06j#6] 下发全文无金额、链接、口令和禁用词，最多两句，各种分块的结果一致",
+        "test/spec/agent/output-guard-whole-sentence/properties.test.ts > [AC-B3-06j#10] 到缓冲上限时保留末尾数字串，金额整体换成见卡片",
+        "test/spec/agent/output-guard-whole-sentence/review.test.ts > [AC-B3-06j#7] 每句送审一次，纯标点句和余句不送审，通过后按送审顺序下发",
+        "test/spec/agent/output-guard-whole-sentence/review.test.ts > [AC-B3-06j#8] 整句送审超时后扣住后续文字，end 复审的文字等于最终下发全文",
+        "test/spec/agent/output-guard-whole-sentence/review.test.ts > [AC-B3-06j#9] 句内和跨行金额未读完时暂存正文，到句末才过滤、判词、送审和下发",
+        "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#1] 命中禁用词的长句或跨行句整句丢弃，照占一句并保留命中留痕",
+        "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#2] 移除只剩标点的链接或口令行后，跨行金额合并过滤并整句送审",
+        "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#3] 清理悬着的句点、到达缓冲上限及流结束时的纯标点余句，不占说明句数",
+        "test/spec/agent/output-guard-whole-sentence/sentences.test.ts > [AC-B3-06j#4] 跨行数字按 NFKC 规整后的末字符判读，千分位保留半角逗号条件"
+      ],
+      "expected": [
+        "test/spec/agent/output-guard-whole-sentence/config.test.ts",
+        "test/spec/agent/output-guard-whole-sentence/properties.test.ts",
+        "test/spec/agent/output-guard-whole-sentence/review.test.ts",
+        "test/spec/agent/output-guard-whole-sentence/sentences.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "bc6610d1cca84a00312c1802f43f363fe417fd0750c11c4da60e5d3676e58106"
+        }
+      ]
+    }
+  ],
+  "risk_note": "门禁按改动路径算 RV2（test/spec/**）；实现只在 agent 模块（guard/ 与 stream/mount/agent-body.ts，台账风险级 RV1），无金额运算、归属与授权规则；负责人定照资金单严格评审（规划变更记录 20261204 §5），编排派 Codex 资金档评审（--review-type money）。口径：08 BR-AI-06 2026-12-04 改为按整句放行（D10-4157，B3-06i 作废并入）：一句到句末或缓冲上限才过滤、判禁用词、送审、下发，句内不在第 60 字切，行末数字并入下一行时不先交前半句；agent.guard.buffer_max_chars 低于 200 按 200 生效（读配置处取下限）；只剩标点的句子不下发、不占名额并把余下文字再过滤到稳定；域名扫描线性；行末按 NFKC 后读；悬着的余句同样不发。旧路径保留，createOutputGuard({ wholeSentences: false }) 是代码里的回退开关、不进配置登记表。冻结用例：规则测试 7 个块共 13 条登记（.each 可展开表按 Vitest 全名逐行；[AC-B3-06e#16] 表行用 repeat 拼出、按标题模板整块登记；台账补丁 7 #1164、补丁 8 #1166），负责人一次批准 26 条（approvals 265；B3-06i 的 255/256/258/260–264 作废见 266）；实现方单测 12 条在 paths 内。U9 新值与规划记录不同（D10-4170 认可）：sentence-ends.test.ts [AC-B3-06f#27] 首行（清单 U9）与 whole-sentences.test.ts 同输入一行，规划记录 couli docs/changes/20261210 登的新值是「整段一次送审」，现为「逐句两次送审」，下发文字与命中不变；原因是实现第 2 次按 D10-4168 修资金评审 r1 S1-1（一段有句界时，空跑比较整段与逐句处理，下发与状态全同才逐句送审下发，第二句被拦时首句照发）；规划行由编排回写。已知限制（D10-4168，不在本单修）：FU-AGENT-GUARD-LINK-LINE-NUMBER——数字行、只有链接的行、单位行（「只要29⏎/e.com/…⏎元。」）时数字先下发，本单下发「只要29⏎见卡片。」，主干下发「只要29⏎/⇥⏎」，同样露 29；「只要」不是 08 价格触发词，判分器不报。次数：写测 3 / 3（Codex），规则测试评审 2 / 2 加 1 轮例外（approvals 270），实现 3 / 3（Opus），资金评审 3 / 3。测试机（couli-ci）在本树核过：先红（spec 头 9c54f8804064，red PASS、evidence shape 0）、分段全量 verify:fast 与 test:int（tree 76c266c533b0 绿）、--browser 绿、换 20 个种子（PROP_RUNS=100000）跑 test/spec/agent/output-guard-whole-sentence 与守卫单测全绿（各 1593 条，含验收要求的 2647708804、1385973872、1029226544），couli-runs/B3-06j/seeds-20.tsv；反向验证见 modify_existing。本线机器（Apple M2 Max，node v24.15.0，非测试机）只读对拍：probe89–92 与主干 / 原型候选树对照，审核全通过 9,000 项下发、命中、截断 0 不同，送审拼接等于下发，三种分块结果相同；实现第 3 次前按 D10-4172 用 probe91 加顺序类输入在候选上对拍，未见第二处顺序比较。[AC-B3-06g#4] 主干随种子偶发红：本单按 D10-4157 不动那条测试；CI 碰到就换提交号重跑并在 PR 里写明种子与反例（编排 2026-12-11 01:09；已知反例 path 46539:26:5:7:7 记入第二张单材料）。评审与先红所评的头是变基前的 be6fb38fa52c / f5295b38568e / 547e78026ccf，变基到主干时 6 笔 git patch-id 全同（couli-runs/B3-06j/patchid-before.txt、patchid-after.txt），之后未再评。",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 3,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "Codex 资金档评审（tools/agent/codex-run.sh --review-type money，实现方 Opus）。r1（全量，头 be6fb38fa52c）fail 3 条 S1：S1-1 output-guard.ts:493 行末数字后两句一次送审、第二句被拦首句也不发 → 实现第 2 次修（D10-4168）；S1-2 output-guard.ts:366 链接行隔开的跨行金额 → D10-4168 定已知限制、登 FU-AGENT-GUARD-LINK-LINE-NUMBER，主干同样露数字；S1-3 指任务书把行为预判为不阻塞 → 之后的评审书只列行为、输入与主干对照。r2（增量，头 f5295b38568e）fail 1 条 S1：output-guard.ts:520 空跑比较按命中类型的记录顺序比，同文本同命中不同顺序时退回整段 → 实现第 3 次改为按集合比并核掉同类顺序比较（D10-4172）。r3（增量，头 547e78026ccf）pass，0 条，清单 7 项全 na（只动文本守卫的状态比较，无金额运算、分录、幂等写、并发、退款、时钟、app_id）。"
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "note": "Codex（gpt-6.2-sol）写测 3 次，独立 Claude（tools/agent/claude-run.sh，无上下文）评审。r1 fail（S1 到缓冲上限的切点族未钉住；S2 线性时间；S2 属性回调没写 return true）→ 写测 2；r2 fail（S1 上限切点族仍缺变体）→ 写测 3 只往 [AC-B3-06j#10] 同一个 it 加 limit-cut-family 63 行（D10-4164）；r3 为负责人批准的例外轮（approvals 270，只评该增量）pass、0 条。"
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "a409e6650b4dfff8ee360226cc4e034539d6dab8",
+    "specs": "e4c9fc21961f571c43977c578cf35de38c1c4492"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/agent/output-guard/review-regressions.test.ts",
+      "test": "[AC-B3-06a#10] 简体金额尾串 三百 | 块 在第 60 字边界完整保留",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix, '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 1 of 6: ['三百', '块']",
+      "after": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix + '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 1 of 6: ['三百', '块']",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/review-regressions.test.ts",
+      "test": "[AC-B3-06a#10] 简体金额尾串 一千 | 元 在第 60 字边界完整保留",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix, '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 2 of 6: ['一千', '元']",
+      "after": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix + '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 2 of 6: ['一千', '元']",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/review-regressions.test.ts",
+      "test": "[AC-B3-06a#10] 简体金额尾串 两万 | 元 在第 60 字边界完整保留",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix, '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 3 of 6: ['两万', '元']",
+      "after": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix + '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 3 of 6: ['两万', '元']",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/review-regressions.test.ts",
+      "test": "[AC-B3-06a#10] 简体金额尾串 一亿 | 元 在第 60 字边界完整保留",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix, '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 4 of 6: ['一亿', '元']",
+      "after": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix + '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 4 of 6: ['一亿', '元']",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/review-regressions.test.ts",
+      "test": "[AC-B3-06a#10] 简体金额尾串 一千零五十 | 元 在第 60 字边界完整保留",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix, '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 5 of 6: ['一千零五十', '元']",
+      "after": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix + '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 5 of 6: ['一千零五十', '元']",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/review-regressions.test.ts",
+      "test": "[AC-B3-06a#10] 简体金额尾串 一千〇五十 | 元 在第 60 字边界完整保留",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix, '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 6 of 6: ['一千〇五十', '元']",
+      "after": "it.each([\n  ['三百', '块'],\n  ['一千', '元'],\n  ['两万', '元'],\n  ['一亿', '元'],\n  ['一千零五十', '元'],\n  ['一千〇五十', '元'],\n])('[AC-B3-06a#10] 简体金额尾串 %s | %s 在第 60 字边界完整保留', async (tail, unit) => {\n  const prefix = '好'.repeat(60 - Array.from(tail).length);\n  const buffer = createSentenceBuffer();\n  expect(buffer.push(prefix + tail)).toEqual([prefix]);\n  expect(buffer.push(unit)).toEqual([]);\n  expect(buffer.end()).toEqual([tail + unit]);\n  const result = await runGuard([prefix + tail, unit]);\n  expect(result.text).toBe(prefix + '见卡片');\n  expect(result.calls).toEqual([prefix + '见卡片']);\n  expect(result.summary.filterHits).toEqual(['amount']);\n  expect(result.summary.outputTruncated).toBe(false);\n});\n// .each row 6 of 6: ['一千〇五十', '元']",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/safety.test.ts",
+      "test": "[AC-B3-06a#13] 60 字切开的长句仍只占一整句，片段分别送审",
+      "reason": "rule_change",
+      "retitle_to": "[AC-B3-06a#13] 超过 60 字的长句整句送审下发，只占一句，第三句截断",
+      "before": "it('[AC-B3-06a#13] 60 字切开的长句仍只占一整句，片段分别送审', async () => {\n  const long = '好'.repeat(121) + '。';\n  const result = await runGuard([long, '第二句。', '第三句。']);\n  expect(result.text).toBe(long + '第二句。');\n  expect(result.calls).toEqual(['好'.repeat(60), '好'.repeat(60), '好。', '第二句。']);\n  expect(result.summary.outputTruncated).toBe(true);\n});",
+      "after": "it('[AC-B3-06a#13] 超过 60 字的长句整句送审下发，只占一句，第三句截断', async () => {\n  const long = '好'.repeat(121) + '。';\n  const result = await runGuard([long, '第二句。', '第三句。']);\n  expect(result.text).toBe(long + '第二句。');\n  expect(result.calls).toEqual([long, '第二句。']);\n  expect(result.summary.outputTruncated).toBe(true);\n});",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard/safety.test.ts",
+      "test": "[AC-B3-06a#16] 强制片段超时后扣住同句剩余部分，复审保留长句及第二句",
+      "reason": "rule_change",
+      "retitle_to": "[AC-B3-06a#16] 长句整句送审超时后扣住第二句，end 复审保留长句及第二句",
+      "before": "it('[AC-B3-06a#16] 强制片段超时后扣住同句剩余部分，复审保留长句及第二句', async () => {\n  const review = reviewScript(['timeout', 'pass']);\n  const guard = createOutputGuard({ review: review.port });\n  expect(await guard.push('好'.repeat(60))).toEqual([]);\n  expect(await guard.push('尾29元。第二句。第三句。')).toEqual([]);\n  expect(review.calls).toEqual(['好'.repeat(60)]);\n  const expected = '好'.repeat(60) + '尾见卡片。第二句。';\n  expect(textOf(await guard.end())).toBe(expected);\n  expect(review.calls).toEqual(['好'.repeat(60), expected]);\n});",
+      "after": "it('[AC-B3-06a#16] 长句整句送审超时后扣住第二句，end 复审保留长句及第二句', async () => {\n  const review = reviewScript(['timeout', 'pass']);\n  const guard = createOutputGuard({ review: review.port });\n  expect(await guard.push('好'.repeat(60))).toEqual([]);\n  expect(await guard.push('尾29元。第二句。第三句。')).toEqual([]);\n  expect(review.calls).toEqual(['好'.repeat(60) + '尾见卡片。']);\n  const expected = '好'.repeat(60) + '尾见卡片。第二句。';\n  expect(textOf(await guard.end())).toBe(expected);\n  expect(review.calls).toEqual(['好'.repeat(60) + '尾见卡片。', expected]);\n});",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard-banned-word/guard.test.ts",
+      "test": "[AC-B3-06e#16] 60 字切分后仍按同一句判定 %j",
+      "reason": "rule_change",
+      "before": "it.each([\n  ['好'.repeat(60) + '这款是全网最低' + '好'.repeat(60) + '。下一句照常。', '好'.repeat(60)],\n  ['好'.repeat(57) + '全网最低，值得买。下一句照常。', '好'.repeat(57) + '全网最'],\n] as const)('[AC-B3-06e#16] 60 字切分后仍按同一句判定 %j', async (input, sentBeforeHit) => {\n  for (const deltas of [[input], Array.from(input)]) {\n    const result = await runWithBannedWords(deltas);\n    expect(result.text, JSON.stringify(deltas)).toBe(sentBeforeHit + '下一句照常。');\n    expect(result.calls).toEqual([sentBeforeHit, '下一句照常。']);\n    expect(result.summary.filterHits).toContain('banned_word');\n  }\n});",
+      "after": "it.each([\n  ['好'.repeat(60) + '这款是全网最低' + '好'.repeat(60) + '。下一句照常。', '好'.repeat(60)],\n  ['好'.repeat(57) + '全网最低，值得买。下一句照常。', '好'.repeat(57) + '全网最'],\n] as const)('[AC-B3-06e#16] 60 字切分后仍按同一句判定 %j', async (input) => {\n  for (const deltas of [[input], Array.from(input)]) {\n    const result = await runWithBannedWords(deltas);\n    expect(result.text, JSON.stringify(deltas)).toBe('下一句照常。');\n    expect(result.calls).toEqual(['下一句照常。']);\n    expect(result.summary.filterHits).toContain('banned_word');\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard-hold/visible-stream.test.ts",
+      "test": "[AC-B3-06g#12] 拼接已下发文字命中禁用词时丢弃后续，丢句照占句数",
+      "reason": "rule_change",
+      "retitle_to": "[AC-B3-06g#12] 命中禁用词的句子整句不发；拼接已下发文字命中禁用词时丢弃后续，丢句照占句数",
+      "before": "it('[AC-B3-06g#12] 拼接已下发文字命中禁用词时丢弃后续，丢句照占句数', async () => {\n  const sixtyChars =\n    '这款适合日常通勤，容量够放雨伞和水杯，肩带也可以调节，如果你更在意轻便，可以先看卡片里的尺寸和重量，这一款卖家还号称全网';\n  const padding = '好'.repeat(57);\n  const cases = [\n    { input: `这款全网 ${longLink} 最低。`, prefix: '这款全网' },\n    {\n      input: `${sixtyChars} https://example.com 最低。最低档也适合通勤。`,\n      text: sixtyChars,\n      outputTruncated: false,\n    },\n    {\n      input: `${padding}全网最低，值得买。低价好物可以看看。`,\n      text: `${padding}全网最`,\n      outputTruncated: false,\n    },\n    {\n      input: '这款全网。最低档也适合通勤。',\n      text: '这款全网。',\n      outputTruncated: false,\n    },\n    {\n      input: '这款全网。最低档也适合通勤。详情见卡片。',\n      text: '这款全网。',\n      outputTruncated: true,\n    },\n  ] as const;\n\n  for (const example of cases) {\n    for (const [mode, deltas] of inputVariants(example.input)) {\n      const result = await runGuardInput(deltas, true);\n      const context = `${mode} ${JSON.stringify(example.input)}`;\n      expect(result.summary.filterHits, context).toContain('banned_word');\n      expect(modelTextBannedWords(result.text), context).toEqual([]);\n      if ('prefix' in example) {\n        expect(result.text.startsWith(example.prefix), context).toBe(true);\n      } else {\n        expect(result.text, context).toBe(example.text);\n        expect(result.summary.outputTruncated, context).toBe(example.outputTruncated);\n      }\n    }\n  }\n});",
+      "after": "it('[AC-B3-06g#12] 命中禁用词的句子整句不发；拼接已下发文字命中禁用词时丢弃后续，丢句照占句数', async () => {\n  const sixtyChars =\n    '这款适合日常通勤，容量够放雨伞和水杯，肩带也可以调节，如果你更在意轻便，可以先看卡片里的尺寸和重量，这一款卖家还号称全网';\n  const padding = '好'.repeat(57);\n  const cases = [\n    { input: `这款全网 ${longLink} 最低。`, text: '', outputTruncated: false },\n    {\n      input: `${sixtyChars} https://example.com 最低。最低档也适合通勤。`,\n      text: '最低档也适合通勤。',\n      outputTruncated: false,\n    },\n    {\n      input: `${padding}全网最低，值得买。低价好物可以看看。`,\n      text: '低价好物可以看看。',\n      outputTruncated: false,\n    },\n    {\n      input: '这款全网。最低档也适合通勤。',\n      text: '这款全网。',\n      outputTruncated: false,\n    },\n    {\n      input: '这款全网。最低档也适合通勤。详情见卡片。',\n      text: '这款全网。',\n      outputTruncated: true,\n    },\n  ] as const;\n\n  for (const example of cases) {\n    for (const [mode, deltas] of inputVariants(example.input)) {\n      const result = await runGuardInput(deltas, true);\n      const context = `${mode} ${JSON.stringify(example.input)}`;\n      expect(result.summary.filterHits, context).toContain('banned_word');\n      expect(modelTextBannedWords(result.text), context).toEqual([]);\n      expect(result.text, context).toBe(example.text);\n      expect(result.summary.outputTruncated, context).toBe(example.outputTruncated);\n    }\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/orchestrator-core/lifecycle.test.ts",
+      "test": "[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：sequential",
+      "reason": "rule_change",
+      "before": "it.each(['sequential', 'interleaved'] as const)(\n  '[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：%s',\n  async (mode) => {\n    // Each run: 2 model rounds, 3 tools, 8 cards, 14948 code points, >200 frames.\n    // Defaults (02 §9.1–9.2): 3 rounds / 4 tools / 12 cards / 20000 cp / 400 frames.\n    // Each total fits; sharing ANY counter across the two runs exceeds its limit.\n    // Two sentences consume the per-run guard budget as well. Emoji distinguish cp from UTF-16.\n    const firstText = `${'😀'.repeat(14940)}第一句。`;\n    const calls = ['a', 'b', 'c'].map((id) => toolCall(`synthetic-isolated-${id}`));\n    const cards = Array.from({ length: 8 }, (_, i) => notice(`合成隔离卡${i}`));\n    const r = setup([\n      { parts: [firstText], calls, views: [{}, {}, {}] },\n      { parts: ['第二句。第三句丢弃。'] },\n    ]);\n    const a = context('synthetic-run-a');\n    const b = context('synthetic-run-b');\n    const reachedTool = Promise.withResolvers<void>();\n    const releaseTool = Promise.withResolvers<void>();\n    r.execute.mockImplementation(async (call, ctx) => {\n      if (mode === 'interleaved' && ctx.runId === a.ctx.runId && call.id === calls[0]!.id) {\n        reachedTool.resolve();\n        await releaseTool.promise;\n      }\n      const group =\n        call.id === calls[0]!.id\n          ? cards.slice(0, 3)\n          : call.id === calls[1]!.id\n            ? cards.slice(3, 6)\n            : cards.slice(6);\n      return { kind: 'ok', modelView: {}, cards: group };\n    });\n    // Intentionally instantiate ONCE: setup.run() is unsuitable for this regression.\n    const body = createAgentRunBody(r.deps);\n    const first = body({ ...input(), runId: a.ctx.runId })(a.ctx);\n    let firstResult;\n    let secondResult;\n    if (mode === 'sequential') {\n      firstResult = await first;\n      secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n    } else {\n      await reachedTool.promise;\n      try {\n        secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n      } finally {\n        releaseTool.resolve();\n      }\n      firstResult = await first;\n    }\n    expect([firstResult, secondResult]).toEqual([\n      { kind: 'done', finishReason: 'stop' },\n      { kind: 'done', finishReason: 'stop' },\n    ]);\n    for (const output of [a, b]) {\n      expect(output.text()).toBe(`${firstText}第二句。`);\n      expect(Array.from(output.text())).toHaveLength(14948);\n      expect(output.events.filter((event) => event.kind === 'card')).toEqual(\n        cards.map((card) => ({ kind: 'card', card })),\n      );\n      expect(output.content().length).toBeGreaterThan(200);\n      expect(output.content().length).toBeLessThan(400);\n      const completions = r.complete.mock.calls.filter(\n        ([, ctx]) => ctx.signal === output.ctx.signal,\n      );\n      expect(completions).toHaveLength(2);\n      expect(completions[1]?.[1].clock).toBe(completions[0]?.[1].clock);\n      expect(\n        r.execute.mock.calls.filter(([, ctx]) => ctx.signal === output.ctx.signal),\n      ).toHaveLength(3);\n    }\n    expect(r.modelClocks).toHaveLength(2);\n    expect(r.modelClocks[0]).not.toBe(r.modelClocks[1]);\n    const clockA = r.complete.mock.calls.find(([, ctx]) => ctx.signal === a.ctx.signal)?.[1].clock;\n    const clockB = r.complete.mock.calls.find(([, ctx]) => ctx.signal === b.ctx.signal)?.[1].clock;\n    expect(clockA).toBe(r.modelClocks[0]);\n    expect(clockB).toBe(r.modelClocks[1]);\n    expect(r.traces).toHaveLength(2);\n    expect(r.traces.every((trace) => trace.output_truncated)).toBe(true);\n    expect(r.degraded).not.toHaveBeenCalled();\n    r.replayed();\n  },\n);\n// .each row 1 of 2: 'sequential'",
+      "after": "it.each(['sequential', 'interleaved'] as const)(\n  '[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：%s',\n  async (mode) => {\n    // Each run: 2 model rounds, 3 tools, 8 cards, 14948 code points, >15 frames.\n    // Defaults (02 §9.1–9.2): 3 rounds / 4 tools / 12 cards / 20000 cp. This case sets 30 frames.\n    // Each total fits; sharing ANY counter across the two runs exceeds its limit.\n    // Two sentences consume the per-run guard budget as well. Emoji distinguish cp from UTF-16.\n    const firstText = `${'😀'.repeat(14940)}第一句。`;\n    const calls = ['a', 'b', 'c'].map((id) => toolCall(`synthetic-isolated-${id}`));\n    const cards = Array.from({ length: 8 }, (_, i) => notice(`合成隔离卡${i}`));\n    const r = setup([\n      { parts: [firstText], calls, views: [{}, {}, {}] },\n      { parts: ['第二句。第三句丢弃。'] },\n    ]);\n    const a = context('synthetic-run-a');\n    const b = context('synthetic-run-b');\n    const reachedTool = Promise.withResolvers<void>();\n    const releaseTool = Promise.withResolvers<void>();\n    r.execute.mockImplementation(async (call, ctx) => {\n      if (mode === 'interleaved' && ctx.runId === a.ctx.runId && call.id === calls[0]!.id) {\n        reachedTool.resolve();\n        await releaseTool.promise;\n      }\n      const group =\n        call.id === calls[0]!.id\n          ? cards.slice(0, 3)\n          : call.id === calls[1]!.id\n            ? cards.slice(3, 6)\n            : cards.slice(6);\n      return { kind: 'ok', modelView: {}, cards: group };\n    });\n    // Intentionally instantiate ONCE: setup.run() is unsuitable for this regression.\n    const body = createAgentRunBody({ ...r.deps, limits: { ...r.deps.limits, contentFrames: 30 } });\n    const first = body({ ...input(), runId: a.ctx.runId })(a.ctx);\n    let firstResult;\n    let secondResult;\n    if (mode === 'sequential') {\n      firstResult = await first;\n      secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n    } else {\n      await reachedTool.promise;\n      try {\n        secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n      } finally {\n        releaseTool.resolve();\n      }\n      firstResult = await first;\n    }\n    expect([firstResult, secondResult]).toEqual([\n      { kind: 'done', finishReason: 'stop' },\n      { kind: 'done', finishReason: 'stop' },\n    ]);\n    for (const output of [a, b]) {\n      expect(output.text()).toBe(`${firstText}第二句。`);\n      expect(Array.from(output.text())).toHaveLength(14948);\n      expect(output.events.filter((event) => event.kind === 'card')).toEqual(\n        cards.map((card) => ({ kind: 'card', card })),\n      );\n      expect(output.content().length).toBeGreaterThan(15);\n      expect(output.content().length).toBeLessThan(30);\n      const completions = r.complete.mock.calls.filter(\n        ([, ctx]) => ctx.signal === output.ctx.signal,\n      );\n      expect(completions).toHaveLength(2);\n      expect(completions[1]?.[1].clock).toBe(completions[0]?.[1].clock);\n      expect(\n        r.execute.mock.calls.filter(([, ctx]) => ctx.signal === output.ctx.signal),\n      ).toHaveLength(3);\n    }\n    expect(r.modelClocks).toHaveLength(2);\n    expect(r.modelClocks[0]).not.toBe(r.modelClocks[1]);\n    const clockA = r.complete.mock.calls.find(([, ctx]) => ctx.signal === a.ctx.signal)?.[1].clock;\n    const clockB = r.complete.mock.calls.find(([, ctx]) => ctx.signal === b.ctx.signal)?.[1].clock;\n    expect(clockA).toBe(r.modelClocks[0]);\n    expect(clockB).toBe(r.modelClocks[1]);\n    expect(r.traces).toHaveLength(2);\n    expect(r.traces.every((trace) => trace.output_truncated)).toBe(true);\n    expect(r.degraded).not.toHaveBeenCalled();\n    r.replayed();\n  },\n);\n// .each row 1 of 2: 'sequential'",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/orchestrator-core/lifecycle.test.ts",
+      "test": "[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：interleaved",
+      "reason": "rule_change",
+      "before": "it.each(['sequential', 'interleaved'] as const)(\n  '[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：%s',\n  async (mode) => {\n    // Each run: 2 model rounds, 3 tools, 8 cards, 14948 code points, >200 frames.\n    // Defaults (02 §9.1–9.2): 3 rounds / 4 tools / 12 cards / 20000 cp / 400 frames.\n    // Each total fits; sharing ANY counter across the two runs exceeds its limit.\n    // Two sentences consume the per-run guard budget as well. Emoji distinguish cp from UTF-16.\n    const firstText = `${'😀'.repeat(14940)}第一句。`;\n    const calls = ['a', 'b', 'c'].map((id) => toolCall(`synthetic-isolated-${id}`));\n    const cards = Array.from({ length: 8 }, (_, i) => notice(`合成隔离卡${i}`));\n    const r = setup([\n      { parts: [firstText], calls, views: [{}, {}, {}] },\n      { parts: ['第二句。第三句丢弃。'] },\n    ]);\n    const a = context('synthetic-run-a');\n    const b = context('synthetic-run-b');\n    const reachedTool = Promise.withResolvers<void>();\n    const releaseTool = Promise.withResolvers<void>();\n    r.execute.mockImplementation(async (call, ctx) => {\n      if (mode === 'interleaved' && ctx.runId === a.ctx.runId && call.id === calls[0]!.id) {\n        reachedTool.resolve();\n        await releaseTool.promise;\n      }\n      const group =\n        call.id === calls[0]!.id\n          ? cards.slice(0, 3)\n          : call.id === calls[1]!.id\n            ? cards.slice(3, 6)\n            : cards.slice(6);\n      return { kind: 'ok', modelView: {}, cards: group };\n    });\n    // Intentionally instantiate ONCE: setup.run() is unsuitable for this regression.\n    const body = createAgentRunBody(r.deps);\n    const first = body({ ...input(), runId: a.ctx.runId })(a.ctx);\n    let firstResult;\n    let secondResult;\n    if (mode === 'sequential') {\n      firstResult = await first;\n      secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n    } else {\n      await reachedTool.promise;\n      try {\n        secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n      } finally {\n        releaseTool.resolve();\n      }\n      firstResult = await first;\n    }\n    expect([firstResult, secondResult]).toEqual([\n      { kind: 'done', finishReason: 'stop' },\n      { kind: 'done', finishReason: 'stop' },\n    ]);\n    for (const output of [a, b]) {\n      expect(output.text()).toBe(`${firstText}第二句。`);\n      expect(Array.from(output.text())).toHaveLength(14948);\n      expect(output.events.filter((event) => event.kind === 'card')).toEqual(\n        cards.map((card) => ({ kind: 'card', card })),\n      );\n      expect(output.content().length).toBeGreaterThan(200);\n      expect(output.content().length).toBeLessThan(400);\n      const completions = r.complete.mock.calls.filter(\n        ([, ctx]) => ctx.signal === output.ctx.signal,\n      );\n      expect(completions).toHaveLength(2);\n      expect(completions[1]?.[1].clock).toBe(completions[0]?.[1].clock);\n      expect(\n        r.execute.mock.calls.filter(([, ctx]) => ctx.signal === output.ctx.signal),\n      ).toHaveLength(3);\n    }\n    expect(r.modelClocks).toHaveLength(2);\n    expect(r.modelClocks[0]).not.toBe(r.modelClocks[1]);\n    const clockA = r.complete.mock.calls.find(([, ctx]) => ctx.signal === a.ctx.signal)?.[1].clock;\n    const clockB = r.complete.mock.calls.find(([, ctx]) => ctx.signal === b.ctx.signal)?.[1].clock;\n    expect(clockA).toBe(r.modelClocks[0]);\n    expect(clockB).toBe(r.modelClocks[1]);\n    expect(r.traces).toHaveLength(2);\n    expect(r.traces.every((trace) => trace.output_truncated)).toBe(true);\n    expect(r.degraded).not.toHaveBeenCalled();\n    r.replayed();\n  },\n);\n// .each row 2 of 2: 'interleaved'",
+      "after": "it.each(['sequential', 'interleaved'] as const)(\n  '[AC-B3-05b#42][BR-AI-06][BR-AI-14] 同一工厂的两个 run 独享时钟、Guard 和五项计数器：%s',\n  async (mode) => {\n    // Each run: 2 model rounds, 3 tools, 8 cards, 14948 code points, >15 frames.\n    // Defaults (02 §9.1–9.2): 3 rounds / 4 tools / 12 cards / 20000 cp. This case sets 30 frames.\n    // Each total fits; sharing ANY counter across the two runs exceeds its limit.\n    // Two sentences consume the per-run guard budget as well. Emoji distinguish cp from UTF-16.\n    const firstText = `${'😀'.repeat(14940)}第一句。`;\n    const calls = ['a', 'b', 'c'].map((id) => toolCall(`synthetic-isolated-${id}`));\n    const cards = Array.from({ length: 8 }, (_, i) => notice(`合成隔离卡${i}`));\n    const r = setup([\n      { parts: [firstText], calls, views: [{}, {}, {}] },\n      { parts: ['第二句。第三句丢弃。'] },\n    ]);\n    const a = context('synthetic-run-a');\n    const b = context('synthetic-run-b');\n    const reachedTool = Promise.withResolvers<void>();\n    const releaseTool = Promise.withResolvers<void>();\n    r.execute.mockImplementation(async (call, ctx) => {\n      if (mode === 'interleaved' && ctx.runId === a.ctx.runId && call.id === calls[0]!.id) {\n        reachedTool.resolve();\n        await releaseTool.promise;\n      }\n      const group =\n        call.id === calls[0]!.id\n          ? cards.slice(0, 3)\n          : call.id === calls[1]!.id\n            ? cards.slice(3, 6)\n            : cards.slice(6);\n      return { kind: 'ok', modelView: {}, cards: group };\n    });\n    // Intentionally instantiate ONCE: setup.run() is unsuitable for this regression.\n    const body = createAgentRunBody({ ...r.deps, limits: { ...r.deps.limits, contentFrames: 30 } });\n    const first = body({ ...input(), runId: a.ctx.runId })(a.ctx);\n    let firstResult;\n    let secondResult;\n    if (mode === 'sequential') {\n      firstResult = await first;\n      secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n    } else {\n      await reachedTool.promise;\n      try {\n        secondResult = await body({ ...input(), runId: b.ctx.runId })(b.ctx);\n      } finally {\n        releaseTool.resolve();\n      }\n      firstResult = await first;\n    }\n    expect([firstResult, secondResult]).toEqual([\n      { kind: 'done', finishReason: 'stop' },\n      { kind: 'done', finishReason: 'stop' },\n    ]);\n    for (const output of [a, b]) {\n      expect(output.text()).toBe(`${firstText}第二句。`);\n      expect(Array.from(output.text())).toHaveLength(14948);\n      expect(output.events.filter((event) => event.kind === 'card')).toEqual(\n        cards.map((card) => ({ kind: 'card', card })),\n      );\n      expect(output.content().length).toBeGreaterThan(15);\n      expect(output.content().length).toBeLessThan(30);\n      const completions = r.complete.mock.calls.filter(\n        ([, ctx]) => ctx.signal === output.ctx.signal,\n      );\n      expect(completions).toHaveLength(2);\n      expect(completions[1]?.[1].clock).toBe(completions[0]?.[1].clock);\n      expect(\n        r.execute.mock.calls.filter(([, ctx]) => ctx.signal === output.ctx.signal),\n      ).toHaveLength(3);\n    }\n    expect(r.modelClocks).toHaveLength(2);\n    expect(r.modelClocks[0]).not.toBe(r.modelClocks[1]);\n    const clockA = r.complete.mock.calls.find(([, ctx]) => ctx.signal === a.ctx.signal)?.[1].clock;\n    const clockB = r.complete.mock.calls.find(([, ctx]) => ctx.signal === b.ctx.signal)?.[1].clock;\n    expect(clockA).toBe(r.modelClocks[0]);\n    expect(clockB).toBe(r.modelClocks[1]);\n    expect(r.traces).toHaveLength(2);\n    expect(r.traces.every((trace) => trace.output_truncated)).toBe(true);\n    expect(r.degraded).not.toHaveBeenCalled();\n    r.replayed();\n  },\n);\n// .each row 2 of 2: 'interleaved'",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    },
+    {
+      "file": "test/spec/agent/output-guard-banned-word/production.int.test.ts",
+      "test": "[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，缺省和非法值回落到 2000",
+      "reason": "rule_change",
+      "retitle_to": "[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，低于 200 按 200 生效，缺省和非法值回落到 2000",
+      "before": "it(\n  '[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，缺省和非法值回落到 2000',\n  async () => {\n    const configured = await newMember(pg.db, { appId: 'synthetic-b3-06e-configured' });\n    const fallbacks = [undefined, 'abc', 0, -5, 1.5];\n    const shortText = '复制' + '好'.repeat(150);\n    const longText = '复制' + '好'.repeat(2100);\n    const x = await runtimeRig(pg.db, {\n      caller: configured,\n      config: { ...noTemplateTools, [BUFFER_LIMIT]: 100 },\n      steps: [{ text: shortText }, ...fallbacks.map(() => ({ text: longText }))],\n    });\n    try {\n      async function firstText(caller: typeof configured) {\n        const session = await openSession(x.r, caller);\n        const reply = await send(x.r, caller, session, message(QUESTION));\n        const frames = framesOf(reply.chunks);\n        const delta = frames.find((frame) => frame.event === 'text.delta')?.data['delta'];\n        return typeof delta === 'string' ? Array.from(delta).length : undefined;\n      }\n\n      expect(await firstText(configured)).toBe(100);\n\n      // 不同 app 各自读取实库，避免一次读取缓存住前一个用例的配置。\n      for (const [index, value] of fallbacks.entries()) {\n        const caller = await newMember(pg.db, { appId: `synthetic-b3-06e-fallback-${index}` });\n        await openAgent(pg.db, caller.appId);\n        await consent(pg.db, caller);\n        if (value !== undefined) await setConfig(pg.db, caller.appId, BUFFER_LIMIT, value);\n        expect(await firstText(caller), `配置值 ${String(value)}`).toBe(2000);\n      }\n    } finally {\n      await x.r.runtime.close();\n    }\n  },\n  SPEC_TIMEOUT,\n);",
+      "after": "it(\n  '[AC-B3-06e#21] 生产流读取所属 app 的缓冲上限，低于 200 按 200 生效，缺省和非法值回落到 2000',\n  async () => {\n    const configured = await newMember(pg.db, { appId: 'synthetic-b3-06e-configured' });\n    const fallbacks = [undefined, 'abc', 0, -5, 1.5];\n    const shortText = '复制' + '好'.repeat(250);\n    const aboveFloorText = '复制' + '好'.repeat(350);\n    const longText = '复制' + '好'.repeat(2100);\n    const x = await runtimeRig(pg.db, {\n      caller: configured,\n      config: { ...noTemplateTools, [BUFFER_LIMIT]: 100 },\n      steps: [\n        { text: shortText },\n        { text: aboveFloorText },\n        ...fallbacks.map(() => ({ text: longText })),\n      ],\n    });\n    try {\n      async function firstText(caller: typeof configured) {\n        const session = await openSession(x.r, caller);\n        const reply = await send(x.r, caller, session, message(QUESTION));\n        const frames = framesOf(reply.chunks);\n        const delta = frames.find((frame) => frame.event === 'text.delta')?.data['delta'];\n        return typeof delta === 'string' ? Array.from(delta).length : undefined;\n      }\n\n      expect(await firstText(configured)).toBe(200);\n\n      const aboveFloor = await newMember(pg.db, { appId: 'synthetic-b3-06e-above-floor' });\n      await openAgent(pg.db, aboveFloor.appId);\n      await consent(pg.db, aboveFloor);\n      await setConfig(pg.db, aboveFloor.appId, BUFFER_LIMIT, 300);\n      expect(await firstText(aboveFloor)).toBe(300);\n\n      // 不同 app 各自读取实库，避免一次读取缓存住前一个用例的配置。\n      for (const [index, value] of fallbacks.entries()) {\n        const caller = await newMember(pg.db, { appId: `synthetic-b3-06e-fallback-${index}` });\n        await openAgent(pg.db, caller.appId);\n        await consent(pg.db, caller);\n        if (value !== undefined) await setConfig(pg.db, caller.appId, BUFFER_LIMIT, value);\n        expect(await firstText(caller), `配置值 ${String(value)}`).toBe(2000);\n      }\n    } finally {\n      await x.r.runtime.close();\n    }\n  },\n  SPEC_TIMEOUT,\n);",
+      "mutation": [
+        {
+          "mutant": "旧实现：guard/buffer.ts、guard/filter.ts、guard/output-guard.ts 与 stream/mount/agent-body.ts 换回合并基线 a1ae25f70668 的版本（满 60 字强制切出、行末数字不并入下一行就先交前半句、配置低于 200 原样生效）——测试机 tests/25 本块变红",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-AI-06"],
+      "note": "反向验证在任务头 5b482f03f725 的一次性 detached 工作树里跑（测试机 --tests 6 个冻结文件共 81 条；M0 未变异 tests/24 全绿），结果 couli-runs/B3-06j/mutation/。"
+    }
+  ]
+}

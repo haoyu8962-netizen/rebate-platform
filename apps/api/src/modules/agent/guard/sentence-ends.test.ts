@@ -100,7 +100,7 @@ it('[AC-B3-06f#20] the clean line before a banned one in the same segment still 
   for (const deltas of everySplit(input)) {
     const result = await run(deltas, WORDS);
     expect(result.text, JSON.stringify(deltas)).toBe('质量不错，券后见卡片\n');
-    expect(result.calls, JSON.stringify(deltas)).toEqual(['质量不错，券后', '见卡片\n']);
+    expect(result.calls, JSON.stringify(deltas)).toEqual(['质量不错，券后见卡片\n']);
     expect(result.summary.filterHits, JSON.stringify(deltas)).toEqual(['amount', 'banned_word']);
     expect(result.summary.outputTruncated, JSON.stringify(deltas)).toBe(true);
   }
@@ -110,7 +110,8 @@ it.each([
   [
     '这款是全网最低，券后29.9\n这款不错。第三句。',
     '这款是全网最低，券后见卡片\n这款不错。',
-    ['这款是全网最低，券后', '见卡片\n这款不错。'],
+    // B3-06j 实现第 2 次 (S1-1): no amount across the held break, each sentence reviewed alone.
+    ['这款是全网最低，券后见卡片\n', '这款不错。'],
     true,
   ],
   ['看 https://example.com/a?b=1。第二句。第三句。', '看。第二句。', ['看。', '第二句。'], true],

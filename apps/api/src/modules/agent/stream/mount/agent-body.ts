@@ -156,8 +156,17 @@ export function sessionProducts(
 const BUFFER_MAX_KEY = 'agent.guard.buffer_max_chars';
 /** Its default, also for a missing, unreadable or invalid value. */
 const DEFAULT_BUFFER_MAX = 2000;
+/**
+ * The least limit that takes effect (BR-AI-06 补条「缓冲上限」, owner decision 2026-12-04: a configured
+ * value below it reads as it). A sentence is cut only at the limit, so a small one would bring the
+ * cut inside a sentence back.
+ */
+const MIN_BUFFER_MAX = 200;
 
-/** agent.guard.buffer_max_chars of `appId`, read anew per run: a whole number ≥ 1, else 2000. */
+/**
+ * agent.guard.buffer_max_chars of `appId`, read anew per run: a whole number ≥ 1, read as at least
+ * MIN_BUFFER_MAX; else 2000.
+ */
 export async function bufferMaxChars(
   config: AgentDegradedPorts['config'] | undefined,
   appId: string,
@@ -166,7 +175,7 @@ export async function bufferMaxChars(
   try {
     const value = (await config.configValue(appId, BUFFER_MAX_KEY))?.value;
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
-      ? value
+      ? Math.max(MIN_BUFFER_MAX, value)
       : DEFAULT_BUFFER_MAX;
   } catch {
     return DEFAULT_BUFFER_MAX;
