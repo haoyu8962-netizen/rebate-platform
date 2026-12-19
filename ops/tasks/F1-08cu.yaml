@@ -8,7 +8,10 @@ type: impl
 # 不做：真接导出存储（那是 B1-30 之后的适配器任务，台账里还没有对应条目——编排另议）；契约不加「原因类型」字段，前端不改、【重试】按钮不隐藏（failure_reason 是自由文本，不靠匹配文案判断）；下载链接获取失败的提示不改（存储没接入时任务到不了「已完成」，走不到下载）。
 # 规则测试（Codex 写，只新增一个文件 test/spec/admin/export-worker/storage-unavailable.int.test.ts，目录里已有文件一律不改）：① 存储 put 抛 ExportStoreUnavailableError → 任务 failed，failure_reason 含「未接入」、不含「稍后重试」、不超过 200 字、不含错误对象里的任何文字；② put 抛别的错误（含带敏感字样的 message）→ failure_reason 不含「未接入」、不含该敏感字样，任务 failed；③ 两种情形都不留下导出对象、之后可按原接口重试（状态回 queued、failure_reason 清空）。①须在主干上因断言而红。
 # 冻结用例：test/spec/admin/export-worker/**、test/spec/admin/exports/**、test/spec/platform/export-store/** 已有文件不改，须全绿（worker.int.test.ts [AC-B1-34e#16] 只断言 failure_reason 非空且不含敏感字样，不钉文案——入账前只读核过）。
-# 评审：普通档（RV1 / L2，体检定级；不碰资金、归属、授权），Codex 一轮起。没有前端改动，不送 Gemini；送审前起后台用假数据看一眼失败行里这句原因在 1440 与 1280 宽下的折行。证据边界：验收以规则测试为限；staging 上「导出失败时显示新原因」随下一次 staging 部署顺带看一眼，不专门造数据。
+# 评审：体检定普通档（RV1 / L2；不碰资金、归属、授权），入账时照此写了「普通档」——落地时可信工具按路径（admin 模块 application 层）算出 RV2、拒绝 general 评审，实际按 money 口径评（D10-4269 ①），Codex 一轮起。没有前端改动，不送 Gemini；送审前起后台用假数据看一眼失败行里这句原因在 1440 与 1280 宽下的折行。证据边界：验收以规则测试为限；staging 上「导出失败时显示新原因」随下一次 staging 部署顺带看一眼，不专门造数据。
+# 2026-12-19 落地（#1246，主干 6d26574；编排 D10-4269 读过实现后合并）。照上面做了：只有 instanceof ExportStoreUnavailableError 的写入失败改写成「导出存储未接入，现在无法生成导出文件；重试不会成功，请联系技术人员接入后再导出」（新导出的纯函数 storageFailureReason），超时与别的写入失败原句不变。规则测试 3 条只新增（Codex 写 1 次，评审 1 轮 pass；第 ③ 条因夹具没有重试接口，照 [AC-B1-34f#24] 把任务置回待处理再跑来代表重试）；评审留下的两条范围外提醒（没钉「重试不会成功」、没演超时）由实现方单测 UNIT#1–#3 钉住。实现 1 轮；Codex money 评审 1 轮 pass、无发现（被工具拒掉的那次 general 没占轮次）。
+# 证据边界：测试机相关 18 个文件 191 条、分段 fast 四段全绿，整套由 PR 必过检查跑过；失败行折行用假数据在真浏览器看过（1440 折 4 行，与现有最长句同高；1280 折 10 行，现有最长句 12 行；不撑破、【重试】可见、控制台 0）——没有连真实后端、没有真实环境闭环，不算验收完成。**合并后 staging / prod 的导出仍然失败，只是原因说了实话**；导出存储适配器由编排记进生产核对清单（D10-4267）。
+# 已知、未改，归收尾单：(f) identity 的 data-copy-worker.ts 用同一个存储，存储没接入时个人信息副本一律写「副本文件存放失败，请重新登记」（D10-4267，动前先核这句给谁看、有没有冻结用例钉文案）；(g) FU-EXPORTS-STATUS-COL-WIDTH——导出记录页「状态」列没有自己的宽度，1280 宽下只有 84px，失败原因每行只放三四个字（原有，新句更明显；D10-4269 ②）。
 refs: [BR-ID-42]
 refs_hash:
   BR-ID-42: 2f9cd1710ed3
@@ -25,4 +28,5 @@ accept:
   - 'test/spec/admin/export-worker/**'
   - 'test/spec/admin/exports/**'
   - 'test/spec/platform/export-store/**'
-status: todo
+status: done
+pr: 1246
