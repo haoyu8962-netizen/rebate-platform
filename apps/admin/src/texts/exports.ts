@@ -38,7 +38,9 @@ export const exportsTexts = {
   resource: {
     users: '用户列表',
     audit_logs: '操作日志',
+    tax_withdrawals: '涉税季度导出',
     ledger: '余额流水',
+    orders: '订单列表',
   },
   columns: {
     id: '任务编号',
