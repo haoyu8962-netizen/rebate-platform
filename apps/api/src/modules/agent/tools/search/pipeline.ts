@@ -118,11 +118,37 @@ function tieBreak(a: Prepared, b: Prepared): number {
   );
 }
 
+/** BR-AI-09 relevance: upstream rank interleave, equal ranks by the fixed tie order. */
+function byRank(a: Prepared, b: Prepared): number {
+  return a.ranked.rank - b.ranked.rank || tieBreak(a, b);
+}
+
+/**
+ * B3-04l: the candidate's sales figure, or null when the upstream gave none. A non-finite value is
+ * unknown as well; nothing is ever estimated, and 0 stays a real figure.
+ */
+function knownSales(row: Prepared): number | null {
+  const sales = row.ranked.candidate.sales;
+  return typeof sales === 'number' && Number.isFinite(sales) ? sales : null;
+}
+
+/**
+ * BR-AI-09 sales_desc (B3-04l): known sales (0 included) first, descending, equal sales by the
+ * fixed tie order. Two unknown figures retain upstream rank. The upstream may only supply
+ * its default order, so this fallback does not imply that actual sales figures are available.
+ */
+function bySales(a: Prepared, b: Prepared): number {
+  const salesA = knownSales(a);
+  const salesB = knownSales(b);
+  if (salesA === null && salesB === null) return byRank(a, b);
+  return compareDesc(salesA, salesB) || tieBreak(a, b);
+}
+
 /** BR-AI-09: no comparator reads commission, and relevance reads no rebate either. */
 function comparator(sort: SearchSort): (a: Prepared, b: Prepared) => number {
   switch (sort) {
     case 'relevance':
-      return (a, b) => a.ranked.rank - b.ranked.rank || tieBreak(a, b);
+      return byRank;
     case 'final_price_asc':
       return tieBreak;
     case 'rebate_desc':
@@ -131,8 +157,7 @@ function comparator(sort: SearchSort): (a: Prepared, b: Prepared) => number {
         compareDesc(a.card.rebate_max_fen, b.card.rebate_max_fen) ||
         tieBreak(a, b);
     case 'sales_desc':
-      return (a, b) =>
-        compareDesc(a.ranked.candidate.sales, b.ranked.candidate.sales) || tieBreak(a, b);
+      return bySales;
   }
 }
 

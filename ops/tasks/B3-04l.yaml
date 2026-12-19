@@ -1,0 +1,18 @@
+id: B3-04l
+repo: rebate-platform
+title: 'Agent 找货按销量排序时，不用价格重排没有销量数据的商品（#1181）'
+type: impl
+# 2026-12-13 负责人指定按审查结果修复。商品缺真实销量时仅保留平台内原名次，按名次交错，不提供虚构销量。
+# 已知销量（包括 0）仍在未知之前，已知同销量和未知同名次按到手价、商品编号决胜。不改联盟协议、金额或归属。
+refs: [BR-AI-09]
+refs_hash:
+  BR-AI-09: b0aaba683658
+deps: [B3-04b]
+paths:
+  - 'apps/api/src/modules/agent/tools/search/pipeline.ts'
+test_paths:
+  - 'test/spec/agent/search-sales-rank/**'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/agent/search-sales-rank/**']
+status: todo
