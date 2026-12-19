@@ -1,0 +1,30 @@
+id: F1-08cw
+repo: rebate-platform
+title: '后台某一页显示出错时不再整站白屏：只把内容区换成「本页出错」并给【重试】，侧栏、顶栏与【退出】保留；外壳自身出错有兜底页（体检 A4-01）'
+type: impl
+# 2026-12-19 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；编排 D10-4235 排的第 8 张，D10-4272 准接）。只改后台前端外壳；**不动**后端、契约、任何页面的读写与发出的请求、会话逻辑。没有对应的 08 业务规则（普通的健壮性缺陷），所以 refs 为空。
+# 现状（主干读代码）：整个 apps/admin/src 没有任何错误边界；外壳把页面内容直接放进内容区（App.tsx 的 ListInstance 里）。任何一页在显示时抛错——前端缺陷，或接口回了与契约不符的内容（例如某个金额字段是 null，金额换算在显示时直接抛错）——React 会把整棵树卸掉：全白，侧栏、顶栏、【退出】都没了；刷新后同一条数据还在就再次白屏，别的菜单也点不进去。
+# 做：新目录 components/error-boundary 放错误边界本体；App.tsx 只做接线。① 页面级：包住内容区里的页面。出错时只把内容区换成一块说明——写明本页显示出错、别的页面不受影响；给【重试】（重新挂载本页、重新读取）；并提醒「如果刚才提交过操作，先核对结果，不要直接重复提交」（资金页出错时运营不知道刚才那一下成没成）。侧栏、顶栏、【退出】、顶栏搜索照常可用。**换页就复位**：从出错页点侧栏去别的菜单、再点当前菜单、后退 / 前进换了地址，都要显示目标页而不是继续显示出错（体检修法核对：只按页面实例号复位不够，普通跳转实例号不变，须按地址复位）。② 外壳级兜底：外壳自身（侧栏、顶栏等）出错时显示一张整页的兜底说明与【刷新页面】，不白屏。
+# 说明里**不显示**报错原文与堆栈（可能带业务数据），只照 React 默认写进浏览器控制台；不用「暂无数据」之类会被看成空结果的说法；说明用报错样式（role="alert"）。没出错时页面结构一字不变（边界不加任何包裹元素）。
+# **不做**：上报错误到服务端或监控；数据层按契约校验回包内容（体检另条）；逐页修那些会抛错的显示代码；弹窗 / 抽屉内部单独的边界（它们出错由页面级边界接住）；H5 与三端。
+# 规则测试（Codex 写，只新增，新目录）：用外壳的页面注入口挂一个会抛错的页面——① 内容区出现出错说明与【重试】，侧栏菜单、顶栏【退出】仍在且可点；② 点侧栏别的菜单 → 显示那一页（不再显示出错）；③ 再点当前菜单、点【重试】→ 页面重新挂载，这次不抛错就正常显示，仍抛错就仍是出错说明；④ 说明里不含报错原文；⑤ 一个真实页面（提现审核列表）拿到金额为 null 的回包 → 是出错说明而不是白屏，且能点到别的菜单；⑥ 没出错时内容区的结构与主干相同。每条在主干上须因断言而红（⑥ 除外，它是防回归）。外壳级兜底由实现方单测钉。
+# 冻结用例一律不改、须全绿，多红一条就停下报编排：admin-shell、admin-antd、admin-antd-stepup、admin-search、admin-dashboard、admin-list-components、admin-session-continuity、admin-unsaved-guard、admin-honest-notes、admin-auth、admin-planned、admin-withdrawals、admin-route-status-param、admin-user-tabs、admin-responsive、admin-dark。全局约束照旧：中文只在 texts/**，不许字面色值与颜色名字符串。注意 F1-08ct 的教训：新加的这一层不得让外壳多渲染、不得触发页面重读（admin-session-continuity 盯着）。
+# 评审：体检定普通档（RV1 / L2）；以可信工具按路径算出的档为准（动到 App.tsx，预计算成 RV2 → Codex 按 money 口径评）。有界面改动：送审前真实启动后台，实际造一次页面出错（1440 与 1280 宽、深色），把重试、换菜单、退出逐个操作一遍，截真图送 Gemini 把关（最多 2 轮）。证据边界：验收以规则测试加假服务走查为限，没有连真实后端，PR 里照实写。
+# 路径与在途任务重叠：App.tsx 与 F1-08cj / ck / cl、B2-08g、F1-08ao 重叠，照 D10-4271 (1) 不挡（都没人在做或是冻结项）。
+refs: []
+refs_hash: {}
+deps: [F1-08cv]
+paths:
+  - 'apps/admin/src/App.tsx'
+  - 'apps/admin/src/components/error-boundary/**' # 新目录
+  - 'apps/admin/src/layout/pages.tsx'
+  - 'apps/admin/src/texts/shell.ts'
+test_paths:
+  - 'test/spec/frontend/admin-error-boundary/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-error-boundary/**'
+  - 'test/spec/frontend/{admin-shell,admin-antd,admin-antd-stepup,admin-search,admin-dashboard,admin-list-components,admin-session-continuity,admin-unsaved-guard,admin-honest-notes,admin-auth,admin-planned,admin-withdrawals,admin-route-status-param,admin-user-tabs,admin-responsive,admin-dark}/**'
+status: todo
