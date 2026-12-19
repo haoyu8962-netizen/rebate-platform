@@ -42,6 +42,7 @@ import {
   useNavigate,
   type InitialEntry,
 } from 'react-router';
+import { ErrorBoundary, PageErrorBoundary } from './components/error-boundary/index.ts';
 import { PlannedOperationsContext } from './components/planned/index.ts';
 import {
   SessionExpiry,
@@ -50,7 +51,14 @@ import {
 } from './components/session-expiry/index.ts';
 import { UnsavedProvider, useLeaveGuard } from './components/unsaved/index.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
-import { LoadFailedPage, NoPermissionPage, PagePending, WelcomePage } from './layout/pages.tsx';
+import {
+  LoadFailedPage,
+  NoPermissionPage,
+  PageErrorPage,
+  PagePending,
+  ShellErrorPage,
+  WelcomePage,
+} from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
 import { TopBar } from './layout/TopBar.tsx';
 import { AdjustmentsPage } from './pages/adjustments/index.ts';
@@ -627,54 +635,56 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
 
   return (
     <ConfigProvider locale={zhCN} theme={theme} button={{ autoInsertSpace: false }}>
-      <ShellRouter kind={options.router ?? 'memory'} initialRoute={options.initialRoute}>
-        <Refine
-          routerProvider={routerProvider}
-          resources={RESOURCES}
-          dataProvider={dataProviders}
-          accessControlProvider={accessControlProvider}
-          authProvider={auth ?? HOST_AUTH}
-          options={{ disableTelemetry: true }}
-        >
-          {signedIn || auth === undefined ? (
-            <PlannedOperationsContext value={options.plannedOperations ?? NO_PLANNED}>
-              <UnsavedProvider>
-                <ShellFrame
-                  options={options}
-                  account={account}
-                  state={state}
-                  access={access}
-                  groups={groups}
-                  landing={landing}
-                  returnAddress={returnAddress}
-                  onLanded={() => {
-                    setLanding(false);
-                    setReturnAddress(undefined);
-                  }}
-                  onRefresh={loadPermissions}
-                  onLogout={onLogout}
-                />
-              </UnsavedProvider>
-              {auth === undefined ? null : <SessionExpiry auth={auth} />}
-            </PlannedOperationsContext>
-          ) : (
-            <LoginRoute
-              auth={auth}
-              environment={options.environment}
-              router={options.router ?? 'memory'}
-              signOutReason={signOutReason}
-              onSwitchAccount={forgetSignOutReason}
-              onComplete={(replaced) => {
-                // Opened at /login: an address still waiting for its landing (the session ended
-                // before the permissions were read) is kept.
-                if (replaced !== undefined) setReturnAddress(replaced);
-                setLanding(true);
-                setEntered(true);
-              }}
-            />
-          )}
-        </Refine>
-      </ShellRouter>
+      <ErrorBoundary fallback={() => <ShellErrorPage />}>
+        <ShellRouter kind={options.router ?? 'memory'} initialRoute={options.initialRoute}>
+          <Refine
+            routerProvider={routerProvider}
+            resources={RESOURCES}
+            dataProvider={dataProviders}
+            accessControlProvider={accessControlProvider}
+            authProvider={auth ?? HOST_AUTH}
+            options={{ disableTelemetry: true }}
+          >
+            {signedIn || auth === undefined ? (
+              <PlannedOperationsContext value={options.plannedOperations ?? NO_PLANNED}>
+                <UnsavedProvider>
+                  <ShellFrame
+                    options={options}
+                    account={account}
+                    state={state}
+                    access={access}
+                    groups={groups}
+                    landing={landing}
+                    returnAddress={returnAddress}
+                    onLanded={() => {
+                      setLanding(false);
+                      setReturnAddress(undefined);
+                    }}
+                    onRefresh={loadPermissions}
+                    onLogout={onLogout}
+                  />
+                </UnsavedProvider>
+                {auth === undefined ? null : <SessionExpiry auth={auth} />}
+              </PlannedOperationsContext>
+            ) : (
+              <LoginRoute
+                auth={auth}
+                environment={options.environment}
+                router={options.router ?? 'memory'}
+                signOutReason={signOutReason}
+                onSwitchAccount={forgetSignOutReason}
+                onComplete={(replaced) => {
+                  // Opened at /login: an address still waiting for its landing (the session ended
+                  // before the permissions were read) is kept.
+                  if (replaced !== undefined) setReturnAddress(replaced);
+                  setLanding(true);
+                  setEntered(true);
+                }}
+              />
+            )}
+          </Refine>
+        </ShellRouter>
+      </ErrorBoundary>
     </ConfigProvider>
   );
 }
@@ -1049,7 +1059,11 @@ function ShellFrame({
             className="admin-content"
             aria-busy={state.status === 'loading'}
           >
-            <ListInstance>{content}</ListInstance>
+            <ListInstance>
+              <PageErrorBoundary fallback={(retry) => <PageErrorPage onRetry={retry} />}>
+                {content}
+              </PageErrorBoundary>
+            </ListInstance>
           </Layout.Content>
         </ListMemoryProvider>
       </Layout>

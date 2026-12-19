@@ -17,6 +17,14 @@ export const shellTexts = {
   loadFailedTitle: '权限加载失败',
   loadFailedDescription: '暂时取不到本账号的权限点，请稍后重试。',
   retry: '重试',
+  // 某一页显示时出错（F1-08cw，components/error-boundary）：只换掉内容区。
+  pageErrorTitle: '本页显示出错了',
+  pageErrorDescription:
+    '别的页面不受影响：可以点【重试】，或从左侧换一个菜单。如果刚才提交过操作，请先到对应列表核对结果，不要直接重复提交。多次出现时，请把是哪一页、什么时间告诉技术人员。',
+  // 外壳自身出错：整页兜底，只能刷新。
+  shellErrorTitle: '后台显示出错了',
+  shellErrorDescription: '请刷新页面。如果刚才提交过操作，刷新后请先核对结果，不要直接重复提交。',
+  reloadPage: '刷新页面',
   pagePendingDescription: '该页面尚未接入，接入后在这里显示。',
 } as const;
 
