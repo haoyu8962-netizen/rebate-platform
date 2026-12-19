@@ -11,7 +11,7 @@ refs_hash:
   BR-AI-05: 2ac35e2cd8ef
   BR-AI-07: 008ba010d26b
   BR-AI-14: baabccb5a4f1
-  BR-AI-15: d3070a739c03
+  BR-AI-15: b7873473d5eb
 deps: [B3-05p]
 paths:
   - 'apps/api/src/modules/agent/orchestrator/**'

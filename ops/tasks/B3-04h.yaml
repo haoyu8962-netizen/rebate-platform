@@ -13,7 +13,7 @@ refs: [BR-PROD-03, BR-AI-04, BR-TEXT-14]
 refs_hash:
   BR-PROD-03: 103a31348f69
   BR-AI-04: 7a3d1028368d
-  BR-TEXT-14: 03efe07a1523
+  BR-TEXT-14: 1620502e1cc4
 deps: [B1-07a, B3-04f]
 paths:
   - 'apps/api/src/modules/parsing/application/**'

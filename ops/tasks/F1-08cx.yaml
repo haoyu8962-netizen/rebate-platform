@@ -10,7 +10,7 @@ type: impl
 # 冻结用例除 SOURCE#1 外一律不改、须全绿，多红一条就停下报编排：admin-union-pids、admin-union-pids-options、admin-unions、admin-exports-filters、admin-ledger-export、admin-users-export、admin-audit-logs、admin-antd、admin-dashboard，以及读后台字典的 content/admin-dict、content/dict-admin。全局约束照旧：中文只在 texts/** 与契约字典，不许字面色值与颜色名字符串。 评审：体检定普通档（RV1 / L2）；以可信工具按路径算出的档为准。有界面改动：送审前真实启动后台（假服务），1440 与 1280 宽看推广位列表、登记下拉、导出记录来源下拉，截真图送 Gemini（最多 2 轮）。证据边界：规则测试加假服务走查，没有连真实后端。
 refs: [BR-TEXT-25]
 refs_hash:
-  BR-TEXT-25: 07cbf98d4744
+  BR-TEXT-25: ac3a7de401b6
 deps: [F1-08cw]
 paths:
   - 'contracts/texts.admin.default.json'
