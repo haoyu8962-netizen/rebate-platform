@@ -2,8 +2,8 @@
 // is not wired yet, a failed permission load, and what stands in for a page or a shell that failed
 // to render (antd Result / Card / Empty).
 import { LockOutlined } from '@ant-design/icons';
-import { Avatar, Button, Card, Empty, Flex, Result, Typography } from 'antd';
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { Avatar, Button, Card, Empty, Flex, Result, Typography, theme } from 'antd';
+import { useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { useHref, useLinkClickHandler } from 'react-router';
 import { noPermissionTexts, shellTexts } from '../texts/shell.ts';
 
@@ -127,14 +127,42 @@ export function LoadFailedPage({ onRetry }: { readonly onRetry: () => void }) {
  * F1-08cz: when it comes up (also again after 【重试】 failed) the focus moves onto it, so the next
  * Tab reaches 【重试】 instead of starting over at the top of the page. It mounts only for the page
  * that failed, so no other page's focus is touched.
+ * The card draws its own focus ring, the same as antd buttons (token.lineWidthFocus,
+ * token.colorPrimaryBorder), and only when the browser would show one (:focus-visible): keyboard
+ * users see where they are, a mouse click shows nothing.
  */
 export function PageErrorPage({ onRetry }: { readonly onRetry: () => void }) {
+  const { token } = theme.useToken();
   const ref = useRef<HTMLDivElement>(null);
+  const [ringShown, setRingShown] = useState(false);
   useEffect(() => {
     ref.current?.focus();
   }, []);
+  const onFocus = (event: FocusEvent<HTMLDivElement>): void => {
+    // Only the card itself, not 【重试】 inside it (focus events bubble in React).
+    if (event.target !== event.currentTarget) return;
+    setRingShown(focusVisibleOn(event.currentTarget));
+  };
+  const onBlur = (event: FocusEvent<HTMLDivElement>): void => {
+    if (event.target !== event.currentTarget) return;
+    setRingShown(false);
+  };
   return (
-    <Card ref={ref} role="alert" tabIndex={-1}>
+    <Card
+      ref={ref}
+      role="alert"
+      tabIndex={-1}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      style={
+        ringShown
+          ? {
+              outline: `${token.lineWidthFocus}px solid ${token.colorPrimaryBorder}`,
+              outlineOffset: 1,
+            }
+          : {}
+      }
+    >
       <Result
         status="error"
         title={<h2 className="admin-plain-heading">{shellTexts.pageErrorTitle}</h2>}
@@ -153,6 +181,15 @@ export function PageErrorPage({ onRetry }: { readonly onRetry: () => void }) {
       />
     </Card>
   );
+}
+
+/** Whether the browser would show a focus ring on the element; a browser that cannot say: yes. */
+function focusVisibleOn(element: HTMLElement): boolean {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return true;
+  }
 }
 
 const reloadWindow = (): void => window.location.reload();

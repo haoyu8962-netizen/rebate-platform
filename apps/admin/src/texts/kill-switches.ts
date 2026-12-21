@@ -183,6 +183,8 @@ export const killSwitchesTexts = {
   unconnected: {
     // F1-08cz: the title does not start with a business verb (开启 / 暂停 …): nothing changes.
     confirmTitle: (name: string): string => `保存${name}的取值`,
+    // F1-08cz: the row's action and the step-up operation say the same (no 开启 / 暂停).
+    action: '修改取值',
     on: '开（未接入）',
     off: '关（未接入）',
     effect: '保存后只记下取值，不会有实际效果。',

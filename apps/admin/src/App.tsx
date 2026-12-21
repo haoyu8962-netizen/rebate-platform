@@ -478,9 +478,35 @@ export function createAdminShell(options: AdminAppOptions): ReactElement {
   // F1-08cz: AdminApp itself (session, permissions, theme) may throw too; that would leave a blank
   // page. ShellErrorPage needs neither the router nor Refine, so it stands outside AdminApp.
   return (
-    <ErrorBoundary fallback={() => <ShellErrorPage />}>
+    <ErrorBoundary fallback={() => <OuterShellErrorPage />}>
       <AdminApp options={options} />
     </ErrorBoundary>
+  );
+}
+
+/** The admin theme when it can be built; antd's own when building it throws too. */
+function themeOrDefault(): ThemeConfig | undefined {
+  try {
+    return createAntdTheme();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The outer fallback stands outside AdminApp's ConfigProvider, so it brings its own: the page keeps
+ * the admin colours for 【刷新页面】 and the icon. A theme that throws as well leaves antd's default
+ * rather than breaking this page in turn.
+ */
+function OuterShellErrorPage(): ReactElement {
+  const [shellTheme] = useState(themeOrDefault);
+  return (
+    <ConfigProvider
+      {...(shellTheme === undefined ? {} : { theme: shellTheme })}
+      button={{ autoInsertSpace: false }}
+    >
+      <ShellErrorPage />
+    </ConfigProvider>
   );
 }
 

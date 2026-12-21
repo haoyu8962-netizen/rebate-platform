@@ -529,20 +529,23 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const code = { fontFamily: token.fontFamilyCode } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
-  // F1-08cz: every column but 筛选条件 has its own width (fixed table layout): 状态 fits a failure
-  // reason about ten characters a line, 资源 the longest name on one line; 筛选条件 takes the rest
-  // on one line, cut with an ellipsis and shown whole on hover.
+  // F1-08cz: a middle table (8px side padding, like the other admin lists) where every column but
+  // 筛选条件 has its own width (fixed layout, 864 in all): 状态 (≥140) fits a failure reason about ten
+  // characters a line, 资源 (≥124) the longest name on one line, the times (minutes, no seconds) on
+  // one line. 筛选条件 takes the rest, about 146px at 1280 wide and 306px at 1440 (sidebar open), on
+  // up to two lines, cut with an ellipsis and shown whole on hover: a row is two lines high anyway
+  // (the task number wraps, 状态 has a second line), so two lines of filters add no height.
   const columns: TableColumnsType<ExportRow> = [
     {
       key: 'id',
       title: t.columns.id,
-      width: 150,
+      width: 136,
       render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.id}</span>,
     },
     {
       key: 'resource',
       title: t.columns.resource,
-      width: 128,
+      width: 124,
       render: (_, row) => resourceLabel(row.resource),
     },
     {
@@ -550,9 +553,12 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       title: t.columns.filters,
       render: (_, row) => (
         <Flex vertical gap={4} align="flex-start">
-          <Typography.Text ellipsis={{ tooltip: row.filters_summary }} style={{ maxWidth: '100%' }}>
+          <Typography.Paragraph
+            ellipsis={{ rows: 2, tooltip: row.filters_summary }}
+            style={{ marginBottom: 0, maxWidth: '100%' }}
+          >
             {row.filters_summary}
-          </Typography.Text>
+          </Typography.Paragraph>
           {row.masked ? null : <Tag style={{ marginInlineEnd: 0 }}>{t.unmasked}</Tag>}
         </Flex>
       ),
@@ -560,7 +566,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'status',
       title: t.columns.status,
-      width: 148,
+      width: 140,
       render: (_, row) => {
         const shown = shownStatus(row, now);
         return (
@@ -586,7 +592,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'createdBy',
       title: t.columns.createdBy,
-      width: 96,
+      width: 88,
       ellipsis: true,
       onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
@@ -595,7 +601,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'createdAt',
       title: t.columns.createdAt,
-      width: 150,
+      width: 140,
       render: (_, row) => (
         <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
       ),
@@ -603,7 +609,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'expiresAt',
       title: t.columns.expiresAt,
-      width: 150,
+      width: 140,
       render: (_, row) => (
         <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.expires_at)}</span>
       ),
@@ -611,7 +617,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 100,
+      width: 96,
       render: (_, row) => {
         const shown = shownStatus(row, now);
         const inFlight = busy.has(row.id);
@@ -692,6 +698,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
         {loadingLine}
         <Table<ExportRow>
           rowKey="id"
+          size="middle"
           tableLayout="fixed"
           columns={columns}
           dataSource={data.items as ExportRow[]}

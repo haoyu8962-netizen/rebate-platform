@@ -108,7 +108,9 @@ function ExpiryLine({ auth, endsAt }: ExpiryLineProps): ReactElement {
     const root = document.documentElement;
     const height = line.current?.getBoundingClientRect().height ?? 0;
     root.style.setProperty(EXPIRY_LINE_SPACE, `${Math.ceil(height) + token.margin * 2}px`);
-    return () => root.style.removeProperty(EXPIRY_LINE_SPACE);
+    return () => {
+      root.style.removeProperty(EXPIRY_LINE_SPACE);
+    };
   }, [token.margin]);
   return (
     <Flex

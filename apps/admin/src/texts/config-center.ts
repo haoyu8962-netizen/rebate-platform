@@ -90,9 +90,13 @@ export const configCenterTexts = {
     effect: '生效信息',
     effectText:
       '保存后不一定立刻生效：服务端有缓存，App 与 H5 要等重新取到配置才更新；已提交的业务单不受影响',
-    // F1-08cz: the 提现设置 group, as its note says: the server reads these when a withdrawal is
-    // submitted, so a save applies at once and withdrawals already submitted keep their terms.
+    // F1-08cz: the 提现设置 group. Its `withdraw.*` keys (limits, counts, payee kinds; automatic
+    // payout is decided once at submission) are read when a withdrawal is submitted, so a save
+    // applies at once and withdrawals already submitted keep their terms. Its `payout.*` keys are
+    // read again when the payout runs (e.g. a lower payout.single_cap_fen stops a submitted, not
+    // yet paid withdrawal), so those get payoutEffectText instead.
     withdrawEffectText: '保存后立即生效；已经提交的提现单不受新配置影响',
+    payoutEffectText: '保存后立即生效；已经提交、还没打款完成的提现单，之后的处理也按新配置进行',
     version: '版本',
     updated: '最近修改',
     updatedLine: (by: string, at: string | null): string => (at === null ? by : `${by} · ${at}`),

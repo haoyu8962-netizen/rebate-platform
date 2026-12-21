@@ -62,6 +62,9 @@ export function useSignOutReason(
 ): SignOutReasonState {
   const [reason, setReason] = useState<SignOutReason | undefined>(undefined);
   const lastNotice = useRef<ExpiryNotice | null>(null);
+  // The guard lastNotice (and the reason shown) came from. Another guard starts afresh: the old
+  // one's notice must not explain the new one's end, nor its reason stay on the login page.
+  const noticeGuard = useRef(auth);
   // Noted once per guard, during the render that first sees it (state, so a discarded render or a
   // StrictMode re-run keeps the same record).
   const [first, setFirst] = useState(() => ({ auth, live: liveOf(auth) }));
@@ -70,6 +73,13 @@ export function useSignOutReason(
   // The record whose end before the subscription was already reported (effects may run again).
   const reportedFirst = useRef<typeof first | null>(null);
   useEffect(() => {
+    // Only when the guard changed: an effect run again for the same guard (StrictMode, `first`
+    // settling) keeps both.
+    if (noticeGuard.current !== auth) {
+      noticeGuard.current = auth;
+      lastNotice.current = null;
+      setReason(undefined);
+    }
     if (auth === undefined) return undefined;
     let live = auth.getToken() !== null;
     // Without a notice while the session goes on, the last one announces nothing any more (the

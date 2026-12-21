@@ -147,3 +147,48 @@ it('[AC-F1-08cz-UNIT#2] another guard: judged by its own first render', () => {
     cleanup();
   }
 });
+
+it('[AC-F1-08cz-UNIT#9] another guard: the old guard’s idle notice does not explain the new one’s end', () => {
+  for (const strict of [false, true]) {
+    const old = guard(true);
+    const next = guard(true);
+    // Only the new guard ends between its first render and the subscription (its own start()).
+    const view = renderHook(
+      ({ g }: { g: Guard }) => {
+        useEffect(() => {
+          if (g === next) g.end('absolute');
+        }, [g]);
+        return useSignOutReason(g.auth, g.subscribe);
+      },
+      { initialProps: { g: old }, reactStrictMode: strict },
+    );
+    old.set({ notice: IDLE });
+    expect(view.result.current.reason).toBeUndefined();
+    // Past the old notice's end by the new guard's clock: read with that notice, it would say idle.
+    next.set({ now: IDLE.endsAt });
+    view.rerender({ g: next });
+    expect(view.result.current.reason).toBe('absolute');
+    expect(old.listeners.size).toBe(0);
+    expect(next.listeners.size).toBe(1);
+    cleanup();
+  }
+});
+
+it('[AC-F1-08cz-UNIT#9] another guard: the old guard’s reason is dropped, whether the new one is live or not', () => {
+  for (const strict of [false, true]) {
+    for (const nextLive of [true, false]) {
+      const old = guard(true);
+      const view = mount(old, undefined, strict);
+      old.set({ live: false, ended: 'idle' });
+      expect(view.result.current.reason).toBe('idle');
+      const next = guard(nextLive);
+      view.rerender({ g: next });
+      expect(view.result.current.reason).toBeUndefined();
+      // The new guard's own end is told as before.
+      next.set({ live: true });
+      next.set({ live: false, ended: 'absolute' });
+      expect(view.result.current.reason).toBe('absolute');
+      cleanup();
+    }
+  }
+});
