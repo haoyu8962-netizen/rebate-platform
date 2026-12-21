@@ -13,7 +13,7 @@ refs: [BR-ID-34, BR-TEXT-18, BR-TEXT-25]
 refs_hash:
   BR-ID-34: 1f63e8d3898f
   BR-TEXT-18: b24fa9193ab8
-  BR-TEXT-25: ac3a7de401b6
+  BR-TEXT-25: f2b9a4c927f7
 deps: []
 paths:
   - 'apps/admin/src/**'
