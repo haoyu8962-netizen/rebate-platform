@@ -45,6 +45,25 @@ import type { WriteoffApproved } from './write.ts';
 const t = adjustmentsTexts.writeoffs;
 const w = adjustmentsTexts.writeoffApprove;
 
+/**
+ * F1-08cz: column widths in CSS px, cell padding included (middle size): an id shows its 8
+ * characters and the copy button, each heading and amount one line, 生成时间 the time to the second.
+ * The table scrolls by their sum (without 操作 when the account has no 批准核销).
+ */
+const WIDTHS = {
+  id: 124,
+  user: 124,
+  since: 100,
+  days: 88,
+  candidate: 96,
+  available: 104,
+  frozen: 96,
+  status: 72,
+  created: 164,
+  actions: 96,
+} as const;
+const TABLE_WIDTH = Object.values(WIDTHS).reduce((sum, width) => sum + width, 0);
+
 export interface WriteoffsTabProps {
   /** fund.writeoff: 【批准核销】 on the PENDING rows. */
   readonly canWriteoff: boolean;
@@ -120,37 +139,56 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const c = t.columns;
 
+  // F1-08cz: every column has its own width (middle size, as 调账单) and the table scrolls by their
+  // sum (WIDTHS). 操作 is no longer fixed on the right, where it covered 生成时间 on a 1280 screen:
+  // everything up to 生成时间 fits there, and nothing is ever covered.
   const columns: TableColumnsType<Writeoff> = [
     // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id).
-    { key: 'id', title: c.id, render: (_, row) => <IdText value={row.id} /> },
-    { key: 'user', title: c.user, render: (_, row) => <IdText value={row.user_id} /> },
+    { key: 'id', title: c.id, width: WIDTHS.id, render: (_, row) => <IdText value={row.id} /> },
+    {
+      key: 'user',
+      title: c.user,
+      width: WIDTHS.user,
+      render: (_, row) => <IdText value={row.user_id} />,
+    },
     {
       key: 'since',
       title: c.since,
+      width: WIDTHS.since,
       render: (_, row) => <span style={nowrap}>{row.negative_since}</span>,
     },
-    { key: 'days', title: c.days, align: 'right', render: (_, row) => String(row.negative_days) },
+    {
+      key: 'days',
+      title: c.days,
+      width: WIDTHS.days,
+      align: 'right',
+      render: (_, row) => String(row.negative_days),
+    },
     {
       key: 'candidate',
       title: c.candidate,
+      width: WIDTHS.candidate,
       align: 'right',
       render: (_, row) => <span style={amount}>{money(row.candidate_fen)}</span>,
     },
     {
       key: 'available',
       title: c.available,
+      width: WIDTHS.available,
       align: 'right',
       render: (_, row) => <span style={amount}>{money(row.available_fen)}</span>,
     },
     {
       key: 'frozen',
       title: c.frozen,
+      width: WIDTHS.frozen,
       align: 'right',
       render: (_, row) => <span style={amount}>{money(row.frozen_fen)}</span>,
     },
     {
       key: 'status',
       title: c.status,
+      width: WIDTHS.status,
       render: (_, row) => (
         <Tag style={{ marginInlineEnd: 0 }}>{writeoffStatusLabel(row.status)}</Tag>
       ),
@@ -158,6 +196,7 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
     {
       key: 'created',
       title: c.created,
+      width: WIDTHS.created,
       render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
     },
     ...(canWriteoff
@@ -165,7 +204,7 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
           {
             key: 'actions',
             title: c.actions,
-            fixed: 'right' as const,
+            width: WIDTHS.actions,
             render: (_: unknown, row: Writeoff) =>
               row.status === 'PENDING' ? (
                 <Flex vertical gap={2} align="flex-start">
@@ -240,10 +279,11 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
     body = (
       <Table<Writeoff>
         rowKey="id"
+        size="middle"
         columns={columns}
         dataSource={rows.items}
         loading={delayedLoading(loading, loadingClock)}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: canWriteoff ? TABLE_WIDTH : TABLE_WIDTH - WIDTHS.actions }}
         locale={{
           emptyText: (
             <Empty

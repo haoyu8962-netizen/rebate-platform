@@ -100,6 +100,12 @@ export interface AdminAuthProvider extends AuthProvider {
    * A guard without it never says so.
    */
   signedOutByUser?(): boolean;
+  /**
+   * F1-08cz: how the guard itself ended the last session (its timer, or a session found over on
+   * start / restore / check): `idle` or `absolute`; null when it ended otherwise (10001, logout())
+   * or a new session started since. Display only. A guard without it never says so.
+   */
+  endedBy?(): ExpiryNotice['kind'] | null;
   /** Discard the pending login ticket and binding secret when leaving or switching account. */
   resetLogin(): void;
   /** bind_totp: fetch the binding secret again with the same ticket (after a failed fetch). */
@@ -114,6 +120,7 @@ export interface SessionAuthProvider extends AdminAuthProvider {
   getExpiryNotice(): ExpiryNotice | null;
   now(): number;
   signedOutByUser(): boolean;
+  endedBy(): ExpiryNotice['kind'] | null;
 }
 
 const STORAGE_KEY = 'couli.admin.session';
@@ -330,6 +337,8 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryNotice: ExpiryNotice | null = null;
   let leftByUser = false;
+  // F1-08cz: the kind of end the guard found when it ended the session itself; see endedBy().
+  let endedKind: ExpiryNotice['kind'] | null = null;
   let started = options.manualStart !== true;
 
   /** Voids the login flow under way: late answers compare the epoch; a secret fetch is aborted. */
@@ -366,7 +375,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     timer = setTimeout(() => {
       timer = undefined;
       if (valid(session)) schedule();
-      else endSession();
+      else expire();
     }, delay);
   }
 
@@ -413,15 +422,26 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
   }
 
   /**
+   * F1-08cz: ends a session the guard found over by its own clock (the same `valid()` judgement as
+   * before), recording how it ended: `endOf` gives the deadline schedule() waited for.
+   */
+  function expire(): void {
+    const kind = session === null ? null : endOf(session).kind;
+    endSession(kind);
+  }
+
+  /**
    * Drops the session. A login page still on the done step (e.g. the binding-done page left idle)
    * goes back to the first step, so 「进入后台」 never leads to a dead session.
    */
-  function endSession(): void {
+  function endSession(kind: ExpiryNotice['kind'] | null = null): void {
     clearTimer();
     clearNoticeTimer();
     // Subscribers hear of it with the session's end below.
     expiryNotice = null;
     const had = session !== null || identity !== null;
+    // Only an end that drops something says how it ended; a repeat call keeps the earlier answer.
+    if (had) endedKind = kind;
     if (had) generation += 1;
     session = null;
     identity = null;
@@ -448,6 +468,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     identity = null;
     generation += 1;
     leftByUser = false;
+    endedKind = null;
     storage.setItem(STORAGE_KEY, serialize(session));
     schedule();
     scheduleNotice();
@@ -660,7 +681,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
 
   async function check(): Promise<CheckResponse> {
     if (valid(session)) return { authenticated: true };
-    endSession();
+    expire();
     return { authenticated: false, logout: true, redirectTo: LOGIN_PATH };
   }
 
@@ -763,7 +784,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     if (valid(session)) {
       schedule();
       scheduleNotice();
-    } else endSession();
+    } else expire();
   }
 
   return {
@@ -784,6 +805,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     getExpiryNotice: () => expiryNotice,
     now: () => clock.now(),
     signedOutByUser: () => leftByUser,
+    endedBy: () => endedKind,
     resetLogin,
     retryBindingSecret,
     start() {
@@ -792,7 +814,7 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
         if (valid(session)) {
           schedule();
           scheduleNotice();
-        } else endSession();
+        } else expire();
       }
       return () => {
         started = false;

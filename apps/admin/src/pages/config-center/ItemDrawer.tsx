@@ -299,7 +299,9 @@ export function ItemDrawer({
       </Flex>
       <Flex vertical gap={4}>
         {label(t.drawer.effect)}
-        <Typography.Text>{t.drawer.effectText}</Typography.Text>
+        <Typography.Text>
+          {groupOf(row) === 'withdraw' ? t.drawer.withdrawEffectText : t.drawer.effectText}
+        </Typography.Text>
       </Flex>
       <Flex vertical gap={4}>
         {label(t.drawer.version)}

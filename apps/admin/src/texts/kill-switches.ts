@@ -161,8 +161,9 @@ export const killSwitchesTexts = {
       `暂停后：搜索页不出现${platform}、AI 不检索${platform}；粘贴链接查返利与转链不受影响`,
     credit: (platform: string): string =>
       `未开启时：${platform}订单只展示预估，不生成、不执行结算批次`,
+    // F1-08cz: no server code reads watch.enabled.<platform> yet (same wording as jev.enabled).
     watch: (platform: string): string =>
-      `未开启时：不发送${platform}商品的关注提醒；${platform}转链未开放时，提醒也不发送`,
+      `尚未接入，修改不起作用：服务端还没有读取${platform}商品关注开关`,
     shopEntry: (platform: string): string => `未开启时：${platform}商品详情不显示【进店】`,
     sales: (platform: string): string => `未开启时：${platform}商品详情不显示销量`,
     shopScores: (platform: string): string => `未开启时：${platform}商品详情不显示店铺评分`,
@@ -177,12 +178,16 @@ export const killSwitchesTexts = {
   // F1-08ct: registered switches no server code reads yet. A change is saved and has no effect, so
   // their state, confirmation and success message say that instead of the lines further down.
   unconnectedKeys: ['pdd.direct_convert.enabled', 'jev.enabled'] as readonly string[],
+  // F1-08cz: every `watch.enabled.<platform>` key, whatever the platform, is not read either.
+  unconnectedPrefixes: ['watch.enabled.'] as readonly string[],
   unconnected: {
+    // F1-08cz: the title does not start with a business verb (开启 / 暂停 …): nothing changes.
+    confirmTitle: (name: string): string => `保存${name}的取值`,
     on: '开（未接入）',
     off: '关（未接入）',
     effect: '保存后只记下取值，不会有实际效果。',
     unset: '这个开关没设置过；确认后是第一次设置。',
-    alertNote: '这个开关尚未接入，通知不代表功能已开启。',
+    alertNote: '这个开关尚未接入，保存的取值不会有实际效果。',
     stepUpHint: '点击后进行二次验证，验证通过后只保存取值，不会有实际效果。',
     submit: '验证并保存',
     success: (name: string, to: string): string => `${name}已保存为「${to}」，不会有实际效果。`,

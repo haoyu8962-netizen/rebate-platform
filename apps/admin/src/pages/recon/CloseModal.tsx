@@ -2,7 +2,7 @@
 // 冻结。请求与动态码由页面处理（服务端回 10003 才验证；同一对话框内重试与验证后重发沿用同一个
 // Idempotency-Key），这里只收原因、显示字段旁错误与本次提交的结果提示；验证期间与结果未知之后原因锁定
 // （结果未知时页面重发已发出的那份请求体）。
-import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -64,6 +64,7 @@ export function CloseModal({
   onSubmit,
 }: CloseModalProps): ReactElement {
   const errorId = useId();
+  const { token } = theme.useToken();
   const dialogStyles = useDialogStyles();
   // r2: a new notice is scrolled into view inside the capped body (not on every render).
   const content = useRef<HTMLElement>(null);
@@ -132,6 +133,9 @@ export function CloseModal({
             status={shownError === undefined ? '' : 'error'}
             placeholder={t.placeholder}
             disabled={sending || covered || locked}
+            // F1-08cz: locked after an unknown outcome, the text stays readable (body colour, not
+            // the faint disabled one); it stays disabled.
+            {...(locked ? { styles: { textarea: { color: token.colorText } } } : {})}
             onChange={(event) => {
               setReason(event.target.value);
               if (invalid) setInvalid(!validReason(event.target.value));

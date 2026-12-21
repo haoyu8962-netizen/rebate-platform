@@ -3,7 +3,7 @@
 // to render (antd Result / Card / Empty).
 import { LockOutlined } from '@ant-design/icons';
 import { Avatar, Button, Card, Empty, Flex, Result, Typography } from 'antd';
-import type { MouseEvent } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { useHref, useLinkClickHandler } from 'react-router';
 import { noPermissionTexts, shellTexts } from '../texts/shell.ts';
 
@@ -122,10 +122,19 @@ export function LoadFailedPage({ onRetry }: { readonly onRetry: () => void }) {
   );
 }
 
-/** In the content area instead of a page that threw while rendering (components/error-boundary). */
+/**
+ * In the content area instead of a page that threw while rendering (components/error-boundary).
+ * F1-08cz: when it comes up (also again after 【重试】 failed) the focus moves onto it, so the next
+ * Tab reaches 【重试】 instead of starting over at the top of the page. It mounts only for the page
+ * that failed, so no other page's focus is touched.
+ */
 export function PageErrorPage({ onRetry }: { readonly onRetry: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
   return (
-    <Card role="alert">
+    <Card ref={ref} role="alert" tabIndex={-1}>
       <Result
         status="error"
         title={<h2 className="admin-plain-heading">{shellTexts.pageErrorTitle}</h2>}

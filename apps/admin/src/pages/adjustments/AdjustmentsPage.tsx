@@ -101,6 +101,11 @@ export function AdjustmentsPage({
   const [waitingFor, setWaitingFor] = useState<Waiting>();
   /** F1-08cr: a list read failed while a check is pending; shown until a list read succeeds. */
   const [unread, setUnread] = useState(false);
+  /**
+   * F1-08cz: the version 【重新读取】 asked the list read for, until an answer for it (or a later one)
+   * arrives: meanwhile the button takes no clicks, so it sends no second read.
+   */
+  const [rereadFor, setRereadFor] = useState<number>();
   /** F1-08cr: the waited read succeeded but the list had not been seen: check it before a new one. */
   const [checkFirst, setCheckFirst] = useState(false);
   /** F1-08cr: bumped by 【去列表核对】 of a new adjustment: the 调账单 list goes back to page 1, unfiltered. */
@@ -128,6 +133,7 @@ export function AdjustmentsPage({
       // An answer for an older version than the page's (and so than the one waited for) is stale:
       // dropped before anything below moves.
       if (read < version || (waitingFor !== undefined && read < waitingFor.version)) return;
+      if (rereadFor !== undefined && read >= rereadFor) setRereadFor(undefined);
       if (ok) {
         setUnread(false);
         // F1-08cr: read and in view: the list has been seen (behind 坏账核销 it has not).
@@ -154,7 +160,7 @@ export function AdjustmentsPage({
       setCheckFirst(true);
       selectTab('adjustments');
     },
-    [waitingFor, version, recheck, listShown, selectTab],
+    [waitingFor, version, recheck, listShown, selectTab, rereadFor],
   );
   if (planned) return <PlannedPage title={t.title} />;
   const canAdjust = access.can('fund.adjust');
@@ -194,6 +200,9 @@ export function AdjustmentsPage({
   const rereadList = () => {
     // F1-08cy: the list read of 【新建调账】 is on its way (the button is disabled): no second read.
     if (waitingFor !== undefined) return;
+    // F1-08cz: its own read is on its way (the button is disabled): no second read either.
+    if (rereadFor !== undefined) return;
+    setRereadFor(version + 1);
     setVersion((value) => value + 1);
     // Shows 调账单 (no-op when shown): the list read again is in view, not in a hidden 坏账核销 pane.
     selectTab('adjustments');
@@ -317,7 +326,8 @@ export function AdjustmentsPage({
               autoInsertSpace={false}
               // F1-08cy: not usable while 【新建调账】 reads the list. Disabled, not loading: on a button
               // without an icon antd's loading icon (aria-label "loading") joins the button's name.
-              disabled={waitingFor !== undefined}
+              // F1-08cz: nor while its own list read is on its way (disabled again, not loading).
+              disabled={waitingFor !== undefined || rereadFor !== undefined}
               onClick={rereadList}
             >
               {t.write.reread}

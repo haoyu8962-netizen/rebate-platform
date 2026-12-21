@@ -529,17 +529,20 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const code = { fontFamily: token.fontFamilyCode } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
+  // F1-08cz: every column but 筛选条件 has its own width (fixed table layout): 状态 fits a failure
+  // reason about ten characters a line, 资源 the longest name on one line; 筛选条件 takes the rest
+  // on one line, cut with an ellipsis and shown whole on hover.
   const columns: TableColumnsType<ExportRow> = [
     {
       key: 'id',
       title: t.columns.id,
-      width: 170,
+      width: 150,
       render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.id}</span>,
     },
     {
       key: 'resource',
       title: t.columns.resource,
-      width: 110,
+      width: 128,
       render: (_, row) => resourceLabel(row.resource),
     },
     {
@@ -547,7 +550,9 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       title: t.columns.filters,
       render: (_, row) => (
         <Flex vertical gap={4} align="flex-start">
-          <span>{row.filters_summary}</span>
+          <Typography.Text ellipsis={{ tooltip: row.filters_summary }} style={{ maxWidth: '100%' }}>
+            {row.filters_summary}
+          </Typography.Text>
           {row.masked ? null : <Tag style={{ marginInlineEnd: 0 }}>{t.unmasked}</Tag>}
         </Flex>
       ),
@@ -555,6 +560,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'status',
       title: t.columns.status,
+      width: 148,
       render: (_, row) => {
         const shown = shownStatus(row, now);
         return (
@@ -580,6 +586,8 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'createdBy',
       title: t.columns.createdBy,
+      width: 96,
+      ellipsis: true,
       onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, row) => row.created_by_name ?? t.dash,
@@ -684,6 +692,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
         {loadingLine}
         <Table<ExportRow>
           rowKey="id"
+          tableLayout="fixed"
           columns={columns}
           dataSource={data.items as ExportRow[]}
           loading={delayedLoading(status === 'loading', loadingClock)}

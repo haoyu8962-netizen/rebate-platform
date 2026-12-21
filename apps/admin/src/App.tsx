@@ -45,6 +45,7 @@ import {
 import { ErrorBoundary, PageErrorBoundary } from './components/error-boundary/index.ts';
 import { PlannedOperationsContext } from './components/planned/index.ts';
 import {
+  EXPIRY_LINE_SPACE,
   SessionExpiry,
   useSignOutReason,
   type SignOutReason,
@@ -474,7 +475,13 @@ function LoginRoute({
 
 /** Builds the admin app element; the caller mounts it (main.tsx, tests). */
 export function createAdminShell(options: AdminAppOptions): ReactElement {
-  return <AdminApp options={options} />;
+  // F1-08cz: AdminApp itself (session, permissions, theme) may throw too; that would leave a blank
+  // page. ShellErrorPage needs neither the router nor Refine, so it stands outside AdminApp.
+  return (
+    <ErrorBoundary fallback={() => <ShellErrorPage />}>
+      <AdminApp options={options} />
+    </ErrorBoundary>
+  );
 }
 
 interface ShellRouterProps {
@@ -1057,6 +1064,8 @@ function ShellFrame({
           <Layout.Content
             ref={contentRef}
             className="admin-content"
+            // F1-08cz: room for the countdown line while it shows (SessionExpiry sets the variable).
+            style={{ paddingBottom: `calc(var(--space-6) + var(${EXPIRY_LINE_SPACE}, 0px))` }}
             aria-busy={state.status === 'loading'}
           >
             <ListInstance>

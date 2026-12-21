@@ -90,6 +90,9 @@ export const configCenterTexts = {
     effect: '生效信息',
     effectText:
       '保存后不一定立刻生效：服务端有缓存，App 与 H5 要等重新取到配置才更新；已提交的业务单不受影响',
+    // F1-08cz: the 提现设置 group, as its note says: the server reads these when a withdrawal is
+    // submitted, so a save applies at once and withdrawals already submitted keep their terms.
+    withdrawEffectText: '保存后立即生效；已经提交的提现单不受新配置影响',
     version: '版本',
     updated: '最近修改',
     updatedLine: (by: string, at: string | null): string => (at === null ? by : `${by} · ${at}`),
