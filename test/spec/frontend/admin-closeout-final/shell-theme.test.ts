@@ -118,6 +118,7 @@ it(
           render(createAdminShell(options), { container: fallbackContainer }),
         ).not.toThrow();
         expect(styleSpy.mock.calls.some(([element]) => element === root)).toBe(true);
+        styleSpy.mockRestore();
         expect(fallbackContainer.childElementCount).toBeGreaterThan(0);
         const fallbackAlert = within(fallbackContainer).queryByRole('alert');
         expect(fallbackAlert?.textContent).toContain(t.shellErrorTitle);
