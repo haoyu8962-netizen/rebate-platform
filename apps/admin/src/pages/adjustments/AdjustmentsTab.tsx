@@ -315,9 +315,10 @@ export function AdjustmentsTab({
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const c = t.columns;
 
-  // F1-08cz: every column has its own width and the table scrolls by their sum (WIDTHS). 操作 is
-  // no longer fixed on the right: with three id columns the table is wider than a 1280 screen, and
-  // a fixed column there covered 创建人; now nothing is ever covered, 操作 is reached by scrolling.
+  // F1-08cz: every column has its own width and the table scrolls by their sum (WIDTHS, 1138), with
+  // 操作 fixed on the right as in the other tables. On a 1440 screen the table fits and does not
+  // scroll. On a 1280 screen it scrolls sideways: 操作 stays on the right (antd shades its left edge
+  // while there is more to the left of it), and scrolled to the end it covers no column.
   const columns: TableColumnsType<Adjustment> = [
     // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id), so
     // the status and the actions fit a 1280 screen.
@@ -390,6 +391,7 @@ export function AdjustmentsTab({
       key: 'actions',
       title: c.actions,
       width: WIDTHS.actions,
+      fixed: 'right',
       render: (_, row) => (
         <Flex gap={4} wrap={false}>
           <Button

@@ -45,7 +45,7 @@ import {
 import { ErrorBoundary, PageErrorBoundary } from './components/error-boundary/index.ts';
 import { PlannedOperationsContext } from './components/planned/index.ts';
 import {
-  EXPIRY_LINE_SPACE,
+  ExpiryLineRoom,
   SessionExpiry,
   useSignOutReason,
   type SignOutReason,
@@ -1064,8 +1064,6 @@ function ShellFrame({
           <Layout.Content
             ref={contentRef}
             className="admin-content"
-            // F1-08cz: room for the countdown line while it shows (SessionExpiry sets the variable).
-            style={{ paddingBottom: `calc(var(--space-6) + var(${EXPIRY_LINE_SPACE}, 0px))` }}
             aria-busy={state.status === 'loading'}
           >
             <ListInstance>
@@ -1073,6 +1071,8 @@ function ShellFrame({
                 {content}
               </PageErrorBoundary>
             </ListInstance>
+            {/* F1-08cz: room for the countdown line while it shows (SessionExpiry sets its height). */}
+            <ExpiryLineRoom />
           </Layout.Content>
         </ListMemoryProvider>
       </Layout>

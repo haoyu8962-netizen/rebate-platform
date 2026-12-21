@@ -23,10 +23,24 @@ const TICK_MS = 1000;
 const Z_INDEX = 2000;
 /**
  * F1-08cz: set on the document root while the countdown line shows: the room it takes at the bottom
- * of the page (its height, its distance from the bottom and as much again above it). The content
- * area adds it to its bottom padding, so its last line can be scrolled clear of the line.
+ * of the page (its height, its distance from the bottom and as much again above it). `ExpiryLineRoom`
+ * at the end of the content area takes that height, so its last line can be scrolled clear of the line.
  */
 export const EXPIRY_LINE_SPACE = '--admin-expiry-line-space';
+
+/**
+ * Last thing in the content area: as tall as the room the countdown line takes while it shows, no
+ * height otherwise (the variable unset makes the height invalid). Hidden from screen readers and
+ * takes no clicks. The height is written out whole, so no source string holds a partial `var(`.
+ */
+export function ExpiryLineRoom(): ReactElement {
+  return (
+    <div
+      aria-hidden
+      style={{ height: 'var(--admin-expiry-line-space)', flexShrink: 0, pointerEvents: 'none' }}
+    />
+  );
+}
 
 export interface SessionExpiryProps {
   readonly auth: ExpiryGuard;

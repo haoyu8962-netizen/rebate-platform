@@ -140,8 +140,10 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
   const c = t.columns;
 
   // F1-08cz: every column has its own width (middle size, as 调账单) and the table scrolls by their
-  // sum (WIDTHS). 操作 is no longer fixed on the right, where it covered 生成时间 on a 1280 screen:
-  // everything up to 生成时间 fits there, and nothing is ever covered.
+  // sum (WIDTHS, 1064; 968 without 操作), with 操作 fixed on the right as in the other tables. On a
+  // 1440 screen the table fits and does not scroll. On a 1280 screen it scrolls sideways (only with
+  // 操作): 操作 stays on the right (antd shades its left edge while there is more to the left of
+  // it), and scrolled to the end it covers no column.
   const columns: TableColumnsType<Writeoff> = [
     // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id).
     { key: 'id', title: c.id, width: WIDTHS.id, render: (_, row) => <IdText value={row.id} /> },
@@ -205,6 +207,7 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
             key: 'actions',
             title: c.actions,
             width: WIDTHS.actions,
+            fixed: 'right' as const,
             render: (_: unknown, row: Writeoff) =>
               row.status === 'PENDING' ? (
                 <Flex vertical gap={2} align="flex-start">

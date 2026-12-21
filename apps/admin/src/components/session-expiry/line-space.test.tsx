@@ -1,11 +1,12 @@
-// F1-08cz: while the countdown line shows, the document root carries the room it takes at the bottom
-// (App.tsx adds it to the content area's bottom padding); it goes with the line. The line still takes
-// no clicks and comes at the same moment as before.
+// F1-08cz: while the countdown line shows, the document root carries the room it takes at the bottom;
+// it goes with the line. `ExpiryLineRoom` (last in App.tsx's content area) takes that height, hidden
+// from screen readers and taking no clicks. The line still takes no clicks and comes at the same
+// moment as before.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ExpiryNotice } from '../../providers/auth/index.ts';
 import { sessionExpiryTexts as t } from '../../texts/shell.ts';
-import { EXPIRY_LINE_SPACE, SessionExpiry } from './index.ts';
+import { EXPIRY_LINE_SPACE, ExpiryLineRoom, SessionExpiry } from './index.ts';
 
 const NOW = Date.parse('2026-10-07T10:00:00+08:00');
 const ABSOLUTE: ExpiryNotice = { kind: 'absolute', endsAt: NOW + 120_000 };
@@ -55,7 +56,15 @@ function space(): string {
 }
 
 it('[AC-F1-08cz-UNIT#3] the countdown line leaves room below the content while it shows and takes it away after', () => {
-  expect(EXPIRY_LINE_SPACE).toMatch(/^--[\w-]+$/);
+  expect(EXPIRY_LINE_SPACE).toBe('--admin-expiry-line-space');
+  // The room at the end of the content area: as tall as the variable, unseen and unclickable.
+  const room = render(<ExpiryLineRoom />).container.firstElementChild as HTMLElement | null;
+  expect(room?.getAttribute('aria-hidden')).toBe('true');
+  expect(room?.style.pointerEvents).toBe('none');
+  expect(room?.style.height).toBe('var(--admin-expiry-line-space)');
+  expect(room?.childElementCount).toBe(0);
+  expect(room?.textContent).toBe('');
+
   const h = guard(ABSOLUTE);
   const view = render(<SessionExpiry auth={h.auth} />);
   // The dialog alone leaves no room: it covers the page anyway.
