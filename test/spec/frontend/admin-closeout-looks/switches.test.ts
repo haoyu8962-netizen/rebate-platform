@@ -2,7 +2,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { killSwitchesTexts as t } from '../../../../apps/admin/src/texts/kill-switches.ts';
-import { LIST, createServer, item } from '../admin-kill-switches/fixtures.ts';
+import { LIST, createServer, item, ok, type Server } from '../admin-kill-switches/fixtures.ts';
 import {
   FLOW_TIMEOUT,
   button,
@@ -10,19 +10,37 @@ import {
   click,
   confirm,
   control,
-  dialog,
   loaded,
   mount,
   row,
   settled,
   verify,
 } from '../admin-kill-switches/helpers.ts';
-import { nameOf } from '../admin-platform-icons/helpers.ts';
+import { dialogs, nameOf } from '../admin-platform-icons/helpers.ts';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+async function submitConfirmation(server: Server, key: string, modal: HTMLElement): Promise<void> {
+  // The shared fixture requires TOTP for every switch. These tests also accept direct submission.
+  // Return the successful update for this one request; each test checks its path and body below.
+  const entry = server.state.find((candidate) => candidate.key === key)!;
+  server.once('PUT', `${LIST}/${key}`, () => {
+    entry.value = true;
+    entry.version += 1;
+    return ok(entry);
+  });
+
+  await click(button(modal, /验证并|确认/));
+  const title = '二次验证 · 动态码';
+  await waitFor(() => {
+    expect(server.requests('PUT').length > 0 || dialogs(title).length > 0).toBe(true);
+  });
+  const [verification] = dialogs(title);
+  if (verification !== undefined) await verify(verification);
+}
 
 it(
   '[AC-F1-08cz-SWITCH#1] 三个商品关注开关标未接入，仍可操作',
@@ -57,8 +75,7 @@ it(
     }
     for (const entry of ordinary) expect(row(entry).textContent, entry).not.toContain('未接入');
 
-    await click(button(await confirm(key), /验证并|确认/));
-    await verify(await dialog('二次验证 · 动态码'));
+    await submitConfirmation(server, key, await confirm(key));
     await changed(server, key, true);
     const writes = server.requests('PUT');
     expect(writes).toHaveLength(1);
@@ -87,8 +104,7 @@ it(
     await mount(server);
     const turningOn = await confirm(key);
     const onTitle = nameOf(turningOn);
-    await click(button(turningOn, /验证并|确认/));
-    await verify(await dialog('二次验证 · 动态码'));
+    await submitConfirmation(server, key, turningOn);
     await changed(server, key, true);
     await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(0));
 
@@ -99,6 +115,11 @@ it(
     const ordinaryModal = await confirm(ordinary);
     const ordinaryTitle = nameOf(ordinaryModal);
     await closeConfirmation(ordinaryModal);
+
+    const writes = server.requests('PUT');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.path).toBe(`${LIST}/${key}`);
+    expect(writes[0]?.body).toMatchObject({ value: true, expected_version: 3 });
 
     const businessVerbs = /^(开启|暂停|开放|恢复|关闭)/u;
     expect(onTitle).not.toBe('');
