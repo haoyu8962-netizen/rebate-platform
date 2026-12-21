@@ -1,5 +1,5 @@
-// F1-08cy：差错单【核销】的动态码弹窗在差错单号之后写类型中文名与差额；差额照列表的写法带正负号
-// （差额为负就带负号，不取绝对值）。经真实外壳进「对账与差错」页，假服务端只记请求、按脚本作答。
+// F1-08cy：差错单【核销】的动态码弹窗在差错单号之后写类型中文名与「我方已记 · 对方 · 差额」；差额照列表的
+// 写法带正负号（差额为负就带负号，不取绝对值）。经真实外壳进「对账与差错」页，假服务端只记请求、按脚本作答。
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
@@ -145,7 +145,7 @@ function diffCell(id: string): string {
   return squash(row!.querySelectorAll<HTMLElement>('td')[column]?.textContent);
 }
 
-it('[AC-F1-08cy-UNIT#3] 核销差额为负的差错单：动态码弹窗在差错单号后写类型中文名与「差额：」带负号、与列表差额列相同的文字', async () => {
+it('[AC-F1-08cy-UNIT#3] 核销差额为负的差错单：动态码弹窗在差错单号后写类型中文名与「我方已记 · 对方 · 差额」，差额带负号、与列表差额列相同', async () => {
   const server = createServer();
   await mount(server.fetch);
   await waitFor(() => expect(document.querySelector(`tr[data-row-key="${ID}"]`)).not.toBeNull());
@@ -163,14 +163,18 @@ it('[AC-F1-08cy-UNIT#3] 核销差额为负的差错单：动态码弹窗在差�
   const text = squash(dialogsTitled(stepUpTexts.totp.title)[0]!.textContent);
   const target = squash(t.writeOff.target(ID));
   const kind = squash(t.stepUpFacts.type(typeLabel(DETAIL.type)));
-  const diff = squash(t.stepUpFacts.diff(listed));
+  const diff = squash(
+    t.stepUpFacts.amounts(money(DETAIL.expected_fen), money(DETAIL.actual_fen), listed),
+  );
   expect(text).toContain(target);
   expect(text).toContain(kind);
   expect(text).toContain(diff);
+  // 差额 is followed by the list's own text of the difference (sign included).
+  expect(text).toContain(`差额${listed}`);
   // In that order, after the operation line; no amount without its sign.
   expect(text.indexOf(target)).toBeLessThan(text.indexOf(kind));
   expect(text.indexOf(kind)).toBeLessThan(text.indexOf(diff));
-  expect(text).not.toContain(squash(t.stepUpFacts.diff(money(-DETAIL.diff_fen))));
+  expect(text).not.toContain(`差额${squash(money(-DETAIL.diff_fen))}`);
   expect(text).toContain(squash(t.writeOff.stepUpOperation));
   // Nothing is written before the code is verified.
   expect(server.posts(WRITE_OFF)).toEqual([]);

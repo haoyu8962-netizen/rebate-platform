@@ -409,6 +409,15 @@ function DetailContent({
   } else {
     const bill = state.data;
     const hasDraft = bill.batches.some((batch) => batch.status === 'DRAFT');
+    // F1-08cy: why the write entries spin after a write (plain text; not while read as 【重新读取】,
+    // which says so itself), only when the title row or the batch card has a write entry.
+    const refreshNote =
+      refreshing !== undefined &&
+      !billReading &&
+      canWrite &&
+      (hasDraft ||
+        canLaunchSupplement(bill) ||
+        bill.batches.some((batch) => rowWrites(batch).length > 0));
     body = (
       <Flex vertical gap={16}>
         <Flex wrap gap={16} align="center">
@@ -421,6 +430,9 @@ function DetailContent({
           <Typography.Text type="secondary">
             {t.generated} {beijingTime(bill.generated_at)}
           </Typography.Text>
+          {refreshNote ? (
+            <Typography.Text type="secondary">{settleBillsTexts.writes.refreshing}</Typography.Text>
+          ) : null}
           {canWrite && hasDraft ? (
             <Flex gap={8} wrap style={{ marginInlineStart: 'auto' }}>
               <Button

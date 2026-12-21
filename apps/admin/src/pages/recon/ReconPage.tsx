@@ -596,12 +596,16 @@ function ReconContent({
       money(item.diff_fen),
     );
 
-  /** F1-08cy: 类型 and the amount of `item` for the dynamic-code dialog of `kind`. */
+  /** F1-08cy: 类型 and the amounts of `item` for the dynamic-code dialog of `kind`. */
   const keepStepUpFacts = (kind: StepUpKind, item: ReconDiffDetail) => {
     const amount =
       kind === 'clawback'
         ? t.stepUpFacts.clawbackAmount(money(item.expected_fen))
-        : t.stepUpFacts.diff(money(item.diff_fen));
+        : t.stepUpFacts.amounts(
+            money(item.expected_fen),
+            money(item.actual_fen),
+            money(item.diff_fen),
+          );
     setStepUpFacts((kept) => ({
       ...kept,
       [kind]: { id: item.recon_diff_id, lines: [t.stepUpFacts.type(typeLabel(item.type)), amount] },

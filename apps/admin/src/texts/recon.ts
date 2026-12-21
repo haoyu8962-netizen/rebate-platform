@@ -70,12 +70,15 @@ export const reconTexts = {
     `${type} · 我方已记 ${expected} · 对方 ${actual} · 差额 ${diff}`,
   /**
    * F1-08cy: lines of the dynamic-code dialog after 差错单号 (close, write-off and clawback alike):
-   * the type, then the amount as the list / dialog shows it (sign kept).
+   * the type, then the amounts as the list / dialog shows them (sign kept). Close and write-off
+   * list the three amounts with the drawer's labels side by side (no formula); clawback shows
+   * the difference's 差错单金额, as its confirm dialog does, since the server computes the take.
    */
   stepUpFacts: {
     type: (name: string): string => `类型：${name}`,
-    diff: (amount: string): string => `差额：${amount}`,
-    clawbackAmount: (amount: string): string => `扣回金额：${amount}`,
+    amounts: (expected: string, actual: string, diff: string): string =>
+      `我方已记 ${expected} · 对方 ${actual} · 差额 ${diff}`,
+    clawbackAmount: (amount: string): string => `差错单金额：${amount}（实扣以服务端计算为准）`,
   },
   drawer: {
     title: '差错单详情',

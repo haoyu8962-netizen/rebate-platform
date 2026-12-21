@@ -839,6 +839,8 @@ export const withdrawalsTexts = {
     unset: '未设置，按系统默认执行',
     unsetWith: (hint: string): string => `未设置，按系统默认执行。${hint}`,
     selectPlaceholder: '未设置',
+    /** F1-08cy: 缺项时数字框的占位与时间下拉的空选项（不写「未设置」，那是正常业务状态）。 */
+    missingPlaceholder: '未读到',
     /** F1-08cy: 读到的配置列表里缺这一项（非正常情形）：输入禁用，框下说明。 */
     missing: '没有读到这一项，暂不能修改；刷新后仍缺请联系技术人员。',
     hints: {

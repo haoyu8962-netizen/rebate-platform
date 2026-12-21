@@ -1053,6 +1053,11 @@ const unsetOf = (items: readonly AutoPayoutItem[], key: AutoPayoutKey): boolean 
   return item === undefined || item.value === null;
 };
 
+/** F1-08cy: the note under an item missing from the list read, in the warning colour (no role). */
+function Missing(): ReactElement {
+  return <Typography.Text type="warning">{t.missing}</Typography.Text>;
+}
+
 /** A step title of a group (①–⑫); plain text, not a heading. */
 function Step({ children }: { readonly children: ReactNode }): ReactElement {
   const { token } = theme.useToken();
@@ -1107,7 +1112,7 @@ function TextField(
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      extra={item === undefined ? t.missing : unset ? t.unsetWith(hint) : hint}
+      extra={item === undefined ? <Missing /> : unset ? t.unsetWith(hint) : hint}
       style={{ marginBottom: token.margin }}
     >
       <Input
@@ -1116,7 +1121,11 @@ function TextField(
         inputMode={inputMode}
         autoComplete="off"
         disabled={locked || item === undefined || item.admin_editable === false}
-        {...(unset ? { placeholder: t.selectPlaceholder } : {})}
+        {...(item === undefined
+          ? { placeholder: t.missingPlaceholder }
+          : unset
+            ? { placeholder: t.selectPlaceholder }
+            : {})}
         aria-invalid={error === undefined ? undefined : true}
         style={{ maxWidth: 240 }}
         onChange={(event) => onEdit(field, event.target.value)}
@@ -1146,7 +1155,7 @@ function FlagField(
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      extra={item === undefined ? t.missing : unset ? t.unsetWith(hint) : hint}
+      extra={item === undefined ? <Missing /> : unset ? t.unsetWith(hint) : hint}
       style={{ marginBottom: token.margin }}
     >
       <Switch
@@ -1185,7 +1194,7 @@ function TimeField(
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      {...(item === undefined ? { extra: t.missing } : unset ? { extra: t.unset } : {})}
+      {...(item === undefined ? { extra: <Missing /> } : unset ? { extra: t.unset } : {})}
       style={{ marginBottom: token.margin }}
     >
       <select
@@ -1207,7 +1216,7 @@ function TimeField(
       >
         {typeof value === 'string' ? null : (
           <option value="" disabled>
-            {t.selectPlaceholder}
+            {item === undefined ? t.missingPlaceholder : t.selectPlaceholder}
           </option>
         )}
         {options.map((option) => (
@@ -1364,11 +1373,13 @@ function ExtraGroup(props: GroupProps): ReactElement {
         validateStatus={error === undefined ? '' : 'error'}
         help={error}
         extra={
-          item === undefined
-            ? t.missing
-            : unsetOf(items, field) && value === undefined
-              ? t.unsetWith(t.hints.riskFlags)
-              : t.hints.riskFlags
+          item === undefined ? (
+            <Missing />
+          ) : unsetOf(items, field) && value === undefined ? (
+            t.unsetWith(t.hints.riskFlags)
+          ) : (
+            t.hints.riskFlags
+          )
         }
         style={{ marginBottom: 0 }}
       >
