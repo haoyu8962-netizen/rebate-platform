@@ -70,21 +70,20 @@ import type { LedgerPrefill } from '../ledger/prefill.ts';
 const t = adjustmentsTexts.adjustments;
 
 /**
- * F1-08cz: column widths in CSS px, cell padding included (middle size, 8px a side): an id shows its
- * 8 characters and the copy button, 金额 up to ¥99,999,999.99 right-aligned, 原因 its longest name
- * and 创建时间 the time to the second on one line, 操作 its three links side by side. The table
- * scrolls by their sum (1138).
+ * F1-08cz: column widths in CSS px, cell padding included (middle size): an id shows its 8
+ * characters and the copy button, 原因 its longest name and 创建时间 the time to the second on one
+ * line, 操作 its three links side by side. The table scrolls by their sum.
  */
 const WIDTHS = {
-  id: 120,
-  user: 120,
+  id: 124,
+  user: 124,
   direction: 56,
-  amount: 120,
+  amount: 104,
   reason: 144,
   status: 76,
-  created: 160,
+  created: 164,
   reversal: 72,
-  creator: 120,
+  creator: 124,
   actions: 150,
 } as const;
 const TABLE_WIDTH = Object.values(WIDTHS).reduce((sum, width) => sum + width, 0);
