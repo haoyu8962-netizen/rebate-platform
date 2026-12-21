@@ -1,4 +1,5 @@
-export function dictName(key: string): string | undefined {
-  void key;
+export function dictName(enumName: string, code: string): string | undefined {
+  void enumName;
+  void code;
   throw new Error('NotImplemented: dictName');
 }

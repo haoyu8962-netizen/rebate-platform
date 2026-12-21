@@ -22,10 +22,10 @@ it('[AC-F1-08czc-PROD#1] 生产构建里缺键不告警，查键结果不变', a
   const missing = 'admin_dict.f1_08czc_fake.production';
   const known = 'admin_dict.risk_rule_status.disabled';
 
-  expect(dictName(missing)).toBeUndefined();
-  expect(dictName(missing)).toBeUndefined();
+  expect(dictName('f1_08czc_fake', 'production')).toBeUndefined();
+  expect(dictName('f1_08czc_fake', 'production')).toBeUndefined();
   expect(texts[known]).toBeTruthy();
-  expect(dictName(known)).toBe(texts[known]);
+  expect(dictName('risk_rule_status', 'disabled')).toBe(texts[known]);
 
   const warnings = warn.mock.calls.map((args) => args.map((arg) => String(arg)).join(' '));
   expect(

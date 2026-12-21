@@ -17,15 +17,22 @@ it('[AC-F1-08czc-LOOKUP#1] dictName 查到返回字典里的值，查不到返�
   );
   const { texts } = JSON.parse(readFileSync(file, 'utf8')) as { texts: Record<string, string> };
 
-  for (const key of [
-    'admin_dict.risk_rule_status.enabled',
-    'admin_dict.admin_withdrawal_display_status.paid_auto_review',
-    'admin_dict.beneficiary_role.self',
-  ]) {
+  for (const [enumName, code] of [
+    ['risk_rule_status', 'enabled'],
+    ['admin_withdrawal_display_status', 'paid_auto_review'],
+    ['beneficiary_role', 'self'],
+    ['order_sync_requests.status', 'done'],
+  ] as const) {
+    const key = `admin_dict.${enumName}.${code}`;
     expect(texts[key], key).toBeTruthy();
-    expect(dictName(key), key).toBe(texts[key]);
+    expect(dictName(enumName, code), key).toBe(texts[key]);
   }
-  for (const key of ['admin_dict.f1_08czc_fake.lookup', 'constructor', 'toString', '__proto__']) {
-    expect(dictName(key), key).toBeUndefined();
+  for (const [enumName, code] of [
+    ['f1_08czc_fake', 'lookup'],
+    ['risk_rule_status', 'F1_08CZC_FAKE_LOOKUP'],
+    ['risk_rule_status', 'constructor'],
+    ['risk_rule_status', '__proto__'],
+  ] as const) {
+    expect(dictName(enumName, code), `admin_dict.${enumName}.${code}`).toBeUndefined();
   }
 });

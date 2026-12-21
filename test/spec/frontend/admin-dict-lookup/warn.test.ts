@@ -24,12 +24,12 @@ it('[AC-F1-08czc-WARN#1] 开发构建里每个缺的键只告警一次、告警�
   const known = 'admin_dict.risk_rule_status.enabled';
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    expect(dictName(missingA)).toBeUndefined();
+    expect(dictName('f1_08czc_fake', 'warnalpha')).toBeUndefined();
   }
-  expect(dictName(missingB)).toBeUndefined();
+  expect(dictName('f1_08czc_fake', 'warnbeta')).toBeUndefined();
   expect(texts[known]).toBeTruthy();
-  expect(dictName(known)).toBe(texts[known]);
-  expect(dictName(known)).toBe(texts[known]);
+  expect(dictName('risk_rule_status', 'enabled')).toBe(texts[known]);
+  expect(dictName('risk_rule_status', 'enabled')).toBe(texts[known]);
 
   const warnings = warn.mock.calls.map((args) => args.map((arg) => String(arg)).join(' '));
   expect(warnings.filter((message) => message.includes(missingA))).toHaveLength(1);
