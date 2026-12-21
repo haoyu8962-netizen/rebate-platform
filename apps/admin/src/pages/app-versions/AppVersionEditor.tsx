@@ -175,6 +175,10 @@ export function AppVersionEditor({
       content: t.leave.content,
       okText: t.leave.ok,
       cancelText: t.leave.cancel,
+      // F1-08cy: staying is the primary button and has the focus; leaving is a danger secondary one.
+      autoFocusButton: 'cancel',
+      okButtonProps: { danger: true, type: 'default' },
+      cancelButtonProps: { type: 'primary' },
       onOk: onBack,
     });
   };

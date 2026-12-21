@@ -153,6 +153,15 @@ interface DrawerTarget {
   readonly read: number;
 }
 
+/** F1-08cy: the writes whose dynamic-code dialog carries the type and amount of the difference. */
+type StepUpKind = 'close' | 'writeOff' | 'clawback';
+
+/** F1-08cy: those lines, kept with the difference they were taken from. */
+interface StepUpFacts {
+  readonly id: string;
+  readonly lines: readonly string[];
+}
+
 /**
  * One close dialog: its own Idempotency-Key, kept for every retry and 10003 replay inside it.
  * `verifying`: the server answered 10003, the dynamic-code dialog is open above and `body` (the
@@ -350,6 +359,9 @@ function ReconContent({
   const [clawback, setClawbackState] = useState<ClawbackFlow>();
   const clawbackRef = useRef<ClawbackFlow | undefined>(undefined);
   const [restore, setRestoreState] = useState<RestoreFlow>();
+  // F1-08cy: the type and amount lines of each write's dynamic-code dialog, taken from the difference
+  // as read when its dialog opened (display only; the flows themselves are unchanged).
+  const [stepUpFacts, setStepUpFacts] = useState<Partial<Record<StepUpKind, StepUpFacts>>>({});
   const restoreRef = useRef<RestoreFlow | undefined>(undefined);
   const drawerRef = useRef<DrawerTarget | undefined>(drawer);
   const alive = useRef(true);
@@ -584,9 +596,27 @@ function ReconContent({
       money(item.diff_fen),
     );
 
+  /** F1-08cy: 类型 and the amount of `item` for the dynamic-code dialog of `kind`. */
+  const keepStepUpFacts = (kind: StepUpKind, item: ReconDiffDetail) => {
+    const amount =
+      kind === 'clawback'
+        ? t.stepUpFacts.clawbackAmount(money(item.expected_fen))
+        : t.stepUpFacts.diff(money(item.diff_fen));
+    setStepUpFacts((kept) => ({
+      ...kept,
+      [kind]: { id: item.recon_diff_id, lines: [t.stepUpFacts.type(typeLabel(item.type)), amount] },
+    }));
+  };
+  /** The kept lines of `kind` when they belong to the difference `id` its flow is about. */
+  const factsOf = (kind: StepUpKind, id: string | undefined): readonly string[] => {
+    const kept = stepUpFacts[kind];
+    return kept !== undefined && kept.id === id ? kept.lines : [];
+  };
+
   const startClose = (item: ReconDiffDetail) => {
     if (!canClose || busyElsewhere()) return;
     clearNotices();
+    keepStepUpFacts('close', item);
     // A new dialog is a new close: a new Idempotency-Key (kept for every retry inside it).
     setFlow({
       id: item.recon_diff_id,
@@ -743,6 +773,7 @@ function ReconContent({
     if (!canWriteOff || busyElsewhere()) return;
     if (item.source !== 'R2' || (item.status !== 'open' && item.status !== 'processing')) return;
     clearNotices();
+    keepStepUpFacts('writeOff', item);
     // A new dialog is a new write-off: a new Idempotency-Key (kept for every retry inside it).
     setWriteOff({
       id: item.recon_diff_id,
@@ -908,6 +939,7 @@ function ReconContent({
   const startClawback = (item: ReconDiffDetail) => {
     if (!canClawback || busyElsewhere() || !clawable(item)) return;
     clearNotices();
+    keepStepUpFacts('clawback', item);
     // A new dialog is a new clawback: a new Idempotency-Key (kept for every retry inside it).
     setClawback({
       id: item.recon_diff_id,
@@ -1580,7 +1612,7 @@ function ReconContent({
         tier="totp"
         operation={t.close.stepUpOperation}
         details={[
-          ...(flow === undefined ? [] : [t.close.target(flow.id)]),
+          ...(flow === undefined ? [] : [t.close.target(flow.id), ...factsOf('close', flow.id)]),
           ...(flow?.again === true ? [t.close.stepUpAgain] : []),
         ]}
         onSubmit={verifyStepUp}
@@ -1610,7 +1642,9 @@ function ReconContent({
         tier="totp"
         operation={t.writeOff.stepUpOperation}
         details={[
-          ...(writeOff === undefined ? [] : [t.writeOff.target(writeOff.id)]),
+          ...(writeOff === undefined
+            ? []
+            : [t.writeOff.target(writeOff.id), ...factsOf('writeOff', writeOff.id)]),
           ...(writeOff?.again === true ? [t.writeOff.stepUpAgain] : []),
         ]}
         onSubmit={verifyStepUp}
@@ -1641,7 +1675,9 @@ function ReconContent({
         tier="totp"
         operation={t.clawback.stepUpOperation}
         details={[
-          ...(clawback === undefined ? [] : [t.clawback.target(clawback.id)]),
+          ...(clawback === undefined
+            ? []
+            : [t.clawback.target(clawback.id), ...factsOf('clawback', clawback.id)]),
           ...(clawback?.again === true ? [t.clawback.stepUpAgain] : []),
         ]}
         onSubmit={verifyStepUp}

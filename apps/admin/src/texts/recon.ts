@@ -68,6 +68,15 @@ export const reconTexts = {
    */
   dialogSummary: (type: string, expected: string, actual: string, diff: string): string =>
     `${type} · 我方已记 ${expected} · 对方 ${actual} · 差额 ${diff}`,
+  /**
+   * F1-08cy: lines of the dynamic-code dialog after 差错单号 (close, write-off and clawback alike):
+   * the type, then the amount as the list / dialog shows it (sign kept).
+   */
+  stepUpFacts: {
+    type: (name: string): string => `类型：${name}`,
+    diff: (amount: string): string => `差额：${amount}`,
+    clawbackAmount: (amount: string): string => `扣回金额：${amount}`,
+  },
   drawer: {
     title: '差错单详情',
     loading: '正在读取差错单…',

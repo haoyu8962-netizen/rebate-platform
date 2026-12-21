@@ -190,6 +190,8 @@ export function AdjustmentsPage({
   };
   /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
   const rereadList = () => {
+    // F1-08cy: the list read of 【新建调账】 is on its way (the button is loading): no second read.
+    if (waitingFor !== undefined) return;
     setVersion((value) => value + 1);
     // Shows 调账单 (no-op when shown): the list read again is in view, not in a hidden 坏账核销 pane.
     selectTab('adjustments');
@@ -305,17 +307,26 @@ export function AdjustmentsPage({
           type="warning"
           showIcon
           message={t.write.unread.title}
-          description={t.write.unread.description}
+          // F1-08cy: only the buttons on the tab shown (behind 坏账核销 the list's 【重试】 is not there).
+          description={listShown ? t.write.unread.description : t.write.unread.descriptionWriteoffs}
           action={
-            <Button type="primary" autoInsertSpace={false} onClick={rereadList}>
+            <Button
+              type="primary"
+              autoInsertSpace={false}
+              // F1-08cy: loading while 【新建调账】 reads the list (antd ignores clicks while loading).
+              loading={waitingFor !== undefined}
+              onClick={rereadList}
+            >
               {t.write.reread}
             </Button>
           }
         />
       ) : null}
-      {checkFirst ? (
+      {/* F1-08cy: an information (not the warning above), shown with the 调账单 list only; back on
+          调账单 it is shown again as before. */}
+      {checkFirst && listShown ? (
         <Alert
-          type="warning"
+          type="info"
           showIcon
           message={t.write.checkFirst.title}
           description={t.write.checkFirst.description}
