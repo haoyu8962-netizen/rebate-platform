@@ -39,6 +39,7 @@ import {
   changeRequest,
   configItemTarget,
   fieldsOf,
+  sceneLabel,
   statusLabel,
   targetOf,
   writeOutcomeUnknown,
@@ -272,11 +273,25 @@ export function RulesTab(): ReactElement {
       key: 'scene',
       title: t.columns.scene,
       width: 110,
-      render: (_, rule) => (
-        <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
-          {rule.scene}
-        </Typography.Text>
-      ),
+      // F1-08czb: the dictionary name, with the code on the next line as small grey text; the code
+      // alone while the dictionary has no name for it.
+      render: (_, rule) => {
+        const name = sceneLabel(rule.scene);
+        if (name === rule.scene)
+          return (
+            <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
+              {rule.scene}
+            </Typography.Text>
+          );
+        return (
+          <Flex vertical gap={2}>
+            <Typography.Text>{name}</Typography.Text>
+            <Typography.Text type="secondary" style={{ ...code, overflowWrap: 'anywhere' }}>
+              {rule.scene}
+            </Typography.Text>
+          </Flex>
+        );
+      },
     },
     {
       key: 'action',

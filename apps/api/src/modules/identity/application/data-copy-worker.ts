@@ -37,7 +37,7 @@
 import { randomBytes } from 'node:crypto';
 import type { DB } from '@couli/db';
 import type { Kysely, Selectable, Transaction } from 'kysely';
-import { dataCopyObjectKey } from '../../platform/index.ts';
+import { dataCopyObjectKey, ExportStoreUnavailableError } from '../../platform/index.ts';
 import type {
   AuditPort,
   Clock,
@@ -157,9 +157,18 @@ const REASON_ACCOUNT = '账号不存在，无法生成副本';
 const REASON_NO_PHONE = '绑定手机号不可用，无法发送提取码';
 const REASON_BUILD = '副本文件生成失败，请重新登记';
 const REASON_STORAGE = '副本文件存放失败，请重新登记';
+// F1-08czb: the store adapter is not wired (ExportStoreUnavailableError), as for exports
+// (admin/application/export-worker.ts storageFailureReason): registering again cannot succeed.
+const REASON_STORAGE_UNAVAILABLE =
+  '副本存储未接入，现在无法生成副本；重新登记也不会成功，请联系技术人员接入后再处理';
 const REASON_INBOX = '站内信写入失败，副本未交付';
 const REASON_SMS = '提取码短信发送失败，副本未交付';
 const REASON_COMPLETE = '副本生成未能完成，请重新登记';
+
+/** failure_reason of a failed upload: the store not wired is told apart from any other failure. */
+export function dataCopyStorageFailureReason(error: unknown): string {
+  return error instanceof ExportStoreUnavailableError ? REASON_STORAGE_UNAVAILABLE : REASON_STORAGE;
+}
 
 type CopyRow = Selectable<DB['personal_data_copies']>;
 type Delivery = 'in_app_sms' | 'wecom_session';
@@ -629,7 +638,7 @@ export function createDataCopyWorker(options: DataCopyWorkerOptions): DataCopyWo
       await store.put({ key, bytes: built.bytes, contentType: built.contentType });
     } catch (error) {
       logger.warn({ ...ids, error_name: errorName(error) }, 'identity_data_copy_store_failed');
-      await fail(lease, key, REASON_STORAGE, 'generate');
+      await fail(lease, key, dataCopyStorageFailureReason(error), 'generate');
       return;
     }
 

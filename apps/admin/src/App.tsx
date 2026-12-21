@@ -38,9 +38,11 @@ import {
   BrowserRouter,
   MemoryRouter,
   Navigate,
+  resolvePath,
   useLocation,
   useNavigate,
   type InitialEntry,
+  type Path,
 } from 'react-router';
 import { ErrorBoundary, PageErrorBoundary } from './components/error-boundary/index.ts';
 import { PlannedOperationsContext } from './components/planned/index.ts';
@@ -266,6 +268,9 @@ const OWN_READ = new Map<string, (access: AccessControl) => boolean>([
   [PAY_ORDERS_MENU_ID, canReadPayOrders],
 ]);
 
+/** A path segment `.` or `..`, each dot written plainly or as %2e (any case). */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
 /** The address the login page took the place of (F1-08cs); kept in memory only. */
 export interface ReturnAddress {
   readonly pathname: string;
@@ -291,6 +296,9 @@ export function returnTargetOf(
   if (address === undefined) return undefined;
   const { pathname, search } = address;
   if (!pathname.startsWith('/') || /[\\:]|\/\/|%2f|%5c|%3a/i.test(pathname)) return undefined;
+  // F1-08czb: a segment that is `.` or `..`, written plainly or encoded (%2e, either case), is no
+  // page either: the router would resolve it to another address than the one judged here.
+  if (pathname.split('/').some((segment) => DOT_SEGMENT.test(segment))) return undefined;
   const path = pathname.slice(1);
   if (path === '' || path === LOGIN_ROUTE || path === UNION_CALLBACK_ROUTE) return undefined;
   const menuId = menuIdOfPath(path);
@@ -393,6 +401,11 @@ function putListMarkBack({ pathname, search, listMark }: ReturnAddress): void {
   );
 }
 
+/** The address `pathname` + `search` is `to` (path and query). */
+function sameAddress(pathname: string, search: string, to: Path): boolean {
+  return pathname === to.pathname && search === to.search;
+}
+
 const subscribeNothing = (): (() => void) => () => undefined;
 
 /** Memory router without a guard (tests, embedding): the host owns the account. */
@@ -473,12 +486,37 @@ function LoginRoute({
   );
 }
 
+/**
+ * F1-08czb: the outer whole-page fallback in the console's theme (the CSS in effect, as AdminApp
+ * starts with). Reading the theme may throw as well (it reads <html>'s computed style): the
+ * boundary around it then shows the same page without the theme instead of a blank one.
+ */
+function ThemedShellErrorPage() {
+  return (
+    <ConfigProvider
+      locale={zhCN}
+      theme={createAntdTheme(document.documentElement)}
+      button={{ autoInsertSpace: false }}
+    >
+      <ShellErrorPage />
+    </ConfigProvider>
+  );
+}
+
+function OuterShellErrorPage() {
+  return (
+    <ErrorBoundary fallback={() => <ShellErrorPage />}>
+      <ThemedShellErrorPage />
+    </ErrorBoundary>
+  );
+}
+
 /** Builds the admin app element; the caller mounts it (main.tsx, tests). */
 export function createAdminShell(options: AdminAppOptions): ReactElement {
   // F1-08cz: AdminApp itself (session, permissions, theme) may throw too; that would leave a blank
   // page. ShellErrorPage needs neither the router nor Refine, so it stands outside AdminApp.
   return (
-    <ErrorBoundary fallback={() => <ShellErrorPage />}>
+    <ErrorBoundary fallback={() => <OuterShellErrorPage />}>
       <AdminApp options={options} />
     </ErrorBoundary>
   );
@@ -746,10 +784,13 @@ function ShellFrame({
       if (!empty && first !== undefined) target = `/${first.id}`;
       if (access !== undefined) back = returnTargetOf(returnAddress, groups, access);
     }
+    // F1-08czb: the address to go back to is compared as the router keeps it (resolvePath, as
+    // navigate does: `.` and `..` resolved, doubled slashes merged, a bare `?` dropped), so an
+    // address the router rewrites can never keep the landing pending.
     const arrived =
       back === undefined
         ? location.pathname === target
-        : `${location.pathname}${location.search}` === back;
+        : sameAddress(location.pathname, location.search, resolvePath(back));
     if (!arrived) {
       void navigate(back ?? target, { replace: true });
       // The router has already replaced the browser's entry (only its own state follows later), and

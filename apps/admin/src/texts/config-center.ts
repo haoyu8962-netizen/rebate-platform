@@ -31,7 +31,7 @@ export const configCenterTexts = {
   },
   placeholderTitle: '经营数值为开发期占位值',
   placeholderBody:
-    '提现限额等经营数值上线前由超管填写，之后随时可改、立即生效；已经提交的提现单不受新配置影响。',
+    '提现限额等经营数值上线前由超管填写，之后随时可改、立即生效；对已经提交的提现单有没有影响，见各项的「生效信息」。',
   searchPlaceholder: '搜索配置项名称或键',
   searchLabel: '搜索配置项',
   batch: '批量修改',
@@ -97,6 +97,21 @@ export const configCenterTexts = {
     // yet paid withdrawal), so those get payoutEffectText instead.
     withdrawEffectText: '保存后立即生效；已经提交的提现单不受新配置影响',
     payoutEffectText: '保存后立即生效；已经提交、还没打款完成的提现单，之后的处理也按新配置进行',
+    // F1-08czb: withdraw.auto_payout.* is read when the automatic payout decision is made, after
+    // submission: the decision reads one snapshot of these keys when it starts and decides by that
+    // snapshot, so a decision that began before a save uses the values from before the save, and
+    // only one that begins after the save (a submitted withdrawal still waiting included) uses the
+    // new values. Each withdrawal is decided once, and one submitted while automatic payout was off
+    // is set to manual review at submission, so neither is decided again by a new value.
+    // payout.auto_enable_check.* only when automatic payout is turned on.
+    autoPayoutEffectText:
+      '保存后立即生效；保存之后才开始自动到账判定的提现单（含已提交、还在等判定的）按新值判定；已经判定过的提现单（含提交时直接转人工审核的）不会按新值重新判定',
+    autoEnableCheckEffectText:
+      '在开启自动到账时检查；已开启后修改不影响正在处理的提现单，下次开启自动到账时按新值检查',
+    // F1-08czb: agent.result_check.provider is not wired yet (its description says so), so its
+    // drawer does not say the save will apply after a while.
+    unwiredEffectText:
+      '暂不生效：这个配置尚未接入，保存后不会改变现在的核对方式（服务端目前固定按规则核对）',
     version: '版本',
     updated: '最近修改',
     updatedLine: (by: string, at: string | null): string => (at === null ? by : `${by} · ${at}`),
@@ -236,6 +251,7 @@ export const configCenterTexts = {
     'order.user_query_months': '用户可查订单月数',
     'app_update.recheck_interval_sec': 'App 更新复查间隔',
     'agent.page_guide.routes': 'AI 页面引导可去页面',
+    'agent.result_check.provider': 'AI 找货结果核对方式',
     external_hosts: '外部域名清单',
     'favorites.max_per_user': '每人收藏上限',
     'growth.invite_reward.amount_fen': '邀请奖励每方金额',
@@ -256,6 +272,10 @@ export const configCenterTexts = {
     'withdraw.payout_methods': '提现页可选的收款方式。',
     'withdraw.payout_account_verify_per_day': '每个会员每日可发起的收款账号付费核验次数上限。',
     'agent.page_guide.routes': 'AI 页面引导可以带用户去的页面；编辑器上线前只读。',
+    // F1-08czb: the server's assembly fixes the check to the code rules (agent/stream/mount/
+    // assembly.ts, `provider: async () => 'rules'`); this key is not read there yet.
+    'agent.result_check.provider':
+      'AI 找货结果用哪种方式核对。尚未接入，修改不起作用：服务端目前固定按规则核对。',
     external_hosts: '允许打开的外部域名清单；编辑器上线前只读。',
     'growth.invite_reward.amount_fen':
       '被邀请人首单确认收货并入账后，邀请人与被邀请人各得的奖励金额；开关打开时须至少 1 分。',

@@ -313,7 +313,8 @@ const loaded = import.meta.glob<AdminDictionary>(
 );
 const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
 
-export type DictKind = 'platform_status' | 'rebate_status' | 'order_hold_reason';
+/** F1-08czb: `scene` names the link source of 转链记录 (admin_dict.scene.*). */
+export type DictKind = 'platform_status' | 'rebate_status' | 'order_hold_reason' | 'scene';
 
 /** The dictionary name of a code (admin_dict.<kind>.<code>), undefined while it has no row. */
 export function dictName(kind: DictKind, code: string): string | undefined {

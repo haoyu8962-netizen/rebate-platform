@@ -1,0 +1,104 @@
+{
+  "risk_note": "F1-08czb (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit closeout, card 4 of 4; orchestrator D10-4286, D10-4297-4299, D10-4303, D10-4304, D10-4308, D10-4311-4316). Admin console text, looks and return check, one backend failure reason and admin dictionary keys; no contract shape, endpoint, permission, amount, session limit, request, Idempotency-Key, step-up or unknown-outcome change. (1) Config center withdraw group effect notes by the server's read time: withdraw.auto_payout.* - applies at once; a withdrawal whose automatic payout decision starts after the save (submitted and still waiting included) is decided by the new value; one already decided (including one sent to manual review at submission) is not decided again (payout/application/auto-payout.ts reads one snapshot inside the decision transaction, each withdrawal is decided once); payout.auto_enable_check.* - checked when automatic payout is turned on, a change once it is on does not affect withdrawals in progress; the group placeholder no longer says submitted withdrawals are never affected. (2) agent.result_check.provider: name and note 'not wired, a change has no effect: the server checks by rules' (agent/stream/mount/assembly.ts fixes provider to rules); its drawer effect note says it does not take effect. (3) Exports: 筛选条件 220 wide (two lines, ellipsis, hover), table 1084 with horizontal scroll, actions fixed right; status 140 and resource 124 unchanged. (4) Export status and source names read from the bundled admin dictionary (admin_dict.export_status.*, five new admin_dict.export_resource.* keys, same Chinese), a missing key shows the code. (5) The outer full-page fallback (App.tsx createAdminShell, the ledger's main.tsx was a slip, D10-4311) renders inside an inner ErrorBoundary around ConfigProvider theme={createAntdTheme(document.documentElement)}; a theme read that throws falls back to the unthemed page; AdminApp's theme wiring untouched. (6) Adjustments amount column 104 to 128 (¥99,999,999.99 fits its content box), id/user/creator 124 to 116, created time 164 unchanged, total 1138 unchanged. (7) returnTargetOf refuses a path with a '.' or '..' segment (plain or %2e in any case); the landing check compares with resolvePath(back); backslash, double slash and colon refusals and the OWN_READ, payout tab and menu branches unchanged. (8) Two comments on the useRead timing. (9) data-copy-worker: ExportStoreUnavailableError on upload writes a failure_reason saying the store is not wired and registering again cannot succeed; other failures unchanged; states, logs, audit and retries unchanged. (10) admin_dict.recon_diff_type.blacklist_after_credit added (covered by the fund_terms prefix). (11) admin_dict.scene.* (14) and admin_dict.risk_rules.scene.* (7): risk rules and order link records show the name with the code below; a code without a name shows the code. The 26 new keys sit one by one in specs/fund-term-keys.yaml ordinary, fund-term-keys.gen.ts regenerated. Not done here: the admin dictionary served by GET /admin/v1/dict (money review r1 S1: a renamed entry still shows the bundled name) - out of scope per D10-4316, as on the other 13 admin pages, FU-ADMIN-DICT-SERVED (b); the missing-key dev warning goes to FU-ADMIN-DICT-SERVED (a); FU-SHELL-FALLBACK-DARK (switching the scheme after the error does not restyle the fallback; an error under dark shows it dark, seen at 1280); FU-RISK-RULE-SCENE-CONSISTENCY to the risk lane; FU-RETURN-DOT-UNIT (the implementer's UNIT#2 draft has no place in the task paths; run once on the test machine beside App.tsx, not committed, D10-4314). Tests: new test/spec/frontend/admin-closeout-final (10) and test/spec/identity/data-copies-store-unavailable (1), written by Codex three times (1: BROWSER#1 green on main, amount fitted; 2: a longer amount and the theme-throw half folded into SHELL#1; 3: SHELL#1's getComputedStyle spy restored right after mounting, as testing-library's role queries call it on <html> too - a test defect no implementation could pass), red by assertion on main every time, typecheck clean. Implementer unit tests [AC-F1-08czb-UNIT#1], [#3], [#4]. No existing rule test changed. Rounds: implementation 3 of 3, test writing 3 of 3, spec review 2 of 2, money review 2. Test machine at the round 2 head 2de255b9077d (tree 5a3407f24acf): --tests 286 files 3931 tests green, load_errors 0, the named frozen directories included; sharded fast four parts (base with the repository typecheck, lint, format, depcruise and guard:static; spec-1 to spec-3) and the seven integration shards green; --browser 68 files 223 tests (frozen [AC-F1-08cr-BROWSER#1] and [AC-F1-08czb-BROWSER#1] included) and build smoke 8 green. At the final head 9ac698f81faa (round 3 changes one string and its unit test; tree 2ec876873be4): --tests 38 config-related files 147 tests green and the four fast parts green. At round 1 only SHELL#1 was red (the test defect above). Real-browser walks (real shell and pages, vite dev mode, headless Chromium, 1440x900 and 1280x800 plus dark, fake server, no dynamic code entered): r1 33 records, 31 pass, 0 fail, 2 noted; the fallback under dark is dark (background rgb(23,21,19), button rgb(170,64,30) as the dark login primary); adjustments amount text 107.4px in a 112px content box at 1280; created time right edge 1045, actions left edge 1105; exports 1280 visible 1010, total 1084, filters 220; with main's sources swapped in, exports at 1280 and the amount column at both widths fail. r2 33 records 0 fail: exports actions fixed right, whole at 1280; both new notes shown. Console 0 apart from the deliberate errors. Gemini 4 Neon r1: one P0 (the result-check drawer note contradicted its description) and two P1 (exports actions 22px at 1280; the auto-payout note did not exclude decided withdrawals), all fixed in round 2; r2: resolved, no new P0 or P1. No real-environment run: the walks used a fake server; the copy failure reason was checked in an integration test only.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at 2de255b9077d: fail - S1 exports/model.ts (an entry renamed through the dictionary write endpoint still shows the bundled name on the exports page and the two scene columns): out of scope per D10-4316 (the other 13 admin pages read the bundled dictionary the same way; not a fund term), FU-ADMIN-DICT-SERVED (b); S2 texts/config-center.ts (the auto-payout note did not cover a decision that started before the save): fixed in implementation round 3 with the orchestrator's sentence. Round 2 at the final head 9ac698f81faa: ran 15 commands (git diff from 2de255b, auto-payout.ts snapshot read and decide-once, auto-config.ts, kill-switch-admin.ts, the exports columns, agent.result_check.provider readers); pass, no findings, concurrency ok, the rest n/a. (couli-runs/F1-08czb/review-money-r1.json, -r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written three times: 460811caf, 48e2f45f8, b9957cd33a7b; 11 tests, red by assertion on main each time, typecheck clean. Spec-test review r1 (a fresh independent Claude, at 48e2f45f8): pass, two S2 taken by implementer unit tests (CONFIG#1 pins keywords only -> UNIT#1 pins the meaning; EXPORTS#2 tests a missing key in the resource column only -> UNIT#4). r2 (at b9957cd33a7b, the SHELL#1 spy scope only): pass, no findings (couli-runs/F1-08czb/review-spec-r1.json, -r2.json)."
+  },
+  "task": "F1-08czb",
+  "spec_commit": "b9957cd33a7bc80435751f00a3011d0648fa561c",
+  "spec_ref": "6f8150311ae099d064da01ad91c26180a9c3a3ee",
+  "red_tests": [
+    "test/spec/frontend/admin-closeout-final/adjustments.browser.test.ts > [AC-F1-08czb-BROWSER#1] 1280 宽调账单：长金额一行放得下，首行创建时间仍整格可见、不被操作列挡",
+    "test/spec/frontend/admin-closeout-final/config.test.ts > [AC-F1-08czb-CONFIG#1] 自动到账两组键的生效说明照实写，分组占位说明不再一概说已提交的提现单不受影响",
+    "test/spec/frontend/admin-closeout-final/config.test.ts > [AC-F1-08czb-CONFIG#2] AI 结果核对配置项有中文名与未接入说明",
+    "test/spec/frontend/admin-closeout-final/dict.test.ts > [AC-F1-08czb-DICT#1] 后台字典默认文案补齐，新键在资金术语清单里归段",
+    "test/spec/frontend/admin-closeout-final/exports-dict.test.ts > [AC-F1-08czb-EXPORTS#2] 导出记录的资源列、状态列和来源及状态筛选使用后台字典名称，缺少名称时显示原编码",
+    "test/spec/frontend/admin-closeout-final/exports.test.ts > [AC-F1-08czb-EXPORTS#1] 筛选条件列有自己的宽度，表格可横向滚动",
+    "test/spec/frontend/admin-closeout-final/order-scene.test.ts > [AC-F1-08czb-SCENE#2] 订单详情转链记录场景列主文字是字典名，同格保留编码，未知场景只显示编码",
+    "test/spec/frontend/admin-closeout-final/risk-scene.test.ts > [AC-F1-08czb-SCENE#1] 风控规则清单的场景列主文字使用字典名称，保留编码作为次要文字，字典没有的取值只显示编码",
+    "test/spec/frontend/admin-closeout-final/session.test.ts > [AC-F1-08czb-RETURN#1] 带点段的原地址不回跳，登录后落到常规页、不卡在加载中；读得到的目标带反斜杠也不回跳",
+    "test/spec/frontend/admin-closeout-final/shell-theme.test.ts > [AC-F1-08czb-SHELL#1] 外壳自身抛错时，整页兜底的刷新页面按钮用后台主题",
+    "test/spec/identity/data-copies-store-unavailable/store.int.test.ts > [AC-F1-08czb-COPY#1] 存储未接入时失败原因写未接入，别的存放失败照旧"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "b9957cd33a7bc80435751f00a3011d0648fa561c",
+      "tree": "6caaa4a6e0774748336f19df511cc29bd762bc99",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-21T22:09:19Z",
+      "finished_at": "2026-12-21T22:11:11Z",
+      "red_tests": [
+        "test/spec/frontend/admin-closeout-final/adjustments.browser.test.ts > [AC-F1-08czb-BROWSER#1] 1280 宽调账单：长金额一行放得下，首行创建时间仍整格可见、不被操作列挡",
+        "test/spec/frontend/admin-closeout-final/config.test.ts > [AC-F1-08czb-CONFIG#1] 自动到账两组键的生效说明照实写，分组占位说明不再一概说已提交的提现单不受影响",
+        "test/spec/frontend/admin-closeout-final/config.test.ts > [AC-F1-08czb-CONFIG#2] AI 结果核对配置项有中文名与未接入说明",
+        "test/spec/frontend/admin-closeout-final/dict.test.ts > [AC-F1-08czb-DICT#1] 后台字典默认文案补齐，新键在资金术语清单里归段",
+        "test/spec/frontend/admin-closeout-final/exports-dict.test.ts > [AC-F1-08czb-EXPORTS#2] 导出记录的资源列、状态列和来源及状态筛选使用后台字典名称，缺少名称时显示原编码",
+        "test/spec/frontend/admin-closeout-final/exports.test.ts > [AC-F1-08czb-EXPORTS#1] 筛选条件列有自己的宽度，表格可横向滚动",
+        "test/spec/frontend/admin-closeout-final/order-scene.test.ts > [AC-F1-08czb-SCENE#2] 订单详情转链记录场景列主文字是字典名，同格保留编码，未知场景只显示编码",
+        "test/spec/frontend/admin-closeout-final/risk-scene.test.ts > [AC-F1-08czb-SCENE#1] 风控规则清单的场景列主文字使用字典名称，保留编码作为次要文字，字典没有的取值只显示编码",
+        "test/spec/frontend/admin-closeout-final/session.test.ts > [AC-F1-08czb-RETURN#1] 带点段的原地址不回跳，登录后落到常规页、不卡在加载中；读得到的目标带反斜杠也不回跳",
+        "test/spec/frontend/admin-closeout-final/shell-theme.test.ts > [AC-F1-08czb-SHELL#1] 外壳自身抛错时，整页兜底的刷新页面按钮用后台主题",
+        "test/spec/identity/data-copies-store-unavailable/store.int.test.ts > [AC-F1-08czb-COPY#1] 存储未接入时失败原因写未接入，别的存放失败照旧"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-closeout-final/adjustments.browser.test.ts",
+        "test/spec/frontend/admin-closeout-final/config.test.ts",
+        "test/spec/frontend/admin-closeout-final/dict.test.ts",
+        "test/spec/frontend/admin-closeout-final/exports-dict.test.ts",
+        "test/spec/frontend/admin-closeout-final/exports.test.ts",
+        "test/spec/frontend/admin-closeout-final/order-scene.test.ts",
+        "test/spec/frontend/admin-closeout-final/risk-scene.test.ts",
+        "test/spec/frontend/admin-closeout-final/session.test.ts",
+        "test/spec/frontend/admin-closeout-final/shell-theme.test.ts",
+        "test/spec/identity/data-copies-store-unavailable/store.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-browser.json",
+          "sha256": "02fb8de64e87138aff81ebe90178da12c48e069a75062e90e32dc0b75ec74334"
+        },
+        {
+          "path": "out/spec-int.json",
+          "sha256": "45a017aff6ae7b5017feda66b69102acdbcc8b88b293c7678676fa37485b88e3"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "34d3ed38566c82b3ffdae3e064923503780c8a68604de3ccb0a81448f39b6e7c"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "a72e0bab59c07df1cc5f39b13cefd3bd20f4c6b5",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
-import { collectBatch, parseInput, type ConfigRow, type FieldValue } from './model.ts';
+import {
+  collectBatch,
+  effectTextOf,
+  parseInput,
+  type ConfigRow,
+  type FieldValue,
+} from './model.ts';
 
 function row(key: string, patch: Partial<ConfigRow> = {}): ConfigRow {
   return {
@@ -78,4 +84,53 @@ it('[F1-06zg] a batch skips touched values equal to the current value and report
     key: COUNT.key,
     message: t.validation.number,
   });
+});
+
+it('[AC-F1-08czb-UNIT#1] 提现设置四类键的生效说明各自照服务端读取时点写', () => {
+  const auto = effectTextOf(row('withdraw.auto_payout.max_amount_fen'));
+  const check = effectTextOf(row('payout.auto_enable_check.recon_required_days'));
+  const withdraw = effectTextOf(row('withdraw.min_amount_fen'));
+  const payout = effectTextOf(row('payout.single_cap_fen'));
+  const other = effectTextOf(row('favorites.max_per_user'));
+
+  expect(auto).toBe(t.drawer.autoPayoutEffectText);
+  expect(check).toBe(t.drawer.autoEnableCheckEffectText);
+  expect(withdraw).toBe(t.drawer.withdrawEffectText);
+  expect(payout).toBe(t.drawer.payoutEffectText);
+  expect(other).toBe(t.drawer.effectText);
+  expect(effectTextOf(row('withdraw.auto_payout.enabled'))).toBe(auto);
+  expect(effectTextOf(row('payout.auto_enable_check.limits_supported'))).toBe(check);
+
+  // withdraw.auto_payout.*: one snapshot is read when the automatic payout decision starts, so a
+  // decision starting after the save, a submitted withdrawal still waiting included, uses the new
+  // value (one already started keeps the old); never "only withdrawals submitted from now on".
+  expect(auto).toContain('立即生效');
+  expect(auto).toMatch(/保存之后才开始自动到账判定的提现单[^。；]*按新值判定/u);
+  expect(auto).toMatch(/保存之后才开始自动到账判定的提现单（含已提交、还在等判定的）按新值判定/u);
+  // Each withdrawal is decided once (auto-payout.ts), and one submitted with automatic payout off
+  // was set to manual review at submission (withdraw-apply.ts): neither is decided again.
+  expect(auto).toMatch(/已经判定过的提现单[^。；]*不会按新值重新判定/u);
+  expect(auto).toMatch(/已经判定过的提现单（含提交时直接转人工审核的）/u);
+  expect(auto).not.toMatch(/不受(?:新配置)?影响/u);
+  expect(auto).not.toMatch(/之后(?:新)?提交|新提交的/u);
+  // payout.auto_enable_check.*: checked when automatic payout is turned on; a change once it is on
+  // leaves the withdrawals in progress alone and applies at the next turning on.
+  expect(check).toContain('在开启自动到账时检查');
+  expect(check).toMatch(/已开启后修改不影响正在处理的提现单/u);
+  expect(check).toContain('下次开启自动到账时按新值检查');
+  expect(check).not.toMatch(/已(?:经)?提交[^。；]*按新(?:配置|值)/u);
+  expect(check).not.toContain('之后的处理也按新配置进行');
+  // The other two kinds as before.
+  expect(withdraw).toMatch(/已(?:经)?提交的?提现单[^。]*不受(?:新配置)?影响/u);
+  expect(payout).toContain('之后的处理也按新配置进行');
+
+  // agent.result_check.provider is not wired: its drawer says a save changes nothing, not that it
+  // applies after a while; other non-withdraw keys keep the general note.
+  const unwired = effectTextOf(
+    row('agent.result_check.provider', { value: 'rules', value_type: 'enum', options: ['rules'] }),
+  );
+  expect(unwired).toBe(t.drawer.unwiredEffectText);
+  expect(unwired).toMatch(/尚未接入|暂不生效/u);
+  expect(unwired).not.toContain('不一定立刻生效');
+  expect(other).not.toMatch(/尚未接入|暂不生效/u);
 });

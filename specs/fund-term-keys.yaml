@@ -292,6 +292,13 @@ ordinary:
     - admin_dict.commission_rules.status.draft
     - admin_dict.commission_rules.status.published
     - admin_dict.commission_rules.status.revoked
+    # F1-08czb（D10-4308）：导出任务来源 export_resource（BR-TEXT-25，2026-12-22 补登）说的是导出来自哪一页，不涉金额，
+    # 逐键归普通；ledger「余额流水」命中关键词「余额」，说的是来源页面名，不是余额本身。
+    - admin_dict.export_resource.audit_logs
+    - admin_dict.export_resource.ledger
+    - admin_dict.export_resource.orders
+    - admin_dict.export_resource.tax_withdrawals
+    - admin_dict.export_resource.users
     - admin_dict.export_status.cancelled
     - admin_dict.export_status.done
     - admin_dict.export_status.expired
@@ -358,6 +365,30 @@ ordinary:
     - admin_dict.pid_scene.taolijin
     - admin_dict.risk_rule_status.disabled
     - admin_dict.risk_rule_status.enabled
+    # F1-08czb（D10-4308）：风控规则场景 risk_rules.scene 与转链来源 scene（BR-TEXT-25，2026-12-22 补登）说的是风控入口与
+    # 转链入口，不涉金额，逐键归普通；risk_rules.scene.withdraw / .withdrawal「提现」命中关键词，说的是规则作用的入口，
+    # 不说金额、余额或提现能不能办。
+    - admin_dict.risk_rules.scene.blocked_request
+    - admin_dict.risk_rules.scene.invite_relation
+    - admin_dict.risk_rules.scene.order
+    - admin_dict.risk_rules.scene.payout_account
+    - admin_dict.risk_rules.scene.register
+    - admin_dict.risk_rules.scene.withdraw
+    - admin_dict.risk_rules.scene.withdrawal
+    - admin_dict.scene.agent
+    - admin_dict.scene.clipboard
+    - admin_dict.scene.detail
+    - admin_dict.scene.feed
+    - admin_dict.scene.h5
+    - admin_dict.scene.home_card
+    - admin_dict.scene.mcp
+    - admin_dict.scene.push
+    - admin_dict.scene.search
+    - admin_dict.scene.share
+    - admin_dict.scene.share_ext
+    - admin_dict.scene.taolijin
+    - admin_dict.scene.watch_alert
+    - admin_dict.scene.wechat_bot
     - agent.action_failed
     - agent.back_to_bottom
     - agent.bind_phone

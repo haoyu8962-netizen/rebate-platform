@@ -60,6 +60,7 @@ import { nextNoticeId, noticeOf, useSyncRequest, type SyncNotice } from './sync.
 import {
   backQueryOf,
   beijingTime,
+  dictName,
   failureOf,
   money,
   orderUrl,
@@ -581,10 +582,23 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
       title: t.links.event,
       render: (_, row) => <span style={code}>{row.event}</span>,
     },
+    // F1-08czb: the dictionary name, with the code on the next line as small grey text (as 推广位
+    // 场景); the code alone while the dictionary has no name for it.
     {
       key: 'scene',
       title: t.links.scene,
-      render: (_, row) => <span style={code}>{row.scene}</span>,
+      render: (_, row) => {
+        const name = dictName('scene', row.scene);
+        if (name === undefined || name === '') return <span style={code}>{row.scene}</span>;
+        return (
+          <Flex vertical gap={2}>
+            <Typography.Text>{name}</Typography.Text>
+            <Typography.Text type="secondary" style={code}>
+              {row.scene}
+            </Typography.Text>
+          </Flex>
+        );
+      },
     },
   ];
 

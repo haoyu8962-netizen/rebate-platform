@@ -132,6 +132,10 @@ export function AdjustmentsPage({
     (read: number, ok: boolean) => {
       // An answer for an older version than the page's (and so than the one waited for) is stale:
       // dropped before anything below moves.
+      // F1-08czb: as things are built, `read < version` never holds here: useRead derives the
+      // state of a superseded read synchronously (loading until the answer for the current key),
+      // so no older answer is ever reported. That derivation is the real guard; a change to
+      // useRead's timing has to be looked at together with this check.
       if (read < version || (waitingFor !== undefined && read < waitingFor.version)) return;
       if (rereadFor !== undefined && read >= rereadFor) setRereadFor(undefined);
       if (ok) {
