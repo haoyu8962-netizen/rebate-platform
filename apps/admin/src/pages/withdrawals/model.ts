@@ -9,6 +9,7 @@ import {
   type Schema,
 } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { withdrawalsTexts as t } from '../../texts/withdrawals.ts';
 
 export type WithdrawalRow = Schema<'AdminWithdrawalListItem'>;
@@ -46,32 +47,18 @@ export const RISK_FLAGS: readonly RiskFlagCode[] = [
   'risk_calc_failed',
 ];
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25）。Vite glob 让 JSON 留在本包
-// TS 工程之外，Vite 与 Vitest 会把它内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
-
-function dictName(key: string, code: string): string {
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
+function dictLabel(enumName: string, code: string): string {
+  const name = dictName(enumName, code);
   return typeof name === 'string' && name !== '' ? name : code;
 }
 
 /** admin_dict.withdrawal_status.<code>, else the code. */
-export const statusLabel = (code: string): string =>
-  dictName(`admin_dict.withdrawal_status.${code}`, code);
+export const statusLabel = (code: string): string => dictLabel('withdrawal_status', code);
 /** admin_dict.withdrawals.review_mode.<code>, else the code. */
-export const reviewModeLabel = (code: string): string =>
-  dictName(`admin_dict.withdrawals.review_mode.${code}`, code);
+export const reviewModeLabel = (code: string): string => dictLabel('withdrawals.review_mode', code);
 /** admin_dict.withdrawals.risk_flags.<code>, else the code. */
-export const riskLabel = (code: string): string =>
-  dictName(`admin_dict.withdrawals.risk_flags.${code}`, code);
+export const riskLabel = (code: string): string => dictLabel('withdrawals.risk_flags', code);
 /**
  * An unmet condition of auto_decision.failed_conditions: `risk_flag:<code>` by the risk flag's
  * name, otherwise admin_dict.withdrawals.auto_decision.failed_conditions.<code>; else the code.
@@ -79,20 +66,19 @@ export const riskLabel = (code: string): string =>
 export function conditionLabel(code: string): string {
   const risk = /^risk_flag:(.+)$/.exec(code);
   if (risk !== null) return riskLabel(risk[1]!);
-  return dictName(`admin_dict.withdrawals.auto_decision.failed_conditions.${code}`, code);
+  return dictLabel('withdrawals.auto_decision.failed_conditions', code);
 }
 /** admin_dict.admin_withdrawal_display_status.<code>, else the code. */
 export const displayStatusLabel = (code: string): string =>
-  dictName(`admin_dict.admin_withdrawal_display_status.${code}`, code);
+  dictLabel('admin_withdrawal_display_status', code);
 /** admin_dict.withdraw_reject_reason.<code>, else the code. */
 export const rejectReasonLabel = (code: string): string =>
-  dictName(`admin_dict.withdraw_reject_reason.${code}`, code);
+  dictLabel('withdraw_reject_reason', code);
 /** admin_dict.withdrawal_blocked_reason.<code>, else the code. */
 export const blockedReasonLabel = (code: string): string =>
-  dictName(`admin_dict.withdrawal_blocked_reason.${code}`, code);
+  dictLabel('withdrawal_blocked_reason', code);
 /** admin_dict.withdrawal_hold_reason.<code>, else the code. */
-export const holdReasonLabel = (code: string): string =>
-  dictName(`admin_dict.withdrawal_hold_reason.${code}`, code);
+export const holdReasonLabel = (code: string): string => dictLabel('withdrawal_hold_reason', code);
 /** The payout channel's name (no admin_dict row), else the code. */
 export const channelLabel = (code: string): string => t.channels[code] ?? code;
 /** A name from `names`, else the code. */
@@ -540,8 +526,7 @@ export const canSeePayouts = (access: { can(permission: string): boolean }): boo
   access.can('fund.view') || access.can(EXECUTE_PERMISSION);
 
 /** admin_dict.admin_fund_water_level.<code>, else the code. */
-export const waterLevelLabel = (code: string): string =>
-  dictName(`admin_dict.admin_fund_water_level.${code}`, code);
+export const waterLevelLabel = (code: string): string => dictLabel('admin_fund_water_level', code);
 
 /** The queue tabs: 全部 (待执行 and 打款中), 打款中 (PAYING), 待执行 (APPROVED). */
 export type QueueTab = 'all' | 'paying' | 'approved';

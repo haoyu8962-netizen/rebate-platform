@@ -4,6 +4,7 @@
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { fundLedgerTexts as t } from '../../texts/fund-ledger.ts';
 
 export type AssetSnapshot = Schema<'AdminAssetSnapshot'>;
@@ -15,22 +16,11 @@ export const LIST_URL = '/admin/v1/asset-snapshots';
 /** page_size of the daily ledger (contract ≤ 200). */
 export const PAGE_SIZE = 20;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25）。Vite glob 让 JSON 留在本包
-// TS 工程之外，Vite 与 Vitest 会把它内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
 
 /** admin_dict.platform.<code>, else the name the console pages use, else the code. */
 export function platformLabel(code: string): string {
-  const key = `admin_dict.platform.${code}`;
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+  const name = dictName('platform', code);
   if (typeof name === 'string' && name !== '') return name;
   return Object.hasOwn(t.platforms, code) ? (t.platforms[code] ?? code) : code;
 }

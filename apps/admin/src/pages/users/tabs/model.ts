@@ -3,6 +3,7 @@
 // row) and admin amounts (BR-TEXT-10 through @couli/money, integer fen only). No copy lives here.
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { AdminApiError } from '../../../providers/data/index.ts';
+import { dictName } from '../../../providers/dict/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 
 /** The tab keys (the tab state is kept in the view, not in the address). */
@@ -27,22 +28,11 @@ export function canOpen(access: Access, key: ListKey): boolean {
   return access.can('withdraw.review') || access.can('fund.view');
 }
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// The bundled console dictionary (contracts/texts.admin.default.json, BR-TEXT-25), inlined by
-// Vite and Vitest like on the list pages.
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+// Dictionary names are looked up through providers/dict (the bundled dictionary, BR-TEXT-25).
 
 /** admin_dict.<kind>.<code>, else the code. */
 export function dictLabel(kind: string, code: string): string {
-  const key = `admin_dict.${kind}.${code}`;
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+  const name = dictName(kind, code);
   return typeof name === 'string' && name !== '' ? name : code;
 }
 

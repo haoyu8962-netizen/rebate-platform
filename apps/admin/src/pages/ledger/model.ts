@@ -4,6 +4,7 @@
 import { ledger_sub_account, ledger_type, type Schema } from '@couli/contracts-ts';
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { ledgerTexts as t } from '../../texts/ledger.ts';
 
 export type LedgerEntry = Schema<'AdminLedgerEntry'>;
@@ -26,34 +27,23 @@ export const LEDGER_TYPES: readonly LedgerType[] = ledger_type;
 /** Every ledger_sub_account of the contract enum (BR-FUND-13). */
 export const SUB_ACCOUNTS: readonly LedgerSubAccount[] = ledger_sub_account;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25）。Vite glob 让 JSON 留在本包
-// TS 工程之外，Vite 与 Vitest 会把它内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
-
-function dictName(key: string, code: string): string {
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
+function dictLabel(enumName: string, code: string): string {
+  const name = dictName(enumName, code);
   return typeof name === 'string' && name !== '' ? name : code;
 }
 
 /** admin_dict.ledger_type.<code>, else the code. */
 export function ledgerTypeName(code: string): string {
-  return dictName(`admin_dict.ledger_type.${code}`, code);
+  return dictLabel('ledger_type', code);
 }
 /** admin_dict.ledger_sub_account.<code>, else the code. */
 export function subAccountName(code: string): string {
-  return dictName(`admin_dict.ledger_sub_account.${code}`, code);
+  return dictLabel('ledger_sub_account', code);
 }
 /** admin_dict.withdraw_hold_kind.<code>, else the code. */
 export function holdKindName(code: string): string {
-  return dictName(`admin_dict.withdraw_hold_kind.${code}`, code);
+  return dictLabel('withdraw_hold_kind', code);
 }
 
 /** A balance (BR-TEXT-10 admin: ¥, thousands, two decimals; minus only when negative). */

@@ -4,6 +4,7 @@
 // 表单草稿与请求体互转、北京时间与字典名称。文案不放这里（texts/app-versions.ts）。
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 
 export type AppVersionRow = Schema<'AdminAppVersion'>;
 export type SaveRequest = Schema<'AdminAppVersionSaveRequest'>;
@@ -234,24 +235,13 @@ export function beijingTime(iso: string): string {
   return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
 }
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25），做法同订单页：Vite glob 让
-// JSON 留在本包 TypeScript 工程之外，由 Vite 与 Vitest 内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
 
 export type DictKind = 'client_platform' | 'install_channel' | 'app_store';
 
 /** 字典有键时只显示中文（编码由页面放进悬停提示，后台体验 X-3），缺键只显示编码。 */
 export function codeLabel(kind: DictKind, code: string): string {
-  const key = `admin_dict.${kind}.${code}`;
-  return Object.hasOwn(dictionary, key) ? dictionary[key]! : code;
+  return dictName(kind, code) ?? code;
 }
 
 export function targetLabel(platform: string, channel: string): string {

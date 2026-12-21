@@ -6,6 +6,7 @@
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { recon_diff_status, type Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { PLATFORMS } from '../orders/model.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 
@@ -45,35 +46,19 @@ export const TYPES: readonly ReconDiffType[] = [
 export const SOURCES: readonly ReconDiffSource[] = ['R1', 'R2', 'R3'];
 export const STATUSES: readonly ReconDiffStatus[] = recon_diff_status;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25）。Vite glob 让 JSON 留在本包
-// TS 工程之外，Vite 与 Vitest 会把它内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
-
-function dictName(key: string, code: string): string {
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
-  return typeof name === 'string' && name !== '' ? name : code;
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
+function dictLabel(enumName: string, code: string, fallback: string): string {
+  const name = dictName(enumName, code);
+  return typeof name === 'string' && name !== '' ? name : fallback;
 }
 
 /** admin_dict.recon_diff_type.<code>, else the console name of texts/recon.ts, else the code. */
 export const typeLabel = (code: string): string =>
-  dictName(
-    `admin_dict.recon_diff_type.${code}`,
-    Object.hasOwn(t.types, code) ? (t.types[code] ?? code) : code,
-  );
+  dictLabel('recon_diff_type', code, Object.hasOwn(t.types, code) ? (t.types[code] ?? code) : code);
 /** admin_dict.recon_diffs.source.<code>, else the code. */
-export const sourceLabel = (code: string): string =>
-  dictName(`admin_dict.recon_diffs.source.${code}`, code);
+export const sourceLabel = (code: string): string => dictLabel('recon_diffs.source', code, code);
 /** admin_dict.recon_diff_status.<code>, else the code. */
-export const statusLabel = (code: string): string =>
-  dictName(`admin_dict.recon_diff_status.${code}`, code);
+export const statusLabel = (code: string): string => dictLabel('recon_diff_status', code, code);
 
 /** antd preset Tag colour by status (the text carries the meaning). */
 export function statusColor(code: ReconDiffStatus): string {

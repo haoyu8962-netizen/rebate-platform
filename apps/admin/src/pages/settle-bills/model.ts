@@ -4,6 +4,7 @@
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { admin_settle_bill_status, settle_batch_item_type, type Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { settleBillsTexts as t } from '../../texts/settle-bills.ts';
 
 export type SettleBill = Schema<'AdminSettleBill'>;
@@ -32,49 +33,33 @@ export const ITEM_RESULTS: readonly SettleBatchItemResultFilter[] = [
   'pending',
 ];
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25）。Vite glob 让 JSON 留在本包
-// TS 工程之外，Vite 与 Vitest 会把它内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
-
-function dictName(key: string, code: string): string {
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
+function dictLabel(enumName: string, code: string): string {
+  const name = dictName(enumName, code);
   return typeof name === 'string' && name !== '' ? name : code;
 }
 
 /** admin_dict.settle_bill.status.<code> (契约线补行), else the code. */
-export const billStatusLabel = (code: string): string =>
-  dictName(`admin_dict.settle_bill.status.${code}`, code);
+export const billStatusLabel = (code: string): string => dictLabel('settle_bill.status', code);
 /** admin_dict.settle_batch.status.<code>, else the code. */
-export const batchStatusLabel = (code: string): string =>
-  dictName(`admin_dict.settle_batch.status.${code}`, code);
+export const batchStatusLabel = (code: string): string => dictLabel('settle_batch.status', code);
 /** admin_dict.settle_mode.<code>, else the code. */
-export const settleModeLabel = (code: string): string =>
-  dictName(`admin_dict.settle_mode.${code}`, code);
+export const settleModeLabel = (code: string): string => dictLabel('settle_mode', code);
 /** admin_dict.settle_batch.kind.<code> (契约线补行), else the code. */
-export const batchKindLabel = (code: string): string =>
-  dictName(`admin_dict.settle_batch.kind.${code}`, code);
+export const batchKindLabel = (code: string): string => dictLabel('settle_batch.kind', code);
 /** admin_dict.settle_batch_item.item_type.<code> (契约线补行), else the code. */
 export const itemTypeLabel = (code: string): string =>
-  dictName(`admin_dict.settle_batch_item.item_type.${code}`, code);
+  dictLabel('settle_batch_item.item_type', code);
 /** admin_dict.settle_batch_item.result.<code> (契约线补行; pending = not executed), else the code. */
 export const itemResultLabel = (code: string): string =>
-  dictName(`admin_dict.settle_batch_item.result.${code}`, code);
+  dictLabel('settle_batch_item.result', code);
 
 /** admin_dict.beneficiary_role.<code>, else the code. */
-export const roleLabel = (code: string): string =>
-  dictName(`admin_dict.beneficiary_role.${code}`, code);
+export const roleLabel = (code: string): string => dictLabel('beneficiary_role', code);
 /** admin_dict.platform.<code>, else the name the console pages use, else the code. */
 export function platformLabel(code: string): string {
-  const named = dictName(`admin_dict.platform.${code}`, '');
-  if (named !== '') return named;
+  const named = dictName('platform', code);
+  if (typeof named === 'string' && named !== '') return named;
   return Object.hasOwn(t.platforms, code) ? (t.platforms[code] ?? code) : code;
 }
 

@@ -2,6 +2,7 @@
 import type { Schema } from '@couli/contracts-ts';
 import type { DataProvider } from '@refinedev/core';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { ordersTexts } from '../../texts/orders.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 
@@ -29,22 +30,11 @@ export const pollUrl = (accountId: string, sessionId: string): string =>
 export const credentialUrl = (accountId: string): string =>
   `${ACCOUNTS_URL}/${encodeURIComponent(accountId)}/credential`;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json）。用 Vite glob 让 JSON 留在本包 TS 工程之外，
-// 由 Vite 与 Vitest 内联（同 pages/orders/model.ts）。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
 
 /** admin_dict.union_accounts.<field>.<code> 的名字；字典没有这一行时显示编码本身。 */
 export function dictLabel(field: 'auth_status' | 'last_probe_ok', code: string): string {
-  const key = `admin_dict.union_accounts.${field}.${code}`;
-  return Object.hasOwn(dictionary, key) ? dictionary[key]! : code;
+  return dictName(`union_accounts.${field}`, code) ?? code;
 }
 
 export function platformLabel(code: string): string {
@@ -177,14 +167,9 @@ export const PID_CODE = /^[0-9A-Za-z_-]{1,64}$/;
 export const EVIDENCE_TYPES: readonly string[] = ['image/png', 'image/jpeg'];
 export const EVIDENCE_MAX_BYTES = 5 * 1024 * 1024;
 
-function dictionaryValue(keys: readonly string[], code: string): string {
-  for (const key of keys) if (Object.hasOwn(dictionary, key)) return dictionary[key]!;
-  return code;
-}
-
 /** 推广位状态名（admin_dict.union_pids.status.<code>），缺键显示编码。 */
 export function pidStatusLabel(code: string): string {
-  return dictionaryValue([`admin_dict.union_pids.status.${code}`], code);
+  return dictName('union_pids.status', code) ?? code;
 }
 
 /**
@@ -192,10 +177,7 @@ export function pidStatusLabel(code: string): string {
  * （admin_dict.union_pids.pid_scene.<code>）再枚举名（admin_dict.pid_scene.<code>）；都缺时显示编码。
  */
 export function sceneLabel(code: string): string {
-  return dictionaryValue(
-    [`admin_dict.union_pids.pid_scene.${code}`, `admin_dict.pid_scene.${code}`],
-    code,
-  );
+  return dictName(['union_pids.pid_scene', 'pid_scene'], code) ?? code;
 }
 
 /** 下拉选项里的场景：字典有名字时带上编码，便于核对。 */

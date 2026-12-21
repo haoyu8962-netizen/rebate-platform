@@ -4,6 +4,7 @@
 // address of a threshold key and the classification of a failed write.
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 
 export type RiskRule = Schema<'AdminRiskRule'>;
 export type RiskRuleStatus = RiskRule['status'];
@@ -16,24 +17,13 @@ export const STEP_UP_URL = '/admin/v1/auth/step-up';
 export const CONFIG_CENTER_PATH = '/config';
 export const REASON_MAX = 200;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// The bundled console dictionary (contracts/texts.admin.default.json, BR-TEXT-25). A Vite glob
-// keeps the JSON outside this package's TypeScript project while Vite and Vitest inline it.
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+// Dictionary names are looked up through providers/dict (the bundled dictionary, BR-TEXT-25).
 
 type DictKind = 'risk_rule_status' | 'risk_action' | 'risk_rules.scene';
 
 /** The dictionary name of a code (admin_dict.<kind>.<code>), else the code itself. */
 function dictLabel(kind: DictKind, code: string): string {
-  const key = `admin_dict.${kind}.${code}`;
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+  const name = dictName(kind, code);
   return name === undefined || name === '' ? code : name;
 }
 
