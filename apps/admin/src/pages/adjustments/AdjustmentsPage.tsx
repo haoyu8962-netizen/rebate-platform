@@ -192,7 +192,7 @@ export function AdjustmentsPage({
   };
   /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
   const rereadList = () => {
-    // F1-08cy: the list read of 【新建调账】 is on its way (the button is loading): no second read.
+    // F1-08cy: the list read of 【新建调账】 is on its way (the button is disabled): no second read.
     if (waitingFor !== undefined) return;
     setVersion((value) => value + 1);
     // Shows 调账单 (no-op when shown): the list read again is in view, not in a hidden 坏账核销 pane.
@@ -315,8 +315,9 @@ export function AdjustmentsPage({
             <Button
               type="primary"
               autoInsertSpace={false}
-              // F1-08cy: loading while 【新建调账】 reads the list (antd ignores clicks while loading).
-              loading={waitingFor !== undefined}
+              // F1-08cy: not usable while 【新建调账】 reads the list. Disabled, not loading: on a button
+              // without an icon antd's loading icon (aria-label "loading") joins the button's name.
+              disabled={waitingFor !== undefined}
               onClick={rereadList}
             >
               {t.write.reread}

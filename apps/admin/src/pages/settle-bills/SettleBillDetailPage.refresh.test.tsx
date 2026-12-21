@@ -296,12 +296,16 @@ it('[AC-F1-08cy-UNIT#1] 写对话框开着、提交在途时账单重读失败�
   server.holdWrites(true);
   await submitAndVerify();
   await waitFor(() => expect(server.heldWrites()).toBe(1));
+  // The step-up hides the dialog and mounts it again after the code: the node from now on.
+  await waitFor(() => expect(dialogsTitled(t.reject.title)).toHaveLength(1));
+  const sending = dialogsTitled(t.reject.title)[0]!;
+  expect(within(sending).getByLabelText<HTMLTextAreaElement>(t.reject.reason).value).toBe(REASON);
   await waitFor(() => expect(loading(readAgainButton())).toBe(false));
   await click(readAgainButton());
   await waitFor(() => expect(server.billReads()).toBe(reads + 2));
   await pause();
   expect(bodyFailed()).toBe(true);
-  expect(dialogsTitled(t.reject.title)).toEqual([dialog]);
+  expect(dialogsTitled(t.reject.title)).toEqual([sending]);
 
   // The write succeeds: its own result is told as before, and the dialog closes.
   server.failReads(false);
