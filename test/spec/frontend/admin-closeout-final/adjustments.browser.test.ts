@@ -34,7 +34,7 @@ it(
   async () => {
     await page.viewport(1280, 800);
     const forms = adjustments();
-    const largeAmount = 9999999;
+    const largeAmount = 9999999999;
     forms[0] = { ...forms[0]!, amount_fen: largeAmount };
     const server = createServer({ permissions: ADJUST_GRANTS, adjustments: forms });
     auth = harness().create();
@@ -81,16 +81,37 @@ it(
     expect((created!.textContent ?? '').replace(/\s+/g, ' ').trim()).toBe('2026-12-01 02:00:00');
 
     const lineTops = new Set<number>();
+    const amountTextRects: DOMRect[] = [];
     const amountWalker = document.createTreeWalker(amount!, NodeFilter.SHOW_TEXT);
     const amountRange = document.createRange();
     for (let node = amountWalker.nextNode(); node !== null; node = amountWalker.nextNode()) {
       if (node.textContent?.trim() === '') continue;
       amountRange.selectNodeContents(node);
+      amountTextRects.push(amountRange.getBoundingClientRect());
       for (const rect of amountRange.getClientRects()) {
         if (rect.width > 0) lineTops.add(rect.top);
       }
     }
     expect(lineTops.size, '金额文字只占一行').toBe(1);
+    const amountRect = amount!.getBoundingClientRect();
+    const amountStyle = getComputedStyle(amount!);
+    const amountContentLeft =
+      amountRect.left +
+      Number.parseFloat(amountStyle.borderLeftWidth) +
+      Number.parseFloat(amountStyle.paddingLeft);
+    const amountContentRight =
+      amountRect.right -
+      Number.parseFloat(amountStyle.borderRightWidth) -
+      Number.parseFloat(amountStyle.paddingRight);
+    for (const textRect of amountTextRects) {
+      expect(textRect.width, '金额文字实际可见').toBeGreaterThan(0);
+      expect(textRect.right, '金额文字右边界在格子内容区内').toBeLessThanOrEqual(
+        amountContentRight + 1,
+      );
+      expect(textRect.left, '金额文字左边界在格子内容区内').toBeGreaterThanOrEqual(
+        amountContentLeft - 1,
+      );
+    }
     expect(amount!.scrollWidth, '金额格没有被隐藏的横向溢出').toBeLessThanOrEqual(
       amount!.clientWidth,
     );

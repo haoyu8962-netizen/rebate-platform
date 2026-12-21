@@ -9,6 +9,7 @@ import { createAntdTheme } from '../../../../apps/admin/src/theme.ts';
 import { shellTexts as t } from '../../../../apps/admin/src/texts/shell.ts';
 
 const ERROR_DETAIL = 'fixture-private-shell-detail';
+const THEME_ERROR_DETAIL = 'fixture-private-theme-detail';
 const moduleUrl = import.meta.url;
 const tokenCss = readFileSync(
   new URL('../../../../packages/ui-tokens/src/tokens.gen.css', moduleUrl),
@@ -101,6 +102,31 @@ it(
       expect(container.textContent).not.toContain(ERROR_DETAIL);
       expect(themeClass(reload!)).toBe(adminClass);
       expect(themeClass(reload!)).not.toBe(defaultClass);
+
+      cleanup();
+      const readStyle = window.getComputedStyle.bind(window);
+      const styleSpy = vi
+        .spyOn(window, 'getComputedStyle')
+        .mockImplementation((element, pseudo) => {
+          if (element === root) throw new Error(THEME_ERROR_DETAIL);
+          return readStyle(element, pseudo);
+        });
+      try {
+        const fallbackContainer = document.createElement('div');
+        document.body.append(fallbackContainer);
+        expect(() =>
+          render(createAdminShell(options), { container: fallbackContainer }),
+        ).not.toThrow();
+        expect(styleSpy.mock.calls.some(([element]) => element === root)).toBe(true);
+        expect(fallbackContainer.childElementCount).toBeGreaterThan(0);
+        const fallbackAlert = within(fallbackContainer).queryByRole('alert');
+        expect(fallbackAlert?.textContent).toContain(t.shellErrorTitle);
+        expect(within(fallbackAlert!).queryByRole('button', { name: t.reloadPage })).not.toBeNull();
+        expect(fallbackContainer.textContent).not.toContain(ERROR_DETAIL);
+        expect(fallbackContainer.textContent).not.toContain(THEME_ERROR_DETAIL);
+      } finally {
+        styleSpy.mockRestore();
+      }
     } finally {
       sheet.remove();
       if (oldTheme === null) root.removeAttribute('data-theme');
