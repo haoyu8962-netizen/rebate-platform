@@ -1,0 +1,40 @@
+id: F1-08czb
+repo: rebate-platform
+title: '后台收尾第 4 张：提现设置各键生效说明说准、AI 结果核对配置项照实说明、导出记录筛选列与来源 / 状态名取字典、风控规则与订单转链记录场景列写中文名、外层兜底走主题、调账金额列宽、回跳地址拒点段、个人数据副本存储未接入照实说、差错单黑名单类型补字典名（体检收尾第 4 张）'
+type: impl
+# 2026-12-22 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；收尾四张的最后一张，编排 D10-4286 定内容，D10-4297 / 4298 / 4299 / 4301 / 4303 / 4304 加项）。后台前端的文字、外观与回跳判断为主，外加后端一句失败原因与后台字典补键；**不动**契约形状、接口、权限、金额口径、会话时限，各写操作的请求、幂等键、二次验证与结果未知判定一字不动。
+# (1) FU-CONFIG-EFFECT-TEXT-KEYS（F1-08cz 资金评审 r3 范围外 S2，D10-4299 (1) 排最前）现状：config-center/model.ts 的 effectTextOf 把提现设置分组的键分两种，payout.* 说「已经提交、还没打款完成的提现单之后也按新配置」，其余说「已经提交的提现单不受新配置影响」。不准的两处：withdraw.auto_payout.*（自动到账单笔上限）在消费 withdrawal.created、做自动到账判定时才读（payout/application/auto-payout.ts），提交了还没判定的提现单按新值判；payout.auto_enable_check.* 只在开启自动到账时检查（auto-config.ts、kill-switch-admin.ts），已开启后改它不影响正在处理的提现单。分组占位说明「已经提交的提现单不受新配置影响」同样一概而论。做：这两组键各给照实的说法；占位说明后半句改成不一概而论（如「对已提交提现单的影响见各项的生效信息」），「立即生效」保留；动手前在任务基线上再核一遍这几处读取时点，写进 PR。冻结：核过 [AC-F1-08ct-CONFIG#1] 只要求占位说明含「立即生效」、分组说明含「不一定立刻生效」，[AC-F1-08cz-CONFIG#1] 只钉 withdraw.min_amount_fen 抽屉的「立即生效」与「已提交的提现单…不受影响」——都不逐字钉占位说明后半句，**不用改冻结用例**（D10-4299 原估要改 CONFIG#1，核后不需要）；实现时若发现非改不可，停下报编排。
+# (2) FU-CONFIG-KEY-NOTE-RESULT-CHECK（D10-4261 (2)）现状：agent.result_check.provider 在配置中心没有名字与说明。D10-4261 定写进「服务端登记的说明」，核后没有这个通道：content/domain/config-registry.ts 只登记键、类型、权限与取值，契约 AdminConfigItem 没有说明字段；配置中心本来就按键在 texts/config-center.ts 的 names / descriptions 表给名字与说明（提现、邀请奖励各键都这样），不是通用渲染里的特例。做：在这两张表给这个键加名字与「尚未接入，修改不起作用」；动手前在任务基线上核服务端装配有没有给找货结果核对接上 provider 读取与 Jev 端口，接上了就改写照实说法。 (3) FU-EXPORTS-FILTERS-COL（D10-4299 (2)）现状：导出记录表固定布局（F1-08cz）后「筛选条件」在 1280 只剩约 146px、960–1279 几乎压没，只能悬停看全。做：给这列下限宽度，表格总宽不够时横向滚动、「操作」列仍可达；[AC-F1-08cz-EXPORTS#1] 状态 ≥140、资源 ≥124 照旧。 (4) 导出来源与状态名取后台字典（收尾 (n)，D10-4282 S1-2、D10-4304）：BR-TEXT-25 有 export_status 行、couli #160 补了 export_resource 行；admin_dict.export_status.* 六键已在 contracts/texts.admin.default.json，export_resource 五键照 BR-TEXT-25 补进去；「资源」列、来源筛选、「状态」列与状态筛选改读字典，与现有文字逐字相同，字典没有的编码照旧显示编码。
+# (5) FU-SHELL-FALLBACK-THEME（D10-4297）现状：main.tsx 外层整页兜底（F1-08cz (8)）的【重试】是 antd 默认蓝；F1-08cz 第 3 轮动 App.tsx 主题接线撞红冻结 [AC-F1-06p-SOURCE#1]（App 的 ConfigProvider 须直接取 createAntdTheme）后还原。做：只在 main.tsx 给外层兜底单独包主题（同一 createAntdTheme、跟随深浅色），App.tsx 主题接线一字不动。 (6) FU-ADJUST-AMOUNT-WIDTH（D10-4298）现状：调账单「金额」列 104，长金额折行；第 3 轮加宽到 120、创建时间收到 160 撞红冻结 [AC-F1-08cr-BROWSER#1]（1280 宽首行创建时间到秒整格可见、不被操作列挡）后整文件还原。做：先在真浏览器按表格容器字体实测最长金额与「YYYY-MM-DD HH:mm:ss」的宽度，金额一行放下、创建时间不少于实测值，从别的列匀出；D10-4298 (i) 的 1280 取舍（操作列固定右侧、横滚看全创建人）不变。
+# (7) 回跳地址（D10-4259 ⑦、D10-4303 FU-RETURN-BACKSLASH-FLOW）现状：App.tsx 的 returnTargetOf 不拒带点段的原地址（某页地址后跟「/..」或「/.」），内存路由会规整地址，登录后的落页判断与原地址永远不相等、外壳停在加载中（浏览器里进不来，影响测试与嵌入）。做：路径段为「.」「..」（含编码写法）一律不回跳；落页完成的判断改用路由规整后的地址比较；OWN_READ、提现付款页签、按菜单判断三支与反斜杠、双斜杠、冒号的拒绝不变。 (8) useRead 时序注释（D10-4253 (b)）：AdjustmentsPage 的过期回答丢弃判断（read < version）在现结构下恒不成立，真正的防线是 useRead 的同步推导；两处各加一句注释，写明改 useRead 时序要连另一处一起看。只加注释。
+# (9) 个人数据副本存储未接入（收尾 (f)）现状：identity/application/data-copy-worker.ts 存放失败一律写「副本文件存放失败，请重新登记」，存储没接入时重新登记也不会成功。做：照导出（admin/application/export-worker.ts 的 storageFailureReason）分开，ExportStoreUnavailableError 写照实的未接入原因，其余照旧；这句只经后台接口返回，用户看不到；状态迁移、重试、日志不变。 (10) 差错单类型补字典名（F1-08cy 记下）：BR-TEXT-25 recon_diff_type 行 2026-11-20 已登 blacklist_after_credit，contracts/texts.admin.default.json 缺 admin_dict.recon_diff_type.blacklist_after_credit（页面现由 texts 里的中文回退）。做：补这个键，名字照 BR-TEXT-25；页面回退照留。 (11) B7 (k) 两处场景列写「中文名 + 次要编码」（D10-4286 (1)、D10-4304）：BR-TEXT-25 由 couli #160 补了 scene（订单转链来源 14 个）与 risk_rules.scene（风控规则场景，契约为开放文本，盘点 7 个）两行；字典补这两组键（键名照 BR-TEXT-25 的命名规则），订单详情「转链记录」与风控规则清单的「场景」列主文字取字典名、编码作次要文字同格保留，表外取值照缺键规则只显示编码。冻结 admin-risk-rules LIST#1、admin-orders DETAIL#5 断言编码在行内，编码必须留着。
+# 规则测试（Codex 写，只新增，新目录见 test_paths）：(1) withdraw.auto_payout.* 抽屉写还没判定的提现单按新值、payout.auto_enable_check.* 写下次开启时检查，两者都不说「不受影响」；占位说明不再说已提交的提现单一概不受影响、仍含「立即生效」；(2) 该键抽屉有未接入说明（基线核为已接入则钉照实说法）；(3) 1280 宽「筛选条件」列宽不小于下限、表格可横滚；(4) 状态名随字典变；(5) 外层兜底【重试】取主题色、不是 antd 默认色；(6) 金额与创建时间列宽不小于实测下限（浏览器用例）；(7) 带「.」「..」段（含编码）的原地址登录后落默认页、不停在加载中，另在登录流里用 /audit-logs/example\x 这类读得到的目标钉反斜杠拒绝（现只有 audit-logs 那行能杀「放过反斜杠」，D10-4303）；(9) 存储未接入时 failure_reason 是未接入原因、其他存放失败照旧；(10) 字典有该键、页面显示字典名；(4)(11) 来源、状态、两处场景名随字典变，表外编码只显示编码、编码在两处场景列仍可见。(8) 只是注释，不写测试。每条在主干上须因断言而红。
+# 冻结用例一律不改、须全绿，多红一条就停下报编排（目录见 accept 第四至六行）。会限制做法的：上面 (1)(3)(5)(6) 写明的几条；admin-session-continuity 与 admin-closeout-tests 的 SESSION 各条（回跳各分支、反斜杠、putListMarkBack）；admin-exports-filters SOURCE#1（标题「中文名取 resource 表」此后指字典 export_resource 组，D10-4286 (2)，标题不改）。全局约束照旧：后台中文只在 texts/**，不许字面色值与颜色名字符串。评审以可信工具按路径算出的档为准（含调账页、提现设置说明与个人数据副本，预计 RV2，Codex 按 money）；有界面改动，送审前真实启动后台（假服务），1440 与 1280 宽逐项操作、控制台 0 报错，截真图送 Gemini（最多 2 轮）；证据边界：规则测试加假服务走查，没有连真实后端，PR 照实写。
+# 不在本单：风控规则场景 withdraw 与 withdrawal 两种写法并存——风控线另记 FU-RISK-RULE-SCENE-CONSISTENCY（D10-4304）；字典缺键的开发环境警告（D10-4286 (4)）——后台 25 个文件各自读随包字典、没有共用的一层，单为警告改十几个 model.ts、再在 FU-ADMIN-DICT-SERVED 改一次不划算，并进那张的方案（D10-4303 要先报现状与方案）。FU-KILLSWITCH-STEPUP-TIER、FU-ADJUST-SMS-WORDING 等负责人。
+refs: [BR-WDR-30, BR-TEXT-25, BR-ID-34, BR-ID-40]
+refs_hash:
+  BR-WDR-30: ec74379ec48c
+  BR-TEXT-25: f2b9a4c927f7
+  BR-ID-34: 1f63e8d3898f
+  BR-ID-40: 032e568e1173
+deps: [F1-08cza]
+paths:
+  - 'contracts/texts.admin.default.json'
+  - 'apps/api/src/modules/identity/application/data-copy-worker*.ts'
+  - 'apps/admin/src/{main,App}.tsx'
+  - 'apps/admin/src/pages/{config-center,exports,adjustments,risk,orders}/**'
+  - 'apps/admin/src/texts/{config-center,exports,adjustments,risk,orders}.ts'
+test_paths:
+  - 'test/spec/frontend/admin-closeout-final/**' # 新目录
+  - 'test/spec/identity/data-copies-store-unavailable/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-closeout-final/**'
+  - 'test/spec/identity/data-copies-store-unavailable/**'
+  - 'test/spec/frontend/{admin-config-center,admin-honest-notes,admin-closeout-looks,admin-closeout-tests,admin-exports-filters,admin-antd,admin-dark,admin-shell,admin-error-boundary,admin-session-continuity,admin-auth}/**'
+  - 'test/spec/frontend/{admin-adjustment-recheck-read,admin-adjustment-recheck-tab,admin-adjustment-create,admin-adjustments-readonly,admin-writeoff-approve,admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-code-labels,admin-closeout-funds,admin-risk-rules,admin-orders}/**'
+  - 'test/spec/{identity/data-copies-worker,identity/data-copies-register,identity/data-copies-download,content/admin-dict,content/dict-admin}/**'
+status: todo
+pr: null
