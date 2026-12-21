@@ -16,7 +16,7 @@
 // F1-08fe：记了凭证的成功提示（新建、红冲、已核销）有【查看凭证】，跳余额流水并预填该用户与凭证 biz_id；
 // 从余额流水「关联单据」进来时按路由状态先打开该调账单详情或「坏账核销」页签（只是起始视图，不另发读）。
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Flex, Result, Tabs, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Result, Tabs, Typography, theme } from 'antd';
 import { useCallback, useRef, useState, type ReactElement } from 'react';
 import { Link, useLocation } from 'react-router';
 import { PlannedPage, plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
@@ -105,6 +105,8 @@ export function AdjustmentsPage({
   const [checkFirst, setCheckFirst] = useState(false);
   /** F1-08cr: bumped by 【去列表核对】 of a new adjustment: the 调账单 list goes back to page 1, unfiltered. */
   const [listReset, setListReset] = useState(0);
+  // F1-08cy: the 请先核对 notice is set apart from the page's standing grey notes.
+  const { token } = theme.useToken();
   // F1-08at: the account whose result-unknown marker of this page is shown on top.
   const account = useMarkerAccount();
   const readsAdjustments = canReadAdjustments(access);
@@ -190,6 +192,8 @@ export function AdjustmentsPage({
   };
   /** 【重新读取】 of the F1-08cr prompt: one more list read; the prompt goes once a read succeeds. */
   const rereadList = () => {
+    // F1-08cy: the list read of 【新建调账】 is on its way (the button is disabled): no second read.
+    if (waitingFor !== undefined) return;
     setVersion((value) => value + 1);
     // Shows 调账单 (no-op when shown): the list read again is in view, not in a hidden 坏账核销 pane.
     selectTab('adjustments');
@@ -305,20 +309,36 @@ export function AdjustmentsPage({
           type="warning"
           showIcon
           message={t.write.unread.title}
-          description={t.write.unread.description}
+          // F1-08cy: only the buttons on the tab shown (behind 坏账核销 the list's 【重试】 is not there).
+          description={listShown ? t.write.unread.description : t.write.unread.descriptionWriteoffs}
           action={
-            <Button type="primary" autoInsertSpace={false} onClick={rereadList}>
+            <Button
+              type="primary"
+              autoInsertSpace={false}
+              // F1-08cy: not usable while 【新建调账】 reads the list. Disabled, not loading: on a button
+              // without an icon antd's loading icon (aria-label "loading") joins the button's name.
+              disabled={waitingFor !== undefined}
+              onClick={rereadList}
+            >
               {t.write.reread}
             </Button>
           }
         />
       ) : null}
-      {checkFirst ? (
+      {/* F1-08cy: an information (not the warning above), shown with the 调账单 list only; back on
+          调账单 it is shown again as before. */}
+      {checkFirst && listShown ? (
         <Alert
-          type="warning"
+          type="info"
           showIcon
           message={t.write.checkFirst.title}
           description={t.write.checkFirst.description}
+          style={{
+            background: token.colorBgContainer,
+            borderColor: token.colorBorder,
+            borderInlineStartWidth: 3,
+            borderInlineStartColor: token.colorPrimary,
+          }}
         />
       ) : null}
       <Tabs

@@ -1053,6 +1053,11 @@ const unsetOf = (items: readonly AutoPayoutItem[], key: AutoPayoutKey): boolean 
   return item === undefined || item.value === null;
 };
 
+/** F1-08cy: the note under an item missing from the list read, in the warning colour (no role). */
+function Missing(): ReactElement {
+  return <Typography.Text type="warning">{t.missing}</Typography.Text>;
+}
+
 /** A step title of a group (①–⑫); plain text, not a heading. */
 function Step({ children }: { readonly children: ReactNode }): ReactElement {
   const { token } = theme.useToken();
@@ -1107,7 +1112,7 @@ function TextField(
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      extra={unset ? t.unsetWith(hint) : hint}
+      extra={item === undefined ? <Missing /> : unset ? t.unsetWith(hint) : hint}
       style={{ marginBottom: token.margin }}
     >
       <Input
@@ -1115,8 +1120,12 @@ function TextField(
         value={typeof value === 'string' ? value : ''}
         inputMode={inputMode}
         autoComplete="off"
-        disabled={locked || item?.admin_editable === false}
-        {...(unset ? { placeholder: t.selectPlaceholder } : {})}
+        disabled={locked || item === undefined || item.admin_editable === false}
+        {...(item === undefined
+          ? { placeholder: t.missingPlaceholder }
+          : unset
+            ? { placeholder: t.selectPlaceholder }
+            : {})}
         aria-invalid={error === undefined ? undefined : true}
         style={{ maxWidth: 240 }}
         onChange={(event) => onEdit(field, event.target.value)}
@@ -1146,7 +1155,7 @@ function FlagField(
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      extra={unset ? t.unsetWith(hint) : hint}
+      extra={item === undefined ? <Missing /> : unset ? t.unsetWith(hint) : hint}
       style={{ marginBottom: token.margin }}
     >
       <Switch
@@ -1155,7 +1164,7 @@ function FlagField(
         checked={value === true}
         checkedChildren={t.on}
         unCheckedChildren={t.off}
-        disabled={locked || item?.admin_editable === false}
+        disabled={locked || item === undefined || item.admin_editable === false}
         onChange={(checked) => onEdit(field, checked)}
       />
     </Form.Item>
@@ -1178,19 +1187,20 @@ function TimeField(
   const value = draft[field];
   const error = errors[field];
   const unset = unsetOf(items, field) && value === undefined;
+  const disabled = locked || item === undefined || item.admin_editable === false;
   return (
     <Form.Item
       label={label}
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      {...(unset ? { extra: t.unset } : {})}
+      {...(item === undefined ? { extra: <Missing /> } : unset ? { extra: t.unset } : {})}
       style={{ marginBottom: token.margin }}
     >
       <select
         id={id}
         value={typeof value === 'string' ? value : ''}
-        disabled={locked || item?.admin_editable === false}
+        disabled={disabled}
         aria-invalid={error === undefined ? undefined : true}
         style={{
           minWidth: 160,
@@ -1198,7 +1208,7 @@ function TimeField(
           paddingInline: token.paddingSM,
           borderRadius: token.borderRadius,
           border: `1px solid ${error === undefined ? token.colorBorder : token.colorError}`,
-          background: locked ? token.colorBgContainerDisabled : token.colorBgContainer,
+          background: disabled ? token.colorBgContainerDisabled : token.colorBgContainer,
           color: token.colorText,
           fontVariantNumeric: 'tabular-nums',
         }}
@@ -1206,7 +1216,7 @@ function TimeField(
       >
         {typeof value === 'string' ? null : (
           <option value="" disabled>
-            {t.selectPlaceholder}
+            {item === undefined ? t.missingPlaceholder : t.selectPlaceholder}
           </option>
         )}
         {options.map((option) => (
@@ -1333,7 +1343,8 @@ function ExtraGroup(props: GroupProps): ReactElement {
   const value = draft[field];
   const chosen: readonly string[] = Array.isArray(value) ? value : [];
   const error = errors[field];
-  const editable = !locked && item?.admin_editable !== false;
+  // F1-08cy: an item missing from the list read cannot be changed either.
+  const editable = !locked && item !== undefined && item.admin_editable !== false;
   const toggle = (code: string, on: boolean) => {
     const next = OPTIONAL_FLAGS.filter((one) => (one === code ? on : chosen.includes(one)));
     onEdit(field, next);
@@ -1362,9 +1373,13 @@ function ExtraGroup(props: GroupProps): ReactElement {
         validateStatus={error === undefined ? '' : 'error'}
         help={error}
         extra={
-          unsetOf(items, field) && value === undefined
-            ? t.unsetWith(t.hints.riskFlags)
-            : t.hints.riskFlags
+          item === undefined ? (
+            <Missing />
+          ) : unsetOf(items, field) && value === undefined ? (
+            t.unsetWith(t.hints.riskFlags)
+          ) : (
+            t.hints.riskFlags
+          )
         }
         style={{ marginBottom: 0 }}
       >

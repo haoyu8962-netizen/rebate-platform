@@ -134,6 +134,8 @@ export const settleBillsTexts = {
       supplement: '发起补充批次',
     },
     cancel: '取消',
+    /** F1-08cy: 写成功后刷新账单期间，写入口在加载态；标题区那一行的说明（普通文字）。 */
+    refreshing: '正在刷新账单，刷新完再操作…',
     stepUpAgain: '动态码已失效，请重新验证后继续提交',
     batchLine: (id: string, platform: string): string => `批次 ${id} · ${platform}`,
     batchOrders: (count: number): string => `${count} 单`,

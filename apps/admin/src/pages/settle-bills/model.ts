@@ -259,6 +259,15 @@ export type BatchWrite = 'cancel-schedule' | 'reject' | 'resume';
 export const batchWriteUrl = (batchId: string, action: BatchWrite): string =>
   `/admin/v1/settle-batches/${encodeURIComponent(batchId)}/${action}`;
 
+/**
+ * F1-08cy: after a successful write the page waits for the bill read of sequence `waiting` (or a
+ * later one). A read of sequence `seq` that comes back ends the wait only when it is that read or
+ * a later one; an older read coming back late leaves it as it is.
+ */
+export function refreshWaitAfter(waiting: number | undefined, seq: number): number | undefined {
+  return waiting !== undefined && seq >= waiting ? undefined : waiting;
+}
+
 export type ConfirmRequest = Schema<'AdminSettleBillConfirmRequest'>;
 export type SupplementResult = Schema<'AdminSettleSupplement'>;
 export type PlatformCode = Schema<'AdminSettleSupplementRequest'>['platform'];

@@ -48,6 +48,7 @@ import {
   money,
   platformEntries,
   platformLabel,
+  refreshWaitAfter,
   settleModeLabel,
   type BatchWrite,
   type SettleBatch,
@@ -94,11 +95,19 @@ interface UnknownNotice {
   readonly read: UnknownRead;
 }
 
-/** The open write dialog. */
+/**
+ * The open write dialog, with the bill / batch as read when it was opened (F1-08cy: the dialog does
+ * not depend on the bill read state, so a read failing or under way while it is open or sending
+ * does not take it away, and its result still comes back through `finished`).
+ */
 type WriteTarget =
-  | { readonly kind: 'confirm'; readonly mode: 'IMMEDIATE' | 'SCHEDULED' }
+  | {
+      readonly kind: 'confirm';
+      readonly mode: 'IMMEDIATE' | 'SCHEDULED';
+      readonly bill: SettleBillDetail;
+    }
   | { readonly kind: 'batch'; readonly action: BatchWrite; readonly batch: SettleBatch }
-  | { readonly kind: 'supplement' };
+  | { readonly kind: 'supplement'; readonly bill: SettleBillDetail };
 
 export interface SettleBillDetailPageProps {
   readonly access: AccessControl;
@@ -148,6 +157,9 @@ function DetailContent({
   // administrator dismisses it or another write ends (F1-08cp: opening or cancelling a write dialog
   // keeps it).
   const [unknown, setUnknown] = useState<UnknownNotice>();
+  // F1-08cy: after a successful write, the sequence of the bill read sent to refresh it (that read or
+  // a later one ends the wait; undefined: none awaited). Meanwhile every write entry is loading.
+  const [refreshing, setRefreshing] = useState<number>();
   // Sequence of bill reads: the unknown outcome's line follows only reads started after it.
   const readSeq = useRef(0);
   // F1-08co: reads before this sequence no longer land on the page. Set at an unknown outcome, so a
@@ -169,12 +181,14 @@ function DetailContent({
     custom<SettleBillDetail>({ url: billUrl(billId), method: 'get' }).then(
       (response) => {
         if (!current || seq < landFrom.current) return;
+        setRefreshing((waiting) => refreshWaitAfter(waiting, seq));
         setState({ status: 'ready', data: response.data });
         // The time it was read is taken when it comes back, not at every render.
         report({ status: 'read', at: CONSOLE_CLOCK.now() });
       },
       (cause: unknown) => {
         if (!current || seq < landFrom.current) return;
+        setRefreshing((waiting) => refreshWaitAfter(waiting, seq));
         const code = codeOf(cause);
         setState({
           status: code === 20001 ? 'missing' : code === 10403 ? 'forbidden' : 'failed',
@@ -219,15 +233,23 @@ function DetailContent({
     } else {
       setUnknown(undefined);
       void notice.open({ type: outcome.type, content: outcome.text });
+      // F1-08cy: the bill shown is from before this write until the read sent below comes back
+      // (the effect gives it the next sequence): the write entries wait for it.
+      setRefreshing(readSeq.current + 1);
     }
     setRefresh((value) => value + 1);
   };
 
+  /** F1-08cy: the bill is being read (as 【重新读取】) or a refresh after a write is awaited. */
+  const writeBusy = billReading || refreshing !== undefined;
+
   /**
    * Opens a write dialog. F1-08cp: an earlier unknown outcome stays on the page meanwhile (it is
-   * still unknown); only this write's own result (finished) replaces it.
+   * still unknown); only this write's own result (finished) replaces it. F1-08cy: not on a bill
+   * being read again (the entries are loading then; this drops a click that gets through).
    */
   const startWrite = (target: WriteTarget) => {
+    if (writeBusy) return;
     setWriting(target);
   };
 
@@ -240,6 +262,8 @@ function DetailContent({
         size="small"
         danger={danger}
         autoInsertSpace={false}
+        // F1-08cy: loading while the bill is read again (antd ignores clicks while loading).
+        loading={writeBusy}
         onClick={() => startWrite({ kind: 'batch', action, batch: row })}
       >
         {text}
@@ -385,6 +409,15 @@ function DetailContent({
   } else {
     const bill = state.data;
     const hasDraft = bill.batches.some((batch) => batch.status === 'DRAFT');
+    // F1-08cy: why the write entries spin after a write (plain text; not while read as 【重新读取】,
+    // which says so itself), only when the title row or the batch card has a write entry.
+    const refreshNote =
+      refreshing !== undefined &&
+      !billReading &&
+      canWrite &&
+      (hasDraft ||
+        canLaunchSupplement(bill) ||
+        bill.batches.some((batch) => rowWrites(batch).length > 0));
     body = (
       <Flex vertical gap={16}>
         <Flex wrap gap={16} align="center">
@@ -397,18 +430,23 @@ function DetailContent({
           <Typography.Text type="secondary">
             {t.generated} {beijingTime(bill.generated_at)}
           </Typography.Text>
+          {refreshNote ? (
+            <Typography.Text type="secondary">{settleBillsTexts.writes.refreshing}</Typography.Text>
+          ) : null}
           {canWrite && hasDraft ? (
             <Flex gap={8} wrap style={{ marginInlineStart: 'auto' }}>
               <Button
                 autoInsertSpace={false}
-                onClick={() => startWrite({ kind: 'confirm', mode: 'SCHEDULED' })}
+                loading={writeBusy}
+                onClick={() => startWrite({ kind: 'confirm', mode: 'SCHEDULED', bill })}
               >
                 {settleBillsTexts.writes.entries.schedule}
               </Button>
               <Button
                 type="primary"
                 autoInsertSpace={false}
-                onClick={() => startWrite({ kind: 'confirm', mode: 'IMMEDIATE' })}
+                loading={writeBusy}
+                onClick={() => startWrite({ kind: 'confirm', mode: 'IMMEDIATE', bill })}
               >
                 {settleBillsTexts.writes.entries.confirmNow}
               </Button>
@@ -439,7 +477,11 @@ function DetailContent({
           styles={{ body: { padding: 0 } }}
           extra={
             canWrite && canLaunchSupplement(bill) ? (
-              <Button autoInsertSpace={false} onClick={() => startWrite({ kind: 'supplement' })}>
+              <Button
+                autoInsertSpace={false}
+                loading={writeBusy}
+                onClick={() => startWrite({ kind: 'supplement', bill })}
+              >
                 {settleBillsTexts.writes.entries.supplement}
               </Button>
             ) : undefined
@@ -511,9 +553,9 @@ function DetailContent({
         />
       )}
       {noticeHolder}
-      {writing === undefined || state.status !== 'ready' ? null : writing.kind === 'confirm' ? (
+      {writing === undefined ? null : writing.kind === 'confirm' ? (
         <ConfirmDialog
-          bill={state.data}
+          bill={writing.bill}
           mode={writing.mode}
           onClose={() => setWriting(undefined)}
           onFinished={finished}
@@ -527,7 +569,7 @@ function DetailContent({
         />
       ) : (
         <SupplementDialog
-          bill={state.data}
+          bill={writing.bill}
           onClose={() => setWriting(undefined)}
           onFinished={finished}
         />
