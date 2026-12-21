@@ -18,6 +18,7 @@ import {
   Table,
   Tag,
   Typography,
+  theme,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
@@ -78,6 +79,7 @@ export function PidForbidden(): ReactElement {
 export function PidsTab({ clock }: PidsTabProps): ReactElement {
   const getProvider = useDataProvider();
   const stepUp = useStepUp();
+  const { token } = theme.useToken();
   const platformFilterId = useId();
   const sceneFilterId = useId();
   const [rows, setRows] = useState<UnionPid[]>([]);
@@ -241,7 +243,22 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
       key: 'scene',
       title: t.pids.columns.scene,
       width: 120,
-      render: (_, row) => <Typography.Text>{sceneLabel(row.pid_scene)}</Typography.Text>,
+      // 中文名，下一行小号灰字编码；字典没有名字时只显示一次编码。
+      render: (_, row) => {
+        const name = sceneLabel(row.pid_scene);
+        if (name === row.pid_scene) return <Typography.Text>{name}</Typography.Text>;
+        return (
+          <Flex vertical gap={2}>
+            <Typography.Text>{name}</Typography.Text>
+            <Typography.Text
+              type="secondary"
+              style={{ fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM }}
+            >
+              {row.pid_scene}
+            </Typography.Text>
+          </Flex>
+        );
+      },
     },
     {
       key: 'status',

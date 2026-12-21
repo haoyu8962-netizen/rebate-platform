@@ -336,8 +336,7 @@ ordinary:
     - admin_dict.union_pids.status.pending
     - admin_dict.union_pids.status.retired
     # ADMUX X-3（2026-12-16）：客户端平台、安装渠道、支付渠道请求类型、推广位场景、风控规则启停，说的是端、渠道、
-    # 作业与开关，不涉金额、余额、返利或提现，逐键归普通。admin_dict.pid_scene.self_buy 暂不进字典（改它要先改受保护测试），
-    # 进字典时再补在这里。
+    # 作业与开关，不涉金额、余额、返利或提现，逐键归普通。推广位场景六个取值 F1-08cx（2026-12-20）补齐。
     - admin_dict.client_platform.admin
     - admin_dict.client_platform.android
     - admin_dict.client_platform.h5
@@ -351,6 +350,10 @@ ordinary:
     - admin_dict.pay_query_attempt_kind.query
     - admin_dict.pay_query_attempt_kind.refund
     - admin_dict.pay_query_attempt_kind.refund_query
+    - admin_dict.pid_scene.agent
+    - admin_dict.pid_scene.fallback
+    - admin_dict.pid_scene.query
+    - admin_dict.pid_scene.self_buy
     - admin_dict.pid_scene.share
     - admin_dict.pid_scene.taolijin
     - admin_dict.risk_rule_status.disabled
