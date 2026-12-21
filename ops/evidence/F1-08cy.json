@@ -1,0 +1,97 @@
+{
+  "risk_note": "F1-08cy (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit closeout, card 1 of 4; orchestrator D10-4286, D10-4288, D10-4289, D10-4290). Admin console interaction fixes on fund pages only; no request, body, Idempotency-Key, step-up flow, unknown-outcome rule, permission, amount or backend change. (1) Settle bill detail: after a successful write, until the bill read sent to refresh it comes back (matched by read sequence; an older read arriving late does not end the wait) every write entry is loading, startWrite drops a click, and the title row shows a plain note; a write dialog renders from the bill / batch taken when it opened, so a failed re-read no longer unmounts an open dialog. (2) Leave-page confirmations (unsaved guard, home config, app version editor): the stay button is primary and focused, the leave button is a danger default button, same order in all three; when the guarded page goes away (browser back) the question closes, and leaving uses the address at that moment. Back / forward interception itself is not done. (3) Auto-payout settings: an item missing from the list read is disabled, with a warning-coloured note and a 'not read' placeholder instead of 'not set'. (4) Adjustments: the check-first notice is an info alert set apart from the standing note and shown on the adjustments tab only; the unread warning names only the buttons of the tab shown; while the new-adjustment opening reads the list, the warning's re-read button is disabled and sends nothing. (5) Recon dynamic-code dialogs (write-off, close, clawback): the type name and the amounts after the difference id - ours / theirs / difference side by side with the list's sign for write-off and close; for clawback the difference amount with 'the server computes the amount taken', as its confirm dialog says. Tests: new directory test/spec/frontend/admin-closeout-funds (14 tests: SETTLE#1, LEAVE#1-#2, AUTOPAYOUT#1, ADJUST#1-#3, RECON#1). SETTLE#2 (a re-read failing while a dialog is open) has no real UI path and is pinned by the implementer's unit test UNIT#1 (D10-4289); implementer unit tests [AC-F1-08cy-UNIT#1]-[#4] (settle refresh wait and dialog, negative difference keeps its sign, leave question). No existing rule test changed. Test machine at the implementation head before landing (59e1adc3d067, tree cbab5aac48d9): --tests 184 files 1004 tests green, load_errors 0; sharded fast (base, spec-1..3) green; --browser exit 0 (browser tests 67 files 222 tests, build smoke 1 file 8 tests). At the first implementation head (c4112ffb39e9) three tests were red: frozen [AC-F1-08cr-READ-FAILED#2] and F1-08cr's unit test [AC-F1-08cr-UNIT#2] (a button without an icon put into loading gets antd's loading icon in its accessible name, so a lookup by exact name fails), and the implementer's own UNIT#1 (it kept a dialog node across the remount around the step-up). Round 3 made that button disabled instead of loading and fixed the unit test; no frozen test was touched. The rebase onto main brings nothing else. The whole integration suite is left to the required CI checks. Real-browser walks (real shell and pages, vite dev mode, 1440x900 and 1280x800 plus dark, fake server): r1 at c4112ffb39e9 - the five items as required, console 0, one line breaking a single word at 1280; r2 at 59e1adc3d067 - the changed items as required, console 0, no stray line ends. No code was submitted to the step-up dialogs. Gemini 4 Neon r1: two P0 (the clawback line called the difference amount the amount taken back; a missing auto-payout item still read 'not set') and six P1 (look and wording), all taken in round 2; r2: all resolved, no new P0 or P1. No real-environment run: the walks used a fake server. CI note: the first CI run on head c629ab6ba704 was red only in verify-props-sha-1 (job 156637713410, PROP_SEED=3324619627, i.e. -970347669 signed, taken from the commit SHA; path 22322:31:31), at the known intermittent property test [AC-B3-06g#4] in test/spec/agent/output-guard-hold/chunk-properties.test.ts (agent output guard), which this change does not touch. Counterexample in short: an amount range whose digits are broken up by newlines and tabs ('约1' then ',0 0 0 - 2 ,0 0 0 元。') followed by a banned word still let a piece of the amount through (assertion at line 92: delivered text before the details is not a prefix of the allowed text). Per the owner's 2026-12-04 decision (output-guard redesign decisions, item 6: reseed and rerun, do not change the test) the evidence commit was recreated with this note to get a new commit SHA and so a new seed; code and tests are unchanged and the review results stand.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at c4112ffb39e9: pass, no findings, nothing out of scope; rounding, sign, idempotency and concurrency ok, the rest n/a. Round 2 at the final head 59e1adc3d067 (focused on rounds 2 and 3): pass, no findings; the clawback line matches its confirm dialog, the disabled re-read button always clears with the read waited for, requests and keys unchanged. (couli-runs/F1-08cy/review-money-r1.json, -r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written once: 380d7e266d0f, 14 tests in test/spec/frontend/admin-closeout-funds, all red by assertion on main, typecheck clean. Spec-test review r1 (a fresh independent Claude): pass, no findings; one out-of-scope S2 (the write-off amount check also accepts the other side's amount, so a dropped sign could pass) is pinned by the implementer's UNIT#3 and goes to the closeout rule-test task (couli-runs/F1-08cy/review-spec-r1.json)."
+  },
+  "task": "F1-08cy",
+  "spec_commit": "380d7e266d0f0c6b46df137e350f4aa240fbc92c",
+  "spec_ref": "b32a5d4710c54ac4e4da3ff6a3fbe2a4e39f4770",
+  "red_tests": [
+    "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#1] 新建调账结果未知后列表未读出为警告样式，已读出时请先核对为信息样式",
+    "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#2] 从已读出调账单列表的状态切到坏账核销页签，请先核对提示消失或可关闭",
+    "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#2] 从未读出调账单列表的状态切到坏账核销页签，结果未知提示不再指向列表里的重试",
+    "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#3] 新建前重读列表在途时提示的重新读取不能重复读，成功后才打开空白表单",
+    "test/spec/frontend/admin-closeout-funds/auto-payout.test.ts > [AC-F1-08cy-AUTOPAYOUT#1] 没读到的配置项禁用且就地说明，其余可编辑，保存只提交改过的项",
+    "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#1] 自动到账设置 离开确认框的继续编辑为主按钮并获得焦点",
+    "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#1] 首页配置 离开确认框的继续编辑为主按钮并获得焦点",
+    "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#1] 版本编辑 离开确认框的继续编辑为主按钮并获得焦点",
+    "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#2] 离开确认框显示时浏览器后退关闭确认框，回到上一页且不增加历史",
+    "test/spec/frontend/admin-closeout-funds/recon.test.ts > [AC-F1-08cy-RECON#1] 核销动态码弹窗显示本次操作、差错单号、类型与金额",
+    "test/spec/frontend/admin-closeout-funds/recon.test.ts > [AC-F1-08cy-RECON#1] 扣回动态码弹窗显示本次操作、差错单号、类型与金额",
+    "test/spec/frontend/admin-closeout-funds/recon.test.ts > [AC-F1-08cy-RECON#1] 关闭动态码弹窗显示本次操作、差错单号、类型与金额",
+    "test/spec/frontend/admin-closeout-funds/settle.test.ts > [AC-F1-08cy-SETTLE#1] 有待确认批次 的结算中账单撤销定时后重读在途时所有写入口加载且不能打开确认框，读回后恢复",
+    "test/spec/frontend/admin-closeout-funds/settle.test.ts > [AC-F1-08cy-SETTLE#1] 无待确认批次 的结算中账单撤销定时后重读在途时所有写入口加载且不能打开确认框，读回后恢复"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "380d7e266d0f0c6b46df137e350f4aa240fbc92c",
+      "tree": "83f3a2ae47caa3dfdff463ccebca3f710c0094d3",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-21T08:24:59Z",
+      "finished_at": "2026-12-21T08:26:46Z",
+      "red_tests": [
+        "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#1] 新建调账结果未知后列表未读出为警告样式，已读出时请先核对为信息样式",
+        "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#2] 从已读出调账单列表的状态切到坏账核销页签，请先核对提示消失或可关闭",
+        "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#2] 从未读出调账单列表的状态切到坏账核销页签，结果未知提示不再指向列表里的重试",
+        "test/spec/frontend/admin-closeout-funds/adjustments.test.ts > [AC-F1-08cy-ADJUST#3] 新建前重读列表在途时提示的重新读取不能重复读，成功后才打开空白表单",
+        "test/spec/frontend/admin-closeout-funds/auto-payout.test.ts > [AC-F1-08cy-AUTOPAYOUT#1] 没读到的配置项禁用且就地说明，其余可编辑，保存只提交改过的项",
+        "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#1] 自动到账设置 离开确认框的继续编辑为主按钮并获得焦点",
+        "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#1] 首页配置 离开确认框的继续编辑为主按钮并获得焦点",
+        "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#1] 版本编辑 离开确认框的继续编辑为主按钮并获得焦点",
+        "test/spec/frontend/admin-closeout-funds/leave.test.ts > [AC-F1-08cy-LEAVE#2] 离开确认框显示时浏览器后退关闭确认框，回到上一页且不增加历史",
+        "test/spec/frontend/admin-closeout-funds/recon.test.ts > [AC-F1-08cy-RECON#1] 核销动态码弹窗显示本次操作、差错单号、类型与金额",
+        "test/spec/frontend/admin-closeout-funds/recon.test.ts > [AC-F1-08cy-RECON#1] 扣回动态码弹窗显示本次操作、差错单号、类型与金额",
+        "test/spec/frontend/admin-closeout-funds/recon.test.ts > [AC-F1-08cy-RECON#1] 关闭动态码弹窗显示本次操作、差错单号、类型与金额",
+        "test/spec/frontend/admin-closeout-funds/settle.test.ts > [AC-F1-08cy-SETTLE#1] 有待确认批次 的结算中账单撤销定时后重读在途时所有写入口加载且不能打开确认框，读回后恢复",
+        "test/spec/frontend/admin-closeout-funds/settle.test.ts > [AC-F1-08cy-SETTLE#1] 无待确认批次 的结算中账单撤销定时后重读在途时所有写入口加载且不能打开确认框，读回后恢复"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-closeout-funds/adjustments.test.ts",
+        "test/spec/frontend/admin-closeout-funds/auto-payout.test.ts",
+        "test/spec/frontend/admin-closeout-funds/leave.test.ts",
+        "test/spec/frontend/admin-closeout-funds/recon.test.ts",
+        "test/spec/frontend/admin-closeout-funds/settle.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "b1889883a30e2e4c0f0a902d46b0705998ccc6303a4a0a97df3f32506db16dc3"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "031ae88a64073c5f5c84631353354c2367c86f72",
+    "specs": "01e58effcf27a0c787eb0b01be2a31bc9ddea3d2"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
