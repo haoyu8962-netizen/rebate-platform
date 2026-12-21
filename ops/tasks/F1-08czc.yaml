@@ -1,0 +1,30 @@
+id: F1-08czc
+repo: rebate-platform
+title: '后台字典查键收成一层并在开发态对缺键告警，各页显示逐字不变（FU-ADMIN-DICT-SERVED (a)）'
+type: impl
+# 2026-12-22 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；后台体检会话报现状与方案 couli-runs/FU-ADMIN-DICT-SERVED/plan.md，编排 D10-4312 定 (a) 做、范围收窄，排在 F1-08czb 合并之后，D10-4317 入账）。纯前端整理：不加任何请求，不改契约、接口、权限、金额口径，各页显示逐字不变。
+# 现状（主干 a8fb3e101 核过）：后台 14 个页面 model 各自用 import.meta.glob 读随包的 contracts/texts.admin.default.json，各写各的 dictName / dictLabel / codeLabel——adjustments、app-versions、exports、fund-ledger、ledger、messages、orders、pay-orders、recon、risk、settle-bills、unions、users/tabs、withdrawals。缺键时的回退各页不同：多数回编码；messages、orders 回 undefined；recon、fund-ledger、orders、settle-bills、unions、withdrawals 先回 texts/*.ts 里的中文表再回编码。没有共用层；BR-TEXT-25「缺键时显示编码并在开发态告警」中，开发态告警全后台都没有。
+# 做：(1) 新建 apps/admin/src/providers/dict/，只给「查键」：dictName(enum, code) → string | undefined（键为 admin_dict.<enum>.<code>），仍从同一个 JSON 模块取随包默认——冻结用例（admin-risk-rules LIST#1、admin-code-labels、admin-closeout-tests LABELS、admin-closeout-final 等）都 vi.mock 这个模块或 glob 它，读法边界不能换。(2) 开发构建（import.meta.env.DEV）下，查不到的键 console.warn 一次（同一个键只警告一次，警告里写键名），生产构建不出；空串照各页现有的处理，不当成缺键另起规则。(3) 14 个 model 改用 dictName；各页自己的显示格式与回退一律原样：orders「中文 编码」、app-versions 只中文、messages / orders 缺键回 undefined、先回 texts 中文表的六页照旧先回表、各页对空串的处理照旧；**不统一 codeLabel**，不改任何页面组件。
+# 动手前先核：冻结用例里有没有拦截或断言 console.warn 的设置（vi.spyOn(console, 'warn')、onConsoleLog、setup 文件），有没有「清空字典 / 字典为空」一类会因每键告警刷屏或被判失败的用例；有就停下报编排，不改冻结用例。
+# 不做：不删 texts/*.ts 里与字典重复的中文回退表——登记 FU-ADMIN-DICT-DUP-TABLES（例如 users 风控状态 texts 写「已冻结 / 已封禁」、字典是「冻结 / 封禁」，逐字不同；字典没有 admin_dict.platform.*），以后逐个核再定；字典缺的几组（pay_biz_type、pay_anomaly_status、pay_query_attempt_result、app_store、platform）登记 FU-ADMIN-DICT-MISSING-GROUPS，先在规划 BR-TEXT-25 补行，再走契约线补键；不读 GET /admin/v1/dict——那是 FU-ADMIN-DICT-SERVED (b)，与字典编辑页（规划/01 F-ADM-14，上线后一个月内）一起，D10-4312 (b) 已定的约束（只在真实入口读、静默读不走 onError、10403 用随包默认、10001 由守卫结束会话、假服务显式登记 /admin/v1/dict、60 秒复读为代理默认）留给那张。
+# 说法：PR 与落地只写「BR-TEXT-25 的开发态缺键告警已兑现」，不写 BR-TEXT-25 已兑现（下发走只读接口仍是已知缺口）。
+# 规则测试（Codex 写，只新增，新目录见 test_paths）：(1) dictName 对随包已有的键返回原名、对没有的键返回 undefined；(2) 开发态下缺键 console.warn 恰好一次且含键名，同一键再查不再警告、另一个缺键再警告一次，查到的键不警告；(3) 生产构建（vi.stubEnv 关掉 DEV）下缺键不警告；(4) 至少一页（如风控规则清单，mock 的字典缺一个场景或状态）经共用层查键：页面照旧显示编码，并有一次含该键名的告警。每条在主干上须因断言而红。实现方单测放 providers/dict/ 旁。
+# 冻结用例一律不改、须全绿，多红一条就停下报编排；评审按可信工具按路径算出的档（预计 RV1，后台普通页面）。有界面改动的说法不适用（显示不变），但仍须测试机跑 admin 前端全部规则测试与浏览器用例；PR 写明证据边界。
+refs: [BR-TEXT-25]
+refs_hash:
+  BR-TEXT-25: f2b9a4c927f7
+deps: [F1-08czb]
+paths:
+  - 'apps/admin/src/providers/dict/**' # 新目录
+  - 'apps/admin/src/pages/{adjustments,app-versions,exports,fund-ledger,ledger,messages,orders,pay-orders,recon,risk,settle-bills,unions,withdrawals}/model.ts'
+  - 'apps/admin/src/pages/users/tabs/model.ts'
+test_paths:
+  - 'test/spec/frontend/admin-dict-lookup/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-dict-lookup/**'
+  - 'test/spec/frontend/admin-*/**'
+status: todo
+pr: null
