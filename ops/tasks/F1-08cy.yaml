@@ -12,6 +12,7 @@ type: impl
 # 冻结用例一律不改、须全绿，多红一条就停下报编排（目录见 accept 第三行）。会限制做法的：admin-settle-bills-write 的连续写用例（如 STEPUP#1）等刷新读回来、行状态变了才点下一笔入口，加载态读回即恢复，照理不多红；admin-unsaved-guard/leave.test.ts 按按钮名（继续编辑 / 放弃修改…）找按钮，名字不能换；admin-adjustment-recheck-read 的 recheckNotice() 按「结果未知」+「调账单列表」两个词找 unread 提示——unread 的文字要保留这两个词，checkFirst 不得同时含这两个词。全局约束照旧：中文只在 texts/**，不许字面色值与颜色名字符串。
 # 评审：资金页严格评审（RV2，Codex 按 money）；以可信工具按路径算出的档为准。有界面改动：送审前真实启动后台（假服务），1440 与 1280 宽把五项各操作一遍、控制台 0 报错，截真图送 Gemini（最多 2 轮）。证据边界：规则测试加假服务走查，没有连真实后端，PR 里照实写。
 # 不做：浏览器后退 / 前进拦截；月结结果未知时保留已填内容（四个接口没有幂等键，D10-4238 ④）；FU-STEPUP-METHOD-CHOICE；FU-ADJUST-SMS-WORDING（等负责人）。路径与在途任务重叠：没有人在做同一批文件时不挡；B2-08g 等冻结或 todo 项谁后做谁变基。
+# 2026-12-21 落地（#1255，主干 8faa768；编排 D10-4291 四路复核后、D10-4293 换种子全绿后合并）。五项照上面做了。**与上面写法的出入**：④ 按【新建调账】读列表期间，unread 里的【重新读取】是**不可点**而不是加载态——这个按钮没有图标，antd 的加载图标会并进按钮名字，冻结 READ-FAILED#2 与 F1-08cr 单测按名字「重新读取」找不到；规则测试 ADJUST#3 本就认不可点（D10-4291 (2) 同意）。① (a) 没有真实操作路径，规则测试只钉 (b)，(a) 由实现方单测 UNIT#1 钉（D10-4289）。按界面评审另改：月结刷新期间标题区加一句说明；缺项占位「未读到」、说明用警告色；核销 / 关闭的动态码弹窗写「我方已记 · 对方 · 差额」三数、扣回写「差错单金额（实扣以服务端计算为准）」；版本编辑离开确认框正文缩短。规则测试 14 条（Codex 写 1 次，评审 1 轮通过）；实现 3 轮（用满：r2 改界面评审意见，r3 修测试机 3 条红，冻结用例未动）；Codex 按 money 评 2 轮均无发现；Gemini 2 轮（r1 2 P0 + 6 P1 全改，r2 全部解决）；编排四路复核无 S1 / S2（D10-4291）。证据边界：测试机相关 184 文件 1004 条、分段快速检查、浏览器用例全绿；真浏览器走查两轮用假服务与开发模式前端，没有连真实后端、没提交动态码，不算验收完成。编排复核三条 S3（D10-4291）：(1) ①(a) 单测只钉了批次对话框成功一路，结果未知 + 重读失败、确认 / 补充对话框快照没钉 → 第 3 张 FU-SETTLE-REFRESH-TEST-GAPS；(2) 【重新读取】改不可点即上面的出入，同意；(3) 调账【重新读取】在自己的读未回时可连点、多发读取（原有行为，旧答复会丢弃）→ 第 2 张 FU-ADJUST-REREAD-INFLIGHT。另有核销金额断言也认对方金额 → 第 3 张。第一轮线上检查只在 verify-props-sha-1 撞上主干已知偶发的 [AC-B3-06g#4]（出站过滤属性测试，本单没碰），照负责人 12-04 第 6 项只在证据补一段说明、重建证据提交换提交号与种子重跑，代码与测试没动，第二轮全过（D10-4292）。
 refs: [BR-FUND-24, BR-ID-10]
 refs_hash:
   BR-FUND-24: 7cca08c02491
@@ -33,5 +34,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-closeout-funds/**'
   - 'test/spec/frontend/{admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting,admin-unsaved-guard,admin-home-config,admin-home-config-qr,admin-app-versions,admin-withdrawal-auto-payout-settings,admin-unknown-marker-multi-submit,admin-adjustment-approve,admin-adjustment-approve-stale-open,admin-adjustment-create,admin-adjustment-recheck-read,admin-adjustment-recheck-tab,admin-adjustment-totp,admin-adjustment-unknown-retry,admin-adjustments-readonly,admin-writeoff-approve,admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb,admin-recon-close-stepup,admin-stepup,admin-antd-stepup,admin-write-outcome-unknown,admin-write-outcome-unknown-keep}/**'
-status: todo
-pr: null
+status: done
+pr: 1255
