@@ -101,10 +101,12 @@ it('[AC-F1-08czb-UNIT#1] 提现设置四类键的生效说明各自照服务端�
   expect(effectTextOf(row('withdraw.auto_payout.enabled'))).toBe(auto);
   expect(effectTextOf(row('payout.auto_enable_check.limits_supported'))).toBe(check);
 
-  // withdraw.auto_payout.*: read at the automatic payout decision, so a submitted withdrawal not
-  // yet decided is decided by the new value; never "only withdrawals submitted from now on".
+  // withdraw.auto_payout.*: one snapshot is read when the automatic payout decision starts, so a
+  // decision starting after the save, a submitted withdrawal still waiting included, uses the new
+  // value (one already started keeps the old); never "only withdrawals submitted from now on".
   expect(auto).toContain('立即生效');
-  expect(auto).toMatch(/已提交、还没做自动到账判定的提现单[^。；]*按新值判定/u);
+  expect(auto).toMatch(/保存之后才开始自动到账判定的提现单[^。；]*按新值判定/u);
+  expect(auto).toMatch(/保存之后才开始自动到账判定的提现单（含已提交、还在等判定的）按新值判定/u);
   // Each withdrawal is decided once (auto-payout.ts), and one submitted with automatic payout off
   // was set to manual review at submission (withdraw-apply.ts): neither is decided again.
   expect(auto).toMatch(/已经判定过的提现单[^。；]*不会按新值重新判定/u);
