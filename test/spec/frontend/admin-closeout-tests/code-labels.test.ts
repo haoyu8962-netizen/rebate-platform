@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { pid_scene } from '../../../../packages/contracts-ts/src/enums.gen.ts';
 import { parseYamlLite } from '../../../../tools/lib/yaml-lite.ts';
-import { createServer } from '../admin-union-pids/fixtures.ts';
+import { createServer, PID, pids } from '../admin-union-pids/fixtures.ts';
 import * as pidUi from '../admin-union-pids/helpers.ts';
 import {
   createServer as exportsServer,
@@ -32,17 +35,40 @@ vi.mock('../../../../contracts/texts.admin.default.json', () => ({
 it(
   '[AC-F1-08cza-LABELS#1] 场景筛选跟随字典中的改名',
   async () => {
-    await pidUi.mount(createServer());
-    await pidUi.openPids();
-    const options = await pidUi.choose(pidUi.panel(), pidUi.LABEL.scene, /测试自购场景|^自购$/);
-    expect(options).toEqual(['全部', ...pid_scene.map((scene) => names[scene])]);
+    // 每次只提供两个场景，避免 jsdom 中虚拟列表的可见窗口漏掉后面的选项。
+    for (let index = 0; index < pid_scene.length; index += 2) {
+      const rows = pids()
+        .filter((row) => row.pid === PID.active || row.pid === PID.pendingTaobao)
+        .map((row, offset) => ({ ...row, pid_scene: pid_scene[index + offset] ?? pid_scene[0] }));
+      const { view } = await pidUi.mount(createServer(rows));
+      await pidUi.openPids();
+      expect(pidUi.hasRow(PID.pendingTaobao)).toBe(true);
+      for (const row of rows) {
+        const name = names[row.pid_scene];
+        await pidUi.choose(pidUi.panel(), pidUi.LABEL.scene, new RegExp(`^${name}$`));
+        await waitFor(() => {
+          const combo = within(pidUi.panel()).getByRole('combobox', { name: pidUi.LABEL.scene });
+          expect(
+            combo.closest('.ant-select')?.querySelector('.ant-select-selection-item')?.textContent,
+          ).toBe(name);
+          expect(pidUi.hasRow(row.pid)).toBe(true);
+          for (const other of rows.filter((item) => item.pid_scene !== row.pid_scene)) {
+            expect(pidUi.hasRow(other.pid)).toBe(false);
+          }
+        });
+      }
+      view.unmount();
+    }
   },
   pidUi.FLOW_TIMEOUT,
 );
 
 it('[AC-F1-08cza-LABELS#2] 推广位场景字典键均归ordinary', () => {
   const spec = parseYamlLite(
-    readFileSync(new URL('../../../../specs/fund-term-keys.yaml', import.meta.url), 'utf8'),
+    readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../../../../specs/fund-term-keys.yaml'),
+      'utf8',
+    ),
   ) as {
     fund_terms: { keys: string[]; prefixes: string[] };
     ordinary: { keys: string[]; prefixes: string[] };

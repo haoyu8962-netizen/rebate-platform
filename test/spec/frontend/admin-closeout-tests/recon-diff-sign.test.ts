@@ -29,7 +29,10 @@ it('[AC-F1-08cza-DIFF#1] 核销动态码弹窗差额保留负号', { timeout: FL
   const modal = await writeoffUi.openWriteOff(server, writeoff.REF.late, writeoff.ID.late);
   await writeoffUi.pressConfirm(modal);
   const dialog = await writeoffUi.stepUp();
-  expectDiff(dialog, -25000n);
+  const item = server.item(writeoff.ID.late);
+  expect(item.diff_fen).toBeLessThan(0);
+  expect(item.diff_fen).toBe(-item.actual_fen);
+  expectDiff(dialog, BigInt(item.diff_fen));
 });
 
 it.each([50000, -50000])(
