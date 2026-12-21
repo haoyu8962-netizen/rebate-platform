@@ -548,6 +548,10 @@ export function LoginPage({
   }
 
   const errorText = snapshot.error === undefined ? undefined : loginErrorText(snapshot.error);
+  // F1-08cz: the session that ended on the done step leaves 「请先登录」 (error.10001) behind; with
+  // the sign-out reason shown above the form it would say the same twice. Other errors stay.
+  const credentialsErrorText =
+    signedOutNote !== undefined && snapshot.error?.key === 'error.10001' ? undefined : errorText;
   const blocked = submitting || cooling;
   const codeInvalid = isCodeError(snapshot.error) || serverFields.has('code');
   const readError = (): LoginError | undefined => authProvider.getSnapshot().error;
@@ -596,7 +600,9 @@ export function LoginPage({
               error={fieldError(fieldErrors['password'], 'password')}
             />
             <Flex vertical gap="middle">
-              {errorText === undefined ? null : <ErrorBanner text={errorText} />}
+              {credentialsErrorText === undefined ? null : (
+                <ErrorBanner text={credentialsErrorText} />
+              )}
               <Button type="primary" htmlType="submit" size="large" block disabled={blocked}>
                 {loginText('next')}
               </Button>

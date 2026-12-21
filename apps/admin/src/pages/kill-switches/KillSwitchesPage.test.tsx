@@ -195,3 +195,40 @@ it('[AC-F1-08ct-UNIT#7] a switch nothing reads yet is confirmed and saved withou
   expect(await screen.findByText(t.unconnected.success(name, t.unconnected.on))).toBeTruthy();
   expect(puts).toEqual([{ value: true, expected_version: 0 }]);
 });
+
+it('[AC-F1-08cz-UNIT#5] a switch nothing reads offers 「修改取值」 without red and steps up to save its value; the others as before', async () => {
+  const key = 'jev.enabled';
+  const name = t.names[key]!;
+  // Both on: turning either off is a stop, which an ordinary switch shows in red.
+  const unconnected: SwitchRow = { ...row(true, 1, key), default: false };
+  await mount(async (_input, init) => {
+    const method = (init?.method ?? 'GET').toUpperCase();
+    if (method === 'GET')
+      return ok({ items: [row(true, 3), unconnected], page: 1, page_size: 200, total: 2 });
+    return ok({ step_up_token: 'token-1', tier: 'totp', expire_at: '2099-01-01T00:00:00Z' });
+  });
+  const rowOf = async (of: string): Promise<HTMLElement> => {
+    const control = await screen.findByRole('switch', { name: of, hidden: true });
+    const found = control.closest('tr');
+    expect(found).not.toBeNull();
+    return found!;
+  };
+
+  const ordinary = within(await rowOf(KEY)).getByRole('button', { name: t.verb.pause });
+  expect(ordinary.classList.contains('ant-btn-dangerous')).toBe(true);
+  const unconnectedRow = await rowOf(key);
+  expect(within(unconnectedRow).queryByRole('button', { name: t.verb.pause })).toBeNull();
+  const action = within(unconnectedRow).getByRole('button', { name: t.unconnected.action });
+  expect(action.classList.contains('ant-btn-dangerous')).toBe(false);
+
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  const confirmation = await screen.findByRole('dialog');
+  await act(async () => {
+    fireEvent.click(within(confirmation).getByRole('button', { name: t.unconnected.submit }));
+  });
+  const verification = await screen.findByRole('dialog', { name: '二次验证 · 动态码' });
+  expect(within(verification).getByText(t.unconnected.confirmTitle(name))).toBeTruthy();
+  expect(verification.textContent).not.toContain(`${t.verb.pause}${name}`);
+});

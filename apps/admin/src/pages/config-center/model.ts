@@ -40,6 +40,16 @@ export function groupOf(row: ConfigRow): GroupId {
   return 'other';
 }
 
+/**
+ * F1-08cz: the drawer's 生效信息. In 提现设置, `payout.*` is read again when the payout runs, so a
+ * withdrawal already submitted is handled by the new value; the other keys of the group are read
+ * when a withdrawal is submitted. Other groups: the general note.
+ */
+export function effectTextOf(row: ConfigRow): string {
+  if (groupOf(row) !== 'withdraw') return t.drawer.effectText;
+  return row.key.startsWith('payout.') ? t.drawer.payoutEffectText : t.drawer.withdrawEffectText;
+}
+
 export function groupLabel(group: GroupId): string {
   return t.groups[group];
 }

@@ -100,9 +100,15 @@ export function impactOf(key: string): string | null {
   return null;
 }
 
-/** F1-08ct: registered, but no server code reads it yet; changing it only records the value. */
+/**
+ * F1-08ct: registered, but no server code reads it yet; changing it only records the value.
+ * F1-08cz: also every key under an unconnected prefix (`watch.enabled.<platform>`, any platform).
+ */
 export function isUnconnected(key: string): boolean {
-  return t.unconnectedKeys.includes(key);
+  return (
+    t.unconnectedKeys.includes(key) ||
+    t.unconnectedPrefixes.some((prefix) => key.startsWith(prefix) && key.length > prefix.length)
+  );
 }
 
 /** The value in force: the written value, or the registered default when never written. */

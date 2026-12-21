@@ -26,6 +26,7 @@ import {
   beijingTime,
   descriptionOf,
   displayName,
+  effectTextOf,
   fenLabel,
   groupLabel,
   groupOf,
@@ -299,7 +300,7 @@ export function ItemDrawer({
       </Flex>
       <Flex vertical gap={4}>
         {label(t.drawer.effect)}
-        <Typography.Text>{t.drawer.effectText}</Typography.Text>
+        <Typography.Text>{effectTextOf(row)}</Typography.Text>
       </Flex>
       <Flex vertical gap={4}>
         {label(t.drawer.version)}

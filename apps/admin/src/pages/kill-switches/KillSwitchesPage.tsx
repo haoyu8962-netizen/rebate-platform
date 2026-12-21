@@ -447,13 +447,14 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
           <Button
             type="link"
             size="small"
-            danger={isStopping(row, next)}
+            // F1-08cz: a switch nothing reads only has its value saved: no business verb, no red.
+            danger={!isUnconnected(row.key) && isStopping(row, next)}
             icon={<SafetyOutlined aria-hidden />}
             style={{ paddingInline: 0 }}
             disabled={locked}
             onClick={() => openConfirm(row, next)}
           >
-            {verbOf(row, next)}
+            {isUnconnected(row.key) ? t.unconnected.action : verbOf(row, next)}
           </Button>
         ) : null}
         {note}
@@ -732,7 +733,11 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
         open={pending?.phase === 'verify'}
         tier="totp"
         operation={
-          pending === undefined ? '' : `${verbOf(pending.row, pending.next)}${pendingName}`
+          pending === undefined
+            ? ''
+            : isUnconnected(pending.row.key)
+              ? t.unconnected.confirmTitle(pendingName)
+              : `${verbOf(pending.row, pending.next)}${pendingName}`
         }
         details={
           pending === undefined

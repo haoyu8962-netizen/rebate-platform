@@ -136,6 +136,9 @@ export function ClawbackModal({
             status={shownError === undefined ? '' : 'error'}
             placeholder={t.placeholder}
             disabled={busy || locked}
+            // F1-08cz: locked after an unknown outcome, the text stays readable (body colour, not
+            // the faint disabled one); it stays disabled.
+            {...(locked ? { styles: { textarea: { color: token.colorText } } } : {})}
             onChange={(event) => {
               setNote(event.target.value);
               if (invalid) setInvalid(noteTooLong(event.target.value));

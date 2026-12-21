@@ -5,7 +5,14 @@
 // absolute limit nothing can be extended: the dialog says so in its title and, once put away to
 // save, leaves a line with the countdown at the bottom of the page that takes no clicks.
 import { Alert, Button, Flex, Modal, Typography, theme } from 'antd';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from 'react';
 import type { AdminAuthProvider, ExpiryNotice } from '../../providers/auth/index.ts';
 import { sessionExpiryTexts as t } from '../../texts/shell.ts';
 
@@ -14,6 +21,26 @@ type ExpiryGuard = Pick<AdminAuthProvider, 'subscribe' | 'getExpiryNotice' | 'ge
 const TICK_MS = 1000;
 /** Above any dialog or drawer the operator has open (antd's nested ones start at 1000). */
 const Z_INDEX = 2000;
+/**
+ * F1-08cz: set on the document root while the countdown line shows: the room it takes at the bottom
+ * of the page (its height, its distance from the bottom and as much again above it). `ExpiryLineRoom`
+ * at the end of the content area takes that height, so its last line can be scrolled clear of the line.
+ */
+export const EXPIRY_LINE_SPACE = '--admin-expiry-line-space';
+
+/**
+ * Last thing in the content area: as tall as the room the countdown line takes while it shows, no
+ * height otherwise (the variable unset makes the height invalid). Hidden from screen readers and
+ * takes no clicks. The height is written out whole, so no source string holds a partial `var(`.
+ */
+export function ExpiryLineRoom(): ReactElement {
+  return (
+    <div
+      aria-hidden
+      style={{ height: 'var(--admin-expiry-line-space)', flexShrink: 0, pointerEvents: 'none' }}
+    />
+  );
+}
 
 export interface SessionExpiryProps {
   readonly auth: ExpiryGuard;
@@ -75,8 +102,19 @@ interface ExpiryLineProps {
 function ExpiryLine({ auth, endsAt }: ExpiryLineProps): ReactElement {
   const { token } = theme.useToken();
   const text = useTimeLeft(auth, endsAt, t.remainingAbsolute);
+  const line = useRef<HTMLDivElement>(null);
+  // Leaves room below the content while the line shows; taken away with the line.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const height = line.current?.getBoundingClientRect().height ?? 0;
+    root.style.setProperty(EXPIRY_LINE_SPACE, `${Math.ceil(height) + token.margin * 2}px`);
+    return () => {
+      root.style.removeProperty(EXPIRY_LINE_SPACE);
+    };
+  }, [token.margin]);
   return (
     <Flex
+      ref={line}
       justify="center"
       style={{
         position: 'fixed',

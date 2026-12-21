@@ -2,7 +2,7 @@
 // 不会重复打款，并解除以本差错单为来源的提现冻结；备注选填（去首尾空白后最多 200 字，前端先查）。
 // 动态码与请求由页面处理（同一对话框内重试与 10003 重放沿用同一个 Idempotency-Key），这里只收
 // 备注、显示字段旁错误与本次提交的结果提示。
-import { Alert, Button, Flex, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -66,6 +66,7 @@ export function WriteOffModal({
   onSubmit,
 }: WriteOffModalProps): ReactElement {
   const errorId = useId();
+  const { token } = theme.useToken();
   const dialogStyles = useDialogStyles();
   // r2: a new notice is scrolled into view inside the capped body (not on every render).
   const content = useRef<HTMLElement>(null);
@@ -131,6 +132,9 @@ export function WriteOffModal({
             status={shownError === undefined ? '' : 'error'}
             placeholder={t.placeholder}
             disabled={busy || locked}
+            // F1-08cz: locked after an unknown outcome, the text stays readable (body colour, not
+            // the faint disabled one); it stays disabled.
+            {...(locked ? { styles: { textarea: { color: token.colorText } } } : {})}
             onChange={(event) => {
               setNote(event.target.value);
               if (invalid) setInvalid(noteTooLong(event.target.value));

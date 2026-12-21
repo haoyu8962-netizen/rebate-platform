@@ -322,6 +322,7 @@ export function BatchDialog({
   onFinished,
 }: BatchDialogProps): ReactElement {
   const reasonId = useId();
+  const { token } = theme.useToken();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [error, setError] = useState<string>();
@@ -411,6 +412,11 @@ export function BatchDialog({
               rows={3}
               placeholder={t.reject.reasonPlaceholder}
               disabled={write.phase !== 'idle'}
+              // F1-08cz: locked while the write is verified and sent, the reason stays readable
+              // (body colour, not the faint disabled one); it stays disabled.
+              {...(write.phase === 'idle'
+                ? {}
+                : { styles: { textarea: { color: token.colorText } } })}
               onChange={(event) => {
                 setReason(event.target.value);
                 setReasonError(

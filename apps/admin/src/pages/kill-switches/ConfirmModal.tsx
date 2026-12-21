@@ -80,7 +80,7 @@ export function ConfirmModal({
       open
       centered
       width={640}
-      title={t.confirmTitle(verb, name)}
+      title={unconnected ? t.unconnected.confirmTitle(name) : t.confirmTitle(verb, name)}
       destroyOnHidden
       maskClosable={false}
       keyboard={!filled}

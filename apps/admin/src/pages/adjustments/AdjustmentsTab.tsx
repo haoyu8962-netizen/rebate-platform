@@ -69,6 +69,25 @@ import type { LedgerPrefill } from '../ledger/prefill.ts';
 
 const t = adjustmentsTexts.adjustments;
 
+/**
+ * F1-08cz: column widths in CSS px, cell padding included (middle size): an id shows its 8
+ * characters and the copy button, 原因 its longest name and 创建时间 the time to the second on one
+ * line, 操作 its three links side by side. The table scrolls by their sum.
+ */
+const WIDTHS = {
+  id: 124,
+  user: 124,
+  direction: 56,
+  amount: 104,
+  reason: 144,
+  status: 76,
+  created: 164,
+  reversal: 72,
+  creator: 124,
+  actions: 150,
+} as const;
+const TABLE_WIDTH = Object.values(WIDTHS).reduce((sum, width) => sum + width, 0);
+
 /** A prompt of the page after a write (success, or the original reversed meanwhile). */
 export interface Notice {
   readonly type: 'success' | 'warning';
@@ -296,30 +315,48 @@ export function AdjustmentsTab({
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const c = t.columns;
 
+  // F1-08cz: every column has its own width and the table scrolls by their sum (WIDTHS, 1138), with
+  // 操作 fixed on the right as in the other tables. On a 1440 screen the table fits and does not
+  // scroll. On a 1280 screen it scrolls sideways: 操作 stays on the right (antd shades its left edge
+  // while there is more to the left of it), and scrolled to the end it covers no column.
   const columns: TableColumnsType<Adjustment> = [
     // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id), so
     // the status and the actions fit a 1280 screen.
-    { key: 'id', title: c.id, render: (_, row) => <IdText value={row.adjust_id} /> },
-    { key: 'user', title: c.user, render: (_, row) => <IdText value={row.user_id} /> },
+    {
+      key: 'id',
+      title: c.id,
+      width: WIDTHS.id,
+      render: (_, row) => <IdText value={row.adjust_id} />,
+    },
+    {
+      key: 'user',
+      title: c.user,
+      width: WIDTHS.user,
+      render: (_, row) => <IdText value={row.user_id} />,
+    },
     {
       key: 'direction',
       title: c.direction,
+      width: WIDTHS.direction,
       render: (_, row) => <span style={nowrap}>{directionLabel(row.direction)}</span>,
     },
     {
       key: 'amount',
       title: c.amount,
+      width: WIDTHS.amount,
       align: 'right',
       render: (_, row) => <span style={amount}>{money(row.amount_fen)}</span>,
     },
     {
       key: 'reason',
       title: c.reason,
+      width: WIDTHS.reason,
       render: (_, row) => <span style={nowrap}>{reasonLabel(row.reason_code)}</span>,
     },
     {
       key: 'status',
       title: c.status,
+      width: WIDTHS.status,
       render: (_, row) => <Tag style={{ marginInlineEnd: 0 }}>{statusLabel(row.status)}</Tag>,
     },
     // F1-08cr: 创建时间 right after 状态 (with the middle size below) so that it is shown whole, beside
@@ -327,11 +364,13 @@ export function AdjustmentsTab({
     {
       key: 'created',
       title: c.created,
+      width: WIDTHS.created,
       render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
     },
     {
       key: 'reversal',
       title: c.reversal,
+      width: WIDTHS.reversal,
       render: (_, row) =>
         row.reversed_by_adjust_id === null ? (
           adjustmentsTexts.dash
@@ -344,12 +383,14 @@ export function AdjustmentsTab({
     {
       key: 'creator',
       title: c.creator,
+      width: WIDTHS.creator,
       render: (_, row) =>
         row.created_by === null ? adjustmentsTexts.system : <IdText value={row.created_by} />,
     },
     {
       key: 'actions',
       title: c.actions,
+      width: WIDTHS.actions,
       fixed: 'right',
       render: (_, row) => (
         <Flex gap={4} wrap={false}>
@@ -437,7 +478,7 @@ export function AdjustmentsTab({
         columns={columns}
         dataSource={rows.items}
         loading={delayedLoading(loading, loadingClock)}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: TABLE_WIDTH }}
         locale={{
           emptyText: (
             <Empty

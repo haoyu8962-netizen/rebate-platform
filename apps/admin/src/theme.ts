@@ -18,6 +18,8 @@ type ColorToken =
   | 'colorBgContainer'
   | 'colorSuccess'
   | 'colorWarning'
+  | 'colorWarningBg'
+  | 'colorWarningBorder'
   | 'colorError'
   | 'colorInfo'
   | 'colorInfoHover'
@@ -37,6 +39,9 @@ const COLOR_VARIABLES: readonly (readonly [ColorToken, string])[] = [
   ['colorBgContainer', '--color-background-surface'],
   ['colorSuccess', '--color-status-success-text'],
   ['colorWarning', '--color-status-warning-text'],
+  // Warning notices sit on the status tint with no border, like info (no warning border token).
+  ['colorWarningBg', '--color-status-warning-background'],
+  ['colorWarningBorder', '--color-status-warning-background'],
   ['colorError', '--color-status-error-text'],
   // Info is neutral on the boards (muted panel, no border, secondary icon), not antd blue.
   ['colorInfo', '--color-text-secondary'],

@@ -1,0 +1,93 @@
+{
+  "risk_note": "F1-08cz (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; admin audit closeout, card 2 of 4; orchestrator D10-4286, D10-4291, D10-4294, D10-4296, D10-4297, D10-4298). Admin console text, looks and keyboard focus only; no request, body, Idempotency-Key, step-up tier, unknown-outcome rule, permission, session limit, amount or backend change. (1) Warning alerts take the warning background token for background and border. (2) Kill switches: watch.enabled.<platform> counts as not connected (prefix), its impact says so; for a switch nothing reads, the row action reads 'change value' (not red), the confirm title and the step-up operation read 'save <name> value', the alert's last line says saving has no effect. pdd.direct_convert's impact sentence is unchanged (frozen [AC-F1-08ct-SWITCH#1] pins it). (3) Sign-out reason: the guard records how it ended a session by its own clock (idle / absolute) and the login page uses it after the notice; a session already ended before the shell subscribed still gets its reason; a new guard instance drops the old guard's notice and reason; with a reason shown the login page no longer adds 'please sign in'. Session start, renewal, notices and 10001 handling unchanged. (4) Config center, withdraw group: withdraw.* says 'applies at once; withdrawals already submitted are not affected' (limits and counts are checked at submission); payout.* says 'applies at once; withdrawals submitted but not yet paid out are handled by the new value' (re-read when the payout runs). Two key families are not told exactly (money review round 3, out of scope, FU-CONFIG-EFFECT-TEXT-KEYS to card 4): withdraw.auto_payout.* is read when the asynchronous auto-payout decision runs, so a submitted withdrawal not yet decided takes a new value; payout.auto_enable_check.* is only checked when auto payout is turned on. (5) Exports: middle table, fixed widths (status 140, resource 124), filters up to two lines with ellipsis and the whole text on hover. (6) Adjustments and write-off tables: fixed widths, horizontal scroll by their sum, actions fixed right (as in the other admin tables): 1440 wide no scroll and nothing covered; 1280 wide the first screen still has the actions column over the adjustments' creator column and about 54px of the write-off's created time, seen whole by scrolling, nothing covered when scrolled to the end - accepted as the trade-off (D10-4298 (i)); unfixing the actions pushed them off screen (round 1), narrower columns would not hold the amounts. Re-read in the unread warning is disabled until its own list read returns (FU-ADJUST-REREAD-INFLIGHT). (7) A failed page moves the focus onto its notice (focus ring when :focus-visible); an error thrown by the shell itself shows the full-page notice instead of a blank page. (8) While the expiry line shows, an empty spacer of its height ends the content. (9) Locked reason / note boxes in recon and settle-bill dialogs keep the body text colour, still disabled. Not done here: FU-KILLSWITCH-STEPUP-TIER (the page asks a dynamic code for every switch, the server only for withdraw.auto_payout.enabled; stricter, not a loosening) goes to the closeout list for the owner (D10-4296); FU-SHELL-FALLBACK-THEME (the outer full-page notice in the admin theme) goes to card 4: round 3 wrapped it in its own ConfigProvider, frozen [AC-F1-06p-SOURCE#1] (every App ConfigProvider takes theme straight from createAntdTheme) went red, and per D10-4297 that one change was restored to 0055f40 by a plain revert commit (no new code, not counted as a round). FU-ADJUST-AMOUNT-WIDTH goes to card 4: round 3 widened the adjustments' amount column (104 fits up to 999,999.99 at 1280; larger amounts run about 7px past the right edge of the text, not into the next column) and narrowed created time 164 to 160, which broke frozen [AC-F1-08cr-BROWSER#1] (the time to the second must fit its cell at 1280; the container font is wider than measured on the workstation); per D10-4298 the file was restored to 0055f40 by a plain revert commit; the next try checks that test first and measures in the container. Tests: new directory test/spec/frontend/admin-closeout-looks (11 tests: THEME#1, SWITCH#1-#2, SIGNOUT#1-#3, CONFIG#1, EXPORTS#1, ERROR#1-#2, ADJUST#1); SIGNOUT#3 found a real path (the shell subscribes after a session the first render saw as live has already ended). Implementer unit tests [AC-F1-08cz-UNIT#1]-[#6], [#8], [#9]. No existing rule test changed. Rounds: implementation 3 of 3 plus the revert. Round 1 broke frozen [AC-F1-06h-SOURCE#1] and [AC-F1-06e-SOURCE#3] (a template left a partial var( that the colour check reads as a colour) - round 2 moved the space to a spacer with a whole var() literal; round 2 failed the repository typecheck (an effect cleanup returned a string) - fixed in round 3; round 3 broke frozen [AC-F1-06p-SOURCE#1] and [AC-F1-08cr-BROWSER#1] - both reverted as above. No frozen test was touched. Test machine at the final implementation head before landing (de88df0f62de, tree 43da3d9fb499): --tests 233 files 1232 tests green, load_errors 0, the named frozen directories included; sharded fast four parts green (base with the repository typecheck, lint, format, depcruise and guard:static; spec-1 to spec-3); --browser 67 files 222 tests and the build smoke 8 tests green. The whole integration suite is left to the required CI checks. Real-browser walks (real shell and pages, vite dev mode, 1440x900 and 1280x800 plus dark, fake server, no dynamic code entered): r1 at 0055f40cda7f - 11 items as judged, with three looks found (exports filters 88px at 1280, adjustments amount column too narrow for large amounts, no own focus ring on the error notice), all taken in round 3 (the amount column then reverted); r2 at 346da2b7847f - the changed items as required (filters 146px at 1280, click through the expiry line works), console 0 apart from the deliberate errors; its outer-theme and amount-column items are void after the reverts. Gemini 4 Neon r1: no P0, six P1 - three taken (exports widths, the unconnected switch's row action, the notice's focus ring), one declined (write-off table still scrolls at 1280: fitting it would cut the amount columns), two taken then reverted as above (amount column, outer theme); r2: the taken ones resolved, no P0 or P1. No real-environment run: the walks used a fake server.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money). Round 1 at 0055f40cda7f: pass; two S2 (an effect cleanup returning a string, failing the typecheck; an old guard's idle notice explaining a new guard's end) and one out-of-scope S2 (the withdraw group's 'submitted withdrawals are not affected' is untrue for payout.*, re-read when the payout runs) - all three fixed in round 3. Round 2 at the final head de88df0f62de: the session ran no command and read no diff (15 s; it says so itself) - not counted as a review. Round 3 at de88df0f62de (the last round): read the diff from 0055f40 and the whole change, BR-ID-34 and the backend reads of the withdraw config; pass, no findings; rounding, sign, idempotency, concurrency and clock ok, the rest n/a; two out-of-scope S2 on the drawer's effect text (withdraw.auto_payout.* read when the asynchronous auto-payout decision runs; payout.auto_enable_check.* only checked when auto payout is turned on), both to card 4 as FU-CONFIG-EFFECT-TEXT-KEYS since the implementation rounds are used up. (couli-runs/F1-08cz/review-money-r1.json, -r2.json, -r3.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice: e75170dc7 then 3d2463793d0c, 11 tests in test/spec/frontend/admin-closeout-looks, all red by assertion on main both times, typecheck clean. Spec-test review r1 (a fresh independent Claude): fail, one S1 - SWITCH#1/#2 required the dynamic-code dialog before the PUT although BR-ID-34 asks none for these switches; the second writing accepts either and asserts one PUT (D10-4296). r2: pass; one S2 (the submit button is found by a verify-or-confirm name, which a later rename to 'save' would break) goes with FU-KILLSWITCH-STEPUP-TIER (couli-runs/F1-08cz/review-spec-r1.json, -r2.json)."
+  },
+  "task": "F1-08cz",
+  "spec_commit": "3d2463793d0cdd231d91ffdbcefdb980ef5f9678",
+  "spec_ref": "b32a5d4710c54ac4e4da3ff6a3fbe2a4e39f4770",
+  "red_tests": [
+    "test/spec/frontend/admin-closeout-looks/adjustments.test.ts > [AC-F1-08cz-ADJUST#1] 重新读取自己发出的列表读取在途时不可点，连点只发一次，失败后恢复",
+    "test/spec/frontend/admin-closeout-looks/config.test.ts > [AC-F1-08cz-CONFIG#1] 提现设置抽屉明确立即生效且已提交的提现单不受影响，其他分组照旧",
+    "test/spec/frontend/admin-closeout-looks/error-page.test.ts > [AC-F1-08cz-ERROR#1] 出错说明与重试后再次出错都将焦点移入说明或重试按钮",
+    "test/spec/frontend/admin-closeout-looks/error-page.test.ts > [AC-F1-08cz-ERROR#2] 外壳自身渲染抛错时显示整页兜底，错误详情不泄露",
+    "test/spec/frontend/admin-closeout-looks/exports.test.ts > [AC-F1-08cz-EXPORTS#1] 状态列有明确宽度且至少 140，资源列至少 124",
+    "test/spec/frontend/admin-closeout-looks/sign-out.test.ts > [AC-F1-08cz-SIGNOUT#1] 休眠跨过提醒窗口后由计时器退出，登录页按空闲或最长时限说明原因",
+    "test/spec/frontend/admin-closeout-looks/sign-out.test.ts > [AC-F1-08cz-SIGNOUT#2] 绑完动态码停在进入后台时到期，只有原因说明而无请先登录",
+    "test/spec/frontend/admin-closeout-looks/sign-out.test.ts > [AC-F1-08cz-SIGNOUT#3] 首次渲染时有效的会话在外壳订阅前到期，登录页仍有退出原因",
+    "test/spec/frontend/admin-closeout-looks/switches.test.ts > [AC-F1-08cz-SWITCH#1] 三个商品关注开关标未接入，仍可操作",
+    "test/spec/frontend/admin-closeout-looks/switches.test.ts > [AC-F1-08cz-SWITCH#2] 未接入开关的确认框不用开启或暂停等动词，关回去时不说已开启",
+    "test/spec/frontend/admin-closeout-looks/theme.test.ts > [AC-F1-08cz-THEME#1] 警告底色与边框跟随浅色和深色设计令牌，原有映射保持一致"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "3d2463793d0cdd231d91ffdbcefdb980ef5f9678",
+      "tree": "2d7043975cd74c18701dba5cbaf2838d9c60e96e",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-21T13:54:20Z",
+      "finished_at": "2026-12-21T13:56:00Z",
+      "red_tests": [
+        "test/spec/frontend/admin-closeout-looks/adjustments.test.ts > [AC-F1-08cz-ADJUST#1] 重新读取自己发出的列表读取在途时不可点，连点只发一次，失败后恢复",
+        "test/spec/frontend/admin-closeout-looks/config.test.ts > [AC-F1-08cz-CONFIG#1] 提现设置抽屉明确立即生效且已提交的提现单不受影响，其他分组照旧",
+        "test/spec/frontend/admin-closeout-looks/error-page.test.ts > [AC-F1-08cz-ERROR#1] 出错说明与重试后再次出错都将焦点移入说明或重试按钮",
+        "test/spec/frontend/admin-closeout-looks/error-page.test.ts > [AC-F1-08cz-ERROR#2] 外壳自身渲染抛错时显示整页兜底，错误详情不泄露",
+        "test/spec/frontend/admin-closeout-looks/exports.test.ts > [AC-F1-08cz-EXPORTS#1] 状态列有明确宽度且至少 140，资源列至少 124",
+        "test/spec/frontend/admin-closeout-looks/sign-out.test.ts > [AC-F1-08cz-SIGNOUT#1] 休眠跨过提醒窗口后由计时器退出，登录页按空闲或最长时限说明原因",
+        "test/spec/frontend/admin-closeout-looks/sign-out.test.ts > [AC-F1-08cz-SIGNOUT#2] 绑完动态码停在进入后台时到期，只有原因说明而无请先登录",
+        "test/spec/frontend/admin-closeout-looks/sign-out.test.ts > [AC-F1-08cz-SIGNOUT#3] 首次渲染时有效的会话在外壳订阅前到期，登录页仍有退出原因",
+        "test/spec/frontend/admin-closeout-looks/switches.test.ts > [AC-F1-08cz-SWITCH#1] 三个商品关注开关标未接入，仍可操作",
+        "test/spec/frontend/admin-closeout-looks/switches.test.ts > [AC-F1-08cz-SWITCH#2] 未接入开关的确认框不用开启或暂停等动词，关回去时不说已开启",
+        "test/spec/frontend/admin-closeout-looks/theme.test.ts > [AC-F1-08cz-THEME#1] 警告底色与边框跟随浅色和深色设计令牌，原有映射保持一致"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-closeout-looks/adjustments.test.ts",
+        "test/spec/frontend/admin-closeout-looks/config.test.ts",
+        "test/spec/frontend/admin-closeout-looks/error-page.test.ts",
+        "test/spec/frontend/admin-closeout-looks/exports.test.ts",
+        "test/spec/frontend/admin-closeout-looks/sign-out.test.ts",
+        "test/spec/frontend/admin-closeout-looks/switches.test.ts",
+        "test/spec/frontend/admin-closeout-looks/theme.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "10dbafd549cc5fcbb641bc07b40e3ca64273d81bc94bdd687922c9f455075215"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d2e68826ad808e0c527a56392bfaab97921fe986",
+    "specs": "01e58effcf27a0c787eb0b01be2a31bc9ddea3d2"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
