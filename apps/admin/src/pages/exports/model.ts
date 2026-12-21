@@ -1,5 +1,7 @@
 // Export task helpers: the status shown (a done task past expires_at is expired, as the server
-// answers), its BR-TEXT-25 name, and which action a row offers. No copy lives here.
+// answers), its BR-TEXT-25 name, and which action a row offers. No copy lives here. The names of a
+// status and of a source come from the console dictionary (admin_dict.export_status.*,
+// admin_dict.export_resource.*); a code the dictionary has no name for shows the code itself.
 import { export_resource, export_status, type Schema } from '@couli/contracts-ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
@@ -7,6 +9,25 @@ import { exportsTexts as t } from '../../texts/exports.ts';
 export type ExportRow = Schema<'AdminExport'>;
 export type ExportStatus = Schema<'AdminExportStatus'>;
 export type ExportResource = Schema<'AdminExportResource'>;
+
+interface AdminDictionary {
+  readonly texts: Readonly<Record<string, string>>;
+}
+
+// The bundled console dictionary (contracts/texts.admin.default.json, BR-TEXT-25). A Vite glob
+// keeps the JSON outside this package's TypeScript project while Vite and Vitest inline it.
+const loaded = import.meta.glob<AdminDictionary>(
+  '../../../../../contracts/texts.admin.default.json',
+  { eager: true, import: 'default' },
+);
+const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+
+/** The dictionary name of a code (admin_dict.<kind>.<code>), else the code itself. */
+function dictLabel(kind: 'export_status' | 'export_resource', code: string): string {
+  const key = `admin_dict.${kind}.${code}`;
+  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+  return name === undefined || name === '' ? code : name;
+}
 
 /** page_size of the list (contract ≤ 200). */
 export const PAGE_SIZE = 20;
@@ -81,11 +102,11 @@ export function dayAfter(day: string): string {
 }
 
 export function statusLabel(status: string): string {
-  return (t.status as Readonly<Record<string, string>>)[status] ?? status;
+  return dictLabel('export_status', status);
 }
 
 export function resourceLabel(resource: string): string {
-  return (t.resource as Readonly<Record<string, string>>)[resource] ?? resource;
+  return dictLabel('export_resource', resource);
 }
 
 /** antd preset Tag colour by status (the text carries the meaning). */

@@ -63,6 +63,9 @@ import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 const EXPORTS_URL = '/admin/v1/exports';
 const STEP_UP_URL = '/admin/v1/auth/step-up';
+/** F1-08czb: width of 筛选条件 and of all columns together (see the column list). */
+const FILTERS_WIDTH = 220;
+const TABLE_WIDTH = 136 + 124 + FILTERS_WIDTH + 140 + 88 + 140 + 140 + 96;
 
 type StatusFilter = ExportStatus | 'all';
 type ResourceFilter = ExportResource | 'all';
@@ -529,12 +532,13 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const code = { fontFamily: token.fontFamilyCode } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
-  // F1-08cz: a middle table (8px side padding, like the other admin lists) where every column but
-  // 筛选条件 has its own width (fixed layout, 864 in all): 状态 (≥140) fits a failure reason about ten
-  // characters a line, 资源 (≥124) the longest name on one line, the times (minutes, no seconds) on
-  // one line. 筛选条件 takes the rest, about 146px at 1280 wide and 306px at 1440 (sidebar open), on
-  // up to two lines, cut with an ellipsis and shown whole on hover: a row is two lines high anyway
-  // (the task number wraps, 状态 has a second line), so two lines of filters add no height.
+  // F1-08cz: a middle table (8px side padding, like the other admin lists) with fixed layout where
+  // every column has its own width: 状态 (≥140) fits a failure reason about ten characters a line,
+  // 资源 (≥124) the longest name on one line, the times (minutes, no seconds) on one line.
+  // F1-08czb: 筛选条件 has its own width too (FILTERS_WIDTH, two lines of a usual summary such as
+  // 「时间：… 至 …」, cut with an ellipsis and shown whole on hover); the columns add up to
+  // TABLE_WIDTH (1084). Wider content areas share the rest among the columns; narrower ones (about
+  // 1010 at 1280 wide, sidebar open) scroll sideways so 操作 stays reachable.
   const columns: TableColumnsType<ExportRow> = [
     {
       key: 'id',
@@ -551,6 +555,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'filters',
       title: t.columns.filters,
+      width: FILTERS_WIDTH,
       render: (_, row) => (
         <Flex vertical gap={4} align="flex-start">
           <Typography.Paragraph
@@ -700,6 +705,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
           rowKey="id"
           size="middle"
           tableLayout="fixed"
+          scroll={{ x: TABLE_WIDTH }}
           columns={columns}
           dataSource={data.items as ExportRow[]}
           loading={delayedLoading(status === 'loading', loadingClock)}

@@ -73,17 +73,21 @@ const t = adjustmentsTexts.adjustments;
  * F1-08cz: column widths in CSS px, cell padding included (middle size): an id shows its 8
  * characters and the copy button, 原因 its longest name and 创建时间 the time to the second on one
  * line, 操作 its three links side by side. The table scrolls by their sum.
+ * F1-08czb: 金额 fits ¥99,999,999.99 inside its 16px padding (about 100–112px of text by font,
+ * hence 128); the 24px come from the three id columns (8 characters and the copy button take about
+ * 95px, 100 left inside). 创建时间 keeps 164 (F1-08cr: shown whole beside 操作 at 1280) and the sum
+ * stays 1138.
  */
 const WIDTHS = {
-  id: 124,
-  user: 124,
+  id: 116,
+  user: 116,
   direction: 56,
-  amount: 104,
+  amount: 128,
   reason: 144,
   status: 76,
   created: 164,
   reversal: 72,
-  creator: 124,
+  creator: 116,
   actions: 150,
 } as const;
 const TABLE_WIDTH = Object.values(WIDTHS).reduce((sum, width) => sum + width, 0);

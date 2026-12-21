@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
-import { collectBatch, parseInput, type ConfigRow, type FieldValue } from './model.ts';
+import {
+  collectBatch,
+  effectTextOf,
+  parseInput,
+  type ConfigRow,
+  type FieldValue,
+} from './model.ts';
 
 function row(key: string, patch: Partial<ConfigRow> = {}): ConfigRow {
   return {
@@ -78,4 +84,37 @@ it('[F1-06zg] a batch skips touched values equal to the current value and report
     key: COUNT.key,
     message: t.validation.number,
   });
+});
+
+it('[AC-F1-08czb-UNIT#1] 提现设置四类键的生效说明各自照服务端读取时点写', () => {
+  const auto = effectTextOf(row('withdraw.auto_payout.max_amount_fen'));
+  const check = effectTextOf(row('payout.auto_enable_check.recon_required_days'));
+  const withdraw = effectTextOf(row('withdraw.min_amount_fen'));
+  const payout = effectTextOf(row('payout.single_cap_fen'));
+  const other = effectTextOf(row('favorites.max_per_user'));
+
+  expect(auto).toBe(t.drawer.autoPayoutEffectText);
+  expect(check).toBe(t.drawer.autoEnableCheckEffectText);
+  expect(withdraw).toBe(t.drawer.withdrawEffectText);
+  expect(payout).toBe(t.drawer.payoutEffectText);
+  expect(other).toBe(t.drawer.effectText);
+  expect(effectTextOf(row('withdraw.auto_payout.enabled'))).toBe(auto);
+  expect(effectTextOf(row('payout.auto_enable_check.limits_supported'))).toBe(check);
+
+  // withdraw.auto_payout.*: read at the automatic payout decision, so a submitted withdrawal not
+  // yet decided is decided by the new value; never "only withdrawals submitted from now on".
+  expect(auto).toContain('立即生效');
+  expect(auto).toMatch(/还没完成自动到账判定的提现单[^。；]*已经提交[^。；]*按新值判定/u);
+  expect(auto).not.toMatch(/不受(?:新配置)?影响/u);
+  expect(auto).not.toMatch(/之后(?:新)?提交|新提交的/u);
+  // payout.auto_enable_check.*: checked when automatic payout is turned on; a change once it is on
+  // leaves the withdrawals in progress alone and applies at the next turning on.
+  expect(check).toContain('在开启自动到账时检查');
+  expect(check).toMatch(/已开启后修改不影响正在处理的提现单/u);
+  expect(check).toContain('下次开启自动到账时按新值检查');
+  expect(check).not.toMatch(/已(?:经)?提交[^。；]*按新(?:配置|值)/u);
+  expect(check).not.toContain('之后的处理也按新配置进行');
+  // The other two kinds as before.
+  expect(withdraw).toMatch(/已(?:经)?提交的?提现单[^。]*不受(?:新配置)?影响/u);
+  expect(payout).toContain('之后的处理也按新配置进行');
 });

@@ -28,7 +28,7 @@ const loaded = import.meta.glob<AdminDictionary>(
 );
 const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
 
-type DictKind = 'risk_rule_status' | 'risk_action';
+type DictKind = 'risk_rule_status' | 'risk_action' | 'risk_rules.scene';
 
 /** The dictionary name of a code (admin_dict.<kind>.<code>), else the code itself. */
 function dictLabel(kind: DictKind, code: string): string {
@@ -39,6 +39,8 @@ function dictLabel(kind: DictKind, code: string): string {
 
 export const statusLabel = (code: string): string => dictLabel('risk_rule_status', code);
 export const actionLabel = (code: string): string => dictLabel('risk_action', code);
+/** F1-08czb: the name of a rule's scene (open text in the contract), else the code itself. */
+export const sceneLabel = (code: string): string => dictLabel('risk_rules.scene', code);
 
 /** The status a change leads to. */
 export function targetOf(change: RiskRuleChange): RiskRuleStatus {

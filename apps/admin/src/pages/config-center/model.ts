@@ -44,9 +44,16 @@ export function groupOf(row: ConfigRow): GroupId {
  * F1-08cz: the drawer's 生效信息. In 提现设置, `payout.*` is read again when the payout runs, so a
  * withdrawal already submitted is handled by the new value; the other keys of the group are read
  * when a withdrawal is submitted. Other groups: the general note.
+ * F1-08czb: two groups are read at other times (checked on the task base):
+ * `withdraw.auto_payout.*` when the automatic payout decision of a new withdrawal is made
+ * (payout/application/auto-payout.ts, on withdrawal.created), so a submitted withdrawal not yet
+ * decided is decided by the new value; `payout.auto_enable_check.*` only when automatic payout is
+ * turned on (payout/application/auto-config.ts via content/application/kill-switch-admin.ts).
  */
 export function effectTextOf(row: ConfigRow): string {
   if (groupOf(row) !== 'withdraw') return t.drawer.effectText;
+  if (row.key.startsWith('withdraw.auto_payout.')) return t.drawer.autoPayoutEffectText;
+  if (row.key.startsWith('payout.auto_enable_check.')) return t.drawer.autoEnableCheckEffectText;
   return row.key.startsWith('payout.') ? t.drawer.payoutEffectText : t.drawer.withdrawEffectText;
 }
 

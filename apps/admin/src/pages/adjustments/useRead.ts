@@ -44,6 +44,9 @@ export function useRead<T extends BaseRecord>(
     };
   }, [getProvider, url, queryKey, attempt]);
 
+  // F1-08czb: derived synchronously from the answer's key, so an answer for an older read never
+  // shows as ready or failed. AdjustmentsPage's stale-answer check (`read < version` in listRead)
+  // relies on this and never fires as things are built; change this timing only together with it.
   if (url === undefined) return { status: 'idle' };
   if (answer === undefined) return { status: 'loading' };
   if (answer.key !== key)

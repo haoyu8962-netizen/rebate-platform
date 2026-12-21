@@ -26,7 +26,10 @@ export const exportsTexts = {
     rangeInvalid: '开始日期不能晚于结束日期',
     submit: '查询',
   },
-  /** BR-TEXT-25 admin_dict.export_status.* */
+  /**
+   * BR-TEXT-25 admin_dict.export_status.*. F1-08czb: the page reads the names from the console
+   * dictionary (pages/exports/model.ts); this copy is what the unit tests compare with.
+   */
   status: {
     pending: '排队中',
     running: '生成中',
@@ -34,13 +37,6 @@ export const exportsTexts = {
     failed: '失败',
     expired: '已过期',
     cancelled: '已取消',
-  },
-  resource: {
-    users: '用户列表',
-    audit_logs: '操作日志',
-    tax_withdrawals: '涉税季度导出',
-    ledger: '余额流水',
-    orders: '订单列表',
   },
   columns: {
     id: '任务编号',

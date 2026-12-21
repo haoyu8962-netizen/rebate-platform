@@ -1,11 +1,12 @@
 // Unit tests of the data-copy expire job (B1-27i) on a scripted pg transport: real Kysely
 // statements, no database, no listen. They pin the clean-up after a first wecom_session download
 // (the delivery file and the sealed file it names both deleted) and an in_app_sms file without a
-// sealed file.
+// sealed file. F1-08czb: the failure_reason of a failed upload (store not wired vs any other).
 import type { DB } from '@couli/db';
 import { Kysely, PostgresDialect, type PostgresPool } from 'kysely';
 import { expect, it } from 'vitest';
 import {
+  ExportStoreUnavailableError,
   FixedClock,
   MemoryExportStore,
   createRootLogger,
@@ -13,7 +14,12 @@ import {
   type FieldCrypto,
 } from '../../platform/index.ts';
 import { dataCopyDeliveryKey, dataCopySealedKeyOf } from '../infra/personal-data-copies.ts';
-import { DATA_COPY_EXPIRE_JOB, DATA_COPY_QUEUE, createDataCopyWorker } from './data-copy-worker.ts';
+import {
+  DATA_COPY_EXPIRE_JOB,
+  DATA_COPY_QUEUE,
+  createDataCopyWorker,
+  dataCopyStorageFailureReason,
+} from './data-copy-worker.ts';
 
 const APP = 'b1_27i_unit';
 const ADMIN = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01';
@@ -144,4 +150,19 @@ it('[B1-27i] expire of an in_app_sms copy (no sealed file) deletes the ZIP and c
   expect(f.store.get(zipKey)).toBeUndefined();
   expect(f.updates).toHaveLength(1);
   expect(updatedColumns(f.updates[0]!)).toMatchObject({ object_key: null, status: 'expired' });
+});
+
+it('[AC-F1-08czb-UNIT#3] a store not wired fails with the not-wired reason; any other upload failure keeps the old one', () => {
+  const detail = 'example-private-store-detail';
+  const unavailable = new ExportStoreUnavailableError();
+  unavailable.message = detail;
+  const missing = dataCopyStorageFailureReason(unavailable);
+  const ordinary = dataCopyStorageFailureReason(new Error(detail));
+  const thrown = dataCopyStorageFailureReason('not an error');
+
+  expect(missing).toContain('未接入');
+  expect(missing).not.toContain('请重新登记');
+  expect(missing).not.toContain(detail);
+  expect(ordinary).toBe('副本文件存放失败，请重新登记');
+  expect(thrown).toBe(ordinary);
 });
