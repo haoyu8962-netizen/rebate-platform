@@ -1,0 +1,37 @@
+id: F1-08cy
+repo: rebate-platform
+title: '后台资金页交互收尾：月结写对话框不随重读失败卸掉、离开确认框主次与后退时关闭、自动到账设置缺项禁用、调账两条提示分清、差错单动态码带类型与金额（体检收尾第 1 张）'
+type: impl
+# 2026-12-21 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；体检八张做完后的收尾第 1 张，编排 D10-4281 要开、D10-4286 定拆四张与顺序）。五项都是后台前端交互，按资金页严格评审；**不动**后端、契约、接口、权限与金额口径；各写操作的请求体、幂等键、二次验证流程、结果未知判定与放行条件一字不动。
+# ① 月结（FU-SETTLE-REREAD-DROPS-RESULT，D10-4238 ④）现状：SettleBillDetailPage 只在账单读成功时渲染写对话框（确认 / 批次操作 / 补充批次）。对话框开着或提交在途时，账单的一次重读（例如上一笔写成功后的刷新）失败，详情换成整页错误，对话框随之卸掉，在途写的结果没人接——既不提示成功，也不出结果未知提示。做：(a) 对话框打开时记下当时的账单 / 批次，对话框开着或提交在途时重读失败或在读，都不卸掉对话框，写的结果照常交回（成功提示，或结果未知提示并重读）；(b) 写成功后的刷新读在途期间，标题区与批次行的月结写入口都是加载态（与【重新读取】用的 billReading 同一判断），不能基于写之前的旧账单开新的写对话框，读回来即恢复（D10-4288）。现状已核：刷新读在途时账单状态仍算「已读到」，写入口没有加载态也没有禁用，(b) 是新行为。
+# ② 离开确认框（D10-4273 (h)(i)）现状：未保存离开确认（components/unsaved）、首页配置切页面、版本编辑返回列表三处，实心主按钮都是放弃一方，默认焦点没设；确认框开着时按浏览器后退，原页面已卸载（登记撤空）但框还在，点放弃会按点菜单时的旧地址算、可能用 replace 盖掉刚退回的那条历史。做：三处一起改成【继续编辑】为主按钮并在打开时获得焦点、放弃一方为危险样式次按钮，按钮文字不变；登记撤空时关掉还开着的提问，离开时按当下地址算。**浏览器后退 / 前进本身的拦截仍不做**（F1-08cv 台账「不做」，要单独评估）。
+# ③ 自动到账设置（FU-AUTOPAYOUT-MISSING-ITEM-INPUT，F1-08cv 资金评审 S2）现状：读到的配置列表缺某个配置项时（非正常情形，后端按完整登记表返回），对应输入框仍可编辑（disabled 只看锁定与 admin_editable），这类输入存不进去，也不算未保存、离开不问。做：缺失项的输入框禁用，并在框下说明没有读到这一项；保存请求不变。
+# ④ 调账两条黄色提示（F1-08cr Gemini r2 的 4 条 P1、D10-4253 (d)）现状：「列表还没读出来」（unread）与「列表已读出来，请先核对」（checkFirst）同位置、同样式、同图标，一瞥分不清；说明里「列表里的【重试】也一样」在坏账核销页签下指代不准，1440 宽有拆词孤尾；checkFirst 切到坏账核销页签时不收起、也关不掉；按【新建调账】读列表转圈时，提示里的【重新读取】仍可点。做：两条外观分开（checkFirst 改用信息样式与不同图标）；文字只说当前页签上点得到的按钮；checkFirst 在坏账核销页签下不显示或可关；读列表期间【重新读取】是加载态、不重复读。何时给空白表单的放行条件不变。
+# ⑤ 差错单动态码弹窗（FU-RECON-STEPUP-SUMMARY，F1-08cn、D10-4230 ③）现状：核销、扣回、关闭三个流程的动态码弹窗只带差错单号。做：三处都加类型中文名与金额（取该差错单已读到的数据，金额用现有 money-text 格式），已有的说明行不变；顺带看验证期间下层按钮不可点、弹窗叠放正确。
+# 规则测试（Codex 写，只新增，新目录 test/spec/frontend/admin-closeout-funds/）：① 月结：(a) 写对话框已开着或提交在途时账单重读失败，对话框仍在，结果照常提示；(b) 一笔写成功后、刷新读回来之前，标题区与批次行的写入口是加载态，点了不打开写对话框、不发请求，读回来后恢复可点。有了 (b) 之后，若再没有真实操作能在对话框开着时触发重读，(a) 不硬造路径，由实现方单测钉住，规则测试只钉 (b)，写测时核清并在 PR 说明里写明。② 离开确认：三处确认框里【继续编辑】是主按钮、打开时有焦点；确认框开着时浏览器后退，框关掉、地址停在退回的那条、没有被 replace。③ 自动到账设置：配置列表缺一项时该项输入框不可编辑、其余可编辑；保存请求只带改过的项。④ 调账：两条提示可区分；坏账核销页签下不出现 checkFirst，或它可以关掉；读列表期间点【重新读取】不再发读取。⑤ 差错单：三个流程的动态码弹窗都显示类型中文名与金额。每条在主干上须因断言而红。
+# 冻结用例一律不改、须全绿，多红一条就停下报编排（目录见 accept 第三行）。会限制做法的：admin-settle-bills-write 的连续写用例（如 STEPUP#1）等刷新读回来、行状态变了才点下一笔入口，加载态读回即恢复，照理不多红；admin-unsaved-guard/leave.test.ts 按按钮名（继续编辑 / 放弃修改…）找按钮，名字不能换；admin-adjustment-recheck-read 的 recheckNotice() 按「结果未知」+「调账单列表」两个词找 unread 提示——unread 的文字要保留这两个词，checkFirst 不得同时含这两个词。全局约束照旧：中文只在 texts/**，不许字面色值与颜色名字符串。
+# 评审：资金页严格评审（RV2，Codex 按 money）；以可信工具按路径算出的档为准。有界面改动：送审前真实启动后台（假服务），1440 与 1280 宽把五项各操作一遍、控制台 0 报错，截真图送 Gemini（最多 2 轮）。证据边界：规则测试加假服务走查，没有连真实后端，PR 里照实写。
+# 不做：浏览器后退 / 前进拦截；月结结果未知时保留已填内容（四个接口没有幂等键，D10-4238 ④）；FU-STEPUP-METHOD-CHOICE；FU-ADJUST-SMS-WORDING（等负责人）。路径与在途任务重叠：没有人在做同一批文件时不挡；B2-08g 等冻结或 todo 项谁后做谁变基。
+refs: [BR-FUND-24, BR-ID-10]
+refs_hash:
+  BR-FUND-24: 7cca08c02491
+  BR-ID-10: 7bc8a1bfa5f1
+deps: [F1-08cx]
+paths:
+  - 'apps/admin/src/pages/settle-bills/**'
+  - 'apps/admin/src/components/unsaved/**'
+  - 'apps/admin/src/pages/home-config/HomeConfigPage.tsx'
+  - 'apps/admin/src/pages/app-versions/AppVersionEditor.tsx'
+  - 'apps/admin/src/pages/withdrawals/AutoPayoutSettings{,.test}.tsx'
+  - 'apps/admin/src/pages/{adjustments,recon}/**'
+  - 'apps/admin/src/texts/{settle-bills,shell,home-config,app-versions,withdrawals,adjustments,recon}.ts'
+test_paths:
+  - 'test/spec/frontend/admin-closeout-funds/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-closeout-funds/**'
+  - 'test/spec/frontend/{admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting,admin-unsaved-guard,admin-home-config,admin-home-config-qr,admin-app-versions,admin-withdrawal-auto-payout-settings,admin-unknown-marker-multi-submit,admin-adjustment-approve,admin-adjustment-approve-stale-open,admin-adjustment-create,admin-adjustment-recheck-read,admin-adjustment-recheck-tab,admin-adjustment-totp,admin-adjustment-unknown-retry,admin-adjustments-readonly,admin-writeoff-approve,admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb,admin-recon-close-stepup,admin-stepup,admin-antd-stepup,admin-write-outcome-unknown,admin-write-outcome-unknown-keep}/**'
+status: todo
+pr: null
