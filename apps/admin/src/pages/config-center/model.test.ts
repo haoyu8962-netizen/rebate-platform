@@ -104,7 +104,11 @@ it('[AC-F1-08czb-UNIT#1] 提现设置四类键的生效说明各自照服务端�
   // withdraw.auto_payout.*: read at the automatic payout decision, so a submitted withdrawal not
   // yet decided is decided by the new value; never "only withdrawals submitted from now on".
   expect(auto).toContain('立即生效');
-  expect(auto).toMatch(/还没完成自动到账判定的提现单[^。；]*已经提交[^。；]*按新值判定/u);
+  expect(auto).toMatch(/已提交、还没做自动到账判定的提现单[^。；]*按新值判定/u);
+  // Each withdrawal is decided once (auto-payout.ts), and one submitted with automatic payout off
+  // was set to manual review at submission (withdraw-apply.ts): neither is decided again.
+  expect(auto).toMatch(/已经判定过的提现单[^。；]*不会按新值重新判定/u);
+  expect(auto).toMatch(/已经判定过的提现单（含提交时直接转人工审核的）/u);
   expect(auto).not.toMatch(/不受(?:新配置)?影响/u);
   expect(auto).not.toMatch(/之后(?:新)?提交|新提交的/u);
   // payout.auto_enable_check.*: checked when automatic payout is turned on; a change once it is on
@@ -117,4 +121,14 @@ it('[AC-F1-08czb-UNIT#1] 提现设置四类键的生效说明各自照服务端�
   // The other two kinds as before.
   expect(withdraw).toMatch(/已(?:经)?提交的?提现单[^。]*不受(?:新配置)?影响/u);
   expect(payout).toContain('之后的处理也按新配置进行');
+
+  // agent.result_check.provider is not wired: its drawer says a save changes nothing, not that it
+  // applies after a while; other non-withdraw keys keep the general note.
+  const unwired = effectTextOf(
+    row('agent.result_check.provider', { value: 'rules', value_type: 'enum', options: ['rules'] }),
+  );
+  expect(unwired).toBe(t.drawer.unwiredEffectText);
+  expect(unwired).toMatch(/尚未接入|暂不生效/u);
+  expect(unwired).not.toContain('不一定立刻生效');
+  expect(other).not.toMatch(/尚未接入|暂不生效/u);
 });

@@ -537,8 +537,11 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   // 资源 (≥124) the longest name on one line, the times (minutes, no seconds) on one line.
   // F1-08czb: 筛选条件 has its own width too (FILTERS_WIDTH, two lines of a usual summary such as
   // 「时间：… 至 …」, cut with an ellipsis and shown whole on hover); the columns add up to
-  // TABLE_WIDTH (1084). Wider content areas share the rest among the columns; narrower ones (about
-  // 1010 at 1280 wide, sidebar open) scroll sideways so 操作 stays reachable.
+  // TABLE_WIDTH (1084). At 1440 wide the table fits and does not scroll; wider content areas share
+  // the rest among the columns. At 1280 wide with the sidebar open (content about 1010) the table
+  // scrolls sideways and 操作 is fixed on the right (like 调账 and 对账), so it is always whole
+  // (antd shades its left edge while columns pass under it); scrolled to the far right no column
+  // is covered.
   const columns: TableColumnsType<ExportRow> = [
     {
       key: 'id',
@@ -623,6 +626,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       key: 'actions',
       title: t.columns.actions,
       width: 96,
+      fixed: 'right',
       render: (_, row) => {
         const shown = shownStatus(row, now);
         const inFlight = busy.has(row.id);

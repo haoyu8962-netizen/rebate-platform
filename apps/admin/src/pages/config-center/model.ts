@@ -40,6 +40,8 @@ export function groupOf(row: ConfigRow): GroupId {
   return 'other';
 }
 
+const UNWIRED_RESULT_CHECK_KEY = 'agent.result_check.provider';
+
 /**
  * F1-08cz: the drawer's 生效信息. In 提现设置, `payout.*` is read again when the payout runs, so a
  * withdrawal already submitted is handled by the new value; the other keys of the group are read
@@ -49,8 +51,11 @@ export function groupOf(row: ConfigRow): GroupId {
  * (payout/application/auto-payout.ts, on withdrawal.created), so a submitted withdrawal not yet
  * decided is decided by the new value; `payout.auto_enable_check.*` only when automatic payout is
  * turned on (payout/application/auto-config.ts via content/application/kill-switch-admin.ts).
+ * F1-08czb r2: `agent.result_check.provider` is not wired (the stream assembly fixes the check to
+ * the rules), so its drawer says a save changes nothing; only this one key, no general mechanism.
  */
 export function effectTextOf(row: ConfigRow): string {
+  if (row.key === UNWIRED_RESULT_CHECK_KEY) return t.drawer.unwiredEffectText;
   if (groupOf(row) !== 'withdraw') return t.drawer.effectText;
   if (row.key.startsWith('withdraw.auto_payout.')) return t.drawer.autoPayoutEffectText;
   if (row.key.startsWith('payout.auto_enable_check.')) return t.drawer.autoEnableCheckEffectText;

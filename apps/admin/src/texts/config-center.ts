@@ -98,11 +98,17 @@ export const configCenterTexts = {
     withdrawEffectText: '保存后立即生效；已经提交的提现单不受新配置影响',
     payoutEffectText: '保存后立即生效；已经提交、还没打款完成的提现单，之后的处理也按新配置进行',
     // F1-08czb: withdraw.auto_payout.* is read when the automatic payout decision is made, after
-    // submission; payout.auto_enable_check.* only when automatic payout is turned on.
+    // submission; each withdrawal is decided once, and one submitted while automatic payout was off
+    // is set to manual review at submission, so neither is decided again by a new value.
+    // payout.auto_enable_check.* only when automatic payout is turned on.
     autoPayoutEffectText:
-      '保存后立即生效；还没完成自动到账判定的提现单，包括已经提交的，也按新值判定是否自动到账',
+      '保存后立即生效；已提交、还没做自动到账判定的提现单也按新值判定；已经判定过的提现单（含提交时直接转人工审核的）不会按新值重新判定',
     autoEnableCheckEffectText:
       '在开启自动到账时检查；已开启后修改不影响正在处理的提现单，下次开启自动到账时按新值检查',
+    // F1-08czb: agent.result_check.provider is not wired yet (its description says so), so its
+    // drawer does not say the save will apply after a while.
+    unwiredEffectText:
+      '暂不生效：这个配置尚未接入，保存后不会改变现在的核对方式（服务端目前固定按规则核对）',
     version: '版本',
     updated: '最近修改',
     updatedLine: (by: string, at: string | null): string => (at === null ? by : `${by} · ${at}`),
