@@ -10,7 +10,7 @@ refs_hash:
   BR-FUND-02: e33b5a1ec5af
   BR-FUND-03: 79c4dd948e09
   BR-FUND-04: faf2ddd22d5b
-  BR-FUND-06: 26297d1c19f1
+  BR-FUND-06: 33c930511611
   BR-FUND-07: b61cfed0a77b
 deps: [B2-04c]
 paths:

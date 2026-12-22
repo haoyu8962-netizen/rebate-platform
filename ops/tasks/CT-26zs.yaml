@@ -9,9 +9,9 @@ refs: [BR-ATTR-27, BR-TEXT-03, BR-TEXT-12, BR-TEXT-13, BR-TEXT-14]
 refs_hash:
   BR-ATTR-27: ad2e4f54f1f6
   BR-TEXT-03: 432b14d6b7b5
-  BR-TEXT-12: 4be1390e7b14
+  BR-TEXT-12: 91764eaf0f32
   BR-TEXT-13: f45179e10b76
-  BR-TEXT-14: b36144a17909
+  BR-TEXT-14: b82b0f03e548
 deps: []
 paths:
   - 'contracts/openapi.yaml'

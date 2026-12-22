@@ -8,7 +8,7 @@ type: impl
 refs: [BR-FUND-04, BR-FUND-06, BR-CALC-15]
 refs_hash:
   BR-FUND-04: faf2ddd22d5b
-  BR-FUND-06: 26297d1c19f1
+  BR-FUND-06: 33c930511611
   BR-CALC-15: dec05fa8363f
 deps: [B2-03s]
 paths:

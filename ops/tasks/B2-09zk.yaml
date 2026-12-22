@@ -9,7 +9,7 @@ type: test-change
 # 分工：新鲜独立 Claude 写，另一位新鲜独立 Claude 复审（B2-09zj 的 Codex 已触发 10 次熔断，本单是新任务、计数从 0 起，Codex 可用时优先）；非 task 分支、不带证据文件，标签由编排核后加（先例 B2-09zd）。RV2。
 refs: [BR-WDR-24]
 refs_hash:
-  BR-WDR-24: 356b5d012a5d
+  BR-WDR-24: 4479cd35eb8b
 deps: [B2-09zj]
 paths:
   - 'test/spec/platform/metrics/withdrawal-fail-tie/**'

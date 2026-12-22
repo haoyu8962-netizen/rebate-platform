@@ -7,7 +7,7 @@ type: impl
 # 口径以 08 为准；08 未写清处（例如「未回传新佣金前保守扣减」的具体取值、多次部分维权的累计口径）由实现方列出报编排，不臆造。状态只经生成的 transition()；金额只经 @couli/money；入账计划若在 packages/domain 内改，须保持纯函数并补属性测试。
 refs: [BR-FUND-06, BR-FUND-07, BR-FUND-08, BR-CALC-15]
 refs_hash:
-  BR-FUND-06: 26297d1c19f1
+  BR-FUND-06: 33c930511611
   BR-FUND-07: b61cfed0a77b
   BR-FUND-08: 4135d1b47230
   BR-CALC-15: dec05fa8363f

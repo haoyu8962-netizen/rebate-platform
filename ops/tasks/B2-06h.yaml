@@ -10,7 +10,7 @@ type: impl
 refs: [BR-WDR-17, BR-WDR-13]
 refs_hash:
   BR-WDR-17: 25dba2f638b0
-  BR-WDR-13: 95801f89b41d
+  BR-WDR-13: fb71b383dbfb
 deps: [B2-06g]
 paths:
   - 'apps/api/src/modules/payout/jobs/**'

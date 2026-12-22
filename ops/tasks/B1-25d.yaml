@@ -15,7 +15,7 @@ type: impl
 # staging 部署仍等群机器人地址（负责人提供）；本单只做代码与测试。
 refs: [BR-WDR-24]
 refs_hash:
-  BR-WDR-24: 356b5d012a5d
+  BR-WDR-24: 4479cd35eb8b
 deps: [B1-25c]
 paths:
   - 'infra/monitoring/forwarder/**'

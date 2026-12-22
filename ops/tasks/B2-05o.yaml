@@ -6,7 +6,7 @@ type: impl
 refs: [BR-WDR-26, BR-WDR-24]
 refs_hash:
   BR-WDR-26: e629666e7e2a
-  BR-WDR-24: 356b5d012a5d
+  BR-WDR-24: 4479cd35eb8b
 deps: [B2-05n, B1-01zzp]
 paths:
   - 'apps/api/src/modules/platform/metrics/**'
