@@ -4,14 +4,15 @@ title: '风控规则场景统一写 withdraw：同设备多账号规则登记改
 type: impl
 # 2026-12-22 入账（编排 D10-4325；规划 couli #162：BR-ID-36 细则「规则的场景编码」、BR-TEXT-25 risk_rules.scene 行、04 §3.2 指针）。00 §8 第 ① 类：scene 只供后台清单展示与排序，不参与判定（启停与命中只按 rule_id），不改判定、金额与授权。
 # 现状（主干 30e36249c 核过）：risk/application/same-device-accounts.ts:356 登记 SAME_DEVICE_MULTI_ACCOUNT 时写 scene 'withdrawal'（:14 注释同）；blocklist.ts:332 / :342 按请求类型写 withdraw，withdrawal-review-hits.ts:53 写 withdraw。三处都是 INSERT … ON CONFLICT (app_id, rule_id) DO NOTHING，已登记的行不会自己改过来。contracts/openapi.yaml:49527-49528 AdminRiskRule.scene 描述举例 withdrawal。db/schema.sql app.risk_rules.scene 为 text、没有 CHECK；db/seeds 没有 risk_rules 种子。
+# 拆分（2026-12-23，编排 D10-4475 / D10-4482；资金评审 r1、r2 同一条 S1）：部署先迁移、后换进程（infra/staging/deploy.sh 第 1、2 步），旧进程在迁移之后、退出之前首次判定会再登记一行 withdrawal，之后没有东西改它。改为分两次发布：**本单只改登记代码与契约示例；「已存的 withdrawal 改成 withdraw」的迁移不在本单，拆到 B1-03zq**，等本单部署到每个在用环境、旧进程都退出后再做。标题按规定不改，其中「迁移把已存的 withdrawal 改成 withdraw」以本段为准。BR-ID-36「已存的由迁移改」由 B1-03zq 完成。本单落地到 B1-03zq 落地之间，已登记过的 app 里旧行仍显示 withdrawal，只影响后台清单的显示与排序。
 # 做：
 # (1) same-device-accounts.ts:356 改写 'withdraw'，:14 注释同步；判定对象类型（ref type withdrawal）与 risk_hits.ref_type 不动。
-# (2) 新迁移 db/migrations/<主干最大号 + 1>_risk-rules-scene-withdraw.sql：开头 SET LOCAL lock_timeout / statement_timeout（值按本迁移注释）；UPDATE app.risk_rules SET scene = 'withdraw' WHERE scene = 'withdrawal'；不动 rule_id、status、version、updated_at（不是启停，后台「最近修改」不应变）；文件头写恢复方式。只改数据，schema.sql 预期不变（由编排在沙箱外跑迁移与 pnpm db:snapshot 确认，db/AGENTS.md 两段式）。
+# (2) （已拆出，见 B1-03zq：迁移 risk-rules-scene-withdraw.sql。）
 # (3) openapi.yaml:49527-49528 示例 withdrawal 改 withdraw（只改描述，形状不变），重生成生成物。
 # (4) 字典键 admin_dict.risk_rules.scene.withdrawal 保留（冻结 admin-closeout-final/dict.test.ts 要求它在，也给旧数据兜底）；冻结测试里写 withdrawal 的种子（payout/risk-rule-toggle/kit.ts:66、payout/locked-recheck、risk/invite-reward-ref、risk/rule-toggle-identity/kit.ts:46、risk/admin-risk-rules/list.int.test.ts:31）只造数据、不断言写入方，照旧。
-# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-B1-03zp#n]：① 新 app 走真实同设备判定（提现单与邀请奖励各一）后，登记出的 SAME_DEVICE_MULTI_ACCOUNT 行 scene = withdraw；② 迁移：在两个 app 各种一行 scene = withdrawal（含 status disabled、version 3）与几行其他 scene，按内容找到本迁移执行（照 test/spec/db/admin/display-name 找迁移文件的做法）→ withdrawal 行变 withdraw、其余列逐列不变、其他 scene 不动，再执行一次无变化；③ 后台风控规则清单接口在迁移后这条规则 scene = withdraw、与其他提现行排在一起；④ 契约 AdminRiskRule.scene 的描述不再举 withdrawal。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-B1-03zp#n]：① 新 app 走真实同设备判定（提现单与邀请奖励各一）后，登记出的 SAME_DEVICE_MULTI_ACCOUNT 行 scene = withdraw；②③（迁移、迁移后的清单接口）随迁移拆到 B1-03zq，编号不复用；④ 契约 AdminRiskRule.scene 的描述不再举 withdrawal。
 # 不做：删字典键；scene 改枚举或加 CHECK；改 ref_type；改测试种子；「register 兼作登录」的写法（规划照现状写明）。
-# 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排。迁移落在 MONEY_PATHS（db/migrations/**），按门禁带证据文件、走资金评审路径（只改 risk_rules，不碰资金表）；评审档按可信工具按路径算。迁移号与在途带迁移的单（B1-36、B2-04zq、B2-07i、B2-08g、B2-17a）谁先落地谁先取号；openapi 与在途契约单照契约槽排队。证据边界照实写（测试机假数据，各环境库里实际有几行 withdrawal 未查，PR 正文写明，D10-4333）。
+# 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排。openapi 与在途契约单照契约槽排队。规则测试由会话机械删减（只删 ②③ 与其辅助，①④ 断言一字不改，不计写测次数），重跑先红后再起规则测试评审第 2 轮与资金评审第 3 轮，都是最后一轮（D10-4482）。证据边界照实写（测试机假数据，各环境库里实际有几行 withdrawal 未查，PR 正文写明，D10-4333）。
 refs: [BR-ID-36, BR-TEXT-25]
 refs_hash:
   BR-ID-36: a1ba5ce1e5fe
@@ -19,7 +20,6 @@ refs_hash:
 deps: []
 paths:
   - 'apps/api/src/modules/risk/application/same-device-accounts{,.test}.ts'
-  - 'db/migrations/*_risk-rules-scene-withdraw.sql' # 新增，号取主干最大 + 1
   - 'contracts/openapi.yaml' # 只改 AdminRiskRule.scene 描述
   - 'packages/contracts-ts/**'
   - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts'
