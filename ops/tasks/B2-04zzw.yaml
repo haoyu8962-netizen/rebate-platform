@@ -1,0 +1,34 @@
+id: B2-04zzw
+repo: rebate-platform
+title: 'test-change（B2-04zzu 伴随测试单）：结算批次跨日、开关与配置读取的现有行为先钉住，跨日与开关关闭同时成立时按开关办'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409、D10-4421；B2-04zzu 已获负责人放行，本单只补它的测试，不改实现）。B2-04zzu 合并之后做。B2-04zzt 移出的对照不在本单，等那张单定稿后另立一张。
+# 来由：B2-04zzu 的新用例要求在主干上全部先红；写测时另有一批守现有行为的用例在主干上本来就绿，移出到本单，放回原单的规则测试目录。另补两处没有用例的：批次从 EXECUTING 接手的两种跨日（规则测试评审指出）；跨日与开关关闭同时成立时以开关为准（D10-4421）。
+# 做：只新增下列两个文件，已有规则测试、夹具与辅助一字不改；不改实现。① 用例正文一字不改、编号保留，移动前后逐字节核对写进 PR 说明，机械移入不计写测次数。
+# ① accounting-day-and-connections/controls.int.test.ts：[AC-B2-04zzu#14]–[#29]，取自 couli-runs/B2-04zzu/controls/controls.int.test.ts（sha256 c825b5a360b4638f），直接引用该目录已有的辅助。
+# ② accounting-day-and-connections/takeover-controls.int.test.ts，新写：[AC-B2-04zzw#1] 批次从 EXECUTING 起步、跨日且前一日快照已完成；[AC-B2-04zzw#2] 同样起步、跨日且已过 00:30。都应一次做完：批次 DONE、每单只入账一次、只发一次完成事件。直接用 day.ts 的 start(s, 'EXECUTING', 'ready' / 'late')。
+#   [AC-B2-04zzw#3] 取锁前、[AC-B2-04zzw#4] 取锁后：会计日已变而新快照未就绪，同时入账开关为 off，批次置 PARTIAL，这一单不入账；开关恢复后不自动续跑（BR-FUND-04 ⑦）。
+# 有牙的证明（实现已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言。变异探针只在临时游离 worktree 上改实现、不提交，每个编号至少由一个探针变红，且红在它自己的断言：zzu#14–#16 与 zzw#1、#2 快照已完成或已到时限的批次照常做完（两种起步各自有探针）；zzw#3、#4 两处次序各自有探针；
+#   zzu#17–#19 差错单确认与入口开关；#20 核对任务各投一次；#21、#25、#27 京东退件；#22 账单拆批与容差；#23 结算周期；#24、#26 开关关闭时的取值；#28、#29 执行中关开关即停。
+#   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。② 由 Codex 写；评审由独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮，附 B2-04zzu 规则测试全文与必改意见，并回答两份合起来是否都有用例守住。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库与合成数据，没有真实联盟数据与生产负载。
+# prettier-ignore
+refs: [BR-ATTR-26, BR-FUND-01, BR-FUND-02, BR-FUND-03, BR-FUND-04, BR-FUND-18, BR-FUND-19, BR-FUND-20]
+refs_hash:
+  BR-ATTR-26: 2764b31ac92d
+  BR-FUND-01: 521dbf5aee39
+  BR-FUND-02: ebb1d21ec3ba
+  BR-FUND-03: 79c4dd948e09
+  BR-FUND-04: c035914a64d2
+  BR-FUND-18: c7ebd23ee75e
+  BR-FUND-19: bdfa800fe571
+  BR-FUND-20: c29dae35777c
+deps: [B2-04zzu]
+paths:
+  - 'test/spec/settlement/accounting-day-and-connections/{controls,takeover-controls}.int.test.ts'
+test_paths: # 都是新文件
+  - 'test/spec/settlement/accounting-day-and-connections/{controls,takeover-controls}.int.test.ts'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/{settlement,orders}/**']
+status: todo

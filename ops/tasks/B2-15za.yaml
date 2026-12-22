@@ -18,7 +18,7 @@ refs_hash:
   BR-PAY-04: 887f6768846a
   BR-PAY-05: fcfe2b4e2346
   BR-PAY-06: 8e0f0e5a3ba1
-deps: []
+deps: [B2-15zb]
 paths:
   - 'apps/api/src/modules/payment/application/{pay-notifications,pay-refund-query,pay-refund-result,pay-resolve}{,.test}.ts'
   - 'apps/api/src/modules/payment/domain/types.ts' # 只改注释

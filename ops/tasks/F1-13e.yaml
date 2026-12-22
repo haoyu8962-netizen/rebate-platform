@@ -10,6 +10,7 @@ type: test-change
 # 有牙的证明（实现已在主干，新用例在主干上应为绿，先红不适用）：主干上实跑须全绿，红了就停下报编排。变异探针只在临时游离 worktree 上改实现、不提交：② 每条配「换新键重新提交」，须因这条的断言而红；① 每组至少一个探针。杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
 # 规则测试由 Codex 写（② 与缺的辅助）；评审由独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮，并一并回答：本单与 F1-13d 的规则测试合起来，F1-13d 评审第 1、2 轮的每条必改意见是否都有用例守住。答「都守住」且本单通过，F1-13d 的规则测试才算定稿；仍有漏就停下报编排。
 # 证据边界：jsdom 与假服务端，没有接真实支付渠道。
+# 2026-12-23 落地（#1290，主干 5c1a330af；编排 D10-4420）。只新增 4 个测试文件，已在主干实跑全绿。证据边界：jsdom 与假服务端。
 refs: [BR-PAY-05, BR-PAY-06]
 refs_hash:
   BR-PAY-05: fcfe2b4e2346
@@ -24,4 +25,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/{admin-pay-orders,admin-pay-orders-write,admin-pay-orders-outcome-keep}/**'
-status: todo
+status: done
+pr: 1290

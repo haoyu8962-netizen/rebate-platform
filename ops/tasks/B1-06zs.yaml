@@ -1,0 +1,33 @@
+id: B1-06zs
+repo: rebate-platform
+title: 'test-change（B1-06zq 伴随测试单）：转链、进店与拼多多分享的现有行为先钉住——原始报文归档、进店同键重放、按分享位核对备案、绑定停用与查询失败的应答'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409；B1-06zq 已获负责人放行，本单只补它的测试，不改实现）。B1-06zq 合并之后做。
+# 来由：B1-06zq 的新用例要求在主干上全部先红；写测时另有一批守现有行为的用例在主干上本来就绿，移出到本单，放回原单的规则测试目录。
+# 做：只新增下列两个文件，直接引用该目录已有的辅助文件（app、conversion、deadline、filing、shop），不复制；已有规则测试、夹具与辅助一字不改；不改实现。用例正文一字不改、编号保留，移动前后逐字节核对写进 PR 说明；机械移入不计写测次数。
+# ① controls.int.test.ts：[AC-B1-06zq#14]–[#23]，取自 couli-runs/B1-06zq/controls/controls.int.test.ts（sha256 156dd1234051abe9）。
+# ② filed-share-controls.int.test.ts：[AC-B1-06zq#25]，取自同目录 write2.controls.int.test.ts.txt（sha256 4083cdb7a3b17d1d）。#24 留在原单，不在本单。
+# 原单合并后辅助文件若与移出时不同，先核对引用的导出与参数还在；对不上就停下报编排，不改辅助、不改正文。
+# 有牙的证明（实现已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言。变异探针只在临时游离 worktree 上改实现、不提交，每个编号至少由一个探针变红，且红在它自己的断言：
+#   #14、#15 原始报文归档与联盟失败的应答；#16–#18 进店签发 state、开关关闭、同键重放；#19 分享位已备案直接出分享；#20、#25 绑定停用先于备案判定；#21 备案查询失败的应答；#22 没有分享位的应答；#23 单独授权仍用自购位。
+#   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
+# 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-06zq 规则测试全文与它各轮的必改意见，请评审员一并回答两份合起来是否都有用例守住。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库；京东、拼多多为真实适配器加假上游，其余为演示适配器；没有接真实联盟平台。
+refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
+refs_hash:
+  BR-ATTR-05: 06664391f2d7
+  BR-ATTR-10: 8604c3aaa9b7
+  BR-ID-20: 1ffd995f311a
+  BR-ID-22: 67a5efb590fa
+  BR-PRICE-21: 7007ed92d474
+deps: [B1-06zq]
+paths:
+  - 'test/spec/linking/share-filing-and-connections/{controls,filed-share-controls}.int.test.ts'
+test_paths:
+  - 'test/spec/linking/share-filing-and-connections/{controls,filed-share-controls}.int.test.ts' # 新文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+status: todo
