@@ -3867,64 +3867,114 @@ it(
   },
 );
 
-it.each([
+it(
+  '[CT-06zzzzzzzza] 给出的账号路径本身含换行符，解析后的目录干净也拒绝：退出 2，不启动 codex，轮次退回',
+  LONG,
+  () => {
+    // D10-4436: the path as given counts, not only what it resolves to.
+    const fx = refusalFixture('account-newline-link');
+    const account = codexAccount();
+    const links = codexAccount().dir;
+    for (const name of ['li\nnk', 'link\n']) {
+      const link = join(links, name);
+      symlinkSync(account.dir, link);
+      const run = (): RunResult => {
+        const res = codexRun(fx, ['impl', TASK], { COULI_CODEX_ACCOUNT_DIR: link });
+        expect(refusal(fx, res), `${JSON.stringify(name)}: ${res.stderr}`).toEqual(REFUSED);
+        expect(leaks(res, [links, account.dir]), JSON.stringify(name)).toEqual([]);
+        return res;
+      };
+      expectRoundGivenBack(fx, TEST_ROUND, run, null);
+    }
+  },
+);
+
+const PLACES = [
   ['运行目录', 'runs'],
   ['脚本所在仓库', 'self'],
   ['可信副本', 'trusted'],
   ['任务工作树', 'worktree'],
-] as const)(
+] as const;
+
+/**
+ * One impl call with the four places side by side (the wrapper in a checkout of its own), of
+ * which `place` is called `name`. The log of the fake codex starts empty.
+ */
+function runWithPlaceNamed(
+  fx: Fixture,
+  place: (typeof PLACES)[number][1],
+  name: string,
+  extraEnv: Record<string, string>,
+): RunResult {
+  rmSync(fx.log, { recursive: true, force: true });
+  const at = (which: string) => join(fx.root, which === place ? name : `plain-${which}`);
+  const places = {
+    runs: at('runs'),
+    self: at('self'),
+    trusted: at('trusted'),
+    worktree: at('worktree'),
+  };
+  for (const dir of Object.values(places)) rmSync(dir, { recursive: true, force: true });
+  for (const root of [places.self, places.trusted]) {
+    cpSync(join(fx.trusted, 'tools'), join(root, 'tools'), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+  }
+  cpSync(fx.main, places.worktree, { recursive: true });
+  mkdirSync(join(places.runs, TASK), { recursive: true });
+  cpSync(join(fx.run, 'brief.md'), join(places.runs, TASK, 'brief.md'));
+  const res = spawnSync(
+    'bash',
+    [
+      join(places.self, 'tools', 'agent', 'codex-run.sh'),
+      ...['impl', TASK, '--worktree', places.worktree],
+    ],
+    {
+      encoding: 'utf8',
+      env: {
+        ...fx.env,
+        COULI_RUNS: places.runs,
+        COULI_TRUSTED_ROOT: places.trusted,
+        ...extraEnv,
+      },
+      timeout: 60_000,
+    },
+  );
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+it.each(PLACES)(
   '[CT-06zzzzzzzza] 用第二个账号时%s的路径含换行符：退出 2，不启动 codex；同样布局没有换行符时可用',
   LONG,
   (_label, place) => {
     const fx = fixture(`newline-${place}`);
     const account = codexAccount();
-    // The four places side by side; only the one under test gets the name given to `run`.
-    const run = (name: string): RunResult => {
-      const at = (which: string) => join(fx.root, which === place ? name : `plain-${which}`);
-      const places = {
-        runs: at('runs'),
-        self: at('self'),
-        trusted: at('trusted'),
-        worktree: at('worktree'),
-      };
-      for (const dir of Object.values(places)) rmSync(dir, { recursive: true, force: true });
-      for (const root of [places.self, places.trusted]) {
-        cpSync(join(fx.trusted, 'tools'), join(root, 'tools'), {
-          recursive: true,
-          verbatimSymlinks: true,
-        });
-      }
-      cpSync(fx.main, places.worktree, { recursive: true });
-      mkdirSync(join(places.runs, TASK), { recursive: true });
-      cpSync(join(fx.run, 'brief.md'), join(places.runs, TASK, 'brief.md'));
-      const res = spawnSync(
-        'bash',
-        [
-          join(places.self, 'tools', 'agent', 'codex-run.sh'),
-          ...['impl', TASK, '--worktree', places.worktree],
-        ],
-        {
-          encoding: 'utf8',
-          env: {
-            ...fx.env,
-            COULI_RUNS: places.runs,
-            COULI_TRUSTED_ROOT: places.trusted,
-            COULI_CODEX_ACCOUNT_DIR: account.dir,
-          },
-          timeout: 60_000,
-        },
-      );
-      return { status: res.status, stdout: res.stdout, stderr: res.stderr };
-    };
-    const plain = run('place');
+    const second = { COULI_CODEX_ACCOUNT_DIR: account.dir };
+    const plain = runWithPlaceNamed(fx, place, 'place', second);
     expect(plain.status, plain.stderr).toBe(0);
     expect(turnHomes(fx)).toEqual([account.dir]);
 
     for (const name of ['pla\nce', 'place\n']) {
-      rmSync(fx.log, { recursive: true, force: true });
-      const res = run(name);
+      const res = runWithPlaceNamed(fx, place, name, second);
       expect(refusal(fx, res), `${JSON.stringify(name)}: ${res.stderr}`).toEqual(REFUSED);
       expect(leaks(res, [account.dir]), JSON.stringify(name)).toEqual([]);
+    }
+  },
+);
+
+it.each(PLACES)(
+  '[CT-06zzzzzzzza] 守护：不设账号变量时%s的路径含换行符照旧可用（D10-4436）',
+  LONG,
+  (_label, place) => {
+    const fx = fixture(`newline-default-${place}`);
+    // A trusted root or a worktree whose name ends in a newline never worked (the shell drops it
+    // and the directory is not found), so there is nothing to keep for these two.
+    const ending = place === 'runs' || place === 'self' ? ['place\n'] : [];
+    for (const name of ['pla\nce', ...ending]) {
+      const res = runWithPlaceNamed(fx, place, name, {});
+      expect(res.status, `${JSON.stringify(name)}: ${res.stderr}`).toBe(0);
+      expect(turnHomes(fx), JSON.stringify(name)).toEqual([undefined]);
     }
   },
 );
