@@ -6,9 +6,15 @@
 // ../domain/audit-log-view.ts from its action table, so SQL and the derivation agree.
 //
 // A system row (D10-552) has admin_id null and system_actor set: `l.admin_id = <id>` never matches
-// it, so an actor filter or an actor-scoped read leaves it out without a condition of its own. The
-// two actor columns are selected as raw SQL so this file reads the same with the generated types
-// from before and after the migration.
+// it, so an actor filter or an actor-scoped read leaves it out without a condition of its own. A
+// permission condition carries accountRowsOnly and adds `l.system_actor is null`: a system row
+// derives no permission (B1-34w), so no permission filter, count or page includes it. The two
+// actor columns are written as raw SQL so this file reads the same with the generated types from
+// before and after the migration.
+//
+// An afterField condition compares by JSON type as well as value, as the derivation does: string
+// values only match a JSON string, boolean values only a JSON boolean (`->>` reads true / false
+// as the text 'true' / 'false', so the type check is what keeps the string "true" out).
 //
 // Pure module (no decorators, erasable syntax).
 import type { DB } from '@couli/db';
@@ -67,7 +73,26 @@ export interface AuditLogStore {
 
 type Builder = ExpressionBuilder<DB & { l: DB['audit_logs'] }, 'l'>;
 
+/** afterField: the field's JSON type and its `->>` text are among `values` of that type. */
+function afterTyped(
+  field: string,
+  type: 'string' | 'boolean',
+  texts: readonly string[],
+): Expression<SqlBool>[] {
+  return [
+    sql<SqlBool>`jsonb_typeof(l.after -> ${field}::text) = ${sql.lit(type)}`,
+    sql<SqlBool>`(l.after ->> ${field}::text) in (${sql.join([...texts])})`,
+  ];
+}
+
 function condition(eb: Builder, plan: AuditCondition): Expression<SqlBool> {
+  const matched = plainCondition(eb, plan);
+  return plan.accountRowsOnly === true
+    ? eb.and([matched, sql<SqlBool>`l.system_actor is null`])
+    : matched;
+}
+
+function plainCondition(eb: Builder, plan: AuditCondition): Expression<SqlBool> {
   const action = eb('l.action', 'in', [...plan.actions]);
   switch (plan.kind) {
     case 'actions':
@@ -87,13 +112,23 @@ function condition(eb: Builder, plan: AuditCondition): Expression<SqlBool> {
         }`,
       ]);
     }
-    case 'afterField':
+    case 'afterField': {
+      const strings = plan.values.filter((value): value is string => typeof value === 'string');
+      const booleans = plan.values
+        .filter((value): value is boolean => typeof value === 'boolean')
+        .map((value) => String(value));
+      const typed = [
+        ...(strings.length === 0 ? [] : [afterTyped(plan.field, 'string', strings)]),
+        ...(booleans.length === 0 ? [] : [afterTyped(plan.field, 'boolean', booleans)]),
+      ];
+      if (typed.length === 0) return sql<SqlBool>`false`;
       return eb.and([
         action,
         sql<SqlBool>`jsonb_typeof(l.after) = 'object'`,
-        sql<SqlBool>`jsonb_typeof(l.after -> ${plan.field}::text) = 'string'`,
-        sql<SqlBool>`(l.after ->> ${plan.field}::text) in (${sql.join([...plan.values])})`,
+        // One JSON type (every rule so far): its two checks inline; both: either one.
+        ...(typed.length === 1 ? typed[0]! : [eb.or(typed.map((parts) => eb.and(parts)))]),
       ]);
+    }
   }
 }
 

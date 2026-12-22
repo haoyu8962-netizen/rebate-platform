@@ -10,23 +10,32 @@
 //
 // Permission rules:
 //   - fixed: the point the writing module guards the action with (null where the action is not
-//     guarded by exactly one point: commission.rule.* and union.* registration, kill switches
-//     whose change several points allow, sign-in events, super-admin-only account management,
-//     actions of a system identity or an operations command, actions written from several entries
-//     under different points);
-//   - after: one string field of the stored `after` object picks the point (user_risk_state_change
-//     after.action, user_pii_reveal after.field, export_unmasked after.resource,
-//     rights_import_create after.kind);
+//     guarded by exactly one point: union.* registration, kill switches whose change several
+//     points allow, sign-in events, super-admin-only account management, actions of a system
+//     identity or an operations command, actions written from several entries under different
+//     points). commission.rule.draft / trial / publish / revoke stay null as registered by B1-34a
+//     (pinned by test/spec/admin/audit-query, FU-AUDIT-COMMISSION-RULE-PERMISSION), although their
+//     controller now guards them with config.business as it does validate / draft_delete;
+//   - after: one field of the stored `after` object picks the point, by JSON type as well as value
+//     (a string rule never matches a boolean and the other way round): strings for
+//     user_risk_state_change after.action, user_pii_reveal after.field, export_unmasked
+//     after.resource, rights_import_create after.kind, withdrawal_reject after.reason_code;
+//     booleans for notify_sms_register / _enable and dict_items_save / _rollback after.fund_terms
+//     (B1-34w, D10-4348). A missing field or one of another type derives null;
 //   - config key: config_item_change / _rollback read the content module's configuration registry
 //     (key → its one point) handed in by the caller; an unregistered key is null (no prefix
 //     guessing).
 // Unknown actions derive nothing (all three null). Every action an audit writer writes is either
 // in RULES (REGISTERED_AUDIT_ACTIONS) or named, with its reason, in AUDIT_NOT_REGISTERED or
-// AUDIT_PENDING_REGISTRATION (B1-34v; test/spec/admin/audit-view-funds-auth/coverage.test.ts).
+// AUDIT_PENDING_REGISTRATION (B1-34v; test/spec/admin/audit-view-funds-auth/coverage.test.ts);
+// B1-34w registered the last pending ones, so both lists are empty now.
 //
-// System rows (D10-552): order_auto_hold has no account and no permission point; the Chinese name
-// of a system identity comes from SYSTEM_ACTOR_NAMES, which mirrors enum audit_system_actor (the
-// generated enum carries the values only).
+// System rows (D10-552): a row a system identity wrote (system_actor set) acted under no permission
+// point, whatever its action: its permission derives null and no permission filter matches it
+// (every permissionMatch condition carries accountRowsOnly; FU-AUDIT-SYSTEM-ROW-PERMISSION). Its
+// object derives as for any row. The Chinese name of a system identity comes from
+// SYSTEM_ACTOR_NAMES, which mirrors enum audit_system_actor (the generated enum carries the values
+// only).
 import { admin_permission, type AdminPermission, type AuditSystemActor } from '@couli/contracts-ts';
 
 /** Contract bounds of the derived fields (AdminAuditLogListItem). */
@@ -57,12 +66,16 @@ export function systemActorName(systemActor: string): string | null {
 /** Configuration key → the one admin point that guards changing it (content's registry). */
 export type ConfigPermissions = ReadonlyMap<string, string>;
 
+/** A value of a stored `after` field a rule reads: compared by JSON type as well as value. */
+export type AuditAfterValue = string | boolean;
+
 type PermissionRule =
   | { readonly kind: 'fixed'; readonly permission: AdminPermission | null }
   | {
       readonly kind: 'after';
       readonly field: string;
-      readonly values: Readonly<Record<string, AdminPermission>>;
+      /** Value → point; a value not listed (or of another JSON type) derives null. */
+      readonly values: readonly (readonly [AuditAfterValue, AdminPermission])[];
     }
   | { readonly kind: 'configKey' };
 
@@ -89,6 +102,26 @@ const fixed = (permission: AdminPermission | null): PermissionRule => ({
   permission,
 });
 const NONE = fixed(null);
+
+/** after.<field> is one of these strings (any other value or type: null). */
+function afterString(
+  field: string,
+  values: Readonly<Record<string, AdminPermission>>,
+): PermissionRule {
+  return { kind: 'after', field, values: Object.entries(values) };
+}
+
+/** after.<field> is the JSON boolean true / false (null: that value derives no point). */
+function afterBoolean(
+  field: string,
+  whenTrue: AdminPermission | null,
+  whenFalse: AdminPermission | null,
+): PermissionRule {
+  const values: (readonly [boolean, AdminPermission])[] = [];
+  if (whenTrue !== null) values.push([true, whenTrue]);
+  if (whenFalse !== null) values.push([false, whenFalse]);
+  return { kind: 'after', field, values };
+}
 
 function rules(
   actions: readonly string[],
@@ -123,17 +156,19 @@ const RULES: readonly ActionRule[] = Object.freeze([
     NONE,
   ),
   // risk (admin-risk-state.ts): target user_id; after.action is ban / unban / freeze / unfreeze.
-  ...rules(['user_risk_state_change'], 'user', null, {
-    kind: 'after',
-    field: 'action',
-    values: { ban: 'risk.ban', unban: 'risk.ban', freeze: 'risk.freeze', unfreeze: 'risk.freeze' },
-  }),
+  ...rules(
+    ['user_risk_state_change'],
+    'user',
+    null,
+    afterString('action', {
+      ban: 'risk.ban',
+      unban: 'risk.ban',
+      freeze: 'risk.freeze',
+      unfreeze: 'risk.freeze',
+    }),
+  ),
   // identity (admin-user-reveal.ts): target user_id; after.field names the revealed field.
-  ...rules(['user_pii_reveal'], 'user', null, {
-    kind: 'after',
-    field: 'field',
-    values: { phone: 'pii.reveal_phone' },
-  }),
+  ...rules(['user_pii_reveal'], 'user', null, afterString('field', { phone: 'pii.reveal_phone' })),
   // linking (admin-union-bindings.ts): target user_id; reset / disable / enable.
   ...rules(['union_binding_reset'], 'user', null, fixed('union.binding_reset')),
   ...rules(
@@ -177,6 +212,8 @@ const RULES: readonly ActionRule[] = Object.freeze([
   // settlement's rebate port through infra/system-audit.ts (B1-34p): a system row, no point.
   ...rules([ORDER_AUTO_HOLD_ACTION], 'order', 'orders:', NONE),
   // orders (admin-reason-sub.ts, B1-09v 改子原因; contract adminSetOrderReasonSub): order.claim.
+  // settlement's rights import also writes it as system:settlement (rights-command.ts): that row,
+  // like every system row, derives no point (deriveAudit).
   ...rules(['order_reason_sub_set'], 'order', 'orders:', fixed('order.claim')),
   // Registered ahead of their writers (B1-10k claim review; B1-34e / B1-34f exports).
   ...rules(
@@ -191,25 +228,27 @@ const RULES: readonly ActionRule[] = Object.freeze([
     'export_tasks:',
     fixed('export'),
   ),
-  ...rules(['export_unmasked'], 'export_task', 'export_tasks:', {
-    kind: 'after',
-    field: 'resource',
-    values: { users: 'pii.reveal_phone', tax_withdrawals: 'tax.export_full' },
-  }),
+  ...rules(
+    ['export_unmasked'],
+    'export_task',
+    'export_tasks:',
+    afterString('resource', { users: 'pii.reveal_phone', tax_withdrawals: 'tax.export_full' }),
+  ),
   // payout (B2-09k, B2-09m, B2-09p): target the withdrawal id. A rejection by a person is under
   // withdraw.review; the system's NEGATIVE_BALANCE (system:payout) used no point, so it derives null.
   ...rules(['withdrawal_approve'], 'withdrawal', null, fixed('withdraw.review')),
-  ...rules(['withdrawal_reject'], 'withdrawal', null, {
-    kind: 'after',
-    field: 'reason_code',
-    values: {
+  ...rules(
+    ['withdrawal_reject'],
+    'withdrawal',
+    null,
+    afterString('reason_code', {
       RISK_SUSPECT: 'withdraw.review',
       ORDER_ABNORMAL: 'withdraw.review',
       PAYEE_INFO_INVALID: 'withdraw.review',
       USER_REQUEST: 'withdraw.review',
       OTHER: 'withdraw.review',
-    },
-  }),
+    }),
+  ),
   ...rules(['withdrawal_manual_paid'], 'withdrawal', null, fixed('payout.manual_entry')),
   // payout (B2-09s): the disposal of an unknown result and its query; target the withdrawal id.
   ...rules(
@@ -329,11 +368,16 @@ const RULES: readonly ActionRule[] = Object.freeze([
   // orders: an Excel rights import, target `rights_imports:<id>`. rights / punish imports are
   // guarded by order.claim alone; a channel import must pass order.claim and then risk.blocklist
   // (both, not either), so like export_unmasked it takes the later point (D10-4329).
-  ...rules(['rights_import_create'], 'rights_import', 'rights_imports:', {
-    kind: 'after',
-    field: 'kind',
-    values: { rights: 'order.claim', punish: 'order.claim', channel: 'risk.blocklist' },
-  }),
+  ...rules(
+    ['rights_import_create'],
+    'rights_import',
+    'rights_imports:',
+    afterString('kind', {
+      rights: 'order.claim',
+      punish: 'order.claim',
+      channel: 'risk.blocklist',
+    }),
+  ),
 
   // ---- B1-34v: authorization (admin accounts and verify phones; identity's user writes). ----
   // admin (infra/admin-account-writes.ts): /admin/v1/admins is super admin only, target
@@ -360,8 +404,11 @@ const RULES: readonly ActionRule[] = Object.freeze([
     ],
     NONE,
   ),
-  // admin (infra/admin-verify-phone-writes.ts): an account's own verify phone (signed in, no point)
-  // or another account's (super admin); target `admin_users:<id>`; no point.
+  // admin (infra/admin-verify-phone-writes.ts), target `admin_users:<id>`; no point. A code send is
+  // audited only when the super admin sends one to another account's phone (bySuper,
+  // application/admin-verify-phone.ts:220; an account's own send writes no row), so it is super
+  // admin only; a change has two entries, the account's own (signed in, no point) and the super
+  // admin's.
   ...rules(
     ['admin_verify_phone_code_send', 'admin_verify_phone_change'],
     'admin_user',
@@ -385,9 +432,10 @@ const RULES: readonly ActionRule[] = Object.freeze([
   // and refused rows carry no after.delivery, so the rows cannot all be told apart and it takes
   // the point every registration must pass, user.data_export (D10-4329). Every download must pass
   // user.data_export (the guard) and then pii.reveal_phone (registrants.canDownload, 10403), both,
-  // so like export_unmasked it takes the later point (D10-4329). Generation is the worker's;
-  // delivery and failure are written both under user.data_export and by the worker or the super
-  // admin's account disable, so none.
+  // so like export_unmasked it takes the later point (D10-4329). Generation is the worker's.
+  // Delivery is written by the download's first delivery (user.data_export, then pii.reveal_phone)
+  // and by the copy worker; failure under user.data_export and by the super admin's account
+  // disable: neither is one point, so none.
   ...multi(
     'user_data_copy_request',
     [
@@ -408,14 +456,148 @@ const RULES: readonly ActionRule[] = Object.freeze([
     'personal_data_copies:',
     NONE,
   ),
+
+  // ---- B1-34w: union, commission, content, catalog, notification, risk. Every action is written
+  // by an account through one console route; the write site and the guard of every row are listed
+  // in couli-runs/B1-34w/action-table.md and pinned by the unit test. ----
+  // union (application/admin-accounts.ts; auth-expiry/reauth.ts through reauthAuditWriter, which
+  // renames union.reauth_start / _succeeded): credential entry and re-authorization, target the bare
+  // union_accounts id; union.account_auth.
+  ...rules(
+    ['union_account_credential', 'union_account_reauthorize_start', 'union_account_reauthorize'],
+    'union_account',
+    null,
+    fixed('union.account_auth'),
+  ),
+  // union (application/admin-alert-phones.ts): the auth alert phones, kept in one configuration
+  // item and not in a table of their own; target the bare phone id (the number's blind index).
+  ...rules(
+    ['union_alert_phone_add', 'union_alert_phone_remove'],
+    'union_alert_phone',
+    null,
+    fixed('union.account_auth'),
+  ),
+  // union (application/admin-pids.ts): the console's pid writes, target `union_pids:<id>`; union.pid.
+  ...rules(
+    ['union_pid_create', 'union_pid_update', 'union_pid_activate', 'union_pid_retire'],
+    'union_pid',
+    'union_pids:',
+    fixed('union.pid'),
+  ),
+  // commission (application/rule-publication.ts): draft validation and soft deletion, target the
+  // bare rule_version_id, under the controller's write point config.business.
+  ...rules(
+    ['commission.rule.validate', 'commission.rule.draft_delete'],
+    'commission_rule_version',
+    null,
+    fixed('config.business'),
+  ),
+  // content: agreements, target `<type>:<version>` (the whole string is the id; the type is part of
+  // it, not a fixed prefix).
+  ...rules(['agreement_publish'], 'agreement', null, fixed('content.agreement')),
+  // content: app versions, target `<platform>/<channel>`.
+  ...rules(['app_version_save'], 'app_version', null, fixed('content.app_version')),
+  // content: articles, target the bare article id.
+  ...rules(
+    ['article_create', 'article_draft_save', 'article_publish', 'article_offline'],
+    'article',
+    null,
+    fixed('content.article'),
+  ),
+  // content (application/dict-item-admin.ts): dictionary writes, target the fixed string
+  // `dict_items` (registered bare, so the id is `dict_items`). The controller picks one point by the
+  // class of the keys: general → config.general, fund_terms → content.fund_terms, agreement →
+  // content.agreement. Only after.fund_terms (a boolean) is stored, so true derives
+  // content.fund_terms and false (general or agreement) derives none. A refused fund-term write
+  // (dict_items_denied) is a 10403 / 10003 of content.fund_terms, as adjustment_denied is of
+  // fund.adjust.
+  ...rules(
+    ['dict_items_save', 'dict_items_rollback'],
+    'dict_item',
+    null,
+    afterBoolean('fund_terms', 'content.fund_terms', null),
+  ),
+  ...rules(['dict_items_denied'], 'dict_item', null, fixed('content.fund_terms')),
+  // content (application/page-config-admin.ts): page writes, target the bare page key (the preview
+  // token above stores `pages:<key>`, same object type); content.page. A scheduled publish taking
+  // effect writes no row.
+  ...rules(
+    [
+      'page_version_create',
+      'page_publish',
+      'page_publish_schedule',
+      'page_gray_update',
+      'page_rollback',
+      'page_schedule_cancel',
+    ],
+    'page',
+    null,
+    fixed('content.page'),
+  ),
+  // content (application/popup-asset-uploader.ts): a popup asset stored under its digest, no table
+  // of its own; target the bare sha256; content.page.
+  ...rules(['page_popup_asset_upload'], 'popup_asset', null, fixed('content.page')),
+  // content (application/platform-icon-writer.ts): platform icon versions and transitions, target
+  // `platform_icons:<key>`; content.platform_icon. publish / rollback / restore_builtin come from
+  // transitionAction; no other writer writes these names.
+  ...rules(
+    ['version_create', 'version_source', 'publish', 'rollback', 'restore_builtin'],
+    'platform_icon',
+    'platform_icons:',
+    fixed('content.platform_icon'),
+  ),
+  // catalog (application/pool-admin.ts): product pools, target `product_pool:<pool_id>`, and their
+  // items, target `pool_item:<pool_id>:<product_key>`; content.pool.
+  ...rules(
+    ['product_pool_create', 'product_pool_update'],
+    'product_pool',
+    'product_pool:',
+    fixed('content.pool'),
+  ),
+  ...rules(
+    ['pool_item_add', 'pool_item_update', 'pool_item_remove'],
+    'pool_item',
+    'pool_item:',
+    fixed('content.pool'),
+  ),
+  // notification (admin-channels/service.ts): target `<code>` (channel switch) or
+  // `<code>:<variant>` (SMS registration), both bare. Every route is guarded by notify.channels; a
+  // fund code's register / enable must pass content.fund_terms as well (service.ts requireFundTerms,
+  // 10403), both, so like export_unmasked those take the later point: after.fund_terms true →
+  // content.fund_terms, false → notify.channels.
+  ...rules(
+    ['notify_channel_switch', 'notify_sms_test', 'notify_sms_discard'],
+    'notify_template',
+    null,
+    fixed('notify.channels'),
+  ),
+  ...rules(
+    ['notify_sms_register', 'notify_sms_enable'],
+    'notify_template',
+    null,
+    afterBoolean('fund_terms', 'content.fund_terms', 'notify.channels'),
+  ),
+  // risk (application/admin-risk-rules.ts): rule enable / disable, target the bare rule_id;
+  // config.risk (B1-34v had left them out, D10-4329).
+  ...rules(['risk_rule_enable', 'risk_rule_disable'], 'risk_rule', null, fixed('config.risk')),
 ]);
 
-/** One rule per action; several forms of one action are all prefixed and never overlap. */
+/**
+ * One rule per action; several forms of one action are all prefixed and never overlap; an after
+ * rule names each value once.
+ */
 function checkRules(entries: readonly ActionRule[]): void {
   const seen = new Set<string>();
   for (const rule of entries) {
     if (seen.has(rule.action)) throw new Error(`audit-log-view: ${rule.action} is listed twice`);
     seen.add(rule.action);
+    const spec = rule.permission;
+    if (
+      spec.kind === 'after' &&
+      new Set(spec.values.map(([value]) => value)).size !== spec.values.length
+    ) {
+      throw new Error(`audit-log-view: ${rule.action} lists an after value twice`);
+    }
     if (rule.targets.length === 0) throw new Error(`audit-log-view: ${rule.action} has no target`);
     if (rule.targets.length === 1) continue;
     for (const form of rule.targets) {
@@ -443,70 +625,14 @@ export interface AuditActionException {
   readonly reason: string;
 }
 
-/** Written but not to be registered here. */
-export const AUDIT_NOT_REGISTERED: ReadonlyArray<AuditActionException> = Object.freeze([
-  {
-    action: 'risk_rule_enable',
-    reason: 'B1-34w 登记（risk 模块，编排 D10-4329）',
-  },
-  {
-    action: 'risk_rule_disable',
-    reason: 'B1-34w 登记（risk 模块，编排 D10-4329）',
-  },
-]);
+/** Written but not to be registered here (none since B1-34w registered the risk rule actions). */
+export const AUDIT_NOT_REGISTERED: ReadonlyArray<AuditActionException> = Object.freeze([]);
 
-/** Written by union, commission, content, catalog and notification: registered by B1-34w. */
-export const AUDIT_PENDING_REGISTRATION: ReadonlyArray<AuditActionException> = Object.freeze(
-  [
-    // union
-    'union_account_credential',
-    'union_account_reauthorize',
-    'union_account_reauthorize_start',
-    'union_alert_phone_add',
-    'union_alert_phone_remove',
-    'union_pid_create',
-    'union_pid_update',
-    'union_pid_activate',
-    'union_pid_retire',
-    // commission
-    'commission.rule.validate',
-    'commission.rule.draft_delete',
-    // content
-    'agreement_publish',
-    'app_version_save',
-    'article_create',
-    'article_draft_save',
-    'article_publish',
-    'article_offline',
-    'dict_items_save',
-    'dict_items_rollback',
-    'dict_items_denied',
-    'page_version_create',
-    'page_publish',
-    'page_publish_schedule',
-    'page_schedule_cancel',
-    'page_rollback',
-    'page_gray_update',
-    'page_popup_asset_upload',
-    'version_create',
-    'version_source',
-    'publish',
-    'rollback',
-    'restore_builtin',
-    // catalog
-    'product_pool_create',
-    'product_pool_update',
-    'pool_item_add',
-    'pool_item_update',
-    'pool_item_remove',
-    // notification
-    'notify_channel_switch',
-    'notify_sms_register',
-    'notify_sms_enable',
-    'notify_sms_discard',
-    'notify_sms_test',
-  ].map((action) => ({ action, reason: 'B1-34w 登记' })),
-);
+/**
+ * Written but not yet registered (B1-34v's hand-over list). B1-34w registered every entry; kept,
+ * empty, so a later writer that cannot be registered at once has a place to be named.
+ */
+export const AUDIT_PENDING_REGISTRATION: ReadonlyArray<AuditActionException> = Object.freeze([]);
 const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set(admin_permission);
 
 /** The derived columns of one stored record. */
@@ -553,8 +679,10 @@ function permissionOf(
     case 'after': {
       if (!isPlainObject(after)) return null;
       const value = after[spec.field];
-      if (typeof value !== 'string' || !Object.hasOwn(spec.values, value)) return null;
-      return spec.values[value]!;
+      if (typeof value !== 'string' && typeof value !== 'boolean') return null;
+      // Strict equality: the string "true" never matches the boolean true.
+      const entry = spec.values.find(([listed]) => listed === value);
+      return entry === undefined ? null : entry[1];
     }
     case 'configKey': {
       const permission = target === null ? undefined : config.get(target);
@@ -565,46 +693,75 @@ function permissionOf(
   }
 }
 
-/** Derives target_type / target_id / permission of a stored record; null where it cannot. */
+/**
+ * Derives target_type / target_id / permission of a stored record; null where it cannot. A row of
+ * a system identity (`systemActor` set) has no permission point; its object derives as usual.
+ */
 export function deriveAudit(
-  record: { readonly action: string; readonly target: string | null; readonly after: unknown },
+  record: {
+    readonly action: string;
+    readonly target: string | null;
+    readonly after: unknown;
+    /** The stored system_actor; null or absent on an account's row. */
+    readonly systemActor?: string | null;
+  },
   config: ConfigPermissions,
 ): AuditDerived {
   const rule = BY_ACTION.get(record.action);
   if (rule === undefined) return { targetType: null, targetId: null, permission: null };
   const object = objectOf(rule, record.target);
+  const system = record.systemActor !== undefined && record.systemActor !== null;
   return {
     targetType: object?.targetType ?? null,
     targetId: object?.targetId ?? null,
-    permission: permissionOf(rule, record.target, record.after, config),
+    permission: system ? null : permissionOf(rule, record.target, record.after, config),
   };
 }
 
 // ---- Filter plans: each is an OR of conditions; an empty list matches no row. ----
 
 /**
- * One SQL condition over (action, target, after):
+ * One SQL condition over (action, target, after, system_actor):
  *   - target: action in `actions` and the stored target is the id under `prefix` (null: bare),
  *     with the id 1–AUDIT_TARGET_ID_MAX characters long (the same bounds as objectOf);
  *   - targetEquals: action in `actions` and target = `target`;
  *   - actions: action in `actions`;
- *   - afterField: action in `actions`, after is an object whose `field` is a string in `values`;
+ *   - afterField: action in `actions`, after is an object whose `field` equals one of `values` in
+ *     JSON type and value (a JSON string for a string, a JSON boolean for a boolean);
  *   - targetIn: action in `actions` and target in `targets`.
+ * With `accountRowsOnly` (every permission condition) the row must also be an account's
+ * (system_actor null): a system row derives no permission.
  */
 export type AuditCondition =
-  | { readonly kind: 'target'; readonly actions: readonly string[]; readonly prefix: string | null }
-  | { readonly kind: 'targetEquals'; readonly actions: readonly string[]; readonly target: string }
-  | { readonly kind: 'actions'; readonly actions: readonly string[] }
+  | {
+      readonly kind: 'target';
+      readonly actions: readonly string[];
+      readonly prefix: string | null;
+      readonly accountRowsOnly?: true;
+    }
+  | {
+      readonly kind: 'targetEquals';
+      readonly actions: readonly string[];
+      readonly target: string;
+      readonly accountRowsOnly?: true;
+    }
+  | {
+      readonly kind: 'actions';
+      readonly actions: readonly string[];
+      readonly accountRowsOnly?: true;
+    }
   | {
       readonly kind: 'afterField';
       readonly actions: readonly string[];
       readonly field: string;
-      readonly values: readonly string[];
+      readonly values: readonly AuditAfterValue[];
+      readonly accountRowsOnly?: true;
     }
   | {
       readonly kind: 'targetIn';
       readonly actions: readonly string[];
       readonly targets: readonly string[];
+      readonly accountRowsOnly?: true;
     };
 
 /** Every (action, target form) pair of RULES. */
@@ -644,20 +801,31 @@ export function targetIdMatch(targetId: string): AuditCondition[] {
   }));
 }
 
-/** Rows whose derived permission equals `permission`; an unknown point matches nothing. */
+/**
+ * Rows whose derived permission equals `permission`; an unknown point matches nothing. Every
+ * condition is limited to account rows (accountRowsOnly), as a system row derives none.
+ */
 export function permissionMatch(permission: string, config: ConfigPermissions): AuditCondition[] {
   if (!KNOWN_PERMISSIONS.has(permission)) return [];
   const conditions: AuditCondition[] = [];
   const fixedActions = RULES.filter(
     (rule) => rule.permission.kind === 'fixed' && rule.permission.permission === permission,
   ).map((rule) => rule.action);
-  if (fixedActions.length > 0) conditions.push({ kind: 'actions', actions: fixedActions });
+  if (fixedActions.length > 0) {
+    conditions.push({ kind: 'actions', actions: fixedActions, accountRowsOnly: true });
+  }
   for (const rule of RULES) {
     const spec = rule.permission;
     if (spec.kind !== 'after') continue;
-    const values = Object.keys(spec.values).filter((value) => spec.values[value] === permission);
+    const values = spec.values.filter(([, point]) => point === permission).map(([value]) => value);
     if (values.length > 0) {
-      conditions.push({ kind: 'afterField', actions: [rule.action], field: spec.field, values });
+      conditions.push({
+        kind: 'afterField',
+        actions: [rule.action],
+        field: spec.field,
+        values,
+        accountRowsOnly: true,
+      });
     }
   }
   const configActions = RULES.filter((rule) => rule.permission.kind === 'configKey').map(
@@ -665,7 +833,12 @@ export function permissionMatch(permission: string, config: ConfigPermissions): 
   );
   const keys = [...config].filter(([, value]) => value === permission).map(([key]) => key);
   if (configActions.length > 0 && keys.length > 0) {
-    conditions.push({ kind: 'targetIn', actions: configActions, targets: keys });
+    conditions.push({
+      kind: 'targetIn',
+      actions: configActions,
+      targets: keys,
+      accountRowsOnly: true,
+    });
   }
   return conditions;
 }

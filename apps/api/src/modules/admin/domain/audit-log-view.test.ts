@@ -21,10 +21,12 @@ const CONFIG = new Map([
 /** Evaluates a plan the way the SQL side does, to check derivation and filters agree. */
 function matches(
   plans: readonly AuditCondition[],
-  row: { action: string; target: string | null; after: unknown },
+  row: { action: string; target: string | null; after: unknown; systemActor?: string | null },
 ): boolean {
   return plans.some((plan) => {
     if (!plan.actions.includes(row.action)) return false;
+    // `l.system_actor is null` (audit-log-store.ts).
+    if (plan.accountRowsOnly === true && row.systemActor != null) return false;
     switch (plan.kind) {
       case 'actions':
         return true;
@@ -42,7 +44,10 @@ function matches(
         const after = row.after as Record<string, unknown> | null;
         if (typeof after !== 'object' || after === null || Array.isArray(after)) return false;
         const value = after[plan.field];
-        return typeof value === 'string' && plan.values.includes(value);
+        // jsonb_typeof(field) is the value's type and its ->> text is listed (audit-log-store.ts).
+        return (
+          (typeof value === 'string' || typeof value === 'boolean') && plan.values.includes(value)
+        );
       }
     }
   });
@@ -342,8 +347,11 @@ const AUTH: readonly Registered[] = [
     permission: null,
   },
   { action: 'admin_totp_reset', prefix: 'admins:', targetType: 'admin_user', permission: null },
-  // admin/infra/admin-verify-phone-writes.ts:172 / :140 → admin/http/admin/verify-phone.controller.ts
-  // :166 / :178 (own account, no point) and :199 / :213 (super only)
+  // admin/infra/admin-verify-phone-writes.ts:172 (code send) → only the super admin's send to
+  // another account writes it (admin/application/admin-verify-phone.ts:220 bySuper;
+  // verify-phone.controller.ts:199, super only); an account's own send (:166) writes no row.
+  // admin-verify-phone-writes.ts:140 (change) → verify-phone.controller.ts :178 (own account, no
+  // point) and :213 (super only)
   {
     action: 'admin_verify_phone_code_send',
     prefix: 'admin_users:',
@@ -409,8 +417,9 @@ const AUTH: readonly Registered[] = [
     targetType: 'personal_data_copy',
     permission: null,
   },
-  // identity/application/admin-data-copy-download.ts:202 (user.data_export) and data-copy-worker.ts:471 /
-  // :565 (the worker): not one point
+  // identity/application/admin-data-copy-download.ts:202 (the download's first delivery:
+  // user-data-exports.controller.ts:184 user.data_export, then registrants.canDownload :267
+  // pii.reveal_phone) and data-copy-worker.ts:471 / :565 (the worker): not one point
   {
     action: 'user_data_copy_deliver',
     prefix: 'personal_data_copies:',
@@ -497,5 +506,411 @@ it('[AC-B1-34v] the exception lists name each action once, outside RULES, with a
       permission: null,
     });
   }
-  expect(AUDIT_PENDING_REGISTRATION.every((entry) => entry.reason === 'B1-34w 登记')).toBe(true);
+  // B1-34w registered every pending action and both risk rule actions: both lists are empty.
+  expect(AUDIT_PENDING_REGISTRATION).toEqual([]);
+  expect(AUDIT_NOT_REGISTERED).toEqual([]);
+});
+
+/**
+ * B1-34w: the rest of the written actions. Row shape as FUNDS / AUTH; `id` overrides the id where
+ * the writer stores a shaped one. Comment: write site (action / target) → route → guard, paths
+ * under modules/. Every row is written by an account (no system identity, worker or command).
+ */
+type Rest = Registered & { readonly id?: string };
+const SHA256 = 'a7'.repeat(32);
+const REST: readonly Rest[] = [
+  // union/application/admin-accounts.ts:477 (:146 / :481) → union/http/admin/union-accounts.controller.ts:94
+  // → :105 (:46)
+  {
+    action: 'union_account_credential',
+    prefix: null,
+    targetType: 'union_account',
+    permission: 'union.account_auth',
+  },
+  // union/auth-expiry/reauth.ts:439 (:442 / :443), renamed by union/application/admin-accounts.ts:134
+  // (:122) → union-accounts.controller.ts:68 → :105
+  {
+    action: 'union_account_reauthorize_start',
+    prefix: null,
+    targetType: 'union_account',
+    permission: 'union.account_auth',
+  },
+  // union/auth-expiry/reauth.ts:332 (:335 / :336; finish, called only by callback :527), renamed
+  // (admin-accounts.ts:123) → union-accounts.controller.ts:86 (readOnly, still the point) → :105
+  {
+    action: 'union_account_reauthorize',
+    prefix: null,
+    targetType: 'union_account',
+    permission: 'union.account_auth',
+  },
+  // union/application/admin-alert-phones.ts:169 / :206 (target :173 / :210, the phone id)
+  // → union/http/admin/union-alert-phones.controller.ts:67 / :74 → :88 (:44)
+  {
+    action: 'union_alert_phone_add',
+    prefix: null,
+    targetType: 'union_alert_phone',
+    permission: 'union.account_auth',
+  },
+  {
+    action: 'union_alert_phone_remove',
+    prefix: null,
+    targetType: 'union_alert_phone',
+    permission: 'union.account_auth',
+  },
+  // union/application/admin-pids.ts:311 / :384 / :551 / :596 (target auditTarget :215)
+  // → union/http/admin/union-pids.controller.ts:75 / :79 / :83 / :89 → :97 (:52)
+  ...['union_pid_create', 'union_pid_update', 'union_pid_activate', 'union_pid_retire'].map(
+    (action) => ({
+      action,
+      prefix: 'union_pids:',
+      targetType: 'union_pid',
+      permission: 'union.pid',
+    }),
+  ),
+  // commission/application/rule-publication.ts:674 (:677 / :678) / :928 (:931 / :932)
+  // → commission/http/admin/commission-rules.controller.ts:305 / :373 → :391 (WRITE :48)
+  {
+    action: 'commission.rule.validate',
+    prefix: null,
+    targetType: 'commission_rule_version',
+    permission: 'config.business',
+  },
+  {
+    action: 'commission.rule.draft_delete',
+    prefix: null,
+    targetType: 'commission_rule_version',
+    permission: 'config.business',
+  },
+  // content/application/agreement-admin.ts:407 (:410 / :411 `<type>:<version>`)
+  // → content/http/admin/agreements.controller.ts:86 → :98 (:51)
+  {
+    action: 'agreement_publish',
+    prefix: null,
+    targetType: 'agreement',
+    permission: 'content.agreement',
+    id: 'privacy:3',
+  },
+  // content/application/app-version-admin.ts:382 (:385 / :386 `<platform>/<channel>`)
+  // → content/http/admin/app-versions.controller.ts:96 → :117 (:49)
+  {
+    action: 'app_version_save',
+    prefix: null,
+    targetType: 'app_version',
+    permission: 'content.app_version',
+    id: 'ios/appstore',
+  },
+  // content/application/article-admin.ts:494 / :535 / :573 / :636
+  // → content/http/admin/articles.controller.ts:84 / :95 / :106 / :117 → :127 (:51)
+  ...['article_create', 'article_draft_save', 'article_publish', 'article_offline'].map(
+    (action) => ({ action, prefix: null, targetType: 'article', permission: 'content.article' }),
+  ),
+  // content/application/dict-item-admin.ts:360 (action :261 / :293, target :364 `dict_items`,
+  // after.fund_terms :262 / :295) → content/http/admin/dict-items.controller.ts:98 / :106 → :125
+  // (dictPermissionOf, content/domain/dict/index.ts:142: one of three points) → :149
+  {
+    action: 'dict_items_save',
+    prefix: null,
+    targetType: 'dict_item',
+    permission: 'content.fund_terms',
+    id: 'dict_items',
+    after: { fund_terms: true },
+  },
+  {
+    action: 'dict_items_rollback',
+    prefix: null,
+    targetType: 'dict_item',
+    permission: 'content.fund_terms',
+    id: 'dict_items',
+    after: { fund_terms: true },
+  },
+  {
+    action: 'dict_items_save',
+    prefix: null,
+    targetType: 'dict_item',
+    permission: null,
+    id: 'dict_items',
+    after: { fund_terms: false },
+  },
+  // content/application/dict-item-admin.ts:310 (:313 / :314) → dict-items.controller.ts:131, only
+  // after the guard (:125) refused content.fund_terms with 10403 / 10003 (:45, :129)
+  {
+    action: 'dict_items_denied',
+    prefix: null,
+    targetType: 'dict_item',
+    permission: 'content.fund_terms',
+    id: 'dict_items',
+  },
+  // content/application/page-config-admin.ts:539 (target :543; actions :357 / :417 / :395 / :439 /
+  // :473 / :489) → content/http/admin/pages.controller.ts:104 / :115 (publish and schedule) / :126 /
+  // :137 / :148 → :158 (:53)
+  ...[
+    'page_version_create',
+    'page_publish',
+    'page_publish_schedule',
+    'page_gray_update',
+    'page_rollback',
+    'page_schedule_cancel',
+  ].map((action) => ({
+    action,
+    prefix: null,
+    targetType: 'page',
+    permission: 'content.page',
+    id: 'home',
+  })),
+  // content/application/popup-asset-uploader.ts:109 (:112 const :31; :113 sha256)
+  // → content/http/admin/popup-assets.controller.ts:52 (:36)
+  {
+    action: 'page_popup_asset_upload',
+    prefix: null,
+    targetType: 'popup_asset',
+    permission: 'content.page',
+    id: SHA256,
+  },
+  // content/application/platform-icon-writer.ts:406 (create) / :276 (register) / :440
+  // (transitionAction :461–:463, from publish :325 and restore :347; target :230)
+  // → content/http/admin/platform-icons.controller.ts:112 / :162 / :181 (publish, rollback) / :200
+  // (restore_builtin) (:65)
+  ...['version_create', 'version_source', 'publish', 'rollback', 'restore_builtin'].map(
+    (action) => ({
+      action,
+      prefix: 'platform_icons:',
+      targetType: 'platform_icon',
+      permission: 'content.platform_icon',
+      id: 'jd',
+    }),
+  ),
+  // catalog/application/pool-admin.ts:354 / :387 → catalog/http/admin/product-pools.controller.ts:94 /
+  // :118 → :173 (:57)
+  ...['product_pool_create', 'product_pool_update'].map((action) => ({
+    action,
+    prefix: 'product_pool:',
+    targetType: 'product_pool',
+    permission: 'content.pool',
+    id: 'audit',
+  })),
+  // catalog/application/pool-admin.ts:593 / :486 / :513 → product-pools.controller.ts:140 / :152 /
+  // :163 → :173
+  ...['pool_item_add', 'pool_item_update', 'pool_item_remove'].map((action) => ({
+    action,
+    prefix: 'pool_item:',
+    targetType: 'pool_item',
+    permission: 'content.pool',
+    id: 'audit:tb:A',
+  })),
+  // notification/admin-channels/service.ts:270 (:273 / :274 `<code>`) / :449 (:462 / :463) / :545
+  // (:559 / :560), appended by admin-channels/store.ts:117 → notification/http/admin/
+  // notify-channels.controller.ts:107 / :131 (WRITE :65) / :154 (DISCARD :67) → :175 (:57)
+  {
+    action: 'notify_channel_switch',
+    prefix: null,
+    targetType: 'notify_template',
+    permission: 'notify.channels',
+    id: 'WD_FAILED',
+  },
+  {
+    action: 'notify_sms_test',
+    prefix: null,
+    targetType: 'notify_template',
+    permission: 'notify.channels',
+    id: 'WD_FAILED:default',
+  },
+  {
+    action: 'notify_sms_discard',
+    prefix: null,
+    targetType: 'notify_template',
+    permission: 'notify.channels',
+    id: 'WD_FAILED:default',
+  },
+  // notification/admin-channels/service.ts:343 / :385 (register) and :503 (enable), after.fund_terms
+  // :359 / :410 / :530 → notify-channels.controller.ts:119 / :143 → :175 (notify.channels); a fund
+  // code also passes service.ts:296 / :493 → controller :162 (content.fund_terms, 10403)
+  ...['notify_sms_register', 'notify_sms_enable'].flatMap((action) => [
+    {
+      action,
+      prefix: null,
+      targetType: 'notify_template',
+      permission: 'content.fund_terms',
+      id: 'WD_FAILED:default',
+      after: { fund_terms: true },
+    },
+    {
+      action,
+      prefix: null,
+      targetType: 'notify_template',
+      permission: 'notify.channels',
+      id: 'WD_FAILED:default',
+      after: { fund_terms: false },
+    },
+  ]),
+  // risk/application/admin-risk-rules.ts:191 (:194 `risk_rule_${change}` / :195) → risk/http/admin/
+  // risk-rules.controller.ts:68 / :76 → :86 → :103 (:43)
+  ...['risk_rule_enable', 'risk_rule_disable'].map((action) => ({
+    action,
+    prefix: null,
+    targetType: 'risk_rule',
+    permission: 'config.risk',
+    id: 'R003',
+  })),
+];
+
+it('[AC-B1-34w] each action registered by B1-34w derives its object and point, and filters agree', () => {
+  for (const row of REST) {
+    const id = row.id ?? USER;
+    const record = { action: row.action, target: `${row.prefix ?? ''}${id}`, after: row.after };
+    const label = `${row.action} ${record.target} ${JSON.stringify(row.after)}`;
+    expect(deriveAudit(record, CONFIG), label).toEqual({
+      targetType: row.targetType,
+      targetId: id,
+      permission: row.permission,
+    });
+    expect(matches(targetTypeMatch(row.targetType), record), label).toBe(true);
+    expect(matches(targetTypeMatch('appeal'), record), label).toBe(false);
+    expect(matches(targetIdMatch(id), record), label).toBe(true);
+    if (row.permission !== null) {
+      expect(matches(permissionMatch(row.permission, CONFIG), record), label).toBe(true);
+    }
+    // No other point of the table matches it.
+    for (const other of new Set(REST.map((each) => each.permission))) {
+      if (other === null || other === row.permission) continue;
+      expect(matches(permissionMatch(other, CONFIG), record), `${label} ${other}`).toBe(false);
+    }
+    if (row.prefix !== null) {
+      const foreign = { ...record, target: `appeals:${id}` };
+      expect(deriveAudit(foreign, CONFIG), label).toMatchObject({
+        targetType: null,
+        targetId: null,
+      });
+    }
+  }
+  const actions = new Set(REST.map((row) => row.action));
+  expect(actions.size).toBe(44);
+  for (const action of actions) expect(REGISTERED_AUDIT_ACTIONS.has(action), action).toBe(true);
+});
+
+it('[AC-B1-34w] a bare target that is too long or empty derives no object', () => {
+  // pool_item: `pool_item:<pool_id>:<product_key>`; past 128 characters after the prefix, none.
+  const long = { action: 'pool_item_add', target: `pool_item:${'k'.repeat(129)}`, after: null };
+  expect(deriveAudit(long, CONFIG)).toEqual({
+    targetType: null,
+    targetId: null,
+    permission: 'content.pool',
+  });
+  expect(matches(targetTypeMatch('pool_item'), long)).toBe(false);
+  const empty = { action: 'product_pool_create', target: 'product_pool:', after: null };
+  expect(deriveAudit(empty, CONFIG)).toMatchObject({ targetType: null, targetId: null });
+  expect(matches(targetTypeMatch('product_pool'), empty)).toBe(false);
+});
+
+const BOOLEAN_RULES = [
+  { action: 'notify_sms_register', whenTrue: 'content.fund_terms', whenFalse: 'notify.channels' },
+  { action: 'notify_sms_enable', whenTrue: 'content.fund_terms', whenFalse: 'notify.channels' },
+  { action: 'dict_items_save', whenTrue: 'content.fund_terms', whenFalse: null },
+  { action: 'dict_items_rollback', whenTrue: 'content.fund_terms', whenFalse: null },
+] as const;
+
+it('[AC-B1-34w] after.fund_terms counts only as a JSON boolean, in derivation and filter alike', () => {
+  const points = ['content.fund_terms', 'notify.channels', 'config.general', 'content.agreement'];
+  for (const rule of BOOLEAN_RULES) {
+    const cases: readonly [unknown, string | null][] = [
+      [{ fund_terms: true }, rule.whenTrue],
+      [{ fund_terms: false }, rule.whenFalse],
+      [{ fund_terms: 'true' }, null],
+      [{ fund_terms: 'false' }, null],
+      [{ fund_terms: 1 }, null],
+      [{ fund_terms: 0 }, null],
+      [{ fund_terms: null }, null],
+      [{ fund_terms: [true] }, null],
+      [{ fund_terms: { value: true } }, null],
+      [{}, null],
+      [{ other: true }, null],
+      [null, null],
+      [true, null],
+      [[{ fund_terms: true }], null],
+    ];
+    for (const [after, permission] of cases) {
+      const record = { action: rule.action, target: 'dict_items', after };
+      const label = `${rule.action} ${JSON.stringify(after)}`;
+      expect(deriveAudit(record, CONFIG).permission, label).toBe(permission);
+      for (const point of points) {
+        expect(matches(permissionMatch(point, CONFIG), record), `${label} ${point}`).toBe(
+          point === permission,
+        );
+      }
+    }
+  }
+});
+
+it('[AC-B1-34w] the boolean rules list JSON booleans; the string rules still list only strings', () => {
+  const fund = permissionMatch('content.fund_terms', CONFIG);
+  const afterPlans = fund.filter((plan) => plan.kind === 'afterField');
+  expect(afterPlans.map((plan) => [plan.actions, plan.field, plan.values])).toEqual(
+    expect.arrayContaining(BOOLEAN_RULES.map((rule) => [[rule.action], 'fund_terms', [true]])),
+  );
+  expect(afterPlans).toHaveLength(BOOLEAN_RULES.length);
+  const channels = permissionMatch('notify.channels', CONFIG).filter(
+    (plan) => plan.kind === 'afterField',
+  );
+  expect(channels.map((plan) => [plan.actions, plan.values])).toEqual([
+    [['notify_sms_register'], [false]],
+    [['notify_sms_enable'], [false]],
+  ]);
+  // Unchanged string rules: a boolean in the field matches none of them.
+  const ban = permissionMatch('risk.ban', CONFIG).filter((plan) => plan.kind === 'afterField');
+  expect(ban.map((plan) => plan.values)).toEqual([['ban', 'unban']]);
+  for (const after of [{ action: true }, { action: 'ban ' }, { action: 'BAN' }]) {
+    const record = { action: 'user_risk_state_change', target: USER, after };
+    expect(deriveAudit(record, CONFIG).permission, JSON.stringify(after)).toBeNull();
+    expect(matches(ban, record), JSON.stringify(after)).toBe(false);
+  }
+});
+
+it('[AC-B1-34w] a system row derives its object but no point, and no permission filter matches it', () => {
+  const rows = [
+    { action: 'order_reason_sub_set', target: `orders:${USER}`, after: null, type: 'order' },
+    {
+      action: 'rights_import_create',
+      target: `rights_imports:${USER}`,
+      after: { kind: 'rights' },
+      type: 'rights_import',
+    },
+    {
+      action: 'notify_sms_register',
+      target: `WD_FAILED:${USER}`,
+      after: { fund_terms: true },
+      type: 'notify_template',
+    },
+    {
+      action: 'config_item_change',
+      target: 'external_page.union_host_block',
+      after: null,
+      type: 'config_item',
+    },
+  ];
+  for (const { type, ...row } of rows) {
+    const account = deriveAudit({ ...row, systemActor: null }, CONFIG);
+    expect(account.permission, row.action).not.toBeNull();
+    expect(deriveAudit(row, CONFIG), row.action).toEqual(account);
+    for (const systemActor of ['system:settlement', 'system:new_engine']) {
+      const system = { ...row, systemActor };
+      const label = `${row.action} ${systemActor}`;
+      expect(deriveAudit(system, CONFIG), label).toEqual({ ...account, permission: null });
+      expect(matches(permissionMatch(account.permission!, CONFIG), system), label).toBe(false);
+      expect(matches(permissionMatch(account.permission!, CONFIG), row), label).toBe(true);
+      // Object filters still find the system row.
+      expect(matches(targetTypeMatch(type), system), label).toBe(true);
+      expect(matches(targetIdMatch(account.targetId!), system), label).toBe(true);
+    }
+  }
+  // Every permission plan is limited to account rows; object plans are not.
+  for (const point of ['order.claim', 'content.fund_terms', 'config.risk', 'notify.channels']) {
+    const plans = permissionMatch(point, CONFIG);
+    expect(plans.length, point).toBeGreaterThan(0);
+    expect(
+      plans.every((plan) => plan.accountRowsOnly === true),
+      point,
+    ).toBe(true);
+  }
+  for (const plan of [...targetTypeMatch('order'), ...targetIdMatch(USER)]) {
+    expect(plan.accountRowsOnly).toBeUndefined();
+  }
 });
