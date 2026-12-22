@@ -7,15 +7,21 @@ type: impl
 # (1) link-registration.ts 的快照解析可以指明联盟账号；商品卡片登记、转链登记（link-open-requote.ts）、打开他人链接时另登记的新 link（link-open-owner.ts）都带上这次所用的账号。所用账号没有生效推广位的，按现有「没有推广位」的处理，不取别的账号的。
 #     登记的推广位必须就是这次实际转链用的那一个：登记与转链各读一次、两次之间换了位的也算，全部登记入口同此（D10-4438 ③）。
 # (2) 分享三个平台已按实际转链的推广位写（B1-06zq、B1-06zd），本单不改写法，只补规则测试。
-# (3) 不改接口、错误码、表结构、存储键名与登记时机；已登记的 link 不回写。
+# (3) 拼多多：激活备案返回的绑定属于另一个联盟账号（与查询时用的不同）的，按新账号的推广位重新核对备案，不拿它直接转链；打开链接与 links/convert 都算（BR-ID-22；编排 D10-4441 ③）。
+# (4) 本人链接变价后续期的新 link，登记的是实际转链的推广位；他人打开分享的不变，照 BR-PRICE-12 沿用原 link 的快照（D10-4441 ④）。
+# (5) link_logs.pid 记这次实际所用的推广位；还没选到就失败的记快照里的（D10-4441 ⑤）。(4)(5) 的规则补句由编排写，合入后再升指纹。
+# (6) 不改接口、错误码、表结构、存储键名与登记时机；已登记的 link 不回写。
 # 规则测试由 Codex 写，每个登记入口一组，含分享：两个账号都有生效推广位时，写入所用账号的那一条；登记与转链之间换位时，登记的与实际转链的相同；只有一个账号且没有换位时写入的值不变。
-# 动手前先核对各入口在登记那一刻能不能确定所用账号（未绑定、绑定停用时怎么取），原文没有写到的报编排，不自定。
-refs: [BR-ATTR-05]
+# 动手前先核对各入口在登记那一刻能不能确定所用账号（未绑定、绑定停用时怎么取），原文没有写到的报编排，不自定。动到已有冻结用例就停下报编排。
+refs: [BR-ATTR-05, BR-ATTR-14, BR-ID-22, BR-PRICE-12]
 refs_hash:
   BR-ATTR-05: 06664391f2d7
-deps: [B1-06zq]
+  BR-ATTR-14: 50aecaf956b8
+  BR-ID-22: 67a5efb590fa
+  BR-PRICE-12: 6aa98fc3ce46
+deps: [B1-06zq, B1-06zu]
 paths:
-  - 'apps/api/src/modules/linking/application/{link-registration,link-open-owner,link-open-requote}{,.test}.ts'
+  - 'apps/api/src/modules/linking/application/{link-registration,link-open-owner,link-open-pdd-auth,link-open-requote}{,.test}.ts'
   - 'apps/api/src/modules/linking/linking.module.ts' # 只改装配
 test_paths:
   - 'test/spec/linking/registration-account/**' # 新目录

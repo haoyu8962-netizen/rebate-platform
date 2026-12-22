@@ -1,0 +1,25 @@
+id: B1-06zu
+repo: rebate-platform
+title: '打开链接的转链缓存：京东条目带上当前推广位标签，换位后旧条目不命中'
+type: impl
+# 2026-12-23 入账（编排 D10-4441 ②，来自 B1-06zq 第 3 轮评审前的自查）。先做本单，再做 B1-06zt，两张不并行；京东转链对外开放之前必须完成。
+# 做：BR-ATTR-05 细则「缓存键」——推广位有变化时旧条目不得命中。淘宝、拼多多的条目已与当前推广位标签同存，京东没有；补上。
+# (1) 京东的标签由当前推广位与它所属的联盟账号组成，无返利购买另有标签，与拼多多同一写法；读、写缓存与单飞都带。标签用这次请求里转链要用的那个推广位，不另读一次。
+# (2) 没有标签的旧条目按不命中处理，重新转链后写回；不清缓存、不改存储键名、有效期与淘宝、拼多多的标签。
+# (3) 不改接口、错误码、表结构、link 登记内容（登记的推广位归 B1-06zt）。
+# 规则测试由 Codex 写：换位之后同一用户再打开同一京东链接，发给联盟的是新位、外跳用新结果，含无返利购买；没有换位时仍命中缓存（主干本来就绿的另立 test-change）。
+# 动到已有冻结用例就停下报编排。证据边界：真库、真 Redis、假联盟，没有真实京东。
+refs: [BR-ATTR-05]
+refs_hash:
+  BR-ATTR-05: 06664391f2d7
+deps: [B1-06zq]
+paths:
+  - 'apps/api/src/modules/linking/application/link-open-{conversion,jd-cache,pdd-auth,requote,taobao,wiring}{,.test}.ts'
+test_paths:
+  - 'test/spec/linking/jd-jump-cache/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+status: todo
