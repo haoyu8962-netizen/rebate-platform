@@ -11,6 +11,7 @@ import {
   createIdempotency,
   type IdempotentResponse,
 } from '../../../../apps/api/src/modules/platform/idempotency/index.ts';
+import { createRootLogger } from '../../../../apps/api/src/modules/platform/logging/index.ts';
 import { NOW, type ProcessFixture, type Seeded } from '../process/kit.ts';
 
 function admin(f: ProcessFixture, w: Seeded) {
@@ -59,7 +60,8 @@ export function manualPaid(f: ProcessFixture, w: Seeded) {
       },
     },
   });
-  return batchManualPaidAdminWithdrawals({ ...deps, manualPaid: service }, operator, {
+  const logger = createRootLogger({ entry: 'admin', appEnv: 'test', level: 'silent' });
+  return batchManualPaidAdminWithdrawals({ ...deps, manualPaid: service, logger }, operator, {
     ...request,
     body: {
       items: [
