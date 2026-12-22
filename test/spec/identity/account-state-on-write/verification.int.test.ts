@@ -121,3 +121,32 @@ for (const [n, enough] of [
     expect(saved.vouchers).toHaveLength(enough ? 1 : 0);
   });
 }
+
+it('[AC-B1-15ze#54] 证件已被同一应用的其他账号实名，冷静期不存结果，撤回后同键返回 30405', async () => {
+  real.reset(names);
+  kit.clock.set(real.NOW);
+  const f = await real.fixture(names);
+  const owner = await real.fixture(names, { appId: f.appId });
+  await real.seedVerified(names, owner);
+  const key = randomUUID();
+  const resume = await duringDeletion(kit, f, key, () => f.submit(real.BODY, key));
+  expect(await f.rows()).toEqual([]);
+  await resume(30405);
+  expect(names.vendor).toHaveBeenCalledTimes(0);
+});
+
+it('[AC-B1-15ze#55] 当日实名已满三次，冷静期不存结果，撤回后同键返回 30410 且不再计次', async () => {
+  real.reset(names);
+  kit.clock.set(real.NOW);
+  const f = await real.fixture(names);
+  for (let i = 0; i < 3; i++) {
+    const key = randomUUID();
+    expect(await response(() => f.submit(real.BODY, key))).toMatchObject({ code: 30406 });
+  }
+  const key = randomUUID();
+  const resume = await duringDeletion(kit, f, key, () => f.submit(real.BODY, key));
+  await resume(30410);
+  expect(names.vendor).toHaveBeenCalledTimes(3);
+  const counter = names.redis.namespace('realname_attempts');
+  expect(await counter.get(`${f.appId}:2026-09-29:${f.uid}`)).toBe('3');
+});

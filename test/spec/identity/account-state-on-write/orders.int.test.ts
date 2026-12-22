@@ -84,7 +84,8 @@ for (const [n, state] of [
     const before = await rows();
     const ticket = state === '并号' ? await s.offer() : '';
     const mergeKey = randomUUID();
-    const change = state === '并号' ? () => s.merge(ticket, { key: mergeKey }) : d.apply;
+    const change: () => Promise<{ json<T>(): T }> =
+      state === '并号' ? () => s.merge(ticket, { key: mergeKey }) : d.apply;
     const lock = `orders.order_key:${body.platform}:${body.order_no}`;
     const [result, changed] = await interleave(
       s.db,

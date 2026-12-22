@@ -14,6 +14,7 @@ import {
   bankBody,
   card,
   close,
+  deferred,
   fixture,
   open,
   reset,
@@ -22,10 +23,13 @@ import {
   type Kit,
 } from '../payout-bank-card/kit.ts';
 import {
+  bounded,
   cooling,
   deletion,
   duringDeletion,
   interleave,
+  ordered,
+  queued,
   response,
   unstored,
   userLock,
@@ -101,6 +105,8 @@ for (const [n, check, outcome, next] of [
   [24, '跨键复核', 'mismatch', '原卡'],
   [25, '跨键复核', 'mismatch', '新卡'],
   [26, '跨键复核', 'match', '超过30天'],
+  [50, '跨键复核', 'match', '满29天'],
+  [51, '跨键复核', 'mismatch', '超过30天'],
 ] as const) {
   it(`[AC-B1-15ze#${n}] 银行卡${check}期间进入冷静期，保留 ${outcome} 与一次占额，撤回后同键提交${next}`, async () => {
     const f = await fixture(kit);
@@ -146,10 +152,12 @@ for (const [n, check, outcome, next] of [
     expect(kit.query).toHaveBeenCalledTimes(recheck ? 1 : 0);
 
     expect(await response(d.cancel)).toMatchObject({ code: 0 });
-    if (recheck) kit.clock.advanceMs((next === '超过30天' ? 31 * 24 : 25) * 3600_000);
+    const hours = next === '超过30天' ? 31 * 24 : next === '满29天' ? 29 * 24 : 25;
+    if (recheck) kit.clock.advanceMs(hours * 3600_000);
     const number = next === '新卡' ? card(2) : card();
     const again = () => f.submit(bankBody(number), key);
-    const saved = next !== '原卡' || outcome === 'match';
+    const reuse = next === '原卡' || next === '满29天';
+    const saved = !reuse || outcome === 'match';
     expect(await response(recheck ? again : send)).toMatchObject({ code: saved ? 0 : 30307 });
     expect(await f.idempotency(key)).toMatchObject([{ status: 'completed' }]);
     const after = await state(kit, f);
@@ -160,9 +168,9 @@ for (const [n, check, outcome, next] of [
         bank_card_hmac: kit.crypto.blindIndex(number, BANK_CONTEXT),
       });
     }
-    expect(kit.verify).toHaveBeenCalledTimes(recheck && next === '原卡' ? 0 : 1);
+    expect(kit.verify).toHaveBeenCalledTimes(recheck && reuse ? 0 : 1);
     expect(kit.query).toHaveBeenCalledTimes(recheck ? 1 : 0);
-    expect(await f.attempts()).toHaveLength(next === '原卡' ? 1 : 2);
+    expect(await f.attempts()).toHaveLength(reuse ? 1 : 2);
   });
 }
 
@@ -183,6 +191,148 @@ it('[AC-B1-15ze#47] 跨键复用一致结果后、保存前注销，撤回后超
   expect(await response(send)).toMatchObject({ code: 0 });
   expect((await state(kit, f)).accounts).toHaveLength(1);
   expect(await f.attempts()).toMatchObject([{ id: original.id, status: 'matched' }]);
+  expect(kit.verify).toHaveBeenCalledTimes(0);
+  expect(kit.query).toHaveBeenCalledTimes(0);
+});
+
+async function waitingForAttempt(holder: number): Promise<number> {
+  const deadline = performance.now() + 6000;
+  for (;;) {
+    const { rows } = await sql<{ pid: number }>`SELECT pid FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'
+      AND ${holder}::int = ANY(pg_blocking_pids(pid))`.execute(kit.db);
+    if (rows[0]) return rows[0].pid;
+    if (performance.now() >= deadline) expect.fail('应在 6 秒内等到保存请求');
+  }
+}
+
+for (const [n, outcome] of [
+  [48, 'match'],
+  [49, 'mismatch'],
+] as const) {
+  it(`[AC-B1-15ze#${n}] 保存事务断开又遇注销，保留 ${outcome} 与一次占额，两次撤回后同键沿用结果`, async () => {
+    const f = await fixture(kit);
+    const d1 = await deletion(kit, f.appId, f.uid);
+    const d2 = await deletion(kit, f.appId, f.uid);
+    const key = randomUUID();
+    const token = await f.stepUp();
+    const send = () => f.submit(bankBody(), key, token);
+    const entered = deferred<void>();
+    const answer = deferred<typeof outcome>();
+    kit.verify.mockImplementationOnce(() => {
+      entered.resolve();
+      return answer.promise;
+    });
+    const initial = send();
+    let applied!: ReturnType<typeof d1.apply>;
+    try {
+      await bounded(entered.promise);
+      await kit.db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL lock_timeout = '6s'`.execute(trx);
+        const holder = await trx
+          .selectFrom('payout_account_verify_attempts')
+          .select(sql<number>`pg_backend_pid()`.as('pid'))
+          .where('app_id', '=', f.appId)
+          .where('user_id', '=', f.uid)
+          .where('idempotency_key', '=', key)
+          .forUpdate()
+          .executeTakeFirst();
+        expect(holder).toBeDefined();
+        answer.resolve(outcome);
+        const pid = await waitingForAttempt(holder!.pid);
+        applied = d1.apply();
+        await queued(kit.db, applied, 2);
+        await sql`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+          WHERE datname = current_database() AND pid = ${pid}
+          AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`.execute(trx);
+      });
+    } finally {
+      answer.resolve(outcome);
+      await bounded(Promise.allSettled([initial, applied]));
+    }
+    expect(await response(d1.apply, await applied)).toMatchObject({ code: 0 });
+    const { code } = (await initial).json<{ code: number }>();
+    expect(code).not.toBe(0);
+    expect(code < 30000 || code >= 40000).toBe(true);
+    const match = outcome === 'match';
+    const attempts = await kit.db
+      .selectFrom('payout_account_verify_attempts')
+      .select(['idempotency_key', 'status', 'resolved_at'])
+      .select(sql<string>`verify_date::text`.as('day'))
+      .where('app_id', '=', f.appId)
+      .where('user_id', '=', f.uid)
+      .execute();
+    expect(attempts).toMatchObject([
+      {
+        idempotency_key: key,
+        status: match ? 'matched' : 'mismatched',
+        resolved_at: expect.any(Date),
+        day: '2026-10-18',
+      },
+    ]);
+    await unstored(kit.db, f.appId, key);
+    expect(await state(kit, f)).toEqual({ accounts: [], changes: [] });
+    expect(await response(send)).toMatchObject(cooling);
+    await unstored(kit.db, f.appId, key);
+
+    expect(await response(d1.cancel)).toMatchObject({ code: 0 });
+    kit.clock.advanceMs(1000);
+    expect(await ordered(kit.db, f.uid, f.appId, d2.apply, send)).toMatchObject(cooling);
+    await unstored(kit.db, f.appId, key);
+    expect(await state(kit, f)).toEqual({ accounts: [], changes: [] });
+    expect(await response(d2.cancel)).toMatchObject({ code: 0 });
+    expect(await response(send)).toMatchObject({ code: match ? 0 : 30307 });
+    expect((await state(kit, f)).accounts).toHaveLength(match ? 1 : 0);
+    expect(await f.idempotency(key)).toMatchObject([{ status: 'completed' }]);
+    expect(await f.attempts()).toHaveLength(1);
+    expect(kit.verify).toHaveBeenCalledTimes(1);
+    expect(kit.query).toHaveBeenCalledTimes(0);
+  });
+}
+
+it('[AC-B1-15ze#52] 跨键复核不一致遇注销，撤回后第三个键重新核验，原请求键沿用复核结果', async () => {
+  const f = await fixture(kit);
+  const d = await deletion(kit, f.appId, f.uid);
+  const origin = await seedAttempt(kit, f, { status: 'unknown' });
+  const key = randomUUID();
+  const third = randomUUID();
+  const send = () => f.submit(bankBody(), key);
+  let applied: Awaited<ReturnType<typeof response>> | undefined;
+  kit.query.mockImplementationOnce(async (): Promise<'mismatch'> => {
+    applied = await response(d.apply);
+    return 'mismatch';
+  });
+  kit.verify.mockResolvedValue('mismatch');
+  const result = await response(send);
+  expect(applied).toMatchObject({ code: 0 });
+  expect(result).toMatchObject(cooling);
+  await unstored(kit.db, f.appId, key);
+  expect(await f.attempts()).toMatchObject([{ id: origin.id, status: 'mismatched' }]);
+  expect(kit.verify).toHaveBeenCalledTimes(0);
+  expect(kit.query).toHaveBeenCalledTimes(1);
+  expect(await response(d.cancel)).toMatchObject({ code: 0 });
+  expect(await response(() => f.submit(bankBody(), third))).toMatchObject({ code: 30307 });
+  expect(kit.verify).toHaveBeenCalledTimes(1);
+  expect(kit.query).toHaveBeenCalledTimes(1);
+  expect(await f.attempts()).toHaveLength(2);
+  expect(await response(send)).toMatchObject({ code: 30307 });
+  expect(await f.idempotency(key)).toMatchObject([{ status: 'completed' }]);
+  expect(kit.verify).toHaveBeenCalledTimes(1);
+  expect(kit.query).toHaveBeenCalledTimes(1);
+  expect(await f.attempts()).toHaveLength(2);
+});
+
+it('[AC-B1-15ze#53] 银行卡户名不符遇冷静期，不预占、不核验，撤回后同键返回 30307', async () => {
+  const f = await fixture(kit);
+  const key = randomUUID();
+  const body = bankBody(card(), { payee_name: '测试乙' });
+  const token = await f.stepUp('payout_account_change', body);
+  const resume = await duringDeletion(kit, f, key, () => f.submit(body, key, token));
+  expect(await state(kit, f)).toEqual({ accounts: [], changes: [] });
+  expect(await f.attempts()).toEqual([]);
+  await resume(30307);
+  expect(await f.idempotency(key)).toMatchObject([{ status: 'completed' }]);
+  expect(await f.attempts()).toEqual([]);
   expect(kit.verify).toHaveBeenCalledTimes(0);
   expect(kit.query).toHaveBeenCalledTimes(0);
 });

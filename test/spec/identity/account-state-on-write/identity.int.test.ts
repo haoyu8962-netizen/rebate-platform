@@ -229,3 +229,18 @@ for (const [n, state] of [
     await unstored(s.db, s.appId, key);
   });
 }
+
+it('[AC-B1-15ze#56] 首绑已占用号码遇冷静期，不发并号凭据，撤回后原验证码与原键可用', async () => {
+  const s = await scene(kit);
+  const d = await deletion(other, s.appId, s.source);
+  const key = randomUUID();
+  const body = { phone: s.number, code: await s.send() };
+  const send = () => s.post(BIND_PATH, body, { key });
+  const result = await ordered(s.db, s.source, s.appId, d.apply, send);
+  expect(result).toMatchObject(cooling);
+  expect(result).not.toHaveProperty('data.merge_ticket');
+  await unstored(s.db, s.appId, key);
+  expect(await s.user(s.source)).toMatchObject({ phone_hmac: null, phone_cipher: null });
+  expect(await response(d.cancel)).toMatchObject({ code: 0 });
+  expect(await response(send)).toMatchObject({ code: 30411 });
+});
