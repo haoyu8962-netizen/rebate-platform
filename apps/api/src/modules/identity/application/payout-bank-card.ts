@@ -54,6 +54,10 @@
 //   (matched → save, mismatched → 30307) without a second verification, any other key as in (b).
 //   If it fails, one warning is logged, the request keeps its own outcome and the record is left to
 //   B1-13g's recheck.
+//   Whoever writes it and however late, resolved_at is the instant the vendor's match or mismatch
+//   arrived (得到结果的时刻), read from the Clock once, right after the call: the reuse period runs
+//   from there, not from the end of a lock wait or of a failed claim. An unknown has no answer to
+//   date: its unknown_at is the instant the record becomes unknown, so the write reads the Clock.
 //   One answer is never owed: the mismatch of a recheck. The record rechecked is always another
 //   key's (this key's own record is answered in (b) without a query), and a mismatched record is
 //   not reused, so writing it alone would make this key, sent again, pay for a new verification or
@@ -213,6 +217,8 @@ export interface OwedWrites {
   result?: {
     readonly attempt: VerifyAttempt;
     readonly to: 'matched' | 'mismatched' | 'unknown';
+    /** When the vendor's match or mismatch arrived; null for unknown (no answer). */
+    readonly answeredAt: Date | null;
     /** The claim's transaction moved the record too, with a result stored with the key. */
     inClaim: boolean;
   };
@@ -484,19 +490,25 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     trx: Transaction<DB>,
     attempt: VerifyAttempt,
     to: 'matched' | 'mismatched',
+    answeredAt: Date,
     owed: OwedWrites,
   ): Promise<boolean> {
-    if (!(await settleAttempt(trx, attempt, to, clock.now()))) return false;
+    if (!(await settleAttempt(trx, attempt, to, answeredAt))) return false;
     if (owed.result !== undefined) owed.result.inClaim = true;
     return true;
   }
 
-  /** (d) match: save in trx; the record follows the key's result (or is owed when not stored). */
+  /**
+   * (d) match: save in trx; the record follows the key's result (or is owed when not stored).
+   * `answeredAt`: when this request's vendor call was answered; null when the record was matched
+   * already.
+   */
   async function saveMatched(
     trx: Transaction<DB>,
     request: Request,
     attempt: VerifyAttempt,
     fingerprint: string,
+    answeredAt: Date | null,
     owed: OwedWrites,
   ): Promise<BankCardSubmitResult> {
     assertOwnCard(attempt, fingerprint);
@@ -513,10 +525,10 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     oweHit(owed, request.subject.userId, result);
     // The vendor did answer, for the old identity; the 40901 is not stored.
     if (result.code === ATTEMPT_PREDATES_CORRECTION.code) return BUSY;
-    if (attempt.status === 'matched' || !stored(result.code)) return result;
+    if (answeredAt === null || !stored(result.code)) return result;
     // The record leaves reserved / unknown with the account and the key's result; ended otherwise
     // by another writer: no binding on it (trx rolls back).
-    return (await settleInClaim(trx, attempt, 'matched', owed)) ? result : BUSY;
+    return (await settleInClaim(trx, attempt, 'matched', answeredAt, owed)) ? result : BUSY;
   }
 
   /** (d) mismatch: users lock, record to mismatched, 30307 stored with the key. */
@@ -525,11 +537,12 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     request: Request,
     attempt: VerifyAttempt,
     fingerprint: string,
+    answeredAt: Date,
     owed: OwedWrites,
   ): Promise<BankCardSubmitResult> {
     assertOwnCard(attempt, fingerprint);
     await lockPayoutUser(trx.withSchema('app'), request.subject);
-    return (await settleInClaim(trx, attempt, 'mismatched', owed)) ? MISMATCH : BUSY;
+    return (await settleInClaim(trx, attempt, 'mismatched', answeredAt, owed)) ? MISMATCH : BUSY;
   }
 
   async function verifyOutcome(
@@ -617,7 +630,7 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
         expiry = undefined;
         if (step.kind === 'answer') return step.result;
         if (step.kind === 'save') {
-          return saveMatched(transaction, request, step.attempt, step.fingerprint, owed);
+          return saveMatched(transaction, request, step.attempt, step.fingerprint, null, owed);
         }
 
         if (step.kind === 'verify') {
@@ -627,29 +640,36 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
             idNo: step.idNo,
             cardNo,
           });
-          owed.result = { attempt: step.attempt, to: RESULT_OF[outcome], inClaim: false };
+          const at = clock.now();
+          owed.result = {
+            attempt: step.attempt,
+            to: RESULT_OF[outcome],
+            answeredAt: outcome === 'unknown' ? null : at,
+            inClaim: false,
+          };
           if (outcome === 'match') {
-            return saveMatched(transaction, request, step.attempt, step.fingerprint, owed);
+            return saveMatched(transaction, request, step.attempt, step.fingerprint, at, owed);
           }
           if (outcome === 'mismatch') {
-            return mismatched(transaction, request, step.attempt, step.fingerprint, owed);
+            return mismatched(transaction, request, step.attempt, step.fingerprint, at, owed);
           }
           return OUTCOME_UNKNOWN;
         }
 
         // step.kind === 'recheck': by the original vendor_request_id, never a new verify.
         const outcome = await queryAttempt(verifier, step.attempt, logger, timeoutMs);
+        const at = clock.now();
         if (outcome === 'match') {
-          owed.result = { attempt: step.attempt, to: 'matched', inClaim: false };
-          return saveMatched(transaction, request, step.attempt, step.fingerprint, owed);
+          owed.result = { attempt: step.attempt, to: 'matched', answeredAt: at, inClaim: false };
+          return saveMatched(transaction, request, step.attempt, step.fingerprint, at, owed);
         }
         if (outcome === 'mismatch') {
           // Another key's record: written with this key's 30307 or not at all (file header).
-          return mismatched(transaction, request, step.attempt, step.fingerprint, owed);
+          return mismatched(transaction, request, step.attempt, step.fingerprint, at, owed);
         }
         if (outcome === 'not_found') {
           expiry = { attempt: step.attempt, alarm: false };
-        } else if (recheckDue(step.attempt, clock.now(), settings.recheckMinutes)) {
+        } else if (recheckDue(step.attempt, at, settings.recheckMinutes)) {
           expiry = { attempt: step.attempt, alarm: true };
         } else {
           return BUSY;
@@ -676,11 +696,11 @@ export async function settlingOwed<T>(
   const { result, hit } = owed;
   // Nothing to write when the claim moved the record itself and resolved: that is its commit.
   if (result !== undefined && (failed || !result.inClaim)) {
-    const { attempt, to } = result;
+    const { attempt, to, answeredAt } = result;
     try {
       await db.transaction().execute(async (tx) => {
         await sql`SELECT set_config('lock_timeout', ${OWED_LOCK_TIMEOUT}, true)`.execute(tx);
-        await settleAttempt(tx, attempt, to, clock.now());
+        await settleAttempt(tx, attempt, to, answeredAt ?? clock.now());
       });
     } catch {
       logger.warn(

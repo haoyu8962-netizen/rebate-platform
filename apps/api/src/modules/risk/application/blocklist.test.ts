@@ -556,3 +556,13 @@ it('[AC-B1-13p-U#20][BR-ID-36] check 不带事务：命中当场写，结果没�
   ]);
   expect(statements.filter(({ sql }) => sql.includes('lock_timeout'))).toEqual([]);
 });
+
+it('[AC-B1-13p-U#31][BR-ID-36] record 事后写的命中，发生时间取判定那一刻，不取写入那一刻', async () => {
+  const { db, service, statements } = setup([CARD_HMAC]);
+  const hit = await db.transaction().execute((trx) => service.check({ ...cardCheck, trx }));
+  // 编号（UUIDv7）在判定时生成，其中的毫秒就是判定时刻；SteppingClock 每读一次前进 700 ms。
+  const judgedAt = new Date(Number.parseInt(hit!.ref_id.replaceAll('-', '').slice(0, 12), 16));
+  await hit!.record!();
+  const [row] = inserts(statements, 'risk_hits');
+  expect(row).toMatchObject({ ref_id: hit!.ref_id, created_at: judgedAt });
+});

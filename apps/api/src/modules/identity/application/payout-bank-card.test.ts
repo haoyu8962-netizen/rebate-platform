@@ -990,13 +990,16 @@ function tables(...records: Row[]) {
     /** The next matching statement of any other connection waits for this; a rejection fails it. */
     elsewhere: undefined as
       { readonly at: RegExp; readonly until: () => Promise<void> } | undefined,
+    /** Time that passes while each matching statement of any connection runs. */
+    slow: undefined as { readonly at: RegExp; readonly pass: (sql: string) => void } | undefined,
     attempts: () => of('payout_account_verify_attempts'),
     keys: () => of('idempotency_keys'),
     accounts: () => of('payout_accounts'),
     /** The next statement opens a new request: its first connection is its claim's. */
     nextRequest: () => void (claim = undefined),
     async before(sql: string, connection: number) {
-      const { elsewhere } = self;
+      const { elsewhere, slow } = self;
+      if (slow?.at.test(sql) === true) slow.pass(sql);
       if (connection === claim || elsewhere?.at.test(sql) !== true) return;
       self.elsewhere = undefined;
       await elsewhere.until();
@@ -1043,12 +1046,13 @@ function tables(...records: Row[]) {
         return { rows: [], numAffectedRows: 1n };
       }
       if (verb === 'update' && table === 'payout_account_verify_attempts') {
-        const [status, version, at, , , id, from, fromVersion] = parameters;
+        const [status, version, , at, , id, from, fromVersion] = parameters;
         const row = seen.find(
           (r) => r['id'] === id && r['status'] === from && r['row_version'] === fromVersion,
         );
         if (row === undefined) return { rows: [], numAffectedRows: 0n };
-        write({ ...row, status, row_version: version, resolved_at: at });
+        const stamp = sql.includes('"unknown_at"') ? 'unknown_at' : 'resolved_at';
+        write({ ...row, status, row_version: version, [stamp]: at });
         return { rows: [], numAffectedRows: 1n };
       }
       if (table === 'payout_accounts') return { rows: [] };
@@ -1162,7 +1166,7 @@ function route(tables?: Tables) {
   };
   const inserts = (table: string) =>
     pool.sent.filter(({ sql }) => sql.startsWith(`insert into "app"."${table}"`));
-  return { ...pool, state, verify, query, submit, inserts, lines };
+  return { ...pool, state, clock, verify, query, submit, inserts, lines };
 }
 
 /** Lets everything that needs no timer run. */
@@ -1767,5 +1771,120 @@ it.each(['written', 'out of time', 'out of time after a failed claim'] as const)
     const warned = r.lines.filter(({ msg }) => msg === 'payout_account_hit_record_failed');
     expect(warned).toHaveLength(how === 'out of time after a failed claim' ? 1 : 0);
     expect(r.open()).toBe(0);
+  },
+);
+
+/** The vendor answers 3 s after the request; each later statement of `LATE` takes another 15 s. */
+const ANSWERED_AT = new Date(Date.parse(NOW) + 3_000);
+const WAIT_MS = 15_000;
+const LATE = {
+  'by the claim at once': undefined,
+  'by the claim after a wait for the users lock': FAULTS['the users lock'],
+  'alone after a failed claim and a wait for the lock':
+    /for no key update$|^SELECT set_config|^update "app"\."payout_account_verify_attempts"/,
+} as const;
+const WRITTEN = ANSWERS.flatMap(([call, answer]) =>
+  (Object.keys(LATE) as (keyof typeof LATE)[])
+    // The mismatch of a recheck is never written alone.
+    .filter((how) => how.startsWith('by') || call === 'verify' || answer === 'match')
+    .map((how) => [call, answer, how] as const),
+);
+
+/** One request answered at ANSWERED_AT whose record is written as `how` says. */
+async function writtenLate([call, answer, how]: (typeof WRITTEN)[number]) {
+  const { rows, r } = answered(call, answer);
+  r[call].mockImplementationOnce(async () => {
+    r.clock.set(ANSWERED_AT);
+    const at = LATE[how];
+    if (at !== undefined) rows.slow = { at, pass: () => r.clock.advanceMs(WAIT_MS) };
+    return answer;
+  });
+  const alone = how.startsWith('alone');
+  const error = new Error('Connection terminated unexpectedly');
+  if (alone) rows.fault = { at: FAULTS["the key's result"], error, how: 'lost' };
+  expect(await r.submit('answered-key-1')).toMatchObject(
+    alone ? { failed: error } : { failed: undefined, code: answer === 'match' ? 0 : 30307 },
+  );
+  // It was written as late, and on the connection, that `how` says.
+  const waited = r.clock.now().getTime() - ANSWERED_AT.getTime();
+  if (LATE[how] === undefined) expect(waited).toBe(0);
+  else expect(waited).toBeGreaterThanOrEqual(WAIT_MS);
+  expect(updates(r).at(-1)!.connection === r.sent[0]!.connection).toBe(!alone);
+  rows.slow = undefined;
+  rows.nextRequest();
+  return { rows, r };
+}
+
+it.each(WRITTEN)(
+  '[AC-B1-13p-U#27] %s answers %s and the record is written %s: resolved_at is the instant of the answer',
+  async (...written) => {
+    const { rows } = await writtenLate(written);
+    expect(rows.attempts()).toMatchObject([
+      { status: written[1] === 'match' ? 'matched' : 'mismatched', resolved_at: ANSWERED_AT },
+    ]);
+  },
+);
+
+it.each(
+  WRITTEN.filter(([, answer]) => answer === 'match').flatMap(([call, answer, how]) =>
+    [-1, 0, 1].map((ms) => [call, answer, how, ms] as const),
+  ),
+)(
+  '[AC-B1-13p-U#28] %s answers %s, the record is written %s: a new key 24 hours after the answer %i ms reuses it only before the 24 hours are over',
+  async (call, answer, how, ms) => {
+    const { rows, r } = await writtenLate([call, answer, how]);
+    r.verify.mockClear();
+    r.clock.set(new Date(ANSWERED_AT.getTime() + 24 * 3_600_000 + ms));
+    expect(await r.submit('later-key-1')).toMatchObject({ failed: undefined, code: 0 });
+    expect(r.verify).toHaveBeenCalledTimes(ms < 0 ? 0 : 1);
+    expect(rows.attempts()).toHaveLength(ms < 0 ? 1 : 2);
+  },
+);
+
+it('[AC-B1-13p-U#29] no answer: unknown_at is when the record becomes unknown, however long after the call, and it has no resolved_at', async () => {
+  const { rows, r } = answered('verify', 'match');
+  r.verify.mockImplementation(async () => {
+    r.clock.set(ANSWERED_AT);
+    rows.slow = { at: /^SELECT set_config/, pass: () => r.clock.advanceMs(WAIT_MS) };
+    throw new Error('vendor outage');
+  });
+  expect(await r.submit()).toMatchObject({ failed: undefined, code: 50401 });
+  expect(rows.attempts()).toMatchObject([
+    {
+      status: 'unknown',
+      unknown_at: new Date(ANSWERED_AT.getTime() + WAIT_MS),
+      resolved_at: null,
+    },
+  ]);
+});
+
+it.each([
+  ['a bank card at the reservation', 'bank_card'],
+  ['a bank card at the save', 'bank_card'],
+  ['an Alipay account', 'alipay'],
+] as const)(
+  '[AC-B1-13p-U#30] %s is blocklisted: the hit written after the claim is dated when it was judged',
+  async (name, method) => {
+    const rows = tables();
+    const r = route(rows);
+    r.state.blocked = name !== 'a bank card at the save';
+    r.verify.mockImplementation(async () => {
+      r.state.blocked = true;
+      return 'match';
+    });
+    // Every transaction boundary and lock bound takes its time; the last read of the list judges.
+    let judgedAt: Date | undefined;
+    rows.slow = {
+      at: /from "app"\."blocklist"|^(rollback|SELECT set_config.*)$/,
+      pass: (sql) => {
+        if (sql.startsWith('select')) judgedAt = r.clock.now();
+        else r.clock.advanceMs(WAIT_MS);
+      },
+    };
+    expect(await r.submit('blocked-key-1', method)).toMatchObject({ code: 44001 });
+    expect(r.clock.now().getTime()).toBeGreaterThanOrEqual(judgedAt!.getTime() + 2 * WAIT_MS);
+    const hits = r.inserts('risk_hits');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.parameters.filter((value) => value instanceof Date)).toEqual([judgedAt]);
   },
 );
