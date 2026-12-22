@@ -197,9 +197,25 @@ it('[AC-F1-02zzs#10] 同 app 内隐私、用户协议、劳务协议的发布与
     state.items
       .filter((row) => row.key.startsWith('legal.'))
       .map((row) => [row.key, row.value, row.version]);
+  // F1-08czf：劳务协议正文文件按规格独立算：标题、空行、正文、末尾一个换行（UTF-8）。
+  const LABOR_SHA256 = createHash('sha256')
+    .update('第三方 SDK 清单\n\n清单占位正文\n', 'utf8')
+    .digest('hex');
+  // 发布两版（第 2 版不重签）后的劳务四键。
+  const LABOR_KEYS = [
+    ['legal.labor_agreement.resign_from_version', 1, 2],
+    ['legal.labor_agreement.text_sha256', LABOR_SHA256, 2],
+    [
+      'legal.labor_agreement.text_url',
+      `https://api.local.invalid/legal/labor-agreement/${LABOR_SHA256}.txt`,
+      2,
+    ],
+    ['legal.labor_agreement.version', 2, 2],
+  ];
   expect(legal(consent)).toEqual([
     ['legal.agreement.min_version', 1, 1],
     ['legal.agreement.version', 1, 1],
+    ...LABOR_KEYS,
     ['legal.privacy.min_version', 1, 2],
     ['legal.privacy.version', 2, 2],
   ]);
@@ -215,10 +231,11 @@ it('[AC-F1-02zzs#10] 同 app 内隐私、用户协议、劳务协议的发布与
   expect(legal(after)).toEqual([
     ['legal.agreement.min_version', 1, 1],
     ['legal.agreement.version', 1, 1],
+    ...LABOR_KEYS,
     ['legal.privacy.min_version', 3, 3],
     ['legal.privacy.version', 3, 3],
   ]);
-  const notLegal = /^legal\.(sdk_list|collect_list|labor_agreement)\./;
+  const notLegal = /^legal\.(sdk_list|collect_list)\./;
   expect(after.items.filter((row) => notLegal.test(row.key))).toEqual([]);
   expect(
     after.agreements.map((row) => [row.type, row.version, row.min_version, row.requires_resign]),
