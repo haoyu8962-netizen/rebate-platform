@@ -195,12 +195,14 @@ const ENDED_BY_REQUEST = 'request_ended';
 /**
  * A row's counts after one more attempt of its job. A retry fetches the same orders again, so
  * fetched is the most any attempt returned. stored adds up, because an attempt counts only orders
- * no earlier one stored (jobs/manual-sync.ts), and never exceeds fetched.
+ * no earlier one stored (jobs/manual-sync.ts); an order stored was fetched, so fetched is at least
+ * the orders stored by all attempts together. Both may still be too low: the rows do not
+ * keep which orders an attempt fetched, nor who wrote an order (writtenSince).
  */
 function withAttempt({ fetched, stored }: OrderSyncJobCounts) {
   return {
-    fetched_count: sql<number>`greatest(fetched_count, ${fetched}::int)`,
-    stored_count: sql<number>`least(stored_count + ${stored}::int, greatest(fetched_count, ${fetched}::int))`,
+    fetched_count: sql<number>`greatest(fetched_count, ${fetched}::int, stored_count + ${stored}::int)`,
+    stored_count: sql<number>`stored_count + ${stored}::int`,
   };
 }
 

@@ -208,3 +208,10 @@ it('[AC-B1-08zzm-UNIT#26] 违规坏行的原始状态：新开的待处理记在
     [marked('false'), marked('%u005B%u00220%u003B%u00201%u0022%u005D'), marked('9'.repeat(64))],
   ]);
 });
+
+it('[AC-B1-08zzm-UNIT#27] 坏行并进已有的待处理：原来没有原始状态的补上，有的不覆盖', async () => {
+  const { queries } = await recorded('punish.window', '3900:0006001');
+  expect(queries.at(-1)).toContain(
+    '"raw_status" = coalesce(order_sync_pending.raw_status, excluded.raw_status)',
+  );
+});

@@ -84,6 +84,8 @@ export interface MarkedPendingInput extends Omit<PunishPendingInput, 'raw_status
   readonly raw_status: string | null;
   readonly raw_payload_id: bigint | null;
   readonly mark: string;
+  /** An open record without a raw_status takes this one (a refused row may have left it without). */
+  readonly fill_raw_status?: boolean;
 }
 
 /** A punish signal: raw_status as delivered, its mark punishMark(raw_status), no archive row. */
@@ -125,7 +127,8 @@ export async function hasClosedMark(
  * raw_status and raw_payload_id as given, detail = the mark, created_at = detected_at (the Clock).
  * The open record of the key already there (left by these windows, or by the order sync's own
  * UNMAPPED_STATUS) — in the one statement:
- * - raw_status, raw_payload_id, created_at, status: as they are;
+ * - raw_status, raw_payload_id, created_at, status: as they are (with fill_raw_status, a null
+ *   raw_status takes this one's);
  * - order_id: kept when set, else ours (null stays null);
  * - detected_at: the later of the stored one and this one (a slower window does not move it back);
  * - detail: this signal's mark appended (separator PUNISH_MARK_SEPARATOR) unless the detail already
@@ -156,6 +159,13 @@ export async function upsertMarkedPending(trx: Trx, input: MarkedPendingInput): 
         .where('status', '=', sql.lit('open'))
         .doUpdateSet({
           detected_at: sql<Date>`greatest(order_sync_pending.detected_at, excluded.detected_at)`,
+          ...(input.fill_raw_status === true
+            ? {
+                raw_status: sql<
+                  string | null
+                >`coalesce(order_sync_pending.raw_status, excluded.raw_status)`,
+              }
+            : {}),
           order_id: sql<string | null>`coalesce(order_sync_pending.order_id, excluded.order_id)`,
           detail: sql<string>`case
             when order_sync_pending.detail is null then excluded.detail

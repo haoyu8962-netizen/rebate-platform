@@ -23,8 +23,8 @@
 //   The mark holds the row's content hash: once a person closed a record holding it, the same content
 //   opens no new one (the window and the 60-day rescan deliver it again and again); changed content does.
 // - A punishment row's status is kept (BR-FUND-02: the pending record holds the raw code), cut to
-//   PUNISH_MARK_VALUE_MAX characters: in raw_status of a new record, and in the mark, so that a row
-//   joining an open record leaves it too.
+//   PUNISH_MARK_VALUE_MAX characters: in raw_status of a new record or of an open one that has none, and in
+//   the mark, so that a row joining an open record with another code leaves its own too.
 // - A failed write is thrown: the window's cursor does not move and the queue retries it.
 // - A sub-order number the database cannot store (NUL) or that cannot be an order key is not looked
 //   up and takes no lock: not_ours (the adapter already reads a NUL number as unreadable). Of
@@ -110,6 +110,7 @@ export function createRightsRowPendingRecorder(deps: {
           ...key,
           order_id: orderId,
           raw_status: rawStatus === null ? null : cutStatus(rawStatus),
+          fill_raw_status: true,
           raw_payload_id: signal.raw_payload_id === null ? null : BigInt(signal.raw_payload_id),
           detected_at: signal.detected_at,
         });
