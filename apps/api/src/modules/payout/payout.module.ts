@@ -7,7 +7,7 @@
 // handle (tests only).
 import type { DynamicModule, FactoryProvider } from '@nestjs/common';
 import type { DB } from '@couli/db';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import { BALANCE_RECOVERED_HOOK, createLedger, type Ledger } from '../ledger/index.ts';
 import { createBalanceRecoveredHook } from './application/balance-recovered.ts';
 import {
@@ -70,7 +70,11 @@ import { createPayoutReconJob, type PayoutBillPort } from './jobs/recon-job.ts';
 import { createAttemptAppendJob } from './jobs/attempt-append-job.ts';
 import { PAYOUT_ATTEMPT_APPEND_QUEUE } from './application/withdrawal-proven-success.ts';
 import { PAYOUT_RECON_QUEUE, seedPayoutRecon } from './application/recon-schedule.ts';
-import { createWithdrawHolds } from './application/withdraw-holds.ts';
+import {
+  createWithdrawHolds,
+  type WithdrawHolds,
+  type WithdrawHoldsOptions,
+} from './application/withdraw-holds.ts';
 import type { TaxYtdIdentityKeyReader } from './application/tax-ytd.ts';
 import { defaultPayoutChannelConfig } from './application/judgement.ts';
 import { FakeChannel } from './infra/channels/fake-channel.ts';
@@ -215,6 +219,11 @@ export interface PayoutWorkerOptions {
   identityKey?: TaxYtdIdentityKeyReader;
   /** B2-09p (BR-WDR-10, D10-619): admin's system audit for the system rejection. */
   systemAudit: (clock: Clock) => WentNegativeAuditPort;
+  /**
+   * B2-05x (BR-WDR-05 新增和解除都记审计): admin's system audit for the reconciliation's recon_diff
+   * holds (system:payout, on the hold's transaction). Required: without it there is no worker.
+   */
+  holdAudit: (clock: Clock) => WithdrawHoldSystemAuditPort;
 }
 
 /** What app.module supplies to the automatic payout decision (BR-WDR-30). */
@@ -307,20 +316,90 @@ function reconBillsFor(
   };
 }
 
+/** B2-05x: the system actors that add withdraw holds (audit_system_actor values). */
+export type WithdrawHoldSystemActor = 'system:ledger' | 'system:payout';
+/** B2-05x: the audit actions of createWithdrawHolds (application/withdraw-holds.ts). */
+const WITHDRAW_HOLD_ACTIONS = ['withdraw_hold.add', 'withdraw_hold.release'] as const;
+export type WithdrawHoldAuditAction = (typeof WITHDRAW_HOLD_ACTIONS)[number];
+
 /**
- * B2-07c: the audit of the system's recon_diff holds. audit_logs records admin writes (its actor
- * is an admin_users row); a hold added by the reconciliation has no admin, so its audit is an info
- * line with the hold's ids only (the hold row itself keeps created_by and source_ref).
+ * B2-05x: admin's system audit writer (createSystemAuditWriter's appendAction), by shape: payout
+ * imports nothing from admin; app.module hands it in. Writes one audit_logs row with admin_id null
+ * and system_actor `actor` on `trx`.
  */
-function systemHoldAudit(logger: RootLogger): AuditPort {
+export interface WithdrawHoldSystemAuditPort {
+  appendAction(
+    trx: Transaction<DB>,
+    input: {
+      readonly appId: string;
+      readonly actor: WithdrawHoldSystemActor;
+      readonly action: WithdrawHoldAuditAction;
+      readonly target: string;
+      readonly before: DB['audit_logs']['before'];
+      readonly after: DB['audit_logs']['after'];
+    },
+  ): Promise<void>;
+}
+
+export interface SystemHoldAuditOptions {
+  /** The audit row's system_actor; never derived from created_by (system:payout-recon has a dash). */
+  readonly actor: WithdrawHoldSystemActor;
+  readonly audit: WithdrawHoldSystemAuditPort;
+  readonly logger: Pick<RootLogger, 'info'>;
+}
+
+/**
+ * B2-05x (BR-WDR-05): the audit port createWithdrawHolds gets for one transaction of a system
+ * writer (daily ledger check, post-credit check: system:ledger; payout reconciliation:
+ * system:payout). Each record is written to audit_logs on `trx` (an audit failure throws out of
+ * add / release and rolls the hold change back), with the action, target, before and after
+ * createWithdrawHolds gives and `actor` as system_actor; created_by stays the caller's. After the
+ * row, the info line withdraw_hold_system_audit (app_id, actor = the caller's created_by, action,
+ * target; no user identifier) is kept as before.
+ */
+export function systemHoldAuditOn(
+  trx: Transaction<DB>,
+  options: SystemHoldAuditOptions,
+): AuditPort {
+  const { actor, audit, logger } = options;
   return {
-    append(input) {
+    async append(input) {
+      const action = WITHDRAW_HOLD_ACTIONS.find((known) => known === input.action);
+      if (action === undefined || input.target === null) {
+        throw new Error('payout: unexpected withdraw hold audit record');
+      }
+      await audit.appendAction(trx, {
+        appId: input.appId,
+        actor,
+        action,
+        target: input.target,
+        before: input.before,
+        after: input.after,
+      });
       logger.info(
         { app_id: input.appId, actor: input.actor, action: input.action, target: input.target },
         'withdraw_hold_system_audit',
       );
-      return Promise.resolve();
     },
+  };
+}
+
+/**
+ * B2-05x: payout's withdraw holds for a system writer, createWithdrawHolds built per transaction
+ * with systemHoldAuditOn (app.module binds the ledger's holds the same way).
+ */
+export function systemWithdrawHolds(
+  options: SystemHoldAuditOptions & {
+    readonly clock: Clock;
+    readonly lockUsersForUpdate: WithdrawHoldsOptions['lockUsersForUpdate'];
+  },
+): WithdrawHolds {
+  const { clock, lockUsersForUpdate } = options;
+  const on = (trx: Transaction<DB>): WithdrawHolds =>
+    createWithdrawHolds({ clock, lockUsersForUpdate, audit: systemHoldAuditOn(trx, options) });
+  return {
+    add: (trx, input) => on(trx).add(trx, input),
+    release: (trx, input) => on(trx).release(trx, input),
   };
 }
 
@@ -665,10 +744,14 @@ export class PayoutModule {
                 config: options.config(db, clock),
                 queue,
                 bills: reconBillsFor(appConfig.appEnv),
-                holds: createWithdrawHolds({
+                // B2-05x (BR-WDR-05): each recon_diff hold writes its audit_logs row
+                // (system:payout) on the hold's transaction; created_by stays system:payout-recon.
+                holds: systemWithdrawHolds({
                   clock,
                   lockUsersForUpdate: options.lockUsersForUpdate,
-                  audit: systemHoldAudit(reconLogger),
+                  actor: 'system:payout',
+                  audit: options.holdAudit(clock),
+                  logger: reconLogger,
                 }),
                 logger: reconLogger,
               }),
