@@ -1,7 +1,9 @@
-// F1-08czf: the configuration centre writes a legal.labor_agreement.* key while a publication is
-// under way. The order is forced, never timed: the other side's transaction holds its uncommitted
-// row, the test waits until PostgreSQL itself reports that the publication is blocked by exactly
-// that backend, and only then lets the other side commit.
+// F1-08czf: a hand edit writes a legal.labor_agreement.* key while a publication is under way. The
+// configuration centre shows these keys read only (config-readonly.int.test.ts), so the edit writes
+// the tables directly, as a save left them while the keys were editable. The order is forced, never
+// timed: the other side's transaction holds its uncommitted row, the test waits until PostgreSQL
+// itself reports that the publication is blocked by exactly that backend, and only then lets the
+// other side commit.
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql, type Kysely } from 'kysely';
 import type { DB } from '@couli/db';
@@ -30,7 +32,7 @@ import {
 const stack = useStack(() => import('@couli/db/testing'));
 const LABOR = 'labor_agreement';
 
-/** The value a configuration centre save leaves: the item at `version` and its history row. */
+/** What a hand edit of the configuration left: the item at `version` and its history row. */
 async function save(trx: Kysely<DB>, appId: string, key: string, value: number, version: number) {
   const json = sql<DB['config_items']['value']>`${JSON.stringify(value)}::jsonb`;
   if (version === 1)
@@ -106,7 +108,7 @@ it.each([
   [KEYS.version, 1],
   [KEYS.resign, 1],
 ])(
-  '[AC-F1-08czf-CONCUR#1] 四键都不存在，发布第 1 版途中配置中心提交了 %s=%i：回 20902，发布零新增，对方写的留着',
+  '[AC-F1-08czf-CONCUR#1] 四键都不存在，发布第 1 版途中另一事务直接写库、提交了 %s=%i：回 20902，发布零新增，对方写的留着',
   async (key, value) => {
     const f = await setup(stack.h);
     const before = await state(stack.h, f.appId);
@@ -135,7 +137,7 @@ it('[AC-F1-08czf-CONCUR#2] 对方只写了 resign_from_version=1：发布先回 
   expect(after.texts).toHaveLength(1);
 });
 
-it('[AC-F1-08czf-CONCUR#3] 四键已有，配置中心把 resign_from_version 改成 2 尚未提交时发第 3 版 min_version=1：等对方提交后回 20001 min_version，配置仍是 2', async () => {
+it('[AC-F1-08czf-CONCUR#3] 四键已有，另一事务直接写库、把 resign_from_version 改成 2 尚未提交时发第 3 版 min_version=1：等对方提交后回 20001 min_version，配置仍是 2', async () => {
   const f = await setup(stack.h);
   await publishLabor(f, 1);
   await publishLabor(f, 2, { min_version: 1 });

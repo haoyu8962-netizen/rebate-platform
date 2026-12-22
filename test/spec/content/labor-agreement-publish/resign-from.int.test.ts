@@ -33,7 +33,7 @@ import {
 const stack = useStack(() => import('@couli/db/testing'));
 const LABOR = 'labor_agreement';
 
-/** What the configuration centre leaves behind: the item holds another value. */
+/** What a hand edit of the configuration left, written directly: the item holds another value. */
 async function configure(f: Setup, value: unknown): Promise<void> {
   const result = await stack.h.db
     .updateTable('config_items')

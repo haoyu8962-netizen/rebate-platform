@@ -357,14 +357,21 @@ const AUTO_READ_ONLY = [
   'withdraw.auto_payout.same_day_policy',
 ];
 
-it('[AC-F1-10e#4] 裁定 14：6 个资金规则标志与 agent.page_guide.routes、external_hosts 不可改（B2-11y 另加自动到账两项策略只读，B1-05zl 另加京东 / 拼多多进店来源只读），其余全部可改', () => {
+it('[AC-F1-10e#4] 裁定 14：6 个资金规则标志与 agent.page_guide.routes、external_hosts 不可改（B2-11y 另加自动到账两项策略只读，B1-05zl 另加京东 / 拼多多进店来源只读，F1-08czf 另加劳务协议四项只读），其余全部可改', () => {
   // B1-05zl (D10-812, D10-833): the jd and pdd shop entry sources are read only as well.
   const shopSourceReadOnly = ['shop.entry.source.jd', 'shop.entry.source.pdd'];
+  // F1-08czf (08 BR-WDR-31): only publishing the labor agreement writes these four.
+  const laborReadOnly = [
+    'legal.labor_agreement.version',
+    'legal.labor_agreement.text_url',
+    'legal.labor_agreement.text_sha256',
+    'legal.labor_agreement.resign_from_version',
+  ];
   const locked = configRegistry()
     .filter((spec) => !spec.adminEditable)
     .map((spec) => spec.key);
   expect(sorted(locked)).toStrictEqual(
-    sorted([...FUND_FLAGS, ...EXTRA, ...AUTO_READ_ONLY, ...shopSourceReadOnly]),
+    sorted([...FUND_FLAGS, ...EXTRA, ...AUTO_READ_ONLY, ...shopSourceReadOnly, ...laborReadOnly]),
   );
   for (const key of FUND_FLAGS) {
     expect(registered(key)).toMatchObject({ permission: 'config.business', adminEditable: false });
