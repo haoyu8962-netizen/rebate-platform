@@ -3,6 +3,7 @@
 // handlers are in ./pay-jobs.ts (order.query, biz.reconcile, and order.close through
 // application/pay-close.ts, B2-15d; bill.recon through application/pay-recon.ts, B2-15j),
 // registered by the worker entry. Also compiled by the `test` project: erasable syntax only.
+import { createHash } from 'node:crypto';
 import type { JobPayload } from '../../platform/index.ts';
 import type { PayChannelCode, PayJobName, PayQueueName } from '../domain/types.ts';
 
@@ -108,9 +109,33 @@ export function orderCloseRunKey(payOrderId: string, runAt: Date): string {
   return `${ORDER_CLOSE_JOB}:${payOrderId}:at${Math.ceil(runAt.getTime() / 1000)}`;
 }
 
-/** singletonKey of the fulfilment job: one queued or active per business object (serial per object); app_id keeps the brands apart. */
+/** What platform/queue accepts as a singletonKey (platform/queue/index.ts, send options). */
+const QUEUE_KEY = /^[A-Za-z0-9:._+-]{1,200}$/;
+
+/**
+ * singletonKey of the fulfilment job: one queued or active per business object (serial per object);
+ * app_id keeps the brands apart. The contract puts no character limit on biz_ref, so an object whose
+ * readable key the queue would refuse (and roll the settlement back) gets the digest of the three
+ * parts instead, unambiguously joined; the prefix keeps it apart from every readable key. The job's
+ * payload names the object either way.
+ */
 export function bizReconcileKey(appId: string, bizType: string, bizRef: string): string {
-  return `biz:${appId}:${bizType}:${bizRef}`;
+  const key = `biz:${appId}:${bizType}:${bizRef}`;
+  if (QUEUE_KEY.test(key)) return key;
+  const object = JSON.stringify([appId, bizType, bizRef]);
+  return `biz-sha256:${createHash('sha256').update(object).digest('hex')}`;
+}
+
+/**
+ * singletonKey of the recovery job a succeeded refund enqueues when the business object's own key is
+ * still held by an earlier biz.reconcile (queue pay is exclusive per key until a job is settled, and
+ * that one may have read the refunded amount already): one per refund, so it is never absorbed. The
+ * refund id alone, not the object's key: with the longest app_id, biz_type and biz_ref of the contract
+ * the two together exceed the queue's 200 characters. Runs of one object stay serial through the
+ * business object lock the handler takes.
+ */
+export function bizReconcileRefundKey(payRefundId: string): string {
+  return `biz-refund:${payRefundId}`;
 }
 
 /** B2-15e: singletonKey of one refund query slot: whole seconds after the refund's creation. */

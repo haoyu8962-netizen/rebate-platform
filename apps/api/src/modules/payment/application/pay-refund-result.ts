@@ -49,6 +49,7 @@ import {
   BIZ_RECONCILE_JOB,
   PAY_QUEUE,
   bizReconcileKey,
+  bizReconcileRefundKey,
   type BizReconcilePayload,
 } from '../jobs/names.ts';
 import {
@@ -88,12 +89,21 @@ export class PayRefundConflict extends Error {
   }
 }
 
-/** Both state lists in effect; a broken value alerts once and falls back (BR-PAY-06 细则). */
+/** The refund state lists a result is judged by: pay.<pay_channel>.refund_{success,fail}_states. */
+export interface PayRefundStates {
+  readonly success: readonly string[];
+  readonly fail: readonly string[];
+}
+
+/**
+ * Both state lists in effect; a broken value alerts once and falls back (BR-PAY-06 细则). The read
+ * may borrow a connection of the process's pool: call it before the transaction, never inside.
+ */
 export async function refundStatesFor(
   deps: Pick<PaySettlementDeps, 'config' | 'logger'>,
   appId: string,
   channel: PayChannelCode,
-): Promise<{ readonly success: readonly string[]; readonly fail: readonly string[] }> {
+): Promise<PayRefundStates> {
   const [successRaw, failRaw] = await Promise.all([
     rawConfigValue(deps.config, appId, refundSuccessStatesKey(channel)),
     rawConfigValue(deps.config, appId, refundFailStatesKey(channel)),
@@ -291,17 +301,27 @@ async function succeedRefund(
     // duplicate: the voucher exists already (excluded by the lock and the CAS; a replay only).
     await deps.ledger.post(trx, refundVoucher(order, succeeded));
     // 入队业务类型的回收任务: biz.reconcile recomputes the entitlement from the paid and refunded
-    // facts (application/pay-fulfillment.ts), serial per object.
+    // facts (application/pay-fulfillment.ts), serial per object. An earlier job of the object that is
+    // not settled yet absorbs this one (null) although it may have read the amount before this
+    // refund: a job under the refund's own key then recomputes after this commit.
     const payload: BizReconcilePayload = {
       app_id: order.app_id,
       biz_type: order.biz_type,
       biz_ref: order.biz_ref,
       pay_order_id: order.id,
     };
-    await deps.queue.send(PAY_QUEUE, BIZ_RECONCILE_JOB, payload, {
-      trx,
-      singletonKey: bizReconcileKey(order.app_id, order.biz_type, order.biz_ref),
-    });
+    const queued =
+      (await deps.queue.send(PAY_QUEUE, BIZ_RECONCILE_JOB, payload, {
+        trx,
+        singletonKey: bizReconcileKey(order.app_id, order.biz_type, order.biz_ref),
+      })) ??
+      (await deps.queue.send(PAY_QUEUE, BIZ_RECONCILE_JOB, payload, {
+        trx,
+        singletonKey: bizReconcileRefundKey(succeeded.id),
+      }));
+    // One SUCCESS per refund (the CAS above), so its own key is free; never commit without a job.
+    if (queued === null)
+      throw new Error('payment: the recovery job of the refund was not enqueued');
   } else {
     const anomaly = await addAnomalyRefundedFen(
       trx,
@@ -375,11 +395,14 @@ async function failRefund(
  * The one result handler (BR-PAY-06 ④ ⑤) on the caller's transaction: see the header. Throws
  * PayRefundConflict when the CAS changed no row (the caller rolls back and answers «not success» /
  * fails the job, so the channel re-sends or the next query comes); the other errors are our own.
+ * `states` are refundStatesFor's of the report's app and channel, read before the transaction: the
+ * handler itself uses no connection but the caller's.
  */
 export async function handleRefundReport(
   deps: PaySettlementDeps,
   trx: Transaction<DB>,
   report: PayRefundReport,
+  states: PayRefundStates,
 ): Promise<PayRefundOutcome> {
   const none: PayRefundOutcome = {
     verdict: { kind: 'rejected' },
@@ -388,7 +411,6 @@ export async function handleRefundReport(
     targetId: null,
   };
   if (!report.ours) return none;
-  const states = await refundStatesFor(deps, report.appId, report.channel);
   const found = await findRefundByOutRefundNo(trx, report.appId, report.outRefundNo);
   if (found === undefined) {
     return { ...none, verdict: { kind: 'mismatch', reason: 'refund_not_found' } };

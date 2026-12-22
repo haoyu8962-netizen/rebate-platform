@@ -42,7 +42,9 @@ import type {
 import {
   PayRefundConflict,
   handleRefundReport,
+  refundStatesFor,
   type PayRefundOutcome,
+  type PayRefundReport,
 } from './pay-refund-result.ts';
 import type { PaySettlementDeps } from './pay-settlement.ts';
 
@@ -192,22 +194,24 @@ export async function runRefundQuery(deps: PayRefundQueryDeps, payload: unknown)
     result.appRef !== undefined &&
     adapter.ownerAppOf({ merchantRef: result.merchantRef, appRef: result.appRef }) ===
       refund.app_id;
+  const report: PayRefundReport = {
+    source: 'query',
+    channel,
+    appId: refund.app_id,
+    ours,
+    outRefundNo: refund.out_refund_no,
+    outTradeNo: result.outTradeNo ?? null,
+    channelTradeNo: result.channelTradeNo ?? null,
+    refundFen: result.refundFen,
+    channelState: result.channelState ?? null,
+    channelRefundNo: result.channelRefundNo ?? null,
+  };
+  const states = await refundStatesFor(deps, refund.app_id, channel);
   let outcome: PayRefundOutcome;
   try {
-    outcome = await deps.db.transaction().execute((trx) =>
-      handleRefundReport(deps, trx, {
-        source: 'query',
-        channel,
-        appId: refund.app_id,
-        ours,
-        outRefundNo: refund.out_refund_no,
-        outTradeNo: result.outTradeNo ?? null,
-        channelTradeNo: result.channelTradeNo ?? null,
-        refundFen: result.refundFen,
-        channelState: result.channelState ?? null,
-        channelRefundNo: result.channelRefundNo ?? null,
-      }),
-    );
+    outcome = await deps.db
+      .transaction()
+      .execute((trx) => handleRefundReport(deps, trx, report, states));
   } catch (error: unknown) {
     // A conflict: another judgement moved the refund first; the job fails and the queue may run
     // it again (then it finds the refund decided and asks nothing). Any other error fails as is.

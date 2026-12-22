@@ -94,6 +94,7 @@ async function settlePaid(
   adapter: PayChannel,
   fresh: PayOrderRow,
   result: Extract<PayQueryResult, { kind: 'ok' }>,
+  successStates: readonly string[],
 ): Promise<PayOrderRow | null> {
   const channel = fresh.pay_channel as PayChannelCode;
   const base = { app_id: fresh.app_id, pay_order_id: fresh.id, pay_channel: channel };
@@ -108,7 +109,7 @@ async function settlePaid(
     order: { status: fresh.status as PayOrderStatus, amountFen: fresh.amount_fen },
     amountFen: facts.amountFen,
     channelState: facts.channelState,
-    successStates: await successStatesFor(deps, fresh.app_id, channel),
+    successStates,
   });
   if (verdict.kind === 'settle') {
     return settlePendingOrder(deps, trx, fresh, {
@@ -147,6 +148,12 @@ export async function resolvePayOrder(
   const answer = answerOf(queried.result);
   const plan = resolvePlanOf(answer, notExistMayClose(queriedAt, seen.expire_at, settings));
   const base = { app_id: appId, pay_order_id: id, pay_channel: seen.pay_channel };
+  // Read before the transaction, which uses no connection but its own; only a paid answer is judged
+  // by the list (an empty one settles nothing).
+  const successStates =
+    plan.kind === 'judge_paid'
+      ? await successStatesFor(deps, appId, seen.pay_channel as PayChannelCode)
+      : [];
   try {
     return await deps.db.transaction().execute(async (trx): Promise<PayResolveOutcome> => {
       await lockBizObject(trx, { appId, bizType: seen.biz_type, bizRef: seen.biz_ref });
@@ -155,7 +162,7 @@ export async function resolvePayOrder(
       let after: PayOrderRow = fresh;
       let settled = false;
       if (plan.kind === 'judge_paid' && queried.result.kind === 'ok') {
-        const paid = await settlePaid(deps, trx, adapter, fresh, queried.result);
+        const paid = await settlePaid(deps, trx, adapter, fresh, queried.result, successStates);
         if (paid !== null) {
           after = paid;
           settled = true;
