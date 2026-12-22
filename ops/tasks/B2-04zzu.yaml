@@ -37,4 +37,4 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/{settlement,orders}/**'
-status: todo
+status: done
