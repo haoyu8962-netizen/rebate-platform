@@ -100,6 +100,8 @@ interface Store {
   };
   /** The account of the stage read; absent: the stage is not judged. */
   account?: { status: string; request_status: string | null; deleted_reason?: string };
+  /** No key can be kept (route() only). */
+  keysDown?: boolean;
   /** Every other record, by id (the ones attemptById reads). */
   byId?: Record<string, unknown>[];
 }
@@ -1144,6 +1146,7 @@ function route(tables?: Tables) {
     recheckedKeys: {
       find: async (_owner, key) => keys.get(key) ?? null,
       remember: async (_owner, key, attemptId) => {
+        if (state.keysDown === true) throw new Error(`redis down ${key}`);
         kept.push({ open: pool.open(), after: pool.sent.length });
         keys.set(key, attemptId);
       },
@@ -2106,40 +2109,34 @@ it('[BR-WDR-02] 读不到复核过的键：50301，不预占、不核验；记�
   expect(text).not.toContain(command.idempotencyKey);
 });
 
-it.each([
-  ['match', SAVED, 'matched'],
-  ['mismatch', { code: 30307 }, 'mismatched'],
-] as const)(
-  '[BR-WDR-02][BR-ID-27] 记不下键、复核得到 %s：记录保留 unknown；撤回后同键重提按原请求号查询，不重新核验',
-  async (outcome, later, status) => {
-    const keys = new Map<string, string>();
-    const f = await harness(
-      { account: NORMAL, latest: [attemptRow('unknown')] },
-      {
-        keys,
-        keysFail: 'remember',
-        save: COOLING,
-        query: async () => {
-          f.state.account = { status: 'normal', request_status: 'cooling' };
-          return outcome;
-        },
+it('[BR-WDR-02][BR-ID-27] 记不下键、复核得到不一致：记录保留 unknown；撤回后同键重提按原请求号查询，不重新核验', async () => {
+  const keys = new Map<string, string>();
+  const f = await harness(
+    { account: NORMAL, latest: [attemptRow('unknown')] },
+    {
+      keys,
+      keysFail: 'remember',
+      save: COOLING,
+      query: async () => {
+        f.state.account = { status: 'normal', request_status: 'cooling' };
+        return 'mismatch';
       },
-    );
-    expect(await f.submit()).toEqual(COOLING);
-    expect(f.writes('pool')).toEqual([]);
+    },
+  );
+  expect(await f.submit()).toEqual(COOLING);
+  expect(f.writes('pool')).toEqual([]);
 
-    const record = attemptRow('unknown');
-    const retried = await harness(
-      { account: NORMAL, latest: [record] },
-      { keys, query: async () => outcome },
-    );
-    expect(await retried.submit()).toEqual(later);
-    expect(retried.query).toHaveBeenCalledExactlyOnceWith(record.vendor_request_id);
-    expect(retried.verify).not.toHaveBeenCalled();
-    expect(retried.events.some(isInsert)).toBe(false);
-    expect(retried.writes('claim').map((write) => write.parameters[0])).toEqual([status]);
-  },
-);
+  const record = attemptRow('unknown');
+  const retried = await harness(
+    { account: NORMAL, latest: [record] },
+    { keys, query: async () => 'mismatch' },
+  );
+  expect(await retried.submit()).toEqual({ code: 30307 });
+  expect(retried.query).toHaveBeenCalledExactlyOnceWith(record.vendor_request_id);
+  expect(retried.verify).not.toHaveBeenCalled();
+  expect(retried.events.some(isInsert)).toBe(false);
+  expect(retried.writes('claim').map((write) => write.parameters[0])).toEqual(['mismatched']);
+});
 
 it('[BR-WDR-02][BR-ID-27] 记不下键、当场核验的是本键自己的记录：结果照记，按记录找得到', async () => {
   const f = await harness(
@@ -2476,3 +2473,33 @@ it('[AC-B1-15ze-U#8] an account already in its cooling period is 10007 at the re
   expect(ended.verify).not.toHaveBeenCalled();
   expect(keys.size).toBe(0);
 });
+
+it.each([
+  [23, 0],
+  [24, 1],
+] as const)(
+  '[AC-B1-15ze-U#9] a match of another key’s record for an account in its cooling period, and this key cannot be kept: 10007 and one warning, the record is matched as of the answer; %i hours after it the same key makes %i new verifications',
+  async (hours, verified) => {
+    const { rows, r } = answeredClosing('query', 'match');
+    r.state.keysDown = true;
+    rows.slow = { at: FAULTS['the users lock'], pass: () => r.clock.advanceMs(WAIT_MS) };
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 10007 });
+    rows.slow = undefined;
+    expect(rows.attempts()).toMatchObject([
+      { status: 'matched', row_version: 2, resolved_at: ANSWERED_AT },
+    ]);
+    expect(rows.accounts()).toEqual([]);
+    expect(rows.keys()).toEqual([]);
+    expect(r.keys.size).toBe(0);
+    const warned = r.lines.filter(({ msg }) => msg === 'payout_account_rechecked_key_not_kept');
+    expect(warned).toHaveLength(1);
+    expect(JSON.stringify(r.lines)).not.toContain(CLOSED_KEY);
+
+    delete r.state.account;
+    r.clock.set(new Date(ANSWERED_AT.getTime() + hours * 3_600_000));
+    rows.nextRequest();
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 0 });
+    expect(r.verify).toHaveBeenCalledTimes(verified);
+    expect(r.query).toHaveBeenCalledTimes(1);
+  },
+);

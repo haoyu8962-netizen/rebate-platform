@@ -58,20 +58,22 @@
 //   arrived (得到结果的时刻), read from the Clock once, right after the call: the reuse period runs
 //   from there, not from the end of a lock wait or of a failed claim. An unknown has no answer to
 //   date: its unknown_at is the instant the record becomes unknown, so the write reads the Clock.
-//   One answer is not owed by itself: the mismatch of a recheck. The record rechecked is always another
-//   key's (this key's own record is answered in (b) without a query), and a mismatched record is
-//   not reused, so writing it alone would make this key, sent again, pay for a new verification or
-//   meet the daily limit. Only the claim that stores this key's 30307 writes it; when that claim
-//   does not commit, the record stays unknown: the key sent again asks for the result once more by
-//   the original vendor_request_id and answers 30307, with no new record and no quota taken, and
-//   the background recheck ends the record if the key never comes back. It is owed only once trx
-//   found the account in deletion or closed under its users row lock (「Account deletion」): after a
+//   One answer is not owed by itself: the mismatch of a recheck. The record rechecked is always
+//   another key's (this key's own record is answered in (b) without a query), and a mismatched
+//   record is not reused, so writing it alone would make this key, sent again, pay for a new
+//   verification or meet the daily limit. Only the claim that stores this key's 30307 writes it;
+//   when that claim does not commit, the record stays unknown: the key sent again asks for the
+//   result once more by the original vendor_request_id and answers 30307, with no new record and no
+//   quota taken, and the background recheck ends the record if the key never comes back. It is owed
+//   only once trx found the account in deletion or closed under its users row lock (「Account deletion」): after a
 //   10007 this key is kept with the record first (next item), so it finds the mismatch without
 //   paying again; after a 10002 the account sends no key again.
 // - this key, when its request used another key's record and was refused with 10007: kept with that
 //   record's id (infra/payout-verify-answer-keys.ts) before the record's result, so that there is
-//   no moment with the answer but not the key. When it cannot be kept, one warning is logged and
-//   the record's result is not written alone: an unknown record stays unknown.
+//   no moment with the answer but not the key. When it cannot be kept, one warning is logged; a
+//   match is written all the same (「落结果时账号已进入注销」: the record becomes matched, and the
+//   key sent again reuses it by the fingerprint within the reuse period), a mismatch is not: the
+//   key could not find it and would pay again, so the record stays unknown.
 // - the blocklist hit of a 44001 (BR-ID-36), once per refusal, also when the reservation judged it
 //   and then failed to commit. If it fails, a request answered 44001 fails (50001); a request that
 //   already failed keeps its own error and one warning is logged.
@@ -116,9 +118,10 @@
 // on the reservation answers the key by that record — only for the same card and real-name record,
 // and for 30 days from the latest 10007 given to a request that used it: anything else is a new
 // request, never 20901 (BR-WDR-02 细则「核验记录是另一个键留下的」). What was kept is read once, before
-// anything is reserved: unreadable → 50301, nothing called. A key that could not be kept leaves an
-// unknown record unknown: the key sent again then finds it by the fingerprint and asks the vendor by
-// the original vendor_request_id, unless the background recheck ended the record first.
+// anything is reserved: unreadable → 50301, nothing called. A key that could not be kept finds
+// the record by the fingerprint only, as any other key: matched within its reuse period; left
+// unknown by a mismatch, it is asked for once more by the original vendor_request_id, unless the
+// background recheck ended it first.
 //
 // Re-verification (B1-02zq; BR-WDR-01 细则「位置与返回码」): createPayoutAccountChange judges the gate
 // of reverify-gate.ts first, for both methods: the claim's post-miss checks judged the step-up token
@@ -265,7 +268,7 @@ export interface OwedWrites {
   };
   /**
    * Another key's record used by a request refused with 10007: keeps this key with it, before
-   * `result` is written. False: it could not be, and that record stays as it is.
+   * `result` is written. False: it could not be, and a mismatch of that record is not written.
    */
   key?: () => Promise<boolean>;
   /** The blocklist hit this request was refused for. */
@@ -833,9 +836,10 @@ export async function settlingOwed<T>(
   const [ended] = await Promise.allSettled([claim(owed)]);
   const failed = ended.status === 'rejected';
   const { result, key, hit } = owed;
-  const findable = key === undefined || (await key());
-  // Nothing to write when the claim moved the record itself and resolved: that is its commit.
-  if (findable && result !== undefined && (failed || !result.inClaim)) {
+  const kept = key === undefined || (await key());
+  // Nothing to write when the claim moved the record itself and resolved: that is its commit; nor a
+  // mismatch this key could not find again (file header).
+  if (result !== undefined && (failed || !result.inClaim) && (kept || result.to !== 'mismatched')) {
     const { attempt, to, answeredAt } = result;
     try {
       await db.transaction().execute(async (tx) => {
