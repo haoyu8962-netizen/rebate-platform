@@ -1,0 +1,83 @@
+{
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": false,
+    "note": "首轮要求分别覆盖总开关关闭且无入口字典、缺少总开关却写了可见、同一设备切换两位名单内用户。补齐后第二轮接受。4 条先行规则在入口字段按预期失败，测试类型与证据形状通过。"
+  },
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 2,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "两次独立核对生产接线与身份隔离，最终树 e4e078d8 只在查询时取得数据库句柄，启动时不读手机。rounding、sign、partial_refund 均不涉及。idempotency 为只读，concurrency 请求状态隔离，clock 未新增读取，app_id 与当前用户共同限定查询。无 S0、S1、S2。"
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 2,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "Opus 5.5 xhigh 复核两轮。第一版在全量 API 测试发现精简数据库初始化的 10 条失败。改为按需取得句柄，第二轮确认接线、显式隐藏、异常收起、换号与版本变化。23 文件 502 条全绿，包含上述 10 条。"
+    }
+  ],
+  "risk_note": "内测入口依赖当前账号绑定状态，服务端准入不变。仅名单内且未显式隐藏的用户每份配置多读一次手机绑定状态，未安装开关的旧应用保留原字典。总开关与名单模式沿用 5 秒缓存，名单内容与字典沿用普通缓存。最终实现树定向 502 条及基础 10 步通过。完整合入门禁由 PR CI 运行。 2026-12-22 负责人要求合并后变基到主干 4e592a965，原头 c310fb831，规则与实现两个补丁的增删行不变，先红在新规则提交上重跑。评审说明里的提交号是变基前的。 规划版本升级只澄清了规则文字，台账指纹由「BR-AI-12: e14696942da7」更新为「BR-AI-12: 427530af8740」，agentOpen 只认 agent.enabled 为 true，没有值即关闭，与新条文一致，代码不变。",
+  "spec_ref": "269886223a353ba88451a5b236591c94f18518ea",
+  "spec_commit": "423710b607836f76d86f4731536e6d666288171e",
+  "task": "B3-03u",
+  "red_tests": [
+    "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#1][BR-AI-12] 内测中游客和名单外已绑定账号不可见，基础字典不能强开",
+    "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#2][BR-AI-12] 名单内未绑只收起入口，绑定后能立即展示，切账号时不能复用可见状态",
+    "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#3][BR-AI-12] 全量面向游客和未绑账号，仍尊重主动隐藏和总开关",
+    "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#4][BR-AI-12] 已绑定内测成员尊重显式隐藏，无关开关不影响可见性"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "423710b607836f76d86f4731536e6d666288171e",
+      "tree": "0f5f5b3a014c995fa2b3350ee781739f86dfbde2",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T09:27:55Z",
+      "finished_at": "2026-12-22T09:29:50Z",
+      "red_tests": [
+        "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#1][BR-AI-12] 内测中游客和名单外已绑定账号不可见，基础字典不能强开",
+        "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#2][BR-AI-12] 名单内未绑只收起入口，绑定后能立即展示，切账号时不能复用可见状态",
+        "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#3][BR-AI-12] 全量面向游客和未绑账号，仍尊重主动隐藏和总开关",
+        "test/spec/agent/entry-visibility/eligibility.int.test.ts > [AC-B3-03u#4][BR-AI-12] 已绑定内测成员尊重显式隐藏，无关开关不影响可见性"
+      ],
+      "expected": ["test/spec/agent/entry-visibility/eligibility.int.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "1f2535c8fef0faa013bb460bdfecdfc908086a42ec25743614e87e79f3c6538f"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "7ecd25e9f8e3ac8a2c4035b04dfb2d01dc8c862c",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
