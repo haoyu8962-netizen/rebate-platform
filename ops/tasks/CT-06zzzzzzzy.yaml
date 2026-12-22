@@ -1,0 +1,30 @@
+id: CT-06zzzzzzzy
+repo: rebate-platform
+title: 'CT-06zzzzzzzy：codex-run 可用显式变量 COULI_CODEX_ACCOUNT_DIR 指定第二个已登录的 Codex 账号目录；直接设 CODEX_HOME 照旧拒绝（D10-4339）'
+type: guard-change
+# 2026-12-22 入账（编排 D10-4339、D10-4341）。负责人 2026-12-22 同意轮换使用自己登录过的第二个 Codex 账号；规划/11 §2.4「第二个账号」（couli #166）。门禁工具第三类改动，合并照 ops/approvals.yaml 第 16、24 条由编排逐行核 diff 后加标签。
+# 起因：默认账号当天撞用量上限，写测与评审停几小时。codex-run.sh 的 resolve_tools 遇非默认 CODEX_HOME 直接拒绝，当初的理由是没登录过的独立目录会 401；负责人登录过的目录没有这个问题。
+# 做（照 resolve_claude_account 的现成写法，只在 codex 引擎生效）：
+# (1) tools/agent/codex-run.sh 加 resolve_codex_account：COULI_CODEX_ACCOUNT_DIR 不设或为空 → 用默认账号，行为逐字不变；设了 → 须是绝对路径、已存在的目录，否则退出 2；解析软链接后落在脚本所在仓库、可信副本、任务工作树、运行目录（COULI_RUNS）任一之内 → 拒绝（退出 2）。通过后只在启动 codex 子进程时设 CODEX_HOME=该目录，不改本脚本与其他子进程的环境。
+# (2) 直接设非默认 CODEX_HOME 照旧拒绝（冻结 codex-run.test.ts 的 CODEX_HOME 两条不动），同时设了两个变量也拒绝。claude-independent 引擎忽略这个变量，不传给子进程。命令行参数里出现 COULI_CODEX_ACCOUNT_DIR 或 CODEX_HOME 照旧按不认识的参数退出 2。
+# (3) 不读、不复制、不打印该目录里的任何文件；meta.json 加 codex_account，只记目录名（basename），默认账号记 default；日志、报错与 --dry-run 只出现目录名，不出现完整路径。
+# (4) 沙箱、忽略用户配置与规则、关闭 skill 与插件、模型、推理档位等参数两个账号逐字相同；换账号不重置轮次、不改熔断与容量退轮的算法。
+# (5) tools/agent/README.md：§6 禁用条改成「直接设 CODEX_HOME」，另加「第二个账号」一段；meta.json 字段表加 codex_account；--help 的 env 段加一行。不写任何本机路径。
+# 工具测试由无上下文的独立 Claude 先写（先红，照 CT-06zzzz 先例；Codex 额度用尽期间），另一个上下文再实现。至少钉：① 不设变量时子进程没有 CODEX_HOME、argv 与现在逐字相同、meta 记 default；② 设合法目录时子进程 CODEX_HOME 等于解析后的目录、argv 与 ① 逐字相同、meta 只记目录名；③ 相对路径、不存在、是文件 → 退出 2 且没有启动 codex；④ 直接落在、以及经软链接落在仓库、可信副本、工作树、运行目录内 → 拒绝；⑤ 直接设 CODEX_HOME、或两者同设 → 拒绝；⑥ stdout、stderr、meta、dry-run 都不出现完整路径，目录里放的假凭据文件内容不出现在任何输出、修改时间不变；⑦ claude-independent 引擎下子进程没有 CODEX_HOME；⑧ 换账号后计次不变。
+# 不做：自动切换账号、按额度挑账号、读额度；不改 dispatch.sh 的派工逻辑（环境变量照常传下去即可，若不传则补传并单测）。脚本合并前不得使用第二个账号。
+# 冻结约束：现有工具测试与规则测试不改、须全绿，多红一条就停下报编排。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/agent/codex-run{.sh,.test.ts}'
+  - 'tools/agent/claude-run.test.ts'
+  - 'tools/agent/dispatch{.sh,.test.ts}'
+  - 'tools/agent/meta{,.test}.ts'
+  - 'tools/agent/testing/**'
+  - 'tools/agent/README.md'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify:fast'
+status: todo
