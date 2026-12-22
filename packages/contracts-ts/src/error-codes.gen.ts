@@ -38,7 +38,7 @@ export const errorCodes = {
   10003: {
     http: 403,
     http_also: [],
-    meaning: "需要二次验证（含 step_up_token 过期）；后台 step-up 带 data.tier ∈ {sudo, strict}（所需档位，2026-11-23 起；旧值 totp / sms 过渡期保留在枚举里，后台按 sudo / strict 判定）；data.tier 与 data.reason 二者其一，只带 data.reason 的不弹验证；data.reason=verify_phone_missing 不再用于二次验证守卫，只留在请求发二次验证短信码、通知渠道重测短信两处业务前置上（BR-ID-34）",
+    meaning: "需要二次验证（含 step_up_token 过期）；后台 step-up 带 data.tier ∈ {sudo, strict}（所需档位，2026-11-23 起；旧值 totp / sms 过渡期保留在枚举里，后台按 sudo / strict 判定）；data.tier 与 data.reason 二者其一，只带 data.reason 的不弹验证；data.reason=verify_phone_missing 不再用于二次验证守卫，只作短信类操作的业务前置：请求发二次验证短信码、选短信提交二次验证、通知渠道重测短信三处（BR-ID-34）",
     action: "用户侧：弹 StepUpSheet，验证方式按 BR-ID-08（已绑手机号用短信，未绑手机号的注销用第三方重新授权），拿到 step_up_token 后沿用原幂等键重放；后台：按 data.tier（sudo / strict）弹 StepUpModal（sudo 通过后窗口重新起算，strict 只用于这一次操作），在本人已开启的短信或动态码里选一种完成后重放；verify_phone_missing 不弹验证，提示先登记验证手机号",
     retry: "验证后",
     retry_kind: "after_action",
