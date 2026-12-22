@@ -41358,7 +41358,7 @@ components:
         §1.6). Codes are defined by the contract line (no enums/ entry, same as ArticleCategory);
         the list follows the help-centre board and grows or shrinks with it under the enum
         extension rules: getting_started = 新手教程, rebate_settlement = 返利与结算, orders_claims =
-        订单与找回, withdraw = 提现, invite = 邀请好友, account_privacy = 账号与隐私. Only an article of
+        订单, withdraw = 提现, invite = 邀请好友, account_privacy = 账号与隐私. Only an article of
         category help may carry one.
       enum:
         - getting_started

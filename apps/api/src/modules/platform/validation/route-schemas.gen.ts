@@ -3063,7 +3063,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
         },
         "help_section": {
           "type": "string",
-          "description": "Sub-section of a help article (04 §3.2 articles.help_section; 变更记录 20261020-内容线默认回写\n§1.6). Codes are defined by the contract line (no enums/ entry, same as ArticleCategory);\nthe list follows the help-centre board and grows or shrinks with it under the enum\nextension rules: getting_started = 新手教程, rebate_settlement = 返利与结算, orders_claims =\n订单与找回, withdraw = 提现, invite = 邀请好友, account_privacy = 账号与隐私. Only an article of\ncategory help may carry one.\n",
+          "description": "Sub-section of a help article (04 §3.2 articles.help_section; 变更记录 20261020-内容线默认回写\n§1.6). Codes are defined by the contract line (no enums/ entry, same as ArticleCategory);\nthe list follows the help-centre board and grows or shrinks with it under the enum\nextension rules: getting_started = 新手教程, rebate_settlement = 返利与结算, orders_claims =\n订单, withdraw = 提现, invite = 邀请好友, account_privacy = 账号与隐私. Only an article of\ncategory help may carry one.\n",
           "enum": [
             "getting_started",
             "rebate_settlement",

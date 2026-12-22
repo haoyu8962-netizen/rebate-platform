@@ -1,0 +1,27 @@
+id: CT-24zzzb
+repo: rebate-platform
+title: '契约文案：帮助中心分类名 help.section.orders_claims.name 由「订单与找回」改为「订单」（负责人 2026-12-18 定不做订单找回）'
+type: contract
+# 2026-12-22 入账（编排 D10-4374）。依据：08 BR-TEXT-14 细则「找回停用后的文案」；规划 docs/changes/20261218-不做订单找回改为订单帮助.md。F1-12b 的新帮助页从字典取这个名字，本单先合。
+# 只改这一个默认值、openapi.yaml 里 ArticleHelpSection 说明的同一个词，以及两份生成物。分类编码 orders_claims、枚举、表结构、.desc 与其他找回文案都不动。
+# 词表：该键在 specs/fund-term-keys.yaml 归 ordinary（清单里的编排默认，08 没单列），不是资金术语；归类与例外表都不动，不用走资金类评审。
+# 已知：冻结用例 h5-help/source.test.ts 断言源码不得写死旧名，换字后照样通过，但不再能防新名「订单」被写死；这个词太常见，不为它改用例。
+# 不做：安卓、鸿蒙、后台、接口其余的找回清理，等负责人定排期。
+refs: [BR-TEXT-14]
+refs_hash:
+  BR-TEXT-14: 023e80ec2094
+deps: []
+paths:
+  - 'contracts/texts.default.json'
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts' # 后一份与下面三份由契约生成，本单没有变化，按校验要求列入
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+  - 'pnpm contracts:check'
+status: todo
+pr: null
