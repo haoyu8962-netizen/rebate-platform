@@ -7,10 +7,10 @@ type: impl
 # 做：
 # (1) totp.ts 保留 verify(): Promise<boolean> 原样（冻结 test/spec/admin/{totp,totp-window,bootstrap} 按 toBe(true / false) 断言），另加三态方法（如 check → ok / wrong / replay：窗口内有相符步长但都 consume 失败为 replay），verify 由它派生；端口失败照旧直接抛出。verify-super.ts、bootstrap.ts 不改。
 # (2) 登录第二步、首次绑定：replay 回 20003 data.reason=totp_used，不调 recordFailure、不清零已有计数，凭证照 wrongCode 的方式放回，可在同一步重输；锁定中照旧先回 10009。二次验证：replay 回 20003 totp_used、不计数、不签令牌（已锁定账号的会话照旧由 admin_token 校验回 10001）。窗口内无相符步长仍是错码 20002、计数。重放只记服务端安全日志，不写 audit_logs、不告警。
-# (3) 契约：error-codes.yaml 20003 的 meaning / action 照 13 §13.11 新行改并加 data.reason: [totp_used]，20002 meaning 补「同码重放不归本码」；openapi adminBindTotp、adminVerifyTotp 的 x-error-codes 加 20003、描述补一句；重生成 packages/contracts-ts 与路由生成物（只增，oasdiff 预期不报破坏，未实跑）。控制器把 totp_used 带进 data，msg 用 BR-TEXT-14 表 B 原文。
-# (4) FU-CONTRACT-10003-ACTION：error-codes.yaml:44-54 的 10003，meaning 里「选短信验证而账号未登记验证手机号时只带 verify_phone_missing」与 action 里「verify_phone_missing 不弹验证，提示先登记验证手机号」改成 13 §13.11 10003 行现行口径（verify_phone_missing 不再用于二次验证守卫，只留在发二次验证短信码、通知渠道重测短信两处前置；后台在本人已开启的方式里选一种，D10-4214 ③）。只改说明文字，tier / reason 枚举与 data 不动；冻结 [AC-CT-24zzv#7] 要求两段都含 sudo、strict，不含「动态码档 / 短信档 / totp tier」类旧词。
+# (3) 契约：error-codes.yaml 20003 的 meaning / action 照 13 §13.11 新行改并加 data.reason: [totp_used]，20002 meaning 补「同码重放不归本码」；openapi adminBindTotp、adminVerifyTotp 的 x-error-codes 加 20003、描述补一句；adminStepUp 的 x-error-codes 已有 20003，描述（约 l.8466，现写「A wrong code is 20002 …; an expired or voided SMS code is 20003」）补上「动态码同码重放是 20003 data.reason=totp_used，不计连续失败」（D10-4334 ③）；重生成 packages/contracts-ts 与路由生成物（只增，oasdiff 预期不报破坏，未实跑）。控制器把 totp_used 带进 data，msg 用 BR-TEXT-14 表 B 原文。
+# (4) FU-CONTRACT-10003-ACTION：error-codes.yaml:44-54 的 10003 只改 meaning——「选短信验证而账号未登记验证手机号时只带 data.reason=verify_phone_missing」改成 13 §13.11 10003 行现行口径：verify_phone_missing 不再用于二次验证守卫，只留在请求发二次验证短信码、通知渠道重测短信两处业务前置。action 不动，「verify_phone_missing 不弹验证，提示先登记验证手机号」照 13 §13.11 保留（D10-4334 ③）；tier / reason 枚举与 data 不动；守住冻结 [AC-CT-24zzv#7]（两段都含 sudo、strict，不含「动态码档 / 短信档 / totp tier」类旧词）。
 # 改冻结规则测试两条（modify_existing，rule_change BR-ID-34）：step-up/verification.int.test.ts 的 [AC-F1-06l#15] 与 [AC-F1-06l#16]，只把重放那几处 20002 改成 20003 + totp_used；不是资金类测试，编排核 diff 后按 approvals 第 24 条加标签。
-# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-06zz-REPLAY#n]：① 第二步：同一步长先登录成功，再拿新凭证交同码 → 20003 totp_used、failed_login_count 不变、凭证仍可用，下一步长的码登录成功；② 首次绑定重放同码 → 20003 totp_used、不绑定、不计数、凭证可重试；③ 二次验证：刚登录或刚 strict 通过后同一步长再交同码 → 20003 totp_used、不签令牌、计数不变，换下一步长的码通过；④ 已有 4 次失败时连续重放 3 次不锁定，之后一次真错码才锁；⑤ 契约：20003 的 data.reason 含 totp_used，两个登录操作的 x-error-codes 含 20003，10003 说明不再写「选短信验证而未登记」。错码仍 20002 计数由现有冻结用例钉，不另写。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-06zz-REPLAY#n]：① 第二步：同一步长先登录成功，再拿新凭证交同码 → 20003 totp_used、failed_login_count 不变、凭证仍可用，下一步长的码登录成功；② 首次绑定重放同码 → 20003 totp_used、不绑定、不计数、凭证可重试；③ 二次验证：刚登录或刚 strict 通过后同一步长再交同码 → 20003 totp_used、不签令牌、计数不变，换下一步长的码通过；④ 已有 4 次失败时连续重放 3 次不锁定，之后一次真错码才锁；⑤ 契约：20003 的 data.reason 含 totp_used，两个登录操作的 x-error-codes 含 20003，adminStepUp 的描述写明重放回 20003 totp_used，10003 的 meaning 不再写「选短信验证而账号未登记」、action 仍含「verify_phone_missing 不弹验证」。错码仍 20002 计数由现有冻结用例钉，不另写。
 # 不做：前端（F1-08czh）；verify-super 命令行；二次验证错码正好触发锁定时仍回 20002 的既有行为（登记 FU-STEPUP-LOCK-STILL-20002，D10-4333 (5)，另开单）；短信一支的 reason（04 §7 留给契约线按 13 §13.11 定）。
 # 冻结约束：除上面两条外现有规则测试一律不改、须全绿，多红一条就停下报编排。与在途 F1-06zy（todo，也改 admin-step-up.ts）谁后做谁变基；openapi 与在途契约单（CT-24zzz 等）照契约槽排队。评审档按可信工具按路径算；证据边界照实写（测试机假数据，没有 staging 闭环不写验收完成）。
 refs: [BR-ID-34, BR-TEXT-14]
@@ -23,7 +23,7 @@ paths:
   - 'apps/api/src/modules/admin/application/{admin-login,admin-step-up}{,.test}.ts'
   - 'apps/api/src/modules/admin/http/admin/{auth,step-up}.controller{,.test}.ts'
   - 'contracts/error-codes.yaml'
-  - 'contracts/openapi.yaml' # 只加 adminBindTotp / adminVerifyTotp 的 20003 与描述
+  - 'contracts/openapi.yaml' # adminBindTotp / adminVerifyTotp 加 20003 与描述，adminStepUp 只改描述
   - 'packages/contracts-ts/**'
   - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts'
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
