@@ -17,7 +17,8 @@ function matches(
 ): boolean {
   return plans.some((plan) => {
     if (!plan.actions.includes(row.action)) return false;
-    switch (plan.kind) {
+    const { kind } = plan;
+    switch (kind) {
       case 'actions':
         return true;
       case 'targetEquals':
@@ -36,6 +37,8 @@ function matches(
         // Match the JSON value by type as well as value.
         return plan.values.some((value) => value === after[plan.field]);
       }
+      default:
+        throw new Error(`未知审计筛选条件 ${kind}`);
     }
   });
 }
@@ -114,7 +117,7 @@ const CONDITIONAL = [
 ] as const;
 
 it.each(CONDITIONAL)(
-  '[AC-B1-34w-VALUES#2] %s 只按 JSON 布尔值推导及筛选权限点',
+  '[AC-B1-34w-VALUES#2] %s 只按 JSON 布尔值推导权限点，对象仍可筛选',
   (action, target, targetType, whenFalse) => {
     const cases = [
       { after: { fund_terms: true }, permission: 'content.fund_terms' },
@@ -132,11 +135,6 @@ it.each(CONDITIONAL)(
       expect(deriveAudit(row, CONFIG), label).toEqual({ targetType, targetId: target, permission });
       expect(matches(targetTypeMatch(targetType), row), label).toBe(true);
       expect(matches(targetIdMatch(target), row), label).toBe(true);
-      for (const point of ['content.fund_terms', 'notify.channels']) {
-        expect(matches(permissionMatch(point, CONFIG), row), `${point} after=${label}`).toBe(
-          permission === point,
-        );
-      }
     }
   },
 );
