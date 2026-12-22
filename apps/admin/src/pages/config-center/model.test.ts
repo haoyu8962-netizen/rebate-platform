@@ -134,3 +134,37 @@ it('[AC-F1-08czb-UNIT#1] 提现设置四类键的生效说明各自照服务端�
   expect(unwired).not.toContain('不一定立刻生效');
   expect(other).not.toMatch(/尚未接入|暂不生效/u);
 });
+
+it('[AC-F1-08czd-UNIT#1] 提现设置里不在提交提现单时读的三类 withdraw.* 键各给专属说明，其余照通用句', () => {
+  const reverify = effectTextOf(row('withdraw.dormant_reverify_days'));
+  const verifyKeys = [
+    'withdraw.payout_account_verify_per_day',
+    'withdraw.payout_account_verify_inflight_timeout_sec',
+    'withdraw.payout_account_verify_recheck_minutes',
+    'withdraw.payout_account_verify_reuse_hours',
+  ];
+  const change = effectTextOf(row('withdraw.payout_account_change_per_month'));
+
+  expect(reverify).toBe(t.drawer.dormantReverifyEffectText);
+  for (const key of verifyKeys)
+    expect(effectTextOf(row(key)), key).toBe(t.drawer.payoutAccountVerifyEffectText);
+  expect(change).toBe(t.drawer.payoutAccountChangeEffectText);
+
+  const special = [reverify, t.drawer.payoutAccountVerifyEffectText, change];
+  for (const text of special) {
+    expect(text.startsWith('保存后立即生效')).toBe(true);
+    expect(text).not.toContain('提现单');
+  }
+  expect(reverify).toContain('重新验证');
+  expect(t.drawer.payoutAccountVerifyEffectText).toContain('核验');
+  expect(t.drawer.payoutAccountVerifyEffectText).toContain('正在进行的核验');
+  expect(change).toContain('收款账号');
+
+  // Keys read when a withdrawal is submitted keep the general sentence.
+  for (const key of [
+    'withdraw.min_amount_fen',
+    'withdraw.payout_methods',
+    'withdraw.daily_count_per_user',
+  ])
+    expect(effectTextOf(row(key)), key).toBe(t.drawer.withdrawEffectText);
+});

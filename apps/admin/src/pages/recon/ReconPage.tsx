@@ -185,6 +185,11 @@ interface CloseFlow {
    * through later submits until a definite answer (see stillUnknown).
    */
   readonly unknown?: boolean;
+  /**
+   * F1-08czd: a 20001 on the field unlocked the dialog after an unknown outcome; a read sent then
+   * may still be on its way, so a later success still reads again (kept until the dialog closes).
+   */
+  readonly rereadOnSuccess?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -211,6 +216,11 @@ interface WriteOffFlow {
    * through later submits until a definite answer (see stillUnknown).
    */
   readonly unknown?: boolean;
+  /**
+   * F1-08czd: a 20001 on the field unlocked the dialog after an unknown outcome; a read sent then
+   * may still be on its way, so a later success still reads again (kept until the dialog closes).
+   */
+  readonly rereadOnSuccess?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -237,6 +247,11 @@ interface ClawbackFlow {
    * through later submits until a definite answer (see stillUnknown).
    */
   readonly unknown?: boolean;
+  /**
+   * F1-08czd: a 20001 on the field unlocked the dialog after an unknown outcome; a read sent then
+   * may still be on its way, so a later success still reads again (kept until the dialog closes).
+   */
+  readonly rereadOnSuccess?: boolean;
   readonly fieldError?: string;
   readonly error?: string;
   readonly canSubmit: boolean;
@@ -276,6 +291,27 @@ interface RestoreFlow {
  */
 function stillUnknown(flow: { readonly unknown?: boolean }): { readonly unknown?: true } {
   return flow.unknown === true ? { unknown: true } : {};
+}
+
+/** F1-08czd: the reread-on-success mark of a dialog state, carried into the state rebuilt from it. */
+function stillReread(flow: { readonly rereadOnSuccess?: boolean }): {
+  readonly rereadOnSuccess?: true;
+} {
+  return flow.rereadOnSuccess === true ? { rereadOnSuccess: true } : {};
+}
+
+/**
+ * F1-08czd: the mark for the state a 20001 on the field rebuilds: set when the body it unlocks was
+ * locked or had an unknown outcome (a read sent then may still be on its way), or already set.
+ */
+function rereadAfterUnlock(flow: {
+  readonly locked?: boolean;
+  readonly unknown?: boolean;
+  readonly rereadOnSuccess?: boolean;
+}): { readonly rereadOnSuccess?: true } {
+  return flow.unknown === true || flow.locked === true || flow.rereadOnSuccess === true
+    ? { rereadOnSuccess: true }
+    : {};
 }
 
 export interface ReconPageProps {
@@ -671,6 +707,7 @@ function ReconContent({
         ? { locked: true, body: current.body }
         : {}),
       ...stillUnknown(current),
+      ...stillReread(current),
       canSubmit: true,
     });
   };
@@ -688,6 +725,7 @@ function ReconContent({
       body: payload,
       ...(current.locked === true ? { locked: true } : {}),
       ...stillUnknown(current),
+      ...stillReread(current),
       canSubmit: true,
     };
     setFlow(sending);
@@ -705,8 +743,9 @@ function ReconContent({
       setFlow(undefined);
       applyItem(response.data.recon_diff);
       // After an unknown outcome a read sent then may still be on its way with the older state:
-      // read again so that read is dropped and the server's latest state is shown.
-      if (sending.locked === true) {
+      // read again so that read is dropped and the server's latest state is shown (also after
+      // a 20001 on the reason unlocked it, F1-08czd).
+      if (sending.locked === true || sending.rereadOnSuccess === true) {
         reload();
         readDetailAgain();
       }
@@ -721,6 +760,7 @@ function ReconContent({
           sending: false,
           ...(sending.locked === true ? { locked: true, body: payload } : {}),
           ...stillUnknown(sending),
+          ...stillReread(sending),
           canSubmit: true,
           ...patch,
         });
@@ -737,6 +777,7 @@ function ReconContent({
           summary: current.summary,
           requestKey: current.requestKey,
           sending: false,
+          ...rereadAfterUnlock(sending),
           canSubmit: true,
           // G3: after an unknown outcome the field error also says that earlier submit had no effect
           // (the notice goes away, so it must not look as if the new error simply replaced it).
@@ -811,6 +852,7 @@ function ReconContent({
       note: sent,
       ...(current.locked === true ? { locked: true } : {}),
       ...stillUnknown(current),
+      ...stillReread(current),
       canSubmit: true,
     });
   };
@@ -851,6 +893,7 @@ function ReconContent({
       note: current.note,
       ...(current.locked === true ? { locked: true } : {}),
       ...stillUnknown(current),
+      ...stillReread(current),
       canSubmit: true,
     };
     setWriteOff(sending);
@@ -868,8 +911,9 @@ function ReconContent({
       if (!alive.current) return;
       setWriteOff(undefined);
       applyItem(response.data.recon_diff);
-      // Locked by an unknown outcome (or a 40901): drop any older read still on its way.
-      if (sending.locked === true) {
+      // Locked by an unknown outcome (or a 40901), or unlocked after one (F1-08czd): drop any older
+      // read still on its way.
+      if (sending.locked === true || sending.rereadOnSuccess === true) {
         reload();
         readDetailAgain();
       }
@@ -897,6 +941,7 @@ function ReconContent({
           summary: current.summary,
           requestKey: current.requestKey,
           phase: 'editing',
+          ...rereadAfterUnlock(sending),
           canSubmit: true,
           // G3: after an unknown outcome the field error also says that earlier submit had no effect.
           fieldError:
@@ -979,6 +1024,7 @@ function ReconContent({
       note: sent,
       ...(current.locked === true ? { locked: true } : {}),
       ...stillUnknown(current),
+      ...stillReread(current),
       canSubmit: true,
     });
   };
@@ -1002,6 +1048,7 @@ function ReconContent({
       note: current.note,
       ...(current.locked === true ? { locked: true } : {}),
       ...stillUnknown(current),
+      ...stillReread(current),
       canSubmit: true,
     };
     setClawback(sending);
@@ -1018,8 +1065,9 @@ function ReconContent({
       if (!alive.current) return;
       setClawback(undefined);
       applyItem(response.data.recon_diff);
-      // Locked by an unknown outcome (or a 40901): drop any older read still on its way.
-      if (sending.locked === true) {
+      // Locked by an unknown outcome (or a 40901), or unlocked after one (F1-08czd): drop any older
+      // read still on its way.
+      if (sending.locked === true || sending.rereadOnSuccess === true) {
         reload();
         readDetailAgain();
       }
@@ -1054,6 +1102,7 @@ function ReconContent({
           expectedFen: current.expectedFen,
           requestKey: current.requestKey,
           phase: 'editing',
+          ...rereadAfterUnlock(sending),
           canSubmit: true,
           // G3: after an unknown outcome the field error also says that earlier submit had no effect.
           fieldError:

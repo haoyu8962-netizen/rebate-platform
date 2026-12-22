@@ -1,0 +1,48 @@
+// F1-08czb UNIT#2: the return-target dot-segment check does not catch a.b, .hidden and the like;
+// added to the repo by F1-08czd.
+import { expect, it } from 'vitest';
+import { returnTargetOf } from './App.tsx';
+import { createAccessControl } from './providers/access-control/index.ts';
+import { selectAdminMenuGroups } from './resources/index.ts';
+
+function back(pathname: string, search = ''): string | undefined {
+  const account = { isSuper: true, permissions: [] };
+  return returnTargetOf(
+    { pathname, search },
+    selectAdminMenuGroups(account),
+    createAccessControl(account),
+  );
+}
+
+it('[AC-F1-08czb-UNIT#2] returnTargetOf refuses any `.` or `..` segment, plain or %2e-encoded in any case', () => {
+  for (const pathname of [
+    '/.',
+    '/..',
+    '/audit-logs/.',
+    '/audit-logs/..',
+    '/audit-logs/./example',
+    '/audit-logs/../ledger',
+    '/audit-logs/%2e',
+    '/audit-logs/%2E',
+    '/audit-logs/%2e%2e',
+    '/audit-logs/%2E%2e',
+    '/audit-logs/.%2E',
+    '/audit-logs/%2e./example',
+    '/ledger/%2E%2E/withdrawals',
+  ])
+    expect(back(pathname), pathname).toBeUndefined();
+});
+
+it('[AC-F1-08czb-UNIT#2] a dot inside a segment is not a dot segment: judged as before', () => {
+  expect(back('/audit-logs/a.b')).toBe('/audit-logs/a.b');
+  expect(back('/audit-logs/.hidden')).toBe('/audit-logs/.hidden');
+  // Two segments are no audit record: judged by the menu, exactly as without the dot.
+  expect(back('/audit-logs/x/.hidden')).toBe(back('/audit-logs/x/hidden'));
+  expect(back('/audit-logs/...')).toBe('/audit-logs/...');
+  expect(back('/audit-logs/%2e%2e%2e')).toBe('/audit-logs/%2e%2e%2e');
+  expect(back('/ledger', '?q=..')).toBe('/ledger?q=..');
+  // The other refusals stay.
+  expect(back('/audit-logs/a\\b')).toBeUndefined();
+  expect(back('//ledger')).toBeUndefined();
+  expect(back('/ledger:x')).toBeUndefined();
+});

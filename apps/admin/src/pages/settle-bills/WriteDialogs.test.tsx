@@ -202,7 +202,7 @@ it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、
   await waitFor(() => expect(dialogsTitled(title)).toHaveLength(1));
   const dialog = dialogsTitled(title)[0]!;
   await waitFor(() => expect(dialog.textContent).toContain(t.failed));
-  expect(dialog.textContent).not.toContain(t.outcomeUnknown.title);
+  expect(dialog.textContent).not.toContain('结果未知');
   expect(dialog.textContent).not.toContain(t.outcomeUnknown.body);
   expect(finished).not.toHaveBeenCalled();
 
@@ -243,15 +243,18 @@ it('[AC-F1-08co-UNIT#6] 驳回收不带外壳的 502：交回页面提示结果�
       type: 'warning',
       text: t.outcomeUnknown.body,
       sticky: true,
+      operation: t.reject.operation(BATCH_ID),
     }),
   );
   await act(async () => {
     await new Promise<void>((done) => setTimeout(done, 300));
   });
   expect(server.writes(REJECT)).toHaveLength(1);
-  expect(t.outcomeUnknown.title).toContain('结果未知');
+  const title = t.outcomeUnknown.title(t.reject.operation(BATCH_ID));
+  expect(title).toContain('结果未知');
+  expect(title).toContain(BATCH_ID);
   const shown = [
-    t.outcomeUnknown.title,
+    title,
     t.outcomeUnknown.body,
     t.outcomeUnknown.reading,
     t.outcomeUnknown.read('10:00:00'),

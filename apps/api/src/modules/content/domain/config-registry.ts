@@ -268,7 +268,7 @@ const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   // enabling, after withdraw.auto_payout.*, all config.business: whether BR-WDR-22 ② ⑤ ⑧ are
   // judged supported in 规划/09 (seeded false), and the days of daily channel reconciliation
   // (BR-WDR-23) the owner requires, at least 1 and with no seed row (unset = not passed).
-  // Registration only; nothing reads them yet.
+  // payout/application/auto-config.ts reads them when automatic payout is turned on.
   spec('payout.auto_enable_check.limits_supported', 'boolean', 'config.business'),
   spec('payout.auto_enable_check.status_codes_supported', 'boolean', 'config.business'),
   spec('payout.auto_enable_check.bill_out_biz_no_supported', 'boolean', 'config.business'),

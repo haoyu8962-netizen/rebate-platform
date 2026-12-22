@@ -1,0 +1,82 @@
+{
+  "risk_note": "F1-08czd (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; card A of orchestrator D10-4322 (1), order D10-4324, D10-4326). Admin console only, four independent fixes plus one backend comment line. (1) recon page (pages/recon/ReconPage.tsx): close, write-off and clawback re-read the list and detail after a success only when the dialog was locked by an unknown outcome; after a 20001 with a field error unlocked it, a corrected success no longer re-read, so an older read still on its way could put the diff back to open. Each dialog state now carries rereadOnSuccess, set by the 20001 field unlock when the body was locked or unknown (rereadAfterUnlock) and kept through every rebuilt state (stillReread); a success re-reads when locked or rereadOnSuccess. No extra write, the Idempotency-Key unchanged after the unlock, locking and wording unchanged. (2) settle bill detail (WriteDialogs.tsx, SettleBillDetailPage.tsx, texts/settle-bills.ts): the sticky unknown-outcome notice names the write it is about; WriteNotice is a discriminated union whose sticky branch carries operation, the step-up operation line of that write (confirm now / scheduled, reject batch, cancel schedule, resume); the title is '<operation>：结果未知'. Still one notice; the supplement dialog has no unknown path and is unchanged. (3) App.tsx ThemedShellErrorPage follows later colour-scheme and reduced-motion changes like AdminApp (useReducedMotion, useState(createAntdTheme), useFollowColorScheme); the inner no-theme fallback stays. (4) config centre (model.ts, texts/config-center.ts): three kinds of withdraw.* keys that are not read at submission get their own effect text instead of 'submitted withdrawals are not affected': withdraw.dormant_reverify_days (read at login and account merge), the four withdraw.payout_account_verify_* (read only by identity/application/payout-account-verify-attempts.ts), withdraw.payout_account_change_per_month (read when the payout account is shown, bound or changed); withdraw.min_amount_fen, withdraw.auto_payout.* and payout.auto_enable_check.* unchanged; withdraw.manual_failed_hold_days has no reader in apps/api/src and keeps the generic text. config-registry.ts: one comment line. New apps/admin/src/App.return-target.test.ts (F1-08czb UNIT#2 draft, content unchanged). No contract, endpoint, request body, idempotency key, permission, amount or amount display change. Tests: new test/spec/frontend/admin-closeout-patch (RECON#1-3, SETTLE#1, SHELL#1-2, CONFIG#1), Codex once, all 7 red by assertion on main, typecheck clean; implementer unit tests in config-center model.test.ts (UNIT#1), ItemDrawer.effect.test.tsx (UNIT#2), settle-bills WriteDialogs / SettleBillDetailPage tests synced to the new title. No existing rule test changed. Rounds: test writing 1 of 3, spec review 1 of 2, implementation 2 of 3 (round 2 only the payout_account_verify sentence after the Gemini P1), UI review 2, money review 1. Test machine at the round 1 head 026aadfc245d: --tests 612 admin frontend rule test and apps/admin unit test files green, sharded fast four parts green, --browser green. At the final head 0cc11b0f7 (tree a62844d2173e): --tests the same 612 files green, sharded fast four parts green, --browser green. Integration segments not run (admin frontend and one comment line only). Real-browser walk (vite dev build, headless Chromium, the rule tests' fake servers; no real backend, no staging; 1440 and 1280): r1 all four items pass, the recon flow with the changed files swapped back to main is overwritten back to open; r2 config centre pass, console 0. Real console warnings: 6 dev-build missing dictionary keys on the settle page (admin_dict.platform.taobao/jd, admin_dict.settle_batch.kind.main), same on main, keys added by the dictionary group card per D10-4326. Gemini 4 Neon UI review: r1 no P0, one P1 (the verify sentence listed four duties in a one-key drawer and wrapped into a misreading), fixed in round 2; r2 resolved, no new P0/P1. Not verified on a real backend or staging.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money; the trusted tool computes RV2 from the recon, settle-bills and config-center paths) at the final head 0cc11b0f7, brief told it to read git log and diff first. Pass, no S0/S1; one S2 on texts/config-center.ts:109: a recheck request that already read the old configuration still uses the old deadline, so 'the later handling of a verification in progress also uses the new value' is not exact for that one request; kept (the sentence is about the later handling, the request in flight keeps its snapshot) and handed to the orchestrator. Checklist: idempotency ok (the key kept after the unlock, only reads added), concurrency ok (the reread mark kept on all three flows, an older detail answer dropped by the target check), rounding / sign / partial_refund / clock / app_id n/a."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written once: 13b399c09711; red by assertion on main 7 of 7, typecheck clean. Spec-test review r1 (a fresh independent Claude, at 13b399c09711): pass, no in-scope finding; out-of-scope S2s (server-side config save limits, admin lock, mobile pending_action, a success patched only from the write reply) recorded in the run folder."
+  },
+  "task": "F1-08czd",
+  "spec_commit": "13b399c09711ef59f80938285e276d0ee16b0d25",
+  "spec_ref": "6f8150311ae099d064da01ad91c26180a9c3a3ee",
+  "red_tests": [
+    "test/spec/frontend/admin-closeout-patch/config.test.ts > [AC-F1-08czd-CONFIG#1] 提现前重新验证与收款账号核验的生效说明写明影响对象，最低提现金额说明照旧",
+    "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts > [AC-F1-08czd-RECON#1] 关闭：结果未知后字段解锁、修改提交成功，晚到的旧读取不能覆盖新状态",
+    "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts > [AC-F1-08czd-RECON#2] 核销：结果未知后字段解锁、修改提交成功，晚到的旧读取不能覆盖新状态",
+    "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts > [AC-F1-08czd-RECON#3] 扣回：结果未知后字段解锁、修改提交成功，晚到的旧读取不能覆盖新状态",
+    "test/spec/frontend/admin-closeout-patch/settle-unknown.test.ts > [AC-F1-08czd-SETTLE#1] 驳回批次结果未知时注明操作和批次号，另一批次被拒绝后仍保留原提示",
+    "test/spec/frontend/admin-closeout-patch/shell-theme.test.ts > [AC-F1-08czd-SHELL#1] 外壳出错后整页兜底随 data-theme 浅色切深色再切回浅色",
+    "test/spec/frontend/admin-closeout-patch/shell-theme.test.ts > [AC-F1-08czd-SHELL#2] 外壳出错后无 data-theme 时整页兜底随系统媒体事件切换深浅色"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "13b399c09711ef59f80938285e276d0ee16b0d25",
+      "tree": "d1246eb1771c42e80a1dce882da8740b7e0875d9",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T06:38:56Z",
+      "finished_at": "2026-12-22T06:40:35Z",
+      "red_tests": [
+        "test/spec/frontend/admin-closeout-patch/config.test.ts > [AC-F1-08czd-CONFIG#1] 提现前重新验证与收款账号核验的生效说明写明影响对象，最低提现金额说明照旧",
+        "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts > [AC-F1-08czd-RECON#1] 关闭：结果未知后字段解锁、修改提交成功，晚到的旧读取不能覆盖新状态",
+        "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts > [AC-F1-08czd-RECON#2] 核销：结果未知后字段解锁、修改提交成功，晚到的旧读取不能覆盖新状态",
+        "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts > [AC-F1-08czd-RECON#3] 扣回：结果未知后字段解锁、修改提交成功，晚到的旧读取不能覆盖新状态",
+        "test/spec/frontend/admin-closeout-patch/settle-unknown.test.ts > [AC-F1-08czd-SETTLE#1] 驳回批次结果未知时注明操作和批次号，另一批次被拒绝后仍保留原提示",
+        "test/spec/frontend/admin-closeout-patch/shell-theme.test.ts > [AC-F1-08czd-SHELL#1] 外壳出错后整页兜底随 data-theme 浅色切深色再切回浅色",
+        "test/spec/frontend/admin-closeout-patch/shell-theme.test.ts > [AC-F1-08czd-SHELL#2] 外壳出错后无 data-theme 时整页兜底随系统媒体事件切换深浅色"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-closeout-patch/config.test.ts",
+        "test/spec/frontend/admin-closeout-patch/recon-unlock.test.ts",
+        "test/spec/frontend/admin-closeout-patch/settle-unknown.test.ts",
+        "test/spec/frontend/admin-closeout-patch/shell-theme.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "39e4a53e9db89af28b1e1cbe1bc16fedaef700c899efbe520152dfff07031bfc"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "13ef388aba711c43e85caed1a1390645682af731",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -490,14 +490,16 @@ function LoginRoute({
  * F1-08czb: the outer whole-page fallback in the console's theme (the CSS in effect, as AdminApp
  * starts with). Reading the theme may throw as well (it reads <html>'s computed style): the
  * boundary around it then shows the same page without the theme instead of a blank one.
+ * F1-08czd: it follows a later change of the colour scheme (and reduced motion) as AdminApp does.
  */
 function ThemedShellErrorPage() {
+  const reducedMotion = useReducedMotion();
+  const [theme, setTheme] = useState(() =>
+    createAntdTheme(document.documentElement, { reducedMotion }),
+  );
+  useFollowColorScheme(setTheme, reducedMotion);
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={createAntdTheme(document.documentElement)}
-      button={{ autoInsertSpace: false }}
-    >
+    <ConfigProvider locale={zhCN} theme={theme} button={{ autoInsertSpace: false }}>
       <ShellErrorPage />
     </ConfigProvider>
   );
