@@ -11,7 +11,8 @@
 // manual_review, dimension device, value_hmac = the device_hash, ref_type / ref_id = the judged
 // ref: a withdrawal's id, or `<invite_rewards.id>:<party>` for one party of an invite reward).
 // Nothing else is written: no user state, no session, no ban (BR-ID-37: marking only).
-// The rule row is one per app whatever the ref type (registered with scene withdrawal, as before).
+// The rule row is one per app whatever the ref type, registered with scene withdraw (BR-ID-36: the
+// withdraw entry's scene code; withdrawal is only the judged object's ref type, B1-03zp).
 //
 // One conclusion per judged object (B1-03n): the first judgement, marked or not, inserts one
 // app.risk_judgements row keyed by (app_id, rule_id, ref_type, ref_id) (unique constraint
@@ -353,7 +354,7 @@ export function createSameDeviceAccountsCheck(
         id: newUuidV7(now),
         app_id: input.app_id,
         rule_id: RULE_ID,
-        scene: 'withdrawal',
+        scene: 'withdraw',
         conditions: sql`'{}'::jsonb`,
         risk_action: RISK_ACTION,
         status: 'active',

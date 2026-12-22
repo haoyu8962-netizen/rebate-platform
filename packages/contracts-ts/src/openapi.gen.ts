@@ -17859,7 +17859,7 @@ export interface components {
             rule_id: components["schemas"]["AdminRiskRuleId"];
             /**
              * @description The scene code the rule seed registered (risk_rules.scene, for example `register`,
-             *     `login`, `withdrawal`); open text, no closed list in 04 or this contract.
+             *     `login`, `withdraw`); open text, no closed list in 04 or this contract.
              */
             scene: string;
             /** @description Display name of the rule (risk_rules.name, from the rule seed). */
