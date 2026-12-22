@@ -1,0 +1,23 @@
+id: F1-12c
+repo: rebate-platform
+title: 'test-change App 内 H5 收益、邀请、消息、余额流水的现有行为补测：只新增、主干已绿，给 F1-12b 改版前先钉住'
+type: test-change
+# 2026-12-22 入账（编排 D10-4353、D10-4355、D10-4360）。来由：F1-12b 要改这几页的界面；它的验收用例里有 33 条在主干上本来就绿，新文件不适用 red_exempt，照 B1-04zzzw、B2-12ga、B3-05t 的先例单独先合。
+# 只新增：test/spec/frontend/h5-{ledger,earnings,invite,messages}-b4 里守现有行为的文件与它们用的夹具，和公用查找工具 h5-b4-kit（把「找元素」写成「恰好一个」的断言，附自检）。不改实现、不改已有用例。
+# 由没参与实现的 Claude 写、另一位 Claude 审；主干绿，用变异实跑代替先红，逐条结果写进 PR 说明。台账同 PR，tester none。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'test/spec/frontend/h5-b4-kit/{dom,dom.test}.ts'
+  - 'test/spec/frontend/h5-ledger-b4/{ledger-b4-kit,ledger-keep.test,ledger-keep.browser.test}.ts'
+  - 'test/spec/frontend/h5-earnings-b4/{earnings-b4-helpers,earnings-keep.test}.ts'
+  - 'test/spec/frontend/h5-invite-b4/{invite-b4-kit,invite-preview-kit,invite-keep.test,invite-results.test,invite-reward-wording.test,invite-scope.test,invite-values.test}.ts'
+  - 'test/spec/frontend/h5-messages-b4/{messages-keep,messages-b4}.test.ts'
+  - 'ops/tasks/F1-12c.yaml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo
+pr: null
