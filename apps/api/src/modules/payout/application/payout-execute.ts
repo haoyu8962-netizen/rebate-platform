@@ -3,12 +3,13 @@
 // kind=auto for 'system:auto_payout', one withdrawal) and executes it on the caller's transaction:
 //   ① batch level, refusing the whole batch: payout.enabled on, payout.queue_paused off
 //      → { kind: 'rejected', reason: 'payout_disabled' | 'queue_paused' }.
-//   ② per withdrawal, under FOR UPDATE: still APPROVED (else skipped / not_approved); no withdrawal
-//      block of the member (BR-WDR-05: risk state frozen / banned / appealing over either, an
-//      effective withdraw hold, available_fen < 0, blocked_reason set → blocked / member_blocked);
-//      no kind=transfer attempt of any result (blocked / has_transfer_attempt); the snapshot
-//      channel enabled and not paused (payout.channel_enabled.<channel> on,
-//      payout.channel_paused.<channel> off; else blocked / channel_disabled).
+//   ② per withdrawal, the APPROVED ones under FOR UPDATE: still APPROVED (else skipped /
+//      not_approved); no withdrawal block of the member (BR-WDR-05: risk state frozen / banned /
+//      appealing over either, an effective withdraw hold, available_fen < 0, blocked_reason set →
+//      blocked / member_blocked); no kind=transfer attempt of any result (blocked /
+//      has_transfer_attempt); the snapshot channel enabled and not paused
+//      (payout.channel_enabled.<channel> on, payout.channel_paused.<channel> off; else blocked /
+//      channel_disabled).
 //   ③ the watermark of the executable set, per channel (domain/watermark.ts); any channel failing
 //      → { kind: 'rejected', reason, channel }.
 // A rejection moves no withdrawal, writes no item, enqueues nothing. Otherwise each executable
@@ -23,7 +24,9 @@
 //
 // Locks, in the module's fixed order: the members' balance rows (ledger.lockBalances: the
 // BR-WDR-05 (a) guard reads available_fen under the same lock a clawback holds) → the withdrawal
-// rows FOR UPDATE (a second admin grouping the same withdrawal waits here and then finds PAYING).
+// rows that are APPROVED, FOR UPDATE (a second admin grouping the same withdrawal waits for the
+// balance row and then finds PAYING). A withdrawal in any other status is read without a lock and
+// answered not_approved.
 // No users row lock: EXECUTE changes no balance and no hold.
 import { randomUUID } from 'node:crypto';
 import type { DB } from '@couli/db';
@@ -258,7 +261,7 @@ export function createPayoutExecute(options: PayoutExecuteOptions): PayoutExecut
       ])
       .where('app_id', '=', appId)
       .where('id', 'in', [...ids]);
-    if (lock) query = query.forUpdate();
+    if (lock) query = query.where('status', '=', APPROVED).forUpdate();
     const rows = await query.execute();
     return new Map(rows.map((row) => [row.id, row]));
   }
@@ -310,7 +313,14 @@ export function createPayoutExecute(options: PayoutExecuteOptions): PayoutExecut
         available.set(balance.user_id, balance.available_fen);
       }
     }
-    const rows = await readMembers(trx, appId, members, true);
+    // The APPROVED ones are locked and judged; the others only need their row for the answer.
+    const locked = await readMembers(trx, appId, members, true);
+    const others = await readMembers(
+      trx,
+      appId,
+      members.filter((id) => !locked.has(id)),
+      false,
+    );
     const riskRows =
       owners.length > 0 ? await risk.read(trx, { appId, userIds: owners }) : new Map();
 
@@ -341,9 +351,10 @@ export function createPayoutExecute(options: PayoutExecuteOptions): PayoutExecut
     const left: { row: MemberRow | null; id: string; reason: PayoutLeftReason; move: boolean }[] =
       [];
     for (const id of members) {
-      const row = rows.get(id);
+      const row = locked.get(id);
       if (row === undefined) {
-        left.push({ row: null, id, reason: 'not_approved', move: false });
+        // Not APPROVED when the locks were taken, also when it has come back to APPROVED since.
+        left.push({ row: others.get(id) ?? null, id, reason: 'not_approved', move: false });
         continue;
       }
       const transition = transitionWithdrawal(row.status as WithdrawalState, 'EXECUTE');
