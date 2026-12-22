@@ -5,6 +5,10 @@
 // the actor filter is forced to the caller, another account's actor_id is an empty page, and
 // another account's record reads as unknown (20001 [id], as for a malformed or foreign id). System
 // rows (D10-552) are nobody's own: only audit.view_all sees them, and no actor_id filter matches.
+// A system row acted under no permission point: list and detail derive its permission as null
+// (deriveAudit reads the row's systemActor) and the permission filter leaves it out of the page
+// and the total (permissionMatch's conditions are account rows only); its object derives and
+// filters as any row's (B1-34w).
 // Reads only: searching and reading write no audit record.
 //
 // Pure module (no decorators, erasable syntax).
@@ -137,6 +141,7 @@ export function createAuditLogsReader(deps: {
     (await profiles.permissionKeys(caller.appId, caller.adminId)).includes(AUDIT_VIEW_ALL);
 
   const item = (row: AuditLogRow): AuditLogItemView => {
+    // The whole row: its systemActor clears the permission of a system row.
     const derived = deriveAudit(row, configPermissions);
     const name =
       row.displayName !== null && row.displayName !== '' ? row.displayName : row.loginName;

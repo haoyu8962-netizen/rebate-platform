@@ -221,3 +221,36 @@ it('[AC-B1-34p] a system identity the enum does not have yet reads with a null n
   const { items } = await reader.list(caller, query);
   expect(items[0]).toMatchObject({ systemActor: 'system:new_engine', actorName: null });
 });
+
+it('[AC-B1-34w] a system row of an action with a point reads with no point in list and detail', async () => {
+  const system: AuditLogRow = {
+    ...SYSTEM_ROW,
+    systemActor: 'system:settlement',
+    action: 'order_reason_sub_set',
+    after: { reason_sub: 'X' },
+  };
+  const reader = systemSetup(system);
+  const expected = { targetType: 'order', targetId: ME, permission: null };
+  expect((await reader.list(caller, query)).items[0]).toMatchObject(expected);
+  expect(await reader.get(caller, ids.encode(9n))).toMatchObject(expected);
+  // The same action written by an account keeps its point.
+  const account = row(1n, ME, { action: 'order_reason_sub_set', target: `orders:${ME}` });
+  expect((await systemSetup(account).list(caller, query)).items[0]).toMatchObject({
+    ...expected,
+    permission: 'order.claim',
+  });
+  expect(await systemSetup(account).get(caller, ids.encode(1n))).toMatchObject({
+    permission: 'order.claim',
+  });
+});
+
+it('[AC-B1-34w] the permission filter hands the store account-only conditions; object filters do not', async () => {
+  const { reader, filters } = setup(['audit.view_all']);
+  await reader.list(caller, { ...query, permission: 'order.claim', targetType: 'order' });
+  expect(filters).toHaveLength(1);
+  const [byType, byPermission] = filters[0]!.derived;
+  expect(byType!.length).toBeGreaterThan(0);
+  expect(byType!.every((plan) => plan.accountRowsOnly === undefined)).toBe(true);
+  expect(byPermission!.length).toBeGreaterThan(0);
+  expect(byPermission!.every((plan) => plan.accountRowsOnly === true)).toBe(true);
+});
