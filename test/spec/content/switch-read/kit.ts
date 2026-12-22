@@ -48,6 +48,7 @@ import {
   type SwitchPermission,
   type SwitchValueType,
 } from '../../../../apps/api/src/modules/content/domain/switch-registry.ts';
+import { unsetOff } from '../agent-switch-unset/unset-off.ts';
 
 export const START = '2031-05-06T07:08:09.000Z';
 export const CONFIG_CACHE_MS = 60_000;
@@ -93,6 +94,7 @@ function entry(
     permissions,
     adminEditable: extra.adminEditable ?? true,
     systemWritten: extra.systemWritten ?? false,
+    ...unsetOff(pattern),
   };
 }
 
