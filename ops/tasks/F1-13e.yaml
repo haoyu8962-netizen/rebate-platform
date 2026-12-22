@@ -1,0 +1,27 @@
+id: F1-13e
+repo: rebate-platform
+title: 'test-change（F1-13d 伴随测试单）：后台支付单退款与立即查询的现有行为先钉住——同一对话框里再提交沿用原键，20901 之后不换键重提，带业务码的拒绝按业务码提示'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409；F1-13d 已获负责人放行，本单只补它的测试，不改实现）。先于 F1-13d 合并，写进它的 deps。
+# 来由：F1-13d 的规则测试要求新文件里的用例在主干上全部先红；写测时另有一批守现有行为的用例在主干上本来就绿，移出到本单。另外 F1-13d 规则测试评审第 2 轮指出缺一种用例：退款收到 20901 之后，在同一个对话框里再点一次。
+# 做：只新增 test/spec/frontend/admin-pay-orders-outcome-keep/ 下的文件，现有规则测试、夹具与辅助（admin-pay-orders-write/）只读引用、一字不改；不改实现。
+# ① 移入：[AC-F1-13d#8]–[AC-F1-13d#15] 八组对照，用例正文一字不改（编号保留），连同它们用的 scenarios.ts；移动前后逐字节核对写进 PR 说明。
+# ② 新写，编号 [AC-F1-13e#n]：支付单退款、异常收款退款各一条——收到 20901 后在同一个对话框里再点，没有第二个 POST，或仍是原 Idempotency-Key 与原请求体，服务端只有一笔退款；异常收款退款收到 50001、40901 之后在同一个对话框里再提交，沿用原键与原请求体，服务端只有一笔。
+# 有牙的证明（实现已在主干，新用例在主干上应为绿，先红不适用）：主干上实跑须全绿，红了就停下报编排。变异探针只在临时游离 worktree 上改实现、不提交：② 每条配「换新键重新提交」，须因这条的断言而红；① 每组至少一个探针。杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
+# 规则测试由 Codex 写（② 与缺的辅助）；评审由独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮，并一并回答：本单与 F1-13d 的规则测试合起来，F1-13d 评审第 1、2 轮的每条必改意见是否都有用例守住。答「都守住」且本单通过，F1-13d 的规则测试才算定稿；仍有漏就停下报编排。
+# 证据边界：jsdom 与假服务端，没有接真实支付渠道。
+refs: [BR-PAY-05, BR-PAY-06]
+refs_hash:
+  BR-PAY-05: fcfe2b4e2346
+  BR-PAY-06: 8e0f0e5a3ba1
+deps: []
+paths:
+  - 'test/spec/frontend/admin-pay-orders-outcome-keep/**'
+test_paths:
+  - 'test/spec/frontend/admin-pay-orders-outcome-keep/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/{admin-pay-orders,admin-pay-orders-write,admin-pay-orders-outcome-keep}/**'
+status: todo
