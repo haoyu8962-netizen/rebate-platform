@@ -8,6 +8,8 @@
 // version (identity faults on resign_from_version otherwise): each is taken from the same write
 // when it sets it, else from the stored row (as the bridge_origins check takes h5_base_url). The
 // refused key is the written one: resign_from_version when the write sets it, else version.
+// F1-08czf: the four labor keys are read only in the configuration center, which refuses them before
+// this check; it stays as a second line for them and holds the two entity keys as before.
 // ContentAdminModule combines it with the bridge_origins and default avatar checks and the
 // assembler's checks; it runs only for writes of its own keys.
 //

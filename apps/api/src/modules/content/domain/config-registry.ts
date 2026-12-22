@@ -48,14 +48,19 @@ function spec(
 /** Upper bound where 08 gives none (orchestrator ruling D-S2): int4 max, not a business cap. */
 const INT4_MAX = 2147483647;
 
-/** F1-02zj: an editable config.business integer item with inclusive bounds. */
-function businessInteger(key: string, min: number, max = INT4_MAX): ConfigItemSpec {
+/** F1-02zj: a config.business integer item with inclusive bounds (editable unless told otherwise). */
+function businessInteger(
+  key: string,
+  min: number,
+  max = INT4_MAX,
+  adminEditable = true,
+): ConfigItemSpec {
   return Object.freeze({
     key,
     valueType: 'number' as const,
     options: null,
     permission: 'config.business' as const,
-    adminEditable: true,
+    adminEditable,
     range: Object.freeze({ integer: true as const, min, max }),
   });
 }
@@ -349,16 +354,18 @@ const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   // environment, so no seed row. Registration only.
   spec('me.default_avatar_url', 'string', 'config.business'),
   // B2-03x (D10-646): the six keys identity's labor agreement (domain/labor-agreement.ts) reads,
-  // config.business, editable, in this order. The two versions are whole numbers in 1..int4 max
+  // config.business, in this order. The two versions are whole numbers in 1..int4 max
   // (isVersion there); the text URL, digest, entity name and credit code are strings. The
   // save-time check (labor-agreement-save-check) holds each to what identity accepts on read,
-  // and resign_from_version to at most version. Values are the owner's, so no seed rows;
-  // publishing a labor agreement in the console writes the first four (F1-08czf, replacing
-  // D10-465 for them). Registration only.
-  businessInteger('legal.labor_agreement.version', 1),
-  spec('legal.labor_agreement.text_url', 'string', 'config.business'),
-  spec('legal.labor_agreement.text_sha256', 'string', 'config.business'),
-  businessInteger('legal.labor_agreement.resign_from_version', 1),
+  // and resign_from_version to at most version. Values are the owner's, so no seed rows.
+  // F1-08czf (owner decision 2026-12-22): the four labor keys are read only here. Only publishing a
+  // labor agreement in the console writes them (content.agreement, with the legal confirmation), so
+  // an account with config.business alone can neither lower the version from which users must sign
+  // again nor put a number in force that no published text has. The two entity keys stay editable.
+  businessInteger('legal.labor_agreement.version', 1, INT4_MAX, false),
+  spec('legal.labor_agreement.text_url', 'string', 'config.business', false),
+  spec('legal.labor_agreement.text_sha256', 'string', 'config.business', false),
+  businessInteger('legal.labor_agreement.resign_from_version', 1, INT4_MAX, false),
   spec('legal.operator_entity.name', 'string', 'config.business'),
   spec('legal.operator_entity.credit_code', 'string', 'config.business'),
   // B1-28q (D10-698): the product feedback items (规划/01 F-PROD-15, 04 §10.1 / §10.2),

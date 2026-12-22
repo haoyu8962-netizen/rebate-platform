@@ -27,7 +27,7 @@ export const laborAgreementTexts = {
     resign: '要求重新签署',
     validFrom: '有效签署',
     validFromValue: (min: number) =>
-      `签过第 ${String(min)} 版或更新版本的用户，不用再签（发布时的设定；配置中心调高过的，以配置中心为准）`,
+      `签过第 ${String(min)} 版或更新版本的用户，不用再签（发布时的设定）`,
     confirmedBy: '法务确认人',
     confirmNote: '法务确认说明',
     publishedBy: '发布人',
@@ -100,7 +100,7 @@ export const laborAgreementTexts = {
     bodyLink: '正文里的链接不能用，只支持 https 网址，也不能是联盟推广链接',
     resign: '请选择要不要重新签',
     resignRaised:
-      '配置中心已经要求用户签更新的版本，这次发布不能调低。选「要重新签」会让所有人重签；不想这样，请先到配置中心核对',
+      '系统里记着要用户签更新的版本，这次发布不能调低。选「要重新签」会让所有人重签；不想这样，请联系技术处理',
     confirmedBy: '请填写法务确认人（1–64 字）',
     confirmedOn: '请选择法务确认日期，不能晚于今天',
     confirmNote: '请填写法务确认说明（1–500 字）',
@@ -135,7 +135,7 @@ export const laborAgreementTexts = {
     conflict: (latest: number) =>
       `已经有人发布了第 ${String(latest)} 版，本次没有发布。请先看看那一版；还要发布的话，会成为第 ${String(latest + 1)} 版。`,
     configAhead:
-      '本次没有发布：配置中心里的劳务协议配置刚被改动，或那里现在、以前填过的版本号不低于要发布的这一版（可能有用户签过）。请再发布一次；仍然这样，就联系技术处理。',
+      '本次没有发布：这个版本号或更新的版本号，系统配置里已经用过（可能有用户签过），或者配置刚被改动。请再发布一次；仍然这样，就联系技术处理。',
   },
   leave: {
     title: '放弃填写的内容？',

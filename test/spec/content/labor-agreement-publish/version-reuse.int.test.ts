@@ -1,8 +1,10 @@
 // F1-08czf, BR-WDR-31: a signature records only the version number it was given for, so one number
-// must never stand for two texts. A number the configuration centre has ever put in force (someone
-// may have signed it) is therefore spent, also after the configuration went back to an older one.
-// The hand edits below go through the real configuration centre routes of the console entry, which
-// write the history rows; every scenario checks that history first.
+// must never stand for two texts. A number the configuration has ever put in force (someone may have
+// signed it) is therefore spent, also after the configuration went back to an older one.
+// The four labor keys are read only in the configuration centre (config-readonly.int.test.ts), but
+// installations edited by hand before that keep the history of those edits. The hand edits below
+// write what such a save left, directly: the item at its next version and one history row for it.
+// Every scenario checks that history first.
 import { setTimeout as delay } from 'node:timers/promises';
 import { sql } from 'kysely';
 import type { DB } from '@couli/db';
@@ -12,7 +14,6 @@ import {
   publish,
   publishOk,
   rejected,
-  request,
   setup,
   snapshot,
   type Setup,
@@ -36,28 +37,44 @@ import {
 
 const stack = useStack(() => import('@couli/db/testing'));
 const LABOR = 'labor_agreement';
-const CONFIG_ITEMS = '/admin/v1/config-items';
 
-/** The stored version of each key (0 when it was never written), as the console shows it. */
-async function revisions(f: Setup): Promise<Map<string, number>> {
-  const { items } = await state(stack.h, f.appId);
-  return new Map(items.map((item) => [item.key, item.version]));
-}
-/** One save of several keys in the configuration centre. */
+/** One hand edit of several keys, as the configuration centre stored it while they were editable. */
 async function save(f: Setup, values: Record<string, unknown>): Promise<void> {
-  const stored = await revisions(f);
-  const items = Object.entries(values).map(([key, value]) => ({
-    key,
-    value,
-    expected_version: stored.get(key) ?? 0,
-  }));
-  const { response } = await request(f.app, f.token, 'POST', `${CONFIG_ITEMS}/batch`, {
-    items,
-    reason: '样例手工修改',
+  const before = await state(stack.h, f.appId);
+  const at = f.clock.now();
+  await stack.h.db.transaction().execute(async (trx) => {
+    for (const [key, value] of Object.entries(values)) {
+      const version = before.items.find((item) => item.key === key)!.version + 1;
+      const json = sql<DB['config_items']['value']>`${JSON.stringify(value)}::jsonb`;
+      const updated = await trx
+        .updateTable('config_items')
+        .set({
+          value: json,
+          version,
+          row_version: sql<number>`row_version + 1`,
+          updated_by: 'fixture',
+          updated_at: at,
+        })
+        .where('app_id', '=', f.appId)
+        .where('key', '=', key)
+        .executeTakeFirstOrThrow();
+      expect(updated.numUpdatedRows).toBe(1n);
+      await trx
+        .insertInto('config_item_versions')
+        .values({
+          app_id: f.appId,
+          key,
+          version,
+          value: json,
+          updated_by: 'fixture',
+          created_at: at,
+        })
+        .execute();
+    }
   });
-  expect(response.statusCode, JSON.stringify(response.json())).toBe(200);
-  expect(response.json().code).toBe(0);
-  expect(laborValues(await state(stack.h, f.appId))).toMatchObject(values);
+  const after = await state(stack.h, f.appId);
+  expect(laborValues(after)).toEqual({ ...laborValues(before), ...values });
+  expect(after.versions).toHaveLength(before.versions.length + Object.keys(values).length);
 }
 /** The version number, address and digest of a text written by hand, never published here. */
 const HAND_DIGEST = sha256('样例手工正文');
@@ -94,7 +111,7 @@ it.each([
   ['1', '正是要发布的第 2 版', 2],
   ['2', '第 5 版，大于要发布的第 2 版', 5],
 ])(
-  '[AC-F1-08czf-REUSE#%s] 配置中心手工改成%s、有用户签过、再改回第 1 版：发布第 2 版回 20902，零写入，配置仍是第 1 版',
+  '[AC-F1-08czf-REUSE#%s] 配置以前手工改成%s、有用户签过、再改回第 1 版：发布第 2 版回 20902，零写入，配置仍是第 1 版',
   async (_n, _label, used) => {
     const f = await setup(stack.h);
     const user = await member(stack, f.appId);
@@ -117,20 +134,11 @@ it.each([
   },
 );
 
-it('[AC-F1-08czf-REUSE#3] 只改过版本号一项、没人签、用配置中心的回滚退回：第 2 版同样不能再发布', async () => {
+it('[AC-F1-08czf-REUSE#3] 以前只手工改过版本号一项、没人签、又退回第 1 版：第 2 版同样不能再发布', async () => {
   const f = await setup(stack.h);
   await publishLabor(f, 1);
   await save(f, { [KEYS.version]: 2 });
-  const expected_version = (await revisions(f)).get(KEYS.version)!;
-  const { response } = await request(
-    f.app,
-    f.token,
-    'POST',
-    `${CONFIG_ITEMS}/${KEYS.version}/rollback`,
-    { to_version: 1, expected_version, reason: '样例回滚' },
-  );
-  expect(response.statusCode, JSON.stringify(response.json())).toBe(200);
-  expect(response.json().code).toBe(0);
+  await save(f, { [KEYS.version]: 1 });
   expect(await numbersUsed(f)).toEqual([1, 2, 1]);
   await secondRefused(f);
 });
@@ -139,7 +147,7 @@ it.each([
   ['退回第 1 版', [1]],
   ['退回第 1 版又改到第 2 版', [1, 2]],
 ] as const)(
-  '[AC-F1-08czf-REUSE#4] 正常发过第 1、2 版，配置中心%s（都是发布过的版本）：发布第 3 版照常成功',
+  '[AC-F1-08czf-REUSE#4] 正常发过第 1、2 版，配置以前手工%s（都是发布过的版本）：发布第 3 版照常成功',
   async (_label, edits) => {
     const f = await setup(stack.h);
     await publishLabor(f, 1);
@@ -230,8 +238,9 @@ it.each(['privacy', 'agreement'] as const)(
 );
 
 // The order is forced, never timed (as in concurrency.int.test.ts). The other side writes the tables
-// directly: a configuration centre request commits before it answers, so it cannot be held open
-// while the publication runs. It leaves what two saves leave: the item and one history row for each.
+// directly: the configuration centre refuses these keys, and a request commits before it answers, so
+// it could not be held open while the publication runs. It leaves what two hand edits left: the item
+// and one history row for each.
 // The number in force is 1 before and after, so only a history read once the row lock is held shows
 // that 2 was used; a history read before the wait misses it.
 it('[AC-F1-08czf-REUSE#8] 发布第 2 版途中，另一事务锁着版本号一行、改成 2 又改回 1：发布等它提交后回 20902，零写入，配置仍是第 1 版', async () => {

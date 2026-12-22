@@ -7010,7 +7010,9 @@ export interface paths {
          *     configuration → 20001 `data.fields=[min_version]`. When the legal.<type>.version in the
          *     configuration is already at or past the new version → 20902, nothing is written. For labor_agreement
          *     the same 20902 answers a new version at or below any legal.labor_agreement.version the
-         *     configuration ever held, since a signature is judged by its version number alone. Each type
+         *     configuration ever held, since a signature is judged by its version number alone. The
+         *     configuration center lists the four labor keys read only: only this operation writes them.
+         *     Each type
          *     has one agreement article: the first publish of a type creates it, every later version adds
          *     a new revision of the same article (same `article_id`, the next `article_version`), so all versions of a type share one `article_id`. Writes an
          *     audit record with the legal confirmer, the confirmation date and min_version and requires_resign before and after (BR-ID-12).
@@ -11648,8 +11650,9 @@ export interface paths {
          *     in registry order, page by page (`page`, `page_size` ≤ 200): the current value (null =
          *     never written, the server's built-in default applies), the value type and, for `enum`,
          *     the allowed values, the permission point that guards changing it (`permission`), whether
-         *     the console may change it (`admin_editable`; false for `agent.page_guide.routes` and
-         *     `external_hosts` until their editors ship) and the `version` that the writes take as
+         *     the console may change it (`admin_editable`; false for example for `agent.page_guide.routes` and
+         *     `external_hosts` until their editors ship, and for the four `legal.labor_agreement.*`
+         *     keys, which only publishing a labor agreement writes, BR-WDR-31) and the `version` that the writes take as
          *     `expected_version`. Emergency switches (04 §10.2) are not here but under
          *     /admin/v1/kill-switches.
          */
@@ -11727,8 +11730,8 @@ export interface paths {
          *     `payout.wechat.daily_cap_fen` are strict: every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one →
          *     10003 with `data.tier=strict`); a token serves one successful call. Every other key needs no step-up (BR-ID-34:
          *     none). A key the server has not
-         *     registered, or one the console may not change (`admin_editable=false`:
-         *     `agent.page_guide.routes`, `external_hosts`), is 20001 with `data.fields=[key]`; a value
+         *     registered, or one the console may not change (`admin_editable=false`, for example
+         *     `agent.page_guide.routes`, `external_hosts`, `legal.labor_agreement.*`), is 20001 with `data.fields=[key]`; a value
          *     of the wrong type, outside `options` or failing the key's own rule is 20001 with
          *     `data.fields=[value]`. CAS: `expected_version` is the item's `version` the console showed
          *     (0 for an item never written); a change adds 1 and stores a history version, and a

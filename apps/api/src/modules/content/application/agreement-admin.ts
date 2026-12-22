@@ -219,7 +219,8 @@ export function legalKeysOf(
 
 /**
  * F1-08czf: the labor agreement's keys and values for a published version, in key order: the
- * configuration center locks and writes these rows in key order too, so the two never deadlock.
+ * configuration center locks these rows in key order too (for its save check), so the two never
+ * deadlock.
  */
 export function laborConfigOf(input: {
   readonly version: number;
@@ -237,9 +238,9 @@ export function laborConfigOf(input: {
 }
 
 /**
- * The configured resign_from_version when it is a usable one (1 … the configured version). It can be
- * raised in the configuration center to have older signatures redone; a publish must not lower it
- * (BR-WDR-31). A broken value is replaced by the publish.
+ * The configured resign_from_version when it is a usable one (1 … the configured version). Before
+ * F1-08czf the configuration center could raise it to have older signatures redone; a publish must
+ * not lower it (BR-WDR-31). A broken value is replaced by the publish.
  */
 function raisedResignFrom(locked: ReadonlyMap<string, ConfigRow | undefined>): number | undefined {
   const from = locked.get(LABOR_RESIGN_FROM_VERSION_KEY)?.value;
