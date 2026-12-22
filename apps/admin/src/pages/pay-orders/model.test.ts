@@ -153,7 +153,7 @@ const ANOMALY: PayAnomaly = {
   created_at: '2026-12-01T10:00:00+08:00',
 };
 
-type Answer = () => Response;
+type Answer = () => Response | Promise<Response>;
 
 function reply(code: number, data: unknown = null, status = code === 0 ? 200 : 400): Response {
   return Response.json({ code, msg: '测试', data, trace_id: 'test-trace' }, { status });
@@ -168,6 +168,11 @@ const serverError: Answer = () => reply(50001, null, 500);
 const emptyAcceptance: Answer = () => reply(0, null);
 const timedOut: Answer = () => reply(50401, null, 504);
 const refused: Answer = () => reply(20001, { fields: ['reason_code'] });
+const amountRefused: Answer = () => reply(20001, { fields: ['amount_fen'] });
+const limited: Answer = () => reply(42901, null, 429);
+const unavailable: Answer = () => reply(50306, null, 503);
+const denied: Answer = () => reply(10403, null, 403);
+const conflicted: Answer = () => reply(20902, null, 409);
 
 interface Sent {
   readonly path: string;
@@ -291,8 +296,20 @@ async function press(name: string, place: 'dialog' | 'page'): Promise<void> {
 
 /** The two places that refund. */
 const PLACES = [
-  { place: '支付单详情', order: true, entry: t.detail.refundEntry, path: REFUND_PATH },
-  { place: '异常收款', order: false, entry: t.anomalies.refundEntry, path: ANOMALY_REFUND_PATH },
+  {
+    place: '支付单详情',
+    order: true,
+    entry: t.detail.refundEntry,
+    path: REFUND_PATH,
+    texts: t.detail.unconfirmed,
+  },
+  {
+    place: '异常收款',
+    order: false,
+    entry: t.anomalies.refundEntry,
+    path: ANOMALY_REFUND_PATH,
+    texts: t.anomalies.unconfirmed,
+  },
 ] as const;
 type Place = (typeof PLACES)[number];
 const ANOMALIES = PLACES[1];
@@ -337,7 +354,7 @@ describe.each(PLACES)('$place 退款', (place) => {
     await openPlace(server, place);
     const modal = await openRefund(place);
     await fillAndSubmit(modal);
-    await waitFor(() => expect(modal.textContent).toContain(t.refund.changed));
+    await waitFor(() => expect(modal.textContent).toContain(place.texts.changed));
     const [submit] = buttons(t.refund.submit, 'dialog');
     expect(submit!.disabled).toBe(true);
     await click(submit!);
@@ -345,11 +362,11 @@ describe.each(PLACES)('$place 退款', (place) => {
   });
 
   it.each([
-    { name: '50001', answer: serverError, says: t.refund.unknown },
-    { name: '50401', answer: timedOut, says: t.refund.unknown },
+    { name: '50001', answer: serverError, says: place.texts.unknown },
+    { name: '50401', answer: timedOut, says: place.texts.unknown },
     { name: '40901', answer: running, says: t.refund.running },
-    { name: '网络错误', answer: networkDown, says: t.refund.unknown },
-    { name: '受理应答没有内容', answer: emptyAcceptance, says: t.refund.unknown },
+    { name: '网络错误', answer: networkDown, says: place.texts.unknown },
+    { name: '受理应答没有内容', answer: emptyAcceptance, says: place.texts.unknown },
   ])(
     '[AC-F1-13d-U#6] $name 之后留在对话框里提示未确认，再提交沿用原键与请求体',
     async ({ answer, says }) => {
@@ -419,6 +436,83 @@ describe.each(PLACES)('$place 退款', (place) => {
   });
 });
 
+/** An earlier submit is still not known to be accepted, and where to check it. */
+const EARLIER = {
+  order: /此前的提交仍未确认是否已受理，请先核对退款记录/,
+  anomaly: /此前的提交仍未确认是否已受理，请先到支付渠道的商户后台核对/,
+};
+const SAYS_FAILED = /失败/;
+
+describe.each(PLACES)('$place 同一对话框里先结果未知、再收到别的答复', (place) => {
+  const earlier = place.order ? EARLIER.order : EARLIER.anomaly;
+
+  it.each([
+    { name: '42901', answer: limited, resend: true },
+    { name: '50306', answer: unavailable, resend: true },
+    { name: '20001 [reason_code]', answer: refused, resend: true },
+    { name: '20001 [amount_fen]', answer: amountRefused, resend: true },
+    { name: '40901', answer: running, resend: true },
+    { name: '10403', answer: denied, resend: false },
+  ])(
+    '[AC-F1-13d-U#14] $name：留在对话框里，仍说明此前的提交未确认、先核对，不说成失败',
+    async ({ answer, resend }) => {
+      const server = createServer(PAID, [networkDown, answer]);
+      await openPlace(server, place);
+      const modal = await openRefund(place);
+      await fillAndSubmit(modal);
+      await waitFor(() => expect(server.sent).toHaveLength(1));
+      expect(modal.textContent).not.toMatch(earlier);
+      await press(t.refund.submit, 'dialog');
+      await waitFor(() => expect(server.sent).toHaveLength(2));
+      await waitFor(() => expect(modal.textContent).toMatch(earlier));
+      expect(modal.textContent).not.toMatch(SAYS_FAILED);
+      expect(modal.textContent).not.toContain(t.refund.amountRejected);
+      expect(buttons(t.refund.submit, 'dialog')[0]!.disabled).toBe(!resend);
+      expect(server.sent[1]).toEqual(server.sent[0]);
+    },
+  );
+
+  it('[AC-F1-13d-U#15] 20902：对话框关闭，页面提示里仍说明此前的提交未确认、先核对', async () => {
+    const server = createServer(PAID, [networkDown, conflicted]);
+    await openPlace(server, place);
+    await fillAndSubmit(await openRefund(place));
+    await waitFor(() => expect(server.sent).toHaveLength(1));
+    await press(t.refund.submit, 'dialog');
+    await waitFor(() => expect(dialogs()).toEqual([]));
+    expect(document.body.textContent).toMatch(earlier);
+  });
+
+  it('[AC-F1-13d-U#16] 没有过结果未知时，金额被拒与 20902 照旧提示，不提此前的提交', async () => {
+    const server = createServer(PAID, [amountRefused, conflicted]);
+    await openPlace(server, place);
+    const modal = await openRefund(place);
+    await fillAndSubmit(modal);
+    await waitFor(() => expect(modal.textContent).toContain(t.refund.amountRejected));
+    expect(modal.textContent).not.toContain('此前的提交');
+    await press(t.refund.submit, 'dialog');
+    await waitFor(() => expect(dialogs()).toEqual([]));
+    expect(document.body.textContent).toContain(
+      place.order ? t.detail.conflict : t.anomalies.conflict,
+    );
+    expect(document.body.textContent).not.toContain('此前的提交');
+  });
+});
+
+it.each([
+  { name: '网络错误', answer: networkDown },
+  { name: '20901', answer: changedBody },
+])(
+  '[AC-F1-13d-U#17] 异常收款收到 $name：叫人到支付渠道的商户后台核对，不提本页没有的退款记录',
+  async ({ answer }) => {
+    const server = createServer(PAID, [answer]);
+    await openPlace(server, ANOMALIES);
+    const modal = await openRefund(ANOMALIES);
+    await fillAndSubmit(modal);
+    await waitFor(() => expect(modal.textContent).toContain('先到支付渠道的商户后台核对'));
+    expect(modal.textContent).not.toContain('退款记录');
+  },
+);
+
 describe('异常收款重开前的核对提示', () => {
   const warned = (modal: HTMLElement): boolean =>
     modal.textContent?.includes(t.anomalies.repeatWarning) === true;
@@ -469,6 +563,28 @@ describe('异常收款重开前的核对提示', () => {
       await waitFor(() => expect(dialogs()).toEqual([]));
     } else await cancel();
     expect(warned(await openRefund(ANOMALIES))).toBe(false);
+  });
+
+  it('[AC-F1-13d-U#18] 受理应答在离开页面之后才到，没有人看到：重开仍提示核对', async () => {
+    let answer: (response: Response) => void = () => {};
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const server = createServer(PAID, [() => late]);
+    await openPlace(server, ANOMALIES);
+    await fillAndSubmit(await openRefund(ANOMALIES));
+    await waitFor(() => expect(server.sent).toHaveLength(1));
+    cleanup();
+    await openPlace(server, ANOMALIES);
+    expect(warned(await openRefund(ANOMALIES))).toBe(true);
+    await cancel();
+    await act(async () => {
+      answer(reply(0, REFUND));
+      // Lets the data layer read the body before the page is opened again.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(warned(await openRefund(ANOMALIES))).toBe(true);
+    expect(server.sent).toHaveLength(1);
   });
 
   it('[AC-F1-13d-U#12] 结果未知后又收到「不存在」：不说成未发起退款', async () => {

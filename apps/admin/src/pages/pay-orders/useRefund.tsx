@@ -2,10 +2,11 @@
 // （经数据层 meta.idempotencyKey），同一对话框内重试沿用、重新打开换新；不带 X-Step-Up-Token。
 // 结果未知（判法见 model.ts outcomeUnknown，服务端可能已建退款）时留在对话框里提示未确认，可用原键
 // 重试；其中 20901 之后本对话框不再提交，也不换新键重提。10403 之后同样不再提交。20902 与未找到关闭
-// 对话框，由页面提示；成功（PROCESSING）关闭对话框，交给页面提示。
+// 对话框，由页面提示；成功（PROCESSING）关闭对话框，交给页面提示。同一对话框里有过结果未知的，之后不论
+// 收到什么答复（受理除外），提示里都保留「此前的提交仍未确认、先核对」，不单独说成失败。
 // 对话框不论怎样关掉，页面都重新读取；读完之前页面不给退款入口，下一个对话框（新键）按最新的退款
 // 记录与可退金额预检。没有退款记录可读的页面（异常收款）给 repeatWarning：同一对象有提交结果未知、
-// 之后在那个对话框里没有得到受理的，重开时先提示核对。
+// 之后在那个对话框里没有得到受理的，重开时先提示核对；页面已离开、没有人看到的受理不算。
 import { useDataProvider } from '@refinedev/core';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
@@ -29,6 +30,14 @@ export interface RefundTarget {
   readonly label: string;
   readonly refundable: bigint;
   readonly refundableNote: string;
+  /** What the dialog says while a submit is not known to be accepted, and where to check it. */
+  readonly unconfirmed: {
+    readonly unknown: string;
+    /** 20901. */
+    readonly changed: string;
+    /** Added to any later answer of the same dialog. */
+    readonly earlier: string;
+  };
   /** Shown when an earlier submit for `url` may have been accepted without the page knowing. */
   readonly repeatWarning?: string;
 }
@@ -37,7 +46,7 @@ export interface RefundHandlers {
   /** The refund was created (normally PROCESSING). */
   readonly onAccepted: (refund: PayRefund) => void;
   /** 20902: the target is no longer refundable as it was. */
-  readonly onConflict: () => void;
+  readonly onConflict: (earlierUnknown: boolean) => void;
   /** 20001 on the target id: unknown or no longer visible. */
   readonly onMissing: (earlierUnknown: boolean) => void;
   /** The dialog was cancelled, whatever its submits were answered: read again before the next. */
@@ -47,8 +56,9 @@ export interface RefundHandlers {
 /**
  * Keys of the refund submits not known to be accepted or refused, by refund address. Kept per data
  * provider (one per running console), so leaving the page and coming back does not lose them; a
- * browser reload does. A key stays until its own dialog gets an acceptance: what a later dialog
- * (another key) is answered says nothing about it.
+ * browser reload does. A key stays until its own dialog gets an acceptance and shows it: what a
+ * later dialog (another key) is answered says nothing about it, and an acceptance that arrives
+ * after the page was left was seen by nobody.
  */
 const openKeys = new WeakMap<object, Map<string, Set<string>>>();
 
@@ -68,6 +78,8 @@ interface Flow {
   readonly sending: boolean;
   readonly canSubmit: boolean;
   readonly amountRejected: number;
+  /** Set together with `amountRejected`. */
+  readonly amountRejectedText: string | undefined;
   /** A submit of this dialog may have created a refund the page does not show yet. */
   readonly uncertain: boolean;
   readonly repeatWarning: string | undefined;
@@ -115,6 +127,7 @@ export function useRefund(handlers: RefundHandlers): Refund {
       sending: false,
       canSubmit: true,
       amountRejected: 0,
+      amountRejectedText: undefined,
       uncertain: false,
       repeatWarning: unsettled ? target.repeatWarning : undefined,
     });
@@ -138,6 +151,7 @@ export function useRefund(handlers: RefundHandlers): Refund {
       sending: false,
       canSubmit: current.canSubmit,
       amountRejected: current.amountRejected,
+      amountRejectedText: current.amountRejectedText,
       uncertain: current.uncertain,
       repeatWarning: current.repeatWarning,
     };
@@ -155,8 +169,8 @@ export function useRefund(handlers: RefundHandlers): Refund {
         meta: { idempotencyKey: current.requestKey },
       });
       if (!isRefundAnswer(response.data)) throw new TypeError('Unreadable refund answer');
-      unsettled.delete(current.requestKey);
       if (!alive.current) return;
+      unsettled.delete(current.requestKey);
       setFlow(undefined);
       handlersRef.current.onAccepted(response.data);
     } catch (cause) {
@@ -165,10 +179,18 @@ export function useRefund(handlers: RefundHandlers): Refund {
       if (!uncertain) unsettled.delete(current.requestKey);
       if (!alive.current) return;
       const keep = (patch: Partial<Flow>) => setFlow({ ...rest, uncertain, ...patch });
+      const { unknown, changed, earlier } = current.target.unconfirmed;
+      /** The text for this answer; an earlier submit still not known is never left out. */
+      const saying = (text: string) => (current.uncertain ? `${text}${earlier}` : text);
       const code = codeOf(cause);
       const fields = rejectedFields(cause);
       if (code === 20001 && fields.includes('amount_fen')) {
-        keep({ amountRejected: current.amountRejected + 1 });
+        keep({
+          amountRejected: current.amountRejected + 1,
+          ...(current.uncertain
+            ? { amountRejectedText: t.amountRejectedUnknown, error: saying(t.retryRefused) }
+            : {}),
+        });
       } else if (
         code === 20001 &&
         (fields.includes('pay_order_id') || fields.includes('pay_anomaly_id'))
@@ -177,19 +199,19 @@ export function useRefund(handlers: RefundHandlers): Refund {
         handlersRef.current.onMissing(uncertain);
       } else if (code === 20902) {
         setFlow(undefined);
-        handlersRef.current.onConflict();
+        handlersRef.current.onConflict(uncertain);
       } else if (code === 20901) {
         // The same key with another body: never resent from this dialog.
-        keep({ error: t.changed, canSubmit: false });
+        keep({ error: changed, canSubmit: false });
       } else if (code === 40901) {
-        keep({ error: t.running });
+        keep({ error: saying(t.running) });
       } else if (code === 10403) {
-        keep({ error: t.forbidden, canSubmit: false });
+        keep({ error: saying(t.forbidden), canSubmit: false });
       } else if (outcomeUnknown(cause)) {
         // Not known whether it was created: a retry here resends the same key.
-        keep({ error: t.unknown });
+        keep({ error: unknown });
       } else {
-        keep({ error: t.failed });
+        keep({ error: saying(current.uncertain ? t.retryRefused : t.failed) });
       }
     }
   };
@@ -204,6 +226,7 @@ export function useRefund(handlers: RefundHandlers): Refund {
         repeatWarning={flow.repeatWarning}
         sending={flow.sending}
         amountRejected={flow.amountRejected}
+        amountRejectedText={flow.amountRejectedText}
         error={flow.error}
         canSubmit={flow.canSubmit}
         onCancel={cancel}

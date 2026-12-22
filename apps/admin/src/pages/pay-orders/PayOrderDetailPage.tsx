@@ -145,8 +145,8 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
       tell('success', t.accepted(money(created.amount_fen)));
       reload();
     },
-    onConflict: () => {
-      tell('warning', t.conflict);
+    onConflict: (earlierUnknown) => {
+      tell('warning', earlierUnknown ? `${t.conflict}${t.unconfirmed.earlier}` : t.conflict);
       reload();
     },
     onMissing: (earlierUnknown) => {
@@ -228,6 +228,7 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
       label: t.refundTarget(order.out_trade_no),
       refundable,
       refundableNote: t.refundableNote,
+      unconfirmed: t.unconfirmed,
     });
   };
 

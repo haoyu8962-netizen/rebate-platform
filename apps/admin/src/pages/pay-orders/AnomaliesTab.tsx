@@ -80,8 +80,8 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
       tell('success', t.accepted(money(created.amount_fen)));
       read.reload();
     },
-    onConflict: () => {
-      tell('warning', t.conflict);
+    onConflict: (earlierUnknown) => {
+      tell('warning', earlierUnknown ? `${t.conflict}${t.unconfirmed.earlier}` : t.conflict);
       read.reload();
     },
     onMissing: (earlierUnknown) => {
@@ -104,6 +104,7 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
       label: t.refundTarget(row.channel_trade_no),
       refundable,
       refundableNote: t.refundableNote,
+      unconfirmed: t.unconfirmed,
       repeatWarning: t.repeatWarning,
     });
   };

@@ -39,6 +39,8 @@ export interface RefundModalProps {
   readonly sending: boolean;
   /** Bumped each time the server refuses the amount (20001 [amount_fen]). */
   readonly amountRejected: number;
+  /** Shown next to the refused amount instead of the usual text; changes only with a new refusal. */
+  readonly amountRejectedText?: string | undefined;
   /** Outcome of the last submit that keeps the dialog open (20901, 40901, an unknown outcome, …). */
   readonly error: string | undefined;
   /** False after an answer that must not be resent from this dialog (20901, 10403). */
@@ -60,6 +62,7 @@ export function RefundModal({
   repeatWarning,
   sending,
   amountRejected,
+  amountRejectedText = t.amountRejected,
   error,
   canSubmit,
   onCancel,
@@ -71,8 +74,8 @@ export function RefundModal({
   const lock = useRef(false);
 
   useEffect(() => {
-    if (amountRejected > 0) form.setFields([{ name: 'amount', errors: [t.amountRejected] }]);
-  }, [amountRejected, form]);
+    if (amountRejected > 0) form.setFields([{ name: 'amount', errors: [amountRejectedText] }]);
+  }, [amountRejected, amountRejectedText, form]);
 
   const checkAmount = (_: unknown, value: string | undefined): Promise<void> => {
     const fen = parseRefundAmount(value ?? '');
