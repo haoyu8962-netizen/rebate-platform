@@ -459,6 +459,7 @@ it('rejects a routed job that references secrets', () => {
 // D10-3705: every routed job carries its own job-level timeout. The leading newline keeps the
 // 4-space job key apart from 8-space step keys of the same name.
 const JOB_TIMEOUT_40 = '\n    timeout-minutes: 40\n';
+const JOB_TIMEOUT_60 = '\n    timeout-minutes: 60\n';
 
 function timeoutProblems(root: string): string[] {
   return checkWorkflows(root)
@@ -532,7 +533,7 @@ it('rejects a routed job timeout that is not one positive integer', () => {
 
 it('does not require a timeout on a job that is not routed', () => {
   const root = fixture((edit) =>
-    edit('.github/workflows/ci.yml', (t) => inJob(t, 'verify-props-sha-1', JOB_TIMEOUT_40, '\n')),
+    edit('.github/workflows/ci.yml', (t) => inJob(t, 'verify-props-sha-1', JOB_TIMEOUT_60, '\n')),
   );
   expect(checkWorkflows(root)).toEqual([]);
 });
