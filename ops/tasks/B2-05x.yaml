@@ -13,6 +13,7 @@ type: impl
 # 不做：补历史行；改暂缓判定、解除逻辑；改契约、加迁移；改日志事件名以外的观测（withdraw_hold_system_audit 日志留不留由实现方定，留则不含用户标识）。
 # 冻结约束：现有规则测试与回放一律不改、须全绿，多红一条就停下报编排（特别是断言「审计行数」或「没有审计行」的资金用例，动手前先用探针列一遍）。
 # 评审：资金路径，按 RV2 走资金评审。PR 正文写明各环境里已有多少条没留审计的暂缓没有查。证据边界照实写。
+# 2026-12-23 落地（#1298，主干 2580dc9；编排 D10-4445 独立复核 0 条 S0 / S1）。那行 withdraw_hold_system_audit 日志保留（冻结 [AC-B2-02q#20] 钉着，D10-4387 后定为必须保留），另加写库。测试机首跑 1069 绿 1 红，红的是 worker 启动用例先跑的 tsc 无输出中断，单独重跑全绿；可能是内存不够（全仓 tsc -b 要调到 8 GB 才过），只是推测。三条后续：FU-HOLD-AUDIT-STALE-NOTES——ledger/daily-check-schedule/assembly.int.test.ts 文件头「audit_logs 写不了系统行」与 test/replay/qa-03a/driver.ts:96 只打日志的替身已过时，冻结文件，走 test-change；FU-HOLD-AUDIT-POSTCHECK-TESTS——入账后复核缺「回滚」「重复触发不多写」的连库用例；FU-SYSTEM-AUDIT-BEFORE-NULL——系统审计写入器把空的 before 存成 JSON null，管理员写入器存 SQL NULL，只登记。证据边界：没有连 staging；各环境里没留审计的旧暂缓有多少条没有查，不补。
 refs: [BR-WDR-05]
 refs_hash:
   BR-WDR-05: 775e11ed8bd8
@@ -32,4 +33,5 @@ accept:
   - 'test/spec/payout/{state,recon-channel}/**'
   - 'test/spec/ledger/{credit-postcheck,admin-recon-close}/**'
   - 'test/spec/admin/{audit-view-funds-auth,system-audit}/**'
-status: todo
+status: done
+pr: 1298

@@ -10,6 +10,7 @@ type: impl
 # 规则测试（Codex 写，只新增，新目录见 test_paths；照 test/spec/admin/audit-view-appeal/ 的 harness）：各模块抽一条真写入链路（至少推广位新建、分佣规则校验、文章发布、页面发布、商品池新增、通知渠道切换、平台图标发布）：写一行审计 → 列表与详情三栏有值且等于核出的取值 → 按 target_type、target_id、permission 各自筛得到；登记前插入的历史行登记后可查；待登记名单为空；风控规则启停各一行三栏有值；同一动作由管理员写的行有权限点、由系统身份写的行 permission 为 null，且按该权限点筛选只出前者。每条在主干（B1-34v 合并后）上须因断言而红。实现方单测放 audit-log-view.test.ts。
 # 2026-12-22 再补（D10-4339 ③，B1-34v 复核的三条 S2）：(a) audit-log-view.ts 与单测的注释改正——admin_verify_phone_code_send 只有超管给别人发码才写审计（admin/application/admin-verify-phone.ts:220 bySuper），不是两个入口；user_data_copy_deliver 的下载入口除 user.data_export 外还要过 pii.reveal_phone；两处取值不变。(b) B1-34v 的覆盖检查 coverage.test.ts 扫不到 apps/api/scripts/*.ts，也扫不到把写入口当函数引用传走的写法；本单在自己的新目录补一条覆盖规则测试钉住这两类，不改那份冻结文件（目前没有实例，用测试内的样例源码证明会红）。
 # 不改契约形状，不碰冻结测试（含 B1-34v 新目录）。要连库的集成测试只在测试机跑。评审档按可信工具按路径算：入账时算出 RV2（规则 apps/api/src/modules/admin/** 整片是 RV2），编排原预计普通档，照工具走资金评审；证据边界照实写。
+# 2026-12-23 落地（#1286，主干 5e9566e94）。44 个动作全部登记，两张名单清空；取值照 D10-4348（after 规则支持布尔）；系统身份写的行权限点一律为空，列表、详情、筛选、总数、导出一致。写测 2 次、规则测试评审 2 轮（r1 指出布尔筛选没有连库验证，已补）、实现 1 轮、资金评审 r1 的 S1 是基线误报、变基后 r2 pass。知悉：取值表里布尔动作少了「按权限点筛选」的快速断言，由连库用例覆盖。另登 FU-AUDIT-COMMISSION-RULE-PERMISSION（D10-4348）：commission.rule.draft / trial / publish / revoke 由冻结用例 audit-query/read.int.test.ts 的 [AC-B1-34a#18] 钉为空，与同一控制器的 validate / draft_delete 不一致，要走 test-change，排在安全各组之后。证据边界：测试机假数据，没有连 staging。
 refs: []
 refs_hash: {}
 deps: [B1-34v]
@@ -26,4 +27,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/admin/audit-view-rest/**'
   - 'test/spec/admin/{audit,audit-query,audit-view-agent,audit-view-appeal,audit-view-withdrawal,audit-view-funds-auth,system-audit,audit-free-text-pii}/**'
-status: todo
+status: done
+pr: 1286
