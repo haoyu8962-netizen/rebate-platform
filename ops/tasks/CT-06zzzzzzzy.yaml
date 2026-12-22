@@ -13,6 +13,7 @@ type: guard-change
 # 工具测试由无上下文的独立 Claude 先写（先红，照 CT-06zzzz 先例；Codex 额度用尽期间），另一个上下文再实现。至少钉：① 不设变量时子进程没有 CODEX_HOME、argv 与现在逐字相同、meta 记 default；② 设合法目录时子进程 CODEX_HOME 等于解析后的目录、argv 与 ① 逐字相同、meta 只记目录名；③ 相对路径、不存在、是文件 → 退出 2 且没有启动 codex；④ 直接落在、以及经软链接落在仓库、可信副本、工作树、运行目录内 → 拒绝；⑤ 直接设 CODEX_HOME、或两者同设 → 拒绝；⑥ stdout、stderr、meta、dry-run 都不出现完整路径，目录里放的假凭据文件内容不出现在任何输出、修改时间不变；⑦ claude-independent 引擎下子进程没有 CODEX_HOME；⑧ 换账号后计次不变。
 # 不做：自动切换账号、按额度挑账号、读额度；不改 dispatch.sh 的派工逻辑（环境变量照常传下去即可，若不传则补传并单测）。脚本合并前不得使用第二个账号。
 # 冻结约束：现有工具测试与规则测试不改、须全绿，多红一条就停下报编排。
+# 2026-12-22 落地（#1273，主干 54349c827；编排 D10-4350 逐行核、D10-4356 合并）。独立 Claude 评审 r1 pass；合并后 Codex 补审 r2 fail（S1 针对任务书里的省略用语，不是代码）、r3 pass。真实试用：selfcheck、一次写测、三次评审都正常登录，meta 只记目录名，~/.codex/config.toml 没有变化；第二个账号的状态库有一部分软链到默认账号目录，会话状态共用。四条 S2 与 dispatch.sh 的缺陷并入 CT-06zzzzzzzza。
 refs: []
 refs_hash: {}
 deps: []
@@ -27,4 +28,5 @@ impl: claude
 tester: none
 accept:
   - 'pnpm verify:fast'
-status: todo
+status: done
+pr: 1273

@@ -13,6 +13,7 @@ type: impl
 # 不做：读取方、种子与契约；kill-switches 前端；FU-KILLSWITCH-NEVER-SET-LABEL（「系统初始化」叫法，D10-4322 已定不改）。
 # 冻结约束：除 kit.ts 这两行外现有规则测试文件一律不改；夹具改完后全部冻结用例须绿（含上面列的受影响用例，按新期望），多红一条就停下报编排。
 # 界面不改代码，但显示会变：送审前在测试机或 staging 用没有种子的 app_id 打开后台紧急开关页，走「未开启 → 开启 → 已开放」并截图（1440 / 1280，Console 0 报错）；没有真实后端就照实写证据边界。评审档按可信工具按路径算。
+# 2026-12-22 落地（#1281，主干 72f9242cf；编排 D10-4376 核、D10-4386 合并）。写测 1 次、实现 1 轮、资金评审 r1 空评审作废、r2 pass。测试机 75 个文件 1516 条全绿，含连库的 kill-switches/list.int。证据边界：页面走查用假服务（1440 / 1280，控制台 0 条），没有真实后端、没有 staging。知悉：开启确认框里的影响说明仍写「暂停后……关闭」，是原有文案。
 refs: [BR-AI-12, BR-AI-02]
 refs_hash:
   BR-AI-12: 427530af8740
@@ -30,7 +31,8 @@ accept:
   - 'test/spec/content/agent-switch-unset/**'
   - 'test/spec/content/{switch-read,kill-switches,kill-switches-unset,config,config-etag,config-nickname,config-items}/**'
   - 'test/spec/frontend/{admin-kill-switches,admin-kill-switches-unset,admin-agent-route-intents-switch,admin-closeout-looks,admin-closeout-tests}/**'
-status: todo
+status: done
+pr: 1281
 modify_existing:
   - file: 'test/spec/content/switch-read/kit.ts'
     scope: support

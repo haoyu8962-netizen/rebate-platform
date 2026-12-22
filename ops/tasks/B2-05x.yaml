@@ -1,0 +1,35 @@
+id: B2-05x
+repo: rebate-platform
+title: '系统新增提现暂缓时写后台操作日志：日终校验、入账后复核、打款对账三处由只打日志改为写 audit_logs，操作者 system:ledger / system:payout（FU-WITHDRAW-HOLD-ADD-AUDIT-NOT-STORED）'
+type: impl
+# 2026-12-22 入账（编排 D10-4343 ②；B1-34v 复核时发现）。依据 BR-WDR-05（已确认）：提现冻结记录「新增和解除都记审计」。00 §8 第 ① 类：补实现缺口，不改暂缓的判定、时机与金额。排在 B1-34w 之后。
+# 现状（主干 72f9242cf 核过）：payout/application/withdraw-holds.ts 的 add 会调 options.audit.append（动作 withdraw_hold.add）；三处生产接线给的审计端口只打一行 info 日志 withdraw_hold_system_audit、不写库：app.module.ts:4844 ledgerCheckHoldAudit（用于 :4865 日终校验、:4878 入账后复核）、payout/payout.module.ts:315 systemHoldAudit（:668 打款对账）。注释写「audit_logs.admin_id 非空，系统没有管理员」，这已过时：表里有 system_actor 列（admin_id 与 system_actor 恰有一个非空），admin/infra/system-audit.ts 的 createSystemAuditWriter.appendAction(trx, …) 就是写系统行的现成入口，枚举 audit_system_actor 已有 system:ledger、system:payout。读侧登记已随 B1-34v 做好（类型 withdraw_hold、编号为暂缓 id、权限点为空），落库后就能筛到。管理员关闭差错单、核销时的解除（withdraw_hold.release）走另一条接线，已经写库。
+# 做：
+# (1) 三处改为在新增暂缓的同一事务里用系统审计写入器写一行：日终校验、入账后复核 system:ledger，打款对账 system:payout；动作、target、after 内容与现在传给审计端口的一致。审计写失败时整个事务回滚（与 withdraw-holds.ts 文件头的说法一致）。
+# (2) WithdrawHoldsOptions.audit 不带事务，而冻结用例按 { clock, lockUsersForUpdate, audit } 构造 createWithdrawHolds（test/spec/ledger/credit-postcheck、test/spec/payout/{recon-channel,state}、test/spec/admin/audit-view-funds-auth）：只许新增可选参数或在装配处按事务绑定，不得改已有参数的形状与语义。payout 模块不直接引 admin 的实现，写入器由 app.module.ts 注入（照 :940 的先例）。
+# (3) withdraw_holds.created_by 的取值不变；审计行的操作者由装配处给定，不从 created_by 推。注意打款对账现在的 created_by 是 system:payout-recon（payout/jobs/recon-job.ts:140），带连字符，直接当 system_actor 会被 audit_logs_system_actor_check（^system:[a-z_]+$）拒掉。
+# (4) 两处过时注释改正。test/replay/qa-03a/driver.ts 自带一份只打日志的替身，注明「与生产装配一致」，本单不改它；若因此需要动，停下报编排。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-B2-05x#n]：① 用生产装配走日终校验、入账后复核、打款对账各触发一次新增暂缓：audit_logs 各恰好一行，system_actor 分别为 system:ledger、system:ledger、system:payout，admin_id 为空，target 为暂缓 id；后台审计列表与详情对象类型、编号有值，权限点为空，按类型与编号筛得到；② 新增暂缓后同一事务内再抛错：withdraw_holds 与 audit_logs 都没有新行；审计写入抛错时暂缓也不落库；③ 同一来源重复触发、没有真正新增暂缓时，不多写审计；④ 管理员关闭差错单解除暂缓的审计行（操作者为管理员、动作 withdraw_hold.release）与现在相同，并入会红的用例里断言。
+# 不做：补历史行；改暂缓判定、解除逻辑；改契约、加迁移；改日志事件名以外的观测（withdraw_hold_system_audit 日志留不留由实现方定，留则不含用户标识）。
+# 冻结约束：现有规则测试与回放一律不改、须全绿，多红一条就停下报编排（特别是断言「审计行数」或「没有审计行」的资金用例，动手前先用探针列一遍）。
+# 评审：资金路径，按 RV2 走资金评审。PR 正文写明各环境里已有多少条没留审计的暂缓没有查。证据边界照实写。
+refs: [BR-WDR-05]
+refs_hash:
+  BR-WDR-05: 775e11ed8bd8
+deps: []
+paths:
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/modules/payout/payout.module{,.test}.ts'
+  - 'apps/api/src/modules/payout/application/withdraw-holds{,.test}.ts'
+  - 'apps/api/src/modules/ledger/{daily-check,credit-postcheck}.module{,.test}.ts'
+test_paths:
+  - 'test/spec/payout/system-hold-audit/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/system-hold-audit/**'
+  - 'test/spec/payout/{state,recon-channel}/**'
+  - 'test/spec/ledger/{credit-postcheck,admin-recon-close}/**'
+  - 'test/spec/admin/{audit-view-funds-auth,system-audit}/**'
+status: todo
