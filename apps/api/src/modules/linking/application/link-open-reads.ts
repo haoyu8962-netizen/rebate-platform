@@ -6,13 +6,17 @@
 // every value its stages may need; then it locks the scope and runs the transaction, in which a
 // wrapped reader only answers from what was pre-read. A value not pre-read fails the open closed
 // (it throws, the transaction rolls back) instead of borrowing a connection.
+// The union calls an open makes inside its transaction take no second connection either: what the
+// adapters read themselves is pre-read (union's UnionCallReads), and their raw payload archives are
+// waited for only once the transaction has ended (withArchivesAfter). A share's transaction
+// (shares.ts) runs through withOpenReads for the same two reasons.
 // Outside an open (card registration, direct use of a stage) the wrappers read straight through.
 // B1-19d: the active-pid key carries the optional union account filter (unscoped reads key on
 // null), so a scoped and an unscoped read never answer for each other.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
-import type { UnionPidService } from '../../union/index.ts';
+import { withArchivesAfter, type UnionPidService } from '../../union/index.ts';
 import type { AttrCodeReader, LinkingConfigReader } from '../ports.ts';
 
 type PidReader = Pick<UnionPidService, 'getActivePid'>;
@@ -76,7 +80,8 @@ export function inOpenReads(): boolean {
 
 /**
  * Runs one open: `prepare` pre-reads through the wrapped readers (no transaction is open yet),
- * then `run` executes with the reads locked to what was pre-read.
+ * then `run` executes with the reads locked to what was pre-read; the union archives started in it
+ * are waited for after it, when its connection has been given back.
  */
 export async function withOpenReads<T>(
   prepare: () => Promise<void>,
@@ -86,7 +91,7 @@ export async function withOpenReads<T>(
   return scope.run(store, async () => {
     await prepare();
     store.locked = true;
-    return run();
+    return withArchivesAfter(run);
   });
 }
 

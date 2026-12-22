@@ -34,6 +34,7 @@ import {
 import {
   type RegisteredPlatform,
   type UnionAdapter,
+  type UnionCallReads,
   type UnionPidService,
 } from '../union/index.ts';
 import { LinkOpenService, type LinkOpenInput } from './application/link-open.ts';
@@ -165,7 +166,8 @@ const LINK_OPEN_PROCESS = Symbol('LINK_OPEN_PROCESS');
 /**
  * B1-06w: what the open needs from other modules, assembled by the composition root so linking
  * imports neither the union registry nor catalog's providers. None of them may take a database
- * connection while the open holds its transaction (B1-06m): the union adapters call HTTP, the
+ * connection while the open holds its transaction (B1-06m): what the union adapters read is
+ * pre-read through unionReads and their archives are waited for after it (withOpenReads), the
  * quoter's rule versions, viewer levels and configuration are pre-read through quoteReads, the
  * item_ref issuer only encrypts.
  */
@@ -176,6 +178,8 @@ export interface LinkOpenPorts {
   readonly quoter: CardRebateQuoter;
   readonly itemRefs: Pick<ItemRefService, 'issue'>;
   readonly quoteReads: LinkOpenQuoteReads;
+  /** The union adapters' own reads, pre-read by the open, the convert and the share. */
+  readonly unionReads?: UnionCallReads;
   /** contracts/apps.json as read when the entry started. */
   readonly apps: LinkOpenApps;
   /** Jump paths verified per platform and client (CAP-JD-11 / CAP-PDD-11). */
@@ -657,6 +661,7 @@ function openOptions(parts: LinkOpenParts): TaobaoLinkOpenOptions {
     registry: { get: (platform) => ports.union.adapter(platform) },
     logger,
     quoteReads: ports.quoteReads,
+    ...(ports.unionReads === undefined ? {} : { unionReads: ports.unionReads }),
     environment: {
       appEnv: appConfig.appEnv,
       apps: ports.apps,
@@ -873,6 +878,7 @@ export class LinkingModule {
               config,
               pids,
               registry: { get: (platform) => ports.union.adapter(platform) },
+              ...(ports.unionReads === undefined ? {} : { unionReads: ports.unionReads }),
               idempotency: parts.idempotency,
               products: convert.products,
               itemRefs: convert.itemRefs,

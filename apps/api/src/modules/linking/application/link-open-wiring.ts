@@ -13,6 +13,7 @@
 // The cache plan variant is the client itself (web is not folded into h5 here), so a cached jump
 // is admitted for exactly the client it was built for.
 import type { AppEnv } from '../../platform/index.ts';
+import type { UnionCallReads } from '../../union/index.ts';
 import type { LinkOpenReadPlan } from './link-open-reads.ts';
 import {
   appSchemeOf,
@@ -62,6 +63,8 @@ export type WiredLinkOpenOptions = Omit<LinkOpenRequoteOptions, 'conversion'> &
   LinkConversionOptions & {
     readonly environment: LinkOpenEnvironment;
     readonly quoteReads?: LinkOpenQuoteReads;
+    /** What the union adapters read themselves in the re-check and the conversion. */
+    readonly unionReads?: UnionCallReads;
   };
 
 const CLIENTS: readonly Client[] = ['ios', 'android', 'harmony', 'h5', 'web'];
@@ -149,7 +152,7 @@ export interface WiredConversion {
  * shared by createWiredLinkOpen and the Taobao composition (link-open-taobao.ts, B1-06f).
  */
 export function createWiredConversion(options: WiredLinkOpenOptions): WiredConversion {
-  const { environment, cache, quoteReads } = options;
+  const { environment, cache, quoteReads, unionReads } = options;
   const admission = createJumpAdmission(environment);
   const base = createLinkOpenConversion({ ...options, apps: environment.apps });
 
@@ -165,6 +168,7 @@ export function createWiredConversion(options: WiredLinkOpenOptions): WiredConve
       await Promise.allSettled([
         base.prepare(plan),
         ...(quoteReads === undefined ? [] : [quoteReads.prepare(plan)]),
+        ...(unionReads === undefined ? [] : [unionReads.prepare(plan)]),
       ]);
     },
     async convert(input: JdPddConversionInput): Promise<LinkOpenJump> {

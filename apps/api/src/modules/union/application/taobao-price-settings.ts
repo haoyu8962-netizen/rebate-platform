@@ -55,6 +55,15 @@ const DISCOUNT_KEY = 'price.taobao.discount_titles';
 const UNKNOWN_KEY = 'price.taobao.unknown_promo';
 const BASIS_KEY = 'price.taobao.basis';
 
+/** The keys one read() reads, for a caller that has to read them ahead (UnionCallReads). */
+export const TAOBAO_PRICE_SETTING_KEYS: readonly string[] = Object.freeze([
+  MEMBER_KEY,
+  COUPON_KEY,
+  DISCOUNT_KEY,
+  UNKNOWN_KEY,
+  BASIS_KEY,
+]);
+
 const UNKNOWN_PROMO_VALUES = ['unavailable', 'add_back', 'count'] as const;
 const BASIS_VALUES = ['promotion_path', 'coupon_only'] as const;
 

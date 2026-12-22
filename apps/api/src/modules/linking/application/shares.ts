@@ -45,7 +45,7 @@ import {
   isAtLeastAge,
   splitProductKey,
 } from '@couli/domain';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import {
   RAW_ID_MAX_AGE_MS,
   quoteShare,
@@ -71,6 +71,7 @@ import {
   type ConvertResult,
   type ItemRef,
   type RegisteredPlatform,
+  type UnionCallReads,
   type UnionItemDetail,
   type UnionPidRow,
   type UnionPidService,
@@ -79,12 +80,13 @@ import {
 import { renderShareCopy, type ShareCopy } from '../domain/share-copy.ts';
 import { SHARE_TAOBAO_SWITCH_KEY, isSwitchOn } from '../domain/rules.ts';
 import { storedLinkCode } from '../infra/link-code.ts';
-import { recordPddPidFiling } from '../infra/pdd-pid-filings.ts';
+import { hasPddPidFiling, recordPddPidFiling } from '../infra/pdd-pid-filings.ts';
 import { insertShareMaterial } from '../infra/share-material-store.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
 import { convertPausedData } from './convert-paused.ts';
 import { detailFailure } from './link-convert.ts';
 import { LinkingUnionIdentity, itemRefOf } from './link-open-conversion.ts';
+import { withOpenReads } from './link-open-reads.ts';
 import {
   attrCodeOf,
   insertConvertLink,
@@ -152,6 +154,8 @@ export interface SharesOptions {
   readonly config: LinkingConfigReader;
   readonly pids: Pick<UnionPidService, 'getActivePid'>;
   readonly registry: Pick<UnionRegistry, 'get'>;
+  /** What the union adapters read themselves, read before the share's transaction. */
+  readonly unionReads?: UnionCallReads;
   readonly idempotency: Pick<Idempotency, 'execute'>;
   /** catalog: platforms, product_refs and the raw-ID order (as the convert's). */
   readonly products: Catalog;
@@ -491,6 +495,7 @@ class ComposedShares extends SharesService {
     }
 
     let accountId: string | undefined;
+    let checkedPid: string | undefined;
     let relation: ActiveTaobaoRelation | null = null;
     if (platform === 'taobao') {
       const refusal = await this.#taobaoAuthorization(caller, userId, input);
@@ -512,6 +517,7 @@ class ComposedShares extends SharesService {
       const decided = await this.#pddAuthorization(caller, userId, input);
       if ('code' in decided) return fail(decided);
       accountId = decided.accountId;
+      checkedPid = decided.pid;
     }
 
     // ⑦ before ⑧: the share identity from local reads, before any union call.
@@ -520,6 +526,7 @@ class ComposedShares extends SharesService {
       userId,
       platform,
       accountId,
+      checkedPid,
       relation,
       input.traceId,
     );
@@ -602,10 +609,13 @@ class ComposedShares extends SharesService {
 
   /**
    * Pinduoduo filing of the sharer (as the Pinduoduo open, link-open-pdd-auth.ts, for the share
-   * scene): active → allowed; blocked → 30153 (banned 10001); the site authorization of the account
-   * in use expired → 50301 maintenance; otherwise the union authority query with the share
-   * identity — authorized → the binding written active, not filed (or no share slot) → 30111 with
-   * auth_jump, the query failing → 50303. Answers the account the conversion uses.
+   * scene): blocked → 30153 (banned 10001); the site authorization of the account in use expired →
+   * 50301 maintenance; an active binding whose share slot has a filing row → allowed, not queried;
+   * otherwise the union authority query with the share identity — authorized → the binding written
+   * active (an active one is left as it is), not filed → 30111 with the auth_jump that files the
+   * share slot, the query failing → 50303; no share slot or attr_code → 50301. Answers the account
+   * in use and the slot judged here, the only one the share may convert with (#identityParts). No
+   * database connection is held across the query.
    * B1-06zi (BR-ID-22 「授权状态按 (user_id, pid) 记录」): an authorized answer whose activation
    * leaves the binding active also records the share slot's filing (app.union_pdd_pid_filings,
    * insert-if-absent, filed_at = the clock) in the activation's transaction.
@@ -614,7 +624,7 @@ class ComposedShares extends SharesService {
     caller: Caller,
     userId: string,
     input: CreateShareInput,
-  ): Promise<Refusal | { readonly accountId: string }> {
+  ): Promise<Refusal | { readonly accountId: string; readonly pid: string }> {
     const { db, clock, config, appEnv, pids, attrCodes, logger, registry } = this.#options;
     const appId = caller.appId;
     const reads = createUnionAuthReads({ db, clock, config, appEnv, pids });
@@ -627,8 +637,6 @@ class ComposedShares extends SharesService {
     if (accountId === null || !(await reads.siteAuthAvailable(appId, PDD, accountId))) {
       return refused(50301, { reason: 'maintenance', platform: PDD });
     }
-    if (status === 'active') return { accountId };
-
     const identity = await pddAuthorityIdentity(
       { pids, attrCodes, logger },
       {
@@ -640,9 +648,17 @@ class ComposedShares extends SharesService {
         events: 'linking.share',
       },
     );
-    // D10-262 / D10-263: no active share slot → not queried, not filed.
-    if (identity === 'no_pid') return this.#authRefusal(PDD, input);
-    if (identity === 'no_attr_code') return refused(50301);
+    if (typeof identity === 'string') {
+      // D10-262 / D10-263: no active share slot → not queried; the auth-url service, asked for a
+      // link of that slot, has none to file and answers 50301 maintenance (as the open, D10-654).
+      const authorize = identity === 'no_pid' && status !== 'active';
+      return authorize ? this.#authRefusal(PDD, input) : refused(50301);
+    }
+    // BR-ID-22: the binding is per user, the filing per pid; a row of the share slot settles it.
+    const pid = identity.claims.promotionSlot;
+    if (status === 'active' && (await hasPddPidFiling(db, { appId, userId, pid }))) {
+      return { accountId, pid };
+    }
     const authorized = await queryPddAuthority(
       { registry, logger },
       { appId, identity, traceId: input.traceId, events: 'linking.share' },
@@ -656,7 +672,7 @@ class ComposedShares extends SharesService {
         await recordPddPidFiling(trx, {
           appId,
           userId,
-          pid: identity.claims.promotionSlot,
+          pid,
           unionAccountId: accountId,
           filedAt: clock.now(),
         });
@@ -665,12 +681,13 @@ class ComposedShares extends SharesService {
     });
     if (written.kind === 'blocked') return refused(30153);
     if (written.kind === 'banned') return refused(10001);
-    return { accountId: written.accountId };
+    return { accountId: written.accountId, pid };
   }
 
   /**
    * 30101 (Taobao: auth_url, state, auth_methods, plus sdk_app_key with sdk_token) or 30111 (Pinduoduo: auth_jump) from the
-   * auth-url service's one-time state (uid + device record, link_id empty, 10 minutes). Its own
+   * auth-url service's one-time state (uid + device record, link_id empty, 10 minutes). The
+   * Pinduoduo link files the share slot, the one this request was judged on (BR-ID-22). Its own
    * refusals pass through (10001, 30153, 50301 maintenance); Taobao's site authorization being
    * unavailable is 30101 data.reason=auth_unavailable.
    */
@@ -679,6 +696,7 @@ class ComposedShares extends SharesService {
       platform,
       // Only logged by the service on a mismatch; the device record decides the client.
       reportedClient: input.client as AuthClient,
+      pddPidScene: PID_SCENE,
       traceId: input.traceId,
     });
     const answer = issued.envelope as { code: number; data?: Record<string, unknown> };
@@ -698,6 +716,9 @@ class ComposedShares extends SharesService {
    * The new link's identity snapshot (BR-ATTR-05/06/08: the caller, scene share → pid_scene share)
    * and the conversion identity's local parts: the active share slot (Pinduoduo: of the account
    * in use), the attr_code and the jd user key mode. Any of them missing → 50301 with a warning.
+   * Pinduoduo: that slot must be `checkedPid`, the one the filing was judged on (a pid belongs to
+   * one account, so this settles the account too). The slot or the account in use changed since →
+   * 50303, the contract's temporary failure: not stored, and a retry is judged on the slot of then.
    * Taobao: the slot of the binding's account is the snapshot's too, with the relation_id.
    */
   async #identityParts(
@@ -705,6 +726,7 @@ class ComposedShares extends SharesService {
     userId: string,
     platform: RegisteredPlatform,
     accountId: string | undefined,
+    checkedPid: string | undefined,
     relation: ActiveTaobaoRelation | null,
     traceId: string,
   ): Promise<Refusal | { snapshot: IdentitySnapshot; parts: ShareIdentityParts }> {
@@ -739,6 +761,13 @@ class ComposedShares extends SharesService {
         'linking: no active share promotion slot',
       );
       return refused(50301);
+    }
+    if (checkedPid !== undefined && row.pid !== checkedPid) {
+      logger.warn(
+        { event: 'linking.share.slot_changed', app_id: appId, platform, trace_id: traceId },
+        'linking: the share promotion slot changed after its filing check; nothing generated',
+      );
+      return refused(50303);
     }
     const attrCode = await attrCodeOf(attrCodes, appId, userId);
     if (attrCode === null || !ATTR_CODE.test(attrCode)) {
@@ -910,6 +939,8 @@ class ComposedShares extends SharesService {
    * One transaction: the share link (the module's single links insert), its conversion with the
    * link's identity, share_materials, Taobao's promo_url and the convert log. A conversion that
    * fails, or answers no share link (Taobao: or no token), throws ShareAbort: everything rolls back.
+   * As an open's, the transaction takes no second pooled connection (withOpenReads): what the
+   * conversion reads is read before it, its raw payload archive is waited for after it.
    */
   async #generate(
     caller: Caller,
@@ -919,7 +950,7 @@ class ComposedShares extends SharesService {
     parts: ShareIdentityParts,
     startMs: number,
   ): Promise<{ readonly linkId: string; readonly shareUrl: string; tpwd: string | null }> {
-    const { db, clock, config, registry, logger } = this.#options;
+    const { db, clock, config, registry, logger, unionReads } = this.#options;
     const appId = caller.appId;
     const { item } = target;
     // B1-08s: the share link gets an lk while attr.click_code.<platform> is on (read before).
@@ -954,7 +985,7 @@ class ComposedShares extends SharesService {
         agentCardId: null,
       },
     };
-    return db.transaction().execute(async (trx) => {
+    const generate = async (trx: Transaction<DB>) => {
       const row = await insertConvertLink(trx, pending, issue);
       const identity =
         parts.platform === 'taobao'
@@ -1016,7 +1047,11 @@ class ComposedShares extends SharesService {
         startMs,
       });
       return { linkId: row.link_id, shareUrl: converted.shareUrl, tpwd: converted.tpwd };
-    });
+    };
+    return withOpenReads(
+      async () => unionReads?.prepare({ appId, platform: parts.platform }),
+      () => db.transaction().execute(generate),
+    );
   }
 
   /** BR-ATTR-14: a refused share is logged too, with no link (nothing was generated). */

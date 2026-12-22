@@ -21,6 +21,7 @@ import {
   kmsAccessOf,
 } from '../platform/index.ts';
 import {
+  TAOBAO_PRICE_SETTING_KEYS,
   createTaobaoPriceSettings,
   type TaobaoPriceConfigReader,
 } from './application/taobao-price-settings.ts';
@@ -86,6 +87,32 @@ export interface UnionModuleOptions {
    * keeps only 凑狸's orders. Without it (or without a database) the refund archive is unchanged.
    */
   readonly taobaoOwnOrders?: UnionTaobaoOwnOrders;
+  /**
+   * How the pdd goods calls read their query PID (app.module: linking's openScopedReader, which
+   * also wraps `config`): inside a link open's or a share's transaction only what UNION_CALL_READS
+   * read ahead answers, elsewhere the read goes straight through. Without it every call reads.
+   */
+  readonly readScope?: UnionReadScope;
+}
+
+/** Runs `load`, or answers it from what the caller's scope already read by (`reader`, `key`). */
+export type UnionReadScope = <T>(
+  reader: object,
+  key: string,
+  what: string,
+  load: () => Promise<T>,
+) => Promise<T>;
+
+const readThrough: UnionReadScope = (_reader, _key, _what, load) => load();
+
+/**
+ * The database reads the live adapters make themselves in getItem and convert. A caller that makes
+ * these calls while it holds a pooled connection runs prepare first, in the same read scope
+ * (UnionModuleOptions.readScope and `config`), so the calls take no second connection. Failures are
+ * settled here and surface in the call that uses the value.
+ */
+export interface UnionCallReads {
+  prepare(call: { readonly appId: string; readonly platform: string }): Promise<void>;
 }
 
 /**
@@ -101,6 +128,8 @@ export type UnionTaobaoOwnOrders = (
 /** Nest injection tokens provided by `UnionModule`. */
 export const UNION_ENDPOINTS = Symbol('UNION_ENDPOINTS');
 export const UNION_REGISTRY = Symbol('UNION_REGISTRY');
+/** UnionCallReads over the very readers the registry's live adapters use. */
+export const UNION_CALL_READS = Symbol('UNION_CALL_READS');
 /**
  * B1-04x: the optional database handle the pdd query identity reads union_pids with. A provider
  * of its own (optional DB injection), so the UNION_REGISTRY factory keeps its four dependencies and
@@ -631,6 +660,45 @@ function queryRefused(reason: string): UnionError {
   return new UnionError('upstream_rejected', `pdd query identity: ${reason}`, 'pdd');
 }
 
+/** The active pdd query PID of `appId` through the read scope (per call outside any scope). */
+function scopedPddQueryPid(
+  source: QueryPidSource,
+  db: Kysely<Database>,
+  appId: string,
+  logger: RootLogger,
+  readScope: UnionReadScope,
+): Promise<string | null> {
+  return readScope(source, JSON.stringify([appId]), 'pdd query pid', () =>
+    readActivePddQueryPid(db, appId, logger),
+  );
+}
+
+/** UNION_CALL_READS: per platform, what its live adapter reads in getItem and convert. */
+function unionCallReads(
+  source: QueryPidSource,
+  priceConfig: PriceConfigSource | undefined,
+  logger: RootLogger,
+  readScope: UnionReadScope,
+): UnionCallReads {
+  return {
+    async prepare({ appId, platform }) {
+      const reader = priceConfig?.reader;
+      const keys =
+        platform === 'jd'
+          ? [JD_PRODUCT_KEY_MODE_KEY]
+          : platform === 'taobao'
+            ? TAOBAO_PRICE_SETTING_KEYS
+            : [];
+      await Promise.allSettled([
+        ...(reader === undefined ? [] : keys.map((key) => reader.configValue(appId, key))),
+        ...(platform === 'pdd' && source.db !== undefined
+          ? [scopedPddQueryPid(source, source.db, appId, logger, readScope)]
+          : []),
+      ]);
+    },
+  };
+}
+
 /**
  * The pdd goods ports' query identity (B1-04u D-u2, B1-04x): per call, the active pdd / query PID
  * of ctx.appId (read again every call; no other scene or app is ever used, BR-ATTR-08) and the
@@ -641,6 +709,7 @@ function pddQueryIdentity(
   source: QueryPidSource,
   customParameters: string | null | undefined,
   logger: RootLogger,
+  readScope: UnionReadScope,
 ): (ctx: CallCtx) => Promise<PddQueryIdentity> {
   return async (ctx) => {
     if (customParameters == null || customParameters === '') {
@@ -648,7 +717,7 @@ function pddQueryIdentity(
     }
     const db = source.db;
     if (db === undefined) throw queryRefused('no database to read the query PID from');
-    const pid = await readActivePddQueryPid(db, ctx.appId, logger);
+    const pid = await scopedPddQueryPid(source, db, ctx.appId, logger, readScope);
     if (pid === null) throw queryRefused('no active query PID for this app');
     return { pid, customParameters };
   };
@@ -667,6 +736,7 @@ async function startUnionRegistry(
   priceConfig: PriceConfigSource | undefined,
   searchCounter: TaobaoSearchCounter,
   ownOrders: UnionTaobaoOwnOrders | undefined,
+  readScope: UnionReadScope,
 ): Promise<UnionRegistry> {
   const options = {
     endpoints,
@@ -697,7 +767,7 @@ async function startUnionRegistry(
       credentials,
       transport: archivedTransport(createUnionHttpTransport(), source, clock, logger),
       warn: (warning: PddWarning) => logPddWarning(logger, warning),
-      queryIdentity: pddQueryIdentity(source, customParameters, logger),
+      queryIdentity: pddQueryIdentity(source, customParameters, logger, readScope),
     };
   }
   let taobaoLive: TaobaoLiveOptions | undefined;
@@ -856,6 +926,7 @@ export class UnionModule {
       buildConfig === undefined ? undefined : { reader: undefined };
     // B1-04zy: one counter per module instance, outside the UNION_REGISTRY factory's dependencies.
     const searchCounter = createTaobaoSearchCounter();
+    const readScope = options.readScope ?? readThrough;
     return {
       module: UnionModule,
       providers: [
@@ -882,7 +953,14 @@ export class UnionModule {
               priceConfig,
               searchCounter,
               options.taobaoOwnOrders,
+              readScope,
             ),
+        },
+        {
+          provide: UNION_CALL_READS,
+          inject: [ROOT_LOGGER],
+          useFactory: (logger: RootLogger): UnionCallReads =>
+            unionCallReads(source, priceConfig, logger, readScope),
         },
         { provide: taobaoSearchCounterToken(), useValue: searchCounter },
         {
@@ -906,7 +984,7 @@ export class UnionModule {
               },
             ]),
       ],
-      exports: [UNION_ENDPOINTS, UNION_REGISTRY],
+      exports: [UNION_ENDPOINTS, UNION_REGISTRY, UNION_CALL_READS],
     };
   }
 }

@@ -65,6 +65,12 @@ export interface UnionAuthUrlInput {
   readonly platform: 'taobao' | 'pdd';
   readonly reportedClient: AuthClient;
   readonly installed?: components['schemas']['InstalledState'];
+  /**
+   * The scene whose Pinduoduo slot the filing link files (BR-ID-22 「生成该 pid 的备案链接」). Set by
+   * an in-process caller judged on that slot (the share creation), never from the request; absent →
+   * self_buy. Taobao ignores it.
+   */
+  readonly pddPidScene?: 'self_buy' | 'share';
   readonly traceId: string;
 }
 
@@ -305,7 +311,7 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
         {
           appId,
           userId,
-          pidScene: 'self_buy',
+          pidScene: input.pddPidScene ?? 'self_buy',
           ...(accountId === null ? {} : { unionAccountId: accountId }),
           traceId: input.traceId,
           events: 'linking.auth_url',
