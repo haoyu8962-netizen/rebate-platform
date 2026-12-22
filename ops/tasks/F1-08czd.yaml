@@ -1,0 +1,37 @@
+id: F1-08czd
+repo: rebate-platform
+title: '后台收尾补丁：差错单解锁后照样重读、月结结果未知提示写明哪一次、外壳兜底跟深浅色、提现设置两类键的生效说明照服务端读取时点、回跳点段单测入库'
+type: impl
+# 2026-12-22 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；后台体检会话报剩余项清单 couli-runs/FU-ADMIN-REMAINING.md，编排 D10-4322 ① 定卡 A，与卡 B F1-08cze 同一台账 PR，本卡先）。各项都是已合并各单登记、当时没做的小缺陷，不改契约、接口、权限、金额口径。
+# 现状（主干 b02b63769 核过）与做法：
+# (1) FU-RECON-UNLOCK-REREAD（F1-08cp，D10-4243）。ReconPage.tsx 关闭、核销、扣回三处成功后都按 sending.locked 决定「再读一次、作废在途旧读取」（约 l.705 / 871 / 1021）；20001 带字段的拒绝分支（约 l.731 / 893 / 1049）重建流程时把 locked / unknown 一并清了，之后改内容再提交成功就不再重读，结果未知当时发出的读取若还在途，晚到后会把抽屉改回「待处理」。做：解锁分支保留「之前有过结果未知」这一记号（或解锁时顺带只读重读一次、作废在途旧读取），三处同改；不加写请求，不改幂等键规则（解锁后仍用同一个 Idempotency-Key，F1-08cza 已钉）。
+# (2) FU-SETTLE-UNKNOWN-WHICH-OP（F1-08cp）。texts/settle-bills.ts outcomeUnknown.title 是「本次操作结果未知」，提示会跨过之后的操作一直留着，「本次」会被读成最近那一次。做：标题写明操作名与批次（如「确认账单（<批次标识>）结果未知」，措辞实现定），仍是一条提示；对话框内的明确拒绝不清提示，照旧。
+# (3) FU-SHELL-FALLBACK-DARK（F1-08czb，D10-4313）。App.tsx ThemedShellErrorPage 只在出错那一刻 createAntdTheme(document.documentElement) 取一次主题，之后再切深浅色不跟；AdminApp 用 useFollowColorScheme（matchMedia 与 <html> data-theme 观察）跟随。做：兜底页用 state 加同一个 hook 跟随；内层 ErrorBoundary 兜底到无主题页照旧（D10-4314）。
+# (4) FU-CONFIG-WITHDRAW-OTHER-NOTES（F1-08czb 评审，D10-4317）。config-center/model.ts effectTextOf 给提现设置分组里非 payout.*、非 auto_payout、非 auto_enable_check 的键一律用 withdrawEffectText「保存后立即生效；已经提交的提现单不受新配置影响」。入账时只读核过两类读取方不在「提交提现单」：withdraw.dormant_reverify_days 由 identity 登录完成 / 合并账号读（reverify-activity.ts、login-completion.ts、merge-account.ts），只决定之后要不要打「须重新验证」标记，reverify-gate.ts 不读它；withdraw.payout_account_verify_{per_day,inflight_timeout_sec,recheck_minutes,reuse_hours} 由收款账号核验读（payout-account-verify-attempts.ts、payout-bank-card.ts、payout-verify-recheck.ts），进行中的核验的租约与复查也按读到时的值。做：实现时先逐个核提现设置分组其余 withdraw.* 键的读取方与时点（file:line 列进 PR 正文），读取时点不是提交提现单的才换专属说法（上面两类至少各一句，说清影响的是什么、与提现单无关），其余照旧用通用句；texts 只在 texts/config-center.ts。顺带把 apps/api/src/modules/content/domain/config-registry.ts:271 过时注释「Registration only; nothing reads them yet.」改成现状（payout.auto_enable_check.* 现由 payout/application/auto-config.ts 读），只改注释。
+# (5) FU-RETURN-DOT-UNIT（F1-08czb，D10-4314）。回跳点段「不误伤 a.b、.hidden 等」的实现方单测草稿在 couli-runs/F1-08czb/unit2-return-target.draft.test.ts，当时 paths 没有 App.tsx 同目录测试位置。做：入库为 apps/admin/src/App.return-target.test.ts（实现方单测，可按主干现状调整导入）。
+# 不做：FU-KILLSWITCH-NEVER-SET-LABEL（没写过的开关「最近修改」显示「系统初始化」）不进本卡——冻结 [AC-F1-10kd-PAGE#1]（admin-kill-switches-unset/list.test.ts 两处）与 admin-config-center 冻结用例都断言「系统初始化」，「已暂停 / 未开启」两种叫法是 kill-switches/model.ts「后台体验 N-2」有意分开的；要改须先准改冻结用例，建议按保持现状关掉，报编排定。FU-STEPUP-METHOD-CHOICE、FU-KILLSWITCH-STEPUP-TIER、FU-ADJUST-SMS-WORDING 等负责人（D10-4322 ③）。
+# 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排。(2) 冻结用例（admin-write-outcome-unknown*/settle.test.ts、admin-closeout-tests/write-unknown.test.ts）只按子串「结果未知」认提示，新标题须保留这四个字、仍只一条；(4) 冻结 [AC-F1-08cz-CONFIG#1]（admin-closeout-looks/config.test.ts）与 admin-closeout-final CONFIG 对 withdraw.min_amount_fen 要求「立即生效」且匹配「已(经)提交的提现单…不受(新配置)影响」，通用句对这类键须照旧；实现方单测（ItemDrawer.effect.test.tsx、config-center model.test.ts、settle-bills 用 t.outcomeUnknown.title 的单测）按新文案同步，属实现方单测。
+# 规则测试（Codex 写，只新增，新目录见 test_paths；每条在主干上须因断言而红）：(1) 差错单关闭、核销、扣回各一条：先结果未知（读取挂起）→ 20001 带字段拒绝解锁 → 改内容再提交成功 → 放行挂起的旧读取，抽屉仍显示成功后的状态、不回「待处理」；(2) 月结确认或补充结果未知后提示里有操作名与批次标识，之后再对另一批次做操作，提示仍写明是前一次那一批，且只一条；(3) 外壳兜底出现后切 prefers-color-scheme 与 <html> data-theme，兜底跟着变深 / 变浅；(4) withdraw.dormant_reverify_days 与任一 withdraw.payout_account_verify_* 的生效说明不含「提现单不受」类说法、各自写明影响对象，withdraw.min_amount_fen 照旧。
+# 评审：资金页（差错单、月结、提现设置）在 paths 里，按可信工具按路径算的档（入账时算出 RV2，资金评审）。界面有改动：送审前按 workflow 真浏览器走查改动处（1440 / 1280，含深色，Console 0 报错）并截真图送 Gemini 4 Neon 把关（最多 2 轮）；没有真实后端与 staging 就照实写证据边界，不把测试通过写成验收完成。
+refs: [BR-ID-10, BR-ID-34, BR-WDR-30]
+refs_hash:
+  BR-ID-10: 7bc8a1bfa5f1
+  BR-ID-34: 1f63e8d3898f
+  BR-WDR-30: ec74379ec48c
+deps: [F1-08czc]
+paths:
+  - 'apps/admin/src/App.tsx'
+  - 'apps/admin/src/App.return-target.test.ts' # 新文件，实现方单测
+  - 'apps/admin/src/pages/{recon,settle-bills,config-center}/**'
+  - 'apps/admin/src/texts/{settle-bills,config-center}.ts'
+  - 'apps/api/src/modules/content/domain/config-registry.ts' # 只改 l.271 注释
+test_paths:
+  - 'test/spec/frontend/admin-closeout-patch/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-closeout-patch/**'
+  - 'test/spec/frontend/{admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-close-stepup,admin-recon-planb,admin-write-outcome-unknown,admin-write-outcome-unknown-keep,admin-unknown-retry-refusal,admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting}/**'
+  - 'test/spec/frontend/{admin-config-center,admin-closeout-looks,admin-closeout-final,admin-closeout-tests,admin-closeout-funds,admin-error-boundary,admin-dark,admin-shell,admin-session-continuity,admin-kill-switches-unset}/**'
+status: todo
