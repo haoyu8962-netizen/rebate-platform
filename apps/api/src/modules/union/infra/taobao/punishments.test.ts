@@ -1,5 +1,11 @@
-import { expect, it } from 'vitest';
-import { taobaoPunishArchiveBody } from './punishments.ts';
+import { expect, it, vi } from 'vitest';
+import type { RejectedPunishRow } from '../../domain/types.ts';
+import {
+  mapTaobaoPunish,
+  ourPunishRows,
+  parseTaobaoPunishBody,
+  taobaoPunishArchiveBody,
+} from './punishments.ts';
 
 // 单元测试（实现者，B1-04zzp）：违规归档正文的改写——只删推广位可读且非我方的行、数字原文保真、
 // 无可删行原样返回、非 JSON 抛错。报文全部合成。
@@ -92,4 +98,75 @@ it('[AC-B1-04zgb-UNIT#2] 重复键：data.results 写两遍且胜出那份里有
   expect(taobaoPunishArchiveBody('[{"tk_adzone_id":9,"tk_adzone_id":8}]', OURS)).toBe(
     '[{"tk_adzone_id":8}]',
   );
+});
+
+function rowOf(text: string): unknown {
+  return parseTaobaoPunishBody(punishPage([text])).rows[0];
+}
+
+const TRADE = '"tb_trade_id":"2900000000000003201"';
+
+it.each([
+  ['状态是布尔', `{${TRADE},"settle_month":"202610","punish_status":true}`, 'punish_status'],
+  ['状态是对象', `{${TRADE},"settle_month":"202610","punish_status":{"v":0}}`, 'punish_status'],
+  ['状态是数组', `{${TRADE},"settle_month":"202610","punish_status":["0"]}`, 'punish_status'],
+  ['状态含 NUL', `{${TRADE},"settle_month":"202610","punish_status":"0\\u0000"}`, 'punish_status'],
+  ['缺结算月', `{${TRADE},"punish_status":0}`, 'settle_month'],
+  ['单号含 NUL', '{"tb_trade_id":"29\\u000001","settle_month":"202610"}', 'tb_trade_id'],
+] as const)(
+  '[AC-B1-08zzm-UNIT#11] 违规行%s：不交出违规，告警点名字段，坏行带读得出的单号',
+  (_label, text, field) => {
+    const warn = vi.fn();
+    const left: Omit<RejectedPunishRow, 'raw_payload_id'>[] = [];
+    expect(mapTaobaoPunish(rowOf(text), warn, (row) => left.push(row))).toBeNull();
+    expect(warn.mock.calls).toEqual([[{ event: 'taobao_punish_row_skipped', field }]]);
+    expect(left).toEqual([
+      {
+        order_id: field === 'tb_trade_id' ? null : '2900000000000003201',
+        detail: `taobao_punish_row_skipped field=${field}`,
+        row_hash: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
+    ]);
+  },
+);
+
+it('[AC-B1-08zzm-UNIT#12] 对照：状态缺失、null、"--"、空串交出 null，文本与数字原样交出，都不算坏行', () => {
+  const reject = vi.fn();
+  const read = (status: string) =>
+    mapTaobaoPunish(rowOf(`{${TRADE},"settle_month":"202610"${status}}`), undefined, reject)
+      ?.punish_status;
+  for (const status of [
+    '',
+    ',"punish_status":null',
+    ',"punish_status":"--"',
+    ',"punish_status":""',
+  ]) {
+    expect(read(status)).toBeNull();
+  }
+  expect([',"punish_status":0', ',"punish_status":"1"', ',"punish_status":2'].map(read)).toEqual([
+    '0',
+    '1',
+    '2',
+  ]);
+  expect(reject).not.toHaveBeenCalled();
+});
+
+it('[AC-B1-08zzm-UNIT#13] 推广位：我方的留下，别家的只计数，读不出的按坏行交出并告警', () => {
+  const rows = parseTaobaoPunishBody(
+    punishPage([
+      `{${TRADE},"tk_adzone_id":111111111111}`,
+      '{"tb_trade_id":"2900000000000003202","tk_adzone_id":999999999999}',
+      '{"tb_trade_id":"2900000000000003203"}',
+    ]),
+  ).rows;
+  const warn = vi.fn();
+  const left: Omit<RejectedPunishRow, 'raw_payload_id'>[] = [];
+  expect(ourPunishRows(rows, OURS, warn, (row) => left.push(row))).toEqual({
+    kept: [rows[0]],
+    foreign: 1,
+  });
+  expect(warn.mock.calls).toEqual([
+    [{ event: 'taobao_punish_row_skipped', field: 'tk_adzone_id' }],
+  ]);
+  expect(left.map((row) => row.order_id)).toEqual(['2900000000000003203']);
 });

@@ -4,6 +4,7 @@ import {
   isRescanWindowMinutes,
   nextWindow,
   parseInstantMs,
+  reachableStartMs,
   RESCAN_MAX_WINDOW_MINUTES,
   windowSingletonKey,
 } from './sync-window.ts';
@@ -63,4 +64,14 @@ it('[AC-B1-04zzz#u1] 回扫窗口分钟只接受 1～180 的整数，181 及以�
   expect(isRescanWindowMinutes(1.5)).toBe(false);
   expect(isRescanWindowMinutes('60')).toBe(false);
   expect(isRescanWindowMinutes(null)).toBe(false);
+});
+
+it('[AC-B1-08zzm-UNIT#14] reachableStartMs：90 天内的起点不动；超出的收进 5 分钟，剩余不足 10 分钟时收进剩余的一半；整窗超出为 null', () => {
+  const now = NOW.getTime();
+  const oldest = now - 90 * 86_400_000;
+  const MIN = 60_000;
+  expect(reachableStartMs(oldest, oldest + 30 * MIN, now)).toBe(oldest);
+  expect(reachableStartMs(oldest - 1, oldest + 30 * MIN, now)).toBe(oldest + 5 * MIN);
+  expect(reachableStartMs(oldest - 20 * MIN, oldest + 2 * MIN, now)).toBe(oldest + MIN);
+  expect(reachableStartMs(oldest - 30 * MIN, oldest, now)).toBeNull();
 });
