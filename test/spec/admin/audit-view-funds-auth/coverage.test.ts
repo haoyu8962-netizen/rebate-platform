@@ -59,6 +59,8 @@ type Call = {
   site: string;
 };
 
+type WrittenAction = { action: string; file: string };
+
 const content = 'modules/content/';
 const catalog = 'modules/catalog/';
 
@@ -232,7 +234,12 @@ function inventory() {
   const calls: Call[] = [];
   const insertFiles = new Set<string>();
   const assignments: ts.BinaryExpression[] = [];
-  const writers = new Set<string>();
+  const writers = new Map<string, Set<string>>();
+  function record(write: WrittenAction) {
+    const files = writers.get(write.action) ?? new Set<string>();
+    files.add(write.file);
+    writers.set(write.action, files);
+  }
   for (const sf of program.getSourceFiles()) {
     const path = file(sf);
     if (path.startsWith('../') || sf.isDeclarationFile || /\.test\.tsx?$/.test(path)) continue;
@@ -369,7 +376,9 @@ function inventory() {
     encountered.set(call.site, sites);
   }
   const active = new Set<ts.CallExpression>();
-  function collect(call: Call, s: Source): string[] {
+  function collect(call: Call, s: Source): WrittenAction[] {
+    const atCall = (actions: string[]): WrittenAction[] =>
+      actions.map((action) => ({ action, file: file(call.node) }));
     const arg = call.node.arguments[s.argument];
     expect(arg, call.site).toBeDefined();
     const action = s.path.length === 1 ? property(arg!, s.path[0]!) : undefined;
@@ -384,7 +393,7 @@ function inventory() {
         const suffix = span.literal.text;
         values = values.flatMap((prefix) => parts!.map((part) => prefix + part + suffix));
       }
-      return values;
+      return atCall(values);
     }
     if (
       action &&
@@ -395,14 +404,16 @@ function inventory() {
       const keys = read(action.argumentExpression, []);
       expect(keys, call.site).toBeDefined();
       const object = table(action.expression);
-      return keys!.flatMap((key) => {
-        const value = mapValue(object, key);
-        expect(value, key).toBeDefined();
-        return value!;
-      });
+      return atCall(
+        keys!.flatMap((key) => {
+          const value = mapValue(object, key);
+          expect(value, key).toBeDefined();
+          return value!;
+        }),
+      );
     }
     const values = read(arg!, s.path);
-    if (values !== undefined && !typedForwards.has(call.site)) return values;
+    if (values !== undefined && !typedForwards.has(call.site)) return atCall(values);
     mark(call);
     if (call.site === 'modules/union/application/admin-accounts.ts:append') {
       expect(
@@ -417,7 +428,12 @@ function inventory() {
       const entry = source('modules/union/pids/service.ts', 'append');
       return upstream
         .flatMap((candidate) => collect(candidate, entry))
-        .flatMap((key) => mapValue(object, key) ?? [key]);
+        .flatMap((write) =>
+          (mapValue(object, write.action) ?? [write.action]).map((action) => ({
+            action,
+            file: write.file,
+          })),
+        );
     }
     if (
       call.site === 'modules/payout/application/admin-unknown-payouts.ts:resolveAdminUnknownPayout'
@@ -432,7 +448,7 @@ function inventory() {
       expect(matchingAssignments).toHaveLength(1);
       const assigned = read(matchingAssignments[0]!.right, ['action']);
       expect(assigned, call.site).toBeDefined();
-      return assigned!;
+      return atCall(assigned!);
     }
     const forwarding = forwards.get(call.site);
     expect(forwarding, `Unresolved action at ${call.site}: ${call.node.getText()}`).toBeDefined();
@@ -455,7 +471,7 @@ function inventory() {
       handled.add(call.node);
       // Reauth's private vocabulary is translated by reauthAuditWriter before the audit insert.
       if (entry.file === 'modules/union/pids/service.ts' && file(call.node) === reauth) continue;
-      for (const action of collect(call, entry)) writers.add(action);
+      for (const write of collect(call, entry)) record(write);
     }
   }
   // Preserve the guard when a module introduces another structural audit port and receives the
@@ -471,17 +487,21 @@ function inventory() {
     if (argument === 0) fields.push('ip');
     if (!fields.every((field) => checker.getPropertyOfType(inputType, field))) continue;
     const entry = source(file(call.declaration), call.method, argument);
-    for (const action of collect(call, entry)) writers.add(action);
+    for (const write of collect(call, entry)) record(write);
   }
   // SystemAuditWriter.append takes a hold, with no action field. Read the fixed action from its
   // insert call; settlement also uses this port by structural type.
-  expect(
-    matching(source(systemPort, 'append')).length +
-      matching(source('modules/settlement/rebate/application/rebate.ts', 'append')).length,
-  ).toBeGreaterThan(0);
+  const holdCalls = [
+    ...matching(source(systemPort, 'append')),
+    ...matching(source('modules/settlement/rebate/application/rebate.ts', 'append')),
+  ];
+  expect(holdCalls.length).toBeGreaterThan(0);
   const fixed = matching(source(systemPort, 'insert', 1, ['action'], 'append'));
   expect(fixed).toHaveLength(1);
-  for (const action of collect(fixed[0]!, source(systemPort, 'insert', 1))) writers.add(action);
+  // Attribute the writer's fixed action to the callers of its hold-specific audit port.
+  for (const { action } of collect(fixed[0]!, source(systemPort, 'insert', 1))) {
+    for (const call of holdCalls) record({ action, file: file(call.node) });
+  }
 
   const namedSites = [...forwards.keys(), ...expanded.keys()].sort();
   expect([...encountered.keys()].sort(), 'Every named forwarding site must exist').toEqual(
@@ -493,6 +513,13 @@ function inventory() {
     'modules/admin/infra/system-audit.ts',
   ]);
   return writers;
+}
+
+let cachedInventory: Promise<ReturnType<typeof inventory>> | undefined;
+
+function writtenActions() {
+  cachedInventory ??= Promise.resolve().then(inventory);
+  return cachedInventory;
 }
 
 type Exclusion = { action: string; reason: string };
@@ -526,8 +553,73 @@ it('[AC-B1-34v-COVER#1] 审计写动作及理由名单完整', { timeout: 300_00
       exceptions.add(entry.action);
     }
   }
-  const written = inventory();
+  const written = new Set((await writtenActions()).keys());
   const missing = [...written].filter((action) => !actions.has(action) && !exceptions.has(action));
   expect(missing.sort()).toEqual([]);
   expect([...exceptions].filter((action) => !written.has(action)).sort()).toEqual([]);
+});
+
+const fundsAuthModules = ['ledger', 'settlement', 'payout', 'payment', 'orders', 'identity'];
+const pendingModules = ['union', 'commission', 'content', 'catalog', 'notification'];
+
+function inModules(path: string, modules: readonly string[]): boolean {
+  return modules.some((module) => path.startsWith(`modules/${module}/`));
+}
+
+function isAdminAuthAction(action: string): boolean {
+  return (
+    action.startsWith('admin_account_') ||
+    action.startsWith('admin_verify_phone_') ||
+    [
+      'admin_initial_password_regenerate',
+      'admin_display_name_update',
+      'admin_permissions_save',
+      'admin_totp_reset',
+    ].includes(action)
+  );
+}
+
+function writeLocation(action: string, files: ReadonlySet<string>): string {
+  return `${action}: ${[...files].sort().join(', ')}`;
+}
+
+it('[AC-B1-34v-COVER#2] 资金与授权动作登记及名单范围', { timeout: 300_000 }, async () => {
+  const loaded = await import('../../../../apps/api/src/modules/admin/domain/audit-log-view.ts');
+  const mod = loaded as Record<string, unknown>;
+  const registered = mod['REGISTERED_AUDIT_ACTIONS'];
+  const excluded = mod['AUDIT_NOT_REGISTERED'];
+  const pending = mod['AUDIT_PENDING_REGISTRATION'];
+  expect(registered).toBeInstanceOf(Set);
+  expect(Array.isArray(excluded)).toBe(true);
+  expect(Array.isArray(pending)).toBe(true);
+
+  const actions = registered as ReadonlySet<string>;
+  const written = await writtenActions();
+  expect([...written.keys()].some(isAdminAuthAction), '未发现后台授权动作').toBe(true);
+  const missing = [...written]
+    .filter(
+      ([action, files]) =>
+        !actions.has(action) &&
+        (isAdminAuthAction(action) || [...files].some((path) => inModules(path, fundsAuthModules))),
+    )
+    .map(([action, files]) => writeLocation(action, files));
+  expect(missing.sort(), '资金与授权动作必须登记').toEqual([]);
+
+  for (const { action } of pending as Exclusion[]) {
+    const files = written.get(action);
+    expect(files, `${action}: 没有写入位置`).toBeDefined();
+    expect(
+      [...files!].every((path) => inModules(path, pendingModules)),
+      writeLocation(action, files!),
+    ).toBe(true);
+  }
+
+  for (const { action } of excluded as Exclusion[]) {
+    const files = written.get(action);
+    expect(files, `${action}: 没有写入位置`).toBeDefined();
+    expect(
+      isAdminAuthAction(action) || [...files!].some((path) => inModules(path, fundsAuthModules)),
+      writeLocation(action, files!),
+    ).toBe(false);
+  }
 });
