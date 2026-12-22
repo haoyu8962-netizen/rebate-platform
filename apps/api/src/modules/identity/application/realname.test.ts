@@ -720,7 +720,7 @@ const VERIFIED_ROW: Row = {
   name_cipher: Buffer.from(crypto.encrypt(BODY.name, 'realname.name')),
 };
 
-/** The answers given without a vendor call that idempotency keeps (3xxxx and the stored record). */
+/** The answers given without a vendor call that idempotency keeps (3xxxx). */
 const KEPT_ANSWERS = [
   ['未满年龄 30407', { code: 30407 }, UNDER_AGE, () => undefined],
   [
@@ -734,12 +734,6 @@ const KEPT_ANSWERS = [
     { code: 30405 },
     BODY.idNo,
     (t: Setup) => void (t.state.occupied = true),
-  ],
-  [
-    '已实名 code 0',
-    { code: 0, data: { realname_status: 'verified', masked_name: '***名' } },
-    BODY.idNo,
-    (t: Setup) => void (t.state.row = VERIFIED_ROW),
   ],
 ] as const;
 
@@ -765,6 +759,26 @@ it.each(KEPT_ANSWERS)(
     arrange(t);
     await expect(t.submit('key-iiiiiiii', BODY.name, idNo)).resolves.toEqual(answer);
     expect(t.state.locks).toBe(1);
+  },
+);
+
+it.each([
+  ['cooling', null],
+  ['processing', null],
+  ['done', 'account_deleted'],
+  ['done', 'merged'],
+] as const)(
+  '[BR-ID-27] 早已实名、账号状态 %s / %s：回存好的打码姓名，不锁行、不判账号状态，也不改记录',
+  async (stage, reason) => {
+    const t = setup();
+    Object.assign(t.state, { row: VERIFIED_ROW, stage, reason });
+    await expect(t.submit('key-iiiiiiii')).resolves.toEqual({
+      code: 0,
+      data: { realname_status: 'verified', masked_name: '***名' },
+    });
+    expect(t.state.locks).toBe(0);
+    expect(t.state.row).toBe(VERIFIED_ROW);
+    expect(t.verify).not.toHaveBeenCalled();
   },
 );
 

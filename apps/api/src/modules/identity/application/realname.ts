@@ -40,8 +40,9 @@
 //      match → the row becomes verified with name / ID number / birth date ciphertexts, the blind
 //      index, provider and verified_at (Clock). A concurrent verification of the same ID number on
 //      another user loses on the partial unique index (23505) → 30405, still counted.
-// Before every answer idempotency keeps (code 0 and 3xxxx: 2, 4, 5's 30410, 6 and 7's writes) the
-// account is judged again (BR-ID-27: this operation is not on the cooling-period whitelist): one
+// Before every answer idempotency keeps, except 2's (4, 5's 30410, 6 and 7's writes: 3xxxx and a
+// newly written code 0; 2 writes nothing and stands whatever the account's state), the account is
+// judged again (BR-ID-27: this operation is not on the cooling-period whitelist): one
 // short transaction, opened after the vendor call when there is one, takes the users row lock and
 // reads the account's deletion stage. An application committed since the request came in → 10007
 // with the stage, as stage ⑥ answers a later request; nothing is written, so the ID number stays
@@ -488,7 +489,7 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
         return { code: 10004, data: { consent_type: 'id_verification' } };
       }
       const already = await storedVerified(command);
-      if (already !== undefined) return answerJudged(command, already);
+      if (already !== undefined) return already;
       const pending = await reverify.check(options.db, command);
       if (pending !== null) return pending;
 
