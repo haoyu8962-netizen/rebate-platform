@@ -9,7 +9,10 @@
 // device (the token's, else X-Device-Id); a user only rides along as user_id. In the same
 // transaction every session of the device is revoked (whoever's), its install_secret is revoked
 // (devices.revoked_at) and its push tokens are deleted (BR-ID-13); the account itself is kept.
-// type=personalization with a principal also sets users.personalization_off = !accepted.
+// type=personalization with a principal also sets users.personalization_off = !accepted; on a closed
+// account (users.status deleted: merged into another one while this request waited for the row) it
+// answers 10002, as stage ② answers a revoked session, and nothing is written, the record included
+// (BR-ID-06, BR-ID-28). An account whose deletion is processing still takes it (BR-ID-27).
 // server_at = created_at = one read of the Clock, taken after the locks; client_at is the device's
 // tap time as reported.
 //
@@ -78,6 +81,7 @@ export interface ConsentService {
   ): Promise<
     | { readonly code: 0; readonly data: Schema<'EmptyResponse'>['data'] }
     | { readonly code: 20001; readonly data: { readonly fields: readonly string[] } }
+    | { readonly code: 10002 }
     | { readonly code: 10402 }
     | { readonly code: 10403 }
   >;
@@ -160,12 +164,21 @@ export async function lockUserRow(
     .executeTakeFirst();
 }
 
+/** The account is closed (a tombstone): thrown out of the transaction, so the record rolls back. */
+class AccountClosed extends Error {
+  constructor() {
+    super('identity: the account is closed');
+    this.name = 'AccountClosed';
+  }
+}
+
 /**
  * users.personalization_off = !accepted (BR-ID-13), a CAS on the row_version read under the row
  * lock (users is a CAS entity, ADR-0001 §4.1). The caller holds the users row lock and then the
  * user's consent lock, so the
  * record just inserted is the user's latest and this value matches it. A user row that is gone is
- * left alone; a CAS that still misses is a server error (50001), the transaction rolls back.
+ * left alone, a closed one is AccountClosed; a CAS that still misses is a server error (50001), the
+ * transaction rolls back.
  */
 async function setPersonalization(
   trx: Transaction<DB>,
@@ -176,12 +189,13 @@ async function setPersonalization(
 ): Promise<void> {
   const user = await trx
     .selectFrom('users')
-    .select('row_version')
+    .select(['row_version', 'status'])
     .where('id', '=', userId)
     .where('app_id', '=', appId)
     .forNoKeyUpdate()
     .executeTakeFirst();
   if (user === undefined) return;
+  if (user.status === 'deleted') throw new AccountClosed();
   const updated = await trx
     .updateTable('users')
     .set({ personalization_off: off, updated_at: now, row_version: user.row_version + 1 })
@@ -261,7 +275,7 @@ export function createConsentService(options: ConsentOptions): ConsentService {
         return invalidDevice;
       }
       const userLevel = principal !== undefined && !withdrawsPrivacy;
-      return db.transaction().execute(async (trx) => {
+      const recorded = db.transaction().execute(async (trx) => {
         // Locks first, then the Clock: writes of one subject follow each other, so the record with
         // the latest server_at is also the last one written (and users matches it).
         // User level: one user's consent writes (and logins, sms-login) serialise on this lock,
@@ -301,6 +315,10 @@ export function createConsentService(options: ConsentOptions): ConsentService {
           await setPersonalization(trx, appId, principal.uid, !body.accepted, now);
         }
         return { code: 0 as const, data: {} };
+      });
+      return recorded.catch((error: unknown) => {
+        if (error instanceof AccountClosed) return { code: 10002 as const };
+        throw error;
       });
     },
   });

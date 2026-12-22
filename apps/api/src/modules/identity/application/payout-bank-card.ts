@@ -58,20 +58,27 @@
 //   arrived (得到结果的时刻), read from the Clock once, right after the call: the reuse period runs
 //   from there, not from the end of a lock wait or of a failed claim. An unknown has no answer to
 //   date: its unknown_at is the instant the record becomes unknown, so the write reads the Clock.
-//   One answer is never owed: the mismatch of a recheck. The record rechecked is always another
+//   One answer is not owed by itself: the mismatch of a recheck. The record rechecked is always another
 //   key's (this key's own record is answered in (b) without a query), and a mismatched record is
 //   not reused, so writing it alone would make this key, sent again, pay for a new verification or
 //   meet the daily limit. Only the claim that stores this key's 30307 writes it; when that claim
 //   does not commit, the record stays unknown: the key sent again asks for the result once more by
 //   the original vendor_request_id and answers 30307, with no new record and no quota taken, and
-//   the background recheck ends the record if the key never comes back.
+//   the background recheck ends the record if the key never comes back. It is owed only once trx
+//   found the account in deletion or closed under its users row lock (「Account deletion」): after a
+//   10007 this key is kept with the record first (next item), so it finds the mismatch without
+//   paying again; after a 10002 the account sends no key again.
+// - this key, when its request used another key's record and was refused with 10007: kept with that
+//   record's id (infra/payout-verify-answer-keys.ts) before the record's result, so that there is
+//   no moment with the answer but not the key. When it cannot be kept, one warning is logged and
+//   the record's result is not written alone: an unknown record stays unknown.
 // - the blocklist hit of a 44001 (BR-ID-36), once per refusal, also when the reservation judged it
 //   and then failed to commit. If it fails, a request answered 44001 fails (50001); a request that
 //   already failed keeps its own error and one warning is logged.
-// Each of the two is a short transaction of its own that waits a bounded time for a lock
-// (OWED_LOCK_TIMEOUT; the hit's in risk's blocklist.ts): the database may still hold the row locks
-// of a claim whose connection only this side knows to be gone. Running out of it is a failure of
-// that write, as above.
+// The result and the hit are each written by a short transaction of its own that waits a bounded
+// time for a lock (OWED_LOCK_TIMEOUT; the hit's in risk's blocklist.ts): the database may still hold
+// the row locks of a claim whose connection only this side knows to be gone. Running out of it is a
+// failure of that write, as above.
 //
 // Known gap (9.2 #4, 9.3): the claim transaction holds the key for the whole call, so an abandon
 // during the vendor call gets 40901 instead of BR-ID-10's "abandon wins, the request rolls back
@@ -86,12 +93,32 @@
 // once the row was rewritten after its insert (row_version > 0: a correction, or a verification
 // after a failed attempt, before which no record of the row can exist); a row verified on insert
 // and never rewritten has had one identity only, so every record of its id is that identity's.
-// The key's own older record is another request (20901); an older latest record is as if there
-// were none (a new paid verification of the new identity).
+// The key's own older record is another request (20901); an older latest record, or an older one of
+// another key that this key used, is as if there were none (a new paid verification of the new
+// identity).
 // Those checks run in the reservation, so a correction landing after it (typically during the
 // vendor call, outside every lock) is judged by saveBankCard under the users row lock, against the
 // record's reserved_at (B1-27l): such a record stays what the vendor answered (matched, owed: the
 // 40901 is not stored and the claim rolls back), nothing is bound, and the answer is 40901.
+//
+// Account deletion (BR-ID-27; payout-account.ts「Account deletion」): the stage is read again under
+// every users row lock taken here. In the reservation it comes before the digest, any record and
+// the quota, so an account in deletion is refused (10007) before a paid call; only the end of an
+// unknown record already rechecked is still written. After a vendor answer the record keeps that
+// answer (matched or mismatched, owed: a 10007 is not stored and the claim rolls back).
+// An account merged meanwhile (BR-ID-06) is refused at the same points with 10002.
+// The reservation gives its lock back before its answer is stored, so an answer the key keeps is
+// judged once more under the lock of the claim, the transaction that stores it (answered): that
+// lock is taken after the reservation committed and nothing needs a second connection after it.
+// Once the deletion is withdrawn the same key is answered by the record it used, not by a new
+// verification (BR-WDR-02「同一个键再次提交」). A key that reserved the record is found by it; one that
+// rechecked or reused another key's record is kept with that record (「Owed writes」), and from then
+// on the reservation answers the key by that record — only for the same card and real-name record,
+// and for 30 days from the latest 10007 given to a request that used it: anything else is a new
+// request, never 20901 (BR-WDR-02 细则「核验记录是另一个键留下的」). What was kept is read once, before
+// anything is reserved: unreadable → 50301, nothing called. A key that could not be kept leaves an
+// unknown record unknown: the key sent again then finds it by the fingerprint and asks the vendor by
+// the original vendor_request_id, unless the background recheck ended the record first.
 //
 // Re-verification (B1-02zq; BR-WDR-01 细则「位置与返回码」): createPayoutAccountChange judges the gate
 // of reverify-gate.ts first, for both methods: the claim's post-miss checks judged the step-up token
@@ -129,6 +156,7 @@ import {
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { newUuidV7, type Clock, type FieldCrypto, type RootLogger } from '../../platform/index.ts';
 import type { BlocklistService } from '../../risk/index.ts';
+import type { PayoutVerifyAnswerKeys } from '../infra/payout-verify-answer-keys.ts';
 import { REALNAME_CONTEXT } from '../infra/realname-reader.ts';
 import type { BankCardVerifierPort, CardBinPort } from '../ports/bank-card-verifier.ts';
 import type { ReverifyGate, ReverifyRefusal } from './reverify-gate.ts';
@@ -141,6 +169,7 @@ import {
   createPayoutAccountService,
   lockPayoutUser,
   payoutAccountChecks,
+  payoutInDeletion,
   payoutMethods,
   project,
   readConfig,
@@ -158,6 +187,7 @@ import {
   RESERVATION_CONFLICTS,
   VENDOR_CALL_TIMEOUT_MS,
   VERIFY_CONFIG_KEYS,
+  attemptById,
   attemptByKey,
   callVendor,
   insertReservation,
@@ -201,6 +231,16 @@ export interface BankCardBindingOptions {
   readonly cardBin: CardBinPort | null;
   readonly verifier: BankCardVerifierPort | null;
   readonly config?: PayoutAccountConfigPort;
+  /**
+   * Stage ⑥ again under the users row lock (file header「Account deletion」). createPayoutAccountChange
+   * always supplies it; without it only saveBankCard judges the stage.
+   */
+  readonly inDeletion?: typeof payoutInDeletion;
+  /**
+   * The keys refused after using another key's record (file header「Account deletion」). Absent: no
+   * key is kept, as when the store cannot be written.
+   */
+  readonly recheckedKeys?: PayoutVerifyAnswerKeys;
   /** Single vendor call deadline; VENDOR_CALL_TIMEOUT_MS unless a unit test shortens it. */
   readonly vendorTimeoutMs?: number;
 }
@@ -212,7 +252,8 @@ export interface BankCardBindingOptions {
 export interface OwedWrites {
   /**
    * The result of the record this request verified, or the match of the one it rechecked, noted
-   * when it became known (never a recheck's mismatch, file header).
+   * when it became known; a recheck's mismatch only for an account in deletion or closed (file
+   * header).
    */
   result?: {
     readonly attempt: VerifyAttempt;
@@ -222,6 +263,11 @@ export interface OwedWrites {
     /** The claim's transaction moved the record too, with a result stored with the key. */
     inClaim: boolean;
   };
+  /**
+   * Another key's record used by a request refused with 10007: keeps this key with it, before
+   * `result` is written. False: it could not be, and that record stays as it is.
+   */
+  key?: () => Promise<boolean>;
   /** The blocklist hit this request was refused for. */
   hit?: { readonly userId: string; readonly write: () => Promise<void> };
 }
@@ -285,7 +331,12 @@ async function verifiedIdentity(
 
 /** What the reservation decided (b); `fingerprint` is this request's (realname id + card). */
 type Step =
-  | { readonly kind: 'answer'; readonly result: BankCardSubmitResult }
+  | {
+      readonly kind: 'answer';
+      readonly result: BankCardSubmitResult;
+      /** The record the answer was taken from. */
+      readonly attempt?: VerifyAttempt;
+    }
   | { readonly kind: 'save'; readonly attempt: VerifyAttempt; readonly fingerprint: string }
   | { readonly kind: 'recheck'; readonly attempt: VerifyAttempt; readonly fingerprint: string }
   | {
@@ -338,9 +389,10 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export function createBankCardBinding(options: BankCardBindingOptions): BankCardBinding {
-  const { db, clock, crypto, logger, blocklist, accounts, cardBin, verifier } = options;
+  const { db, clock, crypto, logger, blocklist, accounts, cardBin, verifier, inDeletion } = options;
   const timeoutMs = options.vendorTimeoutMs ?? VENDOR_CALL_TIMEOUT_MS;
   const deps = { clock, crypto, blocklist };
+  const { recheckedKeys } = options;
 
   interface Request {
     readonly subject: PayoutAccountSubject;
@@ -351,6 +403,64 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     readonly limit: number;
     readonly settings: VerifySettings;
     readonly bank: { readonly bank_name: string; readonly bin: string };
+    /** The other key's record this key's request used before (recheckedKeys). */
+    readonly recheckedId: string | null;
+  }
+
+  /** The other key's record this key used before, read again; it is the same user's by its row. */
+  async function recheckedAttempt(
+    handle: Kysely<DB>,
+    { subject, recheckedId }: Request,
+  ): Promise<VerifyAttempt | undefined> {
+    if (recheckedId === null) return undefined;
+    const attempt = await attemptById(handle, { appId: subject.appId, id: recheckedId });
+    return attempt?.user_id === subject.userId ? attempt : undefined;
+  }
+
+  /**
+   * After a 10007: the key is owed the record it used, unless the record already names the key. The
+   * write answers false when the key could not be kept, so it would not find the record again.
+   */
+  function oweKey(
+    owed: OwedWrites,
+    { subject, command }: Request,
+    attempt: VerifyAttempt,
+    refused: BankCardSubmitResult,
+  ): void {
+    if (refused.code !== 10007 || attempt.idempotency_key === command.idempotencyKey) return;
+    owed.key = async () => {
+      if (recheckedKeys === undefined) return false;
+      try {
+        await recheckedKeys.remember(subject, command.idempotencyKey, attempt.id);
+        return true;
+      } catch {
+        logger.warn(
+          { user_id: attempt.user_id, vendor_request_id: attempt.vendor_request_id },
+          'payout_account_rechecked_key_not_kept',
+        );
+        return false;
+      }
+    };
+  }
+
+  /**
+   * The reservation's answer, on the claim: one the key keeps is given only after the account was
+   * judged again under the claim's own users row lock (file header「Account deletion」). Refused
+   * there, a key that used another key's record is owed it anew, as after a save.
+   */
+  async function answered(
+    trx: Transaction<DB>,
+    request: Request,
+    { result, attempt }: Extract<Step, { readonly kind: 'answer' }>,
+    owed: OwedWrites,
+  ): Promise<BankCardSubmitResult> {
+    if (inDeletion === undefined || !stored(result.code)) return result;
+    const handle = trx.withSchema('app');
+    await lockPayoutUser(handle, request.subject);
+    const closing = await inDeletion(handle, request.subject);
+    if (closing === null) return result;
+    if (attempt !== undefined) oweKey(owed, request, attempt, closing);
+    return closing;
   }
 
   /** (b): one pass of the reservation critical section in its own short transaction. */
@@ -364,15 +474,18 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     return db.transaction().execute(async (tx) => {
       const handle = tx.withSchema('app');
       const user = await lockPayoutUser(handle, subject);
-      // B1-02zzzb: the token's digest first, inside the lock (file header).
-      if (!stepUpBindsAccount(command.stepUpSummary, { method: 'bank_card', hmac: request.hmac })) {
-        return { kind: 'answer', result: STEP_UP_MISMATCH };
-      }
       const now = clock.now();
+      // Only after a first pass, so the digest below matched already.
       if (expiry !== undefined) {
         // Conditional: a recheck that landed meanwhile (background or another request) wins.
         const ended = await transitionAttempt(handle, expiry.attempt, 'expired_unresolved', now);
         if (ended !== undefined && expiry.alarm) logExpired(logger, ended);
+      }
+      const closing = (await inDeletion?.(handle, subject)) ?? null;
+      if (closing !== null) return { kind: 'answer', result: closing };
+      // B1-02zzzb: the token's digest inside the lock, before ⓪ (file header).
+      if (!stepUpBindsAccount(command.stepUpSummary, { method: 'bank_card', hmac: request.hmac })) {
+        return { kind: 'answer', result: STEP_UP_MISMATCH };
       }
 
       const checks = await payoutAccountChecks(
@@ -397,15 +510,20 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
 
       // 「同一个键再次提交」: the key's own record, whatever its status; never a second one. It is
       // reused only for the very card and real-name record it verified: the key sent again with
-      // another card is another request (20901), whatever the record's status.
+      // another card is another request (20901), whatever the record's status. Another key's
+      // record that this key used answers it on the same terms; past them it is not there.
       const fingerprint = `${checks.realname.id}:${request.hmac}`;
       // Only records of the current identity (see the file header: real-name corrections).
       const since = checks.realname.records_from;
-      const own = await attemptByKey(handle, owner, command.idempotencyKey);
+      const sameRequest = (attempt: VerifyAttempt) =>
+        attempt.request_fingerprint === fingerprint && recordedSince(attempt, since);
+      let own = await attemptByKey(handle, owner, command.idempotencyKey);
+      if (own !== undefined && !sameRequest(own)) return { kind: 'answer', result: KEY_REUSED };
+      if (own === undefined) {
+        const rechecked = await recheckedAttempt(handle, request);
+        if (rechecked !== undefined && sameRequest(rechecked)) own = rechecked;
+      }
       if (own !== undefined) {
-        if (own.request_fingerprint !== fingerprint || !recordedSince(own, since)) {
-          return { kind: 'answer', result: KEY_REUSED };
-        }
         switch (own.status) {
           case 'reserved':
             if (leaseExpired(own, now, settings.inflightSeconds)) {
@@ -417,7 +535,7 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
           case 'matched':
             return { kind: 'save', attempt: own, fingerprint };
           case 'mismatched':
-            return { kind: 'answer', result: MISMATCH };
+            return { kind: 'answer', result: MISMATCH, attempt: own };
           default:
             // expired_unresolved (released is never written): the key stays undecided.
             return { kind: 'answer', result: OUTCOME_UNKNOWN };
@@ -525,13 +643,17 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     oweHit(owed, request.subject.userId, result);
     // The vendor did answer, for the old identity; the 40901 is not stored.
     if (result.code === ATTEMPT_PREDATES_CORRECTION.code) return BUSY;
+    oweKey(owed, request, attempt, result);
     if (answeredAt === null || !stored(result.code)) return result;
     // The record leaves reserved / unknown with the account and the key's result; ended otherwise
     // by another writer: no binding on it (trx rolls back).
     return (await settleInClaim(trx, attempt, 'matched', answeredAt, owed)) ? result : BUSY;
   }
 
-  /** (d) mismatch: users lock, record to mismatched, 30307 stored with the key. */
+  /**
+   * (d) mismatch: users lock, record to mismatched, 30307 stored with the key; for an account in
+   * deletion or closed (10007 / 10002, not stored) the record is owed, a recheck's too.
+   */
   async function mismatched(
     trx: Transaction<DB>,
     request: Request,
@@ -541,7 +663,14 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     owed: OwedWrites,
   ): Promise<BankCardSubmitResult> {
     assertOwnCard(attempt, fingerprint);
-    await lockPayoutUser(trx.withSchema('app'), request.subject);
+    const handle = trx.withSchema('app');
+    await lockPayoutUser(handle, request.subject);
+    const closing = (await inDeletion?.(handle, request.subject)) ?? null;
+    if (closing !== null) {
+      owed.result = { attempt, to: 'mismatched', answeredAt, inClaim: false };
+      oweKey(owed, request, attempt, closing);
+      return closing;
+    }
     return (await settleInClaim(trx, attempt, 'mismatched', answeredAt, owed)) ? MISMATCH : BUSY;
   }
 
@@ -613,6 +742,14 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
       if (bin === null || bin.card_type !== 'debit') {
         return { code: 20001, data: { fields: ['card_no'] } };
       }
+      let recheckedId: string | null = null;
+      try {
+        recheckedId = (await recheckedKeys?.find(subject, command.idempotencyKey)) ?? null;
+      } catch {
+        // Without it a verification already made for this key could be made again.
+        logger.warn({ user_id: subject.userId }, 'payout_account_rechecked_key_unreadable');
+        return UNAVAILABLE;
+      }
       const request: Request = {
         subject,
         command,
@@ -622,13 +759,14 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
         limit,
         settings,
         bank: { bank_name: bin.bank_name, bin: bin.bin },
+        recheckedId,
       };
 
       let expiry: Expiry | undefined;
       for (let pass = 0; pass < MAX_PASSES; pass++) {
         const step = await reserve(request, expiry, owed);
         expiry = undefined;
-        if (step.kind === 'answer') return step.result;
+        if (step.kind === 'answer') return answered(transaction, request, step, owed);
         if (step.kind === 'save') {
           return saveMatched(transaction, request, step.attempt, step.fingerprint, null, owed);
         }
@@ -664,7 +802,8 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
           return saveMatched(transaction, request, step.attempt, step.fingerprint, at, owed);
         }
         if (outcome === 'mismatch') {
-          // Another key's record: written with this key's 30307 or not at all (file header).
+          // Another key's record: written with this key's 30307, or owed with this key when the
+          // account is in deletion, or not at all (file header).
           return mismatched(transaction, request, step.attempt, step.fingerprint, at, owed);
         }
         if (outcome === 'not_found') {
@@ -693,9 +832,10 @@ export async function settlingOwed<T>(
   const owed: OwedWrites = {};
   const [ended] = await Promise.allSettled([claim(owed)]);
   const failed = ended.status === 'rejected';
-  const { result, hit } = owed;
+  const { result, key, hit } = owed;
+  const findable = key === undefined || (await key());
   // Nothing to write when the claim moved the record itself and resolved: that is its commit.
-  if (result !== undefined && (failed || !result.inClaim)) {
+  if (findable && result !== undefined && (failed || !result.inClaim)) {
     const { attempt, to, answeredAt } = result;
     try {
       await db.transaction().execute(async (tx) => {
@@ -774,7 +914,7 @@ export function createPayoutAccountChange(
     blocklist: options.blocklist,
     ...(options.config === undefined ? {} : { config: options.config }),
   });
-  const binding = createBankCardBinding({ ...options, accounts });
+  const binding = createBankCardBinding({ ...options, accounts, inDeletion: payoutInDeletion });
   return Object.freeze({
     owedWrites: Object.freeze({
       settle: <T>(claim: (owed: OwedWrites) => Promise<T>) => settlingOwed(options, claim),

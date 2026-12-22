@@ -18,7 +18,9 @@
 //   reader may need a pooled connection of its own; the transaction must never wait for one).
 // - Codes and HTTP status as contracts/error-codes.yaml; msg the BR-TEXT-14 fallback text
 //   (contracts/texts.default.json error.<code>[.<reason>]); 30201 / 30204 / 30205 / 30206 and the
-//   daily-limit 30203 carry no data, 30202 and the risk 30203 only {reason}.
+//   daily-limit 30203 carry no data, 30202 and the risk 30203 only {reason}. An account closed
+//   after the entry stages passed it is answered as they do, not stored: in deletion 10007 {stage}
+//   (⑥), merged away 10002 (②).
 // Without a database (no acceptance, no idempotency primitive) both routes fail closed with 50001;
 // without Redis the submission answers 50001 and the list still works.
 //
@@ -62,6 +64,8 @@ const PATH = '/v1/orders/claims';
 
 /** BR-TEXT-14 fallback texts (contracts/texts.default.json). */
 const MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  10002: 'access_token 过期',
+  10007: '账号注销处理中',
   30201: '没有找到可以找回的订单，请核对订单号；刚下单的订单可能还未同步，请稍后再试',
   30202: '这笔订单暂不能找回',
   '30202.ALREADY_YOURS': '这笔订单已在你的订单列表中',

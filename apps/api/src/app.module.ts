@@ -198,6 +198,8 @@ import {
   createInviteBackfillActivityReader,
   createInviteLoginDevicesReader,
   createDeletionStageReader,
+  lockedAccountRefusal,
+  readLockedDeletionStages,
   createOrderUserReader,
   createUserDeletionStatusReader,
   createRealnameStatusBatchReader,
@@ -326,7 +328,8 @@ import {
   type PayoutProcessOptions,
   type PayoutQueuePausePort,
   type ReverifyGatePort,
-  type WithdrawApplyService,
+  type GatedWithdrawApplyService,
+  type WithdrawAccountGate,
   type WithdrawBlockedHits,
   type WithdrawRulesOptions,
   type WithdrawRulesService,
@@ -413,6 +416,7 @@ import {
   type AdminOrderWritePorts,
   type OrderFiguresReader,
   createInviteRewardOrderFacts,
+  type ClaimApplicantGate,
   type ClaimEvidenceFactory,
   createOrderQueries,
   createClawbackPendingPort,
@@ -2647,6 +2651,21 @@ const claimEvidencePorts: ClaimEvidenceFactory = (trx, clock) => {
   };
 };
 /**
+ * The claim's applicant on the acceptance transaction: identity's deletion stage with the users row
+ * locked, refused as identity's own writes refuse it (a missing row reads as none there too).
+ */
+const claimApplicantGate: ClaimApplicantGate = async (trx, subject) => {
+  const stages = await readLockedDeletionStages(trx, {
+    appId: subject.app_id,
+    userIds: [subject.user_id],
+  });
+  return lockedAccountRefusal(
+    trx,
+    { appId: subject.app_id, userId: subject.user_id },
+    stages.get(subject.user_id) ?? 'none',
+  );
+};
+/**
  * B1-03zd: risk's appeal console read ports — identity's masked phones (decrypted and masked inside
  * identity, BR-ID-33), its BR-ID-05 normaliser and the accounts holding a phone blind index now
  * (users.phone_hmac), admin's display names and orders' sub-order numbers. Every read is scoped by
@@ -2874,10 +2893,7 @@ function adminOrderWritePorts(
         read: (executor, input) =>
           createRiskStateBatchReader({ db: executor }).read(executor, input),
       },
-      deletion: {
-        read: (executor, input) =>
-          createDeletionStageReader({ db: executor }).read(executor, input),
-      },
+      deletion: { read: readLockedDeletionStages },
     },
     permissions: (appId, adminId) => profiles.permissionKeys(appId, adminId),
     snapshots: orderSnapshotPort(db, clock, logger),
@@ -5010,6 +5026,19 @@ function payoutProcessOptions(): PayoutProcessOptions {
   };
 }
 
+/**
+ * The member's account under the withdrawal's own users row lock (BR-WDR-07 ①): identity's deletion
+ * stage on the same transaction, refused as identity's own writes refuse it (a missing row reads as
+ * none there too). The row is locked already, so the stage is read without another lock.
+ */
+const withdrawAccountGate: WithdrawAccountGate = async (trx, member) => {
+  const stages = await createDeletionStageReader({ db: trx }).read(trx, {
+    appId: member.appId,
+    userIds: [member.userId],
+  });
+  return lockedAccountRefusal(trx, member, stages.get(member.userId) ?? 'none');
+};
+
 function payoutModule(): DynamicModule {
   return PayoutModule.forRoot({
     rules: {
@@ -5051,7 +5080,7 @@ function payoutModule(): DynamicModule {
         db?: Kysely<Database>,
         crypto?: FieldCrypto,
         eventBus?: EventBus,
-      ): WithdrawApplyService | null => {
+      ): GatedWithdrawApplyService | null => {
         if (db === undefined || crypto === undefined) return null;
         const rules = withdrawRuleOptions(clock, logger, db, crypto);
         return createWithdrawApply({
@@ -5062,6 +5091,7 @@ function payoutModule(): DynamicModule {
             balanceRecoveredHook: createBalanceRecoveredHook({ clock }),
           }),
           lockUsersForUpdate,
+          accountGate: withdrawAccountGate,
           snapshot: createWithdrawPayeeSnapshotReader(crypto),
           outBizNo: () => generateOutBizNo(randomBytes),
           ...(eventBus === undefined ? {} : { eventBus }),
@@ -5667,6 +5697,7 @@ export class AppModule {
                 claimEntry: (db) => createClaimEntryReader(db),
                 attempts: (db) => createPendingAttemptStore(db),
                 evidence: claimEvidencePorts,
+                applicantGate: claimApplicantGate,
               }),
             ]
           : []),

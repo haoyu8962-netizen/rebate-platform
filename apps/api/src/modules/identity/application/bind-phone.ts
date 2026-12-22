@@ -2,6 +2,12 @@
 // The controller supplies the idempotency transaction. AccountAssetsPort is also shared with
 // invite backfill; app.module assembles its read-only dependencies.
 //
+// Under the users row lock taken first, what committed while this request waited for the row is
+// judged again first, as the entry judges it (deletion-guard.ts): an account merged into another one
+// → 10002, as stage ② answers its revoked session (BR-ID-06, BR-ID-28); an account in deletion or
+// finished → 10007 with the stage, as stage ⑥ (BR-ID-27), before a change's session check: the
+// deletion revokes the sessions too. Either way no code consumed, nothing written.
+//
 // Order of a first binding (the account has no phone_hmac): normalize_phone → 20001 phone_invalid
 // (no code consumed) → SmsCodeService.verifyAndConsume(purpose=bind) → 20002 / 20003 → the phone
 // blocklist → 44001 (code consumed) → the number belongs to another account of the app
@@ -68,7 +74,9 @@ import {
   type AccountRiskPort,
   type MergeBarrierPort,
 } from './merge-conditions.ts';
+import type { DeletionStageReader } from '../ports/deletion-stage.ts';
 import { instantPlus } from './config-seconds.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 import { phoneChangeBindingMatches } from './phone-change-binding.ts';
 import { PHONE_CHANGE_DISABLED, type PhoneChangeSwitch } from './phone-change-switch.ts';
 import type { JudgedStepUp } from './step-up-verify.ts';
@@ -105,7 +113,7 @@ export type BindPhoneResult =
       readonly code: 30411;
       readonly data?: { readonly reason: 'mergeable'; readonly merge_ticket: string };
     }
-  | { readonly code: 10002 }
+  | LockedAccountRefusal
   | { readonly code: 10003 }
   | { readonly code: 50001 };
 
@@ -123,6 +131,11 @@ export interface BindPhoneOptions {
   readonly assets: AccountAssetsPort;
   /** D10-1099 Q-3 / Q-4 (merge-conditions.ts), assembled by app.module as `accountMerge`. */
   readonly barriers: MergeBarrierPort;
+  /**
+   * The account's deletion stage, read on the binding's transaction under its users row lock
+   * (BR-ID-27). identity.module always supplies it; without it only a closed account is refused.
+   */
+  readonly deletionStages?: DeletionStageReader;
   /** The change ports (B1-20b); without them a change fails (50001) and writes nothing. */
   readonly change?: PhoneChangePorts;
 }
@@ -205,7 +218,23 @@ return redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[1] * 1000, 'NX')
 `;
 
 export function createBindPhoneService(options: BindPhoneOptions): BindPhoneService {
-  const { clock, crypto, redis, sms, blocklist, assets, risk, barriers } = options;
+  const { clock, crypto, redis, sms, blocklist, assets, risk, barriers, deletionStages } = options;
+
+  /** Stage ⑥ again, on the caller's transaction after the users row lock (file header). */
+  async function refuseInDeletion(
+    trx: Transaction<DB>,
+    command: { readonly app_id: string; readonly user_id: string },
+    status: string,
+  ): Promise<LockedAccountRefusal | null> {
+    const account = { appId: command.app_id, userId: command.user_id };
+    // Without the reader only an account that is closed is told, by its locked row.
+    const stages = await deletionStages?.read(trx, {
+      appId: account.appId,
+      userIds: [account.userId],
+    });
+    const stage = stages?.get(account.userId) ?? (status === 'deleted' ? 'done' : 'none');
+    return lockedAccountRefusal(trx, account, stage);
+  }
 
   /** 44001 of the number, thrown so the hits are recorded after the transaction is released. */
   async function refuseBlocked(
@@ -379,6 +408,9 @@ export function createBindPhoneService(options: BindPhoneOptions): BindPhoneServ
         .where('id', '=', account.user_id)
         .forUpdate()
         .executeTakeFirstOrThrow();
+      // What committed while this request waited for the row (file header).
+      const inDeletion = await refuseInDeletion(transaction, account, current.status);
+      if (inDeletion !== null) return inDeletion;
       if (current.phone_hmac !== null) {
         // A change never runs unchecked: without its ports the request fails closed (50001).
         if (options.change === undefined) {

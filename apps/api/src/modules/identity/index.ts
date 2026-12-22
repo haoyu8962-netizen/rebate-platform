@@ -61,11 +61,13 @@ export {
   DELETION_STAGE_CHECKS,
   createDeletionStageChecks,
   deletionStageRefusal,
+  lockedAccountRefusal,
 } from './application/deletion-guard.ts';
 export type {
   DeletionStageChecks,
   DeletionStageChecksOptions,
   DeletionStageRefusal,
+  LockedAccountRefusal,
 } from './application/deletion-guard.ts';
 export { lockUsersForUpdate } from './ports/lock-users.ts';
 export type { LockUsersInput } from './ports/lock-users.ts';
@@ -168,6 +170,7 @@ export type { InviteLoginDevicesReader } from './ports/invite-login-devices.ts';
 export { createUserLevelReader } from './ports/user-level.ts';
 export { createUserDeletionStatusReader } from './ports/user-deletion-status.ts';
 export { createDeletionStageReader } from './ports/deletion-stage.ts';
+export { readLockedDeletionStages } from './ports/locked-deletion-stage.ts';
 export type {
   DeletionStage,
   DeletionStageInput,

@@ -43,7 +43,9 @@ interface RawReply {
 const SIGN_PATH = '/v1/me/labor-agreement/sign';
 
 const ERRORS = {
+  10002: { status: 401, msg: 'access_token 过期' },
   10004: { status: 403, msg: '请先阅读并签署最新版劳务协议' },
+  10007: { status: 403, msg: '账号注销处理中' },
   20001: { status: 400, msg: '填写内容有误，请检查' },
   30304: { status: 422, msg: '未实名' },
   50001: { status: 500, msg: '服务端错误' },
@@ -53,6 +55,7 @@ function signErrorData(result: Exclude<SignLaborAgreementResult, { readonly code
   readonly data?: Record<string, unknown>;
 } {
   if (result.code === 10004) return { data: { consent_type: result.data.consent_type } };
+  if (result.code === 10007) return { data: { stage: result.data.stage } };
   if (result.code === 20001) return { data: { fields: [...result.data.fields] } };
   return {};
 }

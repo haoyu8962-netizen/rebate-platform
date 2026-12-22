@@ -51,7 +51,7 @@ import {
   type OrderFiguresReader,
   type OrderLinkReader,
 } from './application/order-queries.ts';
-import type { OrderClaimDeps } from './application/order-claims.ts';
+import type { ClaimApplicantGate, OrderClaimDeps } from './application/order-claims.ts';
 import type { ClaimEvidenceFactory } from './application/claim-evidence.ts';
 import { PendingTracks, createPendingTracks } from './application/pending-tracks.ts';
 import { ORDER_SYNC_QUEUE } from './application/sync-scheduler.ts';
@@ -78,6 +78,11 @@ export interface OrdersModuleOptions {
    * so that a module built without it keeps B1-10b's submitted claims.
    */
   readonly evidence?: ClaimEvidenceFactory;
+  /**
+   * The claim's applicant locked and judged again on the acceptance transaction (identity's locked
+   * deletion stage). Required: without it a claim would be accepted on an account already closed.
+   */
+  readonly applicantGate: ClaimApplicantGate;
   /**
    * B1-09p: settlement's order figures over ledger, commission, risk and content. app.module always
    * gives it; without it the amounts stay unknown, for module tests only.
@@ -130,7 +135,7 @@ export class OrdersModule {
             logger: RootLogger,
             db?: Kysely<Database>,
             redis?: RedisHandle,
-          ): OrderClaimDeps | null =>
+          ): (OrderClaimDeps & { readonly applicantGate: ClaimApplicantGate }) | null =>
             db === undefined
               ? null
               : {
@@ -140,6 +145,7 @@ export class OrdersModule {
                   config: options.config(db, clock),
                   ...(redis === undefined ? {} : { redis }),
                   ...(options.evidence === undefined ? {} : { evidence: options.evidence }),
+                  applicantGate: options.applicantGate,
                 },
         },
         {

@@ -10,15 +10,20 @@
 //     another user → 30411 and the ticket is left as it is.
 //  1. the target: the account of the app holding the ticket's phone_hmac (status <> deleted), read
 //     without a lock; none → 30411.
+//     A 30411 of steps 0 and 1 is stored with the key, so before it the source is judged as in step
+//     3 under its own users row lock; no other lock is taken (the first of step 2's order).
 //  2. both users rows locked in ascending id order (lockUsersForUpdate: FOR NO KEY UPDATE, the
 //     repository's users lock — 02 §18 writes FOR UPDATE; NO KEY UPDATE is as exclusive between
 //     lockers and leaves the KEY SHARE of referencing rows alone), then the target's consent lock
 //     and growth's relation write lock: users → consent → relation, the order of every login.
-//  3. the request's own session read again (Codex money review r1 S0): revoked meanwhile (a ban,
-//     an admin revocation committed while the merge waited for the source's row) → 10002, nothing
-//     written. Both rows read again under the locks: the target must still be that row and still
-//     hold the ticket's number; every BR-ID-06 condition is judged again (merge-conditions.ts, the
-//     offer's judgement; the source's risk state as well as the target's) → 30411 when any fails.
+//  3. the source's own state, as stage ⑥ judges it (deletion-guard.ts): a deletion committed while
+//     the merge waited → 10007 with the stage, nothing written, the ticket kept for after a
+//     withdrawal (BR-ID-27); a merge of the source → 10002. Then the request's own session read
+//     again (Codex money review r1 S0): revoked meanwhile (a ban, an admin revocation committed
+//     while the merge waited for the source's row) → 10002, nothing written. Both rows read again
+//     under the locks: the target must still be that row and still hold the ticket's number; every
+//     BR-ID-06 condition is judged again (merge-conditions.ts, the offer's judgement; the source's
+//     risk state as well as the target's) → 30411 when any fails.
 //     Nothing has been written so far, so a 30411 stored by the idempotency record carries no
 //     write; the ticket is not consumed.
 //  4. SAVEPOINT. BR-WDR-01 细则「并号」: the target was judged for re-verification on this device
@@ -44,7 +49,7 @@
 // 11. a login of the target on this device (completeLogin's merge mode: login_merge of this
 //     device's device-level consents, login_logs method merge, the BR-INV-09 review, the session
 //     with login_method merge, devices.last_login_sid, the push token bound). session_scope is
-//     full: a source in deletion is refused at ⑥, a target in deletion at step 3.
+//     full: a source in deletion is refused at ⑥ or step 3, a target in deletion at step 3.
 // 12. the ticket consumed last, by one compare-and-delete script: not deleted (consumed or expired
 //     meanwhile) → back to the savepoint, 30411; Redis unavailable → 50001 (everything rolls back:
 //     a consumed ticket is never restored, an unconsumed one stays for a retry).
@@ -79,6 +84,7 @@ import {
 import { lockUserConsents } from '../infra/consent-records.ts';
 import { deviceHashOf } from '../infra/login-accounts.ts';
 import { cancelOpenCopiesOfUser } from '../infra/personal-data-copies.ts';
+import { createDeletionStageReader } from '../ports/deletion-stage.ts';
 import { lockUsersForUpdate } from '../ports/lock-users.ts';
 import {
   MERGE_TICKET_NAMESPACE,
@@ -86,6 +92,7 @@ import {
   type AccountAssetsPort,
   type AccountRiskPort,
 } from './bind-phone.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 import { completeLogin, type LoginCompletionOptions } from './login-completion.ts';
 import { mergeConditionsHold, type AccountMergePort } from './merge-conditions.ts';
 import { unbindRevoked } from './push-tokens.ts';
@@ -110,7 +117,7 @@ export interface MergeAccountCommand {
 export type MergeAccountResult =
   | { readonly code: 0; readonly data: Schema<'LoginData'> }
   | { readonly code: 30411 }
-  | { readonly code: 10002 }
+  | LockedAccountRefusal
   | { readonly code: 10010; readonly data: ReverifyPendingData }
   | { readonly code: 50001 };
 
@@ -345,6 +352,41 @@ export function createMergeAccountService(options: MergeAccountOptions): MergeAc
     return { user_id: target.id, is_new_user: false, tokens };
   }
 
+  /** Step 3's judgement of the source, its users row locked: null when the merge may go on. */
+  async function judgeSource(
+    trx: Transaction<DB>,
+    command: MergeAccountCommand,
+  ): Promise<LockedAccountRefusal | null> {
+    const { app_id: appId, user_id: sourceId } = command;
+    const stages = await createDeletionStageReader({ db: trx }).read(trx, {
+      appId,
+      userIds: [sourceId],
+    });
+    const refusal = await lockedAccountRefusal(
+      trx,
+      { appId, userId: sourceId },
+      stages.get(sourceId) ?? 'none',
+    );
+    if (refusal !== null) return refusal;
+    const session = await trx
+      .selectFrom('sessions')
+      .select('revoked_at')
+      .where('app_id', '=', appId)
+      .where('sid', '=', command.sid)
+      .where('user_id', '=', sourceId)
+      .executeTakeFirst();
+    return session === undefined || session.revoked_at !== null ? { code: 10002 } : null;
+  }
+
+  /** A 30411 of steps 0 and 1, only for a source that may still merge (file header). */
+  async function refuseTicket(
+    trx: Transaction<DB>,
+    command: MergeAccountCommand,
+  ): Promise<MergeAccountResult> {
+    await lockUsersForUpdate(trx, { appId: command.app_id, userIds: [command.user_id] });
+    return (await judgeSource(trx, command)) ?? { code: 30411 };
+  }
+
   return {
     async judgeTarget(command) {
       if (command.dormantReverifyDays === undefined) return;
@@ -389,9 +431,9 @@ export function createMergeAccountService(options: MergeAccountOptions): MergeAc
 
       // 0. The ticket, before any lock.
       const read = await readTicket(command.merge_ticket);
-      if ('code' in read) return read;
+      if ('code' in read) return read.code === 30411 ? refuseTicket(trx, command) : read;
       const { raw, value } = read;
-      if (value.app_id !== appId || value.uid !== sourceId) return { code: 30411 };
+      if (value.app_id !== appId || value.uid !== sourceId) return refuseTicket(trx, command);
 
       // 1. The target as committed now, without a lock.
       const found = await trx
@@ -401,24 +443,18 @@ export function createMergeAccountService(options: MergeAccountOptions): MergeAc
         .where('phone_hmac', '=', value.phone_hmac)
         .where('status', '<>', 'deleted')
         .executeTakeFirst();
-      if (found === undefined || found.id === sourceId) return { code: 30411 };
+      if (found === undefined || found.id === sourceId) return refuseTicket(trx, command);
 
       // 2. users rows (ascending id) → the target's consent lock → growth's relation lock.
       await lockUsersForUpdate(trx, { appId, userIds: [sourceId, found.id] });
       await lockUserConsents(trx, appId, found.id);
       await merge.lockRelationWrites(trx, appId);
 
-      // 3. The request's session is still live (a ban or a revocation committed while the merge
-      // waited for the source's row ends it), then every condition again, on the rows as they are
+      // 3. The source and the request's session (a deletion, a ban or a revocation committed while
+      // the merge waited for the source's row), then every condition again, on the rows as they are
       // under the locks.
-      const session = await trx
-        .selectFrom('sessions')
-        .select('revoked_at')
-        .where('app_id', '=', appId)
-        .where('sid', '=', command.sid)
-        .where('user_id', '=', sourceId)
-        .executeTakeFirst();
-      if (session === undefined || session.revoked_at !== null) return { code: 10002 };
+      const refusal = await judgeSource(trx, command);
+      if (refusal !== null) return refusal;
       const rows = await trx
         .selectFrom('users')
         .select([

@@ -22,6 +22,7 @@ import {
 import {
   createOrderClaim,
   listOrderClaims,
+  type ClaimApplicantGate,
   type ClaimRequest,
   type OrderClaimDeps,
 } from './order-claims.ts';
@@ -34,13 +35,14 @@ const input = { platform: 'jd' as const, order_no: 'unit-missing', paid_date: '2
 /** No orders match, no claim of the day yet; statements are only recorded. */
 function scriptedDb() {
   const log: string[] = [];
+  const today = { claims: 0 };
   class ScriptedDriver extends DummyDriver {
     override acquireConnection(): Promise<DatabaseConnection> {
       return Promise.resolve({
         executeQuery<R>(compiled: { sql: string }): Promise<QueryResult<R>> {
           log.push(compiled.sql);
           if (compiled.sql.includes('count(*)') && compiled.sql.includes('"app"."claims"')) {
-            return Promise.resolve({ rows: [{ n: 0 }] as R[] });
+            return Promise.resolve({ rows: [{ n: today.claims }] as R[] });
           }
           return Promise.resolve({ rows: [] });
         },
@@ -58,7 +60,7 @@ function scriptedDb() {
       createQueryCompiler: () => new PostgresQueryCompiler(),
     },
   });
-  return { db, log };
+  return { db, log, today };
 }
 
 /** The counting script's contract: a known mark adds nothing (0), else +1 and the mark is set. */
@@ -96,7 +98,7 @@ function fakeRedis(values: Map<string, string>) {
   };
 }
 
-function setup(count: number) {
+function setup(count: number, applicantGate?: ClaimApplicantGate, enabled = true) {
   const values = new Map<string, string>([[COUNTER, String(count)]]);
   const redis = fakeRedis(values);
   const warn = vi.fn();
@@ -105,19 +107,22 @@ function setup(count: number) {
   const config: ContentReader = {
     appVersion: async () => null,
     minSupportedVersion: async () => null,
-    configValue: async () => null,
+    configValue: async (_appId, key) =>
+      key === 'claims.enabled' && !enabled ? { value: false, version: 1 } : null,
   };
+  const { db, log, today } = scriptedDb();
   const deps: OrderClaimDeps = {
-    db: scriptedDb().db,
+    db,
     redis: redis.handle,
     clock: new FixedClock('2028-01-15T04:00:00.000Z'),
     config,
     logger: logger as unknown as RootLogger,
+    ...(applicantGate === undefined ? {} : { applicantGate }),
   };
   const submit = (request?: ClaimRequest, body = input) =>
     createOrderClaim(deps, subject, body, request);
   const bursts = () => warn.mock.calls.filter(([, msg]) => msg === 'claim_fail_burst');
-  return { values, redis, submit, bursts };
+  return { values, redis, submit, bursts, log, today };
 }
 
 it('[AC-B1-10b#38] 计数已写入而应答丢失（50001），同键同请求重试不再计数；别的键照计', async () => {
@@ -286,4 +291,42 @@ it('[AC-B1-10k#37] 单号一个订单也没匹配到时不取订单锁（30201�
   };
   expect(await createOrderClaim(deps, subject, input)).toEqual({ code: 30201 });
   expect(log.filter((entry) => entry.sql.includes('pg_advisory_xact_lock'))).toHaveLength(1);
+});
+
+it.each([{ code: 10002 }, { code: 10007, data: { stage: 'cooling' } }] as const)(
+  '[BR-ID-06][BR-ID-27] 受理在锁内得到账号拒绝 $code：原样答复，不计失败',
+  async (refusal) => {
+    const s = setup(3, async () => refusal);
+    expect(await s.submit({ idempotencyKey: 'unit-key-0003' })).toEqual(refusal);
+    expect(s.values.get(COUNTER)).toBe('3');
+  },
+);
+
+it.each([
+  ['找回停用 30206', 0, false, { code: 30206 }],
+  ['当日失败次数已满 30203', 10, true, { code: 30203, data: { reason: 'RISK_BLOCKED' } }],
+] as const)(
+  '[BR-ID-06][BR-ID-27] %s：返回前在同一事务里判申请人账号，注销中 / 已并号按账号状态答复、不计次',
+  async (_label, failures, enabled, kept) => {
+    for (const refusal of [{ code: 10002 }, { code: 10007, data: { stage: 'cooling' } }] as const) {
+      const gate = vi.fn<ClaimApplicantGate>(async () => refusal);
+      const s = setup(failures, gate, enabled);
+      expect(await s.submit({ idempotencyKey: 'unit-key-0004' })).toEqual(refusal);
+      expect(gate).toHaveBeenCalledTimes(1);
+      expect(s.values.get(COUNTER)).toBe(String(failures));
+      // No order lock is taken after the applicant's row: this answer needs none.
+      expect(s.log.some((text) => text.includes('"app"."orders"'))).toBe(false);
+    }
+    const open = setup(failures, async () => null, enabled);
+    expect(await open.submit({ idempotencyKey: 'unit-key-0004' })).toEqual(kept);
+  },
+);
+
+it('[BR-ID-06][BR-ID-27] 当日申请次数已满 30203：返回前判申请人账号', async () => {
+  const s = setup(0, async () => ({ code: 10002 }));
+  s.today.claims = 5;
+  expect(await s.submit()).toEqual({ code: 10002 });
+  const open = setup(0, async () => null);
+  open.today.claims = 5;
+  expect(await open.submit()).toEqual({ code: 30203 });
 });

@@ -16,9 +16,21 @@
 // stage=cooling; processing and done → 10007 stage=processing (the contract's stage enum has no
 // done: a leftover session of a finished deletion is refused as processing). A user row missing
 // for this app_id reads as none.
+// Merged accounts: an account merged into another one after stage ② passed the request (users.status
+// deleted, deleted_reason merged) is 10002, stage ②'s answer to its revoked sessions (BR-ID-06).
 //
-// From the database, uncached, one reader statement per judged request (stricter than BR-ID-01's
-// 60 s cache; no invalidation needed). createDeletionStageChecks({ db: null }) or a failing read
+// Under the lock (lockedAccountRefusal): a write outside the whitelist is judged again in the
+// transaction that writes it, after that transaction has locked the account's users row; the stage
+// read there decides, by the same rule: cooling / processing / a finished deletion → 10007 with the
+// stage, a merged account → 10002. The entry above answers through the same function. The state is
+// judged before the request's own session is (a deletion revokes the sessions while it processes),
+// and an answer idempotency would keep (code 0 / 3xxxx) is given only after it. Nothing is written:
+// no idempotency result is stored (1xxxx), and no step-up token or SMS code is consumed.
+// POST /v1/me/deletion is the exception: a repeated application answers the open request.
+//
+// From the database, uncached: one reader statement per judged request, one more for a finished
+// account (its deleted_reason). Stricter than BR-ID-01's 60 s cache; no invalidation needed.
+// createDeletionStageChecks({ db: null }) or a failing read
 // → 50001, never let through. identity.module assembles the checks without a database
 // (deletionStageChecksWithoutDatabase, DB not injected: only APP_ENV=test / local processes
 // without a database URL) as not judging, reading nothing: the no-database test mode of the
@@ -47,6 +59,7 @@ import {
   idempotencyPostMissTransaction,
   tokenPrincipal,
   type IdempotencyPostMissCheck,
+  type TokenPrincipal,
 } from '../../platform/index.ts';
 import {
   RiskModule,
@@ -54,6 +67,7 @@ import {
   type MinimumVersionRequest,
 } from '../../risk/index.ts';
 import { createDeletionStageReader, type DeletionStage } from '../ports/deletion-stage.ts';
+import { TokenRejection } from './access-tokens.ts';
 
 export interface DeletionStageChecksOptions {
   /** The pooled database of the guard; null when the process has none (judged routes → 50001). */
@@ -64,6 +78,11 @@ export interface DeletionStageRefusal {
   readonly code: 10007;
   readonly stage: 'cooling' | 'processing';
 }
+
+/** The answer of a request on an account in deletion or closed (file header). */
+export type LockedAccountRefusal =
+  | { readonly code: 10002 }
+  | { readonly code: 10007; readonly data: { readonly stage: DeletionStageRefusal['stage'] } };
 
 export interface DeletionStageChecks {
   readonly guard: {
@@ -118,6 +137,35 @@ export function deletionStageRefusal(stage: DeletionStage): DeletionStageRefusal
   }
 }
 
+/**
+ * The refusal of an account in `stage`, null: go on. For a write, `handle` is the transaction that
+ * holds the account's users row lock; a closed account's reason is read on it (file header).
+ */
+export async function lockedAccountRefusal(
+  handle: Kysely<DB> | Transaction<DB>,
+  account: { readonly appId: string; readonly userId: string },
+  stage: DeletionStage,
+): Promise<LockedAccountRefusal | null> {
+  if (stage === 'done' && (await mergedAway(handle, account))) return { code: 10002 };
+  const refusal = deletionStageRefusal(stage);
+  return refusal === null ? null : { code: 10007, data: { stage: refusal.stage } };
+}
+
+/** Whether the finished account was closed by a merge into another one (BR-ID-06). */
+async function mergedAway(
+  handle: Kysely<DB> | Transaction<DB>,
+  account: { readonly appId: string; readonly userId: string },
+): Promise<boolean> {
+  const row = await handle
+    .withSchema('app')
+    .selectFrom('users')
+    .select('deleted_reason')
+    .where('app_id', '=', account.appId)
+    .where('id', '=', account.userId)
+    .executeTakeFirst();
+  return row?.deleted_reason === 'merged';
+}
+
 let idempotentRoutes: ReadonlySet<string> | undefined;
 
 /** The contract's x-idempotent operations, `METHOD template` (built once, on first use). */
@@ -150,6 +198,32 @@ function judgedRoute(request: MinimumVersionRequest): string | undefined {
   return undefined;
 }
 
+/**
+ * Stage ⑥'s judgement of the token's own account, read on `handle`: throws the refusal of an account
+ * in deletion or closed (file header), 50001 when it cannot be read. A later stage whose refusal
+ * idempotency keeps calls it again under the users row lock (identity-level.ts, 30304).
+ */
+export async function refuseClosedAccount(
+  handle: Kysely<DB> | Transaction<DB>,
+  principal: TokenPrincipal,
+  traceId: string,
+): Promise<void> {
+  const account = { appId: principal.app_id, userId: principal.uid };
+  let refusal: LockedAccountRefusal | null;
+  try {
+    const stages = await createDeletionStageReader({ db: handle }).read(handle, {
+      appId: account.appId,
+      userIds: [account.userId],
+    });
+    refusal = await lockedAccountRefusal(handle, account, stages.get(account.userId) ?? 'none');
+  } catch {
+    throw unavailable();
+  }
+  if (refusal === null) return;
+  if (refusal.code === 10002) throw new TokenRejection(10002);
+  throw deletionRefused(traceId, refusal.data.stage);
+}
+
 /** Contract-driven ⑥; app.module supplies both parts to risk's ordered lists. */
 export function createDeletionStageChecks(
   options: DeletionStageChecksOptions,
@@ -164,18 +238,7 @@ export function createDeletionStageChecks(
     const principal = tokenPrincipal(request);
     if (principal === undefined) throw unavailable();
     if (handle === undefined || handle === null) throw unavailable();
-    let stage: DeletionStage;
-    try {
-      const stages = await createDeletionStageReader({ db: handle }).read(handle, {
-        appId: principal.app_id,
-        userIds: [principal.uid],
-      });
-      stage = stages.get(principal.uid) ?? 'none';
-    } catch {
-      throw unavailable();
-    }
-    const refusal = deletionStageRefusal(stage);
-    if (refusal !== null) throw deletionRefused(request.id, refusal.stage);
+    await refuseClosedAccount(handle, principal, request.id);
   }
 
   return {

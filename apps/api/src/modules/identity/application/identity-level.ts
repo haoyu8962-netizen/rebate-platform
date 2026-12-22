@@ -21,12 +21,16 @@
 //   (idempotencyPostMissTransaction()), never a second pooled connection. 10005 is an ordinary
 //   refusal (rolled back, no idempotency record: the user binds a phone and retries the key);
 //   30304 is a 3xxxx and is stored through platform's StoredRejection, so the key replays it
-//   (E21). Outside an HTTP request (jobs, direct calls of the idempotency service) it skips.
+//   (E21). Because it is kept, it is given only after the account was judged again as stage ⑥ does,
+//   under its users row lock on the same transaction (deletion-guard.ts, BR-ID-27, BR-ID-06):
+//   refused then → 10007 / 10002, nothing stored. The first lock of the claim after the key's own;
+//   waiting for it is bounded by the claim (→ 40901, not stored). Outside an HTTP request (jobs,
+//   direct calls of the idempotency service) it skips.
 //
 // Also compiled by the `test` project: erasable syntax only, `import type` for type-only imports,
 // relative imports with `.ts`, no decorators.
 import type { DB } from '@couli/db';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import {
   RequestRejection,
   StoredRejection,
@@ -42,6 +46,8 @@ import {
   contractMinimumVersionRoutes,
   type MinimumVersionRequest,
 } from '../../risk/index.ts';
+import { lockUsersForUpdate } from '../ports/lock-users.ts';
+import { refuseClosedAccount } from './deletion-guard.ts';
 
 export type RealnameStatus = 'none' | 'verified' | 'failed';
 
@@ -116,6 +122,22 @@ function judgedLevel(request: MinimumVersionRequest): 'phone' | 'realname' | und
   return auth === 'phone' || auth === 'realname' ? auth : undefined;
 }
 
+/** Before a kept 30304: the account as it is under its users row lock (file header). */
+async function judgeLockedAccount(
+  trx: Transaction<DB>,
+  principal: TokenPrincipal,
+  traceId: string,
+): Promise<void> {
+  try {
+    await lockUsersForUpdate(trx, { appId: principal.app_id, userIds: [principal.uid] });
+  } catch (error) {
+    // The claim's own lock timeout: idempotency answers it as a busy key.
+    if ((error as { readonly code?: unknown } | null)?.code === '55P03') throw error;
+    throw unavailable();
+  }
+  await refuseClosedAccount(trx, principal, traceId);
+}
+
 /** Contract-driven ⑧⑨; app.module supplies both parts to risk's ordered lists. */
 export function createIdentityLevelChecks(options: IdentityLevelOptions): IdentityLevelChecks {
   const { db, realname } = options;
@@ -174,9 +196,11 @@ export function createIdentityLevelChecks(options: IdentityLevelOptions): Identi
       if (required === undefined) return;
       const trx = idempotencyPostMissTransaction();
       if (trx === undefined) throw unavailable();
-      const refusal = await refusalOf(trx, tokenPrincipal(request), required);
+      const principal = tokenPrincipal(request);
+      const refusal = await refusalOf(trx, principal, required);
       if (refusal === 10005) throw phoneRequired();
-      if (refusal === 30304) {
+      if (refusal === 30304 && principal !== undefined) {
+        await judgeLockedAccount(trx, principal, command.traceId);
         throw new StoredRejection(422, {
           code: 30304,
           msg: REALNAME_REQUIRED_MSG,

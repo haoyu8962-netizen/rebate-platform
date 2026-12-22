@@ -160,6 +160,29 @@
 //        logs one line — `error` (else warn) `({ method, path }, 'idempotency_cleanup_failed')`,
 //        never the driver error, a body or a key — and the row stays processing (40901 until the
 //        lease expires, then a takeover). The key is not stored either way.
+//      - Optional judgement of the saving step — `request.beforeStore(trx, result)` (BR-ID-27
+//        细则「写库时再判一次账号状态」: the result alone is a write too). Called only for a result
+//        that would be stored, on a transaction of its own that then writes the record, so a row
+//        lock it takes is held until the record is committed. null → the result is stored. Another
+//        HandlerResult → it replaces the handler's, as the answer and for the storing rule (a code
+//        outside 0 / 30000–39999: the row is deleted in that transaction, the key has no record).
+//        Retries, deadline and the ownership condition are those of the `completed` write above,
+//        each attempt judging again; a judgement that keeps failing is never read as null, it ends
+//        in outcome_unknown with the row left processing. Absent: the single `completed` statement
+//        on the pool, no transaction, as before. It is a field of the request, not an option of
+//        executeInTransaction, whose handler judges on `trx` itself.
+//        The judgement's transaction first runs SELECT set_config('lock_timeout',
+//        JUDGEMENT_LOCK_TIMEOUT, true), so each lock wait of the judgement and of the write after
+//        it ends by itself (55P03: rolled back, connection returned) and counts as a failed
+//        attempt. It bounds lock waits only, not a judgement that is slow for another reason.
+//        Lost COMMIT acknowledgement: the attempt counts as failed although it took effect, and
+//        the retry judges again. The answer can then differ from what is stored (or the key has no
+//        record), with an idempotency_record_lost line though nobody took the row over. A result
+//        that was replaced is still never stored as if it had been let through: what is stored is
+//        what the judgement of the committed attempt decided.
+//        Past the deadline: the judgement is no longer awaited but not cancelled. Until its
+//        transaction ends it may still take effect, saving the row or deleting it, under the same
+//        ownership condition.
 //      - Lease (待编排会话确认; no document gives a value): a processing row whose created_at is
 //        at least `processingLeaseMs` (default 60 000) before clock.now() is stale (its process
 //        died or hangs): the next request of the scope takes it over atomically (conditional
@@ -354,6 +377,15 @@ export const COMPLETION_RETRY_DELAYS_MS: readonly number[] = Object.freeze([100,
 /** Section 4: client-side deadline for the whole `completed` write (attempts and waits). */
 export const COMPLETION_DEADLINE_MS = 2_000;
 
+/**
+ * Section 4, beforeStore: transaction-local lock_timeout of its saving transaction. It bounds each
+ * lock wait, not the attempt. All the attempts and the waits between them fit in
+ * COMPLETION_DEADLINE_MS only while each attempt waits for one lock and the round trips take little
+ * time. Otherwise the request ends first, in outcome_unknown: no further attempt starts, and each
+ * lock wait of the running one still ends by itself, after which its connection is returned.
+ */
+const JUDGEMENT_LOCK_TIMEOUT = '500ms';
+
 export interface IdempotencyActor {
   readonly userId: string | null;
   readonly deviceId: string | null;
@@ -375,6 +407,14 @@ export interface IdempotentRequest {
    * (BR-WDR-07). Omitted or false: the unkeyed SHA-256 request hash.
    */
   readonly keyedRequestDigest?: boolean;
+}
+
+/** A request of `execute`: section 4, standard mode, the optional judgement of the saving step. */
+export interface IdempotentStandardRequest extends IdempotentRequest {
+  readonly beforeStore?: (
+    trx: Transaction<DB>,
+    result: HandlerResult,
+  ) => Promise<HandlerResult | null>;
 }
 
 export interface ResponseEnvelope {
@@ -422,7 +462,7 @@ export interface IdempotencyOptions {
 
 export interface Idempotency {
   execute(
-    request: IdempotentRequest,
+    request: IdempotentStandardRequest,
     handler: () => Promise<HandlerResult>,
   ): Promise<IdempotentResponse>;
   executeInTransaction(
@@ -630,30 +670,57 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
     });
   }
 
-  async function finish(row: Row, request: IdempotentRequest, response?: IdempotentResponse) {
+  /** Ends the claim's processing row; the answer that replaced `response`, if `judge` gave one. */
+  async function finish(
+    row: Row,
+    request: IdempotentRequest,
+    response?: IdempotentResponse,
+    judge?: (trx: Transaction<DB>) => Promise<HandlerResult | null>,
+  ): Promise<IdempotentResponse | undefined> {
     // Every attempt (the delete, each completion retry) keeps the ownership condition.
     const owned = sql<boolean>`id = ${row.id} AND status = 'processing'
       AND created_at = ${row.ownership_created_at}::timestamptz`;
-    let changed: { id: unknown }[];
+    const remove = (handle: Kysely<DB>) =>
+      handle.deleteFrom('idempotency_keys').where(owned).returning('id').execute();
+    const save = (handle: Kysely<DB>, answer: IdempotentResponse) =>
+      handle
+        .updateTable('idempotency_keys')
+        .set({
+          status: 'completed',
+          response: { status: answer.status, body: answer.body },
+        })
+        .where(owned)
+        .returning('id')
+        .execute();
+    interface Settled {
+      readonly changed: { id: unknown }[];
+      readonly instead?: IdempotentResponse;
+    }
+    let done: Settled;
     if (response === undefined) {
-      changed = await db.deleteFrom('idempotency_keys').where(owned).returning('id').execute();
+      done = { changed: await remove(db) };
     } else {
-      const complete = () =>
-        db
-          .updateTable('idempotency_keys')
-          .set({
-            status: 'completed',
-            response: { status: response.status, body: response.body },
-          })
-          .where(owned)
-          .returning('id')
-          .execute();
+      const complete = async (): Promise<Settled> => {
+        if (judge === undefined) return { changed: await save(db, response) };
+        return db
+          .transaction()
+          .setIsolationLevel('read committed')
+          .execute(async (trx) => {
+            await sql`SELECT set_config('lock_timeout', ${JUDGEMENT_LOCK_TIMEOUT}, true)`.execute(
+              trx,
+            );
+            const other = await judge(trx);
+            if (other === null) return { changed: await save(trx, response) };
+            const { response: instead, store } = handlerResponse(other);
+            return { changed: store ? await save(trx, instead) : await remove(trx), instead };
+          });
+      };
       // Attempts run until one settles the write or the deadline passes, whichever is first.
       // The loop never rejects (a late rejection of an abandoned attempt is swallowed here), and
       // once abandoned it starts no attempt and its result is ignored (no log, no further write).
       let attempt = 0;
       let abandoned = false;
-      const attempts = (async (): Promise<{ id: unknown }[] | undefined> => {
+      const attempts = (async (): Promise<Settled | undefined> => {
         for (;;) {
           attempt += 1;
           try {
@@ -670,7 +737,7 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
       const deadline = new Promise<undefined>((resolve) => {
         timer = setTimeout(() => resolve(undefined), COMPLETION_DEADLINE_MS);
       });
-      let settled: { id: unknown }[] | undefined;
+      let settled: Settled | undefined;
       try {
         settled = await Promise.race([attempts, deadline]);
       } finally {
@@ -682,10 +749,11 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
         report(fields, 'idempotency_completion_unknown');
         throw new IdempotencyError('outcome_unknown');
       }
-      changed = settled;
+      done = settled;
     }
-    if (changed.length === 0)
+    if (done.changed.length === 0)
       logger.warn({ method: request.method, path: request.path }, 'idempotency_record_lost');
+    return done.instead;
   }
 
   const instance: Idempotency = {
@@ -745,9 +813,11 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
       });
       if ('source' in claimed) return claimed;
       const stored = rejected;
+      let given: HandlerResult;
       let result: ReturnType<typeof handlerResponse>;
       try {
-        result = handlerResponse(stored === undefined ? await handler() : stored);
+        given = stored === undefined ? await handler() : stored;
+        result = handlerResponse(given);
       } catch (error) {
         // The handler's error is the answer; a failed cleanup must not replace it (B1-01zt ③).
         // The row stays processing until its lease expires (40901 meanwhile, then a takeover).
@@ -758,8 +828,18 @@ export function createIdempotency(options: IdempotencyOptions): Idempotency {
         }
         throw error;
       }
-      await finish(claimed, request, result.store ? result.response : undefined);
-      return result.response;
+      if (!result.store) {
+        await finish(claimed, request);
+        return result.response;
+      }
+      const { beforeStore } = request;
+      const instead = await finish(
+        claimed,
+        request,
+        result.response,
+        beforeStore === undefined ? undefined : (trx) => beforeStore(trx, given),
+      );
+      return instead ?? result.response;
     },
 
     async executeInTransaction(request, handler, options) {

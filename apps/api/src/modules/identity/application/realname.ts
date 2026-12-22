@@ -40,6 +40,19 @@
 //      match → the row becomes verified with name / ID number / birth date ciphertexts, the blind
 //      index, provider and verified_at (Clock). A concurrent verification of the same ID number on
 //      another user loses on the partial unique index (23505) → 30405, still counted.
+// Before every answer idempotency keeps (code 0 and 3xxxx: 2, 4, 5's 30410, 6 and 7's writes) the
+// account is judged again (BR-ID-27: this operation is not on the cooling-period whitelist): one
+// short transaction, opened after the vendor call when there is one, takes the users row lock and
+// reads the account's deletion stage. An application committed since the request came in → 10007
+// with the stage, as stage ⑥ answers a later request; nothing is written, so the ID number stays
+// free. The attempt and the kept outcome stay as they are: once the application is withdrawn, a
+// retry of the same request within the mark's lifetime (48 hours) settles that outcome (no call, no
+// second count); after it the request is verified anew. An account merged into another one
+// meanwhile (BR-ID-06) → 10002 in the same way. The Redis steps run outside that transaction.
+// Idempotency saves the answer in a later transaction, so a 3xxxx is judged there once more:
+// refuseClosed runs inside the saving transaction (the controller's beforeStore) and its refusal
+// replaces the answer, which is then not stored; the kept outcome answers the key's next request.
+// Code 0 is not judged there: the verified row was committed first and stands.
 // One row per user (realname_user_key): writes are INSERT … ON CONFLICT (app_id, user_id) that
 // never touch a verified row. The name and the ID number never go into logs, errors or responses
 // (only the masked name of a verified record is answered); a vendor error is never logged.
@@ -53,7 +66,7 @@ import {
   normalizePersonName,
   parseResidentIdNo,
 } from '@couli/domain';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import {
   newUuidV7,
   type Clock,
@@ -62,6 +75,9 @@ import {
   type RootLogger,
 } from '../../platform/index.ts';
 import { maskName } from '../domain/mask-name.ts';
+import type { DeletionStageReader } from '../ports/deletion-stage.ts';
+import { lockUsersForUpdate } from '../ports/lock-users.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 import type { ReverifyGate, ReverifyRefusal } from './reverify-gate.ts';
 import type { SmsConfigReader } from './sms-codes.ts';
 import {
@@ -110,6 +126,7 @@ export type SubmitRealnameResult =
       readonly data: { readonly realname_status: 'verified'; readonly masked_name: string };
     }
   | { readonly code: 10004; readonly data: { readonly consent_type: 'id_verification' } }
+  | LockedAccountRefusal
   | ReverifyRefusal
   | { readonly code: 20001; readonly data: { readonly fields: readonly string[] } }
   | { readonly code: 30405 | 30406 | 30407 | 30410 | 50001 | 50301 | 50401 };
@@ -132,6 +149,11 @@ export interface RealnameServiceOptions {
   readonly verifier: RealnameVerifierPort | null;
   readonly logger: Pick<RootLogger, 'info' | 'warn'>;
   readonly reverify: ReverifyGate;
+  /**
+   * The account's deletion stage, read under its users row lock before an outcome is written
+   * (BR-ID-27). identity.module always supplies it; without it the stage is not judged.
+   */
+  readonly deletionStages?: DeletionStageReader;
   /**
    * content's reader of minor.min_realname_age (IDENTITY_CONFIG; its own connection). Absent or
    * null (no database): the line is MIN_REALNAME_AGE.
@@ -187,6 +209,14 @@ export async function readMinRealnameAge(
 
 export interface RealnameService {
   submit(command: SubmitRealnameCommand): Promise<SubmitRealnameResult>;
+  /**
+   * Locks the account's users row on `trx`, then judges it (file header): the refusal of an account
+   * in deletion or closed, null when it may go on.
+   */
+  refuseClosed(
+    trx: Transaction<DB>,
+    account: { readonly appId: string; readonly userId: string },
+  ): Promise<LockedAccountRefusal | null>;
 }
 
 function uniqueViolationOf(error: unknown, constraint: string): boolean {
@@ -219,7 +249,7 @@ function outcomeOf(
 }
 
 export function createRealnameService(options: RealnameServiceOptions): RealnameService {
-  const { clock, crypto, redis, verifier, logger, reverify } = options;
+  const { clock, crypto, redis, verifier, logger, reverify, deletionStages } = options;
   // Bound per call: assemblies built without a real database (HTTP unit tests) pass a stub.
   const app = () => options.db.withSchema('app');
   const encrypt = (value: string, context: string) =>
@@ -291,9 +321,13 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
   }
 
   /** E27: status failed, no ciphertext; never replaces a verified row. */
-  async function writeFailed(command: SubmitRealnameCommand, provider: string): Promise<void> {
+  async function writeFailed(
+    handle: Kysely<DB>,
+    command: SubmitRealnameCommand,
+    provider: string,
+  ): Promise<void> {
     const now = clock.now();
-    await app()
+    await handle
       .insertInto('realname')
       .values({
         id: newUuidV7(now),
@@ -326,6 +360,7 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
 
   /** True when this request wrote the verified row; false when the row was already verified. */
   async function writeVerified(
+    handle: Kysely<DB>,
     command: SubmitRealnameCommand,
     values: VerifiedValues & { readonly provider: string },
   ): Promise<boolean> {
@@ -340,7 +375,7 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
       verified_at: now,
       updated_at: now,
     } as const;
-    const written = await app()
+    const written = await handle
       .insertInto('realname')
       .values({
         id: newUuidV7(now),
@@ -377,41 +412,83 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
     }
   }
 
+  async function refuseClosed(
+    trx: Transaction<DB>,
+    { appId, userId }: { readonly appId: string; readonly userId: string },
+  ): Promise<LockedAccountRefusal | null> {
+    if (deletionStages === undefined) return null;
+    const account = { appId, userIds: [userId] };
+    await lockUsersForUpdate(trx, account);
+    const stages = await deletionStages.read(trx, account);
+    return lockedAccountRefusal(trx, { appId, userId }, stages.get(userId) ?? 'none');
+  }
+
+  /** Runs the outcome's write, or refuses: the account again under its users row lock (header). */
+  async function unlessInDeletion(
+    command: SubmitRealnameCommand,
+    write: (handle: Kysely<DB>) => Promise<SubmitRealnameResult | null>,
+  ): Promise<SubmitRealnameResult | null> {
+    if (deletionStages === undefined) return write(app());
+    return options.db.transaction().execute(async (trx) => {
+      const refusal = await refuseClosed(trx, command);
+      return refusal ?? write(trx.withSchema('app'));
+    });
+  }
+
+  /** An answer without a write of its own, given only for an account that may still ask. */
+  async function answerJudged(
+    command: SubmitRealnameCommand,
+    answer: SubmitRealnameResult,
+  ): Promise<SubmitRealnameResult> {
+    return (await unlessInDeletion(command, () => Promise.resolve(null))) ?? answer;
+  }
+
   /** Applies a definite outcome (fresh or replayed): the answer and the write it requires. */
   async function settle(
     command: SubmitRealnameCommand,
     values: VerifiedValues,
     outcome: AttemptOutcome,
   ): Promise<SubmitRealnameResult> {
-    if (outcome.kind === 'occupied') return { code: 30405 };
-    if (outcome.kind === 'mismatch') {
-      await writeFailed(command, outcome.provider);
-      return { code: 30406 };
-    }
+    if (outcome.kind === 'occupied') return answerJudged(command, { code: 30405 });
+    const { provider } = outcome;
+    let settled: SubmitRealnameResult | null;
     try {
-      const wrote = await writeVerified(command, { ...values, provider: outcome.provider });
-      if (!wrote) {
-        // A concurrent request of this user verified first: answer the stored record.
-        return (await storedVerified(command)) ?? { code: 50001 };
-      }
+      settled = await unlessInDeletion(command, async (handle) => {
+        if (outcome.kind === 'mismatch') {
+          await writeFailed(handle, command, provider);
+          return { code: 30406 };
+        }
+        const wrote = await writeVerified(handle, command, { ...values, provider });
+        return wrote ? verifiedAnswer(values.name) : null;
+      });
     } catch (error) {
       if (!uniqueViolationOf(error, VERIFIED_ID_NO_KEY)) throw error;
-      return { code: 30405 };
+      // The write's transaction rolled back, its judgement and lock with it.
+      return answerJudged(command, { code: 30405 });
     }
-    logger.info(
-      { app_id: command.appId, user_id: command.userId, provider: outcome.provider },
-      'identity_realname_verified',
-    );
-    return verifiedAnswer(values.name);
+    // A concurrent request of this user verified first: answer the stored record.
+    if (settled === null) {
+      const stored = await storedVerified(command);
+      return stored === undefined ? { code: 50001 } : answerJudged(command, stored);
+    }
+    if (settled.code === 0) {
+      logger.info(
+        { app_id: command.appId, user_id: command.userId, provider },
+        'identity_realname_verified',
+      );
+    }
+    return settled;
   }
 
   return Object.freeze({
+    refuseClosed,
+
     async submit(command: SubmitRealnameCommand): Promise<SubmitRealnameResult> {
       if (!(await consentAccepted(command))) {
         return { code: 10004, data: { consent_type: 'id_verification' } };
       }
       const already = await storedVerified(command);
-      if (already !== undefined) return already;
+      if (already !== undefined) return answerJudged(command, already);
       const pending = await reverify.check(options.db, command);
       if (pending !== null) return pending;
 
@@ -426,7 +503,9 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
       // connection, so no second pool connection is borrowed while one is held).
       const ageLine = await readMinRealnameAge(options.config, command.appId, logger);
       const now = clock.now();
-      if (!isAtLeastAge(parsed.birth_date, ageLine, now)) return { code: 30407 };
+      if (!isAtLeastAge(parsed.birth_date, ageLine, now)) {
+        return answerJudged(command, { code: 30407 });
+      }
 
       const idNoHmac = crypto.blindIndex(parsed.id_no, REALNAME_CONTEXT.idNo);
       const values: VerifiedValues = {
@@ -454,7 +533,7 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
         );
         return { code: 50001 };
       }
-      if (reservation.kind === 'full') return { code: 30410 };
+      if (reservation.kind === 'full') return answerJudged(command, { code: 30410 });
       if (reservation.kind === 'recorded') {
         // A retry of a request whose definite outcome is kept: no vendor call, no count.
         const kept = reservation.outcome;
@@ -491,7 +570,7 @@ export function createRealnameService(options: RealnameServiceOptions): Realname
         if (await occupiedElsewhere(command, idNoHmac)) {
           counted = true;
           await recordOutcome(command, slot, { kind: 'occupied' });
-          return { code: 30405 };
+          return await answerJudged(command, { code: 30405 });
         }
         if (verifier === null) return { code: 50301 };
         let answer: RealnameVerificationResult | undefined;

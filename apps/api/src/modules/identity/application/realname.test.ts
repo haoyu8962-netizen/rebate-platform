@@ -21,6 +21,7 @@ import {
   type RedisScriptOptions,
 } from '../../platform/index.ts';
 import { STAGING_TEST_REALNAME_PROVIDER } from '../infra/fake-realname-verifier.ts';
+import type { DeletionStage } from '../ports/deletion-stage.ts';
 import type { RealnameVerificationResult } from '../ports/realname-verifier.ts';
 import {
   MARK_LIFETIME_MS,
@@ -48,15 +49,37 @@ interface Row {
   name_cipher: Buffer | null;
 }
 
+interface State {
+  row: Row | undefined;
+  failWrites: number;
+  /** The account's deletion stage as committed now. */
+  stage: DeletionStage;
+  /** users.deleted_reason of a closed account. */
+  reason: string | null;
+  /** The ID number is verified on another user of the app. */
+  occupied: boolean;
+  /** Reads of the users row's lock. */
+  locks: number;
+}
+
 /** Answers the service's statements from `state`; `failWrites` makes the next realname writes throw. */
-function scriptedDb(state: { row: Row | undefined; failWrites: number }): Kysely<DB> {
+function scriptedDb(state: State): Kysely<DB> {
   const answer = (query: CompiledQuery): QueryResult<unknown> => {
     const { sql, parameters } = query;
     if (sql.includes('from "app"."consent_records"')) return { rows: [{ accepted: true }] };
     if (sql.startsWith('select "status", "name_cipher" from "app"."realname"')) {
       return { rows: state.row === undefined ? [] : [state.row] };
     }
-    if (sql.startsWith('select "id" from "app"."realname"')) return { rows: [] };
+    if (sql.startsWith('select "id" from "app"."realname"')) {
+      return { rows: state.occupied ? [{ id: 'another-row' }] : [] };
+    }
+    if (sql.startsWith('select "id" from "app"."users"')) {
+      state.locks += 1;
+      return { rows: [{ id: USER }] };
+    }
+    if (sql.startsWith('select "deleted_reason" from "app"."users"')) {
+      return { rows: [{ deleted_reason: state.reason }] };
+    }
     if (sql.startsWith('insert into "app"."realname"')) {
       if (state.failWrites > 0) {
         state.failWrites -= 1;
@@ -174,7 +197,14 @@ const crypto: FieldCrypto = {
 };
 
 function setup(config?: SmsConfigReader | null, stagingTestIdentity?: (userId: string) => boolean) {
-  const state: { row: Row | undefined; failWrites: number } = { row: undefined, failWrites: 0 };
+  const state: State = {
+    row: undefined,
+    failWrites: 0,
+    stage: 'none',
+    reason: null,
+    occupied: false,
+    locks: 0,
+  };
   const redis = scriptedRedis();
   const verify = vi.fn<() => Promise<RealnameVerificationResult>>();
   const clock = new FixedClock(NOW);
@@ -191,6 +221,7 @@ function setup(config?: SmsConfigReader | null, stagingTestIdentity?: (userId: s
       warn: (fields: unknown, msg?: unknown) => void logs.push({ level: 'warn', fields, msg }),
     } as Parameters<typeof createRealnameService>[0]['logger'],
     reverify: { check: gate },
+    deletionStages: { read: () => Promise.resolve(new Map([[USER, state.stage]])) },
     ...(config === undefined ? {} : { config }),
     ...(stagingTestIdentity === undefined ? {} : { stagingTestIdentity }),
   });
@@ -203,7 +234,7 @@ function setup(config?: SmsConfigReader | null, stagingTestIdentity?: (userId: s
       idNo,
       idempotencyKey,
     });
-  return { state, redis, verify, clock, submit, gate, logs };
+  return { state, redis, verify, clock, submit, gate, logs, service };
 }
 
 /** Redis keys and values must carry neither the raw key nor the submitted values. */
@@ -656,3 +687,141 @@ it.each([
     expectLogsWithoutIdentity(fifteen.logs, fifteen.idNo);
   },
 );
+
+it.each([
+  ['cooling', null, 'mismatch', { code: 10007, data: { stage: 'cooling' } }, 30406],
+  ['processing', null, 'match', { code: 10007, data: { stage: 'processing' } }, 0],
+  ['done', 'account_deleted', 'match', { code: 10007, data: { stage: 'processing' } }, undefined],
+  ['done', 'merged', 'match', { code: 10002 }, undefined],
+] as const)(
+  '[BR-ID-25][BR-ID-27][BR-ID-06] 核验期间账号变为 %s（关闭原因 %s）、核验 %s：按账号状态答复、不写实名、次数照记；恢复后同键按已有结果应答',
+  async (stage, reason, outcome, answer, later) => {
+    const t = setup();
+    t.verify.mockImplementation(() => {
+      t.state.stage = stage;
+      t.state.reason = reason;
+      return Promise.resolve({ outcome, provider: 'unit' });
+    });
+    await expect(t.submit('key-hhhhhhhh')).resolves.toEqual(answer);
+    expect(t.state.row).toBeUndefined();
+    expect(t.redis.store.get(COUNT_KEY)).toBe('1');
+    if (later === undefined) return;
+    t.state.stage = 'none';
+    await expect(t.submit('key-hhhhhhhh')).resolves.toMatchObject({ code: later });
+    expect(t.verify).toHaveBeenCalledTimes(1);
+    expect(t.redis.store.get(COUNT_KEY)).toBe('1');
+  },
+);
+
+type Setup = ReturnType<typeof setup>;
+const UNDER_AGE = residentIdBorn('2014-01-01');
+const VERIFIED_ROW: Row = {
+  status: 'verified',
+  name_cipher: Buffer.from(crypto.encrypt(BODY.name, 'realname.name')),
+};
+
+/** The answers given without a vendor call that idempotency keeps (3xxxx and the stored record). */
+const KEPT_ANSWERS = [
+  ['未满年龄 30407', { code: 30407 }, UNDER_AGE, () => undefined],
+  [
+    '当日次数已满 30410',
+    { code: 30410 },
+    BODY.idNo,
+    (t: Setup) => void t.redis.store.set(COUNT_KEY, '3'),
+  ],
+  [
+    '证件号已被占用 30405',
+    { code: 30405 },
+    BODY.idNo,
+    (t: Setup) => void (t.state.occupied = true),
+  ],
+  [
+    '已实名 code 0',
+    { code: 0, data: { realname_status: 'verified', masked_name: '***名' } },
+    BODY.idNo,
+    (t: Setup) => void (t.state.row = VERIFIED_ROW),
+  ],
+] as const;
+
+it.each(KEPT_ANSWERS)(
+  '[BR-ID-25][BR-ID-27][BR-ID-06] %s：返回前锁本人 users 行再判一次账号状态，恢复后才回原结果',
+  async (_label, answer, idNo, arrange) => {
+    for (const [stage, reason, refusal] of [
+      ['cooling', null, { code: 10007, data: { stage: 'cooling' } }],
+      ['processing', null, { code: 10007, data: { stage: 'processing' } }],
+      ['done', 'account_deleted', { code: 10007, data: { stage: 'processing' } }],
+      ['done', 'merged', { code: 10002 }],
+    ] as const) {
+      const t = setup();
+      arrange(t);
+      const row = t.state.row;
+      Object.assign(t.state, { stage, reason });
+      await expect(t.submit('key-iiiiiiii', BODY.name, idNo)).resolves.toEqual(refusal);
+      expect(t.state.locks).toBe(1);
+      expect(t.state.row).toBe(row);
+      expect(t.verify).not.toHaveBeenCalled();
+    }
+    const t = setup();
+    arrange(t);
+    await expect(t.submit('key-iiiiiiii', BODY.name, idNo)).resolves.toEqual(answer);
+    expect(t.state.locks).toBe(1);
+  },
+);
+
+it('[BR-ID-25][BR-ID-27] 占用判定后账号进入注销、撤回后同键重提：按已有结果回 30405，次数只记一次', async () => {
+  const t = setup();
+  t.state.occupied = true;
+  t.state.stage = 'cooling';
+  await expect(t.submit('key-jjjjjjjj')).resolves.toMatchObject({ code: 10007 });
+  t.state.stage = 'none';
+  await expect(t.submit('key-jjjjjjjj')).resolves.toEqual({ code: 30405 });
+  expect(t.redis.store.get(COUNT_KEY)).toBe('1');
+  expect(t.verify).not.toHaveBeenCalled();
+});
+
+it('[BR-ID-25] 不留结果的拒绝（50301、20001）不为再判账号状态多加锁', async () => {
+  const t = setup();
+  t.verify.mockResolvedValue({ outcome: 'timeout' });
+  await expect(t.submit('key-kkkkkkkk')).resolves.toEqual({ code: 50301 });
+  await expect(t.submit('key-kkkkkkkk', BODY.name, '1')).resolves.toMatchObject({ code: 20001 });
+  expect(t.state.locks).toBe(0);
+});
+
+it('[BR-ID-25][BR-ID-27] 核验结果保存 48 小时：期内撤回后同键按已有结果应答；过期后同键重新核验', async () => {
+  expect(MARK_LIFETIME_MS).toBe(48 * 3_600_000);
+  const t = setup();
+  t.verify.mockImplementation(() => {
+    t.state.stage = 'cooling';
+    return Promise.resolve({ outcome: 'mismatch', provider: 'unit' });
+  });
+  const started = t.clock.now().getTime();
+  await expect(t.submit('key-llllllll')).resolves.toMatchObject({ code: 10007 });
+  expect(t.redis.markExpiries).toEqual([started + MARK_LIFETIME_MS, started + MARK_LIFETIME_MS]);
+  t.state.stage = 'none';
+  t.verify.mockResolvedValue({ outcome: 'match', provider: 'unit' });
+  t.clock.advanceMs(MARK_LIFETIME_MS - 1000);
+  await expect(t.submit('key-llllllll')).resolves.toEqual({ code: 30406 });
+  expect(t.verify).toHaveBeenCalledTimes(1);
+
+  // The mark expires at the instant above; the in-memory store does not expire keys itself.
+  t.clock.advanceMs(1000);
+  for (const key of [...t.redis.store.keys()])
+    if (key.startsWith('seen:')) t.redis.store.delete(key);
+  t.state.row = undefined;
+  await expect(t.submit('key-llllllll')).resolves.toMatchObject({ code: 0 });
+  expect(t.verify).toHaveBeenCalledTimes(2);
+});
+
+it('[BR-ID-25][BR-ID-27][BR-ID-06] 保存结果前的判定：在给定事务里先锁本人 users 行再读账号状态', async () => {
+  const t = setup();
+  const judged = (stage: DeletionStage, reason: string | null = null) => {
+    Object.assign(t.state, { stage, reason });
+    return scriptedDb(t.state)
+      .transaction()
+      .execute((trx) => t.service.refuseClosed(trx, { appId: APP, userId: USER }));
+  };
+  await expect(judged('none')).resolves.toBeNull();
+  await expect(judged('cooling')).resolves.toEqual({ code: 10007, data: { stage: 'cooling' } });
+  await expect(judged('done', 'merged')).resolves.toEqual({ code: 10002 });
+  expect(t.state.locks).toBe(3);
+});

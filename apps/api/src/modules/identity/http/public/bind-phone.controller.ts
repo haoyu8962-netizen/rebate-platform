@@ -33,6 +33,7 @@ interface RawReply {
 const ERRORS = {
   10002: { status: 401, msg: 'access_token 过期' },
   10003: { status: 403, msg: '为保障资金安全，请先完成短信验证' },
+  10007: { status: 403, msg: '账号注销处理中' },
   20001: { status: 400, msg: '请输入 11 位中国大陆手机号' },
   20002: { status: 400, msg: '验证码错误，请重新输入' },
   20003: { status: 400, msg: '验证码已失效，请重新获取' },

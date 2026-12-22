@@ -185,6 +185,10 @@ afterEach(async () => {
 
 async function bankCardHarness(
   realname: { verified_at: Date; row_version: number },
+  account: { status: string; request_status: string | null; deleted_reason?: string } = {
+    status: 'normal',
+    request_status: null,
+  },
   blocklist?: 'on the blocklist',
 ) {
   const statements: string[] = [];
@@ -194,9 +198,13 @@ async function bankCardHarness(
     statements.push(query.sql);
     const text = query.sql;
     let rows: unknown[] = [];
-    if (text.includes('from "app"."users"')) rows = [{ phone_cipher: null }];
-    else if (text.includes('from "app"."blocklist"')) rows = [{ violation_type: 'other' }];
-    else if (text.includes('from "app"."realname"')) {
+    if (text.includes('"deletion_requests"')) {
+      rows = [{ id: '00000000-0000-7000-8000-000000000001', ...account }];
+    } else if (text.includes('from "app"."users"')) {
+      rows = [{ phone_cipher: null, deleted_reason: account.deleted_reason ?? null }];
+    } else if (text.includes('from "app"."blocklist"')) {
+      rows = [{ violation_type: 'other' }];
+    } else if (text.includes('from "app"."realname"')) {
       rows = [
         {
           name_cipher: Buffer.from('张三'),
@@ -240,7 +248,11 @@ async function bankCardHarness(
           createBlocklistService({ db: untouchable().handle, clock, crypto, logger }),
     config: { configValue: () => Promise.resolve(null) },
   });
-  const save = (attemptReservedAt?: Date) =>
+  // B1-02zzzb: the token's digest of this card (the scripted blind index is hmac:<value>).
+  const save = (
+    attemptReservedAt?: Date,
+    stepUpSummary: string | null = 'p:bank_card:hmac:9900010000000019',
+  ) =>
     db.transaction().execute((trx) =>
       service.saveBankCard(trx, {
         appId: 'app_a',
@@ -250,20 +262,15 @@ async function bankCardHarness(
         bankName: '示例银行',
         cardBin: '990001',
         ...(attemptReservedAt === undefined ? {} : { attemptReservedAt }),
-        // B1-02zzzb: the token's digest of this card (the scripted blind index is hmac:<value>).
-        stepUpSummary: 'p:bank_card:hmac:9900010000000019',
+        stepUpSummary,
       }),
     );
   const accountWrites = () =>
     statements.filter((text) => /^(insert into|update) "app"\."payout_account/.test(text));
-  const saveAlipay = () =>
-    db.transaction().execute((trx) =>
-      service.save(trx, {
-        ...command,
-        appId: 'app_a',
-        stepUpSummary: 'p:alipay:hmac:zhang.san@example.com',
-      }),
-    );
+  const saveAlipay = (stepUpSummary: string | null = 'p:alipay:hmac:zhang.san@example.com') =>
+    db
+      .transaction()
+      .execute((trx) => service.save(trx, { ...command, appId: 'app_a', stepUpSummary }));
   return { save, saveAlipay, statements, accountWrites };
 }
 
@@ -306,6 +313,7 @@ it.each(['save', 'saveAlipay'] as const)(
   async (method) => {
     const f = await bankCardHarness(
       { verified_at: CORRECTED_AT, row_version: 1 },
+      undefined,
       'on the blocklist',
     );
     expect(await f[method]()).toEqual({
@@ -320,5 +328,38 @@ it.each(['save', 'saveAlipay'] as const)(
     expect(status).toBeGreaterThan(lock);
     expect(entry).toBeGreaterThan(status);
     expect(f.statements.filter((text) => /^(insert|update|delete)/.test(text))).toEqual([]);
+  },
+);
+
+it.each([
+  ['并号后的原账号', 'deleted', null, 'merged', { code: 10002 }],
+  [
+    '注销完成后',
+    'deleted',
+    'done',
+    'account_deleted',
+    { code: 10007, data: { stage: 'processing' } },
+  ],
+  ['冷静期内', 'normal', 'cooling', undefined, { code: 10007, data: { stage: 'cooling' } }],
+  [
+    '注销处理中',
+    'deleting',
+    'processing',
+    undefined,
+    { code: 10007, data: { stage: 'processing' } },
+  ],
+] as const)(
+  '[BR-ID-06][BR-ID-27] %s保存支付宝与银行卡：锁内按账号状态答复，什么都不写',
+  async (_name, status, request_status, deleted_reason, answer) => {
+    const f = await bankCardHarness(
+      { verified_at: CORRECTED_AT, row_version: 0 },
+      { status, request_status, ...(deleted_reason === undefined ? {} : { deleted_reason }) },
+    );
+    expect(await f.save()).toEqual(answer);
+    expect(await f.saveAlipay()).toEqual(answer);
+    // The account's state is judged before the token's digest (⑥ precedes ⑫).
+    expect(await f.save(undefined, null)).toEqual(answer);
+    expect(await f.saveAlipay(null)).toEqual(answer);
+    expect(f.accountWrites()).toEqual([]);
   },
 );

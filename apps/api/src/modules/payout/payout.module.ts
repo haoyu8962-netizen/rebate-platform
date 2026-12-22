@@ -87,7 +87,10 @@ import {
   type WithdrawalCommandsOptions,
 } from './application/withdrawal-commands.ts';
 import { createPayoutAttemptsStore } from './infra/payout-attempts-store.ts';
-import type { WithdrawApplyOptions, WithdrawApplyService } from './application/withdraw-apply.ts';
+import type {
+  GatedWithdrawApplyService,
+  WithdrawApplyOptions,
+} from './application/withdraw-apply.ts';
 import {
   registerWithdrawalAccountDecrypt,
   type DecryptWithdrawalAccount,
@@ -145,7 +148,8 @@ type Factory<T> = Pick<FactoryProvider<T | null>, 'inject' | 'useFactory'>;
 export interface PayoutModuleOptions {
   /** A ready use case (tests), or a factory over the entry's providers (app.module). */
   rules?: WithdrawRulesService | Factory<WithdrawRulesService>;
-  apply?: WithdrawApplyService | Factory<WithdrawApplyService>;
+  /** Built with its account gate: without one the assembly does not compile. */
+  apply?: GatedWithdrawApplyService | Factory<GatedWithdrawApplyService>;
   /** identity's withStepUp (app.module); unused since B1-02zzzc (a withdrawal needs no step-up). */
   stepUp?: WithdrawStepUp;
   /**
@@ -175,9 +179,9 @@ function isRulesService(
 }
 
 function isApplyService(
-  value: WithdrawApplyService | Factory<WithdrawApplyService>,
-): value is WithdrawApplyService {
-  return typeof (value as WithdrawApplyService).apply === 'function';
+  value: GatedWithdrawApplyService | Factory<GatedWithdrawApplyService>,
+): value is GatedWithdrawApplyService {
+  return typeof (value as GatedWithdrawApplyService).apply === 'function';
 }
 
 /** The payout entry's payee decryption (resolved from PayoutProcessOptions.decryptPayee). */

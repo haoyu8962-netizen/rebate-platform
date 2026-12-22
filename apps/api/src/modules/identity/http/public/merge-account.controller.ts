@@ -45,6 +45,7 @@ interface RawReply {
 /** Fallback texts (contracts/texts.default.json error.<code>; clients show their dictionary). */
 const ERRORS = {
   10002: { status: 401, msg: 'access_token 过期' },
+  10007: { status: 403, msg: '账号注销处理中' },
   10010: { status: 403, msg: '需要先核实是你本人' },
   30411: { status: 422, msg: '该手机号已注册，可退出后用手机号登录' },
   50001: { status: 500, msg: '服务端错误' },
@@ -67,7 +68,7 @@ function response(result: MergeAccountResult, traceId: string): HandlerResult {
       code: result.code,
       msg: error.msg,
       trace_id: traceId,
-      ...(result.code === 10010 ? { data: { ...result.data } } : {}),
+      ...(result.code === 10010 || result.code === 10007 ? { data: { ...result.data } } : {}),
     },
   };
 }
