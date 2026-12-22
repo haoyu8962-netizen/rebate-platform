@@ -1,0 +1,74 @@
+{
+  "risk_note": "B1-03zp (FU-RISK-RULE-SCENE-CONSISTENCY; BR-ID-36 rule scene code, BR-TEXT-25 risk_rules.scene; orchestrator D10-4325, D10-4333, D10-4475, D10-4482). The same-device-accounts rule SAME_DEVICE_MULTI_ACCOUNT was registered with scene withdrawal while the other two writers use withdraw; it now registers withdraw. The scene is only shown and sorted in the admin rule list; judging, hits and switching go by rule_id, so no amount, ownership or authorization changes. The ref type withdrawal of risk_hits and risk_judgements and the dictionary key are unchanged. Contracts: only the description of AdminRiskRule.scene. No migration in this change: money review rounds 1 and 2 returned the same S1 (the deploy migrates before it replaces the processes, so an old process could still register one withdrawal row after the migration), so the work was split into two releases. The migration of the stored rows and rule tests #2 and #3 moved to B1-03zq, which waits until this change is deployed to every environment in use and the old processes have exited. Until then the stored rows keep showing withdrawal. Rule tests #1 and #4 were kept with their assertions unchanged; #2 and #3 were removed mechanically, not counted as a test-writing run. The first red run after the split was void: the script ran it on the implementation commit, where the cases pass; it was rerun on the rule-test commit and both cases were red by assertion, before the last review rounds started. Test machine at 68cdc488c5df (made-up data, real PostgreSQL): 208 files, 2321 tests green. How many withdrawal rows the environments hold was not looked up. Not run against staging or production. Rounds: test writing 1 of 3, spec review 2 of 2, implementation 1 of 3, money review 3 of 3. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 68cdc488c5df, after the split, 2 read calls: pass, no finding. Rounds 1 (fed3f774f) and 2 (2199e3836) failed with one and the same S1, the deploy window of the migration; round 2 suggested two releases, which is what the split does."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written once. r1 pass on four cases; r2 (fb449e4a4) pass on the two kept cases. The same two S2 both times, registered as follow-ups: no case pins that a registration leaves an existing row's scene alone, nor that the contract adds no enum to scene."
+  },
+  "task": "B1-03zp",
+  "spec_commit": "fb449e4a4f37836b60ffa21436221323283a1a4d",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/risk/rule-scene-unify/contract.test.ts > [AC-B1-03zp#4] 契约 AdminRiskRule.scene 的描述以 withdraw 举例，不再举 withdrawal",
+    "test/spec/risk/rule-scene-unify/rules.int.test.ts > [AC-B1-03zp#1] 同设备多账号规则登记的场景是 withdraw"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "fb449e4a4f37836b60ffa21436221323283a1a4d",
+      "tree": "67579974d2df3397ab008be880e6e684e344b6a1",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T23:51:57Z",
+      "finished_at": "2026-12-22T23:53:40Z",
+      "red_tests": [
+        "test/spec/risk/rule-scene-unify/contract.test.ts > [AC-B1-03zp#4] 契约 AdminRiskRule.scene 的描述以 withdraw 举例，不再举 withdrawal",
+        "test/spec/risk/rule-scene-unify/rules.int.test.ts > [AC-B1-03zp#1] 同设备多账号规则登记的场景是 withdraw"
+      ],
+      "expected": [
+        "test/spec/risk/rule-scene-unify/contract.test.ts",
+        "test/spec/risk/rule-scene-unify/rules.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "497741105766b0c2d860475359b99bf5ddce4177c72658af398a9636542e7fe3"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "a0560a65d54fbed7f895be67c1bd2e3179bdd3fda769555abc7def2e4f8c7f9e"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "86ac1163a7ea5c384190bba5e5c61318840d75a6",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
