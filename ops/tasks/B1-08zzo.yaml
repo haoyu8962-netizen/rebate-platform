@@ -1,0 +1,31 @@
+id: B1-08zzo
+repo: rebate-platform
+title: 'test-change（B1-08zzm 伴随测试单）：违规行冻结与解冻、大淘客授权失效后的重跑、手动同步遇限流与故障的整份重试等现有行为先钉住'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409；B1-08zzm 已获负责人放行，本单只补它的测试，不改实现）。B1-08zzm 合并之后做。
+# 来由：B1-08zzm 的新用例要求在主干上全部先红；写测时另有一批守现有行为的用例在主干上本来就绿，移出到本单，放回原单的规则测试目录。
+# 做：只新增 controls.int.test.ts 一个文件，直接引用该目录已有的 detail-kit.ts、rows-kit.ts、worker-kit.ts，不复制；已有规则测试、夹具与辅助一字不改；不改实现。
+#   放入 [AC-B1-08zzm#4]（违规状态 93 一条）、[#15]–[#19]、[#31]–[#34]，取自 couli-runs/B1-08zzm/controls/write2.controls.int.test.ts.txt（sha256 5b975dd32d66ab59），用例正文一字不改、编号保留，移动前后逐字节核对写进 PR 说明；机械移入不计写测次数。
+#   原单合并后辅助文件若与移出时不同，先核对引用的导出与参数还在；对不上就停下报编排，不改辅助、不改正文。
+# 有牙的证明（实现已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言。变异探针只在临时游离 worktree 上改实现、不提交，每个编号至少一个，且红在它自己的断言：
+#   #4 未入库的表外状态留待处理、不建订单；#15、#33 冻结与缺状态扣回，解冻留待处理；#32 别家推广位不留待处理；#16 授权失效时站长授权与水位不变、恢复后能重跑同窗；#17 限流、故障、超时不提示续授权；
+#   #18、#19、#31 拼多多可重试的错误整份重试、用尽后记失败；#34 未完成的同一筛选复用请求。
+#   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
+# 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-08zzm 规则测试全文与各轮必改意见，并回答两份合起来是否都有用例守住。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、合成的联盟数据，没有真实淘宝 / 大淘客 / 拼多多回包。
+refs: [BR-CALC-26, BR-FUND-02, BR-ID-24]
+refs_hash:
+  BR-CALC-26: 0276e937bbea
+  BR-FUND-02: ebb1d21ec3ba
+  BR-ID-24: 90848bcec806
+deps: [B1-08zzm]
+paths:
+  - 'test/spec/orders/unreadable-rows-and-manual-sync/controls.int.test.ts'
+test_paths:
+  - 'test/spec/orders/unreadable-rows-and-manual-sync/controls.int.test.ts' # 新文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/orders/**'
+status: todo
