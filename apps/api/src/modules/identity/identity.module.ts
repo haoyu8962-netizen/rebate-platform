@@ -58,6 +58,7 @@ import {
   type AccountRiskPort,
   type PhoneChangeAuditPort,
 } from './application/bind-phone.ts';
+import { createBankCardAdmission } from './application/bank-card-admission.ts';
 import { createTipsService, type TipsService } from './application/tips.ts';
 import { createMeService, type MeService, type MeReadPorts } from './application/me.ts';
 import {
@@ -1713,6 +1714,7 @@ export class IdentityModule {
                   verifier,
                   ...(config === null ? {} : { config }),
                   reverify: createReverifyGate({ clock }),
+                  bankCardAdmission: createBankCardAdmission({ db, logger }),
                 }),
         },
         {

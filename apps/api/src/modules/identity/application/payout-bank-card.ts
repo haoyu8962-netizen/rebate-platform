@@ -11,8 +11,10 @@
 //     lookup that fails → 50301). Nothing is reserved for any of them.
 // (b) The reservation: its own short transaction (db.transaction(), never trx, which must not lock
 //     the users row before the vendor call), users row FOR NO KEY UPDATE (the save's lock), then
-//     in order: ⓪ bank_card blocklist 44001, 30304, ① 30307, ② 30308, the same account as the
-//     current one (200 with it, nothing written), ④ 30303 change_limit (payoutAccountChecks); the
+//     in order: ⓪ bank_card blocklist 44001 (read on this transaction's connection; the hit is
+//     recorded by the result's `record`, see payout-account.ts「One connection」), 30304, ① 30307,
+//     ② 30308, the same account as the current one (200 with it, nothing written), ④ 30303
+//     change_limit (payoutAccountChecks); the
 //     record bound to this Idempotency-Key (「同一个键再次提交」): first its request fingerprint must
 //     be this request's — the key resubmitted with another card (or under another real-name
 //     record) is another request: 20901, nothing taken over, queried, reserved or saved (an
@@ -38,6 +40,12 @@
 //     becomes expired_unresolved and the request starts a new verification (b); still unknown →
 //     40901, or past the recheck deadline expired_unresolved (alarm line) and a new verification.
 //     Every record write is a CAS (payout-account-verify-attempts.ts). Quota is never refunded.
+//     Once the vendor answered (match or mismatch), a claim whose connection is lost inside this
+//     handler — during the vendor call, or while it locks, saves or writes the record in trx —
+//     still leaves the answer recorded alone (BR-WDR-02 细则「核验结果与保存分开」), so the same
+//     key finds it without a second verification. The key's result and the commit, both after the
+//     handler returned, are idempotency's: a record rolled back there is settled by B1-13g's
+//     recheck by the original vendor_request_id.
 //
 // Known gap (9.2 #4, 9.3): the claim transaction holds the key for the whole call, so an abandon
 // during the vendor call gets 40901 instead of BR-ID-10's "abandon wins, the request rolls back
@@ -68,6 +76,19 @@
 // lock of every reservation pass, before ⓪ and before any record, quota or vendor call — a token
 // for another card or method, a WeChat digest or none → 10003, nothing reserved, verified or
 // saved — and again by saveBankCard under its own lock.
+//
+// Connections: the claim holds one pooled connection for the whole request while the reservation
+// and a record written alone each take a second one, because they must commit on their own. Two
+// rules:
+// - requests are admitted before the claim opens (bankCardAdmission, bank-card-admission.ts);
+// - no second connection is taken while the claim holds the users row lock. A save whose answer is
+//   not stored is rolled back to a savepoint first, which releases the lock (the claim rolls the same
+//   writes back anyway), and only then is the record written alone. The savepoint is set before
+//   the lock and inside the same try, so a rollback to it fails only when it was never set (no
+//   lock taken yet) or on a lost connection (its locks went with it): the record is written alone
+//   in both cases, never beside a lock still held. A mismatch sets no savepoint (its claim
+//   statements are the lock and the record); its record is written alone only once the claim's
+//   connection is found lost, and a failure on a live one is left to B1-13g's recheck.
 //
 // Invariant: a record's answer only ever binds the card it verified. saveMatched and mismatched
 // refuse (throw) a record whose fingerprint is not this request's; every path that reaches them
@@ -230,6 +251,7 @@ interface Expiry {
 /** A reservation pass is repeated at most this often (not_found / deadline → new verification). */
 const MAX_PASSES = 3;
 const RESERVE_SAVEPOINT = sql.raw('identity_payout_verify_reserve');
+const SAVE_SAVEPOINT = sql.raw('identity_payout_verify_save');
 
 const BUSY = { code: 40901 } as const;
 /** The key's record verified another card or real name: the platform's 20901 (key, other body). */
@@ -256,6 +278,21 @@ function isUniqueViolation(error: unknown): boolean {
     typeof error.constraint === 'string' &&
     RESERVATION_CONFLICTS.has(error.constraint)
   );
+}
+
+/** After a failed statement: a live transaction still answers, or refuses as aborted (25P02). */
+async function connectionLost(trx: Transaction<DB>): Promise<boolean> {
+  try {
+    await sql`SELECT 1`.execute(trx);
+    return false;
+  } catch (error) {
+    return !(
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === '25P02'
+    );
+  }
 }
 
 export function createBankCardBinding(options: BankCardBindingOptions): BankCardBinding {
@@ -392,7 +429,10 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
   }
 
   /** A record write in its own short transaction (autocommit); a failure leaves it to B1-13g. */
-  async function settleAlone(attempt: VerifyAttempt, to: 'matched' | 'unknown'): Promise<void> {
+  async function settleAlone(
+    attempt: VerifyAttempt,
+    to: 'matched' | 'mismatched' | 'unknown',
+  ): Promise<void> {
     try {
       await settleAttempt(db, attempt, to, clock.now());
     } catch {
@@ -401,6 +441,16 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
         'payout_account_verify_settle_failed',
       );
     }
+  }
+
+  /** matched, alone, after a save that is not kept: first gives up the save's users row lock. */
+  async function settleUnsaved(trx: Transaction<DB>, attempt: VerifyAttempt): Promise<void> {
+    try {
+      await sql`ROLLBACK TO SAVEPOINT ${SAVE_SAVEPOINT}`.execute(trx);
+    } catch {
+      // The claim's connection is gone, and its locks with it; the claim reports that itself.
+    }
+    await settleAlone(attempt, 'matched');
   }
 
   /** The invariant of the file header: never apply a record to a card it did not verify. */
@@ -420,7 +470,10 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     assertOwnCard(attempt, fingerprint);
     const settle = attempt.status !== 'matched';
     let result: SaveBankCardResult | AttemptPredatesCorrection;
+    let kept = false;
     try {
+      // In the try: trx may have lost its connection during the vendor call (file header (d)).
+      if (settle) await sql`SAVEPOINT ${SAVE_SAVEPOINT}`.execute(trx);
       result = await accounts.saveBankCard(trx, {
         appId: request.subject.appId,
         userId: request.subject.userId,
@@ -431,24 +484,26 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
         attemptReservedAt: attempt.reserved_at,
         stepUpSummary: request.command.stepUpSummary,
       });
+      if (settle && result.code !== ATTEMPT_PREDATES_CORRECTION.code && stored(result.code)) {
+        // The record leaves reserved / unknown only with the account and the key's result.
+        kept = await settleAttempt(trx, attempt, 'matched', clock.now());
+      }
     } catch (error) {
       // trx rolls back: the vendor's answer is still recorded.
-      if (settle) await settleAlone(attempt, 'matched');
+      if (settle) await settleUnsaved(trx, attempt);
       throw error;
     }
     if (result.code === ATTEMPT_PREDATES_CORRECTION.code) {
       // The vendor did answer (for the old identity); 40901 is not stored, so the record goes alone.
-      if (settle) await settleAlone(attempt, 'matched');
+      if (settle) await settleUnsaved(trx, attempt);
       return BUSY;
     }
     if (!settle) return result;
     if (stored(result.code)) {
-      // The record leaves reserved / unknown only with the account and the key's result.
-      if (await settleAttempt(trx, attempt, 'matched', clock.now())) return result;
       // Another writer ended the record otherwise: no binding on it (trx rolls back).
-      return BUSY;
+      return kept ? result : BUSY;
     }
-    await settleAlone(attempt, 'matched');
+    await settleUnsaved(trx, attempt);
     return result;
   }
 
@@ -463,6 +518,25 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     const handle = trx.withSchema('app');
     await lockPayoutUser(handle, request.subject);
     return (await settleAttempt(handle, attempt, 'mismatched', clock.now())) ? MISMATCH : BUSY;
+  }
+
+  /** The vendor answered mismatch: mismatched in trx, or alone once trx lost its connection. */
+  async function keepMismatch(
+    trx: Transaction<DB>,
+    request: Request,
+    attempt: VerifyAttempt,
+    fingerprint: string,
+  ): Promise<BankCardSubmitResult> {
+    assertOwnCard(attempt, fingerprint);
+    try {
+      return await mismatched(trx, request, attempt, fingerprint);
+    } catch (error) {
+      // trx rolls back. A lost connection took its locks with it: the answer is recorded alone.
+      // On a live one the users row lock may still be held, and no second connection is taken
+      // beside it (file header「Connections」): B1-13g's recheck records the answer instead.
+      if (await connectionLost(trx)) await settleAlone(attempt, 'mismatched');
+      throw error;
+    }
   }
 
   async function verifyOutcome(
@@ -563,7 +637,7 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
             return saveMatched(transaction, request, step.attempt, step.fingerprint);
           }
           if (outcome === 'mismatch') {
-            return mismatched(transaction, request, step.attempt, step.fingerprint);
+            return keepMismatch(transaction, request, step.attempt, step.fingerprint);
           }
           await settleAlone(step.attempt, 'unknown');
           return OUTCOME_UNKNOWN;
@@ -575,7 +649,7 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
           return saveMatched(transaction, request, step.attempt, step.fingerprint);
         }
         if (outcome === 'mismatch') {
-          return mismatched(transaction, request, step.attempt, step.fingerprint);
+          return keepMismatch(transaction, request, step.attempt, step.fingerprint);
         }
         if (outcome === 'not_found') {
           expiry = { attempt: step.attempt, alarm: false };
@@ -601,6 +675,17 @@ export interface PayoutAccountChange {
     trx: Transaction<DB>,
     command: BankCardSubmitCommand & PayoutAccountDevice,
   ): Promise<BankCardSubmitResult | ReverifyRefusal>;
+  /** Every bank-card request runs inside it, claim included (file header「Connections」). */
+  readonly bankCardAdmission: BankCardAdmission;
+}
+
+/** Runs `work` in a slot, given back however `work` ends; a refused `work` never starts. */
+export interface BankCardAdmission {
+  run<T>(
+    work: () => Promise<T>,
+  ): Promise<
+    { readonly kind: 'completed'; readonly value: T } | { readonly kind: 'full' | 'timeout' }
+  >;
 }
 
 /** The token's device: the re-verification gate is judged per device. */
@@ -609,7 +694,10 @@ export interface PayoutAccountDevice {
 }
 
 export function createPayoutAccountChange(
-  options: Omit<BankCardBindingOptions, 'accounts'> & { readonly reverify: ReverifyGate },
+  options: Omit<BankCardBindingOptions, 'accounts'> & {
+    readonly reverify: ReverifyGate;
+    readonly bankCardAdmission: BankCardAdmission;
+  },
 ): PayoutAccountChange {
   const { reverify } = options;
   const accounts = createPayoutAccountService({
@@ -628,5 +716,6 @@ export function createPayoutAccountChange(
       trx: Transaction<DB>,
       command: BankCardSubmitCommand & PayoutAccountDevice,
     ) => (await reverify.check(trx, command)) ?? binding.submit(trx, command),
+    bankCardAdmission: options.bankCardAdmission,
   });
 }

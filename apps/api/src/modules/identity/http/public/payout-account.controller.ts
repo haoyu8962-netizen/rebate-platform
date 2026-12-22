@@ -17,9 +17,16 @@
 // passed (withStepUp's StepUpContext; null when the claims carry none) and compares it inside the
 // users row lock; a mismatch is 10003 without data, not stored, the token released — status and
 // msg are STEP_UP_FAILURE, so the body is stage ⑫'s 10003 byte for byte apart from trace_id.
+// BR-ID-31 / BR-ID-36: the hit of a 44001 is recorded (the result's `record`) after the claim's
+// transaction rolled back and gave its connection back, and before the answer is sent; a record
+// that fails fails the request (50001), as when it was written inside the save.
+// A bank card is admitted first (bankCardAdmission: such a request needs a second connection beside
+// the claim's); over the limit it is 42901 with Retry-After before the step-up and the claim, so
+// nothing is judged, stored or called and the same key and token can be sent again. It is thrown,
+// not sent: a handler that finishes without entering the claim is an error to stage ④a's interceptor.
 // `msg` is the package default text of contracts/texts.default.json without placeholders; `data`
 // carries only what the result defines (fields, reason, risk_msg_code), never a submitted value.
-import { Controller, Get, Inject, Optional, Put, Req, Res } from '@nestjs/common';
+import { Controller, Get, HttpException, Inject, Optional, Put, Req, Res } from '@nestjs/common';
 import { RouteSchema } from '@nestjs/platform-fastify';
 import type { Schema } from '@couli/contracts-ts';
 import {
@@ -50,6 +57,7 @@ interface SavePayoutAccountHttpRequest extends CheckedRequest {
 }
 
 interface RawReply {
+  header(name: string, value: string): RawReply;
   code(status: number): RawReply;
   type(contentType: string): RawReply;
   send(body: string): unknown;
@@ -76,6 +84,10 @@ const ERRORS: Readonly<Record<number, { readonly status: number; readonly msg: s
     // Outcome unknown (vendor timeout or no answer): the text realname uses for the same case.
     50401: { status: 504, msg: '网络不稳定，请重试' },
   });
+
+/** 42901 of the admission queue (BR-TEXT-14 package default error.42901). */
+const BUSY_MSG = '操作太频繁，请稍后再试';
+const BUSY_RETRY_AFTER_SEC = '2';
 
 /** error.<code>.<reason> texts of contracts/texts.default.json. */
 const REASON_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
@@ -156,43 +168,55 @@ export class PayoutAccountController {
       userId: principal.uid,
       deviceId: principal.device_id,
     };
-    const response = await withStepUp(request, (stepUp) =>
-      idempotency.executeInTransaction(
-        {
-          appId: principal.app_id,
-          actor: { userId: principal.uid, deviceId: principal.device_id, phoneHmac: null },
-          method: 'PUT',
-          path: PATH,
-          key,
-          body,
-          traceId: request.id,
-          // Card number / logon id: keyed request digest, never an unkeyed SHA-256 (BR-WDR-07).
-          keyedRequestDigest: true,
-        },
-        async (trx) => {
-          // The claim answered 20001 before the handler when the key is missing.
-          if (key === undefined) throw new Error('identity: payout account change without a key');
-          // Read after stage ⑫ judged the token in the claim's post-miss checks.
-          const stepUpSummary = stepUp.summary();
-          const result =
-            body.payout_method === 'alipay'
-              ? await change.saveAlipay(trx, {
-                  ...subject,
-                  alipayLogonId: body.alipay_logon_id,
-                  payeeName: body.payee_name,
-                  stepUpSummary,
-                })
-              : await change.submitBankCard(trx, {
-                  ...subject,
-                  cardNo: body.card_no,
-                  payeeName: body.payee_name,
-                  idempotencyKey: key,
-                  stepUpSummary,
-                });
-          return handlerResult(result, request.id);
-        },
-      ),
-    );
+    let record: (() => Promise<void>) | undefined;
+    const save = () =>
+      withStepUp(request, (stepUp) =>
+        idempotency.executeInTransaction(
+          {
+            appId: principal.app_id,
+            actor: { userId: principal.uid, deviceId: principal.device_id, phoneHmac: null },
+            method: 'PUT',
+            path: PATH,
+            key,
+            body,
+            traceId: request.id,
+            // Card number / logon id: keyed request digest, never an unkeyed SHA-256 (BR-WDR-07).
+            keyedRequestDigest: true,
+          },
+          async (trx) => {
+            // The claim answered 20001 before the handler when the key is missing.
+            if (key === undefined) throw new Error('identity: payout account change without a key');
+            // Read after stage ⑫ judged the token in the claim's post-miss checks.
+            const stepUpSummary = stepUp.summary();
+            const result =
+              body.payout_method === 'alipay'
+                ? await change.saveAlipay(trx, {
+                    ...subject,
+                    alipayLogonId: body.alipay_logon_id,
+                    payeeName: body.payee_name,
+                    stepUpSummary,
+                  })
+                : await change.submitBankCard(trx, {
+                    ...subject,
+                    cardNo: body.card_no,
+                    payeeName: body.payee_name,
+                    idempotencyKey: key,
+                    stepUpSummary,
+                  });
+            if (result.code === 44001) record = result.record;
+            return handlerResult(result, request.id);
+          },
+        ),
+      ).finally(() => record?.());
+    const admitted =
+      body.payout_method === 'bank_card'
+        ? await change.bankCardAdmission.run(save)
+        : ({ kind: 'completed', value: await save() } as const);
+    if (admitted.kind !== 'completed') {
+      reply.header('Retry-After', BUSY_RETRY_AFTER_SEC);
+      throw new HttpException({ code: 42901, msg: BUSY_MSG, trace_id: request.id }, 429);
+    }
+    const response = admitted.value;
     reply.code(response.status).type('application/json; charset=utf-8').send(response.body);
   }
 }

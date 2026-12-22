@@ -30,12 +30,16 @@
 // The user lock is `SELECT … FROM users … FOR NO KEY UPDATE`: it conflicts with every FOR UPDATE /
 // FOR NO KEY UPDATE holder of the row (the other payout saves, BR-WDR-07 ① withdrawal creation,
 // the verification reservation), so the saves of one user are serialised and the monthly limit
-// cannot be overrun (BR-WDR-02 细则「保存在用户级锁内」). FOR UPDATE itself would deadlock: a
-// blocklist hit is recorded by risk in an independent short transaction whose risk_hits row
-// references users, and that foreign-key check takes FOR KEY SHARE on this very row, which FOR
-// UPDATE blocks while this transaction waits for the record (login-completion.ts precedent).
-// No balance row and no advisory lock are taken. Callers must not hold FOR UPDATE on the users row
-// before calling save, for the same reason.
+// cannot be overrun (BR-WDR-02 细则「保存在用户级锁内」), while the foreign-key checks of other
+// transactions' rows that reference this user (FOR KEY SHARE) do not wait for a save.
+// No balance row and no advisory lock are taken.
+//
+// One connection (BR-ID-31, BR-ID-36): everything here reads and writes on the caller's
+// transaction; nothing borrows a second pooled connection while it is open. ⓪ is read through the
+// transaction — after the lock, read committed, so it sees an entry committed while the save
+// waited — and its hit is not written here: a 44001 result carries `record`, which the caller must
+// run once its transaction has ended (the hit outlives the rollback). `record` is never part of
+// the response.
 //
 // Configuration (orchestrator ruling E40): withdraw.payout_methods (a non-empty set drawn from
 // alipay / bank_card / wechat, default [alipay, bank_card]) and
@@ -128,6 +132,14 @@ export interface SaveAlipayCommand extends PayoutAccountSubject {
  */
 export const STEP_UP_MISMATCH = Object.freeze({ code: 10003 } as const);
 
+/** ⓪: the account is on the blocklist (BR-ID-31). */
+export interface PayoutAccountBlocked {
+  readonly code: 44001;
+  readonly data: { readonly risk_msg_code: string };
+  /** Writes the hit; run it after the caller's transaction ended (file header「One connection」). */
+  readonly record?: () => Promise<void>;
+}
+
 export type SaveAlipayResult =
   | { readonly code: 0; readonly data: components['schemas']['PayoutAccountAlipay'] }
   | {
@@ -136,7 +148,7 @@ export type SaveAlipayResult =
     }
   | { readonly code: 30304 | 30307 | 30308 }
   | { readonly code: 30303; readonly data: { readonly reason: 'payout_account_change_limit' } }
-  | { readonly code: 44001; readonly data: { readonly risk_msg_code: string } }
+  | PayoutAccountBlocked
   | typeof STEP_UP_MISMATCH;
 
 /** B1-13f: a bank card whose three-element verification matched; bank data from its BIN. */
@@ -157,7 +169,7 @@ export interface SaveBankCardCommand extends PayoutAccountSubject {
 export type PayoutAccountRefusal =
   | { readonly code: 30304 | 30307 | 30308 }
   | { readonly code: 30303; readonly data: { readonly reason: 'payout_account_change_limit' } }
-  | { readonly code: 44001; readonly data: { readonly risk_msg_code: string } };
+  | PayoutAccountBlocked;
 
 export type SaveBankCardResult =
   | { readonly code: 0; readonly data: components['schemas']['PayoutAccountBankCard'] }
@@ -496,8 +508,9 @@ export type PayoutAccountChecks<R> =
 
 /**
  * The lock phase of BR-WDR-02 (⓪ ① ② the same account ④), each value read fresh on `handle`, which
- * must already hold lockPayoutUser's lock. Writes nothing (a blocklist hit is recorded by risk in
- * its own short transaction). `readRealname` reads the verified real name (30304 when null).
+ * must already hold lockPayoutUser's lock. Writes nothing: a blocklist refusal carries the
+ * `record` of its hit, for the caller to run after its transaction. `readRealname` reads the
+ * verified real name (30304 when null).
  */
 export async function payoutAccountChecks<R extends { readonly name: string }>(
   handle: Kysely<DB>,
@@ -522,11 +535,17 @@ export async function payoutAccountChecks<R extends { readonly name: string }>(
       user.phone_cipher === null
         ? ''
         : crypto.decrypt(Buffer.from(user.phone_cipher).toString('utf8'), PHONE_CIPHER_CONTEXT),
+    // Read on this connection; the hit is recorded by `record` (file header「One connection」).
+    trx: handle,
   });
   if (hit !== null) {
     return {
       kind: 'refused',
-      result: { code: 44001, data: { risk_msg_code: hit.data.risk_msg_code } },
+      result: {
+        code: 44001,
+        data: { risk_msg_code: hit.data.risk_msg_code },
+        ...(hit.record === undefined ? {} : { record: hit.record }),
+      },
     };
   }
 

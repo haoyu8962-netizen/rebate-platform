@@ -101,6 +101,18 @@ function defaultPool(config: pg.PoolConfig): pg.Pool {
   return pool;
 }
 
+/** pg's own pool size when `max` is omitted. */
+const PG_DEFAULT_POOL_MAX = 10;
+const poolMaxima = new WeakMap<Kysely<DB>, number>();
+
+/**
+ * The pool size of a handle `createDb` returned (undefined for any other handle). In-process
+ * limits on work that holds one connection while it takes a second one are derived from it.
+ */
+export function poolMaxOf(db: Kysely<DB>): number | undefined {
+  return poolMaxima.get(db);
+}
+
 /**
  * Creates a Kysely instance bound to schema `app`, backed by its own pg pool.
  * Call `destroyDb` to close the pool.
@@ -121,7 +133,9 @@ export function createDb(opts: CreateDbOptions): Kysely<DB> {
     config.application_name = opts.applicationName;
   }
   const pool = opts.poolFactory?.(config) ?? defaultPool(config);
-  return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) }).withSchema(APP_SCHEMA);
+  const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) }).withSchema(APP_SCHEMA);
+  poolMaxima.set(db, opts.max ?? PG_DEFAULT_POOL_MAX);
+  return db;
 }
 
 /** Closes the pool behind a Kysely instance created by `createDb`. */

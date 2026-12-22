@@ -11,6 +11,7 @@ import {
 } from 'kysely';
 import { afterEach, expect, it } from 'vitest';
 import { FixedClock, createRootLogger, type FieldCrypto } from '../../platform/index.ts';
+import { createBlocklistService } from '../../risk/index.ts';
 import {
   ATTEMPT_PREDATES_CORRECTION,
   createPayoutAccountService,
@@ -182,7 +183,10 @@ afterEach(async () => {
   await Promise.all(scriptedHandles.splice(0).map((db) => db.destroy()));
 });
 
-async function bankCardHarness(realname: { verified_at: Date; row_version: number }) {
+async function bankCardHarness(
+  realname: { verified_at: Date; row_version: number },
+  blocklist?: 'on the blocklist',
+) {
   const statements: string[] = [];
   const driver = new DummyDriver();
   const connection = await driver.acquireConnection();
@@ -191,6 +195,7 @@ async function bankCardHarness(realname: { verified_at: Date; row_version: numbe
     const text = query.sql;
     let rows: unknown[] = [];
     if (text.includes('from "app"."users"')) rows = [{ phone_cipher: null }];
+    else if (text.includes('from "app"."blocklist"')) rows = [{ violation_type: 'other' }];
     else if (text.includes('from "app"."realname"')) {
       rows = [
         {
@@ -213,19 +218,26 @@ async function bankCardHarness(realname: { verified_at: Date; row_version: numbe
     },
   });
   scriptedHandles.push(db);
+  const clock = new FixedClock('2026-10-18T04:00:00.000Z');
+  const crypto = {
+    blindIndex: (value: string) => `hmac:${value}`,
+    encrypt: (plain: string) => plain,
+    decrypt: (cipher: string) => cipher,
+  } as unknown as FieldCrypto;
+  const logger = createRootLogger(
+    { level: 'silent', entry: 'api', appEnv: 'test' },
+    { write: () => undefined },
+  );
   const service = createPayoutAccountService({
     db,
-    clock: new FixedClock('2026-10-18T04:00:00.000Z'),
-    crypto: {
-      blindIndex: (value: string) => `hmac:${value}`,
-      encrypt: (plain: string) => plain,
-      decrypt: (cipher: string) => cipher,
-    } as unknown as FieldCrypto,
-    logger: createRootLogger(
-      { level: 'silent', entry: 'api', appEnv: 'test' },
-      { write: () => undefined },
-    ),
-    blocklist: { check: () => Promise.resolve(null) },
+    clock,
+    crypto,
+    logger,
+    blocklist:
+      blocklist === undefined
+        ? { check: () => Promise.resolve(null) }
+        : // The real service, whose own handle fails on any use.
+          createBlocklistService({ db: untouchable().handle, clock, crypto, logger }),
     config: { configValue: () => Promise.resolve(null) },
   });
   const save = (attemptReservedAt?: Date) =>
@@ -244,7 +256,15 @@ async function bankCardHarness(realname: { verified_at: Date; row_version: numbe
     );
   const accountWrites = () =>
     statements.filter((text) => /^(insert into|update) "app"\."payout_account/.test(text));
-  return { save, statements, accountWrites };
+  const saveAlipay = () =>
+    db.transaction().execute((trx) =>
+      service.save(trx, {
+        ...command,
+        appId: 'app_a',
+        stepUpSummary: 'p:alipay:hmac:zhang.san@example.com',
+      }),
+    );
+  return { save, saveAlipay, statements, accountWrites };
 }
 
 it('[AC-B1-27l] saveBankCard: a record reserved before the correction writes nothing, and the comparison reads after the users lock', async () => {
@@ -280,3 +300,25 @@ it('[AC-B1-27l] saveBankCard: without a record instant nothing is compared and t
     ),
   ).toBe(false);
 });
+
+it.each(['save', 'saveAlipay'] as const)(
+  '[AC-B1-13p-U#7] %s: rule status and blocklist are read on the caller’s transaction after the users lock; 44001 writes nothing and hands the record over',
+  async (method) => {
+    const f = await bankCardHarness(
+      { verified_at: CORRECTED_AT, row_version: 1 },
+      'on the blocklist',
+    );
+    expect(await f[method]()).toEqual({
+      code: 44001,
+      data: { risk_msg_code: 'blocklist.other' },
+      record: expect.any(Function),
+    });
+    const lock = f.statements.findIndex((text) => text.endsWith('for no key update'));
+    const status = f.statements.findIndex((text) => text.includes('from "app"."risk_rules"'));
+    const entry = f.statements.findIndex((text) => text.includes('from "app"."blocklist"'));
+    expect(lock).toBeGreaterThan(-1);
+    expect(status).toBeGreaterThan(lock);
+    expect(entry).toBeGreaterThan(status);
+    expect(f.statements.filter((text) => /^(insert|update|delete)/.test(text))).toEqual([]);
+  },
+);
