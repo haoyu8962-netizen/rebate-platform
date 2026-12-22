@@ -1,3 +1,4 @@
+import { createTestDatabase } from '@couli/db/testing';
 import { expect, it } from 'vitest';
 import { createWithdrawalCommands } from '../../../../apps/api/src/modules/payout/application/withdrawal-commands.ts';
 import { createPayoutAttemptsStore } from '../../../../apps/api/src/modules/payout/infra/payout-attempts-store.ts';
@@ -17,7 +18,7 @@ import {
 import { queryScripted, querySuccess } from '../query/kit.ts';
 import { evidence, holdRow, jobOf, suite, waitOn, within } from './kit.ts';
 
-const setup = suite();
+const setup = suite(createTestDatabase);
 
 it.each([
   ['pending', 'payout.enabled', false],

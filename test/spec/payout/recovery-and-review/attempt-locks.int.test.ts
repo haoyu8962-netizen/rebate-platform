@@ -1,3 +1,4 @@
+import { createTestDatabase } from '@couli/db/testing';
 import { expect, it } from 'vitest';
 import { seedResult } from '../landing/kit.ts';
 import { NOW, attempts, jobs } from '../process/kit.ts';
@@ -13,7 +14,7 @@ import {
   within,
 } from './kit.ts';
 
-const setup = suite();
+const setup = suite(createTestDatabase);
 
 it.each([
   [20, 'users'],

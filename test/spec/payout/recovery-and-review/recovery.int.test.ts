@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createTestDatabase } from '@couli/db/testing';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTransferJob } from '../../../../apps/api/src/modules/payout/jobs/transfer-job.ts';
@@ -27,7 +28,7 @@ import {
   within,
 } from './kit.ts';
 
-const setup = suite();
+const setup = suite(createTestDatabase);
 let f: QueryFixture;
 beforeEach(async () => {
   f = await setup();

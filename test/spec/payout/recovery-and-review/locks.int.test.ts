@@ -1,3 +1,4 @@
+import { createTestDatabase } from '@couli/db/testing';
 import { sql } from 'kysely';
 import { expect, it } from 'vitest';
 import { landJobOf, seedSuccess } from '../landing/kit.ts';
@@ -5,7 +6,7 @@ import { gate, jobs, pauseFirstRead, reachedBefore, settle } from '../process/ki
 import { execute, manualNotApproved, manualPaid, notApproved, responseOf } from './admin-kit.ts';
 import { evidence, holdRow, jobOf, suite, waitOn, within } from './kit.ts';
 
-const setup = suite();
+const setup = suite(createTestDatabase);
 
 it.each(['复核', '重复执行'] as const)(
   '[AC-B2-06k#13] %s 先到时复核与重复执行都正常结束',

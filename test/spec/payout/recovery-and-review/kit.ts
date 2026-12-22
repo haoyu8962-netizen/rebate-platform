@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createTestDatabase } from '@couli/db/testing';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, expect } from 'vitest';
 import type { ReceivedJob } from '../../../../apps/api/src/modules/platform/queue/index.ts';
@@ -21,10 +20,10 @@ import {
 } from '../process/kit.ts';
 import { setup } from '../query/kit.ts';
 
-export function suite() {
+export function suite(create: Parameters<typeof open>[0]) {
   let h: Harness;
   beforeAll(async () => {
-    h = await open(createTestDatabase);
+    h = await open(create);
   }, 120_000);
   afterAll(async () => {
     await close(h);
