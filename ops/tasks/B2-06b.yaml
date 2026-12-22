@@ -10,7 +10,7 @@ type: impl
 # 2026-10-24 paths 补 content/application/config-item-admin.test.ts：config-registry 增 8 个 payout.* 键后，[AC-F1-02zj#11] 的 config_items 总数断言 51 → 59（D10-244 ② 的同类位置断言，断言含义不变）。
 refs: [BR-WDR-13, BR-WDR-22, BR-WDR-28, BR-WDR-32]
 refs_hash:
-  BR-WDR-13: ed3fdbe0a34e
+  BR-WDR-13: 95801f89b41d
   BR-WDR-22: 3fc7a8bd4852
   BR-WDR-28: ef356bc99abd
   BR-WDR-32: aafb083b8973

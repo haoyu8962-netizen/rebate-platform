@@ -11,7 +11,7 @@ type: test-change
 #   ④ 审计一条 union_reported_success_after_closed、告警一条（同 #45）；⑤ ESTIMATED 同 ①。RV2（test/**）。
 refs: [BR-FUND-06, BR-FUND-07]
 refs_hash:
-  BR-FUND-06: f903ec00076a
+  BR-FUND-06: 26297d1c19f1
   BR-FUND-07: b61cfed0a77b
 deps: [B1-04zza]
 paths:

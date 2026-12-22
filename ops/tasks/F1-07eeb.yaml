@@ -10,7 +10,7 @@ type: impl
 # 不是冻结块（实现方单测），无 modify_existing。非资金写入逻辑改动；只动测试文件。没有规则测试改动，所以无 test_paths、tester none；评审照 RV1 由 Codex 码评审。
 refs: [BR-FUND-06]
 refs_hash:
-  BR-FUND-06: f903ec00076a
+  BR-FUND-06: 26297d1c19f1
 deps: [F1-07ee]
 paths:
   - 'apps/admin/src/pages/orders/detail-writes/marker.test.ts'

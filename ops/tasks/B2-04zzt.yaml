@@ -1,0 +1,32 @@
+id: B2-04zzt
+repo: rebate-platform
+title: '维权结果与联盟佣金对齐：按平台完成时间判断是否已回应；已入账订单等待中的维权收到失败时关闭'
+type: impl
+# 2026-12-22 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。不改接口、表结构、枚举与已有规则测试；不改 08 的金额口径，只让实现照 BR-FUND-06 / 07 现文。
+# 做：
+# (1) orders 的维权同步把淘宝适配器已解析的平台维权完成时间，经内部端口的可选字段交给 settlement。
+# (2) rights-command.ts / rights-store.ts：未入账订单收到维权成功时，按 BR-FUND-07 细则（D10-491）比较平台时间，订单的平台修改时间（结算佣金由对账单决定时取该记录的结算时间）不早于维权完成时间，即记成功并写已回应时间，不再减佣金。平台没给完成时间的照旧。
+# (3) 照 BR-FUND-06 细则「入账后等佣金时联盟才给结果」：等佣金且联盟还没给过结果的记录，收到失败即在原记录关闭（重算挂起标记，不写凭证，金额不变；没有其他维权在等、也没有未处置的新增退件时关闭待处理，orders 导出关闭端口）；收到没给应扣佣金的成功，结果记到原记录、应扣佣金改为空、继续等。订单已是 CLAWED_BACK 的，成功只记 SUCCEEDED，不写凭证、不再等佣金，没有其他维权在等时关闭待处理。
+# (4) 同一细则：接口报失败而等待中的记录由后台手工或导入建的，不关闭、继续等并告警，导入报失败的照常关闭；接口来源的记录已按失败关闭、联盟又报成功但没给应扣佣金的，记录不改，但要告警转人工。money 评审连同这段新规则一并核（编排 D10-4344、D10-4345，规划仓 #168）。
+# 来由与证据：实现已在本机写成。(2) 外部评审通过一轮；(3)(4) 外部评审结论是不通过，入账后重新做 money 评审，不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的四份材料补缺；材料逐份定去留，原样采用的在本文件逐个列明「实现方起草、codex 核对」。
+# 已知、未改：平台没给完成时间时仍按现行保守处理；处理中的记录由同步转入等待这一步不变。两项登 FU。证据边界：联盟数据为合成，完成时间字段的真实含义待 CAP-TB-08 实测。
+refs: [BR-FUND-06, BR-FUND-07, BR-FUND-08]
+refs_hash:
+  BR-FUND-06: 26297d1c19f1
+  BR-FUND-07: b61cfed0a77b
+  BR-FUND-08: 4135d1b47230
+deps: []
+paths:
+  - 'apps/api/src/modules/orders/application/{clawback-pending,rights-ports,rights-sync}{,.test}.ts'
+  - 'apps/api/src/modules/orders/index.ts' # 只加导出
+  - 'apps/api/src/modules/orders/jobs/rights-sync{,.test}.ts'
+  - 'apps/api/src/modules/settlement/rights/{rights-command,rights-store}{,.test}.ts'
+test_paths:
+  - 'test/spec/settlement/rights-result-alignment/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/settlement/**'
+  - 'test/spec/orders/**'
+status: todo

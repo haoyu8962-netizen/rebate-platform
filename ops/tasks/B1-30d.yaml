@@ -20,7 +20,7 @@ type: impl
 # 评审：RV2，money 档。规则测试由独立 Claude 评审；代码评审只跑 Codex（approvals 27）。真 KMS 没连过，PR 写明只打桩验证；真取值与拒取探针等负责人开通 KMS 后在上线清单留证，合并不等于 BR-WDR-13 已满足。
 refs: [BR-WDR-13]
 refs_hash:
-  BR-WDR-13: ed3fdbe0a34e
+  BR-WDR-13: 95801f89b41d
 deps: [B1-30a, B2-06j]
 paths:
   - 'apps/api/src/modules/platform/config/{kms,kms.test}.ts'
