@@ -1,7 +1,8 @@
 // GET /v1/config (task F1-02c; contract getConfig → Config, 04 §10.1): which config_items keys
 // the response is assembled from, the shape each value must have (the contract's schema of the
 // part it fills), the keys' planned defaults and the per-caller derivations (platform_status,
-// search_status, the two derived flags, agent availability, the h5_release bucket, claim days).
+// search_status, the derived flags, agent availability and its entry flag (B3-03u), the
+// h5_release bucket, claim days).
 // Pure: values come in as read, the caller supplies the viewer and the link pattern table, and
 // every rejected value is reported through `report` (the caller logs it).
 //
@@ -193,6 +194,11 @@ export interface ClientConfigInput {
    * Absent: an empty placeholder JWS that no client accepts (direct domain callers only).
    */
   readonly bridgeOrigins?: ClientConfig['bridge_origins'];
+  /**
+   * B3-03u (BR-AI-12): the caller's current phone binding, asked of identity only when
+   * agentEntry() answers 'phone'. Absent or anything but true counts as unbound (entry hidden).
+   */
+  readonly agentPhoneBound?: boolean;
   readonly report: ConfigReport;
 }
 
@@ -319,6 +325,47 @@ export function agentOpen(input: {
   return input.userId !== null && input.whitelist.includes(input.userId);
 }
 
+/** B3-03u (BR-AI-12): the client's Agent entry flag, derived per caller into features.flags. */
+export const AGENT_ENTRY_FLAG = 'agent.entry.visible';
+const AGENT_ENABLED_KEY = 'agent.enabled';
+const AGENT_WHITELIST_ONLY_KEY = 'agent.whitelist_only';
+const AGENT_WHITELIST_KEY = 'agent.whitelist_user_ids';
+
+/**
+ * BR-AI-12 (B3-03u): agent.entry.visible of one caller before the phone binding is known.
+ * - undefined: neither agent.enabled nor the flag in features.flags is configured (an F1-02c app),
+ *   the base dictionary is sent as is;
+ * - false: the stored flag is exactly false (an operator's hide wins), or agentOpen is false;
+ * - true: agent is open to everyone (whitelist off), guests included, without a phone check;
+ * - 'phone': the caller is a whitelist member of an open agent, so the entry equals the caller's
+ *   current phone binding.
+ * Reads the stored values as any JSON with agentOpen's rules, without reporting (buildClientConfig
+ * reports the same keys). The stored flag is read from features.flags as stored, so a hide
+ * survives a malformed sibling flag that sends the base dictionary back to {}.
+ */
+export function agentEntry(
+  values: ConfigValues,
+  userId: string | null,
+): boolean | 'phone' | undefined {
+  const flags = values.get('features.flags');
+  const stored =
+    isPlainObject(flags) && Object.hasOwn(flags, AGENT_ENTRY_FLAG)
+      ? flags[AGENT_ENTRY_FLAG]
+      : undefined;
+  if (stored === undefined && !values.has(AGENT_ENABLED_KEY)) return undefined;
+  if (stored === false) return false;
+  const whitelistOnly = values.get(AGENT_WHITELIST_ONLY_KEY) !== false;
+  const whitelist = values.get(AGENT_WHITELIST_KEY);
+  const open = agentOpen({
+    enabled: values.get(AGENT_ENABLED_KEY),
+    whitelistOnly,
+    whitelist: arrayOf(isString)(whitelist) ? whitelist : [],
+    userId,
+  });
+  if (!open) return false;
+  return whitelistOnly ? 'phone' : true;
+}
+
 /**
  * The caller's h5 bucket in [0, 10000): the first 8 bytes of sha256(UTF-8(appId + ':' +
  * subject)) as a big-endian unsigned number, mod 10000.
@@ -407,6 +454,8 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
     searchStatuses[platform] = searchStatus(switchValue(`search.enabled.${platform}`));
   }
 
+  // B3-03u (BR-AI-12): derived per caller here, so the caller's config_version covers it.
+  const entry = agentEntry(values, viewer.userId);
   const flags: Record<string, boolean> = {
     ...optional('features.flags', dictOf(isBoolean), {}),
     // Derived keys win over a same-named entry of the base dictionary.
@@ -414,6 +463,9 @@ export function buildClientConfig(input: ClientConfigInput): ClientConfig | unde
     'earnings.dashboard.visible': switchValue('earnings.dashboard.enabled') !== false,
     product_feedback: switchValue('feedback.enabled') !== false,
     jd_plus_note: switchValue('detail.jd_plus_note.enabled') !== false,
+    ...(entry === undefined
+      ? {}
+      : { [AGENT_ENTRY_FLAG]: entry === 'phone' ? input.agentPhoneBound === true : entry }),
   };
 
   const whitelistOnly = switchValue('agent.whitelist_only') !== false;
