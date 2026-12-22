@@ -1,0 +1,100 @@
+{
+  "risk_note": "B1-34v (admin audit report item FU-OPLOG-PERMISSION-BLANK, split C1 by orchestrator D10-4323; rulings D10-4329). Read side only: the admin operation-log page derives target type, target id and permission point from the RULES table of apps/api/src/modules/admin/domain/audit-log-view.ts; 41 unregistered funds (23) and authorization (18) audit actions are registered. ActionRule now holds a list of target shapes (admin_totp_reset and user_data_copy_request each have two), checked at load; exports REGISTERED_AUDIT_ACTIONS, AUDIT_NOT_REGISTERED (2: risk_rule_enable / risk_rule_disable, registered by B1-34w) and AUDIT_PENDING_REGISTRATION (42, B1-34w) for the coverage test. The permission point is the write route's guard; super-admin-only, system, ops-command and several-guard actions derive null; the table action -> writer file:line -> guard file:line -> point is in the PR body. rights_import_create: channel takes risk.blocklist (both guards must pass, export_unmasked precedent), rights / punish order.claim. user_data_copy_download takes pii.reveal_phone (every download must hold user.data_export and pii.reveal_phone, BR-ID-40, 10403 otherwise); user_data_copy_request keeps user.data_export (only a wecom_session delivery needs the second point and reused / refused rows do not carry the delivery). No writer, guard, contract, database or endpoint change. Known and left to B1-34w: a system-written row of a fixed-permission action still derives the point (FU-AUDIT-SYSTEM-ROW-PERMISSION). Tests: new test/spec/admin/audit-view-funds-auth (Codex, written twice; 9 red by assertion on main); no existing rule test changed; implementer unit tests pin every action row by row. Rounds: test writing 2 of 3, spec review 2 of 2, implementation 3 of 3, money review 3 of 3 (r1 independent Claude pass while Codex was unreachable; r2 Codex returned without running any command, void but counted; r3 Codex pass), cross-model review by Gemini 4 Neon 2 of 2 (r1 fail with one P1, fixed in round 3: user_data_copy_download; r2 pass at round 3 with one P2, a comment on user_data_copy_deliver, left to B1-34w. Per action it marked 3 of 41 fully closed and 38 insufficient evidence, none inconsistent: r1 had the writers and guards but not the constants, r2 the constants and most controllers but not every writer). Test machine at the final implementation (1b7c79773, round 3, before the landing rebase): audit rule tests and admin module tests, 71 files / 435 tests green, integration included. At round 1: sharded fast four parts green; of the six integration segments only segment 1 ran (391 files, 3701 tests, green), segments 2-4 never started on the test machine (connection reset, lock wait timeout, task time limit) and 5-6 were not reached. Rounds 2 and 3 changed two permission values, reason strings, comments and unit tests; the sharded fast of round 2 was cut off by a local service restart and not re-run. The Codex and Claude money reviews read round 2; round 3 (one permission value, unit tests, comments) was reviewed by Gemini and is left to the orchestrator's independent reviewers. The full fast and integration runs of the final head are the PR's CI (D10-1340, D10-1345). Not run against staging or production; real audit row counts not looked up.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at b259cbe97 (implementation round 2 rebased), after Codex became reachable again (D10-4338). Pass, no finding; it ran 11 read commands, traced the 41 actions, their targets, guards and the filters, and the app_id scope of audit-log-store.ts. The previous Codex round (r2) ran no command and returned fail for lack of the diff: void, counted. Round 3 of the implementation came after this review and changes one permission value (user_data_copy_download to pii.reveal_phone, a P1 of the Gemini cross-model review), comments and unit tests."
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Fresh-context independent Claude via tools/agent/claude-run.sh review (money), standing in for Codex under ops/approvals.yaml id 36: Codex could not be reached from this machine (first call 2026-12-22 16:42 ended turn.failed, workspace routing discovery timed out, no code read; the host still timed out when the stand-in started). At implementation round 2 (5358fbae7), before the round 3 change. It did not catch the user_data_copy_download point Gemini found afterwards. Pass, no finding: every new action traced to its writer and its route guard, prefixes match the written targets including the two-shape actions, derivation and filtering share one source. Checklist: all items n/a (read-side derivation, no amount, write, lock, clock or tenant change)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (codex-run.sh impl --phase test), written twice: 1d94ed9a (8 red by assertion on main), c8958ade (COVER#2 added after r1; 9 red by assertion, typecheck clean). Spec-test review r1 pass (S2: scope of the pending list, fixed by COVER#2), r2 pass (S2: the derived values are not pinned one by one, covered by the implementer's unit table)."
+  },
+  "task": "B1-34v",
+  "spec_commit": "8df83f8f760f605d1427c69dcba9f8c77b400c93",
+  "spec_ref": "269886223a353ba88451a5b236591c94f18518ea",
+  "red_tests": [
+    "test/spec/admin/audit-view-funds-auth/auth.int.test.ts > [AC-B1-34v-AUTH#1] 停用后台账号：列表、详情及对象、编号筛选，超管专属操作没有单一权限点",
+    "test/spec/admin/audit-view-funds-auth/auth.int.test.ts > [AC-B1-34v-AUTH#2] 个人信息副本登记成功：列表、详情及对象、编号、权限独立筛选",
+    "test/spec/admin/audit-view-funds-auth/coverage.test.ts > [AC-B1-34v-COVER#1] 审计写动作及理由名单完整",
+    "test/spec/admin/audit-view-funds-auth/coverage.test.ts > [AC-B1-34v-COVER#2] 资金与授权动作登记及名单范围",
+    "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#1] 关闭差错单后可读可筛",
+    "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#2] 确认月结账单后可读可筛",
+    "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#3] 新增提现冻结后可读可筛",
+    "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#4] 支付单处置后可读可筛",
+    "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-HISTORY#1] 历史差错单可读可筛"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "8df83f8f760f605d1427c69dcba9f8c77b400c93",
+      "tree": "579519c197f49334ac075cfa67bc726c0cb20206",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T09:54:49Z",
+      "finished_at": "2026-12-22T09:56:59Z",
+      "red_tests": [
+        "test/spec/admin/audit-view-funds-auth/auth.int.test.ts > [AC-B1-34v-AUTH#1] 停用后台账号：列表、详情及对象、编号筛选，超管专属操作没有单一权限点",
+        "test/spec/admin/audit-view-funds-auth/auth.int.test.ts > [AC-B1-34v-AUTH#2] 个人信息副本登记成功：列表、详情及对象、编号、权限独立筛选",
+        "test/spec/admin/audit-view-funds-auth/coverage.test.ts > [AC-B1-34v-COVER#1] 审计写动作及理由名单完整",
+        "test/spec/admin/audit-view-funds-auth/coverage.test.ts > [AC-B1-34v-COVER#2] 资金与授权动作登记及名单范围",
+        "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#1] 关闭差错单后可读可筛",
+        "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#2] 确认月结账单后可读可筛",
+        "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#3] 新增提现冻结后可读可筛",
+        "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-FUNDS#4] 支付单处置后可读可筛",
+        "test/spec/admin/audit-view-funds-auth/funds.int.test.ts > [AC-B1-34v-HISTORY#1] 历史差错单可读可筛"
+      ],
+      "expected": [
+        "test/spec/admin/audit-view-funds-auth/auth.int.test.ts",
+        "test/spec/admin/audit-view-funds-auth/coverage.test.ts",
+        "test/spec/admin/audit-view-funds-auth/funds.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "92588b67cd1aa1856d472bb77f79753e8c8886d57d5ec144bb2bdfc4bc9b30eb"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "0b0df3abccbf92d29cd2936a6aefc7456c4e238c83d209d25540285f52efc441"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "abe6d8b1db1fac82467b9056fa7845ba872f9b82",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

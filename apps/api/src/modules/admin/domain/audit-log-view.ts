@@ -11,13 +11,18 @@
 // Permission rules:
 //   - fixed: the point the writing module guards the action with (null where the action is not
 //     guarded by exactly one point: commission.rule.* and union.* registration, kill switches
-//     whose change several points allow, sign-in events);
+//     whose change several points allow, sign-in events, super-admin-only account management,
+//     actions of a system identity or an operations command, actions written from several entries
+//     under different points);
 //   - after: one string field of the stored `after` object picks the point (user_risk_state_change
-//     after.action, user_pii_reveal after.field, export_unmasked after.resource);
+//     after.action, user_pii_reveal after.field, export_unmasked after.resource,
+//     rights_import_create after.kind);
 //   - config key: config_item_change / _rollback read the content module's configuration registry
 //     (key → its one point) handed in by the caller; an unregistered key is null (no prefix
 //     guessing).
-// Unknown actions derive nothing (all three null).
+// Unknown actions derive nothing (all three null). Every action an audit writer writes is either
+// in RULES (REGISTERED_AUDIT_ACTIONS) or named, with its reason, in AUDIT_NOT_REGISTERED or
+// AUDIT_PENDING_REGISTRATION (B1-34v; test/spec/admin/audit-view-funds-auth/coverage.test.ts).
 //
 // System rows (D10-552): order_auto_hold has no account and no permission point; the Chinese name
 // of a system identity comes from SYSTEM_ACTOR_NAMES, which mirrors enum audit_system_actor (the
@@ -61,11 +66,21 @@ type PermissionRule =
     }
   | { readonly kind: 'configKey' };
 
-interface ActionRule {
-  readonly action: string;
+/** One shape of an action's stored target: its prefix names the object type. */
+interface TargetForm {
   readonly targetType: string;
   /** Stored target is `<prefix><id>`; null: the stored target is the id itself. */
   readonly prefix: string | null;
+}
+
+interface ActionRule {
+  readonly action: string;
+  /**
+   * Usually one form. Several only where the writers store different prefixes for one action
+   * (admin_totp_reset, user_data_copy_request); then every form has a prefix and no prefix starts
+   * another, so a stored target matches at most one form (checked below).
+   */
+  readonly targets: readonly TargetForm[];
   readonly permission: PermissionRule;
 }
 
@@ -81,7 +96,15 @@ function rules(
   prefix: string | null,
   permission: PermissionRule,
 ): ActionRule[] {
-  return actions.map((action) => ({ action, targetType, prefix, permission }));
+  return actions.map((action) => ({ action, targets: [{ targetType, prefix }], permission }));
+}
+
+function multi(
+  action: string,
+  targets: readonly TargetForm[],
+  permission: PermissionRule,
+): ActionRule[] {
+  return [{ action, targets, permission }];
 }
 
 const RULES: readonly ActionRule[] = Object.freeze([
@@ -242,10 +265,247 @@ const RULES: readonly ActionRule[] = Object.freeze([
   ),
   ...rules(['blocklist_remove'], 'blocklist', null, fixed('risk.appeal')),
   ...rules(['blocked_request_lookup'], 'blocked_request', null, fixed('risk.appeal')),
+
+  // ---- B1-34v: funds (ledger, settlement, payout, payment, orders). The write site and its guard
+  // of every row are listed in couli-runs/B1-34v/action-table.md and pinned by the unit test. ----
+  // ledger: the console's recon-diff writes, target the bare recon_diffs.id. Close and balance
+  // recalculation under fund.recon, the write-off under payout.execute.
+  ...rules(
+    ['recon_diff_close', 'recon_diff_balance_recalc'],
+    'recon_diff',
+    null,
+    fixed('fund.recon'),
+  ),
+  ...rules(['recon_diff_write_off'], 'recon_diff', null, fixed('payout.execute')),
+  // ledger: the approval of a bad-debt write-off candidate, target bad_debt_writeoffs.id.
+  ...rules(['bad_debt_writeoff_approve'], 'bad_debt_writeoff', null, fixed('fund.writeoff')),
+  // settlement: restore (order.restore) and blacklist clawback (order.blacklist_clawback) of a recon
+  // diff, target the bare recon_diffs.id.
+  ...rules(['recon_diff_restore'], 'recon_diff', null, fixed('order.restore')),
+  ...rules(
+    ['recon_diff_blacklist_clawback'],
+    'recon_diff',
+    null,
+    fixed('order.blacklist_clawback'),
+  ),
+  // settlement: the monthly bill commands, all under settle.bill. Confirm and supplement target the
+  // bare settle_bills.bill_id; cancel-schedule, reject and resume the bare settle_batches id.
+  ...rules(
+    ['settle_bill_confirm', 'settle_supplement_create'],
+    'settle_bill',
+    null,
+    fixed('settle.bill'),
+  ),
+  ...rules(
+    ['settle_batch_cancel_schedule', 'settle_batch_reject', 'settle_batch_resume'],
+    'settle_batch',
+    null,
+    fixed('settle.bill'),
+  ),
+  // settlement: union receipts, entry and reversal under fund.cash_entry; target union_receipts id.
+  ...rules(
+    ['union_receipt_create', 'union_receipt_reverse'],
+    'union_receipt',
+    null,
+    fixed('fund.cash_entry'),
+  ),
+  // settlement (system:settlement): a closed rights record the union later reports successful,
+  // target `order_rights:<id>`; no account, no point.
+  ...rules(['order_rights_success_after_closed'], 'order_right', 'order_rights:', NONE),
+  // settlement (scripts/jd-remaining-zero-reevaluate.ts, an operations command): the voiding of a
+  // JD order whose remaining amount is zero, target `orders:<order_id>`; no point.
+  ...rules(['order_remaining_zero_void'], 'order', 'orders:', NONE),
+  // payout: withdraw holds, target the bare withdraw_holds.id. Added by the workers (daily check,
+  // credit post-check, recon job); released by the recon-diff close (fund.recon) and write-off
+  // (payout.execute): not one point, so none.
+  ...rules(['withdraw_hold.add', 'withdraw_hold.release'], 'withdraw_hold', null, NONE),
+  // payment: disposal of a pay order (pay.resolve), target `pay_order:<id>`; a refund of a pay
+  // order or anomaly (pay.refund), target `pay_refund:<id>`.
+  ...rules(['pay_order_resolve'], 'pay_order', 'pay_order:', fixed('pay.resolve')),
+  ...rules(['pay_refund_create'], 'pay_refund', 'pay_refund:', fixed('pay.refund')),
+  // orders: hold / unhold (order.hold) and reassignment (order.assign), target `orders:<id>`.
+  ...rules(['order_hold', 'order_unhold'], 'order', 'orders:', fixed('order.hold')),
+  ...rules(['order_assign'], 'order', 'orders:', fixed('order.assign')),
+  // orders: an Excel rights import, target `rights_imports:<id>`. rights / punish imports are
+  // guarded by order.claim alone; a channel import must pass order.claim and then risk.blocklist
+  // (both, not either), so like export_unmasked it takes the later point (D10-4329).
+  ...rules(['rights_import_create'], 'rights_import', 'rights_imports:', {
+    kind: 'after',
+    field: 'kind',
+    values: { rights: 'order.claim', punish: 'order.claim', channel: 'risk.blocklist' },
+  }),
+
+  // ---- B1-34v: authorization (admin accounts and verify phones; identity's user writes). ----
+  // admin (infra/admin-account-writes.ts): /admin/v1/admins is super admin only, target
+  // `admin_users:<id>`; no point. admin_totp_reset is also written by the operations command
+  // (system:ops_command, application/operator-totp-reset.ts) with target `admins:<id>`.
+  ...rules(
+    [
+      'admin_account_create',
+      'admin_initial_password_regenerate',
+      'admin_account_disable',
+      'admin_account_enable',
+      'admin_display_name_update',
+      'admin_permissions_save',
+    ],
+    'admin_user',
+    'admin_users:',
+    NONE,
+  ),
+  ...multi(
+    'admin_totp_reset',
+    [
+      { targetType: 'admin_user', prefix: 'admin_users:' },
+      { targetType: 'admin_user', prefix: 'admins:' },
+    ],
+    NONE,
+  ),
+  // admin (infra/admin-verify-phone-writes.ts): an account's own verify phone (signed in, no point)
+  // or another account's (super admin); target `admin_users:<id>`; no point.
+  ...rules(
+    ['admin_verify_phone_code_send', 'admin_verify_phone_change'],
+    'admin_user',
+    'admin_users:',
+    NONE,
+  ),
+  // identity: the self-service phone change (system:self_service), target `users:<user_id>`.
+  ...rules(['user_phone_change'], 'user', 'users:', NONE),
+  // identity: the console's user edits, target the bare user_id. Profile edit and re-verified
+  // device under user.phone_change, the real-name correction under user.realname_fix.
+  ...rules(
+    ['user_profile_edit', 'user_reverified_device_add'],
+    'user',
+    null,
+    fixed('user.phone_change'),
+  ),
+  ...rules(['user_realname_correct'], 'user', null, fixed('user.realname_fix')),
+  // identity: personal-data copies (BR-ID-40), target `personal_data_copies:<id>`; a refused
+  // registration targets `users:<user_id>`. Registration is guarded by user.data_export, and only a
+  // wecom_session delivery needs pii.reveal_phone as well (registrants.canDownload, 10403); reused
+  // and refused rows carry no after.delivery, so the rows cannot all be told apart and it takes
+  // the point every registration must pass, user.data_export (D10-4329). Every download must pass
+  // user.data_export (the guard) and then pii.reveal_phone (registrants.canDownload, 10403), both,
+  // so like export_unmasked it takes the later point (D10-4329). Generation is the worker's;
+  // delivery and failure are written both under user.data_export and by the worker or the super
+  // admin's account disable, so none.
+  ...multi(
+    'user_data_copy_request',
+    [
+      { targetType: 'personal_data_copy', prefix: 'personal_data_copies:' },
+      { targetType: 'user', prefix: 'users:' },
+    ],
+    fixed('user.data_export'),
+  ),
+  ...rules(
+    ['user_data_copy_download'],
+    'personal_data_copy',
+    'personal_data_copies:',
+    fixed('pii.reveal_phone'),
+  ),
+  ...rules(
+    ['user_data_copy_generate', 'user_data_copy_deliver', 'user_data_copy_fail'],
+    'personal_data_copy',
+    'personal_data_copies:',
+    NONE,
+  ),
 ]);
+
+/** One rule per action; several forms of one action are all prefixed and never overlap. */
+function checkRules(entries: readonly ActionRule[]): void {
+  const seen = new Set<string>();
+  for (const rule of entries) {
+    if (seen.has(rule.action)) throw new Error(`audit-log-view: ${rule.action} is listed twice`);
+    seen.add(rule.action);
+    if (rule.targets.length === 0) throw new Error(`audit-log-view: ${rule.action} has no target`);
+    if (rule.targets.length === 1) continue;
+    for (const form of rule.targets) {
+      const overlaps = rule.targets.some(
+        (other) =>
+          other !== form &&
+          (form.prefix === null || other.prefix === null || other.prefix.startsWith(form.prefix)),
+      );
+      if (overlaps) throw new Error(`audit-log-view: ${rule.action} has overlapping targets`);
+    }
+  }
+}
+checkRules(RULES);
 
 const BY_ACTION: ReadonlyMap<string, ActionRule> = new Map(
   RULES.map((rule) => [rule.action, rule]),
+);
+
+/** Every action the view derives (COVER: generated from RULES, never copied). */
+export const REGISTERED_AUDIT_ACTIONS: ReadonlySet<string> = new Set(BY_ACTION.keys());
+
+/** A written audit action deliberately left out of RULES, with why. */
+export interface AuditActionException {
+  readonly action: string;
+  readonly reason: string;
+}
+
+/** Written but not to be registered here. */
+export const AUDIT_NOT_REGISTERED: ReadonlyArray<AuditActionException> = Object.freeze([
+  {
+    action: 'risk_rule_enable',
+    reason: 'B1-34w 登记（risk 模块，编排 D10-4329）',
+  },
+  {
+    action: 'risk_rule_disable',
+    reason: 'B1-34w 登记（risk 模块，编排 D10-4329）',
+  },
+]);
+
+/** Written by union, commission, content, catalog and notification: registered by B1-34w. */
+export const AUDIT_PENDING_REGISTRATION: ReadonlyArray<AuditActionException> = Object.freeze(
+  [
+    // union
+    'union_account_credential',
+    'union_account_reauthorize',
+    'union_account_reauthorize_start',
+    'union_alert_phone_add',
+    'union_alert_phone_remove',
+    'union_pid_create',
+    'union_pid_update',
+    'union_pid_activate',
+    'union_pid_retire',
+    // commission
+    'commission.rule.validate',
+    'commission.rule.draft_delete',
+    // content
+    'agreement_publish',
+    'app_version_save',
+    'article_create',
+    'article_draft_save',
+    'article_publish',
+    'article_offline',
+    'dict_items_save',
+    'dict_items_rollback',
+    'dict_items_denied',
+    'page_version_create',
+    'page_publish',
+    'page_publish_schedule',
+    'page_schedule_cancel',
+    'page_rollback',
+    'page_gray_update',
+    'page_popup_asset_upload',
+    'version_create',
+    'version_source',
+    'publish',
+    'rollback',
+    'restore_builtin',
+    // catalog
+    'product_pool_create',
+    'product_pool_update',
+    'pool_item_add',
+    'pool_item_update',
+    'pool_item_remove',
+    // notification
+    'notify_channel_switch',
+    'notify_sms_register',
+    'notify_sms_enable',
+    'notify_sms_discard',
+    'notify_sms_test',
+  ].map((action) => ({ action, reason: 'B1-34w 登记' })),
 );
 const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set(admin_permission);
 
@@ -265,15 +525,19 @@ function codePoints(text: string): number {
   return Array.from(text).length;
 }
 
-function idOf(rule: ActionRule, target: string | null): string | null {
+/** The object of a stored target: the form whose prefix it carries, and the id after it. */
+function objectOf(
+  rule: ActionRule,
+  target: string | null,
+): { readonly targetType: string; readonly targetId: string } | null {
   if (target === null) return null;
-  let id = target;
-  if (rule.prefix !== null) {
-    if (!target.startsWith(rule.prefix)) return null;
-    id = target.slice(rule.prefix.length);
-  }
+  const form = rule.targets.find((each) => each.prefix === null || target.startsWith(each.prefix));
+  if (form === undefined) return null;
+  const id = form.prefix === null ? target : target.slice(form.prefix.length);
   const length = codePoints(id);
-  return length >= 1 && length <= AUDIT_TARGET_ID_MAX ? id : null;
+  return length >= 1 && length <= AUDIT_TARGET_ID_MAX
+    ? { targetType: form.targetType, targetId: id }
+    : null;
 }
 
 function permissionOf(
@@ -308,10 +572,10 @@ export function deriveAudit(
 ): AuditDerived {
   const rule = BY_ACTION.get(record.action);
   if (rule === undefined) return { targetType: null, targetId: null, permission: null };
-  const targetId = idOf(rule, record.target);
+  const object = objectOf(rule, record.target);
   return {
-    targetType: targetId === null ? null : rule.targetType,
-    targetId,
+    targetType: object?.targetType ?? null,
+    targetId: object?.targetId ?? null,
     permission: permissionOf(rule, record.target, record.after, config),
   };
 }
@@ -321,7 +585,7 @@ export function deriveAudit(
 /**
  * One SQL condition over (action, target, after):
  *   - target: action in `actions` and the stored target is the id under `prefix` (null: bare),
- *     with the id 1–AUDIT_TARGET_ID_MAX characters long (the same bounds as idOf);
+ *     with the id 1–AUDIT_TARGET_ID_MAX characters long (the same bounds as objectOf);
  *   - targetEquals: action in `actions` and target = `target`;
  *   - actions: action in `actions`;
  *   - afterField: action in `actions`, after is an object whose `field` is a string in `values`;
@@ -343,24 +607,26 @@ export type AuditCondition =
       readonly targets: readonly string[];
     };
 
-function grouped<K>(
-  entries: readonly ActionRule[],
-  keyOf: (rule: ActionRule) => K,
-): Map<K, string[]> {
-  const groups = new Map<K, string[]>();
-  for (const rule of entries) {
-    const key = keyOf(rule);
-    const list = groups.get(key);
-    if (list === undefined) groups.set(key, [rule.action]);
-    else list.push(rule.action);
+/** Every (action, target form) pair of RULES. */
+const FORMS: readonly (TargetForm & { readonly action: string })[] = RULES.flatMap((rule) =>
+  rule.targets.map((form) => ({ action: rule.action, ...form })),
+);
+
+/** Actions of `forms` grouped by their stored prefix (null: bare). */
+function byPrefix(forms: readonly (TargetForm & { readonly action: string })[]) {
+  const groups = new Map<string | null, string[]>();
+  for (const form of forms) {
+    const list = groups.get(form.prefix);
+    if (list === undefined) groups.set(form.prefix, [form.action]);
+    else list.push(form.action);
   }
   return groups;
 }
 
 /** Rows whose derived target_type equals `targetType` (exact). */
 export function targetTypeMatch(targetType: string): AuditCondition[] {
-  const matching = RULES.filter((rule) => rule.targetType === targetType);
-  return [...grouped(matching, (rule) => rule.prefix)].map(([prefix, actions]) => ({
+  const matching = FORMS.filter((form) => form.targetType === targetType);
+  return [...byPrefix(matching)].map(([prefix, actions]) => ({
     kind: 'target' as const,
     actions,
     prefix,
@@ -371,7 +637,7 @@ export function targetTypeMatch(targetType: string): AuditCondition[] {
 export function targetIdMatch(targetId: string): AuditCondition[] {
   const length = codePoints(targetId);
   if (length < 1 || length > AUDIT_TARGET_ID_MAX) return [];
-  return [...grouped(RULES, (rule) => rule.prefix)].map(([prefix, actions]) => ({
+  return [...byPrefix(FORMS)].map(([prefix, actions]) => ({
     kind: 'targetEquals' as const,
     actions,
     target: `${prefix ?? ''}${targetId}`,
