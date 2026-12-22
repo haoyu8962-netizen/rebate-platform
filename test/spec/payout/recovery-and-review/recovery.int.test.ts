@@ -1,7 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { HOUR, NOW, scripted, settle, successStep, type Seeded } from '../process/kit.ts';
+import { createTransferJob } from '../../../../apps/api/src/modules/payout/jobs/transfer-job.ts';
+import {
+  HOUR,
+  NOW,
+  onPayoutRole,
+  scripted,
+  settle,
+  successStep,
+  withAutoLand,
+  withReview,
+  type Seeded,
+} from '../process/kit.ts';
 import type { QueryFixture } from '../query/kit.ts';
 import { execute, responseOf } from './admin-kit.ts';
 import {
@@ -53,7 +64,18 @@ function expectUnchecked(alerts: readonly unknown[]) {
 
 async function sendRecovered(w: Seeded, adapter: ReturnType<typeof scripted>) {
   const row = await expectRecovered(f, w);
-  const drive = f.job(adapter.channel);
+  const worker = {
+    ...f,
+    appId: w.appId,
+    pauseQueue: { pause: f.pause },
+    sends: () => f.send.mock.calls,
+  };
+  const transfer = createTransferJob({
+    ...f.options,
+    db: f.h.payout,
+    channels: { alipay: adapter.channel, bank_card: adapter.channel },
+  });
+  const drive = withAutoLand(worker, withReview(worker, onPayoutRole(transfer)));
   const job = { id: row.id, queue: row.queue, ...row.data, attempt: 1 };
   await within(drive(job), '打款任务应完成');
   await finishJob(f, row, 'completed');
@@ -167,6 +189,14 @@ it('[AC-B2-06k#4] 缺少开关配置行时采用登记默认值，旧任务与�
   await expectRecovered(f, w);
   expect(await evidence(f, w)).toEqual(before);
   expectUnchecked(alertsFor(w));
+
+  const adapter = scripted({ [w.outBizNo]: [successStep('B206K-QUERY-ONLY')] });
+  await sendRecovered(w, adapter);
+  expect((await evidence(f, w)).row).toMatchObject({
+    status: 'PAID_API',
+    channel_order_id: 'B206K-QUERY-ONLY',
+  });
+  expect(adapter.transfers()).toMatchObject([{ outBizNo: w.outBizNo, netFen: w.net }]);
 });
 
 it('[AC-B2-06k#5] 账单里的成功与失败商户单均只告警，无账单记录的单仍可补投', async () => {
@@ -200,16 +230,20 @@ it('[AC-B2-06k#6] 每轮都可补投并告警，满二十四小时每轮有一�
   const old = await f.seedWithdrawal();
   const queued = await f.seedWithdrawal({ userId: await f.newUser() });
   const almost = await f.seedWithdrawal({ userId: await f.newUser() });
+  const attempted = await f.seedWithdrawal({ userId: await f.newUser() });
   await age(f, old, 24 * HOUR);
   await age(f, queued, 24 * HOUR);
   await age(f, almost, 24 * HOUR - 1);
+  await age(f, attempted, 24 * HOUR);
+  await f.seedAttempt(attempted.id, 'transfer', 'unknown', NOW);
   await putJob(f, queued, 'review', 'created');
   await putJob(f, almost, 'release', 'active');
   const before = await evidence(f, old);
   const queuedBefore = await evidence(f, queued);
   const almostBefore = await evidence(f, almost);
+  const attemptedBefore = await evidence(f, attempted);
 
-  const expectRound = (supplemented: boolean) => {
+  const expectRound = async (supplemented: boolean) => {
     const summary = f.logger.warn.mock.calls.filter((call) => {
       const detail = alertText(call);
       return (
@@ -224,13 +258,16 @@ it('[AC-B2-06k#6] 每轮都可补投并告警，满二十四小时每轮有一�
     const individual = alertsFor(old).filter((call) => !summary.includes(call));
     if (supplemented) expectUnchecked(individual);
     else expect(individual).toEqual([]);
+    expect(alertsFor(attempted)).toEqual([]);
+    expect(await transferJobs(f, attempted)).toEqual([]);
+    expect(await evidence(f, attempted)).toEqual(attemptedBefore);
   };
 
   for (let round = 0; round < 4; round += 1) {
     f.logger.warn.mockClear();
     await scan();
     const row = await expectRecovered(f, old);
-    expectRound(true);
+    await expectRound(true);
     await finishJob(f, row, 'failed');
   }
 
@@ -239,7 +276,7 @@ it('[AC-B2-06k#6] 每轮都可补投并告警，满二十四小时每轮有一�
   await scan();
   expect(await transferJobs(f, old)).toEqual([]);
   expect(await transferJobs(f, queued)).toEqual([]);
-  expectRound(false);
+  await expectRound(false);
   expect(await evidence(f, old)).toEqual(before);
   expect(await evidence(f, queued)).toEqual(queuedBefore);
   expect(await evidence(f, almost)).toEqual(almostBefore);
