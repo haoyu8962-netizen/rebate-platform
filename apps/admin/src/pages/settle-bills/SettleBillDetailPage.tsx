@@ -90,6 +90,8 @@ type UnknownRead =
 /** F1-08co: the unknown outcome kept on the page. */
 interface UnknownNotice {
   readonly text: string;
+  /** F1-08czd: the write it is about (its operation line), named in the title. */
+  readonly operation: string;
   /** Only bill reads started after this one (by sequence) report on it. */
   readonly after: number;
   readonly read: UnknownRead;
@@ -224,7 +226,12 @@ function DetailContent({
   const finished = (outcome: WriteNotice) => {
     setWriting(undefined);
     if (outcome.sticky === true) {
-      setUnknown({ text: outcome.text, after: readSeq.current, read: { status: 'reading' } });
+      setUnknown({
+        text: outcome.text,
+        operation: outcome.operation,
+        after: readSeq.current,
+        read: { status: 'reading' },
+      });
       // The bill shown is from before a write that may have taken effect: until the read sent below
       // comes back, the page shows no batch state and no write entry (state itself says so, so it
       // holds when the notice is dismissed). Only that read (or a later one) lands.
@@ -522,7 +529,9 @@ function DetailContent({
           showIcon
           closable
           role="alert"
-          message={<Typography.Text strong>{unknownTexts.title}</Typography.Text>}
+          message={
+            <Typography.Text strong>{unknownTexts.title(unknown.operation)}</Typography.Text>
+          }
           description={
             // Text, the state line, then 【重新读取】 below them on the left (as the recon dialogs):
             // no action column beside the text, so the text keeps the full width.

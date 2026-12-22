@@ -95,7 +95,19 @@ export const configCenterTexts = {
     // applies at once and withdrawals already submitted keep their terms. Its `payout.*` keys are
     // read again when the payout runs (e.g. a lower payout.single_cap_fen stops a submitted, not
     // yet paid withdrawal), so those get payoutEffectText instead.
+    // F1-08czd: three kinds of `withdraw.*` keys are not read at submission and say what they do
+    // affect instead: withdraw.dormant_reverify_days (read at login and account merge, it only
+    // decides whether to set the re-verification flag from then on), the four
+    // withdraw.payout_account_verify_* (read by payout-account verification, its lease and recheck
+    // included) and withdraw.payout_account_change_per_month (read when the payout account is shown,
+    // bound or changed).
     withdrawEffectText: '保存后立即生效；已经提交的提现单不受新配置影响',
+    dormantReverifyEffectText:
+      '保存后立即生效；只决定之后用户登录（含合并账号）时是否要求提现前重新验证，已经要求重新验证的账号不受影响',
+    payoutAccountVerifyEffectText:
+      '保存后立即生效；用于收款账号核验的每日次数、时限、复查与结果复用，正在进行的核验之后也按新值处理',
+    payoutAccountChangeEffectText:
+      '保存后立即生效；用户之后查看、绑定或更换收款账号时，按新值计算本月还能更换的次数',
     payoutEffectText: '保存后立即生效；已经提交、还没打款完成的提现单，之后的处理也按新配置进行',
     // F1-08czb: withdraw.auto_payout.* is read when the automatic payout decision is made, after
     // submission: the decision reads one snapshot of these keys when it starts and decides by that

@@ -97,3 +97,17 @@ it('[AC-F1-08cz-UNIT#8] payout.* says submitted withdrawals follow the new value
   expect(other).not.toContain(t.drawer.withdrawEffectText);
   expect(other).not.toContain(t.drawer.payoutEffectText);
 });
+
+it('[AC-F1-08czd-UNIT#2] the re-verification, payout-account verification and change-limit keys show their own note in the drawer', async () => {
+  const reverify = await effectOf(row('withdraw.dormant_reverify_days', 90));
+  expect(reverify).toContain(t.drawer.dormantReverifyEffectText);
+  expect(reverify).not.toContain(t.drawer.withdrawEffectText);
+
+  const verify = await effectOf(row('withdraw.payout_account_verify_per_day', 3));
+  expect(verify).toContain(t.drawer.payoutAccountVerifyEffectText);
+  expect(verify).not.toContain(t.drawer.withdrawEffectText);
+
+  const change = await effectOf(row('withdraw.payout_account_change_per_month', 2));
+  expect(change).toContain(t.drawer.payoutAccountChangeEffectText);
+  expect(change).not.toContain(t.drawer.withdrawEffectText);
+});

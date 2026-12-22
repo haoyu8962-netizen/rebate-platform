@@ -24,6 +24,8 @@ const BILL_ID = '2026-11';
 const BATCH_ID = 'e0000000-0000-4000-8000-0000000000b1';
 const BILL_PATH = `/admin/v1/settle-bills/${BILL_ID}`;
 const REJECT = `/admin/v1/settle-batches/${BATCH_ID}/reject`;
+// F1-08czd: the unknown-outcome title names the write (here: rejecting BATCH_ID).
+const UNKNOWN_TITLE = t.outcomeUnknown.title(t.reject.operation(BATCH_ID));
 const STEP_UP_URL = '/admin/v1/auth/step-up';
 const CODE = '246810';
 
@@ -224,7 +226,7 @@ async function submitAndVerify(title: string, submit: string): Promise<void> {
 function unknownNotices(): HTMLElement[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>('.ant-alert, .ant-message-notice'),
-  ).filter((node) => node.textContent?.includes(t.outcomeUnknown.title) === true);
+  ).filter((node) => node.textContent?.includes(UNKNOWN_TITLE) === true);
 }
 
 /** Opens 【驳回】, types a reason, submits and passes the step-up. */
@@ -321,7 +323,7 @@ it('[AC-F1-08co-UNIT#13] 驳回结果未知后重读账单还在路上：常驻�
   for (let ms = from; ms <= to; ms += 1000) times.add(beijingClockTime(ms));
   expect(times.has(line)).toBe(true);
   const shown = unknownNotices()[0]!;
-  expect(shown.textContent).toContain(t.outcomeUnknown.title);
+  expect(shown.textContent).toContain(UNKNOWN_TITLE);
   expect(shown.textContent).toContain(t.outcomeUnknown.read(line));
   expect(shown.textContent).not.toMatch(/操作未完成|失败|再点|重试/);
   await act(async () => {

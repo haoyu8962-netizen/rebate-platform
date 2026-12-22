@@ -22,6 +22,8 @@ const BILL_ID = '2026-11';
 const BATCH_ID = 'e0000000-0000-4000-8000-0000000000c1';
 const BILL_PATH = `/admin/v1/settle-bills/${BILL_ID}`;
 const REJECT = `/admin/v1/settle-batches/${BATCH_ID}/reject`;
+// F1-08czd: the unknown-outcome title names the write (here: rejecting BATCH_ID).
+const UNKNOWN_TITLE = t.outcomeUnknown.title(t.reject.operation(BATCH_ID));
 const STEP_UP_URL = '/admin/v1/auth/step-up';
 const CODE = '246810';
 const REASON = '测试用原因：批次待核对';
@@ -260,7 +262,7 @@ async function submitAndVerify(): Promise<void> {
 /** The unknown-outcome notice (outside dialogs) and its 【重新读取】. */
 function readAgainButton(): HTMLElement {
   const notices = Array.from(document.querySelectorAll<HTMLElement>('.ant-alert')).filter(
-    (node) => node.textContent?.includes(t.outcomeUnknown.title) === true,
+    (node) => node.textContent?.includes(UNKNOWN_TITLE) === true,
   );
   expect(notices).toHaveLength(1);
   return modalButton(notices[0]!, t.outcomeUnknown.readAgain);

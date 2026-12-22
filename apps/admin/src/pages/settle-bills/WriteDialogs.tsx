@@ -46,16 +46,24 @@ const RUNNING = 40901;
 const REASON_MAX = 200;
 
 /** What the detail page does once a write is over: close the dialog, tell, read the bill again. */
-export interface WriteNotice {
-  readonly type: 'success' | 'info' | 'warning';
-  readonly text: string;
-  /**
-   * Stays on the page (not a floating message) until dismissed or the next write: set only for an
-   * unknown outcome, which the administrator must check before deciding. `text` is then the body
-   * under the page's title, above the line that follows the bill being read again.
-   */
-  readonly sticky?: boolean;
-}
+export type WriteNotice =
+  | {
+      readonly type: 'success' | 'info' | 'warning';
+      readonly text: string;
+      readonly sticky?: false;
+    }
+  | {
+      readonly type: 'warning';
+      readonly text: string;
+      /**
+       * Stays on the page (not a floating message) until dismissed or the next write: set only for
+       * an unknown outcome, which the administrator must check before deciding. `text` is then the
+       * body under the page's title, above the line that follows the bill being read again.
+       */
+      readonly sticky: true;
+      /** F1-08czd: which write it was (its step-up operation line), named in the notice's title. */
+      readonly operation: string;
+    };
 
 interface DialogBase {
   readonly onClose: () => void;
@@ -77,9 +85,9 @@ function pageNotice(cause: unknown): WriteNotice | undefined {
  * reply, 5xx) is handed back to the page like a state change — the write may have taken effect, so
  * the dialog closes and the bill is read again; nothing is resent. 10403 keeps its own text.
  */
-function unknownNotice(cause: unknown): WriteNotice | undefined {
+function unknownNotice(cause: unknown, operation: string): WriteNotice | undefined {
   if (codeOf(cause) === FORBIDDEN || !writeOutcomeUnknown(cause)) return undefined;
-  return { type: 'warning', text: t.outcomeUnknown.body, sticky: true };
+  return { type: 'warning', text: t.outcomeUnknown.body, sticky: true, operation };
 }
 
 /** Text of a failure shown in the dialog when nothing more specific applies. */
@@ -195,6 +203,8 @@ export function ConfirmDialog({
   const [error, setError] = useState<string>();
   const drafts = draftBatches(bill);
   const c = t.confirm;
+  const scheduled = mode === 'SCHEDULED';
+  const operation = scheduled ? c.operationSchedule(bill.bill_id) : c.operationNow(bill.bill_id);
 
   const write = useSettleWrite<SettleBillDetail>({
     onDone: () => onFinished({ type: 'success', text: c.done(drafts.length) }),
@@ -216,7 +226,7 @@ export function ConfirmDialog({
         setError(c.bodyInvalid);
         return;
       }
-      const unknown = unknownNotice(cause);
+      const unknown = unknownNotice(cause, operation);
       if (unknown !== undefined) {
         onFinished(unknown);
         return;
@@ -225,7 +235,6 @@ export function ConfirmDialog({
     },
   });
 
-  const scheduled = mode === 'SCHEDULED';
   const submit = () => {
     if (write.phase !== 'idle') return;
     setError(undefined);
@@ -255,7 +264,7 @@ export function ConfirmDialog({
       submitText={scheduled ? c.submitSchedule : c.submitNow}
       canSubmit={drafts.length > 0 && (!scheduled || time.trim() !== '')}
       write={write}
-      operation={scheduled ? c.operationSchedule(bill.bill_id) : c.operationNow(bill.bill_id)}
+      operation={operation}
       details={[c.scope(drafts.length)]}
       error={error}
       onClose={onClose}
@@ -327,6 +336,7 @@ export function BatchDialog({
   const [reasonError, setReasonError] = useState<string>();
   const [error, setError] = useState<string>();
   const copy = batchCopy(action);
+  const operation = copy.operation(batch.batch_id);
   const rejecting = action === 'reject';
   const trimmed = reason.trim();
 
@@ -353,7 +363,7 @@ export function BatchDialog({
           return;
         }
       }
-      const unknown = unknownNotice(cause);
+      const unknown = unknownNotice(cause, operation);
       if (unknown !== undefined) {
         onFinished(unknown);
         return;
@@ -388,7 +398,7 @@ export function BatchDialog({
       submitText={copy.submit}
       canSubmit={!rejecting || (trimmed !== '' && codePointLength(trimmed) <= REASON_MAX)}
       write={write}
-      operation={copy.operation(batch.batch_id)}
+      operation={operation}
       details={[]}
       error={error}
       onClose={onClose}

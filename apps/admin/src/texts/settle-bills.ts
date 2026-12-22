@@ -207,9 +207,10 @@ export const settleBillsTexts = {
     forbidden: '当前账号没有 settle.bill 权限，不能执行此操作',
     batchMissing: '批次不存在或已不可见，已重新读取账单',
     // F1-08co: confirm / reject / cancel-schedule / resume got no definite answer. The page keeps a
-    // notice (title, body) with a line that follows the bill being read again.
+    // notice (title, body) with a line that follows the bill being read again. F1-08czd: the title
+    // names the write it is about (its step-up operation line), as the notice outlives later writes.
     outcomeUnknown: {
-      title: '本次操作结果未知',
+      title: (operation: string): string => `${operation}：结果未知`,
       body: '这次操作可能已经生效。请等账单重新读取完成，以读到的最新批次状态为准，核对后再决定下一步。',
       reading: '正在重新读取账单…',
       read: (at: string): string => `已重新读取账单（读取于 ${at}）`,
