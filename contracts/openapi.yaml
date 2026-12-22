@@ -19237,7 +19237,9 @@ paths:
         commit on; a labor agreement body with an image or without any text → 20001
         `data.fields=[body, …]`; a min_version below a resign_from_version raised in the
         configuration → 20001 `data.fields=[min_version]`. When the legal.<type>.version in the
-        configuration is already at or past the new version → 20902, nothing is written. Each type
+        configuration is already at or past the new version → 20902, nothing is written. For labor_agreement
+        the same 20902 answers a new version at or below any legal.labor_agreement.version the
+        configuration ever held, since a signature is judged by its version number alone. Each type
         has one agreement article: the first publish of a type creates it, every later version adds
         a new revision of the same article (same `article_id`, the next `article_version`), so all versions of a type share one `article_id`. Writes an
         audit record with the legal confirmer, the confirmation date and min_version and requires_resign before and after (BR-ID-12).

@@ -70,6 +70,7 @@ interface Memory {
   texts: NewAgreementText[];
   writes: LegalConfigWrite[];
   history: [string, number][];
+  held: unknown[];
   audits: AuditInput[];
   failAgreementInsert?: unknown;
 }
@@ -85,6 +86,7 @@ function memory(seed: Partial<Memory> = {}): { store: AgreementStore; m: Memory 
     texts: [],
     writes: [],
     history: [],
+    held: [],
     audits: [],
     ...seed,
   };
@@ -98,6 +100,7 @@ function memory(seed: Partial<Memory> = {}): { store: AgreementStore; m: Memory 
     },
     configValue: async (_appId, key) => m.config.get(key)?.value,
     lockConfig: async (_appId, key) => m.config.get(key),
+    configHistory: async (_appId, key) => (key === 'legal.labor_agreement.version' ? m.held : []),
     articleRevisions: async () => m.revisions,
     insertArticle: async (row) => {
       m.calls.push('article');
@@ -524,4 +527,30 @@ it('[AC-F1-08czf-UNIT#24] a resign_from_version raised in the configuration is n
   await expect(again.run).resolves.toMatchObject({ version: 3, min_version: 3 });
   const broken = publishThree(9, 2, {});
   await expect(broken.run).resolves.toMatchObject({ version: 3, min_version: 1 });
+});
+
+it('[AC-F1-08czf-UNIT#26] a labor version number the configuration once held is never used again', async () => {
+  const publishTwo = (held: unknown[], type: typeof LABOR | 'privacy' = LABOR) => {
+    const { store, m } = memory({
+      current: { version: 1, min_version: 1, article_id: 'article_1' } as Memory['current'],
+      revisions: [{ app_id: APP, version: 1, row_version: 0 }],
+      held,
+    });
+    m.config.set(`legal.${type}.version`, { value: 1, version: 3 });
+    const changes = { expected_version: 1, min_version: 2, requires_resign: type === LABOR };
+    return { m, run: admin(store).publish(actor, type, body(changes)) };
+  };
+  // Signed as 2 or as 5, a signature would pass for version 2 of another text.
+  for (const held of [
+    [1, 2, 1],
+    [1, 5, 1],
+  ]) {
+    const reused = publishTwo(held);
+    await expect(reused.run).rejects.toBeInstanceOf(AgreementConflictError);
+    expect(reused.m.calls).toEqual(['lock:app_a:labor_agreement', 'current']);
+  }
+  // Earlier numbers, and values no signature can carry, do not stand in the way.
+  await expect(publishTwo([1, 2.5, '7', null]).run).resolves.toMatchObject({ version: 2 });
+  // The other types have no signature judged by the configuration's history.
+  await expect(publishTwo([1, 2, 1], 'privacy').run).resolves.toMatchObject({ version: 2 });
 });

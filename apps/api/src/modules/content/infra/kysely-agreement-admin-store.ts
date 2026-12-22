@@ -173,6 +173,16 @@ function writeTx(trx: Kysely<DB>, audit: AuditPort): AgreementTx {
       return row === undefined ? undefined : { value: row.value as unknown, version: row.version };
     },
 
+    async configHistory(appId, key) {
+      const rows = await app
+        .selectFrom('config_item_versions')
+        .select('value')
+        .where('app_id', '=', appId)
+        .where('key', '=', key)
+        .execute();
+      return rows.map((row) => row.value as unknown);
+    },
+
     articleRevisions: (articleId) =>
       app
         .selectFrom('articles')

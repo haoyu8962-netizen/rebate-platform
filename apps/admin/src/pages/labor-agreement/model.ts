@@ -152,6 +152,7 @@ export function losesMeaning(pasted: string): boolean {
       html,
     ) ||
     listStyles.some((style) => style !== '' && !PLAIN_LIST_STYLES.has(style)) ||
+    /<ol\s(?:[^>]*\s)?reversed(?=[\s=>/])/i.test(html) ||
     /<ol\s[^>]*(?:type=["']?[ai]|start=["']?(?:0|-))|<li\s[^>]*(?:value=|type=["']?[ai])/i.test(
       html,
     ) ||

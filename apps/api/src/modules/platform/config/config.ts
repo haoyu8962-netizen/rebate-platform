@@ -540,6 +540,7 @@ export function loadConfig(
     problems.push(...readTrustedProxies(env).problems);
     problems.push(...readAdminAuthConfig(appEnv.success ? appEnv.data : undefined, env).problems);
     problems.push(...readMediaConfig(appEnv.success ? appEnv.data : undefined, env).problems);
+    problems.push(...readApiPublicBaseUrl(env).problems);
     problems.push(...readExportStoreConfig(appEnv.success ? appEnv.data : undefined, env).problems);
     if (appEnv.success) problems.push(...readPddConfig(appEnv.data, env).problems);
     if (appEnv.success) problems.push(...readTaobaoConfig(appEnv.data, env).problems);

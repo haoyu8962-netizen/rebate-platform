@@ -29,6 +29,7 @@ import {
   LABOR_TEXT_SHA256_KEY,
   LABOR_TEXT_URL_KEY,
   LABOR_VERSION_KEY,
+  laborVersionValid,
 } from './labor-agreement-save-check.ts';
 
 export type AgreementView = Schema<'AdminAgreementVersion'>;
@@ -136,6 +137,8 @@ export interface AgreementTx {
   configValue(appId: string, key: string): Promise<unknown>;
   /** config_items row FOR UPDATE (undefined = no row). */
   lockConfig(appId: string, key: string): Promise<ConfigRow | undefined>;
+  /** Every value the key has held, from config_item_versions (read under the key's row lock). */
+  configHistory(appId: string, key: string): Promise<readonly unknown[]>;
   /** Every stored revision of the article id, newest (largest version) first, any app. */
   articleRevisions(articleId: string): Promise<readonly ArticleRevision[]>;
   insertArticle(row: NewArticleRow): Promise<void>;
@@ -443,6 +446,16 @@ export class AgreementAdmin {
           'agreement_publish_labor_resign_from_raised',
         );
         throw new AgreementFieldsError(['min_version']);
+      }
+      // A version number the configuration once held (set by hand, then put back) may have been
+      // signed with another text, and a signature is judged by its number alone: never reused.
+      const held = await tx.configHistory(appId, LABOR_VERSION_KEY);
+      if (held.some((value) => laborVersionValid(value) && value >= version)) {
+        this.#options.logger.warn(
+          { app_id: appId, agreement_type: type, key: LABOR_VERSION_KEY, version },
+          'agreement_publish_labor_version_held_before',
+        );
+        throw new AgreementConflictError();
       }
     }
 

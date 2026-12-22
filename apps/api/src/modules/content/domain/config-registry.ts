@@ -353,7 +353,8 @@ const REGISTRY: readonly ConfigItemSpec[] = Object.freeze([
   // (isVersion there); the text URL, digest, entity name and credit code are strings. The
   // save-time check (labor-agreement-save-check) holds each to what identity accepts on read,
   // and resign_from_version to at most version. Values are the owner's, so no seed rows;
-  // publishing an agreement in the console does not write them (D10-465). Registration only.
+  // publishing a labor agreement in the console writes the first four (F1-08czf, replacing
+  // D10-465 for them). Registration only.
   businessInteger('legal.labor_agreement.version', 1),
   spec('legal.labor_agreement.text_url', 'string', 'config.business'),
   spec('legal.labor_agreement.text_sha256', 'string', 'config.business'),
