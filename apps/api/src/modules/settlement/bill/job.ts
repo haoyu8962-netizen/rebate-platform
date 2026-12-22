@@ -75,9 +75,17 @@ export interface BillReconDiffInput {
   readonly resolution: JobPayload | null;
 }
 
+interface BillConfigReader {
+  get(appId: string, key: string): Promise<unknown>;
+}
+
 export interface BillJobDependencies {
   readonly clock: Clock;
-  readonly config: { get(appId: string, key: string): Promise<unknown> };
+  /**
+   * get：账单日（生成事务之前读）。on：同一份配置在生成事务自己的连接上读，事务里不再等连接池的第二条连接；
+   * 生产一律给出，不给时事务里也用 get。
+   */
+  readonly config: BillConfigReader & { on?(trx: Transaction<DB>): BillConfigReader };
   readSource(trx: Transaction<DB>, input: BillSourceSelection): Promise<readonly BillSourceRow[]>;
   readSnapshot(trx: Transaction<DB>, input: BillSnapshotSelection): Promise<BillSnapshot | null>;
   /** 不可变快照里的淘礼金扣减；现有 B2-04i 尚未导出此字段。 */
@@ -226,11 +234,11 @@ async function readBillDay(deps: BillJobDependencies, appId: string): Promise<nu
 }
 
 async function readConfig(
-  deps: BillJobDependencies,
+  source: BillConfigReader,
   appId: string,
   platform: string,
 ): Promise<BillConfig> {
-  const rawTolerance = await deps.config.get(appId, 'settle.batch.match_tolerance_fen');
+  const rawTolerance = await source.get(appId, 'settle.batch.match_tolerance_fen');
   const toleranceFen =
     rawTolerance === undefined || rawTolerance === null ? 0n : parseFen(rawTolerance);
   if (toleranceFen < 0n) {
@@ -238,21 +246,21 @@ async function readConfig(
   }
   const maxOrders =
     positiveInteger(
-      await deps.config.get(appId, 'settle.batch.max_orders'),
+      await source.get(appId, 'settle.batch.max_orders'),
       'settle.batch.max_orders',
     ) ?? DEFAULT_MAX_ORDERS;
   // credit.enabled.<platform> 默认 off（BR-CALC-03）；只认明确的 on。
-  const enabled = await deps.config.get(appId, `credit.enabled.${platform}`);
+  const enabled = await source.get(appId, `credit.enabled.${platform}`);
   return { toleranceFen, maxOrders, creditEnabled: enabled === 'on' || enabled === true };
 }
 
-/** 取到平台结算互斥锁之后复读的入账开关（同 readConfig 的读法：经 config.get，只认明确的 on）。 */
+/** 取到平台结算互斥锁之后复读的入账开关（同 readConfig 的读法：同一个 source，只认明确的 on）。 */
 async function readCreditEnabled(
-  deps: BillJobDependencies,
+  source: BillConfigReader,
   appId: string,
   platform: string,
 ): Promise<boolean> {
-  const enabled = await deps.config.get(appId, `credit.enabled.${platform}`);
+  const enabled = await source.get(appId, `credit.enabled.${platform}`);
   return enabled === 'on' || enabled === true;
 }
 
@@ -363,7 +371,8 @@ export function createBillJob(dependencies: BillJobDependencies): BillJob {
       return { outcome: 'duplicate', billId, status: null };
     }
 
-    const config = await readConfig(deps, appId, platform);
+    const source = deps.config.on?.(trx) ?? deps.config;
+    const config = await readConfig(source, appId, platform);
     const selection: BillSourceSelection = {
       appId,
       platform,
@@ -375,7 +384,7 @@ export function createBillJob(dependencies: BillJobDependencies): BillJob {
     // 与重放判定之后取（补充也是先账单行、后平台锁），重放不取。
     await lockCreditGateExclusive(trx, appId, platform);
     // BR-FUND-04 ⑨：等锁期间开关可能被关，是否生成主批次以取到锁之后读到的 credit.enabled.<platform> 为准。
-    const creditEnabled = await readCreditEnabled(deps, appId, platform);
+    const creditEnabled = await readCreditEnabled(source, appId, platform);
     const rows = await deps.readSource(trx, selection);
     const cutoffMs = now.getTime();
 

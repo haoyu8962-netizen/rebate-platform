@@ -1,0 +1,93 @@
+{
+  "risk_note": "B2-04zzu (settlement; orchestrator rulings D10-4342, D10-4358, D10-4421). Starting a batch (SB5) and taking one over (SB9) read the accounting day once, before the snapshot check, and share it with the item loop, so a midnight passed in between is handled by the existing day check and the batch stays EXECUTING until the new snapshot is ready (BR-FUND-01). Switch and configuration reads inside settlement transactions (batch execution, blocklist clawback confirmation, credit post-check, bill job, rebate, order-sync clawback) go over the caller's transaction; order of reads, defaults and results are unchanged. When a switch is off and the day has changed at the same time, the switch wins and the batch becomes PARTIAL, as on main (D10-4421). No change to contracts, error codes, state machine, schema, configuration keys, pool size, amounts or existing rule tests. The per-transaction read ports are optional in type and fall back to the pool; every production wiring supplies them and rule tests pin that. Test machine at 26f55345e (before the rebases over #1290, admin front-end tests, and #1291, payout accounts; neither touches a file of this change, and the database run was not repeated after them) with the companion rule tests in place: test/spec/settlement, 338 files / 1841 tests green, integration included; only that directory was run there. Unit tests of settlement and app.module passed locally (283). Rounds: test writing 1 of 3, spec review 2 of 2, implementation 1 of 3, money review 2 of 3. The full fast and integration runs are the PR's CI. Synthetic data on a real PostgreSQL; no production load, and the scheduler's resume after a stop was only read in code.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 45317389a: pass, no finding. Round 1 at the same head returned one S1 on which rule applies when a switch is off and the day has changed at the same time; the orchestrator ruled that the switch wins (D10-4421), which is what the code does, so no code changed between the rounds. Static review, no tests run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written once, red by assertion on main. r1 fail: one S1, no case for a new day whose snapshot is already complete or timed out; those cases exist, are green on the implementation and were moved to the companion test-change task, so the tests did not change. r2 pass with the companion text attached."
+  },
+  "task": "B2-04zzu",
+  "spec_commit": "289c0f84800fb5ab432dccc9527956cb8694795a",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/settlement/accounting-day-and-connections/confirm.int.test.ts > [AC-B2-04zzu#4] 三人同时确认各自的黑名单差错单，应答成功且每单只扣回一次",
+    "test/spec/settlement/accounting-day-and-connections/confirm.int.test.ts > [AC-B2-04zzu#5] 开关关闭时三人同时确认，均应收到开关未开的拒绝",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#6] 普通入账与受益人补记各完成一次并各投出一项核对任务",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#7] 京东整单已退且开关开启，批次跳过该单并作废",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#8] 账单按每批两单拆分，差五分的候选保留原快照版本",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#9] 首次入库已收货，按东八区收货月进入待入账",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#10] 未映射状态暂停开关关闭，待入账订单保持可结算",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#11] 首次入库时京东已全部退件且开关开启，应作废",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#12] 入账后预估变化且差错开关关闭，只存档预估",
+    "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#13] 入账后京东退件增加且开关关闭，凭证与余额保持不变",
+    "test/spec/settlement/accounting-day-and-connections/day.int.test.ts > [AC-B2-04zzu#1] 首次启动跨日，快照完成前停在 EXECUTING，随后逐单入账一次",
+    "test/spec/settlement/accounting-day-and-connections/day.int.test.ts > [AC-B2-04zzu#2] 接管跨日，快照完成前停在 EXECUTING，随后逐单入账一次",
+    "test/spec/settlement/accounting-day-and-connections/day.int.test.ts > [AC-B2-04zzu#3] 启动跨日，前一日资产快照的待入账合计应含两单的 960 分"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "289c0f84800fb5ab432dccc9527956cb8694795a",
+      "tree": "61be31b05fa0546f0def6d5634b1ce14624730fd",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T20:02:05Z",
+      "finished_at": "2026-12-22T20:04:55Z",
+      "red_tests": [
+        "test/spec/settlement/accounting-day-and-connections/confirm.int.test.ts > [AC-B2-04zzu#4] 三人同时确认各自的黑名单差错单，应答成功且每单只扣回一次",
+        "test/spec/settlement/accounting-day-and-connections/confirm.int.test.ts > [AC-B2-04zzu#5] 开关关闭时三人同时确认，均应收到开关未开的拒绝",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#6] 普通入账与受益人补记各完成一次并各投出一项核对任务",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#7] 京东整单已退且开关开启，批次跳过该单并作废",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#8] 账单按每批两单拆分，差五分的候选保留原快照版本",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#9] 首次入库已收货，按东八区收货月进入待入账",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#10] 未映射状态暂停开关关闭，待入账订单保持可结算",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#11] 首次入库时京东已全部退件且开关开启，应作废",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#12] 入账后预估变化且差错开关关闭，只存档预估",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts > [AC-B2-04zzu#13] 入账后京东退件增加且开关关闭，凭证与余额保持不变",
+        "test/spec/settlement/accounting-day-and-connections/day.int.test.ts > [AC-B2-04zzu#1] 首次启动跨日，快照完成前停在 EXECUTING，随后逐单入账一次",
+        "test/spec/settlement/accounting-day-and-connections/day.int.test.ts > [AC-B2-04zzu#2] 接管跨日，快照完成前停在 EXECUTING，随后逐单入账一次",
+        "test/spec/settlement/accounting-day-and-connections/day.int.test.ts > [AC-B2-04zzu#3] 启动跨日，前一日资产快照的待入账合计应含两单的 960 分"
+      ],
+      "expected": [
+        "test/spec/settlement/accounting-day-and-connections/confirm.int.test.ts",
+        "test/spec/settlement/accounting-day-and-connections/connections.int.test.ts",
+        "test/spec/settlement/accounting-day-and-connections/day.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "3a7c4d5dd494c3433ffba3c735d04429ba14820ae8dd693f8493bd4b3e1c6702"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "2670c571b8202ebe4dce23b500d3e71eec6cf38d",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

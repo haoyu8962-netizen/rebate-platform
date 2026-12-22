@@ -14,16 +14,22 @@ import {
   PostgresIntrospector,
   PostgresQueryCompiler,
   type CompiledQuery,
+  type DatabaseConnection,
+  type QueryResult,
   type Transaction,
 } from 'kysely';
 import { expect, it } from 'vitest';
+import type { OrderUpdateChange } from '../../orders/index.ts';
+import { FixedClock } from '../../platform/index.ts';
 import {
   answeredRightsWaits,
   baselineOnlyAfter,
   closesWaitOnNoChange,
+  createClawbackOrder,
   refundQuantityBaseline,
   refundQuantityIncreased,
   refundQuantityRoute,
+  type ClawbackDependencies,
 } from './clawback-order.ts';
 import { casClawbackOrder, casRefundBaseline } from './clawback-store.ts';
 
@@ -328,4 +334,123 @@ it('[AC-B2-04zzf#U7] R9 判定一路无变化且本次有新结算记录才关�
   expect(closesWaitOnNoChange({ outcome: 'clawed_back', transition: 'R9', ...booked }, 2)).toBe(
     false,
   );
+});
+
+// B2-04zzu：入账后同步的两个开关在同步事务上读；键、次数与判定结果不变。
+const DIFF_SWITCH = 'settle.estimate_change_diff.enabled';
+const JD_SWITCH = 'orders.jd.refunded_quantity_r9_enabled';
+
+/** 一张已入账单（booked 1000 / 1000、无预留）的一次同步；没有维权、没有新结算记录。 */
+async function syncCredited(
+  patch: { readonly platform: string; readonly refunded_quantity: number },
+  estimates: { readonly before: bigint; readonly after: bigint },
+  configOn = true,
+) {
+  const reads: string[] = [];
+  const reader = (handle: string): ClawbackDependencies['config'] => ({
+    get: (_app, key) => {
+      reads.push(`${handle}:${key}`);
+      return Promise.resolve(false);
+    },
+  });
+  const order = {
+    ...SYNTHETIC_CAS_KEY,
+    ...patch,
+    sub_order_id: 'unit-sub-1',
+    refunded_quantity_at_credit: 0,
+    refunded_quantity_r9_baseline: null,
+    settle_commission_fen: 1000n,
+    booked_base_fen: 1000n,
+    booked_n_fen: 1000n,
+    commission_version: 1,
+  };
+  class ScriptedDriver extends DummyDriver {
+    override acquireConnection(): Promise<DatabaseConnection> {
+      return Promise.resolve({
+        executeQuery<R>({ sql }: CompiledQuery): Promise<QueryResult<R>> {
+          if (sql.includes('from "app"."orders"')) {
+            return Promise.resolve({ rows: [order as R] });
+          }
+          return Promise.resolve({ rows: [], numAffectedRows: 1n });
+        },
+        streamQuery() {
+          throw new Error('not used');
+        },
+      });
+    }
+  }
+  const db = new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new ScriptedDriver(),
+      createIntrospector: (inner) => new PostgresIntrospector(inner),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+  const alerts: unknown[] = [];
+  const unused = () => Promise.reject(new Error('not used'));
+  const clawback = createClawbackOrder({
+    clock: new FixedClock(UNIT_AT),
+    logger: {
+      info: () => undefined,
+      warn: (fields: { alert?: unknown }) => {
+        alerts.push(fields.alert);
+      },
+      error: () => undefined,
+    } as unknown as ClawbackDependencies['logger'],
+    ledger: { openUserAccount: unused, lockBalances: unused, post: unused },
+    gate: { lockUsers: unused, readStates: unused },
+    readSnapshot: () => Promise.resolve({ reserveBp: 0, beneficiaries: [], forfeitedEvents: [] }),
+    appendBeneficiaryEvent: unused,
+    pending: { open: unused },
+    config: reader('pool'),
+    ...(configOn ? { configOn: (trx) => reader(trx.isTransaction ? 'transaction' : 'other') } : {}),
+    events: { publish: unused },
+  });
+  const change: OrderUpdateChange = {
+    app_id: SYNTHETIC_CAS_KEY.app_id,
+    order_id: SYNTHETIC_CAS_KEY.order_id,
+    attr_at: SYNTHETIC_CAS_KEY.attr_at,
+    from_status: 'SETTLED',
+    to_status: 'SETTLED',
+    rule: null,
+    received_at: null,
+    est_before: estimates.before,
+    est_after: estimates.after,
+    settle_commission_fen: 1000n,
+    attributed_now: false,
+  };
+  const result = await db
+    .transaction()
+    .execute((trx) =>
+      clawback.onUpdated(trx, change, { event: 'PLATFORM_SETTLED', raw_status: 'unit' }),
+    );
+  return { reads, alerts, result };
+}
+
+const TAOBAO = { platform: 'taobao', refunded_quantity: 0 } as const;
+const JD_REFUNDED = { platform: 'jd', refunded_quantity: 1 } as const;
+
+it('[AC-B2-04zzu-U#16] 入账后预估变化：差错单开关在同步事务上读一次，关则只存档', async () => {
+  const { reads, result } = await syncCredited(TAOBAO, { before: 1000n, after: 600n });
+  expect(reads).toEqual([`transaction:${DIFF_SWITCH}`]);
+  expect(result).toMatchObject({ outcome: 'estimate_archived', reconDiff: 'disabled' });
+});
+
+it('[AC-B2-04zzu-U#17] 入账后京东退件增加：退件数开关在同步事务上读一次，关则只告警、不动钱', async () => {
+  const { reads, alerts, result } = await syncCredited(JD_REFUNDED, {
+    before: 1000n,
+    after: 1000n,
+  });
+  expect(reads).toEqual([`transaction:${JD_SWITCH}`]);
+  expect(alerts).toEqual(['jd_refunded_quantity_r9_disabled']);
+  expect(result).toEqual({ outcome: 'skipped', reason: 'not_reverse' });
+});
+
+it('[AC-B2-04zzu-U#18] 不给 configOn 时两个开关退回 config，各读一次', async () => {
+  const same = { before: 1000n, after: 1000n };
+  const estimate = await syncCredited(TAOBAO, { before: 1000n, after: 600n }, false);
+  const refund = await syncCredited(JD_REFUNDED, same, false);
+  expect(estimate.reads).toEqual([`pool:${DIFF_SWITCH}`]);
+  expect(refund.reads).toEqual([`pool:${JD_SWITCH}`]);
 });

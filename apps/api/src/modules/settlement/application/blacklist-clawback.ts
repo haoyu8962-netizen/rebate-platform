@@ -91,8 +91,11 @@ export interface BlacklistClawbackDeps {
   /** admin's audit writer bound to the confirmation's transaction. */
   readonly auditOn: (trx: Transaction<DB>) => AuditPort;
   readonly clawback: Pick<ClawbackOrder, 'apply'>;
-  /** content's configuration: order.blacklist_clawback.enabled is on only when it is true. */
-  readonly config: {
+  /**
+   * content's configuration on the confirmation's transaction, so the read never waits for a second
+   * pool connection: order.blacklist_clawback.enabled is on only when it is true.
+   */
+  readonly configOn: (trx: Transaction<DB>) => {
     get(appId: string, key: string): Promise<unknown>;
   };
 }
@@ -280,7 +283,7 @@ export function confirmBlacklistClawback(
       if (ref === null) return guardRefusal('blacklist_clawback_not_supported', traceId);
       const located = await findOrderOfKey(trx, appId, ref.platform, ref.subOrderId);
       if (located === undefined) return guardRefusal('blacklist_clawback_not_supported', traceId);
-      if ((await deps.config.get(appId, SWITCH)) !== true) {
+      if ((await deps.configOn(trx).get(appId, SWITCH)) !== true) {
         return guardRefusal('blacklist_clawback_disabled', traceId);
       }
 

@@ -33,7 +33,11 @@ interface Scenario {
   readonly rebateStatus?: string;
   readonly reserveBp?: number;
   readonly settleFen?: bigint;
+  /** B2-04zzu: one active self beneficiary (5000 bp) and the confirmation's queue and switch. */
+  readonly postcheck?: CreditOrderDependencies['postcheck'];
 }
+
+const SELF = 'unit-self';
 
 function setup(scenario: Scenario = {}) {
   const log: string[] = [];
@@ -110,24 +114,38 @@ function setup(scenario: Scenario = {}) {
       triggerCalls.push({ inTransaction: trx.isTransaction, input });
     },
   };
+  const credited = scenario.postcheck !== undefined;
   const deps = (withTrigger: boolean): CreditOrderDependencies => ({
     ...(withTrigger ? { inviteTrigger } : {}),
+    ...(scenario.postcheck === undefined ? {} : { postcheck: scenario.postcheck }),
     clock: new FixedClock('2032-07-24T10:00:00+08:00'),
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     ledger: {
       openUserAccount: async () => {
-        throw new Error('no beneficiary in these tests');
-      },
-      lockBalances: async () => [],
-      post: async () => {
-        log.push('port:post');
+        if (!credited) throw new Error('no beneficiary in these tests');
         return undefined as never;
       },
+      lockBalances: async () =>
+        (credited ? [{ user_id: SELF, account_id: 'unit-account' }] : []) as never,
+      post: async () => {
+        log.push('port:post');
+        return (credited ? { kind: 'posted', voucherId: 'unit-voucher' } : undefined) as never;
+      },
     },
-    gate: { lockUsers: async () => new Set<string>(), readStates: async () => new Map() },
+    gate: {
+      lockUsers: async () => new Set(credited ? [SELF] : []),
+      readStates: async () =>
+        new Map(
+          credited
+            ? [[SELF, { risk_state: 'normal', deletion_status: null, is_minor: false }]]
+            : [],
+        ),
+    },
     readAttribution: async () => ({
       reserveBp: scenario.reserveBp ?? 0,
-      beneficiaries: [],
+      beneficiaries: credited
+        ? [{ userId: SELF, role: 'self', ratioBp: 5000, initialStatus: 'active' }]
+        : [],
       forfeitedEvents: [],
     }),
     readSnapshot: async () => {
@@ -197,6 +215,54 @@ it('[AC-B2-04zzc#2] 不接触发端口时 R5 照常入账并发布 order.credite
   expect(s.triggerCalls).toStrictEqual([]);
   expect(s.log).not.toContain('port:invite');
   expect(s.log).toContain('publish:order.credited');
+});
+
+// B2-04zzu: the switch of the post-credit confirmation is read on the credit's own transaction.
+const POSTCHECK_SWITCH = 'ledger.credit_postcheck.enabled';
+
+function postcheckPort(value: unknown, configOn = true) {
+  const reads: string[] = [];
+  const sent: { name: string; inTransaction: boolean }[] = [];
+  const reader = (handle: string) => ({
+    get: async (_app: string, key: string) => {
+      reads.push(`${handle}:${key}`);
+      return value;
+    },
+  });
+  const postcheck: NonNullable<CreditOrderDependencies['postcheck']> = {
+    queue: {
+      send: async (_queue, name, _payload, options) => {
+        const trx = options?.trx as Transaction<DB> | undefined;
+        sent.push({ name, inTransaction: trx?.isTransaction === true });
+        return undefined as never;
+      },
+    },
+    config: reader('pool'),
+    ...(configOn ? { configOn: (trx) => reader(trx.isTransaction ? 'transaction' : 'other') } : {}),
+  };
+  return { postcheck, reads, sent };
+}
+
+it('[AC-B2-04zzu-U#8] 入账后核对的开关在入账事务里读一次：未配置（默认开）时同事务投出核对任务，false 时不投，入账结果相同', async () => {
+  for (const [value, jobs] of [
+    [undefined, 1],
+    [false, 0],
+  ] as const) {
+    const p = postcheckPort(value);
+    const answer = await setup({ postcheck: p.postcheck }).credit(false);
+    expect(answer).toMatchObject({ outcome: 'credited', bCreditFen: 1000n });
+    expect(p.reads).toEqual([`transaction:${POSTCHECK_SWITCH}`]);
+    expect(p.sent).toEqual(
+      Array.from({ length: jobs }, () => ({ name: 'credit_postcheck', inTransaction: true })),
+    );
+  }
+});
+
+it('[AC-B2-04zzu-U#9] 不给 configOn 时开关退回 config 读一次，投递不变', async () => {
+  const p = postcheckPort(true, false);
+  await setup({ postcheck: p.postcheck }).credit(false);
+  expect(p.reads).toEqual([`pool:${POSTCHECK_SWITCH}`]);
+  expect(p.sent).toEqual([{ name: 'credit_postcheck', inTransaction: true }]);
 });
 
 // D10-810 (money r1 S1): the order fact layer app.module puts under growth's trigger, its daily
