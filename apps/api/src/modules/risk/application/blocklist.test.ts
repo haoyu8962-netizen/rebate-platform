@@ -481,3 +481,88 @@ it('[AC-B2-05q-UNIT#3][BR-ID-36] 明文手机号的给法不变：摘要取 user
     }),
   ]);
 });
+
+const CARD_HMAC = 'c'.repeat(64);
+const cardCheck = {
+  app_id: 'couli',
+  dimension: 'bank_card',
+  value_hmac: CARD_HMAC,
+  request_type: 'payout_account',
+  user_id: '019a0000-0000-7000-8000-000000000001',
+  related_phone: PHONE,
+} as const;
+
+it('[AC-B1-13p-U#19][BR-ID-36] check 带调用方事务：只经该事务读、不写；每次命中的 record 事后各写一条，编号各不相同', async () => {
+  const { db, service, statements, events } = setup([CARD_HMAC]);
+  const refs: string[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const from = events.length;
+    const hit = await db.transaction().execute((trx) => service.check({ ...cardCheck, trx }));
+    // 规则状态有缓存：第二次只读名单。事务内没有第二次取连接，也没有写。
+    const reads = i === 0 ? ['select', 'select'] : ['select'];
+    expect(events.slice(from)).toEqual(['acquire', 'begin', ...reads, 'commit', 'release']);
+    expect(hit).toEqual({
+      code: 44001,
+      data: { risk_msg_code: 'blocklist.fraud_invite' },
+      ref_id: expect.any(String),
+      record: expect.any(Function),
+    });
+    expect(inserts(statements, 'risk_hits')).toHaveLength(i);
+    refs.push(hit!.ref_id);
+    const recordFrom = events.length;
+    const written = statements.length;
+    await hit!.record!();
+    // 单独写时先给本事务设等锁时限。
+    expect(statements[written]).toEqual({
+      sql: "SELECT set_config('lock_timeout', $1, true)",
+      parameters: ['2s'],
+    });
+    expect(events.slice(recordFrom)).toEqual([
+      'acquire',
+      'begin',
+      'SELECT',
+      'insert',
+      'insert',
+      'commit',
+      'release',
+    ]);
+  }
+  expect(refs[0]).not.toBe(refs[1]);
+  expect(inserts(statements, 'risk_hits')).toEqual(
+    refs.map((ref) => ({
+      app_id: 'couli',
+      user_id: cardCheck.user_id,
+      rule_id: 'BLACKLIST_BANK_CARD',
+      risk_action: 'block',
+      dimension: 'bank_card',
+      value_hmac: CARD_HMAC,
+      ref_type: 'blocked_request',
+      ref_id: ref,
+      request_type: 'payout_account',
+      related_phone_hmac: `hmac(users.phone:${PHONE})`,
+      related_phone_masked: '138****5678',
+      amount_fen: null,
+      created_at: expect.any(Date),
+    })),
+  );
+});
+
+it('[AC-B1-13p-U#20][BR-ID-36] check 不带事务：命中当场写，结果没有 record', async () => {
+  const { service, statements } = setup([CARD_HMAC]);
+  const hit = await service.check(cardCheck);
+  expect(Object.keys(hit!).sort()).toEqual(['code', 'data', 'ref_id']);
+  expect(inserts(statements, 'risk_hits')).toEqual([
+    expect.objectContaining({ ref_id: hit!.ref_id, rule_id: 'BLACKLIST_BANK_CARD' }),
+  ]);
+  expect(statements.filter(({ sql }) => sql.includes('lock_timeout'))).toEqual([]);
+});
+
+it('[AC-B1-13p-U#31][BR-ID-36] record 事后写的命中，发生时间取判定那一刻，不取写入那一刻', async () => {
+  const { db, service, statements } = setup([CARD_HMAC]);
+  const hit = await db.transaction().execute((trx) => service.check({ ...cardCheck, trx }));
+  // 编号（UUIDv7）在判定时生成，其中的毫秒就是判定时刻；SteppingClock 每读一次前进 700 ms。
+  const judgedAt = new Date(Number.parseInt(hit!.ref_id.replaceAll('-', '').slice(0, 12), 16));
+  await hit!.record!();
+  const [row] = inserts(statements, 'risk_hits');
+  expect(row).toMatchObject({ ref_id: hit!.ref_id, created_at: judgedAt });
+});

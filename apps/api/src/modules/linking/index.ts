@@ -41,6 +41,9 @@ export type {
   LinkOpenOwnerResult,
   LinkOpenOwnerService,
 } from './application/link-open-owner.ts';
+// The bounded admission queue and the binding submissions' share of the api pool, for the other
+// operation that holds its transaction's connection while taking a second one (identity's bank card).
+export { BIND_CONCURRENCY, createBoundedQueue } from './application/upstream-limits.ts';
 export { LinkingError } from './domain/rules.ts';
 export type { LinkingErrorCode } from './domain/rules.ts';
 export {

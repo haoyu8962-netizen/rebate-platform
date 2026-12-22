@@ -20,9 +20,14 @@
 // records them with recordHits after its transaction rolled back and released its connection (a
 // hit written while the caller still holds a connection would let concurrent blocked first logins
 // hold the whole pool and wait for each other). checkRegistration (match, then record at once) is
-// for callers that hold no other pooled connection while it records. One blocked request has one UUIDv7 ref_id
-// (the 拦截请求编号) shared by all its rows. The related phone is stored only as its users.phone
-// blind index and its masked form 138****5678 (BR-ID-33); the answer carries only the message
+// for callers that hold no other pooled connection while it records. check follows the same rule:
+// given the caller's transaction (`trx`) it reads through it only and writes nothing; the hit then
+// carries `record`, which the caller runs once its connections are released (the payout account
+// save); that late write dates the hit when the check found it, not when it is written, waits at
+// most LATE_HIT_LOCK_TIMEOUT for a lock and rejects when it runs out. Without `trx` it reads
+// through `db` and records at once. One blocked request has one
+// UUIDv7 ref_id (the 拦截请求编号) shared by all its rows. The related phone is stored only as its
+// users.phone blind index and its masked form 138****5678 (BR-ID-33); the answer carries only the message
 // code blocklist.<violation_type> (04 §7), never the registration reason.
 //
 // Rule codes (orchestrator ruling, to be registered in 规划/06): BLACKLIST_<DIMENSION>,
@@ -125,10 +130,19 @@ export type BlocklistInput = BlockedRequest & {
     | { readonly value_hmac: string; readonly value?: never }
   );
 
+/** A check; `trx`: the transaction the caller holds, if any (see BlocklistHit.record). */
+export type BlocklistCheckInput = BlocklistInput & { readonly trx?: Kysely<DB> };
+
 export interface BlocklistHit {
   readonly code: 44001;
   readonly data: { readonly risk_msg_code: string };
   readonly ref_id: string;
+  /**
+   * Only on a hit of a check given `trx`: writes the hit rows, dated when the check found the hit,
+   * in a transaction of its own with a bounded lock wait (rejects when it runs out). The caller
+   * must run it, after its transaction ended and gave its connection back.
+   */
+  readonly record?: () => Promise<void>;
 }
 
 /** One hit row of a blocked request: the dimension, its value digest and the rule code. */
@@ -175,8 +189,11 @@ export interface RegistrationBlocklistInput {
 }
 
 export interface BlocklistService {
-  /** Check account dimensions without consulting users; persist hits in an independent transaction. */
-  check(input: BlocklistInput): Promise<BlocklistHit | null>;
+  /**
+   * Check account dimensions without consulting users; persist hits in an independent transaction:
+   * at once, or by the hit's `record` when the caller holds a transaction and passes it as `trx`.
+   */
+  check(input: BlocklistCheckInput): Promise<BlocklistHit | null>;
   /** Check both phone and optional device before registration; all hits share one ref_id.
    * Audit writes use an independent transaction even when the caller rolls back trx, so this
    * borrows a second pooled connection while trx is open: callers holding a transaction on the
@@ -231,6 +248,9 @@ export interface BlocklistOptions {
   /** Rule status reader (B1-03zh); defaults to one of its own on `db` and `clock`. */
   readonly rules?: RiskRuleStatusReader;
 }
+
+/** Longest wait for a lock when a hit is written by its `record` (transaction-local). */
+const LATE_HIT_LOCK_TIMEOUT = '2s';
 
 /** Rule code of a blocklist hit on one dimension (BLACKLIST_PHONE, BLACKLIST_DEVICE, …). */
 export function blocklistRule(dimension: BlocklistDimension): string {
@@ -316,14 +336,16 @@ export function createBlocklistService(options: BlocklistOptions): BlocklistServ
   /**
    * The hit rows of one blocked request, in one short transaction of their own. The callers have
    * already kept only rules in force (check / checkRegistration decided on them; recordHit and
-   * recordHits take decided rows as they are and filter the others first).
+   * recordHits take decided rows as they are and filter the others first). `late` is for a hit
+   * found earlier: its instant, and the bound of the lock waits.
    */
   async function writeHits(
     request: BlockedRequest | DigestBlockedRequest,
     rows: readonly BlockedHitTarget[],
+    late?: { readonly hitAt: Date; readonly lockTimeout: string },
   ): Promise<{ readonly ref_id: string }> {
     if (rows.length === 0) throw new Error('risk: a blocked request needs at least one hit row');
-    const now = clock.now();
+    const now = late?.hitAt ?? clock.now();
     const refId = request.ref_id ?? newUuidV7(now);
     const register = request.request_type === 'register';
     const userId = register ? null : (request.user_id ?? null);
@@ -331,6 +353,9 @@ export function createBlocklistService(options: BlocklistOptions): BlocklistServ
     const related = relatedPhoneOf(request);
     const scene = request.request_type ?? 'blocked_request';
     await db.transaction().execute(async (trx) => {
+      if (late !== undefined) {
+        await sql`SELECT set_config('lock_timeout', ${late.lockTimeout}, true)`.execute(trx);
+      }
       const app = trx.withSchema('app');
       for (const ruleId of new Set(rows.map((row) => row.rule_id))) {
         await app
@@ -438,20 +463,27 @@ export function createBlocklistService(options: BlocklistOptions): BlocklistServ
   }
 
   return Object.freeze({
-    async check(input: BlocklistInput): Promise<BlocklistHit | null> {
+    async check(input: BlocklistCheckInput): Promise<BlocklistHit | null> {
+      const { trx } = input;
       const valueHmac = digestOf(input);
+      const ruleId = blocklistRule(input.dimension);
       // A disabled dimension rule decides nothing (BR-ID-36).
-      if (!(await inForce(input.app_id, blocklistRule(input.dimension)))) return null;
-      const violation = await matchOn(db, input.app_id, input.dimension, valueHmac);
+      if (!(await inForce(input.app_id, ruleId, trx))) return null;
+      const violation = await matchOn(trx ?? db, input.app_id, input.dimension, valueHmac);
       if (violation === null) return null;
-      const { ref_id: refId } = await writeHits(input, [
-        {
-          dimension: input.dimension,
-          value_hmac: valueHmac,
-          rule_id: blocklistRule(input.dimension),
+      const rows = [{ dimension: input.dimension, value_hmac: valueHmac, rule_id: ruleId }];
+      if (trx === undefined) return hitOf(violation, (await writeHits(input, rows)).ref_id);
+      const hitAt = clock.now();
+      const refId = input.ref_id ?? newUuidV7(hitAt);
+      return {
+        ...hitOf(violation, refId),
+        record: async () => {
+          await writeHits({ ...input, ref_id: refId }, rows, {
+            hitAt,
+            lockTimeout: LATE_HIT_LOCK_TIMEOUT,
+          });
         },
-      ]);
-      return hitOf(violation, refId);
+      };
     },
 
     async checkRegistration(
