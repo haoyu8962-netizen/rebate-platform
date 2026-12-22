@@ -65,6 +65,11 @@
 # context keeps the round number and the delta only: no previous review JSON, no incremental scope
 # hint (review_scope full, full_reason confirmation-round). The brief stays data and never sets
 # either line.
+#
+# Second Codex account (CT-06zzzzzzzy, D10-4339, 规划/11 §2.4): COULI_CODEX_ACCOUNT_DIR names the
+# directory of another account the owner has logged in to; only the codex child gets it, as
+# CODEX_HOME (resolve_codex_account). A non-default CODEX_HOME set by the caller stays refused.
+# meta.json records the directory's name as `codex_account` (`default` when the variable is unset).
 set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -185,6 +190,8 @@ usage: codex-run.sh impl   <id> [--phase test|handover] [--worktree <dir>] [--ti
        passed to codex)
 env:   CODEX_REVIEW_EFFORT  review reasoning effort: minimal|low|medium|high|xhigh (default medium;
                             change only when the owner decides otherwise; impl stays high)
+       COULI_CODEX_ACCOUNT_DIR  absolute directory of a second, logged-in Codex account, given to
+                            codex only; unset: the default account (never set CODEX_HOME)
 exit:  0 usable output | 10 no usable output | 11 model capacity or usage limit
        12 position assertion failed | 13 review needs a human (S0/S1 judged out of scope)
        124 timeout | 2 usage error or refused argument
@@ -420,6 +427,7 @@ resolve_tools() {
     }
   done
   # 规划/11 §2.4: a separate CODEX_HOME loses the login (401); refuse instead of burning a call.
+  # A second, logged-in account goes through COULI_CODEX_ACCOUNT_DIR only (resolve_codex_account).
   if [ "$AGENT_ENGINE" = codex ] && [ -n "${CODEX_HOME:-}" ] &&
     [ "${CODEX_HOME%/}" != "$HOME/.codex" ]; then
     refuse "CODEX_HOME is set to a non-default directory"
@@ -452,6 +460,7 @@ resolve_codex_bin() {
     CODEX_BIN="$replacement"
     [ -x "$CODEX_BIN" ] || refuse_start "$switch is not executable: $CODEX_BIN"
     resolve_claude_account
+    resolve_codex_account
     return 0
   fi
   CODEX_BIN="$(command -v "$name" || true)"
@@ -468,6 +477,7 @@ resolve_codex_bin() {
     refuse "$name on PATH resolves to $real, under a temp directory"
   fi
   resolve_claude_account
+  resolve_codex_account
 }
 
 # claude-independent (ops/approvals.yaml id 36): which Claude account runs the fresh context is
@@ -493,12 +503,66 @@ resolve_claude_account() {
   CLAUDE_ACCOUNT_DIR="$dir"
 }
 
+# codex (CT-06zzzzzzzy, 规划/11 §2.4 第二个账号): which Codex account runs the call. Unset or empty
+# COULI_CODEX_ACCOUNT_DIR is the default account and changes nothing. Otherwise it must be an
+# existing absolute directory outside the repository, the trusted root, the task worktree and the
+# run-state directory. Sets CODEX_ACCOUNT, the directory's name and the only part of the path that
+# is ever printed or recorded (messages here never carry the path), and CODEX_CHILD_ENV, the
+# prefix that starts codex with CODEX_HOME; the wrapper's own environment, and so that of its
+# other children, stays as it is. No file in the directory is read or listed.
+resolve_codex_account() {
+  CODEX_ACCOUNT=default
+  CODEX_ACCOUNT_DIR=''
+  CODEX_CHILD_ENV=()
+  [ "$AGENT_ENGINE" = codex ] || return 0
+  local given="${COULI_CODEX_ACCOUNT_DIR:-}" dir name at up root roots
+  [ -n "$given" ] || return 0
+  [ -z "${CODEX_HOME:-}" ] ||
+    refuse "CODEX_HOME and COULI_CODEX_ACCOUNT_DIR are both set: unset CODEX_HOME"
+  case "$given" in
+    /*) ;;
+    *) fail_usage "COULI_CODEX_ACCOUNT_DIR must be an absolute directory" ;;
+  esac
+  name="$(basename "$given")"
+  [ -d "$given" ] || fail_usage "COULI_CODEX_ACCOUNT_DIR is not an existing directory: $name"
+  # `-ef`: a name the shell cannot carry (a trailing newline) must not lead to another directory.
+  dir="$(cd "$given" 2>/dev/null && pwd -P)" && [ "$dir" -ef "$given" ] ||
+    fail_usage "COULI_CODEX_ACCOUNT_DIR cannot be resolved: $name"
+  name="$(basename "$dir")"
+  roots=("$SELF_REPO" "$TRUSTED" "$RUNS")
+  # The worktree run_task uses (its WT); selfcheck has no task.
+  if [ -n "$TASK" ]; then roots+=("${WT_ARG:-$RUNS/worktrees/$TASK}"); fi
+  # Every directory from the account up to / is compared by identity (-ef), not by text: a path in
+  # another letter case is the same directory on macOS, and a sibling with a common prefix is not.
+  at="$dir"
+  while :; do
+    for root in "${roots[@]}"; do
+      if [ "$at" -ef "$root" ]; then
+        refuse "COULI_CODEX_ACCOUNT_DIR ($name) lies inside the repository, the trusted root, the task worktree or the run-state directory"
+      fi
+    done
+    up="$(dirname "$at")"
+    [ "$up" != "$at" ] || break
+    at="$up"
+  done
+  CODEX_ACCOUNT="$name"
+  CODEX_ACCOUNT_DIR="$dir"
+  CODEX_CHILD_ENV=(env -u COULI_CODEX_ACCOUNT_DIR "CODEX_HOME=$dir")
+}
+
+# Runs the resolved binary (codex, or claude for claude-independent) on the account of this call.
+run_agent_bin() {
+  ${CODEX_CHILD_ENV[@]+"${CODEX_CHILD_ENV[@]}"} "$CODEX_BIN" "$@"
+}
+
 # claude-independent: the environment of the child. The account is the configuration directory
 # only; API keys and tokens in the caller's environment are dropped (never read), so a call is
 # neither billed to an API key nor run on another account by accident.
 claude_child_env() {
   [ "$AGENT_ENGINE" = claude-independent ] || return 0
   unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
+  # The Codex account is no business of a Claude run (CT-06zzzzzzzy).
+  unset COULI_CODEX_ACCOUNT_DIR
   if [ -n "$CLAUDE_ACCOUNT_DIR" ]; then export CLAUDE_CONFIG_DIR="$CLAUDE_ACCOUNT_DIR"; fi
 }
 
@@ -1691,6 +1755,7 @@ run_task() {
   if [ "$DRY_RUN" = 1 ]; then
     log "dry run: env COULI_CODEX_WRAPPER=1, stdin </dev/null, stdout >$EVENTS, stderr >$ERR"
     log "dry run: hard timeout ${TIMEOUT_SECS}s, inactivity ${IDLE_SECS}s, kill grace ${GRACE_SECS}s"
+    if [ -n "$CODEX_ACCOUNT_DIR" ]; then log "dry run: codex account $CODEX_ACCOUNT"; fi
     print_argv "${CODEX_ARGV[@]}"
     exit 0
   fi
@@ -1703,7 +1768,7 @@ run_task() {
   export COULI_CODEX_WRAPPER=1
   claude_child_env
   local codex_version started_at head_before
-  codex_version="$("$CODEX_BIN" --version 2>/dev/null </dev/null | head -n 1 || true)"
+  codex_version="$(run_agent_bin --version 2>/dev/null </dev/null | head -n 1 || true)"
   started_at="$(agent_now_utc)"
   position_snapshot "$WORK/position.before" || position_fail "cannot read the git state of $WT_REAL"
   head_before="$(snapshot_value "$WORK/position.before" head)"
@@ -1721,7 +1786,8 @@ run_task() {
     --num "wrapper_pid=$$" --str "output_file=$OUT" --str "events_file=$EVENTS")
   # The binary's version under the engine's own key: a Claude run never carries codex_* fields.
   if [ "$AGENT_ENGINE" = codex ]; then
-    meta_args+=(--str "codex_version=$codex_version")
+    # CT-06zzzzzzzy: the account by its directory name only, never the path.
+    meta_args+=(--str "codex_version=$codex_version" --str "codex_account=$CODEX_ACCOUNT")
   else
     meta_args+=(--str "agent_version=$codex_version" --str "config_dir=$CLAUDE_ACCOUNT_DIR")
   fi
@@ -1760,7 +1826,8 @@ run_task() {
     cd "$sup_dir"
     exec perl "$SELF_DIR/supervise.pl" --timeout-secs "$TIMEOUT_SECS" --grace-secs "$GRACE_SECS" \
       --idle-secs "$IDLE_SECS" --idle-file "$EVENTS" --stdout "$EVENTS" --stderr "$ERR" \
-      --status-file "$WORK/supervisor.status" --pgid-file "$WORK/pgid" -- "${CODEX_ARGV[@]}"
+      --status-file "$WORK/supervisor.status" --pgid-file "$WORK/pgid" -- \
+      ${CODEX_CHILD_ENV[@]+"${CODEX_CHILD_ENV[@]}"} "${CODEX_ARGV[@]}"
   ) &
   sup_pid=$!
   trap 'aborted=1; kill -TERM "$sup_pid" 2>/dev/null || true' TERM INT HUP
@@ -2153,7 +2220,7 @@ run_canary() {
 # orchestrator's first live self-check (the skeleton build must not start the real codex; steps
 # in tools/agent/README.md §8).
 selfcheck() {
-  local failed=0 help flag tmp rc
+  local failed=0 help flag tmp rc version
   resolve_tools
   resolve_roots
   resolve_codex_bin
@@ -2179,12 +2246,18 @@ selfcheck() {
     printf 'claude account: %s\n' "${CLAUDE_ACCOUNT_DIR:-(inherited CLAUDE_CONFIG_DIR)}"
   fi
   printf '%s binary: %s\n' "$name" "$CODEX_BIN"
-  printf '%s version: %s\n' "$name" "$("$CODEX_BIN" --version 2>&1 </dev/null | head -n 1 || true)"
+  version="$(run_agent_bin --version 2>&1 </dev/null | head -n 1 || true)"
+  if [ -n "$CODEX_ACCOUNT_DIR" ]; then
+    printf 'codex account: %s\n' "$CODEX_ACCOUNT"
+    # stderr is part of this line: a warning of codex may name its CODEX_HOME.
+    version=${version//"$CODEX_ACCOUNT_DIR"/"$CODEX_ACCOUNT"}
+  fi
+  printf '%s version: %s\n' "$name" "$version"
   printf 'trusted root: %s\n' "$TRUSTED"
   printf 'runs dir: %s\n' "$RUNS"
 
   # shellcheck disable=SC2086 # help_cmd is one or two fixed words
-  help="$("$CODEX_BIN" $help_cmd 2>&1 </dev/null || true)"
+  help="$(run_agent_bin $help_cmd 2>&1 </dev/null || true)"
   for flag in "${flags[@]}"; do
     # A `case` match instead of `printf | grep -q`: under pipefail grep -q may close the pipe
     # early, printf then dies of SIGPIPE and the check reports a false negative.
