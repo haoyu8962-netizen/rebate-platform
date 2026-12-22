@@ -16,7 +16,7 @@ type: impl
 # ⑥ 已有规则唯一的改动（D10-2614）：CouliSyncWatermarkLag 不静默，只在它的告警正文里加一句「若淘宝授权已过期，属预期，到后台重新授权即恢复」并带上平台名；表达式、for、级别、路由不动。
 refs: [BR-WDR-24]
 refs_hash:
-  BR-WDR-24: 356b5d012a5d
+  BR-WDR-24: 4479cd35eb8b
 deps: []
 paths:
   - 'infra/monitoring/forwarder/**'

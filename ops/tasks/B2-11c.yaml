@@ -12,7 +12,7 @@ refs_hash:
   BR-WDR-30: ec74379ec48c
   BR-WDR-26: e629666e7e2a
   BR-WDR-05: 775e11ed8bd8
-  BR-WDR-24: 356b5d012a5d
+  BR-WDR-24: 4479cd35eb8b
 deps: [B2-11a, B2-11b, B2-06c]
 paths:
   - 'apps/api/src/modules/payout/**'

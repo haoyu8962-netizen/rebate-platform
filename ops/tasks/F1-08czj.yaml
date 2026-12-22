@@ -16,7 +16,7 @@ type: impl
 refs: [BR-TEXT-25, BR-TEXT-12]
 refs_hash:
   BR-TEXT-25: 85c5b4fc89d7
-  BR-TEXT-12: 4be1390e7b14
+  BR-TEXT-12: 91764eaf0f32
 deps: []
 paths:
   - 'contracts/texts.admin.default.json'
