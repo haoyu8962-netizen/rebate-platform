@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import {
   ADJ,
@@ -76,7 +76,7 @@ const REVERSE_NOTE = '假数据：动态码红冲规则测试';
 const CREATE_NOTE = '假数据：动态码调账规则测试';
 const REJECT_NOTE = '假数据：审批前填写的驳回原因';
 
-it.each(OPERATIONS)(
+it.each(['create', ...OPERATIONS] as const)(
   '[AC-F1-08cze-TOTP#2] %s 动态码错误保留弹窗且不写入，重输正确的码后完成',
   { timeout: 90_000 },
   async (operation) => {
@@ -86,6 +86,11 @@ it.each(OPERATIONS)(
     const dialog = await start(flow, root);
     await verify(flow.transport, dialog, WRONG_TOTP);
     expect(await totpDialog()).toBe(dialog);
+    const input = within(dialog).getByLabelText('动态码', { exact: true }) as HTMLInputElement;
+    expect(input.matches(':disabled')).toBe(false);
+    expect(input.readOnly).toBe(false);
+    expect(input.closest('[inert]')).toBeNull();
+    expect(input.value).toBe('');
     expect(flow.transport.tokens).toEqual([]);
     expect(flow.transport.writes()).toEqual([]);
     expect(flow.state()).toEqual(initial);
