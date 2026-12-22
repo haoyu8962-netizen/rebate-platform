@@ -304,10 +304,17 @@ export interface RefundPage extends Page<UnionRefund> {
 
 /**
  * One punishment row of our promotion slots (or of a slot that cannot be read) refused under
- * CallCtx.rowErrors; rows of other slots are never listed. Same fields as a refused refund row;
+ * CallCtx.rowErrors; rows of other slots are never listed. The fields of a refused refund row;
  * order_id is also null when the number is longer than the contract's sub_order_id.
  */
-export type RejectedPunishRow = RejectedRefundRow;
+export interface RejectedPunishRow extends RejectedRefundRow {
+  /**
+   * The row's punish_status for a person to read (BR-FUND-02: the pending record keeps the raw
+   * code): text and numbers as delivered, any other value as its JSON text; absent when the row has
+   * no status. May be long; for the pending record only, never for a log line.
+   */
+  readonly raw_status?: string;
+}
 
 /** A page of listPunishments; `rejected` appears only under CallCtx.rowErrors. */
 export interface PunishPage extends Page<UnionPunish> {

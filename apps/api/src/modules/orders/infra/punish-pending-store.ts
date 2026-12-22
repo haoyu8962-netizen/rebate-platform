@@ -46,7 +46,17 @@ const MARK_PREFIX = 'punish.window punish_status=';
  * unit outside [0-9A-Za-z_.-] as %uXXXX; lossless, never throws on a lone surrogate).
  */
 export function punishMark(rawStatus: string): string {
-  const cut = Array.from(rawStatus).slice(0, PUNISH_MARK_VALUE_MAX).join('');
+  return `${MARK_PREFIX}${markValue(rawStatus)}`;
+}
+
+/** At most PUNISH_MARK_VALUE_MAX code points of a delivered status. */
+export function cutStatus(rawStatus: string): string {
+  return Array.from(rawStatus).slice(0, PUNISH_MARK_VALUE_MAX).join('');
+}
+
+/** A delivered status as a mark holds it: cut, then escaped (punishMark). */
+export function markValue(rawStatus: string): string {
+  const cut = cutStatus(rawStatus);
   let escaped = '';
   for (let i = 0; i < cut.length; i += 1) {
     const ch = cut.charAt(i);
@@ -54,7 +64,7 @@ export function punishMark(rawStatus: string): string {
       ? ch
       : `%u${cut.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')}`;
   }
-  return `${MARK_PREFIX}${escaped}`;
+  return escaped;
 }
 
 export interface PunishPendingInput {

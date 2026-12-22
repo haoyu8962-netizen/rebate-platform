@@ -36,7 +36,7 @@ import {
   isRegisteredPlatform,
   type PunishPage,
   type RegisteredPlatform,
-  type RejectedRefundRow,
+  type RejectedPunishRow,
   type UnionRefund,
 } from '../../union/index.ts';
 import { parseInstantMs } from '../domain/sync-window.ts';
@@ -288,7 +288,7 @@ function newRejectedCounts(): RejectedCounts {
  */
 async function recordRejected(
   win: ParsedWindow,
-  rows: readonly RejectedRefundRow[],
+  rows: readonly RejectedPunishRow[],
   counts: RejectedCounts,
   port: RightsRowPendingPort | undefined,
   unwired: string,
@@ -305,6 +305,7 @@ async function recordRejected(
       raw_payload_id: row.raw_payload_id,
       detail: row.detail,
       row_hash: row.row_hash,
+      ...(row.raw_status === undefined ? {} : { raw_status: row.raw_status }),
       detected_at: detectedAt(),
     });
     counts[outcome] += 1;

@@ -22,6 +22,9 @@
 //   source left open, gets this row's mark appended to its detail (infra/punish-pending-store.ts).
 //   The mark holds the row's content hash: once a person closed a record holding it, the same content
 //   opens no new one (the window and the 60-day rescan deliver it again and again); changed content does.
+// - A punishment row's status is kept (BR-FUND-02: the pending record holds the raw code), cut to
+//   PUNISH_MARK_VALUE_MAX characters: in raw_status of a new record, and in the mark, so that a row
+//   joining an open record leaves it too.
 // - A failed write is thrown: the window's cursor does not move and the queue retries it.
 // - A sub-order number the database cannot store (NUL) or that cannot be an order key is not looked
 //   up and takes no lock: not_ours (the adapter already reads a NUL number as unreadable). Of
@@ -33,7 +36,9 @@ import type { Kysely } from 'kysely';
 import type { RegisteredPlatform } from '../../union/index.ts';
 import { lockOrderKey } from '../infra/order-lock.ts';
 import {
+  cutStatus,
   hasClosedMark,
+  markValue,
   readOwnOrderId,
   upsertMarkedPending,
 } from '../infra/punish-pending-store.ts';
@@ -48,6 +53,8 @@ export interface RightsRowSignal {
   /** RejectedRefundRow.detail: reason and field name, never a value of the row. */
   readonly detail: string;
   readonly row_hash: string;
+  /** RejectedPunishRow.raw_status: the status as delivered; absent when the row has none. */
+  readonly raw_status?: string;
   readonly detected_at: Date;
 }
 
@@ -89,18 +96,20 @@ export function createRightsRowPendingRecorder(deps: {
           orderId = await readOwnOrderId(trx, app_id, platform, sub_order_id);
         }
         if (orderId === null && !keepsUnstored) return 'not_ours';
+        const rawStatus = signal.raw_status ?? null;
+        const status = rawStatus === null ? '' : ` punish_status=${markValue(rawStatus)}`;
         const key = {
           app_id,
           platform,
           sub_order_id,
           reason: 'UNMAPPED_STATUS' as const,
-          mark: `${prefix} ${signal.detail} row=${signal.row_hash}`,
+          mark: `${prefix} ${signal.detail}${status} row=${signal.row_hash}`,
         };
         if (await hasClosedMark(trx, key)) return 'handled';
         const marked = await upsertMarkedPending(trx, {
           ...key,
           order_id: orderId,
-          raw_status: null,
+          raw_status: rawStatus === null ? null : cutStatus(rawStatus),
           raw_payload_id: signal.raw_payload_id === null ? null : BigInt(signal.raw_payload_id),
           detected_at: signal.detected_at,
         });

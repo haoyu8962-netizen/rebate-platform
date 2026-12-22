@@ -192,3 +192,19 @@ it('[AC-B1-08zzm-UNIT#4] 维权窗：本 App 没有这张订单的坏行不写�
   expect(await recorder.record(signal('3900000000000006001'))).toBe('not_ours');
   expect(pending).toEqual([]);
 });
+
+it('[AC-B1-08zzm-UNIT#26] 违规坏行的原始状态：新开的待处理记在 raw_status，并进已有记录时写进说明；超过 64 个字符的截断', async () => {
+  const pending: Pending[] = [];
+  const inserts: Record<string, unknown>[] = [];
+  const recorder = world({ window: 'punish.window', orderId: null, pending, inserts });
+  const row = signal('3900000000000006001');
+  const marked = (status: string) =>
+    `punish.window unit_row_skipped field=unit_field punish_status=${status} row=${'ab'.repeat(16)}`;
+  expect(await recorder.record({ ...row, raw_status: 'false' })).toBe('pending');
+  expect(await recorder.record({ ...row, raw_status: '["0; 1"]' })).toBe('pending');
+  expect(await recorder.record({ ...row, raw_status: '9'.repeat(65) })).toBe('pending');
+  expect(inserts.map((one) => one.raw_status)).toEqual(['false', '["0; 1"]', '9'.repeat(64)]);
+  expect(pending.map((one) => one.detail.split('; '))).toEqual([
+    [marked('false'), marked('%u005B%u00220%u003B%u00201%u0022%u005D'), marked('9'.repeat(64))],
+  ]);
+});

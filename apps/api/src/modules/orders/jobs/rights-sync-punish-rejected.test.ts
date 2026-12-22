@@ -48,6 +48,7 @@ function refused(orderId: string | null): RejectedPunishRow {
     raw_payload_id: '72',
     detail: 'unit_punish_row_skipped field=settle_month',
     row_hash: 'cd'.repeat(16),
+    raw_status: 'true',
   };
 }
 
@@ -110,6 +111,7 @@ it('[AC-B1-08zzm-UNIT#8] 违规窗：坏行读得出单号的逐条交违规坏�
         raw_payload_id: '72',
         detail: 'unit_punish_row_skipped field=settle_month',
         row_hash: 'cd'.repeat(16),
+        raw_status: 'true',
         detected_at: new Date(NOW),
       },
     ],

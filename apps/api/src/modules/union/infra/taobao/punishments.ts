@@ -13,7 +13,7 @@
 //   taobaoStorableText）同样按非法跳过并告警（tb_trade_id 因此读不出）；punish_status 有值但不是文本
 //   或 JSON 数字（布尔、对象、数组）也按读不出跳过，不当作缺字段（缺字段只指键不存在、null、"--"、
 //   空串）。ctx.rowErrors = 'collect' 时，自家推广位（及读不出推广位）的跳过行另列在
-//   PunishPage.rejected（单号、原因、内容指纹），由 orders 的 punish.window 进待处理（订单还没入库的
+//   PunishPage.rejected（单号、原因、内容指纹、原始状态），由 orders 的 punish.window 进待处理（订单还没入库的
 //   也进）；别家推广位的行不列。跳过行的单号超过 TAOBAO_PUNISH_TRADE_ID_MAX 个字符的按单号读不出列（只告警）。
 //   本适配器不解释 punish_status：0 冻结、1 解冻原样交出，由 orders 的
 //   punish.window 区分（B1-04zzab，BR-FUND-22 决-06 实测前 A：只有 0 与缺字段的行按处罚交写入方；
@@ -315,13 +315,27 @@ function skippedTradeId(row: unknown): string | null {
   return id !== null && Array.from(id).length <= TAOBAO_PUNISH_TRADE_ID_MAX ? id : null;
 }
 
+/**
+ * punish_status of a skipped record for the pending record: text the database can store and number
+ * literals as delivered, anything else (true, an object, a list, text with a NUL) as its JSON text;
+ * null when it has none.
+ */
+function skippedStatus(row: unknown): string | null {
+  if (!isRecord(row) || row instanceof TaobaoRawNumber || absentText(row.punish_status))
+    return null;
+  const text = taobaoText(row.punish_status);
+  return text !== null && taobaoStorableText(text) ? text : taobaoRawJsonText(row.punish_status);
+}
+
 /** A skipped row: warned, and handed to `reject` (when given) with what of it can be read. */
 function skipped(row: unknown, warning: TaobaoPunishWarning, warn: Warn, reject: Reject): null {
   warn?.(warning);
+  const rawStatus = skippedStatus(row);
   reject?.({
     order_id: skippedTradeId(row),
     detail: `${warning.event}${warning.field === undefined ? '' : ` field=${warning.field}`}`,
     row_hash: taobaoRowHash(row),
+    ...(rawStatus === null ? {} : { raw_status: rawStatus }),
   });
   return null;
 }

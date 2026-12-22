@@ -109,15 +109,36 @@ type Reject = NonNullable<Parameters<typeof mapTaobaoPunish>[2]>;
 const TRADE = '"tb_trade_id":"2900000000000003201"';
 
 it.each([
-  ['状态是布尔', `{${TRADE},"settle_month":"202610","punish_status":true}`, 'punish_status'],
-  ['状态是对象', `{${TRADE},"settle_month":"202610","punish_status":{"v":0}}`, 'punish_status'],
-  ['状态是数组', `{${TRADE},"settle_month":"202610","punish_status":["0"]}`, 'punish_status'],
-  ['状态含 NUL', `{${TRADE},"settle_month":"202610","punish_status":"0\\u0000"}`, 'punish_status'],
-  ['缺结算月', `{${TRADE},"punish_status":0}`, 'settle_month'],
-  ['单号含 NUL', '{"tb_trade_id":"29\\u000001","settle_month":"202610"}', 'tb_trade_id'],
+  [
+    '状态是布尔',
+    `{${TRADE},"settle_month":"202610","punish_status":true}`,
+    'punish_status',
+    'true',
+  ],
+  [
+    '状态是对象',
+    `{${TRADE},"settle_month":"202610","punish_status":{"v":0.10}}`,
+    'punish_status',
+    '{"v":0.10}',
+  ],
+  [
+    '状态是数组',
+    `{${TRADE},"settle_month":"202610","punish_status":["0"]}`,
+    'punish_status',
+    '["0"]',
+  ],
+  [
+    '状态含 NUL',
+    `{${TRADE},"settle_month":"202610","punish_status":"0\\u0000"}`,
+    'punish_status',
+    '"0\\u0000"',
+  ],
+  ['缺结算月', `{${TRADE},"punish_status":0}`, 'settle_month', '0'],
+  ['缺结算月、状态是 "--"', `{${TRADE},"punish_status":"--"}`, 'settle_month', undefined],
+  ['单号含 NUL', '{"tb_trade_id":"29\\u000001","settle_month":"202610"}', 'tb_trade_id', undefined],
 ] as const)(
-  '[AC-B1-08zzm-UNIT#11] 违规行%s：不交出违规，告警点名字段，坏行带读得出的单号',
-  (_label, text, field) => {
+  '[AC-B1-08zzm-UNIT#11] 违规行%s：不交出违规，告警点名字段，坏行带读得出的单号与原始状态',
+  (_label, text, field, status) => {
     const warn = vi.fn();
     const left: Omit<RejectedPunishRow, 'raw_payload_id'>[] = [];
     expect(mapTaobaoPunish(rowOf(text), warn, (row) => left.push(row))).toBeNull();
@@ -127,6 +148,7 @@ it.each([
         order_id: field === 'tb_trade_id' ? null : '2900000000000003201',
         detail: `taobao_punish_row_skipped field=${field}`,
         row_hash: expect.stringMatching(/^[0-9a-f]{32}$/),
+        ...(status === undefined ? {} : { raw_status: status }),
       },
     ]);
   },
