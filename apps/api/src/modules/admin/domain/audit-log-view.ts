@@ -379,11 +379,15 @@ const RULES: readonly ActionRule[] = Object.freeze([
     fixed('user.phone_change'),
   ),
   ...rules(['user_realname_correct'], 'user', null, fixed('user.realname_fix')),
-  // identity: personal-data copies (BR-ID-40), target `personal_data_copies:<id>`. Registration
-  // and download are guarded by user.data_export alone (a WeCom delivery's registrant check is the
-  // use case's refusal, not a guard); a refused registration targets `users:<user_id>`. Generation
-  // is the worker's; delivery and failure are written both under user.data_export and by the
-  // worker or the super admin's account disable, so none.
+  // identity: personal-data copies (BR-ID-40), target `personal_data_copies:<id>`; a refused
+  // registration targets `users:<user_id>`. Registration is guarded by user.data_export, and only a
+  // wecom_session delivery needs pii.reveal_phone as well (registrants.canDownload, 10403); reused
+  // and refused rows carry no after.delivery, so the rows cannot all be told apart and it takes
+  // the point every registration must pass, user.data_export (D10-4329). Every download must pass
+  // user.data_export (the guard) and then pii.reveal_phone (registrants.canDownload, 10403), both,
+  // so like export_unmasked it takes the later point (D10-4329). Generation is the worker's;
+  // delivery and failure are written both under user.data_export and by the worker or the super
+  // admin's account disable, so none.
   ...multi(
     'user_data_copy_request',
     [
@@ -396,7 +400,7 @@ const RULES: readonly ActionRule[] = Object.freeze([
     ['user_data_copy_download'],
     'personal_data_copy',
     'personal_data_copies:',
-    fixed('user.data_export'),
+    fixed('pii.reveal_phone'),
   ),
   ...rules(
     ['user_data_copy_generate', 'user_data_copy_deliver', 'user_data_copy_fail'],

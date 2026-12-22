@@ -393,12 +393,14 @@ const AUTH: readonly Registered[] = [
     targetType: 'user',
     permission: 'user.data_export',
   },
-  // identity/application/admin-data-copy-download.ts:220 → user-data-exports.controller.ts:184 (:63)
+  // identity/application/admin-data-copy-download.ts:220 → user-data-exports.controller.ts:184 (:63,
+  // user.data_export), then registrants.canDownload at admin-data-copy-download.ts:267
+  // (pii.reveal_phone, 10403): both, so like export_unmasked the later point (D10-4329)
   {
     action: 'user_data_copy_download',
     prefix: 'personal_data_copies:',
     targetType: 'personal_data_copy',
-    permission: 'user.data_export',
+    permission: 'pii.reveal_phone',
   },
   // identity/application/data-copy-worker.ts:461 / :467 / :557 (via :255) → the copy worker, no guard
   {
@@ -440,7 +442,7 @@ it('[AC-B1-34v] each newly registered action derives its object and point, and f
     if (row.permission !== null) {
       expect(matches(permissionMatch(row.permission, CONFIG), record), label).toBe(true);
     }
-    // Another object's prefix (or a prefix on a bare-id action) derives no object.
+    // Another object's prefix derives no object; a bare-id action takes the whole string as its id.
     const foreign = { ...record, target: `appeals:${USER}` };
     expect(deriveAudit(foreign, CONFIG), label).toMatchObject(
       row.prefix === null
@@ -451,6 +453,35 @@ it('[AC-B1-34v] each newly registered action derives its object and point, and f
   const actions = new Set([...FUNDS, ...AUTH].map((row) => row.action));
   expect(actions.size).toBe(41);
   for (const action of actions) expect(REGISTERED_AUDIT_ACTIONS.has(action), action).toBe(true);
+});
+
+it('[AC-B1-34v] a filter on one object or point misses the other forms of the same action', () => {
+  const copy = {
+    action: 'user_data_copy_request',
+    target: `personal_data_copies:${USER}`,
+    after: null,
+  };
+  const refused = { action: 'user_data_copy_request', target: `users:${USER}`, after: null };
+  expect(matches(targetTypeMatch('personal_data_copy'), refused)).toBe(false);
+  expect(matches(targetTypeMatch('user'), copy)).toBe(false);
+  const rightsImport = (after: unknown) => ({
+    action: 'rights_import_create',
+    target: `rights_imports:${USER}`,
+    after,
+  });
+  expect(matches(permissionMatch('risk.blocklist', CONFIG), rightsImport({ kind: 'rights' }))).toBe(
+    false,
+  );
+  expect(matches(permissionMatch('order.claim', CONFIG), rightsImport({ kind: 'channel' }))).toBe(
+    false,
+  );
+  for (const after of [null, {}, { kind: 'other' }, { kind: ['channel'] }]) {
+    const record = rightsImport(after);
+    const label = JSON.stringify(after);
+    expect(deriveAudit(record, CONFIG).permission, label).toBeNull();
+    expect(matches(permissionMatch('order.claim', CONFIG), record), label).toBe(false);
+    expect(matches(permissionMatch('risk.blocklist', CONFIG), record), label).toBe(false);
+  }
 });
 
 it('[AC-B1-34v] the exception lists name each action once, outside RULES, with a reason', () => {
