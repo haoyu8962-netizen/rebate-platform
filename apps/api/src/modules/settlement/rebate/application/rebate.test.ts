@@ -13,7 +13,7 @@ import {
 import { expect, it } from 'vitest';
 import type { OrderUpdateChange } from '../../../orders/index.ts';
 import { FixedClock } from '../../../platform/index.ts';
-import { createRebatePort, type RebateDependencies } from './rebate.ts';
+import { createJdRemainingZeroGuard, createRebatePort, type RebateDependencies } from './rebate.ts';
 
 const NOW = '2026-10-22T03:00:00.000Z';
 const clock = new FixedClock(NOW);
@@ -37,6 +37,7 @@ function database(
   rights: Rights,
   log: string[] = [],
   rebateStatus = 'WAITING',
+  patch: Record<string, unknown> = {},
 ) {
   const order = {
     app_id: APP,
@@ -47,6 +48,7 @@ function database(
     platform_status: 'SETTLED',
     rights_pending: false,
     commission_version: 1,
+    ...patch,
   };
   class ScriptedDriver extends DummyDriver {
     override acquireConnection(): Promise<DatabaseConnection> {
@@ -68,6 +70,9 @@ function database(
           }
           if (sql.includes('from "app"."orders"')) {
             return Promise.resolve({ rows: [order as R] });
+          }
+          if (sql.startsWith('update "app"."orders"')) {
+            return Promise.resolve({ rows: [], numAffectedRows: 1n });
           }
           return Promise.resolve({ rows: [] });
         },
@@ -297,3 +302,141 @@ for (const status of ['VOID', 'CLAWED_BACK'] as const) {
     expect(r.events).toEqual([]);
   });
 }
+
+// B2-04zzu：返利判定里的配置一律在调用方事务上读；键、次数与判定结果不变。
+const PERIOD_BASIS = 'settle.period_basis';
+const JD_SWITCH = 'orders.jd.refunded_quantity_r9_enabled';
+const UNMAPPED_SWITCH = 'order_sync.unmapped_status_hold.enabled';
+const RECEIVED = {
+  platform_status: 'RECEIVED',
+  user_id: 'unit-user',
+  locked: false,
+  hold: false,
+  received_at: at(0),
+  received_synced_at: null,
+  settle_period: null,
+  settle_commission_fen: null,
+  row_version: 1,
+} as const;
+const JD_EMPTY = { ...RECEIVED, platform: 'jd', quantity: 2, refunded_quantity: 2 } as const;
+
+function transactionReads(values: Readonly<Record<string, unknown>>, configOn = true) {
+  const reads: string[] = [];
+  const reader = (handle: string) => ({
+    get: (_app: string, key: string) => {
+      reads.push(`${handle}:${key}`);
+      return Promise.resolve(values[key]);
+    },
+  });
+  const warnings: Record<string, unknown>[] = [];
+  const events: string[] = [];
+  const own: RebateDependencies = {
+    ...deps,
+    logger: {
+      ...deps.logger,
+      warn: (fields: unknown) => {
+        warnings.push(fields as Record<string, unknown>);
+      },
+    } as RebateDependencies['logger'],
+    events: {
+      publish: (_trx: unknown, event: { name: string }) => {
+        events.push(event.name);
+        return Promise.resolve();
+      },
+    } as unknown as RebateDependencies['events'],
+    config: reader('pool'),
+    ...(configOn ? { configOn: (trx) => reader(trx.isTransaction ? 'transaction' : 'other') } : {}),
+  };
+  return { own, reads, warnings, events };
+}
+
+/** 改返利状态的那条 UPDATE；没有写就是空。 */
+const statusWrites = (log: readonly string[]) =>
+  log.filter((sql) => sql.startsWith('update "app"."orders"') && sql.includes('"rebate_status" ='));
+
+async function importOne(patch: Record<string, unknown>, t: ReturnType<typeof transactionReads>) {
+  const log: string[] = [];
+  const db = database([], { updated_at: at(3), answered_at: null }, log, 'UNATTRIBUTED', patch);
+  const port = createRebatePort(t.own);
+  await db.transaction().execute((trx) =>
+    port.onImported(trx, {
+      app_id: APP,
+      order_id: ORDER,
+      attr_at: ATTR_AT,
+    } as unknown as Parameters<typeof port.onImported>[1]),
+  );
+  return log;
+}
+
+it('[AC-B2-04zzu-U#11] 首次入库已收货：结算周期取法在调用方事务上读一次；未配置进 WAITING，不支持的取值停在 ESTIMATED', async () => {
+  for (const [basis, received] of [
+    [undefined, true],
+    ['unit-unsupported', false],
+  ] as const) {
+    const t = transactionReads({ [`${PERIOD_BASIS}.taobao`]: basis });
+    const log = await importOne(RECEIVED, t);
+    expect(t.reads).toEqual([`transaction:${PERIOD_BASIS}.taobao`]);
+    const writes = statusWrites(log);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.includes('"settle_period"')).toBe(received);
+  }
+});
+
+it('[AC-B2-04zzu-U#12] 京东剩余数量为 0：首次入库与同步更新都在调用方事务上读退件数开关一次；开则作废', async () => {
+  const imported = transactionReads({ [JD_SWITCH]: true });
+  await importOne(JD_EMPTY, imported);
+  expect(imported.reads).toEqual([`transaction:${JD_SWITCH}`]);
+  expect(imported.events).toContain('order.invalidated');
+
+  const updated = transactionReads({ [JD_SWITCH]: true });
+  const port = createRebatePort(updated.own);
+  const db = database([], { updated_at: at(3), answered_at: null }, [], 'WAITING', JD_EMPTY);
+  await db.transaction().execute((trx) =>
+    port.onUpdated(trx, { ...change(0n), settle_commission_fen: null }, {
+      event: null,
+      raw_status: 'RECEIVED',
+    } as unknown as Parameters<typeof port.onUpdated>[2]),
+  );
+  expect(updated.reads).toEqual([`transaction:${JD_SWITCH}`]);
+  expect(updated.events).toContain('order.invalidated');
+});
+
+it('[AC-B2-04zzu-U#13] 未映射状态暂缓的开关在调用方事务上读一次；关则只告警、不写', async () => {
+  const t = transactionReads({ [UNMAPPED_SWITCH]: false });
+  const log: string[] = [];
+  const db = database([], { updated_at: at(3), answered_at: null }, log, 'WAITING', RECEIVED);
+  const port = createRebatePort(t.own);
+  await db
+    .transaction()
+    .execute((trx) =>
+      port.onUnmappedStatus(
+        trx,
+        { app_id: APP, order_id: ORDER, attr_at: ATTR_AT, rebate_status: 'WAITING' },
+        { event: null, raw_status: 'unit-unmapped' },
+      ),
+    );
+  expect(t.reads).toEqual([`transaction:${UNMAPPED_SWITCH}`]);
+  expect(t.warnings).toMatchObject([{ outcome: 'hold_disabled' }]);
+  expect(log).toEqual([]);
+});
+
+it('[AC-B2-04zzu-U#14] 入账前守卫的退件数开关在入账事务上读一次：开则作废，关则告警并照常入账', async () => {
+  for (const enabled of [true, false]) {
+    const t = transactionReads({ [JD_SWITCH]: enabled });
+    const db = database([], { updated_at: at(3), answered_at: null }, [], 'WAITING', JD_EMPTY);
+    const guard = createJdRemainingZeroGuard(t.own);
+    const voided = await db
+      .transaction()
+      .execute((trx) => guard(trx, { appId: APP, orderId: ORDER, attrAt: ATTR_AT }));
+    expect(voided).toBe(enabled);
+    expect(t.reads).toEqual([`transaction:${JD_SWITCH}`]);
+    expect(t.events).toEqual(enabled ? ['order.invalidated'] : []);
+    expect(t.warnings).toHaveLength(enabled ? 0 : 1);
+  }
+});
+
+it('[AC-B2-04zzu-U#15] 不给 configOn 时退回 config，键与次数相同', async () => {
+  const t = transactionReads({ [JD_SWITCH]: false }, false);
+  await importOne(JD_EMPTY, t);
+  expect(t.reads).toEqual([`pool:${JD_SWITCH}`, `pool:${PERIOD_BASIS}.jd`]);
+});

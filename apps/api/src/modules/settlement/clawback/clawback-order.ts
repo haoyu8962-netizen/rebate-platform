@@ -277,6 +277,11 @@ export interface ClawbackDependencies {
   readonly config: {
     get(appId: string, key: string): Promise<unknown>;
   };
+  /**
+   * The same configuration read on the caller's transaction, so the read never waits for a second
+   * pool connection; production always gives it (without it `config` is read).
+   */
+  readonly configOn?: (trx: Transaction<DB>) => ClawbackDependencies['config'];
   readonly events: Pick<EventBus, 'publish'>;
   /**
    * B2-04zk (BR-CALC-15, BR-CALC-27; FU-CREDITED-AMOUNT-ROWS): commission's estimates port. After
@@ -554,6 +559,7 @@ function subContextOf(command: ClawbackCommand): ReasonSubContext {
 
 export function createClawbackOrder(deps: ClawbackDependencies): ClawbackOrder {
   const { clock, logger, ledger, gate, events } = deps;
+  const configOn = (trx: Transaction<DB>) => deps.configOn?.(trx) ?? deps.config;
   const settlements = createSettlementRecords({ clock });
   const reasonSubMaps = deps.reasonSubMaps ?? defaultReasonSubMaps();
 
@@ -1186,7 +1192,7 @@ export function createClawbackOrder(deps: ClawbackDependencies): ClawbackOrder {
     if (base === booked.base) {
       return { outcome: 'estimate_archived', orderKey: key, reconDiff: 'none' };
     }
-    if (switchedOff(await deps.config.get(order.app_id, DIFF_SWITCH))) {
+    if (switchedOff(await configOn(trx).get(order.app_id, DIFF_SWITCH))) {
       return { outcome: 'estimate_archived', orderKey: key, reconDiff: 'disabled' };
     }
     const refId = `${key}#EST#${String(estimate)}`;
@@ -1555,7 +1561,7 @@ export function createClawbackOrder(deps: ClawbackDependencies): ClawbackOrder {
     const refundRoute = refundQuantityRoute(
       order,
       order.platform === 'jd' && refundQuantityIncreased(order)
-        ? jdRefundR9Enabled(await deps.config.get(order.app_id, JD_REFUND_R9_SWITCH))
+        ? jdRefundR9Enabled(await configOn(trx).get(order.app_id, JD_REFUND_R9_SWITCH))
         : false,
     );
     if (refundRoute === 'alert_only') {

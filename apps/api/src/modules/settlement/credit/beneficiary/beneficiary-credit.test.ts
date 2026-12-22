@@ -15,7 +15,11 @@ import { expect, it, vi } from 'vitest';
 import type { OrderNets } from '../../../ledger/index.ts';
 import { FixedClock } from '../../../platform/index.ts';
 import type { CreditSnapshot } from '../credit-order.ts';
-import { attributionUnchanged, createBeneficiaryCredit } from './beneficiary-credit.ts';
+import {
+  attributionUnchanged,
+  createBeneficiaryCredit,
+  type BeneficiaryCreditDependencies,
+} from './beneficiary-credit.ts';
 
 type Answer = (query: CompiledQuery) => QueryResult<unknown> | undefined;
 
@@ -77,7 +81,12 @@ const ATTR_AT = new Date('2032-06-20T10:00:00+08:00');
  * re-statement only); the direct's first_credit obligation was opened on version 1.
  * booked_base 850 → direct 1000 bp owes 85; self 425 credited at R5; receivable 1000 − 85.
  */
-function scenario(options: { readonly attribution: boolean } = { attribution: true }) {
+function scenario(
+  options: {
+    readonly attribution: boolean;
+    readonly postcheck?: NonNullable<BeneficiaryCreditDependencies['postcheck']>;
+  } = { attribution: true },
+) {
   const { db, queries } = fakeDb((q) => {
     const text = q.sql;
     if (/select "platform", "sub_order_id", "attr_at" from "app"."orders"/.test(text)) {
@@ -179,6 +188,7 @@ function scenario(options: { readonly attribution: boolean } = { attribution: tr
     },
     readSnapshot,
     ...(options.attribution ? { readAttribution } : {}),
+    ...(options.postcheck === undefined ? {} : { postcheck: options.postcheck }),
     readOrderNets: vi.fn(async () => nets),
     appendBeneficiaryEvent: vi.fn(async () => undefined),
   });
@@ -260,4 +270,28 @@ it('[AC-B2-04q] without readAttribution the fallback is the asserting snapshot r
   });
   expect(post).not.toHaveBeenCalled();
   expect(queries.some((q) => q.sql.startsWith('update "app"."beneficiary_credits"'))).toBe(false);
+});
+
+it('[AC-B2-04zzu-U#10] the confirmation switch of the supplement credit is read once, on its transaction: unset sends the job, false sends none, the credit is the same', async () => {
+  for (const [value, jobs] of [
+    [undefined, 1],
+    [false, 0],
+  ] as const) {
+    const pooled = vi.fn(async () => value);
+    const get = vi.fn(async () => value);
+    const configOn = vi.fn((trx: { readonly isTransaction: boolean }) => {
+      expect(trx.isTransaction).toBe(true);
+      return { get };
+    });
+    const send = vi.fn(async () => undefined as never);
+    const { run } = scenario({
+      attribution: true,
+      postcheck: { queue: { send }, config: { get: pooled }, configOn },
+    });
+    expect(await run()).toMatchObject({ outcome: 'credited', amountFen: 85n });
+    expect(configOn).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls).toEqual([[APP, 'ledger.credit_postcheck.enabled']]);
+    expect(pooled).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(jobs);
+  }
 });

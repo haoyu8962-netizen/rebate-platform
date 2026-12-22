@@ -2519,10 +2519,18 @@ export function orderSnapshotPort(
 /** B1-10n: the sync's hooks plus the R6 / R7 command of the rights command. */
 type ProductionRebatePort = ReturnType<OrderRebatePortFactory> & Pick<RebatePort, 'apply'>;
 
+/** settlement's configuration over content's reader on `db` or on the caller's transaction. */
+function settlementConfigOn(clock: Clock) {
+  return (on: Kysely<Database>) => ({
+    get: async (appId: string, key: string): Promise<unknown> =>
+      (await createContentReader({ db: on, clock }).configValue(appId, key))?.value,
+  });
+}
+
 /**
  * B1-10n: settlement's post-credit clawback (R8 / R9 / R9b) on the worker, over the same owners'
  * exports as the settle handler's credit. Building it reads nothing. orders' own pending port takes
- * CLAWBACK_NO_COMMISSION. config.get takes no transaction, as in rebatePortFactory.
+ * CLAWBACK_NO_COMMISSION. The configuration is read on the caller's transaction (configOn).
  */
 function orderClawback(assembly: OrderRebateAssembly, crypto: FieldCrypto): ClawbackOrder {
   const { db, clock, logger, events } = assembly;
@@ -2548,10 +2556,8 @@ function orderClawback(assembly: OrderRebateAssembly, crypto: FieldCrypto): Claw
     // commission's writer takes the clock as its third argument, as in the settle handler.
     appendBeneficiaryEvent: (trx, input) => appendBeneficiaryEvent(trx, input, { clock }),
     pending: createClawbackPendingPort({ clock }),
-    config: {
-      get: async (appId, key) =>
-        (await createContentReader({ db, clock }).configValue(appId, key))?.value,
-    },
+    config: settlementConfigOn(clock)(db),
+    configOn: settlementConfigOn(clock),
     // B2-04zk: the same commission port as the rebate port's (rows of the version, no balances).
     estimates: createCommissionEstimates({ clock, ...orderEstimateSource }),
   });
@@ -2564,8 +2570,8 @@ function orderClawback(assembly: OrderRebateAssembly, crypto: FieldCrypto): Claw
  * Building reads nothing.
  * - estimates: commission's port over the same order read and fee rule as orderSnapshotPort.
  * - audit: admin's system audit on the caller's transaction (commits and rolls back with the hold).
- * - config: content's config_items, read again on every call on `db`: the port's config.get takes
- *   no transaction, so like the sync's source ports it uses a second pool connection.
+ * - config: content's config_items, read again on every call; configOn reads them on the caller's
+ *   transaction, so the read never waits for a second pool connection.
  * - onBlacklistHit: settlement has no such method. Its apply with BLACKLIST_HIT is R6 from
  *   UNATTRIBUTED, ESTIMATED and WAITING, decided before any base is read, so the amounts stay null.
  *   orders calls it only for an uncredited order; a credited one gets the review event from orders
@@ -2579,10 +2585,8 @@ export function rebatePortFactory(): (assembly: OrderRebateAssembly) => Producti
       clock,
       logger,
       events,
-      config: {
-        get: async (appId, key) =>
-          (await createContentReader({ db, clock }).configValue(appId, key))?.value,
-      },
+      config: settlementConfigOn(clock)(db),
+      configOn: settlementConfigOn(clock),
       estimates: createCommissionEstimates({ clock, ...orderEstimateSource }),
       audit: createSystemAuditWriter({ clock, sensitiveKeys: SENSITIVE_KEYS }),
     });
@@ -4247,7 +4251,7 @@ export function workerPushSendCore(config: AppConfig): (clock: Clock) => PushSen
  */
 /**
  * B2-04ze (D10-443): SettlementModule.forWorker with the owners' exports (worker entry only).
- * content's switches are read fresh on the worker's handle (the executor caches at most 10 s).
+ * content's switches are read fresh on the given handle (the executor caches at most 10 s).
  */
 function settlementWorkerModule(): DynamicModule {
   const ports: Parameters<typeof SettlementModule.forWorker>[0] = {

@@ -132,6 +132,22 @@ export interface CreditInviteTriggerInput {
   readonly booked_base_fen: bigint;
 }
 
+/** The post-credit confirmation's queue and switch (ledger application/credit-postcheck.ts). */
+export interface CreditPostcheckSource extends CreditPostcheckEnqueue {
+  /** The switch read on the credit's own transaction; production always gives it (else `config`). */
+  readonly configOn?: (trx: Transaction<DB>) => CreditPostcheckEnqueue['config'];
+}
+
+/** `postcheck` with its switch read on `trx`, so the read never waits for a second pool connection. */
+export function postcheckOn(
+  postcheck: CreditPostcheckSource | undefined,
+  trx: Transaction<DB>,
+): CreditPostcheckEnqueue | undefined {
+  return postcheck?.configOn === undefined
+    ? postcheck
+    : { queue: postcheck.queue, config: postcheck.configOn(trx) };
+}
+
 export interface CreditOrderDependencies {
   /**
    * B2-04zzc: optional. When given, R5 calls it once per credited order on the credit's own
@@ -145,7 +161,7 @@ export interface CreditOrderDependencies {
    * B2-02t (BR-FUND-19, D10-1038): optional. When given, the credit enqueues the post-credit
    * confirmation on its own transaction (ledger/application/credit-postcheck.ts).
    */
-  readonly postcheck?: CreditPostcheckEnqueue;
+  readonly postcheck?: CreditPostcheckSource;
   /**
    * B2-04zzh (D10-923; BR-CALC-15, BR-FUND-07, BR-FUND-04 ⑨): optional. Called on the credit's own
    * transaction after the step-2 checks passed, with the order key lock held. true: the guard voided
@@ -530,7 +546,7 @@ export function createCreditOrder(deps: CreditOrderDependencies): CreditOrder {
     }
 
     // B2-02t (BR-FUND-19): the post-credit confirmation of the vouchers above, same transaction.
-    await enqueueCreditPostcheck(deps.postcheck, trx, {
+    await enqueueCreditPostcheck(postcheckOn(deps.postcheck, trx), trx, {
       app_id: appId,
       order_id: orderId,
       vouchers: postchecked,

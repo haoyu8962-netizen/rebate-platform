@@ -23,7 +23,8 @@
 //           switch, so this pause may be the run's last move);
 //        d. today's asset snapshot (deps.snapshotStatus for D = the day before the +08:00
 //           accounting date of clock.now()) neither complete nor timed out: 'snapshot_pending',
-//           nothing written;
+//           nothing written. That date, read once right before the check, is the day the run is on
+//           (step 4): midnight passing after the check is seen before the first item;
 //        e. CONFIRMED → EXECUTING through the generated settle-batch transition() (event START), CAS
 //           on (status, row_version); started_at = clock.now(). A lost CAS: 'busy'.
 //      EXECUTING (SB9, no live executor since step 2 succeeded): the snapshot check d (else
@@ -32,8 +33,8 @@
 //   4. Item loop: the items whose result is null, in ascending order_key of their order
 //      (order_keys: `${platform}:${sub_order_id}`); an item with a result is never executed again.
 //      Before each item:
-//        - read settle.auto.enabled and credit.enabled.<platform> through deps.config (a value is
-//          on only when it is true or 'on'; a missing credit.enabled is off, a missing
+//        - read settle.auto.enabled and credit.enabled.<platform> on the connection held
+//          (deps.configOn; on only when it is true or 'on'; a missing credit.enabled is off, a missing
 //          settle.auto.enabled takes the switch registry default (on); a cached value is at
 //          most 10 seconds old by deps.clock): either off → stop, EXECUTING → PARTIAL (SB7, event
 //          SWITCH_OFF, CAS), 'partial' (a value read off returns at once, the other one is not
@@ -180,6 +181,11 @@ export interface BatchExecutorDependencies {
   readonly logger: Pick<RootLogger, 'info' | 'warn' | 'error'>;
   /** content config reader: settle.auto.enabled, credit.enabled.<platform>. */
   readonly config: { get(appId: string, key: string): Promise<unknown> };
+  /**
+   * The same configuration read on the run's own connection (or its open transaction); production
+   * always gives it. Without it `config` is read.
+   */
+  readonly configOn?: (on: Kysely<DB>) => BatchExecutorDependencies['config'];
   /** ledger getAssetSnapshotStatus (B2-04w); D is the snapshot's own accounting date. */
   snapshotStatus(
     db: Kysely<DB>,
@@ -377,12 +383,13 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
    * the instant before the first one (deps.clock), so "both on" never rests on an aged value; else
    * both are read again, at most SWITCH_READ_ROUNDS times, then SwitchReadStale.
    */
-  async function switchesOn(appId: string, platform: string): Promise<boolean> {
+  async function switchesOn(on: Kysely<DB>, appId: string, platform: string): Promise<boolean> {
+    const config = deps.configOn?.(on) ?? deps.config;
     for (let round = 0; round < SWITCH_READ_ROUNDS; round += 1) {
       const startedMs = clock.now().getTime();
-      const auto = autoSwitchValue(await deps.config.get(appId, AUTO_SWITCH));
+      const auto = autoSwitchValue(await config.get(appId, AUTO_SWITCH));
       if (!switchOn(auto)) return false;
-      const credit = await deps.config.get(appId, `credit.enabled.${platform}`);
+      const credit = await config.get(appId, `credit.enabled.${platform}`);
       if (!switchOn(credit)) return false;
       const elapsedMs = clock.now().getTime() - startedMs;
       if (elapsedMs >= 0 && elapsedMs <= SWITCH_CACHE_TTL_MS) return true;
@@ -676,8 +683,8 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
 
   /**
    * Steps 3–5, with the liveness lock held by `conn`. Every statement of the run (batch CAS, item
-   * transactions, snapshot reads) goes over that one connection: losing it loses the lock and
-   * fails the run at its next statement, and a run never waits for a second pool connection while
+   * transactions, switch and snapshot reads) goes over that one connection: losing it loses the lock
+   * and fails the run at its next statement, and a run never waits for a second pool connection while
    * holding one. Inside a transaction only `trx` is used (`conn` is busy until it ends).
    */
   async function owned(conn: Kysely<DB>, input: BatchExecuteInput): Promise<BatchExecuteResult> {
@@ -686,6 +693,9 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
     if (batch === undefined) return result('idle');
     const fields = { app_id: batch.app_id, batch_id: batch.batch_id };
     let version = batch.row_version;
+    // The day the run is on: taken once, right before the snapshot check, and shared with the item
+    // loop, so the first dayCheck sees a midnight passed after it was taken.
+    let day: string;
 
     if (batch.status === 'CONFIRMED') {
       // SB5 a: only SB10 may start a batch stopped by a switch.
@@ -698,7 +708,7 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
         if (clock.now().getTime() < batch.scheduled_at.getTime()) return result('not_due');
       }
       // SB5 c: the switches, before the snapshot check.
-      if (!(await switchesOn(batch.app_id, batch.platform))) {
+      if (!(await switchesOn(conn, batch.app_id, batch.platform))) {
         // The pause and settle.run_done (step 6) on one transaction: a paused batch no longer
         // blocks its run, so this pause may be the run's last move.
         try {
@@ -718,7 +728,8 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
         return result('switched_off');
       }
       // SB5 d: BR-FUND-18.
-      if (!(await snapshotReady(conn, batch.app_id, accountingDate(clock.now())))) {
+      day = accountingDate(clock.now());
+      if (!(await snapshotReady(conn, batch.app_id, day))) {
         return result('snapshot_pending');
       }
       // SB5 e.
@@ -735,7 +746,8 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
       logger.info({ ...fields, event: 'settle_batch_started' }, 'settle batch started');
     } else if (batch.status === 'EXECUTING') {
       // SB9: no live executor (the lock was free); the snapshot guard applies again.
-      if (!(await snapshotReady(conn, batch.app_id, accountingDate(clock.now())))) {
+      day = accountingDate(clock.now());
+      if (!(await snapshotReady(conn, batch.app_id, day))) {
         return result('snapshot_pending');
       }
       const to = nextState(batch.status, 'TAKE_OVER');
@@ -767,10 +779,9 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
       return result('partial');
     };
 
-    let day = accountingDate(clock.now());
     for (const item of await loadItems(conn, input)) {
       // BR-FUND-04 ⑦: both switches before every item; either off → SB7.
-      if (!(await switchesOn(batch.app_id, batch.platform))) return switchedOff();
+      if (!(await switchesOn(conn, batch.app_id, batch.platform))) return switchedOff();
       const before = await dayCheck(conn, batch.app_id, day);
       if (before === null) {
         logger.warn({ ...fields, event: 'settle_batch_day_rollover' }, 'settle batch paused');
@@ -783,7 +794,9 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
           // order key lock (taken inside credit() / execute()).
           await lockCreditGateShared(trx, batch.app_id, batch.platform);
           // BR-FUND-04 ⑦: the wait for the gate counts; re-read both switches before crediting.
-          if (!(await switchesOn(batch.app_id, batch.platform))) throw new SwitchedOffUnderGate();
+          if (!(await switchesOn(trx, batch.app_id, batch.platform))) {
+            throw new SwitchedOffUnderGate();
+          }
           const write = await executeItem(trx, batch, item);
           await writeItem(trx, batch, item, write);
           if (write.result === 'credited') await countCredit(trx, batch);

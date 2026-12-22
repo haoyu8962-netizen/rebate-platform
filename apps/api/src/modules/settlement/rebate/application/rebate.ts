@@ -142,6 +142,11 @@ export interface RebateDependencies {
     get(appId: string, key: string): Promise<unknown>;
   };
   /**
+   * The same configuration read on the caller's transaction, so the read never waits for a second
+   * pool connection; production always gives it (without it `config` is read).
+   */
+  readonly configOn?: (trx: Transaction<DB>) => RebateDependencies['config'];
+  /**
    * Commission-owned valuation boundary. bases is read-only, uses frozen snapshot terms
    * and effective commission (settlement wins); null means unknown, never zero.
    * before = the effective base the order's current estimate was last valued on (commission-stored;
@@ -298,6 +303,7 @@ function refOf(order: { app_id: string; order_id: string; attr_at: Date }): Reba
 
 export function createRebatePort(deps: RebateDependencies): RebatePort {
   const { logger } = deps;
+  const configOn = (trx: Transaction<DB>) => deps.configOn?.(trx) ?? deps.config;
   const settlements = createSettlementRecords({ clock: deps.clock });
   const reasonSubMaps = deps.reasonSubMaps ?? defaultReasonSubMaps();
 
@@ -424,7 +430,12 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
   }
 
   /** R4（BR-FUND-04 ②）：ESTIMATED 且平台已收货 / 结算；守卫不过只不迁移，不抛错。 */
-  async function tryReceive(d: Draft, row: OrderRow, now: Date): Promise<void> {
+  async function tryReceive(
+    trx: Transaction<DB>,
+    d: Draft,
+    row: OrderRow,
+    now: Date,
+  ): Promise<void> {
     if (d.state !== 'ESTIMATED' || !isReceivedOrSettled(row.platform_status)) return;
     const base = { app_id: row.app_id, platform: row.platform, rebate_status: d.state };
     if (row.received_at === null) {
@@ -438,7 +449,7 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
       );
       return;
     }
-    const basis = await deps.config.get(row.app_id, `settle.period_basis.${row.platform}`);
+    const basis = await configOn(trx).get(row.app_id, `settle.period_basis.${row.platform}`);
     if (!periodBasisSupported(basis)) {
       logger.error(
         { ...base, reason: 'PERIOD_BASIS_UNSUPPORTED', outcome: 'r4_guard' },
@@ -460,11 +471,12 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
    * 状态不变。首次入库（decideImport）与同步更新（decideUpdate）共用。
    */
   async function jdRemainingZeroVoids(
+    trx: Transaction<DB>,
     row: OrderRow,
     base: Record<string, unknown>,
   ): Promise<boolean> {
     if (!jdRemainingZero(row)) return false;
-    if (jdRefundR9Enabled(await deps.config.get(row.app_id, JD_REFUND_R9_SWITCH))) return true;
+    if (jdRefundR9Enabled(await configOn(trx).get(row.app_id, JD_REFUND_R9_SWITCH))) return true;
     logger.warn(
       {
         ...base,
@@ -479,7 +491,11 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
     return false;
   }
 
-  async function decideImport(row: OrderRow, now: Date): Promise<Plan | null> {
+  async function decideImport(
+    trx: Transaction<DB>,
+    row: OrderRow,
+    now: Date,
+  ): Promise<Plan | null> {
     const attributed = row.user_id !== null;
     const event = attributed ? 'IMPORT_ATTRIBUTED' : 'IMPORT_UNATTRIBUTED';
     // 入库时库内是存储默认值 UNATTRIBUTED；逻辑上的来源是「—」（R1 / R2 的 from 为 null）。
@@ -490,7 +506,7 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
       // P13：R1 / R2 后同事务按 R6 置 VOID，不生成预估。
       advance(d, 'PLATFORM_INVALID');
     } else if (
-      await jdRemainingZeroVoids(row, {
+      await jdRemainingZeroVoids(trx, row, {
         app_id: row.app_id,
         platform: row.platform,
         rebate_status: d.state,
@@ -500,7 +516,7 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
       advance(d, 'PLATFORM_INVALID');
     } else if (attributed) {
       if (hasEstimate(row.platform_status)) d.refresh = true;
-      await tryReceive(d, row, now);
+      await tryReceive(trx, d, row, now);
     }
     return finish(d, row.rebate_status);
   }
@@ -575,7 +591,7 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
       return finish(d, row.rebate_status);
     }
     // B2-04zzg：京东单本次同步后剩余数量 ≤ 0（两列由 orders 在同一事务写入，这里读锁内重读的行）。
-    if (await jdRemainingZeroVoids(row, base)) {
+    if (await jdRemainingZeroVoids(trx, row, base)) {
       advance(d, 'PLATFORM_INVALID');
       // BR-CALC-15（同 BASE_ZERO）：同一报文若也让 orders 推了佣金版本，该版本仍要有金额行；R6 照样不记账。
       if (nMoved) d.refresh = true;
@@ -636,7 +652,7 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
       // P2 / P14：进入付款时的预估视为首次预估（BR-FUND-03 / 07）。
       d.refresh = true;
     }
-    await tryReceive(d, row, now);
+    await tryReceive(trx, d, row, now);
     return finish(d, row.rebate_status);
   }
 
@@ -810,7 +826,7 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
     },
 
     async onImported(trx: Transaction<DB>, order: ImportedOrder): Promise<void> {
-      await execute(trx, refOf(order), 'sync', (row, now) => decideImport(row, now));
+      await execute(trx, refOf(order), 'sync', (row, now) => decideImport(trx, row, now));
     },
 
     async onUpdated(
@@ -837,7 +853,10 @@ export function createRebatePort(deps: RebateDependencies): RebatePort {
       source: OrderStatusSource,
     ): Promise<void> {
       void source;
-      const enabled = await deps.config.get(info.app_id, 'order_sync.unmapped_status_hold.enabled');
+      const enabled = await configOn(trx).get(
+        info.app_id,
+        'order_sync.unmapped_status_hold.enabled',
+      );
       if (!unmappedHoldEnabled(enabled)) {
         logger.warn(
           {
@@ -937,6 +956,11 @@ export interface JdRemainingZeroVoidDependencies {
   readonly config: {
     get(appId: string, key: string): Promise<unknown>;
   };
+  /**
+   * The same configuration read on the caller's transaction, so the read never waits for a second
+   * pool connection. The worker's credit always gives it; the one-off re-evaluation reads `config`.
+   */
+  readonly configOn?: (trx: Transaction<DB>) => JdRemainingZeroVoidDependencies['config'];
 }
 
 type RemainingZeroContext = 'credit' | 'reevaluate';
@@ -974,7 +998,8 @@ async function voidRemainingZeroLocked(
     platform: row.platform,
     rebate_status: from,
   };
-  if (!jdRefundR9Enabled(await deps.config.get(row.app_id, JD_REFUND_R9_SWITCH))) {
+  const config = deps.configOn?.(trx) ?? deps.config;
+  if (!jdRefundR9Enabled(await config.get(row.app_id, JD_REFUND_R9_SWITCH))) {
     if (context === 'credit') {
       deps.logger.warn(
         {

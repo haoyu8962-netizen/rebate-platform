@@ -124,6 +124,8 @@ export function createSettleWorkerHandler(
 ): JobHandler {
   const { db, clock, crypto, events, logger, queue } = runtime;
   const config = ports.config(db, clock);
+  // While a connection is held, the switches are read on it, never on a second one of the pool.
+  const configOn = (on: Kysely<DB>) => ports.config(on, clock);
   const ledger = ports.ledger(clock, events);
   const gate = createBeneficiaryGate({
     clock,
@@ -137,13 +139,13 @@ export function createSettleWorkerHandler(
   const appendBeneficiaryEvent = (trx: Transaction<DB>, input: BeneficiaryEventInput) =>
     ports.appendBeneficiaryEvent(trx, input, { clock });
   // B2-02t (BR-FUND-19, D10-1038): R5 and R5a enqueue the post-credit confirmation.
-  const postcheck = { queue, config };
+  const postcheck = { queue, config, configOn };
   const creditOrder = createCreditOrder({
     clock,
     logger,
     postcheck,
     // B2-04zzh (D10-923): a jd order with no item left is voided by R6 at credit when the switch is on.
-    remainingZeroGuard: createJdRemainingZeroGuard({ clock, logger, events, config }),
+    remainingZeroGuard: createJdRemainingZeroGuard({ clock, logger, events, config, configOn }),
     ledger,
     gate,
     readAttribution: ports.readAttribution,
@@ -172,6 +174,7 @@ export function createSettleWorkerHandler(
     clock,
     logger,
     config,
+    configOn,
     snapshotStatus: ports.snapshotStatus,
     creditOrder,
     creditBeneficiary: itemCredit(beneficiaryCredit),
@@ -181,7 +184,7 @@ export function createSettleWorkerHandler(
   const refresh = ports.regenerationRefresh?.(clock);
   const bill = createBillJob({
     clock,
-    config,
+    config: { get: (appId, key) => config.get(appId, key), on: configOn },
     logger,
     ...(refresh === undefined
       ? {}

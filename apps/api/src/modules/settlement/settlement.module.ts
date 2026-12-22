@@ -422,7 +422,7 @@ export class SettlementAdminModule {
                 { db, clock, logger: child, events: eventBus },
                 crypto,
               ),
-              config: ports.config(db, clock),
+              configOn: (trx) => ports.config(trx, clock),
             };
           },
         },

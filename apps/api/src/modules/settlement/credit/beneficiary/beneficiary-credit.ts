@@ -56,7 +56,6 @@ import type { Transaction } from 'kysely';
 import {
   creditPostcheckKindOf,
   enqueueCreditPostcheck,
-  type CreditPostcheckEnqueue,
   type CreditPostcheckVoucher,
   type Ledger,
   type OrderNetSelection,
@@ -76,11 +75,13 @@ import {
   readOpenObligationKeys,
   type ObligationRow,
 } from './beneficiary-credit-store.ts';
-import type {
-  BeneficiaryEventInput,
-  CreditRole,
-  CreditSnapshot,
-  CreditSnapshotSelection,
+import {
+  postcheckOn,
+  type BeneficiaryEventInput,
+  type CreditPostcheckSource,
+  type CreditRole,
+  type CreditSnapshot,
+  type CreditSnapshotSelection,
 } from '../credit-order.ts';
 
 export interface BeneficiaryCreditDependencies {
@@ -89,7 +90,7 @@ export interface BeneficiaryCreditDependencies {
    * enqueues the post-credit confirmation on its own transaction, with the net before the voucher
    * (ledger/application/credit-postcheck.ts). Deferred items do not.
    */
-  readonly postcheck?: CreditPostcheckEnqueue;
+  readonly postcheck?: CreditPostcheckSource;
   readonly clock: Clock;
   readonly logger: Pick<RootLogger, 'info' | 'warn' | 'error'>;
   readonly ledger: Pick<Ledger, 'openUserAccount' | 'lockBalances' | 'post'>;
@@ -593,7 +594,7 @@ export function createBeneficiaryCredit(deps: BeneficiaryCreditDependencies): Be
       now,
     );
     // B2-02t (BR-FUND-19): the post-credit confirmation of the voucher above, same transaction.
-    await enqueueCreditPostcheck(deps.postcheck, trx, {
+    await enqueueCreditPostcheck(postcheckOn(deps.postcheck, trx), trx, {
       app_id: appId,
       order_id: orderId,
       vouchers: postchecked,
