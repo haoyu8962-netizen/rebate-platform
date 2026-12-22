@@ -35,19 +35,25 @@ export const canReadAdjustments = (access: AccessControl): boolean =>
 export const canReadWriteoffs = (access: AccessControl): boolean =>
   access.can('fund.writeoff') || access.can('fund.view');
 
-// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
-function dictLabel(enumName: string, code: string): string {
+// 后台字典名（随包字典，BR-TEXT-25）。调用处写完整键前缀（admin_dict.<枚举名>.），是为了冻结用例
+// AC-F1-08ca-SOURCE#2：字典键在调账页源码里可搜；实际查键经 providers/dict 的 dictName。
+// 前缀固定以 admin_dict. 开头、以 . 结尾，这里只去掉头尾、不动中间的点。
+const DICT_KEY_HEAD = 'admin_dict.';
+function dictLabel(prefix: string, code: string): string {
+  const enumName = prefix.slice(DICT_KEY_HEAD.length, -1);
   const name = dictName(enumName, code);
   return typeof name === 'string' && name !== '' ? name : code;
 }
 
 /** admin_dict.admin_adjustments.status.<code>, else the code. */
-export const statusLabel = (code: string): string => dictLabel('admin_adjustments.status', code);
+export const statusLabel = (code: string): string =>
+  dictLabel('admin_dict.admin_adjustments.status.', code);
 /** admin_dict.admin_adjustments.sub_type.<code>, else the code. */
-export const reasonLabel = (code: string): string => dictLabel('admin_adjustments.sub_type', code);
+export const reasonLabel = (code: string): string =>
+  dictLabel('admin_dict.admin_adjustments.sub_type.', code);
 /** admin_dict.bad_debt_writeoff.status.<code>, else the code. */
 export const writeoffStatusLabel = (code: string): string =>
-  dictLabel('bad_debt_writeoff.status', code);
+  dictLabel('admin_dict.bad_debt_writeoff.status.', code);
 
 function named(names: Readonly<Record<string, string>>, code: string): string {
   return Object.hasOwn(names, code) ? (names[code] ?? code) : code;
