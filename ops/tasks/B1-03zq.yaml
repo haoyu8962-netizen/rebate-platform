@@ -1,0 +1,32 @@
+id: B1-03zq
+repo: rebate-platform
+title: '风控规则场景编码统一（二）：迁移把已存的 withdrawal 改成 withdraw（B1-03zp 拆出，等它部署到每个在用环境、旧进程都退出后再做）'
+type: impl
+# 2026-12-23 入账（编排 D10-4475、D10-4482）。由 B1-03zp 拆出：资金评审两轮指出，登记代码与迁移同一次发布时，旧进程在迁移之后、退出之前会再登记一行 withdrawal，之后没有东西改它。00 §8 第 ① 类：scene 只供后台清单展示与排序，不参与判定。
+# **开工前置（三条都满足才认领，合并了 B1-03zp 不等于满足）**：B1-03zp 已部署到每个在用的环境；旧进程都已退出；staging 操作记录里有这次部署的记录。PR 正文写明各环境的部署提交与核对时间。前置未满足前不派工、不写测。
+# 做：新迁移 db/migrations/<落地时下一个空号>_risk-rules-scene-withdraw.sql：首行 -- Up Migration；SET LOCAL lock_timeout '5s'、statement_timeout '60s'；一条 UPDATE app.risk_rules SET scene = 'withdraw' WHERE scene = 'withdrawal'。不动 rule_id、status、version、row_version、updated_at。文件头写恢复方式（按 rule_id = SAME_DEVICE_MULTI_ACCOUNT 反改，不能只按 scene）。只改数据，schema.sql 预期不变（编排在沙箱外跑迁移与 pnpm db:snapshot 确认）。
+# 原文存在 couli-runs/B1-03zq/original/（SHA256SUMS 同目录），搬入时逐字节核对：
+#   迁移的语句部分（去掉以 -- 开头的行，sql-body.txt）f9b121541a31aee39bd7c75d0765086fa4c4c00b149dbefcb44d8bf2bfaad6e3；当时的整份文件 99703ce2a50e76e5b8a45e417a4b283c89cee080ee1db29a074e5ec582ee394b。语句逐字节不变；文件头说明与编号按搬入时的情况改（原文写着「本任务同时改了登记代码」，拆开后不成立）。
+#   规则测试 kit.ts 1f4b2a4564922ffdafb217576c7548d6d44437ca2b77fe02dc7cb032dee1e5b9
+#   规则测试 list.int.test.ts（#3）59d92eff6aa2b084baf50c695edf663a6ca0ec4d2fd788fac2a1f738199b1ecc
+#   规则测试 migration.int.test.ts（#2）aaacd15c8b82cbb26c30d88a24178b2f246d81fc5fa491c46debbf72c54d24c5：用例体从 B1-03zp 的 rules.int.test.ts 原样截出（block-2.txt db7ccd86d03385c11a0e1d8b465fc3a4fe84ade1a9548c6740387fe89ecef6bc），文件头的引入只删用不到的 setup、trio。
+# 规则测试：上面三份原样搬入 test/spec/risk/rule-scene-unify/，编号保留 [AC-B1-03zp#2]、[AC-B1-03zp#3]，不改断言；Codex 写于 B1-03zp 写测第 1 次，主干上因断言而红、规则测试评审 r1 通过，在 B1-03zp 拆分前的头 2199e3836 上测试机全绿。搬入后重跑先红。kit.ts 断言全库恰有一个这样的 UPDATE 迁移，不得再加第二个。
+# 不做：删字典键 withdrawal；加 CHECK 或枚举；改 ref_type；改登记代码；改冻结测试里的种子。
+# 评审：迁移落在 MONEY_PATHS（db/migrations/**），按门禁带证据文件、走资金评审路径（只改 risk_rules，不碰资金表）。现有规则测试一律不改、须全绿，多红一条就停下报编排。证据边界照实写：各环境改前有几行 withdrawal，能只读查到的写数字，查不到的写没查。
+refs: [BR-ID-36, BR-TEXT-25]
+refs_hash:
+  BR-ID-36: a1ba5ce1e5fe
+  BR-TEXT-25: 85c5b4fc89d7
+deps: [B1-03zp]
+paths:
+  - 'db/migrations/*_risk-rules-scene-withdraw.sql' # 新增，号取落地时下一个空号
+test_paths:
+  - 'test/spec/risk/rule-scene-unify/**' # 只新增三个文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/risk/**'
+  - 'test/spec/payout/{risk-rule-toggle,locked-recheck}/**'
+  - 'test/spec/db/risk/**'
+status: todo
