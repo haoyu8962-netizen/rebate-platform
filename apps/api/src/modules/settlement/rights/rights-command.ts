@@ -948,7 +948,9 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
         (failed && !kept) ||
         (stored.status === 'PROCESSING' && status !== 'PROCESSING') ||
         (stored.status === 'WAIT_COMMISSION' && status === 'SUCCEEDED') ||
-        (withoutResult(stored) && status === 'WAIT_COMMISSION') ||
+        (isAfterCredit(order.rebate_status) &&
+          withoutResult(stored) &&
+          status === 'WAIT_COMMISSION') ||
         reopens;
       if (!resolves) {
         if (kept) {

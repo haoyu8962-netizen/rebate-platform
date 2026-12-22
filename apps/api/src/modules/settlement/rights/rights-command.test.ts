@@ -782,3 +782,24 @@ it.each(['UNATTRIBUTED', 'ESTIMATED', 'WAITING'])(
     expect(m.logger.warn).not.toHaveBeenCalled();
   },
 );
+
+it.each(['UNATTRIBUTED', 'ESTIMATED', 'WAITING'])(
+  '[AC-B2-04zzt-U#26] %s 订单上带应扣佣金、还在等的记录收到没给应扣佣金的成功：duplicate，记录与订单一列不写',
+  async (rebateStatus) => {
+    const waiting = waitingRow({
+      platform_rights_no: 'TB-UNIT-X',
+      deduction_commission_fen: 200n,
+    });
+    const m = await memory(
+      { rebate_status: rebateStatus, rights_pending: true },
+      { rights: [{ ...waiting }] },
+    );
+    expect(await m.record({ status: 'SUCCEEDED', deduction_commission_fen: null })).toEqual({
+      kind: 'duplicate',
+    });
+    expect(m.rights).toEqual([waiting]);
+    expect(m.order).toMatchObject({ rights_pending: true, row_version: 3 });
+    expect(m.applied()).toEqual([]);
+    expect(store.resolvePending).not.toHaveBeenCalled();
+  },
+);
