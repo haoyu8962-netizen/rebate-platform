@@ -10,15 +10,27 @@ import { until } from '../close/kit.ts';
 import { payOrder, type Fixture, type OrderRow } from '../orders/kit.ts';
 import {
   orderRefundNotice,
+  refundChannels,
+  refundQueryJob,
   refundRow,
   refundVoucherOf,
   refundedAnswer,
+  seedPaid,
+  seedRefund,
   voucherShape,
   type RefundChannels,
   type RefundNotice,
   type RefundRow,
 } from '../refund/kit.ts';
-import { fulfillments, receiptOf, vouchers } from '../result/kit.ts';
+import {
+  fulfillments,
+  jobKit,
+  payJobHandler,
+  receiptOf,
+  received,
+  vouchers,
+  withNotify,
+} from '../result/kit.ts';
 
 export const WAIT_MS = 7_000;
 
@@ -156,4 +168,56 @@ export async function expectEntitlement(
       refunded_fen: refundedFen,
     },
   ]);
+}
+
+export async function expectNoRefundVoucher(f: Fixture): Promise<void> {
+  expect((await vouchers(f)).filter((book) => book.voucher_kind === 'PAY_REFUND')).toEqual([]);
+}
+
+export async function refundQueueRollback(f: Fixture, fault: 'null' | 'throw') {
+  const channel = 'wechat_pay';
+  const { channels } = refundChannels(f);
+  await withNotify(f, channels, async ({ queue }) => {
+    const real = await jobKit(f, channels, { queue });
+    const order = await seedPaid(f, real, channel);
+    const run = await payJobHandler(real);
+    await run(
+      received('biz.reconcile', {
+        app_id: order.app_id,
+        biz_type: order.biz_type,
+        biz_ref: order.biz_ref,
+      }),
+    );
+    await expectEntitlement(f, order, 'active', 0n);
+
+    const target = { type: 'pay_order', id: order.id } as const;
+    const refund = await seedRefund(f, target, { amount_fen: order.amount_fen });
+    scriptRefund(channels, order, refund);
+    const broken = await jobKit(f, channels, {
+      queue: {
+        async send(queueName, name, payload, options) {
+          if (name !== 'biz.reconcile') return queue.send(queueName, name, payload, options);
+          if (fault === 'throw') throw new Error('权益重算任务登记失败');
+          return null;
+        },
+      },
+    });
+    const runWithFault = await payJobHandler(broken);
+    const job = refundQueryJob(f, refund);
+    const result = await within(
+      runWithFault(job).then(
+        () => ({ completed: true }),
+        (error: unknown) => ({ completed: false, error }),
+      ),
+    );
+    expect(result).toMatchObject({ completed: false });
+    expect(await refundRow(f, refund.id)).toMatchObject({ status: 'PROCESSING' });
+    await expectPaid(f, order, 0n);
+    await expectNoRefundVoucher(f);
+
+    expect(await within(run(job).then(() => true))).toBe(true);
+    await expectPaid(f, order, order.amount_fen, [refund]);
+    await withWorker(f, run, () => drained(f, order));
+    await expectEntitlement(f, order, 'revoked', order.amount_fen);
+  });
 }

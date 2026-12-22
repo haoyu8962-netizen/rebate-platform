@@ -10,6 +10,7 @@ import {
   paidNotification,
   payJobHandler,
   seedPending,
+  vouchers,
   withNotify,
 } from '../result/kit.ts';
 import {
@@ -18,6 +19,7 @@ import {
   expectPaid,
   gate,
   refundNotice,
+  refundQueueRollback,
   scriptRefund,
   withWorker,
   within,
@@ -31,9 +33,17 @@ it.each([
   ['两笔部分退款未退完时仍有效并记录合计', 2_345n, 4_000n, 'notify', false],
   ['查询确认全额退款后撤销权益', 0n, AMOUNT, 'query', false],
   ['标识达到契约长度上限时全额退款正常撤销权益', 0n, AMOUNT, 'notify', true],
+  [
+    '标识达到契约长度上限且单号为中文时全额退款正常撤销权益',
+    0n,
+    AMOUNT,
+    'notify',
+    true,
+    '货'.repeat(64),
+  ],
 ] as const)(
   '[AC-B2-15za#1] %s',
-  async (_label, first, last, source, max) => {
+  async (_label, first, last, source, max, reference = 'r'.repeat(64)) => {
     const base = await fixture(s);
     const appId = base.subject.app_id.padEnd(32, 'a');
     const f = max
@@ -50,7 +60,7 @@ it.each([
     const channel = 'wechat_pay';
     const order = await seedPending(f, channel, {
       biz_type: bizType,
-      ...(max ? { biz_ref: 'r'.repeat(64) } : {}),
+      ...(max ? { biz_ref: reference } : {}),
     });
     const committed = gate();
     const finish = gate();
@@ -108,3 +118,70 @@ it.each([
   },
   60_000,
 );
+
+it('[AC-B2-15za#22] 开通及每次重算尚未完成时，两笔同额部分退款和最后一笔退款均结算成功，最终撤销权益', async () => {
+  const f = await fixture(s);
+  const { channels, identity } = refundChannels(f);
+  const channel = 'wechat_pay';
+  const order = await seedPending(f, channel);
+  const finish = gate();
+  const committed = Array.from({ length: 4 }, () => gate());
+  let reached = 0;
+
+  await withNotify(f, channels, async ({ deliver, queue }) => {
+    const handle = await payJobHandler(await jobKit(f, channels, { queue }));
+    const payment = paidNotification(channels, identity[channel], order).raw;
+    const paidReply = await within(deliver(channel, payment));
+    expect(paidReply).toBeDefined();
+    acked(channel, paidReply!);
+    const paid = await payOrder(f, order.id);
+    const target = { type: 'pay_order', id: paid.id } as const;
+    const partial = 2_345n;
+    const amounts = [partial, partial, paid.amount_fen - partial - partial];
+    await withWorker(
+      f,
+      async (job) => {
+        await handle(job);
+        if (
+          job.name === 'biz.reconcile' &&
+          job.payload['app_id'] === paid.app_id &&
+          job.payload['biz_type'] === paid.biz_type &&
+          job.payload['biz_ref'] === paid.biz_ref
+        ) {
+          committed[reached++]?.open();
+          await finish.ready;
+        }
+      },
+      async () => {
+        const refunds = [];
+        const replies = [];
+        try {
+          expect(await within(committed[0]!.ready.then(() => true))).toBe(true);
+          for (const [index, amount] of amounts.entries()) {
+            const refund = await seedRefund(f, target, { amount_fen: amount });
+            refunds.push(refund);
+            replies.push(await within(deliver(channel, refundNotice(channels, paid, refund))));
+            await within(committed[index + 1]!.ready, 5_000);
+          }
+        } finally {
+          finish.open();
+        }
+        await drained(f, paid);
+        for (const reply of replies) {
+          expect(reply).toBeDefined();
+          acked(channel, reply!);
+        }
+        await expectPaid(f, paid, paid.amount_fen, refunds);
+        const refundVouchers = (await vouchers(f)).filter(
+          (book) => book.voucher_kind === 'PAY_REFUND',
+        );
+        expect(refundVouchers).toHaveLength(3);
+        await expectEntitlement(f, paid, 'revoked', paid.amount_fen);
+      },
+    );
+  });
+}, 60_000);
+
+it('[AC-B2-15za#23] 队列未登记重算任务时退款查询失败并回滚，恢复队列后重试结算并撤销权益', async () => {
+  await refundQueueRollback(await fixture(s), 'null');
+}, 60_000);

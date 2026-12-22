@@ -1,9 +1,11 @@
 import { expect } from 'vitest';
+import { createBizRegistry } from '../../../../apps/api/src/modules/payment/application/biz-registry.ts';
 import { adminChannels, ok, seedNeedsManual, withAdmin } from '../admin/kit.ts';
 import { closeChannels, closePayload } from '../close/kit.ts';
 import {
   createBody,
   enable,
+  fixture,
   payOrder,
   success,
   withHttp,
@@ -12,6 +14,7 @@ import {
 } from '../orders/kit.ts';
 import { refundChannels, seedPaid, seedRefund } from '../refund/kit.ts';
 import {
+  BIZ,
   acked,
   jobKit,
   paidNotification,
@@ -19,12 +22,15 @@ import {
   queued,
   received,
   returnedQuery,
+  seedPending,
   specChannels,
   withNotify,
 } from '../result/kit.ts';
 import { expectEntitlement, expectPaid, refundNotice, within } from './kit.ts';
 
-export async function runEntitlement(f: Fixture, order: OrderRow) {
+type Registry = NonNullable<Parameters<typeof jobKit>[2]>['registry'];
+
+export async function runEntitlement(f: Fixture, order: OrderRow, registry?: Registry) {
   const rows = await queued(f, order.app_id);
   const row = rows.find(
     (candidate) =>
@@ -37,7 +43,8 @@ export async function runEntitlement(f: Fixture, order: OrderRow) {
     biz_type: order.biz_type,
     biz_ref: order.biz_ref,
   });
-  const handle = await payJobHandler(await jobKit(f, specChannels(f).channels));
+  const options = registry === undefined ? {} : { registry };
+  const handle = await payJobHandler(await jobKit(f, specChannels(f).channels, options));
   await handle(received('biz.reconcile', row!.payload!));
 }
 
@@ -129,4 +136,62 @@ export async function settleFullRefund(f: Fixture, ref: string) {
   });
   await runEntitlement(f, order);
   await expectEntitlement(f, order, 'revoked', refund.amount_fen);
+}
+
+export async function settlePendingReferences(
+  cases: readonly [PendingReference, ...PendingReference[]],
+  registry?: Registry,
+) {
+  const first = cases[0].f;
+  const { channels } = specChannels(first);
+  const channel = 'wechat_pay';
+  const orders = await Promise.all(
+    cases.map(async ({ f, ref, bizType = BIZ }) => ({
+      f,
+      order: await seedPending(f, channel, { biz_ref: ref, biz_type: bizType }),
+      identity: channels[channel].own(f.subject.app_id),
+    })),
+  );
+  await withNotify(first, channels, async ({ deliver }) => {
+    for (const { order, identity } of orders) {
+      const raw = paidNotification(channels, identity, order).raw;
+      const reply = await within(deliver(channel, raw));
+      expect(reply).toBeDefined();
+      acked(channel, reply!);
+    }
+  });
+  for (const { f, order } of orders) await expectPaid(f, order, 0n);
+  for (const { f, order } of orders) {
+    await runEntitlement(f, order, registry);
+    await expectEntitlement(f, order, 'active', 0n);
+  }
+}
+
+interface PendingReference {
+  readonly f: Fixture;
+  readonly ref: string;
+  readonly bizType?: string;
+}
+
+export async function settleSharedReference(f: Fixture, scope: 'apps' | 'types') {
+  const ref = '订单甲';
+  if (scope === 'apps') {
+    await settlePendingReferences([
+      { f, ref },
+      { f: await fixture(f.s), ref },
+    ]);
+    return;
+  }
+  const registry = createBizRegistry('test');
+  const entry = { ...registry.get(BIZ)!, code: 'test_other_item' };
+  await settlePendingReferences(
+    [
+      { f, ref },
+      { f, ref, bizType: entry.code },
+    ],
+    {
+      get: (code) => (code === entry.code ? entry : registry.get(code)),
+      list: () => [...registry.list(), entry],
+    },
+  );
 }

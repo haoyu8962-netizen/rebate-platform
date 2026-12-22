@@ -4,12 +4,42 @@ import { createDb, destroyDb, type DB } from '@couli/db';
 import { sql, type Kysely, type PostgresPool } from 'kysely';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { adminChannels, ok, seedNeedsManual, withAdmin, type AdminSent } from '../admin/kit.ts';
-import { fixture, type Fixture, type OrderRow } from '../orders/kit.ts';
-import { refundChannels, refundQueryJob, seedPaid, seedRefund } from '../refund/kit.ts';
-import { acked, jobKit, payJobHandler, withNotify, type Delivery } from '../result/kit.ts';
+import {
+  fixture,
+  holdingBizLock,
+  lockKey,
+  setConfig,
+  track,
+  untilWaiting,
+  type Fixture,
+  type OrderRow,
+} from '../orders/kit.ts';
+import {
+  REFUND_SUCCESS,
+  refundChannels,
+  refundedAnswer,
+  refundQueryJob,
+  refundRow,
+  seedPaid,
+  seedRefund,
+} from '../refund/kit.ts';
+import {
+  SUCCESS,
+  acked,
+  alertsMentioning,
+  jobKit,
+  paidNotification,
+  payJobHandler,
+  seedPending,
+  specChannels,
+  tradeNo,
+  withNotify,
+  type Delivery,
+} from '../result/kit.ts';
 import {
   drained,
   expectEntitlement,
+  expectNoRefundVoucher,
   expectPaid,
   gate,
   refundNotice,
@@ -188,7 +218,7 @@ async function expectRecovery(
   });
 }
 
-interface RefundReply {
+interface NoticeReply {
   readonly channel: (typeof CHANNELS)[number];
   readonly reply: Delivery;
 }
@@ -214,7 +244,7 @@ export async function concurrentRefunds(s: Suite, source: 'fresh' | 'expired' | 
       }
     }
     const warm = await seed();
-    return withResults<Collection<RefundReply>>(async (save) => {
+    return withResults<Collection<NoticeReply>>(async (save) => {
       await withNotify(isolated, channels, async ({ deliver }) => {
         for (const { channel, order, refund } of warm) {
           acked(channel, await deliver(channel, refundNotice(channels, order, refund)));
@@ -279,4 +309,203 @@ export async function concurrentResolve(s: Suite, cache: 'fresh' | 'expired') {
   const paidOrders = orders.map(({ order }) => order);
   await expectRecovery(f, channels, paidOrders);
   for (const { order } of orders) await expectEntitlement(f, order, 'active', 0n);
+}
+
+export async function concurrentPayments(s: Suite) {
+  const f = await s.fixture();
+  const { channels, identity } = specChannels(f);
+  const orders = await Promise.all(
+    CHANNELS.map(async (channel) => {
+      await setConfig(f, `pay.${channel}.success_states`, [SUCCESS[channel]]);
+      const warm = await seedPending(f, channel);
+      const order = await seedPending(f, channel);
+      return { channel, warm, order };
+    }),
+  );
+  const result = await onPool(s, f, (isolated, pool) =>
+    withResults<Collection<NoticeReply>>(async (save) => {
+      await withNotify(isolated, channels, async ({ deliver }) => {
+        for (const { channel, warm } of orders) {
+          const raw = paidNotification(channels, identity[channel], warm).raw;
+          const reply = await within(deliver(channel, raw));
+          expect(reply).toBeDefined();
+          acked(channel, reply!);
+        }
+        f.clock.advanceMs(60_001);
+        const calls = orders.map(({ channel, order }) => async () => ({
+          channel,
+          reply: await deliver(channel, paidNotification(channels, identity[channel], order).raw),
+        }));
+        save(await collect(pool, calls));
+      });
+    }),
+  );
+  expect(result.timely).toHaveLength(orders.length);
+  expect(result.reusable).toBe(true);
+  for (const { channel, reply } of result.timely) acked(channel, reply);
+  for (const { order } of orders) await expectPaid(f, order, 0n);
+  await expectRecovery(
+    f,
+    channels,
+    orders.map(({ order }) => order),
+  );
+  for (const { order } of orders) await expectEntitlement(f, order, 'active', 0n);
+}
+
+const CHANNEL = 'wechat_pay';
+const PAYMENT_KEY = `pay.${CHANNEL}.success_states`;
+const REFUND_SUCCESS_KEY = `pay.${CHANNEL}.refund_success_states`;
+const REFUND_FAIL_KEY = `pay.${CHANNEL}.refund_fail_states`;
+const CUSTOM_STATE = 'SPEC_SETTLED';
+const CUSTOM_FAILURE = 'SPEC_REFUND_REJECTED';
+
+async function changeWhileWaiting<T>(
+  f: Fixture,
+  order: OrderRow,
+  key: string,
+  replacement: readonly string[],
+  run: () => Promise<T>,
+): Promise<T> {
+  const lock = lockKey(f, order.biz_ref, order.biz_type);
+  return holdingBizLock(f, lock, async (release) => {
+    const request = track(run());
+    let waiting: boolean;
+    try {
+      waiting = await untilWaiting(f, lock, 1, [request], 7_000);
+      if (waiting) {
+        await sql`UPDATE app.config_items
+          SET value = ${JSON.stringify(replacement)}::jsonb, version = version + 1,
+            row_version = row_version + 1, updated_at = ${f.clock.now()}
+          WHERE app_id = ${order.app_id} AND key = ${key}`.execute(f.db);
+      }
+    } finally {
+      await release();
+    }
+    const result = await within(request.promise.then((reply) => ({ reply })));
+    expect(waiting, '处理请求在配置更新前已等候业务对象锁').toBe(true);
+    expect(result, '释放业务对象锁后处理请求完成').toBeDefined();
+    return result!.reply;
+  });
+}
+
+export async function resolveWithStartingStates(f: Fixture) {
+  await setConfig(f, PAYMENT_KEY, [CUSTOM_STATE]);
+  const channels = adminChannels(f);
+  const adapter = channels[CHANNEL];
+  const order = await seedNeedsManual(f, CHANNEL);
+  adapter.setTrade(
+    order.out_trade_no,
+    adapter.paid(adapter.identity, order.amount_fen, tradeNo(CHANNEL), CUSTOM_STATE),
+  );
+  await withAdmin(f, channels, async (admin) => {
+    const reply = await changeWhileWaiting(f, order, PAYMENT_KEY, [SUCCESS[CHANNEL]], () =>
+      admin.resolve(order.id, { stepUp: null }),
+    );
+    await expectPaid(f, order, 0n);
+    await ok(reply);
+  });
+}
+
+export async function notifyPaymentWithStartingStates(f: Fixture) {
+  await setConfig(f, PAYMENT_KEY, [CUSTOM_STATE]);
+  const { channels, identity } = specChannels(f);
+  const order = await seedPending(f, CHANNEL);
+  const raw = paidNotification(channels, identity[CHANNEL], order, { state: CUSTOM_STATE }).raw;
+  await withNotify(f, channels, async ({ deliver }) => {
+    const reply = await changeWhileWaiting(f, order, PAYMENT_KEY, [SUCCESS[CHANNEL]], () =>
+      deliver(CHANNEL, raw),
+    );
+    acked(CHANNEL, reply);
+    await expectPaid(f, order, 0n);
+  });
+}
+
+export async function refundWithStartingStates(f: Fixture, source: 'notice' | 'query') {
+  const { channels, identity } = refundChannels(f);
+  const order = await seedPaid(f, await jobKit(f, channels), CHANNEL);
+  const refund = await seedRefund(f, { type: 'pay_order', id: order.id });
+  if (source === 'notice') {
+    await setConfig(f, REFUND_SUCCESS_KEY, [CUSTOM_STATE]);
+    const raw = refundNotice(channels, order, refund, { state: CUSTOM_STATE });
+    await withNotify(f, channels, async ({ deliver }) => {
+      const reply = await changeWhileWaiting(
+        f,
+        order,
+        REFUND_SUCCESS_KEY,
+        [REFUND_SUCCESS[CHANNEL]],
+        () => deliver(CHANNEL, raw),
+      );
+      acked(CHANNEL, reply);
+      await expectPaid(f, order, refund.amount_fen, [refund]);
+    });
+    return;
+  }
+  await setConfig(f, REFUND_FAIL_KEY, [CUSTOM_FAILURE]);
+  channels[CHANNEL].setRefund(
+    refund.out_refund_no,
+    refundedAnswer(
+      identity[CHANNEL],
+      refund,
+      { outTradeNo: order.out_trade_no, channelTradeNo: order.channel_trade_no! },
+      CHANNEL,
+      { channelState: CUSTOM_FAILURE },
+    ),
+  );
+  const handle = await payJobHandler(await jobKit(f, channels));
+  await changeWhileWaiting(f, order, REFUND_FAIL_KEY, [], () => handle(refundQueryJob(f, refund)));
+  expect(await refundRow(f, refund.id)).toMatchObject({ status: 'FAILED' });
+  await expectPaid(f, order, 0n);
+  await expectNoRefundVoucher(f);
+}
+
+type InvalidConfigSource = 'refund-notice' | 'refund-query' | 'pay-notice' | 'admin';
+
+export async function defaultsForInvalidStates(
+  f: Fixture,
+  source: InvalidConfigSource,
+  invalid: unknown,
+) {
+  const isRefund = source === 'refund-notice' || source === 'refund-query';
+  const key = isRefund ? REFUND_SUCCESS_KEY : PAYMENT_KEY;
+  await setConfig(f, key, invalid);
+  if (source === 'admin') {
+    const channels = adminChannels(f);
+    const order = await seedNeedsManual(f, CHANNEL);
+    channels[CHANNEL].script(order, 'paid');
+    await withAdmin(f, channels, async ({ resolve, logs }) => {
+      const result = await within(resolve(order.id, { stepUp: null }));
+      expect(result).toBeDefined();
+      await ok(result!);
+      await expectPaid(f, order, 0n);
+      expect(alertsMentioning(logs, [key]).length).toBeGreaterThan(0);
+    });
+    return;
+  }
+  const { channels, identity } = refundChannels(f);
+  await withNotify(f, channels, async ({ deliver, logs, queue }) => {
+    if (source === 'pay-notice') {
+      const order = await seedPending(f, CHANNEL);
+      const raw = paidNotification(channels, identity[CHANNEL], order).raw;
+      const result = await within(deliver(CHANNEL, raw));
+      expect(result).toBeDefined();
+      acked(CHANNEL, result!);
+      await expectPaid(f, order, 0n);
+      expect(alertsMentioning(logs, [key]).length).toBeGreaterThan(0);
+      return;
+    }
+    const kit = await jobKit(f, channels, { queue });
+    const order = await seedPaid(f, kit, CHANNEL);
+    const refund = await seedRefund(f, { type: 'pay_order', id: order.id });
+    if (source === 'refund-notice') {
+      const result = await within(deliver(CHANNEL, refundNotice(channels, order, refund)));
+      expect(result).toBeDefined();
+      acked(CHANNEL, result!);
+    } else {
+      scriptRefund(channels, order, refund);
+      const handle = await payJobHandler(kit);
+      expect(await within(handle(refundQueryJob(f, refund)).then(() => true))).toBe(true);
+    }
+    await expectPaid(f, order, refund.amount_fen, [refund]);
+    expect(alertsMentioning([...logs, ...kit.logs], [key]).length).toBeGreaterThan(0);
+  });
 }
