@@ -9,8 +9,8 @@ type: impl
 # 不做：到上限整句不下发并留痕、删缓冲旧路径与只为它存在的机制、把「哪里算句末」收成一处（第二张单，内测后）；金额不由模型写（负责人第 7 项，等真模型在 staging 有真实输出）；判分器、契约、禁用词词表与归一化、配置登记表的取值范围、三端客户端。停止条件：写测 3、规则测试评审 2、实现 3、资金评审 3，用完即停报编排。refs_hash 按 SPEC_REF e4f4e4d（含 0e96413；08b5d1e 没改 BR-AI-06 原文）取。
 refs: [BR-AI-06, BR-TEXT-13]
 refs_hash:
-  BR-AI-06: 64f8d2cd2cc1
-  BR-TEXT-13: f45179e10b76
+  BR-AI-06: fd5776dff672
+  BR-TEXT-13: 727dde2b7cd0
 deps: [B3-06h]
 paths:
   - 'apps/api/src/modules/agent/guard/{filter,buffer,output-guard}.ts'

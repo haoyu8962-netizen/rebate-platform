@@ -8,8 +8,8 @@ type: impl
 # Codex 到 11-17 不可用：规则测试与评审照 approvals 36 由独立 Claude（claude-run.sh，证据记 claude-independent）承担；Opus 实现。
 refs: [BR-TEXT-14, BR-TEXT-12]
 refs_hash:
-  BR-TEXT-14: b82b0f03e548
-  BR-TEXT-12: 91764eaf0f32
+  BR-TEXT-14: 023e80ec2094
+  BR-TEXT-12: bbce6c142699
 deps: []
 paths:
   - 'contracts/texts.default.json'

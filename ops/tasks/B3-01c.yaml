@@ -14,7 +14,7 @@ type: impl
 refs: [BR-AI-21, BR-AI-06]
 refs_hash:
   BR-AI-21: c569f8bb74db
-  BR-AI-06: 64f8d2cd2cc1
+  BR-AI-06: fd5776dff672
 deps: [B3-01b]
 paths:
   - 'packages/evals/**'

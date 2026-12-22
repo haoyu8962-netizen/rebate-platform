@@ -15,8 +15,8 @@ refs_hash:
   BR-CALC-06: 8cc9b9a9afc7
   BR-CALC-11: 3da9b8caf808
   BR-CALC-20: 1fef916eff18
-  BR-PRICE-07: 945b25cfcca0
-  BR-PRICE-08: 58cd34d9197a
+  BR-PRICE-07: 9f67e2b04828
+  BR-PRICE-08: 5316613e68c2
 deps: [B2-01d, B2-03a, B2-03b, B2-03e]
 paths:
   - 'apps/api/src/modules/commission/**'

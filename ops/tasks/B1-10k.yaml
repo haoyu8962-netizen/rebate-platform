@@ -11,9 +11,9 @@ type: impl
 # **refs 改为 BR-ATTR-30 + BR-ATTR-20 + BR-ATTR-32**（2026-10-21 SPEC_REF → f411375）：规划 #164 把 BR-ATTR-20 正文 ② 的找回通过复查拆为 BR-ATTR-32、管理员指派拆为 BR-ATTR-31（08 README 变更登记，原文未改取值）；本任务只做找回审核，取 BR-ATTR-32，不取 BR-ATTR-31；BR-ATTR-20 未作废、仍持加锁重读 ①、写入 ③ 与锁定之后，故保留。拆前任务书 28.6KB 超 24KB 的阻塞随之解除。按 J-1 本任务不挂载。
 refs: [BR-ATTR-30, BR-ATTR-20, BR-ATTR-32]
 refs_hash:
-  BR-ATTR-30: 127b5a4a8c63
-  BR-ATTR-20: 0f939f3aa5c1
-  BR-ATTR-32: 88561bf5b3eb
+  BR-ATTR-30: 633e0b0903e6
+  BR-ATTR-20: 2a935dc92202
+  BR-ATTR-32: cca921dbcf1a
 deps: [CT-24l, B1-10j, B1-08k, B1-08q]
 paths:
   - 'apps/api/src/modules/orders/**'

@@ -9,8 +9,8 @@ type: impl
 # 风险 RV1（orchestrator/core）。新鲜独立 Claude 写规则测试，Opus 实现，Codex 评审（medium）。
 refs: [BR-AI-07, BR-AI-06, BR-AI-14]
 refs_hash:
-  BR-AI-07: 008ba010d26b
-  BR-AI-06: 64f8d2cd2cc1
+  BR-AI-07: c3acaac8467b
+  BR-AI-06: fd5776dff672
   BR-AI-14: baabccb5a4f1
 deps: [B3-08m]
 paths:

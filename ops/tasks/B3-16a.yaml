@@ -6,16 +6,16 @@ type: impl
 # prettier-ignore
 refs: [BR-AI-01, BR-AI-02, BR-AI-04, BR-AI-05, BR-AI-07, BR-AI-19, BR-FUND-17, BR-FUND-18, BR-TEXT-06, BR-TEXT-22]
 refs_hash:
-  BR-AI-01: 654d69df14f4
-  BR-AI-02: 22e21b598d59
-  BR-AI-04: 7a3d1028368d
+  BR-AI-01: 0b0951b01187
+  BR-AI-02: 94bd0154c365
+  BR-AI-04: 4fe58e8dbcf4
   BR-AI-05: 2ac35e2cd8ef
-  BR-AI-07: 008ba010d26b
+  BR-AI-07: c3acaac8467b
   BR-AI-19: 3c0c40a3ed93
   BR-FUND-17: 02ee5b1ae349
   BR-FUND-18: c7ebd23ee75e
   BR-TEXT-06: e03024b45543
-  BR-TEXT-22: d4b16e1c123a
+  BR-TEXT-22: fcb2e2a16b6a
 deps: []
 paths:
   - 'apps/api/src/modules/agent/tools/**'

@@ -6,7 +6,7 @@ type: impl
 # 不碰工作台接口（另一张单，deps 本单）。判定只写一份：用 infra/admin-claim-reads.ts 已有的 counts，不另写 SQL 条件。
 refs: [BR-ATTR-18]
 refs_hash:
-  BR-ATTR-18: 84c119d737eb
+  BR-ATTR-18: cd0a95dd13a6
 deps: []
 paths:
   - 'apps/api/src/modules/orders/application/claim-review-count*.ts'

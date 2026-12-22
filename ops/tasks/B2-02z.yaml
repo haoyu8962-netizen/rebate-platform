@@ -7,7 +7,7 @@ type: impl
 refs: [BR-FUND-24, BR-TEXT-10]
 refs_hash:
   BR-FUND-24: 7cca08c02491
-  BR-TEXT-10: 56846ab1d922
+  BR-TEXT-10: dcadfb7ffa6e
 deps: [CT-24zzu]
 paths:
   - 'apps/api/src/modules/notification/admin-channels/catalog.ts'

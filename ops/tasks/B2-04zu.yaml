@@ -10,8 +10,8 @@ type: impl
 # 2026-11-06 作废（D10-726）：夹紧方案两轮 Codex money 同一根因 S1，改走计数水位，由 B2-04zy 承接；r2 规则测试 run-done-skew/** 并入 B2-04zy。
 refs: [BR-FUND-04, BR-TEXT-09]
 refs_hash:
-  BR-FUND-04: faf2ddd22d5b
-  BR-TEXT-09: 00b5038b8224
+  BR-FUND-04: c035914a64d2
+  BR-TEXT-09: f810a5c3c38c
 deps: [B2-04zt]
 paths:
   - 'apps/api/src/modules/settlement/batch/executor/executor.ts'

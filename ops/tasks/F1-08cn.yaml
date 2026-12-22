@@ -22,7 +22,7 @@ type: impl
 refs: [BR-ID-34, BR-FUND-22]
 refs_hash:
   BR-ID-34: c8432cfb1442
-  BR-FUND-22: 71f9d1a05a10
+  BR-FUND-22: d828bb22b212
 deps: [F1-08ef]
 paths:
   - 'apps/admin/src/pages/recon/**'

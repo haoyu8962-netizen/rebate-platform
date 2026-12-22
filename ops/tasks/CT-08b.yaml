@@ -12,7 +12,7 @@ type: contract
 # 2026-10-06 补 packages/contracts-ts/**：改 enums/ops.yaml 与 routes.json 须同 PR 重新生成生成物，routes.json 新键要 bridge.ts 认（contracts/README）。
 refs: [BR-AI-01, BR-AI-18, BR-ID-10]
 refs_hash:
-  BR-AI-01: 654d69df14f4
+  BR-AI-01: 0b0951b01187
   BR-AI-18: e91b63b54cf3
   BR-ID-10: 7bc8a1bfa5f1
 contract_sections: ['8.3', '8.5']

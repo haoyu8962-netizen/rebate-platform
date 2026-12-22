@@ -5,7 +5,7 @@ type: impl
 # 2026-11-01 入账（admin-backend，编排 D10-490 ⑧：pay 线暂停，退款单查询由本线只读实现）。写者仍是 payment，本任务只读，放 payment/application/pay-admin-reads.ts 与 http/admin/pay-refunds.controller.ts，照 B2-15f 已有读接口。不含退款写操作。
 refs: [BR-PAY-06]
 refs_hash:
-  BR-PAY-06: 102e1fb8839f
+  BR-PAY-06: 8e0f0e5a3ba1
 deps: []
 paths:
   - 'apps/api/src/modules/payment/application/pay-admin-reads*.ts'

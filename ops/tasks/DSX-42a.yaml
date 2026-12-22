@@ -10,7 +10,7 @@ type: guard-change
 # Opus 实现；对照 BR-ID-16 的评审由 Codex（不可用时按第 36 条由独立 Claude）做。只改数据，不改脚本与 CI。
 refs: [BR-ID-16]
 refs_hash:
-  BR-ID-16: f492d4eb6346
+  BR-ID-16: 7629202e72a7
 deps: [DSX-42]
 paths:
   - 'specs/client/clipboard-vectors.json'

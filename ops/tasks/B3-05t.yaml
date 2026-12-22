@@ -7,7 +7,7 @@ type: test-change
 # 验收：主干上全部 10 条绿；至少三处变异逐处单独实跑、各让相应用例变红（如 notice 也算出卡、server_error 不退、上游业务结果误判为服务端失败），跑后实现还原，变异清单与结果进 PR 说明。非 task 分支、不带证据文件，标签由编排核对后加（先例 QA-03bt）。
 refs: [BR-AI-15]
 refs_hash:
-  BR-AI-15: b7873473d5eb
+  BR-AI-15: f809604e9463
 deps: [B3-05q]
 paths:
   - 'test/spec/agent/entry-quote-refund/**'

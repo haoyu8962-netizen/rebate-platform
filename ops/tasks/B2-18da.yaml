@@ -13,8 +13,8 @@ type: test-change
 # refs 取 B2-18d 的两条（这条单测钉的就是 B2-18d 的重生成上限行为）；本单不改任何规则取值与实现。
 refs: [BR-FUND-04, BR-FUND-09]
 refs_hash:
-  BR-FUND-04: faf2ddd22d5b
-  BR-FUND-09: 891062fdd62b
+  BR-FUND-04: c035914a64d2
+  BR-FUND-09: 17874bf8912d
 deps: [B2-18d]
 paths:
   - 'apps/api/src/modules/settlement/bill/follow-union.test.ts'

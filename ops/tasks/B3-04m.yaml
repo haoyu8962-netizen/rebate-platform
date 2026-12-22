@@ -11,7 +11,7 @@ refs: [BR-AI-09, BR-PRICE-01, BR-PRICE-11]
 refs_hash:
   BR-AI-09: b0aaba683658
   BR-PRICE-01: 9ff41b3629dd
-  BR-PRICE-11: 26e8055f727a
+  BR-PRICE-11: 37dd7fa6d153
 deps: [B1-04zx, B1-04zy, B1-05d, B3-04b]
 paths:
   - 'apps/api/src/modules/union/domain/types.ts'

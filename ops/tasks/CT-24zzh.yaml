@@ -6,7 +6,7 @@ type: contract
 # restoreAdminReconDiff：去掉「R13 producer is not built yet」，订单申诉恢复按订单当前状态走 R12（VOID）或 R13（CLAWED_BACK），R13 与 platform_restore 的 R13 同口径；响应、错误码不变。
 refs: [BR-FUND-22, BR-ID-36]
 refs_hash:
-  BR-FUND-22: 71f9d1a05a10
+  BR-FUND-22: d828bb22b212
   BR-ID-36: a1ba5ce1e5fe
 contract_sections: ['11.1']
 deps: []

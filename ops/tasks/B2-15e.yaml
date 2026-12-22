@@ -6,7 +6,7 @@ type: impl
 # 事件名 pay.refund.succeeded 要进 EVENT_NAMES；后台账号的幂等 subject（a:<admin_user_id>，待裁定）要改 platform/idempotency（现只按 userId 推导）（独立复核 S1-3 / S1-4）。AC-S2-82 ⑮：开通失败 → 全额退款成功 → 旧开通任务重试后权益仍为退款后的结果。 并发：同键提交两次只一张退款单；并发两笔部分退款只成功一笔、合计不超可退（AC-S2-82 ⑭）；退款通知与查询并发只生效一次。幂等 subject 按编排裁定（notices 21:3x ②）。实现用 Fable 5.1 高推理。
 refs: [BR-PAY-06, BR-PAY-07]
 refs_hash:
-  BR-PAY-06: 102e1fb8839f
+  BR-PAY-06: 8e0f0e5a3ba1
   BR-PAY-07: a98350f4412a
 deps: [CT-21e, B2-15c]
 paths:

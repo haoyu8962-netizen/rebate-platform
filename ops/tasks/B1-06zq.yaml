@@ -8,15 +8,15 @@ type: impl
 # (3) shares.ts：绑定可用时也按分享位查备案行（BR-ID-22），有就继续，没有才查询一次；已备案补记该位后继续，未备案回 30111，备案链接按分享位生成（union-auth-url.ts 加进程内可选参数，公开接口不变）；查询失败回 50303。所用账号没有生效的分享位回 50301。转链前推广位与核对过的不一致时回 50303，不转链、不登记 link。
 # 来由与证据：实现已在本机写成。(3) 外部评审通过；(1)(2) 只经 Claude 子代理验收，没有外部评审。入账后重新评审，不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的六份材料补缺；材料逐份定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：pdd-pid-filings/{share-checked-slot,share-filed-slot}，shop-open/{concurrent,one-connection}，wiring/{union-call-connections,union-call-reads}。
 # 不在本单：分享页与口令兑换（share-page.ts、share-page-reads.ts）由编排 D10-4358 拆为 B1-06zr，另行入账。登 FU：归档等待加时限；淘宝授权绑定提交也只用自己的连接；link 登记的推广位按所用联盟账号取（归属字段，本单不改），同一 App 启用同平台第二个联盟账号之前完成。
-# 规则：D10-4358 定的 BR-ATTR-05、BR-ATTR-10、BR-ID-22 补句（没有生效分享位回 50301、备案查询失败回 50303 等）随规划仓的规则 PR 合入，指纹会变：money 评审前升 SPEC_REF、重算本卡指纹，与原文不同的以原文为准。
+# 规则：D10-4358 定的 BR-ATTR-05、BR-ATTR-10、BR-ID-22 补句（没有生效分享位回 50301、备案查询失败回 50303 等）已合入 couli #174、本卡指纹已随 SPEC_REF 更新；与原文不同的以原文为准。
 # 证据边界：测试机真库；(1) 为京东、拼多多真实适配器加假上游，淘宝真实适配器整条路径没有跑；(2)(3) 为演示适配器。拼多多备案按推广位生效待 CAP-PDD-05，staging 与真实平台都没有跑。
 refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
 refs_hash:
-  BR-ATTR-05: 655fe77b6d9b
-  BR-ATTR-10: a49eb8013b1b
+  BR-ATTR-05: 06664391f2d7
+  BR-ATTR-10: 8604c3aaa9b7
   BR-ID-20: 1ffd995f311a
-  BR-ID-22: d56b046f5b7c
-  BR-PRICE-21: 1a540ab31805
+  BR-ID-22: 67a5efb590fa
+  BR-PRICE-21: 7007ed92d474
 deps: []
 paths:
   - 'apps/api/src/app.module.ts' # 只改 union 与 linking 的装配

@@ -10,19 +10,19 @@ type: impl
 # 来由与证据：实现已在本机写成。(1)(2)(3) 各自的外部评审都是第 1 轮通过；(2) 另有一次因我方脚本出错作废、不计轮次。入账后仍重新做 money 评审，不引用此前结论；此前 (2) 单独跑过一次全量，(1)(3) 只与其他修复合在一起跑过；三项一起放到当前主干上的全量待本任务跑。
 # 规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的四份材料补缺；材料逐份定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：biz-ref-key/{key,settle}，config-reads/pool，refund-recovery/recovery。
 # 已知、未改，登 FU：支付成功时登记开通任务的写法与 (1) 统一；队列键的格式规则在队列模块与 names.ts 各写一份；08 没写业务单号可用哪些字符（契约只限长度）。
-# 规则：状态清单取哪一刻的配置、清单非法时的处理、「串行」的含义、退款后权益与已退金额的对应、退款通知的应答，编排已定（D10-4358），BR-PAY-01、BR-PAY-04、BR-PAY-05、BR-PAY-06 的补句随规划仓的规则 PR 合入，指纹会变：money 评审前升 SPEC_REF、重算本卡指纹，与原文不同的以原文为准。
+# 规则：状态清单取哪一刻的配置、清单非法时的处理、「串行」的含义、退款后权益与已退金额的对应、退款通知的应答，编排已定；D10-4358、D10-4365、D10-4367 的补句已合入 couli #174、本卡指纹已随 SPEC_REF 更新；与原文不同的以原文为准。
 # 证据边界：测试机真库、真队列与假渠道、测试业务类型；没有真实微信支付、支付宝收款与退款（BR-PAY-09），没有生产负载。第一个付费业务类型接入前，须核它的处理函数在传入的事务里整体重算。
 refs: [BR-PAY-01, BR-PAY-04, BR-PAY-05, BR-PAY-06]
 refs_hash:
-  BR-PAY-01: e24be95aa41c
-  BR-PAY-04: 6763ec22c098
-  BR-PAY-05: 43e231b2c187
-  BR-PAY-06: 102e1fb8839f
+  BR-PAY-01: 1e194c503a3e
+  BR-PAY-04: 887f6768846a
+  BR-PAY-05: fcfe2b4e2346
+  BR-PAY-06: 8e0f0e5a3ba1
 deps: []
 paths:
-  - 'apps/api/src/modules/payment/application/{pay-notifications,pay-refund-query,pay-refund-result,pay-resolve}.ts'
+  - 'apps/api/src/modules/payment/application/{pay-notifications,pay-refund-query,pay-refund-result,pay-resolve}{,.test}.ts'
   - 'apps/api/src/modules/payment/domain/types.ts' # 只改注释
-  - 'apps/api/src/modules/payment/jobs/names.ts'
+  - 'apps/api/src/modules/payment/jobs/names{,.test}.ts'
 test_paths:
   - 'test/spec/payment/result-completion/**' # 新目录
 impl: claude

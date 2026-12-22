@@ -8,9 +8,9 @@ type: impl
 refs: [BR-PAY-02, BR-PAY-04, BR-PAY-05, BR-PAY-06]
 refs_hash:
   BR-PAY-02: 7bccee0eeb26
-  BR-PAY-04: 6763ec22c098
-  BR-PAY-05: 43e231b2c187
-  BR-PAY-06: 102e1fb8839f
+  BR-PAY-04: 887f6768846a
+  BR-PAY-05: fcfe2b4e2346
+  BR-PAY-06: 8e0f0e5a3ba1
 deps: [CT-21b]
 paths:
   - 'specs/state-machines/pay-order.yaml'

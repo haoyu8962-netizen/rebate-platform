@@ -8,7 +8,7 @@ type: impl
 # 不做 R13、BLACKLIST_CONFIRMED（funds）、FU-R12-COMMISSION-CHECK。RV2，规则测试新鲜独立 Claude，money 评审 Codex medium。开工后先跑 settlement/platform-restore、admin-recon-restore 已有用例。
 refs: [BR-FUND-22, BR-FUND-01, BR-CALC-10, BR-CALC-11]
 refs_hash:
-  BR-FUND-22: 71f9d1a05a10
+  BR-FUND-22: d828bb22b212
   BR-FUND-01: 521dbf5aee39
   BR-CALC-10: 93337079f138
   BR-CALC-11: 3da9b8caf808

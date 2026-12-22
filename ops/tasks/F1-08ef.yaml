@@ -13,8 +13,8 @@ type: impl
 # 台账补丁 1（2026-11-27，编排 D10-3425 / D10-3467）：上面三处注释已更正（原写「动态码档」「【不恢复并关闭】」「Codex 全量 spec-test」是入账时写错）。title 里的【不恢复并关闭】是入账时写错，实际按 D10-3425 ② 沿用【已关闭（不处理）】（已存在台账的 title 不改，D10-3492）。deps 加 B1-18lb：主干 specs/permissions.yaml 的 order.restore 仍是 step_up_tier totp，服务端改为 none（B1-18lb 分支已改为 null）之前本单不落地；若负责人定 B1-18lb 暂停，改指编排另开的只改这一项的后端小单。实现 2 起首次 10003 判为确定拒绝（服务端写入前就拒）。FU：FU-F108EF-RESTORE-UNKNOWN-RELOGIN（结果未知后重新登录原键丢失，资金评审 r1 S1-2 降级，D10-3467）、FU-ADMIN-RECON-STEPUP-TIERS、FU-PLAN-ADMIN-RECON-SPEC-STEPUP（D10-3425）。
 refs: [BR-FUND-22, BR-FUND-09, BR-FUND-24, BR-ID-34]
 refs_hash:
-  BR-FUND-22: 71f9d1a05a10
-  BR-FUND-09: 891062fdd62b
+  BR-FUND-22: d828bb22b212
+  BR-FUND-09: 17874bf8912d
   BR-FUND-24: 7cca08c02491
   BR-ID-34: c8432cfb1442
 deps: [B2-17, B1-18lb]

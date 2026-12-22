@@ -12,7 +12,7 @@ type: impl
 refs: [BR-TEXT-15, BR-PRICE-10, BR-AI-17]
 refs_hash:
   BR-TEXT-15: de8d5a3a0b48
-  BR-PRICE-10: 43f0c5212c55
+  BR-PRICE-10: 7bfe50bcca23
   BR-AI-17: 7ef46d5cc3c8
 deps: [B3-07a, CT-06zzzzzzzx]
 paths:

@@ -7,7 +7,7 @@ type: impl
 refs: [BR-FUND-16, BR-FUND-19]
 refs_hash:
   BR-FUND-16: 493ff1223801
-  BR-FUND-19: 1d2880a5a146
+  BR-FUND-19: bdfa800fe571
 deps: [B2-02j, B2-02f]
 paths:
   - 'apps/api/src/modules/ledger/**'

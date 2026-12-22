@@ -7,8 +7,8 @@ type: impl
 # 合并后在公告通知 native（iOS FU-IOS-A11Y 升契约锁、删本地 fallback）；安卓、鸿蒙账号停到 11-17，恢复后各自接。规则测试由独立 Claude 写（先红），Opus 实现，Codex contract 评审。
 refs: [BR-TEXT-14, BR-TEXT-12]
 refs_hash:
-  BR-TEXT-14: b82b0f03e548
-  BR-TEXT-12: 91764eaf0f32
+  BR-TEXT-14: 023e80ec2094
+  BR-TEXT-12: bbce6c142699
 deps: []
 paths:
   - 'contracts/texts.default.json'

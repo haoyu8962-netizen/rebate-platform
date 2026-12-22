@@ -12,7 +12,7 @@ type: impl
 # 已知、未改：平台没给完成时间时仍按现行保守处理；处理中的记录由同步转入等待这一步不变。两项登 FU。证据边界：联盟数据为合成，完成时间字段的真实含义待 CAP-TB-08 实测。
 refs: [BR-FUND-06, BR-FUND-07, BR-FUND-08]
 refs_hash:
-  BR-FUND-06: 33c930511611
+  BR-FUND-06: c8937ed6133f
   BR-FUND-07: b61cfed0a77b
   BR-FUND-08: 4135d1b47230
 deps: []
