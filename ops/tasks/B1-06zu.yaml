@@ -7,6 +7,7 @@ type: impl
 # (1) 京东的标签由当前推广位与它所属的联盟账号组成，无返利购买另有标签，与拼多多同一写法；读、写缓存与单飞都带。标签用这次请求里转链要用的那个推广位，不另读一次。
 # (2) 没有标签的旧条目按不命中处理，重新转链后写回；不清缓存、不改存储键名、有效期与淘宝、拼多多的标签。
 # (3) 不改接口、错误码、表结构、link 登记内容（登记的推广位归 B1-06zt）。
+# (4) 2026-12-23 编排 D10-4468 补：装配不得漏接联盟适配器的预读。LinkOpenPorts.unionReads 改成必填；下一层 createWiredConversion 与 createShares 的同名选项保持可选（现有冻结用例直接构造它们、没有带这一项），改由装配单测守住：从 linking.module 起，打开链接（含淘宝路径）、links/convert、生成分享都把它传到，各去掉一处就红。
 # 规则测试由 Codex 写：换位之后同一用户再打开同一京东链接，发给联盟的是新位、外跳用新结果，含无返利购买；没有换位时仍命中缓存（主干本来就绿的另立 test-change）。
 # 动到已有冻结用例就停下报编排。证据边界：真库、真 Redis、假联盟，没有真实京东。
 refs: [BR-ATTR-05]
@@ -15,6 +16,7 @@ refs_hash:
 deps: [B1-06zq]
 paths:
   - 'apps/api/src/modules/linking/application/link-open-{conversion,jd-cache,pdd-auth,requote,taobao,wiring}{,.test}.ts'
+  - 'apps/api/src/modules/linking/linking.module{,.test}.ts' # 只改 (4) 的装配
 test_paths:
   - 'test/spec/linking/jd-jump-cache/**' # 新目录
 impl: claude
