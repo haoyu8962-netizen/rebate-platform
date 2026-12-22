@@ -5,10 +5,19 @@
 // 对话框，由页面提示；成功（PROCESSING）关闭对话框，交给页面提示。同一对话框里有过结果未知的，之后不论
 // 收到什么答复（受理除外），提示里都保留「此前的提交仍未确认、先核对」，不单独说成失败。
 // 对话框不论怎样关掉，页面都重新读取；读完之前页面不给退款入口，下一个对话框（新键）按最新的退款
-// 记录与可退金额预检。没有退款记录可读的页面（异常收款）给 repeatWarning：同一对象有提交结果未知、
-// 之后在那个对话框里没有得到受理的，重开时先提示核对；页面已离开、没有人看到的受理不算。
+// 记录与可退金额预检。没有退款记录可读的页面（异常收款）给 repeat：同一对象有提交结果未知、之后在
+// 那个对话框里没有得到受理的，重开时先提示核对；页面已离开、没有人看到的受理不算。提交发出时就在本
+// 标签页记一个标记（components/unknown-marker：按账号、按对象，只有页面、标志与时刻），浏览器刷新后
+// 重开照样提示；刷新前的提交再也收不到答复，它的标记在本标签页内一直保留。
 import { useDataProvider } from '@refinedev/core';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  CONSOLE_CLOCK,
+  readUnknown,
+  useMarkerAccount,
+  type MarkerScope,
+} from '../../components/unknown-marker/index.ts';
+import { holdUnknown, releaseUnknown } from '../../components/unknown-marker/marker.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
 import {
   codeOf,
@@ -26,6 +35,8 @@ const t = payOrdersTexts.refund;
 export interface RefundTarget {
   /** POST address of the refund. */
   readonly url: string;
+  readonly targetType: PayRefund['target_type'];
+  readonly targetId: string;
   /** What is refunded (shown in the dialog). */
   readonly label: string;
   readonly refundable: bigint;
@@ -38,8 +49,13 @@ export interface RefundTarget {
     /** Added to any later answer of the same dialog. */
     readonly earlier: string;
   };
-  /** Shown when an earlier submit for `url` may have been accepted without the page knowing. */
-  readonly repeatWarning?: string;
+  /** For a target whose refunds the page cannot read. */
+  readonly repeat?: {
+    /** Shown when an earlier submit for `url` may have been accepted without the page knowing. */
+    readonly warning: string;
+    /** The page of the marker that keeps this over a browser reload. */
+    readonly markerPage: string;
+  };
 }
 
 export interface RefundHandlers {
@@ -55,8 +71,8 @@ export interface RefundHandlers {
 
 /**
  * Keys of the refund submits not known to be accepted or refused, by refund address. Kept per data
- * provider (one per running console), so leaving the page and coming back does not lose them; a
- * browser reload does. A key stays until its own dialog gets an acceptance and shows it: what a
+ * provider (one per running console), so leaving the page and coming back does not lose them; over
+ * a browser reload the marker of `RefundTarget.repeat` stands for them. A key stays until its own dialog gets an acceptance and shows it: what a
  * later dialog (another key) is answered says nothing about it, and an acceptance that arrives
  * after the page was left was seen by nobody.
  */
@@ -75,6 +91,8 @@ interface Flow {
   readonly dialog: number;
   readonly target: RefundTarget;
   readonly requestKey: string;
+  /** This dialog's submits as a holder of the marker. */
+  readonly holder: object;
   readonly sending: boolean;
   readonly canSubmit: boolean;
   readonly amountRejected: number;
@@ -95,6 +113,9 @@ export interface Refund {
 
 export function useRefund(handlers: RefundHandlers): Refund {
   const getProvider = useDataProvider();
+  const account = useMarkerAccount();
+  const scopeOf = (target: RefundTarget): MarkerScope | undefined =>
+    target.repeat === undefined ? undefined : { page: target.repeat.markerPage, account };
   const handlersRef = useRef(handlers);
   useEffect(() => {
     handlersRef.current = handlers;
@@ -118,18 +139,22 @@ export function useRefund(handlers: RefundHandlers): Refund {
 
   const start = (target: RefundTarget) => {
     if (flowRef.current !== undefined) return;
-    const unsettled = openKeysOf(getProvider(), target.url).size > 0;
+    const scope = scopeOf(target);
+    const unsettled =
+      openKeysOf(getProvider(), target.url).size > 0 ||
+      (scope !== undefined && readUnknown(scope) !== undefined);
     dialogs.current += 1;
     setFlow({
       dialog: dialogs.current,
       target,
       requestKey: newRequestKey(),
+      holder: {},
       sending: false,
       canSubmit: true,
       amountRejected: 0,
       amountRejectedText: undefined,
       uncertain: false,
-      repeatWarning: unsettled ? target.repeatWarning : undefined,
+      repeatWarning: unsettled ? target.repeat?.warning : undefined,
     });
   };
 
@@ -148,6 +173,7 @@ export function useRefund(handlers: RefundHandlers): Refund {
       dialog: current.dialog,
       target: current.target,
       requestKey: current.requestKey,
+      holder: current.holder,
       sending: false,
       canSubmit: current.canSubmit,
       amountRejected: current.amountRejected,
@@ -161,6 +187,13 @@ export function useRefund(handlers: RefundHandlers): Refund {
     if (custom === undefined) throw new Error('Missing custom data provider');
     const unsettled = openKeysOf(provider, current.target.url);
     unsettled.add(current.requestKey);
+    // Kept as the request goes out: a reload may come before any answer.
+    const scope = scopeOf(current.target);
+    if (scope !== undefined) holdUnknown(scope, CONSOLE_CLOCK, current.holder);
+    const settle = () => {
+      unsettled.delete(current.requestKey);
+      if (scope !== undefined) releaseUnknown(scope, current.holder);
+    };
     try {
       const response = await custom<PayRefund>({
         url: current.target.url,
@@ -168,15 +201,17 @@ export function useRefund(handlers: RefundHandlers): Refund {
         payload: body,
         meta: { idempotencyKey: current.requestKey },
       });
-      if (!isRefundAnswer(response.data)) throw new TypeError('Unreadable refund answer');
+      const { targetType, targetId } = current.target;
+      const sent = { targetType, targetId, amountFen: body.amount_fen };
+      if (!isRefundAnswer(response.data, sent)) throw new TypeError('Unreadable refund answer');
       if (!alive.current) return;
-      unsettled.delete(current.requestKey);
+      settle();
       setFlow(undefined);
       handlersRef.current.onAccepted(response.data);
     } catch (cause) {
       // A definite refusal settles only itself, not an earlier submit of this dialog.
       const uncertain = current.uncertain || outcomeUnknown(cause);
-      if (!uncertain) unsettled.delete(current.requestKey);
+      if (!uncertain) settle();
       if (!alive.current) return;
       const keep = (patch: Partial<Flow>) => setFlow({ ...rest, uncertain, ...patch });
       const { unknown, changed, earlier } = current.target.unconfirmed;

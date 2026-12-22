@@ -225,6 +225,8 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
     setNotice(undefined);
     refund.start({
       url: orderRefundUrl(payOrderId),
+      targetType: 'pay_order',
+      targetId: payOrderId,
       label: t.refundTarget(order.out_trade_no),
       refundable,
       refundableNote: t.refundableNote,

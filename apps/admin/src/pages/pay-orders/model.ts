@@ -249,10 +249,43 @@ export function outcomeUnknown(cause: unknown): boolean {
   );
 }
 
-/** The data of an accepted refund answer; anything else is an answer that cannot be read. */
-export function isRefundAnswer(data: unknown): data is PayRefund {
+/** What one refund submit asked for: its accepted answer is the refund of exactly this. */
+export interface RefundSent {
+  readonly targetType: PayRefund['target_type'];
+  readonly targetId: string;
+  readonly amountFen: number;
+}
+
+const REFUND_STATUSES: ReadonlySet<unknown> = new Set<PayRefund['status']>([
+  'PROCESSING',
+  'SUCCESS',
+  'FAILED',
+]);
+
+/**
+ * The accepted answer of the refund `sent`: a refund with its id and number, a known status, and
+ * the target and amount that were sent. Anything else is an answer that cannot be read.
+ */
+export function isRefundAnswer(data: unknown, sent: RefundSent): data is PayRefund {
   if (typeof data !== 'object' || data === null) return false;
-  return Number.isSafeInteger((data as Record<string, unknown>)['amount_fen']);
+  const refund = data as Record<string, unknown>;
+  const named = (key: string) => typeof refund[key] === 'string' && refund[key] !== '';
+  return (
+    named('pay_refund_id') &&
+    named('out_refund_no') &&
+    REFUND_STATUSES.has(refund['status']) &&
+    refund['target_type'] === sent.targetType &&
+    refund['target_id'] === sent.targetId &&
+    refund['amount_fen'] === sent.amountFen
+  );
+}
+
+/**
+ * The page of the result-unknown marker (components/unknown-marker) of one anomaly's refund
+ * submits: one per anomaly, so it only speaks of that payment.
+ */
+export function anomalyMarkerPage(payAnomalyId: string): string {
+  return `pay-anomalies/${payAnomalyId}`;
 }
 
 /** A new Idempotency-Key for one refund dialog (kept for every retry inside it). */

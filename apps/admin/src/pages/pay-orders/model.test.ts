@@ -22,12 +22,20 @@ import {
   type PayRefund,
 } from './model.ts';
 
+const signedIn = vi.hoisted(() => ({ account: undefined as string | undefined }));
+vi.mock('../../components/unknown-marker/index.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../components/unknown-marker/index.ts')>()),
+  useMarkerAccount: () => signedIn.account,
+}));
+
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，整条流程可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  signedIn.account = undefined;
+  window.sessionStorage.clear();
 });
 
 const t = payOrdersTexts;
@@ -85,10 +93,37 @@ describe('outcomeUnknown', () => {
   });
 });
 
-it('[AC-F1-13d-U#4] 退款受理应答：带整数金额才算读得懂', () => {
-  expect(isRefundAnswer({ amount_fen: 500 })).toBe(true);
-  for (const data of [undefined, null, 'ok', {}, { amount_fen: '500' }, { amount_fen: 0.5 }])
-    expect(isRefundAnswer(data)).toBe(false);
+describe('退款受理应答', () => {
+  const sent = { targetType: 'pay_anomaly', targetId: 'a-1', amountFen: 500 } as const;
+  const answer = {
+    pay_refund_id: 'r-1',
+    out_refund_no: 'R1',
+    target_type: 'pay_anomaly',
+    target_id: 'a-1',
+    amount_fen: 500,
+    status: 'PROCESSING',
+  };
+
+  it('[AC-F1-13d-U#4] 有单号、状态，且对象与金额就是所提交的，才算读得懂', () => {
+    for (const status of ['PROCESSING', 'SUCCESS', 'FAILED'])
+      expect(isRefundAnswer({ ...answer, status }, sent)).toBe(true);
+    for (const data of [undefined, null, 'ok', {}, { amount_fen: 500 }])
+      expect(isRefundAnswer(data, sent)).toBe(false);
+  });
+
+  it.each([
+    { pay_refund_id: undefined },
+    { pay_refund_id: '' },
+    { out_refund_no: undefined },
+    { target_type: 'pay_order' },
+    { target_id: 'a-2' },
+    { amount_fen: 501 },
+    { amount_fen: '500' },
+    { status: undefined },
+    { status: 'UNKNOWN' },
+  ])('[AC-F1-13d-U#4] 有一项不对就算读不懂：%j', (patch) => {
+    expect(isRefundAnswer({ ...answer, ...patch }, sent)).toBe(false);
+  });
 });
 
 // ---- the pages -----------------------------------------------------------------------------
@@ -141,6 +176,11 @@ const REFUND: PayRefund = {
   created_at: '2026-12-01T11:00:00+08:00',
   succeeded_at: null,
 };
+const ANOMALY_REFUND: PayRefund = {
+  ...REFUND,
+  target_type: 'pay_anomaly',
+  target_id: ANOMALY_ID,
+};
 const ANOMALY: PayAnomaly = {
   pay_anomaly_id: ANOMALY_ID,
   pay_channel: 'wechat_pay',
@@ -153,12 +193,12 @@ const ANOMALY: PayAnomaly = {
   created_at: '2026-12-01T10:00:00+08:00',
 };
 
-type Answer = () => Response | Promise<Response>;
+type Answer = (path: string) => Response | Promise<Response>;
 
 function reply(code: number, data: unknown = null, status = code === 0 ? 200 : 400): Response {
   return Response.json({ code, msg: '测试', data, trace_id: 'test-trace' }, { status });
 }
-const accepted: Answer = () => reply(0, REFUND);
+const accepted: Answer = (path) => reply(0, path === ANOMALY_REFUND_PATH ? ANOMALY_REFUND : REFUND);
 const networkDown: Answer = () => {
   throw new TypeError('offline');
 };
@@ -213,7 +253,7 @@ function createServer(order: PayOrder, answers: Answer[] = []) {
     });
     const answer = answers.shift();
     if (answer === undefined) throw new TypeError('unexpected write');
-    return answer();
+    return answer(pathname);
   };
   const dataProvider = createDataProvider({
     baseUrl: 'https://admin.example.test',
@@ -579,12 +619,72 @@ describe('异常收款重开前的核对提示', () => {
     expect(warned(await openRefund(ANOMALIES))).toBe(true);
     await cancel();
     await act(async () => {
-      answer(reply(0, REFUND));
+      answer(reply(0, ANOMALY_REFUND));
       // Lets the data layer read the body before the page is opened again.
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(warned(await openRefund(ANOMALIES))).toBe(true);
     expect(server.sent).toHaveLength(1);
+  });
+
+  describe('浏览器刷新之后（页面内存清空，本标签页的标记还在）', () => {
+    const ACCOUNT = 'c6000000-0000-4000-8000-000000000006';
+    /** A reload: another data provider, so nothing kept in the page's memory is found again. */
+    async function reloaded(answers: Answer[] = []): Promise<Server> {
+      cleanup();
+      const server = createServer(PAID, answers);
+      await openPlace(server, ANOMALIES);
+      return server;
+    }
+    async function submitted(answers: Answer[]): Promise<Server> {
+      const server = createServer(PAID, answers);
+      await openPlace(server, ANOMALIES);
+      await fillAndSubmit(await openRefund(ANOMALIES));
+      await waitFor(() => expect(server.sent).toHaveLength(1));
+      return server;
+    }
+
+    it('[AC-F1-13d-U#19] 结果未知后刷新：同一账号重开仍提示核对，换账号不提示', async () => {
+      signedIn.account = ACCOUNT;
+      await submitted([networkDown]);
+      await cancel();
+      await reloaded();
+      expect(warned(await openRefund(ANOMALIES))).toBe(true);
+      signedIn.account = 'c7000000-0000-4000-8000-000000000007';
+      await reloaded();
+      expect(warned(await openRefund(ANOMALIES))).toBe(false);
+    });
+
+    it('[AC-F1-13d-U#20] 还没有应答就刷新：重开仍提示核对', async () => {
+      signedIn.account = ACCOUNT;
+      await submitted([() => new Promise<Response>(() => {})]);
+      await reloaded();
+      expect(warned(await openRefund(ANOMALIES))).toBe(true);
+    });
+
+    it('[AC-F1-13d-U#21] 刷新后另一笔得到受理，不说明刷新前那笔：再开仍提示', async () => {
+      signedIn.account = ACCOUNT;
+      await submitted([networkDown]);
+      await cancel();
+      await reloaded([accepted]);
+      await fillAndSubmit(await openRefund(ANOMALIES));
+      await waitFor(() => expect(dialogs()).toEqual([]));
+      await reloaded();
+      expect(warned(await openRefund(ANOMALIES))).toBe(true);
+    });
+
+    it.each([
+      { name: '受理', answer: accepted, closed: true },
+      { name: '明确拒绝', answer: refused, closed: false },
+    ])('[AC-F1-13d-U#22] 得到$name：不留标记，刷新后不提示', async ({ answer, closed }) => {
+      signedIn.account = ACCOUNT;
+      await submitted([answer]);
+      if (closed) await waitFor(() => expect(dialogs()).toEqual([]));
+      else await cancel();
+      expect(window.sessionStorage).toHaveLength(0);
+      await reloaded();
+      expect(warned(await openRefund(ANOMALIES))).toBe(false);
+    });
   });
 
   it('[AC-F1-13d-U#12] 结果未知后又收到「不存在」：不说成未发起退款', async () => {

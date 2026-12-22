@@ -16,6 +16,7 @@ import {
   ANOMALY_KEYS,
   CHANNELS,
   anomalyParams,
+  anomalyMarkerPage,
   anomalyRefundUrl,
   anomalyRefundable,
   anomalyStatusLabel,
@@ -101,11 +102,13 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
     setNotice(undefined);
     refund.start({
       url: anomalyRefundUrl(row.pay_anomaly_id),
+      targetType: 'pay_anomaly',
+      targetId: row.pay_anomaly_id,
       label: t.refundTarget(row.channel_trade_no),
       refundable,
       refundableNote: t.refundableNote,
       unconfirmed: t.unconfirmed,
-      repeatWarning: t.repeatWarning,
+      repeat: { warning: t.repeatWarning, markerPage: anomalyMarkerPage(row.pay_anomaly_id) },
     });
   };
 
