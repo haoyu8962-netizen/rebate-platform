@@ -10,18 +10,75 @@
 //         delaySeconds: min(T + offset(n), T + manual_after) − now })
 //     a send that returns null (a queued or active job of that key already exists) is not
 //     counted; one that returns an id is counted in `enqueued`.
-// Withdrawals in other states, with needs_manual = true or without a transfer attempt are not
-// touched. Returns { scanned (the withdrawals examined), enqueued, manual }. The process start and
-// the hourly call are wired by B2-06f. payout.enabled / payout.queue_paused do not matter.
+// The same scan re-sends what never reached a transfer (BR-WDR-13): a withdrawal in PAYING with
+// needs_manual = false, no transfer attempt of any result, executed at least STRANDED_AFTER_MS ago
+// and without a queued, waiting or active `transfer`, `review` or `release` job of its current
+// execute_seq gets EXECUTE's own `transfer` job again, while its app has payout.enabled on and
+// payout.queue_paused off:
+//     queue.send('payout', 'transfer', { withdrawal_id, execute_seq, app_id },
+//       { trx, singletonKey: `${withdrawal_id}:${execute_seq}` })
+// and the alert logger.warn({ withdrawal_id, out_biz_no, execute_seq, bill_check },
+// 'payout_transfer_recovered'), every time it is sent and however often. bill_check is '账单未核' in
+// each of these alerts: until the reconciliation keeps every bill line, the absence of a
+// recon_channel row does not count as checked (BR-WDR-13).
+// Those of them (sent again or not: a switch closed, a job still there, on a bill) that have been
+// without an attempt for ESCALATED_AFTER_MS since EXECUTE are in one more alert a scan,
+// logger.warn({ count, withdrawal_ids, bill_check }, 'payout_transfer_recovery_overdue'): a person
+// looks into them.
+// Nothing on the withdrawal changes, needs_manual included (W10 judges by the first transfer
+// attempt): the job goes through ① ② ③ (worker review, release) as after EXECUTE. It is not a retry
+// of a transfer: ④ commits the attempt before ⑤ calls the channel, so in a database that lost no
+// write a withdrawal without an attempt was never sent, and one with an attempt only gets the query
+// above. A database restored from a backup is aligned with the bills before this process starts.
+// A withdrawal whose out_biz_no is already on a channel bill (any recon_channel row of it, whatever
+// its status) is not re-sent even without an attempt on record. It only gets the alert
+// logger.warn({ withdrawal_id, out_biz_no, bill_check }, 'payout_transfer_recovery_billed').
+// The two switches are read as the review and the release read them (transfer-gates.ts readSwitch,
+// straight from PG), under the row lock and right before the job is sent; a key without a row has
+// its registered default there and here, one with a malformed value counts as closed here. Closed:
+// no job, no W9, nothing written, one line logger.info({ withdrawal_id, out_biz_no },
+// 'payout_transfer_recovery_switched_off').
+// Everything is judged again under the withdrawal's row lock, which the payout jobs, the review and
+// every state change hold: a held row is waited for, then read as its holder left it.
+// Withdrawals in other states, with needs_manual = true, or without a transfer attempt but executed
+// more recently or still queued are not touched. Returns { scanned (the withdrawals examined, of
+// both kinds), enqueued (both kinds), manual }. The process start and the hourly call are wired by
+// B2-06f. payout.enabled / payout.queue_paused do not matter to the queries and needs_manual above
+// (BR-WDR-17), only to the `transfer` job sent again.
+// One withdrawal's failure does not stop the others: it is one warn line (withdrawal_id and the
+// error's name), and the first failure is rethrown after all of them, so the round still fails.
 import type { DB } from '@couli/db';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
 import type { JobQueue } from '../../platform/index.ts';
 import { readPayoutChannelConfig } from './judgement.ts';
 import { manualDue, nextQueryDueMs, nextQueryPoint, type QuerySchedule } from './query-schedule.ts';
+import { instant } from './payout-landing.ts';
+import { readSwitch, SWITCH_DEFAULTS } from './transfer-gates.ts';
 import type { PayoutConfigPort } from './withdraw-rules.ts';
-import { PAYOUT_QUERY_JOB, PAYOUT_QUEUE, type QueryJobPayload } from '../jobs/transfer-job.ts';
+import { createPayoutAttemptsStore } from '../infra/payout-attempts-store.ts';
+import {
+  PAYOUT_QUERY_JOB,
+  PAYOUT_QUEUE,
+  PAYOUT_REVIEW_QUEUE,
+  PAYOUT_TRANSFER_JOB,
+  type QueryJobPayload,
+  type TransferJobPayload,
+} from '../jobs/transfer-job.ts';
 import { markNeedsManual } from './query-manual.ts';
+
+/**
+ * How long after EXECUTE a withdrawal without a transfer attempt is left to its own jobs: the same
+ * two hours the daily ledger check's heal gives a run and the queue's retries
+ * (ledger/application/daily-check-schedule-heal.ts). One job's retries wait 310 s in all.
+ */
+const STRANDED_AFTER_MS = 2 * 3_600_000;
+
+/** From this long after EXECUTE on, a withdrawal without an attempt is in the round's one alert. */
+const ESCALATED_AFTER_MS = 24 * 3_600_000;
+
+/** What the alerts say about the channel's bills (the file header). */
+const BILL_CHECK = '账单未核';
 
 export interface QueryRecoveryLogger {
   info(fields: Record<string, unknown>, message: string): void;
@@ -57,8 +114,45 @@ interface PayingRow {
   readonly first_transfer_at: Date;
 }
 
+interface StrandedRow {
+  readonly id: string;
+  readonly app_id: string;
+}
+
+/**
+ * A queued (also delayed), waiting for a retry or active job of this execution: `transfer`
+ * (EXECUTE's, or this scan's), `review`, or the `release` the review sends back.
+ */
+async function hasLiveJob(trx: Transaction<DB>, id: string, executeSeq: number): Promise<boolean> {
+  const key = `${id}:${executeSeq}`;
+  const { rows } = await sql`
+    SELECT 1 FROM pgboss.job
+    WHERE name IN (${PAYOUT_QUEUE}, ${PAYOUT_REVIEW_QUEUE})
+      AND singleton_key IN (${key}, ${`${key}:review`}, ${`${key}:release`})
+      AND state IN ('created', 'retry', 'active')
+    LIMIT 1`.execute(trx);
+  return rows.length > 0;
+}
+
+/** The withdrawal's out_biz_no is on a channel bill, in any status (couli_payout has SELECT). */
+async function onChannelBill(
+  trx: Transaction<DB>,
+  row: { readonly app_id: string; readonly out_biz_no: string },
+): Promise<boolean> {
+  const found = await trx
+    .withSchema('app')
+    .selectFrom('recon_channel')
+    .select('id')
+    .where('app_id', '=', row.app_id)
+    .where('out_biz_no', '=', row.out_biz_no)
+    .limit(1)
+    .executeTakeFirst();
+  return found !== undefined;
+}
+
 export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecovery {
   const { attemptsDb, config, queue, logger } = options;
+  const attempts = createPayoutAttemptsStore();
   const configLogger = {
     warn: (fields: Record<string, unknown>, message?: string) => logger.warn(fields, message ?? ''),
   } as unknown as Pick<Logger, 'warn'>;
@@ -95,13 +189,144 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
     return rows as PayingRow[];
   }
 
+  /** PAYING, not needs_manual, executed at or before `cutoff`, without a transfer attempt. */
+  async function stranded(handle: Kysely<DB>, cutoff: Date): Promise<StrandedRow[]> {
+    return handle
+      .withSchema('app')
+      .selectFrom('withdrawals as w')
+      .select(['w.id', 'w.app_id'])
+      .where('w.status', '=', 'PAYING')
+      .where('w.needs_manual', '=', false)
+      .where('w.executed_at', '<=', cutoff)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('payout_attempts as a')
+              .select('a.id')
+              .whereRef('a.app_id', '=', 'w.app_id')
+              .whereRef('a.withdrawal_id', '=', 'w.id')
+              .where('a.kind', '=', 'transfer'),
+          ),
+        ),
+      )
+      .orderBy('w.app_id')
+      .orderBy('w.id')
+      .execute();
+  }
+
+  /** One switch: its registered default without a row, `closed` with a malformed value. */
+  async function switchValue(
+    trx: Transaction<DB>,
+    appId: string,
+    key: string,
+    absent: boolean,
+    closed: boolean,
+  ): Promise<boolean> {
+    if ((await config.configValue(appId, key, trx)) === null) return absent;
+    return readSwitch(config, logger, trx, appId, key, closed);
+  }
+
+  /** payout.enabled on and payout.queue_paused off. */
+  async function switchesOpen(trx: Transaction<DB>, appId: string): Promise<boolean> {
+    const { enabled, queuePaused } = SWITCH_DEFAULTS;
+    return (
+      (await switchValue(trx, appId, 'payout.enabled', enabled, false)) &&
+      !(await switchValue(trx, appId, 'payout.queue_paused', queuePaused, true))
+    );
+  }
+
+  /**
+   * EXECUTE's `transfer` job again for one stranded withdrawal, on one transaction: the row lock
+   * first, then each condition read anew under it. True when a job was enqueued. `overdue` gets the id
+   * of one without an attempt for ESCALATED_AFTER_MS.
+   */
+  async function resend(
+    handle: Kysely<DB>,
+    found: StrandedRow,
+    cutoff: Date,
+    now: Date,
+    overdue: string[],
+  ): Promise<boolean> {
+    return handle.transaction().execute(async (trx) => {
+      const row = await trx
+        .withSchema('app')
+        .selectFrom('withdrawals')
+        .select(['id', 'app_id', 'execute_seq', 'out_biz_no', 'executed_at'])
+        .where('app_id', '=', found.app_id)
+        .where('id', '=', found.id)
+        .where('status', '=', 'PAYING')
+        .where('needs_manual', '=', false)
+        .where('executed_at', '<=', cutoff)
+        .forNoKeyUpdate()
+        .executeTakeFirst();
+      if (row === undefined || row.executed_at === null) return false;
+      if (await attempts.hasTransfer(trx, { appId: row.app_id, withdrawalId: row.id }))
+        return false;
+      if (now.getTime() - row.executed_at.getTime() >= ESCALATED_AFTER_MS) overdue.push(row.id);
+      if (await hasLiveJob(trx, row.id, row.execute_seq)) return false;
+      if (await onChannelBill(trx, row)) {
+        logger.warn(
+          { withdrawal_id: row.id, out_biz_no: row.out_biz_no, bill_check: BILL_CHECK },
+          'payout_transfer_recovery_billed',
+        );
+        return false;
+      }
+      if (!(await switchesOpen(trx, row.app_id))) {
+        logger.info(
+          { withdrawal_id: row.id, out_biz_no: row.out_biz_no },
+          'payout_transfer_recovery_switched_off',
+        );
+        return false;
+      }
+      const payload: TransferJobPayload = {
+        withdrawal_id: row.id,
+        execute_seq: row.execute_seq,
+        app_id: row.app_id,
+      };
+      const id = await queue.send(
+        PAYOUT_QUEUE,
+        PAYOUT_TRANSFER_JOB,
+        { ...payload },
+        { trx, singletonKey: `${row.id}:${row.execute_seq}` },
+      );
+      if (id === null) return false;
+      logger.warn(
+        {
+          withdrawal_id: row.id,
+          out_biz_no: row.out_biz_no,
+          execute_seq: row.execute_seq,
+          bill_check: BILL_CHECK,
+        },
+        'payout_transfer_recovered',
+      );
+      return true;
+    });
+  }
+
   return {
     async scan(handle, now) {
       const rows = await candidates(handle);
       const schedules = new Map<string, QuerySchedule>();
       let enqueued = 0;
       let manual = 0;
-      for (const row of rows) {
+      const failures: unknown[] = [];
+      /** One withdrawal's step; its failure is logged and kept, and the next one goes on. */
+      const each = async (withdrawalId: string, step: () => Promise<void>): Promise<void> => {
+        try {
+          await step();
+        } catch (error: unknown) {
+          failures.push(error);
+          logger.warn(
+            {
+              withdrawal_id: withdrawalId,
+              error_name: error instanceof Error ? error.name : typeof error,
+            },
+            'payout_recovery_withdrawal_failed',
+          );
+        }
+      };
+      const recoverQuery = async (row: PayingRow): Promise<void> => {
         let schedule = schedules.get(row.app_id);
         if (schedule === undefined) {
           schedule = (await readPayoutChannelConfig(row.app_id, handle, config, configLogger))
@@ -113,7 +338,7 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
         if (manualDue(schedule, t, now)) {
           const marked = await markNeedsManual(attemptsDb, row, point, now, logger);
           if (marked) manual += 1;
-          continue;
+          return;
         }
         const dueMs = nextQueryDueMs(schedule, t, point);
         const delaySeconds = Math.max(0, Math.ceil((dueMs - now.getTime()) / 1000));
@@ -145,8 +370,24 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
             'payout_query_recovered',
           );
         }
+      };
+      for (const row of rows) await each(row.id, () => recoverQuery(row));
+      const cutoff = instant(now, now.getTime() - STRANDED_AFTER_MS);
+      const unsent = await stranded(handle, cutoff);
+      const overdue: string[] = [];
+      for (const found of unsent) {
+        await each(found.id, async () => {
+          if (await resend(handle, found, cutoff, now, overdue)) enqueued += 1;
+        });
       }
-      const result = { scanned: rows.length, enqueued, manual };
+      if (overdue.length > 0) {
+        logger.warn(
+          { count: overdue.length, withdrawal_ids: overdue, bill_check: BILL_CHECK },
+          'payout_transfer_recovery_overdue',
+        );
+      }
+      if (failures.length > 0) throw failures[0];
+      const result = { scanned: rows.length + unsent.length, enqueued, manual };
       logger.info(result, 'payout_query_recovery_scan');
       return result;
     },

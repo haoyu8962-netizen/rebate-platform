@@ -2,10 +2,17 @@
 // (couli_payout) reads neither users nor balances: its transfer job, past ① and ②, enqueues
 //   queue.send('payout-review', 'review', { app_id, withdrawal_id, execute_seq },
 //     { trx, singletonKey: `${withdrawal_id}:${execute_seq}:review` })
-// and this handler (worker, couli_app) re-reads the withdrawal (① again: missing, status ≠ PAYING
-// or execute_seq ≠ the payload's → resolve, nothing written) and reviews, in the order of 08 ③,
-// payout_disabled → queue_paused → channel_disabled → member_blocked (BR-WDR-05, under the users →
-// balances locks). The first failing check is W9 on that transaction (PAYING → APPROVED with
+// and this handler (worker, couli_app) takes its locks in the order of the admin commands, users →
+// balances → the withdrawal row (the owner comes from an unlocked read: the user of a withdrawal never
+// changes; nothing else of that read is used), judges the withdrawal as read under its lock (①
+// again: missing, status ≠ PAYING or execute_seq ≠ the payload's → resolve, nothing written).
+// BR-WDR-13 ②, BR-WDR-17: a kind=transfer attempt of the withdrawal on record, whatever its
+// result → neither released nor returned: nothing written, one info line, resolve (the queries and
+// the landing go on whatever the switches say). The release writes its attempt while it holds the
+// same row lock, after re-checking PAYING and execute_seq, so the review either sees that attempt
+// or the release finds the withdrawal already returned. Otherwise the handler reviews, in the
+// order of 08 ③, payout_disabled → queue_paused → channel_disabled → member_blocked (BR-WDR-05,
+// under those locks). The first failing check is W9 on that transaction (PAYING → APPROVED with
 // hold_reason, application/transfer-gates.ts; member_blocked also enqueues the negative balance
 // recheck). All pass → one `release` job back on queue `payout`, on the same transaction:
 //   queue.send('payout', 'release', { app_id, withdrawal_id, execute_seq },
@@ -29,6 +36,7 @@ import {
 } from '../application/transfer-gates.ts';
 import type { WithdrawApplyOptions } from '../application/withdraw-apply.ts';
 import type { PayoutConfigPort } from '../application/withdraw-rules.ts';
+import { createPayoutAttemptsStore } from '../infra/payout-attempts-store.ts';
 import {
   PAYOUT_QUEUE,
   PAYOUT_RELEASE_JOB,
@@ -77,15 +85,22 @@ interface ReviewRow {
   readonly blocked_reason: string | null;
 }
 
+/** The member's balance row as ledger.lockBalances returned it under the lock. */
+type LockedBalances = Awaited<ReturnType<Ledger['lockBalances']>>;
+
 export function createReviewJob(options: ReviewJobOptions): JobHandler {
   const { db, clock, config, risk, appeal, ledger, lockUsersForUpdate, queue, eventBus, logger } =
     options;
+  const attempts = createPayoutAttemptsStore();
 
-  /** BR-WDR-05: the member's withdrawal block, under the users → balances locks of `trx`. */
-  async function memberBlocked(trx: Transaction<DB>, row: ReviewRow, now: Date): Promise<boolean> {
+  /** BR-WDR-05: the member's withdrawal block; `trx` already holds users → balances → withdrawal. */
+  async function memberBlocked(
+    trx: Transaction<DB>,
+    row: ReviewRow,
+    balances: LockedBalances,
+    now: Date,
+  ): Promise<boolean> {
     if (row.blocked_reason !== null) return true;
-    await lockUsersForUpdate(trx, { appId: row.app_id, userIds: [row.user_id] });
-    const balances = await ledger.lockBalances(trx, { appId: row.app_id, userIds: [row.user_id] });
     const own = balances.find((balance) => balance.user_id === row.user_id);
     if (own !== undefined && own.available_fen < 0n) return true;
     const states = await risk.read(trx, { appId: row.app_id, userIds: [row.user_id] });
@@ -116,6 +131,7 @@ export function createReviewJob(options: ReviewJobOptions): JobHandler {
   async function firstFailing(
     trx: Transaction<DB>,
     row: ReviewRow,
+    balances: LockedBalances,
     now: Date,
   ): Promise<TransferHoldReason | null> {
     const appId = row.app_id;
@@ -135,7 +151,7 @@ export function createReviewJob(options: ReviewJobOptions): JobHandler {
     const channel = isChannel(row.payout_channel) ? row.payout_channel : null;
     if (channel === null || !(await channelSwitchesOpen(config, logger, trx, appId, channel)))
       return 'channel_disabled';
-    if (await memberBlocked(trx, row, now)) return 'member_blocked';
+    if (await memberBlocked(trx, row, balances, now)) return 'member_blocked';
     return null;
   }
 
@@ -147,6 +163,19 @@ export function createReviewJob(options: ReviewJobOptions): JobHandler {
     }
     const now = clock.now();
     await db.transaction().execute(async (trx) => {
+      const head = await trx
+        .withSchema('app')
+        .selectFrom('withdrawals')
+        .select('user_id')
+        .where('app_id', '=', payload.app_id)
+        .where('id', '=', payload.withdrawal_id)
+        .executeTakeFirst();
+      const owner = { appId: payload.app_id, userIds: head === undefined ? [] : [head.user_id] };
+      let balances: LockedBalances = [];
+      if (head !== undefined) {
+        await lockUsersForUpdate(trx, owner);
+        balances = await ledger.lockBalances(trx, owner);
+      }
       const row = await trx
         .withSchema('app')
         .selectFrom('withdrawals')
@@ -176,7 +205,14 @@ export function createReviewJob(options: ReviewJobOptions): JobHandler {
         );
         return;
       }
-      const reason = await firstFailing(trx, row, now);
+      if (await attempts.hasTransfer(trx, { appId: row.app_id, withdrawalId: row.id })) {
+        logger.info(
+          { withdrawal_id: row.id, out_biz_no: row.out_biz_no },
+          'payout_review_already_attempted',
+        );
+        return;
+      }
+      const reason = await firstFailing(trx, row, balances, now);
       if (reason !== null) {
         const held = await holdWithdrawal(trx, { eventBus, logger }, row, reason, now);
         if (held && reason === 'member_blocked') {
