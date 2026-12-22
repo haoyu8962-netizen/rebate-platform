@@ -16,7 +16,7 @@ type: impl
 refs: [BR-WDR-23, BR-FUND-04]
 refs_hash:
   BR-WDR-23: 7e643fce9aca
-  BR-FUND-04: faf2ddd22d5b
+  BR-FUND-04: c035914a64d2
 deps: [B1-04zzad]
 paths:
   - 'apps/api/src/modules/ledger/application/channel-mismatch-open-read*.ts'

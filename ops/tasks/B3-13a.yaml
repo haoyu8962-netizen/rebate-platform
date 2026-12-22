@@ -7,7 +7,7 @@ type: contract
 refs: [BR-TEXT-15, BR-TEXT-12]
 refs_hash:
   BR-TEXT-15: de8d5a3a0b48
-  BR-TEXT-12: 91764eaf0f32
+  BR-TEXT-12: bbce6c142699
 deps: []
 paths:
   - 'contracts/texts.default.json'

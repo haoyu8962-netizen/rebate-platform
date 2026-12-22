@@ -7,7 +7,7 @@ type: test-change
 # 分工：新鲜 Claude 写，评审 Codex 优先；非 task 分支、不带证据文件，标签由编排核后加。RV2。
 refs: [BR-AI-02]
 refs_hash:
-  BR-AI-02: 22e21b598d59
+  BR-AI-02: 94bd0154c365
 deps: [B3-16b]
 paths:
   - 'test/spec/agent/read-exports-relay/**'

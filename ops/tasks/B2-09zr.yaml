@@ -1,0 +1,35 @@
+id: B2-09zr
+repo: rebate-platform
+title: '打款告警：从未发出的单被补投、执行满 24 小时仍没有转账尝试，这两种情形接到监控规则并通知到人'
+type: impl
+# 2026-12-22 入账（编排 D10-4349 第 7 条，FU-PAYOUT-UNSENT-ALERT-ROUTE）。排在 12-22 放行的 17 组之后，由编排排期；正式开放真实打款之前做完（BR-WDR-13 细则「从未发出的单补投」、BR-WDR-24 告警清单）。
+# 现状：B2-06k 对这两种情形各写一条日志；告警规则只读 api / worker / admin 的 /metrics，payout 进程没有入站端口、不被抓取。
+# 做：
+# (1) 满 24 小时：worker 按 app 导出张数，couli-fund.yaml 加一条规则（大于 0、for 5m、critical、fund 'true'）。照 couli_payout_water_stale 的做法：payout 出只读端口、entry.ts 接线，读失败即抓取失败，不当成 0；取哪些单与 B2-06k 的扫描用同一处判断，不另写一套。
+# (2) 补投：每次补投都要告警到人，同样由 worker 导出、加一条规则。补投次数从库里已有的留痕读，用哪一种在写测前定；需要新表或新列的停下报编排，不在本单自行加迁移。payout 进程不开入站端口（BR-WDR-13）。
+# (3) 两条都走现有资金类告警路由（财务组、不受夜间静默），不新增接收人与渠道；文字不带收款人信息。
+# 冻结用例：test/spec/platform/fund-metrics/rules.test.ts 的指标清单与 alerting-eval/metrics.test.ts 的夹具要加新指标名，照 B2-09ze、B2-09zn 先例只增不减；拿到裁定号后以台账补丁登记 modify_existing / red_exempt。
+# 同批要接的还有 BR-ID-24 的联盟授权告警（编排 D10-4358 A1）：等 B1-08zzm 入账后以补丁加进本单或另开，本卡暂不含。
+# 不做：B2-06k 的补投条件与日志；Alertmanager 路由与转发器。证据边界：测试机真库、假数据与规则求值；真正送到告警群要在 staging 另验。
+refs: [BR-WDR-13, BR-WDR-24]
+refs_hash:
+  BR-WDR-13: fb71b383dbfb
+  BR-WDR-24: 4479cd35eb8b
+deps: [B2-06k]
+paths:
+  - 'apps/api/src/modules/payout/application/**'
+  - 'apps/api/src/modules/payout/index.ts'
+  - 'apps/api/src/modules/platform/metrics/**'
+  - 'apps/api/src/modules/platform/index.ts'
+  - 'apps/api/src/entry.ts'
+  - 'infra/monitoring/rules/couli-fund.yaml'
+test_paths:
+  - 'test/spec/platform/metrics/payout-unsent/**' # 新目录
+  - 'test/spec/platform/fund-metrics/rules.test.ts'
+  - 'test/spec/platform/alerting-eval/metrics.test.ts'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/platform/metrics/payout-unsent/**'
+status: todo

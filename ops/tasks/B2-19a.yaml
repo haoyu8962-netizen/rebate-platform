@@ -11,8 +11,8 @@ type: impl
 # 落在 paths 之外的（specs/attribution.md 京东一段的过时说明）另记 FU。两平台真实订单核对（09 V-50）是上线前事项，不在本单验收内。
 refs: [BR-FUND-02, BR-FUND-09, BR-CALC-03]
 refs_hash:
-  BR-FUND-02: e33b5a1ec5af
-  BR-FUND-09: 891062fdd62b
+  BR-FUND-02: ebb1d21ec3ba
+  BR-FUND-09: 17874bf8912d
   BR-CALC-03: b31d25415476
 deps: [B2-19]
 paths:

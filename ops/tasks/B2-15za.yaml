@@ -1,0 +1,33 @@
+id: B2-15za
+repo: rebate-platform
+title: '收款结果处理：退款成功的同一事务必定登记权益重算任务；判定用的状态清单在开事务前读好；任务键对契约允许的业务单号都合乎队列格式'
+type: impl
+# 2026-12-22 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。不改接口、契约、错误码、状态机、表结构、金额口径与已有规则测试；收款开关默认关不变，生产仍不登记业务类型。
+# 做：
+# (1) pay-refund-result.ts、names.ts：退款成功的事务里仍先按业务对象的原键登记权益重算任务；没有新登记上时，同一事务内改用这张退款单自己的键再登记一次（只含退款单编号，长度固定），仍登记不上就报错、整笔回滚（BR-PAY-06 ⑤、BR-PAY-01 细则「业务类型的接入要求」）。任务处理函数不改，仍在业务对象锁内按当前支付与退款事实整体重算。
+# (2) pay-notifications.ts、pay-refund-query.ts、pay-refund-result.ts、pay-resolve.ts：退款通知、退款查询、后台【立即查询】先读好状态清单再开事务，判定时用读好的清单；配置键、默认值、非法值回默认并告警、判定顺序都不变，与支付通知、支付查询现有写法一致（BR-PAY-04、BR-PAY-05 ③、BR-PAY-06 ④）。
+# (3) names.ts：权益重算任务的键，原写法合乎队列格式的逐字不变，其余改用应用、业务类型、业务单号三项的 SHA-256 摘要，前缀与原写法不同；任务载荷仍带原文。types.ts 只改注释。
+# 来由与证据：实现已在本机写成。(1)(2)(3) 各自的外部评审都是第 1 轮通过；(2) 另有一次因我方脚本出错作废、不计轮次。入账后仍重新做 money 评审，不引用此前结论；此前 (2) 单独跑过一次全量，(1)(3) 只与其他修复合在一起跑过；三项一起放到当前主干上的全量待本任务跑。
+# 规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的四份材料补缺；材料逐份定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：biz-ref-key/{key,settle}，config-reads/pool，refund-recovery/recovery。
+# 已知、未改，登 FU：支付成功时登记开通任务的写法与 (1) 统一；队列键的格式规则在队列模块与 names.ts 各写一份；08 没写业务单号可用哪些字符（契约只限长度）。
+# 规则：状态清单取哪一刻的配置、清单非法时的处理、「串行」的含义、退款后权益与已退金额的对应、退款通知的应答，编排已定；D10-4358、D10-4365、D10-4367 的补句已合入 couli #174、本卡指纹已随 SPEC_REF 更新；与原文不同的以原文为准。
+# 证据边界：测试机真库、真队列与假渠道、测试业务类型；没有真实微信支付、支付宝收款与退款（BR-PAY-09），没有生产负载。第一个付费业务类型接入前，须核它的处理函数在传入的事务里整体重算。
+refs: [BR-PAY-01, BR-PAY-04, BR-PAY-05, BR-PAY-06]
+refs_hash:
+  BR-PAY-01: 1e194c503a3e
+  BR-PAY-04: 887f6768846a
+  BR-PAY-05: fcfe2b4e2346
+  BR-PAY-06: 8e0f0e5a3ba1
+deps: []
+paths:
+  - 'apps/api/src/modules/payment/application/{pay-notifications,pay-refund-query,pay-refund-result,pay-resolve}{,.test}.ts'
+  - 'apps/api/src/modules/payment/domain/types.ts' # 只改注释
+  - 'apps/api/src/modules/payment/jobs/names{,.test}.ts'
+test_paths:
+  - 'test/spec/payment/result-completion/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payment/**'
+status: todo

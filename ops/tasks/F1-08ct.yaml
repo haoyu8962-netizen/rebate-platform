@@ -18,8 +18,8 @@ type: impl
 refs: [BR-ID-34, BR-PRICE-08, BR-TEXT-09]
 refs_hash:
   BR-ID-34: c8432cfb1442
-  BR-PRICE-08: 58cd34d9197a
-  BR-TEXT-09: 00b5038b8224
+  BR-PRICE-08: 5316613e68c2
+  BR-TEXT-09: f810a5c3c38c
 deps: [F1-08cs]
 paths:
   - 'apps/admin/src/texts/{kill-switches,messages,home-config,config-center,login,shell}.ts'

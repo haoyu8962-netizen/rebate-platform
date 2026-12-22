@@ -13,7 +13,7 @@ type: impl
 refs: [BR-AI-18, BR-AI-01]
 refs_hash:
   BR-AI-18: e91b63b54cf3
-  BR-AI-01: 654d69df14f4
+  BR-AI-01: 0b0951b01187
 deps: [B3-03j, B3-05d, B3-06b]
 paths:
   - 'apps/api/src/app.module.ts'

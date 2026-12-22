@@ -12,7 +12,7 @@ type: impl
 # ⑤ 真实环境闭环（编排 / ops 在合并后做）：照 D10-2641 由 ops 开 approvals 只把这两个键推到 staging，用一次真实调用验通（用谁的身份由负责人定，不用任何第三人信息），脱敏证据进 evidence/capabilities/CAP-X-08（规划/09 §5.2）。
 refs: [BR-ID-25]
 refs_hash:
-  BR-ID-25: 69554a09956e
+  BR-ID-25: 9a43dde7306c
 deps: []
 paths:
   - 'apps/api/src/modules/identity/infra/aliyun-realname-verifier.ts'

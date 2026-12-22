@@ -16,7 +16,7 @@ type: impl
 # 2026-11-25 置 void（be，编排 D10-3121）：并入 B1-22ze——本单的 Codex 调用已到每任务 10 次的防失控上限，照工具给的出路换单接手，不动熔断；规则测试提交、未提交的写测产出、迁移 / 快照 / 实现提交系列与 3 条 modify_existing 由 B1-22ze 带走（登记已搬到 B1-22ze，不在本文件保留）；approvals 第 195、204 条随本单作废。
 refs: [BR-ID-24]
 refs_hash:
-  BR-ID-24: 3c3ffd8471cd
+  BR-ID-24: 90848bcec806
 deps: [CT-24ha]
 paths:
   - 'apps/api/src/modules/union/auth-expiry/**'

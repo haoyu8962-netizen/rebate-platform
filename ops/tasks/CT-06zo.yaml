@@ -11,7 +11,7 @@ type: guard-change
 # chore/guard-change-CT-06zo，不带证据文件（先例 CT-06zg #1258）。
 refs: [BR-AI-02]
 refs_hash:
-  BR-AI-02: 22e21b598d59
+  BR-AI-02: 94bd0154c365
 deps: []
 paths:
   - '.dependency-cruiser.cjs'

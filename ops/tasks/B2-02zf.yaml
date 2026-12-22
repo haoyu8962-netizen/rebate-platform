@@ -10,8 +10,8 @@ type: impl
 # 验收（规则测试，新目录 test/spec/ledger/recon-diffs-write-only/，标题 [AC-B2-02zf#n]）：新插入返回 true，落库行与现有口用同样入参登记的逐字段相同（id、时间除外）；业务键、dedupe_key、月末键、未结唯一键四类冲突各返回 false，已有行（含 status、resolution、金额、source）逐字段不变，本事务不出 23505、之后还能继续写；并发：同键的未提交插入在途时等待，对方提交后返回 false、对方回滚后返回 true；未结票被并发结案的那种冲突返回 false、不抛；冲突路径与新插入路径上，这条事务对 recon_diffs 没有任何读取语句（INSERT … ON CONFLICT DO NOTHING [RETURNING] 之外不出现该表）；入参校验与现有口同一套（各非法入参 INVALID_INPUT、不写库）。现有冻结用例（test/spec/ledger/recon-diffs/、recon-diffs-unresolved/ 等）不登记改动、保持通过。
 refs: [BR-FUND-09, BR-FUND-19]
 refs_hash:
-  BR-FUND-09: 891062fdd62b
-  BR-FUND-19: 1d2880a5a146
+  BR-FUND-09: 17874bf8912d
+  BR-FUND-19: bdfa800fe571
 deps: []
 paths:
   - 'apps/api/src/modules/ledger/application/recon-diffs.ts'

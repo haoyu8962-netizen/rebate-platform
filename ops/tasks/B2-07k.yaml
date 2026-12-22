@@ -1,0 +1,32 @@
+id: B2-07k
+repo: rebate-platform
+title: '打款通道对账：未成功的账单行也留存可查，现有的处置、差错单与冻结不变'
+type: impl
+# 2026-12-22 入账（编排 D10-4349 第 6 条，FU-RECON-CHANNEL-KEEP-UNSUCCESSFUL）。排在 12-22 放行的 17 组之后，由编排排期；接入通道账单下载之前做完（BR-WDR-13 细则「从未发出的单补投」）。
+# 现状：recon-job.ts 只给成功行与走到差错处置的行写 recon_channel，其余未成功的行只记一条日志。
+# 做：
+# (1) recon-job.ts：其余未成功的账单行也写 recon_channel（账单日、商户单号、通道流水号、通道原状态、账单金额；对得上提现单的带内部状态与金额）。同一账单日同一商户单号只留一行：已有其他取值的行（成功行、走到差错处置的行）时不改写它，未成功的行照旧只记日志；只有未成功行时留账单里的第一条，其余记日志。没有商户单号的，按通道流水号留一行，取舍相同。重跑同一账单日改写同一行，之后来了成功行或差错处置，照现有写法改写这一行。
+# (2) result 现有四个取值都不表示「未成功、只留存」，加一个取值，迁移只放宽检查约束；取值名在写测前定下（不得用 recon-channel-schema 用例固定为拒绝的 mismatch、unknown、paying 等），并先请规划仓登记到 04 §3.2。
+# (3) 逐个核对读 recon_channel 的地方（recon-job.ts、query-job.ts、admin-unknown-payouts.ts）：只认成功行的结果不变，新增的行不得改变对账差异的判定。日界判断用的 listedOn 不分状态，要排除只留存的行，否则会少登「我方已打款、账单没有」的差错单，规则测试要有一条；确需改变的停下报编排。
+# (4) 恢复扫描（query-recovery.ts，B2-06k）按「账单里有没有这个商户单号」判断，不论账单上的状态：留存后未成功的行也算出现，只告警、不补投（BR-WDR-13 细则「从未发出的单补投」）。这是预期的变化，不得改成只认成功行；规则测试要有一条。
+# 与在册任务衔接：B2-07h、B2-07i、B2-07j、B2-17a 也改 recon-job.ts，都冻结到首单后；本单先做，只加取值，不加列、不动行的键、唯一索引与已有行的写法。以后 B2-07i 定「不同通道单号另存一行」时，把未成功的行一并纳入。
+# 不变：①②③ 的处置、差错单、冻结、即时查询与每日运行的计数；日志不带收款人信息。
+# 不做：通道账单下载的接入；补录历史账单；B2-06k 告警里「账单未核」何时改写（随账单下载接入一起定）。
+# 证据边界：测试机真库与合成账单，没有真实支付宝账单。改迁移属保护路径，报头时点名。资金相关，评审走 money 口径。
+refs: [BR-WDR-13, BR-WDR-23]
+refs_hash:
+  BR-WDR-13: fb71b383dbfb
+  BR-WDR-23: 7e643fce9aca
+deps: [B2-06k]
+paths:
+  - 'apps/api/src/modules/payout/jobs/recon-job{,.test}.ts'
+  - 'db/migrations/**'
+  - 'db/schema.sql'
+test_paths:
+  - 'test/spec/payout/recon-channel-unsuccessful/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payout/**'
+status: todo

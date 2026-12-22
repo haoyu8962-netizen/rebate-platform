@@ -13,7 +13,7 @@ type: impl
 refs: [BR-PROD-08, BR-PRICE-11]
 refs_hash:
   BR-PROD-08: 7c9abf38989c
-  BR-PRICE-11: 26e8055f727a
+  BR-PRICE-11: 37dd7fa6d153
 deps: []
 paths:
   - 'contracts/openapi.yaml'

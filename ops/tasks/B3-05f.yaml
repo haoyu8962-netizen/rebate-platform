@@ -12,8 +12,8 @@ type: impl
 # refs 连一跳引用超 24KB，编排者手工生成任务书。
 refs: [BR-AI-01, BR-AI-07, BR-AI-18]
 refs_hash:
-  BR-AI-01: 654d69df14f4
-  BR-AI-07: 008ba010d26b
+  BR-AI-01: 0b0951b01187
+  BR-AI-07: c3acaac8467b
   BR-AI-18: e91b63b54cf3
 deps: [B3-05b, B3-05d]
 paths:

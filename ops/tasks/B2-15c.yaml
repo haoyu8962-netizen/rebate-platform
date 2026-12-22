@@ -9,8 +9,8 @@ type: impl
 # 2026-10-23 编排 10:27：Codex 不可用至 10-30，规则测试与评审改由独立 Claude（tools/agent/claude-run.sh，approvals #36），tester 改为 claude-independent。
 refs: [BR-PAY-04, BR-PAY-05, BR-PAY-07]
 refs_hash:
-  BR-PAY-04: 6763ec22c098
-  BR-PAY-05: 43e231b2c187
+  BR-PAY-04: 887f6768846a
+  BR-PAY-05: fcfe2b4e2346
   BR-PAY-07: a98350f4412a
 deps: [B2-15b, B2-15i]
 paths:

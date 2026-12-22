@@ -8,8 +8,8 @@ type: test-change
 # 新鲜 Claude 改、另一位只读复核（Codex 优先）；改第一类保护路径，按 #24 由编排加标签。不涉及资金。本机循环跑撞出 403 以确认码值，撞不出如实写「未复现，按代码路径推定」。
 refs: [BR-ID-01, BR-ID-06, BR-ID-28]
 refs_hash:
-  BR-ID-01: fa91c30c2e54
-  BR-ID-06: c7cd53a04cae
+  BR-ID-01: 4a64733e3985
+  BR-ID-06: 44bb798ba7e3
   BR-ID-28: 0723f447192c
 deps: [B1-20c]
 paths:

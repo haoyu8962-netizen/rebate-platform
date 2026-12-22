@@ -8,8 +8,8 @@ type: contract
 refs: [BR-ID-17, BR-TEXT-12, BR-TEXT-14]
 refs_hash:
   BR-ID-17: abf653e68588
-  BR-TEXT-12: 91764eaf0f32
-  BR-TEXT-14: b82b0f03e548
+  BR-TEXT-12: bbce6c142699
+  BR-TEXT-14: 023e80ec2094
 deps: []
 paths:
   - 'specs/client-security-baseline.yaml'

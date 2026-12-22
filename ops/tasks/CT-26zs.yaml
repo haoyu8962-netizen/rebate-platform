@@ -7,11 +7,11 @@ type: contract
 # ② 外跳与配置：enums/trade.yaml jump_type 加 mini_program；openapi JumpStep type 加 mini_program 与可选 mini_program {user_name, path?, mini_program_type?}，value 重复 user_name，配对约束照 规划/04 §8.4；/v1/config 加可选 pdd_compare_reminder {delay_minutes}（int32 ≥ 1，04 §10.1）；说明登记开关 jump.mini_program.enabled.<platform>（04 §10.2，默认 off）；重生成 packages/contracts-ts 与路由 .gen.ts。 ③ specs/events.yaml：登记 规划/03 §590 的 5 个分享分步事件；sdui_card_error 补 reason=block_missing——须与冻结的 test/spec/contracts/sdui-card-error-page-version/** 兼容，写测前先探针。④ specs/client-security-baseline.yaml：CSB-11 之后登记 CSB-12（原文照 规划/03:633）。动 contracts/ 前登契约槽。补丁 1（D10-3434，brief.ts 把 04 §8.4 / §10.1 / §10.2 整节抄入任务书共 66KB 超 24KB 上限）：撤 contract_sections，所需 04 原文由 be 在任务书 §9 逐字摘录。C2（CT-18d，media.saveImage 结果升级 + H5 联动）另开，deps 本单。补丁 2（D10-3618）：link_jump.step 追加 mini_program 撞冻结 [AC-CT-13c#4]，整块登 modify_existing。补丁 3（D10-3624）：[AC-CT-13c#4] 标题是模板字符串、门禁不能登 modify_existing，S1-2 移后（FU-LINK-JUMP-STEP-MINI-PROGRAM），撤掉补丁 2 的登记与 test_paths。补丁 4（D10-3633）：paths 加 contracts/oasdiff-accepted.txt，登记 JumpStep.type 加 mini_program 的 6 条响应枚举新值（旧客户端收不到：按版本门控 + 开关默认 off，04 §8.4）。
 refs: [BR-ATTR-27, BR-TEXT-03, BR-TEXT-12, BR-TEXT-13, BR-TEXT-14]
 refs_hash:
-  BR-ATTR-27: ad2e4f54f1f6
-  BR-TEXT-03: 432b14d6b7b5
-  BR-TEXT-12: 91764eaf0f32
-  BR-TEXT-13: f45179e10b76
-  BR-TEXT-14: b82b0f03e548
+  BR-ATTR-27: 092d06ae5949
+  BR-TEXT-03: ada16db2b1a1
+  BR-TEXT-12: bbce6c142699
+  BR-TEXT-13: 727dde2b7cd0
+  BR-TEXT-14: 023e80ec2094
 deps: []
 paths:
   - 'contracts/openapi.yaml'

@@ -14,7 +14,7 @@ type: test-change
 # spec-test 由独立 Claude 做（任务书原样附 D10-2317 ①）；本机不跑 vitest，单文件也走测试机 --tests（D10-2404 / D10-2406 / D10-2478）。
 refs: [BR-AI-01, BR-AI-19]
 refs_hash:
-  BR-AI-01: 654d69df14f4
+  BR-AI-01: 0b0951b01187
   BR-AI-19: 3c0c40a3ed93
 deps: [B3-08t]
 paths:

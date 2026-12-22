@@ -1,0 +1,36 @@
+id: F1-13d
+repo: rebate-platform
+title: '后台支付单写操作：没有拿到确定答复时提示未确认，并重新读取后再由操作员决定'
+type: impl
+# 2026-12-22 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。只改后台页面；不改接口、错误码、表结构、金额口径、存储键名与已有规则测试。
+# 做：
+# (1) pay-orders/model.ts 用一个统一的判断区分「结果未知」与「有明确业务结论」（编排 D10-4365 第 16 条）：业务码 40901、20901、50001，没有业务码的 5xx、网络错误、超时、应答无法解析（含信封 code 为 0 而 HTTP 不是 200）都算结果未知，含义本身就是超时或结果未知的业务码（如 50401）也算；其余带业务码的（含 HTTP 5xx）按该码在 08 §13.11 的含义处理；没有发出的请求不算结果未知。只管支付单页面，不改公用的 providers/data/write-outcome.ts 及其用例。
+# (2) useRefund.tsx（支付单详情与异常收款共用）：结果未知时提示未确认、先核对，对话框保留原 Idempotency-Key，不换键、不自动重发；40901、20901 沿用现有提示文字，20901 之后本对话框照旧不再提交（契约里 20901「换新键重新提交」的写法不适用于这里，契约说明另开单）。取消后重新读取支付单详情或异常收款列表。规则的「重开前先重新读取」不只限结果未知：有明确业务结论、取消后再重开的，同样先重新读取；提示文字照旧。
+# (2a) 异常收款页签没有退款记录可读，重开对话框（新键）时先提示核对。条件是「这个对话框里有过结果未知、之后没有得到受理结果」（D10-4365 第 17 条），不只看最后一次应答：先结果未知、再收到别的业务码，不论是操作员取消还是页面关掉对话框，重开都要提示；在同一对话框里重试得到受理的，不提示。
+# (3) PayOrderDetailPage.tsx【立即查询】：结果未知（同 (1)）时提示未确认，并重新读取详情，不自动重发。
+# (4) texts/pay-orders.ts：两处网络异常文案换成上面的未确认文案。
+# 规则：D1（「再点一次」指同一对话框，重开是新请求、重开前先重新读取）与 D2（结果未知的判法，以 D10-4365 更正后的为准）两条细则：D10-4358、D10-4365、D10-4367 的补句已合入 couli #174、本卡指纹已随 SPEC_REF 更新；与原文不同的以原文为准。
+# 规则测试须有：50001 按结果未知的核心断言；带其他业务码的 5xx 按业务码处理的对照；异常收款在 40901、20901、网络失败之后，以及先结果未知、再收到别的业务码之后，重开都有提示的核心断言。缺任何一项不进 money 评审。
+# 不变：同一对话框内重试沿用原 Idempotency-Key 与请求体，重新打开对话框用新键（F1-13b 规则测试 REFUNDERR#5 / #6、ANOMALY#4 / #6 已固定）。
+# 风险级：台账 paths 按 tools/guard/risk-of-paths.ts 算为 RV2（同 F1-13b；逐个文件看，apps/admin/** 一行是 RV1），按 RV2 走双评审；资金写操作，评审走 money 口径（幂等、金额上限、重复提交）。
+# 来由与证据：实现已在本机写成（(1) 的业务码分法与 (2a) 的提示条件是裁定后新定，尚未改），外部评审一轮，结论是不通过，之后没有第二轮；入账后重新做 money 评审，不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的一份材料补缺；材料定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件列明「实现方起草、codex 核对」。材料：admin-pay-orders-write/unknown-outcome（13 条，采用时改用本单编号、移入本单 test_paths）。
+# 不在本任务、登 FU（明细留本机）：FU-ADMIN-ANOMALY-REFUND-PROCESSING（异常收款页签接现有的退款单列表读接口，负责人定本次不做，收款支付解冻前做完）；FU-ADMIN-PAY-RESOLVE-STEPUP（【立即查询】的验证流程按 BR-PAY-05 ③ 现文对齐）。
+# 已知、未改：重新读取只反映读取那一刻的记录，还在处理的请求可能稍后才出现；支付单详情与异常收款两处都是，页面以提示核对为准。
+# 证据边界：jsdom 与假服务端；界面在假数据预览里实际操作过，没有接真实支付渠道。
+refs: [BR-PAY-05, BR-PAY-06]
+refs_hash:
+  BR-PAY-05: fcfe2b4e2346
+  BR-PAY-06: 8e0f0e5a3ba1
+deps: []
+paths:
+  - 'apps/admin/src/pages/pay-orders/{AnomaliesTab,PayOrderDetailPage,RefundModal,useRefund}.tsx'
+  - 'apps/admin/src/pages/pay-orders/model{,.test}.ts'
+  - 'apps/admin/src/texts/pay-orders.ts'
+test_paths:
+  - 'test/spec/frontend/admin-pay-orders-unconfirmed/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/{admin-pay-orders,admin-pay-orders-write,admin-pay-orders-unconfirmed}/**'
+status: todo

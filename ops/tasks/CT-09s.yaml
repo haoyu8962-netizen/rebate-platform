@@ -6,8 +6,8 @@ type: contract
 # 规则测试钉：yaml 每行字段齐全、编号唯一；文案键都在 texts.default.json 且只取表 A～C 允许的前缀；state.* 七键取值与 08 表 C 逐字相同；fund-term-keys 归类；90003 行照 08。
 refs: [BR-TEXT-10, BR-TEXT-14]
 refs_hash:
-  BR-TEXT-10: 56846ab1d922
-  BR-TEXT-14: b82b0f03e548
+  BR-TEXT-10: dcadfb7ffa6e
+  BR-TEXT-14: 023e80ec2094
 deps: []
 paths:
   - 'specs/ui-states.yaml'
