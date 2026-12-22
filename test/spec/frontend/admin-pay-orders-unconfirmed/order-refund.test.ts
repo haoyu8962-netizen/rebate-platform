@@ -11,6 +11,7 @@ import {
   rowsOf,
   settled,
   showsYuan,
+  textOf,
 } from '../admin-pay-orders-write/helpers.ts';
 import {
   CHECK_RECORDS,
@@ -53,7 +54,7 @@ it.each([
         saysFailed: FAILED.test(reply),
         readOnCancel: reads() > readsBeforeCancel,
         refundRows: rows.length,
-        refundAmount: rows.some((row) => showsYuan(row.textContent, '5.00')),
+        refundAmount: rows.some((row) => showsYuan(textOf(row), '5.00')),
         submissions: pagePosts().length,
       }).toEqual({
         reply: expect.stringMatching(UNCONFIRMED),
