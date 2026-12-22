@@ -1,0 +1,54 @@
+id: F1-06zz
+repo: rebate-platform
+title: '后台动态码同码重放不算错码：TotpVerifier 分出对 / 错 / 重放，登录第二步、首次绑定、二次验证遇重放回 20003 totp_used、不计连续失败、保留中间凭证；error-codes 20003 加 reason，顺带改正 10003 说明（FU-TOTP-REPLAY-AS-WRONG、FU-CONTRACT-10003-ACTION）'
+type: impl
+# 2026-12-22 入账（编排 D10-4325：五项开代码单、一个台账 PR；规划 couli #162 已回写 BR-ID-34 细则「第二因子」的「同码重放」、13 §13.11 的 20002 / 20003、BR-TEXT-14 表 B 20003.totp_used、04 §7；D10-4322 ③：FU-CONTRACT-10003-ACTION 跟下一张改 contracts/error-codes.yaml 的单，即本单）。00 §8 第 ① 类：连续失败阈值、二次验证三档、资金口径都不变。
+# 现状（主干 30e36249c 核过）：admin/domain/totp.ts:50-53 verify 只回布尔，注释写明错码与重放都是 false；:137-141 窗口内相符的步长全部 consume 失败即 false。application/admin-login.ts:297-307 wrongCode 计一次失败、放回凭证、回 20002（正好锁定回 10009）；:404-410 首次绑定（totp_bind_invalid）、:439-445 第二步（totp_invalid）verify 为 false 一律走它。admin-step-up.ts:149-158 wrongCode 计失败回 20002；:264-270 动态码 false 即走它（短信一支 :251-259 已是「已用 / 被替换 / 过期 → 20003 不计数」）。http/admin/auth.controller.ts:79-84 只映射 20002 带 reason；step-up.controller.ts:71-72 的 20002 / 20003 不带 data。contracts/error-codes.yaml:260-266 的 20003 没有 data；openapi adminBindTotp、adminVerifyTotp 的 x-error-codes（约 l.8191、l.8265）没有 20003。
+# 做：
+# (1) totp.ts 保留 verify(): Promise<boolean> 原样（冻结 test/spec/admin/{totp,totp-window,bootstrap} 按 toBe(true / false) 断言），另加三态方法（如 check → ok / wrong / replay：窗口内有相符步长但都 consume 失败为 replay），verify 由它派生；端口失败照旧直接抛出。verify-super.ts、bootstrap.ts 不改。
+# (2) 登录第二步、首次绑定：replay 回 20003 data.reason=totp_used，不调 recordFailure、不清零已有计数，凭证照 wrongCode 的方式放回，可在同一步重输；锁定中照旧先回 10009。二次验证：replay 回 20003 totp_used、不计数、不签令牌（已锁定账号的会话照旧由 admin_token 校验回 10001）。窗口内无相符步长仍是错码 20002、计数。重放只记服务端安全日志，不写 audit_logs、不告警。
+# (3) 契约：error-codes.yaml 20003 的 meaning / action 照 13 §13.11 新行改并加 data.reason: [totp_used]，20002 meaning 补「同码重放不归本码」；openapi adminBindTotp、adminVerifyTotp 的 x-error-codes 加 20003、描述补一句；重生成 packages/contracts-ts 与路由生成物（只增，oasdiff 预期不报破坏，未实跑）。控制器把 totp_used 带进 data，msg 用 BR-TEXT-14 表 B 原文。
+# (4) FU-CONTRACT-10003-ACTION：error-codes.yaml:44-54 的 10003，meaning 里「选短信验证而账号未登记验证手机号时只带 verify_phone_missing」与 action 里「verify_phone_missing 不弹验证，提示先登记验证手机号」改成 13 §13.11 10003 行现行口径（verify_phone_missing 不再用于二次验证守卫，只留在发二次验证短信码、通知渠道重测短信两处前置；后台在本人已开启的方式里选一种，D10-4214 ③）。只改说明文字，tier / reason 枚举与 data 不动；冻结 [AC-CT-24zzv#7] 要求两段都含 sudo、strict，不含「动态码档 / 短信档 / totp tier」类旧词。
+# 改冻结规则测试两条（modify_existing，rule_change BR-ID-34）：step-up/verification.int.test.ts 的 [AC-F1-06l#15] 与 [AC-F1-06l#16]，只把重放那几处 20002 改成 20003 + totp_used；不是资金类测试，编排核 diff 后按 approvals 第 24 条加标签。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-06zz-REPLAY#n]：① 第二步：同一步长先登录成功，再拿新凭证交同码 → 20003 totp_used、failed_login_count 不变、凭证仍可用，下一步长的码登录成功；② 首次绑定重放同码 → 20003 totp_used、不绑定、不计数、凭证可重试；③ 二次验证：刚登录或刚 strict 通过后同一步长再交同码 → 20003 totp_used、不签令牌、计数不变，换下一步长的码通过；④ 已有 4 次失败时连续重放 3 次不锁定，之后一次真错码才锁；⑤ 契约：20003 的 data.reason 含 totp_used，两个登录操作的 x-error-codes 含 20003，10003 说明不再写「选短信验证而未登记」。错码仍 20002 计数由现有冻结用例钉，不另写。
+# 不做：前端（F1-08czh）；verify-super 命令行；二次验证错码正好触发锁定时仍回 20002 的既有行为（登记 FU-STEPUP-LOCK-STILL-20002，D10-4333 (5)，另开单）；短信一支的 reason（04 §7 留给契约线按 13 §13.11 定）。
+# 冻结约束：除上面两条外现有规则测试一律不改、须全绿，多红一条就停下报编排。与在途 F1-06zy（todo，也改 admin-step-up.ts）谁后做谁变基；openapi 与在途契约单（CT-24zzz 等）照契约槽排队。评审档按可信工具按路径算；证据边界照实写（测试机假数据，没有 staging 闭环不写验收完成）。
+refs: [BR-ID-34, BR-TEXT-14]
+refs_hash:
+  BR-ID-34: c8432cfb1442
+  BR-TEXT-14: b36144a17909
+deps: []
+paths:
+  - 'apps/api/src/modules/admin/domain/totp{,.test}.ts'
+  - 'apps/api/src/modules/admin/application/{admin-login,admin-step-up}{,.test}.ts'
+  - 'apps/api/src/modules/admin/http/admin/{auth,step-up}.controller{,.test}.ts'
+  - 'contracts/error-codes.yaml'
+  - 'contracts/openapi.yaml' # 只加 adminBindTotp / adminVerifyTotp 的 20003 与描述
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+test_paths:
+  - 'test/spec/admin/totp-replay/**' # 新目录
+  - 'test/spec/admin/step-up/verification.int.test.ts' # 只改两条，见 modify_existing
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/admin/totp-replay/**'
+  - 'test/spec/admin/{auth,step-up,step-up-tiers,step-up-method,step-up-commit-unknown,totp,totp-window,bootstrap,admins-verify-phone,admins-verify-phone-route,operator-totp-reset}/**'
+  - 'test/spec/contracts/admin-step-up-tiers/**'
+status: todo
+modify_existing:
+  - file: 'test/spec/admin/step-up/verification.int.test.ts'
+    test: '[AC-F1-06l#15] 登录用过的 TOTP 不能用于 step-up，step-up 的 PG 防重放跨入口实例共享'
+    reason: rule_change
+    br: [BR-ID-34]
+    ruling: D10-4325
+    note: 'BR-ID-34 细则「同码重放」（couli #162）：登录已用步长的码做 step-up、另一入口实例再交已用的码，两处期望由 20002 改为 20003 且 data 为 {reason: totp_used}；totp_last_step 断言、令牌签发与其余断言一字不动。'
+  - file: 'test/spec/admin/step-up/verification.int.test.ts'
+    test: '[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20002 无 reason'
+    retitle_to: '[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20003 totp_used'
+    reason: rule_change
+    br: [BR-ID-34]
+    ruling: D10-4325
+    note: '同上：并发同码落败一方是重放，期望码集合 [0, 20002] 改为 [0, 20003]，落败一方 data 为 {reason: totp_used}；只签一枚令牌的断言不动。'

@@ -9,7 +9,7 @@ type: impl
 refs: [BR-TEXT-23, BR-ID-36]
 refs_hash:
   BR-TEXT-23: 49a5a66ca5a0
-  BR-ID-36: 1518efdd5860
+  BR-ID-36: a1ba5ce1e5fe
 deps: [B1-12g]
 paths:
   - 'apps/api/src/modules/notification/**'

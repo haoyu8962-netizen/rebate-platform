@@ -13,10 +13,11 @@ type: impl
 # 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排。(2) 冻结用例（admin-write-outcome-unknown*/settle.test.ts、admin-closeout-tests/write-unknown.test.ts）只按子串「结果未知」认提示，新标题须保留这四个字、仍只一条；(4) 冻结 [AC-F1-08cz-CONFIG#1]（admin-closeout-looks/config.test.ts）与 admin-closeout-final CONFIG 对 withdraw.min_amount_fen 要求「立即生效」且匹配「已(经)提交的提现单…不受(新配置)影响」，通用句对这类键须照旧；实现方单测（ItemDrawer.effect.test.tsx、config-center model.test.ts、settle-bills 用 t.outcomeUnknown.title 的单测）按新文案同步，属实现方单测。
 # 规则测试（Codex 写，只新增，新目录见 test_paths；每条在主干上须因断言而红）：(1) 差错单关闭、核销、扣回各一条：先结果未知（读取挂起）→ 20001 带字段拒绝解锁 → 改内容再提交成功 → 放行挂起的旧读取，抽屉仍显示成功后的状态、不回「待处理」；(2) 月结确认或补充结果未知后提示里有操作名与批次标识，之后再对另一批次做操作，提示仍写明是前一次那一批，且只一条；(3) 外壳兜底出现后切 prefers-color-scheme 与 <html> data-theme，兜底跟着变深 / 变浅；(4) withdraw.dormant_reverify_days 与任一 withdraw.payout_account_verify_* 的生效说明不含「提现单不受」类说法、各自写明影响对象，withdraw.min_amount_fen 照旧。
 # 评审：资金页（差错单、月结、提现设置）在 paths 里，按可信工具按路径算的档（入账时算出 RV2，资金评审）。界面有改动：送审前按 workflow 真浏览器走查改动处（1440 / 1280，含深色，Console 0 报错）并截真图送 Gemini 4 Neon 把关（最多 2 轮）；没有真实后端与 staging 就照实写证据边界，不把测试通过写成验收完成。
+# 2026-12-22 落地（#1268，主干 30e36249c；编排 D10-4330 对抗评审 0 条硬伤，D10-4332 合并）。实现 2 轮：第 2 轮只改收款账号核验说明的一句文案（Gemini r1 的 P1）。Codex 资金评审 r1 pass，一条 S2（复查时限改小后在途那一步仍按旧值）按 D10-4330 知悉关闭。证据边界：页面走查用假服务，没有真实后端与 staging；月结页开发态 6 条缺键告警由 F1-08czj 补键。
 refs: [BR-ID-10, BR-ID-34, BR-WDR-30]
 refs_hash:
   BR-ID-10: 7bc8a1bfa5f1
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
   BR-WDR-30: ec74379ec48c
 deps: [F1-08czc]
 paths:
@@ -34,4 +35,5 @@ accept:
   - 'test/spec/frontend/admin-closeout-patch/**'
   - 'test/spec/frontend/{admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-close-stepup,admin-recon-planb,admin-write-outcome-unknown,admin-write-outcome-unknown-keep,admin-unknown-retry-refusal,admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting}/**'
   - 'test/spec/frontend/{admin-config-center,admin-closeout-looks,admin-closeout-final,admin-closeout-tests,admin-closeout-funds,admin-error-boundary,admin-dark,admin-shell,admin-session-continuity,admin-kill-switches-unset}/**'
-status: todo
+status: done
+pr: 1268

@@ -11,7 +11,7 @@ refs: [BR-FUND-24, BR-FUND-19, BR-ID-34]
 refs_hash:
   BR-FUND-24: 7cca08c02491
   BR-FUND-19: 1d2880a5a146
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
 deps: [F1-08cb]
 paths:
   - 'apps/admin/src/pages/recon/**'

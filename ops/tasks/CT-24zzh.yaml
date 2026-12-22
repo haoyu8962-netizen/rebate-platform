@@ -7,7 +7,7 @@ type: contract
 refs: [BR-FUND-22, BR-ID-36]
 refs_hash:
   BR-FUND-22: 71f9d1a05a10
-  BR-ID-36: 1518efdd5860
+  BR-ID-36: a1ba5ce1e5fe
 contract_sections: ['11.1']
 deps: []
 paths:

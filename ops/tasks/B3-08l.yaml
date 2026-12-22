@@ -11,7 +11,7 @@ type: impl
 # 2026-11-07 补 paths（规则测试作者第 1 次交回指出）：① db/seeds 现无 agent.tools.search_rules.enabled（0003 / 0004 只种另六个），不种则生产读为关；08 BR-AI-02 细则「MVP 工具默认 on」，照 0004（B3-08j）新增 0005 种 couli 一行 true，ON CONFLICT DO NOTHING。② content 的 published-articles.ts 与 index.ts：worker 要列出有已发布 help / rule 文章的 app，现读取器只有 list(appId)，由 content 加只读 app 列表入口，组合根不直接查 app.articles（D10-294 / B3-08k）。
 refs: [BR-AI-02, BR-AI-07]
 refs_hash:
-  BR-AI-02: 40bc4f6f4109
+  BR-AI-02: 22e21b598d59
   BR-AI-07: 008ba010d26b
 deps: [B3-08b, B3-08g, B3-08i]
 paths:

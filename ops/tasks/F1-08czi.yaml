@@ -1,0 +1,32 @@
+id: F1-08czi
+repo: rebate-platform
+title: '后台页面不再自带枚举中文名表（二）：用户页风控状态改经字典取名，字典两个值改为「已冻结」「已封禁」，并加守卫测试——texts 里不得再有与字典同组编码的中文名表（FU-ADMIN-DICT-DUP-TABLES 收尾）'
+type: impl
+# 2026-12-22 入账（编排 D10-4325；叫法 D10-4333 (1)：规划 couli #165 把 BR-TEXT-25 risk_state 行定为「正常 / 已冻结 / 申诉中 / 已封禁」，与同一行的【冻结】【封禁】按钮区分；细则「后台前端只经字典取枚举中文名」见 couli #162）。00 §8 第 ① 类。
+# 现状（主干 30e36249c 核过）：contracts/texts.admin.default.json 的 admin_dict.risk_state.frozen / banned 是「冻结」「封禁」；apps/admin/src/texts/users.ts:51-56 risk 表写「已冻结」「已封禁」，users/model.ts riskLabel 只读这张表，没有页面读 admin_dict.risk_state，也没有冻结用例钉字典这两个值。用户页冻结用例写的是「已冻结」「已封禁」，本单完成后页面显示不变。
+# 做：
+# (1) 字典默认文件只改两个值：frozen → 已冻结、banned → 已封禁；键、normal、appealing 不动。specs/fund-term-keys.yaml 的归类不变（注释里引的「冻结」同步成「已冻结」，归类改动为零）。
+# (2) 删 users.ts risk 表，riskLabel 改用 providers/dict 的 dictName('risk_state', …)，缺键显示编码；风控筛选下拉、列表 Tag、详情标题行 Tag 同用。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-08czi#n]：① 守卫：解析 apps/admin/src/texts/**/*.ts（TypeScript AST），任一对象字面量的键全是同一字典组的编码（键数 ≥ 1、值为字符串）即失败，报文件、行与字典组；放过的对象须在测试里逐个写理由，不得放过枚举中文名表；② 字典换成哨兵副本后，用户列表 Tag、风控筛选选项、详情标题行 Tag 显示哨兵名；③ 字典默认文件 risk_state 四个值与 BR-TEXT-25 逐字相同。页面显示「已冻结」「已封禁」由现有冻结用例钉，不另写。
+# 不做：用户页按钮文案【冻结】【封禁】；其他页（F1-08czg）；改枚举值。
+# 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排。
+# 界面有改动（显示应不变）：送审前真实启动后台，走用户列表、筛选、详情（冻结与封禁用户各一），1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。评审档按可信工具按路径算。
+refs: [BR-TEXT-25]
+refs_hash:
+  BR-TEXT-25: 85c5b4fc89d7
+deps: [F1-08czg]
+paths:
+  - 'contracts/texts.admin.default.json' # 只改 risk_state 两个值
+  - 'specs/fund-term-keys.yaml' # 只改注释
+  - 'apps/admin/src/texts/users.ts'
+  - 'apps/admin/src/pages/users/**'
+test_paths:
+  - 'test/spec/frontend/admin-dict-guard/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-dict-guard/**'
+  - 'test/spec/content/{admin-dict,dict-admin,content-wrapup,text-guard}/**'
+  - 'test/spec/frontend/{admin-users,admin-users-visual,admin-users-export,admin-user-risk-state,admin-user-bindings,admin-user-relations,admin-user-tabs,admin-dict-lookup,admin-dict-only,admin-closeout-final}/**'
+status: todo

@@ -9,9 +9,10 @@ type: test-change
 # 有牙的证明（实现已在主干，新用例在主干上应为绿，先红不适用）：每组配变异探针，探针只在临时游离 worktree 上改实现、不提交，测试机 --tests 跑，须杀到对应用例。至少：① 不需验证的关闭也弹框或发两次、按原始冻结数决定弹不弹、锁定不生效；② 三处各自：错码后清掉已填内容或不让再输、取消后再提交沿用旧凭证或不再要验证、重开沿用旧的那一次、有手机号时也只给动态码。杀到哪几条写进 PR 正文与证据；杀不到的照实报，在本目录补用例。不登 red_exempt。
 # 规则测试由 Codex 写（D10-2988，照 risk-map）；规则测试评审由独立 Claude，按 review-spec-test.md「伴随测试单」一节评（差错单、调账、坏账核销都是资金页，从严；可信工具入账时算出 RV2）。本机不跑 vitest，走测试机 --tests。现有规则测试一律不改、须全绿；写测时发现主干行为与上面不符，停下报编排，不改实现。
 # 不在本单：FU-STEPUP-METHOD-CHOICE（当次改选短信）、FU-ADJUST-SMS-WORDING（「短信验证」字样）等负责人（D10-4322 ③）；F1-08ch 的 staging 闭环要负责人的测试账号授权，编排另提，本单只是假数据规则测试，不算资金页验收。
+# 2026-12-22 落地（#1267，主干 fc1d15b50；编排 D10-4327 定第 3 次改法，D10-4331 合并）。规则测试 Codex 写 3 次，最终 15471285f：主干上全绿，变异探针 19 个全部被抓到。只加测试，不改实现。
 refs: [BR-ID-34, BR-FUND-22, BR-FUND-24]
 refs_hash:
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
   BR-FUND-22: 71f9d1a05a10
   BR-FUND-24: 7cca08c02491
 deps: [F1-08czc]
@@ -24,4 +25,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-closeout-tests2/**'
-status: todo
+status: done
+pr: 1267

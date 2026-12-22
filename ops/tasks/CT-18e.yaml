@@ -10,7 +10,7 @@ type: contract
 # apps/h5 两个文件只在类型检查因此报错时才改，行为不变。规则测试：新目录用 typescript 编译片段取诊断（不用 ts-expect-error，规格提交上类型检查须 0 错），status × reason 全组合逐个比对「JSON Schema 接受 ⇔ 类型接受」。
 refs: [BR-TEXT-14]
 refs_hash:
-  BR-TEXT-14: 1620502e1cc4
+  BR-TEXT-14: b36144a17909
 contract_sections: ['9']
 deps: [CT-18d]
 paths:
