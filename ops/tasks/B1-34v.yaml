@@ -1,0 +1,29 @@
+id: B1-34v
+repo: rebate-platform
+title: '后台操作日志：资金与授权相关的未登记审计动作补进审计视图（对象类型、对象编号、权限点读得出、筛得到），并加防回归测试'
+type: impl
+# 2026-12-22 入账（负责人 12-18 在后台体检会话说「继续修体检报告里剩下的缺陷」；体检报告 FU-OPLOG-PERMISSION-BLANK「recon_diff_close 的操作日志读不出对象与权限点」，后台体检会话只读定位 couli-runs/FU-OPLOG-PERMISSION-BLANK/locate.md，编排 D10-4323 入账、拆两张：本卡先，B1-34w 后）。只改审计视图（读侧推导），不动任何写入侧。
+# 现状（主干 b02b63769 核过，编排抽核成立）：操作日志的 target_type / target_id / permission 不存库，读时按动作名查 apps/api/src/modules/admin/domain/audit-log-view.ts 的 RULES（BY_ACTION → deriveAudit）推出，筛选条件也由同一张表生成（infra/audit-log-store.ts）；动作不在 RULES 就三栏全 null、按这三项永远筛不到。例：recon_diff_close 由 ledger/application/admin-recon-diff-close.ts 正常写入（target 为裸差错单 id），RULES 没有这一行。表最后一次补登记是 B1-34r（#210）。
+# 范围（按写入模块划，不按名单）：资金——ledger、settlement（含联盟回款 union_receipt_*）、payout（withdraw_hold.*）、payment、orders 模块写的、未登记的动作；授权——admin 模块的后台账号与验证手机号管理（admin_account_*、admin_initial_password_regenerate、admin_display_name_update、admin_permissions_save、admin_totp_reset、admin_verify_phone_*）与 identity 的用户资料、手机号、实名更正、重新验证设备、个人信息副本（user_*）。入账时两遍脚本粗筛已知约 40 个（清单见 locate.md 与更正段：差错单 5、坏账核销批准、月结 5、提现冻结 2、支付 2、联盟回款 2、订单 4、权益导入、用户 10、后台账号 8）；粗筛不能当依据，实现时以审计写入口实际写出的动作名为准逐个核，多出、少了都写进 PR 正文。
+# 做（D10-4323）：
+#  (1) 权限点逐个对写入处的守卫取：PR 正文与证据列「动作 → 写入处 file:line → 守卫所在 file:line → 权限点」。只被一个权限点守卫的写那个点；多个权限点都能放行的、系统身份（system:*）或运维命令写的，照现有口径写 null。权限点须在 admin_permission 枚举里（KNOWN_PERMISSIONS）。
+#  (2) targetType 与前缀照写入处 target 的实际形状：裸 id 前缀 null，`orders:<id>` 一类写前缀；写入 target 为 null 的只登记权限（照 blocked_request_lookup）；targetType 照 RULES 现有风格用表名单数，≤64 字。
+#  (3) 防回归：audit-log-view.ts 里与 RULES 同文件加「不登记名单」（每条一句理由，如只给系统用、日志事件不进 audit_logs 的不算）与「待登记名单」（B1-34w 范围内的动作，理由写「B1-34w 登记」；B1-34w 合并时清成空数组、保留导出）。新规则测试只认审计写入口实际写出的动作名（建议用 TypeScript 类型检查器取各写入口 action 实参的字面量类型；取不到字面量的写入处须在测试里点名并说明，不用宽正则——脚本那样的误报不算数），断言每个写出的动作要么在 RULES、要么在两张名单之一，名单里不得有 RULES 已登记或已不再写出的动作。
+#  (4) 不改契约形状（AdminAuditLogListItem 的 target_type 是自由文本 ≤64、target_id ≤128），不碰冻结测试；推导在读时进行，登记后历史行自动可查。
+# 规则测试（Codex 写，只新增，新目录见 test_paths；照 test/spec/admin/audit-view-appeal/、audit-view-withdrawal/ 的 harness）：资金组、授权组各抽几条真写入链路（至少差错单关闭、月结确认账单、提现冻结添加、支付单处置各一，后台账号停用或权限保存、用户换手机号或个人信息副本登记各一）：走真实用例写一行审计 → 列表与详情三栏有值且等于 (1)(2) 核出的取值 → 按 target_type、target_id、permission 各自筛得到、别的类型筛不到；登记前直接插 audit_logs 的历史行登记后同样可查；系统身份写的一条 permission 为 null；加上 (3) 的防回归测试。每条在主干上须因断言而红。实现方单测放 audit-log-view.test.ts。
+# 要连库的集成测试只在测试机跑。评审档按可信工具按路径算（入账时算出 RV2，资金评审）；证据边界照实写：测试机上是假数据，没有 staging。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'apps/api/src/modules/admin/domain/audit-log-view.ts'
+  - 'apps/api/src/modules/admin/domain/audit-log-view.test.ts'
+test_paths:
+  - 'test/spec/admin/audit-view-funds-auth/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/admin/audit-view-funds-auth/**'
+  - 'test/spec/admin/{audit,audit-query,audit-view-agent,audit-view-appeal,audit-view-withdrawal,system-audit,audit-free-text-pii}/**'
+status: todo

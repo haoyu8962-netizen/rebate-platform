@@ -1,0 +1,25 @@
+id: B1-34w
+repo: rebate-platform
+title: '后台操作日志：其余未登记审计动作（联盟账号与推广位、分佣规则、内容与选品、通知渠道、平台图标等）补进审计视图，清空待登记名单'
+type: impl
+# 2026-12-22 入账（同 B1-34v：体检报告 FU-OPLOG-PERMISSION-BLANK，定位 couli-runs/FU-OPLOG-PERMISSION-BLANK/locate.md，编排 D10-4323 拆两张，本卡在 B1-34v 之后）。只改审计视图（读侧推导），不动写入侧。
+# 现状：见 B1-34v——动作不在 apps/api/src/modules/admin/domain/audit-log-view.ts 的 RULES 就三栏全 null、筛不到；B1-34v 合并后，本卡范围内的动作都在它加的「待登记名单」里。
+# 范围（按写入模块划）：B1-34v 范围以外各模块写的未登记动作——union 的联盟账号凭据、告警手机号、推广位（union_account_credential、union_alert_phone_*、union_pid_*、union.reauth_*）；commission 的规则校验与删草稿（commission.rule.validate、commission.rule.draft_delete）；content 的协议、版本、文章、字典、页面、平台图标（agreement_publish、app_version_save、article_*、dict_items_*、page_*、version_create、version_source，以及 platform-icon-writer.ts transitionAction 写出的 publish / rollback / restore_builtin）；catalog 的商品池（product_pool_*、pool_item_*）；notification 的通知渠道（notify_channel_switch、notify_sms_*）。入账时粗筛已知约 42 个，以审计写入口实际写出的为准，经变量转手的（dict-item-admin.ts input.action、page-config-admin.ts WriteAction）逐个核。
+# 做：照 B1-34v (1)(2)(4) 的口径——权限点逐个对写入处的守卫取，PR 正文与证据列「动作 → 写入处 file:line → 守卫所在 file:line → 权限点」，多点放行或系统写入的写 null；targetType 与前缀照写入 target 的实际形状。publish / rollback / restore_builtin 这类不带模块前缀的动作名若会与别处撞名，先停下报编排（不改写入侧）。把 B1-34v 的「待登记名单」清成空数组（保留导出，B1-34v 的防回归测试照旧要全绿）；不登记名单如需增补，每条一句理由。
+# 规则测试（Codex 写，只新增，新目录见 test_paths；照 test/spec/admin/audit-view-appeal/ 的 harness）：各模块抽一条真写入链路（至少推广位新建、分佣规则校验、文章发布、页面发布、商品池新增、通知渠道切换、平台图标发布）：写一行审计 → 列表与详情三栏有值且等于核出的取值 → 按 target_type、target_id、permission 各自筛得到；登记前插入的历史行登记后可查；待登记名单为空。每条在主干（B1-34v 合并后）上须因断言而红。实现方单测放 audit-log-view.test.ts。
+# 不改契约形状，不碰冻结测试（含 B1-34v 新目录）。要连库的集成测试只在测试机跑。评审档按可信工具按路径算：入账时算出 RV2（规则 apps/api/src/modules/admin/** 整片是 RV2），编排原预计普通档，照工具走资金评审；证据边界照实写。
+refs: []
+refs_hash: {}
+deps: [B1-34v]
+paths:
+  - 'apps/api/src/modules/admin/domain/audit-log-view.ts'
+  - 'apps/api/src/modules/admin/domain/audit-log-view.test.ts'
+test_paths:
+  - 'test/spec/admin/audit-view-rest/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/admin/audit-view-rest/**'
+  - 'test/spec/admin/{audit,audit-query,audit-view-agent,audit-view-appeal,audit-view-withdrawal,audit-view-funds-auth,system-audit,audit-free-text-pii}/**'
+status: todo
