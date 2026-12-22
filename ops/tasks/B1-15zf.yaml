@@ -1,0 +1,33 @@
+id: B1-15zf
+repo: rebate-platform
+title: 'test-change（B1-15ze 伴随测试单）：注销与改昵称、提现、个性化先后到达时的现有行为先钉住——先提交的有效，有进行中的提现不能申请注销，重复申请返回同一张注销单'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409；B1-15ze 已获负责人放行，本单只补它的测试，不改实现）。B1-15ze 合并之后做。
+# 来由：B1-15ze 的新用例要求在主干上全部先红；写测时另有五条守现有行为的用例不属于先红范围，移出到本单，放回原单的规则测试目录。
+# 做：只新增 controls.int.test.ts、withdrawal-first.int.test.ts 两个文件，直接引用该目录已有的 profile.ts、race.ts 与各处现有夹具，不复制；已有规则测试、夹具与辅助一字不改；不改实现。
+#   ① controls.int.test.ts：[AC-B1-15ze#42]、[#43]、[#45]、[#46]，取自 couli-runs/B1-15ze/controls/controls.int.test.ts（sha256 96f8f4a16c1295af），用例正文一字不改、编号保留，移动前后逐字节核对写进 PR 说明；机械移入不计写测次数。
+#   ② withdrawal-first.int.test.ts：[AC-B1-15ze#44]，两条断言不变，只换排队办法——由测试占住余额行，提现先取得本人行锁，注销随后到达；次序由测试自己占住，不靠抢锁（编排 D10-4427、D10-4433 ④；排队办法由实现方提出、Codex 编写）。送评审前在主干上重复 20 次须全绿。
+#   原单合并后辅助文件若与移出时不同，先核对引用的导出与参数还在；对不上就停下报编排，不改辅助、不改正文。
+# 有牙的证明（实现已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言。变异探针只在临时游离 worktree 上改实现、不提交，每条至少一个，且红在它自己的断言：
+#   #42 撤回注销后改昵称照常成功；#43 先提交的改昵称有效、随后的注销照常受理；#44 有进行中的提现时申请注销回 30412；#45 冷静期内可以切换个性化，当前值与同意记录一致；#46 重复申请返回同一张注销单。
+#   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
+# 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-15ze 规则测试全文与它各轮的必改意见，只评这五条守的条文，并回答两份合起来是否都有用例守住。refs 只列这五条用到的，其余条文由原单守。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库与假供应商，没有真实打款与生产数据。
+refs: [BR-ID-01, BR-ID-13, BR-ID-27, BR-ID-39, BR-WDR-07]
+refs_hash:
+  BR-ID-01: 4a64733e3985
+  BR-ID-13: cfc951cf0d88
+  BR-ID-27: 5585dd40cd23
+  BR-ID-39: e4fe6ce10a72
+  BR-WDR-07: 96412e5125e5
+deps: [B1-15ze]
+paths:
+  - 'test/spec/identity/account-state-on-write/{controls,withdrawal-first}.int.test.ts'
+test_paths:
+  - 'test/spec/identity/account-state-on-write/{controls,withdrawal-first}.int.test.ts' # 新文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/identity/**'
+status: todo
