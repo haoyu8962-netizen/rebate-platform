@@ -34,10 +34,14 @@ export interface RefundModalProps {
   readonly refundable: bigint;
   /** How the refundable amount is computed. */
   readonly refundableNote: string;
+  /** An earlier dialog may have refunded already: shown first, to be checked before submitting. */
+  readonly repeatWarning?: string | undefined;
   readonly sending: boolean;
   /** Bumped each time the server refuses the amount (20001 [amount_fen]). */
   readonly amountRejected: number;
-  /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
+  /** Shown next to the refused amount instead of the usual text; changes only with a new refusal. */
+  readonly amountRejectedText?: string | undefined;
+  /** Outcome of the last submit that keeps the dialog open (20901, 40901, an unknown outcome, …). */
   readonly error: string | undefined;
   /** False after an answer that must not be resent from this dialog (20901, 10403). */
   readonly canSubmit: boolean;
@@ -55,8 +59,10 @@ export function RefundModal({
   target,
   refundable,
   refundableNote,
+  repeatWarning,
   sending,
   amountRejected,
+  amountRejectedText = t.amountRejected,
   error,
   canSubmit,
   onCancel,
@@ -68,8 +74,8 @@ export function RefundModal({
   const lock = useRef(false);
 
   useEffect(() => {
-    if (amountRejected > 0) form.setFields([{ name: 'amount', errors: [t.amountRejected] }]);
-  }, [amountRejected, form]);
+    if (amountRejected > 0) form.setFields([{ name: 'amount', errors: [amountRejectedText] }]);
+  }, [amountRejected, amountRejectedText, form]);
 
   const checkAmount = (_: unknown, value: string | undefined): Promise<void> => {
     const fen = parseRefundAmount(value ?? '');
@@ -133,6 +139,9 @@ export function RefundModal({
       }
     >
       <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+        {repeatWarning === undefined ? null : (
+          <Alert role="alert" type="error" showIcon message={repeatWarning} />
+        )}
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Typography.Text style={{ wordBreak: 'break-all' }}>{target}</Typography.Text>
         <Flex vertical gap={2}>

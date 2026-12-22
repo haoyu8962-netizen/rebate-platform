@@ -78,9 +78,19 @@ export const payOrdersTexts = {
     refundEntry: '退款',
     refundTarget: (tradeNo: string): string => `异常收款 ${tradeNo}`,
     refundableNote: '按收款金额减去已退成功的金额计算，未扣除尚未完成的退款，以提交结果为准。',
+    repeatWarning:
+      '这笔收款此前有退款提交没有得到明确答复，可能已受理，再次提交可能重复退款。本页不显示处理中的退款，请先到支付渠道的商户后台核对，确认没有退款后再提交。',
     accepted: (amount: string): string =>
       `退款已受理（${amount}），退款中；结果以渠道回执为准，可以离开本页。`,
     conflict: '异常收款状态已变化，已重新读取列表，请核对后再操作。',
+    // 本页没有退款记录，核对都指向支付渠道的商户后台。
+    unconfirmed: {
+      unknown:
+        '网络或服务异常，未确认退款是否已受理；可在本对话框原样重试，不会重复退款。取消后请先到支付渠道的商户后台核对，再决定是否重新发起。',
+      changed:
+        '请求内容有变化，本对话框不再重复提交；同一请求此前可能已生效，请取消后先到支付渠道的商户后台核对，再决定是否重新发起。',
+      earlier: '此前的提交仍未确认是否已受理，请先到支付渠道的商户后台核对，再决定是否重新发起。',
+    },
   },
   recon: {
     listTitle: '收款差错单',
@@ -148,10 +158,18 @@ export const payOrdersTexts = {
     resolveEntry: '立即查询',
     refundTarget: (outTradeNo: string): string => `支付单 ${outTradeNo}`,
     nothingRefundable: '可退金额为 0，不能再发起退款。',
+    rereading: '正在重新读取详情，完成后才能操作',
     refundableNote: '可退 = 订单金额 − 已退成功 − 处理中的退款。',
     accepted: (amount: string): string =>
       `退款已受理（${amount}），退款中；结果以渠道回执为准，可以离开本页。`,
     conflict: '支付单状态已变化，已重新读取详情，请核对后再操作。',
+    unconfirmed: {
+      unknown:
+        '网络或服务异常，未确认退款是否已受理；可在本对话框原样重试，不会重复退款。取消后请先核对退款记录，再决定是否重新发起。',
+      changed:
+        '请求内容有变化，本对话框不再重复提交；同一请求此前可能已生效，请取消后先核对退款记录，再决定是否重新发起。',
+      earlier: '此前的提交仍未确认是否已受理，请先核对退款记录，再决定是否重新发起。',
+    },
   },
   refund: {
     title: '发起原路退款',
@@ -163,6 +181,7 @@ export const payOrdersTexts = {
     amountInvalid: '请输入大于 0 的数，最多两位小数',
     amountOver: (amount: string): string => `超过可退金额 ${amount}，请改小`,
     amountRejected: '超过可退金额（可能刚有其他退款），请改小后再提交',
+    amountRejectedUnknown: '超过可退金额（此前的提交可能已占用额度），请先核对',
     reason: '退款原因',
     reasonPlaceholder: '请选择原因码',
     reasonRequired: '请选择退款原因',
@@ -174,12 +193,14 @@ export const payOrdersTexts = {
     submitAmount: (amount: string): string => `本次退回 ${amount}`,
     missingOrder: '支付单不存在或已不可见，未发起退款。',
     missingAnomaly: '异常收款不存在或已不可见，未发起退款。',
-    changed:
-      '请求内容有变化，本对话框不再重复提交；同一请求此前可能已生效，请取消后先核对退款记录，再决定是否重新发起。',
+    missingOrderUnknown:
+      '支付单不存在或已不可见；此前的提交未确认是否已受理，请先核对退款记录，不要重复提交。',
+    missingAnomalyUnknown:
+      '异常收款不存在或已不可见；此前的提交未确认是否已受理，请先到支付渠道的商户后台核对，不要重复提交。',
     running: '上一次提交还在进行，请稍后刷新查看，不要重复提交。',
     forbidden: '没有 pay.refund 权限，不能发起退款。',
-    network: '网络异常，未确认是否发出；可在本对话框重试，不会重复退款。',
     failed: '退款提交失败，请稍后重试。',
+    retryRefused: '本次重试未被受理。',
   },
   resolve: {
     operation: '立即查询支付单并按渠道结果结束',
@@ -189,7 +210,7 @@ export const payOrdersTexts = {
     conflict: '支付单状态已变化，已重新读取详情。',
     missing: '支付单不存在或已不可见。',
     forbidden: '没有 pay.resolve 权限，不能立即查询。',
-    network: '网络异常，未确认查询结果，已重新读取详情。',
+    unknown: '网络或服务异常，未确认查询结果；重新读取详情后，请按最新状态决定是否再次查询。',
     failed: '立即查询失败，请稍后重试。',
     stepUpAgain: '上次验证已失效，请重新输入动态码',
   },
