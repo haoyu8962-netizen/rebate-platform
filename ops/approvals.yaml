@@ -1751,3 +1751,9 @@ approvals:
     granted: true
     date: '2026-12-13'
     note: '负责人原话「让 GPT 直接负责 App UI 开发」（2026-12-13，在规划会话中提出）；规划依据：规划/11 §7.3 第 17 项（状态已确认）、规划仓库 docs/changes/20261213-App界面由GPT主实现.md（提交 93f96d1f）。那份记录 §2 第 2、4 条写明由编排同步批准记录、实现名单与校验，代码仓库当时漏了同步，到 2026-12-22 登记 F1-12b 时被 task.ts check 拒收才发现，本条补登。只管 App 内 H5、只许逐个任务号加、先登 F1-12b 一个，是编排 D10-4355 定的执行口径；paths 只许落在四处目录，是本 PR 按规划落实的口径；都不是负责人原话。风险分级、先红、评审、保护路径与合并门槛都不变。查台账 paths 的断言在 tools/lib/codex-impl-tasks.test.ts，只改台账的 PR 在 CI 上不跑单测，所以编排核这类台账 PR 时要在它的头提交上跑一遍这个测试文件，过了再合。落在分支 chore/approvals-288-app-h5-codex-impl（本文件；tools/guard/codex-impl-tasks.json；tools/lib/codex-impl-tasks.test.ts 与 codex-impl-tasks.ts 的注释；tools/guard/lib/approvals.test.ts 行号上限随第 17 行同步；tools/ops/task.ts 注释；tools/README.md、tools/agent/README.md）；本条所在的 PR 按第 24 条由编排会话核对头提交后加标签。开时主干末条 287；#1227 也写了 288、还没合并，按谁后合谁重取的先例由后合的改号'
+  - id: 289
+    row: 12
+    title: 'Codex 模型由 gpt-6.2-sol 改为 gpt-6.3-astra：codex-run.sh 的 MODEL（对抗评审与 Codex 实现同一常量）改 gpt-6.3-astra，evidence-check 的 codex 条目改认 gpt-6.3-astra；取代第 111 条所写的模型，推理档位仍按第 52 条（review 默认 medium，impl 仍 high），其余不变'
+    granted: true
+    date: '2026-12-22'
+    note: '负责人 2026-12-22 在规划会话原话「改用 6.3」，答的是「要把 Codex 对抗评审的模型从 gpt-6.2-sol 正式改为 gpt-6.3-astra 吗？」。同日先由负责人指定第二个已登录账号试跑 GPT 6.3；会话按 codex-run.sh 评审整套参数（codex-cli 0.179.0，medium）在默认账号与第二个账号各实测一次 gpt-6.3-astra，都是退出码 0、按 schema 出结果。实现模型随同一常量一起改，是沿用第 111 条的现有写法，不是负责人原话。过渡：证据评审条目没有时间字段，切换前记 gpt-6.2-sol 的 codex 条目过渡期仍认（待 FU-CODEX-MODEL-GPT62-SUNSET 删除），gpt-6-astra 照旧等 FU-CODEX-MODEL-ASTRA-SUNSET。随之改 test/spec/ci/codex-model-gpt62sol/ 里钉住模型名的用例：只换模型名、加旧名过渡与新名变体拒收，没有删断言，不涉及资金用例。根 AGENTS.md 与 ops/evidence/README.md 里漏改的 gpt-6-astra 一并改新名（负责人同日原话「AGENTS.md 里的旧模型名也一起改掉」；后一份文件是会话按同一决定同步的）。'

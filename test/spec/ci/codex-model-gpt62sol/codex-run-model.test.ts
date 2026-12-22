@@ -1,5 +1,5 @@
 // CT-06zzzzzs (D10-2134): tools/agent/codex-run.sh runs Codex (review and implementation share
-// the one MODEL of the codex engine branch) on gpt-6.2-sol. Only that assignment is pinned, read
+// the one MODEL of the codex engine branch) on gpt-6.3-astra. Only that assignment is pinned, read
 // from the source text; the script is not run. The independent Claude branch keeps its model.
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -28,7 +28,7 @@ function modelAssignments(body: string): string[] {
   );
 }
 
-it('[AC-CT-06zzzzzs#6] codex-run.sh: the codex engine branch sets MODEL to gpt-6.2-sol (one assignment); the claude-independent branch keeps claude-opus-5-5', () => {
+it('[AC-CT-06zzzzzs#6] codex-run.sh: the codex engine branch sets MODEL to gpt-6.3-astra (one assignment); the claude-independent branch keeps claude-opus-5-5', () => {
   const src = readFileSync(CODEX_RUN, 'utf8');
   expect(modelAssignments(engineBranch(src, 'codex'))).toEqual([CODEX_MODEL]);
   expect(modelAssignments(engineBranch(src, 'claude-independent'))).toEqual([

@@ -1,6 +1,6 @@
-// CT-06zzzzzs (D10-2134): tools/ci/evidence-check.ts binds a codex review entry to gpt-6.2-sol;
-// entries recorded with gpt-6-astra before the switch are still accepted (transition, to be removed
-// by FU-CODEX-MODEL-ASTRA-SUNSET); any other model on a codex entry, and either Codex model on an
+// CT-06zzzzzs (D10-2134): tools/ci/evidence-check.ts binds a codex review entry to gpt-6.3-astra
+// (owner 2026-12-22; gpt-6.2-sol before); entries recorded with gpt-6.2-sol or gpt-6-astra before a
+// switch are still accepted (transition); any other model on a codex entry, and any Codex model on an
 // independent Claude entry, is refused; the engine checks are otherwise unchanged. Every evidence
 // entry (reviews[] and spec_test_review) goes through engineProblem, so it is called directly.
 import { expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import {
   CLAUDE_INDEPENDENT_MODEL,
   CODEX_ACCEPTED,
   CODEX_MODEL,
+  CODEX_MODEL_GPT62,
   CODEX_MODEL_TRANSITION,
   CODEX_REFUSED,
   NO_MODEL,
@@ -18,20 +19,21 @@ import {
   label,
 } from './kit.ts';
 
-it('[AC-CT-06zzzzzs#1] a codex review entry naming gpt-6.2-sol passes; ENGINE_MODELS binds codex to gpt-6.2-sol, claude-independent to claude-opus-5-5', () => {
+it('[AC-CT-06zzzzzs#1] a codex review entry naming gpt-6.3-astra passes; ENGINE_MODELS binds codex to gpt-6.3-astra, claude-independent to claude-opus-5-5', () => {
   expect(engineProblem(codexEntry(CODEX_MODEL))).toBeNull();
   expect(ENGINE_MODELS['codex']).toBe(CODEX_MODEL);
   expect(ENGINE_MODELS['claude-independent']).toBe(CLAUDE_INDEPENDENT_MODEL);
 });
 
-it('[AC-CT-06zzzzzs#2] transition: a codex entry naming gpt-6-astra (recorded before the switch) still passes, alongside gpt-6.2-sol', () => {
+it('[AC-CT-06zzzzzs#2] transition: a codex entry naming gpt-6-astra or gpt-6.2-sol (recorded before a switch) still passes, alongside gpt-6.3-astra', () => {
   for (const model of CODEX_ACCEPTED) {
     expect(engineProblem(codexEntry(model)), `codex entry with model ${label(model)}`).toBeNull();
   }
+  expect(CODEX_ACCEPTED).toContain(CODEX_MODEL_GPT62);
   expect(CODEX_ACCEPTED).toContain(CODEX_MODEL_TRANSITION);
 });
 
-it('[AC-CT-06zzzzzs#3] a codex entry naming any other model, or none, is refused, and the problem names gpt-6.2-sol', () => {
+it('[AC-CT-06zzzzzs#3] a codex entry naming any other model, or none, is refused, and the problem names gpt-6.3-astra', () => {
   for (const model of [...CODEX_REFUSED, NO_MODEL]) {
     const problem = engineProblem(codexEntry(model));
     expect(problem, `codex entry with model ${label(model)} must be refused`).not.toBeNull();
@@ -39,7 +41,7 @@ it('[AC-CT-06zzzzzs#3] a codex entry naming any other model, or none, is refused
   }
 });
 
-it('[AC-CT-06zzzzzs#4] the Codex model names stay codex-only: a claude-independent entry naming gpt-6.2-sol or gpt-6-astra is refused, claude-opus-5-5 still passes', () => {
+it('[AC-CT-06zzzzzs#4] the Codex model names stay codex-only: a claude-independent entry naming gpt-6.3-astra, gpt-6.2-sol or gpt-6-astra is refused, claude-opus-5-5 still passes', () => {
   for (const model of CODEX_ACCEPTED) {
     // The same name passes on a codex entry ...
     expect(engineProblem(codexEntry(model)), `codex entry with model ${label(model)}`).toBeNull();
@@ -60,7 +62,7 @@ it('[AC-CT-06zzzzzs#4] the Codex model names stay codex-only: a claude-independe
   }
 });
 
-it('[AC-CT-06zzzzzs#5] the engine checks are otherwise unchanged: with gpt-6.2-sol a codex entry still needs engine equal to reviewer', () => {
+it('[AC-CT-06zzzzzs#5] the engine checks are otherwise unchanged: with gpt-6.3-astra a codex entry still needs engine equal to reviewer', () => {
   // Control: the entry passes as it stands, so each refusal below comes from the engine field.
   expect(engineProblem(codexEntry(CODEX_MODEL))).toBeNull();
   for (const model of CODEX_ACCEPTED) {

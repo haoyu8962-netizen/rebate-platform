@@ -103,7 +103,7 @@ function evidence(extra: Evidence = {}): Evidence {
       {
         reviewer: 'codex',
         engine: 'codex',
-        model: 'gpt-6.2-sol',
+        model: 'gpt-6.3-astra',
         verdict: 'pass',
         open_s0_s1: 0,
         checklist_complete: true,
@@ -252,7 +252,7 @@ it('every field of the evidence can fail the check', () => {
           {
             reviewer: 'codex',
             engine: 'codex',
-            model: 'gpt-6.2-sol',
+            model: 'gpt-6.3-astra',
             verdict: 'pass',
             open_s0_s1: 0,
             checklist_complete: true,
@@ -269,7 +269,7 @@ it('every field of the evidence can fail the check', () => {
           {
             reviewer: 'codex',
             engine: 'codex',
-            model: 'gpt-6.2-sol',
+            model: 'gpt-6.3-astra',
             verdict: 'pass',
             open_s0_s1: 0,
             checklist_complete: false,
@@ -329,7 +329,7 @@ it('[CR-09] after a handover the evidence names the handover commit and only the
   const codexBefore = {
     reviewer: 'codex',
     engine: 'codex',
-    model: 'gpt-6.2-sol',
+    model: 'gpt-6.3-astra',
     verdict: 'fail',
     open_s0_s1: 1,
     checklist_complete: true,
@@ -594,7 +594,7 @@ it('[CR-09] checkEvidence refuses a handover on a money task and accepts one on 
   const codexFail = {
     reviewer: 'codex',
     engine: 'codex',
-    model: 'gpt-6.2-sol',
+    model: 'gpt-6.3-astra',
     verdict: 'fail',
     open_s0_s1: 1,
   };
@@ -1012,7 +1012,7 @@ it("[CT-06r] declared red exemptions need the rule-test reviewer's confirmation 
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
     ),
@@ -1035,7 +1035,7 @@ it("[CT-06r] declared red exemptions need the rule-test reviewer's confirmation 
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
       declared('claude'),
@@ -1186,7 +1186,7 @@ it('[CT-06zzze] a ledger with red_exempt_rows needs red_exempt_rows_confirmed fr
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
       red,
@@ -1390,7 +1390,7 @@ it('[approvals 27] the side that did not implement reviews; the other entry is o
   const codexPass = {
     reviewer: 'codex',
     engine: 'codex',
-    model: 'gpt-6.2-sol',
+    model: 'gpt-6.3-astra',
     verdict: 'pass',
     open_s0_s1: 0,
     checklist_complete: true,
@@ -1493,7 +1493,7 @@ it('[approvals 36] an independent Claude review stands in for the missing side, 
   const codexPass = {
     reviewer: 'codex',
     engine: 'codex',
-    model: 'gpt-6.2-sol',
+    model: 'gpt-6.3-astra',
     verdict: 'pass',
     open_s0_s1: 0,
     checklist_complete: true,
@@ -1551,7 +1551,7 @@ it('[D10-3108] a spec-test entry neither fills a required code review nor stands
   const codexPass = {
     reviewer: 'codex',
     engine: 'codex',
-    model: 'gpt-6.2-sol',
+    model: 'gpt-6.3-astra',
     verdict: 'pass',
     open_s0_s1: 0,
     checklist_complete: true,
@@ -1637,7 +1637,7 @@ it("[approvals 36] an independent Claude review is never filed as Codex's: engin
   const codexPass = {
     reviewer: 'codex',
     engine: 'codex',
-    model: 'gpt-6.2-sol',
+    model: 'gpt-6.3-astra',
     verdict: 'pass',
     open_s0_s1: 0,
     checklist_complete: true,
@@ -1654,11 +1654,11 @@ it("[approvals 36] an independent Claude review is never filed as Codex's: engin
     problemsOf(evidence({ reviews: [{ ...codexPass, engine: 'claude-independent' }] })),
   ).toMatch(/reviews.codex.engine: engine claude-independent does not match reviewer "codex"/);
   expect(problemsOf(evidence({ reviews: [{ ...codexPass, model: 'claude-opus-5-5' }] }))).toMatch(
-    /reviews.codex.engine: engine codex runs gpt-6.2-sol: the entry must say model "gpt-6.2-sol"/,
+    /reviews.codex.engine: engine codex runs gpt-6.3-astra: the entry must say model "gpt-6.3-astra"/,
   );
   const noModel: Evidence = { ...codexPass };
   delete noModel['model'];
-  expect(problemsOf(evidence({ reviews: [noModel] }))).toMatch(/must say model "gpt-6.2-sol"/);
+  expect(problemsOf(evidence({ reviews: [noModel] }))).toMatch(/must say model "gpt-6.3-astra"/);
   expect(problemsOf(evidence({ reviews: [{ ...codexPass, engine: 'gpt' }] }))).toMatch(
     /reviews.codex.engine: must be one of codex, claude, claude-independent/,
   );
@@ -1670,15 +1670,18 @@ it("[approvals 36] an independent Claude review is never filed as Codex's: engin
     model: 'claude-opus-5-5',
   };
   expect(problemsOf(evidence({ reviews: [independent] }))).toBe('');
-  expect(problemsOf(evidence({ reviews: [{ ...independent, model: 'gpt-6.2-sol' }] }))).toMatch(
+  expect(problemsOf(evidence({ reviews: [{ ...independent, model: 'gpt-6.3-astra' }] }))).toMatch(
     /reviews.claude-independent.engine: engine claude-independent runs claude-opus-5-5/,
   );
-  // D10-2134 transition: a codex entry recorded before the switch (gpt-6-astra) is still
-  // accepted; the old name stays codex-only.
+  // Transition: a codex entry recorded before a model switch (gpt-6-astra, gpt-6.2-sol) is still
+  // accepted; the old names stay codex-only.
   expect(problemsOf(evidence({ reviews: [{ ...codexPass, model: 'gpt-6-astra' }] }))).toBe('');
-  expect(problemsOf(evidence({ reviews: [{ ...independent, model: 'gpt-6-astra' }] }))).toMatch(
-    /reviews.claude-independent.engine: engine claude-independent runs claude-opus-5-5/,
-  );
+  expect(problemsOf(evidence({ reviews: [{ ...codexPass, model: 'gpt-6.2-sol' }] }))).toBe('');
+  for (const model of ['gpt-6-astra', 'gpt-6.2-sol']) {
+    expect(problemsOf(evidence({ reviews: [{ ...independent, model }] }))).toMatch(
+      /reviews.claude-independent.engine: engine claude-independent runs claude-opus-5-5/,
+    );
+  }
   expect(problemsOf(evidence({ reviews: [{ ...independent, engine: 'codex' }] }))).toMatch(
     /reviews.claude-independent.engine: engine codex does not match/,
   );
@@ -1732,7 +1735,7 @@ it('[approvals 36] rule-test reviewers: an independent Claude context confirms r
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
       'claude-independent',
@@ -1753,7 +1756,7 @@ it('[approvals 36] rule-test reviewers: an independent Claude context confirms r
 const CT06ZZZZM_CODEX = {
   reviewer: 'codex',
   engine: 'codex',
-  model: 'gpt-6.2-sol',
+  model: 'gpt-6.3-astra',
   rounds: 1,
   last_verdict: 'pass',
 } as const;
@@ -1815,7 +1818,7 @@ it('[CT-06zzzzm] red_exempt of independent Claude tests: a Codex confirmation pa
       red,
     ),
   ).toBe(
-    'spec_test_review.engine: engine codex runs gpt-6.2-sol: the entry must say model "gpt-6.2-sol" (got "claude-opus-5-5")',
+    'spec_test_review.engine: engine codex runs gpt-6.3-astra: the entry must say model "gpt-6.3-astra" (got "claude-opus-5-5")',
   );
 });
 
@@ -1897,11 +1900,11 @@ it('[CT-06zzzzm] no loosening: a Codex confirmation of independent Claude tests 
       evidence({ spec_test_review: { ...confirmed, model: 'claude-opus-5-5' } }),
       ci,
     ),
-  ).toMatch(/spec_test_review\.engine: engine codex runs gpt-6.2-sol/);
+  ).toMatch(/spec_test_review\.engine: engine codex runs gpt-6.3-astra/);
   const noModel: Evidence = { ...confirmed };
   delete noModel['model'];
   expect(ct06zzzzmProblems(evidence({ spec_test_review: noModel }), ci)).toMatch(
-    /spec_test_review\.engine: .*must say model "gpt-6.2-sol"/,
+    /spec_test_review\.engine: .*must say model "gpt-6.3-astra"/,
   );
   const noEngine: Evidence = { ...confirmed };
   delete noEngine['engine'];
@@ -2318,7 +2321,7 @@ it("[CT-06zxe] registered expected values that apply need the rule-test reviewer
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
     ),
@@ -2348,7 +2351,7 @@ it("[CT-06zxe] registered expected values that apply need the rule-test reviewer
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
       registered('claude'),
@@ -2400,7 +2403,7 @@ it("[CT-06zxc] renames that hit need the rule-test reviewer's confirmation, pair
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
     ),
@@ -2432,7 +2435,7 @@ it("[CT-06zxc] renames that hit need the rule-test reviewer's confirmation, pair
           ...confirmed,
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
         },
       }),
       renamed('claude'),
@@ -2589,7 +2592,7 @@ const modEvidence =
       {
         reviewer: 'codex',
         engine: 'codex',
-        model: 'gpt-6.2-sol',
+        model: 'gpt-6.3-astra',
         verdict: 'pass',
         open_s0_s1: 0,
         checklist_complete: true,
@@ -3105,7 +3108,7 @@ it('[CT-06zzzk] the B2-04zx shape: every row of both .each tables declared, only
         {
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
           verdict: 'pass',
           open_s0_s1: 0,
           checklist_complete: true,
@@ -4046,7 +4049,7 @@ it('[CT-06zzzzzr] checkEvidence: rows of it.each(ACTIONS) with ACTIONS from a sa
         {
           reviewer: 'codex',
           engine: 'codex',
-          model: 'gpt-6.2-sol',
+          model: 'gpt-6.3-astra',
           verdict: 'pass',
           open_s0_s1: 0,
           checklist_complete: true,
