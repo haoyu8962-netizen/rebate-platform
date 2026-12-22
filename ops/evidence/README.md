@@ -20,7 +20,7 @@
 | `spec_commit` | 规则测试提交号；之后规则测试不得改动。CI 的 guard-git 也读它：核对它是头提交的祖先、基线的后代后，路径守卫从它起算，它之前的提交按规则测试作者的路径检查（`tools/README.md`「任务分支按 spec_commit 分段」，`ops/approvals.yaml` 第 14 条） | `couli-runs/state/<编号>.json` |
 | `red_tests` | 规则测试先红时的测试名列表（红的原因必须是断言失败、断言型的属性反例或骨架的 `NotImplemented`） | `verify-container.sh --red` 的 `red/<n>/result.json` 的 `red_tests` |
 | `runs[]` | 每一次沙箱外运行：`mode`（`container`；`host` 一律拒绝，`ci` 暂不接受）、`script`（`verify` 或 `red`）、`commit`、`tree`、`prop_seed`、`exit_code`、起止时间。2026-10-06 起（`ops/approvals.yaml` 第 21 条）完整验证看 PR 头提交上的必过 CI 检查，检查器不再要求容器 `verify` 记录；列出的容器 `verify` 记录须 `exit_code: 0` 且 `tree` 等于头提交树（不含本证据文件）；`runs` 可为空列表，先红要求见下 | `couli-runs/<编号>/{verify,red}/<n>/result.json`，由 `tools/ops/verify-container.sh` 写出，字段同名 |
-| `reviews[]` | 每条评审的结论：`reviewer`（`codex`；台账 `impl: codex` 的任务另有 `claude`；Codex 不可用时由 `claude-independent` 顶替缺的那一家，第 36 条）、`engine`（产出它的引擎，必填，等于 `reviewer`）、`model`（`codex` 条目 `gpt-6-astra`，`claude-independent` 条目 `claude-opus-5-5`，取自运行的 `meta.json`）、`verdict`、未关闭的 S0 / S1 数、资金清单是否齐全 | 评审输出（`tools/agent/schemas/review.schema.json`；独立 Claude 的是 `review-claude-independent.json`） |
+| `reviews[]` | 每条评审的结论：`reviewer`（`codex`；台账 `impl: codex` 的任务另有 `claude`；Codex 不可用时由 `claude-independent` 顶替缺的那一家，第 36 条）、`engine`（产出它的引擎，必填，等于 `reviewer`）、`model`（`codex` 条目 `gpt-6.3-astra`，`claude-independent` 条目 `claude-opus-5-5`，取自运行的 `meta.json`）、`verdict`、未关闭的 S0 / S1 数、资金清单是否齐全 | 评审输出（`tools/agent/schemas/review.schema.json`；独立 Claude 的是 `review-claude-independent.json`） |
 | `handover` | 只在超限换家时有（规划/11 §2.5）：`implementer`（`codex`）、`commit`（换家实现提交）、`note`（原因）。换家时 Claude 评审条目另写 `commit`（评审对象：换家实现提交或其后、头提交的祖先），见下面的合并规则 | 编排者 |
 | `trees` | 受保护代码目录的树哈希：路径 → `git rev-parse HEAD:<路径>` | git |
 | `longrun` | 长跑属性测试，按实际来源三选一写 `mode`（`ci` / `local` / `required-check`，见下面「longrun 的来源」）；`tree` 必填，等于 `trees` 里某个树哈希 | 长跑运行；填证据时还没跑的由必过检查 `longrun-props` 跑 |
@@ -37,7 +37,7 @@
     { "mode": "container", "exit_code": 0, "commit": "<提交号>", "tree": "<树哈希>", "prop_seed": 20261001 }
   ],
   "reviews": [
-    { "reviewer": "codex", "engine": "codex", "model": "gpt-6-astra", "verdict": "pass", "open_s0_s1": 0, "checklist_complete": true }
+    { "reviewer": "codex", "engine": "codex", "model": "gpt-6.3-astra", "verdict": "pass", "open_s0_s1": 0, "checklist_complete": true }
   ],
   "trees": { "packages/money": "<树哈希>" },
   "longrun": { "mode": "required-check", "check": "longrun-props", "tree": "<树哈希>" }

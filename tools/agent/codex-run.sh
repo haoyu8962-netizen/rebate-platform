@@ -85,7 +85,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then AGENT_ENGINE=codex; fi
 case "${AGENT_ENGINE:-}" in
   codex)
     SCRIPT_NAME=codex-run.sh
-    MODEL='gpt-6.2-sol'
+    MODEL='gpt-6.3-astra'
     REVIEW_OUT_NAME=review-codex.json
     DONE_EVENT=turn.completed
     ;;
