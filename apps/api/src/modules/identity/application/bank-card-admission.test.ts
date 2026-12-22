@@ -23,14 +23,14 @@ function pool(max: number): Kysely<DB> {
   return db;
 }
 
-it('[AC-B1-13p-U#10] bank cards and union bindings at their limits leave one api connection free', () => {
+it('[AC-B1-13p-U#21] bank cards and union bindings at their limits leave one api connection free', () => {
   const limit = bankCardConcurrency(API_POOL);
   expect(limit).toBeGreaterThanOrEqual(1);
   expect(limit + BIND_CONCURRENCY).toBe(API_POOL - 1);
   expect(bankCardConcurrency(1)).toBe(1);
 });
 
-it('[AC-B1-13p-U#11] the limit follows the pool; a full queue refuses without starting the work and logs it', async () => {
+it('[AC-B1-13p-U#22] the limit follows the pool; a full queue refuses without starting the work and logs it', async () => {
   const lines: Record<string, unknown>[] = [];
   const logger = createRootLogger(
     { level: 'trace', entry: 'api', appEnv: 'test' },

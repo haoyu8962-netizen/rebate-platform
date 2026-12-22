@@ -492,7 +492,7 @@ const cardCheck = {
   related_phone: PHONE,
 } as const;
 
-it('[AC-B1-13p-U#8][BR-ID-36] check 带调用方事务：只经该事务读、不写；每次命中的 record 事后各写一条，编号各不相同', async () => {
+it('[AC-B1-13p-U#19][BR-ID-36] check 带调用方事务：只经该事务读、不写；每次命中的 record 事后各写一条，编号各不相同', async () => {
   const { db, service, statements, events } = setup([CARD_HMAC]);
   const refs: string[] = [];
   for (let i = 0; i < 2; i += 1) {
@@ -510,10 +510,17 @@ it('[AC-B1-13p-U#8][BR-ID-36] check 带调用方事务：只经该事务读、�
     expect(inserts(statements, 'risk_hits')).toHaveLength(i);
     refs.push(hit!.ref_id);
     const recordFrom = events.length;
+    const written = statements.length;
     await hit!.record!();
+    // 单独写时先给本事务设等锁时限。
+    expect(statements[written]).toEqual({
+      sql: "SELECT set_config('lock_timeout', $1, true)",
+      parameters: ['2s'],
+    });
     expect(events.slice(recordFrom)).toEqual([
       'acquire',
       'begin',
+      'SELECT',
       'insert',
       'insert',
       'commit',
@@ -540,11 +547,12 @@ it('[AC-B1-13p-U#8][BR-ID-36] check 带调用方事务：只经该事务读、�
   );
 });
 
-it('[AC-B1-13p-U#9][BR-ID-36] check 不带事务：命中当场写，结果没有 record', async () => {
+it('[AC-B1-13p-U#20][BR-ID-36] check 不带事务：命中当场写，结果没有 record', async () => {
   const { service, statements } = setup([CARD_HMAC]);
   const hit = await service.check(cardCheck);
   expect(Object.keys(hit!).sort()).toEqual(['code', 'data', 'ref_id']);
   expect(inserts(statements, 'risk_hits')).toEqual([
     expect.objectContaining({ ref_id: hit!.ref_id, rule_id: 'BLACKLIST_BANK_CARD' }),
   ]);
+  expect(statements.filter(({ sql }) => sql.includes('lock_timeout'))).toEqual([]);
 });

@@ -302,7 +302,7 @@ it('[AC-B1-27l] saveBankCard: without a record instant nothing is compared and t
 });
 
 it.each(['save', 'saveAlipay'] as const)(
-  '[AC-B1-13p-U#7] %s: rule status and blocklist are read on the caller’s transaction after the users lock; 44001 writes nothing and hands the record over',
+  '[AC-B1-13p-U#18] %s: rule status and blocklist are read on the caller’s transaction after the users lock; 44001 writes nothing and hands the record over',
   async (method) => {
     const f = await bankCardHarness(
       { verified_at: CORRECTED_AT, row_version: 1 },

@@ -1360,9 +1360,9 @@ it.each([
   ['verify', 'match', 'matched'],
   ['verify', 'mismatch', 'mismatched'],
   ['query', 'match', 'matched'],
-  ['query', 'mismatch', 'mismatched'],
+  ['query', 'mismatch', undefined],
 ] as const)(
-  '[AC-B1-13p-U#5] %s answers %s after the claim lost its connection: the answer is recorded alone and the request fails',
+  '[AC-B1-13p-U#5] %s answers %s after the claim lost its connection: the request fails and what is recorded alone is %s',
   async (call, answer, status) => {
     const error = new Error('Connection terminated unexpectedly');
     const store: Partial<Store> = call === 'query' ? { latest: [attemptRow('unknown')] } : {};
@@ -1375,7 +1375,7 @@ it.each([
     await expect(f.submit()).rejects.toBe(error);
     expect(f.writes('claim').length).toBeLessThanOrEqual(1);
     const updates = f.writes('pool').filter((q) => q.sql.startsWith('update'));
-    expect(updates.map((q) => q.parameters[0])).toEqual([status]);
+    expect(updates.map((q) => q.parameters[0])).toEqual(status === undefined ? [] : [status]);
     expect(f.verify).toHaveBeenCalledTimes(call === 'verify' ? 1 : 0);
   },
 );
@@ -1532,7 +1532,7 @@ it.each(
     ),
   ),
 )(
-  '[AC-B1-13p-U#13] %s answers %s and the claim fails at %s (%s): the answer is on the record, written with no other connection held, and the same key does not ask the vendor again',
+  '[AC-B1-13p-U#13] %s answers %s and the claim fails at %s (%s): the answer is on the record, written with no other connection held (a mismatch of another key’s record: left unknown), and the same key gets it without a new verification',
   async (call, answer, at, how) => {
     const { rows, r } = answered(call, answer);
     const error = new Error('Connection terminated unexpectedly');
@@ -1544,32 +1544,45 @@ it.each(
     expect(code).toBeUndefined();
 
     const status = answer === 'match' ? 'matched' : 'mismatched';
+    const kept = how === 'committed';
+    // The mismatch of a recheck is another key's record: only the claim writes it.
+    const claimOnly = call === 'query' && answer === 'mismatch';
+    const left = claimOnly && !kept;
     const [record, ...others] = rows.attempts();
     expect(others).toEqual([]);
-    // Moved exactly once, whether the claim's own write was kept or not.
-    expect(record).toMatchObject({ status, row_version: call === 'verify' ? 1 : 2 });
-    const kept = how === 'committed';
+    // Moved exactly once, whether the claim's own write was kept or not; or not at all.
+    expect(record).toMatchObject(
+      left
+        ? { status: 'unknown', row_version: 1 }
+        : { status, row_version: call === 'verify' ? 1 : 2 },
+    );
     expect(rows.accounts()).toHaveLength(kept && answer === 'match' ? 1 : 0);
     expect(rows.keys().map((row) => row['status'])).toEqual(kept ? ['completed'] : []);
 
     const claim = r.sent[0]!.connection;
     const alone = updates(r).filter(({ connection }) => connection !== claim);
-    expect(alone.map(({ parameters, open }) => [parameters[0], open])).toEqual([[status, 1]]);
+    expect(alone.map(({ parameters, open }) => [parameters[0], open])).toEqual(
+      claimOnly ? [] : [[status, 1]],
+    );
     const last = r.sent.findLastIndex(({ connection }) => connection === claim);
-    expect(r.sent.indexOf(alone[0]!)).toBeGreaterThan(last);
+    for (const write of alone) expect(r.sent.indexOf(write)).toBeGreaterThan(last);
     expect(Math.max(...r.sent.map(({ open }) => open))).toBe(2);
     expect(r.open()).toBe(0);
     expect(r.lines.map(({ msg }) => msg)).not.toContain('payout_account_verify_settle_failed');
 
-    // A mismatch of another key's record is not this key's: BR-WDR-02 leaves it to a new submission.
-    if (call === 'query' && answer === 'mismatch' && !kept) return;
     rows.nextRequest();
     const again = await r.submit(key);
     expect(again.failed).toBeUndefined();
     expect(again.code).toBe(answer === 'match' ? 0 : 30307);
     expect(r.verify).toHaveBeenCalledTimes(call === 'verify' ? 1 : 0);
-    expect(r.query).toHaveBeenCalledTimes(call === 'query' ? 1 : 0);
+    // Left unknown, it is asked for once more by its own request id, never verified anew.
+    expect(r.query.mock.calls).toEqual(
+      Array.from({ length: call === 'verify' ? 0 : left ? 2 : 1 }, () => [
+        record!['vendor_request_id'],
+      ]),
+    );
     expect(rows.attempts()).toHaveLength(1);
+    expect(rows.attempts()[0]).toMatchObject({ status });
     expect(rows.accounts()).toHaveLength(answer === 'match' ? 1 : 0);
   },
 );
@@ -1587,7 +1600,7 @@ it.each(ANSWERS)(
   },
 );
 
-it.each(ANSWERS)(
+it.each(ANSWERS.filter(([call, answer]) => call === 'verify' || answer === 'match'))(
   '[AC-B1-13p-U#15] %s answers %s, the claim fails and so does the write alone: the claim’s error, one warning without personal data, the record left for the recheck',
   async (call, answer) => {
     const { rows, r } = answered(call, answer);
@@ -1664,3 +1677,95 @@ it('[AC-B1-13p-U#17] a request writing its answer alone still holds its slot: th
   ]);
   expect(r.open()).toBe(0);
 });
+
+it.each(ENDINGS.filter(([at, how]) => at !== 'the account' && how !== 'committed'))(
+  '[AC-B1-13p-U#24] another key’s record rechecked as a mismatch, the claim fails at %s (%s), the day’s quota is full: the same key sent again is 30307, not the limit',
+  async (at, how) => {
+    const { rows, r } = answered('query', 'mismatch');
+    r.state.occupied = 3;
+    const error = new Error('Connection terminated unexpectedly');
+    rows.fault = { at: FAULTS[at], error, how };
+    const key = 'answered-key-1';
+    expect((await r.submit(key)).failed).toBeDefined();
+    expect(rows.attempts()).toMatchObject([{ status: 'unknown', row_version: 1 }]);
+
+    rows.nextRequest();
+    expect(await r.submit(key)).toMatchObject({ failed: undefined, code: 30307 });
+    expect(r.verify).not.toHaveBeenCalled();
+    expect(r.inserts('payout_account_verify_attempts')).toEqual([]);
+    expect(rows.attempts()).toMatchObject([{ status: 'mismatched', row_version: 2 }]);
+    expect(rows.keys().map((row) => row['status'])).toEqual(['completed']);
+    // Control: the quota is full for a request that needs a new verification.
+    rows.nextRequest();
+    expect((await r.submit('another-key-1')).code).toBe(30303);
+  },
+);
+
+/** PostgreSQL's answer when lock_timeout runs out. */
+const lockTimedOut = () =>
+  Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+const LOCK_WAIT = ["SELECT set_config('lock_timeout', $1, true)", ['2s']] as const;
+/** What the connection that sent the statement matching `part` sent, in order. */
+const alongside = (r: Route, part: RegExp) => {
+  const { connection } = r.sent.findLast(({ sql }) => part.test(sql))!;
+  return r.sent.filter((s) => s.connection === connection);
+};
+
+it.each([
+  ['a failed claim', 'written', 'mismatched'],
+  ['a failed claim', 'out of time', 'reserved'],
+  ['50401', 'written', 'unknown'],
+  ['50401', 'out of time', 'reserved'],
+] as const)(
+  '[AC-B1-13p-U#25] the record’s result written alone after %s waits a bounded time for the lock (%s): the request keeps its outcome, the record is %s',
+  async (outcome, how, status) => {
+    const { rows, r } = answered('verify', 'mismatch');
+    const error = new Error('Connection terminated unexpectedly');
+    if (outcome === '50401') r.verify.mockRejectedValue(new Error('vendor outage'));
+    else rows.fault = { at: FAULTS["the key's result"], error, how: 'lost' };
+    if (how === 'out of time') {
+      rows.elsewhere = { at: FAULTS['the record'], until: failing(lockTimedOut()) };
+    }
+    expect(await r.submit()).toMatchObject(
+      outcome === '50401' ? { failed: undefined, code: 50401 } : { failed: error },
+    );
+    const alone = alongside(r, FAULTS['the record']);
+    expect(alone).toHaveLength(4);
+    expect([alone[1]!.sql, alone[1]!.parameters]).toEqual(LOCK_WAIT);
+    expect(alone[2]!.sql).toMatch(FAULTS['the record']);
+    expect(alone[3]!.sql).toBe(how === 'written' ? 'commit' : 'rollback');
+    expect(rows.attempts()).toMatchObject([{ status }]);
+    const warned = r.lines.filter(({ msg }) => msg === 'payout_account_verify_settle_failed');
+    expect(warned).toHaveLength(how === 'written' ? 0 : 1);
+    expect(r.open()).toBe(0);
+  },
+);
+
+it.each(['written', 'out of time', 'out of time after a failed claim'] as const)(
+  '[AC-B1-13p-U#26] the hit written after the claim waits a bounded time for a lock (%s): out of time, a 44001 fails with it, a failed request keeps its own error',
+  async (how) => {
+    const rows = tables();
+    const r = route(rows);
+    r.state.blocked = true;
+    const timeout = lockTimedOut();
+    const lost = new Error('Connection terminated unexpectedly');
+    const at = /^insert into "app"\."risk_rules"/;
+    if (how !== 'written') r.state.fails = { sql: at, error: timeout };
+    if (how === 'out of time after a failed claim') {
+      rows.fault = { at: /^rollback$/, error: lost, how: 'lost' };
+    }
+    expect(await r.submit()).toMatchObject(
+      how === 'written'
+        ? { failed: undefined, code: 44001 }
+        : { failed: how === 'out of time' ? timeout : lost },
+    );
+    const alone = alongside(r, at);
+    expect([alone[1]!.sql, alone[1]!.parameters]).toEqual(LOCK_WAIT);
+    expect(alone[2]!.sql).toMatch(at);
+    expect(alone.at(-1)!.sql).toBe(how === 'written' ? 'commit' : 'rollback');
+    expect(r.inserts('risk_hits')).toHaveLength(how === 'written' ? 1 : 0);
+    const warned = r.lines.filter(({ msg }) => msg === 'payout_account_hit_record_failed');
+    expect(warned).toHaveLength(how === 'out of time after a failed claim' ? 1 : 0);
+    expect(r.open()).toBe(0);
+  },
+);

@@ -54,9 +54,20 @@
 //   (matched → save, mismatched → 30307) without a second verification, any other key as in (b).
 //   If it fails, one warning is logged, the request keeps its own outcome and the record is left to
 //   B1-13g's recheck.
+//   One answer is never owed: the mismatch of a recheck. The record rechecked is always another
+//   key's (this key's own record is answered in (b) without a query), and a mismatched record is
+//   not reused, so writing it alone would make this key, sent again, pay for a new verification or
+//   meet the daily limit. Only the claim that stores this key's 30307 writes it; when that claim
+//   does not commit, the record stays unknown: the key sent again asks for the result once more by
+//   the original vendor_request_id and answers 30307, with no new record and no quota taken, and
+//   the background recheck ends the record if the key never comes back.
 // - the blocklist hit of a 44001 (BR-ID-36), once per refusal, also when the reservation judged it
 //   and then failed to commit. If it fails, a request answered 44001 fails (50001); a request that
 //   already failed keeps its own error and one warning is logged.
+// Each of the two is a short transaction of its own that waits a bounded time for a lock
+// (OWED_LOCK_TIMEOUT; the hit's in risk's blocklist.ts): the database may still hold the row locks
+// of a claim whose connection only this side knows to be gone. Running out of it is a failure of
+// that write, as above.
 //
 // Known gap (9.2 #4, 9.3): the claim transaction holds the key for the whole call, so an abandon
 // during the vendor call gets 40901 instead of BR-ID-10's "abandon wins, the request rolls back
@@ -195,7 +206,10 @@ export interface BankCardBindingOptions {
  * created empty by settlingOwed, filled while the claim runs.
  */
 export interface OwedWrites {
-  /** The result of the record this request verified or rechecked, noted when it became known. */
+  /**
+   * The result of the record this request verified, or the match of the one it rechecked, noted
+   * when it became known (never a recheck's mismatch, file header).
+   */
   result?: {
     readonly attempt: VerifyAttempt;
     readonly to: 'matched' | 'mismatched' | 'unknown';
@@ -285,6 +299,8 @@ interface Expiry {
 /** A reservation pass is repeated at most this often (not_found / deadline → new verification). */
 const MAX_PASSES = 3;
 const RESERVE_SAVEPOINT = sql.raw('identity_payout_verify_reserve');
+/** Longest wait for a row lock when a record's result is written alone (transaction-local). */
+const OWED_LOCK_TIMEOUT = '2s';
 
 const BUSY = { code: 40901 } as const;
 /** The key's record verified another card or real name: the platform's 20901 (key, other body). */
@@ -623,11 +639,13 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
 
         // step.kind === 'recheck': by the original vendor_request_id, never a new verify.
         const outcome = await queryAttempt(verifier, step.attempt, logger, timeoutMs);
-        if (outcome === 'match' || outcome === 'mismatch') {
-          owed.result = { attempt: step.attempt, to: RESULT_OF[outcome], inClaim: false };
-          return outcome === 'match'
-            ? saveMatched(transaction, request, step.attempt, step.fingerprint, owed)
-            : mismatched(transaction, request, step.attempt, step.fingerprint, owed);
+        if (outcome === 'match') {
+          owed.result = { attempt: step.attempt, to: 'matched', inClaim: false };
+          return saveMatched(transaction, request, step.attempt, step.fingerprint, owed);
+        }
+        if (outcome === 'mismatch') {
+          // Another key's record: written with this key's 30307 or not at all (file header).
+          return mismatched(transaction, request, step.attempt, step.fingerprint, owed);
         }
         if (outcome === 'not_found') {
           expiry = { attempt: step.attempt, alarm: false };
@@ -660,7 +678,10 @@ export async function settlingOwed<T>(
   if (result !== undefined && (failed || !result.inClaim)) {
     const { attempt, to } = result;
     try {
-      await settleAttempt(db, attempt, to, clock.now());
+      await db.transaction().execute(async (tx) => {
+        await sql`SELECT set_config('lock_timeout', ${OWED_LOCK_TIMEOUT}, true)`.execute(tx);
+        await settleAttempt(tx, attempt, to, clock.now());
+      });
     } catch {
       logger.warn(
         { user_id: attempt.user_id, vendor_request_id: attempt.vendor_request_id, status: to },
