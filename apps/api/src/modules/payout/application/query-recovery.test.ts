@@ -437,6 +437,10 @@ it('[AC-B2-06k-U#22] 补投告警写在事务提交之后，提交失败的不�
   expect(f.sentIds()).toEqual(['lost', 'b']);
   expect(f.warned(RECOVERED).map((fields) => fields['withdrawal_id'])).toEqual(['b']);
   expect(f.warned(FAILED)).toEqual([{ withdrawal_id: 'lost', error_name: 'Error' }]);
+  // Enqueued but not known to be committed: said so, not as sent.
+  expect(f.warned('payout_transfer_recovery_unconfirmed')).toEqual([
+    expect.objectContaining({ withdrawal_id: 'lost', bill_check: '账单未核' }),
+  ]);
   expect(f.warned(OVERDUE)).toEqual([
     { count: 1, withdrawal_ids: ['lost'], bill_check: '账单未核' },
   ]);

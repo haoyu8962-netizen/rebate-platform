@@ -269,7 +269,8 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
     now: Date,
     judged: Map<string, boolean>,
   ): Promise<boolean> {
-    const sent = await handle.transaction().execute(async (trx) => {
+    let queued: { id: string; out_biz_no: string; execute_seq: number } | null = null;
+    const once = async (trx: Transaction<DB>) => {
       const row = await trx
         .withSchema('app')
         .selectFrom('withdrawals')
@@ -313,8 +314,27 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
         { ...payload },
         { trx, singletonKey: `${row.id}:${row.execute_seq}` },
       );
-      return id === null ? null : row;
-    });
+      if (id !== null) queued = row;
+      return queued;
+    };
+    const sent = await handle
+      .transaction()
+      .execute(once)
+      .catch((error: unknown) => {
+        // Enqueued, then the transaction failed: whether it was committed is not known here.
+        if (queued !== null) {
+          logger.warn(
+            {
+              withdrawal_id: queued.id,
+              out_biz_no: queued.out_biz_no,
+              execute_seq: queued.execute_seq,
+              bill_check: BILL_CHECK,
+            },
+            'payout_transfer_recovery_unconfirmed',
+          );
+        }
+        throw error;
+      });
     if (sent === null) return false;
     logger.warn(
       {
