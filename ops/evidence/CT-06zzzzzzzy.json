@@ -1,0 +1,34 @@
+{
+  "risk_note": "CT-06zzzzzzzy (guard-change; orchestrator D10-4339, D10-4347; planning/11 §2.4 second account, couli #166; the owner agreed on 2026-12-22 to rotate with a second Codex account of their own). tools/agent/codex-run.sh is the only entry of Codex calls. New explicit variable COULI_CODEX_ACCOUNT_DIR: unset or empty keeps the default account with the same argv and child environment (meta.json gains codex_account=default). Set, it must be an absolute existing directory; after resolving links it may not be, or lie in, the repository, the trusted root, the task worktree (including --worktree) or the run-state directory, compared by directory identity at every level; otherwise exit 2 before codex starts and the round is given back by the existing mechanism. Only the codex child gets CODEX_HOME; the wrapper and its other children keep their environment; sandbox, model and effort arguments are identical. A caller-set non-default CODEX_HOME stays refused, and so do both variables together. The directory is never read, copied or listed; logs, errors, dry run, selfcheck and meta.json carry its name only. claude-run.sh ignores the variable and does not pass it on. Rounds, no-output breaker and capacity refunds are unchanged across accounts. No contract, product code or frozen rule test change. Tests: 16 new tool tests written first by a fresh Claude context (13 red by assertion before the change, 3 guards of unchanged behaviour), implemented by another context. Local copy under load 50-110: new tests 16 of 16; codex-run.test.ts 84 of 87 and claude-run.test.ts 24 of 25, four existing tests hit the 60 s limit and pass their assertions with a longer limit; the PR's CI is the full verification. Not run with the real codex.",
+  "reviews": [
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Fresh-context independent Claude via tools/agent/claude-run.sh review (money form, required for RV2) at a007339da, standing in for Codex under ops/approvals.yaml id 36: Codex had reached its usage limit until 21:14. Pass, no S0/S1; one S2, not changed: an account directory under /tmp or $TMPDIR is accepted although the workspace-write sandbox can write there (not reachable with the owner's directory; registered as FU-CODEX-ACCOUNT-DIR-TMP for the orchestrator). Checklist: the seven funds items are n/a, no product code changes."
+    }
+  ],
+  "task": "CT-06zzzzzzzy",
+  "spec_commit": "86848a7eb76804e7411a0923337ebe89daea7b57",
+  "spec_ref": "c79a3010ba1e4297a941236558a8cd182fd282d3",
+  "red_tests": [],
+  "runs": [],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "9a463c416d316930a2edbf4dbdaec8e2d13a8f5e",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
