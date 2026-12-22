@@ -1,0 +1,122 @@
+{
+  "risk_note": "B2-06k (payout; orchestrator rulings D10-4342, D10-4344, D10-4345, D10-4349, D10-4429). (1) The recovery scan sends the transfer job again for a withdrawal that is PAYING, not needs_manual, executed at least 2 hours ago, has no transfer attempt and no live payout job: one transaction each, every condition read again under the row lock, the same job name, payload and key; alerts for each re-send, for one found on a channel bill (not re-sent) and one summary a round for those over 24 hours. (2) The review job locks member, balance, withdrawal in that order; the execute command locks only the rows still approved. (3) The review job ends without release or return when the withdrawal already has a transfer attempt. No change to contracts, error codes, state machine, schema, queue keys, amounts or existing rule tests. Known window: a process that ends after a re-send committed and before its warning is written gives no alert; an info line is written before the commit and the job row stays in pgboss.job. B2-09zr counts re-sends from that table and must be done before real payouts are opened (D10-4429). Test machine at a9aa215ed (before the rebase) with the companion rule tests in place: test/spec/payout, 279 files / 2797 tests green; only that directory was run there. Unit tests of payout passed locally (191). Rounds: test writing 3 of 3, spec review 2 of 2, money review 3 of 3. The full fast and integration runs are the PR's CI. Real PostgreSQL with a fake payout channel; no real Alipay transfer or bill, no production load, no crash experiment.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at a9aa215ed: pass, no finding; round 3 was incremental. Round 1 returned two S1 (no billed alert while a job is queued; an overdue withdrawal missing from the summary when its row could not be read under the lock) and one S2 (re-send alert before the commit): fixed. Round 2 confirmed them and returned one S1 (process ends between the commit and the alert): the orchestrator ruled an info line before the commit here and counting from the database in B2-09zr before real payouts (D10-4429). Static review, no tests run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex in three writings, red by assertion on main. After the reviews the orchestrating session changed only how the test database reaches the helper (suite(createTestDatabase) in the four int files, one import moved out of kit.ts; D10-4456): no case, assertion or implementation change, not counted as a writing or a review round. r1 fail: three S1 (an attempt committed while the review waits for the lock, the re-check under the row lock, the 24-hour alert) and one S2, closed by the third writing. r2 pass with one S2 left: a scan test asks that the scan waits for the row lock, which is stricter than the rule text."
+  },
+  "task": "B2-06k",
+  "spec_commit": "75db7800f6ab465201c8e99e52a2356722904245",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts > [AC-B2-06k#20] 复核等待 users 行锁期间出现转账尝试时，保留打款中原单和冻结",
+    "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts > [AC-B2-06k#21] 复核等待 withdrawals 行锁期间出现转账尝试时，保留打款中原单和冻结",
+    "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts > [AC-B2-06k#22] 扫描等待提现单行锁期间出现转账尝试时，只补投仍无转账尝试的其他单",
+    "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#13] 复核 先到时复核与重复执行都正常结束",
+    "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#13] 重复执行 先到时复核与重复执行都正常结束",
+    "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#14] 登记已付先到，单据进入打款中后与复核并行，登记照常返回当前状态",
+    "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#15] 落账 先到时落账与重复执行都正常应答，冻结只结清一次",
+    "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#15] 重复执行 先到时落账与重复执行都正常应答，冻结只结清一次",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#1] 满两小时补投原执行序号，复核通过后只转一笔并结清冻结",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#2] review 任务结束后补投，复核发现通道关闭时退回已审核并保留冻结",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#2] release 任务结束后补投，复核发现通道关闭时退回已审核并保留冻结",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.enabled 为 false 时保留原单，恢复配置后下一轮补投",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.queue_paused 为 true 时保留原单，恢复配置后下一轮补投",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.enabled 为 {\"invalid\":true} 时保留原单，恢复配置后下一轮补投",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.queue_paused 为 {\"invalid\":true} 时保留原单，恢复配置后下一轮补投",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#4] 缺少开关配置行时采用登记默认值，旧任务与查询记录均不占本轮",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#5] 账单里的成功与失败商户单均只告警，无账单记录的单仍可补投",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#6] 每轮都可补投并告警，满二十四小时每轮有一条独立的汇总告警",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#7] 一张单读取配置失败或入队失败时，其余单照常补投",
+    "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#8] 同轮并发及接续扫描只留一份任务，消费后只转一次",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 pending 转账尝试时，payout.enabled 变化不改复核结果，仍按查询或落账结束",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 unknown 转账尝试时，payout.channel_enabled.alipay 变化不改复核结果，仍按查询或落账结束",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 success 转账尝试时，payout.queue_paused 变化不改复核结果，仍按查询或落账结束",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 fail 转账尝试时，member 变化不改复核结果，仍按查询或落账结束",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#10] 已有转账尝试且开关均正常，重复复核也不再次放行",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#11] 放款先记下尝试，后到的复核保留原单和冻结，通道结果照常落账",
+    "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#12] 付款方侧失败处理期间的重复复核保留原退回原因，驳回仍须先查询"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "75db7800f6ab465201c8e99e52a2356722904245",
+      "tree": "fb75acc594d3e63c62d6841f626d7801d482c9a2",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T21:49:29Z",
+      "finished_at": "2026-12-22T21:51:46Z",
+      "red_tests": [
+        "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts > [AC-B2-06k#20] 复核等待 users 行锁期间出现转账尝试时，保留打款中原单和冻结",
+        "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts > [AC-B2-06k#21] 复核等待 withdrawals 行锁期间出现转账尝试时，保留打款中原单和冻结",
+        "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts > [AC-B2-06k#22] 扫描等待提现单行锁期间出现转账尝试时，只补投仍无转账尝试的其他单",
+        "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#13] 复核 先到时复核与重复执行都正常结束",
+        "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#13] 重复执行 先到时复核与重复执行都正常结束",
+        "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#14] 登记已付先到，单据进入打款中后与复核并行，登记照常返回当前状态",
+        "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#15] 落账 先到时落账与重复执行都正常应答，冻结只结清一次",
+        "test/spec/payout/recovery-and-review/locks.int.test.ts > [AC-B2-06k#15] 重复执行 先到时落账与重复执行都正常应答，冻结只结清一次",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#1] 满两小时补投原执行序号，复核通过后只转一笔并结清冻结",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#2] review 任务结束后补投，复核发现通道关闭时退回已审核并保留冻结",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#2] release 任务结束后补投，复核发现通道关闭时退回已审核并保留冻结",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.enabled 为 false 时保留原单，恢复配置后下一轮补投",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.queue_paused 为 true 时保留原单，恢复配置后下一轮补投",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.enabled 为 {\"invalid\":true} 时保留原单，恢复配置后下一轮补投",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#3] payout.queue_paused 为 {\"invalid\":true} 时保留原单，恢复配置后下一轮补投",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#4] 缺少开关配置行时采用登记默认值，旧任务与查询记录均不占本轮",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#5] 账单里的成功与失败商户单均只告警，无账单记录的单仍可补投",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#6] 每轮都可补投并告警，满二十四小时每轮有一条独立的汇总告警",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#7] 一张单读取配置失败或入队失败时，其余单照常补投",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts > [AC-B2-06k#8] 同轮并发及接续扫描只留一份任务，消费后只转一次",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 pending 转账尝试时，payout.enabled 变化不改复核结果，仍按查询或落账结束",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 unknown 转账尝试时，payout.channel_enabled.alipay 变化不改复核结果，仍按查询或落账结束",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 success 转账尝试时，payout.queue_paused 变化不改复核结果，仍按查询或落账结束",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#9] 已有 fail 转账尝试时，member 变化不改复核结果，仍按查询或落账结束",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#10] 已有转账尝试且开关均正常，重复复核也不再次放行",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#11] 放款先记下尝试，后到的复核保留原单和冻结，通道结果照常落账",
+        "test/spec/payout/recovery-and-review/review.int.test.ts > [AC-B2-06k#12] 付款方侧失败处理期间的重复复核保留原退回原因，驳回仍须先查询"
+      ],
+      "expected": [
+        "test/spec/payout/recovery-and-review/attempt-locks.int.test.ts",
+        "test/spec/payout/recovery-and-review/locks.int.test.ts",
+        "test/spec/payout/recovery-and-review/recovery.int.test.ts",
+        "test/spec/payout/recovery-and-review/review.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "b9b95cd070eb5ef44d5d0fc36cc50121ece5610f7c5e1bfe7afbd4d6f2507d59"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "502508d8d8a62bdee1b38f4b74eadb6f0db99abc",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
