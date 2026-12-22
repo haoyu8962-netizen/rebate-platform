@@ -1,0 +1,82 @@
+{
+  "risk_note": "F1-08czc (owner 2026-12-18 in the admin audit session: keep fixing what is left of the admin audit; FU-ADMIN-DICT-SERVED (a); orchestrator D10-4312, D10-4317, D10-4318, D10-4319). Admin console only: the 14 admin page models (adjustments, app-versions, exports, fund-ledger, ledger, messages, orders, pay-orders, recon, risk, settle-bills, unions, users/tabs, withdrawals) each read the bundled admin dictionary with their own import.meta.glob and lookup; now one layer apps/admin/src/providers/dict/index.ts reads the same JSON module (contracts/texts.admin.default.json, still mockable by vi.mock) and exports only dictName(enumName, code) -> string | undefined (key admin_dict.<enumName>.<code>, Object.hasOwn, an empty string returned as is; an array of enum names tries candidate keys in order, used only for the unions scene name). In a dev build (import.meta.env.DEV) a missing key or candidate group is warned once with the key names only; a production build does not warn. Each page keeps its own fallback word for word (code, undefined for messages and orders dictName, texts table then code for recon typeLabel and the fund-ledger and settle-bills platformLabel, the empty string shown as is in app-versions, unions and the orders sync status); export names and signatures unchanged; the withdrawals user dictionary read is untouched. The adjustments model keeps the full key prefixes admin_dict.admin_adjustments.* and admin_dict.bad_debt_writeoff.* as the real arguments of its local dictLabel, stripped before calling dictName, so the frozen [AC-F1-08ca-SOURCE#2] source check still finds them (D10-4319). No contract, endpoint, request, permission, amount, amount display or display format change. Claim: the dev-only missing-key warning of BR-TEXT-25 is in place; the served dictionary (GET /admin/v1/dict) is still a known gap, FU-ADMIN-DICT-SERVED (b). Not done here: FU-ADMIN-DICT-DUP-TABLES (texts fallback tables kept), FU-ADMIN-DICT-MISSING-GROUPS (pay_biz_type, pay_anomaly_status, pay_query_attempt_result, app_store, platform; these now warn in dev). Before the work: no console.warn interception or assertion in the frozen tests or vitest configs; the seven empty-dictionary frozen tests assert page text only. Tests: new test/spec/frontend/admin-dict-lookup (LOOKUP#1, WARN#1, PROD#1, PAGE#1, MODELS#1, SOURCE#1), written by Codex twice (1: four tests; spec review r1 fail - only the risk page was shown to go through the layer; 2: MODELS#1 and SOURCE#1 added and the signature moved from my first brief's dictName(key) to the ledger's dictName(enumName, code)), red by assertion or the skeleton's NotImplemented on main each time, typecheck clean. Implementer unit tests apps/admin/src/providers/dict/index.test.ts (six). No existing rule test changed. Rounds: test writing 2 of 3, spec review 2 of 2, implementation 3 of 3 (round 1 produced nothing: my script passed the brief by a relative path and the implementer got an empty prompt; round 3 only the adjustments prefixes per D10-4319), money review 2. Test machine at the round 2 head 4afe41c465ae: --tests all admin frontend rule tests and apps/admin unit tests, 607 files, 606 green, red only the frozen [AC-F1-08ca-SOURCE#2]; sharded fast red on the same test only; --browser green. At the final head 13d53b232259 (tree 2a1e0586f2e7): --tests 82 adjustments, writeoff, dictionary, closeout and code-label files 320 tests green; sharded fast four parts green (base with the repository typecheck, lint, format, depcruise and guard:static; spec-1 to spec-3 with every rule test); --browser 68 files and build smoke green. Integration shards not run (admin frontend only). No real-browser walk and no Gemini: no display changes (ledger); the dev warning is checked in tests only. No real-environment run.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money; the trusted tool computes RV2 from the paths: withdrawals, pay-orders, adjustments, settle-bills and recon models). Round 1 at 13d53b232259: returned fail without running any command ('could not read the diff'), not a finding on the code. Round 2 at the same head, told to read the diff first: ran 30 commands (git log and diff from 9a896d060, each of the 14 models before and after, providers/dict and its unit tests, test/ changes); pass, no findings, every checklist item n/a with its reason (couli-runs/F1-08czc/review-money-r1.json, -r2.json). Static reviews only; they ran no tests."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (tools/agent/codex-run.sh impl --phase test, ledger tester codex), written twice: 93a6f756a4c5, 41e84d4da78e; red on main each time, typecheck clean. Spec-test review r1 (a fresh independent Claude, at 93a6f756a4c5): fail, S1 - only the risk page shown to use the shared layer, the other 13 could keep their own lookup; fixed by MODELS#1 and SOURCE#1. r2 (at 41e84d4da78e): pass; one out-of-scope S2 (warn dedupe by code only would pass) taken by implementer unit test UNIT#4 (couli-runs/F1-08czc/review-spec-r1.json, -r2.json)."
+  },
+  "task": "F1-08czc",
+  "spec_commit": "41e84d4da78e5b8cbf792625d3c2d0344c074bfc",
+  "spec_ref": "6f8150311ae099d064da01ad91c26180a9c3a3ee",
+  "red_tests": [
+    "test/spec/frontend/admin-dict-lookup/lookup.test.ts > [AC-F1-08czc-LOOKUP#1] dictName 查到返回字典里的值，查不到返回 undefined，不把原型上的属性当成键",
+    "test/spec/frontend/admin-dict-lookup/models.test.ts > [AC-F1-08czc-MODELS#1] 开发构建里 14 个页面模型查不到名字时都告警一次、告警带完整键名",
+    "test/spec/frontend/admin-dict-lookup/prod.test.ts > [AC-F1-08czc-PROD#1] 生产构建里缺键不告警，查键结果不变",
+    "test/spec/frontend/admin-dict-lookup/risk-page.test.ts > [AC-F1-08czc-PAGE#1] 风控规则页缺一个状态名时显示编码、并在开发态告警带那个键名；查到的状态名照常显示、不告警",
+    "test/spec/frontend/admin-dict-lookup/source.test.ts > [AC-F1-08czc-SOURCE#1] 后台源码里只有 providers/dict 读随包后台字典，14 个模型都从它导入 dictName，它只导出 dictName",
+    "test/spec/frontend/admin-dict-lookup/warn.test.ts > [AC-F1-08czc-WARN#1] 开发构建里每个缺的键只告警一次、告警带键名；查到的键不告警"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "41e84d4da78e5b8cbf792625d3c2d0344c074bfc",
+      "tree": "1c6d6665c68afbae8c681b299d033b5205f3937f",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T01:15:15Z",
+      "finished_at": "2026-12-22T01:16:48Z",
+      "red_tests": [
+        "test/spec/frontend/admin-dict-lookup/lookup.test.ts > [AC-F1-08czc-LOOKUP#1] dictName 查到返回字典里的值，查不到返回 undefined，不把原型上的属性当成键",
+        "test/spec/frontend/admin-dict-lookup/models.test.ts > [AC-F1-08czc-MODELS#1] 开发构建里 14 个页面模型查不到名字时都告警一次、告警带完整键名",
+        "test/spec/frontend/admin-dict-lookup/prod.test.ts > [AC-F1-08czc-PROD#1] 生产构建里缺键不告警，查键结果不变",
+        "test/spec/frontend/admin-dict-lookup/risk-page.test.ts > [AC-F1-08czc-PAGE#1] 风控规则页缺一个状态名时显示编码、并在开发态告警带那个键名；查到的状态名照常显示、不告警",
+        "test/spec/frontend/admin-dict-lookup/source.test.ts > [AC-F1-08czc-SOURCE#1] 后台源码里只有 providers/dict 读随包后台字典，14 个模型都从它导入 dictName，它只导出 dictName",
+        "test/spec/frontend/admin-dict-lookup/warn.test.ts > [AC-F1-08czc-WARN#1] 开发构建里每个缺的键只告警一次、告警带键名；查到的键不告警"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-dict-lookup/lookup.test.ts",
+        "test/spec/frontend/admin-dict-lookup/models.test.ts",
+        "test/spec/frontend/admin-dict-lookup/prod.test.ts",
+        "test/spec/frontend/admin-dict-lookup/risk-page.test.ts",
+        "test/spec/frontend/admin-dict-lookup/source.test.ts",
+        "test/spec/frontend/admin-dict-lookup/warn.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "40cf15f9fe7ddbd18fda5fb85112b74ace5afc03eb00ea9a2242dc50fa778aaf"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "481cc5c4b2e7af9d40ea0361c17d2e51d57d8411",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

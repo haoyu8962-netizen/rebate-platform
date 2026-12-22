@@ -3,6 +3,7 @@
 // status and of a source come from the console dictionary (admin_dict.export_status.*,
 // admin_dict.export_resource.*); a code the dictionary has no name for shows the code itself.
 import { export_resource, export_status, type Schema } from '@couli/contracts-ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
 
@@ -10,22 +11,11 @@ export type ExportRow = Schema<'AdminExport'>;
 export type ExportStatus = Schema<'AdminExportStatus'>;
 export type ExportResource = Schema<'AdminExportResource'>;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// The bundled console dictionary (contracts/texts.admin.default.json, BR-TEXT-25). A Vite glob
-// keeps the JSON outside this package's TypeScript project while Vite and Vitest inline it.
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+// Dictionary names are looked up through providers/dict (the bundled dictionary, BR-TEXT-25).
 
 /** The dictionary name of a code (admin_dict.<kind>.<code>), else the code itself. */
 function dictLabel(kind: 'export_status' | 'export_resource', code: string): string {
-  const key = `admin_dict.${kind}.${code}`;
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+  const name = dictName(kind, code);
   return name === undefined || name === '' ? code : name;
 }
 

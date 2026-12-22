@@ -18,6 +18,7 @@ import {
   type Schema,
 } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { payOrdersTexts as t } from '../../texts/pay-orders.ts';
 
 export type PayOrder = Schema<'AdminPayOrder'>;
@@ -69,53 +70,33 @@ export const CHANNELS: readonly PayChannel[] = pay_channel;
 export const DIFF_TYPES: readonly PayReconDiffType[] = ['pay_mismatch', 'pay_anomaly'];
 export const DIFF_STATUSES: readonly ReconDiffStatus[] = recon_diff_status;
 
-interface AdminDictionary {
-  readonly texts: Readonly<Record<string, string>>;
-}
-
-// 随包的后台字典（contracts/texts.admin.default.json，BR-TEXT-25）。Vite glob 让 JSON 留在本包
-// TS 工程之外，Vite 与 Vitest 会把它内联。
-const loaded = import.meta.glob<AdminDictionary>(
-  '../../../../../contracts/texts.admin.default.json',
-  { eager: true, import: 'default' },
-);
-const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
-
-function dictName(key: string, code: string): string {
-  const name = Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
+// 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
+function dictLabel(enumName: string, code: string): string {
+  const name = dictName(enumName, code);
   return typeof name === 'string' && name !== '' ? name : code;
 }
 
 /** admin_dict.pay_order_status.<code>, else the code. */
-export const orderStatusLabel = (code: string): string =>
-  dictName(`admin_dict.pay_order_status.${code}`, code);
+export const orderStatusLabel = (code: string): string => dictLabel('pay_order_status', code);
 /** admin_dict.pay_channel.<code>, else the code. */
-export const channelLabel = (code: string): string =>
-  dictName(`admin_dict.pay_channel.${code}`, code);
+export const channelLabel = (code: string): string => dictLabel('pay_channel', code);
 /** admin_dict.pay_biz_type.<code> (no rows yet), else the code. */
-export const bizTypeLabel = (code: string): string =>
-  dictName(`admin_dict.pay_biz_type.${code}`, code);
+export const bizTypeLabel = (code: string): string => dictLabel('pay_biz_type', code);
 /** admin_dict.pay_refund_status.<code>, else the code. */
-export const refundStatusLabel = (code: string): string =>
-  dictName(`admin_dict.pay_refund_status.${code}`, code);
+export const refundStatusLabel = (code: string): string => dictLabel('pay_refund_status', code);
 /** admin_dict.pay_refund_reason.<code>, else the code. */
-export const refundReasonLabel = (code: string): string =>
-  dictName(`admin_dict.pay_refund_reason.${code}`, code);
+export const refundReasonLabel = (code: string): string => dictLabel('pay_refund_reason', code);
 /** admin_dict.pay_query_attempt_kind.<code> (no rows yet), else the code. */
-export const attemptKindLabel = (code: string): string =>
-  dictName(`admin_dict.pay_query_attempt_kind.${code}`, code);
+export const attemptKindLabel = (code: string): string => dictLabel('pay_query_attempt_kind', code);
 /** admin_dict.pay_query_attempt_result.<code> (no rows yet), else the code. */
 export const attemptResultLabel = (code: string): string =>
-  dictName(`admin_dict.pay_query_attempt_result.${code}`, code);
+  dictLabel('pay_query_attempt_result', code);
 /** admin_dict.pay_anomaly_status.<code> (no rows yet), else the code. */
-export const anomalyStatusLabel = (code: string): string =>
-  dictName(`admin_dict.pay_anomaly_status.${code}`, code);
+export const anomalyStatusLabel = (code: string): string => dictLabel('pay_anomaly_status', code);
 /** admin_dict.recon_diff_type.<code>, else the code. */
-export const diffTypeLabel = (code: string): string =>
-  dictName(`admin_dict.recon_diff_type.${code}`, code);
+export const diffTypeLabel = (code: string): string => dictLabel('recon_diff_type', code);
 /** admin_dict.recon_diff_status.<code>, else the code. */
-export const diffStatusLabel = (code: string): string =>
-  dictName(`admin_dict.recon_diff_status.${code}`, code);
+export const diffStatusLabel = (code: string): string => dictLabel('recon_diff_status', code);
 
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept). */
 export function money(fen: number): string {
