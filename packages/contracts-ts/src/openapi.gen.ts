@@ -21638,7 +21638,7 @@ export interface components {
         /** @description Summary of one channel request record (pay_query_attempts); the request and response bodies are never returned. */
         AdminPayQueryAttempt: {
             kind: components["schemas"]["AdminPayQueryAttemptKind"];
-            /** @description The outcome the server recorded for the request (pay_query_attempts.result), such as ok or unknown. */
+            /** @description The outcome the server recorded for the request (pay_query_attempts.result). A free string, not an enum (04 §2.4); the values the server writes and their console names are listed in 08 BR-TEXT-25 pay_query_attempt_result (prepay, paid, not_paid, closed, not_exist, accepted, success, processing, failed, unknown), and any other value is shown as its code. */
             result: string;
             /** Format: date-time */
             at: string;
@@ -21764,7 +21764,7 @@ export interface components {
             pay_order_id: string | null;
             amount_fen: components["schemas"]["Fen"];
             refunded_fen: components["schemas"]["Fen"];
-            /** @description pay_anomalies.status as stored; 04 §3.2 names the column but fixes no value set yet, so it is not an enum here. */
+            /** @description pay_anomalies.status as stored. 04 §2.4 fixes the values open, refunded and closed (console names in 08 BR-TEXT-25 pay_anomaly_status); it stays a plain string here, not an enum, so the response shape does not change. */
             status: string;
             /** Format: date-time */
             created_at: string;

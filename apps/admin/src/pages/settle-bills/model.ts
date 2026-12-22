@@ -39,18 +39,18 @@ function dictLabel(enumName: string, code: string): string {
   return typeof name === 'string' && name !== '' ? name : code;
 }
 
-/** admin_dict.settle_bill.status.<code> (契约线补行), else the code. */
+/** admin_dict.settle_bill.status.<code>, else the code. */
 export const billStatusLabel = (code: string): string => dictLabel('settle_bill.status', code);
 /** admin_dict.settle_batch.status.<code>, else the code. */
 export const batchStatusLabel = (code: string): string => dictLabel('settle_batch.status', code);
 /** admin_dict.settle_mode.<code>, else the code. */
 export const settleModeLabel = (code: string): string => dictLabel('settle_mode', code);
-/** admin_dict.settle_batch.kind.<code> (契约线补行), else the code. */
+/** admin_dict.settle_batch.kind.<code>, else the code. */
 export const batchKindLabel = (code: string): string => dictLabel('settle_batch.kind', code);
-/** admin_dict.settle_batch_item.item_type.<code> (契约线补行), else the code. */
+/** admin_dict.settle_batch_item.item_type.<code>, else the code. */
 export const itemTypeLabel = (code: string): string =>
   dictLabel('settle_batch_item.item_type', code);
-/** admin_dict.settle_batch_item.result.<code> (契约线补行; pending = not executed), else the code. */
+/** admin_dict.settle_batch_item.result.<code> (pending = not executed), else the code. */
 export const itemResultLabel = (code: string): string =>
   dictLabel('settle_batch_item.result', code);
 
