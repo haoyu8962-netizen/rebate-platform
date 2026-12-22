@@ -7,6 +7,10 @@ type: impl
 # 做：
 # (1) 满 24 小时：worker 按 app 导出张数，couli-fund.yaml 加一条规则（大于 0、for 5m、critical、fund 'true'）。照 couli_payout_water_stale 的做法：payout 出只读端口、entry.ts 接线，读失败即抓取失败，不当成 0；取哪些单与 B2-06k 的扫描用同一处判断，不另写一套。
 # (2) 补投：每次补投都要告警到人，同样由 worker 导出、加一条规则。补投次数从库里已有的留痕读，用哪一种在写测前定；需要新表或新列的停下报编排，不在本单自行加迁移。payout 进程不开入站端口（BR-WDR-13）。
+#   2026-12-23 补（编排 D10-4429、D10-4430，B2-06k 资金评审第 2、3 轮）：补投次数必须从库里读，不得依赖日志；「补投已提交、告警还没发出，进程就结束」的那一次也要数到，真做一条这样的用例。
+#   留痕在 pgboss.job：name='payout'、singleton_key='<withdrawal_id>:<execute_seq>'、data 的 name='transfer'，每次提交成功的入队一行一个 id；失败重试沿用原 id，重试用完的副本在 payout.dead，不要重复数。
+#   区分首次执行：首次的任务与 executed_at 同一事务写下，补投至少晚 2 小时，所以按 created_on 与 executed_at 的间隔分；前者是数据库时间、后者是应用时间，界线要留出两边的时钟差。
+#   保存有限：结束后 7 天删，一直没被取走的 14 天删（queue/catalog.ts），要在 7 天内读走，长期累计不能只靠这张表。withdrawals 的 executed_at、execute_seq 只留最近一次执行，更早的对 payout_batch_items（result='paying' 的 at）。
 # (3) 两条都走现有资金类告警路由（财务组、不受夜间静默），不新增接收人与渠道；文字不带收款人信息。
 # 冻结用例：test/spec/platform/fund-metrics/rules.test.ts 的指标清单与 alerting-eval/metrics.test.ts 的夹具要加新指标名，照 B2-09ze、B2-09zn 先例只增不减；拿到裁定号后以台账补丁登记 modify_existing / red_exempt。
 # 同批要接的还有 BR-ID-24 的联盟授权告警（编排 D10-4358 A1）：等 B1-08zzm 入账后以补丁加进本单或另开，本卡暂不含。

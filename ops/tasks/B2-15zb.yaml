@@ -4,10 +4,14 @@ title: 'test-change（B2-15za 伴随测试单）：收款结果处理的现有�
 type: test-change
 # 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409；B2-15za 已获负责人放行，本单只补它的测试，不改实现）。先于 B2-15za 合并，写进它的 deps。
 # 来由：B2-15za 的新用例要求在主干上全部先红；写测时另有一批守现有行为的用例不属于先红范围，移出到本单。
-# 做：只新增下列五个文件，已有规则测试、夹具与辅助只读引用、一字不改；不改实现。用例正文一字不改、编号保留，移动前后逐字节核对（sha256）写进 PR 说明；机械移入不计写测次数。
+# 做：只新增下列文件（①②③ 五个移入、④ 两个新写），已有规则测试、夹具与辅助只读引用、一字不改；不改实现。用例正文一字不改、编号保留，移动前后逐字节核对（sha256）写进 PR 说明；机械移入不计写测次数。
 # ① controls.int.test.ts：[AC-B2-15za#11]–[#18]，取自 couli-runs/B2-15za/controls/controls.int.test.ts（sha256 cb654363f52e1a99）。
 # ② controls-config.int.test.ts：[AC-B2-15za#25]–[#28]，取自同目录 write3.controls.int.test.ts.txt（sha256 e40b74e15f54c11a）。
 # ③ concurrency.ts、kit.ts、references.ts：B2-15za 规则测试定稿的同名辅助逐字节副本（sha256 依次 e9682012013cf552、eb580dd805d8a3bb、4eb38d20742b2bfb）。B2-15za 此时还没合并，所以带副本；它合并后两个目录各用各的，不互相引用。
+# ④ state-lists.int.test.ts、state-lists.ts：2026-12-23 补（独立评审第 1 轮两条 S1，编排 D10-4430），Codex 新写，编号 [AC-B2-15zb#n]：
+#   普通支付查询（order.query 的客户端返回查询，到期 order.close 先查到已支付）按配置的成功清单、按开始处理时的配置判定，清单不合法用默认值并告警；
+#   pay.<pay_channel>.refund_fail_states 不合法时按默认值（空清单）处理并告警，退款通知与退款查询各一：退款仍为处理中、额度仍占用。
+#   ①②③ 的五个文件一字不动；要复用的私有辅助在 state-lists.ts 里另写。主干实跑须全绿，红了就停下报编排；每条评审反例各配一个变异。
 # 有牙的证明（被测行为已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言；#25–#28 写测时没有在主干上跑过，以本单实跑为准。变异探针只在临时游离 worktree 上改实现、不提交，每个编号至少由一个探针变红，且红在它自己的断言：
 #   #11、#12 重算按当前支付与退款事实；#13、#28 登记或留存失败时整笔回滚；#14、#15、#25 渠道并发时应答与连接归还；#16、#26 清单取开始处理时的配置；#17 未确认的退款继续占用额度；#18 普通单号照常结算；#27 清单不合法时用默认值并告警。
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。另在 B2-15za 的分支上连同本单跑一遍 test/spec/payment，须全绿。
@@ -21,9 +25,9 @@ refs_hash:
   BR-PAY-06: 8e0f0e5a3ba1
 deps: []
 paths:
-  - 'test/spec/payment/result-completion-keep/{controls.int.test,controls-config.int.test,concurrency,kit,references}.ts'
+  - 'test/spec/payment/result-completion-keep/{controls.int.test,controls-config.int.test,concurrency,kit,references,state-lists.int.test,state-lists}.ts'
 test_paths:
-  - 'test/spec/payment/result-completion-keep/{controls.int.test,controls-config.int.test,concurrency,kit,references}.ts' # 新目录
+  - 'test/spec/payment/result-completion-keep/{controls.int.test,controls-config.int.test,concurrency,kit,references,state-lists.int.test,state-lists}.ts' # 新目录
 impl: claude
 tester: codex
 accept:
