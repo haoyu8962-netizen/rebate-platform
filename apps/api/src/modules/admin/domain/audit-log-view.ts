@@ -327,12 +327,12 @@ const RULES: readonly ActionRule[] = Object.freeze([
   ...rules(['order_hold', 'order_unhold'], 'order', 'orders:', fixed('order.hold')),
   ...rules(['order_assign'], 'order', 'orders:', fixed('order.assign')),
   // orders: an Excel rights import, target `rights_imports:<id>`. rights / punish imports are
-  // guarded by order.claim alone; a channel import by order.claim and then risk.blocklist (two
-  // points), so after.kind channel derives none.
+  // guarded by order.claim alone; a channel import must pass order.claim and then risk.blocklist
+  // (both, not either), so like export_unmasked it takes the later point (D10-4329).
   ...rules(['rights_import_create'], 'rights_import', 'rights_imports:', {
     kind: 'after',
     field: 'kind',
-    values: { rights: 'order.claim', punish: 'order.claim' },
+    values: { rights: 'order.claim', punish: 'order.claim', channel: 'risk.blocklist' },
   }),
 
   // ---- B1-34v: authorization (admin accounts and verify phones; identity's user writes). ----
@@ -443,13 +443,11 @@ export interface AuditActionException {
 export const AUDIT_NOT_REGISTERED: ReadonlyArray<AuditActionException> = Object.freeze([
   {
     action: 'risk_rule_enable',
-    reason:
-      '待编排定：写入处在 risk 模块（risk/application/admin-risk-rules.ts），不属本单资金与授权六个模块，也不在 B1-34w 的五个模块里，归哪张单未定。',
+    reason: 'B1-34w 登记（risk 模块，编排 D10-4329）',
   },
   {
     action: 'risk_rule_disable',
-    reason:
-      '待编排定：写入处在 risk 模块（risk/application/admin-risk-rules.ts），不属本单资金与授权六个模块，也不在 B1-34w 的五个模块里，归哪张单未定。',
+    reason: 'B1-34w 登记（risk 模块，编排 D10-4329）',
   },
 ]);
 

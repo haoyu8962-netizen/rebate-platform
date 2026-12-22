@@ -292,7 +292,8 @@ const FUNDS: readonly Registered[] = [
   // orders/application/admin-assign.ts:216 / :242 → orders/http/admin/order-assign.http.ts:68
   { action: 'order_assign', prefix: 'orders:', targetType: 'order', permission: 'order.assign' },
   // orders/application/rights-imports.ts:191 → orders/http/admin/rights-imports.http.ts:90 (order.claim);
-  // a channel import also :95 (risk.blocklist), two points → none
+  // a channel import must also pass :95 (risk.blocklist): both guards, so like export_unmasked the
+  // later point (D10-4329)
   {
     action: 'rights_import_create',
     prefix: 'rights_imports:',
@@ -311,7 +312,7 @@ const FUNDS: readonly Registered[] = [
     action: 'rights_import_create',
     prefix: 'rights_imports:',
     targetType: 'rights_import',
-    permission: null,
+    permission: 'risk.blocklist',
     after: { kind: 'channel' },
   },
 ];
