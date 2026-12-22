@@ -500,3 +500,21 @@ it.each([
     ]);
   },
 );
+
+it('[AC-B2-06k-U#25] 补投入队后、事务提交前先记一行 info，提交后才告警；没入队的不记', async () => {
+  const f = setup([withdrawal('a', 3 * HOUR), withdrawal('kept', 3 * HOUR)]);
+  const enqueued = 'payout_transfer_recovery_enqueued';
+  const lines: unknown[] = [];
+  f.logger.info.mockImplementation((fields, message) => {
+    if (message !== enqueued) return;
+    lines.push(fields);
+    f.events.push(message);
+  });
+  f.send.mockImplementation(async (_queue, _job, payload) =>
+    payload['withdrawal_id'] === 'kept' ? null : 'job',
+  );
+  await expect(f.scan()).resolves.toEqual({ scanned: 2, enqueued: 1, manual: 0 });
+  expect(f.events).toEqual([enqueued, 'commit', RECOVERED, 'commit']);
+  expect(lines).toEqual([{ withdrawal_id: 'a', out_biz_no: 'Wa', execute_seq: 3 }]);
+  expect(f.logger.warn).toHaveBeenCalledTimes(1);
+});

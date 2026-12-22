@@ -19,7 +19,11 @@
 //       { trx, singletonKey: `${withdrawal_id}:${execute_seq}` })
 // and the alert logger.warn({ withdrawal_id, out_biz_no, execute_seq, bill_check },
 // 'payout_transfer_recovered'), every time it is sent and however often, once the job's transaction
-// has committed. bill_check is '账单未核' in each of these alerts: until the reconciliation keeps
+// has committed; before the commit there is one line logger.info({ withdrawal_id, out_biz_no,
+// execute_seq }, 'payout_transfer_recovery_enqueued'), which is not an alert. How often a withdrawal
+// was sent again is read from pgboss.job, not from these lines: each committed send is a row of its
+// own under the key above, EXECUTE's created at executed_at and this scan's STRANDED_AFTER_MS or
+// more later. bill_check is '账单未核' in each of these alerts: until the reconciliation keeps
 // every bill line, the absence of a recon_channel row does not count as checked (BR-WDR-13).
 // Those of them (sent again or not: a switch closed, a job still there, on a bill) that have been
 // without an attempt for ESCALATED_AFTER_MS since EXECUTE are in one more alert a scan,
@@ -314,7 +318,13 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
         { ...payload },
         { trx, singletonKey: `${row.id}:${row.execute_seq}` },
       );
-      if (id !== null) queued = row;
+      if (id === null) return null;
+      queued = row;
+      // Before the commit, so a process that ends between the commit and the alert leaves a line.
+      logger.info(
+        { withdrawal_id: row.id, out_biz_no: row.out_biz_no, execute_seq: row.execute_seq },
+        'payout_transfer_recovery_enqueued',
+      );
       return queued;
     };
     const sent = await handle
