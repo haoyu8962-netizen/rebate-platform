@@ -1,5 +1,6 @@
 // The Codex-first task list (owner 2026-10-06, ops/approvals.yaml id 23; owner 2026-10-16, id 30;
-// frozen since 2026-10-17, id 34: implementation is back with Claude, Codex reviews only).
+// frozen since 2026-10-17, id 34: implementation is back with Claude, Codex reviews only; since
+// 2026-12-22 one exception, id 288 (owner 2026-12-13): UI tasks of the in-App H5 pages).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -16,7 +17,7 @@ import {
   loadCodexImplTasks,
 } from './codex-impl-tasks.ts';
 import { repoRoot } from './paths.ts';
-import { listTaskIds } from './task-file.ts';
+import { listTaskIds, loadTask } from './task-file.ts';
 
 // The list as it stood when the owner moved implementation back to Claude (2026-10-17,
 // ops/approvals.yaml id 34, superseding id 30). A listed task already started finishes as a
@@ -62,20 +63,92 @@ const FROZEN_2026_10_17 = [
   'F1-07b',
 ];
 
-it('[approvals 34] the list is frozen since 2026-10-17: no entry outside the set of that day (removals only)', () => {
+// The one exception to the freeze: UI and interaction tasks of the in-App H5 pages, implemented by
+// GPT / Codex (owner 2026-12-13, ops/approvals.yaml id 288, 规划/11 §7.3 row 17). Each is added here
+// and to the list one by one under its ledger id, never as a whole row; the change needs the
+// owner approval label like any other of this file.
+const APP_H5_ROW_17 = ['F1-12b'];
+// Where such a ledger may write: the in-App pages, the shared components, the texts and the
+// styles. The public landing pages, the authorization callback, the API client and the build stay
+// with the default split (规划/11 §1.1, the row of the public H5 and of H5 work other than UI; 规划
+// docs/changes/20261213-App界面由GPT主实现.md §1). Bridge calls made inside entries/app cannot be
+// told apart by path: the ledger names its files and the code review checks them.
+const APP_H5_PATHS = [
+  'apps/h5/src/entries/app/',
+  'apps/h5/src/components/',
+  'apps/h5/src/texts/',
+  'apps/h5/src/shared/styles/',
+];
+
+/** The path globs of a row 17 ledger that leave the places above. */
+function outsideAppH5(paths: readonly string[]): string[] {
+  return paths.filter((p) => p.includes('..') || !APP_H5_PATHS.some((dir) => p.startsWith(dir)));
+}
+
+/** The listed tasks no approval covers: neither in the frozen set nor added under row 17. */
+function outsideBothSets(tasks: readonly string[]): string[] {
+  return tasks.filter((t) => !FROZEN_2026_10_17.includes(t) && !APP_H5_ROW_17.includes(t));
+}
+
+it('[approvals 34, 288] the list is frozen since 2026-10-17: no entry outside the set of that day except the in-App H5 tasks of row 17', () => {
   const doc = JSON.parse(readFileSync(join(repoRoot(), CODEX_IMPL_TASKS_FILE), 'utf8')) as {
     tasks: string[];
   };
   const approvals = parseApprovals(readFileSync(join(repoRoot(), 'ops', 'approvals.yaml'), 'utf8'));
   expect(findApproval(approvals, 34)?.granted, 'id 34 (row 16) is granted').toBe(true);
   expect(findApproval(approvals, 34)?.row).toBe(16);
-  for (const task of doc.tasks) {
-    expect(
-      FROZEN_2026_10_17.includes(task),
-      `${task}: not in the frozen list of 2026-10-17; a new task is a Claude implementation (ops/approvals.yaml id 34)`,
-    ).toBe(true);
-  }
+  expect(
+    outsideBothSets(doc.tasks),
+    'not in the frozen list of 2026-10-17 nor added under row 17; a new task is a Claude implementation (ops/approvals.yaml id 34)',
+  ).toEqual([]);
   expect(new Set(doc.tasks).size, 'no duplicate entry').toBe(doc.tasks.length);
+  // Any other task is still refused: a sibling split task, the bare row, another H5 or admin task.
+  const others = ['F1-12c', 'F1-12', 'F1-12ba', 'F1-04c', 'F1-08cz', 'B1-13p'];
+  expect(outsideBothSets([...doc.tasks, ...others])).toEqual(others);
+  // The same through the function task.ts check asks.
+  const codexFirst = (id: string) =>
+    isCodexFirst({ id, impl: 'codex', tester: 'claude' }, loadCodexImplTasks(repoRoot()));
+  expect(others.filter(codexFirst)).toEqual([]);
+  expect(APP_H5_ROW_17.filter((id) => !codexFirst(id))).toEqual([]);
+});
+
+it('[approvals 288] a task added under row 17 is one split task of the in-App H5 pages, written by Codex with Claude rule tests', () => {
+  const approvals = parseApprovals(readFileSync(join(repoRoot(), 'ops', 'approvals.yaml'), 'utf8'));
+  expect(findApproval(approvals, 288)?.granted, 'id 288 (row 17) is granted').toBe(true);
+  expect(findApproval(approvals, 288)?.row).toBe(17);
+  const active = new Set(listTaskIds(repoRoot()));
+  for (const id of APP_H5_ROW_17) {
+    expect(FROZEN_2026_10_17.includes(id), `${id}: the frozen set stays as it was`).toBe(false);
+    expect(id, 'one split task, never a whole row').toMatch(/^[A-Z][A-Z0-9]*-[0-9]{2}[a-z]+$/);
+    // The approval lands before the ledger (task.ts check refuses the ledger without it), so a
+    // task without a ledger yet, or with an archived one, has nothing to compare here. A pull
+    // request that only adds a ledger skips the unit tests in CI (ci.yml ledger-only-detect):
+    // the orchestrator runs this file on its head before merging it (id 288).
+    if (!active.has(id)) continue;
+    const task = loadTask(id);
+    expect(task.impl, `${id}: impl`).toBe('codex');
+    expect(task.tester, `${id}: tester`).toBe('claude');
+    expect(task.paths.length, `${id}: paths`).toBeGreaterThan(0);
+    expect(outsideAppH5(task.paths), `${id}: paths outside the in-App H5 pages`).toEqual([]);
+    expect(task.mechanical_paths, `${id}: touches no contract`).toEqual([]);
+  }
+  // Every other place is refused, a glob wide enough to reach one included.
+  const refused = [
+    'apps/h5/**',
+    'apps/h5/src/**',
+    'apps/h5/src/entries/**',
+    'apps/h5/src/entries/{app,landing}/**',
+    'apps/h5/src/entries/landing/**',
+    'apps/h5/src/entries/auth-callback/**',
+    'apps/h5/src/entries/app/../landing/main.tsx',
+    'apps/h5/src/entries/app-x/**',
+    'apps/h5/src/shared/api/**',
+    'apps/h5/vite.config.ts',
+    'apps/admin/**',
+    'apps/api/src/modules/identity/**',
+    'packages/bridge-sdk/**',
+  ];
+  expect(outsideAppH5(refused)).toEqual(refused);
 });
 
 it('[approvals 23, 30, 34] lists tasks of 规划/11 §7.3 row 14, per split task where the row is narrowed, and other tasks only one by one under row 15 (frozen by row 16 since 2026-10-17); each rests on a granted approval', () => {
@@ -99,6 +172,7 @@ it('[approvals 23, 30, 34] lists tasks of 规划/11 §7.3 row 14, per split task
   const unstarted = approvals.approvals.filter((a) => a.row === 15 && a.granted);
   const ledgers = new Set([...listTaskIds(repoRoot()), ...archivedTaskIds(repoRoot())]);
   for (const task of doc.tasks) {
+    if (APP_H5_ROW_17.includes(task)) continue; // rests on id 288 (row 17), checked above
     const row = task.replace(/[a-z]+$/, '');
     if ([...whole, ...partial].includes(row)) {
       if (partial.includes(row))

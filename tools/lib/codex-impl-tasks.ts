@@ -5,6 +5,8 @@
 // row 16) implementation is back with Claude and the list is frozen: id 30 is superseded, nothing
 // is added, the listed tasks already started finish as Codex implementations (ids 31, 33) and the
 // rest go back to impl: claude at their next ledger PR; the frozen set lives in the test file.
+// One exception (owner 2026-12-13, ops/approvals.yaml id 288; 规划/11 §7.3 row 17): UI tasks of
+// the in-App H5 pages are added one by one and held in a separate set of the test file.
 // The list is tools/guard/codex-impl-tasks.json, read from the trusted
 // root by the gates. The exception is granted per split task, not per 规划/05 row: an entry with a
 // lowercase suffix (B1-14a) lists that one task; an entry without (B3-02) is a row the exception
