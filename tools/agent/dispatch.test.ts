@@ -1,21 +1,26 @@
 // Tests for dispatch.sh and post-run.sh (规划/11 §2.2, §2.3 steps 5-6, §2.5). The CLIs of other
 // packages (tools/ops, tools/guard) are stubs under a fixture trusted root; Codex is the fake.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
+  AGENT_DIR,
   type Fixture,
   gitIn,
+  installLoggedState,
   isAlive,
   makeFixture,
   observed,
   observedArgv,
   readJson,
+  type RunResult,
   runScript,
   type StubRule,
   stubCalls,
   TASK,
+  trustedState,
+  trustedTaskState,
   writeStub,
 } from './testing/fixture.ts';
 
@@ -367,7 +372,8 @@ it('dispatch: a missing brief is generated; missing dependencies are never insta
     reason: 'node-modules-missing',
   });
   expect(readFileSync(join(fx.run, 'brief.md'), 'utf8')).toContain('stub brief');
-  // The attempt was counted before the brief and the worktree were looked at.
+  // The attempt was counted before the brief and the worktree were looked at, and is given back
+  // because nothing was started (D10-4436).
   expect(stubCalls(fx).map((call) => call.slice(0, 2).join(' '))).toEqual([
     'state claim',
     'state get',
@@ -375,6 +381,7 @@ it('dispatch: a missing brief is generated; missing dependencies are never insta
     'state bump-attempt',
     'state get',
     `brief ${TASK}`,
+    'state release',
   ]);
   expect(existsSync(join(fx.worktree, 'node_modules'))).toBe(false);
   expect(existsSync(join(fx.run, 'dispatch.log'))).toBe(false);
@@ -917,5 +924,340 @@ it(
       reason: 'handover-refused',
     });
     expect(stubCalls(handover, 'state').some((call) => call[1] === 'bump-attempt')).toBe(false);
+  },
+);
+
+// CT-06zzzzzzzza (FU-DISPATCH-BRIEF-PHASE-UNBOUND): in a UTF-8 locale bash 3.2, the /bin/bash of
+// macOS, reads the bytes of a non-ASCII character as part of the variable name before it.
+
+/** /bin/bash where it is a 3.2 (macOS); elsewhere the current bash, which never had the defect. */
+function oldBash(): string {
+  const res = spawnSync('/bin/bash', ['--version'], { encoding: 'utf8' });
+  return (res.stdout ?? '').includes('version 3.2') ? '/bin/bash' : 'bash';
+}
+
+/** dispatch.sh under that bash in `locale`. */
+function dispatchIn(fx: Fixture, locale: string, extraEnv: Record<string, string> = {}): RunResult {
+  const res = spawnSync(oldBash(), [join(AGENT_DIR, 'dispatch.sh'), TASK], {
+    encoding: 'utf8',
+    env: { ...fx.env, LANG: locale, LC_ALL: locale, ...extraEnv },
+    timeout: 60_000,
+  });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+it(
+  '[CT-06zzzzzzzza] bash 3.2（没有 3.2 的系统用当前 bash）加 UTF-8 locale 下派工成功：输出派工 JSON，codex-run 真的被启动',
+  LONG,
+  () => {
+    const fx = fixture('dispatch-utf8');
+    const res = dispatchIn(fx, 'en_US.UTF-8');
+    expect(res.stdout, `exit ${res.status}: ${res.stderr}`).toContain('"action":"dispatched"');
+    expect(res.status, res.stderr).toBe(0);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ run: fx.run, phase: 'test' });
+    expect(waitForRun(fx)).toMatchObject({ mode: 'impl', exit_code: 0, has_output: true });
+    expect(observed(fx)).toMatchObject({ wrapper: '1' });
+    // The brief of this phase was recognised, not written again.
+    expect(stubCalls(fx, 'brief')).toEqual([]);
+  },
+);
+
+it('[CT-06zzzzzzzza] tools/agent 的脚本里没有变量名后紧跟非 ASCII 字符的写法', () => {
+  const scripts = readdirSync(AGENT_DIR, { recursive: true, encoding: 'utf8' }).filter((file) =>
+    file.endsWith('.sh'),
+  );
+  expect(scripts).toContain('dispatch.sh');
+  const found = scripts.flatMap((file) =>
+    readFileSync(join(AGENT_DIR, file), 'utf8')
+      .split('\n')
+      .flatMap((line, i) =>
+        /\$[A-Za-z_][A-Za-z0-9_]*[^\p{ASCII}]/u.test(line) ? [`${file}:${i + 1}`] : [],
+      ),
+  );
+  expect(found).toEqual([]);
+});
+
+/** Every `state.ts release` call so far: `['state', 'release', <id>, …]`. */
+function releases(fx: Fixture): string[][] {
+  return stubCalls(fx, 'state').filter((call) => call[1] === 'release');
+}
+
+/**
+ * The one release dispatch.sh made, checked in full, and its --call id. The kind matters most:
+ * `release <id>` without one drops the claim of the task instead of giving a round back.
+ */
+function expectRelease(fx: Fixture, kind: string): string {
+  const calls = releases(fx);
+  expect(calls).toHaveLength(1);
+  const [, , id, given, ...rest] = calls[0] ?? [];
+  expect([id, given]).toEqual([TASK, kind]);
+  const flags = new Map<string, string>();
+  for (let i = 0; i < rest.length; i += 2) flags.set(rest[i] ?? '', rest[i + 1] ?? '');
+  expect([...flags.keys()].sort()).toEqual(['--call', '--engine', '--reason']);
+  expect(rest).toHaveLength(6);
+  expect(flags.get('--engine')).toBe('codex');
+  for (const flag of ['--reason', '--call']) expect(flags.get(flag), flag).toMatch(/^[^-\s]/);
+  return flags.get('--call') ?? '';
+}
+
+/**
+ * Runs a dispatch twice that counts a round of `kind` and then starts nothing. Both times: not 0,
+ * not reported as dispatched, the round given back by a complete release, the claim kept. The
+ * second one proves that --call names one dispatch: state.ts gives nothing back for an id that
+ * already gave back a round.
+ */
+function expectGivenBackTwice(fx: Fixture, kind: string, run: () => RunResult): void {
+  const ids: string[] = [];
+  for (const round of [1, 2]) {
+    rmSync(join(fx.log, 'calls.log'), { force: true });
+    const res = run();
+    const state = trustedTaskState(fx);
+    const bumps = state?.pending_bumps ?? [];
+    expect(
+      {
+        failed: res.status !== 0,
+        dispatched: res.stdout.includes('"action":"dispatched"'),
+        attempts: state?.attempts[kind],
+        // A round that was counted and neither settled nor given back.
+        pending: bumps.filter((bump) => bump['outcome'] === null).length,
+      },
+      `dispatch ${round}: exit ${res.status}: ${res.stdout}${res.stderr}`,
+    ).toEqual({ failed: true, dispatched: false, attempts: 0, pending: 0 });
+    // Nothing to give back when the check comes before the count; otherwise the counted kind.
+    const counted = stubCalls(fx, 'state').filter((call) => call[1] === 'bump-attempt');
+    if (counted.length === 0) {
+      expect(releases(fx)).toEqual([]);
+    } else {
+      expect(counted).toEqual([['state', 'bump-attempt', TASK, kind]]);
+      const call = expectRelease(fx, kind);
+      expect(bumps.at(-1)).toMatchObject({ kind, engine: 'codex', outcome: 'refused', call });
+      ids.push(call);
+    }
+    // The claim is still this session's: only the round was given back.
+    expect(readJson(join(fx.runs, 'state', `${TASK}.json`))['owner_session']).toBe('sess-test');
+  }
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(observed(fx)).toEqual({});
+}
+
+it.each([
+  [
+    '任务书生成失败',
+    (fx: Fixture) => {
+      rmSync(join(fx.run, 'brief.md'));
+      writeStub(join(fx.trusted, 'tools', 'ops', 'brief.ts'), 'brief', [
+        { exit: 1, stderr: 'brief.ts: no such task' },
+      ]);
+      return {};
+    },
+  ],
+  [
+    '脚本在计数之后异常中止',
+    (fx: Fixture) => {
+      // An unset variable at the step that writes the brief, as the defect above was: with
+      // `set -u` it ends the script itself, past every `|| stop`.
+      rmSync(join(fx.run, 'brief.md'));
+      const file = join(fx.root, 'bash-env.sh');
+      writeFileSync(
+        file,
+        'node() {\n  case "$1" in */brief.ts) : "$COULI_TEST_NEVER_SET" ;; esac\n  command node "$@"\n}\n',
+      );
+      return { BASH_ENV: file };
+    },
+  ],
+  [
+    '工作树不在',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+      return {};
+    },
+  ],
+  [
+    '可信副本里没有 codex-run.sh',
+    (fx: Fixture) => {
+      rmSync(join(fx.trusted, 'tools', 'agent', 'codex-run.sh'));
+      return {};
+    },
+  ],
+  [
+    'dispatch.log 写不了',
+    (fx: Fixture) => {
+      mkdirSync(join(fx.run, 'dispatch.log'));
+      return {};
+    },
+  ],
+] as [string, (fx: Fixture) => Record<string, string>][])(
+  '[CT-06zzzzzzzza] 派工没有真正启动（%s）：退出码非 0，不报 dispatched，已计的轮次退回',
+  LONG,
+  (_label, breakIt) => {
+    const fx = fixture('dispatch-not-started');
+    installLoggedState(fx);
+    const extraEnv = breakIt(fx);
+    // The C locale: the defect of the UTF-8 one must not end the script before the broken step.
+    expectGivenBackTwice(fx, 'test', () => dispatchIn(fx, 'C', extraEnv));
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 派工没有真正启动时退回的是本次计的那一种：--handover 退 handover，旧分工的 Codex 实现退 impl',
+  LONG,
+  () => {
+    const handover = fixture('dispatch-release-handover');
+    installLoggedState(handover);
+    rmSync(handover.worktree, { recursive: true });
+    expectGivenBackTwice(handover, 'handover', () =>
+      runScript('dispatch.sh', [TASK, '--handover'], handover.env, { LC_ALL: 'C' }),
+    );
+
+    const ledger = { id: TASK, type: 'impl', risk: 'RV2', impl: 'codex', tester: 'claude' };
+    const impl = fixture('dispatch-release-impl', {
+      task: [{ when: ['show'], stdout: JSON.stringify(ledger) }],
+    });
+    installLoggedState(impl);
+    writeFileSync(
+      join(impl.trusted, 'tools', 'guard', 'legacy-tasks.json'),
+      JSON.stringify({ baseline: 'fixture', tasks: [TASK] }),
+    );
+    rmSync(impl.worktree, { recursive: true });
+    expectGivenBackTwice(impl, 'impl', () => dispatchIn(impl, 'C'));
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 守护：没有计数就停下的各分支和派工成功时，dispatch.sh 都不调 release（带不带种类都不调）',
+  LONG,
+  () => {
+    const claimed = { when: ['claim'], exit: 1 };
+    const cases: [string, Stubs, number][] = [
+      ['claim-failed', { state: [claimed, { when: ['get'], stdout: stateJson() }] }, 1],
+      [
+        'run-in-progress',
+        { state: [{ when: ['get'], stdout: stateJson({ pid: process.pid }) }] },
+        1,
+      ],
+      [
+        'test-paths-missing',
+        { task: [{ when: ['show'], stdout: JSON.stringify({ id: TASK, risk: 'RV1' }) }] },
+        1,
+      ],
+      [
+        'spec-commit-exists',
+        { state: [{ when: ['get'], stdout: stateJson({ spec_commit: 'abc1234' }) }] },
+        1,
+      ],
+      // A bump that was refused counted nothing: a release would give back an older round.
+      ['task-breaker', { state: [{ when: ['bump-attempt'], exit: 3 }] }, 3],
+      ['attempts-exhausted', { state: [{ when: ['bump-attempt'], exit: 1 }] }, 1],
+      ['state-error', { state: [{ when: ['bump-attempt'], exit: 2 }] }, 2],
+    ];
+    for (const [reason, stubs, status] of cases) {
+      const fx = fixture(`dispatch-no-release-${reason}`, stubs);
+      const res = dispatchIn(fx, 'C');
+      expect(res.status, `${reason}: ${res.stderr}`).toBe(status);
+      expect(lastJsonLine(res.stdout)).toMatchObject({ reason });
+      expect(releases(fx), reason).toEqual([]);
+    }
+    const fx = fixture('dispatch-no-release-ok');
+    const res = dispatchIn(fx, 'C');
+    expect(res.status, res.stderr).toBe(0);
+    expect(waitForRun(fx)).toMatchObject({ exit_code: 0 });
+    expect(releases(fx)).toEqual([]);
+  },
+);
+
+/** Waits until `done` holds, at most 20 s. */
+function waitUntil(what: string, done: () => boolean): void {
+  const deadline = Date.now() + 20_000;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    spawnSync('sleep', ['0.1']);
+  }
+}
+
+it(
+  '[CT-06zzzzzzzza] 守护：codex-run.sh 已启动、随后自己拒绝并退轮的，dispatch.sh 不再退，这一轮一共只退一次',
+  LONG,
+  () => {
+    const fx = fixture('dispatch-refused-later');
+    installLoggedState(fx);
+    // An older round still pending: a second release, under another id, would give that one back.
+    const older = trustedState(fx, ['bump-attempt', TASK, 'test']);
+    expect(older.status, older.stderr).toBe(0);
+    // codex-run.sh refuses this binary itself, before any call to it.
+    const notExecutable = join(fx.root, 'codex-not-executable');
+    writeFileSync(notExecutable, '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+    dispatchIn(fx, 'C', { COULI_CODEX_BIN: notExecutable });
+    const log = join(fx.run, 'dispatch.log');
+    waitUntil('the refusal of codex-run.sh', () => releases(fx).length > 0);
+    const pid = Number(readJson(join(fx.runs, 'state', `${TASK}.json`))['pid'] ?? 0);
+    if (pid > 0) waitUntil('codex-run.sh to end', () => !isAlive(pid));
+
+    expect(readFileSync(log, 'utf8')).toContain('is not executable');
+    const call = expectRelease(fx, 'test');
+    const state = trustedTaskState(fx);
+    expect(state?.attempts['test']).toBe(1);
+    expect(state?.pending_bumps.map((bump) => [bump['outcome'], bump['call']])).toEqual([
+      [null, undefined],
+      ['refused', call],
+    ]);
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 守护：codex-run.sh 已启动之后派工脚本自己出错，不退这一轮，由 codex-run.sh 结算',
+  LONG,
+  () => {
+    const fx = fixture('dispatch-late-abort');
+    installLoggedState(fx);
+    // The script is ended by an unset variable while it reports the launch.
+    const file = join(fx.root, 'bash-env.sh');
+    writeFileSync(
+      file,
+      'node() {\n  case "$*" in *action=dispatched*) : "$COULI_TEST_NEVER_SET" ;; esac\n  command node "$@"\n}\n',
+    );
+    const res = dispatchIn(fx, 'C', { BASH_ENV: file });
+    expect(res.stdout).not.toContain('dispatched');
+    expect(waitForRun(fx)).toMatchObject({ exit_code: 0, has_output: true });
+    expect(releases(fx)).toEqual([]);
+    const state = trustedTaskState(fx);
+    expect(state?.attempts['test']).toBe(1);
+    expect(state?.pending_bumps.map((bump) => bump['outcome'])).toEqual(['kept']);
+  },
+);
+
+it.each([
+  [
+    '工作树不在',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+    },
+  ],
+  [
+    '任务书生成失败',
+    (fx: Fixture) => {
+      rmSync(join(fx.run, 'brief.md'));
+      writeStub(join(fx.trusted, 'tools', 'ops', 'brief.ts'), 'brief', [{ exit: 1 }]);
+    },
+  ],
+] as [string, (fx: Fixture) => void][])(
+  '[CT-06zzzzzzzza] 退轮本身失败只告警（%s）：stderr 有提示，退出码仍非 0，输出仍是没有派工的 JSON',
+  LONG,
+  (_label, breakIt) => {
+    const fx = fixture('dispatch-release-fails', {
+      state: [
+        { when: ['release'], exit: 1, stderr: 'state.ts: cannot write the state file' },
+        { when: ['get'], stdout: stateJson() },
+      ],
+    });
+    breakIt(fx);
+    const res = dispatchIn(fx, 'C');
+    expectRelease(fx, 'test');
+    // As codex-run.sh says it: one line of the script itself, not only what state.ts printed.
+    expect(
+      res.stderr.split('\n').filter((line) => /^dispatch: .*warning.*release/.test(line)),
+      res.stderr,
+    ).toHaveLength(1);
+    expect(res.status).toBe(1);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'none', task: TASK });
   },
 );

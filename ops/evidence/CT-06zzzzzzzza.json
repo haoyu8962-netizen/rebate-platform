@@ -1,0 +1,34 @@
+{
+  "risk_note": "CT-06zzzzzzzza (guard-change; orchestrator D10-4350, D10-4357, D10-4436; planning/11 §2.4). tools/agent only. dispatch.sh: a counted round whose codex-run.sh was never started is given back in the EXIT trap with state.ts release <id> <kind> --engine --reason --call (never without the kind, which would drop the claim of the task) and the exit code is non-zero, also when the script aborts or is signalled; whether it was started is read from $!; once started, codex-run.sh settles the round itself; a failing release is a warning. The runner and dispatch.log are checked before the launch (both cases used to answer dispatched with exit 0). $BRIEF_PHASE followed by a full-width bracket aborted bash 3.2 in a UTF-8 locale with exit 0 and a counted round; braces added and a test scans tools/agent/*.sh for the pattern. codex-run.sh, second account only: refused under a temp directory or with a newline in any path of the call; refused together with CODEX_HOME where the round can be given back; meta.json gains the boolean codex_account_explicit; the account directory reaches codex through the environment of a short-lived starter and is on no long-running command line. The default account's argv and child environment are unchanged. Tests: 30 new tool tests written first by a fresh Claude context (20 red by assertion, 10 guards), implemented by another context; one existing tool test changed by the test-writing context with the orchestrator's ruling D10-4436 (the expected call list of the missing-dependencies dispatch ends with state release); the fake accounts of CT-06zzzzzzzy moved out of the temp directory, assertions unchanged. Local copy on macOS bash 3.2: dispatch 37 of 37 (LC_ALL=C and en_US.UTF-8), codex-run 103 of 103, codex-run-group, meta and claude-run 50 of 50. Not run with the real codex; Linux is the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, required for RV2; second account) at 95f8321b0, 14 read calls: pass, no S0/S1; one S2 kept and listed as known: codex-run.sh moved away between the check and the exec of the launcher still reads as dispatched."
+    }
+  ],
+  "task": "CT-06zzzzzzzza",
+  "spec_commit": "88fe55cd6684921b6ee64082941f5845e794140f",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [],
+  "runs": [],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "2670c571b8202ebe4dce23b500d3e71eec6cf38d",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

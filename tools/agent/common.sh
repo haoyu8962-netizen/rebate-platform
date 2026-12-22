@@ -36,12 +36,29 @@ agent_find_runs_dir() {
   done
 }
 
+# True when the path $1, or the physical path of the directory it names, holds a newline. A command
+# substitution drops the newlines at the end of what it captures, so a path that went through
+# `$(cd … && pwd -P)` or `$(dirname …)` may have lost one: give this function the path as it was
+# before that. The `x` keeps the newlines at the end of the physical path here.
+agent_path_has_newline() {
+  local newline=$'\n' real
+  case "$1" in
+    *"$newline"*) return 0 ;;
+  esac
+  real="$(cd "$1" >/dev/null 2>&1 && pwd -P && printf x)" || return 1
+  case "${real%"$newline"x}" in
+    *"$newline"*) return 0 ;;
+  esac
+  return 1
+}
+
 # Sets RUNS, SPEC_REPO and TRUSTED (conventions C7; same rules as tools/lib/paths.ts):
 #   RUNS      COULI_RUNS, else the couli-runs directory found above REPO (agent_find_runs_dir);
 #             neither is an error, never a guessed path (D10-222).
 #   SPEC_REPO COULI_SPEC_REPO, default <projects>/couli: <projects> holds the couli-runs directory
 #             found above REPO, or is REPO's parent when there is none.
 #   TRUSTED   COULI_TRUSTED_ROOT, else <runs>/trusted/rebate-platform once it exists, else REPO.
+#             TRUSTED_GIVEN is the same root before it was resolved (agent_path_has_newline).
 agent_resolve_roots() {
   local found projects
   # <projects> follows the checkout's own location (layoutFor), whatever COULI_RUNS says.
@@ -84,6 +101,7 @@ agent_resolve_roots() {
     printf 'trusted root has no tools/agent/schemas: %s\n' "$TRUSTED" >&2
     return 1
   fi
+  TRUSTED_GIVEN="$TRUSTED"
   TRUSTED="$(cd "$TRUSTED" && pwd -P)"
 }
 

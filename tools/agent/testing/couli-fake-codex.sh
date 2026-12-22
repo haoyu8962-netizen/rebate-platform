@@ -24,6 +24,12 @@ if [ -n "$LOG" ]; then
     >>"$LOG/account-env.log"
 fi
 
+# CT-06zzzzzzzza: the whole environment of a turn, only when a test asks for it (it then starts the
+# wrapper with a small environment of its own, so nothing of the developer's is written down).
+if [ -n "$LOG" ] && [ "${FAKE_CODEX_LOG_ENV:-}" = 1 ] && [ "${1:-}" = 'exec' ]; then
+  perl -e 'print map { "$_=$ENV{$_}\0" } sort keys %ENV' >"$LOG/turn-env.nul"
+fi
+
 if [ "${1:-}" = '--version' ]; then
   echo 'codex-cli 0.0.0-fake'
   exit 0
@@ -127,6 +133,18 @@ test_git() {
 case "$SCENARIO" in
   ok)
     start_events
+    write_output
+    finish_events
+    ;;
+  hold)
+    # CT-06zzzzzzzza: a turn that stays in flight until the test creates $LOG/hold.release (20 s at
+    # most), so that the processes of the running call can be listed; then it ends like `ok`.
+    start_events
+    : >"$LOG/hold.ready"
+    for _ in $(seq 200); do
+      if [ -e "$LOG/hold.release" ]; then break; fi
+      sleep 0.1
+    done
     write_output
     finish_events
     ;;

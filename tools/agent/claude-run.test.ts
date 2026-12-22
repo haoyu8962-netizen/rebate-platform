@@ -959,3 +959,23 @@ it(
     expect(accountEnvs(fx).at(-1)).toMatchObject({ call: '-p', accountDir: undefined });
   },
 );
+
+it(
+  '[CT-06zzzzzzzza] 守护：claude-independent 的 meta 没有 codex_account_explicit，不论是否设了账号变量',
+  LONG,
+  () => {
+    const fx = fixture('codex-account-explicit');
+    ledger(fx, {});
+    const account = realpathSync(mkdtempSync(join(tmpdir(), 'couli-codex-account-')));
+    extraDirs.push(account);
+    for (const extraEnv of [{}, { COULI_CODEX_ACCOUNT_DIR: account }]) {
+      const res = claudeRun(fx, ['impl', TASK], extraEnv);
+      expect(res.status, res.stderr).toBe(0);
+      for (const file of ['meta.json', 'meta.impl.json']) {
+        const meta = readJson(join(fx.run, file));
+        expect(meta).toMatchObject({ engine: 'claude-independent', exit_code: 0 });
+        expect(meta).not.toHaveProperty('codex_account_explicit');
+      }
+    }
+  },
+);

@@ -132,7 +132,7 @@ node tools/agent/validate-output.ts --schema <schema> --file <json> [--money] [-
 | `verify/<n>/` | 沙箱外验证的日志与结果（`tools/ops/verify-container.sh` 写） |
 | `out-of-scope.md` | 规则测试评审范围以外的条目，按 `key` 去重累积追加（`validate-output.ts --out-of-scope-log` 写，不随 `attempts/` 归档）；编排者据此给后续任务写规则测试 |
 
-`meta.json` 字段：`mode`、`engine`（`codex` / `claude-independent`，§14；没有这个字段的旧文件是 Codex）、`phase`（只 `impl` 有：`test` / `handover`）、`task`、`worktree`、`run`、`started_at`、`finished_at`、`exit_code`、`codex_exit`、`timed_out`、`idle_killed`、`aborted`、`has_output`、`capacity_error`、`head_before`、`head_after`、`thread_id`、`codex_version`、`codex_account`（只 `codex` 引擎有：第二个账号的目录名，默认账号记 `default`，§6）、`model`、`last_event`、`pgid`、`group_gone`、`stragglers_killed`、`validation`、`validation_messages`、`position_changed`、`other_task_branches_changed`、`timeout_secs`、`idle_secs`、`wrapper_pid`、`output_file`、`events_file`，评审另有 `review_type`、`base`、`review_scope`、`full_reason`、`previous_output`（第 13 条）。`has_output` 只表示产出通过了校验；位置断言失败时 `exit_code` 仍是 12。
+`meta.json` 字段：`mode`、`engine`（`codex` / `claude-independent`，§14；没有这个字段的旧文件是 Codex）、`phase`（只 `impl` 有：`test` / `handover`）、`task`、`worktree`、`run`、`started_at`、`finished_at`、`exit_code`、`codex_exit`、`timed_out`、`idle_killed`、`aborted`、`has_output`、`capacity_error`、`head_before`、`head_after`、`thread_id`、`codex_version`、`codex_account`（只 `codex` 引擎有：第二个账号的目录名，默认账号记 `default`，§6）、`codex_account_explicit`（布尔，只 `codex` 引擎有：这次调用是否用了 `COULI_CODEX_ACCOUNT_DIR`；第二个账号的目录名恰好叫 `default` 时靠它分清）、`model`、`last_event`、`pgid`、`group_gone`、`stragglers_killed`、`validation`、`validation_messages`、`position_changed`、`other_task_branches_changed`、`timeout_secs`、`idle_secs`、`wrapper_pid`、`output_file`、`events_file`，评审另有 `review_type`、`base`、`review_scope`、`full_reason`、`previous_output`（第 13 条）。`has_output` 只表示产出通过了校验；位置断言失败时 `exit_code` 仍是 12。
 
 ## 6. 禁止的用法（规划/11 §2.4 禁用）
 
@@ -148,9 +148,11 @@ node tools/agent/validate-output.ts --schema <schema> --file <json> [--money] [-
 **第二个账号**（CT-06zzzzzzzy，D10-4339；规则出处规划/11 §2.4「第二个账号」）：负责人本人登录过的 Codex 账号目录，经环境变量 `COULI_CODEX_ACCOUNT_DIR=<账号目录>` 指定，用来避开单个账号的用量上限。
 
 - 用法：在 `codex-run.sh`（`impl` / `review` / `selfcheck`）或 `dispatch.sh` 前设这个变量；`dispatch.sh` 把环境原样传给后台的 `codex-run.sh`。不设或为空就是默认账号，行为与没有这个变量时相同。
-- 限制：须是绝对路径、已存在的目录；解析软链接后不得是脚本所在仓库、可信副本、任务工作树（含 `--worktree` 指定的）、运行目录，也不得在它们里面。不满足就退出 2，不启动 Codex，已计的轮次照 §4「拒绝时退回轮次」退回。
-- 只有 `codex` 子进程得到 `CODEX_HOME=<解析后的目录>`，脚本自身和其他子进程的环境不变；沙箱、模型、推理档位等命令行参数与默认账号逐字相同。
-- 脚本不读、不复制、不列目录里的任何内容；`meta.json` 的 `codex_account`、日志、报错、`--dry-run` 与 `selfcheck` 只写目录名，不写完整路径。
+- 限制：须是绝对路径、已存在的目录；解析软链接后不得是脚本所在仓库、可信副本、任务工作树（含 `--worktree` 指定的）、运行目录，也不得在它们里面。不满足就退出 2，不启动 Codex，已计的轮次照 §4「拒绝时退回轮次」退回。与 `CODEX_HOME` 同时设时也这样拒绝并退轮。
+- 临时目录（CT-06zzzzzzzza）：解析后的目录在 `/tmp` 或 `$TMPDIR` 里（与真实 `codex` 可执行文件同一判法）也拒绝。写入型沙箱对这两处可写，一次运行可能改掉账号目录里的文件。
+- 换行（CT-06zzzzzzzza，D10-4436）：用第二个账号时，账号目录、脚本所在仓库、可信副本、任务工作树、运行目录任一路径含换行符就拒绝；给出的路径本身含换行、解析后不含的也拒绝。shell 的命令替换会丢掉末尾的换行，上一条的比对会看错目录。不设账号变量时不查。
+- 只有 `codex` 子进程得到 `CODEX_HOME=<解析后的目录>`，脚本自身和其他子进程的环境不变（监管进程 `supervise.pl` 的环境里有解析后的 `COULI_CODEX_ACCOUNT_DIR`，由一个随即 `exec` 成 `codex` 的启动进程换成 `CODEX_HOME`，`codex` 拿不到前者）；账号目录的完整路径不出现在监管进程、`codex` 等长时间运行的进程的命令行里；沙箱、模型、推理档位等命令行参数与默认账号逐字相同。
+- 脚本不读、不复制、不列目录里的任何内容；`meta.json` 的 `codex_account`（另有布尔 `codex_account_explicit`，§5）、日志、报错、`--dry-run` 与 `selfcheck` 只写目录名，不写完整路径。
 - 换账号不重置轮次，也不改熔断与容量退轮的算法：各账号的调用合在一起计。脚本不自动切换账号，也不读额度。
 - 不得用垫片、改默认目录的指向（软链接）等办法绕过这个变量换账号。
 - `claude-run.sh`（§14）忽略这个变量，也不把它传给 `claude`。
@@ -166,10 +168,11 @@ node tools/agent/validate-output.ts --schema <schema> --file <json> [--money] [-
 
 已有的 `brief.md` 只在它的「本轮阶段」行与这次阶段相同时复用；否则重新生成，免得把写测试的任务书交给实现、或反过来。
 
-`dispatch.sh <id>` 先用 `mkdir <runs>/<id>/dispatch.lock` 取一把只在本次派工期间存在的锁（10 分钟没清掉的视为残留），再按顺序检查，任何一步不过就停（没有额度闸门）：认领任务（owner 是 `COULI_SESSION`，不设则本进程唯一；只有认领已被同一 owner 持有时才 `--renew`）→ 上一次派工记录的 pid 还活着就停（`run-in-progress`）→ 阶段前提（上表）→ **先把这一阶段的尝试次数加一**（每次都加；上一次调用若没有产出就结束，包装脚本结束时已经把那一轮还回去了；该任务的失败熔断打开时 `bump-attempt` 退出 3，派工输出 `{"action":"stopped","reason":"task-breaker",…}` 并以 3 退出，只停这个任务）→ 任务书在不在（不在就生成）→ worktree 与 `node_modules` 在不在（依赖由编排者在沙箱外装，这里绝不安装）。然后在独立会话里后台启动 `codex-run.sh impl <id>`（有 `caffeinate` 就套上防睡眠），登记 pid 与开始时间，输出一行 `{"action":"dispatched","pid":…,"run":"…"}`。
+`dispatch.sh <id>` 先用 `mkdir <runs>/<id>/dispatch.lock` 取一把只在本次派工期间存在的锁（10 分钟没清掉的视为残留），再按顺序检查，任何一步不过就停（没有额度闸门）：认领任务（owner 是 `COULI_SESSION`，不设则本进程唯一；只有认领已被同一 owner 持有时才 `--renew`）→ 上一次派工记录的 pid 还活着就停（`run-in-progress`）→ 阶段前提（上表）→ **先把这一阶段的尝试次数加一**（每次都加；上一次调用若没有产出就结束，包装脚本结束时已经把那一轮还回去了；该任务的失败熔断打开时 `bump-attempt` 退出 3，派工输出 `{"action":"stopped","reason":"task-breaker",…}` 并以 3 退出，只停这个任务）→ 任务书在不在（不在就生成）→ worktree 与 `node_modules` 在不在（依赖由编排者在沙箱外装，这里绝不安装）→ 可信副本的 `codex-run.sh` 可执行、`dispatch.log` 写得了。然后在独立会话里后台启动 `codex-run.sh impl <id>`（有 `caffeinate` 就套上防睡眠），登记 pid 与开始时间，输出一行 `{"action":"dispatched","pid":…,"run":"…"}`。
 
-三处细节：
+四处细节：
 
+- **没有真正启动就退轮**（CT-06zzzzzzzza，D10-4436）。计数之后、`codex-run.sh` 启动之前停下的（上面任何一步不过，或脚本自己异常中止），退出码非 0，输出不是 `dispatched`，并用 `state.ts release <id> <阶段> --engine codex --reason … --call <本次派工标识>` 退回刚计的那一轮；一定带阶段，不带种类的 `release` 放掉的是整张单的认领。退轮失败只在 stderr 记一行 warning，这一轮按已计处理。没计数就停下的不退。`codex-run.sh` 一旦启动，这一轮由它自己结算或退回，`dispatch.sh` 不再退；启动之后 `dispatch.sh` 自己出错时输出 `"action":"none","reason":"aborted-after-start"` 并带 `pid`，表示那次运行仍在进行，不要重派。
 - **没有额度闸门**。负责人 2026-10-02 说 Codex 额度不设限制（`ops/approvals.yaml` 第 15 条）：`dispatch.sh` 不调 `usage.ts`、不按风险级改派；只有失败类熔断（每任务 10 次调用、同一任务连续 3 次无产出，`state.ts bump-attempt` 里检查）停任务。
 - **重派一定重新生成任务书**。第 2 次尝试起（在途状态的 `attempts.impl` ≥ 2），不管 `brief.md` 在不在都重新跑 `brief.ts`：任务书里的「第 n 次尝试」和「上一轮失败输出」取自在途状态，沿用旧任务书就丢了上一轮的失败输出（规划/11 §2.3「重试不用 resume」）。所以重派前编排者要先 `node tools/ops/state.ts set <id> --last-error <失败输出文件>`。
 - **停掉一次在跑的派工**：对输出里的 `pid` 发整组信号，`kill -TERM -- -<pid>`（负号表示整组）。包装脚本收到后把 Codex 进程组整组结束、写完 `meta.json` 再退出。只杀单个 pid 可能留下还在跑的包装脚本。
@@ -226,7 +229,7 @@ TODO(规划/11 §2.4, §9.3)：上面第 2–4 步尚未执行 — blocked on �
 | `COULI_KILL_GRACE_SECS` | TERM 到 KILL 的等待秒数，默认 5，上限 5 |
 | `CODEX_REVIEW_EFFORT` | `review` 模式的推理档位（`model_reasoning_effort`）：`minimal` / `low` / `medium` / `high` / `xhigh`，默认 `medium`（`ops/approvals.yaml` 第 52 条，负责人 2026-11-07 由第 27 条的 `low` 改为 `medium`），只在负责人另有决定时改，其他值退出 2；`impl` 模式（Codex 写测试、换家实现）固定 `high`，不受它影响 |
 | `COULI_CODEX_TIMEOUT_SECS`、`COULI_CODEX_IDLE_SECS` | 把硬超时、无活动阈值调小（测试与首次自检用）；调不大。这两个变量是本目录自己加的，根 `.env.example` 末尾有注释说明 |
-| `COULI_CODEX_ACCOUNT_DIR` | 第二个 Codex 账号的目录（负责人登录过的，绝对路径），只传给 `codex` 子进程；不设就是默认账号，限制见 §6「第二个账号」 |
+| `COULI_CODEX_ACCOUNT_DIR` | 第二个 Codex 账号的目录（负责人登录过的，绝对路径），只传给 `codex` 子进程；不设就是默认账号，限制（含不得在临时目录、相关路径不得含换行）见 §6「第二个账号」 |
 | `COULI_CODEX_WRAPPER=1` | 只由本脚本设置，`codex` 垫片据此放行 |
 
 ## 10. Claude Opus 实现子代理怎么派
@@ -267,7 +270,7 @@ Agent 评测集与注入集放私有库（规划/11 §1.1）。读脚本的结�
 ## 13. 已知未验证与限制
 
 - 规划/11 §9.3「仍未测的要点」里 Codex 那一条全部仍未测：两条命令全部参数写在一起的首跑、真实回合中途的进程组击杀、其他模型 id、如何避免往 `~/.codex/config.toml` 写信任记录（每个 worktree 路径会被写一条，负责人已选 A：不动全局配置）、Linux 上的沙箱。
-- 第二个账号（§6，CT-06zzzzzzzy）只用假 `codex` 测过：真实 `codex` 在第二个账号上的登录状态、信任记录写在哪个目录，首次使用时核对。真实 `codex` 自己写进事件流与 `err.txt` 的内容脚本不改写，其中若带账号目录路径，会留在运行目录里。
+- 第二个账号（§6，CT-06zzzzzzzy、CT-06zzzzzzzza）只用假 `codex` 测过：真实 `codex` 在第二个账号上的登录状态、信任记录写在哪个目录，首次使用时核对。真实 `codex` 自己写进事件流与 `err.txt` 的内容脚本不改写，其中若带账号目录路径，会留在运行目录里。
 - 事件名（`thread.started`、`turn.completed`、`turn.failed`、`error`）与容量错误出现在哪个事件里，是按验证日的记录写的，假 `codex` 也照这个造；真实事件流首跑时要核对一次。
 - 活性看事件文件的修改时间和进程 CPU（见 §3 第 4 条），没有看 rollout 文件；CPU 的判定是启发式的（窗口内增长不到窗口的 5% 算静止），一条既不打事件又几乎不耗 CPU 的长命令（纯等待网络）仍会被当成无活动。
 - 脱离进程组的后代靠两条线索找回：进程表里的父子关系（每秒扫一次，被 init 收养前）和继承的文件描述符（收尾时）。主动关掉所有描述符再 `setsid` 的进程两条都躲得过，只能靠守卫和容器验证兜底。
