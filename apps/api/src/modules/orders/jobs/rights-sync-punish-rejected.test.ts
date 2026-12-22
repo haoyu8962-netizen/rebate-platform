@@ -1,7 +1,6 @@
 // Unit tests of punish.window with punishment rows the adapter refused (BR-FUND-02: a signal outside
 // the mapping goes to the pending table with an alert, never a punishment), and of the count a
-// refused row gets when its record's detail is full (both windows). Rule tests:
-// test/spec/orders/taobao-rights-sync/punish-row-pending.int.test.ts.
+// refused row gets when its record's detail is full (both windows).
 import { expect, it, vi } from 'vitest';
 import { FixedClock, type ReceivedJob } from '../../platform/index.ts';
 import type { RejectedPunishRow, UnionPunish } from '../../union/index.ts';

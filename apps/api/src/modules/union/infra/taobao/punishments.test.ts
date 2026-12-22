@@ -104,6 +104,8 @@ function rowOf(text: string): unknown {
   return parseTaobaoPunishBody(punishPage([text])).rows[0];
 }
 
+type Reject = NonNullable<Parameters<typeof mapTaobaoPunish>[2]>;
+
 const TRADE = '"tb_trade_id":"2900000000000003201"';
 
 it.each([
@@ -129,6 +131,47 @@ it.each([
     ]);
   },
 );
+
+it.each([
+  ['64 个数字', '"' + '2'.repeat(64) + '"', '2'.repeat(64)],
+  ['64 个非 BMP 字符', '"' + '\u{20000}'.repeat(64) + '"', '\u{20000}'.repeat(64)],
+  ['65 个数字', '"' + '2'.repeat(65) + '"', null],
+  ['65 位 JSON 数字', '2'.repeat(65), null],
+  ['9000 个字符', '"' + 'x'.repeat(9000) + '"', null],
+] as const)(
+  '[AC-B1-08zzm-UNIT#24] 违规坏行的单号（%s）：不超过契约 sub_order_id 的 64 个字符才带上，超过的按单号读不出，告警照样点名字段',
+  (_label, id, expected) => {
+    const read = (row: string, visit: (value: unknown, reject: Reject) => unknown) => {
+      const left: Omit<RejectedPunishRow, 'raw_payload_id'>[] = [];
+      visit(rowOf(row), (bad) => left.push(bad));
+      return left.map((bad) => [bad.order_id, bad.detail]);
+    };
+    const warn = vi.fn();
+    expect(
+      read(`{"tb_trade_id":${id},"punish_status":0}`, (row, reject) =>
+        mapTaobaoPunish(row, warn, reject),
+      ),
+    ).toEqual([[expected, 'taobao_punish_row_skipped field=settle_month']]);
+    expect(
+      read(`{"tb_trade_id":${id}}`, (row, reject) => ourPunishRows([row], OURS, warn, reject)),
+    ).toEqual([[expected, 'taobao_punish_row_skipped field=tk_adzone_id']]);
+    expect(warn.mock.calls).toEqual([
+      [{ event: 'taobao_punish_row_skipped', field: 'settle_month' }],
+      [{ event: 'taobao_punish_row_skipped', field: 'tk_adzone_id' }],
+    ]);
+  },
+);
+
+it('[AC-B1-08zzm-UNIT#25] 对照：字段齐全的违规行不受单号长度上限影响，照原样交出', () => {
+  const reject = vi.fn();
+  const id = '2'.repeat(65);
+  const row = rowOf(`{"tb_trade_id":"${id}","settle_month":"202610","punish_status":0}`);
+  expect(mapTaobaoPunish(row, undefined, reject)).toMatchObject({
+    order_id: id,
+    punish_status: '0',
+  });
+  expect(reject).not.toHaveBeenCalled();
+});
 
 it('[AC-B1-08zzm-UNIT#12] 对照：状态缺失、null、"--"、空串交出 null，文本与数字原样交出，都不算坏行', () => {
   const reject = vi.fn();

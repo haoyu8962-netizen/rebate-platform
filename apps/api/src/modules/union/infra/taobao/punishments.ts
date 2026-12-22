@@ -14,7 +14,7 @@
 //   或 JSON 数字（布尔、对象、数组）也按读不出跳过，不当作缺字段（缺字段只指键不存在、null、"--"、
 //   空串）。ctx.rowErrors = 'collect' 时，自家推广位（及读不出推广位）的跳过行另列在
 //   PunishPage.rejected（单号、原因、内容指纹），由 orders 的 punish.window 进待处理（订单还没入库的
-//   也进）；别家推广位的行不列。
+//   也进）；别家推广位的行不列。跳过行的单号超过 TAOBAO_PUNISH_TRADE_ID_MAX 个字符的按单号读不出列（只告警）。
 //   本适配器不解释 punish_status：0 冻结、1 解冻原样交出，由 orders 的
 //   punish.window 区分（B1-04zzab，BR-FUND-22 决-06 实测前 A：只有 0 与缺字段的行按处罚交写入方；
 //   1 解冻与其他值不扣回，进 order_sync_pending 并告警；见 orders/jobs/rights-sync.ts）。
@@ -78,6 +78,8 @@ export const TAOBAO_PUNISH_VERSION = 'v1.0.0';
 export const TAOBAO_PUNISH_PAGE_SIZE = 10;
 /** span 上限 30 天。 */
 export const TAOBAO_PUNISH_MAX_SPAN_DAYS = 30;
+/** 跳过行交出的单号最多这么多字符：contracts/openapi.yaml 后台订单 sub_order_id 的 maxLength。 */
+export const TAOBAO_PUNISH_TRADE_ID_MAX = 64;
 
 const OPERATION = 'listPunishments';
 const SECONDS_PER_DAY = 86_400;
@@ -303,16 +305,21 @@ function optionalText(value: unknown): string | null {
   return taobaoText(value);
 }
 
-/** tb_trade_id of a record as mapTaobaoPunish reads it, else null (unreadable). */
-function punishTradeId(row: unknown): string | null {
-  return isRecord(row) && !(row instanceof TaobaoRawNumber) ? keyText(row.tb_trade_id) : null;
+/**
+ * tb_trade_id of a skipped record as mapTaobaoPunish reads it, else null (unreadable); also null
+ * when it has more than TAOBAO_PUNISH_TRADE_ID_MAX characters.
+ */
+function skippedTradeId(row: unknown): string | null {
+  if (!isRecord(row) || row instanceof TaobaoRawNumber) return null;
+  const id = keyText(row.tb_trade_id);
+  return id !== null && Array.from(id).length <= TAOBAO_PUNISH_TRADE_ID_MAX ? id : null;
 }
 
 /** A skipped row: warned, and handed to `reject` (when given) with what of it can be read. */
 function skipped(row: unknown, warning: TaobaoPunishWarning, warn: Warn, reject: Reject): null {
   warn?.(warning);
   reject?.({
-    order_id: punishTradeId(row),
+    order_id: skippedTradeId(row),
     detail: `${warning.event}${warning.field === undefined ? '' : ` field=${warning.field}`}`,
     row_hash: taobaoRowHash(row),
   });

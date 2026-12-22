@@ -304,7 +304,8 @@ export interface RefundPage extends Page<UnionRefund> {
 
 /**
  * One punishment row of our promotion slots (or of a slot that cannot be read) refused under
- * CallCtx.rowErrors; rows of other slots are never listed. Same fields as a refused refund row.
+ * CallCtx.rowErrors; rows of other slots are never listed. Same fields as a refused refund row;
+ * order_id is also null when the number is longer than the contract's sub_order_id.
  */
 export type RejectedPunishRow = RejectedRefundRow;
 

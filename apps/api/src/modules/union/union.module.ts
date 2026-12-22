@@ -885,7 +885,8 @@ async function startUnionRegistry(
             // The slot reader only with the order source; it needs the optional database per call.
             orderSlots: taobaoOrderSlots(source),
             orderWarn: (warning: TaobaoOrderWarning) => logTaobaoOrderWarning(logger, warning),
-            // A refund or punishment row the adapter leaves out is not retried: the log is its trace.
+            // A refund or punishment row the adapter leaves out is not retried: warned here, and orders
+            // keeps for a person those it can place (RefundPage.rejected / PunishPage.rejected).
             refundWarn: (warning: TaobaoRefundWarning) => logTaobaoRightsWarning(logger, warning),
             punishWarn: (warning: TaobaoPunishWarning) => logTaobaoRightsWarning(logger, warning),
             // B1-04zzu: the refund archive keeps only 凑狸's stored orders (orders' read).

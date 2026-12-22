@@ -15,8 +15,8 @@
 // order_sync_pending with the P1 alert (BR-CALC-03), like a refused row of a window's page.
 // Write-back (order_sync_requests and the job's own row `sync_seq` in order_sync_request_windows):
 // the first job taken moves the request queued → running; a job ends its row done with its counts
-// once all its orders are processed (fetched = orders returned, stored = pipeline inserted /
-// updated), and the request is done only when no row of it is left queued or running, its counts
+// once all its orders are processed (fetched = orders the union returned, those with an invalid
+// field included, by window or by number; stored = pipeline inserted / updated), and the request is done only when no row of it is left queued or running, its counts
 // the sum of its rows (infra/order-sync-requests.ts). A row ends once, so a redelivered job counts
 // nothing twice. Any other fetch or pipeline failure is rethrown, so the queue retries the whole
 // job; the attempt's counts stay on the job's row, the request takes them in the next time one of
@@ -338,6 +338,7 @@ async function fetchAndRecord(
       } catch (error) {
         if (!concernsOneOrderNo(error)) throw error;
         if (error.rejectedRow !== null) {
+          counts.fetched += 1;
           await quarantineRejected(deps.pipeline, [error.rejectedRow], ctx);
         }
         failedNumbers += 1;

@@ -228,7 +228,7 @@ it('按单号同步：查不出合法订单的单号只略过它，其余照常�
   expect(s.requests.finish).not.toHaveBeenCalled();
 });
 
-it('[AC-B1-08zzm-UNIT#22] 按单号同步：订单在而字段不合法的，坏行进待处理后略过；待处理没写成的整份抛出重试', async () => {
+it('[AC-B1-08zzm-UNIT#22] 按单号同步：订单在而字段不合法的，计入拉到的单数，坏行进待处理后略过；待处理没写成的整份抛出重试', async () => {
   const row = {
     sub_order_id: 'n-1',
     raw_status: '4',
@@ -251,12 +251,11 @@ it('[AC-B1-08zzm-UNIT#22] 按单号同步：订单在而字段不合法的，坏
   const kept = run(quarantine);
   await kept.done;
   expect(quarantine.mock.calls.map(([rows]) => rows as unknown)).toEqual([[row]]);
-  expect(kept.s.requests.finish).toHaveBeenCalledWith(
-    'unit',
-    SYNC,
-    0,
-    expect.objectContaining({ status: 'failed', error: 'order_nos_failed' }),
-  );
+  expect(kept.s.requests.finish).toHaveBeenCalledWith('unit', SYNC, 0, {
+    status: 'failed',
+    error: 'order_nos_failed',
+    counts: { fetched: 1, stored: 0 },
+  });
   expect(JSON.stringify(vi.mocked(kept.s.deps.logger!.warn).mock.calls)).not.toContain('n-1');
 
   const lost = run(vi.fn().mockRejectedValue(new Error('synthetic write failure')));

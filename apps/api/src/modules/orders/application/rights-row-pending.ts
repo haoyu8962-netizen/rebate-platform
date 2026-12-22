@@ -1,11 +1,9 @@
 // Refund rows the union adapter refused (a required field missing or not an amount), kept for a person
-// (08 BR-CALC-26: such a row goes to the pending table with an alert, never read as 0). Rule tests:
-// test/spec/orders/taobao-rights-sync/skipped-row-warning.int.test.ts.
+// (08 BR-CALC-26, BR-FUND-06: such a row goes to the pending table with an alert, never read as 0).
 // The punish window's refused rows of our slots (a settle_month, order number or status the adapter
 // cannot take; BR-FUND-02: a signal outside the mapping goes to the pending table with an alert) take
 // the same path, with their own recorder (window 'punish.window', the prefix of their marks): never a
-// punishment, never a clawback, never an amount; rule tests:
-// test/spec/orders/taobao-rights-sync/punish-row-pending.int.test.ts.
+// punishment, never a clawback, never an amount.
 // - rights.window: only a row of a sub-order this app holds (order_keys, app_id in the predicate). Another
 //   company's order, another app's, or one not stored yet leaves nothing here (the adapter's warning
 //   stays); the daily rescan brings the row back once the order is stored.
