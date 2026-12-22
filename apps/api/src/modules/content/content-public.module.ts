@@ -113,6 +113,12 @@ export interface ContentPublicPorts {
    * stays hidden.
    */
   readonly phoneBinding?: Omit<FactoryProvider<PhoneBindingReader | null>, 'provide'>;
+  /**
+   * F1-08czf: register GET /legal/labor-agreement/<sha256>.txt. app.module passes true in a process
+   * with a database, as for payment's notification entry (both stand outside the client contract):
+   * without one there is no file to serve.
+   */
+  readonly laborTextFiles?: boolean;
 }
 
 const AUDIENCE_READS = Symbol('AUDIENCE_READS');
@@ -191,7 +197,7 @@ export class ContentPublicModule {
         PagesController,
         PagePreviewController,
         AgreementsController,
-        LaborTextController,
+        ...(ports.laborTextFiles === true ? [LaborTextController] : []),
         DictController,
       ],
       providers: [
@@ -230,7 +236,7 @@ export class ContentPublicModule {
             new AgreementVersionReader(db === undefined ? null : kyselyAgreementVersionSource(db)),
         },
         {
-          // F1-08czf: one indexed query per request; without a database every read rejects (50001).
+          // F1-08czf: one indexed query per request (see laborTextFiles).
           provide: LABOR_TEXT_READER,
           inject: [{ token: DB, optional: true }],
           useFactory: (db: Kysely<Database> | undefined): LaborTextReader =>

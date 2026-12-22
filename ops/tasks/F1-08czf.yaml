@@ -3,10 +3,9 @@ repo: rebate-platform
 title: '劳务协议后台发布：发布时生成内容固定的纯文本正文文件并公开提供，与版本号、网址、摘要、重签起始版本同一事务写入 App 读取的配置；后台「内容管理 / 劳务协议」写、预览、发布、看历史'
 type: impl
 # 2026-12-22 入账。负责人 2026-12-22 决定劳务协议由管理后台远程下发（取代 D10-465「劳务协议发布不动 legal.*、另去配置中心手填四项」中的劳务部分；SDK 清单与个人信息收集清单照旧不动 legal.*）。协议正文由负责人或法务提供，本单不含任何正式条款。
-# 正文文件：iOS、安卓按 legal.labor_agreement.text_url 裸取（https、不跟重定向、只收 200、≤1 MiB、按原始字节核 sha256、不带 X-App-Id），显示为纯文字，所以生成 UTF-8 纯文本，字节存库（app.agreement_texts，只插入，CHECK 保证摘要与字节一致），由 api 入口 GET /legal/labor-agreement/<sha256>.txt 原样给出（契约外路由，先例 /notify/pay/*）。不用媒体存储：staging / prod 的适配器还没落地，写入必失败。
+# 正文文件：iOS、安卓按 legal.labor_agreement.text_url 裸取（https、不跟重定向、只收 200、≤1 MiB、按原始字节核 sha256、不带 X-App-Id），显示为纯文字，所以生成 UTF-8 纯文本，字节存库（app.agreement_texts，只插入，CHECK 保证摘要与字节一致），由 api 入口 GET /legal/labor-agreement/<sha256>.txt 原样给出（契约外路由，先例 /notify/pay/*，同样只在连着数据库的进程里挂）。不用媒体存储：staging / prod 的适配器还没落地，写入必失败。
 # 四键 legal.labor_agreement.version / text_url / text_sha256 / resign_from_version（= min_version）与协议行、正文文件、历史、审计同一事务。配置里的版本号已不低于新版本时回 20902、什么都不写（可能已有人签过手填的那一版，不静默覆盖）。
-# agreements.url / text_sha256 语义不变（H5 页与文章正文摘要）。新环境变量 API_PUBLIC_BASE_URL（api 入口的公网 https 地址，admin 入口读）；staging / prod 没设时发布劳务协议回 50001，其他协议不受影响。
-# 页面放在已有的「内容管理」菜单下（/content/labor-agreement），不加菜单、不动侧栏冻结用例；五类协议的「协议版本」页仍是 F1-08cm，等负责人定稿。
+# agreements.url / text_sha256 语义不变（H5 页与文章正文摘要）。新环境变量 API_PUBLIC_BASE_URL（api 入口的公网 https 地址，admin 入口读）；staging / prod 没设时发布劳务协议回 50001，其他协议不受影响。页面放在已有的「内容管理」菜单下（/content/labor-agreement），不加菜单、不动侧栏冻结用例；五类协议的「协议版本」页仍是 F1-08cm，等负责人定稿。
 # 冻结用例：test/spec/content 下四条钉着「劳务协议发布不动配置」，与负责人 12-22 的决定冲突：agreements-admin/agreements.int.test.ts 的 [AC-F1-02p#15] 与 [AC-F1-02p#23]、agreements-min-version/publish.int.test.ts 的 [AC-F1-02zr#4]、agreements-sdk-collect/publish.int.test.ts 的 [AC-F1-02zzs#10]。本分支没有改它们；批准后登 modify_existing（reason: rule_change，带裁定号），由规则测试作者只改劳务四键这几句断言。
 refs: [BR-WDR-31, BR-ID-12]
 refs_hash:
@@ -15,6 +14,7 @@ refs_hash:
 deps: []
 paths:
   - 'apps/api/src/modules/content/**'
+  - 'apps/api/src/app.module.ts' # 只加正文文件路由的开关
   - 'apps/api/src/modules/platform/config/**'
   - 'packages/contracts-ts/src/**'
   - 'packages/db/src/db.gen.ts' # 生成物

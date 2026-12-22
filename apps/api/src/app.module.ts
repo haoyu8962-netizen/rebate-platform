@@ -5567,6 +5567,7 @@ export class AppModule {
           ? [
               ContentPublicModule.forApi({
                 viewerContext: identityViewer,
+                laborTextFiles: options.dbHandles !== undefined,
                 contentReader: {
                   inject: [CLOCK, { token: DB, optional: true }],
                   useFactory: (clock: Clock, db?: Kysely<Database>): ContentReader | null =>
