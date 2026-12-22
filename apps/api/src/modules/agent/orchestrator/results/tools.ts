@@ -15,6 +15,11 @@
 // a server continuation of a chain a model call started (shared.ts isModelChain) — fills
 // 「只搜{q_short}」 only after the run's term check (core/query-check.ts) let q_short through; a
 // hit leaves that suggestion out. Terms of the server's own keyword chains are not checked.
+// B3-05za · BR-AI-05 细则「追问改条件」/ BR-AI-08: a round that shows products records what was
+// relaxed behind its effective conditions — this round's drops, and what a continuation carried
+// behind its own (relaxed.ts) — with the chain and the result sets it records, at the same time
+// and in the same write; a continuation's attempt keeps what it carried, so a failed or stopped
+// 换一批 loses nothing. None of it reaches the inner port.
 import type { SentenceReviewPort } from '../../guard/index.ts';
 import type { AgentProductCard } from '../../tools/search/index.ts';
 import { isTaolijinClosed, priceRangeInvalidView } from '../../tools/search/index.ts';
@@ -52,7 +57,8 @@ import {
   type SessionChain,
 } from './shared.ts';
 import { shiftCardReferences } from './references.ts';
-import type { ResultsDeps, SearchConditions } from './types.ts';
+import { relaxedOver } from './relaxed.ts';
+import type { RelaxedConditions, ResultsDeps, SearchConditions, SearchState } from './types.ts';
 
 type Ok = Extract<ToolOutcome, { kind: 'ok' }>;
 type Args = Readonly<Record<string, unknown>>;
@@ -228,7 +234,15 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
     const server = call[SERVER_CALL];
     const previous = await searchChain(appId, ctx.sessionId, args['q'], server?.chainId);
     const chainId = previous.chainId;
-    const chain: SessionChain = { ...previous, conditions: conditionsOf(args, chainId) };
+    const conditions = conditionsOf(args, chainId);
+    // B3-05za: what a continuation carried behind its conditions, kept by its attempt too.
+    const carried = server?.relaxed;
+    const behind = conditions === null ? undefined : relaxedOver(conditions, carried);
+    const chain: SearchState = {
+      ...previous,
+      conditions,
+      ...(behind === undefined ? {} : { relaxed: behind }),
+    };
     // 再便宜点 is only an attempt: its conditions become the chain's only once it shows products,
     // so a cheaper search without result leaves 换一批 / 换平台 on the conditions shown before.
     const attempt = server?.kind !== 'cheaper';
@@ -238,7 +252,7 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
     if (attempt && deps.chains === undefined) {
       await setChain(deps.store, appId, ctx.sessionId, chain);
     }
-    const tried: SessionChain | null = attempt ? chain : null;
+    const tried: SearchState | null = attempt ? chain : null;
     /** The round ends without a product_list: record the attempt now (deferred chains only). */
     const unshown = async <T>(result: T): Promise<T> => {
       if (deps.chains !== undefined) await recordAttempt(ctx, tried);
@@ -285,7 +299,7 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
 
     if (outcome.kind !== 'ok' || isRefused(outcome)) return unshown(outcome);
     if (hasProducts(outcome))
-      return finish(ctx, chainId, tried, outcome, requested, requested, notices, false);
+      return finish(ctx, chainId, tried, outcome, requested, requested, notices, false, carried);
     // BR-AI-08 ①: 再便宜点 never relaxes.
     if (server?.kind === 'cheaper') {
       return withNotices(ctx, outcome, [...notices, resultKeys.noCheaper], false, term);
@@ -315,7 +329,7 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
       outcome = await inner.execute(forward(call, working, `relax-${step.drop}`), ctx);
       if (outcome.kind !== 'ok' || isRefused(outcome)) return unshown(outcome);
       if (hasProducts(outcome))
-        return finish(ctx, chainId, tried, outcome, requested, working, notices, true);
+        return finish(ctx, chainId, tried, outcome, requested, working, notices, true, carried);
     }
     return unshown(await noResult(ctx, outcome, notices, term));
   }
@@ -372,15 +386,21 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
     };
   }
 
+  /**
+   * `carried` (B3-05za): what a continuation carried behind its conditions. With this round's own
+   * drops (requested against effective) it goes with the conditions the result sets and the chain
+   * record, as far as it still changes them (relaxed.ts relaxedOver).
+   */
   async function finish(
     ctx: ToolContext,
     chainId: string,
-    tried: SessionChain | null,
+    tried: SearchState | null,
     outcome: Ok,
     requested: Args,
     effective: Args,
     notices: readonly string[],
     relaxed: boolean,
+    carried: RelaxedConditions | undefined,
   ): Promise<ToolOutcome> {
     const appId = ctx.subject.appId;
     const cards: UnnumberedCard[] = [];
@@ -388,6 +408,8 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
     for (const card of outcome.cards) cards.push(await tagged(card, requested, relaxed, appId));
     // BR-AI-05: the result set keeps this round's conditions; prices stay with the receipts.
     const conditions = conditionsOf(effective, chainId);
+    const behind = conditions === null ? undefined : relaxedOver(conditions, requested, carried);
+    const kept = behind === undefined ? {} : { relaxed: behind };
     if (conditions !== null) {
       for (const card of outcome.cards) {
         const id = card.data['result_set_id'];
@@ -398,11 +420,12 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
           sessionId: ctx.sessionId,
           runId: ctx.runId,
           conditions,
+          ...kept,
         });
       }
     }
     // Continuations must start from the same effective conditions that produced these cards.
-    await switchChain(ctx, chainId, tried, conditions, outcome.cards);
+    await switchChain(ctx, chainId, tried, conditions, outcome.cards, behind);
     if (notices.length === 0 && deps.match === undefined) return outcome;
     const moved = shifted(ctx, outcome, notices.length);
     return {
@@ -422,9 +445,10 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
   async function switchChain(
     ctx: ToolContext,
     chainId: string,
-    tried: SessionChain | null,
+    tried: SearchState | null,
     conditions: SearchConditions | null,
     cards: readonly UnnumberedCard[],
+    behind: RelaxedConditions | undefined,
   ): Promise<void> {
     const appId = ctx.subject.appId;
     const chains = deps.chains;
@@ -432,7 +456,12 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
       if (chains !== undefined) await recordAttempt(ctx, tried);
       return;
     }
-    const chain: SessionChain = { chainId, conditions, status: 'has_products' };
+    const chain: SearchState = {
+      chainId,
+      conditions,
+      status: 'has_products',
+      ...(behind === undefined ? {} : { relaxed: behind }),
+    };
     if (chains === undefined) {
       await setChain(deps.store, appId, ctx.sessionId, chain);
       return;
@@ -454,9 +483,10 @@ export function createResultsTools(inner: OrchestratorTools, deps: ResultsDeps):
    * It records the query, never a page the user did not see (D10-333): on the current chain the
    * page stays the one already shown (a failed or stopped 换一批 does not move it; a condition
    * change that restarted at page 1 keeps page 1), and a new chain starts from page 1.
+   * B3-05za: with what a continuation carried behind its conditions.
    * Never conditional on the run's signal.
    */
-  async function recordAttempt(ctx: ToolContext, tried: SessionChain | null): Promise<void> {
+  async function recordAttempt(ctx: ToolContext, tried: SearchState | null): Promise<void> {
     if (tried === null) return;
     const appId = ctx.subject.appId;
     const current = await currentChain(deps.store, appId, ctx.sessionId);
@@ -506,7 +536,7 @@ function pageOf(conditions: SearchConditions | null): number {
  * the lower of the requested and the shown page (with the shown chain's own spelling when that
  * is the lower one), on a new chain page 1 (no page key).
  */
-function unadvanced(tried: SessionChain, current: SessionChain | null): SessionChain {
+function unadvanced(tried: SearchState, current: SessionChain | null): SearchState {
   const conditions = tried.conditions;
   if (conditions === null) return tried;
   const { page, ...rest } = conditions;

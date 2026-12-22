@@ -1,0 +1,91 @@
+{
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": false,
+    "note": "首轮指出空数组与省略等价，验收改为核对取消效果，补齐二次放宽、每页张数和翻页。第二轮通过。扩入 PostgreSQL 持久化路径后规则文件未变，red/4 八条均因缺少追问参数失败，测试类型与证据形状通过。"
+  },
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 2,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "gpt-6-astra 两轮独立核对。首轮发现只改价格未恢复规格，第二轮确认只改价格或平台也恢复兼容条件。rounding、sign 无新增金额计算，idempotency 保留唯一约束，concurrency 保留会话锁及原子写入，partial_refund 不涉及，clock 无新增时钟读取，app_id 读写隔离保留。无 S0、S1、S2。"
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 2,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "Claude Opus 5.5 xhigh 首轮复现只改平台或只改价漏掉原规格和上限。修正后统一先逐项覆盖，再恢复不冲突的用户条件。换一批和再便宜点保留实际条件。第二轮静态审查通过，核对测试机 tests/6 交付树 17 文件 223 项全绿，含真实 PostgreSQL 跨请求、脱离会话和回执确认。"
+    }
+  ],
+  "risk_note": "只换平台按冻结用例保留页码。两次价格澄清后的兜底不是 refine，是否恢复规格另行核定。$relaxed 仅随条件 JSON 同读同写，进入工具前剥离，不增加查询。旧实例读到新键可能拒绝续搜，部署需避免混部，回滚后可重新搜索。交付树基础 10 步通过，完整合入门禁由 PR CI 验证。 2026-12-22 负责人要求合并后变基到主干 4e592a965，原头 8c59a457e，规则与实现两个补丁的增删行不变，先红在新规则提交上重跑。评审说明里的提交号是变基前的。 规划版本升级只澄清了规则文字，台账指纹由「BR-AI-02: 40bc4f6f4109」更新为「BR-AI-02: 22e21b598d59」，新条文只涉及工具开关没有行时的取值，本单不读写工具开关，代码不变。",
+  "spec_ref": "269886223a353ba88451a5b236591c94f18518ea",
+  "spec_commit": "14e633b94928b2eaac68985a873bee2662f0aff4",
+  "task": "B3-05za",
+  "red_tests": [
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#1][BR-AI-05][BR-AI-09] 把检索词改成白色耳机只覆盖本次条件，回第 1 页，下一批沿用原排序和预算",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#2][BR-AI-05][BR-AI-17][BR-AI-24] 多项覆盖不捎带平台旧值或已取消的券条件，后续只改排序保留新条件",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#3][BR-AI-05][BR-AI-08] 降价后另改品牌不丢服务端收紧的上限，明确改价才覆盖它",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#4][BR-AI-05][BR-AI-08] 放宽后的翻页按实际条件，另改排序恢复用户原规格和原上限",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#5][BR-AI-02][BR-AI-05] 只接受完整合法的改条件结构，不能指定服务端页码、任意字段或混用翻页指令",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#6][BR-AI-05][BR-AI-17] 改成淘礼金只给专属提示，不能当普通搜索或放宽到无条件",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#7][BR-AI-05][BR-AI-08] 单个平台与新规格同改，规格临时放宽后，下一次改品牌恢复用户指定的规格",
+    "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#8][BR-AI-05] 改每页张数后下一批仍使用相同页长，不跳过中间商品"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "14e633b94928b2eaac68985a873bee2662f0aff4",
+      "tree": "025232c6813778658523058963367c714fed19fd",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T09:24:51Z",
+      "finished_at": "2026-12-22T09:26:41Z",
+      "red_tests": [
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#1][BR-AI-05][BR-AI-09] 把检索词改成白色耳机只覆盖本次条件，回第 1 页，下一批沿用原排序和预算",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#2][BR-AI-05][BR-AI-17][BR-AI-24] 多项覆盖不捎带平台旧值或已取消的券条件，后续只改排序保留新条件",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#3][BR-AI-05][BR-AI-08] 降价后另改品牌不丢服务端收紧的上限，明确改价才覆盖它",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#4][BR-AI-05][BR-AI-08] 放宽后的翻页按实际条件，另改排序恢复用户原规格和原上限",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#5][BR-AI-02][BR-AI-05] 只接受完整合法的改条件结构，不能指定服务端页码、任意字段或混用翻页指令",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#6][BR-AI-05][BR-AI-17] 改成淘礼金只给专属提示，不能当普通搜索或放宽到无条件",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#7][BR-AI-05][BR-AI-08] 单个平台与新规格同改，规格临时放宽后，下一次改品牌恢复用户指定的规格",
+        "test/spec/agent/refine-parameters/changes.test.ts > [AC-B3-05za#8][BR-AI-05] 改每页张数后下一批仍使用相同页长，不跳过中间商品"
+      ],
+      "expected": ["test/spec/agent/refine-parameters/changes.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "f3b6303dc7708169313e61a37fddb24c4ceb51e0ba3a77df7b7bc6c858af3f1f"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "359feec7f3462d6dcc2abb0fdbd81279b5449b03",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

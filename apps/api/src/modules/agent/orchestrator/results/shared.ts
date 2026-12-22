@@ -3,13 +3,18 @@ import { randomUUID } from 'node:crypto';
 import { platform as PLATFORM_CODES } from '@couli/contracts-ts';
 import type { Platform } from '@couli/contracts-ts';
 import type { UnnumberedCard } from '../../stream/run/index.ts';
-import { maxPriceFen, searchBenefits, searchSorts } from '../../tools/search/schema.ts';
+import {
+  maxPriceFen,
+  searchBenefits,
+  searchSorts,
+  validPageSize,
+} from '../../tools/search/schema.ts';
 import type { SearchBenefit, SearchSort } from '../../tools/search/schema.ts';
 import { qShort } from '../core/intent-fallback.ts';
 import type { OrchestratorToolCall, ToolOutcome } from '../core/ports.ts';
 import type { ClarifySlot, IntentDeps } from '../intents/types.ts';
 import { createMemoryResultSetStore } from './store.ts';
-import type { ResultSetStore, SearchConditions, SessionChain } from './types.ts';
+import type { RelaxedConditions, ResultSetStore, SearchConditions, SessionChain } from './types.ts';
 export type { SessionChain } from './types.ts';
 
 /** Text keys (contracts/texts.default.json; clarify options and the platform notice are new keys
@@ -36,6 +41,12 @@ export interface ServerCall {
   /** B3-05o 'keyword': the intent fallback's search (BR-AI-14 细则 ⑥: no clarify, no relaxation). */
   readonly kind: 'cheaper' | 'refine' | 'keyword';
   readonly chainId: string;
+  /**
+   * B3-05za · BR-AI-05: a continuation on relaxed conditions (换一批 / 再便宜点 /
+   * a clarify fallback) carries what was relaxed behind them; the decorator keeps it with the
+   * conditions this call records. Never forwarded.
+   */
+  readonly relaxed?: RelaxedConditions;
 }
 
 export const SERVER_CALL = Symbol('B3-05g server call');
@@ -46,13 +57,21 @@ export type InternalToolCall = OrchestratorToolCall & { readonly [SERVER_CALL]?:
  * every decorator and continuation sharing the store sees the same chain. */
 const fallbackChains = new WeakMap<ResultSetStore, Required<ResultSetStore>>();
 
-export type ChainPort = Pick<Required<ResultSetStore>, 'currentChain' | 'appendChain'>;
+export type ChainPort = Pick<
+  Required<ResultSetStore>,
+  'currentChain' | 'currentSearch' | 'appendChain'
+>;
 
 export function chainPort(store: ResultSetStore): ChainPort {
-  const { currentChain: read, appendChain: append } = store;
+  const { currentChain: read, currentSearch: search, appendChain: append } = store;
   if (read !== undefined && append !== undefined) {
     return {
       currentChain: (appId, sessionId) => read.call(store, appId, sessionId),
+      // B3-05za: a chain port without currentSearch restores nothing (its effective chain only).
+      currentSearch: (appId, sessionId) =>
+        search === undefined
+          ? read.call(store, appId, sessionId)
+          : search.call(store, appId, sessionId),
       appendChain: (appId, sessionId, chain) => append.call(store, appId, sessionId, chain),
     };
   }
@@ -174,6 +193,7 @@ export function conditionsOf(
   const max = args['price_max_fen'];
   const spec = args['spec'];
   const page = args['page'];
+  const limit = args['limit'];
   const benefits = args['benefits'];
   const brand = args['brand'];
   const categoryHint = args['category_hint'];
@@ -188,6 +208,8 @@ export function conditionsOf(
     ...(validPrice(max) ? { price_max_fen: max } : {}),
     ...(typeof spec === 'string' ? { spec } : {}),
     ...(Number.isSafeInteger(page) ? { page: page as number } : {}),
+    // B3-05za: the page length travels with the chain so 换一批 skips no product.
+    ...(validPageSize(limit) ? { limit } : {}),
     // B3-04k: the 04 §8.5 conditions travel with the chain like the others (BR-AI-05 / BR-AI-17).
     ...(listOf(benefits, isBenefit) ? { benefits: [...new Set(benefits)] } : {}),
     ...(nonEmptyText(brand) ? { brand } : {}),

@@ -8,16 +8,39 @@ import type {
 import type { PathInput } from '../core/ports.ts';
 import type { RunBodyResult, RunContext, UnnumberedCard } from '../../stream/run/index.ts';
 import type { SuggestionsData } from '../../stream/writer/index.ts';
+import type { SearchBenefit, SearchSort } from '../../tools/search/schema.ts';
 
 export type ClarifySlot = 'reference' | 'price' | 'platform';
+
+/**
+ * B3-05za · BR-AI-05 细则「追问改条件」: the conditions one refine changes — the parameters the
+ * model may give search_products (tools/search/schema.ts, same bounds), except page (the server's),
+ * plus the older single `platform` (never together with `platforms`). Empty benefits /
+ * exclude_keywords cancel that filter, as leaving it out of a search does. Prices stay any finite
+ * number: an invalid one goes to the one price question (BR-AI-08), not to this parser.
+ */
+export interface RefineChanges {
+  readonly q?: string;
+  readonly platform?: Platform;
+  readonly platforms?: readonly Platform[];
+  readonly sort?: SearchSort;
+  readonly price_min_fen?: number;
+  readonly price_max_fen?: number;
+  readonly limit?: number;
+  readonly spec?: string;
+  readonly benefits?: readonly SearchBenefit[];
+  readonly brand?: string;
+  readonly category_hint?: string;
+  readonly exclude_keywords?: readonly string[];
+}
 
 /** Internal model protocol (not an HTTP contract). Every object is closed, including conditions.
  * page_guide is exactly contracts/agent-stream.schema.json $defs/page_guide_intent; even an
  * empty string is structurally valid, but route membership is checked by handle.
  * Other intents have only the fields below; earnings topic is optional (default summary).
  * clarify requires a slot. ref_ordinal requires a positive safe integer; refine requires a
- * nonempty conditions object with a contract platform / finite numeric price fields, or exactly
- * one of cheaper: true / next_batch: true. Actual
+ * nonempty conditions object of RefineChanges (B3-05za), or exactly one of cheaper: true /
+ * next_batch: true. Actual
  * reference and price semantics are delegated to B3-05g, not evaluated by this parser.
  * Bare intents require only agent_intent. No model text, identity, route params or suggestions.
  */
@@ -31,13 +54,7 @@ export type IntentOutput =
       /** B3-05g: 再便宜点 / 换一批 are flags that must appear alone with the literal true; the
        * server computes the new price bound and page (BR-AI-05, BR-PRICE-15). */
       readonly conditions:
-        | {
-            readonly platform?: Platform;
-            readonly price_min_fen?: number;
-            readonly price_max_fen?: number;
-          }
-        | { readonly cheaper: true }
-        | { readonly next_batch: true };
+        RefineChanges | { readonly cheaper: true } | { readonly next_batch: true };
     }
   | {
       readonly agent_intent:
