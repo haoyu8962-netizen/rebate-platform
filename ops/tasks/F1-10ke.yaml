@@ -1,0 +1,40 @@
+id: F1-10ke
+repo: rebate-platform
+title: 'Agent 三个开关没有行时按关：开关登记表 agent.enabled、agent.tools.<name>.enabled、agent.page_guide.enabled 的默认改 false，后台紧急开关页没有行时显示「未开启」、首个操作是开启（FU-SWITCH-AGENT-DEFAULT）'
+type: impl
+# 2026-12-22 入账（编排 D10-4325；规划 couli #162：BR-AI-12 细则「没有行时的取值与后台显示」、BR-AI-02 细则「开关」、04 §10.2 三行「默认」列把没有行时的取值与种子值分开写）。00 §8 第 ① 类澄清：读取方行为、种子、开放范围都不变，只让登记表与契约「default = 没写过时生效的值」一致。
+# 现状（主干 30e36249c 核过）：content/domain/switch-registry.ts:108、:116、:117 三个键登记默认 true，:23-27 注释写「照抄 04 §10.2 默认列」；content/domain/kill-switch.ts:39 后台列表的 default 取登记值；openapi.yaml:48814 value 描述「null = never written, default applies」。读取方没有行一律按关（抽核 agent/stream/access/index.ts:173、content/domain/client-config.ts:317、agent/tools/registry/index.ts:124-130）。后台 pages/kill-switches/model.ts:114-117 currentOf = value ?? default，:158-165 布尔 false 且 default 不是 true 时叫「未开启」，KillSwitchesPage.tsx:422 下一步取当前值的反面——所以登记默认改 false 后，没有行的两个字面键自动显示「未开启」、首个操作写 true，前端不用改。
+# 做：
+# (1) 三个 spec 默认改 false；:23-27 注释改成「默认 = 没有行时实际生效的值；04 §10.2 另写的种子值不在这里」。agent.whitelist_only、agent.degraded.route_intents、读取方、种子（db/seeds/0003–0007）、契约都不动。
+# (2) 没有行的工具键照现状不列出（冻结 content/kill-switches-unset/list.int.test.ts:209）。
+# (3) 种子写成 on 的行会多一个「与默认不同」标记（model.ts:143-146 differs），显示属实，照现状保留，不改前端（D10-4333）。
+# 改冻结共用夹具一份（modify_existing，scope: support；D10-4334 ①）：test/spec/content/switch-read/kit.ts 只插两行——从本单新目录 import 一个小函数 unsetOff(pattern)，在 entry() 返回的对象字面量末尾追加 ...unsetOff(pattern)，把 agent.enabled、agent.tools.<name>.enabled、agent.page_guide.enabled 三行的 defaultValue 改为 false；原有文字一字不动。随夹具换期望、文件不改的冻结用例：switch-read/registry.test.ts [AC-F1-10b#3]（3 行）、kill-switches/rules.test.ts [AC-F1-10d#27]（agent.enabled、agent.page_guide.enabled、两个 agent.tools.* 样例共 4 行）、kill-switches/list.int.test.ts 经 staticFields 取期望的 [AC-F1-10d#1]–[#4]。入账前本机试过（2026-12-22，试验改动已还原）：门禁 compareSupportFile 放行这个写法（计算下标、if 改值会被拒）；实现改默认后旧夹具单元层恰好红上面 7 行，换新夹具后 switch-read、kill-switches 单元层 408 条全绿；list.int 要连库，没有跑。不是资金类测试，编排核 diff 后按 approvals 第 24 条加标签。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-10ke#n]：① 没有任何 config_items 行的新 app，后台开关列表里 agent.enabled、agent.page_guide.enabled 两行 value null、default false，且没有 agent.tools.* 行；② 种子式写过 true 的两行 value true、default false，版本与修改人照存；③ 已有一行 agent.tools.<name>.enabled = true 时该行 default false；④ switchSpecOf 这三个键 defaultValue 为 false，agent.whitelist_only 与 agent.degraded.route_intents 仍为 true。
+# 不做：读取方、种子与契约；kill-switches 前端；FU-KILLSWITCH-NEVER-SET-LABEL（「系统初始化」叫法，D10-4322 已定不改）。
+# 冻结约束：除 kit.ts 这两行外现有规则测试文件一律不改；夹具改完后全部冻结用例须绿（含上面列的受影响用例，按新期望），多红一条就停下报编排。
+# 界面不改代码，但显示会变：送审前在测试机或 staging 用没有种子的 app_id 打开后台紧急开关页，走「未开启 → 开启 → 已开放」并截图（1440 / 1280，Console 0 报错）；没有真实后端就照实写证据边界。评审档按可信工具按路径算。
+refs: [BR-AI-12, BR-AI-02]
+refs_hash:
+  BR-AI-12: 427530af8740
+  BR-AI-02: 22e21b598d59
+deps: []
+paths:
+  - 'apps/api/src/modules/content/domain/switch-registry{,.test}.ts'
+test_paths:
+  - 'test/spec/content/agent-switch-unset/**' # 新目录
+  - 'test/spec/content/switch-read/kit.ts' # 只插两行，见 modify_existing
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/content/agent-switch-unset/**'
+  - 'test/spec/content/{switch-read,kill-switches,kill-switches-unset,config,config-etag,config-nickname,config-items}/**'
+  - 'test/spec/frontend/{admin-kill-switches,admin-kill-switches-unset,admin-agent-route-intents-switch,admin-closeout-looks,admin-closeout-tests}/**'
+status: todo
+modify_existing:
+  - file: 'test/spec/content/switch-read/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-AI-12, BR-AI-02]
+    ruling: D10-4334
+    note: 'BR-AI-12 / BR-AI-02 细则与 04 §10.2（couli #162，D10-4325）：登记默认 = 没有行时的取值。只插一行 import（本单新目录的 unsetOff）与 entry() 返回对象末尾一个展开，三个 Agent 键的 defaultValue 变 false；其余各行、defaultOverrides、权限点与类型不变。受影响的冻结用例（文件不改，期望随夹具变）：[AC-F1-10b#3] 三行、[AC-F1-10d#27] 四行、[AC-F1-10d#1]–[#4] 中这三个键的 default。'

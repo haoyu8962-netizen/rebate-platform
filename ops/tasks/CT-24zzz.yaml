@@ -12,7 +12,7 @@ type: contract
 # 评审：改变授权边界，按 RV2（Claude 新会话 + Codex）。
 refs: [BR-ID-34, BR-ID-43, BR-ID-45]
 refs_hash:
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
   BR-ID-43: 16129c2255b8
   BR-ID-45: ab3aead92ab3
 deps: []

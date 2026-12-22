@@ -11,7 +11,7 @@ type: impl
 # 评审：RV2 严格（授权边界），Claude 新会话 + Codex。
 refs: [BR-ID-34, BR-ID-45]
 refs_hash:
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
   BR-ID-45: ab3aead92ab3
 deps: [CT-24zzz]
 paths:

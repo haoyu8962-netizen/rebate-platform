@@ -8,7 +8,7 @@ type: impl
 refs: [BR-FUND-24, BR-ID-34]
 refs_hash:
   BR-FUND-24: 7cca08c02491
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
 deps: [F1-08cc]
 paths:
   - 'apps/admin/src/pages/adjustments/**'

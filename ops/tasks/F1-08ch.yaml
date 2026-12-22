@@ -20,7 +20,7 @@ type: impl
 # 已知、未改：按钮与提示里的「短信验证」字样（FU-ADJUST-SMS-WORDING）；动态码 30 秒内重复提交被当成错码并计入连续失败（服务端既有行为，FU-TOTP-REPLAY-AS-WRONG）；contracts/error-codes.yaml 里 10003 的说明仍是旧口径（D10-4217 ⑥：不并入 CT-24zzz，另登 FU-CONTRACT-10003-ACTION，等下一张动该文件的契约单带）。
 refs: [BR-ID-34, BR-FUND-24, BR-FUND-12]
 refs_hash:
-  BR-ID-34: 1f63e8d3898f
+  BR-ID-34: c8432cfb1442
   BR-FUND-24: 7cca08c02491
   BR-FUND-12: 837883d06fa4
 deps: [F1-08ce, F1-08ci]

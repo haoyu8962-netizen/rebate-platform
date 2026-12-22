@@ -1,0 +1,39 @@
+id: F1-08czj
+repo: rebate-platform
+title: '后台字典补四组中文名：platform（九个平台）、pay_anomaly_status、pay_query_attempt_result、settle_batch.kind，并在资金术语键清单里归类；支付单页异常收款状态与渠道请求结果、月结批次类型改显示中文名；顺带改正 openapi 两处过时说明（FU-ADMIN-DICT-MISSING-GROUPS、FU-OPENAPI-PAY-DESC-STALE）'
+type: impl
+# 2026-12-22 入账（编排 D10-4325、D10-4326；规划 couli #162 BR-TEXT-25 取值表新增 platform、pay_anomaly_status、pay_query_attempt_result 三行，couli #163 补 settle_batch.kind 一行）。00 §8 第 ① 类：只补后台中文名，不新增、不改写枚举值。
+# 现状（主干 30e36249c 核过）：contracts/texts.admin.default.json（315 行）没有这四组键（pay_* 在 :117-135，settle_batch.status 在 :227-232）。前端已按字典取名、缺键显示编码：pay-orders/model.ts:91-93 attemptResultLabel、:94-95 anomalyStatusLabel；settle-bills/model.ts:48-49 batchKindLabel；fund-ledger/model.ts:21-26 与 settle-bills/model.ts:59-64 platformLabel 先查 admin_dict.platform、缺键再用页面平台表。specs/fund-term-keys.yaml：fund_terms.prefixes（:96-134）收提现、月结类整组（含 admin_dict.settle_batch.status.）；ordinary.keys 逐键收 pay_*（:690-704，CT-21b「收款归普通」）与 pay_query_attempt_kind（:356-359）。
+# 做：
+# (1) 字典默认文件按 BR-TEXT-25 原文、按键名字母序补 24 个键：admin_dict.platform.<taobao / jd / pdd / meituan / vip / douyin / eleme / kuaishou / suning>（淘宝 … 苏宁，天猫不另设）；admin_dict.pay_anomaly_status.<open / refunded / closed>；admin_dict.pay_query_attempt_result.<prepay … unknown 十个>；admin_dict.settle_batch.kind.<main / supplement>（首批 / 补充批次）。中文名逐字照 08，不加句号。
+# (2) fund-term-keys.yaml：fund_terms.prefixes 加 admin_dict.settle_batch.kind.（月结类整组，与 settle_batch.status. 同处）；其余 22 个键逐键进 ordinary.keys（平台名、收款异常与渠道请求结果不涉返利或提现，同 CT-21b、ADMUX X-3），注释写依据；不用 admin_dict.platform 这类不带点的前缀（会与 fund_terms 的 admin_dict.platform_status. 互为前缀）；默认文案不含关键词核对的词，不加 exempt。重生成 fund-term-keys.gen.ts。
+# (3) 只改注释：pay-orders/model.ts:89、:91、:94 与 settle-bills/model.ts:42、:48、:50、:53 的「(no rows yet)」「(契约线补行)」去掉（键都已在）；:83 pay_biz_type 照旧（尚无生产业务类型）。
+# (4) FU-OPENAPI-PAY-DESC-STALE（D10-4333 (5)）：contracts/openapi.yaml 只改两处 description——渠道请求 result（约 l.57391，「such as ok or unknown」）改为取值见 04 §3.2 / BR-TEXT-25 pay_query_attempt_result；AdminPayAnomaly.status（约 l.57698，「fixes no value set yet」）改为 open / refunded / closed。形状不变、不改成 enum；重生成生成物。与同改 openapi 及生成物的单排队：F1-06zz、B1-03zp，以及在途的 F1-08czf（劳务协议，台账在它自己的任务分支），谁后做谁变基。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-08czj#n]：① 字典默认文件里这 24 个键的值与 BR-TEXT-25 四行逐字相同，且四组没有多余键；② 资金术语键清单：settle_batch.kind 两键命中 fund_terms，另 22 键命中 ordinary，各恰好一次；③ 支付单页异常收款列表状态列显示「待退款」「已退款」、详情的渠道请求记录结果列显示「已支付」「结果未知」，表外结果值（如 foo_bar）仍显示编码；④ 月结账单详情批次列表的类型列显示「首批」「补充批次」；⑤ 后台字典读取方 dictName('platform', code) 对九个编码返回上面的中文名；⑥ openapi 两处描述不再含「such as ok or unknown」「no value set yet」。
+# 不做：app_store（等契约线定商店键）；pay_biz_type（尚无生产业务类型）；页面平台表与其他重复表（F1-08czg）；closed 何时写入（BR-PAY 未定）。
+# 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排；admin-pay-orders、admin-settle-bills-write 的夹具按字典取名、缺键回落编码，补键后照旧可过（已读夹具核过，未实跑）；content/admin-dict 的 [AC-F1-02zd#12] 要求每个键恰好归一段。
+# 评审：fund-term-keys 归类改动按资金类评审（该文件头注），评审档按可信工具按路径算。界面显示有变：送审前真实启动后台（假服务即可），走支付单页、月结账单页，1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。
+refs: [BR-TEXT-25, BR-TEXT-12]
+refs_hash:
+  BR-TEXT-25: 85c5b4fc89d7
+  BR-TEXT-12: 4be1390e7b14
+deps: []
+paths:
+  - 'contracts/texts.admin.default.json'
+  - 'contracts/openapi.yaml' # 只改两处 description
+  - 'packages/contracts-ts/**' # 生成物
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'specs/fund-term-keys.yaml'
+  - 'apps/api/src/modules/content/specs/fund-term-keys.gen.ts' # 生成物
+  - 'apps/admin/src/pages/{pay-orders,settle-bills}/model.ts' # 只改注释
+test_paths:
+  - 'test/spec/frontend/admin-dict-groups/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-dict-groups/**'
+  - 'test/spec/content/{admin-dict,dict-admin,content-wrapup,text-guard}/**'
+  - 'test/spec/frontend/{admin-pay-orders,admin-pay-orders-write,admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting,admin-fund-ledger,admin-dict-lookup,admin-closeout-final,admin-closeout-patch,admin-code-labels}/**'
+status: todo

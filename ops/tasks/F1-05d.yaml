@@ -9,7 +9,7 @@ type: impl
 # 台账补丁 1（2026-11-29 fe）：modify_existing 由四行逐行登改为两块整块登——两张表的行由函数算出、展不开（先红 red/1 报「declaration does not apply」，可信副本 namesWholeBlock 两块都为 true）；改动范围仍是 approvals 第 252 条的四行。
 refs: [BR-TEXT-14, BR-ID-13]
 refs_hash:
-  BR-TEXT-14: 1620502e1cc4
+  BR-TEXT-14: b36144a17909
   BR-ID-13: 543d698b66e7
 deps: [CT-18d]
 paths:

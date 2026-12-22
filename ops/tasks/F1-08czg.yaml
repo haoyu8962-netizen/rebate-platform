@@ -1,0 +1,35 @@
+id: F1-08czg
+repo: rebate-platform
+title: '后台页面不再自带枚举中文名表（一）：删 texts 里与字典重复的 9 张表和 7 张平台表，各页只经字典取名、缺键显示编码；找回来源五个场景名、收款渠道开关名随字典改全称（FU-ADMIN-DICT-DUP-TABLES，用户页风控状态与守卫测试在 F1-08czi）'
+type: impl
+# 2026-12-22 入账（编排 D10-4325；规划 couli #162 BR-TEXT-25 细则「后台前端只经字典取枚举中文名」：页面文案文件不另设同一枚举的中文名表，回退、单元测试对照都不行，测试直接读字典默认文件；缺键显示编码；嵌进句子或开关名用全称）。00 §8 第 ① 类。
+# 现状（主干 30e36249c 逐表核过，与字典同组同编码）：apps/admin/src/texts/ 下 claims.ts:81-88 status、:90-99 rejectReasons、:100-115 scenes（5 个名与字典不同：搜索 / 详情 / 剪贴板 / 降价提醒 / 微信机器人）；dashboard.ts:69-74 breakdown.claim_review_pending（兼作已知子键清单）；exports.ts:33-40 status；kill-switches.ts:91-94 payChannels（简称「支付宝」「微信支付」）；orders.ts:294-299 roles；withdrawals.ts:242-248 review.reasonNames；recon.ts:12-14 types（:1-6 注释「字典还没有 blacklist_after_credit」已过时）。平台表：adjustments.ts:128、claims.ts:64、kill-switches.ts:75、orders.ts:120、users.ts:106（detail.platforms）、fund-ledger.ts:45、settle-bills.ts:49。读表处：claims/model.ts:141 / :152 / :155，users/model.ts:65，withdrawals/ReviewActions.tsx:474 与 model.ts:438，kill-switches/model.ts:37 / :48 / :72 / :85 / :95，orders/model.ts:302 与 platforms.ts:26，adjustments/CreateDrawer.tsx:459，fund-ledger/model.ts:25、settle-bills/model.ts:63（字典优先、缺键回落表）；跨页引用一处：unions/model.ts:40-42 platformLabel 读 ordersTexts.platforms（联盟账号与推广位两页用，D10-4334 ②）；exports、dashboard、recon 读表处实现时 grep 补全。
+# 做：
+# (1) 删上面 16 张表，各处改用 providers/dict 的 dictName；unions/model.ts 的 platformLabel 改 dictName('platform', code)，去掉对 texts/orders 的引用（冻结 [AC-F1-08czc-SOURCE#1]：只有 providers/dict 读字典文件，页面与 model 不直接 import 它），缺键显示编码。
+# (2) 表兼作编码清单的（dashboard 已知子键、kill-switches 判定键里哪段是平台、orders/platforms 的平台配置、adjustments 平台下拉）改用契约枚举或只留编码的清单，名字一律取字典。
+# (3) 名字随字典变：找回来源五个场景用「搜索结果」「商品详情」「剪贴板识别」「关注提醒」「微信入口」；紧急开关页收款渠道开关名嵌入「支付宝（App 支付）」「微信支付（APP 支付）」全称（BR-TEXT-25 pay_channel 行）。改 recon.ts 头注释。
+# (4) 实现方单测（与源码同目录的 *.test.ts，如 kill-switches/model.test.ts 用 t.platforms 处）改为直接读 contracts/texts.admin.default.json。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-08czg#n]：① 把字典换成哨兵副本（每个值加同一前缀）后，找回审核（状态、驳回原因、来源、平台）、首页待办的找回细分、订单详情分佣明细的受益角色与平台、紧急开关页的平台类与收款渠道开关名、提现审核驳回原因、调账新建平台下拉、用户详情绑定平台、联盟账号列表的平台都显示哨兵名；② 字典删掉 export_status、recon_diff_type.blacklist_after_credit、platform 各键后，导出记录、差错单、资金台账、月结账单相应处显示编码，不出现原表里的中文名；③ 真实字典下找回来源显示上面五个名、收款渠道开关名含全称。换字典的做法由测试作者定（vi.mock 字典模块或 providers/dict 的注入点）。
+# 不做：users.ts:51-56 risk 表与守卫测试（F1-08czi，叫法 D10-4333 (1)）；platform-icons.ts names（BR-TEXT-24 平台标识键，含 tmall、wechat 等，不是 platform 枚举）；recon.ts dimensions（blocklist_dimension 字典无此组）；改字典值。
+# 冻结约束：现有规则测试一律不改、须全绿（已核：冻结用例不 import 这些表；找回来源只按 /detail|详情/ 类宽松正则认，收款渠道没有冻结用例钉简称），多红一条就停下报编排。与在途 F1-08ao（withdrawals 页与文案）、B2-08g（texts/exports.ts）谁后做谁变基。
+# 界面有改动：送审前真实启动后台（假服务即可），走找回审核、首页待办、订单详情、紧急开关、提现审核、调账新建、用户详情、导出记录、联盟账号，1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。评审档按可信工具按路径算（含资金页，预期资金评审）。
+refs: [BR-TEXT-25]
+refs_hash:
+  BR-TEXT-25: 85c5b4fc89d7
+deps: [F1-08czj]
+paths:
+  - 'apps/admin/src/texts/{claims,dashboard,exports,kill-switches,orders,withdrawals,recon,adjustments,users,fund-ledger,settle-bills}.ts'
+  - 'apps/admin/src/pages/{claims,dashboard,exports,kill-switches,orders,withdrawals,recon,adjustments,users,fund-ledger,settle-bills}/**'
+  - 'apps/admin/src/pages/unions/model{,.test}.ts' # 只改 platformLabel
+test_paths:
+  - 'test/spec/frontend/admin-dict-only/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-dict-only/**'
+  - 'test/spec/frontend/{admin-claims,admin-dashboard,admin-dashboard-yesterday-null,admin-exports-filters,admin-kill-switches,admin-kill-switches-unset,admin-orders,admin-orders-standard,admin-orders-standard-b2,admin-orders-sync,admin-orders-writes}/**'
+  - 'test/spec/frontend/{admin-withdrawals,admin-withdrawal-review,admin-withdrawal-batch-approve,admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb,admin-adjustment-create,admin-adjustments-readonly,admin-fund-ledger,admin-settle-bills,admin-settle-bills-write}/**'
+  - 'test/spec/frontend/{admin-unions,admin-union-pids,admin-union-pids-options,admin-union-auth-refreshable}/**'
+  - 'test/spec/frontend/{admin-users,admin-users-visual,admin-user-bindings,admin-user-tabs,admin-dict-lookup,admin-code-labels,admin-closeout-final,admin-closeout-funds,admin-closeout-looks,admin-closeout-tests,admin-closeout-patch}/**'
+status: todo

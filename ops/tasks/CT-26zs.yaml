@@ -11,7 +11,7 @@ refs_hash:
   BR-TEXT-03: 432b14d6b7b5
   BR-TEXT-12: 4be1390e7b14
   BR-TEXT-13: f45179e10b76
-  BR-TEXT-14: 1620502e1cc4
+  BR-TEXT-14: b36144a17909
 deps: []
 paths:
   - 'contracts/openapi.yaml'

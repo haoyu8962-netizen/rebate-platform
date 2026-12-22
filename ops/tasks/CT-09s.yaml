@@ -7,7 +7,7 @@ type: contract
 refs: [BR-TEXT-10, BR-TEXT-14]
 refs_hash:
   BR-TEXT-10: 56846ab1d922
-  BR-TEXT-14: 1620502e1cc4
+  BR-TEXT-14: b36144a17909
 deps: []
 paths:
   - 'specs/ui-states.yaml'

@@ -21,8 +21,8 @@ refs: [BR-FUND-24, BR-ID-10, BR-ID-34, BR-TEXT-25]
 refs_hash:
   BR-FUND-24: 7cca08c02491
   BR-ID-10: 7bc8a1bfa5f1
-  BR-ID-34: 1f63e8d3898f
-  BR-TEXT-25: f2b9a4c927f7
+  BR-ID-34: c8432cfb1442
+  BR-TEXT-25: 85c5b4fc89d7
 deps: [F1-08cz]
 paths:
   - 'test/spec/frontend/admin-closeout-tests/**'

@@ -10,7 +10,7 @@ type: contract
 # 规则测试钉：各键存在且默认文案与 08 逐字相等、占位符集合与 08 一致；fund-term-keys 归 ordinary；现有 error.50301 / .maintenance / .not_launched 不变。
 refs: [BR-TEXT-14, BR-TEXT-12]
 refs_hash:
-  BR-TEXT-14: 1620502e1cc4
+  BR-TEXT-14: b36144a17909
   BR-TEXT-12: 4be1390e7b14
 deps: []
 paths:
