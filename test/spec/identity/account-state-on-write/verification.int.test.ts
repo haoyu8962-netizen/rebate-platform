@@ -1,0 +1,123 @@
+import { randomUUID } from 'node:crypto';
+import {
+  acquireTestRedis,
+  createTestDatabase,
+  type TestDatabase,
+  type TestRedis,
+} from '@couli/db/testing';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { client, nothingMoved } from '../../payout/withdraw-no-step-up/kit.ts';
+import * as labor from '../labor-agreement/kit.ts';
+import * as accounts from '../payout-account/kit.ts';
+import * as real from '../realname/kit.ts';
+import { cooling, deletion, duringDeletion, response, unstored } from './race.ts';
+
+let database: TestDatabase;
+let redis: TestRedis;
+let kit: accounts.Kit;
+let names: real.Kit;
+let agreements: labor.Kit;
+beforeAll(async () => {
+  database = await createTestDatabase();
+  redis = await acquireTestRedis();
+  kit = await accounts.open(database, redis);
+  names = await real.open(database, redis);
+  agreements = await labor.open(database, redis);
+}, 180_000);
+afterAll(async () => {
+  try {
+    await Promise.all([real.close(names), labor.close(agreements), accounts.close(kit)]);
+  } finally {
+    try {
+      await redis?.stop();
+    } finally {
+      await database?.drop();
+    }
+  }
+});
+
+for (const [n, outcome] of [
+  [27, 'match'],
+  [28, 'mismatch'],
+] as const) {
+  it(`[AC-B1-15ze#${n}] 实名核验期间注销，${outcome} 只计一次，撤回后原键按原结果应答`, async () => {
+    real.reset(names);
+    kit.clock.set(real.NOW);
+    const f = await real.fixture(names);
+    const d = await deletion(kit, f.appId, f.uid);
+    const key = randomUUID();
+    const submit = () => f.submit(real.BODY, key);
+    const count = () =>
+      names.redis.namespace('realname_attempts').get(`${f.appId}:2026-09-29:${f.uid}`);
+    let applied: Awaited<ReturnType<typeof response>> | undefined;
+    names.vendor.mockImplementationOnce(async () => {
+      applied = await response(d.apply);
+      return { outcome, provider: 'test-two-elements' };
+    });
+    const result = await response(submit);
+    expect(applied).toMatchObject({ code: 0 });
+    expect(result).toMatchObject(cooling);
+    await unstored(kit.db, f.appId, key);
+    expect(await f.rows()).toEqual([]);
+    expect(await count()).toBe('1');
+    expect(names.vendor).toHaveBeenCalledTimes(1);
+    expect(await response(d.cancel)).toMatchObject({ code: 0 });
+    const match = outcome === 'match';
+    expect(await response(submit)).toMatchObject({ code: match ? 0 : 30406 });
+    expect(await f.rows()).toMatchObject([{ status: match ? 'verified' : 'failed' }]);
+    expect(await count()).toBe('1');
+    expect(names.vendor).toHaveBeenCalledTimes(1);
+  });
+}
+
+it('[AC-B1-15ze#29] 实名年龄不符遇冷静期，不存 30407，不计次', async () => {
+  real.reset(names);
+  kit.clock.set(real.NOW);
+  const f = await real.fixture(names);
+  const key = randomUUID();
+  const body = { ...real.BODY, id_no: real.residentId('2020-01-01') };
+  const resume = await duringDeletion(kit, f, key, () => f.submit(body, key));
+  expect(await f.rows()).toEqual([]);
+  const counter = names.redis.namespace('realname_attempts');
+  expect(await counter.get(`${f.appId}:2026-09-29:${f.uid}`)).toBeNull();
+  await resume(30407);
+  expect(names.vendor).toHaveBeenCalledTimes(0);
+});
+
+for (const [n, verified] of [
+  [30, true],
+  [31, false],
+] as const) {
+  it(`[AC-B1-15ze#${n}] ${verified ? '已' : '未'}实名签协议遇冷静期，不落签署记录与幂等结果`, async () => {
+    kit.clock.set(labor.NOW);
+    const f = await labor.fixture(agreements, { verified });
+    const key = randomUUID();
+    const resume = await duringDeletion(kit, f, key, () => f.sign(labor.BODY, key));
+    expect(await f.rows()).toEqual([]);
+    await resume(verified ? 0 : 30304);
+    expect(await f.rows()).toHaveLength(verified ? 1 : 0);
+  });
+}
+
+for (const [n, enough] of [
+  [32, true],
+  [33, false],
+] as const) {
+  it(`[AC-B1-15ze#${n}] 余额${enough ? '充足' : '不足'}提现遇冷静期，不建单、不冻结、不存结果`, async () => {
+    kit.clock.set(accounts.NOW);
+    const c = await client(kit, enough ? {} : { balance: 0n });
+    const key = randomUUID();
+    const before = await c.state();
+    const submit = () => c.post({ key });
+    const resume = await duringDeletion(kit, c.f, key, submit);
+    const after = await c.state();
+    expect(after.withdrawals).toEqual([]);
+    expect(after.vouchers).toEqual([]);
+    nothingMoved(after, before);
+    await resume(enough ? 0 : 30301);
+    expect(await response(submit)).toMatchObject({ code: enough ? 0 : 30301 });
+    const saved = await c.state();
+    expect(saved.withdrawals).toHaveLength(enough ? 1 : 0);
+    expect(saved.vouchers).toHaveLength(enough ? 1 : 0);
+  });
+}
