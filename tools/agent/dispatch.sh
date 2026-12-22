@@ -37,14 +37,23 @@
 #   4. worktree            <runs>/worktrees/<id> exists and has node_modules. Dependencies are
 #                          installed by the orchestrator outside the sandbox; nothing is
 #                          installed here.
+#   5. launch              the trusted codex-run.sh is executable and RUN/dispatch.log can be
+#                          written.
 # Then codex-run.sh impl <id> --phase <test|handover> is started in the background in its own
 # session (under `caffeinate -i` when available), pid and start time are recorded with
 # state.ts set, and one JSON line is printed:
 # {"action":"dispatched","pid":<n>,"run":"<RUN>","phase":"test|handover"}.
 #
+# When this script ends after step 2 without having started codex-run.sh, however it ends, it
+# gives the counted round back (CT-06zzzzzzzza, D10-4436): state.ts release <id> <phase> --engine
+# codex --reason … --call <id of this dispatch>. Never without the phase: that form drops the
+# claim of the task. A failing release is a warning, the round then stays counted. Once
+# codex-run.sh is started it settles or gives back the round itself, whatever happens here.
+#
 # Exit codes: 0 dispatched | 3 a failure breaker of the task is open | 1 a preflight check
-#             failed | 2 usage or internal error. On every non-zero exit one JSON line with
-#             "action":"stopped" (breaker) or "action":"none" says why.
+#             failed | 2 usage or internal error. On every non-zero exit after the usage checks
+#             one JSON line with "action":"stopped" (breaker) or "action":"none" says why; the
+#             reason `aborted-after-start` means that codex-run.sh is running all the same.
 set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -92,7 +101,15 @@ for script in state.ts brief.ts; do
   }
 done
 
+# The id of this dispatch for the release of its round (state.ts --call), one per process, and
+# the kind of the round once it is counted: empty means there is nothing to give back.
+CALL_ID="dispatch-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+COUNTED_KIND=''
+# Why this script ends, set by every planned end; empty in the EXIT trap: it was aborted.
+END_REASON=''
+
 stop() { # stop <exit code> <reason> [detail]
+  END_REASON="$2"
   emit --str action=none --str "task=$TASK" --str "reason=$2" --str "detail=${3:-}"
   exit "$1"
 }
@@ -118,7 +135,33 @@ if ! mkdir "$LAUNCH_LOCK" 2>/dev/null; then
     exit 1
   }
 fi
-trap 'rm -f "$ERR_FILE"; rmdir "$LAUNCH_LOCK" 2>/dev/null || true' EXIT
+# The one place that gives the round back, so that an end nobody planned (`set -e`, an unset
+# variable, a signal) is covered as well. `$!` is set by the fork of the launch itself: with it
+# there is no moment in which codex-run.sh runs and this script does not know. The lock is
+# dropped last: no other dispatch counts a round before this one is given back.
+on_exit() {
+  local rc=$? launched
+  set +eu
+  launched="$!"
+  # bash 3.2 reports status 0 here after an unset variable.
+  if [ -z "$END_REASON" ] && [ "$rc" = 0 ]; then rc=2; fi
+  if [ -n "$COUNTED_KIND" ] && [ -z "$launched" ]; then
+    node "$OPS/state.ts" release "$TASK" "$COUNTED_KIND" --engine codex \
+      --reason "not started: ${END_REASON:-aborted}" --call "$CALL_ID" >&2 ||
+      log "warning: the counted round was not given back (tools/ops/state.ts release failed); it stays counted"
+  fi
+  if [ -z "$END_REASON" ] && [ -n "$launched" ]; then
+    emit --str action=none --str "task=$TASK" --str reason=aborted-after-start --num "pid=$launched" \
+      --str "detail=dispatch.sh ended early (see stderr); codex-run.sh was started and settles the round itself"
+  elif [ -z "$END_REASON" ]; then
+    emit --str action=none --str "task=$TASK" --str reason=aborted \
+      --str "detail=dispatch.sh ended early (see stderr); nothing was started"
+  fi
+  rm -f "$ERR_FILE"
+  rmdir "$LAUNCH_LOCK" 2>/dev/null
+  exit "$rc"
+}
+trap on_exit EXIT
 last_error() { tail -n 1 "$ERR_FILE" 2>/dev/null || true; }
 
 # 1. Claim (规划/11 §2.2 领任务). Every orchestrator session has its own owner name, so a
@@ -166,7 +209,7 @@ esac
 #   - --handover: Codex implements once, RV0 / RV1 only (规划/11 §2.5: RV2 stops instead).
 [ -f "$OPS/task.ts" ] || {
   log "missing in the trusted root: tools/ops/task.ts"
-  exit 2
+  stop 2 task-tool-missing "tools/ops/task.ts"
 }
 task_json="$(node "$OPS/task.ts" show "$TASK" --json 2>/dev/null || true)"
 task_field() {
@@ -216,12 +259,14 @@ fi
 bump_rc=0
 node "$OPS/state.ts" bump-attempt "$TASK" "$PHASE" >/dev/null 2>"$ERR_FILE" || bump_rc=$?
 if [ "$bump_rc" = 3 ]; then
+  END_REASON=task-breaker
   emit --str action=stopped --str "task=$TASK" --str reason=task-breaker \
     --str "detail=$(cat "$ERR_FILE" 2>/dev/null || true)"
   exit 3
 fi
 if [ "$bump_rc" = 1 ]; then stop 1 attempts-exhausted "$(last_error)"; fi
 if [ "$bump_rc" != 0 ]; then stop 2 state-error "$(last_error)"; fi
+COUNTED_KIND="$PHASE"
 
 # 3. Task brief. A first attempt uses the brief that is already there. Every later attempt gets
 # a fresh one: brief.ts reads the attempt number and the previous failure output from the
@@ -234,7 +279,7 @@ esac
 # A brief written for another phase (brief.ts writes `- 本轮阶段：<phase>（…）`) is never reused:
 # the test-phase brief lets Codex add rule tests, the impl brief freezes them.
 brief_phase_ok=0
-if [ -s "$RUN/brief.md" ] && grep -q "^- 本轮阶段：$BRIEF_PHASE（" "$RUN/brief.md"; then
+if [ -s "$RUN/brief.md" ] && grep -q "^- 本轮阶段：${BRIEF_PHASE}（" "$RUN/brief.md"; then
   brief_phase_ok=1
 fi
 if [ "$brief_phase_ok" = 0 ] || [ "$attempts_now" -ge 2 ]; then
@@ -252,13 +297,19 @@ fi
 # Launch in the background, detached from this shell's session so that the run survives the
 # caller; caffeinate keeps the Mac awake for up to 30 minutes of Codex work (规划/11 §2.2).
 RUN="$(cd "$RUN" && pwd -P)"
+RUNNER="$TRUSTED/tools/agent/codex-run.sh"
+# What would make the background job end before codex-run.sh runs is looked at first: the job
+# itself can only report it into a log nobody waits for. The log is opened here for that reason.
+[ -f "$RUNNER" ] && [ -r "$RUNNER" ] && [ -x "$RUNNER" ] ||
+  stop 2 runner-missing "missing or not executable in the trusted root: tools/agent/codex-run.sh"
+{ exec 3>"$RUN/dispatch.log"; } 2>"$ERR_FILE" || stop 2 dispatch-log-unwritable "$(last_error)"
 launcher=(perl -e 'use POSIX qw(setsid); setsid(); exec { $ARGV[0] } @ARGV; exit 127')
 if command -v caffeinate >/dev/null 2>&1; then
   launcher+=(caffeinate -i)
 fi
-"${launcher[@]}" "$TRUSTED/tools/agent/codex-run.sh" impl "$TASK" --phase "$PHASE" \
-  >"$RUN/dispatch.log" 2>&1 </dev/null &
+"${launcher[@]}" "$RUNNER" impl "$TASK" --phase "$PHASE" >&3 2>&1 3>&- </dev/null &
 pid=$!
+exec 3>&-
 
 state_args=(--state doing --pid "$pid" --started-at "$(agent_now_utc)")
 # CR-09: after a handover Codex is the implementer; codex-run.sh then refuses a Codex code review.
@@ -267,3 +318,4 @@ node "$OPS/state.ts" set "$TASK" "${state_args[@]}" >/dev/null 2>"$ERR_FILE" ||
   log "warning: run started (pid $pid) but state.ts set failed: $(last_error)"
 
 emit --str action=dispatched --num "pid=$pid" --str "run=$RUN" --str "phase=$PHASE"
+END_REASON=dispatched
