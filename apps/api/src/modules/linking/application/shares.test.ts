@@ -2,7 +2,8 @@
 // in-memory ports (no database). The database behaviour (one transaction, rollback, replay, the
 // share page) is the rule tests' (test/spec/linking/shares/**).
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import type { RawBuilder, ValueNode } from 'kysely';
+import { describe, expect, it, vi } from 'vitest';
 import { FixedClock, GovernanceError, type HandlerResult } from '../../platform/index.ts';
 import { DemoUnionError, UnionError } from '../../union/index.ts';
 import type { Caller } from '../ports.ts';
@@ -337,5 +338,269 @@ describe('taobaoAuthRefusalData (B1-04zzzzr)', () => {
     const web = taobaoAuthRefusalData({ ...base, auth_methods: ['web_code'] });
     expect(web).toEqual({ ...base, auth_methods: ['web_code'] });
     expect(web).not.toHaveProperty('sdk_app_key');
+  });
+});
+
+// B1-06zq: the Pinduoduo filing of the share slot, and the reads before the share's transaction. The
+// database is a table of canned rows; the SQL itself is the rule tests'.
+describe('shares: the share slot and the transaction (B1-06zq)', () => {
+  const ACCOUNT = '0199a3b4-5c6d-7000-8000-0000000000c1';
+  const PDD_INPUT = {
+    ...INPUT,
+    body: { platform: 'pdd' as const, product_key: 'pdd:g_synthetic' },
+  };
+  const OTHER_ACCOUNT = '0199a3b4-5c6d-7000-8000-0000000000c2';
+  const slot = (platform: string, pid: string, unionAccountId = ACCOUNT) => ({
+    app_id: APP,
+    platform,
+    pid_scene: 'share',
+    status: 'active',
+    union_account_id: unionAccountId,
+    pid,
+  });
+
+  function setup(scenario: {
+    /** The share slot, as each read of it answers in turn (the last one from then on). */
+    readonly slots: readonly (string | null)[];
+    /** What a read that names no account answers: the slot of another account of the platform. */
+    readonly unscopedSlot?: string;
+    readonly platform?: 'jd';
+    readonly filed?: boolean;
+    readonly authorized?: boolean;
+    readonly binding?: 'active' | 'invalid';
+    /** The links insert answers its row, so the share goes on to the conversion (which fails). */
+    readonly converts?: true;
+  }) {
+    const platform = scenario.platform ?? 'pdd';
+    const log: string[] = [];
+    const rows: Readonly<Record<string, readonly object[]>> = {
+      union_bindings: [{ status: scenario.binding ?? 'active', union_account_id: ACCOUNT }],
+      union_accounts: [{ auth_status: 'active', auth_expires_at: null }],
+      union_pdd_pid_filings: scenario.filed === true ? [{ id: 'synthetic-filing' }] : [],
+    };
+    const select = (table: string) => {
+      const answer = rows[table.replace(/^app\./, '')] ?? [];
+      const query: Record<string, unknown> = {
+        execute: async () => answer,
+        executeTakeFirst: async () => answer[0],
+      };
+      for (const name of ['select', 'where', 'orderBy', 'limit']) query[name] = () => query;
+      return query;
+    };
+    const rolledBack = new Error('synthetic: the transaction ends here');
+    const registered: Record<string, unknown>[] = [];
+    // The share's transaction ends at its links insert, whose values are kept.
+    const trx = {
+      insertInto: (table: string) => ({
+        values: (values: Record<string, unknown>) => ({
+          returningAll: () => ({
+            executeTakeFirstOrThrow: async () => {
+              registered.push({ table, ...values });
+              if (scenario.converts === true) return values;
+              throw rolledBack;
+            },
+          }),
+        }),
+      }),
+    };
+    const db: Record<string, unknown> = {
+      selectFrom: select,
+      insertInto: () => ({ values: () => ({ execute: async () => [] }) }),
+      transaction: () => ({
+        execute: async (run: (trx: unknown) => Promise<unknown>) => {
+          log.push('transaction');
+          return run(trx);
+        },
+      }),
+    };
+    db['withSchema'] = () => db;
+    let slotReads = 0;
+    const getActivePid = vi.fn<(input: unknown) => Promise<object | null>>(async (input) => {
+      const named = (input as { unionAccountId?: string }).unionAccountId !== undefined;
+      if (!named && scenario.unscopedSlot !== undefined) {
+        return slot(platform, scenario.unscopedSlot, OTHER_ACCOUNT);
+      }
+      const pid = scenario.slots[Math.min(slotReads, scenario.slots.length - 1)] ?? null;
+      slotReads += 1;
+      return pid === null ? null : slot(platform, pid);
+    });
+    const queryPddAuthority = vi.fn<(...call: unknown[]) => Promise<object>>(async () => ({
+      authorized: scenario.authorized ?? true,
+    }));
+    const item = {
+      platform,
+      title: '合成商品',
+      price_fen: 1000n,
+      coupon_fen: 0n,
+      final_price_fen: 1000n,
+      quoted_at: '2026-10-30T10:00:00+08:00',
+    };
+    const getItem = vi.fn(async () => item);
+    const convert = vi.fn<(...call: unknown[]) => Promise<object>>(async () => {
+      throw new Error('synthetic: no conversion');
+    });
+    const auth = vi.fn<(input: unknown) => Promise<object>>(async () => ({
+      status: 200,
+      envelope: { code: 0, msg: '', data: { auth_jump: 'synthetic-jump' }, trace_id: 't' },
+    }));
+    const prepare = vi.fn<(call: unknown) => Promise<void>>(
+      async () => void log.push('union reads'),
+    );
+    const warn = vi.fn();
+    const service = createShares({
+      db,
+      clock: new FixedClock(NOW),
+      appEnv: 'test',
+      logger: { warn },
+      callerContext: { current: async () => ({ appId: APP, userId: USER, deviceId: DEVICE }) },
+      config: {
+        configValue: async (_app: string, key: string) =>
+          key.startsWith('convert.enabled.') ? { value: true, version: 1 } : null,
+      },
+      pids: { getActivePid },
+      attrCodes: { attrCode: async () => 'abcd1234' },
+      registry: { get: () => ({ queryPddAuthority, getItem, convert }) },
+      unionReads: { prepare },
+      idempotency: {
+        async execute(_request: unknown, handler: () => Promise<HandlerResult>) {
+          const out = await handler();
+          return { status: out.status, body: JSON.stringify(out.envelope), source: 'handler' };
+        },
+      },
+      products: {
+        listPlatforms: async () => [{ code: platform, key_prefix: platform }],
+        takeRawItemId: async () => ({ rawItemId: '100012043978' }),
+        resolveProductKey: async (key: string) => key,
+      },
+      itemRefs: { verify: () => null },
+      quoter: {
+        quote: async () => ({ rebateMinFen: 0n, rebateMaxFen: 0n, rebateBasis: 'normal' }),
+      },
+      authUrl: { get: auth },
+      verifiedBirthDate: async () => null,
+    } as unknown as SharesOptions);
+    return {
+      service,
+      getActivePid,
+      queryPddAuthority,
+      getItem,
+      convert,
+      auth,
+      prepare,
+      warn,
+      log,
+      registered,
+      rolledBack,
+    };
+  }
+
+  it('[AC-B1-06zq-UNIT#15] BR-ID-22: an active binding with no filing of the share slot is queried on that slot; not filed → 30111 with the link of the share scene', async () => {
+    const f = setup({ slots: ['slot-share'], authorized: false });
+    const out = await f.service.create(PDD_INPUT);
+    expect(out.envelope).toMatchObject({ code: 30111, data: { auth_jump: 'synthetic-jump' } });
+    expect(f.queryPddAuthority.mock.calls).toEqual([
+      [
+        expect.objectContaining({ custom_parameters: { app: 'n', uid: 'abcd1234', sc: 'share' } }),
+        expect.anything(),
+      ],
+    ]);
+    expect(f.auth.mock.calls).toEqual([
+      [expect.objectContaining({ platform: 'pdd', pddPidScene: 'share', pddPid: 'slot-share' })],
+    ]);
+    expect(f.log).toEqual([]);
+  });
+
+  it('[AC-B1-06zq-UNIT#16] BR-ATTR-05: a slot changed after its filing was judged → 50303, nothing asked of the union', async () => {
+    const f = setup({ slots: ['slot-share', 'slot-next'], filed: true });
+    const out = await f.service.create(PDD_INPUT);
+    expect(out).toMatchObject({ status: 503, envelope: { code: 50303 } });
+    expect(f.queryPddAuthority).not.toHaveBeenCalled();
+    expect(f.getItem).not.toHaveBeenCalled();
+    expect(f.log).toEqual([]);
+    expect(f.warn.mock.calls.map(([fields]) => (fields as { event: string }).event)).toEqual([
+      'linking.share.slot_changed',
+    ]);
+  });
+
+  it('[AC-B1-06zq-UNIT#17] BR-ATTR-10: an active binding without an active share slot → 50301, neither queried nor sent to authorize', async () => {
+    const f = setup({ slots: [null] });
+    const out = await f.service.create(PDD_INPUT);
+    expect(out).toMatchObject({ status: 503, envelope: { code: 50301 } });
+    expect(f.queryPddAuthority).not.toHaveBeenCalled();
+    expect(f.auth).not.toHaveBeenCalled();
+  });
+
+  it("[AC-B1-06zq-UNIT#18] the union adapters' reads of the platform are done before the share's transaction opens", async () => {
+    const f = setup({ platform: 'jd', slots: ['slot-share'] });
+    await expect(f.service.create(INPUT)).rejects.toBe(f.rolledBack);
+    expect(f.prepare.mock.calls).toEqual([[{ appId: APP, platform: 'jd' }]]);
+    expect(f.log).toEqual(['union reads', 'transaction']);
+  });
+
+  it.each([
+    ['one account', undefined],
+    ['two accounts', 'slot-of-the-other-account'],
+  ] as const)(
+    '[AC-B1-06zq-UNIT#22] BR-ATTR-05: with %s of Pinduoduo the link is registered with the checked slot of the account in use',
+    async (_accounts, unscopedSlot) => {
+      const f = setup({
+        slots: ['slot-share'],
+        filed: true,
+        ...(unscopedSlot === undefined ? {} : { unscopedSlot }),
+      });
+      await expect(f.service.create(PDD_INPUT)).rejects.toBe(f.rolledBack);
+      expect(f.registered).toEqual([
+        expect.objectContaining({
+          table: 'links',
+          platform: 'pdd',
+          pid: 'slot-share',
+          pid_scene: 'share',
+          user_id: USER,
+        }),
+      ]);
+      // The frozen snapshot is the row's jsonb parameter.
+      const frozen = f.registered[0]?.['identity_snapshot'] as RawBuilder<unknown>;
+      const [json] = frozen.toOperationNode().parameters;
+      expect(JSON.parse((json as ValueNode).value as string)).toMatchObject({
+        platform: 'pdd',
+        pid: 'slot-share',
+        pid_scene: 'share',
+        attr_code: 'abcd1234',
+      });
+    },
+  );
+
+  it.each([
+    ['unchanged', ['slot-share'], 'slot-share'],
+    ['changed between the reads', ['slot-share', 'slot-next'], 'slot-next'],
+  ] as const)(
+    '[AC-B1-06zq-UNIT#26] BR-ATTR-05: Jingdong, the share slot %s: the link is registered with the slot the union is asked to convert with',
+    async (_slot, slots, used) => {
+      const f = setup({ platform: 'jd', slots, converts: true });
+      await f.service.create(INPUT);
+      expect(f.registered).toEqual([
+        expect.objectContaining({ table: 'links', platform: 'jd', pid: used, pid_scene: 'share' }),
+      ]);
+      const frozen = f.registered[0]?.['identity_snapshot'] as RawBuilder<unknown>;
+      const [json] = frozen.toOperationNode().parameters;
+      expect(JSON.parse((json as ValueNode).value as string)).toMatchObject({ pid: used });
+      expect(f.convert).toHaveBeenCalledTimes(1);
+      expect(f.convert.mock.calls[0]?.[1]).toMatchObject({ claims: { promotionSlot: used } });
+    },
+  );
+
+  it('[AC-B1-06zq-UNIT#27] BR-ID-22: no share slot for a binding that is not active → the auth-url service is told that none was judged', async () => {
+    const f = setup({ slots: [null, 'slot-next'], binding: 'invalid' });
+    f.auth.mockResolvedValueOnce({
+      status: 503,
+      envelope: { code: 50303, msg: '', trace_id: 't' },
+    });
+    const out = await f.service.create(PDD_INPUT);
+    expect(out).toMatchObject({ status: 503, envelope: { code: 50303 } });
+    expect(f.auth.mock.calls).toEqual([
+      [expect.objectContaining({ platform: 'pdd', pddPidScene: 'share', pddPid: null })],
+    ]);
+    expect(f.queryPddAuthority).not.toHaveBeenCalled();
+    expect(f.log).toEqual([]);
   });
 });

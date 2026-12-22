@@ -101,7 +101,8 @@ type Step = LinkOpenJump['primary'];
 
 const PLATFORM = 'taobao';
 const SWITCH = 'convert.enabled.taobao';
-const AUTH_CLIENTS: readonly AuthClient[] = ['ios', 'android', 'harmony'];
+/** The clients a Taobao authorization is issued for; a transaction's pre-reads cover them all. */
+export const AUTH_CLIENTS: readonly AuthClient[] = ['ios', 'android', 'harmony'];
 /** contracts BaichuanTaoke.pid. */
 const PID = /^mm_\d+_\d+_\d+$/;
 const PID_MAX = 64;

@@ -1,15 +1,31 @@
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { APP_CONFIG, type AppConfig, type RootLogger } from '../platform/index.ts';
+import { APP_CONFIG, FixedClock, type AppConfig, type RootLogger } from '../platform/index.ts';
 import { UnionError, type UnionEndpoint } from './domain/types.ts';
+import type { UnionRegistry } from './infra/registry.ts';
 import type { TaobaoWarning } from './infra/taobao/response.ts';
 import {
+  jdProductKeyMode,
   logTaobaoPriceWarning,
   logTaobaoWarning,
+  UNION_CALL_READS,
   UNION_ENDPOINTS,
   UNION_ENDPOINTS_DIR,
+  UNION_REGISTRY,
   UnionModule,
+  type PriceConfigSource,
+  type UnionCallReads,
+  type UnionReadScope,
 } from './union.module.ts';
+
+// B1-06zq: the live pdd adapter below is assembled with synthetic credentials; no file is opened.
+vi.mock('../platform/index.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../platform/index.ts')>()),
+  openPddCredentials: async () => async () => ({
+    clientId: 'synthetic-client',
+    clientSecret: 'synthetic',
+  }),
+}));
 
 interface FactoryProvider {
   readonly provide: unknown;
@@ -161,4 +177,105 @@ it('[AC-B1-04zzzzg-UNIT#5] logTaobaoPriceWarning 记 TAOBAO_PRICE_WARNING：只�
       promotion_title: '单元优惠',
     },
   ]);
+});
+
+/** A caller's read scope in miniature: what was read once answers again, a failure included. */
+function memoScope() {
+  const known = new Map<object, Map<string, Promise<unknown>>>();
+  const readScope: UnionReadScope = <T>(
+    reader: object,
+    key: string,
+    _what: string,
+    load: () => Promise<T>,
+  ): Promise<T> => {
+    const byKey = known.get(reader) ?? new Map<string, Promise<unknown>>();
+    known.set(reader, byKey);
+    const value = byKey.get(key) ?? load();
+    byKey.set(key, value);
+    return value as Promise<T>;
+  };
+  return readScope;
+}
+
+/** The module's factories over a configuration port and a database whose reads are counted. */
+function callReads(options: { configValue?: () => Promise<unknown>; selectError?: Error }) {
+  const readScope = memoScope();
+  const configValue = vi.fn(options.configValue ?? (async () => null));
+  const execute = vi.fn(() => Promise.reject(options.selectError ?? new Error('unit: no select')));
+  const query = { executeTakeFirst: execute } as Record<string, unknown>;
+  for (const name of ['withSchema', 'selectFrom', 'select', 'where', 'orderBy', 'limit']) {
+    query[name] = () => query;
+  }
+  const reader = {
+    configValue: (appId: string, key: string) =>
+      readScope(reader, JSON.stringify([appId, key]), key, () =>
+        (configValue as (...args: string[]) => Promise<unknown>)(appId, key),
+      ),
+  };
+  const module = UnionModule.forRoot(undefined, { config: () => reader, readScope });
+  const providers = (module.providers ?? []) as unknown as readonly {
+    readonly provide: unknown;
+    readonly useFactory?: (...args: unknown[]) => unknown;
+  }[];
+  const build = (token: unknown, ...args: unknown[]): unknown => {
+    const factory = providers.find(
+      ({ provide }) => provide === token || String(provide) === `Symbol(${String(token)})`,
+    )?.useFactory;
+    if (factory === undefined) throw new Error('unit: union provider missing');
+    return factory(...args);
+  };
+  const logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
+  build('UNION_QUERY_PID_SOURCE', query);
+  const priceConfig = build('UNION_TAOBAO_PRICE_CONFIG', query, {}) as PriceConfigSource;
+  const reads = build(UNION_CALL_READS, logger) as UnionCallReads;
+  return { build, configValue, execute, logger, priceConfig, reads };
+}
+
+it('[AC-B1-06zq-UNIT#9] 京东：事务前只读 product_key.jd.mode；读失败不在 prepare 抛，用到它的调用抛，不再读一次', async () => {
+  const { configValue, execute, logger, priceConfig, reads } = callReads({
+    configValue: () => Promise.reject(new RangeError('synthetic: store unavailable')),
+  });
+  await expect(reads.prepare({ appId: 'unit-app', platform: 'jd' })).resolves.toBeUndefined();
+  expect(configValue.mock.calls).toEqual([['unit-app', 'product_key.jd.mode']]);
+  expect(execute).not.toHaveBeenCalled();
+  expect(logger.warn).not.toHaveBeenCalled();
+
+  await expect(
+    jdProductKeyMode(priceConfig, logger as unknown as RootLogger).read('unit-app'),
+  ).rejects.toMatchObject({ code: 'upstream_unavailable' });
+  expect(configValue).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-B1-06zq-UNIT#10] 拼多多：查询位读失败不在 prepare 抛，真实适配器的 getItem 以原错误失败，不再查库、不发请求', async () => {
+  const fetching = vi.fn(() => Promise.reject(new Error('unit: network is forbidden')));
+  vi.stubGlobal('fetch', fetching);
+  try {
+    const selectError = new RangeError('synthetic: database unavailable');
+    const { build, configValue, execute, logger, reads } = callReads({ selectError });
+    const endpoints = await endpointsFactory().useFactory(config('staging'));
+    const live = endpoints.map((endpoint) =>
+      endpoint.platform === 'pdd'
+        ? { ...endpoint, mode: 'live' as const, baseUrl: 'https://unit.invalid/api' }
+        : endpoint,
+    );
+    const registry = (await build(
+      UNION_REGISTRY,
+      live,
+      { ...config('staging'), pddQueryCustomParameters: '{"uid":"synthetic"}' },
+      new FixedClock('2026-12-23T00:00:00.000Z'),
+      logger,
+    )) as UnionRegistry;
+
+    await expect(reads.prepare({ appId: 'unit-app', platform: 'pdd' })).resolves.toBeUndefined();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(configValue).not.toHaveBeenCalled();
+
+    const ref = { platform: 'pdd' as const, goods_sign: 'synthetic-goods-sign' };
+    const ctx = { appId: 'unit-app', requestId: 'unit-trace', purpose: 'online' as const };
+    await expect(registry.get('pdd').getItem(ref as never, ctx)).rejects.toBe(selectError);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(fetching).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

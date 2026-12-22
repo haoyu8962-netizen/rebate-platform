@@ -449,3 +449,136 @@ describe('shop entry sdk_app_key (B1-04zzzzr)', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 });
+
+// B1-06zq: what the transactional attempt reads outside its `trx` is read before it is open.
+describe('shop entry reads before the transaction (B1-06zq)', () => {
+  const APP = 'synthetic-app';
+  const SLOT = {
+    appId: APP,
+    platform: 'taobao',
+    pidScene: 'self_buy',
+    purpose: 'convert',
+  } as const;
+  const SETTINGS: Readonly<Record<string, unknown>> = {
+    'shop.entry.enabled.taobao': true,
+    'shop.entry.source.taobao': 'synthetic-source',
+    'convert.enabled.taobao': true,
+  };
+  type Phase = 'standard' | 'prepare' | 'transaction';
+
+  /** An unbound caller's entry; every read is logged with the phase it reached the store in. */
+  function entry(failing?: { readonly read: string; readonly error: Error }) {
+    vi.clearAllMocks();
+    issued.reads.binding.mockResolvedValue({ status: 'unbound', accountId: null });
+    issued.reads.authAccountId.mockResolvedValue('synthetic-account');
+    issued.reads.siteAuthAvailable.mockResolvedValue(true);
+    let phase: Phase = 'standard';
+    const read: [Phase, string][] = [];
+    const answer = async (name: string, value: unknown) => {
+      read.push([phase, name]);
+      if (phase !== 'standard' && failing?.read === name) throw failing.error;
+      return value;
+    };
+    const getActivePid = vi.fn<(input: unknown) => Promise<unknown>>(() =>
+      answer('pid', { pid: 'synthetic-pid' }),
+    );
+    const idempotency: Pick<Idempotency, 'execute' | 'executeInTransaction'> = {
+      async execute(_request, handler) {
+        try {
+          const out = await handler();
+          return { status: out.status, body: JSON.stringify(out.envelope), source: 'handler' };
+        } finally {
+          phase = 'prepare';
+        }
+      },
+      async executeInTransaction(_request, handler) {
+        phase = 'transaction';
+        const out = await handler({} as unknown as Transaction<DB>);
+        return { status: out.status, body: JSON.stringify(out.envelope), source: 'handler' };
+      },
+    };
+    const service = createShopOpen({
+      db: {},
+      clock: {},
+      callerContext: {
+        current: async () => ({ appId: APP, userId: 'synthetic-user', deviceId: 'synthetic' }),
+      },
+      config: {
+        configValue: (_appId: string, key: string) =>
+          answer(key, key in SETTINGS ? { value: SETTINGS[key], version: 1 } : null),
+      },
+      pids: { getActivePid },
+      registry: { get: () => ({ shopConvertSources: ['synthetic-source'] }) },
+      idempotency,
+      logger: { warn: () => undefined },
+    } as unknown as ShopOpenOptions);
+    const open = () =>
+      service.open({
+        productKey: 'synthetic-key',
+        body: { platform: 'taobao' } as never,
+        idempotencyKey: 'synthetic-shop-open-key',
+        traceId: 'synthetic-trace',
+        client: 'ios' as never,
+      });
+    const during = (wanted: Phase) => read.filter(([at]) => at === wanted).map(([, name]) => name);
+    return { open, during, getActivePid, phase: () => phase };
+  }
+
+  /** The issuance reads the methods of the device's client and the slot, as the real one may. */
+  function issueReading(client: string) {
+    issued.issue.mockImplementation(
+      async ({ config, pids }: Pick<ShopOpenOptions, 'config' | 'pids'>) => {
+        await config.configValue(APP, `union.taobao.auth_methods.${client}`);
+        await config.configValue(APP, 'convert.off_reason.taobao');
+        await pids.getActivePid(SLOT);
+        return { kind: 'refused', code: 30101, data: { state: 'synthetic-state' } };
+      },
+    );
+  }
+
+  it.each(['ios', 'android', 'harmony'])(
+    '[AC-B1-06zq-UNIT#13] every setting and the slot are read ahead, for a device record of %s too; the transaction reads none',
+    async (client) => {
+      const f = entry();
+      issueReading(client);
+      const out = await f.open();
+      expect(out.envelope).toMatchObject({ code: 30101, data: { state: 'synthetic-state' } });
+      expect(f.during('prepare').sort()).toEqual(
+        [
+          ...Object.keys(SETTINGS),
+          'convert.off_reason.taobao',
+          'union.taobao.auth_methods.android',
+          'union.taobao.auth_methods.harmony',
+          'union.taobao.auth_methods.ios',
+          'pid',
+        ].sort(),
+      );
+      expect(f.getActivePid.mock.calls).toEqual([[SLOT]]);
+      expect(f.during('transaction')).toEqual([]);
+    },
+  );
+
+  it.each(['shop.entry.source.taobao', 'union.taobao.auth_methods.ios', 'pid'])(
+    '[AC-B1-06zq-UNIT#14] %s failing ahead does not stop the attempt; the attempt fails with it where it is used',
+    async (read) => {
+      const error = new RangeError('synthetic: store unavailable');
+      const f = entry({ read, error });
+      issueReading('ios');
+      await expect(f.open()).rejects.toBe(error);
+      // The transaction was entered: the preparation itself did not throw.
+      expect(f.phase()).toBe('transaction');
+      expect(f.during('prepare')).toHaveLength(8);
+      expect(f.during('transaction')).toEqual([]);
+    },
+  );
+
+  it('[AC-B1-06zq-UNIT#14] a failed read the attempt never uses changes nothing', async () => {
+    const f = entry({
+      read: 'union.taobao.auth_methods.harmony',
+      error: new RangeError('synthetic: store unavailable'),
+    });
+    issueReading('ios');
+    const out = await f.open();
+    expect(out.envelope.code).toBe(30101);
+  });
+});

@@ -325,6 +325,76 @@ describe('createUnionAuthUrl pinduoduo filing link (B1-06zf)', () => {
     expect(inserts).toHaveLength(1);
   });
 
+  it('[AC-B1-06zq-UNIT#12] BR-ID-22: a caller judged on the share slot gets the filing link of that slot, never of the self_buy one', async () => {
+    const { auth, inserts, pddAuthorityUrl, getActivePid } = setup({
+      ...pddScenario,
+      bindings: [{ status: 'active', union_account_id: VALID_ACCOUNT }],
+    });
+    const result = await auth.get({
+      platform: 'pdd',
+      reportedClient: 'ios',
+      pddPidScene: 'share',
+      traceId: TRACE,
+    });
+    expect(result.envelope).toMatchObject({ code: 0, data: { auth_url: WEB_LINK } });
+    expect(getActivePid.mock.calls.map(([input]) => input)).toEqual([
+      expect.objectContaining({ pidScene: 'share', unionAccountId: VALID_ACCOUNT }),
+    ]);
+    const [identity] = pddAuthorityUrl.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(identity['custom_parameters']).toEqual({ app: 'n', uid: ATTR_CODE, sc: 'share' });
+    expect(inserts).toHaveLength(1);
+  });
+
+  it('[AC-B1-06zq-UNIT#23] BR-ID-22: the slot the caller was judged on → its link; another slot by now → 503 / 50303, no link and no state', async () => {
+    const issued = setup(pddScenario);
+    const changed = setup(pddScenario);
+    const ask = (f: typeof issued, pddPid: string) =>
+      f.auth.get({
+        platform: 'pdd',
+        reportedClient: 'ios',
+        pddPidScene: 'share',
+        pddPid,
+        traceId: TRACE,
+      });
+    expect((await ask(issued, PDD_PID)).envelope).toMatchObject({ code: 0 });
+    expect(issued.inserts).toHaveLength(1);
+
+    const refused = await ask(changed, 'synthetic-earlier-pid');
+    expect(refused).toMatchObject({ status: 503, envelope: { code: 50303 } });
+    expect(refused.envelope).not.toHaveProperty('data');
+    expect(changed.pddAuthorityUrl).not.toHaveBeenCalled();
+    expect(changed.inserts).toEqual([]);
+  });
+
+  it.each([
+    ['a slot by now → 50303', pddScenario, { code: 50303 }],
+    [
+      'still none → 50301 maintenance',
+      { client: 'ios', accounts: pddScenario.accounts },
+      { code: 50301, data: { reason: 'maintenance' } },
+    ],
+    [
+      'a blocked binding is refused first → 30153',
+      { ...pddScenario, bindings: [{ status: 'blocked', union_account_id: VALID_ACCOUNT }] },
+      { code: 30153 },
+    ],
+  ] as const)(
+    '[AC-B1-06zq-UNIT#28] BR-ID-22: the caller was judged without a slot, %s: no link and no state',
+    async (_now, scenario, envelope) => {
+      const f = setup(scenario);
+      const result = await f.auth.get({
+        platform: 'pdd',
+        reportedClient: 'ios',
+        pddPidScene: 'share',
+        pddPid: null,
+        traceId: TRACE,
+      });
+      expect(result.envelope).toMatchObject(envelope);
+      expect(f.pddAuthorityUrl).not.toHaveBeenCalled();
+      expect(f.inserts).toEqual([]);
+    },
+  );
+
   it.each(['missing', 'fails'] as const)(
     '[AC-B1-06zf#U2] the filing link port %s → 503 / 50303 and no state',
     async (authorityUrl) => {

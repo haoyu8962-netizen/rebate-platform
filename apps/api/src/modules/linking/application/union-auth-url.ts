@@ -65,6 +65,18 @@ export interface UnionAuthUrlInput {
   readonly platform: 'taobao' | 'pdd';
   readonly reportedClient: AuthClient;
   readonly installed?: components['schemas']['InstalledState'];
+  /**
+   * The scene whose Pinduoduo slot the filing link files (BR-ID-22 「生成该 pid 的备案链接」). Set by
+   * an in-process caller judged on that slot (the share creation), never from the request; absent →
+   * self_buy. Taobao ignores it.
+   */
+  readonly pddPidScene?: 'self_buy' | 'share';
+  /**
+   * The Pinduoduo slot that caller was judged on, never from the request: when the slot found here
+   * is another one, the answer is 50303 and no link is generated, no state issued. null → the
+   * caller found no slot: one found here is another one. Absent → the slot found here is used.
+   */
+  readonly pddPid?: string | null;
   readonly traceId: string;
 }
 
@@ -305,7 +317,7 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
         {
           appId,
           userId,
-          pidScene: 'self_buy',
+          pidScene: input.pddPidScene ?? 'self_buy',
           ...(accountId === null ? {} : { unionAccountId: accountId }),
           traceId: input.traceId,
           events: 'linking.auth_url',
@@ -313,6 +325,18 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
       );
       if (identity === 'no_pid' || identity === 'no_attr_code') {
         return fail(50301, input.traceId, { reason: 'maintenance' });
+      }
+      if (input.pddPid !== undefined && identity.claims.promotionSlot !== input.pddPid) {
+        warn.warn(
+          {
+            event: 'linking.auth_url.slot_changed',
+            app_id: appId,
+            platform: PDD,
+            trace_id: input.traceId,
+          },
+          'linking: the pdd slot changed after the caller was judged on it; no state issued',
+        );
+        return fail(50303, input.traceId);
       }
       if (registry === undefined) {
         warn.warn(

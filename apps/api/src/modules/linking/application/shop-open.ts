@@ -16,7 +16,9 @@
 // no refusal carries a shop address or any jump (确保转链).
 // r2: the standard idempotency mode runs the entry; an attempt that must issue an authorization
 // state reruns in the transactional mode so the state commits with the stored result, and the
-// conversion never runs while a transaction is held (runShopEntry).
+// conversion never runs while a transaction is held (runShopEntry). The configuration and the
+// active pid that attempt uses are read before its transaction (withOpenReads), so it takes no
+// second pooled connection while it holds one.
 import type { DB } from '@couli/db';
 import type { components } from '@couli/contracts-ts';
 import type { Kysely } from 'kysely';
@@ -39,9 +41,11 @@ import {
 } from '../../union/index.ts';
 import { isSwitchOn } from '../domain/rules.ts';
 import type { CallerContext, LinkingConfigReader } from '../ports.ts';
-import { convertPausedData } from './convert-paused.ts';
+import { convertOffReasonKey, convertPausedData } from './convert-paused.ts';
 import type { LinkOpenInput } from './link-open.ts';
+import { openScopedConfig, openScopedPids, withOpenReads } from './link-open-reads.ts';
 import {
+  AUTH_CLIENTS,
   isTaobaoPaused,
   issueTaobaoAuthState,
   taobaoActivePid,
@@ -253,11 +257,14 @@ export type ShopEntryMode = 'standard' | 'transactional' | 'final';
  * stored result. A transactional attempt that finds the binding active throws
  * ShopEntryNeedsConvert (rolled back) and one last standard attempt runs ('final': a second flip
  * answers 50301 unstored, so the loop is bounded).
+ * `prepare` reads, before that transaction is open, what the transactional attempt reads outside
+ * its `trx`; inside it those reads answer only from there (withOpenReads).
  */
 export async function runShopEntry(
   idempotency: Pick<Idempotency, 'execute' | 'executeInTransaction'>,
   request: IdempotentRequest,
   stage: (executor: Kysely<DB> | null, mode: ShopEntryMode) => Promise<HandlerResult>,
+  prepare: () => Promise<void> = () => Promise.resolve(),
 ): Promise<IdempotentResponse> {
   try {
     return await idempotency.execute(request, () => stage(null, 'standard'));
@@ -265,7 +272,9 @@ export async function runShopEntry(
     if (!(error instanceof ShopEntryNeedsAuthState)) throw error;
   }
   try {
-    return await idempotency.executeInTransaction(request, (trx) => stage(trx, 'transactional'));
+    return await withOpenReads(prepare, () =>
+      idempotency.executeInTransaction(request, (trx) => stage(trx, 'transactional')),
+    );
   } catch (error) {
     if (!(error instanceof ShopEntryNeedsConvert)) throw error;
   }
@@ -277,7 +286,37 @@ class ComposedShopOpen extends ShopOpenService {
 
   constructor(options: ShopOpenOptions) {
     super();
-    this.#options = options;
+    // In the transactional attempt these answer only from #prepare; elsewhere they read through.
+    this.#options = {
+      ...options,
+      config: openScopedConfig(options.config),
+      pids: openScopedPids(options.pids),
+    };
+  }
+
+  /**
+   * Every read of the transactional attempt that does not go through its `trx`. A read failing
+   * here, thrown or rejected, decides nothing: the attempt that needs it meets the failure.
+   */
+  async #prepare(appId: string, platform: string): Promise<void> {
+    const { config, pids } = this.#options;
+    await Promise.allSettled([
+      ...[
+        `shop.entry.enabled.${platform}`,
+        `shop.entry.source.${platform}`,
+        `convert.enabled.${PLATFORM}`,
+        convertOffReasonKey(PLATFORM),
+        ...AUTH_CLIENTS.map((client) => `union.taobao.auth_methods.${client}`),
+      ].map(async (key) => config.configValue(appId, key)),
+      // The account of a caller without an unreleased binding (union-auth-reads authAccountId).
+      (async () =>
+        pids.getActivePid({
+          appId,
+          platform: PLATFORM,
+          pidScene: 'self_buy',
+          purpose: 'convert',
+        }))(),
+    ]);
   }
 
   override async open(input: ShopOpenInput): Promise<HandlerResult> {
@@ -295,7 +334,7 @@ class ComposedShopOpen extends ShopOpenService {
       body: input.body,
       traceId: input.traceId,
     };
-    const response = await runShopEntry(idempotency, request, async (executor, mode) => {
+    const stage = async (executor: Kysely<DB> | null, mode: ShopEntryMode) => {
       try {
         const jump = await this.#enter(input, { ...caller, userId }, executor, mode);
         return result(input.traceId, 0, { jump });
@@ -310,7 +349,10 @@ class ComposedShopOpen extends ShopOpenService {
         }
         throw error;
       }
-    });
+    };
+    const response = await runShopEntry(idempotency, request, stage, () =>
+      this.#prepare(caller.appId, input.body.platform),
+    );
     // Handler and replay alike: the stored body is the result, so a replay equals the first.
     const envelope = JSON.parse(response.body) as HandlerResult['envelope'];
     return { status: response.status, envelope };

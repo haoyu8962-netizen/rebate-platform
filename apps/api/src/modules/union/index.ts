@@ -207,13 +207,21 @@ export type {
   UnionTransportRequest,
   UnionTransportResponse,
 } from './infra/replay.ts';
+// For a caller that holds a transaction while it calls the union (link opens, shares).
+export { withArchivesAfter } from './infra/archive.ts';
 export {
+  UNION_CALL_READS,
   UNION_ENDPOINTS,
   UNION_ENDPOINTS_DIR,
   UNION_REGISTRY,
   UnionModule,
 } from './union.module.ts';
-export type { UnionModuleOptions, UnionTaobaoOwnOrders } from './union.module.ts';
+export type {
+  UnionCallReads,
+  UnionModuleOptions,
+  UnionReadScope,
+  UnionTaobaoOwnOrders,
+} from './union.module.ts';
 // B1-22h: the /admin/v1/union-pids routes, assembled by app.module on the admin entry only.
 export { UnionAdminModule } from './union-admin.module.ts';
 export type { UnionAdminOptions, UnionAuditWriterFactory } from './union-admin.module.ts';

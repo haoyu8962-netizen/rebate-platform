@@ -1,0 +1,141 @@
+{
+  "risk_note": "B1-06zq (linking, union; orchestrator rulings D10-4342, D10-4358, D10-4432, D10-4438, D10-4441). (1) Opening a link, links/convert and creating a share read the settings and slots their union adapters need before the transaction and use only those values inside it; the raw-message archive still starts at once on its own connection, and the answer waits for it after the transaction for at most 10 seconds, then warns and leaves it to finish. (2) Signing the shop-open authority state reads its settings before its transaction. (3) A Pinduoduo share checks the filing of the share slot of the account in use even when the binding is active; the filing link is issued only for the slot that was checked. (4) A share registers the slot it converts with on all three platforms, as BR-ATTR-05 already says; with one account per platform and no slot change on the way the stored value is the same as before. No change to public contracts, error code list, schema, storage keys or existing rule tests. Test machine at c3f67fc81 (differs from the reviewed head 476d2bd1b only by a ledger commit on main) with the companion rule tests and the drafts in place: test/spec/linking and test/spec/union, 234 integration files / 2487 tests and 336 unit files / 5538 tests green; only those directories were run there. Unit tests, type check, eslint and prettier of the changed files passed locally. Known and not changed here, all on main before: share page and passphrase (B1-06zr), the slot registered at the other link entries, two Pinduoduo accounts and link_logs.pid (B1-06zt), the JD conversion cache label (B1-06zu), the idempotency record outside the business transaction (follow-up). No integration case with two Pinduoduo accounts, only unit tests. The whole path of the real Taobao adapter, real platforms, staging and production load were not run. The full fast and integration runs are the PR's CI. CI note 2026-12-23: verify-props-sha-1 (job 158063286863, PROP_SEED=382394680, derived from head 16cae138b) went red on one existing test, test/spec/agent/output-guard-hold/chunk-properties.test.ts [AC-B3-06g#4] (failed after 63736 cases, path 63735:26:26; counterexample: an amount broken up by line-break blocks, starting with 约1 and ending with 元, followed by a banned phrase). This change touches neither the agent module nor that test. It is the known occasional red on main; per the owner's decision of 2026-12-04 and orchestrator D10-4292, D10-4471 (item 6: do not change the test, rerun with another seed and record why), this commit changes the evidence only, so the head and with it the seed change.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at 476d2bd1b: pass, no finding. Round 1 returned one S0 (the slot in a share's snapshot) and three S1 (archive wait without a limit, the slot of the filing link, the archive's own connection): the first three fixed, the last one is the card's decision and stays (D10-4432). Round 2 returned one S0 (JD snapshot when the slot changes between two reads) and one S1 (no slot at the filing check, one at issue): fixed (D10-4438). Static review, no tests run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex in three writings, red by assertion on main. r1 fail: one S1 (a non-active binding whose share slot is already filed), closed by #24. r2 pass with one S2 left: no case with two Pinduoduo accounts in one app (B1-06zt). After r2 the third writing only moved #24 to its own file, text unchanged (D10-4426)."
+  },
+  "task": "B1-06zq",
+  "spec_commit": "bc51bb468fde772de94ad1da738faef03bfc93f0",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] jd open 单连接完成转链，身份与归档正确，同键重放不再转链",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] jd convert 单连接完成转链，身份与归档正确，同键重放不再转链",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] jd share 单连接完成转链，身份与归档正确，同键重放不再转链",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] pdd open 单连接完成转链，身份与归档正确，同键重放不再转链",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] pdd convert 单连接完成转链，身份与归档正确，同键重放不再转链",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] pdd share 单连接完成转链，身份与归档正确，同键重放不再转链",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] jd open 两个用户并发处理不同商品，各自归因并归还两条连接",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] jd convert 两个用户并发处理不同商品，各自归因并归还两条连接",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] jd share 两个用户并发处理不同商品，各自归因并归还两条连接",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] pdd open 两个用户并发处理不同商品，各自归因并归还两条连接",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] pdd convert 两个用户并发处理不同商品，各自归因并归还两条连接",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] pdd share 两个用户并发处理不同商品，各自归因并归还两条连接",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#11] 淘宝首次进店单连接返回 30101 和一次性 state",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#12] 两人并发进店各得 30101 与独立 state",
+    "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#13] 同用户三键并发进店，两条连接完成三次签发",
+    "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 absent 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+    "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 unbound 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+    "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 pending_auth 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+    "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 invalid 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+    "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 released 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#1] 仅自购位已备案，返回 30111 与分享位备案链接",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#2] 分享位记本人和账号，再分享复用备案",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#3] 分享位备案查询失败返回 50303，不生成备案链接与分享",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#3] 分享位备案查询超时返回 50303，不生成备案链接与分享",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#4] 同一分享位仅他人已备案，仍核对本人",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#5] 并发两次分享成功，分享位只记一次",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#6] 更换分享位后只用已核对的位转链",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] absent 绑定未备案，30111 的链接与查询使用同一分享位",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] unbound 绑定未备案，30111 的链接与查询使用同一分享位",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] pending_auth 绑定未备案，30111 的链接与查询使用同一分享位",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] invalid 绑定未备案，30111 的链接与查询使用同一分享位",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] released 绑定未备案，30111 的链接与查询使用同一分享位",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] absent 绑定仅有自购位可用，返回 50301，不签发 state",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] unbound 绑定仅有自购位可用，返回 50301，不签发 state",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] pending_auth 绑定仅有自购位可用，返回 50301，不签发 state",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] invalid 绑定仅有自购位可用，返回 50301，不签发 state",
+    "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] released 绑定仅有自购位可用，返回 50301，不签发 state"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "bc51bb468fde772de94ad1da738faef03bfc93f0",
+      "tree": "e609b2f3eba475e2b7cf30097d9b91dd63b3cb54",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T21:32:37Z",
+      "finished_at": "2026-12-22T21:36:09Z",
+      "red_tests": [
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] jd open 单连接完成转链，身份与归档正确，同键重放不再转链",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] jd convert 单连接完成转链，身份与归档正确，同键重放不再转链",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] jd share 单连接完成转链，身份与归档正确，同键重放不再转链",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] pdd open 单连接完成转链，身份与归档正确，同键重放不再转链",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] pdd convert 单连接完成转链，身份与归档正确，同键重放不再转链",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#9] pdd share 单连接完成转链，身份与归档正确，同键重放不再转链",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] jd open 两个用户并发处理不同商品，各自归因并归还两条连接",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] jd convert 两个用户并发处理不同商品，各自归因并归还两条连接",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] jd share 两个用户并发处理不同商品，各自归因并归还两条连接",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] pdd open 两个用户并发处理不同商品，各自归因并归还两条连接",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] pdd convert 两个用户并发处理不同商品，各自归因并归还两条连接",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#10] pdd share 两个用户并发处理不同商品，各自归因并归还两条连接",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#11] 淘宝首次进店单连接返回 30101 和一次性 state",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#12] 两人并发进店各得 30101 与独立 state",
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts > [AC-B1-06zq#13] 同用户三键并发进店，两条连接完成三次签发",
+        "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 absent 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+        "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 unbound 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+        "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 pending_auth 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+        "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 invalid 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+        "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts > [AC-B1-06zq#24] 绑定为 released 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#1] 仅自购位已备案，返回 30111 与分享位备案链接",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#2] 分享位记本人和账号，再分享复用备案",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#3] 分享位备案查询失败返回 50303，不生成备案链接与分享",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#3] 分享位备案查询超时返回 50303，不生成备案链接与分享",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#4] 同一分享位仅他人已备案，仍核对本人",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#5] 并发两次分享成功，分享位只记一次",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#6] 更换分享位后只用已核对的位转链",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] absent 绑定未备案，30111 的链接与查询使用同一分享位",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] unbound 绑定未备案，30111 的链接与查询使用同一分享位",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] pending_auth 绑定未备案，30111 的链接与查询使用同一分享位",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] invalid 绑定未备案，30111 的链接与查询使用同一分享位",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#7] released 绑定未备案，30111 的链接与查询使用同一分享位",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] absent 绑定仅有自购位可用，返回 50301，不签发 state",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] unbound 绑定仅有自购位可用，返回 50301，不签发 state",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] pending_auth 绑定仅有自购位可用，返回 50301，不签发 state",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] invalid 绑定仅有自购位可用，返回 50301，不签发 state",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts > [AC-B1-06zq#8] released 绑定仅有自购位可用，返回 50301，不签发 state"
+      ],
+      "expected": [
+        "test/spec/linking/share-filing-and-connections/connections.int.test.ts",
+        "test/spec/linking/share-filing-and-connections/filed-share.int.test.ts",
+        "test/spec/linking/share-filing-and-connections/filing.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "9cb0cf3b5d8aedd75b15e79d73f7c20f87480ed913c7e2141713044661373b70"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "40ec3494c06feb687f3f02c1c9e7c24d74cb9afd",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

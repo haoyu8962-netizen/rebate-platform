@@ -6,13 +6,18 @@
 // every value its stages may need; then it locks the scope and runs the transaction, in which a
 // wrapped reader only answers from what was pre-read. A value not pre-read fails the open closed
 // (it throws, the transaction rolls back) instead of borrowing a connection.
+// Nor does the transaction wait for a second connection in the union calls it makes: what the
+// adapters read themselves is pre-read (union's UnionCallReads). Their raw payload archives do take
+// connections of their own, at once, but are waited for only once the transaction has ended
+// (withArchivesAfter, at most ARCHIVE_WAIT_MS). A share's transaction
+// (shares.ts) runs through withOpenReads for the same two reasons.
 // Outside an open (card registration, direct use of a stage) the wrappers read straight through.
 // B1-19d: the active-pid key carries the optional union account filter (unscoped reads key on
 // null), so a scoped and an unscoped read never answer for each other.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DB } from '@couli/db';
 import type { Kysely } from 'kysely';
-import type { UnionPidService } from '../../union/index.ts';
+import { withArchivesAfter, type UnionPidService } from '../../union/index.ts';
 import type { AttrCodeReader, LinkingConfigReader } from '../ports.ts';
 
 type PidReader = Pick<UnionPidService, 'getActivePid'>;
@@ -23,6 +28,8 @@ interface OpenReadStore {
   locked: boolean;
   /** Per underlying reader object, the memoized reads by key. */
   readonly memo: Map<object, Map<string, Promise<unknown>>>;
+  /** The memoized reads that failed: made again while pre-reading, answered as they are once locked. */
+  readonly failed: WeakSet<Promise<unknown>>;
 }
 
 const scope = new AsyncLocalStorage<OpenReadStore>();
@@ -38,9 +45,12 @@ export class OpenReadNotPrepared extends Error {
 /**
  * B2-03d: the per-open read scope, open to other modules' ports (the commission quoter's rule
  * versions and user levels). Outside an open it reads straight through; while an open pre-reads
- * it memoizes by (reader object, key), so the same key on another reader never answers for it;
- * once the open's scope is locked only memoized reads answer (a failed pre-read answers with its
- * original error) and anything else rejects with OpenReadNotPrepared.
+ * it memoizes by (reader object, key), so the same key on another reader never answers for it.
+ * B1-06zq: while pre-reading, a read that failed is made again when asked for again (the governor
+ * retries a union call the convert resolves its product with; the retry must not meet the same
+ * failure); one that succeeded never is. Once the open's scope is locked only memoized reads
+ * answer (a failed pre-read answers with its original error) and anything else rejects with
+ * OpenReadNotPrepared.
  */
 export function openScopedReader<T>(
   reader: object,
@@ -56,10 +66,14 @@ export function openScopedReader<T>(
     store.memo.set(reader, byKey);
   }
   const known = byKey.get(key);
-  if (known !== undefined) return known as Promise<T>;
+  if (known !== undefined && (store.locked || !store.failed.has(known))) {
+    return known as Promise<T>;
+  }
   if (store.locked) return Promise.reject(new OpenReadNotPrepared(what));
   const value = load();
   byKey.set(key, value);
+  // Attached before the caller's own handlers, so a caller that retries on the failure sees it.
+  value.catch(() => store.failed.add(value));
   return value;
 }
 
@@ -76,17 +90,18 @@ export function inOpenReads(): boolean {
 
 /**
  * Runs one open: `prepare` pre-reads through the wrapped readers (no transaction is open yet),
- * then `run` executes with the reads locked to what was pre-read.
+ * then `run` executes with the reads locked to what was pre-read; the union archives started in it
+ * are waited for after it, when its connection has been given back (withArchivesAfter).
  */
 export async function withOpenReads<T>(
   prepare: () => Promise<void>,
   run: () => Promise<T>,
 ): Promise<T> {
-  const store: OpenReadStore = { locked: false, memo: new Map() };
+  const store: OpenReadStore = { locked: false, memo: new Map(), failed: new WeakSet() };
   return scope.run(store, async () => {
     await prepare();
     store.locked = true;
-    return run();
+    return withArchivesAfter(run);
   });
 }
 

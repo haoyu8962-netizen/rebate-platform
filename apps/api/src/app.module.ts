@@ -526,6 +526,7 @@ import {
 import { createReasonSubAdminCommandPort } from './modules/settlement/rights/rights-command.ts';
 import {
   REGISTERED_PLATFORMS,
+  UNION_CALL_READS,
   UNION_ENDPOINTS,
   UNION_REGISTRY,
   UnionAdminModule,
@@ -540,6 +541,7 @@ import {
   jdSettleByPayMonth,
   type RegisteredPlatform,
   type UnionAdapter,
+  type UnionCallReads,
   type UnionEndpoint,
   type UnionMode,
   type UnionQuotaDeps,
@@ -3327,6 +3329,7 @@ function catalogPorts(
           APP_CONFIG,
           CLOCK,
           ROOT_LOGGER,
+          UNION_CALL_READS,
           { token: FIELD_CRYPTO, optional: true },
           { token: DB, optional: true },
           { token: REDIS, optional: true },
@@ -3337,6 +3340,7 @@ function catalogPorts(
           config: AppConfig,
           clock: Clock,
           logger: RootLogger,
+          unionReads: UnionCallReads,
           crypto?: FieldCrypto,
           db?: Kysely<Database>,
           redis?: RedisHandle,
@@ -3352,6 +3356,7 @@ function catalogPorts(
             quoter: wiring.quoter,
             itemRefs,
             quoteReads: wiring.quoteReads,
+            unionReads,
             apps: loadLinkOpenApps(),
             verifiedPaths: VERIFIED_JUMP_PATHS,
             ...(db === undefined
@@ -5108,13 +5113,16 @@ export class AppModule {
     // One module object per import: Nest builds union and linking once. B1-22q: union reads
     // price.taobao.* (BR-PRICE-02) through content's configuration reader, per call. B1-04zzu
     // (D10-796 ② 甲): the 淘宝 refund archive keeps only 凑狸's stored orders, read by orders.
+    // union's own reads go through the open's read scope: inside an open's or a share's transaction
+    // they answer from what was read before it and take no second pooled connection.
     const union =
       options.entry === 'api' ||
       options.entry === 'worker' ||
       options.entry === 'stream' ||
       options.entry === 'admin'
         ? UnionModule.forRoot(undefined, {
-            config: contentReader,
+            config: (db, clock) => openScopedConfig(contentReader(db, clock)),
+            readScope: openScopedReader,
             taobaoOwnOrders: readOwnTaobaoOrderNos,
           })
         : undefined;

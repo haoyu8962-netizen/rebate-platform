@@ -14,9 +14,14 @@
 //   插入；插入失败时把号以不可枚举的 receive_seq 挂在响应对象上。取号失败只记一条 warn，照旧用身份列默认值
 //   插入。取号与插入各自自动提交（同一事务里取号出错会连带插入失败）。inner 抛错不取号。同一进程、同一 db
 //   句柄上的取号按响应到达次序逐个发出（前一个有了结果才发下一个）；改写与插入不排队。跨进程不保证次序。
+// - 调用方占着一条池连接（事务里）调联盟时，用 withArchivesAfter 包住那一段：其中的归档照常立即发起，但不等
+//   插入结束就交出结果（响应上不挂 raw_payload_id / receive_seq），等这一段结束、连接归还后再等它们写完，最多等
+//   ARCHIVE_WAIT_MS：到点记一条 warn 就交出结果，没写完的在后台继续写。归档插入自己仍要另借一条连接，只是事务不等它。
+//   否则每个调用方都占一条连接再等第二条，同时进行的数量达到池上限时全部互相等待。外层回滚不影响归档。
 // 演示适配器不经传输，因此从不归档。
 import type { DB } from '@couli/db';
 import { sql, type Insertable, type Kysely } from 'kysely';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { Clock, RootLogger } from '../../platform/index.ts';
@@ -242,6 +247,60 @@ function attach(
   });
 }
 
+interface StartedArchive {
+  /** Settles when the archive has been written or has failed; never rejects. */
+  readonly written: Promise<unknown>;
+  readonly logger: ArchiveDependencies['logger'];
+}
+
+/** The archives started inside the current withArchivesAfter, when there is one. */
+const startedArchives = new AsyncLocalStorage<StartedArchive[]>();
+
+/**
+ * The longest withArchivesAfter waits once its part has ended. The caller's idempotency lease runs
+ * on meanwhile, so the wait is kept well inside it.
+ */
+export const ARCHIVE_WAIT_MS = 10_000;
+
+/** Waits for the archives, at most ARCHIVE_WAIT_MS; those not written by then go on by themselves. */
+async function waitForArchives(archives: readonly StartedArchive[]): Promise<void> {
+  const [first] = archives;
+  if (first === undefined) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => resolve('late'), ARCHIVE_WAIT_MS);
+  });
+  try {
+    const written = Promise.all(archives.map((archive) => archive.written));
+    if ((await Promise.race([written, late])) !== 'late') return;
+    first.logger.warn(
+      {
+        event: 'union.raw_payload.archive_wait_expired',
+        started: archives.length,
+        waited_ms: ARCHIVE_WAIT_MS,
+      },
+      'union raw payload archives not written in time; answered without waiting further',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Runs `run`, which holds a pooled connection (a transaction) while it calls the union, and then,
+ * whether it succeeded or failed, waits for the raw payload archives its calls started, at most
+ * ARCHIVE_WAIT_MS. Inside it no union call waits for its archive row, so the transaction never
+ * waits for the second pooled connection that row's insert takes.
+ */
+export async function withArchivesAfter<T>(run: () => Promise<T>): Promise<T> {
+  const archives: StartedArchive[] = [];
+  try {
+    return await startedArchives.run(archives, run);
+  } finally {
+    await waitForArchives(archives);
+  }
+}
+
 type ArchiveValues = Omit<Insertable<DB['union_raw_payloads']>, 'id' | 'created_at'>;
 
 /** B2-19c: per database handle, settles when the last queued id draw has settled; never rejects. */
@@ -437,7 +496,14 @@ export function createArchivingTransport(
     } catch (error) {
       outcome = { ok: false, error };
     }
-    const archived = await archive(request, context, started, clock.now(), outcome);
+    const archiving = archive(request, context, started, clock.now(), outcome);
+    const later = startedArchives.getStore();
+    if (later !== undefined) {
+      later.push({ written: archiving, logger });
+      if (!outcome.ok) throw outcome.error;
+      return outcome.response;
+    }
+    const archived = await archiving;
     if (!outcome.ok) throw outcome.error;
     const { rawPayloadId, receiveSeq } = archived;
     if (rawPayloadId !== undefined) attach(outcome.response, 'raw_payload_id', rawPayloadId);
