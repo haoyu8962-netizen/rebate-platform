@@ -1,0 +1,26 @@
+id: B1-06zr
+repo: rebate-platform
+title: '分享页与口令兑换：按分享者当前的淘宝渠道关系核对分享 link'
+type: impl
+# 2026-12-23 入账（编排 D10-4358 由 B1-06zq 拆出，D10-4468 补卡）。只占位，不开工：规则补句要负责人定，由编排去问；定了以后先写入 08、升 SPEC_REF 与本卡指纹，再写规则测试。
+# 做：GET /v1/share-pages/{link_id} 与 POST /v1/share-pages/{link_id}/tpwd 共用的分享者授权核对，照补句实现；分享者没有更换过渠道关系的，应答与现在相同。
+# 补句要写明三件事：App 外分享页与口令怎么答；App 内打开同一条旧 link 怎么答，与前者是否一致；link 快照或当前绑定没有渠道关系编号时怎么答。
+# 不改：订单归属规则、冷却天数、接口、错误码清单、表结构、存储键名、生成分享与打开 link 的写入。补句若要求改到打开 link，先报编排改本卡范围。
+# 来由与证据：实现已在本机写成一版，外部评审提出的两条经复现没有成立；补句定下来以后按原文重新核对，重新评审，不引用此前结论。
+# 规则测试由 Codex 新会话按补句独立写，在主干上因断言而红；本来就绿的对照另立 test-change。动到已有冻结用例就停下报编排。
+refs: [BR-ATTR-05, BR-ATTR-10]
+refs_hash:
+  BR-ATTR-05: 06664391f2d7
+  BR-ATTR-10: 8604c3aaa9b7
+deps: []
+paths:
+  - 'apps/api/src/modules/linking/application/share-page{,.test}.ts'
+  - 'apps/api/src/modules/linking/infra/share-page-reads{,.test}.ts'
+test_paths:
+  - 'test/spec/linking/share-page-binding/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+status: todo
