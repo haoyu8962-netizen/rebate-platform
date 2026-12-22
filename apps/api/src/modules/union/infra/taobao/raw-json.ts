@@ -44,14 +44,19 @@ function sortedMembers(value: unknown): unknown {
 }
 
 /**
+ * JSON text of a parseTaobaoRawData value, whatever the order of its members (number literals as
+ * received): two values taobaoRowHash holds for the same give the same text.
+ */
+export function taobaoSortedJsonText(value: unknown): string {
+  return taobaoRawJsonText(sortedMembers(value));
+}
+
+/**
  * The first 32 hex digits of the sha256 of a parseTaobaoRawData row, whatever the order of its
  * members (number literals as received): the content mark of a refused refund / punishment row.
  */
 export function taobaoRowHash(row: unknown): string {
-  return createHash('sha256')
-    .update(taobaoRawJsonText(sortedMembers(row)))
-    .digest('hex')
-    .slice(0, 32);
+  return createHash('sha256').update(taobaoSortedJsonText(row)).digest('hex').slice(0, 32);
 }
 
 /**

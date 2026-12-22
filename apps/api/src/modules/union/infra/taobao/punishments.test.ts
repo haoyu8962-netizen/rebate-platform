@@ -195,6 +195,17 @@ it('[AC-B1-08zzm-UNIT#25] 对照：字段齐全的违规行不受单号长度上
   expect(reject).not.toHaveBeenCalled();
 });
 
+it('[AC-B1-08zzm-UNIT#29] 状态是对象、只是成员次序不同的同一行：内容指纹与原始状态都相同，数字保原文', () => {
+  const left: Omit<RejectedPunishRow, 'raw_payload_id'>[] = [];
+  for (const status of ['{"b":{"y":1.0,"x":[0]},"a":"2"}', '{"a":"2","b":{"x":[0],"y":1.0}}']) {
+    const row = `{${TRADE},"settle_month":"202610","punish_status":${status}}`;
+    expect(mapTaobaoPunish(rowOf(row), vi.fn(), (one) => left.push(one))).toBeNull();
+  }
+  expect(left).toHaveLength(2);
+  expect(left[1]).toEqual(left[0]);
+  expect(left[0]!.raw_status).toBe('{"a":"2","b":{"x":[0],"y":1.0}}');
+});
+
 it('[AC-B1-08zzm-UNIT#12] 对照：状态缺失、null、"--"、空串交出 null，文本与数字原样交出，都不算坏行', () => {
   const reject = vi.fn();
   const read = (status: string) =>

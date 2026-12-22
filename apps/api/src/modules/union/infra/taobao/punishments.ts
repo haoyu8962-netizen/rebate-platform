@@ -45,7 +45,12 @@ import {
   taobaoUnavailable,
   windowSeconds,
 } from './orders.ts';
-import { taobaoRawJsonText, taobaoRowHash, taobaoStorableText } from './raw-json.ts';
+import {
+  taobaoRawJsonText,
+  taobaoRowHash,
+  taobaoSortedJsonText,
+  taobaoStorableText,
+} from './raw-json.ts';
 
 /**
  * Punishment warnings. None carries an order number, an amount or a PID:
@@ -317,14 +322,15 @@ function skippedTradeId(row: unknown): string | null {
 
 /**
  * punish_status of a skipped record for the pending record: text the database can store and number
- * literals as delivered, anything else (true, an object, a list, text with a NUL) as its JSON text;
- * null when it has none.
+ * literals as delivered, anything else (true, an object, a list, text with a NUL) as its JSON text,
+ * members sorted as row_hash reads them, so that the same content leaves the same mark; null when it
+ * has none.
  */
 function skippedStatus(row: unknown): string | null {
   if (!isRecord(row) || row instanceof TaobaoRawNumber || absentText(row.punish_status))
     return null;
   const text = taobaoText(row.punish_status);
-  return text !== null && taobaoStorableText(text) ? text : taobaoRawJsonText(row.punish_status);
+  return text !== null && taobaoStorableText(text) ? text : taobaoSortedJsonText(row.punish_status);
 }
 
 /** A skipped row: warned, and handed to `reject` (when given) with what of it can be read. */
