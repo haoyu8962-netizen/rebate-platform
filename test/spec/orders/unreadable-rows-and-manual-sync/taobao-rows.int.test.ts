@@ -30,6 +30,7 @@ it.each([
     const s = await scenario(pool.db, 'rights');
     const bad = await s.order();
     const good = await s.order();
+    const before = await s.h.read(bad);
     const row = refund(bad.subOrderId);
     const neighbor = refund(good.subOrderId);
     const page = [{ ...row, refund_status: status, [field]: value }, neighbor];
@@ -49,6 +50,8 @@ it.each([
       '76391.29',
       '7639129',
     ]);
+    expect(await s.h.rightsRows(bad)).toEqual([]);
+    expect(await s.h.read(bad)).toEqual(before);
   },
   timeout,
 );
@@ -63,6 +66,7 @@ it(
       return Object.fromEntries(Object.entries(order).filter(([key]) => key.endsWith('_fen')));
     };
     const before = await amounts();
+    const orderBefore = await s.h.read(o);
     const money = await moneyOf(pool.db, s.h.appId);
     const row = { ...refund(o.subOrderId), refund_status: '2', tk_commission_fee_refund: null };
     await s.run([row]);
@@ -71,10 +75,14 @@ it(
     const first = await s.pending();
     expect(first).toMatchObject([{ order_id: o.orderId, status: 'open' }]);
     fieldAlert(s.w, /tk_commission_fee_refund|应扣佣金/, [o.subOrderId, row.refund_suit_id]);
+    expect(await s.h.rightsRows(o)).toEqual([]);
+    expect(await s.h.read(o)).toEqual(orderBefore);
     await s.run([row], 2);
     expect(await s.pending()).toMatchObject([{ id: first[0]!.id, status: 'open' }]);
     expect(await amounts()).toEqual(before);
     expect(await moneyOf(pool.db, s.h.appId)).toEqual(money);
+    expect(await s.h.rightsRows(o)).toEqual([]);
+    expect(await s.h.read(o)).toEqual(orderBefore);
   },
   timeout,
 );
@@ -147,6 +155,7 @@ it.each(['rights', 'punish'] as const)(
     await s.run([row]);
     const first = await s.pending();
     expect(first).toMatchObject([pendingRow(o.subOrderId, o.orderId)]);
+    if (kind === 'rights') expect(await s.h.rightsRows(o)).toEqual([]);
     s.w.clock.advanceMs(30_000);
     await s.run([row], 2);
     const refreshed = await s.pending();
@@ -207,10 +216,12 @@ it.each(['rights', 'punish'] as const)(
     expect(await capture(() => s.run([row]))).toMatchObject({ ok: false });
     expect(await s.pending()).toEqual([]);
     expect(await s.w.cursors()).toEqual(before);
+    if (kind === 'rights') expect(await s.h.rightsRows(o)).toEqual([]);
     broken = false;
     await expect(s.run([row], 2)).resolves.toBeUndefined();
     expect(await s.pending()).toMatchObject([pendingRow(o.subOrderId, o.orderId)]);
     await s.completed();
+    if (kind === 'rights') expect(await s.h.rightsRows(o)).toEqual([]);
   },
   timeout,
 );
@@ -272,6 +283,7 @@ it.each(['rights', 'punish'] as const)(
     expect(await capture(() => s.run([first, changed]))).toMatchObject({ ok: true });
     expect(await s.pending()).toMatchObject([pendingRow(o.subOrderId, o.orderId)]);
     await s.completed();
+    if (kind === 'rights') expect(await s.h.rightsRows(o)).toEqual([]);
   },
   timeout,
 );
@@ -400,6 +412,9 @@ it.each(['rights', 'punish'] as const)(
     await expectArchivedCount(s, field, 2);
     const numbers = orders.map((o) => o.subOrderId);
     fieldAlert(s.w, field, numbers);
+    if (kind === 'rights') {
+      for (const o of orders) expect(await s.h.rightsRows(o)).toEqual([]);
+    }
   },
   timeout,
 );
