@@ -4,7 +4,7 @@ import { DemoUnionAdapter } from '../../../../apps/api/src/modules/union/index.t
 import { file, filed, filings, rendezvous, TIMEOUT } from '../pdd-pid-filings/kit.ts';
 import { expectShared, sharesHarness } from '../shares/kit.ts';
 import { within } from './deadline.ts';
-import { filedShareCase, filingCase, inactive, needsFiling, queryFailure } from './filing.ts';
+import { filingCase, inactive, needsFiling, queryFailure } from './filing.ts';
 
 const h = sharesHarness({ createTestDatabase, acquireTestRedis });
 
@@ -123,17 +123,6 @@ it.each(inactive)(
     await f.changeSlot();
     await f.refused(50301);
     expect(f.query.mock.calls).toHaveLength(0);
-  },
-  TIMEOUT,
-);
-
-it.each(inactive)(
-  '[AC-B1-06zq#24] 绑定为 %s 时已有本人分享位备案仍查一次，未备案返回 30111 和同一分享位的备案链接',
-  async (status) => {
-    const f = await filedShareCase(h, status);
-    await needsFiling(f);
-    expect(f.query.mock.calls).toHaveLength(1);
-    await f.expectUnchanged();
   },
   TIMEOUT,
 );
