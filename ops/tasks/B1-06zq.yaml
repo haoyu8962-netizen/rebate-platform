@@ -1,0 +1,36 @@
+id: B1-06zq
+repo: rebate-platform
+title: '转链、分享与进店：一次请求只用自己的事务连接；拼多多分享按分享位核对备案'
+type: impl
+# 2026-12-22 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。不改接口、错误码清单、表结构、存储键名、归属字段的写入内容与时机、已有规则测试；不碰生产，各平台转链与「进店」开关不变。做：
+# (1) 打开链接、links/convert、生成分享：联盟适配器自己要读的配置与推广位在开事务前读好，事务里只用读好的值；联盟原始报文归档照常立即发起，等事务结束、连接归还后再等它写完才应答，外层回滚不影响归档。联盟调用本身仍在事务内，不改连接池大小与超时。
+# (2) 进店签发授权 state 的那次事务：开关、来源、转链开关与原因、授权方式、推广位在开事务前读好；绑定状态、封禁、state 与幂等记录仍在事务里读写。
+# (3) shares.ts：绑定可用时也按分享位查备案行（BR-ID-22），有就继续，没有才查询一次；已备案补记该位后继续，未备案回 30111，备案链接按分享位生成（union-auth-url.ts 加进程内可选参数，公开接口不变）；查询失败回 50303。所用账号没有生效的分享位回 50301。转链前推广位与核对过的不一致时回 50303，不转链、不登记 link。
+# 来由与证据：实现已在本机写成。(3) 外部评审通过；(1)(2) 只经 Claude 子代理验收，没有外部评审。入账后重新评审，不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的六份材料补缺；材料逐份定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：pdd-pid-filings/{share-checked-slot,share-filed-slot}，shop-open/{concurrent,one-connection}，wiring/{union-call-connections,union-call-reads}。
+# 不在本单：分享页与口令兑换（share-page.ts、share-page-reads.ts）由编排 D10-4358 拆为 B1-06zr，另行入账。登 FU：归档等待加时限；淘宝授权绑定提交也只用自己的连接；link 登记的推广位按所用联盟账号取（归属字段，本单不改），同一 App 启用同平台第二个联盟账号之前完成。
+# 规则：D10-4358 定的 BR-ATTR-05、BR-ATTR-10、BR-ID-22 补句（没有生效分享位回 50301、备案查询失败回 50303 等）随规划仓的规则 PR 合入，指纹会变：money 评审前升 SPEC_REF、重算本卡指纹，与原文不同的以原文为准。
+# 证据边界：测试机真库；(1) 为京东、拼多多真实适配器加假上游，淘宝真实适配器整条路径没有跑；(2)(3) 为演示适配器。拼多多备案按推广位生效待 CAP-PDD-05，staging 与真实平台都没有跑。
+refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
+refs_hash:
+  BR-ATTR-05: 655fe77b6d9b
+  BR-ATTR-10: a49eb8013b1b
+  BR-ID-20: 1ffd995f311a
+  BR-ID-22: d56b046f5b7c
+  BR-PRICE-21: 1a540ab31805
+deps: []
+paths:
+  - 'apps/api/src/app.module.ts' # 只改 union 与 linking 的装配
+  - 'apps/api/src/modules/linking/linking.module.ts'
+  - 'apps/api/src/modules/linking/application/{link-open-reads,link-open-taobao,link-open-wiring,shares,shop-open,union-auth-url}{,.test}.ts'
+  - 'apps/api/src/modules/union/{index,union.module}{,.test}.ts'
+  - 'apps/api/src/modules/union/application/taobao-price-settings.ts'
+  - 'apps/api/src/modules/union/infra/archive{,.test}.ts'
+test_paths:
+  - 'test/spec/linking/share-filing-and-connections/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+  - 'test/spec/union/**'
+status: todo

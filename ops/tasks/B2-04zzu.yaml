@@ -1,0 +1,40 @@
+id: B2-04zzu
+repo: rebate-platform
+title: '结算：批次的快照检查与逐单执行共用同一个会计日；事务内的开关与配置读取用调用方的连接'
+type: impl
+# 2026-12-22 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。不改接口、应答码、状态机、表结构、配置键与默认值、连接池大小、金额口径与已有规则测试。
+# 做：(1) batch/executor/executor.ts：开始执行（SB5）与接管续跑（SB9）都只在快照检查之前取一次会计日，快照检查与逐单循环共用；之后跨日由现有的逐单跨日检查处理，批次保持 EXECUTING，按 BR-FUND-04 细则「执行中跨日」④ 等快照后续跑。不新增状态与分支。
+# (2) 黑名单复核扣回的确认（blacklist-clawback.ts、settlement.module.ts、app.module.ts）：入口开关在本次确认的事务里读，读取的先后位置不变。
+# (3) 同一写法一并改，都在 settlement：批次执行的两个开关（executor.ts）、入账后核对的开关（credit-order.ts、beneficiary-credit.ts）、出账的容差 / 批次上限 / 入账开关（bill/job.ts）、返利判定的结算周期取法 / 未映射暂缓 / 京东退件数开关（rebate.ts）、入账后同步的差错单与京东退件数开关（clawback-order.ts），由 worker/assemble.ts 与 app.module.ts 接线。读取次数、默认值与判定结果不变。
+# 来由与证据：实现已在本机写成。(1) 外部评审第 1 轮不通过（实现认可，所附本机测试材料有一条断言写错），去掉那一条后第 2 轮通过；(2)(3) 第 1 轮通过。入账后重新做 money 评审，不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的五份材料补缺；材料逐份定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：batch-executor/rollover-start，blacklist-clawback/concurrent-confirm，one-connection/{kit,order-ports,worker}。请 money 评审确认：(3) 新增的按事务读取的端口在类型上可选（(2) 为必填），不给时退回原读法；生产装配全部给出，由规则测试守住。不做：调账生成（adjust/generate.ts）、orders 同步流程自身的配置读取、scripts/jd-remaining-zero-reevaluate.ts，均维持现状。已知、未改，登 FU：单条入账事务的提交动作本身跨过日切的，按 BR-FUND-04 细则 ④ 现文处理；ledger.credit_postcheck.enabled 本单只改读取位置，先按「默认开，只供故障时临时关闭」登记，是否删除另定（D10-4358）。规则：D10-4358 定的 BR-FUND-01（第一条明细开始前跨日）、BR-FUND-02、BR-FUND-19 补句随规划仓的规则 PR 合入，指纹会变：money 评审前升 SPEC_REF、重算本卡指纹，与原文不同的以原文为准。证据边界：测试机真库与合成数据，没有生产负载；停下后由调度续跑一步只核对过代码。
+refs:
+  - BR-ATTR-26
+  - BR-FUND-01
+  - BR-FUND-02
+  - BR-FUND-03
+  - BR-FUND-04
+  - BR-FUND-18
+  - BR-FUND-19
+  - BR-FUND-20
+refs_hash:
+  BR-ATTR-26: 2764b31ac92d
+  BR-FUND-01: 521dbf5aee39
+  BR-FUND-02: e33b5a1ec5af
+  BR-FUND-03: 79c4dd948e09
+  BR-FUND-04: faf2ddd22d5b
+  BR-FUND-18: c7ebd23ee75e
+  BR-FUND-19: 1d2880a5a146
+  BR-FUND-20: c29dae35777c
+deps: []
+paths:
+  - 'apps/api/src/app.module.ts' # 只改 settlement 两个端口的配置接线
+  - 'apps/api/src/modules/settlement/{settlement.module,application/blacklist-clawback,batch/executor/executor,bill/job,clawback/clawback-order}.ts'
+  - 'apps/api/src/modules/settlement/{credit/credit-order,credit/beneficiary/beneficiary-credit,rebate/application/rebate,worker/assemble}.ts'
+test_paths:
+  - 'test/spec/settlement/accounting-day-and-connections/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/{settlement,orders}/**'
+status: todo
