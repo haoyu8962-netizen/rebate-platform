@@ -19,7 +19,7 @@
 // msg are STEP_UP_FAILURE, so the body is stage ⑫'s 10003 byte for byte apart from trace_id.
 // BR-ID-31 / BR-ID-36 / BR-WDR-02: the hit of a 44001 and a vendor answer the claim's transaction did
 // not keep are written after that transaction ended and gave its connection back, and before the
-// answer is sent, inside the request's admission slot (settlingOwed, payout-bank-card.ts「Owed
+// answer is sent, inside the request's admission slot (owedWrites, payout-bank-card.ts「Owed
 // writes」).
 // A bank card is admitted first (bankCardAdmission: such a request needs a second connection beside
 // the claim's); over the limit it is 42901 with Retry-After before the step-up and the claim, so
@@ -170,7 +170,7 @@ export class PayoutAccountController {
       deviceId: principal.device_id,
     };
     const save = () =>
-      change.settlingOwed((owed) =>
+      change.owedWrites.settle((owed) =>
         withStepUp(request, (stepUp) =>
           idempotency.executeInTransaction(
             {

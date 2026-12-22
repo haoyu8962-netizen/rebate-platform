@@ -723,8 +723,8 @@ export async function settlingOwed<T>(
 
 /** PUT /v1/me/payout-account's two bodies, as the controller calls them inside the claim. */
 export interface PayoutAccountChange {
-  /** Both methods' claims run inside it: it creates `owed` and writes what they leave there. */
-  settlingOwed<T>(claim: (owed: OwedWrites) => Promise<T>): Promise<T>;
+  /** Both saves' claims run inside it: it creates `owed` and writes what they leave there. */
+  readonly owedWrites: OwedWritesSettlement;
   /** B1-13e's Alipay save, unchanged (9.2 #1), behind the re-verification gate. */
   saveAlipay(
     trx: Transaction<DB>,
@@ -738,6 +738,11 @@ export interface PayoutAccountChange {
   ): Promise<BankCardSubmitResult | ReverifyRefusal>;
   /** Every bank-card request runs inside it, claim included (file header「Connections」). */
   readonly bankCardAdmission: BankCardAdmission;
+}
+
+/** settlingOwed (above) over the change's own dependencies. */
+export interface OwedWritesSettlement {
+  settle<T>(claim: (owed: OwedWrites) => Promise<T>): Promise<T>;
 }
 
 /** Runs `work` in a slot, given back however `work` ends; a refused `work` never starts. */
@@ -771,7 +776,9 @@ export function createPayoutAccountChange(
   });
   const binding = createBankCardBinding({ ...options, accounts });
   return Object.freeze({
-    settlingOwed: <T>(claim: (owed: OwedWrites) => Promise<T>) => settlingOwed(options, claim),
+    owedWrites: Object.freeze({
+      settle: <T>(claim: (owed: OwedWrites) => Promise<T>) => settlingOwed(options, claim),
+    }),
     saveAlipay: async (
       trx: Transaction<DB>,
       command: SaveAlipayCommand & PayoutAccountDevice,
