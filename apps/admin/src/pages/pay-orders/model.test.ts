@@ -238,7 +238,9 @@ function createServer(order: PayOrder, answers: Answer[] = []) {
   }
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    // The server finds an id in either case.
+    const pathname = url.pathname.replace(ORDER_ID.toUpperCase(), ORDER_ID);
     if ((init?.method ?? 'GET') === 'GET') {
       reads += 1;
       if (holding) await new Promise<void>((resolve) => held.push(resolve));
@@ -552,6 +554,14 @@ it.each([
     expect(modal.textContent).not.toContain('退款记录');
   },
 );
+
+it('[AC-F1-13d-U#23] 地址里的支付单号是大写：应答用规范写法，照样算受理', async () => {
+  const server = createServer(PAID, [accepted]);
+  await mount(server, `pay-orders/${ORDER_ID.toUpperCase()}`);
+  await fillAndSubmit(await openRefund(PLACES[0]));
+  await waitFor(() => expect(dialogs()).toEqual([]));
+  expect(server.sent).toHaveLength(1);
+});
 
 describe('异常收款重开前的核对提示', () => {
   const warned = (modal: HTMLElement): boolean =>

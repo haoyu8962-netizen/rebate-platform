@@ -226,7 +226,8 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
     refund.start({
       url: orderRefundUrl(payOrderId),
       targetType: 'pay_order',
-      targetId: payOrderId,
+      // As the server gives it: the address may spell the same id in capitals.
+      targetId: order.pay_order_id,
       label: t.refundTarget(order.out_trade_no),
       refundable,
       refundableNote: t.refundableNote,

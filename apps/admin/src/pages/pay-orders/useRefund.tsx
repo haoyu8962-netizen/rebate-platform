@@ -72,9 +72,9 @@ export interface RefundHandlers {
 /**
  * Keys of the refund submits not known to be accepted or refused, by refund address. Kept per data
  * provider (one per running console), so leaving the page and coming back does not lose them; over
- * a browser reload the marker of `RefundTarget.repeat` stands for them. A key stays until its own dialog gets an acceptance and shows it: what a
- * later dialog (another key) is answered says nothing about it, and an acceptance that arrives
- * after the page was left was seen by nobody.
+ * a browser reload the marker of `RefundTarget.repeat` stands for them. A key stays until its own
+ * dialog gets an acceptance and shows it: what a later dialog (another key) is answered says
+ * nothing about it, and an acceptance that arrives after the page was left was seen by nobody.
  */
 const openKeys = new WeakMap<object, Map<string, Set<string>>>();
 
