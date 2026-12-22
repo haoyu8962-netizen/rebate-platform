@@ -154,6 +154,18 @@ export interface LinkOpenCachedJump {
   readonly tag?: string;
 }
 
+/**
+ * Whether a cached jump was built for this plan variant and port tag. An entry stored without a
+ * tag never serves an open that has one (B1-06zu: jd entries stored before they were tagged).
+ */
+export function builtFor(
+  entry: Pick<LinkOpenCachedJump, 'variant' | 'tag'>,
+  variant: string | undefined,
+  tag: string | undefined,
+): boolean {
+  return (entry.variant ?? undefined) === variant && (entry.tag ?? undefined) === tag;
+}
+
 export interface LinkOpenConversionInput {
   readonly owner: LinkOpenOwnerResult;
   /** The latest re-check item of this flight, when one was fetched (BR-PRICE-08 page source). */
@@ -232,7 +244,7 @@ export interface LinkOpenConversionPort {
   /**
    * B1-06f: what a cached jump of this open must have been built with, read after authorize
    * (Taobao: the snapshot user's active relation_id, BR-ID-17 — never a jump of an earlier
-   * binding). Stored with the entry and compared on read; absent or undefined: no tag.
+   * binding; jd: the open's own slot, B1-06zu). Stored with the entry and compared on read; absent or undefined: no tag.
    */
   cacheTag?(owner: LinkOpenOwnerResult, noRebate: boolean): string | undefined;
 }
@@ -712,8 +724,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     if (entry === null) return null;
     const fetchedMs = Date.parse(entry.fetchedAt);
     if (!Number.isFinite(fetchedMs)) return null;
-    if ((entry.variant ?? undefined) !== key.variant) return null;
-    if ((entry.tag ?? undefined) !== tag) return null;
+    if (!builtFor(entry, key.variant, tag)) return null;
     const nowMs = clock.now().getTime();
     const expireMs = Date.parse(entry.jump.expire_at);
     if (!Number.isFinite(expireMs) || nowMs >= expireMs) return null;

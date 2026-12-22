@@ -14,13 +14,17 @@ import {
   createDemoUnionAuthApps,
   parseTaobaoSdkAppRef,
 } from '../infra/auth-apps.ts';
+import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import {
+  composeTaobaoConversion,
   issueTaobaoAuthState,
   taobaoCacheTag,
   taobaoTaoke,
   type TaobaoAuthIssueDeps,
   type TaobaoAuthorized,
+  type TaobaoLinkOpenOptions,
 } from './link-open-taobao.ts';
+import { createWiredConversion } from './link-open-wiring.ts';
 
 // Synthetic union account ids (two accounts of one app) and slots.
 const ACCOUNT_X = '0199a3b4-5c6d-7000-8000-0000000000a1';
@@ -241,4 +245,91 @@ describe('issueTaobaoAuthState sdk_app_key (B1-04zzzzr)', () => {
     const silent = await issue(['sdk_token', 'web_code'], { sdkRef: '' });
     expect(silent.refused.data).toMatchObject({ auth_methods: ['web_code'] });
   });
+});
+
+describe('the conversion port the open and the convert share (B1-06zu)', () => {
+  const USER = '0199a3b4-5c6d-7000-8000-0000000000e1';
+
+  /** The composed port over synthetic readers; `slot` is the scene's active slot now. */
+  function port() {
+    const state = { slot: { pid: 'synthetic-jd-1', union_account_id: ACCOUNT_X } };
+    const getActivePid = vi.fn(async (query: Record<string, unknown>) => ({
+      ...state.slot,
+      app_id: query['appId'],
+      platform: query['platform'],
+      pid_scene: query['pidScene'],
+      status: 'active',
+    }));
+    const unionReads = { prepare: vi.fn(async () => undefined) };
+    const options = {
+      clock: new FixedClock('2032-04-01T00:00:00.000Z'),
+      config: { configValue: async () => null },
+      pids: { getActivePid },
+      attrCodes: { attrCode: async () => 'synth001' },
+      logger: { warn: vi.fn() },
+      appEnv: 'staging',
+      environment: { appEnv: 'staging', apps: { apps: {} }, verifiedPaths: {} },
+      unionReads,
+    } as unknown as TaobaoLinkOpenOptions;
+    return {
+      conversion: composeTaobaoConversion(options, createWiredConversion(options)),
+      state,
+      getActivePid,
+      unionReads,
+    };
+  }
+
+  function jdOwner(): LinkOpenOwnerResult {
+    return {
+      link: { app_id: 'synthetic-app', platform: 'jd', link_id: 'synthetic-link', lk: null },
+      identitySnapshot: { user_id: USER, pid: 'synthetic-old', pid_scene: 'self_buy' },
+    } as unknown as LinkOpenOwnerResult;
+  }
+
+  it('[AC-B1-06zu-UNIT#3] a jd open is tagged by the slot its authorization settled on, read once', async () => {
+    const { conversion, state, getActivePid } = port();
+    async function tagOf(noRebate: boolean): Promise<string | undefined> {
+      const owner = jdOwner();
+      const before = getActivePid.mock.calls.length;
+      const answer = await conversion.authorize!({
+        caller: { appId: 'synthetic-app', userId: USER, deviceId: null },
+        owner,
+        noRebate,
+        client: 'ios',
+        installed: 'unknown',
+        traceId: 'synthetic-trace',
+      } as unknown as Parameters<NonNullable<typeof conversion.authorize>>[0]);
+      expect(answer).toEqual({ kind: 'allowed' });
+      const tag = conversion.cacheTag!(owner, noRebate);
+      expect(getActivePid.mock.calls.length - before).toBe(1);
+      return tag;
+    }
+    const noRebateTag = await tagOf(true);
+    expect(noRebateTag).toBeTypeOf('string');
+    expect(await tagOf(true)).toBe(noRebateTag);
+    const plain = await tagOf(false);
+    expect(plain).toBeTypeOf('string');
+    expect(plain).not.toBe(noRebateTag);
+
+    state.slot = { pid: 'synthetic-jd-2', union_account_id: ACCOUNT_X };
+    const moved = await tagOf(false);
+    expect(moved).not.toBe(plain);
+    state.slot = { pid: 'synthetic-jd-2', union_account_id: ACCOUNT_Y };
+    expect(await tagOf(false)).not.toBe(moved);
+  });
+
+  it.each(['taobao', 'jd', 'pdd'] as const)(
+    "[AC-B1-06zu-UNIT#4] %s: the union adapters' reads are prepared with the plan",
+    async (platform) => {
+      const { conversion, unionReads } = port();
+      const plan = {
+        appId: 'synthetic-app',
+        platform,
+        callerUserId: USER,
+        identities: [{ userId: USER, pidScene: 'self_buy', noRebate: false }],
+      } as Parameters<NonNullable<typeof conversion.prepare>>[0];
+      await conversion.prepare!(plan);
+      expect(unionReads.prepare.mock.calls).toEqual([[plan]]);
+    },
+  );
 });

@@ -22,6 +22,7 @@ import type { Clock } from '../../platform/index.ts';
 import {
   UnionIdentity,
   type ItemRef,
+  type UnionPidRow,
   type UnionPidService,
   type UnionRegistry,
 } from '../../union/index.ts';
@@ -281,6 +282,14 @@ interface IdentityDeps {
   readonly logger: LinkConversionOptions['logger'];
 }
 
+/** The active slot a conversion's identity was built from: its pid and union account. */
+export type ConversionSlot = Pick<UnionPidRow, 'pid' | 'union_account_id'>;
+
+interface BuiltIdentity {
+  readonly identity: LinkingUnionIdentity;
+  readonly slot: ConversionSlot;
+}
+
 /**
  * The server-built UnionIdentity of one conversion (BR-ATTR-05/06/08): the slot, the attr_code,
  * the jd user key mode and the lk. Shared by convert and the pre-re-check check (B1-22n) so both
@@ -314,7 +323,7 @@ function createIdentityBuilder(deps: IdentityDeps) {
     traceId: string,
     unionAccountId: string | undefined,
     renewedCode?: string | null,
-  ): Promise<LinkingUnionIdentity> {
+  ): Promise<BuiltIdentity> {
     const { link, identitySnapshot } = owner;
     const appId = link.app_id;
     const pidScene = noRebate ? 'self_buy' : identitySnapshot.pid_scene;
@@ -340,14 +349,16 @@ function createIdentityBuilder(deps: IdentityDeps) {
       );
       throw paused('linking: no active promotion slot');
     }
+    const slot: ConversionSlot = { pid: row.pid, union_account_id: row.union_account_id };
     if (noRebate) {
-      return new LinkingUnionIdentity({
+      const identity = new LinkingUnionIdentity({
         appId,
         platform,
         promotionSlot: row.pid,
         userKey: 'no_rebate',
         ...(platform === 'pdd' ? { customParameters: { app: 'n', sc: 'self_buy' } } : {}),
       });
+      return { identity, slot };
     }
     const attrCode = await attrCodeOf(attrCodes, appId, identitySnapshot.user_id);
     if (attrCode === null || !ATTR_CODE.test(attrCode)) {
@@ -371,24 +382,26 @@ function createIdentityBuilder(deps: IdentityDeps) {
     // B1-08s (BR-ATTR-15, BR-ATTR-06): the lk of this conversion's link, while the switch is JSON
     // true now; otherwise byte for byte the identity without it.
     const lk = await injectedLinkCode(owner, renewedCode);
-    return platform === 'jd'
-      ? new LinkingUnionIdentity({
-          appId,
-          platform,
-          promotionSlot: row.pid,
-          userKey: attrCode,
-          subUnionId: lk === null ? `n_${attrCode}` : `n_${attrCode}_${lk}`,
-        })
-      : new LinkingUnionIdentity({
-          appId,
-          platform,
-          promotionSlot: row.pid,
-          userKey: attrCode,
-          customParameters:
-            lk === null
-              ? { app: 'n', uid: attrCode, sc: pidScene }
-              : { app: 'n', uid: attrCode, sc: pidScene, lk },
-        });
+    const identity =
+      platform === 'jd'
+        ? new LinkingUnionIdentity({
+            appId,
+            platform,
+            promotionSlot: row.pid,
+            userKey: attrCode,
+            subUnionId: lk === null ? `n_${attrCode}` : `n_${attrCode}_${lk}`,
+          })
+        : new LinkingUnionIdentity({
+            appId,
+            platform,
+            promotionSlot: row.pid,
+            userKey: attrCode,
+            customParameters:
+              lk === null
+                ? { app: 'n', uid: attrCode, sc: pidScene }
+                : { app: 'n', uid: attrCode, sc: pidScene, lk },
+          });
+    return { identity, slot };
   }
 
   return { identityFor };
@@ -402,6 +415,8 @@ export interface ConversionPrecheckInput {
   readonly traceId: string;
   /** The account in use (the Pinduoduo composition); absent: the scene's slot app-wide (jd). */
   readonly unionAccountId?: string;
+  /** B1-06zu: told the slot that identity carries, which a jd open's cache tag names. */
+  readonly onSlot?: (slot: ConversionSlot) => void;
 }
 
 /**
@@ -422,7 +437,14 @@ export function createConversionPrecheck(options: IdentityReaders) {
     const { owner } = input;
     const platform = owner.link.platform;
     if (platform !== 'jd' && platform !== 'pdd') return;
-    await identityFor(owner, platform, input.noRebate, input.traceId, input.unionAccountId);
+    const { slot } = await identityFor(
+      owner,
+      platform,
+      input.noRebate,
+      input.traceId,
+      input.unionAccountId,
+    );
+    input.onSlot?.(slot);
   };
 }
 
@@ -515,7 +537,7 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
     const platform = link.platform as 'jd' | 'pdd';
     const caller = await callerContext.current();
     const noRebate = effectiveNoRebate(caller, owner, input.noRebate);
-    const identity = await identityFor(
+    const { identity } = await identityFor(
       owner,
       platform,
       noRebate,

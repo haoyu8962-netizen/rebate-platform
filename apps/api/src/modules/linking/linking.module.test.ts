@@ -25,7 +25,19 @@ import {
   parseTaobaoSdkAppRef,
   taobaoSdkAppRef,
 } from './infra/auth-apps.ts';
-import { authAppsFor, taobaoBindingExchanger } from './linking.module.ts';
+import { LinkConvertService } from './application/link-convert.ts';
+import { LinkOpenService } from './application/link-open.ts';
+import * as wiring from './application/link-open-wiring.ts';
+import * as sharing from './application/shares.ts';
+import {
+  LinkingModule,
+  authAppsFor,
+  taobaoBindingExchanger,
+  type LinkOpenPorts,
+} from './linking.module.ts';
+
+vi.mock('./application/link-open-wiring.ts', { spy: true });
+vi.mock('./application/shares.ts', { spy: true });
 
 const APP_ID = 'unit-app';
 const USER_ID = 'unit-user';
@@ -227,3 +239,39 @@ it('[AC-B1-04zzzzs-UNIT#7] 模块接线：appKey 只有空白时签发不再静�
   const bind = vi.fn<UnionBindPublisher>();
   expect(taobaoBindingExchanger(livePorts(bind), appConfig).filingReady(ACCOUNT)).toBe(false);
 });
+
+it.each([
+  // The open, Taobao's included: createTaobaoLinkOpen composes over createWiredLinkOpen.
+  ['打开链接', LinkOpenService, () => vi.mocked(wiring.createWiredLinkOpen).mock.calls],
+  ['links/convert', LinkConvertService, () => vi.mocked(wiring.createWiredConversion).mock.calls],
+  ['生成分享', sharing.SharesService, () => vi.mocked(sharing.createShares).mock.calls],
+] as const)(
+  '[AC-B1-06zu-UNIT#5] 模块接线：%s把联盟适配器的预读传到下一层',
+  (_name, service, calls) => {
+    vi.clearAllMocks();
+    const unionReads: LinkOpenPorts['unionReads'] = { prepare: vi.fn(async () => undefined) };
+    const ports = {
+      ...livePorts(vi.fn<UnionBindPublisher>()),
+      quoter: {},
+      itemRefs: {},
+      quoteReads: { prepare: vi.fn() },
+      unionReads,
+      apps: { apps: {} },
+      verifiedPaths: {},
+      convert: { products: {}, itemRefs: {}, urlParser: {} },
+      shares: { verifiedBirthDate: vi.fn() },
+    } as unknown as LinkOpenPorts;
+    const provider = LinkingModule.forRoot(() => ({ configValue: async () => null }))
+      .providers!.map(
+        (entry) => entry as { provide?: unknown; useFactory?: (...args: unknown[]) => unknown },
+      )
+      .find((entry) => entry.provide === service);
+    // The injection list of openParts, in its order; none of these is called while composing.
+    const clock = new FixedClock('2032-04-01T00:00:00.000Z');
+    const [db, idempotency, process, logger] = [{}, {}, { flights: undefined, cache: {} }, {}];
+    const readers = [{ current: vi.fn() }, {}, {}, { getActivePid: vi.fn() }, {}, undefined];
+    provider!.useFactory!(db, idempotency, ports, process, liveConfig(), clock, logger, ...readers);
+    expect(calls()).toHaveLength(1);
+    expect((calls()[0]![0] as { unionReads?: unknown }).unionReads).toBe(unionReads);
+  },
+);
