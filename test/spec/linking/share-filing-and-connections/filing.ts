@@ -9,7 +9,7 @@ import {
   planValues,
   type IdentityCall,
 } from '../pdd-auth-link/kit.ts';
-import { file, filings, setBinding } from '../pdd-pid-filings/kit.ts';
+import { EARLIER, file, filed, filings, setBinding } from '../pdd-pid-filings/kit.ts';
 import {
   bodyOf,
   cardWith,
@@ -130,6 +130,40 @@ export async function filingCase(h: SharesHarness, status: Status = 'active') {
 }
 
 type Case = Awaited<ReturnType<typeof filingCase>>;
+
+export async function filedShareCase(
+  h: SharesHarness,
+  status: (typeof inactive)[number] | 'blocked',
+) {
+  const f = await filingCase(h, status);
+  const { tenant, uid, pid } = f;
+  await file(tenant, uid, pid);
+  const records = () =>
+    tenant.db
+      .selectFrom('union_pdd_pid_filings')
+      .selectAll()
+      .where('app_id', '=', tenant.appId)
+      .execute();
+  const bindings = () =>
+    tenant.db
+      .selectFrom('union_bindings')
+      .select(['id', 'status', 'union_account_id'])
+      .where('app_id', '=', tenant.appId)
+      .where('user_id', '=', uid)
+      .where('platform', '=', 'pdd')
+      .execute();
+  const original = await records();
+  expect(original).toMatchObject([filed(tenant, uid, pid, EARLIER)]);
+  const before = await bindings();
+  expect(before).toMatchObject(status === 'absent' ? [] : [{ status }]);
+
+  async function expectUnchanged() {
+    expect(await records()).toEqual(original);
+    expect(await bindings()).toEqual(before);
+  }
+
+  return { ...f, expectUnchanged };
+}
 
 export async function needsFiling(f: Case) {
   f.query.mockResolvedValue({ authorized: false });
