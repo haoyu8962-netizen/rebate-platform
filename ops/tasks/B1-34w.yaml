@@ -1,6 +1,6 @@
 id: B1-34w
 repo: rebate-platform
-title: '后台操作日志：其余未登记审计动作（联盟账号与推广位、分佣规则、内容与选品、通知渠道、平台图标、风控规则启停等）补进审计视图，清空待登记名单'
+title: '后台操作日志：其余未登记审计动作（联盟账号与推广位、分佣规则、内容与选品、通知渠道、平台图标等）补进审计视图，清空待登记名单'
 type: impl
 # 2026-12-22 入账（同 B1-34v：体检报告 FU-OPLOG-PERMISSION-BLANK，定位 couli-runs/FU-OPLOG-PERMISSION-BLANK/locate.md，编排 D10-4323 拆两张，本卡在 B1-34v 之后）。只改审计视图（读侧推导），不动写入侧。
 # 现状：见 B1-34v——动作不在 apps/api/src/modules/admin/domain/audit-log-view.ts 的 RULES 就三栏全 null、筛不到；B1-34v 合并后，本卡范围内的动作都在它加的「待登记名单」里。
