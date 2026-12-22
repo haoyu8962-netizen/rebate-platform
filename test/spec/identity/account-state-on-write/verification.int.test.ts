@@ -5,12 +5,13 @@ import {
   type TestDatabase,
   type TestRedis,
 } from '@couli/db/testing';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { client, nothingMoved } from '../../payout/withdraw-no-step-up/kit.ts';
 import * as labor from '../labor-agreement/kit.ts';
 import * as accounts from '../payout-account/kit.ts';
 import * as real from '../realname/kit.ts';
-import { cooling, deletion, duringDeletion, response, unstored } from './race.ts';
+import { bounded, cooling, deletion, duringDeletion, queued, response, unstored } from './race.ts';
 
 let database: TestDatabase;
 let redis: TestRedis;
@@ -99,6 +100,46 @@ for (const [n, verified] of [
   });
 }
 
+// 让提现在风控检查处等到注销成功。不能占余额行，届时提现已锁住本人行，注销只能排在后面。
+const duringWithdrawal: typeof duringDeletion = async (kit, f, key, send) => {
+  const d = await deletion(kit, f.appId, f.uid);
+  const holder = await kit.db.startTransaction().execute();
+  let pending!: ReturnType<typeof send>;
+  let waited = false;
+  try {
+    await sql`SET LOCAL lock_timeout = '5s'`.execute(holder);
+    await holder
+      .withSchema('app')
+      .insertInto('risk_rules')
+      .values({
+        id: randomUUID(),
+        app_id: f.appId,
+        rule_id: 'SAME_DEVICE_MULTI_ACCOUNT',
+        scene: 'withdrawal',
+        conditions: {},
+        risk_action: 'manual_review',
+        status: 'enabled',
+        version: 1,
+        created_at: kit.clock.now(),
+        updated_at: kit.clock.now(),
+      })
+      .execute();
+    pending = send();
+    waited = await queued(kit.db, pending);
+    expect(await response(d.apply)).toMatchObject({ code: 0 });
+  } finally {
+    await holder.rollback().execute();
+    await bounded(Promise.allSettled([pending]));
+  }
+  expect(await response(send, await pending)).toMatchObject(cooling);
+  expect(waited).toBe(true);
+  await unstored(kit.db, f.appId, key);
+  return async (code = 0) => {
+    expect(await response(d.cancel)).toMatchObject({ code: 0 });
+    expect(await response(send)).toMatchObject({ code });
+  };
+};
+
 for (const [n, enough] of [
   [32, true],
   [33, false],
@@ -109,7 +150,8 @@ for (const [n, enough] of [
     const key = randomUUID();
     const before = await c.state();
     const submit = () => c.post({ key });
-    const resume = await duringDeletion(kit, c.f, key, submit);
+    const arrange = enough ? duringWithdrawal : duringDeletion;
+    const resume = await arrange(kit, c.f, key, submit);
     const after = await c.state();
     expect(after.withdrawals).toEqual([]);
     expect(after.vouchers).toEqual([]);

@@ -1,8 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import * as admin from '../../orders/admin-assign/db-kit.ts';
-import { targetRefused } from '../../orders/admin-assign/kit.ts';
+import { useHarness } from '../../admin/auth/kit.ts';
+import {
+  ANSWER,
+  GRANTS,
+  REASON,
+  accepted,
+  orderNow,
+  orderPath,
+  refused,
+  seedOrder,
+  setup,
+  type Scenario,
+} from '../../orders/admin-mounts/kit.ts';
 import { fixture, NOW, PAID } from '../../orders/claims-submit/kit.ts';
 import { closeKit, openKit, type Kit } from '../bind-phone/http-kit.ts';
 import { scene } from '../merge-account/kit.ts';
@@ -18,28 +29,21 @@ import {
   response,
   unstored,
   userLock,
-  whileHeld,
 } from './race.ts';
 
 let kit: Kit;
 let other: accounts.Kit;
-let h: admin.Harness;
 beforeAll(async () => {
   kit = await openKit();
   other = await accounts.open(kit.suite.database, kit.suite.server);
-  h = await admin.open(kit.suite.database);
   kit.clock.set(NOW);
   other.clock.set(NOW);
 }, 180_000);
 afterAll(async () => {
   try {
-    await h?.close();
+    await accounts.close(other);
   } finally {
-    try {
-      await accounts.close(other);
-    } finally {
-      await closeKit(kit);
-    }
+    await closeKit(kit);
   }
 }, 60_000);
 
@@ -155,34 +159,84 @@ it('[AC-B1-15ze#38] 找回已写入尚未提交，并号应等受理完成后拒
   await s.ticketKept(ticket);
 });
 
+const h = useHarness();
+
+async function adminScene() {
+  const admin = await setup({ ...h, db: kit.suite.db.withSchema('app') });
+  admin.f.clock.set(kit.clock.now());
+  return admin;
+}
+
+async function assignment(f: Scenario, uid: string) {
+  const caller = await f.caller(GRANTS.reassign);
+  const stepUp = await f.stepUp(caller);
+  const order = await seedOrder(f);
+  const path = orderPath(order.order_id, 'reassign');
+  const body = {
+    user_id: uid,
+    expected_user_id: null,
+    expected_locked: order.locked,
+    reason: REASON,
+  };
+  const assign = () => f.post(path, body, { caller, stepUp });
+  return { order, assign };
+}
+
+// 请求提前应答时也要释放占位，收齐应答后再核对两个操作是否相遇。
+async function overlap<A, B>(
+  prepare: Parameters<typeof interleave>[1],
+  first: () => Promise<A>,
+  second?: () => Promise<B>,
+) {
+  const db = kit.suite.db.withSchema('app');
+  let a!: Promise<A>;
+  let b: Promise<B> | undefined;
+  let waited = false;
+  try {
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL lock_timeout = '5s'`.execute(trx);
+      await prepare(trx);
+      a = first();
+      waited = await queued(db, a);
+      if (second) {
+        b = second();
+        const alsoWaited = await queued(db, b, waited ? 2 : 1);
+        waited = waited && alsoWaited;
+      }
+    });
+  } finally {
+    await bounded(Promise.allSettled([a, b]));
+  }
+  return { first: await a, second: await b, waited };
+}
+
 it('[AC-B1-15ze#39] 目标冷静期已写未提交，后台指派应拒绝且订单不变', async () => {
-  const f = await admin.fixture(h);
-  const order = await f.order();
-  const before = await f.state();
-  const uid = f.subject.user_id;
-  const result = await whileHeld(
-    f.db,
-    async (trx) => {
-      await userLock(f.appId, uid)(trx);
-      await f.deletion(uid, 'cooling', trx);
-    },
-    () => f.assign(order),
-  );
-  expect(result).toEqual(targetRefused('target_deleting'));
-  admin.untouched(await f.state(), before);
+  const f = await adminScene();
+  const uid = f.userId;
+  const { order, assign } = await assignment(f, uid);
+  const result = await overlap(async (trx) => {
+    await userLock(f.appId, uid)(trx);
+    const now = kit.clock.now();
+    await sql`INSERT INTO app.deletion_requests
+        (id, app_id, user_id, status, apply_at, cooling_until, balance_snapshot_fen)
+        VALUES (${randomUUID()}, ${f.appId}, ${uid}, 'cooling', ${now},
+          ${now}::timestamptz + interval '15 days', 0)`.execute(trx);
+  }, assign);
+  await refused(result.first, 20001, { fields: ['user_id'], reason: 'target_deleting' });
+  expect(result.waited).toBe(true);
+  expect(await orderNow(f, order.order_id)).toEqual(order);
+  expect((await f.state()).assignments).toEqual([]);
 });
 
 it('[AC-B1-15ze#40] 目标并号已写未提交，后台指派应拒绝且订单不变', async () => {
-  const f = await admin.fixture(h);
+  const f = await adminScene();
   const s = await scene(kit, { appId: f.appId });
   const ticket = await s.offer();
-  const order = await f.order();
-  const before = await f.state();
+  const { order, assign } = await assignment(f, s.source);
   const key = randomUUID();
   const confirm = () => s.merge(ticket, { key });
   // 源账号置为已并号后才吊销会话，暂占会话行使并号停在提交前。
-  const [merge, result] = await interleave(
-    f.db,
+  const result = await overlap(
     (trx) =>
       trx
         .selectFrom('sessions')
@@ -192,34 +246,32 @@ it('[AC-B1-15ze#40] 目标并号已写未提交，后台指派应拒绝且订单
         .forUpdate()
         .executeTakeFirstOrThrow(),
     confirm,
-    () => f.assign(order, { user_id: s.source }),
+    assign,
   );
-  expect(await response(confirm, merge)).toMatchObject({ code: 0 });
-  expect(result).toEqual(targetRefused('target_deleted'));
-  expect((await f.state()).orders).toEqual(before.orders);
+  expect(await response(confirm, result.first)).toMatchObject({ code: 0 });
+  await refused(result.second!, 20001, { fields: ['user_id'], reason: 'target_deleted' });
+  expect(result.waited).toBe(true);
+  expect(await orderNow(f, order.order_id)).toEqual(order);
   expect((await f.state()).assignments).toEqual([]);
 });
 
 it('[AC-B1-15ze#41] 指派已写入尚未提交，并号应等指派完成后拒绝', async () => {
-  const f = await admin.fixture(h);
+  const f = await adminScene();
   const s = await scene(kit, { appId: f.appId });
   const ticket = await s.offer();
-  const order = await f.order();
+  const { order, assign } = await assignment(f, s.source);
   const key = randomUUID();
   const send = () => s.merge(ticket, { key });
-  let pending!: ReturnType<typeof send>;
-  const events: typeof f.deps.events = {
-    async publish(trx, event) {
-      const published = await f.deps.events.publish(trx, event);
-      pending = send();
-      await queued(f.db, pending);
-      return published;
-    },
-  };
-  const assigned = await bounded(f.assign(order, { user_id: s.source }, { deps: { events } }));
-  expect(assigned.code).toBe(0);
-  expect(await response(send, await bounded(pending))).toMatchObject({ code: 30411 });
-  expect((await f.state()).orders).toMatchObject([{ user_id: s.source, locked: true }]);
+  // 允许指派读取订单并判定目标，等并号到达后才放行订单写入。
+  const result = await overlap(
+    (trx) => sql`LOCK TABLE ONLY app.orders IN SHARE MODE`.execute(trx),
+    assign,
+    send,
+  );
+  await accepted(result.first, ANSWER.reassign);
+  expect(await response(send, result.second)).toMatchObject({ code: 30411 });
+  expect(result.waited).toBe(true);
+  expect(await orderNow(f, order.order_id)).toMatchObject({ user_id: s.source, locked: true });
   expect((await s.user(s.source)).status).toBe('normal');
   await s.ticketKept(ticket);
 });
