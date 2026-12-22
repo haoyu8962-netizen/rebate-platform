@@ -179,6 +179,8 @@ it('[AC-F1-08czf-UNIT#25] pasted HTML whose form carries meaning is recognised',
     '<ol><li><h3>a</h3><p>b</p></li></ol>',
     '<ol><li><ol><li>a</li></ol></li></ol>',
     '<a href="mailto:a@a.test">a</a>',
+    '<a class="x" href="/terms">a</a>',
+    '<ol style="list-style: outside upper-roman"><li>a</li></ol>',
   ])
     expect(losesMeaning(html), html).toBe(true);
   for (const html of [
@@ -186,6 +188,9 @@ it('[AC-F1-08czf-UNIT#25] pasted HTML whose form carries meaning is recognised',
     '<ol type="1" start="3"><li>a</li></ol>',
     '<ol><li><p>a</p><ul><li>b</li></ul></li></ol>',
     '<a href="#note">a</a><a href="">b</a>',
+    '<html><head><link rel=File-List href="file:///a.xml"><style>ol{list-style-type:lower-alpha}</style></head><body><!--StartFragment--><p class=MsoNormal>a</p><!--EndFragment--></body></html>',
+    '<link rel="stylesheet" href="/a.css"><p>a</p>',
+    '<ol style="list-style: decimal inside"><li>a</li></ol><ul style="list-style:none outside"><li>b</li></ul>',
     '<ol style="list-style-type: decimal;"><li style="list-style-type:disc">a</li></ol>',
     '<a href="https://a.test/">a</a>',
   ])

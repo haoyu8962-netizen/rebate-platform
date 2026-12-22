@@ -485,6 +485,7 @@ export function PublishEditor({
               <Alert type="warning" showIcon message={t.editor.overtaken(overtaken)} />
             )}
             {base !== undefined &&
+            !opened.imagesDropped &&
             asking.title === base.title &&
             asking.body === opened.draft.body ? (
               <Alert type="warning" showIcon message={t.confirm.same(base.version)} />

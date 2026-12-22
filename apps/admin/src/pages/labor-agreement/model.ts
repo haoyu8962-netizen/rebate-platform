@@ -134,21 +134,30 @@ export function cleanBody(value: unknown): Cleaned | undefined {
   return doc === undefined || !known ? undefined : { doc, images };
 }
 
+const PLAIN_LIST_STYLES: ReadonlySet<string> = new Set(
+  'decimal disc circle square none inherit initial inside outside'.split(' '),
+);
+
 /** True when pasted HTML says something by its form alone, which plain text cannot keep. */
-export function losesMeaning(html: string): boolean {
+export function losesMeaning(pasted: string): boolean {
+  // What Word and web pages put around the text says nothing about the text itself.
+  const html = pasted
+    .replace(/<head[\s>][\s\S]*?<\/head>|<style[\s>][\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, '')
+    .replace(/<(?:link|meta)\s[^>]*>/gi, '');
+  const listStyles = [...html.matchAll(/list-style(?:-type)?:([^;"'!}]*)/gi)].flatMap((found) =>
+    (found[1] ?? '').trim().toLowerCase().split(/\s+/),
+  );
   return (
     /<(?:table|s|strike|del|sup|sub|img|picture|svg|object)[\s>]|line-through|vertical-align:\s*(?:super|sub)/i.test(
       html,
     ) ||
-    /<ol[^>]*\s(?:type=["']?[ai]|start=["']?(?:0|-))|<li[^>]*\s(?:value=|type=["']?[ai])/i.test(
-      html,
-    ) ||
-    /list-style(?:-type)?:(?!\s*(?:decimal|disc|circle|square|none|inherit|initial)\s*[;"'!])/i.test(
+    listStyles.some((style) => style !== '' && !PLAIN_LIST_STYLES.has(style)) ||
+    /<ol\s[^>]*(?:type=["']?[ai]|start=["']?(?:0|-))|<li\s[^>]*(?:value=|type=["']?[ai])/i.test(
       html,
     ) ||
     // The editor takes such an item apart, and the numbers after it change.
-    /<li[^>]*>\s*<(?:h[1-3]|ol|ul|blockquote|hr)[\s>]/i.test(html) ||
-    /\shref=["']?(?!https:|#|["'\s>])/i.test(html)
+    /<li(?:\s[^>]*)?>\s*<(?:h[1-3]|ol|ul|blockquote|hr)[\s>]/i.test(html) ||
+    /<a\s(?:[^>]*\s)?href=["']?(?!https:|#|["'\s>])/i.test(html)
   );
 }
 
