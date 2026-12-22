@@ -67,7 +67,7 @@ const idleUnlessBackoff = (ms: number): Promise<void> =>
   ms >= 3000 ? new Promise(() => undefined) : Promise.resolve();
 
 describe('a pre-read that failed (B1-06zq)', () => {
-  it('[AC-B1-06zq-UNIT#9] is read again while pre-reading; what then succeeded is kept for the run', async () => {
+  it('[AC-B1-06zq-UNIT#19] is read again while pre-reading; what then succeeded is kept for the run', async () => {
     const reader = {};
     const failed = new Error('synthetic: read failed once');
     const load = vi.fn(async () => 'value').mockRejectedValueOnce(failed);
@@ -90,7 +90,7 @@ describe('a pre-read that failed (B1-06zq)', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('[AC-B1-06zq-UNIT#10] is not read again once locked: the run meets the last failure', async () => {
+  it('[AC-B1-06zq-UNIT#20] is not read again once locked: the run meets the last failure', async () => {
     const reader = {};
     const errors = [new Error('synthetic: first'), new Error('synthetic: second')];
     const load = vi
@@ -111,7 +111,7 @@ describe('a pre-read that failed (B1-06zq)', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('[AC-B1-06zq-UNIT#11] a governed union read retried while pre-reading gets a fresh read', async () => {
+  it('[AC-B1-06zq-UNIT#21] a governed union read retried while pre-reading gets a fresh read', async () => {
     const reader = {};
     const load = vi
       .fn(async () => 'sku')
