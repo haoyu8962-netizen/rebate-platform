@@ -21,9 +21,11 @@ export type SwitchValueType =
   | { readonly kind: 'object' };
 
 /**
- * A default as written in the 04 §10.2 default column: true for on, false for off /
- * false, an enum value for an enum; null where the column leaves it undecided
- * (「on / off」, 「见 BR-PROD-10 细则」) and for every object-valued switch (agent.model_route).
+ * A switch's default: the value that takes effect while the app has no config_items row for the
+ * key (true for on, false for off, an enum value for an enum); null where 04 §10.2 leaves it
+ * undecided (「on / off」, 「见 BR-PROD-10 细则」) and for every object-valued switch
+ * (agent.model_route). Seed values that 04 §10.2 writes separately (rows the seeds insert) are
+ * not recorded here.
  */
 export type SwitchDefault = boolean | string | null;
 
@@ -105,7 +107,7 @@ const REGISTRY: readonly SwitchSpec[] = Object.freeze([
   spec('detail.jd_plus_note.enabled', true, ALL),
   spec('parse.tpwd.enabled', true, ALL),
   spec('pdd.direct_convert.enabled', false, ALL),
-  spec('agent.enabled', true, ALL),
+  spec('agent.enabled', false, ALL),
   // Enabling public access requires the registration-number check owned by the agent module.
   spec('agent.whitelist_only', true, ALL, { adminEditable: false }),
   // RouteSelection belongs to agent; the default-column label "primary" is not that object.
@@ -113,8 +115,8 @@ const REGISTRY: readonly SwitchSpec[] = Object.freeze([
     valueType: { kind: 'object' },
     adminEditable: false,
   }),
-  spec('agent.tools.<name>.enabled', true, ALL),
-  spec('agent.page_guide.enabled', true, ALL),
+  spec('agent.tools.<name>.enabled', false, ALL),
+  spec('agent.page_guide.enabled', false, ALL),
   // B1-22y（Agent A10，D10-1314）
   spec('agent.degraded.route_intents', true, ALL),
   spec('withdraw.enabled', true, PAYOUT),

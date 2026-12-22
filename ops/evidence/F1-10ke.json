@@ -1,0 +1,97 @@
+{
+  "risk_note": "F1-10ke (FU-SWITCH-AGENT-DEFAULT; BR-AI-12 and BR-AI-02 details, planning/04 §10.2; orchestrator D10-4325, D10-4334). The emergency switch registry (apps/api/src/modules/content/domain/switch-registry.ts) records false instead of true as the default of agent.enabled, agent.tools.<name>.enabled and agent.page_guide.enabled: the value in force while no config_items row exists. Runtime readers already treat a missing row as off and do not read this default; every non-test reader of defaultValue was traced, and for these three keys it only reaches the default column of the console's switch list (the dashboard's fallback use is limited to payout.channel_paused.<channel>, payout.queue_paused and settle.auto.enabled). No reader, seed, contract or frontend change. Visible effect: a never-written row shows off with an enable action; a seeded-on row carries the differs-from-default mark (kept, D10-4333). Frozen shared kit test/spec/content/switch-read/kit.ts gains two inserted lines (scope: support, D10-4334); with the kit put back on the final implementation exactly 7 unit rows turn red, 401 stay green. Rule tests: new test/spec/content/agent-switch-unset, Codex once, 4 red by assertion on main. Test machine at a72e3e182: the ledger's accept directories, 75 files / 1516 tests green, integration included. Browser walk with a fake server (1440 and 1280, console 0), no real backend, no staging. The full fast and integration runs are the PR's CI. Rule text re-read for the next SPEC_REF (planning 6bcdfffe to 3bbdbbcb, D10-4371): BR-AI-02 only adds that the prefill_claim tool is retired since 2026-12-18; BR-AI-12 and the three planning/04 §10.2 rows are unchanged, so no assertion written here changes. Rounds: test writing 1 of 3, spec review 1 of 2, implementation 1 of 3, money review 2 of 3 (round 1 returned without running any command: void, counted).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.2-sol",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at a72e3e182, 40 read calls. Pass, no finding. Round 1 ran no command and returned fail because the code had not been read: void, counted."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (codex-run.sh impl --phase test, second account), 87e0d9447, 4 red by assertion on main, typecheck clean. Review r1 by a fresh independent Claude: pass; two out-of-scope S2 (a frontend case for these keys without a row, reader-side tests) recorded in the run folder."
+  },
+  "modify_existing": [
+    {
+      "file": "test/spec/content/switch-read/kit.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-AI-12", "BR-AI-02"],
+      "before_sha256": "ec157cb7b91e150bf812c96db3bec5672b062d6410c2f87b9135c507d4de4040",
+      "after_sha256": "9279f98896ff054cf66df5bd74e56e18e20b8764191b8d02de3136f9459b7427",
+      "reverse_red": [
+        "test/spec/content/kill-switches/rules.test.ts > [AC-F1-10d#27] §9.2 #1 列表的登记信息：agent.enabled 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改",
+        "test/spec/content/kill-switches/rules.test.ts > [AC-F1-10d#27] §9.2 #1 列表的登记信息：agent.page_guide.enabled 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改",
+        "test/spec/content/kill-switches/rules.test.ts > [AC-F1-10d#27] §9.2 #1 列表的登记信息：agent.tools.get_my_earnings.enabled 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改",
+        "test/spec/content/kill-switches/rules.test.ts > [AC-F1-10d#27] §9.2 #1 列表的登记信息：agent.tools.search_products.enabled 的默认值（含按占位值的覆盖）、类型、可选值、权限点、可否后台修改",
+        "test/spec/content/switch-read/registry.test.ts > [AC-F1-10b#3] 04 §10.2 默认列（on / off 不定记 null）：agent.enabled",
+        "test/spec/content/switch-read/registry.test.ts > [AC-F1-10b#3] 04 §10.2 默认列（on / off 不定记 null）：agent.page_guide.enabled",
+        "test/spec/content/switch-read/registry.test.ts > [AC-F1-10b#3] 04 §10.2 默认列（on / off 不定记 null）：agent.tools.<name>.enabled"
+      ]
+    }
+  ],
+  "task": "F1-10ke",
+  "spec_commit": "a93380bbfda31d069b0fd5adfcc6f2c058c481aa",
+  "spec_ref": "6bcdfffe905377faafa664016cb137451c64615c",
+  "red_tests": [
+    "test/spec/content/agent-switch-unset/list.int.test.ts > [AC-F1-10ke#1] 没有任何行时，助手总开关与页面引导显示默认关、未写过，且不列出工具开关",
+    "test/spec/content/agent-switch-unset/list.int.test.ts > [AC-F1-10ke#2] 已写成开的行照常显示开和原版本，默认仍为关",
+    "test/spec/content/agent-switch-unset/list.int.test.ts > [AC-F1-10ke#3] 写过的工具开关列出来，默认为关",
+    "test/spec/content/agent-switch-unset/registry.test.ts > [AC-F1-10ke#4] 三个 Agent 开关的登记默认是关，白名单与降级开关仍是开"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "a93380bbfda31d069b0fd5adfcc6f2c058c481aa",
+      "tree": "5e1652b4b7b5f804f3641921af68a681929a90a9",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T13:28:19Z",
+      "finished_at": "2026-12-22T13:30:08Z",
+      "red_tests": [
+        "test/spec/content/agent-switch-unset/list.int.test.ts > [AC-F1-10ke#1] 没有任何行时，助手总开关与页面引导显示默认关、未写过，且不列出工具开关",
+        "test/spec/content/agent-switch-unset/list.int.test.ts > [AC-F1-10ke#2] 已写成开的行照常显示开和原版本，默认仍为关",
+        "test/spec/content/agent-switch-unset/list.int.test.ts > [AC-F1-10ke#3] 写过的工具开关列出来，默认为关",
+        "test/spec/content/agent-switch-unset/registry.test.ts > [AC-F1-10ke#4] 三个 Agent 开关的登记默认是关，白名单与降级开关仍是开"
+      ],
+      "expected": [
+        "test/spec/content/agent-switch-unset/list.int.test.ts",
+        "test/spec/content/agent-switch-unset/registry.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "4690210355df84c989700fbde31742434df890df357461939044e8ac1faa0915"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "77bb412c907a8d7cafc805c79520f7eaf3bf8333f6d19f47eaefa46266f37f38"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "8becc7741e22522bfb67f30665200e7dc6efbc35",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
