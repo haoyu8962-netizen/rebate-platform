@@ -89,7 +89,13 @@ interface Store {
   /** The submitted card is on the blocklist (read by the real blocklist service only). */
   blocked?: boolean;
   /** Statements that fail: matched against the SQL, `on` limits it to one of the two handles. */
-  fails?: { readonly sql: RegExp; readonly error: Error; readonly on?: 'claim' | 'pool' };
+  fails?: {
+    readonly sql: RegExp;
+    readonly error: Error;
+    readonly on?: 'claim' | 'pool';
+    /** The failure aborts the transaction: every later statement of that handle gets this error. */
+    readonly aborts?: Error;
+  };
 }
 
 function attemptRow(status: string, overrides: Record<string, unknown> = {}) {
@@ -114,7 +120,10 @@ function responder(store: Store, on?: 'claim' | 'pool'): Responder {
   return (query) => {
     const text = query.sql;
     const { fails } = store;
-    if (fails?.sql.test(text) === true && (fails.on ?? on) === on) throw fails.error;
+    if (fails?.sql.test(text) === true && (fails.on ?? on) === on) {
+      if (fails.aborts !== undefined) store.fails = { ...fails, sql: /./, error: fails.aborts };
+      throw fails.error;
+    }
     if (text.includes('from "app"."blocklist"')) {
       return { rows: store.blocked === true ? [{ violation_type: 'other' }] : [] };
     }
@@ -185,6 +194,13 @@ function demoCard(serial: number): string {
   }, 0);
   return prefix + String((10 - (sum % 10)) % 10);
 }
+
+/** An Alipay logon id in its normalised form, and the digest a token of it carries. */
+const LOGON = 'demo.user@example.com';
+const LOGON_DIGEST = payoutAccountDigest(
+  'alipay',
+  crypto.blindIndex(LOGON, 'payout_accounts.alipay'),
+);
 
 const command: BankCardSubmitCommand = {
   appId: 'app_a',
@@ -963,14 +979,18 @@ function route() {
     null,
     {
       ...change,
-      // Stage ⑫ is not part of this route: the digest a judged token of this card would carry.
+      // Stage ⑫ is not part of this route: the digest a judged token of this account would carry.
+      saveAlipay: (trx, input) => change.saveAlipay(trx, { ...input, stepUpSummary: LOGON_DIGEST }),
       submitBankCard: (trx, input) =>
         change.submitBankCard(trx, { ...input, stepUpSummary: cardDigest(input.cardNo) }),
     },
     createIdempotency({ db, clock, logger, fieldCrypto: crypto }),
   );
   let serial = 0;
-  const submit = async (key = `route-key-${String((serial += 1)).padStart(4, '0')}`) => {
+  const submit = async (
+    key = `route-key-${String((serial += 1)).padStart(4, '0')}`,
+    method: 'bank_card' | 'alipay' = 'bank_card',
+  ) => {
     const headers: Record<string, string> = {};
     let status = 0;
     let body = '';
@@ -991,7 +1011,11 @@ function route() {
         {
           id: `trace-${key}`,
           headers: { 'idempotency-key': key },
-          body: { payout_method: 'bank_card', card_no: CARD, payee_name: NAME },
+          body: {
+            payout_method: method,
+            ...(method === 'alipay' ? { alipay_logon_id: LOGON } : { card_no: CARD }),
+            payee_name: NAME,
+          },
           principal: { uid: USER, app_id: 'app_a', sid: 's-1', device_id: 'd-1', scp: 'full' },
         } as unknown as Parameters<typeof controller.savePayoutAccount>[0],
         reply,
@@ -1231,3 +1255,64 @@ it('[AC-B1-13p-U#6] a mismatch whose record fails on a live claim takes no secon
   await expect(f.submit()).rejects.toBe(error);
   expect(f.writes('pool').filter((q) => q.sql.startsWith('update'))).toEqual([]);
 });
+
+it('[AC-B1-13p-U#7] a mismatch whose record fails and aborts the live claim (25P02) takes no second connection; the first error is the one thrown', async () => {
+  const f = await harness({}, { verify: async () => 'mismatch' });
+  const error = new Error('statement failed');
+  const aborts = Object.assign(new Error('current transaction is aborted'), { code: '25P02' });
+  f.state.fails = { sql: /^update "app"\."payout_account_verify/, error, on: 'claim', aborts };
+  await expect(f.submit()).rejects.toBe(error);
+  expect(f.writes('claim').map((q) => q.parameters[0])).toEqual(['mismatched']);
+  expect(f.writes('pool').filter((q) => q.sql.startsWith('update'))).toEqual([]);
+});
+
+it('[AC-B1-13p-U#8] a blocklisted Alipay account is 44001 with exactly one hit, written once no connection is held', async () => {
+  const r = route();
+  r.state.blocked = true;
+  expect(await r.submit('alipay-key-1', 'alipay')).toMatchObject({
+    failed: undefined,
+    code: 44001,
+  });
+  const hits = r.inserts('risk_hits');
+  expect(hits).toHaveLength(1);
+  expect(hits[0]!.parameters).toContain('alipay');
+  expect(hits[0]!.open).toBe(1);
+  expect(r.inserts('payout_accounts')).toEqual([]);
+  expect(r.open()).toBe(0);
+});
+
+it('[AC-B1-13p-U#9] an Alipay account is saved while bank cards hold every slot', async () => {
+  const r = route();
+  const release = Promise.withResolvers<'match'>();
+  r.verify.mockImplementation(() => release.promise);
+  const cards = Array.from({ length: LIMIT }, () => r.submit());
+  try {
+    await settled();
+    expect(r.verify).toHaveBeenCalledTimes(LIMIT);
+    expect(await r.submit('alipay-key-1', 'alipay')).toMatchObject({ failed: undefined, code: 0 });
+    // Saved beside the bank cards, which are still at the vendor.
+    expect(r.inserts('payout_accounts')).toHaveLength(1);
+    expect(r.open()).toBe(LIMIT);
+  } finally {
+    release.resolve('match');
+  }
+  expect((await Promise.all(cards)).map(({ code }) => code)).toEqual([0, 0]);
+  expect(r.open()).toBe(0);
+});
+
+it.each(['bank_card', 'alipay'] as const)(
+  '[AC-B1-13p-U#10] a blocklisted %s whose claim fails to roll back: the request fails and the hit is written exactly once',
+  async (method) => {
+    const r = route();
+    r.state.blocked = true;
+    const error = new Error('Connection terminated unexpectedly');
+    r.state.fails = { sql: /^rollback$/, error };
+    const response = await r.submit('rollback-key-1', method);
+    expect(response.failed).toBe(error);
+    expect(response.code).toBeUndefined();
+    const rollbacks = r.sent.filter(({ sql }) => sql === 'rollback');
+    expect(rollbacks.map(({ connection }) => connection)).toEqual([r.sent[0]!.connection]);
+    expect(r.inserts('risk_hits')).toHaveLength(1);
+    expect(r.open()).toBe(0);
+  },
+);

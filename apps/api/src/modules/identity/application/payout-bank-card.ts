@@ -28,7 +28,8 @@
 //     or quota); else a new verification: today's (+08:00) records that are not released against
 //     withdraw.payout_account_verify_per_day → 30303 payout_account_verify_limit, or a reserved
 //     record (new vendor_request_id) — then commit, which releases the lock. A partial unique
-//     index violation of the insert → 40901.
+//     index violation of the insert → 40901. When this transaction's commit fails after a
+//     blocklist hit, that hit is not recorded and the request fails as an internal error.
 // (c) The vendor call (verify, or the recheck query by the original vendor_request_id) runs after
 //     that commit, outside every lock, bounded by VENDOR_CALL_TIMEOUT_MS; no answer = unknown.
 // (d) Results (「落结果」, 9.2 #3 (d)): match → saveBankCard in trx (the save's own lock and
