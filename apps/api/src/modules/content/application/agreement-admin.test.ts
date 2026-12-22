@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import pino from 'pino';
 import { expect, it } from 'vitest';
 import type { AuditInput, Clock, LinkPatternsSpec } from '../../platform/index.ts';
@@ -7,6 +8,7 @@ import {
   AgreementConflictError,
   AgreementFieldsError,
   AgreementNotFoundError,
+  laborConfigOf,
   legalKeysOf,
   mediaHostsOf,
   mergeFields,
@@ -19,6 +21,7 @@ import {
   type CurrentAgreementVersion,
   type LegalConfigWrite,
   type NewAgreementRow,
+  type NewAgreementText,
   type NewArticleRow,
 } from './agreement-admin.ts';
 
@@ -64,6 +67,7 @@ interface Memory {
   calls: string[];
   articles: NewArticleRow[];
   agreements: NewAgreementRow[];
+  texts: NewAgreementText[];
   writes: LegalConfigWrite[];
   history: [string, number][];
   audits: AuditInput[];
@@ -78,6 +82,7 @@ function memory(seed: Partial<Memory> = {}): { store: AgreementStore; m: Memory 
     calls: [],
     articles: [],
     agreements: [],
+    texts: [],
     writes: [],
     history: [],
     audits: [],
@@ -102,6 +107,10 @@ function memory(seed: Partial<Memory> = {}): { store: AgreementStore; m: Memory 
       m.calls.push('agreement');
       if (m.failAgreementInsert !== undefined) throw m.failAgreementInsert;
       m.agreements.push(row);
+    },
+    insertAgreementText: async (row) => {
+      m.calls.push('text');
+      m.texts.push(row);
     },
     writeConfig: async (input) => {
       m.calls.push(`config:${input.key}`);
@@ -131,6 +140,7 @@ function admin(
   store: AgreementStore,
   media: string | null = 'https://media.example.test/a/',
   logger: pino.Logger = pino({ enabled: false }),
+  textBase: string | null = 'https://api.example.test/',
 ) {
   let id = 0;
   return new AgreementAdmin({
@@ -138,6 +148,7 @@ function admin(
     clock,
     logger,
     mediaPublicBaseUrl: media ?? undefined,
+    laborTextBaseUrl: textBase ?? undefined,
     linkPatterns: () => PATTERNS,
     newId: () => `00000000-0000-7000-8000-00000000000${String(++id)}`,
     isVersionTaken: (error) => error === 'taken',
@@ -333,7 +344,13 @@ it('[AC-F1-02p] next version reuses the article id at max revision + 1 and its r
   const row = await admin(store).publish(actor, type, body({ expected_version: 1 }));
   expect(row).toMatchObject({ version: 2, article_id: 'art-1', article_version: 8 });
   expect(m.articles[0]).toMatchObject({ id: 'art-1', version: 8, rowVersion: 13 });
-  expect(m.writes).toEqual([]);
+  // F1-08czf (owner decision 2026-12-22): a labor publish now moves its four keys.
+  expect(m.writes.map((write) => write.key)).toEqual([
+    'legal.labor_agreement.resign_from_version',
+    'legal.labor_agreement.text_sha256',
+    'legal.labor_agreement.text_url',
+    'legal.labor_agreement.version',
+  ]);
   expect(m.audits[0]?.before).toEqual({ version: 1, min_version: 1, requires_resign: true });
 });
 
@@ -392,4 +409,119 @@ it('[AC-F1-02p] a union link is refused unless external_page.union_host_block is
   await expect(
     admin(off.store).publish(actor, 'privacy', body({ body: link })),
   ).resolves.toMatchObject({ version: 1 });
+});
+
+const LABOR = 'labor_agreement' as const;
+const FILE_TEXT = '协议\n\nx\n';
+const FILE_SHA = createHash('sha256').update(FILE_TEXT, 'utf8').digest('hex');
+
+it('[AC-F1-08czf-UNIT#1] a labor publish stores the file and moves its four keys to it, in one order', async () => {
+  const { store, m } = memory();
+  m.config.set('legal.labor_agreement.text_url', {
+    value: 'https://old.example.test/a',
+    version: 4,
+  });
+  const row = await admin(store).publish(actor, LABOR, body({ requires_resign: true }));
+  expect(m.calls).toEqual([
+    'lock:app_a:labor_agreement',
+    'current',
+    'article',
+    'agreement',
+    'text',
+    'config:legal.labor_agreement.resign_from_version',
+    'config:legal.labor_agreement.text_sha256',
+    'config:legal.labor_agreement.text_url',
+    'config:legal.labor_agreement.version',
+    'audit',
+  ]);
+  expect(m.texts).toHaveLength(1);
+  expect(m.texts[0]).toMatchObject({
+    appId: APP,
+    type: LABOR,
+    version: 1,
+    sha256: FILE_SHA,
+    at: AT,
+  });
+  expect(m.texts[0]!.content.toString('utf8')).toBe(FILE_TEXT);
+  expect(m.writes.map((write) => write.value)).toEqual([
+    1,
+    FILE_SHA,
+    `https://api.example.test/legal/labor-agreement/${FILE_SHA}.txt`,
+    1,
+  ]);
+  expect(m.history).toContainEqual(['legal.labor_agreement.text_url', 5]);
+  // The agreements row keeps the H5 address and the article digest.
+  expect(row.url).toBe('https://h5.example.test/agreement?type=labor_agreement&version=1');
+  expect(row.text_sha256).toBe(createHash('sha256').update(BODY, 'utf8').digest('hex'));
+  expect(m.audits[0]?.after).toMatchObject({ app_text_sha256: FILE_SHA });
+});
+
+it('[AC-F1-08czf-UNIT#2] resign_from_version is the minimum version, not the new one', async () => {
+  expect(
+    laborConfigOf({ version: 5, minVersion: 3, textUrl: 'u', textSha256: 's' }).map(
+      ({ key, value }) => [key.replace('legal.labor_agreement.', ''), value],
+    ),
+  ).toEqual([
+    ['resign_from_version', 3],
+    ['text_sha256', 's'],
+    ['text_url', 'u'],
+    ['version', 5],
+  ]);
+});
+
+it('[AC-F1-08czf-UNIT#3] without API_PUBLIC_BASE_URL a labor publish fails before any write; others do not need it', async () => {
+  const { store, m } = memory();
+  await expect(
+    admin(store, undefined, undefined, null).publish(actor, LABOR, body({ requires_resign: true })),
+  ).rejects.toThrow('API_PUBLIC_BASE_URL');
+  expect(m.calls).toEqual(['lock:app_a:labor_agreement', 'current']);
+  await expect(
+    admin(memory().store, undefined, undefined, null).publish(actor, 'privacy', body()),
+  ).resolves.toMatchObject({ version: 1 });
+});
+
+it('[AC-F1-08czf-UNIT#4] a labor body with an image or without text is refused as body', async () => {
+  const doc = (content: unknown) => JSON.stringify({ type: 'doc', content });
+  const image = { type: 'image', attrs: { src: 'https://media.example.test/a/x.png' } };
+  const refused = (value: string) => {
+    const { store } = memory();
+    return fields(admin(store).publish(actor, LABOR, body({ requires_resign: true, body: value })));
+  };
+  expect(await refused(doc([{ type: 'paragraph' }, image]))).toEqual(['body', 'content[1]']);
+  expect(await refused(doc([{ type: 'paragraph' }]))).toEqual(['body']);
+  // Other types keep accepting both.
+  await expect(
+    admin(memory().store).publish(actor, 'privacy', body({ body: doc([{ type: 'paragraph' }]) })),
+  ).resolves.toMatchObject({ version: 1 });
+});
+
+it('[AC-F1-08czf-UNIT#5] a configured labor version at or past the new one is a conflict, nothing written', async () => {
+  const { store, m } = memory();
+  m.config.set('legal.labor_agreement.version', { value: 1, version: 2 });
+  await expect(
+    admin(store).publish(actor, LABOR, body({ requires_resign: true })),
+  ).rejects.toBeInstanceOf(AgreementConflictError);
+  expect(m.calls).toEqual(['lock:app_a:labor_agreement', 'current']);
+});
+
+it('[AC-F1-08czf-UNIT#24] a resign_from_version raised in the configuration is never lowered; a broken one is replaced', async () => {
+  const publishThree = (from: number, configVersion: number, changes: object) => {
+    const { store, m } = memory({
+      current: { version: 2, min_version: 1, article_id: 'article_1' } as Memory['current'],
+      revisions: [{ app_id: APP, version: 2, row_version: 0 }],
+    });
+    m.config.set('legal.labor_agreement.resign_from_version', { value: from, version: 2 });
+    m.config.set('legal.labor_agreement.version', { value: configVersion, version: 2 });
+    return {
+      m,
+      run: admin(store).publish(actor, LABOR, body({ expected_version: 2, ...changes })),
+    };
+  };
+  const lowered = publishThree(2, 2, {});
+  expect(await fields(lowered.run)).toEqual(['min_version']);
+  expect(lowered.m.calls).toEqual(['lock:app_a:labor_agreement', 'current']);
+  const again = publishThree(2, 2, { min_version: 3, requires_resign: true });
+  await expect(again.run).resolves.toMatchObject({ version: 3, min_version: 3 });
+  const broken = publishThree(9, 2, {});
+  await expect(broken.run).resolves.toMatchObject({ version: 3, min_version: 1 });
 });

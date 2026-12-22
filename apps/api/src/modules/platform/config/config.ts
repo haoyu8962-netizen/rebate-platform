@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import type { QueueLimits } from '../queue/worker-plan.ts';
 import { APP_ENVS, type AppEnv } from './app-env.ts';
+import { readApiPublicBaseUrl } from './api-public-base-url.ts';
 import { readAdminAuthConfig, type AdminAuthConfig } from './admin-auth.ts';
 import { readAgentModelConfig, type AgentModelConfig } from './agent-model.ts';
 import { readAgentReviewConfig, type AgentReviewConfig } from './agent-review.ts';
@@ -198,6 +199,11 @@ export interface AppConfig {
    * and URLs then fail per request). A hand-built config without it counts as unset.
    */
   readonly mediaPublicBaseUrl?: string | undefined;
+  /**
+   * API_PUBLIC_BASE_URL (./api-public-base-url.ts, F1-08czf): public https address of the api entry.
+   * Present only when configured; read it through apiPublicBaseUrlOf (local / test default).
+   */
+  readonly apiPublicBaseUrl?: string;
   /**
    * EXPORT_STORE_BASE_URL / EXPORT_STORE_SIGNING_KEY (./export-store.ts, B1-34d): base and HMAC key
    * of the private export store's signed links. loadConfig gives the local / test defaults when
@@ -580,6 +586,8 @@ export function loadConfig(
   violations.push(...adminProblems);
   const { mediaPublicBaseUrl, problems: mediaProblems } = readMediaConfig(values.APP_ENV, env);
   violations.push(...mediaProblems);
+  const { apiPublicBaseUrl, problems: apiPublicProblems } = readApiPublicBaseUrl(env);
+  violations.push(...apiPublicProblems);
   const {
     exportStoreBaseUrl,
     exportStoreSigningKey,
@@ -671,6 +679,8 @@ export function loadConfig(
     trustedProxies,
     adminAuth,
     mediaPublicBaseUrl,
+    // Only present when configured, so the documented shape of an unconfigured result is unchanged.
+    ...(apiPublicBaseUrl === null ? {} : { apiPublicBaseUrl }),
     exportStoreBaseUrl,
     exportStoreSigningKey,
     pdd,

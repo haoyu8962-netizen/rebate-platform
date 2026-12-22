@@ -6951,7 +6951,7 @@ export interface paths {
         /**
          * Published versions of the agreements and public notices
          * @description Permission point `content.agreement` (04 §11.2; read only, no step-up). Every published
-         *     version, newest first (by published_at), page by page (`page`, `page_size` ≤ 200),
+         *     version, newest first (by published_at; with `type`, by version), page by page (`page`, `page_size` ≤ 200),
          *     optionally of one `type`; without the text (read one version for its title and body).
          *     Published versions never change and are never deleted (04 §6.2).
          */
@@ -7001,9 +7001,16 @@ export interface paths {
          *     `data.resource=agreement`, refresh and retry (04 §6.6). In one transaction the server
          *     inserts the agreement article revision (category agreement) and the agreements row, and for
          *     privacy and agreement also writes legal.<type>.version and legal.<type>.min_version
-         *     (04 §10.1). Each type has one agreement article: the first publish of a type creates it,
-         *     every later version adds a new revision of the same article (same `article_id`,
-         *     the next `article_version`), so all versions of a type share one `article_id`. Writes an
+         *     (04 §10.1). For labor_agreement it also stores the text as a plain-text file (UTF-8, at most
+         *     1 MiB) served without authentication or redirect, and writes
+         *     legal.labor_agreement.version, .text_url, .text_sha256 (of the file's raw bytes) and
+         *     .resign_from_version (= min_version), so getLaborAgreement returns the new version from the
+         *     commit on; a labor agreement body with an image or without any text → 20001
+         *     `data.fields=[body, …]`; a min_version below a resign_from_version raised in the
+         *     configuration → 20001 `data.fields=[min_version]`. When the legal.<type>.version in the
+         *     configuration is already at or past the new version → 20902, nothing is written. Each type
+         *     has one agreement article: the first publish of a type creates it, every later version adds
+         *     a new revision of the same article (same `article_id`, the next `article_version`), so all versions of a type share one `article_id`. Writes an
          *     audit record with the legal confirmer, the confirmation date and min_version and requires_resign before and after (BR-ID-12).
          *     Published versions are never changed or deleted. The response is the new version. No
          *     Idempotency-Key (04 §6.6; the CAS keeps a retry from publishing twice).

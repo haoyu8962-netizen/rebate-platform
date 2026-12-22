@@ -76,6 +76,13 @@ import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
 import { ExportsPage } from './pages/exports/index.ts';
 import { FundLedgerPage } from './pages/fund-ledger/index.ts';
 import { canReadFundLedger } from './pages/fund-ledger/FundLedgerPage.tsx';
+import {
+  CONTENT_MENU_ID,
+  ContentHubPage,
+  LABOR_AGREEMENT_ROUTE,
+  LaborAgreementPage,
+  canManageAgreements,
+} from './pages/labor-agreement/index.ts';
 import { LedgerPage, canReadLedger } from './pages/ledger/index.ts';
 import { InviteRewardsPage } from './pages/invite-rewards/index.ts';
 import { HomeConfigPage } from './pages/home-config/index.ts';
@@ -126,6 +133,7 @@ import { claimsTexts } from './texts/claims.ts';
 import { auditLogsTexts } from './texts/audit-logs.ts';
 import { exportsTexts } from './texts/exports.ts';
 import { inviteRewardsTexts } from './texts/invite-rewards.ts';
+import { laborAgreementTexts } from './texts/labor-agreement.ts';
 import { loginText, type LoginTextKey } from './texts/login.ts';
 import { ordersTexts } from './texts/orders.ts';
 import { payOrdersTexts } from './texts/pay-orders.ts';
@@ -242,6 +250,7 @@ function menuIdOfPath(path: string): string {
   if (auditLogIdOf(path) !== undefined || path === EXPORTS_ROUTE) return AUDIT_LOGS_MENU_ID;
   if (path === UNION_CALLBACK_ROUTE) return UNIONS_MENU_ID;
   if (path === INVITE_REWARDS_ROUTE) return CONFIG_MENU_ID;
+  if (path === LABOR_AGREEMENT_ROUTE) return CONTENT_MENU_ID;
   if (path === AGENT_REPORTS_ROUTE) return AGENT_TRACES_MENU_ID;
   if (claimIdOf(path) !== undefined) return CLAIMS_MENU_ID;
   if (orderIdOf(path) !== undefined) return ORDERS_MENU_ID;
@@ -837,6 +846,8 @@ function ShellFrame({
   const unionCallback = path === UNION_CALLBACK_ROUTE;
   // 邀请奖励发放记录 (/invite-rewards) is a subpage of 配置中心 (sidebar, crumbs).
   const inviteRewardsRoute = path === INVITE_REWARDS_ROUTE;
+  // 劳务协议 (/content/labor-agreement) is a subpage of 内容管理 (sidebar, crumbs).
+  const laborAgreementRoute = path === LABOR_AGREEMENT_ROUTE;
   // The workbench card's /agent/reports belongs to AI 助手记录 (sidebar, crumbs).
   const agentReportsRoute = path === AGENT_REPORTS_ROUTE;
   const menuId =
@@ -846,9 +857,11 @@ function ShellFrame({
         ? UNIONS_MENU_ID
         : inviteRewardsRoute
           ? CONFIG_MENU_ID
-          : agentReportsRoute
-            ? AGENT_TRACES_MENU_ID
-            : path;
+          : laborAgreementRoute
+            ? CONTENT_MENU_ID
+            : agentReportsRoute
+              ? AGENT_TRACES_MENU_ID
+              : path;
   const searchUser = menuId === USERS_MENU_ID ? searchUserOf(location.state) : undefined;
   // A claim's review page (/claims/<claim_id>) belongs to the claims menu (sidebar, crumbs).
   const claimId = claimIdOf(menuId);
@@ -870,6 +883,7 @@ function ShellFrame({
   if (match !== undefined && withdrawalId !== undefined) subpage = withdrawalsTexts.detail.crumb;
   if (match !== undefined && unionCallback) subpage = unionsTexts.callback.crumb;
   if (match !== undefined && inviteRewardsRoute) subpage = inviteRewardsTexts.crumb;
+  if (match !== undefined && laborAgreementRoute) subpage = laborAgreementTexts.crumb;
   if (match !== undefined && appVersionEdit) subpage = appVersionsTexts.editor.crumb;
   if (match !== undefined && settleBillId !== undefined) subpage = settleBillsTexts.detail.crumb;
   if (match !== undefined && payOrderId !== undefined) subpage = payOrdersTexts.detail.crumb;
@@ -939,6 +953,11 @@ function ShellFrame({
       content = <UnionOAuthCallbackPage access={access} clock={options.clock} />;
     } else if (match !== undefined && options.renderPage !== undefined) {
       content = options.renderPage(match.item.id, access);
+    } else if (laborAgreementRoute && (match !== undefined || snapshot.permissions.length > 0)) {
+      // Without content.agreement the page itself says so and sends nothing.
+      content = <LaborAgreementPage access={access} clock={options.clock} />;
+    } else if (match?.item.id === CONTENT_MENU_ID && canManageAgreements(access)) {
+      content = <ContentHubPage />;
     } else if (searchUser !== undefined && (snapshot.isSuper || snapshot.permissions.length > 0)) {
       // Opened from the top-bar search; 【返回】 goes to the users list.
       content = (

@@ -46,6 +46,13 @@ export {
   readAdminAuthConfig,
 } from './admin-auth.ts';
 export type { AdminAuthConfig } from './admin-auth.ts';
+// Public https address of the api entry (F1-08czf): base of the labor agreement file.
+export {
+  API_PUBLIC_BASE_URL_ENV_NAME,
+  API_PUBLIC_DEFAULT_LOCAL_BASE_URL,
+  apiPublicBaseUrlOf,
+  readApiPublicBaseUrl,
+} from './api-public-base-url.ts';
 // Media public base URL (F1-06z): https base of content-addressed media files.
 export { MEDIA_DEFAULT_LOCAL_BASE_URL, MEDIA_ENV_NAME, readMediaConfig } from './media.ts';
 // Private export store (B1-34d): signed-link base URL and the local/test stand-in's HMAC key.

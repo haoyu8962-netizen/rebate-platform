@@ -47,6 +47,12 @@ import {
   kyselyAgreementVersionSource,
 } from './application/agreement-version-reader.ts';
 import { AgreementsController } from './http/public/agreements.controller.ts';
+import {
+  LABOR_TEXT_READER,
+  LaborTextController,
+  type LaborTextReader,
+} from './http/public/labor-text.controller.ts';
+import { laborTextContent } from './infra/kysely-labor-text-store.ts';
 import { DictReader } from './application/dict-reader.ts';
 import { DictController } from './http/public/dict.controller.ts';
 import { createKyselyDictStore } from './infra/kysely-dict-store.ts';
@@ -185,6 +191,7 @@ export class ContentPublicModule {
         PagesController,
         PagePreviewController,
         AgreementsController,
+        LaborTextController,
         DictController,
       ],
       providers: [
@@ -221,6 +228,15 @@ export class ContentPublicModule {
           inject: [{ token: DB, optional: true }],
           useFactory: (db: Kysely<Database> | undefined): AgreementVersionReader =>
             new AgreementVersionReader(db === undefined ? null : kyselyAgreementVersionSource(db)),
+        },
+        {
+          // F1-08czf: one indexed query per request; without a database every read rejects (50001).
+          provide: LABOR_TEXT_READER,
+          inject: [{ token: DB, optional: true }],
+          useFactory: (db: Kysely<Database> | undefined): LaborTextReader =>
+            db === undefined
+              ? () => Promise.reject(new Error('content: agreement files need the database'))
+              : (sha256) => laborTextContent(db, sha256),
         },
         {
           // F1-02s GET /v1/dict: cached per app_id for CONTENT_CACHE_TTL_MS (L11).
