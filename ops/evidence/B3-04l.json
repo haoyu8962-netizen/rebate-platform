@@ -1,0 +1,81 @@
+{
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": false,
+    "note": "独立复核了三条先行测试。覆盖同平台、多平台先筛后排、缺值与真实零销量混排，并保留既有全部已知的排序规则。"
+  },
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "对 c9cdc5bef 到 452fe8c9d 做独立静态资金清单复核，无 S0、S1、S2。rounding 与 partial_refund 不涉及。sign 保留真实零值。idempotency 为纯比较且无新写入，concurrency 无共享状态变更，clock 无新增读取，app_id 传递不变。"
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "Opus 5.5 xhigh 对抗验收第 1 轮通过。确认已知销量降序、未知按复筛前上游名次、同名次按价格和商品编号。建议在 BR-AI-09 明确缺值顺序，实际销量接入归 #1188。"
+    }
+  ],
+  "risk_note": "Agent 搜索排序。只比较已有候选，无新请求，不推算销量，不改变金额计算或归属。测试机在先行规则树上 3 条精确失败，最终实现树 5 文件 51 条通过。完整合入检查与长跑由 PR CI 执行。 2026-12-22 负责人要求合并后变基到主干 30e36249c，原头 4a51ee8a2，规则与实现两个补丁的指纹不变，先红在新规则提交上重跑。评审说明里的提交号是变基前的。",
+  "spec_ref": "6f8150311ae099d064da01ad91c26180a9c3a3ee",
+  "spec_commit": "f57322979fb88ce3296a23277fe140b06bde09b1",
+  "task": "B3-04l",
+  "red_tests": [
+    "test/spec/agent/search-sales-rank/rank.test.ts > [AC-B3-04l#1][BR-AI-09] 目录只返回名次，销量全部未知时不把最便宜的候选移到第一位",
+    "test/spec/agent/search-sales-rank/rank.test.ts > [AC-B3-04l#2][BR-AI-09] 保留复筛前各平台原始名次，同名次按到手价和商品编号交错合并",
+    "test/spec/agent/search-sales-rank/rank.test.ts > [AC-B3-04l#3][BR-AI-09] 实际销量优先于未知，同销量按价决胜，零销量不当作缺失"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "f57322979fb88ce3296a23277fe140b06bde09b1",
+      "tree": "66e4a03459b0271fa4e55c1a5ae605225204ccc1",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T08:44:48Z",
+      "finished_at": "2026-12-22T08:46:31Z",
+      "red_tests": [
+        "test/spec/agent/search-sales-rank/rank.test.ts > [AC-B3-04l#1][BR-AI-09] 目录只返回名次，销量全部未知时不把最便宜的候选移到第一位",
+        "test/spec/agent/search-sales-rank/rank.test.ts > [AC-B3-04l#2][BR-AI-09] 保留复筛前各平台原始名次，同名次按到手价和商品编号交错合并",
+        "test/spec/agent/search-sales-rank/rank.test.ts > [AC-B3-04l#3][BR-AI-09] 实际销量优先于未知，同销量按价决胜，零销量不当作缺失"
+      ],
+      "expected": ["test/spec/agent/search-sales-rank/rank.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "15f1d8dfcd03099672c8a29d8357ab53dcc30b21d8beb40716147d9a90b98877"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "3ce185a9f770c655c8b7230b0d8addd734bef567",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
