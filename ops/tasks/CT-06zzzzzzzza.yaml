@@ -1,0 +1,32 @@
+id: CT-06zzzzzzzza
+repo: rebate-platform
+title: 'CT-06zzzzzzzza：第二个 Codex 账号的五处收尾，加 dispatch.sh 在 bash 3.2 下变量名紧跟全角括号的缺陷（FU-CODEX-ACCOUNT-DIR-TMP、FU-DISPATCH-BRIEF-PHASE-UNBOUND）'
+type: guard-change
+# 2026-12-22 入账（编排 D10-4350、D10-4357、D10-4386；来自 #1273 的三轮评审与实现时的发现，都是 S2，不影响现在使用）。门禁工具第三类改动，合并照 ops/approvals.yaml 第 16、24 条。排在 B1-34w 之后。
+# 做：
+# (1) tools/agent/dispatch.sh:237 的 `$BRIEF_PHASE（` 改成 `${BRIEF_PHASE}（`，并把同文件及 tools/agent/*.sh 里同样写法（变量名后紧跟非 ASCII 字符）一并改掉。现状：macOS 自带 bash 3.2 在 UTF-8 locale 下报 unbound variable，没有派工、没有输出 JSON，退出码却是 0，而这一轮此前已计数。另要保证：派工没有真正启动时退出码非 0、已计的轮次退回。修好前派工带 LC_ALL=C。
+# (2) 账号目录解析后落在临时目录（is_under_tmp，与 codex 可执行文件同一判法）→ 拒绝，退出 2：写入型沙箱对 /tmp 与 $TMPDIR 可写，一次运行可能改掉账号目录里的文件。CT-06zzzzzzzy 的工具测试把假账号建在临时目录，随本项挪到临时目录与仓库之外的专用位置，断言不放宽。
+# (3) 非默认 CODEX_HOME 与账号变量同时设时，现在在可信根确定之前退出 2，已预扣的轮次不退回：改为两者同设统一走能退轮的那处拒绝；只设非默认 CODEX_HOME 的旧行为与冻结用例不动。
+# (4) meta.json 加一个布尔字段（如 codex_account_explicit）标明是否显式用了账号变量；codex_account 仍只记目录名。免得目录名恰好叫 default 时分不清。
+# (5) 账号目录、仓库、可信副本、工作树、运行目录任一路径含换行符时拒绝：命令替换会吃掉 dirname 末尾的换行，向上比对会漏判。
+# (6) 账号目录的完整路径不再出现在 supervise.pl 的命令行参数里（现在本机 ps 看得到）：由短命的启动进程从环境读取后设 CODEX_HOME 再 exec。长时间运行的进程命令行里不得有完整路径。
+# 工具测试由无上下文的独立 Claude 或 Codex 先写（先红），另一个上下文实现。至少钉：(1) 在 bash 3.2 加 UTF-8 locale 下派工成功，启动失败时非 0 且退轮；(2)–(5) 各一正一反；(6) 运行期间枚举进程参数，没有完整路径；默认账号的 argv 与子进程环境仍逐字不变。
+# 不做：自动切换账号、按额度挑账号；不改轮次、熔断、容量退轮的算法。
+# 冻结约束：除 (2) 点名的假账号位置外，现有工具测试与规则测试不改、须全绿，多红一条就停下报编排。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/agent/codex-run{.sh,.test.ts}'
+  - 'tools/agent/claude-run{.sh,.test.ts}'
+  - 'tools/agent/dispatch{.sh,.test.ts}'
+  - 'tools/agent/{post-run,common}.sh'
+  - 'tools/agent/supervise.pl'
+  - 'tools/agent/meta{,.test}.ts'
+  - 'tools/agent/testing/**'
+  - 'tools/agent/README.md'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify:fast'
+status: todo

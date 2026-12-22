@@ -12,6 +12,7 @@ type: impl
 #  (4) 不改契约形状（AdminAuditLogListItem 的 target_type 是自由文本 ≤64、target_id ≤128），不碰冻结测试；推导在读时进行，登记后历史行自动可查。
 # 规则测试（Codex 写，只新增，新目录见 test_paths；照 test/spec/admin/audit-view-appeal/、audit-view-withdrawal/ 的 harness）：资金组、授权组各抽几条真写入链路（至少差错单关闭、月结确认账单、提现冻结添加、支付单处置各一，后台账号停用或权限保存、用户换手机号或个人信息副本登记各一）：走真实用例写一行审计 → 列表与详情三栏有值且等于 (1)(2) 核出的取值 → 按 target_type、target_id、permission 各自筛得到、别的类型筛不到；登记前直接插 audit_logs 的历史行登记后同样可查；系统身份写的一条 permission 为 null；加上 (3) 的防回归测试。每条在主干上须因断言而红。实现方单测放 audit-log-view.test.ts。
 # 要连库的集成测试只在测试机跑。评审档按可信工具按路径算（入账时算出 RV2，资金评审）；证据边界照实写：测试机上是假数据，没有 staging。
+# 2026-12-22 落地（#1270，主干 f64d2e047；编排 D10-4339 逐条复核 41 个动作全部一致，D10-4346 合并）。写测 2 次、实现 3 轮、资金评审 3/3（r1 独立 Claude、r3 Codex 都 pass，r2 空评审作废）、Gemini 2 轮：r1 查出 user_data_copy_download 应取 pii.reveal_phone，第 3 轮改。知悉：withdraw_hold.add 已登记，但三处生产接线只打日志、不写 audit_logs，另开 B2-05x；两处注释与覆盖检查的漏网写法随 B1-34w。证据边界：测试机假数据，没有连 staging，集成全量以 CI 为准。
 refs: []
 refs_hash: {}
 deps: []
@@ -26,4 +27,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/admin/audit-view-funds-auth/**'
   - 'test/spec/admin/{audit,audit-query,audit-view-agent,audit-view-appeal,audit-view-withdrawal,system-audit,audit-free-text-pii}/**'
-status: todo
+status: done
+pr: 1270
