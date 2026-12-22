@@ -17,6 +17,9 @@
 //   step in the window is tried in ascending order; the first successful consume accepts. Only
 //   a `false` from the port moves on to the next step; a thrown error propagates at once. All
 //   matched steps refused means replay.
+// - Three outcomes (F1-06zz, BR-ID-34 细则「第二因子」的「同码重放」): `check` tells a replay (the
+//   code matches a step in the window, but every matched step is already consumed) from a wrong
+//   code (malformed, or no step in the window matches). `verify` is `check(...) === 'ok'`.
 //
 // Pure module (no decorators, erasable syntax, only type imports from the platform barrel).
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -47,9 +50,17 @@ export interface TotpRequest extends TotpAccount {
   readonly code: string;
 }
 
+/**
+ * ok: a matched step was consumed now. wrong: malformed, or no step in the window matches.
+ * replay: some step in the window matches, but the port refused every matched step.
+ */
+export type TotpCheck = 'ok' | 'wrong' | 'replay';
+
 export interface TotpVerifier {
   /** false for invalid syntax, wrong/out-of-window code or replay; never consume bad codes. */
   verify(request: TotpRequest): Promise<boolean>;
+  /** The same verification, telling a wrong code from a replay; port failures propagate. */
+  check(request: TotpRequest): Promise<TotpCheck>;
 }
 
 export const TOTP_STEP_SECONDS = 30;
@@ -110,35 +121,40 @@ export function createTotpVerifier(deps: {
 }): TotpVerifier {
   const { clock, crypto, replay, digits } = deps;
   const syntax = new RegExp(`^[0-9]{${String(digits)}}$`);
+  const check = async (request: TotpRequest): Promise<TotpCheck> => {
+    const { code } = request;
+    if (typeof code !== 'string' || code.length !== digits || !syntax.test(code)) return 'wrong';
+    const account: TotpAccount = { appId: request.appId, adminId: request.adminId };
+    const secret = crypto.decrypt(
+      request.secretCipher.toString('utf8'),
+      totpSecretContext(account),
+    );
+    const key = decodeBase32(secret);
+    const matched: bigint[] = [];
+    try {
+      const current = totpTimeStep(clock.now());
+      const given = Buffer.from(code, 'ascii');
+      // Compare every candidate (no early exit); steps are collected in ascending order.
+      for (let offset = -TOTP_WINDOW_STEPS; offset <= TOTP_WINDOW_STEPS; offset += 1) {
+        const step = current + BigInt(offset);
+        if (step < 0n) continue;
+        const expected = Buffer.from(hotp(key, step, digits), 'ascii');
+        if (timingSafeEqual(expected, given)) matched.push(step);
+      }
+    } finally {
+      key.fill(0);
+    }
+    if (matched.length === 0) return 'wrong';
+    // Sequential on purpose: stop at the first consumed step; a thrown error propagates.
+    for (const timeStep of matched) {
+      if (await replay.consume({ ...account, timeStep })) return 'ok';
+    }
+    return 'replay';
+  };
   return {
+    check,
     async verify(request: TotpRequest): Promise<boolean> {
-      const { code } = request;
-      if (typeof code !== 'string' || code.length !== digits || !syntax.test(code)) return false;
-      const account: TotpAccount = { appId: request.appId, adminId: request.adminId };
-      const secret = crypto.decrypt(
-        request.secretCipher.toString('utf8'),
-        totpSecretContext(account),
-      );
-      const key = decodeBase32(secret);
-      const matched: bigint[] = [];
-      try {
-        const current = totpTimeStep(clock.now());
-        const given = Buffer.from(code, 'ascii');
-        // Compare every candidate (no early exit); steps are collected in ascending order.
-        for (let offset = -TOTP_WINDOW_STEPS; offset <= TOTP_WINDOW_STEPS; offset += 1) {
-          const step = current + BigInt(offset);
-          if (step < 0n) continue;
-          const expected = Buffer.from(hotp(key, step, digits), 'ascii');
-          if (timingSafeEqual(expected, given)) matched.push(step);
-        }
-      } finally {
-        key.fill(0);
-      }
-      // Sequential on purpose: stop at the first consumed step; a thrown error propagates.
-      for (const timeStep of matched) {
-        if (await replay.consume({ ...account, timeStep })) return true;
-      }
-      return false;
+      return (await check(request)) === 'ok';
     },
   };
 }

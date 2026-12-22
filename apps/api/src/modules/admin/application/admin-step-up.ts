@@ -10,9 +10,11 @@
 //   stepUp(method totp | sms): totp accepts only the authenticator code (F1-06b verifier with the
 //     PG replay store); sms accepts only the latest SMS code sent to the verify phone, once (none
 //     pending, or a replaced, used or expired code → 20003, not counted; no verify phone →
-//     10003). A wrong code is 20002 and counts towards the login-failure lock. Success issues a
-//     step_up_token bound to the account and the admin session (5 minutes; the method is stored
-//     as a record only — the token serves any sudo or strict operation) and restarts the
+//     10003). A replayed authenticator code (its matched steps all used already; BR-ID-34 细则
+//     「第二因子」的「同码重放」, F1-06zz) is 20003 totp_used: not counted, no token, the sudo
+//     window untouched. A wrong code is 20002 and counts towards the login-failure lock. Success
+//     issues a step_up_token bound to the account and the admin session (5 minutes; the method is
+//     stored as a record only — the token serves any sudo or strict operation) and restarts the
 //     session's sudo window (BR-ID-34 「sudo 窗口」).
 //   me: the account, its permission points (every point for a super admin) with their step-up
 //     annotation, and its verify phone masked (BR-ID-33) or null.
@@ -81,7 +83,10 @@ export type StepUpResult =
   /** sms without a registered verify phone. */
   | { readonly code: 10003 }
   | { readonly code: 20002 }
-  | { readonly code: 20003 };
+  /** sms: no pending code, or a replaced, used or expired one (no reason). */
+  | { readonly code: 20003 }
+  /** totp: a replayed code (logged by the caller, never with the code). */
+  | { readonly code: 20003; readonly reason: 'totp_used' };
 
 export interface AdminMe {
   readonly admin_id: string;
@@ -125,6 +130,7 @@ const EXPIRED = Object.freeze({ code: 10001 as const });
 const PHONE_MISSING = Object.freeze({ code: 10003 as const });
 const WRONG = Object.freeze({ code: 20002 as const });
 const CODE_GONE = Object.freeze({ code: 20003 as const });
+const TOTP_USED = Object.freeze({ code: 20003 as const, reason: 'totp_used' as const });
 const SEND_FAILED = Object.freeze({ code: 50001 as const });
 /** Bound on drawing a code whose hash differs from the pending and replaced ones. */
 const CODE_DRAWS = 16;
@@ -258,16 +264,17 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
         if (check === 'wrong') return await wrongCode(account, caller);
         return CODE_GONE;
       }
-      const ok =
-        account.totpSecretCipher !== null &&
-        account.totpBoundAt !== null &&
-        (await totp.verify({
-          appId: account.appId,
-          adminId: account.id,
-          secretCipher: account.totpSecretCipher,
-          code,
-        }));
-      if (!ok) return await wrongCode(account, caller);
+      if (account.totpSecretCipher === null || account.totpBoundAt === null) {
+        return await wrongCode(account, caller);
+      }
+      const checked = await totp.check({
+        appId: account.appId,
+        adminId: account.id,
+        secretCipher: account.totpSecretCipher,
+        code,
+      });
+      if (checked === 'replay') return TOTP_USED;
+      if (checked !== 'ok') return await wrongCode(account, caller);
       return await issue(caller, 'totp');
     },
 

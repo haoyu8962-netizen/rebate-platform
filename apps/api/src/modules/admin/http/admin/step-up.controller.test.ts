@@ -138,3 +138,68 @@ it.each(['totp', 'sms'] as const)(
     expect(calls.map((call) => call.method)).toEqual([method]);
   },
 );
+
+it.each([
+  [
+    'totp replay',
+    { code: 20003, reason: 'totp_used' } as const,
+    {
+      code: 20003,
+      msg: '这个动态码刚刚已经用过，请等验证器换出下一个码后再输入',
+      data: { reason: 'totp_used' },
+      trace_id: TRACE,
+    },
+    1,
+  ],
+  [
+    'sms code gone',
+    { code: 20003 } as const,
+    { code: 20003, msg: '验证码已失效，请重新获取', trace_id: TRACE },
+    0,
+  ],
+  [
+    'wrong code',
+    { code: 20002 } as const,
+    { code: 20002, msg: '验证码错误，请重新输入', trace_id: TRACE },
+    0,
+  ],
+] as const)(
+  '[AC-F1-06zz] %s → its envelope; only a replay is logged, never with the code',
+  async (_name, result, body, logged) => {
+    const logs: Record<string, unknown>[] = [];
+    const service = {
+      stepUp: () => Promise.resolve(result satisfies StepUpResult),
+    } as unknown as AdminStepUpService;
+    const logger = { info: (fields: Record<string, unknown>) => logs.push(fields) };
+    const controller = new AdminStepUpController(service, logger as never);
+    const reply = { header: () => undefined };
+    const error = await controller
+      .verify(
+        {
+          id: TRACE,
+          ip: '127.0.0.1',
+          adminPrincipal: PRINCIPAL,
+          body: { method: 'totp', code: CODE },
+        } as never,
+        reply,
+      )
+      .then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(400);
+    expect((error as HttpException).getResponse()).toEqual(body);
+    expect(logs).toHaveLength(logged);
+    if (logged === 1) {
+      expect(logs[0]).toEqual({
+        module: 'admin',
+        event: 'admin_totp_replay',
+        app_id: PRINCIPAL.appId,
+        admin_id: PRINCIPAL.adminId,
+        step: 'step_up',
+      });
+      expect(JSON.stringify(logs)).not.toContain(CODE);
+    }
+  },
+);

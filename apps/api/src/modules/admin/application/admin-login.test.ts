@@ -195,6 +195,7 @@ function setup(patch: Partial<AdminAccount> = {}) {
   };
   const tokens = createAdminTokens({ key: new Uint8Array(randomBytes(32)), clock });
   const sessions = createAdminSessions({ redis, clock });
+  const replay = createMemoryTotpReplayStore({ clock });
   const service = createAdminAuthService({
     clock,
     accounts: store.accounts,
@@ -204,7 +205,7 @@ function setup(patch: Partial<AdminAccount> = {}) {
     totp: createTotpVerifier({
       clock,
       crypto,
-      replay: createMemoryTotpReplayStore({ clock }),
+      replay,
       digits: 6,
     }),
     crypto,
@@ -218,7 +219,7 @@ function setup(patch: Partial<AdminAccount> = {}) {
     sessions: () => sessions,
     accounts: () => store.accounts,
   });
-  return { clock, secret, store, redis, service, check, revocations };
+  return { clock, secret, store, redis, service, check, revocations, replay };
 }
 
 const request = (token: string, url = '/admin/v1/me/permissions'): RequestCheckInput => ({
@@ -547,4 +548,117 @@ it('[AC-B1-34n] a wrong binding code records no voiding instant', async () => {
     code: 20002,
   });
   expect(await fixture.revocations.voidedAt({ appId: 'couli', adminId: ID })).toBeNull();
+}, 30_000);
+
+async function totpTicket(fixture: ReturnType<typeof setup>): Promise<string> {
+  const step = await fixture.service.login({ username: 'ops-yi', password: INITIAL, ip: null });
+  if (step.code !== 0 || !('ticket' in step) || step.next !== 'totp') throw new Error('no ticket');
+  return step.ticket;
+}
+
+it('[AC-F1-06zz] second step: a replayed code is 20003 totp_used, not counted, no count cleared, the ticket kept', async () => {
+  const fixture = setup();
+  const { clock, secret, service, store } = fixture;
+  await signedIn(fixture);
+  const used = codeOf(secret, clock);
+  const ticket = await totpTicket(fixture);
+  const wrong = used === '000000' ? '111111' : '000000';
+  expect(await service.verifyTotp({ ticket, code: wrong, ip: null })).toMatchObject({
+    code: 20002,
+  });
+  expect(store.row().failedLoginCount).toBe(1);
+  const audits = store.audits.length;
+  expect(await service.verifyTotp({ ticket, code: used, ip: null })).toEqual({
+    code: 20003,
+    reason: 'totp_used',
+    step: 'totp',
+    appId: 'couli',
+    adminId: ID,
+  });
+  expect(store.row()).toMatchObject({ failedLoginCount: 1, lockedUntil: null });
+  expect(store.audits).toHaveLength(audits);
+  clock.advanceMs(30_000);
+  expect(await service.verifyTotp({ ticket, code: codeOf(secret, clock), ip: null })).toMatchObject(
+    { code: 0 },
+  );
+}, 30_000);
+
+it('[AC-F1-06zz] four failures and three replays do not lock; the next wrong code does', async () => {
+  const fixture = setup();
+  const { clock, secret, service, store } = fixture;
+  await signedIn(fixture);
+  const used = codeOf(secret, clock);
+  const ticket = await totpTicket(fixture);
+  const wrong = used === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 4; i += 1) await service.verifyTotp({ ticket, code: wrong, ip: null });
+  expect(store.row().failedLoginCount).toBe(4);
+  for (let i = 0; i < 3; i += 1) {
+    expect(await service.verifyTotp({ ticket, code: used, ip: null })).toMatchObject({
+      code: 20003,
+      reason: 'totp_used',
+    });
+  }
+  expect(store.row()).toMatchObject({ failedLoginCount: 4, lockedUntil: null });
+  const until = later(clock.now(), ADMIN_LOCK_MS);
+  expect(await service.verifyTotp({ ticket, code: wrong, ip: null })).toEqual({
+    code: 10009,
+    lockedUntil: until,
+  });
+}, 30_000);
+
+it('[AC-F1-06zz] a locked account gets 10009 before the code is looked at, a replayed code included', async () => {
+  const fixture = setup({ failedLoginCount: 4 });
+  const { clock, secret, service, replay } = fixture;
+  const ticket = await totpTicket(fixture);
+  const code = codeOf(secret, clock);
+  await replay.consume({ appId: 'couli', adminId: ID, timeStep: totpTimeStep(clock.now()) });
+  const wrong = code === '000000' ? '111111' : '000000';
+  const until = later(clock.now(), ADMIN_LOCK_MS);
+  expect(await service.verifyTotp({ ticket, code: wrong, ip: null })).toEqual({
+    code: 10009,
+    lockedUntil: until,
+  });
+  expect(await service.verifyTotp({ ticket, code, ip: null })).toEqual({
+    code: 10009,
+    lockedUntil: until,
+  });
+}, 30_000);
+
+it('[AC-F1-06zz] a lock committed while the replayed code is checked still answers 10009', async () => {
+  const fixture = setup();
+  const { clock, secret, service, store, replay } = fixture;
+  const ticket = await totpTicket(fixture);
+  await replay.consume({ appId: 'couli', adminId: ID, timeStep: totpTimeStep(clock.now()) });
+  const until = later(clock.now(), ADMIN_LOCK_MS);
+  // The open() read returns the unlocked row; a concurrent fifth failure locks right after it.
+  store.commitAfterNextRead({ failedLoginCount: 5, lockedUntil: until });
+  expect(await service.verifyTotp({ ticket, code: codeOf(secret, clock), ip: null })).toEqual({
+    code: 10009,
+    lockedUntil: until,
+  });
+}, 30_000);
+
+it('[AC-F1-06zz] first binding: a replayed code is 20003 totp_used, binds nothing, counts nothing', async () => {
+  const fixture = setup({ totpBoundAt: null, totpSecretCipher: null, failedLoginCount: 2 });
+  const { clock, service, store, replay } = fixture;
+  const { ticket, secret } = await bindStep(fixture);
+  await replay.consume({ appId: 'couli', adminId: ID, timeStep: totpTimeStep(clock.now()) });
+  expect(await service.bindTotp({ ticket, code: codeOf(secret, clock), ip: null })).toEqual({
+    code: 20003,
+    reason: 'totp_used',
+    step: 'bind_totp',
+    appId: 'couli',
+    adminId: ID,
+  });
+  expect(store.row()).toMatchObject({
+    failedLoginCount: 2,
+    totpBoundAt: null,
+    totpSecretCipher: null,
+  });
+  expect(store.audits).toEqual([]);
+  expect(await fixture.revocations.voidedAt({ appId: 'couli', adminId: ID })).toBeNull();
+  clock.advanceMs(30_000);
+  expect(await service.bindTotp({ ticket, code: codeOf(secret, clock), ip: null })).toMatchObject({
+    code: 0,
+  });
 }, 30_000);
