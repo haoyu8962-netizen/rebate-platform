@@ -285,6 +285,17 @@ export function accountEnvs(fx: Fixture): AccountEnv[] {
     });
 }
 
+/** CT-06zzzzzzzza: the environment of the last turn, logged when FAKE_CODEX_LOG_ENV=1 was set. */
+export function turnEnvironment(fx: Fixture): Record<string, string> {
+  const entries = readFileSync(join(fx.log, 'turn-env.nul'), 'utf8').split('\0').slice(0, -1);
+  return Object.fromEntries(
+    entries.map((entry) => {
+      const at = entry.indexOf('=');
+      return [entry.slice(0, at), entry.slice(at + 1)];
+    }),
+  );
+}
+
 /** Calls received by the stub CLIs, in order: `[stub name, ...argv]`. */
 export function stubCalls(fx: Fixture, name?: string): string[][] {
   const file = join(fx.log, 'calls.log');

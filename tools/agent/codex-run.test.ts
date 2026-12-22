@@ -1,6 +1,6 @@
 // Tests for codex-run.sh (规划/11 §2.4). They spawn bash with a fake codex binary selected
 // through COULI_CODEX_BIN; the real codex is never started and no quota is used.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   cpSync,
@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 import {
@@ -32,6 +32,7 @@ import {
   observed,
   observedArgv,
   readJson,
+  REPO,
   type RunResult,
   runScript,
   stubCalls,
@@ -39,6 +40,7 @@ import {
   TOOLS_DIR,
   trustedState,
   trustedTaskState,
+  turnEnvironment,
   writeStub,
 } from './testing/fixture.ts';
 import { gitLineChecker, parseHunks } from './validate-output.ts';
@@ -3349,9 +3351,15 @@ it(
 // that is already logged in. Only the codex child gets it, as CODEX_HOME; the directory's name is
 // all that is ever recorded. A CODEX_HOME set by the caller stays refused.
 
-/** An account directory outside the repository (whose .tmp holds the fixtures), with a fake login. */
+/**
+ * An account directory outside the repository (whose .tmp holds the fixtures), with a fake login.
+ * CT-06zzzzzzzza: it lies next to the checkout, because an account under a temp directory is
+ * refused. The checkout's parent is outside every directory of a fixture, is writable wherever the
+ * checkout was made (macOS, the CI runner, the verify container, whose HOME is under /tmp) and
+ * holds no account of any tool, unlike the home directory.
+ */
 function codexAccount(): { dir: string; name: string; auth: string; secret: string } {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'couli-codex-account-')));
+  const dir = realpathSync(mkdtempSync(join(dirname(REPO), '.couli-codex-account-')));
   extraDirs.push(dir);
   const secret = randomBytes(24).toString('hex');
   const auth = join(dir, 'auth.json');
@@ -3707,5 +3715,308 @@ it(
     }
     // Only the three failed calls started a turn, each on its own account.
     expect(turnHomes(fx)).toEqual([undefined, ...accounts.map(({ dir }) => dir)]);
+  },
+);
+
+// CT-06zzzzzzzza (D10-4350, D10-4357, D10-4386): loose ends of the second Codex account.
+
+it(
+  '[CT-06zzzzzzzza] 账号目录解析后在 /tmp 或 $TMPDIR 里（含经外面的软链接指进去）：退出 2，不启动 codex，轮次退回；同一目录不在 $TMPDIR 里时可用',
+  LONG,
+  () => {
+    const fx = refusalFixture('account-tmp');
+    // A $TMPDIR of its own next to the checkout: the same account is under it or not, depending
+    // on $TMPDIR alone.
+    const ownTmp = codexAccount().dir;
+    const inOwnTmp = join(ownTmp, 'second-account');
+    mkdirSync(inOwnTmp);
+    const inSystemTmp = realpathSync(mkdtempSync(join(tmpdir(), 'couli-codex-tmp-')));
+    const inSlashTmp = realpathSync(mkdtempSync('/tmp/couli-codex-tmp-'));
+    extraDirs.push(inSystemTmp, inSlashTmp);
+    const link = join(codexAccount().dir, 'link');
+    symlinkSync(inSlashTmp, link);
+
+    const cases: [string, string, Record<string, string>][] = [
+      ['系统临时目录', inSystemTmp, {}],
+      ['/tmp', inSlashTmp, {}],
+      ['外面的软链接指进 /tmp', link, {}],
+      ['自设的 TMPDIR', inOwnTmp, { TMPDIR: ownTmp }],
+    ];
+    for (const [label, given, extraEnv] of cases) {
+      const run = (): RunResult => {
+        const res = codexRun(fx, ['impl', TASK], { ...extraEnv, COULI_CODEX_ACCOUNT_DIR: given });
+        expect(refusal(fx, res), `${label}: ${res.stderr}`).toEqual(REFUSED);
+        expect(leaks(res, [given, inSlashTmp]), label).toEqual([]);
+        return res;
+      };
+      expectRoundGivenBack(fx, TEST_ROUND, run, null);
+    }
+
+    const accepted = codexRun(fx, ['impl', TASK], { COULI_CODEX_ACCOUNT_DIR: inOwnTmp });
+    expect(accepted.status, accepted.stderr).toBe(0);
+    expect(turnHomes(fx)).toEqual([inOwnTmp]);
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 非默认 CODEX_HOME 与账号变量同时设：拒绝，不启动 codex，已预扣的轮次退回',
+  LONG,
+  () => {
+    const fx = refusalFixture('account-both-round');
+    const account = codexAccount();
+    const other = codexAccount();
+    for (const home of [account.dir, other.dir]) {
+      const run = (): RunResult => {
+        const res = codexRun(fx, ['impl', TASK], {
+          CODEX_HOME: home,
+          COULI_CODEX_ACCOUNT_DIR: account.dir,
+        });
+        expect(refusal(fx, res), res.stderr).toEqual(REFUSED);
+        expect(leaks(res, [account.dir, other.dir])).toEqual([]);
+        return res;
+      };
+      expectRoundGivenBack(fx, TEST_ROUND, run, null);
+    }
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 守护：只设非默认 CODEX_HOME（账号变量不设或为空）照旧在可信根确定之前拒绝，不动轮次',
+  LONG,
+  () => {
+    const fx = refusalFixture('account-home-only');
+    const home = codexAccount();
+    bumpThenClear(fx, TEST_ROUND);
+    const stateFile = join(fx.runs, 'state', `${TASK}.json`);
+    const before = readFileSync(stateFile, 'utf8');
+    for (const extraEnv of [{}, { COULI_CODEX_ACCOUNT_DIR: '' }]) {
+      const res = codexRun(fx, ['impl', TASK], { CODEX_HOME: home.dir, ...extraEnv });
+      expect(refusal(fx, res), res.stderr).toEqual(REFUSED);
+      expect(res.stderr).toContain('CODEX_HOME is set to a non-default directory');
+      expect(stubCalls(fx, 'state')).toEqual([]);
+      expect(readFileSync(stateFile, 'utf8')).toBe(before);
+    }
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] meta 的 codex_account_explicit：用了账号变量为 true（目录名恰好叫 default 也是），没用为 false',
+  LONG,
+  () => {
+    const fx = fixture('account-explicit');
+    const account = codexAccount();
+    const namedDefault = join(codexAccount().dir, 'default');
+    mkdirSync(namedDefault);
+    const review = ['review', TASK, '--review-type', 'general', '--base', fx.baseSha];
+    const recorded = (mode: 'impl' | 'review') =>
+      ['meta.json', `meta.${mode}.json`].map((file) => {
+        const meta = readJson(join(fx.run, file));
+        return [meta['codex_account'], meta['codex_account_explicit']];
+      });
+    const cases: [Record<string, string>, string, boolean][] = [
+      [{}, 'default', false],
+      [{ COULI_CODEX_ACCOUNT_DIR: '' }, 'default', false],
+      [{ COULI_CODEX_ACCOUNT_DIR: account.dir }, account.name, true],
+      [{ COULI_CODEX_ACCOUNT_DIR: namedDefault }, 'default', true],
+    ];
+    for (const [extraEnv, name, explicit] of cases) {
+      for (const [mode, args] of [
+        ['impl', ['impl', TASK]],
+        ['review', review],
+      ] as const) {
+        const res = codexRun(fx, args, extraEnv);
+        expect(res.status, res.stderr).toBe(0);
+        expect(recorded(mode), `${mode} ${JSON.stringify(extraEnv)}`).toEqual([
+          [name, explicit],
+          [name, explicit],
+        ]);
+      }
+    }
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 账号目录的路径含换行符（目录名中间、目录名末尾、上级目录末尾、经软链接解析出来）：退出 2，不启动 codex，轮次退回',
+  LONG,
+  () => {
+    const fx = refusalFixture('account-newline');
+    const parent = codexAccount().dir;
+    const make = (...parts: string[]): string => {
+      const dir = join(parent, ...parts);
+      mkdirSync(dir, { recursive: true });
+      return dir;
+    };
+    const link = join(parent, 'link');
+    symlinkSync(make('target\n', 'second-account'), link);
+    const cases: [string, string][] = [
+      ['目录名中间', make('second\naccount')],
+      // Refused before this task already: the resolved name leads to another directory.
+      ['目录名末尾', make('second-account\n')],
+      ['上级目录末尾', make('upper\n', 'second-account')],
+      ['软链接解析后', link],
+    ];
+    for (const [label, given] of cases) {
+      const run = (): RunResult => {
+        const res = codexRun(fx, ['impl', TASK], { COULI_CODEX_ACCOUNT_DIR: given });
+        expect(refusal(fx, res), `${label}: ${res.stderr}`).toEqual(REFUSED);
+        expect(leaks(res, [parent]), label).toEqual([]);
+        return res;
+      };
+      expectRoundGivenBack(fx, TEST_ROUND, run, null);
+    }
+  },
+);
+
+it.each([
+  ['运行目录', 'runs'],
+  ['脚本所在仓库', 'self'],
+  ['可信副本', 'trusted'],
+  ['任务工作树', 'worktree'],
+] as const)(
+  '[CT-06zzzzzzzza] 用第二个账号时%s的路径含换行符：退出 2，不启动 codex；同样布局没有换行符时可用',
+  LONG,
+  (_label, place) => {
+    const fx = fixture(`newline-${place}`);
+    const account = codexAccount();
+    // The four places side by side; only the one under test gets the name given to `run`.
+    const run = (name: string): RunResult => {
+      const at = (which: string) => join(fx.root, which === place ? name : `plain-${which}`);
+      const places = {
+        runs: at('runs'),
+        self: at('self'),
+        trusted: at('trusted'),
+        worktree: at('worktree'),
+      };
+      for (const dir of Object.values(places)) rmSync(dir, { recursive: true, force: true });
+      for (const root of [places.self, places.trusted]) {
+        cpSync(join(fx.trusted, 'tools'), join(root, 'tools'), {
+          recursive: true,
+          verbatimSymlinks: true,
+        });
+      }
+      cpSync(fx.main, places.worktree, { recursive: true });
+      mkdirSync(join(places.runs, TASK), { recursive: true });
+      cpSync(join(fx.run, 'brief.md'), join(places.runs, TASK, 'brief.md'));
+      const res = spawnSync(
+        'bash',
+        [
+          join(places.self, 'tools', 'agent', 'codex-run.sh'),
+          ...['impl', TASK, '--worktree', places.worktree],
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...fx.env,
+            COULI_RUNS: places.runs,
+            COULI_TRUSTED_ROOT: places.trusted,
+            COULI_CODEX_ACCOUNT_DIR: account.dir,
+          },
+          timeout: 60_000,
+        },
+      );
+      return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+    };
+    const plain = run('place');
+    expect(plain.status, plain.stderr).toBe(0);
+    expect(turnHomes(fx)).toEqual([account.dir]);
+
+    for (const name of ['pla\nce', 'place\n']) {
+      rmSync(fx.log, { recursive: true, force: true });
+      const res = run(name);
+      expect(refusal(fx, res), `${JSON.stringify(name)}: ${res.stderr}`).toEqual(REFUSED);
+      expect(leaks(res, [account.dir]), JSON.stringify(name)).toEqual([]);
+    }
+  },
+);
+
+/** Command lines of `root` and all its descendants (`ps`, which this test started, is not one). */
+function processTree(root: number): string[] {
+  const res = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' });
+  expect(res.status, res.stderr).toBe(0);
+  const rows = res.stdout.split('\n').flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    return match === null
+      ? []
+      : [{ pid: Number(match[1]), ppid: Number(match[2]), args: match[3] ?? '' }];
+  });
+  const tree = new Set([root]);
+  for (let size = 0; size !== tree.size;) {
+    size = tree.size;
+    for (const row of rows) if (tree.has(row.ppid)) tree.add(row.pid);
+  }
+  return rows.filter((row) => tree.has(row.pid)).map((row) => row.args);
+}
+
+it(
+  '[CT-06zzzzzzzza] codex 运行期间，监管进程和本次调用的其他进程的命令行里都没有账号目录的路径，codex 仍拿到正确的 CODEX_HOME',
+  LONG,
+  async () => {
+    const fx = fixture('account-ps');
+    const account = codexAccount();
+    // `ps` may print the non-ASCII part of a path escaped, so the last component with its slash
+    // stands for the path; the link has the same name as the directory.
+    const needle = `/${account.name}`;
+    for (const given of [account.dir, linkTo(account.dir)]) {
+      rmSync(fx.log, { recursive: true, force: true });
+      const child = spawn('bash', [join(AGENT_DIR, 'codex-run.sh'), 'impl', TASK], {
+        env: { ...fx.env, COULI_CODEX_ACCOUNT_DIR: given, FAKE_CODEX_SCENARIO: 'hold' },
+        stdio: 'ignore',
+      });
+      const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+      let tree: string[] = [];
+      try {
+        await expect
+          .poll(() => existsSync(join(fx.log, 'hold.ready')), { timeout: 20_000, interval: 50 })
+          .toBe(true);
+        tree = processTree(child.pid ?? -1);
+      } finally {
+        mkdirSync(fx.log, { recursive: true });
+        writeFileSync(join(fx.log, 'hold.release'), '');
+        await exited;
+      }
+      // The listing did catch the wrapper, the supervisor and codex.
+      for (const script of ['codex-run.sh', 'supervise.pl', basename(FAKE_CODEX)]) {
+        expect(
+          tree.filter((args) => args.includes(script)),
+          script,
+        ).not.toEqual([]);
+      }
+      expect(tree.filter((args) => args.includes(needle))).toEqual([]);
+      expect(await exited).toBe(0);
+      expect(accountEnvs(fx).filter((env) => env.call === 'exec')).toEqual([
+        { call: 'exec', codexHome: account.dir, accountDir: undefined },
+      ]);
+    }
+  },
+);
+
+it(
+  '[CT-06zzzzzzzza] 守护：默认账号的 codex 参数与子进程环境逐字不变，第二个账号的环境只多一个 CODEX_HOME',
+  LONG,
+  () => {
+    const fx = fixture('account-default-env');
+    const account = codexAccount();
+    // A small environment of the test's own: all of it can be compared and written down.
+    const env: Record<string, string> = { HOME: join(fx.root, 'home'), FAKE_CODEX_LOG_ENV: '1' };
+    for (const [key, value] of Object.entries(fx.env)) {
+      if (value === undefined) continue;
+      if (/^(?:COULI_|FAKE_|GIT_)/.test(key) || ['PATH', 'TMPDIR'].includes(key)) env[key] = value;
+    }
+    // What bash itself keeps up to date in the environment it passes on.
+    const bashOwn = ['PWD', 'OLDPWD', 'SHLVL', '_'];
+    const turn = (extraEnv: Record<string, string>): Record<string, string> => {
+      const res = runScript('codex-run.sh', ['impl', TASK], env, extraEnv);
+      expect(res.status, res.stderr).toBe(0);
+      expect(observedArgv(fx)).toEqual(expectedImplArgv(fx));
+      return Object.fromEntries(
+        Object.entries(turnEnvironment(fx)).filter(([key]) => !bashOwn.includes(key)),
+      );
+    };
+    const expected = { ...env, COULI_CODEX_WRAPPER: '1', GIT_OPTIONAL_LOCKS: '0' };
+    expect(turn({})).toEqual(expected);
+    expect(turn({ COULI_CODEX_ACCOUNT_DIR: account.dir })).toEqual({
+      ...expected,
+      CODEX_HOME: account.dir,
+    });
   },
 );

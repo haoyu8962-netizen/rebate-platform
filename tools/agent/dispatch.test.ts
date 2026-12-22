@@ -1,21 +1,25 @@
 // Tests for dispatch.sh and post-run.sh (规划/11 §2.2, §2.3 steps 5-6, §2.5). The CLIs of other
 // packages (tools/ops, tools/guard) are stubs under a fixture trusted root; Codex is the fake.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
+  AGENT_DIR,
   type Fixture,
   gitIn,
+  installLoggedState,
   isAlive,
   makeFixture,
   observed,
   observedArgv,
   readJson,
+  type RunResult,
   runScript,
   type StubRule,
   stubCalls,
   TASK,
+  trustedTaskState,
   writeStub,
 } from './testing/fixture.ts';
 
@@ -917,5 +921,124 @@ it(
       reason: 'handover-refused',
     });
     expect(stubCalls(handover, 'state').some((call) => call[1] === 'bump-attempt')).toBe(false);
+  },
+);
+
+// CT-06zzzzzzzza (FU-DISPATCH-BRIEF-PHASE-UNBOUND): in a UTF-8 locale bash 3.2, the /bin/bash of
+// macOS, reads the bytes of a non-ASCII character as part of the variable name before it.
+
+/** /bin/bash where it is a 3.2 (macOS); elsewhere the current bash, which never had the defect. */
+function oldBash(): string {
+  const res = spawnSync('/bin/bash', ['--version'], { encoding: 'utf8' });
+  return (res.stdout ?? '').includes('version 3.2') ? '/bin/bash' : 'bash';
+}
+
+/** dispatch.sh under that bash in `locale`. */
+function dispatchIn(fx: Fixture, locale: string, extraEnv: Record<string, string> = {}): RunResult {
+  const res = spawnSync(oldBash(), [join(AGENT_DIR, 'dispatch.sh'), TASK], {
+    encoding: 'utf8',
+    env: { ...fx.env, LANG: locale, LC_ALL: locale, ...extraEnv },
+    timeout: 60_000,
+  });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+it(
+  '[CT-06zzzzzzzza] bash 3.2（没有 3.2 的系统用当前 bash）加 UTF-8 locale 下派工成功：输出派工 JSON，codex-run 真的被启动',
+  LONG,
+  () => {
+    const fx = fixture('dispatch-utf8');
+    const res = dispatchIn(fx, 'en_US.UTF-8');
+    expect(res.stdout, `exit ${res.status}: ${res.stderr}`).toContain('"action":"dispatched"');
+    expect(res.status, res.stderr).toBe(0);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ run: fx.run, phase: 'test' });
+    expect(waitForRun(fx)).toMatchObject({ mode: 'impl', exit_code: 0, has_output: true });
+    expect(observed(fx)).toMatchObject({ wrapper: '1' });
+    // The brief of this phase was recognised, not written again.
+    expect(stubCalls(fx, 'brief')).toEqual([]);
+  },
+);
+
+it('[CT-06zzzzzzzza] tools/agent 的脚本里没有变量名后紧跟非 ASCII 字符的写法', () => {
+  const scripts = readdirSync(AGENT_DIR, { recursive: true, encoding: 'utf8' }).filter((file) =>
+    file.endsWith('.sh'),
+  );
+  expect(scripts).toContain('dispatch.sh');
+  const found = scripts.flatMap((file) =>
+    readFileSync(join(AGENT_DIR, file), 'utf8')
+      .split('\n')
+      .flatMap((line, i) =>
+        /\$[A-Za-z_][A-Za-z0-9_]*[^\p{ASCII}]/u.test(line) ? [`${file}:${i + 1}`] : [],
+      ),
+  );
+  expect(found).toEqual([]);
+});
+
+it.each([
+  [
+    '任务书生成失败',
+    (fx: Fixture) => {
+      rmSync(join(fx.run, 'brief.md'));
+      writeStub(join(fx.trusted, 'tools', 'ops', 'brief.ts'), 'brief', [
+        { exit: 1, stderr: 'brief.ts: no such task' },
+      ]);
+      return {};
+    },
+  ],
+  [
+    '脚本在计数之后异常中止',
+    (fx: Fixture) => {
+      // An unset variable at the step that writes the brief, as the defect above was: with
+      // `set -u` it ends the script itself, past every `|| stop`.
+      rmSync(join(fx.run, 'brief.md'));
+      const file = join(fx.root, 'bash-env.sh');
+      writeFileSync(
+        file,
+        'node() {\n  case "$1" in */brief.ts) : "$COULI_TEST_NEVER_SET" ;; esac\n  command node "$@"\n}\n',
+      );
+      return { BASH_ENV: file };
+    },
+  ],
+  [
+    '工作树不在',
+    (fx: Fixture) => {
+      rmSync(fx.worktree, { recursive: true });
+      return {};
+    },
+  ],
+  [
+    '可信副本里没有 codex-run.sh',
+    (fx: Fixture) => {
+      rmSync(join(fx.trusted, 'tools', 'agent', 'codex-run.sh'));
+      return {};
+    },
+  ],
+  [
+    'dispatch.log 写不了',
+    (fx: Fixture) => {
+      mkdirSync(join(fx.run, 'dispatch.log'));
+      return {};
+    },
+  ],
+] as [string, (fx: Fixture) => Record<string, string>][])(
+  '[CT-06zzzzzzzza] 派工没有真正启动（%s）：退出码非 0，不报 dispatched，已计的轮次退回',
+  LONG,
+  (_label, breakIt) => {
+    const fx = fixture('dispatch-not-started');
+    installLoggedState(fx);
+    // The C locale: the defect of the UTF-8 one must not end the script before the broken step.
+    const res = dispatchIn(fx, 'C', breakIt(fx));
+    const state = trustedTaskState(fx);
+    expect(
+      {
+        failed: res.status !== 0,
+        dispatched: res.stdout.includes('"action":"dispatched"'),
+        attempts: state?.attempts['test'],
+        // A round that was counted and neither settled nor given back.
+        pending: state?.pending_bumps.filter((bump) => bump['outcome'] === null).length,
+      },
+      `exit ${res.status}: ${res.stdout}${res.stderr}`,
+    ).toEqual({ failed: true, dispatched: false, attempts: 0, pending: 0 });
+    expect(observed(fx)).toEqual({});
   },
 );
