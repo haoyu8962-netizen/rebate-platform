@@ -19,7 +19,21 @@
 //        in-place result as above (applied), plus one system audit row through the injected
 //        audit port and one alert, reason union_reported_success_after_closed; without an injected
 //        audit port (D10-723) the record throws before writing anything (fail-closed, the caller's
-//        transaction rolls back whole);
+//        transaction rolls back whole). Not on a CREDITED order for a RIGHTS success that carries no
+//        deduction (BR-FUND-06 细则「入账后等佣金时联盟才给结果」, unpricedAfterClosed below):
+//        duplicate, the record stays FAILED, one alert rights_success_without_deduction_after_closed;
+//      - SUCCEEDED from the union's API on a FAILED row of another source (admin, an import) →
+//        duplicate, the row stays, one alert rights_success_on_closed_record_of_other_source;
+//      - a stored WAIT_COMMISSION row that still has no result (withoutResult below: an order sync
+//        moved it from PROCESSING, BR-FUND-08 ③; it keeps the deduction it was reported with, 0
+//        included), on a CREDITED / CLAWED_BACK order (BR-FUND-06 细则「入账后等佣金时联盟才给结果」):
+//        FAILED → the same in-place result (applied), amounts unchanged, no voucher. FAILED from the
+//        union's API on a row another source (admin, an import) created is not taken: duplicate, the
+//        row keeps waiting, one alert rights_failed_by_other_source_kept_waiting; closed, it could
+//        not take the success the union may still report (D10-699 reopens API rows only). A success
+//        without deduction → recorded in place (applied; the deduction becomes NULL) and, on a
+//        CREDITED order, still waiting, as a reported success. A WAIT_COMMISSION row without a
+//        deduction is a reported success, or cannot be told from one: FAILED after it is a duplicate;
 //      - anything else on a stored key (a replay, a closed SUCCEEDED row, an ADMIN / IMPORT FAILED
 //        row, FAILED → PROCESSING / WAIT_COMMISSION, FAILED again) → duplicate, nothing written,
 //        never a second clawback.
@@ -44,7 +58,12 @@
 //        WAIT_COMMISSION, order_sync_pending CLAWBACK_NO_COMMISSION, alert). Lock order as B2-04m /
 //        B2-04s: order_key advisory lock → identity users rows → ledger.lockBalances;
 //      - SUCCEEDED, rebate_status VOID / CLAWED_BACK: recorded only (terminal; BR-FUND-01 细则
-//        「订单锁定」: order_rights are still recorded); status, booked pair and ledger unchanged.
+//        「订单锁定」: order_rights are still recorded), with or without a deduction, never waiting;
+//        status, booked pair and ledger unchanged.
+//      A WAIT_COMMISSION row ended here without a voucher (FAILED; SUCCEEDED on a CLAWED_BACK order,
+//      or with a deduction that changes nothing) also closes the sub-order's open
+//      CLAWBACK_NO_COMMISSION row when nothing else waits (closeNoCommissionPending below), the
+//      resolution note naming the result; a clawback closes it itself.
 //   4. orders.rights_pending recomputed in the same transaction (some row of the order PROCESSING
 //      or WAIT_COMMISSION) and written with a CAS (row_version + 1, updated_at = input.now) only
 //      when it changes.
@@ -92,13 +111,17 @@ import type { OrderReasonSub } from '@couli/contracts-ts';
 import type { DB } from '@couli/db';
 import { subFen } from '@couli/money';
 import type { Selectable, Transaction } from 'kysely';
-import type {
-  RightsCommandPort,
-  RightsRecordInput,
-  RightsRecordResult,
+import {
+  CLAWBACK_PENDING_RIGHTS_FAILED_NOTE,
+  CLAWBACK_PENDING_RIGHTS_SUCCEEDED_NOTE,
+  resolveClawbackNoCommissionPending,
+  type RightsCommandPort,
+  type RightsRecordInput,
+  type RightsRecordResult,
 } from '../../orders/index.ts';
 import type { AuditPort, Clock, EventBus, RootLogger } from '../../platform/index.ts';
-import type { ClawbackCause, ClawbackOrder } from '../clawback/index.ts';
+import type { ClawbackCause, ClawbackOrder, ClawbackResult } from '../clawback/index.ts';
+import { refundQuantityIncreased } from '../clawback/clawback-order.ts';
 import { computeRightsPending, casRightsPending } from '../clawback/clawback-store.ts';
 import type { PrecreditEvent, RebatePort, ReasonSubWrite } from '../rebate/application/rebate.ts';
 import { isPrecredit } from '../rebate/domain/rules.ts';
@@ -114,6 +137,7 @@ import { defaultReasonSubMaps } from '../rebate/infra/reason-sub-table.ts';
 import {
   casManualReasonSub,
   findRights,
+  hasWaitingRights,
   insertRights,
   readOpenDeductionTotal,
   updateRightsResult,
@@ -126,6 +150,12 @@ import {
 export const RIGHTS_SUCCESS_AFTER_CLOSED = 'union_reported_success_after_closed';
 /** The audit action of that change (target order_rights:<id>). */
 export const RIGHTS_REOPEN_AUDIT_ACTION = 'order_rights_success_after_closed';
+/** A waiting row of another source the union's API reports failed: kept waiting, for review. */
+const RIGHTS_FAILED_KEPT_WAITING = 'rights_failed_by_other_source_kept_waiting';
+/** A closed API record the union reports successful without a deduction: kept closed, for review. */
+const RIGHTS_SUCCESS_UNPRICED = 'rights_success_without_deduction_after_closed';
+/** A closed record of another source the union's API reports successful: kept closed, for review. */
+const RIGHTS_SUCCESS_NOT_TAKEN = 'rights_success_on_closed_record_of_other_source';
 /** The system identity of the audit row (contracts/enums/admin.yaml audit_system_actor, CT-26z). */
 const RIGHTS_AUDIT_ACTOR = 'system:settlement';
 
@@ -280,6 +310,64 @@ function reopensAsSucceeded(
     stored.source === 'API' &&
     input.source === 'API' &&
     status === 'SUCCEEDED'
+  );
+}
+
+/** BR-FUND-06 细则「入账后等佣金时联盟才给结果」: the order was credited, clawed back since or not. */
+function isAfterCredit(rebateStatus: string): boolean {
+  return rebateStatus === 'CREDITED' || rebateStatus === 'CLAWED_BACK';
+}
+
+/**
+ * On a CREDITED order, a closed (FAILED) API record the union reports successful without a deduction:
+ * there is nothing to claw back by, so the record is left as it is and the case goes to a person. The
+ * same success with its deduction still reopens it (D10-699), and so does either on a CLAWED_BACK
+ * order, which waits for no commission. Only a RIGHTS result is priced by one.
+ */
+function unpricedAfterClosed(stored: OrderRightsRow, input: RightsRecordInput): boolean {
+  return (
+    stored.status === 'FAILED' &&
+    stored.source === 'API' &&
+    input.source === 'API' &&
+    input.type === 'RIGHTS' &&
+    input.status === 'SUCCEEDED' &&
+    input.deduction_commission_fen === null &&
+    input.before.rebate_status === 'CREDITED'
+  );
+}
+
+/**
+ * Whether a WAIT_COMMISSION row was moved there from PROCESSING by an order sync (BR-FUND-08 ③), the
+ * union having given no result yet. A success waits only when it carries no deduction, and is stored
+ * so (storedStatusOf); the move leaves the row's deduction as it was, and the union's API always
+ * reports one. A row moved without a deduction (an import) cannot be told from a success: not taken.
+ */
+function withoutResult(stored: OrderRightsRow): boolean {
+  return stored.status === 'WAIT_COMMISSION' && stored.deduction_commission_fen !== null;
+}
+
+/**
+ * BR-FUND-06「失败 → 关闭记录、金额不变」on such a row. Only a CREDITED order's sync moves rows, so the
+ * order is CREDITED or, clawed back since, CLAWED_BACK. A reported success is never taken back.
+ */
+function failsWaiting(stored: OrderRightsRow, status: StoredStatus, rebateStatus: string): boolean {
+  return withoutResult(stored) && status === 'FAILED' && isAfterCredit(rebateStatus);
+}
+
+/**
+ * The union's API reporting on a row it did not create. D10-699 reopens only API rows, so a row of
+ * another source closed by its FAILED could not take a success the union reports afterwards.
+ */
+function fromApiOnOtherSource(stored: OrderRightsRow, input: RightsRecordInput): boolean {
+  return input.source === 'API' && stored.source !== 'API';
+}
+
+/** The union's API reporting success on a closed (FAILED) row it did not create: not reopened. */
+function succeedsOnOtherSource(stored: OrderRightsRow, input: RightsRecordInput): boolean {
+  return (
+    stored.status === 'FAILED' &&
+    fromApiOnOtherSource(stored, input) &&
+    input.status === 'SUCCEEDED'
   );
 }
 
@@ -481,6 +569,38 @@ export function createReasonSubAdminCommandPort(deps: {
 export function createRightsCommandPort(deps: RightsCommandDependencies): RightsCommandPort {
   const { logger, clawback, rebate, audit } = deps;
   const reasonSubMaps = deps.reasonSubMaps ?? defaultReasonSubMaps();
+  /** alert + order_rights id already alerted: the sync reports the same result again. */
+  const alerted = new Set<string>();
+
+  /**
+   * A result not taken (duplicate), left to a person. At most once per record in this process (a
+   * restart or another replica may alert again).
+   */
+  function alertNotTaken(
+    alert:
+      | typeof RIGHTS_FAILED_KEPT_WAITING
+      | typeof RIGHTS_SUCCESS_UNPRICED
+      | typeof RIGHTS_SUCCESS_NOT_TAKEN,
+    input: RightsRecordInput,
+    stored: OrderRightsRow,
+    message: string,
+  ): void {
+    const key = `${alert}:${stored.id}`;
+    if (alerted.has(key)) return;
+    alerted.add(key);
+    logger.warn(
+      {
+        alert,
+        app_id: input.before.app_id,
+        platform: input.before.platform,
+        order_id: input.order_id,
+        order_rights_id: stored.id,
+        stored_source: stored.source,
+        outcome: 'duplicate',
+      },
+      message,
+    );
+  }
 
   /**
    * B2-04zze: a successful punishment on a terminal order (status and reason unchanged): only a
@@ -706,8 +826,8 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
     input: RightsRecordInput,
     status: StoredStatus,
     rightsId: string,
-  ): Promise<void> {
-    if (status !== 'SUCCEEDED' && status !== 'WAIT_COMMISSION') return;
+  ): Promise<ClawbackResult['outcome'] | undefined> {
+    if (status !== 'SUCCEEDED' && status !== 'WAIT_COMMISSION') return undefined;
     const result = await clawback.apply(trx, {
       appId: input.before.app_id,
       orderId: input.order_id,
@@ -729,6 +849,32 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
       },
       'rights result routed to the clawback',
     );
+    return result.outcome;
+  }
+
+  /**
+   * A waiting row ended without a voucher: the sub-order's open CLAWBACK_NO_COMMISSION row is closed
+   * too, `note` naming the result, unless another rights record or a refunded quantity not disposed
+   * of yet (D10-870: the baseline stays behind while waiting) still needs the union's commission. A
+   * success on a CLAWED_BACK order asks only for the former: that order disposes of no quantity.
+   */
+  async function closeNoCommissionPending(
+    trx: Transaction<DB>,
+    input: RightsRecordInput,
+    note: string,
+  ): Promise<void> {
+    const order = input.before;
+    const answeredAfterClawback =
+      order.rebate_status === 'CLAWED_BACK' && note === CLAWBACK_PENDING_RIGHTS_SUCCEEDED_NOTE;
+    if (!answeredAfterClawback && refundQuantityIncreased(order)) return;
+    if (await hasWaitingRights(trx, order.app_id, order.order_id)) return;
+    await resolveClawbackNoCommissionPending(trx, {
+      appId: order.app_id,
+      platform: order.platform,
+      subOrderId: order.sub_order_id,
+      at: input.now,
+      note,
+    });
   }
 
   /** rights_pending recomputed on the row as it stands now (BR-FUND-01), written only on change. */
@@ -774,6 +920,7 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
     };
     let rightsId: string;
     let reopened: OrderRightsRow | undefined;
+    let waited = false;
     // B1-09v (money r1 S2): what marks the order below; a resolved stored record may change it.
     let effective = input;
     // B1-09za: set when that choice is the stored row's own (older than the order's).
@@ -793,12 +940,41 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
       }
       rightsId = id;
     } else {
-      const reopens = reopensAsSucceeded(stored, input, status);
+      const unpriced = unpricedAfterClosed(stored, input);
+      const reopens = !unpriced && reopensAsSucceeded(stored, input, status);
+      const failed = failsWaiting(stored, status, order.rebate_status);
+      const kept = failed && fromApiOnOtherSource(stored, input);
       const resolves =
+        (failed && !kept) ||
         (stored.status === 'PROCESSING' && status !== 'PROCESSING') ||
         (stored.status === 'WAIT_COMMISSION' && status === 'SUCCEEDED') ||
+        (withoutResult(stored) && status === 'WAIT_COMMISSION') ||
         reopens;
       if (!resolves) {
+        if (kept) {
+          alertNotTaken(
+            RIGHTS_FAILED_KEPT_WAITING,
+            input,
+            stored,
+            'rights failure from the union on a record of another source; left waiting, for review',
+          );
+        }
+        if (unpriced) {
+          alertNotTaken(
+            RIGHTS_SUCCESS_UNPRICED,
+            input,
+            stored,
+            'rights success without a deduction on a closed record; left closed, for review',
+          );
+        }
+        if (succeedsOnOtherSource(stored, input)) {
+          alertNotTaken(
+            RIGHTS_SUCCESS_NOT_TAKEN,
+            input,
+            stored,
+            'rights success from the union on a closed record of another source; left closed, for review',
+          );
+        }
         if (
           input.type === 'PUNISH' &&
           stored.status === 'SUCCEEDED' &&
@@ -842,6 +1018,7 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
       });
       if (!ok) throw new Error('settlement rights: order_rights CAS matched no row');
       rightsId = stored.id;
+      waited = stored.status === 'WAIT_COMMISSION';
       if (reopens) reopened = stored;
     }
 
@@ -872,15 +1049,25 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
       );
     }
 
+    let clawed: ClawbackResult['outcome'] | undefined;
     if (isPrecredit(order.rebate_status)) await precredit(trx, effective, status);
     else if (order.rebate_status === 'CREDITED') {
-      await credited(trx, effective, status, rightsId);
+      clawed = await credited(trx, effective, status, rightsId);
     } else if (isTerminal(order.rebate_status) && status === 'SUCCEEDED') {
       // VOID / CLAWED_BACK: recorded only (BR-FUND-01 细则「订单锁定」); B2-04zze refines the
       // display sub-reason of a PUNISH order only.
       await refineTerminalSub(trx, effective, false, storedChoice);
     }
 
+    if (waited && status === 'FAILED') {
+      await closeNoCommissionPending(trx, input, CLAWBACK_PENDING_RIGHTS_FAILED_NOTE);
+    } else if (
+      waited &&
+      status === 'SUCCEEDED' &&
+      (order.rebate_status === 'CLAWED_BACK' || clawed === 'no_change')
+    ) {
+      await closeNoCommissionPending(trx, input, CLAWBACK_PENDING_RIGHTS_SUCCEEDED_NOTE);
+    }
     await syncRightsPending(trx, input);
     logger.info({ ...base, status, outcome: 'applied' }, 'rights record applied');
     return { kind: 'applied' };

@@ -13,6 +13,13 @@ export const CLAWBACK_NO_COMMISSION_REASON = 'CLAWBACK_NO_COMMISSION';
 export const CLAWBACK_PENDING_RESOLUTION_NOTE =
   'clawback written after the union commission arrived';
 
+/** 等佣金的维权以失败结束时（BR-FUND-06：关闭记录、金额不变）写入的处置说明。 */
+export const CLAWBACK_PENDING_RIGHTS_FAILED_NOTE = 'rights failed, closed without a clawback';
+
+/** 等佣金的维权以成功结束、但不另写扣回时（订单已扣回，或应扣佣金没有改变金额）写入的处置说明。 */
+export const CLAWBACK_PENDING_RIGHTS_SUCCEEDED_NOTE =
+  'rights succeeded, closed without a further clawback';
+
 /** 开一条 CLAWBACK_NO_COMMISSION 行（入参同 settlement ClawbackPendingInput）。 */
 export interface ClawbackPendingOpenInput {
   readonly appId: string;
@@ -29,6 +36,8 @@ export interface ClawbackPendingResolveInput {
   readonly platform: string;
   readonly subOrderId: string;
   readonly at: Date;
+  /** 处置说明；不传按「联盟佣金已到」（CLAWBACK_PENDING_RESOLUTION_NOTE）。 */
+  readonly note?: string | undefined;
 }
 
 export interface ClawbackPendingPort {
@@ -82,7 +91,7 @@ export async function resolveClawbackNoCommissionPending(
       status: 'resolved',
       resolved_at: input.at,
       resolved_by: null,
-      resolution_note: CLAWBACK_PENDING_RESOLUTION_NOTE,
+      resolution_note: input.note ?? CLAWBACK_PENDING_RESOLUTION_NOTE,
     })
     .where('app_id', '=', input.appId)
     .where('platform', '=', input.platform)
