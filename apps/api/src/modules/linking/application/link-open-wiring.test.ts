@@ -3,6 +3,7 @@ import { appSchemeOf, buildDefaultLinkJump, type LinkOpenApps } from './link-ope
 import type { LinkOpenJump } from './link-open-requote.ts';
 import {
   createJumpAdmission,
+  createWiredConversion,
   createWiredLinkOpen,
   type LinkOpenEnvironment,
   type WiredLinkOpenOptions,
@@ -134,5 +135,31 @@ describe('open without an idempotency subject (B1-06w)', () => {
     expect(result.status).toBe(401);
     expect(result.envelope).toMatchObject({ code: 10001 });
     expect(executeInTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('the pre-reads of a wired conversion (B1-06zq)', () => {
+  it("[AC-B1-06zq-UNIT#11] the union adapters' reads are prepared with the open's plan; one of the readers failing fails neither the others nor the preparation", async () => {
+    const down = new Error('synthetic: store unavailable');
+    const configValue = vi.fn(() => Promise.reject(down));
+    const quoteReads = { prepare: vi.fn(() => Promise.reject(down)) };
+    const unionReads = { prepare: vi.fn(() => Promise.reject(down)) };
+    const { conversion } = createWiredConversion({
+      config: { configValue },
+      pids: { getActivePid: vi.fn(() => Promise.reject(down)) },
+      environment: env({ appEnv: 'staging' }),
+      quoteReads,
+      unionReads,
+    } as unknown as WiredLinkOpenOptions);
+    const plan = {
+      appId: 'synthetic_app',
+      platform: 'pdd',
+      callerUserId: null,
+      identities: [{ userId: null, pidScene: 'self_buy', noRebate: true }],
+    };
+    await expect(conversion.prepare(plan)).resolves.toBeUndefined();
+    expect(configValue).toHaveBeenCalled();
+    expect(quoteReads.prepare.mock.calls).toEqual([[plan]]);
+    expect(unionReads.prepare.mock.calls).toEqual([[plan]]);
   });
 });

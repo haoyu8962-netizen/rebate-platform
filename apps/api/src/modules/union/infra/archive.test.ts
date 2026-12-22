@@ -20,6 +20,7 @@ import {
   isSensitiveParameter,
   requestSummary,
   responseErrorCode,
+  withArchivesAfter,
 } from './archive.ts';
 import type { UnionTransportRequest } from './replay.ts';
 
@@ -757,4 +758,176 @@ it('[AC-B2-19c-UNIT#14] 只有取号排队：先到的卡在改写或插入上�
   expect((await rewriting).raw_payload_id).toBe('101');
   insertGate.resolve();
   expect((await inserting).raw_payload_id).toBe('100');
+});
+
+/**
+ * 只有一条连接的假库：第二个要连接的排队等归还。log 记事务的开始、提交、回滚和每条归档插入，
+ * 插入等闸（hold）放行才写完；fail 时写不进。
+ */
+function oneConnectionDb(options: { hold?: Promise<void>; fail?: boolean } = {}) {
+  const log: string[] = [];
+  const waiting: Array<() => void> = [];
+  let taken = false;
+  const connection = {
+    async executeQuery<R>(query: CompiledQuery): Promise<QueryResult<R>> {
+      if (!/^insert into "app"\."union_raw_payloads"/.test(query.sql)) throw new Error(query.sql);
+      log.push('insert');
+      await options.hold;
+      if (options.fail === true) throw new RangeError('fake insert refused');
+      log.push('written');
+      return { rows: [{ id: 5n }] as R[], numAffectedRows: 1n };
+    },
+    async *streamQuery() {
+      throw new Error('not streamed');
+    },
+  };
+  const db = new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+      createDriver: () => ({
+        init: async () => undefined,
+        acquireConnection: async () => {
+          if (taken) await new Promise<void>((resolve) => waiting.push(resolve));
+          taken = true;
+          return connection;
+        },
+        releaseConnection: async () => {
+          const next = waiting.shift();
+          if (next === undefined) taken = false;
+          else next();
+        },
+        destroy: async () => undefined,
+        beginTransaction: async () => void log.push('begin'),
+        commitTransaction: async () => void log.push('commit'),
+        rollbackTransaction: async () => void log.push('rollback'),
+      }),
+    },
+  });
+  const logger = { warn: vi.fn(), error: vi.fn() };
+  const reply = { status: 200, headers: {}, body: 'raw' };
+  const deps = { db, clock: new FixedClock('2026-12-23T00:00:00.000Z'), logger };
+  const send = createArchivingTransport(async () => reply, deps);
+  return { db, deps, log, logger, reply, send };
+}
+
+/** 记下 promise 是否已有结果，不改变它。 */
+function watch(promise: Promise<unknown>): { settled: boolean } {
+  const state = { settled: false };
+  const done = () => void (state.settled = true);
+  promise.then(done, done);
+  return state;
+}
+
+// 错实现：事务里等归档（唯一的连接被事务占着，永远等不到）；提交后不等归档写完就应答。
+it('[AC-B1-06zq-UNIT#1] 事务里调联盟：不等归档就拿到响应，提交并归还连接后归档才写，写完才应答', async () => {
+  const hold = Promise.withResolvers<void>();
+  const { db, log, logger, reply, send } = oneConnectionDb({ hold: hold.promise });
+  const seen: string[][] = [];
+  const answer = withArchivesAfter(() =>
+    db.transaction().execute(async () => {
+      const response = await send(base);
+      seen.push([...log]);
+      return response;
+    }),
+  );
+  const answered = watch(answer);
+  await drainMicrotasks();
+  expect(seen).toEqual([['begin']]);
+  expect(log).toEqual(['begin', 'commit', 'insert']);
+  expect(answered.settled).toBe(false);
+
+  hold.resolve();
+  const response = await answer;
+  expect(log).toEqual(['begin', 'commit', 'insert', 'written']);
+  expect(response).toBe(reply);
+  expect(response).not.toHaveProperty('raw_payload_id');
+  expect(response).not.toHaveProperty('receive_seq');
+  expect(logger.error).not.toHaveBeenCalled();
+});
+
+// 错实现：只在成功时等归档；用归档的结果盖掉原来的错误；归档写在事务里，跟着回滚。
+it('[AC-B1-06zq-UNIT#2] 事务回滚：归档照样写完，写完后才以原来的错误结束', async () => {
+  const hold = Promise.withResolvers<void>();
+  const { db, log, send } = oneConnectionDb({ hold: hold.promise });
+  const refused = new Error('synthetic: refused after the union call');
+  const answer = withArchivesAfter(() =>
+    db.transaction().execute(async () => {
+      await send(base);
+      throw refused;
+    }),
+  );
+  const answered = watch(answer);
+  await drainMicrotasks();
+  expect(log).toEqual(['begin', 'rollback', 'insert']);
+  expect(answered.settled).toBe(false);
+
+  hold.resolve();
+  await expect(answer).rejects.toBe(refused);
+  expect(log).toEqual(['begin', 'rollback', 'insert', 'written']);
+});
+
+// 错实现：归档失败从等待处抛出，成功变失败、失败换了原因。
+it('[AC-B1-06zq-UNIT#3] 归档写不进：成功的仍成功、失败的仍是原来的错误，各记一条 error', async () => {
+  const { db, log, logger, reply, send } = oneConnectionDb({ fail: true });
+  const run = () => db.transaction().execute(() => send(base));
+  await expect(withArchivesAfter(run)).resolves.toBe(reply);
+  expect(logger.error).toHaveBeenCalledTimes(1);
+
+  const refused = new Error('synthetic: refused after the union call');
+  await expect(
+    withArchivesAfter(async () => {
+      await run();
+      throw refused;
+    }),
+  ).rejects.toBe(refused);
+  expect(log.filter((entry) => entry === 'insert')).toHaveLength(2);
+  expect(logger.error).toHaveBeenCalledTimes(2);
+  expect(logger.error.mock.calls[1]?.[0]).toMatchObject({
+    event: 'union.raw_payload.archive_failed',
+    error_name: 'RangeError',
+  });
+});
+
+// 错实现：上游失败时在事务里等归档，或不归档这次失败。
+it('[AC-B1-06zq-UNIT#4] 上游失败：事务里立即拿到原错误，失败的那次也在事务后归档，写完才结束', async () => {
+  const hold = Promise.withResolvers<void>();
+  const { db, deps, log } = oneConnectionDb({ hold: hold.promise });
+  const failure = new UnionError('upstream_unavailable', 'unit failure', 'pdd');
+  const send = createArchivingTransport(() => Promise.reject(failure), deps);
+  const caught: unknown[] = [];
+  const answer = withArchivesAfter(() =>
+    db.transaction().execute(async () => {
+      await send(base).catch((error: unknown) => caught.push(error, [...log]));
+    }),
+  );
+  const answered = watch(answer);
+  await drainMicrotasks();
+  expect(caught).toEqual([failure, ['begin']]);
+  expect(caught[0]).toBe(failure);
+  expect(log).toEqual(['begin', 'commit', 'insert']);
+  expect(answered.settled).toBe(false);
+
+  hold.resolve();
+  await answer;
+  expect(log).toEqual(['begin', 'commit', 'insert', 'written']);
+});
+
+// 错实现：归档记在进程共用的一份名单上（一个请求等到别人的归档）；段外的调用也不等归档。
+it('[AC-B1-06zq-UNIT#5] 每一段只等自己发起的归档；段外的调用照旧等归档并挂 raw_payload_id', async () => {
+  const hold = Promise.withResolvers<void>();
+  const slow = oneConnectionDb({ hold: hold.promise });
+  const quick = oneConnectionDb();
+  const held = withArchivesAfter(() => slow.send(base));
+  const heldState = watch(held);
+  await drainMicrotasks();
+
+  expect(await withArchivesAfter(() => quick.send(base))).toBe(quick.reply);
+  expect(quick.log).toEqual(['insert', 'written']);
+  expect(heldState.settled).toBe(false);
+  expect((await quick.send(base)).raw_payload_id).toBe('5');
+
+  hold.resolve();
+  expect(await held).toBe(slow.reply);
 });
