@@ -11,11 +11,13 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import {
   ALIPAY_CONTEXT,
+  NOW,
   block as blockAlipay,
   envelope as readEnvelope,
 } from '../payout-account/kit.ts';
 import {
   ALIPAY,
+  BANK_CONTEXT,
   PATH,
   account,
   bankBody,
@@ -227,9 +229,32 @@ function blockedHits(f: Fixture) {
     .selectAll()
     .where('app_id', '=', f.appId)
     .where('user_id', '=', f.uid)
-    .where('ref_type', '=', 'blocked_request')
-    .where('request_type', '=', 'payout_account')
+    .orderBy('id')
     .execute();
+}
+
+function expectBlockedHit(
+  kit: Kit,
+  f: Fixture,
+  hit: Awaited<ReturnType<typeof blockedHits>>[number],
+  expected: { dimension: 'alipay' | 'bank_card'; value_hmac: string; rule_id: string },
+) {
+  expect(hit).toMatchObject({
+    ...expected,
+    app_id: f.appId,
+    user_id: f.uid,
+    ref_type: 'blocked_request',
+    ref_id: expect.stringMatching(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    ),
+    request_type: 'payout_account',
+    risk_action: 'block',
+    created_at: new Date(NOW),
+    related_phone_hmac: kit.crypto.blindIndex('13800138000', 'users.phone'),
+    related_phone_masked: '138****8000',
+    amount_fen: null,
+  });
+  expect(Object.values(hit).map(String).join('\n')).not.toContain('13800138000');
 }
 
 it('[AC-B1-13p#1] 一条可用连接即可完成支付宝保存', async () => {
@@ -289,32 +314,58 @@ it('[AC-B1-13p#3] 同一用户保存支付宝和更新同意记录均得到应�
   });
 });
 
-it('[AC-B1-13p#4] 名单拒绝后保留一条命中，同键重放不重复写入', async () => {
-  await withPool(4, async (kit, track) => {
-    const f = await fixture(kit);
-    await account(kit, f);
-    await blockAlipay(kit, f, ALIPAY.alipay_logon_id);
-    const before = await state(kit, f);
+it('[AC-B1-13p#4] 两条连接并发保存支付宝均被名单拒绝，原键原令牌再命中仍新增一条记录', async () => {
+  await withPool(2, async (kit, track) => {
+    const first = await fixture(kit);
+    const second = await fixture(kit, { appId: first.appId });
+    const secondBody = { ...ALIPAY, alipay_logon_id: 'second@example.com' };
+    await account(kit, first);
+    await account(kit, second, 'previous-second@example.com');
+    await blockAlipay(kit, first, ALIPAY.alipay_logon_id);
+    await blockAlipay(kit, second, secondBody.alipay_logon_id);
+    const firstBefore = await state(kit, first);
+    const secondBefore = await state(kit, second);
     const key = randomUUID();
-    const token = await f.stepUp('payout_account_change', ALIPAY);
-    const submit = () => track(f.submit(ALIPAY, key, token));
-    envelope(kit, await completes(submit(), '名单拒绝应在时限内应答'), 44001);
-    expect(await state(kit, f)).toEqual(before);
-    const hits = await blockedHits(f);
-    expect(hits).toMatchObject([
-      {
-        dimension: 'alipay',
-        value_hmac: kit.crypto.blindIndex(ALIPAY.alipay_logon_id, ALIPAY_CONTEXT),
-        rule_id: expect.any(String),
-        ref_id: expect.any(String),
-        risk_action: 'block',
-        created_at: expect.any(Date),
-      },
-    ]);
-    envelope(kit, await completes(submit(), '同键重放应在时限内应答'), 44001);
-    expect(await blockedHits(f)).toEqual(hits);
-    expect(await state(kit, f)).toEqual(before);
-    await expectPoolAvailable(kit, track, 4);
+    const token = await first.stepUp('payout_account_change', ALIPAY);
+    const submit = () => track(first.submit(ALIPAY, key, token));
+    const requests = await observer.transaction().execute(async (trx) => {
+      await lockUsers(trx, [first, second]);
+      const requests = [submit(), track(second.submit(secondBody))];
+      await blockedSessions(trx, 2);
+      return requests;
+    });
+    const responses = await completes(Promise.all(requests), '两笔名单拒绝均应在时限内应答');
+    for (const response of responses) envelope(kit, response, 44001);
+    expect(await state(kit, first)).toEqual(firstBefore);
+    expect(await state(kit, second)).toEqual(secondBefore);
+    expect(await first.idempotency(key)).toEqual([]);
+    const firstHits = await blockedHits(first);
+    const secondHits = await blockedHits(second);
+    expect(firstHits).toHaveLength(1);
+    expect(secondHits).toHaveLength(1);
+    const firstExpected = {
+      dimension: 'alipay',
+      value_hmac: kit.crypto.blindIndex(ALIPAY.alipay_logon_id, ALIPAY_CONTEXT),
+      rule_id: 'BLACKLIST_ALIPAY',
+    } as const;
+    expectBlockedHit(kit, first, firstHits[0]!, firstExpected);
+    expectBlockedHit(kit, second, secondHits[0]!, {
+      dimension: 'alipay',
+      value_hmac: kit.crypto.blindIndex(secondBody.alipay_logon_id, ALIPAY_CONTEXT),
+      rule_id: 'BLACKLIST_ALIPAY',
+    });
+
+    envelope(kit, await completes(submit(), '原键原令牌再次命中应在时限内应答'), 44001);
+    expect(await state(kit, first)).toEqual(firstBefore);
+    expect(await first.idempotency(key)).toEqual([]);
+    const repeatedHits = await blockedHits(first);
+    expect(repeatedHits).toHaveLength(2);
+    expect(repeatedHits[0]).toEqual(firstHits[0]);
+    expectBlockedHit(kit, first, repeatedHits[1]!, firstExpected);
+    expect(repeatedHits[1]!.ref_id).not.toBe(firstHits[0]!.ref_id);
+    expect(await blockedHits(second)).toEqual(secondHits);
+    expect(await state(kit, second)).toEqual(secondBefore);
+    await expectPoolAvailable(kit, track, 2);
   });
 });
 
@@ -429,7 +480,13 @@ it('[AC-B1-13p#6] 核验后保存被拒时保留一致结果，同一用户的�
       ]);
       expect(await state(kit, f)).toEqual(before);
       expect(await f.idempotency(key)).toEqual([]);
-      expect(await blockedHits(f)).toHaveLength(1);
+      const hits = await blockedHits(f);
+      expect(hits).toHaveLength(1);
+      expectBlockedHit(kit, f, hits[0]!, {
+        dimension: 'bank_card',
+        value_hmac: kit.crypto.blindIndex(card(), BANK_CONTEXT),
+        rule_id: 'BLACKLIST_BANK_CARD',
+      });
       await expectPoolAvailable(kit, track, 3);
     } finally {
       answer.resolve('match');
