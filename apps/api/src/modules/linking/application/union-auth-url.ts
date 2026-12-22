@@ -73,10 +73,10 @@ export interface UnionAuthUrlInput {
   readonly pddPidScene?: 'self_buy' | 'share';
   /**
    * The Pinduoduo slot that caller was judged on, never from the request: when the slot found here
-   * is another one, the answer is 50303 and no link is generated, no state issued. Absent → the
-   * slot found here is used.
+   * is another one, the answer is 50303 and no link is generated, no state issued. null → the
+   * caller found no slot: one found here is another one. Absent → the slot found here is used.
    */
-  readonly pddPid?: string;
+  readonly pddPid?: string | null;
   readonly traceId: string;
 }
 

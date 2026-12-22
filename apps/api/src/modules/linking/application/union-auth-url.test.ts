@@ -366,6 +366,35 @@ describe('createUnionAuthUrl pinduoduo filing link (B1-06zf)', () => {
     expect(changed.inserts).toEqual([]);
   });
 
+  it.each([
+    ['a slot by now → 50303', pddScenario, { code: 50303 }],
+    [
+      'still none → 50301 maintenance',
+      { client: 'ios', accounts: pddScenario.accounts },
+      { code: 50301, data: { reason: 'maintenance' } },
+    ],
+    [
+      'a blocked binding is refused first → 30153',
+      { ...pddScenario, bindings: [{ status: 'blocked', union_account_id: VALID_ACCOUNT }] },
+      { code: 30153 },
+    ],
+  ] as const)(
+    '[AC-B1-06zq-UNIT#28] BR-ID-22: the caller was judged without a slot, %s: no link and no state',
+    async (_now, scenario, envelope) => {
+      const f = setup(scenario);
+      const result = await f.auth.get({
+        platform: 'pdd',
+        reportedClient: 'ios',
+        pddPidScene: 'share',
+        pddPid: null,
+        traceId: TRACE,
+      });
+      expect(result.envelope).toMatchObject(envelope);
+      expect(f.pddAuthorityUrl).not.toHaveBeenCalled();
+      expect(f.inserts).toEqual([]);
+    },
+  );
+
   it.each(['missing', 'fails'] as const)(
     '[AC-B1-06zf#U2] the filing link port %s → 503 / 50303 and no state',
     async (authorityUrl) => {

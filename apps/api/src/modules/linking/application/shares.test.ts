@@ -367,11 +367,14 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
     readonly platform?: 'jd';
     readonly filed?: boolean;
     readonly authorized?: boolean;
+    readonly binding?: 'active' | 'invalid';
+    /** The links insert answers its row, so the share goes on to the conversion (which fails). */
+    readonly converts?: true;
   }) {
     const platform = scenario.platform ?? 'pdd';
     const log: string[] = [];
     const rows: Readonly<Record<string, readonly object[]>> = {
-      union_bindings: [{ status: 'active', union_account_id: ACCOUNT }],
+      union_bindings: [{ status: scenario.binding ?? 'active', union_account_id: ACCOUNT }],
       union_accounts: [{ auth_status: 'active', auth_expires_at: null }],
       union_pdd_pid_filings: scenario.filed === true ? [{ id: 'synthetic-filing' }] : [],
     };
@@ -393,6 +396,7 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
           returningAll: () => ({
             executeTakeFirstOrThrow: async () => {
               registered.push({ table, ...values });
+              if (scenario.converts === true) return values;
               throw rolledBack;
             },
           }),
@@ -432,6 +436,9 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       quoted_at: '2026-10-30T10:00:00+08:00',
     };
     const getItem = vi.fn(async () => item);
+    const convert = vi.fn<(...call: unknown[]) => Promise<object>>(async () => {
+      throw new Error('synthetic: no conversion');
+    });
     const auth = vi.fn<(input: unknown) => Promise<object>>(async () => ({
       status: 200,
       envelope: { code: 0, msg: '', data: { auth_jump: 'synthetic-jump' }, trace_id: 't' },
@@ -452,7 +459,7 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       },
       pids: { getActivePid },
       attrCodes: { attrCode: async () => 'abcd1234' },
-      registry: { get: () => ({ queryPddAuthority, getItem }) },
+      registry: { get: () => ({ queryPddAuthority, getItem, convert }) },
       unionReads: { prepare },
       idempotency: {
         async execute(_request: unknown, handler: () => Promise<HandlerResult>) {
@@ -477,6 +484,7 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       getActivePid,
       queryPddAuthority,
       getItem,
+      convert,
       auth,
       prepare,
       warn,
@@ -561,4 +569,38 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       });
     },
   );
+
+  it.each([
+    ['unchanged', ['slot-share'], 'slot-share'],
+    ['changed between the reads', ['slot-share', 'slot-next'], 'slot-next'],
+  ] as const)(
+    '[AC-B1-06zq-UNIT#26] BR-ATTR-05: Jingdong, the share slot %s: the link is registered with the slot the union is asked to convert with',
+    async (_slot, slots, used) => {
+      const f = setup({ platform: 'jd', slots, converts: true });
+      await f.service.create(INPUT);
+      expect(f.registered).toEqual([
+        expect.objectContaining({ table: 'links', platform: 'jd', pid: used, pid_scene: 'share' }),
+      ]);
+      const frozen = f.registered[0]?.['identity_snapshot'] as RawBuilder<unknown>;
+      const [json] = frozen.toOperationNode().parameters;
+      expect(JSON.parse((json as ValueNode).value as string)).toMatchObject({ pid: used });
+      expect(f.convert).toHaveBeenCalledTimes(1);
+      expect(f.convert.mock.calls[0]?.[1]).toMatchObject({ claims: { promotionSlot: used } });
+    },
+  );
+
+  it('[AC-B1-06zq-UNIT#27] BR-ID-22: no share slot for a binding that is not active → the auth-url service is told that none was judged', async () => {
+    const f = setup({ slots: [null, 'slot-next'], binding: 'invalid' });
+    f.auth.mockResolvedValueOnce({
+      status: 503,
+      envelope: { code: 50303, msg: '', trace_id: 't' },
+    });
+    const out = await f.service.create(PDD_INPUT);
+    expect(out).toMatchObject({ status: 503, envelope: { code: 50303 } });
+    expect(f.auth.mock.calls).toEqual([
+      [expect.objectContaining({ platform: 'pdd', pddPidScene: 'share', pddPid: null })],
+    ]);
+    expect(f.queryPddAuthority).not.toHaveBeenCalled();
+    expect(f.log).toEqual([]);
+  });
 });

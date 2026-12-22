@@ -650,9 +650,10 @@ class ComposedShares extends SharesService {
     );
     if (typeof identity === 'string') {
       // D10-262 / D10-263: no active share slot → not queried; the auth-url service, asked for a
-      // link of that slot, has none to file and answers 50301 maintenance (as the open, D10-654).
+      // link of that slot, has none to file and answers 50301 maintenance (as the open, D10-654);
+      // null: a slot in use since was judged by nobody → 50303 there, no link.
       const authorize = identity === 'no_pid' && status !== 'active';
-      return authorize ? this.#authRefusal(PDD, input) : refused(50301);
+      return authorize ? this.#authRefusal(PDD, input, null) : refused(50301);
     }
     // BR-ID-22: the binding is per user, the filing per pid; a row of the share slot settles it.
     const pid = identity.claims.promotionSlot;
@@ -688,14 +689,14 @@ class ComposedShares extends SharesService {
    * 30101 (Taobao: auth_url, state, auth_methods, plus sdk_app_key with sdk_token) or 30111 (Pinduoduo: auth_jump) from the
    * auth-url service's one-time state (uid + device record, link_id empty, 10 minutes). The
    * Pinduoduo link files the share slot, and only `judgedPid`, the one the union said is not filed
-   * (BR-ID-22): the slot changed since → 50303 without a link or a state. Its own
+   * (BR-ID-22; null: there was none): the slot changed since → 50303 without a link or a state. Its own
    * refusals pass through (10001, 30153, 50301 maintenance); Taobao's site authorization being
    * unavailable is 30101 data.reason=auth_unavailable.
    */
   async #authRefusal(
     platform: 'taobao' | 'pdd',
     input: CreateShareInput,
-    judgedPid?: string,
+    judgedPid?: string | null,
   ): Promise<Refusal> {
     const issued = await this.#options.authUrl.get({
       platform,
@@ -725,9 +726,9 @@ class ComposedShares extends SharesService {
    * Pinduoduo: that slot must be `checkedPid`, the one the filing was judged on (a pid belongs to
    * one account, so this settles the account too). The slot or the account in use changed since →
    * 50303, the contract's temporary failure: not stored, and a retry is judged on the slot of then.
-   * BR-ATTR-05: the snapshot carries the slot the share converts with, that of the account in use
-   * (resolveSnapshot is not told the account): Pinduoduo's checked slot; Taobao's slot of the
-   * binding's account, with the relation_id.
+   * BR-ATTR-05: the snapshot carries the slot the share converts with, for every platform the one
+   * read last here: resolveSnapshot reads on its own, is not told the account in use, and the slot
+   * may change between the two reads. Taobao's also carries the relation_id.
    */
   async #identityParts(
     caller: Caller,
@@ -810,7 +811,7 @@ class ComposedShares extends SharesService {
       };
     }
     return {
-      snapshot: platform === PDD ? { ...snapshot, pid: row.pid } : snapshot,
+      snapshot: { ...snapshot, pid: row.pid },
       parts: { platform, promotionSlot: row.pid, attrCode },
     };
   }
