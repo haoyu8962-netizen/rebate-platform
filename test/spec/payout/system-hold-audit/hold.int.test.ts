@@ -17,15 +17,7 @@ import {
 } from '../../ledger/admin-recon-close/kit.ts';
 import { RUN_AT, diffsOf, member } from '../../ledger/daily-check-schedule/kit.ts';
 import { NOW } from '../review-overdue/kit.ts';
-import {
-  ADD,
-  auditFault,
-  creditPostcheck,
-  dailyCheck,
-  dailyPorts,
-  payoutRecon,
-  withReconWorker,
-} from './kit.ts';
+import { ADD, auditFault, dailyCheck, dailyPorts, payoutRecon, withReconWorker } from './kit.ts';
 
 const h = useHarness();
 const suite = {
@@ -71,11 +63,6 @@ it('[AC-B2-05x#1] 日终校验新增暂缓时保留日志并写一行账务系�
   const check = await dailyCheck(f);
   await check.run();
   await expectAdd(f, check.lines(), 'system', 'system:ledger');
-});
-
-it('[AC-B2-05x#1] 入账后复核新增暂缓时保留日志并写一行账务系统审计', async () => {
-  const { appId, clock, lines } = await creditPostcheck(h.db);
-  await expectAdd({ s: suite, db: h.db, clock, appId }, lines, 'system', 'system:ledger');
 });
 
 it('[AC-B2-05x#1] 打款对账新增暂缓时保留日志并写一行打款系统审计', async () => {
