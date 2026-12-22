@@ -31,7 +31,7 @@ export function gate() {
 }
 
 export async function within<T>(work: Promise<T>, ms = WAIT_MS): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setTimeout> | number | undefined;
   try {
     return await Promise.race([
       work,
