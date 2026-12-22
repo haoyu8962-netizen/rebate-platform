@@ -61,6 +61,7 @@ import {
 import * as writeoff from '../admin-writeoff-approve/helpers.ts';
 import { TOTP, WRONG_TOTP, withTotp } from '../admin-adjustment-totp/fixtures.ts';
 import {
+  assertFormKept as assertCreateFormKept,
   assertWrite,
   prepare,
   settledTransport,
@@ -82,6 +83,7 @@ it.each(['create', ...OPERATIONS] as const)(
   async (operation) => {
     const flow = await prepare(operation);
     const root = await flow.open();
+    if (operation === 'approve') await approve.typeReason(root, REJECT_NOTE);
     const initial = flow.state();
     const dialog = await start(flow, root);
     await verify(flow.transport, dialog, WRONG_TOTP);
@@ -94,6 +96,9 @@ it.each(['create', ...OPERATIONS] as const)(
     expect(flow.transport.tokens).toEqual([]);
     expect(flow.transport.writes()).toEqual([]);
     expect(flow.state()).toEqual(initial);
+    expect(dialogsTitled(flow.title)).toEqual([root]);
+    if (operation === 'create') assertCreateFormKept(root);
+    else assertFormKept(operation, root);
 
     await verify(flow.transport, dialog);
     await waitFor(() => expect(flow.transport.writes()).toHaveLength(1));
@@ -290,7 +295,7 @@ function assertNoTotp(): void {
 }
 
 it.each(['create', 'reverse'] as const)(
-  '[AC-F1-08cze-SMS#1] %s 登记了验证手机号仍走短信，缺少验证手机号才走动态码',
+  '[AC-F1-08cze-SMS#1] %s 登记了验证手机号仍走短信，缺少验证手机号时走动态码',
   { timeout: 120_000 },
   async (operation) => {
     const inner = createWriteServer({ verifyPhone: true });
