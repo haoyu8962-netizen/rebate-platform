@@ -387,6 +387,8 @@ export function checkTask(id: string, opts: CheckOptions = {}): string[] {
   // Owner 2026-10-17 (ops/approvals.yaml id 34): implementation is back with Claude and the list
   // is frozen (no new entry; tools/lib/codex-impl-tasks.test.ts), so a new ledger outside it must
   // name impl: claude; a listed ledger already started finishes as a Codex implementation.
+  // Owner 2026-12-13 (ops/approvals.yaml id 288): UI tasks of the in-App H5 pages are the one
+  // exception to the freeze; each is added to the list under its ledger id.
   const legacy = loadLegacyTasks(root);
   const codexFirst = isCodexFirst(task, loadCodexImplTasks(root));
   if (codexFirst) {
