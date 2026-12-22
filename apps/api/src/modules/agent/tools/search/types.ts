@@ -42,6 +42,13 @@ export interface SearchProductsDeps {
    * Never number the outgoing UnnumberedCard here. index is the delivered item index.
    */
   readonly cardReference: (ctx: ToolCallContext, index: number) => string;
+  /**
+   * B3-05x: the core's productReference (orchestrator/core/card-references.ts), injected by the
+   * production assembly: a reference to the item-th product of outcome.cards[index], which the
+   * core resolves to that product's own delivered card_id (its receipt's). Absent: every product
+   * references its list card through cardReference, as before.
+   */
+  readonly productReference?: (ctx: ToolCallContext, index: number, item: number) => string;
   /** Dictionary text for a card's fallback_text (BR-TEXT-12); the text key when not wired. */
   readonly texts?: (appId: string, key: string) => Promise<string>;
 }

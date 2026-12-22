@@ -4,14 +4,13 @@
 // array, so every reference of this call is re-issued for its shifted position: i → i + offset.
 // The new reference is issued through the core's cardReference on the same ctx, so it stays bound
 // to the call the core opened (no copy of the placeholders table, no hand-made token).
+// B3-05x: a product reference (productReference(ctx, i, item)) moves the same way, i → i + offset
+// with its item kept, re-issued through the core's productReference.
 //
 // Server-side runs outside the model loop (refinement, 第 N 个) open their own scope with the core's
 // openCardCall, exactly as the core does per model call, and close it after delivery.
-import { cardReference, openCardCall } from '../core/card-references.ts';
+import { openCardCall, shiftIssuedReference } from '../core/card-references.ts';
 import type { CardCall, CardReferenceContext } from '../core/card-references.ts';
-
-/** @card-ref:<32 hex nonce>:<encodeURIComponent(callId), no ':'>:<index> (card-references.ts). */
-const REFERENCE = /^(@card-ref:[0-9a-f]{32}:[^:]*:)(\d+)$/u;
 
 function plainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -22,8 +21,8 @@ function plainObject(value: unknown): value is Record<string, unknown> {
 /**
  * value with every whole-string reference of ctx's call moved by `offset` cards. The value is
  * returned as is when nothing changes (offset 0, no reference, or a ctx the core did not open).
- * A look-alike string from another call or from catalog text is left alone: only this call's
- * prefix (learned from the core) is rewritten.
+ * A look-alike string from another call or from catalog text is left alone: only signed values in the
+ * live call are rewritten.
  */
 export function shiftCardReferences(
   value: unknown,
@@ -31,27 +30,9 @@ export function shiftCardReferences(
   offset: number,
 ): unknown {
   if (offset === 0) return value;
-  let prefix: string | null | undefined;
-
-  function own(candidate: string): string | null {
-    if (prefix === undefined) {
-      try {
-        const probe = cardReference(ctx, 0);
-        prefix = probe.slice(0, probe.lastIndexOf(':') + 1);
-      } catch {
-        // Not a context the core opened, or already settled: nothing can be re-issued.
-        prefix = null;
-      }
-    }
-    return prefix !== null && candidate === prefix ? prefix : null;
-  }
 
   function walk(item: unknown): unknown {
-    if (typeof item === 'string') {
-      const match = REFERENCE.exec(item);
-      if (match === null || own(match[1] ?? '') === null) return item;
-      return cardReference(ctx, Number(match[2]) + offset);
-    }
+    if (typeof item === 'string') return shiftIssuedReference(ctx, item, offset);
     if (Array.isArray(item)) {
       let changed = false;
       const out = (item as readonly unknown[]).map((entry) => {

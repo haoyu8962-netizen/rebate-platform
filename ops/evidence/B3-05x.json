@@ -1,0 +1,83 @@
+{
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": false,
+    "note": "独立先行评审第 1 轮发现手接依赖会约束实现，改走实际 stream assembly、RunManager 和回执。第 2 轮通过，四条覆盖提示卡前置、单件编号、按序号或编号再次报价。提交后补做 --early 校验，零问题。"
+  },
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "money",
+      "checklist_complete": true,
+      "note": "对 f69eaeba0 与实现树 75f341965db1 做独立资金清单评审，无 S0/S1/S2。rounding 复制整数分，sign 校验非负安全整数位置，idempotency 复用回执去重，concurrency 由工具调用作用域和已有事务隔离，partial_refund 不涉及，clock 未新增时钟，app_id 使用服务端会话和应用范围。"
+    },
+    {
+      "reviewer": "claude-independent",
+      "engine": "claude-independent",
+      "model": "claude-opus-5-5",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "round": 1,
+      "review_type": "general",
+      "checklist_complete": true,
+      "note": "独立 Opus 5.5 xhigh 验收第 1 轮通过。检查生产注入、已签发集合、位移、价卡和列表的回执、取消、旧路径。写回执失败时依旧无法再次报价，不会错指其他商品。"
+    }
+  ],
+  "risk_note": "模型可见的单件引用和下发回执共用一次计算，保留外层卡号语义与旧接口。不改金额、归属、协议、过滤或冻结用例。隔离容器先红 4 条，修复后 16 文件 179 条通过，含 PG 集成测试。相同实现树 verify:fast 的 base 分段 10 步通过，长跑和其余检查交 PR CI。 2026-12-22 负责人要求合并后变基到主干 30e36249c，原头 869b66ed9，规则与实现两个补丁的指纹不变，先红在新规则提交上重跑。评审说明里的提交号是变基前的。",
+  "spec_ref": "6f8150311ae099d064da01ad91c26180a9c3a3ee",
+  "spec_commit": "eb759e8c692a162c2eec39d0545bf74efe3e3a61",
+  "task": "B3-05x",
+  "red_tests": [
+    "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#1][BR-AI-05] 商品列表逐件对应真实下发编号，前面有提示卡=false",
+    "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#1][BR-AI-05] 商品列表逐件对应真实下发编号，前面有提示卡=true",
+    "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#2][BR-AI-05] 已下发商品按序号或编号报价，模型可再次引用对应商品 {\"ref_ordinal\":1}",
+    "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#2][BR-AI-05] 已下发商品按序号或编号报价，模型可再次引用对应商品 {\"card_id\":\"c42\"}"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "eb759e8c692a162c2eec39d0545bf74efe3e3a61",
+      "tree": "e899757a6b157e9ee6d2840cc71cf3c87cc15e96",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T08:46:08Z",
+      "finished_at": "2026-12-22T08:47:47Z",
+      "red_tests": [
+        "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#1][BR-AI-05] 商品列表逐件对应真实下发编号，前面有提示卡=false",
+        "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#1][BR-AI-05] 商品列表逐件对应真实下发编号，前面有提示卡=true",
+        "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#2][BR-AI-05] 已下发商品按序号或编号报价，模型可再次引用对应商品 {\"ref_ordinal\":1}",
+        "test/spec/agent/embedded-product-refs/delivery.test.ts > [AC-B3-05x#2][BR-AI-05] 已下发商品按序号或编号报价，模型可再次引用对应商品 {\"card_id\":\"c42\"}"
+      ],
+      "expected": ["test/spec/agent/embedded-product-refs/delivery.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "b12e4cfdc3e67ec0a2ebfb5a9983d4c31939092876351c49cdec4834fdf30741"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "705d97547107c4d8837321c72cff7be40dfcca16",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
