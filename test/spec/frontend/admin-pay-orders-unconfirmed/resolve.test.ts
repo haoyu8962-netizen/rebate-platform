@@ -13,11 +13,15 @@ import {
   resolveAndRead,
   resolveCase,
   serverError,
+  unexpectedStatus,
+  wrongEnvelope,
 } from './scenarios.ts';
 
 it.each([
   ...commonUnknown.map((scenario) => ({ ...scenario, outcome: 'paid' as const })),
   { name: '50401', answer: dependencyTimeout, outcome: 'paid' },
+  { name: 'HTTP 200 非统一信封', answer: wrongEnvelope, outcome: 'paid' },
+  { name: 'HTTP 201 且 code=0', answer: unexpectedStatus, outcome: 'paid' },
   { name: '50001（支付单仍待支付）', answer: serverError, outcome: 'unknown' },
 ] as const)(
   '[AC-F1-13d#7] 立即查询收到 $name，提示未确认，只查询一次并按重新读取的状态显示查询入口',

@@ -78,8 +78,9 @@ it.each([
     const modal = await open();
     await fill(modal);
     const { pagePosts, assertAccepted } = acceptThenReply(server, path, answer);
-    await submitAndRead(server, modal, pagePosts, 1);
+    const reply = await submitAndRead(server, modal, pagePosts, 1);
     assertAccepted();
+    expect(reply).not.toMatch(FAILED);
     await dismissRefundDialogs();
     await settled(server);
     const before = snapshotText();
@@ -109,11 +110,13 @@ it.each([
     const modal = await open();
     await fill(modal);
     const { pagePosts, assertAccepted } = acceptThenReply(server, path, networkDown);
-    await submitAndRead(server, modal, pagePosts, 1);
+    const firstReply = await submitAndRead(server, modal, pagePosts, 1);
     assertAccepted();
+    expect(firstReply).not.toMatch(FAILED);
     const readsBeforeRetry = reads();
     server.once('POST', path, answer);
-    await submitAndRead(server, await refundDialog(), pagePosts, 2);
+    const retryReply = await submitAndRead(server, await refundDialog(), pagePosts, 2);
+    if (answer === inProgress) expect(retryReply).not.toMatch(FAILED);
     const [first, second] = pagePosts();
     expect(requestKey(first!)).not.toBeNull();
     expect(requestKey(second!)).toBe(requestKey(first!));
