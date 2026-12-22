@@ -283,6 +283,10 @@ import {
 import { getWalletSummary } from './modules/ledger/read.ts';
 import { readOrder } from './modules/orders/infra/pipeline-store.ts';
 import { registerWithdrawalAccountDecrypt } from './modules/payout/application/withdrawal-reads.ts';
+import {
+  systemHoldAuditOn,
+  type WithdrawHoldSystemAuditPort,
+} from './modules/payout/payout.module.ts';
 import { PaymentModule } from './modules/payment/index.ts';
 import {
   readAlipayWaterLevel,
@@ -304,6 +308,7 @@ import {
   createWithdrawalInFlightReader,
   createWithdrawHolds,
   createWithdrawHoldsReader,
+  type WithdrawHolds,
   createWithdrawalProvenSuccess,
   holdActive,
   releaseWithdrawHoldsBySource,
@@ -4840,20 +4845,45 @@ function payoutQueuePause(clock: Clock): PayoutQueuePausePort {
  * worker's (D10-398; PayoutModule.forWorker below).
  */
 /**
- * B2-02q: the audit of the daily ledger check's ledger_mismatch holds. audit_logs.admin_id is a
- * non-null reference to admin_users and a hold added by the system has no admin, so its
- * withdraw_hold.add record is an info line with the hold's ids only (as payout's B2-07c system
- * holds; the hold row keeps created_by and source_ref).
+ * B2-05x (BR-WDR-05 新增和解除都记审计): admin's system audit writer as payout's withdraw-hold
+ * system audit port — the row of a hold the system adds (or releases) on the hold's transaction,
+ * admin_id null and system_actor the assembly's (audit_logs: exactly one of the two is set; the
+ * enum audit_system_actor has system:ledger and system:payout), as deletionClosingPrefill and
+ * payout's went-negative rejection do. A hold add has no `before` (null): appendAction stores each
+ * snapshot as jsonb, so it is the JSON null, read back as null like the admin writer's SQL NULL.
  */
-function ledgerCheckHoldAudit(logger: RootLogger): AuditPort {
+export function withdrawHoldSystemAudit(clock: Clock): WithdrawHoldSystemAuditPort {
+  const writer = createSystemAuditWriter({ clock, sensitiveKeys: SENSITIVE_KEYS });
+  type Snapshot = Parameters<typeof writer.appendAction>[1]['before'];
+  const snapshot = (value: Snapshot | null): Snapshot => value as Snapshot;
   return {
-    append(input) {
-      logger.info(
-        { app_id: input.appId, actor: input.actor, action: input.action, target: input.target },
-        'withdraw_hold_system_audit',
-      );
-      return Promise.resolve();
-    },
+    appendAction: (trx, input) =>
+      writer.appendAction(trx, {
+        ...input,
+        before: snapshot(input.before),
+        after: snapshot(input.after),
+      }),
+  };
+}
+
+/**
+ * B2-05x (BR-WDR-05): the ledger_mismatch hold port of the daily ledger check and the post-credit
+ * check: payout's createWithdrawHolds built per transaction with payout's systemHoldAuditOn (the
+ * same binding as the payout reconciliation's), under identity's users lock; each add is audited
+ * in audit_logs as system:ledger on the hold's transaction (an audit failure rolls the hold back),
+ * created_by stays `system`.
+ */
+export function ledgerWithdrawHolds(clock: Clock, logger: RootLogger): WithdrawHolds {
+  const audit = withdrawHoldSystemAudit(clock);
+  const on = (trx: Transaction<Database>): WithdrawHolds =>
+    createWithdrawHolds({
+      clock,
+      lockUsersForUpdate,
+      audit: systemHoldAuditOn(trx, { actor: 'system:ledger', audit, logger }),
+    });
+  return {
+    add: (trx, input) => on(trx).add(trx, input),
+    release: (trx, input) => on(trx).release(trx, input),
   };
 }
 
@@ -4865,8 +4895,7 @@ function ledgerCheckHoldAudit(logger: RootLogger): AuditPort {
  */
 function ledgerDailyCheckModule(): DynamicModule {
   return LedgerDailyCheckModule.forWorker({
-    holds: (clock, logger) =>
-      createWithdrawHolds({ clock, lockUsersForUpdate, audit: ledgerCheckHoldAudit(logger) }),
+    holds: ledgerWithdrawHolds,
     autoSettlement: (clock, logger) => createSystemSwitchWriter({ clock, logger }),
   });
 }
@@ -4878,8 +4907,7 @@ function ledgerDailyCheckModule(): DynamicModule {
  */
 function ledgerCreditPostcheckModule(): DynamicModule {
   return LedgerCreditPostcheckModule.forWorker({
-    holds: (clock, logger) =>
-      createWithdrawHolds({ clock, lockUsersForUpdate, audit: ledgerCheckHoldAudit(logger) }),
+    holds: ledgerWithdrawHolds,
     readAttribution: readCommissionAttribution,
   });
 }
@@ -5731,6 +5759,9 @@ export class AppModule {
                 // B2-09p (BR-WDR-10, D10-619): the system rejection's audit record.
                 systemAudit: (clock) =>
                   createSystemAuditWriter({ clock, sensitiveKeys: SENSITIVE_KEYS }),
+                // B2-05x (BR-WDR-05): the reconciliation's recon_diff holds, audited as
+                // system:payout on the hold's transaction.
+                holdAudit: withdrawHoldSystemAudit,
                 autoPayout: autoPayoutPorts,
                 config: (_db, clock) => ({
                   configValue: (appId, key, handle) =>
