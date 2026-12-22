@@ -1,0 +1,33 @@
+id: B1-13p
+repo: rebate-platform
+title: '收款账号保存与绑卡：事务内的读取用调用方的连接，绑卡在开事务前限并发，核验结果可靠落库'
+type: impl
+# 2026-12-22 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。不改接口形状、错误码清单、表结构、金额口径与已有规则测试。
+# 做：
+# (1) risk/application/blocklist.ts 的检查可接调用方事务：规则状态与名单都在该事务里读；命中记录改由调用方在回滚、归还连接之后用独立短事务写（BR-ID-36：命中记录不随业务回滚）。不传事务时行为不变。
+# (2) payout-account.ts、payout-bank-card.ts、payout-account.controller.ts 照 (1) 接线；判定仍在取得本人行锁之后。
+# (3) 绑卡在开幂等事务之前按连接池大小限并发（复用 linking 的 createBoundedQueue，packages/db 导出 poolMaxOf）；排不上回已有公共码 42901 与 Retry-After，此时没有核验令牌、预占次数与幂等记录。
+# (4) 绑卡保存不成立时先回滚到保存点再单独写核验记录；供应商已答复而请求事务的连接断开时，答复用另一条连接单独记下，同键再提交按记下的结果应答。
+# 来由与证据：实现已在本机写成，(3)(4) 的绑卡部分此前外部评审两轮不过、第三轮通过。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的五份材料补缺；材料逐份定去留（重写后采用 / 挪作单测 / 删），原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：payout-account/connection-pool，payout-bank-card/{blocklist-connection,connection-count,connection-pool,vendor-answer-connection-lost}。
+# 不做：连接池大小与超时；核验供应商接入；预占移出幂等事务。证据边界：真库假供应商，没有真实供应商与生产负载。
+refs: [BR-ID-36, BR-WDR-02]
+refs_hash:
+  BR-ID-36: a1ba5ce1e5fe
+  BR-WDR-02: 578bf800894a
+deps: []
+paths:
+  - 'apps/api/src/modules/identity/identity.module.ts'
+  - 'apps/api/src/modules/identity/application/{bank-card-admission,payout-account,payout-bank-card}{,.test}.ts'
+  - 'apps/api/src/modules/identity/http/public/payout-account.controller.ts'
+  - 'apps/api/src/modules/linking/index.ts' # 只加导出
+  - 'apps/api/src/modules/risk/application/blocklist{,.test}.ts'
+  - 'packages/db/src/{index,pool-max.test}.ts'
+test_paths:
+  - 'test/spec/identity/payout-account-connections/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/identity/{payout-account,payout-bank-card,payout-account-connections}/**'
+  - 'test/spec/risk/**'
+status: todo

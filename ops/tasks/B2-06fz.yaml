@@ -8,7 +8,7 @@ type: impl
 # 编排 D10-327：要改的别任务冻结测试与夹具列进 test_paths（不放 paths），台账合并后由独立 Claude 在作者提交（spec_commit 之前）里改，断言口径变动经规则测试评审，合并时编排按 approvals #24 加标签（test-guard 只增不删由标签放行）；landing handler 的新规则测试（test/spec/payout/landing/**）同一作者提交新增；实现由本线做，money 评审。叠在 B2-06e 之上，06d / 06e 合并后落地；B2-06f 入口装配依赖本任务。
 refs: [BR-WDR-13, BR-WDR-14]
 refs_hash:
-  BR-WDR-13: ed3fdbe0a34e
+  BR-WDR-13: 95801f89b41d
   BR-WDR-14: 6328f3cda2e6
 deps: [B2-06d, B2-06e]
 paths:

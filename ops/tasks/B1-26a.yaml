@@ -19,7 +19,7 @@ type: impl
 # 资金相关照严格评审：Codex 只读对抗评审；停止条件写测 3、规则测试评审 2、实现 3、码评审 3。配置模板能用各自工具 --check / -t 校验的写进 PR。
 refs: [BR-WDR-13]
 refs_hash:
-  BR-WDR-13: ed3fdbe0a34e
+  BR-WDR-13: 95801f89b41d
 deps: []
 paths:
   - 'infra/prod/**'

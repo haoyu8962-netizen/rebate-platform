@@ -18,7 +18,7 @@ type: impl
 # 评审：RV2，money 档。规则测试由独立 Claude 评审，代码评审只跑 Codex（approvals 27）。
 refs: [BR-WDR-13]
 refs_hash:
-  BR-WDR-13: ed3fdbe0a34e
+  BR-WDR-13: 95801f89b41d
 deps: [B1-26a, B1-30d]
 paths:
   - 'infra/prod/{payout-firewall.sh,deploy.sh,compose.yaml,README.md}'

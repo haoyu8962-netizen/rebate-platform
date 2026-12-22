@@ -8,7 +8,7 @@ type: impl
 # 状态备注：等 B2-06b、B2-06c 合并。
 refs: [BR-WDR-13, BR-WDR-14, BR-WDR-17, BR-WDR-28, BR-WDR-09]
 refs_hash:
-  BR-WDR-13: ed3fdbe0a34e
+  BR-WDR-13: 95801f89b41d
   BR-WDR-14: 6328f3cda2e6
   BR-WDR-17: 25dba2f638b0
   BR-WDR-28: ef356bc99abd
