@@ -2,39 +2,36 @@ id: B1-08zzm
 repo: rebate-platform
 title: '联盟同步：读不懂的维权、违规行进待处理；大淘客授权失效告警；手动同步的窗口与单号处理'
 type: impl
-# 2026-12-23 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）。不改接口形状、错误码清单、表结构、金额口径与扣回公式。
+# 2026-12-23 入账（编排 D10-4342；负责人 12-22 同意放行，冻结记录 §1.4 已补 couli #167）；同日按 D10-4411 收窄 (1)，标题不变。不改接口形状、错误码清单、表结构、金额口径与扣回公式，不改 settlement。
 # 做（规则：D10-4358、D10-4365、D10-4367 的补句已合入 couli #174；与原文不同的以原文为准）：
-# (1) 淘宝维权行按 BR-FUND-06 细则「维权行只有金额读不懂」①～⑤ 办：照单号与状态写维权记录，应扣佣金读不懂的留空、之后只补一次；读得出的照用，读不懂的字段进待处理（D10-4358、D10-4365 第 1–5 条、D10-4367、D10-4382 ②、D10-4393、D10-4401 ①）。单号或状态也读不出的，对得上本 App 已入库子订单的只留待处理，其余只告警。待处理写入成功后水位才前进。rebate.ts 只改注释。知悉：导入来源、已报过成功而应扣佣金为空、还在等的记录再收到接口失败，按重复上报，不改状态、不另加告警（D10-4401 ②）；仍留着处理中时报来的应扣佣金的，照细则继续等并告警。
-# (2) 淘宝违规行按 BR-FUND-02 细则「违规行字段读不懂」办：不自动扣回，进待处理并告警，不置 hold（D10-4358、D10-4365 第 8 条）。维权、违规同步的告警写明字段名、条数与归档行 id，不带单号与金额。属于本 App 的，入没入库都照这条。
+# (1) 淘宝维权行必需字段（子订单号、维权单号、金额）读不懂的，对得上本 App 已入库子订单的进待处理并告警，其余只告警；待处理写入成功后水位才前进，同一页其余行照常。BR-FUND-06 细则「维权行只有金额读不懂」分批实现（D10-4411）：本单只做进待处理与告警（D10-4358、D10-4393），原因码用 UNMAPPED_STATUS，不写维权记录、不改金额；细则其余部分另立一张。
+# (2) 淘宝违规行按 BR-FUND-02 细则「违规行字段读不懂」办：缺结算月、推广位读不出或状态读不懂的，不自动扣回，进待处理并告警，不置 hold（D10-4358、D10-4365 第 8 条）。违规状态有值但不是文本或数字的，也按读不懂办；状态缺失的照现状。自家推广位的，入没入库都照这条。维权、违规同步的告警写明字段名、条数与归档行 id，不带单号与金额。
 # (3) 大淘客侧的授权失效按 BR-ID-24 细则单独告警，写明去大淘客续；不改 union_accounts、不暂停同步，去重在进程内（D10-4358）。
 # (4) 手动同步的时间窗按 规划/02 §7.1「手动同步的边界」办（D10-4358）：契约允许的时间窗都受理，请求、窗口进度与任务仍在同一事务；结束时间、执行时的起点与整窗超出各照原文。
-# (5) 按单号手动同步按同一段办（D10-4358）：单号之间互不影响；订单在而必需字段不合法的，另按 BR-CALC-03 进待处理并告警；入库数按实际入库的单计。specs/union/pdd.md 同步登记。
-# 落地条件：① 已有规则测试 [AC-B1-04zzaa#6] 与 (1) 所引细则 ③ 的对齐待定，等负责人答复（D10-4382 ①、D10-4394），答复前这里不登 modify_existing、本单不落地。② 与 B2-04zzt 同改 rights-sync.ts、rights-command.ts、rights-store.ts，与 B2-04zzu 同改 rebate.ts，落在两张之后；与 B1-06zq 同改 union/index.ts、union/union.module.ts，按组序串行。落地前变基，重跑先红与相关测试。
-# 来由与证据：实现已在本机写成。(1)(2) 外部评审三轮都是不通过，之后按现文改过，落地前再逐条对一遍；(3)(4)(5) 只有实现方一侧的独立验收。入账后重新做 money 评审，不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的十二份材料补缺；细则 ④ 后半由 B2-04zzt 的 #13、#16 测，不在本单重写。材料逐份定去留，与 BR 不同的以 BR 为准，原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：orders/manual-sync/{batched-windows,future-range,isolated-order-numbers,window-start-at-run}，orders/taobao-rights-sync/{punish-row-pending,skipped-row-warning,unstorable-trade-id}，union/{auth-probe/dataoke-authorization,pdd-core/parameter-refusal,pdd-orders/detail-refused-row,taobao-refunds/punish-status-unreadable}，另一份 rights-amount-unreadable 在本机 test/audit/，该目录不随本单落地。
-# 不在本单、登 FU：维权状态未登记码的处置，FU-RIGHTS-60D-ALERT、FU-PUNISH-UNMAPPED-HOLD-SCOPE、FU-RIGHTS-CLOSED-BY-OLDER-SETTLEMENT（含 BR-FUND-22 细则「恢复时还在等应扣佣金的维权」）、FU-RIGHTS-ANSWERED-BACKFILL-CHECK；大淘客告警接能通知到人的渠道，后台显示起点被收过，契约里 adminCreateOrderSync 的说明，各另开单。
+# (5) 按单号手动同步按同一段办（D10-4358）：单号之间互不影响；订单在而必需字段不合法的，另按 BR-CALC-03 进待处理并告警；入库数按实际入库的单计；拉到数含字段不合法的单，与时间窗同口径。specs/union/pdd.md 同步登记。
+# 落地条件：与 B1-06zq 同改 union/index.ts、union/union.module.ts，按组序串行。落地前变基，重跑先红与相关测试。
+# 来由与证据：实现已在本机写成，本单范围内的部分重新做 money 评审（重点是 (2) 与维权行不动钱），不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的十一份材料补缺；材料逐份定去留，与 BR 不同的以 BR 为准，原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：orders/manual-sync/{batched-windows,future-range,isolated-order-numbers,window-start-at-run}，orders/taobao-rights-sync/{punish-row-pending,skipped-row-warning,unstorable-trade-id}，union/{auth-probe/dataoke-authorization,pdd-core/parameter-refusal,pdd-orders/detail-refused-row,taobao-refunds/punish-status-unreadable}。
+# 不在本单、登 FU：维权状态未登记码的处置，FU-PUNISH-UNMAPPED-HOLD-SCOPE，FU-ORDER-PENDING-CONSOLE；大淘客告警接能通知到人的渠道，后台显示起点被收过，契约里 adminCreateOrderSync 的说明，各另开单。
 # 证据边界：测试机真库、合成的联盟数据，没有真实淘宝 / 大淘客 / 拼多多回包（CAP-TB-08、CAP-PDD-07 待实测）。
-refs: [BR-CALC-03, BR-CALC-26, BR-FUND-02, BR-FUND-06, BR-FUND-07, BR-FUND-08, BR-FUND-22, BR-ID-24]
+refs: [BR-CALC-03, BR-CALC-26, BR-FUND-02, BR-FUND-06, BR-ID-24]
 refs_hash:
   BR-CALC-03: b31d25415476
   BR-CALC-26: 0276e937bbea
   BR-FUND-02: ebb1d21ec3ba
   BR-FUND-06: c8937ed6133f
-  BR-FUND-07: b61cfed0a77b
-  BR-FUND-08: 4135d1b47230
-  BR-FUND-22: d828bb22b212
   BR-ID-24: 90848bcec806
 deps: []
 paths:
-  - 'apps/api/src/modules/orders/{worker-runtime,application/manual-sync,application/rights-row-pending,application/rights-row-pending.test,domain/sync-window}.ts'
-  - 'apps/api/src/modules/orders/infra/{order-sync-requests,punish-pending-store,rights-order-lookup}.ts'
+  - 'apps/api/src/modules/orders/{worker-runtime,application/{manual-sync,rights-row-pending}{,.test},domain/sync-window{,.test}}.ts'
+  - 'apps/api/src/modules/orders/infra/{order-sync-requests,punish-pending-store}.ts'
   - 'apps/api/src/modules/orders/jobs/{manual-sync,manual-sync.test,rights-sync,rights-sync-rejected.test,rights-sync-punish-rejected.test}.ts'
-  - 'apps/api/src/modules/settlement/{rebate/application/rebate,rights/rights-command,rights/rights-store,rights/rights-fill-deduction.test,rights/rights-unpriced-result.test}.ts' # rebate.ts 只改注释
   - 'apps/api/src/modules/union/{index,union.module,application/dataoke-auth-alert,application/dataoke-auth-alert.test,domain/types,infra/registry}.ts'
-  - 'apps/api/src/modules/union/infra/{pdd/pdd-adapter,pdd/response,taobao/punishments,taobao/raw-json,taobao/refunds,taobao/refunds.test,taobao/taobao-adapter}.ts'
+  - 'apps/api/src/modules/union/infra/{pdd/{pdd-adapter,response},taobao/{punishments,refunds}}{,.test}.ts'
+  - 'apps/api/src/modules/union/infra/taobao/{raw-json,taobao-adapter}.ts'
   - 'specs/union/pdd.md'
 test_paths:
   - 'test/spec/orders/unreadable-rows-and-manual-sync/**' # 新目录
 impl: claude
 tester: codex
-accept: ['pnpm verify', 'test/spec/{orders,settlement,union}/**']
+accept: ['pnpm verify', 'test/spec/{orders,union}/**']
 status: todo

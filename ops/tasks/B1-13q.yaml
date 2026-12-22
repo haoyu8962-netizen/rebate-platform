@@ -1,0 +1,29 @@
+id: B1-13q
+repo: rebate-platform
+title: 'test-change（B1-13p 伴随测试单）：收款账号保存与绑卡的同键重放——支付宝保存成功后返回原应答，核验不一致后仍按原结果应答且不再调用供应商；核验记录的复用期、补写时限与核对范围'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409；B1-13p 已获负责人放行，本单只补它的测试，不改实现）。B1-13p 合并之后做。
+# 来由：B1-13p 的新用例要求在主干上全部先红；写测时另有两条守现有行为的用例在主干上本来就绿，移出到本单，放回原单的规则测试目录。
+# 做：只新增 replay-controls.int.test.ts、answer-time.int.test.ts 两个文件，已有规则测试、夹具与辅助一字不改；不改实现。
+#   放入 [AC-B1-13p#9]、[#10]，取自 couli-runs/B1-13p/controls/controls.body.ts（sha256 49d4e5d25160ec92），用例正文一字不改、编号保留，移动前后逐字节核对写进 PR 说明；机械移入不计写测次数。
+#   共用夹具照旧从 ../payout-bank-card/kit.ts 引用。两条用到的 withPool、completes 和连接池接线写在 connections.int.test.ts 文件内、没有导出，那个文件又不能改，所以把用到的部分照原文带进新文件，来源行号写进 PR 说明。
+#   answer-time.int.test.ts 新写（Codex 写；只有单测守住的三条，编排 D10-4418、D10-4419）：[AC-B1-13q#1] 核验记录的复用期从供应商答复的时刻起算；[#2] 单独补写等锁最多 2 秒，拿不到就不写、原应答不变；[#3] 用别的键的核验记录核对出不一致时，不单独补写。
+# 有牙的证明（实现已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言。变异探针只在临时游离 worktree 上改实现、不提交，每条至少一个，且红在它自己的断言：
+#   #9 同键重放返回首次的应答、只有一份收款账号；#10 核验不一致的结果随键保存、重放不再调用供应商。
+#   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
+# 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-13p 规则测试全文，只评这五条守的条文，并回答与原单合起来是否有漏。BR-ID-36 由原单的用例守，本单不引。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、假供应商，没有真实供应商与生产负载。
+refs: [BR-WDR-02]
+refs_hash:
+  BR-WDR-02: 6f4d3ee80f57
+deps: [B1-13p]
+paths:
+  - 'test/spec/identity/payout-account-connections/{replay-controls,answer-time}.int.test.ts'
+test_paths:
+  - 'test/spec/identity/payout-account-connections/{replay-controls,answer-time}.int.test.ts' # 新文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/identity/{payout-account,payout-bank-card,payout-account-connections}/**'
+status: todo
