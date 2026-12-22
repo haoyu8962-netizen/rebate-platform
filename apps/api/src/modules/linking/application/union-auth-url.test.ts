@@ -345,6 +345,27 @@ describe('createUnionAuthUrl pinduoduo filing link (B1-06zf)', () => {
     expect(inserts).toHaveLength(1);
   });
 
+  it('[AC-B1-06zq-UNIT#23] BR-ID-22: the slot the caller was judged on → its link; another slot by now → 503 / 50303, no link and no state', async () => {
+    const issued = setup(pddScenario);
+    const changed = setup(pddScenario);
+    const ask = (f: typeof issued, pddPid: string) =>
+      f.auth.get({
+        platform: 'pdd',
+        reportedClient: 'ios',
+        pddPidScene: 'share',
+        pddPid,
+        traceId: TRACE,
+      });
+    expect((await ask(issued, PDD_PID)).envelope).toMatchObject({ code: 0 });
+    expect(issued.inserts).toHaveLength(1);
+
+    const refused = await ask(changed, 'synthetic-earlier-pid');
+    expect(refused).toMatchObject({ status: 503, envelope: { code: 50303 } });
+    expect(refused.envelope).not.toHaveProperty('data');
+    expect(changed.pddAuthorityUrl).not.toHaveBeenCalled();
+    expect(changed.inserts).toEqual([]);
+  });
+
   it.each(['missing', 'fails'] as const)(
     '[AC-B1-06zf#U2] the filing link port %s → 503 / 50303 and no state',
     async (authorityUrl) => {

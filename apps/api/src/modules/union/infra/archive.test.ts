@@ -15,6 +15,7 @@ import { UnionError } from '../domain/types.ts';
 import {
   ARCHIVE_BODY_FAILED,
   ARCHIVE_BODY_LOOKUP_FAILED,
+  ARCHIVE_WAIT_MS,
   ArchiveBodyLookupError,
   createArchivingTransport,
   isSensitiveParameter,
@@ -930,4 +931,60 @@ it('[AC-B1-06zq-UNIT#5] 每一段只等自己发起的归档；段外的调用�
 
   hold.resolve();
   expect(await held).toBe(slow.reply);
+});
+
+// 错实现：一直等归档；到点就放弃那条归档；到点把错误换成超时；告警带报文；写完不清定时器。
+it.each(['成功', '失败'] as const)(
+  '[AC-B1-06zq-UNIT#24] 归档迟迟写不完、业务%s：满 10 秒才交出原来的结果，记一条不带报文的 warn，那条归档随后照样写完',
+  async (ending) => {
+    vi.useFakeTimers();
+    try {
+      const hold = Promise.withResolvers<void>();
+      const { db, log, logger, reply, send } = oneConnectionDb({ hold: hold.promise });
+      const refused = new Error('synthetic: refused after the union call');
+      const answer = withArchivesAfter(() =>
+        db.transaction().execute(async () => {
+          const response = await send(base);
+          if (ending === '失败') throw refused;
+          return response;
+        }),
+      );
+      const answered = watch(answer);
+      const outcome = answer.catch((error: unknown) => error);
+      expect(ARCHIVE_WAIT_MS).toBe(10_000);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(answered.settled).toBe(false);
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBe(ending === '失败' ? refused : reply);
+      expect(log.at(-1)).toBe('insert');
+      expect(logger.warn.mock.calls).toEqual([
+        [
+          { event: 'union.raw_payload.archive_wait_expired', started: 1, waited_ms: 10_000 },
+          expect.any(String),
+        ],
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+
+      hold.resolve();
+      await drainMicrotasks();
+      expect(log.at(-1)).toBe('written');
+      expect(logger.error).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('[AC-B1-06zq-UNIT#25] 归档写完就交出结果，不等满 10 秒，也不留定时器、不告警', async () => {
+  vi.useFakeTimers();
+  try {
+    const { logger, reply, send } = oneConnectionDb();
+    expect(await withArchivesAfter(() => send(base))).toBe(reply);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(logger.warn).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

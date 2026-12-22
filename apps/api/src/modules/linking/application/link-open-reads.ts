@@ -6,9 +6,10 @@
 // every value its stages may need; then it locks the scope and runs the transaction, in which a
 // wrapped reader only answers from what was pre-read. A value not pre-read fails the open closed
 // (it throws, the transaction rolls back) instead of borrowing a connection.
-// The union calls an open makes inside its transaction take no second connection either: what the
-// adapters read themselves is pre-read (union's UnionCallReads), and their raw payload archives are
-// waited for only once the transaction has ended (withArchivesAfter). A share's transaction
+// Nor does the transaction wait for a second connection in the union calls it makes: what the
+// adapters read themselves is pre-read (union's UnionCallReads). Their raw payload archives do take
+// connections of their own, at once, but are waited for only once the transaction has ended
+// (withArchivesAfter, at most ARCHIVE_WAIT_MS). A share's transaction
 // (shares.ts) runs through withOpenReads for the same two reasons.
 // Outside an open (card registration, direct use of a stage) the wrappers read straight through.
 // B1-19d: the active-pid key carries the optional union account filter (unscoped reads key on
@@ -90,7 +91,7 @@ export function inOpenReads(): boolean {
 /**
  * Runs one open: `prepare` pre-reads through the wrapped readers (no transaction is open yet),
  * then `run` executes with the reads locked to what was pre-read; the union archives started in it
- * are waited for after it, when its connection has been given back.
+ * are waited for after it, when its connection has been given back (withArchivesAfter).
  */
 export async function withOpenReads<T>(
   prepare: () => Promise<void>,

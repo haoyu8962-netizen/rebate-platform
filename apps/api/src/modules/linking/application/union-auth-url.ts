@@ -71,6 +71,12 @@ export interface UnionAuthUrlInput {
    * self_buy. Taobao ignores it.
    */
   readonly pddPidScene?: 'self_buy' | 'share';
+  /**
+   * The Pinduoduo slot that caller was judged on, never from the request: when the slot found here
+   * is another one, the answer is 50303 and no link is generated, no state issued. Absent → the
+   * slot found here is used.
+   */
+  readonly pddPid?: string;
   readonly traceId: string;
 }
 
@@ -319,6 +325,18 @@ export function createUnionAuthUrl(options: UnionAuthUrlOptions): UnionAuthUrlSe
       );
       if (identity === 'no_pid' || identity === 'no_attr_code') {
         return fail(50301, input.traceId, { reason: 'maintenance' });
+      }
+      if (input.pddPid !== undefined && identity.claims.promotionSlot !== input.pddPid) {
+        warn.warn(
+          {
+            event: 'linking.auth_url.slot_changed',
+            app_id: appId,
+            platform: PDD,
+            trace_id: input.traceId,
+          },
+          'linking: the pdd slot changed after the caller was judged on it; no state issued',
+        );
+        return fail(50303, input.traceId);
       }
       if (registry === undefined) {
         warn.warn(

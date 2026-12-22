@@ -664,7 +664,7 @@ class ComposedShares extends SharesService {
       { appId, identity, traceId: input.traceId, events: 'linking.share' },
     );
     if (authorized === null) return refused(50303);
-    if (!authorized) return this.#authRefusal(PDD, input);
+    if (!authorized) return this.#authRefusal(PDD, input, pid);
     const values = { appId, userId, accountId, custom: JSON.stringify(identity.custom_parameters) };
     const written = await db.transaction().execute(async (trx) => {
       const decided = await activatePddBinding(trx, clock, values);
@@ -687,16 +687,22 @@ class ComposedShares extends SharesService {
   /**
    * 30101 (Taobao: auth_url, state, auth_methods, plus sdk_app_key with sdk_token) or 30111 (Pinduoduo: auth_jump) from the
    * auth-url service's one-time state (uid + device record, link_id empty, 10 minutes). The
-   * Pinduoduo link files the share slot, the one this request was judged on (BR-ID-22). Its own
+   * Pinduoduo link files the share slot, and only `judgedPid`, the one the union said is not filed
+   * (BR-ID-22): the slot changed since → 50303 without a link or a state. Its own
    * refusals pass through (10001, 30153, 50301 maintenance); Taobao's site authorization being
    * unavailable is 30101 data.reason=auth_unavailable.
    */
-  async #authRefusal(platform: 'taobao' | 'pdd', input: CreateShareInput): Promise<Refusal> {
+  async #authRefusal(
+    platform: 'taobao' | 'pdd',
+    input: CreateShareInput,
+    judgedPid?: string,
+  ): Promise<Refusal> {
     const issued = await this.#options.authUrl.get({
       platform,
       // Only logged by the service on a mismatch; the device record decides the client.
       reportedClient: input.client as AuthClient,
       pddPidScene: PID_SCENE,
+      ...(judgedPid === undefined ? {} : { pddPid: judgedPid }),
       traceId: input.traceId,
     });
     const answer = issued.envelope as { code: number; data?: Record<string, unknown> };
@@ -719,7 +725,9 @@ class ComposedShares extends SharesService {
    * Pinduoduo: that slot must be `checkedPid`, the one the filing was judged on (a pid belongs to
    * one account, so this settles the account too). The slot or the account in use changed since →
    * 50303, the contract's temporary failure: not stored, and a retry is judged on the slot of then.
-   * Taobao: the slot of the binding's account is the snapshot's too, with the relation_id.
+   * BR-ATTR-05: the snapshot carries the slot the share converts with, that of the account in use
+   * (resolveSnapshot is not told the account): Pinduoduo's checked slot; Taobao's slot of the
+   * binding's account, with the relation_id.
    */
   async #identityParts(
     caller: Caller,
@@ -801,7 +809,10 @@ class ComposedShares extends SharesService {
         parts: { platform, promotionSlot: row.pid, attrCode, relationId },
       };
     }
-    return { snapshot, parts: { platform, promotionSlot: row.pid, attrCode } };
+    return {
+      snapshot: platform === PDD ? { ...snapshot, pid: row.pid } : snapshot,
+      parts: { platform, promotionSlot: row.pid, attrCode },
+    };
   }
 
   /**
@@ -939,8 +950,8 @@ class ComposedShares extends SharesService {
    * One transaction: the share link (the module's single links insert), its conversion with the
    * link's identity, share_materials, Taobao's promo_url and the convert log. A conversion that
    * fails, or answers no share link (Taobao: or no token), throws ShareAbort: everything rolls back.
-   * As an open's, the transaction takes no second pooled connection (withOpenReads): what the
-   * conversion reads is read before it, its raw payload archive is waited for after it.
+   * As an open's, the transaction never waits for a second pooled connection (withOpenReads): what
+   * the conversion reads is read before it, its raw payload archive is waited for after it.
    */
   async #generate(
     caller: Caller,

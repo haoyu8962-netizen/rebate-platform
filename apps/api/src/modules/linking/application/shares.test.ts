@@ -2,6 +2,7 @@
 // in-memory ports (no database). The database behaviour (one transaction, rollback, replay, the
 // share page) is the rule tests' (test/spec/linking/shares/**).
 import { readFileSync } from 'node:fs';
+import type { RawBuilder, ValueNode } from 'kysely';
 import { describe, expect, it, vi } from 'vitest';
 import { FixedClock, GovernanceError, type HandlerResult } from '../../platform/index.ts';
 import { DemoUnionError, UnionError } from '../../union/index.ts';
@@ -348,18 +349,21 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
     ...INPUT,
     body: { platform: 'pdd' as const, product_key: 'pdd:g_synthetic' },
   };
-  const slot = (platform: string, pid: string) => ({
+  const OTHER_ACCOUNT = '0199a3b4-5c6d-7000-8000-0000000000c2';
+  const slot = (platform: string, pid: string, unionAccountId = ACCOUNT) => ({
     app_id: APP,
     platform,
     pid_scene: 'share',
     status: 'active',
-    union_account_id: ACCOUNT,
+    union_account_id: unionAccountId,
     pid,
   });
 
   function setup(scenario: {
     /** The share slot, as each read of it answers in turn (the last one from then on). */
     readonly slots: readonly (string | null)[];
+    /** What a read that names no account answers: the slot of another account of the platform. */
+    readonly unscopedSlot?: string;
     readonly platform?: 'jd';
     readonly filed?: boolean;
     readonly authorized?: boolean;
@@ -381,19 +385,37 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       return query;
     };
     const rolledBack = new Error('synthetic: the transaction ends here');
+    const registered: Record<string, unknown>[] = [];
+    // The share's transaction ends at its links insert, whose values are kept.
+    const trx = {
+      insertInto: (table: string) => ({
+        values: (values: Record<string, unknown>) => ({
+          returningAll: () => ({
+            executeTakeFirstOrThrow: async () => {
+              registered.push({ table, ...values });
+              throw rolledBack;
+            },
+          }),
+        }),
+      }),
+    };
     const db: Record<string, unknown> = {
       selectFrom: select,
       insertInto: () => ({ values: () => ({ execute: async () => [] }) }),
       transaction: () => ({
-        execute: async () => {
+        execute: async (run: (trx: unknown) => Promise<unknown>) => {
           log.push('transaction');
-          throw rolledBack;
+          return run(trx);
         },
       }),
     };
     db['withSchema'] = () => db;
     let slotReads = 0;
-    const getActivePid = vi.fn<(input: unknown) => Promise<object | null>>(async () => {
+    const getActivePid = vi.fn<(input: unknown) => Promise<object | null>>(async (input) => {
+      const named = (input as { unionAccountId?: string }).unionAccountId !== undefined;
+      if (!named && scenario.unscopedSlot !== undefined) {
+        return slot(platform, scenario.unscopedSlot, OTHER_ACCOUNT);
+      }
       const pid = scenario.slots[Math.min(slotReads, scenario.slots.length - 1)] ?? null;
       slotReads += 1;
       return pid === null ? null : slot(platform, pid);
@@ -459,6 +481,7 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       prepare,
       warn,
       log,
+      registered,
       rolledBack,
     };
   }
@@ -474,7 +497,7 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
       ],
     ]);
     expect(f.auth.mock.calls).toEqual([
-      [expect.objectContaining({ platform: 'pdd', pddPidScene: 'share' })],
+      [expect.objectContaining({ platform: 'pdd', pddPidScene: 'share', pddPid: 'slot-share' })],
     ]);
     expect(f.log).toEqual([]);
   });
@@ -505,4 +528,37 @@ describe('shares: the share slot and the transaction (B1-06zq)', () => {
     expect(f.prepare.mock.calls).toEqual([[{ appId: APP, platform: 'jd' }]]);
     expect(f.log).toEqual(['union reads', 'transaction']);
   });
+
+  it.each([
+    ['one account', undefined],
+    ['two accounts', 'slot-of-the-other-account'],
+  ] as const)(
+    '[AC-B1-06zq-UNIT#22] BR-ATTR-05: with %s of Pinduoduo the link is registered with the checked slot of the account in use',
+    async (_accounts, unscopedSlot) => {
+      const f = setup({
+        slots: ['slot-share'],
+        filed: true,
+        ...(unscopedSlot === undefined ? {} : { unscopedSlot }),
+      });
+      await expect(f.service.create(PDD_INPUT)).rejects.toBe(f.rolledBack);
+      expect(f.registered).toEqual([
+        expect.objectContaining({
+          table: 'links',
+          platform: 'pdd',
+          pid: 'slot-share',
+          pid_scene: 'share',
+          user_id: USER,
+        }),
+      ]);
+      // The frozen snapshot is the row's jsonb parameter.
+      const frozen = f.registered[0]?.['identity_snapshot'] as RawBuilder<unknown>;
+      const [json] = frozen.toOperationNode().parameters;
+      expect(JSON.parse((json as ValueNode).value as string)).toMatchObject({
+        platform: 'pdd',
+        pid: 'slot-share',
+        pid_scene: 'share',
+        attr_code: 'abcd1234',
+      });
+    },
+  );
 });
