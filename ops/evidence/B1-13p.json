@@ -1,0 +1,79 @@
+{
+  "risk_note": "B1-13p (identity: payout accounts and bank card verification; orchestrator rulings D10-4342, D10-4406, D10-4410). Payout account and bank card saves read the blocklist on the caller's transaction, after the user's row lock; a hit is recorded in a short transaction of its own once the request transaction is over and its connection is returned, so it does not roll back with the business (BR-ID-36). Bank card saves are admitted before the idempotency transaction, bounded by the pool size (42901 with Retry-After; nothing reserved then). A definite vendor answer is written in the request transaction and, if that transaction does not commit, again afterwards on the same record, dated when the vendor answered; the same key then answers from the record (BR-WDR-02). Both late writes wait at most 2 seconds for a lock. No change to schema, error code list, contract, pool size, amounts or existing rule tests. The account state at the moment an answer is written is B1-15ze, which depends on this task. Open S2 of the last review, kept as a follow-up: updated_at of a verification record can be earlier than a previous unknown_at when an answer is settled late; resolved_at and the reuse window are right. Test machine at 1136c12a8 with the companion rule tests in place: identity and risk rule tests and module unit tests, 413 files / 4706 tests green, integration included. Rounds: test writing 2 of 3, spec review 2 of 2, money review 3 of 3. The full fast and integration runs are the PR's CI. Real PostgreSQL with a fake vendor only: no real verification vendor, staging or production run.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 1136c12a8: pass, one S2 (updated_at order, follow-up). Rounds 1 and 2 returned two S1 each: a decided hit or a known vendor answer lost when the request transaction fails (fixed in f2707ff8a and 17886e15c), the time written with a late answer (fixed in 00300492d), and the account state when an answer is written, which the orchestrator assigned to B1-15ze (D10-4410). Static review, no tests run by the reviewer. Commit ids are before the rebase."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (codex-run.sh impl --phase test), written twice, red by assertion on main. r1 fail: two S1 (the replay of a blocklist refusal and the related phone of a late hit were not pinned correctly), fixed in the second version. r2 pass with one S2 kept on the phone index of the fixture. Two cases already green on main were moved out unchanged and land as a separate test-change task."
+  },
+  "task": "B1-13p",
+  "spec_commit": "ffc0ac27daa19dcdef7a3f5b64c3a81ffb401629",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#1] 一条可用连接即可完成支付宝保存",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#2] 与连接数相同的不同用户同时保存支付宝均得到应答",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#3] 同一用户保存支付宝和更新同意记录均得到应答",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#4] 两条连接并发保存支付宝均被名单拒绝，原键原令牌再命中仍新增一条记录",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#5] 绑卡繁忙时及时应答，保留查询能力，拒绝后原键原令牌可再用",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#6] 核验后保存被拒时保留一致结果，同一用户的其他写入也能完成",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#7] 保存连接断开后保留一致结果并供同键重放",
+    "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#8] 保存连接断开后保留不一致结果并供同键重放"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "ffc0ac27daa19dcdef7a3f5b64c3a81ffb401629",
+      "tree": "6aca9e9a15bed03e91c2786eaa62cc9a8deba621",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T18:43:25Z",
+      "finished_at": "2026-12-22T18:46:36Z",
+      "red_tests": [
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#1] 一条可用连接即可完成支付宝保存",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#2] 与连接数相同的不同用户同时保存支付宝均得到应答",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#3] 同一用户保存支付宝和更新同意记录均得到应答",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#4] 两条连接并发保存支付宝均被名单拒绝，原键原令牌再命中仍新增一条记录",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#5] 绑卡繁忙时及时应答，保留查询能力，拒绝后原键原令牌可再用",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#6] 核验后保存被拒时保留一致结果，同一用户的其他写入也能完成",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#7] 保存连接断开后保留一致结果并供同键重放",
+        "test/spec/identity/payout-account-connections/connections.int.test.ts > [AC-B1-13p#8] 保存连接断开后保留不一致结果并供同键重放"
+      ],
+      "expected": ["test/spec/identity/payout-account-connections/connections.int.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "612d7908a20c848c6c84dcf00ab28d91a686de65abfce6d10e3997dbcecc9f35"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f3b5e91052182aec1da723c6c9a701087aa4f04a",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
