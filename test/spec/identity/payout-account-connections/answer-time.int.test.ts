@@ -272,8 +272,8 @@ it('[AC-B1-13q#3] 别的键的复核不一致应随 30307 一起提交，中断�
   expect(kit.query.mock.calls).toEqual([[original.vendor_request_id]]);
 
   kit.query.mockResolvedValue('mismatch');
-  const retry = await within(f.submit(bankBody(), key), '同键再提交应完成复核');
-  envelope(kit, retry, 30307);
+  const resubmitted = await within(f.submit(bankBody(), key), '同键再提交应完成复核');
+  envelope(kit, resubmitted, 30307);
   expect(await f.attempts()).toMatchObject([
     { ...record, status: 'mismatched', resolved_at: expect.any(Date) },
   ]);
