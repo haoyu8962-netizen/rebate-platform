@@ -17,9 +17,10 @@
 // passed (withStepUp's StepUpContext; null when the claims carry none) and compares it inside the
 // users row lock; a mismatch is 10003 without data, not stored, the token released — status and
 // msg are STEP_UP_FAILURE, so the body is stage ⑫'s 10003 byte for byte apart from trace_id.
-// BR-ID-31 / BR-ID-36: the hit of a 44001 is recorded (the result's `record`) after the claim's
-// transaction rolled back and gave its connection back, and before the answer is sent; a record
-// that fails fails the request (50001), as when it was written inside the save.
+// BR-ID-31 / BR-ID-36 / BR-WDR-02: the hit of a 44001 and a vendor answer the claim's transaction did
+// not keep are written after that transaction ended and gave its connection back, and before the
+// answer is sent, inside the request's admission slot (settlingOwed, payout-bank-card.ts「Owed
+// writes」).
 // A bank card is admitted first (bankCardAdmission: such a request needs a second connection beside
 // the claim's); over the limit it is 42901 with Retry-After before the step-up and the claim, so
 // nothing is judged, stored or called and the same key and token can be sent again. It is thrown,
@@ -168,46 +169,55 @@ export class PayoutAccountController {
       userId: principal.uid,
       deviceId: principal.device_id,
     };
-    let record: (() => Promise<void>) | undefined;
     const save = () =>
-      withStepUp(request, (stepUp) =>
-        idempotency.executeInTransaction(
-          {
-            appId: principal.app_id,
-            actor: { userId: principal.uid, deviceId: principal.device_id, phoneHmac: null },
-            method: 'PUT',
-            path: PATH,
-            key,
-            body,
-            traceId: request.id,
-            // Card number / logon id: keyed request digest, never an unkeyed SHA-256 (BR-WDR-07).
-            keyedRequestDigest: true,
-          },
-          async (trx) => {
-            // The claim answered 20001 before the handler when the key is missing.
-            if (key === undefined) throw new Error('identity: payout account change without a key');
-            // Read after stage ⑫ judged the token in the claim's post-miss checks.
-            const stepUpSummary = stepUp.summary();
-            const result =
-              body.payout_method === 'alipay'
-                ? await change.saveAlipay(trx, {
-                    ...subject,
-                    alipayLogonId: body.alipay_logon_id,
-                    payeeName: body.payee_name,
-                    stepUpSummary,
-                  })
-                : await change.submitBankCard(trx, {
-                    ...subject,
-                    cardNo: body.card_no,
-                    payeeName: body.payee_name,
-                    idempotencyKey: key,
-                    stepUpSummary,
-                  });
-            if (result.code === 44001) record = result.record;
-            return handlerResult(result, request.id);
-          },
+      change.settlingOwed((owed) =>
+        withStepUp(request, (stepUp) =>
+          idempotency.executeInTransaction(
+            {
+              appId: principal.app_id,
+              actor: { userId: principal.uid, deviceId: principal.device_id, phoneHmac: null },
+              method: 'PUT',
+              path: PATH,
+              key,
+              body,
+              traceId: request.id,
+              // Card number / logon id: keyed request digest, never an unkeyed SHA-256 (BR-WDR-07).
+              keyedRequestDigest: true,
+            },
+            async (trx) => {
+              // The claim answered 20001 before the handler when the key is missing.
+              if (key === undefined)
+                throw new Error('identity: payout account change without a key');
+              // Read after stage ⑫ judged the token in the claim's post-miss checks.
+              const stepUpSummary = stepUp.summary();
+              const result =
+                body.payout_method === 'alipay'
+                  ? await change.saveAlipay(
+                      trx,
+                      {
+                        ...subject,
+                        alipayLogonId: body.alipay_logon_id,
+                        payeeName: body.payee_name,
+                        stepUpSummary,
+                      },
+                      owed,
+                    )
+                  : await change.submitBankCard(
+                      trx,
+                      {
+                        ...subject,
+                        cardNo: body.card_no,
+                        payeeName: body.payee_name,
+                        idempotencyKey: key,
+                        stepUpSummary,
+                      },
+                      owed,
+                    );
+              return handlerResult(result, request.id);
+            },
+          ),
         ),
-      ).finally(() => record?.());
+      );
     const admitted =
       body.payout_method === 'bank_card'
         ? await change.bankCardAdmission.run(save)

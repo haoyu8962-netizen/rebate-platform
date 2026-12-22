@@ -26,6 +26,7 @@ import { bankCardConcurrency, createBankCardAdmission } from './bank-card-admiss
 import {
   createBankCardBinding,
   createPayoutAccountChange,
+  settlingOwed,
   type BankCardBindingOptions,
   type BankCardSubmitCommand,
 } from './payout-bank-card.ts';
@@ -52,7 +53,7 @@ type Event =
   | { readonly on: 'claim' | 'pool'; readonly kind: 'query'; readonly query: CompiledQuery }
   | { readonly on: 'vendor' | 'service'; readonly kind: string };
 
-type Responder = (query: CompiledQuery) => QueryResult<unknown> | undefined;
+type Responder = (query: CompiledQuery, connection?: number) => QueryResult<unknown> | undefined;
 
 async function scripted(on: 'claim' | 'pool', events: Event[], respond: Responder) {
   const driver = new DummyDriver();
@@ -285,14 +286,21 @@ async function harness(
     vendorTimeoutMs: 20,
   };
   const binding = createBankCardBinding(bindingOptions);
+  // As the controller: the claim, then what it left owed (B1-13p).
   const submit = (input: Partial<BankCardSubmitCommand> = {}) =>
-    claim.transaction().execute((trx) =>
-      binding.submit(trx as Transaction<DB>, {
-        ...command,
-        // B1-02zzzb: a token for the card submitted, unless the test gives its own digest.
-        stepUpSummary: cardDigest(input.cardNo ?? command.cardNo),
-        ...input,
-      }),
+    settlingOwed(bindingOptions, (owed) =>
+      claim.transaction().execute((trx) =>
+        binding.submit(
+          trx as Transaction<DB>,
+          {
+            ...command,
+            // B1-02zzzb: a token for the card submitted, unless the test gives its own digest.
+            stepUpSummary: cardDigest(input.cardNo ?? command.cardNo),
+            ...input,
+          },
+          owed,
+        ),
+      ),
     );
   const writes = (on: 'claim' | 'pool') =>
     events.flatMap((event) =>
@@ -902,7 +910,11 @@ interface Sent {
 }
 
 /** createDb on a pool of `max` connections answered by `respond`; every statement is counted. */
-function countedDb(max: number, respond: Responder) {
+function countedDb(
+  max: number,
+  respond: Responder,
+  before?: (sql: string, connection: number) => Promise<void>,
+) {
   const sent: Sent[] = [];
   const waiting: (() => void)[] = [];
   let open = 0;
@@ -915,7 +927,10 @@ function countedDb(max: number, respond: Responder) {
     return {
       query: async (text: string, parameters: readonly unknown[] = []) => {
         sent.push({ connection, sql: text, parameters, open });
-        const result = respond({ sql: text, parameters } as CompiledQuery) ?? { rows: [] };
+        await before?.(text, connection);
+        const result = respond({ sql: text, parameters } as CompiledQuery, connection) ?? {
+          rows: [],
+        };
         return {
           command: text.split(' ')[0]!.toUpperCase(),
           rowCount: Number(result.numAffectedRows ?? result.rows.length),
@@ -938,28 +953,145 @@ function countedDb(max: number, respond: Responder) {
   return { db, sent, open: () => open };
 }
 
+type Row = Record<string, unknown>;
+
+/** Where a claim fails after the vendor answered, by the statement of its connection. */
+const FAULTS = {
+  'the users lock': /for no key update$/,
+  'the account': /^insert into "app"\."payout_accounts"/,
+  'the record': /^update "app"\."payout_account_verify_attempts"/,
+  "the key's result": /^update "app"\."idempotency_keys"/,
+  'the commit': /^commit$/,
+} as const;
+
+/**
+ * The rows the answer is about (verification records, key records, accounts) as committed, with
+ * each open transaction's own writes beside them; every other statement is left to `responder`.
+ */
+function tables(...records: Row[]) {
+  const committed = new Map<string, Row>();
+  const open = new Map<number, Map<string, Row>>();
+  const lost = new Map<number, Error>();
+  const of = (table: string) =>
+    [...committed].filter(([id]) => id.startsWith(`${table}/`)).map(([, row]) => row);
+  for (const row of records) {
+    committed.set(`payout_account_verify_attempts/${String(row['id'])}`, row);
+  }
+  let claim: number | undefined;
+  const self = {
+    /** One failure on the claim's connection: `lost` also fails everything after it. */
+    fault: undefined as
+      | {
+          readonly at: RegExp;
+          readonly error: Error;
+          readonly how: 'live' | 'lost' | 'committed';
+        }
+      | undefined,
+    /** The next matching statement of any other connection waits for this; a rejection fails it. */
+    elsewhere: undefined as
+      { readonly at: RegExp; readonly until: () => Promise<void> } | undefined,
+    attempts: () => of('payout_account_verify_attempts'),
+    keys: () => of('idempotency_keys'),
+    accounts: () => of('payout_accounts'),
+    /** The next statement opens a new request: its first connection is its claim's. */
+    nextRequest: () => void (claim = undefined),
+    async before(sql: string, connection: number) {
+      const { elsewhere } = self;
+      if (connection === claim || elsewhere?.at.test(sql) !== true) return;
+      self.elsewhere = undefined;
+      await elsewhere.until();
+    },
+    respond({ sql, parameters }: CompiledQuery, connection: number) {
+      claim ??= connection;
+      const gone = lost.get(connection);
+      if (gone !== undefined) throw gone;
+      const own = open.get(connection);
+      const { fault } = self;
+      if (connection === claim && fault?.at.test(sql) === true) {
+        self.fault = undefined;
+        if (fault.how !== 'live') lost.set(connection, fault.error);
+        if (fault.how === 'committed') for (const [id, row] of own!) committed.set(id, row);
+        throw fault.error;
+      }
+      if (/^(begin|start transaction)/.test(sql)) return void open.set(connection, new Map());
+      if (sql === 'commit') for (const [id, row] of own!) committed.set(id, row);
+      if (sql === 'commit' || sql === 'rollback') return void open.delete(connection);
+      const [, verb, table] =
+        /^(insert into|update|select .*? from) "app"\."(payout_account_verify_attempts|idempotency_keys|payout_accounts)"/.exec(
+          sql,
+        ) ?? [];
+      if (table === undefined || sql.includes('count(*)')) return undefined;
+      const rows = new Map([...committed, ...(own ?? [])]);
+      const write = (row: Row) =>
+        void (own ?? committed).set(`${table}/${String(row['id'] ?? row['key'])}`, row);
+      const seen = [...rows].filter(([id]) => id.startsWith(`${table}/`)).map(([, row]) => row);
+      if (verb === 'insert into') {
+        const columns = /\(([^)]*)\) values/.exec(sql)![1]!.split(', ');
+        const values = /values \((.*?)\)(?: on conflict| returning|$)/.exec(sql)![1]!.split(', ');
+        const row = Object.fromEntries(
+          columns.map((name, i) => {
+            const parameter = /^\$(\d+)$/.exec(values[i]!)?.[1];
+            return [name.slice(1, -1), parameter ? parameters[Number(parameter) - 1] : null];
+          }),
+        );
+        write(row);
+        return { rows: [{ ...row, id: row['id'] ?? row['key'] }], numAffectedRows: 1n };
+      }
+      if (verb === 'update' && table === 'idempotency_keys') {
+        const [status, response, key] = parameters;
+        write({ ...seen.find((row) => row['key'] === key)!, status, response });
+        return { rows: [], numAffectedRows: 1n };
+      }
+      if (verb === 'update' && table === 'payout_account_verify_attempts') {
+        const [status, version, at, , , id, from, fromVersion] = parameters;
+        const row = seen.find(
+          (r) => r['id'] === id && r['status'] === from && r['row_version'] === fromVersion,
+        );
+        if (row === undefined) return { rows: [], numAffectedRows: 0n };
+        write({ ...row, status, row_version: version, resolved_at: at });
+        return { rows: [], numAffectedRows: 1n };
+      }
+      if (table === 'payout_accounts') return { rows: [] };
+      const key = parameters.at(-1);
+      if (table === 'idempotency_keys') return { rows: seen.filter((row) => row['key'] === key) };
+      const by = /"(idempotency_key|request_fingerprint|id)" = \$\d+(?: order by| limit|$)/.exec(
+        sql,
+      );
+      const value = by![1] === 'request_fingerprint' ? parameters.at(-2) : key;
+      return { rows: seen.filter((row) => row[by![1]!] === value) };
+    },
+  };
+  return self;
+}
+type Tables = ReturnType<typeof tables>;
+
 const POOL = 7;
 const LIMIT = 2;
 
 /** PUT /v1/me/payout-account below the guards: controller, admission, claim, binding, save, risk. */
-function route() {
+function route(tables?: Tables) {
   const state: Store = { latest: [], occupied: 0, updated: 1n };
   const answer = responder(state);
-  const pool = countedDb(POOL, (query) => {
+  const respond: Responder = (query, connection) => {
+    const held = tables?.respond(query, connection!);
+    if (held !== undefined) return held;
     if (query.sql.includes('pg_try_advisory_xact_lock')) return { rows: [{ acquired: true }] };
     if (query.sql.includes('current_setting')) return { rows: [{ value: '0' }] };
     if (query.sql.startsWith('insert into "app"."idempotency_keys"')) {
       return { rows: [{ id: 'claim', status: 'processing' }], numAffectedRows: 1n };
     }
     return answer(query);
-  });
+  };
+  const pool = countedDb(POOL, respond, tables?.before);
   const { db } = pool;
   const clock = new FixedClock(NOW);
+  const lines: Record<string, unknown>[] = [];
   const logger = createRootLogger(
-    { level: 'silent', entry: 'api', appEnv: 'test' },
-    { write: () => undefined },
+    { level: 'warn', entry: 'api', appEnv: 'test' },
+    { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
   );
   const verify = vi.fn<BankCardVerifierPort['verify']>(async () => 'match');
+  const query = vi.fn<BankCardVerifierPort['query']>(async () => 'unknown');
   const change = createPayoutAccountChange({
     db,
     clock,
@@ -969,7 +1101,7 @@ function route() {
     cardBin: {
       lookup: async () => ({ card_type: 'debit', bank_name: '示例银行', bin: '990001' }),
     },
-    verifier: { verify, query: async () => 'unknown' },
+    verifier: { verify, query },
     config: { configValue: async () => null },
     vendorTimeoutMs: 60_000,
     reverify: { check: async () => null },
@@ -980,9 +1112,10 @@ function route() {
     {
       ...change,
       // Stage ⑫ is not part of this route: the digest a judged token of this account would carry.
-      saveAlipay: (trx, input) => change.saveAlipay(trx, { ...input, stepUpSummary: LOGON_DIGEST }),
-      submitBankCard: (trx, input) =>
-        change.submitBankCard(trx, { ...input, stepUpSummary: cardDigest(input.cardNo) }),
+      saveAlipay: (trx, input, owed) =>
+        change.saveAlipay(trx, { ...input, stepUpSummary: LOGON_DIGEST }, owed),
+      submitBankCard: (trx, input, owed) =>
+        change.submitBankCard(trx, { ...input, stepUpSummary: cardDigest(input.cardNo) }, owed),
     },
     createIdempotency({ db, clock, logger, fieldCrypto: crypto }),
   );
@@ -1029,7 +1162,7 @@ function route() {
   };
   const inserts = (table: string) =>
     pool.sent.filter(({ sql }) => sql.startsWith(`insert into "app"."${table}"`));
-  return { ...pool, state, verify, submit, inserts };
+  return { ...pool, state, verify, query, submit, inserts, lines };
 }
 
 /** Lets everything that needs no timer run. */
@@ -1207,19 +1340,18 @@ it.each([
   ['44001', { save: { code: 44001, data: { risk_msg_code: 'blocklist.other' } } }],
   ['a record of the identity before a correction', { save: PREDATES }],
 ] as const)(
-  '[AC-B1-13p-U#4] a save refused with %s gives up its savepoint on the claim before the record is written alone',
+  '[AC-B1-13p-U#4] a save refused with %s: the claim has ended, and the users lock with it, before the record is written alone',
   async (_name, options) => {
     const f = await harness({}, options);
     await f.submit();
-    const savepoint = f.index((e) => /^SAVEPOINT identity_payout_verify_save/.test(statement(e)));
     const save = f.index((e) => e.on === 'service');
-    const undo = f.index((e) => /^ROLLBACK TO SAVEPOINT identity_payout/.test(statement(e)));
+    const ended = f.index(
+      (e) => e.on === 'claim' && (e.kind === 'commit' || e.kind === 'rollback'),
+    );
     const alone = f.index((e) => e.on === 'pool' && statement(e).startsWith('update'));
-    expect(f.events[undo]!.on).toBe('claim');
-    expect(savepoint).toBeGreaterThan(-1);
-    expect(save).toBeGreaterThan(savepoint);
-    expect(undo).toBeGreaterThan(save);
-    expect(alone).toBeGreaterThan(undo);
+    expect(save).toBeGreaterThan(-1);
+    expect(ended).toBeGreaterThan(save);
+    expect(alone).toBeGreaterThan(ended);
     expect(f.writes('pool').at(-1)!.parameters[0]).toBe('matched');
   },
 );
@@ -1248,23 +1380,34 @@ it.each([
   },
 );
 
-it('[AC-B1-13p-U#6] a mismatch whose record fails on a live claim takes no second connection beside the users lock', async () => {
-  const f = await harness({}, { verify: async () => 'mismatch' });
-  const error = new Error('statement failed');
-  f.state.fails = { sql: /^update "app"\."payout_account_verify/, error, on: 'claim' };
-  await expect(f.submit()).rejects.toBe(error);
-  expect(f.writes('pool').filter((q) => q.sql.startsWith('update'))).toEqual([]);
-});
-
-it('[AC-B1-13p-U#7] a mismatch whose record fails and aborts the live claim (25P02) takes no second connection; the first error is the one thrown', async () => {
-  const f = await harness({}, { verify: async () => 'mismatch' });
-  const error = new Error('statement failed');
-  const aborts = Object.assign(new Error('current transaction is aborted'), { code: '25P02' });
-  f.state.fails = { sql: /^update "app"\."payout_account_verify/, error, on: 'claim', aborts };
-  await expect(f.submit()).rejects.toBe(error);
-  expect(f.writes('claim').map((q) => q.parameters[0])).toEqual(['mismatched']);
-  expect(f.writes('pool').filter((q) => q.sql.startsWith('update'))).toEqual([]);
-});
+it.each([
+  ['[AC-B1-13p-U#6]', 'fails on a live claim', undefined],
+  [
+    '[AC-B1-13p-U#7]',
+    'fails and aborts the live claim (25P02)',
+    Object.assign(new Error('current transaction is aborted'), { code: '25P02' }),
+  ],
+] as const)(
+  '%s a mismatch whose record %s: written alone only after the claim rolled back; the first error is the one thrown',
+  async (_id, _name, aborts) => {
+    const f = await harness({}, { verify: async () => 'mismatch' });
+    const error = new Error('statement failed');
+    f.state.fails = {
+      sql: /^update "app"\."payout_account_verify/,
+      error,
+      on: 'claim',
+      ...(aborts === undefined ? {} : { aborts }),
+    };
+    await expect(f.submit()).rejects.toBe(error);
+    expect(f.writes('claim').map((q) => q.parameters[0])).toEqual(['mismatched']);
+    const rollback = f.index((e) => e.on === 'claim' && e.kind === 'rollback');
+    const alone = f.index((e) => e.on === 'pool' && statement(e).startsWith('update'));
+    expect(rollback).toBeGreaterThan(-1);
+    expect(alone).toBeGreaterThan(rollback);
+    const updates = f.writes('pool').filter((q) => q.sql.startsWith('update'));
+    expect(updates.map((q) => q.parameters[0])).toEqual(['mismatched']);
+  },
+);
 
 it('[AC-B1-13p-U#8] a blocklisted Alipay account is 44001 with exactly one hit, written once no connection is held', async () => {
   const r = route();
@@ -1316,3 +1459,208 @@ it.each(['bank_card', 'alipay'] as const)(
     expect(r.open()).toBe(0);
   },
 );
+
+/** Fails once the statement it is given to. */
+const failing = (error: Error) => () => Promise.reject(error);
+
+it('[AC-B1-13p-U#11] a hit judged by a reservation whose commit fails: written exactly once with no connection held; the request fails with that error', async () => {
+  const rows = tables();
+  const r = route(rows);
+  r.state.blocked = true;
+  const error = new Error('Connection terminated unexpectedly');
+  rows.elsewhere = { at: /^commit$/, until: failing(error) };
+  const response = await r.submit();
+  expect(response.failed).toBe(error);
+  expect(response.code).toBeUndefined();
+  const hits = r.inserts('risk_hits');
+  expect(hits).toHaveLength(1);
+  expect(hits[0]!.open).toBe(1);
+  expect(r.verify).not.toHaveBeenCalled();
+  expect(r.open()).toBe(0);
+});
+
+it('[AC-B1-13p-U#12] that hit cannot be written either: the request keeps its own error and one warning without personal data is logged', async () => {
+  const rows = tables();
+  const r = route(rows);
+  r.state.blocked = true;
+  const error = new Error('Connection terminated unexpectedly');
+  rows.elsewhere = { at: /^commit$/, until: failing(error) };
+  r.state.fails = { sql: /^insert into "app"\."risk_hits"/, error: new Error(`hit ${CARD}`) };
+  expect((await r.submit()).failed).toBe(error);
+  const warned = r.lines.filter(({ msg }) => msg === 'payout_account_hit_record_failed');
+  expect(warned).toHaveLength(1);
+  expect(warned[0]).toMatchObject({ user_id: USER });
+  for (const secret of [CARD, ID_NO, NAME]) expect(JSON.stringify(r.lines)).not.toContain(secret);
+  expect(r.open()).toBe(0);
+});
+
+const ANSWERS = [
+  ['verify', 'match'],
+  ['verify', 'mismatch'],
+  ['query', 'match'],
+  ['query', 'mismatch'],
+] as const;
+/** live: only that statement fails; lost: the connection is gone; committed: only the reply is. */
+const ENDINGS = [
+  ['the users lock', 'live'],
+  ['the users lock', 'lost'],
+  ['the account', 'live'],
+  ['the account', 'lost'],
+  ['the record', 'live'],
+  ['the record', 'lost'],
+  ["the key's result", 'live'],
+  ["the key's result", 'lost'],
+  ['the commit', 'live'],
+  ['the commit', 'lost'],
+  ['the commit', 'committed'],
+] as const;
+
+/** A route whose vendor gives `answer` to the first verification, or to the recheck of a record. */
+function answered(call: 'verify' | 'query', answer: 'match' | 'mismatch') {
+  const rows = call === 'query' ? tables(attemptRow('unknown')) : tables();
+  const r = route(rows);
+  r[call].mockResolvedValue(answer);
+  return { rows, r };
+}
+const updates = (r: Route) =>
+  r.sent.filter(({ sql }) => sql.startsWith('update "app"."payout_account_verify_attempts"'));
+
+it.each(
+  ANSWERS.flatMap(([call, answer]) =>
+    ENDINGS.filter(([at]) => answer === 'match' || at !== 'the account').map(
+      ([at, how]) => [call, answer, at, how] as const,
+    ),
+  ),
+)(
+  '[AC-B1-13p-U#13] %s answers %s and the claim fails at %s (%s): the answer is on the record, written with no other connection held, and the same key does not ask the vendor again',
+  async (call, answer, at, how) => {
+    const { rows, r } = answered(call, answer);
+    const error = new Error('Connection terminated unexpectedly');
+    rows.fault = { at: FAULTS[at], error, how };
+    const key = 'answered-key-1';
+    const { failed, code } = await r.submit(key);
+    if (at === 'the commit') expect(failed).toMatchObject({ code: 'outcome_unknown' });
+    else expect(failed).toBe(error);
+    expect(code).toBeUndefined();
+
+    const status = answer === 'match' ? 'matched' : 'mismatched';
+    const [record, ...others] = rows.attempts();
+    expect(others).toEqual([]);
+    // Moved exactly once, whether the claim's own write was kept or not.
+    expect(record).toMatchObject({ status, row_version: call === 'verify' ? 1 : 2 });
+    const kept = how === 'committed';
+    expect(rows.accounts()).toHaveLength(kept && answer === 'match' ? 1 : 0);
+    expect(rows.keys().map((row) => row['status'])).toEqual(kept ? ['completed'] : []);
+
+    const claim = r.sent[0]!.connection;
+    const alone = updates(r).filter(({ connection }) => connection !== claim);
+    expect(alone.map(({ parameters, open }) => [parameters[0], open])).toEqual([[status, 1]]);
+    const last = r.sent.findLastIndex(({ connection }) => connection === claim);
+    expect(r.sent.indexOf(alone[0]!)).toBeGreaterThan(last);
+    expect(Math.max(...r.sent.map(({ open }) => open))).toBe(2);
+    expect(r.open()).toBe(0);
+    expect(r.lines.map(({ msg }) => msg)).not.toContain('payout_account_verify_settle_failed');
+
+    // A mismatch of another key's record is not this key's: BR-WDR-02 leaves it to a new submission.
+    if (call === 'query' && answer === 'mismatch' && !kept) return;
+    rows.nextRequest();
+    const again = await r.submit(key);
+    expect(again.failed).toBeUndefined();
+    expect(again.code).toBe(answer === 'match' ? 0 : 30307);
+    expect(r.verify).toHaveBeenCalledTimes(call === 'verify' ? 1 : 0);
+    expect(r.query).toHaveBeenCalledTimes(call === 'query' ? 1 : 0);
+    expect(rows.attempts()).toHaveLength(1);
+    expect(rows.accounts()).toHaveLength(answer === 'match' ? 1 : 0);
+  },
+);
+
+it.each(ANSWERS)(
+  '[AC-B1-13p-U#14] %s answers %s and the claim commits: the record is written once, by the claim',
+  async (call, answer) => {
+    const { rows, r } = answered(call, answer);
+    expect((await r.submit()).code).toBe(answer === 'match' ? 0 : 30307);
+    const claim = r.sent[0]!.connection;
+    expect(updates(r).map(({ connection }) => connection)).toEqual([claim]);
+    expect(rows.attempts()[0]).toMatchObject({
+      status: answer === 'match' ? 'matched' : 'mismatched',
+    });
+  },
+);
+
+it.each(ANSWERS)(
+  '[AC-B1-13p-U#15] %s answers %s, the claim fails and so does the write alone: the claim’s error, one warning without personal data, the record left for the recheck',
+  async (call, answer) => {
+    const { rows, r } = answered(call, answer);
+    const error = new Error('Connection terminated unexpectedly');
+    rows.fault = { at: FAULTS["the key's result"], error, how: 'lost' };
+    rows.elsewhere = { at: FAULTS['the record'], until: failing(new Error(`${CARD} ${ID_NO}`)) };
+    expect((await r.submit()).failed).toBe(error);
+    const [record] = rows.attempts();
+    expect(record!['status']).toBe(call === 'verify' ? 'reserved' : 'unknown');
+    const warned = r.lines.filter(({ msg }) => msg === 'payout_account_verify_settle_failed');
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toMatchObject({
+      user_id: USER,
+      vendor_request_id: record!['vendor_request_id'],
+      status: answer === 'match' ? 'matched' : 'mismatched',
+    });
+    for (const secret of [CARD, ID_NO, NAME]) expect(JSON.stringify(r.lines)).not.toContain(secret);
+    expect(r.open()).toBe(0);
+  },
+);
+
+it.each([
+  ['unknown', 'match', { status: 'matched', row_version: 2 }],
+  ['unknown', 'mismatch', { status: 'mismatched', row_version: 2 }],
+  ['expired_unresolved', 'match', { status: 'expired_unresolved', row_version: 1 }],
+  ['mismatched', 'match', { status: 'mismatched', row_version: 1 }],
+] as const)(
+  '[AC-B1-13p-U#16] another writer moved the record to %s during the vendor call, then %s and a failed claim: only a record without a result takes the answer',
+  async (status, answer, expected) => {
+    const { rows, r } = answered('verify', answer);
+    r.verify.mockImplementation(async () => {
+      Object.assign(rows.attempts()[0]!, { status, row_version: 1 });
+      return answer;
+    });
+    const error = new Error('Connection terminated unexpectedly');
+    rows.fault = { at: FAULTS['the users lock'], error, how: 'lost' };
+    expect((await r.submit()).failed).toBe(error);
+    expect(rows.attempts()).toHaveLength(1);
+    expect(rows.attempts()[0]).toMatchObject(expected);
+  },
+);
+
+it('[AC-B1-13p-U#17] a request writing its answer alone still holds its slot: the next bank card waits without a connection', async () => {
+  const { rows, r } = answered('verify', 'match');
+  const written = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<'match'>();
+  const error = new Error('Connection terminated unexpectedly');
+  rows.fault = { at: FAULTS["the key's result"], error, how: 'lost' };
+  rows.elsewhere = { at: FAULTS['the record'], until: () => written.promise };
+  const requests = [r.submit()];
+  try {
+    await settled();
+    expect(updates(r)).toHaveLength(2);
+    expect(r.open()).toBe(1);
+    r.verify.mockImplementation(() => release.promise);
+    // The next ones are of another card: the first record is not theirs to wait for.
+    Object.assign(rows.attempts()[0]!, { request_fingerprint: fingerprintOf(CARD_B) });
+    rows.nextRequest();
+    requests.push(r.submit());
+    await settled();
+    const before = r.sent.length;
+    requests.push(r.submit());
+    await settled();
+    expect(r.sent).toHaveLength(before);
+    expect(r.open()).toBe(LIMIT);
+  } finally {
+    written.resolve();
+    release.resolve('match');
+  }
+  expect((await Promise.all(requests)).map(({ failed }) => failed)).toEqual([
+    error,
+    undefined,
+    undefined,
+  ]);
+  expect(r.open()).toBe(0);
+});
