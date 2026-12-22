@@ -6,11 +6,14 @@ type: impl
 # 行为以规划 design/specs/app-{earnings,invite-share,messages,help,ledger}.md 的「第 4 批」部分为准；与 08 不一致的地方以 08 为准，由实现改（各规格第 7 节）。
 # 来由（照实登记）：实现由 Codex 先写完，验收用例由没参与实现的 Claude 在实现之后按规格补写，另一批 Claude 审过；在不含本批的主干上先红。主干上本来就绿的用例不在本单，由 F1-12c（test-change，台账同 PR）先合，本单的 spec 提交排在它之后。
 # 不带：公告页自己的改动、账单、活动日历、预览入口；不改契约、权限、桥与接口；帮助首页常见问题不带 faq=true（FU-H5-HELP-FAQ）。
-# 共用组件会连带影响其他 H5 页的出错页与弹层，合并前逐页对照截图；提交按页分开，共用组件单独一个。画面基准：4 页浅深 8 张逐张核对后重录，不批量更新；邀请页比一屏高，只给它调高截图窗口。懒加载体积上限不放宽。
-refs: [BR-TEXT-01, BR-TEXT-10, BR-TEXT-13, BR-TEXT-14, BR-TEXT-19, BR-FUND-25, BR-INV-18]
+# 共用组件会连带影响其他 H5 页的出错页与弹层，合并前逐页对照截图；提交按页分开，共用组件单独一个。懒加载体积上限不放宽。
+# 画面基准不在本单（2026-12-22 拆出，编排 D10-4364 ②，照 CT-11bvb）：截图比对只出报告，不会让用例变红，过不了先红门禁，也给不出 reverse_red。本单合并后另开截图单：给邀请页调高截图窗口，4 页浅深 8 张逐张核对后重录。本单照旧跑截图用例，附改前改后对照。
+# prettier-ignore
+refs: [BR-TEXT-01, BR-TEXT-10, BR-TEXT-11, BR-TEXT-13, BR-TEXT-14, BR-TEXT-19, BR-FUND-25, BR-INV-18]
 refs_hash:
   BR-TEXT-01: 406e8f538050
   BR-TEXT-10: dcadfb7ffa6e
+  BR-TEXT-11: 335c82582156
   BR-TEXT-13: 727dde2b7cd0
   BR-TEXT-14: 023e80ec2094
   BR-TEXT-19: f817020ad1f0
@@ -21,14 +24,11 @@ paths:
   - 'apps/h5/src/components/{base,retry}/**'
   - 'apps/h5/src/entries/app/{app-shell.tsx,routes.ts,lesson-progress.test.tsx}'
   - 'apps/h5/src/entries/app/pages/{earnings,invite,messages,help,ledger}/**'
-  - 'apps/h5/src/entries/app/pages/find-order/{claim-records,find-order-page}.tsx' # 只换加载失败页的写法
   - 'apps/h5/src/entries/app/pages/*.{ts,tsx}' # 5 页共用的小组件与单测
   - 'apps/h5/src/shared/styles/index.css'
   - 'apps/h5/src/texts/{earnings,guide,help,invite,ledger,messages,relative-time,dynamic-keys}.ts'
 test_paths:
   - 'test/spec/frontend/{h5-b4-kit,h5-earnings-b4,h5-invite-b4,h5-messages-b4,h5-help-b4,h5-ledger-b4}/**' # 只新增文件；F1-12c 已合入的文件不改
-  - 'test/spec/frontend/visual-baseline/h5.browser.test.ts' # 只插一行 import、一行调用
-  - 'test/spec/frontend/visual-baseline/__baselines__/h5-{help,earnings,messages,invite}-{light,dark}.png'
 impl: codex
 tester: claude
 accept:
@@ -37,9 +37,3 @@ accept:
   - 'test/spec/frontend/visual-baseline/**'
 status: todo
 pr: null
-modify_existing:
-  - file: 'test/spec/frontend/visual-baseline/h5.browser.test.ts'
-    scope: support
-    reason: tighten_only
-    ruling: D10-4353
-    note: '邀请页内容高过 844，原窗口截出来底部是空白、规则末条被截断。只插一行 import（本单新目录的 tallInviteViewport）和 openInvite() 开头一行调用，邀请页截图窗口调到 1000，截完照旧还原；其余各页、用例标题与断言一字不动'
