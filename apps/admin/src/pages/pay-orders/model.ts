@@ -11,6 +11,7 @@ import {
   yuanStrToFen,
 } from '@couli/money';
 import {
+  errorCodes,
   pay_channel,
   pay_order_status,
   pay_refund_reason,
@@ -18,6 +19,7 @@ import {
   type Schema,
 } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { dictName } from '../../providers/dict/index.ts';
 import { payOrdersTexts as t } from '../../texts/pay-orders.ts';
 
@@ -225,9 +227,33 @@ export function rejectedFields(cause: unknown): readonly string[] {
     : [];
 }
 
-/** The request got no answer (the outcome is unknown). */
-export const isNetwork = (cause: unknown): boolean =>
-  cause instanceof AdminApiError && cause.kind === 'network';
+/**
+ * Business codes that settle nothing about a write (BR-PAY-06 细则「后台没有拿到明确答复时」):
+ * 20901 the key was already sent with another body, 40901 the request is still being handled,
+ * 50001 server error, 50401 a dependency timed out.
+ */
+const UNSETTLED_CODES: ReadonlySet<number> = new Set([20901, 40901, 50001, 50401]);
+
+/**
+ * The one test of this page for a write (a refund, 【立即查询】) that got no definite answer: it may
+ * have taken effect. Unknown: the codes above; no answer (network, timeout); an answer that cannot
+ * be read, code 0 without HTTP 200 included; HTTP 5xx whose code is not a registered one. Any other
+ * business code means what 08 §13.11 says, whatever its HTTP status, and a request that was never
+ * sent changed nothing.
+ */
+export function outcomeUnknown(cause: unknown): boolean {
+  if (!(cause instanceof AdminApiError) || cause.kind !== 'api') return writeOutcomeUnknown(cause);
+  return (
+    UNSETTLED_CODES.has(cause.code) ||
+    (cause.httpStatus >= 500 && !Object.hasOwn(errorCodes, cause.code))
+  );
+}
+
+/** The data of an accepted refund answer; anything else is an answer that cannot be read. */
+export function isRefundAnswer(data: unknown): data is PayRefund {
+  if (typeof data !== 'object' || data === null) return false;
+  return Number.isSafeInteger((data as Record<string, unknown>)['amount_fen']);
+}
 
 /** A new Idempotency-Key for one refund dialog (kept for every retry inside it). */
 export function newRequestKey(): string {

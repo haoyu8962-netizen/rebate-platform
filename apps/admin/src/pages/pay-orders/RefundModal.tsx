@@ -34,10 +34,12 @@ export interface RefundModalProps {
   readonly refundable: bigint;
   /** How the refundable amount is computed. */
   readonly refundableNote: string;
+  /** An earlier dialog may have refunded already: shown first, to be checked before submitting. */
+  readonly repeatWarning?: string | undefined;
   readonly sending: boolean;
   /** Bumped each time the server refuses the amount (20001 [amount_fen]). */
   readonly amountRejected: number;
-  /** Outcome of the last submit that keeps the dialog open (20901, 40901, network, …). */
+  /** Outcome of the last submit that keeps the dialog open (20901, 40901, an unknown outcome, …). */
   readonly error: string | undefined;
   /** False after an answer that must not be resent from this dialog (20901, 10403). */
   readonly canSubmit: boolean;
@@ -55,6 +57,7 @@ export function RefundModal({
   target,
   refundable,
   refundableNote,
+  repeatWarning,
   sending,
   amountRejected,
   error,
@@ -133,6 +136,9 @@ export function RefundModal({
       }
     >
       <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+        {repeatWarning === undefined ? null : (
+          <Alert role="alert" type="error" showIcon message={repeatWarning} />
+        )}
         <Alert role="note" type="warning" showIcon message={t.note} />
         <Typography.Text style={{ wordBreak: 'break-all' }}>{target}</Typography.Text>
         <Flex vertical gap={2}>

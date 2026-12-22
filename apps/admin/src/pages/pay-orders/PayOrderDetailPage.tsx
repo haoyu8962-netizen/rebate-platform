@@ -4,6 +4,8 @@
 // F1-13b 第二段写操作：持 pay.refund 时已支付的单有【发起退款】（原路退款，CT-21e createAdminPayRefund，
 // 不设二次验证，成功后提示退款中并重新读取详情）；持 pay.resolve 时待支付且需人工处理的单有【立即查询】
 // （resolveAdminPayOrder：totp 动态码、固定请求体、无 Idempotency-Key，按结果提示并重新读取详情）。
+// F1-13d：没有拿到明确答复时提示未确认、重新读取；重新读取期间两个写入口都不可用，读取失败时整页只剩
+// 【重试】，读到最新详情后才能再操作。
 // TODO(规划/11 §7): 单笔退款详情与退款单列表 — blocked on pay-refunds 读接口未实现
 // TODO(规划/11 §7): 【处置】、渠道通知记录、状态历史与收款凭证 — blocked on 写接口 / 读接口契约未出
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -34,7 +36,6 @@ import {
   bizTypeLabel,
   channelLabel,
   codeOf,
-  isNetwork,
   money,
   orDash,
   orderRefundUrl,
@@ -42,6 +43,7 @@ import {
   orderResolveUrl,
   orderStatusLabel,
   orderUrl,
+  outcomeUnknown,
   RESOLVE_BODY,
   refundReasonLabel,
   refundState,
@@ -67,7 +69,7 @@ interface Notice {
 
 type DetailState =
   | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly data: PayOrderDetail }
+  | { readonly status: 'ready'; readonly data: PayOrderDetail; readonly attempt: number }
   | { readonly status: 'missing' }
   | { readonly status: 'failed' }
   | { readonly status: 'forbidden' };
@@ -107,7 +109,7 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
     if (custom === undefined) throw new Error('Missing custom data provider');
     custom<PayOrderDetail>({ url: orderUrl(payOrderId), method: 'get' }).then(
       (response) => {
-        if (current) setState({ status: 'ready', data: response.data });
+        if (current) setState({ status: 'ready', data: response.data, attempt });
       },
       (cause: unknown) => {
         if (!current) return;
@@ -128,6 +130,8 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
   };
   /** Reads the detail again, keeping the current one on screen until the answer. */
   const reload = () => setAttempt((value) => value + 1);
+  /** The detail on screen is an earlier read: no write is started from it. */
+  const rereading = state.status === 'ready' && state.attempt !== attempt;
 
   const notices = useRef(0);
   const [notice, setNotice] = useState<Notice>();
@@ -145,11 +149,12 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
       tell('warning', t.conflict);
       reload();
     },
-    onMissing: () => {
-      tell('error', payOrdersTexts.refund.missingOrder);
+    onMissing: (earlierUnknown) => {
+      const texts = payOrdersTexts.refund;
+      tell('error', earlierUnknown ? texts.missingOrderUnknown : texts.missingOrder);
       reload();
     },
-    onUncertainClose: () => {
+    onCancelled: () => {
       reload();
     },
   });
@@ -188,8 +193,8 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
         reload();
       } else if (code === 10403) {
         tell('error', r.forbidden);
-      } else if (isNetwork(cause)) {
-        tell('error', r.network);
+      } else if (outcomeUnknown(cause)) {
+        tell('warning', r.unknown);
         reload();
       } else {
         tell('error', r.failed);
@@ -210,13 +215,13 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
   }
 
   const startResolve = (order: PayOrder) => {
-    if (resolving.current || stepUp.open || !mayResolve(access, order)) return;
+    if (rereading || resolving.current || stepUp.open || !mayResolve(access, order)) return;
     setNotice(undefined);
     askResolve(order.out_trade_no);
   };
 
   const startRefund = (order: PayOrder, refundable: bigint) => {
-    if (!mayRefund(access, order) || refundable <= 0n) return;
+    if (rereading || !mayRefund(access, order) || refundable <= 0n) return;
     setNotice(undefined);
     refund.start({
       url: orderRefundUrl(payOrderId),
@@ -343,9 +348,19 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
     );
     const f = t.fields;
     const actions = (
-      <Flex gap={8} wrap>
+      <Flex gap={8} wrap align="center">
+        {rereading ? (
+          <Typography.Text type="secondary" role="status">
+            {t.rereading}
+          </Typography.Text>
+        ) : null}
         {mayResolve(access, order) ? (
-          <Button autoInsertSpace={false} loading={resolveBusy} onClick={() => startResolve(order)}>
+          <Button
+            autoInsertSpace={false}
+            loading={resolveBusy}
+            disabled={rereading}
+            onClick={() => startResolve(order)}
+          >
             {t.resolveEntry}
           </Button>
         ) : null}
@@ -354,7 +369,7 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
             type="primary"
             danger
             autoInsertSpace={false}
-            disabled={refundable <= 0n}
+            disabled={rereading || refundable <= 0n}
             title={refundable <= 0n ? t.nothingRefundable : undefined}
             onClick={() => startRefund(order, refundable)}
           >
