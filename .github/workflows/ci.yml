@@ -637,12 +637,18 @@ jobs:
     # min six times and hit one worker OOM, its shard holding 2.3× the test time of the other.
     # 40 minutes: the slowest single-pass third is estimated at ~24 min (incl. install), with a
     # 1.5× margin 35, rounded up. NODE_OPTIONS is left as set at workflow level.
+    # 2026-12-22: 60 minutes for shard 1 only (verify-props-1 and verify-props-sha-1); shards 2 and 3
+    # keep 40. Of 32 recent passes of shard 1, p50 was 25 min and 9 (28%), on slow hosted runners,
+    # took 34–35. The two whole-sentence guard files of B3-06j (#1191) land in this shard and add
+    # about 15 min of test time on a normal runner, 29 on a slow one (2.4 files run in parallel): both
+    # jobs were cut off at 40 min with nothing failing and an estimated 2–3 min left. Runs, seeds,
+    # shards and commands unchanged. If p90 goes past 45, split into four shards instead of raising again.
     # D10-935 (CT-06zzzv): also skipped when ledger-only-detect says only=true (see that job); so
     # are the other heavy jobs, each with the same condition.
     needs: [verify-reuse, ledger-only-detect]
     if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -752,7 +758,7 @@ jobs:
     # ubuntu-latest again since ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp); batch 1 (D10-1206,
     # CT-06zzzzp) had routed this job to the LAN runner.
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
