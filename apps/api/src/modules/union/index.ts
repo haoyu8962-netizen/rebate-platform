@@ -60,8 +60,11 @@ export type {
   PddPromotionUrlExtras,
   PddOrderFields,
   Platform,
+  PunishPage,
   RegisteredPlatform,
   RejectedOrderRow,
+  RejectedPunishRow,
+  RejectedRefundRow,
   ResolvedLink,
   SearchQuery,
   TaobaoShareCode,
@@ -140,6 +143,9 @@ export {
   createUnionOrderReaders,
   createGovernedSyncAdapter,
 } from './application/order-sync-ports.ts';
+// The worker's alert for a lapsed 大淘客 authorization (not the one union_accounts tracks).
+export { withDataokeAuthAlert } from './application/dataoke-auth-alert.ts';
+export type { DataokeAuthAlertDeps } from './application/dataoke-auth-alert.ts';
 export type {
   UnionOrderReaders,
   UnionSyncAccess,

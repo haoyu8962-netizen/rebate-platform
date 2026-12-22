@@ -7,6 +7,11 @@
 //   occurred_at = refund_created_at (absent: the Clock). rights_status PROCESSING / SUCCEEDED /
 //   FAILED as is, CLOSED_NO_CHARGE → FAILED (counted), null → nothing written (counted). The
 //   stream's cursor moves once, after every page.
+//   A row the adapter refused (RefundPage.rejected; BR-CALC-26) goes to deps.rejectedRows when its
+//   order number can be read: an open pending record on an order of ours, nothing otherwise. Such a row
+//   is not given to the writer, whatever its status (BR-FUND-06 细则「维权行只有金额读不懂」①～④ 的维权记录
+//   另单做). A failed record is thrown before the cursor moves. A mark not added because the record's
+//   detail is full is counted apart (rejected_full, not in rejected_pending) and warned.
 // - punish.window: every page of listPunishments; no cursor. By punish_status (B1-04zzab: 08
 //   BR-FUND-22 决-06 实测前 A, BR-FUND-02; 规划/12 §1.3 处罚表; D10-2335 (c3), D10-2412):
 //   · '0' (frozen) → the writer as type PUNISH, status SUCCEEDED, platform_rights_no =
@@ -20,12 +25,18 @@
 //     touched on either path. Without deps.pending such rows are still not given to the writer
 //     (logged and counted only). A failed pending write is thrown: the window stops there, the
 //     queue retries it (the open record of a key is one, order_sync_pending_open_key).
+//   · A row of our slots the adapter refused (PunishPage.rejected: settle_month, order number or status
+//     it cannot take; BR-FUND-02) → deps.rejectedPunishRows as rights.window's refused rows (marks
+//     'punish.window …'): an UNMAPPED_STATUS open record, whether or not the order is stored yet (unlike
+//     rights.window's); never the writer, no amount. A failed record is thrown like a failed pending
+//     write; without the port such a row fails the window (it is not dropped unseen).
 // - not_found (an order of someone else's slot) is counted only; logs never carry order numbers.
 import type { Clock, ReceivedJob } from '../../platform/index.ts';
 import {
   isRegisteredPlatform,
+  type PunishPage,
   type RegisteredPlatform,
-  type UnionPunish,
+  type RejectedRefundRow,
   type UnionRefund,
 } from '../../union/index.ts';
 import { parseInstantMs } from '../domain/sync-window.ts';
@@ -44,6 +55,7 @@ import {
   type PunishPendingPort,
   type PunishPendingReason,
 } from '../application/punish-pending.ts';
+import type { RightsRowOutcome, RightsRowPendingPort } from '../application/rights-row-pending.ts';
 import type { SyncAccessPort, SyncLogger } from '../application/sync-ports.ts';
 import { OrderSyncPayloadError } from './order-sync.ts';
 
@@ -61,6 +73,13 @@ export interface RightsSyncHandlerDeps {
    * assembly without it) → such a row is still never given to the writer; it is logged and counted only.
    */
   readonly pending?: PunishPendingPort;
+  /** Where rights.window puts the refund rows the adapter refused. Absent: such a row fails the window. */
+  readonly rejectedRows?: RightsRowPendingPort;
+  /**
+   * Where punish.window puts the punishment rows of our slots the adapter refused. Absent: such a
+   * row fails the window.
+   */
+  readonly rejectedPunishRows?: RightsRowPendingPort;
 }
 
 interface WindowFields {
@@ -225,17 +244,14 @@ function rightsStatusOf(
 }
 
 /** Every page of the window in order, the next page asked with the previous page's cursor. */
-async function eachPage<T>(
-  fetch: (cursor: string | undefined) => Promise<{
-    readonly items: readonly T[];
-    readonly nextCursor: string | null;
-  }>,
-  onPage: (items: readonly T[]) => Promise<void>,
+async function eachPage<P extends { readonly nextCursor: string | null }>(
+  fetch: (cursor: string | undefined) => Promise<P>,
+  onPage: (page: P) => Promise<void>,
 ): Promise<void> {
   let cursor: string | undefined;
   for (;;) {
     const page = await fetch(cursor);
-    await onPage(page.items);
+    await onPage(page);
     if (page.nextCursor === null) return;
     if (page.nextCursor === cursor) throw new Error('orders: rights page cursor did not move');
     cursor = page.nextCursor;
@@ -259,6 +275,69 @@ function logDone(
   }
 }
 
+/** Counters of the refused rows, in the window-end line only when there was one. */
+type RejectedCounts = Record<RightsRowOutcome | 'unreadable', number>;
+
+function newRejectedCounts(): RejectedCounts {
+  return { pending: 0, full: 0, handled: 0, not_ours: 0, unreadable: 0 };
+}
+
+/**
+ * Each refused row of a page to the pending port (`port`: rejectedRows or rejectedPunishRows); without
+ * an order number it is only counted. No port and a refused row: `unwired` is thrown.
+ */
+async function recordRejected(
+  win: ParsedWindow,
+  rows: readonly RejectedRefundRow[],
+  counts: RejectedCounts,
+  port: RightsRowPendingPort | undefined,
+  unwired: string,
+  detectedAt: () => Date,
+): Promise<void> {
+  for (const row of rows) {
+    if (port === undefined) throw new Error(unwired);
+    if (row.order_id === null) {
+      counts.unreadable += 1;
+      continue;
+    }
+    const outcome = await port.record({
+      ...targetOf(win, row.order_id),
+      raw_payload_id: row.raw_payload_id,
+      detail: row.detail,
+      row_hash: row.row_hash,
+      detected_at: detectedAt(),
+    });
+    counts[outcome] += 1;
+  }
+}
+
+function rejectedFields(counts: RejectedCounts): Readonly<Record<string, number>> {
+  const total = counts.pending + counts.full + counts.handled + counts.not_ours + counts.unreadable;
+  if (total === 0) return {};
+  return {
+    rejected: total,
+    rejected_pending: counts.pending,
+    rejected_handled: counts.handled,
+    rejected_not_ours: counts.not_ours,
+    rejected_unreadable: counts.unreadable,
+    ...(counts.full === 0 ? {} : { rejected_full: counts.full }),
+  };
+}
+
+/**
+ * A refused row of ours whose mark was not added (the open record's detail is full): the record is
+ * open, but a person reading it does not see this row. One warn per window, counts only.
+ */
+function warnRejectedFull(
+  deps: RightsSyncHandlerDeps,
+  fields: WindowFields,
+  counts: RejectedCounts,
+  event: string,
+): void {
+  if (counts.full === 0) return;
+  deps.logger?.warn({ ...fields, rejected_full: counts.full }, `${event}_rejected_detail_full`);
+}
+
 /** rights.window: every page of listRefunds, each refund to the writer; the cursor moves once. */
 export async function handleRightsWindow(
   job: ReceivedJob,
@@ -279,9 +358,11 @@ export async function handleRightsWindow(
     appId: win.app_id,
     requestId: `order-sync:${job.id}:${job.attempt}`,
     purpose: 'order_sync' as const,
+    rowErrors: 'collect' as const,
   };
   const range = { from: win.window_start, to: win.window_end };
   const counts = newCounts();
+  const rejected = newRejectedCounts();
   await eachPage(
     (cursor) =>
       listRefunds.call(
@@ -290,9 +371,9 @@ export async function handleRightsWindow(
         ctx,
         cursor === undefined ? { timeBasis: 'update' } : { timeBasis: 'update', cursor },
       ),
-    async (refunds) => {
+    async (page) => {
       counts.pages += 1;
-      for (const refund of refunds) {
+      for (const refund of page.items) {
         counts.count += 1;
         const status = rightsStatusOf(refund, counts);
         if (status === null) continue;
@@ -311,10 +392,19 @@ export async function handleRightsWindow(
         );
         tally(counts, result);
       }
+      await recordRejected(
+        win,
+        page.rejected ?? [],
+        rejected,
+        deps.rejectedRows,
+        'order_rights_rejected_unwired',
+        () => deps.clock.now(),
+      );
     },
   );
   const advanced = await deps.cursors.advance(win);
-  logDone(deps, fields, counts, { scene: win.scene, advanced }, event);
+  logDone(deps, fields, counts, { scene: win.scene, advanced, ...rejectedFields(rejected) }, event);
+  warnRejectedFull(deps, fields, rejected, event);
 }
 
 /** The punish window's own counters (B1-04zzab), in its window-end line even when 0. */
@@ -398,6 +488,7 @@ export async function handlePunishWindow(
     appId: win.app_id,
     requestId: `order-sync:${job.id}:${job.attempt}`,
     purpose: 'order_sync' as const,
+    rowErrors: 'collect' as const,
   };
   const range = { from: win.window_start, to: win.window_end };
   // D10-645 ③: a punishment has no time of its own; it is recorded at the sync instant.
@@ -410,12 +501,13 @@ export async function handlePunishWindow(
   };
   // B1-04zzab: set when a pending write throws, for the warns of a window that stopped part way.
   const stop: { failed: PunishPendingReason | null } = { failed: null };
+  const rejected = newRejectedCounts();
   try {
     await eachPage(
       (cursor) => listPunishments.call(adapter, range, ctx, cursor === undefined ? {} : { cursor }),
-      async (punishments: readonly UnionPunish[]) => {
+      async (page: PunishPage) => {
         counts.pages += 1;
-        for (const punishment of punishments) {
+        for (const punishment of page.items) {
           counts.count += 1;
           const raw = punishment.punish_status ?? null;
           const kind = punishStatusKind(raw);
@@ -455,6 +547,14 @@ export async function handlePunishWindow(
           );
           tally(counts, result);
         }
+        await recordRejected(
+          win,
+          page.rejected ?? [],
+          rejected,
+          deps.rejectedPunishRows,
+          'order_punish_rejected_unwired',
+          () => syncedAt,
+        );
       },
     );
   } catch (error) {
@@ -464,6 +564,7 @@ export async function handlePunishWindow(
     warnSignals(deps, fields, signals, event, stop);
     throw error;
   }
-  logDone(deps, fields, counts, { ...signals }, event);
+  logDone(deps, fields, counts, { ...signals, ...rejectedFields(rejected) }, event);
   warnSignals(deps, fields, signals, event);
+  warnRejectedFull(deps, fields, rejected, event);
 }

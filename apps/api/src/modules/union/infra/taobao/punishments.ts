@@ -9,17 +9,25 @@
 // - 映射（data.results[]）：order_id = tb_trade_id；punishment_id = `<tb_trade_id>:<settle_month>`；
 //   deduction_fen = null（违规无扣款字段，冻结行按 BR-FUND 走 PUNISH 全额扣回）；punish_status /
 //   violation_type / settle_month 原样字符串（JSON 数字取原文）。tb_trade_id 或 settle_month 缺失 /
-//   非法 → 跳过该条并告警。本适配器不解释 punish_status：0 冻结、1 解冻原样交出，由 orders 的
+//   非法 → 跳过该条并告警；tb_trade_id、settle_month、punish_status 含数据库存不下的字符（NUL，
+//   taobaoStorableText）同样按非法跳过并告警（tb_trade_id 因此读不出）；punish_status 有值但不是文本
+//   或 JSON 数字（布尔、对象、数组）也按读不出跳过，不当作缺字段（缺字段只指键不存在、null、"--"、
+//   空串）。ctx.rowErrors = 'collect' 时，自家推广位（及读不出推广位）的跳过行另列在
+//   PunishPage.rejected（单号、原因、内容指纹），由 orders 的 punish.window 进待处理（订单还没入库的
+//   也进）；别家推广位的行不列。
+//   本适配器不解释 punish_status：0 冻结、1 解冻原样交出，由 orders 的
 //   punish.window 区分（B1-04zzab，BR-FUND-22 决-06 实测前 A：只有 0 与缺字段的行按处罚交写入方；
 //   1 解冻与其他值不扣回，进 order_sync_pending 并告警；见 orders/jobs/rights-sync.ts）。
 // - 推广位过滤：只留 tk_adzone_id 属于 orderSlots 给出的推广位（PID 最后一段，含 retired，与 orders.ts
-//   同口径）的记录；别家每页计数告警一次；清单为空 → 不发请求、返回空页并告警一次；订单源或推广位
+//   同口径）的记录；别家每页计数告警一次，窗口合计随游标累计、由最后一页给出；读不出 tk_adzone_id 的记录
+//   同样不返回，按坏行告警（点名该字段）；清单为空 → 不发请求、返回空页并告警一次；订单源或推广位
 //   端口未注入 → adapter_unimplemented。
 // - 归档（B1-04zzp，D10-793 ①）：违规请求的归档只存 taobaoPunishArchiveBody 改写后的报文——data.results
 //   里 tk_adzone_id 可读且不在推广位清单的行去掉，其余（含读不出推广位的行与外层字段）与数字原文照旧。
 // TODO(规划/11 §4.5): 明细字段按文档写（录制窗口内 0 条），待大淘客违规录制复核 — blocked on 大淘客录制
 import type {
   PunishmentQueryOpt,
+  RejectedPunishRow,
   TimeWindow,
   UnionError,
   UnionPunish,
@@ -37,14 +45,21 @@ import {
   taobaoUnavailable,
   windowSeconds,
 } from './orders.ts';
-import { taobaoRawJsonText } from './raw-json.ts';
+import { taobaoRawJsonText, taobaoRowHash, taobaoStorableText } from './raw-json.ts';
 
 /**
  * Punishment warnings. None carries an order number, an amount or a PID:
- * - taobao_punish_row_skipped: tb_trade_id or settle_month was missing or invalid (`field`);
- * - taobao_punish_foreign_slot: once per upstream page that held records of other promotion
- *   slots (`count` is how many were left out);
+ * - taobao_punish_row_skipped: tk_adzone_id, tb_trade_id or settle_month was missing or invalid,
+ *   or punish_status was present but not readable text the database can store (`field`);
+ *   listPunishments reports a page's rows of one `field` together (`count`);
+ * - taobao_punish_foreign_slot: once per upstream page that held records not of our promotion
+ *   slots (`count` is how many were left out, those with an unreadable tk_adzone_id included). The
+ *   window's last page also gives `window_count`, the records of other slots on all its pages
+ *   (readable tk_adzone_id only), and is reported for it even when its own `count` is 0;
  * - taobao_punish_no_slots: the slot reader gave no usable PID; nothing was requested.
+ * `raw_payload_id` is added by listPunishments: the archive row of the page the record came from.
+ * Skipped rows are kept there; rows of other slots are not (see taobaoPunishArchiveBody), so
+ * taobao_punish_foreign_slot carries none.
  */
 export type TaobaoPunishWarningEvent =
   'taobao_punish_row_skipped' | 'taobao_punish_foreign_slot' | 'taobao_punish_no_slots';
@@ -53,6 +68,8 @@ export interface TaobaoPunishWarning {
   readonly event: TaobaoPunishWarningEvent;
   readonly field?: string;
   readonly count?: number;
+  readonly window_count?: number;
+  readonly raw_payload_id?: string;
 }
 
 export const TAOBAO_PUNISH_PATH = '/api/tb-service/get-foul-order-list';
@@ -68,6 +85,8 @@ const SEGMENT_SECONDS = TAOBAO_PUNISH_MAX_SPAN_DAYS * SECONDS_PER_DAY;
 const COUNT_TEXT = /^(?:0|[1-9][0-9]{0,14})$/;
 
 type Warn = ((event: TaobaoPunishWarning) => void) | undefined;
+/** Where a skipped row of ours goes under CallCtx.rowErrors (listPunishments adds the archive row). */
+type Reject = ((row: Omit<RejectedPunishRow, 'raw_payload_id'>) => void) | undefined;
 
 function invalid(message: string): UnionError {
   return taobaoInvalid(message, OPERATION);
@@ -92,6 +111,8 @@ export interface TaobaoPunishPlan {
   readonly pageNo: number;
   /** Records (every slot, skipped rows included) the earlier pages of the segment held. */
   readonly seen: number;
+  /** Records of other slots (readable tk_adzone_id) the earlier pages of the whole window held. */
+  readonly foreign: number;
 }
 
 function segEndOf(segStart: number, end: number): number {
@@ -99,14 +120,14 @@ function segEndOf(segStart: number, end: number): number {
 }
 
 /*
- * 游标编码（不透明；与订单 tbo1、维权 tbr1 互不通用）：`tbp1.<start>.<end>.<segStart>.<pageNo>.<seen>`。
+ * 游标编码（不透明；与订单 tbo1、维权 tbr1 互不通用）：`tbp1.<start>.<end>.<segStart>.<pageNo>.<seen>.<foreign>`。
  * 格式不对、窗口与本次调用不符、segStart 不在 30 天网格上、首页却带累计数 → invalid_dto。
  */
 const CURSOR =
-  /^tbp1\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.([1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,8})$/;
+  /^tbp1\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.(0|[1-9][0-9]{0,11})\.([1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
 
 function cursorOf(plan: TaobaoPunishPlan): string {
-  return `tbp1.${plan.start}.${plan.end}.${plan.segStart}.${plan.pageNo}.${plan.seen}`;
+  return `tbp1.${plan.start}.${plan.end}.${plan.segStart}.${plan.pageNo}.${plan.seen}.${plan.foreign}`;
 }
 
 export function planTaobaoPunishments(
@@ -116,7 +137,8 @@ export function planTaobaoPunishments(
   const { start, end } = windowSeconds(win, OPERATION);
   const cursor: unknown = opt?.cursor;
   if (cursor === undefined) {
-    return { start, end, segStart: start, segEnd: segEndOf(start, end), pageNo: 1, seen: 0 };
+    const segEnd = segEndOf(start, end);
+    return { start, end, segStart: start, segEnd, pageNo: 1, seen: 0, foreign: 0 };
   }
   const match = typeof cursor === 'string' ? CURSOR.exec(cursor) : null;
   if (match === null) throw invalid('cursor is not a taobao punishment cursor');
@@ -126,15 +148,17 @@ export function planTaobaoPunishments(
   const segStart = Number(match[3]);
   const pageNo = Number(match[4]);
   const seen = Number(match[5]);
+  const foreign = Number(match[6]);
   if (
     segStart < start ||
     segStart >= end ||
     (segStart - start) % SEGMENT_SECONDS !== 0 ||
-    (pageNo === 1) !== (seen === 0)
+    (pageNo === 1) !== (seen === 0) ||
+    (segStart === start && foreign > seen)
   ) {
     throw invalid('cursor is not a taobao punishment cursor');
   }
-  return { start, end, segStart, segEnd: segEndOf(segStart, end), pageNo, seen };
+  return { start, end, segStart, segEnd: segEndOf(segStart, end), pageNo, seen, foreign };
 }
 
 /** Business parameters: startTime (Beijing) + span (whole days, rounded up, ≤ 30). */
@@ -170,16 +194,18 @@ export function parseTaobaoPunishBody(body: string): TaobaoPunishPageData {
 /**
  * The cursor after a page: the next page while the segment has given fewer records than
  * total_count, else the first page of the next segment, else null. An empty page short of
- * total_count is upstream_unavailable (no endless paging).
+ * total_count is upstream_unavailable (no endless paging). `foreign` is the window's count of other
+ * slots' records up to and including this page.
  */
 export function nextTaobaoPunishCursor(
   plan: TaobaoPunishPlan,
   page: TaobaoPunishPageData,
+  foreign: number,
 ): string | null {
   const seen = plan.seen + page.rows.length;
   if (seen < page.total) {
     if (page.rows.length === 0) throw unavailable('empty page before total_count');
-    return cursorOf({ ...plan, pageNo: plan.pageNo + 1, seen });
+    return cursorOf({ ...plan, pageNo: plan.pageNo + 1, seen, foreign });
   }
   if (plan.segEnd >= plan.end) return null;
   return cursorOf({
@@ -188,6 +214,7 @@ export function nextTaobaoPunishCursor(
     segEnd: segEndOf(plan.segEnd, plan.end),
     pageNo: 1,
     seen: 0,
+    foreign,
   });
 }
 
@@ -197,21 +224,28 @@ export function nextTaobaoPunishCursor(
 
 /**
  * Keeps the records of our promotion slots (tk_adzone_id among `adzones`, the PID last segments),
- * in upstream order; the others (missing or invalid tk_adzone_id included) are counted and
- * reported once for the page.
+ * in upstream order, and counts those of other slots. A row whose slot cannot be read (missing or
+ * invalid tk_adzone_id) is left out too; it may be ours, so it is reported as skipped, naming
+ * tk_adzone_id (as mapTaobaoSlotOrder does for orders).
  */
 export function ourPunishRows(
   rows: readonly unknown[],
   adzones: ReadonlySet<string>,
   warn: Warn,
-): readonly unknown[] {
+  reject?: Reject,
+): { readonly kept: readonly unknown[]; readonly foreign: number } {
+  let foreign = 0;
   const kept = rows.filter((row) => {
     const adzone = punishAdzone(row);
-    return adzone !== null && adzones.has(adzone);
+    if (adzone === null) {
+      skipped(row, { event: 'taobao_punish_row_skipped', field: 'tk_adzone_id' }, warn, reject);
+      return false;
+    }
+    if (adzones.has(adzone)) return true;
+    foreign += 1;
+    return false;
   });
-  const foreign = rows.length - kept.length;
-  if (foreign > 0) warn?.({ event: 'taobao_punish_foreign_slot', count: foreign });
-  return kept;
+  return { kept, foreign };
 }
 
 /** tk_adzone_id of a record as ourPunishRows reads it (decimal text), else null (unreadable). */
@@ -228,7 +262,7 @@ function punishAdzone(row: unknown): string | null {
  * data.results is not a list) is returned unchanged. B1-04zgb: rows come from the tree JSON.parse
  * reads; a body with a repeated member name in any object is rewritten as parsed
  * (taobaoArchiveAsParsed), then filtered. Throws when the body is not JSON. Pure: no
- * warning here (the foreign count comes from ourPunishRows only).
+ * warning here (the foreign count comes from listPunishments only).
  */
 export function taobaoPunishArchiveBody(body: string, adzones: ReadonlySet<string>): string {
   // 先确认正文是一个完整的 JSON 值（不是就抛），再借 parseTaobaoRawData（数字保原文）取整棵树。
@@ -248,39 +282,74 @@ export function taobaoPunishArchiveBody(body: string, adzones: ReadonlySet<strin
   return taobaoRawJsonText(tree);
 }
 
-/** Text of a required key part: a non-blank string (not "--") or a JSON integer literal. */
+/**
+ * Text of a required key part: a non-blank string (not "--") the database can store
+ * (taobaoStorableText), or a JSON integer literal.
+ */
 function keyText(value: unknown): string | null {
-  if (typeof value === 'string') return value.trim() === '' || value === '--' ? null : value;
+  if (typeof value === 'string') {
+    return value.trim() === '' || value === '--' || !taobaoStorableText(value) ? null : value;
+  }
   return taobaoDecimalId(value);
 }
 
+/** No value: missing, JSON null, "--" or ''. */
+function absentText(value: unknown): boolean {
+  return taobaoAbsent(value) || value === '';
+}
+
 function optionalText(value: unknown): string | null {
-  if (taobaoAbsent(value) || value === '') return null;
+  if (absentText(value)) return null;
   return taobaoText(value);
 }
 
-/** One data.results record → UnionPunish, or null (warned) when its key is missing or invalid. */
-export function mapTaobaoPunish(input: unknown, warn: Warn): UnionPunish | null {
-  if (!isRecord(input)) {
-    warn?.({ event: 'taobao_punish_row_skipped' });
-    return null;
-  }
+/** tb_trade_id of a record as mapTaobaoPunish reads it, else null (unreadable). */
+function punishTradeId(row: unknown): string | null {
+  return isRecord(row) && !(row instanceof TaobaoRawNumber) ? keyText(row.tb_trade_id) : null;
+}
+
+/** A skipped row: warned, and handed to `reject` (when given) with what of it can be read. */
+function skipped(row: unknown, warning: TaobaoPunishWarning, warn: Warn, reject: Reject): null {
+  warn?.(warning);
+  reject?.({
+    order_id: punishTradeId(row),
+    detail: `${warning.event}${warning.field === undefined ? '' : ` field=${warning.field}`}`,
+    row_hash: taobaoRowHash(row),
+  });
+  return null;
+}
+
+/**
+ * One data.results record → UnionPunish, or null (warned, and handed to `reject` when given) when
+ * its key is missing or invalid, or its punish_status is present but cannot be read or stored.
+ */
+export function mapTaobaoPunish(input: unknown, warn: Warn, reject?: Reject): UnionPunish | null {
+  const skip = (field?: string): null =>
+    skipped(
+      input,
+      { event: 'taobao_punish_row_skipped', ...(field === undefined ? {} : { field }) },
+      warn,
+      reject,
+    );
+  if (!isRecord(input)) return skip();
   const orderId = keyText(input.tb_trade_id);
-  if (orderId === null) {
-    warn?.({ event: 'taobao_punish_row_skipped', field: 'tb_trade_id' });
-    return null;
-  }
+  if (orderId === null) return skip('tb_trade_id');
   const settleMonth = keyText(input.settle_month);
-  if (settleMonth === null) {
-    warn?.({ event: 'taobao_punish_row_skipped', field: 'settle_month' });
-    return null;
+  if (settleMonth === null) return skip('settle_month');
+  // A status other than '0' / '1' is kept as delivered in a pending record (orders' punish.window).
+  // Only an absent status (missing, null, "--", '') is null; one present but not text nor a JSON
+  // number (true, an object, a list) cannot be read, so the row is skipped, never taken as missing.
+  const statusValue = input.punish_status;
+  const punishStatus = optionalText(statusValue);
+  if (punishStatus === null ? !absentText(statusValue) : !taobaoStorableText(punishStatus)) {
+    return skip('punish_status');
   }
   return Object.freeze({
     order_id: orderId,
     punishment_id: `${orderId}:${settleMonth}`,
     // 违规无扣款字段：处罚按 BR-FUND 走 PUNISH 全额扣回（D10-488 ②）。
     deduction_fen: null,
-    punish_status: optionalText(input.punish_status),
+    punish_status: punishStatus,
     violation_type: optionalText(input.violation_type),
     settle_month: settleMonth,
   });

@@ -54,6 +54,8 @@ import type {
   TaobaoOwnOrderReader,
   TaobaoOrderWarning,
   TaobaoPriceWarningEvent,
+  TaobaoPunishWarning,
+  TaobaoRefundWarning,
   TaobaoSearchSlotReader,
   TaobaoSearchWarning,
 } from './infra/taobao/taobao-adapter.ts';
@@ -406,6 +408,38 @@ function logTaobaoOrderWarning(logger: RootLogger, warning: TaobaoOrderWarning):
       ...(typeof warning.count === 'number' ? { count: warning.count } : {}),
     },
     'taobao order warning',
+  );
+}
+
+/**
+ * The Taobao refund / punishment warn hooks as flat pino fields: the event code, what was missing or
+ * invalid (`field`), how many rows of the page (`count`) and the archive row of the page
+ * (`raw_payload_id`, where the row can be looked up). A refund row not found there belongs to another
+ * company's order, or to an order 凑狸 had not stored yet. Never an order number, a refund id, an
+ * amount, a PID or the row itself.
+ */
+function logTaobaoRightsWarning(
+  logger: RootLogger,
+  warning: TaobaoRefundWarning | TaobaoPunishWarning,
+): void {
+  if (warning.event === 'taobao_punish_foreign_slot') {
+    // Normal traffic: one line per window, from its last page (a window cut short gives none).
+    if (warning.window_count === undefined) return;
+    logger.info(
+      { event: warning.event, platform: 'taobao', count: warning.window_count },
+      'taobao punishment rows of other slots',
+    );
+    return;
+  }
+  logger.warn(
+    {
+      event: warning.event,
+      platform: 'taobao',
+      ...(warning.field === undefined ? {} : { field: warning.field }),
+      ...(warning.count === undefined ? {} : { count: warning.count }),
+      ...(warning.raw_payload_id === undefined ? {} : { raw_payload_id: warning.raw_payload_id }),
+    },
+    'taobao rights warning',
   );
 }
 
@@ -851,6 +885,9 @@ async function startUnionRegistry(
             // The slot reader only with the order source; it needs the optional database per call.
             orderSlots: taobaoOrderSlots(source),
             orderWarn: (warning: TaobaoOrderWarning) => logTaobaoOrderWarning(logger, warning),
+            // A refund or punishment row the adapter leaves out is not retried: the log is its trace.
+            refundWarn: (warning: TaobaoRefundWarning) => logTaobaoRightsWarning(logger, warning),
+            punishWarn: (warning: TaobaoPunishWarning) => logTaobaoRightsWarning(logger, warning),
             // B1-04zzu: the refund archive keeps only 凑狸's stored orders (orders' read).
             ...(ownOrders === undefined ? {} : { ownOrders: taobaoOwnOrders(source, ownOrders) }),
           }),

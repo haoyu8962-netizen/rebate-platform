@@ -1,6 +1,7 @@
-// B1-04zzab: the order_sync_pending write of the punish window's pending recorder only
-// (application/punish-pending.ts). Not the order sync's writePending / upsertPending
-// (pipeline-store.ts): their 「同键冲突只刷新 detected_at、不改 raw_status / detail」 and their repeat
+// B1-04zzab: the order_sync_pending write of the punish window's pending recorder
+// (application/punish-pending.ts) and of the rights and punish windows' refused rows
+// (application/rights-row-pending.ts), which share one open record per key. Not the order sync's
+// writePending / upsertPending (pipeline-store.ts): their 「同键冲突只刷新 detected_at、不改 raw_status / detail」 and their repeat
 // judgement stay as they are for their callers. Every function here runs in the recorder's
 // transaction, after the sub-order's advisory lock (infra/order-lock.ts).
 import type { DB } from '@couli/db';
@@ -68,10 +69,51 @@ export interface PunishPendingInput {
   readonly detected_at: Date;
 }
 
+/** One signal of a window for an open record, its detail given as a mark without the separator. */
+export interface MarkedPendingInput extends Omit<PunishPendingInput, 'raw_status'> {
+  readonly raw_status: string | null;
+  readonly raw_payload_id: bigint | null;
+  readonly mark: string;
+}
+
+/** A punish signal: raw_status as delivered, its mark punishMark(raw_status), no archive row. */
+export async function upsertPunishPending(trx: Trx, input: PunishPendingInput): Promise<void> {
+  await upsertMarkedPending(trx, {
+    ...input,
+    raw_payload_id: null,
+    mark: punishMark(input.raw_status),
+  });
+}
+
+/**
+ * Whether a person already closed a record of this key that holds `mark` (as one of its parts).
+ * Read under the sub-order lock, which every writer of these marks takes.
+ */
+export async function hasClosedMark(
+  trx: Trx,
+  input: Pick<MarkedPendingInput, 'app_id' | 'platform' | 'sub_order_id' | 'reason' | 'mark'>,
+): Promise<boolean> {
+  const row = await trx
+    .withSchema('app')
+    .selectFrom('order_sync_pending')
+    .select('id')
+    .where('app_id', '=', input.app_id)
+    .where('platform', '=', input.platform)
+    .where('sub_order_id', '=', input.sub_order_id)
+    .where('reason', '=', input.reason)
+    .where('status', '<>', 'open')
+    .where(
+      sql<boolean>`${input.mark} = any(string_to_array(order_sync_pending.detail, ${PUNISH_MARK_SEPARATOR}))`,
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /**
  * One INSERT … ON CONFLICT on order_sync_pending_open_key (no read before it). A new open record:
- * raw_status as delivered, detail = punishMark(raw_status), created_at = detected_at (the Clock).
- * The open record of the key already there (left by this window, or by the order sync's own
+ * raw_status and raw_payload_id as given, detail = the mark, created_at = detected_at (the Clock).
+ * The open record of the key already there (left by these windows, or by the order sync's own
  * UNMAPPED_STATUS) — in the one statement:
  * - raw_status, raw_payload_id, created_at, status: as they are;
  * - order_id: kept when set, else ours (null stays null);
@@ -79,10 +121,10 @@ export interface PunishPendingInput {
  * - detail: this signal's mark appended (separator PUNISH_MARK_SEPARATOR) unless the detail already
  *   holds that mark as one of its parts (a repeat adds nothing), or is PUNISH_DETAIL_MAX long; a
  *   null detail becomes the mark.
+ * Returns whether the open record now holds the mark (false: the detail was full, nothing added).
  */
-export async function upsertPunishPending(trx: Trx, input: PunishPendingInput): Promise<void> {
-  const mark = punishMark(input.raw_status);
-  await trx
+export async function upsertMarkedPending(trx: Trx, input: MarkedPendingInput): Promise<boolean> {
+  const row = await trx
     .withSchema('app')
     .insertInto('order_sync_pending')
     .values({
@@ -92,8 +134,8 @@ export async function upsertPunishPending(trx: Trx, input: PunishPendingInput): 
       order_id: input.order_id,
       reason: input.reason,
       raw_status: input.raw_status,
-      raw_payload_id: null,
-      detail: mark,
+      raw_payload_id: input.raw_payload_id,
+      detail: input.mark,
       detected_at: input.detected_at,
       status: 'open',
       created_at: input.detected_at,
@@ -113,5 +155,9 @@ export async function upsertPunishPending(trx: Trx, input: PunishPendingInput): 
           end`,
         }),
     )
-    .execute();
+    .returning('detail')
+    .executeTakeFirst();
+  // ON CONFLICT … DO UPDATE returns the row in either case; nothing back is not taken as full.
+  if (row === undefined) return true;
+  return (row.detail ?? '').split(PUNISH_MARK_SEPARATOR).includes(input.mark);
 }

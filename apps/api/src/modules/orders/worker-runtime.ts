@@ -83,6 +83,7 @@ import {
   createGovernedSyncAdapter,
   createUnionOrderReaders,
   createUnionSyncAccess,
+  withDataokeAuthAlert,
   type JdArchivedOrders,
   type RegisteredPlatform,
   type UnionAdapter,
@@ -146,6 +147,7 @@ import type { RightsCommandPort } from './application/rights-ports.ts';
 import { handleRightsImport } from './jobs/rights-import.ts';
 import { handlePunishWindow, handleRightsWindow } from './jobs/rights-sync.ts';
 import { createPunishPendingRecorder } from './application/punish-pending.ts';
+import { createRightsRowPendingRecorder } from './application/rights-row-pending.ts';
 import {
   JD_SETTLE_REMAP_JOB,
   createJdSettleRemapDispatch,
@@ -364,14 +366,21 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
   for (const platform of REGISTERED_PLATFORMS) {
     const endpoint = endpoints.find((entry) => entry.platform === platform);
     if (endpoint === undefined) continue;
-    governed.set(
-      platform,
-      createGovernedSyncAdapter(deps.registry.get(platform), {
-        endpoint,
-        scheduler,
-        quota: deps.ports.quota(endpoint, scheduler),
+    const sync = createGovernedSyncAdapter(deps.registry.get(platform), {
+      endpoint,
+      scheduler,
+      quota: deps.ports.quota(endpoint, scheduler),
+    });
+    governed.set(platform, {
+      // Every window job (increment, rescan, manual, refunds, punishments) fetches through this
+      // adapter, so a lapsed 大淘客 authorization is alerted here once for all of them.
+      adapter: withDataokeAuthAlert(sync.adapter, {
+        clock,
+        logger,
+        account: async () => (await access.queryableAccount?.(platform)) ?? null,
       }),
-    );
+      offlineBreakerState: () => sync.offlineBreakerState(),
+    });
   }
   const registry: SyncRegistry = {
     get(platform) {
@@ -485,6 +494,7 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
     registry,
     pipeline,
     requests: createOrderSyncRequestProgress(db, clock),
+    clock,
     logger,
   };
   // B1-04zzb (D10-741 ③): the order-source gate of the increment scheduler, from the governed
@@ -553,6 +563,11 @@ export function createOrderSyncRuntime(deps: OrderSyncRuntimeDeps): OrderSyncRun
           logger,
           // B1-04zzab (BR-FUND-22 决-06 实测前 A): punish.window's unfrozen / unmapped rows go here.
           pending: createPunishPendingRecorder({ db }),
+          // BR-CALC-26: rights.window's rows the adapter refused go here, and nowhere else（照状态写维权
+          // 记录另单做，BR-FUND-06 细则「维权行只有金额读不懂」①～④）.
+          rejectedRows: createRightsRowPendingRecorder({ db }),
+          // BR-FUND-02: punish.window's rows of our slots the adapter refused go here, order stored or not.
+          rejectedPunishRows: createRightsRowPendingRecorder({ db, window: 'punish.window' }),
         };
   const rightsSync =
     rightsPort === undefined

@@ -92,12 +92,24 @@ export class UnionError extends Error {
    * error carries no credential, token, inviter code or platform user identity.
    */
   readonly duplicateConfirmed: boolean;
+  /**
+   * The upstream named a business parameter value of this very request as wrong, whatever the code
+   * says: asking the same again cannot help, other requests are not affected. orders leaves out one
+   * order number of a batch on it (jobs/manual-sync.ts) without knowing the platform.
+   */
+  readonly parameterInvalid: boolean;
+  readonly #rejectedRow: RejectedOrderRow | null;
 
   constructor(
     code: UnionErrorCode,
     message: string,
     platform: Platform | null = null,
-    options: { readonly windowTooLarge?: boolean; readonly duplicateConfirmed?: boolean } = {},
+    options: {
+      readonly windowTooLarge?: boolean;
+      readonly duplicateConfirmed?: boolean;
+      readonly parameterInvalid?: boolean;
+      readonly rejectedRow?: RejectedOrderRow;
+    } = {},
   ) {
     super(message);
     this.name = 'UnionError';
@@ -105,6 +117,17 @@ export class UnionError extends Error {
     this.platform = platform;
     this.windowTooLarge = options.windowTooLarge ?? false;
     this.duplicateConfirmed = options.duplicateConfirmed ?? false;
+    this.parameterInvalid = options.parameterInvalid ?? false;
+    this.#rejectedRow = options.rejectedRow ?? null;
+  }
+
+  /**
+   * getPddOrderDetail under CallCtx.rowErrors: the order that was found and refused (BR-CALC-03).
+   * Null for every other error, an answer without an order included. Behind a getter because it
+   * holds the order number: what copies an error's own fields (loggers, the queue) leaves it out.
+   */
+  get rejectedRow(): RejectedOrderRow | null {
+    return this.#rejectedRow;
   }
 }
 
@@ -145,10 +168,14 @@ export interface CallCtx {
    */
   readonly gateUpstream?: UpstreamGate;
   /**
-   * B1-04zv: listOrders only. 'collect' moves a row its mapper refuses to OrderPage.rejected and
+   * B1-04zv: listOrders. 'collect' moves a row its mapper refuses to OrderPage.rejected and
    * keeps going; page shape, window, cursor and configuration errors still throw. Absent: a bad row
-   * fails as it always did. A field of the context, not of OrderQueryOpt: what is asked upstream
-   * does not change, and the governed wrapper passes it through with the rest of the context.
+   * fails as it always did. listRefunds / listPunishments: 'collect' also hands the refused rows over
+   * in RefundPage.rejected / PunishPage.rejected; absent, they are left out with a warning only.
+   * A field of the context, not of OrderQueryOpt: what is asked upstream does not change, and the
+   * governed wrapper passes it through with the rest of the context.
+   * getPddOrderDetail has one row and no page to keep going with: it still throws, and the error
+   * carries the row (UnionError.rejectedRow).
    */
   readonly rowErrors?: 'collect';
   /**
@@ -256,6 +283,34 @@ export interface RejectedOrderRow {
 /** A page of listOrders; `rejected` appears only under CallCtx.rowErrors. */
 export interface OrderPage extends Page<UnionOrder> {
   readonly rejected?: readonly RejectedOrderRow[];
+}
+
+/** One refund row refused under CallCtx.rowErrors; no UnionRefund was made of it. */
+export interface RejectedRefundRow {
+  /** The row's sub-order number (as UnionRefund.order_id) when it can be read; null otherwise. */
+  readonly order_id: string | null;
+  /** Archive row of the page; null when the page was not archived. */
+  readonly raw_payload_id: string | null;
+  /** Reason and field name only, never a value of the row. */
+  readonly detail: string;
+  /** The first 32 hex digits of the row content's sha256, whatever the order of its members. */
+  readonly row_hash: string;
+}
+
+/** A page of listRefunds; `rejected` appears only under CallCtx.rowErrors. */
+export interface RefundPage extends Page<UnionRefund> {
+  readonly rejected?: readonly RejectedRefundRow[];
+}
+
+/**
+ * One punishment row of our promotion slots (or of a slot that cannot be read) refused under
+ * CallCtx.rowErrors; rows of other slots are never listed. Same fields as a refused refund row.
+ */
+export type RejectedPunishRow = RejectedRefundRow;
+
+/** A page of listPunishments; `rejected` appears only under CallCtx.rowErrors. */
+export interface PunishPage extends Page<UnionPunish> {
+  readonly rejected?: readonly RejectedPunishRow[];
 }
 
 /** Structurally compatible with packages/domain UnionProductPayload (B1-05b). */
@@ -1029,16 +1084,15 @@ export interface UnionAdapter {
   ): Promise<ShopConvertResult>;
   bindPublisher?(req: BindReq, ctx: CallCtx): Promise<BindResult>;
   listOrders(win: TimeWindow, opt: OrderQueryOpt, ctx: CallCtx): Promise<OrderPage>;
-  /** PDD detail, including optional after-sales status; an idempotent read. */
+  /**
+   * PDD detail, including optional after-sales status; an idempotent read. An order the mapping
+   * refuses is invalid_dto, with UnionError.rejectedRow under CallCtx.rowErrors.
+   */
   getPddOrderDetail?(orderSn: string, ctx: CallCtx): Promise<UnionOrder>;
   /** An idempotent read; B1-04z: `opt` (cursor, Taobao timeBasis) is passed through as is. */
-  listRefunds?(win: TimeWindow, ctx: CallCtx, opt?: RefundQueryOpt): Promise<Page<UnionRefund>>;
+  listRefunds?(win: TimeWindow, ctx: CallCtx, opt?: RefundQueryOpt): Promise<RefundPage>;
   /** An idempotent read; B1-04z: `opt` (cursor) is passed through as is. */
-  listPunishments?(
-    win: TimeWindow,
-    ctx: CallCtx,
-    opt?: PunishmentQueryOpt,
-  ): Promise<Page<UnionPunish>>;
+  listPunishments?(win: TimeWindow, ctx: CallCtx, opt?: PunishmentQueryOpt): Promise<PunishPage>;
   materialFeed?(req: MaterialReq, ctx: CallCtx): Promise<Page<UnionItem>>;
   /** B1-22p: categories of a material channel (BR-TEXT-17 细则「联盟物料频道」); an idempotent read. */
   channelCategories?(

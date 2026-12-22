@@ -7,7 +7,7 @@
 // a compare-and-set on the current status: a job row ends once (queued / running → done / failed),
 // so a redelivered job counts nothing twice, and the request's counts are the sum of its rows.
 import type { DB } from '@couli/db';
-import type { Kysely, Selectable, Transaction } from 'kysely';
+import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
 import type { Clock } from '../../platform/index.ts';
 import { manualSyncRequestAfterJob } from '../domain/manual-sync.ts';
 
@@ -37,6 +37,9 @@ export interface NewOrderSyncRequest {
 
 const LIVE = ['queued', 'running'] as const;
 
+/** Job rows per INSERT: one statement takes at most 65535 bind parameters, a row takes 13. */
+const INSERT_CHUNK = 1000;
+
 /** Inserts the request unless an equal one is live; null when the live row won. */
 export async function insertOrderSyncRequest(
   trx: Transaction<DB> | Kysely<DB>,
@@ -62,34 +65,38 @@ export async function insertOrderSyncRequest(
   return inserted ?? null;
 }
 
-/** The request's job rows, all queued, in the transaction that inserted the request. */
+/**
+ * The request's job rows, all queued, in the transaction that inserted the request; written
+ * INSERT_CHUNK rows at a time, so a request may have any number of them.
+ */
 export async function insertOrderSyncRequestWindows(
   trx: Transaction<DB>,
   request: { readonly app_id: string; readonly id: string; readonly created_at: Date },
   windows: readonly NewOrderSyncRequestWindow[],
 ): Promise<void> {
-  if (windows.length === 0) return;
-  await trx
-    .withSchema('app')
-    .insertInto('order_sync_request_windows')
-    .values(
-      windows.map((w) => ({
-        app_id: request.app_id,
-        sync_id: request.id,
-        seq: w.seq,
-        union_account_id: w.union_account_id,
-        window_start: w.window_start,
-        window_end: w.window_end,
-        status: 'queued',
-        fetched_count: 0,
-        stored_count: 0,
-        error: null,
-        finished_at: null,
-        created_at: request.created_at,
-        updated_at: request.created_at,
-      })),
-    )
-    .execute();
+  for (let start = 0; start < windows.length; start += INSERT_CHUNK) {
+    await trx
+      .withSchema('app')
+      .insertInto('order_sync_request_windows')
+      .values(
+        windows.slice(start, start + INSERT_CHUNK).map((w) => ({
+          app_id: request.app_id,
+          sync_id: request.id,
+          seq: w.seq,
+          union_account_id: w.union_account_id,
+          window_start: w.window_start,
+          window_end: w.window_end,
+          status: 'queued',
+          fetched_count: 0,
+          stored_count: 0,
+          error: null,
+          finished_at: null,
+          created_at: request.created_at,
+          updated_at: request.created_at,
+        })),
+      )
+      .execute();
+  }
 }
 
 /** The queued or running request of this filter, if any. */
@@ -138,10 +145,16 @@ export async function pageOrderSyncRequests(
     .execute();
 }
 
+/** Of one attempt of a job: orders the upstream returned, orders the pipeline inserted or updated. */
+export interface OrderSyncJobCounts {
+  readonly fetched: number;
+  readonly stored: number;
+}
+
 /** How one job ended. */
 export type OrderSyncJobOutcome =
-  | { readonly status: 'done'; readonly fetched: number; readonly stored: number }
-  | { readonly status: 'failed'; readonly error: string };
+  | ({ readonly status: 'done' } & OrderSyncJobCounts)
+  | { readonly status: 'failed'; readonly error: string; readonly counts?: OrderSyncJobCounts };
 
 /** The worker side: progress of one request and its job rows. */
 export interface OrderSyncRequestProgress {
@@ -150,16 +163,46 @@ export interface OrderSyncRequestProgress {
   /** queued → running for the request and the job row `seq`; anything else is left as it is. */
   start(appId: string, id: string, seq: number): Promise<void>;
   /**
-   * Ends the job row `seq` (queued / running → done with its counts, or failed with the error) and
-   * then the request: its counts become the sum of its rows; it is failed (the row's error,
-   * finished_at at the Clock) once a row failed, done once no row is queued or running, running
-   * otherwise. A row already ended (a redelivered job) changes nothing; an ended request keeps its
-   * status and counts.
+   * Ends the job row `seq` (queued / running → done with its counts, or failed with the error and
+   * any counts given) and then the request: its counts become the sum of its rows; it is failed
+   * (the row's error, finished_at at the Clock) once a row failed, done once no row is queued or
+   * running, running otherwise. A row already ended (a redelivered job) changes nothing; an ended
+   * request keeps its status and counts.
    */
   finish(appId: string, id: string, seq: number, outcome: OrderSyncJobOutcome): Promise<void>;
+  /**
+   * Keeps the counts of an attempt the queue will retry on the job row `seq`, without ending it;
+   * the request takes them in the next time one of its rows ends. An ended row is left as it is.
+   * Optional only for test doubles.
+   */
+  record?(appId: string, id: string, seq: number, counts: OrderSyncJobCounts): Promise<void>;
+  /**
+   * Those of the sub-orders whose orders row was written since the request was created. A retry asks
+   * before it processes them: an earlier attempt that stored one counted it already. The row does
+   * not say who wrote it, so an order somebody else wrote meanwhile is in the answer too. Optional
+   * only for test doubles.
+   */
+  writtenSince?(
+    appId: string,
+    id: string,
+    platform: string,
+    subOrderIds: readonly string[],
+  ): Promise<readonly string[]>;
 }
 
 const ENDED_BY_REQUEST = 'request_ended';
+
+/**
+ * A row's counts after one more attempt of its job. A retry fetches the same orders again, so
+ * fetched is the most any attempt returned. stored adds up, because an attempt counts only orders
+ * no earlier one stored (jobs/manual-sync.ts), and never exceeds fetched.
+ */
+function withAttempt({ fetched, stored }: OrderSyncJobCounts) {
+  return {
+    fetched_count: sql<number>`greatest(fetched_count, ${fetched}::int)`,
+    stored_count: sql<number>`least(stored_count + ${stored}::int, greatest(fetched_count, ${fetched}::int))`,
+  };
+}
 
 export function createOrderSyncRequestProgress(
   db: Kysely<DB>,
@@ -198,6 +241,33 @@ export function createOrderSyncRequestProgress(
           .execute();
       });
     },
+    async record(appId, id, seq, counts) {
+      await app
+        .updateTable('order_sync_request_windows')
+        .set({ ...withAttempt(counts), updated_at: clock.now() })
+        .where('app_id', '=', appId)
+        .where('sync_id', '=', id)
+        .where('seq', '=', seq)
+        .where('status', 'in', LIVE)
+        .execute();
+    },
+    async writtenSince(appId, id, platform, subOrderIds) {
+      if (subOrderIds.length === 0) return [];
+      const rows = await app
+        .selectFrom('order_keys as k')
+        .innerJoin('orders as o', (join) =>
+          join.onRef('o.order_id', '=', 'k.order_id').onRef('o.attr_at', '=', 'k.attr_at'),
+        )
+        .innerJoin('order_sync_requests as r', 'r.app_id', 'o.app_id')
+        .select('k.sub_order_id')
+        .where('k.platform', '=', platform)
+        .where('k.sub_order_id', 'in', subOrderIds)
+        .where('o.app_id', '=', appId)
+        .where('r.id', '=', id)
+        .whereRef('o.updated_at', '>=', 'r.created_at')
+        .execute();
+      return rows.map((row) => row.sub_order_id);
+    },
     async finish(appId, id, seq, outcome) {
       const now = clock.now();
       await db.transaction().execute(async (trx) => {
@@ -219,13 +289,18 @@ export function createOrderSyncRequestProgress(
             outcome.status === 'done'
               ? {
                   status: 'done',
-                  fetched_count: outcome.fetched,
-                  stored_count: outcome.stored,
+                  ...withAttempt(outcome),
                   error: null,
                   finished_at: now,
                   updated_at: now,
                 }
-              : { status: 'failed', error: outcome.error, finished_at: now, updated_at: now },
+              : {
+                  status: 'failed',
+                  ...(outcome.counts === undefined ? {} : withAttempt(outcome.counts)),
+                  error: outcome.error,
+                  finished_at: now,
+                  updated_at: now,
+                },
           )
           .where('app_id', '=', appId)
           .where('sync_id', '=', id)

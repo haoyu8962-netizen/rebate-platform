@@ -7,7 +7,10 @@
 //   the original with reused=true and dispatches nothing). A window request is cut into windows of
 //   the platform's cap (02 §7.1) and every window goes to the order-sync queue with the key
 //   `platform:account:kind:scene:manual:<filter_digest>:window_start`; sync_cursors is neither read
-//   nor advanced. An order-number request is Pinduoduo only (union's getPddOrderDetail); taobao / jd
+//   nor advanced. A `to` later than now is accepted and synced up to now: the row's `to` is now and
+//   the windows are cut from the row, while filter_digest stays that of the filter as sent. A range
+//   that does not start before now has nothing to sync and is 20001 [to].
+//   An order-number request is Pinduoduo only (union's getPddOrderDetail); taobao / jd
 //   are refused with 20001 data.fields=[order_nos]. A status_filter not registered for the platform
 //   in specs/union/<platform>.md is 20001 [status_filter]. While the platform's sync stream is
 //   paused by the site owner's authorization (BR-ID-24 ④, union's siteAuthAvailable) the request is
@@ -165,6 +168,7 @@ function parseFilter(body: Body, now: Date): ManualSyncFilter {
   if (limit === undefined) throw new ManualOrderSyncFieldsError(['platform']);
   if (fromMs! >= toMs!) throw new ManualOrderSyncFieldsError(['from', 'to']);
   if (fromMs! < Date.parse(limit.earliest_from)) throw new ManualOrderSyncFieldsError(['from']);
+  if (fromMs! >= now.getTime()) throw new ManualOrderSyncFieldsError(['to']);
   return {
     platform,
     mode: 'window',
@@ -316,7 +320,11 @@ export function createManualOrderSyncs(deps: ManualOrderSyncDeps): ManualOrderSy
         platform: filter.platform,
         mode: filter.mode,
         from: filter.mode === 'window' ? instantAt(now, parseOffsetInstantMs(filter.from)!) : null,
-        to: filter.mode === 'window' ? instantAt(now, parseOffsetInstantMs(filter.to)!) : null,
+        // Never later than now, as a scheduled window's end; dispatch cuts the windows from the row.
+        to:
+          filter.mode === 'window'
+            ? instantAt(now, Math.min(parseOffsetInstantMs(filter.to)!, now.getTime()))
+            : null,
         status_filter: filter.mode === 'window' ? filter.status_filter : null,
         order_nos: filter.mode === 'order_nos' ? filter.order_nos : null,
         filter_digest: digest,

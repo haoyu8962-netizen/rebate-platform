@@ -12,13 +12,15 @@
 
 - `listOrders` 不传 `queryMode` 即 increment；`pay_time` 走 range；其他值 `invalid_dto`。
 - **increment**：参数 `start_update_time`、`end_update_time`（Unix 秒）、`page`、`page_size` 50、`return_count` false。时间窗按毫秒原值判：from < to、跨度 ≤ 24 小时、起点不早于注入时钟的 90 天前，不合格 `invalid_dto`、不发请求；拆窗归 order-sync。再转秒：from 向下、to 向上取整；取整越过限制时只把越界的那一秒收回。
+- 后台手动同步的窗口在任务执行时若起点已早于 90 天前，订单侧只把起点收进 90 天内再查（止点不变），打 warn `order_manual_sync_start_clamped`；整个窗口都早于 90 天前则不查，请求记 failed（`orders/jobs/manual-sync.ts`）。
 - **increment 倒序翻页**：首次调用不依赖 total_count，先倍增再二分探出最后一个非空页，从它开始往回取到第 1 页（游标 `inc:<页码>`，页码 1..10000）。探到 10000 页仍满 → `invalid_dto`（窗口要拆小）。同一次调用里已取过的页缓存复用，不重复计量。
 - **range**：参数 `start_time`、`end_time`（北京时间「yyyy-MM-dd HH:mm:ss」），续批带 `last_order_id`（游标 `range:<迭代器>`）。空批、没有迭代器、或迭代器原样不变都结束。
 - **detail**：参数 `order_sn`；空白单号 `invalid_dto`，不发请求。
+- `error_code` 10000（参数错误）、21001（请求参数错误）仍是 `upstream_rejected`，另在错误上带 `parameterInvalid`。按单号手动同步只对它和 `invalid_dto` 略过这一个单号，其余错误整份重试（`orders/jobs/manual-sync.ts`）。查不到的单号实际返回什么未实测（CAP-PDD-07）。
 - 外层 `order_list` 不是数组 → `invalid_dto`，不当作空页。外层键缺失 → `upstream_unavailable`。
 - 每次实际上游请求单独经配额治理（`listOrdersMetering = 'per_request'`）。
 - 游标与查询方式不符或格式不对 → `invalid_dto`。
-- 订单同步带 `CallCtx.rowErrors: 'collect'` 调用时，映射拒绝的行进 `rejected`，其余行与游标照常；否则整页报错。
+- 订单同步带 `CallCtx.rowErrors: 'collect'` 调用时，映射拒绝的行进 `rejected`，其余行与游标照常；否则整页报错。详情接口只有一单，仍抛 `invalid_dto`，错误另带这一行（`UnionError.rejectedRow`）；回答里读不出 `order_sn` 的当作没有查到订单，不带。
 
 ## 字段对照
 
