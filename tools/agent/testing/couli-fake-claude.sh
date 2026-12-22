@@ -8,6 +8,15 @@ set -euo pipefail
 LOG="${FAKE_CODEX_LOG:-}"
 SCENARIO="${FAKE_CLAUDE_SCENARIO:-ok}"
 
+# CT-06zzzzzzzy: the account variables of every invocation (`--version` included), one line
+# `<first argument><TAB><CODEX_HOME><TAB><COULI_CODEX_ACCOUNT_DIR>`, `<unset>` when not set. A file
+# of its own: observed.txt and argv.nul keep their format.
+if [ -n "$LOG" ]; then
+  mkdir -p "$LOG"
+  printf '%s\t%s\t%s\n' "${1:-}" "${CODEX_HOME-<unset>}" "${COULI_CODEX_ACCOUNT_DIR-<unset>}" \
+    >>"$LOG/account-env.log"
+fi
+
 if [ "${1:-}" = '--version' ]; then
   echo '0.0.0 (Claude Code fake)'
   exit 0

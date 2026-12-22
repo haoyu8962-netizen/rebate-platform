@@ -15,6 +15,15 @@ if [ "${1:-}" = '--grandchild' ]; then
   while :; do sleep 0.1 || true; done
 fi
 
+# CT-06zzzzzzzy: the account variables of every invocation (`--version` included), one line
+# `<first argument><TAB><CODEX_HOME><TAB><COULI_CODEX_ACCOUNT_DIR>`, `<unset>` when not set. A file
+# of its own: observed.txt and argv.nul keep their format.
+if [ -n "$LOG" ]; then
+  mkdir -p "$LOG"
+  printf '%s\t%s\t%s\n' "${1:-}" "${CODEX_HOME-<unset>}" "${COULI_CODEX_ACCOUNT_DIR-<unset>}" \
+    >>"$LOG/account-env.log"
+fi
+
 if [ "${1:-}" = '--version' ]; then
   echo 'codex-cli 0.0.0-fake'
   exit 0

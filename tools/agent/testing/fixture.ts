@@ -264,6 +264,27 @@ export function observed(fx: Fixture): Record<string, string> {
   return facts;
 }
 
+/** CT-06zzzzzzzy: what one invocation of the fake codex or claude saw; undefined: not set. */
+export type AccountEnv = {
+  call: string;
+  codexHome: string | undefined;
+  accountDir: string | undefined;
+};
+
+/** CT-06zzzzzzzy: every invocation of the fake binary, in order; empty when it never started. */
+export function accountEnvs(fx: Fixture): AccountEnv[] {
+  const file = join(fx.log, 'account-env.log');
+  if (!existsSync(file)) return [];
+  const value = (raw: string | undefined) => (raw === '<unset>' ? undefined : raw);
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => {
+      const [call = '', codexHome, accountDir] = line.split('\t');
+      return { call, codexHome: value(codexHome), accountDir: value(accountDir) };
+    });
+}
+
 /** Calls received by the stub CLIs, in order: `[stub name, ...argv]`. */
 export function stubCalls(fx: Fixture, name?: string): string[][] {
   const file = join(fx.log, 'calls.log');

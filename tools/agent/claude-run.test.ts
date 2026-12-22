@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import {
+  accountEnvs,
   FAKE_CLAUDE,
   type Fixture,
   gitIn,
@@ -923,5 +924,38 @@ it(
     ]);
     expect(res.status).toBe(2);
     expect(res.stderr).toContain('--confirm-round needs a baseline');
+  },
+);
+
+// CT-06zzzzzzzy (D10-4339): COULI_CODEX_ACCOUNT_DIR (a second Codex account) is codex-run.sh's own.
+
+it(
+  '[CT-06zzzzzzzy] claude-independent 忽略 COULI_CODEX_ACCOUNT_DIR：值不合法也照常运行，子进程没有 CODEX_HOME，meta 没有 codex_account',
+  LONG,
+  () => {
+    const fx = fixture('codex-account');
+    ledger(fx, {});
+    const account = realpathSync(mkdtempSync(join(tmpdir(), 'couli-codex-account-')));
+    extraDirs.push(account);
+    for (const given of [account, join(account, 'missing')]) {
+      const res = claudeRun(fx, ['impl', TASK], { COULI_CODEX_ACCOUNT_DIR: given });
+      expect(res.status, res.stderr).toBe(0);
+      expect(accountEnvs(fx).at(-1)).toMatchObject({ call: '-p', codexHome: undefined });
+      expect(readJson(join(fx.run, 'meta.impl.json'))).not.toHaveProperty('codex_account');
+    }
+  },
+);
+
+it(
+  '[CT-06zzzzzzzy] claude-independent 不把 COULI_CODEX_ACCOUNT_DIR 传给 claude 子进程',
+  LONG,
+  () => {
+    const fx = fixture('codex-account-env');
+    ledger(fx, {});
+    const account = realpathSync(mkdtempSync(join(tmpdir(), 'couli-codex-account-')));
+    extraDirs.push(account);
+    const res = claudeRun(fx, ['impl', TASK], { COULI_CODEX_ACCOUNT_DIR: account });
+    expect(res.status, res.stderr).toBe(0);
+    expect(accountEnvs(fx).at(-1)).toMatchObject({ call: '-p', accountDir: undefined });
   },
 );
