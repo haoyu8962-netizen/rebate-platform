@@ -1,0 +1,24 @@
+id: B2-15zc
+repo: rebate-platform
+title: 'test-change（B2-15za 伴随测试单）：几笔部分退款接连成功而前面的重算都还没完成时，每一笔都登记了自己的重算任务'
+type: test-change
+# 2026-12-23 入账（编排 D10-4429、D10-4430；来自 B2-15za 资金评审第 1 轮的 S2）。B2-15za 合并之后做；不改实现，不改已有规则测试。
+# 做：只新增一个目录。[AC-B2-15za#22] 等每次重算提交时没有断言等到，原文件不改；这里写严格版：开通任务与此前各次重算都还没结束时，每一笔退款成功之后，都断言在时限内等到了对应的那次重算提交，再提交下一笔；最后权益撤销、三张退款凭证、已退金额等于实付。编号 [AC-B2-15zc#n]，Codex 写。
+# 有牙的证明（被测行为届时已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排。变异至少一处，「中间一笔退款不登记重算、也不报错」，须红在等待那次重算的断言上；只在临时游离 worktree 上改实现，不提交。
+#   入账前临时核对过一次（没有提交）：同样的收紧在 B2-15za 的实现上绿，加上这处变异后红在等待断言。
+# 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮。走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、真队列与假渠道、测试业务类型，没有接真实支付渠道。
+refs: [BR-PAY-01, BR-PAY-06]
+refs_hash:
+  BR-PAY-01: 1e194c503a3e
+  BR-PAY-06: 8e0f0e5a3ba1
+deps: [B2-15za]
+paths:
+  - 'test/spec/payment/result-completion-strict/**'
+test_paths:
+  - 'test/spec/payment/result-completion-strict/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/payment/**'
+status: todo
