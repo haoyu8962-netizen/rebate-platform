@@ -1,0 +1,82 @@
+{
+  "risk_note": "B2-05x (FU-WITHDRAW-HOLD-ADD-AUDIT-NOT-STORED; BR-WDR-05: adding and releasing a withdraw hold are both audited; orchestrator D10-4343, D10-4387). The three system writers of withdraw holds (daily ledger check, post-credit check, payout reconciliation) only logged withdraw_hold.add; each add now also writes one audit_logs row through admin's system audit writer on the hold's transaction (system_actor system:ledger, system:ledger, system:payout; admin_id null), and an audit failure rolls the hold back. The info line withdraw_hold_system_audit is kept with the same fields and is written after the row. created_by is unchanged. PayoutWorkerOptions.holdAudit is required. No change to when a hold is added or released, to amounts, contracts or the database; no back-fill of old holds, whose number in each environment was not looked up. Tests: new test/spec/payout/system-hold-audit (Codex, written twice; 8 red by assertion on main), ports taken from the production assembly; no existing test changed. Test machine at a497c0413 (before the last rebase, the seven files unchanged): 188 files, 1069 tests green and 1 red, the worker start test of platform/queue/entries.int.test.ts, whose own tsc -b apps/api ended abnormally without any message; the same tree re-run alone is green (2 of 2) and tsc -b apps/api passes locally. Rounds: test writing 2 of 3, spec review 1 of 2, implementation 1 of 3, money review 2 of 3. The full fast and integration runs are the PR's CI. Not run against staging or production.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 0ab994e71, 8 read calls: pass, no finding. Round 1 (a497c0413, 10 read calls) judged the three audit writes correct and returned one S1 on risk/application/blocklist.ts, a file this branch does not change: B1-13p had reached main after the branch was rebased, so it looked reverted in a two-end diff. Rebased (the seven files of this task unchanged) and reviewed again."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (codex-run.sh impl --phase test, second account), written twice: the first had one row red by TypeError (a fixture connection with the schema applied twice), fixed in the second; 8 red by assertion on main, typecheck clean. Review r1 pass; two out-of-scope S2 covered by the implementer's unit tests."
+  },
+  "task": "B2-05x",
+  "spec_commit": "7d50d6c83fe032fe278c357cdc731d9d46b7fa91",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#1] 日终校验新增暂缓时保留日志并写一行账务系统审计",
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#1] 打款对账新增暂缓时保留日志并写一行打款系统审计",
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#2] 日终校验 新增暂缓后抛错或审计插入失败，两张表都回滚",
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#2] 打款对账 新增暂缓后抛错或审计插入失败，两张表都回滚",
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#3] 同日同一账户差异重跑，保留原暂缓和唯一的新增审计",
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#4] 后台列表与详情显示系统打款身份，按暂缓类型和编号均可筛到",
+    "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#5] 管理员关闭日终差错单，同一暂缓的新增与解除各记一行",
+    "test/spec/payout/system-hold-audit/postcheck.int.test.ts > [AC-B2-05x#1] 入账后复核新增暂缓时保留日志并写一行账务系统审计"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "7d50d6c83fe032fe278c357cdc731d9d46b7fa91",
+      "tree": "bce700ff8daf5fdc8006d869121aed657dcfe6f1",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T20:51:05Z",
+      "finished_at": "2026-12-22T20:52:59Z",
+      "red_tests": [
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#1] 日终校验新增暂缓时保留日志并写一行账务系统审计",
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#1] 打款对账新增暂缓时保留日志并写一行打款系统审计",
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#2] 日终校验 新增暂缓后抛错或审计插入失败，两张表都回滚",
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#2] 打款对账 新增暂缓后抛错或审计插入失败，两张表都回滚",
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#3] 同日同一账户差异重跑，保留原暂缓和唯一的新增审计",
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#4] 后台列表与详情显示系统打款身份，按暂缓类型和编号均可筛到",
+        "test/spec/payout/system-hold-audit/hold.int.test.ts > [AC-B2-05x#5] 管理员关闭日终差错单，同一暂缓的新增与解除各记一行",
+        "test/spec/payout/system-hold-audit/postcheck.int.test.ts > [AC-B2-05x#1] 入账后复核新增暂缓时保留日志并写一行账务系统审计"
+      ],
+      "expected": [
+        "test/spec/payout/system-hold-audit/hold.int.test.ts",
+        "test/spec/payout/system-hold-audit/postcheck.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "82eaef09da50f1a3dab3fad7ddaa9d9bd0fddacdeac8dac418ae5512cf115c1e"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "7f58190c25172d64fe589130082a3d2481dc46f6",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
