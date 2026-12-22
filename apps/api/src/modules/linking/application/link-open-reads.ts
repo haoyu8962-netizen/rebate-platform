@@ -27,6 +27,8 @@ interface OpenReadStore {
   locked: boolean;
   /** Per underlying reader object, the memoized reads by key. */
   readonly memo: Map<object, Map<string, Promise<unknown>>>;
+  /** The memoized reads that failed: made again while pre-reading, answered as they are once locked. */
+  readonly failed: WeakSet<Promise<unknown>>;
 }
 
 const scope = new AsyncLocalStorage<OpenReadStore>();
@@ -42,9 +44,12 @@ export class OpenReadNotPrepared extends Error {
 /**
  * B2-03d: the per-open read scope, open to other modules' ports (the commission quoter's rule
  * versions and user levels). Outside an open it reads straight through; while an open pre-reads
- * it memoizes by (reader object, key), so the same key on another reader never answers for it;
- * once the open's scope is locked only memoized reads answer (a failed pre-read answers with its
- * original error) and anything else rejects with OpenReadNotPrepared.
+ * it memoizes by (reader object, key), so the same key on another reader never answers for it.
+ * B1-06zq: while pre-reading, a read that failed is made again when asked for again (the governor
+ * retries a union call the convert resolves its product with; the retry must not meet the same
+ * failure); one that succeeded never is. Once the open's scope is locked only memoized reads
+ * answer (a failed pre-read answers with its original error) and anything else rejects with
+ * OpenReadNotPrepared.
  */
 export function openScopedReader<T>(
   reader: object,
@@ -60,10 +65,14 @@ export function openScopedReader<T>(
     store.memo.set(reader, byKey);
   }
   const known = byKey.get(key);
-  if (known !== undefined) return known as Promise<T>;
+  if (known !== undefined && (store.locked || !store.failed.has(known))) {
+    return known as Promise<T>;
+  }
   if (store.locked) return Promise.reject(new OpenReadNotPrepared(what));
   const value = load();
   byKey.set(key, value);
+  // Attached before the caller's own handlers, so a caller that retries on the failure sees it.
+  value.catch(() => store.failed.add(value));
   return value;
 }
 
@@ -87,7 +96,7 @@ export async function withOpenReads<T>(
   prepare: () => Promise<void>,
   run: () => Promise<T>,
 ): Promise<T> {
-  const store: OpenReadStore = { locked: false, memo: new Map() };
+  const store: OpenReadStore = { locked: false, memo: new Map(), failed: new WeakSet() };
   return scope.run(store, async () => {
     await prepare();
     store.locked = true;

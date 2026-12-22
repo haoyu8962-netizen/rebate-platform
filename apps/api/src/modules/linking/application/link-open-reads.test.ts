@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createGovernor, unionPolicy } from '../../platform/index.ts';
 import {
   UNION_CALL_READS,
   UnionModule,
@@ -58,6 +59,80 @@ describe('link-open-reads (B2-03d)', () => {
         expect(await openScopedReader(reader, 'k', 'flag', load)).toBe(true);
       },
     );
+  });
+});
+
+/** A scheduler's sleep whose back-off ends at once and whose 3 s time limit never comes. */
+const idleUnlessBackoff = (ms: number): Promise<void> =>
+  ms >= 3000 ? new Promise(() => undefined) : Promise.resolve();
+
+describe('a pre-read that failed (B1-06zq)', () => {
+  it('[AC-B1-06zq-UNIT#9] is read again while pre-reading; what then succeeded is kept for the run', async () => {
+    const reader = {};
+    const failed = new Error('synthetic: read failed once');
+    const load = vi.fn(async () => 'value').mockRejectedValueOnce(failed);
+    const read = () => openScopedReader(reader, 'k', 'config', load);
+    await withOpenReads(
+      async () => {
+        // Asked for together they share one read; only a later ask reads again.
+        expect(await Promise.allSettled([read(), read()])).toEqual([
+          { status: 'rejected', reason: failed },
+          { status: 'rejected', reason: failed },
+        ]);
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(await read()).toBe('value');
+        expect(await read()).toBe('value');
+      },
+      async () => {
+        expect(await read()).toBe('value');
+      },
+    );
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('[AC-B1-06zq-UNIT#10] is not read again once locked: the run meets the last failure', async () => {
+    const reader = {};
+    const errors = [new Error('synthetic: first'), new Error('synthetic: second')];
+    const load = vi
+      .fn(async () => 'value')
+      .mockRejectedValueOnce(errors[0])
+      .mockRejectedValueOnce(errors[1]);
+    const read = () => openScopedReader(reader, 'k', 'config', load);
+    await withOpenReads(
+      async () => {
+        // A caller that retries in its own catch, the tightest a retry can be.
+        await expect(read().catch(() => read())).rejects.toBe(errors[1]);
+      },
+      async () => {
+        await expect(read()).rejects.toBe(errors[1]);
+        await expect(read()).rejects.toBe(errors[1]);
+      },
+    );
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('[AC-B1-06zq-UNIT#11] a governed union read retried while pre-reading gets a fresh read', async () => {
+    const reader = {};
+    const load = vi
+      .fn(async () => 'sku')
+      .mockRejectedValueOnce(new Error('synthetic: store unavailable'));
+    const governor = createGovernor('unit:union', unionPolicy('online'), {
+      scheduler: { now: () => 0, sleep: idleUnlessBackoff },
+    });
+    const getItem = () =>
+      governor.call(async () => `item by ${await openScopedReader(reader, 'k', 'mode', load)}`, {
+        kind: 'idempotent_read',
+        purpose: 'online',
+      });
+    await withOpenReads(
+      async () => {
+        expect(await getItem()).toBe('item by sku');
+      },
+      async () => {
+        expect(await getItem()).toBe('item by sku');
+      },
+    );
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
 
