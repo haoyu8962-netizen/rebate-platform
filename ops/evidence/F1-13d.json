@@ -1,0 +1,117 @@
+{
+  "risk_note": "F1-13d (admin pay order pages; orchestrator rulings D10-4342, D10-4358, D10-4365, D10-4367, D10-4417, D10-4423). A refund submit or an immediate query without a definite answer is shown as unconfirmed, not failed; the dialog keeps its Idempotency-Key and body, nothing is resent by itself, and the page reads again before the next dialog opens. For a payment anomaly, whose refunds the page cannot read, reopening the refund dialog warns that an earlier submit may have been accepted. That warning survives a browser reload through the existing components/unknown-marker: one sessionStorage item per account and anomaly, value {page, unknown, at} only, key made of the page name with the anomaly id and the admin account id; no amount, user, phone, Idempotency-Key or request body. It is written as the request goes out, dropped when that request is accepted and shown or definitely refused, and otherwise lives as long as the browser tab. Another tab does not see it (follow-up: read the refund records on the anomaly tab). An accepted answer must name a refund, a known status, and the target and amount that were sent; otherwise the result stays unknown. Open S2 of the last review, kept as a follow-up: the accepted message does not tell SUCCESS or FAILED apart from PROCESSING; the server answers PROCESSING at creation and on replay. No change to contracts, error codes, permissions, amounts or existing rule tests. Rounds: test writing 3 of 3, spec review 2 of 2, money review 2 of 3. Run locally at cb04415c3: pay-orders and unknown-marker unit tests (116), pay order and note length rule tests (168), type check, eslint; real Chromium against a fake server with the real login guard. No real back end or payment channel. The full fast run is the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at cb04415c3: pass, one S2 (accepted message by status, follow-up). Round 1 returned one S1 (the reopen warning of a payment anomaly was lost on a browser reload) and one S2 (the accepted answer was checked by amount only); both fixed with unit tests. Static review, no tests run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "fail",
+    "note": "Rule tests by Codex, red by assertion on main. r2 fail: one S1, retries in one dialog after other undetermined answers were not pinned to the same key; F1-13e (#1290), merged first, pins them and its own review confirmed the two sets together. After r2 one assertion in order-refund.test.ts changed how it reads a table row (third writing, D10-4417); the orchestrator had that change alone reviewed by someone not involved (D10-4423). No further round of this review was run."
+  },
+  "task": "F1-13d",
+  "spec_commit": "74864bcdd6c5d82baee94e3ff52081f7a9580d31",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#3] 异常收款退款收到 50001：提示未确认，取消后重新查询列表，仍可打开退款对话框，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#3] 异常收款退款收到 HTTP 500 空体：提示未确认，取消后重新查询列表，仍可打开退款对话框，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#3] 异常收款退款收到 HTTP 502 HTML：提示未确认，取消后重新查询列表，仍可打开退款对话框，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 50001 后取消再打开：提交前提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 40901 后取消再打开：提交前提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 20901 后取消再打开：提交前提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 网络错误 后取消再打开：提交前提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#5] 异常收款退款未确认，同一对话框再次提交收到 40901，重开后仍提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#5] 异常收款退款未确认，同一对话框再次提交收到 20001 reason_code，重开后仍提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#5] 异常收款退款未确认，同一对话框再次提交收到 20001 pay_anomaly_id 后对话框自行关闭并重新读取，重开后仍提示可能重复退款并要求核对",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#6] 异常收款退款被明确拒绝后重开：重新读取列表，显示最新的已退成功金额对应的可退 8.90 元",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 50001：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 500 空体：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 502 HTML：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 50401：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 200 非统一信封：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 201 且 code=0：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#2] 支付单退款被明确拒绝后重开：先读取最新退款记录，计入另一笔已受理的 5.00 元退款",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 50001，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 500 空体，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 502 HTML，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 50401，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 200 非统一信封，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 201 且 code=0，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+    "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 50001（支付单仍待支付），提示未确认，只查询一次并按重新读取的状态显示查询入口"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "74864bcdd6c5d82baee94e3ff52081f7a9580d31",
+      "tree": "da5b640d1a5a96eb80158e8fa0ca4356f4af77d4",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-22T20:48:06Z",
+      "finished_at": "2026-12-22T20:51:20Z",
+      "red_tests": [
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#3] 异常收款退款收到 50001：提示未确认，取消后重新查询列表，仍可打开退款对话框，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#3] 异常收款退款收到 HTTP 500 空体：提示未确认，取消后重新查询列表，仍可打开退款对话框，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#3] 异常收款退款收到 HTTP 502 HTML：提示未确认，取消后重新查询列表，仍可打开退款对话框，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 50001 后取消再打开：提交前提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 40901 后取消再打开：提交前提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 20901 后取消再打开：提交前提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#4] 异常收款退款收到 网络错误 后取消再打开：提交前提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#5] 异常收款退款未确认，同一对话框再次提交收到 40901，重开后仍提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#5] 异常收款退款未确认，同一对话框再次提交收到 20001 reason_code，重开后仍提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#5] 异常收款退款未确认，同一对话框再次提交收到 20001 pay_anomaly_id 后对话框自行关闭并重新读取，重开后仍提示可能重复退款并要求核对",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts > [AC-F1-13d#6] 异常收款退款被明确拒绝后重开：重新读取列表，显示最新的已退成功金额对应的可退 8.90 元",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 50001：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 500 空体：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 502 HTML：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 50401：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 200 非统一信封：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#1] 支付单退款收到 HTTP 201 且 code=0：提示未确认并核对退款记录，取消后读取详情，重开时可退 20.00 元，只提交一次",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts > [AC-F1-13d#2] 支付单退款被明确拒绝后重开：先读取最新退款记录，计入另一笔已受理的 5.00 元退款",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 50001，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 500 空体，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 502 HTML，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 50401，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 200 非统一信封，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 HTTP 201 且 code=0，提示未确认，只查询一次并按重新读取的状态显示查询入口",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts > [AC-F1-13d#7] 立即查询收到 50001（支付单仍待支付），提示未确认，只查询一次并按重新读取的状态显示查询入口"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-pay-orders-unconfirmed/anomaly-refund.test.ts",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/order-refund.test.ts",
+        "test/spec/frontend/admin-pay-orders-unconfirmed/resolve.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "0baa11f2c8dd6f6a090d13fa39eeb97d476e51ee88a42ddf3a230b8412c9778e"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "634f5f70e3e25eaf1c0bb1165efb2cb3421ea41e",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
