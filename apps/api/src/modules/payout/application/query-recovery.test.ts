@@ -24,6 +24,7 @@ const HOUR = 60 * MINUTE;
 const RECOVERED = 'payout_transfer_recovered';
 const OVERDUE = 'payout_transfer_recovery_overdue';
 const BILLED = 'payout_transfer_recovery_billed';
+const FAILED = 'payout_recovery_withdrawal_failed';
 
 interface Withdrawal {
   readonly id: string;
@@ -53,6 +54,14 @@ function withdrawal(id: string, age: number, values: Partial<Withdrawal> = {}): 
 
 function setup(withdrawals: Withdrawal[], options: { querying?: string[] } = {}) {
   const statements: string[] = [];
+  /** Commits and warnings, in order. */
+  const events: string[] = [];
+  /** Set by a test: throws instead of the statement's answer, or instead of the commit. */
+  const faults: {
+    statement?: (text: string, params: readonly unknown[]) => void;
+    commit?: (lockedId: string | undefined) => void;
+  } = {};
+  let lockedId: string | undefined;
   const settings = new Map<string, unknown>();
   const jobs = new Set<string>();
   const answer = (text: string, params: readonly unknown[]): unknown[] => {
@@ -82,11 +91,12 @@ function setup(withdrawals: Withdrawal[], options: { querying?: string[] } = {})
             ? w.executed_at.getTime() <= cutoff.getTime()
             : w.executed_at.getTime() < cutoff.getTime(),
         )
-        .map((w) => ({ id: w.id, app_id: w.app_id }));
+        .map((w) => ({ id: w.id, app_id: w.app_id, executed_at: w.executed_at }));
     }
     if (text.includes('from "app"."withdrawals"')) {
       // An ordinary wait for the row: neither SKIP LOCKED nor NOWAIT.
       expect(text).toMatch(/for no key update$/);
+      lockedId = row?.id;
       row?.whileWaiting?.(row);
       if (row === undefined) return [];
       const status = row.status ?? 'PAYING';
@@ -102,6 +112,7 @@ function setup(withdrawals: Withdrawal[], options: { querying?: string[] } = {})
   const connection: DatabaseConnection = {
     async executeQuery<R>(compiled: CompiledQuery): Promise<QueryResult<R>> {
       statements.push(compiled.sql);
+      faults.statement?.(compiled.sql, compiled.parameters);
       return { rows: answer(compiled.sql, compiled.parameters) as R[] };
     },
     async *streamQuery() {
@@ -111,8 +122,13 @@ function setup(withdrawals: Withdrawal[], options: { querying?: string[] } = {})
   const driver: Driver = {
     init: async () => undefined,
     acquireConnection: async () => connection,
-    beginTransaction: async () => undefined,
-    commitTransaction: async () => undefined,
+    beginTransaction: async () => {
+      lockedId = undefined;
+    },
+    commitTransaction: async () => {
+      faults.commit?.(lockedId);
+      events.push('commit');
+    },
     rollbackTransaction: async () => undefined,
     releaseConnection: async () => undefined,
     destroy: async () => undefined,
@@ -131,7 +147,7 @@ function setup(withdrawals: Withdrawal[], options: { querying?: string[] } = {})
   const send = vi.fn<JobQueue['send']>(async () => 'job');
   const logger = {
     info: vi.fn<QueryRecoveryLogger['info']>(),
-    warn: vi.fn<QueryRecoveryLogger['warn']>(),
+    warn: vi.fn<QueryRecoveryLogger['warn']>((_fields, message) => void events.push(message)),
   };
   const recovery = createQueryRecovery({
     attemptsDb: db,
@@ -141,6 +157,8 @@ function setup(withdrawals: Withdrawal[], options: { querying?: string[] } = {})
   });
   return {
     statements,
+    events,
+    faults,
     settings,
     jobs,
     configValue,
@@ -327,3 +345,154 @@ it('[AC-B2-06k-U#18] 开关逐单读取：一轮扫描途中关掉打款，之�
   await expect(f.scan()).resolves.toEqual({ scanned: 2, enqueued: 1, manual: 0 });
   expect(f.sentIds()).toEqual(['a']);
 });
+
+it.each(['a:3', 'a:3:review', 'a:3:release'])(
+  '[AC-B2-06k-U#19] 账单里已有该商户单号的，本次执行的任务 %s 还在时也告警一次，仍不补投',
+  async (key) => {
+    const f = setup([withdrawal('a', 12 * HOUR, { billedIn: APP })]);
+    f.jobs.add(key);
+    f.settings.set('payout.enabled', false);
+    for (let round = 1; round <= 2; round += 1) {
+      await expect(f.scan()).resolves.toEqual({ scanned: 1, enqueued: 0, manual: 0 });
+      expect(f.warned(BILLED)).toEqual(
+        Array.from({ length: round }, () => ({
+          withdrawal_id: 'a',
+          out_biz_no: 'Wa',
+          bill_check: '账单未核',
+        })),
+      );
+      expect(f.logger.warn).toHaveBeenCalledTimes(round);
+    }
+    expect(f.sentIds()).toEqual([]);
+  },
+);
+
+it.each([
+  ['取行锁', 'for no key update'],
+  ['查转账尝试', 'from "app"."payout_attempts" where'],
+] as const)(
+  '[AC-B2-06k-U#20] 初筛已满 24 小时、逐单复核时%s失败的，在同一条汇总里与已确认的分开列出',
+  async (_, statement) => {
+    const f = setup([
+      withdrawal('unread', 24 * HOUR),
+      withdrawal('early', 24 * HOUR - 1),
+      withdrawal('old', 30 * HOUR),
+    ]);
+    const refused = new TypeError('synthetic read failure');
+    f.faults.statement = (text, params) => {
+      if (text.includes(statement) && !params.includes('old')) throw refused;
+    };
+    await expect(f.scan()).rejects.toBe(refused);
+    expect(f.sentIds()).toEqual(['old']);
+    expect(f.warned(FAILED).map((fields) => fields['withdrawal_id'])).toEqual(['unread', 'early']);
+    expect(f.warned(OVERDUE)).toEqual([
+      {
+        count: 1,
+        withdrawal_ids: ['old'],
+        unconfirmed_count: 1,
+        unconfirmed_withdrawal_ids: ['unread'],
+        bill_check: '账单未核',
+      },
+    ]);
+  },
+);
+
+it('[AC-B2-06k-U#21] 当轮只有复核失败的单时也有汇总；锁内已读到尝试或状态变化的，之后出错也不列入', async () => {
+  const f = setup([
+    withdrawal('attempted', 30 * HOUR, { whileWaiting: (row) => void (row.attempted = true) }),
+    withdrawal('returned', 30 * HOUR, { whileWaiting: (row) => void (row.status = 'APPROVED') }),
+    withdrawal('unread', 30 * HOUR),
+  ]);
+  const refused = new Error('synthetic failure');
+  f.faults.statement = (text, params) => {
+    if (text.includes('for no key update') && params.includes('unread')) throw refused;
+  };
+  f.faults.commit = () => {
+    throw refused;
+  };
+  await expect(f.scan()).rejects.toBe(refused);
+  expect(f.warned(FAILED)).toHaveLength(3);
+  expect(f.warned(OVERDUE)).toEqual([
+    {
+      count: 0,
+      withdrawal_ids: [],
+      unconfirmed_count: 1,
+      unconfirmed_withdrawal_ids: ['unread'],
+      bill_check: '账单未核',
+    },
+  ]);
+});
+
+it('[AC-B2-06k-U#22] 补投告警写在事务提交之后，提交失败的不写也不计数，其余单照常', async () => {
+  const sound = setup([withdrawal('a', 3 * HOUR)]);
+  await expect(sound.scan()).resolves.toEqual({ scanned: 1, enqueued: 1, manual: 0 });
+  expect(sound.events).toEqual(['commit', RECOVERED]);
+
+  const f = setup([withdrawal('lost', 24 * HOUR), withdrawal('b', 3 * HOUR)]);
+  const refused = new Error('synthetic commit failure');
+  f.faults.commit = (id) => {
+    if (id === 'lost') throw refused;
+  };
+  await expect(f.scan()).rejects.toBe(refused);
+  expect(f.sentIds()).toEqual(['lost', 'b']);
+  expect(f.warned(RECOVERED).map((fields) => fields['withdrawal_id'])).toEqual(['b']);
+  expect(f.warned(FAILED)).toEqual([{ withdrawal_id: 'lost', error_name: 'Error' }]);
+  expect(f.warned(OVERDUE)).toEqual([
+    { count: 1, withdrawal_ids: ['lost'], bill_check: '账单未核' },
+  ]);
+});
+
+it('[AC-B2-06k-U#23] 查询恢复与转账补投的清单各自读取：一类读不到时另一类照常，最后抛第一个错误', async () => {
+  const querying = new RangeError('synthetic read failure');
+  const unsent = new TypeError('synthetic read failure');
+  const run = async (broken: { querying: boolean; unsent: boolean }) => {
+    const f = setup([withdrawal('old', 24 * HOUR)], { querying: ['q1'] });
+    f.faults.statement = (text) => {
+      if (!text.includes('from "app"."withdrawals" as "w"')) return;
+      if (text.includes('not exists') ? broken.unsent : broken.querying)
+        throw text.includes('not exists') ? unsent : querying;
+    };
+    const error: unknown = await f.scan().then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    return { f, error };
+  };
+
+  const first = await run({ querying: true, unsent: false });
+  expect(first.error).toBe(querying);
+  expect(first.f.sentIds()).toEqual(['old']);
+  expect(first.f.warned(RECOVERED)).toHaveLength(1);
+  expect(first.f.warned(OVERDUE)).toHaveLength(1);
+  expect(first.f.warned('payout_recovery_read_failed')).toEqual([
+    { part: 'query', error_name: 'RangeError' },
+  ]);
+
+  const second = await run({ querying: false, unsent: true });
+  expect(second.error).toBe(unsent);
+  expect(second.f.sentIds()).toEqual(['q1']);
+  expect(second.f.warned('payout_recovery_read_failed')).toEqual([
+    { part: 'transfer', error_name: 'TypeError' },
+  ]);
+
+  const both = await run({ querying: true, unsent: true });
+  expect(both.error).toBe(querying);
+  expect(both.f.sentIds()).toEqual([]);
+  expect(both.f.warned('payout_recovery_read_failed')).toHaveLength(2);
+});
+
+it.each([
+  ['payout.enabled', { invalid: true }],
+  ['payout.queue_paused', 'maybe'],
+] as const)(
+  '[AC-B2-06k-U#24] %s 的值无法识别时，日志写明按关闭处理，不写成采用默认值',
+  async (key, value) => {
+    const f = setup([withdrawal('a', 3 * HOUR)]);
+    f.settings.set(key, value);
+    await f.scan();
+    expect(f.sentIds()).toEqual([]);
+    expect(f.logger.warn.mock.calls).toEqual([
+      [{ app_id: APP, config_key: key }, 'payout_transfer_recovery_switch_unrecognized'],
+    ]);
+  },
+);

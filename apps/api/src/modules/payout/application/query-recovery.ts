@@ -18,13 +18,15 @@
 //     queue.send('payout', 'transfer', { withdrawal_id, execute_seq, app_id },
 //       { trx, singletonKey: `${withdrawal_id}:${execute_seq}` })
 // and the alert logger.warn({ withdrawal_id, out_biz_no, execute_seq, bill_check },
-// 'payout_transfer_recovered'), every time it is sent and however often. bill_check is '账单未核' in
-// each of these alerts: until the reconciliation keeps every bill line, the absence of a
-// recon_channel row does not count as checked (BR-WDR-13).
+// 'payout_transfer_recovered'), every time it is sent and however often, once the job's transaction
+// has committed. bill_check is '账单未核' in each of these alerts: until the reconciliation keeps
+// every bill line, the absence of a recon_channel row does not count as checked (BR-WDR-13).
 // Those of them (sent again or not: a switch closed, a job still there, on a bill) that have been
 // without an attempt for ESCALATED_AFTER_MS since EXECUTE are in one more alert a scan,
 // logger.warn({ count, withdrawal_ids, bill_check }, 'payout_transfer_recovery_overdue'): a person
-// looks into them.
+// looks into them. One the scan selected as that old but could not judge under its row lock is in the
+// same alert under unconfirmed_count / unconfirmed_withdrawal_ids (there only when there is one); one
+// found with an attempt or in another state under the lock is not in it.
 // Nothing on the withdrawal changes, needs_manual included (W10 judges by the first transfer
 // attempt): the job goes through ① ② ③ (worker review, release) as after EXECUTE. It is not a retry
 // of a transfer: ④ commits the attempt before ⑤ calls the channel, so in a database that lost no
@@ -32,10 +34,12 @@
 // above. A database restored from a backup is aligned with the bills before this process starts.
 // A withdrawal whose out_biz_no is already on a channel bill (any recon_channel row of it, whatever
 // its status) is not re-sent even without an attempt on record. It only gets the alert
-// logger.warn({ withdrawal_id, out_biz_no, bill_check }, 'payout_transfer_recovery_billed').
+// logger.warn({ withdrawal_id, out_biz_no, bill_check }, 'payout_transfer_recovery_billed'), one a
+// scan, also while a job of it is still there or a switch is closed.
 // The two switches are read as the review and the release read them (transfer-gates.ts readSwitch,
 // straight from PG), under the row lock and right before the job is sent; a key without a row has
-// its registered default there and here, one with a malformed value counts as closed here. Closed:
+// its registered default there and here, one with a malformed value counts as closed here
+// (logger.warn({ app_id, config_key }, 'payout_transfer_recovery_switch_unrecognized')). Closed:
 // no job, no W9, nothing written, one line logger.info({ withdrawal_id, out_biz_no },
 // 'payout_transfer_recovery_switched_off').
 // Everything is judged again under the withdrawal's row lock, which the payout jobs, the review and
@@ -46,7 +50,9 @@
 // B2-06f. payout.enabled / payout.queue_paused do not matter to the queries and needs_manual above
 // (BR-WDR-17), only to the `transfer` job sent again.
 // One withdrawal's failure does not stop the others: it is one warn line (withdrawal_id and the
-// error's name), and the first failure is rethrown after all of them, so the round still fails.
+// error's name), and the first failure is rethrown after all of them, so the round still fails. The
+// two kinds are listed apart in the same way: a list that cannot be read is one warn line
+// (logger.warn({ part, error_name }, 'payout_recovery_read_failed')) and the other kind goes on.
 import type { DB } from '@couli/db';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Logger } from 'pino';
@@ -117,6 +123,16 @@ interface PayingRow {
 interface StrandedRow {
   readonly id: string;
   readonly app_id: string;
+  readonly executed_at: Date | null;
+}
+
+/** EXECUTE was ESCALATED_AFTER_MS ago or earlier. */
+function escalated(executedAt: Date | null, now: Date): boolean {
+  return executedAt !== null && now.getTime() - executedAt.getTime() >= ESCALATED_AFTER_MS;
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
 }
 
 /**
@@ -158,9 +174,8 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
   } as unknown as Pick<Logger, 'warn'>;
 
   /** PAYING, not needs_manual, with a transfer attempt; T = the earliest transfer attempt's `at`. */
-  async function candidates(handle: Kysely<DB>): Promise<PayingRow[]> {
-    const rows = await handle
-      .withSchema('app')
+  async function candidates(app: Kysely<DB>): Promise<PayingRow[]> {
+    const rows = await app
       .selectFrom('withdrawals as w')
       .innerJoin(
         (eb) =>
@@ -190,11 +205,10 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
   }
 
   /** PAYING, not needs_manual, executed at or before `cutoff`, without a transfer attempt. */
-  async function stranded(handle: Kysely<DB>, cutoff: Date): Promise<StrandedRow[]> {
-    return handle
-      .withSchema('app')
+  async function stranded(app: Kysely<DB>, cutoff: Date): Promise<StrandedRow[]> {
+    return app
       .selectFrom('withdrawals as w')
-      .select(['w.id', 'w.app_id'])
+      .select(['w.id', 'w.app_id', 'w.executed_at'])
       .where('w.status', '=', 'PAYING')
       .where('w.needs_manual', '=', false)
       .where('w.executed_at', '<=', cutoff)
@@ -215,6 +229,12 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
       .execute();
   }
 
+  /** readSwitch's warning of a malformed value, named for what this scan does with it. */
+  const switchLogger: QueryRecoveryLogger = {
+    info: (fields, message) => logger.info(fields, message),
+    warn: (fields) => logger.warn(fields, 'payout_transfer_recovery_switch_unrecognized'),
+  };
+
   /** One switch: its registered default without a row, `closed` with a malformed value. */
   async function switchValue(
     trx: Transaction<DB>,
@@ -224,7 +244,7 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
     closed: boolean,
   ): Promise<boolean> {
     if ((await config.configValue(appId, key, trx)) === null) return absent;
-    return readSwitch(config, logger, trx, appId, key, closed);
+    return readSwitch(config, switchLogger, trx, appId, key, closed);
   }
 
   /** payout.enabled on and payout.queue_paused off. */
@@ -238,17 +258,18 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
 
   /**
    * EXECUTE's `transfer` job again for one stranded withdrawal, on one transaction: the row lock
-   * first, then each condition read anew under it. True when a job was enqueued. `overdue` gets the id
-   * of one without an attempt for ESCALATED_AFTER_MS.
+   * first, then each condition read anew under it. True when a job was enqueued and committed; only
+   * then the alert. `judged` gets the id once state and attempts were read under the lock: whether it
+   * has been without an attempt for ESCALATED_AFTER_MS.
    */
   async function resend(
     handle: Kysely<DB>,
     found: StrandedRow,
     cutoff: Date,
     now: Date,
-    overdue: string[],
+    judged: Map<string, boolean>,
   ): Promise<boolean> {
-    return handle.transaction().execute(async (trx) => {
+    const sent = await handle.transaction().execute(async (trx) => {
       const row = await trx
         .withSchema('app')
         .selectFrom('withdrawals')
@@ -260,24 +281,26 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
         .where('executed_at', '<=', cutoff)
         .forNoKeyUpdate()
         .executeTakeFirst();
-      if (row === undefined || row.executed_at === null) return false;
-      if (await attempts.hasTransfer(trx, { appId: row.app_id, withdrawalId: row.id }))
-        return false;
-      if (now.getTime() - row.executed_at.getTime() >= ESCALATED_AFTER_MS) overdue.push(row.id);
-      if (await hasLiveJob(trx, row.id, row.execute_seq)) return false;
+      const unsent =
+        row !== undefined &&
+        !(await attempts.hasTransfer(trx, { appId: row.app_id, withdrawalId: row.id }));
+      judged.set(found.id, unsent && escalated(row.executed_at, now));
+      if (!unsent) return null;
+      // Before the jobs and the switches: a person looks into a billed one whatever they say.
       if (await onChannelBill(trx, row)) {
         logger.warn(
           { withdrawal_id: row.id, out_biz_no: row.out_biz_no, bill_check: BILL_CHECK },
           'payout_transfer_recovery_billed',
         );
-        return false;
+        return null;
       }
+      if (await hasLiveJob(trx, row.id, row.execute_seq)) return null;
       if (!(await switchesOpen(trx, row.app_id))) {
         logger.info(
           { withdrawal_id: row.id, out_biz_no: row.out_biz_no },
           'payout_transfer_recovery_switched_off',
         );
-        return false;
+        return null;
       }
       const payload: TransferJobPayload = {
         withdrawal_id: row.id,
@@ -290,27 +313,41 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
         { ...payload },
         { trx, singletonKey: `${row.id}:${row.execute_seq}` },
       );
-      if (id === null) return false;
-      logger.warn(
-        {
-          withdrawal_id: row.id,
-          out_biz_no: row.out_biz_no,
-          execute_seq: row.execute_seq,
-          bill_check: BILL_CHECK,
-        },
-        'payout_transfer_recovered',
-      );
-      return true;
+      return id === null ? null : row;
     });
+    if (sent === null) return false;
+    logger.warn(
+      {
+        withdrawal_id: sent.id,
+        out_biz_no: sent.out_biz_no,
+        execute_seq: sent.execute_seq,
+        bill_check: BILL_CHECK,
+      },
+      'payout_transfer_recovered',
+    );
+    return true;
   }
 
   return {
     async scan(handle, now) {
-      const rows = await candidates(handle);
+      const app = handle.withSchema('app');
       const schedules = new Map<string, QuerySchedule>();
       let enqueued = 0;
       let manual = 0;
       const failures: unknown[] = [];
+      /** The withdrawals of one kind; a failure is logged and kept, and the other kind goes on. */
+      const list = async <T>(
+        part: 'query' | 'transfer',
+        read: () => Promise<T[]>,
+      ): Promise<T[]> => {
+        try {
+          return await read();
+        } catch (error: unknown) {
+          failures.push(error);
+          logger.warn({ part, error_name: errorName(error) }, 'payout_recovery_read_failed');
+          return [];
+        }
+      };
       /** One withdrawal's step; its failure is logged and kept, and the next one goes on. */
       const each = async (withdrawalId: string, step: () => Promise<void>): Promise<void> => {
         try {
@@ -318,10 +355,7 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
         } catch (error: unknown) {
           failures.push(error);
           logger.warn(
-            {
-              withdrawal_id: withdrawalId,
-              error_name: error instanceof Error ? error.name : typeof error,
-            },
+            { withdrawal_id: withdrawalId, error_name: errorName(error) },
             'payout_recovery_withdrawal_failed',
           );
         }
@@ -371,18 +405,31 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
           );
         }
       };
+      const rows = await list('query', () => candidates(app));
       for (const row of rows) await each(row.id, () => recoverQuery(row));
       const cutoff = instant(now, now.getTime() - STRANDED_AFTER_MS);
-      const unsent = await stranded(handle, cutoff);
-      const overdue: string[] = [];
+      const unsent = await list('transfer', () => stranded(app, cutoff));
+      const judged = new Map<string, boolean>();
       for (const found of unsent) {
         await each(found.id, async () => {
-          if (await resend(handle, found, cutoff, now, overdue)) enqueued += 1;
+          if (await resend(handle, found, cutoff, now, judged)) enqueued += 1;
         });
       }
-      if (overdue.length > 0) {
+      const overdue = unsent.filter(({ id }) => judged.get(id) === true).map(({ id }) => id);
+      const unconfirmed = unsent
+        .filter(({ id, executed_at }) => !judged.has(id) && escalated(executed_at, now))
+        .map(({ id }) => id);
+      if (overdue.length > 0 || unconfirmed.length > 0) {
         logger.warn(
-          { count: overdue.length, withdrawal_ids: overdue, bill_check: BILL_CHECK },
+          {
+            count: overdue.length,
+            withdrawal_ids: overdue,
+            ...(unconfirmed.length > 0 && {
+              unconfirmed_count: unconfirmed.length,
+              unconfirmed_withdrawal_ids: unconfirmed,
+            }),
+            bill_check: BILL_CHECK,
+          },
           'payout_transfer_recovery_overdue',
         );
       }
