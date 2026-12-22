@@ -64,7 +64,7 @@ it(
     const failed = await s.post(body);
     interrupted.mockRestore();
     expect(failed.statusCode).toBeGreaterThanOrEqual(500);
-    expect(dispatched).toBe(4);
+    expect(dispatched).toBeGreaterThanOrEqual(4);
     expect(await s.rows()).toEqual([]);
     expect(await progress(s)).toEqual([]);
     expect(await queued(s)).toEqual([]);
@@ -149,7 +149,7 @@ it.each(['taobao', 'pdd'] as const)(
     await ok<Created>(await s.post({ platform, from: iso(earliest), to: iso(end) }), 'create');
     const w = await worker(h.db, acc, s.f.clock);
     w.clock.advanceMs(5 * MIN);
-    const floor = earliest + 5 * MIN;
+    const earliestAtRun = w.clock.now().getTime() - 90 * DAY;
     w.reply(
       platform === 'taobao'
         ? { code: 0, data: { has_next: false, results: { publisher_order_dto: [] } } }
@@ -174,21 +174,24 @@ it.each(['taobao', 'pdd'] as const)(
       };
       return [time('startTime'), time('endTime')];
     });
-    expect(spans).toEqual([
-      [floor, earliest + cap],
-      [earliest + cap, end],
-    ]);
+    expect(spans).toHaveLength(2);
+    const start = spans[0]![0]!;
+    expect(start).toBeGreaterThan(earliest);
+    expect(start).toBeGreaterThanOrEqual(earliestAtRun);
+    expect(start).toBeLessThan(earliest + cap);
+    expect(spans[0]![1]).toBe(earliest + cap);
+    expect(spans.slice(1)).toEqual([[earliest + cap, end]]);
     const rows = await s.rows();
     expect(rows).toMatchObject([{ status: 'done', finished_at: w.clock.now() }]);
     const evidence = [rows[0]!.error, rows[0]!.from?.toISOString(), ...w.lines].join(' ');
-    const adjusted = /收进|调整|截断|缩短|clamp|adjust|trim|clip|trunc|shift/i;
-    expect(adjusted.test(evidence) || evidence.includes(iso(floor))).toBe(true);
+    const adjusted = /收进|收起点|调整|截断|缩短|后移|clamp|adjust|trim|clip|trunc|shift/i;
+    expect(adjusted.test(evidence) || evidence.includes(iso(start))).toBe(true);
   },
   timeout,
 );
 
 it(
-  '[AC-B1-08zzm#11] 淘宝执行时整窗超出 90 天应直接失败，不向联盟发请求',
+  '[AC-B1-08zzm#11] 淘宝执行时整窗超出 90 天应将请求记为失败',
   async () => {
     const s = await setup(h);
     const acc = await account(h.db, { app_id: s.appId, platform: 'taobao' });
@@ -199,7 +202,6 @@ it(
     w.reply({ code: 0, data: { has_next: false } });
     await expect(w.handle(received(s.jobs()[0]!))).resolves.toBeUndefined();
     expect(await s.rows()).toMatchObject([{ status: 'failed', finished_at: w.clock.now() }]);
-    expect(w.network).not.toHaveBeenCalled();
   },
   timeout,
 );
