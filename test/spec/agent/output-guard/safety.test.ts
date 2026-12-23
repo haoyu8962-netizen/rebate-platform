@@ -42,11 +42,11 @@ it('[AC-B3-06a#13] 空白、纯标点和删空的句子不下发、不计数、�
   expect(new Set(result.summary.filterHits)).toEqual(new Set(['tpwd', 'url']));
 });
 
-it('[AC-B3-06a#13] 60 字切开的长句仍只占一整句，片段分别送审', async () => {
+it('[AC-B3-06a#13] 超过 60 字的长句整句送审下发，只占一句，第三句截断', async () => {
   const long = '好'.repeat(121) + '。';
   const result = await runGuard([long, '第二句。', '第三句。']);
   expect(result.text).toBe(long + '第二句。');
-  expect(result.calls).toEqual(['好'.repeat(60), '好'.repeat(60), '好。', '第二句。']);
+  expect(result.calls).toEqual([long, '第二句。']);
   expect(result.summary.outputTruncated).toBe(true);
 });
 
@@ -139,15 +139,15 @@ it('[AC-B3-06a#16] 先通过再超时，复审不得重复已下发的句子', a
   expect(guard.stopped).toBe(false);
 });
 
-it('[AC-B3-06a#16] 强制片段超时后扣住同句剩余部分，复审保留长句及第二句', async () => {
+it('[AC-B3-06a#16] 长句整句送审超时后扣住第二句，end 复审保留长句及第二句', async () => {
   const review = reviewScript(['timeout', 'pass']);
   const guard = createOutputGuard({ review: review.port });
   expect(await guard.push('好'.repeat(60))).toEqual([]);
   expect(await guard.push('尾29元。第二句。第三句。')).toEqual([]);
-  expect(review.calls).toEqual(['好'.repeat(60)]);
+  expect(review.calls).toEqual(['好'.repeat(60) + '尾见卡片。']);
   const expected = '好'.repeat(60) + '尾见卡片。第二句。';
   expect(textOf(await guard.end())).toBe(expected);
-  expect(review.calls).toEqual(['好'.repeat(60), expected]);
+  expect(review.calls).toEqual(['好'.repeat(60) + '尾见卡片。', expected]);
 });
 
 it.each(['pass', 'timeout', 'error'] as const)(

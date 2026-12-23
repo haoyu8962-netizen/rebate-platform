@@ -42,11 +42,11 @@ it.each(droppedSentences)('[AC-B3-06e#15] 丢弃的句子不送审 %j', async (i
 it.each([
   ['好'.repeat(60) + '这款是全网最低' + '好'.repeat(60) + '。下一句照常。', '好'.repeat(60)],
   ['好'.repeat(57) + '全网最低，值得买。下一句照常。', '好'.repeat(57) + '全网最'],
-] as const)('[AC-B3-06e#16] 60 字切分后仍按同一句判定 %j', async (input, sentBeforeHit) => {
+] as const)('[AC-B3-06e#16] 60 字切分后仍按同一句判定 %j', async (input) => {
   for (const deltas of [[input], Array.from(input)]) {
     const result = await runWithBannedWords(deltas);
-    expect(result.text, JSON.stringify(deltas)).toBe(sentBeforeHit + '下一句照常。');
-    expect(result.calls).toEqual([sentBeforeHit, '下一句照常。']);
+    expect(result.text, JSON.stringify(deltas)).toBe('下一句照常。');
+    expect(result.calls).toEqual(['下一句照常。']);
     expect(result.summary.filterHits).toContain('banned_word');
   }
 });

@@ -1,6 +1,6 @@
 // B3-06e · BR-AI-06 补条「禁用词」「缓冲上限」: the stream entry's OutputGuard options — the BR-TEXT-13
 // matcher for model text and agent.guard.buffer_max_chars of the run's app (a whole number ≥ 1,
-// else 2000). Synthetic only.
+// read as at least 200 (owner decision 2026-12-04), else 2000). Synthetic only.
 import { expect, it, vi } from 'vitest';
 import { getBannedWords } from '../../../content/index.ts';
 import { bufferMaxChars, guardOptions } from './agent-body.ts';
@@ -35,8 +35,12 @@ it('[AC-B3-06e#13] listed words as written, in list order, once each, no field a
 });
 
 it.each([
-  [100, 100],
-  [1, 1],
+  [100, 200],
+  [1, 200],
+  [199, 200],
+  [200, 200],
+  [201, 201],
+  [300, 300],
   [2500, 2500],
   [undefined, 2000],
   ['abc', 2000],
@@ -65,10 +69,10 @@ it('[AC-B3-06e#21] no reader or a failed read is the default 2000', async () => 
 it('[AC-B3-06e#21] each run reads its own app: no value is kept across apps or runs', async () => {
   const c = config({ a: 100, b: 300 });
   const port = guardOptions(c.reader);
-  expect((await port.forRun('a')).bufferMaxChars).toBe(100);
+  expect((await port.forRun('a')).bufferMaxChars).toBe(200);
   expect((await port.forRun('b')).bufferMaxChars).toBe(300);
   expect((await port.forRun('c')).bufferMaxChars).toBe(2000);
-  expect((await port.forRun('a')).bufferMaxChars).toBe(100);
+  expect((await port.forRun('a')).bufferMaxChars).toBe(200);
   expect(c.configValue.mock.calls).toEqual([
     ['a', KEY],
     ['b', KEY],

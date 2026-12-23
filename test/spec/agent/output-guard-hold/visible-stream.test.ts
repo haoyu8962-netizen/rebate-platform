@@ -62,20 +62,20 @@ it(
   },
 );
 
-it('[AC-B3-06g#12] 拼接已下发文字命中禁用词时丢弃后续，丢句照占句数', async () => {
+it('[AC-B3-06g#12] 命中禁用词的句子整句不发；拼接已下发文字命中禁用词时丢弃后续，丢句照占句数', async () => {
   const sixtyChars =
     '这款适合日常通勤，容量够放雨伞和水杯，肩带也可以调节，如果你更在意轻便，可以先看卡片里的尺寸和重量，这一款卖家还号称全网';
   const padding = '好'.repeat(57);
   const cases = [
-    { input: `这款全网 ${longLink} 最低。`, prefix: '这款全网' },
+    { input: `这款全网 ${longLink} 最低。`, text: '', outputTruncated: false },
     {
       input: `${sixtyChars} https://example.com 最低。最低档也适合通勤。`,
-      text: sixtyChars,
+      text: '最低档也适合通勤。',
       outputTruncated: false,
     },
     {
       input: `${padding}全网最低，值得买。低价好物可以看看。`,
-      text: `${padding}全网最`,
+      text: '低价好物可以看看。',
       outputTruncated: false,
     },
     {
@@ -96,12 +96,8 @@ it('[AC-B3-06g#12] 拼接已下发文字命中禁用词时丢弃后续，丢句�
       const context = `${mode} ${JSON.stringify(example.input)}`;
       expect(result.summary.filterHits, context).toContain('banned_word');
       expect(modelTextBannedWords(result.text), context).toEqual([]);
-      if ('prefix' in example) {
-        expect(result.text.startsWith(example.prefix), context).toBe(true);
-      } else {
-        expect(result.text, context).toBe(example.text);
-        expect(result.summary.outputTruncated, context).toBe(example.outputTruncated);
-      }
+      expect(result.text, context).toBe(example.text);
+      expect(result.summary.outputTruncated, context).toBe(example.outputTruncated);
     }
   }
 });
