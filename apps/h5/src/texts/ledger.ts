@@ -76,9 +76,7 @@ export const ledgerTexts = {
   collapse: '收起月份',
   /** 全部加载完后的到底提示（画板 Ledger）。 */
   end: '没有更多记录了',
-  /** 下一页加载失败；已显示的流水保留。 */
-  moreFailed: '更多记录加载失败',
-  retry: '重试',
+  retry: t('state.retry'),
   /** 已有流水时下拉刷新失败（10405 改用字典 error.10405）；已显示的流水保留。 */
   refreshFailed: '刷新失败',
   /** 下拉刷新进行中。 */

@@ -273,7 +273,7 @@ it('[AC-B4-08-LEDGER-UNIT#6] 行内重试成功保留翻页失败栏，触底不
   mount(http.api);
   const retry = await screen.findByRole('button', { name: ledgerTexts.retry });
   reachBottom();
-  await screen.findByText(ledgerTexts.moreFailed);
+  expect((await screen.findByRole('alert')).textContent).toBe(t('state.load_failed.title'));
   fireEvent.click(retry);
   await screen.findByText(/1\.01/);
   reachBottom();
@@ -283,9 +283,62 @@ it('[AC-B4-08-LEDGER-UNIT#6] 行内重试成功保留翻页失败栏，触底不
     'second',
     null,
   ]);
-  expect(screen.getByRole('alert').textContent).toBe(ledgerTexts.moreFailed);
+  expect(screen.getByRole('alert').textContent).toBe(t('state.load_failed.title'));
   fireEvent.click(screen.getByRole('button', { name: ledgerTexts.retry }));
   await screen.findByText(/2\.02/);
   expect(http.requests[3]?.searchParams.get('cursor')).toBe('second');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('[AC-F1-12b-LEDGER#14] 下拉刷新禁用加载更早，失败后移除按钮和继续加载的提示', async () => {
+  const refresh = Promise.withResolvers<Response>();
+  const http = fakeApi((_url, count) => (count === 1 ? page(101, 'c1') : refresh.promise));
+  mount(http.api);
+  fireEvent.click(await screen.findByRole('button', { name: ledgerTexts.filters.self }));
+  const earlier = () => screen.queryByRole('button', { name: ledgerTexts.loadEarlier });
+  expect(earlier()?.hasAttribute('disabled')).toBe(false);
+  expect(screen.getByText(ledgerTexts.partial)).toBeTruthy();
+  pullDown();
+  expect(earlier()?.hasAttribute('disabled')).toBe(true);
+  refresh.resolve(reply(null, 50001, 500));
+  await screen.findByText(ledgerTexts.refreshFailed);
+  expect(earlier()).toBeNull();
+  expect(screen.queryByText(ledgerTexts.partial)).toBeNull();
+  expect(screen.getByText('+¥1.01')).toBeTruthy();
+});
+
+it('[AC-F1-12b-LEDGER#15] 两次骨架各播报一次，翻页失败只显示标题和重试，刷新中禁用重试', async () => {
+  const first = Promise.withResolvers<Response>();
+  const more = Promise.withResolvers<Response>();
+  const refresh = Promise.withResolvers<Response>();
+  const http = fakeApi((_url, count) => [first, more, refresh][count - 1]!.promise);
+  mount(http.api);
+  const loading = () => screen.queryAllByText(t('state.loading'));
+  expect(loading()).toHaveLength(1);
+  first.resolve(page(101, 'c1'));
+  await screen.findByText('+¥1.01');
+  expect(loading()).toHaveLength(0);
+  reachBottom();
+  await waitFor(() => expect(loading()).toHaveLength(1));
+  more.resolve(reply(null, 50001, 500));
+  const retry = await screen.findByRole('button', { name: t('state.retry') });
+  expect(loading()).toHaveLength(0);
+  expect(screen.getByRole('alert').textContent).toBe(t('state.load_failed.title'));
+  expect(screen.queryByText(t('state.load_failed.desc'))).toBeNull();
+  expect(retry.hasAttribute('disabled')).toBe(false);
+  pullDown();
+  expect(retry.hasAttribute('disabled')).toBe(true);
+  refresh.resolve(page(202));
+  await screen.findByText('+¥2.02');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('[AC-F1-12c-LEDGER#6] 邀请入账用返利强调色，当天会计日与说明同一行', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.parse('2026-10-11T16:00:00Z'));
+  const item = { ...entry(101), ledger_type: 'REFERRAL_CREDIT', sub_type: 'DIRECT', masked: true };
+  mount(fakeApi(() => reply({ items: [item], next_cursor: null })).api);
+  const amount = await screen.findByText('+¥1.01');
+  expect(amount.classList.contains('text-couli-rebate-text')).toBe(true);
+  expect(screen.getByText(`${ledgerTexts.referralHint} · 10-12`)).toBeTruthy();
 });

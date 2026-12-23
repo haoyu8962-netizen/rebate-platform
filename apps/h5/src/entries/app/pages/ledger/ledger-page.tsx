@@ -119,6 +119,19 @@ function RowSkeleton(): ReactElement {
   );
 }
 
+function LoadingRows({ first = false }: { first?: boolean }): ReactElement {
+  return (
+    <Card padding="inline">
+      <span role="status" className="sr-only">
+        {ledgerText('state.loading')}
+      </span>
+      <RowSkeleton />
+      {first && <RowSkeleton />}
+      {first && <RowSkeleton />}
+    </Card>
+  );
+}
+
 /** 当前文档是否滚在顶部（下拉刷新只在顶部起手时生效）。 */
 function atTop(): boolean {
   const scrolled = document.scrollingElement?.scrollTop ?? 0;
@@ -389,11 +402,7 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
   if (data === undefined) {
     return (
       <Page>
-        <Card padding="inline">
-          <RowSkeleton />
-          <RowSkeleton />
-          <RowSkeleton />
-        </Card>
+        <LoadingRows first />
       </Page>
     );
   }
@@ -433,32 +442,24 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
     );
   }
 
+  const blocked = isFetching || isRefreshing || retrying !== null;
   let footer: ReactElement | null = null;
   if (isFetchingNextPage) {
-    footer = (
-      <Card padding="inline">
-        <RowSkeleton />
-      </Card>
-    );
+    footer = <LoadingRows />;
   } else if (moreFailed && hasNextPage) {
     footer = (
       <div className="flex min-h-11 items-center justify-center gap-couli-3">
         <p role="alert" className={CAPTION}>
-          {ledgerTexts.moreFailed}
+          {ledgerText('state.load_failed.title')}
         </p>
-        <Button variant="text" disabled={retrying !== null} onClick={loadMore}>
+        <Button variant="text" disabled={blocked} onClick={loadMore}>
           {ledgerTexts.retry}
         </Button>
       </div>
     );
   } else if (canLoadMore && (filter !== 'all' || typeof IntersectionObserver === 'undefined')) {
     footer = (
-      <Button
-        variant="secondary"
-        fullWidth
-        disabled={isFetching || retrying !== null}
-        onClick={loadMore}
-      >
+      <Button variant="secondary" fullWidth disabled={blocked} onClick={loadMore}>
         {ledgerTexts.loadEarlier}
       </Button>
     );
@@ -494,7 +495,7 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
         <p role="status" className={`${CAPTION} py-couli-6 text-center`}>
           {hasNextPage ? ledgerTexts.noLoadedMatches : ledgerTexts.noMatches}
         </p>
-      ) : filter !== 'all' && hasNextPage ? (
+      ) : filter !== 'all' && hasNextPage && !refreshFailed ? (
         <p className={CAPTION}>{ledgerTexts.partial}</p>
       ) : null}
       {groups.length > 1 ? (
@@ -544,7 +545,7 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
                 row={row}
                 open={open}
                 retrying={retrying?.items.includes(entry) ?? false}
-                blocked={isFetching || isRefreshing || retrying !== null}
+                blocked={blocked}
                 asked={askedEntry === entry}
                 onRestored={clearAsked}
                 onRetry={() => retryPage(entry)}
@@ -596,7 +597,7 @@ function Figures({ row }: { row: LedgerRow }): ReactElement {
     <span className="h5-ledger-figures">
       <span
         className={`text-couli-body leading-couli-body font-couli-semibold tabular-nums [overflow-wrap:anywhere] ${
-          row.accent ? 'text-couli-status-success-text' : 'text-couli-text-primary'
+          row.accent ? 'text-couli-rebate-text' : 'text-couli-text-primary'
         }`}
       >
         <Value text={row.amount} />
@@ -617,11 +618,10 @@ function RowContent({ row }: { row: LedgerRow }): ReactElement {
     <span className="flex w-full min-w-0 flex-wrap items-center gap-couli-2">
       <span className="flex min-w-0 flex-1 basis-24 flex-col gap-couli-1">
         <span className={TITLE}>{row.name}</span>
-        {row.hint === null ? null : (
-          <span className={`${CAPTION} [overflow-wrap:anywhere]`}>{row.hint}</span>
-        )}
         {row.failed ? null : <Details row={row} />}
-        <span className={`${CAPTION} tabular-nums [overflow-wrap:anywhere]`}>{row.date}</span>
+        <span className={`${CAPTION} tabular-nums [overflow-wrap:anywhere]`}>
+          {row.hint === null ? row.date : `${row.hint} · ${row.date}`}
+        </span>
       </span>
       {row.failed ? null : <Figures row={row} />}
     </span>
