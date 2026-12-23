@@ -33,7 +33,8 @@
 //        not take the success the union may still report (D10-699 reopens API rows only). A success
 //        without deduction → recorded in place (applied; the deduction becomes NULL) and, on a
 //        CREDITED order, still waiting, as a reported success. A WAIT_COMMISSION row without a
-//        deduction is a reported success, or cannot be told from one: FAILED after it is a duplicate;
+//        deduction is a reported success, or cannot be told from one: FAILED after it is a duplicate,
+//        with the same alert when the union's API reports it on a row of another source (D10-4415);
 //      - anything else on a stored key (a replay, a closed SUCCEEDED row, an ADMIN / IMPORT FAILED
 //        row, FAILED → PROCESSING / WAIT_COMMISSION, FAILED again) → duplicate, nothing written,
 //        never a second clawback.
@@ -352,6 +353,24 @@ function withoutResult(stored: OrderRightsRow): boolean {
  */
 function failsWaiting(stored: OrderRightsRow, status: StoredStatus, rebateStatus: string): boolean {
   return withoutResult(stored) && status === 'FAILED' && isAfterCredit(rebateStatus);
+}
+
+/**
+ * A failure of the union's API on a waiting row it did not create: the row keeps waiting and a person
+ * is alerted, whether or not the row still has its deduction (D10-4415). Same orders as failsWaiting.
+ */
+function failureNotTaken(
+  stored: OrderRightsRow,
+  input: RightsRecordInput,
+  status: StoredStatus,
+  rebateStatus: string,
+): boolean {
+  return (
+    stored.status === 'WAIT_COMMISSION' &&
+    status === 'FAILED' &&
+    isAfterCredit(rebateStatus) &&
+    fromApiOnOtherSource(stored, input)
+  );
 }
 
 /**
@@ -943,7 +962,7 @@ export function createRightsCommandPort(deps: RightsCommandDependencies): Rights
       const unpriced = unpricedAfterClosed(stored, input);
       const reopens = !unpriced && reopensAsSucceeded(stored, input, status);
       const failed = failsWaiting(stored, status, order.rebate_status);
-      const kept = failed && fromApiOnOtherSource(stored, input);
+      const kept = failureNotTaken(stored, input, status, order.rebate_status);
       const resolves =
         (failed && !kept) ||
         (stored.status === 'PROCESSING' && status !== 'PROCESSING') ||

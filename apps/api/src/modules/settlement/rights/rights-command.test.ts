@@ -537,6 +537,43 @@ it('[AC-B2-04zzt-U#12] CLAWED_BACK 订单上已报过成功（应扣佣金为空
   expect(t.alerts()).toEqual([]);
 });
 
+it.each([
+  ['CREDITED', 'ADMIN'],
+  ['CREDITED', 'IMPORT'],
+  ['CLAWED_BACK', 'ADMIN'],
+  ['CLAWED_BACK', 'IMPORT'],
+])(
+  '[AC-B2-04zzt-U#27] %s 订单上 %s 来源、应扣佣金为空、还在等的记录：接口连报两次失败，都是 duplicate、什么都不写，只告警一次；导入再报失败仍是 duplicate，不另告警',
+  async (rebateStatus, source) => {
+    const stored = waitingRow({ source, deduction_commission_fen: null });
+    const t = setup(rebateStatus, stored, { rights_pending: true });
+    expect(await t.record({ status: 'FAILED' })).toEqual({ kind: 'duplicate' });
+    expect(await t.record({ status: 'FAILED', deduction_commission_fen: 0n })).toEqual({
+      kind: 'duplicate',
+    });
+    expect(t.alerts()).toEqual([KEPT]);
+    expect(await t.record({ status: 'FAILED', source: 'IMPORT' })).toEqual({ kind: 'duplicate' });
+    expect(t.alerts()).toEqual([KEPT]);
+    expect(written()).toBeUndefined();
+    expect(store.resolvePending).not.toHaveBeenCalled();
+    expect(store.casRightsPending).not.toHaveBeenCalled();
+    expect(t.clawback).not.toHaveBeenCalled();
+    expect(t.appendAction).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['CREDITED', 'CLAWED_BACK'])(
+  '[AC-B2-04zzt-U#28] 对照：%s 订单上接口来源、应扣佣金为空、还在等的记录，接口报失败：duplicate、不写、不告警',
+  async (rebateStatus) => {
+    const t = setup(rebateStatus, waitingRow({ deduction_commission_fen: null }), {
+      rights_pending: true,
+    });
+    expect(await t.record({ status: 'FAILED' })).toEqual({ kind: 'duplicate' });
+    expect(written()).toBeUndefined();
+    expect(t.alerts()).toEqual([]);
+  },
+);
+
 type Row = Record<string, unknown>;
 
 const same = (a: unknown, b: unknown) =>
