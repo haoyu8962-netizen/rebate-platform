@@ -12,7 +12,7 @@ refs: [BR-AI-04, BR-AI-06, BR-AI-24]
 refs_hash:
   BR-AI-04: 4fe58e8dbcf4
   BR-AI-06: fd5776dff672
-  BR-AI-24: e6144dd5290b
+  BR-AI-24: 9dbcd7cd8900
 contract_sections: ['8.1', '8.2', '8.3']
 deps: []
 paths:

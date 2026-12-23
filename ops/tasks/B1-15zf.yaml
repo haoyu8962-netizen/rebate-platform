@@ -20,12 +20,12 @@ type: test-change
 # 后续，FU-DELETION-REPLAY-PROCESSING-SPEC（编排 D10-4481）：注销单已在处理中时，重复申请返回原单，这一种还没有用例；不为它加写测。
 refs: [BR-ID-01, BR-ID-06, BR-ID-13, BR-ID-27, BR-ID-39, BR-WDR-03, BR-WDR-07]
 refs_hash:
-  BR-ID-01: 4a64733e3985
+  BR-ID-01: 644aa2d4f3f4
   BR-ID-06: 44bb798ba7e3
-  BR-ID-13: cfc951cf0d88
-  BR-ID-27: 5585dd40cd23
+  BR-ID-13: 7f9b374bda34
+  BR-ID-27: a5dbd1556585
   BR-ID-39: e4fe6ce10a72
-  BR-WDR-03: 15fa0e1361e5
+  BR-WDR-03: 4b574157d1bf
   BR-WDR-07: 96412e5125e5
 deps: [B1-15ze]
 paths:

@@ -7,7 +7,7 @@ type: impl
 refs: [BR-PRICE-12, BR-ATTR-05]
 refs_hash:
   BR-PRICE-12: 6aa98fc3ce46
-  BR-ATTR-05: 06664391f2d7
+  BR-ATTR-05: d6cb12ff34c5
 deps: [B1-07b, B1-02m]
 paths:
   - 'apps/api/src/modules/parsing/http/public/parse-input.controller.ts'

@@ -7,11 +7,11 @@ type: impl
 refs: [BR-CALC-02, BR-CALC-04, BR-CALC-13, BR-FUND-04, BR-FUND-05, BR-FUND-19]
 refs_hash:
   BR-CALC-02: 5d57762e8a33
-  BR-CALC-04: 6a3c3082b870
+  BR-CALC-04: b93b1141be49
   BR-CALC-13: 194c980d806d
-  BR-FUND-04: c035914a64d2
+  BR-FUND-04: daf1a2128028
   BR-FUND-05: 972b05594c07
-  BR-FUND-19: bdfa800fe571
+  BR-FUND-19: 7c2f294ae301
 deps: []
 paths:
   - 'packages/domain/src/settlement/credit/**'

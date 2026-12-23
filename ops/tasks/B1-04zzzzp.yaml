@@ -14,8 +14,8 @@ type: impl
 # 不在本单：长期未完成尝试的巡检（FU-FILING-ATTEMPT-PATROL）；换应用旧 state（FU-TAOBAO-OAUTH-APP-ROTATION）；淘宝接口实测（FU-TB-05-DUP-LOOKUP）；尝试表 state 外键约束 app / user（已登 FU）。
 refs: [BR-ID-17, BR-ATTR-05]
 refs_hash:
-  BR-ID-17: abf653e68588
-  BR-ATTR-05: 06664391f2d7
+  BR-ID-17: 992220f01b49
+  BR-ATTR-05: d6cb12ff34c5
 deps: []
 paths:
   - 'apps/api/src/modules/linking/{application/{union-auth-state,union-auth-url,link-open-taobao,union-binding-exchanger,union-bindings,union-filing-attempts,shop-open,shop-open.test}.ts,infra/{auth-apps,auth-apps.test,union-filing-attempts.test}.ts,linking.module.ts}'

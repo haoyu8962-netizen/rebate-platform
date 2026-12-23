@@ -12,9 +12,9 @@ type: impl
 # 2026-11-21 补丁 1（funds，编排 D10-2417）：拆两张，本单收窄为 ①②④⑤（ledger：执行时 CAS、（差错单，用户）唯一、红冲退回 processing、拒人工关联对外差错单；契约只给创建 / 批准登记 20902 recon_diff），③ 与预填单的批准 / 驳回归 B2-17a。涉及用户名单在登记差错单时写进差错单，名单为空或存量差错单按只涉及正在调账的这一个用户；红冲时差错单不存在或不在 adjusted 就不动；差错单状态沿用带条件的更新（FU-RECON-DIFF-STATE-MACHINE）。8 条冻结用例对同一张差错单连续执行多张调账，改为每张各种一张差错单、期望值不改（modify_existing，D10-1670 委托）；[AC-B2-12c#6] 只换夹具、期望不改，登记在下（ruling D10-3191）。标题按门禁保留原文。 2026-11-26 补丁 2（funds，编排 D10-3185）：上面两处旧注释改为现状。paths 去掉 payout（①②④⑤ 都在 ledger：调账读提现单走 payout 已有的只读端口 withdrawal-adjust-ref.ts，经 app.module 装配，本单不改它），加 tools/ci/lint-migrations.test.ts——新表 adjustment_recon_diffs 按前缀 adjust 被迁移门禁判为资金表，那份显式期望集合机械加一行（照 D10-3125 / B1-06zh 先例，单独一个提交，不动 lint-migrations.ts 与别的期望）。迁移形状写在任务书：新表 app.adjustment_recon_diffs（调账单 × 差错单 × 用户，部分唯一索引兜底 ②）与 app.recon_diffs.involved_user_ids（登记时写入的涉及用户名单）；迁移号开工时按主干取，落地前再核。
 refs: [BR-FUND-24, BR-WDR-23, BR-WDR-05]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
+  BR-FUND-24: 9516a8fee09f
   BR-WDR-23: 7e643fce9aca
-  BR-WDR-05: 775e11ed8bd8
+  BR-WDR-05: 6a923df9c54f
 deps: []
 paths:
   - 'apps/api/src/modules/ledger/**'

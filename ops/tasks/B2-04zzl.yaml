@@ -7,7 +7,7 @@ type: impl
 refs: [BR-ATTR-26, BR-FUND-08]
 refs_hash:
   BR-ATTR-26: 2764b31ac92d
-  BR-FUND-08: 4135d1b47230
+  BR-FUND-08: e929b3d97131
 deps: [CT-24zzf, B2-04zzlt]
 paths:
   - 'apps/api/src/modules/settlement/application/blacklist-clawback*.ts'

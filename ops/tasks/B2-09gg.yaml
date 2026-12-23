@@ -10,7 +10,7 @@ type: impl
 refs: [BR-FUND-22, BR-ID-36]
 refs_hash:
   BR-FUND-22: d828bb22b212
-  BR-ID-36: a1ba5ce1e5fe
+  BR-ID-36: 5673d7c75bb8
 deps: [CT-24zzh, B2-09gd]
 paths:
   - 'apps/api/src/app.module.ts'

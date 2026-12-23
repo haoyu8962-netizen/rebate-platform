@@ -9,7 +9,7 @@ type: impl
 # 第二步（events 表按日分区、90 天清理配置、其余事件校验与落库、三端与 H5 生成代码）不在本单，编排之后另派。
 refs: [BR-ATTR-21]
 refs_hash:
-  BR-ATTR-21: f2be8ec56076
+  BR-ATTR-21: 7e255ff1aa7c
 deps: [CT-13d]
 paths:
   - 'apps/api/src/modules/linking/**'

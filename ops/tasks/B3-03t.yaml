@@ -10,9 +10,9 @@ type: impl
 # 验收：规则测试 test/spec/agent/model-wiring/**（Codex 先写、先红）。合并后生产不变：主干路由文件为空 → 不建模型路径（无模型帧与今天相同，零外发请求）。RV2（platform/config、app.module、specs/、prompts/、infra/ 未列入 risk-map），码评审 money + 独立 Claude。
 refs: [BR-AI-14, BR-AI-21, BR-AI-16]
 refs_hash:
-  BR-AI-14: baabccb5a4f1
+  BR-AI-14: 013153b4a7c9
   BR-AI-21: c569f8bb74db
-  BR-AI-16: ccd19b96b346
+  BR-AI-16: 1cbb1d4bc7f1
 deps: [B3-03j, B3-03m, B3-03n, B3-03p, B3-03q, B3-03r, B3-05s, B3-09o, B3-09n]
 paths:
   - 'specs/agent-consent-vendors.yaml'

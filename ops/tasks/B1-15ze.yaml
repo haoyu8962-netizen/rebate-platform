@@ -8,21 +8,21 @@ type: impl
 # prettier-ignore
 refs: [BR-ID-01, BR-ID-05, BR-ID-06, BR-ID-08, BR-ID-13, BR-ID-25, BR-ID-27, BR-ID-28, BR-ID-39, BR-WDR-02, BR-WDR-03, BR-WDR-07, BR-WDR-31, BR-ATTR-17, BR-ATTR-31, BR-FUND-16]
 refs_hash:
-  BR-ID-01: 4a64733e3985
+  BR-ID-01: 644aa2d4f3f4
   BR-ID-05: 3aed9928d039
   BR-ID-06: 44bb798ba7e3
   BR-ID-08: 771953f2804d
-  BR-ID-13: cfc951cf0d88
-  BR-ID-25: 9a43dde7306c
-  BR-ID-27: 5585dd40cd23
+  BR-ID-13: 7f9b374bda34
+  BR-ID-25: 19dac6123041
+  BR-ID-27: a5dbd1556585
   BR-ID-28: 0723f447192c
   BR-ID-39: e4fe6ce10a72
-  BR-WDR-02: 6f4d3ee80f57
-  BR-WDR-03: 15fa0e1361e5
+  BR-WDR-02: c12ffbd7590d
+  BR-WDR-03: 4b574157d1bf
   BR-WDR-07: 96412e5125e5
-  BR-WDR-31: 68daff882201
+  BR-WDR-31: db1fd70dc2c9
   BR-ATTR-17: 021f86496cd1
-  BR-ATTR-31: 853082f204ef
+  BR-ATTR-31: 0c702870c474
   BR-FUND-16: 493ff1223801
 deps: [B1-13p] # 同改 identity.module.ts、payout-account.ts、payout-bank-card.ts、payout-account.controller.ts
 paths: # 台账按路径算为 RV2

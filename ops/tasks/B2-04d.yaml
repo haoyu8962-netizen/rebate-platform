@@ -7,8 +7,8 @@ type: impl
 refs: [BR-CALC-23, BR-FUND-04, BR-FUND-09]
 refs_hash:
   BR-CALC-23: c5b3de41bcd6
-  BR-FUND-04: c035914a64d2
-  BR-FUND-09: 17874bf8912d
+  BR-FUND-04: daf1a2128028
+  BR-FUND-09: cf44ea624587
 deps: []
 paths:
   - 'specs/state-machines/settle-batch.yaml'

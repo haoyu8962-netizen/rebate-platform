@@ -8,8 +8,8 @@ type: impl
 # 规则测试要钉：重算后 risk_flags 原值不变、新结果可读回；提现状态与 auto_decision 不变；app 隔离；无权限 10403。
 refs: [BR-WDR-29, BR-ID-34]
 refs_hash:
-  BR-WDR-29: 7026b4e86846
-  BR-ID-34: c8432cfb1442
+  BR-WDR-29: '296973911228'
+  BR-ID-34: 5ad290aef9c7
 deps: [CT-24zzq, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/payout/application/admin-risk-flags-recalc*.ts'

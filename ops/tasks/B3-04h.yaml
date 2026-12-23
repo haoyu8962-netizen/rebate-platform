@@ -11,9 +11,9 @@ type: impl
 # 分工：Codex 写规则测试，Claude Opus 5.5 实现，Codex 评审（approvals #34、#27；Codex 不可用按 #36 由独立 Claude）。风险 RV1。
 refs: [BR-PROD-03, BR-AI-04, BR-TEXT-14]
 refs_hash:
-  BR-PROD-03: f6649185cb03
+  BR-PROD-03: 5042a99fa537
   BR-AI-04: 4fe58e8dbcf4
-  BR-TEXT-14: 023e80ec2094
+  BR-TEXT-14: 77725438437b
 deps: [B1-07a, B3-04f]
 paths:
   - 'apps/api/src/modules/parsing/application/**'

@@ -18,8 +18,8 @@ type: impl
 # 测试小缺口，归 FU-WRITE-UNKNOWN-TEST-GAPS-2、不另开单（D10-4248 ④）：规则测试 #3 的「地址不带 tab」点击前就成立、且没断言新幂等键；实现方单测 UNIT#4 的桩立刻回报，分不出等与不等（真正钉住的是规则测试的 reopenAfterRead）；四条规则测试在主干上都红在同一行共用断言。
 refs: [BR-FUND-24, BR-ID-10]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
-  BR-ID-10: 7bc8a1bfa5f1
+  BR-FUND-24: 9516a8fee09f
+  BR-ID-10: db190af56376
 deps: [F1-08ce]
 paths:
   - 'apps/admin/src/pages/adjustments/**'

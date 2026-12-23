@@ -8,9 +8,9 @@ type: test-change
 # 资金页（RV2）：规则测试由全新独立 Claude 写、另一全新独立 Claude 做 spec-test（approvals 第 36 条；Codex 额度到 11-20）；第 3 轮 spec-test 仍 fail 即停报编排（D10-1734）。排位：F1-08ce 合并后、F1-08cc / cd 之前（D10-1840）。
 refs: [BR-FUND-24, BR-ID-34, BR-ID-10]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
-  BR-ID-34: c8432cfb1442
-  BR-ID-10: 7bc8a1bfa5f1
+  BR-FUND-24: 9516a8fee09f
+  BR-ID-34: 5ad290aef9c7
+  BR-ID-10: db190af56376
 deps: [F1-08ce]
 paths:
   - 'test/spec/frontend/admin-adjustment-unknown-retry/**'

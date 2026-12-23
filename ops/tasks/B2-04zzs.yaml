@@ -7,7 +7,7 @@ type: impl
 refs: [BR-TEXT-05, BR-FUND-08]
 refs_hash:
   BR-TEXT-05: 5bff77fa1bbd
-  BR-FUND-08: 4135d1b47230
+  BR-FUND-08: e929b3d97131
 deps: [B2-04zzr]
 paths:
   - 'apps/api/src/modules/orders/jobs/rights-sync.ts'

@@ -8,7 +8,7 @@ type: contract
 refs: [BR-TEXT-20, BR-ID-45]
 refs_hash:
   BR-TEXT-20: a32430561a3c
-  BR-ID-45: ab3aead92ab3
+  BR-ID-45: dc64b7b4d011
 contract_sections: ['11.2']
 deps: [CT-24q, CT-24u]
 paths:

@@ -16,7 +16,7 @@ type: impl
 # 测试缺口 FU-SESSION-TEST-GAPS（D10-4259 ⑥，归收尾单，只补测试与注释）：EXPIRY#1、#2、#4 与 POLL#1 只钉了退出时刻的上界、没钉到点前 1 秒仍在登录；POLL#2 点查询后没数静默重读是否照旧每 15 秒发；RETURN#3 字面反斜杠那行只有注释没有条目；returnTargetOf 没有用例守的分支——调账页只读坏账核销那一支、余额流水菜单看得见但自己的判断不让读、落页完成前点【退出】清掉原地址、放回还原标记时地址不一致不写。
 refs: [BR-ID-34]
 refs_hash:
-  BR-ID-34: c8432cfb1442
+  BR-ID-34: 5ad290aef9c7
 deps: [F1-06h, F1-08fd]
 paths:
   - 'apps/admin/src/App.tsx'

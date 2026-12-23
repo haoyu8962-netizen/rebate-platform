@@ -12,7 +12,7 @@ type: contract
 refs: [BR-ID-42, BR-ID-33]
 refs_hash:
   BR-ID-42: 2f9cd1710ed3
-  BR-ID-33: a446ae3deba5
+  BR-ID-33: c076ad3517fa
 contract_sections: ['11.1']
 deps: [CT-06zzzzzzzx]
 paths:

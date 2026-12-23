@@ -6,7 +6,7 @@ type: impl
 refs: [BR-FUND-17, BR-TEXT-02]
 refs_hash:
   BR-FUND-17: 02ee5b1ae349
-  BR-TEXT-02: f603f04007a1
+  BR-TEXT-02: 77191d0d2e98
 deps: [B1-09r]
 paths:
   - 'apps/api/src/modules/orders/application/order-queries.ts'

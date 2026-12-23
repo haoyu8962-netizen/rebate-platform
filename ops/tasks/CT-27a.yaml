@@ -8,7 +8,7 @@ type: contract
 # 不挡 B1-36 与三端 APP-20/21：这些句子 08 有原文，实现以 08 为准。排在 CT-27 合并后、B2-17 与 B2-08g 之后再占契约槽；按「同一类问题一次列全」评。
 refs: [BR-TEXT-28, BR-TEXT-29, BR-TEXT-30]
 refs_hash:
-  BR-TEXT-28: b63875b517fd
+  BR-TEXT-28: c7df824c5c87
   BR-TEXT-29: e67c8270e5e0
   BR-TEXT-30: babc5180aaa0
 deps: [CT-27, CT-06zzzzzzzx]

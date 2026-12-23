@@ -17,7 +17,7 @@ type: impl
 refs: [BR-AI-12, BR-AI-02]
 refs_hash:
   BR-AI-12: 427530af8740
-  BR-AI-02: 94bd0154c365
+  BR-AI-02: 764793dffe59
 deps: []
 paths:
   - 'apps/api/src/modules/content/domain/switch-registry{,.test}.ts'

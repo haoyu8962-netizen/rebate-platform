@@ -6,7 +6,7 @@ type: impl
 # 只读接口，不写库、不碰记账 / 余额 / 分录写路径。C-26 已按默认处理（税费只作汇总条目明细）。开工前在 notices 占契约槽；契约去 planned 时同列 planned-operations.gen.ts（CT-06zxd）。
 refs: [BR-FUND-15, BR-TEXT-19]
 refs_hash:
-  BR-FUND-15: 849cd1eab9f2
+  BR-FUND-15: 76fbc2d754e4
   BR-TEXT-19: f817020ad1f0
 deps: [B2-04y, B2-13a]
 paths:

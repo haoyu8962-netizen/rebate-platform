@@ -8,7 +8,7 @@ type: test-change
 # tester claude-independent，spec-test 由 Codex 全量，结论 pass 后 land（red_exempt 需 spec-test pass）。
 refs: [BR-TEXT-28, BR-TEXT-29, BR-TEXT-30]
 refs_hash:
-  BR-TEXT-28: b63875b517fd
+  BR-TEXT-28: c7df824c5c87
   BR-TEXT-29: e67c8270e5e0
   BR-TEXT-30: babc5180aaa0
 deps: [CT-27]

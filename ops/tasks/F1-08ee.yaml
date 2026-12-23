@@ -9,9 +9,9 @@ type: impl
 # 2026-11-27 作废（编排 D10-3413 / D10-3415）：方案 B 取消差错单上的【去调账】（D10-2317 ② / D10-2361，规划 docs/changes/20261121-对外差错单方案B.md），本单主体随之作废；申诉恢复与联盟对账订单级入口改由 F1-08ef 重做。旧分支 task/F1-08ee（01edf40cc）不变基、原样留档。
 refs: [BR-FUND-24, BR-FUND-19, BR-ID-34]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
-  BR-FUND-19: bdfa800fe571
-  BR-ID-34: c8432cfb1442
+  BR-FUND-24: 9516a8fee09f
+  BR-FUND-19: 7c2f294ae301
+  BR-ID-34: 5ad290aef9c7
 deps: [F1-08cb]
 paths:
   - 'apps/admin/src/pages/recon/**'

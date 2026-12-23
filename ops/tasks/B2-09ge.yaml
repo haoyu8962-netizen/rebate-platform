@@ -7,7 +7,7 @@ type: test-change
 # 变异实跑（把补快照的判断改回 commission_version ≥ 1）必红，结果写进 PR。另一位只读复核。
 refs: [BR-CALC-10, BR-FUND-22]
 refs_hash:
-  BR-CALC-10: 93337079f138
+  BR-CALC-10: 9b26ec3f1626
   BR-FUND-22: d828bb22b212
 deps: [B2-09gd]
 paths:

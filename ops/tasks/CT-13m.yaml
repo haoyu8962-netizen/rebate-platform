@@ -17,8 +17,8 @@ type: impl
 # 2026-11-14 补（编排 D10-1648）：verify:fast 红在 tools/ci/lint-migrations.test.ts 的资金 / 归属表期望清单缺 link_log_evidence（迁移门禁按 link_* 前缀判它为归属表，判定正确），按 #16 把该文件加进 paths、只加一行；refs 补 BR-ATTR-14。spec-test r1 S1：规则测试只直接调 SQL 函数，没有钉住维护每天 04:00（+08:00）后、用本次运行的 now 调用证据清理——写测试第 2 次在 test/spec/linking/link-log-evidence/ 内补一条维护调度用例（假库，照 test/spec/platform/events-retention/kit.ts 的写法）。
 refs: [BR-ID-30, BR-ATTR-14]
 refs_hash:
-  BR-ID-30: 8ea92988c8cd
-  BR-ATTR-14: 50aecaf956b8
+  BR-ID-30: 11148c4ae231
+  BR-ATTR-14: 7cf9304d657e
 deps: [CT-13f]
 paths:
   - 'db/migrations/*_link-log-evidence.sql'

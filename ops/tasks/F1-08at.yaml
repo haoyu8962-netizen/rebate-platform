@@ -9,8 +9,8 @@ type: impl
 refs: [BR-WDR-16, BR-FUND-24, BR-ID-34]
 refs_hash:
   BR-WDR-16: c0ec2e5d1d93
-  BR-FUND-24: 7cca08c02491
-  BR-ID-34: c8432cfb1442
+  BR-FUND-24: 9516a8fee09f
+  BR-ID-34: 5ad290aef9c7
 deps: [F1-08as]
 paths:
   - 'apps/admin/src/pages/withdrawals/**'

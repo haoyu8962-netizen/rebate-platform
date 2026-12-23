@@ -8,7 +8,7 @@ type: contract
 # 零破坏增量：只加可选请求字段与响应字段、加一个 GET 路径。重生成 packages/contracts-ts/** 与路由生成物。
 refs: [BR-ID-13]
 refs_hash:
-  BR-ID-13: cfc951cf0d88
+  BR-ID-13: 7f9b374bda34
 contract_sections: ['6.1']
 deps: []
 paths:

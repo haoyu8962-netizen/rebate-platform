@@ -11,7 +11,7 @@ type: test-change
 # 目录含 withdraw / payout，门禁算资金类测试；只新增文件，不涉及负责人本人确认。tester claude-independent（调用数从零算），spec-test 由 Codex 全量至少 1 轮（D10-2199）。
 refs: [BR-WDR-12]
 refs_hash:
-  BR-WDR-12: 3a822658ab35
+  BR-WDR-12: dbac2b5347c5
 deps: [F1-08an, F1-08anb]
 paths:
   - 'test/spec/frontend/admin-withdrawal-batch-payout/anb/summary-count.test.ts'

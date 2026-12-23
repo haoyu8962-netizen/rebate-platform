@@ -15,7 +15,7 @@ type: impl
 #   (c) sdk 坏 web 好（组合解析器：sdk_token 引用不可用、web_code 正常）→ 只发 web_code、state 只记 web_code、不带 sdk_app_key、恰好一条 sdk_app_key_unavailable（回归）；(d) 两种都好 → 照配置下发、带 sdk_app_key、无告警（回归）；店铺 open 与分享 30101 至少各一例 (b)；prod 与其他解析失败照旧。
 refs: [BR-ID-17]
 refs_hash:
-  BR-ID-17: abf653e68588
+  BR-ID-17: 992220f01b49
 deps: []
 paths:
   - 'apps/api/src/modules/linking/application/{union-auth-state,union-auth-state.test,union-auth-url,union-auth-url.test,link-open-taobao,link-open-taobao.test,shop-open,shop-open.test,shares,shares.test}.ts'

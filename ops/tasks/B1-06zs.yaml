@@ -17,11 +17,11 @@ type: test-change
 # FU-PDD-SHARE-TWO-ACCOUNTS-SPEC，两个拼多多联盟账号时分享备案按绑定所属账号的分享位判，补规则测试；接入第二个拼多多联盟账号之前做完。
 refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
 refs_hash:
-  BR-ATTR-05: 06664391f2d7
-  BR-ATTR-10: 8604c3aaa9b7
-  BR-ID-20: 1ffd995f311a
+  BR-ATTR-05: d6cb12ff34c5
+  BR-ATTR-10: 502bad521da3
+  BR-ID-20: 45ff2acf482e
   BR-ID-22: 67a5efb590fa
-  BR-PRICE-21: 7007ed92d474
+  BR-PRICE-21: 99d092496ab9
 deps: [B1-06zq]
 paths:
   - 'test/spec/linking/share-filing-and-connections/{controls,filed-share-controls}.int.test.ts'

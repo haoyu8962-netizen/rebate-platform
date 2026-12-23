@@ -12,10 +12,10 @@ type: impl
 # 补丁 1 补一条：任何读取结果都不得覆盖比它新的写入结果（BR-FUND-06）。未知状态的诊断上报不在本单（后台现无诊断上报通道，FU-ADMIN-DIAG-REPORT-CHANNEL，归编排排）。
 refs: [BR-FUND-06, BR-ATTR-20, BR-ATTR-31, BR-ID-34, BR-TEXT-05]
 refs_hash:
-  BR-FUND-06: c8937ed6133f
+  BR-FUND-06: 2ae9891ce607
   BR-ATTR-20: 2a935dc92202
-  BR-ATTR-31: 853082f204ef
-  BR-ID-34: c8432cfb1442
+  BR-ATTR-31: 0c702870c474
+  BR-ID-34: 5ad290aef9c7
   BR-TEXT-05: 5bff77fa1bbd
 deps: [F1-07ed, B1-10m]
 paths:

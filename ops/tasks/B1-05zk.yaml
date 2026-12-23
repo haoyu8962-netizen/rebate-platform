@@ -6,9 +6,9 @@ type: impl
 # 规则测试钉：开关开 / 关两态下五字段取值；开关值非 true（字符串 "true"、缺失）按关；收藏卡没有这些键；池回退空值；缓存命中与未命中一致；shop_entry 恒 false；搜索卡没有这些键。RV1（catalog）。
 refs: [BR-PRICE-04, BR-PRICE-21, BR-TEXT-13]
 refs_hash:
-  BR-PRICE-04: 4848c2b9346d
-  BR-PRICE-21: 7007ed92d474
-  BR-TEXT-13: 727dde2b7cd0
+  BR-PRICE-04: 17318cb0cc47
+  BR-PRICE-21: 99d092496ab9
+  BR-TEXT-13: 53222349c27c
 deps: []
 paths:
   - 'apps/api/src/modules/catalog/detail{.ts,.test.ts}'

@@ -8,7 +8,7 @@ type: impl
 refs: [BR-WDR-11, BR-WDR-12]
 refs_hash:
   BR-WDR-11: c831cbcd3fd0
-  BR-WDR-12: 3a822658ab35
+  BR-WDR-12: dbac2b5347c5
 deps: [B2-09m]
 paths:
   - 'apps/api/src/modules/payout/application/payout-execute.ts'

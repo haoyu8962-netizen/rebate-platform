@@ -12,7 +12,7 @@ type: impl
 # 动到已有冻结用例就停下报编排。证据边界：真库、真 Redis、假联盟，没有真实京东。
 refs: [BR-ATTR-05]
 refs_hash:
-  BR-ATTR-05: 06664391f2d7
+  BR-ATTR-05: d6cb12ff34c5
 deps: [B1-06zq]
 paths:
   - 'apps/api/src/modules/linking/application/link-open-{conversion,jd-cache,pdd-auth,requote,taobao,wiring}{,.test}.ts'

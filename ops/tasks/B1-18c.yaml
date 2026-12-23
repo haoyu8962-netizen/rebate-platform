@@ -10,7 +10,7 @@ type: impl
 refs: [BR-CALC-18, BR-CALC-25]
 refs_hash:
   BR-CALC-18: bb50f68578f7
-  BR-CALC-25: 09e4036b8042
+  BR-CALC-25: b308336edc77
 deps: [B1-04zz, B1-18b, B1-18cu]
 paths:
   - 'apps/api/src/modules/union/domain/types.ts'

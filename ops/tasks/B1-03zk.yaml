@@ -8,7 +8,7 @@ type: impl
 refs: [BR-ATTR-26, BR-ID-36]
 refs_hash:
   BR-ATTR-26: 2764b31ac92d
-  BR-ID-36: a1ba5ce1e5fe
+  BR-ID-36: 5673d7c75bb8
 deps: []
 paths:
   - 'apps/api/src/modules/risk/application/order-blocklist*.ts'

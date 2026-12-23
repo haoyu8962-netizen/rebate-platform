@@ -12,7 +12,7 @@ type: migration
 refs: [BR-WATCH-05, BR-WATCH-19]
 refs_hash:
   BR-WATCH-05: 2527ad9787ad
-  BR-WATCH-19: 509febd64b7c
+  BR-WATCH-19: 288792b70c3e
 deps: [B1-04a]
 paths:
   - 'db/migrations/**'

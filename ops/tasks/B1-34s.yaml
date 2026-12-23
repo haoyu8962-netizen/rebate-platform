@@ -11,8 +11,8 @@ type: impl
 # 冻结用例（探针 couli-runs/CAL-1125/probe.out：test/spec/content + subsidy-itemized + risk-flags + content 单测，7028 条只红 13）：10 块钉注册表全集 / 顺序 / 计数的规则测试登 modify_existing（全在 test/spec/content，无资金 / 归属目录，同 B3-09n 那 10 块）；另 3 条实现方单测（config-registry.test.ts、config-item-admin.test.ts）随实现改。
 refs: [BR-ID-36, BR-ID-27, BR-WDR-26]
 refs_hash:
-  BR-ID-36: a1ba5ce1e5fe
-  BR-ID-27: 5585dd40cd23
+  BR-ID-36: 5673d7c75bb8
+  BR-ID-27: a5dbd1556585
   BR-WDR-26: e629666e7e2a
 deps: []
 paths:

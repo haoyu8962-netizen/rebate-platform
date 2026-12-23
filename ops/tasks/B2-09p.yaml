@@ -9,7 +9,7 @@ type: impl
 refs: [BR-WDR-10, BR-WDR-05]
 refs_hash:
   BR-WDR-10: cc2b291be1fd
-  BR-WDR-05: 775e11ed8bd8
+  BR-WDR-05: 6a923df9c54f
 deps: [B2-09k]
 paths:
   - 'apps/api/src/modules/payout/application/went-negative.ts'

@@ -12,7 +12,7 @@ type: impl
 # 2026-11-22 补丁 2（be，先红 1 实测）：app.pages / app.page_versions 的 page_key 检查约束（0039）只收 home|custom:*，存 me / search 库报错；本单加一条迁移把两条约束放宽到契约同一正则 ^(home|me|search|custom:[a-z0-9_-]{1,57})$（NOT VALID + VALIDATE），不动别的列；冻结库测试 [AC-F1-09a#6] 无效清单不含 me / search，不用改。迁移号 land 时现取，schema.sql 与 db.gen.ts 由 db:snapshot 生成。 补丁 3（2026-11-22，be，实现 r1 测试机实测）：冻结的 [AC-CT-27#15] 断言四个 /admin/v1/search/* 仍是 planned，与本单去 planned（D10-2526）冲突，登 modify_existing（只反转 planned 两行期望），test_paths 加该文件。
 refs: [BR-TEXT-28, BR-TEXT-29, BR-TEXT-30]
 refs_hash:
-  BR-TEXT-28: b63875b517fd
+  BR-TEXT-28: c7df824c5c87
   BR-TEXT-29: e67c8270e5e0
   BR-TEXT-30: babc5180aaa0
 deps: [CT-27, B1-36a, CT-06zzzzzzzx]

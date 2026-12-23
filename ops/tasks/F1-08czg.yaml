@@ -15,7 +15,7 @@ type: impl
 # 界面有改动：送审前真实启动后台（假服务即可），走找回审核、首页待办、订单详情、紧急开关、提现审核、调账新建、用户详情、导出记录、联盟账号，1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。评审档按可信工具按路径算（含资金页，预期资金评审）。
 refs: [BR-TEXT-25]
 refs_hash:
-  BR-TEXT-25: 85c5b4fc89d7
+  BR-TEXT-25: 4bcf4eacce62
 deps: [F1-08czj]
 paths:
   - 'apps/admin/src/texts/{claims,dashboard,exports,kill-switches,orders,withdrawals,recon,adjustments,users,fund-ledger,settle-bills}.ts'

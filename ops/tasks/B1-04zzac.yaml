@@ -13,7 +13,7 @@ type: test-change
 refs: [BR-FUND-22, BR-FUND-02]
 refs_hash:
   BR-FUND-22: d828bb22b212
-  BR-FUND-02: ebb1d21ec3ba
+  BR-FUND-02: aee6ba70a67d
 deps: [B1-04zzab]
 paths:
   - 'test/spec/orders/taobao-punish-unfreeze/companion/**'

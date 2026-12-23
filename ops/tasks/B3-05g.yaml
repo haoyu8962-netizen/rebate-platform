@@ -12,7 +12,7 @@ refs: [BR-AI-05, BR-AI-08, BR-AI-24]
 refs_hash:
   BR-AI-05: 2ac35e2cd8ef
   BR-AI-08: e932a052720f
-  BR-AI-24: e6144dd5290b
+  BR-AI-24: 9dbcd7cd8900
 deps: [B3-05f, B3-04b, B3-04d, B3-04e]
 paths:
   - 'apps/api/src/modules/agent/orchestrator/results/**'

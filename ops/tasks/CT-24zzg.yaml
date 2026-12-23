@@ -10,7 +10,7 @@ type: contract
 refs: [BR-FUND-22, BR-CALC-10]
 refs_hash:
   BR-FUND-22: d828bb22b212
-  BR-CALC-10: 93337079f138
+  BR-CALC-10: 9b26ec3f1626
 contract_sections: ['11.1']
 deps: []
 paths:

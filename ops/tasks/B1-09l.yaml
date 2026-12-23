@@ -9,7 +9,7 @@ type: impl
 #   响应复用 B1-10i 的订单详情读取；端口未注入时路由不挂载、契约 planned 不动（J-1），挂载在 B1-09n。
 refs: [BR-FUND-06]
 refs_hash:
-  BR-FUND-06: c8937ed6133f
+  BR-FUND-06: 2ae9891ce607
 deps: [CT-24n, B1-09c, B1-10i]
 paths:
   - 'apps/api/src/modules/orders/**'

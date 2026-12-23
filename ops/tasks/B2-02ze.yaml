@@ -14,8 +14,8 @@ type: impl
 # 2026-11-26 置 void（be，编排 D10-3264 / D10-3266）：并入 B2-02zg——逐格式识别收不拢（实现 5 次、资金评审 4 轮），改为先归一再打码的接手单；分支与规则测试由 B2-02zg 带走；approvals 第 221 条随本单作废。
 refs: [BR-ID-33, BR-ID-34]
 refs_hash:
-  BR-ID-33: a446ae3deba5
-  BR-ID-34: c8432cfb1442
+  BR-ID-33: c076ad3517fa
+  BR-ID-34: 5ad290aef9c7
 deps: []
 paths:
   - 'apps/api/src/modules/admin/**'

@@ -14,8 +14,8 @@ type: impl
 # 界面有改动：送审前真实启动后台（假服务或测试机后端），1440 / 1280 走登录第二步、首次绑定、动态码二次验证三处的重放提示，Console 0 报错，截真图送 Gemini 4 Neon 把关（最多 2 轮）；证据边界照实写。评审档按可信工具按路径算。
 refs: [BR-ID-34, BR-TEXT-14]
 refs_hash:
-  BR-ID-34: c8432cfb1442
-  BR-TEXT-14: 023e80ec2094
+  BR-ID-34: 5ad290aef9c7
+  BR-TEXT-14: 77725438437b
 deps: [F1-06zz]
 paths:
   - 'apps/admin/src/providers/auth/index{,.test}.ts'

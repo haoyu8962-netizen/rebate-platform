@@ -16,7 +16,7 @@ type: impl
 # 部署：本单与 B1-04zzzzq、CT-28 三单都部署到 staging 后，再提请 ops 改 staging union.taobao.auth_methods.android（D10-3782），本单不改配置。
 refs: [BR-ID-17]
 refs_hash:
-  BR-ID-17: abf653e68588
+  BR-ID-17: 992220f01b49
 deps: [CT-28]
 paths:
   - 'apps/api/src/modules/linking/application/{union-auth-url,union-auth-url.test,union-auth-state,union-auth-state.test,link-open-taobao,link-open-taobao.test,shares,shares.test}.ts'

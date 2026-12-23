@@ -10,8 +10,8 @@ type: impl
 # 规则测试由 Codex 新会话按补句独立写，在主干上因断言而红；本来就绿的对照另立 test-change。动到已有冻结用例就停下报编排。
 refs: [BR-ATTR-05, BR-ATTR-10]
 refs_hash:
-  BR-ATTR-05: 06664391f2d7
-  BR-ATTR-10: 8604c3aaa9b7
+  BR-ATTR-05: d6cb12ff34c5
+  BR-ATTR-10: 502bad521da3
 deps: []
 paths:
   - 'apps/api/src/modules/linking/application/share-page{,.test}.ts'

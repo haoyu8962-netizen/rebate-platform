@@ -18,7 +18,7 @@ refs: [BR-AI-15, BR-PRICE-08, BR-TEXT-22]
 refs_hash:
   BR-AI-15: f809604e9463
   BR-PRICE-08: 5316613e68c2
-  BR-TEXT-22: fcb2e2a16b6a
+  BR-TEXT-22: c6f5a9d001d8
 deps: [B3-05e, B3-04g, CT-26zl]
 paths:
   - 'apps/api/src/modules/agent/orchestrator/deterministic/**'

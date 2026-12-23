@@ -8,7 +8,7 @@ type: impl
 refs: [BR-AI-06, BR-TEXT-22]
 refs_hash:
   BR-AI-06: fd5776dff672
-  BR-TEXT-22: fcb2e2a16b6a
+  BR-TEXT-22: c6f5a9d001d8
 deps: [B3-05p]
 paths:
   - 'apps/api/src/modules/agent/orchestrator/**'

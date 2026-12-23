@@ -9,7 +9,7 @@ type: impl
 refs: [BR-WDR-10, BR-TEXT-09]
 refs_hash:
   BR-WDR-10: cc2b291be1fd
-  BR-TEXT-09: f810a5c3c38c
+  BR-TEXT-09: c547fd5bcb1f
 deps: [B2-05e]
 paths:
   - 'apps/api/src/modules/payout/**'

@@ -10,8 +10,8 @@ type: contract
 # 写明：重算结果不进 auto_decision、不参与 BR-WDR-30 ⑫ 判定（自动判定只读申请时快照），不改提现状态。
 refs: [BR-WDR-29, BR-ID-34]
 refs_hash:
-  BR-WDR-29: 7026b4e86846
-  BR-ID-34: c8432cfb1442
+  BR-WDR-29: '296973911228'
+  BR-ID-34: 5ad290aef9c7
 contract_sections: ['11.1']
 deps: [CT-06zzzzzzzx]
 paths:

@@ -6,7 +6,7 @@ type: impl
 refs: [BR-PROD-08, BR-PROD-03]
 refs_hash:
   BR-PROD-08: 7c9abf38989c
-  BR-PROD-03: f6649185cb03
+  BR-PROD-03: 5042a99fa537
 deps: [B1-05p]
 paths:
   - 'apps/api/src/modules/catalog/**'
