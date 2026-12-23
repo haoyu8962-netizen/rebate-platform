@@ -48,7 +48,9 @@ import type {
 import {
   PayRefundConflict,
   handleRefundReport,
+  refundStatesFor,
   type PayRefundOutcome,
+  type PayRefundReport,
 } from './pay-refund-result.ts';
 import {
   PaySettlementConflict,
@@ -319,11 +321,12 @@ async function handleRefundNotification(
 ): Promise<NotifyAnswer> {
   const outRefundNo = verified.outRefundNo;
   if (outRefundNo === null) throw new Error('payment: a refund notification names no refund');
+  const states = await refundStatesFor(deps, appId, channel);
   let outcome: PayRefundOutcome;
   let inserted: boolean;
   try {
     ({ outcome, inserted } = await deps.db.transaction().execute(async (trx) => {
-      const decided = await handleRefundReport(deps, trx, {
+      const report: PayRefundReport = {
         source: 'notify',
         channel,
         appId,
@@ -334,7 +337,8 @@ async function handleRefundNotification(
         refundFen: verified.refundFen ?? null,
         channelState: verified.state,
         channelRefundNo: verified.channelRefundNo ?? null,
-      });
+      };
+      const decided = await handleRefundReport(deps, trx, report, states);
       const now = deps.clock.now();
       const kept = await insertNotification(trx, {
         ...notification,
