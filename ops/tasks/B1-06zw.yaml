@@ -4,7 +4,7 @@ title: '淘宝分享链接变价续期：新 link 的快照带上原 link 的 re
 type: impl
 # 2026-12-23 入账（编排 D10-4523，核对 B1-06zt 登记入口时发现）。排在 B1-06zt 之后做；淘宝分享（share.taobao_enabled，默认关）开放之前完成。
 # 做：BR-PRICE-12——他人打开分享且变价时，新 link 沿用原 link 的 identity_snapshot 与归因参数。读取快照时没有带出 relation_id，续期登记的快照因此缺这一项；补上。
-# 转链用的是绑定里的 relation_id，不读快照，所以只影响快照留痕，不改发出的链接。快照里没有 relation_id 的照旧，不补写。
+# 转链用的是绑定里的 relation_id，不读快照，所以现在只影响快照留痕，不改发出的链接；B1-06zr 上线后，它决定续出来的分享能不能打开（编排 D10-4560）。快照里没有 relation_id 的照旧，不补写。
 # 不改接口、错误码、表结构与登记时机；已登记的 link 不回写。动到已有冻结用例就停下报编排。
 # 规则测试由 Codex 写：淘宝分享 link 变价续期后，新 link 的快照与原 link 相同，含 relation_id；京东、拼多多不变（主干本来就绿的另立 test-change）。
 refs: [BR-PRICE-12]
