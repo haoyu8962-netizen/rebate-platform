@@ -1,0 +1,90 @@
+{
+  "risk_note": "F1-08czj (FU-ADMIN-DICT-MISSING-GROUPS, FU-OPENAPI-PAY-DESC-STALE; BR-TEXT-25 rows platform, pay_anomaly_status, pay_query_attempt_result, settle_batch.kind; BR-TEXT-12; orchestrator D10-4325, D10-4326, D10-4333). Adds the 24 missing console names to the admin dictionary file, word for word from BR-TEXT-25; the pages already read names from the dictionary and showed the code when a key was missing. settle_batch.kind goes to the fund-term prefixes; the other 22 keys go one by one to the ordinary section, no exception added. Contracts: two descriptions only, shape unchanged, no enum. The two page model.ts files change in comments only. No request, amount, permission or write changes. A result outside the table still shows its code. The status closed has no writer yet. The pages' own platform name tables stay until F1-08czg. Test machine at 0f78d4977332 (made-up data): 409 files, 7820 tests green. Browser walk on the real shell and pages with a fake server at 1440 and 1280: codes on main, Chinese names here, no horizontal overflow, no console error (known missing-key warnings for pay_biz_type and the deliberate code foo_bar). Gemini 4 Neon read the screenshots and the diff: no P0; one P1 brought by this change (the anomaly name 已关闭 repeats the pay order status of the same page; the word is fixed by BR-TEXT-25, registered as a follow-up) and two P1 already on main. No real backend, staging or production was used; not an acceptance record. Rounds: test writing 2 of 3, spec review 2 of 2, implementation 1 of 3, money review 1 of 3. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 0f78d4977332, 2 read calls: pass, no finding. Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written twice. r1 fail: two S1 (a page carrying its own names for the anomaly status, the attempt result or the batch kind would pass). r2 (ef0dba720) pass after adding case #7, which swaps the dictionary names for sentinels; one S2 left (a page fallback table that never runs while the keys exist). Before r2 the ten cases ran on the implementation draft: all green; with an own name table for the anomaly status, and then for the batch kind, exactly #7 was red."
+  },
+  "task": "F1-08czj",
+  "spec_commit": "156de15af81447454d3346ef4148d3734e67968e",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/frontend/admin-dict-groups/contract.test.ts > [AC-F1-08czj#6] 渠道请求结果与异常收款状态的契约说明不再写过时的话",
+    "test/spec/frontend/admin-dict-groups/dictionary-source.test.ts > [AC-F1-08czj#7] 异常收款状态、渠道请求结果、月结批次类型的显示名跟着字典走，页面不自带",
+    "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+    "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+    "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+    "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+    "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#5] 后台字典读取方对九个平台编码返回中文名",
+    "test/spec/frontend/admin-dict-groups/fund-terms.test.ts > [AC-F1-08czj#2] 月结批次类型归资金术语，其余 22 个键归普通，各恰好命中一次",
+    "test/spec/frontend/admin-dict-groups/pay-orders.test.ts > [AC-F1-08czj#3] 异常收款状态与渠道请求结果显示中文名，表外的结果仍显示编码",
+    "test/spec/frontend/admin-dict-groups/settle-bills.test.ts > [AC-F1-08czj#4] 月结批次类型显示首批与补充批次"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "156de15af81447454d3346ef4148d3734e67968e",
+      "tree": "078d2bb10f21ab9060f0201bd34a301ff705bdbe",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T00:26:42Z",
+      "finished_at": "2026-12-23T00:28:20Z",
+      "red_tests": [
+        "test/spec/frontend/admin-dict-groups/contract.test.ts > [AC-F1-08czj#6] 渠道请求结果与异常收款状态的契约说明不再写过时的话",
+        "test/spec/frontend/admin-dict-groups/dictionary-source.test.ts > [AC-F1-08czj#7] 异常收款状态、渠道请求结果、月结批次类型的显示名跟着字典走，页面不自带",
+        "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+        "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+        "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+        "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#1] 四组中文名逐字等于 BR-TEXT-25，没有多余的键",
+        "test/spec/frontend/admin-dict-groups/dictionary.test.ts > [AC-F1-08czj#5] 后台字典读取方对九个平台编码返回中文名",
+        "test/spec/frontend/admin-dict-groups/fund-terms.test.ts > [AC-F1-08czj#2] 月结批次类型归资金术语，其余 22 个键归普通，各恰好命中一次",
+        "test/spec/frontend/admin-dict-groups/pay-orders.test.ts > [AC-F1-08czj#3] 异常收款状态与渠道请求结果显示中文名，表外的结果仍显示编码",
+        "test/spec/frontend/admin-dict-groups/settle-bills.test.ts > [AC-F1-08czj#4] 月结批次类型显示首批与补充批次"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-dict-groups/contract.test.ts",
+        "test/spec/frontend/admin-dict-groups/dictionary-source.test.ts",
+        "test/spec/frontend/admin-dict-groups/dictionary.test.ts",
+        "test/spec/frontend/admin-dict-groups/fund-terms.test.ts",
+        "test/spec/frontend/admin-dict-groups/pay-orders.test.ts",
+        "test/spec/frontend/admin-dict-groups/settle-bills.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "99309b21a35f47c0c3e5901c9f959093d875be3343e832515161df65b5388c9e"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "2af3549a5bc1695590acdf3e8960abb36571661c",
+    "specs": "1701abb15e66c2fd6ded8fb133e2a1758d7cd866"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

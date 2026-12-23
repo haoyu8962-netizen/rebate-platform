@@ -88,12 +88,12 @@ export const bizTypeLabel = (code: string): string => dictLabel('pay_biz_type', 
 export const refundStatusLabel = (code: string): string => dictLabel('pay_refund_status', code);
 /** admin_dict.pay_refund_reason.<code>, else the code. */
 export const refundReasonLabel = (code: string): string => dictLabel('pay_refund_reason', code);
-/** admin_dict.pay_query_attempt_kind.<code> (no rows yet), else the code. */
+/** admin_dict.pay_query_attempt_kind.<code>, else the code. */
 export const attemptKindLabel = (code: string): string => dictLabel('pay_query_attempt_kind', code);
-/** admin_dict.pay_query_attempt_result.<code> (no rows yet), else the code. */
+/** admin_dict.pay_query_attempt_result.<code>, else the code. */
 export const attemptResultLabel = (code: string): string =>
   dictLabel('pay_query_attempt_result', code);
-/** admin_dict.pay_anomaly_status.<code> (no rows yet), else the code. */
+/** admin_dict.pay_anomaly_status.<code>, else the code. */
 export const anomalyStatusLabel = (code: string): string => dictLabel('pay_anomaly_status', code);
 /** admin_dict.recon_diff_type.<code>, else the code. */
 export const diffTypeLabel = (code: string): string => dictLabel('recon_diff_type', code);

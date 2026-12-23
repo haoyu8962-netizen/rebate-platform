@@ -103,6 +103,9 @@ fund_terms:
     - admin_dict.recon_diff_type.
     - admin_dict.recon_diffs.source.
     - admin_dict.settle_batch.status.
+    # F1-08czj（D10-4326，BR-TEXT-25 settle_batch.kind 2026-12-22 补登）：月结批次类型（首批 / 补充批次）属月结类，
+    # 与 settle_batch.status. 同样整组归资金术语。
+    - admin_dict.settle_batch.kind.
     - admin_dict.settle_mode.
     - admin_dict.union_receipts.cash_account.
     - admin_dict.union_receipts.method.
@@ -703,6 +706,32 @@ ordinary:
     - admin_dict.pay_refund_status.SUCCESS
     - admin_dict.pay_refund_target_type.pay_anomaly
     - admin_dict.pay_refund_target_type.pay_order
+    # F1-08czj（D10-4325，BR-TEXT-25 2026-12-22 补登）：异常收款状态 pay_anomaly_status 与渠道请求结果
+    # pay_query_attempt_result 同属收款（平台自己的钱，同 CT-21b），平台名 platform 只说是哪个电商平台（同 ADMUX X-3
+    # 客户端平台），都不涉返利、余额或提现，逐键归普通；不用 admin_dict.platform 这类不带点的前缀（会与资金术语段的
+    # admin_dict.platform_status. 互为前缀）。默认文案不含关键词核对的词，不进例外表。
+    - admin_dict.pay_anomaly_status.closed
+    - admin_dict.pay_anomaly_status.open
+    - admin_dict.pay_anomaly_status.refunded
+    - admin_dict.pay_query_attempt_result.accepted
+    - admin_dict.pay_query_attempt_result.closed
+    - admin_dict.pay_query_attempt_result.failed
+    - admin_dict.pay_query_attempt_result.not_exist
+    - admin_dict.pay_query_attempt_result.not_paid
+    - admin_dict.pay_query_attempt_result.paid
+    - admin_dict.pay_query_attempt_result.prepay
+    - admin_dict.pay_query_attempt_result.processing
+    - admin_dict.pay_query_attempt_result.success
+    - admin_dict.pay_query_attempt_result.unknown
+    - admin_dict.platform.douyin
+    - admin_dict.platform.eleme
+    - admin_dict.platform.jd
+    - admin_dict.platform.kuaishou
+    - admin_dict.platform.meituan
+    - admin_dict.platform.pdd
+    - admin_dict.platform.suning
+    - admin_dict.platform.taobao
+    - admin_dict.platform.vip
     - error.30805
     - error.30806
     - error.40901
