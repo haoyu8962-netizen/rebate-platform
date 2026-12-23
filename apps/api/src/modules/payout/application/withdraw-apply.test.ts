@@ -820,3 +820,18 @@ it('[BR-ID-36] 对照：首轮命中黑名单、账号正常：仍回 44001，�
   expect(record).toHaveBeenCalledTimes(1);
   expect(record.mock.calls[0]![0]).toMatchObject({ userId: APPLY_ACTOR.userId, hit: BLOCKED_HIT });
 });
+
+it.each([[{ code: 10002 }], [{ code: 10007, data: { stage: 'cooling' } }]] as const)(
+  '[BR-WDR-03][BR-ID-27] 提现总开关在请求途中关闭、账号此时应回 %o：仍回 30306，不看账号状态、不加锁、不建单',
+  async (refusal): Promise<void> => {
+    const gate = vi.fn<WithdrawAccountGate>(async () => refusal);
+    const h = await applyHarness([['alipay', 'bank_card']], {
+      accountGate: gate,
+      config: { 'withdraw.enabled': false },
+    });
+    expect(await h.apply()).toStrictEqual({ code: 30306, data: {} });
+    expect(gate).not.toHaveBeenCalled();
+    expect(h.lockUsersForUpdate).not.toHaveBeenCalled();
+    expect(insertsWithdrawal(h.statements)).toBe(false);
+  },
+);

@@ -70,10 +70,12 @@
 //   paying again; after a 10002 the account sends no key again.
 // - this key, when its request used another key's record and was refused with 10007: kept with that
 //   record's id (infra/payout-verify-answer-keys.ts) before the record's result, so that there is
-//   no moment with the answer but not the key. When it cannot be kept, one warning is logged; a
-//   match is written all the same (「落结果时账号已进入注销」: the record becomes matched, and the
-//   key sent again reuses it by the fingerprint within the reuse period), a mismatch is not: the
-//   key could not find it and would pay again, so the record stays unknown.
+//   no moment with the answer but not the key. The 30 days without a new verification are owed to a
+//   key answered 10007 (BR-WDR-02 细则「核验记录是另一个键留下的」), so 10007 is answered only once
+//   the key is kept: when it cannot be, one warning is logged and the request fails (50001); it was
+//   not answered, and the key sent again is refused at stage ⑥ until the deletion is withdrawn. A
+//   match is written all the same (「落结果时账号已进入注销」: the record becomes matched), a mismatch
+//   is not: the record stays unknown, asked for again without paying.
 // - the blocklist hit of a 44001 (BR-ID-36), once per refusal, also when the reservation judged it
 //   and then failed to commit. If it fails, a request answered 44001 fails (50001); a request that
 //   already failed keeps its own error and one warning is logged.
@@ -119,9 +121,10 @@
 // and for 30 days from the latest 10007 given to a request that used it: anything else is a new
 // request, never 20901 (BR-WDR-02 细则「核验记录是另一个键留下的」). What was kept is read before
 // anything is reserved, and once more when the card's latest record is a mismatch and a new
-// verification would follow: unreadable → 50301, nothing called. A key that could not be kept finds
-// the record by the fingerprint only, as any other key: matched within its reuse period; left
-// unknown by a mismatch, it is asked for once more by the original vendor_request_id, unless the
+// verification would follow: unreadable → 50301, nothing called. A key that could not be kept (its
+// request failed) finds the record by the fingerprint only, as any other key: matched within its
+// reuse period; left unknown by a mismatch, it is asked for once more by the original
+// vendor_request_id, unless the
 // background recheck ended it first.
 //
 // Re-verification (B1-02zq; BR-WDR-01 细则「位置与返回码」): createPayoutAccountChange judges the gate
@@ -848,7 +851,7 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
 /**
  * Runs `claim` (the request's whole idempotent transaction) and then the writes it left owed (file
  * header「Owed writes」), when it holds no connection any more. Ends as `claim` did, except that a
- * hit that cannot be written fails a request that had not failed.
+ * hit that cannot be written, or a key that cannot be kept, fails a request that had not failed.
  */
 export async function settlingOwed<T>(
   deps: Pick<BankCardBindingOptions, 'db' | 'clock' | 'logger'>,
@@ -885,6 +888,7 @@ export async function settlingOwed<T>(
     }
   }
   if (failed) throw ended.reason;
+  if (!kept) throw new Error('identity: the key of a refused bank card could not be kept');
   return ended.value;
 }
 

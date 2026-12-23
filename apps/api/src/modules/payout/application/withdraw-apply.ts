@@ -393,7 +393,8 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
 
   /**
    * A refusal stored with the key (3xxxx), or one that leaves a hit record behind (44001), only for
-   * an account that may still ask; others as is.
+   * an account that may still ask; others as is. 30306, the switch turned off, is judged before the
+   * account (BR-WDR-03 ①) and stands whatever its state, stored with the key.
    */
   async function judgeKept(
     trx: Transaction<DB>,
@@ -401,7 +402,7 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
     refused: WithdrawBlock,
   ): Promise<WithdrawBlock> {
     const kept = refused.code === 44001 || (refused.code >= 30000 && refused.code <= 39999);
-    if (accountGate === undefined || !kept) return refused;
+    if (accountGate === undefined || !kept || refused.code === 30306) return refused;
     const closing = await lockAccount(trx, actor);
     return closing === null ? refused : { data: {}, ...closing };
   }

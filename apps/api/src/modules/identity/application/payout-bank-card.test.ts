@@ -2085,7 +2085,7 @@ it('[BR-WDR-02] 对照：账号没有进入注销时，复核别的键的记录�
   expect(keys.size).toBe(0);
 });
 
-it('[BR-WDR-02] 读不到复核过的键：50301，不预占、不核验；记不下键：回 10007、记录保留 unknown，日志不含键', async () => {
+it('[BR-WDR-02] 读不到复核过的键：50301，不预占、不核验；记不下键：不回 10007、请求失败、记录保留 unknown，日志不含键', async () => {
   const unread = await harness({ account: NORMAL }, { keysFail: 'find' });
   expect(await unread.submit()).toEqual({ code: 50301 });
   expect(unread.verify).not.toHaveBeenCalled();
@@ -2101,7 +2101,7 @@ it('[BR-WDR-02] 读不到复核过的键：50301，不预占、不核验；记�
       },
     },
   );
-  expect(await unkept.submit()).toEqual(COOLING);
+  await expect(unkept.submit()).rejects.toThrow('could not be kept');
   expect(unkept.writes('pool')).toEqual([]);
   expect(unkept.writes('claim')).toEqual([]);
   const text = JSON.stringify([...unread.lines, ...unkept.lines]);
@@ -2123,7 +2123,7 @@ it('[BR-WDR-02][BR-ID-27] 记不下键、复核得到不一致：记录保留 un
       },
     },
   );
-  expect(await f.submit()).toEqual(COOLING);
+  await expect(f.submit()).rejects.toThrow('could not be kept');
   expect(f.writes('pool')).toEqual([]);
 
   const record = attemptRow('unknown');
@@ -2478,12 +2478,15 @@ it.each([
   [23, 0],
   [24, 1],
 ] as const)(
-  '[AC-B1-15ze-U#9] a match of another key’s record for an account in its cooling period, and this key cannot be kept: 10007 and one warning, the record is matched as of the answer; %i hours after it the same key makes %i new verifications',
+  '[AC-B1-15ze-U#9] a match of another key’s record for an account in its cooling period, and this key cannot be kept: the request fails, never 10007, with one warning, the record is matched as of the answer; %i hours after it the same key makes %i new verifications',
   async (hours, verified) => {
     const { rows, r } = answeredClosing('query', 'match');
     r.state.keysDown = true;
     rows.slow = { at: FAULTS['the users lock'], pass: () => r.clock.advanceMs(WAIT_MS) };
-    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 10007 });
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({
+      failed: new Error('identity: the key of a refused bank card could not be kept'),
+      code: undefined,
+    });
     rows.slow = undefined;
     expect(rows.attempts()).toMatchObject([
       { status: 'matched', row_version: 2, resolved_at: ANSWERED_AT },
