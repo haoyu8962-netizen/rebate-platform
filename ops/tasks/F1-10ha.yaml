@@ -1,0 +1,30 @@
+id: F1-10ha
+repo: rebate-platform
+title: '版本管理页补【新增】：空表和有行时都有入口，选端（ios / android / harmony）与渠道后进现有编辑子页（体检 A3-08）'
+type: impl
+# 2026-12-23 入账（负责人同日在编排会话同意「版本管理页补【新增】」，编排 D10-4540、D10-4542；非资金，不改冻结用例，不需要批准记录）。00 §8 第 ① 类：01 F-ADM-17 要求维护各端各渠道的版本数据，表为空时没有入口就满足不了。
+# 现状（主干 f17f8a210）：AppVersionsPage.tsx 列表为空只渲染 <Empty>；进编辑子页只有行内【编辑】。编辑页已把 30701（没有这一行）当新建处理（AppVersionEditor.tsx、texts 的 editor.missing「填写后保存即新建」），缺的只是入口。库里没有种子行，所以现在后台一条都建不出来。
+# 做：
+# (1) 列表读成功后（空表与有行都一样）页面标题行显示【新增】；空表的空态里再放一个同样的入口。加载中、读取失败、10403 时不显示。
+# (2) 点【新增】开一个小对话框：先选端（ios、android、harmony，名字取字典 client_platform），再选渠道（名字取字典 install_channel）。渠道按端给：ios → appstore；android → official、huawei；harmony → agc（契约 install_channel 各值说明）；只有一个渠道时直接选好；换端时清掉不属于新端的渠道。没选全时【下一步】不可用。h5 与 admin 不在选项里。
+# (3) 【下一步】进 /app-versions/<platform>/<channel>，用现有编辑子页；对话框不发任何请求。选到已有的一行时照旧读出那一行、进的是编辑，不会覆盖成空白；对话框里写一句「已有的端与渠道会打开原来的版本信息」。
+# (4) 【取消】、Esc 关闭对话框，焦点回到打开它的按钮。
+# 不做：接口、契约、权限点；编辑子页的字段、保存核对与动态码；h5 / 后台行；数据库种子。
+# 冻结约束：test/spec/frontend/admin-app-versions/** 一律不改、须全绿（LIST#5 空态、LIST#7 无权限时没有编辑入口已核，不冲突）；多红一条就停下报编排。
+# 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-10ha#n]：① 空表有【新增】，选 harmony 后渠道已选 agc，进编辑子页读到 30701，填写保存后发出的 PUT 地址是 harmony/agc、expected_row_version 为 null，回列表见新行；② 有行时也有【新增】；android 只给 official、huawei 两个渠道，换端清掉旧渠道，没选全不能下一步，选项里没有 h5 与 admin；③ 选到已有的一行：打开的是原来的内容，不发 PUT；④ 加载中、读取失败、10403 都没有【新增】；开关对话框与取消都不发请求。
+# 界面有改动：送审前真实启动后台（假服务即可），空表与有行各走一遍，1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。评审档 RV1，按可信工具按路径算为准。
+refs: []
+refs_hash: {}
+deps: [F1-10h]
+paths:
+  - 'apps/admin/src/pages/app-versions/**'
+  - 'apps/admin/src/texts/app-versions.ts'
+test_paths:
+  - 'test/spec/frontend/admin-app-versions-create/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-app-versions-create/**'
+  - 'test/spec/frontend/admin-app-versions/**'
+status: todo

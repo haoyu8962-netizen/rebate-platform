@@ -11,7 +11,7 @@ type: impl
 # 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-08czh-REPLAY#n]：① 登录第二步，假服务回 20003 data.reason=totp_used → 显示上面原文、输入格清空、仍在第二步、再输新码一次成功；② 首次绑定同样；③ 二次验证弹窗用动态码方式，假服务回 20003 → 显示该句（不是通用失败、不是「已失效，请重新获取」）、输入清空并聚焦、没有重发入口、再输新码后原操作只发一次写；④ 在 ③ 的同一弹窗里先 20003 再 20002，提示换成「验证码错误」（两种提示不串）。短信 20003 与 20002 的既有行为由冻结用例钉，不另写。
 # 不做：服务端与契约（F1-06zz）；「当次改选短信」（FU-STEPUP-METHOD-CHOICE，等负责人）；各页 step-up 调用方。
 # 冻结约束：现有规则测试一律不改、须全绿（含 admin-stepup 的 [AC-F1-06f-SMS#2] 短信 20003），多红一条就停下报编排。
-# 界面有改动：送审前真实启动后台（假服务或测试机后端），1440 / 1280 走登录第二步、首次绑定、动态码二次验证三处的重放提示，Console 0 报错，截真图送 Gemini 4 Neon 把关（最多 2 轮）；证据边界照实写。评审档按可信工具按路径算。
+# 界面有改动：送审前真实启动后台（假服务或测试机后端），1440 / 1280 走登录第二步、首次绑定、动态码二次验证三处的重放提示，Console 0 报错，截真图送 Gemini 4 Neon 把关（最多 2 轮）；证据边界照实写。评审档按可信工具按路径算。 2026-12-23 落地（#1329，主干 2f200ed11；编排 D10-4553）。照「做」(1)–(3) 完成；首次绑定页重放时不显示写有锁定的那段说明。规则测试 4 条，规则测试评审 r1、资金评审 r1 均通过。界面用假服务走查 1440 / 1280，没有连真实后端、没有用真实身份验证器，不算验收完成。后续：FU-TOTP-REPLAY-NO-AUTO-RETRY-TEST——③ 核对「不自动重试」只等 0.1 秒，晚于它的自动重发测不出来。
 refs: [BR-ID-34, BR-TEXT-14]
 refs_hash:
   BR-ID-34: 5ad290aef9c7
@@ -30,4 +30,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-totp-replay/**'
   - 'test/spec/frontend/{admin-auth,admin-auth-qr,admin-stepup,admin-adjustment-totp,admin-closeout-tests2,admin-session-continuity,admin-live}/**'
-status: todo
+status: done
+pr: 1329
