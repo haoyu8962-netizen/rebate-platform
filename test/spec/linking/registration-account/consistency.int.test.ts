@@ -1,19 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { acquireTestRedis, createTestDatabase } from '@couli/db/testing';
 import { expect, it } from 'vitest';
+import { filings } from '../pdd-pid-filings/kit.ts';
 import { stored } from '../register/kit.ts';
 import { environment } from '../share-filing-and-connections/app.ts';
-import { expectRefused } from '../shares/kit.ts';
+import { added, expectRefused } from '../shares/kit.ts';
 import { setup, snapshot, source } from './accounts.ts';
 import {
   boundPlatforms,
   changedPrice,
   platforms,
+  registered,
   routes,
   run,
   sentPid,
   success,
 } from './requests.ts';
-import { rotation } from './rotation.ts';
+import { rebindDuringRead, rotation } from './rotation.ts';
 
 const env = environment({ createTestDatabase, acquireTestRedis });
 
@@ -78,6 +81,81 @@ it.each(boundPlatforms.flatMap((platform) => routes.map((route) => ({ platform, 
   '[AC-B1-06zt#9] $platform $route 途中换位，登记与转链一致或回滚并允许同键重试',
   async ({ platform, route }) => {
     await rotation(env, platform, route);
+  },
+  60_000,
+);
+
+it.each(boundPlatforms.flatMap((platform) => routes.map((route) => ({ platform, route }))))(
+  '[AC-B1-06zt#29] $platform $route 途中从 B 换绑到 A，登记与转链一致或回滚，后续使用 A',
+  async ({ platform, route }) => {
+    const f = await setup(env, platform);
+    const { link } = await source(f, route === 'open');
+    const before = await f.links();
+    const tenant = { db: f.db, appId: f.appId, accountId: f.a.union_account_id };
+    const priorFilings = await filings(tenant);
+    const key = randomUUID();
+    await run(f, route, link, async (send) => {
+      const first = await rebindDuringRead(f, send, key);
+      if (first.statusCode === 200) {
+        const pid = await registered(f, route, first, before, [f.a.pid, f.b.pid]);
+        expect(await f.logs(route)).toMatchObject([{ result_code: 0, pid }]);
+      } else {
+        await expectRefused(first, 503, 50303);
+        expect(await f.links()).toEqual(before);
+        expect(await filings(tenant)).toEqual(priorFilings);
+        const keys = await f.db
+          .selectFrom('idempotency_keys')
+          .select('key')
+          .where('app_id', '=', f.appId)
+          .where('key', '=', key)
+          .execute();
+        expect(keys).toEqual([]);
+        expect(await f.logs(route)).toMatchObject([{ result_code: 50303 }]);
+        await registered(f, route, await send({ key }), before, [f.a.pid]);
+      }
+
+      const previous = await f.links();
+      const fresh = await send({ key: randomUUID(), installed: 'true' });
+      await registered(f, route, fresh, previous, [f.a.pid]);
+      if (platform === 'pdd') {
+        expect(await filings(tenant)).toContainEqual(
+          expect.objectContaining({
+            user_id: f.uid,
+            union_account_id: f.a.union_account_id,
+            pid: f.a.pid,
+          }),
+        );
+      }
+      expect(await stored(f.db, link.link_id)).toEqual(link);
+    });
+  },
+  60_000,
+);
+
+it.each(boundPlatforms)(
+  '[AC-B1-06zt#30] %s 打开他人已变价的链接，本人新登记和续期两条链接都使用实际转链的 B 位',
+  async (platform) => {
+    const f = await setup(env, platform);
+    const original = await source(f, true);
+    const link = await changedPrice(f, original.link);
+    snapshot(link, original.owner.uid, f.a.pid);
+    const before = await f.links();
+    await run(f, 'open', link, async (send) => {
+      const data = await success('open', await send());
+      expect(data.price_changed).toBe(true);
+      const pid = sentPid(f, data);
+      expect(pid).toBe(f.b.pid);
+      expect(await stored(f.db, link.link_id)).toEqual(link);
+      const rows = added(before, await f.links());
+      expect(rows).toHaveLength(2);
+      expect(rows.find((row) => row.link_id === data.new_link_id)).toMatchObject({
+        quoted_final_price_fen: original.link.quoted_final_price_fen,
+      });
+      expect(rows.find((row) => row.link_id !== data.new_link_id)).toMatchObject({
+        quoted_final_price_fen: link.quoted_final_price_fen,
+      });
+      for (const row of rows) snapshot(row, f.uid, pid);
+    });
   },
   60_000,
 );

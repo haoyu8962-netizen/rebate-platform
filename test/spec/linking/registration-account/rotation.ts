@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { sql } from 'kysely';
 import { expect, vi } from 'vitest';
 import { filings } from '../pdd-pid-filings/kit.ts';
 import { within } from '../share-filing-and-connections/deadline.ts';
@@ -15,31 +16,88 @@ interface Client {
 const requireDb = createRequire(new URL('../../../../packages/db/package.json', import.meta.url));
 const pg = requireDb('pg') as { Client: { prototype: Client } };
 
-// 请求池只有一条连接。第一次取回目标位时，先由夹具的独立连接换位并提交，
-// 再把原结果原样交还。只读一次也能走完，不等第二次读取。
-async function duringRead(f: Fixture, send: Send, key: string) {
+// 第一次读到目标行时，等夹具的独立连接提交后再原样交还结果。只读一次也应能完成。
+async function onFirstRead(
+  send: Send,
+  key: string,
+  matches: (row: Record<string, unknown>, statement: unknown, params: unknown) => boolean,
+  change: () => Promise<void>,
+) {
   const target = pg.Client.prototype;
   const read = target.query;
   let started = false;
-  let committed: string | undefined;
   async function observe(this: Client, ...args: unknown[]) {
     const result = await read.apply(this, args);
-    const found = result.rows.some((row) => row['pid'] === f.a.pid && row['status'] === 'active');
-    if (!started && found) {
+    if (!started && result.rows.some((row) => matches(row, args[0], args[1]))) {
       started = true;
-      committed = await within(f.replace());
+      await within(change());
     }
     return result;
   }
   const observer = vi.spyOn(target, 'query').mockImplementation(observe);
   try {
-    const response = await send({ key });
-    expect(committed).toEqual(expect.any(String));
-    expect((await f.active('self_buy')).map((row) => row.pid)).toEqual([committed]);
-    return { response, next: committed! };
+    return await send({ key });
   } finally {
     observer.mockRestore();
   }
+}
+
+async function duringRead(f: Fixture, send: Send, key: string) {
+  let committed: string | undefined;
+  const response = await onFirstRead(
+    send,
+    key,
+    (row) => row['pid'] === f.a.pid && row['status'] === 'active',
+    async () => {
+      committed = await f.replace();
+    },
+  );
+  expect(committed).toEqual(expect.any(String));
+  expect((await f.active('self_buy')).map((row) => row.pid)).toEqual([committed]);
+  return { response, next: committed! };
+}
+
+export async function rebindDuringRead(f: Fixture, send: Send, key: string) {
+  const response = await onFirstRead(
+    send,
+    key,
+    (row, statement, params) =>
+      typeof statement === 'string' &&
+      /\bunion_bindings\b/i.test(statement) &&
+      Array.isArray(params) &&
+      params.includes(f.uid) &&
+      Object.values(row).includes(f.b.union_account_id),
+    async () => {
+      await f.db.transaction().execute(async (trx) => {
+        // 换绑只锁目标绑定行，遇到占用立即失败，其他锁也有时限。
+        await sql`SET LOCAL lock_timeout = '1s'`.execute(trx);
+        const binding = await trx
+          .selectFrom('union_bindings')
+          .select('id')
+          .where('app_id', '=', f.appId)
+          .where('platform', '=', f.platform)
+          .where('user_id', '=', f.uid)
+          .where('union_account_id', '=', f.b.union_account_id)
+          .where('status', '=', 'active')
+          .forUpdate()
+          .noWait()
+          .executeTakeFirstOrThrow();
+        await trx
+          .updateTable('union_bindings')
+          .set((eb) => ({
+            union_account_id: f.a.union_account_id,
+            row_version: eb('row_version', '+', 1),
+            updated_at: f.clock.now(),
+          }))
+          .where('id', '=', binding.id)
+          .execute();
+      });
+    },
+  );
+  expect(await f.bindings()).toEqual([
+    { status: 'active', union_account_id: f.a.union_account_id },
+  ]);
+  return response;
 }
 
 export async function rotation(env: Environment, platform: Fixture['platform'], route: Route) {

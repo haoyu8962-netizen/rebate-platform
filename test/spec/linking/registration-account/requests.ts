@@ -60,6 +60,30 @@ export interface Request {
 
 export type Send = (options?: Request) => Promise<InjectResponse>;
 
+// 每次按商品键转链前，用同一张卡的商品原串和当前时钟刷新详情引用。
+async function refreshProduct(f: Fixture, link: Link) {
+  const now = f.clock.now();
+  const detail = {
+    raw_item_id: link.raw_item_id!,
+    raw_fetched_at: now,
+    refreshed_at: now,
+    updated_at: now,
+    source: 'detail',
+    title: '合成商品',
+  };
+  await f.db
+    .insertInto('product_refs')
+    .values({
+      app_id: f.appId,
+      platform: f.platform,
+      product_key: link.product_key!,
+      created_at: now,
+      ...detail,
+    })
+    .onConflict((conflict) => conflict.columns(['app_id', 'product_key']).doUpdateSet(detail))
+    .execute();
+}
+
 export async function run(
   f: Fixture,
   route: Route,
@@ -71,6 +95,7 @@ export async function run(
   await env.run({ appId, users: [user], route, max: 1, count: 1 }, async ([client]) => {
     await check(async ({ key = randomUUID(), noRebate = false, installed = 'false' } = {}) => {
       f.clock.advanceMs(50);
+      if (route === 'convert') await refreshProduct(f, link);
       env.h.clearObservations();
       const body =
         route === 'open'
