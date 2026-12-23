@@ -116,6 +116,13 @@ export function readSnapshot(link: LinkRow): IdentitySnapshot {
   if (platform === null || pidScene === null) {
     throw new TypeError('linking: identity snapshot lacks platform or pid_scene');
   }
+  // B1-06zw (BR-PRICE-12): a link renewed from a Taobao share carries the share's snapshot on, so
+  // the relation_id it was made with is read too — as stored, never the sharer's current one; a
+  // share without it stays without it. An own link's is not carried on.
+  const relationId =
+    platform === 'taobao' && pidScene === 'share'
+      ? stringOrNull(value['relation_id'], 'relation_id')
+      : null;
   return {
     user_id: stringOrNull(value['user_id'], 'user_id'),
     platform,
@@ -123,6 +130,7 @@ export function readSnapshot(link: LinkRow): IdentitySnapshot {
     pid_scene: pidScene,
     attr_code: stringOrNull(value['attr_code'], 'attr_code'),
     agent_session_id: stringOrNull(value['agent_session_id'], 'agent_session_id'),
+    ...(relationId === null ? {} : { relation_id: relationId }),
   };
 }
 
