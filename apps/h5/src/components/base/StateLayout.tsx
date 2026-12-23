@@ -28,24 +28,16 @@ export function StateLayout({
   }, [focusAction]);
 
   return (
-    <div className="flex w-full flex-col items-center gap-couli-4 px-couli-8 text-center">
-      <div
-        data-slot="state-illustration"
-        aria-hidden="true"
-        className="flex size-24 flex-none items-center justify-center rounded-couli-card bg-couli-background-muted text-couli-text-secondary [&>svg]:size-8 [&>svg]:flex-none"
-      >
+    <div className="h5-state">
+      <div data-slot="state-illustration" aria-hidden="true" className="h5-state-art">
         {icon}
       </div>
-      <div role={alert ? 'alert' : undefined} className="flex flex-col gap-couli-1">
-        <h2 className="text-couli-body leading-couli-body font-couli-semibold text-couli-text-primary">
-          {title}
-        </h2>
-        <p className="text-couli-footnote leading-couli-footnote text-couli-text-secondary">
-          {description}
-        </p>
+      <div role={alert ? 'alert' : undefined} className="h5-state-copy">
+        <h2 className="h5-state-title">{title}</h2>
+        <p className="h5-state-detail">{description}</p>
       </div>
       {action === undefined ? null : (
-        <div className="flex w-full max-w-60 flex-col">
+        <div className="h5-state-action">
           <button
             ref={actionRef}
             type="button"

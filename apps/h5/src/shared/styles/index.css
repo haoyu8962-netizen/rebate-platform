@@ -47,6 +47,67 @@
   }
 }
 
+/* ModalFrame geometry is static for each variant. Keep the system safe areas and
+ * add the action divider only while the body overflows. */
+@layer components {
+  .h5-modal-dialog-layer {
+    @apply flex items-center justify-center px-couli-6;
+  }
+  .h5-modal-sheet-layer {
+    @apply flex flex-col justify-end;
+  }
+  .h5-modal-dialog,
+  .h5-modal-sheet {
+    @apply relative flex w-full flex-col gap-couli-4;
+    box-shadow: var(--shadow-floating);
+  }
+  .h5-modal-dialog {
+    @apply rounded-couli-card p-couli-5;
+    max-height: calc(
+      100dvh - 2 *
+        (max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)) + var(--space-6))
+    );
+  }
+  .h5-modal-sheet {
+    @apply rounded-t-couli-panel px-couli-4 pt-couli-5;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--space-6));
+    padding-bottom: max(34px, env(safe-area-inset-bottom, 0px));
+  }
+  .h5-modal-title {
+    @apply flex-none font-couli-semibold outline-none;
+  }
+  .h5-modal-dialog > .h5-modal-title {
+    @apply px-couli-8 text-center text-couli-body leading-couli-body;
+  }
+  .h5-modal-sheet > .h5-modal-title {
+    @apply pr-couli-8 text-couli-title leading-couli-title;
+  }
+  .h5-modal-close {
+    @apply absolute top-couli-2 flex size-couli-interaction-target-minimum cursor-pointer items-center justify-center rounded-couli-button text-couli-text-secondary active:bg-couli-background-muted active:opacity-70;
+  }
+  .h5-modal-dialog > .h5-modal-close {
+    @apply right-couli-2;
+  }
+  .h5-modal-sheet > .h5-modal-close {
+    @apply right-couli-1;
+  }
+  .h5-modal-sheet > [data-slot='modal-actions'] {
+    @apply pt-couli-2;
+  }
+  .h5-modal-sheet > [data-slot='modal-actions'][data-scrollable] {
+    @apply -mx-couli-4 border-t border-couli-border-subtle px-couli-4 pt-couli-3;
+  }
+  .h5-modal-dialog > [data-slot='modal-actions'][data-scrollable] {
+    @apply -mx-couli-5 border-t border-couli-border-subtle px-couli-5 pt-couli-3;
+  }
+  .h5-modal-sheet > [data-slot='sheet-handle'] {
+    @apply absolute top-couli-2 left-1/2 h-couli-1 w-9 -translate-x-1/2 rounded-couli-pill bg-couli-border-subtle;
+  }
+  :is(.h5-modal-sheet, .h5-modal-dialog) > [data-slot='modal-body'] {
+    @apply -m-couli-1 min-h-0 overflow-y-auto p-couli-1 text-couli-footnote leading-couli-footnote;
+  }
+}
+
 /*
  * Skeleton shimmer (规划/03 §10.6 item 7): a soft highlight sweeps across the placeholder fill,
  * linear and endless, once per motion.skeleton.shimmer. The gradient is three times the block
@@ -226,5 +287,53 @@
     [role='button'].h5-forced-edge {
       border-color: ButtonText;
     }
+  }
+}
+
+/* Shared state panels and ledger rows have a fixed layout across all data states. */
+@layer components {
+  .h5-state {
+    @apply flex w-full flex-col items-center gap-couli-4 px-couli-8 text-center;
+  }
+  .h5-state-art {
+    @apply flex size-24 flex-none items-center justify-center rounded-couli-card bg-couli-background-muted text-couli-text-secondary;
+  }
+  .h5-state-copy {
+    @apply flex flex-col gap-couli-1;
+  }
+  .h5-state-title {
+    @apply text-couli-body leading-couli-body font-couli-semibold text-couli-text-primary;
+  }
+  .h5-state-detail {
+    @apply text-couli-footnote leading-couli-footnote text-couli-text-secondary;
+  }
+  .h5-state-action {
+    @apply flex w-full max-w-60 flex-col;
+  }
+  .h5-ledger-filters {
+    @apply -mx-couli-4 flex flex-none gap-couli-1 overflow-x-auto px-couli-4;
+    scrollbar-width: none;
+  }
+  .h5-ledger-months {
+    @apply -my-couli-2 flex flex-col items-end gap-couli-2;
+  }
+  .h5-ledger-figures {
+    @apply ml-auto flex min-w-0 max-w-full flex-none flex-col items-end gap-couli-1 text-right;
+  }
+  .h5-ledger-failure {
+    @apply mb-couli-3 flex items-center justify-between gap-couli-3 rounded-couli-button bg-couli-background-muted p-couli-3;
+  }
+}
+
+/* Preserve the original child selectors' precedence over utility classes. */
+@layer utilities {
+  .h5-state-art > svg {
+    @apply size-8 flex-none;
+  }
+  .h5-ledger-filters > button[aria-pressed='false'] > span {
+    @apply border-transparent;
+  }
+  .h5-ledger-months > button {
+    @apply px-couli-1 py-couli-1 text-couli-footnote leading-couli-footnote;
   }
 }
