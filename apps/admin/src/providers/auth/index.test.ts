@@ -112,6 +112,49 @@ it('20001 keeps data.fields for every step', async () => {
   });
 });
 
+it('20003 totp_used maps to its own line on the dynamic-code and binding steps, which stay', async () => {
+  for (const next of ['totp', 'bind_totp'] as const) {
+    const h = setup(next);
+    await h.auth.login(CREDENTIALS);
+    const path = next === 'totp' ? '/admin/v1/auth/totp' : '/admin/v1/auth/totp/bind';
+    h.queue(path, () => rejected(20003, { reason: 'totp_used' }));
+    const result = await h.auth.login({ step: next, code: '654321' });
+    expect(result.success).toBe(false);
+    expect(h.auth.getSnapshot()).toMatchObject({
+      step: next,
+      error: { key: 'error.20003.totp_used' },
+    });
+    expect(h.auth.getSnapshot().error).not.toHaveProperty('serverMessage');
+    expect(h.auth.getToken()).toBeNull();
+    // The ticket is kept: the next code goes to the same step.
+    await h.auth.login({ step: next, code: '123456' });
+    expect(h.calls.filter((c) => c.path === path).map((c) => c.body)).toEqual([
+      { login_ticket: `ticket-${next}`, code: '654321' },
+      { login_ticket: `ticket-${next}`, code: '123456' },
+    ]);
+    expect(h.auth.getToken()).toBe(SESSION.admin_token);
+  }
+});
+
+it('20003 without a reason, or with another reason, stays the unknown error with the server text', async () => {
+  for (const data of [undefined, { reason: 'something_else' }, { reason: 7 }]) {
+    const h = setup('totp');
+    await h.auth.login(CREDENTIALS);
+    h.queue('/admin/v1/auth/totp', () => rejected(20003, data));
+    await h.auth.login({ step: 'totp', code: '654321' });
+    expect(h.auth.getSnapshot()).toMatchObject({ step: 'totp' });
+    expect(h.auth.getSnapshot().error).toEqual({ key: 'error.unknown', serverMessage: 'server' });
+  }
+});
+
+it('totp_used under another code does not borrow the 20003 line', async () => {
+  const h = setup('totp');
+  await h.auth.login(CREDENTIALS);
+  h.queue('/admin/v1/auth/totp', () => rejected(20002, { reason: 'totp_used' }));
+  await h.auth.login({ step: 'totp', code: '654321' });
+  expect(h.auth.getSnapshot().error).toEqual({ key: 'error.20002' });
+});
+
 it('a failed secret fetch after the password change stays on binding and retries the secret only', async () => {
   const h = setup('change_password');
   await h.auth.login(CREDENTIALS);
