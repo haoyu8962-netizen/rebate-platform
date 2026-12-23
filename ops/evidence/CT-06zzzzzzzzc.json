@@ -1,0 +1,34 @@
+{
+  "risk_note": "CT-06zzzzzzzzc (guard-change; ops/approvals.yaml id 297; orchestrator D10-4552, D10-4554, D10-4555, D10-4566, D10-4570, D10-4577). tools/ops/state.ts and tools/agent/codex-run.sh: one hard-coded release of the no-output breaker, for one Codex code review of F1-08czf after its three named silent calls. The round has to be counted first; the call is written into it under the state lock before it starts, so the same round never starts twice; while a named record is missing or a check fails, that task and engine count as an open breaker at every entry (exit 3). No option, variable or configuration adds to it; the limits of 3 and 10, what counts as silent, settle and every other task, kind and engine are unchanged. Local copy on macOS: codex-run 104 of 104; state, status, usage and claude-run 133 of 133; thirteen broken variants each turned a case red. Known, left as it is: a named archived record whose exit code is edited from 10 to 11 is counted as two silent calls and reads as closed (follow-up); state file and record of the released call both deleted; the node process of the check killed or not starting, which codex-run.sh takes for a warning for every task. Not run with the real codex; the head was not run on the Linux test machine, that is the PR's CI. Independent review started by the orchestrator (a fresh Claude context, three rounds, fake codex and temporary copies; r1 and r2 asked for changes, r3 at 41ade683b: may be merged, no S0-S2): with the third record moved away the second call is refused; twelve staggered simultaneous starts each started one call; killed after the registration, during the run, and with the state file deleted afterwards all stay refused; thirteen kinds of damaged records at five entries started nothing; 23228 comparisons of old and new on the real run directory differ only for F1-08czf with codex; six broken variants red. It did not run the real codex, the whole suite, verify:fast or path-guard, and a record moved away during the read was not timed. One S3 left as a follow-up: the README says a round given back before the start may be counted again and also that any exit but 0 or 13 stops the task, while such a refusal exits 2.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, required for RV2; second account). r1 at fef91bc63 fail (one S1: a counted round could start again after its call died without a trace); r2 at 1a631de19 fail (two S1: a record being archived was missed and the registration skipped; an unreadable record was only a warning); r3 at 41ade683b pass, both closed, one S2 left open and listed as known. Static review, no test was run by the reviewer."
+    }
+  ],
+  "task": "CT-06zzzzzzzzc",
+  "spec_commit": "8c27466ef48c25ae56236d40ffaed0ecdde498e3",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [],
+  "runs": [],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "27d4bcb5638d881c0fcee1c47425072acec43d4c",
+    "specs": "ce27a15843677f98c1c8b198e3af0eac340bd498"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
