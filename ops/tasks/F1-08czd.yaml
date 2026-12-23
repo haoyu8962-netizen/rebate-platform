@@ -16,8 +16,8 @@ type: impl
 # 2026-12-22 落地（#1268，主干 30e36249c；编排 D10-4330 对抗评审 0 条硬伤，D10-4332 合并）。实现 2 轮：第 2 轮只改收款账号核验说明的一句文案（Gemini r1 的 P1）。Codex 资金评审 r1 pass，一条 S2（复查时限改小后在途那一步仍按旧值）按 D10-4330 知悉关闭。证据边界：页面走查用假服务，没有真实后端与 staging；月结页开发态 6 条缺键告警由 F1-08czj 补键。
 refs: [BR-ID-10, BR-ID-34, BR-WDR-30]
 refs_hash:
-  BR-ID-10: 7bc8a1bfa5f1
-  BR-ID-34: c8432cfb1442
+  BR-ID-10: db190af56376
+  BR-ID-34: 5ad290aef9c7
   BR-WDR-30: ec74379ec48c
 deps: [F1-08czc]
 paths:

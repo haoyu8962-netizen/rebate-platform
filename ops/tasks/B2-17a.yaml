@@ -11,9 +11,9 @@ type: impl
 # 补丁 1（funds，D10-2425）：负责人 2026-11-21 同意；登记 [AC-B2-12a#10]（参数表去掉 PAYOUT_RECOVERY 一行）。状态机冻结用例 [AC-B2-12a#26 / #27 / #30] 核过不钉 AA1 的 guard 全文（只要求含注销相关词），guard 文字放开到系统预填的 PAYOUT_RECOVERY 不会使其变红，不登记；[AC-B2-12c#6] 登在 B2-17。
 refs: [BR-FUND-24, BR-WDR-23, BR-WDR-05]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
+  BR-FUND-24: 9516a8fee09f
   BR-WDR-23: 7e643fce9aca
-  BR-WDR-05: 775e11ed8bd8
+  BR-WDR-05: 6a923df9c54f
 deps: [B2-17, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/ledger/**'

@@ -9,8 +9,8 @@ type: impl
 # **作废**（2026-11-13，D10-1429）：主干直接绿、不需要新实现，改由 QA-03bt（test-change）落地；台账守卫不许改已有任务的 type（ledger-overwrite），故本单置 void，id / type / title 不动。#3354 关闭。
 refs: [BR-FUND-02, BR-FUND-19]
 refs_hash:
-  BR-FUND-02: ebb1d21ec3ba
-  BR-FUND-19: bdfa800fe571
+  BR-FUND-02: aee6ba70a67d
+  BR-FUND-19: 7c2f294ae301
 deps: [QA-03a]
 paths:
   - 'apps/api/src/modules/settlement/**'

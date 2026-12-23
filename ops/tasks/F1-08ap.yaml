@@ -12,7 +12,7 @@ type: impl
 refs: [BR-WDR-30, BR-ID-34]
 refs_hash:
   BR-WDR-30: ec74379ec48c
-  BR-ID-34: c8432cfb1442
+  BR-ID-34: 5ad290aef9c7
 deps: [F1-08an]
 paths:
   - 'apps/admin/src/pages/withdrawals/**'

@@ -15,8 +15,8 @@ type: impl
 # 评审：迁移落在 MONEY_PATHS（db/migrations/**），按门禁带证据文件、走资金评审路径（只改 risk_rules，不碰资金表）。现有规则测试一律不改、须全绿，多红一条就停下报编排。证据边界照实写：各环境改前有几行 withdrawal，能只读查到的写数字，查不到的写没查。
 refs: [BR-ID-36, BR-TEXT-25]
 refs_hash:
-  BR-ID-36: a1ba5ce1e5fe
-  BR-TEXT-25: 85c5b4fc89d7
+  BR-ID-36: 5673d7c75bb8
+  BR-TEXT-25: 4bcf4eacce62
 deps: [B1-03zp]
 paths:
   - 'db/migrations/*_risk-rules-scene-withdraw.sql' # 新增，号取落地时下一个空号

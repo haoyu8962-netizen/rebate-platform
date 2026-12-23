@@ -10,7 +10,7 @@ type: impl
 # 2026-11-14 落地（#78）：迁移号按 D10-1530 取 0142（B1-34q #68 先占 0141）。跟进 FU-CT13F-PURGE-FAIL-NOT-DONE（spec-test r1 的 S2，D10-1530）：规则测试未钉「清理失败不得把当日记成已完成」（实现是成功后才记），收紧留后续。
 refs: [BR-ID-30]
 refs_hash:
-  BR-ID-30: 8ea92988c8cd
+  BR-ID-30: 11148c4ae231
 deps: [CT-13e]
 paths:
   - 'apps/api/src/modules/platform/maintenance/**'

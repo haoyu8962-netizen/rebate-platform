@@ -9,7 +9,7 @@ type: impl
 # packages/domain 在 risk-map 为 RV2，评审 Codex；不碰 packages/money。分工：清单外新台账，Codex 先写规则测试，Opus 实现。
 refs: [BR-AI-24, BR-AI-08]
 refs_hash:
-  BR-AI-24: e6144dd5290b
+  BR-AI-24: 9dbcd7cd8900
   BR-AI-08: e932a052720f
 deps: [B3-04b, B3-04e]
 paths:

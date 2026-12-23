@@ -8,7 +8,7 @@ type: test-change
 # 只收紧、不放宽（modify_existing tighten_only）：其余断言、标题与 AC 编号不动，同目录辅助文件只在必要时新增。主干须绿；证据要反向验证：每处收紧各给一处变异（例：accountingDate 改按 UTC 日切、uniq_key 去掉 role 段）实跑让场景变红。写手照 approvals 36 / D10-1309 由新鲜独立方做；推前本地 typecheck / build；落地走 chore/test-change-QA-03cz、不带证据文件，标签由编排核后加。RV2。
 refs: [BR-FUND-08, BR-FUND-16]
 refs_hash:
-  BR-FUND-08: 4135d1b47230
+  BR-FUND-08: e929b3d97131
   BR-FUND-16: 493ff1223801
 deps: [QA-03c]
 paths:

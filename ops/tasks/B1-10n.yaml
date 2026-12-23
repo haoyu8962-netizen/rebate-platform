@@ -7,9 +7,9 @@ type: impl
 # 2026-11-02 admin：refs 换成导入实际依据（原 BR-ATTR-31 不相干），deps 补 B2-03q、B1-10m、B1-09n（createRebatePort 的生产装配在 B1-09n，本单复用同一实例，clawback.onUpdated 路由排在 refresh 之后）。
 refs: [BR-FUND-06, BR-FUND-07, BR-FUND-08, BR-ATTR-26]
 refs_hash:
-  BR-FUND-06: c8937ed6133f
+  BR-FUND-06: 2ae9891ce607
   BR-FUND-07: b61cfed0a77b
-  BR-FUND-08: 4135d1b47230
+  BR-FUND-08: e929b3d97131
   BR-ATTR-26: 2764b31ac92d
 deps: [B2-04lb, B2-03q, B1-10m, B1-09n]
 paths:

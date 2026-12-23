@@ -16,8 +16,8 @@ type: impl
 # 2026-12-23 落地（#1314，主干 8a1986006；编排 D10-4493 逐行复核）。只改登记取值与契约示例，没有迁移。规则测试评审 r2、资金评审 r3 通过。**合并不等于已部署**：B1-03zq 要等本单部署到每个在用环境、旧进程都退出、staging 操作记录里有记录。各环境库里有几行 withdrawal 未查。后续（规则测试评审两条 S2，没有用例钉住，现在的实现是对的）：FU-RISK-SCENE-NO-REWRITE-TEST——已有规则行首次以别的场景登记时，登记语句不得改写它；FU-RISK-SCENE-NO-ENUM-TEST——契约 AdminRiskRule.scene 不得加 enum / const / pattern。
 refs: [BR-ID-36, BR-TEXT-25]
 refs_hash:
-  BR-ID-36: a1ba5ce1e5fe
-  BR-TEXT-25: 85c5b4fc89d7
+  BR-ID-36: 5673d7c75bb8
+  BR-TEXT-25: 4bcf4eacce62
 deps: []
 paths:
   - 'apps/api/src/modules/risk/application/same-device-accounts{,.test}.ts'

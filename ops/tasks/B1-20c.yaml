@@ -11,7 +11,7 @@ refs_hash:
   BR-ID-05: 3aed9928d039
   BR-ID-07: 365206f04062
   BR-ID-37: b93e6a37d3dc
-  BR-WDR-01: 3116933082da
+  BR-WDR-01: 702c2aef001b
 deps: [B1-01zzs, B1-20a, B1-20e, B1-02zp]
 paths:
   - 'apps/api/src/modules/identity/**'

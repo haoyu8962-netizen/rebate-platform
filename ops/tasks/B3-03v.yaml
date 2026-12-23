@@ -5,7 +5,7 @@ type: impl
 # 2026-12-13 负责人指定复核修复。台账随本单，按 SPEC_REF 绑定业务规则。冻结期望不改。
 refs: [BR-AI-14, BR-AI-21]
 refs_hash:
-  BR-AI-14: baabccb5a4f1
+  BR-AI-14: 013153b4a7c9
   BR-AI-21: c569f8bb74db
 deps: [F1-10kb, B3-03t]
 paths:

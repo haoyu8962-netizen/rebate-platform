@@ -6,8 +6,8 @@ type: impl
 # 状态备注：可先开（ledger 内与 k、w、y 串行）。
 refs: [BR-FUND-08, BR-FUND-19]
 refs_hash:
-  BR-FUND-08: 4135d1b47230
-  BR-FUND-19: bdfa800fe571
+  BR-FUND-08: e929b3d97131
+  BR-FUND-19: 7c2f294ae301
 deps: []
 paths:
   - 'apps/api/src/modules/ledger/**'

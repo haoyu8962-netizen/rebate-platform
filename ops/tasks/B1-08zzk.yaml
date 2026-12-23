@@ -18,7 +18,7 @@ type: impl
 refs: [BR-CALC-19, BR-CALC-10]
 refs_hash:
   BR-CALC-19: dc5707a12393
-  BR-CALC-10: 93337079f138
+  BR-CALC-10: 9b26ec3f1626
 deps: [B1-08zzj]
 paths:
   - 'apps/api/src/modules/orders/infra/{snapshot-retry-input,snapshot-retry-store}.ts'

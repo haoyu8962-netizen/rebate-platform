@@ -9,7 +9,7 @@ type: impl
 # ④ 表名用 order 前缀受资金表迁移门禁（D10-4112；门禁只管迁移 DDL、不禁 UPDATE）：tools/ci/lint-migrations.test.ts 的资金表集合加 order_report_marks（受保护路径，跟本单 PR 一起请负责人标签）。
 refs: [BR-FUND-02]
 refs_hash:
-  BR-FUND-02: ebb1d21ec3ba
+  BR-FUND-02: aee6ba70a67d
 deps: [B2-19a]
 paths:
   - 'apps/api/src/modules/union/domain/types.ts'

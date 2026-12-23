@@ -8,8 +8,8 @@ type: impl
 # 2026-11-14 补（编排 D10-1624 / D10-1625）：先停在实现前，接在 CT-13m（link_log_evidence）之后；DEFAULT 删除走同一「先复制被引用的、再删」路径，复用 CT-13m 的 app.copy_referenced_link_logs，两条删除路径共用一份复制逻辑。 2026-11-15 补（编排 D10-1649 / D10-1693）：refs 补 BR-ATTR-14（DEFAULT 删除同样要先复制被认领引用的行）；复用 CT-13m 迁移 0144 的 app.copy_referenced_link_logs(p_partition, p_before, p_copied_at)（它接受 app.link_logs_default），在 purge_expired_link_logs_default 删除前同一事务调用，复制失败则不删。
 refs: [BR-ID-30, BR-ATTR-14]
 refs_hash:
-  BR-ID-30: 8ea92988c8cd
-  BR-ATTR-14: 50aecaf956b8
+  BR-ID-30: 11148c4ae231
+  BR-ATTR-14: 7cf9304d657e
 deps: [CT-13m]
 paths:
   - 'db/migrations/*_link-logs-default-purge.sql'

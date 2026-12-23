@@ -11,7 +11,7 @@ type: impl
 refs: [BR-AI-06, BR-TEXT-13]
 refs_hash:
   BR-AI-06: fd5776dff672
-  BR-TEXT-13: 727dde2b7cd0
+  BR-TEXT-13: 53222349c27c
 deps: [B3-06a, B3-06b, B3-06c, B3-05s, B3-01c, B3-08t, F1-02r]
 paths:
   - 'apps/api/src/modules/agent/guard/{filter,buffer,output-guard,index}.ts'

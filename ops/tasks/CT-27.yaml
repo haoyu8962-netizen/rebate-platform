@@ -9,7 +9,7 @@ type: contract
 # 2026-11-22 编排 D10-2433 ①：首页金刚区旧向量 specs/client/home-sdui-vectors.json 的字符串徽标随本单改成徽标对象（BR-TEXT-29 只收对象；B1-36 保存不做字符串转换、直接 20001），paths 加这份向量文件。
 refs: [BR-TEXT-28, BR-TEXT-29, BR-TEXT-30]
 refs_hash:
-  BR-TEXT-28: b63875b517fd
+  BR-TEXT-28: c7df824c5c87
   BR-TEXT-29: e67c8270e5e0
   BR-TEXT-30: babc5180aaa0
 deps: []

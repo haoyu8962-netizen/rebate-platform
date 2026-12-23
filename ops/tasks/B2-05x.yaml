@@ -17,7 +17,7 @@ type: impl
 # 更正（2026-12-23，D10-4482）：ops/evidence/B2-05x.json 与 #1298 正文写 Codex 资金评审「10 次、8 次读命令」，是把事件的开始与完成各数了一次，实为 r1 5 次、r2 4 次；结论不变，已合并的证据文件不改。
 refs: [BR-WDR-05]
 refs_hash:
-  BR-WDR-05: 775e11ed8bd8
+  BR-WDR-05: 6a923df9c54f
 deps: []
 paths:
   - 'apps/api/src/app.module.ts'

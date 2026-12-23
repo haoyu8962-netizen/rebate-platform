@@ -19,9 +19,9 @@ refs: [BR-CALC-03, BR-CALC-26, BR-FUND-02, BR-FUND-06, BR-ID-24]
 refs_hash:
   BR-CALC-03: b31d25415476
   BR-CALC-26: 0276e937bbea
-  BR-FUND-02: ebb1d21ec3ba
-  BR-FUND-06: c8937ed6133f
-  BR-ID-24: 90848bcec806
+  BR-FUND-02: aee6ba70a67d
+  BR-FUND-06: 2ae9891ce607
+  BR-ID-24: 0657452d4553
 deps: []
 paths:
   - 'apps/api/src/modules/orders/{worker-runtime,application/{manual-sync,rights-row-pending}{,.test},domain/sync-window{,.test}}.ts'

@@ -13,8 +13,8 @@ type: impl
 # 2026-12-23 落地（#1291，主干 a6b2949bc；编排 D10-4418 另派评审员独立复核、D10-4424 合并）。资金评审 3/3，r3 pass。规则测试没有钉住的三条随 B1-13q 补。证据边界：测试机真库、假供应商，没有真实供应商与 staging。
 refs: [BR-ID-36, BR-WDR-02]
 refs_hash:
-  BR-ID-36: a1ba5ce1e5fe
-  BR-WDR-02: 6f4d3ee80f57
+  BR-ID-36: 5673d7c75bb8
+  BR-WDR-02: c12ffbd7590d
 deps: []
 paths:
   - 'apps/api/src/modules/identity/identity.module.ts'

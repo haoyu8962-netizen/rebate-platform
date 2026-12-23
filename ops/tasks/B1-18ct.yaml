@@ -7,7 +7,7 @@ type: test-change
 # 完成 2026-11-11（#3168，头 140ab08056ab）：三键登记、7 个冻结文件只追加；新鲜 Claude 改，只读复审 Claude pass、Codex money pass（D10-1253）。
 refs: [BR-CALC-25]
 refs_hash:
-  BR-CALC-25: 09e4036b8042
+  BR-CALC-25: b308336edc77
 deps: []
 paths:
   - 'apps/api/src/modules/content/domain/config-registry.ts'

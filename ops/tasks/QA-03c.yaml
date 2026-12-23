@@ -9,7 +9,7 @@ type: test-change
 # 场景由 Codex 写（codex-run impl --phase test，额度错按 approvals 36 换独立 Claude），规则测试评审由新鲜独立 Claude（spec-test），资金评审 Codex money；推前本地过 typecheck / build（D10-1427）。落地走非 task 分支 chore/test-change-QA-03c、不带证据文件，标签由编排核对后加（先例 QA-03bt / B2-09zd）。RV2。
 refs: [BR-FUND-08, BR-FUND-16, BR-WDR-14, BR-WDR-30]
 refs_hash:
-  BR-FUND-08: 4135d1b47230
+  BR-FUND-08: e929b3d97131
   BR-FUND-16: 493ff1223801
   BR-WDR-14: 6328f3cda2e6
   BR-WDR-30: ec74379ec48c

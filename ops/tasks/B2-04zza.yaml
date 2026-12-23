@@ -9,8 +9,8 @@ type: impl
 #   义务关闭不记 voucher_id 另登 FU-OBLIGATION-CLOSE-VOUCHER-REF（admin B2-04zzb，排本单合并后）。与 withdraw B2-04zk、content B2-04zzd 同改 clawback-order.ts，后合者变基。RV2。
 refs: [BR-FUND-08, BR-FUND-09]
 refs_hash:
-  BR-FUND-08: 4135d1b47230
-  BR-FUND-09: 17874bf8912d
+  BR-FUND-08: e929b3d97131
+  BR-FUND-09: cf44ea624587
 deps: [B2-04zi]
 paths:
   - 'apps/api/src/modules/settlement/clawback/clawback-order.ts'

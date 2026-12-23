@@ -13,7 +13,7 @@ type: impl
 # 依赖契约 CT-22e（openapi ProductPriceTrend.mode_price_fen 与来源键枚举）先合。分工：新鲜独立 Claude 写规则测试，Claude Opus 5.5 实现，Codex 评审。风险 RV1。
 refs: [BR-WATCH-19]
 refs_hash:
-  BR-WATCH-19: 509febd64b7c
+  BR-WATCH-19: 288792b70c3e
 deps: [B1-29a, CT-22e]
 paths:
   - 'apps/api/src/modules/catalog/price-trend/**'

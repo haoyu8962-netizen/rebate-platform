@@ -14,11 +14,11 @@ type: impl
 # 后续，FU-CLIENT-SHARE-FILING-JUMP（编排 D10-4470）：分享返回备案指引时，iOS、Android 客户端要接上打开备案页的入口，拼多多分享入口开放前做完；鸿蒙做分享页时一并做。
 refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
 refs_hash:
-  BR-ATTR-05: 06664391f2d7
-  BR-ATTR-10: 8604c3aaa9b7
-  BR-ID-20: 1ffd995f311a
+  BR-ATTR-05: d6cb12ff34c5
+  BR-ATTR-10: 502bad521da3
+  BR-ID-20: 45ff2acf482e
   BR-ID-22: 67a5efb590fa
-  BR-PRICE-21: 7007ed92d474
+  BR-PRICE-21: 99d092496ab9
 deps: []
 paths:
   - 'apps/api/src/app.module.ts' # 只改 union 与 linking 的装配

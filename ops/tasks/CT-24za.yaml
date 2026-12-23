@@ -12,7 +12,7 @@ refs_hash:
   BR-WDR-08: 91b013262446
   BR-WDR-09: 68225c9af85f
   BR-WDR-17: 25dba2f638b0
-  BR-FUND-19: bdfa800fe571
+  BR-FUND-19: 7c2f294ae301
 contract_sections: ['11.1']
 deps: [CT-24w]
 paths:

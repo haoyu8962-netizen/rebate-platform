@@ -11,8 +11,8 @@ type: impl
 # 已知、未改：处理中的记录由同步转入等待这一步不变，登 FU。证据边界：联盟数据为合成。
 refs: [BR-FUND-06, BR-FUND-08]
 refs_hash:
-  BR-FUND-06: c8937ed6133f
-  BR-FUND-08: 4135d1b47230
+  BR-FUND-06: 2ae9891ce607
+  BR-FUND-08: e929b3d97131
 deps: []
 paths:
   - 'apps/api/src/modules/orders/application/clawback-pending{,.test}.ts'

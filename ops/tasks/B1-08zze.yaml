@@ -13,7 +13,7 @@ type: impl
 refs: [BR-CALC-19, BR-ATTR-15]
 refs_hash:
   BR-CALC-19: dc5707a12393
-  BR-ATTR-15: e3d465a124a8
+  BR-ATTR-15: a0e23077e287
 deps: [B1-08zzc]
 paths:
   - 'apps/api/src/modules/orders/application/{update-step,update-step.test}.ts'

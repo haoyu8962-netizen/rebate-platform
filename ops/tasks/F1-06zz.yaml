@@ -14,8 +14,8 @@ type: impl
 # 不做：前端（F1-08czh）；verify-super 命令行；二次验证错码正好触发锁定时仍回 20002 的既有行为（登记 FU-STEPUP-LOCK-STILL-20002，D10-4333 (5)，另开单）；短信一支的 reason（04 §7 留给契约线按 13 §13.11 定）。 冻结约束：除上面两条外现有规则测试一律不改、须全绿，多红一条就停下报编排。与在途 F1-06zy（todo，也改 admin-step-up.ts）谁后做谁变基；openapi 与在途契约单（CT-24zzz 等）照契约槽排队。评审档按可信工具按路径算；证据边界照实写（测试机假数据，没有 staging 闭环不写验收完成）。 2026-12-23 落地（#1310，主干 d5b528b1c；编排 D10-4487 独立复核 0 条 S0 / S1 / S2）。照「做」(1)–(4) 完成；10003 说明按规划 couli #179 写全 verify_phone_missing 的三处，SPEC_REF 未抬升。写测 2 次（第 2 次位置断言拦下后按 D10-4464 收下），规则测试评审 2 轮，实现 2 轮，资金评审 2 轮。落地经过：第一版头撞上主干已知偶发的 [AC-B3-06g#4]，换种子；换头后 CI 基线更新，path-guard 把别的 PR 算进来，再变基一次（D10-4490、D10-4498），代码没变。证据文件 risk_note 里「后台仍显示旧的短信文案」不准，以 PR 正文为准：前端现状见 F1-08czh。证据边界：测试机假数据，没连 staging、没用真实身份验证器。后续：FU-TOTP-REPLAY-TICKET-TTL-TEST——补「5 分钟内多次重放，到原到期时刻仍回 10001」（独立评审把放回的凭证改成重新起算 5 分钟，新增单测全绿；现在的实现是对的）；FU-STEPUP-LOCK-STILL-20002 仍待开单。
 refs: [BR-ID-34, BR-TEXT-14]
 refs_hash:
-  BR-ID-34: c8432cfb1442
-  BR-TEXT-14: 023e80ec2094
+  BR-ID-34: 5ad290aef9c7
+  BR-TEXT-14: 77725438437b
 deps: []
 paths:
   - 'apps/api/src/modules/admin/domain/totp{,.test}.ts'

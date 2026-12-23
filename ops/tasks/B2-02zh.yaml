@@ -7,7 +7,7 @@ type: test-change
 # 新样例在主干现行实现上应全绿；任何一条在主干跑红即停下报编排（D10-3580）。B2-02zg 资金评审 r6 的两条 S2（U+0085 未当空白、构造卡号前缀撞证件校验位）不处理，FU 里写明后关闭。
 refs: [BR-ID-33]
 refs_hash:
-  BR-ID-33: a446ae3deba5
+  BR-ID-33: c076ad3517fa
 deps: [B2-02zg]
 paths:
   - 'test/spec/admin/audit-free-text-pii/**'

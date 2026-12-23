@@ -4,7 +4,7 @@ title: 调账读与一步提交：adminListAdjustments、adminGetAdjustment、ad
 type: impl
 refs: [BR-FUND-24, BR-FUND-10, BR-FUND-16, BR-TEXT-19]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
+  BR-FUND-24: 9516a8fee09f
   BR-FUND-10: 3ed330a761d1
   BR-FUND-16: 493ff1223801
   BR-TEXT-19: f817020ad1f0

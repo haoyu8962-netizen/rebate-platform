@@ -9,7 +9,7 @@ type: impl
 # 测试：B3-08l 规则测试（spec eb33fff23：rule-search-wiring/**、stream-assembly-orders 期望改动）原样带入作第 1 次；第 2 次由新鲜独立 Claude 补 core 每个文本出口、交错两 run 互不影响、订单模板、最终轮空文本。冻结标题按 D10-808 (b) 不改。 风险 RV2；新鲜独立 Claude 写规则测试，Opus 实现，Codex 代码评审（D10-823）。
 refs: [BR-AI-02, BR-AI-07]
 refs_hash:
-  BR-AI-02: 94bd0154c365
+  BR-AI-02: 764793dffe59
   BR-AI-07: c3acaac8467b
 deps: [B3-08b, B3-08g, B3-08i]
 paths:

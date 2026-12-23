@@ -9,9 +9,9 @@ type: impl
 refs: [BR-WDR-11, BR-WDR-12, BR-WDR-18, BR-WDR-05]
 refs_hash:
   BR-WDR-11: c831cbcd3fd0
-  BR-WDR-12: 3a822658ab35
+  BR-WDR-12: dbac2b5347c5
   BR-WDR-18: 9247640dde57
-  BR-WDR-05: 775e11ed8bd8
+  BR-WDR-05: 6a923df9c54f
 deps: [B2-06a, B2-05e]
 paths:
   - 'apps/api/src/modules/payout/**'

@@ -8,8 +8,8 @@ type: contract
 # 契约槽：openapi 类，w1 持槽（D10-1677）；与 B1-02zzzc 同槽，本单先、B1-02zzzc 后。
 refs: [BR-TEXT-14, BR-ID-33]
 refs_hash:
-  BR-TEXT-14: 023e80ec2094
-  BR-ID-33: a446ae3deba5
+  BR-TEXT-14: 77725438437b
+  BR-ID-33: c076ad3517fa
 deps: []
 paths:
   - 'contracts/texts.default.json'

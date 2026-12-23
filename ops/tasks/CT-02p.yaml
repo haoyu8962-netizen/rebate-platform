@@ -10,9 +10,9 @@ type: contract
 # 站内信的发送（订阅 setRiskState 已发的 risk.state_changed、发 RISK_STATE_CHANGED）归通知线，本线已在 notices 请其入账（见 10-17 04:56 与 10-18 条）。
 refs: [BR-ID-20, BR-ID-31, BR-TEXT-23]
 refs_hash:
-  BR-ID-20: 1ffd995f311a
-  BR-ID-31: 497747587b67
-  BR-TEXT-23: 49a5a66ca5a0
+  BR-ID-20: 45ff2acf482e
+  BR-ID-31: 3f2e2caefd6c
+  BR-TEXT-23: c935614c9ffc
 contract_sections: ['6.6']
 deps: []
 paths:

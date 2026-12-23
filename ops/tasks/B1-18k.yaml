@@ -7,7 +7,7 @@ type: impl
 # 2026-11-12 done：#3217 合并（头 9a637a5ff81d）。规则测试 3 次（D10-1273 末次加 R7 → VOID → 仅补贴一例）；spec-test r2 + 不计次门禁记录 pass；Codex money r1 S1（找回结果通知计终态金额）由 B1-18kn #3211 先修（D10-1274），money r2 pass。补数另见 FU-TERMINAL-VERSION-ROWS-BACKFILL（ops）。
 refs: [BR-CALC-15, BR-CALC-27]
 refs_hash:
-  BR-CALC-15: dec05fa8363f
+  BR-CALC-15: d8b85059089e
   BR-CALC-27: 45de21c98df0
 deps: [B1-18i]
 paths:

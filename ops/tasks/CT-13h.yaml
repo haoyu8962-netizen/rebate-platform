@@ -8,7 +8,7 @@ type: impl
 # 2026-11-14 补（编排 D10-1589）：接线后 B1-06zo 冻结 test/spec/linking/link-jump-report/http.int.test.ts 的 #19、#8、#9×2 钉的是 C-31 第一步「只收不存」（阶段性安排），必然红；按 rule_change 登记修改，br [BR-ID-30]（细则 ③ events 留存 90 天，即第二步落库所实现的规则；同 F1-08ah 先例）。由新鲜 Codex 会话只改该文件里这四个展开行：#19 retitle_to 并把期望改为落进 app.events（条数、app / 用户 / 设备取自服务端）、仍不生成业务事件、不改点击证据；#8、#9 只把 h.mutations / h.evidence 的比较排除 app.events 与 app.event_dedup，其余表一字不动，并各加「新增的行只出现在这两张表里」的正向断言。共用夹具 http-kit.ts / vectors.ts 不改。#8、#9 属归属证据类用例，owner-approved 待负责人本人确认（D10-1356）。
 refs: [BR-ID-30]
 refs_hash:
-  BR-ID-30: 8ea92988c8cd
+  BR-ID-30: 11148c4ae231
 deps: [B1-06zo, CT-13g]
 paths:
   - 'apps/api/src/modules/linking/**'

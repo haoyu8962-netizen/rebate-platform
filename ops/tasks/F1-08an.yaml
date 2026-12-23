@@ -14,9 +14,9 @@ type: impl
 # 2026-11-21 补丁 6（fe，D10-2341 / D10-2345 / D10-2349，approvals 第 127 条）：land 时 evidence-check 判 4 条 scope: support 条目形状不符 CT-06zzzzzj；本线机械搬家（couli-runs/F1-08an/relocate/，编排逐行核过）后两份 helpers.ts 与主干逐字相同、两份测试文件块外只剩 import，删去这 4 条 support 条目；readonly.test.ts 块外改了 import，登 red_exempt_outside，selection.test.ts 的原因按搬家后的实际改写。
 refs: [BR-WDR-12, BR-WDR-11, BR-ID-34]
 refs_hash:
-  BR-WDR-12: 3a822658ab35
+  BR-WDR-12: dbac2b5347c5
   BR-WDR-11: c831cbcd3fd0
-  BR-ID-34: c8432cfb1442
+  BR-ID-34: 5ad290aef9c7
 deps: [F1-08al]
 paths:
   - 'apps/admin/src/pages/withdrawals/**'

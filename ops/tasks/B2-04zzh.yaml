@@ -7,9 +7,9 @@ type: impl
 # 规则测试钉：开关开时入账批次里剩余 0 的 WAITING 京东单不入账、VOID、无分录、余额不变、一条 order.invalidated、批次项 skipped + 新原因；剩余 > 0 照常入账；开关关照常入账并告警；非京东不受影响；重评入口开关开作废、关只列清单、重跑幂等、app 隔离；入账事务失败整体回滚。tester 新鲜独立 Claude；money 评审 Codex（D10-823）。生产在本单落地前不开此开关（D10-923，编排上线清单）。
 refs: [BR-CALC-15, BR-FUND-01, BR-FUND-04, BR-FUND-07]
 refs_hash:
-  BR-CALC-15: dec05fa8363f
-  BR-FUND-01: 521dbf5aee39
-  BR-FUND-04: c035914a64d2
+  BR-CALC-15: d8b85059089e
+  BR-FUND-01: 22f74a7e0772
+  BR-FUND-04: daf1a2128028
   BR-FUND-07: b61cfed0a77b
 deps: [B2-04zzg]
 paths:

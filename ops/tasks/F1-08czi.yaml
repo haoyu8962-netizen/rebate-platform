@@ -13,7 +13,7 @@ type: impl
 # 界面有改动（显示应不变）：送审前真实启动后台，走用户列表、筛选、详情（冻结与封禁用户各一），1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。评审档按可信工具按路径算。
 refs: [BR-TEXT-25]
 refs_hash:
-  BR-TEXT-25: 85c5b4fc89d7
+  BR-TEXT-25: 4bcf4eacce62
 deps: [F1-08czg]
 paths:
   - 'contracts/texts.admin.default.json' # 只改 risk_state 两个值

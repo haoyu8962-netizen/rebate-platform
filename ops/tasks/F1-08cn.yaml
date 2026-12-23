@@ -21,7 +21,7 @@ type: impl
 # 已知、未改：FU-RECON-CLOSE-TEST-GAPS——上面那处出入；假服务对 10003 的判定比真实后端严（按原始冻结数判，真实后端按当前是否还有未解除的冻结判），用例 #6 的次序不能当真实后端证据；用例 #2 的锁定断言写在循环里、没先断言对话框存在。FU-RECON-STEPUP-SUMMARY——验证弹窗没带类型与金额摘要，验证期间下层按钮显示加载中、两层叠放露边、下层对话框去掉标题（同页核销、扣回同样）。FU-STEPUP-METHOD-CHOICE——方式固定动态码，登记了验证手机号的管理员不能当次改选短信；「上次验证没有被接受」是灰色说明行（D10-4225 ③、D10-4229）。FU-OPLOG-PERMISSION-BLANK——recon_diff_close 的操作日志在列表里读不出对象与权限点（D10-4230 ②）。
 refs: [BR-ID-34, BR-FUND-22]
 refs_hash:
-  BR-ID-34: c8432cfb1442
+  BR-ID-34: 5ad290aef9c7
   BR-FUND-22: d828bb22b212
 deps: [F1-08ef]
 paths:

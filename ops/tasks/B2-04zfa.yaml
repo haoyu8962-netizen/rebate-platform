@@ -7,8 +7,8 @@ type: impl
 # 本单只建表与授权（含 db/schema.sql、db.gen.ts 生成物，测试机重快照）；读写逻辑在 B2-04zf。只加表，不回填。
 refs: [BR-FUND-04, BR-TEXT-09]
 refs_hash:
-  BR-FUND-04: c035914a64d2
-  BR-TEXT-09: f810a5c3c38c
+  BR-FUND-04: daf1a2128028
+  BR-TEXT-09: c547fd5bcb1f
 deps: [B2-04p]
 paths:
   - 'db/migrations/**'

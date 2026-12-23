@@ -6,7 +6,7 @@ type: test-change
 # 完成 2026-11-11（#3174，头 580c67e79ffd）：registry.test.ts 原样入主干（blob fff7289ac95c 与 r3 所审一致），主干绿、变异红。
 refs: [BR-CALC-25]
 refs_hash:
-  BR-CALC-25: 09e4036b8042
+  BR-CALC-25: b308336edc77
 deps: [B1-18ct]
 paths:
   - 'test/spec/orders/subsidy-itemized/registry.test.ts'

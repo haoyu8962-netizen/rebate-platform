@@ -19,10 +19,10 @@ type: test-change
 # 2026-11-27 作废（编排 D10-3413 / D10-3415）：本单是 F1-08ee【去调账】的伴随测试，方案 B 取消差错单上的【去调账】（D10-2317 ② / D10-2361）后整单作废；新口径的规则测试归 F1-08ef。旧分支 task/F1-08eec（17340323a）不变基、原样留档。
 refs: [BR-FUND-24, BR-FUND-19, BR-WDR-23, BR-ID-34]
 refs_hash:
-  BR-FUND-24: 7cca08c02491
-  BR-FUND-19: bdfa800fe571
+  BR-FUND-24: 9516a8fee09f
+  BR-FUND-19: 7c2f294ae301
   BR-WDR-23: 7e643fce9aca
-  BR-ID-34: c8432cfb1442
+  BR-ID-34: 5ad290aef9c7
 deps: [F1-08ee]
 paths:
   - 'test/spec/frontend/admin-recon-adjust-restore/eec/**'

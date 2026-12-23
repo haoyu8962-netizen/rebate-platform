@@ -17,7 +17,7 @@ type: impl
 # 风险级：含 app.module.ts → RV2，用户授权边界；评审照 approvals 27 由 Codex general 做，另加必核：api 入口对 login 级路由的行为逐字不变（D10-2488 ⑤）。 spec-test 任务书原样附 D10-2317 ①；本机不跑 vitest，单文件也走测试机（D10-2478）；探针放一次性工作树（D10-2481）。
 refs: [BR-ID-01]
 refs_hash:
-  BR-ID-01: 4a64733e3985
+  BR-ID-01: 644aa2d4f3f4
 deps: [B1-02zh, B3-03i]
 paths:
   - 'apps/api/src/modules/identity/application/privacy-consent.ts'

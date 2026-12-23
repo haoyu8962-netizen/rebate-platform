@@ -11,7 +11,7 @@ type: impl
 # 规则测试钉：本地较晚 → 以本地为准、写一条 login_merge 同意记录并更新 users；账号较晚 → 账号不变、不写记录、响应为账号值；账号从未切换 → 以本地为准；switched_at 超前 → 按收到时刻截断后再比；状态相同 → 不写记录；未带 personalization → 不合并；受限登录 → 不合并；GET 读回值与 client_at；五个登录入口都走同一合并。
 refs: [BR-ID-13]
 refs_hash:
-  BR-ID-13: cfc951cf0d88
+  BR-ID-13: 7f9b374bda34
 deps: [CT-02ze, CT-06zzzzzzzx]
 paths:
   - 'apps/api/src/modules/identity/**'

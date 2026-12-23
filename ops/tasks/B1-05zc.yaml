@@ -8,7 +8,7 @@ refs: [BR-PRICE-07, BR-CALC-16, BR-TEXT-03]
 refs_hash:
   BR-PRICE-07: 9f67e2b04828
   BR-CALC-16: 608d5607c3fb
-  BR-TEXT-03: ada16db2b1a1
+  BR-TEXT-03: 2ca90d2869c8
 deps: []
 paths:
   - 'apps/api/src/modules/catalog/domain/card{.ts,.test.ts}'

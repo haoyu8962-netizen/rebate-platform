@@ -6,9 +6,9 @@ type: impl
 # seq 在订单锁内取最大 +1，created_at 用注入 Clock。首次入库 P12 同样写记录并写列。API 与明细不一致的差错单、明细导入（source=STATEMENT）归 FU-SETTLE-STATEMENT-IMPORT，不在本单。入账后结算变化的处理在 B2-04zi。与 B1-08zh 重叠 update-step，后落地者变基。
 refs: [BR-FUND-02, BR-FUND-04, BR-FUND-09, BR-CALC-02]
 refs_hash:
-  BR-FUND-02: ebb1d21ec3ba
-  BR-FUND-04: c035914a64d2
-  BR-FUND-09: 17874bf8912d
+  BR-FUND-02: aee6ba70a67d
+  BR-FUND-04: daf1a2128028
+  BR-FUND-09: cf44ea624587
   BR-CALC-02: 5d57762e8a33
 deps: [B1-09n]
 paths:

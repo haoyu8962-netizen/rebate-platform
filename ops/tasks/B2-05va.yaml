@@ -19,7 +19,7 @@ type: test-change
 refs: [BR-WDR-07, BR-WDR-03]
 refs_hash:
   BR-WDR-07: 96412e5125e5
-  BR-WDR-03: 15fa0e1361e5
+  BR-WDR-03: 4b574157d1bf
 deps: [B2-05v]
 paths:
   - 'test/spec/payout/locked-recheck/companion/**'

@@ -7,10 +7,10 @@ type: impl
 # 口径以 08 为准；08 未写清处（例如「未回传新佣金前保守扣减」的具体取值、多次部分维权的累计口径）由实现方列出报编排，不臆造。状态只经生成的 transition()；金额只经 @couli/money；入账计划若在 packages/domain 内改，须保持纯函数并补属性测试。
 refs: [BR-FUND-06, BR-FUND-07, BR-FUND-08, BR-CALC-15]
 refs_hash:
-  BR-FUND-06: c8937ed6133f
+  BR-FUND-06: 2ae9891ce607
   BR-FUND-07: b61cfed0a77b
-  BR-FUND-08: 4135d1b47230
-  BR-CALC-15: dec05fa8363f
+  BR-FUND-08: e929b3d97131
+  BR-CALC-15: d8b85059089e
 deps: [B2-04l]
 paths:
   - 'db/migrations/**' # D10-483：order_rights.answered_at timestamptz NULL（联盟回传吸收该条扣减时同事务置位；入账前累计只算为空者；替代 updated_at 对比 order_settlements.created_at，S2）；只授 settlement 写入角色 UPDATE(answered_at)；只加列不回填；迁移号落地时取主干最大 +1（排在 0106 之后，报到即排）。

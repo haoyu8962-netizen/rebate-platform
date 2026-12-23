@@ -9,7 +9,7 @@ type: impl
 # prettier-ignore
 refs: [BR-AI-02]
 refs_hash:
-  BR-AI-02: 94bd0154c365
+  BR-AI-02: 764793dffe59
 deps: [B3-16a]
 paths:
   - 'specs/agent-read-exports.yaml'

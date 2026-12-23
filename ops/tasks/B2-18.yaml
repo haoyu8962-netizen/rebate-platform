@@ -15,8 +15,8 @@ type: impl
 # 2026-11-25 置 void（funds，编排 D10-3066）：并入 B2-18d——本单的 Codex 调用已到每任务 10 次的防失控上限，照工具给的出路换单接手，不动熔断；9 个规则测试提交、实现第 5 次的快照与 43 条 modify_existing 由 B2-18d 带走（登记已搬到 B2-18d，不在本文件保留）；approvals 第 196 条随本单作废。
 refs: [BR-FUND-04, BR-FUND-09]
 refs_hash:
-  BR-FUND-04: c035914a64d2
-  BR-FUND-09: 17874bf8912d
+  BR-FUND-04: daf1a2128028
+  BR-FUND-09: cf44ea624587
 deps: []
 paths:
   - 'apps/api/src/modules/settlement/**'

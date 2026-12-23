@@ -11,8 +11,8 @@ type: impl
 # 时序：B2-18c（整份删除 recon-outcome/monthly.int.test.ts 的 19 条）仍先于本单合并、背靠背，其文中的 B2-18 现指本单。不在本单：ESTIMATED 先按单号补拉（FU-B2-18B-REPULL-BY-ORDER，期间照旧登记 union_mismatch）；「待下次重算」数的账单列、接口与页面（另开单）；账单详情显示与超宽限期提示（FU-B2-18-BILL-COUNTS-CONTRACT）；旧结论读口与字段的清退（FU-B2-18-RETIRE-UNION-CONCLUSION）。
 refs: [BR-FUND-04, BR-FUND-09]
 refs_hash:
-  BR-FUND-04: c035914a64d2
-  BR-FUND-09: 17874bf8912d
+  BR-FUND-04: daf1a2128028
+  BR-FUND-09: cf44ea624587
 deps: [B2-02zf]
 paths:
   - 'apps/api/src/modules/settlement/**'

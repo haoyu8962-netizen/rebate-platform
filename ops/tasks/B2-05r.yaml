@@ -7,8 +7,8 @@ type: impl
 # 规则测试放新目录（B2-05q 的 withdraw-blocklist-hits/ 已冻结，不改）：经 worker 实际装配取日志，命中时恰一条该消息、字段恰为上列；全部日志行不含手机号摘要、值摘要、设备哈希；不命中与停用时没有该消息。
 refs: [BR-WDR-29, BR-ID-33]
 refs_hash:
-  BR-WDR-29: 7026b4e86846
-  BR-ID-33: a446ae3deba5
+  BR-WDR-29: '296973911228'
+  BR-ID-33: c076ad3517fa
 deps: [B2-05q]
 paths:
   - 'apps/api/src/modules/payout/application/auto-payout.ts'

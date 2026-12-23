@@ -10,7 +10,7 @@ type: impl
 refs: [BR-ID-28, BR-ID-30]
 refs_hash:
   BR-ID-28: 0723f447192c
-  BR-ID-30: 8ea92988c8cd
+  BR-ID-30: 11148c4ae231
 deps: []
 paths:
   - 'db/migrations/0140_*.sql'

@@ -9,7 +9,7 @@ type: test-change
 # 2026-11-08 两步都已合并：第一步新增同体新标题用例 #2711，第二步删旧标题用例并去掉「标题已过时」注释 #2736。
 refs: [BR-AI-02]
 refs_hash:
-  BR-AI-02: 94bd0154c365
+  BR-AI-02: 764793dffe59
 deps: [B3-08m]
 paths:
   - 'test/spec/agent/stream-assembly-orders/registry.int.test.ts'

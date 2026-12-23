@@ -15,8 +15,8 @@ type: impl
 # 排在 CT-06zzzzzj 之后（D10-1874）；带迁移，推前测试机跑 test/spec/db、test/spec/platform；迁移号落地时设冻结取主干最大号 + 1（D10-1800）。
 refs: [BR-ID-30, BR-ATTR-14]
 refs_hash:
-  BR-ID-30: 8ea92988c8cd
-  BR-ATTR-14: 50aecaf956b8
+  BR-ID-30: 11148c4ae231
+  BR-ATTR-14: 7cf9304d657e
 deps: [CT-13l]
 paths:
   - 'db/migrations/*_link-logs-default-purge-batch.sql'
