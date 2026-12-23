@@ -1,5 +1,5 @@
 // 消息中心页（F1-04c）的文案。先取契约字典 contracts/texts.default.json（经 t()），字典还没有的键
-// 用这里的包内默认：页标题与列表状态句按规格 design/specs/app-messages.md 与画板措辞（08 无键，
+// 用这里的包内默认：列表状态句按规格 design/specs/app-messages.md 与画板措辞（08 无键，
 // 由编排者登记补键）；字典补上后以字典为准。消息标题与正文由服务端渲染（BR-TEXT-09、BR-TEXT-23）。
 import { t } from '../shared/texts.ts';
 
@@ -23,10 +23,10 @@ export function messagesText(key: string, params: Readonly<Record<string, string
   );
 }
 
-/** 08 没有字典键的页面文字（编排者登记补键）。 */
+/** 页面文字，未登记的键暂用包内文案。 */
 export const messagesTexts = {
   /** 页标题（画板 Messages 导航栏；08 inbox.title.* 是消息种类标题，不是页标题）。 */
-  title: '消息中心',
+  title: t('messages.title'),
   categories: {
     all: '全部',
     orders: '订单',

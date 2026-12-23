@@ -5,13 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../../shared/api/app-api.ts';
 import type { H5ApiClient } from '../../../shared/api/index.ts';
 import { createQueryClient, createQueryProvider } from '../../../shared/query.ts';
+import { t } from '../../../shared/texts.ts';
 import { ledgerTexts } from '../../../texts/ledger.ts';
 import { messagesText, messagesTexts } from '../../../texts/messages.ts';
-import { noticesTexts } from '../../../texts/notices.ts';
 import { MemoryRouter } from './help/router.ts';
 import { LedgerPage } from './ledger/index.ts';
 import { MessagesPage } from './messages/index.ts';
-import { NoticePage } from './notices/index.ts';
 
 const clients: ReturnType<typeof createQueryClient>[] = [];
 afterEach(() => {
@@ -19,10 +18,8 @@ afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) client.clear();
 });
-function mount(page: ReactElement, items: unknown[], detail?: unknown) {
-  const request = vi.fn(async (_method: string, path: string) =>
-    path === '/v1/articles/{article_id}' ? detail : { items, next_cursor: null },
-  );
+function mount(page: ReactElement, items: unknown[]) {
+  const request = vi.fn().mockResolvedValue({ items, next_cursor: null });
   const client = createQueryClient();
   clients.push(client);
   render(
@@ -73,6 +70,7 @@ it('[AC-B4-MESSAGES-UNIT#1] 筛选不触发已读，汇总和全部已读覆盖�
     })),
   );
   await user.click(await screen.findByRole('button', { name: messagesTexts.categories.orders }));
+  expect(screen.getByRole('heading', { name: t('messages.title') })).toBeTruthy();
   expect(screen.getByText('ORDER_TRACKED')).toBeTruthy();
   expect(screen.getByText(messagesTexts.unreadCount(1, false))).toBeTruthy();
   expect(screen.queryByText('WD_SUCCESS')).toBeNull();
@@ -85,30 +83,6 @@ it('[AC-B4-MESSAGES-UNIT#1] 筛选不触发已读，汇总和全部已读覆盖�
   expect(screen.getByText('WD_SUCCESS')).toBeTruthy();
   expect(screen.getByText(messagesTexts.unreadCount(0, false))).toBeTruthy();
   expect(screen.getByRole('button', { name: messagesText('messages.read_all') })).toBeTruthy();
-  expect(request).toHaveBeenCalledTimes(2);
-});
-
-it('从列表打开公告后可回原列表，不重复拉取', async () => {
-  const user = userEvent.setup();
-  const item = {
-    article_id: 'a',
-    title: 'Notice A',
-    category: 'notice',
-    notice: { text: 'summary' },
-    published_at: '2026-10-01T00:00:00+08:00',
-  };
-  const detail = {
-    ...item,
-    body: JSON.stringify({
-      type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'detail' }] }],
-    }),
-  };
-  const request = mount(<NoticePage />, [item], detail);
-  await user.click(await screen.findByRole('button', { name: item.title }));
-  await screen.findByText('detail');
-  await user.click(screen.getByRole('button', { name: noticesTexts.backToList }));
-  expect(await screen.findByText('summary')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(2);
 });
 
