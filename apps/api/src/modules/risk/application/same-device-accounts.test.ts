@@ -567,3 +567,17 @@ it('[AC-B1-03zh#18][BR-ID-36] 规则停用前已判定的对象照常回放存�
   expect(writes()).toEqual([]);
   expect(statements.some((sql) => sql.startsWith(RULE_STATUS))).toBe(false);
 });
+
+it('[AC-B1-03zp#1] 规则登记的场景写 withdraw（提现单与邀请奖励都一样），不写 withdrawal', async () => {
+  for (const opts of [
+    {},
+    { ref: { type: 'invite_reward', id: 'r1', party: 'invitee' } },
+  ] as const) {
+    const { statements, recorder, judge } = setup({}, opts);
+    await judge('b');
+    const index = statements.findIndex((sql) => sql.startsWith('insert into "app"."risk_rules"'));
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(recorder.parameters[index]).toContain('withdraw');
+    expect(recorder.parameters[index]).not.toContain('withdrawal');
+  }
+});
