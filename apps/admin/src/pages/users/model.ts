@@ -1,5 +1,6 @@
 // Users page helpers: Beijing-time display, contract enums to copy, and error classification.
-// No copy lives here (texts/users.ts); nothing is invented beyond the contract fields.
+// No copy lives here (texts/users.ts; enum names from the admin dictionary, providers/dict);
+// nothing is invented beyond the contract fields.
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
@@ -35,8 +36,12 @@ export function beijingTime(iso: string | null | undefined): string {
   return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
 }
 
+/**
+ * admin_dict.risk_state.<code> through providers/dict (BR-TEXT-25), else the code. The risk filter,
+ * the list and detail Tags and the risk dialogs' summary all name a state through here.
+ */
 export function riskLabel(state: string): string {
-  return (t.risk as Readonly<Record<string, string>>)[state] ?? state;
+  return dictName('risk_state', state) ?? state;
 }
 
 /** antd preset Tag colour by risk state (the text carries the meaning). */

@@ -1,6 +1,7 @@
 // Users page copy (design-hifi AdmUsers, AdmUserDetail, AdmUserDetailNoPerm; 规划/04 §11.1, F1-07).
 // Admin copy stays here, not in contracts/texts.default.json (规划/03 §9). Which users, fields
-// and states exist always comes from the server (GET /admin/v1/users…), never from this file.
+// and states exist always comes from the server (GET /admin/v1/users…), never from this file; risk
+// state names come from the admin dictionary (admin_dict.risk_state, BR-TEXT-25), not from here.
 export const usersTexts = {
   title: '用户查询',
   listTitle: '用户查询列表',
@@ -48,12 +49,6 @@ export const usersTexts = {
   detailAction: '详情',
   /** Screen-reader name of a row's 【详情】 (规格 §6: 「详情 U10023」). */
   detailActionName: (uid: string): string => `详情 ${uid}`,
-  risk: {
-    normal: '正常',
-    frozen: '已冻结',
-    appealing: '申诉中',
-    banned: '已封禁',
-  },
   detail: {
     title: '用户详情',
     back: '返回用户查询',
