@@ -7,6 +7,7 @@ import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, createAppApi, type AppApiClient } from '../../shared/api/app-api.ts';
 import { clearAccountData, createQueryClient, createQueryProvider } from '../../shared/query.ts';
 import { syncNavBar } from './nav-bar.ts';
+import { lessonProgress } from './pages/help/lesson-progress.ts';
 import { createAppRoutes } from './routes.ts';
 
 type AppRouter = ReturnType<typeof createBrowserRouter>;
@@ -59,6 +60,7 @@ function AccountScope({ router, api, client }: AccountScopeProps): ReactElement 
       on('auth.changed', ({ logged_in: loggedIn }) => {
         api?.invalidateToken();
         clearAccountData(client);
+        if (!loggedIn) lessonProgress.read = [];
         const parkedAt = loggedIn || onAnonymousPage(router) ? null : router.state.location;
         setSession((current) => ({ epoch: current.epoch + 1, parkedAt }));
       }),

@@ -13,7 +13,6 @@ import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { mediaOrigins } from '../../../../shared/env.ts';
 import { helpTexts } from '../../../../texts/help.ts';
 import { beijingDate, CenteredState, ChatIcon, Page } from './parts.tsx';
-import { useNavigate } from './router.ts';
 
 const STALE_MS = 5 * 60 * 1000;
 /** Contract error: the article is unknown, unpublished or outside the visible range. */
@@ -42,12 +41,13 @@ export function HelpArticle({
   api,
   articleId,
   openSupport,
+  back,
 }: {
+  back: { label: string; onClick: () => void };
   api: H5ApiClient;
   articleId: string;
   openSupport: (() => void) | null;
 }): ReactElement {
-  const navigate = useNavigate();
   const origins = useMemo(() => mediaOrigins(), []);
   const detail = useQuery({
     queryKey: ['articles', 'detail', articleId],
@@ -80,10 +80,7 @@ export function HelpArticle({
             icon={<DocumentIcon />}
             title={helpTexts.notFoundTitle}
             description={helpTexts.notFoundDescription}
-            action={{
-              label: helpTexts.backHome,
-              onClick: () => void navigate({ search: '' }, { replace: true }),
-            }}
+            action={back}
           />
         </CenteredState>
       </Page>
@@ -105,6 +102,9 @@ export function HelpArticle({
               action={{ label: helpTexts.retry, onClick: () => void detail.refetch() }}
             />
           </CenteredState>
+          <Button variant="text" onClick={back.onClick}>
+            {back.label}
+          </Button>
         </Page>
       );
     }
@@ -134,6 +134,9 @@ export function HelpArticle({
         </header>
         <ArticleBody body={article.body} mediaOrigins={origins} />
       </Card>
+      <Button variant="secondary" fullWidth onClick={back.onClick}>
+        {back.label}
+      </Button>
       {openSupport === null ? null : (
         <Button variant="text" onClick={openSupport}>
           <ChatIcon className="size-4 flex-none" />

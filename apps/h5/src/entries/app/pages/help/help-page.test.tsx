@@ -72,13 +72,13 @@ const outsideApp: HelpBridge = {
   call: () => Promise.reject(new Error('unexpected call')),
 };
 
-function mount(api: ReturnType<typeof fakeApi>['api']) {
+function mount(api: ReturnType<typeof fakeApi>['api'], route = '/help?article_id=a') {
   const client = createQueryClient();
   clients.push(client);
   return render(
     createQueryProvider(
       <ApiProvider api={api}>
-        <MemoryRouter initialEntries={['/help?article_id=a']}>
+        <MemoryRouter initialEntries={[route]}>
           <HelpPage bridge={outsideApp} />
           <GoHome />
         </MemoryRouter>
@@ -119,4 +119,75 @@ it('another failure of a stale refetch keeps the article already loaded', async 
   );
   await screen.findByText('body a');
   expect(screen.queryByText(helpTexts.notFoundTitle)).toBeNull();
+});
+
+it('[AC-B4-HELP-UNIT#1] 分类按契约请求，分开缓存、翻页，分类出错可重试和返回全部', async () => {
+  const user = userEvent.setup();
+  const requests: Record<string, string>[] = [];
+  const page = (title: string, next_cursor: string | null = null) =>
+    reply({ items: [{ ...summary, article_id: title, title }], next_cursor });
+  const replies = [
+    page('全部列表', 'all-next'),
+    page('提现规则', 'withdraw-next'),
+    page('另一篇', 'invite-next'),
+    reply(null, 50001, 500),
+    page('不含任何关键词'),
+    page('邀请列表第二页'),
+    reply(null, 50001, 500),
+    reply({ items: [], next_cursor: null }),
+    page('全部第二页'),
+  ];
+  const api = createApiClient({
+    baseUrl: 'https://api.example.invalid',
+    headers: () => ({}),
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      requests.push(Object.fromEntries(url.searchParams));
+      return replies.shift()!;
+    },
+  });
+  mount(api, '/help');
+  const tap = async (name: string) => user.click(await screen.findByRole('button', { name }));
+  await screen.findByText('全部列表');
+  for (const name of ['新手教程', '返利与结算', '订单与找回', '提现', '邀请好友', '账号与隐私']) {
+    expect(screen.getByRole('button', { name })).toBeTruthy();
+  }
+  await tap('提现');
+  await screen.findByText('提现规则');
+  expect(screen.queryByText('全部列表')).toBeNull();
+  await tap('邀请好友');
+  await screen.findByText('另一篇');
+  await tap('提现');
+  await tap(helpTexts.loadMore);
+  await screen.findByText(helpTexts.moreFailed);
+  expect(screen.getByText('提现规则')).toBeTruthy();
+  await tap(helpTexts.loadMore);
+  await screen.findByText('不含任何关键词');
+  expect(screen.queryByText(helpTexts.loadMore)).toBeNull();
+  await tap('邀请好友');
+  await tap(helpTexts.loadMore);
+  await screen.findByText('邀请列表第二页');
+  await tap('账号与隐私');
+  await screen.findByText(helpTexts.loadFailedTitle);
+  await tap(helpTexts.retry);
+  await screen.findByText(helpTexts.emptyTitle);
+  await tap(helpTexts.all);
+  await tap(helpTexts.loadMore);
+  await screen.findByText('全部第二页');
+  expect(screen.getByText('全部列表')).toBeTruthy();
+  const all = { category: 'help', limit: '20' };
+  const withdraw = { ...all, help_section: 'withdraw' };
+  const invite = { ...all, help_section: 'invite' };
+  const account = { ...all, help_section: 'account_privacy' };
+  expect(requests).toEqual([
+    all,
+    withdraw,
+    invite,
+    { ...withdraw, cursor: 'withdraw-next' },
+    { ...withdraw, cursor: 'withdraw-next' },
+    { ...invite, cursor: 'invite-next' },
+    account,
+    account,
+    { ...all, cursor: 'all-next' },
+  ]);
 });
