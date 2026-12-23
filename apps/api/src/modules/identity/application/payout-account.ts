@@ -84,6 +84,13 @@
 // anything that is not the matching string — null, or a missing value from an untyped caller — is
 // 10003 (fails closed).
 //
+// Account deletion (BR-ID-27: PUT /v1/me/payout-account is not on the cooling-period whitelist):
+// right after the users row lock, before the digest (⑥ precedes ⑫), the account's deletion stage is
+// read again on this transaction (payoutInDeletion), so an application committed while the save
+// waited answers 10007 with the stage, as stage ⑥ answers a later request; an account merged into
+// another one meanwhile (BR-ID-06) answers 10002. Nothing is written; not being 0 / 3xxxx, it is
+// not stored with the key, and the caller's withStepUp releases the token.
+//
 // Cipher AAD and blind-index context of the logon id: payout_accounts.alipay (the card number:
 // payout_accounts.bank_card), the contexts risk's blocklist hashes with (blocklistHmacContexts),
 // so blocklist entries and the partial unique index see the same digest. payee_name stores the
@@ -112,6 +119,8 @@ import {
 import { PHONE_CIPHER_CONTEXT } from '../domain/registration.ts';
 import { digestMatches, payoutAccountDigest } from '../domain/step-up-digest.ts';
 import { createRealnameReader } from '../infra/realname-reader.ts';
+import { createDeletionStageReader } from '../ports/deletion-stage.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 
 export interface PayoutAccountSubject {
   readonly appId: string;
@@ -140,6 +149,9 @@ export interface PayoutAccountBlocked {
   readonly record?: () => Promise<void>;
 }
 
+/** BR-ID-27, BR-ID-06: in deletion, or closed, while the request waited for its row (file header). */
+export type PayoutAccountInDeletion = LockedAccountRefusal;
+
 export type SaveAlipayResult =
   | { readonly code: 0; readonly data: components['schemas']['PayoutAccountAlipay'] }
   | {
@@ -149,6 +161,7 @@ export type SaveAlipayResult =
   | { readonly code: 30304 | 30307 | 30308 }
   | { readonly code: 30303; readonly data: { readonly reason: 'payout_account_change_limit' } }
   | PayoutAccountBlocked
+  | PayoutAccountInDeletion
   | typeof STEP_UP_MISMATCH;
 
 /** B1-13f: a bank card whose three-element verification matched; bank data from its BIN. */
@@ -175,6 +188,7 @@ export type SaveBankCardResult =
   | { readonly code: 0; readonly data: components['schemas']['PayoutAccountBankCard'] }
   | { readonly code: 20001; readonly data: { readonly fields: readonly string[] } }
   | PayoutAccountRefusal
+  | PayoutAccountInDeletion
   | typeof STEP_UP_MISMATCH;
 
 /** The record predates a real-name correction (file header); internal, never a response code. */
@@ -482,6 +496,21 @@ export async function lockPayoutUser(
   return user;
 }
 
+/**
+ * Stage ⑥ again (file header「Account deletion」), on `handle`, which must already hold
+ * lockPayoutUser's lock: an application for deletion and a merge commit under that same lock.
+ */
+export async function payoutInDeletion(
+  handle: Kysely<DB>,
+  subject: PayoutAccountSubject,
+): Promise<PayoutAccountInDeletion | null> {
+  const stages = await createDeletionStageReader({ db: handle }).read(handle, {
+    appId: subject.appId,
+    userIds: [subject.userId],
+  });
+  return lockedAccountRefusal(handle, subject, stages.get(subject.userId) ?? 'none');
+}
+
 /** The account a request asks for: its method, blind index and normalised payee name. */
 export interface PayoutAccountTarget {
   readonly method: 'alipay' | 'bank_card';
@@ -742,6 +771,8 @@ export function createPayoutAccountService(
 
       // The user lock (see the file header for FOR NO KEY UPDATE); everything after is reread.
       const user = await lockPayoutUser(trx, subject);
+      const inDeletion = await payoutInDeletion(trx, subject);
+      if (inDeletion !== null) return inDeletion;
       // B1-02zzzb: the token's digest first, inside the lock (file header).
       if (!stepUpBindsAccount(command.stepUpSummary, target)) return STEP_UP_MISMATCH;
       const checks = await payoutAccountChecks(trx, deps, subject, user, target, limit, (h) =>
@@ -802,6 +833,8 @@ export function createPayoutAccountService(
       };
 
       const user = await lockPayoutUser(trx, subject);
+      const inDeletion = await payoutInDeletion(trx, subject);
+      if (inDeletion !== null) return inDeletion;
       // B1-02zzzb: the token's digest first, inside the lock (file header).
       if (!stepUpBindsAccount(command.stepUpSummary, target)) return STEP_UP_MISMATCH;
       const checks = await payoutAccountChecks(trx, deps, subject, user, target, limit, (h) =>

@@ -84,6 +84,10 @@ interface Scenario {
   readonly lockedHmac?: string;
   /** The target's users.status under the lock (default normal). */
   readonly lockedStatus?: string;
+  /** The source's deletion stage under the lock (deletion_requests; default none). */
+  readonly stage?: 'cooling' | 'processing' | 'done';
+  /** users.deleted_reason of a source that is closed. */
+  readonly reason?: 'merged' | 'account_deleted';
   /** The request's session under the lock: live (default), revoked or gone. */
   readonly session?: 'live' | 'revoked' | 'missing';
   /** Users risk reads as banned (risk's fresh state). */
@@ -171,8 +175,15 @@ function harness(scenario: Scenario) {
       return [{ revoked_at: session === 'revoked' ? new Date(NOW) : null }];
     }
     if (text.includes('"deletion_requests"')) {
-      return [{ id: TARGET, status: 'normal', request_status: null }];
+      const status = { done: 'deleted', processing: 'deleting', cooling: 'normal', none: 'normal' }[
+        scenario.reason === undefined ? (scenario.stage ?? 'none') : 'done'
+      ];
+      return [
+        { id: SOURCE, status, request_status: scenario.stage ?? null },
+        { id: TARGET, status: 'normal', request_status: null },
+      ].filter((row) => JSON.stringify(query.parameters).includes(row.id));
     }
+    if (text.includes('"deleted_reason"')) return [{ deleted_reason: scenario.reason ?? null }];
     if (text.includes('"user_oauth"') || text.includes('"realname"')) return [];
     if (text.includes('"devices"')) return [{ device_hash: 'dev' }];
     throw new Error(`unexpected query: ${text}`);
@@ -268,13 +279,26 @@ const writes = (queries: readonly CompiledQuery[]) =>
 
 const own = ticketOf({ app_id: APP, uid: SOURCE, phone_hmac: NUMBER_HMAC });
 
-it('[B1-20c] ticket 按 SHA-256 键读取；不存在 → 30411，不读库、不加锁、不核销', async () => {
-  const { result, queries, evals, keys } = await run({ stored: null });
+/** Only the source's users row is locked, then read; no consent or relation lock, no write. */
+function expectOnlySourceJudged({ queries, evals, locks }: Run) {
+  const userLocks = queries.filter((query) => query.sql.includes('for no key update'));
+  expect(userLocks).toHaveLength(1);
+  expect(userLocks[0]!.parameters).toContainEqual([SOURCE]);
+  for (const query of queries) {
+    expect(query.sql).toMatch(/^select /i);
+    expect(query.sql).not.toContain('pg_advisory_xact_lock');
+  }
+  expect(locks).toBe(0);
+  expect(evals).toBe(0);
+}
+
+it('[B1-20c] ticket 按 SHA-256 键读取；不存在 → 30411，只锁并核对本人这一行、不核销', async () => {
+  const outcome = await run({ stored: null });
+  const { result, keys } = outcome;
   expect(result).toEqual({ code: 30411 });
   expect(keys).toEqual([mergeTicketKey(TICKET)]);
   expect(keys[0]).toMatch(/^[0-9a-f]{64}$/);
-  expect(queries).toEqual([]);
-  expect(evals).toBe(0);
+  expectOnlySourceJudged(outcome);
 });
 
 it('[B1-20c] ticket 存储不可用 → 50001，不读库', async () => {
@@ -290,22 +314,52 @@ for (const [label, stored] of [
   ['值不是 JSON', 'not-json'],
   ['值缺字段', ticketOf({ app_id: APP, uid: SOURCE })],
 ] as const) {
-  it(`[B1-20c] ${label} → 30411，不读库、不删票`, async () => {
-    const { result, queries, evals } = await run({ stored });
-    expect(result).toEqual({ code: 30411 });
-    expect(queries).toEqual([]);
-    expect(evals).toBe(0);
+  it(`[B1-20c] ${label} → 30411，只锁并核对本人这一行、不删票`, async () => {
+    const outcome = await run({ stored });
+    expect(outcome.result).toEqual({ code: 30411 });
+    expectOnlySourceJudged(outcome);
   });
 }
 
-it('[B1-20c] 号码已无账号持有 → 30411，只读一次、不加锁', async () => {
-  const { result, queries, evals, locks } = await run({ stored: own, found: false });
-  expect(result).toEqual({ code: 30411 });
-  expect(queries).toHaveLength(1);
-  expect(queries[0]!.sql).toMatch(/^select /);
-  expect(locks).toBe(0);
-  expect(evals).toBe(0);
+it('[B1-20c] 号码已无账号持有 → 30411，只锁并核对本人这一行、不核销', async () => {
+  const outcome = await run({ stored: own, found: false });
+  expect(outcome.result).toEqual({ code: 30411 });
+  expectOnlySourceJudged(outcome);
 });
+
+const COOLING = { code: 10007, data: { stage: 'cooling' } } as const;
+const PROCESSING = { code: 10007, data: { stage: 'processing' } } as const;
+const SOURCE_STATES = [
+  ['冷静期内', { stage: 'cooling' }, COOLING],
+  // The cleanup revokes the sessions first: the account's stage still decides.
+  ['注销处理中、会话已吊销', { stage: 'processing', session: 'revoked' }, PROCESSING],
+  [
+    '注销完成、会话已吊销',
+    { stage: 'done', reason: 'account_deleted', session: 'revoked' },
+    PROCESSING,
+  ],
+  ['已并入另一账号、会话已吊销', { reason: 'merged', session: 'revoked' }, { code: 10002 }],
+  ['账号正常、会话已吊销', { session: 'revoked' }, { code: 10002 }],
+] as const satisfies readonly (readonly [string, Partial<Scenario>, MergeAccountResult])[];
+
+for (const [state, scenario, answer] of SOURCE_STATES) {
+  for (const [label, request] of [
+    ['票不存在', { stored: null }],
+    ['号码已无账号持有', { stored: own, found: false }],
+  ] as const) {
+    it(`[BR-ID-06][BR-ID-27] ${label}、本人账号${state}：按账号状态答复，先于 30411`, async () => {
+      const outcome = await run({ ...request, ...scenario });
+      expect(outcome.result).toEqual(answer);
+      expectOnlySourceJudged(outcome);
+    });
+  }
+  it(`[BR-ID-06][BR-ID-27] 票有效、本人账号${state}：锁后按账号状态答复，不写、不核销`, async () => {
+    const { result, queries, evals } = await run({ stored: own, ...scenario });
+    expect(result).toEqual(answer);
+    expect(writes(queries)).toEqual([]);
+    expect(evals).toBe(0);
+  });
+}
 
 it('[B1-20c] 锁后目标已不持有票里的号码 → 30411；锁序为 users 行 → 同意锁 → 关系锁，之后只读、不写、不核销', async () => {
   const { result, queries, evals, locks } = await run({ stored: own, lockedHmac: 'moved' });
@@ -449,5 +503,16 @@ for (const [label, scenario] of [
     expect(h.events).toContain('commit');
     expect(h.events).not.toContain('rollback');
     expect(h.counters.evals).toBe(0);
+  });
+}
+
+for (const [state, scenario] of SOURCE_STATES) {
+  it(`[BR-ID-06][BR-ID-27] judgeTarget：目标满足待加验、本人账号${state} → 不给目标打标`, async () => {
+    const h = harness({ stored: own, days: 90, dormant: true, ...scenario });
+    await h.service.judgeTarget(h.command);
+    expect(writes(h.queries)).toEqual([]);
+    expect(h.events).toContain('commit');
+    const lock = h.queries.find((query) => query.sql.includes('for no key update'));
+    expect(lock?.parameters).toContainEqual([SOURCE, TARGET]);
   });
 }

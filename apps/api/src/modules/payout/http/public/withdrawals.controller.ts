@@ -119,9 +119,13 @@ export type WithdrawStepUp = (
 /** HTTP status and package default text of the chain's codes (contracts/error-codes.yaml, texts.default.json). */
 const APPLY_ERRORS: Readonly<Record<number, { readonly status: number; readonly msg: string }>> =
   Object.freeze({
+    // BR-ID-06: merged away, judged under the account's lock, the same answer as stage ②'s.
+    10002: { status: 401, msg: 'access_token 过期' },
     10003: { status: 403, msg: '为保障资金安全，请先完成短信验证' },
     10004: { status: 403, msg: '请先阅读并同意相关授权' },
     10006: { status: 403, msg: '账号已被限制使用' },
+    // BR-ID-27: judged again under the account's lock, the same answer as stage ⑥'s.
+    10007: { status: 403, msg: '账号注销处理中' },
     10010: { status: 403, msg: '需要先核实是你本人' },
     30301: { status: 422, msg: '可提现余额不足' },
     30302: { status: 422, msg: '账户有待抵扣金额，抵扣完成前暂不能提现' },

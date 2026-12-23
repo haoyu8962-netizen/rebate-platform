@@ -48,6 +48,8 @@ export {
   AUTO_PAYOUT_KEY,
 } from './application/withdraw-apply.ts';
 export type {
+  GatedWithdrawApplyService,
+  WithdrawAccountGate,
   WithdrawApplyOptions,
   WithdrawApplyService,
   WithdrawApplyCommand,

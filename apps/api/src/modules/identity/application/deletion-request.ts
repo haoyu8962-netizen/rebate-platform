@@ -3,19 +3,25 @@
 //
 // request(trx, subject) — called inside the idempotency claim's transaction (executeInTransaction,
 // wrapped by withStepUp in the controller). Fixed order (§9.2 #3):
-//   ① lockUsersForUpdate on the caller; ② the session's re-verification gate → 10010, after the
+//   ① lockUsersForUpdate on the caller; an account closed while this request waited for the row
+//      (users.status deleted) is refused as every other write refuses it (deletion-guard.ts):
+//      merged into another one (BR-ID-06) → 10002, its deletion finished → 10007 stage processing,
+//      nothing written; ② the session's re-verification gate → 10010, after the
 //      step-up check and before anything below (BR-ID-27, BR-WDR-01 细则「位置与返回码」; a request
 //      that waited for the lock is judged on what it finds, manual in a restricted session; only
 //      the service-layer call without a session, which has no device, skips it);
 //   ③ latest request (apply_at DESC, id DESC) cooling / processing → return it (no new row,
-//      cooling_until unchanged); ④ withdrawalInFlight.hasInFlight → 30412 (before 30416);
+//      cooling_until unchanged): a repeated application is the one write that answers its open
+//      request instead of 10007; ④ withdrawalInFlight.hasInFlight → 30412 (before 30416);
 //   ⑤ balance.availableFen < 0 → 30416, data.amount_fen = -available_fen (positive bigint);
 //   ⑥ insert: UUIDv7 id, status 'cooling' (an insert, not a transition), apply_at = clock.now(),
 //      cooling_until = apply_at + 604 800 000 ms, balance_snapshot_fen = available_fen, row_version
 //      0, created_at / updated_at = the Clock value; then, on the same transaction, the
 //      DELETION_PROGRESS requested inbox message (B1-15i, BR-TEXT-23; {cancel_deadline} =
 //      cooling_until); ⑦ return the request (can_cancel true).
-// cancel(subject) — one transaction: lock the caller, read the latest request:
+// cancel(subject) — one transaction: lock the caller; a closed account is refused as in ① (10002
+//   when merged, whatever its earlier requests; 10007 stage processing when its deletion is done);
+//   then the latest request:
 //   cooling and now < cooling_until → transitionDeletionRequest('cooling', 'CANCEL'), conditional
 //   update (id + row_version): cancelled, cancelled_at = now, cancel_reason 'user', then the
 //   DELETION_PROGRESS cancelled inbox message on the same transaction (B1-15i, BR-TEXT-23);
@@ -31,6 +37,7 @@ import type { Kysely, Selectable, Transaction } from 'kysely';
 import { newUuidV7, type Clock } from '../../platform/index.ts';
 import { lockUsersForUpdate } from '../ports/lock-users.ts';
 import { instantPlus } from './config-seconds.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 import type {
   DeletionReverifyGate,
   DeletionReverifySession,
@@ -65,12 +72,12 @@ export interface DeletionSubject {
 export type RequestDeletionResult =
   | { readonly code: 0; readonly data: DeletionView }
   | ReverifyRefusal
+  | LockedAccountRefusal
   | { readonly code: 30412 }
   | { readonly code: 30416; readonly data: { readonly amount_fen: bigint } };
 
 export type CancelDeletionResult =
-  | { readonly code: 0; readonly data: DeletionView | null }
-  | { readonly code: 10007; readonly data: { readonly stage: 'processing' } };
+  { readonly code: 0; readonly data: DeletionView | null } | LockedAccountRefusal;
 
 export interface DeletionRequestServiceOptions {
   readonly db: Kysely<DB>;
@@ -173,6 +180,21 @@ async function lockSubject(trx: Transaction<DB>, subject: DeletionSubject): Prom
   if (!locked.has(subject.userId)) throw new Error('identity: deletion subject has no user row');
 }
 
+/** The refusal of a closed account, its users row locked; null: open (file header ①). */
+async function refuseClosed(
+  trx: Transaction<DB>,
+  subject: DeletionSubject,
+): Promise<LockedAccountRefusal | null> {
+  const account = await trx
+    .withSchema('app')
+    .selectFrom('users')
+    .select('status')
+    .where('app_id', '=', subject.appId)
+    .where('id', '=', subject.userId)
+    .executeTakeFirstOrThrow();
+  return account.status === 'deleted' ? lockedAccountRefusal(trx, subject, 'done') : null;
+}
+
 export function createDeletionRequestService(
   options: DeletionRequestServiceOptions,
 ): DeletionRequestService {
@@ -198,6 +220,8 @@ export function createDeletionRequestService(
       // ① The caller's users row first: the posting chain locks users before balances
       // (B1-02zf), so the balance read below cannot interleave with a posting for this user.
       await lockSubject(trx, subject);
+      const closed = await refuseClosed(trx, subject);
+      if (closed !== null) return closed;
       // ② The flag and the device under the lock, before the open request is answered.
       if (session !== undefined) {
         if (reverify === undefined) {
@@ -254,6 +278,8 @@ export function createDeletionRequestService(
     async cancel(subject: DeletionSubject): Promise<CancelDeletionResult> {
       return db.transaction().execute(async (trx): Promise<CancelDeletionResult> => {
         await lockSubject(trx, subject);
+        const closed = await refuseClosed(trx, subject);
+        if (closed !== null) return closed;
         const row = await latest(trx, subject);
         const now = clock.now();
         // Never applied (规划待补, ruling §12): data null.

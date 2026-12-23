@@ -6,7 +6,8 @@
 //   ② 复查：user_id 非空、或 locked 与 expected_locked 不符 → 20902（resource=order_attribution），不做
 //      任何修改；同一事务里读目标用户的风控状态（banned → target_banned）与注销阶段（cooling /
 //      processing → target_deleting，done → target_deleted），拒绝为 20001 data.fields=[user_id]
-//      与 data.reason，不写订单、不生成快照，写审计（被拒原因）；冻结、申诉中照常指派；
+//      与 data.reason，不写订单、不生成快照，写审计（被拒原因）；冻结、申诉中照常指派。注销阶段的读取先锁
+//      目标的 users 行（订单锁之后，BR-FUND-16 的顺序），到提交前目标不会被并号或进入注销；
 //   ③ 复查通过：来源回填（BR-ATTR-15）→ 分佣快照（UNATTRIBUTED 走 R3 时经 runCommissionSnapshot；
 //      VOID 走 R3b 不生成）→ settlement 端口 rebate.onAdminAssigned（入参是写前快照；locked 与
 //      rebate_status 由端口按 R3 / R3b 写）→ orders 写 user_id、user_basis=admin → order_status_history
@@ -104,7 +105,10 @@ export interface AdminAssignRiskReader {
   ): Promise<ReadonlyMap<string, { readonly state: string }>>;
 }
 
-/** identity 的注销阶段读取（createDeletionStageReader 同形：none / cooling / processing / done）。 */
+/**
+ * identity 的注销阶段读取（none / cooling / processing / done）。实现须先锁住这些用户的 users 行直到事务
+ * 结束再读（readLockedDeletionStages）：与并号、注销申请排队，读到的阶段在提交前不会变。
+ */
 export interface AdminAssignDeletionReader {
   read(
     executor: Transaction<DB>,

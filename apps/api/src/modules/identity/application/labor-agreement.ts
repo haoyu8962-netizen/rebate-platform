@@ -9,7 +9,10 @@
 // sign (POST /v1/me/labor-agreement/sign), in the transaction of the idempotency claim:
 //   1. the users row lock, then the user's consent lock (lock order of consents.ts: users row →
 //      consent lock), so one user's consent writes follow each other and the latest server_at is
-//      the last record written;
+//      the last record written. Then the account's deletion stage again (BR-ID-27: signing is not
+//      on the cooling-period whitelist): an application committed while this request waited → 10007
+//      with the stage, as stage ⑥ answers a later request; an account closed meanwhile (merged into
+//      another one, BR-ID-06) → 10002; either way nothing written or stored with the key;
 //   2. configuration (through the assembled LaborAgreementConfigReader on the transaction, read as
 //      one committed state by consistentConfigValues; identity never reads config_items itself): agreement metadata and the operating entity; a missing or
 //      malformed key → 50001 and one warn carrying only config_key (no user, device or record id),
@@ -53,7 +56,9 @@ import {
   consistentConfigValues,
   type LaborAgreementConfigReader,
 } from '../ports/labor-agreement.ts';
+import { createDeletionStageReader } from '../ports/deletion-stage.ts';
 import { lockUserRow } from './consents.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 
 export interface LaborAgreementSubject {
   readonly app_id: string;
@@ -81,6 +86,7 @@ export interface SignLaborAgreementCommand extends LaborAgreementSubject {
 export type SignLaborAgreementResult =
   | { readonly code: 0 }
   | { readonly code: 10004; readonly data: { readonly consent_type: 'labor_agreement' } }
+  | LockedAccountRefusal
   | { readonly code: 20001; readonly data: { readonly fields: readonly string[] } }
   | { readonly code: 30304 }
   | { readonly code: 50001 };
@@ -174,6 +180,16 @@ export function createLaborAgreementService(options: LaborAgreementOptions): Lab
       const subject = { app_id: command.app_id, user_id: command.user_id };
       await lockUserRow(trx, subject.app_id, subject.user_id);
       await lockUserConsents(trx, subject.app_id, subject.user_id);
+      const stages = await createDeletionStageReader({ db: trx }).read(trx, {
+        appId: subject.app_id,
+        userIds: [subject.user_id],
+      });
+      const refusal = await lockedAccountRefusal(
+        trx,
+        { appId: subject.app_id, userId: subject.user_id },
+        stages.get(subject.user_id) ?? 'none',
+      );
+      if (refusal !== null) return refusal;
       // The idempotency claim's transaction is READ COMMITTED and has already run statements (its
       // isolation can no longer change); consistentConfigValues still yields one committed state.
       const values = await configValues(trx, subject.app_id, SIGNING_CONFIG_KEYS);

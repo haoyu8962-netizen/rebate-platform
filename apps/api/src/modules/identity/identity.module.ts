@@ -83,6 +83,7 @@ import {
 } from './application/deletion-request.ts';
 import type { DeletionBalanceReader } from './ports/deletion-balance.ts';
 import type { DeletionProgressNotice } from './ports/deletion-progress-notice.ts';
+import { createDeletionStageReader } from './ports/deletion-stage.ts';
 import type { WithdrawalInFlightReader } from './ports/withdrawal-in-flight.ts';
 import type { RealnameVerifierPort } from './ports/realname-verifier.ts';
 import type { BankCardVerifierPort, CardBinPort } from './ports/bank-card-verifier.ts';
@@ -99,6 +100,7 @@ import {
   createConfiguredRealnameVerifier,
 } from './infra/aliyun-realname-verifier.ts';
 import { createBankCardVerifier, createCardBin } from './infra/fake-bank-card-verifier.ts';
+import { createPayoutVerifyAnswerKeys } from './infra/payout-verify-answer-keys.ts';
 import { createRealnameReader } from './infra/realname-reader.ts';
 import {
   createUpdateNicknameService,
@@ -732,6 +734,9 @@ export class IdentityModule {
                   barriers,
                   crypto,
                   redis,
+                  deletionStages: {
+                    read: (trx, input) => createDeletionStageReader({ db: trx }).read(trx, input),
+                  },
                   // B1-20b: the change's switch, the revocation of the other sessions (with the
                   // push token unbinding, as revokeSessionsByUser's assembly) and its audit.
                   ...(audit === null
@@ -1598,6 +1603,7 @@ export class IdentityModule {
                   verifier,
                   logger,
                   reverify: createReverifyGate({ clock }),
+                  deletionStages: createDeletionStageReader({ db }),
                   config,
                   // B1-13n: the verifier's own judgement from the same configuration, so a kept
                   // test identity match is replayed only while the user is still listed.
@@ -1691,6 +1697,7 @@ export class IdentityModule {
             BANK_CARD_VERIFIER,
             { token: DB, optional: true },
             { token: FIELD_CRYPTO, optional: true },
+            { token: REDIS, optional: true },
           ],
           useFactory: (
             clock: Clock,
@@ -1701,6 +1708,7 @@ export class IdentityModule {
             verifier: BankCardVerifierPort | null,
             db?: Kysely<Database>,
             crypto?: FieldCrypto,
+            redis?: RedisHandle,
           ): PayoutAccountChange | null =>
             db === undefined || crypto === undefined || blocklist === null
               ? null
@@ -1715,6 +1723,9 @@ export class IdentityModule {
                   ...(config === null ? {} : { config }),
                   reverify: createReverifyGate({ clock }),
                   bankCardAdmission: createBankCardAdmission({ db, logger }),
+                  ...(redis === undefined
+                    ? {}
+                    : { recheckedKeys: createPayoutVerifyAnswerKeys(redis, clock) }),
                 }),
         },
         {

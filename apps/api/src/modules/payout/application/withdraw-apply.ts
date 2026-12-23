@@ -11,6 +11,15 @@
 //   locks        ① identity's users row lock → ② ledger.lockBalances (the member's balance row) →
 //                ③ pg_advisory_xact_lock(hashtext(app_id || ':' || payee_hmac)::bigint) on the
 //                payee HMAC of the snapshot (BR-WDR-07 ③);
+//   account      right after ①, before ②: the member's account judged again (accountGate). The
+//                member's deletion request takes the same row first, so one that committed since the
+//                entry's stage ⑥ is seen here and answered as ⑥ does (10007 {stage}, BR-ID-27): a
+//                1xxxx, nothing written and no result stored with the key (a merged account: 10002,
+//                as ② answers its revoked session, BR-ID-06). One that comes later
+//                waits for this transaction and sees its withdrawal (30412). A 3xxxx of the first
+//                pass is stored with the key as well, so with an accountGate it is given only after
+//                the same ① and judgement (no other lock follows); a 3xxxx of the re-check likewise,
+//                ① taken again because the rollback to the savepoint gave every lock back;
 //   re-check     ④ BR-WDR-03 ⑤⑥⑦⑧⑩⑪⑫ again over reads made under the locks
 //                (validateLockedWithdrawal; B2-05u's closed method and B2-05v's real name / payee
 //                name are its ⑤ and ⑥).
@@ -108,6 +117,20 @@ export interface WithdrawBlockedHits {
   }): Promise<void>;
 }
 
+/**
+ * The refusal of the member's account as it is now, null when it may go on: in deletion 10007 with
+ * its stage (stage ⑥, BR-ID-27), merged into another account 10002 (stage ②, BR-ID-06). Called with
+ * the member's users row already locked by `trx`: it reads on `trx` and takes no lock of its own.
+ */
+export type WithdrawAccountGate = (
+  trx: Transaction<DB>,
+  member: { readonly appId: string; readonly userId: string },
+) => Promise<
+  | { readonly code: 10002 }
+  | { readonly code: 10007; readonly data: { readonly stage: 'cooling' | 'processing' } }
+  | null
+>;
+
 export interface WithdrawApplyOptions extends WithdrawApplyRiskOptions {
   /** Reuse B2-05c's validator and readers for the first pass and locked subset ⑦⑧⑩⑪⑫. */
   rules: WithdrawRulesOptions;
@@ -124,6 +147,12 @@ export interface WithdrawApplyOptions extends WithdrawApplyRiskOptions {
   eventBus?: EventBus;
   /** B2-05q: without it a 44001 refusal carries no hit record (nothing is written). */
   blockedHits?: WithdrawBlockedHits;
+  /**
+   * The account judged again under its lock. Absent for direct calls only (the account is not
+   * judged): PayoutModule takes nothing but a GatedWithdrawApplyService, so an entry assembled
+   * without it does not compile.
+   */
+  accountGate?: WithdrawAccountGate;
 }
 
 export interface WithdrawApplyCommand extends WithdrawActor {
@@ -155,6 +184,11 @@ export function isWithdrawAccepted(result: WithdrawApplyResult): result is Withd
 export interface WithdrawApplyService {
   /** Caller owns the transaction (production: idempotency.executeInTransaction). */
   apply(trx: Transaction<DB>, command: WithdrawApplyCommand): Promise<WithdrawApplyResult>;
+}
+
+/** The use case built with its account gate, the only one PayoutModule serves. */
+export interface GatedWithdrawApplyService extends WithdrawApplyService {
+  readonly accountGate: WithdrawAccountGate;
 }
 
 /** BR-WDR-30 总开关 (default off): decides review_mode at creation (D-W03). */
@@ -317,8 +351,12 @@ export async function readReviewCalendars(
   return result;
 }
 
+export function createWithdrawApply(
+  options: WithdrawApplyOptions & { accountGate: WithdrawAccountGate },
+): GatedWithdrawApplyService;
+export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawApplyService;
 export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawApplyService {
-  const { rules, ledger } = options;
+  const { rules, ledger, accountGate } = options;
   const { clock } = rules;
 
   /** The calendar years a deadline from `from` may reach; an unreadable year counts weekends only. */
@@ -341,6 +379,32 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
       review_mode: 'manual',
       review_deadline: reviewDeadline(now, await calendars(trx, appId, now)),
     };
+  }
+
+  /** ① the member's users row lock, then the account judged under it; null: go on. */
+  async function lockAccount(
+    trx: Transaction<DB>,
+    actor: WithdrawActor,
+  ): ReturnType<WithdrawAccountGate> {
+    const { appId, userId } = actor;
+    await options.lockUsersForUpdate(trx, { appId, userIds: [userId] });
+    return accountGate === undefined ? null : accountGate(trx, { appId, userId });
+  }
+
+  /**
+   * A refusal stored with the key (3xxxx), or one that leaves a hit record behind (44001), only for
+   * an account that may still ask; others as is. 30306, the switch turned off, is judged before the
+   * account (BR-WDR-03 ①) and stands whatever its state, stored with the key.
+   */
+  async function judgeKept(
+    trx: Transaction<DB>,
+    actor: WithdrawActor,
+    refused: WithdrawBlock,
+  ): Promise<WithdrawBlock> {
+    const kept = refused.code === 44001 || (refused.code >= 30000 && refused.code <= 39999);
+    if (accountGate === undefined || !kept || refused.code === 30306) return refused;
+    const closing = await lockAccount(trx, actor);
+    return closing === null ? refused : { data: {}, ...closing };
   }
 
   /** INSERT in a savepoint: an out_biz_no collision regenerates, anything else propagates. */
@@ -410,7 +474,8 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
       // caller once this transaction is over; ③a is judged in this pass only.
       const hit = first.blocklist_hit ?? null;
       const { blockedHits } = options;
-      if (refused.code !== 44001 || hit === null || blockedHits === undefined) return refused;
+      const judged = await judgeKept(trx, actor, refused);
+      if (judged.code !== 44001 || hit === null || blockedHits === undefined) return judged;
       return {
         ...refused,
         recordBlocked: () =>
@@ -452,13 +517,19 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
         now: t,
       });
     }
-    /** A refusal under the locks: no withdrawal, so nothing of the snapshot (③'s rows) stays. */
+    /**
+     * A refusal under the locks: no withdrawal, so nothing of the snapshot (③'s rows) stays. The
+     * locks go with it, ① included, so what the key keeps is judged under ① once more.
+     */
     async function refuse(block: WithdrawBlock): Promise<WithdrawBlock> {
       await undoPass();
-      return block;
+      return judgeKept(trx, actor, block);
     }
     // Locks in the fixed order (BR-WDR-07 ①②③), then the snapshot and the locked re-check ④.
-    await options.lockUsersForUpdate(trx, { appId: actor.appId, userIds: [actor.userId] });
+    // BR-ID-27: from ① to the commit the account cannot enter deletion; one that did since stage ⑥
+    // is refused as ⑥ refuses it, before anything else is locked or read.
+    const closing = await lockAccount(trx, actor);
+    if (closing !== null) return refuse({ data: {}, ...closing });
     const balances = await ledger.lockBalances(trx, {
       appId: actor.appId,
       userIds: [actor.userId],
@@ -598,6 +669,7 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
   }
 
   return {
+    ...(accountGate === undefined ? {} : { accountGate }),
     async apply(trx, command) {
       const actor: WithdrawActor = {
         appId: command.appId,

@@ -4,6 +4,8 @@
 // stage ④a (10405) and ⑧ (10005) before the handler; the use case judges the rest
 // (application/realname.ts). Stored results are the idempotency module's rule (0 and 3xxxx), so a
 // replay never calls the vendor or counts again; 1xxxx / 2xxxx / 5xxxx leave the key reusable.
+// A 3xxxx is stored only for an account that may still ask: it is judged again inside the saving
+// transaction (beforeStore, BR-ID-27, BR-ID-06), and 10007 / 10002 then answers instead.
 // `msg` is the package default text of contracts/texts.default.json without placeholders; `data`
 // carries only what the result defines, never a submitted value.
 import { Controller, Inject, Optional, Post, Req, Res } from '@nestjs/common';
@@ -33,7 +35,9 @@ interface RawReply {
 }
 
 const ERRORS = {
+  10002: { status: 401, msg: 'access_token 过期' },
   10004: { status: 403, msg: '请先阅读并同意相关授权' },
+  10007: { status: 403, msg: '账号注销处理中' },
   10010: { status: 403, msg: '需要先核实是你本人' },
   20001: { status: 400, msg: '填写内容有误，请检查' },
   30405: { status: 422, msg: '该身份证已被其他账号实名' },
@@ -96,6 +100,12 @@ export class RealnameController {
         traceId: request.id,
         // Name and id number: keyed request digest, never an unkeyed SHA-256 (BR-WDR-07; B1-01zzf).
         keyedRequestDigest: true,
+        beforeStore: async (trx, kept) => {
+          if (kept.envelope.code === 0) return null;
+          const account = { appId: principal.app_id, userId: principal.uid };
+          const refusal = await realname.refuseClosed(trx, account);
+          return refusal === null ? null : response(refusal, request.id);
+        },
       },
       async () => {
         // The idempotency module answered 20001 before the handler when the key is missing.

@@ -32,6 +32,7 @@ import {
 } from './payout-bank-card.ts';
 import {
   ATTEMPT_PREDATES_CORRECTION,
+  payoutInDeletion,
   type PayoutAccountConfigPort,
   type PayoutAccountService,
   type SaveBankCardResult,
@@ -97,6 +98,12 @@ interface Store {
     /** The failure aborts the transaction: every later statement of that handle gets this error. */
     readonly aborts?: Error;
   };
+  /** The account of the stage read; absent: the stage is not judged. */
+  account?: { status: string; request_status: string | null; deleted_reason?: string };
+  /** No key can be kept (route() only). */
+  keysDown?: boolean;
+  /** Every other record, by id (the ones attemptById reads). */
+  byId?: Record<string, unknown>[];
 }
 
 function attemptRow(status: string, overrides: Record<string, unknown> = {}) {
@@ -130,7 +137,12 @@ function responder(store: Store, on?: 'claim' | 'pool'): Responder {
     }
     if (text.startsWith('update')) return { rows: [], numAffectedRows: store.updated };
     if (text.startsWith('insert')) return { rows: [], numAffectedRows: 1n };
-    if (text.includes('from "app"."users"')) return { rows: [{ phone_cipher: null }] };
+    if (text.includes('"deletion_requests"')) return { rows: [{ id: USER, ...store.account }] };
+    if (text.includes('from "app"."users"')) {
+      return {
+        rows: [{ phone_cipher: null, deleted_reason: store.account?.deleted_reason ?? null }],
+      };
+    }
     if (text.includes('from "app"."realname"')) {
       return {
         rows: [
@@ -161,7 +173,9 @@ function responder(store: Store, on?: 'claim' | 'pool'): Responder {
       const next = store.latest.shift();
       return { rows: next === undefined ? [] : [next] };
     }
-    if (text.includes('from "app"."payout_account_verify_attempts"')) return { rows: [] };
+    if (text.includes('from "app"."payout_account_verify_attempts"')) {
+      return { rows: (store.byId ?? []).filter((row) => query.parameters.includes(row['id'])) };
+    }
     return undefined;
   };
 }
@@ -235,6 +249,9 @@ async function harness(
     bin?: CardBinPort | null;
     verifier?: null;
     blocked?: boolean;
+    /** Idempotency-Key → id of the record it rechecked; shared by the harnesses of one test. */
+    keys?: Map<string, string>;
+    keysFail?: 'find' | 'remember';
   } = {},
 ) {
   const events: Event[] = [];
@@ -284,6 +301,18 @@ async function harness(
     verifier: options.verifier === null ? null : { verify, query },
     config,
     vendorTimeoutMs: 20,
+    recheckedKeys: {
+      find: async (_owner, key) => {
+        if (options.keysFail === 'find') throw new Error('redis down');
+        return options.keys?.get(key) ?? null;
+      },
+      remember: async (_owner, key, attemptId) => {
+        events.push({ on: 'service', kind: 'remember' });
+        if (options.keysFail === 'remember') throw new Error('redis down');
+        options.keys?.set(key, attemptId);
+      },
+    },
+    ...(state.account === undefined ? {} : { inDeletion: payoutInDeletion }),
   };
   const binding = createBankCardBinding(bindingOptions);
   // As the controller: the claim, then what it left owed (B1-13p).
@@ -1096,6 +1125,10 @@ function route(tables?: Tables) {
   );
   const verify = vi.fn<BankCardVerifierPort['verify']>(async () => 'match');
   const query = vi.fn<BankCardVerifierPort['query']>(async () => 'unknown');
+  /** Idempotency-Key → id of the other key's record it is kept with. */
+  const keys = new Map<string, string>();
+  /** For every key kept: the connections leased and the statements sent by then. */
+  const kept: { readonly open: number; readonly after: number }[] = [];
   const change = createPayoutAccountChange({
     db,
     clock,
@@ -1110,6 +1143,14 @@ function route(tables?: Tables) {
     vendorTimeoutMs: 60_000,
     reverify: { check: async () => null },
     bankCardAdmission: createBankCardAdmission({ db, logger }),
+    recheckedKeys: {
+      find: async (_owner, key) => keys.get(key) ?? null,
+      remember: async (_owner, key, attemptId) => {
+        if (state.keysDown === true) throw new Error(`redis down ${key}`);
+        kept.push({ open: pool.open(), after: pool.sent.length });
+        keys.set(key, attemptId);
+      },
+    },
   });
   const controller = new PayoutAccountController(
     null,
@@ -1166,7 +1207,7 @@ function route(tables?: Tables) {
   };
   const inserts = (table: string) =>
     pool.sent.filter(({ sql }) => sql.startsWith(`insert into "app"."${table}"`));
-  return { ...pool, state, clock, verify, query, submit, inserts, lines };
+  return { ...pool, state, clock, verify, query, submit, inserts, lines, keys, kept };
 }
 
 /** Lets everything that needs no timer run. */
@@ -1888,3 +1929,640 @@ it.each([
     expect(hits[0]!.parameters.filter((value) => value instanceof Date)).toEqual([judgedAt]);
   },
 );
+
+// ---- B1-15ze: the account judged again under its row lock, and the key of another key's record ----
+
+it.each([
+  ['进入冷静期', 'normal', 'cooling', undefined, { code: 10007, data: { stage: 'cooling' } }],
+  [
+    '注销完成',
+    'deleted',
+    'done',
+    'account_deleted',
+    { code: 10007, data: { stage: 'processing' } },
+  ],
+  ['并入另一账号', 'deleted', null, 'merged', { code: 10002 }],
+] as const)(
+  '[BR-WDR-02][BR-ID-27][BR-ID-06] 核验期间账号%s、核验不一致：按账号状态答复，核验记录单独记 mismatched',
+  async (_name, status, request_status, deleted_reason, answer) => {
+    const f = await harness(
+      { account: { status: 'normal', request_status: null } },
+      {
+        verify: async () => {
+          f.state.account = {
+            status,
+            request_status,
+            ...(deleted_reason === undefined ? {} : { deleted_reason }),
+          };
+          return 'mismatch';
+        },
+      },
+    );
+    expect(await f.submit()).toEqual(answer);
+    expect(f.writes('claim')).toEqual([]);
+    expect(f.writes('pool').at(-1)!.parameters.slice(0, 1)).toEqual(['mismatched']);
+    expect(f.saveBankCard).not.toHaveBeenCalled();
+  },
+);
+
+const NORMAL = { status: 'normal', request_status: null } as const;
+const COOLING = { code: 10007, data: { stage: 'cooling' } } as const;
+const THREE_DAYS_AGO = new Date('2026-10-15T04:00:00.000Z');
+
+/** This key's request rechecks another key's unknown record while its account enters deletion. */
+async function recheckedInDeletion(outcome: 'match' | 'mismatch', keys: Map<string, string>) {
+  const f = await harness(
+    { account: NORMAL, latest: [attemptRow('unknown')] },
+    {
+      keys,
+      save: COOLING,
+      query: async () => {
+        f.state.account = { status: 'normal', request_status: 'cooling' };
+        return outcome;
+      },
+    },
+  );
+  expect(await f.submit()).toEqual(COOLING);
+  expect(f.verify).not.toHaveBeenCalled();
+  return f;
+}
+
+it.each([
+  ['match', 'matched', SAVED],
+  ['mismatch', 'mismatched', { code: 30307 }],
+] as const)(
+  '[BR-WDR-02][BR-ID-27] 复核别的键的记录得到 %s 时账号已进入注销 → 10007，结果记 %s；撤回后同键重提按已有结果应答，不再核验、不占次数',
+  async (outcome, status, later) => {
+    const keys = new Map<string, string>();
+    const f = await recheckedInDeletion(outcome, keys);
+    expect(f.writes('claim')).toEqual([]);
+    expect(f.writes('pool').map((write) => write.parameters[0])).toEqual([status]);
+    // The key is kept before the record leaves unknown: no moment with the answer but not the key.
+    const remembered = f.index((event) => event.kind === 'remember');
+    const written = f.index(
+      (event) => 'query' in event && event.query.sql.startsWith('update "app"."payout_account_v'),
+    );
+    expect(remembered).toBeGreaterThanOrEqual(0);
+    expect(written).toBeGreaterThan(remembered);
+
+    // Withdrawn three days later, past the reuse period of a matched record.
+    const record = attemptRow(status, { reserved_at: THREE_DAYS_AGO, resolved_at: THREE_DAYS_AGO });
+    const stored = { account: NORMAL, latest: [record], byId: [record] };
+    const retried = await harness(stored, { keys });
+    expect(await retried.submit()).toEqual(later);
+    expect(retried.verify).not.toHaveBeenCalled();
+    expect(retried.query).not.toHaveBeenCalled();
+    expect(retried.events.some(isInsert)).toBe(false);
+  },
+);
+
+it('[BR-WDR-02] 对照：另一个没有复核过这条记录的键仍是一次新的核验', async () => {
+  const keys = new Map<string, string>();
+  await recheckedInDeletion('mismatch', keys);
+  const record = attemptRow('mismatched', { resolved_at: THREE_DAYS_AGO });
+  const f = await harness({ account: NORMAL, latest: [record], byId: [record] }, { keys });
+  expect(await f.submit({ idempotencyKey: 'third-key-01' })).toEqual(SAVED);
+  expect(f.verify).toHaveBeenCalledTimes(1);
+});
+
+it('[BR-WDR-02][BR-ID-27] 复用别的键已一致的记录、保存时账号已进入注销：撤回后同键重提不受复用有效期限制，不再核验', async () => {
+  const keys = new Map<string, string>();
+  const f = await harness(
+    { account: NORMAL, latest: [attemptRow('matched')] },
+    { keys, save: COOLING },
+  );
+  expect(await f.submit()).toEqual(COOLING);
+  expect(f.writes('pool')).toEqual([]);
+
+  const record = attemptRow('matched', {
+    reserved_at: THREE_DAYS_AGO,
+    resolved_at: THREE_DAYS_AGO,
+  });
+  const retried = await harness({ account: NORMAL, latest: [record], byId: [record] }, { keys });
+  expect(await retried.submit()).toEqual(SAVED);
+  expect(retried.verify).not.toHaveBeenCalled();
+});
+
+it('[BR-WDR-02] 复核过别的键记录的键换一张卡再提交：按一次新的核验处理，不回 20901', async () => {
+  const keys = new Map<string, string>();
+  await recheckedInDeletion('mismatch', keys);
+  const f = await harness({ account: NORMAL, byId: [attemptRow('mismatched')] }, { keys });
+  const other = demoCard(7);
+  expect(await f.submit({ cardNo: other })).toEqual(SAVED);
+  expect(f.verify).toHaveBeenCalledTimes(1);
+  expect(f.verify.mock.calls[0]![0]).toMatchObject({ card_no: other });
+  const reserved = f.writes('pool').find((write) => write.sql.startsWith('insert'));
+  expect(reserved!.parameters).toEqual(
+    expect.arrayContaining([fingerprintOf(other), command.idempotencyKey]),
+  );
+});
+
+it('[BR-WDR-02][BR-ID-25] 复核过别的键记录、实名更正后用这个键同卡重提：按一次新的核验处理，不回 20901', async () => {
+  const keys = new Map<string, string>();
+  await recheckedInDeletion('match', keys);
+  const old = attemptRow('matched', {
+    reserved_at: BEFORE_CORRECTION,
+    resolved_at: BEFORE_CORRECTION,
+  });
+  const f = await harness(
+    { account: NORMAL, latest: [old], byId: [old], realname: CORRECTED },
+    { keys },
+  );
+  expect(await f.submit()).toEqual(SAVED);
+  expect(f.verify).toHaveBeenCalledTimes(1);
+  expect(f.query).not.toHaveBeenCalled();
+  expect(f.events.some(isInsert)).toBe(true);
+});
+
+it('[BR-WDR-02] 对照：账号没有进入注销时，复核别的键的记录不留键', async () => {
+  const keys = new Map<string, string>();
+  const f = await harness(
+    { account: NORMAL, latest: [attemptRow('unknown')] },
+    { keys, query: async () => 'mismatch' },
+  );
+  expect(await f.submit()).toEqual({ code: 30307 });
+  expect(f.writes('claim').map((write) => write.parameters[0])).toEqual(['mismatched']);
+  expect(keys.size).toBe(0);
+});
+
+it('[BR-WDR-02] 读不到复核过的键：50301，不预占、不核验；记不下键：不回 10007、请求失败、记录保留 unknown，日志不含键', async () => {
+  const unread = await harness({ account: NORMAL }, { keysFail: 'find' });
+  expect(await unread.submit()).toEqual({ code: 50301 });
+  expect(unread.verify).not.toHaveBeenCalled();
+  expect(unread.events.some(isInsert)).toBe(false);
+
+  const unkept = await harness(
+    { account: NORMAL, latest: [attemptRow('unknown')] },
+    {
+      keysFail: 'remember',
+      query: async () => {
+        unkept.state.account = { status: 'normal', request_status: 'cooling' };
+        return 'mismatch';
+      },
+    },
+  );
+  await expect(unkept.submit()).rejects.toThrow('could not be kept');
+  expect(unkept.verify).not.toHaveBeenCalled();
+  expect(unkept.events.some(isInsert)).toBe(false);
+  expect(unkept.writes('pool')).toEqual([]);
+  expect(unkept.writes('claim')).toEqual([]);
+  const text = JSON.stringify([...unread.lines, ...unkept.lines]);
+  expect(text).toContain('payout_account_rechecked_key');
+  expect(text).not.toContain(command.idempotencyKey);
+});
+
+it('[BR-WDR-02][BR-ID-27] 记不下键、复核得到不一致：记录保留 unknown；撤回后同键重提按原请求号查询，不重新核验', async () => {
+  const keys = new Map<string, string>();
+  const f = await harness(
+    { account: NORMAL, latest: [attemptRow('unknown')] },
+    {
+      keys,
+      keysFail: 'remember',
+      save: COOLING,
+      query: async () => {
+        f.state.account = { status: 'normal', request_status: 'cooling' };
+        return 'mismatch';
+      },
+    },
+  );
+  await expect(f.submit()).rejects.toThrow('could not be kept');
+  expect(f.verify).not.toHaveBeenCalled();
+  expect(f.query).toHaveBeenCalledTimes(1);
+  expect(f.writes('pool')).toEqual([]);
+
+  const record = attemptRow('unknown');
+  const retried = await harness(
+    { account: NORMAL, latest: [record] },
+    { keys, query: async () => 'mismatch' },
+  );
+  expect(await retried.submit()).toEqual({ code: 30307 });
+  expect(retried.query).toHaveBeenCalledExactlyOnceWith(record.vendor_request_id);
+  expect(retried.verify).not.toHaveBeenCalled();
+  expect(retried.events.some(isInsert)).toBe(false);
+  expect(retried.writes('claim').map((write) => write.parameters[0])).toEqual(['mismatched']);
+});
+
+it('[BR-WDR-02][BR-ID-27] 复用别的键已匹配的记录、保存时账号已进入注销、键记不下：请求失败，不回 10007，供应商一次都不调用', async () => {
+  const matched = { ...attemptRow('matched'), resolved_at: new Date('2026-10-18T03:00:00Z') };
+  const f = await harness(
+    { account: NORMAL, latest: [matched] },
+    { keysFail: 'remember', save: COOLING },
+  );
+  await expect(f.submit()).rejects.toThrow('could not be kept');
+  expect(f.verify).not.toHaveBeenCalled();
+  expect(f.query).not.toHaveBeenCalled();
+  expect(f.events.some(isInsert)).toBe(false);
+  expect(f.writes('pool')).toEqual([]);
+
+  const kept = await harness({ account: NORMAL, latest: [matched] }, { save: COOLING });
+  expect(await kept.submit()).toEqual(COOLING);
+  expect(kept.verify).not.toHaveBeenCalled();
+});
+
+it('[BR-WDR-02][BR-ID-27] 记不下键、当场核验的是本键自己的记录：结果照记，按记录找得到', async () => {
+  const f = await harness(
+    { account: NORMAL },
+    {
+      keysFail: 'remember',
+      verify: async () => {
+        f.state.account = { status: 'normal', request_status: 'cooling' };
+        return 'mismatch';
+      },
+    },
+  );
+  expect(await f.submit()).toEqual(COOLING);
+  expect(f.writes('pool').at(-1)!.parameters[0]).toBe('mismatched');
+});
+
+/** The reservation's kept answers: given before the vendor call, stored with the key. */
+const RESERVATION_ANSWERS = [
+  [
+    '当日核验次数已满 30303',
+    { occupied: 3 },
+    { code: 30303, data: { reason: 'payout_account_verify_limit' } },
+  ],
+  [
+    '本键核验不一致 30307',
+    { own: attemptRow('mismatched', { idempotency_key: 'this-key-001' }) },
+    { code: 30307 },
+  ],
+] as const;
+
+it.each(
+  RESERVATION_ANSWERS.flatMap(([label, store, kept]) =>
+    (
+      [
+        ['cooling', { status: 'normal', request_status: 'cooling' }, COOLING],
+        [
+          'merged',
+          { status: 'deleted', request_status: null, deleted_reason: 'merged' },
+          { code: 10002 },
+        ],
+      ] as const
+    ).map(([state, account, refused]) => ({ label, state, store, kept, account, refused })),
+  ),
+)(
+  '[BR-WDR-02][BR-ID-27][BR-ID-06] 预占判定之后、保存之前账号变为 $state（$label）：锁内再判，按账号状态答复',
+  async ({ store, kept, account, refused }) => {
+    const f = await harness({ account: NORMAL, ...store });
+    // The account changes once the reservation's transaction committed and gave its lock back.
+    const push = f.events.push.bind(f.events);
+    f.events.push = (...events: Event[]) => {
+      if (events.some((event) => event.on === 'pool' && event.kind === 'commit'))
+        f.state.account = account;
+      return push(...events);
+    };
+    expect(await f.submit()).toEqual(refused);
+    const statements = f.events.flatMap((event) =>
+      event.on === 'claim' && 'query' in event ? [event.query.sql] : [],
+    );
+    const locked = statements.findIndex((text) => text.endsWith('for no key update'));
+    const judged = statements.findIndex((text) => text.includes('"deletion_requests"'));
+    expect(locked).toBeGreaterThanOrEqual(0);
+    expect(judged).toBeGreaterThan(locked);
+    // The claim takes its lock only after the reservation gave its own back.
+    const committed = f.index((event) => event.on === 'pool' && event.kind === 'commit');
+    const claimLock = f.index(
+      (event) =>
+        event.on === 'claim' && 'query' in event && event.query.sql.endsWith('for no key update'),
+    );
+    expect(claimLock).toBeGreaterThan(committed);
+    expect(f.writes('claim')).toEqual([]);
+
+    const open = await harness({ account: NORMAL, ...store });
+    expect(await open.submit()).toEqual(kept);
+  },
+);
+
+it('[BR-WDR-02][BR-ID-27] 沿用别的键的不一致记录、答复前账号又进入注销：回 10007 并重新记下这个键；本键自己的记录不记', async () => {
+  for (const [record, remembered] of [
+    [attemptRow('mismatched'), 1],
+    [attemptRow('mismatched', { idempotency_key: command.idempotencyKey }), 0],
+  ] as const) {
+    const keys = new Map([[command.idempotencyKey, record.id]]);
+    const own = remembered === 0 ? { own: record } : {};
+    const f = await harness({ account: NORMAL, byId: [record], ...own }, { keys });
+    const push = f.events.push.bind(f.events);
+    f.events.push = (...events: Event[]) => {
+      if (events.some((event) => event.on === 'pool' && event.kind === 'commit'))
+        f.state.account = { status: 'normal', request_status: 'cooling' };
+      return push(...events);
+    };
+    expect(await f.submit()).toEqual(COOLING);
+    expect(f.events.filter((event) => event.kind === 'remember')).toHaveLength(remembered);
+    expect(keys.get(command.idempotencyKey)).toBe(record.id);
+    expect(f.verify).not.toHaveBeenCalled();
+  }
+});
+
+it('[BR-WDR-02] 不存结果的答复（40901）不为再判账号状态在外层事务加锁', async () => {
+  const f = await harness({ account: NORMAL, latest: [attemptRow('reserved')] });
+  expect(await f.submit()).toEqual({ code: 40901 });
+  expect(
+    f.events.some(
+      (event) =>
+        event.on === 'claim' && 'query' in event && event.query.sql.endsWith('for no key update'),
+    ),
+  ).toBe(false);
+});
+
+const CLOSINGS = [
+  ['in its cooling period', { status: 'normal', request_status: 'cooling' }, 10007],
+  [
+    'deleted',
+    { status: 'deleted', request_status: 'done', deleted_reason: 'account_deleted' },
+    10007,
+  ],
+  ['merged away', { status: 'deleted', request_status: null, deleted_reason: 'merged' }, 10002],
+] as const;
+const CLOSED_KEY = 'closed-key-01';
+
+/** A route whose vendor gives `answer` at ANSWERED_AT, while the account becomes `account`. */
+function answeredClosing(
+  call: 'verify' | 'query',
+  answer: 'match' | 'mismatch',
+  account: Store['account'] = CLOSINGS[0][1],
+) {
+  const { rows, r } = answered(call, answer);
+  r[call].mockImplementationOnce(async () => {
+    r.clock.set(ANSWERED_AT);
+    r.state.account = account!;
+    return answer;
+  });
+  return { rows, r };
+}
+
+/** The deletion is withdrawn three days later, with the day's quota used up. */
+function withdrawn({ rows, r }: ReturnType<typeof answered>) {
+  delete r.state.account;
+  r.state.occupied = 3;
+  r.clock.set(new Date(Date.parse(NOW) + 3 * 86_400_000));
+  rows.nextRequest();
+}
+
+it.each(
+  ANSWERS.flatMap(([call, answer]) =>
+    CLOSINGS.map(([name, account, code]) => [call, answer, name, code, account] as const),
+  ),
+)(
+  '[AC-B1-15ze-U#1] %s answers %s and the account is %s by then: %i, nothing stored with the key; the record takes the answer alone after the claim, dated when it arrived',
+  async (call, answer, _name, code, account) => {
+    const { rows, r } = answeredClosing(call, answer, account);
+    rows.slow = { at: FAULTS['the users lock'], pass: () => r.clock.advanceMs(WAIT_MS) };
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code });
+    rows.slow = undefined;
+
+    const status = answer === 'match' ? 'matched' : 'mismatched';
+    expect(rows.keys()).toEqual([]);
+    expect(rows.accounts()).toEqual([]);
+    expect(rows.attempts()).toMatchObject([{ status, resolved_at: ANSWERED_AT }]);
+    const claim = r.sent[0]!.connection;
+    const own = r.sent.filter(({ connection }) => connection === claim).map(({ sql }) => sql);
+    const lock = own.findIndex((sql) => sql.endsWith('for no key update'));
+    expect(lock).toBeGreaterThan(-1);
+    expect(own.findIndex((sql) => sql.includes('"deletion_requests"'))).toBeGreaterThan(lock);
+    const written = updates(r);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ open: 1 });
+    const ended = r.sent.findLastIndex(({ connection }) => connection === claim);
+    expect(r.sent[ended]!.sql).toBe('rollback');
+    expect(r.sent.indexOf(written[0]!)).toBeGreaterThan(ended);
+    expect(Math.max(...r.sent.map(({ open }) => open))).toBe(2);
+    expect(r.open()).toBe(0);
+
+    // Another key's record: this key is kept with it, between the claim's end and the write.
+    const keeps = call === 'query' && code === 10007;
+    expect([...r.keys]).toEqual(keeps ? [[CLOSED_KEY, rows.attempts()[0]!['id']]] : []);
+    expect(r.kept).toEqual(keeps ? [{ open: 0, after: ended + 1 }] : []);
+  },
+);
+
+it.each(ANSWERS)(
+  '[AC-B1-15ze-U#2] %s answered %s to an account in its cooling period: once that is withdrawn, past the reuse period and with the quota full, the same key gets the answer without the vendor; another key does not',
+  async (call, answer) => {
+    const f = answeredClosing(call, answer);
+    const { rows, r } = f;
+    expect((await r.submit(CLOSED_KEY)).code).toBe(10007);
+    r.verify.mockClear();
+    r.query.mockClear();
+    withdrawn(f);
+    expect((await r.submit('another-key-1')).code).toBe(30303);
+    rows.nextRequest();
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({
+      failed: undefined,
+      code: answer === 'match' ? 0 : 30307,
+    });
+    expect(r.verify).not.toHaveBeenCalled();
+    expect(r.query).not.toHaveBeenCalled();
+    expect(rows.attempts()).toHaveLength(1);
+    expect(rows.keys().map(({ key }) => key)).toEqual(['another-key-1', CLOSED_KEY]);
+  },
+);
+
+it.each(ANSWERS)(
+  '[AC-B1-15ze-U#3] %s answers %s, the account is in its cooling period and the claim fails to roll back: the request fails, the key and the record keep the answer all the same',
+  async (call, answer) => {
+    const f = answeredClosing(call, answer);
+    const { rows, r } = f;
+    const error = new Error('Connection terminated unexpectedly');
+    rows.fault = { at: /^rollback$/, error, how: 'lost' };
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: error, code: undefined });
+    expect(rows.attempts()).toMatchObject([
+      { status: answer === 'match' ? 'matched' : 'mismatched', resolved_at: ANSWERED_AT },
+    ]);
+    expect(r.keys.has(CLOSED_KEY)).toBe(call === 'query');
+    withdrawn(f);
+    expect((await r.submit(CLOSED_KEY)).code).toBe(answer === 'match' ? 0 : 30307);
+    expect(r[call]).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([
+  ['the users lock', /for no key update$/],
+  ['the account state', /"deletion_requests"/],
+] as const)(
+  '[AC-B1-15ze-U#4] a mismatch of another key’s record and a claim that fails at %s, the account in its cooling period: no 10007, so no key is kept and the record stays unknown; the same key gets 30307 later by the original request id',
+  async (_name, at) => {
+    const f = answeredClosing('query', 'mismatch');
+    const { rows, r } = f;
+    const error = new Error('Connection terminated unexpectedly');
+    rows.fault = { at, error, how: 'lost' };
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: error, code: undefined });
+    expect(rows.attempts()).toMatchObject([{ status: 'unknown', row_version: 1 }]);
+    expect(r.kept).toEqual([]);
+    withdrawn(f);
+    expect((await r.submit(CLOSED_KEY)).code).toBe(30307);
+    const [record] = rows.attempts();
+    expect(r.query.mock.calls).toEqual([
+      [record!['vendor_request_id']],
+      [record!['vendor_request_id']],
+    ]);
+    expect(r.verify).not.toHaveBeenCalled();
+    expect(rows.attempts()).toHaveLength(1);
+  },
+);
+
+it('[AC-B1-15ze-U#5] the key is kept but its record cannot be written: 10007 all the same, one warning; the key waits for the recheck of that record (40901), then answers by it', async () => {
+  const f = answeredClosing('query', 'mismatch');
+  const { rows, r } = f;
+  rows.elsewhere = { at: FAULTS['the record'], until: failing(lockTimedOut()) };
+  expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 10007 });
+  expect(rows.attempts()).toMatchObject([{ status: 'unknown', row_version: 1 }]);
+  const warned = r.lines.filter(({ msg }) => msg === 'payout_account_verify_settle_failed');
+  expect(warned).toHaveLength(1);
+  withdrawn(f);
+  expect((await r.submit(CLOSED_KEY)).code).toBe(40901);
+  Object.assign(rows.attempts()[0]!, { status: 'mismatched', row_version: 2 });
+  rows.nextRequest();
+  expect((await r.submit(CLOSED_KEY)).code).toBe(30307);
+  expect(r.query).toHaveBeenCalledTimes(1);
+  expect(r.verify).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['a bank card at the reservation', 'bank_card'],
+  ['a bank card at the save', 'bank_card'],
+  ['an Alipay account', 'alipay'],
+] as const)(
+  '[AC-B1-15ze-U#6] %s is blocklisted and the account is in its cooling period: 10007 under the users lock, the list is not read and no hit is written',
+  async (name, method) => {
+    const rows = tables();
+    const r = route(rows);
+    const close = () => {
+      r.state.blocked = true;
+      r.state.account = CLOSINGS[0][1];
+      return r.sent.length;
+    };
+    let from = 0;
+    if (name === 'a bank card at the save') {
+      r.verify.mockImplementation(async () => {
+        from = close();
+        return 'match';
+      });
+    } else close();
+    expect(await r.submit(CLOSED_KEY, method)).toMatchObject({ failed: undefined, code: 10007 });
+    const after = r.sent.slice(from).map(({ sql }) => sql);
+    const lock = after.findIndex((sql) => sql.endsWith('for no key update'));
+    expect(lock).toBeGreaterThan(-1);
+    expect(after.findIndex((sql) => sql.includes('"deletion_requests"'))).toBeGreaterThan(lock);
+    expect(after.filter((sql) => sql.includes('"blocklist"'))).toEqual([]);
+    expect(r.inserts('risk_hits')).toEqual([]);
+    expect(rows.accounts()).toEqual([]);
+    expect(rows.keys()).toEqual([]);
+    expect(r.verify).toHaveBeenCalledTimes(name === 'a bank card at the save' ? 1 : 0);
+  },
+);
+
+it('[AC-B1-15ze-U#7] a card refused with 44001 by the reservation stays 44001 with its one hit when the account enters deletion right after; the claim takes no lock for it', async () => {
+  const rows = tables();
+  const r = route(rows);
+  r.state.blocked = true;
+  rows.elsewhere = {
+    at: /^commit$/,
+    until: async () => void (r.state.account = CLOSINGS[0][1]),
+  };
+  expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 44001 });
+  expect(r.inserts('risk_hits')).toHaveLength(1);
+  const locks = r.sent.filter(({ sql }) => sql.endsWith('for no key update'));
+  expect(locks).toHaveLength(1);
+  expect(locks[0]!.connection).not.toBe(r.sent[0]!.connection);
+});
+
+it('[AC-B1-15ze-U#8] an account already in its cooling period is 10007 at the reservation whatever digest the token carries: no record read, nothing reserved, called or kept; a recheck that found nothing still ends its record', async () => {
+  const cooling = CLOSINGS[0][1];
+  const keys = new Map<string, string>();
+  const f = await harness({ account: cooling, latest: [attemptRow('unknown')] }, { keys });
+  expect(await f.submit({ stepUpSummary: null })).toEqual(COOLING);
+  expect(
+    f.events.some((event) => statement(event).includes('"payout_account_verify_attempts"')),
+  ).toBe(false);
+  expect(f.events.some((event) => event.on === 'vendor')).toBe(false);
+
+  const ended = await harness(
+    { account: NORMAL, latest: [attemptRow('unknown'), attemptRow('expired_unresolved')] },
+    {
+      keys,
+      query: async () => {
+        ended.state.account = cooling;
+        return 'not_found';
+      },
+    },
+  );
+  expect(await ended.submit()).toEqual(COOLING);
+  expect(ended.writes('pool').map((write) => write.parameters[0])).toEqual(['expired_unresolved']);
+  expect(ended.writes('claim')).toEqual([]);
+  expect(ended.verify).not.toHaveBeenCalled();
+  expect(keys.size).toBe(0);
+});
+
+it.each([
+  [23, 0],
+  [24, 1],
+] as const)(
+  '[AC-B1-15ze-U#9] a match of another key’s record for an account in its cooling period, and this key cannot be kept: the request fails, never 10007, with one warning, the record is matched as of the answer; %i hours after it the same key makes %i new verifications',
+  async (hours, verified) => {
+    const { rows, r } = answeredClosing('query', 'match');
+    r.state.keysDown = true;
+    rows.slow = { at: FAULTS['the users lock'], pass: () => r.clock.advanceMs(WAIT_MS) };
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({
+      failed: new Error('identity: the key of a refused bank card could not be kept'),
+      code: undefined,
+    });
+    expect(r.verify).not.toHaveBeenCalled();
+    expect(r.query).toHaveBeenCalledTimes(1);
+    rows.slow = undefined;
+    expect(rows.attempts()).toMatchObject([
+      { status: 'matched', row_version: 2, resolved_at: ANSWERED_AT },
+    ]);
+    expect(rows.accounts()).toEqual([]);
+    expect(rows.keys()).toEqual([]);
+    expect(r.keys.size).toBe(0);
+    const warned = r.lines.filter(({ msg }) => msg === 'payout_account_rechecked_key_not_kept');
+    expect(warned).toHaveLength(1);
+    expect(JSON.stringify(r.lines)).not.toContain(CLOSED_KEY);
+
+    delete r.state.account;
+    r.clock.set(new Date(ANSWERED_AT.getTime() + hours * 3_600_000));
+    rows.nextRequest();
+    expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 0 });
+    expect(r.verify).toHaveBeenCalledTimes(verified);
+    expect(r.query).toHaveBeenCalledTimes(1);
+  },
+);
+
+/** A card with a mismatch on record; `kept`: this key is kept with it only after its first read. */
+function mismatchedMeanwhile(kept: boolean) {
+  const rows = tables(attemptRow('mismatched'));
+  const r = route(rows);
+  if (kept) r.keys.set(CLOSED_KEY, String(rows.attempts()[0]!['id']));
+  const get = r.keys.get.bind(r.keys);
+  const reads = vi.spyOn(r.keys, 'get').mockImplementationOnce(() => undefined);
+  reads.mockImplementation(get);
+  return { rows, r, reads };
+}
+
+it('[AC-B1-15ze-U#10] the key is kept with a mismatch between its read and the reservation: read once more, it answers 30307 and pays nothing', async () => {
+  const { rows, r, reads } = mismatchedMeanwhile(true);
+  expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 30307 });
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(r.verify).not.toHaveBeenCalled();
+  expect(rows.attempts()).toHaveLength(1);
+});
+
+it('[AC-B1-15ze-U#10] a key never kept with that mismatch is a new verification, after one more read', async () => {
+  const { rows, r, reads } = mismatchedMeanwhile(false);
+  expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 0 });
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(r.verify).toHaveBeenCalledTimes(1);
+  expect(rows.attempts()).toHaveLength(2);
+});
+
+it('[AC-B1-15ze-U#10] the second read fails: 50301, no vendor call and nothing reserved', async () => {
+  const { rows, r, reads } = mismatchedMeanwhile(true);
+  reads.mockImplementation(() => {
+    throw new Error('redis down');
+  });
+  expect((await r.submit(CLOSED_KEY)).code).toBe(50301);
+  expect(r.verify).not.toHaveBeenCalled();
+  expect(rows.attempts()).toHaveLength(1);
+});

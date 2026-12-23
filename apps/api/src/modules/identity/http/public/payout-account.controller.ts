@@ -17,10 +17,12 @@
 // passed (withStepUp's StepUpContext; null when the claims carry none) and compares it inside the
 // users row lock; a mismatch is 10003 without data, not stored, the token released — status and
 // msg are STEP_UP_FAILURE, so the body is stage ⑫'s 10003 byte for byte apart from trace_id.
-// BR-ID-31 / BR-ID-36 / BR-WDR-02: the hit of a 44001 and a vendor answer the claim's transaction did
-// not keep are written after that transaction ended and gave its connection back, and before the
-// answer is sent, inside the request's admission slot (owedWrites, payout-bank-card.ts「Owed
-// writes」).
+// BR-ID-31 / BR-ID-36 / BR-WDR-02: the hit of a 44001, a vendor answer the claim's transaction did
+// not keep and the key of a 10007 that used another key's record are written after that transaction
+// ended and gave its connection back, and before the answer is sent, inside the request's admission
+// slot (owedWrites, payout-bank-card.ts「Owed writes」).
+// BR-ID-27 / BR-ID-06: the account is judged again under its users row lock before anything is saved
+// or stored with the key: in deletion 10007 {stage}, merged away 10002, as stages ⑥ and ② answer.
 // A bank card is admitted first (bankCardAdmission: such a request needs a second connection beside
 // the claim's); over the limit it is 42901 with Retry-After before the step-up and the claim, so
 // nothing is judged, stored or called and the same key and token can be sent again. It is thrown,
@@ -68,8 +70,10 @@ type ChangeResult = SaveAlipayResult | BankCardSubmitResult | ReverifyRefusal;
 
 const ERRORS: Readonly<Record<number, { readonly status: number; readonly msg: string }>> =
   Object.freeze({
+    10002: { status: 401, msg: 'access_token 过期' },
     // BR-ID-08: the token does not bind this account — the same body as stage ⑫'s 10003.
     10003: { status: STEP_UP_FAILURE.status, msg: STEP_UP_FAILURE.msg },
+    10007: { status: 403, msg: '账号注销处理中' },
     10010: { status: 403, msg: '需要先核实是你本人' },
     20001: { status: 400, msg: '填写内容有误，请检查' },
     // The key's verification record is of another card: the idempotency module's own 20901

@@ -56,6 +56,7 @@ interface DeletionHttpRequest extends CheckedRequest {
 }
 
 const REFUSALS = Object.freeze({
+  10002: { status: 401, msg: 'access_token 过期' },
   10010: { status: 403, msg: '需要先核实是你本人' },
   10007: { status: 403, msg: '账号注销处理中' },
   30412: { status: 422, msg: '有进行中的提现，提现完成后再申请注销' },

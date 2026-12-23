@@ -85,3 +85,10 @@ it('[AC-B2-05v#12-UNIT#3] 已登记的 403 码照旧：44001 → HTTP 403「操�
     body: { code: 44001, msg: '操作未通过安全校验', trace_id: TRACE_ID },
   });
 });
+
+it('[BR-ID-06] 用例返回 10002：HTTP 401，与令牌检查的应答一致，不带 data', async (): Promise<void> => {
+  expect(await refusal({ code: 10002, data: {} })).toStrictEqual({
+    status: 401,
+    body: { code: 10002, msg: 'access_token 过期', trace_id: TRACE_ID },
+  });
+});

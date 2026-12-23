@@ -1,14 +1,15 @@
 // The error answers of the B1-02f identity endpoints (oauth-attempts, step-up, h5-token, consents):
-// contracts/error-codes.yaml statuses (10001 / 10002 401, 10403 403, 20001–20004 400, 50001 500,
-// 50305 503) and the ErrorEnvelope { code, msg, data?, trace_id }. `msg` is a fixed fallback text (clients show
+// contracts/error-codes.yaml statuses (10001 / 10002 401, 10007 / 10403 403, 20001–20004 400,
+// 50001 500, 50305 503) and the ErrorEnvelope { code, msg, data?, trace_id }. `msg` is a fixed fallback text (clients show
 // their dictionary text error.<code>[.<reason>], BR-TEXT-14); `data` only carries what the result
-// defines (fields, reason, provider), never a submitted value.
+// defines (fields, reason, provider, stage), never a submitted value.
 import { HttpException } from '@nestjs/common';
 
 /** Fallback texts: the package defaults of contracts/texts.default.json without placeholders. */
 const MESSAGES: Readonly<Record<number, string>> = Object.freeze({
   10001: '未登录',
   10002: 'access_token 过期',
+  10007: '账号注销处理中',
   10403: '请在 App 内操作',
   20001: '填写内容有误，请检查',
   20002: '验证码错误，请重新输入',
@@ -25,6 +26,7 @@ const IDENTITY_MISMATCH_MSG = '请使用本账号已绑定的登录方式验证'
 const STATUSES: Readonly<Record<number, number>> = Object.freeze({
   10001: 401,
   10002: 401,
+  10007: 403,
   10403: 403,
   20001: 400,
   20002: 400,
@@ -38,6 +40,7 @@ const STATUSES: Readonly<Record<number, number>> = Object.freeze({
 
 export type IdentityFailure =
   | { readonly code: 10001 | 10002 | 10403 | 20002 | 20003 | 30414 | 30415 | 50001 }
+  | { readonly code: 10007; readonly data: { readonly stage: 'cooling' | 'processing' } }
   | { readonly code: 20001; readonly data: { readonly fields: readonly string[] } }
   | { readonly code: 20001; readonly data: { readonly reason: 'nickname_sensitive' } }
   | { readonly code: 20004; readonly data?: { readonly reason: 'identity_mismatch' } }
@@ -48,6 +51,7 @@ export function identityFailure(result: IdentityFailure, traceId: string): HttpE
   const status = STATUSES[result.code] ?? 500;
   let msg = MESSAGES[result.code] ?? SERVER_ERROR_MSG;
   let data: Readonly<Record<string, unknown>> | undefined;
+  if (result.code === 10007) data = { stage: result.data.stage };
   if (result.code === 20001) {
     if ('reason' in result.data) {
       data = { reason: result.data.reason };

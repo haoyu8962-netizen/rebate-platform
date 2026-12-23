@@ -1,7 +1,11 @@
 import type { DB } from '@couli/db';
 import { Kysely, PostgresDialect, type PostgresPool } from 'kysely';
 import { expect, it } from 'vitest';
-import { createDeletionStageChecks, deletionStageRefusal } from './deletion-guard.ts';
+import {
+  createDeletionStageChecks,
+  deletionStageRefusal,
+  lockedAccountRefusal,
+} from './deletion-guard.ts';
 
 const principal = {
   app_id: 'couli',
@@ -12,13 +16,14 @@ const principal = {
 };
 
 // A scripted driver: answers the deletion-stage read with the given rows, no PG connection.
-function scriptedDb(rows: unknown[]) {
+function scriptedDb(rows: unknown[], reason: string | null = null) {
   const queries: string[] = [];
   const client = {
     release: () => undefined,
     async query(text: string) {
       queries.push(text);
-      return { command: 'SELECT', rowCount: rows.length, rows };
+      const answer = text.includes('"deleted_reason"') ? [{ deleted_reason: reason }] : rows;
+      return { command: 'SELECT', rowCount: answer.length, rows: answer };
     },
   };
   const pool = { connect: async () => client, end: async () => undefined, options: {} };
@@ -80,6 +85,37 @@ it('[AC-B1-15e#4] 冷静期用户写接口 → 403 10007 stage=cooling；users.s
   await expect(
     createDeletionStageChecks({ db: deleting.db }).guard.canActivate(context('PATCH', '/v1/me')),
   ).rejects.toMatchObject({ response: { data: { stage: 'processing' } } });
+});
+
+it.each([
+  ['none', null, null, 0],
+  ['cooling', null, { code: 10007, data: { stage: 'cooling' } }, 0],
+  ['processing', null, { code: 10007, data: { stage: 'processing' } }, 0],
+  ['done', 'account_deleted', { code: 10007, data: { stage: 'processing' } }, 1],
+  ['done', 'merged', { code: 10002 }, 1],
+] as const)(
+  '[BR-ID-06][BR-ID-27] 锁内判定：阶段 %s（关闭原因 %s）→ %o，只在账号已关闭时读关闭原因',
+  async (stage, reason, answer, reads) => {
+    const { db, queries } = scriptedDb([], reason);
+    const account = { appId: principal.app_id, userId: principal.uid };
+    expect(await lockedAccountRefusal(db, account, stage)).toEqual(answer);
+    expect(queries).toHaveLength(reads);
+  },
+);
+
+it('[BR-ID-06] 会话检查之后账号已并入另一账号 → 401 10002；注销完成的残留会话仍为 10007 processing', async () => {
+  const rows = [{ id: principal.uid, status: 'deleted', request_status: null }];
+  const merged = scriptedDb(rows, 'merged');
+  await expect(
+    createDeletionStageChecks({ db: merged.db }).guard.canActivate(context('PATCH', '/v1/me')),
+  ).rejects.toMatchObject({ code: 10002, statusCode: 401 });
+  const deleted = scriptedDb(rows, 'account_deleted');
+  await expect(
+    createDeletionStageChecks({ db: deleted.db }).guard.canActivate(context('PATCH', '/v1/me')),
+  ).rejects.toMatchObject({
+    status: 403,
+    response: { code: 10007, data: { stage: 'processing' } },
+  });
 });
 
 it('[AC-B1-15e#9] 进程无库时判定路由 50001；agent 写接口无令牌不判', async () => {

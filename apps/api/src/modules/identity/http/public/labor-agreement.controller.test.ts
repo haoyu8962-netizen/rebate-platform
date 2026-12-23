@@ -39,3 +39,14 @@ it('[AC-B1-13l] sign: success and data-less refusals keep their shapes', () => {
   expect(refused.envelope).toEqual({ code: 30304, msg: expect.any(String), trace_id: TRACE });
   expect(signResponse({ code: 50001 }, TRACE).status).toBe(500);
 });
+
+it('[BR-ID-06][BR-ID-27] sign: a closed account answers 401 / 10002, one in deletion 403 / 10007 with its stage', () => {
+  expect(signResponse({ code: 10002 }, TRACE)).toEqual({
+    status: 401,
+    envelope: { code: 10002, msg: 'access_token 过期', trace_id: TRACE },
+  });
+  expect(signResponse({ code: 10007, data: { stage: 'cooling' } }, TRACE)).toEqual({
+    status: 403,
+    envelope: { code: 10007, msg: '账号注销处理中', data: { stage: 'cooling' }, trace_id: TRACE },
+  });
+});

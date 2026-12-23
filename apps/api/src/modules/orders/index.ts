@@ -73,6 +73,7 @@ export {
   listOrderClaims,
 } from './application/order-claims.ts';
 export type {
+  ClaimApplicantGate,
   OrderClaimDeps,
   ClaimFailure,
   ClaimResult,

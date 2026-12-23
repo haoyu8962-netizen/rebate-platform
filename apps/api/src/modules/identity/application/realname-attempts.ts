@@ -18,7 +18,8 @@
 //       raw key never reaches Redis, and the digest (a keyed blind index of the normalised name and
 //       ID number, made by the caller) ties the mark to the submitted values: the same key with
 //       other values is another request. Lifetime MARK_LIFETIME_MS from its first write, never
-//       renewed (later writes keep the remaining time).
+//       renewed (later writes keep the remaining time). reserve() also compares it with the Clock:
+//       a mark whose lifetime is over is no mark, whether or not Redis has dropped the key yet.
 // Mark value `<day>|<reserved at, epoch ms of the Clock>|<state>`: day is the day whose count the
 // reservation took (audit; the reserving request releases through its own slot of that day).
 // States: `pending` (outcome not known yet), `expired` (terminal: the pending lease ran out),
@@ -81,18 +82,21 @@ end`;
 
 /**
  * KEYS[1] today's count, KEYS[2] mark; prelude ARGV, ARGV[4] limit, ARGV[5] lease ms, ARGV[6] day.
- * The mark's state (a pending mark past its lease becomes 'expired'), 1 reserved, 0 full.
+ * The mark's state (a pending mark past its lease becomes 'expired'), 1 reserved, 0 full. A mark
+ * past its lifetime is reserved over, as if it were gone.
  */
 export const RESERVE_SCRIPT = `${PRELUDE}
 local m = redis.call('GET', KEYS[2])
 if m then
   local day, at, state = parse(m)
   if state == nil then return 'expired' end
-  if state == 'pending' and now - tonumber(at) >= tonumber(ARGV[5]) then
-    redis.call('SET', KEYS[2], day .. '|' .. at .. '|expired', 'EX', markTtl(at))
-    return 'expired'
+  if now - tonumber(at) < tonumber(ARGV[3]) then
+    if state == 'pending' and now - tonumber(at) >= tonumber(ARGV[5]) then
+      redis.call('SET', KEYS[2], day .. '|' .. at .. '|expired', 'EX', markTtl(at))
+      return 'expired'
+    end
+    return state
   end
-  return state
 end
 local n = tonumber(redis.call('GET', KEYS[1]) or '0')
 if n >= tonumber(ARGV[4]) then return 0 end

@@ -6,7 +6,7 @@
 // Acceptance, in order, stopping at the first failure:
 //   order_no with every U+0020 removed is empty → 20001 data.fields=[order_no] (nothing read);
 //   ⓪ claims.enabled = false (content's reader; missing or unreadable reads as the registered
-//      default true) → 30206, before any lock, Redis or order read, not counted;
+//      default true) → 30206, before any order lock, Redis or order read, not counted;
 //   then, in one transaction holding the (app_id, user_id) advisory lock before any count is read
 //   (a direct call opens its own; HTTP passes platform idempotency's, createOrderClaimIn, so the
 //   claim rows and the stored response commit or roll back together: Codex 资金评审 r2 S1):
@@ -16,6 +16,11 @@
 //      (null parents never), share orders (buy_type=share) removed from both before deciding;
 //      nothing left → 30201 (no data); B1-10k r2: then each matched child's lockOrderKey (key
 //      ascending) and the same match re-read under those locks (lockClaimOrders);
+//      then the applicant's account, locked to the end of the transaction and judged again
+//      (deps.applicantGate, BR-ID-06, BR-ID-27): in deletion or deleted since stage ⑥ → stage ⑥'s
+//      10007, merged away → stage ②'s 10002; nothing written, not counted, no idempotency result
+//      stored. The refusals of ⓪, ① and ② are stored with the key too, so each is given only after
+//      the same judgement in the same transaction; they take no order lock, before or after it;
 //   ④ each remaining child by sub_order_id ascending, a→f (domain/claim-rules.ts); nobody passes →
 //      the first child's error.
 // A request ending with a ③ or ④ code adds one failure (INCR + EXPIRE to the next 00:00 +08:00)
@@ -81,8 +86,24 @@ import {
   type ClaimEvidenceOutcome,
 } from './claim-evidence.ts';
 
+/**
+ * Locks the applicant's account until `trx` ends, against its merge and its deletion request, and
+ * answers the refusal of the account as it is under that lock (merged into another account 10002; in
+ * deletion, or its deletion finished, 10007 with the stage); null when it may claim.
+ */
+export type ClaimApplicantGate = (
+  trx: Transaction<DB>,
+  subject: OrderSubject,
+) => Promise<
+  | { readonly code: 10002 }
+  | { readonly code: 10007; readonly data: { readonly stage: 'cooling' | 'processing' } }
+  | null
+>;
+
 export interface OrderClaimDeps {
   readonly evidence?: ClaimEvidenceFactory;
+  /** app.module always assembles it; absent for direct calls only (the account is not judged). */
+  readonly applicantGate?: ClaimApplicantGate;
   readonly db?: Kysely<DB>;
   readonly redis?: RedisHandle;
   readonly clock: Clock;
@@ -91,8 +112,11 @@ export interface OrderClaimDeps {
 }
 
 export type ClaimFailure = {
-  readonly code: 20001 | 30201 | 30202 | 30203 | 30204 | 30205 | 30206 | 50001;
-  readonly data?: { readonly reason: string } | { readonly fields: readonly string[] };
+  readonly code: 10002 | 10007 | 20001 | 30201 | 30202 | 30203 | 30204 | 30205 | 30206 | 50001;
+  readonly data?:
+    | { readonly reason: string }
+    | { readonly fields: readonly string[] }
+    | { readonly stage: string };
 };
 export type ClaimResult<T> = { readonly code: 0; readonly data: T } | ClaimFailure;
 /** The HTTP request behind a submission (absent for a direct call: each call is its own request). */
@@ -172,7 +196,8 @@ async function matchClaimOrders(
  * B1-10k r2（Codex 资金评审 r1 S1，BR-ATTR-30）：③ 找到的每个子订单，按订单锁键升序取同步流水线与找回审核
  * 共用的 lockOrderKey，锁内重读订单再交 ④ 判定。审核通过持同一把锁时受理在此等待，审核提交后重读到的已是
  * 已归属订单，按 ④ 拒绝；受理持锁期间插入的待审子项，审核取锁后查 siblings 时必定看得见。锁顺序：受理先用户锁
- * 后订单锁（多个时按键升序），审核、同步与快照重试都只取一把订单锁且不取用户锁，不会交叉死锁。
+ * 后订单锁（多个时按键升序），审核、同步与快照重试都只取一把订单锁且不取用户锁，不会交叉死锁。申请人的
+ * users 行（applicantGate）在全部订单锁之后才取，与入账、追回的「订单锁 → users 行」同序（BR-FUND-16）。
  * 重读只按首次匹配的方式（子单号或父单号）、只保留已上锁的子订单：首读与取锁之间才出现的子订单视为本次受理之后
  * 到达，不再追加取锁（追加的锁会打乱升序）。
  */
@@ -274,9 +299,21 @@ async function submitClaim(
   const appId = subject.app_id;
   const orderNo = stripClaimSpaces(input.order_no);
   if (orderNo === '') return { code: 20001, data: { fields: ['order_no'] } };
+  const { applicantGate } = deps;
+  /** ⓪ ① ②: a refusal without any order lock, only for an account that may still ask. */
+  const judged = async (trx: Transaction<DB>, refusal: ClaimFailure): Promise<ClaimFailure> =>
+    (await applicantGate?.(trx, subject)) ?? refusal;
   if (!settings.enabled) {
-    log.info({ app_id: appId, outcome: 'disabled', code: 30206 }, 'orders.claim_submit');
-    return { code: 30206 };
+    const disabled: ClaimFailure = { code: 30206 };
+    let answer = disabled;
+    if (applicantGate !== undefined) {
+      answer =
+        inTransaction === undefined
+          ? UNAVAILABLE
+          : await inTransaction((trx) => judged(trx, disabled));
+    }
+    log.info({ app_id: appId, outcome: 'disabled', code: answer.code }, 'orders.claim_submit');
+    return answer;
   }
   const { redis } = deps;
   if (inTransaction === undefined || redis === undefined) {
@@ -302,9 +339,11 @@ async function submitClaim(
       return UNAVAILABLE;
     }
     // ① and ② are not counted as failures.
-    if (failures >= CLAIM_FAIL_LIMIT) return { code: 30203, data: { reason: 'RISK_BLOCKED' } };
+    if (failures >= CLAIM_FAIL_LIMIT) {
+      return judged(trx, { code: 30203, data: { reason: 'RISK_BLOCKED' } });
+    }
     if ((await countClaimsOn(trx, subject, accountingDate(now))) >= CLAIM_DAILY_LIMIT) {
-      return { code: 30203 };
+      return judged(trx, { code: 30203 });
     }
     matched = await lockClaimOrders(
       trx,
@@ -313,6 +352,10 @@ async function submitClaim(
       orderNo,
       await matchClaimOrders(trx, appId, input.platform, orderNo),
     );
+    // After every order lock (BR-FUND-16's order) and before anything is written: from here to the
+    // commit the account can be neither merged nor put into deletion.
+    const closed = await applicantGate?.(trx, subject);
+    if (closed != null) return closed;
     if (matched.kind === null) return failed(now, failureOf({ code: 30201 }));
     const children = matched.children;
     const judgement = judgeClaimChildren(children, {

@@ -16,6 +16,7 @@ import {
 import { expect, it, vi } from 'vitest';
 import { FixedClock, type FieldCrypto, type RedisHandle } from '../../platform/index.ts';
 import { createBindPhoneService, type BindPhoneResult } from './bind-phone.ts';
+import type { DeletionStage } from '../ports/deletion-stage.ts';
 import { phoneChangeBinding } from './phone-change-binding.ts';
 import type { JudgedStepUp } from './step-up-verify.ts';
 
@@ -30,6 +31,11 @@ interface Scenario {
   readonly session: 'live' | 'revoked' | 'none';
   /** What ⑫ passed in this request (null: nothing judged). */
   readonly stepUp: JudgedStepUp | null;
+  /** The account under the lock (default normal, no deletion). */
+  readonly stage?: DeletionStage;
+  readonly reason?: 'merged' | 'account_deleted';
+  /** The account has no phone yet: the first binding branch. */
+  readonly unbound?: boolean;
 }
 
 interface Run {
@@ -58,11 +64,17 @@ async function run(scenario: Scenario): Promise<Run> {
         return Promise.resolve({
           rows: [
             {
-              phone_hmac: OLD_HMAC,
-              phone_cipher: Buffer.from('enc:13900000000', 'utf8'),
+              phone_hmac: scenario.unbound === true ? null : OLD_HMAC,
+              phone_cipher:
+                scenario.unbound === true ? null : Buffer.from('enc:13900000000', 'utf8'),
               register_method: 'sms',
               parent_id: null,
-              status: 'normal',
+              status:
+                scenario.stage === 'done'
+                  ? 'deleted'
+                  : scenario.stage === 'processing'
+                    ? 'deleting'
+                    : 'normal',
               row_version: 4,
             },
           ],
@@ -79,6 +91,11 @@ async function run(scenario: Scenario): Promise<Run> {
                 },
               ];
         return Promise.resolve({ rows } as QueryResult<R>);
+      }
+      if (text.startsWith('select "deleted_reason" from "app"."users"')) {
+        return Promise.resolve({
+          rows: [{ deleted_reason: scenario.reason ?? null }],
+        } as QueryResult<R>);
       }
       throw new Error(`unexpected query: ${text}`);
     },
@@ -125,6 +142,7 @@ async function run(scenario: Scenario): Promise<Run> {
       hasAdjustments: () => Promise.resolve(false),
       hasDisabledBindings: () => Promise.resolve(false),
     },
+    deletionStages: { read: async () => new Map([[USER, scenario.stage ?? 'none']]) },
     change: {
       switch: { enabled },
       revokeOthers: () => Promise.reject(new Error('revokeOthers must not run')),
@@ -204,3 +222,41 @@ it('[B1-20b][Codex money r1 S0 #1 / #2] 会话有效且令牌绑定锁内当前�
   expect(switchCalls).toBe(1);
   expect(smsCalls).toBe(1);
 });
+
+it.each([
+  ['冷静期内', 'cooling', undefined, 'live', { code: 10007, data: { stage: 'cooling' } }],
+  // The cleanup revokes the sessions first: the account's stage still decides.
+  [
+    '注销处理中',
+    'processing',
+    undefined,
+    'revoked',
+    { code: 10007, data: { stage: 'processing' } },
+  ],
+  [
+    '注销完成',
+    'done',
+    'account_deleted',
+    'revoked',
+    { code: 10007, data: { stage: 'processing' } },
+  ],
+  ['已并入另一账号', 'done', 'merged', 'revoked', { code: 10002 }],
+] as const)(
+  '[BR-ID-06][BR-ID-27] %s：换号与首次绑号都在锁内先按账号状态答复，先于会话判定，不核码、不写库',
+  async (_label, stage, reason, session, answer) => {
+    for (const unbound of [false, true]) {
+      const { result, queries, smsCalls, switchCalls } = await run({
+        session,
+        stepUp: judged(),
+        stage,
+        unbound,
+        ...(reason === undefined ? {} : { reason }),
+      });
+      expect(result).toEqual(answer);
+      expect(smsCalls).toBe(0);
+      expect(switchCalls).toBe(0);
+      onlyReads(queries);
+      expect(queries[0]?.sql).toMatch(/for update$/);
+    }
+  },
+);

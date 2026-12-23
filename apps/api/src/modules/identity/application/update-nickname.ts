@@ -4,14 +4,20 @@
 // the same as the current nickname answers 0 with no change → the month's 3 successful changes
 // used (+08:00 natural month) answers 30415 without a review → content-safety review (anything
 // but 'pass' is 20001 reason=nickname_sensitive) → a conditional update of the user's own row
-// (losing the race is 30415). Only the default nickname given at account creation is free; every
-// successful change counts (§9.4 D30). A success writes one pino info line
-// identity_nickname_changed with the old value masked (§9.4 D31).
+// (losing the race is 30415). The account is judged again before the review and under the row lock
+// of the save, nothing written (deletion-guard.ts): one merged into another one since the request's
+// session was checked answers 10002, as stage ② answers its revoked session (BR-ID-06, BR-ID-28);
+// one in deletion or finished answers 10007 with the stage, as stage ⑥ does (BR-ID-27: processing
+// at both places, cooling under the lock). Only the default
+// nickname given at account creation is free; every successful change counts (§9.4 D30). A success
+// writes one pino info line identity_nickname_changed with the old value masked (§9.4 D31).
 import type { DB } from '@couli/db';
 import { chinaMonth } from '@couli/domain';
 import type { Kysely } from 'kysely';
 import type { Clock, RootLogger } from '../../platform/index.ts';
+import { createDeletionStageReader, type DeletionStage } from '../ports/deletion-stage.ts';
 import type { NicknameReviewPort } from '../ports/nickname-review.ts';
+import { lockedAccountRefusal, type LockedAccountRefusal } from './deletion-guard.ts';
 
 export interface UpdateNicknameCommand {
   readonly appId: string;
@@ -24,7 +30,8 @@ export type UpdateNicknameResult =
   | { readonly code: 0 }
   | { readonly code: 20001; readonly data: { readonly fields: readonly string[] } }
   | { readonly code: 20001; readonly data: { readonly reason: 'nickname_sensitive' } }
-  | { readonly code: 30415 };
+  | { readonly code: 30415 }
+  | LockedAccountRefusal;
 
 export interface UpdateNicknameOptions {
   readonly db: Kysely<DB>;
@@ -37,13 +44,19 @@ export interface UpdateNicknameService {
   update(command: UpdateNicknameCommand): Promise<UpdateNicknameResult>;
 }
 
+/** The deletion stage users.status alone tells (cooling is told by the request, under the lock). */
+function closedStage(status: string): DeletionStage {
+  if (status === 'normal') return 'none';
+  return status === 'deleting' ? 'processing' : 'done';
+}
+
 export function createUpdateNicknameService(options: UpdateNicknameOptions): UpdateNicknameService {
   const { clock, logger, review } = options;
   const segmenter = new Intl.Segmenter('und', { granularity: 'grapheme' });
   const userQuery = (connection: Kysely<DB>, command: UpdateNicknameCommand) =>
     connection
       .selectFrom('users')
-      .select(['nickname', 'nickname_change_month', 'nickname_change_count'])
+      .select(['nickname', 'nickname_change_month', 'nickname_change_count', 'status'])
       .where('app_id', '=', command.appId)
       .where('id', '=', command.userId);
 
@@ -62,6 +75,8 @@ export function createUpdateNicknameService(options: UpdateNicknameOptions): Upd
 
       const db = options.db.withSchema('app');
       const current = await userQuery(db, command).executeTakeFirstOrThrow();
+      const closed = await lockedAccountRefusal(db, command, closedStage(current.status));
+      if (closed !== null) return closed;
       if (nickname === current.nickname) return { code: 0 };
       if (
         current.nickname_change_month === chinaMonth(clock.now()) &&
@@ -90,6 +105,17 @@ export function createUpdateNicknameService(options: UpdateNicknameOptions): Upd
 
       const saved = await db.transaction().execute(async (trx) => {
         const user = await userQuery(trx, command).forUpdate().executeTakeFirstOrThrow();
+        // Judged again under the row lock: the account may have been closed during the review.
+        const stages = await createDeletionStageReader({ db: trx }).read(trx, {
+          appId: command.appId,
+          userIds: [command.userId],
+        });
+        const refusal = await lockedAccountRefusal(
+          trx,
+          command,
+          stages.get(command.userId) ?? 'none',
+        );
+        if (refusal !== null) return refusal;
         if (nickname === user.nickname) return { code: 0 } as const;
         // Read the clock after acquiring the lock: a review / lock wait can cross midnight.
         const now = clock.now();
@@ -134,7 +160,7 @@ export function createUpdateNicknameService(options: UpdateNicknameOptions): Upd
       });
       // Log only committed changes, with the actual previous value read under the row lock.
       if ('change' in saved) logger.info(saved.change, 'identity_nickname_changed');
-      return { code: saved.code };
+      return saved.code === 10007 ? saved : { code: saved.code };
     },
   };
 }
