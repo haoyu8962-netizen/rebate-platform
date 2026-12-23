@@ -3,13 +3,26 @@
 // (application/admin-check.ts) has already refused a source outside the whitelist (10403) and
 // verified the admin_token, its session and its account (10001) before the body schema ran; the
 // handlers only take the principal and the parameters, call the use case and map its answer.
-import { Controller, Get, HttpCode, HttpException, Inject, Post, Req, Res } from '@nestjs/common';
+// F1-06zz: a replayed authenticator code is 20003 with data.reason=totp_used and is written to the
+// server log only (app, account, step); the SMS branch's 20003 stays without a reason.
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpException,
+  Inject,
+  Optional,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { RouteSchema } from '@nestjs/platform-fastify';
 import type { Schema } from '@couli/contracts-ts';
 import {
   adminPrincipal,
   contractRouteSchema,
   fieldsErrorEnvelope,
+  ROOT_LOGGER,
   type CheckedRequest,
 } from '../../../platform/index.ts';
 import type {
@@ -21,6 +34,7 @@ import type {
 import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
 import { verifyPhoneMissing } from '../../application/permission-guard.ts';
 import { ADMIN_STEP_UP } from '../../application/tokens.ts';
+import { logTotpReplay, type TotpReplayLog } from './auth.controller.ts';
 
 type SendResponse = Schema<'SendSmsCodeResponse'>;
 type StepUpResponse = Schema<'AdminStepUpResponse'>;
@@ -42,6 +56,8 @@ interface HeaderReply {
 const MESSAGES = Object.freeze({
   20002: '验证码错误，请重新输入',
   20003: '验证码已失效，请重新获取',
+  // BR-TEXT-14 表 B error.20003.totp_used.
+  totp_used: '这个动态码刚刚已经用过，请等验证器换出下一个码后再输入',
   42901: '操作太频繁，请稍后再试',
   50001: '服务繁忙，请稍后再试',
 });
@@ -69,11 +85,20 @@ function failure(
       // No registered verify phone (a business precondition, not a tier; BR-ID-34 / BR-ID-45).
       return verifyPhoneMissing(traceId);
     case 20002:
+      return new HttpException({ code: 20002, msg: MESSAGES[20002], trace_id: traceId }, 400);
     case 20003:
-      return new HttpException(
-        { code: result.code, msg: MESSAGES[result.code], trace_id: traceId },
-        400,
-      );
+      if ('reason' in result) {
+        return new HttpException(
+          {
+            code: 20003,
+            msg: MESSAGES[result.reason],
+            data: { reason: result.reason },
+            trace_id: traceId,
+          },
+          400,
+        );
+      }
+      return new HttpException({ code: 20003, msg: MESSAGES[20003], trace_id: traceId }, 400);
     case 42901:
       return new HttpException({ code: 42901, msg: MESSAGES[42901], trace_id: traceId }, 429);
     case 50001:
@@ -83,7 +108,14 @@ function failure(
 
 @Controller('admin/v1')
 export class AdminStepUpController {
-  constructor(@Inject(ADMIN_STEP_UP) private readonly stepUp: AdminStepUpService) {}
+  readonly #logger: TotpReplayLog | null;
+
+  constructor(
+    @Inject(ADMIN_STEP_UP) private readonly stepUp: AdminStepUpService,
+    @Optional() @Inject(ROOT_LOGGER) logger?: TotpReplayLog | null,
+  ) {
+    this.#logger = logger ?? null;
+  }
 
   /** adminSendStepUpSms: a code to the account's registered verify phone. */
   @Post('auth/step-up/sms-codes')
@@ -122,7 +154,11 @@ export class AdminStepUpController {
       const { statusCode, body } = fieldsErrorEnvelope(['method'], request.id);
       throw new HttpException(body, statusCode);
     }
-    const result = await this.stepUp.stepUp(caller(request), method, request.body.code);
+    const who = caller(request);
+    const result = await this.stepUp.stepUp(who, method, request.body.code);
+    if (result.code === 20003 && 'reason' in result) {
+      logTotpReplay(this.#logger, { appId: who.appId, adminId: who.adminId, step: 'step_up' });
+    }
     if (result.code !== 0) throw failure(result, request.id);
     const { step_up_token, expire_at } = result.grant;
     // tier echoes the request's method (record only).

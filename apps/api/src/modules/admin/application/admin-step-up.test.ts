@@ -142,7 +142,12 @@ function setup(
     clock,
     accounts,
     profiles,
-    totp: { verify: ({ code }) => Promise.resolve(totpCodes.has(code)) },
+    totp: {
+      verify: ({ code }) => Promise.resolve(totpCodes.has(code)),
+      // F1-06zz: 'totp-used' stands for a code whose matched steps are all used already.
+      check: ({ code }) =>
+        Promise.resolve(totpCodes.has(code) ? 'ok' : code === 'totp-used' ? 'replay' : 'wrong'),
+    },
     smsCodes: codes,
     sender,
     tokens,
@@ -406,4 +411,25 @@ it('[AC-F1-06l#10] the history keeps the newest 32 codes; the oldest beyond that
   expect(s.failures).not.toHaveBeenCalled();
   expect(await s.service.stepUp(s.caller, 'sms', sent[0]!)).toEqual({ code: 20002 });
   expect(s.failures).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-F1-06zz] a replayed authenticator code is 20003 totp_used: not counted, no token, no sudo restart', async () => {
+  const s = setup();
+  expect(await s.service.stepUp(s.caller, 'totp', 'totp-used')).toEqual({
+    code: 20003,
+    reason: 'totp_used',
+  });
+  expect(s.failures).not.toHaveBeenCalled();
+  expect(s.marks).toEqual([]);
+  // A wrong code is still a counted 20002 without a reason; the next code still passes.
+  expect(await s.service.stepUp(s.caller, 'totp', 'totp-bad')).toEqual({ code: 20002 });
+  expect(s.failures).toHaveBeenCalledTimes(1);
+  expect(await s.service.stepUp(s.caller, 'totp', 'totp-ok')).toMatchObject({ code: 0 });
+  expect(s.marks).toHaveLength(1);
+});
+
+it('[AC-F1-06zz] the SMS branch keeps its 20003 without a reason', async () => {
+  const s = setup();
+  expect(await s.service.stepUp(s.caller, 'sms', 'totp-used')).toEqual({ code: 20003 });
+  expect(s.failures).not.toHaveBeenCalled();
 });

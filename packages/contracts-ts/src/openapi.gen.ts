@@ -3090,7 +3090,11 @@ export interface paths {
          *     failure counts towards the same consecutive-failure lock as a wrong password (BR-ID-34
          *     细则「首次绑定身份验证器」); requests during the lock get 10009. A ticket that is expired,
          *     already used, invalid or issued for another step is 10001 with
-         *     `data.reason=login_ticket_expired`.
+         *     `data.reason=login_ticket_expired`. A code whose time step in the window was already used
+         *     by this account (same-code replay, BR-ID-34 细则「第二因子」的「同码重放」) is 20003 with
+         *     `data.reason=totp_used`: nothing is bound, it does not count towards the lock and does not
+         *     clear the count, and the ticket stays usable for the authenticator's next code; a locked
+         *     account still gets 10009 first.
          */
         post: operations["adminBindTotp"];
         delete?: never;
@@ -3115,7 +3119,11 @@ export interface paths {
          *     `data.reason=totp_invalid`, the ticket stays usable for another try, and every such failure
          *     counts towards the consecutive-failure lock; requests during the lock get 10009. A ticket
          *     that is expired, already used, invalid or issued for another step is 10001 with
-         *     `data.reason=login_ticket_expired`.
+         *     `data.reason=login_ticket_expired`. A code whose time step in the window was already used
+         *     by this account (same-code replay, BR-ID-34 细则「第二因子」的「同码重放」) is 20003 with
+         *     `data.reason=totp_used`: no admin_token, it does not count towards the lock and does not
+         *     clear the count, and the ticket stays usable for the authenticator's next code; a locked
+         *     account still gets 10009 first.
          */
         post: operations["adminVerifyTotp"];
         delete?: never;
@@ -3204,7 +3212,11 @@ export interface paths {
          *     annotated per permission in GET /admin/v1/me/permissions (04 §11 step-up column).
          *     `method=sms` on an account without a registered verify phone is 10003 with
          *     `data.reason=verify_phone_missing`. A wrong code is 20002 without a reason; an expired
-         *     or voided SMS code is 20003.
+         *     or voided SMS code is 20003 without a reason. An authenticator code whose time step in the
+         *     window was already used by this account (same-code replay, BR-ID-34 细则「第二因子」的
+         *     「同码重放」; also the code that just completed the login or an earlier step-up) is 20003
+         *     with `data.reason=totp_used`: no token is issued, the sudo window is not restarted, and it
+         *     does not count towards the consecutive-failure lock.
          *     Token use (BR-ID-34 「验证结果只能用于一次成功的操作」; BR-ID-08 「只能用于 1 次成功的业务请求」
          *     as the admin side follows it): a token is spent by one business success of an operation
          *     that checks it (`code=0` and, for an operation whose answer carries an `outcome`, an

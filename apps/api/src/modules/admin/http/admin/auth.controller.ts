@@ -3,14 +3,27 @@
 // entry only. The admin request check (application/admin-check.ts) has already refused a source
 // outside the whitelist (10403) and, for logout, verified the admin_token (10001) before the body
 // schema ran; the handlers only take the parameters, call the use case and map its answer.
-import { Controller, HttpCode, HttpException, Inject, Post, Req, Res } from '@nestjs/common';
+// F1-06zz: a replayed authenticator code (20003 totp_used) is written to the server log only —
+// app, account and step; never the code, the secret, the ticket or a phone number.
+import {
+  Controller,
+  HttpCode,
+  HttpException,
+  Inject,
+  Optional,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { RouteSchema } from '@nestjs/platform-fastify';
 import type { Schema } from '@couli/contracts-ts';
 import {
   adminPrincipal,
   contractRouteSchema,
   fieldsErrorEnvelope,
+  ROOT_LOGGER,
   type CheckedRequest,
+  type RootLogger,
 } from '../../../platform/index.ts';
 import type {
   AdminAuthFailure,
@@ -45,7 +58,28 @@ const MESSAGES = Object.freeze({
   totp_invalid: '动态码不正确，请输入验证器上最新的 6 位动态码',
   totp_bind_invalid:
     '动态码不正确，绑定没有完成。请确认手机时间准确，再输入验证器上最新的 6 位动态码。',
+  // BR-TEXT-14 表 B error.20003.totp_used.
+  totp_used: '这个动态码刚刚已经用过，请等验证器换出下一个码后再输入',
 });
+
+/** The server log of a replayed code (BR-ID-34 「同码重放」: no audit row, no alert). */
+export type TotpReplayLog = Pick<RootLogger, 'info'>;
+
+export function logTotpReplay(
+  logger: TotpReplayLog | null,
+  entry: { appId: string; adminId: string; step: string },
+): void {
+  logger?.info(
+    {
+      module: 'admin',
+      event: 'admin_totp_replay',
+      app_id: entry.appId,
+      admin_id: entry.adminId,
+      step: entry.step,
+    },
+    'admin authenticator code replayed',
+  );
+}
 
 /** contracts/error-codes.yaml statuses and data of the login failures. */
 function failure(result: AdminAuthFailure, traceId: string): HttpException {
@@ -86,6 +120,16 @@ function failure(result: AdminAuthFailure, traceId: string): HttpException {
         },
         400,
       );
+    case 20003:
+      return new HttpException(
+        {
+          code: 20003,
+          msg: MESSAGES[result.reason],
+          data: { reason: result.reason },
+          trace_id: traceId,
+        },
+        400,
+      );
   }
 }
 
@@ -119,7 +163,20 @@ function session(result: SessionResult | AdminAuthFailure, traceId: string): Ses
 
 @Controller('admin/v1/auth')
 export class AdminAuthController {
-  constructor(@Inject(ADMIN_AUTH) private readonly auth: AdminAuthService) {}
+  readonly #logger: TotpReplayLog | null;
+
+  constructor(
+    @Inject(ADMIN_AUTH) private readonly auth: AdminAuthService,
+    @Optional() @Inject(ROOT_LOGGER) logger?: TotpReplayLog | null,
+  ) {
+    this.#logger = logger ?? null;
+  }
+
+  /** Maps a code step's answer; a replay is logged first. */
+  #session(result: SessionResult | AdminAuthFailure, traceId: string): SessionResponse {
+    if (result.code === 20003) logTotpReplay(this.#logger, result);
+    return session(result, traceId);
+  }
 
   /** adminLogin: account and password → the ticket of the next step (never an admin_token). */
   @Post('login')
@@ -180,7 +237,7 @@ export class AdminAuthController {
       code: request.body.code,
       ip: request.ip,
     });
-    return session(result, request.id);
+    return this.#session(result, request.id);
   }
 
   /** adminVerifyTotp: the second login step → admin_token. */
@@ -195,7 +252,7 @@ export class AdminAuthController {
       code: request.body.code,
       ip: request.ip,
     });
-    return session(result, request.id);
+    return this.#session(result, request.id);
   }
 
   /** adminLogout: revoke the session of the verified admin_token. */

@@ -36,7 +36,9 @@ it('[AC-F1-06l#14] 动态码档无需验证手机号，令牌不透明、随机�
 
 it('[AC-F1-06l#15] 登录用过的 TOTP 不能用于 step-up，step-up 的 PG 防重放跨入口实例共享', async () => {
   const s = await setup(h, false);
-  await error(await s.step('totp', totp(s.a.secret, s.f.clock)), STEP, 20002);
+  await error(await s.step('totp', totp(s.a.secret, s.f.clock)), STEP, 20003, {
+    reason: 'totp_used',
+  });
   s.f.clock.advanceMs(30_000);
   const code = totp(s.a.secret, s.f.clock);
   await ok(await s.step('totp', code), STEP);
@@ -45,17 +47,21 @@ it('[AC-F1-06l#15] 登录用过的 TOTP 不能用于 step-up，step-up 的 PG �
   );
   const next = await fixture(h, { probes: true });
   next.clock.advanceMs(30_000);
-  await error(await next.post('/step-up', { tier: 'totp', code }, s.headers), STEP, 20002);
+  await error(await next.post('/step-up', { tier: 'totp', code }, s.headers), STEP, 20003, {
+    reason: 'totp_used',
+  });
 }, 30_000);
 
-it('[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20002 无 reason', async () => {
+it('[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20003 totp_used', async () => {
   const s = await setup(h, false);
   s.f.clock.advanceMs(30_000);
   const code = totp(s.a.secret, s.f.clock);
   const responses = await Promise.all([s.step('totp', code), s.step('totp', code)]);
-  expect(responses.map((r) => r.json().code).sort((a, b) => a - b)).toEqual([0, 20002]);
+  expect(responses.map((r) => r.json().code).sort((a, b) => a - b)).toEqual([0, 20003]);
   for (const response of responses)
-    await (response.json().code === 0 ? ok(response, STEP) : error(response, STEP, 20002));
+    await (response.json().code === 0
+      ? ok(response, STEP)
+      : error(response, STEP, 20003, { reason: 'totp_used' }));
 }, 30_000);
 
 it('[AC-F1-06l#17] 两档错码与登录共用失败计数，第五次锁定后同账号全部会话为 10001', async () => {

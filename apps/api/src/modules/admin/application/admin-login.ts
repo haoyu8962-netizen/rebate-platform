@@ -26,6 +26,11 @@
 // and a void that lands right after the final write revokes the new session again.
 // B1-34n: binding the authenticator also records a voiding instant (the open instant rounded down
 // to the whole second), so a session issued around a reset never passes again after the rebind.
+// F1-06zz (BR-ID-34 细则「第二因子」的「同码重放」): at the second step and the first binding, a code
+// whose matched steps in the window are all used already is a replay, not a wrong code: 20003
+// totp_used, not counted and no count cleared, the ticket put back as for a wrong code. A locked
+// account is refused 10009 before the code is looked at, a replayed code included. The answer
+// names the account so that the caller can log the replay (no audit row, no alert).
 //
 // Pure module (no decorators, erasable syntax, type-only imports from the platform barrel).
 import type { Clock, FieldCrypto } from '../../platform/index.ts';
@@ -70,7 +75,20 @@ export type AdminAuthFailure =
   | { readonly code: 10008 }
   | { readonly code: 10009; readonly lockedUntil: Date }
   | { readonly code: 20001 }
-  | { readonly code: 20002; readonly reason: 'totp_invalid' | 'totp_bind_invalid' };
+  | { readonly code: 20002; readonly reason: 'totp_invalid' | 'totp_bind_invalid' }
+  | TotpReplayFailure;
+
+/** Login steps whose code may be a replay (logged with the step, never with the code). */
+export type AdminTotpReplayStep = 'bind_totp' | 'totp';
+
+/** A replayed authenticator code (20003 totp_used); the account is for the security log only. */
+export interface TotpReplayFailure {
+  readonly code: 20003;
+  readonly reason: 'totp_used';
+  readonly step: AdminTotpReplayStep;
+  readonly appId: string;
+  readonly adminId: string;
+}
 
 export interface LoginStepResult {
   readonly code: 0;
@@ -306,6 +324,23 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
     return lock ?? { code: 20002, reason };
   };
 
+  /**
+   * A replayed code: not counted, the ticket kept usable for the next code, 20003 totp_used. A
+   * lock that landed since open() (a concurrent wrong code) still answers 10009 first.
+   */
+  const replayedCode = async (
+    taken: TakenTicket,
+    account: AdminAccount,
+    step: AdminTotpReplayStep,
+  ): Promise<AdminAuthFailure> => {
+    const now = await accounts.byId(account.appId, account.id);
+    await tickets.restore(taken);
+    if (now !== undefined && isLocked(now.lockedUntil, clock.now())) {
+      return locked(now.lockedUntil!);
+    }
+    return { code: 20003, reason: 'totp_used', step, appId: account.appId, adminId: account.id };
+  };
+
   /** A conditional write that matched nothing: locked (ticket kept) or no longer applicable. */
   const notWritten = async (
     taken: TakenTicket,
@@ -401,13 +436,15 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
         return EXPIRED;
       }
       const secretCipher = Buffer.from(cipher, 'utf8');
-      const ok = await totp.verify({
+      // open() refused a locked account (10009) before the code is checked.
+      const checked = await totp.check({
         appId: account.appId,
         adminId: account.id,
         secretCipher,
         code,
       });
-      if (!ok) return await wrongCode(taken, account, ip, 'totp_bind_invalid');
+      if (checked === 'replay') return await replayedCode(taken, account, 'bind_totp');
+      if (checked !== 'ok') return await wrongCode(taken, account, ip, 'totp_bind_invalid');
       // B1-34n: the binding voids what the account was issued before it (a session of a login
       // that interleaved with the authenticator reset, refused so far only for the missing
       // binding). Recorded before the bind write, so a failing Redis binds nothing (50001), at the
@@ -436,13 +473,15 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
       if ('code' in opened) return opened;
       const { taken, account, openedAtMs } = opened;
       if (account.totpSecretCipher === null || account.totpBoundAt === null) return EXPIRED;
-      const ok = await totp.verify({
+      // open() refused a locked account (10009) before the code is checked.
+      const checked = await totp.check({
         appId: account.appId,
         adminId: account.id,
         secretCipher: account.totpSecretCipher,
         code,
       });
-      if (!ok) return await wrongCode(taken, account, ip, 'totp_invalid');
+      if (checked === 'replay') return await replayedCode(taken, account, 'totp');
+      if (checked !== 'ok') return await wrongCode(taken, account, ip, 'totp_invalid');
       const outcome = await accounts.completeLogin(account, [loginAudit(account, ip, 'totp')]);
       if (outcome.kind !== 'written') return await notWritten(taken, outcome);
       return await issueSession(account, openedAtMs);

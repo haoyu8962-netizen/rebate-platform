@@ -2,6 +2,7 @@
 // or Redis: the whitelist answers before the body schema, the admin token check refuses missing
 // and foreign tokens, CORS answers the console's exact origin only, and the other entries do not
 // mount the routes. The full flows run against PG and Redis in test/spec/admin/auth.
+import { HttpException } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterEach, expect, it } from 'vitest';
 import { createHttpApp } from '../../../../bootstrap.ts';
@@ -13,6 +14,8 @@ import {
   loadConfig,
   type HttpEntry,
 } from '../../../platform/index.ts';
+import type { AdminAuthFailure, AdminAuthService } from '../../application/admin-login.ts';
+import { AdminAuthController } from './auth.controller.ts';
 
 const ORIGIN = 'https://console.example.invalid';
 const LOGIN = '/admin/v1/auth/login';
@@ -225,4 +228,84 @@ it('[AC-F1-06k] a new password above 128 characters is 20001 naming new_password
   });
   expect(response.statusCode).toBe(400);
   expect(response.json()).toMatchObject({ code: 20001, data: { fields: ['new_password'] } });
+});
+
+const REPLAY_CODE = '246802';
+const SECRET_LIKE = /246802|login-ticket-x|JBSWY3DP|1380013/;
+
+/** The controller over a fake service answering `result`, with a capturing log. */
+function direct(result: AdminAuthFailure) {
+  const logs: { fields: Record<string, unknown>; message: string }[] = [];
+  const logger = {
+    info: (fields: Record<string, unknown>, message: string) => logs.push({ fields, message }),
+  };
+  const auth = {
+    bindTotp: () => Promise.resolve(result),
+    verifyTotp: () => Promise.resolve(result),
+  } as unknown as AdminAuthService;
+  const controller = new AdminAuthController(auth, logger as never);
+  const request = {
+    id: 'trace-zz',
+    ip: '127.0.0.1',
+    body: { login_ticket: 'login-ticket-x', code: REPLAY_CODE },
+  } as never;
+  const answer = async (call: Promise<unknown>) => {
+    try {
+      await call;
+    } catch (error) {
+      if (error instanceof HttpException) {
+        return { status: error.getStatus(), body: error.getResponse() };
+      }
+      throw error;
+    }
+    throw new Error('expected a failure');
+  };
+  return { controller, request, logs, answer };
+}
+
+it.each([
+  ['verifyTotp', 'totp'],
+  ['bindTotp', 'bind_totp'],
+] as const)(
+  '[AC-F1-06zz] %s: a replay is 20003 totp_used with the BR-TEXT-14 text and one log line without the code',
+  async (handler, step) => {
+    const { controller, request, logs, answer } = direct({
+      code: 20003,
+      reason: 'totp_used',
+      step,
+      appId: 'couli',
+      adminId: 'admin-zz',
+    });
+    expect(await answer(controller[handler](request))).toEqual({
+      status: 400,
+      body: {
+        code: 20003,
+        msg: '这个动态码刚刚已经用过，请等验证器换出下一个码后再输入',
+        data: { reason: 'totp_used' },
+        trace_id: 'trace-zz',
+      },
+    });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.fields).toEqual({
+      module: 'admin',
+      event: 'admin_totp_replay',
+      app_id: 'couli',
+      admin_id: 'admin-zz',
+      step,
+    });
+    expect(JSON.stringify(logs)).not.toMatch(SECRET_LIKE);
+  },
+);
+
+it('[AC-F1-06zz] a wrong code or a lock is not logged as a replay', async () => {
+  for (const result of [
+    { code: 20002, reason: 'totp_invalid' },
+    { code: 10009, lockedUntil: new Date('2026-10-09T02:30:00.000Z') },
+  ] as const) {
+    const { controller, request, logs, answer } = direct(result);
+    expect((await answer(controller.verifyTotp(request))).body).toMatchObject({
+      code: result.code,
+    });
+    expect(logs).toEqual([]);
+  }
 });

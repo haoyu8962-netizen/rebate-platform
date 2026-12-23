@@ -1,0 +1,116 @@
+{
+  "risk_note": "F1-06zz (FU-TOTP-REPLAY-AS-WRONG backend and contracts; BR-ID-34 same-code replay, orchestrator D10-4322, D10-4325). A replayed admin authenticator code (every matched step in the window already used by the account) answered 20002 and counted towards the login lock; it is now 20003 data.reason=totp_used at the second login step, the first binding and the step-up totp branch: not counted, no count cleared, the ticket kept, no token, the sudo window untouched. A locked account is refused first (10009; 10001 at step-up). One info log line with app, account and step; no code, secret or phone, no audit row. TotpVerifier.verify is unchanged (check() === 'ok'); verify-super and bootstrap unchanged. The SMS branch is unchanged. Contracts: 20003 gains the optional data.reason, 10003 and 20002 change meaning text only, the two login operations list 20003. No migration. The admin web still shows the old SMS wording for this code until F1-08czh. Two frozen cases changed as declared in the ledger's modify_existing. The second test-writing run was refused by the branch position check because this session committed an unrelated ledger branch in the same clone while Codex ran; the branch list, HEAD and the hashes of the three files were checked and the orchestrator accepted the output (D10-4464), still counted as run 2. Test machine at ff1b4653d (the final head differs only in the wording of the 10003 meaning and its generated file): 89 files, 686 tests green. The red check does not run the two changed frozen cases, so they were run separately on the rule-test commit without this implementation: exactly those two red by assertion (tests/4). Rounds: test writing 2 of 3, spec review 2 of 2, implementation 2 of 3, money review 2 of 3. The full fast and integration runs are the PR's CI. Not run against staging or production, nor with a real authenticator app. CI note: at the earlier head 4aacf317b944 the job verify-props-sha-1 (158124899655, PROP_SEED=1252848407, path 40397:24:2:7:7) failed only on [AC-B3-06g#4] of test/spec/agent/output-guard-hold/chunk-properties.test.ts, the known defect of the agent output guard on main (an amount split over lines and followed by a banned word still leaks a fragment). This change does not touch the agent module (no difference from main there), and the same seed fails the same way locally at the same run. Under the owner's decision of 2026-12-04, item 6, the seed was changed by a new evidence commit (9fed1a22632a). That push made CI compare with a newer main than the one the rule-test commit descends from, so path-guard counted files of other pull requests (job 158143596202); the branch was therefore rebased onto main, without conflict. Code, tests and contracts are unchanged by both.",
+  "modify_existing": [
+    {
+      "file": "test/spec/admin/step-up/verification.int.test.ts",
+      "test": "[AC-F1-06l#15] 登录用过的 TOTP 不能用于 step-up，step-up 的 PG 防重放跨入口实例共享",
+      "reason": "rule_change",
+      "before": "it('[AC-F1-06l#15] 登录用过的 TOTP 不能用于 step-up，step-up 的 PG 防重放跨入口实例共享', async () => {\n  const s = await setup(h, false);\n  await error(await s.step('totp', totp(s.a.secret, s.f.clock)), STEP, 20002);\n  s.f.clock.advanceMs(30_000);\n  const code = totp(s.a.secret, s.f.clock);\n  await ok(await s.step('totp', code), STEP);\n  expect((await row(h, s.a)).totp_last_step).toBe(\n    BigInt(Math.floor(s.f.clock.now().getTime() / 30_000)),\n  );\n  const next = await fixture(h, { probes: true });\n  next.clock.advanceMs(30_000);\n  await error(await next.post('/step-up', { tier: 'totp', code }, s.headers), STEP, 20002);\n}, 30_000);",
+      "after": "it('[AC-F1-06l#15] 登录用过的 TOTP 不能用于 step-up，step-up 的 PG 防重放跨入口实例共享', async () => {\n  const s = await setup(h, false);\n  await error(await s.step('totp', totp(s.a.secret, s.f.clock)), STEP, 20003, {\n    reason: 'totp_used',\n  });\n  s.f.clock.advanceMs(30_000);\n  const code = totp(s.a.secret, s.f.clock);\n  await ok(await s.step('totp', code), STEP);\n  expect((await row(h, s.a)).totp_last_step).toBe(\n    BigInt(Math.floor(s.f.clock.now().getTime() / 30_000)),\n  );\n  const next = await fixture(h, { probes: true });\n  next.clock.advanceMs(30_000);\n  await error(await next.post('/step-up', { tier: 'totp', code }, s.headers), STEP, 20003, {\n    reason: 'totp_used',\n  });\n}, 30_000);",
+      "mutation": [
+        {
+          "mutant": "实现还原为基线（旧规则：同码重放当作输错，回 20002 并计数），即规则测试提交 87705041f、不含本单实现；couli-ci 上单跑本文件（couli-runs/F1-06zz/tests/4），本条因断言而红，同文件其余用例绿",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-ID-34"]
+    },
+    {
+      "file": "test/spec/admin/step-up/verification.int.test.ts",
+      "test": "[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20002 无 reason",
+      "retitle_to": "[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20003 totp_used",
+      "reason": "rule_change",
+      "before": "it('[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20002 无 reason', async () => {\n  const s = await setup(h, false);\n  s.f.clock.advanceMs(30_000);\n  const code = totp(s.a.secret, s.f.clock);\n  const responses = await Promise.all([s.step('totp', code), s.step('totp', code)]);\n  expect(responses.map((r) => r.json().code).sort((a, b) => a - b)).toEqual([0, 20002]);\n  for (const response of responses)\n    await (response.json().code === 0 ? ok(response, STEP) : error(response, STEP, 20002));\n}, 30_000);",
+      "after": "it('[AC-F1-06l#16] 同一动态码并发只签发一枚令牌，另一请求为 20003 totp_used', async () => {\n  const s = await setup(h, false);\n  s.f.clock.advanceMs(30_000);\n  const code = totp(s.a.secret, s.f.clock);\n  const responses = await Promise.all([s.step('totp', code), s.step('totp', code)]);\n  expect(responses.map((r) => r.json().code).sort((a, b) => a - b)).toEqual([0, 20003]);\n  for (const response of responses)\n    await (response.json().code === 0\n      ? ok(response, STEP)\n      : error(response, STEP, 20003, { reason: 'totp_used' }));\n}, 30_000);",
+      "mutation": [
+        {
+          "mutant": "实现还原为基线（旧规则：同码重放当作输错，回 20002 并计数），即规则测试提交 87705041f、不含本单实现；couli-ci 上单跑本文件（couli-runs/F1-06zz/tests/4），本条因断言而红，同文件其余用例绿",
+          "result": "killed"
+        }
+      ],
+      "br": ["BR-ID-34"]
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at e2f527734, 3 read calls: pass, no finding. Round 1 (ff1b4653d, 5 read calls) judged the replay handling correct and returned one S1: the 10003 meaning named two places for verify_phone_missing and missed the SMS step-up submission. The planning text had the same gap; it was completed in couli #179 (e5a3568c2) and the contract wording follows it, SPEC_REF not raised."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written twice. Review r1 fail: one S1 (a locked account replaying a code was not pinned). r2 (87705041f) pass, no finding; one out-of-scope S2 on alert rules (no rule file matches the new log event). Before r2 the cases ran on the implementation draft: 16 green; with the replay log line removed exactly the three cases that check it were red."
+  },
+  "task": "F1-06zz",
+  "spec_commit": "02b410481035b648a6d83f333e179d451da67f5a",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/admin/totp-replay/contract.test.ts > [AC-F1-06zz-REPLAY#7] 契约写明同码重放",
+    "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#1] 登录第二步重放：20003 totp_used，不计失败，凭证仍可用",
+    "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#2] 首次绑定重放",
+    "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#3] 已有 4 次失败时，连续重放 3 次不锁定，之后一次真错码才锁",
+    "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#4] 更早步长的码也算已用",
+    "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#8] 已锁定的账号交重放的码，登录第二步与首次绑定都先回 10009",
+    "test/spec/admin/totp-replay/step-up.int.test.ts > [AC-F1-06zz-REPLAY#5][AC-F1-06zz-REPLAY#6] 二次验证重放：不签令牌、不计失败、不续 sudo 窗口、不写操作日志"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "02b410481035b648a6d83f333e179d451da67f5a",
+      "tree": "64a8f2500d2866ae33a44a4945fc9a35fd2f2470",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T00:02:43Z",
+      "finished_at": "2026-12-23T00:04:48Z",
+      "red_tests": [
+        "test/spec/admin/totp-replay/contract.test.ts > [AC-F1-06zz-REPLAY#7] 契约写明同码重放",
+        "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#1] 登录第二步重放：20003 totp_used，不计失败，凭证仍可用",
+        "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#2] 首次绑定重放",
+        "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#3] 已有 4 次失败时，连续重放 3 次不锁定，之后一次真错码才锁",
+        "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#4] 更早步长的码也算已用",
+        "test/spec/admin/totp-replay/login.int.test.ts > [AC-F1-06zz-REPLAY#8] 已锁定的账号交重放的码，登录第二步与首次绑定都先回 10009",
+        "test/spec/admin/totp-replay/step-up.int.test.ts > [AC-F1-06zz-REPLAY#5][AC-F1-06zz-REPLAY#6] 二次验证重放：不签令牌、不计失败、不续 sudo 窗口、不写操作日志"
+      ],
+      "expected": [
+        "test/spec/admin/totp-replay/contract.test.ts",
+        "test/spec/admin/totp-replay/login.int.test.ts",
+        "test/spec/admin/totp-replay/step-up.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "869600c68e9e939e30eb1f1c747a306af42b6ddffd39eea1a33617da633ffdf7"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "bcfe59c4a5493a2f245fbcf476bd9fe1dac21111bfdcb20cbc81c58efaf72c08"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "759b885615767e76fe7863ff7e04f366f438722a",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
