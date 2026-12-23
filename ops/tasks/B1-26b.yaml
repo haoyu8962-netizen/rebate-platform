@@ -16,12 +16,13 @@ type: impl
 #   deploy.sh 缺 KMS 域名、缺凭据文件、端点文件缺 / demo / 非 https 各一例 → 退出 2，且没有调用 systemctl、docker、iptables；输出里没有文件内容。
 # 冻结用例：不改。读断言判断 [AC-B1-26a#5] 一组、[#7]、[#14] 一组、[#21] 一组、[AC-B1-04y-CONFIG#2]、[AC-B1-04zf#6]、[AC-B1-04zzd#10] 都应原样绿，写测后由测试机验证；任何一条要改就停下报编排。
 # 评审：RV2，money 档。规则测试由独立 Claude 评审，代码评审只跑 Codex（approvals 27）。
+# 补丁 1（2026-12-23，编排 D10-4540）：B1-26a 换成 B1-26c（approvals 295），上文「等 B1-26a」「接着 B1-26a 的编号」都改指 B1-26c 带过去的内容。原 B1-26a 的补丁 2 移到本单（依据 D10-4348；BR-WDR-13 细则「从未发出的单补投」末段）：恢复演练与 README 写明——从备份恢复生产库后，与通道账单对齐完成之前，payout 进程与执行打款复核的 worker 都不启动；PAYING、APPROVED、PENDING_REVIEW 的单逐张用通道账单对齐后，才开 payout.enabled。规则测试加一条：README 的恢复步骤与上线前核对清单里必须有这一步。paths 因此加 restore-drill.sh；「冻结用例：不改」的清单是加它之前列的，写测前补核恢复演练相关的用例，任何一条要改就停下报编排。
 refs: [BR-WDR-13]
 refs_hash:
   BR-WDR-13: fb71b383dbfb
-deps: [B1-26a, B1-30d]
+deps: [B1-26c, B1-30d]
 paths:
-  - 'infra/prod/{payout-firewall.sh,deploy.sh,compose.yaml,README.md}'
+  - 'infra/prod/{payout-firewall.sh,deploy.sh,compose.yaml,restore-drill.sh,README.md}'
 test_paths:
   - 'test/spec/infra/prod/**'
 impl: claude

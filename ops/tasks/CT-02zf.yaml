@@ -1,0 +1,32 @@
+id: CT-02zf
+repo: rebate-platform
+title: '契约小单（D10-4210）：H5 会调的 5 个登录操作 X-Device-Id 改为选填——listMessages、markMessagesRead、getEarningsSummary、listWalletLedger、getMyInvite 的 DeviceId 换成现有 OptionalDeviceId'
+type: contract
+# 2026-12-18 funds 线草稿（编排 D10-4210 ②③；native-android 12-18 05:38 诊断）。H5 客户端按设计不发 X-Device-Id（app-api.ts 注释；冻结用例 h5-app-api/headers.test.ts 断言不发），契约却在这几个 H5 会调的登录操作上要求必带 → 路由校验 400 / 20001 fields [x-device-id]，H5 五个页面打不开。04 §5 公共请求头只列头名、不说各接口必带；03 §4.2 同。
+# 改法（方案甲）：只把标题里这 5 个 operation 的 `$ref: '#/components/parameters/DeviceId'` 换成 `OptionalDeviceId`（组件已存在，04 §5 未改）；其余 DeviceId 操作（含 listOrderClaims）、签名操作（含 POST /v1/orders/claims，经原生 net.signedRequest 发）、H5 代码、headers.test.ts、三端原生都不动。身份、限流、幂等只认令牌（服务端相应 controller 已核：不读该头；orders 的 deviceId 取自令牌 principal.device_id）；实现中若发现这 5 个有服务端代码读该头，停下报编排。
+# 零破坏：必填参数改选填，oasdiff 预期非破坏，以 CI 为准。重生成 packages/contracts-ts/** 与 route-schemas.gen.ts；auth / signing / min-version 三份生成物按 pnpm contracts:codegen 结果，无变化不提交。
+# 规则测试两条（任务说明见 couli-runs/CT-02zf/test-brief.md）：甲 H5 客户端实发的请求头过真实契约路由校验，5 个都过，主干上先红；乙 H5 源码里调到的每个操作，契约必填头都在 H5 实发集合里，清单从源码扫，不手抄；只按名排除 listOrderClaims 这一个调用（找回页要下线），页面下线时一并删掉这条排除。
+# 冻结用例：不改（原要改的 [CT-04f#1] 随 listOrderClaims 移出而不需要）；多红一条就停下报编排。基准文件不变。
+# 排序（D10-4210 ④）：契约槽一次一张，CT-24zzz 合并后才占槽起实现；分佣上限契约单排在本单之后。落地后 ops 重部署 staging、native-android 复核五页，上线清单加一项（⑤）。评审 Codex contract（不可用按 #36 独立 Claude）。
+# 2026-12-23 收窄入账（编排 D10-4541）：负责人 2026-12-18、12-19 定不做订单找回（规划 docs/changes/20261218-不做订单找回改为订单帮助.md），listOrderClaims 移出本单，由 6 个改为 5 个；任务说明里写 6 个、写 listOrderClaims 的地方以本段为准。取代 PR #1227。
+refs: [BR-ID-32]
+refs_hash:
+  BR-ID-32: c5f3ac98f9e0
+contract_sections: ['5']
+deps: [CT-24zzz]
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/platform/validation/{signing-routes,route-schemas}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+test_paths:
+  - 'test/spec/frontend/h5-contract-headers/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'pnpm contracts:check'
+  - 'test/spec/frontend/h5-contract-headers/**'
+status: todo
+pr: null

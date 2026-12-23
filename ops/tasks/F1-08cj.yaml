@@ -14,6 +14,7 @@ type: impl
 #   paths 去掉 contracts/texts.admin.default.json：三个存储状态的中文名已在库里，派生状态名放页面文案。
 #   落地先后改为：八个操作还标 planned 时页面是占位，本单可先落地；F1-08cl 落地前不晋升（取代上文「落地仍排在 B2-03l 之后」与「补上之前本单不落地」）。任务 PR 等 #1207 合并后变基再开。
 # 台账补丁 2（2026-12-17，编排 D10-4188 ①、D10-4189）：菜单「分佣规则」加认 fund.view（只读查看，契约 CT-24zzw 已合并），冻结的菜单夹具跟着改，只插入两处，见 modify_existing；先例 F1-08e。
+# 台账补丁 3（2026-12-23，approvals 292，编排 D10-4540）：准第 4 次实现与资金评审第 4 轮（最后一轮），范围四处见该条；不改规则测试。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07, BR-CALC-02]
 refs_hash:
   BR-CALC-22: ba2b83da6596
