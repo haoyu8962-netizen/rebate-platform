@@ -1296,6 +1296,31 @@ it(
       expect(state(...checks.start).status).toBe(registered ? 3 : 0);
       expect(readState(RELEASED)?.pending_bumps?.at(-1)?.started_by).toBe(registered ? 'A' : 'B');
     }
+    // Records that cannot be listed or are no files, and no runs directory at all.
+    for (const [name, breaks] of [
+      [
+        'a record is a directory',
+        () => mkdirSync(join(runs, RELEASED, 'attempts', '4', 'meta.json'), { recursive: true }),
+      ],
+      [
+        'attempts is a file',
+        () => {
+          removeDir(join(runs, RELEASED, 'attempts'));
+          writeFileSync(join(runs, RELEASED, 'attempts'), '');
+        },
+      ],
+      ['no run directory', () => removeDir(join(runs, RELEASED))],
+    ] as const) {
+      reviews(RELEASED, silent());
+      bumpAttempt(RELEASED, 'code', before(NEXT));
+      breaks();
+      refused(name);
+    }
+    for (const [check, args] of Object.entries(checks)) {
+      if (check === 'bump') continue;
+      const lost = runCli('state.ts', args, { COULI_RUNS: join(runs, 'nowhere') });
+      expect(lost.status, `no runs directory: ${check} ${lost.stderr}`).toBe(3);
+    }
     // The other engine of the same task keeps its answers, and so does another task: a missing
     // record is not counted, and a damaged one is a failure the runner takes for a warning.
     reviews(RELEASED, silent().slice(0, 2));
@@ -1336,6 +1361,12 @@ it(
         if (meta === null) throw new Error('the fixture is a finished call');
         settleCall(RELEASED, meta);
         expect(readState(RELEASED)?.pending_bumps?.at(-1)?.outcome).toBe('kept');
+      }
+      // Never the same round again, not even when its end was recorded but not settled.
+      if (!settles) {
+        const again = start('B');
+        expect(again.status).toBe(3);
+        expect(again.stderr).toContain('已由调用 A 启动');
       }
       const later = new Date(Date.parse(NEXT) + 3_600_000);
       expect(bumpAttempt(RELEASED, 'code', later).attempts.code).toBe(2);

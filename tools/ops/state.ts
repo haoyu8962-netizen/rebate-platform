@@ -1472,20 +1472,27 @@ function releaseEntry(id: string, engine: Engine): NoOutputRelease | undefined {
 
 /**
  * The breaker check of a call about to start (`breakers … --call`). For the kind of round a release
- * names, everything happens under the state lock: the records and the round are read there, and a
- * call that only the release lets through is written into its round before the lock is dropped, so
- * a second call of that round is refused. Other tasks, engines and kinds take no lock.
+ * names, everything happens under the state lock: a round some call has started and not settled is
+ * refused first, then the records are read, and a call that only the release lets through is
+ * written into its round before the lock is dropped. Other tasks, engines and kinds take no lock.
  */
 export function startCall(id: string, engine: Engine, kind: AttemptKind, call: string): TaskCalls {
   const check = (): TaskCalls => taskCalls(id, engine, { kind, stage: 'run' });
   const release = releaseEntry(id, engine);
   if (release === undefined || release.kind !== kind) return check();
   return withStateLock(id, () => {
-    const calls = check();
     const prev = readState(id);
+    const bumps = prev?.pending_bumps ?? [];
+    // The round to start: a call that is written into it and has not settled it keeps it, whatever
+    // the records say.
+    const round = roundsSince(bumps, release).findLast((b) => b.outcome === null);
+    if (round?.started_by !== undefined) {
+      throw new BreakerError(
+        `${id}: 计过的这一轮已由调用 ${round.started_by} 启动、还没有结算，不能再启动；停止该任务并报告`,
+      );
+    }
+    const calls = check();
     if (calls.released_by === undefined || prev === null) return calls;
-    const bumps = prev.pending_bumps ?? [];
-    const [round] = roundsSince(bumps, release);
     writeStateLocked({
       ...prev,
       pending_bumps: bumps.map((b) => (b === round ? { ...b, started_by: call } : b)),

@@ -3821,6 +3821,15 @@ it(
       const res = codexRun(fx, review('general'));
       expect(res.status, `${name}: ${res.stderr}`).toBe(2);
       expect(res.stderr, name).toContain('failure breaker');
+      // The entries that name no review to the breaker: a canary review and a test-writing call.
+      for (const [args, env] of [
+        [review('general'), { COULI_CANARY_RUN: join(fx.run, 'canary', '1') }],
+        [['impl', TASK, '--phase', 'test'], {}],
+      ] as [string[], Record<string, string>][]) {
+        const entry = codexRun(fx, args, env);
+        expect(entry.status, `${name}: ${args[0]} ${entry.stderr}`).toBe(2);
+        expect(entry.stderr, `${name}: ${args[0]}`).toContain('failure breaker');
+      }
       expect(turnHomes(fx), name).toEqual([]);
       writeFileSync(third, record);
       rmSync(fourth, { force: true });
