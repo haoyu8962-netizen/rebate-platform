@@ -39,7 +39,14 @@ const names = vi.hoisted(() => ({
   } as Readonly<Record<string, string>>,
 }));
 
-vi.mock('../../../../../contracts/texts.admin.default.json', () => {
+// The real dictionary's status names (BR-TEXT-25), kept to check they do not show up here.
+const real = vi.hoisted(() => ({ statuses: {} as Record<string, string> }));
+
+vi.mock('../../../../../contracts/texts.admin.default.json', async (importOriginal) => {
+  const actual = await importOriginal<{ default: { texts: Record<string, string> } }>();
+  const prefix = 'admin_dict.export_status.';
+  for (const [key, name] of Object.entries(actual.default.texts))
+    if (key.startsWith(prefix)) real.statuses[key.slice(prefix.length)] = name;
   const texts: Record<string, string> = {};
   for (const [code, name] of Object.entries(names.statuses))
     texts[`admin_dict.export_status.${code}`] = name;
@@ -165,7 +172,8 @@ it('[AC-F1-08czb-UNIT#4] 字典缺状态名或来源名时，状态列、状态�
   expect(cellOf(DONE_ID, t.columns.status).textContent).toContain(names.statuses['done']);
   const failedStatus = cellOf(FAILED_ID, t.columns.status).textContent ?? '';
   expect(failedStatus).toContain('failed');
-  expect(failedStatus).not.toContain(t.status.failed);
+  expect(real.statuses['failed']).toBeTruthy();
+  expect(failedStatus).not.toContain(real.statuses['failed']);
   // 资源 column.
   expect(cellOf(DONE_ID, t.columns.resource).textContent?.trim()).toBe(names.resources['users']);
   expect(cellOf(FAILED_ID, t.columns.resource).textContent?.trim()).toBe('ledger');
@@ -174,7 +182,7 @@ it('[AC-F1-08czb-UNIT#4] 字典缺状态名或来源名时，状态列、状态�
   const tabs = tabNames();
   for (const name of Object.values(names.statuses)) expect(tabs).toContain(name);
   expect(tabs).toContain('failed');
-  for (const copy of Object.values(t.status)) expect(tabs).not.toContain(copy);
+  for (const copy of Object.values(real.statuses)) expect(tabs).not.toContain(copy);
   const failedTab = within(main())
     .queryAllByRole('tab')
     .find((tab) => (tab.textContent ?? '').trim() === 'failed');

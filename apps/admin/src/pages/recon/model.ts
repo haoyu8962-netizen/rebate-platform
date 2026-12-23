@@ -52,9 +52,8 @@ function dictLabel(enumName: string, code: string, fallback: string): string {
   return typeof name === 'string' && name !== '' ? name : fallback;
 }
 
-/** admin_dict.recon_diff_type.<code>, else the console name of texts/recon.ts, else the code. */
-export const typeLabel = (code: string): string =>
-  dictLabel('recon_diff_type', code, Object.hasOwn(t.types, code) ? (t.types[code] ?? code) : code);
+/** admin_dict.recon_diff_type.<code>, else the code. */
+export const typeLabel = (code: string): string => dictLabel('recon_diff_type', code, code);
 /** admin_dict.recon_diffs.source.<code>, else the code. */
 export const sourceLabel = (code: string): string => dictLabel('recon_diffs.source', code, code);
 /** admin_dict.recon_diff_status.<code>, else the code. */

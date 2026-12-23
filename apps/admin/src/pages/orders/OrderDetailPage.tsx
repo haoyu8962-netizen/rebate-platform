@@ -66,6 +66,7 @@ import {
   orderUrl,
   percent,
   platformLabel,
+  roleLabel,
   searchOf,
   thisOrderRejectedText,
   type DictKind,
@@ -748,7 +749,7 @@ function SplitDetail({ order }: { readonly order: OrderDetail }): ReactElement {
         <Flex vertical gap={16}>
           {roles.map((role) => (
             <Flex key={role} vertical gap={8}>
-              <Typography.Text strong>{d.roles[role] ?? role}</Typography.Text>
+              <Typography.Text strong>{roleLabel(role)}</Typography.Text>
               {split.beneficiaries
                 .filter((one) => one.role === role)
                 .map((one, index) => (

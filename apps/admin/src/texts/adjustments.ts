@@ -124,18 +124,6 @@ export const adjustmentsTexts = {
     CASH_WECHAT: '微信现金',
     CASH_BANK: '银行现金',
   },
-  /** contracts/enums/platform.yaml platform（后台平台名）。 */
-  platform: {
-    taobao: '淘宝',
-    jd: '京东',
-    pdd: '拼多多',
-    meituan: '美团',
-    vip: '唯品会',
-    douyin: '抖音',
-    eleme: '饿了么',
-    kuaishou: '快手',
-    suning: '苏宁',
-  },
   /** 新建调账抽屉与红冲对话框（adminCreateAdjustment，fund.adjust，短信档二次验证）。 */
   write: {
     createEntry: '新建调账',

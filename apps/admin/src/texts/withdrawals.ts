@@ -238,14 +238,6 @@ export const withdrawalsTexts = {
     network: '网络错误，请检查网络后重试；未确认前不会重复提交',
     failed: '提交失败，请稍后重试',
     refreshFailed: '刷新提现单失败，请手动刷新页面',
-    /** 人工可选的五个驳回原因的中文名（contracts/enums/fund.yaml withdraw_reject_reason）。 */
-    reasonNames: {
-      RISK_SUSPECT: '风险嫌疑',
-      ORDER_ABNORMAL: '订单异常',
-      PAYEE_INFO_INVALID: '收款信息无效',
-      USER_REQUEST: '用户申请撤销',
-      OTHER: '其他',
-    } as Readonly<Record<string, string>>,
   },
   /** 结果未知转人工的单：【立即查询】与【人工处置】（契约 adminQueryPayoutResult / adminResolveUnknownPayout）。 */
   unknown: {

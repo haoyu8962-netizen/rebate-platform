@@ -1,9 +1,9 @@
 // Order list and detail copy (design-hifi AdmOrders, AdmOrdersStates, AdmOrderDetail,
 // AdmAdaptOrderDetail1280; design/specs/admin-orders.md, admin-order-detail.md; 01 F-ADM-05,
 // F1-07e). Admin copy stays here, not in contracts/texts.default.json (规划/03 §9). The names of
-// the platform / rebate statuses and hold reasons are read only from the console dictionary
-// (BR-TEXT-25 admin_dict.*, contracts/texts.admin.default.json); until it has those rows the
-// page shows the codes, so none of those names is written here. Which orders, fields and
+// the platforms, platform / rebate statuses, hold reasons and beneficiary roles are read only from
+// the console dictionary (BR-TEXT-25 admin_dict.*, through providers/dict); until it has those rows
+// the page shows the codes, so none of those names is written here. Which orders, fields and
 // records exist always comes from the server (GET /admin/v1/orders…).
 export const ordersTexts = {
   title: '订单查询',
@@ -116,18 +116,6 @@ export const ordersTexts = {
   retry: '重试',
   forbiddenTitle: '无权限查看订单',
   forbiddenDescription: '当前账号没有订单查询的权限点（order.view），请联系超管勾选。',
-
-  platforms: {
-    taobao: '淘宝',
-    jd: '京东',
-    pdd: '拼多多',
-    meituan: '美团',
-    vip: '唯品会',
-    douyin: '抖音',
-    eleme: '饿了么',
-    kuaishou: '快手',
-    suning: '苏宁',
-  } as Readonly<Record<string, string>>,
 
   /** Manual order sync (AdmOrderSync, AdmOrderSyncRecords; CT-24n, F1-07eb). */
   sync: {
@@ -290,13 +278,6 @@ export const ordersTexts = {
     splitDetail: {
       title: '分佣明细',
       empty: '暂无分佣明细',
-      /** Contract dictionary beneficiary_role (contracts/enums/fund.yaml). */
-      roles: {
-        self: '本人自购',
-        share: '分享者',
-        direct: '直推上级',
-        indirect: '间推上级',
-      } as Readonly<Record<string, string>>,
       settled: '已结算',
       unsettled: '未结算',
       creditedAt: (time: string): string => `入账 ${time}`,

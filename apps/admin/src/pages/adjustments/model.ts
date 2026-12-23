@@ -54,6 +54,8 @@ export const reasonLabel = (code: string): string =>
 /** admin_dict.bad_debt_writeoff.status.<code>, else the code. */
 export const writeoffStatusLabel = (code: string): string =>
   dictLabel('admin_dict.bad_debt_writeoff.status.', code);
+/** admin_dict.platform.<code> (新建调账的平台下拉), else the code. */
+export const platformLabel = (code: string): string => dictLabel('admin_dict.platform.', code);
 
 function named(names: Readonly<Record<string, string>>, code: string): string {
   return Object.hasOwn(names, code) ? (names[code] ?? code) : code;

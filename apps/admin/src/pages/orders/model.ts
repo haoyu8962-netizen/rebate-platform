@@ -299,8 +299,13 @@ export function percent(bp: number | null): string {
 
 export const platformLabel = (code: string): string => {
   const known = oneOf(PLATFORMS, code);
-  return known === undefined ? (t.platforms[code] ?? code) : platformConfig(known).label;
+  return known === undefined
+    ? (lookupDictName('platform', code) ?? code)
+    : platformConfig(known).label;
 };
+
+/** admin_dict.beneficiary_role.<code> (分佣明细), else the code. */
+export const roleLabel = (code: string): string => lookupDictName('beneficiary_role', code) ?? code;
 
 // Dictionary names are looked up through providers/dict (the bundled dictionary, BR-TEXT-25).
 

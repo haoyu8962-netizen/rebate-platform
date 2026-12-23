@@ -1,9 +1,10 @@
 // Claim review copy (design-hifi AdmClaims, AdmClaimsStates, AdmClaimReview;
 // design/specs/admin-claims.md; 01 F-ADM-06, F1-07f). Admin copy stays here, not in
-// contracts/texts.default.json (规划/03 §9). Status and reject-reason names repeat BR-TEXT-25
-// admin_dict.claim_status.* / admin_dict.claim_reject_reason.* (contracts/texts.admin.default.json)
-// word for word; tab names, evidence labels and the pre-review note follow the boards
-// (admin.claims.*). Which claims, items and decisions exist always comes from the server.
+// contracts/texts.default.json (规划/03 §9). Status, reject-reason, link-source and platform names
+// come only from the console dictionary (BR-TEXT-25 admin_dict.claim_status.* /
+// claim_reject_reason.* / scene.* / platform.*, through providers/dict; a missing key shows the
+// code), so none of them is written here. Tab names, evidence labels and the pre-review note follow
+// the boards (admin.claims.*). Which claims, items and decisions exist always comes from the server.
 export const claimsTexts = {
   title: '找回审核',
   dash: '—',
@@ -61,57 +62,10 @@ export const claimsTexts = {
   forbiddenTitle: '无权限查看找回审核',
   forbiddenDescription: '当前账号没有找回审核的权限点（order.claim），请联系超管勾选。',
 
-  platforms: {
-    taobao: '淘宝',
-    jd: '京东',
-    pdd: '拼多多',
-    meituan: '美团',
-    vip: '唯品会',
-    douyin: '抖音',
-    eleme: '饿了么',
-    kuaishou: '快手',
-    suning: '苏宁',
-  } as Readonly<Record<string, string>>,
   evidence: {
     strong: '强',
     weak: '弱',
     none: '无',
-  } as Readonly<Record<string, string>>,
-  /** BR-TEXT-25 admin_dict.claim_status.* (item decisions use the same names). */
-  status: {
-    submitted: '已提交',
-    auto_matched: '自动匹配待确认',
-    manual_review: '人工审核中',
-    approved: '已通过',
-    rejected: '已驳回',
-    cancelled: '已取消',
-  } as Readonly<Record<string, string>>,
-  /** BR-TEXT-25 admin_dict.claim_reject_reason.* (all eight; the staff Select offers six). */
-  rejectReasons: {
-    NO_EVIDENCE: '缺少证据',
-    EXPIRED_CLICK: '点击已过期',
-    NOT_TRACKED: '未跟单',
-    OTHER_TLJ: '他人淘礼金',
-    FRAUD: '欺诈',
-    OTHER: '其他',
-    NOT_IN_POOL: '不在未归因池（系统专用）',
-    ORDER_INVALID: '订单已失效（系统专用）',
-  } as Readonly<Record<string, string>>,
-  scenes: {
-    search: '搜索',
-    detail: '详情',
-    home_card: '首页卡片',
-    feed: '信息流',
-    clipboard: '剪贴板',
-    agent: 'AI 助手',
-    share: '分享',
-    h5: 'H5',
-    push: '推送',
-    taolijin: '淘礼金',
-    watch_alert: '降价提醒',
-    share_ext: '分享扩展',
-    wechat_bot: '微信机器人',
-    mcp: 'MCP',
   } as Readonly<Record<string, string>>,
   matchFields: {
     order_no: '订单号',

@@ -103,17 +103,6 @@ export const usersTexts = {
       admin_disable: '后台停用',
       deletion: '因注销',
     },
-    platforms: {
-      taobao: '淘宝',
-      jd: '京东',
-      pdd: '拼多多',
-      meituan: '美团',
-      vip: '唯品会',
-      douyin: '抖音',
-      eleme: '饿了么',
-      kuaishou: '快手',
-      suning: '苏宁',
-    } as Readonly<Record<string, string>>,
   },
   reveal: {
     action: '查看',

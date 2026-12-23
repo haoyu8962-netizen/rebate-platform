@@ -433,9 +433,12 @@ function userText(key: string): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** The member's text of a reject reason: withdraw_reject_reason.<code>.title, else its enum name. */
+/**
+ * The member's text of a reject reason: withdraw_reject_reason.<code>.title, else its console
+ * dictionary name (admin_dict.withdraw_reject_reason.<code>), else the code.
+ */
 export function rejectReasonText(code: string): string {
-  return userText(`withdraw_reject_reason.${code}.title`) ?? t.review.reasonNames[code] ?? code;
+  return userText(`withdraw_reject_reason.${code}.title`) ?? rejectReasonLabel(code);
 }
 
 /** A new Idempotency-Key for one review operation (kept across a 10003 re-verification). */

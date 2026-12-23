@@ -1,6 +1,7 @@
 // 平台资金台账页文案（规格 admin-fund-dashboard.md「按日台账」，画板 AdmFundLedger；F1-08ga 只读段：
-// 按日台账 = 资产快照视图，字段以契约 listAdminAssetSnapshots 为准）。平台名照现有后台页面先例
-// （字典有键用字典，否则用这里的名字，再缺显示编码）。错误措辞按 contracts/error-codes.yaml。
+// 按日台账 = 资产快照视图，字段以契约 listAdminAssetSnapshots 为准）。平台名只从后台字典读
+// （BR-TEXT-25 admin_dict.platform.*，经 providers/dict），缺键显示编码，所以这里不写平台名。
+// 错误措辞按 contracts/error-codes.yaml。
 export const fundLedgerTexts = {
   title: '平台资金台账',
   listTitle: '按日台账',
@@ -42,14 +43,4 @@ export const fundLedgerTexts = {
     waiting: '已收货待结算合计',
     estimated: '预估合计',
   },
-  platforms: {
-    taobao: '淘宝',
-    jd: '京东',
-    pdd: '拼多多',
-    meituan: '美团',
-    vip: '唯品会',
-    douyin: '抖音',
-    eleme: '饿了么',
-    kuaishou: '快手',
-  } as Readonly<Record<string, string>>,
 } as const;

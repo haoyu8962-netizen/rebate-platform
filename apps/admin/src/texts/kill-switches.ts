@@ -72,25 +72,13 @@ export const killSwitchesTexts = {
     primary: '主模型',
     fallback: '备用模型',
   } as Readonly<Record<string, string>>,
-  platforms: {
-    taobao: '淘宝',
-    jd: '京东',
-    pdd: '拼多多',
-    meituan: '美团',
-    vip: '唯品会',
-    douyin: '抖音',
-    eleme: '饿了么',
-    kuaishou: '快手',
-    suning: '苏宁',
-  } as Readonly<Record<string, string>>,
+  // Platform and pay channel names come only from the console dictionary (BR-TEXT-25
+  // admin_dict.platform.* / pay_channel.*, full names inside a switch name; a missing key shows the
+  // code). Payout channels have no dictionary group yet, so their names stay here.
   payoutChannels: {
     alipay: '支付宝',
     bank_card: '银行卡',
     wechat: '微信零钱',
-  } as Readonly<Record<string, string>>,
-  payChannels: {
-    alipay: '支付宝',
-    wechat_pay: '微信支付',
   } as Readonly<Record<string, string>>,
   names: {
     'detail.jd_plus_note.enabled': '京东商品详情 PLUS 提示',

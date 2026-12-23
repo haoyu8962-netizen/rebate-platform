@@ -3,7 +3,6 @@ import type { Schema } from '@couli/contracts-ts';
 import type { DataProvider } from '@refinedev/core';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
-import { ordersTexts } from '../../texts/orders.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 
 export type UnionAccount = Schema<'AdminUnionAccount'>;
@@ -38,8 +37,7 @@ export function dictLabel(field: 'auth_status' | 'last_probe_ok', code: string):
 }
 
 export function platformLabel(code: string): string {
-  const platforms: Readonly<Record<string, string>> = ordersTexts.platforms;
-  return platforms[code] ?? code;
+  return dictName('platform', code) ?? code;
 }
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;

@@ -1,11 +1,13 @@
-// Per-platform settings of the order pages (F1-07ed): the display name and the contract fields a
-// platform adds to the list (extra columns, hidden by default) and to the detail. Pages read the
-// differences between platforms from here only, never by comparing a platform code inline. The
-// order follows the contract enum (contracts/enums/platform.yaml). No platform has a field of its
-// own in AdminOrderListItem / AdminOrderDetail yet, so every list below is empty; a field joins a
-// platform here only once the contract carries it and it has been checked against real records.
+// Per-platform settings of the order pages (F1-07ed): the display name (the console dictionary's
+// admin_dict.platform.<code> through providers/dict, BR-TEXT-25; the code while it has no name) and
+// the contract fields a platform adds to the list (extra columns, hidden by default) and to the
+// detail. Pages read the differences between platforms from here only, never by comparing a
+// platform code inline. The order follows the contract enum (contracts/enums/platform.yaml). No
+// platform has a field of its own in AdminOrderListItem / AdminOrderDetail yet, so every list below
+// is empty; a field joins a platform here only once the contract carries it and it has been checked
+// against real records.
 import { platform, type Schema } from '@couli/contracts-ts';
-import { ordersTexts as t } from '../../texts/orders.ts';
+import { dictName } from '../../providers/dict/index.ts';
 
 type PlatformCode = Schema<'PlatformCode'>;
 
@@ -23,7 +25,7 @@ const CONFIGS: ReadonlyMap<PlatformCode, PlatformConfig> = new Map(
     code,
     {
       code,
-      label: t.platforms[code] ?? code,
+      label: dictName('platform', code) ?? code,
       extraColumns: [],
       detailFields: [],
     } satisfies PlatformConfig,

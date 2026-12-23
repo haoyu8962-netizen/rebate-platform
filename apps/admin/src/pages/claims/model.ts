@@ -1,8 +1,11 @@
 // Claim review helpers: contract types, the list query (URL search <-> request parameters),
 // Beijing-time display, enum names and the outcome of a review write. No copy lives here
-// (texts/claims.ts); attribution is never decided here, only the server's answer is read.
+// (texts/claims.ts); attribution is never decided here, only the server's answer is read. Status,
+// reject-reason, link-source and platform names come from the console dictionary through
+// providers/dict (BR-TEXT-25 admin_dict.*); a code it has no name for is shown as is.
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { claimsTexts as t } from '../../texts/claims.ts';
 
 export type ClaimRow = Schema<'AdminClaimListItem'>;
@@ -138,7 +141,9 @@ export function beijingTime(iso: string | null | undefined): string {
 
 const label = (names: Readonly<Record<string, string>>, code: string): string =>
   names[code] ?? code;
-export const platformLabel = (code: string): string => label(t.platforms, code);
+/** admin_dict.<enumName>.<code>, else the code. */
+const dictLabel = (enumName: string, code: string): string => dictName(enumName, code) ?? code;
+export const platformLabel = (code: string): string => dictLabel('platform', code);
 export const evidenceLabel = (code: string): string => label(t.evidence, code);
 /**
  * Tag text of an evidence level: its name (后台体验 X-3: the code goes to the hover title, see
@@ -148,11 +153,11 @@ export const evidenceText = (code: string | null): string =>
   code === null ? t.dash : evidenceLabel(code);
 /** Hover title of an evidence tag: the code (none for the dash). */
 export const evidenceTitle = (code: string | null): string | undefined => code ?? undefined;
-export const statusLabel = (code: string): string => label(t.status, code);
-export const rejectReasonLabel = (code: string): string => label(t.rejectReasons, code);
+export const statusLabel = (code: string): string => dictLabel('claim_status', code);
+export const rejectReasonLabel = (code: string): string => dictLabel('claim_reject_reason', code);
 /** A historical link record may carry no scene (null): shown as the dash (unknown channel). */
 export const sceneLabel = (code: string | null): string =>
-  code === null ? t.dash : label(t.scenes, code);
+  code === null ? t.dash : dictLabel('scene', code);
 export const matchFieldLabel = (code: string): string => label(t.matchFields, code);
 
 /** antd preset Tag / Badge status by claim status or item decision (the text carries the meaning). */

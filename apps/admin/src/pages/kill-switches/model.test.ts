@@ -17,6 +17,14 @@ import {
   type SwitchRow,
 } from './model.ts';
 
+// BR-TEXT-25: platform names are compared with the console dictionary's default file itself.
+const loaded = import.meta.glob<{ readonly texts: Readonly<Record<string, string>> }>(
+  '../../../../../contracts/texts.admin.default.json',
+  { eager: true, import: 'default' },
+);
+const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+const platformName = (code: string): string => dictionary[`admin_dict.platform.${code}`] ?? code;
+
 // 后台体验 N-2：暂停后当前状态与确认框、成功提示同一叫法；X-3：枚举选项只出中文名。
 
 function row(key: string, value: SwitchRow['value'], fallback: SwitchRow['default']): SwitchRow {
@@ -101,8 +109,10 @@ it('[AC-F1-10kd-UNIT#7] 进店、销量、店铺评分、券结束时间与商�
     ['detail.coupon_end.enabled', 'couponEnd'],
   ] as const;
   for (const [prefix, kind] of kinds) {
-    for (const [platform, label] of Object.entries(t.platforms).slice(0, 3)) {
+    for (const platform of ['taobao', 'jd', 'pdd']) {
       const key = `${prefix}.${platform}`;
+      const label = platformName(platform);
+      expect(label, platform).not.toBe(platform);
       expect(nameOf(key), key).toBe(t.patternNames[kind](label));
       expect(impactOf(key), key).toBe(t.patternImpacts[kind](label));
       expect(groupOf(key), key).toBe(0);
@@ -110,10 +120,19 @@ it('[AC-F1-10kd-UNIT#7] 进店、销量、店铺评分、券结束时间与商�
   }
   expect(nameOf('detail.sales.enabled.zz_new')).toBe(t.patternNames.sales('zz_new'));
   expect(nameOf('detail.sales.enabled')).toBeNull();
-  expect(impactOf('watch.enabled.jd')).toBe(t.patternImpacts.watch(t.platforms['jd']!));
+  expect(impactOf('watch.enabled.jd')).toBe(t.patternImpacts.watch(platformName('jd')));
   expect(groupOf('watch.enabled.jd')).toBe(3);
   expect(groupOf('credit.enabled.taobao')).toBe(3);
   expect(groupOf('detail.jd_plus_note.enabled')).toBe(0);
+});
+
+it('[AC-F1-08czg-UNIT#1] 收款渠道开关名嵌入字典全称，字典没有的渠道与平台显示编码', () => {
+  const alipay = dictionary['admin_dict.pay_channel.alipay'];
+  expect(alipay).toBeTruthy();
+  expect(nameOf('pay.channel_enabled.alipay')).toBe(t.patternNames.payChannel(alipay!));
+  expect(impactOf('pay.channel_enabled.alipay')).toBe(t.patternImpacts.payChannel(alipay!));
+  expect(nameOf('pay.channel_enabled.zz_new')).toBe(t.patternNames.payChannel('zz_new'));
+  expect(nameOf('convert.enabled.zz_new')).toBe(t.patternNames.convert('zz_new'));
 });
 
 // F1-08ct：还没接入的两个开关，状态与成功提示都不说成已经生效；别的开关不变。
