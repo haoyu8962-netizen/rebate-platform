@@ -53,18 +53,22 @@ it.each(platforms)(
       for (const turn of [1, 2]) {
         const current = turn === 1 ? f.a.pid : await f.replace();
         const before = await f.links();
-        const response = await send();
+        const key = randomUUID();
+        let response = await send({ key });
         expect(f.clock.now().getTime() - start).toBeLessThan(3000);
-        if (response.statusCode !== 200) {
+        if (turn === 2 && response.statusCode !== 200) {
           await expectRefused(response, 503, 50303);
           expect(await f.links()).toEqual(before);
           expect((await f.logs('open')).at(-1)).toMatchObject({ result_code: 50303, pid: f.a.pid });
-          continue;
+          f.clock.advanceMs(3001);
+          response = await send({ key });
         }
         const data = await success('open', response);
         expect(data.price_changed).toBe(true);
         expect(data.new_link_id).toEqual(expect.any(String));
         expect(data.new_link_id).not.toBe(link.link_id);
+        const rows = added(before, await f.links());
+        expect(rows.map((row) => row.link_id)).toContain(data.new_link_id);
         const pid = sentPid(f, data);
         expect(pid).toBe(current);
         snapshot(await stored(f.db, data.new_link_id!), f.uid, pid);

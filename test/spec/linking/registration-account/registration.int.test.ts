@@ -4,6 +4,7 @@ import { environment } from '../share-filing-and-connections/app.ts';
 import { added, expectRefused } from '../shares/kit.ts';
 import { register, setup, snapshot, source } from './accounts.ts';
 import { boundPlatforms, registration, routes, run } from './requests.ts';
+import { activateAAfterB } from './self-buy.ts';
 
 const env = environment({ createTestDatabase, acquireTestRedis });
 const states = ['active', 'pending_auth', 'invalid', 'blocked'] as const;
@@ -13,6 +14,7 @@ it.each(boundPlatforms.flatMap((platform) => states.map((status) => ({ platform,
   async ({ platform, status }) => {
     const f = await setup(env, platform, status);
     const cards = await f.user.search(platform);
+    expect(cards.length).toBeGreaterThan(0);
     const links = await f.links();
     for (const card of cards) {
       const row = links.find((link) => link.link_id === card.link_id);
@@ -32,6 +34,20 @@ it.each(['absent', 'released'] as const)(
     expect(b.pid).not.toBe(a.pid);
     expect(await f.active('agent')).toEqual([b, a]);
     snapshot(await register(f, 'agent'), f.uid, a.pid, 'agent');
+  },
+  60_000,
+);
+
+it.each(['absent', 'released'] as const)(
+  '[AC-B1-06zt#31] 淘宝 %s 时按最早自购位的账号 B 登记 Agent 位，即使 A 先登记且 Agent 位先启用',
+  async (status) => {
+    const f = await setup(env, 'taobao', status);
+    await activateAAfterB(f);
+    const a = await f.addSlot(f.a.union_account_id, 'agent');
+    const b = await f.addSlot(f.b.union_account_id, 'agent');
+    expect(a.pid).not.toBe(b.pid);
+    expect(await f.active('agent')).toEqual([a, b]);
+    snapshot(await register(f, 'agent'), f.uid, b.pid, 'agent');
   },
   60_000,
 );
