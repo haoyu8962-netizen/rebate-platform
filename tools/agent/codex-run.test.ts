@@ -45,7 +45,8 @@ import {
 } from './testing/fixture.ts';
 import { gitLineChecker, parseHunks } from './validate-output.ts';
 
-const LONG = { timeout: 60_000 };
+// The slowest tests here take 31-56 s on the hosted runners (2026-12-23), so 60 s was too close.
+const LONG = { timeout: 180_000 };
 const fixtures: Fixture[] = [];
 const extraDirs: string[] = [];
 

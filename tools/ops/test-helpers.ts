@@ -14,9 +14,11 @@ export const OPS_DIR = join(repoRoot(), 'tools', 'ops');
 /**
  * Per-test time limit for cases that start child processes (node, git, bash).
  * They take one or two seconds alone; the default 5 seconds is too tight when
- * the whole workspace is being tested in parallel.
+ * the whole workspace is being tested in parallel. 30 seconds was too close as
+ * well: one case takes 15-28 seconds on the hosted runners and passed the limit
+ * on a slow one (2026-12-23). It only has to stop a case that hangs.
  */
-export const CLI_TIMEOUT = 30_000;
+export const CLI_TIMEOUT = 90_000;
 
 /** A fresh directory under <repo>/.tmp/ops-tests/. Remove it with `rmSync` in afterAll. */
 export function scratchDir(name: string): string {
