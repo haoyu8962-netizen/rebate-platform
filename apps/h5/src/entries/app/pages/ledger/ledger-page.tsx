@@ -22,7 +22,7 @@ import {
   ListRow,
   Skeleton,
 } from '../../../../components/base/index.ts';
-import { ChevronIcon } from '../../../../components/icons/index.tsx';
+import { ChevronIcon, DocumentIcon } from '../../../../components/icons/index.tsx';
 import { RetryPage } from '../../../../components/retry/index.ts';
 import { useApi } from '../../../../shared/api/app-api.ts';
 import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
@@ -85,25 +85,6 @@ function Page({
     >
       {children}
     </main>
-  );
-}
-
-const ICON = {
-  'aria-hidden': true,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.6,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-} as const;
-
-function ListIcon(): ReactElement {
-  return (
-    <svg {...ICON}>
-      <rect x="5.5" y="3.5" width="13" height="17" rx="2" />
-      <path d="M9 8.5h6M9 12h6M9 15.5h6" />
-    </svg>
   );
 }
 
@@ -420,7 +401,7 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
         {banner}
         <div className="flex justify-center pt-couli-12">
           <EmptyState
-            icon={<ListIcon />}
+            icon={<DocumentIcon />}
             title={ledgerText('ledger.empty')}
             description={ledgerText('ledger.empty.hint')}
             {...(open === null
@@ -509,7 +490,10 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
             <ChevronIcon className={showMonths ? 'size-4 -rotate-90' : 'size-4 rotate-90'} />
           </Button>
           {showMonths ? (
-            <Card padding="none" className="w-full divide-y divide-couli-border-subtle">
+            <Card
+              padding="none"
+              className="w-full divide-y divide-couli-border-subtle overflow-hidden"
+            >
               {groups.map((group) => (
                 <ListRow
                   key={group.key}

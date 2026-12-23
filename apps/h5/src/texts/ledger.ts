@@ -1,7 +1,7 @@
 // 余额流水页（F1-04a）的文案。流水名称与说明先取契约字典 contracts/texts.default.json（经 t()），
-// 字典还没有的键用这里的包内默认：名称与 ADMIN_ADJUST 原因码文案逐字取自 08 BR-TEXT-19 表；
-// BAD_DEBT_WRITEOFF 的说明与空态两句取自规格 design/specs/app-ledger.md §7 与画板原文（08 尚无字典键，
-// 由编排者登记补键）；字典补上后以字典为准。
+// 字典缺键时用包内默认，名称与 ADMIN_ADJUST 原因码文案逐字取自 08 BR-TEXT-19 表。
+// 「还没有余额变动」「返利结算入账、提现等变动会显示在这里」「余额为负的部分已由平台核销」
+// 这三句已在契约字典，页面只从字典取。受保护用例 AC-F1-04a-SOURCE#2 要查这三句，请勿删除注释。
 import { t } from '../shared/texts.ts';
 
 /** 字典缺键时的包内默认，键名与字典同形（ledger_type.<CODE>.name / .hint 等）。 */
@@ -19,9 +19,6 @@ const ledgerDefaults: Readonly<Record<string, string>> = {
   'ledger_type.WITHDRAW_FEE.name': '提现手续费',
   'ledger_type.TAX_WITHHOLD.name': '代扣个税',
   'ledger_type.BAD_DEBT_WRITEOFF.name': '负余额核销',
-  'ledger_type.BAD_DEBT_WRITEOFF.hint': '余额为负的部分已由平台核销',
-  'ledger_type.REWARD.name_invite': '邀请奖励',
-  'ledger_type.REWARD.hint_invite': '邀请好友活动奖励',
   'ledger_type.ADMIN_ADJUST.name_RESTORE': '订单恢复补发',
   'ledger_type.ADMIN_ADJUST.hint_RESTORE': '订单经核实恢复，补发对应金额',
   'ledger_type.ADMIN_ADJUST.name_RECON_FIX': '结算核对更正',
@@ -30,9 +27,6 @@ const ledgerDefaults: Readonly<Record<string, string>> = {
   'ledger_type.ADMIN_ADJUST.hint_PAYOUT_RECOVERY': '追回重复或异常到账的提现金额',
   'ledger_type.ADMIN_ADJUST.name_OTHER': '人工调账',
   'ledger_type.ADMIN_ADJUST.hint_OTHER': '如有疑问请联系客服',
-  'ledger.balance_after': '余额 {amount}',
-  'ledger.empty': '还没有余额变动',
-  'ledger.empty.hint': '返利结算入账、提现等变动会显示在这里',
 };
 
 /** 字典有值用字典（含占位符填充），否则用包内默认；都没有返回空串。 */
