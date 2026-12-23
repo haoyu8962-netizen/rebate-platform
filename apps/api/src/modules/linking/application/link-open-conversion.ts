@@ -48,6 +48,7 @@ import {
   type LinkOpenReadPlan,
 } from './link-open-reads.ts';
 import type {
+  LinkOpenAdmitted,
   LinkOpenConversionInput,
   LinkOpenJump,
   LinkOpenRequoteInput,
@@ -101,7 +102,7 @@ const URL_LIFETIME_FALLBACK_SEC = MAX_CONVERT_CACHE_TTL_SEC;
 export interface LinkConversion {
   convert(input: JdPddConversionInput): Promise<LinkOpenJump>;
   /** The convert switch and platform admission, checked before any cache or price work. */
-  admit(owner: LinkOpenOwnerResult): Promise<void>;
+  admit(owner: LinkOpenAdmitted): Promise<void>;
   /** The jump-plan dimensions a cached jump belongs to (client and installed). */
   variant(input: Pick<JdPddConversionInput, 'client' | 'installed'>): string;
   /**
@@ -510,7 +511,7 @@ export function createLinkOpenConversion(options: LinkConversionOptions): LinkCo
     return isSwitchOn(value?.value);
   }
 
-  async function admit(owner: LinkOpenOwnerResult): Promise<void> {
+  async function admit(owner: LinkOpenAdmitted): Promise<void> {
     const { platform, app_id: appId } = owner.link;
     if (platform !== 'jd' && platform !== 'pdd') {
       // TODO(规划/11 §4.5): 淘宝百川打开指令 — blocked on B1-06f。

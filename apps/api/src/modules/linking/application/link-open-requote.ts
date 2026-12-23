@@ -233,11 +233,16 @@ export interface LinkOpenAuthorizationInput {
   readonly executor: Kysely<DB>;
 }
 
+/** What admission is judged by: the link's app and platform, before a link is registered too. */
+export interface LinkOpenAdmitted {
+  readonly link: Pick<LinkRow, 'app_id' | 'platform'>;
+}
+
 /** The conversion port: convert, plus the optional admission and plan variant (B1-06e). */
 export interface LinkOpenConversionPort {
   convert(input: LinkOpenConversionInput): Promise<LinkOpenJump>;
   /** The client is passed so an admission may depend on it (B1-06w: prod verified paths). */
-  admit?(owner: LinkOpenOwnerResult, client: LinkOpenConversionInput['client']): Promise<void>;
+  admit?(owner: LinkOpenAdmitted, client: LinkOpenConversionInput['client']): Promise<void>;
   variant?(input: Pick<LinkOpenConversionInput, 'client' | 'installed'>): string;
   /**
    * B1-06m: pre-reads what admit and convert may read, before the open's transaction (no read
@@ -729,6 +734,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     const row = await executor
       .selectFrom('links')
       .select('pid')
+      .where('app_id', '=', pending.caller.appId)
       .where('link_id', '=', pending.linkId)
       .executeTakeFirst();
     return row?.pid ?? null;
@@ -1162,6 +1168,39 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     return conflicted ? 'relation_conflict' : portReason;
   }
 
+  /** The port's admission of the link's platform: null when admitted, else the answer. */
+  async function refusedByPlatform(
+    owner: LinkOpenAdmitted,
+    client: LinkOpenConversionInput['client'],
+  ): Promise<Pick<Settled, 'code' | 'error'> | null> {
+    if (conversion.admit === undefined) return null;
+    try {
+      await conversion.admit(owner, client);
+      return null;
+    } catch (error) {
+      if (conversionFailure(error).code !== 50301) return { code: 50303 };
+      // B1-06zl: the switched-off pause carries { platform, reason } (BR-PROD-10, BR-TEXT-14);
+      // every other pause (no verified path, no slot) answers without data, as before.
+      const data = pausedDataOf(error);
+      return { code: 50301, ...(data === undefined ? {} : { error: { ...data } }) };
+    }
+  }
+
+  /**
+   * B1-06zt: the answer of a request whose new link has no slot to register because its reads
+   * failed: a paused platform is judged before the slot (BR-ATTR-05 细则「open 业务校验的先后」③),
+   * otherwise 50303. Neither is stored: nothing is registered, a retry reads again.
+   */
+  async function slotUnread(
+    error: LinkSlotUnread,
+    appId: string,
+    request: Pick<LinkOpenRequoteInput, 'client' | 'traceId'>,
+  ): Promise<Pick<Settled, 'code' | 'error'>> {
+    warnUnread(error, appId, request.traceId);
+    const link = { app_id: appId, platform: error.platform };
+    return (await refusedByPlatform({ link }, request.client)) ?? { code: 50303 };
+  }
+
   /** `registered`: owner.link is a link this very request registered (B1-06zt). */
   async function settle(
     caller: Caller,
@@ -1172,17 +1211,8 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     registered: boolean,
   ): Promise<Settled> {
     // BR-PROD-10: a paused platform answers 50301 before any cache or price work.
-    if (conversion.admit !== undefined) {
-      try {
-        await conversion.admit(owner, input.client);
-      } catch (error) {
-        if (conversionFailure(error).code !== 50301) return failure(50303, owner);
-        // B1-06zl: the switched-off pause carries { platform, reason } (BR-PROD-10, BR-TEXT-14);
-        // every other pause (no verified path, no slot) answers without data, as before.
-        const data = pausedDataOf(error);
-        return { ...failure(50301, owner), ...(data === undefined ? {} : { error: { ...data } }) };
-      }
-    }
+    const refused = await refusedByPlatform(owner, input.client);
+    if (refused !== null) return { ...failure(refused.code, owner), ...refused };
     // B1-06f: the port's authorization, before any cache or price work (an unauthorized open
     // neither fetches a price nor reuses a cached jump).
     let reason: LinkOpenServerNoRebateReason | undefined;
@@ -1681,15 +1711,14 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       if (error instanceof LinkingError) return envelope(error.code);
       if (!(error instanceof LinkSlotUnread)) throw error;
       const unread: Settled = {
-        code: 50303,
+        ...(await slotUnread(error, caller.appId, request)),
         linkId: request.linkId,
         quotedPriceFen: null,
         cacheHit: false,
         data: null,
       };
       afterRollback.log = () => logOpened(caller, request, unread, start);
-      warnUnread(error, caller.appId, request.traceId);
-      return envelope(unread.code);
+      return envelope(unread.code, unread.error ?? null);
     }
     // BR-ATTR-05 ①: the request's no_rebate is ignored on another user's share link.
     const noRebate = effectiveNoRebate(caller, owner, request.noRebate);
@@ -1900,9 +1929,9 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       );
     } catch (error) {
       if (!(error instanceof LinkSlotUnread)) throw error;
-      afterRollback.log = () => logUnregistered(db, caller, input, 50303, target.productKey, start);
-      warnUnread(error, caller.appId, input.traceId);
-      return envelope(50303);
+      const { code, error: data } = await slotUnread(error, caller.appId, input);
+      afterRollback.log = () => logUnregistered(db, caller, input, code, target.productKey, start);
+      return envelope(code, data ?? null);
     }
     const { item } = target;
     const now = clock.now();

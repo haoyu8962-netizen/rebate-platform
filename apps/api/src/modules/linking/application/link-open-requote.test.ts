@@ -121,6 +121,10 @@ interface Setup {
   readonly convertError?: Error;
   /** Reads naming a union account fail. */
   readonly scopedFail?: boolean;
+  /** The caller's binding, or the earliest account of the platform, is not read. */
+  readonly bindingFail?: 'union_bindings' | 'union_accounts';
+  /** The port's admission throws this. */
+  readonly admitError?: Error;
   /** The renewed link's row is already there, with this slot. */
   readonly renewedPid?: string;
   /** The scene USER_A's link was registered for (detail / self_buy by default). */
@@ -175,8 +179,14 @@ function fixture(setup: Setup = {}) {
   let written: Row | undefined;
   const driver = new MemoryDriver((query) => {
     const text = query.sql;
+    if (setup.bindingFail !== undefined && text.includes(`from "${setup.bindingFail}"`)) {
+      throw Object.assign(new Error('synthetic secret detail'), { code: '57014' });
+    }
     if (text.includes('from "union_accounts"')) return [{ id: ACCOUNT }];
-    if (text.startsWith('select "pid" from "links"')) return [{ pid: setup.renewedPid }];
+    if (text.startsWith('select "pid" from "links"')) {
+      expect(query.parameters).toEqual([APP, LINK_NEW]);
+      return [{ pid: setup.renewedPid }];
+    }
     if (text.startsWith('select "link_id", "lk" from "links"')) {
       return [{ link_id: LINK_NEW, lk: null }];
     }
@@ -213,6 +223,7 @@ function fixture(setup: Setup = {}) {
       if (setup.scopedFail === true && query.unionAccountId !== undefined) {
         throw Object.assign(new Error('synthetic secret detail'), { code: '57P01' });
       }
+      if (setup.bindingFail === 'union_accounts') return null;
       return {
         app_id: query.appId,
         platform: query.platform,
@@ -320,7 +331,17 @@ function fixture(setup: Setup = {}) {
         return { kind: 'available', input: { item, stale: false } } as unknown as LinkOpenPrice;
       },
     },
-    conversion: { convert, ...report },
+    conversion: {
+      convert,
+      ...report,
+      ...(setup.admitError === undefined
+        ? {}
+        : {
+            admit: async () => {
+              throw setup.admitError;
+            },
+          }),
+    },
     cache: {
       get: async () =>
         setup.cachedJump === true
@@ -443,6 +464,42 @@ describe('a link registered in this request carries the slot it converts with (B
       ]);
     }
   });
+
+  it('[AC-B1-06zt-UNIT#30] 登记时读位失败而平台已关闭：先答平台关闭 50301（带原因），不登记，各记一条 50301', async () => {
+    const paused = () =>
+      Object.assign(new Error('synthetic pause'), {
+        code: 50301,
+        data: { platform: 'pdd', reason: 'maintenance' },
+      });
+    const f = fixture({ opener: USER_B, scopedFail: true, admitError: paused() });
+    const outcome = await f.open();
+    expect(outcome.code).toBe(50301);
+    const c = fixture({ scopedFail: true, admitError: paused() });
+    expect((await c.convertLink()).code).toBe(50301);
+    expect([...f.links(), ...c.links()]).toEqual([]);
+    expect(f.logs()).toMatchObject([{ link_id: LINK_A, result_code: 50301, pid: OLD_PID }]);
+    expect(c.logs()).toMatchObject([{ event: 'convert', link_id: null, result_code: 50301 }]);
+    // The answer carries what the same pause answers on a request whose slot was read.
+    const read = fixture({ opener: USER_B, admitError: paused() });
+    expect(outcome).toEqual(await read.open());
+  });
+
+  it.each(['union_bindings', 'union_accounts'] as const)(
+    '[AC-B1-06zt-UNIT#31] 登记时读绑定或账号（%s）失败：open 与 convert 都回 50303、什么都不留，回滚后各补记一条日志',
+    async (bindingFail) => {
+      const f = fixture({ opener: USER_B, bindingFail });
+      expect(await f.open()).toEqual({ code: 50303, data: null });
+      const c = fixture({ bindingFail });
+      expect((await c.convertLink()).code).toBe(50303);
+      expect([...f.links(), ...c.links()]).toEqual([]);
+      expect(f.logs()).toMatchObject([
+        { event: 'open', link_id: LINK_A, result_code: 50303, pid: OLD_PID },
+      ]);
+      expect(c.logs()).toMatchObject([{ event: 'convert', link_id: null, result_code: 50303 }]);
+      expect(c.logs()[0]).not.toHaveProperty('pid');
+      expect(JSON.stringify([f.warn.mock.calls, c.warn.mock.calls])).not.toContain('secret');
+    },
+  );
 
   it('[AC-B1-06zt-UNIT#13] 打开已有的本人 link 不比对：旧快照照常转链，日志记这次实际所用的位', async () => {
     const f = fixture({ reports: [NOW_PID] });

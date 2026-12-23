@@ -64,6 +64,7 @@ import {
   type LinkOpenReadPlan,
 } from './link-open-reads.ts';
 import type {
+  LinkOpenAdmitted,
   LinkOpenAuthorization,
   LinkOpenAuthorizationInput,
   LinkOpenConversionInput,
@@ -430,7 +431,7 @@ function createTaobaoConversion(
     ]);
   }
 
-  async function admit(owner: LinkOpenOwnerResult, client: LinkOpenConversionInput['client']) {
+  async function admit(owner: LinkOpenAdmitted, client: LinkOpenConversionInput['client']) {
     const value = await config.configValue(owner.link.app_id, SWITCH);
     if (!isSwitchOn(value?.value)) {
       throw paused(
@@ -671,7 +672,9 @@ export function composeTaobaoConversion(
   // B1-06v (ruling D7-11 ⑨): Pinduoduo opens get the Pinduoduo filing check; jd its slot check
   // and the cache tag of that slot (B1-06zu).
   const pdd = createPddAuthorization(options);
-  const isTaobao = (owner: LinkOpenOwnerResult) => owner.link.platform === PLATFORM;
+  const isTaobao = (owner: LinkOpenAdmitted) => owner.link.platform === PLATFORM;
+  // B1-06zt: as the port it is; its admission reads the link's app and platform only.
+  const jdPdd: LinkOpenConversionPort = wired.conversion;
   return {
     variant: wired.conversion.variant,
     async prepare(plan) {
@@ -681,8 +684,9 @@ export function composeTaobaoConversion(
         ...(plan.platform === PLATFORM ? [taobao.prepare(plan)] : []),
       ]);
     },
-    admit: (owner, client) =>
-      isTaobao(owner) ? taobao.admit(owner, client) : wired.conversion.admit(owner, client),
+    async admit(owner, client) {
+      await (isTaobao(owner) ? taobao.admit(owner, client) : jdPdd.admit?.(owner, client));
+    },
     authorize: (input) => (isTaobao(input.owner) ? taobao.authorize(input) : pdd.authorize(input)),
     cacheTag: (owner, noRebate) =>
       isTaobao(owner) ? taobao.cacheTag(owner, noRebate) : pdd.cacheTag(owner, noRebate),

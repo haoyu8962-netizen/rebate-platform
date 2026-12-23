@@ -547,8 +547,8 @@ export async function resolveSnapshot(args: SnapshotArgs): Promise<IdentitySnaps
 }
 
 /**
- * B1-06zt: inside an open or a convert, the slot of the account in use could not be read for the
- * link being registered: a temporary failure (50303), as that read failing at the conversion's own
+ * B1-06zt: inside an open or a convert, the account in use (its binding included) or its slot could
+ * not be read for the link being registered: a temporary failure (50303), as that read failing at the conversion's own
  * check is (B1-22u).
  */
 export class LinkSlotUnread extends Error {
@@ -583,21 +583,19 @@ export async function resolveOwnSnapshot(
   }
   // appEnv only filters the configured auth methods, which are not asked for here.
   const auth = createUnionAuthReads({ ...reads, pids, appEnv: 'prod' });
-  const { accountId: bound } = await auth.binding(appId, userId, platform);
-  const accountId = await auth.authAccountId(appId, platform, bound);
-  if (accountId === null) return snapshotOf(args, attrCode, null);
-  if (!inOpenReads()) {
-    const own =
-      appWide?.union_account_id === accountId ? appWide : await activeSlot(args, accountId);
-    return snapshotOf(args, attrCode, own);
-  }
-  let own: UnionPidRow | null;
+  const opening = inOpenReads();
   try {
-    own = await activeSlot(args, accountId);
+    const { accountId: bound } = await auth.binding(appId, userId, platform);
+    const accountId = await auth.authAccountId(appId, platform, bound);
+    if (accountId === null) return snapshotOf(args, attrCode, null);
+    const own =
+      !opening && appWide?.union_account_id === accountId
+        ? appWide
+        : await activeSlot(args, accountId);
+    return snapshotOf(args, attrCode, own);
   } catch (error) {
-    throw new LinkSlotUnread(platform, error);
+    throw opening ? new LinkSlotUnread(platform, error) : error;
   }
-  return snapshotOf(args, attrCode, own);
 }
 
 /**
