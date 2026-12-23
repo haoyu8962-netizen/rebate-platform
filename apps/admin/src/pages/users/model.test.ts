@@ -1,5 +1,19 @@
-import { expect, it } from 'vitest';
-import { detailUserIdOf, listSearchOf, nextHanded, type UserDetail } from './model.ts';
+import { expect, it, vi } from 'vitest';
+import {
+  RISK_STATES,
+  detailUserIdOf,
+  listSearchOf,
+  nextHanded,
+  riskLabel,
+  type UserDetail,
+} from './model.ts';
+
+// BR-TEXT-25: risk state names are compared with the console dictionary's default file itself.
+const loaded = import.meta.glob<{ readonly texts: Readonly<Record<string, string>> }>(
+  '../../../../../contracts/texts.admin.default.json',
+  { eager: true, import: 'default' },
+);
+const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
 
 const UID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c01';
 
@@ -33,4 +47,18 @@ it('[AC-ADMUX-S2-2-UNIT#1] 查找命中带来的详情只用于第一次进入�
   // Another detail entry of the same user (a later opening) does not use it either.
   expect(nextHanded(bound, UID, 'C')).toBeUndefined();
   expect(nextHanded(undefined, UID, 'B')).toBeUndefined();
+});
+
+it('[AC-F1-08czi-UNIT#1] 风控状态名取后台字典，字典里没有的状态编码照原样显示、不是空白', () => {
+  for (const state of RISK_STATES) {
+    const name = dictionary[`admin_dict.risk_state.${state}`];
+    expect(name, state).toBeTruthy();
+    expect(riskLabel(state)).toBe(name);
+  }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(riskLabel('under_review')).toBe('under_review');
+  } finally {
+    warn.mockRestore();
+  }
 });

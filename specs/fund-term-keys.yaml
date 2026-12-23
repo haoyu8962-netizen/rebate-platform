@@ -273,7 +273,7 @@ ordinary:
     - about.filing_no.label
     # BR-TEXT-25 后台字典的普通键（默认文案在 contracts/texts.admin.default.json，不在 texts.default.json）。
     # 下面两键的默认文案命中关键词核对，但 exempt 现只核对 texts.default.json 的键，故理由记在这里：
-    # admin_dict.risk_state.frozen「冻结」说的是账号风控状态，不是资金或余额；
+    # admin_dict.risk_state.frozen「已冻结」说的是账号风控状态，不是资金或余额；
     # admin_dict.claim_reject_reason.ORDER_INVALID「订单已失效（系统专用）」说的是订单不可找回，不说金额或有没有返利。
     - admin_dict.appeal_status.processing
     - admin_dict.appeal_status.revoked
