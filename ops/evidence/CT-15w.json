@@ -1,0 +1,34 @@
+{
+  "task": "CT-15w",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "7d4550687a48ed2d785486f11dec26f717305e51",
+  "red_tests": [],
+  "risk_note": "RV2 by path (specs/ is not in the risk-map allowlist); content is data only. specs/system-permissions.yaml v4 registers two install-time permissions without a prompt: Android ACCESS_NETWORK_STATE (declared on rebate-android main since #25) and Harmony GET_NETWORK_INFO (declared in rebate-harmony#24, not merged yet, registered ahead). Confirmed by the owner on 2026-12-23 (couli#182, BR-ID-11). Outdated comments on VIBRATE and the network type corrected. No code, contract, generated file, money or ownership change. Ledger tester none: no rule tests, so no red run.",
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, required for RV2; second account) at 19237cda7: pass, no finding. An earlier call on the same head also answered pass with no finding, but the local validator could not load a dependency, so it is not used as evidence. Static only."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "fd2197ab2daabc7d7f8634eaa1a2c5c9fcdd0745",
+    "specs": "ce27a15843677f98c1c8b198e3af0eac340bd498"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
