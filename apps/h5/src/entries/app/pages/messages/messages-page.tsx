@@ -124,7 +124,9 @@ function RowSkeleton(): ReactElement {
   return (
     <div className="flex flex-col gap-couli-1 py-couli-3">
       <div className="flex items-center justify-between gap-couli-3">
-        <Skeleton width="40%" height="1.3125rem" />
+        <div className="w-2/5">
+          <Skeleton width="100%" height="1.3125rem" />
+        </div>
         <Skeleton width="3.5rem" height="1.125rem" />
       </div>
       <Skeleton width="80%" height="1.125rem" />
