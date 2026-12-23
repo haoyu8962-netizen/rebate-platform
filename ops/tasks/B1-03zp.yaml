@@ -13,6 +13,7 @@ type: impl
 # 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-B1-03zp#n]：① 新 app 走真实同设备判定（提现单与邀请奖励各一）后，登记出的 SAME_DEVICE_MULTI_ACCOUNT 行 scene = withdraw；②③（迁移、迁移后的清单接口）随迁移拆到 B1-03zq，编号不复用；④ 契约 AdminRiskRule.scene 的描述不再举 withdrawal。
 # 不做：删字典键；scene 改枚举或加 CHECK；改 ref_type；改测试种子；「register 兼作登录」的写法（规划照现状写明）。
 # 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排。openapi 与在途契约单照契约槽排队。规则测试由会话机械删减（只删 ②③ 与其辅助，①④ 断言一字不改，不计写测次数），重跑先红后再起规则测试评审第 2 轮与资金评审第 3 轮，都是最后一轮（D10-4482）。证据边界照实写（测试机假数据，各环境库里实际有几行 withdrawal 未查，PR 正文写明，D10-4333）。
+# 2026-12-23 落地（#1314，主干 8a1986006；编排 D10-4493 逐行复核）。只改登记取值与契约示例，没有迁移。规则测试评审 r2、资金评审 r3 通过。**合并不等于已部署**：B1-03zq 要等本单部署到每个在用环境、旧进程都退出、staging 操作记录里有记录。各环境库里有几行 withdrawal 未查。后续（规则测试评审两条 S2，没有用例钉住，现在的实现是对的）：FU-RISK-SCENE-NO-REWRITE-TEST——已有规则行首次以别的场景登记时，登记语句不得改写它；FU-RISK-SCENE-NO-ENUM-TEST——契约 AdminRiskRule.scene 不得加 enum / const / pattern。
 refs: [BR-ID-36, BR-TEXT-25]
 refs_hash:
   BR-ID-36: a1ba5ce1e5fe
@@ -35,4 +36,5 @@ accept:
   - 'test/spec/payout/{risk-rule-toggle,locked-recheck}/**'
   - 'test/spec/db/risk/**'
   - 'test/spec/frontend/{admin-risk-rules,admin-closeout-final}/**'
-status: todo
+status: done
+pr: 1314
