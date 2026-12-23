@@ -32,4 +32,24 @@ export const earningsTexts = {
   confirm: '知道了',
   /** 已有数据时下拉刷新进行中。 */
   refreshing: '正在刷新…',
+  month: '月份',
+  statistics: '统计说明',
+  compare: '按月对比',
+  reconcile: '如何核对入账',
+  checkInvitation: '如何核对邀请收益',
+  checkReferral:
+    '看板邀请栏的已结算金额只统计邀请分佣入账。核对时，在余额流水中选择「邀请」，按入账月份查看。扣回、补差、奖励等其他变动不计入看板已结算金额。好友的商品和订单号不会展示。',
+  billing: '按付款时间核对笔数，按入账时间核对结算。两项可能分属不同月份。',
+  filterReset: '查看所有平台',
+  postingPath: {
+    self: '在余额流水中选择「自购」查看入账，调整记录单独列在「扣回与调整」。',
+    share: '在余额流水中选择「分享」查看入账，调整记录单独列在「扣回与调整」。',
+  },
+  source: '收益来源',
+  compareColumn: { self: '按月对比自购返利', share: '按月对比分享收益' },
+  viewSummary: (month: string): string => '查看' + month + '汇总',
+  orderPath: {
+    self: '逐笔核对时，回到凑狸底部「订单」查看自购订单。',
+    share: '逐笔核对时，回到凑狸底部「订单」切换到分享订单。',
+  },
 } as const;

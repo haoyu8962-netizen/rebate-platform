@@ -1,0 +1,168 @@
+import { useLayoutEffect, useRef, type ReactElement } from 'react';
+import { Button, Segmented, Sheet } from '../../../../components/base/index.ts';
+import { earningsText, earningsTexts } from '../../../../texts/earnings.ts';
+import { getPlatformName } from '../../../../texts/platform.ts';
+import {
+  MONTHS,
+  noAmounts,
+  formatFen,
+  formatPaidCount,
+  type EarningsPlatform,
+  type EarningsSummary,
+  type MonthKey,
+} from './model.ts';
+import { t } from '../../../../shared/texts.ts';
+import { Value } from '../amount.tsx';
+
+export type Column = 'self' | 'share';
+
+interface CompareProps {
+  refreshError?: string | null;
+  onRetry?: () => void;
+  pending?: boolean;
+  summary: EarningsSummary;
+  platform: EarningsPlatform | null;
+  column: Column | null;
+  onChange: (next: Column | null) => void;
+  onMonth: (month: MonthKey) => void;
+}
+
+/** A second view of the returned summary only, with the same platform and the same formatters. */
+export function MonthCompare({
+  summary,
+  platform,
+  column,
+  onChange,
+  onMonth,
+  onRetry,
+  pending = false,
+  refreshError = null,
+}: CompareProps): ReactElement {
+  const table = useRef<HTMLTableElement>(null);
+  const retryFocused = useRef(false);
+  const selected = column ?? 'self';
+  const figures = summary[selected];
+  const missing = MONTHS.every((month) => noAmounts(figures?.[month]));
+  useLayoutEffect(() => {
+    if (!missing && retryFocused.current) table.current?.focus();
+    if (!missing || column === null) retryFocused.current = false;
+  }, [missing, column]);
+  const estimateName =
+    selected === 'self'
+      ? earningsText('earnings.metric.est.name_self')
+      : earningsText('earnings.metric.est.name_promo');
+  const rows = [
+    {
+      name: earningsText('earnings.metric.paid_count.name'),
+      value: (month: MonthKey) => formatPaidCount(figures?.[month]?.paid_count),
+    },
+    {
+      name: estimateName,
+      estimate: true,
+      value: (month: MonthKey) => <Value text={formatFen(figures?.[month]?.est_fen)} />,
+    },
+    {
+      name: earningsText('earnings.metric.credited.name'),
+      value: (month: MonthKey) => <Value text={formatFen(figures?.[month]?.credited_fen)} />,
+    },
+  ];
+  return (
+    <Sheet
+      open={column !== null}
+      title={earningsTexts.compare}
+      closeLabel={earningsTexts.close}
+      onClose={() => onChange(null)}
+    >
+      <div className="flex min-w-0 flex-col gap-couli-3">
+        <Segmented
+          aria-label={earningsTexts.source}
+          options={[
+            { value: 'self', label: earningsText('earnings.section.self') },
+            { value: 'share', label: earningsText('earnings.section.share') },
+          ]}
+          value={selected}
+          onChange={(value) => {
+            if (value === 'self' || value === 'share') onChange(value);
+          }}
+        />
+        {missing ? (
+          <div className="flex flex-wrap items-center justify-between gap-couli-2 py-couli-3">
+            <div role="alert">
+              <p className="font-couli-semibold">{refreshError ?? t('state.load_failed.title')}</p>
+              <p className="text-couli-caption leading-couli-caption text-couli-text-secondary">
+                {t('state.load_failed.desc')}
+              </p>
+            </div>
+            {onRetry && (
+              <div
+                onFocus={() => {
+                  retryFocused.current = true;
+                }}
+                onBlur={() => {
+                  retryFocused.current = false;
+                }}
+              >
+                <Button variant="secondary" loading={pending} onClick={onRetry}>
+                  {t('state.retry')}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <table
+            ref={table}
+            tabIndex={-1}
+            className="w-full table-fixed text-right text-couli-footnote leading-couli-footnote tabular-nums [overflow-wrap:anywhere]"
+          >
+            <thead>
+              <tr className="text-couli-text-secondary">
+                <th scope="col" className="text-left font-couli-medium">
+                  {platform === null
+                    ? earningsText('earnings.platform.all')
+                    : getPlatformName(platform)}
+                </th>
+                {MONTHS.map((month) => (
+                  <th key={month} scope="col" className="py-couli-2 font-couli-medium">
+                    {earningsText('earnings.period.' + month)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.name} className="border-t border-couli-border-subtle">
+                  <th scope="row" className="py-couli-3 text-left font-couli-medium">
+                    {row.name}
+                  </th>
+                  {MONTHS.map((month) => (
+                    <td
+                      key={month}
+                      className={`ps-couli-1 font-couli-semibold ${row.estimate ? 'text-couli-rebate-text' : 'text-couli-text-primary'}`}
+                    >
+                      {row.value(month)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="flex flex-wrap gap-couli-2">
+          {MONTHS.map((month) => (
+            <div key={month} className="min-w-0 flex-1 basis-28">
+              <Button variant="secondary" fullWidth onClick={() => onMonth(month)}>
+                {earningsTexts.viewSummary(earningsText('earnings.period.' + month))}
+              </Button>
+            </div>
+          ))}
+        </div>
+        <section className="flex flex-col gap-couli-2 rounded-couli-card bg-couli-background-muted p-couli-3 text-couli-footnote leading-couli-footnote text-couli-text-secondary">
+          <h3 className="font-couli-semibold text-couli-text-primary">{earningsTexts.reconcile}</h3>
+          <p>{earningsTexts.billing}</p>
+          <p>{earningsTexts.orderPath[selected]}</p>
+          <p>{earningsTexts.postingPath[selected]}</p>
+        </section>
+      </div>
+    </Sheet>
+  );
+}

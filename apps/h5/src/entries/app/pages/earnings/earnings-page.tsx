@@ -10,6 +10,7 @@ import {
   Sheet,
   Skeleton,
 } from '../../../../components/base/index.ts';
+import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import jdIcon from '../../../../components/platform/assets/jd.png?no-inline';
 import pinduoduoIcon from '../../../../components/platform/assets/pinduoduo.png?no-inline';
 import taobaoIcon from '../../../../components/platform/assets/taobao.png?no-inline';
@@ -19,6 +20,8 @@ import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { t } from '../../../../shared/texts.ts';
 import { earningsText, earningsTexts } from '../../../../texts/earnings.ts';
 import { getPlatformName } from '../../../../texts/platform.ts';
+import { AmountFailure } from '../amount-failure.tsx';
+import { Value } from '../amount.tsx';
 import { useSearchParams } from '../help/router.ts';
 import { Component as PagePending } from '../page-pending.tsx';
 import {
@@ -29,12 +32,15 @@ import {
   asPlatform,
   formatAsOf,
   formatFen,
+  formatPaidCount,
+  noAmounts,
   isEmptyPeriod,
   parsePlatforms,
   type EarningsPlatform,
   type EarningsSummary,
   type PeriodKey,
 } from './model.ts';
+import { MonthCompare, type Column } from './month-compare.tsx';
 
 export type EarningsPageProps = Record<string, never>;
 
@@ -64,7 +70,9 @@ const PLATFORM_ICONS: Readonly<Record<EarningsPlatform, string>> = {
 
 const CAPTION = 'text-couli-caption leading-couli-caption text-couli-text-secondary';
 const AMOUNT =
-  'text-couli-title leading-couli-title font-couli-semibold tabular-nums [overflow-wrap:anywhere]';
+  'text-couli-heading leading-couli-heading font-couli-semibold tabular-nums [overflow-wrap:anywhere]';
+const INLINE_ACTION =
+  '[&>button]:px-couli-1 [&>button]:py-couli-1 [&>button]:text-couli-footnote [&>button]:leading-couli-footnote';
 
 /**
  * 收益看板（F1-12a，路由 Earnings）：经应用级 API 客户端（内部经桥取 H5 令牌）读 getEarningsSummary，
@@ -104,6 +112,7 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
     wanted === null ? null : undefined,
   );
   const [period, setPeriod] = useState<PeriodKey>(DEFAULT_PERIOD);
+  const [comparison, setComparison] = useState<Column | null>(null);
   const [note, setNote] = useState<{ name: string; hint: string } | null>(null);
 
   const config = useQuery({
@@ -151,7 +160,10 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
   const pull = useRef<{ startY: number; distance: number } | null>(null);
   function onTouchStart(event: TouchEvent): void {
     const touch = event.touches[0];
-    pull.current = touch !== undefined && atTop() ? { startY: touch.clientY, distance: 0 } : null;
+    pull.current =
+      note === null && comparison === null && touch !== undefined && atTop()
+        ? { startY: touch.clientY, distance: 0 }
+        : null;
   }
   function onTouchMove(event: TouchEvent): void {
     const touch = event.touches[0];
@@ -186,7 +198,7 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
   // 「全部」首次加载失败：整页重试。选了具体平台时失败只在内容区显示重试，保留胶囊与期间切换以便切回。
   const loadFailed = data === undefined && settledError !== null;
   if (loadFailed && platform === null) {
-    return <RetryPage onRetry={() => void summary.refetch()} />;
+    return <RetryPage failure="content" onRetry={() => void summary.refetch()} />;
   }
 
   function choose(next: EarningsPlatform | null): void {
@@ -202,7 +214,7 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
 
   return (
     <Page
-      inert={note !== null}
+      inert={note !== null || (comparison !== null && data !== undefined)}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
@@ -222,13 +234,15 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
           </Button>
         </div>
       )}
-      <PlatformPills
-        platforms={platforms}
-        selected={platform ?? null}
-        onSelect={choose}
-        disabled={platform === undefined}
-      />
-      <PeriodSwitch selected={period} onSelect={setPeriod} />
+      <div className="flex flex-col gap-couli-1 [&>[role=radiogroup]]:rounded-couli-card [&>[role=radiogroup]]:bg-couli-background-placeholder [&>[role=radiogroup]>button]:min-h-couli-interaction-target-minimum [&>[role=radiogroup]>button]:min-w-0 [&>[role=radiogroup]>button]:rounded-couli-button [&>[role=radiogroup]>button]:px-couli-1">
+        <PeriodSwitch selected={period} onSelect={setPeriod} />
+        <PlatformPills
+          platforms={platforms}
+          selected={platform ?? null}
+          onSelect={choose}
+          disabled={platform === undefined}
+        />
+      </div>
       {loadFailed ? (
         <div className="flex flex-1 items-center justify-center py-couli-16">
           <ErrorState
@@ -241,13 +255,32 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
       ) : data === undefined ? (
         <LoadingCards />
       ) : (
-        <Figures
-          summary={data}
-          nowMs={summary.dataUpdatedAt}
-          period={period}
-          filtered={platform !== null && platform !== undefined}
-          onNote={(name, hint) => setNote({ name, hint })}
-        />
+        <>
+          <MonthCompare
+            refreshError={refreshError}
+            onRetry={refresh}
+            pending={summary.isFetching}
+            summary={data}
+            platform={platform ?? null}
+            column={comparison}
+            onChange={setComparison}
+            onMonth={(month) => {
+              setPeriod(month);
+              setComparison(null);
+            }}
+          />
+          <Figures
+            onReset={() => choose(null)}
+            onRetry={refresh}
+            retryDisabled={summary.isFetching}
+            onCompare={setComparison}
+            summary={data}
+            nowMs={summary.dataUpdatedAt}
+            period={period}
+            filtered={platform !== null && platform !== undefined}
+            onNote={(name, hint) => setNote({ name, hint })}
+          />
+        </>
       )}
       <Sheet
         open={note !== null}
@@ -306,7 +339,7 @@ function PlatformPills({
     <div
       role="group"
       aria-label={earningsText('earnings.platform.label')}
-      className="-mx-couli-4 flex flex-none gap-couli-2 overflow-x-auto px-couli-4 [scrollbar-width:none]"
+      className="-mx-couli-4 flex flex-none gap-couli-1 overflow-x-auto px-couli-4 [scrollbar-width:none] [&>button]:flex-auto [&>button>span]:w-full [&>button[aria-pressed=false]>span]:border-transparent"
     >
       {items.map((item) => {
         const on = item === selected;
@@ -379,12 +412,20 @@ function LoadingCards(): ReactElement {
 type OnNote = (name: string, hint: string) => void;
 
 function Figures({
+  onReset,
+  onRetry,
+  retryDisabled,
+  onCompare,
   summary,
   nowMs,
   period,
   filtered,
   onNote,
 }: {
+  onReset: () => void;
+  onRetry: () => void;
+  retryDisabled: boolean;
+  onCompare: (column: Column) => void;
   summary: EarningsSummary;
   /** 「今天 / 昨天」按取到数据时的上海日期判断（BR-TEXT-11）。 */
   nowMs: number;
@@ -394,6 +435,14 @@ function Figures({
 }): ReactElement {
   const asOf = earningsText('earnings.as_of', { time: formatAsOf(summary.as_of, nowMs) });
   const empty = isEmptyPeriod(summary, period);
+  function failed(column: Column | 'referral', title: string) {
+    return (
+      <Card key={column} as="section" padding="inline">
+        <CardTitle column={column} title={title} />
+        <AmountFailure onRetry={onRetry} pending={retryDisabled} />
+      </Card>
+    );
+  }
   const estHint = earningsText('earnings.metric.est.hint');
   const creditedName = earningsText('earnings.metric.credited.name');
   const creditedHint = earningsText('earnings.metric.credited.hint');
@@ -401,7 +450,9 @@ function Figures({
   const countHint = earningsText('earnings.metric.paid_count.hint');
   return (
     <>
-      <p className={`${CAPTION} flex flex-wrap gap-x-couli-2 px-couli-1`}>
+      <div
+        className={`${CAPTION} -my-couli-2 flex flex-wrap items-center gap-x-couli-2 px-couli-1 ${INLINE_ACTION}`}
+      >
         <span>{asOf}</span>
         {empty ? (
           <span>
@@ -410,49 +461,79 @@ function Figures({
             })}
           </span>
         ) : null}
-      </p>
+        <span className={`ml-auto ${INLINE_ACTION}`}>
+          <Button
+            variant="text"
+            aria-haspopup="dialog"
+            onClick={() => onNote(earningsTexts.statistics, earningsTexts.billing)}
+          >
+            <span className="text-couli-text-secondary">{earningsTexts.statistics}</span>
+            <QuestionIcon />
+          </Button>
+        </span>
+      </div>
+      {empty && filtered ? (
+        <Button variant="secondary" fullWidth onClick={onReset}>
+          {earningsTexts.filterReset}
+        </Button>
+      ) : null}
       {(['self', 'share'] as const).map((column) => {
-        const figures = summary[column][period];
+        const figures = summary[column]?.[period];
+        const title =
+          column === 'self'
+            ? earningsText('earnings.section.self')
+            : earningsText('earnings.section.share');
+        if (noAmounts(figures)) return failed(column, title);
         const estName =
           column === 'self'
             ? earningsText('earnings.metric.est.name_self')
             : earningsText('earnings.metric.est.name_promo');
         return (
-          <Card key={column} as="section" className="flex flex-col gap-couli-3">
-            <CardTitle
-              title={
-                column === 'self'
-                  ? earningsText('earnings.section.self')
-                  : earningsText('earnings.section.share')
-              }
-            />
-            <div className="grid grid-cols-2 gap-x-couli-3 gap-y-couli-4">
+          <Card
+            key={column}
+            as="section"
+            padding="inline"
+            className="flex flex-col gap-couli-1 py-couli-1"
+          >
+            <CardTitle column={column} title={title}>
+              <Button
+                variant="text"
+                aria-haspopup="dialog"
+                aria-label={earningsTexts.compareColumn[column]}
+                onClick={() => onCompare(column)}
+              >
+                <span className="text-couli-text-secondary">{earningsTexts.compare}</span>
+                <ChevronIcon className="size-4 text-couli-text-secondary" />
+              </Button>
+            </CardTitle>
+            <div className="grid grid-cols-2 divide-x divide-couli-border-subtle pb-couli-1">
               <Metric
                 name={estName}
                 hint={estHint}
-                value={formatFen(figures.est_fen)}
+                value={formatFen(figures?.est_fen)}
                 accent
                 onNote={onNote}
               />
               <Metric
                 name={creditedName}
                 hint={creditedHint}
-                value={formatFen(figures.credited_fen)}
-                accent
-                onNote={onNote}
-              />
-              <Metric
-                name={countName}
-                hint={countHint}
-                value={String(figures.paid_count)}
+                value={formatFen(figures?.credited_fen)}
                 accent={false}
                 onNote={onNote}
               />
             </div>
+            <div className="flex min-h-11 flex-wrap items-center gap-x-couli-3 border-t border-couli-border-subtle">
+              <NoteLabel name={countName} hint={countHint} onNote={onNote} />
+              <span className="min-w-0 text-couli-footnote leading-couli-footnote font-couli-semibold tabular-nums [overflow-wrap:anywhere]">
+                {formatPaidCount(figures?.paid_count)}
+              </span>
+            </div>
           </Card>
         );
       })}
-      {summary.referral === null ? null : (
+      {!summary.referral ? null : MONTHS.every((month) => noAmounts(summary.referral?.[month])) ? (
+        failed('referral', earningsText('earnings.section.referral'))
+      ) : (
         <Referral
           referral={summary.referral}
           filtered={filtered}
@@ -466,68 +547,103 @@ function Figures({
   );
 }
 
-function CardTitle({ title, tag }: { title: string; tag?: string | undefined }): ReactElement {
+const SECTION_TONES = {
+  self: 'bg-couli-brand-subtle text-couli-brand-emphasis',
+  share: 'bg-couli-status-success-background text-couli-status-success-text',
+  referral: 'bg-couli-status-warning-background text-couli-status-warning-text',
+} as const;
+
+function CardTitle({
+  column,
+  title,
+  children,
+}: {
+  column: Column | 'referral';
+  title: string;
+  children?: ReactNode;
+}): ReactElement {
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-couli-2">
-        <h2 className="text-couli-body leading-couli-body font-couli-semibold">{title}</h2>
-        {tag === undefined ? null : (
-          <span className="rounded-couli-pill bg-couli-background-muted px-couli-2 text-couli-caption leading-couli-caption text-couli-text-secondary">
-            {tag}
-          </span>
-        )}
-      </div>
-      <div aria-hidden="true" className="h-px bg-couli-border-subtle" />
-    </>
+    <div
+      className={`flex min-h-11 flex-wrap items-center justify-between gap-x-couli-2 ${INLINE_ACTION}`}
+    >
+      <h2 className="flex min-w-0 items-center gap-couli-2 text-couli-body leading-couli-body font-couli-semibold [overflow-wrap:anywhere]">
+        <span
+          className={`flex size-8 flex-none items-center justify-center rounded-couli-button ${SECTION_TONES[column]}`}
+        >
+          <svg {...ICON} className="size-5">
+            {column === 'self' ? (
+              <path d="M4 5h16l1 5H3l1-5ZM5 10v9h14v-9M9 19v-5h5v5" />
+            ) : column === 'share' ? (
+              <path d="M12 15V3m-4 4 4-4 4 4M5 11v8q0 2 2 2h10q2 0 2-2v-8" />
+            ) : (
+              <>
+                <circle cx="9" cy="8" r="4" />
+                <path d="M2 20a7 7 0 0 1 14 0M16 5a4 4 0 0 1 0 7m2 3q3 1 4 5" />
+              </>
+            )}
+          </svg>
+        </span>
+        {title}
+      </h2>
+      {children}
+    </div>
+  );
+}
+
+interface NoteProps {
+  name: string;
+  hint: string;
+  onNote: OnNote;
+}
+
+function NoteLabel({ name, hint, onNote }: NoteProps): ReactElement {
+  return (
+    <span className={`inline-flex min-w-0 items-center gap-couli-1 ${CAPTION}`}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+      <span className="-mx-couli-3 flex flex-none">
+        <Button
+          variant="icon"
+          aria-label={earningsText('earnings.metric.note_label', { name })}
+          aria-haspopup="dialog"
+          onClick={() => onNote(name, hint)}
+        >
+          <QuestionIcon />
+        </Button>
+      </span>
+    </span>
   );
 }
 
 function Metric({
-  name,
-  hint,
   value,
   accent,
-  onNote,
-}: {
-  name: string;
-  /** 有说明时名称旁带问号按钮；邀请栏上月一列不重复问号（画板）。 */
-  hint: string | null;
+  ...note
+}: NoteProps & {
   value: string;
   accent: boolean;
-  onNote: OnNote;
 }): ReactElement {
   return (
-    <div className="flex min-w-0 flex-col gap-couli-1">
-      <span
-        className={`flex min-h-[1.125rem] items-center gap-couli-1 text-couli-caption leading-couli-caption ${
-          accent ? 'text-couli-rebate-text' : 'text-couli-text-secondary'
-        }`}
-      >
-        <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-        {hint === null ? null : (
-          // 44 的命中区向四周外扩，不撑高名称行（画板：问号紧贴名称）。
-          <span className="-mx-[0.9375rem] -my-[0.8125rem] flex flex-none">
-            <Button
-              variant="icon"
-              aria-label={earningsText('earnings.metric.note_label', { name })}
-              aria-haspopup="dialog"
-              onClick={() => onNote(name, hint)}
-            >
-              <QuestionIcon />
-            </Button>
-          </span>
-        )}
-      </span>
+    <div className={`flex min-w-0 flex-col ${accent ? 'pr-couli-2' : 'pl-couli-3'}`}>
+      <div className="-mb-couli-1 flex min-w-0 items-center gap-couli-1">
+        <svg
+          {...ICON}
+          className={`size-4 flex-none ${accent ? 'text-couli-brand-emphasis' : 'text-couli-status-success-text'}`}
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d={accent ? 'M12 6v6l4 2' : 'm8 12 3 3 6-6'} />
+        </svg>
+        <NoteLabel {...note} />
+      </div>
       <span
         className={`${AMOUNT} ${accent ? 'text-couli-rebate-text' : 'text-couli-text-primary'}`}
       >
-        {value}
+        <Value text={value} />
       </span>
     </div>
   );
 }
 
-/** 邀请栏：只有本月、上月的金额合计，没有笔数、日期与好友信息；不受平台筛选（BR-FUND-25）。 */
+/** Only this and last month. Referrals never inherit the platform or period filter. */
 function Referral({
   referral,
   filtered,
@@ -545,42 +661,56 @@ function Referral({
 }): ReactElement {
   const estName = earningsText('earnings.metric.est.name_promo');
   return (
-    <Card as="section" className="flex flex-col gap-couli-3">
-      <CardTitle
-        title={earningsText('earnings.section.referral')}
-        tag={filtered ? earningsText('earnings.referral.platform_note') : undefined}
-      />
-      <div className="grid grid-cols-2 gap-couli-3">
-        {MONTHS.map((month) => (
-          <span
-            key={month}
-            className="text-couli-footnote leading-couli-footnote font-couli-semibold"
-          >
-            {earningsText(`earnings.period.${month}`)}
-          </span>
-        ))}
-        {MONTHS.map((month, index) => (
-          <Metric
-            key={`est-${month}`}
-            name={estName}
-            hint={index === 0 ? estHint : null}
-            value={formatFen(referral[month].est_fen)}
-            accent
-            onNote={onNote}
-          />
-        ))}
-        {MONTHS.map((month, index) => (
-          <Metric
-            key={`credited-${month}`}
-            name={creditedName}
-            hint={index === 0 ? creditedHint : null}
-            value={formatFen(referral[month].credited_fen)}
-            accent
-            onNote={onNote}
-          />
-        ))}
-      </div>
+    <Card as="section" padding="inline" className="flex flex-col py-couli-1">
+      <CardTitle column="referral" title={earningsText('earnings.section.referral')}>
+        {filtered ? (
+          <span className={CAPTION}>{earningsText('earnings.referral.platform_note')}</span>
+        ) : null}
+      </CardTitle>
       <p className={CAPTION}>{earningsText('earnings.referral.note')}</p>
+      <table
+        aria-label={earningsText('earnings.section.referral')}
+        className="w-full table-fixed text-right text-couli-footnote leading-couli-footnote tabular-nums [overflow-wrap:anywhere]"
+      >
+        <thead>
+          <tr className={CAPTION}>
+            <th scope="col" className="w-1/5 text-left font-couli-medium">
+              {earningsTexts.month}
+            </th>
+            <th scope="col" className="pr-couli-3 font-couli-medium">
+              <NoteLabel name={estName} hint={estHint} onNote={onNote} />
+            </th>
+            <th scope="col" className="pr-couli-3 font-couli-medium">
+              <NoteLabel name={creditedName} hint={creditedHint} onNote={onNote} />
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {MONTHS.map((month) => (
+            <tr key={month} className="border-t border-couli-border-subtle">
+              <th scope="row" className="py-couli-1 text-left font-couli-medium">
+                {earningsText(`earnings.period.${month}`)}
+              </th>
+              <td className="pl-couli-1 font-couli-semibold">
+                <Value text={formatFen(referral[month]?.est_fen)} />
+              </td>
+              <td className="pl-couli-1 font-couli-semibold">
+                <Value text={formatFen(referral[month]?.credited_fen)} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className={`flex justify-end ${INLINE_ACTION}`}>
+        <Button
+          variant="text"
+          aria-haspopup="dialog"
+          onClick={() => onNote(earningsTexts.checkInvitation, earningsTexts.checkReferral)}
+        >
+          {earningsTexts.checkInvitation}
+          <ChevronIcon className="size-4 flex-none" />
+        </Button>
+      </div>
     </Card>
   );
 }
@@ -599,8 +729,8 @@ function QuestionIcon(): ReactElement {
   return (
     <svg {...ICON} className="size-3.5 text-couli-text-secondary">
       <circle cx="12" cy="12" r="8.5" />
-      <path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.4v.6" />
-      <path d="M12 16.8v.2" />
+      <path d="M12 11v5" />
+      <path d="M12 8v.2" />
     </svg>
   );
 }
