@@ -178,8 +178,11 @@ export interface LinkOpenPorts {
   readonly quoter: CardRebateQuoter;
   readonly itemRefs: Pick<ItemRefService, 'issue'>;
   readonly quoteReads: LinkOpenQuoteReads;
-  /** The union adapters' own reads, pre-read by the open, the convert and the share. */
-  readonly unionReads?: UnionCallReads;
+  /**
+   * The union adapters' own reads, pre-read by the open, the convert and the share. Required
+   * (B1-06zu): a composition without it would read on a second connection inside the open.
+   */
+  readonly unionReads: UnionCallReads;
   /** contracts/apps.json as read when the entry started. */
   readonly apps: LinkOpenApps;
   /** Jump paths verified per platform and client (CAP-JD-11 / CAP-PDD-11). */
@@ -661,7 +664,7 @@ function openOptions(parts: LinkOpenParts): TaobaoLinkOpenOptions {
     registry: { get: (platform) => ports.union.adapter(platform) },
     logger,
     quoteReads: ports.quoteReads,
-    ...(ports.unionReads === undefined ? {} : { unionReads: ports.unionReads }),
+    unionReads: ports.unionReads,
     environment: {
       appEnv: appConfig.appEnv,
       apps: ports.apps,
@@ -878,7 +881,7 @@ export class LinkingModule {
               config,
               pids,
               registry: { get: (platform) => ports.union.adapter(platform) },
-              ...(ports.unionReads === undefined ? {} : { unionReads: ports.unionReads }),
+              unionReads: ports.unionReads,
               idempotency: parts.idempotency,
               products: convert.products,
               itemRefs: convert.itemRefs,

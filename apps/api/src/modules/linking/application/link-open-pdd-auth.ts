@@ -76,8 +76,10 @@ import type { UnionPidRow } from '../../union/index.ts';
 import {
   createConversionPrecheck,
   effectiveNoRebate,
+  type ConversionSlot,
   type LinkingUnionIdentity,
 } from './link-open-conversion.ts';
+import { jdCacheTag } from './link-open-jd-cache.ts';
 import type { LinkOpenService } from './link-open.ts';
 import type { LinkOpenOwnerResult } from './link-open-owner.ts';
 import {
@@ -170,6 +172,8 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
   const decisions = new WeakMap<LinkOpenOwnerResult, Parameters<typeof pddCacheTag>[0]>();
   /** B1-19d: the account each allowed open converts with (LinkOpenConversionInput). */
   const accounts = new WeakMap<LinkOpenOwnerResult, string>();
+  /** B1-06zu: the slot ⑦ settled on for each jd open, which its cache tag names. */
+  const jdSlots = new WeakMap<LinkOpenOwnerResult, ConversionSlot>();
   /** B1-22n: ⑦, the conversion's identity built ahead of the re-check. */
   const precheck = createConversionPrecheck(options);
 
@@ -193,6 +197,9 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
         noRebate: effectiveNoRebate(input.caller, input.owner, noRebate),
         traceId: input.traceId,
         ...(accountId === undefined ? {} : { unionAccountId: accountId }),
+        ...(input.owner.link.platform === 'jd'
+          ? { onSlot: (slot: ConversionSlot) => void jdSlots.set(input.owner, slot) }
+          : {}),
       });
       return null;
     } catch (error) {
@@ -498,6 +505,7 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
   }
 
   function cacheTag(owner: LinkOpenOwnerResult, noRebate: boolean): string | undefined {
+    if (owner.link.platform === 'jd') return jdCacheTag(jdSlots.get(owner), noRebate);
     if (owner.link.platform !== PLATFORM) return undefined;
     return pddCacheTag(decisions.get(owner), noRebate);
   }

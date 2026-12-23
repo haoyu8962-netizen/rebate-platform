@@ -639,7 +639,8 @@ export function composeTaobaoConversion(
   wired: WiredConversion,
 ): LinkOpenConversionPort {
   const taobao = createTaobaoConversion(options, wired.admission);
-  // B1-06v (ruling D7-11 ⑨): Pinduoduo opens get the Pinduoduo filing check; jd passes.
+  // B1-06v (ruling D7-11 ⑨): Pinduoduo opens get the Pinduoduo filing check; jd its slot check
+  // and the cache tag of that slot (B1-06zu).
   const pdd = createPddAuthorization(options);
   const isTaobao = (owner: LinkOpenOwnerResult) => owner.link.platform === PLATFORM;
   return {
