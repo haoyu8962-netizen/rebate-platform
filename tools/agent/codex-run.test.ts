@@ -3805,6 +3805,29 @@ it(
     expect(turnHomes(fx)).toEqual([]);
     writeFileSync(stateFile, counted);
 
+    // Nor do records that cannot be read or are being moved by another call, even though the round
+    // is free: the runner refuses instead of starting a call that is not registered.
+    const third = join(fx.run, 'attempts', '3', 'meta.json');
+    const fourth = join(fx.run, 'attempts', '4', 'meta.json');
+    const record = readFileSync(third, 'utf8');
+    mkdirSync(dirname(fourth), { recursive: true });
+    const damage: [string, () => void][] = [
+      ['a named record cut short', () => writeFileSync(third, '{"mode": "rev')],
+      ['a later record cut short', () => writeFileSync(fourth, '{"mode": "rev')],
+      ['a named record in neither place', () => rmSync(third)],
+    ];
+    for (const [name, apply] of damage) {
+      apply();
+      const res = codexRun(fx, review('general'));
+      expect(res.status, `${name}: ${res.stderr}`).toBe(2);
+      expect(res.stderr, name).toContain('failure breaker');
+      expect(turnHomes(fx), name).toEqual([]);
+      writeFileSync(third, record);
+      rmSync(fourth, { force: true });
+      writeFileSync(stateFile, counted);
+    }
+    rmSync(dirname(fourth), { recursive: true });
+
     // Written into its round, then refused by the wrapper before codex starts: the round comes
     // back and may be counted again.
     const brief = join(fx.run, 'brief.md');

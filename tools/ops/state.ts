@@ -135,9 +135,11 @@
 // starts a second call, at the same time or after the first one died without a trace. The release
 // is used up by then, whatever the call ends with; only the same call, refused before it started,
 // gives the round back. Any later call of that engine in the run directory, finished or not, uses
-// it up as well, and a state file that cannot be read releases nothing. `--dry-run` checks and
-// writes nothing. The limits, the cap of 10 calls and
-// what counts as a call without output are unchanged.
+// it up as well. For that task and engine the breaker counts as open while the record of a named
+// call is missing (another call is just archiving it, or it is lost or damaged), and a check that
+// fails (a record or the state file cannot be read, no lock) refuses with exit 3, because
+// codex-run.sh takes other failures for a warning. `--dry-run` checks and writes nothing. The
+// limits, the cap of 10 calls and what counts as a call without output are unchanged.
 //
 // Engines (owner decision 2026-10-21, ops/approvals.yaml id 36): a call of tools/agent/
 // claude-run.sh (a fresh, independent Claude context standing in for Codex) records
@@ -1326,7 +1328,7 @@ function unusedRelease(
   metas: CallMeta[],
   stage: BreakerCall['stage'],
 ): NoOutputRelease | null {
-  const release = NO_OUTPUT_RELEASES.find((r) => r.task === id && r.engine === engine);
+  const release = releaseEntry(id, engine);
   if (release === undefined) return null;
   const last = metas.slice(-release.after.length).map((m) => m.started_at);
   if (last.length !== release.after.length) return null;
@@ -1365,6 +1367,16 @@ function startedSince(id: string, release: NoOutputRelease): boolean {
       return true;
     }
   });
+}
+
+/**
+ * True when not every call a release names is among `metas`. codex-run.sh moves the records of the
+ * previous run to attempts/<n>/ once a call has passed the breakers, so another check at that
+ * moment may find one of them in neither place; a record may also be lost or damaged. The count of
+ * silent calls says nothing then.
+ */
+function namedCallsMissing(release: NoOutputRelease, metas: CallMeta[]): boolean {
+  return release.after.some((at) => !metas.some((m) => m.started_at === at));
 }
 
 /** The rounds counted after the calls a release names, without those refused before they started. */
@@ -1418,8 +1430,18 @@ export function taskCalls(id: string, engine: Engine = 'codex', call?: BreakerCa
       message: `${id}: 已累计调用 ${independent || 'Codex'} ${metas.length} 次，达到每任务上限 ${MAX_CALLS_PER_TASK} 次（防失控循环，规划/11 §2.5）；停止该任务并报告：拆小任务或标 blocked`,
     });
   }
+  const named = releaseEntry(id, engine);
   let releasedBy: number | undefined;
-  if (consecutive >= MAX_CONSECUTIVE_NO_OUTPUT) {
+  if (
+    named !== undefined &&
+    consecutive < MAX_CONSECUTIVE_NO_OUTPUT &&
+    namedCallsMissing(named, metas)
+  ) {
+    reasons.push({
+      breaker: 'no_output',
+      message: `${id}: approvals ${named.approval} 点名的 ${named.after.length} 次没有产出的调用，运行记录不齐（正在归档、丢失或损坏），按连续 ${named.after.length} 次调用没有产出处理；稍后再查，仍不齐就停止该任务并报告`,
+    });
+  } else if (consecutive >= MAX_CONSECUTIVE_NO_OUTPUT) {
     const release = unusedRelease(id, engine, metas, call?.stage ?? 'bump');
     if (release !== null && call?.kind === release.kind) {
       releasedBy = release.approval;
@@ -1443,35 +1465,34 @@ export function taskCalls(id: string, engine: Engine = 'codex', call?: BreakerCa
   };
 }
 
+/** The release entry of a task and engine, used or not; undefined for every other task. */
+function releaseEntry(id: string, engine: Engine): NoOutputRelease | undefined {
+  return NO_OUTPUT_RELEASES.find((r) => r.task === id && r.engine === engine);
+}
+
 /**
- * The breaker check of a call about to start (`breakers … --call`). When only a release lets it
- * through, the call is written into its round under the state lock, and a second call of that
- * round is refused. A lock that cannot be had refuses too (BreakerError): codex-run.sh takes any
- * other failure of this check for a warning and would start the call unregistered.
+ * The breaker check of a call about to start (`breakers … --call`). For the kind of round a release
+ * names, everything happens under the state lock: the records and the round are read there, and a
+ * call that only the release lets through is written into its round before the lock is dropped, so
+ * a second call of that round is refused. Other tasks, engines and kinds take no lock.
  */
 export function startCall(id: string, engine: Engine, kind: AttemptKind, call: string): TaskCalls {
   const check = (): TaskCalls => taskCalls(id, engine, { kind, stage: 'run' });
-  const first = check();
-  if (first.released_by === undefined) return first;
-  try {
-    return withStateLock(id, () => {
-      const calls = check();
-      const release = NO_OUTPUT_RELEASES.find((r) => r.approval === calls.released_by);
-      const prev = readState(id);
-      if (release === undefined || prev === null) return calls;
-      const bumps = prev.pending_bumps ?? [];
-      const [round] = roundsSince(bumps, release);
-      writeStateLocked({
-        ...prev,
-        pending_bumps: bumps.map((b) => (b === round ? { ...b, started_by: call } : b)),
-        updated_at: new Date().toISOString(),
-      });
-      return calls;
+  const release = releaseEntry(id, engine);
+  if (release === undefined || release.kind !== kind) return check();
+  return withStateLock(id, () => {
+    const calls = check();
+    const prev = readState(id);
+    if (calls.released_by === undefined || prev === null) return calls;
+    const bumps = prev.pending_bumps ?? [];
+    const [round] = roundsSince(bumps, release);
+    writeStateLocked({
+      ...prev,
+      pending_bumps: bumps.map((b) => (b === round ? { ...b, started_by: call } : b)),
+      updated_at: new Date().toISOString(),
     });
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    throw new BreakerError(`${id}: approvals ${first.released_by} 放行的这次调用没能登记：${why}`);
-  }
+    return calls;
+  });
 }
 
 export type MigrateOptions = {
@@ -2088,10 +2109,19 @@ function main(argv: string[]): number {
       throw new UsageError('breakers <id> takes --call or --dry-run, not both');
     }
     const kind = type === undefined ? null : parseKindArg('breakers', 'review', type);
-    let calls = taskCalls(id, engine);
-    if (kind !== null && call !== undefined) calls = startCall(id, engine, kind, call);
-    else if (kind !== null && values['dry-run']) {
-      calls = taskCalls(id, engine, { kind, stage: 'run' });
+    let calls: TaskCalls;
+    try {
+      if (kind !== null && call !== undefined) calls = startCall(id, engine, kind, call);
+      else if (kind !== null && values['dry-run']) {
+        calls = taskCalls(id, engine, { kind, stage: 'run' });
+      } else calls = taskCalls(id, engine);
+    } catch (error) {
+      // codex-run.sh takes any failure but exit 3 for a warning and starts the call. A task with a
+      // release must not get past the breaker that way: records or a state file that cannot be
+      // read and a lock that cannot be had refuse it.
+      if (releaseEntry(id, engine) === undefined || error instanceof BreakerError) throw error;
+      const why = error instanceof Error ? error.message : String(error);
+      throw new BreakerError(`${id}: 熔断没能核对，按打开处理：${why}`);
     }
     console.log(JSON.stringify({ ...calls, engine }));
     if (calls.reasons.length > 0) {

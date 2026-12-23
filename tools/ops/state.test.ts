@@ -1245,6 +1245,111 @@ it(
 );
 
 it(
+  '[approvals 297] records that are being moved, lost or damaged count as an open breaker',
+  () => {
+    const state = (...args: string[]) => runCli('state.ts', args, { COULI_RUNS: runs });
+    const money = ['--review-type', 'money'];
+    const checks = {
+      start: ['breakers', RELEASED, ...money, '--call', 'B'],
+      'dry run': ['breakers', RELEASED, ...money, '--dry-run'],
+      'other kind': ['breakers', RELEASED, '--review-type', 'spec-test', '--call', 'B'],
+      'no call named': ['breakers', RELEASED],
+      bump: ['bump-attempt', RELEASED, 'review', ...money],
+    };
+    const third = join(runs, RELEASED, 'attempts', '3', 'meta.json');
+    const latest = join(runs, RELEASED, 'meta.review.json');
+    const refused = (name: string): void => {
+      const was = readFileSync(stateFile(RELEASED), 'utf8');
+      for (const [check, args] of Object.entries(checks)) {
+        const res = state(...args);
+        // Counting the round is refused by any failure; the runner takes only 3 for a refusal.
+        if (check === 'bump') expect(res.status, `${name}: ${check}`).not.toBe(0);
+        else expect(res.status, `${name}: ${check} ${res.stderr}`).toBe(3);
+      }
+      expect(readFileSync(stateFile(RELEASED), 'utf8'), name).toBe(was);
+    };
+    for (const registered of [true, false]) {
+      reviews(RELEASED, silent());
+      // The last silent call is still where its own run left it.
+      const record = readFileSync(third, 'utf8');
+      removeDir(third);
+      writeFileSync(latest, record);
+      bumpAttempt(RELEASED, 'code', before(NEXT));
+      if (registered) {
+        expect(state('breakers', RELEASED, ...money, '--call', 'A').status).toBe(0);
+      }
+      // Call A archives it: a check that listed attempts/ before and reads the record after the
+      // move finds it in neither place.
+      removeDir(latest);
+      refused(`moving, registered ${registered}`);
+      writeFileSync(third, '{"mode": "rev');
+      refused(`cut short, registered ${registered}`);
+      writeFileSync(third, '{}');
+      refused(`damaged, registered ${registered}`);
+      // The move is over: the first call has its round, a free one can be started.
+      writeFileSync(third, record);
+      const fourth = join(runs, RELEASED, 'attempts', '4', 'meta.json');
+      mkdirSync(dirname(fourth), { recursive: true });
+      writeFileSync(fourth, '{"mode": "rev');
+      refused(`a later record cut short, registered ${registered}`);
+      removeDir(dirname(fourth));
+      expect(state(...checks.start).status).toBe(registered ? 3 : 0);
+      expect(readState(RELEASED)?.pending_bumps?.at(-1)?.started_by).toBe(registered ? 'A' : 'B');
+    }
+    // The other engine of the same task keeps its answers, and so does another task: a missing
+    // record is not counted, and a damaged one is a failure the runner takes for a warning.
+    reviews(RELEASED, silent().slice(0, 2));
+    const independent = ['breakers', RELEASED, '--engine', 'claude-independent', ...money];
+    expect(state(...checks.start).status).toBe(3);
+    expect(state(...independent, '--call', 'B').status).toBe(0);
+    mkdirSync(dirname(third), { recursive: true });
+    writeFileSync(third, '{"mode": "rev');
+    expect(state(...checks.start).status).toBe(3);
+    expect([0, 3]).not.toContain(state(...independent, '--call', 'B').status);
+    const other = 'F1-08czg';
+    reviews(other, silent().slice(0, 2));
+    expect(state('breakers', other, ...money, '--call', 'B').status).toBe(0);
+    mkdirSync(join(runs, other, 'attempts', '3'), { recursive: true });
+    writeFileSync(join(runs, other, 'attempts', '3', 'meta.json'), '{"mode": "rev');
+    expect([0, 3]).not.toContain(state('breakers', other, ...money, '--call', 'B').status);
+    removeDir(join(runs, other));
+    cleared();
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[approvals 297] once the released call ended with output, the next counted round starts as usual',
+  () => {
+    const state = (...args: string[]) => runCli('state.ts', args, { COULI_RUNS: runs });
+    const start = (call: string) =>
+      state('breakers', RELEASED, '--review-type', 'money', '--call', call);
+    for (const settles of [true, false]) {
+      reviews(RELEASED, silent());
+      bumpAttempt(RELEASED, 'code', before(NEXT));
+      expect(start('A').status).toBe(0);
+      addReviews(RELEASED, [{ at: NEXT, ended: 'ok' }], 3);
+      if (settles) {
+        const meta = parseCallMeta(
+          JSON.parse(readFileSync(join(runs, RELEASED, 'attempts', '4', 'meta.json'), 'utf8')),
+        );
+        if (meta === null) throw new Error('the fixture is a finished call');
+        settleCall(RELEASED, meta);
+        expect(readState(RELEASED)?.pending_bumps?.at(-1)?.outcome).toBe('kept');
+      }
+      const later = new Date(Date.parse(NEXT) + 3_600_000);
+      expect(bumpAttempt(RELEASED, 'code', later).attempts.code).toBe(2);
+      const next = start('B');
+      expect(next.status, next.stderr).toBe(0);
+      expect(JSON.parse(next.stdout)).toMatchObject({ calls: 4, consecutive_no_output: 0 });
+      expect(next.stdout).not.toContain('released_by');
+    }
+    cleared();
+  },
+  CLI_TIMEOUT,
+);
+
+it(
   '[approvals 297] where no release is used the breaker check answers as before and writes nothing',
   () => {
     const env = { COULI_RUNS: runs };
