@@ -280,6 +280,8 @@ export type {
 export {
   CLAWBACK_NO_COMMISSION_REASON,
   CLAWBACK_PENDING_RESOLUTION_NOTE,
+  CLAWBACK_PENDING_RIGHTS_FAILED_NOTE,
+  CLAWBACK_PENDING_RIGHTS_SUCCEEDED_NOTE,
   createClawbackPendingPort,
   openClawbackNoCommissionPending,
   resolveClawbackNoCommissionPending,

@@ -1,0 +1,104 @@
+{
+  "risk_note": "B2-04zzt (settlement/rights, orders; orchestrator rulings D10-4342, D10-4407, D10-4415, D10-4416, D10-4537, D10-4540, D10-4554, D10-4591; BR-FUND-06, BR-FUND-08). On credited or clawed-back orders, a record waiting for its commission: (1) a failure from the union closes the record itself, no voucher and no amount changed; the hold mark is recomputed and the pending row is closed when nothing else waits. (2) A success without its deduction is written to the same record, the deduction becomes empty and it keeps waiting; on a clawed-back order it only becomes SUCCEEDED. (3) A failure from the interface on a record made by hand or by an import leaves the record waiting and alerts, whether or not its deduction is empty; a failure by import closes only a record that still has its deduction. (4) A success against an already failed record alerts for manual handling, or reopens the interface's own record on a clawed-back order. The same alert of one record is sent once per process, not across processes (D10-4537). No change to interfaces, schema, enums, amounts or existing rule tests. The ticket was narrowed on 2026-12-23 (D10-4407): the part about orders not credited yet was moved out with its rule tests. Implementation was allowed a fourth time and the money review a fourth round by the owner on 2026-12-23 (approval 291), only for the alert when the deduction is empty; the counters were not reset. Test machine (real PostgreSQL and Redis, synthetic union data) at 5bd01ac53: settlement and orders rule tests with the module unit tests, 6725 cases, green; the same suites again, green, at 41ff42204 after the rebase onto f0fd67dd6 (patch identical). A cell-by-cell comparison of 3996 combinations on an in-memory driver showed 24 changed cells for the last change, each one alert more. Known, not changed: a record in process turned to waiting by the order sync stays as on main (follow-up); rule tests for the empty deduction cells are a follow-up (FU-RIGHTS-KEPT-ALERT-NULL-SPEC). Real union data, staging and production load were not run. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 4,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at 5bd01ac53, incremental on the last commit: pass, no finding. Not counted by state.ts because the limit of three was used; allowed by approval 291. Rounds 1 and 2 each returned one S0 about orders not credited yet: the first is on main as well (D10-4403), the second came with the part that was then moved out (D10-4407). Round 3 (full, 6f60cd858) returned one S1, the missing alert when the deduction is empty, fixed by the last commit with unit tests that turn red without it. Static review, no tests run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex in two writings, red by assertion on main. r1 fail: four S1 and one S2, handled in the second writing. r2 pass, no finding. When the ticket was narrowed the remaining 19 cases were kept unchanged and the others moved out, then red was run again."
+  },
+  "task": "B2-04zzt",
+  "spec_commit": "803000bbf9d398014b011e3b7557fd9fecba4a00",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [
+    "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#25] 已扣回订单的一条待佣金维权收到失败后关闭，另一条及待处理保留，资金不变",
+    "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#28] 导入的待佣金维权收到接口失败时保留并告警，后续成功按新报的 300 分扣回一次",
+    "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#29] CREDITED 订单的导入维权已失败，接口再报未带应扣佣金的成功时只告警，记录和资金保持原样",
+    "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#30] CLAWED_BACK 订单的导入维权已失败，接口再报带应扣佣金的成功时只告警，记录和资金保持原样",
+    "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#31] CLAWED_BACK 订单的导入维权已失败，接口再报未带应扣佣金的成功时只告警，记录和资金保持原样",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#7] 处理中带应扣佣金 400 分，转为等佣金后收到失败，原记录与待处理均关闭",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#8] 处理中带应扣佣金 0 分，转为等佣金后收到失败，原记录与待处理均关闭",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#9] 一条等佣金的维权失败时，另一条等佣金的维权、挂起标记与待处理继续保留",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#10] 最后一条维权失败时解除维权挂起，未处置的新增退件继续保留待处理",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#11] 等佣金的维权失败解除挂起后，先前暂缓入账的受益人份额正常补记一次",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#13] 成功未带应扣佣金时原记录清空应扣佣金并继续等待，后来报失败保持原样",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#14] 订单已扣回，等佣金的维权收到 FAILED 后在原记录关闭，待处理解除且资金不变",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#15] 订单已扣回，等佣金的维权收到 SUCCEEDED 后在原记录关闭，待处理解除且资金不变",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#16] 订单已扣回，等佣金的维权收到 无应扣佣金的成功 后在原记录关闭，待处理解除且资金不变",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#17] 导入的待佣金维权收到接口失败时原样保留并告警，后续接口成功只扣一次",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#18] 已扣回订单中导入的待佣金维权收到接口失败时也原样保留并告警",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#19] 导入渠道报失败时，导入的待佣金维权照常关闭",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#20] 已入账订单的接口维权已失败，再报未带应扣佣金的成功时原样保留并告警",
+    "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#22] 导入维权已失败，接口再报成功时保留原记录并告警"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "803000bbf9d398014b011e3b7557fd9fecba4a00",
+      "tree": "8b9953d36e0439c532519e6702d694f05cc49d2f",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T08:57:01Z",
+      "finished_at": "2026-12-23T08:58:48Z",
+      "red_tests": [
+        "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#25] 已扣回订单的一条待佣金维权收到失败后关闭，另一条及待处理保留，资金不变",
+        "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#28] 导入的待佣金维权收到接口失败时保留并告警，后续成功按新报的 300 分扣回一次",
+        "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#29] CREDITED 订单的导入维权已失败，接口再报未带应扣佣金的成功时只告警，记录和资金保持原样",
+        "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#30] CLAWED_BACK 订单的导入维权已失败，接口再报带应扣佣金的成功时只告警，记录和资金保持原样",
+        "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts > [AC-B2-04zzt#31] CLAWED_BACK 订单的导入维权已失败，接口再报未带应扣佣金的成功时只告警，记录和资金保持原样",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#7] 处理中带应扣佣金 400 分，转为等佣金后收到失败，原记录与待处理均关闭",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#8] 处理中带应扣佣金 0 分，转为等佣金后收到失败，原记录与待处理均关闭",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#9] 一条等佣金的维权失败时，另一条等佣金的维权、挂起标记与待处理继续保留",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#10] 最后一条维权失败时解除维权挂起，未处置的新增退件继续保留待处理",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#11] 等佣金的维权失败解除挂起后，先前暂缓入账的受益人份额正常补记一次",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#13] 成功未带应扣佣金时原记录清空应扣佣金并继续等待，后来报失败保持原样",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#14] 订单已扣回，等佣金的维权收到 FAILED 后在原记录关闭，待处理解除且资金不变",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#15] 订单已扣回，等佣金的维权收到 SUCCEEDED 后在原记录关闭，待处理解除且资金不变",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#16] 订单已扣回，等佣金的维权收到 无应扣佣金的成功 后在原记录关闭，待处理解除且资金不变",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#17] 导入的待佣金维权收到接口失败时原样保留并告警，后续接口成功只扣一次",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#18] 已扣回订单中导入的待佣金维权收到接口失败时也原样保留并告警",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#19] 导入渠道报失败时，导入的待佣金维权照常关闭",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#20] 已入账订单的接口维权已失败，再报未带应扣佣金的成功时原样保留并告警",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts > [AC-B2-04zzt#22] 导入维权已失败，接口再报成功时保留原记录并告警"
+      ],
+      "expected": [
+        "test/spec/settlement/rights-result-alignment/credited-followups.int.test.ts",
+        "test/spec/settlement/rights-result-alignment/credited.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "49bcbad1cd5cc805899844cc369364ea0366c731b556289ca254aaa141c4f134"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "8094b7883d17889fc1001c7d7fca3f9a86cb2934",
+    "specs": "ce27a15843677f98c1c8b198e3af0eac340bd498"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
