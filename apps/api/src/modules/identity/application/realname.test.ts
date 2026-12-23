@@ -826,6 +826,20 @@ it('[BR-ID-25][BR-ID-27] 核验结果保存 48 小时：期内撤回后同键按
   expect(t.verify).toHaveBeenCalledTimes(2);
 });
 
+it('[BR-ID-25] 过了保存期、当日次数已满：同键回次数用完，不调用供应商，也不再占次数', async () => {
+  const t = setup();
+  t.verify.mockResolvedValue({ outcome: 'mismatch', provider: 'unit' });
+  await expect(t.submit('key-mmmmmmmm')).resolves.toEqual({ code: 30406 });
+  t.clock.advanceMs(MARK_LIFETIME_MS);
+  for (const key of ['key-1111111a', 'key-2222222b', 'key-3333333c']) {
+    await expect(t.submit(key)).resolves.toEqual({ code: 30406 });
+  }
+  const before = new Map(t.redis.store);
+  await expect(t.submit('key-mmmmmmmm')).resolves.toEqual({ code: 30410 });
+  expect(t.verify).toHaveBeenCalledTimes(4);
+  expect(t.redis.store).toEqual(before);
+});
+
 it('[BR-ID-25][BR-ID-27][BR-ID-06] 保存结果前的判定：在给定事务里先锁本人 users 行再读账号状态', async () => {
   const t = setup();
   const judged = (stage: DeletionStage, reason: string | null = null) => {
