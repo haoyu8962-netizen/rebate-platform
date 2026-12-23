@@ -1,0 +1,31 @@
+id: CT-06zzzzzzzzc
+repo: rebate-platform
+title: '无产出熔断按批准编号放行一次：只放行 F1-08czf 的 Codex 评审、紧接已有 3 次之后的 1 次（approvals 297）'
+type: guard-change
+# 2026-12-23 入账（approvals 297；编排 D10-4396、D10-4540）。依据规划/11 §2.5 失败熔断、§7.1 第 6 类。来由：F1-08czf 的代码评审 2026-12-22 因断网连续 3 次没有产出，熔断打开；负责人同意再起 1 次，要求照常走 bump-attempt 与 codex-run.sh，不绕过。
+# 做：
+# (1) tools/ops/state.ts 加一张写死的放行表，只有一条：批准编号 297、任务 F1-08czf、引擎 codex、方式 review，以及已有 3 次调用的开始时间（2026-12-22T07:57:07Z、08:02:19Z、08:51:23Z）。没有命令行参数、环境变量或配置文件能加条目或放宽；再要放行须另有批准、另开单。
+# (2) taskCalls 只在该任务该引擎的全部已结束调用里最后 3 次恰好就是表里那 3 次时，不把无产出熔断算作打开；其他情况照旧。放行的那次一结束（有产出、无产出、容量错误都算），最后 3 次就不再相同，放行自动失效；仍无产出则连续 4 次，熔断照旧打开。
+# (3) 放行只对评审有效：bump-attempt 的写测、交接、实现类与 breakers 在非评审调用前的检查仍拒绝；breakers 命令补一个可选的调用方式，由 codex-run.sh 传入；不传按不放行。
+# (4) 放行时 calls 与 consecutive_no_output 照实返回（3 与 3），另带批准编号；看板与命令输出写明「按 approvals 297 放行 1 次」。
+# (5) 文件头注释与 tools/agent/README.md 熔断一节各补一句。
+# (6) 补登记（编排 D10-4552）：approvals 297 的 note 补一句：2026-12-22 19:58 对头 723066ee175e 另有一次未经 codex-run.sh 的资金评审，算资金第 1 轮、fail、不作通过证据、计入 10 次。公开文字不写发现内容。F1-08czf 的台账在 #1274 分支里、还没进主干，它的同一句和「依赖本单」由那条线在 #1274 里补。
+# 不做：3 次与 10 次两条线、哪些算无产出、按引擎分开算、轮次上限、settle 都不改；那 3 份记录不挪不改、仍计入 10 次；不动 F1-08czf 的状态文件与运行目录；不起评审（编排起）。
+# 测试（同目录单测，随实现写）：恰好这 3 次时评审可计一轮；写测、交接被拒；第 4 次无产出、容量错误、有产出后再连续 3 次无产出，都重新拦住；少一次或开始时间差一秒不放行；别的任务用同样 3 个时间不放行；独立 Claude 不放行；满 10 次时仍拦；放行表恰好一条，且批准台账里该编号为 granted；codex-run.sh 走真实入口的一条放行与一条第 4 次后拒绝。
+# 可信工具，第三类保护路径，RV2：头报编排，独立评审后由编排按标签流程处理；合并后编排重取可信根再起评审。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/ops/state.ts'
+  - 'tools/ops/state.test.ts'
+  - 'tools/ops/status{,.test}.ts'
+  - 'tools/agent/codex-run.sh'
+  - 'tools/agent/codex-run.test.ts'
+  - 'tools/agent/README.md'
+  - 'ops/approvals.yaml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify:fast'
+status: todo
