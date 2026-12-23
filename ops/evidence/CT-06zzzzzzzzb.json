@@ -1,0 +1,45 @@
+{
+  "risk_note": "CT-06zzzzzzzzb (guard-change; ops/approvals.yaml id 296; orchestrator D10-4405, D10-4555, D10-4612). The review canary measures only what a review is about: apply.ts takes the review type, a spec-test review plants nothing and is n/a (not measured, not a pass); a landing that by its form cannot change a result is passed over (display text files, comment lines, a one-line typeof guard whose answer the strict comparison right after it gives as well), everything else is planted and counted; each row carries the scope of the mutated file, money (MONEY_PATHS) or other. New rows go to review-canary-v2.csv, put in place atomically; the old file is closed and unchanged, and canary-rate.ts prints the two apart. Record and print only: the 80% line, the hit rule, the mutation list, review results, exit codes, rounds and gates do not change. Local copy on macOS at a2d0afaebfa0: codex-run 104 of 104; claude-run, canary and canary-rate 56 of 56; twenty-two broken variants each turned a case red. On the 1786 source files 1 of 386 one-line typeof guards is passed over. Independent review of a2d0afaebfa0 by a read-only subagent of the orchestrator's session (claude-opus-5-6, finished 2026-12-23, D10-4617): can merge, no S1, two S2 and four S3 left as follow-ups; of its own 22 broken variants 4 stayed green (the 80% line, one test that changes nothing with the present mutation list, the JSON text exclusion, the written reason of a failed apply). It did not go through claude-run.sh and has no meta.json: recorded as the optional claude entry, not as claude-independent; after it only text changed (README section 15 and the task file state the premise of the find form). Known, left as follow-ups (S2): a lookup is taken to be harmless on the premise that the element field has the type of the guard, so an optional field and an undefined value make a guard that matters be passed over; a lookup whose list expression uses the guarded variable itself is still passed over (no such code in the repository); a hand-made file with the header and no final newline takes the first row on the header line. Not run with a real codex or claude; the head was not run on the Linux test machine, that is the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, required for RV2; second account). r1 at 231a4166f5f9 fail (one S1: two processes writing the first rows at once could truncate each other's; one S2: the typeof exclusion also took guards that change a result); both changed. r2 at a2d0afaebfa0 pass, two S2 left open and listed as known. Static review, no test was run by the reviewer."
+    },
+    {
+      "reviewer": "claude",
+      "engine": "claude",
+      "model": "claude-opus-5-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 2,
+      "round": 1,
+      "commit": "a2d0afaebfa0ea28ae80ab772bd6d9f2398ba78e",
+      "note": "Read-only subagent started by the orchestrator's session, not the implementer's; finished 2026-12-23 18:43 local time. Not run through tools/agent/claude-run.sh, no meta.json. Verdict of the report: can merge; no S1, two S2 and four S3 left as follow-ups. No real codex or claude canary run, full wrapper suites and Linux not run by the reviewer. After this commit only README section 15 and the task file changed (text)."
+    }
+  ],
+  "task": "CT-06zzzzzzzzb",
+  "spec_commit": "e7243d0c63dad459df9b0904c7dfa5ee12745fb0",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [],
+  "runs": [],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "f2e186530512f9ec2180dcd00fb0055bf0f56d80",
+    "specs": "9d40af53929bec27c7ee2072d022f6494e2dc133"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
