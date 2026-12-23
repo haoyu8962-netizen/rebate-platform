@@ -10,15 +10,26 @@ import {
   type ReactNode,
   type TouchEvent,
 } from 'react';
-import { Button, Card, EmptyState, ListRow, Skeleton } from '../../../../components/base/index.ts';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListRow,
+  Skeleton,
+} from '../../../../components/base/index.ts';
+import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import { RetryPage } from '../../../../components/retry/index.ts';
 import { useApi } from '../../../../shared/api/app-api.ts';
 import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { messagesText, messagesTexts } from '../../../../texts/messages.ts';
+import { CategoryFilters } from '../category-filters.tsx';
 import { Component as PagePending } from '../page-pending.tsx';
 import {
   formatMessageTime,
   isUnread,
+  messageGroup,
+  type MessageGroup,
   markLoadedRead,
   shortTitle,
   targetOf,
@@ -78,10 +89,15 @@ function Page({
 }
 
 /** 页标题由原生导航栏显示，这里只给读屏一个页面标题；「全部已读」在右侧。 */
-function Header({ action }: { action: ReactNode }): ReactElement {
+function Header({ action, summary }: { action: ReactNode; summary?: string }): ReactElement {
   return (
-    <header className="flex min-h-11 items-center justify-end">
+    <header className="flex min-h-11 flex-wrap items-center gap-x-couli-2 [&>button]:ml-auto [&>button]:px-couli-1 [&>button]:py-couli-1 [&>button]:text-couli-footnote [&>button]:leading-couli-footnote">
       <h1 className="sr-only">{messagesTexts.title}</h1>
+      {summary === undefined ? null : (
+        <p className="text-couli-body leading-couli-body font-couli-semibold" aria-live="polite">
+          {summary}
+        </p>
+      )}
       {action}
     </header>
   );
@@ -208,6 +224,17 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
   }
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data]);
+  // The feed has no type or unread-count query. Only summarize the items in the current cache.
+  const [filter, setFilter] = useState<MessageGroup | 'all'>('all');
+  const categories = useMemo(() => {
+    const present = new Set(items.map(messageGroup));
+    return (['orders', 'earnings', 'notices', 'account', 'other'] as const).filter((key) =>
+      present.has(key),
+    );
+  }, [items]);
+  const active = filter !== 'all' && categories.includes(filter) ? filter : 'all';
+  const visible = active === 'all' ? items : items.filter((item) => messageGroup(item) === active);
+  const unread = items.filter(isUnread).length;
   const pageCount = data?.pages.length ?? 0;
   // 「今天 / 昨天 / 同年」按取到数据时的上海日期判断（BR-TEXT-11）。
   const { dataUpdatedAt } = list;
@@ -261,7 +288,7 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
 
   // 滚到底：列表末尾的哨兵进入视口时取下一页；每加载一页重建观察器，短列表也能继续触发。
   const sentinel = useRef<HTMLDivElement>(null);
-  const showSentinel = hasNextPage && !isFetchNextPageError && !refreshFailed;
+  const showSentinel = active === 'all' && hasNextPage && !isFetchNextPageError && !refreshFailed;
   useEffect(() => {
     const target = sentinel.current;
     if (!showSentinel || target === null || typeof IntersectionObserver === 'undefined') return;
@@ -293,6 +320,11 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
             pages: [first],
             pageParams: [null],
           });
+          setFilter((current) =>
+            current !== 'all' && first.items.some((item) => messageGroup(item) === current)
+              ? current
+              : 'all',
+          );
           setRefreshFailure(null);
         },
         (error: unknown) => {
@@ -323,7 +355,7 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
 
   // 首屏失败：H5 加载失败重试页；重试进行中回到骨架。
   if (data === undefined && list.isError && !isFetching) {
-    return <RetryPage onRetry={() => void list.refetch()} />;
+    return <RetryPage failure="content" onRetry={() => void list.refetch()} />;
   }
 
   if (data === undefined) {
@@ -372,9 +404,11 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
   }
 
   // 标已读回过 10007（注销冷静期）后不显示「全部已读」（D10-542，BR-ID-27 细则 W-20）。
+  // The API always marks the whole inbox, including categories hidden by the filter.
   const readAllButton = !cooling ? (
     <Button variant="text" disabled={readingAll} onClick={readAll}>
       {messagesText('messages.read_all')}
+      {active === 'all' ? null : messagesTexts.allCategories}
     </Button>
   ) : null;
 
@@ -399,6 +433,12 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
         </Button>
       </div>
     );
+  } else if (hasNextPage && active !== 'all') {
+    footer = (
+      <Button variant="text" onClick={loadMore} disabled={refreshFailed || isRefreshing}>
+        {messagesTexts.more}
+      </Button>
+    );
   } else if (hasNextPage) {
     footer = (
       <p className={`${CAPTION} px-couli-1 text-center`}>{messagesText('messages.load_more')}</p>
@@ -409,10 +449,23 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
 
   return (
     <Page {...touch}>
-      <Header action={readAllButton} />
+      <Header action={readAllButton} summary={messagesTexts.unreadCount(unread, hasNextPage)} />
       {banner}
-      <Card as="ul" padding="none" className="flex flex-col overflow-hidden">
-        {items.map((message) => (
+      {categories.length > 1 || active !== 'all' ? (
+        <CategoryFilters label={messagesTexts.filter}>
+          {(['all', ...categories] as const).map((key) => (
+            <Chip key={key} selected={active === key} onSelectedChange={() => setFilter(key)}>
+              {messagesTexts.categories[key]}
+            </Chip>
+          ))}
+        </CategoryFilters>
+      ) : null}
+      <Card
+        as="ul"
+        padding="inline"
+        className="flex flex-col overflow-hidden py-couli-2 [&>li>*]:gap-couli-2 [&>li>*]:px-0"
+      >
+        {visible.map((message) => (
           <MessageItem
             key={message.message_id}
             message={message}
@@ -427,34 +480,13 @@ function MessagesList({ api }: { api: H5ApiClient }): ReactElement {
   );
 }
 
-const ROW = 'flex min-h-11 w-full min-w-0 flex-col gap-couli-1 px-couli-4 py-couli-3 text-left';
-
-/** First line: unread mark, title and time. */
-function RowHead({ message, time }: { message: InboxMessage; time: string }): ReactElement {
-  const unread = isUnread(message);
-  return (
-    <span className="flex w-full min-w-0 items-center gap-couli-2">
-      {unread ? (
-        <>
-          <span
-            aria-hidden="true"
-            className="size-2 flex-none rounded-full bg-couli-badge-background"
-          />
-          <span className="sr-only">{messagesText('messages.unread')}</span>
-        </>
-      ) : null}
-      <span className="min-w-0 flex-1 text-couli-body leading-couli-body font-couli-medium text-couli-text-primary [overflow-wrap:anywhere]">
-        {shortTitle(message.title)}
-      </span>
-      <time className={`${CAPTION} flex-none tabular-nums`} dateTime={message.created_at}>
-        {time}
-      </time>
-    </span>
-  );
-}
-
-const BODY =
-  'w-full text-couli-footnote leading-couli-footnote text-couli-text-secondary [overflow-wrap:anywhere]';
+const MESSAGE_PATHS: Record<MessageGroup, string> = {
+  orders: 'M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21ZM9 8h6m-6 4h4',
+  earnings: 'M5 5h14q3 0 3 3v8q0 3-3 3H5q-3 0-3-3V8q0-3 3-3ZM2 10h20m-6 5h2',
+  notices: 'M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v14',
+  account: 'M12 3a4 4 0 1 0 .01 0ZM4 21a8 8 0 0 1 16 0',
+  other: 'M3 5h18v12H9l-5 4v-4H3ZM7 9h10m-10 4h6',
+};
 
 function MessageItem({
   message,
@@ -465,30 +497,60 @@ function MessageItem({
   time: string;
   open: ((message: InboxMessage, target: MessageTarget) => void) | null;
 }): ReactElement {
-  // 长列表：屏幕外的行跳过布局与绘制（规格 §6「长列表虚拟化」的轻量做法）。
-  const item =
-    'border-b border-couli-border-subtle last:border-b-0 [content-visibility:auto] [contain-intrinsic-size:auto_4.5rem]';
   const target = targetOf(message);
-  if (target !== null && open !== null) {
-    // 可点的行：整行一个按钮，以行内容为可访问名（未读、标题、时间、正文）。
-    return (
-      <li className={item}>
-        <ListRow
-          labelFrom="content"
-          title={<RowHead message={message} time={time} />}
-          subtitle={<span className="[overflow-wrap:anywhere]">{message.body}</span>}
-          onClick={() => open(message, target)}
-        />
-      </li>
-    );
-  }
-  // 没有 route 的消息不可点：普通列表项。
+  const onClick = target !== null && open !== null ? () => open(message, target) : null;
+  const unread = isUnread(message);
+  const tone = unread
+    ? 'bg-couli-brand-subtle text-couli-brand-emphasis'
+    : 'bg-couli-background-muted text-couli-text-secondary';
   return (
-    <li className={item}>
-      <div className={ROW}>
-        <RowHead message={message} time={time} />
-        <span className={BODY}>{message.body}</span>
-      </div>
+    <li className="border-b border-couli-border-subtle last:border-b-0 [content-visibility:auto] [contain-intrinsic-size:auto_6rem]">
+      <ListRow
+        labelFrom="content"
+        leading={
+          <span className={`flex size-10 items-center justify-center rounded-couli-pill ${tone}`}>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="size-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d={MESSAGE_PATHS[messageGroup(message)]} />
+            </svg>
+          </span>
+        }
+        title={
+          <span
+            className={`block text-couli-footnote leading-couli-footnote font-couli-semibold [overflow-wrap:anywhere] ${unread ? 'text-couli-text-primary' : 'text-couli-text-secondary'}`}
+          >
+            {unread ? <span className="sr-only">{messagesText('messages.unread')}</span> : null}
+            <span>{shortTitle(message.title)}</span>
+          </span>
+        }
+        subtitle={
+          <span className="mt-couli-1 flex flex-col gap-couli-1 [overflow-wrap:anywhere]">
+            <span>{message.body}</span>
+            <time className={`${CAPTION} tabular-nums`} dateTime={message.created_at}>
+              {time}
+            </time>
+          </span>
+        }
+        trailing={
+          unread ? (
+            <span
+              aria-hidden="true"
+              className="size-2 flex-none rounded-couli-pill bg-couli-badge-background"
+            />
+          ) : onClick === null ? undefined : (
+            <ChevronIcon className="size-4" />
+          )
+        }
+        {...(onClick === null ? {} : { onClick })}
+      />
     </li>
   );
 }

@@ -27,9 +27,23 @@ export function messagesText(key: string, params: Readonly<Record<string, string
 export const messagesTexts = {
   /** 页标题（画板 Messages 导航栏；08 inbox.title.* 是消息种类标题，不是页标题）。 */
   title: '消息中心',
-  /** BR-TEXT-11 相对日期词。 */
-  today: '今天',
-  yesterday: '昨天',
+  categories: {
+    all: '全部',
+    orders: '订单',
+    earnings: '收益',
+    notices: '公告',
+    account: '账号',
+    other: '其他',
+  },
+  filter: '按消息类型筛选',
+  more: '加载更多消息',
+  allCategories: '（所有类别）',
+  unreadCount: (count: number, partial: boolean): string =>
+    count > 0
+      ? (partial ? '已加载消息中' : '') + '有 ' + count + ' 条未读'
+      : partial
+        ? '已加载的消息均已读'
+        : '消息均已读',
   /** 全部加载完后的到底提示。 */
   end: '没有更多消息了',
   /** 下一页加载失败；已显示的消息保留。 */
