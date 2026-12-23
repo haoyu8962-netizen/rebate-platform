@@ -1,0 +1,16 @@
+id: CT-15w
+repo: rebate-platform
+title: 规格：system-permissions.yaml 登记安卓、鸿蒙的网络状态权限（设备注册提前补一次，BR-ID-11）
+type: contract
+# 2026-12-23 入账。负责人当天确认「网络恢复、点登录时提前补一次设备注册」并同意安卓、鸿蒙各加一个网络状态权限（规划仓库 PR 182，docs/changes/20261223-设备注册提前补一次.md），随后要求补登记权限清单。
+# 做法：version 递增；加 android.permission.ACCESS_NETWORK_STATE（rebate-android#25 已进主干）与 ohos.permission.GET_NETWORK_INFO（rebate-harmony#24，先于工程登记）；purpose_key 为 null（不弹窗，也没有对应用途键）。顺带更正鸿蒙 VIBRATE 条目过时的注释。不改契约、代码与文案。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'specs/system-permissions.yaml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm verify'
+status: todo

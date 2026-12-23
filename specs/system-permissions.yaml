@@ -8,9 +8,10 @@
 #   permissions  每条 {type, platform, system_key, feature, purpose_key, phase, builds, source}
 #     type         权限类型（03 §4.9：MVP 为 push、photos；camera 留到 P1）
 #                  另有 vibrate（鸿蒙触感反馈，system_grant 不弹窗；03 §4.9 由下一批规划回写，D10-1160）
-#                  另有 network（网络访问，Android normal / 鸿蒙 system_grant，安装即授予、不弹窗）与
-#                  dynamic_receiver（androidx.core 合并进来的应用内签名级权限，保护不导出的动态广播接收器，
-#                  不弹窗）：均为事实登记，03 §4.9 的类型枚举回写待定（CT-15u）
+#                  另有 network（网络访问与网络状态，Android normal / 鸿蒙 system_grant，安装即授予、不弹窗；
+#                  2026-12-23 已写进 03 §4.9）
+#                  另有 dynamic_receiver（androidx.core 合并进来的应用内签名级权限，保护不导出的动态广播接收器，
+#                  不弹窗）：事实登记，03 §4.9 的类型枚举回写待定（CT-15u）
 #     platform     ios / android / harmony
 #     system_key   iOS 的用途说明键，Android 与鸿蒙的权限名；null = 该端没有要写进工程的键（如 iOS 通知授权
 #                  不需要 Info.plist 用途说明），生成器不写工程声明，但隐私中心「系统权限」一节照样列出
@@ -31,9 +32,9 @@
 # 2026-11-14 已按安卓、鸿蒙两端工程事实登记（CT-15u；iOS 条目本单未改）：安卓 rebate-android origin/main de810b614（各模块 AndroidManifest.xml 的
 #   uses-permission，及本机 Gradle 缓存里依赖 AAR 清单可确认的合并权限）、鸿蒙 rebate-harmony origin/main c7c48e1ea
 #   （各模块 module.json5 的 requestPermissions）。两端工程目前都只声明网络权限；通知、相册写入尚未接入，不登记。
-# TODO(规划/03 §4.9): SDK 权限逐项核对（以合并后清单 / 最终产物为准）、network 与 dynamic_receiver 两类的规划回写、
+# TODO(规划/03 §4.9): SDK 权限逐项核对（以合并后清单 / 最终产物为准）、dynamic_receiver 一类的规划回写、
 #   新增条目的用途文案键（purpose_key 现为 null，等法务，06 Q-F14）— blocked on 规划回写与法务文案。
-version: '3'
+version: '4'
 permissions:
   - type: photos
     platform: ios
@@ -51,8 +52,7 @@ permissions:
     phase: MVP
     builds: [debug, staging, release]
     source: own
-  # 注意（CT-15u 核对）：rebate-harmony origin/main c7c48e1ea 的各模块 module.json5 未声明 ohos.permission.VIBRATE，
-  # 本条是先于工程登记的计划条目；保留不动，工程与清单的差异待鸿蒙端接入触感反馈时消除。
+  # CT-15u 登记时鸿蒙工程还没声明本条；CT-15w 核对 rebate-harmony origin/main 022f9fa7e，entry 的 module.json5 已声明，差异已消除。
   - type: vibrate
     platform: harmony
     system_key: ohos.permission.VIBRATE
@@ -70,6 +70,15 @@ permissions:
     phase: MVP
     builds: [debug, staging, release]
     source: own
+  # 网络状态两条（CT-15w；负责人 2026-12-23 确认，规划 BR-ID-11「设备注册提前补一次」、03 §4.9）。
+  - type: network
+    platform: android
+    system_key: android.permission.ACCESS_NETWORK_STATE
+    feature: 判断有没有可用网络，网络恢复时提前补一次设备注册（BR-ID-11；normal 权限，安装即授予、不弹窗）
+    purpose_key: null
+    phase: MVP
+    builds: [debug, staging, release]
+    source: own
   - type: dynamic_receiver
     platform: android
     system_key: com.couli.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
@@ -82,6 +91,15 @@ permissions:
     platform: harmony
     system_key: ohos.permission.INTERNET
     feature: 网络访问（接口请求、Web 组件页面；system_grant，安装即授予、不弹窗）
+    purpose_key: null
+    phase: MVP
+    builds: [debug, staging, release]
+    source: own
+  # 先于工程登记：鸿蒙的声明在 rebate-harmony#24，写本条时还没合并。
+  - type: network
+    platform: harmony
+    system_key: ohos.permission.GET_NETWORK_INFO
+    feature: 判断有没有可用网络，网络恢复时提前补一次设备注册（BR-ID-11；system_grant，安装即授予、不弹窗）
     purpose_key: null
     phase: MVP
     builds: [debug, staging, release]
