@@ -13,12 +13,14 @@ import {
 } from './model.ts';
 import { t } from '../../../../shared/texts.ts';
 import { Value } from '../amount.tsx';
+import { loadFailureDescription } from '../load-failure.ts';
 
 export type Column = 'self' | 'share';
 
 interface CompareProps {
-  refreshError?: string | null;
-  onRetry?: () => void;
+  refreshError?: unknown;
+  errorCount?: number;
+  onRetry?: (() => void) | undefined;
   pending?: boolean;
   summary: EarningsSummary;
   platform: EarningsPlatform | null;
@@ -37,6 +39,7 @@ export function MonthCompare({
   onRetry,
   pending = false,
   refreshError = null,
+  errorCount = 0,
 }: CompareProps): ReactElement {
   const table = useRef<HTMLTableElement>(null);
   const retryFocused = useRef(false);
@@ -87,10 +90,10 @@ export function MonthCompare({
         />
         {missing ? (
           <div className="flex flex-wrap items-center justify-between gap-couli-2 py-couli-3">
-            <div role="alert">
-              <p className="font-couli-semibold">{refreshError ?? t('state.load_failed.title')}</p>
+            <div key={errorCount} role={pending ? undefined : 'alert'}>
+              <p className="font-couli-semibold">{t('state.load_failed.title')}</p>
               <p className="text-couli-caption leading-couli-caption text-couli-text-secondary">
-                {t('state.load_failed.desc')}
+                {loadFailureDescription(refreshError)}
               </p>
             </div>
             {onRetry && (
@@ -102,7 +105,12 @@ export function MonthCompare({
                   retryFocused.current = false;
                 }}
               >
-                <Button variant="secondary" loading={pending} onClick={onRetry}>
+                <Button
+                  variant="secondary"
+                  loading={pending}
+                  loadingLabel={t('state.loading')}
+                  onClick={onRetry}
+                >
                   {t('state.retry')}
                 </Button>
               </div>
@@ -161,6 +169,7 @@ export function MonthCompare({
           <p>{earningsTexts.billing}</p>
           <p>{earningsTexts.orderPath[selected]}</p>
           <p>{earningsTexts.postingPath[selected]}</p>
+          {platform !== null && <p>{earningsTexts.ledgerPlatforms}</p>}
         </section>
       </div>
     </Sheet>

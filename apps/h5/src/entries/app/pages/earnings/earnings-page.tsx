@@ -257,8 +257,9 @@ function Dashboard({ api }: { api: H5ApiClient }): ReactElement {
       ) : (
         <>
           <MonthCompare
-            refreshError={refreshError}
-            onRetry={refresh}
+            refreshError={settledError}
+            errorCount={summary.errorUpdateCount}
+            onRetry={errorCode === 10405 ? undefined : refresh}
             pending={summary.isFetching}
             summary={data}
             platform={platform ?? null}

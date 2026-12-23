@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../../../shared/api/app-api.ts';
-import type { H5ApiClient } from '../../../../shared/api/index.ts';
+import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { createQueryClient, createQueryProvider } from '../../../../shared/query.ts';
 import { t } from '../../../../shared/texts.ts';
 import { earningsText, earningsTexts } from '../../../../texts/earnings.ts';
@@ -98,8 +98,8 @@ it('[AC-B4-08-EARNINGS-UNIT#3] 邀请收益单独说明入账与隐私，仅使�
   await user.click(await screen.findByRole('button', { name: earningsTexts.checkInvitation }));
   const note = screen.getByRole('dialog').textContent;
   expect(note).toContain(earningsTexts.checkReferral);
-  expect(note).toContain('只统计邀请分佣入账');
-  expect(note).toMatch(/扣回.*奖励.*不计入/);
+  expect(note).toContain('包括邀请分佣入账和好友推广奖励');
+  expect(note).toContain('扣回、补差、邀请奖励不计入已结算金额');
   expect(request).toHaveBeenCalledExactlyOnceWith('GET', '/v1/earnings/summary', {
     params: { query: {} },
   });
@@ -188,7 +188,7 @@ it.each([earningsTexts.compareColumn.self, earningsTexts.statistics])(
   },
 );
 
-it('按月对比重试时保持焦点、拦截连点，失败在弹层播报，再试成功恢复表格', async () => {
+it('[AC-F1-12b-EARN#25] 按月对比重试保持焦点，不重复请求，同文失败再播报，成功恢复表格', async () => {
   const user = userEvent.setup();
   const request = mount({ ...summary, share: null });
   let fail!: () => void;
@@ -202,13 +202,18 @@ it('按月对比重试时保持焦点、拦截连点，失败在弹层播报，�
   const dialog = within(screen.getByRole('dialog'));
   const share = dialog.getByRole('radio', { name: earningsText('earnings.section.share') });
   await user.click(share);
+  const initial = dialog.getByRole('alert');
+  expect(dialog.queryByText(earningsTexts.ledgerPlatforms)).toBeNull();
   const retry = dialog.getByRole('button', { name: t('state.retry') });
   await user.dblClick(retry);
   await waitFor(() => expect(retry.getAttribute('aria-busy')).toBe('true'));
+  expect(retry.textContent).toBe(t('state.loading'));
   expect(request).toHaveBeenCalledTimes(2);
   expect(document.activeElement).toBe(retry);
   fail();
-  await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain(t('h5.load_failed')));
+  const failure = await dialog.findByRole('alert');
+  expect(failure).not.toBe(initial);
+  expect(failure.textContent).toBe(t('state.load_failed.title') + t('state.load_failed.desc'));
   expect(document.activeElement).toBe(retry);
   await user.click(dialog.getByRole('button', { name: t('state.retry') }));
   expect(await dialog.findByRole('table')).toBeTruthy();
@@ -216,3 +221,23 @@ it('按月对比重试时保持焦点、拦截连点，失败在弹层播报，�
   expect(document.activeElement).toBe(dialog.getByRole('table'));
   expect(request).toHaveBeenCalledTimes(3);
 });
+
+it.each([10405, 50001, 50302])(
+  '[AC-F1-12b-EARN#24] 按月对比重试返回 %i 只显示对应说明，版本过低时不再重试',
+  async (code) => {
+    const user = userEvent.setup();
+    const request = mount({ ...summary, share: null });
+    request.mockRejectedValueOnce(new ApiError(code, 'raw'));
+    const compare = await screen.findByRole('button', { name: earningsTexts.compareColumn.self });
+    await user.click(compare);
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: earningsText('earnings.section.share') }));
+    await user.click(dialog.getByRole('button', { name: t('state.retry') }));
+    await dialog.findByText(t(`error.${code}`));
+    expect(dialog.getByRole('alert').textContent).toBe(
+      t('state.load_failed.title') + t(`error.${code}`),
+    );
+    expect(dialog.queryByRole('button', { name: t('state.retry') }) === null).toBe(code === 10405);
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);

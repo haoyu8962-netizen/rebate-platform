@@ -43,6 +43,7 @@ it('[AC-B4-08-COMPARE-UNIT#1] 自购与分享只比较当前平台的两个月�
   const change = vi.fn();
   render(<Fixture onMonth={change} />);
   const table = within(screen.getByRole('table'));
+  expect(screen.getByText('余额流水不分平台。')).toBeTruthy();
   expect(table.getByText('¥1.15')).toBeTruthy();
   expect(table.getByText('-¥5.2')).toBeTruthy();
   expect(table.queryByText('¥12.5')).toBeNull();
@@ -50,6 +51,7 @@ it('[AC-B4-08-COMPARE-UNIT#1] 自购与分享只比较当前平台的两个月�
   expect(table.getByText('¥12.5')).toBeTruthy();
   expect(table.queryByText('¥1.15')).toBeNull();
   expect(screen.getByText(earningsTexts.orderPath.share)).toBeTruthy();
+  expect(screen.getByText('余额流水不分平台。')).toBeTruthy();
   await user.click(
     screen.getByRole('button', {
       name: earningsTexts.viewSummary(earningsText('earnings.period.last_month')),
