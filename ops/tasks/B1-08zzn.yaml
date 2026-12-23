@@ -14,6 +14,7 @@ type: impl
 # 知悉：BR-FUND-06 ② 里「只凭订单平台修改时间判为已回应的要告警」一句，换成共用判断后是否保留，由编排在规则补句里定。
 # 来由与证据：本机有一份旧实现，(2)(3) 与上面不一致，不能直接用。资金类，走 money 评审。规则测试由 Codex 新会话先写、在主干上因断言而红，再对照材料（rights-amount-unreadable，实现方起草，已回应判断与失败重开的预期要先重写）。证据边界：合成的联盟数据，CAP-TB-08 待实测。
 # 不在本单、登 FU：FU-RIGHTS-60D-ALERT、FU-RIGHTS-CLOSED-BY-OLDER-SETTLEMENT（含 BR-FUND-22 细则「恢复时还在等应扣佣金的维权」）、FU-RIGHTS-ANSWERED-BACKFILL-CHECK。
+# 另登两条后续，不在本单：FU-JD-PDD-STALE-REPORT-OVERWRITE（编排 D10-4411）——京东、拼多多的订单回报按平台时间先后处理，先看 B2-19d 能覆盖多少，两家用各自的适配器再跑，各自入账正式打开前做完；FU-PUNISH-LONG-ORDER-NO（编排 D10-4467）——违规行单号超过长度上限时按坏行处理。
 refs: [BR-CALC-26, BR-FUND-06, BR-FUND-07, BR-FUND-08, BR-FUND-22]
 refs_hash:
   BR-CALC-26: 0276e937bbea

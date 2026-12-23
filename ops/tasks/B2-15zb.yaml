@@ -17,6 +17,7 @@ type: test-change
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。另在 B2-15za 的分支上连同本单跑一遍 test/spec/payment，须全绿。
 # 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B2-15za 规则测试全文与它第 1、2 轮评审的必改意见，请评审员一并回答两份合起来是否都有用例守住。
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、真队列与假渠道、测试业务类型，没有接真实支付渠道。
+# 后续，补主动查询一路的测试：FU-PAY-QUERY-SMALL-POOL-SPEC——连接池只有一条连接时查询任务仍能完成；FU-PAY-STATES-EXCLUDE-DEFAULT-SPEC——成功清单配置后不含默认值的，渠道答默认值时不算成功。
 refs: [BR-PAY-01, BR-PAY-04, BR-PAY-05, BR-PAY-06]
 refs_hash:
   BR-PAY-01: 1e194c503a3e

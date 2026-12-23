@@ -28,4 +28,4 @@ accept:
   - 'pnpm verify'
   - 'test/spec/settlement/**'
   - 'test/spec/orders/**'
-status: todo
+status: done
