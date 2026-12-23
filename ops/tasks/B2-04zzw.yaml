@@ -12,6 +12,7 @@ type: test-change
 #   zzu#17–#19 差错单确认与入口开关；#20 核对任务各投一次；#21、#25、#27 京东退件；#22 账单拆批与容差；#23 结算周期；#24、#26 开关关闭时的取值；#28、#29 执行中关开关即停。
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。② 由 Codex 写；评审由独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮，附 B2-04zzu 规则测试全文与必改意见，并回答两份合起来是否都有用例守住。
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库与合成数据，没有真实联盟数据与生产负载。
+# 后续，FU-TOOLS-TEST-CI-TIMEOUT（编排 D10-4488、D10-4489，与本单无关，只在它的 CI 上遇到）：verify-unit 里 tools 的三条用例偶尔超过各自的时限。codex-run.test.ts 两条 64.7、71.7 秒（时限 60）；verify-container.services 的「host services: --fast…」31.4、32.0 秒（时限 30）。原因没查；做法先量平时时长，再定少并行、分片还是调时限。暂不派工，再出现一次立即派。
 # prettier-ignore
 refs: [BR-ATTR-26, BR-FUND-01, BR-FUND-02, BR-FUND-03, BR-FUND-04, BR-FUND-18, BR-FUND-19, BR-FUND-20]
 refs_hash:
@@ -31,4 +32,5 @@ test_paths: # 都是新文件
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/{settlement,orders}/**']
-status: todo
+status: done
+pr: 1306

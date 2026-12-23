@@ -11,6 +11,7 @@ type: impl
 # 不在本单：分享页与口令兑换（share-page.ts、share-page-reads.ts）由编排 D10-4358 拆为 B1-06zr，另行入账。其余 link 登记入口的推广位按所用联盟账号取，另立 B1-06zt。登 FU：幂等结果与业务同一事务提交；淘宝授权绑定提交也只用自己的连接。
 # 规则：D10-4358 定的 BR-ATTR-05、BR-ATTR-10、BR-ID-22 补句（没有生效分享位回 50301、备案查询失败回 50303 等）已合入 couli #174、本卡指纹已随 SPEC_REF 更新；与原文不同的以原文为准。
 # 证据边界：测试机真库；(1) 为京东、拼多多真实适配器加假上游，淘宝真实适配器整条路径没有跑；(2)(3) 为演示适配器。拼多多备案按推广位生效待 CAP-PDD-05，staging 与真实平台都没有跑。
+# 后续，FU-CLIENT-SHARE-FILING-JUMP（编排 D10-4470）：分享返回备案指引时，iOS、Android 客户端要接上打开备案页的入口，拼多多分享入口开放前做完；鸿蒙做分享页时一并做。
 refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
 refs_hash:
   BR-ATTR-05: 06664391f2d7
@@ -34,4 +35,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/linking/**'
   - 'test/spec/union/**'
-status: todo
+status: done
+pr: 1305

@@ -14,6 +14,7 @@ type: test-change
 # 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B2-06k 规则测试全文与它各轮的必改意见，请评审员一并回答两份合起来是否都有用例守住。
 # 不在本单：复核与落账、复核与人工处置并行的对照，另见 FU-PAYOUT-REVIEW-RACE-CONTROLS。
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库与演示通道，没有真实支付宝转账。
+# 后续，FU-PAYOUT-RECOVERY-NO-FALSE-ALERT-SPEC（编排 D10-4496）：规则测试评审第 1 轮留下的一条，#16 各种不该补投的单，还没有断言「也不发恢复告警」。
 refs: [BR-WDR-13, BR-WDR-14, BR-WDR-17, BR-WDR-23]
 refs_hash:
   BR-WDR-13: fb71b383dbfb

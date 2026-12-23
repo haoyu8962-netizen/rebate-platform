@@ -17,6 +17,7 @@ type: impl
 # 不在本任务、登 FU（明细留本机）：FU-ADMIN-ANOMALY-REFUND-PROCESSING（异常收款页签接现有的退款单列表读接口，负责人定本次不做，收款支付解冻前做完）；FU-ADMIN-PAY-RESOLVE-STEPUP（【立即查询】的验证流程按 BR-PAY-05 ③ 现文对齐）。
 # 已知、未改：重新读取只反映读取那一刻的记录，还在处理的请求可能稍后才出现；支付单详情与异常收款两处都是，页面以提示核对为准。
 # 证据边界：jsdom 与假服务端；界面在假数据预览里实际操作过，没有接真实支付渠道。
+# 后续四条（#1297 独立复核，编排 D10-4451），都在收款支付解冻之前做完：FU-ADMIN-PAY-ORDER-UNANSWERED-MARK，支付单详情照异常收款的做法，离开再回来重开时也提示先核对；FU-ADMIN-PAY-QUERY-MALFORMED-ANSWER，【立即查询】的应答缺字段或单号不符时按未确认提示；受理提示按退款单状态区分；FU-ADMIN-PAY-UNCONFIRMED-SPEC-GAPS，补两处用例：发送中不能关对话框、标记按异常收款区分。
 refs: [BR-PAY-05, BR-PAY-06]
 refs_hash:
   BR-PAY-05: fcfe2b4e2346
