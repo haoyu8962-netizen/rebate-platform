@@ -1,5 +1,11 @@
-import { expect, it } from 'vitest';
-import { taobaoRefundArchiveBody, taobaoRefundTradeIds } from './refunds.ts';
+import { expect, it, vi } from 'vitest';
+import type { RejectedRefundRow } from '../../domain/types.ts';
+import {
+  mapTaobaoRefund,
+  parseTaobaoRefundBody,
+  taobaoRefundArchiveBody,
+  taobaoRefundTradeIds,
+} from './refunds.ts';
 
 const A = '2900000000000009001';
 const B = '2900000000000009002';
@@ -54,4 +60,57 @@ it('[AC-B1-04zgb-UNIT#3] 重复键：data.result 写两遍且胜出那份里有�
   expect(
     taobaoRefundArchiveBody(body(`[{"tb_trade_id":"${A}","tb_trade_id":"${A}"}]`), new Set([A])),
   ).toBe(body(`[{"tb_trade_id":"${A}"}]`));
+});
+
+const LIKE = new Date('2026-11-06T04:00:00.000Z');
+
+/** 一条字段齐全的维权行，`changes` 覆盖其中几个字段（undefined 为去掉）。 */
+function mapped(changes: Record<string, unknown>) {
+  const row = {
+    tb_trade_id: A,
+    refund_suit_id: '3300000000000009001',
+    refund_status: 12,
+    tk_commission_fee_refund: '2.00',
+    tk_commission_alimm_refund_fee: '0.20',
+    tk_commission_agent_refund_fee: '0.00',
+    tk_subsidy_fee_refund: '0.50',
+    tk_subsidy_alimm_refund_fee: '0.05',
+    tk_subsidy_agent_refund_fee: '0.00',
+    ...changes,
+  };
+  const warn = vi.fn();
+  const left: Omit<RejectedRefundRow, 'raw_payload_id'>[] = [];
+  const input = parseTaobaoRefundBody(body(`[${JSON.stringify(row)}]`)).rows[0];
+  const refund = mapTaobaoRefund(input, LIKE, warn, (one) => left.push(one));
+  return { refund, warnings: warn.mock.calls.map(([event]) => event as unknown), left };
+}
+
+it.each([
+  [12, 'tk_commission_fee_refund', undefined, 'taobao_refund_row_skipped', A],
+  [3, 'tk_commission_fee_refund', 'synthetic', 'taobao_refund_row_skipped', A],
+  [4, 'tk_commission_alimm_refund_fee', undefined, 'taobao_refund_row_skipped', A],
+  [12, 'tk_subsidy_alimm_refund_fee', '9.99', 'taobao_refund_negative', A],
+  [12, 'refund_suit_id', '33\u000001', 'taobao_refund_row_skipped', A],
+  [12, 'tb_trade_id', '29\u000001', 'taobao_refund_row_skipped', null],
+] as const)(
+  '[AC-B1-08zzm-UNIT#17] 状态 %s、%s 读不懂（%j）：不交出维权，告警 %s 一次，坏行带读得出的单号',
+  (status, field, value, event, orderId) => {
+    const { refund, warnings, left } = mapped({ refund_status: status, [field]: value });
+    expect(refund).toBeNull();
+    expect(warnings).toEqual([expect.objectContaining({ event })]);
+    expect(left).toEqual([
+      {
+        order_id: orderId,
+        detail: expect.stringMatching(new RegExp(`^${event} field=`)),
+        row_hash: expect.stringMatching(/^[0-9a-f]{32}$/),
+      },
+    ]);
+  },
+);
+
+it('[AC-B1-08zzm-UNIT#18] 状态码未登记的维权照常交出（状态为 null）并告警，不算坏行', () => {
+  const { refund, warnings, left } = mapped({ refund_status: 99 });
+  expect(refund).toMatchObject({ refund_fen: 200n, rights_status: null });
+  expect(warnings).toEqual([{ event: 'taobao_refund_status_unknown', field: 'refund_status' }]);
+  expect(left).toEqual([]);
 });

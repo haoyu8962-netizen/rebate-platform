@@ -12,14 +12,18 @@
 //   alimm / agent 两项只校验、不相减）；subsidy_refund_fen = tk_subsidy_fee_refund −
 //   tk_subsidy_alimm_refund_fee − tk_subsidy_agent_refund_fee；refund_fen = base_refund_fen。各金额先按 BR-CALC-26 yuanStrToFen 单独
 //   取分（JSON 数字取原文），补贴再相减。必需字段缺失 / 非法 → 跳过该条并告警；补贴差为负 → 跳过并告警。
+//   ctx.rowErrors = 'collect' 时跳过的行另列在 RefundPage.rejected（单号、原因、内容指纹），由 orders 进待处理。
+//   tb_trade_id、refund_suit_id 含数据库存不下的字符（NUL，taobaoStorableText）按非法单号处理：跳过该条并告警，
+//   tb_trade_id 读不出，不查自家订单、不取锁。
 // - rights_status（B1-04zza，D10-645 ②）：refund_status 4 / 11 → PROCESSING；2 / 12 / 13 → SUCCEEDED；
-//   3 → FAILED；14 / 15 → CLOSED_NO_CHARGE；缺失或别的码 → null（不当成功）。
+//   3 → FAILED；14 / 15 → CLOSED_NO_CHARGE；缺失或别的码 → null（不当成功），照常返回并告警。
 // - 维权记录没有推广位字段：union 侧不过滤，原样返回；是否凑狸订单由 orders / funds 按已入库订单匹配。
 // - B1-04zzu（D10-796 ② 甲）：注入 TaobaoOwnOrderReader 时，维权请求的归档只存 tb_trade_id 读不出、或是凑狸
 //   已入库淘宝订单的行（别家维权原文不入库）；listRefunds 返回的条目、nextCursor、告警都不变。
 // TODO(规划/11 §4.5): 明细字段按文档写（录制窗口内 0 条），待大淘客维权录制复核 — blocked on 大淘客录制
 import type {
   RefundQueryOpt,
+  RejectedRefundRow,
   TimeWindow,
   UnionError,
   UnionRefund,
@@ -40,7 +44,7 @@ import {
   taobaoUnavailable,
   windowSeconds,
 } from './orders.ts';
-import { taobaoRawJsonText } from './raw-json.ts';
+import { taobaoRawJsonText, taobaoRowHash, taobaoStorableText } from './raw-json.ts';
 
 /**
  * Refund warnings. None carries an order number, a refund id or an amount:
@@ -48,14 +52,24 @@ import { taobaoRawJsonText } from './raw-json.ts';
  *   tk_*_refund amounts) was missing or invalid; `field` is the upstream field name;
  * - taobao_refund_negative: subsidy_refund_fen came out negative (`field` names it); the refund
  *   was left out;
- * - taobao_refund_field_invalid: an optional field was invalid and became null (`field`).
+ * - taobao_refund_field_invalid: an optional field was invalid and became null (`field`);
+ * - taobao_refund_status_unknown: refund_status was missing or a code not listed; the refund is
+ *   returned with rights_status null, which the order sync does not record.
+ * listRefunds reports a page's rows of one event and `field` together (`count`) and adds
+ * `raw_payload_id`, the archive row of that page. A row may be missing there: the archive keeps only
+ * rows of 凑狸's stored orders and rows whose tb_trade_id cannot be read (taobaoRefundArchiveBody).
  */
 export type TaobaoRefundWarningEvent =
-  'taobao_refund_row_skipped' | 'taobao_refund_negative' | 'taobao_refund_field_invalid';
+  | 'taobao_refund_row_skipped'
+  | 'taobao_refund_negative'
+  | 'taobao_refund_field_invalid'
+  | 'taobao_refund_status_unknown';
 
 export interface TaobaoRefundWarning {
   readonly event: TaobaoRefundWarningEvent;
   readonly field?: string;
+  readonly count?: number;
+  readonly raw_payload_id?: string;
 }
 
 /**
@@ -73,13 +87,20 @@ export type TaobaoOwnOrderReader = (
 
 /**
  * B1-04zzu: tb_trade_id of a refund row as mapTaobaoRefund reads it (requiredId): a string that is
- * not blank and not "--" as is, a JSON integer literal as its decimal text; otherwise (missing,
- * JSON null, blank, "--", another type, or a row that is not an object) null, i.e. unreadable.
+ * not blank, not "--" and storable (taobaoStorableText) as is, a JSON integer literal as its
+ * decimal text; otherwise (missing, JSON null, blank, "--", NUL, another type, or a row that is not
+ * an object) null, i.e. unreadable.
  */
 function refundTradeId(row: unknown): string | null {
   if (!isRecord(row) || row instanceof TaobaoRawNumber) return null;
-  const value = row.tb_trade_id;
-  if (typeof value === 'string') return value.trim() === '' || value === '--' ? null : value;
+  return idText(row.tb_trade_id);
+}
+
+/** A key text as requiredId takes it, or null. */
+function idText(value: unknown): string | null {
+  if (typeof value === 'string') {
+    return value.trim() === '' || value === '--' || !taobaoStorableText(value) ? null : value;
+  }
   return taobaoDecimalId(value);
 }
 
@@ -385,14 +406,12 @@ class Skip {
   }
 }
 
-/** An id: JSON integer → decimal text, a non-blank string as is; otherwise the row is skipped. */
+/**
+ * An id: JSON integer → decimal text, a non-blank storable string as is; otherwise the row is
+ * skipped.
+ */
 function requiredId(row: Record<string, unknown>, field: string): string {
-  const value = row[field];
-  if (typeof value === 'string') {
-    if (value.trim() === '' || value === '--') throw new Skip('taobao_refund_row_skipped', field);
-    return value;
-  }
-  const id = taobaoDecimalId(value);
+  const id = idText(row[field]);
   if (id === null) throw new Skip('taobao_refund_row_skipped', field);
   return id;
 }
@@ -418,21 +437,39 @@ function difference(parts: readonly [bigint, bigint, bigint], name: string): big
   return net;
 }
 
+function rejectedRow(
+  row: unknown,
+  warning: TaobaoRefundWarning,
+): Omit<RejectedRefundRow, 'raw_payload_id'> {
+  return {
+    order_id: refundTradeId(row),
+    detail: `${warning.event}${warning.field === undefined ? '' : ` field=${warning.field}`}`,
+    row_hash: taobaoRowHash(row),
+  };
+}
+
 /**
- * One data.result row → UnionRefund, or null when it is left out (warned). Optional fields that
- * are invalid become null and are warned once each; missing / JSON null / "--" are plain null.
+ * One data.result row → UnionRefund, or null when it is left out (warned, and handed to `reject`
+ * when given). Optional fields that are invalid become null and are warned once each; missing /
+ * JSON null / "--" are plain null.
  */
-export function mapTaobaoRefund(input: unknown, like: Date, warn: Warn): UnionRefund | null {
-  if (!isRecord(input)) {
-    warn?.({ event: 'taobao_refund_row_skipped' });
+export function mapTaobaoRefund(
+  input: unknown,
+  like: Date,
+  warn: Warn,
+  reject?: (row: Omit<RejectedRefundRow, 'raw_payload_id'>) => void,
+): UnionRefund | null {
+  const leftOut = (warning: TaobaoRefundWarning): null => {
+    warn?.(warning);
+    reject?.(rejectedRow(input, warning));
     return null;
-  }
+  };
+  if (!isRecord(input)) return leftOut({ event: 'taobao_refund_row_skipped' });
   try {
     return mapRow(input, like, warn);
   } catch (error) {
     if (!(error instanceof Skip)) throw error;
-    warn?.({ event: error.event, field: error.field });
-    return null;
+    return leftOut({ event: error.event, field: error.field });
   }
 }
 
@@ -468,6 +505,10 @@ function mapRow(row: Record<string, unknown>, like: Date, warn: Warn): UnionRefu
   // Same evaluation order as before, so the optional-field warnings keep their order.
   const showReturnFen = optionalFen('show_return_fee');
   const refundStatus = optionalText('refund_status');
+  const rightsStatus = taobaoRightsStatus(refundStatus);
+  if (rightsStatus === null) {
+    warn?.({ event: 'taobao_refund_status_unknown', field: 'refund_status' });
+  }
   return Object.freeze({
     order_id: orderId,
     refund_id: refundId,
@@ -477,7 +518,7 @@ function mapRow(row: Record<string, unknown>, like: Date, warn: Warn): UnionRefu
     subsidy_refund_fen: subsidyFen,
     show_return_fen: showReturnFen,
     refund_status: refundStatus,
-    rights_status: taobaoRightsStatus(refundStatus),
+    rights_status: rightsStatus,
     refund_created_at: time('tk_refund_time'),
     refund_finished_at: time('tk_refund_suit_time'),
     modified_at: time('modified_time'),

@@ -82,3 +82,27 @@ it('[AC-B1-04g-UNIT#11] 传输抛出的非 UnionError 转为 upstream_unavailabl
   expect(error.message).not.toContain('raw-transport-detail');
   expect(error.cause).toBeUndefined();
 });
+
+it('[AC-B1-08zzm-UNIT#16] 按单号查单：collect 下映射拒绝的订单仍抛 invalid_dto，错误另带坏行、不随错误自身字段带出单号；不传 collect 或读不出单号时不带', async () => {
+  const ctx = { appId: 'unit', requestId: 'unit', purpose: 'order_sync' } as const;
+  const refusal = (answer: unknown, rowErrors?: 'collect') => {
+    const { adapter } = setup({
+      transport: async () => ({
+        status: 200,
+        headers: {},
+        body: JSON.stringify({ order_detail_response: answer }),
+      }),
+    });
+    return failure(() =>
+      adapter.getPddOrderDetail('unit-number', { ...ctx, ...(rowErrors && { rowErrors }) }),
+    );
+  };
+  const refused = await refusal({ order_sn: 'unit-refused-order' }, 'collect');
+  expect(refused.code).toBe('invalid_dto');
+  expect(refused.rejectedRow).toMatchObject({ sub_order_id: 'unit-refused-order' });
+  expect(JSON.stringify({ ...refused, message: refused.message })).not.toContain(
+    'unit-refused-order',
+  );
+  expect((await refusal({ order_sn: 'unit-refused-order' })).rejectedRow).toBeNull();
+  expect((await refusal({}, 'collect')).rejectedRow).toBeNull();
+});

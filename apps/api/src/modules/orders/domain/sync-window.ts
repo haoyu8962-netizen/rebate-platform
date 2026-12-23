@@ -108,6 +108,28 @@ export function clampedIncrementStartMs(
   return startMs < floorMs - RESCAN_CURSOR_TOLERANCE_MS ? floorMs : null;
 }
 
+/**
+ * How far back the platforms answer order queries, counted from the moment of the query: the jd and
+ * pdd adapters check it themselves, Taobao's upstream does (CAP-TB-07).
+ */
+const ORDER_QUERY_REACH_MS = 90 * 86_400_000;
+
+/** How far inside that reach a moved start is put: the window is still being paged through later. */
+const REACHABLE_START_MARGIN_MS = 5 * 60_000;
+
+/**
+ * B1-09i: where the fetch of a window fixed at dispatch starts when its job runs at `nowMs`. Its
+ * own start while that is within reach; otherwise REACHABLE_START_MARGIN_MS inside the reach, but
+ * at most half of what is left of the window, so that a short one is fetched too; null when all of
+ * it is out of reach. Only the start moves: a window's end stays as dispatched (规划/02 §7.1).
+ */
+export function reachableStartMs(startMs: number, endMs: number, nowMs: number): number | null {
+  const oldestMs = nowMs - ORDER_QUERY_REACH_MS;
+  if (startMs >= oldestMs) return startMs;
+  if (endMs <= oldestMs) return null;
+  return oldestMs + Math.min(REACHABLE_START_MARGIN_MS, Math.floor((endMs - oldestMs) / 2));
+}
+
 /** B1-04zt: a window this long or shorter is not halved any further (规划/02 §7.1). */
 export const WINDOW_HALVING_MIN_SPAN_MS = 60_000;
 

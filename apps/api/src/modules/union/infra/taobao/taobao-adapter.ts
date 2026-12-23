@@ -86,7 +86,11 @@ import {
   type OrderQueryOpt,
   type Page,
   type PunishmentQueryOpt,
+  type PunishPage,
+  type RefundPage,
   type RefundQueryOpt,
+  type RejectedPunishRow,
+  type RejectedRefundRow,
   type ResolvedLink,
   type SearchQuery,
   type ServiceFeeBpReader,
@@ -441,6 +445,48 @@ const DETAIL_SUB_CODES: TaobaoSubCodeMap = Object.freeze({
 
 function archiveOf(ctx: CallCtx, kind: 'query' | 'convert' | 'order'): ArchiveContext {
   return { appId: ctx.appId, kind };
+}
+
+interface PageWarning {
+  readonly event: string;
+  readonly field?: string;
+  readonly count?: number;
+  readonly raw_payload_id?: string;
+}
+
+/** The archive row id the archiving transport attached to the response, never a value of the body. */
+function archiveRowId(response: UnionTransportResponse): string | null {
+  const id: unknown = Reflect.get(response, 'raw_payload_id');
+  return typeof id === 'string' && /^[0-9]+$/.test(id) ? id : null;
+}
+
+/**
+ * The row warnings of one page: those of the same event and field are handed to the hook as one,
+ * `count` being the number of rows, in the order each first came up. Each also names the archive row
+ * of the page (the raw_payload_id the archiving transport attached; never a value of the body;
+ * absent when the page was not archived), so a left-out row can be looked up without its order
+ * number in the log. A refund row may be missing there: the refund archive leaves out rows whose
+ * order 凑狸 has not stored, so a row not found belongs to another company's order or to one not
+ * stored yet (or the archive row is empty, error_code archive_body_rewrite_failed). The hook is not
+ * told which: its events are the same with and without the own-order lookup (AC-B1-04zzu#7).
+ */
+function pageWarnings<W extends PageWarning>(
+  hook: ((event: W) => void) | undefined,
+  response: UnionTransportResponse,
+): { readonly warn: (event: W) => void; readonly flush: () => void } {
+  const id = archiveRowId(response);
+  const archived = id === null ? {} : { raw_payload_id: id };
+  const merged = new Map<string, W>();
+  return {
+    warn: (event) => {
+      const key = `${event.event}:${event.field ?? ''}`;
+      const count = (merged.get(key)?.count ?? 0) + 1;
+      merged.set(key, { ...event, ...archived, count });
+    },
+    flush: () => {
+      for (const event of merged.values()) hook?.(event);
+    },
+  };
 }
 
 /** B1-04zzt: the shop convert source of an adapter with the 大淘客 client. */
@@ -1515,11 +1561,7 @@ export class TaobaoUnionAdapter implements UnionAdapter {
   }
 
   /** B1-04z: one page of 大淘客 get-order-refund (see the header and refunds.ts). */
-  async listRefunds(
-    win: TimeWindow,
-    ctx: CallCtx,
-    opt?: RefundQueryOpt,
-  ): Promise<Page<UnionRefund>> {
+  async listRefunds(win: TimeWindow, ctx: CallCtx, opt?: RefundQueryOpt): Promise<RefundPage> {
     const source = this.#orderSource;
     if (source === undefined) throw unimplemented('listRefunds');
     // 口径、窗口、游标先校验：不合格的调用不取凭据、不发请求。维权不读推广位（见 refunds.ts）。
@@ -1534,12 +1576,22 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     );
     const page = parseTaobaoRefundBody(response.body);
     const like = this.#clock.now();
+    const warnings = pageWarnings(this.#refundWarn, response);
+    const rawPayloadId = archiveRowId(response);
     const items: UnionRefund[] = [];
+    const rejected: RejectedRefundRow[] = [];
     for (const row of page.rows) {
-      const refund = mapTaobaoRefund(row, like, this.#refundWarn);
+      const refund = mapTaobaoRefund(row, like, warnings.warn, (left) => {
+        rejected.push({ ...left, raw_payload_id: rawPayloadId });
+      });
       if (refund !== null) items.push(refund);
     }
-    return { items, nextCursor: nextTaobaoRefundCursor(plan, page) };
+    warnings.flush();
+    return {
+      items,
+      nextCursor: nextTaobaoRefundCursor(plan, page),
+      ...(ctx?.rowErrors === 'collect' ? { rejected } : {}),
+    };
   }
 
   /**
@@ -1566,12 +1618,16 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     };
   }
 
-  /** B1-04z: one page of 大淘客 get-foul-order-list (see the header and punishments.ts). */
+  /**
+   * B1-04z: one page of 大淘客 get-foul-order-list (see the header and punishments.ts). Under
+   * ctx.rowErrors the skipped rows of our slots (and of slots that cannot be read) also go to
+   * `rejected`, with the page's archive row; rows of other slots do not.
+   */
   async listPunishments(
     win: TimeWindow,
     ctx: CallCtx,
     opt?: PunishmentQueryOpt,
-  ): Promise<Page<UnionPunish>> {
+  ): Promise<PunishPage> {
     const source = this.#orderSource;
     const readSlots = this.#orderSlots;
     if (source === undefined || readSlots === undefined) throw unimplemented('listPunishments');
@@ -1592,11 +1648,30 @@ export class TaobaoUnionAdapter implements UnionAdapter {
       (body) => taobaoPunishArchiveBody(body, adzones),
     );
     const page = parseTaobaoPunishBody(response.body);
+    const warnings = pageWarnings(this.#punishWarn, response);
+    const rawPayloadId = archiveRowId(response);
     const items: UnionPunish[] = [];
-    for (const row of ourPunishRows(page.rows, adzones, this.#punishWarn)) {
-      const punish = mapTaobaoPunish(row, this.#punishWarn);
+    const rejected: RejectedPunishRow[] = [];
+    const reject = (left: Omit<RejectedPunishRow, 'raw_payload_id'>): void => {
+      rejected.push({ ...left, raw_payload_id: rawPayloadId });
+    };
+    const { kept, foreign } = ourPunishRows(page.rows, adzones, warnings.warn, reject);
+    for (const row of kept) {
+      const punish = mapTaobaoPunish(row, warnings.warn, reject);
       if (punish !== null) items.push(punish);
     }
-    return { items, nextCursor: nextTaobaoPunishCursor(plan, page) };
+    warnings.flush();
+    const windowForeign = plan.foreign + foreign;
+    const nextCursor = nextTaobaoPunishCursor(plan, page, windowForeign);
+    const leftOut = page.rows.length - kept.length;
+    const last = nextCursor === null && windowForeign > 0;
+    if (leftOut > 0 || last) {
+      this.#punishWarn?.({
+        event: 'taobao_punish_foreign_slot',
+        count: leftOut,
+        ...(last ? { window_count: windowForeign } : {}),
+      });
+    }
+    return { items, nextCursor, ...(ctx?.rowErrors === 'collect' ? { rejected } : {}) };
   }
 }

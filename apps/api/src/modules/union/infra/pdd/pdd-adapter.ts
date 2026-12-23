@@ -682,7 +682,11 @@ export class PddUnionAdapter implements UnionAdapter {
     };
   }
 
-  /** order.detail.get：按 order_sn 查一单，补售后状态 return_status；空白订单号不发请求。 */
+  /**
+   * order.detail.get：按 order_sn 查一单，补售后状态 return_status；空白订单号不发请求。
+   * ctx.rowErrors 为 collect 时，映射拒绝的订单仍抛 invalid_dto，错误另带坏行（rejectedRow，与列表同一套）；
+   * 回答里读不出订单号的当作没有查到订单，不带。
+   */
   async getPddOrderDetail(orderSn: string, ctx: CallCtx): Promise<UnionOrder> {
     if (typeof orderSn !== 'string' || orderSn.trim() === '') {
       throw new UnionError('invalid_dto', 'pdd getPddOrderDetail: order_sn is blank', 'pdd');
@@ -694,6 +698,17 @@ export class PddUnionAdapter implements UnionAdapter {
       ctx?.signal,
       archiveContext(PDD_ORDER_DETAIL, ctx),
     );
-    return mapPddOrder(envelope, 'detail', { ...page, serviceFeeBp });
+    const { items, rejected } = orderRows([envelope], 'detail', page, ctx, serviceFeeBp);
+    const refused = rejected?.[0];
+    if (refused !== undefined) {
+      const found = refused.sub_order_id !== null;
+      throw new UnionError(
+        'invalid_dto',
+        refused.detail,
+        'pdd',
+        found ? { rejectedRow: refused } : {},
+      );
+    }
+    return items[0]!;
   }
 }

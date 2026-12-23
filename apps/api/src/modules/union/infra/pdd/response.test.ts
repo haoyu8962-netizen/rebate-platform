@@ -64,3 +64,12 @@ it('[AC-B1-04g-UNIT#7] HTTP 5xx 与非 JSON 都是 upstream_unavailable', () => 
     failure(() => unwrapPddResponse(method, { status: 200, headers: {}, body: '<html>' })).code,
   ).toBe('upstream_unavailable');
 });
+
+it('[AC-B1-08zzm-UNIT#15] 点名参数值有误的两码在错误上带 parameterInvalid，分类不变；其他码不带', () => {
+  const refused = (error_code: unknown) =>
+    failure(() => unwrapPddResponse(method, wire({ error_response: { error_code } })));
+  for (const code of [10000, '21001']) {
+    expect(refused(code)).toMatchObject({ code: 'upstream_rejected', parameterInvalid: true });
+  }
+  for (const code of [10001, 21002, 99999]) expect(refused(code).parameterInvalid).toBe(false);
+});

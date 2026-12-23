@@ -58,6 +58,8 @@ import {
   type TaobaoOrderWarning,
   type TaobaoOwnOrderReader,
   type TaobaoPriceWarningEvent,
+  type TaobaoPunishWarning,
+  type TaobaoRefundWarning,
   type TaobaoSearchSlotReader,
   type TaobaoSearchSource,
   type TaobaoSearchWarning,
@@ -115,6 +117,10 @@ export interface TaobaoLiveOptions {
   readonly orderSlots?: TaobaoOrderSlotReader;
   /** B1-04zn: handed to TaobaoUnionAdapter as `orderWarn` (order mapping / slot-filter warnings). */
   readonly orderWarn?: (event: TaobaoOrderWarning) => void;
+  /** Handed to TaobaoUnionAdapter as `refundWarn` (refund rows left out, invalid fields). */
+  readonly refundWarn?: (event: TaobaoRefundWarning) => void;
+  /** Handed to TaobaoUnionAdapter as `punishWarn` (punishment rows left out, slot filter). */
+  readonly punishWarn?: (event: TaobaoPunishWarning) => void;
   /**
    * B1-04zzu (D10-796 ② 甲): handed to TaobaoUnionAdapter as `ownOrders` (the refund archive keeps
    * only 凑狸's stored orders). Absent, the refund archive is the body as received.
@@ -280,6 +286,8 @@ export function createUnionRegistry(options?: UnionRegistryOptions): UnionRegist
           ...(live.fallbackWarn === undefined ? {} : { fallbackWarn: live.fallbackWarn }),
           ...(live.orderSlots === undefined ? {} : { orderSlots: live.orderSlots }),
           ...(live.orderWarn === undefined ? {} : { orderWarn: live.orderWarn }),
+          ...(live.refundWarn === undefined ? {} : { refundWarn: live.refundWarn }),
+          ...(live.punishWarn === undefined ? {} : { punishWarn: live.punishWarn }),
           // B1-04zzu: the refund archive's own-order lookup as it is.
           ...(live.ownOrders === undefined ? {} : { ownOrders: live.ownOrders }),
           // B1-18e: only the taobao key, read with the call's ctx.

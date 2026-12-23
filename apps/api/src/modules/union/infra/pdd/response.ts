@@ -89,6 +89,12 @@ const SUB_CLASSIFICATION: ReadonlyMap<string, UnionErrorCode> = new Map<string, 
  */
 const WARN_CODES: ReadonlySet<string> = new Set(['20004', '20005', '20031', '70035']);
 
+/**
+ * 通用错误码表里点名「本次请求的参数值有误」的两码：10000 参数错误、21001 请求参数错误（业务参数输入错误）。
+ * 分类不变（upstream_rejected），只在错误上带 parameterInvalid。公共参数错误 10001、必填为空 21002 与其余码不带。
+ */
+const PARAMETER_CODES: ReadonlySet<string> = new Set(['10000', '21001']);
+
 const MAX_CODE_LENGTH = 64;
 
 /** The envelope key registered for `method`, or undefined when the method is not registered. */
@@ -142,7 +148,12 @@ export function unwrapPddResponse(
       CLASSIFICATION.get(errorCode) ??
       'upstream_rejected';
     if (WARN_CODES.has(errorCode)) warn?.({ error_code: errorCode, type: method });
-    throw new UnionError(code, `pdd ${method}: error_code=${errorCode} sub_code=${subCode}`, 'pdd');
+    throw new UnionError(
+      code,
+      `pdd ${method}: error_code=${errorCode} sub_code=${subCode}`,
+      'pdd',
+      { parameterInvalid: PARAMETER_CODES.has(errorCode) },
+    );
   }
   if (!Object.hasOwn(parsed, key)) {
     throw new UnionError(
