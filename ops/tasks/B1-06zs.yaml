@@ -13,6 +13,8 @@ type: test-change
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
 # 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-06zq 规则测试全文与它各轮的必改意见，请评审员一并回答两份合起来是否都有用例守住。
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库；京东、拼多多为真实适配器加假上游，其余为演示适配器；没有接真实联盟平台。
+# 后续（编排 D10-4515）：FU-PDD-SHARE-BLOCKED-ORDER-SPEC，拼多多分享时绑定停用与站长授权过期同时成立，先答 30153（主干现状，不改代码），补规则测试。
+# FU-PDD-SHARE-TWO-ACCOUNTS-SPEC，两个拼多多联盟账号时分享备案按绑定所属账号的分享位判，补规则测试；接入第二个拼多多联盟账号之前做完。
 refs: [BR-ATTR-05, BR-ATTR-10, BR-ID-20, BR-ID-22, BR-PRICE-21]
 refs_hash:
   BR-ATTR-05: 06664391f2d7

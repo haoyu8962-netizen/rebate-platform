@@ -13,6 +13,7 @@ type: test-change
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
 # 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-08zzm 规则测试全文与各轮必改意见，并回答两份合起来是否都有用例守住。
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、合成的联盟数据，没有真实淘宝 / 大淘客 / 拼多多回包。
+# 后续，FU-DATAOKE-ALERT-PER-ACCOUNT-SPEC（编排 D10-4511）：大淘客授权失效的告警按账号去重，补「同一天两个账号各告警一次」的规则测试；现在只有实现单测守着。告警渠道归已有的 FU-PAYOUT-UNSENT-ALERT-ROUTE，做时补规则测试。
 refs: [BR-CALC-26, BR-FUND-02, BR-ID-24]
 refs_hash:
   BR-CALC-26: 0276e937bbea
