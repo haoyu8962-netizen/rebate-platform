@@ -16,6 +16,7 @@
 //   node tools/ops/state.ts bump-attempt <id> review --review-type money|general|contract|spec-test
 //                                        [--engine codex|claude-independent]
 //   node tools/ops/state.ts breakers <id> [--engine codex|claude-independent]
+//                                    [--review-type money|general|contract|spec-test]
 //   node tools/ops/state.ts settle <id> --meta <meta.json>
 //   node tools/ops/state.ts opus-run <id> --run-id <x> --outcome ok|no-output|timeout|capacity
 //                                         --risk RV0|RV1|RV2
@@ -123,6 +124,14 @@
 //   neither extends nor ends such a run.
 // Both are computed from the task's finished calls in <runs>/<id>/ (meta.<mode>.json and
 // attempts/<n>/meta.json); there is no daily cap and no quota tier.
+//
+// One release of the no-output breaker (owner 2026-12-23, ops/approvals.yaml id 297;
+// CT-06zzzzzzzzc): NO_OUTPUT_RELEASES names the task, the engine, the counter and the calls that
+// opened the breaker; nothing outside this file adds to it. It lets one `bump-attempt` and the
+// call bumped by it through, only while those calls are the last finished ones of that engine.
+// Whatever that call ends with uses the release up, also when it dies without a trace; only a
+// round given back because the runner refused the call before it started does not. The limits,
+// the cap of 10 calls and what counts as a call without output are unchanged.
 //
 // Engines (owner decision 2026-10-21, ops/approvals.yaml id 36): a call of tools/agent/
 // claude-run.sh (a fresh, independent Claude context standing in for Codex) records
@@ -843,7 +852,7 @@ export function bumpAttempt(
   engine: Engine = 'codex',
 ): TaskState {
   return withStateLock(id, () => {
-    const calls = taskCalls(id, engine);
+    const calls = taskCalls(id, engine, { kind, stage: 'bump' });
     if (calls.reasons.length > 0) {
       throw new BreakerError(calls.reasons.map((r) => r.message).join('\n'));
     }
@@ -1264,6 +1273,59 @@ export const MAX_CONSECUTIVE_NO_OUTPUT = 3;
 
 export type BreakerReason = { breaker: 'task_calls' | 'no_output'; message: string };
 
+export type NoOutputRelease = {
+  /** Id in ops/approvals.yaml. */
+  approval: number;
+  task: string;
+  engine: Engine;
+  kind: AttemptKind;
+  /** `started_at` of the calls that opened the breaker, oldest first. */
+  after: readonly string[];
+};
+
+/** Each entry lets exactly one call through; adding one needs its own approval and task. */
+export const NO_OUTPUT_RELEASES: readonly NoOutputRelease[] = [
+  {
+    approval: 297,
+    task: 'F1-08czf',
+    engine: 'codex',
+    kind: 'code',
+    after: ['2026-12-22T07:57:07Z', '2026-12-22T08:02:19Z', '2026-12-22T08:51:23Z'],
+  },
+];
+
+/** The call a breaker check is for: before it is counted (`bump`) or before it starts (`run`). */
+export type BreakerCall = { kind: AttemptKind; stage: 'bump' | 'run' };
+
+/**
+ * The unused release of a task and engine, or null. `metas` are all finished calls of that engine,
+ * oldest first: the last ones must be exactly the calls the release names. A round counted since
+ * then has used it, unless the runner refused that call before it started; the call about to run
+ * needs exactly that one pending round.
+ */
+function unusedRelease(
+  id: string,
+  engine: Engine,
+  metas: CallMeta[],
+  stage: BreakerCall['stage'],
+): NoOutputRelease | null {
+  const release = NO_OUTPUT_RELEASES.find((r) => r.task === id && r.engine === engine);
+  if (release === undefined) return null;
+  const last = metas.slice(-release.after.length).map((m) => m.started_at);
+  if (last.length !== release.after.length) return null;
+  if (last.some((at, i) => at !== release.after[i])) return null;
+  const since = Date.parse(release.after.at(-1) ?? '');
+  const taken = (readState(id)?.pending_bumps ?? []).filter(
+    (b) =>
+      b.kind === release.kind &&
+      b.engine === engine &&
+      b.outcome !== 'refused' &&
+      !(Date.parse(b.bumped_at) <= since),
+  );
+  if (stage === 'bump') return taken.length === 0 ? release : null;
+  return taken.length === 1 && taken[0]?.outcome === null ? release : null;
+}
+
 export type TaskCalls = {
   task: string;
   /** Finished Codex calls of the task, with or without output. */
@@ -1272,14 +1334,18 @@ export type TaskCalls = {
   consecutive_no_output: number;
   /** Open breakers; empty when one more call is allowed. */
   reasons: BreakerReason[];
+  /** ops/approvals.yaml id that lets this call past the no-output breaker. */
+  released_by?: number;
 };
 
 /**
  * The failure breakers of one task and engine, from its finished calls in <runs>/<id>/. They
  * close as soon as the next call would cross a limit: at 10 calls, at 3 consecutive calls without
- * output. Each engine has its own (ops/approvals.yaml id 36); the default is Codex.
+ * output. Each engine has its own (ops/approvals.yaml id 36); the default is Codex. Only a check
+ * for a given call can use a release (NO_OUTPUT_RELEASES); without one the breaker stays open and
+ * its message names the release still unused.
  */
-export function taskCalls(id: string, engine: Engine = 'codex'): TaskCalls {
+export function taskCalls(id: string, engine: Engine = 'codex', call?: BreakerCall): TaskCalls {
   const metas = runCallMetas(join(runsDir(), id)).filter((m) => (m.engine ?? 'codex') === engine);
   const independent = engine === 'claude-independent' ? '独立 Claude（claude-run.sh）' : '';
   let consecutive = 0;
@@ -1299,13 +1365,27 @@ export function taskCalls(id: string, engine: Engine = 'codex'): TaskCalls {
       message: `${id}: 已累计调用 ${independent || 'Codex'} ${metas.length} 次，达到每任务上限 ${MAX_CALLS_PER_TASK} 次（防失控循环，规划/11 §2.5）；停止该任务并报告：拆小任务或标 blocked`,
     });
   }
+  let releasedBy: number | undefined;
   if (consecutive >= MAX_CONSECUTIVE_NO_OUTPUT) {
-    reasons.push({
-      breaker: 'no_output',
-      message: `${id}: ${independent}连续 ${consecutive} 次调用没有产出（规划/11 §2.5）；停止该任务并报告`,
-    });
+    const release = unusedRelease(id, engine, metas, call?.stage ?? 'bump');
+    if (release !== null && call?.kind === release.kind) {
+      releasedBy = release.approval;
+    } else {
+      const note =
+        release === null ? '' : `（approvals ${release.approval} 放行的 1 次代码评审还没用）`;
+      reasons.push({
+        breaker: 'no_output',
+        message: `${id}: ${independent}连续 ${consecutive} 次调用没有产出（规划/11 §2.5）；停止该任务并报告${note}`,
+      });
+    }
   }
-  return { task: id, calls: metas.length, consecutive_no_output: consecutive, reasons };
+  return {
+    task: id,
+    calls: metas.length,
+    consecutive_no_output: consecutive,
+    reasons,
+    ...(releasedBy === undefined ? {} : { released_by: releasedBy }),
+  };
 }
 
 export type MigrateOptions = {
@@ -1900,13 +1980,22 @@ function main(argv: string[]): number {
   if (cmd === 'bump-attempt') {
     const kind = parseKindArg('bump-attempt', extra, values['review-type']);
     const engine = parseEngine(values.engine);
+    const releasedBy = taskCalls(id, engine, { kind, stage: 'bump' }).released_by;
     const state = bumpAttempt(id, kind, new Date(), engine);
+    if (releasedBy !== undefined) {
+      console.error(`${id}: 无产出熔断按 approvals ${releasedBy} 放行这 1 次代码评审`);
+    }
     console.log(JSON.stringify(state, null, 2));
     return 0;
   }
   if (cmd === 'breakers') {
     const engine = parseEngine(values.engine);
-    const calls = taskCalls(id, engine);
+    // The runner names the review it is about to start; without a type nothing is released.
+    const type = values['review-type'];
+    const calls =
+      type === undefined
+        ? taskCalls(id, engine)
+        : taskCalls(id, engine, { kind: parseKindArg('breakers', 'review', type), stage: 'run' });
     console.log(JSON.stringify({ ...calls, engine }));
     if (calls.reasons.length > 0) {
       throw new BreakerError(calls.reasons.map((r) => r.message).join('\n'));

@@ -24,6 +24,7 @@ import {
   MAX_CALLS_PER_TASK,
   MAX_CONSECUTIVE_NO_OUTPUT,
   migrateState,
+  NO_OUTPUT_RELEASES,
   parseCallMeta,
   readState,
   recordOpusRun,
@@ -953,6 +954,201 @@ it('[approvals 36] the failure breakers count each engine apart; a meta.json wit
   removeDir(stateFile(id));
   removeDir(join(runs, id));
 });
+
+// CT-06zzzzzzzzc (ops/approvals.yaml id 297): one release of the no-output breaker.
+
+const RELEASED = 'F1-08czf';
+/** The three Codex reviews of 2026-12-22 that never reached the service. */
+const SILENT = ['2026-12-22T07:57:07Z', '2026-12-22T08:02:19Z', '2026-12-22T08:51:23Z'] as const;
+type Ended = 'ok' | 'none' | 'capacity';
+type ReviewCall = { at: string; ended?: Ended; engine?: string };
+
+/** Replaces the run directory of `id` with these finished reviews and drops its state file. */
+function reviews(id: string, calls: readonly ReviewCall[]): void {
+  removeDir(join(runs, id));
+  removeDir(stateFile(id));
+  addReviews(id, calls, 0);
+}
+
+function addReviews(id: string, calls: readonly ReviewCall[], from: number): void {
+  calls.forEach(({ at, ended = 'none', engine = 'codex' }, i) => {
+    const dir = join(runs, id, 'attempts', String(from + i + 1));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'meta.json'),
+      JSON.stringify({
+        mode: 'review',
+        review_type: 'money',
+        engine,
+        task: id,
+        started_at: at,
+        finished_at: at,
+        exit_code: { ok: 0, none: 10, capacity: 11 }[ended],
+        has_output: ended === 'ok',
+        idle_killed: false,
+        validation: ended === 'ok' ? 'ok' : 'not-run',
+      }),
+    );
+  });
+}
+
+const silent = (): ReviewCall[] => SILENT.map((at) => ({ at }));
+const NEXT = '2026-12-23T06:00:00Z';
+const run = { kind: 'code', stage: 'run' } as const;
+const cleared = () => {
+  removeDir(join(runs, RELEASED));
+  removeDir(stateFile(RELEASED));
+};
+
+it('[approvals 297] the release table holds one entry, and the ledger of approvals grants it', () => {
+  expect(NO_OUTPUT_RELEASES).toEqual([
+    { approval: 297, task: RELEASED, engine: 'codex', kind: 'code', after: [...SILENT] },
+  ]);
+  const text = readFileSync(join(OPS_DIR, '..', '..', 'ops', 'approvals.yaml'), 'utf8');
+  const entry = text.split(/^ {2}- id: /m).find((part) => part.startsWith('297\n')) ?? '';
+  expect(entry).toContain(RELEASED);
+  expect(entry).toMatch(/^ {4}granted: true$/m);
+});
+
+it('[approvals 297] after exactly those three calls one code review may be counted and started', () => {
+  reviews(RELEASED, silent());
+  // The calls stay on record; without a named call the breaker is open and says what is left.
+  const open = taskCalls(RELEASED);
+  expect(open).toMatchObject({ calls: 3, consecutive_no_output: 3 });
+  expect(open.reasons.map((r) => r.breaker)).toEqual(['no_output']);
+  expect(open.reasons[0]?.message).toContain('approvals 297');
+  // The runner needs the counted round.
+  expect(taskCalls(RELEASED, 'codex', run).reasons).toHaveLength(1);
+
+  expect(bumpAttempt(RELEASED, 'code', before(NEXT)).attempts.code).toBe(1);
+  expect(taskCalls(RELEASED, 'codex', run)).toEqual({
+    task: RELEASED,
+    calls: 3,
+    consecutive_no_output: 3,
+    reasons: [],
+    released_by: 297,
+  });
+  // Once: a call that died without a trace leaves its round pending, and that uses it up.
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT))).toThrow(/连续 3 次调用没有产出/);
+  expect(readState(RELEASED)?.attempts.code).toBe(1);
+  expect(taskCalls(RELEASED).reasons[0]?.message).not.toContain('approvals 297');
+  cleared();
+});
+
+it('[approvals 297] a round given back because the runner refused the call can be counted again', () => {
+  reviews(RELEASED, silent());
+  bumpAttempt(RELEASED, 'code', before(NEXT));
+  const refused = releaseRound(RELEASED, 'code', 'codex', 'worktree dirty', new Date(NEXT));
+  expect(refused.released).toBe(true);
+  expect(taskCalls(RELEASED, 'codex', run).reasons).toHaveLength(1);
+  expect(bumpAttempt(RELEASED, 'code', new Date(NEXT)).attempts.code).toBe(1);
+  expect(taskCalls(RELEASED, 'codex', run).released_by).toBe(297);
+  cleared();
+});
+
+it('[approvals 297] whatever the released call ends with, the breaker works as before afterwards', () => {
+  const later297 = (minutes: number): string =>
+    new Date(Date.parse(NEXT) + minutes * 60_000).toISOString();
+  for (const [ended, consecutive] of [
+    ['none', 4],
+    ['capacity', 3],
+  ] as const) {
+    reviews(RELEASED, silent());
+    bumpAttempt(RELEASED, 'code', before(NEXT));
+    addReviews(RELEASED, [{ at: NEXT, ended }], 3);
+    const meta = parseCallMeta(
+      JSON.parse(readFileSync(join(runs, RELEASED, 'attempts', '4', 'meta.json'), 'utf8')),
+    );
+    if (meta === null) throw new Error('the fixture is a finished call');
+    settleCall(RELEASED, meta);
+    // The round is given back as before, but the release is not.
+    expect(readState(RELEASED)?.attempts.code, ended).toBe(0);
+    expect(taskCalls(RELEASED), ended).toMatchObject({
+      calls: 4,
+      consecutive_no_output: consecutive,
+    });
+    expect(() => bumpAttempt(RELEASED, 'code', new Date(later297(5))), ended).toThrow(
+      /次调用没有产出/,
+    );
+    expect(taskCalls(RELEASED, 'codex', run).reasons, ended).toHaveLength(1);
+    // Not even without a state file.
+    removeDir(stateFile(RELEASED));
+    expect(() => bumpAttempt(RELEASED, 'code', new Date(later297(5))), ended).toThrow(
+      /次调用没有产出/,
+    );
+  }
+  // With output the run of failures ends; three new ones open the breaker again.
+  reviews(RELEASED, [...silent(), { at: NEXT, ended: 'ok' }]);
+  expect(taskCalls(RELEASED)).toMatchObject({ consecutive_no_output: 0, reasons: [] });
+  addReviews(
+    RELEASED,
+    [1, 2, 3].map((m) => ({ at: later297(m) })),
+    4,
+  );
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(later297(9)))).toThrow(
+    /连续 3 次调用没有产出/,
+  );
+  cleared();
+});
+
+it('[approvals 297] nothing else is released: other kinds, engines, tasks, calls or the cap of 10', () => {
+  reviews(RELEASED, silent());
+  for (const kind of ['test', 'impl', 'handover', 'spec-test'] as const) {
+    expect(() => bumpAttempt(RELEASED, kind, new Date(NEXT)), kind).toThrow(
+      /连续 3 次调用没有产出/,
+    );
+    expect(taskCalls(RELEASED, 'codex', { kind, stage: 'run' }).reasons, kind).toHaveLength(1);
+  }
+  // Same calls, another task.
+  reviews('F1-08czg', silent());
+  expect(() => bumpAttempt('F1-08czg', 'code', new Date(NEXT))).toThrow(/没有产出/);
+  removeDir(join(runs, 'F1-08czg'));
+  // Same calls of the other engine.
+  const independent = 'claude-independent';
+  reviews(
+    RELEASED,
+    SILENT.map((at) => ({ at, engine: independent })),
+  );
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT), independent)).toThrow(/没有产出/);
+  // One second off, and another silent call before or in place of the first.
+  reviews(RELEASED, [{ at: '2026-12-22T07:57:08Z' }, ...silent().slice(1)]);
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT))).toThrow(/没有产出/);
+  reviews(RELEASED, [...silent().slice(0, 2), { at: '2026-12-22T08:30:00Z' }, silent()[2]!]);
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT))).toThrow(/没有产出/);
+  // An independent Claude call in between is another engine's and changes nothing.
+  reviews(RELEASED, [...silent(), { at: '2026-12-22T08:06:11Z', engine: independent }]);
+  expect(bumpAttempt(RELEASED, 'code', new Date(NEXT)).attempts.code).toBe(1);
+  // The cap of 10 calls is not released.
+  const seven = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+    at: `2026-12-22T0${n - 1}:00:00Z`,
+    ended: 'ok' as const,
+  }));
+  reviews(RELEASED, [...seven, ...silent()]);
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT))).toThrow(/每任务上限 10 次/);
+  cleared();
+});
+
+it(
+  '[approvals 297] the command line says the round is a released one, and names a review type to start it',
+  () => {
+    const env = { COULI_RUNS: runs };
+    reviews(RELEASED, silent());
+    const review = ['--review-type', 'money'];
+    const early = runCli('state.ts', ['breakers', RELEASED, ...review], env);
+    expect(early.status).toBe(3);
+    const bumped = runCli('state.ts', ['bump-attempt', RELEASED, 'review', ...review], env);
+    expect(bumped.status, bumped.stderr).toBe(0);
+    expect(bumped.stderr).toContain('approvals 297');
+    expect(runCli('state.ts', ['breakers', RELEASED], env).status).toBe(3);
+    const spec = ['breakers', RELEASED, '--review-type', 'spec-test'];
+    expect(runCli('state.ts', spec, env).status).toBe(3);
+    const now = runCli('state.ts', ['breakers', RELEASED, ...review], env);
+    expect(now.status, now.stderr).toBe(0);
+    expect(JSON.parse(now.stdout)).toMatchObject({ released_by: 297, engine: 'codex' });
+    cleared();
+  },
+  CLI_TIMEOUT,
+);
 
 it("[approvals 36] the rounds are the task's whoever runs them: same counters, same limits", () => {
   const id = 'G7-02';

@@ -753,11 +753,14 @@ check_own_rule_tests() {
 # #1046 r1 S2: the failure breakers of this runner's own engine (tools/ops/state.ts, 10 calls or 3
 # in a row without output), whatever engine the caller counted the round with. Exit 3 of
 # `state.ts breakers` refuses the call; any other failure is only a warning (the call is still
-# settled afterwards).
+# settled afterwards). A review names its type: only then can a release of the no-output breaker
+# apply (state.ts NO_OUTPUT_RELEASES, ops/approvals.yaml id 297).
 check_breakers() {
   [ -f "$TRUSTED/tools/ops/state.ts" ] || return 0
   local rc=0 out
-  out="$(node "$TRUSTED/tools/ops/state.ts" breakers "$TASK" --engine "$AGENT_ENGINE" 2>&1)" || rc=$?
+  local args=(breakers "$TASK" --engine "$AGENT_ENGINE")
+  if [ "$MODE" = review ]; then args+=(--review-type "$REVIEW_TYPE"); fi
+  out="$(node "$TRUSTED/tools/ops/state.ts" "${args[@]}" 2>&1)" || rc=$?
   if [ "$rc" = 3 ]; then
     log "refused: a failure breaker of $TASK is open for $AGENT_ENGINE: $out"
     release_refused_round "a failure breaker of $TASK is open for $AGENT_ENGINE"

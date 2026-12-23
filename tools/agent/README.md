@@ -179,6 +179,8 @@ node tools/agent/validate-output.ts --schema <schema> --file <json> [--money] [-
 
 评审不经 `dispatch.sh`：编排者先 `node tools/ops/state.ts bump-attempt <id> review --review-type <类型>`，再前台或后台跑 `codex-run.sh review <id> --review-type <同一类型> …`。轮次按评审类型分开计（规划/11 §2.5）：规则测试评审（`spec-test`）最多 2 轮，代码评审（`money`、`general`、`contract` 共用一个计数）最多 3 轮（负责人 2026-10-02，`ops/approvals.yaml` 第 17 条）；没有产出就结束的调用由包装脚本还回那一轮。评审前的 `bump-attempt` 同样先查失败熔断，打开就退出 3，这个任务停下并报告。
 
+**无产出熔断的放行**（CT-06zzzzzzzzc，`ops/approvals.yaml` 第 297 条）：`state.ts` 的 `NO_OUTPUT_RELEASES` 写死哪条批准放行哪个任务、哪个引擎、哪种轮次，以及打开熔断的那 3 次调用的开始时间；没有命令行参数、环境变量或配置能加，再要放行须另有批准、另开单。只放 1 次：`bump-attempt` 计一轮，`codex-run.sh review` 用同一种评审跑这一轮（包装脚本把 `--review-type` 传给 `state.ts breakers`，不带类型一律不放行）。那一次不管怎么结束都算用掉，中途死掉没留记录的也算；只有启动前被包装脚本拒绝、轮次退回的可以重新计。3 次与 10 次两条线、哪些算无产出都不变，那 3 次照样计入 10 次。
+
 `post-run.sh <id>` 只读文件，不执行任务代码、不动 git、不动 worktree，输出一行 JSON：
 
 | `action` | 什么时候 |
@@ -315,7 +317,7 @@ tools/agent/claude-run.sh selfcheck      # 只读 claude --help，不发起任�
 - `meta.json` 与 codex 相同的字段，另有 `engine: "claude-independent"`、`agent_exit`、`agent_version`、`config_dir`，没有 `codex_exit` / `codex_version`。Codex 的 token 账本（`usage.ts`）不记 Claude 调用。
 - **Codex 路径登记的变化**（#1046 r1 S2）：Codex 的命令行与工作目录不变（只有 claude 分支在 worktree 里启动，有测试断言 Codex 的 cwd 与 argv）；`meta.json` 多一个 `engine: "codex"`；评审调用前归档时连 `review-claude-independent.json` 一起归档；退出 11 的日志文案多了「or a usage limit」；spec-test 评审多一道「Codex 写过本任务测试就拒绝」；每次调用前多查一次本引擎的失败熔断（`state.ts breakers <id> --engine codex`，退出 3 就拒绝，退出 2）。
 
-**计数**（`tools/ops/state.ts`）：轮次是任务的，不分引擎——写测试 3 次、规则测试评审 2 轮、代码评审 3 轮，Codex 与独立 Claude 合计（这一条只管计数：增量评审的基准只取同一引擎的上一轮，只有另一引擎的轮时全面审，§3 第 13 条，D10-896 / D10-940）；派发前照旧 `state.ts bump-attempt <id> test|review … --engine claude-independent`。失败熔断（每任务 10 次调用、连续 3 次无产出）按引擎分开算：Codex 撞用量上限或连败不挡独立 Claude，反过来也一样。`--engine` 是调用方自报的，所以两个包装脚本启动前还会用自己的引擎再查一次（`state.ts breakers <id> --engine <AGENT_ENGINE>`），用 `--engine claude-independent` 计轮次再去跑 codex-run.sh 绕不过 Codex 的熔断。`post-run.sh <id>` 可照常用于写测试那次运行（它读 `meta.impl.json` 与 `impl.json`）。
+**计数**（`tools/ops/state.ts`）：轮次是任务的，不分引擎——写测试 3 次、规则测试评审 2 轮、代码评审 3 轮，Codex 与独立 Claude 合计（这一条只管计数：增量评审的基准只取同一引擎的上一轮，只有另一引擎的轮时全面审，§3 第 13 条，D10-896 / D10-940）；派发前照旧 `state.ts bump-attempt <id> test|review … --engine claude-independent`。失败熔断（每任务 10 次调用、连续 3 次无产出）按引擎分开算：Codex 撞用量上限或连败不挡独立 Claude，反过来也一样。`--engine` 是调用方自报的，所以两个包装脚本启动前还会用自己的引擎再查一次（`state.ts breakers <id> --engine <AGENT_ENGINE>`，评审另带 `--review-type`），用 `--engine claude-independent` 计轮次再去跑 codex-run.sh 绕不过 Codex 的熔断。`post-run.sh <id>` 可照常用于写测试那次运行（它读 `meta.impl.json` 与 `impl.json`）。
 
 **证据怎么记**（`ops/evidence/<id>.json`，`tools/ci/evidence-check.ts`）：
 

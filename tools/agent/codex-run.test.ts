@@ -3719,6 +3719,67 @@ it(
   },
 );
 
+// CT-06zzzzzzzzc (ops/approvals.yaml id 297): the runner names the review it starts, so the one
+// released code review runs, and nothing after it does. The release names F1-08czf; here the
+// trusted copy of state.ts names the fixture's task instead, everything else is the real code.
+
+it(
+  '[CT-06zzzzzzzzc] 无产出熔断放行的 1 次评审从真实入口跑得起来；没先计轮、规则测试评审和它之后的一次都拒绝',
+  LONG,
+  () => {
+    const fx = refusalFixture('no-output-release');
+    // Codex may review these rule tests (another author), so the refusal below is the breaker's.
+    taskLedger(fx, { risk: 'RV1', tester: 'claude-independent' });
+    const real = join(fx.trusted, 'tools', 'ops', 'state-real.ts');
+    const source = readFileSync(real, 'utf8');
+    expect(source.split("task: 'F1-08czf'")).toHaveLength(2);
+    writeFileSync(real, source.replace("task: 'F1-08czf'", `task: '${TASK}'`));
+    const silent = ['2026-12-22T07:57:07Z', '2026-12-22T08:02:19Z', '2026-12-22T08:51:23Z'];
+    silent.forEach((at, i) => {
+      const dir = join(fx.run, 'attempts', String(i + 1));
+      mkdirSync(dir, { recursive: true });
+      const meta = {
+        mode: 'review',
+        review_type: 'general',
+        engine: 'codex',
+        task: TASK,
+        started_at: at,
+        finished_at: at,
+        exit_code: 10,
+        has_output: false,
+        idle_killed: false,
+        validation: 'not-run',
+      };
+      writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta));
+    });
+    const review = (type: string) => ['review', TASK, '--review-type', type, '--base', fx.baseSha];
+
+    const uncounted = codexRun(fx, review('general'));
+    expect(uncounted.status, uncounted.stderr).toBe(2);
+    expect(uncounted.stderr).toContain('failure breaker');
+
+    expect(bumpThenClear(fx, GENERAL_ROUND)).toBe(0);
+    const other = codexRun(fx, review('spec-test'));
+    expect(other.status, other.stderr).toBe(2);
+    expect(other.stderr).toContain('failure breaker');
+    expect(turnHomes(fx)).toEqual([]);
+
+    // The released call fails the same way: its round comes back, the breaker does not open up.
+    const released = codexRun(fx, review('general'), { FAKE_CODEX_SCENARIO: 'fail' });
+    expect(released.status, released.stderr).toBe(10);
+    expect(turnHomes(fx)).toHaveLength(1);
+    expect(trustedTaskState(fx)?.attempts[GENERAL_ROUND.kind]).toBe(0);
+    afterSecondOf(String(readJson(join(fx.run, 'meta.json'))['started_at']));
+    const bump = ['bump-attempt', TASK, 'review', '--review-type', 'general'];
+    const again = trustedState(fx, bump);
+    expect(again.status).toBe(3);
+    expect(again.stderr).toContain('连续 4 次调用没有产出');
+    const fifth = codexRun(fx, review('general'));
+    expect(fifth.status, fifth.stderr).toBe(2);
+    expect(turnHomes(fx)).toHaveLength(1);
+  },
+);
+
 // CT-06zzzzzzzza (D10-4350, D10-4357, D10-4386): loose ends of the second Codex account.
 
 it(
