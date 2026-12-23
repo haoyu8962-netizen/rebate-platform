@@ -116,15 +116,19 @@ it('[AC-B4-GUIDE-UNIT#1] 登录重挂保留已读编号，切课和返回目录�
   await tap(guideTexts.resume(1));
   await tap(guideTexts.mark);
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: lessons[1].title }));
+  await tap(helpActions.backGuide);
+  expect(await screen.findByText(guideTexts.progress(1, 5))).toBeTruthy();
+  const recent = screen.getByRole('button', { name: /第 2 课.*上次阅读/ });
+  expect(screen.getByText('上次').closest('button')).toBe(recent);
+  expect(document.activeElement).toBe(recent);
+  await tap(guideTexts.resume(2));
   remount();
   await screen.findByRole('heading', { name: lessons[1].title });
   expect(document.activeElement).toBe(document.body);
   await tap(helpActions.backGuide);
   expect(await screen.findByText(guideTexts.progress(1, 5))).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /第 2 课，看懂优惠券/ }));
-  expect(screen.getByText('上次').closest('button')).toBe(
-    screen.getByRole('button', { name: /第 2 课.*上次阅读/ }),
-  );
+  expect(screen.queryByText('上次')).toBeNull();
   await tap(guideTexts.resume(2));
   for (const item of lessons.slice(1)) {
     await screen.findByRole('heading', { name: item.title });

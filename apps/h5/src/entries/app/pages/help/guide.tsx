@@ -58,7 +58,7 @@ function Question({ chapter }: { chapter: Chapter }): ReactElement {
     <details className="group">
       <summary
         className={
-          'flex min-h-couli-interaction-target-minimum list-none items-center justify-between gap-couli-2 text-couli-footnote leading-couli-footnote font-couli-semibold ' +
+          'flex min-h-couli-interaction-target-minimum list-none items-center justify-between gap-couli-2 text-couli-footnote leading-couli-footnote font-couli-semibold [&::-webkit-details-marker]:hidden ' +
           FOCUS_RING
         }
       >

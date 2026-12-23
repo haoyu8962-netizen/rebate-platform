@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../../../shared/api/app-api.ts';
@@ -124,6 +124,34 @@ it('another failure of a stale refetch keeps the article already loaded', async 
   );
   await screen.findByText('body a');
   expect(screen.queryByText(helpTexts.notFoundTitle)).toBeNull();
+});
+
+const sections = [
+  'getting_started',
+  'rebate_settlement',
+  'orders_claims',
+  'withdraw',
+  'invite',
+  'account_privacy',
+];
+
+it('[AC-B4-HELP-UNIT#2] 首页筛选按钮依次显示全部和六个分类名', async () => {
+  mount(fakeApi([]).api, '/help');
+  await screen.findByText(summary.title);
+  const group = screen.getByRole('group', { name: helpTexts.filters });
+  const labels = within(group)
+    .getAllByRole('button')
+    .map((button) => button.textContent);
+  expect(labels).toEqual(['全部', ...sections.map((key) => t(`help.section.${key}.name`))]);
+});
+
+it('[AC-B4-HELP-UNIT#3] 首页筛选组不显示分类说明', async () => {
+  mount(fakeApi([]).api, '/help');
+  await screen.findByText(summary.title);
+  const group = screen.getByRole('group', { name: helpTexts.filters });
+  for (const key of sections) {
+    expect(group.textContent).not.toContain(t(`help.section.${key}.desc`));
+  }
 });
 
 it('[AC-B4-HELP-UNIT#1] 分类按契约请求，分开缓存、翻页，分类出错可重试和返回全部', async () => {
