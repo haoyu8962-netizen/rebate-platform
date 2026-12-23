@@ -36,7 +36,7 @@ import {
   attrCodeOf,
   insertLinkRow,
   linkCodeIssue,
-  resolveSnapshot,
+  resolveOwnSnapshot,
   snapshotJson,
   type IdentitySnapshot,
   type LinkingOptions,
@@ -189,14 +189,11 @@ export function createLinkOpenOwner(options: LinkOpenOwnerOptions): LinkOpenOwne
       throw new TypeError('linking: stored link names an unknown platform');
     }
     // The original's Agent session and card belong to its owner; the new link carries neither.
-    const snapshot = await resolveSnapshot({
-      caller,
-      attrCodes,
-      pids,
-      platform,
-      scene,
-      agentSessionId: null,
-    });
+    // B1-06zt: its pid is that of the union account the caller uses, read on this open's executor.
+    const snapshot = await resolveOwnSnapshot(
+      { caller, attrCodes, pids, platform, scene, agentSessionId: null },
+      { db: executor, config, clock },
+    );
     // B1-08s (BR-ATTR-15): a new link gets its own lk; the original's code is never copied.
     const issue = await linkCodeIssue(
       config,

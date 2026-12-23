@@ -69,6 +69,7 @@ import type {
   LinkOpenConversionInput,
   LinkOpenConversionPort,
   LinkOpenJump,
+  LinkOpenSlotReport,
 } from './link-open-requote.ts';
 import {
   createWiredLinkOpen,
@@ -548,6 +549,38 @@ function createTaobaoConversion(
   /** now + link.convert_cache_ttl_sec (default and ceiling 900 s), as the jd / pdd plans. */
   const jumpExpiry = (appId: string) => taobaoJumpExpiry(config, clock, appId);
 
+  /** Our promotion link only for this link's own user and scene, never for no_rebate. */
+  function ownPromo(owner: LinkOpenOwnerResult, noRebate: boolean, nowMs: number): string | null {
+    const { link, identitySnapshot: snapshot } = owner;
+    return !noRebate && link.user_id === snapshot.user_id && link.pid_scene === snapshot.pid_scene
+      ? promoOf(link, nowMs)
+      : null;
+  }
+
+  /** taoke of this open's openByCode: no user parameter for no_rebate. */
+  const taokeOf = (decided: TaobaoAuthorized, noRebate: boolean) =>
+    taobaoTaoke(noRebate ? { ...decided, relationId: null } : decided);
+
+  /**
+   * B1-06zt: the pid of the instruction answered (`jump`, a cached one included), or without one of
+   * the instruction this open builds now (link-open-requote.ts LinkOpenSlotReport). openByCode
+   * carries its pid; our promotion link was converted with the pid the link's snapshot holds, and
+   * so was any promotion link cached under that snapshot's key. null: no slot of the binding's
+   * account to pair its relation_id with.
+   */
+  function slotPid(
+    owner: LinkOpenOwnerResult,
+    noRebate: boolean,
+    jump?: LinkOpenJump,
+  ): string | null | undefined {
+    const decided = authorized.get(owner);
+    if (decided === undefined) return undefined;
+    const snapshotPid = owner.identitySnapshot.pid;
+    if (jump !== undefined) return jump.primary.sdk?.taoke?.pid ?? snapshotPid;
+    if (ownPromo(owner, noRebate, clock.now().getTime()) !== null) return snapshotPid;
+    return taokeOf(decided, noRebate)?.pid ?? null;
+  }
+
   async function convert(input: LinkOpenConversionInput): Promise<LinkOpenJump> {
     const { owner, noRebate, client } = input;
     const { link, identitySnapshot: snapshot } = owner;
@@ -556,11 +589,7 @@ function createTaobaoConversion(
     if (decided === undefined) throw paused('linking: taobao open converted without authorization');
     const nowMs = clock.now().getTime();
     const expireAt = await jumpExpiry(appId);
-    // Our promotion link only for this link's own user and scene, never for no_rebate.
-    const promo =
-      !noRebate && link.user_id === snapshot.user_id && link.pid_scene === snapshot.pid_scene
-        ? promoOf(link, nowMs)
-        : null;
+    const promo = ownPromo(owner, noRebate, nowMs);
     let steps: Step[];
     if (promo !== null) {
       // The plan never outlives the promotion link's W_link.
@@ -588,7 +617,7 @@ function createTaobaoConversion(
       if (!noRebate && decided.relationId === null) {
         throw paused('linking: no relation_id for an attributed taobao open');
       }
-      const taoke = taobaoTaoke(noRebate ? { ...decided, relationId: null } : decided);
+      const taoke = taokeOf(decided, noRebate);
       if (taoke === null) {
         logger.warn(
           {
@@ -626,7 +655,7 @@ function createTaobaoConversion(
     return taobaoCacheTag(authorized.get(owner), noRebate);
   }
 
-  return { prepare, admit, authorize, cacheTag, convert };
+  return { prepare, admit, authorize, cacheTag, slotPid, convert };
 }
 
 /**
@@ -637,7 +666,7 @@ function createTaobaoConversion(
 export function composeTaobaoConversion(
   options: TaobaoLinkOpenOptions,
   wired: WiredConversion,
-): LinkOpenConversionPort {
+): LinkOpenConversionPort & LinkOpenSlotReport {
   const taobao = createTaobaoConversion(options, wired.admission);
   // B1-06v (ruling D7-11 ⑨): Pinduoduo opens get the Pinduoduo filing check; jd its slot check
   // and the cache tag of that slot (B1-06zu).
@@ -657,6 +686,8 @@ export function composeTaobaoConversion(
     authorize: (input) => (isTaobao(input.owner) ? taobao.authorize(input) : pdd.authorize(input)),
     cacheTag: (owner, noRebate) =>
       isTaobao(owner) ? taobao.cacheTag(owner, noRebate) : pdd.cacheTag(owner, noRebate),
+    slotPid: (owner, noRebate, jump) =>
+      isTaobao(owner) ? taobao.slotPid(owner, noRebate, jump) : pdd.slotPid(owner),
     convert: (input) =>
       isTaobao(input.owner) ? taobao.convert(input) : wired.conversion.convert(pdd.scoped(input)),
   };
