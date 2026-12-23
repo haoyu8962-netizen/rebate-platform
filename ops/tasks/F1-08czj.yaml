@@ -12,7 +12,7 @@ type: impl
 # 规则测试（Codex 写，只新增，新目录；每条在主干上须因断言而红）[AC-F1-08czj#n]：① 字典默认文件里这 24 个键的值与 BR-TEXT-25 四行逐字相同，且四组没有多余键；② 资金术语键清单：settle_batch.kind 两键命中 fund_terms，另 22 键命中 ordinary，各恰好一次；③ 支付单页异常收款列表状态列显示「待退款」「已退款」、详情的渠道请求记录结果列显示「已支付」「结果未知」，表外结果值（如 foo_bar）仍显示编码；④ 月结账单详情批次列表的类型列显示「首批」「补充批次」；⑤ 后台字典读取方 dictName('platform', code) 对九个编码返回上面的中文名；⑥ openapi 两处描述不再含「such as ok or unknown」「no value set yet」。
 # 不做：app_store（等契约线定商店键）；pay_biz_type（尚无生产业务类型）；页面平台表与其他重复表（F1-08czg）；closed 何时写入（BR-PAY 未定）。
 # 冻结约束：现有规则测试一律不改、须全绿，多红一条就停下报编排；admin-pay-orders、admin-settle-bills-write 的夹具按字典取名、缺键回落编码，补键后照旧可过（已读夹具核过，未实跑）；content/admin-dict 的 [AC-F1-02zd#12] 要求每个键恰好归一段。
-# 评审：fund-term-keys 归类改动按资金类评审（该文件头注），评审档按可信工具按路径算。界面显示有变：送审前真实启动后台（假服务即可），走支付单页、月结账单页，1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。
+# 评审：fund-term-keys 归类改动按资金类评审（该文件头注），评审档按可信工具按路径算。界面显示有变：送审前真实启动后台（假服务即可），走支付单页、月结账单页，1440 / 1280 截图、Console 0 报错，送 Gemini 4 Neon 把关；证据边界照实写。 2026-12-23 落地（#1317，主干 0d9f5d48b；编排 D10-4505 复核）。照「做」(1)–(4) 完成；(4) 说明引 04 §2.4（取值行在那里，§3.2 只是指回）。规则测试多一条 ⑦：把字典换成代号名，页面显示须跟着变（规则测试评审 r1 的两条 S1）。界面用假服务走查 1440 / 1280，没有连真实后端，不算验收完成。后续：FU-PAY-ANOMALY-CLOSED-NAME——异常收款「已关闭」与同页支付单状态、上方说明同词，要改先改 BR-TEXT-25；closed 目前没有写入方，不为改名动规则（D10-4505）；FU-PAY-ANOMALY-1280-TIME——1280 宽「收到时间」被固定操作列挡住半截（原来就有）；FU-PAY-ANOMALY-CLOSED-REFUND——closed 行【退款】仍可点（原来就有），closed 有写入方之前处理；FU-SETTLE-DIALOG-DICT-TEST——月结写操作弹窗里的批次类型名没有「跟着字典走」的用例。
 refs: [BR-TEXT-25, BR-TEXT-12]
 refs_hash:
   BR-TEXT-25: 85c5b4fc89d7
@@ -36,4 +36,5 @@ accept:
   - 'test/spec/frontend/admin-dict-groups/**'
   - 'test/spec/content/{admin-dict,dict-admin,content-wrapup,text-guard}/**'
   - 'test/spec/frontend/{admin-pay-orders,admin-pay-orders-write,admin-settle-bills,admin-settle-bills-write,admin-settle-bills-awaiting,admin-fund-ledger,admin-dict-lookup,admin-closeout-final,admin-closeout-patch,admin-code-labels}/**'
-status: todo
+status: done
+pr: 1317
