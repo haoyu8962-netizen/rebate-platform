@@ -68,10 +68,11 @@ it('[AC-B4-08-EARNINGS-UNIT#1] 部分数据缺失时保留正常栏与负数；�
   const share = screen.getByText('-¥5.2');
   expect(screen.queryByText(/已结算金额为负|扣回与调整/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
-  await user.click(self.getByRole('button', { name: t('state.retry') }));
-  expect(self.getByRole('button', { name: t('state.loading') }).hasAttribute('disabled')).toBe(
-    true,
-  );
+  const retry = self.getByRole('button', { name: t('state.retry') });
+  await user.click(retry);
+  expect(retry.getAttribute('aria-busy')).toBe('true');
+  expect(retry.textContent).toBe(t('state.loading'));
+  expect(document.activeElement).toBe(retry);
   expect(screen.getByText('-¥5.2')).toBe(share);
   expect(screen.getByRole('button', { name: '京东' }).getAttribute('aria-pressed')).toBe('true');
   restore(summary);
@@ -188,6 +189,26 @@ it.each([earningsTexts.compareColumn.self, earningsTexts.statistics])(
   },
 );
 
+it.each(['est_fen', 'credited_fen'])(
+  '[AC-B4-08-EARNINGS-UNIT#7] %s 过长时同栏两格一起缩小，其他栏保持大字号',
+  async (field) => {
+    mount({
+      ...summary,
+      self: { ...periods, this_month: { ...zero, [field]: 987654 } },
+      share: { ...periods, this_month: { ...zero, est_fen: 812, credited_fen: 12345 } },
+    });
+    await screen.findByText('¥9876.54');
+    for (const amount of ['¥9876.54', '¥0', '¥8.12', '¥123.45']) {
+      const classes = screen.getByText(amount).classList;
+      const compact = amount === '¥9876.54' || amount === '¥0';
+      for (const prefix of ['text', 'leading']) {
+        expect(classes.contains(`${prefix}-couli-title`)).toBe(compact);
+        expect(classes.contains(`${prefix}-couli-heading`)).toBe(!compact);
+      }
+    }
+  },
+);
+
 it('[AC-F1-12b-EARN#25] 按月对比重试保持焦点，不重复请求，同文失败再播报，成功恢复表格', async () => {
   const user = userEvent.setup();
   const request = mount({ ...summary, share: null });
@@ -238,6 +259,7 @@ it.each([10405, 50001, 50302])(
       t('state.load_failed.title') + t(`error.${code}`),
     );
     expect(dialog.queryByRole('button', { name: t('state.retry') }) === null).toBe(code === 10405);
+    if (code === 10405) expect(document.activeElement).toBe(dialog.getByRole('alert'));
     expect(request).toHaveBeenCalledTimes(2);
   },
 );

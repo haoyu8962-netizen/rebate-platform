@@ -18,8 +18,13 @@ export function AmountFailure({
         </p>
       </div>
       {onRetry && (
-        <Button variant="secondary" disabled={pending} onClick={onRetry}>
-          {pending ? t('state.loading') : t('state.retry')}
+        <Button
+          variant="secondary"
+          loading={pending}
+          loadingLabel={t('state.loading')}
+          onClick={onRetry}
+        >
+          {t('state.retry')}
         </Button>
       )}
     </div>

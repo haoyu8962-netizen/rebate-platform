@@ -69,8 +69,7 @@ const PLATFORM_ICONS: Readonly<Record<EarningsPlatform, string>> = {
 };
 
 const CAPTION = 'text-couli-caption leading-couli-caption text-couli-text-secondary';
-const AMOUNT =
-  'text-couli-heading leading-couli-heading font-couli-semibold tabular-nums [overflow-wrap:anywhere]';
+const AMOUNT = 'font-couli-semibold tabular-nums [overflow-wrap:anywhere]';
 const INLINE_ACTION =
   '[&>button]:px-couli-1 [&>button]:py-couli-1 [&>button]:text-couli-footnote [&>button]:leading-couli-footnote';
 
@@ -456,7 +455,7 @@ function Figures({
       >
         <span>{asOf}</span>
         {empty ? (
-          <span>
+          <span className="order-last w-full pb-couli-2">
             {earningsText('earnings.empty_hint', {
               period: earningsText(`earnings.period.${period}`),
             })}
@@ -485,6 +484,12 @@ function Figures({
             ? earningsText('earnings.section.self')
             : earningsText('earnings.section.share');
         if (noAmounts(figures)) return failed(column, title);
+        const estimate = formatFen(figures?.est_fen);
+        const credited = formatFen(figures?.credited_fen);
+        const size =
+          estimate.length > 7 || credited.length > 7
+            ? 'text-couli-title leading-couli-title'
+            : 'text-couli-heading leading-couli-heading';
         const estName =
           column === 'self'
             ? earningsText('earnings.metric.est.name_self')
@@ -511,14 +516,16 @@ function Figures({
               <Metric
                 name={estName}
                 hint={estHint}
-                value={formatFen(figures?.est_fen)}
+                value={estimate}
+                size={size}
                 accent
                 onNote={onNote}
               />
               <Metric
                 name={creditedName}
                 hint={creditedHint}
-                value={formatFen(figures?.credited_fen)}
+                value={credited}
+                size={size}
                 accent={false}
                 onNote={onNote}
               />
@@ -617,10 +624,12 @@ function NoteLabel({ name, hint, onNote }: NoteProps): ReactElement {
 
 function Metric({
   value,
+  size,
   accent,
   ...note
 }: NoteProps & {
   value: string;
+  size: string;
   accent: boolean;
 }): ReactElement {
   return (
@@ -636,7 +645,7 @@ function Metric({
         <NoteLabel {...note} />
       </div>
       <span
-        className={`${AMOUNT} ${accent ? 'text-couli-rebate-text' : 'text-couli-text-primary'}`}
+        className={`${AMOUNT} ${size} ${accent ? 'text-couli-rebate-text' : 'text-couli-text-primary'}`}
       >
         <Value text={value} />
       </span>
@@ -678,10 +687,10 @@ function Referral({
             <th scope="col" className="w-1/5 text-left font-couli-medium">
               {earningsTexts.month}
             </th>
-            <th scope="col" className="pr-couli-3 font-couli-medium">
+            <th scope="col" className="font-couli-medium">
               <NoteLabel name={estName} hint={estHint} onNote={onNote} />
             </th>
-            <th scope="col" className="pr-couli-3 font-couli-medium">
+            <th scope="col" className="font-couli-medium">
               <NoteLabel name={creditedName} hint={creditedHint} onNote={onNote} />
             </th>
           </tr>
@@ -692,7 +701,7 @@ function Referral({
               <th scope="row" className="py-couli-1 text-left font-couli-medium">
                 {earningsText(`earnings.period.${month}`)}
               </th>
-              <td className="pl-couli-1 font-couli-semibold">
+              <td className="pl-couli-1 font-couli-semibold text-couli-rebate-text">
                 <Value text={formatFen(referral[month]?.est_fen)} />
               </td>
               <td className="pl-couli-1 font-couli-semibold">

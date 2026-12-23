@@ -42,14 +42,17 @@ export function MonthCompare({
   errorCount = 0,
 }: CompareProps): ReactElement {
   const table = useRef<HTMLTableElement>(null);
+  const failure = useRef<HTMLDivElement>(null);
   const retryFocused = useRef(false);
+  const retryUnavailable = onRetry === undefined;
   const selected = column ?? 'self';
   const figures = summary[selected];
   const missing = MONTHS.every((month) => noAmounts(figures?.[month]));
   useLayoutEffect(() => {
-    if (!missing && retryFocused.current) table.current?.focus();
-    if (!missing || column === null) retryFocused.current = false;
-  }, [missing, column]);
+    if (!retryFocused.current || (column !== null && missing && !retryUnavailable)) return;
+    if (column !== null) (missing ? failure : table).current?.focus();
+    retryFocused.current = false;
+  }, [missing, column, retryUnavailable]);
   const estimateName =
     selected === 'self'
       ? earningsText('earnings.metric.est.name_self')
@@ -90,7 +93,7 @@ export function MonthCompare({
         />
         {missing ? (
           <div className="flex flex-wrap items-center justify-between gap-couli-2 py-couli-3">
-            <div key={errorCount} role={pending ? undefined : 'alert'}>
+            <div key={errorCount} ref={failure} tabIndex={-1} role={pending ? undefined : 'alert'}>
               <p className="font-couli-semibold">{t('state.load_failed.title')}</p>
               <p className="text-couli-caption leading-couli-caption text-couli-text-secondary">
                 {loadFailureDescription(refreshError)}
