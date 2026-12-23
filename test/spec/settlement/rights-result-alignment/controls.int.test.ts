@@ -204,3 +204,57 @@ for (const [ac, label, deduction] of [
     TIMEOUT,
   );
 }
+
+it(
+  '[AC-B2-04zzx#1] 已扣回订单的接口维权失败后再报未带应扣佣金的成功，原记录重开为成功，留一条审计并告警一次，资金不变',
+  async () => {
+    const h = await harness(p.db);
+    const o = await h.credited();
+    await h.report(o, 'FAILED', 0n);
+    const failed = await h.onlyRights(o);
+    await moveToClawedBack(h, o);
+    const before = await funds(h, o);
+    expect(before.rebate_status).toBe('CLAWED_BACK');
+    const rows = await h.rightsRows(o);
+    expect(rows.find((row) => row.id === failed.id)).toMatchObject({
+      source: 'API',
+      status: 'FAILED',
+    });
+    const target = `order_rights:${failed.id}`;
+    expect((await h.audits()).filter((row) => row.target === target)).toEqual([]);
+
+    const from = h.logs.length;
+    await h.withoutDeduction(o);
+    const alerts = h.logs.slice(from);
+    const once = await persisted(h, o);
+    expect(once.rights).toHaveLength(rows.length);
+    expect(once.rights).toContainEqual(
+      expect.objectContaining({ id: failed.id, status: 'SUCCEEDED' }),
+    );
+    const reason = 'union_reported_success_after_closed';
+    const audits = await h.audits();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      app_id: failed.app_id,
+      target,
+      before: { status: 'FAILED' },
+      after: { status: 'SUCCEEDED', reason },
+    });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      app_id: failed.app_id,
+      platform: o.platform,
+      type: failed.type,
+      rebate_status: before.rebate_status,
+      alert: reason,
+    });
+    expect(once.funds).toEqual(before);
+    expect(once.pending).toEqual([]);
+    expect(once.order.rights_pending).toBe(false);
+
+    await h.withoutDeduction(o);
+    expect(await h.audits()).toEqual(audits);
+    expect(await persisted(h, o)).toEqual(once);
+  },
+  TIMEOUT,
+);
