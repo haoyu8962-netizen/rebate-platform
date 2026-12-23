@@ -342,3 +342,30 @@ it('[AC-F1-12c-LEDGER#6] 邀请入账用返利强调色，当天会计日与说�
   expect(amount.classList.contains('text-couli-rebate-text')).toBe(true);
   expect(screen.getByText(`${ledgerTexts.referralHint} · 10-12`)).toBeTruthy();
 });
+
+it('断网加载更早立刻报失败并放开请求锁，联网下拉刷新发出请求后可以再加载更早', async () => {
+  const http = fakeApi((_url, count) => {
+    if (!onlineManager.isOnline()) throw new TypeError('Failed to fetch');
+    return page(count === 1 ? 101 : 202, 'c1');
+  });
+  mount(http.api);
+  fireEvent.click(await screen.findByRole('button', { name: ledgerTexts.filters.self }));
+  act(() => onlineManager.setOnline(false));
+  fireEvent.click(screen.getByRole('button', { name: ledgerTexts.loadEarlier }));
+  expect((await screen.findByRole('alert')).textContent).toBe(t('state.load_failed.title'));
+  expect(http.requests).toHaveLength(2);
+
+  act(() => onlineManager.setOnline(true));
+  pullDown();
+  await screen.findByText('+¥2.02');
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: ledgerTexts.loadEarlier }));
+  await waitFor(() => expect(http.requests).toHaveLength(4));
+  expect(http.requests.map((url) => url.searchParams.get('cursor'))).toEqual([
+    null,
+    'c1',
+    null,
+    'c1',
+  ]);
+  await waitFor(() => expect(screen.getAllByText('+¥2.02')).toHaveLength(2));
+});

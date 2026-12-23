@@ -311,7 +311,7 @@
     @apply flex w-full max-w-60 flex-col;
   }
   .h5-ledger-filters {
-    @apply -mx-couli-4 flex flex-none gap-couli-1 overflow-x-auto px-couli-4;
+    @apply -mx-couli-4 -my-couli-1 flex flex-none gap-couli-1 overflow-x-auto px-couli-4 py-couli-1;
     scrollbar-width: none;
   }
   .h5-ledger-months {

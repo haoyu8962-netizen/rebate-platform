@@ -61,6 +61,16 @@ it('a zero amount has no sign and a non-rebate credit gets no accent', () => {
   expect(toRow(entry(), '2026').accent).toBe(true);
 });
 
+it.each(['SETTLE_ADJUST', 'REBATE_CREDIT'] as const)(
+  '%s is accented only when the amount is positive',
+  (ledger_type) => {
+    const accent = (amount_fen: number) => toRow(entry({ ledger_type, amount_fen }), '2026').accent;
+    expect(accent(-1)).toBe(false);
+    expect(accent(0)).toBe(false);
+    expect(accent(1)).toBe(true);
+  },
+);
+
 it('groups keep server order, skip closed-account entries and give unique keys', () => {
   const now = Date.parse('2026-10-22T04:00:00Z');
   const groups = groupByMonth(
