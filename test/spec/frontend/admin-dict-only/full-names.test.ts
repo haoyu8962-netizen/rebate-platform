@@ -1,18 +1,28 @@
 // @vitest-environment jsdom
+import { isInaccessible, within } from '@testing-library/dom';
 import { expect, it } from 'vitest';
 import { FLOW_TIMEOUT } from '../admin-claims/claims-helpers.ts';
-import { ALIPAY, WECHAT, reviewScenes, showSwitches, switchName } from './helpers.ts';
+import { ALIPAY, WECHAT, reviewSceneCells, showSwitches, switchName } from './helpers.ts';
 
 it(
   '[AC-F1-08czg#3] 找回审核的五个来源场景逐格显示字典全称',
   async () => {
-    expect(await reviewScenes()).toEqual([
-      '搜索结果',
-      '商品详情',
-      '剪贴板识别',
-      '关注提醒',
-      '微信入口',
-    ]);
+    const cells = await reviewSceneCells();
+    const expected = [
+      ['搜索结果', 'search'],
+      ['商品详情', 'detail'],
+      ['剪贴板识别', 'clipboard'],
+      ['关注提醒', 'watch_alert'],
+      ['微信入口', 'wechat_bot'],
+    ] as const;
+    expect(cells).toHaveLength(expected.length);
+    for (const [index, [name, code]] of expected.entries()) {
+      const cell = within(cells[index]!);
+      const visible = (text: string) =>
+        cell.queryAllByText(text, { exact: true }).filter((node) => !isInaccessible(node));
+      expect(visible(name), name).toHaveLength(1);
+      expect(visible(code), code).toHaveLength(1);
+    }
   },
   FLOW_TIMEOUT,
 );

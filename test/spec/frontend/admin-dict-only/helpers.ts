@@ -5,7 +5,7 @@ import * as claims from '../admin-claims/claims-helpers.ts';
 import { TARGET, createServer as switchesServer, item } from '../admin-kill-switches/fixtures.ts';
 import * as switches from '../admin-kill-switches/helpers.ts';
 
-export function cellText(row: HTMLElement, title: string): string {
+function tableCell(row: HTMLElement, title: string): HTMLElement {
   const table = row.closest('table');
   expect(table, title).not.toBeNull();
   const headings = within(table!).queryAllByRole('columnheader');
@@ -13,11 +13,15 @@ export function cellText(row: HTMLElement, title: string): string {
   expect(index, title).toBeGreaterThanOrEqual(0);
   const cell = within(row).queryAllByRole('cell')[index];
   expect(cell, title).toBeDefined();
-  return cell!.textContent?.trim() ?? '';
+  return cell!;
+}
+
+export function cellText(row: HTMLElement, title: string): string {
+  return tableCell(row, title).textContent?.trim() ?? '';
 }
 
 // 用时间对应各条证据，定位行时不依赖场景名或编码。
-export async function reviewScenes(): Promise<string[]> {
+export async function reviewSceneCells(): Promise<HTMLElement[]> {
   const claim = detail();
   const scenes = ['search', 'detail', 'clipboard', 'watch_alert', 'wechat_bot'] as const;
   const times = ['10:58', '10:57', '10:56', '10:55', '10:54'];
@@ -32,8 +36,12 @@ export async function reviewScenes(): Promise<string[]> {
   return times.map((time) => {
     const found = rows.filter((row) => row.textContent?.includes(`2026-10-05 ${time}`));
     expect(found, time).toHaveLength(1);
-    return cellText(found[0]!, '场景');
+    return tableCell(found[0]!, '场景');
   });
+}
+
+export async function reviewScenes(): Promise<string[]> {
+  return (await reviewSceneCells()).map((cell) => cell.textContent?.trim() ?? '');
 }
 
 export const ALIPAY = 'pay.channel_enabled.alipay';
