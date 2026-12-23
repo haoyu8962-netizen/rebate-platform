@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Card, Chip } from '../../../../components/base/index.ts';
+import { BRAND_MARK } from '../../../../components/base/styles.ts';
 import { orderHelp } from '../../../../texts/help.ts';
 import type { HelpBridge } from './parts.tsx';
 import { PracticeButton } from './practice.tsx';
@@ -47,7 +48,7 @@ export function OrderHelp({
               >
                 <span
                   aria-hidden="true"
-                  className="flex size-5 flex-none items-center justify-center rounded-couli-pill bg-couli-brand-subtle text-couli-caption font-couli-semibold text-couli-brand-emphasis"
+                  className={`flex size-5 flex-none items-center justify-center rounded-couli-pill text-couli-caption font-couli-semibold ${BRAND_MARK}`}
                 >
                   {index + 1}
                 </span>

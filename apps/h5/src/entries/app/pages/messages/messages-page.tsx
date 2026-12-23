@@ -18,6 +18,7 @@ import {
   ListRow,
   Skeleton,
 } from '../../../../components/base/index.ts';
+import { BRAND_MARK } from '../../../../components/base/styles.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import { RetryPage } from '../../../../components/retry/index.ts';
 import { useApi } from '../../../../shared/api/app-api.ts';
@@ -504,9 +505,7 @@ function MessageItem({
   const target = targetOf(message);
   const onClick = target !== null && open !== null ? () => open(message, target) : null;
   const unread = isUnread(message);
-  const tone = unread
-    ? 'bg-couli-brand-subtle text-couli-brand-emphasis'
-    : 'bg-couli-background-muted text-couli-text-secondary';
+  const tone = unread ? BRAND_MARK : 'bg-couli-background-muted text-couli-text-secondary';
   return (
     <li className="border-b border-couli-border-subtle last:border-b-0 [content-visibility:auto] [contain-intrinsic-size:auto_6rem]">
       <ListRow

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, type ReactElement, type ReactNode } from 'react';
 import { Button, Card, ListRow } from '../../../../components/base/index.ts';
-import { FOCUS_RING } from '../../../../components/base/styles.ts';
+import { BRAND_MARK, FOCUS_RING } from '../../../../components/base/styles.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import { guideTexts as copy, lessons, platformLessons } from '../../../../texts/guide.ts';
 import type { HelpBridge, Page } from './parts.tsx';
@@ -142,7 +142,7 @@ function ChapterView({
             <li key={name} className="flex gap-couli-3">
               <span
                 aria-hidden="true"
-                className="inline-flex size-6 flex-none items-center justify-center rounded-couli-pill bg-couli-brand-subtle text-couli-footnote font-couli-semibold text-couli-brand-emphasis"
+                className={`inline-flex size-6 flex-none items-center justify-center rounded-couli-pill text-couli-footnote font-couli-semibold ${BRAND_MARK}`}
               >
                 {index + 1}
               </span>

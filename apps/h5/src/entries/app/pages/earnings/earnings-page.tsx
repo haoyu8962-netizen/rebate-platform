@@ -10,7 +10,7 @@ import {
   Sheet,
   Skeleton,
 } from '../../../../components/base/index.ts';
-import { FOCUS_RING } from '../../../../components/base/styles.ts';
+import { BRAND_MARK, FOCUS_RING } from '../../../../components/base/styles.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import jdIcon from '../../../../components/platform/assets/jd.png?no-inline';
 import pinduoduoIcon from '../../../../components/platform/assets/pinduoduo.png?no-inline';
@@ -558,7 +558,7 @@ function Figures({
 }
 
 const SECTION_TONES = {
-  self: 'bg-couli-brand-subtle text-couli-brand-emphasis',
+  self: BRAND_MARK,
   share: 'bg-couli-status-success-background text-couli-status-success-text',
   referral: 'bg-couli-status-warning-background text-couli-status-warning-text',
 } as const;
