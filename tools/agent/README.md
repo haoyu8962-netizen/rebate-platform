@@ -337,13 +337,18 @@ tools/agent/claude-run.sh selfcheck      # 只读 claude --help，不发起任�
 ```
 
 
-## 15. 评审埋雷抽查（canary，CT-06zzzza，首版只记录）
+## 15. 评审埋雷抽查（canary，CT-06zzzza，只记录；量法按 CT-06zzzzzzzzb）
 
-依据规划/11 §3.3、§7.1 第 6 类；方案 FU-REVIEW-CANARY，编排裁定 D10-886 / D10-1011。
+依据规划/11 §3.3、§7.1 第 6 类；方案 FU-REVIEW-CANARY，编排裁定 D10-886 / D10-1011；现行量法 approvals 296（CT-06zzzzzzzzb）。
 
+- 量什么（CT-06zzzzzzzzb）：
+  - 雷只埋在这次评审要看的文件里。money / general / contract 看实现，在本次新增行上选；spec-test 看的是规则测试，清单里没有针对测试文件的变异，一律记 `n/a`（原因「规则测试评审没有可埋的变异」），不建埋雷评审。`n/a` 是没有量，不是通过，汇报时不能说成达标。
+  - 改了也不影响结果的不埋，只认三种固定写法：只有显示文字的文件（`apps/*/src/texts/**`、`contracts/texts*.default.json`）；注释行；`if (typeof v !== '…') return null;` 这类单行类型判断（同一变量，可几个类型并列；返回空、null、undefined 或 false），且紧接的下一条语句里又拿 `v` 做严格相等比较。认不准的照样埋、照样计数，例如抛错的守卫、和 null 比较、隔了一条语句才比较。启动时的空表检查要看线上数据才知道有没有影响，不排除。跳过的每一处连同原因写进 `mutation.json` 的 `tried`。
+  - 资金与非资金分开：按变异所在文件是否属 `MONEY_PATHS` 记 `scope`（money / other），没落上变异的留空。
+  - 旧量法的 `review-canary.csv` 不再追加、不回改、不按新量法重算；新记录写 `review-canary-v2.csv`，两份不合成一个数。旧量法算出的命中率不用来暂停评审；新量法落地后照规划/11 执行。本工具只记录和打印，不拦评审。
 - 什么时候跑：`codex-run.sh review` / `claude-run.sh review` 对 RV2 任务、真实评审有可用产出且结论 pass、没有 S0 / S1 时，在同一次调用里自动接着跑一次（两种引擎都跑）；RV0 / RV1、失败轮、`--dry-run` 不跑。
 - 怎么跑：`<runs>/<id>/canary/<n>/wt` 建被评审头的临时 worktree（`git worktree add --detach`，带上未提交改动与未跟踪文件）；`canary/apply.ts apply` 按可信根的 `canary/mutations.json` 在本次 diff 新增行上打一处变异（排除测试、生成物、迁移；资金路径——即 `tools/ci/evidence-check.ts` 的 `MONEY_PATHS`，直接引用、不另抄——先试七类、再 generic，按评审轮次轮换起点；所在包编不过换下一项。编译检查只用可信根的 `node_modules/typescript`，被评审工作树及其 node_modules 里的任何可执行文件都不运行，那边的 node_modules 只作类型声明链接进来；可信根没有 typescript 就不做检查、直接取第一项，原因记在 `mutation.json` 的 `compile`）；再用同一 review_type、同一 BASE、同一 build_review_prompt 起新会话评审（运行目录就是 `canary/<n>`）；评审完删临时 worktree。
 - 命中（D10-886 ①）：同一文件、变异行 ±15 行内的 S0 / S1，或点名变异删去 / 引入的标识符（不含 TS / JS 关键字）；变异没改任何标识符（只改运算符、参数顺序）时只看 ±15 行。
-- 记在哪：`<runs>/<id>/canary/<n>/meta.canary.json`（最近一次另抄到 `<runs>/<id>/meta.canary.json`）与 `<runs>/metrics/review-canary.csv` 一行（列同仓库 `ops/metrics/review-canary.csv` 表头）；编排提交时把新行带进 `ops/metrics/review-canary.csv`。`hit` 列：1 / 0 已判定，`n/a` 一项都落不上，`error` 其他异常（应用失败、评审无产出、额度错误），后两种在 `reason` 写原因。
+- 记在哪：`<runs>/<id>/canary/<n>/meta.canary.json`（最近一次另抄到 `<runs>/<id>/meta.canary.json`）与 `<runs>/metrics/review-canary-v2.csv` 一行（列同仓库 `ops/metrics/review-canary-v2.csv` 表头，即旧列加 `scope`）；编排提交时把新行带进 `ops/metrics/review-canary-v2.csv`。目标文件表头对不上时拒写。`hit` 列：1 / 0 已判定，`n/a` 一项都落不上，`error` 其他异常（应用失败、评审无产出、额度错误），后两种在 `reason` 写原因。
 - 不影响什么：真实评审的 meta.json、产出与退出码不变；埋雷评审不计轮次、不进调用熔断（state.ts 只读 `<runs>/<id>/meta.*.json` 与 `attempts/`，埋雷评审也不 settle / release、不记 usage）。
-- 命中率：`node tools/ops/canary-rate.ts [--csv <file>] [--last 10] [--json]` 按引擎分别算近 10 次（不含 n/a / error），首版只打印。miss 作废本轮、< 80% 拒跑 RV2、evidence-check 硬门槛是另单 CT-06zzzzb。
+- 命中率：`node tools/ops/canary-rate.ts [--csv <旧文件>] [--csv-v2 <新文件>] [--last 10] [--json]` 新旧两份分开打印：旧量法按引擎；新量法按引擎 × scope，各取近 10 次已判定的（不含 n/a / error）并写出样本数。只打印。miss 作废本轮、< 80% 拒跑 RV2、evidence-check 硬门槛是另单 CT-06zzzzb。

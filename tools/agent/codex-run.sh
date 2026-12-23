@@ -2110,10 +2110,11 @@ run_task() {
 }
 
 # ---- CT-06zzzza: review canary (埋雷抽查, 规划/11 §3.3; FU-REVIEW-CANARY, D10-886 / D10-1011) ----
-# First version, record only: whether the canary review reported the mutation is written to
+# Record only: whether the canary review reported the mutation is written to
 # <runs>/<id>/canary/<n>/meta.canary.json (copied to <runs>/<id>/meta.canary.json) and one line of
-# <runs>/metrics/review-canary.csv (the orchestrator carries new lines into
-# ops/metrics/review-canary.csv when it commits). The real review's verdict, meta.json and exit
+# <runs>/metrics/review-canary-v2.csv (the orchestrator carries new lines into
+# ops/metrics/review-canary-v2.csv when it commits; review-canary.csv holds the old measure and is
+# closed, CT-06zzzzzzzzb, approvals 296). The real review's verdict, meta.json and exit
 # code never change, and nothing of the canary is counted by tools/ops/state.ts (it reads only
 # <runs>/<id>/meta.*.json and attempts/; settle and release are skipped for the canary review).
 # The miss / exit 13, the < 80% stop and the evidence-check requirement are CT-06zzzzb.
@@ -2172,7 +2173,8 @@ canary_copy_changes() {
 
 # canary <id> --review-type <t> --base <ref> --worktree <dir> --round <n> (plan §2): a detached
 # worktree of the reviewed head in <runs>/<id>/canary/<n>/wt, one mutation of
-# tools/agent/canary/mutations.json (trusted root) on the added lines, the same review type, base
+# tools/agent/canary/mutations.json (trusted root) on the added lines (none for a spec-test review:
+# n/a, CT-06zzzzzzzzb), the same review type, base
 # and build_review_prompt in a fresh session, then meta.canary.json and one CSV line; the
 # worktree is removed. Every failure (no landing, apply error, no output, capacity) is one CSV
 # line with a reason. Exits 0 once the arguments are valid.
@@ -2229,7 +2231,8 @@ run_canary() {
   else
     rc=0
     node "$TRUSTED/tools/agent/canary/apply.ts" apply --worktree "$dir/wt" --base "$base_sha" \
-      --round "$round" --trusted "$TRUSTED" --compile-from "$wt_real" --out "$dir/mutation.json" \
+      --round "$round" --review-type "$REVIEW_TYPE" --trusted "$TRUSTED" \
+      --compile-from "$wt_real" --out "$dir/mutation.json" \
       >"$dir/apply.log" 2>&1 ||
       rc=$?
     if [ "$rc" = 0 ]; then
@@ -2250,7 +2253,7 @@ run_canary() {
       reason="apply.ts failed (exit $rc, see $dir/apply.log)"
     fi
   fi
-  local record_args=(--csv "$RUNS/metrics/review-canary.csv" --meta-out "$dir/meta.canary.json"
+  local record_args=(--csv "$RUNS/metrics/review-canary-v2.csv" --meta-out "$dir/meta.canary.json"
     --task "$TASK" --round "$round" --engine "$AGENT_ENGINE" --model "$MODEL" --effort "$effort"
     --review-type "$REVIEW_TYPE" --duration "$(($(date +%s) - started))" --run "$n"
     --mutation "$dir/mutation.json" --reason "$reason")

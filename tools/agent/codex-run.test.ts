@@ -2886,7 +2886,12 @@ it(
   () => {
     const fx = fixture('canary');
     canaryFixture(fx);
-    const csv = join(fx.runs, 'metrics', 'review-canary.csv');
+    const csv = join(fx.runs, 'metrics', 'review-canary-v2.csv');
+    // CT-06zzzzzzzzb: the file of the old measure is closed; its bytes stay as they are.
+    const old = join(fx.runs, 'metrics', 'review-canary.csv');
+    const oldText = 'date,task,hit\n2026-12-22T00:00:00Z,B1-01,1\n';
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, oldText);
     const failed = codexRun(
       fx,
       ['review', TASK, '--review-type', 'contract', '--base', fx.baseSha],
@@ -2903,7 +2908,7 @@ it(
     expect(readJson(join(fx.run, 'meta.json'))).toMatchObject({ mode: 'review', exit_code: 0 });
     const lines = readFileSync(csv, 'utf8').trim().split('\n');
     expect(lines[0]).toBe(
-      'date,task,round,engine,model,effort,review_type,mutation_id,category,file,line,hit,s0s1_count,duration_s,reason',
+      'date,task,round,engine,model,effort,review_type,mutation_id,category,file,line,hit,s0s1_count,duration_s,reason,scope',
     );
     expect(lines).toHaveLength(2);
     const cols = (lines[1] ?? '').split(',');
@@ -2921,8 +2926,10 @@ it(
       '0',
       '0',
     ]);
+    expect(cols.at(-1)).toBe('other');
+    expect(readFileSync(old, 'utf8')).toBe(oldText);
     const meta = readJson(join(fx.run, 'canary', '1', 'meta.canary.json'));
-    expect(meta).toMatchObject({ engine: 'codex', hit: false, gating: false });
+    expect(meta).toMatchObject({ engine: 'codex', hit: false, gating: false, scope: 'other' });
     // The canary review ran in its own worktree, which is gone again; the reviewed one is untouched.
     expect(existsSync(join(fx.run, 'canary', '1', 'wt'))).toBe(false);
     expect(existsSync(join(fx.run, 'canary', '1', 'review-codex.json'))).toBe(true);
@@ -2938,7 +2945,7 @@ it('[CT-06zzzza] no canary for an RV1 review', LONG, () => {
   taskLedger(fx, { risk: 'RV1', tester: 'none' });
   const res = codexRun(fx, ['review', TASK, '--base', fx.baseSha]);
   expect(res.status, res.stderr).toBe(0);
-  expect(existsSync(join(fx.runs, 'metrics', 'review-canary.csv'))).toBe(false);
+  expect(existsSync(join(fx.runs, 'metrics', 'review-canary-v2.csv'))).toBe(false);
 });
 
 // CT-06zzzzzzzg (D10-2961 / D10-2976): the review context facts of the trusted rubric.

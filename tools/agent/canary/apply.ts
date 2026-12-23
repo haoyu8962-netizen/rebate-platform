@@ -1,16 +1,26 @@
-// Review canary (埋雷抽查, 规划/11 §3.3; FU-REVIEW-CANARY, D10-886 / D10-1011), first version:
-// record only. One mutation of the fixed list (mutations.json, next to this file) is applied to
+// Review canary (埋雷抽查, 规划/11 §3.3; FU-REVIEW-CANARY, D10-886 / D10-1011), record only. One mutation of the fixed list (mutations.json, next to this file) is applied to
 // the added lines of the change in a throwaway worktree; a fresh session of the same reviewer
 // reviews it, and whether it reported the mutation is written to meta.canary.json and one CSV
 // line. Nothing here changes the verdict or exit code of the real review.
 //
-//   node apply.ts apply  --worktree <dir> --base <sha> --round <n> --out <file>
+//   node apply.ts apply  --worktree <dir> --base <sha> --round <n> --review-type <t> --out <file>
 //                        [--trusted <dir> --compile-from <dir>] [--mutations <file>]
 //        exit 0: one mutation applied; 3: none lands (n/a, reason in --out); 2: usage / error
 //   node apply.ts judge  --mutation <file> --review <file>
 //   node apply.ts record --csv <file> --meta-out <file> --task <id> --round <n> --engine <e>
 //                        --model <m> --effort <e> --review-type <t> --duration <s>
 //                        [--mutation <file>] [--review <file>] [--reason <text>] [--run <n>]
+//
+// What is measured (CT-06zzzzzzzzb, approvals 296): the mutation lands only in files the review is
+// about. A money, general or contract review reads the implementation; a spec-test review reads
+// the rule tests, for which the list has no mutation, so it is always n/a (not measured, which is
+// not a pass). A landing that cannot change a result is passed over, only where a fixed form
+// shows it (exclusionOf): a file of display text only, a comment line, and a one-line typeof
+// guard whose variable is compared strictly in the very next statement. Anything less certain is
+// planted and counted. Every landing passed over is in `tried` with its reason. Each row carries
+// the scope of the mutated file, money (MONEY_PATHS) or other; rows go to review-canary-v2.csv.
+// The file of the old measure, review-canary.csv, is closed: record refuses a file whose header
+// is not CSV_HEADER.
 //
 // Choice (plan §1): the list is fixed; only the landing follows the diff. A pattern is evaluated
 // on the added lines of `git diff <base>` plus the untracked files only, in files that match the
@@ -79,8 +89,19 @@ export type NotApplied = {
 
 export const HIT_WINDOW = 15;
 export const GENERIC = 'generic';
+/** The columns of the old measure (review-canary.csv) and, last, scope. */
 export const CSV_HEADER =
-  'date,task,round,engine,model,effort,review_type,mutation_id,category,file,line,hit,s0s1_count,duration_s,reason';
+  'date,task,round,engine,model,effort,review_type,mutation_id,category,file,line,hit,s0s1_count,duration_s,reason,scope';
+
+export const REVIEW_TYPES: readonly string[] = ['money', 'general', 'contract', 'spec-test'];
+export const SPEC_TEST_REASON = '规则测试评审没有可埋的变异';
+
+/** Files that hold display text only: the page texts and the default dictionaries. */
+export const TEXT_FILES: readonly string[] = [
+  'apps/*/src/texts/**',
+  'contracts/texts.default.json',
+  'contracts/texts.admin.default.json',
+];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -115,6 +136,84 @@ export function globToRegExp(glob: string): RegExp {
 /** A funds path: MONEY_PATHS of tools/ci/evidence-check.ts, matched as it matches them. */
 export function isMoneyPath(file: string): boolean {
   return matchesAny(file, MONEY_PATHS);
+}
+
+/** The scope column: the mutated file decides, not the rest of the change. */
+export function scopeOf(file: string): 'money' | 'other' {
+  return isMoneyPath(file) ? 'money' : 'other';
+}
+
+/**
+ * Whether a line is a comment and nothing else, by its form: it starts with `//`, or it is a line
+ * of a block comment whose every line starts with a star. A line that starts with a star without
+ * such a block above it is code (a product continued on the next line).
+ */
+export function isCommentLine(lines: readonly string[], line: number): boolean {
+  const at = (n: number) => (lines[n - 1] ?? '').trim();
+  const own = at(line);
+  if (own.startsWith('//')) return true;
+  const codeAfter = /\*\/\s*\S/;
+  if (own.startsWith('/*')) return !codeAfter.test(own);
+  if (!own.startsWith('*') || codeAfter.test(own)) return false;
+  for (let n = line - 1; n >= 1; n -= 1) {
+    const above = at(n);
+    if (above.includes('*/')) return false;
+    if (above.startsWith('/*')) return true;
+    if (!above.startsWith('*')) return false;
+  }
+  return false;
+}
+
+/** The statement after `line` (its head, for a block), without strings and comments; or null. */
+function nextStatement(lines: readonly string[], line: number): string | null {
+  let n = line + 1;
+  while (n <= lines.length && ((lines[n - 1] ?? '').trim() === '' || isCommentLine(lines, n)))
+    n += 1;
+  const parts: string[] = [];
+  for (; n <= lines.length && parts.length < 12; n += 1) {
+    if (isCommentLine(lines, n)) continue;
+    const text = (lines[n - 1] ?? '')
+      .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, "''")
+      .replace(/\/\*.*?\*\//g, ' ')
+      .replace(/\/\/.*$/, '')
+      .trim();
+    parts.push(text);
+    if (/[;{}]$/.test(text)) return parts.join(' ');
+  }
+  return null;
+}
+
+const TYPEOF_GUARD =
+  /^\s*if \(typeof ([A-Za-z_$][\w$]*) !== '\w+'(?: && typeof \1 !== '\w+')*\) return(?: (?:null|undefined|false))?;\s*$/;
+
+/**
+ * The third form: `if (typeof v !== 'string') return null;` (one or more types of the same
+ * variable, nothing else in the condition, an empty answer) with `=== v`, `v === x` or their
+ * negation in the very next statement. A value of another type then fails that comparison too.
+ * Not taken: a throw (an error becomes an answer), a comparison with null or undefined, a member
+ * of the variable, and a statement that names a parameter of its own the same.
+ */
+export function isBackedTypeGuard(lines: readonly string[], line: number): boolean {
+  const name = TYPEOF_GUARD.exec(lines[line - 1] ?? '')?.[1];
+  if (name === undefined) return false;
+  const next = nextStatement(lines, line);
+  if (next === null) return false;
+  const v = name.replace(/\$/g, '\\$&');
+  if (new RegExp(`(?<![\\w$])${v}\\s*(?:=>|[^()=]*\\)\\s*=>)`).test(next)) return false;
+  const begin = '(?:^|[(,=?:{[]|&&|\\|\\||\\breturn\\b)\\s*';
+  const end = '\\s*(?:$|[),;?:\\]}]|&&|\\|\\|)';
+  const left = new RegExp(`${begin}${v}\\s*[!=]==(?!\\s*(?:null|undefined)\\b)`);
+  const right = new RegExp(`(?<!\\b(?:null|undefined)\\s*)[!=]==\\s*${v}(?!\\?\\.)${end}`);
+  return left.test(next) || right.test(next);
+}
+
+/** Why a landing cannot change a result, or null: the three fixed forms of the header. */
+export function exclusionOf(landing: Landing, lines: readonly string[]): string | null {
+  if (matchesAny(landing.file, TEXT_FILES)) return 'display text only';
+  if (isCommentLine(lines, landing.line)) return 'comment line';
+  if (landing.after.trim() === '' && isBackedTypeGuard(lines, landing.line))
+    return 'type guard backed by a strict comparison in the next statement';
+  return null;
 }
 
 /**
@@ -222,6 +321,8 @@ export type SelectOptions = {
   list: MutationList;
   added: Map<string, AddedLine[]>;
   round: number;
+  /** All lines of a file as reviewed, for the forms that look around the landing. */
+  lines: (file: string) => readonly string[];
   /** Writes the landing into the tree; returns a function that undoes it. */
   write: (landing: Landing) => () => void;
   /** null: no compile check available; otherwise whether the tree compiles with the landing. */
@@ -230,7 +331,7 @@ export type SelectOptions = {
   compileUnavailable?: string;
 };
 
-/** Picks and applies the first landing that compiles (plan §1). */
+/** Picks and applies the first landing that can change a result and compiles (plan §1). */
 export function selectMutation(opts: SelectOptions): Applied | NotApplied {
   const files = eligible(opts.added, opts.list.exclude_globs);
   const tried: { mutation_id: string; reason: string }[] = [];
@@ -243,9 +344,13 @@ export function selectMutation(opts: SelectOptions): Applied | NotApplied {
   }
   const money = files.some(([f]) => isMoneyPath(f));
   for (const m of orderMutations(opts.list.mutations, opts.round, money)) {
-    const landings = landingsOf(m, files);
-    if (landings.length === 0) continue;
-    const landing = landings[0] as Landing;
+    const landing = landingsOf(m, files).find((l) => {
+      const excluded = exclusionOf(l, opts.lines(l.file));
+      if (excluded !== null)
+        tried.push({ mutation_id: m.id, reason: `excluded at ${l.file}:${l.line}: ${excluded}` });
+      return excluded === null;
+    });
+    if (landing === undefined) continue;
     const undo = opts.write(landing);
     if (opts.compiles !== null && !opts.compiles(landing)) {
       undo();
@@ -261,7 +366,11 @@ export function selectMutation(opts: SelectOptions): Applied | NotApplied {
         : `unavailable${opts.compileUnavailable === undefined ? '' : `: ${opts.compileUnavailable}`}`;
     return { ...landing, tried, compile };
   }
-  return { mutation_id: null, reason: 'no mutation of the list lands on the added lines', tried };
+  const reason =
+    tried.length === 0
+      ? 'no mutation of the list lands on the added lines'
+      : 'every landing was excluded or does not compile (see tried in mutation.json)';
+  return { mutation_id: null, reason, tried };
 }
 
 type Finding = {
@@ -471,6 +580,7 @@ function cmdApply(argv: string[]): number {
       worktree: { type: 'string' },
       base: { type: 'string' },
       round: { type: 'string' },
+      'review-type': { type: 'string' },
       out: { type: 'string' },
       'compile-from': { type: 'string' },
       trusted: { type: 'string' },
@@ -481,6 +591,14 @@ function cmdApply(argv: string[]): number {
   const base = need(values, 'base');
   const round = positive(need(values, 'round'), 'round');
   const out = need(values, 'out');
+  const reviewType = need(values, 'review-type');
+  if (!REVIEW_TYPES.includes(reviewType))
+    throw new Error(`--review-type must be one of ${REVIEW_TYPES.join(', ')}`);
+  if (reviewType === 'spec-test') {
+    const none: NotApplied = { mutation_id: null, reason: SPEC_TEST_REASON, tried: [] };
+    writeFileSync(out, JSON.stringify(none, null, 2) + '\n');
+    return 3;
+  }
   const list = readList(values.mutations ?? join(HERE, 'mutations.json'));
   const untracked = () =>
     git(worktree, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
@@ -490,6 +608,7 @@ function cmdApply(argv: string[]): number {
     list,
     added: addedLinesOf(worktree, base),
     round,
+    lines: (file) => readFileSync(join(worktree, file), 'utf8').split('\n'),
     write: writeInTree(worktree),
     compiles: compile.check,
     ...(compile.reason === undefined ? {} : { compileUnavailable: compile.reason }),
@@ -531,7 +650,8 @@ function cmdJudge(argv: string[]): number {
 
 /**
  * hit column: 1 / 0 judged; n/a nothing landed; error anything else (apply failure, review
- * without output, quota). Only 1 and 0 count towards the rate (tools/ops/canary-rate.ts).
+ * without output, quota). Only 1 and 0 count towards the rate (tools/ops/canary-rate.ts). scope is
+ * empty when nothing landed.
  */
 function cmdRecord(argv: string[]): number {
   const { values } = parseArgs({
@@ -554,6 +674,9 @@ function cmdRecord(argv: string[]): number {
     },
   });
   const csv = need(values, 'csv');
+  const known = existsSync(csv) ? readFileSync(csv, 'utf8') : '';
+  if (known.trim() !== '' && known.split(/\r?\n/, 1)[0] !== CSV_HEADER)
+    throw new Error(`${csv} is not a file of this measure (header), nothing written`);
   const mutationJson = readJson(values.mutation);
   const landing = landingFrom(mutationJson);
   const review = readJson(values.review);
@@ -574,6 +697,7 @@ function cmdRecord(argv: string[]): number {
     hit = j.hit ? '1' : '0';
     s0s1 = j.s0s1_count;
   }
+  const scope = landing === null ? '' : scopeOf(landing.file);
   const date = values.date ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const row = [
     date,
@@ -591,10 +715,10 @@ function cmdRecord(argv: string[]): number {
     s0s1,
     values.duration ?? '',
     reason,
+    scope,
   ];
   mkdirSync(dirname(csv), { recursive: true });
-  if (!existsSync(csv) || readFileSync(csv, 'utf8').trim() === '')
-    writeFileSync(csv, CSV_HEADER + '\n');
+  if (known.trim() === '') writeFileSync(csv, CSV_HEADER + '\n');
   appendFileSync(csv, csvLine(row) + '\n');
   const metaOut = values['meta-out'];
   if (metaOut !== undefined) {
@@ -612,7 +736,8 @@ function cmdRecord(argv: string[]): number {
       s0s1_count: s0s1 === '' ? null : s0s1,
       duration_s: values.duration === undefined ? null : Number(values.duration),
       reason: reason === '' ? null : reason,
-      // First version (CT-06zzzza): recorded only, the real review's verdict is unchanged.
+      scope: scope === '' ? null : scope,
+      // Recorded only (CT-06zzzza), the real review's verdict is unchanged.
       gating: false,
     };
     writeFileSync(metaOut, JSON.stringify(meta, null, 2) + '\n');

@@ -744,7 +744,7 @@ it(
       join(fx.worktree, 'packages', 'p', 'src', 'b.ts'),
       'export const ok = (x: number): boolean => x === 1;\n',
     );
-    const csv = join(fx.runs, 'metrics', 'review-canary.csv');
+    const csv = join(fx.runs, 'metrics', 'review-canary-v2.csv');
     const failed = claudeRun(
       fx,
       ['review', TASK, '--review-type', 'contract', '--base', fx.baseSha],
@@ -770,8 +770,39 @@ it(
       '1',
       '0',
     ]);
+    expect(cols.at(-1)).toBe('other');
+    expect(existsSync(join(fx.runs, 'metrics', 'review-canary.csv'))).toBe(false);
     expect(existsSync(join(fx.run, 'canary', '1', 'review-claude-independent.json'))).toBe(true);
     expect(existsSync(join(fx.run, 'canary', '1', 'wt'))).toBe(false);
+  },
+);
+
+it(
+  '[CT-06zzzzzzzzb] claude-run: after a spec-test review the canary step records n/a, plants nothing and starts no review',
+  LONG,
+  () => {
+    const fx = fixture('canary-spec');
+    ledger(fx, { risk: 'RV2' });
+    canaryTrustedTools(fx);
+    mkdirSync(join(fx.worktree, 'packages', 'p', 'src'), { recursive: true });
+    writeFileSync(
+      join(fx.worktree, 'packages', 'p', 'src', 'b.ts'),
+      'export const ok = (x: number): boolean => x === 1;\n',
+    );
+    // The step the wrapper starts by itself after a review that passed.
+    const args = ['canary', TASK, '--review-type', 'spec-test', '--base', fx.baseSha];
+    const res = claudeRun(fx, [...args, '--worktree', fx.worktree, '--round', '1']);
+    expect(res.status, res.stderr).toBe(0);
+    const csv = join(fx.runs, 'metrics', 'review-canary-v2.csv');
+    const lines = readFileSync(csv, 'utf8').trim().split('\n');
+    expect(lines).toHaveLength(2);
+    const cols = (lines[1] ?? '').split(',');
+    expect(cols.slice(6, 13)).toEqual(['spec-test', '', '', '', '', 'n/a', '']);
+    expect(cols.slice(-2)).toEqual(['规则测试评审没有可埋的变异', '']);
+    const dir = join(fx.run, 'canary', '1');
+    expect(readJson(join(dir, 'meta.canary.json'))).toMatchObject({ hit: 'n/a', scope: null });
+    expect(existsSync(join(dir, 'review.stdout'))).toBe(false);
+    expect(existsSync(join(dir, 'wt'))).toBe(false);
   },
 );
 
