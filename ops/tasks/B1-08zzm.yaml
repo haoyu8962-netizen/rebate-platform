@@ -9,12 +9,11 @@ type: impl
 # (3) 大淘客侧的授权失效按 BR-ID-24 细则单独告警，写明去大淘客续；不改 union_accounts、不暂停同步，去重在进程内（D10-4358）。
 # (4) 手动同步的时间窗按 规划/02 §7.1「手动同步的边界」办（D10-4358）：契约允许的时间窗都受理，请求、窗口进度与任务仍在同一事务；结束时间、执行时的起点与整窗超出各照原文。
 # (5) 按单号手动同步按同一段办（D10-4358）：单号之间互不影响；订单在而必需字段不合法的，另按 BR-CALC-03 进待处理并告警；入库数按实际入库的单计；拉到数含字段不合法的单，与时间窗同口径。specs/union/pdd.md 同步登记。
-# 落地条件：与 B1-06zq 同改 union/index.ts、union/union.module.ts，按组序串行。落地前变基，重跑先红与相关测试。
-# 来由与证据：实现已在本机写成，本单范围内的部分重新做 money 评审（重点是 (2) 与维权行不动钱），不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的十一份材料补缺；材料逐份定去留，与 BR 不同的以 BR 为准，原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：orders/manual-sync/{batched-windows,future-range,isolated-order-numbers,window-start-at-run}，orders/taobao-rights-sync/{punish-row-pending,skipped-row-warning,unstorable-trade-id}，union/{auth-probe/dataoke-authorization,pdd-core/parameter-refusal,pdd-orders/detail-refused-row,taobao-refunds/punish-status-unreadable}。
+# 落地条件：与 B1-06zq 同改 union/index.ts、union/union.module.ts，按组序串行；落地前变基，重跑先红与相关测试。来由与证据：实现已在本机写成，本单范围内的部分重新做 money 评审（重点是 (2) 与维权行不动钱），不引用此前结论。规则测试由 Codex 新会话先按 BR 与现象说明独立写、在主干上因断言而红，再对照实现方起草的十一份材料补缺；材料逐份定去留，与 BR 不同的以 BR 为准，原样采用的在本文件逐个列明「实现方起草、codex 核对」。材料：orders/manual-sync/{batched-windows,future-range,isolated-order-numbers,window-start-at-run}，orders/taobao-rights-sync/{punish-row-pending,skipped-row-warning,unstorable-trade-id}，union/{auth-probe/dataoke-authorization,pdd-core/parameter-refusal,pdd-orders/detail-refused-row,taobao-refunds/punish-status-unreadable}。
 # 资金评审第 1 轮之后（编排 D10-4463）：① 违规坏行有状态的，待处理记录的 raw_status 写原始状态（非文本值写可还原的文本，最多 64 个字符），说明里也带；已有的 open 记录 raw_status 为空就补上，不为空不覆盖；状态缺失的留空。
 #   ② 不在本单：同一子订单、同一原因已有 open 记录时，订单同步后来遇到的表外状态码不写进那条记录，只告警。这是主干现行行为，冻结用例 [AC-B1-04zs#5]（test/spec/orders/platform-status/pending-alert.int.test.ts）逐列钉着，写入在 orders/infra/pipeline-store.ts，不在本单 paths；本单让坏行也会先留下这样的记录。FU-ORDER-PENDING-CONSOLE 的范围加上「后来的表外码在待处理里也看得到」，淘宝入账打开之前做。
 #   ③ 手动同步重试后的两项计数。主干：未成功的那次不留计数，结束时只写最后一次的拉取数与入库数。本单：各次入库数相加，不再用拉取数截断；拉取数取原有、本次、累计入库数三者最大。剩余缺口：重试前别的任务写过同一单时，入库数少计；各次拉到的单不同、又没有都入库时，拉取数少计。要精确得逐单存下请求拉过、写过哪些单，须改表，登 FU-MANUAL-SYNC-RETRY-COUNTS。两项计数只在后台手动同步记录上显示，不参与订单入库与金额。
-# 不在本单、登 FU：维权状态未登记码的处置，FU-PUNISH-UNMAPPED-HOLD-SCOPE，FU-ORDER-PENDING-CONSOLE；大淘客告警接能通知到人的渠道，后台显示起点被收过，契约里 adminCreateOrderSync 的说明，各另开单。
+# 不在本单、登 FU：维权状态未登记码的处置，FU-PUNISH-UNMAPPED-HOLD-SCOPE；FU-ORDER-PENDING-CONSOLE 另加一项：待处理说明写满之后，后来的违规状态也要看得到，日志不写成已记录（淘宝入账打开之前做）；FU-PUNISH-PAGE-UNREADABLE-SLOTS：整页违规行的推广位都读不出时怎样处理，随 CAP-TB-08 实测定（淘宝入账打开之前做）；大淘客告警接能通知到人的渠道，后台显示起点被收过，契约里 adminCreateOrderSync 的说明，各另开单。
 # 证据边界：测试机真库、合成的联盟数据，没有真实淘宝 / 大淘客 / 拼多多回包（CAP-TB-08、CAP-PDD-07 待实测）。
 refs: [BR-CALC-03, BR-CALC-26, BR-FUND-02, BR-FUND-06, BR-ID-24]
 refs_hash:
@@ -37,4 +36,5 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/{orders,union}/**']
-status: todo
+status: done
+pr: 1313
