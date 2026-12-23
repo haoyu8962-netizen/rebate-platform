@@ -32,4 +32,4 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/linking/**'
-status: todo
+status: done

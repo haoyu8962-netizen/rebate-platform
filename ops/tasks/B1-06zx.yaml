@@ -1,0 +1,31 @@
+id: B1-06zx
+repo: rebate-platform
+title: 'test-change（B1-06zt 伴随测试单）：link 登记推广位的现有行为——单账号各入口、游客卡与认领、已有本人链接、他人打开分享、京东、生成分享、失败日志、未绑定时的自购场景'
+type: test-change
+# 2026-12-23 入账（编排 D10-4365 第 18 条、D10-4409、D10-4534；B1-06zt 已放行，本单只补它的测试，不改实现）。B1-06zt 合并之后做。
+# 来由：B1-06zt 的新用例要求在主干上全部先红；写测时另有 34 条守现有行为的用例在主干上本来就绿，移出到本单，放回原单的规则测试目录。
+# 做：只新增两个文件，直接引用该目录已有的 accounts.ts、requests.ts、rotation.ts、self-buy.ts，不复制；已有规则测试、夹具与辅助一字不改；不改实现。用例正文一字不改、编号保留，移动前后逐字节核对写进 PR 说明；机械移入不计写测次数。
+#   ① controls.int.test.ts：[AC-B1-06zt#16]–[#25]、[#27]、[#28]，27 条，取自 couli-runs/B1-06zt/controls/controls.int.test.ts（sha256 033db139ac5c6a13）。
+#   ② controls-unbound.int.test.ts：[AC-B1-06zt#32]、[#33]，7 条，取自 couli-runs/B1-06zt/controls/write3.controls.int.test.ts.txt（sha256 48b1aa4ed5d43141）。
+#   原单合并后辅助文件若与移出时不同，先核对引用的导出与参数还在；对不上就停下报编排，不改辅助、不改正文。
+# 有牙的证明（实现已在主干，先红不适用）：主干上连库实跑须全绿，红了就停下报编排，不改断言。变异探针只在临时游离 worktree 上改实现、不提交，每条至少一个，且红在它自己的断言。
+#   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
+# 后续，FU-LINK-SNAPSHOT-FIELDS-SPEC（B1-06zt 评审的范围外意见）：变价续期与另登记的 link，快照里的 platform、attr_code、agent_session_id 补断言。
+# 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-06zt 规则测试全文与它各轮的必改意见，并回答两份合起来是否都有用例守住。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、真 Redis 与假联盟，没有真实平台。
+refs: [BR-ATTR-05, BR-ATTR-14, BR-PRICE-12]
+refs_hash:
+  BR-ATTR-05: d6cb12ff34c5
+  BR-ATTR-14: 7cf9304d657e
+  BR-PRICE-12: 6aa98fc3ce46
+deps: [B1-06zt]
+paths:
+  - 'test/spec/linking/registration-account/{controls,controls-unbound}.int.test.ts'
+test_paths:
+  - 'test/spec/linking/registration-account/{controls,controls-unbound}.int.test.ts' # 新文件
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/linking/**'
+status: todo

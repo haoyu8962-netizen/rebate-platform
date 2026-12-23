@@ -1,0 +1,34 @@
+id: B1-08zzn
+repo: rebate-platform
+title: '维权行只有金额读不懂时照状态写维权记录：等应扣佣金的先等待，后补的在原记录补一次'
+type: impl
+# 2026-12-23 入账（编排 D10-4411、D10-4537）：BR-FUND-06 细则 ⑦ 说的第二批。立卡不等于放行；排在加两列的 B2-04zzv 之后，淘宝入账打开之前做完。
+# 不改接口形状、错误码清单、表结构、金额口径与扣回公式。范围：BR-FUND-06 细则「维权行只有金额读不懂」①～④，及 ⑤ 里与之相连的写法；进待处理与告警已由 B1-08zzm 做完。依据 D10-4358、D10-4365 第 1–5 条、D10-4367、D10-4382 ②、D10-4393 ①④、D10-4401、D10-4406 ①、D10-4411；与原文不同的以原文为准。
+# 做：
+# (1) 单号与状态读得出的行交维权写入端口，读不懂的金额不按 0：应扣佣金读得懂的照用，只把读不懂的字段留在待处理；应扣佣金读不懂的留空，成功、失败、处理中各照 ① 写。
+# (2) 应扣佣金之后才给的，照 ② 在原记录补一次，三个例外照原文；是否已回应一律用 B2-04zzv 的共用判断，不读订单的平台修改时间。处理中的照 ① 补，不动钱。
+# (3) 接口来源、已按失败关闭、订单未入账的又报成功而应扣佣金读不懂，照 ③ 一律改为等待，不因联盟数据时间较晚直接记已回应（D10-4406 ①）；后台手工或导入来源的只告警。
+# (4) 重复上报照 ④（D10-4401 ①）。导入来源、已报过成功而应扣佣金为空、还在等的记录再收到接口失败，记录不改、继续等、告警一次，与 B2-04zzt 一致，不得改掉它的告警（D10-4415、D10-4416 ①，取代 D10-4401 ②）；收到导入报的失败仍按重复处理（D10-4416 ②，登 FU-RIGHTS-MANUAL-CLOSE-WAITING）。
+# (5) 待处理照 ⑤ 与 规划/04 §3.2：已入账等联盟佣金的只用 BR-FUND-08 ③ 那一条，未入账的说明里写明已暂停入账；人工关掉的待处理不挡住写维权记录。
+# 落地条件：① 已有规则测试 [AC-B1-04zzaa#6] 与 ③ 的对齐，动工时由编排问负责人（D10-4382 ①、D10-4411），答复前这里不登 modify_existing、本单不落地。② B1-08zzm 若采用了 skipped-row-warning，其中 #72、#82（前三例）、#86、#87 要照本单改，另加 #109；动工时逐条列新旧断言，登 modify_existing。
+# 知悉：BR-FUND-06 ② 里「只凭订单平台修改时间判为已回应的要告警」一句，换成共用判断后是否保留，由编排在规则补句里定。
+# 来由与证据：本机有一份旧实现，(2)(3) 与上面不一致，不能直接用。资金类，走 money 评审。规则测试由 Codex 新会话先写、在主干上因断言而红，再对照材料（rights-amount-unreadable，实现方起草，已回应判断与失败重开的预期要先重写）。证据边界：合成的联盟数据，CAP-TB-08 待实测。
+# 不在本单、登 FU：FU-RIGHTS-60D-ALERT、FU-RIGHTS-CLOSED-BY-OLDER-SETTLEMENT（含 BR-FUND-22 细则「恢复时还在等应扣佣金的维权」）、FU-RIGHTS-ANSWERED-BACKFILL-CHECK。
+refs: [BR-CALC-26, BR-FUND-06, BR-FUND-07, BR-FUND-08, BR-FUND-22]
+refs_hash:
+  BR-CALC-26: 0276e937bbea
+  BR-FUND-06: 2ae9891ce607
+  BR-FUND-07: b61cfed0a77b
+  BR-FUND-08: e929b3d97131
+  BR-FUND-22: d828bb22b212
+deps: [B1-08zzm, B2-04zzt, B2-04zzu, B2-04zzv]
+paths:
+  - 'apps/api/src/modules/orders/{worker-runtime,application/rights-row-pending{,.test},infra/{punish-pending-store,rights-order-lookup},jobs/{rights-sync,rights-sync-rejected.test}}.ts'
+  - 'apps/api/src/modules/settlement/{rebate/application/rebate,rights/{rights-command,rights-store,rights-fill-deduction.test,rights-unpriced-result.test}}.ts' # rebate.ts 只改注释
+  - 'apps/api/src/modules/union/{index,domain/types,infra/taobao/refunds{,.test}}.ts'
+test_paths:
+  - 'test/spec/orders/unreadable-refund-amounts/**' # 新目录
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/{orders,settlement,union}/**']
+status: todo
