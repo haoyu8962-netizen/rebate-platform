@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import * as claims from '../admin-claims/claims-helpers.ts';
 import { createServer, exportRow } from '../admin-exports-filters/exports-fixtures.ts';
 import * as records from '../admin-exports-filters/exports-helpers.ts';
 import { DAY } from '../admin-fund-ledger/fixtures.ts';
@@ -8,6 +10,10 @@ import { REF, createServer as reconServer } from '../admin-recon-blacklist-clawb
 import * as recon from '../admin-recon-blacklist-clawback/helpers.ts';
 import { BATCH, BILL, createServer as billServer } from '../admin-settle-bills/fixtures.ts';
 import * as bills from '../admin-settle-bills/helpers.ts';
+import { TAOBAO_NAME } from '../admin-union-pids/fixtures.ts';
+import * as pids from '../admin-union-pids/helpers.ts';
+import * as accounts from '../admin-unions/helpers.ts';
+import { cellText } from './helpers.ts';
 
 vi.mock('../../../../contracts/texts.admin.default.json', async (importOriginal) => {
   const actual = await importOriginal<{ default: { texts: Record<string, string> } }>();
@@ -73,4 +79,25 @@ it(
     expect(platform).not.toContain('淘宝');
   },
   bills.FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-08czg#2] 找回审核与联盟账号的平台字典缺键时显示编码，不出现自带的中文名',
+  async () => {
+    const review = await claims.review();
+    const title = within(claims.mainElement()).queryByText('用户提交的信息');
+    const info = title?.closest<HTMLElement>('.ant-card');
+    expect(info).toBeTruthy();
+    const platform = within(info!).queryByText('平台')?.nextElementSibling?.textContent?.trim();
+    expect(platform).toBe('pdd');
+    expect(platform).not.toContain('拼多多');
+    review.unmount();
+
+    await pids.mount();
+    await accounts.loaded();
+    const account = cellText(accounts.row(TAOBAO_NAME), '平台');
+    expect(account).toBe('taobao');
+    expect(account).not.toContain('淘宝');
+  },
+  claims.FLOW_TIMEOUT + pids.FLOW_TIMEOUT,
 );

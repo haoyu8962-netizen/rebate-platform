@@ -2,7 +2,8 @@
 import { isInaccessible, within } from '@testing-library/dom';
 import { expect, it } from 'vitest';
 import { FLOW_TIMEOUT } from '../admin-claims/claims-helpers.ts';
-import { ALIPAY, WECHAT, reviewSceneCells, showSwitches, switchName } from './helpers.ts';
+import * as switches from '../admin-kill-switches/helpers.ts';
+import { ALIPAY, WECHAT, cellText, reviewSceneCells, showSwitches, switchName } from './helpers.ts';
 
 it(
   '[AC-F1-08czg#3] 找回审核的五个来源场景逐格显示字典全称',
@@ -33,6 +34,8 @@ it(
     await showSwitches();
     expect(switchName(ALIPAY)).toContain('支付宝（App 支付）');
     expect(switchName(WECHAT)).toContain('微信支付（APP 支付）');
+    expect(cellText(switches.row(ALIPAY), '暂停或开启后的影响')).toContain('支付宝（App 支付）');
+    expect(cellText(switches.row(WECHAT), '暂停或开启后的影响')).toContain('微信支付（APP 支付）');
   },
   FLOW_TIMEOUT,
 );

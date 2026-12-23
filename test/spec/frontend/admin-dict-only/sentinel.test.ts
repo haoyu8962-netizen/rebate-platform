@@ -21,7 +21,15 @@ import * as pids from '../admin-union-pids/helpers.ts';
 import * as accounts from '../admin-unions/helpers.ts';
 import * as users from '../admin-users/helpers.ts';
 import * as withdrawals from '../admin-withdrawal-review/helpers.ts';
-import { ALIPAY, WECHAT, cellText, reviewScenes, showSwitches, switchName } from './helpers.ts';
+import {
+  ALIPAY,
+  SALES_JD,
+  WECHAT,
+  cellText,
+  reviewScenes,
+  showSwitches,
+  switchName,
+} from './helpers.ts';
 
 vi.mock('../../../../contracts/texts.admin.default.json', async (importOriginal) => {
   const actual = await importOriginal<{ default: { texts: Record<string, string> } }>();
@@ -122,6 +130,7 @@ it(
     await showSwitches();
     for (const [key, name, original] of [
       [TARGET, '哨兵·platform.taobao', '淘宝'],
+      [SALES_JD, '哨兵·platform.jd', '京东'],
       [ALIPAY, '哨兵·pay_channel.alipay', '支付宝'],
       [WECHAT, '哨兵·pay_channel.wechat_pay', '微信支付'],
     ] as const) {

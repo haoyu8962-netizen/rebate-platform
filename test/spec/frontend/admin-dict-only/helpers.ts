@@ -46,9 +46,10 @@ export async function reviewScenes(): Promise<string[]> {
 
 export const ALIPAY = 'pay.channel_enabled.alipay';
 export const WECHAT = 'pay.channel_enabled.wechat_pay';
+export const SALES_JD = 'detail.sales.enabled.jd';
 
 export async function showSwitches(): Promise<void> {
-  await switches.mount(switchesServer([item(TARGET), item(ALIPAY), item(WECHAT)]));
+  await switches.mount(switchesServer([item(TARGET), item(ALIPAY), item(WECHAT), item(SALES_JD)]));
   await switches.loaded(WECHAT);
 }
 
