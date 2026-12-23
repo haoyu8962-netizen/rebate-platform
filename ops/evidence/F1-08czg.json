@@ -1,0 +1,95 @@
+{
+  "risk_note": "F1-08czg (BR-TEXT-25, console names only through the dictionary; orchestrator D10-4325, D10-4334). Sixteen enum name tables in apps/admin/src/texts are gone; pages read names through providers/dict and show the code when a key is missing. Where a table also served as a list of codes, only the codes stay (dashboard breakdowns, kill-switch key prefixes). Two groups of names change, both to the dictionary's full names: the five claim sources and the two pay channels in the kill-switch name and impact text. No switch key, request, filter, order, permission or write changes. Test machine at f545a64ce8bc (made-up data): 629 test files with 3247 tests green (the admin unit tests and the frontend rule tests, not the whole suite). Browser walk on the real shell and pages with a fake server at 1440 and 1280, 16 places compared line by line with main: only those two groups differ, apart from times; no console error, no horizontal overflow. Gemini 4 Neon: no P0; three P1 kept as follow-ups (one line break brought by the longer switch name, two older ones). No real backend, staging or production was used; not an acceptance record. Rounds: test writing 3 of 3, spec review 2 of 2, implementation 1 of 3, money review 1 of 3. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at f545a64ce8bc: pass, no finding. Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written three times. Write 1 had one assertion that was wrong against the rule: it required the claim source cell to hold the Chinese name only, while the scene row of BR-TEXT-25 keeps the code as secondary text in the same cell, also on the claim review page. The task brief had asked for it wrongly. Write 2 changed that case to a name part and a code part, each equal in full, by that row; the other cases did not change. r1 fail (S1): no case checked that the kill-switch impact text uses the full pay-channel name. Write 3 only added assertions for it, for two more pages with a missing key and for one platform detail switch. r2 pass; one S2 stays open: the missing-key cases do not mount every page (FU-DICT-MISSING-KEY-PAGES). Before r2 the 14 cases ran green on the implementation draft and eight broken variants each turned the matching case red."
+  },
+  "task": "F1-08czg",
+  "spec_commit": "f8bd5cde7dba97010d4321235e2696f0316d1a92",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [
+    "test/spec/frontend/admin-dict-only/full-names.test.ts > [AC-F1-08czg#3] 找回审核的五个来源场景逐格显示字典全称",
+    "test/spec/frontend/admin-dict-only/full-names.test.ts > [AC-F1-08czg#3] 紧急开关的收款渠道开关名含字典全称",
+    "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 差错单列表与导出记录字典缺键时显示编码，不出现自带的中文名",
+    "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 平台资金台账字典缺键时显示编码，不出现自带的中文名",
+    "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 月结账单字典缺键时显示编码，不出现自带的中文名",
+    "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 找回审核与联盟账号的平台字典缺键时显示编码，不出现自带的中文名",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 找回审核的状态、驳回原因、来源和平台跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 首页待办的待审找回细分跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 订单详情的分佣明细受益角色和订单平台跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 紧急开关的平台和收款渠道开关名及影响说明跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 提现审核的驳回原因选项跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 调账新建的联盟应收平台选项跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 用户详情的绑定平台跟着字典走",
+    "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 联盟账号列表与推广位的平台跟着字典走"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "f8bd5cde7dba97010d4321235e2696f0316d1a92",
+      "tree": "c232c6061f7741020cc0c40f9c92882e4ef6d68c",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T06:11:45Z",
+      "finished_at": "2026-12-23T06:13:30Z",
+      "red_tests": [
+        "test/spec/frontend/admin-dict-only/full-names.test.ts > [AC-F1-08czg#3] 找回审核的五个来源场景逐格显示字典全称",
+        "test/spec/frontend/admin-dict-only/full-names.test.ts > [AC-F1-08czg#3] 紧急开关的收款渠道开关名含字典全称",
+        "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 差错单列表与导出记录字典缺键时显示编码，不出现自带的中文名",
+        "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 平台资金台账字典缺键时显示编码，不出现自带的中文名",
+        "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 月结账单字典缺键时显示编码，不出现自带的中文名",
+        "test/spec/frontend/admin-dict-only/missing.test.ts > [AC-F1-08czg#2] 找回审核与联盟账号的平台字典缺键时显示编码，不出现自带的中文名",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 找回审核的状态、驳回原因、来源和平台跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 首页待办的待审找回细分跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 订单详情的分佣明细受益角色和订单平台跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 紧急开关的平台和收款渠道开关名及影响说明跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 提现审核的驳回原因选项跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 调账新建的联盟应收平台选项跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 用户详情的绑定平台跟着字典走",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts > [AC-F1-08czg#1] 联盟账号列表与推广位的平台跟着字典走"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-dict-only/full-names.test.ts",
+        "test/spec/frontend/admin-dict-only/missing.test.ts",
+        "test/spec/frontend/admin-dict-only/sentinel.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "8e19eeae64ef9875aaa5ff737d17834d8b2c15c4be74690535e84d02de384fbe"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "27d4bcb5638d881c0fcee1c47425072acec43d4c",
+    "specs": "cc7c3d7d7c058a2a45cd3afe1059d7701481e167"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
