@@ -1,0 +1,77 @@
+{
+  "risk_note": "F1-10ha (plan 01 F-ADM-17; owner's yes of 2026-12-23, orchestrator D10-4540, D10-4542). The admin version page gets an entry for a first record: 【新增】 in the heading row once the list was read, and a second one in the empty state; none while loading, after a failed read or without permission. A small dialog takes the platform (ios, android, harmony) and then one of its channels, sends no request, and opens the existing editor page, which already treats a missing row as new and reads an existing one as before. Cancel and Esc give the focus back to the button that opened it. The editor page, API, contract, permissions, step-up rule and database do not change. No money, balance or order ownership is involved; the trusted tool puts these paths at RV2, so the strict review was used. Test machine at 7ee12037fba0 (made-up data): 633 test files with 3264 tests green (the admin unit tests and the frontend rule tests, not the whole suite). The frozen directory admin-app-versions is unchanged; its two browser cases ran green on the Mac. Fifteen broken variants each turned a matching case red. Browser walk on the real shell and pages with a fake server at 1440 and 1280: create from an empty table and save, open an existing row, keyboard only, loading, failed, no permission; no console error, no horizontal overflow. Gemini 4 Neon: nothing brought by this change; four older P1 kept as a follow-up. Open S2, follow-up: no rule test looks at the channel control before a platform is chosen (the page shows only a hint there). No real backend, staging or production was used; not an acceptance record. Rounds: test writing 1 of 3, spec review 1 of 2, implementation 1 of 3, money review 1 of 3. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 7ee12037fba0: pass, no finding. Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written once. r1 pass; one S2 outside the review's scope stays open: the cases do not look at the channel control before a platform is chosen."
+  },
+  "task": "F1-10ha",
+  "spec_commit": "a81db9f797cdef257a6910e039932c3fbb27de85",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#1] 空表标题和空态均可新增，从空态选鸿蒙自动选 AGC，首次保存后列表出现新行",
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#2] 有行时从标题新增，只给三端，Android 需选渠道，切换端重新确定渠道",
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#3] 选已有的 Android 通用包，打开原行全部字段且没有保存请求",
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#4] 列表加载时没有新增，收到成功响应才出现",
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#4] 读取失败时没有新增，重试成功后出现",
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#4] 读取成功有新增，重新挂载收到 10403 时没有新增",
+    "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#5] 说明已有行会打开原信息，打开、选择、取消与 Esc 均无请求，焦点回到各自入口"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "a81db9f797cdef257a6910e039932c3fbb27de85",
+      "tree": "e443c87e9c2ac5ac138eec39562f5b534e5528ed",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T12:29:08Z",
+      "finished_at": "2026-12-23T12:30:48Z",
+      "red_tests": [
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#1] 空表标题和空态均可新增，从空态选鸿蒙自动选 AGC，首次保存后列表出现新行",
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#2] 有行时从标题新增，只给三端，Android 需选渠道，切换端重新确定渠道",
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#3] 选已有的 Android 通用包，打开原行全部字段且没有保存请求",
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#4] 列表加载时没有新增，收到成功响应才出现",
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#4] 读取失败时没有新增，重试成功后出现",
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#4] 读取成功有新增，重新挂载收到 10403 时没有新增",
+        "test/spec/frontend/admin-app-versions-create/create.test.ts > [AC-F1-10ha#5] 说明已有行会打开原信息，打开、选择、取消与 Esc 均无请求，焦点回到各自入口"
+      ],
+      "expected": ["test/spec/frontend/admin-app-versions-create/create.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "7a0a8f627e3a1c55c61f92643bd438366020868aff308e204d3be6e04b6f0667"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "0c2a87cd44198b50b45224bbe7435370c25436b3",
+    "specs": "9d40af53929bec27c7ee2072d022f6494e2dc133"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
