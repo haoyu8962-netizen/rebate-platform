@@ -123,6 +123,12 @@ interface Setup {
   readonly scopedFail?: boolean;
   /** The renewed link's row is already there, with this slot. */
   readonly renewedPid?: string;
+  /** The scene USER_A's link was registered for (detail / self_buy by default). */
+  readonly registeredFor?: { readonly scene: string; readonly pidScene: string };
+  /** The re-check's outcome instead of an available price. */
+  readonly recheck?: 'failed' | 'off_shelf';
+  /** The conversion cache already holds this identity's jump. */
+  readonly cachedJump?: boolean;
 }
 
 function fixture(setup: Setup = {}) {
@@ -130,6 +136,7 @@ function fixture(setup: Setup = {}) {
   const expire = clock.now();
   expire.setTime(expire.getTime() + 600_000);
   const { linkPid = OLD_PID } = setup;
+  const { scene, pidScene } = setup.registeredFor ?? { scene: 'detail', pidScene: 'self_buy' };
   const original: Row = {
     link_id: LINK_A,
     app_id: APP,
@@ -139,16 +146,16 @@ function fixture(setup: Setup = {}) {
     product_key: 'pdd:12345',
     raw_item_id: '12345',
     raw_fetched_at: new FixedClock(QUOTED).now(),
-    scene: 'detail',
+    scene,
     sub_scene: null,
-    pid_scene: 'self_buy',
+    pid_scene: pidScene,
     pid: linkPid,
     entry_source: null,
     identity_snapshot: {
       user_id: USER_A,
       platform: 'pdd',
       pid: linkPid,
-      pid_scene: 'self_buy',
+      pid_scene: pidScene,
       attr_code: 'demo000a',
       agent_session_id: null,
     },
@@ -307,11 +314,27 @@ function fixture(setup: Setup = {}) {
     pids,
     catalog: { assemble } as unknown as CatalogCardEntry,
     prices: {
-      fetch: async () =>
-        ({ kind: 'available', input: { item, stale: false } }) as unknown as LinkOpenPrice,
+      fetch: async () => {
+        if (setup.recheck === 'failed') throw new Error('synthetic price failure');
+        if (setup.recheck === 'off_shelf') return { kind: 'off_shelf' };
+        return { kind: 'available', input: { item, stale: false } } as unknown as LinkOpenPrice;
+      },
     },
     conversion: { convert, ...report },
-    cache: { get: async () => null, put: async () => undefined },
+    cache: {
+      get: async () =>
+        setup.cachedJump === true
+          ? {
+              jump: {
+                primary: { type: 'h5', value: 'https://example.test/cached' },
+                fallbacks: [],
+                expire_at: '2031-05-06T07:10:00.000Z',
+              },
+              fetchedAt: '2031-05-06T06:59:00.000Z',
+            }
+          : null,
+      put: async () => undefined,
+    },
     idempotency,
     logger: { warn, error: vi.fn() },
   };
@@ -463,6 +486,49 @@ describe('a renewed snapshot registers the slot of the answered jump (B1-06zt)',
     expect(await other.open()).toEqual({ code: 50303, data: null });
     expect(other.logs()).toMatchObject([{ link_id: LINK_A, result_code: 50303, pid: OLD_PID }]);
   });
+
+  it('[AC-B1-06zt-UNIT#26] 他人打开分享、改价续期：新 link 沿用分享者原快照的位，不改成当前生效的位', async () => {
+    const f = fixture({
+      opener: USER_B,
+      registeredFor: { scene: 'share', pidScene: 'share' },
+      reports: [NOW_PID],
+      priceFen: 3090n,
+    });
+    const outcome = await f.open();
+    expect(outcome.code).toBe(0);
+    expect(outcome.data?.new_link_id).toBe(LINK_NEW);
+    expect(f.links()).toMatchObject([
+      { link_id: LINK_NEW, user_id: USER_A, pid_scene: 'share', pid: OLD_PID },
+    ]);
+    expect(JSON.parse(String(f.links()[0]!['identity_snapshot']))).toMatchObject({
+      user_id: USER_A,
+      pid_scene: 'share',
+      pid: OLD_PID,
+    });
+  });
+
+  it.each([
+    { name: '走我方推广链接', cachedJump: false, answered: OLD_PID },
+    { name: '命中缓存', cachedJump: true, answered: NEXT_PID },
+  ])(
+    '[AC-B1-06zt-UNIT#27] 本人改价续期、$name：续期行写实际应答那条 jump 的位，不写预计的位',
+    async ({ cachedJump, answered }) => {
+      const f = fixture({
+        reports: [NOW_PID],
+        jumpReport: answered,
+        priceFen: 3090n,
+        cachedJump,
+      });
+      const outcome = await f.open();
+      expect(outcome.data?.new_link_id).toBe(LINK_NEW);
+      expect(f.convert).toHaveBeenCalledTimes(cachedJump ? 0 : 1);
+      expect(f.links()).toMatchObject([{ link_id: LINK_NEW, pid: answered }]);
+      expect(JSON.parse(String(f.links()[0]!['identity_snapshot']))).toMatchObject({
+        pid: answered,
+      });
+      expect(f.logs()).toMatchObject([{ link_id: LINK_NEW, cache_hit: cachedJump, pid: answered }]);
+    },
+  );
 });
 
 describe('which slot a log names (B1-06zt, BR-ATTR-14)', () => {
@@ -507,5 +573,46 @@ describe('which slot a log names (B1-06zt, BR-ATTR-14)', () => {
         { link_id: LINK_A, result_code: 50303, pid: OLD_PID, pid_scene: 'self_buy' },
       ]);
     }
+  });
+
+  it.each(['agent', 'taolijin'])(
+    '[AC-B1-06zt-UNIT#28] 无返利打开他人的 link（%s）后失败（下架 30141）：pid 与 pid_scene 取该 link 的快照',
+    async (scene) => {
+      const f = fixture({
+        opener: USER_B,
+        registeredFor: { scene, pidScene: scene },
+        reports: [NOW_PID],
+        recheck: 'off_shelf',
+      });
+      expect((await f.open({ noRebate: true })).code).toBe(30141);
+      expect(f.links()).toEqual([]);
+      expect(f.logs()).toMatchObject([
+        {
+          link_id: LINK_A,
+          opener_user_id: USER_B,
+          no_rebate: true,
+          result_code: 30141,
+          pid: OLD_PID,
+          pid_scene: scene,
+        },
+      ]);
+    },
+  );
+
+  it('[AC-B1-06zt-UNIT#29] 取价失败、改用缓存成功：日志记缓存那条 jump 实际用的位', async () => {
+    const f = fixture({
+      reports: [NOW_PID],
+      jumpReport: NEXT_PID,
+      recheck: 'failed',
+      cachedJump: true,
+    });
+    const outcome = await f.open();
+    expect(outcome.code).toBe(0);
+    expect(outcome.data).toMatchObject({ requote_failed: true });
+    expect(outcome.data?.jump.primary.value).toBe('https://example.test/cached');
+    expect(f.convert).not.toHaveBeenCalled();
+    expect(f.logs()).toMatchObject([
+      { link_id: LINK_A, result_code: 0, cache_hit: true, pid: NEXT_PID, pid_scene: 'self_buy' },
+    ]);
   });
 });
