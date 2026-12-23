@@ -257,3 +257,35 @@ it('reaching the bottom during a refresh does not start a next-page request', as
   await screen.findByText(/4\.04/);
   expect(http.maxOpen()).toBe(1);
 });
+
+it('[AC-B4-08-LEDGER-UNIT#6] 行内重试成功保留翻页失败栏，触底不重发，手动重试才能继续', async () => {
+  const http = fakeApi((_url, count) => {
+    if (count === 1) {
+      return reply({
+        items: [{ ...entry(101), amount_fen: null, balance_after_fen: null }],
+        next_cursor: 'second',
+      });
+    }
+    if (count === 2) return reply(null, 50001, 500);
+    if (count === 3) return page(101, 'second');
+    return page(202);
+  });
+  mount(http.api);
+  const retry = await screen.findByRole('button', { name: ledgerTexts.retry });
+  reachBottom();
+  await screen.findByText(ledgerTexts.moreFailed);
+  fireEvent.click(retry);
+  await screen.findByText(/1\.01/);
+  reachBottom();
+  await act(async () => {});
+  expect(http.requests.map((url) => url.searchParams.get('cursor'))).toEqual([
+    null,
+    'second',
+    null,
+  ]);
+  expect(screen.getByRole('alert').textContent).toBe(ledgerTexts.moreFailed);
+  fireEvent.click(screen.getByRole('button', { name: ledgerTexts.retry }));
+  await screen.findByText(/2\.02/);
+  expect(http.requests[3]?.searchParams.get('cursor')).toBe('second');
+  expect(screen.queryByRole('alert')).toBeNull();
+});

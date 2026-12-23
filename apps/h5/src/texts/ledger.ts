@@ -56,6 +56,24 @@ export const ledgerTexts = {
   unknownType: '余额变动',
   /** 月份分组标题。 */
   month: (year: string, month: string): string => `${year} 年 ${month} 月`,
+  filters: {
+    all: '全部',
+    self: '自购',
+    share: '分享',
+    referral: '邀请',
+    adjustment: '扣回与调整',
+    withdrawal: '提现',
+  },
+  filterBy: '筛选余额流水',
+  partial: '正在筛选已加载的记录，可继续加载更早的流水。',
+  noMatches: '没有符合筛选条件的流水',
+  noLoadedMatches: '已加载的流水中没有符合条件的记录',
+  loadEarlier: '加载更早的流水',
+  homeFailed: '未能打开首页，请稍后再试。',
+  navigationFailed: '未能打开这条记录的详情，请稍后再试。',
+  jump: '按月定位',
+  jumpLoaded: '定位已加载月份',
+  collapse: '收起月份',
   /** 全部加载完后的到底提示（画板 Ledger）。 */
   end: '没有更多记录了',
   /** 下一页加载失败；已显示的流水保留。 */

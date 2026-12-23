@@ -1,9 +1,12 @@
 import { call, has } from '@couli/bridge-sdk';
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
+  Fragment,
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,16 +14,29 @@ import {
   type ReactNode,
   type TouchEvent,
 } from 'react';
-import { Button, Card, EmptyState, ListRow, Skeleton } from '../../../../components/base/index.ts';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListRow,
+  Skeleton,
+} from '../../../../components/base/index.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import { RetryPage } from '../../../../components/retry/index.ts';
 import { useApi } from '../../../../shared/api/app-api.ts';
 import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { ledgerText, ledgerTexts } from '../../../../texts/ledger.ts';
+import { Value } from '../amount.tsx';
 import { Component as PagePending } from '../page-pending.tsx';
 import {
+  entryIdentity,
   groupByMonth,
+  LEDGER_FILTERS,
+  matchesFilter,
+  type LedgerFilter,
   isVisible,
+  type LedgerEntry,
   type LedgerLink,
   type LedgerListData,
   type LedgerRow,
@@ -111,15 +127,16 @@ function atTop(): boolean {
 
 function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
   const queryClient = useQueryClient();
+  function requestPage(cursor?: string | null): Promise<LedgerListData> {
+    return api.request('GET', '/v1/wallet/ledger', {
+      params: { query: { limit: PAGE_LIMIT, ...(typeof cursor === 'string' ? { cursor } : {}) } },
+    });
+  }
+
   const list = useInfiniteQuery({
     queryKey: QUERY_KEY,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) =>
-      api.request('GET', '/v1/wallet/ledger', {
-        params: {
-          query: { limit: PAGE_LIMIT, ...(pageParam === null ? {} : { cursor: pageParam }) },
-        },
-      }),
+    queryFn: ({ pageParam }) => requestPage(pageParam),
     // 游标原样回传；空串或与上一页相同的游标视为到底，避免死循环。
     getNextPageParam: (last, _pages, lastCursor) =>
       last.next_cursor === null || last.next_cursor === '' || last.next_cursor === lastCursor
@@ -133,29 +150,55 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
     refetchInterval: false,
     refetchIntervalInBackground: false,
   });
-  const { data, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } = list;
+  const { data, hasNextPage, isFetching, isFetchingNextPage } = list;
 
   // 点按跳转：桥没有 nav.open 时行不可点（不猜路由，不自己拼 URL）。
+  const [navFailed, setNavFailed] = useState(false);
   const navOpen = useMemo(() => has('nav.open'), []);
   const open = useMemo(() => {
     if (navOpen === null) return null;
-    return (link: LedgerLink) => {
-      call(navOpen, link).catch(() => undefined);
+    const navigate = async (link: LedgerLink | { route: 'Home' }) => {
+      setNavFailed(false);
+      try {
+        const { opened } = await call(navOpen, link);
+        setNavFailed(!opened);
+      } catch {
+        setNavFailed(true);
+      }
+    };
+    return (link: LedgerLink | { route: 'Home' }) => {
+      void navigate(link);
     };
   }, [navOpen]);
 
   // 会计日的「同年」按取到数据时的上海日期判断（BR-TEXT-11）。
+  const [filter, setFilter] = useState<LedgerFilter>('all');
   const { dataUpdatedAt } = list;
   const groups = useMemo(
-    () => groupByMonth(data?.pages.flatMap((page) => page.items) ?? [], dataUpdatedAt),
-    [data, dataUpdatedAt],
+    () =>
+      groupByMonth(
+        data?.pages.flatMap((page) => page.items.filter((entry) => matchesFilter(entry, filter))) ??
+          [],
+        dataUpdatedAt,
+      ),
+    [data, dataUpdatedAt, filter],
   );
   const pageCount = data?.pages.length ?? 0;
+  const monthPrefix = useId();
+  const [showMonths, setShowMonths] = useState(false);
+  const jumpTo = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (showMonths || jumpTo.current === null) return;
+    const heading = document.getElementById(jumpTo.current);
+    jumpTo.current = null;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: 'start' });
+  }, [showMonths]);
 
   // 同一时间只有一个请求在途：翻页与下拉刷新共用这把锁，另以查询缓存的实时状态兜底
   // （API 客户端不接收取消信号，取消查询并不会真的中止 HTTP 请求，所以只能不重叠发起）。
-  const busy = useRef<'more' | 'refresh' | null>(null);
-  // 翻页在途时的下拉刷新先记下，等这一页回来再刷新（只刷新一次）。
+  const busy = useRef<'more' | 'refresh' | 'page' | null>(null);
+  // 翻页或重取一页在途时的下拉刷新先记下，等这一页回来再刷新（只刷新一次）。
   const refreshQueued = useRef(false);
   // 页面仍挂着、且这份查询仍在缓存里且有观察者：退出登录或换号时壳层清空查询并重挂页面树，
   // 之后旧页面里排队或在途的刷新一律作废（不取令牌、不发请求、不把旧账号的数据写回缓存）。
@@ -175,22 +218,8 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
     return busy.current !== null || queryClient.isFetching({ queryKey: QUERY_KEY }) > 0;
   }
 
-  // 翻页：到底后不再请求。
-  function loadMore(): void {
-    if (!hasNextPage || inFlight()) return;
-    busy.current = 'more';
-    list
-      .fetchNextPage({ cancelRefetch: false })
-      .catch(() => undefined)
-      .finally(() => {
-        busy.current = null;
-        if (refreshQueued.current) {
-          refreshQueued.current = false;
-          if (alive()) refresh();
-        }
-      });
-  }
-  const onReachBottom = useEffectEvent(loadMore);
+  // 行内重取写缓存也会清除查询的错误标记，翻页失败要保留到手动翻页或下拉刷新成功。
+  const [moreFailed, setMoreFailed] = useState(list.isFetchNextPageError);
 
   // 已有数据时刷新失败（含 10405）：保留已显示的流水，顶部显示错误提示与手动重试；
   // 不自动重放。重试进行中只显示刷新提示。
@@ -202,34 +231,26 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
       : ledgerTexts.refreshFailed
     : null;
 
-  // 滚到底：列表末尾的哨兵进入视口时取下一页；每加载一页重建观察器，短列表也能继续触发。
-  // 刷新失败时不翻页（旧游标对应的是刷新前的首页）。
-  const sentinel = useRef<HTMLDivElement>(null);
-  const showSentinel = hasNextPage && !isFetchNextPageError && !refreshFailed;
-  useEffect(() => {
-    const target = sentinel.current;
-    if (!showSentinel || target === null || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((records) => {
-      if (records.some((record) => record.isIntersecting)) onReachBottom();
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [showSentinel, pageCount]);
+  // 一行的金额全部没取到时的【重试】：契约没有单行接口，按这一页原来的游标只重取这一页。失败时
+  // 这一行保持加载失败，可以再点；别的行不动。
+  const [retrying, setRetrying] = useState<LedgerListData | null>(null);
+  // 最近一次点【重试】的行：只有它在重取结束后播报失败、接回焦点，同页的其他行不跟着播报。
+  const [askedEntry, setAskedEntry] = useState<LedgerEntry | null>(null);
+  const clearAsked = useCallback(() => setAskedEntry(null), []);
 
   // 下拉刷新：只重取第一页一次，成功后才以它替换已加载的全部页（丢掉旧的后续页与游标）；
   // 失败时缓存不动，已加载的流水全部保留。刷新在途时不再发起，翻页在途时排到其后。
   const [isRefreshing, setRefreshing] = useState(false);
   function refresh(): void {
     if (!alive()) return;
-    if (busy.current === 'more') {
+    if (busy.current === 'more' || busy.current === 'page') {
       refreshQueued.current = true;
       return;
     }
     if (inFlight()) return;
     busy.current = 'refresh';
     setRefreshing(true);
-    api
-      .request('GET', '/v1/wallet/ledger', { params: { query: { limit: PAGE_LIMIT } } })
+    requestPage()
       .then(
         (first) => {
           if (!alive()) return;
@@ -238,6 +259,10 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
             pageParams: [null],
           });
           setRefreshFailure(null);
+          setMoreFailed(false);
+          setAskedEntry(null);
+          setShowMonths(false);
+          setNavFailed(false);
         },
         (error: unknown) => {
           if (alive()) setRefreshFailure(error ?? new Error('refresh failed'));
@@ -248,6 +273,97 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
         if (mounted.current) setRefreshing(false);
       });
   }
+
+  // 翻页和行内重取结束后，释放请求锁，再处理等待中的下拉刷新。
+  function finishPage(): void {
+    const wasRetrying = busy.current === 'page';
+    busy.current = null;
+    if (wasRetrying && mounted.current) setRetrying(null);
+    if (refreshQueued.current) {
+      refreshQueued.current = false;
+      refresh();
+    }
+  }
+
+  function loadMore(): void {
+    if (!hasNextPage || inFlight()) return;
+    busy.current = 'more';
+    list
+      .fetchNextPage({ cancelRefetch: false })
+      .then(
+        (result) => {
+          if (alive()) setMoreFailed(result.isError);
+        },
+        () => {
+          if (alive()) setMoreFailed(true);
+        },
+      )
+      .finally(finishPage);
+  }
+
+  function retryPage(entry: LedgerEntry): void {
+    const at = data?.pages.findIndex((page) => page.items.includes(entry)) ?? -1;
+    const stale = data?.pages[at];
+    if (stale === undefined || !alive() || inFlight()) return;
+    const cursor = data?.pageParams[at];
+    busy.current = 'page';
+    setRetrying(stale);
+    setAskedEntry(entry);
+    requestPage(typeof cursor === 'string' ? cursor : null)
+      .then(
+        (fresh) => {
+          if (!alive()) return;
+          const updated = queryClient.setQueryData<InfiniteData<LedgerListData, string | null>>(
+            QUERY_KEY,
+            (current) => {
+              if (current === undefined || current.pages[at] !== stale) return undefined;
+              // 下一页游标变了（例如首页多了新流水）：后面的页接不上，丢掉后重新往下翻，免得漏行。
+              const rest = fresh.next_cursor === stale.next_cursor ? at + 1 : current.pages.length;
+              return {
+                pages: [...current.pages.slice(0, at), fresh, ...current.pages.slice(rest)],
+                pageParams: [
+                  ...current.pageParams.slice(0, at + 1),
+                  ...current.pageParams.slice(rest),
+                ],
+              };
+            },
+          );
+          // 用缓存实际保留的对象接回焦点。游标变化、筛选切换或前后任一页无法唯一匹配时放弃定位。
+          const page = updated?.pages[at];
+          const identity = entryIdentity(entry);
+          const matches = (item: LedgerEntry) => entryIdentity(item) === identity;
+          const candidates = page?.items.filter(matches) ?? [];
+          const target =
+            page?.next_cursor === stale.next_cursor &&
+            stale.items.filter(matches).length === 1 &&
+            candidates.length === 1
+              ? candidates[0]!
+              : null;
+          setAskedEntry((asked) => (asked === entry ? target : null));
+        },
+        () => undefined,
+      )
+      .finally(finishPage);
+  }
+
+  // 滚到底：列表末尾的哨兵进入视口时取下一页；每加载一页重建观察器，短列表也能继续触发。
+  // 刷新失败时不翻页（旧游标对应的是刷新前的首页）。
+  const sentinel = useRef<HTMLDivElement>(null);
+  const canLoadMore = hasNextPage && !moreFailed && !refreshFailed;
+  const showSentinel = canLoadMore && filter === 'all' && retrying === null;
+  const onReachBottom = useEffectEvent(() => {
+    if (showSentinel) loadMore();
+  });
+  useEffect(() => {
+    const target = sentinel.current;
+    if (!showSentinel || target === null || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((records) => {
+      if (records.some((record) => record.isIntersecting)) onReachBottom();
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [showSentinel, pageCount]);
+
   const pull = useRef<{ startY: number; distance: number } | null>(null);
   function onTouchStart(event: TouchEvent): void {
     const touch = event.touches[0];
@@ -267,7 +383,7 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
 
   // 首屏失败：H5 加载失败重试页；重试进行中回到骨架。
   if (data === undefined && list.isError && !isFetching) {
-    return <RetryPage onRetry={() => void list.refetch()} />;
+    return <RetryPage failure="content" onRetry={() => void list.refetch()} />;
   }
 
   if (data === undefined) {
@@ -298,8 +414,21 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
             icon={<ListIcon />}
             title={ledgerText('ledger.empty')}
             description={ledgerText('ledger.empty.hint')}
+            {...(open === null
+              ? {}
+              : {
+                  action: {
+                    label: ledgerText('favorites.go_home'),
+                    onClick: () => open({ route: 'Home' }),
+                  },
+                })}
           />
         </div>
+        {navFailed ? (
+          <p role="alert" className={`${CAPTION} text-center`}>
+            {ledgerTexts.homeFailed}
+          </p>
+        ) : null}
       </Page>
     );
   }
@@ -311,30 +440,115 @@ function LedgerList({ api }: { api: H5ApiClient }): ReactElement {
         <RowSkeleton />
       </Card>
     );
-  } else if (isFetchNextPageError) {
+  } else if (moreFailed && hasNextPage) {
     footer = (
       <div className="flex min-h-11 items-center justify-center gap-couli-3">
         <p role="alert" className={CAPTION}>
           {ledgerTexts.moreFailed}
         </p>
-        <Button variant="text" onClick={loadMore}>
+        <Button variant="text" disabled={retrying !== null} onClick={loadMore}>
           {ledgerTexts.retry}
         </Button>
       </div>
     );
-  } else if (!hasNextPage) {
+  } else if (canLoadMore && (filter !== 'all' || typeof IntersectionObserver === 'undefined')) {
+    footer = (
+      <Button
+        variant="secondary"
+        fullWidth
+        disabled={isFetching || retrying !== null}
+        onClick={loadMore}
+      >
+        {ledgerTexts.loadEarlier}
+      </Button>
+    );
+  } else if (!hasNextPage && groups.length > 0) {
     footer = <p className={`${CAPTION} px-couli-1 text-center`}>{ledgerTexts.end}</p>;
   }
 
   return (
     <Page {...touch}>
       {banner}
+      {navFailed ? (
+        <p role="alert" className={CAPTION}>
+          {ledgerTexts.navigationFailed}
+        </p>
+      ) : null}
+      <div role="group" aria-label={ledgerTexts.filterBy} className="h5-ledger-filters">
+        {LEDGER_FILTERS.map((item) => (
+          <Chip
+            key={item}
+            selected={filter === item}
+            onSelectedChange={() => {
+              setFilter(item);
+              setAskedEntry(null);
+              setShowMonths(false);
+              setNavFailed(false);
+            }}
+          >
+            {ledgerTexts.filters[item]}
+          </Chip>
+        ))}
+      </div>
+      {filter !== 'all' && groups.length === 0 ? (
+        <p role="status" className={`${CAPTION} py-couli-6 text-center`}>
+          {hasNextPage ? ledgerTexts.noLoadedMatches : ledgerTexts.noMatches}
+        </p>
+      ) : filter !== 'all' && hasNextPage ? (
+        <p className={CAPTION}>{ledgerTexts.partial}</p>
+      ) : null}
+      {groups.length > 1 ? (
+        <nav aria-label={ledgerTexts.jump} className="h5-ledger-months">
+          <Button variant="text" onClick={() => setShowMonths(!showMonths)}>
+            {showMonths
+              ? ledgerTexts.collapse
+              : hasNextPage
+                ? ledgerTexts.jumpLoaded
+                : ledgerTexts.jump}
+            <ChevronIcon className={showMonths ? 'size-4 -rotate-90' : 'size-4 rotate-90'} />
+          </Button>
+          {showMonths ? (
+            <Card padding="none" className="w-full divide-y divide-couli-border-subtle">
+              {groups.map((group) => (
+                <ListRow
+                  key={group.key}
+                  title={group.title}
+                  trailing={<ChevronIcon className="size-4" />}
+                  onClick={() => {
+                    jumpTo.current = monthPrefix + group.key;
+                    setShowMonths(false);
+                  }}
+                />
+              ))}
+            </Card>
+          ) : null}
+        </nav>
+      ) : null}
       {groups.map((group) => (
         <section key={group.key} className="flex flex-col gap-couli-2">
-          <h2 className={`${CAPTION} px-couli-1`}>{group.title}</h2>
-          <Card as="ul" padding="none" className="flex flex-col overflow-hidden">
-            {group.rows.map(({ key, row }) => (
-              <LedgerItem key={key} row={row} open={open} />
+          <h2
+            tabIndex={-1}
+            id={monthPrefix + group.key}
+            className="text-couli-footnote leading-couli-footnote font-couli-semibold text-couli-text-secondary"
+          >
+            {group.title}
+          </h2>
+          <Card
+            as="ul"
+            padding="none"
+            className="flex flex-col overflow-hidden [&>li>button]:gap-couli-2 [&>li>button]:px-0"
+          >
+            {group.rows.map(({ key, row, entry }) => (
+              <LedgerItem
+                key={key}
+                row={row}
+                open={open}
+                retrying={retrying?.items.includes(entry) ?? false}
+                blocked={isFetching || isRefreshing || retrying !== null}
+                asked={askedEntry === entry}
+                onRestored={clearAsked}
+                onRetry={() => retryPage(entry)}
+              />
             ))}
           </Card>
         </section>
@@ -372,27 +586,25 @@ function RefreshFailed({
   );
 }
 
-const ROW = 'flex min-h-11 w-full items-center gap-couli-2 px-couli-4 py-couli-3 text-left';
-const TITLE = 'text-couli-body leading-couli-body font-couli-medium [overflow-wrap:anywhere]';
-
-/** Second line of a row: the hint (if any) and the accounting date. */
-function secondLine(row: LedgerRow): string {
-  return row.hint === null ? row.date : `${row.hint} · ${row.date}`;
-}
+const ROW = 'flex min-h-11 w-full items-center gap-couli-2 py-couli-3 text-left';
+const TITLE =
+  'text-couli-footnote leading-couli-footnote font-couli-semibold [overflow-wrap:anywhere]';
 
 /** Signed amount and, below it, the balance after the entry. */
 function Figures({ row }: { row: LedgerRow }): ReactElement {
   return (
-    <span className="flex max-w-[55%] flex-none flex-col items-end gap-couli-1 text-right">
+    <span className="h5-ledger-figures">
       <span
         className={`text-couli-body leading-couli-body font-couli-semibold tabular-nums [overflow-wrap:anywhere] ${
-          row.accent ? 'text-couli-rebate-text' : 'text-couli-text-primary'
+          row.accent ? 'text-couli-status-success-text' : 'text-couli-text-primary'
         }`}
       >
-        {row.amount}
+        <Value text={row.amount} />
       </span>
       {row.balance === null ? null : (
-        <span className={`${CAPTION} tabular-nums [overflow-wrap:anywhere]`}>{row.balance}</span>
+        <span className={`${CAPTION} tabular-nums [overflow-wrap:anywhere]`}>
+          <Value text={row.balance} />
+        </span>
       )}
     </span>
   );
@@ -400,30 +612,66 @@ function Figures({ row }: { row: LedgerRow }): ReactElement {
 
 function RowContent({ row }: { row: LedgerRow }): ReactElement {
   return (
-    <>
-      <span className="flex min-w-0 flex-1 flex-col gap-couli-1">
+    // Keep the sign, amount and balance together at their natural width. When the
+    // row is too narrow, move the figures below the title before wrapping digits.
+    <span className="flex w-full min-w-0 flex-wrap items-center gap-couli-2">
+      <span className="flex min-w-0 flex-1 basis-24 flex-col gap-couli-1">
         <span className={TITLE}>{row.name}</span>
-        <span className={`${CAPTION} tabular-nums [overflow-wrap:anywhere]`}>
-          {secondLine(row)}
-        </span>
+        {row.hint === null ? null : (
+          <span className={`${CAPTION} [overflow-wrap:anywhere]`}>{row.hint}</span>
+        )}
+        {row.failed ? null : <Details row={row} />}
+        <span className={`${CAPTION} tabular-nums [overflow-wrap:anywhere]`}>{row.date}</span>
       </span>
-      <Figures row={row} />
-    </>
+      {row.failed ? null : <Figures row={row} />}
+    </span>
   );
 }
 
+/** WITHDRAW_PAID: 代扣个税 and 手续费 in one small line under the name; each pair stays unbroken. */
 function Details({ row }: { row: LedgerRow }): ReactElement | null {
   if (row.details === null) return null;
   return (
-    <div className="px-couli-4">
-      <dl className="mb-couli-3 flex flex-col gap-couli-1 rounded-couli-button bg-couli-background-muted p-couli-3 text-couli-footnote leading-couli-footnote text-couli-text-secondary">
-        {row.details.map((item) => (
-          <div key={item.label} className="flex items-start justify-between gap-couli-3">
-            <dt className="min-w-0 [overflow-wrap:anywhere]">{item.label}</dt>
-            <dd className="flex-none text-right tabular-nums">{item.amount}</dd>
-          </div>
-        ))}
-      </dl>
+    <span className={`${CAPTION} tabular-nums`}>
+      {row.details.map((item, index) => (
+        <Fragment key={item.label}>
+          {index === 0 ? null : ' · '}
+          <span className="inline-block max-w-full [overflow-wrap:anywhere]">
+            {item.label} <Value text={item.amount} />
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** No amount of this row could be read: inline failure and 【重试】 in place of the figures. */
+function RowFailed({
+  asked,
+  retrying,
+  blocked,
+  onRetry,
+}: {
+  asked: boolean;
+  retrying: boolean;
+  blocked: boolean;
+  onRetry: () => void;
+}): ReactElement {
+  // 连同按钮一起重挂，避免换行后旧按钮仍占有焦点。只播报被点过且仍失败的那一行。
+  return (
+    <div key={retrying ? 'retrying' : 'settled'} className="h5-ledger-failure">
+      <div
+        role={asked && !retrying ? 'alert' : undefined}
+        className="flex min-w-0 flex-col gap-couli-1"
+      >
+        <p className="text-couli-footnote leading-couli-footnote font-couli-semibold">
+          {ledgerText('state.load_failed.title')}
+        </p>
+        <p className={CAPTION}>{ledgerText('state.load_failed.desc')}</p>
+      </div>
+      <Button variant="secondary" disabled={retrying || blocked} onClick={onRetry}>
+        {retrying ? ledgerText('state.loading') : ledgerText('state.retry')}
+      </Button>
     </div>
   );
 }
@@ -431,42 +679,58 @@ function Details({ row }: { row: LedgerRow }): ReactElement | null {
 function LedgerItem({
   row,
   open,
+  asked,
+  onRestored,
+  retrying,
+  blocked,
+  onRetry,
 }: {
   row: LedgerRow;
   open: ((link: LedgerLink) => void) | null;
+  asked: boolean;
+  onRestored: () => void;
+  /** This row's page is being read again. */
+  retrying: boolean;
+  /** Another read is in flight: 【重试】 waits for it. */
+  blocked: boolean;
+  onRetry: () => void;
 }): ReactElement {
   const labelId = useId();
-  const item = 'border-b border-couli-border-subtle last:border-b-0';
+  // 【重试】按下后按钮会禁用、成功后消失：这次重取结束时焦点若落空，移回点了【重试】的这一行
+  // （同一页的其他行也在重取，但不抢焦点）。
+  const self = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!asked || retrying) return;
+    if (document.activeElement === document.body) self.current?.focus({ preventScroll: true });
+    if (!row.failed) onRestored();
+  }, [asked, retrying, row.failed, onRestored]);
   const link = row.link;
-  if (link !== null && open !== null) {
-    // 可点的行：整行一个按钮，以行内容为可访问名（名称、日期、带符号金额）。
-    return (
-      <li className={item}>
+  const clickable = link !== null && open !== null;
+  const content = <RowContent row={row} />;
+  // 可点时用整行内容为按钮命名，否则为列表项命名。失败提示和重试按钮独立于行内容。
+  return (
+    <li
+      ref={self}
+      tabIndex={-1}
+      className="mx-couli-4 border-b border-couli-border-subtle last:border-b-0"
+      aria-labelledby={clickable ? undefined : labelId}
+    >
+      {clickable ? (
         <ListRow
           labelFrom="content"
-          title={<span className={TITLE}>{row.name}</span>}
-          subtitle={
-            <span className="tabular-nums [overflow-wrap:anywhere]">{secondLine(row)}</span>
-          }
-          trailing={
-            <span className="flex min-w-0 items-center gap-couli-2">
-              <Figures row={row} />
-              <ChevronIcon />
-            </span>
-          }
+          title={content}
+          trailing={<ChevronIcon className="size-4" />}
           onClick={() => open(link)}
         />
-        <Details row={row} />
-      </li>
-    );
-  }
-  // 不可点的行：列表项以行内容为可访问名（名称、带符号金额、日期）。
-  return (
-    <li className={item} aria-labelledby={labelId}>
-      <div id={labelId} className={ROW}>
-        <RowContent row={row} />
-      </div>
-      <Details row={row} />
+      ) : (
+        <div id={labelId} className={ROW}>
+          {content}
+          <span aria-hidden="true" className="size-4 flex-none" />
+        </div>
+      )}
+      {row.failed ? (
+        <RowFailed asked={asked} retrying={retrying} blocked={blocked} onRetry={onRetry} />
+      ) : null}
     </li>
   );
 }
