@@ -2102,6 +2102,8 @@ it('[BR-WDR-02] 读不到复核过的键：50301，不预占、不核验；记�
     },
   );
   await expect(unkept.submit()).rejects.toThrow('could not be kept');
+  expect(unkept.verify).not.toHaveBeenCalled();
+  expect(unkept.events.some(isInsert)).toBe(false);
   expect(unkept.writes('pool')).toEqual([]);
   expect(unkept.writes('claim')).toEqual([]);
   const text = JSON.stringify([...unread.lines, ...unkept.lines]);
@@ -2124,6 +2126,8 @@ it('[BR-WDR-02][BR-ID-27] 记不下键、复核得到不一致：记录保留 un
     },
   );
   await expect(f.submit()).rejects.toThrow('could not be kept');
+  expect(f.verify).not.toHaveBeenCalled();
+  expect(f.query).toHaveBeenCalledTimes(1);
   expect(f.writes('pool')).toEqual([]);
 
   const record = attemptRow('unknown');
@@ -2136,6 +2140,23 @@ it('[BR-WDR-02][BR-ID-27] 记不下键、复核得到不一致：记录保留 un
   expect(retried.verify).not.toHaveBeenCalled();
   expect(retried.events.some(isInsert)).toBe(false);
   expect(retried.writes('claim').map((write) => write.parameters[0])).toEqual(['mismatched']);
+});
+
+it('[BR-WDR-02][BR-ID-27] 复用别的键已匹配的记录、保存时账号已进入注销、键记不下：请求失败，不回 10007，供应商一次都不调用', async () => {
+  const matched = { ...attemptRow('matched'), resolved_at: new Date('2026-10-18T03:00:00Z') };
+  const f = await harness(
+    { account: NORMAL, latest: [matched] },
+    { keysFail: 'remember', save: COOLING },
+  );
+  await expect(f.submit()).rejects.toThrow('could not be kept');
+  expect(f.verify).not.toHaveBeenCalled();
+  expect(f.query).not.toHaveBeenCalled();
+  expect(f.events.some(isInsert)).toBe(false);
+  expect(f.writes('pool')).toEqual([]);
+
+  const kept = await harness({ account: NORMAL, latest: [matched] }, { save: COOLING });
+  expect(await kept.submit()).toEqual(COOLING);
+  expect(kept.verify).not.toHaveBeenCalled();
 });
 
 it('[BR-WDR-02][BR-ID-27] 记不下键、当场核验的是本键自己的记录：结果照记，按记录找得到', async () => {
@@ -2487,6 +2508,8 @@ it.each([
       failed: new Error('identity: the key of a refused bank card could not be kept'),
       code: undefined,
     });
+    expect(r.verify).not.toHaveBeenCalled();
+    expect(r.query).toHaveBeenCalledTimes(1);
     rows.slow = undefined;
     expect(rows.attempts()).toMatchObject([
       { status: 'matched', row_version: 2, resolved_at: ANSWERED_AT },

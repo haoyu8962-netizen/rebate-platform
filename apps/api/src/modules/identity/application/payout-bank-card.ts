@@ -124,8 +124,7 @@
 // verification would follow: unreadable → 50301, nothing called. A key that could not be kept (its
 // request failed) finds the record by the fingerprint only, as any other key: matched within its
 // reuse period; left unknown by a mismatch, it is asked for once more by the original
-// vendor_request_id, unless the
-// background recheck ended it first.
+// vendor_request_id, unless the background recheck ended it first.
 //
 // Re-verification (B1-02zq; BR-WDR-01 细则「位置与返回码」): createPayoutAccountChange judges the gate
 // of reverify-gate.ts first, for both methods: the claim's post-miss checks judged the step-up token
