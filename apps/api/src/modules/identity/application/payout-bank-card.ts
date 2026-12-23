@@ -117,8 +117,9 @@
 // rechecked or reused another key's record is kept with that record (「Owed writes」), and from then
 // on the reservation answers the key by that record — only for the same card and real-name record,
 // and for 30 days from the latest 10007 given to a request that used it: anything else is a new
-// request, never 20901 (BR-WDR-02 细则「核验记录是另一个键留下的」). What was kept is read once, before
-// anything is reserved: unreadable → 50301, nothing called. A key that could not be kept finds
+// request, never 20901 (BR-WDR-02 细则「核验记录是另一个键留下的」). What was kept is read before
+// anything is reserved, and once more when the card's latest record is a mismatch and a new
+// verification would follow: unreadable → 50301, nothing called. A key that could not be kept finds
 // the record by the fingerprint only, as any other key: matched within its reuse period; left
 // unknown by a mismatch, it is asked for once more by the original vendor_request_id, unless the
 // background recheck ended it first.
@@ -342,6 +343,8 @@ type Step =
     }
   | { readonly kind: 'save'; readonly attempt: VerifyAttempt; readonly fingerprint: string }
   | { readonly kind: 'recheck'; readonly attempt: VerifyAttempt; readonly fingerprint: string }
+  /** A mismatch is on record and what this key is kept with was read before the lock: read again. */
+  | { readonly kind: 'reread' }
   | {
       readonly kind: 'verify';
       readonly attempt: VerifyAttempt;
@@ -408,6 +411,8 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
     readonly bank: { readonly bank_name: string; readonly bin: string };
     /** The other key's record this key's request used before (recheckedKeys). */
     readonly recheckedId: string | null;
+    /** recheckedId was read after a reservation had seen the card's mismatch. */
+    readonly reread: boolean;
   }
 
   /** The other key's record this key used before, read again; it is the same user's by its row. */
@@ -560,6 +565,12 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
       if (latest?.status === 'unknown') return { kind: 'recheck', attempt: latest, fingerprint };
       if (latest !== undefined && reusable(latest, now, settings.reuseHours)) {
         return { kind: 'save', attempt: latest, fingerprint };
+      }
+
+      // A key is kept with a mismatched record before the record says so (「Owed writes」): read once
+      // more now that it does, or this key could pay again for the answer it was owed meanwhile.
+      if (latest?.status === 'mismatched' && !request.reread && recheckedKeys !== undefined) {
+        return { kind: 'reread' };
       }
 
       // A new paid verification: reserve one of today's quota first.
@@ -745,15 +756,18 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
       if (bin === null || bin.card_type !== 'debit') {
         return { code: 20001, data: { fields: ['card_no'] } };
       }
-      let recheckedId: string | null = null;
-      try {
-        recheckedId = (await recheckedKeys?.find(subject, command.idempotencyKey)) ?? null;
-      } catch {
-        // Without it a verification already made for this key could be made again.
-        logger.warn({ user_id: subject.userId }, 'payout_account_rechecked_key_unreadable');
-        return UNAVAILABLE;
-      }
-      const request: Request = {
+      const keptWith = async (): Promise<string | null | undefined> => {
+        try {
+          return (await recheckedKeys?.find(subject, command.idempotencyKey)) ?? null;
+        } catch {
+          // Without it a verification already made for this key could be made again.
+          logger.warn({ user_id: subject.userId }, 'payout_account_rechecked_key_unreadable');
+          return undefined;
+        }
+      };
+      const recheckedId = await keptWith();
+      if (recheckedId === undefined) return UNAVAILABLE;
+      let request: Request = {
         subject,
         command,
         cardNo,
@@ -763,12 +777,21 @@ export function createBankCardBinding(options: BankCardBindingOptions): BankCard
         settings,
         bank: { bank_name: bin.bank_name, bin: bin.bin },
         recheckedId,
+        reread: false,
       };
 
       let expiry: Expiry | undefined;
       for (let pass = 0; pass < MAX_PASSES; pass++) {
-        const step = await reserve(request, expiry, owed);
+        let step = await reserve(request, expiry, owed);
         expiry = undefined;
+        if (step.kind === 'reread') {
+          const again = await keptWith();
+          if (again === undefined) return UNAVAILABLE;
+          request = { ...request, recheckedId: again, reread: true };
+          step = await reserve(request, expiry, owed);
+        }
+        // Read again once only.
+        if (step.kind === 'reread') throw new Error('identity: the kept key was read again');
         if (step.kind === 'answer') return answered(transaction, request, step, owed);
         if (step.kind === 'save') {
           return saveMatched(transaction, request, step.attempt, step.fingerprint, null, owed);

@@ -19,6 +19,7 @@ import {
   readReviewCalendars,
   type WithdrawAccountGate,
   type WithdrawApplyResult,
+  type WithdrawBlockedHits,
   type WithdrawPayeeSnapshot,
 } from './withdraw-apply.ts';
 import type { OpenPayoutMethodsPort, WithdrawRulesOptions } from './withdraw-rules.ts';
@@ -202,6 +203,8 @@ type ConfigRead = (
   handle: Kysely<DB>,
 ) => Promise<{ value: unknown; version: number } | null>;
 
+const BLOCKED_HIT = { dimension: 'payee', value_hmac: 'hmac', rule_id: 'rule-1' };
+
 /** A bound payee account of the scripted member (B2-05v). */
 interface BoundAccount {
   method: 'alipay' | 'bank_card';
@@ -233,6 +236,8 @@ async function applyHarness(
     riskFlags?: boolean;
     copyRead?: boolean;
     accountGate?: WithdrawAccountGate;
+    /** The member is on the blocklist: every read names this hit; the port records it here. */
+    blockedHits?: WithdrawBlockedHits;
   } = {},
 ) {
   const statements: string[] = [];
@@ -311,7 +316,12 @@ async function applyHarness(
       ),
     },
     appeal: { read: vi.fn(async (): Promise<null> => null) },
-    blocklist: { read: vi.fn(async (): Promise<null> => null) },
+    blocklist: {
+      read: vi.fn(async (): Promise<null> => null),
+      ...(script.blockedHits === undefined
+        ? {}
+        : { match: async () => ({ risk_msg_code: 'blocked', hit: BLOCKED_HIT }) }),
+    },
     reverify: { check: vi.fn(async (): Promise<null> => null) },
     realname: {
       read: vi.fn(async (): Promise<'verified'> => 'verified' as const),
@@ -422,6 +432,7 @@ async function applyHarness(
     outBizNo: (): string => `W${'A'.repeat(20)}`,
     ...(script.riskFlags === true ? { riskFlags: { compute } } : {}),
     ...(script.accountGate === undefined ? {} : { accountGate: script.accountGate }),
+    ...(script.blockedHits === undefined ? {} : { blockedHits: script.blockedHits }),
   });
   const apply = (input: { stepUpValid?: boolean } = {}): Promise<WithdrawApplyResult> =>
     db
@@ -771,4 +782,41 @@ it('[BR-WDR-07] 对照：锁内复核回 3xxxx、账号正常：再判后仍回�
   expect(await h.apply()).toStrictEqual({ code: 30305, data: {} });
   expect(gate).toHaveBeenCalledTimes(2);
   expect(insertsWithdrawal(h.statements)).toBe(false);
+});
+
+it.each([
+  [{ code: 10002 }, { code: 10002, data: {} }],
+  [
+    { code: 10007, data: { stage: 'cooling' } },
+    { code: 10007, data: { stage: 'cooling' } },
+  ],
+] as const)(
+  '[BR-ID-06][BR-ID-27][BR-ID-36] 首轮命中黑名单、账号此时应回 %o：先锁本人 users 行判账号，按账号状态答复，不带命中记录',
+  async (refusal, answer): Promise<void> => {
+    const record = vi.fn<WithdrawBlockedHits['record']>(async () => undefined);
+    const h = await applyHarness([['alipay', 'bank_card']], {
+      accountGate: async () => refusal,
+      blockedHits: { record },
+    });
+    expect(await h.apply()).toStrictEqual(answer);
+    expect(h.lockUsersForUpdate).toHaveBeenCalledTimes(1);
+    expect(h.lockBalances).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  },
+);
+
+it('[BR-ID-36] 对照：首轮命中黑名单、账号正常：仍回 44001，命中记录随答复交给调用方', async () => {
+  const record = vi.fn<WithdrawBlockedHits['record']>(async () => undefined);
+  const gate = vi.fn<WithdrawAccountGate>(async () => null);
+  const h = await applyHarness([['alipay', 'bank_card']], {
+    accountGate: gate,
+    blockedHits: { record },
+  });
+  const result = await h.apply();
+  expect(result).toMatchObject({ code: 44001 });
+  expect(gate).toHaveBeenCalledTimes(1);
+  expect(record).not.toHaveBeenCalled();
+  await ('recordBlocked' in result ? result.recordBlocked?.() : undefined);
+  expect(record).toHaveBeenCalledTimes(1);
+  expect(record.mock.calls[0]![0]).toMatchObject({ userId: APPLY_ACTOR.userId, hit: BLOCKED_HIT });
 });

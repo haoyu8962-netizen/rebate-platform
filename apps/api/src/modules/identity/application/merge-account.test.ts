@@ -505,3 +505,14 @@ for (const [label, scenario] of [
     expect(h.counters.evals).toBe(0);
   });
 }
+
+for (const [state, scenario] of SOURCE_STATES) {
+  it(`[BR-ID-06][BR-ID-27] judgeTarget：目标满足待加验、本人账号${state} → 不给目标打标`, async () => {
+    const h = harness({ stored: own, days: 90, dormant: true, ...scenario });
+    await h.service.judgeTarget(h.command);
+    expect(writes(h.queries)).toEqual([]);
+    expect(h.events).toContain('commit');
+    const lock = h.queries.find((query) => query.sql.includes('for no key update'));
+    expect(lock?.parameters).toContainEqual([SOURCE, TARGET]);
+  });
+}

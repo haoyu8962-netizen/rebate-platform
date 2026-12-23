@@ -406,6 +406,9 @@ export function createMergeAccountService(options: MergeAccountOptions): MergeAc
             .where('status', '<>', 'deleted')
             .executeTakeFirst();
           if (found === undefined || found.id === sourceId) return;
+          // The merge itself refuses a source in deletion or closed: nothing is written for it.
+          await lockUsersForUpdate(trx, { appId, userIds: [sourceId, found.id] });
+          if ((await judgeSource(trx, command)) !== null) return;
           await flagDormantMerge(trx, {
             app_id: appId,
             user_id: found.id,

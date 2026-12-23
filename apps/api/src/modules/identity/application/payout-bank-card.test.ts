@@ -2503,3 +2503,40 @@ it.each([
     expect(r.query).toHaveBeenCalledTimes(1);
   },
 );
+
+/** A card with a mismatch on record; `kept`: this key is kept with it only after its first read. */
+function mismatchedMeanwhile(kept: boolean) {
+  const rows = tables(attemptRow('mismatched'));
+  const r = route(rows);
+  if (kept) r.keys.set(CLOSED_KEY, String(rows.attempts()[0]!['id']));
+  const get = r.keys.get.bind(r.keys);
+  const reads = vi.spyOn(r.keys, 'get').mockImplementationOnce(() => undefined);
+  reads.mockImplementation(get);
+  return { rows, r, reads };
+}
+
+it('[AC-B1-15ze-U#10] the key is kept with a mismatch between its read and the reservation: read once more, it answers 30307 and pays nothing', async () => {
+  const { rows, r, reads } = mismatchedMeanwhile(true);
+  expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 30307 });
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(r.verify).not.toHaveBeenCalled();
+  expect(rows.attempts()).toHaveLength(1);
+});
+
+it('[AC-B1-15ze-U#10] a key never kept with that mismatch is a new verification, after one more read', async () => {
+  const { rows, r, reads } = mismatchedMeanwhile(false);
+  expect(await r.submit(CLOSED_KEY)).toMatchObject({ failed: undefined, code: 0 });
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(r.verify).toHaveBeenCalledTimes(1);
+  expect(rows.attempts()).toHaveLength(2);
+});
+
+it('[AC-B1-15ze-U#10] the second read fails: 50301, no vendor call and nothing reserved', async () => {
+  const { rows, r, reads } = mismatchedMeanwhile(true);
+  reads.mockImplementation(() => {
+    throw new Error('redis down');
+  });
+  expect((await r.submit(CLOSED_KEY)).code).toBe(50301);
+  expect(r.verify).not.toHaveBeenCalled();
+  expect(rows.attempts()).toHaveLength(1);
+});

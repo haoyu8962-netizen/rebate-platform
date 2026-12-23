@@ -391,13 +391,17 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
     return accountGate === undefined ? null : accountGate(trx, { appId, userId });
   }
 
-  /** A refusal stored with the key (3xxxx) only for an account that may still ask; others as is. */
+  /**
+   * A refusal stored with the key (3xxxx), or one that leaves a hit record behind (44001), only for
+   * an account that may still ask; others as is.
+   */
   async function judgeKept(
     trx: Transaction<DB>,
     actor: WithdrawActor,
     refused: WithdrawBlock,
   ): Promise<WithdrawBlock> {
-    if (accountGate === undefined || refused.code < 30000 || refused.code > 39999) return refused;
+    const kept = refused.code === 44001 || (refused.code >= 30000 && refused.code <= 39999);
+    if (accountGate === undefined || !kept) return refused;
     const closing = await lockAccount(trx, actor);
     return closing === null ? refused : { data: {}, ...closing };
   }
@@ -469,9 +473,8 @@ export function createWithdrawApply(options: WithdrawApplyOptions): WithdrawAppl
       // caller once this transaction is over; ③a is judged in this pass only.
       const hit = first.blocklist_hit ?? null;
       const { blockedHits } = options;
-      if (refused.code !== 44001 || hit === null || blockedHits === undefined) {
-        return judgeKept(trx, actor, refused);
-      }
+      const judged = await judgeKept(trx, actor, refused);
+      if (judged.code !== 44001 || hit === null || blockedHits === undefined) return judged;
       return {
         ...refused,
         recordBlocked: () =>
