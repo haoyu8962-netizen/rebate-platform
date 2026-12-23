@@ -16,8 +16,7 @@ type: test-change
 #   #42 撤回注销后改昵称照常成功；#43 先提交的改昵称有效、随后的注销照常受理；#44 有进行中的提现时申请注销回 30412；#45 冷静期内可以切换个性化，当前值与同意记录一致；#46 重复申请返回同一张注销单；zf#1 30306 不看账号状态；zf#2 已核验的再提交不看账号状态；zf#3 放弃幂等键不看并号。
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
 # 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-15ze 规则测试全文与它各轮的必改意见，只评这几条守的条文，并回答两份合起来是否都有用例守住。refs 只列这几条用到的，其余条文由原单守。
-# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库与假供应商，没有真实打款与生产数据。
-# 后续，FU-DELETION-REPLAY-PROCESSING-SPEC（编排 D10-4481）：注销单已在处理中时，重复申请返回原单，这一种还没有用例；不为它加写测。
+# 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库与假供应商，没有真实打款与生产数据。后续，FU-DELETION-REPLAY-PROCESSING-SPEC（编排 D10-4481）：注销单已在处理中时，重复申请返回原单，这一种还没有用例；不为它加写测。
 refs: [BR-ID-01, BR-ID-06, BR-ID-13, BR-ID-27, BR-ID-39, BR-WDR-03, BR-WDR-07]
 refs_hash:
   BR-ID-01: 644aa2d4f3f4
@@ -37,4 +36,5 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/identity/**'
-status: todo
+status: done
+pr: 1340

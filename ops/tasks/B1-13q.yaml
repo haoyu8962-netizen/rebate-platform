@@ -13,6 +13,7 @@ type: test-change
 #   杀到哪几条写进 PR 说明，杀不到的照实报。不登 red_exempt。
 # 评审：独立 Claude，按 review-spec-test.md「伴随测试单」一节，最多 2 轮；附 B1-13p 规则测试全文，只评这五条守的条文，并回答与原单合起来是否有漏。BR-ID-36 由原单的用例守，本单不引。
 # 走 D10-2264：非 task 分支的 test-change PR。证据边界：测试机真库、假供应商，没有真实供应商与生产负载。
+# 后续，FU-PAYOUT-OWED-LOCK-LIMIT-SPEC：补写等锁的上限现在只断言 5 秒内应答；上限若写进规则，再把用例收紧到该值附近。
 refs: [BR-WDR-02]
 refs_hash:
   BR-WDR-02: c12ffbd7590d
