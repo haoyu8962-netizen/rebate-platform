@@ -1,0 +1,84 @@
+{
+  "risk_note": "F1-08czi (BR-TEXT-25 risk_state row, console names only through the dictionary; orchestrator D10-4325, D10-4333, D10-4595). The bundled dictionary's risk_state.frozen and .banned become 已冻结 and 已封禁; the users page's own name table is gone and riskLabel reads providers/dict, showing the code when a key is missing. The page shows the same words as before. A guard test fails when an object in apps/admin/src/texts has only codes of one dictionary group as keys; three exceptions are written out with file, property path, full keys and values and the one group they waive, and turn red when they change, go stale or their enum enters the dictionary. No request, permission, write or button text changes. Test machine at 65d7bea3e794 (made-up data): 635 test files with 3263 tests green (the admin unit tests and the frontend rule tests, not the whole suite). Browser walk on the real shell and pages with a fake server at 1440 and 1280, six scenes compared line by line with main: no difference, no console error, no horizontal overflow. Seven broken variants each turned the matching case red. Gemini 4 Neon: no P0, nothing brought by this change; four older P1 kept as a follow-up. Open S2, follow-ups: the guard does not read computed keys such as ['normal']; the sentinel cases do not cover the applied-filter line, the export scope text and the dialog summary. Known and outside this task: admin-exports.ts in the API keeps its own 冻结 / 封禁 for the export summary. No real backend, staging or production was used; not an acceptance record. Rounds: test writing 2 of 3, spec review 2 of 2, implementation 1 of 3, money review 1 of 3. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 65d7bea3e794: pass; one S2 (the guard skips computed property names) kept as a follow-up. Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written twice. r1 fail (S1): a page that reads the dictionary and falls back to its own Chinese names passed every case. Write 2 added three cases with the risk_state keys removed (list tag, filter options, detail heading tag show the code); the five earlier cases did not change. r2 pass; one S2 stays open: other places on the users page that show the state name are not covered (FU-USERS-RISK-NAME-SENTENCES). The new cases ran green on the implementation and all three turned red with such a fallback."
+  },
+  "task": "F1-08czi",
+  "spec_commit": "d620bcfe72bd844998edc80898321c368150edf8",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [
+    "test/spec/frontend/admin-dict-guard/dictionary.test.ts > [AC-F1-08czi#3] 随包字典的风控状态恰好四项，名称逐字符合 BR-TEXT-25",
+    "test/spec/frontend/admin-dict-guard/guard.test.ts > [AC-F1-08czi#1] 后台页面文案中没有同一字典组的编码名字表，逐项核对例外",
+    "test/spec/frontend/admin-dict-guard/missing.test.ts > [AC-F1-08czi#2] 用户列表风控状态列的标签在字典缺键时显示编码",
+    "test/spec/frontend/admin-dict-guard/missing.test.ts > [AC-F1-08czi#2] 风控筛选下拉框的四个状态选项在字典缺键时显示编码",
+    "test/spec/frontend/admin-dict-guard/missing.test.ts > [AC-F1-08czi#2] 用户详情标题行的风控标签在字典缺键时显示编码",
+    "test/spec/frontend/admin-dict-guard/sentinel.test.ts > [AC-F1-08czi#2] 用户列表风控状态列的标签跟随字典",
+    "test/spec/frontend/admin-dict-guard/sentinel.test.ts > [AC-F1-08czi#2] 风控筛选下拉框的四个状态选项跟随字典",
+    "test/spec/frontend/admin-dict-guard/sentinel.test.ts > [AC-F1-08czi#2] 用户详情标题行的风控标签跟随字典"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "d620bcfe72bd844998edc80898321c368150edf8",
+      "tree": "7ffec10654725c74b10e4f64fa1c55598bf6c90a",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T10:34:42Z",
+      "finished_at": "2026-12-23T10:36:18Z",
+      "red_tests": [
+        "test/spec/frontend/admin-dict-guard/dictionary.test.ts > [AC-F1-08czi#3] 随包字典的风控状态恰好四项，名称逐字符合 BR-TEXT-25",
+        "test/spec/frontend/admin-dict-guard/guard.test.ts > [AC-F1-08czi#1] 后台页面文案中没有同一字典组的编码名字表，逐项核对例外",
+        "test/spec/frontend/admin-dict-guard/missing.test.ts > [AC-F1-08czi#2] 用户列表风控状态列的标签在字典缺键时显示编码",
+        "test/spec/frontend/admin-dict-guard/missing.test.ts > [AC-F1-08czi#2] 风控筛选下拉框的四个状态选项在字典缺键时显示编码",
+        "test/spec/frontend/admin-dict-guard/missing.test.ts > [AC-F1-08czi#2] 用户详情标题行的风控标签在字典缺键时显示编码",
+        "test/spec/frontend/admin-dict-guard/sentinel.test.ts > [AC-F1-08czi#2] 用户列表风控状态列的标签跟随字典",
+        "test/spec/frontend/admin-dict-guard/sentinel.test.ts > [AC-F1-08czi#2] 风控筛选下拉框的四个状态选项跟随字典",
+        "test/spec/frontend/admin-dict-guard/sentinel.test.ts > [AC-F1-08czi#2] 用户详情标题行的风控标签跟随字典"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-dict-guard/dictionary.test.ts",
+        "test/spec/frontend/admin-dict-guard/guard.test.ts",
+        "test/spec/frontend/admin-dict-guard/missing.test.ts",
+        "test/spec/frontend/admin-dict-guard/sentinel.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "b2c588e8b20f867eb40534b3405995407dd6f2dda606711780620cd10a41c785"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "281e69ca358cd00004644e5b5705528096c0121a",
+    "specs": "9d40af53929bec27c7ee2072d022f6494e2dc133"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
