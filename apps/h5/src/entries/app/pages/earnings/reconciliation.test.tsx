@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../../../shared/api/app-api.ts';
@@ -19,6 +20,7 @@ const clients: ReturnType<typeof createQueryClient>[] = [];
 afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) client.clear();
+  onlineManager.setOnline(true);
 });
 const zero = { paid_count: 0, est_fen: 0, credited_fen: 0 };
 const periods = { today: zero, yesterday: zero, this_month: zero, last_month: zero };
@@ -130,7 +132,7 @@ it('核对本月和上月邀请金额，切换到今日仍保留月汇总，统�
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it('[AC-B4-08-EARNINGS-UNIT#4] 缺失金额用读屏占位，笔数单独处理，真实零不变', async () => {
+it('[AC-B4-08-EARNINGS-UNIT#4] 缺失金额用读屏占位，笔数同样处理，真实零不变', async () => {
   const user = userEvent.setup();
   mount({
     ...summary,
@@ -143,14 +145,20 @@ it('[AC-B4-08-EARNINGS-UNIT#4] 缺失金额用读屏占位，笔数单独处理�
   );
   expect(self.getByText('¥0')).toBeTruthy();
   expect(self.getAllByText('—')).toHaveLength(2);
-  expect(self.getByText(label).classList.contains('sr-only')).toBe(true);
-  expect(self.getByText(label).previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
+  const expectReadable = (nodes: HTMLElement[]) => {
+    expect(nodes).toHaveLength(2);
+    for (const node of nodes) {
+      expect(node.classList.contains('sr-only')).toBe(true);
+      expect(node.previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
+    }
+  };
+  expectReadable(self.getAllByText(label));
   const referral = within(screen.getByRole('table'));
   expect(referral.getByText(label).previousElementSibling?.textContent).toBe('—');
   expect(referral.getAllByText('¥0')).toHaveLength(3);
   await user.click(self.getByRole('button', { name: earningsTexts.compareColumn.self }));
   const compare = within(within(screen.getByRole('dialog')).getByRole('table'));
-  expect(compare.getByText(label).previousElementSibling?.getAttribute('aria-hidden')).toBe('true');
+  expectReadable(compare.getAllByText(label));
   expect(compare.getAllByText('—')).toHaveLength(2);
   expect(compare.getAllByText('¥0')).toHaveLength(3);
 });
@@ -263,3 +271,102 @@ it.each([10405, 50001, 50302])(
     expect(request).toHaveBeenCalledTimes(2);
   },
 );
+
+const noReferral = { this_month: null, last_month: null };
+const restored: EarningsSummary = {
+  ...summary,
+  referral: { this_month: zero, last_month: zero },
+};
+const sectionTitle = (column: 'self' | 'referral') =>
+  screen.getByRole('heading', { level: 2, name: earningsText(`earnings.section.${column}`) });
+const loadFailed = () => screen.queryByText(t('state.load_failed.title'));
+
+it('断网时点某栏【重试】立刻报失败并放开按钮，联网后再点恢复', async () => {
+  const user = userEvent.setup();
+  const request = mount({ ...summary, self: null });
+  request.mockImplementation(() =>
+    onlineManager.isOnline()
+      ? Promise.resolve(summary)
+      : Promise.reject(new TypeError('Failed to fetch')),
+  );
+  const failure = await screen.findByText(t('state.load_failed.title'));
+  const self = within(failure.closest('section')!);
+  act(() => onlineManager.setOnline(false));
+  await user.click(self.getByRole('button', { name: t('state.retry') }));
+  expect((await screen.findByText(t('h5.load_failed'))).getAttribute('role')).toBe('alert');
+  const retry = self.getByRole('button', { name: t('state.retry') });
+  expect(retry.getAttribute('aria-busy')).not.toBe('true');
+  expect(request).toHaveBeenCalledTimes(2);
+
+  act(() => onlineManager.setOnline(true));
+  await user.click(retry);
+  await waitFor(() => expect(loadFailed()).toBeNull());
+  expect(screen.queryByText(t('h5.load_failed'))).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('断网时带平台参数打开，不停在骨架，联网后点【重试】恢复并保留平台', async () => {
+  const user = userEvent.setup();
+  onlineManager.setOnline(false);
+  const request = mount(null, summary, '/earnings?platform=jd');
+  request
+    .mockReset()
+    .mockImplementation(() =>
+      onlineManager.isOnline()
+        ? Promise.resolve(summary)
+        : Promise.reject(new TypeError('Failed to fetch')),
+    );
+  expect(await screen.findByText(t('h5.load_failed'))).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+
+  act(() => onlineManager.setOnline(true));
+  await user.click(screen.getByRole('button', { name: t('h5.retry') }));
+  await screen.findByText(earningsText('earnings.section.self'));
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenLastCalledWith('GET', '/v1/earnings/summary', {
+    params: { query: { platform: 'jd' } },
+  });
+});
+
+it.each(['self', 'referral'] as const)(
+  '%s 栏【重试】成功后焦点落到该栏标题，不掉到 body',
+  async (column) => {
+    const user = userEvent.setup();
+    mount(
+      column === 'self' ? { ...restored, self: null } : { ...restored, referral: noReferral },
+      restored,
+    );
+    await screen.findByText(t('state.load_failed.title'));
+    const before = sectionTitle(column);
+    await user.click(screen.getByRole('button', { name: t('state.retry') }));
+    await waitFor(() => expect(loadFailed()).toBeNull());
+    expect(sectionTitle(column)).toBe(before);
+    expect(document.activeElement).toBe(before);
+  },
+);
+
+// 移到别的按钮时，就算代码抢了焦点，React 提交后也会把它还回去；点空白处（焦点在 body）才测得出抢焦点。
+it.each(['别的按钮', '空白处'])('某栏重试等待期间焦点已移到%s时，恢复后不抢焦点', async (where) => {
+  const user = userEvent.setup();
+  let restore!: (value: EarningsSummary) => void;
+  mount(
+    { ...summary, self: null },
+    new Promise<EarningsSummary>((resolve) => {
+      restore = resolve;
+    }),
+  );
+  await screen.findByText(t('state.load_failed.title'));
+  const retry = screen.getByRole('button', { name: t('state.retry') });
+  await user.click(retry);
+  expect(document.activeElement).toBe(retry);
+  if (where === '空白处') await user.click(screen.getByRole('main'));
+  else await user.tab();
+  const moved =
+    where === '空白处'
+      ? document.body
+      : screen.getByRole('button', { name: earningsTexts.compareColumn.share });
+  expect(document.activeElement).toBe(moved);
+  restore(summary);
+  await waitFor(() => expect(loadFailed()).toBeNull());
+  expect(document.activeElement).toBe(moved);
+});

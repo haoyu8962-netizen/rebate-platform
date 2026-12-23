@@ -10,6 +10,7 @@ import {
   Sheet,
   Skeleton,
 } from '../../../../components/base/index.ts';
+import { FOCUS_RING } from '../../../../components/base/styles.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import jdIcon from '../../../../components/platform/assets/jd.png?no-inline';
 import pinduoduoIcon from '../../../../components/platform/assets/pinduoduo.png?no-inline';
@@ -53,6 +54,8 @@ const PULL_THRESHOLD = 64;
  * 不依赖共享默认值。切平台换查询键：没取过的平台发一次请求，取过的先显示缓存再按该平台重取一次。
  */
 const NO_AUTO_FETCH = {
+  // 断网时让请求立即失败，避免挂起后无法重试。
+  networkMode: 'always',
   retry: false,
   refetchOnMount: false,
   refetchOnReconnect: false,
@@ -533,17 +536,16 @@ function Figures({
             <div className="flex min-h-11 flex-wrap items-center gap-x-couli-3 border-t border-couli-border-subtle">
               <NoteLabel name={countName} hint={countHint} onNote={onNote} />
               <span className="min-w-0 text-couli-footnote leading-couli-footnote font-couli-semibold tabular-nums [overflow-wrap:anywhere]">
-                {formatPaidCount(figures?.paid_count)}
+                <Value text={formatPaidCount(figures?.paid_count)} />
               </span>
             </div>
           </Card>
         );
       })}
-      {!summary.referral ? null : MONTHS.every((month) => noAmounts(summary.referral?.[month])) ? (
-        failed('referral', earningsText('earnings.section.referral'))
-      ) : (
+      {!summary.referral ? null : (
         <Referral
           referral={summary.referral}
+          failed={failed}
           filtered={filtered}
           estHint={estHint}
           creditedName={creditedName}
@@ -574,7 +576,10 @@ function CardTitle({
     <div
       className={`flex min-h-11 flex-wrap items-center justify-between gap-x-couli-2 ${INLINE_ACTION}`}
     >
-      <h2 className="flex min-w-0 items-center gap-couli-2 text-couli-body leading-couli-body font-couli-semibold [overflow-wrap:anywhere]">
+      <h2
+        tabIndex={-1}
+        className={`flex min-w-0 items-center gap-couli-2 text-couli-body leading-couli-body font-couli-semibold [overflow-wrap:anywhere] ${FOCUS_RING}`}
+      >
         <span
           className={`flex size-8 flex-none items-center justify-center rounded-couli-button ${SECTION_TONES[column]}`}
         >
@@ -656,6 +661,7 @@ function Metric({
 /** Only this and last month. Referrals never inherit the platform or period filter. */
 function Referral({
   referral,
+  failed,
   filtered,
   estHint,
   creditedName,
@@ -663,23 +669,26 @@ function Referral({
   onNote,
 }: {
   referral: NonNullable<EarningsSummary['referral']>;
+  failed: (column: 'referral', title: string) => ReactElement;
   filtered: boolean;
   estHint: string;
   creditedName: string;
   creditedHint: string;
   onNote: OnNote;
 }): ReactElement {
+  const title = earningsText('earnings.section.referral');
+  if (MONTHS.every((month) => noAmounts(referral[month]))) return failed('referral', title);
   const estName = earningsText('earnings.metric.est.name_promo');
   return (
-    <Card as="section" padding="inline" className="flex flex-col py-couli-1">
-      <CardTitle column="referral" title={earningsText('earnings.section.referral')}>
+    <Card key="referral" as="section" padding="inline" className="flex flex-col py-couli-1">
+      <CardTitle column="referral" title={title}>
         {filtered ? (
           <span className={CAPTION}>{earningsText('earnings.referral.platform_note')}</span>
         ) : null}
       </CardTitle>
       <p className={CAPTION}>{earningsText('earnings.referral.note')}</p>
       <table
-        aria-label={earningsText('earnings.section.referral')}
+        aria-label={title}
         className="w-full table-fixed text-right text-couli-footnote leading-couli-footnote tabular-nums [overflow-wrap:anywhere]"
       >
         <thead>

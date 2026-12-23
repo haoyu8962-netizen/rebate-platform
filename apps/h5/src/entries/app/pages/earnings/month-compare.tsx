@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactElement } from 'react';
 import { Button, Segmented, Sheet } from '../../../../components/base/index.ts';
+import { FOCUS_RING } from '../../../../components/base/styles.ts';
 import { earningsText, earningsTexts } from '../../../../texts/earnings.ts';
 import { getPlatformName } from '../../../../texts/platform.ts';
 import {
@@ -60,7 +61,7 @@ export function MonthCompare({
   const rows = [
     {
       name: earningsText('earnings.metric.paid_count.name'),
-      value: (month: MonthKey) => formatPaidCount(figures?.[month]?.paid_count),
+      value: (month: MonthKey) => <Value text={formatPaidCount(figures?.[month]?.paid_count)} />,
     },
     {
       name: estimateName,
@@ -79,7 +80,7 @@ export function MonthCompare({
       closeLabel={earningsTexts.close}
       onClose={() => onChange(null)}
     >
-      <div className="flex min-w-0 flex-col gap-couli-3">
+      <div className="flex min-w-0 flex-col gap-couli-3 [&>[role=radiogroup]>button]:min-h-couli-interaction-target-minimum">
         <Segmented
           aria-label={earningsTexts.source}
           options={[
@@ -93,7 +94,13 @@ export function MonthCompare({
         />
         {missing ? (
           <div className="flex flex-wrap items-center justify-between gap-couli-2 py-couli-3">
-            <div key={errorCount} ref={failure} tabIndex={-1} role={pending ? undefined : 'alert'}>
+            <div
+              key={errorCount}
+              ref={failure}
+              tabIndex={-1}
+              role={pending ? undefined : 'alert'}
+              className={FOCUS_RING}
+            >
               <p className="font-couli-semibold">{t('state.load_failed.title')}</p>
               <p className="text-couli-caption leading-couli-caption text-couli-text-secondary">
                 {loadFailureDescription(refreshError)}
@@ -123,7 +130,7 @@ export function MonthCompare({
           <table
             ref={table}
             tabIndex={-1}
-            className="w-full table-fixed text-right text-couli-footnote leading-couli-footnote tabular-nums [overflow-wrap:anywhere]"
+            className={`w-full table-fixed text-right text-couli-footnote leading-couli-footnote tabular-nums [overflow-wrap:anywhere] ${FOCUS_RING}`}
           >
             <thead>
               <tr className="text-couli-text-secondary">
