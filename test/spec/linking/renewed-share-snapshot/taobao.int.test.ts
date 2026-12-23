@@ -136,6 +136,12 @@ async function openAfterRebind(opener: Client, original: Link, target: Link) {
   }
 }
 
+// #9, #10: whether a share still opens after its sharer rebound is not this ticket's rule, so both
+// answers pass (D10-4598):
+// - it opens: BR-PRICE-12 — the new link carries the original link's identity_snapshot, never the
+//   sharer's current relation_id;
+// - it is refused: BR-ATTR-05 细则「别人的分享 link 不可用」— 30102 only, and no link is added.
+// When B1-06zr lands, only the refusal stays; narrowing these cases needs the owner's consent.
 it.each(['其他登录用户', '游客'])(
   '[AC-B1-06zw#9] 分享者换绑后%s打开涨价的淘宝原分享，若续期应保留原绑定，若拒绝应不新增链接',
   async (role) => {
