@@ -28,7 +28,7 @@ deps: [B1-13p] # 同改 identity.module.ts、payout-account.ts、payout-bank-car
 paths: # 台账按路径算为 RV2
   - 'apps/api/src/app.module.ts' # 只改本单几个端口的接线
   - 'apps/api/src/modules/identity/{identity.module,index,http/public/error-envelopes,infra/payout-verify-answer-keys,ports/locked-deletion-stage}{,.test}.ts'
-  - 'apps/api/src/modules/identity/application/{bind-phone,bind-phone-change,consents,deletion-guard,deletion-request,identity-level,labor-agreement,merge-account,payout-account,payout-bank-card,realname,update-nickname}{,.test}.ts'
+  - 'apps/api/src/modules/identity/application/{bind-phone,bind-phone-change,consents,deletion-guard,deletion-request,identity-level,labor-agreement,merge-account,payout-account,payout-bank-card,realname,realname-attempts,update-nickname}{,.test}.ts'
   - 'apps/api/src/modules/identity/http/public/{bind-phone,deletion,labor-agreement,merge-account,payout-account,realname}.controller{,.test}.ts'
   - 'apps/api/src/modules/orders/{index,orders.module,application/admin-assign,application/order-claims,http/public/order-claims.controller}{,.test}.ts'
   - 'apps/api/src/modules/payout/{index,payout.module,application/withdraw-apply,http/public/withdrawals.controller}{,.test}.ts'
