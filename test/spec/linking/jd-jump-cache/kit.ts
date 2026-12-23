@@ -17,22 +17,75 @@ interface Opening {
 interface Scenario {
   pid: string;
   replace(otherAccount?: boolean): Promise<{ pid: string; restore(): Promise<void> }>;
-  open(noRebate?: boolean, userIndex?: number): Promise<Opening>;
+  open(noRebate?: boolean, userIndex?: number, advanceMs?: number): Promise<Opening>;
+}
+
+type Check = (scenario: Scenario) => Promise<void>;
+
+export function withAgentLink(env: Environment, replaceScene: 'self_buy' | 'agent', check: Check) {
+  return withLink(env, check, false, { replaceScene });
 }
 
 export async function withLink(
   { h, run }: Environment,
-  check: (scenario: Scenario) => Promise<void>,
+  check: Check,
   twoUsers = false,
+  agentLink?: { replaceScene: 'self_buy' | 'agent' },
 ) {
   const db = h.db();
   const t = await h.tenant();
   const { appId } = t;
-  const pid = t.pid('jd', 'self_buy');
+  const selfBuyPid = t.pid('jd', 'self_buy');
   const owner = await t.user();
   const users = twoUsers ? [owner, await t.user()] : [owner];
   const card = cardWith(await owner.search('jd'), true);
-  const url = `/v1/links/${card.link_id}/open`;
+  let linkId = card.link_id;
+  let pid = selfBuyPid;
+  if (agentLink) {
+    const selfBuy = await db
+      .selectFrom('union_pids')
+      .selectAll()
+      .where('app_id', '=', appId)
+      .where('platform', '=', 'jd')
+      .where('pid', '=', selfBuyPid)
+      .where('status', '=', 'active')
+      .executeTakeFirstOrThrow();
+    const agentPid = `synthetic-jd-agent-${randomUUID()}`;
+    await db
+      .insertInto('union_pids')
+      .values({ ...selfBuy, id: randomUUID(), pid_scene: 'agent', pid: agentPid })
+      .execute();
+
+    // Agent 链接沿用搜索卡片的商品、报价和用户，使用独立的推广位。
+    const source = await db
+      .selectFrom('links')
+      .selectAll()
+      .where('app_id', '=', appId)
+      .where('link_id', '=', card.link_id)
+      .executeTakeFirstOrThrow();
+    linkId = randomUUID();
+    await db
+      .insertInto('links')
+      .values({
+        ...source,
+        link_id: linkId,
+        lk: null,
+        scene: 'agent',
+        pid_scene: 'agent',
+        pid: agentPid,
+        identity_snapshot: {
+          user_id: owner.uid,
+          platform: 'jd',
+          pid_scene: 'agent',
+          pid: agentPid,
+          attr_code: owner.attrCode,
+          agent_session_id: null,
+        },
+      })
+      .execute();
+    if (agentLink.replaceScene === 'agent') pid = agentPid;
+  }
+  const url = `/v1/links/${linkId}/open`;
 
   async function replace(otherAccount = false) {
     const next = `synthetic-jd-${randomUUID()}`;
@@ -98,9 +151,9 @@ export async function withLink(
   }
 
   await run({ route: 'open', appId, users, max: 2, count: 1 }, async (clients) => {
-    async function open(noRebate = false, userIndex = 0) {
-      // 每次都越过单飞窗口，所有请求仍在首次转链的有效期内。
-      h.clock.advanceMs(3001);
+    async function open(noRebate = false, userIndex = 0, advanceMs = 3001) {
+      // 默认越过单飞窗口，所有请求仍在首次转链的有效期内。
+      h.clock.advanceMs(advanceMs);
       h.clearObservations();
       const client = clients[userIndex]!;
       const body = { installed: 'false', no_rebate: noRebate };
