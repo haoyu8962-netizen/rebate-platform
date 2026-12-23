@@ -343,7 +343,7 @@ tools/agent/claude-run.sh selfcheck      # 只读 claude --help，不发起任�
 
 - 量什么（CT-06zzzzzzzzb）：
   - 雷只埋在这次评审要看的文件里。money / general / contract 看实现，在本次新增行上选；spec-test 看的是规则测试，清单里没有针对测试文件的变异，一律记 `n/a`（原因「规则测试评审没有可埋的变异」），不建埋雷评审。`n/a` 是没有量，不是通过，汇报时不能说成达标。
-  - 改了也不影响结果的不埋，只认三种固定写法：只有显示文字的文件（`apps/*/src/texts/**`、`contracts/texts*.default.json`）；注释行；`if (typeof v !== '…') return R;` 这类单行类型判断（同一变量，可几个类型并列；`R` 是 null、undefined 或 false），且紧接着的严格相等比较对别的类型也得出同一个 `R`——只有三种：`if (v !== 'a') return R;`；`R` 为 false 时的 `return v === 'a' || v === 'b';`；`const x = 列表.find((e) => e === v);` 后面紧跟 `return x === undefined ? R : …;` 或 `if (x === undefined) return R;`。认不准的照样埋、照样计数，例如抛错的守卫、`return v !== 'a'`、和变量比较、隔了一条语句才比较。启动时的空表检查要看线上数据才知道有没有影响，不排除。跳过的每一处连同原因写进 `mutation.json` 的 `tried`。
+  - 改了也不影响结果的不埋，只认三种固定写法：只有显示文字的文件（`apps/*/src/texts/**`、`contracts/texts*.default.json`）；注释行；`if (typeof v !== '…') return R;` 这类单行类型判断（同一变量，可几个类型并列；`R` 是 null、undefined 或 false），且紧接着的严格相等比较对别的类型也得出同一个 `R`——只有三种：`if (v !== 'a') return R;`；`R` 为 false 时的 `return v === 'a' || v === 'b';`；`const x = 列表.find((e) => e === v);` 后面紧跟 `return x === undefined ? R : …;` 或 `if (x === undefined) return R;`。前两种从写法上就看得出；`find` 这种另有前提：元素字段的类型与守卫相同（字段可选、`v` 又是 undefined 时，删掉守卫结果会变），这几行里看不出来，工具按成立处理、不核对。认不准的照样埋、照样计数，例如抛错的守卫、`return v !== 'a'`、和变量比较、隔了一条语句才比较。启动时的空表检查要看线上数据才知道有没有影响，不排除。跳过的每一处连同原因写进 `mutation.json` 的 `tried`。
   - 资金与非资金分开：按变异所在文件是否属 `MONEY_PATHS` 记 `scope`（money / other），没落上变异的留空。
   - 旧量法的 `review-canary.csv` 不再追加、不回改、不按新量法重算；新记录写 `review-canary-v2.csv`，两份不合成一个数。旧量法算出的命中率不用来暂停评审；新量法落地后照规划/11 执行。本工具只记录和打印，不拦评审。
 - 什么时候跑：`codex-run.sh review` / `claude-run.sh review` 对 RV2 任务、真实评审有可用产出且结论 pass、没有 S0 / S1 时，在同一次调用里自动接着跑一次（两种引擎都跑）；RV0 / RV1、失败轮、`--dry-run` 不跑。
