@@ -188,7 +188,7 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
   if (data === undefined || config.isPending) {
     return (
       <Page>
-        <Card className="flex flex-col items-center gap-couli-3">
+        <Card className="flex flex-col gap-couli-3">
           <Skeleton width="30%" height="1.125rem" />
           <Skeleton width="60%" height="2.5rem" />
           <Skeleton width="100%" height="2.75rem" />
@@ -514,7 +514,11 @@ export function CodeCard({
               <Button
                 variant="text"
                 aria-label={inviteTexts.retryPoster}
-                onClick={() => {
+                onClick={({ currentTarget }) => {
+                  const card = currentTarget.previousElementSibling;
+                  if (document.activeElement === currentTarget && card instanceof HTMLElement) {
+                    card.focus();
+                  }
                   setFailedPoster(null);
                   setPosterAttempt((value) => value + 1);
                 }}
@@ -539,6 +543,7 @@ export function CodeCard({
 
 function UnavailableCard(): ReactElement {
   const support = has('cs.open');
+  const [failed, setFailed] = useState(false);
   return (
     <Card as="section" className="flex flex-col items-center gap-couli-3 py-couli-6 text-center">
       <div
@@ -557,12 +562,18 @@ function UnavailableCard(): ReactElement {
         <Button
           variant="secondary"
           onClick={() => {
-            call(support, { entry: SUPPORT_ENTRY }).catch(() => undefined);
+            setFailed(false);
+            call(support, { entry: SUPPORT_ENTRY }).catch(() => setFailed(true));
           }}
         >
           {t('help.contact_cs')}
         </Button>
       )}
+      {failed ? (
+        <p role="alert" className={CAPTION}>
+          {inviteTexts.openFailed}
+        </p>
+      ) : null}
     </Card>
   );
 }

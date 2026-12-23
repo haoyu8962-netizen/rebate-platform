@@ -189,6 +189,9 @@ it('[AC-B4-08-INVITE-UNIT#8] 支持保存时海报失败保留禁用按钮，重
   await user.click(save());
   expect(native.call).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: inviteTexts.retryPoster }));
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: inviteTexts.posterPreview }),
+  );
   fireEvent.load(view.container.querySelector('img')!);
   expect(save().hasAttribute('disabled')).toBe(false);
   expect(native.call).not.toHaveBeenCalled();
