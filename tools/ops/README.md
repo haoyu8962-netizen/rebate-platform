@@ -55,6 +55,7 @@
 - 每任务最多 10 次 Codex 调用（防失控循环）：该任务运行目录里每一次已结束的调用都算（`meta.<模式>.json` 与 `attempts/<n>/meta.json`），没有产出、还回了轮次的也算，模型容量错误也算。
 - 同一任务连续 3 次调用没有产出（超时、无活动击杀、缺 `-o`、`turn.failed` 等，即 `settle` 会还回轮次的那些）就停这个任务；模型容量错误既不延长也不打断这个计数，拿到回答但校验不过的算有产出。
 - 两道熔断按「再派一次会不会越线」判断，由 `bump-attempt` 在计数前检查：打开时退出 3、不写文件，`dispatch.sh` 输出 `{"action":"stopped","reason":"task-breaker",…}`。只停这个任务，其余任务照常；编排者把它标 `blocked` 并报告。看板列出所有打开的熔断。
+- 无产出熔断可以按批准编号放行一次（`state.ts` 的 `NO_OUTPUT_RELEASES`，目前只有 `ops/approvals.yaml` 第 297 条）：写死任务、引擎、轮次种类与打开熔断的那几次调用，10 次上限不放行；怎么用、什么算用掉见 `tools/agent/README.md`「无产出熔断的放行」。看板照旧列为打开。
 
 ### 在途状态按台账收口（`state.ts reconcile`，CT-06zzzq）
 

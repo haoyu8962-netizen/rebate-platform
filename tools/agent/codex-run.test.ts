@@ -3719,6 +3719,155 @@ it(
   },
 );
 
+// CT-06zzzzzzzzc (ops/approvals.yaml id 297): the runner names the review it starts, so the one
+// released code review runs, and nothing after it does. The release names F1-08czf; here the
+// trusted copy of state.ts names the fixture's task instead, everything else is the real code.
+
+it(
+  '[CT-06zzzzzzzzc] 无产出熔断放行的 1 次评审从真实入口跑得起来；没先计轮、规则测试评审和它之后的一次都拒绝',
+  LONG,
+  () => {
+    const fx = refusalFixture('no-output-release');
+    // Codex may review these rule tests (another author), so the refusal below is the breaker's.
+    taskLedger(fx, { risk: 'RV1', tester: 'claude-independent' });
+    const real = join(fx.trusted, 'tools', 'ops', 'state-real.ts');
+    const source = readFileSync(real, 'utf8');
+    expect(source.split("task: 'F1-08czf'")).toHaveLength(2);
+    writeFileSync(real, source.replace("task: 'F1-08czf'", `task: '${TASK}'`));
+    const silent = ['2026-12-22T07:57:07Z', '2026-12-22T08:02:19Z', '2026-12-22T08:51:23Z'];
+    silent.forEach((at, i) => {
+      const dir = join(fx.run, 'attempts', String(i + 1));
+      mkdirSync(dir, { recursive: true });
+      const meta = {
+        mode: 'review',
+        review_type: 'general',
+        engine: 'codex',
+        task: TASK,
+        started_at: at,
+        finished_at: at,
+        exit_code: 10,
+        has_output: false,
+        idle_killed: false,
+        validation: 'not-run',
+      };
+      writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta));
+    });
+    const review = (type: string) => ['review', TASK, '--review-type', type, '--base', fx.baseSha];
+
+    const uncounted = codexRun(fx, review('general'));
+    expect(uncounted.status, uncounted.stderr).toBe(2);
+    expect(uncounted.stderr).toContain('failure breaker');
+
+    expect(bumpThenClear(fx, GENERAL_ROUND)).toBe(0);
+    const other = codexRun(fx, review('spec-test'));
+    expect(other.status, other.stderr).toBe(2);
+    expect(other.stderr).toContain('failure breaker');
+    expect(turnHomes(fx)).toEqual([]);
+
+    // A dry run gets past the breaker and uses nothing up.
+    const dry = codexRun(fx, [...review('general'), '--dry-run']);
+    expect(dry.status, dry.stderr).toBe(0);
+    // A call that started this round and left no record: the round starts no second one, and the
+    // refused call does not give the other's round back.
+    const stateFile = join(fx.runs, 'state', `${TASK}.json`);
+    const counted = readFileSync(stateFile, 'utf8');
+    const start = ['breakers', TASK, '--engine', 'codex', '--review-type', 'general', '--call'];
+    expect(trustedState(fx, [...start, 'gone']).status).toBe(0);
+    const repeated = codexRun(fx, review('general'));
+    expect(repeated.status, repeated.stderr).toBe(2);
+    expect(repeated.stderr).toContain('failure breaker');
+    expect(turnHomes(fx)).toEqual([]);
+    expect(trustedTaskState(fx)?.pending_bumps.at(-1)).toMatchObject({
+      outcome: null,
+      started_by: 'gone',
+    });
+    // Nor does a command refused for another reason, before it even gets to the breaker.
+    const misused = codexRun(fx, [...review('general'), '--confirm-round', 'abc1234']);
+    expect(misused.status, misused.stderr).toBe(2);
+    expect(trustedTaskState(fx)?.pending_bumps.at(-1)).toMatchObject({
+      outcome: null,
+      started_by: 'gone',
+    });
+    expect(trustedTaskState(fx)?.attempts[GENERAL_ROUND.kind]).toBe(1);
+
+    // The round is free again. A canary review counted no round and does not get this one; a
+    // state file that cannot be read lets nothing through.
+    writeFileSync(stateFile, counted);
+    const canary = codexRun(fx, review('general'), {
+      COULI_CANARY_RUN: join(fx.run, 'canary', '1'),
+    });
+    expect(canary.status, canary.stderr).toBe(2);
+    expect(canary.stderr).toContain('failure breaker');
+    writeFileSync(stateFile, '{}\n');
+    const unreadable = codexRun(fx, review('general'));
+    expect(unreadable.status, unreadable.stderr).toBe(2);
+    expect(unreadable.stderr).toContain('failure breaker');
+    expect(turnHomes(fx)).toEqual([]);
+    writeFileSync(stateFile, counted);
+
+    // Nor do records that cannot be read or are being moved by another call, even though the round
+    // is free: the runner refuses instead of starting a call that is not registered.
+    const third = join(fx.run, 'attempts', '3', 'meta.json');
+    const fourth = join(fx.run, 'attempts', '4', 'meta.json');
+    const record = readFileSync(third, 'utf8');
+    mkdirSync(dirname(fourth), { recursive: true });
+    const damage: [string, () => void][] = [
+      ['a named record cut short', () => writeFileSync(third, '{"mode": "rev')],
+      ['a later record cut short', () => writeFileSync(fourth, '{"mode": "rev')],
+      ['a named record in neither place', () => rmSync(third)],
+    ];
+    for (const [name, apply] of damage) {
+      apply();
+      const res = codexRun(fx, review('general'));
+      expect(res.status, `${name}: ${res.stderr}`).toBe(2);
+      expect(res.stderr, name).toContain('failure breaker');
+      // The entries that name no review to the breaker: a canary review and a test-writing call.
+      for (const [args, env] of [
+        [review('general'), { COULI_CANARY_RUN: join(fx.run, 'canary', '1') }],
+        [['impl', TASK, '--phase', 'test'], {}],
+      ] as [string[], Record<string, string>][]) {
+        const entry = codexRun(fx, args, env);
+        expect(entry.status, `${name}: ${args[0]} ${entry.stderr}`).toBe(2);
+        expect(entry.stderr, `${name}: ${args[0]}`).toContain('failure breaker');
+      }
+      expect(turnHomes(fx), name).toEqual([]);
+      writeFileSync(third, record);
+      rmSync(fourth, { force: true });
+      writeFileSync(stateFile, counted);
+    }
+    rmSync(dirname(fourth), { recursive: true });
+
+    // Written into its round, then refused by the wrapper before codex starts: the round comes
+    // back and may be counted again.
+    const brief = join(fx.run, 'brief.md');
+    const text = readFileSync(brief, 'utf8');
+    rmSync(brief);
+    const unbriefed = codexRun(fx, review('general'));
+    writeFileSync(brief, text);
+    expect(unbriefed.status, unbriefed.stderr).toBe(2);
+    expect(unbriefed.stderr).toContain('task brief missing');
+    expect(turnHomes(fx)).toEqual([]);
+    const given = trustedTaskState(fx)?.pending_bumps.at(-1);
+    expect(given).toMatchObject({ outcome: 'refused' });
+    expect(given?.['started_by']).toBe(given?.['call']);
+    expect(bumpThenClear(fx, GENERAL_ROUND)).toBe(0);
+
+    // The released call fails the same way: its round comes back, the breaker does not open up.
+    const released = codexRun(fx, review('general'), { FAKE_CODEX_SCENARIO: 'fail' });
+    expect(released.status, released.stderr).toBe(10);
+    expect(turnHomes(fx)).toHaveLength(1);
+    expect(trustedTaskState(fx)?.attempts[GENERAL_ROUND.kind]).toBe(0);
+    afterSecondOf(String(readJson(join(fx.run, 'meta.json'))['started_at']));
+    const bump = ['bump-attempt', TASK, 'review', '--review-type', 'general'];
+    const again = trustedState(fx, bump);
+    expect(again.status).toBe(3);
+    expect(again.stderr).toContain('连续 4 次调用没有产出');
+    const fifth = codexRun(fx, review('general'));
+    expect(fifth.status, fifth.stderr).toBe(2);
+    expect(turnHomes(fx)).toHaveLength(1);
+  },
+);
+
 // CT-06zzzzzzzza (D10-4350, D10-4357, D10-4386): loose ends of the second Codex account.
 
 it(
