@@ -18,6 +18,7 @@ type: impl
 # 补丁 1（2026-12-10 ops，D10-4159 (a)）：refs 加 BR-WDR-13（payout 进程独占打款通道密钥、无公网入站、出站只到已启用通道网关与 PG），规则测试评审与码评审照它卡；PG 走机内网络、不经公网放行表。
 # 补丁 2（2026-12-22，编排 D10-4348；BR-WDR-13 细则「从未发出的单补投」末段）：④ 的恢复演练与 runbook 写明——从备份恢复生产库后，与通道账单对齐完成之前，payout 进程与执行打款复核的 worker 都不启动；PAYING、APPROVED、PENDING_REVIEW 的单逐张用通道账单对齐后，才开 payout.enabled。规则测试加一条：runbook / 上线前核对清单（⑧）里必须有这一步。
 # 资金相关照严格评审：Codex 只读对抗评审；停止条件写测 3、规则测试评审 2、实现 3、码评审 3。配置模板能用各自工具 --check / -t 校验的写进 PR。
+# 2026-12-23 置 void（负责人同意换单，approvals 295，编排 D10-4540）：Codex 调用到每任务 10 次上限；由 B1-26c 带走全部规则测试与实现接着评审，补丁 2 移到 B1-26b。
 refs: [BR-WDR-13]
 refs_hash:
   BR-WDR-13: fb71b383dbfb
@@ -30,4 +31,4 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify:fast', 'test/spec/infra/prod/**']
-status: todo
+status: void

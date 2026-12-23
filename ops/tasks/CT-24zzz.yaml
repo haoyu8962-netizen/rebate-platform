@@ -8,6 +8,7 @@ type: contract
 # 不做：两个发码接口、新建、停用、启用、改显示名、超管代改手机号仍为 none；不按动态码或短信区分（BR-ID-34 原文）。
 # 与 B1-34u 连着落地，中间不晋升生产。占契约槽。
 # 规则测试先写（新目录）：三个操作的 x-step-up、令牌参数、10003 示例齐全；上面「不做」的操作无令牌；清单、契约、生成物三方一致。
+# 补丁 1（2026-12-18，编排 D10-4217）：登记探针定的 11 行与三个 .each 表同表其余 10 行、两处块外 / 支撑文件改动；全部 rule_change，br BR-ID-34 / 43 / 45。[AC-B1-02zzzc#12] 门禁判为资金类测试，须负责人本人确认（2026-12-23 已同意，approvals 293）。
 # 冻结用例：入账后跑探针，按实际变红的登 modify_existing（rule_change，br BR-ID-34，裁定号由编排登），只改这三个操作的期望；其中提现目录的名单用例负责人 2026-12-17 已同意改。探针与裁定之前不改冻结用例。
 # 评审：改变授权边界，按 RV2（Claude 新会话 + Codex）。
 refs: [BR-ID-34, BR-ID-43, BR-ID-45]
@@ -25,6 +26,153 @@ paths:
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
 test_paths:
   - 'test/spec/contracts/admin-step-up-recovery/**' # 新建
+  - 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+  - 'test/spec/admin/step-up-tiers/catalog.test.ts'
+  - 'test/spec/admin/step-up-tiers/catalog.ts'
+  - 'test/spec/admin/admins-write/contract.test.ts'
+  - 'test/spec/admin/admins-write/auth.int.test.ts'
+  - 'test/spec/admin/admins-verify-phone/contract.test.ts'
+  - 'test/spec/payout/withdraw-no-step-up/contract.test.ts'
+modify_existing:
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '三个操作（本人提交验证手机号、重置他人验证器、重新生成初始密码）归 strict：期望值随文件顶部的档位白名单加这三项（9 → 12），块内正文不改，全等比较与用户端三处原样。'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '三个操作（本人提交验证手机号、重置他人验证器、重新生成初始密码）归 strict：期望值随文件顶部的档位白名单加这三项（9 → 12），块内正文不改，全等比较与用户端三处原样。手机号例外名单（第 50 行）不动，不加这三个操作。'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#6] 后台 10003 示例覆盖两档及短信重测，三个手机号例外的 data 只含缺失原因'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '三个操作（本人提交验证手机号、重置他人验证器、重新生成初始密码）归 strict：期望值随文件顶部的档位白名单加这三项（9 → 12），块内正文不改，全等比较与用户端三处原样。手机号例外名单（第 50 行）不动，不加这三个操作。'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '只从「现归 none」名单里去掉重新生成初始密码与重置验证器两项（48 → 46），其余 46 项的否定断言与全部正则不动；对 adminDisableAdmin 的特例不动。这两项的正向要求由 #1、#2 承担。'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '块外改动只有顶层档位白名单 strictOperations 加三项（strict），供 #1、#2、#6 读取；不动手机号例外名单与其他顶层常量。'
+  - file: 'test/spec/admin/step-up-tiers/catalog.test.ts'
+    test: '[AC-B1-18l#1] 清单只登记确认的 24 个操作，按键或条件分档，契约与权限展示双向一致'
+    retitle_to: '[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '期望在支撑文件 catalog.ts 的 rules（加三项后 27 项），块内比较语句不改；标题的 24 随之改 27。'
+  - file: 'test/spec/admin/step-up-tiers/catalog.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: 'rules 加三个操作（strict，permissions 为空，无条件），共 27 项；expectedDisplayTier 等其余导出不动（新增三项无权限点，不影响按权限点过滤的读取方）。'
+  - file: 'test/spec/admin/admins-write/contract.test.ts'
+    test: '[AC-B1-34h#1] create 保持 super 鉴权与契约的 step-up 头并去掉 planned'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变、断言一字不松，只因 .each 共用回调改动一并登记。super 鉴权与去掉 planned 的断言不动。'
+  - file: 'test/spec/admin/admins-write/contract.test.ts'
+    test: '[AC-B1-34h#1] regenerate 保持 super 鉴权与契约的 step-up 头并去掉 planned'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行改为声明二次验证令牌头、错误码含 10003（最好再断言 x-step-up 为 strict）。super 鉴权与去掉 planned 的断言不动。'
+  - file: 'test/spec/admin/admins-write/contract.test.ts'
+    test: '[AC-B1-34h#1] disable 保持 super 鉴权与契约的 step-up 头并去掉 planned'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变、断言一字不松，只因 .each 共用回调改动一并登记。super 鉴权与去掉 planned 的断言不动。'
+  - file: 'test/spec/admin/admins-write/contract.test.ts'
+    test: '[AC-B1-34h#1] enable 保持 super 鉴权与契约的 step-up 头并去掉 planned'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变、断言一字不松，只因 .each 共用回调改动一并登记。super 鉴权与去掉 planned 的断言不动。'
+  - file: 'test/spec/admin/admins-write/contract.test.ts'
+    test: '[AC-B1-34h#1] reset 保持 super 鉴权与契约的 step-up 头并去掉 planned'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行改为声明二次验证令牌头、错误码含 10003（最好再断言 x-step-up 为 strict）。super 鉴权与去掉 planned 的断言不动。'
+  - file: 'test/spec/admin/admins-write/contract.test.ts'
+    test: '[AC-B1-34h#1] rename 保持 super 鉴权与契约的 step-up 头并去掉 planned'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变、断言一字不松，只因 .each 共用回调改动一并登记。super 鉴权与去掉 planned 的断言不动。'
+  - file: 'test/spec/admin/admins-write/auth.int.test.ts'
+    test: '[AC-B1-34h#9] 超管不带 step-up 令牌调用 create 返回 10003 tier=totp，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变（不需凭证即成功）、断言一字不松，只因 .each 共用回调改动一并登记。.each 表不改名，标题以块内断言为准。'
+  - file: 'test/spec/admin/admins-write/auth.int.test.ts'
+    test: '[AC-B1-34h#9] 超管不带 step-up 令牌调用 regenerate 返回 10003 tier=totp，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '旧期望（块内现行断言）是不需凭证即成功；改为不带凭证回 10003、data.tier=strict、前后快照全等、什么都不变。本行保留，不靠从 kit.ts 的 STEP_UP_OPERATIONS 删项让它消失。.each 表不改名，标题以块内断言为准。'
+  - file: 'test/spec/admin/admins-write/auth.int.test.ts'
+    test: '[AC-B1-34h#9] 超管不带 step-up 令牌调用 disable 返回 10003 tier=totp，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变（不需凭证即成功）、断言一字不松，只因 .each 共用回调改动一并登记。.each 表不改名，标题以块内断言为准。'
+  - file: 'test/spec/admin/admins-write/auth.int.test.ts'
+    test: '[AC-B1-34h#9] 超管不带 step-up 令牌调用 enable 返回 10003 tier=totp，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变（不需凭证即成功）、断言一字不松，只因 .each 共用回调改动一并登记。.each 表不改名，标题以块内断言为准。'
+  - file: 'test/spec/admin/admins-write/auth.int.test.ts'
+    test: '[AC-B1-34h#9] 超管不带 step-up 令牌调用 reset 返回 10003 tier=totp，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '旧期望（块内现行断言）是不需凭证即成功；改为不带凭证回 10003、data.tier=strict、前后快照全等、什么都不变。本行保留，不靠从 kit.ts 的 STEP_UP_OPERATIONS 删项让它消失。.each 表不改名，标题以块内断言为准。'
+  - file: 'test/spec/admin/admins-verify-phone/contract.test.ts'
+    test: '[AC-B1-34i#1] sendMine 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变（不声明令牌头）、断言一字不松，只因 .each 共用回调改动一并登记。不靠改 kit.ts 的 STEP_UP_OPERATIONS 来过；规则出处断言不动。'
+  - file: 'test/spec/admin/admins-verify-phone/contract.test.ts'
+    test: '[AC-B1-34i#1] sendFor 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变（不声明令牌头）、断言一字不松，只因 .each 共用回调改动一并登记。不靠改 kit.ts 的 STEP_UP_OPERATIONS 来过；规则出处断言不动。'
+  - file: 'test/spec/admin/admins-verify-phone/contract.test.ts'
+    test: '[AC-B1-34i#1] changeMine 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行改为声明二次验证令牌头（最好加含 10003、x-step-up 为 strict）。不靠改 kit.ts 的 STEP_UP_OPERATIONS 来过；规则出处断言不动。'
+  - file: 'test/spec/admin/admins-verify-phone/contract.test.ts'
+    test: '[AC-B1-34i#1] changeFor 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '本行期望不变（不声明令牌头）、断言一字不松，只因 .each 共用回调改动一并登记。不靠改 kit.ts 的 STEP_UP_OPERATIONS 来过；规则出处断言不动。'
+  - file: 'test/spec/payout/withdraw-no-step-up/contract.test.ts'
+    test: '[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43, BR-ID-45]
+    ruling: D10-4217
+    note: '两处：后台带档位标记的操作个数 24 → 27；strict 名单 9 → 12 项（加这三个操作）。四个敏感操作、用户端三处、sudo 名单与同文件其余提现用例不动；本条没有金额断言。门禁判为资金类测试，须负责人本人确认（另见 approvals）。'
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'pnpm contracts:check', 'test/spec/contracts/admin-step-up-recovery/**']
