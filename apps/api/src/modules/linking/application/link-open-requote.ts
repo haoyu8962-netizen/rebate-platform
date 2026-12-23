@@ -51,6 +51,12 @@
 // auth_jump or reason), 50301 (data reason=maintenance when the site authorization this open
 // depends on has expired) or 50303 (its authority query failed); the last two are not stored, roll
 // the open back and still carry their error data.
+// B1-06zt (BR-ATTR-05 细则 ⑦「登记时怎么选、对不上怎么办」, BR-ATTR-14 细则「pid 记哪一个」): a link this
+// request registers carries the slot the request converts with. The owner stage and the conversion
+// take the same pre-read slot of the account in use; when the two still differ (a rebind between
+// their binding reads) the open answers 50303, not stored, everything rolled back. An own link's
+// renewed snapshot registers the slot of the jump it is answered with. A successful log names the
+// slot of the answered jump (none for the unpromoted page), a failed one the link's own snapshot.
 import type { components, Scene } from '@couli/contracts-ts';
 import { scene as SCENES } from '@couli/contracts-ts';
 import type { DB } from '@couli/db';
@@ -93,7 +99,8 @@ import {
   linkCodeIssue,
   type DrawnLinkCode,
   type LinkCodeIssue,
-  resolveSnapshot,
+  LinkSlotUnread,
+  resolveOwnSnapshot,
   openRegistrationScope,
   type IdentitySnapshot,
   type OpenRegistrationScope,
@@ -110,6 +117,7 @@ import {
   openScopedAttrCodes,
   openScopedConfig,
   openScopedPids,
+  prepareAccountSlots,
   withOpenReads,
   type LinkOpenReadIdentity,
   type LinkOpenReadPlan,
@@ -225,11 +233,16 @@ export interface LinkOpenAuthorizationInput {
   readonly executor: Kysely<DB>;
 }
 
+/** What admission is judged by: the link's app and platform, before a link is registered too. */
+export interface LinkOpenAdmitted {
+  readonly link: Pick<LinkRow, 'app_id' | 'platform'>;
+}
+
 /** The conversion port: convert, plus the optional admission and plan variant (B1-06e). */
 export interface LinkOpenConversionPort {
   convert(input: LinkOpenConversionInput): Promise<LinkOpenJump>;
   /** The client is passed so an admission may depend on it (B1-06w: prod verified paths). */
-  admit?(owner: LinkOpenOwnerResult, client: LinkOpenConversionInput['client']): Promise<void>;
+  admit?(owner: LinkOpenAdmitted, client: LinkOpenConversionInput['client']): Promise<void>;
   variant?(input: Pick<LinkOpenConversionInput, 'client' | 'installed'>): string;
   /**
    * B1-06m: pre-reads what admit and convert may read, before the open's transaction (no read
@@ -249,10 +262,27 @@ export interface LinkOpenConversionPort {
   cacheTag?(owner: LinkOpenOwnerResult, noRebate: boolean): string | undefined;
 }
 
+/**
+ * B1-06zt: how a conversion port reports the promotion slot it uses, read after authorize. Apart
+ * from LinkOpenConversionPort because only a port that authorizes settles a slot before converting.
+ */
+export interface LinkOpenSlotReport {
+  /**
+   * The pid of `jump`'s promotion slot (a jump of this open, fresh or cached), or without one the
+   * pid a jump built now would carry. null: no slot. undefined, or the method absent: not reported,
+   * and the link's identity snapshot stands for it.
+   */
+  slotPid?(
+    owner: LinkOpenOwnerResult,
+    noRebate: boolean,
+    jump?: LinkOpenJump,
+  ): string | null | undefined;
+}
+
 export interface LinkOpenRequoteOptions extends LinkOpenOwnerOptions {
   readonly catalog: CatalogCardEntry;
   readonly prices: { fetch(owner: LinkOpenOwnerResult): Promise<LinkOpenPrice> };
-  readonly conversion: LinkOpenConversionPort;
+  readonly conversion: LinkOpenConversionPort & LinkOpenSlotReport;
   readonly cache: {
     get(key: LinkOpenCacheKey): Promise<LinkOpenCachedJump | null>;
     put(key: LinkOpenCacheKey, value: LinkOpenCachedJump): Promise<void>;
@@ -473,6 +503,11 @@ interface Settled {
   readonly error?: Readonly<Record<string, unknown>>;
   /** B1-06f: the server's no_rebate_reason, overriding the client's in the log. */
   readonly noRebateReason?: LinkOpenServerNoRebateReason;
+  /**
+   * B1-06zt: on success, the pid of the answered jump's slot; null when it uses none (the
+   * unpromoted page). Absent: the port reported none.
+   */
+  readonly slotPid?: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -533,6 +568,12 @@ function storedSceneOf(link: LinkRow): Scene {
   return link.scene as Scene;
 }
 
+/** A share link opened by anyone but the sharer (BR-ATTR-05 ①). */
+function sharedByOther(caller: Caller, owner: LinkOpenOwnerResult): boolean {
+  const { identitySnapshot } = owner;
+  return identitySnapshot.pid_scene === 'share' && identitySnapshot.user_id !== caller.userId;
+}
+
 /**
  * BR-ATTR-05 ① / BR-ATTR-10: a share link opened by anyone but the sharer converts with the
  * sharer's identity and the buyer earns nothing from it, so the opener's quote is not shown.
@@ -543,18 +584,12 @@ function rebatesShown(
   min: string | null,
   max: string | null,
 ): { readonly min: string | null; readonly max: string | null } {
-  const { identitySnapshot } = owner;
-  const sharedByOther =
-    identitySnapshot.pid_scene === 'share' && identitySnapshot.user_id !== caller.userId;
-  return sharedByOther ? { min: '0', max: '0' } : { min, max };
+  return sharedByOther(caller, owner) ? { min: '0', max: '0' } : { min, max };
 }
 
 /** BR-ATTR-05 ①: a share link opened by anyone but the sharer keeps the sharer's attribution. */
 function effectiveNoRebate(caller: Caller, owner: LinkOpenOwnerResult, requested?: boolean) {
-  const { identitySnapshot } = owner;
-  const sharedByOther =
-    identitySnapshot.pid_scene === 'share' && identitySnapshot.user_id !== caller.userId;
-  return requested === true && !sharedByOther;
+  return requested === true && !sharedByOther(caller, owner);
 }
 
 /**
@@ -562,6 +597,24 @@ function effectiveNoRebate(caller: Caller, owner: LinkOpenOwnerResult, requested
  * null when the link gets none.
  */
 const PENDING_LINK_CODES = new WeakMap<PendingOpenLink, Promise<DrawnLinkCode | null>>();
+
+/** B1-06zt: a card's renewed link per promotion slot it is registered with (renewedFor). */
+const PENDING_BY_SLOT = new WeakMap<PendingOpenLink, Map<string | null, PendingOpenLink>>();
+
+/** `pending` registered with `pid` instead of its own. */
+function withPid(pending: PendingOpenLink, pid: string | null): PendingOpenLink {
+  return { ...pending, snapshot: { ...pending.snapshot, pid } };
+}
+
+interface WarnLogger {
+  warn(fields: Readonly<Record<string, unknown>>, message: string): void;
+}
+
+/** The composition's logger when it can warn; these options do not declare one (checked, not assumed). */
+function warnLoggerOf(options: object): WarnLogger | undefined {
+  const logger = (options as { readonly logger?: Partial<WarnLogger> | null }).logger;
+  return typeof logger?.warn === 'function' ? (logger as WarnLogger) : undefined;
+}
 
 function openerKey(caller: Caller): string {
   return caller.userId !== null ? `u:${caller.userId}` : `d:${caller.deviceId ?? ''}`;
@@ -607,6 +660,84 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     if (platform !== 'jd' && platform !== 'pdd') return null;
     const value = await config.configValue(link.app_id, clickCodeKey(platform));
     return clickCodeOn(value?.value) ? lk : null;
+  }
+
+  function slotPidOf(
+    owner: LinkOpenOwnerResult,
+    input: LinkOpenRequoteInput,
+    jump?: LinkOpenJump,
+  ): string | null | undefined {
+    return conversion.slotPid?.(owner, input.noRebate === true, jump);
+  }
+
+  /** B1-06zt: Settled.slotPid of a successful open; a fallback page (failed) uses no slot. */
+  function usedSlot(
+    owner: LinkOpenOwnerResult,
+    input: LinkOpenRequoteInput,
+    converted: Converted,
+  ): Pick<Settled, 'slotPid'> {
+    const slotPid = converted.kind === 'ok' ? slotPidOf(owner, input, converted.jump) : null;
+    return slotPid === undefined ? {} : { slotPid };
+  }
+
+  function warnSlot(
+    event: 'slot_changed' | 'slot_unread',
+    link: { readonly appId: string; readonly platform: string; readonly traceId: string },
+    errorCode?: string,
+  ): void {
+    warnLoggerOf(options)?.warn(
+      {
+        event: `linking.open.${event}`,
+        app_id: link.appId,
+        platform: link.platform,
+        trace_id: link.traceId,
+        ...(errorCode === undefined ? {} : { error_code: errorCode }),
+      },
+      event === 'slot_changed'
+        ? 'linking: the promotion slot changed after the new link took it; nothing committed'
+        : 'linking: the promotion slot of a new link was not read; nothing committed',
+    );
+  }
+
+  /** A LinkSlotUnread, warned of with its cause's code only (a driver's text may hold a DSN). */
+  function warnUnread(error: LinkSlotUnread, appId: string, traceId: string): void {
+    const code = (error.cause as { code?: unknown } | null | undefined)?.code;
+    const known = typeof code === 'string' || typeof code === 'number';
+    const { platform } = error;
+    warnSlot('slot_unread', { appId, platform, traceId }, known ? String(code) : 'unknown');
+  }
+
+  /**
+   * B1-06zt: the renewed link of a card for an open converting with `pid`. The opens of a flight
+   * share the card's one link while their slot is the same; an open of another slot gets a link of
+   * its own (its own link_id and lk). undefined (not reported, or another user's share link, which
+   * keeps its snapshot): the card's link as it is.
+   */
+  function renewedFor(pending: PendingOpenLink, pid: string | null | undefined): PendingOpenLink {
+    if (pid === undefined) return pending;
+    let bySlot = PENDING_BY_SLOT.get(pending);
+    if (bySlot === undefined) {
+      bySlot = new Map();
+      PENDING_BY_SLOT.set(pending, bySlot);
+    }
+    let own = bySlot.get(pid);
+    if (own === undefined) {
+      const linkId = bySlot.size === 0 ? pending.linkId : newUuidV7(clock.now());
+      own = { ...withPid(pending, pid), linkId };
+      bySlot.set(pid, own);
+    }
+    return own;
+  }
+
+  /** B1-06zt: the slot a link row written by an earlier open of the flight holds. */
+  async function linkPid(executor: Kysely<DB>, pending: PendingOpenLink): Promise<string | null> {
+    const row = await executor
+      .selectFrom('links')
+      .select('pid')
+      .where('app_id', '=', pending.caller.appId)
+      .where('link_id', '=', pending.linkId)
+      .executeTakeFirst();
+    return row?.pid ?? null;
   }
 
   /** B1-08s: how a renewed snapshot's link draws its lk; null when it gets none. */
@@ -655,9 +786,12 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
    * lk: when it is not the code `converted` carries, the open converts again with the stored one
    * (its own cache key); a failure of that conversion fails the open (nothing is committed). A
    * jump carrying any other code is never answered.
+   * B1-06zt: an own link is written with the slot of the jump it is answered with; written by an
+   * earlier open of the flight with another slot, the open fails with 50303 instead.
    */
   async function writeRenewedLink(
     flight: Flight,
+    caller: Caller,
     owner: LinkOpenOwnerResult,
     input: LinkOpenRequoteInput,
     item: AssembleCardInput['item'],
@@ -667,7 +801,14 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     executor: Kysely<DB>,
   ): Promise<Converted> {
     const issue = drawn === null ? null : await pendingIssue(pending);
-    const written = await insertPendingOpenLink(executor, pending, issue, drawn ?? undefined);
+    const used = sharedByOther(caller, owner) ? undefined : slotPidOf(owner, input, converted.jump);
+    const row = used === undefined ? pending : withPid(pending, used);
+    const written = await insertPendingOpenLink(executor, row, issue, drawn ?? undefined);
+    if (used !== undefined && !written.written && (await linkPid(executor, row)) !== used) {
+      const { app_id: appId, platform } = owner.link;
+      warnSlot('slot_changed', { appId, platform, traceId: input.traceId });
+      return { kind: 'failed', code: 50303, noRebateUrl: null };
+    }
     const carried = await linkCodeOf(owner, input, drawn?.code ?? null);
     const stored = await linkCodeOf(owner, input, written.lk);
     if (stored === carried) return converted;
@@ -947,6 +1088,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       linkId: owner.link.link_id,
       quotedPriceFen: owner.link.quoted_final_price_fen,
       cacheHit: true,
+      ...usedSlot(owner, input, { kind: 'ok', jump, cacheHit: true }),
       data: {
         jump,
         price_changed: false,
@@ -985,6 +1127,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       linkId: owner.link.link_id,
       quotedPriceFen: owner.link.quoted_final_price_fen,
       cacheHit: converted.kind === 'ok' && converted.cacheHit,
+      ...usedSlot(owner, input, converted),
       data: {
         jump: converted.kind === 'ok' ? converted.jump : fallback!,
         price_changed: false,
@@ -1025,25 +1168,51 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     return conflicted ? 'relation_conflict' : portReason;
   }
 
+  /** The port's admission of the link's platform: null when admitted, else the answer. */
+  async function refusedByPlatform(
+    owner: LinkOpenAdmitted,
+    client: LinkOpenConversionInput['client'],
+  ): Promise<Pick<Settled, 'code' | 'error'> | null> {
+    if (conversion.admit === undefined) return null;
+    try {
+      await conversion.admit(owner, client);
+      return null;
+    } catch (error) {
+      if (conversionFailure(error).code !== 50301) return { code: 50303 };
+      // B1-06zl: the switched-off pause carries { platform, reason } (BR-PROD-10, BR-TEXT-14);
+      // every other pause (no verified path, no slot) answers without data, as before.
+      const data = pausedDataOf(error);
+      return { code: 50301, ...(data === undefined ? {} : { error: { ...data } }) };
+    }
+  }
+
+  /**
+   * B1-06zt: the answer of a request whose new link has no slot to register because its reads
+   * failed: a paused platform is judged before the slot (BR-ATTR-05 细则「open 业务校验的先后」③),
+   * otherwise 50303. Neither is stored: nothing is registered, a retry reads again.
+   */
+  async function slotUnread(
+    error: LinkSlotUnread,
+    appId: string,
+    request: Pick<LinkOpenRequoteInput, 'client' | 'traceId'>,
+  ): Promise<Pick<Settled, 'code' | 'error'>> {
+    warnUnread(error, appId, request.traceId);
+    const link = { app_id: appId, platform: error.platform };
+    return (await refusedByPlatform({ link }, request.client)) ?? { code: 50303 };
+  }
+
+  /** `registered`: owner.link is a link this very request registered (B1-06zt). */
   async function settle(
     caller: Caller,
     owner: LinkOpenOwnerResult,
     input: LinkOpenRequoteInput,
     nowMs: number,
     executor: Kysely<DB>,
+    registered: boolean,
   ): Promise<Settled> {
     // BR-PROD-10: a paused platform answers 50301 before any cache or price work.
-    if (conversion.admit !== undefined) {
-      try {
-        await conversion.admit(owner, input.client);
-      } catch (error) {
-        if (conversionFailure(error).code !== 50301) return failure(50303, owner);
-        // B1-06zl: the switched-off pause carries { platform, reason } (BR-PROD-10, BR-TEXT-14);
-        // every other pause (no verified path, no slot) answers without data, as before.
-        const data = pausedDataOf(error);
-        return { ...failure(50301, owner), ...(data === undefined ? {} : { error: { ...data } }) };
-      }
-    }
+    const refused = await refusedByPlatform(owner, input.client);
+    if (refused !== null) return { ...failure(refused.code, owner), ...refused };
     // B1-06f: the port's authorization, before any cache or price work (an unauthorized open
     // neither fetches a price nor reuses a cached jump).
     let reason: LinkOpenServerNoRebateReason | undefined;
@@ -1059,6 +1228,8 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
           traceId: input.traceId,
           executor,
         });
+        // B1-06zt: an allowed open whose tag has no slot to name is paused as one without a slot.
+        if (decided.kind === 'allowed') cacheTagOf(owner, input);
       } catch (error) {
         if ((error as { code?: unknown } | null)?.code === 50301) return failure(50301, owner);
         throw error;
@@ -1075,6 +1246,16 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
         };
       }
       reason = decided.noRebateReason;
+    }
+    // B1-06zt (BR-ATTR-05 细则 ⑦): a link registered in this request must carry the slot the
+    // conversion is about to use; an earlier link's snapshot may be of an older one.
+    if (registered) {
+      const pid = slotPidOf(owner, input);
+      if (pid !== undefined && pid !== owner.identitySnapshot.pid) {
+        const { app_id: appId, platform } = owner.link;
+        warnSlot('slot_changed', { appId, platform, traceId: input.traceId });
+        return failure(50303, owner);
+      }
     }
     reason = await serverNoRebateReason(caller, owner, input, executor, reason);
     const settled = await settleAuthorized(caller, owner, input, nowMs, executor);
@@ -1100,6 +1281,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
         linkId: link.link_id,
         quotedPriceFen: null,
         cacheHit: converted.cacheHit,
+        ...usedSlot(owner, input, converted),
         data: {
           jump: converted.jump,
           price_changed: false,
@@ -1137,6 +1319,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
           linkId: link.link_id,
           quotedPriceFen: link.quoted_final_price_fen,
           cacheHit: converted.kind === 'ok' && converted.cacheHit,
+          ...usedSlot(owner, input, converted),
           data: {
             jump: converted.kind === 'ok' ? converted.jump : fallback!,
             price_changed: false,
@@ -1195,7 +1378,14 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     // B1-08s: a renewed snapshot converts for its new link, so it carries that link's own lk
     // (pre-drawn now); never the opened link's code. The link is then written and the jump made
     // to carry the code it was stored with (writeRenewedLink).
-    const pending = renewed ? card.pending : null;
+    // B1-06zt: an own link's is registered with the slot this open converts with.
+    const pending =
+      renewed && card.pending !== null
+        ? renewedFor(
+            card.pending,
+            sharedByOther(caller, owner) ? undefined : slotPidOf(owner, input),
+          )
+        : null;
     const drawn = pending === null ? undefined : await renewedLinkCode(pending, executor);
     const renewedCode = drawn === undefined ? undefined : (drawn?.code ?? null);
     let converted = await sharedConversion(flight, owner, input, price.input.item, renewedCode);
@@ -1205,6 +1395,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     if (pending !== null && drawn !== undefined && converted.kind === 'ok') {
       converted = await writeRenewedLink(
         flight,
+        caller,
         owner,
         input,
         price.input.item,
@@ -1215,7 +1406,8 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       );
       if (converted.kind === 'failed') return failure(converted.code, owner);
     }
-    const effective = renewed ? card.linkId : link.link_id;
+    const renewedId = pending?.linkId ?? card.linkId;
+    const effective = renewed ? renewedId : link.link_id;
     const rebates =
       input.noRebate === true
         ? { min: '0', max: '0' }
@@ -1225,12 +1417,13 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       linkId: effective,
       quotedPriceFen: renewed ? card.finalFen : link.quoted_final_price_fen,
       cacheHit: converted.kind === 'ok' && converted.cacheHit,
+      ...usedSlot(owner, input, converted),
       data: {
         jump: converted.kind === 'ok' ? converted.jump : fallback!,
         price_changed: changed,
         old_final_price_fen: owner.old_final_price_fen,
         new_final_price_fen: card.finalFen.toString(),
-        new_link_id: renewed ? card.linkId : owner.new_link_id,
+        new_link_id: renewed ? renewedId : owner.new_link_id,
         requote_failed: false,
         new_rebate_min_fen: rebates.min,
         new_rebate_max_fen: rebates.max,
@@ -1247,6 +1440,9 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
    * is written before, in settleAuthorized, so the answered jump carries its stored lk; B1-08s.)
    * B1-06i: a convert writes its own event (event=convert, with the request's spm) instead of
    * open; logLinkId null is the log of a convert whose registered link was rolled back.
+   * B1-06zt (BR-ATTR-14 细则「pid 记哪一个」): pid is the answered jump's slot — with no_rebate a
+   * self_buy one, or none, so pid_scene says self_buy — and of a failure the link's own snapshot's,
+   * which a no_rebate open of another user's link does not carry in its identity.
    */
   async function record(
     executor: Kysely<DB>,
@@ -1261,6 +1457,12 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     const now = clock.now();
     const { link, identitySnapshot } = subject;
     const attemptId = settled.code === 0 ? newUuidV7(now) : null;
+    const noRebate = input.noRebate === true;
+    const kept = settled.code !== 0 && noRebate ? readSnapshot(link) : identitySnapshot;
+    const slot =
+      settled.code !== 0 || settled.slotPid === undefined
+        ? { pid: kept.pid, pid_scene: kept.pid_scene }
+        : { pid: settled.slotPid, pid_scene: noRebate ? 'self_buy' : identitySnapshot.pid_scene };
     await executor
       .insertInto('link_logs')
       .values({
@@ -1274,17 +1476,15 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
         product_key: link.product_key,
         raw_item_id: link.raw_item_id,
         scene: link.scene,
-        pid_scene: identitySnapshot.pid_scene,
-        pid: identitySnapshot.pid,
+        ...slot,
         client: input.client,
         cache_hit: settled.cacheHit,
         expired: startMs > link.expire_at.getTime(),
         quoted_price_fen: settled.quotedPriceFen,
-        no_rebate: input.noRebate === true,
-        no_rebate_reason:
-          input.noRebate === true
-            ? (settled.noRebateReason ?? input.noRebateReason ?? 'auth_declined')
-            : null,
+        no_rebate: noRebate,
+        no_rebate_reason: noRebate
+          ? (settled.noRebateReason ?? input.noRebateReason ?? 'auth_declined')
+          : null,
         agent_session_id: identitySnapshot.agent_session_id,
         result_code: settled.code,
         latency_ms: Math.max(0, now.getTime() - startMs),
@@ -1397,6 +1597,40 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
   }
 
   /**
+   * B1-06zt: pre-reads the slots a new link may be registered with: each scene's app-wide one and,
+   * for Taobao and Pinduoduo, that of every account the caller may use. The app-wide self_buy slot
+   * settles the account of a caller without a binding; its account is read by name too, since the
+   * account list may have been read before that account was added.
+   */
+  async function prepareNewLinkSlots(
+    appId: string,
+    platform: string,
+    scenes: readonly string[],
+  ): Promise<void> {
+    type PidInput = Parameters<typeof pids.getActivePid>[0];
+    const read = (pidScene: string, unionAccountId?: string) =>
+      pids.getActivePid({
+        appId,
+        platform: platform as PidInput['platform'],
+        pidScene: pidScene as PidInput['pidScene'],
+        purpose: 'convert',
+        ...(unionAccountId === undefined ? {} : { unionAccountId }),
+      });
+    const reads: Promise<unknown>[] = scenes.map((scene) => read(scene));
+    if (platform === 'taobao' || platform === 'pdd') {
+      reads.push(
+        prepareAccountSlots(db, pids, { appId, platform, scenes }),
+        read('self_buy').then((row) =>
+          row === null
+            ? undefined
+            : Promise.allSettled(scenes.map((scene) => read(scene, row.union_account_id))),
+        ),
+      );
+    }
+    await Promise.allSettled(reads);
+  }
+
+  /**
    * B1-06m: before the transaction, every setting, active pid and attr_code the open may read —
    * the owner stage's (claim or new link), the re-check's and the conversion's.
    */
@@ -1438,15 +1672,8 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       if (plan.callerAttr) {
         reads.push(attrCodeOf(attrCodes, appId, caller.userId));
       }
-      for (const pidScene of plan.registers) {
-        reads.push(
-          pids.getActivePid({
-            appId,
-            platform: platform as Parameters<typeof pids.getActivePid>[0]['platform'],
-            pidScene: pidScene as Parameters<typeof pids.getActivePid>[0]['pidScene'],
-            purpose: 'convert',
-          }),
-        );
+      if (plan.registers.length > 0) {
+        reads.push(prepareNewLinkSlots(appId, platform, plan.registers));
       }
       if (conversion.prepare !== undefined) {
         reads.push(
@@ -1482,7 +1709,16 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       );
     } catch (error) {
       if (error instanceof LinkingError) return envelope(error.code);
-      throw error;
+      if (!(error instanceof LinkSlotUnread)) throw error;
+      const unread: Settled = {
+        ...(await slotUnread(error, caller.appId, request)),
+        linkId: request.linkId,
+        quotedPriceFen: null,
+        cacheHit: false,
+        data: null,
+      };
+      afterRollback.log = () => logOpened(caller, request, unread, start);
+      return envelope(unread.code, unread.error ?? null);
     }
     // BR-ATTR-05 ①: the request's no_rebate is ignored on another user's share link.
     const noRebate = effectiveNoRebate(caller, owner, request.noRebate);
@@ -1496,7 +1732,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
         ? { noRebateReason: request.noRebateReason }
         : {}),
     };
-    const settled = await settle(caller, owner, input, start, trx);
+    const settled = await settle(caller, owner, input, start, trx, owner.new_link_id !== null);
     if (!stored(settled.code)) {
       // The transaction rolls back (a claim or a registered link with it), so the log is written
       // once the rollback is done (BR-ATTR-14: failures are logged), wholly for the opened link
@@ -1566,18 +1802,14 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
   /** What the convert prepared before its transaction. */
   interface ConvertPrepared {
     resolution: LinkConvertResolution;
-    snapshot:
-      | { readonly ok: true; readonly value: IdentitySnapshot }
-      | { readonly ok: false; readonly error: unknown }
-      | null;
   }
 
   const CONVERT_SCENE: Scene = 'h5';
 
   /**
    * Before the transaction: the resolution (catalog, item_ref, union, parsing — none of them on
-   * the open's connection), the new link's identity (BR-ATTR-05/08: the caller, scene h5 →
-   * self_buy) and every read the open stages may need for it (B1-06m).
+   * the open's connection), and every read the new link's identity (BR-ATTR-05/08: the caller,
+   * scene h5 → self_buy) and the open stages may need for it (B1-06m).
    */
   async function prepareConvert(
     caller: Caller,
@@ -1602,21 +1834,10 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     const { resolution } = prepared;
     if (resolution.kind === 'target') {
       const { platform } = resolution.target;
-      try {
-        prepared.snapshot = {
-          ok: true,
-          value: await resolveSnapshot({
-            caller,
-            attrCodes,
-            pids,
-            platform,
-            scene: CONVERT_SCENE,
-            agentSessionId: null,
-          }),
-        };
-      } catch (error) {
-        prepared.snapshot = { ok: false, error };
-      }
+      await Promise.allSettled([
+        attrCodeOf(attrCodes, appId, caller.userId),
+        prepareNewLinkSlots(appId, platform, [pidSceneOf(CONVERT_SCENE)]),
+      ]);
       // B1-08s: the lk switch the new link's registration reads in the transaction.
       const clickCode =
         platform === 'jd' || platform === 'pdd'
@@ -1682,7 +1903,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       status: STATUS[code] ?? 500,
       envelope: { code, msg: MESSAGES[code] ?? 'error', data, trace_id: input.traceId },
     });
-    const { resolution, snapshot } = prepared;
+    const { resolution } = prepared;
     if (resolution.kind === 'fault') throw resolution.error;
     if (resolution.kind === 'refused') {
       const { code, productKey } = resolution;
@@ -1690,9 +1911,28 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       else afterRollback.log = () => logUnregistered(db, caller, input, code, productKey, start);
       return envelope(code, resolution.data ?? null);
     }
-    if (snapshot === null) throw new Error('linking: convert identity was not prepared');
-    if (!snapshot.ok) throw snapshot.error;
     const { target } = resolution;
+    // B1-06zt: with the slot of the account in use, the binding read on this transaction. A read
+    // that failed before the transaction fails the convert here.
+    let snapshot: IdentitySnapshot;
+    try {
+      snapshot = await resolveOwnSnapshot(
+        {
+          caller,
+          attrCodes,
+          pids,
+          platform: target.platform,
+          scene: CONVERT_SCENE,
+          agentSessionId: null,
+        },
+        { db: trx, config, clock },
+      );
+    } catch (error) {
+      if (!(error instanceof LinkSlotUnread)) throw error;
+      const { code, error: data } = await slotUnread(error, caller.appId, input);
+      afterRollback.log = () => logUnregistered(db, caller, input, code, target.productKey, start);
+      return envelope(code, data ?? null);
+    }
     const { item } = target;
     const now = clock.now();
     // The caller's own H5 link (BR-ATTR-08: scene h5 → self_buy), through the module's single
@@ -1710,7 +1950,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
         now,
         caller,
         linkId,
-        snapshot: snapshot.value,
+        snapshot,
         shopId: target.shopId,
         values: {
           platform: target.platform,
@@ -1751,7 +1991,7 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
       noRebate: false,
       ...(input.spm === undefined ? {} : { spm: input.spm }),
     };
-    const settled = await settle(caller, owner, openInput, start, trx);
+    const settled = await settle(caller, owner, openInput, start, trx, true);
     if (!stored(settled.code)) {
       // The registered link rolls back with the transaction: the log keeps its product and
       // identity, with no link_id (nothing to refer to).
@@ -1789,7 +2029,6 @@ export function createLinkOpenRequote(options: LinkOpenRequoteOptions): LinkOpen
     const afterRollback: { log?: () => Promise<unknown> } = {};
     const prepared: ConvertPrepared = {
       resolution: { kind: 'fault', error: new Error('linking: convert was not resolved') },
-      snapshot: null,
     };
     const response = await withOpenReads(
       () => prepareConvert(caller, input, prepared),

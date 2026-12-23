@@ -92,6 +92,8 @@ import type {
   LinkOpenAuthorization,
   LinkOpenAuthorizationInput,
   LinkOpenConversionInput,
+  LinkOpenConversionPort,
+  LinkOpenSlotReport,
 } from './link-open-requote.ts';
 import { createWiredLinkOpen, type WiredLinkOpenOptions } from './link-open-wiring.ts';
 import {
@@ -493,6 +495,21 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
     if (written.kind === 'blocked') return { kind: 'refused', code: 30153 };
     // F1-07c: banned meanwhile (read after the user lock): the banned user's answer, as above.
     if (written.kind === 'banned') return { kind: 'refused', code: 10001 };
+    // B1-06zt (BR-ATTR-05 细则 ⑦, BR-ID-22): a binding of another account won meanwhile. What was
+    // queried is the other account's slot: nothing is recorded or converted, everything rolls back,
+    // and a retry checks the filing of the binding's own account.
+    if (written.accountId !== accountId) {
+      logger.warn(
+        {
+          event: 'linking.open.binding_account_changed',
+          app_id: appId,
+          platform: PLATFORM,
+          trace_id: input.traceId,
+        },
+        'linking: the pdd binding belongs to another union account than the one queried',
+      );
+      return QUERY_FAILED;
+    }
     // B1-06zi: the queried slot's filing, the pid the next open of this scene looks up.
     await recordPddPidFiling(executor, {
       appId,
@@ -505,9 +522,24 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
   }
 
   function cacheTag(owner: LinkOpenOwnerResult, noRebate: boolean): string | undefined {
-    if (owner.link.platform === 'jd') return jdCacheTag(jdSlots.get(owner), noRebate);
+    if (owner.link.platform === 'jd') {
+      const slot = jdSlots.get(owner);
+      // B1-06zt: no settled slot is no slot (50301), never a jump cached under a fixed tag.
+      if (slot === undefined) throw paused('linking: jd open without a settled promotion slot');
+      return jdCacheTag(slot, noRebate);
+    }
     if (owner.link.platform !== PLATFORM) return undefined;
     return pddCacheTag(decisions.get(owner), noRebate);
+  }
+
+  /**
+   * B1-06zt: the pid this open converts with (link-open-requote.ts LinkOpenSlotReport); a cached
+   * jump's too, its tag being the slot's.
+   */
+  function slotPid(owner: LinkOpenOwnerResult): string | undefined {
+    const slot =
+      owner.link.platform === 'jd' ? jdSlots.get(owner) : (decisions.get(owner)?.slot ?? undefined);
+    return slot?.pid;
   }
 
   /** B1-19d: the conversion input with this open's account in use (Pinduoduo opens only). */
@@ -521,20 +553,22 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
     return { ...input, unionAccountId };
   }
 
-  return { prepare, authorize, cacheTag, scoped };
+  return { prepare, authorize, cacheTag, slotPid, scoped };
 }
 
 export function createPddAuthLinkOpen(options: PddAuthLinkOpenOptions): LinkOpenService {
   return createWiredLinkOpen(options, (wired) => {
     const pdd = createPddAuthorization(options);
-    return {
+    const port: LinkOpenConversionPort & LinkOpenSlotReport = {
       ...wired.conversion,
       async prepare(plan) {
         await Promise.allSettled([wired.conversion.prepare(plan), pdd.prepare(plan)]);
       },
       authorize: pdd.authorize,
       cacheTag: pdd.cacheTag,
+      slotPid: pdd.slotPid,
       convert: (input) => wired.conversion.convert(pdd.scoped(input)),
     };
+    return port;
   });
 }

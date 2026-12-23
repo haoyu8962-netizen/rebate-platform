@@ -19,6 +19,7 @@ import {
   isPriceAnomaly,
   type PidPlatform,
   type Platform,
+  type UnionPidRow,
   type UnionPidService,
 } from '../../union/index.ts';
 import type { AttrCodeReader, Caller, CallerContext, LinkingConfigReader } from '../ports.ts';
@@ -31,7 +32,9 @@ import {
   pidSceneOf,
   urlLifetimeMs,
 } from '../domain/rules.ts';
+import { inOpenReads } from './link-open-reads.ts';
 import type { PromoPrefetch } from './promo-prefetch.ts';
+import { createUnionAuthReads } from './union-auth-reads.ts';
 
 export interface RegistrationContext {
   /** Validated against the contract scene enum; invalid/missing values fail with code 20001. */
@@ -199,14 +202,17 @@ export function createLinkRegistration(options: LinkingOptions): LinkRegistratio
     const quotedAt = instant(item.quoted_at, 'quoted_at');
     const rawFetchedAt = instant(ref.rawFetchedAt, 'raw_fetched_at');
 
-    const resolved = await resolveSnapshot({
-      caller,
-      attrCodes,
-      pids,
-      platform,
-      scene,
-      agentSessionId: context.agentSessionId ?? null,
-    });
+    const resolved = await resolveOwnSnapshot(
+      {
+        caller,
+        attrCodes,
+        pids,
+        platform,
+        scene,
+        agentSessionId: context.agentSessionId ?? null,
+      },
+      { db, config, clock },
+    );
     const relationId =
       promoPrefetch === undefined
         ? null
@@ -367,14 +373,15 @@ export const openRegistrationScope = new AsyncLocalStorage<OpenRegistrationScope
  * link already written by an earlier open of the same flight is left as it is.
  * B1-08s: answers the lk the link row holds — the one this insert wrote (`drawn.code`, a redraw
  * after an (app_id, lk) collision, or NULL after 4) or the one an earlier open wrote it with —
- * so the open's jump is made to carry exactly that code (link-open-requote.ts).
+ * so the open's jump is made to carry exactly that code (link-open-requote.ts). B1-06zt:
+ * `written` is false for that earlier open's row, whose pid may be of another slot.
  */
 export async function insertPendingOpenLink(
   executor: Kysely<DB>,
   pending: PendingOpenLink,
   issue: LinkCodeIssue | null = null,
   drawn?: DrawnLinkCode,
-): Promise<{ readonly lk: string | null }> {
+): Promise<{ readonly lk: string | null; readonly written: boolean }> {
   const { now, caller, linkId, snapshot, values } = pending;
   // B1-06m: opens sharing the card run in their own transactions. A row another open has written
   // but not yet committed makes this insert wait for that transaction: committed → nothing to do;
@@ -399,7 +406,7 @@ export async function insertPendingOpenLink(
     'skip',
     start,
   );
-  if (settled.kind === 'existing') return { lk: settled.lk };
+  if (settled.kind === 'existing') return { lk: settled.lk, written: false };
   if (logsRegistration(values.scene, pidSceneOf(values.scene))) {
     await executor
       .insertInto('link_logs')
@@ -422,7 +429,7 @@ export async function insertPendingOpenLink(
       })
       .execute();
   }
-  return { lk: storedLinkCode(settled.row) };
+  return { lk: storedLinkCode(settled.row), written: true };
 }
 
 /**
@@ -478,47 +485,117 @@ export interface LinkRowValues {
   readonly agentCardId: string | null;
 }
 
-/**
- * The identity a new link freezes, from the caller only (BR-ATTR-05): user_id, attr_code from the
- * port (never the user_id, BR-ATTR-06), the active pid of the scene's pid_scene (BR-ATTR-08) and
- * the Agent session. Read before any transaction: it only reads other modules' ports.
- */
-export async function resolveSnapshot(args: {
+/** What a new link's identity is resolved from (server-side values only). */
+export interface SnapshotArgs {
   readonly caller: Caller;
   readonly attrCodes: AttrCodeReader | undefined;
   readonly pids: Pick<UnionPidService, 'getActivePid'>;
   readonly platform: Platform;
   readonly scene: Scene;
   readonly agentSessionId: string | null;
-}): Promise<IdentitySnapshot> {
-  const { caller, attrCodes, pids, platform, scene, agentSessionId } = args;
-  const appId = caller.appId;
+}
+
+/**
+ * The active slot of the scene's pid_scene: app-wide, or of one union account. Only an active row
+ * of exactly this app, platform, pid_scene (and account) counts; anything else is no slot.
+ */
+async function activeSlot(args: SnapshotArgs, accountId?: string): Promise<UnionPidRow | null> {
+  const { caller, pids, platform, scene } = args;
   const pidScene: PidScene = pidSceneOf(scene);
-  const attrCode = await attrCodeOf(attrCodes, appId, caller.userId);
-  const pidRow = await pids.getActivePid({
-    appId,
+  const row = await pids.getActivePid({
+    appId: caller.appId,
     platform: platform as PidPlatform,
     pidScene,
     purpose: 'convert',
+    ...(accountId === undefined ? {} : { unionAccountId: accountId }),
   });
-  // Only an active row of exactly this app, platform and pid_scene is frozen; anything else
-  // (none, or a row of another scope) leaves pid empty for open to judge.
-  const pid =
-    pidRow !== null &&
-    pidRow.status === 'active' &&
-    pidRow.app_id === appId &&
-    pidRow.platform === platform &&
-    pidRow.pid_scene === pidScene
-      ? pidRow.pid
-      : null;
+  return row !== null &&
+    row.status === 'active' &&
+    row.app_id === caller.appId &&
+    row.platform === platform &&
+    row.pid_scene === pidScene &&
+    (accountId === undefined || row.union_account_id === accountId)
+    ? row
+    : null;
+}
+
+/** No slot leaves pid empty for open to judge. */
+function snapshotOf(
+  args: SnapshotArgs,
+  attrCode: string | null,
+  slot: UnionPidRow | null,
+): IdentitySnapshot {
   return {
-    user_id: caller.userId,
-    platform,
-    pid,
-    pid_scene: pidScene,
+    user_id: args.caller.userId,
+    platform: args.platform,
+    pid: slot?.pid ?? null,
+    pid_scene: pidSceneOf(args.scene),
     attr_code: attrCode,
-    agent_session_id: agentSessionId,
+    agent_session_id: args.agentSessionId,
   };
+}
+
+/**
+ * The identity a new link freezes, from the caller only (BR-ATTR-05): user_id, attr_code from the
+ * port (never the user_id, BR-ATTR-06), the active pid of the scene's pid_scene (BR-ATTR-08),
+ * app-wide, and the Agent session. Only a share takes it as it is, and settles its slot itself
+ * (shares.ts); every other registration goes through resolveOwnSnapshot.
+ */
+export async function resolveSnapshot(args: SnapshotArgs): Promise<IdentitySnapshot> {
+  const attrCode = await attrCodeOf(args.attrCodes, args.caller.appId, args.caller.userId);
+  return snapshotOf(args, attrCode, await activeSlot(args));
+}
+
+/**
+ * B1-06zt: inside an open or a convert, the account in use (its binding included) or its slot could
+ * not be read for the link being registered: a temporary failure (50303), as that read failing at the conversion's own
+ * check is (B1-22u).
+ */
+export class LinkSlotUnread extends Error {
+  readonly platform: Platform;
+
+  constructor(platform: Platform, cause: unknown) {
+    super('linking: the promotion slot of the account in use was not read', { cause });
+    this.name = 'LinkSlotUnread';
+    this.platform = platform;
+  }
+}
+
+/**
+ * B1-06zt (BR-ATTR-05 细则 ⑦「登记时怎么选」): resolveSnapshot with the pid of the union account the
+ * caller uses now (union-auth-reads.ts: the unreleased binding's, whatever its status, else
+ * authAccountId's); that account has no active slot of the scene → empty, never another account's.
+ * jd has no binding and a guest no identity owner: the app-wide slot. The app-wide read is kept
+ * for every caller, and answers when it is that account's.
+ * Inside an open or a convert the account's own pre-read is taken instead, the very value the
+ * conversion uses (link-open-reads.ts); `db` is then the transaction, so the binding is read on it.
+ */
+export async function resolveOwnSnapshot(
+  args: SnapshotArgs,
+  reads: Pick<LinkingOptions, 'db' | 'config' | 'clock'>,
+): Promise<IdentitySnapshot> {
+  const { caller, pids, platform } = args;
+  const { appId, userId } = caller;
+  const attrCode = await attrCodeOf(args.attrCodes, appId, userId);
+  const appWide = await activeSlot(args);
+  if (userId === null || (platform !== 'taobao' && platform !== 'pdd')) {
+    return snapshotOf(args, attrCode, appWide);
+  }
+  // appEnv only filters the configured auth methods, which are not asked for here.
+  const auth = createUnionAuthReads({ ...reads, pids, appEnv: 'prod' });
+  const opening = inOpenReads();
+  try {
+    const { accountId: bound } = await auth.binding(appId, userId, platform);
+    const accountId = await auth.authAccountId(appId, platform, bound);
+    if (accountId === null) return snapshotOf(args, attrCode, null);
+    const own =
+      !opening && appWide?.union_account_id === accountId
+        ? appWide
+        : await activeSlot(args, accountId);
+    return snapshotOf(args, attrCode, own);
+  } catch (error) {
+    throw opening ? new LinkSlotUnread(platform, error) : error;
+  }
 }
 
 /**
