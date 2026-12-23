@@ -251,12 +251,22 @@ function useCooldown(error: LoginError | undefined): boolean {
 
 type FieldCheck = readonly [RefObject<InputRef | null>, boolean];
 
-function isCodeError(error: LoginError | undefined): boolean {
+/** A wrong dynamic code (20002): counts towards the lock (BR-ID-34). */
+function isWrongCode(error: LoginError | undefined): boolean {
   return error?.key.startsWith('error.20002') === true;
 }
 
+/**
+ * The code must be typed again: a wrong code (20002), or a same-step replay (20003 totp_used,
+ * BR-ID-34 「同码重放」) that waits for the authenticator's next code. Both empty, focus and mark the
+ * cells and keep the current step.
+ */
+function isCodeError(error: LoginError | undefined): boolean {
+  return isWrongCode(error) || error?.key === 'error.20003.totp_used';
+}
+
 interface CodeFormProps {
-  /** The provider's current error: a new wrong-code error (20002) empties the cells. */
+  /** The provider's current error: a new code error (20002, 20003 totp_used) empties the cells. */
   readonly error: LoginError | undefined;
   readonly readError: () => LoginError | undefined;
   readonly disabled: boolean;
@@ -285,8 +295,8 @@ function CodeForm({
   onSubmit,
   layout,
 }: CodeFormProps) {
-  // A wrong code (20002) empties the cells in the same render that shows the error; digits typed
-  // after that error are kept.
+  // A wrong or replayed code (20002, 20003 totp_used) empties the cells in the same render that
+  // shows the error; digits typed after that error are kept.
   const [codeState, setCodeState] = useState<{
     readonly value: string;
     readonly seenError: LoginError | undefined;
@@ -691,7 +701,9 @@ export function LoginPage({
       wide = true;
       titleKey = 'bind.title';
       const secret = snapshot.secret;
-      const invalid = isCodeError(snapshot.error);
+      // 「绑定未完成」 explains a wrong code and its lock count; a replay is neither (BR-ID-34), so the
+      // intro stays and only the cells show the replay line.
+      const invalid = isWrongCode(snapshot.error);
       // The secret could not be fetched: the ticket is kept, only the secret is asked again.
       const secretFailed =
         secret === undefined && snapshot.secretLoading !== true && snapshot.error !== undefined;

@@ -23,6 +23,9 @@ const texts = {
   'error.20002.totp_invalid': '动态码不正确，请输入验证器上最新的 6 位动态码',
   'error.20002.totp_bind_invalid':
     '动态码不正确，绑定没有完成。请确认手机时间准确，再输入验证器上最新的 6 位动态码。',
+  // Same-step replay (BR-ID-34 「同码重放」, BR-TEXT-14 table B, SPEC_REF 3bbdbbc); not a wrong
+  // code. A 20003 without this reason has no line here and shows as error.unknown.
+  'error.20003.totp_used': '这个动态码刚刚已经用过，请等验证器换出下一个码后再输入',
   'error.42901': '操作太频繁，请稍后再试',
   'error.5xxxx': '出了点问题，请稍后再试（{trace6}）',
   'error.5xxxx.no_trace': '出了点问题，请稍后再试',

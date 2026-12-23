@@ -22,6 +22,8 @@ export const stepUpTexts = {
   errors: {
     incorrect: '验证码错误，请重新输入',
     expired: '验证码已失效，请重新获取',
+    // BR-TEXT-14 table B error.20003.totp_used: the dynamic-code tier's 20003 (same-step replay).
+    totpUsed: '这个动态码刚刚已经用过，请等验证器换出下一个码后再输入',
     frequent: '操作太频繁，请稍后再试',
     generic: '验证失败，请稍后重试',
   },

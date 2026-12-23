@@ -21,6 +21,7 @@ export const RESEND_INTERVAL_SECONDS = 60;
 export const RETRY_AFTER_DEFAULT_SECONDS = 5;
 
 const ERROR_INCORRECT = 20002;
+/** SMS tier: the code expired or was replaced; dynamic-code tier: a same-step replay (BR-ID-34). */
 const ERROR_EXPIRED = 20003;
 const ERROR_TOO_FREQUENT = 42901;
 
@@ -177,7 +178,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   // Bumped on every opening and closing; results of requests started under an older
   // generation are dropped (no onVerified, no state change).
   const generationRef = useRef(0);
-  // Bumped on every successful resend. A 20003 from a submission made under an older send round
+  // Bumped on every successful resend. An SMS 20003 from a submission made under an older send round
   // refers to a code that has already been replaced, so it must not expire the new one.
   const sendRoundRef = useRef(0);
   const [code, setCode] = useState('');
@@ -188,7 +189,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   // Countdowns are kept as deadlines on a monotonic clock (ms) and recomputed on every tick, so
   // a throttled or sleeping machine does not stretch them and a wall-clock jump cannot cut them.
   const [now, setNow] = useState(clock);
-  // Resend interval after a successful send (60 s): 20003 lifts it, 42901 replaces it.
+  // Resend interval after a successful send (60 s): an SMS 20003 lifts it, 42901 replaces it.
   const [resendAt, setResendAt] = useState(() =>
     tier === 'sms' ? now + RESEND_INTERVAL_SECONDS * 1000 : 0,
   );
@@ -290,8 +291,12 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
     source: 'submit' | 'resend',
     sendRound: number,
   ): void {
-    if (result.code === ERROR_INCORRECT) {
-      setError(stepUpTexts.errors.incorrect);
+    // 13 §13.11: on the dynamic-code tier 20003 is only ever a same-step replay (totp_used), so the
+    // reason is not needed; like a wrong code the cells are emptied, focused and marked, and the
+    // next code is typed by hand (no resend, no automatic retry, BR-ID-34 「同码重放」).
+    const replayed = result.code === ERROR_EXPIRED && tier === 'totp';
+    if (result.code === ERROR_INCORRECT || replayed) {
+      setError(replayed ? stepUpTexts.errors.totpUsed : stepUpTexts.errors.incorrect);
       setInvalid(true);
       setCode('');
       inputRef.current?.focus();

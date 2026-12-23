@@ -140,6 +140,7 @@ const CODE_LOCKED = 10009;
 const CODE_FORBIDDEN = 10403;
 const CODE_INVALID_FIELDS = 20001;
 const CODE_BAD_CODE = 20002;
+const CODE_USED_CODE = 20003;
 const CODE_RATE_LIMITED = 42901;
 
 /** Reasons with their own line in texts/login.ts (BR-TEXT-14 table B). */
@@ -147,6 +148,8 @@ const KNOWN_REASONS: Readonly<Record<number, readonly string[]>> = {
   [CODE_NOT_SIGNED_IN]: ['login_ticket_expired'],
   [CODE_FORBIDDEN]: ['admin_ip_not_allowed', 'admin_permission_denied'],
   [CODE_BAD_CODE]: ['totp_invalid', 'totp_bind_invalid'],
+  // Same-step replay of a dynamic code (BR-ID-34 「同码重放」): not a wrong code, no lock count.
+  [CODE_USED_CODE]: ['totp_used'],
 };
 
 interface StoredSession {
@@ -266,7 +269,16 @@ function loginErrorOf(cause: unknown): LoginError {
   if (cause.kind === 'network') return { key: 'error.network' };
   if (cause.kind !== 'api') return { key: 'error.unknown' };
   const reason = reasonOf(cause.data);
+  // The reason only when texts/login.ts has its own line for it (error.<code>.<reason>).
+  const known =
+    reason !== undefined && KNOWN_REASONS[cause.code]?.includes(reason) === true
+      ? reason
+      : undefined;
   const withTrace = cause.traceId === undefined ? {} : { traceId: cause.traceId };
+  const unknown: LoginError = {
+    key: 'error.unknown',
+    ...(cause.msg === '' ? {} : { serverMessage: cause.msg }),
+  };
   switch (cause.code) {
     case CODE_LOCKED: {
       const lockedUntil = lockedUntilOf(cause.data);
@@ -280,11 +292,12 @@ function loginErrorOf(cause: unknown): LoginError {
     case CODE_FORBIDDEN:
     case CODE_BAD_CODE:
       return {
-        key:
-          reason !== undefined && KNOWN_REASONS[cause.code]?.includes(reason)
-            ? `error.${cause.code}.${reason}`
-            : `error.${cause.code}`,
+        key: known === undefined ? `error.${cause.code}` : `error.${cause.code}.${known}`,
       };
+    case CODE_USED_CODE:
+      // Only the replay reason has a line here; any other 20003 stays the unknown error with the
+      // server message, as before this case existed (texts/login.ts has no bare error.20003).
+      return known === undefined ? unknown : { key: `error.${cause.code}.${known}` };
     case CODE_INVALID_FIELDS: {
       const fields = fieldsOf(cause.data);
       return { key: 'error.20001', ...(fields === undefined ? {} : { fields }) };
@@ -293,7 +306,7 @@ function loginErrorOf(cause: unknown): LoginError {
       return { key: `error.${cause.code}` };
     default:
       if (cause.code >= 50000 && cause.code < 60000) return { key: 'error.5xxxx', ...withTrace };
-      return { key: 'error.unknown', ...(cause.msg === '' ? {} : { serverMessage: cause.msg }) };
+      return unknown;
   }
 }
 
