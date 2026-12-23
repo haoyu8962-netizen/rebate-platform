@@ -9,11 +9,9 @@ export const inviteTexts = {
   /** 邀请码卡顶部标签。 */
   heading: '和好友一起省',
   subtitle: '购物前，先查优惠和返利',
-  codeLabel: '我的邀请码',
   copyFailed: '复制失败，请稍后重试。',
   openFailed: '暂时无法打开，请稍后重试。',
   retryPoster: '重试加载海报',
-  retry: '重试',
   enlargePoster: '展开海报',
   shrinkPoster: '收起海报',
   posterDescription: '专属邀请海报',
@@ -26,7 +24,7 @@ export const inviteTexts = {
     '和我一起用凑狸，购物前先查优惠和返利。我的邀请码是 ' + code + '。',
   blocked: '当前邀请内容无法分享，请检查后再试。',
   manual: '可将上方的邀请码告诉好友。',
-  ledgerHint: '在余额流水中选择「邀请」，核对已入账的记录。',
+  ledgerHint: '在余额流水中选择「邀请」，核对入账记录。',
   ruleLabels: ['邀请绑定', '补填邀请码', '核对收益', '好友隐私'],
   preview: '预览邀请并分享',
   previewOnly: '预览邀请消息',
@@ -41,8 +39,6 @@ export const inviteTexts = {
   posterHint: '查看海报',
   /** 海报缩略图（点开全屏预览）的读屏名。 */
   posterPreview: '预览邀请海报',
-  /** 暂不可邀请态的按钮。 */
-  contactSupport: '联系客服',
 } as const;
 
 /**

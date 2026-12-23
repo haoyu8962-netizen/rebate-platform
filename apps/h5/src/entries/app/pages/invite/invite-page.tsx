@@ -177,7 +177,7 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
             title={t('net.unavailable')}
             description={t('net.unavailable.desc')}
             icon={<OfflineIcon />}
-            action={{ label: t('h5.retry'), onClick: retry }}
+            action={{ label: t('state.retry'), onClick: retry }}
           />
         </CenteredState>
       );
@@ -205,8 +205,8 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
     typeof data.invite_code === 'string' &&
     /^[2-9A-HJ-NP-Z]{6}$/.test(data.invite_code) &&
     inviteUrl(data.landing_url) !== null;
-  // 暂不可邀请时不显示奖励活动卡（规格 §7 保守默认）。
-  const reward = canInvite ? (config.data?.reward ?? null) : null;
+  // 活动是否有效取决于配置，邀请资格只控制活动卡的显示。
+  const reward = config.data?.reward ?? null;
   const links = config.data?.links ?? NO_LINKS;
 
   return (
@@ -234,7 +234,7 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
         <UnavailableCard />
       )}
       <CountCard count={data.direct_count} />
-      {reward === null ? null : <RewardCard reward={reward} link={links.rewardRules} />}
+      {canInvite && reward !== null && <RewardCard reward={reward} link={links.rewardRules} />}
       <RulesCard
         backfillHours={config.data?.backfillHours ?? null}
         rewardOn={reward !== null}
@@ -427,7 +427,7 @@ export function CodeCard({
       </header>
       <div className="mx-couli-4 flex flex-wrap items-center justify-between gap-x-couli-2 border-t border-dashed border-couli-border-control py-couli-3">
         <div className="flex min-w-0 flex-col items-start gap-couli-1">
-          <p className={`${FOOTNOTE} text-couli-text-secondary`}>{inviteTexts.codeLabel}</p>
+          <p className={`${FOOTNOTE} text-couli-text-secondary`}>{t('me.invite_code.label')}</p>
           <p className="text-couli-heading leading-couli-heading font-couli-bold tracking-wider tabular-nums [overflow-wrap:anywhere]">
             {code}
           </p>
@@ -560,7 +560,7 @@ function UnavailableCard(): ReactElement {
             call(support, { entry: SUPPORT_ENTRY }).catch(() => undefined);
           }}
         >
-          {inviteTexts.contactSupport}
+          {t('help.contact_cs')}
         </Button>
       )}
     </Card>
