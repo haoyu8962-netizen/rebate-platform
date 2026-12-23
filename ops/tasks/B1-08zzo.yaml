@@ -29,4 +29,4 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/orders/**'
-status: todo
+status: done

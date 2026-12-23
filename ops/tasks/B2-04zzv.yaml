@@ -1,0 +1,40 @@
+id: B2-04zzv
+repo: rebate-platform
+title: '佣金时间与维权完成时间落库：入账前按平台时间逐条判断联盟是否已回应维权'
+type: impl
+# 2026-12-23 入账：负责人同日同意加这两列（原话「都同意」）。待负责人确认两条：同额再报不改佣金时间；剩余应扣大于新预估时按 0 计、不作废。他答复前不写迁移、不送测（编排 D10-4540）。淘宝入账打开之前做完。
+# 做：(1) 迁移一条，两列都可空、无默认、不回填：orders.commission_modified_at（现存有效佣金来自哪次平台时间）、order_rights.platform_finished_at（平台给的维权完成时间）。迁移号落地时取主干下一个空号；schema.sql 与 db.gen.ts 用工具重出；不写授权语句。(2) orders：首次入库与同步更新在写佣金的同一条语句里写佣金时间，只在有效佣金的金额或来源变了时写，不取较大值；同额再报、没带可用佣金、金额由对账单决定的不写（编排 D10-4411），同额再报时另记一条告警；platform_modified_at 不变，也不拿它回填。
+#   (3) orders 的维权同步把淘宝适配器已解析的完成时间经内部端口的可选字段交给 settlement 存到维权记录；维权落结果或改结果时按这次给的写，没给写空；结果没变的重复上报只补空、不改已有值，补上后重判。(4) settlement 新增一个共用判断（commission-answer.ts），维权先到、后到都用它，逐条判：有效佣金由对账单决定时取该记录的结算时间，记录金额还没同步到订单的按不知道；佣金时间不知道按未回应；没有完成时间的照现行版本先后。入账前的判断点都改用它；未入账前佣金时间退回到完成时间之前的，撤回已回应；同步后仍有未回应应扣的，新版本按减去剩余应扣后的佣金定价，不小于新预估时按 0 计、不作废。
+# 不做：入账后（BR-FUND-08、09 与 BR-FUND-22 恢复）的同一判断另开单，clawback-order.ts 不动；FU-RIGHTS-ANSWERED-BACKFILL-CHECK、FU-TB-STALE-REPORT-OVERWRITE 另做。顺序：B1-08zzm 里用到同一判断的部分排在本单之后；先合规划仓的规则补句（BR-FUND-06、07 与 04 §3.2），再升 SPEC_REF、重算 refs_hash。
+# 资金类，走资金评审。规则测试由 Codex 新会话先写、先红；从 B2-04zzt 移出的 precredit 一组移入新目录，夹具改写新列，断言不动。证据边界：完成时间字段的真实含义待 CAP-TB-08 实测。
+refs: [BR-FUND-06, BR-FUND-07, BR-CALC-15]
+refs_hash:
+  BR-FUND-06: 2ae9891ce607
+  BR-FUND-07: b61cfed0a77b
+  BR-CALC-15: d8b85059089e
+deps: [B2-04zzt, B2-04zzu]
+paths:
+  - '{db/{migrations/*_order-commission-time*,schema}.sql,packages/db/src/db.gen.ts}'
+  - 'apps/api/src/modules/orders/{application/{pipeline-port,update-step,rights-ports,rights-sync},domain/update-plan,infra/order-update-store,jobs/rights-sync}{,.test}.ts'
+  - 'apps/api/src/modules/settlement/{rights/{commission-answer,rights-command,rights-store},rebate/application/rebate}{,.test}.ts'
+  - 'test/spec/{orders/rights-port,settlement/rights-answered-schema}/kit.ts' # 只补新列一行，与 db.gen.ts 同时落地
+test_paths:
+  - 'test/spec/{settlement/rights-commission-time,db/orders/commission-time}/**' # 两个新目录
+  - 'test/spec/{orders/rights-port,settlement/rights-answered-schema}/kit.ts' # modify_existing
+modify_existing:
+  - file: 'test/spec/orders/rights-port/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-FUND-07]
+    ruling: D10-4407
+    note: 'order() 字面量末尾补一行 commission_modified_at: null，其余不动（先例 D10-3808）'
+  - file: 'test/spec/settlement/rights-answered-schema/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-FUND-07]
+    ruling: D10-4407
+    note: '列清单补一行 platform_finished_at（timestamptz、可空、无默认），其余不动'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/settlement/**', 'test/spec/orders/**', 'test/spec/db/orders/**']
+status: todo
