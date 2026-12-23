@@ -37,6 +37,7 @@ import {
   money,
   newRequestKey,
   reasonOf,
+  rejectReasonLabel,
   rejectReasonText,
   rejectUrl,
   statusLabel,
@@ -471,7 +472,7 @@ function ReviewDialog({
                       {REJECT_REASONS.map((code) => (
                         <div key={code}>
                           <Radio value={code}>
-                            {withdrawalsTexts.withCode(t.reasonNames[code] ?? code, code)}
+                            {withdrawalsTexts.withCode(rejectReasonLabel(code), code)}
                           </Radio>
                           <div style={{ ...secondary, paddingInlineStart: token.paddingLG }}>
                             {t.userTextLabel}

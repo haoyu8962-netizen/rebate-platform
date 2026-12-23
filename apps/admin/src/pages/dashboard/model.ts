@@ -1,8 +1,10 @@
 // Workbench data (GET /admin/v1/dashboard, contracts adminGetDashboard): checks the answer's shape,
 // keeps only the to-do cards this console knows, and formats counts, money and Beijing times.
+// Breakdown names come from the console dictionary through providers/dict (BR-TEXT-25).
 // Amounts only go through @couli/money (integer fen, admin format BR-TEXT-10), never floats.
 import type { Schema } from '@couli/contracts-ts';
 import { formatYuanAdmin, parseFen } from '@couli/money';
+import { dictName } from '../../providers/dict/index.ts';
 import { dashboardTexts, type DashboardTodoKey } from '../../texts/dashboard.ts';
 
 export type Dashboard = Schema<'AdminDashboard'>;
@@ -91,17 +93,29 @@ const isCount = (value: unknown): value is number =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * Known breakdown sub-keys per card, with the dictionary enum naming them (admin_dict.<enum>.<key>;
+ * a key without a name shows the key itself). Any other sub-key is ignored.
+ */
+const BREAKDOWNS: Readonly<
+  Partial<Record<DashboardTodoKey, { readonly enumName: string; readonly keys: readonly string[] }>>
+> = {
+  claim_review_pending: { enumName: 'claim_status', keys: ['auto_matched', 'manual_review'] },
+};
+
 function detailOf(key: DashboardTodoKey, item: Record<string, unknown>): string | undefined {
   const parts: string[] = [];
   if (typeof item['oldest_at'] === 'string' && beijing(item['oldest_at']) !== undefined)
     parts.push(dashboardTexts.todo.oldest(beijingShort(item['oldest_at'])));
-  const labels = dashboardTexts.todo.breakdown[key];
-  if (labels !== undefined && Array.isArray(item['breakdown'])) {
+  const known = BREAKDOWNS[key];
+  if (known !== undefined && Array.isArray(item['breakdown'])) {
     for (const entry of item['breakdown'] as unknown[]) {
       if (!isRecord(entry) || typeof entry['key'] !== 'string' || !isCount(entry['count']))
         continue;
-      const label = Object.hasOwn(labels, entry['key']) ? labels[entry['key']] : undefined;
-      if (label !== undefined) parts.push(`${label} ${formatCount(entry['count'])}`);
+      const sub = entry['key'];
+      if (!known.keys.includes(sub)) continue;
+      const label = dictName(known.enumName, sub) ?? sub;
+      parts.push(`${label} ${formatCount(entry['count'])}`);
     }
   }
   return parts.length === 0 ? undefined : parts.join(dashboardTexts.todo.separator);

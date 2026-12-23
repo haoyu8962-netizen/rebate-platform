@@ -14,6 +14,18 @@ import { createDataProvider } from '../../providers/data/index.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
 import { nextExpiry, POLL_MS, type ExportRow } from './model.ts';
 
+// BR-TEXT-25: status names are compared with the console dictionary's default file itself.
+const loaded = import.meta.glob<{ readonly texts: Readonly<Record<string, string>> }>(
+  '../../../../../contracts/texts.admin.default.json',
+  { eager: true, import: 'default' },
+);
+const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+const statusName = (code: string): string => {
+  const name = dictionary[`admin_dict.export_status.${code}`];
+  if (name === undefined) throw new Error(`admin_dict.export_status.${code} missing`);
+  return name;
+};
+
 vi.setConfig({ testTimeout: 60_000 });
 // The first mount loads antd and the shell; a cold start takes longer than the 1 s default.
 configure({ asyncUtilTimeout: 10_000 });
@@ -171,7 +183,7 @@ it('a done task turns 已过期 without 【下载】 once the injected clock rea
     vi.advanceTimersByTime(300);
   });
   expect(within(rowOf(DONE_ID)).queryByRole('button', { name: t.download })).toBeNull();
-  expect(within(rowOf(DONE_ID)).getByText(t.status.expired)).toBeTruthy();
+  expect(within(rowOf(DONE_ID)).getByText(statusName('expired'))).toBeTruthy();
   expect(calls).toEqual([{ method: 'GET', path: LIST }]);
 });
 
@@ -194,7 +206,7 @@ it('a done task still turns 已过期 when the clock passes expires_at between t
     // Judged again at once (a timer due now), never left as 已完成 with 【下载】.
     await waitFor(() => {
       expect(within(rowOf(DONE_ID)).queryByRole('button', { name: t.download })).toBeNull();
-      expect(within(rowOf(DONE_ID)).getByText(t.status.expired)).toBeTruthy();
+      expect(within(rowOf(DONE_ID)).getByText(statusName('expired'))).toBeTruthy();
     });
     expect(calls).toEqual([{ method: 'GET', path: LIST }]);
   } finally {
@@ -224,7 +236,7 @@ it('a click on 【下载】 after the expiry sends no download, tells 已过期 
       { method: 'GET', path: LIST },
     ]),
   );
-  await waitFor(() => expect(within(rowOf(DONE_ID)).getByText(t.status.expired)).toBeTruthy());
+  await waitFor(() => expect(within(rowOf(DONE_ID)).getByText(statusName('expired'))).toBeTruthy());
   expect(calls.some((call) => call.path.endsWith('/download'))).toBe(false);
 });
 
@@ -252,7 +264,9 @@ it('one task finishing its retry never closes another task’s reason dialog or 
   await act(async () => {
     answerMasked(ok(task(MASKED_ID, { status: 'pending', expires_at: null })));
   });
-  await waitFor(() => expect(within(rowOf(MASKED_ID)).getByText(t.status.pending)).toBeTruthy());
+  await waitFor(() =>
+    expect(within(rowOf(MASKED_ID)).getByText(statusName('pending'))).toBeTruthy(),
+  );
   expect(screen.getByRole('dialog', { name: t.reason.title })).toBe(dialog);
   await act(async () => {
     fireEvent.click(within(dialog).getByRole('button', { name: t.reason.cancel }));

@@ -1,17 +1,12 @@
 // 对账与差错页文案（规格 admin-recon.md，画板 AdmReconDiffsList / AdmReconDiffs；F1-08e，核销 F1-08eb，
-// 黑名单复核确认扣回 F1-08ec，申诉恢复 / 平台恢复与联盟对账不一致的订单入口 F1-08ef）。差错单类型、来源、状态的中文名先从后台字典读（BR-TEXT-25
+// 黑名单复核确认扣回 F1-08ec，申诉恢复 / 平台恢复与联盟对账不一致的订单入口 F1-08ef）。差错单类型、来源、状态的中文名只从后台字典读（BR-TEXT-25
 // admin_dict.recon_diff_type.*、admin_dict.recon_diffs.source.*、admin_dict.recon_diff_status.*，
-// contracts/texts.admin.default.json）；字典还没有的类型（blacklist_after_credit）用下面 `types` 的名字，
-// 都没有时显示编码。错误措辞按 contracts/error-codes.yaml（BR-TEXT-14）；20001 的
+// 经 providers/dict），字典缺键时显示编码，所以这里不写这些名字。错误措辞按 contracts/error-codes.yaml（BR-TEXT-14）；20001 的
 // blacklist_clawback_* 两个原因只出现在后台接口，显示这里的后台文案，不进用户侧字典。
 export const reconTexts = {
   title: '对账与差错',
   listTitle: '差错单',
   dash: '—',
-  /** Type names the admin dictionary does not carry yet (contracts/enums/fund.yaml recon_diff_type). */
-  types: {
-    blacklist_after_credit: '已入账订单命中黑名单待复核',
-  } as Readonly<Record<string, string>>,
   /** Order-side blacklist dimensions (contracts/enums/identity.yaml blocklist_dimension). */
   dimensions: {
     channel: '渠道',

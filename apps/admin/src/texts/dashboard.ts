@@ -1,7 +1,7 @@
 // Workbench copy (design-hifi AdmDashboard*, design/specs/admin-dashboard.md; 01 F-ADM-26). Admin
 // copy stays here, not in contracts/texts.default.json (规划/03 §9). Card titles follow the boards
-// until BR-TEXT-25 admin_dict.* has rows for the to-do keys; the claim breakdown labels repeat
-// admin_dict.claim_status.auto_matched / manual_review.
+// until BR-TEXT-25 admin_dict.* has rows for the to-do keys; the claim breakdown names come only
+// from the console dictionary (admin_dict.claim_status.*, pages/dashboard/model.ts).
 
 export type DashboardTodoText = {
   /** Card title. */
@@ -65,13 +65,6 @@ export const dashboardTexts = {
         destination: '联盟账号',
       },
     } satisfies Record<string, DashboardTodoText>,
-    /** Known breakdown sub-keys per card; any other sub-key is ignored. */
-    breakdown: {
-      claim_review_pending: {
-        auto_matched: '自动匹配待确认',
-        manual_review: '人工审核中',
-      },
-    } as Readonly<Record<string, Readonly<Record<string, string>>>>,
   },
   yesterday: {
     heading: (date: string): string => `昨日概览（${date} 整日）`,

@@ -56,11 +56,9 @@ export const itemResultLabel = (code: string): string =>
 
 /** admin_dict.beneficiary_role.<code>, else the code. */
 export const roleLabel = (code: string): string => dictLabel('beneficiary_role', code);
-/** admin_dict.platform.<code>, else the name the console pages use, else the code. */
+/** admin_dict.platform.<code>, else the code. */
 export function platformLabel(code: string): string {
-  const named = dictName('platform', code);
-  if (typeof named === 'string' && named !== '') return named;
-  return Object.hasOwn(t.platforms, code) ? (t.platforms[code] ?? code) : code;
+  return dictLabel('platform', code);
 }
 
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept); null shows the dash. */

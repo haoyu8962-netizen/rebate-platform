@@ -9,6 +9,13 @@ import {
   type TodoCard,
 } from './model.ts';
 
+// BR-TEXT-25: breakdown names are compared with the console dictionary's default file itself.
+const loaded = import.meta.glob<{ readonly texts: Readonly<Record<string, string>> }>(
+  '../../../../../contracts/texts.admin.default.json',
+  { eager: true, import: 'default' },
+);
+const dictionary: Readonly<Record<string, string>> = Object.values(loaded)[0]?.texts ?? {};
+
 const answer = () => ({
   todo: [
     { key: 'withdraw_review_pending', count: 1200, route: '/withdrawals?status=pending' },
@@ -53,7 +60,8 @@ it('[F1-14a] keeps known cards in order, ignores unknown keys and unsafe routes,
     'claim_review_pending',
   ]);
   expect(cards[0]!.detail).toBeUndefined();
-  expect(cards[1]!.detail).toBe('人工审核中 3');
+  expect(dictionary['admin_dict.claim_status.manual_review']).toBeTruthy();
+  expect(cards[1]!.detail).toBe(`${dictionary['admin_dict.claim_status.manual_review']} 3`);
   expect(view.yesterday?.rebate).toBe('¥1.00');
   expect(view.yesterday?.day).toBe('10-11');
   expect(view.yesterday?.asOf).toBe('2026-10-12 06:00');

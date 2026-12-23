@@ -2,6 +2,7 @@
 // No copy lives here (texts/users.ts); nothing is invented beyond the contract fields.
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { usersTexts as t } from '../../texts/users.ts';
 
@@ -61,8 +62,9 @@ export function blockedReasonLabel(reason: string): string {
   return (t.detail.blockedReasons as Readonly<Record<string, string>>)[reason] ?? reason;
 }
 
+/** admin_dict.platform.<code> through providers/dict (BR-TEXT-25), else the code. */
 export function platformLabel(platform: string): string {
-  return t.detail.platforms[platform] ?? platform;
+  return dictName('platform', platform) ?? platform;
 }
 
 export function registerMethodLabel(method: string): string {

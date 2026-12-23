@@ -4,6 +4,7 @@
 import type { Schema } from '@couli/contracts-ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 
 export type SwitchRow = Schema<'AdminKillSwitch'>;
@@ -28,24 +29,43 @@ function lookup(map: Readonly<Record<string, string>>, code: string): string {
   return Object.hasOwn(map, code) ? (map[code] ?? code) : code;
 }
 
+/**
+ * Name of a platform or pay channel segment: admin_dict.<enum>.<code> through providers/dict
+ * (BR-TEXT-25; the full name, embedded in the switch name), else the code itself.
+ */
+function dictLabel(enumName: 'platform' | 'pay_channel', code: string): string {
+  return dictName(enumName, code) ?? code;
+}
+
+type PlatformKind = 'convert' | 'offReason' | 'search' | 'credit' | 'watch';
+/** `<a>.<b>.<platform>` keys: the first two segments say the third one is a platform code. */
+const PLATFORM_PREFIXES: Readonly<Record<string, PlatformKind>> = {
+  'convert.enabled': 'convert',
+  'convert.off_reason': 'offReason',
+  'search.enabled': 'search',
+  'credit.enabled': 'credit',
+  'watch.enabled': 'watch',
+};
+
+function platformKind(a: string | undefined, b: string | undefined): PlatformKind | undefined {
+  const prefix = `${a}.${b}`;
+  return Object.hasOwn(PLATFORM_PREFIXES, prefix) ? PLATFORM_PREFIXES[prefix] : undefined;
+}
+
 /** Business name of a key, or null when the page has none (the key is shown alone). */
 export function nameOf(key: string): string | null {
   if (Object.hasOwn(t.names, key)) return t.names[key] ?? null;
   const parts = key.split('.');
   const [a, b, c, d] = parts;
   if (parts.length === 3 && c !== undefined) {
-    const platform = lookup(t.platforms, c);
-    if (a === 'convert' && b === 'enabled') return t.patternNames.convert(platform);
-    if (a === 'convert' && b === 'off_reason') return t.patternNames.offReason(platform);
-    if (a === 'search' && b === 'enabled') return t.patternNames.search(platform);
-    if (a === 'credit' && b === 'enabled') return t.patternNames.credit(platform);
-    if (a === 'watch' && b === 'enabled') return t.patternNames.watch(platform);
+    const kind = platformKind(a, b);
+    if (kind !== undefined) return t.patternNames[kind](dictLabel('platform', c));
     if (a === 'payout' && b === 'channel_enabled')
       return t.patternNames.payoutChannel(lookup(t.payoutChannels, c));
     if (a === 'payout' && b === 'channel_paused')
       return t.patternNames.payoutPaused(lookup(t.payoutChannels, c));
     if (a === 'pay' && b === 'channel_enabled')
-      return t.patternNames.payChannel(lookup(t.payChannels, c));
+      return t.patternNames.payChannel(dictLabel('pay_channel', c));
   }
   if (parts.length === 4 && a === 'agent' && b === 'tools' && c !== undefined && d === 'enabled')
     return t.patternNames.tool(c);
@@ -69,7 +89,7 @@ function detailPattern(key: string): { kind: DetailKind; platform: string } | nu
   const part = key.slice(cut + 1);
   if (cut < 0 || part === '' || !Object.hasOwn(DETAIL_PREFIXES, prefix)) return null;
   const kind = DETAIL_PREFIXES[prefix];
-  return kind === undefined ? null : { kind, platform: lookup(t.platforms, part) };
+  return kind === undefined ? null : { kind, platform: dictLabel('platform', part) };
 }
 
 export function displayName(key: string): string {
@@ -82,17 +102,13 @@ export function impactOf(key: string): string | null {
   const parts = key.split('.');
   const [a, b, c] = parts;
   if (parts.length === 3 && c !== undefined) {
-    const platform = lookup(t.platforms, c);
-    if (a === 'convert' && b === 'enabled') return t.patternImpacts.convert(platform);
-    if (a === 'convert' && b === 'off_reason') return t.patternImpacts.offReason(platform);
-    if (a === 'search' && b === 'enabled') return t.patternImpacts.search(platform);
-    if (a === 'credit' && b === 'enabled') return t.patternImpacts.credit(platform);
-    if (a === 'watch' && b === 'enabled') return t.patternImpacts.watch(platform);
+    const kind = platformKind(a, b);
+    if (kind !== undefined) return t.patternImpacts[kind](dictLabel('platform', c));
     if (a === 'payout' && b === 'channel_enabled')
       return t.patternImpacts.payoutChannel(lookup(t.payoutChannels, c));
     if (a === 'payout' && b === 'channel_paused') return t.patternImpacts.payoutPaused;
     if (a === 'pay' && b === 'channel_enabled')
-      return t.patternImpacts.payChannel(lookup(t.payChannels, c));
+      return t.patternImpacts.payChannel(dictLabel('pay_channel', c));
   }
   if (parts.length === 4 && a === 'agent' && b === 'tools') return t.patternImpacts.tool;
   const detail = detailPattern(key);

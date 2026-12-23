@@ -25,7 +25,7 @@ import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
-import { directionLabel, reasonLabel, refTypeLabel } from './model.ts';
+import { directionLabel, platformLabel, reasonLabel, refTypeLabel } from './model.ts';
 import { useAdjustmentWrite } from './useAdjustmentWrite.tsx';
 import {
   CHOOSABLE_REASONS,
@@ -456,7 +456,7 @@ export function CreateDrawer({
                 style={{ width: 240 }}
                 options={PLATFORMS.map((value) => ({
                   value,
-                  label: adjustmentsTexts.platform[value],
+                  label: platformLabel(value),
                 }))}
                 onChange={(value: PlatformCode) => change({ platform: value })}
               />

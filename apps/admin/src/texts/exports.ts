@@ -1,6 +1,8 @@
-// Export tasks page copy (04 §6.6 exports, BR-ID-34 细则「后台导出任务」, F1-10j). Status names
-// repeat BR-TEXT-25 admin_dict.export_status (contracts/texts.admin.default.json); error wording
-// follows contracts/error-codes.yaml (30417: refresh and tell the task's current status).
+// Export tasks page copy (04 §6.6 exports, BR-ID-34 细则「后台导出任务」, F1-10j). Status and source
+// names come only from the console dictionary (BR-TEXT-25 admin_dict.export_status.* /
+// export_resource.*, pages/exports/model.ts; a missing key shows the code), so none is written
+// here. Error wording follows contracts/error-codes.yaml (30417: refresh and tell the task's
+// current status).
 export const exportsTexts = {
   title: '导出记录',
   listTitle: '导出任务',
@@ -25,18 +27,6 @@ export const exportsTexts = {
     toPlaceholder: '结束日期',
     rangeInvalid: '开始日期不能晚于结束日期',
     submit: '查询',
-  },
-  /**
-   * BR-TEXT-25 admin_dict.export_status.*. F1-08czb: the page reads the names from the console
-   * dictionary (pages/exports/model.ts); this copy is what the unit tests compare with.
-   */
-  status: {
-    pending: '排队中',
-    running: '生成中',
-    done: '已完成',
-    failed: '失败',
-    expired: '已过期',
-    cancelled: '已取消',
   },
   columns: {
     id: '任务编号',

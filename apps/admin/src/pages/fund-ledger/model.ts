@@ -1,4 +1,4 @@
-// 平台资金台账页的数据辅助：平台名（后台字典有键用字典，否则用现有后台页面的名字，再缺显示编码）、
+// 平台资金台账页的数据辅助：平台名（后台字典 admin_dict.platform.*，缺键显示编码）、
 // 后台金额（BR-TEXT-10，经 @couli/money，只用整数分、不做客户端运算）、日期区间预检与查询参数、
 // 错误分类。这里不放文案。
 import { formatYuanAdmin, parseFen } from '@couli/money';
@@ -18,11 +18,10 @@ export const PAGE_SIZE = 20;
 
 // 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。
 
-/** admin_dict.platform.<code>, else the name the console pages use, else the code. */
+/** admin_dict.platform.<code>, else the code. */
 export function platformLabel(code: string): string {
   const name = dictName('platform', code);
-  if (typeof name === 'string' && name !== '') return name;
-  return Object.hasOwn(t.platforms, code) ? (t.platforms[code] ?? code) : code;
+  return typeof name === 'string' && name !== '' ? name : code;
 }
 
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept), as the snapshot wrote it. */

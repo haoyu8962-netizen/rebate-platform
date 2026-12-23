@@ -45,17 +45,6 @@ export const settleBillsTexts = {
     actions: '操作',
   },
   viewEntry: '查看',
-  // 平台中文名（与订单、资金台账等页同名）；后台字典有 admin_dict.platform.* 时以字典为准，都没有时显示编码。
-  platforms: {
-    taobao: '淘宝',
-    jd: '京东',
-    pdd: '拼多多',
-    meituan: '美团',
-    vip: '唯品会',
-    douyin: '抖音',
-    eleme: '饿了么',
-    kuaishou: '快手',
-  } as Readonly<Record<string, string>>,
   detail: {
     crumb: '账单详情',
     title: (month: string): string => `月结账单 ${month}`,
