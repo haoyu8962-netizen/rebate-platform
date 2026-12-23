@@ -1,0 +1,79 @@
+{
+  "risk_note": "B1-06zu (linking; orchestrator rulings D10-4441, D10-4468, D10-4470). (1) A jd open's cached jump and its single-flight name carry a tag of the active slot this open settled on before the re-check (union account and pid; no_rebate has its own), so after a slot change the earlier entry is a miss and the link is converted again (BR-ATTR-05). The slot is the one read ahead of the transaction for this open; it is not read once more. (2) An entry stored without a tag is a miss and is overwritten under the same key. (3) LinkOpenPorts.unionReads is required; module tests check that the open, links/convert and the share each pass it on. No change to public contracts, error codes, schema, storage keys, cache lifetime, the Taobao and Pinduoduo tags or existing rule tests. Test machine before the last rebase: the 8 rule tests green on the same content as the reviewed head; test/spec/linking 201 files / 1990 tests green with the same implementation and the first five rule tests; only that directory was run there. Unit tests, type check, eslint and prettier passed locally, and each of five deliberate breaks turned a unit test red. Not changed here: the slot registered with a link (B1-06zt). No real JD was called; real Redis and PostgreSQL with a fake union.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money) at 0c6e8aae4: pass, no finding. Static review, no tests run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex in two writings, red by assertion on main. r1 fail: two S1 (a slot change inside the single-flight window; a link whose scene is not self_buy), closed by #11 and #12/#13. r2 pass, no new finding. Five controls that are green on main were moved out for a companion test task."
+  },
+  "task": "B1-06zu",
+  "spec_commit": "de6e7f79b0e773cf8010ab365387010a865d4cb3",
+  "spec_ref": "3bbdbbcb7c3a8405aff00a0222c82106fe2e0127",
+  "red_tests": [
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#1] 京东同一账号换位后应以新 pid 转链并下发新方案",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#2] 京东换到另一联盟账号的新推广位时应重新转链",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#3] 京东无返利购买换自购位后应以新位重新转链",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#4] 京东换位后复核取价失败应返回 50303，不下发旧方案",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#5] 京东应复用新位方案，换回原位后只下发原位方案",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#11] 京东单飞窗口内换位后再打开同一链接应以新位重新转链",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#12] 京东 Agent 链接无返利购买应走自购位，仅换自购位后应重新转链",
+    "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#13] 京东 Agent 链接带归因购买应走 Agent 位，仅换该位后应重新转链"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "de6e7f79b0e773cf8010ab365387010a865d4cb3",
+      "tree": "89f9a9f76eb030bb1878d5078efa190f3536dd80",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T00:19:40Z",
+      "finished_at": "2026-12-23T00:21:23Z",
+      "red_tests": [
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#1] 京东同一账号换位后应以新 pid 转链并下发新方案",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#2] 京东换到另一联盟账号的新推广位时应重新转链",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#3] 京东无返利购买换自购位后应以新位重新转链",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#4] 京东换位后复核取价失败应返回 50303，不下发旧方案",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#5] 京东应复用新位方案，换回原位后只下发原位方案",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#11] 京东单飞窗口内换位后再打开同一链接应以新位重新转链",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#12] 京东 Agent 链接无返利购买应走自购位，仅换自购位后应重新转链",
+        "test/spec/linking/jd-jump-cache/change.int.test.ts > [AC-B1-06zu#13] 京东 Agent 链接带归因购买应走 Agent 位，仅换该位后应重新转链"
+      ],
+      "expected": ["test/spec/linking/jd-jump-cache/change.int.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "ba60bd82e3d03b757565e33073a55e7707dca1f23bbe20c6dae9982ff01f640a"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d00a3a84b5490895190519b800100207c634fea8",
+    "specs": "bc86a98aeba871a319faff96b9048539700f4696"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
