@@ -154,11 +154,13 @@ function scriptedRedis() {
           if (store.has(mark)) {
             if (parsed === null) return Promise.resolve('expired');
             const [, day, at, state] = parsed as unknown as [string, string, string, string];
-            if (state === 'pending' && now - Number(at) >= lease) {
-              setMark(day, at, 'expired');
-              return Promise.resolve('expired');
+            if (now - Number(at) < lifetime) {
+              if (state === 'pending' && now - Number(at) >= lease) {
+                setMark(day, at, 'expired');
+                return Promise.resolve('expired');
+              }
+              return Promise.resolve(state);
             }
-            return Promise.resolve(state);
           }
           if (n >= limit) return Promise.resolve(0);
           store.set(count, String(n + 1));
@@ -817,10 +819,8 @@ it('[BR-ID-25][BR-ID-27] 核验结果保存 48 小时：期内撤回后同键按
   await expect(t.submit('key-llllllll')).resolves.toEqual({ code: 30406 });
   expect(t.verify).toHaveBeenCalledTimes(1);
 
-  // The mark expires at the instant above; the in-memory store does not expire keys itself.
+  // The mark's lifetime ends at the instant above; its key is still in the store.
   t.clock.advanceMs(1000);
-  for (const key of [...t.redis.store.keys()])
-    if (key.startsWith('seen:')) t.redis.store.delete(key);
   t.state.row = undefined;
   await expect(t.submit('key-llllllll')).resolves.toMatchObject({ code: 0 });
   expect(t.verify).toHaveBeenCalledTimes(2);
