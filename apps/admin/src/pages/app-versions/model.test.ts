@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest';
-import { codeLabel, draftChanged, draftOf, sameDraft } from './model.ts';
+import {
+  EDITABLE_PLATFORMS,
+  channelAfter,
+  channelsOf,
+  codeLabel,
+  draftChanged,
+  draftOf,
+  editPath,
+  editTargetOf,
+  sameDraft,
+} from './model.ts';
 
 // 后台体验 F-3：编辑页判断有没有未保存的修改；X-3：端与渠道只出中文名。
 
@@ -37,4 +47,23 @@ it('[AC-ADMUX-S2-4-UNIT#1] 还没有记录（新建）时也能判断有未保�
       undefined,
     ),
   ).toBe(true);
+});
+
+it('[AC-F1-10ha-UNIT#1] 按端给渠道：iOS 只有 App Store，Android 有通用包与华为渠道，鸿蒙只有 AGC', () => {
+  expect(channelsOf('ios')).toEqual(['appstore']);
+  expect(channelsOf('android')).toEqual(['official', 'huawei']);
+  expect(channelsOf('harmony')).toEqual(['agc']);
+  // 每个组合都是编辑子页认得的地址。
+  for (const platform of EDITABLE_PLATFORMS)
+    for (const channel of channelsOf(platform))
+      expect(editTargetOf(editPath({ platform, channel }))).toEqual({ platform, channel });
+});
+
+it('[AC-F1-10ha-UNIT#2] 换端时渠道：只有一个渠道直接选好，属于新端的保留，不属于的清掉', () => {
+  expect(channelAfter('ios', undefined)).toBe('appstore');
+  expect(channelAfter('harmony', 'huawei')).toBe('agc');
+  expect(channelAfter('android', undefined)).toBeUndefined();
+  expect(channelAfter('android', 'appstore')).toBeUndefined();
+  expect(channelAfter('android', 'agc')).toBeUndefined();
+  expect(channelAfter('android', 'huawei')).toBe('huawei');
 });

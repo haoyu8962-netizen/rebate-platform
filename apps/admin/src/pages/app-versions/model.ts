@@ -19,7 +19,41 @@ export const RAISE_OPERATION = 'content.app_version.raise_min_supported_version'
 export const MENU_ID = 'app-versions';
 
 export const EDITABLE_PLATFORMS: readonly EditablePlatform[] = ['ios', 'android', 'harmony'];
-const CHANNELS: readonly ChannelCode[] = ['appstore', 'official', 'huawei', 'agc'];
+
+/**
+ * 各可编辑端有哪些渠道（契约 install_channel 各值说明），【新增】对话框按它给渠道。satisfies 让
+ * 少写一端、渠道写错或某端没有渠道时编译不过。
+ */
+export const PLATFORM_CHANNELS = {
+  ios: ['appstore'],
+  android: ['official', 'huawei'],
+  harmony: ['agc'],
+} as const satisfies Record<EditablePlatform, readonly [ChannelCode, ...ChannelCode[]]>;
+
+/** 契约里每个渠道都要归到上表某一端；漏了一个时这里成了 never，下面的 CHANNELS 编译不过。 */
+type EveryChannel = [
+  Exclude<ChannelCode, (typeof PLATFORM_CHANNELS)[EditablePlatform][number]>,
+] extends [never]
+  ? ChannelCode
+  : never;
+const CHANNELS: readonly EveryChannel[] = ['appstore', 'official', 'huawei', 'agc'];
+
+/** 该端可选的渠道。 */
+export function channelsOf(platform: EditablePlatform): readonly ChannelCode[] {
+  return PLATFORM_CHANNELS[platform];
+}
+
+/**
+ * 选了端之后渠道停在哪：该端只有一个渠道时直接选好；原来选的渠道属于该端时保留；否则清空。
+ */
+export function channelAfter(
+  platform: EditablePlatform,
+  current: ChannelCode | undefined,
+): ChannelCode | undefined {
+  const offered = channelsOf(platform);
+  if (offered.length === 1) return offered[0];
+  return current !== undefined && offered.includes(current) ? current : undefined;
+}
 
 export function rowUrl(platform: string, channel: string): string {
   return `${LIST_URL}/${encodeURIComponent(platform)}/${encodeURIComponent(channel)}`;
