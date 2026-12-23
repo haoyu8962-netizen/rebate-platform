@@ -332,4 +332,124 @@ describe('the conversion port the open and the convert share (B1-06zu)', () => {
       expect(unionReads.prepare.mock.calls).toEqual([[plan]]);
     },
   );
+
+  // B1-06zt: a jd open without a settled slot is one without a slot, never a fixed cache tag.
+  it('[AC-B1-06zt-UNIT#20] jd 的位没有定下来：缓存标签按没有推广位回 50301，不给固定文本', () => {
+    const { conversion } = port();
+    for (const noRebate of [false, true]) {
+      expect(() => conversion.cacheTag!(jdOwner(), noRebate)).toThrow(
+        expect.objectContaining({ code: 50301 }),
+      );
+      expect(conversion.slotPid!(jdOwner(), noRebate)).toBeUndefined();
+    }
+  });
+
+  it('[AC-B1-06zt-UNIT#21] jd 报告授权时定下的位，缓存命中也是它', async () => {
+    const { conversion, state } = port();
+    const owner = jdOwner();
+    await conversion.authorize!(authorization(owner, false));
+    state.slot = { pid: 'synthetic-jd-2', union_account_id: ACCOUNT_X };
+    expect(conversion.slotPid!(owner, false)).toBe('synthetic-jd-1');
+    expect(conversion.slotPid!(owner, false, H5_JUMP)).toBe('synthetic-jd-1');
+  });
+
+  function authorization(owner: LinkOpenOwnerResult, noRebate: boolean, executor?: Kysely<DB>) {
+    return {
+      caller: { appId: 'synthetic-app', userId: USER, deviceId: null },
+      owner,
+      noRebate,
+      client: 'ios',
+      installed: 'unknown',
+      traceId: 'synthetic-trace',
+      executor,
+    } as unknown as Parameters<NonNullable<ReturnType<typeof port>['conversion']['authorize']>>[0];
+  }
+
+  const H5_JUMP = {
+    primary: { type: 'h5' as const, value: 'https://example.test/jump' },
+    fallbacks: [],
+    expire_at: '2032-04-01T00:10:00.000Z',
+  };
+
+  /** The caller's active Taobao binding on ACCOUNT_X, on an in-memory query stub. */
+  async function withBinding(run: (executor: Kysely<DB>) => Promise<void>, account = ACCOUNT_X) {
+    const driver = new DummyDriver();
+    const connection = await driver.acquireConnection();
+    connection.executeQuery = async <Row>(query: CompiledQuery) => {
+      if (!query.sql.includes('from "union_bindings"')) throw new Error('unit: unexpected query');
+      // The relation is read apart from the projection: `account` is the binding's by then.
+      const moved = query.sql.startsWith('select "relation_id"');
+      const union_account_id = moved ? account : ACCOUNT_X;
+      return { rows: [{ status: 'active', relation_id: '42', union_account_id }] as Row[] };
+    };
+    driver.acquireConnection = async () => connection;
+    const executor = new Kysely<DB>({
+      dialect: {
+        createDriver: () => driver,
+        createAdapter: () => new PostgresAdapter(),
+        createIntrospector: (handle) => new PostgresIntrospector(handle),
+        createQueryCompiler: () => new PostgresQueryCompiler(),
+      },
+    });
+    try {
+      await run(executor);
+    } finally {
+      await executor.destroy();
+    }
+  }
+
+  function taobaoOwner(promo: boolean): LinkOpenOwnerResult {
+    return {
+      link: {
+        app_id: 'synthetic-app',
+        platform: 'taobao',
+        link_id: 'synthetic-link',
+        user_id: USER,
+        pid_scene: 'self_buy',
+        lk: null,
+        expire_at: new FixedClock('2032-04-02T00:00:00.000Z').now(),
+        promo_url: promo ? 'https://s.click.taobao.com/synthetic' : null,
+        promo_url_fetched_at: promo ? new FixedClock('2032-04-01T00:00:00.000Z').now() : null,
+      },
+      identitySnapshot: { user_id: USER, pid: 'mm_7_7_7', pid_scene: 'self_buy' },
+    } as unknown as LinkOpenOwnerResult;
+  }
+
+  const taokeJump = (pid: string) => ({
+    ...H5_JUMP,
+    primary: { type: 'sdk' as const, value: '', sdk: { taoke: { pid } } },
+  });
+
+  it('[AC-B1-06zt-UNIT#22] 淘宝：openByCode 报告指令带的位，走我方推广链接报告快照的位，缓存命中看缓存的指令', async () => {
+    await withBinding(async (executor) => {
+      const { conversion, state } = port();
+      state.slot = SLOT_X;
+      type Jump = Parameters<NonNullable<typeof conversion.slotPid>>[2];
+      const byCode = taobaoOwner(false);
+      await conversion.authorize!(authorization(byCode, false, executor));
+      expect(conversion.slotPid!(byCode, false)).toBe(SLOT_X.pid);
+      expect(conversion.slotPid!(byCode, false, taokeJump('mm_1_2_9') as unknown as Jump)).toBe(
+        'mm_1_2_9',
+      );
+      const byUrl = taobaoOwner(true);
+      await conversion.authorize!(authorization(byUrl, false, executor));
+      expect(conversion.slotPid!(byUrl, false)).toBe('mm_7_7_7');
+      expect(conversion.slotPid!(byUrl, false, H5_JUMP)).toBe('mm_7_7_7');
+      // no_rebate never goes through our promotion link.
+      const plain = taobaoOwner(true);
+      await conversion.authorize!(authorization(plain, true, executor));
+      expect(conversion.slotPid!(plain, true)).toBe(SLOT_X.pid);
+      expect(conversion.slotPid!(taobaoOwner(false), false)).toBeUndefined();
+    });
+  });
+
+  it('[AC-B1-06zt-UNIT#23] 淘宝：两次读绑定之间换了账号，relation_id 与位配不成对：报告没有用位', async () => {
+    await withBinding(async (executor) => {
+      const { conversion, state } = port();
+      state.slot = SLOT_X;
+      const owner = taobaoOwner(false);
+      await conversion.authorize!(authorization(owner, false, executor));
+      expect(conversion.slotPid!(owner, false)).toBeNull();
+    }, ACCOUNT_Y);
+  });
 });
