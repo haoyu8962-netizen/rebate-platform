@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   acquireTestRedis,
   createTestDatabase,
@@ -336,3 +336,77 @@ it('[AC-B1-15ze#53] 银行卡户名不符遇冷静期，不预占、不核验，
   expect(kit.verify).toHaveBeenCalledTimes(0);
   expect(kit.query).toHaveBeenCalledTimes(0);
 });
+
+for (const [n, outcome, day] of [
+  [60, 'mismatch', 45],
+  [61, 'match', 45],
+  [62, 'mismatch', 51],
+] as const) {
+  const reuse = day === 45;
+  it(`[AC-B1-15ze#${n}] 银行卡跨键复核 ${outcome}，同键再次复用遇注销，距第二次 10007 已过 ${day - 20} 天时${reuse ? '沿用原记录' : '重新核验'}`, async () => {
+    const f = await fixture(kit);
+    const key = randomUUID();
+    const body = bankBody(card(randomInt(1, 1_000_000_000)));
+    const send = () => f.submit(body, key);
+    const origin = await seedAttempt(kit, f, { status: 'unknown', cardNo: body.card_no });
+    const original = {
+      id: origin.id,
+      idempotency_key: origin.idempotency_key,
+      verify_date: origin.verify_date,
+      status: outcome === 'match' ? 'matched' : 'mismatched',
+    };
+    const unchanged = async () => {
+      await unstored(kit.db, f.appId, key);
+      expect(await state(kit, f)).toEqual({ accounts: [], changes: [] });
+      expect(await f.attempts()).toMatchObject([original]);
+      expect(kit.query).toHaveBeenCalledTimes(1);
+      expect(kit.verify).toHaveBeenCalledTimes(0);
+    };
+    const first = await deletion(kit, f.appId, f.uid);
+    let applied: Awaited<ReturnType<typeof response>> | undefined;
+    kit.query.mockImplementationOnce(async () => {
+      applied = await response(first.apply);
+      return outcome;
+    });
+    expect(await response(send)).toMatchObject(cooling);
+    expect(applied).toMatchObject({ code: 0 });
+    await unchanged();
+    expect(await response(first.cancel)).toMatchObject({ code: 0 });
+
+    // 第 20 天先复用原记录，注销在保存账号或幂等结果之前生效。
+    const dayMs = 86_400_000;
+    kit.clock.advanceMs(20 * dayMs);
+    const second = await deletion(kit, f.appId, f.uid);
+    const [result, appliedAgain] = await interleave(
+      kit.db,
+      userLock(f.appId, f.uid),
+      send,
+      second.apply,
+    );
+    expect(await response(second.apply, appliedAgain)).toMatchObject({ code: 0 });
+    expect(await response(send, result)).toMatchObject(cooling);
+    await unchanged();
+
+    // 第 22 天撤回，30 天仍从第 20 天的 10007 起算。
+    kit.clock.advanceMs(2 * dayMs);
+    const current = await deletion(kit, f.appId, f.uid);
+    expect(await response(current.cancel)).toMatchObject({ code: 0 });
+    kit.clock.advanceMs((day - 22) * dayMs);
+    const saved = !reuse || outcome === 'match';
+    expect(await response(send)).toMatchObject({ code: saved ? 0 : 30307 });
+    expect(kit.verify).toHaveBeenCalledTimes(reuse ? 0 : 1);
+    expect(kit.query).toHaveBeenCalledTimes(1);
+    expect(await f.attempts()).toMatchObject(
+      reuse ? [original] : [original, { idempotency_key: key, status: 'matched' }],
+    );
+    expect(await f.idempotency(key)).toMatchObject([{ status: 'completed' }]);
+    const { accounts } = await state(kit, f);
+    expect(accounts).toHaveLength(saved ? 1 : 0);
+    if (saved) {
+      expect(accounts[0]).toMatchObject({
+        is_current: true,
+        bank_card_hmac: kit.crypto.blindIndex(body.card_no, BANK_CONTEXT),
+      });
+    }
+  });
+}

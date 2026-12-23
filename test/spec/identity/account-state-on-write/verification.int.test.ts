@@ -5,6 +5,7 @@ import {
   type TestDatabase,
   type TestRedis,
 } from '@couli/db/testing';
+import { accountingDate } from '@couli/domain';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { client, nothingMoved } from '../../payout/withdraw-no-step-up/kit.ts';
@@ -192,3 +193,58 @@ it('[AC-B1-15ze#55] 当日实名已满三次，冷静期不存结果，撤回后
   const counter = names.redis.namespace('realname_attempts');
   expect(await counter.get(`${f.appId}:2026-09-29:${f.uid}`)).toBe('3');
 });
+
+for (const [n, outcome, cancelHour, submitHour] of [
+  [57, 'match', 47, 47],
+  [57, 'mismatch', 47, 47],
+  [58, 'match', 49, 49],
+  [58, 'mismatch', 49, 49],
+  [59, 'match', 30, 49],
+] as const) {
+  const reuse = submitHour === 47;
+  it(`[AC-B1-15ze#${n}] 实名 ${outcome} 遇注销，第 ${cancelHour} 小时撤回，第 ${submitHour} 小时同键提交${reuse ? '沿用原结果' : '重新核验并计次'}`, async () => {
+    real.reset(names);
+    names.clock.set('2026-09-30T02:00:00+08:00');
+    kit.clock.set(names.clock.now());
+    const start = names.clock.now().getTime();
+    const atHour = (hour: number) => {
+      names.clock.set(new Date(start + hour * 3_600_000));
+      kit.clock.set(names.clock.now());
+    };
+    const f = await real.fixture(names);
+    const key = randomUUID();
+    const submit = () => f.submit(real.BODY, key);
+    const counter = names.redis.namespace('realname_attempts');
+    const count = async () => {
+      const day = accountingDate(names.clock.now());
+      return Number((await counter.get(`${f.appId}:${day}:${f.uid}`)) ?? '0');
+    };
+    const d = await deletion(kit, f.appId, f.uid);
+    let applied: Awaited<ReturnType<typeof response>> | undefined;
+    const next = outcome === 'match' ? 'mismatch' : 'match';
+    names.vendor.mockImplementationOnce(async () => {
+      applied = await response(d.apply);
+      // 首次提交后两小时才收到核验结果，保存期仍从提交时算。
+      atHour(2);
+      return { outcome, provider: 'test-two-elements' };
+    });
+    names.vendor.mockResolvedValue({ outcome: next, provider: 'test-two-elements' });
+    expect(await response(submit)).toMatchObject(cooling);
+    expect(applied).toMatchObject({ code: 0 });
+    expect(names.vendor).toHaveBeenCalledTimes(1);
+    expect(await count()).toBe(1);
+    expect(await f.rows()).toEqual([]);
+    await unstored(kit.db, f.appId, key);
+
+    atHour(cancelHour);
+    const current = await deletion(kit, f.appId, f.uid);
+    expect(await response(current.cancel)).toMatchObject({ code: 0 });
+    atHour(submitHour);
+    expect(await count()).toBe(0);
+    const match = (reuse ? outcome : next) === 'match';
+    expect(await response(submit)).toMatchObject({ code: match ? 0 : 30406 });
+    expect(names.vendor).toHaveBeenCalledTimes(reuse ? 1 : 2);
+    expect(await count()).toBe(reuse ? 0 : 1);
+    expect(await f.rows()).toMatchObject([{ status: match ? 'verified' : 'failed' }]);
+  });
+}
