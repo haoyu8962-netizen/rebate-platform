@@ -3764,6 +3764,62 @@ it(
     expect(other.stderr).toContain('failure breaker');
     expect(turnHomes(fx)).toEqual([]);
 
+    // A dry run gets past the breaker and uses nothing up.
+    const dry = codexRun(fx, [...review('general'), '--dry-run']);
+    expect(dry.status, dry.stderr).toBe(0);
+    // A call that started this round and left no record: the round starts no second one, and the
+    // refused call does not give the other's round back.
+    const stateFile = join(fx.runs, 'state', `${TASK}.json`);
+    const counted = readFileSync(stateFile, 'utf8');
+    const start = ['breakers', TASK, '--engine', 'codex', '--review-type', 'general', '--call'];
+    expect(trustedState(fx, [...start, 'gone']).status).toBe(0);
+    const repeated = codexRun(fx, review('general'));
+    expect(repeated.status, repeated.stderr).toBe(2);
+    expect(repeated.stderr).toContain('failure breaker');
+    expect(turnHomes(fx)).toEqual([]);
+    expect(trustedTaskState(fx)?.pending_bumps.at(-1)).toMatchObject({
+      outcome: null,
+      started_by: 'gone',
+    });
+    // Nor does a command refused for another reason, before it even gets to the breaker.
+    const misused = codexRun(fx, [...review('general'), '--confirm-round', 'abc1234']);
+    expect(misused.status, misused.stderr).toBe(2);
+    expect(trustedTaskState(fx)?.pending_bumps.at(-1)).toMatchObject({
+      outcome: null,
+      started_by: 'gone',
+    });
+    expect(trustedTaskState(fx)?.attempts[GENERAL_ROUND.kind]).toBe(1);
+
+    // The round is free again. A canary review counted no round and does not get this one; a
+    // state file that cannot be read lets nothing through.
+    writeFileSync(stateFile, counted);
+    const canary = codexRun(fx, review('general'), {
+      COULI_CANARY_RUN: join(fx.run, 'canary', '1'),
+    });
+    expect(canary.status, canary.stderr).toBe(2);
+    expect(canary.stderr).toContain('failure breaker');
+    writeFileSync(stateFile, '{}\n');
+    const unreadable = codexRun(fx, review('general'));
+    expect(unreadable.status, unreadable.stderr).toBe(2);
+    expect(unreadable.stderr).toContain('failure breaker');
+    expect(turnHomes(fx)).toEqual([]);
+    writeFileSync(stateFile, counted);
+
+    // Written into its round, then refused by the wrapper before codex starts: the round comes
+    // back and may be counted again.
+    const brief = join(fx.run, 'brief.md');
+    const text = readFileSync(brief, 'utf8');
+    rmSync(brief);
+    const unbriefed = codexRun(fx, review('general'));
+    writeFileSync(brief, text);
+    expect(unbriefed.status, unbriefed.stderr).toBe(2);
+    expect(unbriefed.stderr).toContain('task brief missing');
+    expect(turnHomes(fx)).toEqual([]);
+    const given = trustedTaskState(fx)?.pending_bumps.at(-1);
+    expect(given).toMatchObject({ outcome: 'refused' });
+    expect(given?.['started_by']).toBe(given?.['call']);
+    expect(bumpThenClear(fx, GENERAL_ROUND)).toBe(0);
+
     // The released call fails the same way: its round comes back, the breaker does not open up.
     const released = codexRun(fx, review('general'), { FAKE_CODEX_SCENARIO: 'fail' });
     expect(released.status, released.stderr).toBe(10);

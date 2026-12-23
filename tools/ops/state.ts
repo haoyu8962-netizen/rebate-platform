@@ -16,7 +16,8 @@
 //   node tools/ops/state.ts bump-attempt <id> review --review-type money|general|contract|spec-test
 //                                        [--engine codex|claude-independent]
 //   node tools/ops/state.ts breakers <id> [--engine codex|claude-independent]
-//                                    [--review-type money|general|contract|spec-test]
+//                                    [--review-type money|general|contract|spec-test
+//                                     (--call <call id> | --dry-run)]
 //   node tools/ops/state.ts settle <id> --meta <meta.json>
 //   node tools/ops/state.ts opus-run <id> --run-id <x> --outcome ok|no-output|timeout|capacity
 //                                         --risk RV0|RV1|RV2
@@ -129,9 +130,14 @@
 // CT-06zzzzzzzzc): NO_OUTPUT_RELEASES names the task, the engine, the counter and the calls that
 // opened the breaker; nothing outside this file adds to it. It lets one `bump-attempt` and the
 // call bumped by it through, only while those calls are the last finished ones of that engine.
-// Whatever that call ends with uses the release up, also when it dies without a trace; only a
-// round given back because the runner refused the call before it started does not. The limits,
-// the cap of 10 calls and what counts as a call without output are unchanged.
+// `breakers … --review-type <type> --call <call id>`, which codex-run.sh runs before it starts,
+// writes the call id into that round (`started_by`) under the state lock, so the same round never
+// starts a second call, at the same time or after the first one died without a trace. The release
+// is used up by then, whatever the call ends with; only the same call, refused before it started,
+// gives the round back. Any later call of that engine in the run directory, finished or not, uses
+// it up as well, and a state file that cannot be read releases nothing. `--dry-run` checks and
+// writes nothing. The limits, the cap of 10 calls and
+// what counts as a call without output are unchanged.
 //
 // Engines (owner decision 2026-10-21, ops/approvals.yaml id 36): a call of tools/agent/
 // claude-run.sh (a fresh, independent Claude context standing in for Codex) records
@@ -256,6 +262,8 @@ export type PendingBump = {
   released_at?: string;
   /** `refused` only: the runner's id of the refused call (`release --call`, CT-06zzzu). */
   call?: string;
+  /** A released round only (NO_OUTPUT_RELEASES): the runner's id of the one call it started. */
+  started_by?: string;
 };
 
 const PENDING_OUTCOMES = ['refunded', 'kept', 'superseded', 'refused'] as const;
@@ -432,10 +440,11 @@ export function parseState(raw: unknown, file: string): TaskState {
       (e.consumed_by === null) !== (e.outcome === null) ||
       (e.reason !== undefined && typeof e.reason !== 'string') ||
       (e.released_at !== undefined && typeof e.released_at !== 'string') ||
-      (e.call !== undefined && typeof e.call !== 'string')
+      (e.call !== undefined && typeof e.call !== 'string') ||
+      (e.started_by !== undefined && typeof e.started_by !== 'string')
     ) {
       bad(
-        `pending_bumps[${i}] must be {kind, engine, bumped_at, consumed_by, outcome[, reason, released_at, call]}`,
+        `pending_bumps[${i}] must be {kind, engine, bumped_at, consumed_by, outcome[, reason, released_at, call, started_by]}`,
       );
     }
   });
@@ -975,6 +984,9 @@ export function releaseRound(
     }
     const pick = latestPendingBump(bumps, kind, engine, now.getTime(), BUMP_MATCH_WINDOW_MS);
     if (pick < 0) return { state: prev, released: false };
+    // The one call of a released round is another call: that round is used (CT-06zzzzzzzzc).
+    const startedBy = bumps[pick]?.started_by;
+    if (startedBy !== undefined && startedBy !== call) return { state: prev, released: false };
     const at = now.toISOString();
     const next: TaskState = {
       ...prev,
@@ -1247,8 +1259,8 @@ export function settleCall(id: string, meta: CallMeta, now: Date = new Date()): 
   });
 }
 
-/** Finished call metas of a run directory: meta.<mode>.json and attempts/<n>/meta.json. */
-export function runCallMetas(runDir: string): CallMeta[] {
+/** Where the calls of a run directory are recorded: meta.<mode>.json and attempts/<n>/meta.json. */
+function callMetaFiles(runDir: string): string[] {
   const files: string[] = [];
   for (const mode of ['impl', 'review']) files.push(join(runDir, `meta.${mode}.json`));
   const archive = join(runDir, 'attempts');
@@ -1257,8 +1269,13 @@ export function runCallMetas(runDir: string): CallMeta[] {
       if (/^[0-9]+$/.test(name)) files.push(join(archive, name, 'meta.json'));
     }
   }
+  return files;
+}
+
+/** Finished call metas of a run directory. */
+export function runCallMetas(runDir: string): CallMeta[] {
   const metas = new Map<string, CallMeta>();
-  for (const file of files) {
+  for (const file of callMetaFiles(runDir)) {
     if (!existsSync(file)) continue;
     const meta = parseCallMeta(readJsonFile(file));
     if (meta !== null) metas.set(`${meta.engine ?? 'codex'}:${meta.mode}:${meta.started_at}`, meta);
@@ -1301,7 +1318,7 @@ export type BreakerCall = { kind: AttemptKind; stage: 'bump' | 'run' };
  * The unused release of a task and engine, or null. `metas` are all finished calls of that engine,
  * oldest first: the last ones must be exactly the calls the release names. A round counted since
  * then has used it, unless the runner refused that call before it started; the call about to run
- * needs exactly that one pending round.
+ * needs exactly that one pending round, which no call has started yet.
  */
 function unusedRelease(
   id: string,
@@ -1314,16 +1331,52 @@ function unusedRelease(
   const last = metas.slice(-release.after.length).map((m) => m.started_at);
   if (last.length !== release.after.length) return null;
   if (last.some((at, i) => at !== release.after[i])) return null;
+  if (startedSince(id, release)) return null;
+  let bumps: PendingBump[];
+  try {
+    bumps = readState(id)?.pending_bumps ?? [];
+  } catch {
+    // A state file that cannot be read says nothing about the round: not released.
+    return null;
+  }
+  const taken = roundsSince(bumps, release);
+  if (stage === 'bump') return taken.length === 0 ? release : null;
+  const [round] = taken;
+  if (taken.length !== 1 || round === undefined) return null;
+  return round.outcome === null && round.started_by === undefined ? release : null;
+}
+
+/**
+ * True when the run directory shows a call of the release's engine that started after the calls it
+ * names, also one without an end (meta.json of a call that died or still runs), or a record that
+ * cannot be read. It holds without the state file. The call about to start has written no
+ * meta.json yet: codex-run.sh checks the breakers first.
+ */
+function startedSince(id: string, release: NoOutputRelease): boolean {
+  const dir = join(runsDir(), id);
   const since = Date.parse(release.after.at(-1) ?? '');
-  const taken = (readState(id)?.pending_bumps ?? []).filter(
+  return [join(dir, 'meta.json'), ...callMetaFiles(dir)].some((file) => {
+    if (!existsSync(file)) return false;
+    try {
+      const meta = readJsonFile(file) as { engine?: unknown; started_at?: unknown };
+      const engine = meta.engine === 'claude-independent' ? 'claude-independent' : 'codex';
+      return engine === release.engine && !(Date.parse(String(meta.started_at)) <= since);
+    } catch {
+      return true;
+    }
+  });
+}
+
+/** The rounds counted after the calls a release names, without those refused before they started. */
+function roundsSince(bumps: PendingBump[], release: NoOutputRelease): PendingBump[] {
+  const since = Date.parse(release.after.at(-1) ?? '');
+  return bumps.filter(
     (b) =>
       b.kind === release.kind &&
-      b.engine === engine &&
+      b.engine === release.engine &&
       b.outcome !== 'refused' &&
       !(Date.parse(b.bumped_at) <= since),
   );
-  if (stage === 'bump') return taken.length === 0 ? release : null;
-  return taken.length === 1 && taken[0]?.outcome === null ? release : null;
 }
 
 export type TaskCalls = {
@@ -1372,7 +1425,9 @@ export function taskCalls(id: string, engine: Engine = 'codex', call?: BreakerCa
       releasedBy = release.approval;
     } else {
       const note =
-        release === null ? '' : `（approvals ${release.approval} 放行的 1 次代码评审还没用）`;
+        release === null || call !== undefined
+          ? ''
+          : `（approvals ${release.approval} 放行的 1 次代码评审还没用）`;
       reasons.push({
         breaker: 'no_output',
         message: `${id}: ${independent}连续 ${consecutive} 次调用没有产出（规划/11 §2.5）；停止该任务并报告${note}`,
@@ -1386,6 +1441,37 @@ export function taskCalls(id: string, engine: Engine = 'codex', call?: BreakerCa
     reasons,
     ...(releasedBy === undefined ? {} : { released_by: releasedBy }),
   };
+}
+
+/**
+ * The breaker check of a call about to start (`breakers … --call`). When only a release lets it
+ * through, the call is written into its round under the state lock, and a second call of that
+ * round is refused. A lock that cannot be had refuses too (BreakerError): codex-run.sh takes any
+ * other failure of this check for a warning and would start the call unregistered.
+ */
+export function startCall(id: string, engine: Engine, kind: AttemptKind, call: string): TaskCalls {
+  const check = (): TaskCalls => taskCalls(id, engine, { kind, stage: 'run' });
+  const first = check();
+  if (first.released_by === undefined) return first;
+  try {
+    return withStateLock(id, () => {
+      const calls = check();
+      const release = NO_OUTPUT_RELEASES.find((r) => r.approval === calls.released_by);
+      const prev = readState(id);
+      if (release === undefined || prev === null) return calls;
+      const bumps = prev.pending_bumps ?? [];
+      const [round] = roundsSince(bumps, release);
+      writeStateLocked({
+        ...prev,
+        pending_bumps: bumps.map((b) => (b === round ? { ...b, started_by: call } : b)),
+        updated_at: new Date().toISOString(),
+      });
+      return calls;
+    });
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw new BreakerError(`${id}: approvals ${first.released_by} 放行的这次调用没能登记：${why}`);
+  }
 }
 
 export type MigrateOptions = {
@@ -1990,12 +2076,23 @@ function main(argv: string[]): number {
   }
   if (cmd === 'breakers') {
     const engine = parseEngine(values.engine);
-    // The runner names the review it is about to start; without a type nothing is released.
+    // Only the runner, which names the review it is about to start and its own call id (or says it
+    // is a dry run), can use a release.
     const type = values['review-type'];
-    const calls =
-      type === undefined
-        ? taskCalls(id, engine)
-        : taskCalls(id, engine, { kind: parseKindArg('breakers', 'review', type), stage: 'run' });
+    const call = values.call?.trim();
+    if (call === '') throw new UsageError('--call needs the id of the call about to start');
+    if (type === undefined && call !== undefined) {
+      throw new UsageError('breakers <id> --call needs --review-type');
+    }
+    if (call !== undefined && values['dry-run']) {
+      throw new UsageError('breakers <id> takes --call or --dry-run, not both');
+    }
+    const kind = type === undefined ? null : parseKindArg('breakers', 'review', type);
+    let calls = taskCalls(id, engine);
+    if (kind !== null && call !== undefined) calls = startCall(id, engine, kind, call);
+    else if (kind !== null && values['dry-run']) {
+      calls = taskCalls(id, engine, { kind, stage: 'run' });
+    }
     console.log(JSON.stringify({ ...calls, engine }));
     if (calls.reasons.length > 0) {
       throw new BreakerError(calls.reasons.map((r) => r.message).join('\n'));

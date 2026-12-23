@@ -992,6 +992,17 @@ function addReviews(id: string, calls: readonly ReviewCall[], from: number): voi
   });
 }
 
+/** Takes the state lock of the released task as another live writer would; returns its file. */
+function holdReleasedLock(): string {
+  const lock = join(runs, 'state-locks', `${RELEASED}.lock`);
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(
+    lock,
+    JSON.stringify({ pid: process.pid, acquired_at: new Date().toISOString(), token: 'held' }),
+  );
+  return lock;
+}
+
 const silent = (): ReviewCall[] => SILENT.map((at) => ({ at }));
 const NEXT = '2026-12-23T06:00:00Z';
 const run = { kind: 'code', stage: 'run' } as const;
@@ -1091,6 +1102,56 @@ it('[approvals 297] whatever the released call ends with, the breaker works as b
   cleared();
 });
 
+it('[approvals 297] a round that already ended, a later record or an unreadable state file: not released', () => {
+  const closed = (name: string): void => {
+    expect(taskCalls(RELEASED, 'codex', run).reasons, name).toHaveLength(1);
+    expect(taskCalls(RELEASED, 'codex', run).released_by, name).toBeUndefined();
+  };
+  const ready = (): void => {
+    reviews(RELEASED, silent());
+    bumpAttempt(RELEASED, 'code', before(NEXT));
+    expect(taskCalls(RELEASED, 'codex', run).released_by).toBe(297);
+  };
+  // The one round was settled by a call whose own record is gone.
+  ready();
+  const settled = readState(RELEASED);
+  if (settled === null) throw new Error('the round was counted');
+  const ended = { consumed_by: NEXT, outcome: 'refunded' as const };
+  writeState({
+    ...settled,
+    pending_bumps: (settled.pending_bumps ?? []).map((b) => ({ ...b, ...ended })),
+  });
+  closed('settled round');
+
+  // A later call of the engine, without an end: in each file a call is recorded in.
+  const dir = join(runs, RELEASED);
+  const started = (engine?: string) =>
+    JSON.stringify({ mode: 'review', started_at: NEXT, finished_at: null, engine });
+  for (const file of ['meta.json', 'meta.review.json', join('attempts', '4', 'meta.json')]) {
+    for (const engine of ['codex', undefined]) {
+      ready();
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), started(engine));
+      closed(file);
+      // The state file is no way around it.
+      removeDir(stateFile(RELEASED));
+      expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT)), file).toThrow(/没有产出/);
+    }
+    ready();
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), started('claude-independent'));
+    expect(taskCalls(RELEASED, 'codex', run).released_by, file).toBe(297);
+  }
+
+  ready();
+  writeFileSync(stateFile(RELEASED), '{}\n');
+  closed('unreadable state file');
+  const args = ['breakers', RELEASED, '--review-type', 'money', '--call', 'A'];
+  expect(runCli('state.ts', args, { COULI_RUNS: runs }).status).toBe(3);
+  expect(() => bumpAttempt(RELEASED, 'code', new Date(NEXT))).toThrow(/没有产出/);
+  cleared();
+});
+
 it('[approvals 297] nothing else is released: other kinds, engines, tasks, calls or the cap of 10', () => {
   reviews(RELEASED, silent());
   for (const kind of ['test', 'impl', 'handover', 'spec-test'] as const) {
@@ -1129,22 +1190,127 @@ it('[approvals 297] nothing else is released: other kinds, engines, tasks, calls
 });
 
 it(
-  '[approvals 297] the command line says the round is a released one, and names a review type to start it',
+  '[approvals 297] the command line: the round starts one call, named by its id; a dry run starts none',
   () => {
     const env = { COULI_RUNS: runs };
+    const state = (args: string[], extra: Record<string, string> = {}) =>
+      runCli('state.ts', args, { ...env, ...extra });
+    const start = (...rest: string[]) => state(['breakers', RELEASED, ...rest]);
+    const money = ['--review-type', 'money'];
+    const bump = () => state(['bump-attempt', RELEASED, 'review', ...money]);
+    const release = (call: string) =>
+      state(['release', RELEASED, 'review', ...money, '--reason', 'refused', '--call', call]);
+    const startedBy = () => readState(RELEASED)?.pending_bumps?.at(-1)?.started_by;
+
     reviews(RELEASED, silent());
-    const review = ['--review-type', 'money'];
-    const early = runCli('state.ts', ['breakers', RELEASED, ...review], env);
-    expect(early.status).toBe(3);
-    const bumped = runCli('state.ts', ['bump-attempt', RELEASED, 'review', ...review], env);
+    expect(start(...money, '--call', 'A').status).toBe(3);
+    const bumped = bump();
     expect(bumped.status, bumped.stderr).toBe(0);
     expect(bumped.stderr).toContain('approvals 297');
-    expect(runCli('state.ts', ['breakers', RELEASED], env).status).toBe(3);
-    const spec = ['breakers', RELEASED, '--review-type', 'spec-test'];
-    expect(runCli('state.ts', spec, env).status).toBe(3);
-    const now = runCli('state.ts', ['breakers', RELEASED, ...review], env);
-    expect(now.status, now.stderr).toBe(0);
-    expect(JSON.parse(now.stdout)).toMatchObject({ released_by: 297, engine: 'codex' });
+    // Without the review, or without a call, nothing is released.
+    expect(start().status).toBe(3);
+    expect(start(...money).status).toBe(3);
+    expect(start('--review-type', 'spec-test', '--call', 'A').status).toBe(3);
+    expect(start('--call', 'A').status).toBe(2);
+    expect(start(...money, '--call', 'A', '--dry-run').status).toBe(2);
+    // A dry run is let through and leaves the round as it is.
+    expect(start(...money, '--dry-run').status).toBe(0);
+    expect(startedBy()).toBeUndefined();
+
+    // A lock that cannot be had refuses (3), so the runner does not start an unregistered call.
+    const lock = holdReleasedLock();
+    const args = ['breakers', RELEASED, ...money, '--call', 'A'];
+    const locked = state(args, { COULI_STATE_LOCK_WAIT_MS: '50' });
+    expect(locked.status, locked.stderr).toBe(3);
+    expect(startedBy()).toBeUndefined();
+    removeDir(lock);
+
+    const first = start(...money, '--call', 'A');
+    expect(first.status, first.stderr).toBe(0);
+    expect(JSON.parse(first.stdout)).toMatchObject({ released_by: 297, engine: 'codex' });
+    expect(startedBy()).toBe('A');
+    // The first call died without a trace, or still runs: no second one, and it keeps its round.
+    for (const call of ['B', 'A']) expect(start(...money, '--call', call).status, call).toBe(3);
+    expect(start(...money, '--dry-run').status).toBe(3);
+    expect(release('B').stdout).toContain('nothing to release');
+    expect(bump().status).toBe(3);
+    // Refused before it started: the same call gives its round back, and the next may be counted.
+    expect(JSON.parse(release('A').stdout)).toMatchObject({ released: true });
+    expect(bump().status).toBe(0);
+    expect(start(...money, '--call', 'C').status).toBe(0);
+    expect(startedBy()).toBe('C');
+    cleared();
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[approvals 297] where no release is used the breaker check answers as before and writes nothing',
+  () => {
+    const env = { COULI_RUNS: runs };
+    const file = (id: string) =>
+      existsSync(stateFile(id)) ? readFileSync(stateFile(id), 'utf8') : null;
+    const other = 'F1-08czg';
+    const same = (id: string, engine: string, type: string, status: number): void => {
+      const args = ['breakers', id, '--engine', engine];
+      const was = file(id);
+      const plain = runCli('state.ts', args, env);
+      const named = runCli('state.ts', [...args, '--review-type', type, '--call', 'A'], env);
+      expect(plain.status, `${id} ${engine} ${type}`).toBe(status);
+      expect(named, `${id} ${engine} ${type}`).toEqual(plain);
+      expect(plain.stdout).not.toContain('released_by');
+      expect(file(id)).toBe(was);
+    };
+    // Another task, open and closed, with a counted round and without a state file.
+    reviews(other, silent());
+    same(other, 'codex', 'money', 3);
+    reviews(other, silent().slice(1));
+    same(other, 'codex', 'money', 0);
+    bumpAttempt(other, 'code', new Date(NEXT));
+    same(other, 'codex', 'money', 0);
+    // The released task: another kind of round, the other engine, and once the breaker is closed.
+    reviews(RELEASED, silent());
+    bumpAttempt(RELEASED, 'code', before(NEXT));
+    same(RELEASED, 'codex', 'spec-test', 3);
+    same(RELEASED, 'claude-independent', 'money', 0);
+    addReviews(RELEASED, [{ at: NEXT, ended: 'ok' }], 3);
+    same(RELEASED, 'codex', 'money', 0);
+    removeDir(join(runs, other));
+    removeDir(stateFile(other));
+    cleared();
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[approvals 297] of several calls started at the same time exactly one is let through',
+  async () => {
+    reviews(RELEASED, silent());
+    bumpAttempt(RELEASED, 'code', before(NEXT));
+    const calls = ['A', 'B', 'C', 'D', 'E', 'F'];
+    // Hold the state lock until all of them had time for a first look at the free round: each one
+    // has to look again once it has the lock.
+    const lock = holdReleasedLock();
+    const started = Promise.all(
+      calls.map(
+        (call) =>
+          new Promise<number | null>((resolve, reject) => {
+            const args = ['breakers', RELEASED, '--review-type', 'money', '--call', call];
+            const child = spawn(process.execPath, [join(OPS_DIR, 'state.ts'), ...args], {
+              env: { ...process.env, COULI_RUNS: runs },
+              stdio: 'ignore',
+            });
+            child.on('error', reject);
+            child.on('close', resolve);
+          }),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    removeDir(lock);
+    const codes = await started;
+    expect(codes.filter((code) => code === 0)).toHaveLength(1);
+    expect(codes.filter((code) => code === 3)).toHaveLength(calls.length - 1);
+    expect(readState(RELEASED)?.pending_bumps?.at(-1)?.started_by).toBe(calls[codes.indexOf(0)]);
     cleared();
   },
   CLI_TIMEOUT,
