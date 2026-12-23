@@ -1,0 +1,74 @@
+{
+  "risk_note": "F1-08czh (FU-TOTP-REPLAY-AS-WRONG, front end; BR-ID-34 same-step replay, BR-TEXT-14 table B 20003.totp_used, 08 13 section 13.11; orchestrator D10-4325, D10-4487). Follows F1-06zz on the server. The login second step, the first binding and the dynamic-code tier of the step-up dialog show the replay line, empty and focus the cells and keep the step; the next code is typed by hand, no SMS and no automatic retry. A login 20003 without that reason behaves as before. The binding page keeps its intro on a replay: the text about the lock shows for a wrong code only. The step-up result carries only a code, and on the dynamic-code tier 20003 can only be a replay by the contract, so the reason is not read; callers and types are unchanged, and so is the SMS tier. No request, amount, permission or write changes. Test machine at 1e716e2ba77f (made-up data): 575 files, 5838 tests green. Browser walk on the real shell and pages with a fake server at 1440 and 1280: replay, wrong code, right code in all three places, no console error, no horizontal overflow; no approve request on a replay, exactly one after the right code. Gemini 4 Neon read the screenshots and the diff: no P0, no P1. No real backend, authenticator app, staging or production was used; not an acceptance record. Rounds: test writing 1 of 3, spec review 1 of 2, implementation 1 of 3, money review 1 of 3. The full fast and integration runs are the PR's CI.",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (money, second account) at 1e716e2ba77f, 4 read calls: pass, no finding. Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex, written once. r1 (ec715ab9a) pass; one out-of-scope S2: case #3 waits only 100 ms before checking that nothing was re-sent (FU-TOTP-REPLAY-NO-AUTO-RETRY-TEST). Before the review the four cases ran on the implementation draft: all green; five broken variants (login cells not emptied, no 20003 branch in the login provider, dialog cells not emptied, dialog not focused, dialog with the wrong-code line) each turned the matching cases red."
+  },
+  "task": "F1-08czh",
+  "spec_commit": "e9dc9b626719fd741935089de5a789e6c286c39a",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "red_tests": [
+    "test/spec/frontend/admin-totp-replay/login.test.ts > [AC-F1-08czh-REPLAY#1] 登录第二步重放动态码：提示已用过、清空、停在第二步，换新码一次成功",
+    "test/spec/frontend/admin-totp-replay/login.test.ts > [AC-F1-08czh-REPLAY#2] 首次绑定重放动态码：同样提示、清空、停在绑定页，换新码绑定成功",
+    "test/spec/frontend/admin-totp-replay/step-up.test.ts > [AC-F1-08czh-REPLAY#3] 二次验证用动态码重放：提示已用过、清空并聚焦、没有重发入口，换新码后原操作只写一次",
+    "test/spec/frontend/admin-totp-replay/step-up.test.ts > [AC-F1-08czh-REPLAY#4] 同一弹窗里先重放再输错，提示换成验证码错误，两句不同时出现"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "e9dc9b626719fd741935089de5a789e6c286c39a",
+      "tree": "9d1a0c3bc90ee4def7f6e9686ad5fc939266e477",
+      "prop_seed": 20261001,
+      "started_at": "2026-12-23T03:29:56Z",
+      "finished_at": "2026-12-23T03:31:43Z",
+      "red_tests": [
+        "test/spec/frontend/admin-totp-replay/login.test.ts > [AC-F1-08czh-REPLAY#1] 登录第二步重放动态码：提示已用过、清空、停在第二步，换新码一次成功",
+        "test/spec/frontend/admin-totp-replay/login.test.ts > [AC-F1-08czh-REPLAY#2] 首次绑定重放动态码：同样提示、清空、停在绑定页，换新码绑定成功",
+        "test/spec/frontend/admin-totp-replay/step-up.test.ts > [AC-F1-08czh-REPLAY#3] 二次验证用动态码重放：提示已用过、清空并聚焦、没有重发入口，换新码后原操作只写一次",
+        "test/spec/frontend/admin-totp-replay/step-up.test.ts > [AC-F1-08czh-REPLAY#4] 同一弹窗里先重放再输错，提示换成验证码错误，两句不同时出现"
+      ],
+      "expected": [
+        "test/spec/frontend/admin-totp-replay/login.test.ts",
+        "test/spec/frontend/admin-totp-replay/step-up.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "0b176b1715bc63a4477561f53906fa2e80976cc15a316faf8ff376c86e402d30"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "0183ff0dd757ebe7012631b8067989b094e0ee4d",
+    "specs": "cc7c3d7d7c058a2a45cd3afe1059d7701481e167"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
