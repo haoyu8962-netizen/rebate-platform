@@ -83,7 +83,7 @@ function mount(native = false) {
   };
 }
 
-it('订单未同步只做自查，其他问题可去本人订单，取消后不重发', async () => {
+it('[AC-F1-12b-HELP#21] 订单未同步只做自查，其他问题可去本人订单，取消后不重发', async () => {
   const { calls, requests, tap } = mount(true);
   await screen.findByText('article');
   expect(screen.queryByRole('textbox')).toBeNull();
@@ -91,6 +91,7 @@ it('订单未同步只做自查，其他问题可去本人订单，取消后不�
   for (const issue of orderHelp.issues.slice(1)) {
     await tap(issue.label);
     expect(screen.getByText(issue.heading)).toBeTruthy();
+    if (issue.label === '还没结算') expect(screen.getByText(/等待联盟结算/)).toBeTruthy();
   }
   await tap(helpActions.orders.label);
   await screen.findByText(helpActions.orders.path);
@@ -121,12 +122,16 @@ it('[AC-B4-GUIDE-UNIT#1] 登录重挂保留已读编号，切课和返回目录�
   await tap(helpActions.backGuide);
   expect(await screen.findByText(guideTexts.progress(1, 5))).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: /第 2 课，看懂优惠券/ }));
+  expect(screen.getByText('上次').closest('button')).toBe(
+    screen.getByRole('button', { name: /第 2 课.*上次阅读/ }),
+  );
   await tap(guideTexts.resume(2));
   for (const item of lessons.slice(1)) {
     await screen.findByRole('heading', { name: item.title });
     await tap(item === lessons[4] ? guideTexts.finish : guideTexts.mark);
   }
   expect(await screen.findByText(guideTexts.complete)).toBeTruthy();
+  expect(screen.queryByText('上次')).toBeNull();
   expect(calls).not.toHaveBeenCalled();
 });
 
@@ -158,7 +163,7 @@ it('[AC-B4-GUIDE-UNIT#2] 按开关显示平台练习，取消留在原课，返�
   expect(requests).toEqual(['/v1/articles', '/v1/articles/help-article']);
 });
 
-it('没有 API 客户端时可以离线展开阅读，不调用原生', async () => {
+it('[AC-F1-12b-HELP#20] 没有 API 客户端时可以离线展开阅读，不调用原生', async () => {
   const call = vi.fn();
   render(
     <ApiProvider api={null}>
@@ -170,5 +175,7 @@ it('没有 API 客户端时可以离线展开阅读，不调用原生', async ()
   const last = screen.getByText(new RegExp(lessons[4].title));
   await user.click(last);
   expect(last.closest('details')?.open).toBe(true);
+  expect(screen.getByText(/等待联盟结算/)).toBeTruthy();
+  expect(screen.getByText(/优惠券金额和券后价/).textContent).not.toContain('有效期');
   expect(call).not.toHaveBeenCalled();
 });

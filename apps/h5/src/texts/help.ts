@@ -16,11 +16,11 @@ export const helpTexts = {
   emptyTitle: '暂无常见问题',
   emptyDescription: '问题发布后会显示在这里',
   /** Support card at the bottom of the help home. */
-  supportTitle: '没找到答案？',
-  supportDescription: '联系客服，人工帮你看',
-  contactSupport: '联系客服',
+  supportTitle: t('help.no_answer.title'),
+  supportDescription: t('help.no_answer.desc'),
+  contactSupport: t('help.contact_cs'),
   /** Support entry under an article. */
-  articleSupport: '还有问题，联系客服',
+  articleSupport: t('help.article.more_help'),
   /** Tag next to the date of an article. */
   articleTag: '帮助',
   /** "Updated on" line of an article; `date` is the Beijing calendar date. */
@@ -55,7 +55,7 @@ export const orderHelp = {
       heading: '收到商品后，还要等平台结算',
       steps: [
         '在购物平台确认收货状态，看看这笔订单有没有正在处理的售后。',
-        '在凑狸查看订单进度。等待结算时，预估返利还没有入账。',
+        '在凑狸查看订单进度。等待联盟结算时，预估返利还没有入账。',
       ],
     },
     {

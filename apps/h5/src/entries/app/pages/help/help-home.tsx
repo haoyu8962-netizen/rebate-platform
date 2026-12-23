@@ -15,6 +15,7 @@ import type { H5ApiClient } from '../../../../shared/api/index.ts';
 import { t } from '../../../../shared/texts.ts';
 import { helpTexts } from '../../../../texts/help.ts';
 import { CategoryFilters } from '../category-filters.tsx';
+import { loadFailureDescription } from '../load-failure.ts';
 import { OrderHelp } from './order-help.tsx';
 import { CenteredState, ChatIcon, Page } from './parts.tsx';
 import { useNavigate } from './router.ts';
@@ -133,7 +134,7 @@ export function HelpHome({
         <ErrorState
           icon={<AlertIcon />}
           title={helpTexts.loadFailedTitle}
-          description={helpTexts.loadFailedDescription}
+          description={loadFailureDescription(list.error)}
           action={{ label: helpTexts.retry, onClick: () => void list.refetch() }}
         />
       </CenteredState>

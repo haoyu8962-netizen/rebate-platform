@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../../../shared/api/app-api.ts';
 import { createApiClient } from '../../../../shared/api/index.ts';
 import { createQueryClient, createQueryProvider } from '../../../../shared/query.ts';
+import { t } from '../../../../shared/texts.ts';
 import { helpTexts } from '../../../../texts/help.ts';
 import { HelpPage } from './index.ts';
 import type { HelpBridge } from './parts.tsx';
@@ -72,14 +73,18 @@ const outsideApp: HelpBridge = {
   call: () => Promise.reject(new Error('unexpected call')),
 };
 
-function mount(api: ReturnType<typeof fakeApi>['api'], route = '/help?article_id=a') {
+function mount(
+  api: ReturnType<typeof fakeApi>['api'],
+  route = '/help?article_id=a',
+  bridge = outsideApp,
+) {
   const client = createQueryClient();
   clients.push(client);
   return render(
     createQueryProvider(
       <ApiProvider api={api}>
         <MemoryRouter initialEntries={[route]}>
-          <HelpPage bridge={outsideApp} />
+          <HelpPage bridge={bridge} />
           <GoHome />
         </MemoryRouter>
       </ApiProvider>,
@@ -149,7 +154,14 @@ it('[AC-B4-HELP-UNIT#1] 分类按契约请求，分开缓存、翻页，分类�
   mount(api, '/help');
   const tap = async (name: string) => user.click(await screen.findByRole('button', { name }));
   await screen.findByText('全部列表');
-  for (const name of ['新手教程', '返利与结算', '订单与找回', '提现', '邀请好友', '账号与隐私']) {
+  for (const name of [
+    '新手教程',
+    '返利与结算',
+    t('help.section.orders_claims.name'),
+    '提现',
+    '邀请好友',
+    '账号与隐私',
+  ]) {
     expect(screen.getByRole('button', { name })).toBeTruthy();
   }
   await tap('提现');
@@ -169,6 +181,9 @@ it('[AC-B4-HELP-UNIT#1] 分类按契约请求，分开缓存、翻页，分类�
   await screen.findByText('邀请列表第二页');
   await tap('账号与隐私');
   await screen.findByText(helpTexts.loadFailedTitle);
+  expect(screen.getByRole('alert').textContent).toBe(
+    t('state.load_failed.title') + t('error.50001'),
+  );
   await tap(helpTexts.retry);
   await screen.findByText(helpTexts.emptyTitle);
   await tap(helpTexts.all);
@@ -190,4 +205,39 @@ it('[AC-B4-HELP-UNIT#1] 分类按契约请求，分开缓存、翻页，分类�
     account,
     { ...all, cursor: 'all-next' },
   ]);
+});
+
+it('[AC-F1-12b-HELP#23] 客服卡和文章入口沿用帮助字典', async () => {
+  const bridge = {
+    ...outsideApp,
+    isInApp: () => true,
+    has: (method: string) => (method === 'cs.open' ? method : null),
+  } as unknown as HelpBridge;
+  const http = fakeApi([() => reply({ ...summary, body })]);
+  mount(http.api, '/help', bridge);
+  await screen.findByText('title a');
+  expect(screen.getByText(t('help.no_answer.title'))).toBeTruthy();
+  expect(screen.getByText(t('help.no_answer.desc'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('help.contact_cs') })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'title a' }));
+  expect(await screen.findByRole('button', { name: t('help.article.more_help') })).toBeTruthy();
+});
+
+it('[AC-F1-12b-HELP#41] 首页无错误码用加载失败说明，重试有原因码时只显示对应说明', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('', { status: 502 }))
+    .mockResolvedValueOnce(reply({ reason: 'bank_vendor' }, 50301, 503));
+  const api = createApiClient({
+    baseUrl: 'https://api.example.invalid',
+    headers: () => ({}),
+    fetch,
+  });
+  mount(api, '/help');
+  const title = t('state.load_failed.title');
+  expect((await screen.findByRole('alert')).textContent).toBe(title + t('state.load_failed.desc'));
+  await userEvent.click(screen.getByRole('button', { name: t('state.retry') }));
+  await screen.findByText(t('error.50301.bank_vendor'));
+  expect(screen.getByRole('alert').textContent).toBe(title + t('error.50301.bank_vendor'));
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

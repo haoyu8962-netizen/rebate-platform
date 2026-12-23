@@ -378,7 +378,16 @@ export default function Guide({
                   {done ? copy.read : String(i + 1).padStart(2, '0')}
                 </span>
               }
-              trailing={<ChevronIcon />}
+              trailing={
+                <>
+                  {!done && resume === i && (
+                    <span className="text-couli-caption leading-couli-caption">
+                      {copy.recentMark}
+                    </span>
+                  )}
+                  <ChevronIcon />
+                </>
+              }
               onClick={() => openLesson(i)}
             />
           );
