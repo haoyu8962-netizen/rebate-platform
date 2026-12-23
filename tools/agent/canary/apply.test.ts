@@ -1,9 +1,9 @@
 // Unit tests for the review canary applier (CT-06zzzza; FU-REVIEW-CANARY, D10-886 / D10-1011).
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import {
   type AddedLine,
   type Landing,
@@ -26,7 +26,20 @@ import { REPO } from '../testing/fixture.ts';
 
 const dirs: string[] = [];
 
+/** Runs before the next write of the code under test in this process; null: writes are untouched. */
+const beforeWrite = vi.hoisted((): { run: ((path: string) => void) | null } => ({ run: null }));
+
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const writeFileSync: typeof fs.writeFileSync = (path, ...rest) => {
+    beforeWrite.run?.(String(path));
+    fs.writeFileSync(path, ...rest);
+  };
+  return { ...fs, writeFileSync };
+});
+
 afterEach(() => {
+  beforeWrite.run = null;
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -450,53 +463,84 @@ function guardPlanted(guard: string, ...next: string[]): boolean {
   return res.mutation_id !== null;
 }
 
-it('[CT-06zzzzzzzzb] a one-line type guard backed by a strict comparison in the next statement is passed over', () => {
+it('[CT-06zzzzzzzzb] a one-line type guard is passed over when the comparison after it gives the same answer', () => {
   // The guard of audit-log-view.ts that was missed once (B1-34w, D10-4405).
-  expect(
-    guardPlanted(
-      "      if (typeof value !== 'string' && typeof value !== 'boolean') return null;",
-      '      // Strict equality: the string "true" never matches the boolean true.',
-      '      const entry = spec.values.find(([listed]) => listed === value);',
-    ),
-  ).toBe(false);
+  const lookup: [string, ...string[]] = [
+    "      if (typeof value !== 'string' && typeof value !== 'boolean') return null;",
+    '      // Strict equality: the string "true" never matches the boolean true.',
+    '      const entry = spec.values.find(([listed]) => listed === value);',
+  ];
   const guard = "  if (typeof v !== 'string') return false;";
-  expect(guardPlanted(guard, "  return v === 'a';")).toBe(false);
-  expect(guardPlanted(guard, '', '  if (v !== expected) return false;')).toBe(false);
-  expect(guardPlanted(guard, '  return (', "    v === 'a' ||", "    v === 'b'", '  );')).toBe(
-    false,
-  );
-  expect(guardPlanted(guard, '  if (known && mode === v) {', '    go();')).toBe(false);
+  const passed: [string, ...string[]][] = [
+    [...lookup, '      return entry === undefined ? null : entry[1];'],
+    [...lookup, '      if (entry === undefined) return null;'],
+    [
+      "if (typeof v !== 'string') return undefined;",
+      'const e = all.find((x) => x.code === v);',
+      '',
+      'if (e === undefined) return undefined;',
+    ],
+    [guard, "  return v === 'a';"],
+    [guard, "  return 'a' === v;"],
+    [guard, '  return (', "    v === 'a' || // the first", "    v === 'b'", '  );'],
+    [guard, '', "  if (v !== 'a') return false;"],
+    ["if (typeof v !== 'string') return null;", "if ('a' !== v) return null;"],
+    ["if (typeof v !== 'string') return undefined;", "if (v !== 'a') return undefined;"],
+  ];
+  for (const [first, ...next] of passed)
+    expect(guardPlanted(first, ...next), [first, ...next].join('|')).toBe(false);
 });
 
 it('[CT-06zzzzzzzzb] a guard that is close to that form is still planted', () => {
-  const guard = "  if (typeof v !== 'string') return null;";
+  const no = "  if (typeof v !== 'string') return false;";
+  const nil = "  if (typeof v !== 'string') return null;";
+  const find = '  const e = all.find((x) => x === v);';
   const planted: [string, ...string[]][] = [
-    // The comparison is one statement later, or missing.
-    [guard, '  const w = v.trim();', "  return v === 'a' ? w : null;"],
-    [guard, '  return v.trim();'],
-    [guard, '}', "const x = v === 'a';"],
-    // Another variable, a member, an expression, a parameter of the same name.
-    [guard, "  return w === 'a';"],
-    [guard, '  return x.v === 1;'],
-    [guard, '  return v.length === 1;'],
-    [guard, '  return n === v.length;'],
-    [guard, '  return n === v + 1;'],
-    [guard, '  return list.find((v) => v === other);'],
-    [guard, '  return list.find((v) => other === v);'],
-    // Not a comparison that another type fails.
-    [guard, '  return v === null;'],
-    [guard, '  return null === v;'],
-    [guard, '  return v !== undefined;'],
-    [guard, "  return typeof v === 'number';"],
-    [guard, '  return kind === typeof v;'],
-    [guard, "  return v == 'a';"],
+    // The comparison answers something else for a value of another type (review r1 S2).
+    [no, "  return v !== 'disabled';"],
+    [no, "  return !(v === 'a');"],
+    [no, "  return v === 'a' ? 1 : 2;"],
+    [no, "  return v === 'a' || other;"],
+    [no, "  return v === 'a' || v !== 'b';"],
+    [nil, "  return v === 'a';"],
+    [nil, "  if (v !== 'a') return false;"],
+    [nil, "  if (v !== 'a' && open) return null;"],
+    [nil, "  if (v !== 'a') throw new Error('v');"],
+    // Its form does not show what follows.
+    [no, "  if (v === 'a') return true;", '  return other;'],
+    [no, "  const same = v === 'a';", '  return same;'],
+    [no, '  return v === other;'],
+    [nil, '  if (v !== expected) return null;'],
+    [nil, find, '  return e;'],
+    [nil, find, '  return e === undefined ? 0 : e;'],
+    [nil, find, '  if (other === undefined) return null;'],
+    [nil, find, '  log(e);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((x) => x !== v);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((v) => other === v);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((x, v) => x === v);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((x) => x === w);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((x) => w === v);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((x) => null === v);', '  return e === undefined ? null : e;'],
+    [nil, '  const e = all.find((x) => x === v.id);', '  return e === undefined ? null : e;'],
+    // The comparison is one statement later, outside the block, or missing.
+    [no, '  const w = v.trim();', "  return v === 'a';"],
+    [no, '}', "return v === 'a';"],
+    [no, '  return v.trim();'],
+    [no],
+    // Another variable, a member, null, a loose comparison, a typeof.
+    [no, "  return w === 'a';"],
+    [no, "  return x.v === 'a';"],
+    [no, '  return v.length === 1;'],
+    [no, '  return v === null;'],
+    [no, "  return v == 'a';"],
+    [no, "  return typeof v === 'number';"],
     // Only named in a comment or a string.
-    [guard, '  return next(); // v === a'],
-    [guard, "  return 'v === a';"],
+    [no, "  return next(); // v === 'a'"],
+    [no, "  return 'v === 1';"],
     // More than the type, a value as the answer, an error.
-    ["  if (typeof v !== 'string' || v === '') return null;", "  return v === 'a';"],
-    ["  if (typeof v !== 'string' && typeof w !== 'string') return null;", "  return v === 'a';"],
-    ["  if (typeof v === 'string') return null;", '  return v === 1;'],
+    ["  if (typeof v !== 'string' || v === '') return false;", "  return v === 'a';"],
+    ["  if (typeof v !== 'string' && typeof w !== 'string') return false;", "  return v === 'a';"],
+    ["  if (typeof v === 'string') return false;", '  return v === 1;'],
     ["  if (typeof v !== 'string') return fallback;", "  return v === 'a';"],
     ["  if (typeof v !== 'string') throw new Error('v');", "  return v === 'a';"],
   ];
@@ -615,6 +659,60 @@ it('[CT-06zzzzzzzzb] record writes the scope last and never writes to a file of 
   expect(record(old)).toBe(2);
   expect(readFileSync(old, 'utf8')).toBe(before);
   expect(existsSync(metaOut)).toBe(false);
+});
+
+it('[CT-06zzzzzzzzb] r1 S1: processes that record the very first rows at the same time lose none', async () => {
+  const root = tmp('race');
+  const script = join(import.meta.dirname, 'apply.ts');
+  const csv = join(root, 'metrics', 'review-canary-v2.csv');
+  const codes = await Promise.all(
+    Array.from({ length: 8 }, (_, i) => {
+      const child = spawn(
+        process.execPath,
+        [script, 'record', '--csv', csv, '--task', `T1-0${i}`, '--engine', 'codex'],
+        { stdio: 'ignore' },
+      );
+      return new Promise((done) => child.on('exit', done));
+    }),
+  );
+  expect(codes).toEqual(Array.from({ length: 8 }, () => 0));
+  const lines = readFileSync(csv, 'utf8').trim().split('\n');
+  expect(lines.filter((l) => l === CSV_HEADER)).toHaveLength(1);
+  expect(lines[0]).toBe(CSV_HEADER);
+  expect(
+    lines
+      .slice(1)
+      .map((l) => l.split(',')[1])
+      .sort(),
+  ).toEqual(Array.from({ length: 8 }, (_, i) => `T1-0${i}`));
+  expect(readdirSync(dirname(csv))).toEqual(['review-canary-v2.csv']);
+}, 60_000);
+
+it('[CT-06zzzzzzzzb] r1 S1: a file another process puts in place meanwhile is kept with its rows', () => {
+  const root = tmp('meanwhile');
+  const csv = join(root, 'review-canary-v2.csv');
+  const other = `${CSV_HEADER}\n${'x,'.repeat(15)}other\n`;
+  // This process saw no file; the other one is done before its first write.
+  beforeWrite.run = (path) => {
+    if (!path.startsWith(csv)) return;
+    beforeWrite.run = null;
+    writeFileSync(csv, other);
+  };
+  expect(main(['record', '--csv', csv, '--task', 'T1-01', '--engine', 'codex'])).toBe(0);
+  expect(beforeWrite.run).toBeNull();
+  const text = readFileSync(csv, 'utf8');
+  expect(text.startsWith(other)).toBe(true);
+  expect(text.trim().split('\n')).toHaveLength(3);
+  expect(readdirSync(root)).toEqual(['review-canary-v2.csv']);
+});
+
+it('[CT-06zzzzzzzzb] r1 S1: a file without a header is refused, not started over', () => {
+  const csv = join(tmp('blank'), 'review-canary-v2.csv');
+  for (const text of ['', '\n', 'a,b\n']) {
+    writeFileSync(csv, text);
+    expect(main(['record', '--csv', csv, '--task', 'T1-01', '--engine', 'codex'])).toBe(2);
+    expect(readFileSync(csv, 'utf8')).toBe(text);
+  }
 });
 
 it('[CT-06zzzzzzzzb] the file in ops/metrics has the header record writes: the old columns and scope', () => {

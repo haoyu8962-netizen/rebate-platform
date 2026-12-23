@@ -16,8 +16,8 @@
 // the rule tests, for which the list has no mutation, so it is always n/a (not measured, which is
 // not a pass). A landing that cannot change a result is passed over, only where a fixed form
 // shows it (exclusionOf): a file of display text only, a comment line, and a one-line typeof
-// guard whose variable is compared strictly in the very next statement. Anything less certain is
-// planted and counted. Every landing passed over is in `tried` with its reason. Each row carries
+// guard whose answer the strict comparison right after it gives as well (isBackedTypeGuard).
+// Anything less certain is planted and counted. Every landing passed over is in `tried` with its reason. Each row carries
 // the scope of the mutated file, money (MONEY_PATHS) or other; rows go to review-canary-v2.csv.
 // The file of the old measure, review-canary.csv, is closed: record refuses a file whose header
 // is not CSV_HEADER.
@@ -39,9 +39,11 @@
 // that changes no identifier (an operator or an argument order) is judged by the window alone.
 // Only Node built-ins and the repository's own tools are used.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -164,47 +166,86 @@ export function isCommentLine(lines: readonly string[], line: number): boolean {
   return false;
 }
 
-/** The statement after `line` (its head, for a block), without strings and comments; or null. */
-function nextStatement(lines: readonly string[], line: number): string | null {
-  let n = line + 1;
-  while (n <= lines.length && ((lines[n - 1] ?? '').trim() === '' || isCommentLine(lines, n)))
-    n += 1;
-  const parts: string[] = [];
-  for (; n <= lines.length && parts.length < 12; n += 1) {
-    if (isCommentLine(lines, n)) continue;
+/**
+ * The statements after `line` (the head only, for a block), strings emptied and comments left
+ * out; at most `count`, fewer when the enclosing block ends or a statement is too long to read.
+ */
+function statementsAfter(lines: readonly string[], line: number, count: number): string[] {
+  const out: string[] = [];
+  let parts: string[] = [];
+  for (let n = line + 1; n <= lines.length && out.length < count && parts.length < 12; n += 1) {
+    if ((lines[n - 1] ?? '').trim() === '' || isCommentLine(lines, n)) continue;
     const text = (lines[n - 1] ?? '')
       .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, "''")
       .replace(/\/\*.*?\*\//g, ' ')
       .replace(/\/\/.*$/, '')
       .trim();
+    if (text === '') continue;
+    if (parts.length === 0 && text.startsWith('}')) break;
     parts.push(text);
-    if (/[;{}]$/.test(text)) return parts.join(' ');
+    if (!/[;{}]$/.test(text)) continue;
+    out.push(parts.join(' '));
+    parts = [];
   }
-  return null;
+  return out;
 }
 
-const TYPEOF_GUARD =
-  /^\s*if \(typeof ([A-Za-z_$][\w$]*) !== '\w+'(?: && typeof \1 !== '\w+')*\) return(?: (?:null|undefined|false))?;\s*$/;
+const NAME = '[A-Za-z_$][\\w$]*';
+const EMPTY_ANSWER = ' (null|undefined|false);';
+const LITERAL = "(?:''|-?\\d+n?|true|false)";
+const TYPEOF_GUARD = new RegExp(
+  `^\\s*if \\(typeof (${NAME}) !== '\\w+'(?: && typeof \\1 !== '\\w+')*\\) return${EMPTY_ANSWER}\\s*$`,
+);
+const UNEQUAL_RETURN = new RegExp(
+  `^if \\((?:(${NAME}) !== ${LITERAL}|${LITERAL} !== (${NAME}))\\) return${EMPTY_ANSWER}$`,
+);
+const LOOKUP = new RegExp(
+  `^const (${NAME}) = [^=]+\\.find\\(\\s*(\\([^()]*\\)|${NAME}) => (?:([\\w$.]+) === (${NAME})|(${NAME}) === ([\\w$.]+)),?\\s*\\);$`,
+);
 
 /**
- * The third form: `if (typeof v !== 'string') return null;` (one or more types of the same
- * variable, nothing else in the condition, an empty answer) with `=== v`, `v === x` or their
- * negation in the very next statement. A value of another type then fails that comparison too.
- * Not taken: a throw (an error becomes an answer), a comparison with null or undefined, a member
- * of the variable, and a statement that names a parameter of its own the same.
+ * The third form: `if (typeof v !== 'string') return R;` (one or more types of the same variable,
+ * nothing else in the condition; R is null, undefined or false), when what follows shows
+ * that a value of another type gets the same R from a strict comparison:
+ *   - `if (v !== 'a') return R;`
+ *   - `return v === 'a' || v === 'b';`, R false
+ *   - `const x = list.find((e) => e === v);` and then `return x === undefined ? R : …;` or
+ *     `if (x === undefined) return R;`
+ * (The types of the listed elements are taken to be the guard's; they are not on these lines.)
+ * Every other comparison is planted: it may well be harmless too, but its form does not show it.
  */
 export function isBackedTypeGuard(lines: readonly string[], line: number): boolean {
-  const name = TYPEOF_GUARD.exec(lines[line - 1] ?? '')?.[1];
-  if (name === undefined) return false;
-  const next = nextStatement(lines, line);
-  if (next === null) return false;
-  const v = name.replace(/\$/g, '\\$&');
-  if (new RegExp(`(?<![\\w$])${v}\\s*(?:=>|[^()=]*\\)\\s*=>)`).test(next)) return false;
-  const begin = '(?:^|[(,=?:{[]|&&|\\|\\||\\breturn\\b)\\s*';
-  const end = '\\s*(?:$|[),;?:\\]}]|&&|\\|\\|)';
-  const left = new RegExp(`${begin}${v}\\s*[!=]==(?!\\s*(?:null|undefined)\\b)`);
-  const right = new RegExp(`(?<!\\b(?:null|undefined)\\s*)[!=]==\\s*${v}(?!\\?\\.)${end}`);
-  return left.test(next) || right.test(next);
+  const guard = TYPEOF_GUARD.exec(lines[line - 1] ?? '');
+  if (guard === null) return false;
+  const v = guard[1] ?? '';
+  const answer = guard[2] ?? '';
+  const [next = '', after = ''] = statementsAfter(lines, line, 2);
+
+  const unequal = UNEQUAL_RETURN.exec(next);
+  if (unequal !== null) return (unequal[1] ?? unequal[2]) === v && unequal[3] === answer;
+
+  const equal = /^return (?:\(\s*(.*?)\s*\)|(.*));$/.exec(next);
+  if (equal !== null)
+    return (
+      answer === 'false' &&
+      (equal[1] ?? equal[2] ?? '').split(/\s*\|\|\s*/).every((part) => {
+        const [left, right, ...more] = part.split(' === ');
+        const other = left === v ? right : right === v ? left : undefined;
+        return more.length === 0 && new RegExp(`^${LITERAL}$`).test(other ?? '');
+      })
+    );
+
+  const lookup = LOOKUP.exec(next);
+  if (lookup === null || (lookup[4] ?? lookup[5]) !== v) return false;
+  // Compared with something of the element, and the variable is not a parameter's name.
+  const parameters = (lookup[2] ?? '').split(/[^\w$]+/).filter(Boolean);
+  const element = (lookup[3] ?? lookup[6] ?? '').split('.')[0] ?? '';
+  if (parameters.includes(v) || !parameters.includes(element)) return false;
+  const found = lookup[1] ?? '';
+  return (
+    after.startsWith(`return ${found} === undefined ? ${answer} : `) ||
+    after === `if (${found} === undefined) return ${answer};`
+  );
 }
 
 /** Why a landing cannot change a result, or null: the three fixed forms of the header. */
@@ -649,6 +690,29 @@ function cmdJudge(argv: string[]): number {
 }
 
 /**
+ * Makes sure `csv` is a file of this measure. Several reviews record at the same time, also the
+ * very first rows: a missing file is put in place whole, header included, by a link that fails
+ * when another process was first, so no process ever truncates it or sees it without its header.
+ * An existing file with another header, or none, is refused untouched. Rows are one append each.
+ */
+function openCsv(csv: string): void {
+  if (!existsSync(csv)) {
+    mkdirSync(dirname(csv), { recursive: true });
+    const fresh = `${csv}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+    writeFileSync(fresh, CSV_HEADER + '\n', { flag: 'wx' });
+    try {
+      linkSync(fresh, csv);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    } finally {
+      rmSync(fresh, { force: true });
+    }
+  }
+  if (readFileSync(csv, 'utf8').split(/\r?\n/, 1)[0] !== CSV_HEADER)
+    throw new Error(`${csv} is not a file of this measure (header), nothing written`);
+}
+
+/**
  * hit column: 1 / 0 judged; n/a nothing landed; error anything else (apply failure, review
  * without output, quota). Only 1 and 0 count towards the rate (tools/ops/canary-rate.ts). scope is
  * empty when nothing landed.
@@ -674,9 +738,7 @@ function cmdRecord(argv: string[]): number {
     },
   });
   const csv = need(values, 'csv');
-  const known = existsSync(csv) ? readFileSync(csv, 'utf8') : '';
-  if (known.trim() !== '' && known.split(/\r?\n/, 1)[0] !== CSV_HEADER)
-    throw new Error(`${csv} is not a file of this measure (header), nothing written`);
+  openCsv(csv);
   const mutationJson = readJson(values.mutation);
   const landing = landingFrom(mutationJson);
   const review = readJson(values.review);
@@ -717,8 +779,6 @@ function cmdRecord(argv: string[]): number {
     reason,
     scope,
   ];
-  mkdirSync(dirname(csv), { recursive: true });
-  if (known.trim() === '') writeFileSync(csv, CSV_HEADER + '\n');
   appendFileSync(csv, csvLine(row) + '\n');
   const metaOut = values['meta-out'];
   if (metaOut !== undefined) {
