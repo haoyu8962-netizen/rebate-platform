@@ -17,11 +17,11 @@ import type { LockStatus } from './lock.ts';
 import { listStates } from './state.ts';
 import type { TaskState } from './state.ts';
 
-/** 规划/11 §5.1: a handoff is at most 40 lines. */
-export const MAX_HANDOFF_LINES = 40;
-/** Lines used by the fixed frame; what is left is shared by the two tables. */
-const FRAME_LINES = 31;
-const MAX_ASK_ROWS = 4;
+/**
+ * Suggested length of a handoff (规划/11 §5.1), not a limit since the owner's decision of 2026-12-25
+ * (ops/approvals.yaml id 300): every task is listed, a longer handoff only gets a notice.
+ */
+export const ADVISED_HANDOFF_LINES = 40;
 const BLANK = '<由编排会话填写>';
 
 export type SpecPosition =
@@ -87,17 +87,6 @@ export function renderHandoff(input: HandoffInput): string {
   const active = input.states.filter((s) => s.state !== 'ready' && s.state !== 'ask');
   const asks = input.states.filter((s) => s.state === 'ask');
 
-  // The two tables share the lines the frame leaves free.
-  const rows = MAX_HANDOFF_LINES - FRAME_LINES;
-  const askRows = asks.slice(0, MAX_ASK_ROWS);
-  const room = rows - Math.max(1, askRows.length);
-  let hidden = asks.length - askRows.length;
-  let activeRows = active;
-  if (active.length > room || (hidden > 0 && active.length > room - 1)) {
-    activeRows = active.slice(0, room - 1);
-    hidden += active.length - activeRows.length;
-  }
-
   let lock = '已释放';
   if (input.lock.held) {
     const who = input.lock.holder
@@ -120,8 +109,7 @@ export function renderHandoff(input: HandoffInput): string {
   out.push('## 1. 正在进行、无法从台账看出的事', '');
   out.push('| 任务 | 做到哪一步 | 下一步 | 注意 |', '| --- | --- | --- | --- |');
   if (active.length === 0) out.push(`| — | 没有在途任务 | ${BLANK} | — |`);
-  for (const s of activeRows) out.push(progressRow(s));
-  if (hidden > 0) out.push(`| … | 另有 ${hidden} 项未列出，见 \`pnpm ops:status\` | | |`);
+  for (const s of active) out.push(progressRow(s));
   out.push('', '## 2. 未决判断', '', BLANK, '');
   out.push('## 3. 坑', '', BLANK, '');
   out.push('## 4. 等负责人的事', '');
@@ -129,19 +117,22 @@ export function renderHandoff(input: HandoffInput): string {
     '| 事项 | 类别（规划/11 §7.1） | 提出时间 | 被它卡住的任务 |',
     '| --- | --- | --- | --- |',
   );
-  if (askRows.length === 0) out.push(`| — | — | — | 没有 ask 状态的任务 |`);
-  for (const s of askRows) out.push(askRow(s));
+  if (asks.length === 0) out.push(`| — | — | — | 没有 ask 状态的任务 |`);
+  for (const s of asks) out.push(askRow(s));
   out.push('', '## 5. 下一个会话先做什么', '', BLANK, '');
   out.push('## 6. 本次改了哪些规则类文件', '', BLANK);
   const text = `${out.join('\n')}\n`;
-
-  const lines = out.length;
-  if (lines > MAX_HANDOFF_LINES) {
-    throw new CheckError(`交接 ${lines} 行，超过上限 ${MAX_HANDOFF_LINES} 行（规划/11 §5.1）`);
-  }
   // The handoff points at tools/agent/codex-run.sh instead of carrying commands.
   if (/codex\s+exec/.test(text)) throw new CheckError('交接里不得出现 Codex 命令（规划/11 §5.1）');
   return text;
+}
+
+/** The notice for a handoff longer than suggested, or null. It never blocks. */
+export function handoffLengthNotice(text: string): string | null {
+  const lines = text.replace(/\n$/, '').split('\n').length;
+  return lines > ADVISED_HANDOFF_LINES
+    ? `notice: 交接 ${lines} 行，超过建议的 ${ADVISED_HANDOFF_LINES} 行（只是提示，内容没有截去）`
+    : null;
 }
 
 function stamp(now: Date): string {
@@ -185,6 +176,8 @@ function main(argv: string[]): number {
   if (values.session !== undefined) opts.session = values.session;
   if (values.out !== undefined) opts.out = values.out;
   const res = generateHandoff(opts);
+  const notice = handoffLengthNotice(res.text);
+  if (notice !== null) console.error(notice);
   console.error(
     '交接已生成；第 2、3、5、6 节与表里的空格由编排会话补写。写之前先落盘在途状态、写入批准记录、释放编排锁（模板开头三件事）。',
   );

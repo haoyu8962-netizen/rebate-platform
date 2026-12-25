@@ -3,6 +3,7 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkAgentsPairs } from './agents-pair.ts';
+import { agentsPairCheck } from './checks.ts';
 import {
   TABLE_BEGIN,
   TABLE_END,
@@ -88,35 +89,56 @@ describe('checkAgentsPairs', () => {
   const lines = (n: number): string =>
     `${Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
 
-  it('accepts paired files within the caps', () => {
+  it('accepts paired files within the suggested lengths', () => {
     const root = makeTree({
       'AGENTS.md': lines(150),
       'CLAUDE.md': '@AGENTS.md\n',
       'apps/api/AGENTS.md': lines(60),
       'apps/api/CLAUDE.md': '@AGENTS.md',
     });
-    expect(checkAgentsPairs(root, listTreeFiles(root).files)).toEqual([]);
+    expect(checkAgentsPairs(root, listTreeFiles(root).files)).toEqual({
+      problems: [],
+      notices: [],
+    });
   });
 
-  it('reports missing siblings, wrong CLAUDE.md content and oversized files', () => {
+  it('[approvals 300] a longer file only gets a notice: the check passes', () => {
+    const root = makeTree({
+      'AGENTS.md': lines(151),
+      'CLAUDE.md': '@AGENTS.md\n',
+      'apps/api/AGENTS.md': lines(61),
+      'apps/api/CLAUDE.md': '@AGENTS.md\n',
+    });
+    expect(agentsPairCheck(root, listTreeFiles(root))).toEqual({
+      name: 'agents-pair',
+      status: 'pass',
+      problems: [],
+      notices: [
+        'AGENTS.md: 151 lines, the suggested length is 150 (not a limit)',
+        'apps/api/AGENTS.md: 61 lines, the suggested length is 60 (not a limit)',
+      ],
+    });
+  });
+
+  it('reports missing siblings and wrong CLAUDE.md content, whatever the length of the files', () => {
     const root = makeTree({
       'AGENTS.md': lines(151),
       'CLAUDE.md': '@AGENTS.md\n\nextra rule\n',
       'apps/api/AGENTS.md': lines(61),
       'packages/money/CLAUDE.md': '@AGENTS.md\n',
     });
-    expect(checkAgentsPairs(root, listTreeFiles(root).files)).toEqual([
+    const checked = checkAgentsPairs(root, listTreeFiles(root).files);
+    expect(checked.notices).toHaveLength(2);
+    expect(checked.problems).toEqual([
       'CLAUDE.md: must contain exactly one line "@AGENTS.md"',
-      'AGENTS.md: 151 lines, the cap is 150',
       'apps/api/AGENTS.md: no sibling CLAUDE.md',
-      'apps/api/AGENTS.md: 61 lines, the cap is 60',
       'packages/money/CLAUDE.md: no sibling AGENTS.md',
     ]);
   });
 
   it('requires the root rules file', () => {
     const root = makeTree({ 'README.md': 'x\n' });
-    expect(checkAgentsPairs(root, listTreeFiles(root).files)).toEqual([
+    expect(checkAgentsPairs(root, listTreeFiles(root).files).problems).toEqual([
       'AGENTS.md: the root rules file is missing',
     ]);
   });

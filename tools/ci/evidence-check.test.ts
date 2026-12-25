@@ -1654,11 +1654,11 @@ it("[approvals 36] an independent Claude review is never filed as Codex's: engin
     problemsOf(evidence({ reviews: [{ ...codexPass, engine: 'claude-independent' }] })),
   ).toMatch(/reviews.codex.engine: engine claude-independent does not match reviewer "codex"/);
   expect(problemsOf(evidence({ reviews: [{ ...codexPass, model: 'claude-opus-5-5' }] }))).toMatch(
-    /reviews.codex.engine: engine codex runs gpt-6.3-astra: the entry must say model "gpt-6.3-astra"/,
+    /reviews.codex.engine: engine codex runs a Codex model: the entry must say the model that ran, "gpt-…"/,
   );
   const noModel: Evidence = { ...codexPass };
   delete noModel['model'];
-  expect(problemsOf(evidence({ reviews: [noModel] }))).toMatch(/must say model "gpt-6.3-astra"/);
+  expect(problemsOf(evidence({ reviews: [noModel] }))).toMatch(/engine codex runs a Codex model/);
   expect(problemsOf(evidence({ reviews: [{ ...codexPass, engine: 'gpt' }] }))).toMatch(
     /reviews.codex.engine: must be one of codex, claude, claude-independent/,
   );
@@ -1673,12 +1673,10 @@ it("[approvals 36] an independent Claude review is never filed as Codex's: engin
   expect(problemsOf(evidence({ reviews: [{ ...independent, model: 'gpt-6.3-astra' }] }))).toMatch(
     /reviews.claude-independent.engine: engine claude-independent runs a Claude model/,
   );
-  // Transition: a codex entry recorded before a model switch (gpt-6-astra, gpt-6.2-sol) is still
-  // accepted; the old names stay codex-only.
-  expect(problemsOf(evidence({ reviews: [{ ...codexPass, model: 'gpt-6-astra' }] }))).toBe('');
-  expect(problemsOf(evidence({ reviews: [{ ...codexPass, model: 'gpt-6.2-sol' }] }))).toBe('');
-  for (const model of ['gpt-6-astra', 'gpt-6.2-sol']) {
-    expect(problemsOf(evidence({ reviews: [{ ...independent, model }] }))).toMatch(
+  // approvals 300: no Codex version is fixed. Any gpt-… name passes on a codex entry, and only there.
+  for (const model of ['gpt-6-astra', 'gpt-6.2-sol', 'gpt-6.3', 'gpt-7-future']) {
+    expect(problemsOf(evidence({ reviews: [{ ...codexPass, model }] })), model).toBe('');
+    expect(problemsOf(evidence({ reviews: [{ ...independent, model }] })), model).toMatch(
       /reviews.claude-independent.engine: engine claude-independent runs a Claude model/,
     );
   }
@@ -1687,8 +1685,27 @@ it("[approvals 36] an independent Claude review is never filed as Codex's: engin
   for (const model of ['claude-opus-5-5', 'claude-opus-5-6', 'claude-opus-5-6[1m]']) {
     expect(problemsOf(evidence({ reviews: [{ ...independent, model }] })), model).toBe('');
     expect(problemsOf(evidence({ reviews: [{ ...codexPass, model }] })), model).toMatch(
-      /reviews.codex.engine: engine codex runs gpt-6.3-astra: the entry must say model "gpt-6.3-astra"/,
+      /reviews.codex.engine: engine codex runs a Codex model: the entry must say the model that ran, "gpt-…"/,
     );
+  }
+  for (const model of [
+    ...[
+      '',
+      ' ',
+      'gpt',
+      'gpt-',
+      'codex',
+      'opus',
+      'GPT-6.3-ASTRA',
+      ' gpt-6.3-astra',
+      'gpt-6.3 astra',
+    ],
+    ...['claude-independent', null, 0, true, ['gpt-6.3-astra'], { model: 'gpt-6.3-astra' }],
+  ]) {
+    expect(
+      problemsOf(evidence({ reviews: [{ ...codexPass, model }] })),
+      JSON.stringify(model),
+    ).toMatch(/reviews.codex.engine: engine codex runs a Codex model/);
   }
   const unnamed: Evidence = { ...independent };
   delete unnamed['model'];
@@ -1784,7 +1801,7 @@ it('[approvals 36] rule-test reviewers: an independent Claude context confirms r
 });
 
 // D10-896 ① / D10-1080 / CT-06zzzzm：独立 Claude 写的规则测试，Codex 的确认也认，跨引擎优先（D10-848 作废）。
-// Codex / Claude 写的规则测试评审方不变；engineProblem 与 ENGINE_MODELS 不变。
+// Codex / Claude 写的规则测试评审方不变；engineProblem 不变。
 const CT06ZZZZM_CODEX = {
   reviewer: 'codex',
   engine: 'codex',
@@ -1850,7 +1867,7 @@ it('[CT-06zzzzm] red_exempt of independent Claude tests: a Codex confirmation pa
       red,
     ),
   ).toBe(
-    'spec_test_review.engine: engine codex runs gpt-6.3-astra: the entry must say model "gpt-6.3-astra" (got "claude-opus-5-5")',
+    'spec_test_review.engine: engine codex runs a Codex model: the entry must say the model that ran, "gpt-…" (`model` in the run\'s meta.json; ops/approvals.yaml id 300) (got "claude-opus-5-5")',
   );
 });
 
@@ -1932,11 +1949,11 @@ it('[CT-06zzzzm] no loosening: a Codex confirmation of independent Claude tests 
       evidence({ spec_test_review: { ...confirmed, model: 'claude-opus-5-5' } }),
       ci,
     ),
-  ).toMatch(/spec_test_review\.engine: engine codex runs gpt-6.3-astra/);
+  ).toMatch(/spec_test_review\.engine: engine codex runs a Codex model/);
   const noModel: Evidence = { ...confirmed };
   delete noModel['model'];
   expect(ct06zzzzmProblems(evidence({ spec_test_review: noModel }), ci)).toMatch(
-    /spec_test_review\.engine: .*must say model "gpt-6.3-astra"/,
+    /spec_test_review\.engine: engine codex runs a Codex model: .*\(got undefined\)/,
   );
   const noEngine: Evidence = { ...confirmed };
   delete noEngine['engine'];

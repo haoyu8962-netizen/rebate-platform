@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { listTaskIds, loadTask } from '../lib/task-file.ts';
 import { ruleHash, findRuleInText } from './spec.ts';
 import {
+  ADVISED_TASK_LINES,
   batchRisk,
   checkTask,
   checkTasks,
@@ -11,10 +12,11 @@ import {
   CONTRACT_GENERATED_EXEMPT,
   PLANNED_OPERATIONS_GEN_EXEMPT,
   PLANNED_OPERATIONS_GENERATED,
-  MAX_TASK_LINES,
   countedLines,
   missingContractGenerated,
+  readTaskText,
   showTask,
+  taskNotices,
 } from './task.ts';
 import type { CheckOptions, RiskReport } from './task.ts';
 import {
@@ -74,7 +76,7 @@ beforeAll(() => {
     'ops/tasks/X1-01d.yaml': good({ id: 'X1-01d', deps: '[X1-77]' }),
     'ops/tasks/X1-01e.yaml': good({ id: 'X1-01e', tester: 'codex' }),
     'ops/tasks/X1-01f.yaml': good({ id: 'X1-01f', tester: 'none' }),
-    'ops/tasks/X1-01g.yaml': `${good({ id: 'X1-01g' })}${'# padding\n'.repeat(MAX_TASK_LINES)}`,
+    'ops/tasks/X1-01g.yaml': `${good({ id: 'X1-01g' })}${'# padding\n'.repeat(ADVISED_TASK_LINES)}`,
     'ops/tasks/X1-01h.yaml': good({ id: 'X1-01zz' }),
     'ops/tasks/X1-01i.yaml': good({ id: 'X1-01i', type: 'feature', paths: '[]' }),
     'ops/tasks/X1-01j.yaml': good({ id: 'X1-01j', refs_hash: '{}' }),
@@ -130,8 +132,20 @@ it('requires another model as rule-test author for RV2 implementation work', () 
   expect(checkTask('X1-01f', opts('RV0'))).toEqual([]);
 });
 
-it('flags the line limit, a wrong file name and shape errors', () => {
-  expect(checkTask('X1-01g', opts()).join('\n')).toMatch(/lines, the limit is 40/);
+it('[approvals 300] a task file over 40 lines passes the check with a notice', () => {
+  const lines = countedLines(readTaskText('X1-01g', root));
+  expect(lines).toBeGreaterThan(ADVISED_TASK_LINES);
+  expect(checkTask('X1-01g', opts())).toEqual([]);
+  expect(taskNotices('X1-01g', root).join('\n')).toContain(
+    `${lines} lines, the suggested length is 40 (not a limit`,
+  );
+  expect(taskNotices('X1-01', root)).toEqual([]);
+  const [long, short] = checkTasks(['X1-01g', 'X1-01'], opts());
+  expect(long).toMatchObject({ id: 'X1-01g', problems: [], notices: [expect.any(String)] });
+  expect(short).toEqual({ id: 'X1-01', problems: [] });
+});
+
+it('flags a wrong file name and shape errors', () => {
   expect(checkTask('X1-01h', opts()).join('\n')).toMatch(/does not match the file name/);
   const shape = checkTask('X1-01i', opts()).join('\n');
   expect(shape).toMatch(/type: must be one of/);
@@ -148,7 +162,6 @@ it('checks every file of the ledger and reports the failing ones', () => {
     'X1-01d',
     'X1-01e',
     'X1-01f',
-    'X1-01g',
     'X1-01h',
     'X1-01i',
     'X1-01j',
@@ -166,7 +179,7 @@ it('[CT-06t] the red_exempt section is not counted in the line limit; it has its
       (_, i) =>
         `\n  - file: 'test/spec/demo/rules.test.ts'\n    test: '[AC-${i + 1}] structural case ${i + 1}'\n    reason: structural, holds for the old data too`,
     ).join('');
-  // A body of exactly MAX_TASK_LINES - 5 = 35 lines (the B2-01l shape) plus 13 declarations.
+  // A body of exactly ADVISED_TASK_LINES - 5 = 35 lines (the B2-01l shape) plus 13 declarations.
   const body = (fields: Record<string, string>): string => {
     const base = good({
       impl: 'claude',
@@ -175,11 +188,11 @@ it('[CT-06t] the red_exempt section is not counted in the line limit; it has its
       ...fields,
     });
     const have = countedLines(base);
-    return `${'# padding\n'.repeat(MAX_TASK_LINES - 5 - have)}${base}`;
+    return `${'# padding\n'.repeat(ADVISED_TASK_LINES - 5 - have)}${base}`;
   };
   const thirteen = body({ id: 'X1-02d', red_exempt: entries(13) });
-  expect(thirteen.split('\n').length - 1).toBe(MAX_TASK_LINES - 5 + 13 * 3 + 1);
-  expect(countedLines(thirteen)).toBe(MAX_TASK_LINES - 5);
+  expect(thirteen.split('\n').length - 1).toBe(ADVISED_TASK_LINES - 5 + 13 * 3 + 1);
+  expect(countedLines(thirteen)).toBe(ADVISED_TASK_LINES - 5);
   writeFiles(root, {
     'tools/guard/protected-paths.json': JSON.stringify({
       class1_add_only: ['test/spec/**', 'test/properties/**'],
@@ -189,7 +202,7 @@ it('[CT-06t] the red_exempt section is not counted in the line limit; it has its
     'ops/tasks/X1-02d.yaml': thirteen,
     // 301 declarations: over the section's own limit (300 since CT-06zzzc, D10-624).
     'ops/tasks/X1-02e.yaml': body({ id: 'X1-02e', red_exempt: entries(301) }),
-    // 41 body lines without red_exempt: still over the line limit.
+    // 41 body lines without red_exempt: one over the suggested length.
     'ops/tasks/X1-02f.yaml': `${'# padding\n'.repeat(6)}${body({ id: 'X1-02f' })}`,
     // An entry that is not file / test / reason hides nothing in the section.
     'ops/tasks/X1-02g.yaml': body({
@@ -203,8 +216,10 @@ it('[CT-06t] the red_exempt section is not counted in the line limit; it has its
     expect(checkTask('X1-02e', opts('RV1')).join('\n')).toContain(
       'red_exempt: 301 entries, the limit is 300',
     );
-    const long = checkTask('X1-02f', opts('RV1')).join('\n');
-    expect(long).toMatch(/41 lines, the limit is 40/);
+    expect(taskNotices('X1-02d', root)).toEqual([]);
+    expect(checkTask('X1-02f', opts('RV1'))).toEqual([]);
+    const long = taskNotices('X1-02f', root).join('\n');
+    expect(long).toMatch(/^41 lines, the suggested length is 40 \(not a limit/);
     expect(long).toContain('the red_exempt section is not counted');
     const mixed = checkTask('X1-02g', opts('RV1')).join('\n');
     expect(mixed).toContain('red_exempt[1].note: unknown field');
@@ -246,12 +261,12 @@ it('[CT-06zxc] the renames section is not counted in the line limit either; it h
       test_paths: "\n  - 'test/spec/demo/**'",
       ...fields,
     });
-    return `${'# padding\n'.repeat(MAX_TASK_LINES - countedLines(base))}${base}`;
+    return `${'# padding\n'.repeat(ADVISED_TASK_LINES - countedLines(base))}${base}`;
   };
-  // A body of exactly MAX_TASK_LINES lines (the B1-03w shape) plus 20 renames (40 more lines).
+  // A body of exactly ADVISED_TASK_LINES lines (the B1-03w shape) plus 20 renames (40 more lines).
   const full = body({ id: 'X1-02za', renames: pairs(20) });
-  expect(countedLines(full)).toBe(MAX_TASK_LINES);
-  expect(full.split('\n').length - 1).toBe(MAX_TASK_LINES + 20 * 2 + 1);
+  expect(countedLines(full)).toBe(ADVISED_TASK_LINES);
+  expect(full.split('\n').length - 1).toBe(ADVISED_TASK_LINES + 20 * 2 + 1);
   writeFiles(root, {
     'tools/guard/protected-paths.json': JSON.stringify({
       class1_add_only: ['test/spec/**', 'test/properties/**'],
@@ -358,11 +373,11 @@ it('[CT-06zxe] expected_values name rule-test files inside test_paths of a task 
       test_paths: "\n  - 'test/spec/demo/**'",
       ...fields,
     });
-    return `${'# padding\n'.repeat(MAX_TASK_LINES - countedLines(base))}${base}`;
+    return `${'# padding\n'.repeat(ADVISED_TASK_LINES - countedLines(base))}${base}`;
   };
-  // A body of exactly MAX_TASK_LINES lines plus 20 entries (80 more lines).
+  // A body of exactly ADVISED_TASK_LINES lines plus 20 entries (80 more lines).
   const full = body({ id: 'X1-02ea', expected_values: entries(20) });
-  expect(countedLines(full)).toBe(MAX_TASK_LINES);
+  expect(countedLines(full)).toBe(ADVISED_TASK_LINES);
   writeFiles(root, {
     'tools/guard/protected-paths.json': JSON.stringify({
       class1_add_only: ['test/spec/**', 'test/properties/**'],
@@ -430,9 +445,9 @@ it('[CT-06zzzc] red_exempt_outside names rule-test files of test_paths that exis
       test_paths: "\n  - 'test/spec/demo/**'",
       ...fields,
     });
-    return `${'# padding\n'.repeat(MAX_TASK_LINES - countedLines(base))}${base}`;
+    return `${'# padding\n'.repeat(ADVISED_TASK_LINES - countedLines(base))}${base}`;
   };
-  // A body of exactly MAX_TASK_LINES lines plus both sections (not counted).
+  // A body of exactly ADVISED_TASK_LINES lines plus both sections (not counted).
   const many = Array.from({ length: 20 }, (_, i) => outside(`test/spec/demo/r${i}.test.ts`)).join(
     '',
   );
@@ -441,7 +456,7 @@ it('[CT-06zzzc] red_exempt_outside names rule-test files of test_paths that exis
     red_exempt: exempt(RULES),
     red_exempt_outside: outside(RULES),
   });
-  expect(countedLines(full)).toBe(MAX_TASK_LINES);
+  expect(countedLines(full)).toBe(ADVISED_TASK_LINES);
   expect(countedLines(`id: X\nred_exempt_outside:${many}\nstatus: todo\n`)).toBe(2);
   writeFiles(root, {
     'tools/guard/protected-paths.json': JSON.stringify({
@@ -527,9 +542,9 @@ it('[CT-06zzze] red_exempt_rows name rule-test files of test_paths that exist at
     red_exempt_rows: row(RULES, '[AC-1] a') + row(RULES, '[AC-1] b'),
     red_exempt_outside: `\n  - file: '${RULES}'\n    reason: an import follows the new helper`,
   });
-  // A body of exactly MAX_TASK_LINES lines plus both sections (not counted).
-  const full = `${'# padding\n'.repeat(MAX_TASK_LINES - countedLines(base))}${base}`;
-  expect(countedLines(full)).toBe(MAX_TASK_LINES);
+  // A body of exactly ADVISED_TASK_LINES lines plus both sections (not counted).
+  const full = `${'# padding\n'.repeat(ADVISED_TASK_LINES - countedLines(base))}${base}`;
+  expect(countedLines(full)).toBe(ADVISED_TASK_LINES);
   writeFiles(root, {
     'tools/guard/protected-paths.json': JSON.stringify({
       class1_add_only: ['test/spec/**', 'test/properties/**'],
@@ -596,9 +611,9 @@ it('[CT-06zzzg] modify_existing names rule-test files of the task that exist at 
     paths: `\n  - '${RULES}'`,
     modify_existing: entry(RULES, '[AC-1] a') + entry(RULES, '[AC-1] b', 'flake_fix'),
   });
-  // A body of exactly MAX_TASK_LINES lines plus the section (not counted).
-  const full = `${'# padding\n'.repeat(MAX_TASK_LINES - countedLines(none))}${none}`;
-  expect(countedLines(full)).toBe(MAX_TASK_LINES);
+  // A body of exactly ADVISED_TASK_LINES lines plus the section (not counted).
+  const full = `${'# padding\n'.repeat(ADVISED_TASK_LINES - countedLines(none))}${none}`;
+  expect(countedLines(full)).toBe(ADVISED_TASK_LINES);
   writeFiles(root, {
     'tools/guard/protected-paths.json': JSON.stringify({
       class1_add_only: ['test/spec/**', 'test/properties/**'],

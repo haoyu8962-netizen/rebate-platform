@@ -23,8 +23,10 @@ import { orchestratorLockStatus } from './lock.ts';
 import type { LockStatus } from './lock.ts';
 import { pathSetsMayOverlap } from './overlap.ts';
 import {
+  ATTEMPT_KINDS,
   emptyAttempts,
   ENGINES,
+  grantedAttempts,
   listStates,
   MAX_CALLS_PER_TASK,
   MAX_CONSECUTIVE_NO_OUTPUT,
@@ -52,6 +54,8 @@ export type BoardRow = {
   status: 'todo' | 'done' | 'void';
   state: string | null;
   attempts: TaskState['attempts'];
+  /** Rounds granted past the regular limits (state.ts grant-attempt); absent when there is none. */
+  granted?: TaskState['attempts'];
   pr: number | null;
 };
 
@@ -203,6 +207,7 @@ export function collectBoard(opts: BoardOptions = {}): Board {
       status: task.status,
       state: state?.state ?? null,
       attempts: state?.attempts ?? emptyAttempts(),
+      ...((state?.attempt_grants ?? []).length > 0 ? { granted: grantedAttempts(state) } : {}),
       pr: task.pr,
     });
   }
@@ -388,6 +393,11 @@ function rowLine(r: BoardRow): string {
   if (r.attempts.handover > 0) reviews.push(`换家实现 ${r.attempts.handover}`);
   if (r.attempts['spec-test'] > 0) reviews.push(`规则测试评审 ${r.attempts['spec-test']}`);
   if (r.attempts.code > 0) reviews.push(`代码评审 ${r.attempts.code}`);
+  // ops/approvals.yaml id 300: rounds the orchestrator granted, by counter.
+  const granted = ATTEMPT_KINDS.filter((k) => (r.granted?.[k] ?? 0) > 0);
+  if (granted.length > 0) {
+    reviews.push(`已追加 ${granted.map((k) => `${k} ${r.granted?.[k] ?? 0}`).join('、')}`);
+  }
   const attempts =
     reviews.length > 0 ? `${r.attempts.impl}（${reviews.join('，')}）` : String(r.attempts.impl);
   return `| ${[

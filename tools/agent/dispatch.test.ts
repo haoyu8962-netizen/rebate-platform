@@ -564,35 +564,51 @@ it('post-run: a crashed guard blocks; a missing guard is an error', LONG, () => 
 });
 
 it('post-run: failed runs are decided without running any guard', LONG, () => {
-  const cases: Array<[Record<string, unknown>, number, Record<string, unknown>]> = [
+  const cases: Array<[Record<string, unknown>, number, Record<string, unknown>, granted?: number]> =
     [
-      { exit_code: 10, has_output: false },
-      1,
-      { action: 'retry', reason: 'no-usable-output', backoff_min: 15 },
-    ],
-    [
-      { exit_code: 124, timed_out: true },
-      2,
-      { action: 'retry', reason: 'timeout', backoff_min: 30 },
-    ],
-    [{ exit_code: 10, has_output: false }, 3, { action: 'blocked', reason: 'attempts-exhausted' }],
-    [
-      { exit_code: 11, capacity_error: true },
-      1,
-      { action: 'capacity-retry', counts_as_attempt: false },
-    ],
-    [
-      { exit_code: 12, position_changed: ['head'] },
-      1,
-      { action: 'blocked', reason: 'position-assertion', position_changed: ['head'] },
-    ],
-  ];
-  for (const [meta, attempts, expected] of cases) {
+      [
+        { exit_code: 10, has_output: false },
+        1,
+        { action: 'retry', reason: 'no-usable-output', backoff_min: 15 },
+      ],
+      [
+        { exit_code: 124, timed_out: true },
+        2,
+        { action: 'retry', reason: 'timeout', backoff_min: 30 },
+      ],
+      [
+        { exit_code: 10, has_output: false },
+        3,
+        { action: 'blocked', reason: 'attempts-exhausted' },
+      ],
+      // [approvals 300] One round granted: attempt 3 is not the last one, attempt 4 is.
+      [{ exit_code: 10, has_output: false }, 3, { action: 'retry', backoff_min: 60 }, 1],
+      [
+        { exit_code: 10, has_output: false },
+        4,
+        { action: 'blocked', reason: 'attempts-exhausted' },
+        1,
+      ],
+      [
+        { exit_code: 11, capacity_error: true },
+        1,
+        { action: 'capacity-retry', counts_as_attempt: false },
+      ],
+      [
+        { exit_code: 12, position_changed: ['head'] },
+        1,
+        { action: 'blocked', reason: 'position-assertion', position_changed: ['head'] },
+      ],
+    ];
+  for (const [meta, attempts, expected, granted] of cases) {
     const fx = fixture('post-failed', {
       state: [
         {
           when: ['get'],
-          stdout: stateJson({ attempts: { impl: attempts, 'spec-test': 0, code: 0 } }),
+          stdout: stateJson({
+            attempts: { impl: attempts, 'spec-test': 0, code: 0 },
+            ...(granted === undefined ? {} : { granted_attempts: { impl: granted } }),
+          }),
         },
       ],
     });

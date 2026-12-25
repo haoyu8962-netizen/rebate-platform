@@ -87,7 +87,9 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then AGENT_ENGINE=codex; fi
 case "${AGENT_ENGINE:-}" in
   codex)
     SCRIPT_NAME=codex-run.sh
-    MODEL='gpt-6.3-astra'
+    # Not fixed here (owner decision 2026-12-25, ops/approvals.yaml id 300): the caller's choice,
+    # else this default. The Codex CLI has no alias of a newest model, so the default is a name.
+    MODEL="${CODEX_MODEL:-gpt-6.3-astra}"
     REVIEW_OUT_NAME=review-codex.json
     DONE_EVENT=turn.completed
     ;;
@@ -115,7 +117,7 @@ REVIEW_TIMEOUT_MIN=15 # 规划/11 §2.2: hard timeout, review
 IMPL_IDLE_SECS=300    # 规划/11 §2.2: inactivity threshold, implementation
 REVIEW_IDLE_SECS=720  # 规划/11 §2.2: inactivity threshold, review
 CAPACITY_TEXT='Selected model is at capacity'
-CLAUDE_MODEL_PATTERN='^[A-Za-z0-9][][A-Za-z0-9._:@/-]*$'
+MODEL_PATTERN='^[A-Za-z0-9][][A-Za-z0-9._:@/-]*$'
 REF_PATTERN='^[A-Za-z0-9][A-Za-z0-9._/@^~-]*$'
 
 MODE=''
@@ -197,6 +199,8 @@ usage: codex-run.sh impl   <id> [--phase test|handover] [--worktree <dir>] [--ti
        passed to codex)
 env:   CODEX_REVIEW_EFFORT  review reasoning effort: minimal|low|medium|high|xhigh (default medium;
                             change only when the owner decides otherwise; impl stays high)
+       CODEX_MODEL          model passed to codex -m as given; unset: gpt-6.3-astra. meta.json
+                            records the model the run reports, else the requested one
        COULI_CODEX_ACCOUNT_DIR  absolute directory of a second, logged-in Codex account, given to
                             codex only; unset: the default account (never set CODEX_HOME)
 exit:  0 usable output | 10 no usable output | 11 model capacity or usage limit
@@ -453,6 +457,7 @@ resolve_tools() {
 # claude-independent: the same rules for `claude`, with COULI_CLAUDE_BIN as the test switch.
 resolve_codex_bin() {
   local real name=codex switch=COULI_CODEX_BIN replacement
+  resolve_model
   if [ "$AGENT_ENGINE" = claude-independent ]; then
     name=claude
     switch=COULI_CLAUDE_BIN
@@ -485,17 +490,16 @@ resolve_codex_bin() {
   if is_under_tmp "$real"; then
     refuse "$name on PATH resolves to $real, under a temp directory"
   fi
-  resolve_claude_model
   resolve_claude_account
   resolve_codex_account
 }
 
-# claude-independent: the requested model is passed on as given; only a value that cannot be a
-# model name (spaces, control characters, a leading dash read as an option) is refused.
-resolve_claude_model() {
-  [ "$AGENT_ENGINE" = claude-independent ] || return 0
-  [[ "$MODEL" =~ $CLAUDE_MODEL_PATTERN ]] ||
-    fail_usage "CLAUDE_INDEPENDENT_MODEL is not a model name: $MODEL"
+# Both engines: the requested model is passed on as given; only a value that cannot be a model name
+# (spaces, control characters, a leading dash read as an option) is refused.
+resolve_model() {
+  local variable=CODEX_MODEL
+  if [ "$AGENT_ENGINE" = claude-independent ]; then variable=CLAUDE_INDEPENDENT_MODEL; fi
+  [[ "$MODEL" =~ $MODEL_PATTERN ]] || fail_usage "$variable is not a model name: $MODEL"
 }
 
 # claude-independent (ops/approvals.yaml id 36): which Claude account runs the fresh context is
@@ -1844,10 +1848,12 @@ run_task() {
     dirty_listing >"$WORK/dirty.before" || position_fail "cannot list the changed files of $WT_REAL"
   fi
 
+  # `model` is the requested name until the stream reports the one that runs (approvals 299, 300).
   local meta_args=(--str "mode=$MODE" --str "task=$TASK" --str "worktree=$WT_REAL"
     --str "run=$RUN" --str "started_at=$started_at" --null finished_at --null exit_code
     --str "head_before=$head_before" --str "engine=$AGENT_ENGINE"
-    --str "model=$MODEL" --num "timeout_secs=$TIMEOUT_SECS" --num "idle_secs=$IDLE_SECS"
+    --str "model=$MODEL" --str "model_requested=$MODEL" --str model_source=requested
+    --num "timeout_secs=$TIMEOUT_SECS" --num "idle_secs=$IDLE_SECS"
     --num "wrapper_pid=$$" --str "output_file=$OUT" --str "events_file=$EVENTS")
   # The binary's version under the engine's own key: a Claude run never carries codex_* fields.
   if [ "$AGENT_ENGINE" = codex ]; then
@@ -1858,9 +1864,7 @@ run_task() {
     meta_args+=(--str "codex_version=$codex_version" --str "codex_account=$CODEX_ACCOUNT"
       --bool "codex_account_explicit=$account_explicit")
   else
-    # `model` is the requested name until the stream reports the one that runs (approvals 299).
-    meta_args+=(--str "agent_version=$codex_version" --str "config_dir=$CLAUDE_ACCOUNT_DIR"
-      --str "model_requested=$MODEL" --str model_source=requested)
+    meta_args+=(--str "agent_version=$codex_version" --str "config_dir=$CLAUDE_ACCOUNT_DIR")
   fi
   if [ "$MODE" = review ]; then
     meta_args+=(--str "review_type=$REVIEW_TYPE" --str "base=$BASE_SHA" --str "risk=$TASK_RISK")
@@ -1968,10 +1972,11 @@ run_task() {
     esac
   done < <(node "$SELF_DIR/meta.ts" events --engine "$AGENT_ENGINE" --events "$EVENTS" --err "$ERR" \
     --capacity-text)
-  # claude-independent: the model the init event reports replaces the requested name in meta.json;
-  # without one, `model` stays the requested name and model_source says so.
+  # The model the first event of the stream reports (Claude: init, Codex: thread.started) replaces
+  # the requested name in meta.json; without one, `model` stays the requested name and model_source
+  # says so. codex-cli 0.180.0 reports none in `exec --json`.
   local model_meta=()
-  if [ "$AGENT_ENGINE" = claude-independent ] && [ -n "$actual_model" ]; then
+  if [ -n "$actual_model" ]; then
     model_meta=(--str "model=$actual_model" --str model_source=init-event)
   fi
   # claude-independent: the answer is the structured output of the final `result` event; it is
@@ -2276,10 +2281,10 @@ run_canary() {
       reason="apply.ts failed (exit $rc, see $dir/apply.log)"
     fi
   fi
-  # claude-independent: the model the canary review actually ran on, from its own meta.json; the
-  # requested name when no review ran.
+  # The model the canary review actually ran on, from its own meta.json; the requested name when no
+  # review ran.
   local canary_model=''
-  if [ "$AGENT_ENGINE" = claude-independent ] && [ -f "$dir/meta.json" ]; then
+  if [ -f "$dir/meta.json" ]; then
     canary_model="$(node "$SELF_DIR/meta.ts" get --file "$dir/meta.json" model 2>/dev/null || true)"
   fi
   local record_args=(--csv "$RUNS/metrics/review-canary-v2.csv" --meta-out "$dir/meta.canary.json"

@@ -11,11 +11,11 @@
 //   impl      (default; a meta.json without phase) a Codex implementation as before 2026-10-05.
 // The Opus implementation subagent does not go through here (README §10).
 //
-//   node next-action.ts --task <id> --run <dir> --meta <meta.json> --attempts <n>
+//   node next-action.ts --task <id> --run <dir> --meta <meta.json> --attempts <n> [--granted <n>]
 //                       [--phase test|handover|impl] [--base <ref>] [--impl <impl.json>]
 //                       [--path-guard <json> --path-guard-exit <n>]
 //                       [--protected <json> --protected-exit <n>]
-//   node next-action.ts --task <id> --run <dir> --attempts <n> --failure <reason> [--detail <text>]
+//   node next-action.ts --task <id> --run <dir> --attempts <n> [--granted <n>] --failure <reason> [--detail <text>]
 //       A failed attempt that left no finished meta.json (orphaned run).
 //
 // Prints one JSON line
@@ -31,9 +31,12 @@ export const MAX_IMPL_ATTEMPTS = 3;
 export const RUN_PHASES = ['test', 'handover', 'impl'] as const;
 export type RunPhase = (typeof RUN_PHASES)[number];
 
-/** Attempts of a phase: test 3, handover 1, impl 3 (tools/ops/state.ts ATTEMPT_LIMITS). */
-export function phaseLimit(phase: RunPhase): number {
-  return ATTEMPT_LIMITS[phase];
+/**
+ * Attempts of a phase: test 3, handover 1, impl 3 (tools/ops/state.ts ATTEMPT_LIMITS), plus the
+ * rounds the orchestrator granted with `state.ts grant-attempt` (ops/approvals.yaml id 300).
+ */
+export function phaseLimit(phase: RunPhase, granted = 0): number {
+  return ATTEMPT_LIMITS[phase] + granted;
 }
 export const BACKOFF_MINUTES = [15, 30, 60] as const;
 
@@ -53,6 +56,8 @@ export type Input = {
    * without output and was given back (规划/11 §2.5, tools/ops/state.ts settle).
    */
   attempts: number;
+  /** Rounds granted to this phase's counter (state.ts get `granted_attempts`); default 0. */
+  granted?: number;
   base: string | null;
   /** RUN/impl.json; only present when the wrapper accepted it. */
   impl: Record<string, unknown> | null;
@@ -85,12 +90,12 @@ function hitsOf(value: unknown): ProtectedHit[] {
 
 /** A failed attempt: retry with backoff, or stop when the attempts are used up. */
 export function failed(
-  input: Pick<Input, 'task' | 'run' | 'attempts' | 'phase'>,
+  input: Pick<Input, 'task' | 'run' | 'attempts' | 'granted' | 'phase'>,
   reason: string,
   extra: Record<string, unknown> = {},
 ): Action {
   const common = { task: input.task, run: input.run, reason, attempt: input.attempts, ...extra };
-  if (input.attempts >= phaseLimit(input.phase ?? 'impl')) {
+  if (input.attempts >= phaseLimit(input.phase ?? 'impl', input.granted)) {
     // RV0 / RV1 may be handed to the other implementer once, RV2 stays blocked (规划/11 §2.5);
     // that choice needs the risk level and is the orchestrator's.
     return { action: 'blocked', ...common, reason: 'attempts-exhausted', last_failure: reason };
@@ -323,6 +328,7 @@ function main(argv: readonly string[]): number {
     '--run',
     '--meta',
     '--attempts',
+    '--granted',
     '--phase',
     '--base',
     '--impl',
@@ -347,6 +353,9 @@ function main(argv: readonly string[]): number {
     throw new UsageError('--task, --run and --attempts are required');
   }
   if (!/^\d+$/.test(attempts)) throw new UsageError('--attempts must be a non-negative integer');
+  const grantedArg = values.get('--granted') ?? '0';
+  if (!/^\d+$/.test(grantedArg)) throw new UsageError('--granted must be a non-negative integer');
+  const granted = Number(grantedArg);
   const phaseArg = values.get('--phase') ?? 'impl';
   if (!(RUN_PHASES as readonly string[]).includes(phaseArg)) {
     throw new UsageError(`--phase must be one of ${RUN_PHASES.join(', ')}`);
@@ -355,7 +364,9 @@ function main(argv: readonly string[]): number {
   const failure = values.get('--failure');
   if (failure !== undefined) {
     const detail = values.get('--detail') ?? '';
-    const orphan = failed({ task, run, attempts: Number(attempts), phase }, failure, { detail });
+    const orphan = failed({ task, run, attempts: Number(attempts), granted, phase }, failure, {
+      detail,
+    });
     process.stdout.write(`${JSON.stringify(orphan)}\n`);
     return 0;
   }
@@ -367,6 +378,7 @@ function main(argv: readonly string[]): number {
     phase,
     meta: readObject(metaFile),
     attempts: Number(attempts),
+    granted,
     base: values.get('--base') ?? null,
     impl: implFile !== undefined && existsSync(implFile) ? readObject(implFile) : null,
     pathGuard: readGuard(values.get('--path-guard'), values.get('--path-guard-exit')),

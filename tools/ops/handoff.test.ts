@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { generateHandoff, MAX_HANDOFF_LINES, renderHandoff, specPosition } from './handoff.ts';
+import {
+  ADVISED_HANDOFF_LINES,
+  generateHandoff,
+  handoffLengthNotice,
+  renderHandoff,
+  specPosition,
+} from './handoff.ts';
 import type { HandoffInput } from './handoff.ts';
 import { acquireOrchestratorLock } from './lock.ts';
 import { updateState } from './state.ts';
@@ -91,7 +97,7 @@ it('fills the computable parts and leaves the judgement sections blank', () => {
   expect(positions).toEqual([...positions].sort((a, b) => a - b));
   // Queued tasks are visible on the board; they do not belong here.
   expect(text).not.toContain('B2-04');
-  expect(lineCount(text)).toBeLessThanOrEqual(MAX_HANDOFF_LINES);
+  expect(lineCount(text)).toBeLessThanOrEqual(ADVISED_HANDOFF_LINES);
 });
 
 it('describes the lock and a SPEC_REF that fell behind', () => {
@@ -125,7 +131,7 @@ it('describes the lock and a SPEC_REF that fell behind', () => {
   );
 });
 
-it('never exceeds 40 lines, however many tasks are in flight', () => {
+it('[approvals 300] lists every task in flight: over 40 lines there is a notice, nothing is cut', () => {
   const many = [
     ...Array.from({ length: 12 }, (_, i) => state(`B2-${String(i + 10)}`)),
     ...Array.from({ length: 7 }, (_, i) =>
@@ -133,17 +139,17 @@ it('never exceeds 40 lines, however many tasks are in flight', () => {
     ),
   ];
   const text = renderHandoff(input(many));
-  expect(lineCount(text)).toBe(MAX_HANDOFF_LINES);
-  expect(text).toContain('| … | 另有 11 项未列出，见 `pnpm ops:status` | | |');
-  expect(text).toContain('| B2-13 |');
-  expect(text).not.toContain('| B2-14 |');
-  expect(text).toContain('| B3-13 |');
+  // 31 lines of frame, then one row per task.
+  expect(lineCount(text)).toBe(31 + 12 + 7);
+  for (const s of many) expect(text).toContain(`| ${s.id} |`);
+  expect(text).not.toContain('未列出');
+  expect(handoffLengthNotice(text)).toMatch(/^notice: 交接 50 行，超过建议的 40 行/);
 
   const exact = renderHandoff(
     input(Array.from({ length: 8 }, (_, i) => state(`B2-${String(i + 10)}`))),
   );
-  expect(lineCount(exact)).toBe(MAX_HANDOFF_LINES);
-  expect(exact).not.toContain('未列出');
+  expect(lineCount(exact)).toBe(ADVISED_HANDOFF_LINES);
+  expect(handoffLengthNotice(exact)).toBeNull();
 });
 
 it('refuses to carry a Codex command', () => {
@@ -206,8 +212,20 @@ it(
     const text = readFileSync(current ?? '', 'utf8');
     expect(text).toContain('- 会话：cli；启动目录：');
     expect(text).toMatch(/- `SPEC_REF`：[0-9a-f]{40}（/);
-    expect(lineCount(text)).toBeLessThanOrEqual(MAX_HANDOFF_LINES);
+    expect(lineCount(text)).toBeLessThanOrEqual(ADVISED_HANDOFF_LINES);
+    expect(res.stderr).not.toContain('notice:');
     expect(runCli('handoff.ts', ['--bogus'], { COULI_RUNS: runs }).status).toBe(2);
+    // [approvals 300] Longer than suggested: a notice on stderr, exit 0, every task in the file.
+    const ids = Array.from({ length: 12 }, (_, i) => `B2-${String(i + 10)}`);
+    for (const id of ids) {
+      const set = runCli('state.ts', ['set', id, '--state', 'doing'], { COULI_RUNS: runs });
+      expect(set.status, set.stderr).toBe(0);
+    }
+    const long = runCli('handoff.ts', ['--session', 'cli'], { COULI_RUNS: runs });
+    expect(long.status, long.stderr).toBe(0);
+    expect(long.stderr).toContain('notice: 交接 44 行，超过建议的 40 行');
+    const listed = readFileSync(current ?? '', 'utf8');
+    for (const id of ids) expect(listed).toContain(`| ${id} |`);
   },
   CLI_TIMEOUT,
 );

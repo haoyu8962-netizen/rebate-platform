@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { ENGINE_MODELS, evidenceProblems } from '../../../../tools/ci/evidence-check.ts';
+import { evidenceProblems } from '../../../../tools/ci/evidence-check.ts';
 import { loadProtected } from '../../../../tools/guard/lib/protected.ts';
 import { repoRoot } from '../../../../tools/lib/paths.ts';
 import {
@@ -20,7 +20,7 @@ let moneyTree: string;
 const codexReview = {
   reviewer: 'codex',
   engine: 'codex',
-  model: ENGINE_MODELS['codex'],
+  model: 'gpt-6.3-astra',
   verdict: 'pass',
   open_s0_s1: 0,
   checklist_complete: true,
@@ -30,7 +30,7 @@ const independentMoney = {
   ...codexMoney,
   reviewer: 'claude-independent',
   engine: 'claude-independent',
-  model: ENGINE_MODELS['claude-independent'],
+  model: 'claude-opus-5-5',
 };
 
 beforeAll(() => {

@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { listTaskIds, loadTask } from '../lib/task-file.ts';
 import { acquireOrchestratorLock, releaseOrchestratorLock } from './lock.ts';
 import { globsMayOverlap, literalDir, pathSetsMayOverlap } from './overlap.ts';
-import { claimTask, updateState } from './state.ts';
+import { bumpAttempt, claimTask, grantAttempt, stateFile, updateState } from './state.ts';
 import { boardJson, collectBoard, renderBoard, workingHoursBetween } from './status.ts';
 import {
   CLI_TIMEOUT,
@@ -121,6 +121,28 @@ it(
   },
   CLI_TIMEOUT,
 );
+
+it('[approvals 300] a row shows the rounds the orchestrator granted, and nothing without a grant', () => {
+  const id = 'S1-03';
+  const line = (): string => {
+    const board = collectBoard({ root, now: NOW, risk: fixedRisk('RV1') });
+    return (
+      renderBoard(board)
+        .split('\n')
+        .find((l) => l.startsWith(`| ${id} `)) ?? ''
+    );
+  };
+  const saved = readFileSync(stateFile(id), 'utf8');
+  for (const kind of ['spec-test', 'spec-test', 'code', 'code', 'code'] as const) {
+    bumpAttempt(id, kind, hoursAgo(1));
+  }
+  expect(line()).toContain('（规则测试评审 2，代码评审 3）');
+  const grant = { ruling: 'D10-4627', reason: '只修评审第 3 轮列明的两条 S1', session: 's1' };
+  grantAttempt(id, 'code', grant, hoursAgo(1));
+  grantAttempt(id, 'spec-test', grant, hoursAgo(1));
+  expect(line()).toContain('（规则测试评审 2，代码评审 3，已追加 spec-test 1、code 1）');
+  writeFileSync(stateFile(id), saved);
+});
 
 it('warns on the board, in one line, when the combined risk call fails and asks per task', () => {
   const board = collectBoard({

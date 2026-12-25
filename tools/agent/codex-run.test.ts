@@ -1266,6 +1266,58 @@ it(
 );
 
 it(
+  '[approvals 300] the model comes from CODEX_MODEL as given, default gpt-6.3-astra; meta.json records it',
+  LONG,
+  () => {
+    const fx = fixture('codex-model');
+    const modelOf = (argv: string[]): string | undefined => argv[argv.indexOf('-m') + 1];
+    const review = ['review', TASK, '--base', fx.baseSha, '--dry-run'];
+    for (const args of [['impl', TASK, '--dry-run'], review]) {
+      for (const [env, want] of [
+        [{}, 'gpt-6.3-astra'],
+        [{ CODEX_MODEL: '' }, 'gpt-6.3-astra'],
+        [{ CODEX_MODEL: 'gpt-7-future' }, 'gpt-7-future'],
+        // The variable of the independent Claude is not read here.
+        [{ CLAUDE_INDEPENDENT_MODEL: 'claude-opus-5-6' }, 'gpt-6.3-astra'],
+      ] as const) {
+        const res = codexRun(fx, args, env);
+        expect(res.status, res.stderr).toBe(0);
+        expect(modelOf(decodeDryRun(res.stdout))).toBe(want);
+      }
+    }
+    const res = codexRun(fx, ['impl', TASK], { CODEX_MODEL: 'gpt-7-future' });
+    expect(res.status, res.stderr).toBe(0);
+    expect(modelOf(observedArgv(fx))).toBe('gpt-7-future');
+    // The event stream names no model: the requested name, marked as such.
+    expect(readJson(join(fx.run, 'meta.impl.json'))).toMatchObject({
+      engine: 'codex',
+      model: 'gpt-7-future',
+      model_requested: 'gpt-7-future',
+      model_source: 'requested',
+    });
+    // A stream that names one: that one.
+    const named = codexRun(fx, ['impl', TASK], {
+      CODEX_MODEL: 'gpt-7-future',
+      FAKE_CODEX_MODEL: 'gpt-7-future-20270101',
+    });
+    expect(named.status, named.stderr).toBe(0);
+    expect(readJson(join(fx.run, 'meta.impl.json'))).toMatchObject({
+      model: 'gpt-7-future-20270101',
+      model_requested: 'gpt-7-future',
+      model_source: 'init-event',
+    });
+    // Not a model name: refused before anything starts.
+    rmSync(join(fx.log, 'argv.nul'), { force: true });
+    for (const model of ['--oss', 'gpt 7', 'gpt-7\n', '-c x=y']) {
+      const bad = codexRun(fx, ['impl', TASK], { CODEX_MODEL: model });
+      expect(bad.status, JSON.stringify(model)).toBe(2);
+      expect(bad.stderr).toContain('CODEX_MODEL is not a model name');
+    }
+    expect(existsSync(join(fx.log, 'argv.nul'))).toBe(false);
+  },
+);
+
+it(
   '[ops/approvals.yaml id 19] impl phases; Codex never gets the spec-test review of its own tests',
   LONG,
   () => {

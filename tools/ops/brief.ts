@@ -17,7 +17,11 @@
 // executes tests are the orchestrator's, on the test machine (verify-container.sh) or in CI.
 // Nothing Codex generates (tests, skeletons, a handover implementation) runs on the host.
 //
-// Exit codes: 0 written, 1 refused (over the size limit, banned term, bad task), 2 usage/internal.
+// The size of a brief never refuses it and never shortens the task's own refs (owner decision
+// 2026-12-25, ops/approvals.yaml id 300): over ADVISED_BRIEF_BYTES there is a notice on stderr, and
+// over COMPACT_HOPS_BYTES the one-hop references are listed by id, title and status only.
+//
+// Exit codes: 0 written, 1 refused (banned term, bad task), 2 usage/internal.
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -46,12 +50,23 @@ import type { TaskState } from './state.ts';
 import { CONTRACT_GENERATED, CONTRACT_SOURCE, readTask, riskOfPaths } from './task.ts';
 import type { RiskReport } from './task.ts';
 
-/** 规划/11 §5.3: a brief over 24 KB means the task has to be split. */
-export const MAX_BRIEF_BYTES = 24 * 1024;
-const FAILURE_TAIL_LINES = 200;
-const FAILURE_TAIL_BYTES = 8 * 1024;
-/** Below this much room for the previous failure the brief is refused instead of squeezed. */
-const MIN_FAILURE_TAIL_BYTES = 1024;
+/**
+ * Suggested size of a brief (规划/11 §5.3): over 24 KB, think about splitting the task. Not a limit
+ * since the owner's decision of 2026-12-25 (ops/approvals.yaml id 300).
+ */
+export const ADVISED_BRIEF_BYTES = 24 * 1024;
+/**
+ * Over this size, the previous failure output not counted, the one-hop references of section 2 are
+ * listed by id, title and status only. The runners pass the brief as one command line argument, and
+ * Linux caps one argument at 128 KB; this leaves room for the failure output and the prompt around it.
+ */
+export const COMPACT_HOPS_BYTES = 96 * 1024;
+/**
+ * The previous failure output is a log of any length, so section 7 keeps a fixed tail of it, the
+ * newest lines first: at most this many lines and bytes, whatever the size of the rest.
+ */
+export const FAILURE_TAIL_LINES = 200;
+export const FAILURE_TAIL_BYTES = 8 * 1024;
 const FAILURE_LINE_CHARS = 400;
 
 export type ProtectedPaths = {
@@ -102,13 +117,10 @@ export type BriefInput = {
   /** Repository whose history contains `spec_commit`. */
   gitRoot: string;
   spec?: SpecSource;
-  /** Byte budget of the previous failure output in section 7 (default 8 KB). */
-  failureTailBytes?: number;
-  /**
-   * CT-06o: list the one-hop references of section 2 by id, title and status only. generateBrief
-   * sets it when the full brief (without the previous failure output) is over MAX_BRIEF_BYTES.
-   */
+  /** List the one-hop references of section 2 by id, title and status only (COMPACT_HOPS_BYTES). */
   compactHops?: boolean;
+  /** `false` leaves the previous failure output out of section 7, to measure the rest. */
+  failureOutput?: boolean;
 };
 
 export function readProtectedPaths(root: string): ProtectedPaths {
@@ -219,7 +231,7 @@ const HOP_TITLE_CHARS = 40;
  * no bold lead, its first sentence (up to the first `<br>` or `。`), whitespace collapsed and cut
  * to HOP_TITLE_CHARS characters followed by `…`.
  */
-export function hopTitle(rule: Rule): string {
+function hopTitle(rule: Rule): string {
   const cell = ((splitTableRow(rule.rowText) ?? [])[1] ?? '').trim();
   const bold = /^\*\*(.+?)\*\*/.exec(cell);
   if (bold?.[1]) return bold[1].trim();
@@ -231,7 +243,7 @@ export function hopTitle(rule: Rule): string {
 }
 
 /** The line above the compact one-hop table. */
-export const COMPACT_HOPS_NOTE = '任务书超过 24KB，一跳引用只列标题；原文见 SPEC_REF 版本的规划/08';
+export const COMPACT_HOPS_NOTE = '任务书超过 96KB，一跳引用只列标题；原文见 SPEC_REF 版本的规划/08';
 
 function ruleSection(rule: Rule): string[] {
   const out: string[] = [];
@@ -249,7 +261,7 @@ function ruleSection(rule: Rule): string[] {
   return out;
 }
 
-function failureTail(file: string, maxBytes: number): string[] {
+function failureTail(file: string): string[] {
   if (!existsSync(file)) return [`（上一轮失败输出文件不存在：${file}）`];
   const lines = readFileSync(file, 'utf8').replace(/\n+$/, '').split('\n');
   const tail = lines
@@ -261,7 +273,7 @@ function failureTail(file: string, maxBytes: number): string[] {
   let from = tail.length;
   while (from > 0) {
     const size = Buffer.byteLength(tail[from - 1] ?? '', 'utf8') + 1;
-    if (bytes + size > maxBytes) break;
+    if (bytes + size > FAILURE_TAIL_BYTES) break;
     bytes += size;
     from -= 1;
   }
@@ -274,44 +286,40 @@ function isCommand(entry: string): boolean {
   return /^(pnpm|node|npx|bash|sh)\s/.test(entry);
 }
 
-/**
- * Section 2 of an ordinary brief: the full text of each ref and its one-hop references (their
- * table rows; with `compact`, id, title and status only).
- */
-function ruleTexts(task: TaskFile, spec: SpecSource | undefined, compact: boolean): string[] {
-  const out: string[] = [];
-  out.push('## 2. 规则原文（来自 08，版本同 SPEC_REF）', '');
-  const rules = task.refs.map((ref) => findRule(ref, spec));
-  for (const rule of rules) out.push(...ruleSection(rule));
-  out.push('### 一跳引用', '');
-  const hopIds: string[] = [];
-  for (const rule of rules) {
-    for (const id of oneHopRefs(rule)) {
-      if (!task.refs.includes(id) && !hopIds.includes(id)) hopIds.push(id);
-    }
+/** The one-hop references of a task: rules its refs mention, themselves not refs, in order. */
+function hopRules(task: TaskFile, spec: SpecSource | undefined): Rule[] {
+  const ids = new Set<string>();
+  for (const ref of task.refs) {
+    for (const id of oneHopRefs(findRule(ref, spec))) if (!task.refs.includes(id)) ids.add(id);
   }
-  const hopRows: string[] = [];
-  for (const id of hopIds) {
+  const hops: Rule[] = [];
+  for (const id of ids) {
     try {
-      const hop = findRule(id, spec);
-      hopRows.push(
-        compact ? `| ${hop.id} | ${hopTitle(hop)} | ${hop.status} |` : threeColumnRow(hop),
-      );
+      hops.push(findRule(id, spec));
     } catch {
       // A mention that is not a rule at SPEC_REF (prose, retired id): nothing to quote.
     }
   }
-  if (hopRows.length === 0) out.push('（无）', '');
+  return hops;
+}
+
+/**
+ * Section 2 of an ordinary brief: the full text of each ref, always, and its one-hop references
+ * (their table rows; with `compact`, id, title and status only).
+ */
+function ruleTexts(task: TaskFile, spec: SpecSource | undefined, compact: boolean): string[] {
+  const out: string[] = [];
+  out.push('## 2. 规则原文（来自 08，版本同 SPEC_REF）', '');
+  for (const ref of task.refs) out.push(...ruleSection(findRule(ref, spec)));
+  out.push('### 一跳引用', '');
+  const hops = hopRules(task, spec);
+  if (hops.length === 0) out.push('（无）', '');
   else if (compact) {
-    out.push(
-      COMPACT_HOPS_NOTE,
-      '',
-      '| 编号 | 标题 | 状态 |',
-      '| --- | --- | --- |',
-      ...hopRows,
-      '',
-    );
-  } else out.push('| 编号 | 规则 | 状态 |', '| --- | --- | --- |', ...hopRows, '');
+    const rows = hops.map((h) => `| ${h.id} | ${hopTitle(h)} | ${h.status} |`);
+    out.push(COMPACT_HOPS_NOTE, '', '| 编号 | 标题 | 状态 |', '| --- | --- | --- |', ...rows, '');
+  } else {
+    out.push('| 编号 | 规则 | 状态 |', '| --- | --- | --- |', ...hops.map(threeColumnRow), '');
+  }
   out.push(
     '列名、错误码、枚举值以 `contracts/` 与 `db/schema.sql` 为准；技术实现以 ADR-0001 为准。规则原文与它们冲突时不要自行取舍，在输出的 `blocked_reason` 里写明。',
     '',
@@ -322,7 +330,7 @@ function ruleTexts(task: TaskFile, spec: SpecSource | undefined, compact: boolea
 /**
  * Section 2 of a contract task brief (owner decision 2026-10-02, ops/approvals.yaml id 17): the
  * 规划/04 sections named in `contract_sections`, verbatim, and the refs as id + title only
- * (no BR text, no one-hop references), so that contract briefs stay under the size limit.
+ * (no BR text, no one-hop references): the format of the type, not of the size.
  */
 function contractRules(task: TaskFile, spec: SpecSource | undefined): string[] {
   const out: string[] = ['## 2. 契约依据（04 相关节原文；BR 只列编号与标题，版本同 SPEC_REF）', ''];
@@ -525,9 +533,12 @@ export function renderBrief(input: BriefInput): string {
 
   out.push('## 7. 上一轮失败输出（第 2 次起才有）', '');
   if (input.attempt >= 2) {
-    const tail = state?.last_error
-      ? failureTail(state.last_error, input.failureTailBytes ?? FAILURE_TAIL_BYTES)
-      : ['（在途状态里没有记录上一轮的失败输出）'];
+    const tail =
+      input.failureOutput === false
+        ? []
+        : state?.last_error
+          ? failureTail(state.last_error)
+          : ['（在途状态里没有记录上一轮的失败输出）'];
     out.push('```', ...tail, '```', '');
   } else {
     out.push('（第 1 次尝试，没有上一轮。）', '');
@@ -593,6 +604,24 @@ export function sectionSizes(text: string): { title: string; bytes: number }[] {
   return sizes;
 }
 
+/**
+ * The one-line notice for a brief larger than suggested, with the size of each section, or null.
+ * `compacted` are the one-hop references listed by title only.
+ */
+export function briefSizeNotice(text: string, compacted: readonly string[] = []): string | null {
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (bytes <= ADVISED_BRIEF_BYTES) return null;
+  return (
+    `notice: 任务书 ${bytes} 字节，超过建议的 ${ADVISED_BRIEF_BYTES} 字节（24KB）；只是提示，照样写出，` +
+    (compacted.length > 0
+      ? `因为超过 ${COMPACT_HOPS_BYTES} 字节（96KB，不含上一轮失败输出），一跳引用只列了标题：${compacted.join('、')}；`
+      : '') +
+    `任务太大时考虑拆小（规划/11 §5.3）。各节字节数：${sectionSizes(text)
+      .map((s) => `${s.title} ${s.bytes}`)
+      .join('；')}`
+  );
+}
+
 export type GenerateOptions = {
   phase?: BriefPhase;
   attempt?: number;
@@ -602,6 +631,8 @@ export type GenerateOptions = {
   risk?: (paths: readonly string[]) => RiskReport;
   /** Tests replace the banned-terms guard; the default runs it from the trusted root. */
   bannedTerms?: (file: string) => { ok: boolean; detail: string };
+  /** Gets the size notice, if any, once the brief is written. */
+  notify?: (notice: string) => void;
 };
 
 function runBannedTerms(file: string): { ok: boolean; detail: string } {
@@ -634,44 +665,26 @@ export function generateBrief(id: string, opts: GenerateOptions = {}): string {
         : 1;
   const attempt = opts.attempt ?? Math.max(1, used);
   const report = (opts.risk ?? riskOfPaths)(task.paths);
-  const render = (failureTailBytes: number, compactHops: boolean): string =>
-    renderBrief({
-      task,
-      legacy,
-      codexImpl,
-      phase,
-      risk: report.risk,
-      attempt,
-      specRef: specRef(),
-      state,
-      rulesRoot: opts.root ?? trustedRoot(),
-      gitRoot: root,
-      failureTailBytes,
-      compactHops,
-      ...(opts.spec ? { spec: opts.spec } : {}),
-    });
-  // CT-06o: the format is chosen on the brief without the previous failure output, so a long
-  // failure log never switches to the compact one-hop table; a brief that fits keeps the full one.
-  const compact =
-    task.type !== 'contract' && Buffer.byteLength(render(0, false), 'utf8') > MAX_BRIEF_BYTES;
-  let text = render(FAILURE_TAIL_BYTES, compact);
-  if (attempt >= 2 && Buffer.byteLength(text, 'utf8') > MAX_BRIEF_BYTES) {
-    // A retry must not fail on the size of the failure it reports: the previous output gets
-    // whatever room the rest of the brief (in the chosen format) leaves, newest lines first.
-    const room = MAX_BRIEF_BYTES - Buffer.byteLength(render(0, compact), 'utf8');
-    if (room >= MIN_FAILURE_TAIL_BYTES) text = render(room, compact);
-  }
-
-  const bytes = Buffer.byteLength(text, 'utf8');
-  if (bytes > MAX_BRIEF_BYTES) {
-    throw new CheckError(
-      `任务书 ${bytes} 字节，超过上限 ${MAX_BRIEF_BYTES} 字节（24KB）：任务 ${id} 该拆小（规划/11 §5.3），没有写出文件${compact ? '（第 2 节一跳引用已改用精简表，只列编号、标题与状态，仍然超限）' : ''}\n` +
-        `各节字节数：${sectionSizes(text)
-          .map((s) => `${s.title} ${s.bytes}`)
-          .join('；')}`,
-    );
-  }
-
+  const input: BriefInput = {
+    task,
+    legacy,
+    codexImpl,
+    phase,
+    risk: report.risk,
+    attempt,
+    specRef: specRef(),
+    state,
+    rulesRoot: opts.root ?? trustedRoot(),
+    gitRoot: root,
+    ...(opts.spec ? { spec: opts.spec } : {}),
+  };
+  // The format is chosen without the previous failure output: a long log never shortens the rules.
+  const bytes = Buffer.byteLength(renderBrief({ ...input, failureOutput: false }), 'utf8');
+  const compacted =
+    task.type !== 'contract' && bytes > COMPACT_HOPS_BYTES
+      ? hopRules(task, opts.spec).map((r) => r.id)
+      : [];
+  const text = renderBrief({ ...input, compactHops: compacted.length > 0 });
   const out = opts.out ?? join(runsDir(), id, 'brief.md');
   // Check the candidate before it can be picked up under its final name.
   const candidate = `${out}.candidate`;
@@ -687,6 +700,8 @@ export function generateBrief(id: string, opts: GenerateOptions = {}): string {
   } finally {
     rmSync(candidate, { force: true });
   }
+  const notice = briefSizeNotice(text, compacted);
+  if (notice !== null) opts.notify?.(notice);
   return out;
 }
 
@@ -713,6 +728,7 @@ function main(argv: string[]): number {
     opts.attempt = Number.parseInt(values.attempt, 10);
   }
   if (values.out !== undefined) opts.out = values.out;
+  opts.notify = (notice) => console.error(notice);
   const out = generateBrief(id, opts);
   console.error(`任务书已生成（${readFileSync(out).length} 字节）`);
   console.log(out);

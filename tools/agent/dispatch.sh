@@ -286,6 +286,8 @@ if [ "$brief_phase_ok" = 0 ] || [ "$attempts_now" -ge 2 ]; then
   mkdir -p "$RUN"
   node "$OPS/brief.ts" "$TASK" --phase "$BRIEF_PHASE" --out "$RUN/brief.md" >/dev/null 2>"$ERR_FILE" ||
     stop 1 brief-failed "$(last_error)"
+  # A brief larger than suggested is written all the same (ops/approvals.yaml id 300).
+  grep '^notice: ' "$ERR_FILE" >&2 || true
   [ -s "$RUN/brief.md" ] || stop 1 brief-failed "brief.ts wrote no $RUN/brief.md"
 fi
 

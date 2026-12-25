@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { ENGINE_MODELS, evidenceProblems } from '../../../../tools/ci/evidence-check.ts';
+import { evidenceProblems } from '../../../../tools/ci/evidence-check.ts';
 import { loadProtected } from '../../../../tools/guard/lib/protected.ts';
 import { repoRoot } from '../../../../tools/lib/paths.ts';
 import type { ModifyExistingBlockDeclaration } from '../../../../tools/lib/task-file.ts';
@@ -145,7 +145,7 @@ function modifyProblems(
         {
           reviewer: 'codex',
           engine: 'codex',
-          model: ENGINE_MODELS['codex'],
+          model: 'gpt-6.3-astra',
           verdict: 'pass',
           open_s0_s1: 0,
           checklist_complete: true,

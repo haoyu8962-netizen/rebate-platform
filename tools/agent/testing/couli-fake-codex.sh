@@ -95,8 +95,10 @@ emit() { printf '%s\n' "$1"; }
 # CT-06zzzz: the quota text of a real Codex run (D10-993).
 USAGE_LIMIT_TEXT="You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Nov 15th, 2026 12:25 AM."
 
+# The real stream names no model (codex-cli 0.180.0); FAKE_CODEX_MODEL adds one.
 start_events() {
-  emit '{"type":"thread.started","thread_id":"0199fake-0000-7000-8000-000000000001"}'
+  local model="${FAKE_CODEX_MODEL:-}"
+  emit "{\"type\":\"thread.started\",\"thread_id\":\"0199fake-0000-7000-8000-000000000001\"${model:+,\"model\":\"$model\"}}"
   emit '{"type":"turn.started"}'
 }
 

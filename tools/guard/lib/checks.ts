@@ -78,7 +78,8 @@ export function schemaLintCheck(root: string, explicit: readonly string[] = []):
 }
 
 export function agentsPairCheck(root: string, tree: TreeListing): CheckResult {
-  return result('agents-pair', checkAgentsPairs(root, tree.files));
+  const { problems, notices } = checkAgentsPairs(root, tree.files);
+  return result('agents-pair', problems, notices);
 }
 
 export function riskMapCoverageCheck(root: string): CheckResult {

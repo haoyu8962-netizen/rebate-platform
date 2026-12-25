@@ -50,10 +50,9 @@
 //              codex or claude entry, with the same conditions (pass, open_s0_s1 0, checklist
 //              complete). An entry must say truthfully which engine produced it: every entry
 //              carries `engine`, equal to its reviewer ("codex", "claude-independent", "claude"),
-//              and a codex entry the model of that engine (gpt-6.3-astra; one recorded before a
-//              model switch may still say gpt-6.2-sol or gpt-6-astra during the transition), a
-//              claude-independent entry the Claude model that actually ran (any claude-… name: no
-//              version is fixed here, owner decision 2026-12-25, ops/approvals.yaml id 299), so a
+//              and a codex entry the Codex model that actually ran (any gpt-… name), a
+//              claude-independent entry the Claude model that did (any claude-… name): no version
+//              is fixed here (owner decisions 2026-12-25, ops/approvals.yaml ids 300 and 299), so a
 //              Claude review cannot be filed as Codex's, nor a Codex one as Claude's.
 //              Handover (规划/11 §2.5, CR-09): when Opus used up its rounds and Codex implemented
 //              once, the evidence carries `handover` and only the Claude review of the handover
@@ -1304,40 +1303,29 @@ export const REVIEWERS = ['codex', 'claude', 'claude-independent'] as const;
 const SPEC_TEST_REVIEW = 'spec-test';
 
 /**
- * The fixed model of an engine (tools/agent/codex-run.sh MODEL): an entry of that engine must name
- * it (#1046 r1 S2), so an independent Claude review cannot pass for a Codex one by its fields.
- * claude-independent has none (CLAUDE_MODEL below).
+ * What the `model` of an entry must look like, by engine. Owner decision 2026-12-25
+ * (ops/approvals.yaml ids 299 and 300): the repository fixes no version of either family; an entry
+ * records the model of its run (`model` in the run's meta.json) by its full name. The families do
+ * not overlap, so an independent Claude review cannot pass for a Codex one by its fields, nor the
+ * other way round (#1046 r1 S2), and a bare alias such as `opus` passes for neither. The
+ * orchestrator's Claude subagent (engine claude) has no pattern.
  */
-export const ENGINE_MODELS: Readonly<Record<string, string>> = {
-  codex: 'gpt-6.3-astra',
+const ENGINE_MODEL_PATTERNS: Readonly<
+  Record<string, { pattern: RegExp; family: string; example: string; approval: number }>
+> = {
+  codex: { pattern: /^gpt-\S+$/, family: 'Codex', example: 'gpt-…', approval: 300 },
+  'claude-independent': {
+    pattern: /^claude-\S+$/,
+    family: 'Claude',
+    example: 'claude-…',
+    approval: 299,
+  },
 };
 
 /**
- * Transition: Codex moved from gpt-6-astra to gpt-6.2-sol (D10-2134, owner 2026-11-19) and from
- * gpt-6.2-sol to gpt-6.3-astra (owner 2026-12-22). Review entries carry no time field, so entries
- * recorded before a switch cannot be told apart: during the transition a codex entry may also name
- * one of these models. Exact names only; to be removed by FU-CODEX-MODEL-ASTRA-SUNSET (gpt-6-astra)
- * and FU-CODEX-MODEL-GPT62-SUNSET (gpt-6.2-sol) once the in-flight tasks have landed.
- */
-export const CODEX_TRANSITION_MODELS: readonly string[] = ['gpt-6.2-sol', 'gpt-6-astra'];
-
-/**
- * Owner decision 2026-12-25 (ops/approvals.yaml id 299): the repository fixes no Claude model. A
- * claude-independent entry records the model that actually ran (`model` in the run's meta.json):
- * any full `claude-…` name, so neither a Codex model nor a bare alias such as `opus` passes.
- */
-const CLAUDE_MODEL = /^claude-\S+$/;
-
-/** The models an entry of `engine` may name besides ENGINE_MODELS[engine] (transition only). */
-function transitionModels(engine: string): readonly string[] {
-  return engine === 'codex' ? CODEX_TRANSITION_MODELS : [];
-}
-
-/**
  * ops/approvals.yaml id 36: every review entry (and spec_test_review) names the engine that
- * produced it, equal to its reviewer; a codex entry names the model of that engine (ENGINE_MODELS,
- * or a CODEX_TRANSITION_MODELS model during the transition), a claude-independent entry the Claude
- * model that ran (CLAUDE_MODEL, id 299). Returns the problem or null.
+ * produced it, equal to its reviewer; a codex or claude-independent entry also names the model that
+ * ran, of that engine's own family (ENGINE_MODEL_PATTERNS). Returns the problem or null.
  */
 export function engineProblem(entry: Record<string, unknown>): string | null {
   const reviewer = entry['reviewer'];
@@ -1358,29 +1346,17 @@ export function engineProblem(entry: Record<string, unknown>): string | null {
       'reviewer "claude-independent", never codex; ops/approvals.yaml id 36)'
     );
   }
+  const rule = ENGINE_MODEL_PATTERNS[String(engine)];
+  if (rule === undefined) return null;
   const named = entry['model'];
-  if (engine === 'claude-independent') {
-    // An engine name ("claude-independent") matches the pattern but is no model.
-    const isName = typeof named === 'string' && !(REVIEWERS as readonly string[]).includes(named);
-    if (isName && CLAUDE_MODEL.test(named)) return null;
-    return (
-      'engine claude-independent runs a Claude model: the entry must say the model that ran, ' +
-      `"claude-…" (\`model\` in the run's meta.json; ops/approvals.yaml id 299) ` +
-      `(got ${JSON.stringify(named)})`
-    );
-  }
-  const model = ENGINE_MODELS[String(engine)];
-  if (
-    model !== undefined &&
-    named !== model &&
-    !(typeof named === 'string' && transitionModels(String(engine)).includes(named))
-  ) {
-    return (
-      `engine ${String(engine)} runs ${model}: the entry must say model "${model}" ` +
-      `(got ${JSON.stringify(named)})`
-    );
-  }
-  return null;
+  // An engine name ("claude-independent") may match a pattern but is no model.
+  const isName = typeof named === 'string' && !(REVIEWERS as readonly string[]).includes(named);
+  if (isName && rule.pattern.test(named)) return null;
+  return (
+    `engine ${String(engine)} runs a ${rule.family} model: the entry must say the model that ran, ` +
+    `"${rule.example}" (\`model\` in the run's meta.json; ops/approvals.yaml id ${rule.approval}) ` +
+    `(got ${JSON.stringify(named)})`
+  );
 }
 
 /**
