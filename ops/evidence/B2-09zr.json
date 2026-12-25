@@ -1,0 +1,146 @@
+{
+  "task": "B2-09zr",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "822cef778cdb055b06b35a24d38c10c9acf9728c",
+  "red_tests": [
+    "test/spec/platform/metrics/payout-unsent/cache.test.ts > [AC-B2-09zr#11] worker 的 overdue 读取失败使整次抓取失败，立即重读，不回退到过期值",
+    "test/spec/platform/metrics/payout-unsent/cache.test.ts > [AC-B2-09zr#11] worker 的 resent 读取失败使整次抓取失败，立即重读，不回退到过期值",
+    "test/spec/platform/metrics/payout-unsent/delivery.test.ts > [AC-B2-09zr#17] 满 24 小时无转账尝试，夜间财务和值班的消息都提示账单未核",
+    "test/spec/platform/metrics/payout-unsent/delivery.test.ts > [AC-B2-09zr#18] 同应用第二次补投仍通知夜间双组，消息提示账单未核，满 24 小时的补投已过窗",
+    "test/spec/platform/metrics/payout-unsent/entry.test.ts > [AC-B2-09zr#3] worker 抓取时才用本入口的库和时钟读两个指标，满 5 分钟才更新，全程只读",
+    "test/spec/platform/metrics/payout-unsent/history.int.test.ts > [AC-B2-09zr#19] W9 清空执行时间后按当次批次明细区分首次与补投，两处时间都缺失才保守计入",
+    "test/spec/platform/metrics/payout-unsent/history.int.test.ts > [AC-B2-09zr#20] 已付和失败仍保留补投，当前序号也优先取 paying 时间，不能用单上的时间覆盖",
+    "test/spec/platform/metrics/payout-unsent/history.int.test.ts > [AC-B2-09zr#21] 同一单可同时触发两种告警，出现转账尝试只解除超时告警，旧执行的尝试也排除超时",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#4] 满 24 小时含边界，按应用计数，排除已转账尝试、人工和非 PAYING，保留在途、已上账单和开关关闭的单",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#5] 同一时钟下按应用汇总恢复扫描的逾期单（含未确认），与读口完全相符",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#6] 首次任务不计，同键两轮真实补投各计一次，重试不增，死信和其他任务不计",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#7] 间隔 1 小时整算补投，差 1 毫秒不算，6 天前仍留存的行也导出",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#8] 提交后告警中断仍可读到补投，入队后提交前中断并回滚则读不到",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#14] 重执行后旧序号按 paying 的时间顺序取对应执行时刻，最新序号按 executed_at 判定",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#15] 无单、键无法拆解、序号超前或缺历史均按补投算，应用取自载荷",
+    "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#16] 补投载荷缺少 app_id 时整次读取拒绝，不能只返回有效任务",
+    "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#12] overdue 只读且空库无样本",
+    "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#12] resent 只读且空库无样本",
+    "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#13] overdue 数据库读取失败时原样拒绝",
+    "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#13] resent 数据库读取失败时原样拒绝",
+    "test/spec/platform/metrics/payout-unsent/registry.test.ts > [AC-B2-09zr#1] 仅 worker 按 app_id 导出满 24 小时的张数，空快照清除样本",
+    "test/spec/platform/metrics/payout-unsent/registry.test.ts > [AC-B2-09zr#2] 仅 worker 按 app_id 和 job_id 逐次导出补投秒数，同一应用不合并，空快照不留样本",
+    "test/spec/platform/metrics/payout-unsent/rules.test.ts > [AC-B2-09zr#9] 执行满 24 小时仍未尝试的张数大于零持续 5 分钟，触发 critical 资金告警",
+    "test/spec/platform/metrics/payout-unsent/rules.test.ts > [AC-B2-09zr#10] 补投距今严格小于 86400 秒持续 5 分钟，逐任务触发 warning 资金告警"
+  ],
+  "risk_note": "B2-09zr (BR-WDR-13 detail of 2026-12-22 and BR-WDR-24; ledger rulings D10-4623 and D10-4625, review ruling D10-4627). Two read-only gauges exported by the worker only, and two rules in infra/monitoring/rules/couli-fund.yaml: couli_payout_unsent_over_24h{app_id} counts the PAYING withdrawals without needs_manual executed 24 hours ago or more and without any transfer attempt, by the same condition as the recovery scan (query-recovery.ts keeps one shared condition; the scan's statement, order, lock and logs are unchanged); couli_payout_transfer_resent_timestamp_seconds{app_id,job_id} has one series per transfer job in pgboss.job created an hour or more after the execution it belongs to. No amount, balance, state transition, resend condition or contract is changed; nothing is written, no lock is taken and the database clock is not read. The 24 hour window of the resend alert is in the rule only. Rule tests by Codex in two rounds. Round 1: 19 cases red on the test machine. The spec-test review by an independent Claude failed it with two S1 (jobs of withdrawals no longer PAYING were not pinned, since W9 clears executed_at and keeps execute_seq; the alerts were not required to say the bill has not been checked). Both were confirmed against the source, ruled in D10-4625 (ledger #1359) and written in round 2; the review of round 2 passed. Red run on the test machine at 822cef778 (real PostgreSQL in an isolated container, made-up data): 24 cases red, red-check passed, tsc -b test passed (this file's runs). The wrapper's position check ended the round-1 test run with exit 12 because the orchestrator committed another branch in the same clone while Codex ran; HEAD was unchanged and only the reported test files had changed (run directory, position-note.md). Implemented by Claude Opus 5.6 (account 4; the owner's decision of 2026-12-25 not to fix a model), four turns: the implementation, one type annotation, and the two review fixes. The implementer could run no command; the orchestrator ran tsc -b apps/api test (0 errors), prettier, eslint and the tests. With the implementation on the test machine (real PostgreSQL, made-up data): at 0f943cd60 test/spec/platform/{metrics,fund-metrics,alerting-eval,alerting} and test/spec/payout/{recovery-and-review,query,query-recovery-wiring,alipay-cert-kms}, 94 files with 423 tests green (30 files with 156 tests against the database); at 3fb5e1a3b payout-unsent, fund-metrics, alerting-eval, alerting and payout/recovery-and-review again, 28 files with 130 tests green. The head 547523677 changes one sentence of a rule description after that; the tests that read the rule file without a database, 24 files with 110 tests, are green on the orchestrator's Mac. The full runs are the PR's CI. Money review by Codex at low reasoning effort (owner's instruction of 2026-12-25; the default is medium, approvals 52), three rounds of three. Round 1 (full, 0f943cd60) failed: S1, the 24 hour gauge is a snapshot, so a withdrawal that passes the 24 hour line and gets its first transfer attempt within about ten minutes may not fire; S2, the resend query joined the withdrawal and its batch items without the app_id of the job's payload. D10-4627: the S2 was fixed (both joins carry the payload's app_id; a mismatch counts as sent again; a transfer job without app_id in its payload now fails the whole read, also when it is a first job, the meaning [AC-B2-09zr#16] pins). The S1 is true and stays by ruling: D10-4623 made the rule a snapshot of the present count, the shape the frozen rule tests pin; a withdrawal that stays without an attempt keeps the gauge above zero and fires; a lasting record of overdue events needs a table and a migration outside this task. It is the follow-up FU-B2-09zr-OVERDUE-LATCH, for the owner to decide before real payouts open; the rule description says so. Round 2 (narrow, 3fb5e1a3b) failed: it closed both findings of round 1 and raised an S1 against the orchestrator's own brief, which asked the reviewer to lower the grade, and an S2 on the description saying 'does not fire' where 'may not fire' is true. The sentences were removed from the brief and the description corrected; round 3 (547523677) passed with no finding. No rule test was added for a payload of another app: the rule tests were frozen. Two frozen files change as the ledger registers: fund-metrics/rules.test.ts takes the two new metric names into its allow-list (modify_existing, tighten_only), alerting-eval/metrics.test.ts gets the two collectors in its registry fixture outside any case (red_exempt, as B2-09zn did). Not verified: no staging or production was used, so neither alert has been delivered to a person; this is not an acceptance record. BR-WDR-13 requires both alerts to be connected before real payouts open.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "822cef778cdb055b06b35a24d38c10c9acf9728c",
+      "tree": "e7e02db864c030d414e3d63af8cc733341960492",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-25T10:13:35Z",
+      "finished_at": "2026-12-25T10:15:26Z",
+      "red_tests": [
+        "test/spec/platform/metrics/payout-unsent/cache.test.ts > [AC-B2-09zr#11] worker 的 overdue 读取失败使整次抓取失败，立即重读，不回退到过期值",
+        "test/spec/platform/metrics/payout-unsent/cache.test.ts > [AC-B2-09zr#11] worker 的 resent 读取失败使整次抓取失败，立即重读，不回退到过期值",
+        "test/spec/platform/metrics/payout-unsent/delivery.test.ts > [AC-B2-09zr#17] 满 24 小时无转账尝试，夜间财务和值班的消息都提示账单未核",
+        "test/spec/platform/metrics/payout-unsent/delivery.test.ts > [AC-B2-09zr#18] 同应用第二次补投仍通知夜间双组，消息提示账单未核，满 24 小时的补投已过窗",
+        "test/spec/platform/metrics/payout-unsent/entry.test.ts > [AC-B2-09zr#3] worker 抓取时才用本入口的库和时钟读两个指标，满 5 分钟才更新，全程只读",
+        "test/spec/platform/metrics/payout-unsent/history.int.test.ts > [AC-B2-09zr#19] W9 清空执行时间后按当次批次明细区分首次与补投，两处时间都缺失才保守计入",
+        "test/spec/platform/metrics/payout-unsent/history.int.test.ts > [AC-B2-09zr#20] 已付和失败仍保留补投，当前序号也优先取 paying 时间，不能用单上的时间覆盖",
+        "test/spec/platform/metrics/payout-unsent/history.int.test.ts > [AC-B2-09zr#21] 同一单可同时触发两种告警，出现转账尝试只解除超时告警，旧执行的尝试也排除超时",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#4] 满 24 小时含边界，按应用计数，排除已转账尝试、人工和非 PAYING，保留在途、已上账单和开关关闭的单",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#5] 同一时钟下按应用汇总恢复扫描的逾期单（含未确认），与读口完全相符",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#6] 首次任务不计，同键两轮真实补投各计一次，重试不增，死信和其他任务不计",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#7] 间隔 1 小时整算补投，差 1 毫秒不算，6 天前仍留存的行也导出",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#8] 提交后告警中断仍可读到补投，入队后提交前中断并回滚则读不到",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#14] 重执行后旧序号按 paying 的时间顺序取对应执行时刻，最新序号按 executed_at 判定",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#15] 无单、键无法拆解、序号超前或缺历史均按补投算，应用取自载荷",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts > [AC-B2-09zr#16] 补投载荷缺少 app_id 时整次读取拒绝，不能只返回有效任务",
+        "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#12] overdue 只读且空库无样本",
+        "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#12] resent 只读且空库无样本",
+        "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#13] overdue 数据库读取失败时原样拒绝",
+        "test/spec/platform/metrics/payout-unsent/port.test.ts > [AC-B2-09zr#13] resent 数据库读取失败时原样拒绝",
+        "test/spec/platform/metrics/payout-unsent/registry.test.ts > [AC-B2-09zr#1] 仅 worker 按 app_id 导出满 24 小时的张数，空快照清除样本",
+        "test/spec/platform/metrics/payout-unsent/registry.test.ts > [AC-B2-09zr#2] 仅 worker 按 app_id 和 job_id 逐次导出补投秒数，同一应用不合并，空快照不留样本",
+        "test/spec/platform/metrics/payout-unsent/rules.test.ts > [AC-B2-09zr#9] 执行满 24 小时仍未尝试的张数大于零持续 5 分钟，触发 critical 资金告警",
+        "test/spec/platform/metrics/payout-unsent/rules.test.ts > [AC-B2-09zr#10] 补投距今严格小于 86400 秒持续 5 分钟，逐任务触发 warning 资金告警"
+      ],
+      "expected": [
+        "test/spec/platform/metrics/payout-unsent/cache.test.ts",
+        "test/spec/platform/metrics/payout-unsent/delivery.test.ts",
+        "test/spec/platform/metrics/payout-unsent/entry.test.ts",
+        "test/spec/platform/metrics/payout-unsent/history.int.test.ts",
+        "test/spec/platform/metrics/payout-unsent/port.int.test.ts",
+        "test/spec/platform/metrics/payout-unsent/port.test.ts",
+        "test/spec/platform/metrics/payout-unsent/registry.test.ts",
+        "test/spec/platform/metrics/payout-unsent/rules.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "698b346a48987520db4b0e5036b1197c9983dd2d4e91ce4e5dcd185ca2e9fd48"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "9e1b2bfcf1b07861253bc0178349222e475043f0299380cb46f88e5a8b343c6a"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/platform/fund-metrics/rules.test.ts",
+      "test": "[AC-B1-01zzi#6] couli-fund.yaml 只读 worker 导出的五个资金指标：不读 B1-01zzh 的队列 / 同步指标，也不先写 W6 / 水位等未落地的指标",
+      "reason": "tighten_only",
+      "before": "it('[AC-B1-01zzi#6] couli-fund.yaml 只读 worker 导出的五个资金指标：不读 B1-01zzh 的队列 / 同步指标，也不先写 W6 / 水位等未落地的指标', () => {\n  const all = rules(FUND_RULES);\n  const named = all.flatMap((rule) => rule.expr.match(/\\bcouli_[a-z0-9_]+/g) ?? []);\n  expect(named.length).toBeGreaterThanOrEqual(5);\n  const allowed = [\n    ...FUND_METRIC_NAMES,\n    ...AUTO_PAYOUT_METRIC_NAMES,\n    ...REVIEW_OVERDUE_METRIC_NAMES,\n    'couli_payout_water_low',\n    'couli_payout_water_stale',\n    'couli_credit_postcheck_mismatch_open',\n    'couli_payout_recon_diff_open',\n    'couli_settle_bill_amount_mismatch',\n    'couli_settle_bill_generated_timestamp_seconds',\n    'couli_withdrawals_w6_today',\n    'couli_withdrawals_w5w6_today',\n    'couli_withdrawals_w6_streak',\n  ];\n  expect(named.filter((name) => !allowed.includes(name))).toEqual([]);\n  for (const metric of FUND_METRIC_NAMES) {\n    expect(named, `some rule reads ${metric}`).toContain(metric);\n  }\n  expect(named, 'some rule reads couli_payout_water_low').toContain('couli_payout_water_low');\n  // The fund gauges are read only by the fund file, never by couli.yaml.\n  const base = rules(BASE_RULES).flatMap((rule) => rule.expr.match(/\\bcouli_[a-z0-9_]+/g) ?? []);\n  expect(base.filter((name) => FUND_METRIC_NAMES.includes(name))).toEqual([]);\n});",
+      "after": "it('[AC-B1-01zzi#6] couli-fund.yaml 只读 worker 导出的五个资金指标：不读 B1-01zzh 的队列 / 同步指标，也不先写 W6 / 水位等未落地的指标', () => {\n  const all = rules(FUND_RULES);\n  const named = all.flatMap((rule) => rule.expr.match(/\\bcouli_[a-z0-9_]+/g) ?? []);\n  expect(named.length).toBeGreaterThanOrEqual(5);\n  const allowed = [\n    ...FUND_METRIC_NAMES,\n    ...AUTO_PAYOUT_METRIC_NAMES,\n    ...REVIEW_OVERDUE_METRIC_NAMES,\n    'couli_payout_water_low',\n    'couli_payout_water_stale',\n    'couli_credit_postcheck_mismatch_open',\n    'couli_payout_recon_diff_open',\n    'couli_settle_bill_amount_mismatch',\n    'couli_settle_bill_generated_timestamp_seconds',\n    'couli_withdrawals_w6_today',\n    'couli_withdrawals_w5w6_today',\n    'couli_withdrawals_w6_streak',\n    'couli_payout_unsent_over_24h',\n    'couli_payout_transfer_resent_timestamp_seconds',\n  ];\n  expect(named.filter((name) => !allowed.includes(name))).toEqual([]);\n  for (const metric of FUND_METRIC_NAMES) {\n    expect(named, `some rule reads ${metric}`).toContain(metric);\n  }\n  expect(named, 'some rule reads couli_payout_water_low').toContain('couli_payout_water_low');\n  // The fund gauges are read only by the fund file, never by couli.yaml.\n  const base = rules(BASE_RULES).flatMap((rule) => rule.expr.match(/\\bcouli_[a-z0-9_]+/g) ?? []);\n  expect(base.filter((name) => FUND_METRIC_NAMES.includes(name))).toEqual([]);\n});",
+      "mutation": [
+        {
+          "mutant": "couli-fund.yaml CouliPayoutUnsentOver24h expr also reads an unlisted metric ('couli_payout_unsent_over_24h > 0 or couli_payout_unsent_over_24h_unlisted > 0')",
+          "result": "killed"
+        }
+      ],
+      "note": "Run on the orchestrator's Mac in the task worktree at 547523677 (no database: the test reads the rule file), the mutant never committed and the file restored: test/spec/platform/fund-metrics is green unmutated, 4 files with 10 tests (couli-runs/B2-09zr/mutant/unmutated.log), and this test alone fails with the mutant (mutated.log, diff in M1.diff). The change of the block is the allow-list only: the two metric names this task exports are added at its end (couli_payout_unsent_over_24h, couli_payout_transfer_resent_timestamp_seconds); the other assertions are those of main. Precedent B2-09zn / D10-3322, ruling D10-4623."
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25), base f91d5e522: round 1 full at 0f943cd60, fail (S1 snapshot gauge, S2 app_id on the joins); round 2 narrow at 3fb5e1a3b, fail (both closed; S1 on the brief's instruction to the reviewer, S2 on the wording of the description); round 3 at 547523677, pass, no finding, the seven checklist items filled. The S1 of round 1 is closed by the orchestrator's ruling D10-4627 with the follow-up FU-B2-09zr-OVERDUE-LATCH, not by a change of the gauge. Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 2,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex), two rounds. Spec-test review by an independent Claude (claude-run.sh, approvals 19 / 36): r1 on the round-1 tests, fail with two S1 (resend jobs of withdrawals no longer PAYING; the alerts need not say the bill is unchecked), ruled in D10-4625; r2 at 822cef778, pass, both closed, nothing out of scope. The ledger declares two red_exempt entries (the two [AC-B1-25b#8] tests of test/spec/platform/alerting-eval/metrics.test.ts) and one red_exempt_outside file (the same file: two collectors added to its registry fixture outside the tests). The reviewer confirmed them in r1, in its own words: \"red_exempt / red_exempt_outside (alerting-eval/metrics.test.ts): confirmed. Only the `exportedMetrics` fixture outside the test bodies gains the two collectors; the [AC-B1-25b#8] test body is unchanged.\" and in r2: \"The modify_existing and red_exempt entries are unchanged since r1, where they were confirmed.\" (couli-runs/B2-09zr/review-spec-test-r1.json, review-spec-test-r2.json)."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "9c92a98e93b035403bf7d63890652735814f3096",
+    "specs": "9d40af53929bec27c7ee2072d022f6494e2dc133"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
