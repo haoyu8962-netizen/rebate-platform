@@ -24,4 +24,4 @@ tester: codex
 accept:
   - 'pnpm verify'
   - 'test/spec/settlement/**'
-status: todo
+status: done
