@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, type ReactElement, type ReactNode } from 'react';
 import { Button, Card, ListRow } from '../../../../components/base/index.ts';
-import { BRAND_MARK, FOCUS_RING } from '../../../../components/base/styles.ts';
+import { FOCUS_RING } from '../../../../components/base/styles.ts';
+import { BRAND_MARK } from '../../../../components/retry/index.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import { guideTexts as copy, lessons, platformLessons } from '../../../../texts/guide.ts';
 import type { HelpBridge, Page } from './parts.tsx';

@@ -71,9 +71,6 @@ export const CHIP = {
   selected: `${CHIP_BASE} border-couli-brand-primary bg-couli-brand-subtle font-couli-medium text-couli-brand-emphasis group-active:opacity-70 group-disabled:group-active:opacity-100`,
 } as const;
 
-/** Brand-tinted mark (section icon, unread icon, step number): not a control. */
-export const BRAND_MARK = 'bg-couli-brand-subtle text-couli-brand-emphasis';
-
 /** Segmented: muted track, the checked option is a raised surface. */
 export const SEGMENTED_GROUP =
   'inline-flex items-stretch gap-couli-1 rounded-couli-pill bg-couli-background-muted p-couli-1';

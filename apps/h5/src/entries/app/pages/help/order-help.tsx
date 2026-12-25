@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { Card, Chip } from '../../../../components/base/index.ts';
-import { BRAND_MARK } from '../../../../components/base/styles.ts';
+import { BRAND_MARK } from '../../../../components/retry/index.ts';
 import { orderHelp } from '../../../../texts/help.ts';
 import type { HelpBridge } from './parts.tsx';
 import { PracticeButton } from './practice.tsx';

@@ -18,9 +18,8 @@ import {
   ListRow,
   Skeleton,
 } from '../../../../components/base/index.ts';
-import { BRAND_MARK } from '../../../../components/base/styles.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
-import { RetryPage } from '../../../../components/retry/index.ts';
+import { BRAND_MARK, RetryPage } from '../../../../components/retry/index.ts';
 import { useApi } from '../../../../shared/api/app-api.ts';
 import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { messagesText, messagesTexts } from '../../../../texts/messages.ts';

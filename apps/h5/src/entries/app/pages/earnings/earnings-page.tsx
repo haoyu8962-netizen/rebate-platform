@@ -10,12 +10,12 @@ import {
   Sheet,
   Skeleton,
 } from '../../../../components/base/index.ts';
-import { BRAND_MARK, FOCUS_RING } from '../../../../components/base/styles.ts';
+import { FOCUS_RING } from '../../../../components/base/styles.ts';
 import { ChevronIcon } from '../../../../components/icons/index.tsx';
 import jdIcon from '../../../../components/platform/assets/jd.png?no-inline';
 import pinduoduoIcon from '../../../../components/platform/assets/pinduoduo.png?no-inline';
 import taobaoIcon from '../../../../components/platform/assets/taobao.png?no-inline';
-import { RetryPage } from '../../../../components/retry/index.ts';
+import { BRAND_MARK, RetryPage } from '../../../../components/retry/index.ts';
 import { useApi } from '../../../../shared/api/app-api.ts';
 import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { t } from '../../../../shared/texts.ts';
