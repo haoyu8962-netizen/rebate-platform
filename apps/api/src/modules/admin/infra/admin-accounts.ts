@@ -9,7 +9,8 @@
 // exactly one of them sets the lock. Clearing, the password change and the binding are
 // conditional UPDATEs as well (they refuse a locked row), and on the status and row_version read
 // (B1-34h review r1 S1: a disable, an authenticator reset or an initial password regeneration
-// committed after the read makes them match nothing).
+// committed after the read makes them match nothing). A passed step-up zeroes only the counter of
+// an unlocked row (F1-06zy), with no row_version condition: it grants nothing, it ends a streak.
 //
 // Pure module (no decorators, erasable syntax, type-only imports from the platform barrel).
 import type { DB } from '@couli/db';
@@ -65,6 +66,12 @@ export interface AdminAccounts {
   ): Promise<FailureOutcome>;
   /** One audit event of the account outside the login-state writes (logout). */
   appendAudit(account: AdminAccount, audit: AccountAudit): Promise<void>;
+  /**
+   * A step-up verification passed (F1-06zy; BR-ID-34 「连续失败」): zero the failure counter of an
+   * unlocked row whose counter is above zero. Leaves the lock, status and row_version alone, writes
+   * no audit; matching nothing (lock in force, counter already zero, row gone) writes nothing.
+   */
+  clearFailures(account: AdminAccount): Promise<void>;
   /** Login completed: clear the counter and the lock, append `audits` (refused while locked). */
   completeLogin(account: AdminAccount, audits: readonly AccountAudit[]): Promise<WriteOutcome>;
   /** Replace the initial password (only while password_must_change is still true). */
@@ -229,6 +236,20 @@ export function createAdminAccounts(deps: {
         appId: account.appId,
         actor: account.id,
       });
+    },
+
+    async clearFailures(account) {
+      const now = clock.now();
+      // One conditional UPDATE on the row as it is now (not on the count read earlier): a lock in
+      // force or a zero counter matches nothing.
+      await db
+        .updateTable('admin_users')
+        .set({ failed_login_count: 0, updated_at: now })
+        .where('app_id', '=', account.appId)
+        .where('id', '=', account.id)
+        .where('failed_login_count', '>', 0)
+        .where((eb) => eb.or([eb('locked_until', 'is', null), eb('locked_until', '<=', now)]))
+        .execute();
     },
 
     async completeLogin(account, audits) {

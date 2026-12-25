@@ -107,6 +107,11 @@ function memoryAccounts(clock: FixedClock, initial: AdminAccount) {
       audits.push(audit.action);
       return Promise.resolve();
     },
+    clearFailures() {
+      // F1-06zy: only the counter of an unlocked row; lock and row_version untouched.
+      if (unlocked() && row.failedLoginCount > 0) row = { ...row, failedLoginCount: 0 };
+      return Promise.resolve();
+    },
     completeLogin(account, list): Promise<WriteOutcome> {
       if (moved(account)) return Promise.resolve({ kind: 'conflict' });
       if (!unlocked()) return Promise.resolve({ kind: 'locked', lockedUntil: row.lockedUntil! });
