@@ -43,6 +43,8 @@ export function CredentialDialog({
   const expiresId = useId();
   const reasonId = useId();
   const [credential, setCredential] = useState('');
+  /** Edits of the credential, for the discard question: the text itself is kept nowhere else. */
+  const [credentialEdits, setCredentialEdits] = useState(0);
   const [expires, setExpires] = useState('');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
@@ -133,7 +135,7 @@ export function CredentialDialog({
   const discard = useDiscard({
     dirty: noted,
     unanswered: message === t.networkUnknown,
-    content: JSON.stringify([expires, reason]),
+    content: JSON.stringify([expires, reason, credentialEdits]),
     disabled: busy,
     text: t.cancel,
     onClose,
@@ -180,6 +182,7 @@ export function CredentialDialog({
               placeholder={t.credential.placeholder}
               onChange={(event) => {
                 setCredential(event.target.value);
+                setCredentialEdits((count) => count + 1);
                 setErrors((previous) => {
                   const next = { ...previous };
                   delete next.credential;

@@ -107,8 +107,10 @@ const refused = (code: number, httpStatus = 400, data: unknown = null) =>
   new AdminApiError({ kind: 'api', code, msg: '', data: data as never, httpStatus });
 
 /** Without motion: jsdom never ends a leave animation. */
-const show = (node: ReactElement) =>
-  render(<ConfigProvider theme={{ token: { motion: false } }}>{node}</ConfigProvider>);
+const wrapped = (node: ReactElement) => (
+  <ConfigProvider theme={{ token: { motion: false } }}>{node}</ConfigProvider>
+);
+const show = (node: ReactElement) => render(wrapped(node));
 const dialog = () => within(screen.getByRole('dialog'));
 const press = (name: string) =>
   fireEvent.click(dialog().getByRole('button', { name, hidden: true }));
@@ -280,6 +282,29 @@ it.each(siblings)(
     expect(shown(t.unknownOutcome)).toBe(0);
   },
 );
+
+it('[AC-ADMUI-FIX-money-out#13] 录入余额：微信那笔结果未知，之后支付宝录入成功，微信的「可能已经生效」还在', async () => {
+  custom.mockRejectedValueOnce(lost()).mockResolvedValueOnce({ data: {} });
+  const entry = (channel: 'alipay' | 'wechat') => (
+    <WatermarkEntry channel={channel} overview={overview} onClose={noop} onEntered={noop} />
+  );
+  const view = show(entry('wechat'));
+  const send = async (times: number) => {
+    type(t.watermark.available, '1.00');
+    type(t.watermark.measuredAt, '2026-11-14 09:55:00');
+    press(t.watermark.submit);
+    pass();
+    await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+  };
+  await send(1);
+  await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
+  view.rerender(wrapped(entry('alipay')));
+  expect(shown(t.earlierUnknown)).toBe(0);
+  await send(2);
+  await waitFor(() => expect(screen.queryByText(t.watermark.done)).not.toBeNull());
+  view.rerender(wrapped(entry('wechat')));
+  await waitFor(() => expect(shown(t.earlierUnknown)).toBe(1));
+});
 
 const escape = () =>
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape', keyCode: 27 });

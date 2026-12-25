@@ -149,12 +149,12 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
     body?: KillSwitchUpdate;
   }>(undefined);
   /**
-   * 上一次 PUT 结果未定（网络错误或 5xx，服务端可能已经写入）的操作 id。
+   * 最近一次 PUT 结果未定（网络错误或 5xx，服务端可能已经写入）的操作 id，各记各的。
    * 再试时若开关已是目标值，多半就是那次写已生效，按已生效提示，而不是报「他人修改」。
    */
-  const unknownRef = useRef<string>(undefined);
-  /** `unknownRef`, for the notice: it stays until that write's result is known. */
-  const [unsure, setUnsure] = useState<string>();
+  const unknownRef = useRef<ReadonlySet<string>>(new Set());
+  /** `unknownRef`, for the notice. */
+  const [unsure, setUnsure] = useState<ReadonlySet<string>>(new Set());
   const alive = useRef(true);
 
   useEffect(() => {
@@ -168,9 +168,12 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
     phaseRef.current = next;
     setPhaseValue(next);
   };
-  const setUnknown = (id: string | undefined) => {
-    unknownRef.current = id;
-    setUnsure(id);
+  const setUnknown = (id: string, unknown: boolean) => {
+    const next = new Set(unknownRef.current);
+    if (unknown) next.add(id);
+    else next.delete(id);
+    unknownRef.current = next;
+    setUnsure(next);
   };
 
   const customOf = () => {
@@ -270,9 +273,9 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
           return;
         }
         if ((found.value ?? found.default) === target.value) {
-          if (unknownRef.current === id) {
+          if (unknownRef.current.has(id)) {
             // 上次 PUT 结果未定、现在已是目标值：那次写其实已生效，不再发写请求，提示已生效并刷新。
-            setUnknown(undefined);
+            setUnknown(id, false);
             pendingRef.current = undefined;
             setPhase('idle');
             setReasonError(undefined);
@@ -286,7 +289,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
           return;
         }
         // 不是目标值：上次未定的写没有生效（或已被覆盖），按新读到的 version 正常提交。
-        setUnknown(undefined);
+        setUnknown(id, false);
         pending.body = {
           value: target.value,
           expected_version: found.version,
@@ -301,7 +304,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
         meta: { stepUpToken },
       });
       pendingRef.current = undefined;
-      setUnknown(undefined);
+      setUnknown(id, false);
       if (!alive.current) return;
       setPhase('idle');
       setReasonError(undefined);
@@ -321,7 +324,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
       const unknown =
         putSent &&
         (!(cause instanceof AdminApiError) || cause.kind === 'network' || cause.httpStatus >= 500);
-      if (putSent) setUnknown(unknown ? id : undefined);
+      if (putSent) setUnknown(id, unknown);
       failed(cause, unknown);
     }
   };
@@ -349,7 +352,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
           phase={phase}
           reasonError={reasonError}
           failure={failure}
-          earlier={unsure === actionId(action)}
+          earlier={unsure.has(actionId(action))}
           onReasonError={setReasonError}
           onSubmit={start}
           onCancel={close}
@@ -406,6 +409,7 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
     buttonAsks: false,
     dirty: reason !== '',
     unanswered: earlier,
+    lastUnanswered: failure?.unknown === true,
     content: reason,
     disabled: sending,
     text: t.cancel,

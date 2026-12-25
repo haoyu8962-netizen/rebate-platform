@@ -11,10 +11,13 @@ export interface DiscardOptions {
   readonly dirty: boolean;
   readonly disabled?: boolean;
   /**
-   * A submission has no definite answer yet: what was sent is not input to lose, so only an edit of
-   * `content` (every field, as one string) after that is asked about.
+   * A submission has no definite answer yet: what was sent is not input to lose, so closing only
+   * asks when `content` (every field, as one string) differs from what was sent. `disabled` has to
+   * be true while it is sent.
    */
   readonly unanswered?: boolean;
+  /** It is the last submission that has no answer (default: `unanswered`), not an earlier one. */
+  readonly lastUnanswered?: boolean;
   readonly content?: string;
   /** False: 【取消】 closes at once and only the close icon asks (pinned by frozen tests). */
   readonly buttonAsks?: boolean;
@@ -27,6 +30,7 @@ export function useDiscard({
   dirty,
   disabled = false,
   unanswered = false,
+  lastUnanswered = unanswered,
   content = '',
   buttonAsks = true,
   text,
@@ -38,9 +42,19 @@ export function useDiscard({
   readonly button: ReactElement;
 } {
   const [asking, setAsking] = useState(false);
+  // Taken as the sending starts: the fields may be edited before the answer comes.
+  const [sending, setSending] = useState<string>();
+  const [wasDisabled, setWasDisabled] = useState(false);
+  /** The content of the last submission without an answer. */
   const [sent, setSent] = useState<string>();
-  if (unanswered !== (sent !== undefined)) setSent(unanswered ? content : undefined);
-  const losing = dirty && (!unanswered || (sent !== undefined && sent !== content));
+  if (disabled !== wasDisabled) {
+    setWasDisabled(disabled);
+    if (disabled) setSending(content);
+  } else if (!disabled && unanswered && lastUnanswered && sending !== undefined) {
+    setSent(sending);
+    setSending(undefined);
+  } else if (!disabled && !unanswered && sent !== undefined) setSent(undefined);
+  const losing = dirty && !(unanswered && sent === content);
   const close = () => {
     if (disabled) return;
     if (losing) setAsking(true);

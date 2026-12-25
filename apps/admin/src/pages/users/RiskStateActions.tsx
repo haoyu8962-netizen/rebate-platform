@@ -362,6 +362,7 @@ function RiskDialog({
                     disabled={busy}
                     onChange={(event) => {
                       setPeriod(event.target.value as Period);
+                      setEdited(true);
                       setUntilError(undefined);
                     }}
                   >

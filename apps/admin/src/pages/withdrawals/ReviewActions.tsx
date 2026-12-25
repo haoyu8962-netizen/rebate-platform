@@ -445,6 +445,7 @@ function ReviewDialog({
     buttonAsks: false,
     dirty: touched,
     unanswered: earlier,
+    lastUnanswered: failure?.unknown === true,
     content: JSON.stringify([reason, note]),
     disabled: write.phase === 'sending',
     text: t.cancel,

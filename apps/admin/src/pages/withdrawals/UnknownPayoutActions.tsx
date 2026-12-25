@@ -56,6 +56,7 @@ import {
   type WithdrawalDetail,
 } from './model.ts';
 import { WriteNotice, type WriteFailure } from './parts.tsx';
+import { useUnsettled } from './useUnsettled.ts';
 
 const t = withdrawalsTexts.unknown;
 const STEP_UP_REFUSED = 10003;
@@ -96,8 +97,8 @@ function useStepUpWrite<P>(url: string) {
   const phaseRef = useRef<Phase>('idle');
   const keyRef = useRef<string | undefined>(undefined);
   const pendingRef = useRef<Pending<P> | undefined>(undefined);
-  /** The body of the submission whose result is still unknown. */
-  const [unsure, setUnsure] = useState<string>();
+  /** The submissions, by their bodies, whose result is still unknown. */
+  const unsettled = useUnsettled();
   const alive = useRef(true);
 
   useEffect(() => {
@@ -162,7 +163,7 @@ function useStepUpWrite<P>(url: string) {
       keyRef.current = undefined;
       if (!alive.current) return;
       pendingRef.current = undefined;
-      setUnsure(undefined);
+      unsettled.settleAll(() => true);
       setPhase('idle');
       pending.handlers.onDone(response.data);
     } catch (cause) {
@@ -176,10 +177,8 @@ function useStepUpWrite<P>(url: string) {
       }
       pendingRef.current = undefined;
       const body = JSON.stringify(pending.payload);
-      if (!isSettledRejection(cause)) setUnsure(body);
-      else if (settlesEarlier(cause))
-        // An edited body is another submission: its refusal says nothing about the earlier one.
-        setUnsure((earlier) => (earlier === body ? undefined : earlier));
+      if (!isSettledRejection(cause)) unsettled.mark(body);
+      else if (settlesEarlier(cause)) unsettled.settle(body);
       setAgain(false);
       setPhase('idle');
       pending.handlers.onFailed(cause);
@@ -194,7 +193,7 @@ function useStepUpWrite<P>(url: string) {
     void send(pending, key, stepUpToken);
   };
 
-  return { phase, again, unsure: unsure !== undefined, start, cancel, verify, onVerified };
+  return { phase, again, unsure: unsettled.ids.size > 0, start, cancel, verify, onVerified };
 }
 
 /** The notice of a refused write common to both operations. */
@@ -461,6 +460,7 @@ function ResolveDialog({
     buttonAsks: false,
     dirty: !untouched,
     unanswered: write.unsure,
+    lastUnanswered: failure?.unknown === true,
     content: JSON.stringify(draft),
     disabled: sending,
     text: t.cancel,
