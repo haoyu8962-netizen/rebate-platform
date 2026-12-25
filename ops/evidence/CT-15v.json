@@ -1,0 +1,34 @@
+{
+  "task": "CT-15v",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "e3b0c6d06d847977342981844c4ede23dbf2dd75",
+  "red_tests": [],
+  "risk_note": "CT-15v (08 BR-ID-25 细则, D10-2636 ①, D10-4155). Description only: submitRealname in contracts/openapi.yaml said a vendor timeout or error is \"50401 / 50301\"; the rule and the code (identity/application/realname.ts) answer 50301 and do not count the attempt, and 50401 is only the branch where an earlier request with the same Idempotency-Key ended before its outcome was kept. x-error-codes already listed both codes on main, so the table is unchanged (the ledger note that 50301 was missing describes 2026-12-10). No schema, parameter, response shape or operationId change; the admin correction operation is untouched. openapi.gen.ts regenerated (comment only); the four route generators and contracts:check give no diff (run on the orchestrator's Mac). No money, balance or order ownership is involved. Ledger tester none: no rule tests, so no red run. Implemented by Claude Opus 5.5 (owner's instruction of 2026-12-25: accounts 4 and 5 implement), reviewed by Codex at low reasoning effort (owner's instruction of 2026-12-25). No backend, staging or production was used; not an acceptance record. Rounds: implementation 1 of 3, contract review 1 of 3. The full fast and integration runs are the PR's CI.",
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "contract",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (contract form, CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25) at 7b2b42486: pass, no finding. Static review, no test or code generation was run by the reviewer."
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "7357afe0804626856903cdc8ddb02ab74d7db1fc",
+    "specs": "9d40af53929bec27c7ee2072d022f6494e2dc133"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
