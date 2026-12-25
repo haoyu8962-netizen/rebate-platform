@@ -70,6 +70,8 @@ import {
   payoutRuntimeToken,
   readPayoutFundMetrics,
   readPayoutReviewOverdue,
+  readPayoutTransferResent,
+  readPayoutUnsentOver24h,
   readPayoutWaterLow,
   readPayoutWaterStale,
   readPayoutWithdrawalFail,
@@ -85,6 +87,8 @@ import {
   cacheFundCollector,
   cacheReviewOverdueCollector,
   cacheSettleBillMismatchCollector,
+  cacheTransferResentCollector,
+  cacheUnsentOver24hCollector,
   cacheWaterLowCollector,
   cacheWaterStaleCollector,
   cacheWithdrawalFailCollector,
@@ -100,6 +104,8 @@ import {
   type FundMetricsSnapshot,
   type ReviewOverdueSnapshot,
   type SettleBillMismatchSnapshot,
+  type TransferResentSnapshot,
+  type UnsentOver24hSnapshot,
   type WaterLowSnapshot,
   type WaterStaleSnapshot,
   type WithdrawalFailSnapshot,
@@ -332,11 +338,13 @@ function startGenerationRenewal(
  * `collectWaterLow` (W against 1.5 P per app, payout's read-only port) and, since B3-08z,
  * `collectAgentTraceMissing` (runs missing their card trace, agent's read-only port) and, since
  * B2-09ze, `collectWaterStale` (Alipay withdrawals waiting without a fresh W, per app, payout's
- * read-only port) and, since B2-02v, `collectCreditPostcheck` (unresolved post-credit confirmation
- * diffs per app, ledger's read-only port) and, since B2-09zn, `collectChannelMismatch` (unresolved
- * channel_mismatch recon diffs per app, ledger's read-only port) and `collectSettleBillMismatch` (the
- * latest generated bill's mismatch count and generation time per app, settlement's read-only port)
- * and, since B2-09zj, `collectWithdrawalFail` (today's W6
+ * read-only port) and, since B2-09zr, `collectUnsentOver24h` (withdrawals 24 hours after EXECUTE
+ * without a transfer attempt, per app) and `collectTransferResent` (each transfer job sent again),
+ * both payout's read-only ports, and, since B2-02v, `collectCreditPostcheck` (unresolved
+ * post-credit confirmation diffs per app, ledger's read-only port) and, since B2-09zn,
+ * `collectChannelMismatch` (unresolved channel_mismatch recon diffs per app, ledger's read-only
+ * port) and `collectSettleBillMismatch` (the latest generated bill's mismatch count and generation
+ * time per app, settlement's read-only port) and, since B2-09zj, `collectWithdrawalFail` (today's W6
  * and W5 + W6 and the longest run of W6 ending in the last 24 hours, per app, payout's read-only
  * port) and, since B1-34q, `collectDashboardDayLag` (days the workbench's daily rows lag behind the
  * newest due day, per app with an admin account, read-only SQL in platform/metrics). Since B1-04zy
@@ -398,6 +406,8 @@ async function openMetrics(
         readonly collectWaterLow: () => Promise<WaterLowSnapshot>;
         readonly collectAgentTraceMissing: () => Promise<AgentTraceMissingSnapshot>;
         readonly collectWaterStale: () => Promise<WaterStaleSnapshot>;
+        readonly collectUnsentOver24h: () => Promise<UnsentOver24hSnapshot>;
+        readonly collectTransferResent: () => Promise<TransferResentSnapshot>;
         readonly collectCreditPostcheck: () => Promise<CreditPostcheckSnapshot>;
         readonly collectChannelMismatch: () => Promise<ChannelMismatchSnapshot>;
         readonly collectSettleBillMismatch: () => Promise<SettleBillMismatchSnapshot>;
@@ -615,6 +625,16 @@ async function start(
           // way; a failed read fails the scrape (no 0 in its place) and is read again next time.
           collectWaterStale: cacheWaterStaleCollector(
             () => readPayoutWaterStale(dbHandles.db, clock),
+            clock,
+          ),
+          // The two gauges of payouts never sent (B2-09zr; BR-WDR-13): payout's read-only ports,
+          // cached 5 minutes; a failed read fails the scrape and is read again next time.
+          collectUnsentOver24h: cacheUnsentOver24hCollector(
+            () => readPayoutUnsentOver24h(dbHandles.db, clock),
+            clock,
+          ),
+          collectTransferResent: cacheTransferResentCollector(
+            () => readPayoutTransferResent(dbHandles.db, clock),
             clock,
           ),
           // The open post-credit diffs gauge (B2-02v; BR-FUND-19): ledger's read-only port, cached

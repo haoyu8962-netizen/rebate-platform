@@ -57,6 +57,10 @@ async function exportedMetrics(entry: Entry): Promise<Set<string>> {
     collectWaterLow: async () => ({ waterLow: { 'fixture-app': 1 } }),
     collectAgentTraceMissing: async () => ({ missingRuns: { 'fixture-app': 1 } }),
     collectWaterStale: async () => ({ waterStale: { 'fixture-app': 1 } }),
+    collectUnsentOver24h: async () => ({ over24h: { 'fixture-app': 1 } }),
+    collectTransferResent: async () => ({
+      jobs: { 'fixture-job': { appId: 'fixture-app', createdAtSeconds: 1_800_000_000 } },
+    }),
     collectCreditPostcheck: async () => ({ open: { 'fixture-app': 1 } }),
     collectChannelMismatch: async () => ({ open: { 'fixture-app': 1 } }),
     collectSettleBillMismatch: async () => ({

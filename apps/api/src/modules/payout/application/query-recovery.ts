@@ -84,8 +84,19 @@ import { markNeedsManual } from './query-manual.ts';
  */
 const STRANDED_AFTER_MS = 2 * 3_600_000;
 
-/** From this long after EXECUTE on, a withdrawal without an attempt is in the round's one alert. */
-const ESCALATED_AFTER_MS = 24 * 3_600_000;
+/**
+ * A `transfer` job created at least this long after its execution is one this scan sent, not
+ * EXECUTE's own (unsent-read.ts): EXECUTE's is created with executed_at, the scan's STRANDED_AFTER_MS
+ * or more later. Half of it, because created_on is the database's time and executed_at the
+ * application's: this leaves room for the two clocks to differ either way.
+ */
+export const RESENT_MIN_GAP_MS = STRANDED_AFTER_MS / 2;
+
+/**
+ * From this long after EXECUTE on, a withdrawal without an attempt is in the round's one alert and
+ * in the worker's gauge (unsent-read.ts).
+ */
+export const ESCALATED_AFTER_MS = 24 * 3_600_000;
 
 /** What the alerts say about the channel's bills (the file header). */
 const BILL_CHECK = '账单未核';
@@ -170,6 +181,42 @@ async function onChannelBill(
   return found !== undefined;
 }
 
+/**
+ * PAYING, not needs_manual, executed at or before `cutoff`, without a transfer attempt: the one
+ * condition of the scan and of countUnsentByApp; each selects what it needs.
+ */
+function unsentWithdrawals(db: Kysely<DB>, cutoff: Date) {
+  return db
+    .withSchema('app')
+    .selectFrom('withdrawals as w')
+    .where('w.status', '=', 'PAYING')
+    .where('w.needs_manual', '=', false)
+    .where('w.executed_at', '<=', cutoff)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('payout_attempts as a')
+            .select('a.id')
+            .whereRef('a.app_id', '=', 'w.app_id')
+            .whereRef('a.withdrawal_id', '=', 'w.id')
+            .where('a.kind', '=', 'transfer'),
+        ),
+      ),
+    );
+}
+
+/** How many of them each app has, for the worker's gauge (unsent-read.ts); an app without any has no row. */
+export async function countUnsentByApp(
+  db: Kysely<DB>,
+  cutoff: Date,
+): Promise<readonly { readonly app_id: string; readonly unsent: string }[]> {
+  return unsentWithdrawals(db, cutoff)
+    .select((eb) => ['w.app_id', eb.fn.countAll<string>().as('unsent')])
+    .groupBy('w.app_id')
+    .execute();
+}
+
 export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecovery {
   const { attemptsDb, config, queue, logger } = options;
   const attempts = createPayoutAttemptsStore();
@@ -208,26 +255,10 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
     return rows as PayingRow[];
   }
 
-  /** PAYING, not needs_manual, executed at or before `cutoff`, without a transfer attempt. */
-  async function stranded(app: Kysely<DB>, cutoff: Date): Promise<StrandedRow[]> {
-    return app
-      .selectFrom('withdrawals as w')
+  /** The withdrawals to send again, before each is judged under its row lock. */
+  async function stranded(handle: Kysely<DB>, cutoff: Date): Promise<StrandedRow[]> {
+    return unsentWithdrawals(handle, cutoff)
       .select(['w.id', 'w.app_id', 'w.executed_at'])
-      .where('w.status', '=', 'PAYING')
-      .where('w.needs_manual', '=', false)
-      .where('w.executed_at', '<=', cutoff)
-      .where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom('payout_attempts as a')
-              .select('a.id')
-              .whereRef('a.app_id', '=', 'w.app_id')
-              .whereRef('a.withdrawal_id', '=', 'w.id')
-              .where('a.kind', '=', 'transfer'),
-          ),
-        ),
-      )
       .orderBy('w.app_id')
       .orderBy('w.id')
       .execute();
@@ -438,7 +469,7 @@ export function createQueryRecovery(options: QueryRecoveryOptions): QueryRecover
       const rows = await list('query', () => candidates(app));
       for (const row of rows) await each(row.id, () => recoverQuery(row));
       const cutoff = instant(now, now.getTime() - STRANDED_AFTER_MS);
-      const unsent = await list('transfer', () => stranded(app, cutoff));
+      const unsent = await list('transfer', () => stranded(handle, cutoff));
       const judged = new Map<string, boolean>();
       for (const found of unsent) {
         await each(found.id, async () => {
