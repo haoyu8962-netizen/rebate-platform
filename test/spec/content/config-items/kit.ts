@@ -385,13 +385,15 @@ export const AVATAR: readonly Expected[] = [
 /** B2-03w (D10-637): addresses differ per environment, hence no seed row. */
 export const AVATAR_UNSEEDED: readonly string[] = ['me.default_avatar_url'];
 // B2-03x (D10-646): the six keys identity's labor agreement reads, registered right after AVATAR
-// in this order: editable config.business, the two versions numbers and the other four strings,
-// options null. Not part of expectedNow() either.
+// in this order: config.business, the two versions numbers and the other four strings, options null.
+// F1-08czf (08 BR-WDR-31): the four legal.labor_agreement.* keys are read only (only publishing the
+// agreement writes them); the two legal.operator_entity.* keys stay editable. Not part of
+// expectedNow() either.
 export const LABOR: readonly Expected[] = [
-  row('legal.labor_agreement.version', 'number', 'config.business'),
-  row('legal.labor_agreement.text_url', 'string', 'config.business'),
-  row('legal.labor_agreement.text_sha256', 'string', 'config.business'),
-  row('legal.labor_agreement.resign_from_version', 'number', 'config.business'),
+  row('legal.labor_agreement.version', 'number', 'config.business', false),
+  row('legal.labor_agreement.text_url', 'string', 'config.business', false),
+  row('legal.labor_agreement.text_sha256', 'string', 'config.business', false),
+  row('legal.labor_agreement.resign_from_version', 'number', 'config.business', false),
   row('legal.operator_entity.name', 'string', 'config.business'),
   row('legal.operator_entity.credit_code', 'string', 'config.business'),
 ];

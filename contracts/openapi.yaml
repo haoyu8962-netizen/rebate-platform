@@ -19144,7 +19144,7 @@ paths:
       summary: Published versions of the agreements and public notices
       description: |
         Permission point `content.agreement` (04 §11.2; read only, no step-up). Every published
-        version, newest first (by published_at), page by page (`page`, `page_size` ≤ 200),
+        version, newest first (by published_at; with `type`, by version), page by page (`page`, `page_size` ≤ 200),
         optionally of one `type`; without the text (read one version for its title and body).
         Published versions never change and are never deleted (04 §6.2).
       x-auth: admin
@@ -19248,9 +19248,20 @@ paths:
         `data.resource=agreement`, refresh and retry (04 §6.6). In one transaction the server
         inserts the agreement article revision (category agreement) and the agreements row, and for
         privacy and agreement also writes legal.<type>.version and legal.<type>.min_version
-        (04 §10.1). Each type has one agreement article: the first publish of a type creates it,
-        every later version adds a new revision of the same article (same `article_id`,
-        the next `article_version`), so all versions of a type share one `article_id`. Writes an
+        (04 §10.1). For labor_agreement it also stores the text as a plain-text file (UTF-8, at most
+        1 MiB) served without authentication or redirect, and writes
+        legal.labor_agreement.version, .text_url, .text_sha256 (of the file's raw bytes) and
+        .resign_from_version (= min_version), so getLaborAgreement returns the new version from the
+        commit on; a labor agreement body with an image or without any text → 20001
+        `data.fields=[body, …]`; a min_version below a resign_from_version raised in the
+        configuration → 20001 `data.fields=[min_version]`. When the legal.<type>.version in the
+        configuration is already at or past the new version → 20902, nothing is written. For labor_agreement
+        the same 20902 answers a new version at or below any legal.labor_agreement.version the
+        configuration ever held, since a signature is judged by its version number alone. The
+        configuration center lists the four labor keys read only: only this operation writes them.
+        Each type
+        has one agreement article: the first publish of a type creates it, every later version adds
+        a new revision of the same article (same `article_id`, the next `article_version`), so all versions of a type share one `article_id`. Writes an
         audit record with the legal confirmer, the confirmation date and min_version and requires_resign before and after (BR-ID-12).
         Published versions are never changed or deleted. The response is the new version. No
         Idempotency-Key (04 §6.6; the CAS keeps a retry from publishing twice).
@@ -31068,8 +31079,9 @@ paths:
         in registry order, page by page (`page`, `page_size` ≤ 200): the current value (null =
         never written, the server's built-in default applies), the value type and, for `enum`,
         the allowed values, the permission point that guards changing it (`permission`), whether
-        the console may change it (`admin_editable`; false for `agent.page_guide.routes` and
-        `external_hosts` until their editors ship) and the `version` that the writes take as
+        the console may change it (`admin_editable`; false for example for `agent.page_guide.routes` and
+        `external_hosts` until their editors ship, and for the four `legal.labor_agreement.*`
+        keys, which only publishing a labor agreement writes, BR-WDR-31) and the `version` that the writes take as
         `expected_version`. Emergency switches (04 §10.2) are not here but under
         /admin/v1/kill-switches.
       x-auth: admin
@@ -31345,8 +31357,8 @@ paths:
         `payout.wechat.daily_cap_fen` are strict: every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one →
         10003 with `data.tier=strict`); a token serves one successful call. Every other key needs no step-up (BR-ID-34:
         none). A key the server has not
-        registered, or one the console may not change (`admin_editable=false`:
-        `agent.page_guide.routes`, `external_hosts`), is 20001 with `data.fields=[key]`; a value
+        registered, or one the console may not change (`admin_editable=false`, for example
+        `agent.page_guide.routes`, `external_hosts`, `legal.labor_agreement.*`), is 20001 with `data.fields=[key]`; a value
         of the wrong type, outside `options` or failing the key's own rule is 20001 with
         `data.fields=[value]`. CAS: `expected_version` is the item's `version` the console showed
         (0 for an item never written); a change adds 1 and stores a history version, and a

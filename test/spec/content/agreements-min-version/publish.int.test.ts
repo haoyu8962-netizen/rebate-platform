@@ -91,7 +91,19 @@ it('[AC-F1-02zr#4] 配置中较大的最低版本可以回写为请求值，其�
     expect(after.versions.filter((row) => row.key.startsWith('legal.agreement.'))).toEqual(
       first.versions.filter((row) => row.key.startsWith('legal.agreement.')),
     );
-    expect(after.items.some((row) => row.key.startsWith('legal.labor_agreement.'))).toBe(false);
+    // F1-08czf（负责人 2026-12-22）：只有劳务协议的发布写劳务四键。
+    expect(
+      after.items.map((row) => row.key).filter((key) => key.startsWith('legal.labor_agreement.')),
+    ).toEqual(
+      type === 'labor_agreement'
+        ? [
+            'legal.labor_agreement.resign_from_version',
+            'legal.labor_agreement.text_sha256',
+            'legal.labor_agreement.text_url',
+            'legal.labor_agreement.version',
+          ]
+        : [],
+    );
   }
   expect(await snapshot(h, other.appId)).toEqual(foreign);
 });

@@ -479,7 +479,7 @@ it('[AC-F1-02p#14] missing H5 base fails closed without any writes', async () =>
   expect(await snapshot(h, f.appId)).toEqual(before);
 });
 
-it('[AC-F1-02p#15] agreement changes only its legal version; labor changes no legal config', async () => {
+it('[AC-F1-02p#15] agreement changes only its legal version; labor adds only its own four legal keys', async () => {
   const f = await setup(h);
   await config(h, f.appId, 'legal.privacy.version', 7);
   await config(h, f.appId, 'legal.privacy.min_version', 3);
@@ -511,8 +511,25 @@ it('[AC-F1-02p#15] agreement changes only its legal version; labor changes no le
   ]);
   await publishOk(f, 'labor_agreement', { requires_resign: true });
   const afterLabor = await snapshot(h, f.appId);
-  expect(afterLabor.items).toEqual(afterAgreement.items);
-  expect(afterLabor.versions).toEqual(afterAgreement.versions);
+  // F1-08czf（负责人 2026-12-22）：劳务协议发布写自己的四键及各一条历史，其余配置不动。
+  // F1-08czf：正文文件按规格独立算：标题、空行、正文、末尾一个换行（UTF-8）。
+  const LABOR_SHA256 = createHash('sha256').update('协议\n\n协议原文\n', 'utf8').digest('hex');
+  const LABOR_URL = `https://api.local.invalid/legal/labor-agreement/${LABOR_SHA256}.txt`;
+  const isLabor = (row: { key: string }) => row.key.startsWith('legal.labor_agreement.');
+  const laborKeys = [
+    ['legal.labor_agreement.resign_from_version', 1, 1],
+    ['legal.labor_agreement.text_sha256', 1, LABOR_SHA256],
+    ['legal.labor_agreement.text_url', 1, LABOR_URL],
+    ['legal.labor_agreement.version', 1, 1],
+  ];
+  expect(afterLabor.items.filter((r) => !isLabor(r))).toEqual(afterAgreement.items);
+  expect(afterLabor.items.filter(isLabor).map((r) => [r.key, r.version, r.value])).toEqual(
+    laborKeys,
+  );
+  expect(afterLabor.versions.filter((r) => !isLabor(r))).toEqual(afterAgreement.versions);
+  expect(afterLabor.versions.filter(isLabor).map((r) => [r.key, r.version, r.value])).toEqual(
+    laborKeys,
+  );
 });
 
 for (const type of ['privacy', 'agreement'] as const) {
@@ -745,8 +762,34 @@ it('[AC-F1-02p#23] labor can retain the minimum without resigning, then raise it
     requires_resign: true,
   });
   const after = await snapshot(h, f.appId);
-  expect(after.items.filter((row) => row.key.startsWith('legal.'))).toEqual([]);
-  expect(after.versions).toEqual([]);
+  // F1-08czf（负责人 2026-12-22）：每次发布写四键与历史；三版正文相同，地址与摘要也相同。
+  // F1-08czf：正文文件按规格独立算：标题、空行、正文、末尾一个换行（UTF-8）。
+  const LABOR_SHA256 = createHash('sha256').update('协议\n\n协议原文\n', 'utf8').digest('hex');
+  const LABOR_URL = `https://api.local.invalid/legal/labor-agreement/${LABOR_SHA256}.txt`;
+  expect(
+    after.items
+      .filter((row) => row.key.startsWith('legal.'))
+      .map((row) => [row.key, row.version, row.value]),
+  ).toEqual([
+    ['legal.labor_agreement.resign_from_version', 3, 3],
+    ['legal.labor_agreement.text_sha256', 3, LABOR_SHA256],
+    ['legal.labor_agreement.text_url', 3, LABOR_URL],
+    ['legal.labor_agreement.version', 3, 3],
+  ]);
+  expect(after.versions.map((row) => [row.key, row.version, row.value])).toEqual([
+    ['legal.labor_agreement.resign_from_version', 1, 1],
+    ['legal.labor_agreement.resign_from_version', 2, 1],
+    ['legal.labor_agreement.resign_from_version', 3, 3],
+    ['legal.labor_agreement.text_sha256', 1, LABOR_SHA256],
+    ['legal.labor_agreement.text_sha256', 2, LABOR_SHA256],
+    ['legal.labor_agreement.text_sha256', 3, LABOR_SHA256],
+    ['legal.labor_agreement.text_url', 1, LABOR_URL],
+    ['legal.labor_agreement.text_url', 2, LABOR_URL],
+    ['legal.labor_agreement.text_url', 3, LABOR_URL],
+    ['legal.labor_agreement.version', 1, 1],
+    ['legal.labor_agreement.version', 2, 2],
+    ['legal.labor_agreement.version', 3, 3],
+  ]);
   expect(after.audits.filter((row) => row.action === 'agreement_publish').at(-1)).toMatchObject({
     before: { version: 2, min_version: 1, requires_resign: false },
     after: { version: 3, min_version: 3, requires_resign: true },
