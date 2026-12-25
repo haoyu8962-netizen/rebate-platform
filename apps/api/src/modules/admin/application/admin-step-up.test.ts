@@ -76,6 +76,7 @@ function setup(
     isSuper?: boolean;
     ticked?: string[];
     sender?: AdminSmsSender;
+    status?: string;
   } = {},
 ) {
   const clock = new FixedClock('2026-10-09T02:00:00.000Z');
@@ -88,7 +89,7 @@ function setup(
     totpSecretCipher: Buffer.from('secret'),
     totpBoundAt: clock.now(),
     isSuper: options.isSuper ?? false,
-    status: 'active',
+    status: options.status ?? 'active',
     passwordMustChange: false,
     failedLoginCount: 0,
     lockedUntil: null,
@@ -103,11 +104,20 @@ function setup(
     verifyPhoneCipher: options.phone === false ? null : Buffer.from('cipher:13800135678'),
   };
   const failures = vi.fn();
+  /** The order of the writes a step-up made (clear, token, sudo window). */
+  const steps: string[] = [];
+  const clears = vi.fn();
+  const clearing = { fail: false };
   const accounts = {
     byId: () => Promise.resolve(account),
     recordFailure: (...args: unknown[]) => {
       failures(...args);
       return Promise.resolve({ kind: 'counted', count: failures.mock.calls.length });
+    },
+    clearFailures: (...args: unknown[]) => {
+      clears(...args);
+      steps.push('clear');
+      return clearing.fail ? Promise.reject(new Error('pg down')) : Promise.resolve();
     },
   } as unknown as AdminAccounts;
   const profiles: AdminProfiles = {
@@ -135,8 +145,14 @@ function setup(
   /** Every restart of the sudo window the service asked for. */
   const marks: { sessionId: string; atMs: number }[] = [];
   const tokens: AdminStepUpTokens = {
-    issue: (binding) =>
-      Promise.resolve({ step_up_token: `t-${binding.tier}`, tier: binding.tier, expire_at: 'e' }),
+    issue: (binding) => {
+      steps.push('token');
+      return Promise.resolve({
+        step_up_token: `t-${binding.tier}`,
+        tier: binding.tier,
+        expire_at: 'e',
+      });
+    },
   };
   const service = createAdminStepUpService({
     clock,
@@ -153,6 +169,7 @@ function setup(
     tokens,
     sessions: {
       markSecondFactor: (sessionId, atMs) => {
+        steps.push('sudo');
         marks.push({ sessionId, atMs });
         return Promise.resolve(true);
       },
@@ -165,7 +182,22 @@ function setup(
   const caller = { appId: 'couli', adminId: id, sessionId: randomUUID(), ip: '127.0.0.1' };
   const hashOf = (code: string): string =>
     blindIndex(code, `admin_step_up.sms_code:${caller.appId}:${caller.adminId}`);
-  return { clock, service, caller, outbox, results, failures, codes, atSend, hashOf, marks };
+  return {
+    clock,
+    service,
+    caller,
+    account,
+    outbox,
+    results,
+    failures,
+    codes,
+    atSend,
+    hashOf,
+    marks,
+    steps,
+    clears,
+    clearing,
+  };
 }
 
 it('[AC-F1-06l#7] [AC-F1-06l#8] sends six digits to the verify phone, then limits for 60 seconds', async () => {
@@ -432,4 +464,55 @@ it('[AC-F1-06zz] the SMS branch keeps its 20003 without a reason', async () => {
   const s = setup();
   expect(await s.service.stepUp(s.caller, 'sms', 'totp-used')).toEqual({ code: 20003 });
   expect(s.failures).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-06zy] a passed step-up (totp or sms) clears the failure counter before the token and the sudo window', async () => {
+  const s = setup();
+  expect(await s.service.stepUp(s.caller, 'totp', 'totp-ok')).toMatchObject({ code: 0 });
+  expect(s.clears).toHaveBeenCalledTimes(1);
+  expect(s.clears).toHaveBeenLastCalledWith(s.account);
+  expect(s.steps).toEqual(['clear', 'token', 'sudo']);
+  expect((await s.service.sendSms(s.caller)).code).toBe(0);
+  expect(await s.service.stepUp(s.caller, 'sms', s.outbox.at(-1)!.code)).toMatchObject({
+    code: 0,
+    grant: { tier: 'sms' },
+  });
+  expect(s.clears).toHaveBeenCalledTimes(2);
+  expect(s.clears).toHaveBeenLastCalledWith(s.account);
+  expect(s.steps).toEqual(['clear', 'token', 'sudo', 'clear', 'token', 'sudo']);
+});
+
+it('[AC-F1-06zy] a failed clearing write propagates: no token, no sudo restart', async () => {
+  const s = setup();
+  s.clearing.fail = true;
+  await expect(s.service.stepUp(s.caller, 'totp', 'totp-ok')).rejects.toThrow('pg down');
+  expect((await s.service.sendSms(s.caller)).code).toBe(0);
+  await expect(s.service.stepUp(s.caller, 'sms', s.outbox.at(-1)!.code)).rejects.toThrow('pg down');
+  expect(s.steps).toEqual(['clear', 'clear']);
+  expect(s.marks).toEqual([]);
+  expect(s.failures).not.toHaveBeenCalled();
+});
+
+it('[AC-F1-06zy] wrong, replayed, gone or phone-less codes and an inactive account never clear', async () => {
+  const s = setup();
+  expect(await s.service.stepUp(s.caller, 'totp', 'totp-bad')).toEqual({ code: 20002 });
+  expect(await s.service.stepUp(s.caller, 'totp', 'totp-used')).toMatchObject({ code: 20003 });
+  expect(await s.service.stepUp(s.caller, 'sms', '000000')).toEqual({ code: 20003 });
+  expect((await s.service.sendSms(s.caller)).code).toBe(0);
+  const current = s.outbox.at(-1)!.code;
+  const wrong = current === '000001' ? '000002' : '000001';
+  expect(await s.service.stepUp(s.caller, 'sms', wrong)).toEqual({ code: 20002 });
+  expect(s.failures).toHaveBeenCalledTimes(2);
+  const phoneless = setup({ phone: false });
+  expect(await phoneless.service.stepUp(phoneless.caller, 'sms', '123456')).toEqual({
+    code: 10003,
+  });
+  const inactive = setup({ status: 'disabled' });
+  expect(await inactive.service.stepUp(inactive.caller, 'totp', 'totp-ok')).toEqual({
+    code: 10001,
+  });
+  expect([...s.steps, ...phoneless.steps, ...inactive.steps]).toEqual([]);
+  expect(s.clears).not.toHaveBeenCalled();
+  expect(phoneless.clears).not.toHaveBeenCalled();
+  expect(inactive.clears).not.toHaveBeenCalled();
 });

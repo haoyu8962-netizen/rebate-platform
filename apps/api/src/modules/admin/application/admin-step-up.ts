@@ -13,6 +13,7 @@
 //     10003). A replayed authenticator code (its matched steps all used already; BR-ID-34 细则
 //     「第二因子」的「同码重放」, F1-06zz) is 20003 totp_used: not counted, no token, the sudo
 //     window untouched. A wrong code is 20002 and counts towards the login-failure lock. Success
+//     first zeroes that counter unless a lock is in force (F1-06zy, BR-ID-34 「连续」), then
 //     issues a step_up_token bound to the account and the admin session (5 minutes; the method is
 //     stored as a record only — the token serves any sudo or strict operation) and restarts the
 //     session's sudo window (BR-ID-34 「sudo 窗口」).
@@ -164,7 +165,15 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
     return WRONG;
   };
 
-  const issue = async (caller: AdminCaller, tier: AdminStepUpMethod): Promise<StepUpResult> => {
+  const issue = async (
+    account: AdminAccount,
+    caller: AdminCaller,
+    tier: AdminStepUpMethod,
+  ): Promise<StepUpResult> => {
+    // F1-06zy (BR-ID-34 「连续失败」): a passed second factor ends the streak, as a completed
+    // login does. Conditional on the row (unlocked, counter above zero); an error propagates
+    // (50001) before any token or sudo window exists.
+    await accounts.clearFailures(account);
     const grant = await tokens.issue({
       appId: caller.appId,
       adminId: caller.adminId,
@@ -260,7 +269,7 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
           hashOf(caller, code),
           clock.now().getTime(),
         );
-        if (check === 'ok') return await issue(caller, 'sms');
+        if (check === 'ok') return await issue(account, caller, 'sms');
         if (check === 'wrong') return await wrongCode(account, caller);
         return CODE_GONE;
       }
@@ -275,7 +284,7 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
       });
       if (checked === 'replay') return TOTP_USED;
       if (checked !== 'ok') return await wrongCode(account, caller);
-      return await issue(caller, 'totp');
+      return await issue(account, caller, 'totp');
     },
 
     async me(caller) {
