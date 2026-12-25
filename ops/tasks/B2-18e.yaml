@@ -1,0 +1,27 @@
+id: B2-18e
+repo: rebate-platform
+title: 'B2-18e：月结批次重投接管时，单张订单入账失败不挡住同批其他订单；出账与补充取数略去已办完的历史订单'
+type: impl
+# 来由：月度佣金批量结算审计（负责人 2026-12-25 在审计会话要求完成修复并开 PR）。只改失败处理与取数范围，不改金额公式、归属、授权，不改表结构与契约。
+# ① 执行器：首次投递遇错仍立即报错；重投接管时记下失败的订单、跳过它后面的明细，其余订单照常入账，循环后抛第一个错误，批次留在 EXECUTING。连续失败 50 单即停，成功一单重新计数；失败日志带错误类型；开关读数过期立即抛。
+# ② 取数：skipFinished 由两处生产装配打开，略去「CREDITED 且没有未办结义务」与「ESTIMATED / VOID / CLAWED_BACK 且没有结算行」的单；读口默认不变。
+# ③ 拿锁后重读：候选之外新出现的有订单行的单接在后面；未上锁、重读时已不在的单视为已办完，不沿用旧状态。
+# 不在本单：ESTIMATED 先按单号补拉（FU-B2-18B-REPULL-BY-ORDER）；账单三个计数进后台契约（FU-B2-18-BILL-COUNTS-CONTRACT）。
+# 合并前要补：现有规则测试与实现出自同一会话，须由独立上下文重写或过审（AGENTS.md 硬规则 10、11），并补容器先红与资金评审证据。
+refs: [BR-FUND-04, BR-FUND-09]
+refs_hash:
+  BR-FUND-04: daf1a2128028
+  BR-FUND-09: cf44ea624587
+deps: [B2-18d]
+paths:
+  - 'apps/api/src/modules/settlement/**'
+test_paths:
+  - 'test/spec/settlement/batch-failed-item/**'
+  - 'test/spec/settlement/bill-source-finished/**'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/settlement/batch-failed-item/**'
+  - 'test/spec/settlement/bill-source-finished/**'
+status: todo
