@@ -605,3 +605,18 @@ it('[AC-F1-08co-UNIT#14] 关闭已生效但回复 502：【重新读取】在提
   expect(reasonField().disabled).toBe(true);
   expect(server.closes()).toHaveLength(1);
 });
+
+it('[AC-ADMUI-FIX-money-books#6] 关闭收 40901（仍在处理）：原因锁定，再提交同键同体', async () => {
+  const server = createServer([running, closed]);
+  await mount(server.fetch);
+  await openClose(REASON);
+  await click(confirmButton());
+  await waitFor(() => expect(screen.getByText(t.close.running)).toBeTruthy());
+  expect(reasonField().disabled).toBe(true);
+  expect(reasonField().value).toBe(REASON);
+  await click(confirmButton());
+  await waitFor(() => expect(screen.getByText(t.close.done(2))).toBeTruthy());
+  const [first, second] = server.closes();
+  expect(second!.headers.get('Idempotency-Key')).toBe(first!.headers.get('Idempotency-Key'));
+  expect(second!.body).toBe(first!.body);
+});

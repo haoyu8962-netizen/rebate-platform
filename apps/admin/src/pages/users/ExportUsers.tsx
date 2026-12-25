@@ -9,7 +9,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Button, Checkbox, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
@@ -203,10 +203,9 @@ function ExportDialog({
     write.start({ resource: 'users', filters, unmasked: true, reason: reason.trim() });
   };
 
-  const cancel = () => {
-    if (busy) return;
-    onClose();
-  };
+  // After an unknown outcome the way out to 【导出记录】 stays open.
+  const dirty = unmasked && failure?.unknown !== true;
+  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
 
   return (
     <>
@@ -217,14 +216,12 @@ function ExportDialog({
         styles={{ body: DIALOG_BODY }}
         title={t.dialogTitle}
         destroyOnHidden
-        keyboard={!busy && reason === ''}
+        keyboard={!busy && !unmasked}
         closable={!busy}
-        onCancel={cancel}
+        onCancel={discard.close}
         footer={
           <Flex justify="end" gap={8}>
-            <Button disabled={busy} onClick={cancel}>
-              {t.cancel}
-            </Button>
+            {discard.button}
             <Button type="primary" loading={busy} onClick={submit}>
               {unmasked ? t.submitVerified : t.submit}
             </Button>

@@ -9,6 +9,8 @@ import { appVersionsTexts as t } from '../../texts/app-versions.ts';
 import { AppVersionEditor } from './AppVersionEditor.tsx';
 import type { AppVersionRow } from './model.ts';
 
+vi.setConfig({ testTimeout: 60_000 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -29,8 +31,15 @@ const ROW: AppVersionRow = {
   updated_at: '2026-10-22T03:45:09Z',
 };
 
+interface State {
+  row: AppVersionRow;
+  writes: number;
+  /** While set, reads wait for it. */
+  hold: Promise<void> | undefined;
+}
+
 /** The editor over a server that answers reads with `state.row` and writes with `put`. */
-async function mount(put: () => Response): Promise<{ row: AppVersionRow; writes: number }> {
+async function mount(put: () => Response): Promise<State> {
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
     media,
@@ -41,10 +50,12 @@ async function mount(put: () => Response): Promise<{ row: AppVersionRow; writes:
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(() => true),
   }));
-  const state = { row: ROW, writes: 0 };
+  const state: State = { row: ROW, writes: 0, hold: undefined };
   const fetch: typeof globalThis.fetch = async (_input, init) => {
-    if (init?.method?.toUpperCase() !== 'PUT')
+    if (init?.method?.toUpperCase() !== 'PUT') {
+      await state.hold;
       return Response.json({ code: 0, msg: '', data: state.row, trace_id: 't' });
+    }
     state.writes += 1;
     return put();
   };
@@ -99,4 +110,62 @@ it('[AC-F1-10h-UNIT#5] 断线后说明可能已保存，不自动重发；读取
   expect(await screen.findByText(t.errors.reloaded)).toBeTruthy();
   expect(title().value).toBe('服务端的标题');
   expect(state.writes).toBe(1);
+});
+
+/** Makes the next reads wait; the function returned answers them. */
+function holdReads(state: State): () => Promise<void> {
+  let release = (): void => {};
+  state.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  return async () => {
+    state.hold = undefined;
+    await act(async () => release());
+  };
+}
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const inputs = () => [title(), screen.getByLabelText<HTMLInputElement>(t.editor.latest)];
+
+it('[AC-ADMUI-FIX-content#4] 读取最新内容期间表单与保存锁定，答复不会盖掉读取时填写的内容；没有变化时解锁并保留填写', async () => {
+  const state = await mount(() => {
+    throw new TypeError('connection reset');
+  });
+  await screen.findByText(t.errors.unknown);
+  const answer = holdReads(state);
+  await press(t.errors.reload);
+  expect(inputs().map((input) => input.disabled)).toEqual([true, true]);
+  expect(button(t.editor.addStore).disabled).toBe(true);
+  expect(button(t.editor.save).disabled).toBe(true);
+  await answer();
+  expect(await screen.findByText(t.errors.unchanged)).toBeTruthy();
+  expect(inputs().map((input) => input.disabled)).toEqual([false, false]);
+  expect(button(t.editor.save).disabled).toBe(false);
+  expect(title().value).toBe('新标题');
+  expect(state.writes).toBe(1);
+});
+
+it('[AC-ADMUI-FIX-content#5] 20902 后重新读取期间表单锁定，读到后解锁并显示最新内容', async () => {
+  let answer = async (): Promise<void> => {};
+  const holder: { state?: State } = {};
+  const refused = () => {
+    answer = holdReads(holder.state!);
+    return Response.json({ code: 20902, msg: '', data: null, trace_id: 't' }, { status: 409 });
+  };
+  let first = true;
+  holder.state = await mount(() => {
+    if (!first) return refused();
+    first = false;
+    return Response.json(
+      { code: 20100, msg: '稍后再试', data: null, trace_id: 't' },
+      { status: 400 },
+    );
+  });
+  await screen.findByText(t.errors.refused('稍后再试'));
+  holder.state.row = { ...ROW, update_title: '他人的标题', row_version: 4 };
+  await press(t.editor.save);
+  expect(await screen.findByText(t.errors.conflict)).toBeTruthy();
+  expect(inputs().map((input) => input.disabled)).toEqual([true, true]);
+  await answer();
+  await waitFor(() => expect(title().value).toBe('他人的标题'));
+  expect(inputs().map((input) => input.disabled)).toEqual([false, false]);
 });

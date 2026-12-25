@@ -166,6 +166,7 @@ export const configCenterTexts = {
     same: '新值与当前值相同，无需保存',
     reason: '请输入修改原因',
     reasonMax: '修改原因至多 200 字',
+    batchNone: '请至少修改一项',
   },
   confirm: {
     editTitle: (name: string): string => `修改 ${name}`,
@@ -235,27 +236,6 @@ export const configCenterTexts = {
     unknownUnread:
       '保存结果未知，重新读取也失败了。请点「重新读取」核实后再操作，系统不会自动重发。',
   },
-  /** Chinese names of the registered options (规划/08); an option without one shows as is. */
-  optionLabels: {
-    received_at: '按确认收货时间',
-    api: '接口拉取',
-    upload: '人工上传',
-    dataoke: '大淘客',
-    no_auto: '不自动到账',
-    none: '不计税',
-    flat_rate: '固定税率',
-    cumulative: '累计计税',
-    unavailable: '不出价',
-    add_back: '不计入这项优惠',
-    count: '计入这项优惠',
-    promotion_path: '按优惠明细',
-    coupon_only: '只扣优惠券',
-    low: '低风险起拦',
-    medium: '中风险起拦',
-    high: '高风险起拦',
-    rules: '按规则核对',
-    jev: 'AI 模型核对',
-  } as Readonly<Record<string, string>>,
   optionLabel: (name: string, code: string): string => `${name}（${code}）`,
   valueLabels: {
     alipay: '支付宝',

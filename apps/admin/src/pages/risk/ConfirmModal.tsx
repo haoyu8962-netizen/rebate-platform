@@ -3,7 +3,7 @@
 // is not rendered while that one is open (one dialog at a time; the reason is kept by the page).
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal } from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { riskTexts } from '../../texts/risk.ts';
 import {
@@ -21,7 +21,7 @@ const t = riskTexts.rules;
 export interface ConfirmModalProps {
   readonly rule: RiskRule;
   readonly change: RiskRuleChange;
-  /** The reason typed before (kept when the step-up dialog is cancelled back to here). */
+  /** The reason the field starts with. */
   readonly reason: string;
   readonly onCancel: () => void;
   readonly onConfirm: (reason: string) => void;
@@ -40,7 +40,7 @@ export function ConfirmModal({
   const errorId = useId();
   const reason = useRef(initialReason);
   const [tooLong, setTooLong] = useState(false);
-  const [filled, setFilled] = useState(initialReason !== '');
+  const [dirty, setDirty] = useState(false);
   const verb = change === 'enable' ? t.enable : t.disable;
   const stopping = change === 'disable';
   const confirm = () => {
@@ -51,6 +51,7 @@ export function ConfirmModal({
     }
     onConfirm(reason.current);
   };
+  const discard = useDiscard({ dirty, text: t.confirm.cancel, onClose: onCancel });
   return (
     <Modal
       open
@@ -59,11 +60,11 @@ export function ConfirmModal({
       styles={{ body: DIALOG_BODY }}
       title={t.confirm.title(verb)}
       destroyOnHidden
-      keyboard={!filled}
-      onCancel={onCancel}
+      keyboard={!dirty}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button onClick={onCancel}>{t.confirm.cancel}</Button>
+          {discard.button}
           <Button type="primary" danger={stopping} onClick={confirm}>
             {t.confirm.submit(verb)}
           </Button>
@@ -108,7 +109,7 @@ export function ConfirmModal({
               placeholder={t.confirm.reasonPlaceholder}
               onChange={(event) => {
                 reason.current = event.target.value;
-                setFilled(event.target.value !== '');
+                setDirty(event.target.value !== initialReason);
                 if (rawCodePointLength(event.target.value) <= REASON_MAX) setTooLong(false);
               }}
             />

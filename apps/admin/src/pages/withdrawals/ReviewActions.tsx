@@ -36,6 +36,7 @@ import {
   DIALOG_PROPS,
   useRevealField,
   useRevealNotices,
+  useDiscard,
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -53,6 +54,7 @@ import {
   channelLabel,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   newRequestKey,
   reasonOf,
@@ -89,6 +91,8 @@ export function ReviewActions({
 }: ReviewActionsProps): ReactElement | null {
   const [notify, contextHolder] = message.useMessage();
   const unknownRef = useRef<UnknownWrites>(new Map());
+  /** The writes that may have taken effect, by `writeId`: shown until their own result is known. */
+  const [unsure, setUnsure] = useState<ReadonlySet<string>>(new Set());
   const [target, setTarget] = useState<Action>();
   const approveRef = useRef<HTMLButtonElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
@@ -111,6 +115,15 @@ export function ReviewActions({
     setTarget((current) => {
       closedRef.current = current;
       return undefined;
+    });
+  }, []);
+
+  const markUnsure = useCallback((id: string, unknown: boolean) => {
+    setUnsure((current) => {
+      const next = new Set(current);
+      if (unknown) next.add(id);
+      else next.delete(id);
+      return next;
     });
   }, []);
 
@@ -147,6 +160,8 @@ export function ReviewActions({
           action={target}
           notify={notify}
           unknownRef={unknownRef}
+          unsure={unsure}
+          onUnsure={markUnsure}
           onClose={close}
           onChanged={onChanged}
         />
@@ -177,6 +192,8 @@ const writeId = (url: string, payload: Pending['payload']): string =>
 function useReviewWrite(options: {
   readonly url: string;
   readonly unknownRef: RefObject<UnknownWrites>;
+  /** Whether the write `id` may have taken effect. */
+  readonly onUnsure: (id: string, unknown: boolean) => void;
   readonly onDone: (data: unknown) => void;
   readonly onFailed: (cause: unknown) => void;
 }) {
@@ -186,7 +203,7 @@ function useReviewWrite(options: {
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<Pending | undefined>(undefined);
   const alive = useRef(true);
-  const { url, unknownRef, onDone, onFailed } = options;
+  const { url, unknownRef, onUnsure, onDone, onFailed } = options;
 
   useEffect(() => {
     alive.current = true;
@@ -255,6 +272,7 @@ function useReviewWrite(options: {
         },
       });
       unknownRef.current.delete(id);
+      onUnsure(id, false);
       if (!alive.current) return;
       pendingRef.current = undefined;
       setPhase('idle');
@@ -263,6 +281,8 @@ function useReviewWrite(options: {
       const stepUpRefused = cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED;
       if (!isSettledRejection(cause)) unknownRef.current.set(id, pending);
       else if (!stepUpRefused) unknownRef.current.delete(id);
+      if (!isSettledRejection(cause)) onUnsure(id, true);
+      else if (!stepUpRefused && settlesEarlier(cause)) onUnsure(id, false);
       if (!alive.current) return;
       if (stepUpRefused) {
         // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
@@ -321,6 +341,8 @@ interface ReviewDialogProps {
   readonly action: Action;
   readonly notify: Notify;
   readonly unknownRef: RefObject<UnknownWrites>;
+  readonly unsure: ReadonlySet<string>;
+  readonly onUnsure: (id: string, unknown: boolean) => void;
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }
@@ -330,6 +352,8 @@ function ReviewDialog({
   action,
   notify,
   unknownRef,
+  unsure,
+  onUnsure,
   onClose,
   onChanged,
 }: ReviewDialogProps): ReactElement {
@@ -350,9 +374,12 @@ function ReviewDialog({
     onChanged();
   };
 
+  const url = action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id);
+  const earlier = [...unsure].some((id) => id.startsWith(`${url} `));
   const write = useReviewWrite({
-    url: action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id),
+    url,
     unknownRef,
+    onUnsure,
     onDone: (data) => {
       if (action === 'reject') {
         finish(() => void notify.success(t.rejected));
@@ -390,7 +417,7 @@ function ReviewDialog({
   const reveal = useRevealField();
   useRevealNotices(content, {
     covered: write.phase === 'verify',
-    unknown: failure?.unknown === true,
+    unknown: earlier || failure?.unknown === true,
     error: failure?.text,
   });
 
@@ -413,10 +440,14 @@ function ReviewDialog({
     write.start(trimmed === '' ? { reason_code: reason } : { reason_code: reason, note: trimmed });
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  const touched = reason !== undefined || note !== '';
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: touched && !earlier,
+    disabled: write.phase === 'sending',
+    text: t.cancel,
+    onClose,
+  });
 
   const title =
     action === 'approve' ? t.approveTitle(item.out_biz_no) : t.rejectTitle(item.out_biz_no);
@@ -430,14 +461,12 @@ function ReviewDialog({
         styles={{ body: DIALOG_BODY }}
         title={title}
         destroyOnHidden
-        keyboard={write.phase !== 'sending' && note === ''}
+        keyboard={write.phase !== 'sending' && !touched}
         closable={write.phase !== 'sending'}
-        onCancel={cancel}
+        onCancel={discard.close}
         footer={
           <Flex justify="end" gap={8}>
-            <Button autoInsertSpace={false} disabled={write.phase === 'sending'} onClick={cancel}>
-              {t.cancel}
-            </Button>
+            {discard.button}
             <Button
               autoInsertSpace={false}
               type="primary"
@@ -539,7 +568,7 @@ function ReviewDialog({
                 </Form.Item>
               </>
             ) : null}
-            {failure === undefined ? null : <WriteNotice failure={failure} />}
+            <WriteNotice failure={failure} earlier={earlier} />
           </Flex>
         </Form>
       </Modal>

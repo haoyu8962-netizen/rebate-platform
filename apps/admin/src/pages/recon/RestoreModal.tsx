@@ -82,8 +82,8 @@ export function RestoreModal({
     onSubmit(trimmed === '' ? undefined : trimmed);
   };
 
-  // What was sent or answered, or can no longer be sent, is not input to lose.
-  const dirty = note.trim() !== '' && !busy && !unknown && canSubmit && error === undefined;
+  // What was sent with an unknown outcome, or can no longer be sent, is not input to lose.
+  const dirty = note.trim() !== '' && !busy && !unknown && canSubmit;
   const discard = useDiscard({
     dirty,
     disabled: busy,

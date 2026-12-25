@@ -188,8 +188,10 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             <Button disabled={busy === 'save'} onClick={close}>
               {t.cancel}
             </Button>
+            {/* Two buttons, not one reused: antd's loading icon of the first would linger. */}
             {preview ? (
               <Button
+                key="save"
                 type="primary"
                 disabled={busy !== undefined || expired || (preview.sanitized && !confirmed)}
                 loading={busy === 'save'}
@@ -201,6 +203,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
               </Button>
             ) : (
               <Button
+                key="upload"
                 type="primary"
                 disabled={!file || busy !== undefined || Boolean(uploadError)}
                 loading={busy === 'upload'}

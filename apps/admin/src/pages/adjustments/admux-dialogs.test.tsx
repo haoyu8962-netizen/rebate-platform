@@ -5,6 +5,8 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
+import { componentsTexts } from '../../texts/components.ts';
+import { ApproveDialog } from './ApproveDialog.tsx';
 import { CreateDrawer } from './CreateDrawer.tsx';
 import { directionLabel, reasonLabel, type Adjustment, type Writeoff } from './model.ts';
 import { ReverseDialog } from './ReverseDialog.tsx';
@@ -13,10 +15,12 @@ import { WriteoffApproveDialog } from './WriteoffApproveDialog.tsx';
 import { WriteoffsTab } from './WriteoffsTab.tsx';
 
 const submit = vi.fn();
+let undetermined = false;
 vi.mock('./useAdjustmentWrite.tsx', () => ({
   useAdjustmentWrite: () => ({
     busy: false,
     unknown: false,
+    undetermined,
     phoneMissing: false,
     stepUp: null,
     submit,
@@ -49,6 +53,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   submit.mockReset();
+  undetermined = false;
   read.mockReset();
   read.mockImplementation(() => ({ status: 'idle' }));
 });
@@ -308,4 +313,85 @@ it('[AC-ADMUX-N-1-UNIT#2] 坏账核销列表：被拦截的待批准行在【批
       .hasAttribute('disabled'),
   ).toBe(false);
   expect(within(free!).queryByText(t.blocked)).toBeNull();
+});
+
+const discard = componentsTexts.discard;
+/** antd puts a space between the two characters. */
+const DROP = new RegExp(`^${[...discard.ok].join('\\s*')}$`);
+
+it('[AC-ADMUI-FIX-money-out#10] 红冲：没填时【取消】直接关；填了【取消】先问，【继续填写】留着，点 × 再【放弃】才关', async () => {
+  const onClose = vi.fn();
+  const dialog = () => within(screen.getByRole('dialog'));
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={onClose}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const cancel = () => fireEvent.click(dialog().getByRole('button', { name: w.cancel }));
+  cancel();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  const note = dialog().getByLabelText(w.reverse.noteLabel);
+  fireEvent.change(note, { target: { value: '录错' } });
+  cancel();
+  fireEvent.click(await screen.findByRole('button', { name: discard.keep }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(note).toHaveProperty('value', '录错');
+  fireEvent.click(dialog().getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: DROP }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('[AC-ADMUI-FIX-money-out#11] 红冲与新建调账：上次提交收到 5xx 而未锁定时，写明可能已经生效；红冲此时【取消】照旧直接关', () => {
+  undetermined = true;
+  const onClose = vi.fn();
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={onClose}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(w.unsettled)).toBeTruthy();
+  fireEvent.change(dialog.getByLabelText(w.reverse.noteLabel), { target: { value: '录错' } });
+  fireEvent.click(dialog.getByRole('button', { name: w.cancel }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  cleanup();
+  expect(within(renderCreate(() => {})).getByText(w.unsettled)).toBeTruthy();
+});
+
+it('[AC-ADMUI-FIX-money-out#12] 批准调账单：填了驳回原因点 × 先问，【取消】照旧直接关', async () => {
+  const onClose = vi.fn();
+  render(
+    <ApproveDialog
+      item={{ ...original(), status: 'PENDING', refs: [] } as unknown as Adjustment}
+      approvePlanned={false}
+      rejectPlanned={false}
+      clock={clock}
+      onClose={onClose}
+      onApproved={() => {}}
+      onRejected={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const a = adjustmentsTexts.approve;
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText(a.reasonLabel), { target: { value: '不符' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+  expect(await screen.findByText(discard.title)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: a.cancel }));
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

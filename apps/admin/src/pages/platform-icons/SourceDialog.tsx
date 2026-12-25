@@ -128,11 +128,12 @@ export function SourceDialog({
             {t.cancel}
           </Button>
           {error ? (
-            <Button type="primary" onClick={onRefresh}>
+            <Button key="refresh" type="primary" onClick={onRefresh}>
               {t.refreshHistory}
             </Button>
           ) : (
             <Button
+              key="save"
               type="primary"
               disabled={busy || !hasChanges}
               loading={busy}

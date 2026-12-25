@@ -74,6 +74,7 @@ import {
   newestFirst,
   oldestFirst,
   percentOf,
+  sentPercent,
   queueQuery,
   queueStatuses,
   waitedDays,
@@ -150,6 +151,7 @@ function OverviewCards(props: {
   const watermark = alipay?.watermark ?? null;
   const level = alipay?.water_level ?? null;
   const cap = overview.daily_cap_fen;
+  const sentShare = sentPercent(overview.daily_sent_fen, cap);
   const blockers = blockersOf(overview);
   const items: Items = [
     {
@@ -190,10 +192,10 @@ function OverviewCards(props: {
       children: (
         <Flex align="center" gap={8}>
           <span style={amount}>{money(overview.daily_sent_fen)}</span>
-          {cap <= 0 ? null : (
+          {sentShare === undefined ? null : (
             <Progress
               aria-label={p.dailyProgress}
-              percent={Math.min(100, (overview.daily_sent_fen / cap) * 100)}
+              percent={sentShare}
               showInfo={false}
               size="small"
               style={{ width: 48, margin: 0, lineHeight: 1 }}

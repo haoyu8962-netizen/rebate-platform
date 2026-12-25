@@ -824,7 +824,8 @@ function ReconContent({
         // The same key with another body: never resent from this dialog.
         keep({ error: t.close.changed, canSubmit: false });
       } else if (code === 40901) {
-        keep({ error: t.close.running });
+        // The sent request is still handled: another reason would be refused on this key.
+        keep({ error: t.close.running, locked: true, body: payload });
       } else if (code === 10403) {
         keep({ error: t.close.forbidden, canSubmit: false });
       } else if (writeOutcomeUnknown(cause)) {

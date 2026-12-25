@@ -16,6 +16,7 @@ import {
   DIALOG_BODY,
   DIALOG_PROPS,
   useRevealNotices,
+  useDiscard,
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -28,6 +29,7 @@ import {
   beijingTime,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   nameOr,
   newRequestKey,
@@ -160,6 +162,8 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const phaseRef = useRef<Phase>('idle');
   /** The key of the last unconfirmed entry and the body it was for. */
   const keyRef = useRef<{ readonly body: string; readonly key: string } | undefined>(undefined);
+  /** The entry whose result is still unknown. */
+  const [unsure, setUnsure] = useState<WatermarkRequest>();
   const pendingRef = useRef<{ readonly payload: WatermarkRequest; readonly key: string }>(
     undefined,
   );
@@ -237,6 +241,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       keyRef.current = undefined;
       pendingRef.current = undefined;
       if (!alive.current) return;
+      setUnsure(undefined);
       setPhase('idle');
       setErrors({});
       void notify.success(t.done);
@@ -253,6 +258,12 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       pendingRef.current = undefined;
       // 服务端已确定的拒绝换新键；网络错误、40901、5xx 等结果未定的失败保留原键。
       if (isSettledRejection(cause)) keyRef.current = undefined;
+      if (!isSettledRejection(cause)) setUnsure(payload);
+      else if (settlesEarlier(cause))
+        // An edited entry is another submission: its refusal says nothing about the earlier one.
+        setUnsure((earlier) =>
+          JSON.stringify(earlier) === JSON.stringify(payload) ? undefined : earlier,
+        );
       setPhase('idle');
       if (cause instanceof AdminApiError && cause.kind === 'api' && cause.code === 20001) {
         const placed = refusalErrors(cause);
@@ -292,6 +303,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           phase={phase}
           errors={errors}
           failure={failure}
+          earlier={unsure?.channel === channel}
           onErrors={setErrors}
           onSubmit={start}
           onCancel={close}
@@ -321,13 +333,15 @@ interface WatermarkDialogProps {
   readonly phase: Phase;
   readonly errors: DraftErrors;
   readonly failure: WriteFailure | undefined;
+  /** The last entry of this channel may have been recorded. */
+  readonly earlier: boolean;
   readonly onErrors: (update: (current: DraftErrors) => DraftErrors) => void;
   readonly onSubmit: (payload: WatermarkRequest) => void;
   readonly onCancel: () => void;
 }
 
 function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
-  const { channel, current, phase, errors, failure, onErrors, onSubmit, onCancel } = props;
+  const { channel, current, phase, errors, failure, earlier, onErrors, onSubmit, onCancel } = props;
   const availableId = useId();
   const measuredAtId = useId();
   const noteId = useId();
@@ -338,8 +352,15 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
   const content = useRef<HTMLDivElement>(null);
   useRevealNotices(content, {
     covered: phase === 'verify',
-    unknown: failure?.unknown === true,
+    unknown: earlier || failure?.unknown === true,
     error: failure?.text,
+  });
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: !untouched && !earlier,
+    disabled: sending,
+    text: t.cancel,
+    onClose: onCancel,
   });
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
@@ -379,12 +400,10 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
       destroyOnHidden
       keyboard={!sending && untouched}
       closable={!sending}
-      onCancel={onCancel}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button autoInsertSpace={false} disabled={sending} onClick={onCancel}>
-            {t.cancel}
-          </Button>
+          {discard.button}
           <Button autoInsertSpace={false} type="primary" disabled={busy} onClick={submit}>
             {t.submit}
           </Button>
@@ -471,7 +490,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
             />
             {fieldError(`${noteId}-error`, errors.note)}
           </Form.Item>
-          {failure === undefined ? null : <WriteNotice failure={failure} />}
+          <WriteNotice failure={failure} earlier={earlier} />
         </Flex>
       </Form>
     </Modal>

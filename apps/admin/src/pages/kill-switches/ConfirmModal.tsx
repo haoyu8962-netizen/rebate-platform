@@ -58,8 +58,9 @@ export function ConfirmModal({
   // Uncontrolled: the note never round-trips through page state on every keystroke.
   const reason = useRef('');
   const [tooLong, setTooLong] = useState(false);
-  /** The note holds text now: Esc keeps the dialog (F1-08cv). */
+  /** The note holds text now, or another option was picked: Esc keeps the dialog (F1-08cv). */
   const [filled, setFilled] = useState(false);
+  const [opened] = useState(next);
   // F1-08ct: nothing reads the switch yet, so no line may say that the change takes effect.
   const unconnected = isUnconnected(row.key);
   const unset = unsetNote(row);
@@ -72,7 +73,7 @@ export function ConfirmModal({
       styles={{ body: DIALOG_BODY }}
       title={changeTitle(row, next)}
       destroyOnHidden
-      keyboard={!filled}
+      keyboard={!filled && next === opened}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>

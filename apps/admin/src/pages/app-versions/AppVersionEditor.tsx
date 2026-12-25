@@ -4,7 +4,8 @@
 // version; on 10003 the same body is sent once more after verifying. Whether the stores are good
 // enough is the server's answer: a failing default store is a field error, other lagging stores
 // ([confirmed_stores]) are listed in one dialog and confirmed together. 20902 reads the row again.
-// An unknown result is never resent; 【读取最新内容】 tells whether it was saved.
+// An unknown result is never resent; 【读取最新内容】 tells whether it was saved. The form is locked
+// during both reads, because their answer replaces what is typed.
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -135,7 +136,8 @@ export function AppVersionEditor({
   const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
+  /** The row is being read again: on 【读取最新内容】, or after 20902. */
+  const [reading, setReading] = useState<'check' | 'conflict'>();
   /** The store row being typed in: its code is judged once the field is left. */
   const [typing, setTyping] = useState<number>();
   const [stepUp, setStepUp] = useState<StepUpAsk>();
@@ -175,12 +177,14 @@ export function AppVersionEditor({
       return call<AppVersionRow>({ url, method: 'get' }).then(
         (response) => {
           if (stale()) return;
+          setReading(undefined);
           setDraft(draftOf(response.data));
           setErrors({});
           setLoad({ status: 'ready', row: response.data });
         },
         (cause: unknown) => {
           if (stale()) return;
+          setReading(undefined);
           const code = codeOf(cause);
           if (code === 30701) {
             setDraft(draftOf(undefined));
@@ -209,7 +213,7 @@ export function AppVersionEditor({
     if (call === undefined) return;
     attempt.current += 1;
     const current = attempt.current;
-    setChecking(true);
+    setReading('check');
     let row: AppVersionRow | undefined;
     let failed = false;
     try {
@@ -218,7 +222,7 @@ export function AppVersionEditor({
       failed = codeOf(cause) !== 30701;
     }
     if (!alive.current || current !== attempt.current) return;
-    setChecking(false);
+    setReading(undefined);
     if (failed) setNotice({ type: 'error', text: t.errors.reloadFailed, check: true });
     else if (row === undefined || row.row_version === original?.row_version)
       setNotice({ type: 'warning', text: t.errors.unchanged, check: true });
@@ -360,6 +364,7 @@ export function AppVersionEditor({
       }
       if (code === 20902) {
         setNotice({ type: 'error', text: t.errors.conflict });
+        setReading('conflict');
         void read(true);
         return;
       }
@@ -493,6 +498,7 @@ export function AppVersionEditor({
       label: t.editor.storeOption(codeLabel('app_store', store), store),
     }));
   const changes = changedCount(draft, original);
+  const locked = reading !== undefined;
 
   return (
     <Flex vertical gap={16}>
@@ -500,7 +506,7 @@ export function AppVersionEditor({
       {leaveHolder}
       {original === undefined ? <Alert type="info" showIcon message={t.editor.missing} /> : null}
       <Flex vertical gap={16} ref={form}>
-        <Form layout="vertical" component={false}>
+        <Form layout="vertical" component={false} disabled={locked}>
           <Card title={t.editor.versionSection}>
             <div style={COLUMNS}>
               <Form.Item label={t.editor.platform} htmlFor={ids.platform} {...status('platform')}>
@@ -624,14 +630,14 @@ export function AppVersionEditor({
                           type="text"
                           icon={<ArrowUpOutlined aria-hidden />}
                           aria-label={t.editor.moveUp(name)}
-                          disabled={index === 0}
+                          disabled={locked || index === 0}
                           onClick={() => move(index, -1)}
                         />
                         <Button
                           type="text"
                           icon={<ArrowDownOutlined aria-hidden />}
                           aria-label={t.editor.moveDown(name)}
-                          disabled={index === draft.listings.length - 1}
+                          disabled={locked || index === draft.listings.length - 1}
                           onClick={() => move(index, 1)}
                         />
                         <Button
@@ -667,7 +673,7 @@ export function AppVersionEditor({
                     id={ids.defaultStore}
                     virtual={false}
                     value={draft.defaultStore === '' ? null : draft.defaultStore}
-                    disabled={storeOptions.length === 0}
+                    disabled={locked || storeOptions.length === 0}
                     placeholder={
                       storeOptions.length === 0
                         ? t.editor.noDefaultStore
@@ -728,7 +734,7 @@ export function AppVersionEditor({
               message={notice.text}
               action={
                 notice.check === true ? (
-                  <Button size="small" disabled={checking} onClick={() => void check()}>
+                  <Button size="small" disabled={reading === 'check'} onClick={() => void check()}>
                     {t.errors.reload}
                   </Button>
                 ) : undefined
@@ -749,7 +755,7 @@ export function AppVersionEditor({
             <Button
               type="primary"
               autoInsertSpace={false}
-              disabled={busy}
+              disabled={busy || reading === 'check'}
               aria-busy={busy || undefined}
               onClick={save}
             >

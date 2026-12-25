@@ -262,7 +262,10 @@ export function CreateDrawer({
           <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
         </div>
       ) : null}
-      <WriteNotices unknown={locked ? w.unknown : undefined} error={writeError} />
+      <WriteNotices
+        unknown={locked ? w.unknown : write.undetermined ? w.unsettled : undefined}
+        error={writeError}
+      />
       {preview === undefined ? null : (
         <Typography.Text strong style={{ wordBreak: 'break-all' }}>
           {preview}

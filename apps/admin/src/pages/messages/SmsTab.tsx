@@ -47,7 +47,7 @@ export interface SmsTabProps {
   readonly canWrite: boolean;
   /** Holds content.fund_terms, needed to enable a fund template. */
   readonly canFund: boolean;
-  /** Key of the row whose write is under way. */
+  /** Key of the row whose new configuration is being enabled. */
   readonly busyRow: string | undefined;
   /** The template to scroll to and mark, coming from the channels tab. */
   readonly focus: string | undefined;

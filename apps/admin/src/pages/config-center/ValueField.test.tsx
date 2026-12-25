@@ -115,7 +115,7 @@ it('[F1-06zg] the batch drawer sends only the item the operator changed', async 
   );
 });
 
-it('[AC-ADMUI-SY3-UNIT#2] nothing can be saved before a change, and a search never drops one', async () => {
+it('[AC-ADMUI-SY3-UNIT#2] the changes are counted, and a search never drops one', async () => {
   const onSave = vi.fn();
   const count = row('favorites.max_per_user', { value: 200 });
   const bill = row('settle.bill_day', { value: 25 });
@@ -132,7 +132,7 @@ it('[AC-ADMUI-SY3-UNIT#2] nothing can be saved before a change, and a search nev
     </ConfigProvider>,
   );
   const save = () => screen.getByRole<HTMLButtonElement>('button', { name: t.batchDrawer.save });
-  expect(save().disabled).toBe(true);
+  expect(save().disabled).toBe(false);
   expect(screen.getByText(t.batchDrawer.changedCount(0))).toBeDefined();
   await act(async () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: /favorites\.max_per_user/ }), {

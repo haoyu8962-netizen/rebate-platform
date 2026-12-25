@@ -3,8 +3,19 @@
 // 后台字典），选填备注（≤200 字）。可退金额前端先查，超出在金额旁提示、不发请求；服务端 20001
 // [amount_fen] 也提示在金额旁。不弹动态码。请求由 useRefund 发出，这里只收输入、显示错误。金额合法
 // 且不超过可退金额时，提交按钮左侧复述本次金额（如「本次退回 ¥0.50」），便于提交前再核对一眼；按钮
-// 名保持【确认退款】。
-import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
+// 名保持【确认退款】。有过结果未知的提交之后内容锁定（同一请求号只能原样重发），仍可再提交或取消。
+import {
+  Alert,
+  Button,
+  ConfigProvider,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Typography,
+  theme,
+} from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   DIALOG,
@@ -44,6 +55,8 @@ export interface RefundModalProps {
   /** An earlier dialog may have refunded already: shown first, to be checked before submitting. */
   readonly repeatWarning?: string | undefined;
   readonly sending: boolean;
+  /** A submit of this dialog may have taken effect: the content stays as sent. */
+  readonly locked?: boolean;
   /** Bumped each time the server refuses the amount (20001 [amount_fen]). */
   readonly amountRejected: number;
   /** Shown next to the refused amount instead of the usual text; changes only with a new refusal. */
@@ -68,6 +81,7 @@ export function RefundModal({
   refundableNote,
   repeatWarning,
   sending,
+  locked = false,
   amountRejected,
   amountRejectedText = t.amountRejected,
   error,
@@ -75,9 +89,10 @@ export function RefundModal({
   onCancel,
   onSubmit,
 }: RefundModalProps): ReactElement {
+  const { token } = theme.useToken();
   const [form] = Form.useForm<RefundValues>();
   const typed = Form.useWatch('amount', form);
-  const [filled, setFilled] = useState(false);
+  const [typedIn, setTypedIn] = useState(false);
   const content = useRef<HTMLElement>(null);
   useRevealNotices(content, { covered: false, unknown: false, error });
   // A double click must not validate (and send) twice before the page marks the dialog sending.
@@ -100,8 +115,10 @@ export function RefundModal({
       ? Promise.reject(new Error(t.noteTooLong))
       : Promise.resolve();
 
-  // After an answer to a submit the dialog holds what was sent, not input to lose.
-  const dirty = filled && !sending && canSubmit && error === undefined;
+  // What was sent with an unknown outcome, or can no longer be sent, is not input to lose.
+  const filled = typedIn && !sending && !locked && canSubmit;
+  // F1-13d pins it: after a refusal 【取消】 closes at once (Esc still does not).
+  const dirty = filled && error === undefined;
   const discard = useDiscard({
     dirty,
     disabled: sending,
@@ -140,7 +157,7 @@ export function RefundModal({
       styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      keyboard={!dirty}
+      keyboard={!filled}
       onCancel={discard.close}
       footer={
         <Flex justify="end" align="center" gap={8}>
@@ -168,47 +185,50 @@ export function RefundModal({
           <Alert role="alert" type="error" showIcon message={repeatWarning} />
         )}
         <Alert role="note" type="warning" showIcon message={t.note} />
-        <Form<RefundValues>
-          form={form}
-          layout="vertical"
-          disabled={sending}
-          requiredMark
-          onValuesChange={(_, values) => {
-            setFilled(Object.values(values).some((value) => (value ?? '').trim() !== ''));
-          }}
-        >
-          <Form.Item
-            name="amount"
-            label={t.amount}
-            required
-            validateFirst
-            rules={[{ validator: checkAmount }]}
+        {/* Locked content stays readable. */}
+        <ConfigProvider theme={locked ? { token: { colorTextDisabled: token.colorText } } : {}}>
+          <Form<RefundValues>
+            form={form}
+            layout="vertical"
+            disabled={sending || locked}
+            requiredMark
+            onValuesChange={(_, values) => {
+              setTypedIn(Object.values(values).some((value) => (value ?? '').trim() !== ''));
+            }}
           >
-            <Input inputMode="decimal" autoComplete="off" placeholder={t.amountPlaceholder} />
-          </Form.Item>
-          <Form.Item
-            name="reason"
-            label={t.reason}
-            rules={[{ required: true, message: t.reasonRequired }]}
-          >
-            <Select<PayRefundReason>
-              virtual={false}
-              placeholder={t.reasonPlaceholder}
-              options={REFUND_REASONS.map((code) => ({
-                value: code,
-                label: refundReasonLabel(code),
-              }))}
-            />
-          </Form.Item>
-          <Form.Item name="note" label={t.noteLabel} rules={[{ validator: checkNote }]}>
-            <Input.TextArea
-              rows={3}
-              showCount
-              count={{ max: REFUND_NOTE_MAX, strategy: codePointLength }}
-              placeholder={t.notePlaceholder}
-            />
-          </Form.Item>
-        </Form>
+            <Form.Item
+              name="amount"
+              label={t.amount}
+              required
+              validateFirst
+              rules={[{ validator: checkAmount }]}
+            >
+              <Input inputMode="decimal" autoComplete="off" placeholder={t.amountPlaceholder} />
+            </Form.Item>
+            <Form.Item
+              name="reason"
+              label={t.reason}
+              rules={[{ required: true, message: t.reasonRequired }]}
+            >
+              <Select<PayRefundReason>
+                virtual={false}
+                placeholder={t.reasonPlaceholder}
+                options={REFUND_REASONS.map((code) => ({
+                  value: code,
+                  label: refundReasonLabel(code),
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="note" label={t.noteLabel} rules={[{ validator: checkNote }]}>
+              <Input.TextArea
+                rows={3}
+                showCount
+                count={{ max: REFUND_NOTE_MAX, strategy: codePointLength }}
+                placeholder={t.notePlaceholder}
+              />
+            </Form.Item>
+          </Form>
+        </ConfigProvider>
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
       </Flex>
     </Modal>

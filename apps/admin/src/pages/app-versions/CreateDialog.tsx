@@ -1,6 +1,7 @@
 // 【新增】: pick the platform, then one of its channels (PLATFORM_CHANNELS); 【下一步】 opens the edit
 // page. It sends nothing. A combination that is already registered says so and opens its row. The
-// page mounts it on opening, so it always starts empty, and gives the focus back on closing.
+// page mounts it on opening, so it always starts empty, and gives the focus back on closing. Once
+// something is chosen Esc no longer closes it; 【取消】 and the X close it at once.
 import { Alert, Button, Flex, Form, Modal, Radio, Typography } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
@@ -48,6 +49,7 @@ export function CreateDialog({ rows, onCancel, onNext }: CreateDialogProps): Rea
       styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
+      keyboard={platform === undefined}
       onCancel={onCancel}
       footer={[
         <Button key="cancel" onClick={onCancel}>

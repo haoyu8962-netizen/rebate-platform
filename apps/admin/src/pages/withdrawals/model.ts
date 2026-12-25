@@ -1,7 +1,7 @@
 // 提现审核页的数据辅助：提现状态 / 审核方式 / 转人工原因 / 风险标签的后台字典名（BR-TEXT-25，缺键
 // 显示编码）、后台金额（BR-TEXT-10，经 @couli/money，只用整数分）、北京时间、筛选条件到
 // listAdminWithdrawals 查询参数（CT-24y）、错误分类。这里不放文案。
-import { addFen, formatYuanAdmin, parseFen } from '@couli/money';
+import { addFen, formatYuanAdmin, mulDivFloor, parseFen } from '@couli/money';
 import {
   payout_method,
   withdrawal_review_mode,
@@ -107,6 +107,15 @@ export function netTotal(rows: readonly Pick<WithdrawalRow, 'net_fen'>[]): strin
   let total = parseFen(0);
   for (const row of rows) total = addFen(total, parseFen(row.net_fen));
   return formatYuanAdmin(total);
+}
+
+/** The whole percent of `cap_fen` already sent, 0–100 (floored); undefined without a cap. */
+export function sentPercent(sent_fen: number, cap_fen: number): number | undefined {
+  const sent = parseFen(sent_fen);
+  const cap = parseFen(cap_fen);
+  if (cap <= 0n) return undefined;
+  if (sent <= 0n) return 0;
+  return sent >= cap ? 100 : Number(mulDivFloor(sent, 100n, cap));
 }
 
 /** A ratio in bp as a percentage with two decimals (integer arithmetic only). */
@@ -641,6 +650,19 @@ export function isSettledRejection(cause: unknown): boolean {
     cause.code !== IN_FLIGHT &&
     cause.httpStatus >= 400 &&
     cause.httpStatus < 500
+  );
+}
+
+/** Signed out, no permission, key bound to another body, too frequent. */
+const SAYS_NOTHING: ReadonlySet<number> = new Set([10001, 10403, 20901, 42901]);
+
+/**
+ * Whether the answer to a resent submission settles it: a refusal judged before the idempotent
+ * replay leaves the result of the earlier send as unknown as it was.
+ */
+export function settlesEarlier(cause: unknown): boolean {
+  return (
+    isSettledRejection(cause) && !(cause instanceof AdminApiError && SAYS_NOTHING.has(cause.code))
   );
 }
 

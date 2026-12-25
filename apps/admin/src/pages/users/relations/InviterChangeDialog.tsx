@@ -6,7 +6,7 @@
 // 旁并保留输入；网络 / 服务异常用 message.error，按钮上方也留一条，输入保留。
 import { Alert, Button, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../../components/dialog/index.ts';
 import { StepUpModal } from '../../../components/step-up/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
@@ -117,10 +117,12 @@ export function InviterChangeDialog({
     write.start(payload);
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  // 结果未知后照旧直接关闭：内容已经发出。
+  const dirty =
+    !locked &&
+    (mode !== 'set' || inviter.trim() !== '' || reason !== '') &&
+    failure?.unknown !== true;
+  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
 
   const current = user.inviter_user_id;
   const code = { fontFamily: token.fontFamilyCode } as const;
@@ -154,7 +156,7 @@ export function InviterChangeDialog({
     );
     footer = (
       <Flex justify="end">
-        <Button onClick={cancel}>{t.close}</Button>
+        <Button onClick={onClose}>{t.close}</Button>
       </Flex>
     );
   } else {
@@ -219,7 +221,7 @@ export function InviterChangeDialog({
         </Flex>
       </Form>
     );
-    footer = <DialogFooter busy={busy} onCancel={cancel} onSubmit={submit} />;
+    footer = <DialogFooter busy={busy} cancel={discard.button} onSubmit={submit} />;
   }
 
   const target = pending?.inviter_user_id;
@@ -234,7 +236,8 @@ export function InviterChangeDialog({
         title={t.inviter.title}
         keyboard={!busy}
         closable={!busy}
-        onCancel={cancel}
+        // Esc 按 AC-DSX-51a-RELATIONS#1 直接关闭；右上角与【取消】先问。
+        onCancel={(event) => (event.type === 'keydown' ? onClose() : discard.close())}
         footer={footer}
       >
         {body}

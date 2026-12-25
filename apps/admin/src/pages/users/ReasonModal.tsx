@@ -3,7 +3,7 @@
 // step-up.
 import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, validReason } from './model.ts';
@@ -32,6 +32,8 @@ export function ReasonModal({
     }
     onConfirm(reason);
   };
+  const dirty = reason !== initialReason;
+  const discard = useDiscard({ dirty, text: t.cancel, onClose: onCancel });
   return (
     <Modal
       open
@@ -40,11 +42,11 @@ export function ReasonModal({
       styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      keyboard={reason === ''}
-      onCancel={onCancel}
+      keyboard={!dirty}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button onClick={onCancel}>{t.cancel}</Button>
+          {discard.button}
           <Button type="primary" onClick={confirm}>
             {t.submit}
           </Button>

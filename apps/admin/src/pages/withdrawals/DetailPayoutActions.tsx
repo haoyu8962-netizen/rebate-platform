@@ -21,6 +21,7 @@ import {
   DIALOG_BODY,
   DIALOG_PROPS,
   useRevealNotices,
+  useDiscard,
 } from '../../components/dialog/index.ts';
 import { PreChecks } from '../../components/pre-checks/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
@@ -659,6 +660,15 @@ function DetailManualPaid({
     onChanged();
   };
 
+  const typed = Object.values(entry).some((value) => value !== '');
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: typed && phase === 'edit',
+    disabled: busy,
+    text: tm.cancel,
+    onClose: close,
+  });
+
   const now = clock.now();
   const checked = snapshot === undefined ? undefined : checkEntry(snapshot, entry, now);
   const ready = checked?.item !== undefined;
@@ -831,9 +841,7 @@ function DetailManualPaid({
   else
     footer = (
       <Flex justify="end" gap={8}>
-        <Button autoInsertSpace={false} disabled={busy} onClick={close}>
-          {tm.cancel}
-        </Button>
+        {discard.button}
         <Button autoInsertSpace={false} type="primary" disabled={busy || !ready} onClick={submit}>
           {tm.submit}
         </Button>
@@ -860,9 +868,9 @@ function DetailManualPaid({
           }
           destroyOnHidden
           // Esc never throws away what has been typed.
-          keyboard={!busy && (done || entry === EMPTY_ENTRY)}
+          keyboard={!busy && (done || !typed)}
           closable={!busy}
-          onCancel={close}
+          onCancel={discard.close}
           footer={footer}
         >
           <Flex vertical gap={16} ref={content}>

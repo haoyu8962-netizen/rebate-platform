@@ -5,7 +5,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -128,6 +128,14 @@ export function CredentialDialog({
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
+  const noted = expires !== '' || reason !== '';
+  // 只填了凭据时【取消】直接关闭并清掉（AC-F1-10ga-MANUAL#4）；结果未知后照旧直接关闭。
+  const discard = useDiscard({
+    dirty: noted && message !== t.networkUnknown,
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   // 动态码对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
@@ -140,24 +148,16 @@ export function CredentialDialog({
       title={t.credential.title(account.account_name)}
       destroyOnHidden
       closable={!busy}
-      keyboard={!busy && credential === '' && expires === '' && reason === ''}
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-      footer={[
-        <Button key="cancel" disabled={busy} onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {t.credential.submit}
-        </Button>,
-      ]}
+      keyboard={!busy && credential === '' && !noted}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
+            {t.credential.submit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         {message === undefined ? null : (

@@ -120,16 +120,30 @@ export interface WriteFailure {
 }
 
 /** Shown above a dialog's buttons. */
-export function WriteNotice({ failure }: { readonly failure: WriteFailure }): ReactElement {
-  return failure.unknown ? (
-    <Alert
-      type="warning"
-      showIcon
-      role="alert"
-      message={t.unknownOutcome}
-      description={failure.text}
-    />
-  ) : (
-    <Alert type="error" showIcon role="alert" message={failure.text} />
+export function WriteNotice({
+  failure,
+  earlier,
+}: {
+  readonly failure: WriteFailure | undefined;
+  /** An earlier submission of this operation still has no settled result. */
+  readonly earlier: boolean;
+}): ReactElement {
+  if (failure?.unknown === true)
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        role="alert"
+        message={t.unknownOutcome}
+        description={failure.text}
+      />
+    );
+  return (
+    <>
+      {earlier ? <Alert type="warning" showIcon role="alert" message={t.earlierUnknown} /> : null}
+      {failure === undefined ? null : (
+        <Alert type="error" showIcon role="alert" message={failure.text} />
+      )}
+    </>
   );
 }

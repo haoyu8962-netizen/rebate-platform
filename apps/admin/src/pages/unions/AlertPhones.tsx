@@ -5,7 +5,7 @@ import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { FirstLoad } from '../../components/list-state/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -350,6 +350,15 @@ function AddPhoneDialog({
     stepUp.ask({ operation: t.phones.addOperation, run: (token) => void run(value, note, token) });
   };
 
+  const filled = phone !== '' || reason !== '';
+  // 结果未知后照旧直接关闭（可能已经生效）。
+  const discard = useDiscard({
+    dirty: filled && refusal !== t.networkUnknown,
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
+
   // 动态码对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
@@ -361,18 +370,16 @@ function AddPhoneDialog({
       title={t.phones.addTitle}
       destroyOnHidden
       closable={!busy}
-      keyboard={!busy && phone === '' && reason === ''}
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-      footer={[
-        <Button key="cancel" disabled={busy} onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button key="submit" type="primary" disabled={busy} onClick={submit}>
-          {t.phones.addSubmit}
-        </Button>,
-      ]}
+      keyboard={!busy && !filled}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button type="primary" disabled={busy} onClick={submit}>
+            {t.phones.addSubmit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         {refusal === undefined ? null : (

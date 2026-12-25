@@ -4,11 +4,12 @@
 // 红冲原因；请求体只有 reverses_adjust_id 与去空白的 note。20902（已被别人红冲）交回页面刷新。
 // 结果未知（没拿到带统一外壳的回答）时红冲原因锁定、不能关闭，只有【重试】（原键原请求体）与【去列表核对】。
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Typography, theme } from 'antd';
-import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
   DIALOG,
   DIALOG_BODY,
   DIALOG_PROPS,
+  useDiscard,
   useRevealField,
   useRevealNotices,
 } from '../../components/dialog/index.ts';
@@ -85,7 +86,11 @@ export function ReverseDialog({
   /** The result of the last submission is unknown: nothing can be changed. */
   const locked = write.unknown;
   const content = useRef<HTMLDivElement>(null);
-  useRevealNotices(content, { covered: write.busy, unknown: locked, error: writeError });
+  useRevealNotices(content, {
+    covered: write.busy,
+    unknown: locked || write.undetermined,
+    error: writeError,
+  });
   const reveal = useRevealField();
   const noteError = checked ? reverseNoteError(note) : undefined;
 
@@ -103,6 +108,12 @@ export function ReverseDialog({
     if (write.busy || locked) return;
     onClose();
   };
+  const discard = useDiscard({
+    dirty: note !== '' && !write.undetermined,
+    disabled: write.busy || locked,
+    text: w.cancel,
+    onClose: close,
+  });
   const retry = () => {
     if (write.busy || !locked) return;
     setWriteError(undefined);
@@ -163,9 +174,7 @@ export function ReverseDialog({
         </Button>,
       ]
     : [
-        <Button key="cancel" autoInsertSpace={false} disabled={write.busy} onClick={close}>
-          {w.cancel}
-        </Button>,
+        <Fragment key="cancel">{discard.button}</Fragment>,
         <Button
           key="submit"
           type="primary"
@@ -192,7 +201,7 @@ export function ReverseDialog({
       closable={!locked}
       destroyOnHidden
       footer={footer}
-      onCancel={close}
+      onCancel={discard.close}
     >
       <Flex vertical gap={16} ref={content}>
         <Descriptions
@@ -255,7 +264,10 @@ export function ReverseDialog({
             <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
           </div>
         ) : null}
-        <WriteNotices unknown={locked ? w.unknown : undefined} error={writeError} />
+        <WriteNotices
+          unknown={locked ? w.unknown : write.undetermined ? w.unsettled : undefined}
+          error={writeError}
+        />
       </Flex>
       {write.stepUp}
     </Modal>

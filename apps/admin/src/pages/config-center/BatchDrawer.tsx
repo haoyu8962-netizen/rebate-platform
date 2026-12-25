@@ -16,9 +16,8 @@ import {
   type TableColumnType,
 } from 'antd';
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { DRAWER, drawerWidth } from '../../components/dialog/index.ts';
+import { DRAWER, drawerWidth, useDiscard, useRevealField } from '../../components/dialog/index.ts';
 import { ListEmpty } from '../../components/list-state/index.ts';
-import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
@@ -30,6 +29,7 @@ import {
   nameOf,
   needsStepUp,
   parseInput,
+  unchangedInput,
   valueLabel,
   type ConfigPermission,
   type ConfigRow,
@@ -37,6 +37,7 @@ import {
   type GroupId,
 } from './model.ts';
 import { ValueField } from './ValueField.tsx';
+import { useDrawerInput } from './useDrawerInput.ts';
 import type { BatchEntry } from './write.ts';
 
 export interface BatchDrawerProps {
@@ -52,6 +53,9 @@ export interface BatchDrawerProps {
     reason: string,
   ) => void;
 }
+
+/** Name of the form; antd prefixes the ids of its controls with it. */
+const FORM = 'config-batch';
 
 interface FormValues {
   values: Record<string, FieldValue>;
@@ -78,9 +82,16 @@ export function BatchDrawer({
 }: BatchDrawerProps): ReactElement {
   const { token } = theme.useToken();
   const [form] = Form.useForm<FormValues>();
-  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
-  const [dirty, setDirty] = useState(false);
-  useUnsavedFlag(dirty);
+  const { dirty, unsent, onInput } = useDrawerInput(notice);
+  const discard = useDiscard({
+    dirty: unsent,
+    disabled: busy,
+    text: t.batchDrawer.cancel,
+    onClose,
+  });
+  /** The last save found nothing to send. */
+  const [empty, setEmpty] = useState(false);
+  const reveal = useRevealField();
   const permissions = [...new Set(rows.map((row) => row.permission))];
   const [chosen, setChosen] = useState<ConfigPermission | undefined>(permissions[0]);
   const [search, setSearch] = useState('');
@@ -108,11 +119,17 @@ export function BatchDrawer({
         const collected = collectBatch(listed, submitted.values, (key) =>
           form.isFieldTouched(['values', key]),
         );
-        if (!collected.ok || collected.entries.length === 0) return;
+        if (!collected.ok) return;
+        setEmpty(collected.entries.length === 0);
+        if (collected.entries.length === 0) return;
         onSave(permission, collected.entries, submitted.reason.trim());
       },
       // A refused value may be in a row the search hides.
-      () => setSearch(''),
+      (refused: { errorFields?: readonly { name: readonly (string | number)[] }[] }) => {
+        setSearch('');
+        const first = refused.errorFields?.[0];
+        if (first !== undefined) reveal([FORM, ...first.name].join('_'));
+      },
     );
   };
 
@@ -180,22 +197,24 @@ export function BatchDrawer({
       destroyOnHidden
       maskClosable={!busy && !dirty}
       keyboard={!busy && !dirty}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+      onClose={discard.close}
       title={t.batchDrawer.title(t.groups[group])}
       footer={
         <Flex justify="space-between" align="center" gap={8}>
-          <Typography.Text {...(count === 0 ? { type: 'secondary' as const } : {})}>
-            {t.batchDrawer.changedCount(count)}
-          </Typography.Text>
+          {empty && count === 0 ? (
+            <Typography.Text type="danger" role="alert">
+              {t.validation.batchNone}
+            </Typography.Text>
+          ) : (
+            <Typography.Text {...(count === 0 ? { type: 'secondary' as const } : {})}>
+              {t.batchDrawer.changedCount(count)}
+            </Typography.Text>
+          )}
           <Flex gap={8}>
-            <Button disabled={busy} onClick={onClose}>
-              {t.batchDrawer.cancel}
-            </Button>
+            {discard.button}
             <Button
               type="primary"
-              disabled={busy || count === 0}
+              disabled={busy || listed.length === 0}
               aria-busy={busy ? true : undefined}
               onClick={save}
             >
@@ -220,7 +239,10 @@ export function BatchDrawer({
                   value,
                   label: t.batchDrawer.scopeOption(scopeName(value), changedIn(value)),
                 }))}
-                onChange={setChosen}
+                onChange={(value) => {
+                  setChosen(value);
+                  setEmpty(false);
+                }}
               />
             </Flex>
           ) : null}
@@ -236,8 +258,15 @@ export function BatchDrawer({
         </Flex>
         <Form<FormValues>
           form={form}
-          name="config-batch"
-          onValuesChange={() => setDirty(true)}
+          name={FORM}
+          onValuesChange={() => {
+            // Rows of another range are not mounted; their input is still kept.
+            const input = form.getFieldsValue(true) as FormValues;
+            onInput(
+              input.reason !== '' ||
+                rows.some((row) => !unchangedInput(row, input.values[row.key])),
+            );
+          }}
           layout="vertical"
           requiredMark={false}
           disabled={busy}

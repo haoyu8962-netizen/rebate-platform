@@ -30,6 +30,7 @@ import {
   DIALOG_PROPS,
   useRevealField,
   useRevealNotices,
+  useDiscard,
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -44,6 +45,7 @@ import {
   checkOrderId,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   newRequestKey,
   parseBeijingTime,
@@ -94,6 +96,8 @@ function useStepUpWrite<P>(url: string) {
   const phaseRef = useRef<Phase>('idle');
   const keyRef = useRef<string | undefined>(undefined);
   const pendingRef = useRef<Pending<P> | undefined>(undefined);
+  /** The body of the submission whose result is still unknown. */
+  const [unsure, setUnsure] = useState<string>();
   const alive = useRef(true);
 
   useEffect(() => {
@@ -158,6 +162,7 @@ function useStepUpWrite<P>(url: string) {
       keyRef.current = undefined;
       if (!alive.current) return;
       pendingRef.current = undefined;
+      setUnsure(undefined);
       setPhase('idle');
       pending.handlers.onDone(response.data);
     } catch (cause) {
@@ -170,6 +175,11 @@ function useStepUpWrite<P>(url: string) {
         return;
       }
       pendingRef.current = undefined;
+      const body = JSON.stringify(pending.payload);
+      if (!isSettledRejection(cause)) setUnsure(body);
+      else if (settlesEarlier(cause))
+        // An edited body is another submission: its refusal says nothing about the earlier one.
+        setUnsure((earlier) => (earlier === body ? undefined : earlier));
       setAgain(false);
       setPhase('idle');
       pending.handlers.onFailed(cause);
@@ -184,7 +194,7 @@ function useStepUpWrite<P>(url: string) {
     void send(pending, key, stepUpToken);
   };
 
-  return { phase, again, start, cancel, verify, onVerified };
+  return { phase, again, unsure: unsure !== undefined, start, cancel, verify, onVerified };
 }
 
 /** The notice of a refused write common to both operations. */
@@ -389,11 +399,15 @@ function ResolveDialog({
   const busy = write.phase !== 'idle';
   useRevealNotices(content, {
     covered: write.phase === 'verify',
-    unknown: failure?.unknown === true,
+    unknown: write.unsure || failure?.unknown === true,
     error: failure?.text,
   });
   const reveal = useRevealField();
-  const untouched = draft.proof === '' && draft.orderId === '' && draft.paidAt === '';
+  const untouched =
+    draft.resolution === undefined &&
+    draft.proof === '' &&
+    draft.orderId === '' &&
+    draft.paidAt === '';
   const sending = write.phase === 'sending';
 
   const edit = (patch: Partial<Draft>, clear: keyof DraftErrors) => {
@@ -443,10 +457,13 @@ function ResolveDialog({
     });
   };
 
-  const cancel = () => {
-    if (sending) return;
-    onClose();
-  };
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: !untouched && !write.unsure,
+    disabled: sending,
+    text: t.cancel,
+    onClose,
+  });
 
   const status = (message: string | undefined) => (message === undefined ? '' : 'error');
 
@@ -460,12 +477,10 @@ function ResolveDialog({
       destroyOnHidden
       keyboard={!sending && untouched}
       closable={!sending}
-      onCancel={cancel}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button autoInsertSpace={false} disabled={sending} onClick={cancel}>
-            {t.cancel}
-          </Button>
+          {discard.button}
           <Button autoInsertSpace={false} type="primary" danger disabled={busy} onClick={submit}>
             {t.submit}
           </Button>
@@ -577,7 +592,7 @@ function ResolveDialog({
               onChange={(event) => edit({ proof: event.target.value }, 'proof')}
             />
           </Form.Item>
-          {failure === undefined ? null : <WriteNotice failure={failure} />}
+          <WriteNotice failure={failure} earlier={write.unsure} />
         </Flex>
       </Form>
     </Modal>

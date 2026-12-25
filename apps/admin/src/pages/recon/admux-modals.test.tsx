@@ -1,8 +1,10 @@
 // 后台体验 D-7（关闭 / 核销框写明类型与金额）与 N-3（字数计数下方留位）的单元测试。
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { componentsTexts } from '../../texts/components.ts';
 import { reconTexts } from '../../texts/recon.ts';
 import { CloseModal } from './CloseModal.tsx';
+import { RestoreModal } from './RestoreModal.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，单条可能超过默认 5 秒。
@@ -94,4 +96,56 @@ it('[AC-ADMUX-N-3-UNIT#1] 文本框外层在下方留出一行，计数不被按
   const room = box.closest('.ant-input-textarea-affix-wrapper')?.parentElement;
   expect(room).toBeTruthy();
   expect(parseFloat(room!.style.paddingBottom)).toBeGreaterThan(0);
+});
+
+it('[AC-ADMUI-FIX-money-books#7] 关闭框填了原因：【取消】先问；被明确拒绝后 Esc 不关、【取消】直接关闭', () => {
+  const onCancel = vi.fn();
+  const dialog = (error: string | undefined) => (
+    <CloseModal
+      reconDiffId="d1"
+      sending={false}
+      fieldError={undefined}
+      error={error}
+      canSubmit
+      onCancel={onCancel}
+      onSubmit={() => {}}
+    />
+  );
+  const view = render(dialog(undefined));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'test reason' } });
+  const cancel = screen.getByRole('button', { name: reconTexts.close.cancel });
+  fireEvent.click(cancel);
+  expect(screen.getByText(componentsTexts.discard.title)).toBeTruthy();
+  expect(onCancel).not.toHaveBeenCalled();
+  view.rerender(dialog(reconTexts.close.failed));
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape', keyCode: 27 });
+  expect(onCancel).not.toHaveBeenCalled();
+  fireEvent.click(cancel);
+  expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-ADMUI-FIX-money-books#8] 恢复框被明确拒绝后备注仍可改：【取消】先问', () => {
+  const onCancel = vi.fn();
+  render(
+    <RestoreModal
+      reconDiffId="d3"
+      typeName="test"
+      refId="test-ref"
+      expectedFen={100}
+      busy={false}
+      unknown={false}
+      unknownHint={undefined}
+      fieldError={undefined}
+      error={reconTexts.restore.rateLimited}
+      canSubmit
+      onCancel={onCancel}
+      onSubmit={() => {}}
+      onRetry={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'test note' } });
+  fireEvent.click(screen.getByRole('button', { name: reconTexts.restore.cancel }));
+  expect(screen.getByText(componentsTexts.discard.title)).toBeTruthy();
+  expect(onCancel).not.toHaveBeenCalled();
 });

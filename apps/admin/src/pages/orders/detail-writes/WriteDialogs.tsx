@@ -25,6 +25,7 @@ import {
   DIALOG,
   DIALOG_BODY,
   DIALOG_PROPS,
+  useDiscard,
   useRevealNotices,
 } from '../../../components/dialog/index.ts';
 import { IdText } from '../../../components/id-text/index.ts';
@@ -88,7 +89,7 @@ function WriteModal<B>(props: {
   readonly consequence: string;
   readonly write: OrderWrite<B>;
   readonly suspended: boolean;
-  /** Something was entered: Esc no longer closes the dialog (规划/03 §9.2). */
+  /** Something was entered: Esc no longer closes the dialog (规划/03 §9.2), 【取消】 asks. */
   readonly filled: boolean;
   readonly onSubmit: () => void;
   readonly onClose: () => void;
@@ -103,16 +104,12 @@ function WriteModal<B>(props: {
     unknown,
     error: write.error,
   });
-  if (suspended) return null;
   const closable = dialogClosable(write.phase);
-  const close = () => {
-    if (closable) onClose();
-  };
+  const discard = useDiscard({ dirty: filled, disabled: !closable, text: w.cancel, onClose });
+  if (suspended) return null;
   const footer = (
     <Flex justify="flex-end" gap={8} wrap>
-      <Button disabled={!closable} onClick={close}>
-        {w.cancel}
-      </Button>
+      {discard.button}
       {unknown ? (
         <Button type="primary" onClick={write.retry}>
           {w.retry}
@@ -143,7 +140,7 @@ function WriteModal<B>(props: {
       footer={footer}
       closable={closable}
       keyboard={closable && !filled}
-      onCancel={close}
+      onCancel={discard.close}
     >
       <Flex vertical gap={16}>
         <Descriptions

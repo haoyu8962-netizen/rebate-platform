@@ -869,8 +869,23 @@ function ShellFrame({
   const fallback = noPermission || firstOther === undefined ? '/' : `/${firstOther.id}`;
   // The top-bar search is on every page of an account with permission keys (not 暂无权限).
   const showSearch = state.status === 'ready' && !noPermission && !landing;
+  // Without the 提现审核 menu (fund.view alone) a withdrawal's page still opens: its crumbs name
+  // the menu as plain text.
+  const withdrawalOpens =
+    withdrawalId !== undefined &&
+    (match !== undefined || (state.status === 'ready' && !noPermission));
+  const unlisted =
+    match === undefined && withdrawalOpens
+      ? findMenuItem(getAdminMenuGroups(), WITHDRAWALS_MENU_ID)
+      : undefined;
   let crumbs: Crumb[];
-  if (match === undefined) crumbs = [{ label: cardTarget ?? shellTexts.welcomeCrumb }];
+  if (unlisted !== undefined)
+    crumbs = [
+      { label: unlisted.group.label },
+      { label: unlisted.item.label },
+      { label: withdrawalsTexts.detail.crumb },
+    ];
+  else if (match === undefined) crumbs = [{ label: cardTarget ?? shellTexts.welcomeCrumb }];
   else if (match.group.key === DASHBOARD_MENU_ID) crumbs = [{ label: match.item.label }];
   else if (subpage === undefined)
     crumbs = [{ label: match.group.label }, { label: match.item.label }];
@@ -909,10 +924,7 @@ function ShellFrame({
     } else if (match !== undefined && settleBillId !== undefined) {
       // Direct address or 【查看】 of a row: only this bill is read, never the list.
       content = <SettleBillDetailPage key={settleBillId} access={access} billId={settleBillId} />;
-    } else if (
-      withdrawalId !== undefined &&
-      (match !== undefined || snapshot.isSuper || snapshot.permissions.length > 0)
-    ) {
+    } else if (withdrawalOpens) {
       // Direct address or 【详情】 of a row: only this withdrawal is read, never the list. Without
       // the menu (fund.view alone) the page still opens; without withdraw.review / fund.view it
       // says so and sends nothing.

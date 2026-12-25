@@ -1,7 +1,7 @@
 // 原路退款的提交流程（支付单详情与异常收款页签共用，BR-PAY-06）：打开对话框时生成 Idempotency-Key
 // （经数据层 meta.idempotencyKey），同一对话框内重试沿用、重新打开换新；不带 X-Step-Up-Token。
 // 结果未知（判法见 model.ts outcomeUnknown，服务端可能已建退款）时留在对话框里提示未确认，可用原键
-// 重试；其中 20901 之后本对话框不再提交，也不换新键重提。10403 之后同样不再提交。20902 与未找到关闭
+// 重试，内容锁定为已发出的那份；其中 20901 之后本对话框不再提交，也不换新键重提。10403 之后同样不再提交。20902 与未找到关闭
 // 对话框，由页面提示；成功（PROCESSING）关闭对话框，交给页面提示。同一对话框里有过结果未知的，之后不论
 // 收到什么答复（受理除外），提示里都保留「此前的提交仍未确认、先核对」，不单独说成失败。
 // 对话框不论怎样关掉，页面都重新读取；读完之前页面不给退款入口，下一个对话框（新键）按最新的退款
@@ -260,6 +260,7 @@ export function useRefund(handlers: RefundHandlers): Refund {
         refundableNote={flow.target.refundableNote}
         repeatWarning={flow.repeatWarning}
         sending={flow.sending}
+        locked={flow.uncertain}
         amountRejected={flow.amountRejected}
         amountRejectedText={flow.amountRejectedText}
         error={flow.error}

@@ -7,7 +7,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography, Upload } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -170,6 +170,14 @@ export function ActivateDialog({
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
+  const filled = time !== '' || evidence !== undefined || reason !== '';
+  // 结果未知后照旧直接关闭（可能已经生效）。
+  const discard = useDiscard({
+    dirty: filled && message !== t.networkUnknown,
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   // 动态码对话框打开时先收起（见 StepUp.open），填过的时间与选好的截图保留在本组件里。
   if (stepUp.open) return null;
@@ -182,24 +190,16 @@ export function ActivateDialog({
       title={t.pids.activateTitle(row.pid)}
       destroyOnHidden
       closable={!busy}
-      keyboard={!busy && time === '' && evidence === undefined && reason === ''}
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-      footer={[
-        <Button key="cancel" disabled={busy} onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {t.pids.activateSubmit}
-        </Button>,
-      ]}
+      keyboard={!busy && !filled}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
+            {t.pids.activateSubmit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         <Typography.Paragraph type="secondary" style={{ margin: 0 }}>

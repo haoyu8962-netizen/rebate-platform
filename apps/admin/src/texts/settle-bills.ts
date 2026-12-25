@@ -121,6 +121,7 @@ export const settleBillsTexts = {
       scheduleNote: '到执行时间后系统逐单入账；开始执行前可以【撤销定时】。',
       time: '执行时间（北京时间）',
       timeExtra: '须晚于现在，并避开每日 00:00 起的资产快照时段。',
+      timePlaceholder: 'YYYY-MM-DD HH:mm:ss',
       timeRequired: '请选择执行时间',
       timeInvalid: '执行时间不可用：须晚于现在，且避开每日资产快照时段，请重新选择',
       submitNow: '确认执行',
@@ -173,6 +174,7 @@ export const settleBillsTexts = {
       notReady: '账单尚未出账完成，或该平台在本账单没有账单日结果',
       keyConflict: '本次发起的内容与之前提交的不一致，请关闭对话框后重新发起',
       running: '上一次发起仍在处理，请稍后刷新账单查看',
+      unknown: '没有收到确定的结果，补充批次可能已经生成。请关闭后刷新账单核对，或原样再次提交。',
     },
     changed: '状态已变化，已重新读取账单，请核对后再操作',
     // F1-08co pins the words 「没有 settle.bill 权限」.

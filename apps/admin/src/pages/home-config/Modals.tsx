@@ -2,11 +2,12 @@
 // the gray percentage, and the plain confirmation of 转为全量 / 停止灰度 / 回滚. Each names the page
 // and what users will see. The percentage is checked as typed (an integer 1–99, never rounded or
 // turned into 100); nothing is sent until the operator confirms, the confirm button stays disabled
-// while the write is under way, and a refused write shows its reason above the buttons.
+// while the write is under way, and a refused write shows its reason above the buttons. A changed
+// choice or percentage is not dropped by Esc, and 【取消】 and the X ask first.
 import { LoadingOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { checkGrayPercent } from './model.ts';
 
@@ -23,6 +24,8 @@ interface FrameProps extends DialogProps {
   readonly title: string;
   readonly submit: string;
   readonly danger?: boolean;
+  /** Something was chosen or typed that closing would lose. */
+  readonly changed?: boolean;
   /** Label and value of what the write touches and what follows from it. */
   readonly facts: readonly (readonly [string, string])[];
   readonly children?: ReactNode;
@@ -34,6 +37,7 @@ function Frame({
   title,
   submit,
   danger = false,
+  changed = false,
   facts,
   writing,
   refusal,
@@ -41,6 +45,12 @@ function Frame({
   onCancel,
   onSubmit,
 }: FrameProps): ReactElement {
+  const discard = useDiscard({
+    dirty: changed,
+    disabled: writing,
+    text: t.actions.cancel,
+    onClose: onCancel,
+  });
   return (
     <Modal
       {...DIALOG_PROPS}
@@ -50,14 +60,11 @@ function Frame({
       title={title}
       destroyOnHidden
       closable={!writing}
-      onCancel={() => {
-        if (!writing) onCancel();
-      }}
+      keyboard={!writing && !changed}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button disabled={writing} onClick={onCancel}>
-            {t.actions.cancel}
-          </Button>
+          {discard.button}
           <Button
             type="primary"
             danger={danger}
@@ -133,6 +140,9 @@ function PercentField({
   );
 }
 
+/** The gray percentage a publish starts from. */
+const FIRST_PERCENT = '10';
+
 export interface PublishModalProps extends DialogProps {
   readonly version: number;
   /** The editor holds unsaved changes: say that `version` is published without them. */
@@ -149,8 +159,9 @@ export function PublishModal({
   onSubmit,
   ...dialog
 }: PublishModalProps): ReactElement {
-  const [mode, setMode] = useState<'partial' | 'full'>(current === null ? 'full' : 'partial');
-  const [percent, setPercent] = useState('10');
+  const firstMode = current === null ? 'full' : 'partial';
+  const [mode, setMode] = useState<'partial' | 'full'>(firstMode);
+  const [percent, setPercent] = useState(FIRST_PERCENT);
   const [error, setError] = useState<string>();
   const checked = checkGrayPercent(percent);
   const submit = () => {
@@ -170,6 +181,7 @@ export function PublishModal({
       {...dialog}
       title={t.publish.title(version)}
       submit={t.publish.submit}
+      changed={mode !== firstMode || percent !== FIRST_PERCENT}
       onSubmit={submit}
       facts={[
         [t.confirm.current, current === null ? t.history.none : t.version(current)],
@@ -252,6 +264,7 @@ export function GrayModal({
       {...dialog}
       title={t.gray.title(version)}
       submit={t.gray.submit}
+      changed={percent !== String(current)}
       onSubmit={submit}
       facts={[
         [t.gray.now, t.percent(current)],

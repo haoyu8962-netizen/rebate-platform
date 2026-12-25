@@ -15,6 +15,7 @@ import {
   DIALOG,
   DIALOG_BODY,
   DIALOG_PROPS,
+  useDiscard,
   useRevealNotices,
 } from '../../components/dialog/index.ts';
 import { errorIdOf } from '../../components/filter-card/index.ts';
@@ -321,7 +322,9 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
     );
   }
 
-  const filled = from !== '' || to !== '' || orderNos !== '';
+  // The first platform on offer is filled in when the dialog opens.
+  const dirty = from !== '' || to !== '' || orderNos !== '' || platform !== limits[0]?.platform;
+  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
   return (
     <Modal
       open
@@ -331,24 +334,21 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
       title={t.dialogTitle}
       destroyOnHidden
       closable={!busy}
-      keyboard={!busy && !filled}
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-      footer={[
-        <Button key="cancel" disabled={busy} onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy || limitsStatus !== 'ready' || limits.length === 0}
-          aria-busy={busy || undefined}
-          onClick={() => void submit()}
-        >
-          {t.submit}
-        </Button>,
-      ]}
+      keyboard={!busy && !dirty}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button
+            type="primary"
+            disabled={busy || limitsStatus !== 'ready' || limits.length === 0}
+            aria-busy={busy || undefined}
+            onClick={() => void submit()}
+          >
+            {t.submit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         <Typography.Text type="secondary">{t.intro}</Typography.Text>

@@ -8,7 +8,6 @@ import {
   effectTextOf,
   milliFenLabel,
   nameOf,
-  optionLabel,
   parseInput,
   percentLabel,
   unitOf,
@@ -246,16 +245,6 @@ it('[AC-ADMUI-SY2-UNIT#2] basis points and thousandths of a fen are converted di
   expect(valueLabel(row('tax.SERVICE_FEE.rate_bp'), 10)).toBe('0.10%（10 bp）');
   expect(valueLabel(row('agent.budget.reserve_mfen_per_run'), 10)).toBe('¥0.0001（10 千分之一分）');
   expect(valueLabel(row('settle.bill_day'), 10)).toBe('10');
-});
-
-it('[AC-ADMUI-SY2-UNIT#3] an option shows its name with the code, an unknown one the code alone', () => {
-  const basis = row('price.taobao.basis', { value_type: 'enum', options: ['coupon_only', 'new'] });
-  expect(optionLabel('coupon_only')).toBe('只扣优惠券（coupon_only）');
-  expect(optionLabel('new')).toBe('new');
-  expect(valueLabel(basis, 'coupon_only')).toBe('只扣优惠券');
-  expect(valueLabel(basis, 'new')).toBe('new');
-  // A text value is never read as an option.
-  expect(valueLabel(row('x', { value_type: 'string' }), 'none')).toBe('none');
 });
 
 it('[AC-ADMUI-SY3-UNIT#1] a batch row counts as changed only for a new or a refused value', () => {

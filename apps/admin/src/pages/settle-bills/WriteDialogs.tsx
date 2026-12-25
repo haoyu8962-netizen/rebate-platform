@@ -5,18 +5,20 @@
 // 交回详情页，提示「结果未知」（页面上常驻、不自动消失）并重读；这几个写请求不带幂等键、靠行版本
 // 防并发，页面从不自动重发。
 // 发起补充批次不走这条路（它有自己的幂等键，失败留在对话框里、同框再提交沿用原键）。
-// 发起补充批次的 Idempotency-Key 在对话框打开时生成，同一对话框再次提交沿用，重新打开换新。
+// 发起补充批次的 Idempotency-Key 在对话框打开时生成，同一对话框再次提交沿用，重新打开换新；有过结果
+// 未知的提交之后平台锁定，只能原样再提交。
 import {
   Alert,
   Button,
+  ConfigProvider,
   Flex,
   Form,
-  Input,
   Modal,
   Radio,
   Table,
   Tag,
   Typography,
+  theme,
   type TableColumnsType,
 } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
@@ -27,6 +29,7 @@ import {
   NoteField,
   useDiscard,
 } from '../../components/dialog/index.ts';
+import { DayField } from '../../components/date-range/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
@@ -126,7 +129,7 @@ interface ShellProps {
   readonly danger?: boolean;
   /** Something is filled in: Esc must not throw it away. */
   readonly dirty?: boolean;
-  /** 【取消】 drops the input without asking (F1-08cp pins it for the reject dialog). */
+  /** 【取消】 drops the input without asking (F1-08cp pins it for the reject dialog); × asks. */
   readonly closesAtOnce?: boolean;
   /** One of DIALOG (default DIALOG.form). */
   readonly width?: number;
@@ -144,7 +147,8 @@ function WriteShell(props: ShellProps): ReactElement {
   const { write, onClose, dirty = false } = props;
   const busy = write.phase !== 'idle';
   const discard = useDiscard({
-    dirty: dirty && props.closesAtOnce !== true,
+    dirty,
+    buttonAsks: props.closesAtOnce !== true,
     disabled: write.phase === 'sending',
     text: t.cancel,
     onClose,
@@ -262,6 +266,7 @@ export function ConfirmDialog({
   onFinished,
 }: ConfirmDialogProps): ReactElement {
   const timeId = useId();
+  const timeErrorId = useId();
   const [time, setTime] = useState('');
   const [timeError, setTimeError] = useState<string>();
   const [error, setError] = useState<string>();
@@ -349,19 +354,23 @@ export function ConfirmDialog({
             required
             extra={c.timeExtra}
             validateStatus={timeError === undefined ? '' : 'error'}
-            help={timeError}
+            help={timeError === undefined ? undefined : <span id={timeErrorId}>{timeError}</span>}
             style={{ marginBottom: 0 }}
           >
-            <Input
-              id={timeId}
-              type="datetime-local"
-              value={time}
-              disabled={write.phase !== 'idle'}
-              onChange={(event) => {
-                setTime(event.target.value);
-                setTimeError(undefined);
-              }}
-            />
+            <div style={{ width: 200 }}>
+              <DayField
+                id={timeId}
+                value={time}
+                showTime
+                placeholder={c.timePlaceholder}
+                disabled={write.phase !== 'idle'}
+                describedBy={timeError === undefined ? undefined : timeErrorId}
+                onChange={(value) => {
+                  setTime(value);
+                  setTimeError(undefined);
+                }}
+              />
+            </div>
           </Form.Item>
         </Form>
       ) : null}
@@ -496,6 +505,12 @@ export function BatchDialog({
 
 // ---- 发起补充批次 --------------------------------------------------------------------------
 
+/** The launch may have taken effect, or is still being handled. */
+function supplementUnknown(cause: unknown): boolean {
+  const code = codeOf(cause);
+  return code === RUNNING || (code !== FORBIDDEN && writeOutcomeUnknown(cause));
+}
+
 function supplementFailure(cause: unknown): string {
   const s = t.supplement;
   const code = codeOf(cause);
@@ -507,6 +522,7 @@ function supplementFailure(cause: unknown): string {
   }
   if (code === KEY_CONFLICT) return s.keyConflict;
   if (code === RUNNING) return s.running;
+  if (supplementUnknown(cause)) return s.unknown;
   return generalText(cause);
 }
 
@@ -520,13 +536,15 @@ export function SupplementDialog({
   onFinished,
 }: SupplementDialogProps): ReactElement {
   const s = t.supplement;
+  const { token } = theme.useToken();
   const platforms = billPlatforms(bill);
   // One key per opening: a second submission of the same dialog replays it.
   const [requestKey] = useState(newRequestKey);
-  const [platform, setPlatform] = useState<PlatformCode | undefined>(
-    platforms.length === 1 ? platforms[0] : undefined,
-  );
+  const preset = platforms.length === 1 ? platforms[0] : undefined;
+  const [platform, setPlatform] = useState<PlatformCode | undefined>(preset);
   const [error, setError] = useState<string>();
+  // A submit of this dialog may have taken effect: its key only goes with the platform sent.
+  const [locked, setLocked] = useState(false);
 
   const write = useSettleWrite<SupplementResult>({
     onDone: (result) => {
@@ -541,6 +559,7 @@ export function SupplementDialog({
       );
     },
     onFailed: (cause) => {
+      if (supplementUnknown(cause)) setLocked(true);
       setError(supplementFailure(cause));
     },
   });
@@ -563,6 +582,7 @@ export function SupplementDialog({
       write={write}
       operation={s.operation(bill.bill_id, platform === undefined ? '' : platformLabel(platform))}
       details={[]}
+      dirty={platform !== preset && !locked}
       error={error}
       onClose={onClose}
       onSubmit={submit}
@@ -570,15 +590,18 @@ export function SupplementDialog({
       <Typography.Text type="secondary">{s.note}</Typography.Text>
       <Form layout="vertical" component={false}>
         <Form.Item label={s.platform} required style={{ marginBottom: 0 }}>
-          <Radio.Group
-            value={platform}
-            disabled={write.phase !== 'idle'}
-            options={platforms.map((code) => ({
-              value: code,
-              label: <span title={code}>{platformLabel(code)}</span>,
-            }))}
-            onChange={(event) => setPlatform(event.target.value as PlatformCode)}
-          />
+          {/* The locked choice stays readable. */}
+          <ConfigProvider theme={locked ? { token: { colorTextDisabled: token.colorText } } : {}}>
+            <Radio.Group
+              value={platform}
+              disabled={write.phase !== 'idle' || locked}
+              options={platforms.map((code) => ({
+                value: code,
+                label: <span title={code}>{platformLabel(code)}</span>,
+              }))}
+              onChange={(event) => setPlatform(event.target.value as PlatformCode)}
+            />
+          </ConfigProvider>
         </Form.Item>
       </Form>
     </WriteShell>

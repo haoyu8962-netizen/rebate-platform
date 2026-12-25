@@ -1,0 +1,334 @@
+// 提现审核与打款队列的写入弹窗：上一次提交结果未知后，再试被先行拒绝、读开关失败或取消动态码，
+// 「可能已经生效」都留着；填了内容点 × 先问；单日限额进度的整数百分比。
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConfigProvider } from 'antd';
+import type { ReactElement } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AccessControl } from '../../providers/access-control/index.ts';
+import { AdminApiError } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
+import { withdrawalsTexts } from '../../texts/withdrawals.ts';
+import { BatchApprove } from './BatchApprove.tsx';
+import { DetailPayoutActions } from './DetailPayoutActions.tsx';
+import { ManualPaid } from './ManualPaid.tsx';
+import { PayoutExecute } from './PayoutExecute.tsx';
+import { PauseEntry } from './PayoutPause.tsx';
+import { WatermarkEntry } from './PayoutWatermark.tsx';
+import { ReviewActions } from './ReviewActions.tsx';
+import { UnknownPayoutActions } from './UnknownPayoutActions.tsx';
+import {
+  sentPercent,
+  settlesEarlier,
+  type PayoutOverview,
+  type WithdrawalDetail,
+  type WithdrawalRow,
+} from './model.ts';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const custom = vi.fn();
+vi.mock('@refinedev/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@refinedev/core')>()),
+  useDataProvider: () => () => ({ custom }),
+}));
+// The verification itself is not under test: one button passes it, one cancels it.
+vi.mock('../../components/step-up/index.ts', () => ({
+  StepUpModal: (props: {
+    open: boolean;
+    onVerified: (token: string) => void;
+    onClose: () => void;
+  }): ReactElement | null =>
+    props.open ? (
+      <>
+        <button onClick={() => props.onVerified('token')}>pass</button>
+        <button onClick={props.onClose}>drop</button>
+      </>
+    ) : null,
+}));
+
+beforeEach(() => {
+  // antd reads breakpoints through matchMedia, which jsdom does not provide.
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(() => true),
+  }));
+});
+afterEach(() => {
+  cleanup();
+  custom.mockReset();
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+const t = withdrawalsTexts;
+const discard = componentsTexts.discard;
+/** antd puts a space between the two characters. */
+const DROP = new RegExp(`^${[...discard.ok].join('\\s*')}$`);
+const noop = (): void => {};
+const clock = { now: () => Date.parse('2026-11-14T10:00:00+08:00') };
+const access: AccessControl = { isSuper: true, can: () => true, stepUpTier: () => 'totp' };
+const row = (changes: Partial<WithdrawalDetail> = {}): WithdrawalDetail =>
+  ({
+    withdrawal_id: '1',
+    out_biz_no: 'W20261029000101',
+    status: 'PENDING_REVIEW',
+    amount_fen: 50000,
+    net_fen: 50000,
+    payout_channel: 'alipay',
+    payout_method: 'alipay',
+    user: { user_id: 'c1000001-0000-4000-8000-000000000001', phone_masked: null },
+    blocked_reason: null,
+    needs_manual: false,
+    auto_decision: null,
+    holds: [],
+    payout_attempts: [],
+    ...changes,
+  }) as unknown as WithdrawalDetail;
+const rows = [row({ status: 'APPROVED' })] as readonly WithdrawalRow[];
+const overview = {
+  payout_enabled: true,
+  queue_paused: false,
+  single_cap_fen: 500000,
+  daily_cap_fen: 5000000,
+  daily_sent_fen: 0,
+  as_of: '2026-11-14T10:00:00+08:00',
+  channels: [],
+} as unknown as PayoutOverview;
+
+const lost = () =>
+  new AdminApiError({ kind: 'network', code: 0, msg: '', data: null, httpStatus: 0 });
+const refused = (code: number, httpStatus = 400, data: unknown = null) =>
+  new AdminApiError({ kind: 'api', code, msg: '', data: data as never, httpStatus });
+
+/** Without motion: jsdom never ends a leave animation. */
+const show = (node: ReactElement) =>
+  render(<ConfigProvider theme={{ token: { motion: false } }}>{node}</ConfigProvider>);
+const dialog = () => within(screen.getByRole('dialog'));
+const press = (name: string) =>
+  fireEvent.click(dialog().getByRole('button', { name, hidden: true }));
+const pass = () => fireEvent.click(screen.getByText('pass'));
+const type = (label: string, value: string) =>
+  fireEvent.change(dialog().getByLabelText(label), { target: { value } });
+const shown = (text: string) => dialog().queryAllByText(text).length;
+
+it('[AC-ADMUI-FIX-money-out#1] 单日已打款进度：整数分向下取整的百分比，超过限额为 100，没有限额不显示', () => {
+  expect(sentPercent(0, 5000000)).toBe(0);
+  expect(sentPercent(4999999, 5000000)).toBe(99);
+  expect(sentPercent(1, 3)).toBe(33);
+  expect(sentPercent(5000000, 5000000)).toBe(100);
+  expect(sentPercent(9000000, 5000000)).toBe(100);
+  expect(sentPercent(9007199254740990, 9007199254740991)).toBe(99);
+  expect(sentPercent(-1, 5000000)).toBe(0);
+  expect(sentPercent(100, 0)).toBeUndefined();
+});
+
+it('[AC-ADMUI-FIX-money-out#2] 结果未知之后哪些回答算确定：无权限、键冲突、过于频繁、会话失效与未定的失败都不算', () => {
+  for (const code of [10001, 10403, 20901, 42901])
+    expect(settlesEarlier(refused(code)), String(code)).toBe(false);
+  expect(settlesEarlier(lost())).toBe(false);
+  expect(settlesEarlier(refused(50001, 500))).toBe(false);
+  expect(settlesEarlier(refused(20001))).toBe(true);
+  expect(settlesEarlier(refused(20902))).toBe(true);
+});
+
+const switches = (value: boolean) => ({
+  data: {
+    items: [{ key: 'payout.queue_paused', value, default: false, version: 7 }],
+    total: 1,
+    page: 1,
+    page_size: 100,
+  },
+});
+const pause = (onClose = noop) =>
+  show(<PauseEntry action={{ kind: 'resume' }} onClose={onClose} onChanged={noop} />);
+
+it('[AC-ADMUI-FIX-money-out#3] 解除暂停：写入结果未知后，取消动态码或读开关失败，都留着「可能已经生效」并写出读取失败的原因', async () => {
+  custom.mockResolvedValueOnce(switches(true)).mockRejectedValueOnce(lost());
+  pause();
+  press(t.pause.submits.resume);
+  pass();
+  await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
+  expect(shown(t.pause.network)).toBe(1);
+
+  press(t.pause.submits.resume);
+  fireEvent.click(screen.getByText('drop'));
+  expect(shown(t.earlierUnknown)).toBe(1);
+
+  custom.mockRejectedValueOnce(refused(50001, 500));
+  press(t.pause.submits.resume);
+  pass();
+  await waitFor(() => expect(shown(t.pause.failed)).toBe(1));
+  expect(shown(t.earlierUnknown)).toBe(1);
+  expect(custom).toHaveBeenCalledTimes(3);
+
+  // Read again, not at the target: the earlier write did not take effect; a refusal stands alone.
+  custom.mockResolvedValueOnce(switches(true)).mockRejectedValueOnce(refused(10403, 403));
+  press(t.pause.submits.resume);
+  pass();
+  await waitFor(() => expect(shown(t.pause.forbidden)).toBe(1));
+  expect(shown(t.earlierUnknown)).toBe(0);
+});
+
+it('[AC-ADMUI-FIX-money-out#4] 解除暂停：没有发出过写入时，读开关失败只是普通失败', async () => {
+  custom.mockRejectedValueOnce(refused(50001, 500));
+  pause();
+  press(t.pause.submits.resume);
+  pass();
+  await waitFor(() => expect(shown(t.pause.failed)).toBe(1));
+  expect(shown(t.earlierUnknown) + shown(t.unknownOutcome)).toBe(0);
+});
+
+interface Sibling {
+  readonly name: string;
+  readonly node: ReactElement;
+  /** Opens the dialog and fills it. */
+  readonly open: () => void;
+  readonly submit: string;
+  readonly verifies: boolean;
+  readonly forbidden: string;
+}
+const siblings: readonly Sibling[] = [
+  {
+    name: '执行所选',
+    node: <PayoutExecute rows={rows} overview={overview} onFinished={noop} onBusyChange={noop} />,
+    open: () => fireEvent.click(screen.getByRole('button', { name: t.execute.entry })),
+    submit: t.execute.submit,
+    verifies: true,
+    forbidden: t.execute.forbidden,
+  },
+  {
+    name: '批量通过',
+    node: <BatchApprove rows={rows} primary onFinished={noop} onBusyChange={noop} />,
+    open: () => fireEvent.click(screen.getByRole('button', { name: t.batchApprove.entry })),
+    submit: t.batchApprove.submit,
+    verifies: false,
+    forbidden: t.review.forbidden,
+  },
+  {
+    name: '驳回',
+    node: <ReviewActions item={row()} access={access} onChanged={noop} />,
+    open: () => {
+      fireEvent.click(screen.getByRole('button', { name: t.review.reject }));
+      fireEvent.click(dialog().getAllByRole('radio')[0]!);
+      type(t.review.noteLabel, 'note');
+    },
+    submit: t.review.rejectSubmit,
+    verifies: false,
+    forbidden: t.review.forbidden,
+  },
+  {
+    name: '人工处置',
+    node: (
+      <UnknownPayoutActions
+        item={row({ status: 'PAYING', needs_manual: true })}
+        access={access}
+        onChanged={noop}
+      />
+    ),
+    open: () => {
+      fireEvent.click(screen.getByRole('button', { name: t.unknown.resolve }));
+      fireEvent.click(dialog().getAllByRole('radio')[1]!);
+      type(t.unknown.proofLabel, 'proof');
+    },
+    submit: t.unknown.submit,
+    verifies: true,
+    forbidden: t.unknown.forbidden,
+  },
+  {
+    name: '录入余额',
+    node: <WatermarkEntry channel="alipay" overview={overview} onClose={noop} onEntered={noop} />,
+    open: () => {
+      type(t.watermark.available, '1.00');
+      type(t.watermark.measuredAt, '2026-11-14 09:55:00');
+    },
+    submit: t.watermark.submit,
+    verifies: true,
+    forbidden: t.watermark.forbidden,
+  },
+];
+
+it.each(siblings)(
+  '[AC-ADMUI-FIX-money-out#5] $name：结果未知后再提被拒为无权限，原因与「可能已经生效」一起显示；确定的拒绝之后只剩原因',
+  async ({ node, open, submit, verifies, forbidden }) => {
+    custom
+      .mockRejectedValueOnce(lost())
+      .mockRejectedValueOnce(refused(10403, 403))
+      .mockRejectedValueOnce(refused(20001));
+    show(node);
+    open();
+    const send = async (times: number) => {
+      await waitFor(() =>
+        expect(dialog().getByRole('button', { name: submit })).toHaveProperty('disabled', false),
+      );
+      press(submit);
+      if (verifies) pass();
+      await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+    };
+    await send(1);
+    await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
+    await send(2);
+    await waitFor(() => expect(shown(forbidden)).toBe(1));
+    expect(shown(t.earlierUnknown)).toBe(1);
+    await send(3);
+    await waitFor(() => expect(shown(t.earlierUnknown)).toBe(0));
+    expect(shown(t.unknownOutcome)).toBe(0);
+  },
+);
+
+const escape = () =>
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape', keyCode: 27 });
+
+it('[AC-ADMUI-FIX-money-out#6] 批量手动打款：没填时【取消】直接关；填了先问，【继续填写】留着，【放弃】才关，Esc 不关', async () => {
+  show(<ManualPaid rows={rows} clock={clock} primary onFinished={noop} onBusyChange={noop} />);
+  const open = () => fireEvent.click(screen.getByRole('button', { name: t.manualPaid.entry }));
+  open();
+  press(t.manualPaid.cancel);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  open();
+  type(t.manualPaid.serial, 'S-1');
+  escape();
+  press(t.manualPaid.cancel);
+  fireEvent.click(await screen.findByRole('button', { name: discard.keep }));
+  expect(dialog().getByLabelText(t.manualPaid.serial)).toHaveProperty('value', 'S-1');
+  press('Close');
+  fireEvent.click(await screen.findByRole('button', { name: DROP }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(custom).not.toHaveBeenCalled();
+});
+
+it('[AC-ADMUI-FIX-money-out#7] 手动成功：填了点 × 先问，【取消】照旧直接关', async () => {
+  show(
+    <DetailPayoutActions
+      item={row({ status: 'APPROVED' })}
+      access={access}
+      clock={clock}
+      onChanged={noop}
+    />,
+  );
+  const open = () => fireEvent.click(screen.getByRole('button', { name: t.detailPayout.manual }));
+  open();
+  type(t.manualPaid.serial, 'S-1');
+  press('Close');
+  expect(await screen.findByText(discard.title)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).not.toBeNull();
+  press(t.manualPaid.cancel);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(custom).not.toHaveBeenCalled();
+});
+
+it('[AC-ADMUI-FIX-money-out#8] 驳回：只选了原因也算已填，Esc 不关、点 × 先问', async () => {
+  show(<ReviewActions item={row()} access={access} onChanged={noop} />);
+  fireEvent.click(screen.getByRole('button', { name: t.review.reject }));
+  fireEvent.click(dialog().getAllByRole('radio')[0]!);
+  escape();
+  press('Close');
+  fireEvent.click(await screen.findByRole('button', { name: DROP }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(custom).not.toHaveBeenCalled();
+});

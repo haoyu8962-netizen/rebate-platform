@@ -7,7 +7,7 @@ import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Modal, Typography, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -250,6 +250,7 @@ function ActionDialog({
   const { token } = theme.useToken();
   const reasonId = useId();
   const [reason, setReason] = useState('');
+  const [edited, setEdited] = useState(false);
   const [reasonError, setReasonError] = useState<string>();
   const [failure, setFailure] = useState<WriteFailure>();
   const platform = platformLabel(target.platform);
@@ -285,6 +286,7 @@ function ActionDialog({
 
   const submit = () => {
     if (busy) return;
+    setEdited(false);
     const problem = reasonProblem(reason);
     setReasonError(problem);
     setFailure(undefined);
@@ -292,10 +294,14 @@ function ActionDialog({
     write.start({ reason: reason.trim(), expected_row_version: target.rowVersion });
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  // 点过提交之后，再改动内容前关闭不再询问。
+  const dirty = edited && reason !== '';
+  const discard = useDiscard({
+    dirty,
+    disabled: busy,
+    text: usersTexts.relations.cancel,
+    onClose,
+  });
 
   return (
     <>
@@ -310,13 +316,13 @@ function ActionDialog({
           title={t.title(actionName, platform)}
           destroyOnHidden
           keyboard={reason === ''}
-          onCancel={cancel}
+          onCancel={discard.close}
           footer={
             <DialogFooter
               busy={busy}
               submitText={t.submits[target.action]}
               danger={target.action !== 'enable'}
-              onCancel={cancel}
+              cancel={discard.button}
               onSubmit={submit}
             />
           }
@@ -345,6 +351,7 @@ function ActionDialog({
                 disabled={busy}
                 onChange={(value) => {
                   setReason(value);
+                  setEdited(true);
                   if (reasonError !== undefined) setReasonError(reasonProblem(value));
                 }}
               />

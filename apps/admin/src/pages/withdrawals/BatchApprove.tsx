@@ -24,6 +24,7 @@ import {
   STEP_UP_URL,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   netTotal,
   newRequestKey,
@@ -87,14 +88,18 @@ export function BatchApprove({
   const pendingKey = useRef<string | undefined>(undefined);
   /** The key of the last unconfirmed operation and the ids it was for. */
   const keyRef = useRef<{ readonly ids: string; readonly key: string } | undefined>(undefined);
+  /** The ids of the submission whose result is still unknown. */
+  const [unsure, setUnsure] = useState<string>();
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending';
+  const earlier =
+    snapshot !== undefined && unsure === snapshot.map((row) => row.withdrawal_id).join(',');
   useRevealNotices(content, {
     covered: phase === 'verify',
-    unknown: failure?.unknown === true,
+    unknown: earlier || failure?.unknown === true,
     error: failure?.text,
   });
   const signature = rows.map((row) => row.withdrawal_id).join(',');
@@ -168,6 +173,9 @@ export function BatchApprove({
     void send(snapshot, key);
   };
 
+  /** The result of the submission of `ids` is known. */
+  const settle = (ids: string) => setUnsure((current) => (current === ids ? undefined : current));
+
   const cancelVerify = () => {
     if (phaseRef.current !== 'verify') return;
     setPhase('preview');
@@ -197,6 +205,7 @@ export function BatchApprove({
     stepUpToken?: string,
   ): Promise<void> => {
     const payload: ApprovePayload = { withdrawal_ids: items.map((row) => row.withdrawal_id) };
+    const ids = payload.withdrawal_ids.join(',');
     try {
       const response = await customOf()<ApproveResult>({
         url: APPROVE_URL,
@@ -210,6 +219,7 @@ export function BatchApprove({
       if (!alive.current) return;
       keyRef.current = undefined;
       pendingKey.current = undefined;
+      settle(ids);
       setResults(new Map(response.data.items.map((item) => [item.withdrawal_id, item])));
       setPhase('done');
       onFinished();
@@ -229,6 +239,8 @@ export function BatchApprove({
       // 不会因换新键把已通过的单显示成 not_pending 跳过。任何错误都不自动重发。
       const settled = isSettledRejection(cause);
       if (settled) keyRef.current = undefined;
+      if (!settled) setUnsure(ids);
+      else if (settlesEarlier(cause)) settle(ids);
       setFailure({ text: failureNotice(cause), unknown: !settled });
       setPhase('preview');
     }
@@ -375,7 +387,7 @@ export function BatchApprove({
               }
             />
             {done ? null : <Typography.Text type="secondary">{t.consequence}</Typography.Text>}
-            {failure === undefined || done ? null : <WriteNotice failure={failure} />}
+            {done ? null : <WriteNotice failure={failure} earlier={earlier} />}
           </Flex>
         </Modal>
       )}

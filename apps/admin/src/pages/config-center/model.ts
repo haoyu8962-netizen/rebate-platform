@@ -187,9 +187,9 @@ export function convertedLabel(row: ConfigRow, value: unknown): string | null {
   return null;
 }
 
-/** Chinese name of a registered option, or null when it has none. */
+/** Dictionary name of a registered option, or null when it has none; hours (06:00:00) have none. */
 function optionName(code: string): string | null {
-  return lookup(t.optionLabels, code);
+  return /^\d/.test(code) ? null : (dictName('config_option', code) ?? null);
 }
 
 /** An option as offered: 「name（code）」, or the code alone. */

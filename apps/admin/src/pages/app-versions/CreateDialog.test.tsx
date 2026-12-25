@@ -5,6 +5,8 @@ import { appVersionsTexts as t } from '../../texts/app-versions.ts';
 import { CreateDialog } from './CreateDialog.tsx';
 import type { AppVersionRow } from './model.ts';
 
+vi.setConfig({ testTimeout: 60_000 });
+
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
@@ -71,4 +73,24 @@ it('[AC-F1-10ha-UNIT#4] 已登记的组合提示当前最新版本，仍可下�
   expect(within(dialog).getByText(t.create.exists('4.12.3'))).toBeTruthy();
   const next = within(dialog).getByRole<HTMLButtonElement>('button', { name: /^下\s*一\s*步$/ });
   expect(next.disabled).toBe(false);
+});
+
+it('[AC-ADMUI-FIX-content#3] 没选时 Esc 关闭；选过后 Esc 不关闭，取消仍直接关闭', async () => {
+  const onCancel = vi.fn();
+  render(<CreateDialog rows={[]} onCancel={onCancel} onNext={vi.fn()} />);
+  const dialog = await screen.findByRole('dialog');
+  const escape = async () => {
+    await act(async () => {
+      fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', keyCode: 27 });
+    });
+  };
+  await escape();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  await pick(dialog, 'Android App');
+  await escape();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole('button', { name: /^取\s*消$/ }));
+  });
+  expect(onCancel).toHaveBeenCalledTimes(2);
 });

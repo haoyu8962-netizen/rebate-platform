@@ -13,6 +13,7 @@ export const withdrawalsTexts = {
   rowAction: (action: string, id: string): string => `${action} 提现单 ${id.slice(-8)}`,
   moreTags: (texts: readonly string[]): string => `另有 ${texts.length} 项：${texts.join('、')}`,
   unknownOutcome: '没有收到确定的结果，可能已经生效；原样再提交不会重复处理。',
+  earlierUnknown: '上次提交没有收到确定的结果，可能已经生效，请先核对最新状态。',
   /** 「待审」页签的口径（BR-WDR-08 细则，后台体验 C-8）。 */
   pendingTabHint: '「待审」含待审核和已通过还没执行打款的单',
   /** 已选栏：按状态分别计数与合计。 */

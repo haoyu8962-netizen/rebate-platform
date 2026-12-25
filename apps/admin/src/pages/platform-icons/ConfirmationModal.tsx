@@ -146,11 +146,12 @@ export function ConfirmationModal({
               </Button>
             </>
           ) : error?.kind === 'source' ? (
-            <Button type="primary" onClick={onRegister}>
+            <Button key="register" type="primary" onClick={onRegister}>
               {t.register}
             </Button>
           ) : (
             <Button
+              key="confirm"
               type="primary"
               danger={kind === 'rollback'}
               loading={busy}

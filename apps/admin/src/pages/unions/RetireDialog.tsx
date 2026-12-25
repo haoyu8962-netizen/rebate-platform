@@ -3,7 +3,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -110,6 +110,14 @@ export function RetireDialog({
     stepUp.ask({ operation, run: (token) => void send(payload, token) });
   };
 
+  // 结果未知后照旧直接关闭（可能已经生效）。
+  const discard = useDiscard({
+    dirty: reason !== '' && message !== t.networkUnknown,
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
+
   // 动态码对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
@@ -122,24 +130,21 @@ export function RetireDialog({
       destroyOnHidden
       closable={!busy}
       keyboard={!busy && reason === ''}
-      onCancel={() => {
-        if (!busy) onClose();
-      }}
-      footer={[
-        <Button key="cancel" disabled={busy} onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          danger
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {t.pids.retireSubmit}
-        </Button>,
-      ]}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button
+            type="primary"
+            danger
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={submit}
+          >
+            {t.pids.retireSubmit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         <Typography.Paragraph style={{ margin: 0 }}>

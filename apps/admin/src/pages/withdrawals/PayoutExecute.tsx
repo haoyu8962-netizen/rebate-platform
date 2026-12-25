@@ -37,6 +37,7 @@ import {
   beijingTime,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   nameOr,
   netTotal,
@@ -181,14 +182,18 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
   const pendingKey = useRef<string | undefined>(undefined);
   /** The key of the last unconfirmed operation and the ids it was for. */
   const keyRef = useRef<{ readonly ids: string; readonly key: string } | undefined>(undefined);
+  /** The ids of the submission whose result is still unknown. */
+  const [unsure, setUnsure] = useState<string>();
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending';
+  const earlier =
+    snapshot !== undefined && unsure === snapshot.map((row) => row.withdrawal_id).join(',');
   useRevealNotices(content, {
     covered: phase === 'verify',
-    unknown: failure?.unknown === true,
+    unknown: earlier || failure?.unknown === true,
     error: failure?.text,
   });
   const signature = rows.map((row) => row.withdrawal_id).join(',');
@@ -262,6 +267,9 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
     setPhase('verify');
   };
 
+  /** The result of the submission of `ids` is known. */
+  const settle = (ids: string) => setUnsure((current) => (current === ids ? undefined : current));
+
   const cancelVerify = () => {
     if (phaseRef.current !== 'verify') return;
     setPhase('preview');
@@ -291,6 +299,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
     stepUpToken: string,
   ): Promise<void> => {
     const payload: PayoutBatchRequest = { withdrawal_ids: items.map((row) => row.withdrawal_id) };
+    const ids = payload.withdrawal_ids.join(',');
     try {
       const response = await customOf()<PayoutBatchResult>({
         url: PAYOUT_BATCHES_URL,
@@ -302,6 +311,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       // 服务端已给出结论（executed 或 rejected）：下一次提交是新操作，换新键。
       keyRef.current = undefined;
       pendingKey.current = undefined;
+      settle(ids);
       const answer = response.data;
       if (answer.outcome === 'executed') {
         setResult(answer);
@@ -324,6 +334,8 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       // 未确定的失败保留原键，不改勾选手动重提时服务端返回首次结果。任何错误都不自动重发。
       const settled = isSettledRejection(cause);
       if (settled) keyRef.current = undefined;
+      if (!settled) setUnsure(ids);
+      else if (settlesEarlier(cause)) settle(ids);
       setFailure({ text: failureNotice(cause), unknown: !settled });
       setPhase('preview');
     }
@@ -433,7 +445,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
             )}
           </Flex>
           <Typography.Text type="secondary">{t.consequence}</Typography.Text>
-          {failure === undefined ? null : <WriteNotice failure={failure} />}
+          <WriteNotice failure={failure} earlier={earlier} />
         </>
       );
     }

@@ -32,6 +32,7 @@ import {
   DIALOG,
   DIALOG_BODY,
   DIALOG_PROPS,
+  useDiscard,
   useRevealNotices,
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
@@ -252,6 +253,11 @@ export function ManualPaid({
     forget();
     setSnapshot(undefined);
   };
+
+  const dirty =
+    phase === 'edit' &&
+    [...entries.values()].some((entry) => Object.values(entry).some((value) => value !== ''));
+  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose: close });
 
   /** 【去列表核对】: leave the unknown submission to the list (it is read again). */
   const toList = () => {
@@ -544,9 +550,7 @@ export function ManualPaid({
   else
     footer = (
       <Flex justify="end" gap={8}>
-        <Button autoInsertSpace={false} disabled={busy} onClick={close}>
-          {t.cancel}
-        </Button>
+        {discard.button}
         <Button autoInsertSpace={false} type="primary" disabled={busy || !ready} onClick={submit}>
           {t.submit}
         </Button>
@@ -574,10 +578,9 @@ export function ManualPaid({
           styles={{ body: DIALOG_BODY }}
           title={done ? t.resultTitle(snapshot.length) : t.title(snapshot.length)}
           destroyOnHidden
-          // Esc never throws away what has been typed.
-          keyboard={!busy && entries.size === 0}
+          keyboard={!busy && !dirty}
           closable={!busy}
-          onCancel={close}
+          onCancel={discard.close}
           footer={footer}
         >
           <Flex vertical gap={16} ref={content}>

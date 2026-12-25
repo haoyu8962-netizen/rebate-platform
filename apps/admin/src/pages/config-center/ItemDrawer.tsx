@@ -18,10 +18,9 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { DRAWER, drawerWidth } from '../../components/dialog/index.ts';
+import { DRAWER, drawerWidth, useDiscard } from '../../components/dialog/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
-import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
@@ -39,6 +38,7 @@ import {
   needsStepUp,
   parseInput,
   scopeOf,
+  unchangedInput,
   valueLabel,
   type ConfigRow,
   type ConfigVersion,
@@ -46,6 +46,7 @@ import {
   type NewValue,
 } from './model.ts';
 import { ValueField } from './ValueField.tsx';
+import { useDrawerInput } from './useDrawerInput.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 const VERSION_PAGE_SIZE = 20;
@@ -106,9 +107,15 @@ export function ItemDrawer({
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const [form] = Form.useForm<FormValues>();
-  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
-  const [dirty, setDirty] = useState(false);
-  useUnsavedFlag(dirty);
+  // The row may be read again while the drawer is open; the form still starts from this one.
+  const [opened] = useState(row);
+  const { dirty, unsent, onInput } = useDrawerInput(notice);
+  const discard = useDiscard({
+    dirty: unsent,
+    disabled: busy,
+    text: t.drawer.cancel,
+    onClose,
+  });
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   // One read per item version, page and retry; until its answer arrives the history is loading.
@@ -355,9 +362,7 @@ export function ItemDrawer({
       destroyOnHidden
       maskClosable={!busy && !dirty}
       keyboard={!busy && !dirty}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+      onClose={discard.close}
       title={
         <Flex vertical>
           <span>{editable ? t.drawer.editTitle(name) : t.drawer.viewTitle(name)}</span>
@@ -369,9 +374,7 @@ export function ItemDrawer({
       footer={
         editable ? (
           <Flex justify="end" gap={8}>
-            <Button disabled={busy} onClick={onClose}>
-              {t.drawer.cancel}
-            </Button>
+            {discard.button}
             <Button
               type="primary"
               disabled={locked}
@@ -400,11 +403,13 @@ export function ItemDrawer({
             <Form<FormValues>
               form={form}
               name="config-item-edit"
-              onValuesChange={() => setDirty(true)}
+              onValuesChange={(_, input) =>
+                onInput(input.reason !== '' || !unchangedInput(opened, input.value))
+              }
               layout="vertical"
               requiredMark={false}
               disabled={locked}
-              initialValues={{ value: initialInput(row), reason: '' }}
+              initialValues={{ value: initialInput(opened), reason: '' }}
             >
               <ValueField
                 row={row}

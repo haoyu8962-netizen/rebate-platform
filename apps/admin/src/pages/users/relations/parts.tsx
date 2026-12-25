@@ -123,7 +123,8 @@ export interface DialogFooterProps {
   readonly submitText?: string | undefined;
   /** For actions that stop something or cannot be undone. */
   readonly danger?: boolean | undefined;
-  readonly onCancel: () => void;
+  /** 【取消】 (useDiscard). */
+  readonly cancel: ReactElement;
   readonly onSubmit: () => void;
 }
 
@@ -131,14 +132,12 @@ export function DialogFooter({
   busy,
   submitText = t.submit,
   danger = false,
-  onCancel,
+  cancel,
   onSubmit,
 }: DialogFooterProps): ReactElement {
   return (
     <Flex justify="end" gap={8}>
-      <Button disabled={busy} onClick={onCancel}>
-        {t.cancel}
-      </Button>
+      {cancel}
       <Button type="primary" danger={danger} disabled={busy} onClick={onSubmit}>
         {submitText}
       </Button>

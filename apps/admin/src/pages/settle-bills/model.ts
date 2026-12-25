@@ -368,9 +368,9 @@ export const canLaunchSupplement = (bill: SettleBillDetail): boolean =>
   billPlatforms(bill).length > 0 &&
   !bill.batches.some((batch) => batch.status === 'DRAFT');
 
-const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/;
 
-/** A datetime-local value read as Beijing wall-clock time, as an ISO date-time with +08:00. */
+/** Beijing wall-clock text (`YYYY-MM-DD HH:mm[:ss]`) as an ISO date-time with +08:00. */
 export function beijingIso(local: string): string | undefined {
   const match = LOCAL_TIME.exec(local.trim());
   if (match === null) return undefined;

@@ -6,7 +6,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -250,29 +250,29 @@ export function ReauthDialog({
   }
 
   const active = phase.kind === 'form' || phase.kind === 'starting' || phase.kind === 'waiting';
-  const footer = active
-    ? [
-        <Button key="cancel" onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        ...(phase.kind === 'waiting'
-          ? []
-          : [
-              <Button
-                key="submit"
-                type="primary"
-                disabled={phase.kind === 'starting'}
-                onClick={submit}
-              >
-                {t.reauth.submit}
-              </Button>,
-            ]),
-      ]
-    : [
-        <Button key="close" type="primary" onClick={onClose}>
+  const starting = phase.kind === 'starting';
+  const discard = useDiscard({
+    dirty: phase.kind === 'form' && reason !== '',
+    disabled: starting,
+    text: t.cancel,
+    onClose,
+  });
+  const footer = (
+    <Flex justify="end" gap={8}>
+      {active ? (
+        discard.button
+      ) : (
+        <Button type="primary" onClick={onClose}>
           {t.close}
-        </Button>,
-      ];
+        </Button>
+      )}
+      {phase.kind === 'form' || starting ? (
+        <Button type="primary" disabled={starting} onClick={submit}>
+          {t.reauth.submit}
+        </Button>
+      ) : null}
+    </Flex>
+  );
 
   // 动态码对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
@@ -286,7 +286,8 @@ export function ReauthDialog({
       destroyOnHidden
       // F1-08cv：填了原因或正在等授权时，按 Esc 不关闭。
       keyboard={phase.kind === 'form' ? reason === '' : !active}
-      onCancel={onClose}
+      closable={!starting}
+      onCancel={discard.close}
       footer={footer}
     >
       {body}

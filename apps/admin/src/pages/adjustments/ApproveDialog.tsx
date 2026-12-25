@@ -28,12 +28,21 @@ import {
   Typography,
   theme,
 } from 'antd';
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import {
   DIALOG_BODY,
   DIALOG_PROPS,
   useRevealField,
   useRevealNotices,
+  useDiscard,
 } from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
@@ -235,6 +244,14 @@ export function ApproveDialog({
     if (inFlight || unknown) return;
     onClose(uncertain);
   };
+  // What was sent is not input to lose.
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: reason !== '' && !reasonLocked && !uncertain,
+    disabled: inFlight,
+    text: a.cancel,
+    onClose: close,
+  });
   const check = () => {
     if (inFlight || !unknown) return;
     onCheck();
@@ -282,9 +299,7 @@ export function ApproveDialog({
         {w.check}
       </Button>
     ) : (
-      <Button key="cancel" autoInsertSpace={false} disabled={inFlight} onClick={close}>
-        {a.cancel}
-      </Button>
+      <Fragment key="cancel">{discard.button}</Fragment>
     ),
     <Button
       key="reject"
@@ -321,7 +336,7 @@ export function ApproveDialog({
       closable={!unknown}
       destroyOnHidden
       footer={footer}
-      onCancel={close}
+      onCancel={discard.close}
     >
       <Flex vertical gap={16} ref={content}>
         <Descriptions

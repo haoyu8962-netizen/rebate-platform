@@ -58,6 +58,9 @@ type TabKey = 'channels' | 'sms';
 
 const TAB_ADDRESS = { keys: ['tab'] } as const;
 
+/** Where 【启用新配置】 was pressed. */
+type EnableFrom = 'row' | 'drawer' | 'dialog';
+
 interface Editing {
   readonly code: string;
   readonly variant: string;
@@ -514,13 +517,19 @@ function MessagesContent({
 
   // ---- enable the new configuration (POST …/sms/pending/enable) ----
 
-  const enable = async (code: string, variant: string, stepUpToken: string): Promise<void> => {
+  const enable = async (
+    code: string,
+    variant: string,
+    from: EnableFrom,
+    stepUpToken: string,
+  ): Promise<void> => {
     const item = current(code);
     if (item === undefined) return;
     const body: EnableRequest = { row_version: item.row_version };
     const name = displayName(code, variant);
-    const inDrawer = editing !== undefined && dialogRef.current === undefined;
-    setDrawerBusy(true);
+    // From a row, another row's drawer or dialog may be open by the time the answer arrives.
+    const fromRow = from === 'row';
+    if (!fromRow) setDrawerBusy(true);
     setBusyRow(`${code}/${variant}`);
     setDrawerNotice(undefined);
     updateDialog({ refusal: undefined });
@@ -533,8 +542,10 @@ function MessagesContent({
         stepUpToken,
       });
       apply(result);
-      showDialog(undefined);
-      closeDrawer();
+      if (!fromRow) {
+        showDialog(undefined);
+        closeDrawer();
+      }
       setBusyRow(undefined);
       notify({ type: 'success', text: t.enabled(name) });
     } catch (cause) {
@@ -542,40 +553,41 @@ function MessagesContent({
         stepUp.ask({
           operation: t.enableOperation(displayName(code, variant)),
           again: true,
-          run: (token) => void enable(code, variant, token),
+          run: (token) => void enable(code, variant, from, token),
           onCancel: () => {
-            setDrawerBusy(false);
+            if (!fromRow) setDrawerBusy(false);
             setBusyRow(undefined);
           },
         });
         return;
       }
-      setDrawerBusy(false);
+      if (!fromRow) setDrawerBusy(false);
       setBusyRow(undefined);
+      const inDrawer = from === 'drawer';
       const say = inDrawer ? setDrawerNotice : notify;
       const failure = codeOf(cause);
       if (failure === 20902) {
-        showDialog(undefined);
+        if (!fromRow) showDialog(undefined);
         conflict(inDrawer);
       } else if (failure === 20001) {
-        showDialog(undefined);
+        if (!fromRow) showDialog(undefined);
         say({ type: 'error', text: t.enableRefused });
         reload(() => say({ type: 'error', text: t.enableRefusedStale }));
       } else if (failure !== 10403 && writeOutcomeUnknown(cause)) {
-        showDialog(undefined);
+        if (!fromRow) showDialog(undefined);
         say({ type: 'warning', text: t.enableUnknown, reload: true });
       } else {
         const text =
           failure === 10403
             ? t.forbiddenWrite
             : t.enableRejected(serverMessage(cause) ?? t.refusedNoReason);
-        if (dialogRef.current === undefined) say({ type: 'error', text });
+        if (from !== 'dialog') say({ type: 'error', text });
         else updateDialog({ refusal: text });
       }
     }
   };
 
-  const startEnable = (code: string, variant: string) => {
+  const startEnable = (code: string, variant: string, from: EnableFrom) => {
     const item = current(code);
     const next = item === undefined ? undefined : variantOf(item, variant)?.pending;
     stepUp.ask({
@@ -583,7 +595,7 @@ function MessagesContent({
       ...(next === undefined || next === null
         ? {}
         : { details: t.enableDetails(t.signedCode(next.sign_name, next.template_code)) }),
-      run: (token) => void enable(code, variant, token),
+      run: (token) => void enable(code, variant, from, token),
     });
   };
 
@@ -592,7 +604,6 @@ function MessagesContent({
   const discard = async (code: string, variant: string): Promise<void> => {
     const item = current(code);
     if (item === undefined) return;
-    setBusyRow(`${code}/${variant}`);
     try {
       const result = await call<ChannelItem>({
         url: pendingUrl(code),
@@ -611,8 +622,6 @@ function MessagesContent({
           type: 'error',
           text: t.discardRefused(serverMessage(cause) ?? t.refusedNoReason),
         });
-    } finally {
-      setBusyRow(undefined);
     }
   };
 
@@ -687,7 +696,7 @@ function MessagesContent({
                 busyRow={busyRow}
                 focus={focus}
                 onFocused={onFocused}
-                onEnable={startEnable}
+                onEnable={(code, variant) => startEnable(code, variant, 'row')}
                 onEdit={(code, variant) => openDrawer(code, variant)}
                 onTest={startTest}
                 onDiscard={(code, variant) => void discard(code, variant)}
@@ -737,7 +746,7 @@ function MessagesContent({
             setEditing({ ...editing, draft });
             save(draft, test);
           }}
-          onEnable={() => startEnable(editing.code, editing.variant)}
+          onEnable={() => startEnable(editing.code, editing.variant, 'drawer')}
           onClose={closeDrawer}
         />
       ) : null}
@@ -757,7 +766,7 @@ function MessagesContent({
           }}
           onEnable={() => {
             const open = dialogRef.current;
-            if (open !== undefined) startEnable(open.code, open.variant);
+            if (open !== undefined) startEnable(open.code, open.variant, 'dialog');
           }}
           onRevise={() => {
             const open = dialogRef.current;

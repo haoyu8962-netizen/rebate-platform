@@ -10,12 +10,20 @@ export interface DiscardOptions {
   /** The dialog holds input that closing would lose. */
   readonly dirty: boolean;
   readonly disabled?: boolean;
+  /** False: 【取消】 closes at once and only the close icon asks (pinned by frozen tests). */
+  readonly buttonAsks?: boolean;
   /** The words of the button. */
   readonly text: string;
   readonly onClose: () => void;
 }
 
-export function useDiscard({ dirty, disabled = false, text, onClose }: DiscardOptions): {
+export function useDiscard({
+  dirty,
+  disabled = false,
+  buttonAsks = true,
+  text,
+  onClose,
+}: DiscardOptions): {
   /** `onCancel` of the Modal. */
   readonly close: () => void;
   /** 【取消】 of the footer. */
@@ -44,7 +52,7 @@ export function useDiscard({ dirty, disabled = false, text, onClose }: DiscardOp
           if (!open) setAsking(false);
         }}
       >
-        <Button autoInsertSpace={false} disabled={disabled} onClick={close}>
+        <Button autoInsertSpace={false} disabled={disabled} onClick={buttonAsks ? close : onClose}>
           {text}
         </Button>
       </Popconfirm>

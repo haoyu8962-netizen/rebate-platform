@@ -298,6 +298,26 @@ it('[AC-F1-08atb-UNIT#10] an enveloped 5xx, then the body edited under the same 
   expect(readUnknown(SCOPE)?.at, 'a success of a later body').toBe('2026-11-18T04:00:00.000Z');
 });
 
+it('[AC-ADMUI-FIX-money-out#9] undetermined: set by an enveloped 5xx, kept over a 10403 and over the refusal of an edited body, dropped by its own settled answer', async () => {
+  const { hook } = await mounted();
+  expect(hook.result.current.undetermined).toBe(false);
+  answers.push(SETTLED);
+  await submit(hook);
+  expect(hook.result.current.undetermined, 'a plain refusal').toBe(false);
+  answers.push(SERVER_ERROR, fail(FORBIDDEN), SETTLED);
+  await submit(hook);
+  expect(hook.result.current.undetermined, 'an enveloped 5xx').toBe(true);
+  expect(hook.result.current.unknown).toBe(false);
+  await submit(hook);
+  expect(hook.result.current.undetermined, '10403').toBe(true);
+  await submit(hook);
+  expect(hook.result.current.undetermined, 'its own refusal').toBe(false);
+  answers.push(SERVER_ERROR, SETTLED);
+  await submit(hook);
+  await submit(hook, 'edited');
+  expect(hook.result.current.undetermined, 'the refusal of an edited body').toBe(true);
+});
+
 it('[AC-F1-08atb-UNIT#11] an enveloped 5xx, then the same body under the same key answered 20901: not settled, the marker stays; an unedited replay of a 5xx still settles it', async () => {
   const first = await mounted();
   answers.push(SERVER_ERROR, fail(KEY_CONFLICT));

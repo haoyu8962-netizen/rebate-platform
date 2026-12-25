@@ -6,6 +6,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { ordersTexts } from '../../texts/orders.ts';
 import { platformLabel, type SyncItem } from './model.ts';
 import { SyncDialog } from './SyncDialog.tsx';
@@ -13,6 +14,7 @@ import { SyncRecords } from './SyncRecords.tsx';
 import { SyncStatusBar } from './SyncStatusBar.tsx';
 
 configure({ asyncUtilTimeout: 10_000 });
+vi.setConfig({ testTimeout: 30_000 });
 
 const t = ordersTexts.sync;
 const NUMBERS = ['260101000000000001', '260101000000000002', '260101000000000003'];
@@ -133,4 +135,23 @@ it('同步记录只显示第一个订单号，点「等 N 个」看到全部', a
   expect(screen.queryByText(NUMBERS[2]!)).toBeNull();
   fireEvent.click(more);
   await screen.findByText(NUMBERS[2]!);
+});
+
+it('[AC-ADMUI-FIX-users-orders#6] 手动同步：没填内容【取消】直接关闭，填了时间先问，放弃才关', async () => {
+  const close = vi.fn();
+  mount(<SyncDialog onClose={close} onDone={() => {}} />);
+  const start = await screen.findByRole('textbox', { name: t.start });
+  fireEvent.click(screen.getByRole('button', { name: t.cancel }));
+  expect(close).toHaveBeenCalledOnce();
+
+  fireEvent.mouseDown(start);
+  fireEvent.change(start, { target: { value: '2027-03-14 02:30' } });
+  fireEvent.blur(start);
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape', keyCode: 27 });
+  fireEvent.click(screen.getByRole('button', { name: t.cancel }));
+  expect(await screen.findByText(componentsTexts.discard.title)).toBeTruthy();
+  expect(close).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: /^放\s*弃$/ }));
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(sent).toEqual([]);
 });

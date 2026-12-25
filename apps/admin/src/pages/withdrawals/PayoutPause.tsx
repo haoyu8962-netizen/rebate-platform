@@ -17,6 +17,7 @@ import {
   DIALOG_BODY,
   DIALOG_PROPS,
   useRevealNotices,
+  useDiscard,
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -152,6 +153,8 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
    * 再试时若开关已是目标值，多半就是那次写已生效，按已生效提示，而不是报「他人修改」。
    */
   const unknownRef = useRef<string>(undefined);
+  /** `unknownRef`, for the notice: it stays until that write's result is known. */
+  const [unsure, setUnsure] = useState<string>();
   const alive = useRef(true);
 
   useEffect(() => {
@@ -164,6 +167,10 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
   const setPhase = (next: Phase) => {
     phaseRef.current = next;
     setPhaseValue(next);
+  };
+  const setUnknown = (id: string | undefined) => {
+    unknownRef.current = id;
+    setUnsure(id);
   };
 
   const customOf = () => {
@@ -265,7 +272,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
         if ((found.value ?? found.default) === target.value) {
           if (unknownRef.current === id) {
             // 上次 PUT 结果未定、现在已是目标值：那次写其实已生效，不再发写请求，提示已生效并刷新。
-            unknownRef.current = undefined;
+            setUnknown(undefined);
             pendingRef.current = undefined;
             setPhase('idle');
             setReasonError(undefined);
@@ -279,7 +286,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
           return;
         }
         // 不是目标值：上次未定的写没有生效（或已被覆盖），按新读到的 version 正常提交。
-        unknownRef.current = undefined;
+        setUnknown(undefined);
         pending.body = {
           value: target.value,
           expected_version: found.version,
@@ -294,7 +301,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
         meta: { stepUpToken },
       });
       pendingRef.current = undefined;
-      unknownRef.current = undefined;
+      setUnknown(undefined);
       if (!alive.current) return;
       setPhase('idle');
       setReasonError(undefined);
@@ -314,7 +321,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
       const unknown =
         putSent &&
         (!(cause instanceof AdminApiError) || cause.kind === 'network' || cause.httpStatus >= 500);
-      if (putSent) unknownRef.current = unknown ? id : undefined;
+      if (putSent) setUnknown(unknown ? id : undefined);
       failed(cause, unknown);
     }
   };
@@ -342,6 +349,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
           phase={phase}
           reasonError={reasonError}
           failure={failure}
+          earlier={unsure === actionId(action)}
           onReasonError={setReasonError}
           onSubmit={start}
           onCancel={close}
@@ -374,13 +382,15 @@ interface PauseDialogProps {
   readonly phase: Phase;
   readonly reasonError: string | undefined;
   readonly failure: WriteFailure | undefined;
+  /** The last write of this action may have taken effect. */
+  readonly earlier: boolean;
   readonly onReasonError: (text: string | undefined) => void;
   readonly onSubmit: (reason: string) => void;
   readonly onCancel: () => void;
 }
 
 function PauseDialog(props: PauseDialogProps): ReactElement {
-  const { action, phase, reasonError, failure, onReasonError, onSubmit, onCancel } = props;
+  const { action, phase, reasonError, failure, earlier, onReasonError, onSubmit, onCancel } = props;
   const reasonId = useId();
   const errorId = `${reasonId}-error`;
   const [reason, setReason] = useState('');
@@ -389,8 +399,15 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
   const content = useRef<HTMLDivElement>(null);
   useRevealNotices(content, {
     covered: phase === 'verify',
-    unknown: failure?.unknown === true,
+    unknown: earlier || failure?.unknown === true,
     error: failure?.text,
+  });
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: reason !== '' && !earlier,
+    disabled: sending,
+    text: t.cancel,
+    onClose: onCancel,
   });
   const submitText = action.kind === 'channel' ? t.submits.channel : t.submits[action.kind];
 
@@ -413,12 +430,10 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
       destroyOnHidden
       keyboard={!sending && reason === ''}
       closable={!sending}
-      onCancel={onCancel}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button autoInsertSpace={false} disabled={sending} onClick={onCancel}>
-            {t.cancel}
-          </Button>
+          {discard.button}
           <Button
             autoInsertSpace={false}
             type="primary"
@@ -460,7 +475,7 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
               </Typography.Text>
             )}
           </Form.Item>
-          {failure === undefined ? null : <WriteNotice failure={failure} />}
+          <WriteNotice failure={failure} earlier={earlier} />
         </Flex>
       </Form>
     </Modal>

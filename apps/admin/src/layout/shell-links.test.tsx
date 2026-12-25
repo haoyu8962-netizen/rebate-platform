@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../App.tsx';
 import { shellTexts } from '../texts/shell.ts';
+import { withdrawalsTexts } from '../texts/withdrawals.ts';
 import { UNCONNECTED_MENUS } from './menu-link.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -23,7 +24,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(menuId: string, renderPage?: (id: string) => ReactNode): Promise<void> {
+async function mount(
+  menuId: string,
+  renderPage?: (id: string) => ReactNode,
+  permissions?: readonly string[],
+): Promise<void> {
   await act(async () => {
     render(
       createAdminShell({
@@ -31,7 +36,10 @@ async function mount(menuId: string, renderPage?: (id: string) => ReactNode): Pr
         router: 'memory',
         initialRoute: { menuId },
         account: { username: 'ops-yi', displayName: 'ops-yi' },
-        permissionsProvider: async () => ({ isSuper: true, permissions: [] }),
+        permissionsProvider: async () => ({
+          isSuper: permissions === undefined,
+          permissions: [...(permissions ?? [])],
+        }),
         onLogout: () => undefined,
         ...(renderPage === undefined ? {} : { renderPage }),
       }),
@@ -75,3 +83,12 @@ it.each([...UNCONNECTED_MENUS])(
     expect(screen.getByRole('main').textContent).toContain(shellTexts.pagePendingDescription);
   },
 );
+
+it('[AC-ADMUI-SH1-UNIT#4] 没有提现审核菜单的账号打开提现单：面包屑和标签页写提现单详情，菜单名不是链接', async () => {
+  await mount('withdrawals/0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a01', undefined, ['fund.view']);
+  const crumbs = screen.getByRole('navigation', { name: shellTexts.breadcrumb });
+  expect(crumbs.textContent).toContain(withdrawalsTexts.detail.crumb);
+  expect(crumbs.textContent).not.toContain(shellTexts.welcomeCrumb);
+  expect(within(crumbs).queryByRole('link')).toBeNull();
+  expect(document.title).toContain(withdrawalsTexts.detail.crumb);
+});

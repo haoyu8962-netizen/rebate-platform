@@ -8,7 +8,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Modal, Radio, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { DayField } from '../../components/date-range/index.ts';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { errorIdOf } from '../../components/filter-card/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -208,6 +208,7 @@ function RiskDialog({
   const [until, setUntil] = useState('');
   const [untilError, setUntilError] = useState<string>();
   const [reason, setReason] = useState('');
+  const [edited, setEdited] = useState(false);
   const [reasonError, setReasonError] = useState<string>();
   const [failure, setFailure] = useState<WriteFailure>();
 
@@ -270,14 +271,20 @@ function RiskDialog({
 
   const submit = () => {
     if (busy) return;
+    setEdited(false);
     const payload = payloadOf();
     if (payload !== undefined) write.start(payload);
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  // 点过提交之后，再改动内容前关闭不再询问。
+  const dirty =
+    edited && (category !== undefined || (period === 'until' && until !== '') || reason !== '');
+  const discard = useDiscard({
+    dirty,
+    disabled: busy,
+    text: usersTexts.relations.cancel,
+    onClose,
+  });
 
   return (
     <>
@@ -291,13 +298,13 @@ function RiskDialog({
           title={t.operations[action]}
           destroyOnHidden
           keyboard={!filled}
-          onCancel={cancel}
+          onCancel={discard.close}
           footer={
             <DialogFooter
               busy={busy}
               submitText={t.submits[action]}
               danger={holds}
-              onCancel={cancel}
+              cancel={discard.button}
               onSubmit={submit}
             />
           }
@@ -332,6 +339,7 @@ function RiskDialog({
                     disabled={busy}
                     onChange={(event) => {
                       setCategory(event.target.value as RiskReasonCategory);
+                      setEdited(true);
                       setCategoryError(undefined);
                     }}
                   >
@@ -384,6 +392,7 @@ function RiskDialog({
                     describedBy={untilError === undefined ? undefined : errorIdOf(untilId)}
                     onChange={(value) => {
                       setUntil(value);
+                      setEdited(true);
                       if (untilError !== undefined) setUntilError(untilProblem(value, Date.now()));
                     }}
                   />
@@ -397,6 +406,7 @@ function RiskDialog({
                 disabled={busy}
                 onChange={(value) => {
                   setReason(value);
+                  setEdited(true);
                   if (reasonError !== undefined) setReasonError(reasonProblem(value));
                 }}
               />

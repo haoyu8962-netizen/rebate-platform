@@ -86,9 +86,10 @@ export function CloseModal({
     onSubmit(reason.trim());
   };
 
-  // What was sent or answered, or can no longer be sent, is not input to lose.
-  const dirty =
-    reason.trim() !== '' && !sending && !covered && !locked && canSubmit && error === undefined;
+  // What was sent with an unknown outcome, or can no longer be sent, is not input to lose.
+  const filled = reason.trim() !== '' && !sending && !covered && !locked && canSubmit;
+  // F1-08cp pins it: after a refusal 【取消】 closes at once (Esc still does not).
+  const dirty = filled && error === undefined;
   const discard = useDiscard({
     dirty,
     text: t.cancel,
@@ -103,7 +104,7 @@ export function CloseModal({
       styles={{ body: DIALOG_BODY }}
       title={covered ? undefined : t.title}
       destroyOnHidden
-      keyboard={!dirty}
+      keyboard={!filled}
       onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>

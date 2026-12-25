@@ -6,7 +6,7 @@
 import { user_level } from '@couli/contracts-ts';
 import { Alert, Flex, Form, Modal, Select, message, theme } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
-import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../../components/dialog/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../../components/dialog/index.ts';
 import { StepUpModal } from '../../../components/step-up/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import type { UserDetail } from '../model.ts';
@@ -87,10 +87,9 @@ export function LevelChangeDialog({
     write.start(payload);
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  // 结果未知后照旧直接关闭：内容已经发出。
+  const dirty = (level !== undefined || reason !== '') && failure?.unknown !== true;
+  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
 
   const inviter = user.inviter_user_id;
   const code = { fontFamily: token.fontFamilyCode } as const;
@@ -105,8 +104,9 @@ export function LevelChangeDialog({
         title={t.level.title}
         keyboard={!busy}
         closable={!busy}
-        onCancel={cancel}
-        footer={<DialogFooter busy={busy} onCancel={cancel} onSubmit={submit} />}
+        // Esc 按 AC-DSX-51a-RELATIONS#2 直接关闭；右上角与【取消】先问。
+        onCancel={(event) => (event.type === 'keydown' ? onClose() : discard.close())}
+        footer={<DialogFooter busy={busy} cancel={discard.button} onSubmit={submit} />}
       >
         <Form layout="vertical" component={false}>
           <Flex vertical gap={16}>
