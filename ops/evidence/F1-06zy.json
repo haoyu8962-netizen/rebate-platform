@@ -1,0 +1,93 @@
+{
+  "task": "F1-06zy",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "4bf708f62ef8e5f73945ff85ef5ead3bde15cf19",
+  "red_tests": [
+    "test/spec/admin/step-up-reset/race.int.test.ts > [AC-F1-06zy#7] 短信验证与锁定交错，清零不能覆盖并发提交的第五次失败和锁定时刻",
+    "test/spec/admin/step-up-reset/race.int.test.ts > [AC-F1-06zy#8] 四次失败后短信正确与动态码错误并发，最终只能锁定或重新计一次",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#1] totp 二次验证成功中断四次混合失败，重新连续失败五次才锁定半小时",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#1] sms 二次验证成功中断四次混合失败，重新连续失败五次才锁定半小时",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#2] 锁已到期时成功清零并保留原锁定时刻，再错五次才重新锁定",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#3] 另一会话成功清零本账号，同应用和其他应用的旁人账号整行不变",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#4] 短信验证清零不改版本和锁定时刻，不新增审计，原登录凭证仍可用",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#5] 动态码和短信码成功各清零一次，重放不计数，窗口外错码照常计数",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#6] 清零后再锁定，两个会话交正确动态码和发短信都被拒，账号整行不变",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#9] 动态码验证清零后，短信二次验证成功不更新账号行",
+    "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#10] 无待验短信码或未登记验证手机号时保留失败次数，动态码通过后清零"
+  ],
+  "risk_note": "F1-06zy (BR-ID-34 「连续失败 5 次锁定 30 分钟」; ledger of 2026-12-23). A passed admin step-up (authenticator code or SMS) now zeroes admin_users.failed_login_count with one conditional UPDATE on the row as it is (app_id + id, counter above zero, lock absent or not later than now), before the step-up token is issued and the sudo window restarts. locked_until, status and row_version are left alone and no audit row is written; a write error propagates before any token exists. No contract, schema, permission or step-up tier change; no money, balance or order ownership is involved (admin account security, RV2 by path, so the strict review form was used). Rule tests by Codex in two rounds: round 1 was refused by the red run because five guard cases were green on main; round 2 gives each of them a failure -> passed step-up -> counter 0 step first and keeps the guard assertions. Red run on the test machine at 4bf708f62: 11 cases red, red-check passed, tsc -b test passed. Spec-test review by an independent Claude: pass; one S2 kept as a follow-up (the lock-expiry boundary exactly at now is not pinned: a strict < instead of <= would pass) and one S2 out of scope (the deterministic lock race covers the SMS tier only). With the implementation on the test machine, before the branch was moved (0bd9f65ac), (real PostgreSQL in an isolated container, made-up accounts): test/spec/admin/step-up-reset, step-up and auth, 12 files with 98 tests green; the two changed unit-test files 41 tests green and tsc -b clean on the orchestrator's Mac. Implemented by Claude Opus 5.5 (account 4 line; owner's instruction of 2026-12-25), one formatting-only fix by the orchestrator. Reviewed by Codex at low reasoning effort (owner's instruction of 2026-12-25; the default is medium, approvals 52). No staging or production was used; not an acceptance record. Rounds: test writing 2 of 3, spec review 1 of 2, implementation 1 of 3, money review 2 of 3 (round 1 before the test rewrite, round 2 on the same implementation on the round-2 tests). The round-1 test output was renamed .rejected by the wrapper's position check because the orchestrator set its git identity and committed another task in the same clone while Codex ran; Codex changed nothing but the two test files (run directory, position-note.md). The full fast and integration runs are the PR's CI. The branch was moved once: it was cut at e3b0c6d06, main then took two more pull requests, and the path guard needs the rule-test commit to stand on the pull request's base. The three commits were rebased onto e52c93c3c without conflict (rule tests 4bf708f62, implementation 28a21be29); git diff against the commits before the move (39d4a4d09, 0bd9f65ac) is empty for test/spec/admin/step-up-reset and for apps/api/src/modules/admin, and main's own changes in between touch neither. The red run was repeated on the new rule-test commit (this file's runs). The spec-test review and both money reviews were done on the commits before the move and were not repeated.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "4bf708f62ef8e5f73945ff85ef5ead3bde15cf19",
+      "tree": "f465dcd81629b879178bb091c3be4f963cad8d3b",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-25T07:59:07Z",
+      "finished_at": "2026-12-25T08:01:00Z",
+      "red_tests": [
+        "test/spec/admin/step-up-reset/race.int.test.ts > [AC-F1-06zy#7] 短信验证与锁定交错，清零不能覆盖并发提交的第五次失败和锁定时刻",
+        "test/spec/admin/step-up-reset/race.int.test.ts > [AC-F1-06zy#8] 四次失败后短信正确与动态码错误并发，最终只能锁定或重新计一次",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#1] totp 二次验证成功中断四次混合失败，重新连续失败五次才锁定半小时",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#1] sms 二次验证成功中断四次混合失败，重新连续失败五次才锁定半小时",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#2] 锁已到期时成功清零并保留原锁定时刻，再错五次才重新锁定",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#3] 另一会话成功清零本账号，同应用和其他应用的旁人账号整行不变",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#4] 短信验证清零不改版本和锁定时刻，不新增审计，原登录凭证仍可用",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#5] 动态码和短信码成功各清零一次，重放不计数，窗口外错码照常计数",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#6] 清零后再锁定，两个会话交正确动态码和发短信都被拒，账号整行不变",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#9] 动态码验证清零后，短信二次验证成功不更新账号行",
+        "test/spec/admin/step-up-reset/reset.int.test.ts > [AC-F1-06zy#10] 无待验短信码或未登记验证手机号时保留失败次数，动态码通过后清零"
+      ],
+      "expected": [
+        "test/spec/admin/step-up-reset/race.int.test.ts",
+        "test/spec/admin/step-up-reset/reset.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "b8249d756a36137a19d84741dbf20d7813042d1bb02709bc441438e00ef8713b"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25): round 2 at 0bd9f65ac against 39d4a4d09, pass, no finding; round 1 at 088395bb7 (the same implementation on the round-1 tests), pass, no finding. Both before the branch was moved onto e52c93c3c; the reviewed files are byte-identical at the head (risk_note). Static review, no test was run by the reviewer."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-5",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex), two rounds. Spec-test review by an independent Claude (claude-run.sh, approvals 19 / 36, account 5) at 39d4a4d09, the rule tests before the branch was moved (byte-identical at 4bf708f62): r1 full pass; S2 open as a follow-up: the lock-expiry boundary exactly at now is not pinned; S2 out of scope: the deterministic lock race covers the SMS tier only."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "eb586268ed5977539ba43f8cee7f622ae113f4f9",
+    "specs": "9d40af53929bec27c7ee2072d022f6494e2dc133"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
