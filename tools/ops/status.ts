@@ -207,7 +207,7 @@ export function collectBoard(opts: BoardOptions = {}): Board {
       status: task.status,
       state: state?.state ?? null,
       attempts: state?.attempts ?? emptyAttempts(),
-      ...((state?.attempt_grants ?? []).length > 0 ? { granted: grantedAttempts(state) } : {}),
+      ...((state?.attempt_grants ?? []).length > 0 ? { granted: grantedAttempts(state ?? null) } : {}),
       pr: task.pr,
     });
   }
