@@ -157,6 +157,8 @@ it('[AC-B1-01zzi#6] couli-fund.yaml 只读 worker 导出的五个资金指标：
     'couli_withdrawals_w6_today',
     'couli_withdrawals_w5w6_today',
     'couli_withdrawals_w6_streak',
+    'couli_payout_unsent_over_24h',
+    'couli_payout_transfer_resent_timestamp_seconds',
   ];
   expect(named.filter((name) => !allowed.includes(name))).toEqual([]);
   for (const metric of FUND_METRIC_NAMES) {

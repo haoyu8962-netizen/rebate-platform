@@ -65,6 +65,14 @@ export interface MetricsRegistryOptions {
   readonly collectAgentTraceMissing?: () => Promise<AgentTraceMissingSnapshot>;
   /** The stale W gauge (B2-09ze). Used only on 'worker'; called once per render(). */
   readonly collectWaterStale?: () => Promise<WaterStaleSnapshot>;
+  readonly collectUnsentOver24h?: () => Promise<{
+    readonly over24h: Readonly<Record<string, number>>;
+  }>;
+  readonly collectTransferResent?: () => Promise<{
+    readonly jobs: Readonly<
+      Record<string, { readonly appId: string; readonly createdAtSeconds: number }>
+    >;
+  }>;
   /** The open post-credit diffs gauge (B2-02v). Used only on 'worker'; called once per render(). */
   readonly collectCreditPostcheck?: () => Promise<CreditPostcheckSnapshot>;
   /** The channel recon diff gauge (B2-09zn). Used only on 'worker'; called once per render(). */
