@@ -124,7 +124,8 @@ it(
     for (const flag of ['--resume', '-r', '--continue', '-c', '--fork-session', '--session-id']) {
       expect(argv).not.toContain(flag);
     }
-    expect(after(argv, '--model')).toBe('claude-opus-5-5');
+    // approvals 299: no model version in the script; the default is the CLI alias of the newest Opus.
+    expect(after(argv, '--model')).toBe('opus');
     expect(after(argv, '--output-format')).toBe('stream-json');
     expect(after(argv, '--permission-mode')).toBe('dontAsk');
     // #1046 r1 S0 / S1: no shell at all (no git, no pnpm exec on the host).
@@ -173,7 +174,10 @@ it(
       mode: 'impl',
       phase: 'test',
       engine: 'claude-independent',
-      model: 'claude-opus-5-5',
+      // The model that ran (the init event), not the requested alias.
+      model: 'claude-opus-5-6',
+      model_requested: 'opus',
+      model_source: 'init-event',
       exit_code: 0,
       agent_exit: 0,
       has_output: true,
@@ -495,6 +499,55 @@ it('[approvals 36] codex-run.sh ignores AGENT_ENGINE from the environment', LONG
   expect(argv).toContain('gpt-6.3-astra');
 });
 
+it(
+  '[approvals 299] the model comes from CLAUDE_INDEPENDENT_MODEL as given; meta.json records the one that ran',
+  LONG,
+  () => {
+    const fx = fixture('model');
+    ledger(fx, {});
+    const dryModel = (env: Record<string, string>): string | undefined =>
+      after(decodeDryRun(claudeRun(fx, ['impl', TASK, '--dry-run'], env).stdout), '--model');
+    expect(dryModel({})).toBe('opus');
+    expect(dryModel({ CLAUDE_INDEPENDENT_MODEL: '' })).toBe('opus');
+    for (const model of ['claude-opus-5-5', 'claude-opus-5-6[1m]']) {
+      expect(dryModel({ CLAUDE_INDEPENDENT_MODEL: model })).toBe(model);
+    }
+    const res = claudeRun(fx, ['impl', TASK], {
+      CLAUDE_INDEPENDENT_MODEL: 'claude-opus-5-5',
+      FAKE_CLAUDE_MODEL: 'claude-opus-5-5-20260901',
+    });
+    expect(res.status, res.stderr).toBe(0);
+    expect(after(observedArgv(fx), '--model')).toBe('claude-opus-5-5');
+    expect(readJson(join(fx.run, 'meta.impl.json'))).toMatchObject({
+      model: 'claude-opus-5-5-20260901',
+      model_requested: 'claude-opus-5-5',
+      model_source: 'init-event',
+    });
+    // No model reported: the requested name, marked as such.
+    const silent = claudeRun(fx, ['impl', TASK], { FAKE_CLAUDE_MODEL: '' });
+    expect(silent.status, silent.stderr).toBe(0);
+    expect(readJson(join(fx.run, 'meta.impl.json'))).toMatchObject({
+      model: 'opus',
+      model_requested: 'opus',
+      model_source: 'requested',
+    });
+    // Not a model name: refused before anything starts.
+    rmSync(join(fx.log, 'argv.nul'), { force: true });
+    for (const model of ['--resume', 'claude opus', 'opus\n']) {
+      const bad = claudeRun(fx, ['impl', TASK], { CLAUDE_INDEPENDENT_MODEL: model });
+      expect(bad.status, JSON.stringify(model)).toBe(2);
+      expect(bad.stderr).toContain('CLAUDE_INDEPENDENT_MODEL is not a model name');
+    }
+    expect(existsSync(join(fx.log, 'argv.nul'))).toBe(false);
+    // Codex does not read the variable.
+    const codex = runScript('codex-run.sh', ['impl', TASK, '--dry-run'], fx.env, {
+      CLAUDE_INDEPENDENT_MODEL: 'claude-opus-5-5',
+    });
+    expect(codex.status, codex.stderr).toBe(0);
+    expect(after(decodeDryRun(codex.stdout), '-m')).toBe('gpt-6.3-astra');
+  },
+);
+
 it('[approvals 36] selfcheck reads claude --help and starts no Claude turn', LONG, () => {
   const fx = fixture('selfcheck');
   const res = claudeRun(fx, ['selfcheck']);
@@ -502,7 +555,7 @@ it('[approvals 36] selfcheck reads claude --help and starts no Claude turn', LON
   expect(res.stdout).toContain('ok    claude --help lists --json-schema');
   expect(res.stdout).toContain('ok    prompt review-spec-test.md');
   expect(res.stdout).toContain('selfcheck: ok (no Claude turn was started)');
-  expect(res.stdout).toContain('claude-opus-5-5');
+  expect(res.stdout).toMatch(/^--model\nopus$/m);
   expect(existsSync(join(fx.log, 'argv.nul'))).toBe(false);
   const missing = claudeRun(fx, ['selfcheck'], { FAKE_CLAUDE_SCENARIO: 'help-missing-flag' });
   expect(missing.status).toBe(1);
@@ -761,7 +814,7 @@ it(
     const cols = (lines[1] ?? '').split(',');
     expect(cols.slice(3, 12)).toEqual([
       'claude-independent',
-      'claude-opus-5-5',
+      'claude-opus-5-6',
       'high',
       'contract',
       'GEN-03',

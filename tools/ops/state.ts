@@ -55,7 +55,7 @@
 // - five counters with their own limits (default split of 2026-10-05, ops/approvals.yaml id 19:
 //   Opus implements, Codex writes the rule tests first and reviews):
 //     test       Codex writes the rule / acceptance tests (codex-run.sh impl --phase test)   3
-//     impl       the Claude Opus 5.5 implementation subagent (bumped by the orchestrator)   3
+//     impl       the Claude implementation subagent (bumped by the orchestrator)   3
 //     handover   Codex implements once after the Opus attempts ran out, RV0 / RV1 only
 //                (规划/11 §2.5 超限换家; codex-run.sh impl --phase handover)                 1
 //     spec-test  rule-test review (a fresh Claude subagent since 2026-10-05)                 2

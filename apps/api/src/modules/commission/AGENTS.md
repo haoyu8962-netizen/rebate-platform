@@ -4,7 +4,7 @@
 
 ## 谁能改
 
-- 风险级 RV2（资金，`ops/risk-map.yaml`）。主实现 Claude Opus 5.5 子代理；规则测试作者 Codex（实现前先写、先红）；Codex 新只读会话对抗评审，无未关闭的 S0 / S1 才合并（`ops/approvals.yaml` 第 19、27 条）。
+- 风险级 RV2（资金，`ops/risk-map.yaml`）。主实现 Claude 子代理（型号派工时定，不在仓库里写死，`ops/approvals.yaml` 第 299 条）；规则测试作者 Codex（实现前先写、先红）；Codex 新只读会话对抗评审，无未关闭的 S0 / S1 才合并（`ops/approvals.yaml` 第 19、27 条）。
 - 实现者只写 `src/**/*.test.ts` 单元测试；规则测试在 `test/spec/commission/**`，实现任务不能改删。
 
 ## 依据（只写指针，取值与公式只在 08）

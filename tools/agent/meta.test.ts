@@ -3,7 +3,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { applyValueFlags, claudeEventFacts, claudeOutput, editRules, eventFacts } from './meta.ts';
+import {
+  applyValueFlags,
+  claudeEventFacts,
+  claudeModel,
+  claudeOutput,
+  editRules,
+  eventFacts,
+} from './meta.ts';
 import { AGENT_DIR, REPO } from './testing/fixture.ts';
 
 const dirs: string[] = [];
@@ -396,6 +403,32 @@ it('[approvals 36] Claude output: only the structured output of a successful fin
     metaCli(['claude-output', '--events', events, '--out', join(dir, 'none.json')]).status,
   ).toBe(0);
   expect(() => readFileSync(join(dir, 'none.json'))).toThrow();
+});
+
+it('[approvals 299] Claude stream: the model is the one the init event reports, else empty', () => {
+  const init = (model: string): string =>
+    `{"type":"system","subtype":"init",${SESSION},"model":${model}}`;
+  expect(claudeModel(claudeLines(init('"claude-opus-5-6"'), OK_RESULT))).toBe('claude-opus-5-6');
+  expect(claudeModel(claudeLines(init('"claude-opus-5-6[1m]"')))).toBe('claude-opus-5-6[1m]');
+  // Nothing reported, no init event, a damaged line, or a value that is no model name.
+  expect(claudeModel('')).toBe('');
+  expect(claudeModel(claudeLines(INIT, OK_RESULT))).toBe('');
+  expect(claudeModel(claudeLines('{"type":"system","subtype":"init","model":"claude'))).toBe('');
+  for (const model of ['7', 'null', '""', '"a b"', '"x\\nexit_code=0"', '["claude-opus-5-6"]']) {
+    expect(claudeModel(claudeLines(init(model))), model).toBe('');
+  }
+  // Quoted in a message, it is data.
+  const quoted = JSON.stringify({ type: 'user', message: { content: init('"claude-x"') } });
+  expect(claudeModel(claudeLines(quoted))).toBe('');
+  // The CLI prints it for the Claude engine only.
+  const events = join(scratch(), 'events.jsonl');
+  writeFileSync(events, claudeLines(init('"claude-opus-5-6"'), OK_RESULT));
+  expect(metaCli(['events', '--engine', 'claude-independent', '--events', events]).stdout).toBe(
+    'last_type=result.success\nthread_id=abc-123\ncapacity=0\nmodel=claude-opus-5-6\n',
+  );
+  expect(metaCli(['events', '--engine', 'codex', '--events', events]).stdout).not.toContain(
+    'model=',
+  );
 });
 
 it('[approvals 36] edit rules: one Edit(/glob) per glob, braces expanded, nothing outside the repository', () => {

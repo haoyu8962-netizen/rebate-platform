@@ -1,9 +1,10 @@
 // CT-06zzzzzs (D10-2134): tools/agent/codex-run.sh runs Codex (review and implementation share
 // the one MODEL of the codex engine branch) on gpt-6.3-astra. Only that assignment is pinned, read
-// from the source text; the script is not run. The independent Claude branch keeps its model.
+// from the source text; the script is not run. The independent Claude branch fixes no model
+// (approvals 299): CLAUDE_INDEPENDENT_MODEL, else the CLI alias opus.
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { CLAUDE_INDEPENDENT_MODEL, CODEX_MODEL, CODEX_RUN } from './kit.ts';
+import { CODEX_MODEL, CODEX_RUN } from './kit.ts';
 
 /** The body of the `<label>)` branch of the `case "${AGENT_ENGINE:-}" in … esac` engine switch. */
 function engineBranch(src: string, branch: string): string {
@@ -28,10 +29,10 @@ function modelAssignments(body: string): string[] {
   );
 }
 
-it('[AC-CT-06zzzzzs#6] codex-run.sh: the codex engine branch sets MODEL to gpt-6.3-astra (one assignment); the claude-independent branch keeps claude-opus-5-5', () => {
+it('[AC-CT-06zzzzzs#6] codex-run.sh: the codex engine branch sets MODEL to gpt-6.3-astra (one assignment); the claude-independent branch takes CLAUDE_INDEPENDENT_MODEL, default opus', () => {
   const src = readFileSync(CODEX_RUN, 'utf8');
   expect(modelAssignments(engineBranch(src, 'codex'))).toEqual([CODEX_MODEL]);
   expect(modelAssignments(engineBranch(src, 'claude-independent'))).toEqual([
-    CLAUDE_INDEPENDENT_MODEL,
+    '${CLAUDE_INDEPENDENT_MODEL:-opus}',
   ]);
 });

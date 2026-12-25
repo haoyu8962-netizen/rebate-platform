@@ -13,7 +13,8 @@
 //       capacity_text=<short printable note, e.g. `usage limit, try again at <time>`, or empty>.
 //       claude-independent (ops/approvals.yaml id 36): a `claude -p --output-format stream-json`
 //       stream; last_type is result.success / result.error for its final `result` event (else
-//       the type of the last line), thread_id the session id, capacity also a usage limit.
+//       the type of the last line), thread_id the session id, capacity also a usage limit; one more
+//       line model=<the model the init event reports, or empty> (ops/approvals.yaml id 299).
 //   node meta.ts claude-output --events <file> --out <file>
 //       Writes the structured output of the final successful `result` event to <out>; nothing
 //       when there is none.
@@ -209,6 +210,25 @@ export function claudeEventFacts(eventsText: string, stderrText: string): EventF
   return { lastType, threadId: threadId.replace(/[^A-Za-z0-9_-]/g, ''), capacity };
 }
 
+/**
+ * The model a Claude run reports in its `system` / `init` event, or '' when there is none (or it
+ * is not a plain model name). Only that top-level event counts: message contents are data.
+ */
+export function claudeModel(eventsText: string): string {
+  for (const line of eventsText.split('\n')) {
+    if (!line.includes('"init"')) continue;
+    try {
+      const event: unknown = JSON.parse(line);
+      if (!isObject(event) || event['type'] !== 'system' || event['subtype'] !== 'init') continue;
+      const model = event['model'];
+      return typeof model === 'string' && /^[A-Za-z0-9][\w.:@/[\]-]*$/.test(model) ? model : '';
+    } catch {
+      // A damaged line is no init event.
+    }
+  }
+  return '';
+}
+
 /** The structured output of the final successful result event, or null. */
 export function claudeOutput(eventsText: string): JsonObject | null {
   const result = claudeResult(eventsText);
@@ -374,6 +394,9 @@ function main(argv: readonly string[]): number {
     process.stdout.write(
       `last_type=${lastType}\nthread_id=${facts.threadId}\ncapacity=${facts.capacity ? 1 : 0}\n`,
     );
+    if (engine === 'claude-independent') {
+      process.stdout.write(`model=${claudeModel(eventsText)}\n`);
+    }
     if (withText) {
       const text =
         engine === 'codex' && facts.capacity ? codexCapacityText(eventsText, stderrText) : '';

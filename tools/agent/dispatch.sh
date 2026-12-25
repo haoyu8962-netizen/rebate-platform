@@ -2,7 +2,7 @@
 # dispatch.sh <id> [--handover] — preflight and background launch of one Codex run in impl mode
 # (规划/11 §2.2 后台运行, §2.3 steps 3 and 5, §2.5).
 #
-# Default split since 2026-10-05 (ops/approvals.yaml id 19): Claude Opus 5.5 implements (a
+# Default split since 2026-10-05 (ops/approvals.yaml id 19): Claude implements (a
 # subagent the orchestrator starts, README §10, not this script), Codex writes the rule tests.
 # So this script launches one of two Codex runs:
 #   (default)    test phase: Codex writes red rule tests and NotImplemented skeletons. Refused

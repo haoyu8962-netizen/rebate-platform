@@ -46,6 +46,7 @@ function baseEnv(): NodeJS.ProcessEnv {
     if (key.startsWith('COULI_') || key.startsWith('FAKE_') || key.startsWith('GIT_')) continue;
     if (key === 'CODEX_HOME' || key === 'CODEX_REVIEW_EFFORT') continue;
     if (key === 'CLAUDE_INDEPENDENT_CONFIG_DIR' || key === 'CLAUDE_CONFIG_DIR') continue;
+    if (key === 'CLAUDE_INDEPENDENT_MODEL') continue;
     if (key.startsWith('ANTHROPIC_')) continue;
     env[key] = value;
   }

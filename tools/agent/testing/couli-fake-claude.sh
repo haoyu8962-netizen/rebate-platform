@@ -97,8 +97,11 @@ answer() {
   esac
 }
 
+# The init event names the model that runs, not the alias in --model; FAKE_CLAUDE_MODEL= (empty)
+# leaves it out.
 start_events() {
-  emit "{\"type\":\"system\",\"subtype\":\"init\",$SESSION,\"model\":\"claude-opus-5-5\"}"
+  local model="${FAKE_CLAUDE_MODEL-claude-opus-5-6}"
+  emit "{\"type\":\"system\",\"subtype\":\"init\",$SESSION${model:+,\"model\":\"$model\"}}"
   emit "{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\"},$SESSION}"
 }
 

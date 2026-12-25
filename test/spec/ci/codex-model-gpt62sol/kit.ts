@@ -17,8 +17,26 @@ export const CODEX_MODEL = 'gpt-6.3-astra';
 /** The models before each switch: codex entries recorded with them are still accepted (transition). */
 export const CODEX_MODEL_GPT62 = 'gpt-6.2-sol';
 export const CODEX_MODEL_TRANSITION = 'gpt-6-astra';
-/** The model of the independent Claude engine: unchanged. */
-export const CLAUDE_INDEPENDENT_MODEL = 'claude-opus-5-5';
+/**
+ * Independent Claude: no model is fixed in the repository (owner 2026-12-25, approvals 299). An
+ * entry records the model that ran, any full claude-… name; these are examples, not a list.
+ */
+export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-opus-5-6', 'claude-future-9'] as const;
+/** Model values a claude-independent entry must not carry (every Codex name is refused as well). */
+export const CLAUDE_REFUSED: readonly unknown[] = [
+  '',
+  'gpt-6.2 sol',
+  'opus',
+  'claude',
+  'claude-',
+  'Claude-Opus-5-6',
+  ' claude-opus-5-6',
+  null,
+  0,
+  true,
+  ['claude-opus-5-6'],
+  { model: 'claude-opus-5-6' },
+];
 
 /** Every model name a codex entry may carry during the transition, the new one first. */
 export const CODEX_ACCEPTED = [CODEX_MODEL, CODEX_MODEL_GPT62, CODEX_MODEL_TRANSITION] as const;
@@ -29,7 +47,7 @@ export const CODEX_ACCEPTED = [CODEX_MODEL, CODEX_MODEL_GPT62, CODEX_MODEL_TRANS
  * would stringify to the accepted name).
  */
 export const CODEX_REFUSED: readonly unknown[] = [
-  CLAUDE_INDEPENDENT_MODEL,
+  ...CLAUDE_MODELS,
   '',
   'gpt-6.3 astra',
   'GPT-6.3-ASTRA',

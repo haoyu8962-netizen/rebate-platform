@@ -22,7 +22,7 @@
 # Schemas, prompts and the output validator are read from the trusted root, never from the
 # task worktree. See tools/agent/README.md.
 #
-# Default split since 2026-10-05 (ops/approvals.yaml id 19): Claude Opus 5.5 implements, Codex
+# Default split since 2026-10-05 (ops/approvals.yaml id 19): a Claude subagent implements, Codex
 # writes the rule / acceptance tests first and reviews. impl mode therefore has two phases,
 # recorded as `phase` in meta.json so that tools/ops/state.ts counts them apart:
 #   test      (default) Codex writes red rule tests and NotImplemented skeletons
@@ -93,7 +93,9 @@ case "${AGENT_ENGINE:-}" in
     ;;
   claude-independent)
     SCRIPT_NAME=claude-run.sh
-    MODEL='claude-opus-5-5'
+    # Not fixed here (owner decision 2026-12-25, ops/approvals.yaml id 299): the caller's choice,
+    # else the CLI alias of the newest Opus. meta.json records the model that actually ran.
+    MODEL="${CLAUDE_INDEPENDENT_MODEL:-opus}"
     REVIEW_OUT_NAME=review-claude-independent.json
     DONE_EVENT=result.success
     ;;
@@ -113,6 +115,7 @@ REVIEW_TIMEOUT_MIN=15 # 规划/11 §2.2: hard timeout, review
 IMPL_IDLE_SECS=300    # 规划/11 §2.2: inactivity threshold, implementation
 REVIEW_IDLE_SECS=720  # 规划/11 §2.2: inactivity threshold, review
 CAPACITY_TEXT='Selected model is at capacity'
+CLAUDE_MODEL_PATTERN='^[A-Za-z0-9][][A-Za-z0-9._:@/-]*$'
 REF_PATTERN='^[A-Za-z0-9][A-Za-z0-9._/@^~-]*$'
 
 MODE=''
@@ -172,6 +175,8 @@ usage: claude-run.sh impl   <id> [--phase test] [--worktree <dir>] [--timeout-mi
        the trusted ledger's commit of the previous round (the baseline of the ledger delta)
 env:   CLAUDE_INDEPENDENT_CONFIG_DIR  Claude configuration directory (the account) of the fresh
                                       context, passed as CLAUDE_CONFIG_DIR; unset: the current one
+       CLAUDE_INDEPENDENT_MODEL       model passed to claude --model as given; unset: opus (the
+                                      newest Opus). meta.json records the model that actually ran
 exit:  0 usable output | 10 no usable output | 11 model capacity or usage limit
        12 position assertion failed | 13 review needs a human (S0/S1 judged out of scope)
        124 timeout | 2 usage error or refused argument
@@ -480,8 +485,17 @@ resolve_codex_bin() {
   if is_under_tmp "$real"; then
     refuse "$name on PATH resolves to $real, under a temp directory"
   fi
+  resolve_claude_model
   resolve_claude_account
   resolve_codex_account
+}
+
+# claude-independent: the requested model is passed on as given; only a value that cannot be a
+# model name (spaces, control characters, a leading dash read as an option) is refused.
+resolve_claude_model() {
+  [ "$AGENT_ENGINE" = claude-independent ] || return 0
+  [[ "$MODEL" =~ $CLAUDE_MODEL_PATTERN ]] ||
+    fail_usage "CLAUDE_INDEPENDENT_MODEL is not a model name: $MODEL"
 }
 
 # claude-independent (ops/approvals.yaml id 36): which Claude account runs the fresh context is
@@ -1077,7 +1091,7 @@ write_claude_context() {
 # Sets CODEX_ARGV. Arguments: worktree, run directory, prompt. This is the command of 规划/11 §2.4.
 # claude-independent: `claude -p` in the worktree (the supervisor starts it there), a new
 # session every time (never --resume / --continue, not persisted), no user, project or plugin
-# configuration (--safe-mode, --restricted, no MCP, no skills), model claude-opus-5-5, the
+# configuration (--safe-mode, --restricted, no MCP, no skills), model $MODEL, the
 # trusted schema as --json-schema; the answer is the `structured_output` of the `result` event.
 build_argv() {
   local wt="$1" run="$2" prompt="$3"
@@ -1844,7 +1858,9 @@ run_task() {
     meta_args+=(--str "codex_version=$codex_version" --str "codex_account=$CODEX_ACCOUNT"
       --bool "codex_account_explicit=$account_explicit")
   else
-    meta_args+=(--str "agent_version=$codex_version" --str "config_dir=$CLAUDE_ACCOUNT_DIR")
+    # `model` is the requested name until the stream reports the one that runs (approvals 299).
+    meta_args+=(--str "agent_version=$codex_version" --str "config_dir=$CLAUDE_ACCOUNT_DIR"
+      --str "model_requested=$MODEL" --str model_source=requested)
   fi
   if [ "$MODE" = review ]; then
     meta_args+=(--str "review_type=$REVIEW_TYPE" --str "base=$BASE_SHA" --str "risk=$TASK_RISK")
@@ -1941,16 +1957,23 @@ run_task() {
   # Event facts. The `-o` file is only looked at once no process of the group is alive.
   # capacity_text (CT-06zzzz, D10-993): a short note for the exit-11 log line, e.g. the time a
   # Codex usage limit ends as Codex wrote it; meta.ts extracts and cleans it (empty when none).
-  local last_type=none thread_id='' capacity=0 capacity_text=''
+  local last_type=none thread_id='' capacity=0 capacity_text='' actual_model=''
   while IFS='=' read -r key value; do
     case "$key" in
       last_type) last_type="$value" ;;
       thread_id) thread_id="$value" ;;
       capacity) capacity="$value" ;;
       capacity_text) capacity_text="$value" ;;
+      model) actual_model="$value" ;;
     esac
   done < <(node "$SELF_DIR/meta.ts" events --engine "$AGENT_ENGINE" --events "$EVENTS" --err "$ERR" \
     --capacity-text)
+  # claude-independent: the model the init event reports replaces the requested name in meta.json;
+  # without one, `model` stays the requested name and model_source says so.
+  local model_meta=()
+  if [ "$AGENT_ENGINE" = claude-independent ] && [ -n "$actual_model" ]; then
+    model_meta=(--str "model=$actual_model" --str model_source=init-event)
+  fi
   # claude-independent: the answer is the structured output of the final `result` event; it is
   # written to the output file only once the whole group is gone (no late writer).
   if [ "$AGENT_ENGINE" = claude-independent ] && [ "$group_gone" = 1 ]; then
@@ -2059,7 +2082,7 @@ run_task() {
     --num "escaped_killed=$escaped" --num "descendants_left=$descendants_left" \
     --str "validation=$validated" --lines "validation_messages=$WORK/validate.txt" \
     --list "position_changed=$changed" --bool "other_task_branches_changed=$other_tasks" \
-    ${format_meta[@]+"${format_meta[@]}"} || meta_rc=$?
+    ${model_meta[@]+"${model_meta[@]}"} ${format_meta[@]+"${format_meta[@]}"} || meta_rc=$?
   if [ "$meta_rc" != 0 ]; then
     if [ "$final" = 13 ]; then
       log "warning: meta.json was not updated (tools/agent/meta.ts merge exit $meta_rc); the result stays 13 (需人工核)"
@@ -2253,8 +2276,15 @@ run_canary() {
       reason="apply.ts failed (exit $rc, see $dir/apply.log)"
     fi
   fi
+  # claude-independent: the model the canary review actually ran on, from its own meta.json; the
+  # requested name when no review ran.
+  local canary_model=''
+  if [ "$AGENT_ENGINE" = claude-independent ] && [ -f "$dir/meta.json" ]; then
+    canary_model="$(node "$SELF_DIR/meta.ts" get --file "$dir/meta.json" model 2>/dev/null || true)"
+  fi
   local record_args=(--csv "$RUNS/metrics/review-canary-v2.csv" --meta-out "$dir/meta.canary.json"
-    --task "$TASK" --round "$round" --engine "$AGENT_ENGINE" --model "$MODEL" --effort "$effort"
+    --task "$TASK" --round "$round" --engine "$AGENT_ENGINE"
+    --model "${canary_model:-$MODEL}" --effort "$effort"
     --review-type "$REVIEW_TYPE" --duration "$(($(date +%s) - started))" --run "$n"
     --mutation "$dir/mutation.json" --reason "$reason")
   if [ -n "$review_file" ]; then record_args+=(--review "$review_file"); fi
