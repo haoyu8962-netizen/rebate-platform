@@ -11,7 +11,7 @@ export interface MoneyTextProps {
 
 export function MoneyText({ fen, signed = false }: MoneyTextProps): ReactElement {
   return (
-    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+    <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
       {fen === null ? componentsTexts.placeholder : formatYuanAdmin(fen, { signed })}
     </span>
   );

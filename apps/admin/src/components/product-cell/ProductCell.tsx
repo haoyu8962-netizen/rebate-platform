@@ -1,10 +1,12 @@
-// F1-07ec: the product of an order row: picture, platform icon and single-line title (full title
-// on hover), tags, then one line each for the paid amount, commission rate, estimated commission,
-// shop and paid time. A null or missing field hides its whole line (no label, no placeholder);
-// zero amounts and a zero rate are values and show. Amounts go through MoneyText; the rate in bp
-// is only turned into percentage text for display and never takes part in an amount calculation.
+// F1-07ec: the product of an order row: picture (40 × 40), platform icon and single-line title (full
+// title on hover), tags, then one line each for the paid amount, commission rate, estimated
+// commission, shop and paid time. A null or missing field hides its whole line (no label, no
+// placeholder); zero amounts and a zero rate are values and show. Amounts go through MoneyText; the
+// rate in bp is only turned into percentage text for display and never takes part in an amount
+// calculation.
+import { PictureOutlined } from '@ant-design/icons';
 import { Flex, Tag, Typography, theme } from 'antd';
-import type { CSSProperties, ReactElement, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { componentsTexts } from '../../texts/components.ts';
 import { MoneyText } from '../money-text/index.ts';
 
@@ -41,6 +43,33 @@ function Line({ label, children }: { readonly label: string; readonly children: 
       <Typography.Text type="secondary">{label}</Typography.Text>{' '}
       <span style={{ fontVariantNumeric: 'tabular-nums' }}>{children}</span>
     </div>
+  );
+}
+
+/** The picture, or a neutral box of the same size once it failed to load. */
+function Picture({ url }: { readonly url: string }): ReactElement {
+  const { token } = theme.useToken();
+  const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
+  const box: CSSProperties = {
+    width: token.controlHeightLG,
+    height: token.controlHeightLG,
+    borderRadius: token.borderRadiusSM,
+    background: token.colorFillTertiary,
+    flex: 'none',
+  };
+  if (failedUrl === url)
+    return (
+      <Flex align="center" justify="center" style={box}>
+        <PictureOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
+      </Flex>
+    );
+  return (
+    <img
+      src={url}
+      alt=""
+      style={{ ...box, objectFit: 'cover' }}
+      onError={() => setFailedUrl(url)}
+    />
   );
 }
 
@@ -92,13 +121,6 @@ export function ProductCell(props: ProductCellProps): ReactElement | null {
   const hasImage = present(imageUrl);
   if (!hasTitle && !hasImage && !hasIcon && tags.length === 0 && lines.length === 0) return null;
 
-  const picture: CSSProperties = {
-    width: token.controlHeightLG * 1.5,
-    height: token.controlHeightLG * 1.5,
-    objectFit: 'cover',
-    borderRadius: token.borderRadiusSM,
-    flex: 'none',
-  };
   const icon: CSSProperties = { width: token.fontSize, height: token.fontSize, flex: 'none' };
   const singleLine: CSSProperties = {
     display: 'block',
@@ -109,8 +131,12 @@ export function ProductCell(props: ProductCellProps): ReactElement | null {
   };
 
   return (
-    <Flex gap="small" align="flex-start" style={{ minWidth: 0 }}>
-      {hasImage ? <img src={imageUrl} alt="" style={picture} /> : null}
+    <Flex
+      gap="small"
+      align={tags.length === 0 && lines.length === 0 ? 'center' : 'flex-start'}
+      style={{ minWidth: 0 }}
+    >
+      {hasImage ? <Picture url={imageUrl} /> : null}
       <Flex vertical gap="small" style={{ minWidth: 0, flex: 1 }}>
         {hasTitle || hasIcon ? (
           <Flex gap="small" align="center" style={{ minWidth: 0 }}>

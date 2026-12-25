@@ -32,7 +32,7 @@ export const shellTexts = {
 // 契约里仍标 planned 的接口（D10-284）：页面 / 页签占位与置灰按钮的标记。
 export const plannedTexts = {
   title: '功能开发中',
-  description: '这项功能的接口还在开发，上线后这里会自动恢复。',
+  description: '接口还在开发。',
 } as const;
 
 const timeToExit = (minutes: number, seconds: number): string =>

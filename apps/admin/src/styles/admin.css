@@ -1,11 +1,8 @@
 /* Admin shell layout only (规划/03 §9.1): antd + theme.ts; colours from @couli/ui-tokens. */
 @import '@couli/ui-tokens/tokens.css';
 
-html,
 body {
   margin: 0;
-}
-body {
   background-color: var(--color-background-admin-canvas);
 }
 .admin-shell {
@@ -29,9 +26,8 @@ body {
   border-radius: var(--radius-small);
   background-color: var(--color-brand-primary);
   color: var(--color-text-inverse);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   font-weight: var(--font-weight-semibold);
 }
 .admin-nav-heading,
@@ -39,6 +35,10 @@ body {
   margin: 0;
   font: inherit;
   color: inherit;
+}
+.admin-nav-menu a[aria-current='page'] {
+  color: var(--color-brand-emphasis);
+  font-weight: var(--font-weight-semibold);
 }
 .admin-header {
   box-shadow: inset 0 -1px 0 var(--color-border-subtle);

@@ -1,34 +1,46 @@
-// F1-07ec: status tabs above a list. A tab with a positive count carries it as a badge; zero or
-// no count shows the label only. The selected tab follows `activeKey`; a click only reports the
-// tab's key to the caller.
-import { Badge, Flex, Tabs } from 'antd';
-import type { ReactElement } from 'react';
+// F1-07ec: status tabs above a list, at the top of its flush card. A positive count follows the
+// label as plain secondary text; zero or no count shows the label only. The selected tab follows
+// `activeKey`; a click only reports the tab's key to the caller.
+import { Tabs, Typography, theme } from 'antd';
+import type { ReactElement, ReactNode } from 'react';
 
 export interface StatusTabsProps {
   readonly items: readonly {
     readonly key: string;
-    readonly label: string;
-    readonly count?: number;
+    readonly label: ReactNode;
+    readonly count?: number | undefined;
   }[];
   readonly activeKey: string;
   readonly onChange: (key: string) => void;
+  /** Right end of the bar: column settings, refresh, a HelpTip (never inside a tab). */
+  readonly extra?: ReactNode;
+  readonly size?: 'small' | 'middle' | 'large' | undefined;
 }
 
-export function StatusTabs({ items, activeKey, onChange }: StatusTabsProps): ReactElement {
+export function StatusTabs({
+  items,
+  activeKey,
+  onChange,
+  extra,
+  size = 'middle',
+}: StatusTabsProps): ReactElement {
+  const { token } = theme.useToken();
   return (
     <Tabs
+      size={size}
       activeKey={activeKey}
       onChange={onChange}
-      items={items.map((item) => ({
-        key: item.key,
+      tabBarExtraContent={extra}
+      tabBarStyle={{ marginBottom: 0, paddingInline: token.padding }}
+      items={items.map(({ key, label, count }) => ({
+        key,
         label:
-          item.count !== undefined && item.count > 0 ? (
-            <Flex align="center" gap="small">
-              <span>{item.label}</span>
-              <Badge count={item.count} overflowCount={Number.MAX_SAFE_INTEGER} />
-            </Flex>
+          count !== undefined && count > 0 ? (
+            <>
+              {label} <Typography.Text type="secondary">{count}</Typography.Text>
+            </>
           ) : (
-            item.label
+            label
           ),
       }))}
     />

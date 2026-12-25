@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { Alert, Flex, Input, Typography, type InputRef } from 'antd';
+import { useDigitCapture } from './useDigitCapture.ts';
 import './otp-input.css';
 
 export const OTP_LENGTH = 6;
@@ -21,6 +22,8 @@ export interface OtpInputProps {
   hint: string;
   autoFocus?: boolean;
   invalid?: boolean;
+  /** While a code is being checked. */
+  disabled?: boolean;
   /** Error line under the cells (antd Alert, `role=alert`), linked to the input with the hint. */
   error?: string | undefined;
   inputRef?: Ref<HTMLInputElement>;
@@ -38,7 +41,18 @@ export function sanitizeOtp(raw: string): string {
  * six decorative cells (规划/03 §9.1–9.2). Pasted text is cleaned before maxlength can cut it.
  */
 export function OtpInput(props: OtpInputProps): ReactElement {
-  const { value, onChange, label, hint, autoFocus, invalid, error, inputRef, onEnter } = props;
+  const {
+    value,
+    onChange,
+    label,
+    hint,
+    autoFocus,
+    invalid,
+    disabled = false,
+    error,
+    inputRef,
+    onEnter,
+  } = props;
   const inputId = useId();
   const hintId = useId();
   const errorId = useId();
@@ -46,6 +60,9 @@ export function OtpInput(props: OtpInputProps): ReactElement {
   const antdRef = useRef<InputRef>(null);
   // Callers keep a plain HTMLInputElement ref (focus after a wrong code).
   useImperativeHandle(inputRef, () => antdRef.current?.input as HTMLInputElement, []);
+  const elementRef = useRef<HTMLInputElement>(null);
+  useImperativeHandle(elementRef, () => antdRef.current?.input as HTMLInputElement, []);
+  useDigitCapture(elementRef);
   const digits = sanitizeOtp(value);
   const active = Math.min(digits.length, OTP_LENGTH - 1);
 
@@ -97,6 +114,7 @@ export function OtpInput(props: OtpInputProps): ReactElement {
           maxLength={OTP_LENGTH}
           value={digits}
           autoFocus={autoFocus}
+          disabled={disabled}
           status={invalid ? 'error' : ''}
           aria-invalid={invalid ? true : undefined}
           aria-describedby={error === undefined ? hintId : `${errorId} ${hintId}`}

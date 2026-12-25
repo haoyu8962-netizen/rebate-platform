@@ -90,6 +90,10 @@ const FONT_SIZE = tokenPx(tokenValues.light.font.size.footnote);
 const RADIUS = tokenPx(tokenValues.light.radius.small);
 const MENU_ITEM_MARGIN_INLINE = tokenPx(tokenValues.light.space['2']);
 const BUTTON_PADDING_INLINE = tokenPx(tokenValues.light.space['4']);
+const FORM_ITEM_GAP = tokenPx(tokenValues.light.space['6']);
+const FORM_LABEL_GAP = tokenPx(tokenValues.light.space['2']);
+// TODO(规划/11 §7.1): 按钮高 36 改读 admin.* 令牌 — blocked on DSX-105
+const CONTROL_HEIGHT = 36;
 
 type ComponentTokens = NonNullable<ThemeConfig['components']>;
 
@@ -135,9 +139,8 @@ function componentColors(style: CSSStyleDeclaration) {
       defaultBg: neutralBg,
       colorBorder: neutralBg,
       defaultColor: read('--color-status-pending-text'),
-      // Work in progress: outlined, so it does not read like the flat neutral tag of an ended state.
+      // Work in progress: primary text, so it does not read like the neutral tag of an ended state.
       colorInfo: read('--color-text-primary'),
-      colorInfoBorder: read('--color-border-control'),
     }),
     // Selected button radio: brand colour as text, as for the tabs.
     Radio: all({
@@ -201,23 +204,23 @@ export function createAntdTheme(
     },
     components: {
       Button: {
-        // TODO(规划/11 §7.1): 按钮高 36 改读 admin.* 令牌 — blocked on DSX-105
-        controlHeight: 36,
+        controlHeight: CONTROL_HEIGHT,
         fontWeight: 600,
         paddingInline: BUTTON_PADDING_INLINE,
         ...shades.Button,
       },
-      // One height for form controls; filter cards use FILTER_THEME (components/filter-bar).
-      Input: { controlHeight: 40 },
-      Select: { controlHeight: 40 },
-      DatePicker: { controlHeight: 40 },
+      // One height for buttons and form controls.
+      Input: { controlHeight: CONTROL_HEIGHT },
+      InputNumber: { controlHeight: CONTROL_HEIGHT },
+      Select: { controlHeight: CONTROL_HEIGHT },
+      DatePicker: { controlHeight: CONTROL_HEIGHT },
       Tabs: shades.Tabs,
       Pagination: shades.Pagination,
       Tag: shades.Tag,
       Radio: shades.Radio,
       Steps: shades.Steps,
       Table: { cellPaddingBlock: 12, ...shades.Table },
-      Form: { itemMarginBottom: 20, verticalLabelPadding: '0 0 6px' },
+      Form: { itemMarginBottom: FORM_ITEM_GAP, verticalLabelPadding: `0 0 ${FORM_LABEL_GAP}px` },
       // Shell (design-hifi Adm* boards): 220 wide light sider, 56 high header on the surface.
       Layout: {
         headerHeight: 56,
@@ -225,10 +228,10 @@ export function createAntdTheme(
         ...(colors.colorBgContainer === undefined ? {} : { headerBg: colors.colorBgContainer }),
         ...(colors.colorBgLayout === undefined ? {} : { bodyBg: colors.colorBgLayout }),
       },
-      // Sider menu: 32 high items, 4 apart; the selected item uses the brand tint tokens.
+      // Sider menu: 32 high items with no gap; the selected item uses the brand tint tokens.
       Menu: {
         itemHeight: 32,
-        itemMarginBlock: 4,
+        itemMarginBlock: 0,
         itemMarginInline: MENU_ITEM_MARGIN_INLINE,
         groupTitleFontSize: 12,
         activeBarBorderWidth: 0,
