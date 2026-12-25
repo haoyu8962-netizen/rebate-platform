@@ -109,7 +109,9 @@ export function ReverseDialog({
     onClose();
   };
   const discard = useDiscard({
-    dirty: note !== '' && !write.undetermined,
+    dirty: note !== '',
+    unanswered: write.undetermined,
+    content: note,
     disabled: write.busy || locked,
     text: w.cancel,
     onClose: close,

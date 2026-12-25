@@ -443,7 +443,9 @@ function ReviewDialog({
   const touched = reason !== undefined || note !== '';
   const discard = useDiscard({
     buttonAsks: false,
-    dirty: touched && !earlier,
+    dirty: touched,
+    unanswered: earlier,
+    content: JSON.stringify([reason, note]),
     disabled: write.phase === 'sending',
     text: t.cancel,
     onClose,

@@ -351,9 +351,11 @@ function AddPhoneDialog({
   };
 
   const filled = phone !== '' || reason !== '';
-  // 结果未知后照旧直接关闭（可能已经生效）。
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
   const discard = useDiscard({
-    dirty: filled && refusal !== t.networkUnknown,
+    dirty: filled,
+    unanswered: refusal === t.networkUnknown,
+    content: JSON.stringify([phone, reason]),
     disabled: busy,
     text: t.cancel,
     onClose,

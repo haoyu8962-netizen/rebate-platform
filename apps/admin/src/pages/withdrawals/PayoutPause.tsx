@@ -404,7 +404,9 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
   });
   const discard = useDiscard({
     buttonAsks: false,
-    dirty: reason !== '' && !earlier,
+    dirty: reason !== '',
+    unanswered: earlier,
+    content: reason,
     disabled: sending,
     text: t.cancel,
     onClose: onCancel,

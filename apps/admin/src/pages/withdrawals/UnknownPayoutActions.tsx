@@ -459,7 +459,9 @@ function ResolveDialog({
 
   const discard = useDiscard({
     buttonAsks: false,
-    dirty: !untouched && !write.unsure,
+    dirty: !untouched,
+    unanswered: write.unsure,
+    content: JSON.stringify(draft),
     disabled: sending,
     text: t.cancel,
     onClose,

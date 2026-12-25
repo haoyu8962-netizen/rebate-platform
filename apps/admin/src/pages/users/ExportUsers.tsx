@@ -204,8 +204,14 @@ function ExportDialog({
   };
 
   // After an unknown outcome the way out to 【导出记录】 stays open.
-  const dirty = unmasked && failure?.unknown !== true;
-  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
+  const discard = useDiscard({
+    dirty: unmasked,
+    unanswered: failure?.unknown === true,
+    content: JSON.stringify([unmasked, reason]),
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   return (
     <>

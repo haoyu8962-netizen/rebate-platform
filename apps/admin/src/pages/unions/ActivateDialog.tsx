@@ -171,9 +171,11 @@ export function ActivateDialog({
 
   const item = (field: Field) => fieldStatus(errors[field]);
   const filled = time !== '' || evidence !== undefined || reason !== '';
-  // 结果未知后照旧直接关闭（可能已经生效）。
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
   const discard = useDiscard({
-    dirty: filled && message !== t.networkUnknown,
+    dirty: filled,
+    unanswered: message === t.networkUnknown,
+    content: JSON.stringify([time, evidence?.name, evidence?.size, reason]),
     disabled: busy,
     text: t.cancel,
     onClose,

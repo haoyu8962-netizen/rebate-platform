@@ -110,9 +110,11 @@ export function RetireDialog({
     stepUp.ask({ operation, run: (token) => void send(payload, token) });
   };
 
-  // 结果未知后照旧直接关闭（可能已经生效）。
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
   const discard = useDiscard({
-    dirty: reason !== '' && message !== t.networkUnknown,
+    dirty: reason !== '',
+    unanswered: message === t.networkUnknown,
+    content: reason,
     disabled: busy,
     text: t.cancel,
     onClose,

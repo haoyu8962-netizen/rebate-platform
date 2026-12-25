@@ -235,9 +235,11 @@ export function PidFormDialog({
     pid !== (row?.pid ?? '') ||
     scene !== row?.pid_scene ||
     reason !== '';
-  // 结果未知后照旧直接关闭（可能已经生效）。
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
   const discard = useDiscard({
-    dirty: filled && message?.type !== 'warning',
+    dirty: filled,
+    unanswered: message?.type === 'warning',
+    content: JSON.stringify([platform, account, site, pid, scene, reason]),
     disabled: busy,
     text: t.cancel,
     onClose,

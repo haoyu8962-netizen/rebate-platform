@@ -117,12 +117,15 @@ export function InviterChangeDialog({
     write.start(payload);
   };
 
-  // 结果未知后照旧直接关闭：内容已经发出。
-  const dirty =
-    !locked &&
-    (mode !== 'set' || inviter.trim() !== '' || reason !== '') &&
-    failure?.unknown !== true;
-  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
+  // 结果未知后内容已经发出，直接关闭；又改过才问。
+  const discard = useDiscard({
+    dirty: !locked && (mode !== 'set' || inviter.trim() !== '' || reason !== ''),
+    unanswered: failure?.unknown === true,
+    content: JSON.stringify([mode, inviter, reason]),
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   const current = user.inviter_user_id;
   const code = { fontFamily: token.fontFamilyCode } as const;

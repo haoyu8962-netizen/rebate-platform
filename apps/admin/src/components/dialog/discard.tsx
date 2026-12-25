@@ -10,6 +10,12 @@ export interface DiscardOptions {
   /** The dialog holds input that closing would lose. */
   readonly dirty: boolean;
   readonly disabled?: boolean;
+  /**
+   * A submission has no definite answer yet: what was sent is not input to lose, so only an edit of
+   * `content` (every field, as one string) after that is asked about.
+   */
+  readonly unanswered?: boolean;
+  readonly content?: string;
   /** False: 【取消】 closes at once and only the close icon asks (pinned by frozen tests). */
   readonly buttonAsks?: boolean;
   /** The words of the button. */
@@ -20,6 +26,8 @@ export interface DiscardOptions {
 export function useDiscard({
   dirty,
   disabled = false,
+  unanswered = false,
+  content = '',
   buttonAsks = true,
   text,
   onClose,
@@ -30,16 +38,19 @@ export function useDiscard({
   readonly button: ReactElement;
 } {
   const [asking, setAsking] = useState(false);
+  const [sent, setSent] = useState<string>();
+  if (unanswered !== (sent !== undefined)) setSent(unanswered ? content : undefined);
+  const losing = dirty && (!unanswered || (sent !== undefined && sent !== content));
   const close = () => {
     if (disabled) return;
-    if (dirty) setAsking(true);
+    if (losing) setAsking(true);
     else onClose();
   };
   return {
     close,
     button: (
       <Popconfirm
-        open={asking && dirty && !disabled}
+        open={asking && losing && !disabled}
         title={t.title}
         okText={t.ok}
         cancelText={t.keep}

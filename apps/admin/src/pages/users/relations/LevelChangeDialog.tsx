@@ -87,9 +87,15 @@ export function LevelChangeDialog({
     write.start(payload);
   };
 
-  // 结果未知后照旧直接关闭：内容已经发出。
-  const dirty = (level !== undefined || reason !== '') && failure?.unknown !== true;
-  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
+  // 结果未知后内容已经发出，直接关闭；又改过才问。
+  const discard = useDiscard({
+    dirty: level !== undefined || reason !== '',
+    unanswered: failure?.unknown === true,
+    content: JSON.stringify([level, reason]),
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   const inviter = user.inviter_user_id;
   const code = { fontFamily: token.fontFamilyCode } as const;

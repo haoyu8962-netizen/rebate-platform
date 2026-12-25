@@ -129,9 +129,11 @@ export function CredentialDialog({
 
   const item = (field: Field) => fieldStatus(errors[field]);
   const noted = expires !== '' || reason !== '';
-  // 只填了凭据时【取消】直接关闭并清掉（AC-F1-10ga-MANUAL#4）；结果未知后照旧直接关闭。
+  // 只填了凭据时【取消】直接关闭并清掉（AC-F1-10ga-MANUAL#4）；结果未知后直接关闭，又改过才问。
   const discard = useDiscard({
-    dirty: noted && message !== t.networkUnknown,
+    dirty: noted,
+    unanswered: message === t.networkUnknown,
+    content: JSON.stringify([expires, reason]),
     disabled: busy,
     text: t.cancel,
     onClose,

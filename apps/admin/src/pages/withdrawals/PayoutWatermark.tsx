@@ -357,7 +357,9 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
   });
   const discard = useDiscard({
     buttonAsks: false,
-    dirty: !untouched && !earlier,
+    dirty: !untouched,
+    unanswered: earlier,
+    content: JSON.stringify(draft),
     disabled: sending,
     text: t.cancel,
     onClose: onCancel,

@@ -348,7 +348,7 @@ it('[AC-ADMUI-FIX-money-out#10] 红冲：没填时【取消】直接关；填了
   expect(submit).not.toHaveBeenCalled();
 });
 
-it('[AC-ADMUI-FIX-money-out#11] 红冲与新建调账：上次提交收到 5xx 而未锁定时，写明可能已经生效；红冲此时【取消】照旧直接关', () => {
+it('[AC-ADMUI-FIX-money-out#11] 红冲与新建调账：上次提交收到 5xx 而未锁定时，写明可能已经生效；之后又改了备注，【取消】先问', async () => {
   undetermined = true;
   const onClose = vi.fn();
   render(
@@ -366,7 +366,8 @@ it('[AC-ADMUI-FIX-money-out#11] 红冲与新建调账：上次提交收到 5xx �
   expect(dialog.getByText(w.unsettled)).toBeTruthy();
   fireEvent.change(dialog.getByLabelText(w.reverse.noteLabel), { target: { value: '录错' } });
   fireEvent.click(dialog.getByRole('button', { name: w.cancel }));
-  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText(discard.title)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
   cleanup();
   expect(within(renderCreate(() => {})).getByText(w.unsettled)).toBeTruthy();
 });

@@ -136,6 +136,8 @@ interface ShellProps {
   readonly write: SettleWrite;
   readonly operation: string;
   readonly details: readonly string[];
+  /** An earlier submit without a definite answer. */
+  readonly warning?: string | undefined;
   readonly error: string | undefined;
   readonly onClose: () => void;
   readonly onSubmit: () => void;
@@ -188,6 +190,9 @@ function WriteShell(props: ShellProps): ReactElement {
         >
           <Flex vertical gap={12}>
             {props.children}
+            {props.warning === undefined ? null : (
+              <Alert type="warning" showIcon role="alert" message={props.warning} />
+            )}
             {props.error === undefined ? null : (
               <Alert type="error" showIcon role="alert" message={props.error} />
             )}
@@ -543,8 +548,10 @@ export function SupplementDialog({
   const preset = platforms.length === 1 ? platforms[0] : undefined;
   const [platform, setPlatform] = useState<PlatformCode | undefined>(preset);
   const [error, setError] = useState<string>();
-  // A submit of this dialog may have taken effect: its key only goes with the platform sent.
-  const [locked, setLocked] = useState(false);
+  // A submit of this dialog may have taken effect: its key only goes with the platform sent, and
+  // its notice stays whatever a later submit is answered.
+  const [earlier, setEarlier] = useState<string>();
+  const locked = earlier !== undefined;
 
   const write = useSettleWrite<SupplementResult>({
     onDone: (result) => {
@@ -559,8 +566,11 @@ export function SupplementDialog({
       );
     },
     onFailed: (cause) => {
-      if (supplementUnknown(cause)) setLocked(true);
-      setError(supplementFailure(cause));
+      const text = supplementFailure(cause);
+      if (supplementUnknown(cause)) {
+        setEarlier(text);
+        setError(undefined);
+      } else setError(text);
     },
   });
 
@@ -583,6 +593,7 @@ export function SupplementDialog({
       operation={s.operation(bill.bill_id, platform === undefined ? '' : platformLabel(platform))}
       details={[]}
       dirty={platform !== preset && !locked}
+      warning={earlier}
       error={error}
       onClose={onClose}
       onSubmit={submit}

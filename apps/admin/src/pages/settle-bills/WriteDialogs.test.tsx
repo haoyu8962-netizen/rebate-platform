@@ -222,6 +222,21 @@ it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、
   expect(second!.body).toBe(first!.body);
 });
 
+it('[AC-ADMUI-FIX-money-books#9] 发起补充批次结果未知后再提交被拒（10403）：可能已经生成的提示还在，另写这次的原因', async () => {
+  const server = createServer([badGateway, () => envelope(10403, null, 403)]);
+  await mount(
+    server.fetch,
+    <SupplementDialog bill={BILL} onClose={() => {}} onFinished={() => {}} />,
+  );
+  const title = t.supplement.title(BILL_ID);
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() => expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.unknown));
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() => expect(server.writes(SUPPLEMENT)).toHaveLength(2));
+  await waitFor(() => expect(dialogsTitled(title)[0]?.textContent).toContain(t.forbidden));
+  expect(dialogsTitled(title)[0]!.textContent).toContain(t.supplement.unknown);
+});
+
 it('[AC-F1-08co-UNIT#6] 驳回收不带外壳的 502：交回页面提示结果未知，只写一次、不自动重发', async () => {
   const server = createServer([badGateway]);
   const finished = vi.fn<(notice: WriteNotice) => void>();
