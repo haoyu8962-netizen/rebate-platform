@@ -1,5 +1,5 @@
 // 消息中心页（F1-04c）的文案。先取契约字典 contracts/texts.default.json（经 t()），字典还没有的键
-// 用这里的包内默认：页标题与列表状态句按规格 design/specs/app-messages.md 与画板措辞（08 无键，
+// 用这里的包内默认：列表状态句按规格 design/specs/app-messages.md 与画板措辞（08 无键，
 // 由编排者登记补键）；字典补上后以字典为准。消息标题与正文由服务端渲染（BR-TEXT-09、BR-TEXT-23）。
 import { t } from '../shared/texts.ts';
 
@@ -23,13 +23,27 @@ export function messagesText(key: string, params: Readonly<Record<string, string
   );
 }
 
-/** 08 没有字典键的页面文字（编排者登记补键）。 */
+/** 页面文字，未登记的键暂用包内文案。 */
 export const messagesTexts = {
   /** 页标题（画板 Messages 导航栏；08 inbox.title.* 是消息种类标题，不是页标题）。 */
-  title: '消息中心',
-  /** BR-TEXT-11 相对日期词。 */
-  today: '今天',
-  yesterday: '昨天',
+  title: t('messages.title'),
+  categories: {
+    all: '全部',
+    orders: '订单',
+    earnings: '收益',
+    notices: '公告',
+    account: '账号',
+    other: '其他',
+  },
+  filter: '按消息类型筛选',
+  more: '加载更多消息',
+  allCategories: '（所有类别）',
+  unreadCount: (count: number, partial: boolean): string =>
+    count > 0
+      ? (partial ? '已加载消息中' : '') + '有 ' + count + ' 条未读'
+      : partial
+        ? '已加载的消息均已读'
+        : '消息均已读',
   /** 全部加载完后的到底提示。 */
   end: '没有更多消息了',
   /** 下一页加载失败；已显示的消息保留。 */

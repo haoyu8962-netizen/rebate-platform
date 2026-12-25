@@ -50,7 +50,7 @@ describe('formatFen', () => {
     expect(formatFen(0)).toBe('¥0');
     expect(formatFen(269)).toBe('¥2.69');
     expect(formatFen(-520)).toBe('-¥5.2');
-    expect(formatFen(1.5)).toBe('--');
+    expect(formatFen(1.5)).toBe('—');
   });
 });
 

@@ -15,11 +15,15 @@ import { useApi } from '../../../../shared/api/app-api.ts';
 import { ApiError, type H5ApiClient } from '../../../../shared/api/index.ts';
 import { t } from '../../../../shared/texts.ts';
 import { inviteRewardRules, inviteRuleSummary, inviteTexts } from '../../../../texts/invite.ts';
+import './invite-ticket.css';
+import { InvitePreview } from './invite-preview.tsx';
 import { Component as PagePending } from '../page-pending.tsx';
 import {
   CONFIG_KEYS,
   NO_LINKS,
   SUPPORT_ENTRY,
+  inviteUrl,
+  parseBackfillHours,
   parseInviteLinks,
   parseInviteReward,
   type HelpTarget,
@@ -45,8 +49,12 @@ const NO_AUTO_FETCH = {
 
 const CAPTION = 'text-couli-caption leading-couli-caption text-couli-text-secondary';
 const FOOTNOTE = 'text-couli-footnote leading-couli-footnote';
-/** 邀请码卡底部并排的两个按钮各占一半，375 宽下一行放得下「复制邀请链接」，大字号时换行。 */
-const ACTION_SLOT = 'flex min-w-0 flex-1 basis-32';
+// Keep 44 px hit targets and wrap the row when enlarged labels need more space.
+const LINE_ACTION =
+  '[&>button]:px-couli-1 [&>button]:py-couli-1 [&>button]:text-couli-footnote [&>button]:leading-couli-footnote';
+// 按图标和完整文案分配宽度，空间不足时整颗按钮换行，单个按钮仍可适应大字号。
+const ACTION_SLOT =
+  'flex min-w-0 grow basis-[max-content] [&>button]:px-couli-2 [&>button]:py-couli-2 [&>button]:text-couli-footnote [&>button]:leading-couli-footnote';
 
 /**
  * 邀请好友（F1-05a，路由 InviteShare，h5 `/invite`）：经应用级 API 客户端（内部经桥取 H5 令牌）读 getMyInvite，
@@ -62,6 +70,7 @@ export function InvitePage(props: InvitePageProps): ReactElement {
 }
 
 interface InviteConfig {
+  backfillHours: number | null;
   reward: InviteReward | null;
   links: InviteLinks;
 }
@@ -75,7 +84,7 @@ interface Notice {
 /** 页内提示最多同时保留的条数，超出丢最旧的。 */
 const MAX_NOTICES = 3;
 
-const NO_CONFIG: InviteConfig = { reward: null, links: NO_LINKS };
+const NO_CONFIG: InviteConfig = { backfillHours: null, reward: null, links: NO_LINKS };
 
 /** 经桥读奖励活动与帮助入口配置；桥没有该能力或调用失败都按活动无效、入口不显示，不让整页失败。 */
 async function loadConfig(): Promise<InviteConfig> {
@@ -83,7 +92,11 @@ async function loadConfig(): Promise<InviteConfig> {
   if (getConfig === null) return NO_CONFIG;
   try {
     const result = await call(getConfig, { keys: CONFIG_KEYS });
-    return { reward: parseInviteReward(result.values), links: parseInviteLinks(result.values) };
+    return {
+      backfillHours: parseBackfillHours(result.values),
+      reward: parseInviteReward(result.values),
+      links: parseInviteLinks(result.values),
+    };
   } catch {
     return NO_CONFIG;
   }
@@ -94,9 +107,12 @@ function isNetworkError(error: unknown): boolean {
   return error instanceof TypeError;
 }
 
-function Page({ children }: { children: ReactNode }): ReactElement {
+function Page({ children, inert = false }: { children: ReactNode; inert?: boolean }): ReactElement {
   return (
-    <main className="flex min-h-dvh min-w-0 flex-col gap-couli-3 bg-couli-background-canvas px-couli-4 pt-couli-2 pb-couli-6 font-couli-system text-couli-text-primary">
+    <main
+      inert={inert}
+      className="flex min-h-dvh min-w-0 flex-col gap-couli-3 bg-couli-background-canvas px-couli-4 pt-couli-2 pb-couli-6 font-couli-system text-couli-text-primary"
+    >
       {children}
     </main>
   );
@@ -117,6 +133,7 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
     ...NO_AUTO_FETCH,
   });
   const config = useQuery({ queryKey: CONFIG_KEY, queryFn: loadConfig, ...NO_AUTO_FETCH });
+  const [preview, setPreview] = useState<{ poster: string | null } | null>(null);
   const [notices, setNotices] = useState<readonly Notice[]>([]);
 
   // 页内播报：每次追加独立的一条，不替换前一条；更新只依赖上一状态，同一批到达的几次合并渲染也不丢条。
@@ -160,18 +177,18 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
             title={t('net.unavailable')}
             description={t('net.unavailable.desc')}
             icon={<OfflineIcon />}
-            action={{ label: t('h5.retry'), onClick: retry }}
+            action={{ label: t('state.retry'), onClick: retry }}
           />
         </CenteredState>
       );
     }
-    return <RetryPage onRetry={retry} />;
+    return <RetryPage failure="content" onRetry={retry} />;
   }
 
   if (data === undefined || config.isPending) {
     return (
       <Page>
-        <Card className="flex flex-col items-center gap-couli-3">
+        <Card className="flex flex-col gap-couli-3">
           <Skeleton width="30%" height="1.125rem" />
           <Skeleton width="60%" height="2.5rem" />
           <Skeleton width="100%" height="2.75rem" />
@@ -184,30 +201,45 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
   }
 
   const canInvite =
-    data.can_invite &&
-    data.invite_code !== null &&
-    data.invite_code !== '' &&
-    data.landing_url !== null &&
-    data.landing_url !== '';
-  // 暂不可邀请时不显示奖励活动卡（规格 §7 保守默认）。
-  const reward = canInvite ? (config.data?.reward ?? null) : null;
+    data.can_invite === true &&
+    typeof data.invite_code === 'string' &&
+    /^[2-9A-HJ-NP-Z]{6}$/.test(data.invite_code) &&
+    inviteUrl(data.landing_url) !== null;
+  // 活动是否有效取决于配置，邀请资格只控制活动卡的显示。
+  const reward = config.data?.reward ?? null;
   const links = config.data?.links ?? NO_LINKS;
 
   return (
-    <Page>
+    <Page inert={canInvite && preview !== null}>
       {canInvite ? (
-        <CodeCard
-          code={data.invite_code ?? ''}
-          link={data.landing_url ?? ''}
-          poster={data.poster_url}
-          notify={notify}
-        />
+        <>
+          <InvitePreview
+            open={preview !== null}
+            onClose={() => setPreview(null)}
+            key={data.landing_url}
+            link={data.landing_url ?? ''}
+            code={data.invite_code ?? ''}
+            backfillHours={config.data?.backfillHours ?? null}
+            poster={preview?.poster ?? null}
+          />
+          <CodeCard
+            onPreview={(poster) => setPreview({ poster })}
+            code={data.invite_code ?? ''}
+            link={data.landing_url ?? ''}
+            poster={data.poster_url}
+            notify={notify}
+          />
+        </>
       ) : (
         <UnavailableCard />
       )}
       <CountCard count={data.direct_count} />
-      {reward === null ? null : <RewardCard reward={reward} link={links.rewardRules} />}
-      <RulesCard rewardOn={reward !== null} link={links.rules} />
+      {canInvite && reward !== null && <RewardCard reward={reward} link={links.rewardRules} />}
+      <RulesCard
+        backfillHours={config.data?.backfillHours ?? null}
+        rewardOn={reward !== null}
+        link={links.rules}
+      />
       {notices.length === 0 ? null : (
         <div className="flex flex-col gap-couli-1">
           {notices.map(({ seq, text }) => (
@@ -221,18 +253,18 @@ function InviteContent({ api }: { api: H5ApiClient }): ReactElement {
   );
 }
 
-/** 经桥 nav.open 打开别的页面；没有该能力时不响应。 */
-function openLedger(): void {
-  const navOpen = has('nav.open');
-  if (navOpen === null) return;
-  call(navOpen, { route: 'Ledger' }).catch(() => undefined);
-}
-
-/** 按 help_links 的跳转目标原样经桥打开帮助文章。 */
-function openArticle(target: HelpTarget): void {
-  const navOpen = has('nav.open');
-  if (navOpen === null) return;
-  call(navOpen, target).catch(() => undefined);
+/** Keep navigation failures near the action and never retry a bridge call automatically. */
+function useOpenTarget() {
+  const [failed, setFailed] = useState(false);
+  const handle = has('nav.open');
+  function open(target: HelpTarget): void {
+    if (handle === null) return;
+    setFailed(false);
+    call(handle, target)
+      .then(({ opened }) => setFailed(!opened))
+      .catch(() => setFailed(true));
+  }
+  return { open, available: handle !== null, failed };
 }
 
 type SaveImageResult = BridgeMethods['media.saveImage']['result'];
@@ -317,22 +349,31 @@ export function CodeCard({
   link,
   poster,
   notify,
+  onPreview,
 }: {
+  onPreview?: (poster: string | null) => void;
   code: string;
   link: string;
   poster: string | null;
   notify: (text: string) => void;
 }): ReactElement {
-  const posterUrl = poster === null || poster === '' ? null : poster;
+  const posterUrl = inviteUrl(poster);
+  const [posterAttempt, setPosterAttempt] = useState(0);
+  const [expanded, setExpanded] = useState(false);
   // A poster that failed to load keeps its card and failure text but opens no preview. Only the
   // current load counts: a new poster url clears the mark, so A failed → B → A loads A afresh.
   const [failedPoster, setFailedPoster] = useState<string | null>(null);
   const [shownPoster, setShownPoster] = useState(posterUrl);
   if (shownPoster !== posterUrl) {
     setShownPoster(posterUrl);
+    setExpanded(false);
     setFailedPoster(null);
   }
   const posterFailed = posterUrl !== null && failedPoster === posterUrl;
+  const canCopy = has('clipboard.write') !== null;
+  const canPreview = has('media.previewImage') !== null;
+  const canSave = has('media.saveImage') !== null;
+  const canShare = has('share.open') !== null;
 
   // clipboard.write 要求一秒内的用户点击：在点击处理里直接调用。
   function copy(text: string, done: string): void {
@@ -340,20 +381,29 @@ export function CodeCard({
     if (clipboard === null) return;
     call(clipboard, { text })
       .then(() => notify(done))
-      .catch(() => undefined);
+      .catch(() => notify(inviteTexts.copyFailed));
   }
 
   function preview(): void {
     if (posterUrl === null || posterFailed) return;
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
     const handle = has('media.previewImage');
-    if (handle === null) return;
-    call(handle, { urls: [posterUrl] }).catch(() => undefined);
+    if (handle === null) {
+      setExpanded(!expanded);
+      return;
+    }
+    call(handle, { urls: [posterUrl] }).catch(() => {
+      setExpanded(true);
+    });
   }
 
   // 保存服务端出图（TECH-13）；相册权限说明由原生在首次保存前给出。每次应答只在这一处回调里
   // 出恰好一条结果提示（saveResultNotice），桥报错时不提示。请求参数与核对用的张数取自同一个 urls。
   function save(): void {
-    if (posterUrl === null) return;
+    if (posterUrl === null || posterFailed) return;
     const handle = has('media.saveImage');
     if (handle === null) return;
     const urls = [posterUrl];
@@ -364,48 +414,128 @@ export function CodeCard({
   }
 
   return (
-    <Card as="section" className="flex flex-col gap-couli-4">
-      <div className="flex flex-col items-center gap-couli-1 text-center">
-        <p className={`${FOOTNOTE} text-couli-text-secondary`}>{inviteTexts.codeLabel}</p>
-        {/* eslint-disable-next-line couli-style/no-arbitrary-value -- invite code display size and spacing from the design board (no ui-tokens step yet) */}
-        <p className="text-[2rem] leading-tight font-couli-semibold tracking-[0.2em] tabular-nums [overflow-wrap:anywhere]">
-          {code}
-        </p>
-        <Button variant="text" onClick={() => copy(code, t('invite.copy_code.done'))}>
-          <CopyIcon />
-          {t('invite.share.copy_code')}
-        </Button>
-      </div>
-      {posterUrl === null ? null : (
-        <div className="mx-auto w-3/5 max-w-60">
-          <Card
-            aria-label={inviteTexts.posterPreview}
-            padding="none"
-            className="overflow-hidden"
-            onClick={preview}
-            disabled={posterFailed}
-          >
-            <AsyncImage src={posterUrl} alt="" aspectRatio="750 / 1334" onError={setFailedPoster} />
-          </Card>
+    <Card as="section" padding="none" className="overflow-hidden">
+      <header className="h5-invitation-head">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <h2 className="text-couli-title leading-couli-title font-couli-semibold text-couli-text-primary">
+            {inviteTexts.heading}
+          </h2>
+          <p className={`mt-couli-1 text-couli-brand-emphasis ${FOOTNOTE}`}>
+            {inviteTexts.subtitle}
+          </p>
         </div>
-      )}
-      <div className="flex flex-wrap gap-couli-3">
-        <span className={ACTION_SLOT}>
-          <Button
-            variant="secondary"
-            fullWidth
-            onClick={() => copy(link, t('invite.copy_link.done'))}
+      </header>
+      <div className="mx-couli-4 flex flex-wrap items-center justify-between gap-x-couli-2 border-t border-dashed border-couli-border-control py-couli-3">
+        <div className="flex min-w-0 flex-col items-start gap-couli-1">
+          <p className={`${FOOTNOTE} text-couli-text-secondary`}>{t('me.invite_code.label')}</p>
+          <p className="text-couli-heading leading-couli-heading font-couli-bold tracking-wider tabular-nums [overflow-wrap:anywhere]">
+            {code}
+          </p>
+        </div>
+        {canCopy ? (
+          <div className={LINE_ACTION}>
+            <Button variant="text" onClick={() => copy(code, t('invite.copy_code.done'))}>
+              <CopyIcon />
+              {t('invite.share.copy_code')}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {canCopy || (canSave && posterUrl !== null) ? (
+        <div className="flex flex-wrap gap-couli-2 px-couli-4">
+          {canCopy ? (
+            <span className={ACTION_SLOT}>
+              <Button
+                variant="primary"
+                fullWidth
+                onClick={() => copy(link, t('invite.copy_link.done'))}
+              >
+                <LinkIcon />
+                {t('invite.share.copy_link')}
+              </Button>
+            </span>
+          ) : null}
+          {canSave && posterUrl !== null ? (
+            <span
+              className={`${ACTION_SLOT} [&>button:enabled]:border-transparent [&>button:enabled]:bg-couli-brand-subtle [&>button:enabled]:text-couli-brand-emphasis [&>button:enabled:active]:opacity-70`}
+            >
+              <Button variant="secondary" fullWidth disabled={posterFailed} onClick={save}>
+                <DownloadIcon />
+                {t('invite.share.save_poster')}
+              </Button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        className={`flex flex-wrap items-center justify-center gap-x-couli-3 px-couli-4 py-couli-1 ${LINE_ACTION}`}
+      >
+        {posterUrl === null ? null : (
+          <div
+            className={`flex max-w-full flex-wrap items-center justify-center gap-couli-1 ${LINE_ACTION} ${expanded ? 'w-full' : ''}`}
           >
-            <LinkIcon />
-            {t('invite.share.copy_link')}
+            <Card
+              aria-label={expanded ? inviteTexts.shrinkPoster : inviteTexts.posterPreview}
+              padding="none"
+              className={`flex min-h-couli-interaction-target-minimum min-w-couli-interaction-target-minimum items-center justify-center shadow-couli-none! ${expanded ? 'flex-col' : 'w-auto!'}`}
+              onClick={preview}
+              disabled={posterFailed}
+            >
+              <div className="flex flex-wrap items-center justify-center gap-couli-2">
+                <AsyncImage
+                  key={posterAttempt}
+                  referrerPolicy="no-referrer"
+                  src={posterUrl}
+                  alt=""
+                  className={
+                    expanded
+                      ? ''
+                      : 'w-8! rounded-couli-small [&>span]:p-0 [&>span]:text-couli-caption [&>span]:leading-couli-caption'
+                  }
+                  {...(expanded ? {} : { aspectRatio: '750 / 1334' })}
+                  onError={(url) => {
+                    setExpanded(false);
+                    setFailedPoster(url);
+                  }}
+                />
+                {posterFailed ? null : (
+                  <span className={CAPTION}>
+                    {expanded
+                      ? inviteTexts.shrinkPoster
+                      : canPreview
+                        ? inviteTexts.posterHint
+                        : inviteTexts.enlargePoster}
+                  </span>
+                )}
+              </div>
+            </Card>
+            {posterFailed ? (
+              <Button
+                variant="text"
+                aria-label={inviteTexts.retryPoster}
+                onClick={({ currentTarget }) => {
+                  const card = currentTarget.previousElementSibling;
+                  if (document.activeElement === currentTarget && card instanceof HTMLElement) {
+                    card.focus();
+                  }
+                  setFailedPoster(null);
+                  setPosterAttempt((value) => value + 1);
+                }}
+              >
+                {inviteTexts.retryPoster}
+              </Button>
+            ) : null}
+          </div>
+        )}
+        {onPreview === undefined ? null : (
+          <Button variant="text" onClick={() => onPreview(posterFailed ? null : posterUrl)}>
+            <span className="text-couli-text-secondary">
+              {canShare ? inviteTexts.preview : inviteTexts.previewOnly}
+            </span>
+            <ChevronIcon className="size-4 text-couli-text-secondary" />
           </Button>
-        </span>
-        <span className={ACTION_SLOT}>
-          <Button variant="primary" fullWidth disabled={posterUrl === null} onClick={save}>
-            <DownloadIcon />
-            {t('invite.share.save_poster')}
-          </Button>
-        </span>
+        )}
       </div>
     </Card>
   );
@@ -413,6 +543,7 @@ export function CodeCard({
 
 function UnavailableCard(): ReactElement {
   const support = has('cs.open');
+  const [failed, setFailed] = useState(false);
   return (
     <Card as="section" className="flex flex-col items-center gap-couli-3 py-couli-6 text-center">
       <div
@@ -431,42 +562,57 @@ function UnavailableCard(): ReactElement {
         <Button
           variant="secondary"
           onClick={() => {
-            call(support, { entry: SUPPORT_ENTRY }).catch(() => undefined);
+            setFailed(false);
+            call(support, { entry: SUPPORT_ENTRY }).catch(() => setFailed(true));
           }}
         >
-          {inviteTexts.contactSupport}
+          {t('help.contact_cs')}
         </Button>
       )}
+      {failed ? (
+        <p role="alert" className={CAPTION}>
+          {inviteTexts.openFailed}
+        </p>
+      ) : null}
     </Card>
   );
 }
 
 function CountCard({ count }: { count: number }): ReactElement {
+  const link = useOpenTarget();
   // 人数只显示 direct_count，不可点；说明进余额流水（BR-INV-16、BR-INV-20）。
   return (
-    <Card as="section" className="flex flex-wrap items-center gap-couli-3">
-      <div className="flex min-w-0 flex-1 items-center gap-couli-3">
-        <span
-          aria-hidden="true"
-          className="flex size-10 flex-none items-center justify-center rounded-couli-button bg-couli-background-muted text-couli-text-secondary"
-        >
+    <Card as="section" padding="inline" className="flex flex-col py-couli-2">
+      <div className="flex min-h-11 flex-wrap items-center gap-x-couli-2">
+        <span aria-hidden="true" className="text-couli-brand-primary">
           <PeopleIcon />
         </span>
-        <span className="flex min-w-0 flex-col">
-          <span className={CAPTION}>{t('invite.share.invited_count')}</span>
-          <span className="text-couli-title leading-couli-title font-couli-semibold tabular-nums [overflow-wrap:anywhere]">
-            {t('invite.share.invited_unit', { n: String(count) })}
-          </span>
-        </span>
+        <h2 className="text-couli-body leading-couli-body font-couli-semibold">
+          {t('invite.share.invited_count')}
+        </h2>
+        <strong className="ml-auto min-w-0 text-couli-title leading-couli-title font-couli-semibold tabular-nums [overflow-wrap:anywhere]">
+          {t('invite.share.invited_unit', { n: String(count) })}
+        </strong>
       </div>
-      <span className="ml-auto flex min-w-0">
-        <Button variant="text" onClick={openLedger}>
-          <span className={`flex min-w-0 flex-col items-end text-right ${CAPTION}`}>
-            <span>{t('invite.share.promo_label')}</span>
-            <span>{t('invite.share.promo_where')}</span>
-          </span>
-        </Button>
-      </span>
+      <div
+        className={`flex flex-wrap items-center justify-between gap-x-couli-1 border-t border-couli-border-subtle ${LINE_ACTION}`}
+      >
+        <span className={`${FOOTNOTE} text-couli-text-secondary`}>
+          {t('invite.share.promo_label')}
+        </span>
+        {link.available ? (
+          <Button variant="text" onClick={() => link.open({ route: 'Ledger' })}>
+            {t('invite.share.promo_where')}
+            <ChevronIcon className="size-4 flex-none" />
+          </Button>
+        ) : null}
+      </div>
+      <p className={`${CAPTION} py-couli-1`}>{inviteTexts.ledgerHint}</p>
+      {link.failed ? (
+        <p role="alert" className={CAPTION}>
+          {inviteTexts.openFailed}
+        </p>
+      ) : null}
     </Card>
   );
 }
@@ -481,22 +627,28 @@ function CardHeader({
   entry: string;
   target: HelpTarget | null;
 }): ReactElement {
+  const link = useOpenTarget();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-couli-3">
+    <div className={`flex flex-wrap items-center justify-between gap-x-couli-3 ${LINE_ACTION}`}>
       <h2 className="text-couli-body leading-couli-body font-couli-semibold">{title}</h2>
-      {target === null ? null : (
-        <Button variant="text" onClick={() => openArticle(target)}>
+      {target === null || !link.available ? null : (
+        <Button variant="text" onClick={() => link.open(target)}>
           {entry}
           <ChevronIcon className="size-4 flex-none" />
         </Button>
       )}
+      {link.failed ? (
+        <p role="alert" className={CAPTION}>
+          {inviteTexts.openFailed}
+        </p>
+      ) : null}
     </div>
   );
 }
 
 function RuleList({ items }: { items: readonly string[] }): ReactElement {
   return (
-    <ul className={`flex list-disc flex-col gap-couli-2 ps-couli-4 ${FOOTNOTE}`}>
+    <ul className={`flex list-disc flex-col gap-couli-1 ps-couli-4 ${CAPTION}`}>
       {items.map((item) => (
         <li key={item} className="[overflow-wrap:anywhere]">
           {item}
@@ -513,6 +665,9 @@ function RewardCard({
   reward: InviteReward;
   link: HelpTarget | null;
 }): ReactElement {
+  const amount = formatYuan(reward.amountFen);
+  const sentence = t('invite.reward.tip_inviter', { amount });
+  const amountAt = sentence.indexOf(amount);
   const rules = [
     inviteRewardRules.settle,
     ...(reward.eligibilityDays === null
@@ -523,16 +678,30 @@ function RewardCard({
     inviteRewardRules.limited,
   ];
   return (
-    <Card as="section" className="flex flex-col gap-couli-3">
+    <Card
+      as="section"
+      padding="inline"
+      className="flex flex-col gap-couli-2 border border-couli-brand-subtle bg-linear-to-br from-couli-brand-subtle to-couli-status-warning-background pt-couli-2 pb-couli-4"
+    >
       <CardHeader
         title={t('invite.share.reward_title')}
         entry={t('invite.share.reward_rules')}
         target={link}
       />
-      <p className="flex items-start gap-couli-2 rounded-couli-button border border-couli-brand-subtle bg-couli-brand-subtle px-couli-3 py-couli-2 text-couli-body leading-couli-body font-couli-semibold text-couli-brand-emphasis">
+      <p className="flex items-center gap-couli-2 text-couli-body leading-couli-body font-couli-semibold text-couli-brand-emphasis">
         <GiftIcon />
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {t('invite.reward.tip_inviter', { amount: formatYuan(reward.amountFen) })}
+          {amountAt < 0 ? (
+            sentence
+          ) : (
+            <>
+              {sentence.slice(0, amountAt)}
+              <strong className="text-couli-title leading-couli-title font-couli-bold tabular-nums">
+                {amount}
+              </strong>
+              {sentence.slice(amountAt + amount.length)}
+            </>
+          )}
         </span>
       </p>
       <RuleList items={rules} />
@@ -541,24 +710,47 @@ function RewardCard({
 }
 
 function RulesCard({
+  backfillHours,
   rewardOn,
   link,
 }: {
+  backfillHours: number | null;
   rewardOn: boolean;
   link: HelpTarget | null;
 }): ReactElement {
   // 活动无效时末条为「不发放红包或现金奖励」一句；有效时不显示（BR-INV-18 细则、BR-INV-24 ⑨）。
-  const items = rewardOn
-    ? inviteRuleSummary
-    : [...inviteRuleSummary, t('invite.share.rule.no_reward')];
+  const summary = inviteRuleSummary(backfillHours);
+  const items = rewardOn ? summary : [...summary, t('invite.share.rule.no_reward')];
   return (
-    <Card as="section" className="flex flex-col gap-couli-3">
+    <Card as="section" padding="inline" className="flex flex-col gap-couli-2 pt-couli-2 pb-couli-4">
       <CardHeader
         title={t('invite.share.rules_title')}
         entry={t('invite.share.rules_full')}
         target={link}
       />
-      <RuleList items={items} />
+      <ol className={`flex flex-col gap-couli-3 ${FOOTNOTE}`}>
+        {items.map((item, index) => {
+          const label = inviteTexts.ruleLabels[index];
+          return label === undefined ? (
+            <li key={item} className={CAPTION}>
+              {item}
+            </li>
+          ) : (
+            <li key={item} className="flex items-start gap-couli-3">
+              <span
+                aria-hidden="true"
+                className="flex size-6 flex-none items-center justify-center rounded-couli-pill bg-couli-brand-subtle font-couli-semibold text-couli-brand-emphasis"
+              >
+                {index + 1}
+              </span>
+              <div className="flex min-w-0 flex-col gap-couli-1">
+                <h3 className="font-couli-semibold">{label}</h3>
+                <p className="text-couli-text-secondary [overflow-wrap:anywhere]">{item}</p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </Card>
   );
 }
@@ -621,7 +813,7 @@ function DownloadIcon(): ReactElement {
 
 function GiftIcon(): ReactElement {
   return (
-    <svg {...ICON} className="mt-0.5 size-5 flex-none">
+    <svg {...ICON} className="size-5 flex-none">
       <rect x="4" y="9" width="16" height="11" rx="1.5" />
       <path d="M3.5 9h17M12 9v11M12 9c-1.5-3.5-5-4-5-1.5S10 9 12 9Zm0 0c1.5-3.5 5-4 5-1.5S14 9 12 9Z" />
     </svg>

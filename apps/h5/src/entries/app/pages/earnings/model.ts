@@ -1,6 +1,7 @@
 import { formatYuan } from '@couli/money';
 import type { Schema } from '@couli/contracts-ts';
 import { earningsTexts } from '../../../../texts/earnings.ts';
+import { MISSING } from '../amount.tsx';
 
 export type EarningsSummary = Schema<'EarningsSummary'>;
 export type PeriodKey = 'today' | 'yesterday' | 'this_month' | 'last_month';
@@ -43,8 +44,20 @@ export function asPlatform(value: string | null): EarningsPlatform | null {
 }
 
 /** BR-TEXT-10 金额：整数分，负数带负号；不是安全整数（契约外）时显示占位横线，不猜数。 */
-export function formatFen(fen: number): string {
-  return Number.isSafeInteger(fen) ? formatYuan(BigInt(fen)) : '--';
+export function formatFen(fen: unknown): string {
+  return typeof fen === 'number' && Number.isSafeInteger(fen) ? formatYuan(BigInt(fen)) : MISSING;
+}
+
+export function formatPaidCount(value: unknown): string {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? String(value)
+    : MISSING;
+}
+
+export function noAmounts(
+  item: NonNullable<EarningsSummary['referral']>[MonthKey] | undefined,
+): boolean {
+  return !Number.isSafeInteger(item?.est_fen) && !Number.isSafeInteger(item?.credited_fen);
 }
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -78,14 +91,14 @@ function isMonth(period: PeriodKey): period is MonthKey {
  * 统计时点行后接 earnings.empty_hint（BR-FUND-25 细则「没有收益时」）。
  */
 export function isEmptyPeriod(summary: EarningsSummary, period: PeriodKey): boolean {
-  const columns = [summary.self[period], summary.share[period]];
+  const columns = [summary.self?.[period], summary.share?.[period]];
   if (
-    columns.some((item) => item.paid_count !== 0 || item.est_fen !== 0 || item.credited_fen !== 0)
+    columns.some((item) => item?.paid_count !== 0 || item.est_fen !== 0 || item.credited_fen !== 0)
   )
     return false;
-  if (summary.referral !== null && isMonth(period)) {
+  if (summary.referral && isMonth(period)) {
     const referral = summary.referral[period];
-    if (referral.est_fen !== 0 || referral.credited_fen !== 0) return false;
+    if (referral?.est_fen !== 0 || referral.credited_fen !== 0) return false;
   }
   return true;
 }

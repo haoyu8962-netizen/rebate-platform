@@ -1,0 +1,39 @@
+/* Original decorative artwork from the B4 invitation ticket. Never used as the share poster. */
+.h5-invitation-head {
+  position: relative;
+  display: flex;
+  min-height: 7.375rem;
+  align-items: center;
+  padding: var(--space-4) 42% var(--space-4) var(--space-4);
+  background:
+    url('./invite-letter.svg?no-inline') right bottom / min(42%, 9.375rem) auto no-repeat,
+    linear-gradient(116deg, var(--color-status-warning-background) 23%, var(--color-brand-subtle));
+}
+
+.h5-invitation-head::before,
+.h5-invitation-head::after {
+  position: absolute;
+  bottom: -0.5rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background-color: var(--color-background-canvas);
+  content: '';
+}
+.h5-invitation-head::before {
+  left: -0.5rem;
+}
+.h5-invitation-head::after {
+  right: -0.5rem;
+}
+
+/* Keep the full line available for large type and narrow WebViews. */
+@media (max-width: 21rem) {
+  .h5-invitation-head {
+    padding-right: var(--space-4);
+    padding-bottom: 5rem;
+    background-size:
+      auto 5rem,
+      auto;
+  }
+}

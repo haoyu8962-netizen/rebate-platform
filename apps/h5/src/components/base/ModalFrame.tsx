@@ -7,7 +7,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -159,42 +158,6 @@ function nextTabbable(panel: HTMLElement, backwards: boolean): HTMLElement | und
   );
   return after ?? items[0];
 }
-
-// Dialog: centred card, at most viewport − 2 × (safe area + 24) tall (a11y spec §4).
-const DIALOG_HEIGHT: CSSProperties = {
-  maxHeight:
-    'calc(100dvh - 2 * (max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)) + var(--space-6)))',
-};
-// Sheet: bottom panel, at most viewport − top safe area − 24; 34 bottom inset or the safe area.
-const SHEET_FRAME: CSSProperties = {
-  maxHeight: 'calc(100dvh - env(safe-area-inset-top, 0px) - var(--space-6))',
-  paddingBottom: 'max(34px, env(safe-area-inset-bottom, 0px))',
-};
-
-const VARIANT = {
-  dialog: {
-    root: 'flex items-center justify-center px-couli-6',
-    panel: 'h5-modal-dialog w-full rounded-couli-card p-couli-5',
-    panelStyle: DIALOG_HEIGHT,
-    title: 'px-couli-8 text-center text-couli-body leading-couli-body',
-    close: 'top-couli-2 right-couli-2',
-    actions: '',
-    // A full-width divider above the buttons while the body scrolls (a11y spec §4).
-    divider:
-      'data-scrollable:-mx-couli-5 data-scrollable:border-t data-scrollable:border-couli-border-subtle data-scrollable:px-couli-5 data-scrollable:pt-couli-3',
-  },
-  sheet: {
-    root: 'flex flex-col justify-end',
-    panel: 'h5-modal-sheet w-full rounded-t-couli-panel px-couli-4 pt-couli-5',
-    panelStyle: SHEET_FRAME,
-    // Sheet titles use the title size, 22/28.6 (ProductAuthSheet, AdaptShortAuthSheet).
-    title: 'pr-couli-8 text-couli-title leading-couli-title',
-    close: 'top-couli-2 right-couli-1',
-    actions: 'pt-couli-2',
-    divider:
-      'data-scrollable:-mx-couli-4 data-scrollable:border-t data-scrollable:border-couli-border-subtle data-scrollable:px-couli-4 data-scrollable:pt-couli-3',
-  },
-} as const;
 
 function CloseIcon(): ReactElement {
   return (
@@ -352,7 +315,6 @@ export function ModalFrame(props: ModalFrameProps): ReactElement | null {
   }, [open]);
 
   if (!present) return null;
-  const style = VARIANT[variant];
   const hasActions = primaryAction !== undefined || secondaryAction !== undefined;
   const allowBackdrop = dismissible && closeOnBackdrop && open;
   /** No handler of a closing layer runs. */
@@ -366,7 +328,7 @@ export function ModalFrame(props: ModalFrameProps): ReactElement | null {
           data-appear=""
           aria-hidden={closing ? 'true' : undefined}
           inert={closing}
-          className={`${LAYER} inset-0 ${style.root}`}
+          className={`${LAYER} inset-0 h5-modal-${variant}-layer`}
         >
           <div
             data-slot="modal-backdrop"
@@ -380,37 +342,21 @@ export function ModalFrame(props: ModalFrameProps): ReactElement | null {
             aria-modal="true"
             aria-labelledby={titleId}
             aria-describedby={description === undefined ? undefined : descriptionId}
-            className={`relative flex flex-col gap-couli-4 bg-couli-background-surface text-couli-text-primary [box-shadow:var(--shadow-floating)] ${style.panel}`}
-            style={style.panelStyle}
+            className={`h5-modal-${variant} bg-couli-background-surface text-couli-text-primary`}
           >
-            {variant === 'sheet' ? (
-              <div
-                data-slot="sheet-handle"
-                aria-hidden="true"
-                className="absolute top-couli-2 left-1/2 h-couli-1 w-9 -translate-x-1/2 rounded-couli-pill bg-couli-border-subtle"
-              />
-            ) : null}
-            <h2
-              ref={titleRef}
-              id={titleId}
-              tabIndex={-1}
-              className={`flex-none font-couli-semibold outline-none ${style.title}`}
-            >
+            {variant === 'sheet' ? <div data-slot="sheet-handle" aria-hidden="true" /> : null}
+            <h2 ref={titleRef} id={titleId} tabIndex={-1} className="h5-modal-title">
               {title}
             </h2>
             <button
               type="button"
               aria-label={closeLabel}
-              className={`absolute flex size-couli-interaction-target-minimum cursor-pointer items-center justify-center rounded-couli-button text-couli-text-secondary active:bg-couli-background-muted active:opacity-70 ${FOCUS_RING} ${style.close}`}
+              className={`h5-modal-close ${FOCUS_RING}`}
               onClick={live(onClose)}
             >
               <CloseIcon />
             </button>
-            <div
-              ref={bodyRef}
-              data-slot="modal-body"
-              className="-m-couli-1 min-h-0 overflow-y-auto p-couli-1 text-couli-footnote leading-couli-footnote"
-            >
+            <div ref={bodyRef} data-slot="modal-body">
               <div ref={contentRef}>
                 {description === undefined ? null : (
                   <p id={descriptionId} className="mb-couli-3 last:mb-0">
@@ -424,7 +370,7 @@ export function ModalFrame(props: ModalFrameProps): ReactElement | null {
               <div
                 data-slot="modal-actions"
                 data-scrollable={scrollable ? '' : undefined}
-                className={`${ACTION_ROW} ${style.actions} ${style.divider}`}
+                className={ACTION_ROW}
               >
                 {secondaryAction === undefined ? null : (
                   <button

@@ -53,12 +53,31 @@ export function parseInviteReward(values: unknown): InviteReward | null {
   };
 }
 
-/** 只认 {route, params} 对象（route 为非空字符串、params 为对象），其余按未配置。 */
+/** An invite rule is an article, not a general-purpose navigation slot. */
 function helpTarget(value: unknown): HelpTarget | null {
   const link = record(value);
-  if (link === null || typeof link['route'] !== 'string' || link['route'] === '') return null;
-  if (record(link['params']) === null) return null;
-  return link as unknown as HelpTarget;
+  if (link?.['route'] !== 'Help') return null;
+  const params = record(link['params']);
+  const id = params?.['article_id'];
+  if (
+    params === null ||
+    Object.keys(params).length !== 1 ||
+    typeof id !== 'string' ||
+    id.trim() === ''
+  )
+    return null;
+  return { route: 'Help', params: { article_id: id } };
+}
+
+/** Retain the server-issued string including its channel parameter. Final policy stays native. */
+export function inviteUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value) || /\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 解析 app.getConfig 的 values 里的 help_links：缺失、不是对象或键缺失都按该入口不显示。 */
@@ -68,4 +87,9 @@ export function parseInviteLinks(values: unknown): InviteLinks {
     rules: helpTarget(links['invite_rules']),
     rewardRules: helpTarget(links['invite_reward_rules']),
   };
+}
+
+/** Use the published window only. Missing or invalid config must not imply a seven-day promise. */
+export function parseBackfillHours(values: unknown): number | null {
+  return positiveInteger(record(record(values)?.['invite'])?.['backfill_hours']);
 }

@@ -55,7 +55,7 @@ function reloadCurrentPage(): void {
  */
 export function createAppRoutes(options: AppRouteOptions = {}): H5Route[] {
   const reload = options.reload ?? reloadCurrentPage;
-  const errorElement = createElement(RetryPage, { onRetry: () => reload() });
+  const errorElement = createElement(RetryPage, { failure: 'route', onRetry: reload });
   const result: H5Route[] = [];
   for (const route of Object.values(bridge.routes)) {
     if (route.kind !== 'h5' || route.h5_path === null) continue;
