@@ -29,4 +29,4 @@ accept:
   - 'test/spec/frontend/admin-dict-guard/**'
   - 'test/spec/content/{admin-dict,dict-admin,content-wrapup,text-guard}/**'
   - 'test/spec/frontend/{admin-users,admin-users-visual,admin-users-export,admin-user-risk-state,admin-user-bindings,admin-user-relations,admin-user-tabs,admin-dict-lookup,admin-dict-only,admin-closeout-final}/**'
-status: todo
+status: done

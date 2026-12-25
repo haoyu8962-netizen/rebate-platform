@@ -32,4 +32,4 @@ accept:
   - 'test/spec/frontend/{admin-withdrawals,admin-withdrawal-review,admin-withdrawal-batch-approve,admin-recon,admin-recon-writeoff,admin-recon-blacklist-clawback,admin-recon-planb,admin-adjustment-create,admin-adjustments-readonly,admin-fund-ledger,admin-settle-bills,admin-settle-bills-write}/**'
   - 'test/spec/frontend/{admin-unions,admin-union-pids,admin-union-pids-options,admin-union-auth-refreshable}/**'
   - 'test/spec/frontend/{admin-users,admin-users-visual,admin-user-bindings,admin-user-tabs,admin-dict-lookup,admin-code-labels,admin-closeout-final,admin-closeout-funds,admin-closeout-looks,admin-closeout-tests,admin-closeout-patch}/**'
-status: todo
+status: done

@@ -21,4 +21,4 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/agent/entry-visibility/**']
-status: todo
+status: done

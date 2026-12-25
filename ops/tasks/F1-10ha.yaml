@@ -27,4 +27,4 @@ accept:
   - 'pnpm verify'
   - 'test/spec/frontend/admin-app-versions-create/**'
   - 'test/spec/frontend/admin-app-versions/**'
-status: todo
+status: done
