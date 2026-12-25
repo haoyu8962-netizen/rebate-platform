@@ -63,6 +63,8 @@ export function ActivateDialog({
   const reasonId = useId();
   const [time, setTime] = useState('');
   const [evidence, setEvidence] = useState<File>();
+  /** 选过几次截图：换成同名同大小的文件也算改过。 */
+  const [evidenceEdits, setEvidenceEdits] = useState(0);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string>();
@@ -161,6 +163,7 @@ export function ActivateDialog({
 
   const choose = (file: File) => {
     setEvidence(file);
+    setEvidenceEdits((count) => count + 1);
     setErrors((previous) => {
       const next = { ...previous };
       if (!evidenceValid(file)) next.hjy_ignore_evidence = t.pids.evidenceInvalid;
@@ -175,7 +178,7 @@ export function ActivateDialog({
   const discard = useDiscard({
     dirty: filled,
     unanswered: message === t.networkUnknown,
-    content: JSON.stringify([time, evidence?.name, evidence?.size, reason]),
+    content: JSON.stringify([time, evidenceEdits, reason]),
     disabled: busy,
     text: t.cancel,
     onClose,

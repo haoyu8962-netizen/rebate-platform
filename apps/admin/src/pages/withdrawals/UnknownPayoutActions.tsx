@@ -97,7 +97,6 @@ function useStepUpWrite<P>(url: string) {
   const phaseRef = useRef<Phase>('idle');
   const keyRef = useRef<string | undefined>(undefined);
   const pendingRef = useRef<Pending<P> | undefined>(undefined);
-  /** The submissions, by their bodies, whose result is still unknown. */
   const unsettled = useUnsettled();
   const alive = useRef(true);
 
@@ -163,7 +162,7 @@ function useStepUpWrite<P>(url: string) {
       keyRef.current = undefined;
       if (!alive.current) return;
       pendingRef.current = undefined;
-      unsettled.settleAll(() => true);
+      unsettled.done(url);
       setPhase('idle');
       pending.handlers.onDone(response.data);
     } catch (cause) {
@@ -176,9 +175,10 @@ function useStepUpWrite<P>(url: string) {
         return;
       }
       pendingRef.current = undefined;
-      const body = JSON.stringify(pending.payload);
-      if (!isSettledRejection(cause)) unsettled.mark(body);
-      else if (settlesEarlier(cause)) unsettled.settle(body);
+      // An edited body goes out under the same key: it is another submission.
+      const id = `${key} ${JSON.stringify(pending.payload)}`;
+      if (!isSettledRejection(cause)) unsettled.mark(url, id);
+      else if (settlesEarlier(cause)) unsettled.settle(id);
       setAgain(false);
       setPhase('idle');
       pending.handlers.onFailed(cause);
@@ -193,7 +193,7 @@ function useStepUpWrite<P>(url: string) {
     void send(pending, key, stepUpToken);
   };
 
-  return { phase, again, unsure: unsettled.ids.size > 0, start, cancel, verify, onVerified };
+  return { phase, again, unsure: unsettled.has(url), start, cancel, verify, onVerified };
 }
 
 /** The notice of a refused write common to both operations. */

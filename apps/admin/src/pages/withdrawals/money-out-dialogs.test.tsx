@@ -255,31 +255,48 @@ const siblings: readonly Sibling[] = [
   },
 ];
 
+async function openAndSend({ node, open, submit, verifies }: (typeof siblings)[number]) {
+  show(node);
+  open();
+  return async (times: number) => {
+    await waitFor(() =>
+      expect(dialog().getByRole('button', { name: submit })).toHaveProperty('disabled', false),
+    );
+    press(submit);
+    if (verifies) pass();
+    await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+  };
+}
+
 it.each(siblings)(
-  '[AC-ADMUI-FIX-money-out#5] $name：结果未知后再提被拒为无权限，原因与「可能已经生效」一起显示；确定的拒绝之后只剩原因',
-  async ({ node, open, submit, verifies, forbidden }) => {
+  '[AC-ADMUI-FIX-money-out#5] $name：结果未知后原样再提，得到确定的拒绝：「可能已经生效」不再显示',
+  async (sibling) => {
+    custom.mockRejectedValueOnce(lost()).mockRejectedValueOnce(refused(20001));
+    const send = await openAndSend(sibling);
+    await send(1);
+    await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
+    await send(2);
+    await waitFor(() => expect(shown(t.unknownOutcome)).toBe(0));
+    expect(shown(t.earlierUnknown)).toBe(0);
+  },
+);
+
+it.each(siblings)(
+  '[AC-ADMUI-FIX-money-out#14] $name：结果未知后被拒为无权限，原因与「可能已经生效」一起显示；换了请求号再被拒，说明不了前一次，提示还在',
+  async (sibling) => {
     custom
       .mockRejectedValueOnce(lost())
       .mockRejectedValueOnce(refused(10403, 403))
       .mockRejectedValueOnce(refused(20001));
-    show(node);
-    open();
-    const send = async (times: number) => {
-      await waitFor(() =>
-        expect(dialog().getByRole('button', { name: submit })).toHaveProperty('disabled', false),
-      );
-      press(submit);
-      if (verifies) pass();
-      await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
-    };
+    const send = await openAndSend(sibling);
     await send(1);
     await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
     await send(2);
-    await waitFor(() => expect(shown(forbidden)).toBe(1));
+    await waitFor(() => expect(shown(sibling.forbidden)).toBe(1));
     expect(shown(t.earlierUnknown)).toBe(1);
     await send(3);
-    await waitFor(() => expect(shown(t.earlierUnknown)).toBe(0));
-    expect(shown(t.unknownOutcome)).toBe(0);
+    await waitFor(() => expect(shown(sibling.forbidden)).toBe(0));
+    expect(shown(t.earlierUnknown)).toBe(1);
   },
 );
 

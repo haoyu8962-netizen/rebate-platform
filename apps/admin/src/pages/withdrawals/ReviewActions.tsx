@@ -66,6 +66,7 @@ import {
   type WithdrawalDetail,
 } from './model.ts';
 import { WriteNotice, type WriteFailure } from './parts.tsx';
+import { useUnsettled, type Unsettled } from './useUnsettled.ts';
 
 const t = withdrawalsTexts.review;
 const STEP_UP_REFUSED = 10003;
@@ -91,8 +92,8 @@ export function ReviewActions({
 }: ReviewActionsProps): ReactElement | null {
   const [notify, contextHolder] = message.useMessage();
   const unknownRef = useRef<UnknownWrites>(new Map());
-  /** The writes that may have taken effect, by `writeId`: shown until their own result is known. */
-  const [unsure, setUnsure] = useState<ReadonlySet<string>>(new Set());
+  /** By endpoint; kept while the dialog is closed. */
+  const unsettled = useUnsettled();
   const [target, setTarget] = useState<Action>();
   const approveRef = useRef<HTMLButtonElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
@@ -115,15 +116,6 @@ export function ReviewActions({
     setTarget((current) => {
       closedRef.current = current;
       return undefined;
-    });
-  }, []);
-
-  const markUnsure = useCallback((id: string, unknown: boolean) => {
-    setUnsure((current) => {
-      const next = new Set(current);
-      if (unknown) next.add(id);
-      else next.delete(id);
-      return next;
     });
   }, []);
 
@@ -160,8 +152,7 @@ export function ReviewActions({
           action={target}
           notify={notify}
           unknownRef={unknownRef}
-          unsure={unsure}
-          onUnsure={markUnsure}
+          unsettled={unsettled}
           onClose={close}
           onChanged={onChanged}
         />
@@ -192,8 +183,7 @@ const writeId = (url: string, payload: Pending['payload']): string =>
 function useReviewWrite(options: {
   readonly url: string;
   readonly unknownRef: RefObject<UnknownWrites>;
-  /** Whether the write `id` may have taken effect. */
-  readonly onUnsure: (id: string, unknown: boolean) => void;
+  readonly unsettled: Unsettled;
   readonly onDone: (data: unknown) => void;
   readonly onFailed: (cause: unknown) => void;
 }) {
@@ -203,7 +193,7 @@ function useReviewWrite(options: {
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<Pending | undefined>(undefined);
   const alive = useRef(true);
-  const { url, unknownRef, onUnsure, onDone, onFailed } = options;
+  const { url, unknownRef, unsettled, onDone, onFailed } = options;
 
   useEffect(() => {
     alive.current = true;
@@ -272,7 +262,7 @@ function useReviewWrite(options: {
         },
       });
       unknownRef.current.delete(id);
-      onUnsure(id, false);
+      unsettled.done(url);
       if (!alive.current) return;
       pendingRef.current = undefined;
       setPhase('idle');
@@ -281,8 +271,8 @@ function useReviewWrite(options: {
       const stepUpRefused = cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED;
       if (!isSettledRejection(cause)) unknownRef.current.set(id, pending);
       else if (!stepUpRefused) unknownRef.current.delete(id);
-      if (!isSettledRejection(cause)) onUnsure(id, true);
-      else if (!stepUpRefused && settlesEarlier(cause)) onUnsure(id, false);
+      if (!isSettledRejection(cause)) unsettled.mark(url, pending.key);
+      else if (!stepUpRefused && settlesEarlier(cause)) unsettled.settle(pending.key);
       if (!alive.current) return;
       if (stepUpRefused) {
         // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
@@ -341,8 +331,7 @@ interface ReviewDialogProps {
   readonly action: Action;
   readonly notify: Notify;
   readonly unknownRef: RefObject<UnknownWrites>;
-  readonly unsure: ReadonlySet<string>;
-  readonly onUnsure: (id: string, unknown: boolean) => void;
+  readonly unsettled: Unsettled;
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }
@@ -352,8 +341,7 @@ function ReviewDialog({
   action,
   notify,
   unknownRef,
-  unsure,
-  onUnsure,
+  unsettled,
   onClose,
   onChanged,
 }: ReviewDialogProps): ReactElement {
@@ -375,11 +363,11 @@ function ReviewDialog({
   };
 
   const url = action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id);
-  const earlier = [...unsure].some((id) => id.startsWith(`${url} `));
+  const earlier = unsettled.has(url);
   const write = useReviewWrite({
     url,
     unknownRef,
-    onUnsure,
+    unsettled,
     onDone: (data) => {
       if (action === 'reject') {
         finish(() => void notify.success(t.rejected));

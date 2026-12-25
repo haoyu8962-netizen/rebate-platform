@@ -183,7 +183,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
   const pendingKey = useRef<string | undefined>(undefined);
   /** The key of the last unconfirmed operation and the ids it was for. */
   const keyRef = useRef<{ readonly ids: string; readonly key: string } | undefined>(undefined);
-  /** The submissions, by their ids, whose result is still unknown. */
+  /** By the withdrawal ids sent. */
   const unsettled = useUnsettled();
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
@@ -191,7 +191,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending';
   const earlier =
-    snapshot !== undefined && unsettled.ids.has(snapshot.map((row) => row.withdrawal_id).join(','));
+    snapshot !== undefined && unsettled.has(snapshot.map((row) => row.withdrawal_id).join(','));
   useRevealNotices(content, {
     covered: phase === 'verify',
     unknown: earlier || failure?.unknown === true,
@@ -309,9 +309,10 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       // 服务端已给出结论（executed 或 rejected）：下一次提交是新操作，换新键。
       keyRef.current = undefined;
       pendingKey.current = undefined;
-      unsettled.settle(ids);
+      unsettled.settle(key);
       const answer = response.data;
       if (answer.outcome === 'executed') {
+        unsettled.done(ids);
         setResult(answer);
         setPhase('done');
         onFinished();
@@ -332,8 +333,8 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       // 未确定的失败保留原键，不改勾选手动重提时服务端返回首次结果。任何错误都不自动重发。
       const settled = isSettledRejection(cause);
       if (settled) keyRef.current = undefined;
-      if (!settled) unsettled.mark(ids);
-      else if (settlesEarlier(cause)) unsettled.settle(ids);
+      if (!settled) unsettled.mark(ids, key);
+      else if (settlesEarlier(cause)) unsettled.settle(key);
       setFailure({ text: failureNotice(cause), unknown: !settled });
       setPhase('preview');
     }

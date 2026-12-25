@@ -89,7 +89,7 @@ export function BatchApprove({
   const pendingKey = useRef<string | undefined>(undefined);
   /** The key of the last unconfirmed operation and the ids it was for. */
   const keyRef = useRef<{ readonly ids: string; readonly key: string } | undefined>(undefined);
-  /** The submissions, by their ids, whose result is still unknown. */
+  /** By the withdrawal ids sent. */
   const unsettled = useUnsettled();
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
@@ -97,7 +97,7 @@ export function BatchApprove({
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending';
   const earlier =
-    snapshot !== undefined && unsettled.ids.has(snapshot.map((row) => row.withdrawal_id).join(','));
+    snapshot !== undefined && unsettled.has(snapshot.map((row) => row.withdrawal_id).join(','));
   useRevealNotices(content, {
     covered: phase === 'verify',
     unknown: earlier || failure?.unknown === true,
@@ -217,7 +217,7 @@ export function BatchApprove({
       if (!alive.current) return;
       keyRef.current = undefined;
       pendingKey.current = undefined;
-      unsettled.settle(ids);
+      unsettled.done(ids);
       setResults(new Map(response.data.items.map((item) => [item.withdrawal_id, item])));
       setPhase('done');
       onFinished();
@@ -237,8 +237,8 @@ export function BatchApprove({
       // 不会因换新键把已通过的单显示成 not_pending 跳过。任何错误都不自动重发。
       const settled = isSettledRejection(cause);
       if (settled) keyRef.current = undefined;
-      if (!settled) unsettled.mark(ids);
-      else if (settlesEarlier(cause)) unsettled.settle(ids);
+      if (!settled) unsettled.mark(ids, key);
+      else if (settlesEarlier(cause)) unsettled.settle(key);
       setFailure({ text: failureNotice(cause), unknown: !settled });
       setPhase('preview');
     }

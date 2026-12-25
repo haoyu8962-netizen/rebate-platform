@@ -163,7 +163,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const phaseRef = useRef<Phase>('idle');
   /** The key of the last unconfirmed entry and the body it was for. */
   const keyRef = useRef<{ readonly body: string; readonly key: string } | undefined>(undefined);
-  /** The entries (channel and body) whose result is still unknown. */
+  /** By channel. */
   const unsettled = useUnsettled();
   const pendingRef = useRef<{ readonly payload: WatermarkRequest; readonly key: string }>(
     undefined,
@@ -231,7 +231,6 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   };
 
   const send = async (payload: WatermarkRequest, key: string, stepUpToken: string) => {
-    const id = `${payload.channel} ${JSON.stringify(payload)}`;
     try {
       await customOf()({
         url: WATERMARKS_URL,
@@ -244,7 +243,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       pendingRef.current = undefined;
       if (!alive.current) return;
       // The newest entry of a channel is its balance: earlier ones of it no longer matter.
-      unsettled.settleAll((other) => other.startsWith(`${payload.channel} `));
+      unsettled.done(payload.channel);
       setPhase('idle');
       setErrors({});
       void notify.success(t.done);
@@ -261,8 +260,8 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       pendingRef.current = undefined;
       // 服务端已确定的拒绝换新键；网络错误、40901、5xx 等结果未定的失败保留原键。
       if (isSettledRejection(cause)) keyRef.current = undefined;
-      if (!isSettledRejection(cause)) unsettled.mark(id);
-      else if (settlesEarlier(cause)) unsettled.settle(id);
+      if (!isSettledRejection(cause)) unsettled.mark(payload.channel, key);
+      else if (settlesEarlier(cause)) unsettled.settle(key);
       setPhase('idle');
       if (cause instanceof AdminApiError && cause.kind === 'api' && cause.code === 20001) {
         const placed = refusalErrors(cause);
@@ -302,7 +301,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           phase={phase}
           errors={errors}
           failure={failure}
-          earlier={[...unsettled.ids].some((id) => id.startsWith(`${channel} `))}
+          earlier={unsettled.has(channel)}
           onErrors={setErrors}
           onSubmit={start}
           onCancel={close}
