@@ -5023,9 +5023,13 @@ paths:
         BR-ID-26) → 30410 today's attempts used up → 30405 (the ID number is already verified on
         another account of this app; that account is never revealed) → vendor call. At most 3
         attempts per user per natural day (+08:00): a vendor call with a definite result (match or
-        mismatch) counts 1, 30405 counts 1 (no vendor call); 20001, 30407 and vendor timeout or
-        error (50401 / 50301) do not count. The verification service being unavailable, including
-        not yet connected, is 50301 and does not count. A mismatch is 30406. A failed attempt
+        mismatch) counts 1, 30405 counts 1 (no vendor call); 20001 and 30407 do not count. A
+        vendor timeout or service error is 50301 and does not count (BR-ID-25 细则); the
+        verification service being unavailable, including not yet connected, is 50301 likewise.
+        50401 is answered only when an earlier request with the same Idempotency-Key ended before
+        its outcome was kept (its result is not settled): no vendor call, the attempt is neither
+        counted again nor given back; a new Idempotency-Key is a new request. A mismatch is
+        30406. A failed attempt
         keeps neither the name nor the ID number. After verified the user cannot change it
         themselves (corrections only by customer service in the admin console); a resubmission
         after verified passes 10005 / 10004 and then answers 200 with the stored masked name,
