@@ -162,7 +162,11 @@ export function useAdjustmentWrite<
   const totpRef = useRef(false);
   const [unknown, setUnknownValue] = useState(false);
   const unknownRef = useRef(false);
-  const [undetermined, setUndetermined] = useState(false);
+  /**
+   * The submissions — (key, body) — without a definite answer, for the notice: each stays until
+   * its own answer, also after the key was replaced.
+   */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const bodyRef = useRef<B | undefined>(undefined);
   /** The Idempotency-Key of the submission whose outcome is still open; undefined: take a new one. */
   const keyRef = useRef<string | undefined>(undefined);
@@ -341,7 +345,7 @@ export function useAdjustmentWrite<
       handle.clear();
       forget();
       if (!alive.current) return;
-      setUndetermined(false);
+      setOpen(new Set());
       setUnknown(false);
       setPhase('idle');
       onDone(response.data);
@@ -378,7 +382,7 @@ export function useAdjustmentWrite<
         uncertainRef.current = true;
         handle.mark();
         if (!alive.current) return;
-        setUndetermined(true);
+        setOpen((now) => new Set(now).add(id));
         setUnknown(true);
         setPhase('idle');
         onUnknown?.();
@@ -392,7 +396,7 @@ export function useAdjustmentWrite<
         uncertainRef.current = true;
         handle.mark();
         if (!alive.current) return;
-        setUndetermined(true);
+        setOpen((now) => new Set(now).add(id));
       } else if (uncertainRef.current && refusedBeforeReplay(cause)) {
         // Money r1 S1-2: a 10403 judged before the replay, after an enveloped 5xx / 40901 under
         // this key (the form unlocked): the earlier send may have taken effect. The marker and
@@ -417,14 +421,11 @@ export function useAdjustmentWrite<
         if (endsSession(cause)) handle.sessionEnded();
         else if (contradicts) handle.mark();
         else handle.clear();
-        // Another body sent under the key, still undetermined, is not settled by this answer.
-        const left =
-          contradicts ||
-          Array.from(submissions).some(([other, sent]) => other !== id && sent.uncertain);
         forget();
         if (!alive.current) return;
-        if (left) setUndetermined(true);
-        else if (submission.uncertain) setUndetermined(false);
+        // This answer settles no other submission, and an ended session not even this one.
+        if (!contradicts && !endsSession(cause))
+          setOpen((now) => new Set([...now].filter((other) => other !== id)));
         setUnknown(false);
       }
       setPhase('idle');
@@ -471,7 +472,7 @@ export function useAdjustmentWrite<
     busy: phase !== 'idle',
     phoneMissing: missing,
     unknown,
-    undetermined,
+    undetermined: open.size > 0,
     submit,
     retry,
     stepUp,

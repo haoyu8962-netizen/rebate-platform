@@ -318,6 +318,16 @@ it('[AC-ADMUI-FIX-money-out#9] undetermined: set by an enveloped 5xx, kept over 
   expect(hook.result.current.undetermined, 'the refusal of an edited body').toBe(true);
 });
 
+it('[AC-ADMUI-FIX-money-out#15] undetermined: an unanswered submission outlives its key — a settled answer under a new key says nothing about it', async () => {
+  const { hook } = await mounted();
+  answers.push(SERVER_ERROR, fail(KEY_CONFLICT), SERVER_ERROR, SETTLED);
+  await submit(hook);
+  await submit(hook, 'edited');
+  await submit(hook, 'edited');
+  await submit(hook, 'edited');
+  expect(hook.result.current.undetermined).toBe(true);
+});
+
 it('[AC-F1-08atb-UNIT#11] an enveloped 5xx, then the same body under the same key answered 20901: not settled, the marker stays; an unedited replay of a 5xx still settles it', async () => {
   const first = await mounted();
   answers.push(SERVER_ERROR, fail(KEY_CONFLICT));
