@@ -23,4 +23,4 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/agent/official-sales-sort/**']
-status: todo
+status: done

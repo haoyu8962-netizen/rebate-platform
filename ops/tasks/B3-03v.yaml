@@ -15,4 +15,4 @@ test_paths:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/frontend/admin-agent-route-readonly/**']
-status: todo
+status: done
