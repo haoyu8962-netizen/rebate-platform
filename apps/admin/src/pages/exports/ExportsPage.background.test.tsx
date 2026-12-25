@@ -12,7 +12,6 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider, isBackgroundRequest } from '../../providers/data/index.ts';
-import { exportsTexts as t } from '../../texts/exports.ts';
 import { PAGE_SIZE, POLL_MS, type ExportRow } from './model.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -112,6 +111,6 @@ it('[AC-F1-08cs-UNIT#15] only the silent rereads of 导出记录, page back incl
   ]);
 
   const beforeQuery = sent.length;
-  fireEvent.click(screen.getByRole('button', { name: t.filters.submit }));
+  fireEvent.click(screen.getByRole('button', { name: '查询' }));
   expect(sent.slice(beforeQuery)).toEqual([{ page: '1', background: false }]);
 });

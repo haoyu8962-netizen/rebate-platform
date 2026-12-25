@@ -9,13 +9,31 @@
 // result-unknown prompt is visible, and the dialog comes back with the same body and value only
 // after a reread shows known statuses again. Notes and reasons are checked and sent after
 // trimming (sentText).
-import { Alert, Button, Flex, Form, Input, Modal, Radio, Typography } from 'antd';
-import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  Alert,
+  Button,
+  Descriptions,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Radio,
+  type DescriptionsProps,
+} from 'antd';
+import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../../components/dialog/index.ts';
+import { IdText } from '../../../components/id-text/index.ts';
 import type { MarkerClock } from '../../../components/unknown-marker/index.ts';
 import type { AccessControl } from '../../../providers/access-control/index.ts';
 import { codePointLength } from '../../../text-length.ts';
 import { ordersTexts } from '../../../texts/orders.ts';
-import { codeLabel, type OrderDetail } from '../model.ts';
+import { money, userText, type OrderDetail } from '../model.ts';
+import { CodeName, NamedCode } from '../parts.tsx';
 import {
   ASSIGN_REASON_LIMIT,
   NONE,
@@ -27,7 +45,7 @@ import {
   dialogClosable,
   noteValid,
   sentText,
-  subReasonLabel,
+  subReasonName,
   subReasonsOf,
   writeUrl,
   type AssignBody,
@@ -54,9 +72,20 @@ export interface DialogProps {
   readonly suspended: boolean;
 }
 
+type Items = NonNullable<DescriptionsProps['items']>;
+
+const LABEL_WIDTH = 72;
+
 function WriteModal<B>(props: {
   readonly title: string;
   readonly submitText: string;
+  /** The write stops something. */
+  readonly danger?: boolean | undefined;
+  readonly order: OrderDetail;
+  /** What else the write acts on, after the order's number, product and amounts. */
+  readonly target?: Items | undefined;
+  /** What the write does, before the fields. */
+  readonly consequence: string;
   readonly write: OrderWrite<B>;
   readonly suspended: boolean;
   /** Something was entered: Esc no longer closes the dialog (规划/03 §9.2). */
@@ -65,7 +94,15 @@ function WriteModal<B>(props: {
   readonly onClose: () => void;
   readonly children: ReactNode;
 }): ReactElement | null {
-  const { title, submitText, write, suspended, filled, onSubmit, onClose, children } = props;
+  const { title, submitText, danger = false, order, target = [], consequence } = props;
+  const { write, suspended, filled, onSubmit, onClose, children } = props;
+  const notices = useRef<HTMLDivElement>(null);
+  const unknown = write.phase === 'unknown';
+  useRevealNotices(notices, {
+    covered: suspended || write.stepUpModal !== null,
+    unknown,
+    error: write.error,
+  });
   if (suspended) return null;
   const closable = dialogClosable(write.phase);
   const close = () => {
@@ -76,13 +113,14 @@ function WriteModal<B>(props: {
       <Button disabled={!closable} onClick={close}>
         {w.cancel}
       </Button>
-      {write.phase === 'unknown' ? (
+      {unknown ? (
         <Button type="primary" onClick={write.retry}>
           {w.retry}
         </Button>
       ) : null}
       <Button
-        type={write.phase === 'unknown' ? 'default' : 'primary'}
+        type={unknown ? 'default' : 'primary'}
+        danger={danger}
         disabled={write.locked}
         loading={write.phase === 'sending'}
         onClick={onSubmit}
@@ -98,25 +136,62 @@ function WriteModal<B>(props: {
   return (
     <Modal
       open
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={title}
       footer={footer}
       closable={closable}
-      maskClosable={false}
       keyboard={closable && !filled}
       onCancel={close}
     >
-      <Flex vertical gap={12}>
-        {write.phase === 'unknown' ? (
-          <Alert type="warning" showIcon message={w.result.unknown} />
-        ) : null}
-        {write.error === undefined ? null : <Alert type="error" showIcon message={write.error} />}
+      <Flex vertical gap={16}>
+        <Descriptions
+          column={1}
+          size="small"
+          colon={false}
+          styles={{ label: { width: LABEL_WIDTH, flex: 'none' } }}
+          items={[
+            {
+              key: 'orderNo',
+              label: w.target.orderNo,
+              children: <IdText value={order.sub_order_id} full copyable={false} />,
+            },
+            { key: 'product', label: w.target.product, children: order.title ?? ordersTexts.dash },
+            {
+              key: 'payAmount',
+              label: w.target.payAmount,
+              children: money(order.pay_amount_fen),
+            },
+            {
+              key: 'commission',
+              label: w.target.commission,
+              children: money(order.est_commission_fen),
+            },
+            ...target,
+          ]}
+        />
+        <Alert type="warning" showIcon message={consequence} />
         <Form layout="vertical" component="div">
-          {children}
+          <Flex vertical gap={16}>
+            {children}
+          </Flex>
         </Form>
+        {unknown || write.error !== undefined ? (
+          <div ref={notices}>
+            {unknown ? <Alert type="warning" showIcon message={w.result.unknown} /> : null}
+            {write.error === undefined ? null : (
+              <Alert type="error" showIcon message={write.error} />
+            )}
+          </div>
+        ) : null}
       </Flex>
     </Modal>
   );
 }
+
+/** For fields without a character count, which antd draws in the margin below its field. */
+const FIELD = { marginBottom: 0 } as const;
 
 function NoteField(props: {
   readonly value: string;
@@ -186,17 +261,29 @@ export function HoldDialog(
     <WriteModal
       title={title}
       submitText={mode === 'hold' ? w.submit.hold : w.submit.unhold}
+      danger={mode === 'hold'}
+      order={order}
+      consequence={mode === 'hold' ? h.holdIntro : h.unholdIntro}
+      target={
+        derived === undefined
+          ? []
+          : [
+              {
+                key: 'reason',
+                label: h.holdReason,
+                children: <CodeName kind="order_hold_reason" code={derived} codeShown={false} />,
+              },
+            ]
+      }
       write={write}
       suspended={suspended}
       filled={reason !== undefined || note !== ''}
       onSubmit={submit}
       onClose={onClose}
     >
-      <Typography.Paragraph type="secondary">
-        {mode === 'hold' ? h.holdIntro : h.unholdIntro}
-      </Typography.Paragraph>
       {derived === undefined ? (
         <Form.Item
+          style={FIELD}
           label={mode === 'hold' ? h.holdReason : h.unholdReason}
           required
           validateStatus={tried && reason === undefined ? 'error' : ''}
@@ -209,16 +296,12 @@ export function HoldDialog(
             disabled={write.locked}
             options={STAFF_HOLD_REASONS.map((code) => ({
               value: code,
-              label: codeLabel('order_hold_reason', code),
+              label: <CodeName kind="order_hold_reason" code={code} codeShown={false} />,
             }))}
             onChange={(event) => setReason(event.target.value as StaffHoldReason)}
           />
         </Form.Item>
-      ) : (
-        <Form.Item label={h.holdReason}>
-          <Typography.Text>{h.derived(codeLabel('order_hold_reason', derived))}</Typography.Text>
-        </Form.Item>
-      )}
+      ) : null}
       <NoteField value={note} onChange={setNote} locked={write.locked} invalid={tried && !noteOk} />
     </WriteModal>
   );
@@ -252,15 +335,32 @@ export function ReasonSubDialog(props: DialogProps): ReactElement | null {
     <WriteModal
       title={w.entries.reasonSub}
       submitText={w.submit.reasonSub}
+      order={order}
+      consequence={s.intro}
+      target={[
+        {
+          key: 'reason',
+          label: s.current,
+          children:
+            order.reason === null ? (
+              ordersTexts.dash
+            ) : (
+              <NamedCode
+                name={userText('order_reason', order.reason)}
+                code={order.reason}
+                codeShown={false}
+              />
+            ),
+        },
+      ]}
       write={write}
       suspended={suspended}
       filled={value !== saved}
       onSubmit={submit}
       onClose={onClose}
     >
-      <Typography.Paragraph type="secondary">{s.intro}</Typography.Paragraph>
-      <Typography.Text>{s.current(order.reason ?? ordersTexts.dash)}</Typography.Text>
       <Form.Item
+        style={FIELD}
         label={s.field}
         required
         validateStatus={tried && value === undefined ? 'error' : ''}
@@ -272,7 +372,10 @@ export function ReasonSubDialog(props: DialogProps): ReactElement | null {
           value={value}
           disabled={write.locked}
           options={[
-            ...subs.map((sub) => ({ value: sub, label: subReasonLabel(sub) })),
+            ...subs.map((sub) => ({
+              value: sub,
+              label: <NamedCode name={subReasonName(sub)} code={sub} codeShown={false} />,
+            })),
             { value: NONE, label: s.none },
           ]}
           onChange={(event) => setValue(event.target.value as ReasonSubChoice)}
@@ -317,14 +420,16 @@ export function AssignDialog(props: DialogProps): ReactElement | null {
     <WriteModal
       title={w.entries.assign}
       submitText={w.submit.assign}
+      order={order}
+      consequence={a.intro}
       write={write}
       suspended={suspended}
       filled={user !== '' || reason !== ''}
       onSubmit={submit}
       onClose={onClose}
     >
-      <Typography.Paragraph type="secondary">{a.intro}</Typography.Paragraph>
       <Form.Item
+        style={FIELD}
         label={a.user}
         htmlFor={userId}
         required

@@ -1,20 +1,18 @@
-// 三端版本管理（01 F-ADM-17；契约 adminListAppVersions）。列表不分页，按服务端顺序（端、渠道）列出
-// 每行的最新 / 最低支持 / 推荐版本、默认商店、各商店已上架版本与更新时间；读取不要动态码。
-// 只有 ios、android、harmony 行有【编辑】，打开子页 /app-versions/<platform>/<channel>（直达只读
-// 该行）；h5 与后台行只读。列表读成功后（空表也一样）标题行右侧与空态里有【新增】：选端与渠道后
-// 进同一个编辑子页（编辑子页把没有这一行当新建）。
+// App versions (adminListAppVersions): one row per platform and channel in the server's order, not
+// paged. Only ios, android and harmony rows can be edited, on the sub-page
+// /app-versions/<platform>/<channel>. 【新增】 (once the list was read, an empty one too) picks a
+// platform and channel and opens the same sub-page, which treats a missing row as a new one.
 import { InboxOutlined, PlusOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Alert,
   Button,
   Card,
   Empty,
   Flex,
-  Result,
   Table,
-  Tag,
+  Tooltip,
   Typography,
+  message,
   theme,
   type TableColumnsType,
 } from 'antd';
@@ -28,7 +26,16 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
-import { DelayedSpin } from '../../components/loading/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { appVersionsTexts as t } from '../../texts/app-versions.ts';
 import { AppVersionEditor } from './AppVersionEditor.tsx';
@@ -57,7 +64,7 @@ type Load =
   | { readonly status: 'forbidden' }
   | { readonly status: 'ready'; readonly items: readonly AppVersionRow[] };
 
-/** 列表返回时带上刚保存的端与渠道，用来显示「已保存」。 */
+/** Handed to the list after a save, for the short notice. */
 interface SavedState {
   readonly savedTarget: string;
 }
@@ -65,6 +72,48 @@ interface SavedState {
 function savedTargetOf(state: unknown): string | undefined {
   if (typeof state !== 'object' || state === null || !('savedTarget' in state)) return undefined;
   return typeof state.savedTarget === 'string' ? state.savedTarget : undefined;
+}
+
+/** Lines of stores a row shows before it says how many there are. */
+const STORE_LINES = 3;
+
+/** Every store stays in the text of the cell; only the height is limited. */
+function Listings({ row }: { readonly row: AppVersionRow }): ReactElement {
+  const { token } = theme.useToken();
+  const lines = row.store_listings.map(({ store, listed_version }) => ({
+    store,
+    text: `${codeLabel('app_store', store)}${t.listingSeparator}${listed_version ?? t.notListed}`,
+  }));
+  if (lines.length === 0) return <>{t.dash}</>;
+  const list = (
+    <div
+      style={{
+        maxHeight: `${STORE_LINES * token.lineHeight}em`,
+        overflow: 'hidden',
+      }}
+    >
+      {lines.map(({ store, text }) => (
+        <Typography.Text key={store} ellipsis style={{ display: 'block' }}>
+          {text}
+        </Typography.Text>
+      ))}
+    </div>
+  );
+  if (lines.length <= STORE_LINES) return list;
+  return (
+    <Tooltip
+      title={lines.map(({ store, text }) => (
+        <div key={store}>{text}</div>
+      ))}
+    >
+      <div>
+        {list}
+        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+          {t.moreStores(lines.length)}
+        </Typography.Text>
+      </div>
+    </Tooltip>
+  );
 }
 
 export function AppVersionsPage({ access }: AppVersionsPageProps): ReactElement {
@@ -112,7 +161,7 @@ function AppVersionList({
   const { token } = theme.useToken();
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const attempt = useRef(0);
-  // 【新增】对话框：打开时渲染、关闭即卸载；卸载后焦点回到打开它的那个按钮（标题行或空态）。
+  // After the dialog closes the focus returns to the button that opened it (title row or empty list).
   const [creating, setCreating] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const refocus = useRef(false);
@@ -130,8 +179,14 @@ function AppVersionList({
     refocus.current = true;
     setCreating(false);
   };
-  const createEntry = (
-    <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openCreate}>
+  const [toast, toastHolder] = message.useMessage();
+  const ready = load.status === 'ready';
+  useEffect(() => {
+    if (ready && saved !== undefined)
+      void toast.success({ key: 'saved', content: t.savedNotice(saved) });
+  }, [ready, saved, toast]);
+  const createEntry = (type: 'primary' | 'default') => (
+    <Button type={type} icon={<PlusOutlined aria-hidden />} onClick={openCreate}>
       {t.create.entry}
     </Button>
   );
@@ -163,6 +218,7 @@ function AppVersionList({
     {
       key: 'platform',
       title: t.columns.platform,
+      width: 112,
       render: (_, row) => (
         <span title={row.platform}>{codeLabel('client_platform', row.platform)}</span>
       ),
@@ -170,104 +226,92 @@ function AppVersionList({
     {
       key: 'channel',
       title: t.columns.channel,
+      width: 128,
       render: (_, row) => (
         <span title={row.channel}>{codeLabel('install_channel', row.channel)}</span>
       ),
     },
-    { key: 'latest', title: t.columns.latest, render: (_, row) => row.latest_version },
+    { key: 'latest', title: t.columns.latest, width: 88, dataIndex: 'latest_version' },
     {
       key: 'minimum',
       title: t.columns.minimum,
+      width: 112,
       render: (_, row) => row.min_supported_version ?? t.dash,
     },
     {
       key: 'recommended',
       title: t.columns.recommended,
+      width: 88,
       render: (_, row) => row.recommended_version ?? t.dash,
     },
     {
       key: 'default',
       title: t.columns.defaultStore,
-      render: (_, row) => codeLabel('app_store', row.default_store),
+      width: 120,
+      ellipsis: true,
+      render: (_, row) =>
+        row.default_store === '' ? t.dash : codeLabel('app_store', row.default_store),
     },
     {
       key: 'listings',
       title: t.columns.listings,
-      render: (_, row) =>
-        row.store_listings.length === 0 ? (
-          t.dash
-        ) : (
-          <Flex vertical gap={2}>
-            {row.store_listings.map((listing) => (
-              <Typography.Text key={listing.store}>
-                {codeLabel('app_store', listing.store)}
-                {t.listingSeparator}
-                {listing.listed_version ?? t.notListed}
-              </Typography.Text>
-            ))}
-          </Flex>
-        ),
+      render: (_, row) => <Listings row={row} />,
     },
     {
       key: 'updated',
       title: t.columns.updated,
+      ...timeColumn<AppVersionRow>(),
       render: (_, row) => beijingTime(row.updated_at),
     },
     {
       key: 'actions',
       title: t.columns.actions,
-      render: (_, row) =>
+      ...actionsColumn<AppVersionRow>(1, (row) =>
         isEditable(row.platform) ? (
-          <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => onEdit(row)}>
+          <Button
+            {...ROW_ACTION}
+            autoInsertSpace={false}
+            aria-label={t.editOf(targetLabel(row.platform, row.channel))}
+            onClick={() => onEdit(row)}
+          >
             {t.edit}
           </Button>
         ) : (
-          <Tag>{t.readOnly}</Tag>
+          t.dash
         ),
+      ),
     },
   ];
 
   let body: ReactElement;
-  if (load.status === 'loading') {
+  if (load.status === 'loading')
     body = (
       <Card>
-        <Flex align="center" gap={8} role="status">
-          <DelayedSpin size="small" />
-          <Typography.Text type="secondary">{t.loading}</Typography.Text>
-        </Flex>
+        <FirstLoad />
       </Card>
     );
-  } else if (load.status === 'forbidden') {
+  else if (load.status === 'forbidden')
     body = (
       <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+        <Forbidden name={t.title} />
       </Card>
     );
-  } else if (load.status === 'failed') {
+  else if (load.status === 'failed')
     body = (
       <Card>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button
-              onClick={() => {
-                setLoad({ status: 'loading' });
-                void read();
-              }}
-            >
-              {t.retry}
-            </Button>
-          }
+        <ListFailed
+          name={t.object}
+          onRetry={() => {
+            setLoad({ status: 'loading' });
+            void read();
+          }}
         />
       </Card>
     );
-  } else if (load.items.length === 0) {
+  else if (load.items.length === 0)
     body = (
       <Card>
-        {/* 图标写法同订单同步记录等页的空态（字号取最接近的主题字号）；组件库默认插图自带一段
-            「暂无数据」标题，会和本页说明重复。图片区默认按插图高度占位，换成图标后按图标高度。 */}
+        {/* An icon, because antd's own picture carries a second 「暂无数据」. */}
         <Empty
           styles={{ image: { height: 'auto' } }}
           image={
@@ -278,38 +322,30 @@ function AppVersionList({
           }
           description={t.empty}
         >
-          {createEntry}
+          {createEntry('default')}
         </Empty>
       </Card>
     );
-  } else {
+  else
     body = (
-      <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
+      <Card styles={TABLE_CARD_STYLES}>
         <Table<AppVersionRow>
+          {...tablePreset({ pagination: false })}
           rowKey={(row) => `${row.platform}/${row.channel}`}
-          columns={columns}
+          columns={edgePadded<AppVersionRow>(columns)}
           dataSource={[...load.items]}
-          pagination={false}
-          size="middle"
         />
       </Card>
     );
-  }
 
   return (
-    <Flex vertical gap="middle">
-      <Flex justify="space-between" align="center" gap={16} wrap>
-        <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        {load.status === 'ready' ? createEntry : null}
-      </Flex>
-      <Typography.Text type="secondary">{t.intro}</Typography.Text>
-      {saved === undefined || load.status !== 'ready' ? null : (
-        <Alert type="success" showIcon message={t.savedNotice(saved)} />
-      )}
+    <Flex vertical gap={16}>
+      {toastHolder}
+      <PageHeader title={t.title} extra={ready ? createEntry('primary') : null} />
       {body}
-      {creating ? <CreateDialog onCancel={closeCreate} onNext={onCreate} /> : null}
+      {creating && load.status === 'ready' ? (
+        <CreateDialog rows={load.items} onCancel={closeCreate} onNext={onCreate} />
+      ) : null}
     </Flex>
   );
 }

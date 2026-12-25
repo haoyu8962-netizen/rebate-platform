@@ -2,13 +2,19 @@
 // 冻结。请求与动态码由页面处理（服务端回 10003 才验证；同一对话框内重试与验证后重发沿用同一个
 // Idempotency-Key），这里只收原因、显示字段旁错误与本次提交的结果提示；验证期间与结果未知之后原因锁定
 // （结果未知时页面重发已发出的那份请求体）。
-import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
-import { useId, useRef, useState, type ReactElement } from 'react';
+import { Alert, Button, Flex, Modal, Typography } from 'antd';
+import { useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  NoteField,
+  useDiscard,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { reconTexts } from '../../texts/recon.ts';
 import { codePointLength } from '../../text-length.ts';
-import { CountRoom } from './CountRoom.tsx';
 import { REASON_MAX } from './model.ts';
-import { useDialogStyles, useRevealNotices } from './dialog-body.ts';
 import { UnknownOutcomeAlert, type UnknownOutcomeView } from './UnknownOutcome.tsx';
 
 const t = reconTexts.close;
@@ -63,9 +69,6 @@ export function CloseModal({
   onCancel,
   onSubmit,
 }: CloseModalProps): ReactElement {
-  const errorId = useId();
-  const { token } = theme.useToken();
-  const dialogStyles = useDialogStyles();
   // r2: a new notice is scrolled into view inside the capped body (not on every render).
   const content = useRef<HTMLElement>(null);
   useRevealNotices(content, { covered, unknown: unknown !== undefined, error });
@@ -83,19 +86,28 @@ export function CloseModal({
     onSubmit(reason.trim());
   };
 
+  // What was sent or answered, or can no longer be sent, is not input to lose.
+  const dirty =
+    reason.trim() !== '' && !sending && !covered && !locked && canSubmit && error === undefined;
+  const discard = useDiscard({
+    dirty,
+    text: t.cancel,
+    onClose: onCancel,
+  });
+
   return (
     <Modal
       open
-      centered
-      width={520}
-      styles={dialogStyles}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={covered ? undefined : t.title}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onCancel}
+      keyboard={!dirty}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button onClick={onCancel}>{t.cancel}</Button>
+          {discard.button}
           <Button
             type="primary"
             danger
@@ -108,8 +120,7 @@ export function CloseModal({
         </Flex>
       }
     >
-      <Flex ref={content} vertical gap={12} style={{ paddingTop: 8 }}>
-        <Alert role="note" type="warning" showIcon message={t.note} />
+      <Flex ref={content} vertical gap={16}>
         <Flex vertical gap={4}>
           {summary === undefined ? null : (
             <Typography.Text style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -120,33 +131,22 @@ export function CloseModal({
             {t.target(reconDiffId)}
           </Typography.Text>
         </Flex>
-        <CountRoom>
-          <Input.TextArea
-            aria-label={t.label}
-            aria-invalid={shownError === undefined ? undefined : true}
-            aria-describedby={shownError === undefined ? undefined : errorId}
-            aria-required
-            value={reason}
-            rows={3}
-            showCount
-            count={{ max: REASON_MAX, strategy: codePointLength }}
-            status={shownError === undefined ? '' : 'error'}
-            placeholder={t.placeholder}
-            disabled={sending || covered || locked}
-            // F1-08cz: locked after an unknown outcome, the text stays readable (body colour, not
-            // the faint disabled one); it stays disabled.
-            {...(locked ? { styles: { textarea: { color: token.colorText } } } : {})}
-            onChange={(event) => {
-              setReason(event.target.value);
-              if (invalid) setInvalid(!validReason(event.target.value));
-            }}
-          />
-        </CountRoom>
-        {shownError === undefined ? null : (
-          <Typography.Text id={errorId} type="danger">
-            {shownError}
-          </Typography.Text>
-        )}
+        <Alert role="note" type="warning" showIcon message={t.note} />
+        <NoteField
+          label={t.label}
+          required
+          placeholder={t.placeholder}
+          value={reason}
+          max={REASON_MAX}
+          count={codePointLength}
+          error={shownError}
+          disabled={sending || covered}
+          locked={locked}
+          onChange={(value) => {
+            setReason(value);
+            if (invalid) setInvalid(!validReason(value));
+          }}
+        />
         {error === undefined ? null : <Alert type="error" showIcon message={error} />}
         {unknown === undefined ? null : (
           <UnknownOutcomeAlert

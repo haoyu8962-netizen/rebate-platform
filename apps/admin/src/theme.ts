@@ -192,6 +192,13 @@ export function createAntdTheme(
   const menuSelectedBg = style.getPropertyValue('--color-brand-subtle').trim();
   const menuSelectedColor = style.getPropertyValue('--color-brand-primary').trim();
   const shades = componentColors(style);
+  // antd puts white on a hovered red button; dark red text colour's own hover shade is too pale
+  // for it, the pressed one is not.
+  const errorHover =
+    colors.colorError === undefined || dark.algorithm === undefined
+      ? undefined
+      : antdTheme.getDesignToken({ ...dark, token: { colorError: colors.colorError } })
+          .colorErrorActive;
   return {
     ...dark,
     token: {
@@ -208,6 +215,7 @@ export function createAntdTheme(
         fontWeight: 600,
         paddingInline: BUTTON_PADDING_INLINE,
         ...shades.Button,
+        ...(errorHover === undefined ? {} : { colorErrorHover: errorHover }),
       },
       // One height for buttons and form controls.
       Input: { controlHeight: CONTROL_HEIGHT },

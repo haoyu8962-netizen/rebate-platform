@@ -23,8 +23,9 @@ import { clearUnknown, readUnknown } from '../../../components/unknown-marker/in
 import { subscribeMarkers } from '../../../components/unknown-marker/marker.ts';
 import type { AccessControl } from '../../../providers/access-control/index.ts';
 import { AdminApiError, type AdminApiErrorDetails } from '../../../providers/data/index.ts';
+import { componentsTexts } from '../../../texts/components.ts';
 import { ordersTexts } from '../../../texts/orders.ts';
-import type { OrderDetail } from '../model.ts';
+import { type OrderDetail, userText } from '../model.ts';
 import { OrderDetailPage } from '../OrderDetailPage.tsx';
 import { markerPageOf } from './model.ts';
 import { subscribeWrites, writePending } from './openWrites.ts';
@@ -501,7 +502,7 @@ it('[AC-F1-07ee-UNIT#18] A4 【确认放弃】：标记清、详情恰多读一�
   await waitFor(() => expect(gets()).toBe(2));
   // The reread has no answer yet: locked, the earlier detail is not shown as the current one.
   expect(entriesShown()).toEqual([]);
-  expect(screen.getByText(ordersTexts.detail.loading)).toBeDefined();
+  expect(screen.getByText(componentsTexts.listState.loading)).toBeDefined();
   expect(screen.queryByRole('button', { name: p.abandon })).toBeNull();
   await act(async () => {
     reread.resolve({ data: v8held });
@@ -518,7 +519,7 @@ it('[AC-F1-07ee-UNIT#19] A1 详情读取中、读取失败时都没有【放弃�
   answers.push(first.answer);
   renderPage();
   expect(await screen.findByText(p.notice)).toBeDefined();
-  expect(screen.getByText(ordersTexts.detail.loading)).toBeDefined();
+  expect(screen.getByText(componentsTexts.listState.loading)).toBeDefined();
   expect(screen.queryByRole('button', { name: p.abandon })).toBeNull();
   await act(async () => {
     first.reject(networkError());
@@ -565,7 +566,7 @@ it('[AC-F1-07ee-UNIT#21] A6 旧请求成功（版本 8、已暂停）：自动�
   await waitFor(() => expect(readUnknown(SCOPE)).toBeUndefined());
   await waitFor(() => expect(gets()).toBe(2));
   expect(entriesShown()).toEqual([]);
-  expect(screen.getByText(ordersTexts.detail.loading)).toBeDefined();
+  expect(screen.getByText(componentsTexts.listState.loading)).toBeDefined();
   expect(
     screen.queryByText(ordersTexts.flags.noHold),
     'the version 7 detail is not shown',
@@ -652,7 +653,7 @@ it('[AC-F1-07ee-UNIT#24] A8 标记消失时首次读取还在途：那次回答�
     await Promise.resolve();
   });
   expect(screen.queryByText('SUB-1')).toBeNull();
-  expect(screen.getByText(ordersTexts.detail.loading)).toBeDefined();
+  expect(screen.getByText(componentsTexts.listState.loading)).toBeDefined();
   expect(entriesShown()).toEqual([]);
   await act(async () => {
     reread.resolve({ data: v8held });
@@ -747,7 +748,7 @@ it('[AC-F1-07ee-UNIT#28] A11 遗留标记消失后重读回答前：没有【同
     await waitFor(() => expect(readUnknown(SCOPE)).toBeUndefined());
     await waitFor(() => expect(gets()).toBe(2));
     // The reread has no answer yet: no 【同步此单】 (nor any write entry), nothing synced.
-    expect(screen.getByText(ordersTexts.detail.loading)).toBeDefined();
+    expect(screen.getByText(componentsTexts.listState.loading)).toBeDefined();
     expect(syncEntry(), 'no 【同步此单】 before the reread is shown').toBeNull();
     expect(entriesShown()).toEqual([]);
     expect(syncPosts()).toBe(0);
@@ -958,7 +959,7 @@ it('[AC-F1-07ee-UNIT#31] 状态区按 BR-TEXT-05 / BR-TEXT-12：不认识的平�
   noRawCode('WAITING_V2');
   cleanup();
 
-  // All known: as before (null display shows the dash, a known one its code).
+  // All known: as before (null display shows the dash, a known one the App's text with its code).
   answers.push(() => Promise.resolve({ data: unowned }));
   renderPage();
   await detailShown();
@@ -969,7 +970,9 @@ it('[AC-F1-07ee-UNIT#31] 状态区按 BR-TEXT-05 / BR-TEXT-12：不认识的平�
   renderPage();
   await detailShown();
   expect(screen.queryByText(s.unknownDisplay)).toBeNull();
-  expect(statusCell(s.displayStatus).textContent).toBe('WAITING');
+  expect(statusCell(s.displayStatus).textContent).toBe(
+    `${userText('order_status', 'WAITING')} WAITING`,
+  );
   platform = statusCell(s.platformStatus);
   expect(platform.textContent).toContain('RECEIVED');
 });

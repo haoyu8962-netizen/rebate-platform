@@ -4,46 +4,42 @@
 // 列表没有处理中的退款，之前的提交结果未知时重开先提示核对（F1-13d）。已查询的渠道与页码写进地址
 // （X-1）；渠道排在状态后面、操作列固定在右侧，1280 宽下不用横向拖动（X-2）。
 // TODO(规划/11 §7): 异常收款的退款记录与单笔退款详情 — blocked on pay-refunds 读接口未实现
-import {
-  Alert,
-  Button,
-  Card,
-  ConfigProvider,
-  Flex,
-  Form,
-  Select,
-  Tag,
-  Typography,
-  theme,
-} from 'antd';
-import type { TableColumnsType } from 'antd';
+import { Alert, Button, Flex, Select, type TableColumnsType } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { MoneyText } from '../../components/money-text/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  ROW_ACTION,
+  actionsColumn,
+  moneyColumn,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
-import { DictName } from './DictName.tsx';
 import {
   ANOMALIES_URL,
   ANOMALY_KEYS,
+  ANOMALY_STATUS,
   CHANNELS,
-  anomalyParams,
   anomalyMarkerPage,
+  anomalyParams,
   anomalyRefundUrl,
   anomalyRefundable,
-  anomalyStatusLabel,
-  anomalyStatusTone,
   beijingTime,
   channelLabel,
+  fenOf,
   money,
-  orDash,
   pageFrom,
   pageParam,
   type AnomalyFilters,
   type PayAnomaly,
   type PayChannel,
 } from './model.ts';
-import { PagedTable, usePagedRead } from './PagedList.tsx';
+import { LAST_TIME_WIDTH, PagedCard, usePagedRead } from './PagedList.tsx';
 import { useRefund } from './useRefund.tsx';
 
 const t = payOrdersTexts.anomalies;
@@ -63,7 +59,6 @@ export interface AnomaliesTabProps {
 const ADDRESS = { keys: ANOMALY_KEYS } as const;
 
 export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProps): ReactElement {
-  const { token } = theme.useToken();
   const channelId = useId();
   const address = useListAddress(ADDRESS);
   const [start] = useState(() => {
@@ -135,65 +130,62 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
     read.restart();
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
-  const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const columns: TableColumnsType<PayAnomaly> = [
     {
       key: 'tradeNo',
       title: t.columns.tradeNo,
-      render: (_, row) => <span style={code}>{row.channel_trade_no}</span>,
+      render: (_, row) => <IdText value={row.channel_trade_no} full />,
     },
     {
       key: 'outTradeNo',
       title: t.columns.outTradeNo,
-      render: (_, row) => <span style={code}>{orDash(row.out_trade_no)}</span>,
+      width: 208,
+      render: (_, row) =>
+        row.out_trade_no === null || row.out_trade_no === '' ? (
+          componentsTexts.placeholder
+        ) : (
+          <IdText value={row.out_trade_no} full />
+        ),
     },
     {
       key: 'amount',
       title: t.columns.amount,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.amount_fen)}</span>,
+      ...moneyColumn<PayAnomaly>(),
+      render: (_, row) => <MoneyText fen={fenOf(row.amount_fen)} />,
     },
     {
       key: 'refunded',
       title: t.columns.refunded,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.refunded_fen)}</span>,
+      ...moneyColumn<PayAnomaly>(),
+      render: (_, row) => <MoneyText fen={fenOf(row.refunded_fen)} />,
     },
     {
       key: 'status',
       title: t.columns.status,
-      render: (_, row) => (
-        <Tag color={anomalyStatusTone(row.status)} style={{ marginInlineEnd: 0 }}>
-          <DictName>{anomalyStatusLabel(row.status)}</DictName>
-        </Tag>
-      ),
+      width: 96,
+      render: (_, row) => <StatusTag value={row.status} mapping={ANOMALY_STATUS} />,
     },
     {
       key: 'channel',
       title: t.columns.channel,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>
-          <DictName>{channelLabel(row.pay_channel)}</DictName>
-        </span>
-      ),
+      width: 112,
+      render: (_, row) => channelLabel(row.pay_channel),
     },
     {
       key: 'received',
       title: t.columns.received,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
-      ),
+      ...timeColumn<PayAnomaly>(),
+      ...(canRefund ? {} : { width: LAST_TIME_WIDTH }),
+      render: (_, row) => beijingTime(row.created_at),
     },
     ...(canRefund
       ? [
           {
             key: 'actions',
             title: t.columns.actions,
-            fixed: 'right' as const,
-            render: (_: unknown, row: PayAnomaly) => (
+            ...actionsColumn<PayAnomaly>(1, (row) => (
               <Button
-                size="small"
+                {...ROW_ACTION}
                 danger
                 autoInsertSpace={false}
                 disabled={rereading || anomalyRefundable(row) <= 0n}
@@ -201,15 +193,30 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
               >
                 {t.refundEntry}
               </Button>
-            ),
+            )),
           },
         ]
       : []),
   ];
 
+  const filter = (
+    <FilterCard onSubmit={runQuery} onReset={reset} dirty={draft !== filters.payChannel}>
+      <FilterField label={t.filter.channel} htmlFor={channelId}>
+        <Select<PayChannel>
+          id={channelId}
+          value={draft ?? null}
+          allowClear
+          virtual={false}
+          placeholder={payOrdersTexts.all}
+          options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
+          onChange={(value: PayChannel | undefined) => setDraft(value ?? undefined)}
+        />
+      </FilterField>
+    </FilterCard>
+  );
+
   return (
     <Flex vertical gap={16}>
-      <Typography.Text type="secondary">{t.note}</Typography.Text>
       {notice === undefined ? null : (
         <Alert
           key={notice.id}
@@ -221,40 +228,15 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
           onClose={() => setNotice(undefined)}
         />
       )}
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex wrap gap={16} align="flex-end">
-              <Form.Item label={t.filter.channel} htmlFor={channelId} style={{ marginBottom: 0 }}>
-                <Select<PayChannel>
-                  id={channelId}
-                  value={draft ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={payOrdersTexts.all}
-                  style={{ width: 200 }}
-                  options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
-                  onChange={(value: PayChannel | undefined) => setDraft(value ?? undefined)}
-                />
-              </Form.Item>
-              <Flex gap={8}>
-                <Button onClick={reset}>{payOrdersTexts.reset}</Button>
-                <Button type="primary" onClick={runQuery}>
-                  {payOrdersTexts.query}
-                </Button>
-              </Flex>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-      </Card>
-      <PagedTable<PayAnomaly>
+      <PagedCard<PayAnomaly>
         read={read}
-        title={t.listTitle}
+        filter={filter}
+        name={t.name}
         rowKey="pay_anomaly_id"
         columns={columns}
-        loadingText={t.loading}
-        failedText={t.failed}
-        emptyText={t.empty}
+        filtered={filters.payChannel !== undefined}
+        onReset={reset}
+        note={t.note}
       />
       {refund.modal}
     </Flex>

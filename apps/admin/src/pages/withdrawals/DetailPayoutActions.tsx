@@ -16,6 +16,13 @@ import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Descriptions, Flex, Input, Modal, Typography, theme } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
+import { PreChecks } from '../../components/pre-checks/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import {
   endsSession,
@@ -158,6 +165,17 @@ function useAlive() {
   return alive;
 }
 
+/** The entry button; it gets the focus back once its dialog closes (if it is still there). */
+function useFocusReturn(open: boolean) {
+  const entry = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) entry.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  return entry;
+}
+
 export interface DetailPayoutActionsProps {
   readonly item: WithdrawalDetail;
   readonly access: AccessControl;
@@ -225,6 +243,13 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
   };
 
   const shown = canExecuteDetail(item, access);
+  const entryRef = useFocusReturn(snapshot !== undefined);
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: phase === 'unknown',
+    error: phase === 'edit' || phase === 'unknown' ? notice : undefined,
+  });
 
   const open = () => {
     if (snapshot !== undefined || !shown) return;
@@ -380,7 +405,7 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
   };
 
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const done = phase === 'done' && result !== undefined;
 
   let footer: ReactElement;
@@ -425,18 +450,14 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
     else
       list = (
         <>
-          <ul style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
-            {checksOf([snapshot], overview.data).map((entry) => (
-              <li key={entry}>{entry}</li>
-            ))}
-          </ul>
+          <PreChecks items={checksOf([snapshot], overview.data)} />
           <Typography.Text type="secondary">
             {te.recheck(beijingTime(overview.data.as_of))}
           </Typography.Text>
         </>
       );
     checks = (
-      <Flex vertical gap={4}>
+      <Flex vertical gap={8}>
         <Typography.Text strong>{te.checkTitle}</Typography.Text>
         {list}
       </Flex>
@@ -460,35 +481,28 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
   return (
     <>
       {shown ? (
-        <Button type="primary" autoInsertSpace={false} onClick={open}>
+        <Button ref={entryRef} type="primary" autoInsertSpace={false} onClick={open}>
           {t.execute}
         </Button>
       ) : null}
       {snapshot === undefined ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={640}
+          width={DIALOG.form}
+          styles={{ body: DIALOG_BODY }}
           title={
             done ? t.executeResultTitle(snapshot.out_biz_no) : t.executeTitle(snapshot.out_biz_no)
           }
           destroyOnHidden
-          maskClosable={false}
           keyboard={!busy}
           closable={!busy}
           onCancel={close}
           footer={footer}
         >
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
-            {phase === 'unknown' ? (
-              <Alert
-                type="warning"
-                showIcon
-                message={t.unknownTitle}
-                description={t.executeUnknownDescription}
-              />
-            ) : null}
-            {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
-              <Alert type="error" showIcon role="alert" message={notice} />
+          <Flex vertical gap={16} ref={content}>
+            {done ? null : (
+              <Typography.Text strong>{te.willPay(1, money(snapshot.net_fen))}</Typography.Text>
             )}
             <Descriptions
               bordered
@@ -528,6 +542,17 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
             <Typography.Text type="secondary">
               {done ? t.refreshed : t.executeConsequence}
             </Typography.Text>
+            {phase === 'unknown' ? (
+              <Alert
+                type="warning"
+                showIcon
+                message={t.unknownTitle}
+                description={t.executeUnknownDescription}
+              />
+            ) : null}
+            {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
+              <Alert type="error" showIcon role="alert" message={notice} />
+            )}
           </Flex>
         </Modal>
       )}
@@ -597,6 +622,13 @@ function DetailManualPaid({
   };
 
   const shown = canRecordPaidDetail(item, access);
+  const entryRef = useFocusReturn(snapshot !== undefined);
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: phase === 'unknown',
+    error: phase === 'edit' || phase === 'unknown' ? notice : undefined,
+  });
 
   const open = () => {
     if (snapshot !== undefined || !shown) return;
@@ -747,13 +779,13 @@ function DetailManualPaid({
   };
 
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const done = phase === 'done' && result !== undefined;
 
   const input = (field: Field, label: string) => {
     const error = touched.has(field) ? checked?.errors[field] : undefined;
     return (
-      <Flex vertical gap={2}>
+      <Flex vertical gap={4}>
         <Typography.Text>{label}</Typography.Text>
         <Input
           aria-label={label}
@@ -813,36 +845,27 @@ function DetailManualPaid({
   return (
     <>
       {shown ? (
-        <Button autoInsertSpace={false} onClick={open}>
+        <Button ref={entryRef} autoInsertSpace={false} onClick={open}>
           {t.manual}
         </Button>
       ) : null}
       {snapshot === undefined ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={640}
+          width={DIALOG.form}
+          styles={{ body: DIALOG_BODY }}
           title={
             done ? t.manualResultTitle(snapshot.out_biz_no) : t.manualTitle(snapshot.out_biz_no)
           }
           destroyOnHidden
-          maskClosable={false}
-          keyboard={!busy}
+          // Esc never throws away what has been typed.
+          keyboard={!busy && (done || entry === EMPTY_ENTRY)}
           closable={!busy}
           onCancel={close}
           footer={footer}
         >
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
-            {phase === 'unknown' ? (
-              <Alert
-                type="warning"
-                showIcon
-                message={t.unknownTitle}
-                description={t.manualUnknownDescription}
-              />
-            ) : null}
-            {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
-              <Alert type="error" showIcon role="alert" message={notice} />
-            )}
+          <Flex vertical gap={16} ref={content}>
             <Descriptions
               bordered
               size="small"
@@ -881,12 +904,22 @@ function DetailManualPaid({
                   : []),
               ]}
             />
+            {done ? null : <Alert type="warning" showIcon message={t.manualConsequence} />}
             {input('serial', tm.serial)}
             {input('paidAt', tm.paidAt)}
             {input('amount', tm.paidFen)}
-            <Typography.Text type="secondary">
-              {done ? t.refreshed : t.manualConsequence}
-            </Typography.Text>
+            {done ? <Typography.Text type="secondary">{t.refreshed}</Typography.Text> : null}
+            {phase === 'unknown' ? (
+              <Alert
+                type="warning"
+                showIcon
+                message={t.unknownTitle}
+                description={t.manualUnknownDescription}
+              />
+            ) : null}
+            {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
+              <Alert type="error" showIcon role="alert" message={notice} />
+            )}
           </Flex>
         </Modal>
       )}

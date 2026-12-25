@@ -26,6 +26,15 @@ export function formatBeijingTime(iso: string): string {
   return `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
 }
 
+/** HH:mm on the Beijing day of `now`, MM-DD HH:mm on any other day. */
+export function formatLockEnd(iso: string, now: Date): string {
+  const time = formatBeijingTime(iso);
+  const day = formatBeijingDate(iso);
+  return day === iso || day === formatBeijingDate(now.toISOString())
+    ? time
+    : `${day.slice('YYYY-'.length)} ${time}`;
+}
+
 /** Locked only while locked_until is strictly later than now (equal means unlocked). */
 export function isLocked(lockedUntil: string | null | undefined, now: Date): boolean {
   if (lockedUntil === null || lockedUntil === undefined) return false;

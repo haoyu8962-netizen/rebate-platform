@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reconTexts } from '../../texts/recon.ts';
 import { ClawbackModal, type ClawbackModalProps } from './ClawbackModal.tsx';
 import { NOTE_MAX, noteLength } from './model.ts';
@@ -10,8 +10,20 @@ vi.setConfig({ testTimeout: 15_000 });
 const t = reconTexts.clawback;
 const EXT = '𠮷'; // one code point, two UTF-16 units
 
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 function renderModal(onSubmit: ClawbackModalProps['onSubmit']): void {

@@ -7,37 +7,43 @@
 // 红冲结果未知时【去列表核对】关对话框并重新读取。持 fund.adjust 时待批准（系统预填）的行与详情另有
 // 【批准】（F1-08cc，ApproveDialog：批准并短信验证 / 驳回）；成功、20902、结果未定后读回已不是待批准，或结果
 // 未知时【去列表核对】，都关对话框并重新读取列表与打开着的详情。
-import { ReloadOutlined } from '@ant-design/icons';
 import {
   Button,
   Card,
-  ConfigProvider,
-  Empty,
   Flex,
-  Form,
   Input,
-  Result,
   Select,
   Table,
-  Tag,
-  Typography,
-  theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
-import { useEffect, useId, useState, type ReactElement } from 'react';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  TABLE_TOOLBAR_STYLE,
+  actionsColumn,
+  edgePadded,
+  moneyColumn,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { ApproveDialog } from './ApproveDialog.tsx';
-import { DetailDrawer, type DetailState } from './DetailDrawer.tsx';
+import { DetailDrawer, ReversedTag, type DetailState } from './DetailDrawer.tsx';
 import { voucherOf } from './links.ts';
 import { ReverseDialog } from './ReverseDialog.tsx';
 import {
+  ADJUSTMENT_STATUS,
   ADJUSTMENTS_ADDRESS_KEYS,
   ADJUSTMENTS_URL,
   EMPTY_DRAFT,
@@ -56,7 +62,6 @@ import {
   filtersOf,
   money,
   reasonLabel,
-  statusColor,
   statusLabel,
   type Adjustment,
   type AdjustmentDetail,
@@ -73,25 +78,20 @@ import type { LedgerPrefill } from '../ledger/prefill.ts';
 const t = adjustmentsTexts.adjustments;
 
 /**
- * F1-08cz: column widths in CSS px, cell padding included (middle size): an id shows its 8
- * characters and the copy button, 原因 its longest name and 创建时间 the time to the second on one
- * line, 操作 its three links side by side. The table scrolls by their sum.
- * F1-08czb: 金额 fits ¥99,999,999.99 inside its 16px padding (about 100–112px of text by font,
- * hence 128); the 24px come from the three id columns (8 characters and the copy button take about
- * 95px, 100 left inside). 创建时间 keeps 164 (F1-08cr: shown whole beside 操作 at 1280) and the sum
- * stays 1138.
+ * Column widths in CSS px, cell padding included. 金额 fits ¥99,999,999.99 on one line. At 1280 only
+ * 创建人 is behind the fixed 操作: everything up to 创建时间 plus 操作 stays within 1010.
  */
 const WIDTHS = {
-  id: 116,
-  user: 116,
+  id: 108,
+  user: 108,
   direction: 56,
-  amount: 128,
+  amount: COL.moneyWide,
   reason: 144,
   status: 76,
-  created: 164,
   reversal: 72,
+  created: COL.timeFull,
   creator: 116,
-  actions: 150,
+  actions: COL.action3,
 } as const;
 const TABLE_WIDTH = Object.values(WIDTHS).reduce((sum, width) => sum + width, 0);
 
@@ -152,7 +152,6 @@ export function AdjustmentsTab({
   resetSeq = 0,
 }: AdjustmentsTabProps): ReactElement {
   const loadingClock = useLoadingClock();
-  const { token } = theme.useToken();
   const ids = { status: useId(), reason: useId(), user: useId() };
   // 后台体验 X-1: conditions, page and the open form live in the address (read back on return).
   const address = useListAddress({ keys: ADJUSTMENTS_ADDRESS_KEYS });
@@ -287,6 +286,12 @@ export function AdjustmentsTab({
     cancelApprove(false);
     refresh();
   };
+  /** The 【详情】 that opened the drawer (focus goes back to it on closing). */
+  const detailTrigger = useRef<HTMLElement>(null);
+  const closeDetail = () => {
+    setTarget(undefined);
+    if (detailTrigger.current?.isConnected === true) detailTrigger.current.focus();
+  };
   const openForm = (adjustId: string) => {
     setTarget(adjustId);
     setDetailAttempt((value) => value + 1);
@@ -319,16 +324,11 @@ export function AdjustmentsTab({
   }
 
   const nowrap = { whiteSpace: 'nowrap' } as const;
-  const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
+  const filtered = Object.keys(filters).length > 0;
+  const dirty = JSON.stringify(filtersOf(draft)) !== JSON.stringify(filters);
   const c = t.columns;
 
-  // F1-08cz: every column has its own width and the table scrolls by their sum (WIDTHS, 1138), with
-  // 操作 fixed on the right as in the other tables. On a 1440 screen the table fits and does not
-  // scroll. On a 1280 screen it scrolls sideways: 操作 stays on the right (antd shades its left edge
-  // while there is more to the left of it), and scrolled to the end it covers no column.
   const columns: TableColumnsType<Adjustment> = [
-    // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id), so
-    // the status and the actions fit a 1280 screen.
     {
       key: 'id',
       title: c.id,
@@ -350,9 +350,8 @@ export function AdjustmentsTab({
     {
       key: 'amount',
       title: c.amount,
-      width: WIDTHS.amount,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.amount_fen)}</span>,
+      ...moneyColumn<Adjustment>('wide'),
+      render: (_, row) => money(row.amount_fen),
     },
     {
       key: 'reason',
@@ -364,32 +363,20 @@ export function AdjustmentsTab({
       key: 'status',
       title: c.status,
       width: WIDTHS.status,
-      render: (_, row) => (
-        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
-          {statusLabel(row.status)}
-        </Tag>
-      ),
-    },
-    // F1-08cr: 创建时间 right after 状态 (with the middle size below) so that it is shown whole, beside
-    // the fixed 操作 column, on a 1280 screen.
-    {
-      key: 'created',
-      title: c.created,
-      width: WIDTHS.created,
-      render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
+      render: (_, row) => <StatusTag value={row.status} mapping={ADJUSTMENT_STATUS} />,
     },
     {
       key: 'reversal',
       title: c.reversal,
       width: WIDTHS.reversal,
       render: (_, row) =>
-        row.reversed_by_adjust_id === null ? (
-          adjustmentsTexts.dash
-        ) : (
-          <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-            {t.reversed}
-          </Tag>
-        ),
+        row.reversed_by_adjust_id === null ? adjustmentsTexts.dash : <ReversedTag />,
+    },
+    {
+      key: 'created',
+      title: c.created,
+      ...timeColumn<Adjustment>('full'),
+      render: (_, row) => beijingTime(row.created_at),
     },
     {
       key: 'creator',
@@ -401,43 +388,44 @@ export function AdjustmentsTab({
     {
       key: 'actions',
       title: c.actions,
-      width: WIDTHS.actions,
-      fixed: 'right',
-      render: (_, row) => (
-        <Flex gap={4} wrap={false}>
+      ...actionsColumn<Adjustment>(3, (row) => (
+        <>
           <Button
-            type="link"
-            size="small"
+            {...ROW_ACTION}
             autoInsertSpace={false}
-            onClick={() => openForm(row.adjust_id)}
+            aria-label={t.rowAction(t.detailEntry, row.adjust_id)}
+            onClick={(event) => {
+              detailTrigger.current = event.currentTarget;
+              openForm(row.adjust_id);
+            }}
           >
             {t.detailEntry}
           </Button>
-          {canAdjust && reversible(row) ? (
-            <Button
-              type="link"
-              size="small"
-              danger
-              autoInsertSpace={false}
-              {...plannedButtonProps(planned)}
-              onClick={(event) => openReverse(row, event.currentTarget)}
-            >
-              {t.reverseEntry}
-            </Button>
-          ) : null}
           {canAdjust && row.status === 'PENDING' ? (
             <Button
-              type="link"
-              size="small"
+              {...ROW_ACTION}
               autoInsertSpace={false}
+              aria-label={t.rowAction(t.approveEntry, row.adjust_id)}
               {...plannedButtonProps(entryPlanned)}
               onClick={(event) => openApprove(row, event.currentTarget)}
             >
               {t.approveEntry}
             </Button>
           ) : null}
-        </Flex>
-      ),
+          {canAdjust && reversible(row) ? (
+            <Button
+              {...ROW_ACTION}
+              danger
+              autoInsertSpace={false}
+              aria-label={t.rowAction(t.reverseEntry, row.adjust_id)}
+              {...plannedButtonProps(planned)}
+              onClick={(event) => openReverse(row, event.currentTarget)}
+            >
+              {t.reverseEntry}
+            </Button>
+          ) : null}
+        </>
+      )),
     },
   ];
 
@@ -446,65 +434,30 @@ export function AdjustmentsTab({
 
   let body: ReactElement;
   if (list.status === 'failed' && codeOf(list.cause) === 10403) {
-    body = (
-      <Result
-        status="403"
-        title={adjustmentsTexts.forbidden}
-        subTitle={adjustmentsTexts.forbiddenDescription}
-      />
-    );
+    body = <Forbidden name={adjustmentsTexts.title} title={adjustmentsTexts.forbidden} />;
   } else if (list.status === 'failed') {
-    body = (
-      <Result
-        status="error"
-        title={t.failed}
-        subTitle={t.failedDescription}
-        extra={
-          <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-            {adjustmentsTexts.retry}
-          </Button>
-        }
-      />
-    );
+    body = <ListFailed name={t.name} onRetry={reload} />;
   } else if (rows === undefined) {
     body = (
-      <Flex
-        align="center"
-        gap={8}
-        style={{
-          padding: `${token.paddingSM}px ${token.padding}px`,
-          borderBottom: `${token.lineWidth}px ${token.lineType} ${token.colorBorderSecondary}`,
-        }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
+      <div style={TABLE_TOOLBAR_STYLE}>
+        <FirstLoad rows={6} />
+      </div>
     );
   } else {
     body = (
       <Table<Adjustment>
+        {...tablePreset({
+          minWidth: TABLE_WIDTH,
+          pagination: { current: page, pageSize: PAGE_SIZE, total: rows.total },
+        })}
         rowKey="adjust_id"
-        size="middle"
-        columns={columns}
+        columns={edgePadded(columns)}
         dataSource={rows.items}
         loading={delayedLoading(loading, loadingClock)}
-        scroll={{ x: TABLE_WIDTH }}
         locale={{
           emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={<Typography.Text>{t.empty}</Typography.Text>}
-            />
+            <ListEmpty name={t.name} filtered={filtered} onReset={reset} description={t.empty} />
           ),
-        }}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total: rows.total,
-          showSizeChanger: false,
-          showTotal: (total) => adjustmentsTexts.total(total),
-          style: { paddingInline: token.padding },
         }}
         onChange={changePage}
       />
@@ -513,68 +466,54 @@ export function AdjustmentsTab({
 
   return (
     <Flex vertical gap={16}>
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex wrap gap={16} align="flex-end">
-              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-                <Select<AdjustmentStatus>
-                  id={ids.status}
-                  value={draft.status ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={adjustmentsTexts.all}
-                  style={{ width: 160 }}
-                  options={STATUSES.map((value) => ({ value, label: statusLabel(value) }))}
-                  onChange={(value: AdjustmentStatus | undefined) =>
-                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              <Form.Item label={t.filter.reason} htmlFor={ids.reason} style={{ marginBottom: 0 }}>
-                <Select<ReasonCode>
-                  id={ids.reason}
-                  value={draft.reasonCode ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={adjustmentsTexts.all}
-                  style={{ width: 200 }}
-                  options={REASONS.map((value) => ({ value, label: reasonLabel(value) }))}
-                  onChange={(value: ReasonCode | undefined) =>
-                    setDraft((previous) => ({ ...previous, reasonCode: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              <Form.Item label={t.filter.user} htmlFor={ids.user} style={{ marginBottom: 0 }}>
-                <Input
-                  id={ids.user}
-                  value={draft.userId}
-                  allowClear
-                  style={{ width: 320 }}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setDraft((previous) => ({ ...previous, userId: value }));
-                  }}
-                  onPressEnter={runQuery}
-                />
-              </Form.Item>
-              <Flex gap={8}>
-                <Button onClick={reset}>{adjustmentsTexts.reset}</Button>
-                <Button type="primary" onClick={runQuery}>
-                  {adjustmentsTexts.query}
-                </Button>
-              </Flex>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-      </Card>
-      <Card styles={{ body: { padding: 0 } }}>
+      <FilterCard onSubmit={runQuery} onReset={reset} dirty={dirty}>
+        <FilterField label={t.filter.user} htmlFor={ids.user}>
+          <Input
+            id={ids.user}
+            value={draft.userId}
+            allowClear
+            placeholder={t.filter.userPlaceholder}
+            onChange={(event) => {
+              const value = event.target.value;
+              setDraft((previous) => ({ ...previous, userId: value }));
+            }}
+            onPressEnter={runQuery}
+          />
+        </FilterField>
+        <FilterField label={t.filter.status} htmlFor={ids.status}>
+          <Select<AdjustmentStatus>
+            id={ids.status}
+            value={draft.status ?? null}
+            allowClear
+            virtual={false}
+            placeholder={adjustmentsTexts.all}
+            options={STATUSES.map((value) => ({ value, label: statusLabel(value) }))}
+            onChange={(value: AdjustmentStatus | undefined) =>
+              setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField label={t.filter.reason} htmlFor={ids.reason}>
+          <Select<ReasonCode>
+            id={ids.reason}
+            value={draft.reasonCode ?? null}
+            allowClear
+            virtual={false}
+            placeholder={adjustmentsTexts.all}
+            options={REASONS.map((value) => ({ value, label: reasonLabel(value) }))}
+            onChange={(value: ReasonCode | undefined) =>
+              setDraft((previous) => ({ ...previous, reasonCode: value ?? undefined }))
+            }
+          />
+        </FilterField>
+      </FilterCard>
+      <Card styles={TABLE_CARD_STYLES}>
         <div aria-busy={loading}>{body}</div>
       </Card>
       <DetailDrawer
         open={target !== undefined}
         state={detailState}
-        onClose={() => setTarget(undefined)}
+        onClose={closeDetail}
         onRetry={() => setDetailAttempt((value) => value + 1)}
         onOpenForm={openForm}
         {...(canAdjust ? { onReverse: openReverse, onApprove: openApprove } : {})}

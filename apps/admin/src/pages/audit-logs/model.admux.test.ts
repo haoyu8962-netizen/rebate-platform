@@ -19,17 +19,17 @@ it('[AC-ADMUX-X-1-UNIT#8] 操作日志：已查询的条件按原样写进地址
 
 it('[AC-ADMUX-X-1-UNIT#9] 操作日志：地址里的条件还原为草稿与查询条件；时间写错或权限点未知时整组不认', () => {
   const start = listStart(
-    { target_type: 'user', permission: 'risk.ban', from: '2026-10-19', page: '2' },
+    { target_type: 'custom', permission: 'risk.ban', from: '2026-10-19', page: '2' },
     PERMISSIONS,
   );
   expect(start.draft).toEqual({
     ...EMPTY_DRAFT,
-    targetType: 'user',
+    targetType: 'custom',
     permission: 'risk.ban',
     from: '2026-10-19',
   });
   expect(start.filters).toEqual({
-    target_type: 'user',
+    target_type: 'custom',
     permission: 'risk.ban',
     from: '2026-10-19T00:00:00+08:00',
   });

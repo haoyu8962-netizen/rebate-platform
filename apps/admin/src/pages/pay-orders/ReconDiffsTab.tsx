@@ -2,15 +2,17 @@
 // 我方 / 渠道金额与差额照契约原样显示（差额保留负号，不在页面上运算）。已查询的条件与页码写进地址
 // （X-1）；关联单号只显示短编号（X-2）。
 // TODO(规划/11 §7): 对账任务表、【手动下载并核对】、差错单的处置 — blocked on 读接口 / 写接口契约未出
-import { Button, Card, ConfigProvider, Flex, Form, Select, Tag, Typography, theme } from 'antd';
-import type { TableColumnsType } from 'antd';
+import { Flex, Select, theme, type TableColumnsType } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
-import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
+import { MoneyText } from '../../components/money-text/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import { moneyColumn, timeColumn } from '../../components/table-preset/index.ts';
+import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
-import { statusColor } from '../recon/model.ts';
-import { DictName } from './DictName.tsx';
+import { DIFF_STATUS, refTypeLabel } from '../recon/model.ts';
 import {
   DIFFS_URL,
   DIFF_KEYS,
@@ -20,7 +22,7 @@ import {
   diffParams,
   diffStatusLabel,
   diffTypeLabel,
-  money,
+  fenOf,
   pageFrom,
   pageParam,
   type DiffFilters,
@@ -28,7 +30,7 @@ import {
   type PayReconDiffType,
   type ReconDiffStatus,
 } from './model.ts';
-import { PagedTable, usePagedRead } from './PagedList.tsx';
+import { LAST_TIME_WIDTH, PagedCard, usePagedRead } from './PagedList.tsx';
 
 const t = payOrdersTexts.recon;
 
@@ -87,127 +89,125 @@ export function ReconDiffsTab({ restoreScroll = false }: ReconDiffsTabProps): Re
     read.restart();
   };
 
-  const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const columns: TableColumnsType<PayReconDiff> = [
     {
       key: 'period',
       title: t.columns.period,
-      render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{row.period}</span>,
+      width: 112,
+      onCell: () => ({ style: { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } }),
+      render: (_, row) => row.period,
     },
     {
       key: 'type',
       title: t.columns.type,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>
-          <DictName>{diffTypeLabel(row.type)}</DictName>
-        </span>
-      ),
+      width: 120,
+      render: (_, row) => diffTypeLabel(row.type),
     },
     {
       key: 'ref',
       title: t.columns.ref,
       render: (_, row) => (
-        <Flex vertical gap={2}>
-          <span style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}>
-            {row.ref_type}
+        <Flex vertical>
+          <span
+            title={row.ref_type}
+            style={{ fontSize: token.fontSizeSM, color: token.colorTextSecondary }}
+          >
+            {refTypeLabel(row.ref_type)}
           </span>
-          <IdText value={row.ref_id} />
+          {row.ref_type === 'pay_order' ? (
+            <IdText
+              value={row.ref_id}
+              to={`/pay-orders/${encodeURIComponent(row.ref_id)}`}
+              state={FROM_LIST}
+            />
+          ) : (
+            <IdText value={row.ref_id} />
+          )}
         </Flex>
       ),
     },
     {
       key: 'expected',
       title: t.columns.expected,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.expected_fen)}</span>,
+      ...moneyColumn<PayReconDiff>('wide'),
+      render: (_, row) => <MoneyText fen={fenOf(row.expected_fen)} />,
     },
     {
       key: 'actual',
       title: t.columns.actual,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.actual_fen)}</span>,
+      ...moneyColumn<PayReconDiff>('wide'),
+      render: (_, row) => <MoneyText fen={fenOf(row.actual_fen)} />,
     },
     {
       key: 'diff',
-      title: t.columns.diff,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.diff_fen)}</span>,
+      title: (
+        <span style={{ whiteSpace: 'nowrap' }}>
+          {t.columns.diff}
+          <HelpTip label={t.columns.diff} text={t.diffHelp} />
+        </span>
+      ),
+      ...moneyColumn<PayReconDiff>('wide'),
+      render: (_, row) => <MoneyText fen={fenOf(row.diff_fen)} />,
     },
     {
       key: 'status',
       title: t.columns.status,
-      render: (_, row) => (
-        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
-          <DictName>{diffStatusLabel(row.status)}</DictName>
-        </Tag>
-      ),
+      width: 128,
+      render: (_, row) => <StatusTag value={row.status} mapping={DIFF_STATUS} />,
     },
     {
       key: 'created',
       title: t.columns.created,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
-      ),
+      ...timeColumn<PayReconDiff>(),
+      width: LAST_TIME_WIDTH,
+      render: (_, row) => beijingTime(row.created_at),
     },
   ];
 
+  const filter = (
+    <FilterCard
+      onSubmit={runQuery}
+      onReset={reset}
+      dirty={draft.type !== filters.type || draft.status !== filters.status}
+    >
+      <FilterField label={t.filter.status} htmlFor={ids.status}>
+        <Select<ReconDiffStatus>
+          id={ids.status}
+          value={draft.status ?? null}
+          allowClear
+          virtual={false}
+          placeholder={payOrdersTexts.all}
+          options={DIFF_STATUSES.map((item) => ({ value: item, label: diffStatusLabel(item) }))}
+          onChange={(value: ReconDiffStatus | undefined) =>
+            setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+          }
+        />
+      </FilterField>
+      <FilterField label={t.filter.type} htmlFor={ids.type}>
+        <Select<PayReconDiffType>
+          id={ids.type}
+          value={draft.type ?? null}
+          allowClear
+          virtual={false}
+          placeholder={payOrdersTexts.all}
+          options={DIFF_TYPES.map((item) => ({ value: item, label: diffTypeLabel(item) }))}
+          onChange={(value: PayReconDiffType | undefined) =>
+            setDraft((previous) => ({ ...previous, type: value ?? undefined }))
+          }
+        />
+      </FilterField>
+    </FilterCard>
+  );
+
   return (
-    <Flex vertical gap={16}>
-      <Typography.Text type="secondary">{t.note}</Typography.Text>
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex wrap gap={16} align="flex-end">
-              <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
-                <Select<PayReconDiffType>
-                  id={ids.type}
-                  value={draft.type ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={payOrdersTexts.all}
-                  style={{ width: 180 }}
-                  options={DIFF_TYPES.map((item) => ({ value: item, label: diffTypeLabel(item) }))}
-                  onChange={(value: PayReconDiffType | undefined) =>
-                    setDraft((previous) => ({ ...previous, type: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-                <Select<ReconDiffStatus>
-                  id={ids.status}
-                  value={draft.status ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={payOrdersTexts.all}
-                  style={{ width: 180 }}
-                  options={DIFF_STATUSES.map((item) => ({
-                    value: item,
-                    label: diffStatusLabel(item),
-                  }))}
-                  onChange={(value: ReconDiffStatus | undefined) =>
-                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              <Flex gap={8}>
-                <Button onClick={reset}>{payOrdersTexts.reset}</Button>
-                <Button type="primary" onClick={runQuery}>
-                  {payOrdersTexts.query}
-                </Button>
-              </Flex>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-      </Card>
-      <PagedTable<PayReconDiff>
-        read={read}
-        title={t.listTitle}
-        rowKey="recon_diff_id"
-        columns={columns}
-        loadingText={t.loading}
-        failedText={t.failed}
-        emptyText={t.empty}
-      />
-    </Flex>
+    <PagedCard<PayReconDiff>
+      read={read}
+      filter={filter}
+      name={t.name}
+      rowKey="recon_diff_id"
+      columns={columns}
+      filtered={Object.keys(filters).length > 0}
+      onReset={reset}
+    />
   );
 }

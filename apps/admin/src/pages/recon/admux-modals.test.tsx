@@ -1,6 +1,6 @@
 // 后台体验 D-7（关闭 / 核销框写明类型与金额）与 N-3（字数计数下方留位）的单元测试。
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reconTexts } from '../../texts/recon.ts';
 import { CloseModal } from './CloseModal.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
@@ -8,8 +8,20 @@ import { WriteOffModal } from './WriteOffModal.tsx';
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，单条可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 15_000 });
 
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 const SUMMARY = reconTexts.dialogSummary('账实不符', '¥120.00', '¥118.00', '¥2.00');

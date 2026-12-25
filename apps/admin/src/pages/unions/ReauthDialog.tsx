@@ -6,6 +6,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -278,11 +279,13 @@ export function ReauthDialog({
   return (
     <Modal
       open
-      centered
-      width={520}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.reauth.title(account.account_name)}
       destroyOnHidden
-      maskClosable={false}
+      // F1-08cv：填了原因或正在等授权时，按 Esc 不关闭。
+      keyboard={phase.kind === 'form' ? reason === '' : !active}
       onCancel={onClose}
       footer={footer}
     >

@@ -10,24 +10,49 @@
 // 通道对账差错单的调账，B2-17 ④）与【重算余额缓存】；channel_mismatch 的【追回】属 F1-08eg。
 // 本抽屉发起的【确认恢复】与【按单号手动同步】的结果提示在抽屉打开时显示在抽屉顶部（页面只传入属于
 // 当前这张差错单的 notice，同一条不再同时显示在列表上方），窄窗口下抽屉盖住列表时也看得到。
-import { Alert, Button, Descriptions, Drawer, Flex, Result, Tag, Typography, theme } from 'antd';
-import type { ReactElement } from 'react';
-import { reconTexts } from '../../texts/recon.ts';
 import {
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Drawer,
+  Flex,
+  Result,
+  Typography,
+  theme,
+  type DescriptionsProps,
+} from 'antd';
+import type { ReactElement } from 'react';
+import { DRAWER, drawerWidth } from '../../components/dialog/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad } from '../../components/list-state/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import { reconTexts } from '../../texts/recon.ts';
+import { detailRoute as withdrawalRoute } from '../withdrawals/model.ts';
+import {
+  BLACKLIST_TYPE,
+  DIFF_STATUS,
+  UUID,
   beijingTime,
-  closable,
+  blacklistDimensions,
+  compoundOrderKey,
+  dimensionLabel,
   drawerEntries,
   money,
+  ordersAddress,
+  refTypeLabel,
   resolutionReason,
   sourceLabel,
-  statusColor,
-  statusLabel,
   typeLabel,
+  unionOrderRef,
   type ReconDiffDetail,
   type UnionOrderRef,
 } from './model.ts';
 
 const t = reconTexts.drawer;
+/** 「完整单据号」 on one line. */
+const LABEL_WIDTH = 88;
 
 export type DetailState =
   | { readonly status: 'loading' }
@@ -53,6 +78,8 @@ export interface DetailDrawerProps {
   readonly canRestore: boolean;
   /** The account holds order.view (the two order entries of union_mismatch). */
   readonly canViewOrders: boolean;
+  /** The account may open a withdrawal's page (the link of a withdrawal reference). */
+  readonly canViewWithdrawals: boolean;
   /** A manual order sync of the drawer is in flight. */
   readonly syncing: boolean;
   /** The result of a restore or an order sync started from this drawer, while it is current. */
@@ -82,6 +109,7 @@ export function DetailDrawer({
   canClawback,
   canRestore,
   canViewOrders,
+  canViewWithdrawals,
   syncing,
   notice,
   closing,
@@ -96,15 +124,17 @@ export function DetailDrawer({
   onSyncOrder,
 }: DetailDrawerProps): ReactElement {
   const { token } = theme.useToken();
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const row = {
+    column: 1,
+    size: 'small',
+    colon: false,
+    styles: { label: { width: LABEL_WIDTH, flex: 'none', whiteSpace: 'nowrap' } },
+  } as const satisfies DescriptionsProps;
 
   let body: ReactElement;
+  let footer: ReactElement | undefined;
   if (state.status === 'loading') {
-    body = (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
-    );
+    body = <FirstLoad rows={6} />;
   } else if (state.status === 'missing' || state.status === 'failed') {
     body = (
       <Result
@@ -116,6 +146,121 @@ export function DetailDrawer({
   } else {
     const item = state.data;
     const reason = resolutionReason(item.resolution);
+    const orderKey = compoundOrderKey(item);
+    const order = canViewOrders ? unionOrderRef(item) : undefined;
+    // The order list, or the withdrawal's page, for who may open it.
+    const address =
+      order !== undefined
+        ? ordersAddress(order)
+        : canViewWithdrawals && item.ref_type === 'withdrawal' && UUID.test(item.ref_id)
+          ? withdrawalRoute(item.ref_id)
+          : undefined;
+    const typed = (value: string) => (
+      <Flex wrap gap={8} align="baseline">
+        <Typography.Text type="secondary" title={item.ref_type}>
+          {refTypeLabel(item.ref_type)}
+        </Typography.Text>
+        <IdText value={value} full to={address} />
+      </Flex>
+    );
+    body = (
+      <Flex vertical gap={16}>
+        <Flex vertical gap={8}>
+          <Typography.Title level={5} style={{ margin: 0 }}>
+            {typeLabel(item.type)}
+          </Typography.Title>
+          <Descriptions
+            {...row}
+            items={[
+              {
+                key: 'status',
+                label: t.status,
+                children: <StatusTag value={item.status} mapping={DIFF_STATUS} />,
+              },
+            ]}
+          />
+        </Flex>
+        <Card size="small" style={{ background: token.colorFillQuaternary }}>
+          <Descriptions
+            layout="vertical"
+            size="small"
+            column={3}
+            colon={false}
+            items={[
+              { key: 'expected', label: t.expected, children: money(item.expected_fen) },
+              { key: 'actual', label: t.actual, children: money(item.actual_fen) },
+              {
+                key: 'diff',
+                label: (
+                  <Flex align="center" gap={4}>
+                    {t.diff}
+                    <HelpTip label={t.diff} text={reconTexts.diffHelp} />
+                  </Flex>
+                ),
+                children: <Typography.Text strong>{money(item.diff_fen)}</Typography.Text>,
+              },
+            ]}
+          />
+        </Card>
+        <Descriptions
+          {...row}
+          items={[
+            {
+              key: 'ref',
+              label: orderKey === undefined ? t.ref : t.order,
+              children:
+                orderKey === undefined ? (
+                  typed(item.ref_id)
+                ) : (
+                  <IdText value={orderKey} full to={address} />
+                ),
+            },
+            ...(item.type === BLACKLIST_TYPE
+              ? [
+                  {
+                    key: 'dimensions',
+                    label: t.dimensions,
+                    children:
+                      blacklistDimensions(item)
+                        .map(dimensionLabel)
+                        .join(reconTexts.clawback.separator) || reconTexts.dash,
+                  },
+                ]
+              : []),
+            { key: 'source', label: t.source, children: sourceLabel(item.source) },
+            { key: 'period', label: t.period, children: item.period },
+            { key: 'createdAt', label: t.createdAt, children: beijingTime(item.created_at) },
+            {
+              key: 'handler',
+              label: t.handler,
+              children:
+                item.handler_id === null ? (
+                  <Typography.Text type="secondary">{t.unhandled}</Typography.Text>
+                ) : (
+                  <IdText value={item.handler_id} />
+                ),
+            },
+            ...(item.closed_at === null
+              ? []
+              : [{ key: 'closedAt', label: t.closedAt, children: beijingTime(item.closed_at) }]),
+            ...(reason === undefined
+              ? []
+              : [{ key: 'resolution', label: t.resolution, children: reason }]),
+            { key: 'updatedAt', label: t.updatedAt, children: beijingTime(item.updated_at) },
+            { key: 'id', label: t.id, children: <IdText value={item.recon_diff_id} full /> },
+            ...(orderKey === undefined
+              ? []
+              : [
+                  {
+                    key: 'fullRef',
+                    label: t.fullRef,
+                    children: <IdText value={item.ref_id} full />,
+                  },
+                ]),
+          ]}
+        />
+      </Flex>
+    );
     const entries = drawerEntries(item, {
       canClose,
       canWriteOff,
@@ -124,114 +269,65 @@ export function DetailDrawer({
       canViewOrders,
     });
     const union = entries.union;
-    const any =
-      entries.close ||
-      entries.writeOff ||
-      entries.clawback ||
-      entries.restore ||
-      union !== undefined;
-    body = (
-      <Flex vertical gap={16}>
-        <Descriptions
-          bordered
-          size="small"
-          column={1}
-          items={[
-            { key: 'id', label: t.id, children: <span style={code}>{item.recon_diff_id}</span> },
-            { key: 'type', label: t.type, children: typeLabel(item.type) },
-            { key: 'source', label: t.source, children: sourceLabel(item.source) },
-            {
-              key: 'status',
-              label: t.status,
-              children: (
-                <Tag color={statusColor(item.status)} style={{ marginInlineEnd: 0 }}>
-                  {statusLabel(item.status)}
-                </Tag>
-              ),
-            },
-            { key: 'period', label: t.period, children: item.period },
-            {
-              key: 'ref',
-              label: t.ref,
-              children: (
-                <span>
-                  <Typography.Text type="secondary">{item.ref_type}</Typography.Text>{' '}
-                  <span style={code}>{item.ref_id}</span>
-                </span>
-              ),
-            },
-            { key: 'expected', label: t.expected, children: money(item.expected_fen) },
-            { key: 'actual', label: t.actual, children: money(item.actual_fen) },
-            { key: 'diff', label: t.diff, children: money(item.diff_fen) },
-            { key: 'createdAt', label: t.createdAt, children: beijingTime(item.created_at) },
-            { key: 'updatedAt', label: t.updatedAt, children: beijingTime(item.updated_at) },
-            { key: 'closedAt', label: t.closedAt, children: beijingTime(item.closed_at) },
-            {
-              key: 'handler',
-              label: t.handler,
-              children:
-                item.handler_id === null ? (
-                  <Typography.Text type="secondary">{t.unhandled}</Typography.Text>
-                ) : (
-                  <span style={code}>{item.handler_id}</span>
-                ),
-            },
-            ...(reason === undefined
-              ? []
-              : [{ key: 'resolution', label: t.resolution, children: reason }]),
-          ]}
-        />
-        {any ? (
-          <Flex gap={8} wrap>
-            {entries.restore ? (
-              <Button type="primary" disabled={closing} onClick={() => onRestore(item)}>
-                {t.restoreEntry}
-              </Button>
-            ) : null}
-            {entries.clawback ? (
-              <Button type="primary" danger disabled={closing} onClick={() => onClawback(item)}>
-                {t.clawbackEntry}
-              </Button>
-            ) : null}
-            {entries.writeOff ? (
-              <Button type="primary" disabled={closing} onClick={() => onWriteOff(item)}>
-                {t.writeOffEntry}
-              </Button>
-            ) : null}
-            {union === undefined ? null : (
-              <Button disabled={closing} onClick={() => onOpenOrder(union)}>
-                {t.ordersEntry}
-              </Button>
-            )}
-            {union === undefined ? null : (
-              <Button
-                loading={syncing}
-                disabled={closing || syncing}
-                onClick={() => onSyncOrder(union)}
-              >
-                {t.syncEntry}
-              </Button>
-            )}
-            {entries.close ? (
-              <Button danger disabled={closing} onClick={() => onCloseDiff(item)}>
-                {t.closeEntry}
-              </Button>
-            ) : null}
-          </Flex>
-        ) : null}
-        {closable(item.status) && !canClose ? (
-          <Alert role="note" type="info" showIcon message={t.readOnly} />
-        ) : null}
-      </Flex>
-    );
+    const buttons = [
+      entries.close ? (
+        <Button key="close" disabled={closing} onClick={() => onCloseDiff(item)}>
+          {t.closeEntry}
+        </Button>
+      ) : null,
+      union === undefined ? null : (
+        <Button key="order" disabled={closing} onClick={() => onOpenOrder(union)}>
+          {t.ordersEntry}
+        </Button>
+      ),
+      union === undefined ? null : (
+        <Button
+          key="sync"
+          loading={syncing}
+          disabled={closing || syncing}
+          onClick={() => onSyncOrder(union)}
+        >
+          {t.syncEntry}
+        </Button>
+      ),
+      entries.writeOff ? (
+        <Button key="writeOff" type="primary" disabled={closing} onClick={() => onWriteOff(item)}>
+          {t.writeOffEntry}
+        </Button>
+      ) : null,
+      entries.clawback ? (
+        <Button
+          key="clawback"
+          type="primary"
+          danger
+          disabled={closing}
+          onClick={() => onClawback(item)}
+        >
+          {t.clawbackEntry}
+        </Button>
+      ) : null,
+      entries.restore ? (
+        <Button key="restore" type="primary" disabled={closing} onClick={() => onRestore(item)}>
+          {t.restoreEntry}
+        </Button>
+      ) : null,
+    ].filter((button) => button !== null);
+    if (buttons.length > 0)
+      footer = (
+        <Flex wrap justify="end" gap={8}>
+          {buttons}
+        </Flex>
+      );
   }
 
   return (
     <Drawer
       open={open}
-      width={560}
+      width={drawerWidth(DRAWER.detail)}
       title={covered ? undefined : t.title}
+      footer={footer}
       destroyOnHidden
+      rootStyle={{ outline: 'none' }}
       onClose={onClose}
     >
       {notice === undefined ? (

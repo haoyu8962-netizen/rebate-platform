@@ -2,30 +2,33 @@
 // 开始时间 from–to 以 AND 一次提交，回第一页；页码分页带着当前筛选）。行显示会话、用户（null 为访客）、
 // 开始 / 最近活跃（北京时间）、是否过期与 run / badcase / 举报数，不显示对话文本；【查看留痕】由页面
 // 读明细（每次打开一次）。
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Alert,
   Button,
   Card,
-  ConfigProvider,
-  Empty,
   Flex,
-  Form,
   Input,
   Result,
   Select,
   Table,
-  Tag,
   Typography,
-  theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { DateRangeField } from '../../components/date-range/index.ts';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { agentTracesTexts } from '../../texts/agent-traces.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -34,6 +37,7 @@ import {
   PAGE_SIZE,
   SESSIONS_URL,
   SESSION_ADDRESS_KEYS,
+  SESSION_STATE,
   beijingTime,
   checkSessionDraft,
   codeOf,
@@ -75,21 +79,17 @@ function windowMessage(kind: 'format' | 'range' | undefined): string | undefined
 export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   const ids = {
     user: useId(),
     session: useId(),
     badcase: useId(),
     reported: useId(),
-    from: useId(),
-    to: useId(),
   };
   // 后台体验 X-1：已提交的条件与页码记在网址里，后退、刷新回来时首个列表请求就带上。
   const address = useListAddress(SESSION_ADDRESS);
   const [start] = useState(() => sessionStartOf(address.initial));
   const [draft, setDraft] = useState<SessionDraft>(start.draft);
   const [windowErrors, setWindowErrors] = useState<WindowErrors>({});
-  const [serverInvalid, setServerInvalid] = useState(false);
   const [filters, setFilters] = useState<SessionFilters>(start.filters);
   const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
@@ -121,7 +121,6 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
               ...(fields.includes('from') ? { from: 'range' as const } : {}),
               ...(fields.includes('to') ? { to: 'range' as const } : {}),
             });
-          setServerInvalid(true);
           setStatus('invalid');
         } else {
           setStatus('failed');
@@ -150,7 +149,6 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
       return;
     }
     setWindowErrors({});
-    setServerInvalid(false);
     setFilters(checked.filters);
     setPage(1);
     reload();
@@ -159,7 +157,6 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
   const reset = () => {
     setDraft(EMPTY_SESSION_DRAFT);
     setWindowErrors({});
-    setServerInvalid(false);
     setFilters({});
     setPage(1);
     reload();
@@ -171,12 +168,18 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     setPage(pagination.current);
   };
 
+  const count = (value: number, alarming: boolean) => (
+    <Typography.Text style={numberStyle} {...(alarming && value > 0 ? { type: 'warning' } : {})}>
+      {value}
+    </Typography.Text>
+  );
+
   const columns: TableColumnsType<SessionItem> = [
     {
-      key: 'session',
-      title: t.columns.session,
-      // 后台体验 X-2：长编号只显示前 8 位，悬停看全文、旁边可复制。
-      render: (_, row) => <IdText value={row.session_id} />,
+      key: 'started',
+      title: t.columns.startedAt,
+      width: COL.timeFull,
+      render: (_, row) => <span style={numberStyle}>{beijingTime(row.started_at)}</span>,
     },
     {
       key: 'user',
@@ -189,49 +192,55 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
         ),
     },
     {
-      key: 'started',
-      title: t.columns.startedAt,
-      render: (_, row) => <span style={numberStyle}>{beijingTime(row.started_at)}</span>,
-    },
-    {
-      key: 'active',
-      title: t.columns.lastActiveAt,
-      render: (_, row) => <span style={numberStyle}>{beijingTime(row.last_active_at)}</span>,
-    },
-    {
-      key: 'expired',
-      title: t.columns.expired,
-      render: (_, row) =>
-        row.expired ? <Tag>{t.expired}</Tag> : <Tag color="processing">{t.live}</Tag>,
-    },
-    {
-      key: 'runs',
-      title: t.columns.runs,
+      key: 'reports',
+      title: t.columns.reports,
+      width: 80,
       align: 'right',
-      render: (_, row) => <span style={numberStyle}>{row.run_count}</span>,
+      render: (_, row) => count(row.report_count, true),
     },
     {
       key: 'badcase',
       title: t.columns.badcase,
+      width: 80,
       align: 'right',
-      render: (_, row) => <span style={numberStyle}>{row.badcase_count}</span>,
+      render: (_, row) => count(row.badcase_count, true),
     },
     {
-      key: 'reports',
-      title: t.columns.reports,
+      key: 'runs',
+      title: t.columns.runs,
+      width: 88,
       align: 'right',
-      render: (_, row) => <span style={numberStyle}>{row.report_count}</span>,
+      render: (_, row) => count(row.run_count, false),
+    },
+    {
+      key: 'expired',
+      title: t.columns.expired,
+      width: 96,
+      render: (_, row) => (
+        <StatusTag value={row.expired ? 'expired' : 'live'} mapping={SESSION_STATE} />
+      ),
+    },
+    {
+      key: 'active',
+      title: t.columns.lastActiveAt,
+      width: COL.timeFull,
+      render: (_, row) => <span style={numberStyle}>{beijingTime(row.last_active_at)}</span>,
+    },
+    {
+      key: 'session',
+      title: t.columns.session,
+      width: COL.id,
+      render: (_, row) => <IdText value={row.session_id} />,
     },
     {
       key: 'actions',
       title: t.columns.actions,
-      fixed: 'right',
+      width: COL.action1,
       render: (_, row) => (
         <Button
-          type="link"
-          size="small"
-          style={{ paddingInline: 0 }}
+          {...ROW_ACTION}
           {...plannedButtonProps(tracePlanned)}
+          aria-label={t.openTraceOf(row.session_id)}
           onClick={() => onOpenTrace(row.session_id)}
         >
           {t.openTrace}
@@ -240,31 +249,15 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     },
   ];
 
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{
-          padding: `${token.paddingSM}px ${token.padding}px`,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
+  const checkedDraft = checkSessionDraft(draft);
+  const dirty =
+    'errors' in checkedDraft || JSON.stringify(checkedDraft.filters) !== JSON.stringify(filters);
 
   let body: ReactElement;
   if (status === 'forbidden') {
     body = (
       <Card>
-        <Result
-          status="403"
-          title={agentTracesTexts.forbiddenTitle}
-          subTitle={agentTracesTexts.forbiddenDescription}
-        />
+        <Forbidden name={agentTracesTexts.title} />
       </Card>
     );
   } else if (status === 'invalid') {
@@ -280,50 +273,31 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
   } else if (status === 'failed') {
     body = (
       <Card>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={agentTracesTexts.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-              {agentTracesTexts.retryLoad}
-            </Button>
-          }
-        />
+        <ListFailed name={t.name} onRetry={reload} />
       </Card>
     );
   } else if (data === undefined) {
-    body = <Card styles={{ body: { padding: 0 } }}>{loadingLine}</Card>;
+    body = (
+      <Card>
+        <FirstLoad rows={8} />
+      </Card>
+    );
   } else {
     body = (
-      <Card styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card styles={TABLE_CARD_STYLES}>
         <Table<SessionItem>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE },
+          })}
           rowKey="session_id"
-          columns={columns}
+          columns={edgePadded(columns)}
           dataSource={data.items as SessionItem[]}
           loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
           locale={{
             emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
-              />
+              <ListEmpty name={t.name} filtered={Object.keys(filters).length > 0} onReset={reset} />
             ),
-          }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => agentTracesTexts.total(total),
-            style: { paddingInline: token.padding },
           }}
           onChange={changePage}
         />
@@ -336,103 +310,61 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
     { value: 'false', label: t.filter.no },
   ];
 
-  const flagItem = (which: 'badcase' | 'reported') => (
-    <Form.Item
-      label={which === 'badcase' ? t.filter.badcase : t.filter.reported}
-      htmlFor={ids[which]}
-      style={{ marginBottom: 0 }}
-    >
-      <Select<Exclude<Flag, undefined>>
-        id={ids[which]}
-        value={draft[which] ?? null}
-        allowClear
-        virtual={false}
-        placeholder={f.all}
-        style={{ width: 120 }}
-        options={flagOptions}
-        onChange={(value: Flag | null) =>
-          setDraft((previous) => ({ ...previous, [which]: value ?? undefined }))
-        }
-      />
-    </Form.Item>
+  const flagSelect = (which: 'badcase' | 'reported') => (
+    <Select<Exclude<Flag, undefined>>
+      id={ids[which]}
+      value={draft[which] ?? null}
+      allowClear
+      virtual={false}
+      placeholder={f.all}
+      options={flagOptions}
+      onChange={(value: Flag | null) =>
+        setDraft((previous) => ({ ...previous, [which]: value ?? undefined }))
+      }
+    />
   );
 
-  const textItem = (which: 'user' | 'session') => (
-    <Form.Item
-      label={which === 'user' ? t.filter.user : t.filter.session}
-      htmlFor={ids[which]}
-      style={{ marginBottom: 0 }}
-    >
-      <Input
-        id={ids[which]}
-        value={draft[which]}
-        style={{ width: 300 }}
-        onChange={(event) => {
-          const value = event.target.value;
-          setDraft((previous) => ({ ...previous, [which]: value }));
-        }}
-      />
-    </Form.Item>
+  const idInput = (which: 'user' | 'session') => (
+    <Input
+      id={ids[which]}
+      allowClear
+      placeholder={f.idPlaceholder}
+      value={draft[which]}
+      onPressEnter={runQuery}
+      onChange={(event) => {
+        const value = event.target.value;
+        setDraft((previous) => ({ ...previous, [which]: value }));
+      }}
+    />
   );
-
-  const timeItem = (which: 'from' | 'to') => {
-    const message = windowMessage(windowErrors[which]);
-    return (
-      <Form.Item
-        label={which === 'from' ? t.filter.from : t.filter.to}
-        htmlFor={ids[which]}
-        validateStatus={message === undefined ? '' : 'error'}
-        help={message}
-        style={{ marginBottom: 0 }}
-      >
-        <Input
-          id={ids[which]}
-          value={draft[which]}
-          placeholder={f.timePlaceholder}
-          aria-invalid={message === undefined ? undefined : true}
-          style={{ width: 200 }}
-          onChange={(event) => {
-            const value = event.target.value;
-            setDraft((previous) => ({ ...previous, [which]: value }));
-          }}
-        />
-      </Form.Item>
-    );
-  };
 
   return (
     <Flex vertical gap={16}>
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex wrap gap={16} align="flex-start">
-              {textItem('user')}
-              {textItem('session')}
-              {flagItem('badcase')}
-              {flagItem('reported')}
-              {timeItem('from')}
-              {timeItem('to')}
-              <Form.Item label=" " style={{ marginBottom: 0 }}>
-                <Flex gap={8}>
-                  <Button onClick={reset}>{f.reset}</Button>
-                  <Button type="primary" onClick={runQuery}>
-                    {f.query}
-                  </Button>
-                </Flex>
-              </Form.Item>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-        {serverInvalid ? (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginTop: token.marginSM }}
-            message={f.serverInvalid}
-          />
-        ) : null}
-      </Card>
-      <Alert type="info" showIcon role="note" message={t.listNote} />
+      <FilterCard onSubmit={runQuery} onReset={reset} dirty={dirty}>
+        <FilterField label={t.filter.user} htmlFor={ids.user}>
+          {idInput('user')}
+        </FilterField>
+        <FilterField label={t.filter.session} htmlFor={ids.session}>
+          {idInput('session')}
+        </FilterField>
+        <FilterField label={t.filter.reported} htmlFor={ids.reported}>
+          {flagSelect('reported')}
+        </FilterField>
+        <FilterField label={t.filter.badcase} htmlFor={ids.badcase}>
+          {flagSelect('badcase')}
+        </FilterField>
+        <DateRangeField
+          label={t.filter.time}
+          startLabel={t.filter.from}
+          endLabel={t.filter.to}
+          showTime
+          value={{ start: draft.from, end: draft.to }}
+          onChange={({ start: from, end: to }) =>
+            setDraft((previous) => ({ ...previous, from, to }))
+          }
+          error={windowMessage(windowErrors.from ?? windowErrors.to)}
+        />
+      </FilterCard>
       {body}
     </Flex>
   );

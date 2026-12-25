@@ -1,6 +1,6 @@
 // 提现审核列表的【批量手动打款】（规格 admin-withdrawals.md §4 批量栏 / 批量手动打款对话框；契约
 // adminBatchManualPaid；BR-WDR-16 手动成功、BR-WDR-05 阻断只由服务端判、BR-ID-34 动态码档）。
-// 持 payout.manual_entry（超管持全部点）时勾到待执行（APPROVED）单出现批量栏与【批量手动打款】。
+// 持 payout.manual_entry（超管持全部点）时勾到待执行（APPROVED）单，勾选栏里出现【批量手动打款】。
 // 对话框按列表顺序逐单列出单号、收款方式、应付，并让录入人逐单填写通道流水号、实付时间、实付金额（元）；
 // 三项打开时都为空，页面不预填、不提供把应付或当前时间填进去的任何快捷入口，也不改写输入（D10-2004 /
 // D10-2012）。微信零钱单只标跳过、不出输入、不进请求。本地校验：流水号去首尾空白后 1–64 字、无空白与
@@ -14,7 +14,7 @@
 // 进入结果未知后重试收到带外壳的 10403（契约先判 payout.manual_entry、后做幂等回放，权限可能在未知窗口内
 // 被撤）不算确定结果：显示其原文，仍是结果未知、原键原体保留（F1-08as，D10-2060）；20001 照旧解锁换键。
 import type { Schema } from '@couli/contracts-ts';
-import { addFen, fenToJsonNumber, formatYuanAdmin, parseFen, yuanStrToFen } from '@couli/money';
+import { fenToJsonNumber, parseFen, yuanStrToFen } from '@couli/money';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
@@ -28,6 +28,12 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import {
   endsSession,
@@ -44,6 +50,7 @@ import {
   isSettledRejection,
   manualPaidClosed,
   money,
+  netTotal,
   newRequestKey,
   parsePaidAt,
   type WithdrawalRow,
@@ -126,13 +133,6 @@ export function checkEntry(
   };
 }
 
-/** Sum of the net amounts (integer fen through @couli/money). */
-function netTotal(rows: readonly WithdrawalRow[]): string {
-  let total = parseFen(0);
-  for (const row of rows) total = addFen(total, parseFen(row.net_fen));
-  return formatYuanAdmin(total);
-}
-
 function outcomeText(item: ResultItem | undefined): string {
   if (item === undefined) return t.noResult;
   if (item.result === 'paid') return t.paid;
@@ -152,6 +152,8 @@ export interface ManualPaidProps {
   /** The selected APPROVED rows, in list order, without duplicates. */
   readonly rows: readonly WithdrawalRow[];
   readonly clock: ManualPaidClock;
+  /** The entry is the selection bar's primary button. */
+  readonly primary: boolean;
   /** A batch has an answer (or is to be checked in the list): clear the selection, read again. */
   readonly onFinished: () => void;
   /** Whether a step-up, the write or an unknown result is open (the list locks its checkboxes). */
@@ -161,6 +163,7 @@ export interface ManualPaidProps {
 export function ManualPaid({
   rows,
   clock,
+  primary,
   onFinished,
   onBusyChange,
 }: ManualPaidProps): ReactElement {
@@ -185,9 +188,15 @@ export function ManualPaid({
   const uncertainRef = useRef(false);
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending' || phase === 'unknown';
   const locked = phase !== 'edit';
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: phase === 'unknown',
+    error: phase === 'edit' || phase === 'unknown' ? failure : undefined,
+  });
 
   useEffect(() => {
     alive.current = true;
@@ -417,11 +426,11 @@ export function ManualPaid({
     void send(body, key, stepUpToken);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const done = phase === 'done' && results !== undefined;
 
-  const input = (row: WithdrawalRow, field: Field, label: string, width: number) => {
+  const input = (row: WithdrawalRow, field: Field, label: string) => {
     const entry = entries.get(row.withdrawal_id) ?? EMPTY_ENTRY;
     const error = touched.has(`${row.withdrawal_id}:${field}`)
       ? checks.get(row.withdrawal_id)?.errors[field]
@@ -437,7 +446,6 @@ export function ManualPaid({
           {...(field === 'amount' ? { inputMode: 'decimal' as const } : {})}
           status={error === undefined ? '' : 'error'}
           aria-invalid={error === undefined ? undefined : true}
-          style={{ width }}
           onChange={(event) => change(row.withdrawal_id, field, event.target.value)}
           onBlur={() => touch(row.withdrawal_id, field)}
         />
@@ -454,33 +462,39 @@ export function ManualPaid({
     {
       key: 'number',
       title: t.number,
+      width: 148,
       render: (_, row) => <span style={code}>{row.out_biz_no}</span>,
     },
     {
       key: 'channel',
       title: t.channel,
+      width: 88,
       render: (_, row) => <span>{channelLabel(row.payout_channel)}</span>,
     },
     {
       key: 'net',
       title: t.net,
+      width: 112,
       align: 'right',
       render: (_, row) => <span style={amount}>{money(row.net_fen)}</span>,
     },
     {
       key: 'serial',
       title: t.serial,
-      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'serial', t.serial, 180)),
+      width: 200,
+      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'serial', t.serial)),
     },
     {
       key: 'paidAt',
       title: t.paidAt,
-      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'paidAt', t.paidAt, 220)),
+      width: 196,
+      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'paidAt', t.paidAt)),
     },
     {
       key: 'amount',
       title: t.paidFen,
-      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'amount', t.paidFen, 120)),
+      width: 124,
+      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'amount', t.paidFen)),
     },
     {
       key: 'result',
@@ -542,42 +556,44 @@ export function ManualPaid({
   return (
     <>
       {rows.length === 0 ? null : (
-        <Flex
-          align="center"
-          justify="space-between"
-          gap={16}
-          wrap
-          style={{
-            padding: `${token.paddingXS}px ${token.padding}px`,
-            background: token.colorPrimaryBg,
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
-          }}
+        <Button
+          ref={entryRef}
+          type={primary ? 'primary' : 'default'}
+          autoInsertSpace={false}
+          disabled={busy}
+          onClick={openDialog}
         >
-          <span aria-live="polite">{t.selected(rows.length, netTotal(rows))}</span>
-          <Button
-            ref={entryRef}
-            type="primary"
-            autoInsertSpace={false}
-            disabled={busy}
-            onClick={openDialog}
-          >
-            {t.entry}
-          </Button>
-        </Flex>
+          {t.entry}
+        </Button>
       )}
       {snapshot === undefined ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={1080}
+          width={DIALOG.wide}
+          styles={{ body: DIALOG_BODY }}
           title={done ? t.resultTitle(snapshot.length) : t.title(snapshot.length)}
           destroyOnHidden
-          maskClosable={false}
-          keyboard={!busy}
+          // Esc never throws away what has been typed.
+          keyboard={!busy && entries.size === 0}
           closable={!busy}
           onCancel={close}
           footer={footer}
         >
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+          <Flex vertical gap={16} ref={content}>
+            <Typography.Text strong>
+              {done ? summary : t.willRecord(recorded.length, netTotal(recorded))}
+            </Typography.Text>
+            {done ? null : <Alert type="warning" showIcon message={t.consequence} />}
+            <Table<WithdrawalRow>
+              rowKey="withdrawal_id"
+              size="small"
+              tableLayout="fixed"
+              columns={columns}
+              dataSource={snapshot as WithdrawalRow[]}
+              pagination={false}
+              scroll={{ x: 988 }}
+            />
             {phase === 'unknown' ? (
               <Alert
                 type="warning"
@@ -589,14 +605,6 @@ export function ManualPaid({
             {failure === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
               <Alert type="error" showIcon message={failure} />
             )}
-            <Table<WithdrawalRow>
-              rowKey="withdrawal_id"
-              size="small"
-              columns={columns}
-              dataSource={snapshot as WithdrawalRow[]}
-              pagination={false}
-            />
-            <Typography.Text type="secondary">{done ? summary : t.consequence}</Typography.Text>
           </Flex>
         </Modal>
       )}

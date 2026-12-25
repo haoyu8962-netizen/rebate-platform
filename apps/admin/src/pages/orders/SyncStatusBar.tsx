@@ -6,21 +6,15 @@
 // platforms alike), the status's console dictionary name, the creation time in Beijing time and
 // 「更新于 HH:mm:ss」, the Beijing time the read succeeded; no record shows the empty text. A failed
 // read only shows a line in the bar: the list is not affected and no global notice is raised. Of
-// overlapping reads only the answer to the last one sent is shown (./sync-bar.ts).
-import { ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+// overlapping reads only the answer to the last one sent is shown (./sync-bar.ts). When the latest
+// request failed the orders may be stale, so the line becomes a warning with the way on.
 import { useDataProvider } from '@refinedev/core';
-import { Button, Flex, Tag, Typography, theme } from 'antd';
+import { Alert, Button, Flex, Typography } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { usePlanned } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
 import { ordersTexts } from '../../texts/orders.ts';
-import {
-  SYNCS_URL,
-  beijingMinute,
-  platformLabel,
-  syncStatusName,
-  syncTone,
-  type SyncPage,
-} from './model.ts';
+import { SYNCS_URL, SYNC_TAGS, beijingMinute, platformLabel, type SyncPage } from './model.ts';
 import {
   syncBarReader,
   syncBarUpdated,
@@ -30,15 +24,21 @@ import {
 
 const t = ordersTexts.sync.bar;
 
-export function SyncStatusBar(): ReactElement | null {
-  // adminListOrderSyncs not live yet (planned): no bar and no read (D10-284).
-  const planned = usePlanned('adminListOrderSyncs');
-  return planned ? null : <SyncStatusLine />;
+export interface SyncStatusBarProps {
+  /** Opens the sync records. */
+  readonly onRecords: () => void;
+  /** Opens the manual sync dialog; nothing is sent by itself. */
+  readonly onResync: () => void;
 }
 
-function SyncStatusLine(): ReactElement {
+export function SyncStatusBar(props: SyncStatusBarProps): ReactElement | null {
+  // adminListOrderSyncs not live yet (planned): no bar and no read (D10-284).
+  const planned = usePlanned('adminListOrderSyncs');
+  return planned ? null : <SyncStatusLine {...props} />;
+}
+
+function SyncStatusLine({ onRecords, onResync }: SyncStatusBarProps): ReactElement {
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   const [latest, setLatest] = useState<SyncBarState>({ status: 'loading' });
   const reader = useRef<SyncBarReader | undefined>(undefined);
 
@@ -64,65 +64,78 @@ function SyncStatusLine(): ReactElement {
   // 【刷新】: exactly one more read; what is shown stays until its answer arrives.
   const refresh = () => reader.current?.load();
 
-  const small = { fontSize: token.fontSizeSM } as const;
-  let content: ReactElement;
-  if (latest.status === 'loading') {
-    content = (
-      <Typography.Text type="secondary" style={small}>
-        {t.loading}
-      </Typography.Text>
-    );
-  } else if (latest.status === 'failed') {
-    content = (
-      <Typography.Text type="warning" style={small}>
-        {t.failed}
-      </Typography.Text>
-    );
-  } else if (latest.item === undefined) {
-    content = (
-      <Flex align="center" gap={8} wrap>
-        <Typography.Text type="secondary" style={small}>
-          {t.empty}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={small}>
-          {t.updatedAt(syncBarUpdated(latest.readAt))}
-        </Typography.Text>
-      </Flex>
-    );
-  } else {
+  const refreshButton = (
+    <Button size="small" type="link" autoInsertSpace={false} onClick={refresh}>
+      {t.refresh}
+    </Button>
+  );
+
+  if (latest.status === 'ready' && latest.item?.status === 'failed') {
     const item = latest.item;
-    content = (
-      <Flex align="center" gap={8} wrap>
-        <Typography.Text style={small}>{platformLabel(item.platform)}</Typography.Text>
-        <Tag color={syncTone(item.status)} style={{ marginInlineEnd: 0 }}>
-          {syncStatusName(item.status)}
-        </Tag>
-        <Typography.Text type="secondary" style={small}>
-          {t.createdAt(beijingMinute(item.created_at))}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={small}>
-          {t.updatedAt(syncBarUpdated(latest.readAt))}
-        </Typography.Text>
-      </Flex>
+    return (
+      <div aria-live="polite">
+        <Alert
+          type="warning"
+          showIcon
+          message={
+            <Flex align="center" gap={8} wrap>
+              <span>{t.lastFailed(platformLabel(item.platform))}</span>
+              <StatusTag value={item.status} mapping={SYNC_TAGS} />
+              <Typography.Text type="secondary">
+                {t.createdAt(beijingMinute(item.created_at))}
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                {t.updatedAt(syncBarUpdated(latest.readAt))}
+              </Typography.Text>
+            </Flex>
+          }
+          action={
+            <Flex align="center" gap={8} wrap>
+              {refreshButton}
+              <Button size="small" onClick={onRecords}>
+                {t.viewRecords}
+              </Button>
+              <Button size="small" onClick={onResync}>
+                {t.resync}
+              </Button>
+            </Flex>
+          }
+        />
+      </div>
     );
   }
 
+  let content: ReactElement;
+  if (latest.status === 'loading') {
+    content = <Typography.Text type="secondary">{t.loading}</Typography.Text>;
+  } else if (latest.status === 'failed') {
+    content = <Typography.Text type="warning">{t.failed}</Typography.Text>;
+  } else {
+    const item = latest.item;
+    content = (
+      <>
+        {item === undefined ? (
+          <Typography.Text type="secondary">{t.empty}</Typography.Text>
+        ) : (
+          <>
+            <Typography.Text>{platformLabel(item.platform)}</Typography.Text>
+            <StatusTag value={item.status} mapping={SYNC_TAGS} />
+            <Typography.Text type="secondary">
+              {t.createdAt(beijingMinute(item.created_at))}
+            </Typography.Text>
+          </>
+        )}
+        <Typography.Text type="secondary">
+          {t.updatedAt(syncBarUpdated(latest.readAt))}
+        </Typography.Text>
+      </>
+    );
+  }
   return (
     <Flex align="center" gap={8} wrap aria-live="polite">
-      <SyncOutlined aria-hidden style={{ color: token.colorTextTertiary }} />
-      <Typography.Text type="secondary" style={small}>
-        {t.label}
-      </Typography.Text>
+      <Typography.Text type="secondary">{t.label}</Typography.Text>
       {content}
-      <Button
-        size="small"
-        type="link"
-        autoInsertSpace={false}
-        icon={<ReloadOutlined aria-hidden />}
-        onClick={refresh}
-      >
-        {t.refresh}
-      </Button>
+      {refreshButton}
     </Flex>
   );
 }

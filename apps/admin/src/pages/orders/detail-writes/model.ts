@@ -77,10 +77,9 @@ export function subReasonsOf(reason: string | null): OrderReasonSub[] {
   return order_reason_sub.filter((sub) => PARENT_OF[sub] === reason);
 }
 
-/** Display of a sub-reason: 「中文 CODE」, the code alone for a value this table lacks. */
-export function subReasonLabel(code: string): string {
-  const s = ordersTexts.writes.reasonSub;
-  return s.label(s.names[code], code);
+/** The Chinese name of a sub-reason, undefined for a value the texts lack. */
+export function subReasonName(code: string): string | undefined {
+  return ordersTexts.writes.reasonSub.names[code];
 }
 
 const KNOWN_PLATFORM: ReadonlySet<string> = new Set(PLATFORM_STATUSES);

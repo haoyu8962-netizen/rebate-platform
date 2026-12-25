@@ -41,6 +41,26 @@ export function groupOf(row: ConfigRow): GroupId {
   return 'other';
 }
 
+/** 分类 of the 其他 group, in the order offered; the first pattern that matches owns the key. */
+const CATEGORY_PATTERNS = [
+  ['orders', /^(?:settle|order_sync|orders|order)\./],
+  ['books', /^(?:ledger|tax|rebate)\.|^tech_fee_bp$/],
+  ['union', /^(?:union|convert|shop\.entry)\./],
+  ['goods', /^(?:price|pool|feed|rank|search|favorites)\./],
+  ['share', /^share(?:\.|_)|^external_|^(?:earnings|me|feedback)\./],
+  ['legal', /^legal\./],
+  ['holidays', /^calendar\./],
+] as const;
+export type CategoryId = (typeof CATEGORY_PATTERNS)[number][0] | 'uncategorized';
+export const CATEGORY_IDS: readonly CategoryId[] = [
+  ...CATEGORY_PATTERNS.map(([id]) => id),
+  'uncategorized',
+];
+
+export function categoryOf(key: string): CategoryId {
+  return CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(key))?.[0] ?? 'uncategorized';
+}
+
 const UNWIRED_RESULT_CHECK_KEY = 'agent.result_check.provider';
 
 /**
@@ -141,13 +161,41 @@ export function moneyLabel(value: unknown): string | null {
   }
 }
 
-/** Integer fen of the value as a plain digit string (「500000」), or null. */
-export function fenLabel(value: unknown): string | null {
-  try {
-    return parseFen(value).toString();
-  } catch {
-    return null;
-  }
+/** Basis points as a percentage (「0.10%」), or null when the value is not a whole number. */
+export function percentLabel(bp: unknown): string | null {
+  if (typeof bp !== 'number' || !Number.isSafeInteger(bp)) return null;
+  const digits = String(Math.abs(bp)).padStart(3, '0');
+  return `${bp < 0 ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}%`;
+}
+
+/**
+ * Thousandths of a fen in yuan (「¥0.0001」): five decimals written out from the digits, trailing
+ * zeros dropped down to two. Null when the value is not a whole number of at least 0.
+ */
+export function milliFenLabel(mfen: unknown): string | null {
+  if (typeof mfen !== 'number' || !Number.isSafeInteger(mfen) || mfen < 0) return null;
+  const digits = String(mfen).padStart(6, '0');
+  const decimals = digits.slice(-5).replace(/0{1,3}$/, '');
+  return `¥${digits.slice(0, -5)}.${decimals}`;
+}
+
+/** A value in the unit people think in, for the units that need converting (display only). */
+export function convertedLabel(row: ConfigRow, value: unknown): string | null {
+  const unit = unitOf(row.key);
+  if (unit === t.units.bp) return percentLabel(value);
+  if (unit === t.units.mfen) return milliFenLabel(value);
+  return null;
+}
+
+/** Chinese name of a registered option, or null when it has none. */
+function optionName(code: string): string | null {
+  return lookup(t.optionLabels, code);
+}
+
+/** An option as offered: 「name（code）」, or the code alone. */
+export function optionLabel(code: string): string {
+  const name = optionName(code);
+  return name === null ? code : t.optionLabel(name, code);
 }
 
 function json(value: unknown): string {
@@ -160,10 +208,13 @@ export function valueLabel(row: ConfigRow, value: unknown): string {
   if (isMoney(row)) return moneyLabel(value) ?? json(value);
   if (typeof value === 'number') {
     const unit = unitOf(row.key);
-    return unit === '' ? String(value) : `${value} ${unit}`;
+    const text = unit === '' ? String(value) : `${value} ${unit}`;
+    const converted = convertedLabel(row, value);
+    return converted === null ? text : t.withRaw(converted, text);
   }
   if (typeof value === 'boolean') return value ? t.booleanOn : t.booleanOff;
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string')
+    return row.value_type === 'enum' ? (optionName(value) ?? value) : value;
   if (Array.isArray(value) && value.length === 0) return t.emptyList;
   if (Array.isArray(value) && value.every((item) => typeof item === 'string'))
     return value.map((item) => lookup(t.valueLabels, item) ?? item).join(t.separator);
@@ -299,6 +350,13 @@ export function unchangedInput(row: ConfigRow, raw: FieldValue): boolean {
   return blankInput(row, raw) || sameValue(raw, initialInput(row));
 }
 
+/** Whether saving the batch would send the row, or refuse it for what was typed. */
+export function changedInput(row: ConfigRow, raw: FieldValue): boolean {
+  if (unchangedInput(row, raw)) return false;
+  const parsed = parseInput(row, raw);
+  return !parsed.ok || !sameValue(parsed.value, row.value);
+}
+
 export type BatchCollected =
   | { readonly ok: true; readonly entries: readonly { row: ConfigRow; value: NewValue }[] }
   | { readonly ok: false; readonly key: string; readonly message: string };
@@ -330,12 +388,12 @@ function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** YYYY-MM-DD HH:mm in Beijing time; unreadable input is shown as is. */
+/** YYYY-MM-DD HH:mm:ss in Beijing time; unreadable input is shown as is. */
 export function beijingTime(iso: string): string {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
 }
 
 export function authorOf(updatedBy: string | null): string {

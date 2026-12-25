@@ -18,11 +18,8 @@ export const searchTexts = {
   optionName: (type: AdminSearchHitType, id: string, summary: string): string =>
     `${TYPE_LABELS[type]} ${id} ${summary}`,
   listLabel: '搜索结果',
-  multiHeader: (query: string, count: number): string =>
-    `「${query}」匹配 ${count} 条，上下键切换，回车打开高亮项，Esc 关闭`,
+  multiHeader: (count: number): string => `匹配 ${count} 条`,
   truncated: '结果较多，只显示前 10 条，请输入更完整的号码',
-  footer:
-    '按形状识别：订单号 / 提现单号 / 完整 11 位手机号 / UID（04 §6.6 search）。结果按 user.lookup、order.view、fund.view 裁剪；按手机号命中会写操作日志（同 user.lookup）。',
   noHitTitle: (query: string): string => `没有找到「${query}」`,
   noHitDescription: '按订单号、提现单号、完整手机号、UID 都没有匹配。',
   noHitFooter: '手机号须输入完整 11 位；订单号、提现单号、UID 按完整值匹配。',

@@ -2,11 +2,14 @@
 // AdmUserFreeze / AdmUserUnfreeze；封禁 / 解封照同款去掉期限；契约 adminUpdateUserRiskState）：
 // 确认框 → 动态码 → 一次 PUT …/users/{user_id}/risk-state，带 X-Step-Up-Token，不带
 // Idempotency-Key；body 照契约四种形态，expected_row_version 取详情 risk.row_version（无风控行
-// 时为 null）。成功、20902、44004 之后重新拉详情；其余失败提示后保留已填内容，不自动重发。
+// 时为 null）。成功、20902、44004 之后重新拉详情；其余失败在按钮上方说明并保留已填内容，不自动重发。
 import { risk_reason_category, type RiskReasonCategory, type Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
+import { Alert, Button, Flex, Form, Modal, Radio, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { DayField } from '../../components/date-range/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { errorIdOf } from '../../components/filter-card/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -14,7 +17,14 @@ import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, riskLabel, type UserDetail } from './model.ts';
-import { DialogFooter, ReasonField, Summary, fieldsOf } from './relations/parts.tsx';
+import {
+  DialogFooter,
+  FailureNotice,
+  ReasonField,
+  Summary,
+  fieldsOf,
+  type WriteFailure,
+} from './relations/parts.tsx';
 import { useVerifiedWrite } from './relations/useVerifiedWrite.ts';
 import { refreshDetail } from './UnionBindingActions.tsx';
 
@@ -60,10 +70,10 @@ function reasonProblem(reason: string): string | undefined {
   return undefined;
 }
 
-/** datetime-local 的值（YYYY-MM-DDTHH:mm）按北京时间解释，发出带 +08:00 的 ISO 时间。 */
+/** `YYYY-MM-DD HH:mm:ss` in Beijing time as the ISO time sent, with its offset. */
 export function beijingInstant(value: string): string | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return undefined;
-  const iso = `${value}:00${BEIJING_OFFSET}`;
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return undefined;
+  const iso = `${value.replace(' ', 'T')}${BEIJING_OFFSET}`;
   return Number.isNaN(Date.parse(iso)) ? undefined : iso;
 }
 
@@ -78,7 +88,7 @@ function categoryName(code: string): string {
   return t.categories[code] ?? code;
 }
 
-function failureNotice(cause: unknown): string {
+function failureText(cause: unknown): string {
   if (cause instanceof AdminApiError && cause.code === 10403) return t.forbidden;
   if (cause instanceof AdminApiError && cause.code === 20001) {
     if (fieldsOf(cause).includes('user_id')) return t.userMissing;
@@ -133,7 +143,7 @@ export function useRiskStateActions({
           <Button
             key={action}
             autoInsertSpace={false}
-            danger={action === 'freeze' || action === 'ban'}
+            danger={action === 'ban'}
             onClick={() => {
               if (target !== undefined) return;
               setTarget(action);
@@ -199,7 +209,7 @@ function RiskDialog({
   const [untilError, setUntilError] = useState<string>();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
-  const actionName = t.actions[action];
+  const [failure, setFailure] = useState<WriteFailure>();
 
   const write = useVerifiedWrite<RiskPayload, RiskRow>({
     url: `${USERS_URL}/${encodeURIComponent(user.user_id)}/risk-state`,
@@ -232,7 +242,7 @@ function RiskDialog({
           return;
         }
       }
-      void notify.error(failureNotice(cause));
+      setFailure({ unknown: writeOutcomeUnknown(cause), text: failureText(cause) });
     },
   });
 
@@ -248,6 +258,7 @@ function RiskDialog({
     setReasonError(reasonIssue);
     setCategoryError(categoryIssue);
     setUntilError(untilIssue);
+    setFailure(undefined);
     if (reasonIssue !== undefined || categoryIssue !== undefined || untilIssue !== undefined)
       return undefined;
     const base = { reason: reason.trim(), expected_row_version: user.risk.row_version };
@@ -274,68 +285,68 @@ function RiskDialog({
       {busy ? null : (
         <Modal
           open
-          width={560}
-          title={t.title(actionName, user.user_id)}
+          {...DIALOG_PROPS}
+          width={DIALOG.form}
+          styles={{ body: DIALOG_BODY }}
+          title={t.operations[action]}
           destroyOnHidden
-          maskClosable={false}
           keyboard={!filled}
           onCancel={cancel}
           footer={
             <DialogFooter
-              permission={permissionOf(action)}
               busy={busy}
+              submitText={t.submits[action]}
+              danger={holds}
               onCancel={cancel}
               onSubmit={submit}
             />
           }
         >
           <Form layout="vertical" component={false}>
-            <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+            <Flex vertical gap={16}>
               <Summary
                 items={[
-                  { key: 'uid', label: t.summary.uid, value: user.user_id },
                   { key: 'nickname', label: t.summary.nickname, value: user.nickname },
+                  {
+                    key: 'uid',
+                    label: t.summary.uid,
+                    value: <span style={{ fontFamily: token.fontFamilyCode }}>{user.user_id}</span>,
+                  },
                   { key: 'state', label: t.summary.state, value: riskLabel(user.risk.state) },
                 ]}
               />
-              <Alert
-                type={holds ? 'warning' : 'info'}
-                showIcon
-                message={t.consequences[action]}
-                style={{ marginBottom: token.marginXS }}
-              />
-            </Flex>
-            {holds ? (
-              <Form.Item
-                label={<span id={categoryId}>{t.categoryLabel}</span>}
-                required
-                validateStatus={categoryError === undefined ? '' : 'error'}
-                help={categoryError}
-                extra={t.categoryExtra}
-              >
-                <Radio.Group
-                  {...RADIO_GROUP}
-                  aria-labelledby={categoryId}
-                  value={category}
-                  disabled={busy}
-                  onChange={(event) => {
-                    setCategory(event.target.value as RiskReasonCategory);
-                    setCategoryError(undefined);
-                  }}
+              <Alert type={holds ? 'warning' : 'info'} showIcon message={t.consequences[action]} />
+              {holds ? (
+                <Form.Item
+                  label={<span id={categoryId}>{t.categoryLabel}</span>}
+                  required
+                  validateStatus={categoryError === undefined ? '' : 'error'}
+                  help={categoryError}
+                  extra={t.categoryExtra}
+                  style={{ marginBottom: 0 }}
                 >
-                  <Flex gap={8} wrap>
-                    {risk_reason_category.map((code) => (
-                      <Radio key={code} value={code}>
-                        {categoryName(code)}
-                      </Radio>
-                    ))}
-                  </Flex>
-                </Radio.Group>
-              </Form.Item>
-            ) : null}
-            {action === 'freeze' ? (
-              <>
-                <Form.Item label={t.periodLabel} required>
+                  <Radio.Group
+                    {...RADIO_GROUP}
+                    aria-labelledby={categoryId}
+                    value={category}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setCategory(event.target.value as RiskReasonCategory);
+                      setCategoryError(undefined);
+                    }}
+                  >
+                    <Flex gap={8} wrap>
+                      {risk_reason_category.map((code) => (
+                        <Radio key={code} value={code}>
+                          {categoryName(code)}
+                        </Radio>
+                      ))}
+                    </Flex>
+                  </Radio.Group>
+                </Form.Item>
+              ) : null}
+              {action === 'freeze' ? (
+                <Form.Item label={t.periodLabel} required style={{ marginBottom: 0 }}>
                   <Radio.Group
                     {...RADIO_GROUP}
                     aria-label={t.periodLabel}
@@ -350,40 +361,47 @@ function RiskDialog({
                     <Radio value="until">{t.periodUntil}</Radio>
                   </Radio.Group>
                 </Form.Item>
-                {period === 'until' ? (
-                  <Form.Item
-                    label={t.untilLabel}
-                    htmlFor={untilId}
-                    required
-                    validateStatus={untilError === undefined ? '' : 'error'}
-                    help={untilError}
-                  >
-                    <Input
-                      id={untilId}
-                      type="datetime-local"
-                      value={until}
-                      disabled={busy}
-                      onChange={(event) => {
-                        setUntil(event.target.value);
-                        if (untilError !== undefined)
-                          setUntilError(untilProblem(event.target.value, Date.now()));
-                      }}
-                    />
-                  </Form.Item>
-                ) : null}
-              </>
-            ) : null}
-            <ReasonField
-              id={reasonId}
-              value={reason}
-              error={reasonError}
-              extra={t.reasonExtra}
-              disabled={busy}
-              onChange={(value) => {
-                setReason(value);
-                if (reasonError !== undefined) setReasonError(reasonProblem(value));
-              }}
-            />
+              ) : null}
+              {action === 'freeze' && period === 'until' ? (
+                <Form.Item
+                  label={t.untilLabel}
+                  htmlFor={untilId}
+                  required
+                  validateStatus={untilError === undefined ? '' : 'error'}
+                  help={
+                    untilError === undefined ? undefined : (
+                      <span id={errorIdOf(untilId)}>{untilError}</span>
+                    )
+                  }
+                  style={{ marginBottom: 0 }}
+                >
+                  <DayField
+                    id={untilId}
+                    showTime
+                    placeholder={t.untilPlaceholder}
+                    value={until}
+                    disabled={busy}
+                    describedBy={untilError === undefined ? undefined : errorIdOf(untilId)}
+                    onChange={(value) => {
+                      setUntil(value);
+                      if (untilError !== undefined) setUntilError(untilProblem(value, Date.now()));
+                    }}
+                  />
+                </Form.Item>
+              ) : null}
+              <ReasonField
+                id={reasonId}
+                value={reason}
+                error={reasonError}
+                extra={t.reasonExtra}
+                disabled={busy}
+                onChange={(value) => {
+                  setReason(value);
+                  if (reasonError !== undefined) setReasonError(reasonProblem(value));
+                }}
+              />
+              {failure === undefined ? null : <FailureNotice failure={failure} />}
+            </Flex>
           </Form>
         </Modal>
       )}
@@ -398,8 +416,4 @@ function RiskDialog({
       />
     </>
   );
-}
-
-function permissionOf(action: RiskAction): string {
-  return action === 'freeze' || action === 'unfreeze' ? FREEZE_PERMISSION : BAN_PERMISSION;
 }

@@ -3,6 +3,7 @@
 // 北京时间、筛选条件到查询参数、错误分类。这里不放文案。
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { admin_adjust_sub_type, admin_adjustment_status, type Schema } from '@couli/contracts-ts';
+import type { StatusMapping } from '../../components/status-tag/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
@@ -54,12 +55,18 @@ export const reasonLabel = (code: string): string =>
 /** admin_dict.bad_debt_writeoff.status.<code>, else the code. */
 export const writeoffStatusLabel = (code: string): string =>
   dictLabel('admin_dict.bad_debt_writeoff.status.', code);
-/** antd preset Tag colour of a form's or a candidate's status (the text carries the meaning). */
-export function statusColor(status: AdjustmentStatus | Writeoff['status']): string {
-  if (status === 'PENDING') return 'warning';
-  if (status === 'APPROVED') return 'success';
-  return 'default';
-}
+/** Status tags of a form and of a write-off candidate. */
+export const ADJUSTMENT_STATUS = {
+  PENDING: { label: statusLabel('PENDING'), color: 'warning' },
+  APPROVED: { label: statusLabel('APPROVED'), color: 'success' },
+  REJECTED: { label: statusLabel('REJECTED'), color: 'default' },
+  CANCELLED: { label: statusLabel('CANCELLED'), color: 'default' },
+} as const satisfies StatusMapping & Record<AdjustmentStatus, unknown>;
+export const WRITEOFF_STATUS = {
+  PENDING: { label: writeoffStatusLabel('PENDING'), color: 'warning' },
+  APPROVED: { label: writeoffStatusLabel('APPROVED'), color: 'success' },
+  CANCELLED: { label: writeoffStatusLabel('CANCELLED'), color: 'default' },
+} as const satisfies StatusMapping & Record<Writeoff['status'], unknown>;
 /** admin_dict.platform.<code> (新建调账的平台下拉), else the code. */
 export const platformLabel = (code: string): string => dictLabel('admin_dict.platform.', code);
 

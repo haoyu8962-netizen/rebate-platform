@@ -169,12 +169,26 @@ export function statusTone(status: string): 'success' | 'warning' | 'error' | 'd
   return 'default';
 }
 
-export function evidenceTone(level: string | null): 'success' | 'warning' | 'error' | 'default' {
+export function evidenceTone(level: string | null): 'success' | 'warning' | 'default' {
   if (level === 'strong') return 'success';
   if (level === 'weak') return 'warning';
-  if (level === 'none') return 'error';
   return 'default';
 }
+
+interface Access {
+  can(permission: string): boolean;
+}
+
+/** The menu permissions of /orders and /users (resources/index.ts): without them a number is no link. */
+export const canOpenOrder = (access: Access): boolean => access.can('order.view');
+export const canOpenUser = (access: Access): boolean =>
+  access.can('user.list') || access.can('user.lookup');
+
+/** Address of the order list showing one order number. */
+export const orderSearch = (orderNo: string): string => `?${new URLSearchParams({ q: orderNo })}`;
+/** Address of a user's detail. */
+export const userSearch = (userId: string): string =>
+  `?${new URLSearchParams({ user_id: userId })}`;
 
 /** A claim still awaiting a reviewer: the row action reads 【审核】, otherwise 【查看】. */
 export function awaitsReview(status: string): boolean {

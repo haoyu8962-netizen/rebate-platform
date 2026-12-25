@@ -1,8 +1,7 @@
-// 调等级 / 改上级 两个对话框共用的部件：顶部摘要、原因输入、底部（二次验证说明 + 按钮）与
-// 写入失败的分类。文案都在 texts/users.ts。
-import { SafetyOutlined } from '@ant-design/icons';
-import { Button, Flex, Form, Input, Typography, theme } from 'antd';
-import type { ReactElement, ReactNode } from 'react';
+// Parts shared by the write dialogs of the user detail: summary, reason, failure notice, footer.
+import { Alert, Button, Descriptions, Flex, Form, Input } from 'antd';
+import { useRef, type ReactElement, type ReactNode } from 'react';
+import { useRevealNotices } from '../../../components/dialog/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
 import { usersTexts } from '../../../texts/users.ts';
@@ -26,10 +25,12 @@ export function fieldsOf(cause: unknown): readonly unknown[] {
   return [];
 }
 
-/** 不落在某个输入旁的失败：用 message.error 提示，已填内容保留，不自动重发。 */
-export function failureText(cause: unknown): string {
-  if (cause instanceof AdminApiError && cause.code === 10403) return t.forbidden;
-  return writeOutcomeUnknown(cause) ? t.unknown : t.failed;
+/** A failure that belongs to no single field. */
+export function failureOf(cause: unknown): WriteFailure {
+  if (cause instanceof AdminApiError && cause.code === 10403)
+    return { unknown: false, text: t.forbidden };
+  const unknown = writeOutcomeUnknown(cause);
+  return { unknown, text: unknown ? t.unknown : t.failed };
 }
 
 export interface SummaryItem {
@@ -38,28 +39,40 @@ export interface SummaryItem {
   readonly value: ReactNode;
 }
 
-/** 对话框顶部的只读摘要（画板的浅底信息条）。 */
+/** Fits the longest label. */
+const LABEL_WIDTH = 96;
+
+/** What the write acts on: the first block of every write dialog. */
 export function Summary({ items }: { readonly items: readonly SummaryItem[] }): ReactElement {
-  const { token } = theme.useToken();
   return (
-    <Flex
-      gap={24}
-      wrap
-      style={{
-        background: token.colorFillTertiary,
-        borderRadius: token.borderRadiusLG,
-        padding: `${token.paddingSM}px ${token.padding}px`,
-      }}
-    >
-      {items.map((item) => (
-        <Flex key={item.key} vertical gap={4} style={{ minWidth: 120 }}>
-          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {item.label}
-          </Typography.Text>
-          <Typography.Text>{item.value}</Typography.Text>
-        </Flex>
-      ))}
-    </Flex>
+    <Descriptions
+      column={1}
+      size="small"
+      colon={false}
+      styles={{ label: { width: LABEL_WIDTH, flex: 'none' } }}
+      items={items.map((item) => ({ key: item.key, label: item.label, children: item.value }))}
+    />
+  );
+}
+
+export interface WriteFailure {
+  /** The write may have been applied. */
+  readonly unknown: boolean;
+  readonly text: string;
+}
+
+/** Why the last write failed, right above the buttons; stays until the next submit. */
+export function FailureNotice({ failure }: { readonly failure: WriteFailure }): ReactElement {
+  const anchor = useRef<HTMLDivElement>(null);
+  useRevealNotices(anchor, {
+    covered: false,
+    unknown: failure.unknown,
+    error: failure.unknown ? undefined : failure.text,
+  });
+  return (
+    <div ref={anchor}>
+      <Alert type={failure.unknown ? 'warning' : 'error'} showIcon message={failure.text} />
+    </div>
   );
 }
 
@@ -67,7 +80,7 @@ export interface ReasonFieldProps {
   readonly id: string;
   readonly value: string;
   readonly error: string | undefined;
-  readonly extra: string;
+  readonly extra?: string | undefined;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
 }
@@ -76,7 +89,7 @@ export function ReasonField({
   id,
   value,
   error,
-  extra,
+  extra = t.reasonExtra,
   disabled,
   onChange,
 }: ReasonFieldProps): ReactElement {
@@ -88,6 +101,7 @@ export function ReasonField({
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
       extra={extra}
+      style={{ marginBottom: 0 }}
     >
       <Input.TextArea
         id={id}
@@ -105,39 +119,29 @@ export function ReasonField({
 }
 
 export interface DialogFooterProps {
-  readonly permission: string;
   readonly busy: boolean;
+  readonly submitText?: string | undefined;
+  /** For actions that stop something or cannot be undone. */
+  readonly danger?: boolean | undefined;
   readonly onCancel: () => void;
   readonly onSubmit: () => void;
 }
 
-/** 底部：左侧「需动态码二次验证 · 所需权限」，右侧【取消】【验证并保存】。 */
 export function DialogFooter({
-  permission,
   busy,
+  submitText = t.submit,
+  danger = false,
   onCancel,
   onSubmit,
 }: DialogFooterProps): ReactElement {
-  const { token } = theme.useToken();
   return (
-    <Flex vertical gap={12}>
-      <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM, textAlign: 'start' }}>
-        <SafetyOutlined aria-hidden style={{ marginInlineEnd: 6 }} />
-        {t.stepUpNote(permission)}
-      </Typography.Text>
-      <Flex justify="end" gap={8}>
-        <Button disabled={busy} onClick={onCancel}>
-          {t.cancel}
-        </Button>
-        <Button
-          type="primary"
-          icon={<SafetyOutlined aria-hidden />}
-          disabled={busy}
-          onClick={onSubmit}
-        >
-          {t.submit}
-        </Button>
-      </Flex>
+    <Flex justify="end" gap={8}>
+      <Button disabled={busy} onClick={onCancel}>
+        {t.cancel}
+      </Button>
+      <Button type="primary" danger={danger} disabled={busy} onClick={onSubmit}>
+        {submitText}
+      </Button>
     </Flex>
   );
 }

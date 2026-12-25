@@ -1,10 +1,16 @@
 import { expect, it } from 'vitest';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
+  CATEGORY_IDS,
+  categoryOf,
+  changedInput,
   collectBatch,
   effectTextOf,
+  milliFenLabel,
   nameOf,
+  optionLabel,
   parseInput,
+  percentLabel,
   unitOf,
   valueLabel,
   type ConfigRow,
@@ -197,4 +203,69 @@ it('an empty list reads 空列表, and units come only from what the key itself 
   expect(unitOf('order_sync.rescan.jd.days')).toBe('天');
   for (const key of ['risk.withdraw.invalid_min_count', 'agent.member_daily_quota'])
     expect(unitOf(key), key).toBe('');
+});
+
+it('[AC-ADMUI-SY2-UNIT#1] every key of the 其他 group falls in one category, the rest in 未分类', () => {
+  const expected = {
+    orders: ['settle.bill_day', 'order_sync.rescan.taobao.days', 'orders.jd.x', 'order.x'],
+    books: ['ledger.bad_debt_days', 'tax.SERVICE_FEE.method', 'tech_fee_bp', 'rebate.x'],
+    union: ['union.pdd.service_fee_bp', 'convert.x', 'shop.entry.source.jd'],
+    goods: ['price.x', 'pool.x', 'feed.x', 'rank.x', 'search.hot_words', 'favorites.x'],
+    share: ['share_domains', 'share.x', 'earnings.x', 'me.x', 'feedback.x', 'external_hosts'],
+    legal: ['legal.operator_entity.name'],
+    holidays: ['calendar.cn_holidays.2027'],
+    uncategorized: ['app_update.recheck_interval_sec', 'merchant.x', 'shared.x', 'tech_fee_bps'],
+  };
+  expect(Object.keys(expected).sort()).toEqual([...CATEGORY_IDS].sort());
+  for (const [category, keys] of Object.entries(expected))
+    for (const key of keys) expect(categoryOf(key), key).toBe(category);
+});
+
+it('[AC-ADMUI-SY2-UNIT#2] basis points and thousandths of a fen are converted digit by digit', () => {
+  expect([0, 5, 10, 250, 10000, -30].map(percentLabel)).toEqual([
+    '0.00%',
+    '0.05%',
+    '0.10%',
+    '2.50%',
+    '100.00%',
+    '-0.30%',
+  ]);
+  expect([0, 1, 10, 1000, 12345, 100000, 25000000].map(milliFenLabel)).toEqual([
+    '¥0.00',
+    '¥0.00001',
+    '¥0.0001',
+    '¥0.01',
+    '¥0.12345',
+    '¥1.00',
+    '¥250.00',
+  ]);
+  for (const value of [1.5, '10', null]) {
+    expect(percentLabel(value)).toBeNull();
+    expect(milliFenLabel(value)).toBeNull();
+  }
+  expect(valueLabel(row('tax.SERVICE_FEE.rate_bp'), 10)).toBe('0.10%（10 bp）');
+  expect(valueLabel(row('agent.budget.reserve_mfen_per_run'), 10)).toBe('¥0.0001（10 千分之一分）');
+  expect(valueLabel(row('settle.bill_day'), 10)).toBe('10');
+});
+
+it('[AC-ADMUI-SY2-UNIT#3] an option shows its name with the code, an unknown one the code alone', () => {
+  const basis = row('price.taobao.basis', { value_type: 'enum', options: ['coupon_only', 'new'] });
+  expect(optionLabel('coupon_only')).toBe('只扣优惠券（coupon_only）');
+  expect(optionLabel('new')).toBe('new');
+  expect(valueLabel(basis, 'coupon_only')).toBe('只扣优惠券');
+  expect(valueLabel(basis, 'new')).toBe('new');
+  // A text value is never read as an option.
+  expect(valueLabel(row('x', { value_type: 'string' }), 'none')).toBe('none');
+});
+
+it('[AC-ADMUI-SY3-UNIT#1] a batch row counts as changed only for a new or a refused value', () => {
+  const count = row('favorites.max_per_user', { value: 200 });
+  expect(changedInput(count, null)).toBe(false);
+  expect(changedInput(count, '200')).toBe(false);
+  expect(changedInput(count, '300')).toBe(true);
+  expect(changedInput(count, 'abc')).toBe(true);
+  const option = row('x', { value: 'a', value_type: 'enum', options: ['a', 'b'] });
+  expect(changedInput(option, undefined)).toBe(false);
+  expect(changedInput(option, 'a')).toBe(false);
+  expect(changedInput(option, 'b')).toBe(true);
 });

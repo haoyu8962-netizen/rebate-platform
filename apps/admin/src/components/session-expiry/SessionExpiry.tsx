@@ -15,6 +15,7 @@ import {
 } from 'react';
 import type { AdminAuthProvider, ExpiryNotice } from '../../providers/auth/index.ts';
 import { sessionExpiryTexts as t } from '../../texts/shell.ts';
+import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 
 type ExpiryGuard = Pick<AdminAuthProvider, 'subscribe' | 'getExpiryNotice' | 'getIdentity' | 'now'>;
 
@@ -184,12 +185,11 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
   return (
     <Modal
       open
-      centered
-      width={480}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
       zIndex={Z_INDEX}
       title={idle ? t.title : t.titleAbsolute}
       closable={false}
-      maskClosable={false}
       keyboard={false}
       footer={
         idle ? (

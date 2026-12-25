@@ -2,7 +2,6 @@
 // （无上级如实显示）；契约没有的绑定方式、绑定时间、直推人数不显示。【改上级】只对持 user.inviter
 // 的账号显示，【查看直推名单】对持 user.lookup 或 user.list 的账号显示。对话框与抽屉关闭后焦点回
 // 触发按钮。
-import { SafetyOutlined } from '@ant-design/icons';
 import { Button, Card, Descriptions, Flex, theme } from 'antd';
 import { useRef, useState, type ReactElement } from 'react';
 import { plannedButtonProps, usePlanned } from '../../../components/planned/index.ts';
@@ -38,14 +37,11 @@ export function UserRelationsCard({
 
   const actions =
     canChange || canList ? (
-      <Flex gap={12} wrap>
+      <Flex gap={8} wrap>
         {canChange ? (
           <Button
             ref={changeTrigger}
-            type="link"
             size="small"
-            icon={<SafetyOutlined aria-hidden />}
-            style={{ paddingInline: 0 }}
             onClick={change.show}
             {...plannedButtonProps(changePlanned)}
           >
@@ -55,9 +51,7 @@ export function UserRelationsCard({
         {canList ? (
           <Button
             ref={listTrigger}
-            type="link"
             size="small"
-            style={{ paddingInline: 0 }}
             onClick={() => setListing(true)}
             {...plannedButtonProps(listPlanned)}
           >
@@ -72,7 +66,7 @@ export function UserRelationsCard({
       <Descriptions
         layout="vertical"
         colon={false}
-        column={4}
+        column={1}
         items={[
           {
             key: 'inviter',
@@ -90,7 +84,6 @@ export function UserRelationsCard({
                     whiteSpace: 'normal',
                     wordBreak: 'break-all',
                     textAlign: 'start',
-                    textDecoration: 'underline',
                     ...code,
                   }}
                   onClick={() => onOpenUser(inviter)}

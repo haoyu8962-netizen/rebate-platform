@@ -1,6 +1,5 @@
-// 本页写操作共用的动态码（totp 档，契约 CT-24t：开关、保存、测试发送、启用新配置每次都要 totp 档
-// X-Step-Up-Token；放弃新配置不要）。
-// 每次写都先验证，令牌只交给这一次写，不缓存、不复用。
+// The totp step-up shared by this page's writes (switch, save, test send, enable; discarding needs
+// none). Every write asks again: a token goes to one write and is never kept.
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { useCallback, useRef, useState, type ReactElement } from 'react';
@@ -10,13 +9,15 @@ import { messagesTexts as t } from '../../texts/messages.ts';
 import { STEP_UP_URL } from './model.ts';
 
 export interface StepUpRequest {
-  /** 「本次操作：」后面的说明。 */
+  /** What follows 「本次操作：」. */
   readonly operation: string;
-  /** 上一次写被 10003 拒绝（令牌失效）后再次验证。 */
+  /** What the write changes, one line each. */
+  readonly details?: readonly string[];
+  /** The last write was refused because its token had expired. */
   readonly again?: boolean;
-  /** 拿到新令牌后执行这一次写。 */
+  /** Runs the one write with the new token. */
   readonly run: (stepUpToken: string) => void;
-  /** 取消验证（关闭动态码对话框）。 */
+  /** The dialog was closed without verifying. */
   readonly onCancel?: () => void;
 }
 
@@ -70,14 +71,14 @@ export function useStepUp(): StepUp {
     request?.onCancel?.();
   };
 
-  // 只在要验证时挂载：每次都新开在最上层（叠在抽屉与测试发送弹窗之上）。
+  // Mounted only while asking, so it always opens above the drawer and the dialogs.
   const modal =
     current === undefined ? null : (
       <StepUpModal
         open
         tier="totp"
-        operation={current?.operation ?? ''}
-        details={current?.again === true ? [t.stepUpAgain] : []}
+        operation={current.operation}
+        details={[...(current.again === true ? [t.stepUpAgain] : []), ...(current.details ?? [])]}
         onSubmit={verify}
         onClose={onClose}
         onVerified={onVerified}

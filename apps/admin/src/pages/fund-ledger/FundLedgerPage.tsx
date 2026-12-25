@@ -3,48 +3,58 @@
 // 读要 fund.view（菜单仍只认 fund.cash_entry，只持 fund.view 时直达地址可看）；没有时本页说明无权限、
 // 不发请求。金额照快照原样显示、不在页面上求和；没写快照的日子没有行。
 // TODO(规划/11 §7): 台账概览卡、垫资水位（W / P / 状态）、联盟回款记录、【录入企业支付宝余额】【录入联盟回款】、导出 — blocked on 契约未出
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Alert,
-  Button,
   Card,
-  ConfigProvider,
-  Empty,
   Flex,
-  Form,
-  Input,
   Result,
   Table,
   Tag,
-  Typography,
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
-import { useEffect, useId, useState, type ReactElement } from 'react';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { useEffect, useState, type ReactElement } from 'react';
+import { Link } from 'react-router';
+import { DateRangeField } from '../../components/date-range/index.ts';
+import { FilterCard } from '../../components/filter-card/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { MoneyText } from '../../components/money-text/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
-import type { AccessControl } from '../../providers/access-control/index.ts';
-import { fundLedgerTexts as t } from '../../texts/fund-ledger.ts';
 import {
+  TABLE_CARD_STYLES,
+  edgePadded,
+  moneyColumn,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
+import { WHOLE_ADDRESS, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
+import { delayedLoading, useLoadingClock } from '../../motion.ts';
+import type { AccessControl } from '../../providers/access-control/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
+import { fundLedgerTexts as t } from '../../texts/fund-ledger.ts';
+import { canSeePayouts } from '../withdrawals/model.ts';
+import {
+  ADDRESS_KEYS,
   EMPTY_DRAFT,
   LIST_URL,
   PAGE_SIZE,
   checkDraft,
   codeOf,
+  draftDiffers,
+  fenOf,
   listQuery,
-  money,
+  listStart,
   platformLabel,
-  rejectedFields,
+  receivableTotal,
   type AssetSnapshot,
   type AssetSnapshotPage,
   type AssetSnapshotReceivable,
   type Draft,
-  type DraftErrors,
   type Filters,
 } from './model.ts';
-import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'invalid' | 'forbidden';
 
@@ -58,27 +68,27 @@ export function canReadFundLedger(access: AccessControl): boolean {
   return access.can('fund.view');
 }
 
-function LedgerTitle(): ReactElement {
+/** The title with the parts still missing and where the balance is entered instead. */
+function LedgerHeader({ access }: { readonly access: AccessControl }): ReactElement {
+  const { balance } = t;
   return (
-    <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-      {t.title}
-    </Typography.Title>
-  );
-}
-
-function ReadOnlyNotice(): ReactElement {
-  return <Alert type="info" showIcon role="note" message={t.readOnlyNotice} />;
-}
-
-function LedgerForbidden(): ReactElement {
-  return (
-    <Flex vertical gap={16}>
-      <LedgerTitle />
-      <ReadOnlyNotice />
-      <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
-      </Card>
-    </Flex>
+    <PageHeader
+      title={t.title}
+      note={
+        <>
+          {t.notYet}
+          {balance.before}
+          {canSeePayouts(access) ? (
+            <Link to="/withdrawals?tab=queue" state={WHOLE_ADDRESS}>
+              {balance.link}
+            </Link>
+          ) : (
+            balance.link
+          )}
+          {balance.after}
+        </>
+      }
+    />
   );
 }
 
@@ -89,40 +99,124 @@ export interface FundLedgerPageProps {
 export function FundLedgerPage({ access }: FundLedgerPageProps): ReactElement {
   const planned = usePlanned('listAdminAssetSnapshots');
   if (planned) return <PlannedPage title={t.title} />;
-  if (!canReadFundLedger(access)) return <LedgerForbidden />;
-  return <FundLedgerContent />;
+  return (
+    <Flex vertical gap={16}>
+      <LedgerHeader access={access} />
+      {canReadFundLedger(access) ? (
+        <FundLedgerContent />
+      ) : (
+        <Card>
+          <Forbidden name={t.title} />
+        </Card>
+      )}
+    </Flex>
+  );
 }
 
-const amountStyle = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-
-/** Each platform's receivable as the snapshot wrote it (contract order); none shows the dash. */
+/** The day's total, then each platform's receivable as the snapshot wrote it (contract order). */
 function Receivables({
   items,
 }: {
   readonly items: readonly AssetSnapshotReceivable[];
 }): ReactElement {
-  if (items.length === 0) return <span>{t.dash}</span>;
+  const { token } = theme.useToken();
+  if (items.length === 0) return <>{componentsTexts.placeholder}</>;
   return (
-    <Flex vertical gap={2}>
-      {items.map((item) => (
-        <span key={item.platform} style={amountStyle}>
-          <Typography.Text type="secondary">{platformLabel(item.platform)}</Typography.Text>{' '}
-          <span>{money(item.union_receivable_fen)}</span>
-        </span>
-      ))}
+    <Flex vertical gap={token.marginXXS}>
+      <Flex justify="flex-end" gap={token.marginXS} style={{ fontWeight: token.fontWeightStrong }}>
+        <span>{t.receivableTotal}</span>
+        <MoneyText fen={receivableTotal(items)} />
+      </Flex>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          columnGap: token.margin,
+          color: token.colorTextSecondary,
+          fontSize: token.fontSizeSM,
+          lineHeight: token.lineHeightSM,
+        }}
+      >
+        {items.map((item) => (
+          <Flex key={item.platform} justify="space-between" gap={token.marginXXS}>
+            <span>{platformLabel(item.platform)}</span>
+            <MoneyText fen={fenOf(item.union_receivable_fen)} />
+          </Flex>
+        ))}
+      </div>
     </Flex>
   );
 }
 
+const columns: TableColumnsType<AssetSnapshot> = [
+  {
+    key: 'date',
+    title: t.columns.date,
+    width: 120,
+    render: (_, row) => (
+      <>
+        <div style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {row.snapshot_date}
+        </div>
+        {row.waiting_comparable ? null : (
+          <Flex align="center">
+            <Tag bordered={false} color="warning" style={{ marginInlineEnd: 0 }}>
+              {t.notComparable}
+            </Tag>
+            <HelpTip label={t.notComparable} text={t.notComparableHint} />
+          </Flex>
+        )}
+      </>
+    ),
+  },
+  {
+    key: 'available',
+    title: t.columns.available,
+    ...moneyColumn<AssetSnapshot>(),
+    render: (_, row) => <MoneyText fen={fenOf(row.total_available_positive_fen)} />,
+  },
+  {
+    key: 'negative',
+    title: t.columns.negative,
+    ...moneyColumn<AssetSnapshot>(),
+    render: (_, row) => <MoneyText fen={fenOf(row.total_negative_fen)} />,
+  },
+  {
+    key: 'frozen',
+    title: t.columns.frozen,
+    ...moneyColumn<AssetSnapshot>(),
+    render: (_, row) => <MoneyText fen={fenOf(row.total_frozen_fen)} />,
+  },
+  {
+    key: 'waiting',
+    title: t.columns.waiting,
+    ...moneyColumn<AssetSnapshot>('wide'),
+    render: (_, row) => <MoneyText fen={fenOf(row.total_waiting_fen)} />,
+  },
+  {
+    key: 'estimated',
+    title: t.columns.estimated,
+    ...moneyColumn<AssetSnapshot>(),
+    render: (_, row) => <MoneyText fen={fenOf(row.total_estimated_fen)} />,
+  },
+  {
+    // The column that takes the room left.
+    key: 'receivables',
+    title: t.columns.receivables,
+    align: 'right',
+    render: (_, row) => <Receivables items={row.receivables} />,
+  },
+];
+
 function FundLedgerContent(): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
-  const ids = { from: useId(), to: useId() };
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [draftErrors, setDraftErrors] = useState<DraftErrors>({});
-  const [filters, setFilters] = useState<Filters>({});
-  const [page, setPage] = useState(1);
+  const address = useListAddress({ keys: ADDRESS_KEYS });
+  const [start] = useState(() => listStart(address.initial));
+  const [draft, setDraft] = useState<Draft>(start.draft);
+  const [draftError, setDraftError] = useState<string>();
+  const [filters, setFilters] = useState<Filters>(start.filters);
+  const [page, setPage] = useState(start.page);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
@@ -151,13 +245,7 @@ function FundLedgerContent(): ReactElement {
           setStatus('forbidden');
         } else if (code === 20001) {
           // 20001 (date format, or date_from after date_to): the notice goes next to the dates.
-          const fields = rejectedFields(cause);
-          const errors: { dateFrom?: string; dateTo?: string } = {};
-          if (fields.length === 0 || fields.includes('date_from'))
-            errors.dateFrom = t.filter.serverInvalid;
-          if (fields.length === 0 || fields.includes('date_to'))
-            errors.dateTo = t.filter.serverInvalid;
-          setDraftErrors(errors);
+          setDraftError(t.filter.serverInvalid);
           setStatus('invalid');
         } else {
           setStatus('failed');
@@ -169,6 +257,19 @@ function FundLedgerContent(): ReactElement {
     };
   }, [getProvider, filters, page, attempt]);
 
+  // The address follows the applied range and the page, without a new history entry; it stays as
+  // it was opened until the operator changes something.
+  useEffect(() => {
+    if (filters === start.filters && page === start.page) return;
+    address.write({
+      date_from: filters.dateFrom,
+      date_to: filters.dateTo,
+      page: page === 1 ? undefined : String(page),
+    });
+  }, [address, start, filters, page]);
+
+  useRestoreScroll(status === 'ready');
+
   const reload = () => {
     setStatus('loading');
     setAttempt((value) => value + 1);
@@ -176,11 +277,11 @@ function FundLedgerContent(): ReactElement {
 
   const runQuery = () => {
     const checked = checkDraft(draft);
-    if ('errors' in checked) {
-      setDraftErrors(checked.errors);
+    if ('error' in checked) {
+      setDraftError(checked.error);
       return;
     }
-    setDraftErrors({});
+    setDraftError(undefined);
     setFilters(checked.filters);
     setPage(1);
     reload();
@@ -188,7 +289,7 @@ function FundLedgerContent(): ReactElement {
 
   const reset = () => {
     setDraft(EMPTY_DRAFT);
-    setDraftErrors({});
+    setDraftError(undefined);
     setFilters({});
     setPage(1);
     reload();
@@ -200,139 +301,55 @@ function FundLedgerContent(): ReactElement {
     setPage(pagination.current);
   };
 
-  const columns: TableColumnsType<AssetSnapshot> = [
-    {
-      key: 'date',
-      title: t.columns.date,
-      render: (_, row) => (
-        <Flex gap={8} align="center" wrap={false}>
-          <span style={{ whiteSpace: 'nowrap' }}>{row.snapshot_date}</span>
-          {row.waiting_comparable ? null : (
-            <Tag color="warning" title={t.notComparableHint} style={{ marginInlineEnd: 0 }}>
-              {t.notComparable}
-            </Tag>
-          )}
-        </Flex>
-      ),
-    },
-    {
-      key: 'available',
-      title: t.columns.available,
-      align: 'right',
-      render: (_, row) => (
-        <span style={amountStyle}>{money(row.total_available_positive_fen)}</span>
-      ),
-    },
-    {
-      key: 'negative',
-      title: t.columns.negative,
-      align: 'right',
-      render: (_, row) => <span style={amountStyle}>{money(row.total_negative_fen)}</span>,
-    },
-    {
-      key: 'frozen',
-      title: t.columns.frozen,
-      align: 'right',
-      render: (_, row) => <span style={amountStyle}>{money(row.total_frozen_fen)}</span>,
-    },
-    {
-      key: 'waiting',
-      title: t.columns.waiting,
-      align: 'right',
-      render: (_, row) => <span style={amountStyle}>{money(row.total_waiting_fen)}</span>,
-    },
-    {
-      key: 'estimated',
-      title: t.columns.estimated,
-      align: 'right',
-      render: (_, row) => <span style={amountStyle}>{money(row.total_estimated_fen)}</span>,
-    },
-    // Last: the dash of a day without receivables never runs into an amount after it.
-    {
-      key: 'receivables',
-      title: t.columns.receivables,
-      align: 'right',
-      render: (_, row) => <Receivables items={row.receivables} />,
-    },
-  ];
-
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{ padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
-
   let body: ReactElement;
   if (status === 'forbidden') {
     body = (
-      <Card title={t.listTitle}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      <Card>
+        <Forbidden name={t.title} />
       </Card>
     );
   } else if (status === 'invalid') {
     body = (
-      <Card title={t.listTitle}>
-        <Result status="warning" title={t.invalidTitle} subTitle={t.invalidDescription} />
+      <Card>
+        <Result status="warning" title={t.invalidTitle} />
       </Card>
     );
   } else if (status === 'failed') {
     body = (
-      <Card title={t.listTitle}>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-              {t.retryLoad}
-            </Button>
-          }
-        />
+      <Card>
+        <ListFailed name={t.title} onRetry={reload} />
       </Card>
     );
   } else if (data === undefined) {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card>
+        <FirstLoad />
       </Card>
     );
   } else {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card styles={TABLE_CARD_STYLES}>
+        {status === 'loading' ? (
+          <VisuallyHidden role="status">{componentsTexts.listState.loading}</VisuallyHidden>
+        ) : null}
         <Table<AssetSnapshot>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE },
+          })}
           rowKey="snapshot_date"
-          columns={columns}
+          columns={edgePadded(columns)}
           dataSource={data.items as AssetSnapshot[]}
           loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
           locale={{
             emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
+              <ListEmpty
+                name={t.title}
+                filtered={Object.keys(filters).length > 0}
+                onReset={reset}
+                description={t.empty}
               />
             ),
-          }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: 16 },
           }}
           onChange={changePage}
         />
@@ -340,55 +357,19 @@ function FundLedgerContent(): ReactElement {
     );
   }
 
-  const dayItem = (which: 'from' | 'to') => {
-    const field = which === 'from' ? 'dateFrom' : 'dateTo';
-    const error = draftErrors[field];
-    const id = which === 'from' ? ids.from : ids.to;
-    return (
-      <Form.Item
-        label={which === 'from' ? t.filter.dateFrom : t.filter.dateTo}
-        htmlFor={id}
-        validateStatus={error === undefined ? '' : 'error'}
-        help={error}
-        style={{ marginBottom: 0 }}
-      >
-        <Input
-          id={id}
-          value={draft[field]}
-          placeholder={t.filter.datePlaceholder}
-          aria-invalid={error === undefined ? undefined : true}
-          style={{ width: 160 }}
-          onChange={(event) => {
-            const value = event.target.value;
-            setDraft((previous) => ({ ...previous, [field]: value }));
-          }}
-        />
-      </Form.Item>
-    );
-  };
-
   return (
-    <Flex vertical gap={16}>
-      <LedgerTitle />
-      <ReadOnlyNotice />
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex wrap gap={16} align="flex-end">
-              {dayItem('from')}
-              {dayItem('to')}
-              <Flex gap={8}>
-                <Button onClick={reset}>{t.filter.reset}</Button>
-                <Button type="primary" onClick={runQuery}>
-                  {t.filter.query}
-                </Button>
-              </Flex>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-      </Card>
-      <Alert type="info" showIcon role="note" message={t.snapshotNotice} />
+    <>
+      <FilterCard onSubmit={runQuery} onReset={reset} dirty={draftDiffers(draft, filters)}>
+        <DateRangeField
+          label={t.filter.date}
+          startLabel={t.filter.dateFrom}
+          endLabel={t.filter.dateTo}
+          value={{ start: draft.dateFrom, end: draft.dateTo }}
+          onChange={({ start: dateFrom, end: dateTo }) => setDraft({ dateFrom, dateTo })}
+          error={draftError}
+        />
+      </FilterCard>
       {body}
-    </Flex>
+    </>
   );
 }

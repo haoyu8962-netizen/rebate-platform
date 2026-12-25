@@ -25,13 +25,11 @@ export const claimsTexts = {
   },
   tabAll: '全部',
 
-  listTitle: '找回申请',
-  autoMatchedNote:
-    '自动匹配待确认（全部子订单证据为强）置顶显示；每张找回单都要由客服逐个子订单确认。',
+  name: '找回申请',
   /** 后台体验 A-5: on another tab while auto-matched claims wait (they are the ones to do first). */
   autoMatchedWaiting: (count: number): string =>
-    `还有 ${count} 张「自动匹配待确认」的找回单（全部子订单证据为强），建议先处理。`,
-  autoMatchedGo: (count: number): string => `先处理自动匹配（${count}）`,
+    `还有 ${count} 张「自动匹配待确认」的找回单，建议先处理`,
+  autoMatchedGo: '去处理',
   columns: {
     claimId: '找回单号',
     orderNo: '订单号',
@@ -50,17 +48,12 @@ export const claimsTexts = {
   viewActionName: (claimId: string): string => `查看 ${claimId}`,
 
   empty: '没有符合条件的找回申请',
-  emptyConditions: (conditions: string, tab: string): string =>
-    `当前条件：${conditions}（页签「${tab}」）。换个条件，或清空后查看全部。`,
-  conditionSeparator: ' · ',
-  condition: (label: string, value: string): string => `${label} ${value}`,
-  resetConditions: '重置条件',
   loadFailedTitle: '列表加载失败',
-  loadFailedDescription: '网络错误或服务异常；已填条件保留，点【重试】按同样条件重新请求。',
-  invalidQueryDescription: '查询条件不正确（参数错误），请核对订单号、找回单号或用户 UID 后再查。',
+  loadFailedDescription: '网络错误或服务异常，请稍后重试。',
+  invalidQueryDescription: '查询条件不正确，请核对订单号、找回单号或用户 UID 后再查。',
   retry: '重试',
   forbiddenTitle: '无权限查看找回审核',
-  forbiddenDescription: '当前账号没有找回审核的权限点（order.claim），请联系超管勾选。',
+  forbiddenDescription: '当前账号没有权限，请联系超级管理员',
 
   evidence: {
     strong: '强',
@@ -75,14 +68,13 @@ export const claimsTexts = {
   review: {
     title: '审核找回单',
     crumb: '审核',
-    back: '返回列表',
-    loading: '正在加载找回单…',
+    back: '返回找回审核',
     loadFailedTitle: '找回单加载失败',
-    loadFailedDescription: '网络错误或服务异常，点【重试】重新读取这张找回单。',
-    invalidTitle: '找回单不存在或参数错误',
-    invalidDescription: '没有找到这张找回单（参数错误），请返回列表重新选择。',
+    loadFailedDescription: '网络错误或服务异常，请稍后重试。',
+    invalidTitle: '找回单不存在',
+    invalidDescription: '没有找到这张找回单，请返回列表重新选择。',
     forbiddenTitle: '无权限审核找回',
-    forbiddenDescription: '当前账号没有找回审核的权限点（order.claim），页面不再显示找回单内容。',
+    forbiddenDescription: '当前账号没有权限，请联系超级管理员',
     infoTitle: '用户提交的信息',
     fields: {
       claimId: '找回单号',
@@ -95,10 +87,10 @@ export const claimsTexts = {
       evidence: '证据等级',
       reason: '最近审核说明',
     },
-    evidenceTitle: '证据视图',
-    evidenceNote:
-      '逐项比对用户填写与联盟回传；是否一致以服务端比对结论为准。证据记录只列该子订单计入证据的转链 / 打开记录（时间为北京时间）。',
-    childHeading: (index: number): string => `子订单 ${index} · `,
+    itemHeading: '子订单',
+    pendingGroup: (count: number): string => `待审核 ${count}`,
+    decidedGroup: (count: number): string => `已处理 ${count}`,
+    compareHeading: '订单比对',
     compareColumns: {
       field: '比对项',
       user: '用户填写',
@@ -107,22 +99,18 @@ export const claimsTexts = {
     },
     matched: '一致',
     mismatched: '不一致',
-    linksHeading: '证据记录',
+    linksHeading: '转链与打开记录',
     linkColumns: {
       at: '时间',
       scene: '场景',
     },
-    noLinks: '无证据记录',
-    ordersTitle: '匹配到的订单',
-    ordersSummary: (count: number, pending: number): string =>
-      `${count} 个子订单 · 待审 ${pending}`,
-    notice:
-      '按子订单逐个审核。审核前核对证据：证据不足就驳回，用户可重新提交；通过后订单写入申请人并锁定归属，不提供改给其他用户，也不能撤销。',
-    noteLabel: '审核说明（必填，至少 5 个字）',
-    notePlaceholder: '写明核对依据，例如付款记录与点击记录一致',
-    rejectNotePlaceholder: '说明驳回依据，申请人会收到驳回原因',
-    noteTooShort: '说明至少 5 个字（去掉首尾空白后）',
-    noteTooLong: '说明最多 200 个字（去掉首尾空白后），请删减后再提交',
+    noLinks: '暂无记录',
+    approveWarning: '通过后订单归属申请人并锁定，不能撤销',
+    noteLabel: '审核说明',
+    notePlaceholder: '至少 5 个字，例如付款记录与点击记录一致',
+    rejectNotePlaceholder: '至少 5 个字，写明驳回依据',
+    noteTooShort: '说明至少 5 个字',
+    noteTooLong: '说明最多 200 个字，请删减后再提交',
     prefill: '证据核实一致',
     prefillName: '一键填入：证据核实一致',
     approve: '通过',
@@ -137,12 +125,12 @@ export const claimsTexts = {
     decidedAt: '处理时间',
     system: '系统',
     autoAttributed: '订单已被自动归属',
-    autoAttributedDescription: '审核前该订单已被同步归属，子订单由系统自动结案。',
+    autoAttributedDescription: '审核前订单已经归属，这个子订单由系统自动结案。',
     orderInvalid: '订单已失效，已按系统原因驳回',
-    conflict: '该子订单已被他人处理（状态已变化），已刷新为最新结果，请查看后再操作。',
-    invalid: '参数错误：请检查说明与驳回原因后重试。',
+    conflict: '该子订单已被他人处理，已刷新为最新结果，请核对后再操作',
+    invalid: '说明或驳回原因不符合要求，请检查后重试',
     /** 断网、超时或 5xx：这次审核可能已经生效。 */
-    unknown: '网络中断或服务异常，结果未知，请刷新核对后再操作。',
-    failed: '提交失败，请稍后重试。',
+    unknown: '没有收到确定的结果，可能已经生效，请刷新核对后再操作',
+    failed: '提交失败，请稍后重试',
   },
 } as const;

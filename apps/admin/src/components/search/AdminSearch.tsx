@@ -1,9 +1,8 @@
 // Top-bar search (design/specs/admin-search.md, F1-07h): one GET /admin/v1/search per Enter or
 // magnifier click, never while typing. The server recognises the shape and trims the hits by
 // order.view / user.lookup / fund.view, so no hit and no permission look the same here. A single
-// user hit opens the user detail; order and withdrawal details are not built yet, so their hits
-// stay in the candidate list (no fake page) and activating them keeps the current page.
-import type { Schema } from '@couli/contracts-ts';
+// user hit opens the user detail at once; every other result is listed, and choosing a hit opens it.
+import type { AdminSearchHitType, Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Dropdown, Flex, Input, List, Tag, Typography, message, theme } from 'antd';
 import {
@@ -17,7 +16,6 @@ import {
   type ReactElement,
 } from 'react';
 import { AdminApiError } from '../../providers/data/index.ts';
-import { plannedTexts } from '../../texts/shell.ts';
 import { usePlanned } from '../planned/index.ts';
 import { searchTexts as t } from '../../texts/search.ts';
 import './search.css';
@@ -42,40 +40,16 @@ type Shown =
 const NONE: Shown = { kind: 'none' };
 
 export interface AdminSearchProps {
-  /** Opens the user detail (users menu) for a user hit. */
-  readonly onOpenUser: (userId: string) => void;
+  /** Opens the detail page of a hit. */
+  readonly onOpenHit: (type: AdminSearchHitType, id: string) => void;
 }
 
-export function AdminSearch(props: AdminSearchProps): ReactElement {
-  // GET /admin/v1/search not live yet (planned, D10-284): the box stays in the top bar, greyed
-  // and marked 「功能开发中」; Enter and the magnifier send nothing.
-  const planned = usePlanned('adminSearch');
-  return planned ? <PlannedSearch /> : <LiveSearch {...props} />;
+/** Nothing at all while GET /admin/v1/search is still planned (D10-284). */
+export function AdminSearch(props: AdminSearchProps): ReactElement | null {
+  return usePlanned('adminSearch') ? null : <LiveSearch {...props} />;
 }
 
-function PlannedSearch(): ReactElement {
-  const { token } = theme.useToken();
-  return (
-    <Flex
-      role="search"
-      aria-label={t.regionLabel}
-      align="center"
-      gap={token.marginXS}
-      className="admin-search"
-      title={plannedTexts.title}
-    >
-      <Input.Search
-        className="admin-search-input"
-        role="textbox"
-        disabled
-        placeholder={plannedTexts.title}
-        aria-description={plannedTexts.title}
-      />
-    </Flex>
-  );
-}
-
-function LiveSearch({ onOpenUser }: AdminSearchProps): ReactElement {
+function LiveSearch({ onOpenHit }: AdminSearchProps): ReactElement {
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const [notice, contextHolder] = message.useMessage();
@@ -152,7 +126,7 @@ function LiveSearch({ onOpenUser }: AdminSearchProps): ReactElement {
       // Without a layout engine (zero-size anchor) rc-trigger never aligns: show the panel as is.
       setPlaced((anchorRef.current?.getBoundingClientRect().width ?? 0) === 0);
       if (only?.type === 'user') {
-        onOpenUser(only.id);
+        onOpenHit(only.type, only.id);
       } else if (items.length === 0) {
         setShown({ kind: 'empty', query });
         setOpen(true);
@@ -172,10 +146,8 @@ function LiveSearch({ onOpenUser }: AdminSearchProps): ReactElement {
   };
 
   const activate = (hit: Hit): void => {
-    // Order and withdrawal details are not online yet: the summary is all there is (no jump).
-    if (hit.type !== 'user') return;
     close(false);
-    onOpenUser(hit.id);
+    onOpenHit(hit.type, hit.id);
   };
 
   const onListKey = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -265,7 +237,7 @@ function LiveSearch({ onOpenUser }: AdminSearchProps): ReactElement {
           onKeyDown={onListKey}
         >
           <Typography.Text type="secondary" className="admin-search-head">
-            {t.multiHeader(shown.query, shown.items.length)}
+            {t.multiHeader(shown.items.length)}
           </Typography.Text>
           <List
             dataSource={[...shown.items]}
@@ -299,13 +271,6 @@ function LiveSearch({ onOpenUser }: AdminSearchProps): ReactElement {
               {t.truncated}
             </Typography.Text>
           ) : null}
-          <Typography.Text
-            type="secondary"
-            className="admin-search-note admin-search-foot"
-            style={{ borderTop: `${token.lineWidth}px solid ${token.colorSplit}` }}
-          >
-            {t.footer}
-          </Typography.Text>
         </Flex>
       </div>
     );

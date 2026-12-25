@@ -4,57 +4,45 @@
 // 编码，所以这里不写这些名字。错误措辞按 contracts/error-codes.yaml（BR-TEXT-14）。
 export const settleBillsTexts = {
   title: '月结账单',
-  listTitle: '账单列表',
-  dash: '—',
-  loading: '正在加载月结账单…',
-  empty: '暂无月结账单',
-  emptyHint: '换个筛选条件再查，或等下一个账单日生成账单。',
-  total: (total: number): string => `共 ${total} 张`,
-  loadFailedTitle: '月结账单加载失败',
-  loadFailedDescription: '网络错误或服务异常，点【重试】重新请求。',
-  retryLoad: '重试',
-  forbiddenTitle: '无权限查看月结账单',
-  forbiddenDescription: '当前账号缺少结算权限点（settle.bill 或 fund.view），请联系超管勾选。',
-  listWriteNotice: '待确认的账单点【查看】进去，确认执行或驳回其中的批次。',
-  // 列表提示的后半句（不分权限）：本页确实还没有的两项。
-  listNotYet: '上传结算明细与导出尚未接入。',
-  totalsNotice:
-    '账单合计只反映账单日任务、只作展示；金额核对以批次明细为准。差错单在「对账与差错」页查看。',
+  notYet: '上传结算明细与导出尚未接入。',
   filter: {
+    month: '账单月',
     billFrom: '账单月起',
     billTo: '账单月止',
-    monthPlaceholder: 'YYYY-MM',
     status: '账单状态',
     all: '全部',
+    awaiting: '待确认批次',
     awaitingConfirm: '只看待确认',
-    query: '查询',
-    reset: '重置',
     monthInvalid: '账单月写成 YYYY-MM',
     monthRange: '账单月起不能晚于账单月止',
   },
   columns: {
     month: '账单月',
     status: '账单状态',
-    generated: '生成时间',
+    awaiting: '待确认批次',
     orders: '子订单数',
     commission: '联盟结算佣金',
     beneficiary: '受益人份额',
     retained: '平台留存',
     errors: '差错单',
     held: '暂缓',
+    generated: '生成时间',
     actions: '操作',
+    platform: '平台',
   },
+  awaiting: (drafts: number, all: number): string => `${drafts} / ${all}`,
   viewEntry: '查看',
+  viewOf: (month: string): string => `查看 ${month} 月结账单`,
   detail: {
     crumb: '账单详情',
     title: (month: string): string => `月结账单 ${month}`,
     back: '返回列表',
-    loading: '正在读取账单…',
     missing: '账单不存在或已不可见',
-    failed: '账单读取失败',
-    retry: '重试',
-    generationStarted: '开始出账',
-    generated: '生成时间',
+    startedAt: (time: string): string => `开始出账 ${time}`,
+    generatedAt: (time: string): string => `生成时间 ${time}`,
+    totalsTitle: '账单合计',
+    totalsHelp:
+      '合计只反映账单日任务，补充批次不计入；金额核对以批次明细为准。差错单在「对账与差错」页查看。',
     stats: {
       orders: '子订单数',
       commission: '联盟结算佣金',
@@ -73,30 +61,27 @@ export const settleBillsTexts = {
       status: '批次状态',
       mode: '结算方式',
       confirmer: '确认人',
-      confirmedAt: '确认时间',
       actions: '操作',
     },
     pausedAt: (time: string): string => `结算总开关关闭，停止于 ${time}`,
     cancelledReason: (reason: string): string => `驳回原因：${reason}`,
+    progress: (credited: number, skipped: number, pending: number): string =>
+      `已入账 ${credited} · 跳过 ${skipped} · 待执行 ${pending}`,
     itemsEntry: '明细',
+    actionOf: (action: string, batchId: string): string => `${action} 批次 ${batchId.slice(-8)}`,
   },
   items: {
-    title: (batchId: string): string => `批次明细 ${batchId}`,
-    loading: '正在读取批次明细…',
+    title: (platform: string, kind: string): string => `批次明细 · ${platform} ${kind}`,
+    name: '批次明细',
+    batchId: '批次号',
     missing: '批次不存在或已不可见',
-    failed: '批次明细读取失败',
-    retry: '重试',
-    empty: '暂无明细',
     noBeneficiary: '不适用',
     noSettle: '未记录',
     noAmount: '未入账',
-    total: (total: number): string => `共 ${total} 条`,
     filter: {
       type: '明细类型',
       result: '处理结果',
       all: '全部',
-      query: '查询',
-      reset: '重置',
     },
     columns: {
       order: '子订单 / 补记项',
@@ -108,11 +93,9 @@ export const settleBillsTexts = {
       reason: '原因',
     },
   },
+  /** 放弃已填写内容的确认（对话框【取消】）。 */
   // F1-08db 第二段：写操作（契约 CT-24zd；画板 AdmSettleBillConfirm / AdmSettleSupplementLaunch 等）。
   // 批次状态与结算方式的名字仍只从字典读，这里不写。
-  viewOnlyNotice: '当前账号只有查看权限；确认、驳回、继续执行、发起补充批次需要 settle.bill。',
-  writeNotice:
-    '确认一次覆盖本账单全部待确认批次（含往轮留下的）；驳回的批次不再执行，其子订单留待下一次结算。每项操作都要输入动态码。',
   writes: {
     entries: {
       confirmNow: '确认立即执行',
@@ -126,16 +109,16 @@ export const settleBillsTexts = {
     /** F1-08cy: 写成功后刷新账单期间，写入口在加载态；标题区那一行的说明（普通文字）。 */
     refreshing: '正在刷新账单，刷新完再操作…',
     stepUpAgain: '动态码已失效，请重新验证后继续提交',
-    batchLine: (id: string, platform: string): string => `批次 ${id} · ${platform}`,
-    batchOrders: (count: number): string => `${count} 单`,
+    outsideRound: '往轮',
     confirm: {
       titleNow: (month: string): string => `确认立即执行 · ${month}`,
       titleSchedule: (month: string): string => `定时执行 · ${month}`,
-      scope: (count: number): string =>
-        `将一次确认本账单全部待确认批次，共 ${count} 个；不能只选其中几个。`,
-      outsideRound: '（往轮留下的待确认批次）',
-      nowNote:
-        '确认后批次立即进入执行，由系统按批次逐单入账。立即执行确认后不能撤销（撤销只适用于还没开始的定时执行）；想留出核对时间，请改选【定时执行】。',
+      scope: (count: number, orders: number): string =>
+        `将一次确认本账单全部待确认批次，不能只选其中几个；共 ${count} 个批次、${orders} 单。`,
+      beneficiaryTotal: (amount: string): string =>
+        `本账单受益人份额 ${amount}（出账时合计，不含补充批次）`,
+      nowNote: '确认后立即逐单入账，不能撤销；想留出核对时间，请改用【定时执行】。',
+      scheduleNote: '到执行时间后系统逐单入账；开始执行前可以【撤销定时】。',
       time: '执行时间（北京时间）',
       timeExtra: '须晚于现在，并避开每日 00:00 起的资产快照时段。',
       timeRequired: '请选择执行时间',
@@ -152,7 +135,7 @@ export const settleBillsTexts = {
       title: '驳回批次',
       note: '驳回后该批次不再执行，其子订单保持待结算；本操作不动资金。',
       reason: '驳回原因',
-      reasonPlaceholder: '必填，1–200 字',
+      reasonPlaceholder: '写明为什么驳回，最多 200 字',
       reasonTooLong: '驳回原因最多 200 字',
       reasonInvalid: '请填写驳回原因（1–200 字）',
       submit: '确认驳回',
@@ -177,9 +160,8 @@ export const settleBillsTexts = {
     },
     supplement: {
       title: (month: string): string => `发起补充批次 · ${month}`,
-      note: '按账单日口径核对所选平台本账单的子订单，把新可结算的生成补充批次（待确认），再经确认后执行。无可纳入数据时不生成批次。',
+      note: '把所选平台新可结算的子订单生成补充批次，确认后才执行；没有可纳入的就不生成。',
       platform: '平台',
-      platformRequired: '请选择平台',
       submit: '确认发起',
       operation: (month: string, platform: string): string =>
         `发起补充批次（${month} · ${platform}）`,
@@ -193,7 +175,8 @@ export const settleBillsTexts = {
       running: '上一次发起仍在处理，请稍后刷新账单查看',
     },
     changed: '状态已变化，已重新读取账单，请核对后再操作',
-    forbidden: '当前账号没有 settle.bill 权限，不能执行此操作',
+    // F1-08co pins the words 「没有 settle.bill 权限」.
+    forbidden: '当前账号没有 settle.bill 权限，请联系超级管理员开通',
     batchMissing: '批次不存在或已不可见，已重新读取账单',
     // F1-08co: confirm / reject / cancel-schedule / resume got no definite answer. The page keeps a
     // notice (title, body) with a line that follows the bill being read again. F1-08czd: the title

@@ -3,6 +3,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -10,7 +11,8 @@ import {
   codeOf,
   fieldStatus,
   fieldsOf,
-  isNetwork,
+  refusalType,
+  outcomeUnknown,
   retireUrl,
   type PidRetireRequest,
   type UnionPid,
@@ -87,7 +89,7 @@ export function RetireDialog({
         return;
       }
       if (code === 10403) setMessage(t.noPermissionAction);
-      else if (isNetwork(cause)) setMessage(t.networkUnknown);
+      else if (outcomeUnknown(cause)) setMessage(t.networkUnknown);
       else setMessage(t.failed);
     }
   };
@@ -113,11 +115,11 @@ export function RetireDialog({
   return (
     <Modal
       open
-      centered
-      width={480}
-      title={t.pids.retireTitle(row.pid)}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
+      styles={{ body: DIALOG_BODY }}
+      title={t.pids.retireTitle}
       destroyOnHidden
-      maskClosable={false}
       closable={!busy}
       keyboard={!busy && reason === ''}
       onCancel={() => {
@@ -143,7 +145,9 @@ export function RetireDialog({
         <Typography.Paragraph style={{ margin: 0 }}>
           {t.pids.retireConfirm(row.pid)}
         </Typography.Paragraph>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {message === undefined ? null : (
+          <Alert type={refusalType(message)} showIcon message={message} />
+        )}
         <Form layout="vertical" component={false}>
           <Form.Item
             label={t.reasonLabel}

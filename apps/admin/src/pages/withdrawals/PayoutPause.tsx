@@ -1,4 +1,4 @@
-// 打款队列的【暂停队列】/【解除暂停】（标题行）与【解除通道暂停】（暂停的通道卡）（F1-08bd；契约
+// 打款队列的【暂停队列】/【解除暂停】（概览卡）与【解除通道暂停】（暂停的通道卡）（F1-08bd；契约
 // adminUpdateKillSwitch PUT /admin/v1/kill-switches/{key}：payout.queue_paused 与
 // payout.channel_paused.<channel> 需 switch.payout 或 switch.all（超管持全部点），totp 档 step-up
 // （档位按契约固定为 totp，不取权限快照的标注），CAS expected_version，没有 Idempotency-Key；
@@ -7,11 +7,17 @@
 // 流程：确认对话框（原因选填 ≤200 码点，原样发送）→ 动态码 → 读开关列表（adminListKillSwitches，
 // 逐页找到该开关）取 version → 只发一次 PUT。成功后关闭、提示并重新读概览，页面状态完全以重新读到的
 // 概览为准。20902：提示并刷新概览、不自动重发；10003：重新验证后原样重发（同一请求体、同一
-// expected_version）；其余失败提示、不自动重发，再试时重新读开关列表。
+// expected_version）；其余失败写在对话框里、不自动重发，再试时重新读开关列表。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Button, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal, Typography, message } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
@@ -32,6 +38,7 @@ import {
   type PayoutChannel,
   type PayoutOverview,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
 
 const t = withdrawalsTexts.pause;
 const channelTitles = withdrawalsTexts.payouts.channelTitles;
@@ -84,9 +91,7 @@ function doneOf(action: PauseAction): string {
     : t.done[action.kind];
 }
 function targetName(action: PauseAction): string {
-  return action.kind === 'channel'
-    ? channelName(action.channel)
-    : withdrawalsTexts.payouts.cards.queue;
+  return action.kind === 'channel' ? channelName(action.channel) : t.queueTarget;
 }
 
 /** The entry button of `action` (the trigger is handed over so the focus can return to it). */
@@ -134,6 +139,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
   const [phase, setPhaseValue] = useState<Phase>('idle');
   const [again, setAgain] = useState(false);
   const [reasonError, setReasonError] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
   const phaseRef = useRef<Phase>('idle');
   /** The action and reason being submitted; the body once the version was read (kept for 10003). */
   const pendingRef = useRef<{
@@ -170,6 +176,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
     if (phaseRef.current !== 'idle' || action === undefined) return;
     pendingRef.current = { action, reason };
     setReasonError(undefined);
+    setFailure(undefined);
     setAgain(false);
     setPhase('verify');
   };
@@ -224,7 +231,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
   };
 
   /** The request failed: nothing is resent; the dialog stays unless the switch moved on. */
-  const failed = (cause: unknown) => {
+  const failed = (cause: unknown, unknown = false) => {
     pendingRef.current = undefined;
     setPhase('idle');
     if (cause instanceof AdminApiError && cause.kind === 'api' && cause.code === CONFLICT) {
@@ -237,7 +244,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
         return;
       }
     }
-    void notify.error(failureNotice(cause));
+    setFailure({ text: failureNotice(cause), unknown });
   };
 
   const send = async (stepUpToken: string) => {
@@ -304,13 +311,11 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
       }
       // PUT 已发出却遇到网络错误或 5xx：结果未定，记下以便再试时识别「其实已生效」；
       // 确定失败则清掉。PUT 没发出（读开关列表失败）时保留原值：不清掉之前的未定，也不凭空记成未定。
-      if (putSent) {
-        unknownRef.current =
-          !(cause instanceof AdminApiError) || cause.kind === 'network' || cause.httpStatus >= 500
-            ? id
-            : undefined;
-      }
-      failed(cause);
+      const unknown =
+        putSent &&
+        (!(cause instanceof AdminApiError) || cause.kind === 'network' || cause.httpStatus >= 500);
+      if (putSent) unknownRef.current = unknown ? id : undefined;
+      failed(cause, unknown);
     }
   };
 
@@ -323,6 +328,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
   const close = () => {
     if (phaseRef.current !== 'idle') return;
     setReasonError(undefined);
+    setFailure(undefined);
     onClose();
   };
 
@@ -335,6 +341,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
           action={action}
           phase={phase}
           reasonError={reasonError}
+          failure={failure}
           onReasonError={setReasonError}
           onSubmit={start}
           onCancel={close}
@@ -366,19 +373,25 @@ interface PauseDialogProps {
   readonly action: PauseAction;
   readonly phase: Phase;
   readonly reasonError: string | undefined;
+  readonly failure: WriteFailure | undefined;
   readonly onReasonError: (text: string | undefined) => void;
   readonly onSubmit: (reason: string) => void;
   readonly onCancel: () => void;
 }
 
 function PauseDialog(props: PauseDialogProps): ReactElement {
-  const { action, phase, reasonError, onReasonError, onSubmit, onCancel } = props;
-  const { token } = theme.useToken();
+  const { action, phase, reasonError, failure, onReasonError, onSubmit, onCancel } = props;
   const reasonId = useId();
   const errorId = `${reasonId}-error`;
   const [reason, setReason] = useState('');
   const busy = phase !== 'idle';
   const sending = phase === 'sending';
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: failure?.unknown === true,
+    error: failure?.text,
+  });
   const submitText = action.kind === 'channel' ? t.submits.channel : t.submits[action.kind];
 
   const submit = () => {
@@ -392,12 +405,13 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
 
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      width={560}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={titleOf(action)}
       destroyOnHidden
-      maskClosable={false}
-      keyboard={!sending}
+      keyboard={!sending && reason === ''}
       closable={!sending}
       onCancel={onCancel}
       footer={
@@ -418,8 +432,8 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
       }
     >
       <Form layout="vertical" component={false}>
-        <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
-          <Typography.Paragraph style={{ marginBottom: 0 }}>{textOf(action)}</Typography.Paragraph>
+        <Flex vertical gap={16} ref={content}>
+          <Alert type="warning" showIcon message={textOf(action)} />
           <Form.Item
             label={t.reason}
             htmlFor={reasonId}
@@ -446,6 +460,7 @@ function PauseDialog(props: PauseDialogProps): ReactElement {
               </Typography.Text>
             )}
           </Form.Item>
+          {failure === undefined ? null : <WriteNotice failure={failure} />}
         </Flex>
       </Form>
     </Modal>

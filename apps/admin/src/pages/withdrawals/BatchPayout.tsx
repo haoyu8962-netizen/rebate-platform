@@ -1,8 +1,6 @@
-// 提现审核列表的【批量自动打款】与【一键组批】（F1-08an；契约 adminCreatePayoutBatch POST
-// /admin/v1/payout-batches，payout.execute，totp 档 step-up，Idempotency-Key 必填；BR-WDR-11 / 12）。
-// 持 payout.execute（超管持全部点）时出现工具条：【一键组批】不勾选也可用，纯前端按列表已有字段选中本页
-// 可执行的待执行单（APPROVED 且没有提现阻断 blocked_reason；自动批次上受阻的单与经 W9 退回、仍挂旧批次
-// 的单都算可执行，服务端在同一事务里改挂到新批次），不发写请求；勾到待执行单时出现【批量自动打款】。
+// 提现审核列表的【批量自动打款】（F1-08an；契约 adminCreatePayoutBatch POST /admin/v1/payout-batches，
+// payout.execute，totp 档 step-up，Idempotency-Key 必填；BR-WDR-11 / 12）。勾到待执行单时出现在勾选栏里；
+// 【一键组批】（列表的页签栏右侧）按 groupable 选中本页可执行的待执行单，不发写请求。
 // 流程：确认对话框（按列表顺序列将执行的单与实付金额、勾选中的待审核单标「未审核」不进请求体，「执行前
 // 检查」取打款概览、未满足不拦提交）→ 动态码 → 只发一次 POST（body 只有 withdrawal_ids）→ executed：逐单
 // 显示「已发起打款」或留下原因，并交给列表「执行结果」列，清空勾选、重读列表与页签计数；rejected：显示整批
@@ -17,6 +15,14 @@ import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Modal, Table, Typography, theme, type TableColumnsType } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { PreChecks } from '../../components/pre-checks/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import {
   endsSession,
@@ -36,6 +42,7 @@ import {
   canExecute,
   isSettledRejection,
   money,
+  netTotal,
   newRequestKey,
   type PayoutBatchRequest,
   type PayoutBatchResult,
@@ -81,25 +88,25 @@ export function resultTexts(
 export interface BatchPayoutProps {
   /** The ticked rows (APPROVED, and PENDING_REVIEW for an account that may tick those), list order. */
   readonly rows: readonly WithdrawalRow[];
-  /** The rows of the current list answer (【一键组批】 picks among them). */
-  readonly listed: readonly WithdrawalRow[];
   readonly clock: ManualPaidClock;
-  /** 【一键组批】: tick exactly these withdrawals. */
-  readonly onGroup: (ids: readonly string[]) => void;
+  /** The entry is the selection bar's primary button. */
+  readonly primary: boolean;
   /** The batch was executed: its per-withdrawal results, for the list's 「执行结果」 column. */
   readonly onExecuted: (results: ReadonlyMap<string, string>) => void;
   /** Executed, or left to the list (【去列表核对】): clear the ticks, read the list and the counts. */
   readonly onFinished: () => void;
   /** Whether a step-up, the write or an unknown result is open (the list locks its checkboxes). */
   readonly onBusyChange: (busy: boolean) => void;
-  /** Another batch of the list is busy: 【一键组批】 waits. */
-  readonly locked: boolean;
-  /** The entries sit beside the status tabs (no bar of their own; 后台体验 X-2 首屏). */
-  readonly inline?: boolean;
 }
 
-export function BatchPayout(props: BatchPayoutProps): ReactElement {
-  const { rows, listed, clock, onGroup, onExecuted, onFinished, onBusyChange, locked } = props;
+export function BatchPayout({
+  rows,
+  clock,
+  primary,
+  onExecuted,
+  onFinished,
+  onBusyChange,
+}: BatchPayoutProps): ReactElement {
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const marker = useUnknownMarker(MARKER_PAGE, clock);
@@ -118,9 +125,15 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
   const uncertainRef = useRef(false);
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending' || phase === 'unknown';
   const executable = rows.filter(canExecute);
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: phase === 'unknown',
+    error: phase === 'edit' || phase === 'unknown' ? notice : undefined,
+  });
 
   useEffect(() => {
     alive.current = true;
@@ -156,11 +169,6 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
     bodyRef.current = undefined;
     keyRef.current = undefined;
     uncertainRef.current = false;
-  };
-
-  const group = () => {
-    if (locked || busy || snapshot !== undefined) return;
-    onGroup(listed.filter(groupable).map((row) => row.withdrawal_id));
   };
 
   const open = () => {
@@ -354,7 +362,7 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
     void send(body, key, stepUpToken, snapshot);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const done = phase === 'done' && result !== undefined;
   const texts = done && snapshot !== undefined ? resultTexts(snapshot, result) : undefined;
@@ -371,7 +379,7 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
       title: te.user,
       render: (_, row) => (
         <Flex vertical gap={2}>
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user.user_id}</span>
+          <IdText value={row.user.user_id} copyable={false} />
           {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
         </Flex>
       ),
@@ -416,18 +424,14 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
     else
       list = (
         <>
-          <ul style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
-            {checksOf(toSend, overview.data).map((entry) => (
-              <li key={entry}>{entry}</li>
-            ))}
-          </ul>
+          <PreChecks items={checksOf(toSend, overview.data)} />
           <Typography.Text type="secondary">
             {te.recheck(beijingTime(overview.data.as_of))}
           </Typography.Text>
         </>
       );
     checks = (
-      <Flex vertical gap={4}>
+      <Flex vertical gap={8}>
         <Typography.Text strong>{te.checkTitle}</Typography.Text>
         {list}
       </Flex>
@@ -482,61 +486,34 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
 
   return (
     <>
-      <Flex
-        align="center"
-        justify="flex-end"
-        gap={16}
-        wrap
-        style={
-          props.inline === true
-            ? undefined
-            : {
-                padding: `${token.paddingXS}px ${token.padding}px`,
-                borderBottom: `1px solid ${token.colorBorderSecondary}`,
-              }
-        }
-      >
-        <Flex gap={8}>
-          <Button autoInsertSpace={false} disabled={locked || busy} onClick={group}>
-            {t.group}
-          </Button>
-          {executable.length === 0 ? null : (
-            <Button
-              ref={entryRef}
-              type="primary"
-              autoInsertSpace={false}
-              disabled={busy}
-              onClick={open}
-            >
-              {t.entry}
-            </Button>
-          )}
-        </Flex>
-      </Flex>
+      {executable.length === 0 ? null : (
+        <Button
+          ref={entryRef}
+          type={primary ? 'primary' : 'default'}
+          autoInsertSpace={false}
+          disabled={busy}
+          onClick={open}
+        >
+          {t.entry}
+        </Button>
+      )}
       {snapshot === undefined ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={760}
+          width={DIALOG.table}
+          styles={{ body: DIALOG_BODY }}
           title={done ? t.resultTitle(snapshot.length) : t.title(snapshot.length)}
           destroyOnHidden
-          maskClosable={false}
           keyboard={!busy}
           closable={!busy}
           onCancel={close}
           footer={footer}
         >
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
-            {phase === 'unknown' ? (
-              <Alert
-                type="warning"
-                showIcon
-                message={t.unknownTitle}
-                description={t.unknownDescription}
-              />
-            ) : null}
-            {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
-              <Alert type="error" showIcon role="alert" message={notice} />
-            )}
+          <Flex vertical gap={16} ref={content}>
+            <Typography.Text strong>
+              {done ? summary : te.willPay(toSend.length, netTotal(toSend))}
+            </Typography.Text>
             {toSend.length > MAX_BATCH && phase === 'edit' ? (
               <Alert type="warning" showIcon message={t.tooMany(MAX_BATCH)} />
             ) : null}
@@ -551,7 +528,18 @@ export function BatchPayout(props: BatchPayoutProps): ReactElement {
               <Typography.Text type="warning">{t.unreviewedNote}</Typography.Text>
             ) : null}
             {checks}
-            <Typography.Text type="secondary">{done ? summary : t.consequence}</Typography.Text>
+            {done ? null : <Typography.Text type="secondary">{t.consequence}</Typography.Text>}
+            {phase === 'unknown' ? (
+              <Alert
+                type="warning"
+                showIcon
+                message={t.unknownTitle}
+                description={t.unknownDescription}
+              />
+            ) : null}
+            {notice === undefined || (phase !== 'edit' && phase !== 'unknown') ? null : (
+              <Alert type="error" showIcon role="alert" message={notice} />
+            )}
           </Flex>
         </Modal>
       )}

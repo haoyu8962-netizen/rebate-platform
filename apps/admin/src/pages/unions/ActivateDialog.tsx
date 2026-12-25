@@ -7,6 +7,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography, Upload } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -18,7 +19,8 @@ import {
   codeOf,
   fieldStatus,
   fieldsOf,
-  isNetwork,
+  refusalType,
+  outcomeUnknown,
   type UnionPid,
 } from './model.ts';
 import type { StepUp } from './useStepUp.tsx';
@@ -133,7 +135,7 @@ export function ActivateDialog({
         return;
       }
       if (code === 10403) setMessage(t.noPermissionAction);
-      else if (isNetwork(cause)) setMessage(t.networkUnknown);
+      else if (outcomeUnknown(cause)) setMessage(t.networkUnknown);
       else setMessage(t.failed);
     }
   };
@@ -174,11 +176,11 @@ export function ActivateDialog({
   return (
     <Modal
       open
-      centered
-      width={560}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.pids.activateTitle(row.pid)}
       destroyOnHidden
-      maskClosable={false}
       closable={!busy}
       keyboard={!busy && time === '' && evidence === undefined && reason === ''}
       onCancel={() => {
@@ -203,7 +205,9 @@ export function ActivateDialog({
         <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
           {t.pids.activateIntro}
         </Typography.Paragraph>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {message === undefined ? null : (
+          <Alert type={refusalType(message)} showIcon message={message} />
+        )}
         <Form layout="vertical" component={false}>
           <Form.Item
             label={t.pids.confirmedAtLabel}

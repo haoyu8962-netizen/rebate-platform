@@ -1,19 +1,23 @@
 import { expect, it } from 'vitest';
 import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 import {
+  changeImpact,
+  changeTitle,
   currentLabel,
   enumLabel,
   groupOf,
   impactOf,
+  isStopping,
   isUnconnected,
   nameOf,
   neverWritten,
-  rawCurrentLabel,
+  phaseOf,
   stateLabel,
   successText,
   targetLabel,
   unsetNote,
   unsetWithoutDefault,
+  verbOf,
   type SwitchRow,
 } from './model.ts';
 
@@ -83,22 +87,18 @@ it('[AC-F1-10kd-UNIT#5] 只有 value null 且 version 0 的行标「没设置过
   expect(unsetNote(row('withdraw.enabled', true, true))).toBeNull();
 });
 
-it('[AC-F1-10kd-UNIT#6] 默认值也是 null 的没写过的行只叫「没设置过」，确认框的原值不出现 null，也不标按默认值', () => {
+it('[AC-F1-10kd-UNIT#6] 默认值也是 null 的没写过的行只叫「没设置过」，不标按默认值', () => {
   for (const key of ['search.enabled.pdd', 'pay.channel_enabled.wechat_pay']) {
     const never = unset(key, null);
     expect(unsetWithoutDefault(never)).toBe(true);
     expect(unsetNote(never)).toBeNull();
     expect(currentLabel(never)).toBe(t.unset.never);
     expect(currentLabel(never)).not.toMatch(/已开放|未开放|已暂停|未开启|按默认值/u);
-    expect(rawCurrentLabel(never)).toBe(t.unset.raw);
-    expect(rawCurrentLabel(never)).not.toContain('null');
   }
-  // Written rows keep their labels and raw values.
+  // Written rows keep their labels.
   const written = row('search.enabled.pdd', true, null);
   expect(unsetWithoutDefault(written)).toBe(false);
   expect(currentLabel(written)).toBe(t.state.open);
-  expect(rawCurrentLabel(written)).toBe('on');
-  expect(rawCurrentLabel(unset('convert.enabled.jd', false))).toBe('off');
 });
 
 it('[AC-F1-10kd-UNIT#7] 进店、销量、店铺评分、券结束时间与商品关注按平台有中文名和影响说明，详情类归「转链与搜索」', () => {
@@ -160,4 +160,82 @@ it('[AC-F1-08ct-UNIT#9] 未接入的两个键只说开 / 关（未接入），�
   expect(currentLabel(paused)).toBe(t.state.paused);
   expect(currentLabel(row('withdraw.enabled', true, true))).toBe(t.state.open);
   expect(successText(paused)).toBe(t.success(nameOf('withdraw.enabled')!, t.state.paused));
+});
+
+it('[AC-ADMUI-SY1-UNIT#1] 确认框按方向写影响：停下与恢复各说各的，会让钱动起来的方向说明会真实转账', () => {
+  const paused = row('payout.queue_paused', true, false);
+  expect(changeImpact(paused, false)).toBe(t.startImpacts['payout.queue_paused']);
+  expect(changeImpact(row('payout.queue_paused', false, false), true)).toBe(
+    t.stopImpacts['payout.queue_paused'],
+  );
+  for (const key of ['payout.enabled', 'payout.queue_paused', 'payout.channel_paused.alipay'])
+    expect(changeImpact(row(key, true, true), !key.includes('paused')), key).toContain(
+      '会真实转账',
+    );
+  const convert = row('convert.enabled.jd', true, false);
+  expect(changeImpact(convert, false)).toBe(impactOf('convert.enabled.jd'));
+  expect(changeImpact(convert, true)).toBe(t.startPatternImpacts.convert(platformName('jd')));
+});
+
+it('[AC-ADMUI-SY1-UNIT#2] 登记过的开关开启时都有自己的影响，不沿用停下的说法；没登记的提示先核对', () => {
+  const registered = [
+    ...Object.keys(t.impacts).filter((key) => !isUnconnected(key) && key !== 'agent.model_route'),
+    'search.enabled.jd',
+    'credit.enabled.jd',
+    'shop.entry.enabled.jd',
+    'detail.sales.enabled.jd',
+    'detail.shop_scores.enabled.jd',
+    'detail.coupon_end.enabled.jd',
+    'agent.tools.demo.enabled',
+    'payout.channel_enabled.alipay',
+    'payout.channel_paused.alipay',
+    'pay.channel_enabled.alipay',
+  ].filter((key) => key !== 'agent.whitelist_only' && key !== 'withdraw.auto_payout.enabled');
+  for (const key of registered) {
+    const pausing = key.includes('paused');
+    expect(changeImpact(row(key, false, false), !pausing), key).not.toMatch(
+      /^(?:暂停后|关闭后|未开启时)|影响未登记/u,
+    );
+    expect(changeImpact(row(key, true, false), pausing), key).not.toMatch(
+      /^(?:开启后|开放后|解除后)/u,
+    );
+  }
+  expect(changeImpact(row('demo.unknown', true, false), false)).toBe(t.impactUnknown);
+});
+
+it('[AC-ADMUI-SY1-UNIT#3] 开放范围叫「修改」且不算停用；转链暂停原因按选中的取值写影响', () => {
+  const whitelist = row('agent.whitelist_only', true, true);
+  expect(verbOf(whitelist, false)).toBe(t.verb.change);
+  expect(isStopping(whitelist, false)).toBe(false);
+  expect(changeImpact(whitelist, false)).toBe(t.whitelistImpacts.off);
+  expect(changeImpact(whitelist, true)).toBe(t.whitelistImpacts.on);
+  const reason = {
+    ...row('convert.off_reason.pdd', 'not_launched', 'not_launched'),
+    value_type: 'enum',
+  } as SwitchRow;
+  expect(changeImpact(reason, 'maintenance')).toBe(
+    t.offReasonImpact(platformName('pdd'), t.enumLabels['maintenance']!),
+  );
+});
+
+it('[AC-ADMUI-SY1-UNIT#4] 名称里已有「暂停」的开关，标题不出现两次暂停', () => {
+  const title = (key: string, next: boolean): string => changeTitle(row(key, !next, false), next);
+  expect(title('payout.queue_paused', true)).toBe('暂停打款队列');
+  expect(title('payout.queue_paused', false)).toBe('解除打款队列暂停');
+  expect(title('payout.channel_paused.alipay', true)).toBe('暂停支付宝通道');
+  expect(title('payout.channel_paused.alipay', false)).toBe('解除支付宝通道暂停');
+  expect(title('growth.invite_reward.payout_paused', true)).toBe('暂停邀请奖励发放');
+  expect(title('growth.invite_reward.payout_paused', false)).toBe('解除邀请奖励发放暂停');
+  expect(title('withdraw.enabled', false)).toBe('暂停提现申请');
+});
+
+it('[AC-ADMUI-SY1-UNIT#5] 业务状态不看滑块方向：暂停类开关打开算已暂停，关着算运行中', () => {
+  expect(phaseOf(row('payout.queue_paused', true, false))).toBe('paused');
+  expect(phaseOf(row('payout.queue_paused', false, false))).toBe('running');
+  expect(phaseOf(row('withdraw.enabled', false, true))).toBe('paused');
+  expect(phaseOf(row('withdraw.enabled', true, true))).toBe('running');
+  expect(phaseOf(unset('credit.enabled.jd', false))).toBe('off');
+  expect(phaseOf(row('jev.enabled', true, false))).toBe('unconnected');
+  expect(phaseOf(row('agent.whitelist_only', true, true))).toBe('other');
+  expect(phaseOf(unset('search.enabled.pdd', null))).toBe('other');
 });

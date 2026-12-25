@@ -4,17 +4,16 @@
 // full number lives in this view's memory only: leaving the view (or opening another user)
 // drops it, and a late answer for a view that is gone is ignored.
 import type { Schema } from '@couli/contracts-ts';
-import { ArrowLeftOutlined, EyeOutlined, SafetyOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Descriptions,
   Empty,
   Flex,
   Result,
-  Skeleton,
   Table,
   Tag,
   Typography,
@@ -23,8 +22,18 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import { useListAddress } from '../../layout/list-memory.tsx';
+import { useAdminTier } from '../../layout/viewport.ts';
 import { createAccessControl, type AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { usersTexts } from '../../texts/users.ts';
@@ -91,7 +100,6 @@ export function UserDetailView({
   onOpenUser,
 }: UserDetailViewProps): ReactElement {
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   // Read here, on the first render: by the time the tabs mount the list page has tidied the address.
   const tabsAddress = useListAddress(USER_TABS_ADDRESS);
   const [user, setUser] = useState<UserDetail | undefined>(initial);
@@ -215,44 +223,41 @@ export function UserDetailView({
   // 标题行【冻结】【解冻】【封禁】【解封】：按 risk.freeze / risk.ban 与当前风控状态出现。
   const riskActions = useRiskStateActions({ user: shownUser, access, onUserChange: setUser });
   const header = (
-    <Flex justify="space-between" align="center" wrap gap={8}>
-      <Flex align="center" gap={12} wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        <Typography.Text type="secondary" style={{ fontFamily: token.fontFamilyCode }}>
-          {shownUser?.user_id ?? userId}
-        </Typography.Text>
-        {shownUser === undefined ? null : <RiskTag state={shownUser.risk.state} />}
-      </Flex>
-      <Flex align="center" gap={8} wrap>
-        {riskActions.buttons}
-        <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={onBack}>
-          {t.back}
-        </Button>
-      </Flex>
-    </Flex>
+    <PageHeader
+      title={t.title}
+      back={{ label: t.back, onClick: onBack }}
+      tags={
+        <>
+          {shownUser === undefined ? null : (
+            <Typography.Text strong>
+              {shownUser.nickname || shownUser.phone_masked || usersTexts.dash}
+            </Typography.Text>
+          )}
+          <Typography.Text type="secondary">
+            <IdText value={shownUser?.user_id ?? userId} full />
+          </Typography.Text>
+          {shownUser === undefined ? null : <RiskTag state={shownUser.risk.state} />}
+        </>
+      }
+      extra={riskActions.buttons}
+    />
   );
 
   let body: ReactElement;
   if (status === 'loading') {
     body = (
       <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-        <Skeleton
-          active
-          title={false}
-          paragraph={{ rows: 6 }}
-          style={{ marginTop: token.margin }}
-        />
+        <FirstLoad rows={6} />
       </Card>
     );
   } else if (status === 'forbidden') {
     body = (
       <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+        <Forbidden
+          name={usersTexts.name}
+          title={t.forbiddenTitle}
+          description={usersTexts.forbiddenDescription}
+        />
       </Card>
     );
   } else if (status === 'missing') {
@@ -264,12 +269,7 @@ export function UserDetailView({
   } else if (status === 'failed' || user === undefined) {
     body = (
       <Card>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={<Button onClick={retry}>{usersTexts.retry}</Button>}
-        />
+        <ListFailed name={t.title} onRetry={retry} />
       </Card>
     );
   } else {
@@ -341,6 +341,9 @@ interface DetailBodyProps {
   readonly onUserChange: (user: UserDetail) => void;
 }
 
+/** Keeps the columns of the basic information about even: the cells size themselves by content. */
+const COLUMN_MIN = 160;
+
 function DetailBody({
   user,
   phone,
@@ -355,6 +358,7 @@ function DetailBody({
 }: DetailBodyProps): ReactElement {
   const f = t.fields;
   const { token } = theme.useToken();
+  const itemColumns = { wide: 4, standard: 4, compact: 2, narrow: 1 }[useAdminTier()];
   const canChangeLevel = access.can('user.level');
   // 调等级接口还没上线（planned，D10-284）：入口置灰并标「功能开发中」，不开对话框。
   const levelPlanned = usePlanned('adminChangeUserLevel');
@@ -362,13 +366,26 @@ function DetailBody({
   // 【调等级】是卸载式对话框（DSX-107）：只在打开时渲染，关闭后由代码把焦点还给触发按钮。
   const levelDialog = useDialogSwitch(levelTrigger);
   const code = { fontFamily: token.fontFamilyCode } as const;
+  // Rule tests pair a label with its value through the cells only `bordered` renders, so the
+  // borders are taken away by the theme.
+  const plainItems = {
+    components: {
+      Descriptions: {
+        lineWidth: 0,
+        labelBg: token.colorBgContainer,
+        paddingXS: token.paddingXXS,
+      },
+    },
+  };
   const bindingActions = useUnionBindingActions({ user, access, onUserChange });
   const inviter = user.inviter_user_id;
   const phoneValue =
     phone !== undefined ? (
       <Flex align="center" gap={8} wrap>
         <Typography.Text strong>{phone}</Typography.Text>
-        <Tag>{usersTexts.reveal.revealed}</Tag>
+        <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+          {usersTexts.reveal.revealed}
+        </Tag>
       </Flex>
     ) : (
       <Flex align="center" gap={8} wrap>
@@ -377,8 +394,7 @@ function DetailBody({
           <Button
             type="link"
             size="small"
-            icon={<EyeOutlined aria-hidden />}
-            style={{ paddingInline: 0 }}
+            style={{ paddingInline: 0, height: 'auto' }}
             loading={revealBusy}
             onClick={onReveal}
           >
@@ -416,7 +432,6 @@ function DetailBody({
               whiteSpace: 'normal',
               wordBreak: 'break-all',
               textAlign: 'start',
-              textDecoration: 'underline',
               ...code,
             }}
             onClick={() => onOpenUser(inviter)}
@@ -435,8 +450,7 @@ function DetailBody({
             ref={levelTrigger}
             type="link"
             size="small"
-            icon={<SafetyOutlined aria-hidden />}
-            style={{ paddingInline: 0 }}
+            style={{ paddingInline: 0, height: 'auto' }}
             onClick={levelDialog.show}
             {...plannedButtonProps(levelPlanned)}
           >
@@ -469,17 +483,20 @@ function DetailBody({
     {
       key: 'platform',
       title: t.bindingColumns.platform,
-      width: 120,
+      width: 96,
       render: (_, binding) => platformLabel(binding.platform),
     },
     {
       key: 'status',
       title: t.bindingColumns.status,
-      width: 260,
       render: (_, binding) => (
         <Flex vertical gap={4}>
           <Flex align="center" gap={8} wrap>
-            <Tag color={bindingTagColor(binding.status)} style={{ marginInlineEnd: 0 }}>
+            <Tag
+              bordered={false}
+              color={bindingTagColor(binding.status)}
+              style={{ marginInlineEnd: 0 }}
+            >
               {bindingStatusLabel(binding.status)}
             </Tag>
             <Typography.Text type="secondary" style={{ ...code, fontSize: token.fontSizeSM }}>
@@ -502,18 +519,19 @@ function DetailBody({
     {
       key: 'boundAt',
       title: t.bindingColumns.boundAt,
-      width: 170,
+      ...timeColumn<UnionBinding>('full'),
       render: (_, binding) => beijingTime(binding.bound_at),
     },
     {
       key: 'releasedAt',
       title: t.bindingColumns.releasedAt,
-      width: 170,
+      ...timeColumn<UnionBinding>('full'),
       render: (_, binding) => beijingTime(binding.released_at),
     },
     {
       key: 'cooldownUntil',
       title: t.bindingColumns.cooldownUntil,
+      ...timeColumn<UnionBinding>('full'),
       render: (_, binding) => beijingTime(binding.cooldown_until),
     },
   ];
@@ -523,27 +541,39 @@ function DetailBody({
     columns.push({
       key: 'actions',
       title: t.bindingColumns.actions,
-      width: 200,
+      width: 160,
+      fixed: 'right',
       render: (_, binding) => renderActions(binding),
     });
 
   return (
     <Flex vertical gap={16}>
       <Card title={t.basicTitle}>
-        <Flex vertical gap={12}>
+        <Flex vertical gap={16}>
           {revealError === undefined ? null : (
             <Alert type="error" showIcon closable message={revealError} onClose={onCloseError} />
           )}
-          <Descriptions layout="vertical" bordered column={4} items={items} />
+          <ConfigProvider theme={plainItems}>
+            <div style={{ marginInline: -token.padding }}>
+              <Descriptions
+                layout="vertical"
+                bordered
+                size="small"
+                column={itemColumns}
+                styles={{ label: { display: 'inline-block', minWidth: COLUMN_MIN } }}
+                items={items}
+              />
+            </div>
+          </ConfigProvider>
         </Flex>
       </Card>
-      <Card title={t.bindingsTitle} styles={{ body: { paddingTop: 0 } }}>
+      <Card title={t.bindingsTitle} styles={TABLE_CARD_STYLES}>
         <Table<UnionBinding>
           aria-label={t.bindingsTitle}
           rowKey="platform"
-          columns={columns}
+          columns={edgePadded(columns)}
           dataSource={user.union_bindings}
-          pagination={false}
+          {...tablePreset({ minWidth: 960, pagination: false })}
           locale={{
             emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.bindingsEmpty} />,
           }}

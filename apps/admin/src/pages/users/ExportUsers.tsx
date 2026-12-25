@@ -3,19 +3,20 @@
 // 已应用的筛选（不含分页），不带原因与二次验证凭证。持 pii.reveal_phone 时可勾选「导出完整手机号」：
 // 原因必填（去首尾空白后 1–200 字），经动态码二次验证后带 X-Step-Up-Token 发，body 加
 // unmasked 与 reason。接口不带 Idempotency-Key、每次调用都新建任务，所以在途时不再发第二次。
-// 成功后关闭对话框，用 message 提示并指向【导出记录】；失败时对话框留着，可改后再试或取消。
+// 成功后关闭对话框，用 message 提示并指向【导出记录】；失败时对话框留着并在按钮上方说明，可改后再试或取消。
 import type { Schema } from '@couli/contracts-ts';
-import { ExportOutlined, SafetyOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import { Button, Checkbox, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, type RiskState } from './model.ts';
+import { FailureNotice, type WriteFailure } from './relations/parts.tsx';
 import { useVerifiedWrite } from './relations/useVerifiedWrite.ts';
 
 const t = usersTexts.export;
@@ -80,7 +81,6 @@ export function UsersExportEntries({
       <Link to={RECORDS_ROUTE}>{t.records}</Link>
       <Button
         autoInsertSpace={false}
-        icon={<ExportOutlined aria-hidden />}
         onClick={() => {
           if (open) return;
           setOpening((value) => value + 1);
@@ -124,6 +124,7 @@ function ExportDialog({
   const [unmasked, setUnmasked] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonFieldError, setReasonFieldError] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const alive = useRef(true);
@@ -145,16 +146,16 @@ function ExportDialog({
         setReasonFieldError(t.reasonRefused);
         return;
       case 'forbidden':
-        void notify.error(t.forbidden);
+        setFailure({ unknown: false, text: t.forbidden });
         return;
       case 'filters':
-        void notify.error(t.filtersInvalid);
+        setFailure({ unknown: false, text: t.filtersInvalid });
         return;
       case 'unknown':
-        void notify.error(t.unknown);
+        setFailure({ unknown: true, text: t.unknown });
         return;
       case 'failed':
-        void notify.error(t.failed);
+        setFailure({ unknown: false, text: t.failed });
         return;
     }
   };
@@ -188,6 +189,7 @@ function ExportDialog({
   const submit = () => {
     // 每次调用都新建任务：在途（含动态码验证中）时不再发。
     if (sendingRef.current || write.phase !== 'idle') return;
+    setFailure(undefined);
     if (!unmasked) {
       void sendMasked();
       return;
@@ -210,11 +212,11 @@ function ExportDialog({
     <>
       <Modal
         open
-        centered
-        width={520}
+        {...DIALOG_PROPS}
+        width={DIALOG.form}
+        styles={{ body: DIALOG_BODY }}
         title={t.dialogTitle}
         destroyOnHidden
-        maskClosable={false}
         keyboard={!busy && reason === ''}
         closable={!busy}
         onCancel={cancel}
@@ -223,22 +225,19 @@ function ExportDialog({
             <Button disabled={busy} onClick={cancel}>
               {t.cancel}
             </Button>
-            <Button
-              type="primary"
-              icon={unmasked ? <SafetyOutlined aria-hidden /> : <ExportOutlined aria-hidden />}
-              loading={busy}
-              onClick={submit}
-            >
+            <Button type="primary" loading={busy} onClick={submit}>
               {unmasked ? t.submitVerified : t.submit}
             </Button>
           </Flex>
         }
       >
-        <Flex vertical gap={12} style={{ paddingTop: 8 }}>
-          <Typography.Text>{t.scope(riskText)}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {t.maskedNote}
-          </Typography.Text>
+        <Flex vertical gap={16}>
+          <Flex vertical gap={4}>
+            <Typography.Text>{t.scope(riskText)}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+              {t.maskedNote}
+            </Typography.Text>
+          </Flex>
           {canReveal ? (
             <Flex vertical gap={4}>
               <Checkbox
@@ -288,6 +287,7 @@ function ExportDialog({
               </Form.Item>
             </Form>
           ) : null}
+          {failure === undefined ? null : <FailureNotice failure={failure} />}
         </Flex>
       </Modal>
       <StepUpModal

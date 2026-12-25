@@ -4,11 +4,23 @@
 // PENDING_REVIEW 或 APPROVED；不可审或无权限时不显示。会员有冻结 / 挂起记录照样显示，阻断只由
 // 服务端判。流程：确认框 → 写请求（带 Idempotency-Key）→ 重新拉详情；sudo 档（BR-ID-34）同一登录会话
 // 180 分钟内不重问，服务端回 10003 时才要动态码，再以新凭证、原幂等键、原请求体发。通过走批量接口、
-// 只传当前这一张，逐单结果被跳过时按契约原因提示，不报成功。20902 提示并刷新；其余失败提示后
-// 保留确认框，不自动重发。提交中确认框保留、提交按钮禁用；关闭后焦点回触发按钮。
+// 只传当前这一张，逐单结果被跳过时按契约原因提示，不报成功。20902 提示并刷新；其余失败写在
+// 确认框里、保留确认框，不自动重发。提交中确认框保留、提交按钮禁用；关闭后焦点回触发按钮。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
+import {
+  Alert,
+  Button,
+  Descriptions,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Radio,
+  Typography,
+  message,
+  theme,
+} from 'antd';
 import {
   useCallback,
   useEffect,
@@ -18,6 +30,13 @@ import {
   type ReactElement,
   type RefObject,
 } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealField,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -44,6 +63,7 @@ import {
   type RejectReason,
   type WithdrawalDetail,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
 
 const t = withdrawalsTexts.review;
 const STEP_UP_REFUSED = 10003;
@@ -320,6 +340,8 @@ function ReviewDialog({
   const [reasonError, setReasonError] = useState<string>();
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
+  const content = useRef<HTMLDivElement>(null);
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
   const finish = (notice: () => void) => {
@@ -361,13 +383,20 @@ function ReviewDialog({
         fieldsOf(cause).includes('note')
       )
         setNoteError(t.noteInvalid);
-      void notify.error(failureNotice(cause));
+      setFailure({ text: failureNotice(cause), unknown: !isSettledRejection(cause) });
     },
   });
   const busy = write.phase !== 'idle';
+  const reveal = useRevealField();
+  useRevealNotices(content, {
+    covered: write.phase === 'verify',
+    unknown: failure?.unknown === true,
+    error: failure?.text,
+  });
 
   const submit = () => {
     if (busy) return;
+    setFailure(undefined);
     if (action === 'approve') {
       write.start({ withdrawal_ids: [item.withdrawal_id] });
       return;
@@ -376,7 +405,10 @@ function ReviewDialog({
     const noteIssue = noteProblem(reason, note);
     setReasonError(reasonIssue);
     setNoteError(noteIssue);
-    if (reason === undefined || noteIssue !== undefined) return;
+    if (reason === undefined || noteIssue !== undefined) {
+      reveal(reason === undefined ? reasonId : noteId);
+      return;
+    }
     const trimmed = note.trim();
     write.start(trimmed === '' ? { reason_code: reason } : { reason_code: reason, note: trimmed });
   };
@@ -392,12 +424,13 @@ function ReviewDialog({
   return (
     <>
       <Modal
+        {...DIALOG_PROPS}
         open
-        width={560}
+        width={DIALOG.form}
+        styles={{ body: DIALOG_BODY }}
         title={title}
         destroyOnHidden
-        maskClosable={false}
-        keyboard={write.phase !== 'sending'}
+        keyboard={write.phase !== 'sending' && note === ''}
         closable={write.phase !== 'sending'}
         onCancel={cancel}
         footer={
@@ -418,7 +451,7 @@ function ReviewDialog({
         }
       >
         <Form layout="vertical" component={false}>
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+          <Flex vertical gap={16} ref={content}>
             <Descriptions
               bordered
               size="small"
@@ -440,11 +473,11 @@ function ReviewDialog({
                 { key: 'status', label: t.status, children: statusLabel(item.status) },
               ]}
             />
-            <Alert
-              type={action === 'approve' ? 'info' : 'warning'}
-              showIcon
-              message={action === 'approve' ? t.approveConsequence : t.rejectConsequence}
-            />
+            {action === 'approve' ? (
+              <Typography.Text type="secondary">{t.approveConsequence}</Typography.Text>
+            ) : (
+              <Alert type="warning" showIcon message={t.rejectConsequence} />
+            )}
             {item.holds.length === 0 ? null : (
               <Alert type="warning" showIcon message={t.holdsNotice(item.holds.length)} />
             )}
@@ -506,6 +539,7 @@ function ReviewDialog({
                 </Form.Item>
               </>
             ) : null}
+            {failure === undefined ? null : <WriteNotice failure={failure} />}
           </Flex>
         </Form>
       </Modal>

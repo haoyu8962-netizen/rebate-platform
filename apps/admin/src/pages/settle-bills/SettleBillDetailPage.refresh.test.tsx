@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { refreshWaitAfter, type SettleBatch, type SettleBillDetail } from './model.ts';
@@ -270,7 +271,7 @@ function readAgainButton(): HTMLElement {
 
 /** The detail's body shows the failed bill read (its own 【重试】). */
 function bodyFailed(): boolean {
-  return screen.queryAllByText(settleBillsTexts.detail.failed).length > 0;
+  return screen.queryAllByText(componentsTexts.listState.failed(settleBillsTexts.title)).length > 0;
 }
 
 it('[AC-F1-08cy-UNIT#1] 写对话框开着、提交在途时账单重读失败：对话框不卸掉，写成功后成功提示照常出现', async () => {

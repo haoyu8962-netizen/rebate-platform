@@ -4,7 +4,14 @@
 // 红冲原因；请求体只有 reverses_adjust_id 与去空白的 note。20902（已被别人红冲）交回页面刷新。
 // 结果未知（没拿到带统一外壳的回答）时红冲原因锁定、不能关闭，只有【重试】（原键原请求体）与【去列表核对】。
 import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Typography, theme } from 'antd';
-import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealField,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
@@ -18,8 +25,10 @@ import {
   type AdjustmentDetail,
 } from './model.ts';
 import { useAdjustmentWrite } from './useAdjustmentWrite.tsx';
+import { WriteNotices } from './WriteNotices.tsx';
 import { useRead } from './useRead.ts';
 import {
+  MAX_NOTE,
   alreadyReversed,
   feedback,
   oppositeOf,
@@ -75,12 +84,18 @@ export function ReverseDialog({
 
   /** The result of the last submission is unknown: nothing can be changed. */
   const locked = write.unknown;
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, { covered: write.busy, unknown: locked, error: writeError });
+  const reveal = useRevealField();
   const noteError = checked ? reverseNoteError(note) : undefined;
 
   const submit = () => {
     if (write.busy || write.phoneMissing || locked || planned) return;
     setChecked(true);
-    if (reverseNoteError(note) !== undefined) return;
+    if (reverseNoteError(note) !== undefined) {
+      reveal(ids.note);
+      return;
+    }
     setWriteError(undefined);
     write.submit({ reverses_adjust_id: item.adjust_id, note: note.trim() });
   };
@@ -154,6 +169,7 @@ export function ReverseDialog({
         <Button
           key="submit"
           type="primary"
+          danger
           autoInsertSpace={false}
           disabled={write.busy}
           aria-disabled={write.phoneMissing ? true : undefined}
@@ -168,20 +184,17 @@ export function ReverseDialog({
   return (
     <Modal
       open
-      width={560}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={r.title}
-      maskClosable={false}
-      keyboard={!write.busy && !locked}
+      keyboard={!write.busy && !locked && note === ''}
       closable={!locked}
       destroyOnHidden
       footer={footer}
       onCancel={close}
     >
-      <Flex vertical gap={16}>
-        <Alert type="info" showIcon role="note" message={r.notice} />
-        {negativeAfter ? (
-          <Alert type="warning" showIcon role="note" message={r.negativeAfter} />
-        ) : null}
+      <Flex vertical gap={16} ref={content}>
         <Descriptions
           bordered
           size="small"
@@ -204,24 +217,35 @@ export function ReverseDialog({
             {
               key: 'newAmount',
               label: s.newAmount,
-              children: <span style={amount}>{money(item.amount_fen)}</span>,
+              children: (
+                <Typography.Text strong style={amount}>
+                  {money(item.amount_fen)}
+                </Typography.Text>
+              ),
             },
             { key: 'before', label: s.before, children: <span style={amount}>{before}</span> },
             { key: 'after', label: s.after, children: <span style={amount}>{after}</span> },
           ]}
         />
+        <Alert type="warning" showIcon role="note" message={r.notice} />
+        {negativeAfter ? (
+          <Alert type="warning" showIcon role="note" message={r.negativeAfter} />
+        ) : null}
         <Form layout="vertical" component="div">
           <Form.Item
+            required
             label={r.noteLabel}
             htmlFor={ids.note}
             {...feedback(noteError)}
-            style={{ marginBottom: 0 }}
+            // Room for the character count under the box.
+            style={{ marginBottom: token.margin }}
           >
             <Input.TextArea
               id={ids.note}
               value={note}
               disabled={locked}
               autoSize={{ minRows: 3, maxRows: 6 }}
+              count={{ show: true, max: MAX_NOTE }}
               onChange={(event) => setNote(event.target.value)}
             />
           </Form.Item>
@@ -231,8 +255,7 @@ export function ReverseDialog({
             <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
           </div>
         ) : null}
-        {locked ? <Alert type="warning" showIcon message={w.unknown} /> : null}
-        {writeError === undefined ? null : <Alert type="error" showIcon message={writeError} />}
+        <WriteNotices unknown={locked ? w.unknown : undefined} error={writeError} />
       </Flex>
       {write.stepUp}
     </Modal>

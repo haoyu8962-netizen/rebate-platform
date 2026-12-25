@@ -3,6 +3,7 @@
 // the injected provider; menus are hidden by permission key and the server checks every action
 // again.
 import './styles/admin.css';
+import type { AdminSearchHitType } from '@couli/contracts-ts';
 import {
   Refine,
   type AccessControlProvider,
@@ -56,7 +57,8 @@ import {
   WelcomePage,
 } from './layout/pages.tsx';
 import { Sidebar } from './layout/Sidebar.tsx';
-import { TopBar } from './layout/TopBar.tsx';
+import { MAIN_ID, SkipLink } from './layout/SkipLink.tsx';
+import { TopBar, type Crumb } from './layout/TopBar.tsx';
 import { AdjustmentsPage } from './pages/adjustments/index.ts';
 import { canReadAdjustments, canReadWriteoffs } from './pages/adjustments/model.ts';
 import { AdminsPage } from './pages/admins/index.ts';
@@ -783,6 +785,17 @@ function ShellFrame({
       }),
     [guardLeave, navigate],
   );
+  const openHit = useCallback(
+    (type: AdminSearchHitType, id: string) => {
+      if (type === 'user') {
+        openUser(id);
+        return;
+      }
+      const menu = type === 'order' ? ORDERS_MENU_ID : WITHDRAWALS_MENU_ID;
+      guardLeave(() => void navigate(`/${menu}/${encodeURIComponent(id)}`));
+    },
+    [guardLeave, navigate, openUser],
+  );
 
   const path = location.pathname.replace(/^\/+/, '');
   // The audit record detail (/audit-logs/<id>) and 导出记录 (/exports) are subpages of 操作日志.
@@ -856,13 +869,20 @@ function ShellFrame({
   const fallback = noPermission || firstOther === undefined ? '/' : `/${firstOther.id}`;
   // The top-bar search is on every page of an account with permission keys (not 暂无权限).
   const showSearch = state.status === 'ready' && !noPermission && !landing;
-  let crumbs: string[];
-  if (match === undefined) crumbs = [cardTarget ?? shellTexts.welcomeCrumb];
-  else if (match.group.key === DASHBOARD_MENU_ID) crumbs = [match.item.label];
-  else crumbs = [match.group.label, match.item.label, ...(subpage === undefined ? [] : [subpage])];
+  let crumbs: Crumb[];
+  if (match === undefined) crumbs = [{ label: cardTarget ?? shellTexts.welcomeCrumb }];
+  else if (match.group.key === DASHBOARD_MENU_ID) crumbs = [{ label: match.item.label }];
+  else if (subpage === undefined)
+    crumbs = [{ label: match.group.label }, { label: match.item.label }];
+  else
+    crumbs = [
+      { label: match.group.label },
+      { label: match.item.label, path: `/${match.item.id}` },
+      { label: subpage },
+    ];
 
   // The browser tab names the page, so several open tabs can be told apart.
-  const pageTitle = `${crumbs.at(-1) ?? shellTexts.welcomeCrumb} - ${shellTexts.brand}`;
+  const pageTitle = `${crumbs.at(-1)?.label ?? shellTexts.welcomeCrumb} - ${shellTexts.brand}`;
   useEffect(() => {
     document.title = pageTitle;
     return () => {
@@ -1055,46 +1075,46 @@ function ShellFrame({
       // Unknown or no longer permitted menu (e.g. after 刷新权限): back to the home page.
       content = <Navigate to="/" replace />;
     } else if (!snapshot.isSuper && snapshot.permissions.length === 0) {
-      content = (
-        <NoPermissionPage
-          username={account.username}
-          displayName={account.displayName}
-          permissionCount={snapshot.permissions.length}
-          onRefresh={onRefresh}
-        />
-      );
+      content = <NoPermissionPage username={account.username} onRefresh={onRefresh} />;
     } else {
       content = <WelcomePage />;
     }
   }
 
   return (
-    <Layout hasSider className="admin-shell">
-      <Sidebar groups={groups} activeId={match?.item.id} />
-      <Layout className="admin-column">
-        <TopBar
-          crumbs={crumbs}
-          environment={options.environment}
-          displayName={account.displayName}
-          onLogout={onLogout}
-          onOpenUser={showSearch ? openUser : undefined}
-        />
-        <ListMemoryProvider contentRef={contentRef} router={options.router ?? 'memory'}>
-          <Layout.Content
-            ref={contentRef}
-            className="admin-content"
-            aria-busy={state.status === 'loading'}
-          >
-            <ListInstance>
-              <PageErrorBoundary fallback={(retry) => <PageErrorPage onRetry={retry} />}>
-                {content}
-              </PageErrorBoundary>
-            </ListInstance>
-            {/* F1-08cz: room for the countdown line while it shows (SessionExpiry sets its height). */}
-            <ExpiryLineRoom />
-          </Layout.Content>
-        </ListMemoryProvider>
+    <>
+      <SkipLink target={contentRef} />
+      <Layout hasSider className="admin-shell">
+        <Sidebar groups={groups} activeId={match?.item.id} />
+        <Layout className="admin-column">
+          <TopBar
+            crumbs={crumbs}
+            environment={options.environment}
+            displayName={account.displayName}
+            onLogout={onLogout}
+            onOpenHit={showSearch ? openHit : undefined}
+          />
+          <ListMemoryProvider contentRef={contentRef} router={options.router ?? 'memory'}>
+            <Layout.Content
+              ref={contentRef}
+              className="admin-content"
+              // Takes the focus from 「跳到正文」; a ring around the whole content says nothing.
+              id={MAIN_ID}
+              tabIndex={-1}
+              style={{ outline: 'none' }}
+              aria-busy={state.status === 'loading'}
+            >
+              <ListInstance>
+                <PageErrorBoundary fallback={(retry) => <PageErrorPage onRetry={retry} />}>
+                  {content}
+                </PageErrorBoundary>
+              </ListInstance>
+              {/* F1-08cz: room for the countdown line while it shows (SessionExpiry sets its height). */}
+              <ExpiryLineRoom />
+            </Layout.Content>
+          </ListMemoryProvider>
+        </Layout>
       </Layout>
-    </Layout>
+    </>
   );
 }

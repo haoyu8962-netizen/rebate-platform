@@ -11,28 +11,20 @@
 // browser's back button returns to the list and a reload keeps the detail. Only the UID resolved
 // by the server goes into the address, never the lookup box's input or a phone number; a lookup
 // hit's answer is handed to the detail in memory (not in the history state). The list's rows and
-// scroll position are kept while a detail is shown. UIDs show their first 8 characters (X-2).
+// scroll position are kept while a detail is shown. UIDs show their last 8 characters (X-2).
 import type { Schema } from '@couli/contracts-ts';
-import {
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  InboxOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  WarningOutlined,
-} from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Button,
   Card,
   ConfigProvider,
+  Divider,
   Empty,
   Flex,
   Form,
   Input,
-  Result,
   Select,
-  Skeleton,
+  Space,
   Table,
   Tag,
   Typography,
@@ -43,11 +35,27 @@ import {
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { errorIdOf } from '../../components/filter-card/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
+import { useAdminTier } from '../../layout/viewport.ts';
+import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { usersTexts as t } from '../../texts/users.ts';
+import { UsersExportEntries } from './ExportUsers.tsx';
 import {
   PAGE_SIZE,
   RISK_STATES,
@@ -56,18 +64,16 @@ import {
   listSearchOf,
   lookupErrorText,
   lookupQuery,
+  nextHanded,
   pageOf,
   riskLabel,
+  type HandedDetail,
   type RiskState,
   type UserDetail,
   type UserRow,
-  nextHanded,
-  type HandedDetail,
 } from './model.ts';
-import { UsersExportEntries } from './ExportUsers.tsx';
 import { RiskTag } from './RiskTag.tsx';
 import { UserDetailView } from './UserDetailView.tsx';
-import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 export interface UsersPageProps {
   readonly access: AccessControl;
@@ -110,11 +116,9 @@ export function UsersPage({ access }: UsersPageProps): ReactElement {
   if (!canList && !canLookup) {
     return (
       <Flex vertical gap={16}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
+        <PageHeader title={t.title} />
         <Card>
-          <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+          <Forbidden name={t.name} title={t.forbiddenTitle} description={t.forbiddenDescription} />
         </Card>
       </Flex>
     );
@@ -135,6 +139,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
+  const tier = useAdminTier();
   const lookupId = useId();
   const riskId = useId();
   const location = useLocation();
@@ -304,53 +309,47 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
   };
 
   const canExport = canList && access.can('export');
-  const code = { fontFamily: token.fontFamilyCode } as const;
   const riskText = query.risk === 'all' ? t.riskFilterAll : riskLabel(query.risk);
 
   const columns: TableColumnsType<UserRow> = [
     {
       key: 'uid',
       title: t.columns.uid,
+      width: COL.id,
       render: (_, row) => <IdText value={row.user_id} />,
     },
     { key: 'nickname', title: t.columns.nickname, dataIndex: 'nickname', ellipsis: true },
     {
       key: 'phone',
       title: t.columns.phone,
-      width: 140,
-      render: (_, row) => <span style={code}>{row.phone_masked ?? t.dash}</span>,
+      width: 144,
+      render: (_, row) => row.phone_masked ?? t.dash,
     },
-    { key: 'level', title: t.columns.level, dataIndex: 'level', width: 80 },
+    { key: 'level', title: t.columns.level, dataIndex: 'level', width: 96 },
     {
       key: 'risk',
       title: t.columns.risk,
-      width: 140,
+      width: COL.status,
       render: (_, row) => <RiskTag state={row.risk_state} />,
     },
     {
       key: 'createdAt',
       title: t.columns.createdAt,
-      width: 170,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
-      ),
+      ...timeColumn<UserRow>('full'),
+      render: (_, row) => beijingTime(row.created_at),
     },
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 80,
-      fixed: 'right',
-      render: (_, row) => (
+      ...actionsColumn<UserRow>(1, (row) => (
         <Button
-          type="link"
-          size="small"
+          {...ROW_ACTION}
           aria-label={t.detailActionName(row.user_id)}
-          style={{ paddingInline: 0 }}
           onClick={() => open(row.user_id)}
         >
           {t.detailAction}
         </Button>
-      ),
+      )),
     },
   ];
 
@@ -358,43 +357,40 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
     <Form.Item
       label={t.lookup.label}
       htmlFor={lookupId}
-      style={{ marginBottom: 0 }}
-      extra={
-        lookupError === undefined ? (
-          <Typography.Text type="secondary">{t.lookup.hint}</Typography.Text>
-        ) : (
-          <Typography.Text type="danger" role="status">
+      validateStatus={lookupError === undefined ? '' : 'error'}
+      help={
+        lookupError === undefined ? undefined : (
+          <span id={errorIdOf(lookupId)} role="status">
             {lookupError}
-          </Typography.Text>
+          </span>
         )
       }
+      style={{ marginBottom: 0, flex: '0 1 420px' }}
     >
-      <Flex align="center" gap={8}>
+      <Space.Compact block>
         <Input
           id={lookupId}
           allowClear
-          prefix={<SearchOutlined aria-hidden />}
           placeholder={t.lookup.placeholder}
           value={search}
-          status={lookupError === undefined ? '' : 'error'}
+          aria-describedby={lookupError === undefined ? undefined : errorIdOf(lookupId)}
           onChange={(event) => setSearch(event.target.value)}
           onPressEnter={() => void submitLookup()}
-          style={{ width: 320 }}
         />
         <Button
           type="primary"
-          icon={<SearchOutlined aria-hidden />}
+          autoInsertSpace={false}
           loading={searching}
           onClick={() => void submitLookup()}
         >
           {t.lookup.submit}
         </Button>
-      </Flex>
+      </Space.Compact>
     </Form.Item>
   ) : null;
 
   const filterField = canList ? (
-    <Form.Item label={t.riskFilterLabel} htmlFor={riskId} style={{ marginBottom: 0 }}>
+    <Form.Item label={t.riskFilterLabel} htmlFor={riskId} style={{ marginBottom: 0, width: 240 }}>
       <Select<RiskFilter | undefined>
         id={riskId}
         // 「全部」 shows as the placeholder (in normal text colour): antd's placeholder lets
@@ -402,7 +398,6 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
         value={query.risk === 'all' ? undefined : query.risk}
         placeholder={<Typography.Text>{t.riskFilterAll}</Typography.Text>}
         onChange={(risk) => changeRisk(risk ?? 'all')}
-        style={{ width: 200 }}
         options={[
           { value: 'all', label: t.riskFilterAll },
           ...RISK_STATES.map((state) => ({ value: state, label: riskLabel(state) })),
@@ -417,187 +412,105 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
     query.risk !== 'all' && status === 'ready' && data !== undefined ? (
       <Flex
         align="center"
-        gap={12}
+        gap={8}
         wrap
         aria-live="polite"
         style={{
-          padding: '10px 16px',
+          padding: `${token.paddingSM}px ${token.padding}px`,
           borderBottom: `1px solid ${token.colorBorderSecondary}`,
         }}
       >
-        <Tag icon={<CheckCircleOutlined aria-hidden />} style={{ marginInlineEnd: 0 }}>
+        <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
           {t.applied}
         </Tag>
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {t.appliedConditions(riskText)}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {t.total(data.total)}
-        </Typography.Text>
+        <Typography.Text>{t.appliedConditions(riskText)}</Typography.Text>
+        <Typography.Text type="secondary">{t.total(data.total)}</Typography.Text>
       </Flex>
     ) : null;
 
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{
-          padding: '12px 16px',
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        }}
-      >
-        <ClockCircleOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
-
-  const empty = (
-    <Empty
-      image={<InboxOutlined aria-hidden style={{ fontSize: 28, color: token.colorTextTertiary }} />}
-      styles={{
-        image: {
-          height: 56,
-          width: 56,
-          marginInline: 'auto',
-          marginBottom: 16,
-          borderRadius: '50%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: token.colorFillTertiary,
-        },
-      }}
-      description={
-        <Flex vertical align="center" gap={8}>
-          <Typography.Text strong>{t.empty}</Typography.Text>
-          <Typography.Text type="secondary">{t.emptyConditions(riskText)}</Typography.Text>
-        </Flex>
-      }
-    >
-      <Button onClick={reset}>{t.resetConditions}</Button>
-    </Empty>
-  );
-
-  const inner = {
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadiusLG,
-    overflow: 'hidden',
-  } as const;
-
-  let body: ReactElement | null = null;
-  if (!canList) {
-    body = null;
-  } else if (status === 'forbidden') {
-    body = (
-      <Card title={t.listTitle}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.listForbiddenDescription} />
-      </Card>
-    );
-  } else if (status === 'failed') {
-    body = (
-      <Card title={t.listTitle}>
-        <div style={inner}>
-          <Result
-            status="warning"
-            icon={
-              <Flex
-                align="center"
-                justify="center"
-                style={{
-                  width: 56,
-                  height: 56,
-                  marginInline: 'auto',
-                  borderRadius: '50%',
-                  background: token.colorErrorBg,
-                }}
-              >
-                <WarningOutlined aria-hidden style={{ fontSize: 24, color: token.colorError }} />
-              </Flex>
-            }
-            title={
-              <Typography.Text type="danger" strong style={{ fontSize: token.fontSize }}>
-                {t.loadFailedTitle}
-              </Typography.Text>
-            }
-            subTitle={t.loadFailedDescription}
-            extra={
-              <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retry}>
-                {t.retry}
-              </Button>
-            }
-          />
-        </div>
-      </Card>
-    );
-  } else if (data === undefined) {
-    body = (
-      <Card title={t.listTitle}>
-        <div style={inner}>
-          {loadingLine}
-          <div style={{ padding: 16 }}>
-            <Skeleton active title={false} paragraph={{ rows: 4 }} />
-          </div>
-        </div>
-      </Card>
-    );
-  } else if (status === 'ready' && data.total === 0) {
-    body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {applied}
-        <div style={{ padding: '40px 24px' }}>{empty}</div>
-      </Card>
-    );
-  } else {
-    body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {applied}
-        {loadingLine}
-        <Table<UserRow>
-          rowKey="user_id"
-          columns={columns}
-          dataSource={data.items as UserRow[]}
-          loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: empty }}
-          pagination={{
-            current: query.page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: 16 },
-          }}
-          onChange={changePage}
+  const listBody = (): ReactElement => {
+    if (status === 'forbidden')
+      return (
+        <Forbidden name={t.name} title={t.forbiddenTitle} description={t.forbiddenDescription} />
+      );
+    if (status === 'failed')
+      return (
+        <ListFailed
+          name={t.name}
+          title={t.loadFailedTitle}
+          description={t.loadFailedDescription}
+          onRetry={retry}
         />
-      </Card>
+      );
+    if (data === undefined || status === 'loading') return <FirstLoad />;
+    return (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description={
+          <Flex vertical align="center" gap={4}>
+            <Typography.Text>{t.empty}</Typography.Text>
+            <Typography.Text type="secondary">{t.emptyConditions(riskText)}</Typography.Text>
+          </Flex>
+        }
+      >
+        <Button onClick={reset}>{t.resetConditions}</Button>
+      </Empty>
     );
-  }
+  };
+
+  const listed =
+    data !== undefined && data.total > 0 && (status === 'loading' || status === 'ready');
 
   return (
     <Flex vertical gap={16}>
       <ScrollBack key={location.key} ready={!canList || status === 'ready'} />
-      <Flex justify="space-between" align="center" wrap gap={8}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        {canExport ? (
-          <UsersExportEntries risk={query.risk} riskText={riskText} canReveal={canReveal} />
-        ) : null}
-      </Flex>
+      <PageHeader
+        title={t.title}
+        extra={
+          canExport ? (
+            <UsersExportEntries risk={query.risk} riskText={riskText} canReveal={canReveal} />
+          ) : undefined
+        }
+      />
       <Card>
         <ConfigProvider theme={FILTER_THEME}>
           <Form layout="vertical" component="div">
-            <Flex align="flex-start" gap={24} wrap>
+            <Flex align="flex-start" gap={16} wrap={tier === 'narrow' || tier === 'compact'}>
               {lookupField}
+              {lookupField === null || filterField === null || tier === 'narrow' ? null : (
+                <Divider type="vertical" style={{ alignSelf: 'stretch', height: 'auto' }} />
+              )}
               {filterField}
             </Flex>
           </Form>
         </ConfigProvider>
       </Card>
-      {body}
+      {canList ? (
+        <Card title={t.listTitle} styles={TABLE_CARD_STYLES}>
+          {applied}
+          {listed ? (
+            <>
+              {status === 'loading' ? (
+                <VisuallyHidden role="status">{t.loading}</VisuallyHidden>
+              ) : null}
+              <Table<UserRow>
+                rowKey="user_id"
+                columns={edgePadded(columns)}
+                dataSource={data.items}
+                loading={delayedLoading(status === 'loading', loadingClock)}
+                {...tablePreset({
+                  minWidth: 820,
+                  total: data.total,
+                  pagination: { current: query.page, pageSize: PAGE_SIZE },
+                })}
+                onChange={changePage}
+              />
+            </>
+          ) : (
+            <div style={{ padding: token.paddingLG }}>{listBody()}</div>
+          )}
+        </Card>
+      ) : null}
     </Flex>
   );
 }

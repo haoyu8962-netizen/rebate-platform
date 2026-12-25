@@ -6,26 +6,22 @@
 // 10403、断网）时列表显示账号编号，对话框账号下拉为空并提示；该接口仍是 planned 时不请求，对话框
 // 提示「功能开发中」。
 import { useDataProvider } from '@refinedev/core';
-import {
-  Alert,
-  Button,
-  Card,
-  ConfigProvider,
-  Empty,
-  Flex,
-  Form,
-  Result,
-  Select,
-  Table,
-  Tag,
-  Typography,
-  theme,
-} from 'antd';
+import { Alert, Button, Card, Flex, Select, Table, Tooltip, Typography, theme } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
-import { DelayedSpin } from '../../components/loading/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { usePlanned } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  TABLE_TOOLBAR_STYLE,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { plannedTexts } from '../../texts/shell.ts';
@@ -37,8 +33,7 @@ import {
   beijingTime,
   codeOf,
   customOf,
-  isNetwork,
-  pidStatusLabel,
+  pidStatusMapping,
   platformLabel,
   sceneLabel,
   type UnionAccountOption,
@@ -74,7 +69,7 @@ type ChoicesStatus = 'loading' | 'ready' | 'failed';
 export function PidForbidden(): ReactElement {
   return (
     <Card>
-      <Result status="403" title={t.pids.forbiddenTitle} subTitle={t.pids.forbiddenDescription} />
+      <Forbidden name={t.pidsName} description={t.pids.forbiddenDescription} />
     </Card>
   );
 }
@@ -87,7 +82,6 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
   const sceneFilterId = useId();
   const [rows, setRows] = useState<UnionPid[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
-  const [network, setNetwork] = useState(false);
   const optionsPlanned = usePlanned('adminListUnionAccountOptions');
   const [accounts, setAccounts] = useState<UnionAccountOption[]>();
   const [choices, setChoices] = useState<ChoicesStatus>('loading');
@@ -118,7 +112,6 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
         if (request !== sequence.current) return;
         // 再查失败不显示旧数据。
         setRows([]);
-        setNetwork(isNetwork(cause));
         setStatus(codeOf(cause) === 10403 ? 'forbidden' : 'failed');
       },
     );
@@ -191,8 +184,8 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     void load();
   };
 
-  const accountName = (id: string): string =>
-    dialogAccounts?.find((item) => item.union_account_id === id)?.account_name ?? id;
+  const accountName = (id: string): string | undefined =>
+    dialogAccounts?.find((item) => item.union_account_id === id)?.account_name;
 
   const platforms: string[] = [];
   for (const row of rows) if (!platforms.includes(row.platform)) platforms.push(row.platform);
@@ -204,40 +197,45 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
       (sceneFilter === ALL || row.pid_scene === sceneFilter),
   );
 
+  const anywhere = { overflowWrap: 'anywhere' } as const;
+
   const columns: TableColumnsType<UnionPid> = [
     {
       key: 'platform',
       title: t.pids.columns.platform,
       width: 80,
-      render: (_, row) => <Typography.Text>{platformLabel(row.platform)}</Typography.Text>,
+      render: (_, row) => platformLabel(row.platform),
     },
     {
       key: 'account',
       title: t.pids.columns.account,
-      width: 148,
-      render: (_, row) => (
-        <Typography.Text style={{ overflowWrap: 'anywhere' }}>
-          {accountName(row.union_account_id)}
-        </Typography.Text>
-      ),
+      render: (_, row) => {
+        const name = accountName(row.union_account_id);
+        if (name !== undefined) return <span style={anywhere}>{name}</span>;
+        return (
+          <Flex vertical align="flex-start">
+            <IdText value={row.union_account_id} />
+            {optionsPlanned || choices !== 'loading' ? (
+              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                {t.pids.accountUnnamed}
+              </Typography.Text>
+            ) : null}
+          </Flex>
+        );
+      },
     },
     {
       key: 'site',
       title: t.pids.columns.site,
-      width: 112,
-      render: (_, row) =>
-        row.site_id === null ? (
-          <Typography.Text type="secondary">{t.dash}</Typography.Text>
-        ) : (
-          <Typography.Text code>{row.site_id}</Typography.Text>
-        ),
+      width: 124,
+      render: (_, row) => <span style={anywhere}>{row.site_id ?? t.dash}</span>,
     },
     {
       key: 'pid',
       title: t.pids.columns.pid,
-      width: 156,
+      width: 184,
       render: (_, row) => (
-        <Typography.Text strong style={{ overflowWrap: 'anywhere' }}>
+        <Typography.Text strong style={anywhere}>
           {row.pid}
         </Typography.Text>
       ),
@@ -245,193 +243,107 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'scene',
       title: t.pids.columns.scene,
-      width: 112,
-      // 中文名，下一行小号灰字编码；字典没有名字时只显示一次编码。
+      width: 100,
       render: (_, row) => {
         const name = sceneLabel(row.pid_scene);
-        if (name === row.pid_scene) return <Typography.Text>{name}</Typography.Text>;
+        if (name === row.pid_scene) return name;
         return (
-          <Flex vertical gap={2}>
-            <Typography.Text>{name}</Typography.Text>
-            <Typography.Text
-              type="secondary"
-              style={{ fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM }}
-            >
-              {row.pid_scene}
-            </Typography.Text>
-          </Flex>
+          <>
+            <Tooltip title={row.pid_scene}>
+              <span>{name}</span>
+            </Tooltip>
+            <VisuallyHidden>{row.pid_scene}</VisuallyHidden>
+          </>
         );
       },
     },
     {
       key: 'status',
       title: t.pids.columns.status,
-      width: 88,
-      render: (_, row) => (
-        <Tag
-          color={
-            row.status === 'active'
-              ? 'success'
-              : row.status === 'pending'
-                ? 'processing'
-                : 'default'
-          }
-          style={{ marginInlineEnd: 0 }}
-        >
-          {pidStatusLabel(row.status)}
-        </Tag>
-      ),
+      width: 92,
+      render: (_, row) => <StatusTag value={row.status} mapping={pidStatusMapping(row.status)} />,
     },
     {
       key: 'confirmed',
       title: t.pids.columns.confirmedAt,
-      width: 194,
-      render: (_, row) =>
-        row.hjy_ignore_confirmed_at === null ? (
-          <Typography.Text type="secondary">{t.dash}</Typography.Text>
-        ) : (
-          <Typography.Text>{beijingTime(row.hjy_ignore_confirmed_at)}</Typography.Text>
-        ),
+      width: COL.timeFull,
+      render: (_, row) => (
+        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.hjy_ignore_confirmed_at)}</span>
+      ),
     },
     {
       key: 'actions',
       title: t.pids.columns.actions,
-      width: 120,
-      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
-      fixed: 'right',
-      render: (_, row) =>
-        row.status === 'pending' ? (
-          <Flex gap={12}>
+      width: COL.action2,
+      render: (_, row) => {
+        if (row.status === 'pending')
+          return (
+            <Flex gap={8}>
+              <Button
+                {...ROW_ACTION}
+                aria-label={t.pids.editOf(row.pid)}
+                onClick={() => open({ kind: 'edit', row })}
+              >
+                {t.pids.edit}
+              </Button>
+              <Button
+                {...ROW_ACTION}
+                aria-label={t.pids.activateOf(row.pid)}
+                onClick={() => open({ kind: 'activate', row })}
+              >
+                {t.pids.activate}
+              </Button>
+            </Flex>
+          );
+        if (row.status === 'active')
+          return (
             <Button
-              type="link"
-              size="small"
-              style={{ paddingInline: 0 }}
-              onClick={() => open({ kind: 'edit', row })}
+              {...ROW_ACTION}
+              aria-label={t.pids.retireOf(row.pid)}
+              onClick={() => open({ kind: 'retire', row })}
             >
-              {t.pids.edit}
+              {t.pids.retire}
             </Button>
-            <Button
-              type="link"
-              size="small"
-              style={{ paddingInline: 0 }}
-              onClick={() => open({ kind: 'activate', row })}
-            >
-              {t.pids.activate}
-            </Button>
-          </Flex>
-        ) : row.status === 'active' ? (
-          <Button
-            type="link"
-            size="small"
-            danger
-            style={{ paddingInline: 0 }}
-            onClick={() => open({ kind: 'retire', row })}
-          >
-            {t.pids.retire}
-          </Button>
-        ) : (
-          <Typography.Text type="secondary">{t.pids.noAction}</Typography.Text>
-        ),
+          );
+        return t.dash;
+      },
     },
   ];
 
   if (status === 'forbidden') return <PidForbidden />;
 
   let body: ReactElement;
-  if (status === 'loading') {
+  if (status === 'loading')
     body = (
-      <Card>
-        <Flex align="center" gap={8} role="status">
-          <DelayedSpin size="small" />
-          <Typography.Text type="secondary">{t.pids.loading}</Typography.Text>
-        </Flex>
-      </Card>
+      <div style={{ padding: 'var(--space-4)' }}>
+        <FirstLoad rows={5} />
+      </div>
     );
-  } else if (status === 'failed') {
+  else if (status === 'failed') body = <ListFailed name={t.pidsName} onRetry={retry} />;
+  else
     body = (
-      <Card>
-        <Result
-          status="error"
-          title={t.pids.loadFailedTitle}
-          subTitle={network ? t.loadFailedNetwork : t.loadFailedDescription}
-          extra={<Button onClick={retry}>{t.retry}</Button>}
-        />
-      </Card>
+      <Table<UnionPid>
+        {...tablePreset({ pagination: false })}
+        rowKey="pid_id"
+        columns={edgePadded(columns)}
+        dataSource={shown}
+        locale={{
+          emptyText: (
+            <ListEmpty
+              name={t.pidsName}
+              filtered={rows.length > 0}
+              onReset={() => {
+                setPlatformFilter(ALL);
+                setSceneFilter(ALL);
+              }}
+            />
+          ),
+        }}
+      />
     );
-  } else if (rows.length === 0) {
-    body = (
-      <Card>
-        <Empty description={t.pids.empty} />
-      </Card>
-    );
-  } else if (shown.length === 0) {
-    body = (
-      <Card>
-        <Empty description={t.pids.filteredEmpty} />
-      </Card>
-    );
-  } else {
-    body = (
-      <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
-        <Table<UnionPid>
-          rowKey="pid_id"
-          columns={columns}
-          dataSource={shown}
-          pagination={false}
-          tableLayout="fixed"
-          scroll={{ x: 1010 }}
-        />
-      </Card>
-    );
-  }
 
   return (
     <Flex vertical gap={16}>
-      <Card size="small">
-        <Flex align="flex-end" justify="space-between" gap={16} wrap>
-          <ConfigProvider theme={FILTER_THEME}>
-            <Form layout="vertical" component="div">
-              <Flex wrap gap={16} align="flex-end">
-                <Form.Item
-                  label={t.pids.filterPlatform}
-                  htmlFor={platformFilterId}
-                  style={{ marginBottom: 0 }}
-                >
-                  <Select<string>
-                    id={platformFilterId}
-                    value={platformFilter}
-                    style={{ width: 140 }}
-                    onChange={setPlatformFilter}
-                    options={[
-                      { value: ALL, label: t.pids.filterAll },
-                      ...platforms.map((value) => ({ value, label: platformLabel(value) })),
-                    ]}
-                  />
-                </Form.Item>
-                <Form.Item
-                  label={t.pids.filterScene}
-                  htmlFor={sceneFilterId}
-                  style={{ marginBottom: 0 }}
-                >
-                  <Select<string>
-                    id={sceneFilterId}
-                    value={sceneFilter}
-                    style={{ width: 160 }}
-                    onChange={setSceneFilter}
-                    options={[
-                      { value: ALL, label: t.pids.filterAll },
-                      ...scenes.map((value) => ({ value, label: sceneLabel(value) })),
-                    ]}
-                  />
-                </Form.Item>
-              </Flex>
-            </Form>
-          </ConfigProvider>
-          <Button type="primary" onClick={() => open({ kind: 'register' })}>
-            {t.pids.register}
-          </Button>
-        </Flex>
-      </Card>
       {notice === undefined ? null : (
         <Alert
           type={notice.type}
@@ -441,7 +353,42 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
           onClose={() => setNotice(undefined)}
         />
       )}
-      {body}
+      <Card styles={TABLE_CARD_STYLES}>
+        <Flex align="center" justify="space-between" gap={16} wrap style={TABLE_TOOLBAR_STYLE}>
+          <Flex align="center" gap={16} wrap>
+            <Flex align="center" gap={8}>
+              <label htmlFor={platformFilterId}>{t.pids.filterPlatform}</label>
+              <Select<string>
+                id={platformFilterId}
+                value={platformFilter}
+                style={{ width: 140 }}
+                onChange={setPlatformFilter}
+                options={[
+                  { value: ALL, label: t.pids.filterAll },
+                  ...platforms.map((value) => ({ value, label: platformLabel(value) })),
+                ]}
+              />
+            </Flex>
+            <Flex align="center" gap={8}>
+              <label htmlFor={sceneFilterId}>{t.pids.filterScene}</label>
+              <Select<string>
+                id={sceneFilterId}
+                value={sceneFilter}
+                style={{ width: 160 }}
+                onChange={setSceneFilter}
+                options={[
+                  { value: ALL, label: t.pids.filterAll },
+                  ...scenes.map((value) => ({ value, label: sceneLabel(value) })),
+                ]}
+              />
+            </Flex>
+          </Flex>
+          <Button type="primary" onClick={() => open({ kind: 'register' })}>
+            {t.pids.register}
+          </Button>
+        </Flex>
+        {body}
+      </Card>
       {editing?.kind === 'register' ? (
         <PidFormDialog
           accounts={dialogAccounts}

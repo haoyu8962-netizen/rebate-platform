@@ -8,6 +8,7 @@ import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { CreateDrawer } from './CreateDrawer.tsx';
 import { directionLabel, reasonLabel, type Adjustment, type Writeoff } from './model.ts';
 import { ReverseDialog } from './ReverseDialog.tsx';
+import { WriteNotices } from './WriteNotices.tsx';
 import { WriteoffApproveDialog } from './WriteoffApproveDialog.tsx';
 import { WriteoffsTab } from './WriteoffsTab.tsx';
 
@@ -124,6 +125,44 @@ it('[AC-ADMUX-D-3-UNIT#1] 新建调账：记账预览放在底栏按钮旁（始
   expect(within(footer!).getByRole('button', { name: w.submit })).toBeTruthy();
 });
 
+it('[AC-ADMUI-MO-UNIT#5] 新建调账：校验不过时第一个有错的字段滚到可见处，不发请求', async () => {
+  const shown: string[] = [];
+  const scrollIntoView = vi.fn(function scroll(this: Element) {
+    shown.push(this.id);
+  });
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  });
+  try {
+    const drawer = renderCreate(() => {});
+    const user = within(drawer).getByLabelText(w.labels.user);
+    const amount = within(drawer).getByLabelText(w.labels.amount);
+    fireEvent.change(user, { target: { value: 'c1000001-0000-4000-8000-000000000001' } });
+    fireEvent.click(within(drawer).getByRole('radio', { name: directionLabel('increase') }));
+    fireEvent.click(within(drawer).getByRole('button', { name: w.submit }));
+    await waitFor(() => expect(shown).toEqual([amount.id]));
+    fireEvent.change(user, { target: { value: '' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: w.submit }));
+    await waitFor(() => expect(shown).toEqual([amount.id, user.id]));
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  }
+});
+
+it('[AC-ADMUI-MO-UNIT#6] 结果未知时，笼统的「提交失败」并进未知提示，不单独标红；明确的拒绝仍单独显示', () => {
+  const alerts = () => screen.queryAllByRole('alert').map((node) => node.textContent);
+  const view = render(<WriteNotices unknown={undefined} error={undefined} />);
+  expect(alerts()).toEqual([]);
+  view.rerender(<WriteNotices unknown={undefined} error={w.errors.failed} />);
+  expect(alerts()).toEqual([w.errors.failed]);
+  view.rerender(<WriteNotices unknown={w.unknown} error={w.errors.failed} />);
+  expect(alerts()).toEqual([w.unknown + w.errors.failed]);
+  view.rerender(<WriteNotices unknown={w.unknown} error={w.errors.forbidden} />);
+  expect(alerts()).toEqual([w.unknown, w.errors.forbidden]);
+});
+
 function original(): Adjustment {
   return {
     adjust_id: 'ad_1',
@@ -225,6 +264,29 @@ it('[AC-ADMUX-N-1-UNIT#1] 坏账核销对话框：拦截时冻结提示排在后
   expect(approve.hasAttribute('disabled')).toBe(false);
 });
 
+it('红冲：没填原因时按 Esc 关闭，填了之后 Esc 不关', () => {
+  const onClose = vi.fn();
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={onClose}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const dialog = screen.getByRole('dialog');
+  const note = within(dialog).getByLabelText(w.reverse.noteLabel);
+  fireEvent.change(note, { target: { value: '录错' } });
+  pressEscape(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.change(note, { target: { value: '' } });
+  pressEscape(dialog);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it('[AC-ADMUX-N-1-UNIT#2] 坏账核销列表：被拦截的待批准行在【批准核销】旁有提示，按钮照常可用；未拦截的行没有', () => {
   read.mockImplementation(() => ({
     status: 'ready',
@@ -241,7 +303,9 @@ it('[AC-ADMUX-N-1-UNIT#2] 坏账核销列表：被拦截的待批准行在【批
   const t = adjustmentsTexts.writeoffs;
   expect(within(blocked!).getByText(t.blocked)).toBeTruthy();
   expect(
-    within(blocked!).getByRole('button', { name: t.approveEntry }).hasAttribute('disabled'),
+    within(blocked!)
+      .getByRole('button', { name: t.rowAction(t.approveEntry, 'wo_1') })
+      .hasAttribute('disabled'),
   ).toBe(false);
   expect(within(free!).queryByText(t.blocked)).toBeNull();
 });

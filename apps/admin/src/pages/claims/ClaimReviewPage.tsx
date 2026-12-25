@@ -7,37 +7,33 @@
 // decided here: a child order the system closed (attributed before the review, or the order
 // voided) is only reported as the server returned it. 20902 means another reviewer was first:
 // the claim is read again once and nothing is resent.
-import { ArrowLeftOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
   Col,
+  Descriptions,
   Flex,
   Form,
   Input,
   Result,
   Row,
   Select,
-  Skeleton,
   Table,
   Tag,
   Typography,
   theme,
   type TableColumnsType,
 } from 'antd';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
+import { useAdminTier } from '../../layout/viewport.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { claimsTexts as t } from '../../texts/claims.ts';
@@ -47,6 +43,8 @@ import {
   NOTE_MAX,
   STAFF_REJECT_REASONS,
   beijingTime,
+  canOpenOrder,
+  canOpenUser,
   claimUrl,
   createRequestGate,
   evidenceText,
@@ -57,12 +55,14 @@ import {
   matchFieldLabel,
   noteLength,
   noteProblem,
+  orderSearch,
   outcomeOf,
   platformLabel,
   rejectReasonLabel,
   sceneLabel,
   statusLabel,
   statusTone,
+  userSearch,
   validNote,
   type ClaimDetail,
   type ClaimItem,
@@ -110,17 +110,11 @@ export function ClaimReviewPage({ access, claimId }: ClaimReviewPageProps): Reac
   return (
     <Flex vertical gap={16}>
       {access.can('order.claim') ? (
-        <ReviewContent claimId={claimId} onBack={back} />
+        <ReviewContent access={access} claimId={claimId} onBack={back} />
       ) : (
         <>
           <Header onBack={back} />
-          <Card>
-            <Result
-              status="403"
-              title={t.review.forbiddenTitle}
-              subTitle={t.review.forbiddenDescription}
-            />
-          </Card>
+          <ReviewForbidden />
         </>
       )}
     </Flex>
@@ -134,40 +128,53 @@ function Header({
   readonly onBack: () => void;
   readonly claim?: ClaimDetail | undefined;
 }): ReactElement {
-  const { token } = theme.useToken();
   return (
-    <Flex align="center" justify="space-between" gap={16} wrap>
-      <Flex align="center" gap={12} wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.review.title}
-        </Typography.Title>
-        {claim === undefined ? null : (
-          <>
-            <span style={{ fontFamily: token.fontFamilyCode, wordBreak: 'break-all' }}>
-              {claim.claim_id}
-            </span>
-            <Tag color={statusTone(claim.status)} style={{ marginInlineEnd: 0 }}>
-              {statusLabel(claim.status)}
-            </Tag>
-          </>
-        )}
-      </Flex>
-      <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={onBack}>
-        {t.review.back}
-      </Button>
-    </Flex>
+    <PageHeader
+      back={{ label: t.review.back, onClick: onBack }}
+      title={t.review.title}
+      tags={claim === undefined ? null : <StatusTag status={claim.status} />}
+    />
+  );
+}
+
+function ReviewForbidden(): ReactElement {
+  return (
+    <Card>
+      <Forbidden
+        name={t.title}
+        title={t.review.forbiddenTitle}
+        description={t.review.forbiddenDescription}
+      />
+    </Card>
+  );
+}
+
+function StatusTag({ status }: { readonly status: string }): ReactElement {
+  return (
+    <Tag color={statusTone(status)} style={{ marginInlineEnd: 0 }}>
+      {statusLabel(status)}
+    </Tag>
+  );
+}
+
+function EvidenceTag({ level }: { readonly level: string | null }): ReactElement {
+  return (
+    <Tag color={evidenceTone(level)} title={evidenceTitle(level)} style={{ marginInlineEnd: 0 }}>
+      {evidenceText(level)}
+    </Tag>
   );
 }
 
 function ReviewContent({
+  access,
   claimId,
   onBack,
 }: {
+  readonly access: AccessControl;
   readonly claimId: string;
   readonly onBack: () => void;
 }): ReactElement {
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   const [status, setStatus] = useState<PageStatus>('loading');
   const [claim, setClaim] = useState<ClaimDetail>();
   const [attempt, setAttempt] = useState(0);
@@ -306,195 +313,155 @@ function ReviewContent({
     }
   };
 
-  if (status === 'forbidden') {
+  if (status === 'forbidden')
+    return (
+      <>
+        <Header onBack={onBack} />
+        <ReviewForbidden />
+      </>
+    );
+  if (claim === undefined)
     return (
       <>
         <Header onBack={onBack} />
         <Card>
-          <Result
-            status="403"
-            title={t.review.forbiddenTitle}
-            subTitle={t.review.forbiddenDescription}
-          />
+          {status === 'loading' ? (
+            <FirstLoad rows={6} />
+          ) : status === 'invalid' ? (
+            <Result
+              status="warning"
+              title={t.review.invalidTitle}
+              subTitle={t.review.invalidDescription}
+            />
+          ) : (
+            <ListFailed
+              name={t.name}
+              title={t.review.loadFailedTitle}
+              description={t.review.loadFailedDescription}
+              onRetry={retry}
+            />
+          )}
         </Card>
       </>
     );
-  }
-  if (status === 'invalid') {
-    return (
-      <>
-        <Header onBack={onBack} />
-        <Card>
-          <Result
-            status="warning"
-            title={t.review.invalidTitle}
-            subTitle={t.review.invalidDescription}
-          />
-        </Card>
-      </>
-    );
-  }
-  if (status === 'failed') {
-    return (
-      <>
-        <Header onBack={onBack} />
-        <Card>
-          <Result
-            status="warning"
-            icon={
-              <Flex
-                align="center"
-                justify="center"
-                style={{
-                  width: 56,
-                  height: 56,
-                  marginInline: 'auto',
-                  borderRadius: '50%',
-                  background: token.colorErrorBg,
-                }}
-              >
-                <WarningOutlined aria-hidden style={{ fontSize: 24, color: token.colorError }} />
-              </Flex>
-            }
-            title={
-              <Typography.Text type="danger" strong style={{ fontSize: token.fontSize }}>
-                {t.review.loadFailedTitle}
-              </Typography.Text>
-            }
-            subTitle={t.review.loadFailedDescription}
-            extra={
-              <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retry}>
-                {t.retry}
-              </Button>
-            }
-          />
-        </Card>
-      </>
-    );
-  }
-  if (claim === undefined) {
-    return (
-      <>
-        <Header onBack={onBack} />
-        <Card>
-          <Typography.Text type="secondary" role="status">
-            {t.review.loading}
-          </Typography.Text>
-          <Skeleton active title={false} paragraph={{ rows: 6 }} style={{ marginTop: 16 }} />
-        </Card>
-      </>
-    );
-  }
 
-  const pending = claim.items.filter((item) => item.decision === null).length;
+  const groups = [
+    {
+      key: 'pending',
+      title: t.review.pendingGroup,
+      items: claim.items.filter((item) => item.decision === null),
+    },
+    {
+      key: 'decided',
+      title: t.review.decidedGroup,
+      items: claim.items.filter((item) => item.decision !== null),
+    },
+  ];
   return (
     <>
       <Header onBack={onBack} claim={claim} />
       {conflict ? <Alert type="warning" showIcon message={t.review.conflict} /> : null}
-      <Row gutter={[16, 16]} align="top">
-        <Col xs={24} xl={12}>
-          <Flex vertical gap={16}>
-            <ClaimInfo claim={claim} />
-            <EvidenceView claim={claim} />
+      <ClaimInfo claim={claim} access={access} />
+      {groups.map((group) =>
+        group.items.length === 0 ? null : (
+          <Flex key={group.key} vertical gap={12}>
+            <Typography.Title level={5} style={{ margin: 0 }}>
+              {group.title(group.items.length)}
+            </Typography.Title>
+            {group.items.map((item) => (
+              <ItemCard
+                key={item.item_id}
+                item={item}
+                draft={draftOf(item.item_id)}
+                busy={submitting !== undefined || refreshing}
+                outcome={outcome?.itemId === item.item_id ? outcome.kind : undefined}
+                onChange={(change) => patch(item.item_id, change)}
+                onSubmit={(mode) => void submit(item, mode)}
+              />
+            ))}
           </Flex>
-        </Col>
-        <Col xs={24} xl={12}>
-          <Card
-            title={t.review.ordersTitle}
-            extra={
-              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                {t.review.ordersSummary(claim.items.length, pending)}
-              </Typography.Text>
-            }
-          >
-            <Flex vertical gap={16}>
-              <Alert type="info" showIcon message={t.review.notice} />
-              {claim.items.map((item) => (
-                <ItemCard
-                  key={item.item_id}
-                  item={item}
-                  draft={draftOf(item.item_id)}
-                  busy={submitting !== undefined || refreshing}
-                  outcome={outcome?.itemId === item.item_id ? outcome.kind : undefined}
-                  onChange={(change) => patch(item.item_id, change)}
-                  onSubmit={(mode) => void submit(item, mode)}
-                />
-              ))}
-            </Flex>
-          </Card>
-        </Col>
-      </Row>
+        ),
+      )}
     </>
   );
 }
 
-function Field({
-  label,
-  children,
+const INFO_COLUMNS = { wide: 4, standard: 4, compact: 2, narrow: 1 } as const;
+
+function ClaimInfo({
+  claim,
+  access,
 }: {
-  readonly label: string;
-  readonly children: ReactNode;
+  readonly claim: ClaimDetail;
+  readonly access: AccessControl;
 }): ReactElement {
   const { token } = theme.useToken();
-  return (
-    <Flex vertical gap={4} style={{ minWidth: 0 }}>
-      <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        {label}
-      </Typography.Text>
-      <div style={{ wordBreak: 'break-all' }}>{children}</div>
-    </Flex>
-  );
-}
-
-function ClaimInfo({ claim }: { readonly claim: ClaimDetail }): ReactElement {
-  const { token } = theme.useToken();
-  const code: CSSProperties = { fontFamily: token.fontFamilyCode };
+  const column = INFO_COLUMNS[useAdminTier()];
   const f = t.review.fields;
   return (
     <Card title={t.review.infoTitle}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 20 }}>
-        <Field label={f.claimId}>
-          <span style={code}>{claim.claim_id}</span>
-        </Field>
-        <Field label={f.status}>
-          <Tag color={statusTone(claim.status)} style={{ marginInlineEnd: 0 }}>
-            {statusLabel(claim.status)}
-          </Tag>
-        </Field>
-        <Field label={f.applicant}>
-          <Flex vertical gap={2}>
-            <span style={code}>{claim.user.user_id}</span>
-            <Typography.Text type="secondary" style={{ ...code, fontSize: token.fontSizeSM }}>
-              {claim.user.phone_masked ?? t.dash}
-            </Typography.Text>
-          </Flex>
-        </Field>
-        <Field label={f.submittedAt}>{beijingTime(claim.submitted_at)}</Field>
-        <Field label={f.platform}>{platformLabel(claim.platform)}</Field>
-        <Field label={f.orderNo}>
-          <span style={code}>{claim.order_no}</span>
-        </Field>
-        <Field label={f.paidDate}>{claim.paid_date}</Field>
-        <Field label={f.evidence}>
-          <Tag
-            color={evidenceTone(claim.evidence_level)}
-            title={evidenceTitle(claim.evidence_level)}
-            style={{ marginInlineEnd: 0 }}
-          >
-            {evidenceText(claim.evidence_level)}
-          </Tag>
-        </Field>
-      </div>
-      <div style={{ marginTop: 20 }}>
-        <Field label={f.reason}>{claim.reason ?? t.dash}</Field>
-      </div>
+      <Descriptions
+        column={column}
+        colon={false}
+        items={[
+          { key: 'status', label: f.status, children: statusLabel(claim.status) },
+          { key: 'platform', label: f.platform, children: platformLabel(claim.platform) },
+          {
+            key: 'orderNo',
+            label: f.orderNo,
+            children: (
+              <IdText
+                value={claim.order_no}
+                full
+                to={
+                  canOpenOrder(access)
+                    ? { pathname: '/orders', search: orderSearch(claim.order_no) }
+                    : undefined
+                }
+              />
+            ),
+          },
+          { key: 'paidDate', label: f.paidDate, children: claim.paid_date },
+          { key: 'claimId', label: f.claimId, children: <IdText value={claim.claim_id} /> },
+          {
+            key: 'applicant',
+            label: f.applicant,
+            children: (
+              <Flex vertical align="flex-start">
+                <IdText
+                  value={claim.user.user_id}
+                  to={
+                    canOpenUser(access)
+                      ? { pathname: '/users', search: userSearch(claim.user.user_id) }
+                      : undefined
+                  }
+                />
+                <Typography.Text
+                  type="secondary"
+                  style={{ fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM }}
+                >
+                  {claim.user.phone_masked ?? t.dash}
+                </Typography.Text>
+              </Flex>
+            ),
+          },
+          { key: 'submittedAt', label: f.submittedAt, children: beijingTime(claim.submitted_at) },
+          {
+            key: 'evidence',
+            label: f.evidence,
+            children: <EvidenceTag level={claim.evidence_level} />,
+          },
+          { key: 'reason', label: f.reason, span: 'filled', children: claim.reason ?? t.dash },
+        ]}
+      />
     </Card>
   );
 }
 
-function EvidenceView({ claim }: { readonly claim: ClaimDetail }): ReactElement {
+/** What the user filled in against the union's answer, and the link records of one child order. */
+function ItemEvidence({ item }: { readonly item: ClaimItem }): ReactElement {
   const { token } = theme.useToken();
-  const code: CSSProperties = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' };
+  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const c = t.review.compareColumns;
   const compareColumns: TableColumnsType<Match> = [
     {
@@ -530,68 +497,54 @@ function EvidenceView({ claim }: { readonly claim: ClaimDetail }): ReactElement 
     {
       key: 'at',
       title: l.at,
-      width: 180,
+      width: 164,
       render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.at)}</span>,
     },
     {
       key: 'scene',
       title: l.scene,
-      render: (_, row) => (
-        <Flex align="center" gap={8} wrap>
-          <span>{sceneLabel(row.scene)}</span>
-          <Typography.Text type="secondary" style={{ ...code, fontSize: token.fontSizeSM }}>
-            {row.scene}
-          </Typography.Text>
-        </Flex>
-      ),
+      render: (_, row) => {
+        const name = sceneLabel(row.scene);
+        return (
+          <span title={row.scene ?? undefined}>
+            <span>{name}</span>
+            {row.scene === null || name === row.scene ? null : (
+              <VisuallyHidden>{row.scene}</VisuallyHidden>
+            )}
+          </span>
+        );
+      },
     },
   ];
   return (
-    <Card title={t.review.evidenceTitle}>
-      <Flex vertical gap={20}>
-        <Alert type="info" showIcon message={t.review.evidenceNote} />
-        {claim.items.map((item, index) => (
-          <Flex key={item.item_id} vertical gap={12}>
-            <Flex align="center" justify="space-between" gap={12} wrap>
-              <Typography.Text strong>
-                {t.review.childHeading(index + 1)}
-                <span style={code}>{item.sub_order_id}</span>
-              </Typography.Text>
-              <Tag
-                color={evidenceTone(item.evidence)}
-                title={evidenceTitle(item.evidence)}
-                style={{ marginInlineEnd: 0 }}
-              >
-                {evidenceText(item.evidence)}
-              </Tag>
-            </Flex>
-            <Table<Match>
-              size="small"
-              rowKey={(row) => row.field}
-              columns={compareColumns}
-              dataSource={item.matches}
-              pagination={false}
-            />
-            <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              {t.review.linksHeading}
-            </Typography.Text>
-            {item.evidence_links.length === 0 ? (
-              <Typography.Text type="secondary">{t.review.noLinks}</Typography.Text>
-            ) : (
-              <Table<EvidenceLink & { readonly key: string }>
-                size="small"
-                columns={linkColumns}
-                dataSource={item.evidence_links.map((link, position) => ({
-                  ...link,
-                  key: `${String(position)}:${link.at}`,
-                }))}
-                pagination={false}
-              />
-            )}
-          </Flex>
-        ))}
+    <Flex vertical gap={16}>
+      <Flex vertical gap={8}>
+        <Typography.Text strong>{t.review.compareHeading}</Typography.Text>
+        <Table<Match>
+          size="small"
+          rowKey={(row) => row.field}
+          columns={compareColumns}
+          dataSource={item.matches}
+          pagination={false}
+        />
       </Flex>
-    </Card>
+      <Flex vertical gap={8}>
+        <Typography.Text strong>{t.review.linksHeading}</Typography.Text>
+        {item.evidence_links.length === 0 ? (
+          <Typography.Text type="secondary">{t.review.noLinks}</Typography.Text>
+        ) : (
+          <Table<EvidenceLink & { readonly key: string }>
+            size="small"
+            columns={linkColumns}
+            dataSource={item.evidence_links.map((link, position) => ({
+              ...link,
+              key: `${String(position)}:${link.at}`,
+            }))}
+            pagination={false}
+          />
+        )}
+      </Flex>
+    </Flex>
   );
 }
 
@@ -606,27 +559,6 @@ interface ItemCardProps {
 
 function ItemCard({ item, draft, busy, outcome, onChange, onSubmit }: ItemCardProps): ReactElement {
   const { token } = theme.useToken();
-  // 子项通过 / 驳回接口还没上线（planned，D10-284）：两个按钮各自置灰并标「功能开发中」，不发请求。
-  const approvePlanned = usePlanned('adminApproveClaimItem');
-  const rejectPlanned = usePlanned('adminRejectClaimItem');
-  const noteId = useId();
-  const reasonId = useId();
-  const code: CSSProperties = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' };
-  const title = (
-    <Flex align="center" gap={8} wrap>
-      <span style={code}>{item.sub_order_id}</span>
-    </Flex>
-  );
-  const evidence = (
-    <Tag
-      color={evidenceTone(item.evidence)}
-      title={evidenceTitle(item.evidence)}
-      style={{ marginInlineEnd: 0 }}
-    >
-      {evidenceText(item.evidence)}
-    </Tag>
-  );
-
   let notice: ReactElement | null = null;
   if (outcome === 'auto_attributed')
     notice = (
@@ -640,133 +572,186 @@ function ItemCard({ item, draft, busy, outcome, onChange, onSubmit }: ItemCardPr
   else if (outcome === 'order_invalid')
     notice = <Alert type="warning" showIcon message={t.review.orderInvalid} />;
 
-  if (item.decision !== null) {
-    const decidedBy = item.decided_by === null ? t.review.system : (item.decided_by_name ?? t.dash);
-    return (
-      <Card size="small" title={title} extra={evidence}>
-        <Flex vertical gap={12}>
-          {notice}
-          <div
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 16 }}
-          >
-            <Field label={t.review.decision}>
-              <Flex vertical align="flex-start" gap={4}>
-                <Tag color={statusTone(item.decision)} style={{ marginInlineEnd: 0 }}>
-                  {statusLabel(item.decision)}
-                </Tag>
-                {item.reject_reason === null ? null : (
-                  <span>{rejectReasonLabel(item.reject_reason)}</span>
-                )}
-              </Flex>
-            </Field>
-            <Field label={t.review.decidedBy}>{decidedBy}</Field>
-            <Field label={t.review.decidedAt}>{beijingTime(item.decided_at)}</Field>
-          </div>
+  return (
+    <Card
+      title={
+        <Flex align="center" gap={8} wrap>
+          {t.review.itemHeading}
+          <span style={{ fontFamily: token.fontFamilyCode, fontWeight: 'normal' }}>
+            {item.sub_order_id}
+          </span>
         </Flex>
-      </Card>
-    );
-  }
+      }
+      extra={
+        <Flex align="center" gap={8}>
+          <Typography.Text type="secondary">{t.review.fields.evidence}</Typography.Text>
+          <EvidenceTag level={item.evidence} />
+        </Flex>
+      }
+    >
+      <Row gutter={[24, 24]}>
+        <Col xs={24} xl={14}>
+          <ItemEvidence item={item} />
+        </Col>
+        <Col xs={24} xl={10}>
+          {item.decision === null ? (
+            <DecisionForm draft={draft} busy={busy} onChange={onChange} onSubmit={onSubmit} />
+          ) : (
+            <Flex vertical gap={16}>
+              {notice}
+              <Descriptions
+                column={1}
+                colon={false}
+                items={[
+                  {
+                    key: 'decision',
+                    label: t.review.decision,
+                    children: <StatusTag status={item.decision} />,
+                  },
+                  ...(item.reject_reason === null
+                    ? []
+                    : [
+                        {
+                          key: 'rejectReason',
+                          label: t.review.rejectReason,
+                          children: rejectReasonLabel(item.reject_reason),
+                        },
+                      ]),
+                  {
+                    key: 'decidedBy',
+                    label: t.review.decidedBy,
+                    children:
+                      item.decided_by === null ? t.review.system : (item.decided_by_name ?? t.dash),
+                  },
+                  {
+                    key: 'decidedAt',
+                    label: t.review.decidedAt,
+                    children: beijingTime(item.decided_at),
+                  },
+                ]}
+              />
+            </Flex>
+          )}
+        </Col>
+      </Row>
+    </Card>
+  );
+}
 
+function DecisionForm({
+  draft,
+  busy,
+  onChange,
+  onSubmit,
+}: Pick<ItemCardProps, 'draft' | 'busy' | 'onChange' | 'onSubmit'>): ReactElement {
+  const { token } = theme.useToken();
+  // 子项通过 / 驳回接口还没上线（planned，D10-284）：两个按钮各自置灰并标「功能开发中」，不发请求。
+  const approvePlanned = usePlanned('adminApproveClaimItem');
+  const rejectPlanned = usePlanned('adminRejectClaimItem');
+  const noteId = useId();
+  const reasonId = useId();
   const rejecting = draft.mode === 'reject';
   return (
-    <Card size="small" title={title} extra={evidence}>
-      <Form layout="vertical" component="div">
-        {rejecting ? (
-          <Form.Item label={t.review.rejectReason} htmlFor={reasonId} required>
-            <Select<StaffRejectReason | undefined>
-              id={reasonId}
-              value={draft.reason}
-              placeholder={t.review.rejectReasonPlaceholder}
-              disabled={busy}
-              onChange={(reason) => onChange({ reason, error: undefined })}
-              options={STAFF_REJECT_REASONS.map((value) => ({
-                value,
-                label: rejectReasonLabel(value),
-              }))}
-            />
-          </Form.Item>
-        ) : null}
-        {/* 后台体验 N-3: the character count hangs below the box; 24 keeps it clear of the buttons. */}
-        <Form.Item
-          label={t.review.noteLabel}
-          htmlFor={noteId}
-          required
-          style={{ marginBottom: 24 }}
-          validateStatus={draft.error === undefined ? '' : 'error'}
-          help={
-            draft.error === undefined ? undefined : (
-              <span role="alert" style={{ color: token.colorError }}>
-                {draft.error}
-              </span>
-            )
-          }
-        >
-          <Input.TextArea
-            id={noteId}
-            rows={3}
-            value={draft.note}
-            // Counted as the contract counts it (code points after trimming); not cut off, so a
-            // pasted note over the limit stays visible and is refused with noteTooLong.
-            count={{ show: true, max: NOTE_MAX, strategy: noteLength }}
-            placeholder={rejecting ? t.review.rejectNotePlaceholder : t.review.notePlaceholder}
-            onChange={(event) => onChange({ note: event.target.value, error: undefined })}
+    <Form layout="vertical" component="div">
+      {rejecting ? (
+        <Form.Item label={t.review.rejectReason} htmlFor={reasonId} required>
+          <Select<StaffRejectReason | undefined>
+            id={reasonId}
+            value={draft.reason}
+            placeholder={t.review.rejectReasonPlaceholder}
+            disabled={busy}
+            onChange={(reason) => onChange({ reason, error: undefined })}
+            options={STAFF_REJECT_REASONS.map((value) => ({
+              value,
+              label: rejectReasonLabel(value),
+            }))}
           />
         </Form.Item>
-        <Flex align="center" justify="space-between" gap={12} wrap>
-          {rejecting ? (
-            <span />
-          ) : (
+      ) : null}
+      {/* 后台体验 N-3: the character count hangs below the box; 24 keeps it clear of the buttons. */}
+      <Form.Item
+        label={t.review.noteLabel}
+        htmlFor={noteId}
+        required
+        style={{ marginBottom: 24 }}
+        validateStatus={draft.error === undefined ? '' : 'error'}
+        help={
+          draft.error === undefined ? undefined : (
+            <span role="alert" style={{ color: token.colorError }}>
+              {draft.error}
+            </span>
+          )
+        }
+      >
+        <Input.TextArea
+          id={noteId}
+          rows={3}
+          value={draft.note}
+          // Counted as the contract counts it (code points after trimming); not cut off, so a
+          // pasted note over the limit stays visible and is refused with noteTooLong.
+          count={{ show: true, max: NOTE_MAX, strategy: noteLength }}
+          placeholder={rejecting ? t.review.rejectNotePlaceholder : t.review.notePlaceholder}
+          onChange={(event) => onChange({ note: event.target.value, error: undefined })}
+        />
+      </Form.Item>
+      {rejecting ? null : (
+        <Alert
+          type="warning"
+          showIcon
+          message={t.review.approveWarning}
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      <Flex align="center" justify="space-between" gap={12} wrap>
+        {rejecting ? null : (
+          <Button
+            type="text"
+            size="small"
+            disabled={busy}
+            onClick={() => onChange({ note: t.review.prefill, error: undefined })}
+          >
+            {t.review.prefillName}
+          </Button>
+        )}
+        {rejecting ? (
+          <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
             <Button
-              type="link"
-              size="small"
-              aria-label={t.review.prefillName}
-              style={{ paddingInline: 0 }}
               disabled={busy}
-              onClick={() => onChange({ note: t.review.prefill, error: undefined })}
+              onClick={() => onChange({ mode: 'approve', reason: undefined, error: undefined })}
             >
-              {t.review.prefillName}
+              {t.review.cancel}
             </Button>
-          )}
-          {rejecting ? (
-            <Flex gap={12}>
-              <Button
-                disabled={busy}
-                onClick={() => onChange({ mode: 'approve', reason: undefined, error: undefined })}
-              >
-                {t.review.cancel}
-              </Button>
-              <Button
-                type="primary"
-                danger
-                disabled={busy}
-                onClick={() => onSubmit('reject')}
-                {...plannedButtonProps(rejectPlanned)}
-              >
-                {t.review.confirmReject}
-              </Button>
-            </Flex>
-          ) : (
-            <Flex gap={12}>
-              <Button
-                danger
-                disabled={busy}
-                onClick={() => onChange({ mode: 'reject', error: undefined })}
-                {...plannedButtonProps(rejectPlanned)}
-              >
-                {t.review.reject}
-              </Button>
-              <Button
-                type="primary"
-                disabled={busy}
-                onClick={() => onSubmit('approve')}
-                {...plannedButtonProps(approvePlanned)}
-              >
-                {t.review.approve}
-              </Button>
-            </Flex>
-          )}
-        </Flex>
-      </Form>
-    </Card>
+            <Button
+              type="primary"
+              danger
+              disabled={busy}
+              onClick={() => onSubmit('reject')}
+              {...plannedButtonProps(rejectPlanned)}
+            >
+              {t.review.confirmReject}
+            </Button>
+          </Flex>
+        ) : (
+          <Flex gap={8} style={{ marginInlineStart: 'auto' }}>
+            <Button
+              danger
+              disabled={busy}
+              onClick={() => onChange({ mode: 'reject', error: undefined })}
+              {...plannedButtonProps(rejectPlanned)}
+            >
+              {t.review.reject}
+            </Button>
+            <Button
+              type="primary"
+              disabled={busy}
+              onClick={() => onSubmit('approve')}
+              {...plannedButtonProps(approvePlanned)}
+            >
+              {t.review.approve}
+            </Button>
+          </Flex>
+        )}
+      </Flex>
+    </Form>
   );
 }

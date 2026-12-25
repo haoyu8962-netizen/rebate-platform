@@ -7,17 +7,61 @@ import { useDataProvider } from '@refinedev/core';
 import { Button, Card, Flex, Result, Typography } from 'antd';
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
-import { CALLBACK_URL, codeOf, customOf, fieldsOf, isNetwork, type ReauthResult } from './model.ts';
-import { Forbidden, UNION_PERMISSION, type UnionsPageProps } from './UnionsPage.tsx';
+import {
+  CALLBACK_URL,
+  codeOf,
+  customOf,
+  fieldsOf,
+  outcomeUnknown,
+  type ReauthResult,
+} from './model.ts';
+import { AccountsForbidden, UNION_PERMISSION, type UnionsPageProps } from './UnionsPage.tsx';
 import { DelayedSpin } from '../../components/loading/index.ts';
 
 type Outcome =
   | { readonly kind: 'submitting' }
-  | { readonly kind: 'result'; readonly result: ReauthResult }
   | { readonly kind: 'forbidden' }
-  | { readonly kind: 'error'; readonly text: string };
+  | { readonly kind: 'done'; readonly view: View };
+
+/** 结果页：发生了什么，下一行写接下来做什么。 */
+interface View {
+  readonly status: 'success' | 'warning' | 'error' | 'info';
+  readonly title: string;
+  readonly subTitle: string;
+}
+
+function viewOf({ status, error }: ReauthResult): View {
+  if (status === 'succeeded')
+    return { status: 'success', title: t.callback.succeeded, subTitle: t.callback.succeededNext };
+  if (status === 'failed')
+    return {
+      status: 'error',
+      title: t.callback.failed,
+      subTitle: error === null ? t.callback.restartNext : t.callback.failedCause(error),
+    };
+  if (status === 'expired')
+    return { status: 'warning', title: t.callback.expired, subTitle: t.callback.restartNext };
+  return { status: 'info', title: t.callback.pending, subTitle: t.callback.checkNext };
+}
+
+const INCOMPLETE: View = {
+  status: 'error',
+  title: t.callback.incomplete,
+  subTitle: t.callback.restartNext,
+};
+
+function failureOf(cause: unknown): View {
+  if (codeOf(cause) === 20001)
+    return fieldsOf(cause).includes('state')
+      ? { status: 'error', title: t.callback.stateInvalid, subTitle: t.callback.restartNext }
+      : INCOMPLETE;
+  if (outcomeUnknown(cause))
+    return { status: 'warning', title: t.callback.network, subTitle: t.callback.networkNext };
+  return { status: 'error', title: t.callback.unknown, subTitle: t.callback.checkNext };
+}
 
 type CallbackBody = Schema<'AdminUnionOAuthCallbackRequest'>;
 
@@ -47,7 +91,7 @@ function OAuthCallbackContent({ access }: UnionsPageProps): ReactElement {
   // 首次渲染时读一次；之后地址栏的查询串会被去掉。
   const [body] = useState(() => bodyOf(location.search));
   const [outcome, setOutcome] = useState<Outcome>(() =>
-    body === undefined ? { kind: 'error', text: t.callback.incomplete } : { kind: 'submitting' },
+    body === undefined ? { kind: 'done', view: INCOMPLETE } : { kind: 'submitting' },
   );
   const sent = useRef(false);
   const mounted = useRef(false);
@@ -55,17 +99,15 @@ function OAuthCallbackContent({ access }: UnionsPageProps): ReactElement {
   const submit = (payload: CallbackBody): Promise<void> =>
     customOf(getProvider())<ReauthResult>({ url: CALLBACK_URL, method: 'post', payload }).then(
       (response) => {
-        if (mounted.current) setOutcome({ kind: 'result', result: response.data });
+        if (mounted.current) setOutcome({ kind: 'done', view: viewOf(response.data) });
       },
       (cause: unknown) => {
         if (!mounted.current) return;
-        const code = codeOf(cause);
-        if (code === 10403) setOutcome({ kind: 'forbidden' });
-        else if (code === 20001 && fieldsOf(cause).includes('state'))
-          setOutcome({ kind: 'error', text: t.callback.stateInvalid });
-        else if (code === 20001) setOutcome({ kind: 'error', text: t.callback.incomplete });
-        else if (isNetwork(cause)) setOutcome({ kind: 'error', text: t.callback.network });
-        else setOutcome({ kind: 'error', text: t.callback.unknown });
+        setOutcome(
+          codeOf(cause) === 10403
+            ? { kind: 'forbidden' }
+            : { kind: 'done', view: failureOf(cause) },
+        );
       },
     );
 
@@ -93,7 +135,7 @@ function OAuthCallbackContent({ access }: UnionsPageProps): ReactElement {
 
   let content: ReactElement;
   if (!permitted || outcome.kind === 'forbidden') {
-    content = <Forbidden />;
+    content = <AccountsForbidden />;
   } else if (outcome.kind === 'submitting') {
     content = (
       <Card>
@@ -103,38 +145,17 @@ function OAuthCallbackContent({ access }: UnionsPageProps): ReactElement {
         </Flex>
       </Card>
     );
-  } else if (outcome.kind === 'error') {
-    content = (
-      <Card>
-        <Result status="error" title={outcome.text} extra={back} />
-      </Card>
-    );
   } else {
-    const { result } = outcome;
-    const view =
-      result.status === 'succeeded'
-        ? { status: 'success' as const, title: t.callback.succeeded }
-        : result.status === 'failed'
-          ? {
-              status: 'error' as const,
-              title:
-                result.error === null ? t.callback.failed : t.callback.failedCause(result.error),
-            }
-          : result.status === 'expired'
-            ? { status: 'warning' as const, title: t.callback.expired }
-            : { status: 'info' as const, title: t.callback.pending };
     content = (
       <Card>
-        <Result status={view.status} title={view.title} extra={back} />
+        <Result {...outcome.view} extra={back} />
       </Card>
     );
   }
 
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {t.callback.title}
-      </Typography.Title>
+      <PageHeader title={t.callback.title} />
       {content}
     </Flex>
   );
@@ -154,7 +175,7 @@ export function UnionOAuthCallbackSignedOut(): ReactElement {
     if (search !== '') void navigate(pathname, { replace: true });
   }, [search, pathname, navigate]);
   return (
-    <Flex justify="center" style={{ padding: '48px 16px' }}>
+    <Flex justify="center" style={{ padding: 'var(--space-6) var(--space-4)' }}>
       <Card style={{ maxWidth: 560, width: '100%' }}>
         <Result
           status="warning"

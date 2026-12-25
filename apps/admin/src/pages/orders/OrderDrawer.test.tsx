@@ -57,7 +57,7 @@ it('[AC-ADMUX-B-6-UNIT#1] 抽屉里的【打开整页】打开这笔订单的整
   const openFull = vi.fn<(orderId: string) => void>();
   mount(openFull);
   const dialog = await screen.findByRole('dialog');
-  await waitFor(() => expect(dialog.textContent).toContain(ordersTexts.drawer.failed));
+  await waitFor(() => expect(dialog.textContent).toContain(ordersTexts.detail.loadFailedTitle));
   fireEvent.click(within(dialog).getByRole('button', { name: ordersTexts.drawer.fullPage }));
   expect(openFull).toHaveBeenCalledExactlyOnceWith(OID);
 });

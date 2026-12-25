@@ -1,6 +1,6 @@
 // 后台体验 X-1：余额流水的用户、筛选与页码在地址里还原。
 import { expect, it } from 'vitest';
-import { addressStart, addressValues } from './model.ts';
+import { EMPTY_DRAFT, addressStart, addressValues, draftDiffers } from './model.ts';
 
 it('[AC-ADMUX-X-1-UNIT#10] 余额流水地址：用户、流水类型、子类型、子户、会计日、业务单号、页码原样还原', () => {
   const start = addressStart({
@@ -51,4 +51,12 @@ it('[AC-ADMUX-X-1-UNIT#11] 余额流水地址：没有用户时不取筛选与�
   expect(start.filters).toEqual({});
   expect(start.page).toBe(1);
   expect(addressValues(undefined, { ref: 'b1' }, 2)).toEqual({});
+});
+
+it('[ADMUX-MONEY-LEDGER-UNIT#1] 改过的查询条件与生效条件不同才算未查询，首尾空格不算', () => {
+  const start = addressStart({ user_id: 'u1', sub_type: 'X', date_from: '2026-10-01' });
+  expect(draftDiffers(start.draft, start.filters)).toBe(false);
+  expect(draftDiffers({ ...start.draft, subType: ' X ' }, start.filters)).toBe(false);
+  expect(draftDiffers({ ...start.draft, subAccount: 'frozen' }, start.filters)).toBe(true);
+  expect(draftDiffers(EMPTY_DRAFT, start.filters)).toBe(true);
 });

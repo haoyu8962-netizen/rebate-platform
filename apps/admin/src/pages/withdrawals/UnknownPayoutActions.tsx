@@ -3,15 +3,34 @@
 // 只在 PAYING 且 needs_manual=true、持 payout.execute（超管持有全部点）时显示，否则不显示。
 // 查询：动态码（totp 档）→ 只发一次 query → 提示已提交并重新拉详情；查询不改状态、页面不报成功，
 // 也绝不发转账类请求（只查不重提）。处置：对话框选结论、贴文字凭证（paid 另填通道流水号与实付时间）
-// → 本地校验 → 动态码 → 只发一次 resolve → 成功后提示并重新拉详情；服务端拒绝时照原因提示，
-// 对话框与已填内容保留，不自动重发。
+// → 本地校验 → 动态码 → 只发一次 resolve → 成功后提示并重新拉详情；服务端拒绝时在对话框里
+// 写明原因，对话框与已填内容保留，不自动重发。
 // 幂等键：一次操作一个键；10003 重新验证后以原键原样再发；结果未定的失败（网络、40901、5xx 等）
 // 与 2xxxx 拒绝（契约：不存）都保留原键，手动再提交沿用；只有成功、20901（键冲突，契约要求换键）、
 // 20902（状态已变化）与 10403 才丢弃，之后的操作用新键。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
+import {
+  Alert,
+  Button,
+  Descriptions,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Radio,
+  Typography,
+  message,
+  theme,
+} from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealField,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -24,6 +43,7 @@ import {
   canHandleUnknown,
   checkOrderId,
   fieldsOf,
+  isSettledRejection,
   money,
   newRequestKey,
   parseBeijingTime,
@@ -33,6 +53,7 @@ import {
   statusLabel,
   type WithdrawalDetail,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
 
 const t = withdrawalsTexts.unknown;
 const STEP_UP_REFUSED = 10003;
@@ -363,7 +384,16 @@ function ResolveDialog({
     paidAt: '',
   });
   const [errors, setErrors] = useState<DraftErrors>({});
+  const [failure, setFailure] = useState<WriteFailure>();
+  const content = useRef<HTMLDivElement>(null);
   const busy = write.phase !== 'idle';
+  useRevealNotices(content, {
+    covered: write.phase === 'verify',
+    unknown: failure?.unknown === true,
+    error: failure?.text,
+  });
+  const reveal = useRevealField();
+  const untouched = draft.proof === '' && draft.orderId === '' && draft.paidAt === '';
   const sending = write.phase === 'sending';
 
   const edit = (patch: Partial<Draft>, clear: keyof DraftErrors) => {
@@ -373,9 +403,19 @@ function ResolveDialog({
 
   const submit = () => {
     if (busy) return;
+    setFailure(undefined);
     const checked = checkResolve(draft);
     if ('errors' in checked) {
       setErrors(checked.errors);
+      const first = (
+        [
+          ['resolution', resolutionId],
+          ['orderId', orderIdId],
+          ['paidAt', paidAtId],
+          ['proof', proofId],
+        ] as const
+      ).find(([key]) => checked.errors[key] !== undefined);
+      if (first !== undefined) reveal(first[1]);
       return;
     }
     setErrors({});
@@ -395,10 +435,10 @@ function ResolveDialog({
         if (cause instanceof AdminApiError && cause.kind === 'api' && cause.code === 20001) {
           const refusal = resolveRefusal(cause);
           if (refusal.field !== undefined) setErrors({ [refusal.field]: refusal.notice });
-          void notify.error(refusal.notice);
+          setFailure({ text: refusal.notice, unknown: false });
           return;
         }
-        void notify.error(commonNotice(cause));
+        setFailure({ text: commonNotice(cause), unknown: !isSettledRejection(cause) });
       },
     });
   };
@@ -412,12 +452,13 @@ function ResolveDialog({
 
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      width={600}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title(item.out_biz_no)}
       destroyOnHidden
-      maskClosable={false}
-      keyboard={!sending}
+      keyboard={!sending && untouched}
       closable={!sending}
       onCancel={cancel}
       footer={
@@ -425,14 +466,14 @@ function ResolveDialog({
           <Button autoInsertSpace={false} disabled={sending} onClick={cancel}>
             {t.cancel}
           </Button>
-          <Button autoInsertSpace={false} type="primary" disabled={busy} onClick={submit}>
+          <Button autoInsertSpace={false} type="primary" danger disabled={busy} onClick={submit}>
             {t.submit}
           </Button>
         </Flex>
       }
     >
       <Form layout="vertical" component={false}>
-        <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+        <Flex vertical gap={16} ref={content}>
           <Descriptions
             bordered
             size="small"
@@ -460,36 +501,26 @@ function ResolveDialog({
               }
             >
               <Flex vertical gap={8}>
-                {(['paid', 'failed'] as const).map((code) => (
-                  <Radio key={code} value={code}>
-                    {code === 'paid'
-                      ? t.resolutionPaid(statusLabel('PAID_API'))
-                      : t.resolutionFailed}
-                  </Radio>
-                ))}
+                <Radio value="paid">{t.resolutionPaid(statusLabel('PAID_API'))}</Radio>
+                <div>
+                  <Radio value="failed">{t.resolutionFailed}</Radio>
+                  <Typography.Text
+                    type="secondary"
+                    style={{
+                      display: 'block',
+                      fontSize: token.fontSizeSM,
+                      paddingInlineStart: token.paddingLG,
+                    }}
+                  >
+                    {t.resolutionFailedNote}
+                  </Typography.Text>
+                </div>
               </Flex>
             </Radio.Group>
           </Form.Item>
           {draft.resolution === 'failed' ? (
-            <Alert type="info" showIcon message={t.failedNotice} />
+            <Alert type="warning" showIcon message={t.failedNotice} />
           ) : null}
-          <Form.Item
-            label={t.proofLabel}
-            htmlFor={proofId}
-            required
-            validateStatus={status(errors.proof)}
-            help={errors.proof}
-            extra={t.proofExtra(codePointLength(draft.proof), PROOF_MAX)}
-            style={{ marginBottom: 0 }}
-          >
-            <Input.TextArea
-              id={proofId}
-              rows={5}
-              value={draft.proof}
-              disabled={busy}
-              onChange={(event) => edit({ proof: event.target.value }, 'proof')}
-            />
-          </Form.Item>
           {draft.resolution === 'paid' ? (
             <>
               <Form.Item
@@ -529,6 +560,24 @@ function ResolveDialog({
               </Form.Item>
             </>
           ) : null}
+          <Form.Item
+            label={t.proofLabel}
+            htmlFor={proofId}
+            required
+            validateStatus={status(errors.proof)}
+            help={errors.proof}
+            extra={t.proofExtra(codePointLength(draft.proof), PROOF_MAX)}
+            style={{ marginBottom: 0 }}
+          >
+            <Input.TextArea
+              id={proofId}
+              rows={4}
+              value={draft.proof}
+              disabled={busy}
+              onChange={(event) => edit({ proof: event.target.value }, 'proof')}
+            />
+          </Form.Item>
+          {failure === undefined ? null : <WriteNotice failure={failure} />}
         </Flex>
       </Form>
     </Modal>

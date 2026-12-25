@@ -8,7 +8,7 @@
 // 到【导出记录】核对；导出不重读流水、不跳转。金额经 @couli/money 显示，不在页面上求和或重算。
 // F1-08fe 只加导航：「业务单号」按 link 链到关联单据的现有后台页（link 为 null 保持纯文字，文字仍是
 // biz_id）；资金摘要卡有【查看用户详情】；进页按地址 /ledger?user_id=…&ref=… 预填 UID 与业务单号并照常查询。
-import { ExportOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ExportOutlined, SearchOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
@@ -22,25 +22,31 @@ import {
   Result,
   Select,
   Table,
-  Typography,
   theme,
   type TableColumnsType,
 } from 'antd';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { DayField } from '../../components/date-range/index.ts';
+import { FilterCard, FilterField, errorIdOf } from '../../components/filter-card/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import {
+  COL,
+  TABLE_CARD_STYLES,
+  edgePadded,
+  moneyColumn,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { ledgerTexts as t } from '../../texts/ledger.ts';
 import { linkTarget, userDetailTarget } from './links.ts';
 import {
@@ -56,6 +62,7 @@ import {
   addressStart,
   addressValues,
   checkDraft,
+  draftDiffers,
   exportRejected,
   exportRequest,
   exportResolved,
@@ -93,19 +100,12 @@ type LedgerState =
   | { readonly status: 'invalid' }
   | { readonly status: 'ready'; readonly data: LedgerEntryPage };
 
-function LedgerTitle({ extra }: { readonly extra?: ReactNode }): ReactElement {
+function LedgerForbidden(): ReactElement {
   return (
-    <Flex justify="space-between" align="center" gap={16} wrap>
-      <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
-      {extra}
-    </Flex>
+    <Card>
+      <Forbidden name={t.title} title={t.forbiddenTitle} description={t.forbiddenDescription} />
+    </Card>
   );
-}
-
-function Forbidden(): ReactElement {
-  return <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />;
 }
 
 export interface LedgerPageProps {
@@ -118,10 +118,8 @@ export function LedgerPage({ access }: LedgerPageProps): ReactElement {
   if (!canReadLedger(access))
     return (
       <Flex vertical gap={16}>
-        <LedgerTitle />
-        <Card>
-          <Forbidden />
-        </Card>
+        <PageHeader title={t.title} />
+        <LedgerForbidden />
       </Flex>
     );
   return <LedgerContent canExport={access.can('export')} />;
@@ -144,17 +142,14 @@ function exportNotice(outcome: ExportOutcome): ExportNotice {
   }
 }
 
-const amountStyle = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-const nowrap = { whiteSpace: 'nowrap' } as const;
-
 function holdText(summary: FundSummary): string {
   const { blocked, hold_kinds: kinds } = summary.withdraw_block;
   if (!blocked) return t.summary.noHold;
-  if (kinds.length === 0) return t.dash;
+  if (kinds.length === 0) return componentsTexts.placeholder;
   return kinds.map((kind) => holdKindName(kind)).join(t.summary.holdJoiner);
 }
 
-/** The summary as label / value pairs (dt / dd, not a table: the page has one table, the ledger). */
+/** The summary as dt / dd pairs, not Descriptions: the ledger is the page's one table. */
 function SummaryList({
   items,
 }: {
@@ -165,78 +160,94 @@ function SummaryList({
     <dl
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
-        gap: token.marginSM,
+        // The first column holds the whole UID.
+        gridTemplateColumns: 'minmax(0, 3fr) repeat(2, minmax(0, 2fr))',
+        gap: `${token.marginXS}px ${token.margin}px`,
         margin: 0,
       }}
     >
       {items.map(([label, value]) => (
-        <Flex key={label} gap={token.marginXS} align="baseline" wrap>
-          <dt style={{ color: token.colorTextSecondary, margin: 0 }}>{label}</dt>
-          <dd style={{ margin: 0, ...amountStyle }}>{value}</dd>
+        <Flex key={label} gap={token.marginXS} align="baseline">
+          <dt style={{ color: token.colorTextSecondary, margin: 0, whiteSpace: 'nowrap' }}>
+            {label}
+          </dt>
+          <dd style={{ margin: 0, fontVariantNumeric: 'tabular-nums', wordBreak: 'break-word' }}>
+            {value}
+          </dd>
         </Flex>
       ))}
     </dl>
   );
 }
 
+/** Lines up with the filter in the table card below. */
+const PADDED = { body: { padding: 'var(--space-4)' } } as const;
+
+/** `first`: a time with the padding of the card's edge. */
+const WIDTH = { first: 120, date: 96, type: 104, subAccount: 64 } as const;
+
 const columns: TableColumnsType<LedgerEntry> = [
   {
     key: 'booked_at',
     title: t.columns.bookedAt,
-    render: (_, row) => <span style={nowrap}>{beijingTime(row.booked_at)}</span>,
+    ...timeColumn<LedgerEntry>(),
+    width: WIDTH.first,
+    render: (_, row) => beijingTime(row.booked_at),
   },
   {
     key: 'accounting_date',
     title: t.columns.accountingDate,
-    render: (_, row) => <span style={nowrap}>{row.accounting_date}</span>,
+    width: WIDTH.date,
+    onCell: () => ({ style: { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } }),
+    render: (_, row) => row.accounting_date,
   },
   {
     key: 'ledger_type',
     title: t.columns.ledgerType,
+    width: WIDTH.type,
     render: (_, row) => ledgerTypeName(row.ledger_type),
   },
   {
+    // The column that takes the room left.
     key: 'sub_type',
     title: t.columns.subType,
-    render: (_, row) => row.sub_type ?? t.dash,
+    onCell: () => ({ style: { wordBreak: 'break-word' } }),
+    render: (_, row) => row.sub_type ?? componentsTexts.placeholder,
   },
   {
     key: 'sub_account',
     title: t.columns.subAccount,
+    width: WIDTH.subAccount,
     render: (_, row) => subAccountName(row.sub_account),
   },
   {
     key: 'amount',
     title: t.columns.amount,
-    align: 'right',
-    render: (_, row) => <span style={amountStyle}>{signedMoney(row.amount_fen)}</span>,
+    ...moneyColumn<LedgerEntry>('wide'),
+    render: (_, row) => signedMoney(row.amount_fen),
   },
   {
     key: 'balance_after',
     title: t.columns.balanceAfter,
-    align: 'right',
-    render: (_, row) => (
-      <span style={amountStyle}>
-        {row.balance_after_fen === null ? t.dash : money(row.balance_after_fen)}
-      </span>
-    ),
+    ...moneyColumn<LedgerEntry>('wide'),
+    render: (_, row) =>
+      row.balance_after_fen === null ? componentsTexts.placeholder : money(row.balance_after_fen),
   },
   {
     key: 'voucher',
     title: t.columns.voucher,
-    render: (_, row) => <span style={nowrap}>{row.voucher.uniq_key}</span>,
+    width: COL.id,
+    render: (_, row) => <IdText value={row.voucher.uniq_key} />,
   },
   {
     key: 'biz_id',
     title: t.columns.bizId,
+    width: COL.id,
     render: (_, row) => {
-      if (row.link === null) return <span style={nowrap}>{row.voucher.biz_id}</span>;
-      const target = linkTarget(row.link);
+      const target = row.link === null ? undefined : linkTarget(row.link);
+      // No copy button: the cell holds one link at most (F1-08fe).
       return (
-        <Link to={target.to} state={target.state} style={nowrap}>
-          {row.voucher.biz_id}
-        </Link>
+        <IdText value={row.voucher.biz_id} to={target?.to} state={target?.state} copyable={false} />
       );
     },
   },
@@ -390,12 +401,6 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
     rereadLedger();
   };
 
-  /** Enter in a filter text box queries; the native form is never submitted. */
-  const applyOnEnter = (event: KeyboardEvent) => {
-    event.preventDefault();
-    applyFilters();
-  };
-
   const resetFilters = () => {
     setDraft(EMPTY_DRAFT);
     setDraftErrors({});
@@ -457,45 +462,12 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
       </Button>
     ) : null;
 
-  const uidForm = (
-    <Card>
-      <ConfigProvider theme={FILTER_THEME}>
-        <Form layout="vertical">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item
-              label={t.uid.label}
-              htmlFor={ids.uid}
-              validateStatus={uidError === undefined ? '' : 'error'}
-              help={uidError}
-              style={{ marginBottom: 0 }}
-            >
-              <Input
-                id={ids.uid}
-                value={uidDraft}
-                placeholder={t.uid.placeholder}
-                aria-invalid={uidError === undefined ? undefined : true}
-                style={{ width: 360 }}
-                onChange={(event) => setUidDraft(event.target.value)}
-                onPressEnter={(event) => {
-                  event.preventDefault();
-                  queryUser();
-                }}
-              />
-            </Form.Item>
-            <Button type="primary" onClick={queryUser}>
-              {t.query}
-            </Button>
-          </Flex>
-        </Form>
-      </ConfigProvider>
-    </Card>
-  );
-
   const header = (
     <>
-      <LedgerTitle
+      <PageHeader
+        title={t.title}
         extra={
-          <Flex align="center" gap={12}>
+          <Flex align="center" gap={16}>
             <Link to="/exports">{t.exportsEntry}</Link>
             {exportAction}
           </Flex>
@@ -510,15 +482,49 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
           onClose={() => setExportResult(undefined)}
         />
       )}
-      <Alert type="info" showIcon role="note" message={t.readOnlyNotice} />
-      {uidForm}
     </>
+  );
+
+  const uidErrorId = errorIdOf(ids.uid);
+  const uidForm = (
+    <ConfigProvider theme={FILTER_THEME}>
+      <Form layout="vertical" onFinish={queryUser}>
+        <Form.Item
+          label={t.uid.label}
+          htmlFor={ids.uid}
+          style={{ marginBottom: 0 }}
+          {...(uidError === undefined
+            ? {}
+            : { validateStatus: 'error', help: <span id={uidErrorId}>{uidError}</span> })}
+        >
+          <Flex gap={8}>
+            <Input
+              id={ids.uid}
+              value={uidDraft}
+              placeholder={t.uid.placeholder}
+              {...(uidError === undefined
+                ? {}
+                : { 'aria-invalid': true, 'aria-describedby': uidErrorId })}
+              style={{ maxWidth: 360 }}
+              onChange={(event) => setUidDraft(event.target.value)}
+            />
+            <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />}>
+              {componentsTexts.filterBar.submit}
+            </Button>
+          </Flex>
+        </Form.Item>
+      </Form>
+    </ConfigProvider>
   );
 
   if (userId === undefined)
     return (
       <Flex vertical gap={16}>
         {header}
+        <Card styles={PADDED}>{uidForm}</Card>
+        <Card>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.uid.before} />
+        </Card>
       </Flex>
     );
 
@@ -526,46 +532,17 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
     return (
       <Flex vertical gap={16}>
         {header}
-        <Card>
-          <Forbidden />
-        </Card>
+        <Card styles={PADDED}>{uidForm}</Card>
+        <LedgerForbidden />
       </Flex>
     );
-
-  const loadingLine = (text: string) => (
-    <Flex
-      align="center"
-      gap={8}
-      aria-busy
-      style={{
-        paddingBlock: token.paddingSM,
-        paddingInline: token.padding,
-        borderBottom: `${token.lineWidth}px solid ${token.colorBorderSecondary}`,
-      }}
-    >
-      <Typography.Text type="secondary" role="status">
-        {text}
-      </Typography.Text>
-    </Flex>
-  );
 
   const userDetail = userDetailTarget(userId);
   let summaryBody: ReactElement;
   if (summary.status === 'loading') {
-    summaryBody = loadingLine(t.summary.loading);
+    summaryBody = <FirstLoad rows={2} />;
   } else if (summary.status === 'failed') {
-    summaryBody = (
-      <Result
-        status="error"
-        title={t.summary.failed}
-        subTitle={t.summary.failedHint}
-        extra={
-          <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retrySummary}>
-            {t.retry}
-          </Button>
-        }
-      />
-    );
+    summaryBody = <ListFailed name={t.summary.title} onRetry={retrySummary} />;
   } else {
     const data = summary.data;
     summaryBody = (
@@ -574,7 +551,7 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
           [t.summary.userId, data.user_id],
           [t.summary.available, money(data.available_fen)],
           [t.summary.frozen, money(data.frozen_fen)],
-          [t.summary.negativeSince, data.negative_since ?? t.dash],
+          [t.summary.negativeSince, data.negative_since ?? componentsTexts.placeholder],
           [t.summary.withdrawn, money(data.withdrawn_fen)],
           [t.summary.block, holdText(data)],
         ]}
@@ -582,173 +559,133 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
     );
   }
 
-  const dayItem = (field: 'dateFrom' | 'dateTo') => {
-    const error = draftErrors[field];
-    const id = field === 'dateFrom' ? ids.dateFrom : ids.dateTo;
-    return (
-      <Form.Item
-        label={field === 'dateFrom' ? t.filter.dateFrom : t.filter.dateTo}
-        htmlFor={id}
-        validateStatus={error === undefined ? '' : 'error'}
-        help={error}
-        style={{ marginBottom: 0 }}
-      >
+  const dayField = (field: 'dateFrom' | 'dateTo') => (
+    <FilterField label={t.filter[field]} htmlFor={ids[field]} error={draftErrors[field]}>
+      <DayField
+        id={ids[field]}
+        value={draft[field]}
+        describedBy={draftErrors[field] === undefined ? undefined : errorIdOf(ids[field])}
+        onChange={(day) => setDraft((previous) => ({ ...previous, [field]: day }))}
+      />
+    </FilterField>
+  );
+
+  // Its own form, apart from the UID one: Enter in a text box submits it.
+  const filterForm = (
+    <FilterCard
+      as="form"
+      onSubmit={applyFilters}
+      onReset={resetFilters}
+      dirty={draftDiffers(draft, filters)}
+    >
+      <FilterField label={t.filter.ref} htmlFor={ids.ref}>
         <Input
-          id={id}
-          value={draft[field]}
-          placeholder={t.filter.datePlaceholder}
-          aria-invalid={error === undefined ? undefined : true}
-          style={{ width: 140 }}
+          id={ids.ref}
+          value={draft.ref}
+          placeholder={t.filter.refPlaceholder}
           onChange={(event) => {
             const value = event.target.value;
-            setDraft((previous) => ({ ...previous, [field]: value }));
+            setDraft((previous) => ({ ...previous, ref: value }));
           }}
         />
-      </Form.Item>
-    );
-  };
-
-  const filterForm = (
-    <ConfigProvider theme={FILTER_THEME}>
-      <Form layout="vertical">
-        <Flex wrap gap={16} align="flex-end">
-          <Form.Item
-            label={t.filter.ledgerType}
-            htmlFor={ids.ledgerType}
-            style={{ marginBottom: 0 }}
-          >
-            <Select
-              id={ids.ledgerType}
-              value={draft.ledgerType}
-              placeholder={t.filter.all}
-              allowClear
-              virtual={false}
-              popupMatchSelectWidth={false}
-              style={{ width: 180 }}
-              options={LEDGER_TYPES.map((code) => ({ value: code, label: ledgerTypeName(code) }))}
-              onChange={(value) => setDraft((previous) => ({ ...previous, ledgerType: value }))}
-            />
-          </Form.Item>
-          <Form.Item label={t.filter.subType} htmlFor={ids.subType} style={{ marginBottom: 0 }}>
-            <Input
-              id={ids.subType}
-              value={draft.subType}
-              placeholder={t.filter.subTypePlaceholder}
-              style={{ width: 160 }}
-              onChange={(event) => {
-                const value = event.target.value;
-                setDraft((previous) => ({ ...previous, subType: value }));
-              }}
-              onPressEnter={applyOnEnter}
-            />
-          </Form.Item>
-          <Form.Item
-            label={t.filter.subAccount}
-            htmlFor={ids.subAccount}
-            style={{ marginBottom: 0 }}
-          >
-            <Select
-              id={ids.subAccount}
-              value={draft.subAccount}
-              placeholder={t.filter.all}
-              allowClear
-              virtual={false}
-              style={{ width: 120 }}
-              options={SUB_ACCOUNTS.map((code) => ({ value: code, label: subAccountName(code) }))}
-              onChange={(value) => setDraft((previous) => ({ ...previous, subAccount: value }))}
-            />
-          </Form.Item>
-          {dayItem('dateFrom')}
-          {dayItem('dateTo')}
-          <Form.Item label={t.filter.ref} htmlFor={ids.ref} style={{ marginBottom: 0 }}>
-            <Input
-              id={ids.ref}
-              value={draft.ref}
-              placeholder={t.filter.refPlaceholder}
-              style={{ width: 300 }}
-              onChange={(event) => {
-                const value = event.target.value;
-                setDraft((previous) => ({ ...previous, ref: value }));
-              }}
-              onPressEnter={applyOnEnter}
-            />
-          </Form.Item>
-          <Flex gap={8}>
-            <Button onClick={resetFilters}>{t.reset}</Button>
-            <Button type="primary" onClick={applyFilters}>
-              {t.query}
-            </Button>
-          </Flex>
-        </Flex>
-      </Form>
-    </ConfigProvider>
+      </FilterField>
+      <FilterField label={t.filter.ledgerType} htmlFor={ids.ledgerType}>
+        <Select
+          id={ids.ledgerType}
+          value={draft.ledgerType}
+          placeholder={t.filter.all}
+          allowClear
+          virtual={false}
+          options={LEDGER_TYPES.map((code) => ({ value: code, label: ledgerTypeName(code) }))}
+          onChange={(value) => setDraft((previous) => ({ ...previous, ledgerType: value }))}
+        />
+      </FilterField>
+      <FilterField label={t.filter.subType} htmlFor={ids.subType}>
+        <Input
+          id={ids.subType}
+          value={draft.subType}
+          placeholder={t.filter.subTypePlaceholder}
+          onChange={(event) => {
+            const value = event.target.value;
+            setDraft((previous) => ({ ...previous, subType: value }));
+          }}
+        />
+      </FilterField>
+      <FilterField label={t.filter.subAccount} htmlFor={ids.subAccount}>
+        <Select
+          id={ids.subAccount}
+          value={draft.subAccount}
+          placeholder={t.filter.all}
+          allowClear
+          virtual={false}
+          options={SUB_ACCOUNTS.map((code) => ({ value: code, label: subAccountName(code) }))}
+          onChange={(value) => setDraft((previous) => ({ ...previous, subAccount: value }))}
+        />
+      </FilterField>
+      {dayField('dateFrom')}
+      {dayField('dateTo')}
+    </FilterCard>
   );
 
   let ledgerBody: ReactElement;
   if (ledger.status === 'failed') {
-    ledgerBody = (
-      <Result
-        status="error"
-        title={t.list.failed}
-        subTitle={t.list.failedHint}
-        extra={
-          <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={rereadLedger}>
-            {t.retry}
-          </Button>
-        }
-      />
-    );
+    ledgerBody = <ListFailed name={t.title} onRetry={rereadLedger} />;
   } else if (ledger.status === 'invalid') {
     ledgerBody = <Result status="warning" title={t.list.invalid} />;
   } else if (ledger.data === undefined) {
-    ledgerBody = loadingLine(t.list.loading);
+    ledgerBody = (
+      <div style={{ padding: 'var(--space-4)' }}>
+        <FirstLoad />
+      </div>
+    );
   } else {
     const data = ledger.data;
     ledgerBody = (
-      <Table<LedgerEntry>
-        rowKey="entry_id"
-        columns={columns}
-        dataSource={data.items}
-        loading={delayedLoading(ledger.status === 'loading', loadingClock)}
-        scroll={{ x: 'max-content' }}
-        locale={{
-          emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={<Typography.Text>{t.list.empty}</Typography.Text>}
-            />
-          ),
-        }}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total: data.total,
-          showSizeChanger: false,
-          showTotal: (total) => t.list.total(total),
-          style: { paddingInline: token.padding },
-          onChange: changePage,
-        }}
-      />
+      <>
+        {ledger.status === 'loading' ? (
+          <VisuallyHidden role="status">{componentsTexts.listState.loading}</VisuallyHidden>
+        ) : null}
+        <Table<LedgerEntry>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE, onChange: changePage },
+          })}
+          rowKey="entry_id"
+          columns={edgePadded(columns)}
+          dataSource={data.items}
+          loading={delayedLoading(ledger.status === 'loading', loadingClock)}
+          locale={{
+            emptyText: (
+              <ListEmpty
+                name={t.title}
+                filtered={Object.keys(filters).length > 0}
+                onReset={resetFilters}
+              />
+            ),
+          }}
+        />
+      </>
     );
   }
 
   return (
     <Flex vertical gap={16}>
       {header}
-      <Card
-        title={t.summary.title}
-        extra={
-          <Link to={userDetail.to} state={userDetail.state}>
-            {t.summary.viewUser}
-          </Link>
-        }
-      >
-        {summaryBody}
+      <Card styles={PADDED}>
+        <Flex vertical gap={16}>
+          <Flex justify="space-between" align="flex-end" gap={16} wrap>
+            <div style={{ flex: '1 1 320px' }}>{uidForm}</div>
+            <Flex align="center" style={{ minHeight: token.controlHeight }}>
+              <Link to={userDetail.to} state={userDetail.state}>
+                {t.summary.viewUser}
+              </Link>
+            </Flex>
+          </Flex>
+          {summaryBody}
+        </Flex>
       </Card>
-      <Card>{filterForm}</Card>
-      <Card title={t.list.title} styles={{ body: { padding: 0 } }}>
-        {ledgerBody}
-      </Card>
+      {filterForm}
+      <Card styles={TABLE_CARD_STYLES}>{ledgerBody}</Card>
     </Flex>
   );
 }

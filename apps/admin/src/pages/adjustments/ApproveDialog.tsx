@@ -29,6 +29,12 @@ import {
   theme,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealField,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
@@ -45,8 +51,10 @@ import {
   type AdjustmentDetail,
 } from './model.ts';
 import { useAdjustmentWrite } from './useAdjustmentWrite.tsx';
+import { WriteNotices } from './WriteNotices.tsx';
 import { useRead } from './useRead.ts';
 import {
+  MAX_REJECT_REASON,
   approveUrl,
   decisionErrorText,
   feedback,
@@ -69,15 +77,20 @@ const b = a.balance;
 
 type Ref = Adjustment['refs'][number];
 
+/** Between DIALOG.form and DIALOG.table: whole ids beside their labels on one line. */
+const WIDTH = 640;
+/** One label column for both summaries. */
+const LABEL = { width: 160 } as const;
+
 export interface ApproveDialogProps {
   /** The PENDING form (as the list or the detail last read it). */
   readonly item: Adjustment;
   /** adminApproveAdjustment / adminRejectAdjustment still planned: that decision is greyed out. */
   readonly approvePlanned: boolean;
   readonly rejectPlanned: boolean;
-  /** 【取消】; `uncertain`: a write of this dialog may have been carried out (refresh). */
   /** The page's injected clock: the moment of the result-unknown marker (F1-08at). */
   readonly clock: MarkerClock;
+  /** 【取消】; `uncertain`: a write of this dialog may have been carried out (refresh). */
   readonly onClose: (uncertain: boolean) => void;
   readonly onApproved: (executed: Executed) => void;
   readonly onRejected: (rejection: Rejection) => void;
@@ -179,6 +192,9 @@ export function ApproveDialog({
   const locked = inFlight || rechecking || notPending;
   /** A decision got no reply in the unified envelope: the dialog cannot be closed, only checked. */
   const unknown = approval.unknown || rejection.unknown;
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, { covered: inFlight, unknown, error: writeError });
+  const reveal = useRevealField();
   const reasonLocked = openRejection !== undefined;
   /** BR-FUND-24 ④: approval needs the balance before and after shown (the read has answered). */
   const approveLocked = locked || detail.status !== 'ready';
@@ -205,7 +221,10 @@ export function ApproveDialog({
       return;
     }
     setChecked(true);
-    if (rejectReasonError(reason) !== undefined) return;
+    if (rejectReasonError(reason) !== undefined) {
+      reveal(ids.reason);
+      return;
+    }
     setWriteError(undefined);
     const body: RejectRequest = { reason: reason.trim() };
     setOpenRejection(body);
@@ -294,21 +313,65 @@ export function ApproveDialog({
   return (
     <Modal
       open
-      width={600}
+      {...DIALOG_PROPS}
+      width={WIDTH}
+      styles={{ body: DIALOG_BODY }}
       title={a.title}
-      maskClosable={false}
-      keyboard={!inFlight && !unknown}
+      keyboard={!inFlight && !unknown && reason === ''}
       closable={!unknown}
       destroyOnHidden
       footer={footer}
       onCancel={close}
     >
-      <Flex vertical gap={16}>
-        <Alert type="warning" showIcon role="note" message={a.consequence} />
+      <Flex vertical gap={16} ref={content}>
         <Descriptions
           bordered
           size="small"
           column={1}
+          styles={{ label: LABEL }}
+          items={[
+            { key: 'before', label: b.before, children: <span style={amount}>{before}</span> },
+            {
+              key: 'amount',
+              label: b.amount,
+              children: (
+                <Typography.Text strong style={amount}>
+                  {take}
+                </Typography.Text>
+              ),
+            },
+            { key: 'after', label: b.after, children: <span style={amount}>{after}</span> },
+          ]}
+        />
+        <Typography.Text type="secondary">{a.actualAmount}</Typography.Text>
+        <Alert type="warning" showIcon role="note" message={a.consequence} />
+        <Form layout="vertical" component="div">
+          <Form.Item
+            label={a.reasonLabel}
+            htmlFor={ids.reason}
+            {...feedback(reasonError)}
+            // Room for the character count under the box.
+            style={{ marginBottom: token.margin }}
+          >
+            <Input.TextArea
+              id={ids.reason}
+              value={openRejection?.reason ?? reason}
+              readOnly={reasonLocked}
+              autoSize={{ minRows: 2, maxRows: 6 }}
+              count={{
+                show: true,
+                max: MAX_REJECT_REASON,
+                strategy: (value) => Array.from(value).length,
+              }}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </Form.Item>
+        </Form>
+        <Descriptions
+          bordered
+          size="small"
+          column={1}
+          styles={{ label: LABEL }}
           items={[
             { key: 'id', label: s.id, children: <span style={code}>{item.adjust_id}</span> },
             { key: 'user', label: s.user, children: <span style={code}>{item.user_id}</span> },
@@ -357,41 +420,13 @@ export function ApproveDialog({
             />
           )}
         </Flex>
-        <Descriptions
-          bordered
-          size="small"
-          column={1}
-          items={[
-            { key: 'before', label: b.before, children: <span style={amount}>{before}</span> },
-            { key: 'amount', label: b.amount, children: <span style={amount}>{take}</span> },
-            { key: 'after', label: b.after, children: <span style={amount}>{after}</span> },
-          ]}
-        />
-        <Typography.Text type="secondary">{a.actualAmount}</Typography.Text>
-        <Form layout="vertical" component="div">
-          <Form.Item
-            label={a.reasonLabel}
-            htmlFor={ids.reason}
-            {...feedback(reasonError)}
-            style={{ marginBottom: 0 }}
-          >
-            <Input.TextArea
-              id={ids.reason}
-              value={openRejection?.reason ?? reason}
-              readOnly={reasonLocked}
-              autoSize={{ minRows: 2, maxRows: 6 }}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </Form.Item>
-        </Form>
         {approval.phoneMissing ? (
           <div id={ids.phone}>
             <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
           </div>
         ) : null}
         {rechecking ? <Alert type="info" showIcon message={a.rechecking} /> : null}
-        {unknown ? <Alert type="warning" showIcon message={a.unknown} /> : null}
-        {writeError === undefined ? null : <Alert type="error" showIcon message={writeError} />}
+        <WriteNotices unknown={unknown ? a.unknown : undefined} error={writeError} />
       </Flex>
       {approval.stepUp}
     </Modal>

@@ -2,9 +2,10 @@
 // → 动态码 → PUT …/{union_account_id}/credential。凭据在发出请求时就从输入框清空，任何地方都不
 // 回显；只有 10003 重新验证后的那一次重发还会用到它。成功后用响应里的账号行更新列表。
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -14,7 +15,8 @@ import {
   codeOf,
   credentialUrl,
   fieldsOf,
-  isNetwork,
+  refusalType,
+  outcomeUnknown,
   type UnionAccount,
   fieldStatus,
 } from './model.ts';
@@ -97,7 +99,7 @@ export function CredentialDialog({
         return;
       }
       if (code === 10403) setMessage(t.noPermissionAction);
-      else if (isNetwork(cause)) setMessage(t.networkUnknown);
+      else if (outcomeUnknown(cause)) setMessage(t.networkUnknown);
       else setMessage(t.failed);
     }
   };
@@ -132,11 +134,11 @@ export function CredentialDialog({
   return (
     <Modal
       open
-      centered
-      width={520}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.credential.title(account.account_name)}
       destroyOnHidden
-      maskClosable={false}
       closable={!busy}
       keyboard={!busy && credential === '' && expires === '' && reason === ''}
       onCancel={() => {
@@ -158,19 +160,30 @@ export function CredentialDialog({
       ]}
     >
       <Flex vertical gap={12}>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-          {t.credential.intro}
-        </Typography.Paragraph>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {message === undefined ? null : (
+          <Alert type={refusalType(message)} showIcon message={message} />
+        )}
         <Form layout="vertical" component={false}>
-          <Form.Item label={t.credential.label} htmlFor={credentialId} {...item('credential')}>
+          <Form.Item
+            label={t.credential.label}
+            htmlFor={credentialId}
+            required
+            {...item('credential')}
+          >
             <Input.Password
               id={credentialId}
               value={credential}
               visibilityToggle={false}
               autoComplete="off"
               placeholder={t.credential.placeholder}
-              onChange={(event) => setCredential(event.target.value)}
+              onChange={(event) => {
+                setCredential(event.target.value);
+                setErrors((previous) => {
+                  const next = { ...previous };
+                  delete next.credential;
+                  return next;
+                });
+              }}
             />
           </Form.Item>
           <Form.Item

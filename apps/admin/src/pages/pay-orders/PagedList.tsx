@@ -1,23 +1,26 @@
 // 三个只读列表共用的读取与三态（加载中 / 出错可重试 / 空列表 / 无权限）。每次读取只发一个 GET；
 // 读取失败时不保留上一次的行（再查失败不显示旧数据）。
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Button,
   Card,
-  Empty,
   Flex,
-  Result,
   Table,
   Typography,
-  theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
-import { payOrdersTexts as t } from '../../texts/pay-orders.ts';
-import { PAGE_SIZE, codeOf } from './model.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import {
+  TABLE_CARD_STYLES,
+  TABLE_TOOLBAR_STYLE,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
+import { componentsTexts } from '../../texts/components.ts';
+import { PAGE_SIZE, codeOf } from './model.ts';
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 
@@ -96,98 +99,79 @@ export function usePagedRead<Row>(
   return { status, data, page, reload, restart, goTo };
 }
 
-export interface PagedTableProps<Row> {
+/** A two-line time as the last column: the room for the date plus the card's edge. */
+export const LAST_TIME_WIDTH = 112;
+
+export interface PagedCardProps<Row> {
   readonly read: PagedRead<Row>;
-  readonly title: string;
+  /** The FilterCard above the table's card. */
+  readonly filter: ReactElement;
+  /** What the list holds, for the empty, failed and forbidden texts. */
+  readonly name: string;
   readonly rowKey: keyof Row & string;
   readonly columns: TableColumnsType<Row>;
-  readonly loadingText: string;
-  readonly failedText: string;
-  readonly emptyText: string;
+  readonly filtered: boolean;
+  readonly onReset: () => void;
+  /** One line between the filter and the table. */
+  readonly note?: string | undefined;
 }
 
-/** The list card of a read: forbidden, failed with 【重试】, loading, or the table with paging. */
-export function PagedTable<Row extends object>({
+/** A tab: the filter card, then the card of the table or its forbidden / failed / first-load state. */
+export function PagedCard<Row extends object>({
   read,
-  title,
+  filter,
+  name,
   rowKey,
   columns,
-  loadingText,
-  failedText,
-  emptyText,
-}: PagedTableProps<Row>): ReactElement {
+  filtered,
+  onReset,
+  note,
+}: PagedCardProps<Row>): ReactElement {
   const loadingClock = useLoadingClock();
-  const { token } = theme.useToken();
   const { status, data, page } = read;
 
-  if (status === 'forbidden') {
-    return (
-      <Card title={title}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
-      </Card>
-    );
-  }
-  if (status === 'failed') {
-    return (
-      <Card title={title}>
-        <Result
-          status="error"
-          title={failedText}
-          subTitle={t.orders.failedHint}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={read.reload}>
-              {t.retry}
-            </Button>
-          }
-        />
-      </Card>
-    );
-  }
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{ padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {loadingText}
-        </Typography.Text>
-      </Flex>
-    ) : null;
-  if (data === undefined) {
-    return (
-      <Card title={title} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
-      </Card>
-    );
-  }
   const changePage = (pagination: TablePaginationConfig) => {
     if (pagination.current === undefined || pagination.current === page) return;
     read.goTo(pagination.current);
   };
+
+  let body: ReactElement;
+  if (status === 'forbidden') {
+    body = <Forbidden name={name} />;
+  } else if (status === 'failed') {
+    body = <ListFailed name={name} onRetry={read.reload} />;
+  } else if (data === undefined) {
+    body = (
+      <div style={TABLE_TOOLBAR_STYLE}>
+        <FirstLoad />
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {status === 'loading' ? (
+          <VisuallyHidden role="status">{componentsTexts.listState.loading}</VisuallyHidden>
+        ) : null}
+        <Table<Row>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE },
+          })}
+          rowKey={rowKey}
+          columns={edgePadded(columns)}
+          dataSource={data.items as Row[]}
+          loading={delayedLoading(status === 'loading', loadingClock)}
+          locale={{ emptyText: <ListEmpty name={name} filtered={filtered} onReset={onReset} /> }}
+          onChange={changePage}
+        />
+      </>
+    );
+  }
   return (
-    <Card title={title} styles={{ body: { padding: 0 } }}>
-      {loadingLine}
-      <Table<Row>
-        rowKey={rowKey}
-        columns={columns}
-        dataSource={data.items as Row[]}
-        loading={delayedLoading(status === 'loading', loadingClock)}
-        scroll={{ x: 'max-content' }}
-        locale={{
-          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />,
-        }}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total: data.total,
-          showSizeChanger: false,
-          showTotal: (total) => t.total(total),
-          style: { paddingInline: 16 },
-        }}
-        onChange={changePage}
-      />
-    </Card>
+    <Flex vertical gap={16}>
+      {filter}
+      {note === undefined ? null : <Typography.Text type="secondary">{note}</Typography.Text>}
+      <Card styles={TABLE_CARD_STYLES}>{body}</Card>
+    </Flex>
   );
 }

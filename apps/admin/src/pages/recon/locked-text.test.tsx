@@ -2,7 +2,7 @@
 // colorText, readable) instead of the faint disabled one, and stays disabled. Unlocked it is as before.
 import { cleanup, render, screen } from '@testing-library/react';
 import { theme } from 'antd';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reconTexts } from '../../texts/recon.ts';
 import { CloseModal } from './CloseModal.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
@@ -10,8 +10,20 @@ import { WriteOffModal } from './WriteOffModal.tsx';
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，单条可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 15_000 });
 
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 /** The theme's body text colour as the browser writes it in a style attribute. */

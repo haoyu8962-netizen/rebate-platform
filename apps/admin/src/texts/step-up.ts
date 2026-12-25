@@ -12,7 +12,7 @@ export const stepUpTexts = {
     hint: '请输入短信中的 6 位验证码；短信发到本后台账号登记的验证手机号',
   },
   operationPrefix: '本次操作：',
-  smsExplanation: '这一类操作会改动账户余额，需要短信验证；本次验证会记入操作日志。',
+  smsExplanation: '这一类操作会改动账户余额，需要短信验证。',
   smsSentTo: '验证码已发送至 ',
   resend: '重新发送',
   resendCountdown: (seconds: number): string => `重新发送（${seconds} 秒）`,

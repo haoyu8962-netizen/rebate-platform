@@ -12,7 +12,12 @@ export type DashboardStatus = Schema<'AdminDashboardStatus'>;
 
 export const DASHBOARD_URL = '/admin/v1/dashboard';
 
-/** Pages without a console route of their own yet (the status cards). */
+/** 「打款队列」 tab of 提现审核: where a paused queue is resumed and the balance is entered. */
+export const PAYOUT_QUEUE_ROUTE = '/withdrawals?tab=queue';
+
+/** To-do cards whose own page is not built yet: their link opens the placeholder. */
+export const UNBUILT_TODO: ReadonlySet<DashboardTodoKey> = new Set(['appeal_pending']);
+
 export const STATUS_ROUTES = {
   queue: '/withdrawals',
   balance: '/fund-ledger',
@@ -30,7 +35,6 @@ export interface TodoCard {
 export interface YesterdayView {
   /** Accounting day of the latest row not later than yesterday; may be before yesterday. */
   readonly date: string;
-  readonly day: string;
   readonly links: number;
   readonly orders: number;
   readonly rebate: string;
@@ -143,6 +147,43 @@ function statusOf(value: unknown): DashboardStatus | undefined {
   };
 }
 
+export interface StatusTagView {
+  readonly text: string;
+  readonly color: 'success' | 'warning' | 'default';
+}
+
+const tag = (text: string, color: StatusTagView['color']): StatusTagView => ({ text, color });
+
+const channelName = (channel: string): string =>
+  dashboardTexts.status.channelNames[channel] ?? channel;
+
+/** 打款队列: never green while a channel is paused. */
+export function queueTags(status: DashboardStatus): readonly StatusTagView[] {
+  const s = dashboardTexts.status.queue;
+  const paused = status.payout_channel_paused;
+  const queue = status.payout_queue_paused
+    ? tag(s.paused, 'warning')
+    : paused.length > 0
+      ? tag(s.notPaused, 'default')
+      : tag(s.running, 'success');
+  const channels =
+    paused.length > 0
+      ? tag(s.channelsPaused(paused.map(channelName).join(s.channelSeparator)), 'warning')
+      : tag(s.noChannelPaused, 'default');
+  return [queue, channels];
+}
+
+/** What stops payouts now, one line each; shown above the to-do cards. */
+export function problemsOf(status: DashboardStatus | undefined): readonly string[] {
+  if (status === undefined) return [];
+  const p = dashboardTexts.problems;
+  return [
+    ...(status.payout_queue_paused ? [p.queuePaused] : []),
+    ...status.payout_channel_paused.map((channel) => p.channelPaused(channelName(channel))),
+    ...(status.balance_w_expired === true ? [p.balanceExpired] : []),
+  ];
+}
+
 /**
  * What to do first (owner, 2026-12-16): the server answers in enum order, the page reorders.
  * Keys not listed here follow the listed ones in the server's order.
@@ -208,7 +249,6 @@ function yesterdayOf(y: unknown): YesterdayView | null {
     throw new TypeError('dashboard yesterday shape');
   return {
     date: y['date'],
-    day: y['date'].replace(/^\d{4}-/, ''),
     links: y['links'],
     orders: y['orders'],
     // parseFen rejects anything but an integer amount (no floats reach the display).

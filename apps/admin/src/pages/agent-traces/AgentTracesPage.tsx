@@ -5,10 +5,12 @@
 // GET …/sessions/{session_id} 每读一次服务端记一条 agent_trace_view 审计，所以只在用户点【查看留痕】
 // 时读一次：不预取，不随重渲染、切页签、刷新列表重读，关闭再打开才再读。工作台卡
 // （/agent/reports?overdue=true）打开本页的 AI 举报页签并带上超时筛选。四个接口用 usePlanned 声明。
-// TODO(规划/11 §7): 工具开关只读状态与跳转、举报理由枚举、badcase 手动标记 — blocked on 不在 D1 四个接口内（F-ADM-19 上线后一月内）
+// TODO(规划/11 §7): 工具开关只读状态与跳转、举报理由枚举、坏例（badcase）手动标记 — blocked on 不在 D1 四个接口内（F-ADM-19 上线后一月内）
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Card, Flex, Result, Tabs, Typography } from 'antd';
+import { Card, Flex, Tabs } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { Forbidden } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
 import { useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -37,10 +39,10 @@ interface TraceTarget {
   readonly state: TraceState;
 }
 
-function Forbidden(): ReactElement {
+function NoAccess(): ReactElement {
   return (
     <Card>
-      <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      <Forbidden name={t.title} />
     </Card>
   );
 }
@@ -110,14 +112,14 @@ export function AgentTracesPage({
   }, []);
 
   const sessionsPane = !canRead ? (
-    <Forbidden />
+    <NoAccess />
   ) : sessionsPlanned ? (
     <PlannedPanel />
   ) : (
     <SessionsTab tracePlanned={tracePlanned} onOpenTrace={openTrace} />
   );
   const reportsPane = !canRead ? (
-    <Forbidden />
+    <NoAccess />
   ) : reportsPlanned ? (
     <PlannedPanel />
   ) : (
@@ -132,10 +134,7 @@ export function AgentTracesPage({
 
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
-      <Alert type="info" showIcon role="note" message={t.pendingNotice} />
+      <PageHeader title={t.title} note={t.pendingNotice} />
       <Tabs
         activeKey={tab}
         onChange={(key) => setTab(key === 'reports' ? 'reports' : 'sessions')}

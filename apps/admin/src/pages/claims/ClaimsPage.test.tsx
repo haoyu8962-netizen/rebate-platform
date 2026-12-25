@@ -124,16 +124,15 @@ it('[AC-ADMUX-A-5-UNIT#1] 人工审核中页签里提示还有自动匹配待确
   await waitFor(() => expect(within(main()).getByText(ROWS[0]!.claim_id)).toBeTruthy());
   fireEvent.click(tab(/人工审核中/));
   await waitFor(() => expect(queries.at(-1)?.['status']).toBe('manual_review'));
-  const go = await within(main()).findByRole('button', { name: t.autoMatchedGo(3) });
+  const go = await within(main()).findByRole('button', { name: t.autoMatchedGo });
   expect(within(main()).getByText(t.autoMatchedWaiting(3))).toBeTruthy();
   const before = queries.length;
   fireEvent.click(go);
   await waitFor(() => expect(queries).toHaveLength(before + 1));
   expect(queries.at(-1)).toMatchObject({ status: 'auto_matched', page: '1' });
   await waitFor(() => expect(tab(/自动匹配待确认/).getAttribute('aria-selected')).toBe('true'));
-  // On the auto-matched tab itself the usual note shows, not the reminder.
-  await waitFor(() => expect(within(main()).getByText(t.autoMatchedNote)).toBeTruthy());
-  expect(within(main()).queryByText(t.autoMatchedWaiting(3))).toBeNull();
+  // On the auto-matched tab itself the reminder is gone.
+  await waitFor(() => expect(within(main()).queryByText(t.autoMatchedWaiting(3))).toBeNull());
 });
 
 it('[AC-ADMUX-B-8-UNIT#1] 翻页在途时旧行和翻页器都留着，并有读屏加载提示；答复后换成新页', async () => {

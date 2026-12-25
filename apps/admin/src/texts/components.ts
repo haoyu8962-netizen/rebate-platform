@@ -46,6 +46,11 @@ export const componentsTexts = {
       `当前账号没有查看${name}的权限，请联系超级管理员开通。`,
     loading: '正在加载',
   },
+  discard: {
+    title: '放弃已填写的内容？',
+    ok: '放弃',
+    keep: '继续填写',
+  },
   preChecks: {
     unmet: (count: number): string => `有 ${count} 项检查未满足，提交后很可能被拒绝`,
   },

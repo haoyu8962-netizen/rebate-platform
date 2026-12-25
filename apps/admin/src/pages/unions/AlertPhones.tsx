@@ -3,9 +3,11 @@
 // expected_version 用整组 version。20902 提示已被他人修改并重新读取，不自动重写。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Card, Flex, Form, Input, List, Modal, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
-import { DelayedSpin } from '../../components/loading/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { FirstLoad } from '../../components/list-state/index.ts';
+import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -14,7 +16,9 @@ import {
   codeOf,
   fieldsOf,
   isNetwork,
+  outcomeUnknown,
   reasonOf,
+  refusalType,
   type AlertPhone,
   type AlertPhones,
   fieldStatus,
@@ -25,7 +29,7 @@ import type { StepUp } from './useStepUp.tsx';
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 
 interface Notice {
-  readonly type: 'success' | 'error' | 'warning';
+  readonly type: 'error' | 'warning';
   readonly text: string;
 }
 
@@ -37,6 +41,8 @@ export interface AlertPhonesBlockProps {
 
 export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): ReactElement {
   const getProvider = useDataProvider();
+  const { token } = theme.useToken();
+  const [toast, toastHolder] = message.useMessage();
   const [phones, setPhonesState] = useState<AlertPhones>();
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [notice, setNotice] = useState<Notice>();
@@ -89,7 +95,8 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
     sequence.current += 1;
     setPhones(next);
     setStatus('ready');
-    setNotice({ type: 'success', text });
+    setNotice(undefined);
+    void toast.success(text);
   };
 
   /** 写失败的公共处理；返回 true 表示已处理（对话框关闭）。 */
@@ -106,7 +113,7 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
       // 结果未知：不重发，重新读取看服务端现在的号码。
       setAdding(false);
       setRemoving(undefined);
-      setNotice({ type: 'error', text: t.networkUnknown });
+      setNotice({ type: 'warning', text: t.phones.unknown });
       void load();
       return true;
     }
@@ -143,7 +150,7 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
           };
         if (fields.includes('reason')) return { kind: 'reason', text: t.reasonInvalid };
       }
-      return { kind: 'message', text: t.failed };
+      return { kind: 'message', text: outcomeUnknown(cause) ? t.networkUnknown : t.failed };
     }
   };
 
@@ -173,19 +180,19 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
       }
       return {
         kind: 'message',
-        text: code === 10403 ? t.noPermissionAction : t.failed,
+        text:
+          code === 10403
+            ? t.noPermissionAction
+            : outcomeUnknown(cause)
+              ? t.networkUnknown
+              : t.failed,
       };
     }
   };
 
   let content: ReactElement;
   if (status === 'loading') {
-    content = (
-      <Flex align="center" gap={8} role="status">
-        <DelayedSpin size="small" />
-        <Typography.Text type="secondary">{t.phones.loading}</Typography.Text>
-      </Flex>
-    );
+    content = <FirstLoad rows={1} />;
   } else if (status === 'forbidden') {
     content = <Typography.Text type="secondary">{t.noPermissionAction}</Typography.Text>;
   } else if (status === 'failed' || phones === undefined) {
@@ -200,39 +207,41 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
   } else if (phones.items.length === 0) {
     content = <Typography.Text type="secondary">{t.phones.empty}</Typography.Text>;
   } else {
+    // Each number keeps its 【删除】 beside it instead of at the far end of a wide row.
     content = (
-      <List<AlertPhone>
-        size="small"
-        bordered
-        dataSource={phones.items}
-        rowKey="phone_id"
-        renderItem={(phone) => (
-          <List.Item
-            actions={[
-              <Button
-                key="remove"
-                type="link"
-                danger
-                size="small"
-                onClick={() => {
-                  setNotice(undefined);
-                  setRemoving(phone);
-                }}
-              >
-                {t.phones.remove}
-              </Button>,
-            ]}
-          >
+      <Flex wrap role="list" gap="0 var(--space-6)">
+        {phones.items.map((phone) => (
+          <Flex key={phone.phone_id} role="listitem" align="center" gap={8} style={{ height: 36 }}>
             <Typography.Text>{phone.phone_masked}</Typography.Text>
-          </List.Item>
-        )}
-      />
+            <Button
+              {...ROW_ACTION}
+              aria-label={t.phones.removeOf(phone.phone_masked)}
+              onClick={() => {
+                setNotice(undefined);
+                setRemoving(phone);
+              }}
+            >
+              {t.phones.remove}
+            </Button>
+          </Flex>
+        ))}
+      </Flex>
     );
   }
 
   return (
     <Card
-      title={t.phones.title}
+      title={
+        <Flex align="baseline" gap={8} wrap>
+          {t.phones.title}
+          <Typography.Text
+            type="secondary"
+            style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
+          >
+            {t.phones.description}
+          </Typography.Text>
+        </Flex>
+      }
       extra={
         status === 'ready' ? (
           <Button
@@ -247,7 +256,7 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
       }
     >
       <Flex vertical gap={12}>
-        <Typography.Text type="secondary">{t.phones.description}</Typography.Text>
+        {toastHolder}
         {notice === undefined ? null : (
           <Alert
             type={notice.type}
@@ -306,7 +315,7 @@ function AddPhoneDialog({
   const [reason, setReason] = useState('');
   const [phoneError, setPhoneError] = useState<string>();
   const [reasonError, setReasonError] = useState<string>();
-  const [message, setMessage] = useState<string>();
+  const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
   const alive = useAlive();
 
@@ -327,14 +336,14 @@ function AddPhoneDialog({
     setBusy(false);
     if (outcome.kind === 'phone') setPhoneError(outcome.text);
     else if (outcome.kind === 'reason') setReasonError(outcome.text);
-    else if (outcome.kind === 'message') setMessage(outcome.text);
+    else if (outcome.kind === 'message') setRefusal(outcome.text);
   };
 
   const submit = () => {
     if (busy) return;
     const value = phone.trim();
     const note = reason.trim();
-    setMessage(undefined);
+    setRefusal(undefined);
     setPhoneError(value === '' ? t.phones.phoneRequired : undefined);
     setReasonError(codePointLength(note) > REASON_MAX ? t.reasonInvalid : undefined);
     if (value === '' || codePointLength(note) > REASON_MAX) return;
@@ -346,11 +355,11 @@ function AddPhoneDialog({
   return (
     <Modal
       open
-      centered
-      width={480}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
+      styles={{ body: DIALOG_BODY }}
       title={t.phones.addTitle}
       destroyOnHidden
-      maskClosable={false}
       closable={!busy}
       keyboard={!busy && phone === '' && reason === ''}
       onCancel={() => {
@@ -366,9 +375,16 @@ function AddPhoneDialog({
       ]}
     >
       <Flex vertical gap={12}>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {refusal === undefined ? null : (
+          <Alert type={refusalType(refusal)} showIcon message={refusal} />
+        )}
         <Form layout="vertical" component={false}>
-          <Form.Item label={t.phones.phoneLabel} htmlFor={phoneId} {...fieldStatus(phoneError)}>
+          <Form.Item
+            label={t.phones.phoneLabel}
+            htmlFor={phoneId}
+            required
+            {...fieldStatus(phoneError)}
+          >
             <Input
               id={phoneId}
               value={phone}
@@ -413,7 +429,7 @@ function RemovePhoneDialog({
   readonly onClose: () => void;
   readonly onRemove: (phone: AlertPhone, stepUpToken: string) => Promise<RemoveOutcome>;
 }): ReactElement | null {
-  const [message, setMessage] = useState<string>();
+  const [refusal, setRefusal] = useState<string>();
   const [busy, setBusy] = useState(false);
   const alive = useAlive();
 
@@ -432,12 +448,12 @@ function RemovePhoneDialog({
       return;
     }
     setBusy(false);
-    if (outcome.kind === 'message') setMessage(outcome.text);
+    if (outcome.kind === 'message') setRefusal(outcome.text);
   };
 
   const submit = () => {
     if (busy) return;
-    setMessage(undefined);
+    setRefusal(undefined);
     stepUp.ask({
       operation: t.phones.removeOperation(phone.phone_masked),
       run: (token) => void run(token),
@@ -449,11 +465,11 @@ function RemovePhoneDialog({
   return (
     <Modal
       open
-      centered
-      width={480}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
+      styles={{ body: DIALOG_BODY }}
       title={t.phones.removeTitle}
       destroyOnHidden
-      maskClosable={false}
       closable={!busy}
       keyboard={!busy}
       onCancel={() => {
@@ -469,7 +485,9 @@ function RemovePhoneDialog({
       ]}
     >
       <Flex vertical gap={12}>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {refusal === undefined ? null : (
+          <Alert type={refusalType(refusal)} showIcon message={refusal} />
+        )}
         <Typography.Paragraph style={{ margin: 0 }}>
           {t.phones.removeConfirm(phone.phone_masked)}
         </Typography.Paragraph>

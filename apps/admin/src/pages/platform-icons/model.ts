@@ -1,4 +1,5 @@
 import type { Schema } from '@couli/contracts-ts';
+import type { StatusMapping } from '../../components/status-tag/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 
 export type Icon = Schema<'AdminPlatformIcon'>;
@@ -14,9 +15,30 @@ export interface Confirmation {
 }
 export type ActionError =
   | { readonly kind: 'conflict'; readonly latest?: Icon }
-  | { readonly kind: 'version' | 'source' | 'failed' };
+  | { readonly kind: 'version' | 'source' }
+  | { readonly kind: 'failed'; readonly message: string };
 
-export function time(iso: string | null, full = false): string {
+export const SOURCE_STATUS = {
+  registered: { label: t.registered, color: 'success' },
+  missing: { label: t.missing, color: 'warning' },
+} satisfies StatusMapping;
+
+export const VERSION_STATUS = {
+  live: { label: t.current, color: 'success' },
+  draft: { label: t.draft, color: 'warning' },
+  published: { label: t.published, color: 'default' },
+  publishable: { label: t.publishable, color: 'default' },
+} satisfies StatusMapping;
+
+/** The chosen file in the upload dialog. */
+export const FILE_STATUS = {
+  uploading: { label: t.uploading, color: 'processing' },
+  cleaned: { label: t.cleaned, color: 'warning' },
+  failed: { label: t.failedTag, color: 'error' },
+} satisfies StatusMapping;
+
+/** YYYY-MM-DD HH:mm in Beijing time. */
+export function time(iso: string | null): string {
   if (iso === null) return t.dash;
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return t.dash;
@@ -31,7 +53,7 @@ export function time(iso: string | null, full = false): string {
   }).formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((item) => item.type === type)?.value ?? '';
-  return `${full ? `${part('year')}-` : ''}${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`;
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`;
 }
 
 export function currentLabel(icon: Icon): string {

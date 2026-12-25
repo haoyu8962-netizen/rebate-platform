@@ -386,7 +386,7 @@ it('the read of the page a reread went back to stays silent when it fails, and t
   await act(async () => {
     await Promise.resolve();
   });
-  expect(screen.queryByText(t.loadFailedTitle)).toBeNull();
+  expect(screen.queryByText(`${t.name}加载失败`)).toBeNull();
   expect(screen.getByText(lone.id)).toBeTruthy();
   // The next reread goes ahead (page 1, same filters) and shows its rows.
   act(() => {
@@ -394,6 +394,6 @@ it('the read of the page a reread went back to stays silent when it fails, and t
   });
   await waitFor(() => expect(screen.getByText(first[0]!.id)).toBeTruthy());
   expect(screen.queryByText(lone.id)).toBeNull();
-  expect(screen.queryByText(t.loadFailedTitle)).toBeNull();
+  expect(screen.queryByText(`${t.name}加载失败`)).toBeNull();
   expect(new URLSearchParams(searches[searches.length - 1]).get('page')).toBe('1');
 });

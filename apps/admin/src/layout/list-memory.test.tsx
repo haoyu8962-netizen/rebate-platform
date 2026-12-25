@@ -14,6 +14,7 @@ import {
   FROM_LIST,
   ListInstance,
   ListMemoryProvider,
+  WHOLE_ADDRESS,
   listResetState,
   looksLikeMobile,
   useBackToList,
@@ -425,3 +426,23 @@ it('[AC-ADMUX-S2-5-UNIT#2] 带分隔的手机号不写网址也不进 history.st
   expect(window.location.search).toBe('?page=2');
   expect(JSON.stringify(window.history.state)).not.toMatch(/138\D?1234/);
 });
+
+it.each(['browser', 'memory'] as const)(
+  '[AC-ADMUI-SH3-UNIT#5] %s：站内链接带 WHOLE_ADDRESS 时读全部键，不带时仍只读 entryKeys',
+  (router) => {
+    const shell = <Shell router={router} />;
+    render(
+      router === 'browser' ? (
+        <BrowserRouter>{shell}</BrowserRouter>
+      ) : (
+        <MemoryRouter>{shell}</MemoryRouter>
+      ),
+    );
+    act(() => void probe.navigateTo!('/list?status=A&page=2'));
+    expect(probe.address!.initial).toEqual({ status: 'A' });
+    act(() => void probe.navigateTo!('/other'));
+    act(() => void probe.navigateTo!('/list?status=A&page=2', { state: WHOLE_ADDRESS }));
+    expect(probe.address!.initial).toEqual({ status: 'A', page: '2' });
+    expect(probe.address!.restoring).toBe(false);
+  },
+);

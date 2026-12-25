@@ -1,7 +1,9 @@
 // Audit log helpers: Beijing-time display and input, the list query (contract parameter names,
-// empty values left out) and the before / after difference rows. No copy lives here
-// (texts/audit-logs.ts).
+// empty values left out), names of the recorded codes and the before / after difference rows. No
+// copy lives here (texts/audit-logs.ts).
 import type { Schema } from '@couli/contracts-ts';
+import { AdminApiError } from '../../providers/data/index.ts';
+import { AUDIT_ACTIONS, AUDIT_FIELDS, AUDIT_TARGET_TYPES } from '../../texts/audit-logs.ts';
 
 export type AuditRow = Schema<'AdminAuditLogListItem'>;
 export type AuditDetail = Schema<'AdminAuditLog'>;
@@ -51,8 +53,33 @@ export function beijingInput(value: string): string | undefined {
   return iso;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A target id may also be a readable key (a switch, a platform): only a UUID is shortened. */
+export function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
+function own(names: Readonly<Record<string, string>>, code: string): string | undefined {
+  return Object.hasOwn(names, code) ? names[code] : undefined;
+}
+
+export const actionName = (code: string): string | undefined => own(AUDIT_ACTIONS, code);
+export const targetTypeName = (code: string): string | undefined => own(AUDIT_TARGET_TYPES, code);
+export const fieldName = (code: string): string | undefined => own(AUDIT_FIELDS, code);
+
+const TYPE_CODES: ReadonlyMap<string, string> = new Map(
+  Object.entries(AUDIT_TARGET_TYPES).map(([code, name]) => [name, code]),
+);
+
+/** The code of an object type given by its Chinese name; any other text is taken as the code. */
+function targetTypeCode(text: string): string {
+  return TYPE_CODES.get(text.trim()) ?? text.trim();
+}
+
 export interface FilterDraft {
   readonly actor: string;
+  /** As shown in the box: the Chinese name of a known type, otherwise its code. */
   readonly targetType: string;
   readonly targetId: string;
   readonly permission: string | undefined;
@@ -77,7 +104,7 @@ export type DraftResult =
 export function filtersOf(draft: FilterDraft): DraftResult {
   const filters: { -readonly [K in keyof AuditFilters]: AuditFilters[K] } = {};
   const actor = draft.actor.trim();
-  const targetType = draft.targetType.trim();
+  const targetType = targetTypeCode(draft.targetType);
   const targetId = draft.targetId.trim();
   if (actor !== '') filters.actor_id = actor;
   if (targetType !== '') filters.target_type = targetType;
@@ -122,13 +149,18 @@ export function addressOf(draft: FilterDraft, page: number): Record<string, stri
   };
   return {
     actor: value(draft.actor),
-    target_type: value(draft.targetType),
+    target_type: value(targetTypeCode(draft.targetType)),
     target_id: value(draft.targetId),
     permission: value(draft.permission),
     from: value(draft.from),
     to: value(draft.to),
     page: page > 1 ? String(page) : undefined,
   };
+}
+
+/** The date boxes read `YYYY-MM-DD HH:mm:ss`; an address may also have a `T` between the two. */
+function pickerText(value: string | undefined): string {
+  return (value ?? '').replace('T', ' ');
 }
 
 /**
@@ -142,11 +174,11 @@ export function listStart(
   const permission = values['permission'];
   const draft: FilterDraft = {
     actor: values['actor'] ?? '',
-    targetType: values['target_type'] ?? '',
+    targetType: targetTypeName(values['target_type'] ?? '') ?? values['target_type'] ?? '',
     targetId: values['target_id'] ?? '',
     permission,
-    from: values['from'] ?? '',
-    to: values['to'] ?? '',
+    from: pickerText(values['from']),
+    to: pickerText(values['to']),
   };
   const result = filtersOf(draft);
   if (!result.ok || (permission !== undefined && !permissions.includes(permission)))
@@ -226,6 +258,21 @@ export function diffRows(before: unknown, after: unknown): DiffRow[] {
     },
   ];
 }
+
+/** The changed rows first; the order within each part stays. */
+export function changedFirst(rows: readonly DiffRow[]): DiffRow[] {
+  return [...rows.filter((row) => row.changed), ...rows.filter((row) => !row.changed)];
+}
+
+/**
+ * A write without a definite answer: no connection, an unreadable answer, a server failure. The
+ * provider reports a 202 as kind `http`; ask about that one first.
+ */
+export const outcomeUnknown = (cause: unknown): boolean =>
+  !(cause instanceof AdminApiError) ||
+  cause.kind !== 'api' ||
+  cause.httpStatus >= 500 ||
+  cause.code === 50000;
 
 /** Display text of one recorded value: strings as is, everything else as JSON. */
 export function valueText(value: unknown, dash: string): string {

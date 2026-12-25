@@ -2,19 +2,23 @@
 // shown as the server answered (never the list row's older copy). 30701 shows 「无记录」; nothing
 // is resent by itself; no write operation.
 import { useDataProvider } from '@refinedev/core';
-import { Button, Descriptions, Drawer, Empty, Result, Tag, Typography, theme } from 'antd';
+import { Empty, Flex, Typography } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
+import { DetailDrawer, type DetailDrawerProps } from '../../components/detail-drawer/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { inviteRewardsTexts as t } from '../../texts/invite-rewards.ts';
 import {
+  REWARD_STATUS,
   amountLabel,
   beijingTime,
   bindSourceLabel,
-  resultLabel,
+  inviteeOutcome,
+  inviterOutcome,
+  partyLabel,
   rewardUrl,
-  skipReasonLabel,
-  statusLabel,
-  statusTone,
   voidReasonLabel,
   type Reward,
 } from './model.ts';
@@ -33,7 +37,6 @@ type ReadState =
 
 export function RewardDrawer({ inviteeId, onClose }: RewardDrawerProps): ReactElement {
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   const [state, setState] = useState<ReadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -58,143 +61,114 @@ export function RewardDrawer({ inviteeId, onClose }: RewardDrawerProps): ReactEl
     };
   }, [getProvider, inviteeId, attempt]);
 
-  const code = {
-    fontFamily: token.fontFamilyCode,
-    fontSize: token.fontSizeSM,
-    overflowWrap: 'anywhere',
-  } as const;
-
-  let body: ReactElement;
-  if (state.status === 'loading') {
-    body = (
-      <Typography.Text type="secondary" role="status">
-        {t.detail.loading}
-      </Typography.Text>
-    );
-  } else if (state.status === 'not-found') {
-    body = <Empty description={t.detail.notFound} />;
-  } else if (state.status === 'forbidden') {
-    body = <Result status="403" title={t.detail.forbidden} subTitle={t.forbiddenDescription} />;
-  } else if (state.status === 'failed') {
-    body = (
-      <Result
-        status="error"
-        title={t.detail.failed}
-        subTitle={t.loadFailedDescription}
-        extra={
-          <Button
-            onClick={() => {
-              setState({ status: 'loading' });
-              setAttempt((value) => value + 1);
-            }}
-          >
-            {t.detail.retry}
-          </Button>
-        }
-      />
-    );
-  } else {
-    const { reward } = state;
-    const person = (phone: string | null, id: string) => (
-      <>
-        <Typography.Text>{phone ?? t.dash}</Typography.Text>
-        <br />
-        <Typography.Text type="secondary" style={code}>
-          {id}
-        </Typography.Text>
-      </>
-    );
-    body = (
-      <Descriptions
-        column={1}
-        size="small"
-        bordered
-        items={[
-          {
-            key: 'invitee',
-            label: t.detail.invitee,
-            children: person(reward.invitee_phone_masked, reward.invitee_id),
-          },
-          {
-            key: 'inviter',
-            label: t.detail.inviter,
-            children: person(reward.inviter_phone_masked, reward.inviter_id),
-          },
-          { key: 'amount', label: t.detail.amount, children: amountLabel(reward.amount_fen) },
-          {
-            key: 'days',
-            label: t.detail.eligibilityDays,
-            children: t.detail.days(reward.eligibility_days),
-          },
-          { key: 'source', label: t.detail.source, children: bindSourceLabel(reward.bind_source) },
-          {
-            key: 'qualified',
-            label: t.detail.qualifiedAt,
-            children: beijingTime(reward.qualified_at),
-          },
-          {
-            key: 'order',
-            label: t.detail.triggerOrder,
-            children:
-              reward.trigger_order_id === null ? (
-                t.dash
-              ) : (
-                <Typography.Text style={code}>{reward.trigger_order_id}</Typography.Text>
-              ),
-          },
-          {
-            key: 'triggered',
-            label: t.detail.triggeredAt,
-            children: beijingTime(reward.triggered_at),
-          },
-          {
-            key: 'status',
-            label: t.detail.status,
-            children: (
-              <Tag color={statusTone(reward.status)} style={{ marginInlineEnd: 0 }}>
-                {statusLabel(reward.status)}
-              </Tag>
-            ),
-          },
-          ...(reward.status === 'voided'
-            ? [
-                {
-                  key: 'void',
-                  label: t.detail.voidReason,
-                  children: voidReasonLabel(reward.void_reason),
-                },
-              ]
-            : []),
-          // Each party only with its own result and reason (BR-INV-24 ③).
-          {
-            key: 'inviterResult',
-            label: t.detail.inviterResult,
-            children: resultLabel(reward.inviter_result),
-          },
-          {
-            key: 'inviterReason',
-            label: t.detail.inviterSkipReason,
-            children: skipReasonLabel(reward.inviter_skip_reason),
-          },
-          {
-            key: 'inviteeResult',
-            label: t.detail.inviteeResult,
-            children: resultLabel(reward.invitee_result),
-          },
-          {
-            key: 'inviteeReason',
-            label: t.detail.inviteeSkipReason,
-            children: skipReasonLabel(reward.invitee_skip_reason),
-          },
-          { key: 'granted', label: t.detail.grantedAt, children: beijingTime(reward.granted_at) },
-        ]}
-      />
-    );
-  }
-
   return (
-    <Drawer open width={520} title={t.detail.title} onClose={onClose} destroyOnHidden>
-      {body}
-    </Drawer>
+    <DetailDrawer
+      open
+      title={t.detail.title}
+      groups={state.status === 'ready' ? groupsOf(state.reward) : []}
+      onClose={onClose}
+    >
+      {state.status === 'loading' ? <FirstLoad rows={8} /> : null}
+      {state.status === 'not-found' ? <Empty description={t.detail.notFound} /> : null}
+      {state.status === 'forbidden' ? <Forbidden name={t.object} /> : null}
+      {state.status === 'failed' ? (
+        <ListFailed
+          name={t.object}
+          onRetry={() => {
+            setState({ status: 'loading' });
+            setAttempt((value) => value + 1);
+          }}
+        />
+      ) : null}
+    </DetailDrawer>
   );
+}
+
+function person(phone: string | null, id: string): ReactElement {
+  return (
+    <Flex vertical>
+      <Typography.Text>{phone ?? t.dash}</Typography.Text>
+      <IdText value={id} full />
+    </Flex>
+  );
+}
+
+function groupsOf(reward: Reward): DetailDrawerProps['groups'] {
+  return [
+    {
+      key: 'result',
+      title: t.detail.groups.result,
+      fields: [
+        {
+          key: 'status',
+          label: t.detail.status,
+          value: <StatusTag value={reward.status} mapping={REWARD_STATUS} />,
+        },
+        ...(reward.status === 'voided'
+          ? [
+              {
+                key: 'void',
+                label: t.detail.voidReason,
+                value: voidReasonLabel(reward.void_reason),
+              },
+            ]
+          : []),
+        { key: 'amount', label: t.detail.amount, value: amountLabel(reward.amount_fen) },
+        // Each party only with its own result and reason (BR-INV-24 ③).
+        {
+          key: 'inviteeResult',
+          label: t.detail.inviteeResult,
+          value: partyLabel(inviteeOutcome(reward)),
+        },
+        {
+          key: 'inviterResult',
+          label: t.detail.inviterResult,
+          value: partyLabel(inviterOutcome(reward)),
+        },
+        { key: 'granted', label: t.detail.grantedAt, value: beijingTime(reward.granted_at) },
+      ],
+    },
+    {
+      key: 'parties',
+      title: t.detail.groups.parties,
+      fields: [
+        {
+          key: 'invitee',
+          label: t.detail.invitee,
+          value: person(reward.invitee_phone_masked, reward.invitee_id),
+        },
+        {
+          key: 'inviter',
+          label: t.detail.inviter,
+          value: person(reward.inviter_phone_masked, reward.inviter_id),
+        },
+        { key: 'source', label: t.detail.source, value: bindSourceLabel(reward.bind_source) },
+      ],
+    },
+    {
+      key: 'trigger',
+      title: t.detail.groups.trigger,
+      fields: [
+        {
+          key: 'qualified',
+          label: t.detail.qualifiedAt,
+          value: beijingTime(reward.qualified_at),
+        },
+        {
+          key: 'days',
+          label: t.detail.eligibilityDays,
+          value: t.detail.days(reward.eligibility_days),
+        },
+        {
+          key: 'order',
+          label: t.detail.triggerOrder,
+          value:
+            reward.trigger_order_id === null ? null : (
+              <IdText value={reward.trigger_order_id} full />
+            ),
+        },
+        { key: 'triggered', label: t.detail.triggeredAt, value: beijingTime(reward.triggered_at) },
+      ],
+    },
+  ];
 }

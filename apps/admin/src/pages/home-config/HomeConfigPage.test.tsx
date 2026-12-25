@@ -57,7 +57,11 @@ function ok(data: unknown): Response {
 }
 
 /** The default home configuration page in the shell; gives the paths requested. */
-async function mount(page = PAGE, newest = draft(8)): Promise<string[]> {
+async function mount(
+  page = PAGE,
+  newest = draft(8),
+  refuse: Readonly<Record<string, () => Response>> = {},
+): Promise<string[]> {
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
     media,
@@ -82,6 +86,8 @@ async function mount(page = PAGE, newest = draft(8)): Promise<string[]> {
   const fetch: typeof globalThis.fetch = async (input) => {
     const { pathname } = new URL(String(input));
     paths.push(pathname);
+    const refusal = refuse[pathname];
+    if (refusal !== undefined) return refusal();
     const data = answers.get(pathname);
     if (data === undefined) throw new TypeError('connection reset');
     return ok(data);
@@ -201,3 +207,41 @@ it.each<{ id: number; reason: string; page: PageConfig; newest: PageVersion }>([
     expect(screen.queryByRole('note')).toBeNull();
   },
 );
+
+const primary = (name: string) =>
+  screen.getByRole('button', { name }).classList.contains('ant-btn-primary');
+
+it('[AC-ADMUI-CT3-UNIT#1] the one primary button follows the state: save while edited, publish when saved', async () => {
+  await mount();
+  expect([primary(t.actions.save), primary(t.actions.publish)]).toEqual([false, true]);
+  await edit();
+  expect([primary(t.actions.save), primary(t.actions.publish)]).toEqual([true, false]);
+});
+
+it('[AC-ADMUI-CT3-UNIT#2] text that is not JSON: the reason under the editor, which gets the focus; an edit clears it', async () => {
+  const paths = await mount();
+  await act(async () => {
+    fireEvent.change(editor(), { target: { value: '{}' } });
+  });
+  const sent = paths.length;
+  await press(screen.getByRole('button', { name: t.actions.save }));
+  expect(await screen.findByText(t.editor.notArray)).toBeTruthy();
+  expect(editor().getAttribute('aria-invalid')).toBe('true');
+  expect(document.activeElement).toBe(editor());
+  expect(paths).toHaveLength(sent);
+  await edit();
+  expect(editor().getAttribute('aria-invalid')).toBeNull();
+});
+
+it('[AC-ADMUI-CT3-UNIT#3] a refused publish keeps the dialog open with the reason; it names the page and what follows', async () => {
+  const refused = () =>
+    Response.json({ code: 42901, msg: '', data: null, trace_id: 't' }, { status: 429 });
+  await mount(PAGE, draft(8), { [`${pageUrl('home')}/publish`]: refused });
+  await press(screen.getByRole('button', { name: t.actions.publish }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('首页（home）')).toBeTruthy();
+  expect(within(dialog).getByText(t.publish.grayEffect(8, 10, 4))).toBeTruthy();
+  await press(within(dialog).getByRole('button', { name: t.publish.submit }));
+  expect(await within(dialog).findByText(t.errors.rateLimited)).toBeTruthy();
+  expect(screen.getByRole('dialog')).toBe(dialog);
+});

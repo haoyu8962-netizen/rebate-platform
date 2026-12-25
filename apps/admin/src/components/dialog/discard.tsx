@@ -1,0 +1,53 @@
+// The way out of a dialog that takes input: once something is typed, 【取消】 (and the close icon)
+// asks before it is thrown away. Esc has to be off meanwhile (`keyboard={!dirty}` of the Modal).
+import { Button, Popconfirm } from 'antd';
+import { useState, type ReactElement } from 'react';
+import { componentsTexts } from '../../texts/components.ts';
+
+const t = componentsTexts.discard;
+
+export interface DiscardOptions {
+  /** The dialog holds input that closing would lose. */
+  readonly dirty: boolean;
+  readonly disabled?: boolean;
+  /** The words of the button. */
+  readonly text: string;
+  readonly onClose: () => void;
+}
+
+export function useDiscard({ dirty, disabled = false, text, onClose }: DiscardOptions): {
+  /** `onCancel` of the Modal. */
+  readonly close: () => void;
+  /** 【取消】 of the footer. */
+  readonly button: ReactElement;
+} {
+  const [asking, setAsking] = useState(false);
+  const close = () => {
+    if (disabled) return;
+    if (dirty) setAsking(true);
+    else onClose();
+  };
+  return {
+    close,
+    button: (
+      <Popconfirm
+        open={asking && dirty && !disabled}
+        title={t.title}
+        okText={t.ok}
+        cancelText={t.keep}
+        okButtonProps={{ danger: true }}
+        onConfirm={() => {
+          setAsking(false);
+          onClose();
+        }}
+        onOpenChange={(open) => {
+          if (!open) setAsking(false);
+        }}
+      >
+        <Button autoInsertSpace={false} disabled={disabled} onClick={close}>
+          {text}
+        </Button>
+      </Popconfirm>
+    ),
+  };
+}

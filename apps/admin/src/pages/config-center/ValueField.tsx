@@ -1,18 +1,18 @@
 // New-value control of one configuration item, chosen by the row's value_type: InputNumber
 // (string mode: the text is checked as typed, never rounded), Switch, Select over the server's
 // options only, Input, or a JSON TextArea. Validation uses the same parser as the save.
-import { Form, Input, InputNumber, Select, Switch, Typography, theme } from 'antd';
+import { Form, Input, InputNumber, Select, Switch, theme } from 'antd';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import type { SelectProps } from 'antd';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
-  unchangedInput,
-  fenLabel,
+  convertedLabel,
   isMoney,
+  optionLabel,
   parseInput,
   sameValue,
+  unchangedInput,
   unitOf,
-  valueLabel,
   type ConfigRow,
   type FieldValue,
 } from './model.ts';
@@ -21,19 +21,11 @@ export interface ValueFieldProps {
   readonly row: ConfigRow;
   /** Form field path of the control. */
   readonly name: string | readonly string[];
-  readonly label: ReactNode;
+  readonly label?: ReactNode;
+  /** Accessible name of the control where no label is drawn. */
+  readonly ariaLabel?: string;
   /** Batch rows: an empty control leaves the item as it is; a single edit needs a new value. */
   readonly optional?: boolean;
-  readonly disabled?: boolean;
-  readonly hint?: boolean;
-}
-
-function hintOf(row: ConfigRow, raw: FieldValue): string {
-  if (isMoney(row)) {
-    const parsed = parseInput(row, raw);
-    return t.hints.money(parsed.ok ? fenLabel(parsed.value) : null);
-  }
-  return t.hints[row.value_type];
 }
 
 /**
@@ -69,9 +61,8 @@ export function ValueField({
   row,
   name,
   label,
+  ariaLabel,
   optional = false,
-  disabled = false,
-  hint = true,
 }: ValueFieldProps): ReactElement {
   const { token } = theme.useToken();
   const path = typeof name === 'string' ? name : [...name];
@@ -89,12 +80,19 @@ export function ValueField({
   ];
   const form = Form.useFormInstance();
   const current = Form.useWatch(path, form) as FieldValue;
-  const extra = hint ? (
-    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-      {hintOf(row, current)}
-    </Typography.Text>
-  ) : undefined;
-  const common = { name: path, label, rules, extra } as const;
+  const parsed = parseInput(row, current);
+  const converted = parsed.ok ? convertedLabel(row, parsed.value) : null;
+  const extra = converted === null ? undefined : t.converted(converted);
+  const placeholder = optional ? t.batchDrawer.unchanged : t.drawer.newValuePlaceholder;
+  // A batch row is laid out by its table: no margin of its own.
+  const common = {
+    name: path,
+    label,
+    rules,
+    extra,
+    ...(optional ? { style: { marginBottom: 0 } } : {}),
+  } as const;
+  const control = ariaLabel === undefined ? {} : { 'aria-label': ariaLabel };
   switch (row.value_type) {
     case 'number': {
       if (isMoney(row))
@@ -106,8 +104,8 @@ export function ValueField({
               role="spinbutton"
               inputMode="decimal"
               autoComplete="off"
-              disabled={disabled}
-              placeholder={valueLabel(row, row.value)}
+              {...control}
+              placeholder={placeholder}
               suffix={t.drawer.yuan}
             />
           </Form.Item>
@@ -119,8 +117,8 @@ export function ValueField({
             stringMode
             controls={false}
             keyboard={false}
-            disabled={disabled}
-            placeholder={valueLabel(row, row.value)}
+            {...control}
+            placeholder={placeholder}
             {...(unit === '' ? {} : { suffix: unit })}
             style={{ width: '100%' }}
           />
@@ -130,29 +128,35 @@ export function ValueField({
     case 'boolean':
       return (
         <Form.Item {...common} valuePropName="checked">
-          <Switch disabled={disabled} />
+          <Switch {...control} />
         </Form.Item>
       );
     case 'enum':
       return (
         <Form.Item {...common}>
           <EnumSelect
-            disabled={disabled}
-            options={(row.options ?? []).map((option) => ({ value: option, label: option }))}
+            {...control}
+            placeholder={placeholder}
+            allowClear={optional}
+            style={{ width: '100%' }}
+            options={(row.options ?? []).map((option) => ({
+              value: option,
+              label: optionLabel(option),
+            }))}
           />
         </Form.Item>
       );
     case 'string':
       return (
         <Form.Item {...common}>
-          <Input disabled={disabled} />
+          <Input {...control} />
         </Form.Item>
       );
     case 'object':
       return (
         <Form.Item {...common}>
           <Input.TextArea
-            disabled={disabled}
+            {...control}
             autoSize={{ minRows: 3, maxRows: 10 }}
             style={{ fontFamily: token.fontFamilyCode, fontSize: 12 }}
           />

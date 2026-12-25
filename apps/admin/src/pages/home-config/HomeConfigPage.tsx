@@ -5,11 +5,13 @@
 // `expected_revision` as last read; one write at a time, and after it the detail is read again so
 // the next write uses the new revision. 20902 → re-read, the editor text is kept, nothing is
 // resent; an unknown result (network, unreadable answer, 5xxxx) is reported and re-read, never
-// resent; 20001 lists `data.fields` path by path. All requests go through the data provider.
+// resent; 20001 lists `data.fields` path by path; a refusal leaves the dialog open
+// with the reason. All requests go through the data provider.
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Card, Flex, Modal, Result, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Input, Modal, message, theme, type GetRef } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { DelayedSpin } from '../../components/loading/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
@@ -24,6 +26,7 @@ import {
   codeOf,
   defaultPageKey,
   fieldsOf,
+  pageLabel,
   parseSections,
   sectionsText,
   serverMessage,
@@ -63,7 +66,7 @@ type WriteOp =
   | { readonly kind: 'preview'; readonly version: number };
 
 interface Notice {
-  readonly type: 'success' | 'error' | 'warning' | 'info';
+  readonly type: 'error' | 'warning' | 'info';
   readonly text: string;
   readonly fields?: readonly string[];
   readonly reload?: boolean;
@@ -104,6 +107,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const dirty = text !== baseline;
   useUnsavedFlag(dirty);
   const [leaveModal, leaveHolder] = Modal.useModal();
+  const [toast, toastHolder] = message.useMessage();
   const [blocks, setBlocks] = useState<readonly BlockSummary[]>([]);
   const [blocksStale, setBlocksStale] = useState(false);
   const [basedOn, setBasedOn] = useState<number | null>(null);
@@ -114,6 +118,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const [dialog, setDialog] = useState<Dialog>();
   const [writing, setWritingState] = useState(false);
   const [notice, setNotice] = useState<Notice>();
+  /** Why the server refused the write of the open dialog. */
+  const [refusal, setRefusal] = useState<Notice>();
+  const [textError, setTextError] = useState<string>();
+  const textArea = useRef<GetRef<typeof Input.TextArea>>(null);
   const [preview, setPreview] = useState<PreviewToken | null>(null);
   const writingRef = useRef(false);
   const loadSequence = useRef(0);
@@ -335,6 +343,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     setPageKey(key);
     setSwitching(true);
     setNotice(undefined);
+    setTextError(undefined);
     setPreview(null);
     setDetail(null);
     setVersions(EMPTY_VERSIONS);
@@ -352,7 +361,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     );
   };
 
-  const successText = (op: WriteOp, result: unknown): string => {
+  const successText = (op: Exclude<WriteOp, { kind: 'preview' }>, result: unknown): string => {
     switch (op.kind) {
       case 'save':
         return t.success.saved((result as PageVersion).version);
@@ -364,8 +373,6 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         return op.percent === 100 ? t.success.full(op.version) : t.success.adjusted(op.percent);
       case 'rollback':
         return op.stop ? t.success.stopped(op.version) : t.success.rolledBack(op.version);
-      case 'preview':
-        return t.success.preview(op.version);
     }
   };
 
@@ -375,6 +382,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     const revision = page?.revision ?? 0;
     setWriting(true);
     setNotice(undefined);
+    setRefusal(undefined);
     try {
       let result: unknown;
       if (op.kind === 'save') {
@@ -395,8 +403,9 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           method: 'post',
           payload: { version: op.version },
         });
-        result = response.data;
+        // The preview card itself says it worked.
         setPreview(response.data);
+        return;
       } else {
         const payload =
           op.kind === 'publish'
@@ -413,42 +422,40 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         setPage(response.data);
       }
       setDialog(undefined);
-      setNotice({ type: 'success', text: successText(op, result) });
-      if (op.kind !== 'preview') {
-        const ok = await reread(key);
-        if (!ok)
-          setNotice({
-            type: 'warning',
-            text: `${successText(op, result)} ${t.errors.rereadFailed}`,
-            reload: true,
-          });
-      }
+      void toast.success({ key: 'done', content: successText(op, result) });
+      const ok = await reread(key);
+      if (!ok)
+        setNotice({
+          type: 'warning',
+          text: `${successText(op, result)} ${t.errors.rereadFailed}`,
+          reload: true,
+        });
     } catch (cause) {
-      setDialog(undefined);
+      const refuse = op.kind === 'save' || op.kind === 'preview' ? setNotice : setRefusal;
       const code = codeOf(cause);
       if (code === 10403) {
+        setDialog(undefined);
         setNotice({ type: 'error', text: t.errors.forbidden });
         setStatus('forbidden');
       } else if (code === 20902 || writeOutcomeUnknown(cause)) {
-        const message = code === 20902 ? t.errors.conflict : t.errors.unknown;
-        setNotice({ type: code === 20902 ? 'error' : 'warning', text: message });
+        // What the dialog was opened on may no longer hold.
+        setDialog(undefined);
+        const reason = code === 20902 ? t.errors.conflict : t.errors.unknown;
+        setNotice({ type: code === 20902 ? 'error' : 'warning', text: reason });
         const ok = await reread(key);
         if (!ok)
-          setNotice({ type: 'error', text: `${message} ${t.errors.rereadFailed}`, reload: true });
+          setNotice({ type: 'error', text: `${reason} ${t.errors.rereadFailed}`, reload: true });
       } else if (code === 20001) {
         const fields = fieldsOf(cause);
-        setNotice(
+        refuse(
           fields.length === 0
             ? { type: 'error', text: t.errors.invalidNoFields }
             : { type: 'error', text: t.errors.invalid, fields },
         );
       } else if (code === 42901) {
-        setNotice({ type: 'error', text: t.errors.rateLimited });
+        refuse({ type: 'error', text: t.errors.rateLimited });
       } else {
-        setNotice({
-          type: 'error',
-          text: t.errors.failed(serverMessage(cause)),
-        });
+        refuse({ type: 'error', text: t.errors.failed(serverMessage(cause)) });
       }
     } finally {
       setWriting(false);
@@ -459,7 +466,9 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     if (writingRef.current) return;
     const parsed = parseSections(text);
     if (!parsed.ok) {
-      setNotice({ type: 'error', text: parsed.message });
+      setNotice(undefined);
+      setTextError(parsed.message);
+      textArea.current?.focus();
       return;
     }
     void perform({ kind: 'save', sections: parsed.sections, text });
@@ -468,11 +477,13 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const openDialog = (next: Dialog) => {
     if (writingRef.current) return;
     setNotice(undefined);
+    setRefusal(undefined);
     setDialog(next);
   };
 
   const openHistory = () => {
     if (writingRef.current) return;
+    setNotice(undefined);
     setView('history');
     setDetail(null);
     void loadVersions(pageKey, 1);
@@ -495,29 +506,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
 
   const noticeNode =
     notice === undefined ? null : (
-      <Alert
-        type={notice.type}
-        showIcon
-        closable
-        message={notice.text}
-        description={
-          notice.fields === undefined ? undefined : (
-            <ul style={{ margin: 0, paddingInlineStart: 20 }}>
-              {notice.fields.map((field) => (
-                <li key={field}>
-                  <Typography.Text>{field}</Typography.Text>
-                </li>
-              ))}
-            </ul>
-          )
-        }
-        action={
-          notice.reload === true ? (
-            <Button size="small" disabled={writing} onClick={reloadNow}>
-              {t.actions.reload}
-            </Button>
-          ) : undefined
-        }
+      <NoticeBar
+        notice={notice}
+        busy={writing}
+        onReload={reloadNow}
         onClose={() => setNotice(undefined)}
       />
     );
@@ -525,90 +517,73 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   if (status === 'forbidden')
     return (
       <Flex vertical gap={16}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
+        <PageHeader title={t.title} />
         {noticeNode}
         <Card>
-          <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+          <Forbidden name={t.title} />
         </Card>
       </Flex>
     );
-  if (status === 'loading')
+  if (status !== 'ready')
     return (
-      <Flex vertical gap={16} aria-busy>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        <Card aria-busy>
-          <Flex align="center" gap={8} role="status">
-            <DelayedSpin size="small" />
-            <Typography.Text type="secondary">{t.loading}</Typography.Text>
-          </Flex>
-        </Card>
-      </Flex>
-    );
-  if (status === 'failed')
-    return (
-      <Flex vertical gap={16}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
+      <Flex vertical gap={16} aria-busy={status === 'loading'}>
+        <PageHeader title={t.title} />
         <Card>
-          <Result
-            status="error"
-            title={t.loadFailedTitle}
-            subTitle={t.loadFailedDescription}
-            extra={<Button onClick={retry}>{t.actions.retry}</Button>}
-          />
+          {status === 'loading' ? (
+            <FirstLoad rows={8} />
+          ) : (
+            <ListFailed name={t.title} onRetry={retry} />
+          )}
         </Card>
       </Flex>
     );
 
   const gray = page?.gray_version ?? null;
   let modal: ReactElement | null = null;
+  const common = {
+    page: pageLabel(pageKey),
+    writing,
+    refusal: refusal === undefined ? null : <NoticeBar notice={refusal} busy={writing} />,
+    onCancel: () => setDialog(undefined),
+  };
   if (dialog?.kind === 'publish')
     modal = (
       <PublishModal
+        {...common}
         version={dialog.version}
         dirty={dirty}
-        hasCurrent={page !== null && page.current_version !== null}
-        writing={writing}
-        onCancel={() => setDialog(undefined)}
+        current={page?.current_version ?? null}
         onSubmit={(percent) => void perform({ kind: 'publish', version: dialog.version, percent })}
       />
     );
   else if (dialog?.kind === 'adjust' && gray !== null && page !== null)
     modal = (
       <GrayModal
+        {...common}
         version={gray}
-        current={page.gray_percent}
-        writing={writing}
-        onCancel={() => setDialog(undefined)}
+        percent={page.gray_percent}
         onSubmit={(percent) => void perform({ kind: 'adjust', version: gray, percent })}
       />
     );
   else if (dialog?.kind === 'full' && gray !== null)
     modal = (
       <ConfirmActionModal
+        {...common}
         title={t.confirm.fullTitle(gray)}
-        body={t.confirm.fullBody(gray)}
+        effect={t.confirm.fullBody(gray)}
         submit={t.confirm.fullSubmit}
         danger={false}
-        writing={writing}
-        onCancel={() => setDialog(undefined)}
         onSubmit={() => void perform({ kind: 'adjust', version: gray, percent: 100 })}
       />
     );
   else if (dialog?.kind === 'stop' && gray !== null)
     modal = (
       <ConfirmActionModal
+        {...common}
         title={t.confirm.stopTitle(gray)}
-        body={t.confirm.stopBody(gray)}
+        effect={t.confirm.stopBody(gray)}
         submit={t.confirm.stopSubmit}
         danger
-        writing={writing}
-        onCancel={() => setDialog(undefined)}
         onSubmit={() => void perform({ kind: 'rollback', version: gray, stop: true })}
       />
     );
@@ -616,12 +591,13 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     const target = dialog.version;
     modal = (
       <ConfirmActionModal
-        title={t.confirm.rollbackTitle(target)}
-        body={target === gray ? t.confirm.rollbackGrayBody(target) : t.confirm.rollbackBody(target)}
+        {...common}
+        title={
+          target === gray ? t.confirm.rollbackGrayTitle(target) : t.confirm.rollbackTitle(target)
+        }
+        effect={target === gray ? t.confirm.stopBody(target) : t.confirm.rollbackBody(target)}
         submit={t.confirm.rollbackSubmit}
         danger
-        writing={writing}
-        onCancel={() => setDialog(undefined)}
         onSubmit={() => void perform({ kind: 'rollback', version: target, stop: target === gray })}
       />
     );
@@ -630,6 +606,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   return (
     <>
       {leaveHolder}
+      {toastHolder}
       {view === 'editor' ? (
         <EditorView
           pageKeys={pageKeys}
@@ -637,6 +614,8 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           page={page}
           latest={latest}
           text={text}
+          textRef={textArea}
+          textError={textError}
           dirty={dirty}
           blocks={blocks}
           blocksStale={blocksStale}
@@ -646,7 +625,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           switching={switching}
           notice={noticeNode}
           onSelectPage={selectPage}
-          onText={applyText}
+          onText={(next) => {
+            setTextError(undefined);
+            applyText(next);
+          }}
           onSave={save}
           onPublish={() => {
             if (page?.latest_version != null)
@@ -656,6 +638,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
             if (page?.latest_version != null)
               void perform({ kind: 'preview', version: page.latest_version });
           }}
+          onClosePreview={() => setPreview(null)}
           onHistory={openHistory}
         />
       ) : (
@@ -667,6 +650,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           busy={writing}
           notice={noticeNode}
           onBack={() => {
+            setNotice(undefined);
             setView('editor');
             setDetail(null);
           }}
@@ -686,5 +670,46 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
       )}
       {modal}
     </>
+  );
+}
+
+function NoticeBar({
+  notice,
+  busy,
+  onReload,
+  onClose,
+}: {
+  readonly notice: Notice;
+  readonly busy: boolean;
+  readonly onReload?: () => void;
+  readonly onClose?: () => void;
+}): ReactElement {
+  const { token } = theme.useToken();
+  return (
+    <Alert
+      type={notice.type}
+      showIcon
+      closable={onClose !== undefined}
+      message={notice.text}
+      description={
+        notice.fields === undefined ? undefined : (
+          <ul style={{ margin: 0, paddingInlineStart: token.padding }}>
+            {notice.fields.map((field) => (
+              <li key={field}>
+                {Object.hasOwn(t.errors.fields, field) ? t.errors.fields[field] : field}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+      action={
+        notice.reload === true ? (
+          <Button size="small" disabled={busy} onClick={onReload}>
+            {t.actions.reload}
+          </Button>
+        ) : undefined
+      }
+      {...(onClose === undefined ? {} : { onClose })}
+    />
   );
 }

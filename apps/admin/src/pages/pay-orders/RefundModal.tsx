@@ -5,7 +5,14 @@
 // 且不超过可退金额时，提交按钮左侧复述本次金额（如「本次退回 ¥0.50」），便于提交前再核对一眼；按钮
 // 名保持【确认退款】。
 import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
-import { useEffect, useRef, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useDiscard,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
 import {
@@ -70,6 +77,9 @@ export function RefundModal({
 }: RefundModalProps): ReactElement {
   const [form] = Form.useForm<RefundValues>();
   const typed = Form.useWatch('amount', form);
+  const [filled, setFilled] = useState(false);
+  const content = useRef<HTMLElement>(null);
+  useRevealNotices(content, { covered: false, unknown: false, error });
   // A double click must not validate (and send) twice before the page marks the dialog sending.
   const lock = useRef(false);
 
@@ -89,6 +99,15 @@ export function RefundModal({
     codePointLength(value ?? '') > REFUND_NOTE_MAX
       ? Promise.reject(new Error(t.noteTooLong))
       : Promise.resolve();
+
+  // After an answer to a submit the dialog holds what was sent, not input to lose.
+  const dirty = filled && !sending && canSubmit && error === undefined;
+  const discard = useDiscard({
+    dirty,
+    disabled: sending,
+    text: t.cancel,
+    onClose: onCancel,
+  });
 
   const shownFen = refundSubmitFen(typed, refundable);
 
@@ -116,12 +135,13 @@ export function RefundModal({
   return (
     <Modal
       open
-      centered
-      width={520}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onCancel}
+      keyboard={!dirty}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" align="center" gap={8}>
           {shownFen === undefined ? null : (
@@ -129,26 +149,34 @@ export function RefundModal({
               {t.submitAmount(moneyOf(shownFen))}
             </Typography.Text>
           )}
-          <Button onClick={onCancel} disabled={sending}>
-            {t.cancel}
-          </Button>
+          {discard.button}
           <Button type="primary" danger loading={sending} disabled={!canSubmit} onClick={submit}>
             {t.submit}
           </Button>
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+      <Flex ref={content} vertical gap={16}>
+        <Flex vertical gap={4}>
+          <Typography.Text style={{ wordBreak: 'break-all' }}>{target}</Typography.Text>
+          <Typography.Text strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {t.refundable} {moneyOf(refundable)}
+          </Typography.Text>
+          <Typography.Text type="secondary">{refundableNote}</Typography.Text>
+        </Flex>
         {repeatWarning === undefined ? null : (
           <Alert role="alert" type="error" showIcon message={repeatWarning} />
         )}
         <Alert role="note" type="warning" showIcon message={t.note} />
-        <Typography.Text style={{ wordBreak: 'break-all' }}>{target}</Typography.Text>
-        <Flex vertical gap={2}>
-          <Typography.Text strong>{t.refundable(moneyOf(refundable))}</Typography.Text>
-          <Typography.Text type="secondary">{refundableNote}</Typography.Text>
-        </Flex>
-        <Form<RefundValues> form={form} layout="vertical" disabled={sending} requiredMark>
+        <Form<RefundValues>
+          form={form}
+          layout="vertical"
+          disabled={sending}
+          requiredMark
+          onValuesChange={(_, values) => {
+            setFilled(Object.values(values).some((value) => (value ?? '').trim() !== ''));
+          }}
+        >
           <Form.Item
             name="amount"
             label={t.amount}

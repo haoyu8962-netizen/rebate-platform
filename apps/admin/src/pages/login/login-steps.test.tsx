@@ -1,0 +1,90 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AdminAuthProvider, LoginError, LoginSnapshot } from '../../providers/auth/index.ts';
+import { loginText } from '../../texts/login.ts';
+import { LoginPage } from './index.ts';
+
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: false,
+    media,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** The provider's store, moved by hand; `login` answers when the test settles it. */
+function mount(first: LoginSnapshot) {
+  let snapshot = first;
+  const listeners = new Set<() => void>();
+  let settle: (success: boolean) => void = () => {};
+  const move = (next: LoginSnapshot): void => {
+    snapshot = next;
+    for (const listener of listeners) listener();
+  };
+  const auth = {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getSnapshot: () => snapshot,
+    resetLogin: () => {},
+    login: () =>
+      new Promise((resolve) => {
+        settle = (success) => resolve({ success });
+      }),
+  } as unknown as AdminAuthProvider;
+  render(<LoginPage authProvider={auth} environment="test" onComplete={() => {}} />);
+  return {
+    show: (next: LoginSnapshot) => act(async () => move(next)),
+    fail: (error: LoginError) =>
+      act(async () => {
+        move({ ...snapshot, error });
+        settle(false);
+      }),
+  };
+}
+
+const steps = () => {
+  const bar = screen.getByRole('group', { name: loginText('steps.label') });
+  return Array.from(bar.querySelectorAll('.ant-steps-item'), (item) =>
+    item.classList.contains('ant-steps-item-finish')
+      ? 'finish'
+      : item.classList.contains('ant-steps-item-process')
+        ? 'process'
+        : 'wait',
+  );
+};
+
+it('[AC-ADMUI-SH4-UNIT#1] 首次登录要改密码的是三步，不用改的是两步；重新登录后不留三步', async () => {
+  const page = mount({ step: 'credentials', username: '' });
+  expect(steps()).toEqual(['process', 'wait']);
+  await page.show({ step: 'change_password', username: 'ops-yi' });
+  expect(steps()).toEqual(['finish', 'process', 'wait']);
+  await page.show({ step: 'bind_totp', username: 'ops-yi' });
+  expect(steps()).toEqual(['finish', 'finish', 'process']);
+  await page.show({ step: 'credentials', username: 'ops-yi' });
+  await page.show({ step: 'bind_totp', username: 'ops-yi' });
+  expect(steps()).toEqual(['finish', 'process']);
+});
+
+it('[AC-ADMUI-SH4-UNIT#2] 核对动态码时输入框锁定，没通过后光标回到输入框', async () => {
+  const page = mount({ step: 'totp', username: 'ops-yi' });
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: loginText('totp.label') });
+  input.focus();
+  fireEvent.change(input, { target: { value: '123456' } });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+  });
+  expect(input.disabled).toBe(true);
+  await page.fail({ key: 'error.20002.totp_invalid' });
+  expect(input.disabled).toBe(false);
+  expect(input.value).toBe('');
+  expect(document.activeElement).toBe(input);
+});

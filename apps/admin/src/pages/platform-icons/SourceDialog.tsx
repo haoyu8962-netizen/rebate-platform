@@ -1,7 +1,8 @@
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Modal, Typography, theme } from 'antd';
+import { Alert, Button, Descriptions, Flex, Modal, Typography, theme } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { DIALOG, DIALOG_BODY } from '../../components/dialog/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import { fileLabel, time, type Version } from './model.ts';
@@ -12,8 +13,12 @@ import {
   validSourceUrl,
   type SourceValues,
 } from './SourceFields.tsx';
-import { errorFields } from './upload-error.ts';
+import { errorFields, writeErrorMessage } from './upload-error.ts';
 import type { SourceDialogProps } from './upload-types.ts';
+
+type SourceError =
+  | { readonly kind: 'version' | 'conflict' | 'key' }
+  | { readonly kind: 'failed'; readonly message: string };
 
 export function SourceDialog({
   iconKey,
@@ -32,7 +37,7 @@ export function SourceDialog({
   const [source, setSource] = useState<SourceValues>(registered);
   const [invalidSource, setInvalidSource] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<'version' | 'conflict' | 'failed' | 'key'>();
+  const [error, setError] = useState<SourceError>();
   const writing = useRef(false);
   const active = useRef(true);
   useEffect(() => {
@@ -86,25 +91,30 @@ export function SourceDialog({
       const fields = errorFields(cause);
       if (fields.includes('key')) {
         if (onUnknownKey) onUnknownKey(iconKey);
-        else setError('key');
-      } else if (fields.includes('version')) setError('version');
-      else if (cause instanceof AdminApiError && cause.code === 20902) setError('conflict');
-      else setError('failed');
+        else setError({ kind: 'key' });
+      } else if (fields.includes('version')) setError({ kind: 'version' });
+      else if (cause instanceof AdminApiError && cause.code === 20902)
+        setError({ kind: 'conflict' });
+      else setError({ kind: 'failed', message: writeErrorMessage(cause) });
     } finally {
       writing.current = false;
       if (active.current) setBusy(false);
     }
   };
+  const small = { fontSize: token.fontSizeSM } as const;
   return (
     <Modal
       open
       centered
-      width={560}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={
         <div>
           {t.sourceTitle(action, platform, version.version)}
-          <div style={{ fontSize: 12, fontWeight: 400, color: token.colorTextSecondary }}>
-            {t.sourceSubtitle(iconKey, version.publishable)}
+          <div>
+            <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
+              {t.sourceSubtitle(iconKey, version.publishable)}
+            </Typography.Text>
           </div>
         </div>
       }
@@ -125,7 +135,7 @@ export function SourceDialog({
             <Button
               type="primary"
               disabled={busy || !hasChanges}
-              aria-busy={busy}
+              loading={busy}
               onClick={() => {
                 void save();
               }}
@@ -136,60 +146,49 @@ export function SourceDialog({
         </Flex>
       }
     >
-      <Flex vertical gap={16} style={{ paddingTop: 16, paddingBottom: 8 }}>
-        {error && (
-          <Alert
-            type="error"
-            showIcon
-            message={
-              error === 'version'
-                ? t.versionNotEditable
-                : error === 'conflict'
-                  ? t.conflictTitle(action)
-                  : error === 'key'
-                    ? t.unknownKey
-                    : t.writeFailed
-            }
-            description={error === 'conflict' ? t.sourceConflict(platform) : undefined}
-          />
-        )}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 16,
-            background: token.colorInfoBg,
-            borderRadius: token.borderRadius,
-            padding: 12,
-          }}
-        >
-          <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t.file}
-            </Typography.Text>
-            <div>{fileLabel(version)}</div>
-          </div>
-          <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t.saved}
-            </Typography.Text>
-            <div>
-              {version.created_by} · {time(version.created_at, true)}
-            </div>
-          </div>
-        </div>
+      <Flex vertical gap={16}>
+        <Descriptions
+          size="small"
+          column={1}
+          colon={false}
+          styles={{ label: { width: 80, flex: 'none' } }}
+          items={[
+            { key: 'file', label: t.file, children: fileLabel(version) },
+            {
+              key: 'saved',
+              label: t.saved,
+              children: `${version.created_by} · ${time(version.created_at)}`,
+            },
+          ]}
+        />
         <SourceFields
           values={source}
           onChange={(values) => {
             setSource(values);
             setInvalidSource(false);
           }}
-          disabled={busy || Boolean(error)}
+          disabled={busy || error !== undefined}
           invalid={invalidSource}
         />
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <Typography.Text type="secondary" style={small}>
           {t.registerNote(version.version)}
         </Typography.Text>
+        {error && (
+          <Alert
+            type={error.kind === 'failed' ? 'warning' : 'error'}
+            showIcon
+            message={
+              error.kind === 'failed'
+                ? error.message
+                : error.kind === 'version'
+                  ? t.versionNotEditable
+                  : error.kind === 'conflict'
+                    ? t.conflictTitle(action)
+                    : t.unknownKey
+            }
+            description={error.kind === 'conflict' ? t.sourceConflict(platform) : undefined}
+          />
+        )}
       </Flex>
     </Modal>
   );

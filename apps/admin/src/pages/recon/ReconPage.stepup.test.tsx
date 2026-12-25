@@ -154,7 +154,7 @@ it('[AC-F1-08cy-UNIT#3] 核销差额为负的差错单：动态码弹窗在差�
   expect(listed).toBe(squash(money(DETAIL.diff_fen)));
   expect(listed).toContain('-');
 
-  await click(await screen.findByRole('button', { name: named('详情') }));
+  await click(await screen.findByRole('button', { name: /^详情/ }));
   await click(await screen.findByRole('button', { name: named(t.drawer.writeOffEntry) }));
   await waitFor(() => expect(dialogsTitled(t.writeOff.title)).toHaveLength(1));
   await click(buttonIn(dialogsTitled(t.writeOff.title)[0]!, t.writeOff.submit));

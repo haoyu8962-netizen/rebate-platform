@@ -5,22 +5,38 @@
 // Rows open the existing order / claim / withdrawal detail pages; nothing here writes.
 // The open tab and its page are written to the address (tab, tab_page), so 【返回】 from one of those
 // pages (or a reload) shows them again; a new or pasted entry always starts at 「概览」 (规划/03 §9.2).
-import { Button, Tabs, Tag, Typography, theme, type TableColumnsType } from 'antd';
+import { Button, Tabs, Tag, type TableColumnsType } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { IdText } from '../../../components/id-text/index.ts';
+import { StatusTag } from '../../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  actionsColumn,
+  moneyColumn,
+  timeColumn,
+} from '../../../components/table-preset/index.ts';
 import { FROM_LIST, type ListAddress } from '../../../layout/list-memory.tsx';
 import type { AccessControl } from '../../../providers/access-control/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import type { ClaimRow } from '../../claims/model.ts';
 import { evidenceText, evidenceTitle, evidenceTone, statusTone } from '../../claims/model.ts';
 import type { OrderRow } from '../../orders/model.ts';
-import { toneOf } from '../../orders/model.ts';
+import { STATUS_TAGS } from '../../orders/model.ts';
 import type { WithdrawalRow } from '../../withdrawals/model.ts';
-import { detailRoute, reviewModeLabel, statusColor } from '../../withdrawals/model.ts';
+import { detailRoute, reviewModeLabel } from '../../withdrawals/model.ts';
 import { beijingTime, pageOf, platformLabel } from '../model.ts';
 import { TabList } from './TabList.tsx';
-import { LIST_KEYS, adminMoney, canOpen, dictLabel, type ListKey, type TabKey } from './model.ts';
+import {
+  LIST_KEYS,
+  adminMoney,
+  canOpen,
+  dictLabel,
+  withdrawalTone,
+  type ListKey,
+  type TabKey,
+} from './model.ts';
 
 const t = usersTexts.tabs;
 const ORDER_LIST_URL = '/admin/v1/orders';
@@ -96,97 +112,92 @@ interface ListTabProps extends Paging {
   readonly canOpenRow: boolean;
 }
 
-function useCode() {
-  const { token } = theme.useToken();
-  return { fontFamily: token.fontFamilyCode, whiteSpace: 'nowrap' } as const;
-}
+const NUMBER_WIDTH = 176;
 
 function OpenButton({ no, onClick }: { no: string; onClick: () => void }): ReactElement {
   return (
-    <Button
-      type="link"
-      size="small"
-      aria-label={t.openName(no)}
-      style={{ paddingInline: 0 }}
-      onClick={onClick}
-    >
+    <Button {...ROW_ACTION} aria-label={t.openName(no)} onClick={onClick}>
       {t.open}
     </Button>
   );
 }
 
+function PlainTag({ color, children }: { color?: string; children: string }): ReactElement {
+  return (
+    <Tag
+      bordered={false}
+      {...(color === undefined ? {} : { color })}
+      style={{ marginInlineEnd: 0 }}
+    >
+      {children}
+    </Tag>
+  );
+}
+
 function OrderTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): ReactElement {
   const navigate = useNavigate();
-  const code = useCode();
   const c = t.orderList.columns;
-  const nowrap = { whiteSpace: 'nowrap' } as const;
   const columns: TableColumnsType<OrderRow> = [
     {
       key: 'orderNo',
       title: c.orderNo,
-      render: (_, row) => <span style={code}>{row.sub_order_id}</span>,
+      width: NUMBER_WIDTH,
+      render: (_, row) => <IdText value={row.sub_order_id} full copyable={false} />,
     },
     {
       key: 'platform',
       title: c.platform,
-      render: (_, row) => (
-        <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
-          {platformLabel(row.platform)}
-        </Tag>
-      ),
-    },
-    {
-      key: 'product',
-      title: c.product,
-      width: 200,
-      render: (_, row) => (
-        <Typography.Text ellipsis={{ tooltip: row.title ?? undefined }} style={{ maxWidth: 200 }}>
-          {row.title ?? usersTexts.dash}
-        </Typography.Text>
-      ),
-    },
-    {
-      key: 'paidAt',
-      title: c.paidAt,
-      render: (_, row) => <span style={nowrap}>{beijingTime(row.paid_at)}</span>,
-    },
-    {
-      key: 'payAmount',
-      title: c.payAmount,
-      align: 'right',
-      render: (_, row) => <span style={nowrap}>{adminMoney(row.pay_amount_fen)}</span>,
-    },
-    {
-      key: 'estCommission',
-      title: c.estCommission,
-      align: 'right',
-      render: (_, row) => <span style={nowrap}>{adminMoney(row.est_commission_fen)}</span>,
+      width: 80,
+      render: (_, row) => platformLabel(row.platform),
     },
     {
       key: 'platformStatus',
       title: c.platformStatus,
+      width: COL.status,
       render: (_, row) => (
-        <Tag color={toneOf(row.platform_status)} style={{ marginInlineEnd: 0 }}>
-          {dictLabel('platform_status', row.platform_status)}
-        </Tag>
+        <StatusTag value={row.platform_status} mapping={STATUS_TAGS.platform_status} />
       ),
     },
     {
       key: 'rebateStatus',
       title: c.rebateStatus,
+      width: COL.status,
       render: (_, row) => (
-        <Tag color={toneOf(row.rebate_status)} style={{ marginInlineEnd: 0 }}>
-          {dictLabel('rebate_status', row.rebate_status)}
-        </Tag>
+        <StatusTag value={row.rebate_status} mapping={STATUS_TAGS.rebate_status} />
       ),
+    },
+    {
+      key: 'payAmount',
+      title: c.payAmount,
+      ...moneyColumn<OrderRow>(),
+      render: (_, row) => adminMoney(row.pay_amount_fen),
+    },
+    {
+      key: 'estCommission',
+      title: c.estCommission,
+      ...moneyColumn<OrderRow>(),
+      render: (_, row) => adminMoney(row.est_commission_fen),
+    },
+    {
+      key: 'product',
+      title: c.product,
+      ellipsis: { showTitle: false },
+      render: (_, row) => (
+        <span title={row.title ?? undefined}>{row.title ?? usersTexts.dash}</span>
+      ),
+    },
+    {
+      key: 'paidAt',
+      title: c.paidAt,
+      ...timeColumn<OrderRow>(),
+      render: (_, row) => beijingTime(row.paid_at),
     },
     ...(canOpenRow
       ? [
           {
             key: 'actions',
             title: c.actions,
-            fixed: 'right' as const,
-            render: (_: unknown, row: OrderRow) => (
+            ...actionsColumn<OrderRow>(1, (row) => (
               <OpenButton
                 no={row.sub_order_id}
                 onClick={() =>
@@ -195,7 +206,7 @@ function OrderTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): Rea
                   })
                 }
               />
-            ),
+            )),
           },
         ]
       : []),
@@ -215,44 +226,42 @@ function OrderTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): Rea
 
 function ClaimTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): ReactElement {
   const navigate = useNavigate();
-  const code = useCode();
   const c = t.claimList.columns;
   const columns: TableColumnsType<ClaimRow> = [
     {
       key: 'claimNo',
       title: c.claimNo,
+      width: COL.id,
       render: (_, row) => <IdText value={row.claim_id} />,
     },
     {
       key: 'orderNo',
       title: c.orderNo,
-      render: (_, row) => <span style={code}>{row.order_no}</span>,
+      render: (_, row) => <IdText value={row.order_no} full copyable={false} />,
     },
     {
       key: 'platform',
       title: c.platform,
-      render: (_, row) => (
-        <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
-          {platformLabel(row.platform)}
-        </Tag>
-      ),
+      width: 80,
+      render: (_, row) => platformLabel(row.platform),
     },
-    { key: 'paidDate', title: c.paidDate, render: (_, row) => row.paid_date },
+    { key: 'paidDate', title: c.paidDate, width: 152, render: (_, row) => row.paid_date },
     {
       key: 'submittedAt',
       title: c.submittedAt,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.submitted_at)}</span>
-      ),
+      ...timeColumn<ClaimRow>('full'),
+      render: (_, row) => beijingTime(row.submitted_at),
     },
     {
       key: 'evidence',
       title: c.evidence,
+      width: 96,
       render: (_, row) =>
         row.evidence_level === null ? (
           evidenceText(null)
         ) : (
           <Tag
+            bordered={false}
             color={evidenceTone(row.evidence_level)}
             title={evidenceTitle(row.evidence_level)}
             style={{ marginInlineEnd: 0 }}
@@ -264,10 +273,9 @@ function ClaimTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): Rea
     {
       key: 'status',
       title: c.status,
+      width: 144,
       render: (_, row) => (
-        <Tag color={statusTone(row.status)} style={{ marginInlineEnd: 0 }}>
-          {dictLabel('claim_status', row.status)}
-        </Tag>
+        <PlainTag color={statusTone(row.status)}>{dictLabel('claim_status', row.status)}</PlainTag>
       ),
     },
     ...(canOpenRow
@@ -275,8 +283,7 @@ function ClaimTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): Rea
           {
             key: 'actions',
             title: c.actions,
-            fixed: 'right' as const,
-            render: (_: unknown, row: ClaimRow) => (
+            ...actionsColumn<ClaimRow>(1, (row) => (
               <OpenButton
                 no={row.claim_id}
                 onClick={() =>
@@ -285,7 +292,7 @@ function ClaimTab({ userId, canOpenRow, page, onPageChange }: ListTabProps): Rea
                   })
                 }
               />
-            ),
+            )),
           },
         ]
       : []),
@@ -309,56 +316,57 @@ function WithdrawalTab({
   onPageChange,
 }: { readonly userId: string } & Paging): ReactElement {
   const navigate = useNavigate();
-  const code = useCode();
   const c = t.withdrawalList.columns;
-  const nowrap = { whiteSpace: 'nowrap' } as const;
   const columns: TableColumnsType<WithdrawalRow> = [
     {
       key: 'outBizNo',
       title: c.outBizNo,
-      render: (_, row) => <span style={code}>{row.out_biz_no}</span>,
-    },
-    {
-      key: 'createdAt',
-      title: c.createdAt,
-      render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
+      width: NUMBER_WIDTH,
+      render: (_, row) => <IdText value={row.out_biz_no} full copyable={false} />,
     },
     {
       key: 'amount',
       title: c.amount,
-      align: 'right',
-      render: (_, row) => <span style={nowrap}>{adminMoney(row.amount_fen)}</span>,
-    },
-    {
-      key: 'reviewMode',
-      title: c.reviewMode,
-      render: (_, row) =>
-        row.review_mode === null ? usersTexts.dash : reviewModeLabel(row.review_mode),
-    },
-    {
-      key: 'reviewedAt',
-      title: c.reviewedAt,
-      render: (_, row) => <span style={nowrap}>{beijingTime(row.reviewed_at)}</span>,
+      ...moneyColumn<WithdrawalRow>(),
+      render: (_, row) => adminMoney(row.amount_fen),
     },
     {
       key: 'status',
       title: c.status,
       render: (_, row) => (
-        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
+        <PlainTag color={withdrawalTone(row.status)}>
           {dictLabel('withdrawal_status', row.status)}
-        </Tag>
+        </PlainTag>
       ),
+    },
+    {
+      key: 'reviewMode',
+      title: c.reviewMode,
+      width: 112,
+      render: (_, row) =>
+        row.review_mode === null ? usersTexts.dash : reviewModeLabel(row.review_mode),
+    },
+    {
+      key: 'createdAt',
+      title: c.createdAt,
+      ...timeColumn<WithdrawalRow>('full'),
+      render: (_, row) => beijingTime(row.created_at),
+    },
+    {
+      key: 'reviewedAt',
+      title: c.reviewedAt,
+      ...timeColumn<WithdrawalRow>('full'),
+      render: (_, row) => beijingTime(row.reviewed_at),
     },
     {
       key: 'actions',
       title: c.actions,
-      fixed: 'right',
-      render: (_, row) => (
+      ...actionsColumn<WithdrawalRow>(1, (row) => (
         <OpenButton
           no={row.out_biz_no}
           onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
         />
-      ),
+      )),
     },
   ];
   return (

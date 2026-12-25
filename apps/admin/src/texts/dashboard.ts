@@ -15,20 +15,24 @@ export const dashboardTexts = {
   title: '工作台',
   refresh: '刷新',
   retry: '重试',
-  readOnly: '本页只读',
-  headerNote: (asOf: string): string =>
-    `待办是打开或刷新时的数 · 昨日概览每天汇总一次，更新于 ${asOf} · 本页只读`,
   loading: '正在读取工作台数据…',
   failedTitle: '工作台数据加载失败',
-  failedDescription: '网络错误或服务异常，卡片不显示旧数据；左侧菜单仍可用，可直接进入各功能页。',
+  failedDescription: '网络错误或服务异常，请稍后重试。',
+  /** What stops payouts now (above the to-do cards). */
+  problems: {
+    queuePaused: '打款队列已暂停',
+    channelPaused: (name: string): string => `${name}通道已暂停`,
+    balanceExpired: '企业支付宝余额已过期，打款前须重新录入',
+    open: '去打款队列',
+  },
   todo: {
     heading: '待办',
-    hint: '按先做什么排好，有件的在前、0 件的在后；点卡直达对应列表并带上筛选条件',
-    empty: '本账号暂无可显示的待办项',
-    nothing: '暂无待办',
+    empty: '没有可显示的待办',
     oldest: (time: string): string => `最早 ${time}`,
     separator: ' · ',
     enter: (destination: string): string => `进入${destination}`,
+    /** Instead of 「进入…」 on a card whose page is not built yet. */
+    unbuilt: '处理页还在开发',
     linkName: (title: string, count: string, destination: string): string =>
       `${title} ${count}，进入${destination}`,
     cards: {
@@ -68,23 +72,26 @@ export const dashboardTexts = {
   },
   yesterday: {
     heading: (date: string): string => `昨日概览（${date} 整日）`,
-    hint: '每天汇总一次，不是今天的实时数',
+    updatedAt: (time: string): string => `更新于 ${time}`,
     /** No aggregate row at all yet (CT-24zzk, D10-1468). */
     empty: '暂无数据',
     /** The latest row is older than yesterday; same date writing as the heading (D10-1468). */
     asOfDay: (date: string): string => `数据截至 ${date}`,
-    links: (day: string): string => `转链数（昨日 ${day}）`,
+    /** Follows asOfDay on the same line. */
+    stale: '，之后的每日汇总还没有生成',
+    links: '转链数',
     linksHint: '按生成购买链接的时间算，昨天一整天',
-    orders: '成交订单数（昨日）',
+    orders: '成交订单数',
     ordersHint: '按付款时间算，拆单的每单都计；之后作废的不扣',
-    rebate: '预估返利合计（昨日订单）',
-    rebateHint: '汇总时仍是预估状态的用户返利之和',
-    newUsers: '新增用户（昨日）',
-    newUsersHint: '按注册时间',
+    rebate: '预估返利合计',
+    rebateHint: '昨日订单里，汇总时仍是预估状态的用户返利之和',
+    newUsers: '新增用户',
+    newUsersHint: '按注册时间算',
   },
   status: {
     heading: '系统状态',
-    hint: '只有能看资金的账号才会看到这一栏',
+    /** Between the two states of one card in its link name. */
+    stateSeparator: '，',
     linkName: (title: string, state: string, destination: string): string =>
       `${title} ${state}，进入${destination}`,
     queue: {
@@ -92,10 +99,11 @@ export const dashboardTexts = {
       destination: '打款队列',
       running: '正常，未暂停',
       paused: '已暂停',
-      channels: (names: string): string => `通道暂停 ${names}`,
-      noChannel: '无',
+      /** The queue itself runs while some channel is paused. */
+      notPaused: '队列未暂停',
+      channelsPaused: (names: string): string => `${names}通道已暂停`,
+      noChannelPaused: '通道暂停 无',
       channelSeparator: '、',
-      hint: '队列暂停或按通道暂停时这里变色，解除在打款队列页',
     },
     channelNames: {
       alipay: '支付宝',
@@ -108,23 +116,14 @@ export const dashboardTexts = {
       fresh: '未过期',
       expired: '已过期',
       unknown: '未接入',
-      hint: '金额与录入时间在平台资金台账页看；过期后打款前须重录',
+      hint: '打款前须重新录入',
     },
     settle: {
       title: '月结自动结算',
       destination: '紧急开关',
       enabled: '已开放',
       disabled: '已关闭',
-      hint: '由紧急开关控制；关闭时月结账单只能人工确认',
     },
-  },
-  notice: {
-    title: '怎么用这一页',
-    lines: [
-      '本页只看不改：点卡进入对应列表再处理。',
-      '待办按先做什么排好：有件的卡排在前面、左边有色条；0 件的排在最后，数字变灰。',
-      '看不到某张卡，说明本账号没有这项权限；需要时请超管在「后台账号与权限」里勾选。',
-    ],
   },
 } as const;
 

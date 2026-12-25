@@ -10,17 +10,7 @@ export const platformIconsTexts = {
     alipay: '支付宝',
     wecom: '企业微信',
   },
-  permission: '所需权限 content.platform_icon（不需二次验证）',
-  permissionLabel: '所需权限',
-  permissionKey: 'content.platform_icon',
-  noStepUp: '不需二次验证',
   total: (n: number) => `共 ${n} 个标识`,
-  introduction:
-    '界面里的平台来源、授权、支付 / 收款方式、分享去向标识只用平台官方原图。安装包与 H5 内置一套作兜底；这里按平台上传替换图、发布、回滚或恢复内置，发布即生效、不分灰度，用户下次取配置后看到新图。远程图缺失、加载失败或校验不通过时，App 与 H5 显示内置图。',
-  instructions:
-    '上传后先存为版本，再在版本历史里发布；来源页地址与下载日期缺任一项只能存草稿。标注「仅限签约商户」「不得公开分发」的素材不要上传（替换图经 CDN 公开可读）。发布、回滚、恢复内置都写入操作日志。',
-  footnote:
-    '预览按浅色底、深色底各列 16、24、32px 三档；有替换图生效时，下一行并排显示内置图，便于核对没有变形、裁切或改色。已显示内置图的标识不能再「恢复内置」。',
   columns: ['标识', '当前生效', '预览（16 · 24 · 32px）', '来源登记', '最近变更', '操作'],
   builtin: '内置图',
   builtinSource: '随安装包与 H5 发布，无需登记',
@@ -34,16 +24,15 @@ export const platformIconsTexts = {
   missing: '未登记',
   cleaned: '已清洗',
   dash: '—',
-  downloaded: (date: string) => `下载日期 ${date}`,
+  sourceFacts: (date: string, format: string, cleaned: boolean) =>
+    `下载日期 ${date} · ${format}${cleaned ? ' · 已清洗' : ''}`,
   upload: '上传',
   history: '历史',
   restore: '恢复内置',
+  alreadyBuiltin: '当前已是内置图',
   rowAction: (action: string, platform: string) => `${action} ${platform}`,
-  retry: '重试',
-  failed: '平台标识加载失败',
-  forbidden: '无权限查看平台标识',
   historyTitle: (platform: string) => `版本历史 · ${platform}`,
-  immediate: '发布即生效，不分灰度',
+  historySubtitle: (key: string) => `${key} · 发布即生效，不分灰度`,
   current: '当前生效',
   changed: '最近变更',
   savedVersions: '已存版本',
@@ -53,7 +42,7 @@ export const platformIconsTexts = {
   uploadReplacement: '上传替换图',
   close: '关闭',
   cancel: '取消',
-  historyFailed: '版本加载失败',
+  versionObject: '版本',
   empty: '还没有上传过替换图',
   emptyDescription: (platform: string) =>
     `${platform} 目前显示安装包与 H5 内置的图（预览见上方）。上传后先存为版本，发布后才生效。`,
@@ -95,25 +84,23 @@ export const platformIconsTexts = {
   publishEffect: (n: number) =>
     `发布后立即生效，不分灰度：App 与 H5 下次取配置时换成版本 ${n}；远程图加载失败时仍显示内置图。`,
   publishLock: (n: number) =>
-    `发布后版本 ${n} 的来源登记锁定，不能再改。之后可随时回滚到其他版本或恢复内置。发布写入操作日志。`,
+    `发布后版本 ${n} 的来源登记锁定，不能再改。之后可随时回滚到其他版本或恢复内置。`,
   rollbackEffect: (n: number) =>
     `回滚即重新发布版本 ${n}，立即生效、不分灰度；App 与 H5 下次取配置时换成版本 ${n}。`,
   rollbackRetained: (versions: readonly number[]) =>
-    `${versions.map((n) => `版本 ${n}`).join('、')} 保留在历史里，可再次发布。回滚写入操作日志。`,
+    `${versions.map((n) => `版本 ${n}`).join('、')} 保留在历史里，可再次发布。`,
   restoreEffect: (platform: string) =>
     `恢复后下发里去掉${platform}的替换图，App 与 H5 下次取配置时回到安装包与 H5 内置的图。`,
-  restoreRetained: (n: number) =>
-    `已存的 ${n} 个版本都保留，可在版本历史里再次发布。恢复内置写入操作日志。`,
+  restoreRetained: (n: number) => `已存的 ${n} 个版本都保留，可在版本历史里再次发布。`,
   confirm: { publish: '确认发布', rollback: '确认回滚', restore: '确认恢复内置' },
   success: (platform: string, n: number, rollback: boolean) =>
-    `${platform} ${rollback ? '已回滚到版本' : '已发布版本'} ${n}，立即生效。App 与 H5 下次取配置时换成新图，加载失败时仍显示内置图。已写入操作日志。`,
+    `${platform} ${rollback ? '已回滚到版本' : '已发布版本'} ${n}，立即生效。App 与 H5 下次取配置时换成新图，加载失败时仍显示内置图。`,
   restoreSuccess: (platform: string, n: number) =>
-    `${platform} 已恢复内置图。App 与 H5 下次取配置时回到内置图；已存的 ${n} 个版本仍保留，可在版本历史里再次发布。已写入操作日志。`,
+    `${platform} 已恢复内置图。App 与 H5 下次取配置时回到内置图；已存的 ${n} 个版本仍保留，可在版本历史里再次发布。`,
   audit: '查看操作日志',
   refreshHistory: '刷新版本历史',
   conflictTitle: (action: string) => `${action}未生效`,
-  conflict: (platform: string) =>
-    `${platform}的标识在你打开后已被修改，本次没有做任何修改（20902）。`,
+  conflict: (platform: string) => `${platform}的标识在你打开后已被修改，本次没有做任何修改。`,
   latest: (current: string, time: string, actor: string) =>
     `已重新读取最新状态：当前生效 ${current}，最近变更 ${time} ${actor}。`,
   reconsider: (action: string) => `请刷新版本历史后重新核对，再决定是否${action}。`,
@@ -122,16 +109,20 @@ export const platformIconsTexts = {
   openedState: '你打开时的情况',
   opened: '打开于',
   builtinPreview: '内置图预览',
-  openedAt: (time: string) => `打开于 ${time}`,
   versionInvalid: '找不到这个版本，可能已被删除或地址有误；请刷新版本历史',
   sourceMissing: '请先登记来源页地址与下载日期',
-  writeFailed: '操作未完成，请刷新版本历史核对最新状态后再操作。',
+  writeUnknown: '没有收到确定的结果，可能已经生效。请刷新版本历史核对。',
+  writeRefused: (reason: string) =>
+    reason === ''
+      ? '操作被拒绝，没有生效。请刷新版本历史核对后再操作。'
+      : `操作被拒绝，没有生效：${reason}`,
   uploadTitle: (platform: string) => `上传替换图 · ${platform}`,
   uploadSubtitle: (platform: string, key: string, current: string) =>
     `${platform} · ${key} · 当前生效：${current}`,
   requirements: '文件要求',
+  uploadWarning: '标注「仅限签约商户」「不得公开分发」的素材不要上传：替换图公开可读。',
   uploadRules: [
-    '支持 SVG，或边长不小于 512px 的透明底 PNG；单张不超过 200KB（配置中心 content.platform_icon.max_bytes，当前值）。',
+    '支持 SVG，或边长不小于 512px 的透明底 PNG；单张不超过 200KB。',
     'SVG 会先保真转换、再按白名单清洗，去掉脚本、外部引用等不允许的内容；无法保真转换的整份拒收，请换一份官方 SVG 或改传 PNG。',
     '上传只生成清洗后的预览，不会生效；存为版本、发布是后面两步。',
   ],
@@ -164,6 +155,7 @@ export const platformIconsTexts = {
   tooLarge: '文件超过大小上限（当前 200KB）',
   unconvertible: '请换一份不含样式表或外部引用的官方 SVG，或改传 PNG',
   uploadFailed: '上传未完成，请重新选择文件后再试。',
+  saveUnknown: '没有收到确定的结果，可能已经存为版本。请先到版本历史核对，再决定是否重新保存。',
   uploadExpired: '上传已失效，请重新上传',
   unconfirmed: '已清除不安全内容，请确认预览后再保存',
   unknownKey: '没有这个平台标识',
@@ -171,8 +163,11 @@ export const platformIconsTexts = {
   cleanedSize: (original: number, cleaned: number) =>
     `原文件 ${Math.ceil(original / 1024)} KB → 清洗后 ${Math.ceil(cleaned / 1024)} KB`,
   previewExpires: (expires: string) => `预览有效至 ${expires}，过期需重新上传`,
-  savedPublishable: (n: number) =>
-    `已存为版本 ${n}。还没有发布，App 与 H5 仍显示内置图；核对预览后点【发布】。`,
+  /** `live`: the version online now, null for the built-in image. */
+  savedPublishable: (n: number, live: number | null) =>
+    live === null
+      ? `已存为版本 ${n}。还没有发布，App 与 H5 仍显示内置图；核对预览后点【发布】。`
+      : `已存为版本 ${n}，尚未发布，线上仍是版本 ${live}。核对预览后点【发布】。`,
   savedDraft: (n: number) => `已存为版本 ${n}。来源登记尚未齐全，补登后才能发布。`,
   sourceTitle: (action: string, platform: string, n: number) => `${action} · ${platform} 版本 ${n}`,
   sourceSubtitle: (key: string, registered: boolean) =>
@@ -182,5 +177,5 @@ export const platformIconsTexts = {
   saveRegister: '保存登记',
   versionNotEditable: '这个版本已发布过或不存在，来源登记不能再改；请刷新版本历史',
   sourceConflict: (platform: string) =>
-    `${platform}的来源登记在你打开后已被修改，本次没有做任何修改（20902）。`,
+    `${platform}的来源登记在你打开后已被修改，本次没有做任何修改。`,
 } as const;

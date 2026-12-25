@@ -11,7 +11,7 @@ import {
   riskLabel,
   type UserDetail,
 } from './model.ts';
-import { failureText } from './relations/parts.tsx';
+import { failureOf } from './relations/parts.tsx';
 
 // BR-TEXT-25: risk state names are compared with the console dictionary's default file itself.
 const loaded = import.meta.glob<{ readonly texts: Readonly<Record<string, string>> }>(
@@ -78,10 +78,10 @@ it('写操作断网或 5xx 提示结果未知，服务端明确拒绝仍提示�
     new AdminApiError({ kind, code, httpStatus, msg: '', data: null });
   const r = usersTexts.relations;
   for (const cause of [error('network', 0, 0), error('http', 0, 502), error('api', 50000, 500)]) {
-    expect(failureText(cause)).toBe(r.unknown);
+    expect(failureOf(cause)).toEqual({ unknown: true, text: r.unknown });
     expect(revealErrorText(cause)).toBe(usersTexts.reveal.unknown);
   }
-  expect(failureText(error('api', 10403, 403))).toBe(r.forbidden);
-  expect(failureText(error('api', 20001, 400))).toBe(r.failed);
+  expect(failureOf(error('api', 10403, 403))).toEqual({ unknown: false, text: r.forbidden });
+  expect(failureOf(error('api', 20001, 400))).toEqual({ unknown: false, text: r.failed });
   expect(revealErrorText(error('api', 10403, 403))).toBe(usersTexts.reveal.forbidden);
 });

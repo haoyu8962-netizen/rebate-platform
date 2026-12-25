@@ -1,15 +1,14 @@
 // 提现页的「打款队列」「结果待确认」页签（F1-08ba，规格 admin-payouts.md，只读）：
-// 「打款队列」——状态卡与通道卡（GET /admin/v1/payout-overview，adminGetPayoutOverview）与队列表
+// 「打款队列」——概览卡与三张通道卡（GET /admin/v1/payout-overview，adminGetPayoutOverview）与队列表
 // （listAdminWithdrawals，全部 = status=APPROVED 与 status=PAYING 各读第 1 页、按申请时间倒序合并；
 // 打款中 / 待执行各读一个状态并分页），行【详情】进 withdrawals/{id}、【打款记录】开抽屉读该单详情
 // 的 payout_attempts；「结果待确认」——GET /admin/v1/unknown-payouts（adminListUnknownPayouts），
 // 行【处置】进 withdrawals/{id}（处置在详情页办理）。
 // 开关、暂停、水位只用文字与 Tag 展示，不放任何开关控件。持 payout.execute 时「打款队列」的待执行单
 // 可勾选，批量栏【执行所选】见 PayoutExecute.tsx（F1-08bb）；执行后重新读队列与概览。持 fund.cash_entry
-// 时标题行有【录入企业支付宝余额】、微信零钱通道卡有【录入运营账户余额】，见 PayoutWatermark.tsx
-// （F1-08bc）；录入后重新读概览。持 switch.payout 或 switch.all 时标题行有【暂停队列】/【解除暂停】、暂停的
+// 时概览卡有【录入企业支付宝余额】、微信零钱通道卡有【录入运营账户余额】，见 PayoutWatermark.tsx
+// （F1-08bc）；录入后重新读概览。持 switch.payout 或 switch.all 时概览卡有【暂停队列】/【解除暂停】、暂停的
 // 通道卡有【解除通道暂停】，见 PayoutPause.tsx（F1-08bd）；改后重新读概览，入口完全随概览。
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
@@ -18,13 +17,11 @@ import {
   Col,
   Descriptions,
   Drawer,
-  Empty,
   Flex,
+  Progress,
   Result,
   Row,
-  Space,
   Table,
-  Tabs,
   Tag,
   Typography,
   theme,
@@ -32,20 +29,27 @@ import {
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type Key,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type Key, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { DRAWER, drawerWidth } from '../../components/dialog/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { StatusTabs } from '../../components/status-tabs/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { FROM_LIST, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
+import type { ManualPaidClock } from './ManualPaid.tsx';
+import { MarkTags } from './parts.tsx';
 import { PayoutExecute } from './PayoutExecute.tsx';
 import { WatermarkEntry, WatermarkEntryButton } from './PayoutWatermark.tsx';
 import { PauseEntry, PauseEntryButton, applies, type PauseAction } from './PayoutPause.tsx';
@@ -54,7 +58,10 @@ import {
   PAGE_SIZE,
   QUEUE_TABS,
   UNKNOWN_URL,
+  FOUR_COLUMNS,
+  WITHDRAWAL_STATUS,
   beijingTime,
+  blockersOf,
   canExecute,
   channelLabel,
   codeOf,
@@ -69,8 +76,7 @@ import {
   percentOf,
   queueQuery,
   queueStatuses,
-  statusColor,
-  statusLabel,
+  waitedDays,
   waterLevelLabel,
   type PayoutOverview,
   type PayoutOverviewChannel,
@@ -108,48 +114,17 @@ function customOf(getProvider: GetProvider) {
   return custom;
 }
 
-function LoadingLine({ text }: { readonly text: string }): ReactElement {
+/** The first load of a card whose body has no padding. */
+function CardLoading(): ReactElement {
   const { token } = theme.useToken();
   return (
-    <Flex
-      align="center"
-      gap={8}
-      style={{
-        padding: `${token.paddingSM}px ${token.padding}px`,
-        borderBottom: `1px solid ${token.colorBorderSecondary}`,
-      }}
-    >
-      <Typography.Text type="secondary" role="status">
-        {text}
-      </Typography.Text>
-    </Flex>
+    <div style={{ padding: token.padding }}>
+      <FirstLoad />
+    </div>
   );
 }
 
-function Failed(props: {
-  readonly title: string;
-  readonly description: string;
-  readonly onRetry: () => void;
-}): ReactElement {
-  return (
-    <Result
-      status="error"
-      title={props.title}
-      subTitle={props.description}
-      extra={
-        <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={props.onRetry}>
-          {t.retry}
-        </Button>
-      }
-    />
-  );
-}
-
-function EmptyText({ text }: { readonly text: string }): ReactElement {
-  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text} />;
-}
-
-// ---- 打款队列：状态卡与通道卡 ----------------------------------------------------------------
+// ---- 打款队列：概览卡与通道卡 ----------------------------------------------------------------
 
 function OnOff(props: {
   readonly on: boolean;
@@ -163,10 +138,6 @@ function OnOff(props: {
   );
 }
 
-function Fields({ items }: { readonly items: Items }): ReactElement {
-  return <Descriptions bordered size="small" column={1} items={items} />;
-}
-
 function OverviewCards(props: {
   readonly overview: PayoutOverview;
   readonly onEnter: OnEnter;
@@ -178,71 +149,74 @@ function OverviewCards(props: {
   const alipay = overview.channels.find((channel) => channel.channel === 'alipay');
   const watermark = alipay?.watermark ?? null;
   const level = alipay?.water_level ?? null;
-  const balance: Items = [
+  const cap = overview.daily_cap_fen;
+  const blockers = blockersOf(overview);
+  const items: Items = [
     {
       key: 'available',
-      label: p.fields.available,
+      label: (
+        <Flex align="center" gap={4}>
+          {p.fields.available}
+          <HelpTip label={p.fields.available} text={p.availableHelp} />
+        </Flex>
+      ),
       children:
         watermark === null ? (
           <Typography.Text type="warning">{p.unentered}</Typography.Text>
         ) : (
-          <span style={amount}>{money(watermark.available_fen)}</span>
+          <Typography.Text strong style={amount}>
+            {money(watermark.available_fen)}
+          </Typography.Text>
         ),
+    },
+    {
+      key: 'forecast',
+      label: p.fields.forecast,
+      children: <span style={amount}>{money(alipay?.forecast_withdrawal_fen ?? 0)}</span>,
     },
     {
       key: 'measuredAt',
       label: p.fields.measuredAt,
-      children: beijingTime(watermark?.measured_at ?? null),
+      children: <span style={amount}>{beijingTime(watermark?.measured_at ?? null)}</span>,
     },
     {
       key: 'enteredBy',
       label: p.fields.enteredBy,
       children: watermark === null ? t.dash : (watermark.entered_by_name ?? watermark.entered_by),
     },
-  ];
-  const water: Items = [
-    {
-      key: 'forecast',
-      label: p.fields.forecast,
-      children: <span style={amount}>{money(alipay?.forecast_withdrawal_fen ?? 0)}</span>,
-    },
-    ...(level === null
-      ? []
-      : [
-          {
-            key: 'level',
-            label: p.fields.level,
-            children: (
-              <Tag color={level === 'low' ? 'warning' : 'success'} style={{ marginInlineEnd: 0 }}>
-                {waterLevelLabel(level)}
-              </Tag>
-            ),
-          },
-        ]),
-    {
-      key: 'usable',
-      label: p.fields.usable,
-      children: percentOf(overview.watermark_usable_bp),
-    },
-  ];
-  const daily: Items = [
     {
       key: 'dailySent',
       label: p.fields.dailySent,
-      children: <span style={amount}>{money(overview.daily_sent_fen)}</span>,
+      children: (
+        <Flex align="center" gap={8}>
+          <span style={amount}>{money(overview.daily_sent_fen)}</span>
+          {cap <= 0 ? null : (
+            <Progress
+              aria-label={p.dailyProgress}
+              percent={Math.min(100, (overview.daily_sent_fen / cap) * 100)}
+              showInfo={false}
+              size="small"
+              style={{ width: 48, margin: 0, lineHeight: 1 }}
+            />
+          )}
+        </Flex>
+      ),
     },
     {
       key: 'dailyCap',
       label: p.fields.dailyCap,
-      children: <span style={amount}>{money(overview.daily_cap_fen)}</span>,
+      children: <span style={amount}>{money(cap)}</span>,
     },
     {
       key: 'singleCap',
       label: p.fields.singleCap,
       children: <span style={amount}>{money(overview.single_cap_fen)}</span>,
     },
-  ];
-  const queue: Items = [
+    {
+      key: 'usable',
+      label: p.fields.usable,
+      children: percentOf(overview.watermark_usable_bp),
+    },
     {
       key: 'payout',
       label: p.fields.payout,
@@ -257,35 +231,64 @@ function OverviewCards(props: {
         </Tag>
       ),
     },
+    ...(level === null
+      ? []
+      : [
+          {
+            key: 'level',
+            label: p.fields.level,
+            children: (
+              <Tag color={level === 'low' ? 'warning' : 'success'} style={{ marginInlineEnd: 0 }}>
+                {waterLevelLabel(level)}
+              </Tag>
+            ),
+          },
+        ]),
   ];
-  const cards: readonly { key: string; title: string; body: ReactNode }[] = [
-    { key: 'balance', title: p.cards.balance, body: <Fields items={balance} /> },
-    {
-      key: 'watermark',
-      title: p.cards.watermark,
-      body: (
-        <Flex vertical gap={8}>
-          <Fields items={water} />
-          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {p.usableHint}
-          </Typography.Text>
-        </Flex>
-      ),
-    },
-    { key: 'daily', title: p.cards.daily, body: <Fields items={daily} /> },
-    { key: 'queue', title: p.cards.queue, body: <Fields items={queue} /> },
-  ];
+  const queueAction = { kind: overview.queue_paused ? 'resume' : 'pause' } as const;
   return (
     <Flex vertical gap={16}>
-      <Row gutter={[16, 16]}>
-        {cards.map((item) => (
-          <Col key={item.key} xs={24} md={12} xl={6}>
-            <Card size="small" title={item.title} style={{ height: '100%' }}>
-              {item.body}
-            </Card>
-          </Col>
-        ))}
-      </Row>
+      {blockers.length === 0 ? null : (
+        <Alert
+          type="warning"
+          showIcon
+          role="note"
+          message={
+            <Flex vertical gap={4}>
+              {blockers.map((text) => (
+                <span key={text}>{text}</span>
+              ))}
+            </Flex>
+          }
+        />
+      )}
+      <Card
+        title={
+          <Flex align="baseline" gap={12} wrap>
+            {p.overview}
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
+            >
+              {p.asOf(beijingTime(overview.as_of))}
+            </Typography.Text>
+          </Flex>
+        }
+        extra={
+          onEnter === undefined && onPause === undefined ? null : (
+            <Flex gap={8}>
+              {onPause === undefined ? null : (
+                <PauseEntryButton key={queueAction.kind} action={queueAction} onOpen={onPause} />
+              )}
+              {onEnter === undefined ? null : (
+                <WatermarkEntryButton channel="alipay" onEnter={onEnter} />
+              )}
+            </Flex>
+          )
+        }
+      >
+        <Descriptions size="small" column={FOUR_COLUMNS} items={items} />
+      </Card>
       <Row gutter={[16, 16]}>
         {overview.channels.map((channel) => (
           <Col key={channel.channel} xs={24} md={8}>
@@ -293,9 +296,6 @@ function OverviewCards(props: {
           </Col>
         ))}
       </Row>
-      <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        {p.asOf(beijingTime(overview.as_of))}
-      </Typography.Text>
     </Flex>
   );
 }
@@ -306,7 +306,7 @@ function ChannelCard(props: {
   readonly onPause: OnPause;
 }): ReactElement {
   const { channel, onEnter, onPause } = props;
-  // 只有微信零钱通道卡放【录入运营账户余额】；企业支付宝的入口在标题行，银行卡没有入口。
+  // 只有微信零钱通道卡放【录入运营账户余额】；企业支付宝的入口在概览卡，银行卡没有入口。
   const watermark =
     onEnter !== undefined && channel.channel === 'wechat' ? (
       <WatermarkEntryButton channel="wechat" onEnter={onEnter} />
@@ -341,7 +341,7 @@ function ChannelCard(props: {
   ];
   return (
     <Card size="small" title={nameOr(p.channelTitles, channel.channel)} extra={entry}>
-      <Fields items={items} />
+      <Descriptions size="small" column={2} items={items} />
     </Card>
   );
 }
@@ -349,7 +349,7 @@ function ChannelCard(props: {
 interface OverviewRead {
   readonly status: ReadStatus;
   readonly overview: PayoutOverview | undefined;
-  /** Shows the loading line and reads again (【重试】). */
+  /** Shows the first load and reads again (【重试】). */
   readonly retry: () => void;
   /** Reads again while the cards stay (after a batch was executed). */
   readonly refresh: () => void;
@@ -396,28 +396,20 @@ function OverviewArea(props: {
   const { status, overview, retry } = props.read;
   if (status === 'forbidden')
     return (
-      <Card size="small">
-        <Result
-          status="403"
-          title={p.overviewForbidden}
-          subTitle={p.overviewForbiddenDescription}
-        />
+      <Card>
+        <Forbidden name={p.overview} />
       </Card>
     );
   if (status === 'failed')
     return (
-      <Card size="small">
-        <Failed
-          title={p.overviewFailed}
-          description={p.overviewFailedDescription}
-          onRetry={retry}
-        />
+      <Card>
+        <ListFailed name={p.overview} onRetry={retry} />
       </Card>
     );
   if (status === 'loading' || overview === undefined)
     return (
-      <Card size="small" styles={{ body: { padding: 0 } }}>
-        <LoadingLine text={p.overviewLoading} />
+      <Card styles={{ body: { padding: 0 } }}>
+        <CardLoading />
       </Card>
     );
   return <OverviewCards overview={overview} onEnter={props.onEnter} onPause={props.onPause} />;
@@ -531,7 +523,6 @@ function QueueArea(props: {
   const tickable = (data?.items ?? []).filter(canExecute);
   const tickedRows = executor ? tickable.filter((row) => selected.includes(row.withdrawal_id)) : [];
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
@@ -539,85 +530,65 @@ function QueueArea(props: {
     {
       key: 'number',
       title: p.columns.number,
-      render: (_, row) => <span style={code}>{row.out_biz_no}</span>,
+      width: 164,
+      render: (_, row) => <NumberCell number={row.out_biz_no} note={beijingTime(row.created_at)} />,
     },
     {
       key: 'user',
       title: p.columns.user,
-      render: (_, row) => (
-        <Flex vertical gap={2} align="flex-start">
-          <IdText value={row.user.user_id} />
-          {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
-          <span style={secondary}>{channelLabel(row.payout_channel)}</span>
-        </Flex>
-      ),
+      width: 144,
+      render: (_, row) => <UserCell row={row} />,
     },
     {
       key: 'amount',
       title: p.columns.amount,
+      width: COL.money,
       align: 'right',
       render: (_, row) => <span style={amount}>{money(row.amount_fen)}</span>,
     },
     {
       key: 'net',
       title: p.columns.net,
+      width: COL.money,
       align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.net_fen)}</span>,
+      render: (_, row) => (
+        <Typography.Text strong style={amount}>
+          {money(row.net_fen)}
+        </Typography.Text>
+      ),
     },
     {
       key: 'status',
       title: p.columns.status,
-      render: (_, row) => (
-        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
-          {statusLabel(row.status)}
-        </Tag>
-      ),
+      width: 104,
+      render: (_, row) => <StatusTag value={row.status} mapping={WITHDRAWAL_STATUS} />,
     },
     {
       key: 'marks',
       title: p.columns.marks,
-      render: (_, row) => {
-        const marks = marksOf(row);
-        if (marks.length === 0) return <span style={secondary}>{t.dash}</span>;
-        return (
-          <Flex wrap gap={4}>
-            {marks.map((mark) => (
-              <Tag key={mark} color="warning" style={{ marginInlineEnd: 0 }}>
-                {mark}
-              </Tag>
-            ))}
-          </Flex>
-        );
-      },
-    },
-    {
-      key: 'batch',
-      title: p.columns.batch,
       render: (_, row) =>
-        row.batch_id === null ? (
+        marksOf(row).length === 0 && row.batch_id === null ? (
           <span style={secondary}>{t.dash}</span>
         ) : (
-          <IdText value={row.batch_id} />
+          <Flex vertical gap={4} align="flex-start">
+            <MarkTags row={row} />
+            {row.batch_id === null ? null : (
+              <span style={{ fontSize: token.fontSizeSM }}>
+                <span style={secondary}>{t.colon(t.batch)}</span>
+                <IdText value={row.batch_id} copyable={false} />
+              </span>
+            )}
+          </Flex>
         ),
-    },
-    {
-      key: 'createdAt',
-      title: p.columns.createdAt,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
-      ),
     },
     {
       key: 'actions',
       title: p.columns.actions,
-      width: 132,
-      fixed: 'right',
-      render: (_, row) => (
-        <Space size={token.margin}>
+      ...actionsColumn<WithdrawalRow>(2, (row) => (
+        <>
           <Button
-            type="link"
-            size="small"
-            style={{ paddingInline: 0 }}
+            {...ROW_ACTION}
+            aria-label={t.rowAction(t.detailEntry, row.out_biz_no)}
             onClick={() =>
               void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })
             }
@@ -625,47 +596,51 @@ function QueueArea(props: {
             {t.detailEntry}
           </Button>
           <Button
-            type="link"
-            size="small"
-            style={{ paddingInline: 0 }}
+            {...ROW_ACTION}
+            aria-label={t.rowAction(p.attemptsEntry, row.out_biz_no)}
             onClick={() => setDrawerRow(row)}
           >
             {p.attemptsEntry}
           </Button>
-        </Space>
-      ),
+        </>
+      )),
+      width: 136,
     },
   ];
 
   let body: ReactElement;
   if (status === 'forbidden') {
-    body = <Result status="403" title={p.queueForbidden} subTitle={p.queueForbiddenDescription} />;
+    body = <Forbidden name={t.pageTabs.queue} />;
   } else if (status === 'failed') {
-    body = <Failed title={p.queueFailed} description={p.queueFailedDescription} onRetry={reload} />;
+    body = <ListFailed name={t.pageTabs.queue} onRetry={reload} />;
   } else if (data === undefined) {
-    body = <LoadingLine text={p.queueLoading} />;
+    body = <CardLoading />;
   } else {
     const all = tab === 'all';
     body = (
       <>
-        {status === 'loading' ? <LoadingLine text={p.queueLoading} /> : null}
         {all && data.truncated ? (
           <Alert
             type="info"
             showIcon
             role="note"
-            style={{ margin: `0 ${token.padding}px ${token.paddingSM}px` }}
+            style={{ margin: token.padding }}
             message={p.allTruncated(PAGE_SIZE)}
           />
         ) : null}
         <Table<WithdrawalRow>
+          {...tablePreset({
+            total: data.total,
+            pagination: all ? false : { current: page, pageSize: PAGE_SIZE },
+          })}
           rowKey="withdrawal_id"
-          columns={columns}
+          columns={edgePadded(columns, { start: !executor })}
           dataSource={data.items as WithdrawalRow[]}
           {...(executor
             ? {
                 rowSelection: {
                   hideSelectAll: true,
+                  columnWidth: COL.select,
                   selectedRowKeys: tickedRows.map((row) => row.withdrawal_id),
                   getCheckboxProps: (row: WithdrawalRow) => ({
                     disabled: busy || !canExecute(row),
@@ -675,20 +650,7 @@ function QueueArea(props: {
               }
             : {})}
           loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyText text={p.queueEmpty} /> }}
-          pagination={
-            all
-              ? false
-              : {
-                  current: page,
-                  pageSize: PAGE_SIZE,
-                  total: data.total,
-                  showSizeChanger: false,
-                  showTotal: (total) => t.total(total),
-                  style: { paddingInline: token.padding },
-                }
-          }
+          locale={{ emptyText: <ListEmpty name={p.queueObjects[tab]} /> }}
           onChange={changePage}
         />
       </>
@@ -696,11 +658,10 @@ function QueueArea(props: {
   }
 
   return (
-    <Card styles={{ body: { padding: 0 } }}>
-      <Tabs
+    <Card styles={TABLE_CARD_STYLES}>
+      <StatusTabs
         activeKey={tab}
         onChange={changeTab}
-        style={{ paddingInline: token.padding }}
         items={QUEUE_TABS.map((key) => ({ key, label: p.queueTabs[key] }))}
       />
       {executor ? (
@@ -717,6 +678,54 @@ function QueueArea(props: {
   );
 }
 
+/** A withdrawal number with a secondary line under it. */
+function NumberCell(props: {
+  readonly number: string;
+  readonly note?: string | undefined;
+}): ReactElement {
+  const { token } = theme.useToken();
+  return (
+    <Flex vertical gap={2}>
+      <span style={{ fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' }}>
+        {props.number}
+      </span>
+      {props.note === undefined ? null : (
+        <span
+          style={{
+            fontSize: token.fontSizeSM,
+            color: token.colorTextSecondary,
+            whiteSpace: 'nowrap',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {props.note}
+        </span>
+      )}
+    </Flex>
+  );
+}
+
+function UserCell({ row }: { readonly row: WithdrawalRow | UnknownPayoutItem }): ReactElement {
+  const { token } = theme.useToken();
+  return (
+    <Flex vertical gap={2} align="flex-start">
+      <IdText value={row.user.user_id} />
+      <Flex
+        wrap
+        gap={4}
+        style={{
+          fontSize: token.fontSizeSM,
+          color: token.colorTextSecondary,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
+        <span>{channelLabel(row.payout_channel)}</span>
+      </Flex>
+    </Flex>
+  );
+}
+
 // ---- 打款记录抽屉 -------------------------------------------------------------------------------
 
 function AttemptsDrawer(props: {
@@ -728,7 +737,7 @@ function AttemptsDrawer(props: {
     <Drawer
       open={row !== null}
       onClose={onClose}
-      width={720}
+      width={drawerWidth(DRAWER.table)}
       destroyOnHidden
       title={row === null ? p.attemptsEntry : p.drawerTitle(row.out_biz_no)}
     >
@@ -741,7 +750,6 @@ type DetailStatus = ReadStatus | 'missing';
 
 function AttemptsBody({ id }: { readonly id: string }): ReactElement {
   const getProvider = useDataProvider();
-  const loadingClock = useLoadingClock();
   const { token } = theme.useToken();
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [detail, setDetail] = useState<WithdrawalDetail>();
@@ -767,60 +775,66 @@ function AttemptsBody({ id }: { readonly id: string }): ReactElement {
     };
   }, [getProvider, id, attempt]);
 
-  if (status === 'forbidden') return <Result status="403" title={p.drawerForbidden} />;
+  if (status === 'forbidden') return <Forbidden name={p.attemptsEntry} />;
   if (status === 'missing') return <Result status="404" title={p.drawerMissing} />;
   if (status === 'failed')
     return (
-      <Failed
-        title={p.drawerFailed}
-        description={p.overviewFailedDescription}
+      <ListFailed
+        name={p.attemptsEntry}
         onRetry={() => {
           setStatus('loading');
           setAttempt((value) => value + 1);
         }}
       />
     );
-  if (detail === undefined) return <LoadingLine text={p.drawerLoading} />;
+  if (detail === undefined) return <FirstLoad />;
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const summary: Items = [
     {
       key: 'number',
       label: p.summary.number,
       children: <span style={code}>{detail.out_biz_no}</span>,
     },
-    { key: 'net', label: p.summary.net, children: money(detail.net_fen) },
+    {
+      key: 'net',
+      label: p.summary.net,
+      children: <Typography.Text strong>{money(detail.net_fen)}</Typography.Text>,
+    },
     {
       key: 'status',
       label: p.summary.status,
-      children: (
-        <Tag color={statusColor(detail.status)} style={{ marginInlineEnd: 0 }}>
-          {statusLabel(detail.status)}
-        </Tag>
-      ),
+      children: <StatusTag value={detail.status} mapping={WITHDRAWAL_STATUS} />,
     },
     { key: 'channel', label: p.summary.channel, children: channelLabel(detail.payout_channel) },
-    {
-      key: 'executeSeq',
-      label: p.summary.executeSeq,
-      children: detail.execute_seq === null ? t.dash : String(detail.execute_seq),
-    },
+    ...(detail.execute_seq === null
+      ? []
+      : [
+          {
+            key: 'executeSeq',
+            label: p.summary.executeSeq,
+            children: String(detail.execute_seq),
+          },
+        ]),
   ];
   type Attempt = WithdrawalDetail['payout_attempts'][number];
   const columns: TableColumnsType<Attempt> = [
     {
       key: 'at',
       title: p.attemptColumns.at,
+      width: 164,
       render: (_, item) => <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(item.at)}</span>,
     },
     {
       key: 'kind',
       title: p.attemptColumns.kind,
+      width: 72,
       render: (_, item) => nameOr(t.attemptKinds, item.kind),
     },
     {
       key: 'result',
       title: p.attemptColumns.result,
+      width: 196,
       render: (_, item) => nameOr(t.attemptResults, item.result),
     },
     {
@@ -836,24 +850,20 @@ function AttemptsBody({ id }: { readonly id: string }): ReactElement {
   ];
   return (
     <Flex vertical gap={16}>
-      <Descriptions bordered size="small" column={1} items={summary} />
-      <Alert type="info" showIcon role="note" message={p.drawerNotice} />
+      <Descriptions size="small" column={2} items={summary} />
       <Table<Attempt>
+        {...tablePreset({ minWidth: 560, pagination: false })}
         rowKey="attempt_id"
         columns={columns}
         dataSource={oldestFirst(detail.payout_attempts)}
-        loading={delayedLoading(false, loadingClock)}
-        pagination={false}
-        size="small"
-        scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <EmptyText text={p.attemptsEmpty} /> }}
+        locale={{ emptyText: <ListEmpty name={p.attemptsEntry} /> }}
       />
     </Flex>
   );
 }
 
 /**
- * 「打款队列」：状态卡、通道卡与队列表（两者各自加载、互不遮挡）；持 payout.execute 时待执行单可勾选
+ * 「打款队列」：概览卡、通道卡与队列表（两者各自加载、互不遮挡）；持 payout.execute 时待执行单可勾选
  * 【执行所选】，执行前检查取同一份概览，执行后队列与概览都重新读取。持 fund.cash_entry 时概览读到后
  * 出现两个余额录入入口，录入后重新读概览。持 switch.payout 或 switch.all 时概览读到后出现暂停 / 解除暂停
  * 入口，改后重新读概览。
@@ -920,21 +930,6 @@ export function PayoutQueuePanel(props: {
 
   return (
     <Flex vertical gap={16}>
-      {(onEnter !== undefined || onPause !== undefined) && read.overview !== undefined ? (
-        <Flex justify="end" gap={8} wrap>
-          {onPause === undefined ? null : (
-            <PauseEntryButton
-              key={read.overview.queue_paused ? 'resume' : 'pause'}
-              action={{ kind: read.overview.queue_paused ? 'resume' : 'pause' }}
-              onOpen={onPause}
-            />
-          )}
-          {onEnter === undefined ? null : (
-            <WatermarkEntryButton channel="alipay" onEnter={onEnter} />
-          )}
-        </Flex>
-      ) : null}
-      <Alert type="info" showIcon role="note" message={p.readOnlyNotice} />
       <OverviewArea read={read} onEnter={onEnter} onPause={onPause} />
       {props.canSwitch ? (
         <PauseEntry action={pausing} onClose={closePause} onChanged={read.refresh} />
@@ -963,9 +958,12 @@ export function PayoutQueuePanel(props: {
 /** 「结果待确认」：持 payout.execute 时读 unknown-payouts，否则说明无权限、不发请求。 */
 export function UnknownPayoutsPanel({
   canList,
+  clock,
   restoreScroll = false,
 }: {
   readonly canList: boolean;
+  /** The page's injected clock, for 「已等待 N 天」. */
+  readonly clock: ManualPaidClock;
   /** This tab was the one shown first: put the scroll back once its rows are shown (X-1). */
   readonly restoreScroll?: boolean;
 }): ReactElement {
@@ -1014,7 +1012,6 @@ export function UnknownPayoutsPanel({
     setPage(pagination.current);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const u = p.unknownColumns;
@@ -1023,46 +1020,59 @@ export function UnknownPayoutsPanel({
     {
       key: 'number',
       title: u.number,
-      render: (_, row) => <span style={code}>{row.out_biz_no}</span>,
+      width: 160,
+      render: (_, row) => {
+        const days = waitedDays(row.first_transfer_at, clock.now());
+        return (
+          <NumberCell
+            number={row.out_biz_no}
+            note={days === undefined ? undefined : p.waited(days)}
+          />
+        );
+      },
     },
     {
       key: 'user',
       title: u.user,
-      render: (_, row) => (
-        <Flex vertical gap={2} align="flex-start">
-          <IdText value={row.user.user_id} />
-          {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
-          <span style={secondary}>{channelLabel(row.payout_channel)}</span>
-        </Flex>
-      ),
+      width: 150,
+      render: (_, row) => <UserCell row={row} />,
     },
     {
       key: 'net',
       title: u.net,
+      width: 110,
       align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.net_fen)}</span>,
+      render: (_, row) => (
+        <Typography.Text strong style={amount}>
+          {money(row.net_fen)}
+        </Typography.Text>
+      ),
     },
     {
       key: 'firstTransfer',
       title: u.firstTransfer,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.first_transfer_at)}</span>
-      ),
+      width: 164,
+      render: (_, row) => <span style={amount}>{beijingTime(row.first_transfer_at)}</span>,
     },
     {
       key: 'latestQuery',
       title: u.latestQuery,
+      width: 196,
       render: (_, row) => {
         const query = row.latest_query;
         if (query === null) return t.dash;
         return (
           <Flex vertical gap={2}>
-            <span>
-              {nameOr(t.attemptResults, query.result)}{' '}
-              <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(query.at)}</span>
-            </span>
+            <span>{nameOr(t.attemptResults, query.result)}</span>
+            <span style={{ ...amount, ...secondary }}>{beijingTime(query.at)}</span>
             {query.resp_code === null ? null : (
-              <span style={{ ...code, ...secondary }}>
+              <span
+                style={{
+                  ...secondary,
+                  fontFamily: token.fontFamilyCode,
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 {query.resp_sub_code === null
                   ? query.resp_code
                   : `${query.resp_code} / ${query.resp_sub_code}`}
@@ -1091,61 +1101,48 @@ export function UnknownPayoutsPanel({
     {
       key: 'actions',
       title: u.actions,
-      width: 80,
-      fixed: 'right',
-      render: (_, row) => (
+      ...actionsColumn<UnknownPayoutItem>(1, (row) => (
         <Button
-          type="link"
-          size="small"
-          style={{ paddingInline: 0 }}
+          {...ROW_ACTION}
+          aria-label={t.rowAction(p.handleEntry, row.out_biz_no)}
           onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
         >
           {p.handleEntry}
         </Button>
-      ),
+      )),
     },
   ];
 
   let body: ReactElement;
   if (status === 'forbidden') {
-    body = (
-      <Result status="403" title={p.unknownForbidden} subTitle={p.unknownForbiddenDescription} />
-    );
+    body = <Forbidden name={t.pageTabs.unknown} />;
   } else if (status === 'failed') {
-    body = (
-      <Failed title={p.unknownFailed} description={p.queueFailedDescription} onRetry={reload} />
-    );
+    body = <ListFailed name={t.pageTabs.unknown} onRetry={reload} />;
   } else if (data === undefined) {
-    body = <LoadingLine text={p.unknownLoading} />;
+    body = <CardLoading />;
   } else {
     body = (
-      <>
-        {status === 'loading' ? <LoadingLine text={p.unknownLoading} /> : null}
-        <Table<UnknownPayoutItem>
-          rowKey="withdrawal_id"
-          columns={columns}
-          dataSource={data.items}
-          loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyText text={p.unknownEmpty} /> }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: token.padding },
-          }}
-          onChange={changePage}
-        />
-      </>
+      <Table<UnknownPayoutItem>
+        {...tablePreset({
+          total: data.total,
+          pagination: { current: page, pageSize: PAGE_SIZE },
+        })}
+        rowKey="withdrawal_id"
+        columns={edgePadded(columns)}
+        dataSource={data.items}
+        loading={delayedLoading(status === 'loading', loadingClock)}
+        locale={{ emptyText: <ListEmpty name={p.unknownObject} /> }}
+        onChange={changePage}
+      />
     );
   }
 
   return (
     <Flex vertical gap={16}>
-      <Alert type="info" showIcon role="note" message={p.unknownNotice} />
-      <Card styles={{ body: { padding: 0 } }}>{body}</Card>
+      {data === undefined || data.items.length === 0 ? null : (
+        <Alert type="warning" showIcon role="note" message={p.unknownNotice} />
+      )}
+      <Card styles={TABLE_CARD_STYLES}>{body}</Card>
     </Flex>
   );
 }

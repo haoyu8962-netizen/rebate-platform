@@ -1,26 +1,21 @@
-// 提现审核列表的批量栏与【批量通过】（规格 admin-withdrawals.md §2「批量通过确认」、§4 批量栏 /
-// 批量通过对话框、§6；契约 CT-24y adminBatchApproveWithdrawals，BR-WDR-10 批量审核、BR-WDR-05、
-// BR-ID-34 动态码档）。只在勾选了至少一张待审核单时出现：统计「已选 N 张，合计实付」（aria-live）
-// 与【批量通过】。流程：确认框（按列表顺序逐单列本次处理：将通过；受阻待审单写明会被跳过及原因）
-// → batch-approve（body 只有 withdrawal_ids，带 Idempotency-Key；sudo 档同一登录会话 180 分钟内不重问，
-// 服务端回 10003 时才要动态码）→ 确认框里逐单显示结果，清空已选并重新拉列表。余额为负等阻断只由服务端判。
-// 幂等键：10003 重新验证与网络错误后不改勾选重提沿用原键；一批完成后或勾选改变后换新键。
-// 其余失败提示后保留确认框与勾选，不自动重发。提交中确认框保留、入口与提交按钮禁用；
-// 关闭后焦点回【批量通过】。
+// 提现审核列表的【批量通过】（规格 admin-withdrawals.md §2「批量通过确认」、§4；契约 CT-24y
+// adminBatchApproveWithdrawals，BR-WDR-10、BR-WDR-05、BR-ID-34 动态码档）。勾选了待审核单时出现在勾选栏里。
+// 流程：确认框（按列表顺序逐单列本次处理）→ batch-approve（body 只有 withdrawal_ids，带 Idempotency-Key；
+// sudo 档同一登录会话 180 分钟内不重问，服务端回 10003 时才要动态码）→ 确认框里逐单显示结果，清空已选并
+// 重新拉列表。余额为负等阻断只由服务端判，全部受阻时也只提醒、不禁用提交。
+// 幂等键：10003 重新验证与结果未定的失败后不改勾选重提沿用原键；一批完成后或勾选改变后换新键。
+// 失败提示写在确认框里，保留确认框与勾选，不自动重发。关闭后焦点回【批量通过】。
 import type { Schema } from '@couli/contracts-ts';
-import { addFen, formatYuanAdmin, parseFen } from '@couli/money';
 import { useDataProvider } from '@refinedev/core';
-import {
-  Button,
-  Flex,
-  Modal,
-  Table,
-  Typography,
-  message,
-  theme,
-  type TableColumnsType,
-} from 'antd';
+import { Alert, Button, Flex, Modal, Table, Typography, theme, type TableColumnsType } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
@@ -30,9 +25,11 @@ import {
   fieldsOf,
   isSettledRejection,
   money,
+  netTotal,
   newRequestKey,
   type WithdrawalRow,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
 
 const t = withdrawalsTexts.batchApprove;
 const review = withdrawalsTexts.review;
@@ -46,17 +43,12 @@ type Phase = 'preview' | 'verify' | 'sending' | 'done';
 export interface BatchApproveProps {
   /** The selected PENDING_REVIEW rows, in list order, without duplicates. */
   readonly rows: readonly WithdrawalRow[];
+  /** The entry is the selection bar's primary button. */
+  readonly primary: boolean;
   /** A batch has an answer: clear the selection and read the list again. */
   readonly onFinished: () => void;
   /** Whether a step-up or the write is in progress (the list locks its checkboxes). */
   readonly onBusyChange: (busy: boolean) => void;
-}
-
-/** Sum of the net amounts (integer fen through @couli/money). */
-function netTotal(rows: readonly WithdrawalRow[]): string {
-  let total = parseFen(0);
-  for (const row of rows) total = addFen(total, parseFen(row.net_fen));
-  return formatYuanAdmin(total);
 }
 
 /** The text of one item's answer (skips by their contract reason, never shown as approved). */
@@ -78,10 +70,15 @@ function failureNotice(cause: unknown): string {
   return review.failed;
 }
 
-export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApproveProps): ReactElement {
+export function BatchApprove({
+  rows,
+  primary,
+  onFinished,
+  onBusyChange,
+}: BatchApproveProps): ReactElement {
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
-  const [notify, contextHolder] = message.useMessage();
+  const [failure, setFailure] = useState<WriteFailure>();
   const [snapshot, setSnapshot] = useState<readonly WithdrawalRow[]>();
   const [phase, setPhaseValue] = useState<Phase>('preview');
   const [again, setAgain] = useState(false);
@@ -92,8 +89,14 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
   const keyRef = useRef<{ readonly ids: string; readonly key: string } | undefined>(undefined);
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending';
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: failure?.unknown === true,
+    error: failure?.text,
+  });
   const signature = rows.map((row) => row.withdrawal_id).join(',');
 
   useEffect(() => {
@@ -143,6 +146,7 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
     if (snapshot !== undefined || rows.length === 0) return;
     setResults(undefined);
     setAgain(false);
+    setFailure(undefined);
     setPhase('preview');
     setSnapshot(rows);
   };
@@ -158,6 +162,7 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
     const key = keyFor(snapshot.map((row) => row.withdrawal_id).join(','));
     pendingKey.current = key;
     setAgain(false);
+    setFailure(undefined);
     // BR-ID-34 sudo 档：同一登录会话 180 分钟内不重问。先不带凭证提交，服务端回 10003 才验证。
     setPhase('sending');
     void send(snapshot, key);
@@ -222,9 +227,10 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
       // 结果未确定的失败——网络错误、40901（同键仍在处理）、5xx（已通过的保留、同键重跑其余）
       // 以及其他无法判定的错误——都保留原键：不改勾选手动重提沿用原键，服务端返回首次结果，
       // 不会因换新键把已通过的单显示成 not_pending 跳过。任何错误都不自动重发。
-      if (isSettledRejection(cause)) keyRef.current = undefined;
+      const settled = isSettledRejection(cause);
+      if (settled) keyRef.current = undefined;
+      setFailure({ text: failureNotice(cause), unknown: !settled });
       setPhase('preview');
-      void notify.error(failureNotice(cause));
     }
   };
 
@@ -235,7 +241,7 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
     void send(snapshot, key, stepUpToken);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const done = phase === 'done' && results !== undefined;
 
@@ -250,7 +256,7 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
       title: t.user,
       render: (_, row) => (
         <Flex vertical gap={2}>
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user.user_id}</span>
+          <IdText value={row.user.user_id} copyable={false} />
           {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
         </Flex>
       ),
@@ -299,38 +305,25 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
 
   return (
     <>
-      {contextHolder}
       {rows.length === 0 ? null : (
-        <Flex
-          align="center"
-          justify="space-between"
-          gap={16}
-          wrap
-          style={{
-            padding: `${token.paddingXS}px ${token.padding}px`,
-            background: token.colorPrimaryBg,
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
-          }}
+        <Button
+          ref={entryRef}
+          type={primary ? 'primary' : 'default'}
+          autoInsertSpace={false}
+          disabled={busy}
+          onClick={openDialog}
         >
-          <span aria-live="polite">{t.selected(rows.length, netTotal(rows))}</span>
-          <Button
-            ref={entryRef}
-            type="primary"
-            autoInsertSpace={false}
-            disabled={busy}
-            onClick={openDialog}
-          >
-            {t.entry}
-          </Button>
-        </Flex>
+          {t.entry}
+        </Button>
       )}
       {snapshot === undefined ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={720}
+          width={DIALOG.table}
+          styles={{ body: DIALOG_BODY }}
           title={done ? t.resultTitle(snapshot.length) : t.title(snapshot.length)}
           destroyOnHidden
-          maskClosable={false}
           keyboard={!busy}
           closable={!busy}
           onCancel={close}
@@ -353,14 +346,18 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
             )
           }
         >
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+          <Flex vertical gap={16} ref={content}>
+            {done ? <Typography.Text strong>{summary}</Typography.Text> : null}
+            {!done && willApprove.length === 0 ? (
+              <Alert type="warning" showIcon message={t.allBlocked} />
+            ) : null}
             <Table<WithdrawalRow>
               rowKey="withdrawal_id"
               size="small"
               columns={columns}
               dataSource={snapshot as WithdrawalRow[]}
               pagination={false}
-              // C-4: the total row: what will be approved and what it pays; blocked rows are not counted.
+              // The total row: what will be approved and what it pays; blocked rows are not counted.
               summary={() =>
                 done ? null : (
                   <Table.Summary.Row>
@@ -377,7 +374,8 @@ export function BatchApprove({ rows, onFinished, onBusyChange }: BatchApprovePro
                 )
               }
             />
-            <Typography.Text type="secondary">{done ? summary : t.consequence}</Typography.Text>
+            {done ? null : <Typography.Text type="secondary">{t.consequence}</Typography.Text>}
+            {failure === undefined || done ? null : <WriteNotice failure={failure} />}
           </Flex>
         </Modal>
       )}

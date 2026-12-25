@@ -1,7 +1,7 @@
 // 提现单详情（资源 withdrawals/{id}；规格 admin-withdrawal-detail.md，F1-08a 第一段只读）：
-// GET /admin/v1/withdrawals/{withdrawal_id}（CT-24y getAdminWithdrawal）——单据摘要、金额明细、
-// 自动到账判定（结论、未满足条件、预警实际值、执行受阻）、风险标签快照、收款账号（只显示契约给的
-// 脱敏值）、批次与批次明细、转账尝试摘要、生效的提现冻结、处理记录（单据上的各时间点）。
+// GET /admin/v1/withdrawals/{withdrawal_id}（CT-24y getAdminWithdrawal）——按审核顺序排列：审核要点
+// （金额、收款人、生效的提现冻结）、风险标签快照、自动到账判定、打款（批次、批次明细、转账尝试）、
+// 处理记录（单据上的各时间点，新的在上）、其他信息；为空的可选字段不显示。收款账号只显示契约给的脱敏值。
 // 持 withdraw.review 或 fund.view 可看；20001 显示未找到，10403 显示无权限。标题行的【审核通过】
 // 【驳回】见 ReviewActions.tsx（F1-08ah，持 withdraw.review 且状态可审时显示），写后重新拉详情。
 // 结果未知转人工的单（PAYING + needs_manual）的【立即查询】【人工处置】见 UnknownPayoutActions.tsx
@@ -11,14 +11,11 @@
 // 注入（clock，缺省为系统时钟），只用于手动成功的实付时间校验。【撤销微信转账】先不出现（D10-2017），
 // 【重新计算】不做。
 // TODO(规划/11 §7): 手机号 / 收款账号的【查看】全量 — blocked on 契约未出
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
-  Button,
   Card,
   Descriptions,
-  Empty,
   Flex,
   Result,
   Table,
@@ -26,10 +23,15 @@ import {
   Timeline,
   Typography,
   theme,
+  type DescriptionsProps,
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import { tablePreset } from '../../components/table-preset/index.ts';
 import { useBackToList } from '../../layout/list-memory.tsx';
 import {
   CONSOLE_CLOCK,
@@ -39,30 +41,33 @@ import {
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import {
+  FOUR_COLUMNS,
+  WITHDRAWAL_STATUS,
   beijingTime,
+  canOpenUser,
   canRead,
   channelLabel,
   codeOf,
   conditionLabel,
-  displayStatusLabel,
   holdKindLabel,
+  holdReasonLabel,
   itemUrl,
+  marksOf,
   money,
   nameOr,
   oldestFirst,
   percentOf,
   rejectReasonLabel,
   reviewModeLabel,
-  riskLabel,
-  statusColor,
-  statusLabel,
+  riskValue,
+  userTarget,
   type WithdrawalDetail,
 } from './model.ts';
 import { DetailPayoutActions } from './DetailPayoutActions.tsx';
 import { MARKER_PAGE, type ManualPaidClock } from './ManualPaid.tsx';
+import { MarkTag, RiskTag } from './parts.tsx';
 import { ReviewActions } from './ReviewActions.tsx';
 import { UnknownPayoutActions } from './UnknownPayoutActions.tsx';
-import { Forbidden, marksOf } from './WithdrawalsPage.tsx';
 
 const t = withdrawalsTexts.detail;
 const dash = withdrawalsTexts.dash;
@@ -70,9 +75,8 @@ const dash = withdrawalsTexts.dash;
 type Attempt = WithdrawalDetail['payout_attempts'][number];
 type BatchItem = WithdrawalDetail['batch_items'][number];
 type Hold = WithdrawalDetail['holds'][number];
-
-/** antd fills every breakpoint left out with its own default (3), so all of them are given. */
-const TWO_COLUMNS = { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 };
+type RiskFlag = WithdrawalDetail['risk_flags'][number];
+type Items = NonNullable<DescriptionsProps['items']>;
 
 /** No clock injected: the console's default clock (the same source as 调账与核销, F1-08at). */
 const SYSTEM_CLOCK: ManualPaidClock = CONSOLE_CLOCK;
@@ -96,7 +100,12 @@ export function WithdrawalDetailPage({
   withdrawalId,
   clock = SYSTEM_CLOCK,
 }: WithdrawalDetailPageProps): ReactElement {
-  if (!canRead(access)) return <Forbidden />;
+  if (!canRead(access))
+    return (
+      <Card>
+        <Forbidden name={withdrawalsTexts.object} />
+      </Card>
+    );
   return <DetailContent access={access} withdrawalId={withdrawalId} clock={clock} />;
 }
 
@@ -110,7 +119,7 @@ function DetailContent({
   readonly clock: ManualPaidClock;
 }): ReactElement {
   const getProvider = useDataProvider();
-  // 【返回列表】: back to the very list entry that opened it (X-1), else to /withdrawals.
+  // 【返回提现审核】: back to the very list entry that opened it (X-1), else to /withdrawals.
   const back = useBackToList('/withdrawals');
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<DetailState>({ status: 'loading' });
@@ -146,214 +155,283 @@ function DetailContent({
   const reload = () => setAttempt((value) => value + 1);
 
   let body: ReactElement;
-  if (state.status === 'loading') {
+  if (state.status === 'ready') body = <DetailBody item={state.data} access={access} />;
+  else
     body = (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
+      <Card>
+        {state.status === 'loading' ? <FirstLoad rows={8} /> : null}
+        {state.status === 'missing' ? <Result status="404" title={t.missing} /> : null}
+        {state.status === 'forbidden' ? <Forbidden name={withdrawalsTexts.object} /> : null}
+        {state.status === 'failed' ? (
+          <ListFailed name={withdrawalsTexts.object} onRetry={retry} />
+        ) : null}
+      </Card>
     );
-  } else if (state.status === 'missing') {
-    body = <Result status="404" title={t.missing} />;
-  } else if (state.status === 'forbidden') {
-    body = (
-      <Result status="403" title={t.forbidden} subTitle={withdrawalsTexts.forbiddenDescription} />
-    );
-  } else if (state.status === 'failed') {
-    body = (
-      <Result
-        status="error"
-        title={t.failed}
-        subTitle={t.failedDescription}
-        extra={
-          <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retry}>
-            {withdrawalsTexts.retry}
-          </Button>
-        }
-      />
-    );
-  } else {
-    body = <DetailBody item={state.data} />;
-  }
 
   return (
     <Flex vertical gap={16}>
+      <PageHeader
+        title={state.status === 'ready' ? state.data.out_biz_no : t.crumb}
+        back={{ label: t.back, onClick: back }}
+        tags={
+          state.status === 'ready' ? (
+            <Flex gap={4} wrap>
+              <StatusTag value={state.data.status} mapping={WITHDRAWAL_STATUS} />
+              {marksOf(state.data).map((mark) => (
+                <MarkTag key={mark.text} mark={mark} />
+              ))}
+            </Flex>
+          ) : null
+        }
+        extra={
+          state.status === 'ready' ? (
+            <Flex gap={8} wrap>
+              <UnknownPayoutActions item={state.data} access={access} onChanged={reload} />
+              <DetailPayoutActions
+                item={state.data}
+                access={access}
+                clock={clock}
+                onChanged={reload}
+              />
+              <ReviewActions item={state.data} access={access} onChanged={reload} />
+            </Flex>
+          ) : null
+        }
+      />
       <UnknownMarkerBanner scope={{ page: MARKER_PAGE, account }} />
-      <Flex align="center" gap={12}>
-        <Button onClick={back}>{t.back}</Button>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {state.status === 'ready' ? state.data.out_biz_no : t.crumb}
-        </Typography.Title>
-        {state.status === 'ready' ? (
-          <Flex gap={8} wrap style={{ marginInlineStart: 'auto' }}>
-            <ReviewActions item={state.data} access={access} onChanged={reload} />
-            <UnknownPayoutActions item={state.data} access={access} onChanged={reload} />
-            <DetailPayoutActions
-              item={state.data}
-              access={access}
-              clock={clock}
-              onChanged={reload}
-            />
-          </Flex>
-        ) : null}
-      </Flex>
       {body}
     </Flex>
   );
 }
 
-function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement {
+/** One field of a Descriptions, or none when there is nothing to show. */
+const field = (key: string, label: string, children: ReactNode, span?: 'filled'): Items =>
+  children === null || children === ''
+    ? []
+    : [{ key, label, children, ...(span === undefined ? {} : { span }) }];
+
+const timeField = (key: string, label: string, at: string | null): Items =>
+  field(key, label, at === null ? null : beijingTime(at));
+
+/** A small table inside a card of the detail. */
+function DetailTable<Row extends object>(props: {
+  readonly rows: readonly Row[];
+  readonly columns: TableColumnsType<Row>;
+  readonly rowKey: (row: Row) => string;
+  readonly name: string;
+}): ReactElement {
+  return (
+    <Table<Row>
+      {...tablePreset({ minWidth: 640, pagination: false })}
+      rowKey={props.rowKey}
+      columns={props.columns}
+      dataSource={props.rows as Row[]}
+      locale={{ emptyText: <ListEmpty name={props.name} /> }}
+    />
+  );
+}
+
+function DetailBody({
+  item,
+  access,
+}: {
+  readonly item: WithdrawalDetail;
+  readonly access: AccessControl;
+}): ReactElement {
   const { token } = theme.useToken();
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-  const id = (value: string | null): ReactNode =>
-    value === null ? dash : <span style={code}>{value}</span>;
-  // X-3 / BR-TEXT-18: the detail shows the Chinese name with its code beside it in small grey; a
-  // code without a name shows the code only (BR-TEXT-25).
+  const codeText = (value: string | null): ReactNode =>
+    value === null ? null : <span style={code}>{value}</span>;
+  const idText = (value: string | null): ReactNode =>
+    value === null ? null : <IdText value={value} />;
+  /** A name with its code beside it (X-3 / BR-TEXT-18); a code without a name stands alone. */
   const named = (name: string, value: string): ReactNode =>
     name === value ? (
       <span style={code}>{value}</span>
     ) : (
       <span>
-        {name}
-        <span
-          style={{
-            ...secondary,
-            ...code,
-            whiteSpace: 'nowrap',
-            wordBreak: 'normal',
-            marginInlineStart: token.marginXS,
-          }}
-        >
-          {value}
-        </span>
+        {name} <span style={{ ...secondary, ...code }}>{value}</span>
       </span>
     );
-  const marks = marksOf(item);
   const decision = item.auto_decision;
+  const reject = item.reject_reason_code;
 
-  const basic = [
-    { key: 'number', label: t.number, children: id(item.out_biz_no) },
-    {
-      key: 'status',
-      label: t.status,
-      children: (
-        <Tag color={statusColor(item.status)} style={{ marginInlineEnd: 0 }}>
-          {statusLabel(item.status)}
-        </Tag>
+  const points: Items = [
+    ...field('amount', t.amount, <span style={amount}>{money(item.amount_fen)}</span>),
+    ...field('fee', t.fee, <span style={amount}>{money(item.fee_fen)}</span>),
+    ...field('tax', t.tax, <span style={amount}>{money(item.tax_fen)}</span>),
+    ...field(
+      'net',
+      t.net,
+      <Typography.Text strong style={amount}>
+        {money(item.net_fen)}
+      </Typography.Text>,
+    ),
+    ...field(
+      'user',
+      t.user,
+      canOpenUser(access) ? (
+        <IdText value={item.user.user_id} to={userTarget(item.user.user_id)} />
+      ) : (
+        <IdText value={item.user.user_id} />
       ),
-    },
-    {
-      key: 'display',
-      label: t.displayStatus,
-      children: named(displayStatusLabel(item.display_status), item.display_status),
-    },
-    {
-      key: 'marks',
-      label: t.marks,
-      children:
-        marks.length === 0 ? (
-          dash
-        ) : (
-          <Flex wrap gap={4}>
-            {marks.map((mark) => (
-              <Tag key={mark} color="warning" style={{ marginInlineEnd: 0 }}>
-                {mark}
-              </Tag>
-            ))}
-          </Flex>
-        ),
-    },
-    {
-      key: 'mode',
-      label: t.reviewMode,
-      children: item.review_mode === null ? dash : reviewModeLabel(item.review_mode),
-    },
-    { key: 'created', label: t.createdAt, children: beijingTime(item.created_at) },
+    ),
+    ...field('phone', t.phone, item.user.phone_masked),
+    ...field('method', t.payoutMethod, channelLabel(item.payout_method)),
+    ...field('account', t.maskedAccount, item.payee.masked_account),
+    ...field('name', t.maskedName, item.payee.masked_name),
+    ...field('bank', t.bankName, item.payee.bank_name),
+    ...timeField('created', t.createdAt, item.created_at),
+    ...field(
+      'mode',
+      t.reviewMode,
+      item.review_mode === null ? null : reviewModeLabel(item.review_mode),
+    ),
     ...(item.review_mode === 'manual'
-      ? [{ key: 'deadline', label: t.reviewDeadline, children: beijingTime(item.review_deadline) }]
+      ? timeField('deadline', t.reviewDeadline, item.review_deadline)
       : []),
-    { key: 'reviewer', label: t.reviewer, children: id(item.reviewer_id) },
-    { key: 'reviewed', label: t.reviewedAt, children: beijingTime(item.reviewed_at) },
-    ...(item.reject_reason_code === null
-      ? []
-      : [
-          {
-            key: 'reject',
-            label: t.rejectReason,
-            children: named(rejectReasonLabel(item.reject_reason_code), item.reject_reason_code),
-          },
-        ]),
-    ...(item.reject_note === null
-      ? []
-      : [{ key: 'note', label: t.rejectNote, children: item.reject_note }]),
-    { key: 'executor', label: t.executor, children: id(item.executor_id) },
-    ...(item.fail_code === null
-      ? []
-      : [{ key: 'fail', label: t.failCode, children: id(item.fail_code) }]),
-    ...(item.channel_order_id === null
-      ? []
-      : [{ key: 'serial', label: t.channelOrderId, children: id(item.channel_order_id) }]),
-    ...(item.manual_resolution === null
-      ? []
-      : [{ key: 'resolution', label: t.manualResolution, children: id(item.manual_resolution) }]),
-    ...(item.manual_entry_by === null
-      ? []
-      : [{ key: 'entry', label: t.manualEntryBy, children: id(item.manual_entry_by) }]),
-    ...(item.manual_confirm_by === null
-      ? []
-      : [{ key: 'confirm', label: t.manualConfirmBy, children: id(item.manual_confirm_by) }]),
-    { key: 'user', label: t.user, children: id(item.user.user_id) },
-    { key: 'phone', label: t.phone, children: item.user.phone_masked ?? dash },
+    ...field(
+      'reject',
+      t.rejectReason,
+      reject === null ? null : named(rejectReasonLabel(reject), reject),
+    ),
+    ...field('note', t.rejectNote, item.reject_note, 'filled'),
   ];
 
-  const amounts = [
-    { key: 'amount', label: t.amount, value: item.amount_fen },
-    { key: 'fee', label: t.fee, value: item.fee_fen },
-    { key: 'tax', label: t.tax, value: item.tax_fen },
-    { key: 'net', label: t.net, value: item.net_fen },
-  ].map(({ key, label, value }) => ({
-    key,
-    label,
-    children: <span style={amount}>{money(value)}</span>,
-  }));
+  const holdColumns: TableColumnsType<Hold> = [
+    {
+      key: 'reason',
+      title: t.holdReason,
+      render: (_, row) => named(holdKindLabel(row.reason), row.reason),
+    },
+    {
+      key: 'source',
+      title: t.holdSource,
+      render: (_, row) => codeText(row.source_ref) ?? dash,
+    },
+    {
+      key: 'created',
+      title: t.holdCreatedAt,
+      width: 180,
+      render: (_, row) => beijingTime(row.created_at),
+    },
+    {
+      key: 'until',
+      title: t.holdUntil,
+      width: 180,
+      render: (_, row) =>
+        row.hold_until === null ? t.holdUntilReleased : beijingTime(row.hold_until),
+    },
+  ];
 
-  const payee = [
-    { key: 'method', label: t.payoutMethod, children: channelLabel(item.payout_method) },
-    { key: 'account', label: t.maskedAccount, children: item.payee.masked_account || dash },
-    { key: 'name', label: t.maskedName, children: item.payee.masked_name || dash },
-    ...(item.payee.bank_name === null
-      ? []
-      : [{ key: 'bank', label: t.bankName, children: item.payee.bank_name }]),
-    ...(item.channel_state === null
+  const riskColumns: TableColumnsType<RiskFlag> = [
+    { key: 'label', title: t.riskLabel, render: (_, row) => <RiskTag code={row.code} /> },
+    { key: 'value', title: t.riskActual, render: (_, row) => riskValue(row) },
+    {
+      key: 'threshold',
+      title: t.riskThreshold,
+      width: 160,
+      render: (_, row) => percentOf(row.threshold),
+    },
+  ];
+
+  const warn = decision?.warn_values ?? null;
+  const decisionItems: Items =
+    decision === null
       ? []
       : [
-          {
-            key: 'channelState',
-            label: t.channelState,
-            children: named(
-              nameOr(withdrawalsTexts.channelStates, item.channel_state),
-              item.channel_state,
+          ...field('result', t.decisionResult, reviewModeLabel(decision.result)),
+          ...timeField('decided', t.decidedAt, decision.decided_at),
+          ...field(
+            'version',
+            t.ruleVersion,
+            decision.rule_version === null ? null : String(decision.rule_version),
+          ),
+          ...field(
+            'blocked',
+            t.executeBlocked,
+            decision.execute_blocked === null
+              ? null
+              : nameOr(withdrawalsTexts.executeBlockedNames, decision.execute_blocked),
+          ),
+          ...(warn === null
+            ? []
+            : [
+                ...field(
+                  'warnHigh',
+                  t.warnHighCommission,
+                  percentOf(warn.high_commission_order_ratio_bp),
+                ),
+                ...field('warnInvalid', t.warnInvalid, percentOf(warn.invalid_ratio_bp)),
+                ...field(
+                  'warnReceived',
+                  t.warnWithdrawReceived,
+                  percentOf(warn.withdraw_received_ratio_bp),
+                ),
+              ]),
+          ...field(
+            'conditions',
+            t.failedConditions,
+            decision.failed_conditions.length === 0 ? (
+              t.noFailedConditions
+            ) : (
+              <Flex wrap gap={4}>
+                {decision.failed_conditions.map((condition) => (
+                  <Tag key={condition} color="warning" style={{ marginInlineEnd: 0 }}>
+                    {conditionLabel(condition)}
+                  </Tag>
+                ))}
+              </Flex>
             ),
-          },
-        ]),
-    ...(item.confirm_deadline === null
+            'filled',
+          ),
+        ];
+
+  const payout: Items = [
+    ...field(
+      'channelState',
+      t.channelState,
+      item.channel_state === null
+        ? null
+        : nameOr(withdrawalsTexts.channelStates, item.channel_state),
+    ),
+    ...timeField('confirmDeadline', t.confirmDeadline, item.confirm_deadline),
+    ...(item.batch === null
       ? []
       : [
-          {
-            key: 'confirmDeadline',
-            label: t.confirmDeadline,
-            children: beijingTime(item.confirm_deadline),
-          },
+          ...field('batch', t.batchId, idText(item.batch.batch_id)),
+          ...field('batchKind', t.batchKind, nameOr(withdrawalsTexts.batchKinds, item.batch.kind)),
+          ...timeField('batchCreated', t.batchCreatedAt, item.batch.created_at),
         ]),
+    ...field('serial', t.channelOrderId, codeText(item.channel_order_id)),
+    ...field('fail', t.failCode, codeText(item.fail_code)),
+    ...field(
+      'resolution',
+      t.manualResolution,
+      item.manual_resolution === null
+        ? null
+        : item.manual_resolution === 'paid'
+          ? t.resolvedPaid
+          : t.resolvedFailed,
+    ),
+    ...field('entryBy', t.manualEntryBy, idText(item.manual_entry_by)),
+    ...field('confirmBy', t.manualConfirmBy, idText(item.manual_confirm_by)),
   ];
 
   const itemColumns: TableColumnsType<BatchItem> = [
-    { key: 'batch', title: t.itemBatch, render: (_, row) => <IdText value={row.batch_id} /> },
+    {
+      key: 'batch',
+      title: t.itemBatch,
+      width: 140,
+      render: (_, row) => <IdText value={row.batch_id} />,
+    },
     {
       key: 'result',
       title: t.itemResult,
-      render: (_, row) => named(nameOr(withdrawalsTexts.itemResults, row.result), row.result),
+      width: 120,
+      render: (_, row) => nameOr(withdrawalsTexts.itemResults, row.result),
     },
     {
       key: 'reason',
@@ -366,253 +444,176 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
     {
       key: 'moved',
       title: t.itemMovedTo,
-      render: (_, row) =>
-        row.moved_to_batch_id === null ? dash : <IdText value={row.moved_to_batch_id} />,
+      width: 140,
+      render: (_, row) => idText(row.moved_to_batch_id) ?? dash,
     },
-    { key: 'at', title: t.itemAt, render: (_, row) => beijingTime(row.at) },
+    { key: 'at', title: t.itemAt, width: 180, render: (_, row) => beijingTime(row.at) },
   ];
 
   const attemptColumns: TableColumnsType<Attempt> = [
-    { key: 'at', title: t.attemptAt, render: (_, row) => beijingTime(row.at) },
     {
       key: 'kind',
       title: t.attemptKind,
+      width: 140,
       render: (_, row) => nameOr(withdrawalsTexts.attemptKinds, row.kind),
     },
     {
       key: 'result',
       title: t.attemptResult,
+      width: 220,
       render: (_, row) => nameOr(withdrawalsTexts.attemptResults, row.result),
     },
-    { key: 'code', title: t.attemptCode, render: (_, row) => id(row.resp_code) },
-    { key: 'sub', title: t.attemptSubCode, render: (_, row) => id(row.resp_sub_code) },
+    { key: 'code', title: t.attemptCode, render: (_, row) => codeText(row.resp_code) ?? dash },
+    {
+      key: 'sub',
+      title: t.attemptSubCode,
+      render: (_, row) => codeText(row.resp_sub_code) ?? dash,
+    },
+    { key: 'at', title: t.attemptAt, width: 180, render: (_, row) => beijingTime(row.at) },
   ];
 
-  const holdColumns: TableColumnsType<Hold> = [
-    {
-      key: 'reason',
-      title: t.holdReason,
-      render: (_, row) => named(holdKindLabel(row.reason), row.reason),
-    },
-    { key: 'source', title: t.holdSource, render: (_, row) => id(row.source_ref) },
-    { key: 'created', title: t.holdCreatedAt, render: (_, row) => beijingTime(row.created_at) },
-    {
-      key: 'until',
-      title: t.holdUntil,
-      render: (_, row) =>
-        row.hold_until === null ? t.holdUntilReleased : beijingTime(row.hold_until),
-    },
-  ];
-
-  const history = [
+  const actor = (label: string, value: string | null): ReactNode =>
+    value === null ? null : (
+      <span>
+        {withdrawalsTexts.colon(label)}
+        <IdText value={value} />
+      </span>
+    );
+  const steps: readonly { label: string; at: string | null; by?: ReactNode }[] = [
     { label: t.historyCreated, at: item.created_at },
     { label: t.historyRisk, at: item.risk_flags_at },
     { label: t.historyDecided, at: decision?.decided_at ?? null },
-    { label: t.historyReviewed, at: item.reviewed_at },
-    { label: t.historyExecuted, at: item.executed_at },
-    { label: t.historyHold, at: item.hold_at },
+    {
+      label: item.status === 'REJECTED' ? t.historyRejected : t.historyReviewed,
+      at: item.reviewed_at,
+      by: actor(t.reviewer, item.reviewer_id),
+    },
+    { label: t.historyExecuted, at: item.executed_at, by: actor(t.executor, item.executor_id) },
+    {
+      label: t.historyHold,
+      at: item.hold_at,
+      by: item.hold_reason === null ? null : holdReasonLabel(item.hold_reason),
+    },
     { label: t.historyPaid, at: item.paid_at },
-    { label: t.historyUpdated, at: item.updated_at },
-  ].flatMap((entry) => (entry.at === null ? [] : [{ label: entry.label, at: entry.at }]));
+  ];
+  // The latest on top; steps of the same moment keep the order of the process.
+  const history = steps
+    .flatMap((step) => (step.at === null ? [] : [{ ...step, at: step.at }]))
+    .reverse()
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
-  const table = <Row extends object>(
-    rows: readonly Row[],
-    columns: TableColumnsType<Row>,
-    rowKey: (row: Row) => string,
-    empty: string,
-  ) => (
-    <Table<Row>
-      size="small"
-      rowKey={rowKey}
-      columns={columns}
-      dataSource={rows as Row[]}
-      pagination={false}
-      scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} /> }}
-    />
-  );
+  const others: Items = [
+    ...field('id', t.withdrawalId, <IdText value={item.withdrawal_id} full />),
+    // Shown here only when there is no step to put them on.
+    ...(item.reviewed_at === null ? field('reviewer', t.reviewer, idText(item.reviewer_id)) : []),
+    ...(item.executed_at === null ? field('executor', t.executor, idText(item.executor_id)) : []),
+    ...timeField('updated', t.updatedAt, item.updated_at),
+  ];
 
   return (
     <Flex vertical gap={16}>
-      <Card title={t.basic}>
-        <Descriptions bordered size="small" column={TWO_COLUMNS} items={basic} />
+      <Card title={t.points}>
+        <Flex vertical gap={16}>
+          <Descriptions size="small" column={FOUR_COLUMNS} items={points} />
+          {item.holds.length === 0 ? (
+            <Typography.Text type="secondary">{t.holdsNone}</Typography.Text>
+          ) : (
+            <>
+              <Alert
+                type="warning"
+                showIcon
+                role="note"
+                message={t.holdsActive(item.holds.length)}
+              />
+              <DetailTable
+                rows={item.holds}
+                columns={holdColumns}
+                rowKey={(row) => row.hold_id}
+                name={t.holds}
+              />
+            </>
+          )}
+        </Flex>
       </Card>
-      <Card title={t.amounts}>
-        <Descriptions
-          bordered
-          size="small"
-          column={{ xs: 1, sm: 2, md: 4, lg: 4, xl: 4, xxl: 4 }}
-          items={amounts}
-        />
+      <Card
+        title={t.risk}
+        extra={
+          item.risk_flags_at === null ? null : (
+            <span style={secondary}>{t.riskAt(beijingTime(item.risk_flags_at))}</span>
+          )
+        }
+      >
+        {item.risk_flags.length === 0 ? (
+          <Typography.Text type="secondary">{t.riskNone}</Typography.Text>
+        ) : (
+          <DetailTable
+            rows={item.risk_flags}
+            columns={riskColumns}
+            rowKey={(row) => row.code}
+            name={t.risk}
+          />
+        )}
       </Card>
       <Card title={t.decision}>
         {decision === null ? (
           <Typography.Text type="secondary">{t.decisionNone}</Typography.Text>
         ) : (
-          <Descriptions
-            bordered
-            size="small"
-            column={1}
-            items={[
-              {
-                key: 'result',
-                label: t.decisionResult,
-                children: reviewModeLabel(decision.result),
-              },
-              {
-                key: 'conditions',
-                label: t.failedConditions,
-                children:
-                  decision.failed_conditions.length === 0 ? (
-                    t.noFailedConditions
-                  ) : (
-                    <Flex wrap gap={4}>
-                      {decision.failed_conditions.map((condition) => (
-                        <Tag key={condition} color="warning" style={{ marginInlineEnd: 0 }}>
-                          {conditionLabel(condition)}
-                        </Tag>
-                      ))}
-                    </Flex>
-                  ),
-              },
-              ...(decision.execute_blocked === null
-                ? []
-                : [
-                    {
-                      key: 'blocked',
-                      label: t.executeBlocked,
-                      children: named(
-                        nameOr(withdrawalsTexts.executeBlockedNames, decision.execute_blocked),
-                        decision.execute_blocked,
-                      ),
-                    },
-                  ]),
-              {
-                key: 'warn',
-                label: t.warnValues,
-                children:
-                  decision.warn_values === null ? (
-                    dash
-                  ) : (
-                    <Flex vertical gap={2}>
-                      <span>
-                        {t.warnHighCommission}{' '}
-                        {percentOf(decision.warn_values.high_commission_order_ratio_bp)}
-                      </span>
-                      <span>
-                        {t.warnInvalid} {percentOf(decision.warn_values.invalid_ratio_bp)}
-                      </span>
-                      <span>
-                        {t.warnWithdrawReceived}{' '}
-                        {percentOf(decision.warn_values.withdraw_received_ratio_bp)}
-                      </span>
-                    </Flex>
-                  ),
-              },
-              {
-                key: 'version',
-                label: t.ruleVersion,
-                children: decision.rule_version === null ? dash : String(decision.rule_version),
-              },
-              { key: 'decided', label: t.decidedAt, children: beijingTime(decision.decided_at) },
-            ]}
-          />
+          <Descriptions size="small" column={FOUR_COLUMNS} items={decisionItems} />
         )}
       </Card>
-      <Card title={t.risk}>
-        {item.risk_flags.length === 0 ? (
-          <Typography.Text type="secondary">{t.riskNone}</Typography.Text>
-        ) : (
-          <Flex wrap gap={4}>
-            {item.risk_flags.map((flag) => (
-              <Tag key={flag.code} color="error" style={{ marginInlineEnd: 0 }}>
-                {riskLabel(flag.code)}
-              </Tag>
-            ))}
-          </Flex>
-        )}
-        {item.risk_flags_at === null ? null : (
-          <div style={{ ...secondary, marginTop: 8 }}>
-            {t.riskAt(beijingTime(item.risk_flags_at))}
-          </div>
-        )}
-      </Card>
-      <Card title={t.payee}>
-        {item.channel_state === null ? null : (
-          <Alert
-            type="info"
-            showIcon
-            role="note"
-            style={{ marginBottom: 12 }}
-            message={`${withdrawalsTexts.colon(t.channelState)}${nameOr(withdrawalsTexts.channelStates, item.channel_state)}`}
-          />
-        )}
-        <Descriptions bordered size="small" column={TWO_COLUMNS} items={payee} />
-      </Card>
-      <Card title={t.batch}>
-        {item.batch === null ? (
-          <Typography.Text type="secondary">{t.batchNone}</Typography.Text>
-        ) : (
-          <Descriptions
-            bordered
-            size="small"
-            column={{ xs: 1, sm: 1, md: 3, lg: 3, xl: 3, xxl: 3 }}
-            items={[
-              { key: 'id', label: t.batchId, children: id(item.batch.batch_id) },
-              {
-                key: 'kind',
-                label: t.batchKind,
-                children: nameOr(withdrawalsTexts.batchKinds, item.batch.kind),
-              },
-              {
-                key: 'created',
-                label: t.batchCreatedAt,
-                children: beijingTime(item.batch.created_at),
-              },
-            ]}
-          />
-        )}
-        {item.batch_items.length === 0 ? null : (
-          <Flex vertical gap={8} style={{ marginTop: 12 }}>
-            <Typography.Text strong>{t.batchItems}</Typography.Text>
-            {table(
-              item.batch_items,
-              itemColumns,
-              (row) => `${row.batch_id}:${row.at}:${row.result}`,
-              dash,
-            )}
-          </Flex>
-        )}
-      </Card>
-      <Card title={t.attempts}>
-        {table(
-          oldestFirst(item.payout_attempts),
-          attemptColumns,
-          (row) => row.attempt_id,
-          t.attemptsNone,
-        )}
-      </Card>
-      <Card title={t.holds}>
-        {item.holds.length === 0 ? (
-          <Typography.Text type="secondary">{t.holdsNone}</Typography.Text>
-        ) : (
-          table(item.holds, holdColumns, (row) => row.hold_id, t.holdsNone)
-        )}
+      <Card title={t.payout}>
+        <Flex vertical gap={16}>
+          {payout.length === 0 ? (
+            <Typography.Text type="secondary">{t.batchNone}</Typography.Text>
+          ) : (
+            <Descriptions size="small" column={FOUR_COLUMNS} items={payout} />
+          )}
+          {item.batch_items.length === 0 ? null : (
+            <Flex vertical gap={8}>
+              <Typography.Text strong>{t.batchItems}</Typography.Text>
+              <DetailTable
+                rows={item.batch_items}
+                columns={itemColumns}
+                rowKey={(row) => `${row.batch_id}:${row.at}:${row.result}`}
+                name={t.batchItems}
+              />
+            </Flex>
+          )}
+          {item.payout_attempts.length === 0 ? null : (
+            <Flex vertical gap={8}>
+              <Typography.Text strong>{t.attempts}</Typography.Text>
+              <DetailTable
+                rows={oldestFirst(item.payout_attempts)}
+                columns={attemptColumns}
+                rowKey={(row) => row.attempt_id}
+                name={t.attempts}
+              />
+            </Flex>
+          )}
+        </Flex>
       </Card>
       <Card title={t.history}>
-        <Typography.Paragraph type="secondary" style={{ ...secondary, marginTop: 0 }}>
-          {t.historyNote}
-        </Typography.Paragraph>
         <Timeline
-          items={history.map((entry) => ({
-            key: entry.label,
+          // The last step keeps room for a next one; the card already has its padding.
+          style={{ marginBottom: -token.marginLG }}
+          items={history.map((step) => ({
+            key: step.label,
             children: (
-              <span>
-                {entry.label} {beijingTime(entry.at)}
-              </span>
+              <Flex vertical gap={2}>
+                <Flex gap={12} wrap align="baseline">
+                  <span>{step.label}</span>
+                  <span style={{ ...secondary, ...amount }}>{beijingTime(step.at)}</span>
+                </Flex>
+                {step.by === undefined || step.by === null ? null : (
+                  <span style={secondary}>{step.by}</span>
+                )}
+              </Flex>
             ),
           }))}
         />
+      </Card>
+      <Card title={t.others}>
+        <Descriptions size="small" column={{ ...FOUR_COLUMNS, xl: 2, xxl: 2 }} items={others} />
       </Card>
     </Flex>
   );

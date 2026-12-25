@@ -1,4 +1,4 @@
-// 打款队列的【录入企业支付宝余额】（标题行）与【录入运营账户余额】（微信零钱通道卡）（F1-08bc；契约
+// 打款队列的【录入企业支付宝余额】（概览卡）与【录入运营账户余额】（微信零钱通道卡）（F1-08bc；契约
 // adminCreatePayoutWatermark POST /admin/v1/payout-watermarks，fund.cash_entry，totp 档 step-up，
 // Idempotency-Key 必填；BR-WDR-18 W 与 t_W）。只在持 fund.cash_entry 时出现（超管持有全部点）；
 // 银行卡没有入口。对话框：账户、该通道当前 W（取打款概览）、可用余额（元，经 @couli/money 换成
@@ -9,8 +9,14 @@
 import { InvalidAmount, fenToJsonNumber, yuanStrToFen } from '@couli/money';
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Button, Descriptions, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
+import { Button, Descriptions, Flex, Form, Input, Modal, Typography, message } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -30,6 +36,7 @@ import {
   type WatermarkChannel,
   type WatermarkRequest,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
 
 const t = withdrawalsTexts.watermark;
 const channelTitles = withdrawalsTexts.payouts.channelTitles;
@@ -50,7 +57,6 @@ export function WatermarkEntryButton(props: {
     <Button
       autoInsertSpace={false}
       size={channel === 'alipay' ? 'middle' : 'small'}
-      type={channel === 'alipay' ? 'primary' : 'default'}
       onClick={(event) => onEnter(channel, event.currentTarget)}
     >
       {t.entries[channel]}
@@ -150,6 +156,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const [phase, setPhaseValue] = useState<Phase>('idle');
   const [again, setAgain] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
+  const [failure, setFailure] = useState<WriteFailure>();
   const phaseRef = useRef<Phase>('idle');
   /** The key of the last unconfirmed entry and the body it was for. */
   const keyRef = useRef<{ readonly body: string; readonly key: string } | undefined>(undefined);
@@ -188,6 +195,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
     if (phaseRef.current !== 'idle') return;
     pendingRef.current = { payload, key: keyFor(payload) };
     setErrors({});
+    setFailure(undefined);
     setAgain(false);
     setPhase('verify');
   };
@@ -253,7 +261,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           return;
         }
       }
-      void notify.error(failureNotice(cause));
+      setFailure({ text: failureNotice(cause), unknown: !isSettledRejection(cause) });
     }
   };
 
@@ -267,6 +275,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const close = () => {
     if (phaseRef.current !== 'idle') return;
     setErrors({});
+    setFailure(undefined);
     onClose();
   };
 
@@ -282,6 +291,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           current={current}
           phase={phase}
           errors={errors}
+          failure={failure}
           onErrors={setErrors}
           onSubmit={start}
           onCancel={close}
@@ -310,20 +320,27 @@ interface WatermarkDialogProps {
   readonly current: Watermark;
   readonly phase: Phase;
   readonly errors: DraftErrors;
+  readonly failure: WriteFailure | undefined;
   readonly onErrors: (update: (current: DraftErrors) => DraftErrors) => void;
   readonly onSubmit: (payload: WatermarkRequest) => void;
   readonly onCancel: () => void;
 }
 
 function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
-  const { channel, current, phase, errors, onErrors, onSubmit, onCancel } = props;
-  const { token } = theme.useToken();
+  const { channel, current, phase, errors, failure, onErrors, onSubmit, onCancel } = props;
   const availableId = useId();
   const measuredAtId = useId();
   const noteId = useId();
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const busy = phase !== 'idle';
   const sending = phase === 'sending';
+  const untouched = draft.available === '' && draft.measuredAt === '' && draft.note === '';
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: failure?.unknown === true,
+    error: failure?.text,
+  });
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
   const edit = (name: keyof Draft, value: string) => {
@@ -354,12 +371,13 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
 
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      width={600}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title(channelName(channel))}
       destroyOnHidden
-      maskClosable={false}
-      keyboard={!sending}
+      keyboard={!sending && untouched}
       closable={!sending}
       onCancel={onCancel}
       footer={
@@ -374,9 +392,8 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
       }
     >
       <Form layout="vertical" component={false}>
-        <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+        <Flex vertical gap={16} ref={content}>
           <Descriptions
-            bordered
             size="small"
             column={1}
             items={[
@@ -454,6 +471,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
             />
             {fieldError(`${noteId}-error`, errors.note)}
           </Form.Item>
+          {failure === undefined ? null : <WriteNotice failure={failure} />}
         </Flex>
       </Form>
     </Modal>

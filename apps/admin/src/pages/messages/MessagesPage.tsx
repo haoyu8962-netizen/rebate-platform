@@ -1,22 +1,28 @@
-// 后台「消息模板」页（运营 / 消息模板，资源 messages；画板 AdmNotify*，负责人 2026-10-24 定稿）：
-// 「消息模板」页签按编码开关推送与短信，「短信」页签按 code × variant 登记签名与模板 CODE，保存为
-// 「待测试」并测试发送，测试已受理后启用新配置。数据来自 GET /admin/v1/notify-channels（CT-24t，不分页；
-// 读权限 content.article 或 notify.channels 任一，服务端 10403 时显示无权限）；没有 notify.channels 时
-// 能看、写控件不出现。验证手机号取 adminGetMyPermissions 的 verify_phone_masked。列表接口还是 planned
-// 时整页「功能开发中」。
-// TODO(规划/11 §7): 「发送记录」页签 — blocked on 契约未出
+// Message templates (运营 / 消息模板; GET /admin/v1/notify-channels, not paged, CT-24t). The first
+// tab switches push and SMS per template; the SMS tab registers signature and template CODE per
+// code × variant: saved as 「待测试」, tested, then enabled. Reading needs content.article or
+// notify.channels (the server's 10403 shows no permission); every write needs notify.channels. The
+// verify phone is adminGetMyPermissions' verify_phone_masked. While the list is still planned the
+// whole page says so.
+// TODO(规划/11 §7): 「发送记录」 tab — blocked on 契约未出
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Result, Tabs, Typography } from 'antd';
+import { Card, Flex, Tabs, Typography, message } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { DelayedSpin } from '../../components/loading/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { messagesTexts as t } from '../../texts/messages.ts';
 import { ChannelsTab } from './ChannelsTab.tsx';
+import { NoticeBar } from './NoticeBar.tsx';
 import {
   LIST_URL,
   ME_URL,
   codeOf,
+  displayName,
   enableUrl,
   fieldsOf,
   forbiddenWordsOf,
@@ -25,12 +31,13 @@ import {
   pendingUrl,
   reasonOf,
   retestUrl,
+  serverMessage,
   smsUrl,
   variantOf,
   type ChannelItem,
   type EnableRequest,
   type Me,
-  type NoticeType,
+  type Notice,
   type Notify,
   type RegisterDraft,
   type RegisterRequest,
@@ -41,7 +48,6 @@ import { SmsDrawer, type DrawerErrors } from './SmsDrawer.tsx';
 import { SmsTab } from './SmsTab.tsx';
 import { TestSendModal, type TestDialog } from './TestSendModal.tsx';
 import { useStepUp } from './useStepUp.tsx';
-import { DelayedSpin } from '../../components/loading/index.ts';
 
 export interface MessagesPageProps {
   readonly access: AccessControl;
@@ -52,24 +58,10 @@ type TabKey = 'channels' | 'sms';
 
 const TAB_ADDRESS = { keys: ['tab'] } as const;
 
-interface Notice {
-  readonly id: number;
-  readonly type: NoticeType;
-  readonly text: string;
-}
-
 interface Editing {
   readonly code: string;
   readonly variant: string;
   readonly draft?: RegisterDraft;
-}
-
-function Title(): ReactElement {
-  return (
-    <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-      {t.title}
-    </Typography.Title>
-  );
 }
 
 export function MessagesPage({ access }: MessagesPageProps): ReactElement {
@@ -96,7 +88,7 @@ function MessagesContent({
   const [items, setItems] = useState<readonly ChannelItem[]>([]);
   const itemsRef = useRef<readonly ChannelItem[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
-  // 后台体验 X-1：所在页签记在网址里（tab=sms），后退、刷新回来仍是同一页签和滚动位置。
+  // The tab lives in the address (tab=sms): going back or reloading returns to it.
   const address = useListAddress(TAB_ADDRESS);
   const [tab, setTab] = useState<TabKey>(() =>
     address.initial['tab'] === 'sms' ? 'sms' : 'channels',
@@ -105,27 +97,28 @@ function MessagesContent({
   const [phone, setPhone] = useState<string | null | undefined>(undefined);
   const [phoneUnread, setPhoneUnread] = useState(false);
   const [notice, setNotice] = useState<Notice>();
-  const noticeId = useRef(0);
+  const [reloading, setReloading] = useState(false);
+  const [toast, toastHolder] = message.useMessage();
   useEffect(() => {
     address.write({ tab: tab === 'sms' ? 'sms' : undefined });
   }, [address, tab]);
   useRestoreScroll(status === 'ready');
   const [editing, setEditing] = useState<Editing>();
   const [fieldErrors, setFieldErrors] = useState<DrawerErrors>({});
-  const [drawerNotice, setDrawerNotice] = useState<string>();
+  const [drawerNotice, setDrawerNotice] = useState<Notice>();
   const [drawerBusy, setDrawerBusy] = useState(false);
+  const [busyRow, setBusyRow] = useState<string>();
   const [dialog, setDialog] = useState<TestDialog>();
   const dialogRef = useRef<TestDialog | undefined>(undefined);
   const listSequence = useRef(0);
 
-  const notify: Notify = useCallback((type, text) => {
-    if (type === undefined || text === undefined) {
-      setNotice(undefined);
-      return;
-    }
-    noticeId.current += 1;
-    setNotice({ id: noticeId.current, type, text });
-  }, []);
+  const notify: Notify = useCallback(
+    (next) => {
+      setNotice(next?.type === 'success' ? undefined : next);
+      if (next?.type === 'success') void toast.success(next.text);
+    },
+    [toast],
+  );
 
   const showDialog = useCallback((next: TestDialog | undefined) => {
     dialogRef.current = next;
@@ -177,7 +170,7 @@ function MessagesContent({
         (cause: unknown) => {
           if (request !== listSequence.current) return true;
           if (codeOf(cause) === 10403) setStatus('forbidden');
-          // 重新读取失败时保留已显示的列表（各写操作已各自提示）。
+          // A failed re-read keeps the list on screen; the write already said what happened.
           else if (first) setStatus('failed');
           return false;
         },
@@ -200,7 +193,7 @@ function MessagesContent({
         if (live) setPhone(me.verify_phone_masked);
       },
       () => {
-        // 读不到时也不发测试短信，但提示「没读到」，不说没登记。
+        // Unread is not the same as not registered, and the page says which it is.
         if (live) setPhoneUnread(true);
       },
     );
@@ -214,7 +207,7 @@ function MessagesContent({
     [],
   );
 
-  /** 写成功：按返回项更新该编码（此前发出的读取作废，免得旧列表盖掉它）。 */
+  /** Takes the item a write returned; reads sent before it no longer count. */
   const apply = useCallback(
     (next: ChannelItem) => {
       listSequence.current += 1;
@@ -232,12 +225,24 @@ function MessagesContent({
     [load],
   );
 
-  const conflict = () => {
-    notify('warning', t.conflict);
-    reload(() => {
-      notify('warning', t.conflictStale);
-      setDrawerNotice((shown) => (shown === t.conflict ? t.conflictStale : shown));
+  /** 【刷新列表】 of a notice. */
+  const reloadNow = () => {
+    setReloading(true);
+    void load(false).then((fresh) => {
+      setReloading(false);
+      const next: Notice | undefined = fresh
+        ? undefined
+        : { type: 'error', text: t.reloadFailed, reload: true };
+      setNotice((shown) => (shown === undefined ? shown : next));
+      setDrawerNotice((shown) => (shown === undefined ? shown : next));
     });
+  };
+
+  /** Says so where the operator is looking: in the drawer while it is open, else on the page. */
+  const conflict = (inDrawer: boolean) => {
+    const say = inDrawer ? setDrawerNotice : notify;
+    say({ type: 'warning', text: t.conflict });
+    reload(() => say({ type: 'warning', text: t.conflictStale }));
   };
 
   const closeDrawer = () => {
@@ -255,7 +260,7 @@ function MessagesContent({
 
   const fundBlocked = (item: ChannelItem): boolean => item.fund_terms && !canFund;
 
-  // ---- 保存（PUT …/sms?variant=）----------------------------------------------------------
+  // ---- save (PUT …/sms?variant=) ----
 
   const register = async (
     code: string,
@@ -267,6 +272,7 @@ function MessagesContent({
     const item = current(code);
     if (item === undefined) return;
     const first = variantOf(item, variant)?.active === null;
+    const name = displayName(code, variant);
     const body: RegisterRequest = { ...draft, row_version: item.row_version };
     setDrawerBusy(true);
     setDrawerNotice(undefined);
@@ -282,7 +288,7 @@ function MessagesContent({
       closeDrawer();
       if (!test) {
         showDialog(undefined);
-        notify('success', t.saved(code, variant));
+        notify({ type: 'success', text: t.saved(name) });
         return;
       }
       const saved = variantOf(result.item, variant);
@@ -297,7 +303,7 @@ function MessagesContent({
     } catch (cause) {
       if (needsStepUpAgain(cause)) {
         stepUp.ask({
-          operation: t.drawer.operation(code, variant),
+          operation: t.drawer.operation(displayName(code, variant)),
           again: true,
           run: (token) => void register(code, variant, draft, test, token),
           onCancel: () => {
@@ -310,7 +316,8 @@ function MessagesContent({
       setDrawerBusy(false);
       const failure = codeOf(cause);
       if (notAccepted(cause)) {
-        // 新配置照存为「测试失败」、row_version 已变：刷新列表。抽屉留着，【修改配置】回到它。
+        // Saved as 「测试失败」 all the same, with a new row_version: read again. The drawer stays for
+        // 【修改配置】.
         updateDialog({ view: 'failed', first, ...(failure === undefined ? {} : { failure }) });
         reload();
         return;
@@ -336,20 +343,26 @@ function MessagesContent({
         }
         setFieldErrors(next);
         if (Object.keys(next).length === 0)
-          setDrawerNotice(
-            fields.includes('code') && reason === 'notify_channel_locked'
-              ? t.errors.codeLocked
-              : t.errors.invalid,
-          );
-      } else if (failure === 20902) {
-        setDrawerNotice(t.conflict);
-        conflict();
-      } else if (failure === 10403) setDrawerNotice(t.errors.forbidden);
-      else setDrawerNotice(t.errors.failed);
+          setDrawerNotice({
+            type: 'error',
+            text:
+              fields.includes('code') && reason === 'notify_channel_locked'
+                ? t.errors.codeLocked
+                : t.errors.invalid,
+          });
+      } else if (failure === 20902) conflict(true);
+      else if (failure === 10403) setDrawerNotice({ type: 'error', text: t.errors.forbidden });
+      else if (writeOutcomeUnknown(cause))
+        setDrawerNotice({ type: 'warning', text: t.errors.unknown, reload: true });
+      else
+        setDrawerNotice({
+          type: 'error',
+          text: t.errors.refused(serverMessage(cause) ?? t.refusedNoReason),
+        });
     }
   };
 
-  /** 测试发送弹窗的底稿：新配置（抽屉填的或已存的「待测试」登记）与当前生效。 */
+  /** The test-send dialog for what the drawer holds, else for the saved new configuration. */
   const testDialog = (
     item: ChannelItem,
     variant: string,
@@ -377,18 +390,21 @@ function MessagesContent({
     const { code, variant } = editing;
     const ask = () =>
       stepUp.ask({
-        operation: t.drawer.operation(code, variant),
+        operation: t.drawer.operation(displayName(code, variant)),
         run: (token) => void register(code, variant, draft, test, token),
         onCancel: () => showDialog(undefined),
       });
     if (test && phone === undefined) {
-      // 没读到（或还在读）时分不清会不会真发短信，不能跳过发送确认；抽屉与已填内容保留。
-      setDrawerNotice(phoneUnread ? t.test.phoneUnread : t.test.phoneReading);
+      // Whether an SMS would go out is unknown, so the confirmation cannot be skipped.
+      setDrawerNotice({
+        type: phoneUnread ? 'error' : 'warning',
+        text: phoneUnread ? t.test.phoneUnread : t.test.phoneReading,
+      });
       return;
     }
     const item = current(code);
     if (!test || phone === null || item === undefined) {
-      // 只改预览正文直接保存；没有验证手机号时仍存为「待测试」、不发（D10-339 ⑤）。
+      // Without a verify phone it is still saved as 「待测试」, unsent (D10-339 ⑤).
       ask();
       return;
     }
@@ -397,7 +413,7 @@ function MessagesContent({
     showDialog(next);
   };
 
-  // ---- 测试发送 / 重新测试（POST …/sms/pending/test）---------------------------------------
+  // ---- test send (POST …/sms/pending/test) ----
 
   const retest = async (code: string, variant: string, stepUpToken: string): Promise<void> => {
     const item = current(code);
@@ -419,7 +435,7 @@ function MessagesContent({
     } catch (cause) {
       if (needsStepUpAgain(cause)) {
         stepUp.ask({
-          operation: t.retestOperation(code, variant),
+          operation: t.retestOperation(displayName(code, variant)),
           again: true,
           run: (token) => void retest(code, variant, token),
           onCancel: () => showDialog(undefined),
@@ -428,7 +444,7 @@ function MessagesContent({
       }
       const failure = codeOf(cause);
       if (failure === 10003) {
-        // verify_phone_missing：不再弹动态码，弹「先登记验证手机号」。
+        // verify_phone_missing: no further step-up, the dialog says to register a phone.
         updateDialog({ view: 'noPhone', saved: false });
         return;
       }
@@ -437,13 +453,24 @@ function MessagesContent({
         reload();
         return;
       }
-      showDialog(undefined);
-      if (failure === 20902) conflict();
-      else if (failure === 20001) {
-        notify('error', t.test.refused);
-        reload(() => notify('error', t.test.refusedStale));
-      } else if (failure === 10403) notify('error', t.forbiddenWrite);
-      else notify('error', t.test.failed);
+      if (failure === 20902) {
+        showDialog(undefined);
+        conflict(false);
+      } else if (failure === 20001) {
+        showDialog(undefined);
+        notify({ type: 'error', text: t.test.refused });
+        reload(() => notify({ type: 'error', text: t.test.refusedStale }));
+      } else if (failure !== 10403 && writeOutcomeUnknown(cause)) {
+        showDialog(undefined);
+        notify({ type: 'warning', text: t.test.unknown, reload: true });
+      } else
+        updateDialog({
+          view: 'confirm',
+          refusal:
+            failure === 10403
+              ? t.forbiddenWrite
+              : t.test.rejected(serverMessage(cause) ?? t.refusedNoReason),
+        });
     }
   };
 
@@ -453,14 +480,17 @@ function MessagesContent({
     const next = testDialog(item, variant, 'row');
     if (next === undefined) return;
     if (phone === undefined) {
-      notify('error', phoneUnread ? t.test.phoneUnread : t.test.phoneReading);
+      notify({
+        type: phoneUnread ? 'error' : 'warning',
+        text: phoneUnread ? t.test.phoneUnread : t.test.phoneReading,
+      });
       return;
     }
-    // 页面读到没有验证手机号：直接弹「先登记验证手机号」，不要动态码、不请求。
+    // Known to have no verify phone: the dialog says so at once, nothing is sent.
     showDialog(phone === null ? { ...next, view: 'noPhone', saved: false } : next);
   };
 
-  /** 抽屉【保存】时填的内容（测试发送弹窗【发送测试短信】后一并保存）。 */
+  /** What the drawer held on 【保存】; written once 【发送测试短信】 is confirmed. */
   const savingDraft = useRef<RegisterDraft | undefined>(undefined);
 
   const send = () => {
@@ -470,10 +500,10 @@ function MessagesContent({
     stepUp.ask({
       operation:
         open.source === 'save'
-          ? t.drawer.operation(code, variant)
-          : t.retestOperation(code, variant),
+          ? t.drawer.operation(displayName(code, variant))
+          : t.retestOperation(displayName(code, variant)),
       run: (token) => {
-        updateDialog({ view: 'busy' });
+        updateDialog({ view: 'busy', refusal: undefined });
         if (open.source === 'save') {
           const pendingDraft = savingDraft.current;
           if (pendingDraft !== undefined) void register(code, variant, pendingDraft, true, token);
@@ -482,13 +512,18 @@ function MessagesContent({
     });
   };
 
-  // ---- 启用新配置（POST …/sms/pending/enable）---------------------------------------------
+  // ---- enable the new configuration (POST …/sms/pending/enable) ----
 
   const enable = async (code: string, variant: string, stepUpToken: string): Promise<void> => {
     const item = current(code);
     if (item === undefined) return;
     const body: EnableRequest = { row_version: item.row_version };
+    const name = displayName(code, variant);
+    const inDrawer = editing !== undefined && dialogRef.current === undefined;
     setDrawerBusy(true);
+    setBusyRow(`${code}/${variant}`);
+    setDrawerNotice(undefined);
+    updateDialog({ refusal: undefined });
     try {
       const result = await call<ChannelItem>({
         url: enableUrl(code),
@@ -500,40 +535,64 @@ function MessagesContent({
       apply(result);
       showDialog(undefined);
       closeDrawer();
-      notify('success', t.enabled(code, variant));
+      setBusyRow(undefined);
+      notify({ type: 'success', text: t.enabled(name) });
     } catch (cause) {
       if (needsStepUpAgain(cause)) {
         stepUp.ask({
-          operation: t.enableOperation(code, variant),
+          operation: t.enableOperation(displayName(code, variant)),
           again: true,
           run: (token) => void enable(code, variant, token),
-          onCancel: () => setDrawerBusy(false),
+          onCancel: () => {
+            setDrawerBusy(false);
+            setBusyRow(undefined);
+          },
         });
         return;
       }
       setDrawerBusy(false);
-      showDialog(undefined);
+      setBusyRow(undefined);
+      const say = inDrawer ? setDrawerNotice : notify;
       const failure = codeOf(cause);
-      if (failure === 20902) conflict();
-      else if (failure === 20001) {
-        notify('error', t.enableRefused);
-        reload(() => notify('error', t.enableRefusedStale));
-      } else if (failure === 10403) notify('error', t.forbiddenWrite);
-      else notify('error', t.enableFailed);
+      if (failure === 20902) {
+        showDialog(undefined);
+        conflict(inDrawer);
+      } else if (failure === 20001) {
+        showDialog(undefined);
+        say({ type: 'error', text: t.enableRefused });
+        reload(() => say({ type: 'error', text: t.enableRefusedStale }));
+      } else if (failure !== 10403 && writeOutcomeUnknown(cause)) {
+        showDialog(undefined);
+        say({ type: 'warning', text: t.enableUnknown, reload: true });
+      } else {
+        const text =
+          failure === 10403
+            ? t.forbiddenWrite
+            : t.enableRejected(serverMessage(cause) ?? t.refusedNoReason);
+        if (dialogRef.current === undefined) say({ type: 'error', text });
+        else updateDialog({ refusal: text });
+      }
     }
   };
 
-  const startEnable = (code: string, variant: string) =>
+  const startEnable = (code: string, variant: string) => {
+    const item = current(code);
+    const next = item === undefined ? undefined : variantOf(item, variant)?.pending;
     stepUp.ask({
-      operation: t.enableOperation(code, variant),
+      operation: t.enableOperation(displayName(code, variant)),
+      ...(next === undefined || next === null
+        ? {}
+        : { details: t.enableDetails(t.signedCode(next.sign_name, next.template_code)) }),
       run: (token) => void enable(code, variant, token),
     });
+  };
 
-  // ---- 放弃新配置（DELETE …/sms/pending，不要动态码）--------------------------------------
+  // ---- discard the new configuration (DELETE …/sms/pending, no step-up) ----
 
   const discard = async (code: string, variant: string): Promise<void> => {
     const item = current(code);
     if (item === undefined) return;
+    setBusyRow(`${code}/${variant}`);
     try {
       const result = await call<ChannelItem>({
         url: pendingUrl(code),
@@ -541,55 +600,61 @@ function MessagesContent({
         query: { variant, row_version: String(item.row_version) },
       });
       apply(result);
-      notify('success', t.discarded(code, variant));
+      notify({ type: 'success', text: t.discarded(displayName(code, variant)) });
     } catch (cause) {
-      if (codeOf(cause) === 20902) conflict();
-      else if (codeOf(cause) === 10403) notify('error', t.forbiddenWrite);
-      else notify('error', t.discardFailed);
+      if (codeOf(cause) === 20902) conflict(false);
+      else if (codeOf(cause) === 10403) notify({ type: 'error', text: t.forbiddenWrite });
+      else if (writeOutcomeUnknown(cause))
+        notify({ type: 'warning', text: t.discardUnknown, reload: true });
+      else
+        notify({
+          type: 'error',
+          text: t.discardRefused(serverMessage(cause) ?? t.refusedNoReason),
+        });
+    } finally {
+      setBusyRow(undefined);
     }
   };
 
-  if (status === 'forbidden')
-    return (
-      <Flex vertical gap={16}>
-        <Title />
-        <Result status="403" title={t.forbidden} />
-      </Flex>
-    );
+  const onFocused = useCallback(() => setFocus(undefined), []);
 
   let body: ReactElement;
-  if (status === 'loading') {
+  if (status === 'forbidden')
     body = (
-      <Flex aria-busy="true" align="center" gap={8} style={{ padding: 24 }}>
-        <DelayedSpin />
-        <Typography.Text type="secondary">{t.loading}</Typography.Text>
-      </Flex>
+      <Card>
+        <Forbidden name={t.title} />
+      </Card>
     );
-  } else if (status === 'failed') {
+  else if (status === 'loading')
     body = (
-      <Result
-        status="error"
-        title={t.loadFailed}
-        extra={
-          <Button
-            type="primary"
-            autoInsertSpace={false}
-            onClick={() => {
-              setStatus('loading');
-              void load(true);
-            }}
-          >
-            {t.retry}
-          </Button>
-        }
-      />
+      <Card>
+        <Flex aria-busy="true" align="center" justify="center" gap={8} style={{ minHeight: 160 }}>
+          <DelayedSpin />
+          <Typography.Text type="secondary">{t.loading}</Typography.Text>
+        </Flex>
+      </Card>
     );
-  } else {
+  else if (status === 'failed')
+    body = (
+      <Card>
+        <ListFailed
+          name={t.title}
+          onRetry={() => {
+            setStatus('loading');
+            void load(true);
+          }}
+        />
+      </Card>
+    );
+  else
     body = (
       <Tabs
         activeKey={tab}
         destroyOnHidden
-        onChange={(key) => setTab(key === 'sms' ? 'sms' : 'channels')}
+        onChange={(key) => {
+          setFocus(undefined);
+          setTab(key === 'sms' ? 'sms' : 'channels');
+        }}
         items={[
           {
             key: 'channels',
@@ -618,7 +683,11 @@ function MessagesContent({
               <SmsTab
                 items={items}
                 canWrite={canWrite}
+                canFund={canFund}
+                busyRow={busyRow}
                 focus={focus}
+                onFocused={onFocused}
+                onEnable={startEnable}
                 onEdit={(code, variant) => openDrawer(code, variant)}
                 onTest={startTest}
                 onDiscard={(code, variant) => void discard(code, variant)}
@@ -628,7 +697,6 @@ function MessagesContent({
         ]}
       />
     );
-  }
 
   const editItem = editing === undefined ? undefined : items.find((i) => i.code === editing.code);
   const editRow =
@@ -638,17 +706,13 @@ function MessagesContent({
 
   return (
     <Flex vertical gap={16}>
-      <Title />
-      {status === 'ready' && !canWrite ? (
-        <Typography.Text type="secondary">{t.readOnly}</Typography.Text>
-      ) : null}
+      {toastHolder}
+      <PageHeader title={t.title} />
       {notice === undefined ? null : (
-        <Alert
-          key={notice.id}
-          type={notice.type}
-          showIcon
-          closable
-          message={notice.text}
+        <NoticeBar
+          notice={notice}
+          reloading={reloading}
+          onReload={reloadNow}
           onClose={() => setNotice(undefined)}
         />
       )}
@@ -661,7 +725,11 @@ function MessagesContent({
           readOnly={fundBlocked(editItem)}
           busy={drawerBusy}
           errors={fieldErrors}
-          notice={drawerNotice}
+          notice={
+            drawerNotice === undefined ? null : (
+              <NoticeBar notice={drawerNotice} reloading={reloading} onReload={reloadNow} />
+            )
+          }
           draft={editing.draft}
           onErrors={setFieldErrors}
           onSave={(draft, test) => {
@@ -673,17 +741,18 @@ function MessagesContent({
           onClose={closeDrawer}
         />
       ) : null}
-      {/* 动态码对话框打开期间先不画测试发送弹窗：antd 在测试环境给每个 Modal 标题同一个 id，叠着时
-          动态码对话框的可访问名会被它顶替；验证后弹窗照原内容（或结果）再出现。 */}
+      {/* Not drawn under the step-up dialog: under test antd gives every Modal title the same id,
+          and the step-up dialog would lose its name to this one. */}
       {dialog === undefined || stepUp.open ? null : (
         <TestSendModal
           dialog={dialog}
           phone={phone ?? null}
+          enabling={drawerBusy && dialog.view === 'accepted'}
           onSend={send}
           onClose={() => {
             const open = dialogRef.current;
             showDialog(undefined);
-            // 未受理后【关闭】：抽屉一并关掉。
+            // Leaving a test that was not accepted leaves the drawer too.
             if (open?.view === 'failed') closeDrawer();
           }}
           onEnable={() => {

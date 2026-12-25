@@ -20,18 +20,19 @@
 // is not shown as the current one (a read sent before it went is dropped), and 【同步此单】 is not
 // shown either until that read is shown (it stays as it was while the marker is there). No read
 // ever shows over a newer write (./detail-writes/detailGate.ts, BR-FUND-06).
-import { ArrowLeftOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import { beneficiary_role } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
+  Col,
+  ConfigProvider,
   Descriptions,
   Empty,
   Flex,
   Result,
-  Skeleton,
+  Row,
   Table,
   Tag,
   Timeline,
@@ -42,7 +43,17 @@ import {
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import {
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import { FROM_LIST } from '../../layout/list-memory.tsx';
+import { useAdminTier } from '../../layout/viewport.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
@@ -50,18 +61,18 @@ import { ordersTexts } from '../../texts/orders.ts';
 import {
   knownStatuses,
   reportUnknownCodes,
-  subReasonLabel,
+  subReasonName,
   unknownCodesOf,
 } from './detail-writes/model.ts';
 import { createDetailGate } from './detail-writes/detailGate.ts';
 import { OrderWrites, UnknownWritePrompt } from './detail-writes/OrderWrites.tsx';
 import { useOrderMarker } from './detail-writes/useOrderMarker.ts';
-import { CodeName, FlagTags, StatusTag } from './parts.tsx';
+import { CodeName, FlagTag, HoldTag, NamedCode, StatusTag } from './parts.tsx';
 import { nextNoticeId, noticeOf, useSyncRequest, type SyncNotice } from './sync.ts';
 import {
   backQueryOf,
   beijingTime,
-  dictName,
+  canOpenUser,
   failureOf,
   money,
   orderUrl,
@@ -70,7 +81,8 @@ import {
   roleLabel,
   searchOf,
   thisOrderRejectedText,
-  type DictKind,
+  userAddress,
+  userText,
   type OrderDetail,
   type OrdersBackState,
 } from './model.ts';
@@ -103,7 +115,6 @@ function OrderDetailContent({
   const getProvider = useDataProvider();
   const navigate = useNavigate();
   const location = useLocation();
-  const { token } = theme.useToken();
   const permitted = access.can('order.view');
   const [order, setOrder] = useState<OrderDetail>();
   const [status, setStatus] = useState<LoadStatus>(permitted ? 'loading' : 'forbidden');
@@ -220,69 +231,55 @@ function OrderDetailContent({
     retry();
   };
 
-  const code = { fontFamily: token.fontFamilyCode } as const;
-
   const header = (
-    <Flex justify="space-between" align="center" wrap gap={8}>
-      <Flex align="center" gap={12} wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        {order === undefined ? null : (
+    <PageHeader
+      title={t.title}
+      back={{ label: t.back, onClick: back }}
+      tags={
+        order === undefined ? undefined : (
           <>
-            <Typography.Text copyable style={code}>
-              {order.sub_order_id}
-            </Typography.Text>
+            <IdText value={order.sub_order_id} full />
             <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
               {platformLabel(order.platform)}
             </Tag>
           </>
-        )}
-      </Flex>
-      <Flex gap={8} wrap>
-        {order === undefined || status !== 'ready' ? null : (
-          <OrderWrites
-            order={order}
-            access={access}
-            marker={marker}
-            clock={clock}
-            onSaved={saved}
-            onConflict={conflicted}
-            locked={locked}
-          />
-        )}
-        {/* BR-TEXT-05: no write action, 【同步此单】 included, for a status this console does not know;
-            none either until the read sent after the last drop is shown (`view`, approvals 209). */}
-        {order === undefined || view !== 'ready' || !knownStatuses(order) ? null : (
-          <Button
-            icon={<SyncOutlined aria-hidden />}
-            disabled={sync.busy}
-            aria-busy={sync.busy || undefined}
-            onClick={() => void syncThisOrder(order)}
-          >
-            {ordersTexts.sync.thisOrderEntry}
-          </Button>
-        )}
-        <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={back}>
-          {t.back}
-        </Button>
-      </Flex>
-    </Flex>
+        )
+      }
+      extra={
+        <>
+          {order === undefined || status !== 'ready' ? null : (
+            <OrderWrites
+              order={order}
+              access={access}
+              marker={marker}
+              clock={clock}
+              onSaved={saved}
+              onConflict={conflicted}
+              locked={locked}
+            />
+          )}
+          {/* BR-TEXT-05: no write action, 【同步此单】 included, for a status this console does not
+              know; none either until the read sent after the last drop is shown (`view`,
+              approvals 209). */}
+          {order === undefined || view !== 'ready' || !knownStatuses(order) ? null : (
+            <Button
+              disabled={sync.busy}
+              aria-busy={sync.busy || undefined}
+              onClick={() => void syncThisOrder(order)}
+            >
+              {ordersTexts.sync.thisOrderEntry}
+            </Button>
+          )}
+        </>
+      }
+    />
   );
 
   let body: ReactElement;
   if (view === 'loading') {
     body = (
       <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-        <Skeleton
-          active
-          title={false}
-          paragraph={{ rows: 6 }}
-          style={{ marginTop: token.margin }}
-        />
+        <FirstLoad rows={8} />
       </Card>
     );
   } else if (view === 'missing') {
@@ -294,31 +291,32 @@ function OrderDetailContent({
   } else if (view === 'forbidden') {
     body = (
       <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+        <Forbidden
+          name={ordersTexts.name}
+          title={t.forbiddenTitle}
+          description={t.forbiddenDescription}
+        />
       </Card>
     );
   } else if (view === 'failed' || order === undefined) {
     body = (
       <Card>
-        <Result
-          status="error"
+        <ListFailed
+          name={ordersTexts.name}
           title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retry}>
-              {ordersTexts.retry}
-            </Button>
-          }
+          description={t.loadFailedDescription}
+          onRetry={retry}
         />
       </Card>
     );
   } else {
-    body = <DetailBody order={order} />;
+    body = <DetailBody order={order} linkUser={canOpenUser(access)} />;
   }
 
   return (
     <Flex vertical gap={16} style={{ minWidth: 0 }}>
       {header}
+      <UnknownWritePrompt marker={marker} order={view === 'ready' && !locked ? order : undefined} />
       {notice === undefined ? null : (
         <Alert
           key={notice.id}
@@ -329,43 +327,78 @@ function OrderDetailContent({
           onClose={() => setNotice(undefined)}
         />
       )}
-      <UnknownWritePrompt marker={marker} order={view === 'ready' && !locked ? order : undefined} />
       {body}
     </Flex>
   );
 }
 
 type Items = NonNullable<DescriptionsProps['items']>;
-type Column = NonNullable<DescriptionsProps['column']>;
 
-// Description grids (AdmOrderDetail; 1280 keeps three / four columns, narrower screens fewer).
-const THREE: Column = { xs: 1, sm: 2, lg: 3 };
-const FOUR: Column = { xs: 1, sm: 2, lg: 3, xl: 4 };
+const COLUMNS = { wide: 4, standard: 4, compact: 2, narrow: 1 } as const;
 
-function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
+/** Four columns with one item two columns wide. */
+const WIDE_ITEM_COLUMNS = { ...COLUMNS, wide: 5, standard: 5 } as const;
+
+function Fields({
+  items,
+  columns = COLUMNS,
+}: {
+  readonly items: Items;
+  readonly columns?: Readonly<Record<keyof typeof COLUMNS, number>>;
+}): ReactElement {
+  const { token } = theme.useToken();
+  const tier = useAdminTier();
+  // The label sits close to its value; the space is between the rows.
+  const closeLabels = { components: { Descriptions: { paddingXS: token.paddingXXS } } };
+  return (
+    <ConfigProvider theme={closeLabels}>
+      <Descriptions
+        layout="vertical"
+        size="small"
+        colon={false}
+        column={columns[tier]}
+        items={items}
+        styles={{
+          label: { color: token.colorTextSecondary },
+          content: { marginBottom: token.marginXS },
+        }}
+      />
+    </ConfigProvider>
+  );
+}
+
+function UserId(props: {
+  readonly userId: string;
+  readonly linked: boolean;
+  readonly short?: boolean;
+}): ReactElement {
+  return (
+    <IdText
+      value={props.userId}
+      full={props.short !== true}
+      {...(props.linked ? { to: userAddress(props.userId), state: FROM_LIST } : {})}
+    />
+  );
+}
+
+function DetailBody({
+  order,
+  linkUser,
+}: {
+  readonly order: OrderDetail;
+  readonly linkUser: boolean;
+}): ReactElement {
+  const tier = useAdminTier();
   const { token } = theme.useToken();
   const code = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
   const mono = (value: string | null): ReactNode =>
     value === null ? dash : <span style={{ ...code, wordBreak: 'break-all' }}>{value}</span>;
-  const note = { color: token.colorTextSecondary, fontSize: token.fontSizeSM } as const;
-  const descriptions = (items: Items, column: Column = THREE) => (
-    <Descriptions
-      layout="vertical"
-      size="small"
-      colon={false}
-      column={column}
-      items={items}
-      styles={{ label: { color: token.colorTextSecondary, fontSize: token.fontSizeSM } }}
-    />
-  );
 
   // BR-TEXT-05 / BR-TEXT-12: a code this console does not know shows only order_status.UNKNOWN
   // (「状态更新中」), never the raw code; the raw code is left to the diagnostic report (the console
   // has no channel for it yet, FU-ADMIN-DIAG-REPORT-CHANNEL). Same judgment as the write entries'.
   const unknownCodes = new Set(unknownCodesOf(order).map((unknown) => unknown.enum));
-  const unknownStatus: ReactNode = (
-    <Tag style={{ marginInlineEnd: 0 }}>{t.status.unknownDisplay}</Tag>
-  );
+  const unknownStatus: ReactNode = <FlagTag>{t.status.unknownDisplay}</FlagTag>;
   const status = (kind: 'platform_status' | 'rebate_status', value: string): ReactNode =>
     unknownCodes.has(kind) ? unknownStatus : <StatusTag kind={kind} code={value} />;
 
@@ -389,93 +422,79 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
       ) : order.display_status === null ? (
         dash
       ) : (
-        <Tag style={{ marginInlineEnd: 0, ...code }}>{order.display_status}</Tag>
+        <NamedCode
+          name={userText('order_status', order.display_status)}
+          code={order.display_status}
+        />
       ),
     },
     {
-      key: 'holdRights',
-      label: t.status.holdRights,
-      children: (
-        <Flex gap={8} wrap>
-          {order.flags.hold ? (
-            <FlagTags
-              flags={{ locked: false, status_locked: false, rights_pending: false, hold: true }}
-              holdReason={order.hold_reason}
-            />
-          ) : (
-            <Tag bordered={false}>{ordersTexts.flags.noHold}</Tag>
-          )}
-          {order.flags.rights_pending ? (
-            <FlagTags
-              flags={{ locked: false, status_locked: false, rights_pending: true, hold: false }}
-              holdReason={null}
-            />
-          ) : (
-            <Tag bordered={false}>{ordersTexts.flags.noRights}</Tag>
-          )}
-        </Flex>
+      key: 'hold',
+      label: t.status.hold,
+      children: order.flags.hold ? (
+        <HoldTag reason={order.hold_reason} />
+      ) : (
+        <FlagTag>{ordersTexts.flags.noHold}</FlagTag>
+      ),
+    },
+    {
+      key: 'rights',
+      label: t.status.rights,
+      children: order.flags.rights_pending ? (
+        <FlagTag warning>{ordersTexts.flags.rightsPending}</FlagTag>
+      ) : (
+        <FlagTag>{ordersTexts.flags.noRights}</FlagTag>
       ),
     },
     {
       key: 'statusLock',
       label: t.status.statusLock,
-      children: (
-        <Flex vertical gap={4}>
-          {order.flags.status_locked ? (
-            <FlagTags
-              flags={{ locked: false, status_locked: true, rights_pending: false, hold: false }}
-              holdReason={null}
-            />
-          ) : (
-            <Tag bordered={false} style={{ alignSelf: 'flex-start' }}>
-              {ordersTexts.flags.unlocked}
-            </Tag>
-          )}
-          <span style={note}>{t.status.statusLockNote}</span>
+      children: order.flags.status_locked ? (
+        <Flex vertical align="flex-start" gap={4}>
+          <FlagTag>{ordersTexts.flags.statusLocked}</FlagTag>
+          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {t.status.statusLockNote}
+          </Typography.Text>
         </Flex>
+      ) : (
+        <FlagTag>{ordersTexts.flags.unlocked}</FlagTag>
       ),
     },
     {
       key: 'attributionLock',
       label: t.status.attributionLock,
       children: (
-        <Flex vertical gap={4}>
-          {order.flags.locked ? (
-            <FlagTags
-              flags={{ locked: true, status_locked: false, rights_pending: false, hold: false }}
-              holdReason={null}
-            />
-          ) : (
-            <Tag bordered={false} style={{ alignSelf: 'flex-start' }}>
-              {ordersTexts.flags.unlocked}
-            </Tag>
-          )}
-          <span style={note}>{t.status.attributionLockNote}</span>
-        </Flex>
+        <FlagTag>
+          {order.flags.locked ? ordersTexts.flags.locked : ordersTexts.flags.unlocked}
+        </FlagTag>
       ),
     },
+    { key: 'pay', label: t.basic.payAmount, children: money(order.pay_amount_fen) },
+    { key: 'est', label: t.basic.estCommission, children: money(order.est_commission_fen) },
+    {
+      key: 'settle',
+      label: t.basic.settleCommission,
+      children: money(order.settle_commission_fen),
+    },
+    {
+      key: 'user',
+      label: t.attribution.user,
+      children:
+        order.user === null ? (
+          <Typography.Text type="secondary">{ordersTexts.noUser}</Typography.Text>
+        ) : (
+          <UserId userId={order.user.user_id} linked={linkUser} short />
+        ),
+    },
   ];
-  if (order.hold_reason !== null)
-    statusItems.push({
-      key: 'holdReason',
-      label: t.status.holdReason,
-      children: <StatusTag kind="order_hold_reason" code={order.hold_reason} />,
-    });
 
   const b = t.basic;
   const basicItems: Items = [
     { key: 'sub', label: b.subOrderId, children: mono(order.sub_order_id) },
     { key: 'parent', label: b.parentOrderId, children: mono(order.parent_order_id) },
     { key: 'title', label: b.productTitle, children: order.title ?? dash },
-    {
-      key: 'item',
-      label: b.itemKey,
-      children: (
-        <span style={{ ...code, wordBreak: 'break-all' }}>
-          {`${order.raw_item_id} / ${order.product_key ?? dash}`}
-        </span>
-      ),
-    },
+    { key: 'item', label: b.itemId, children: mono(order.raw_item_id) },
+    { key: 'productKey', label: b.productKey, children: mono(order.product_key) },
     {
       key: 'quantity',
       label: b.quantity,
@@ -484,35 +503,33 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     { key: 'pay', label: b.payAmount, children: money(order.pay_amount_fen) },
     { key: 'paidAt', label: b.paidAt, children: beijingTime(order.paid_at) },
     { key: 'receivedAt', label: b.receivedAt, children: beijingTime(order.received_at) },
-    {
-      key: 'settledAt',
-      label: b.settledAt,
-      children: `${beijingTime(order.settled_at)} / ${order.settle_period ?? dash}`,
-    },
+    { key: 'settledAt', label: b.settledAt, children: beijingTime(order.settled_at) },
+    { key: 'settlePeriod', label: b.settlePeriod, children: order.settle_period ?? dash },
     { key: 'creditedAt', label: b.creditedAt, children: beijingTime(order.credited_at) },
     { key: 'est', label: b.estCommission, children: money(order.est_commission_fen) },
     { key: 'settle', label: b.settleCommission, children: money(order.settle_commission_fen) },
+    { key: 'rate', label: b.commissionRate, children: percent(order.commission_rate_bp) },
+    { key: 'presale', label: b.presale, children: order.is_presale ? b.presaleYes : b.presaleNo },
+    { key: 'deposit', label: b.depositPaidAt, children: beijingTime(order.deposit_paid_at) },
     {
-      key: 'rate',
-      label: b.commissionRate,
+      key: 'reason',
+      label: b.reason,
       children:
-        order.commission_rate_bp === null
-          ? dash
-          : b.rate(order.commission_rate_bp, percent(order.commission_rate_bp)),
+        order.reason === null ? (
+          dash
+        ) : (
+          <NamedCode name={userText('order_reason', order.reason)} code={order.reason} />
+        ),
     },
-    {
-      key: 'presale',
-      label: b.presale,
-      children: `${order.is_presale ? b.presaleYes : b.presaleNo} / ${beijingTime(order.deposit_paid_at)}`,
-    },
-    { key: 'reason', label: b.reason, children: mono(order.reason) },
     {
       key: 'reasonSub',
-      label: t.reasonSub,
+      label: b.reasonSub,
       children:
-        order.reason_sub === undefined || order.reason_sub === null
-          ? dash
-          : subReasonLabel(order.reason_sub),
+        order.reason_sub === undefined || order.reason_sub === null ? (
+          dash
+        ) : (
+          <NamedCode name={subReasonName(order.reason_sub)} code={order.reason_sub} />
+        ),
     },
   ];
 
@@ -521,22 +538,20 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     {
       key: 'user',
       label: a.user,
+      span: tier === 'narrow' ? 1 : 2,
       children:
         order.user === null ? (
           <Typography.Text type="secondary">{ordersTexts.noUser}</Typography.Text>
         ) : (
-          <Flex gap={8} wrap>
-            <span style={{ ...code, wordBreak: 'break-all' }}>{order.user.user_id}</span>
-            <span style={code}>{order.user.phone_masked ?? dash}</span>
+          <Flex vertical>
+            <UserId userId={order.user.user_id} linked={linkUser} />
+            <Typography.Text type="secondary">{order.user.phone_masked ?? dash}</Typography.Text>
           </Flex>
         ),
     },
     { key: 'buyType', label: a.buyType, children: mono(order.buy_type) },
-    {
-      key: 'basis',
-      label: a.basis,
-      children: mono(`${order.scene_basis ?? dash} / ${order.user_basis ?? dash}`),
-    },
+    { key: 'sceneBasis', label: a.sceneBasis, children: mono(order.scene_basis) },
+    { key: 'userBasis', label: a.userBasis, children: mono(order.user_basis) },
   ];
 
   const split = order.commission_split;
@@ -545,7 +560,12 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     split === null
       ? []
       : [
-          { key: 'rule', label: s.ruleVersion, children: mono(split.rule_version_id) },
+          {
+            key: 'rule',
+            label: s.ruleVersion,
+            span: tier === 'narrow' ? 1 : 2,
+            children: mono(split.rule_version_id),
+          },
           { key: 'type', label: s.orderType, children: mono(split.order_type) },
           { key: 'raw', label: s.rawN, children: money(split.raw_n_fen) },
           { key: 'subsidy', label: s.subsidy, children: money(split.subsidy_commission_fen) },
@@ -560,17 +580,25 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     {
       key: 'user',
       title: s.beneficiary,
-      render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.user_id}</span>,
+      render: (_, row) => <UserId userId={row.user_id} linked={linkUser} />,
     },
     {
       key: 'role',
       title: s.role,
+      width: 200,
       render: (_, row) => <CodeName kind="beneficiary_role" code={row.role} />,
     },
-    { key: 'ratio', title: s.ratio, align: 'right', render: (_, row) => percent(row.ratio_bp) },
+    {
+      key: 'ratio',
+      title: s.ratio,
+      align: 'right',
+      width: 120,
+      render: (_, row) => percent(row.ratio_bp),
+    },
     {
       key: 'forfeit',
       title: s.forfeit,
+      width: 200,
       render: (_, row) =>
         row.forfeit_reason === null ? dash : <span style={code}>{row.forfeit_reason}</span>,
     },
@@ -581,94 +609,81 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     {
       key: 'at',
       title: t.links.at,
-      render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.at)}</span>,
+      ...timeColumn<LinkLog>('full'),
+      render: (_, row) => beijingTime(row.at),
     },
     {
       key: 'event',
       title: t.links.event,
+      width: 200,
       render: (_, row) => <span style={code}>{row.event}</span>,
     },
-    // F1-08czb: the dictionary name, with the code on the next line as small grey text (as 推广位
-    // 场景); the code alone while the dictionary has no name for it.
+    // F1-08czb: the dictionary name with the code; the code alone while it has none.
     {
       key: 'scene',
       title: t.links.scene,
-      render: (_, row) => {
-        const name = dictName('scene', row.scene);
-        if (name === undefined || name === '') return <span style={code}>{row.scene}</span>;
-        return (
-          <Flex vertical gap={2}>
-            <Typography.Text>{name}</Typography.Text>
-            <Typography.Text type="secondary" style={code}>
-              {row.scene}
-            </Typography.Text>
-          </Flex>
-        );
-      },
+      render: (_, row) => <CodeName kind="scene" code={row.scene} />,
     },
   ];
 
+  const total = (count: number): ReactNode =>
+    count === 0 ? null : (
+      <Typography.Text type="secondary">{ordersTexts.total(count)}</Typography.Text>
+    );
   const historyCard = (
-    <Card
-      title={h.title}
-      extra={
-        order.status_history.length === 0 ? null : (
-          <span style={note}>{ordersTexts.total(order.status_history.length)}</span>
-        )
-      }
-      style={{ height: '100%' }}
-    >
+    <Card title={h.title} extra={total(order.status_history.length)}>
       {order.status_history.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={h.empty} />
       ) : (
-        <Flex vertical gap={12}>
-          <Timeline
-            items={order.status_history.map((entry, index) => {
-              const kind: DictKind =
-                entry.field === 'platform' ? 'platform_status' : 'rebate_status';
-              return {
-                key: `${index}`,
-                children: (
-                  <Flex vertical gap={4}>
-                    <Flex justify="space-between" gap={8} wrap>
-                      <Flex align="center" gap={6} wrap>
-                        <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
-                          {h.fields[entry.field] ?? entry.field}
-                        </Tag>
-                        {entry.from === null ? (
-                          <span style={note}>{h.initial}</span>
-                        ) : (
-                          <StatusTag kind={kind} code={entry.from} />
-                        )}
-                        <span aria-hidden>{h.arrow}</span>
-                        <StatusTag kind={kind} code={entry.to} />
-                      </Flex>
-                      <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(entry.at)}</span>
-                    </Flex>
-                    <span style={note}>{h.meta(entry.event, entry.source)}</span>
+        <Timeline
+          items={order.status_history.map((entry, index) => {
+            const kind = entry.field === 'platform' ? 'platform_status' : 'rebate_status';
+            return {
+              key: `${index}`,
+              children: (
+                <Flex vertical gap={4}>
+                  <Flex align="center" gap={8} wrap>
+                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {beijingTime(entry.at)}
+                    </span>
+                    <Typography.Text type="secondary">
+                      {h.fields[entry.field] ?? entry.field}
+                    </Typography.Text>
+                    {entry.from === null ? (
+                      <Typography.Text type="secondary">{h.initial}</Typography.Text>
+                    ) : (
+                      <StatusTag kind={kind} code={entry.from} />
+                    )}
+                    <span aria-hidden>{h.arrow}</span>
+                    <StatusTag kind={kind} code={entry.to} />
                   </Flex>
-                ),
-              };
-            })}
-          />
-          <Alert type="info" showIcon message={h.note} />
-        </Flex>
+                  <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                    {h.meta(entry.event, entry.source)}
+                  </Typography.Text>
+                </Flex>
+              ),
+            };
+          })}
+        />
       )}
     </Card>
   );
 
   const linksCard = (
-    <Card title={t.links.title} extra={<span style={note}>{t.links.note}</span>}>
+    <Card
+      size="small"
+      title={t.links.title}
+      extra={<Typography.Text type="secondary">{t.links.note}</Typography.Text>}
+      styles={order.link_logs.length === 0 ? {} : TABLE_CARD_STYLES}
+    >
       {order.link_logs.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.links.empty} />
       ) : (
         <Table<LinkLog>
           rowKey={(row) => `${row.at}-${row.event}-${row.scene}`}
-          size="middle"
-          columns={linkColumns}
+          columns={edgePadded(linkColumns)}
           dataSource={order.link_logs}
-          pagination={false}
-          scroll={{ x: 'max-content' }}
+          {...tablePreset({ minWidth: 640, pagination: false })}
         />
       )}
     </Card>
@@ -676,30 +691,33 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
 
   return (
     <Flex vertical gap={16} style={{ minWidth: 0 }}>
-      <Card>{descriptions(statusItems)}</Card>
-      <Card title={b.title}>{descriptions(basicItems)}</Card>
-      <Card title={a.title}>{descriptions(attributionItems)}</Card>
-      <Card title={s.title}>
+      <Card>
+        <Fields items={statusItems} />
+      </Card>
+      <Card title={a.title}>
+        <Fields items={attributionItems} columns={WIDE_ITEM_COLUMNS} />
+      </Card>
+      <Card title={b.title}>
+        <Fields items={basicItems} />
+      </Card>
+      <SplitDetail order={order} linkUser={linkUser} />
+      {historyCard}
+      <Card size="small" title={s.title}>
         {split === null ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={s.empty} />
         ) : (
           <Flex vertical gap={16}>
-            {descriptions(splitItems, FOUR)}
+            <Fields items={splitItems} />
             <Typography.Text strong>{s.beneficiaries}</Typography.Text>
             <Table<Beneficiary>
               rowKey={(row) => `${row.user_id}-${row.role}`}
-              size="middle"
               columns={beneficiaryColumns}
               dataSource={split.beneficiaries}
-              pagination={false}
-              scroll={{ x: 'max-content' }}
+              {...tablePreset({ minWidth: 840, pagination: false })}
             />
-            <Alert type="info" showIcon message={s.note} />
           </Flex>
         )}
       </Card>
-      <SplitDetail order={order} />
-      {historyCard}
       {linksCard}
     </Flex>
   );
@@ -713,25 +731,32 @@ const ROLE_ORDER: readonly string[] = beneficiary_role;
  * beneficiary with the user, the ratio (as in the snapshot), settled or not (credited orders show
  * the Beijing credit time) and 「已没收」 for a forfeited share. No amount is shown or derived.
  */
-function SplitDetail({ order }: { readonly order: OrderDetail }): ReactElement {
+function SplitDetail({
+  order,
+  linkUser,
+}: {
+  readonly order: OrderDetail;
+  readonly linkUser: boolean;
+}): ReactElement {
   const { token } = theme.useToken();
   const d = t.splitDetail;
   const split = order.commission_split;
-  const code = { fontFamily: token.fontFamilyCode } as const;
-  const note = { color: token.colorTextSecondary, fontSize: token.fontSizeSM } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
   const settled = order.rebate_status === 'CREDITED';
   const unsettled = order.rebate_status === 'ESTIMATED' || order.rebate_status === 'WAITING';
   const state = settled ? (
     <Flex gap={8} wrap align="center">
-      <Tag color="success" style={{ marginInlineEnd: 0 }}>
+      <Tag bordered={false} color="success" style={{ marginInlineEnd: 0 }}>
         {d.settled}
       </Tag>
       {order.credited_at === null ? null : (
-        <span style={note}>{d.creditedAt(beijingTime(order.credited_at))}</span>
+        <Typography.Text type="secondary" style={small}>
+          {d.creditedAt(beijingTime(order.credited_at))}
+        </Typography.Text>
       )}
     </Flex>
   ) : unsettled ? (
-    <Tag style={{ marginInlineEnd: 0 }}>{d.unsettled}</Tag>
+    <FlagTag>{d.unsettled}</FlagTag>
   ) : (
     <StatusTag kind="rebate_status" code={order.rebate_status} />
   );
@@ -758,29 +783,29 @@ function SplitDetail({ order }: { readonly order: OrderDetail }): ReactElement {
               {split.beneficiaries
                 .filter((one) => one.role === role)
                 .map((one, index) => (
-                  <Flex
-                    key={`${one.user_id}-${index}`}
-                    gap={12}
-                    wrap
-                    align="center"
-                    style={{
-                      padding: `${token.paddingXS}px ${token.paddingSM}px`,
-                      border: `1px solid ${token.colorBorderSecondary}`,
-                      borderRadius: token.borderRadius,
-                    }}
-                  >
-                    <span style={{ ...code, wordBreak: 'break-all' }}>{one.user_id}</span>
-                    <span>{percent(one.ratio_bp)}</span>
-                    {state}
-                    {one.forfeit_reason === null ? null : (
-                      <Flex gap={4} align="center">
-                        <Tag color="error" style={{ marginInlineEnd: 0 }}>
-                          {d.forfeited}
-                        </Tag>
-                        <span style={{ ...code, ...note }}>{one.forfeit_reason}</span>
-                      </Flex>
-                    )}
-                  </Flex>
+                  <Row key={`${one.user_id}-${index}`} gutter={[16, 4]} align="middle">
+                    <Col xs={24} lg={9}>
+                      <UserId userId={one.user_id} linked={linkUser} />
+                    </Col>
+                    <Col xs={6} lg={3}>
+                      {percent(one.ratio_bp)}
+                    </Col>
+                    <Col xs={18} lg={7}>
+                      {state}
+                    </Col>
+                    <Col xs={24} lg={5}>
+                      {one.forfeit_reason === null ? null : (
+                        <Flex gap={4} align="center">
+                          <Tag bordered={false} color="error" style={{ marginInlineEnd: 0 }}>
+                            {d.forfeited}
+                          </Tag>
+                          <Typography.Text type="secondary" style={small}>
+                            {one.forfeit_reason}
+                          </Typography.Text>
+                        </Flex>
+                      )}
+                    </Col>
+                  </Row>
                 ))}
             </Flex>
           ))}

@@ -11,7 +11,7 @@
   max-width: 100%;
 }
 .login-card[data-wide] {
-  width: 520px;
+  width: 560px;
 }
 .login-logo {
   background-color: var(--color-brand-primary);
@@ -41,9 +41,9 @@
   border-style: solid;
   border-color: var(--color-border-subtle);
 }
-.login-bind-manual,
-.login-bind-body {
-  flex: 1 1 0;
+.login-bind-body,
+.login-bind-manual {
+  flex: 1 1 220px;
   min-width: 0;
 }
 .login-progress {

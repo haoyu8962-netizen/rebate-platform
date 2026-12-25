@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import {
+  beijingMinute,
   beijingTime,
   canRollback,
   checkGrayPercent,
   defaultPageKey,
   errorRate,
+  pageLabel,
   pageUrl,
   parseSections,
   percentOf,
@@ -58,6 +60,18 @@ it('[F1-09l] 本地只校验合法 JSON 与数组', () => {
   expect(parseSections('{"sections":[]}')).toEqual({ ok: false, message: t.editor.notArray });
 });
 
+it('[F1-09l] JSON 格式错误只说在第几行，不带解析器的英文', () => {
+  const parsed = parseSections(`[\n  {"id": "a"},\n  {"id": oops}\n]${' '.repeat(80)}`);
+  expect(parsed).toEqual({ ok: false, message: t.editor.invalidJson(3) });
+  const cut = parseSections('[');
+  expect(cut.ok ? '' : cut.message).toMatch(/^[^A-Za-z]*JSON[^A-Za-z]*$/);
+});
+
+it('[F1-09l] 页面名：有中文名的写「名（键）」，没有的只写键', () => {
+  expect(pageLabel('home')).toBe('首页（home）');
+  expect(pageLabel('custom:activity_618')).toBe('custom:activity_618');
+});
+
 it('[F1-09l] 区块摘要：type、id 与人群条件，无条件为全部用户', () => {
   const [first, second] = summarize([
     { id: 'hero', type: 'banner' },
@@ -72,7 +86,8 @@ it('[F1-09l] 默认页、路径编码、北京时间', () => {
   expect(defaultPageKey([page({ page_key: 'custom:a' })])).toBe('custom:a');
   expect(defaultPageKey([])).toBe('home');
   expect(pageUrl('custom:a')).toBe('/admin/v1/pages/custom%3Aa');
-  expect(beijingTime('2026-10-18T02:40:00Z')).toBe('2026-10-18 10:40');
+  expect(beijingTime('2026-10-18T02:40:05Z')).toBe('2026-10-18 10:40:05');
+  expect(beijingMinute('2026-10-18T02:40:05Z')).toBe('2026-10-18 10:40');
 });
 
 it('[F1-09l] 回滚只对灰度版本，或无灰度时的全量版本；比例来自页详情', () => {

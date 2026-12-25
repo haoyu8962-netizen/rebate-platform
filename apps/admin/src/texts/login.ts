@@ -1,11 +1,6 @@
-// Admin login copy (F1-06h; design-hifi AdmLogin, AdmLoginTotp, AdmLoginTotpBind,
-// AdmLoginTotpBindInvalid, AdmLoginTotpBindDone). Error lines are BR-TEXT-14 tables A and B
-// verbatim (规划/08 12_TEXT, SPEC_REF ecacd64). Admin copy stays here, not in
-// contracts/texts.default.json (规划/03 §9).
-//
-// The change-password step has no artboard: its lines (`password.*`) are 代理补全，待设计补稿
-// (F1-frontend/needs.md, design-diffs.md). `error.network`, `field.*` and `bind.secret_*` have no
-// 08 key or artboard either (agent default).
+// Admin login copy (F1-06h). Error lines are BR-TEXT-14 tables A and B verbatim (规划/08 12_TEXT,
+// SPEC_REF ecacd64). Admin copy stays here, not in contracts/texts.default.json (规划/03 §9).
+// `password.*`, `error.network`, `field.*` and `bind.secret_*` have no 08 key (agent default).
 export type LoginTexts = Readonly<Record<string, string>>;
 
 const texts = {
@@ -35,13 +30,11 @@ const texts = {
   // Shared frame.
   brand: '凑狸管理后台',
   'brand.logo': '凑',
-  footer: '凑狸内部系统 · 所有操作都会记入操作日志',
   'env.test': '测试环境',
   'steps.label': '登录步骤',
   'steps.credentials': '账号密码',
   'steps.totp': '动态码',
   'steps.bind': '绑定身份验证器',
-  'steps.done': '已完成',
   switch_account: '换账号',
   back: '返回上一步',
   next: '下一步',
@@ -50,11 +43,8 @@ const texts = {
   'credentials.title': '请使用后台账号登录',
   'credentials.username': '账号',
   'credentials.password': '密码',
-  'credentials.required': '必填',
   'credentials.show_password': '显示密码',
   'credentials.hide_password': '隐藏密码',
-  'credentials.note':
-    '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
   // Why the last session ended (F1-08ct); never after 【退出】.
   'signed_out.idle': '已有较长时间没有操作，登录已自动退出，请重新登录。',
   'signed_out.absolute': '本次登录已到最长时限，请重新登录。',
@@ -83,14 +73,11 @@ const texts = {
 
   // Step 2 for a new account: bind the authenticator (AdmLoginTotpBind / BindInvalid).
   'bind.title': '第二步：绑定身份验证器（首次登录）',
-  'bind.pending_tag': '动态码待绑定',
   'bind.intro':
     '这是本账号第一次登录，需要先绑定身份验证器。绑定后，每次登录和后台二次验证都要用它生成的 6 位动态码。',
   'bind.invalid_title': '绑定未完成',
-  'bind.invalid_desc':
-    '动态码校验没有通过，身份验证器还没有绑定到本账号。连续输错 5 次，账号锁定 30 分钟。',
+  'bind.invalid_desc': '连续输错 5 次，账号会锁定 30 分钟。',
   'bind.step1': '在手机上打开身份验证器 App',
-  'bind.step1_hint': '支持「基于时间的一次性密码（TOTP）」的验证器都可以使用',
   'bind.step2': '扫描二维码，添加本账号',
   // Agent wording (no artboard text for the drawn code): the accessible name of the QR region.
   'bind.qr_label': '二维码：用身份验证器扫描，添加本账号',
@@ -102,27 +89,20 @@ const texts = {
   'bind.copied': '密钥已复制',
   // No artboard (agent default): the secret is still being fetched, or fetching it failed.
   'bind.secret_loading': '正在生成密钥…',
+  'bind.secret_missing': '没有取到',
   'bind.secret_retry': '重新获取密钥',
   'bind.type': '类型：基于时间（TOTP），6 位，30 秒一换',
   'bind.step3': '输入验证器上显示的 6 位动态码',
   'bind.label': '动态码',
-  'bind.hint': '输入验证器里本账号对应的 6 位动态码，验证通过才算绑定成功',
+  'bind.hint': '请输入身份验证器中的 6 位动态码',
   'bind.submit': '验证并绑定',
-  'bind.help': '遇到问题请联系超级管理员',
   'bind.leave_note':
     '中途离开或返回上一步：绑定不生效，下次登录仍从这一步开始，二维码和密钥重新生成，本页的作废。',
 
   // Binding done (AdmLoginTotpBindDone).
-  'done.subtitle': '绑定完成',
   'done.title': '身份验证器已绑定',
-  'done.bound_tag': '动态码已绑定',
-  'done.desc': '以后登录和后台二次验证，都输入这个验证器里 {username} 对应的 6 位动态码。',
-  'done.landing_title': '进入后台后打开哪一页',
-  'done.landing_with': '已勾选权限点的账号：打开左侧菜单里有权限的第一个页面。',
-  'done.landing_without':
-    '还没有任何权限点（新建账号默认如此）：打开「暂无权限」提示页，只能看报表和本人的操作日志。',
+  'done.desc': '以后登录和二次验证，都用它显示的 6 位动态码。',
   'done.enter': '进入后台',
-  'done.lost': '换手机或丢失验证器时，请联系超级管理员',
 } as const satisfies LoginTexts;
 
 export type LoginTextKey = keyof typeof texts;

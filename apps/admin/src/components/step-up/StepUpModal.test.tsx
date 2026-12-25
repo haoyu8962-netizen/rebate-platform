@@ -362,3 +362,22 @@ it('sms: a late 42901 with a shorter Retry-After does not shorten an active rese
   expect(resendButton().disabled).toBe(true);
   expect(resendButton().textContent).toBe(stepUpTexts.resendCountdown(27));
 });
+
+it('[AC-ADMUI-SH5-UNIT#1] 核对中输入框锁定、按钮转圈且名称不变；没通过后光标回到输入框', async () => {
+  const answer = deferred();
+  render(<StepUpModal {...props({ onSubmit: () => answer.promise })} />);
+  input().focus();
+  fireEvent.change(input(), { target: { value: '123456' } });
+  await act(async () => {
+    fireEvent.click(submit());
+  });
+  expect(input().disabled).toBe(true);
+  expect(submit().classList.contains('ant-btn-loading')).toBe(true);
+  await act(async () => {
+    answer.resolve({ ok: false, code: 20002 });
+    await answer.promise;
+  });
+  expect(input().disabled).toBe(false);
+  expect(submit().classList.contains('ant-btn-loading')).toBe(false);
+  expect(document.activeElement).toBe(input());
+});

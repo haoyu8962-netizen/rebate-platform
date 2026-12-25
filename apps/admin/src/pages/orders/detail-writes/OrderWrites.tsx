@@ -18,9 +18,9 @@
 //   this console does not know, the dialog shows nothing and sends nothing (no 【重试】) while the
 //   prompt says the result is unknown; once a reread shows known statuses the very same dialog,
 //   body and values unchanged, comes back with its 【重试】.
-import { CheckCircleOutlined, PauseCircleOutlined, UserAddOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Modal, Tooltip, Typography } from 'antd';
+import { Alert, Button, Flex, Modal, Tooltip } from 'antd';
 import { useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_PROPS } from '../../../components/dialog/index.ts';
 import {
   clearUnknown,
   readUnknown,
@@ -127,31 +127,21 @@ export function OrderWrites(props: OrderWritesProps): ReactElement | null {
 
   const unhold = entries.unholdBlocked ? (
     <Tooltip title={w.unholdBlocked}>
-      <Button icon={<CheckCircleOutlined aria-hidden />} disabled>
-        {w.entries.unhold}
-      </Button>
+      <Button disabled>{w.entries.unhold}</Button>
     </Tooltip>
   ) : (
-    <Button icon={<CheckCircleOutlined aria-hidden />} onClick={() => setChosen('unhold')}>
-      {w.entries.unhold}
-    </Button>
+    <Button onClick={() => setChosen('unhold')}>{w.entries.unhold}</Button>
   );
 
   return (
     <>
-      {entries.hold ? (
-        <Button icon={<PauseCircleOutlined aria-hidden />} onClick={() => setChosen('hold')}>
-          {w.entries.hold}
-        </Button>
-      ) : null}
+      {entries.hold ? <Button onClick={() => setChosen('hold')}>{w.entries.hold}</Button> : null}
       {entries.unhold ? unhold : null}
       {entries.reasonSub ? (
         <Button onClick={() => setChosen('reason-sub')}>{w.entries.reasonSub}</Button>
       ) : null}
       {entries.assign ? (
-        <Button icon={<UserAddOutlined aria-hidden />} onClick={() => setChosen('reassign')}>
-          {w.entries.assign}
-        </Button>
+        <Button onClick={() => setChosen('reassign')}>{w.entries.assign}</Button>
       ) : null}
       {dialog}
     </>
@@ -212,7 +202,8 @@ export function UnknownWritePrompt(props: UnknownWritePromptProps): ReactElement
         open={confirming && left !== undefined}
         title={p.abandonTitle}
         destroyOnHidden
-        maskClosable={false}
+        {...DIALOG_PROPS}
+        width={DIALOG.confirm}
         onCancel={() => setConfirming(false)}
         footer={
           <Flex justify="end" gap={8}>
@@ -225,7 +216,7 @@ export function UnknownWritePrompt(props: UnknownWritePromptProps): ReactElement
           </Flex>
         }
       >
-        <Typography.Paragraph>{p.abandonConfirm}</Typography.Paragraph>
+        <Alert type="warning" showIcon message={p.abandonConfirm} />
       </Modal>
     </>
   );

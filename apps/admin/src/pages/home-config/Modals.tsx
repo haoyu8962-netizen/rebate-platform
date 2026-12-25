@@ -1,32 +1,94 @@
 // Dialogs of the home page configuration page: publish a draft (gray 1–99 or full 100), adjust
-// the gray percentage, and the plain confirmation of 转为全量 / 停止灰度 / 回滚. The percentage is
-// checked as typed (an integer 1–99, never rounded or turned into 100); nothing is sent until the
-// operator confirms, and the confirm button stays disabled while the write is under way.
-import { Alert, Button, Flex, Input, Modal, Radio, Typography } from 'antd';
-import { useState, type ReactElement } from 'react';
+// the gray percentage, and the plain confirmation of 转为全量 / 停止灰度 / 回滚. Each names the page
+// and what users will see. The percentage is checked as typed (an integer 1–99, never rounded or
+// turned into 100); nothing is sent until the operator confirms, the confirm button stays disabled
+// while the write is under way, and a refused write shows its reason above the buttons.
+import { LoadingOutlined } from '@ant-design/icons';
+import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio } from 'antd';
+import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { checkGrayPercent } from './model.ts';
 
-const small = { fontSize: 12 } as const;
+interface DialogProps {
+  /** Name of the page the write goes to. */
+  readonly page: string;
+  readonly writing: boolean;
+  /** Why the server refused the last attempt. */
+  readonly refusal: ReactNode;
+  readonly onCancel: () => void;
+}
 
-interface FooterProps {
+interface FrameProps extends DialogProps {
+  readonly title: string;
   readonly submit: string;
   readonly danger?: boolean;
-  readonly writing: boolean;
-  readonly onCancel: () => void;
+  /** Label and value of what the write touches and what follows from it. */
+  readonly facts: readonly (readonly [string, string])[];
+  readonly children?: ReactNode;
   readonly onSubmit: () => void;
 }
 
-function Footer({ submit, danger = false, writing, onCancel, onSubmit }: FooterProps) {
+function Frame({
+  page,
+  title,
+  submit,
+  danger = false,
+  facts,
+  writing,
+  refusal,
+  children,
+  onCancel,
+  onSubmit,
+}: FrameProps): ReactElement {
   return (
-    <Flex justify="end" gap={8}>
-      <Button disabled={writing} onClick={onCancel}>
-        {t.actions.cancel}
-      </Button>
-      <Button type="primary" danger={danger} disabled={writing} onClick={onSubmit}>
-        {submit}
-      </Button>
-    </Flex>
+    <Modal
+      {...DIALOG_PROPS}
+      open
+      width={DIALOG.confirm}
+      styles={{ body: DIALOG_BODY }}
+      title={title}
+      destroyOnHidden
+      closable={!writing}
+      onCancel={() => {
+        if (!writing) onCancel();
+      }}
+      footer={
+        <Flex justify="end" gap={8}>
+          <Button disabled={writing} onClick={onCancel}>
+            {t.actions.cancel}
+          </Button>
+          <Button
+            type="primary"
+            danger={danger}
+            // The icon stays out of the button's name.
+            loading={writing ? { icon: <LoadingOutlined aria-hidden /> } : false}
+            disabled={writing}
+            onClick={() => {
+              if (!writing) onSubmit();
+            }}
+          >
+            {submit}
+          </Button>
+        </Flex>
+      }
+    >
+      <Flex vertical gap={16}>
+        {children}
+        <Descriptions
+          size="small"
+          column={1}
+          colon={false}
+          styles={{ label: { width: 72, flex: 'none' } }}
+          items={[[t.confirm.page, page] as const, ...facts].map(([label, value]) => ({
+            key: label,
+            label,
+            children: value,
+          }))}
+        />
+        {refusal}
+      </Flex>
+    </Modal>
   );
 }
 
@@ -34,73 +96,68 @@ function PercentField({
   label,
   value,
   error,
+  hint,
   disabled,
   onChange,
 }: {
   readonly label: string;
   readonly value: string;
   readonly error: string | undefined;
+  readonly hint: string;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const id = useId();
   return (
-    <Flex vertical gap={4}>
-      <Typography.Text type="secondary" style={small}>
-        {label}
-      </Typography.Text>
-      <Flex align="center" gap={8}>
-        <Input
-          role="spinbutton"
-          inputMode="numeric"
-          autoComplete="off"
-          aria-label={label}
-          aria-invalid={error === undefined ? undefined : true}
-          status={error === undefined ? '' : 'error'}
-          disabled={disabled}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          style={{ width: 120 }}
-        />
-        <Typography.Text>{t.publish.percentSuffix}</Typography.Text>
-      </Flex>
-      {error === undefined ? null : (
-        <Typography.Text type="danger" role="alert" style={small}>
-          {error}
-        </Typography.Text>
-      )}
-    </Flex>
+    <Form.Item
+      label={label}
+      htmlFor={id}
+      validateStatus={error === undefined ? '' : 'error'}
+      help={error ?? hint}
+      style={{ marginBottom: 0 }}
+    >
+      <Input
+        id={id}
+        role="spinbutton"
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label={label}
+        aria-invalid={error === undefined ? undefined : true}
+        disabled={disabled}
+        value={value}
+        suffix={t.publish.percentSuffix}
+        onChange={(event) => onChange(event.target.value)}
+        style={{ width: 160 }}
+      />
+    </Form.Item>
   );
 }
 
-export interface PublishModalProps {
+export interface PublishModalProps extends DialogProps {
   readonly version: number;
   /** The editor holds unsaved changes: say that `version` is published without them. */
   readonly dirty: boolean;
-  /** Whether the page has a fully released version (otherwise only 100 is accepted). */
-  readonly hasCurrent: boolean;
-  readonly writing: boolean;
-  readonly onCancel: () => void;
+  /** The fully released version; without one only 100 is accepted. */
+  readonly current: number | null;
   readonly onSubmit: (grayPercent: number) => void;
 }
 
 export function PublishModal({
   version,
   dirty,
-  hasCurrent,
-  writing,
-  onCancel,
+  current,
   onSubmit,
+  ...dialog
 }: PublishModalProps): ReactElement {
-  const [mode, setMode] = useState<'partial' | 'full'>(hasCurrent ? 'partial' : 'full');
+  const [mode, setMode] = useState<'partial' | 'full'>(current === null ? 'full' : 'partial');
   const [percent, setPercent] = useState('10');
   const [error, setError] = useState<string>();
+  const checked = checkGrayPercent(percent);
   const submit = () => {
-    if (writing) return;
     if (mode === 'full') {
       onSubmit(100);
       return;
     }
-    const checked = checkGrayPercent(percent);
     if (!checked.ok) {
       setError(checked.message);
       return;
@@ -109,86 +166,80 @@ export function PublishModal({
     onSubmit(checked.value);
   };
   return (
-    <Modal
-      open
-      centered
-      width={480}
+    <Frame
+      {...dialog}
       title={t.publish.title(version)}
-      destroyOnHidden
-      maskClosable={false}
-      closable={!writing}
-      onCancel={() => {
-        if (!writing) onCancel();
-      }}
-      footer={
-        <Footer submit={t.publish.submit} writing={writing} onCancel={onCancel} onSubmit={submit} />
-      }
+      submit={t.publish.submit}
+      onSubmit={submit}
+      facts={[
+        [t.confirm.current, current === null ? t.history.none : t.version(current)],
+        [
+          t.confirm.effect,
+          mode === 'full' || current === null
+            ? t.publish.fullEffect(version)
+            : t.publish.grayEffect(version, checked.ok ? checked.value : null, current),
+        ],
+      ]}
     >
-      <Flex vertical gap={16} style={{ paddingTop: 8 }}>
-        {dirty ? (
-          <Alert role="note" type="warning" showIcon message={t.publish.savedOnlyAlert(version)} />
-        ) : null}
-        <Flex vertical gap={4}>
-          <Typography.Text type="secondary" style={small}>
-            {t.publish.mode}
-          </Typography.Text>
-          <Radio.Group
-            value={mode}
-            disabled={writing}
-            onChange={(event) => {
-              setMode(event.target.value as 'partial' | 'full');
-              setError(undefined);
-            }}
+      {dirty ? (
+        <Alert role="note" type="warning" showIcon message={t.publish.savedOnlyAlert(version)} />
+      ) : null}
+      <Form layout="vertical" requiredMark={false}>
+        <Flex vertical gap={16}>
+          <Form.Item
+            label={t.publish.mode}
+            style={{ marginBottom: 0 }}
+            help={current === null ? t.publish.onlyFull : undefined}
           >
-            <Radio value="partial" disabled={!hasCurrent}>
-              {t.publish.gray}
-            </Radio>
-            <Radio value="full">{t.publish.full}</Radio>
-          </Radio.Group>
-        </Flex>
-        {hasCurrent ? null : <Alert type="info" showIcon message={t.publish.onlyFull} />}
-        {mode === 'partial' ? (
-          <Flex vertical gap={4}>
+            <Radio.Group
+              value={mode}
+              disabled={dialog.writing}
+              onChange={(event) => {
+                setMode(event.target.value as 'partial' | 'full');
+                setError(undefined);
+              }}
+            >
+              <Radio value="partial" disabled={current === null}>
+                {t.publish.gray}
+              </Radio>
+              <Radio value="full">{t.publish.full}</Radio>
+            </Radio.Group>
+          </Form.Item>
+          {mode === 'partial' ? (
             <PercentField
               label={t.publish.percent}
               value={percent}
               error={error}
-              disabled={writing}
+              hint={t.publish.bucketHint}
+              disabled={dialog.writing}
               onChange={(value) => {
                 setPercent(value);
                 setError(undefined);
               }}
             />
-            <Typography.Text type="secondary" style={small}>
-              {t.publish.bucketHint}
-            </Typography.Text>
-          </Flex>
-        ) : null}
-      </Flex>
-    </Modal>
+          ) : null}
+        </Flex>
+      </Form>
+    </Frame>
   );
 }
 
-export interface GrayModalProps {
+export interface GrayModalProps extends DialogProps {
   readonly version: number;
-  readonly current: number;
-  readonly writing: boolean;
-  readonly onCancel: () => void;
+  readonly percent: number;
   readonly onSubmit: (grayPercent: number) => void;
 }
 
 export function GrayModal({
   version,
-  current,
-  writing,
-  onCancel,
+  percent: current,
   onSubmit,
+  ...dialog
 }: GrayModalProps): ReactElement {
   const [percent, setPercent] = useState(String(current));
   const [error, setError] = useState<string>();
+  const checked = checkGrayPercent(percent);
   const submit = () => {
-    if (writing) return;
-    const checked = checkGrayPercent(percent);
     if (!checked.ok) {
       setError(checked.message);
       return;
@@ -197,84 +248,41 @@ export function GrayModal({
     onSubmit(checked.value);
   };
   return (
-    <Modal
-      open
-      centered
-      width={440}
+    <Frame
+      {...dialog}
       title={t.gray.title(version)}
-      destroyOnHidden
-      maskClosable={false}
-      closable={!writing}
-      onCancel={() => {
-        if (!writing) onCancel();
-      }}
-      footer={
-        <Footer submit={t.gray.submit} writing={writing} onCancel={onCancel} onSubmit={submit} />
-      }
+      submit={t.gray.submit}
+      onSubmit={submit}
+      facts={[
+        [t.gray.now, t.percent(current)],
+        [t.confirm.effect, t.gray.effect(version, checked.ok ? checked.value : null)],
+      ]}
     >
-      <Flex vertical gap={8} style={{ paddingTop: 8 }}>
+      <Form layout="vertical" requiredMark={false}>
         <PercentField
           label={t.gray.percent}
           value={percent}
           error={error}
-          disabled={writing}
+          hint={t.gray.hint}
+          disabled={dialog.writing}
           onChange={(value) => {
             setPercent(value);
             setError(undefined);
           }}
         />
-        <Typography.Text type="secondary" style={small}>
-          {t.gray.hint}
-        </Typography.Text>
-      </Flex>
-    </Modal>
+      </Form>
+    </Frame>
   );
 }
 
-export interface ConfirmActionModalProps {
+export interface ConfirmActionModalProps extends DialogProps {
   readonly title: string;
-  readonly body: string;
+  readonly effect: string;
   readonly submit: string;
   readonly danger: boolean;
-  readonly writing: boolean;
-  readonly onCancel: () => void;
   readonly onSubmit: () => void;
 }
 
-export function ConfirmActionModal({
-  title,
-  body,
-  submit,
-  danger,
-  writing,
-  onCancel,
-  onSubmit,
-}: ConfirmActionModalProps): ReactElement {
-  return (
-    <Modal
-      open
-      centered
-      width={440}
-      title={title}
-      destroyOnHidden
-      maskClosable={false}
-      closable={!writing}
-      onCancel={() => {
-        if (!writing) onCancel();
-      }}
-      footer={
-        <Footer
-          submit={submit}
-          danger={danger}
-          writing={writing}
-          onCancel={onCancel}
-          onSubmit={() => {
-            if (!writing) onSubmit();
-          }}
-        />
-      }
-    >
-      <Typography.Paragraph style={{ marginBlock: 8 }}>{body}</Typography.Paragraph>
-    </Modal>
-  );
+export function ConfirmActionModal({ effect, ...frame }: ConfirmActionModalProps): ReactElement {
+  return <Frame {...frame} facts={[[t.confirm.effect, effect]]} />;
 }

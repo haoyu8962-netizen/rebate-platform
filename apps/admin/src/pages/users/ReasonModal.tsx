@@ -1,9 +1,9 @@
 // Reason step of 【查看完整手机号】: the operator states why (1–200 characters, sent with the
 // reveal and kept in the audit log). Nothing is sent here; 【验证并查看】 hands over to the totp
 // step-up.
-import { SafetyOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, validReason } from './model.ts';
@@ -21,8 +21,8 @@ export function ReasonModal({
   onCancel,
   onConfirm,
 }: ReasonModalProps): ReactElement {
+  const reasonId = useId();
   const errorId = useId();
-  const { token } = theme.useToken();
   const [reason, setReason] = useState(initialReason);
   const [invalid, setInvalid] = useState(false);
   const confirm = () => {
@@ -35,49 +35,50 @@ export function ReasonModal({
   return (
     <Modal
       open
-      centered
-      width={520}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      maskClosable={false}
       keyboard={reason === ''}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>
           <Button onClick={onCancel}>{t.cancel}</Button>
-          <Button type="primary" icon={<SafetyOutlined aria-hidden />} onClick={confirm}>
+          <Button type="primary" onClick={confirm}>
             {t.submit}
           </Button>
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
-        <Alert role="note" type="info" showIcon message={t.note} />
-        {/* 后台体验 N-3: room for the character count, which hangs below the box (one text line). */}
-        <div style={{ paddingBottom: token.fontSize * token.lineHeight }}>
-          <Input.TextArea
-            aria-label={t.reasonLabel}
-            aria-invalid={invalid ? true : undefined}
-            aria-describedby={invalid ? errorId : undefined}
-            aria-required
-            value={reason}
-            rows={3}
-            showCount
-            count={{ max: REASON_MAX, strategy: rawCodePointLength }}
-            status={invalid ? 'error' : ''}
-            placeholder={t.reasonPlaceholder}
-            onChange={(event) => {
-              setReason(event.target.value);
-              if (invalid) setInvalid(!validReason(event.target.value));
-            }}
-          />
-        </div>
-        {invalid ? (
-          <Typography.Text id={errorId} type="danger">
-            {t.reasonInvalid}
-          </Typography.Text>
-        ) : null}
-      </Flex>
+      <Form layout="vertical" component="div">
+        <Flex vertical gap={16}>
+          <Alert role="note" type="info" showIcon message={t.note} />
+          <Form.Item
+            label={t.reasonLabel}
+            htmlFor={reasonId}
+            required
+            validateStatus={invalid ? 'error' : ''}
+            help={invalid ? <span id={errorId}>{t.reasonInvalid}</span> : undefined}
+          >
+            <Input.TextArea
+              id={reasonId}
+              aria-invalid={invalid ? true : undefined}
+              aria-describedby={invalid ? errorId : undefined}
+              aria-required
+              value={reason}
+              rows={3}
+              showCount
+              count={{ max: REASON_MAX, strategy: rawCodePointLength }}
+              placeholder={t.reasonPlaceholder}
+              onChange={(event) => {
+                setReason(event.target.value);
+                if (invalid) setInvalid(!validReason(event.target.value));
+              }}
+            />
+          </Form.Item>
+        </Flex>
+      </Form>
     </Modal>
   );
 }

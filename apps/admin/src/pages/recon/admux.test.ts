@@ -1,6 +1,15 @@
 // 后台体验 X-1（地址里的条件、页码与抽屉）与 D-5（待处理差错单已挂天数）的单元测试。
 import { expect, it } from 'vitest';
-import { addressStart, addressValues, waitingDays } from './model.ts';
+import { reconTexts } from '../../texts/recon.ts';
+import {
+  EMPTY_DRAFT,
+  addressStart,
+  addressValues,
+  compoundOrderKey,
+  draftDiffers,
+  refTypeLabel,
+  waitingDays,
+} from './model.ts';
 
 it('[AC-ADMUX-X-1-UNIT#1] 差错单地址：合法的类型 / 来源 / 状态 / 周期 / 单据号 / 页码 / 抽屉原样还原', () => {
   const start = addressStart({
@@ -82,4 +91,28 @@ it('[AC-ADMUX-D-5-UNIT#1] 已挂天数：只给待处理 / 处理中，按整天
       Date.parse('2026-12-17T23:30:00+08:00'),
     ),
   ).toBe(0);
+});
+
+it('[ADMUX-MONEY-RECON-UNIT#1] 关联单据的订单键：订单类单号取 # 前一段；没有 # 或不是订单时没有', () => {
+  const key = (ref_type: string, ref_id: string) => compoundOrderKey({ ref_type, ref_id });
+  expect(key('order', 'taobao:1:2#BLACKLIST#phone')).toBe('taobao:1:2');
+  expect(key('order', 'taobao:1:2')).toBeUndefined();
+  expect(key('order', '#BLACKLIST#phone')).toBeUndefined();
+  expect(key('withdrawal', 'w1#x')).toBeUndefined();
+});
+
+it('[ADMUX-MONEY-RECON-UNIT#2] 单据类型没有收录名称时显示通用名，不显示编码', () => {
+  const other = refTypeLabel('some_new_ref');
+  expect(other).toBe(reconTexts.otherRef);
+  expect(refTypeLabel('toString')).toBe(other);
+  expect(refTypeLabel('order')).not.toBe(other);
+});
+
+it('[ADMUX-MONEY-RECON-UNIT#3] 改过的查询条件与生效条件不同才算未查询，首尾空格不算', () => {
+  const filters = { status: 'open', refId: 'r1' } as const;
+  const draft = { ...EMPTY_DRAFT, ...filters };
+  expect(draftDiffers(draft, filters)).toBe(false);
+  expect(draftDiffers({ ...draft, refId: ' r1 ' }, filters)).toBe(false);
+  expect(draftDiffers({ ...draft, periodTo: '2026-11' }, filters)).toBe(true);
+  expect(draftDiffers(EMPTY_DRAFT, filters)).toBe(true);
 });

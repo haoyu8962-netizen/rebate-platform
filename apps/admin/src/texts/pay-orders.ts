@@ -1,33 +1,17 @@
 // 支付单页文案（画板 AdmPayOrders / AdmPayOrderDetail / AdmPayRecon；F1-13a 第一段只读）。支付单
 // 状态、渠道、退款状态与原因码、差错类型与状态的中文名只从后台字典读（BR-TEXT-25 admin_dict.*，
 // contracts/texts.admin.default.json），缺键显示编码，所以这里不写这些名字。F1-13b 第二段加原路
-// 退款与【立即查询】的文案（refund / resolve / writeNotice）；查询结果的提示不写支付单状态的字典名。
+// 退款与【立即查询】的文案（refund / resolve）；查询结果的提示不写支付单状态的字典名。
 export const payOrdersTexts = {
   title: '支付单',
-  dash: '—',
-  balanceNotice: '收款不进用户余额，也不参与分佣、月结和提现（BR-PAY-07）。',
-  readOnlyNotice:
-    '原路退款、立即查询、人工处置、导出与对账任务尚未接入，接口定稿后开放；本页先提供只读查看。',
-  writeNotice:
-    '原路退款需 pay.refund 权限，【立即查询】需 pay.resolve 权限并输入动态码；人工处置、导出与对账任务尚未接入。',
-  forbiddenTitle: '无权限查看支付单',
-  forbiddenDescription: '查看支付单需要 pay.view 权限点，请联系超管勾选。',
-  retry: '重试',
-  query: '查询',
-  reset: '重置',
+  note: '收款不进用户余额；人工处置、导出与对账任务尚未接入。',
   all: '全部',
-  total: (total: number): string => `共 ${total} 条`,
   tabs: {
     orders: '支付单',
     anomalies: '异常收款',
     recon: '收款对账',
   },
   orders: {
-    listTitle: '支付单列表',
-    loading: '正在加载支付单…',
-    failed: '支付单加载失败',
-    failedHint: '网络错误或服务异常，点【重试】重新请求。',
-    empty: '暂无支付单',
     filter: {
       status: '状态',
       channel: '渠道',
@@ -35,9 +19,9 @@ export const payOrdersTexts = {
       manualYes: '是',
       manualNo: '否',
       outTradeNo: '商户单号',
-      outTradeNoPlaceholder: '精确匹配',
+      outTradeNoPlaceholder: '完整商户单号',
       user: '用户',
-      userPlaceholder: '用户 UID',
+      userPlaceholder: '完整用户 UID',
       userInvalid: '请输入完整的用户 UID',
     },
     columns: {
@@ -56,14 +40,10 @@ export const payOrdersTexts = {
     partlyRefunded: '部分退款',
     fullyRefunded: '已退款',
     detailEntry: '详情',
-    note: '订单金额是下单时定的应收金额；「部分退款」「已退款」按已退金额推导，支付单状态不因退款改变。',
   },
   anomalies: {
-    listTitle: '异常收款',
-    note: '渠道对已关闭的单、或对找不到我方支付单的商户单号有收款时登记为异常收款，只能原路退回。',
-    loading: '正在加载异常收款…',
-    failed: '异常收款加载失败',
-    empty: '暂无异常收款',
+    name: '异常收款',
+    note: '异常收款只能原路退回。',
     filter: { channel: '渠道' },
     columns: {
       tradeNo: '渠道交易号',
@@ -93,11 +73,8 @@ export const payOrdersTexts = {
     },
   },
   recon: {
-    listTitle: '收款差错单',
-    note: '每天用渠道的交易账单逐笔核对前一天的收款与退款（R4 收款对账）。差错单的处置是补做查询后正常结束、登记异常收款并退款、核实后人工关闭；不冻结用户提现、不做用户余额调账。',
-    loading: '正在加载差错单…',
-    failed: '差错单加载失败',
-    empty: '暂无差错单',
+    name: '收款差错单',
+    diffHelp: '差额 = 我方金额 − 渠道金额，正负只表示哪边大。',
     filter: { type: '类型', status: '状态' },
     columns: {
       period: '账单日',
@@ -112,17 +89,13 @@ export const payOrdersTexts = {
   },
   detail: {
     crumb: '支付单详情',
-    title: '支付单详情',
+    title: (outTradeNo: string): string => `支付单 ${outTradeNo}`,
     back: '返回列表',
-    loading: '正在读取支付单…',
+    copy: '商户单号',
     missing: '支付单不存在或已不可见',
-    failed: '支付单读取失败',
-    basic: '基本信息',
     fields: {
-      outTradeNo: '商户单号',
       channelTradeNo: '渠道交易号',
       channel: '渠道',
-      status: '状态',
       biz: '业务类型',
       bizRef: '业务对象',
       user: '用户',
@@ -132,14 +105,14 @@ export const payOrdersTexts = {
       closed: '关闭时间',
       amount: '订单金额',
       refunded: '已退金额',
+      refundable: '可退金额',
     },
     refundsTitle: '退款记录',
-    refundsHint: '退款不改变支付单状态。',
     refundsEmpty: '暂无退款记录',
     refundColumns: {
       outRefundNo: '退款单号',
       amount: '退款金额',
-      reason: '原因码',
+      reason: '退款原因',
       status: '退款状态',
       channelRefundNo: '渠道退款号',
       operator: '发起人',
@@ -147,7 +120,6 @@ export const payOrdersTexts = {
       succeeded: '成功时间',
     },
     attemptsTitle: '近期渠道请求',
-    attemptsHint: '只显示请求类型、结果与时间，不显示请求与响应原文。',
     attemptsEmpty: '暂无渠道请求记录',
     attemptColumns: {
       at: '时间',
@@ -157,8 +129,8 @@ export const payOrdersTexts = {
     refundEntry: '发起退款',
     resolveEntry: '立即查询',
     refundTarget: (outTradeNo: string): string => `支付单 ${outTradeNo}`,
-    nothingRefundable: '可退金额为 0，不能再发起退款。',
-    rereading: '正在重新读取详情，完成后才能操作',
+    nothingRefundable: '可退金额为 0，不能退款',
+    rereading: '正在重新读取支付单，完成后才能操作',
     refundableNote: '可退 = 订单金额 − 已退成功 − 处理中的退款。',
     accepted: (amount: string): string =>
       `退款已受理（${amount}），退款中；结果以渠道回执为准，可以离开本页。`,
@@ -173,8 +145,8 @@ export const payOrdersTexts = {
   },
   refund: {
     title: '发起原路退款',
-    note: '钱原路退回付款账户，不进用户余额；提交后占用可退额度，结果以渠道回执为准。不需要动态码。',
-    refundable: (amount: string): string => `可退金额：${amount}`,
+    note: '钱原路退回付款账户，不进用户余额；提交后占用可退额度，结果以渠道回执为准。',
+    refundable: '可退金额',
     amount: '退款金额（元）',
     amountPlaceholder: '例如 12.34',
     amountRequired: '请输入退款金额',
@@ -183,10 +155,10 @@ export const payOrdersTexts = {
     amountRejected: '超过可退金额（可能刚有其他退款），请改小后再提交',
     amountRejectedUnknown: '超过可退金额（此前的提交可能已占用额度），请先核对',
     reason: '退款原因',
-    reasonPlaceholder: '请选择原因码',
+    reasonPlaceholder: '请选择',
     reasonRequired: '请选择退款原因',
     noteLabel: '备注（选填）',
-    notePlaceholder: '最多 200 字，记入审计',
+    notePlaceholder: '最多 200 字',
     noteTooLong: '备注最多 200 字',
     cancel: '取消',
     submit: '确认退款',
@@ -198,7 +170,7 @@ export const payOrdersTexts = {
     missingAnomalyUnknown:
       '异常收款不存在或已不可见；此前的提交未确认是否已受理，请先到支付渠道的商户后台核对，不要重复提交。',
     running: '上一次提交还在进行，请稍后刷新查看，不要重复提交。',
-    forbidden: '没有 pay.refund 权限，不能发起退款。',
+    forbidden: '当前账号没有退款权限，请联系超级管理员开通。',
     failed: '退款提交失败，请稍后重试。',
     retryRefused: '本次重试未被受理。',
   },
@@ -209,7 +181,7 @@ export const payOrdersTexts = {
     unchanged: '查询结果：状态未变化，仍需人工处理，请稍后再查。',
     conflict: '支付单状态已变化，已重新读取详情。',
     missing: '支付单不存在或已不可见。',
-    forbidden: '没有 pay.resolve 权限，不能立即查询。',
+    forbidden: '当前账号没有立即查询权限，请联系超级管理员开通。',
     unknown: '网络或服务异常，未确认查询结果；重新读取详情后，请按最新状态决定是否再次查询。',
     failed: '立即查询失败，请稍后重试。',
     stepUpAgain: '上次验证已失效，请重新输入动态码',

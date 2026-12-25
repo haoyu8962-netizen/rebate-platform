@@ -3,26 +3,28 @@
 // 一次 POST /admin/v1/users/{user_id}/inviter；成功后用返回的用户详情刷新页面并关闭。
 // 卸载式（DSX-107）：父组件只在打开时渲染，每次打开都是一张空白表单。
 // 30409：对话框只给不可改的说明、没有提交按钮，关闭再开仍是说明（父组件保存）；30401 / 30403 提示在新上级输入
-// 旁并保留输入；网络 / 服务异常用 message.error 并保留输入。
-import { Alert, Flex, Form, Input, Modal, Button, Radio, Typography, message, theme } from 'antd';
+// 旁并保留输入；网络 / 服务异常用 message.error，按钮上方也留一条，输入保留。
+import { Alert, Button, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../../components/dialog/index.ts';
 import { StepUpModal } from '../../../components/step-up/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import {
   DialogFooter,
+  FailureNotice,
   ReasonField,
   Summary,
-  failureText,
+  failureOf,
   fieldsOf,
   reasonError,
+  type WriteFailure,
 } from './parts.tsx';
 import type { InviterChangeDialogProps } from './types.ts';
 import { useVerifiedWrite } from './useVerifiedWrite.ts';
 
 const t = usersTexts.relations;
 const USERS_URL = '/admin/v1/users';
-const PERMISSION = 'user.inviter';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const LOCKED = 30409;
@@ -54,6 +56,7 @@ export function InviterChangeDialog({
   const [reason, setReason] = useState('');
   const [inviterError, setInviterError] = useState<string>();
   const [reasonFieldError, setReasonFieldError] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
   const [pending, setPending] = useState<InviterPayload>();
 
   const write = useVerifiedWrite<InviterPayload>({
@@ -86,7 +89,9 @@ export function InviterChangeDialog({
         setInviterError(t.errors.invalid);
         return;
       }
-      void notice.error(failureText(cause));
+      const next = failureOf(cause);
+      setFailure(next);
+      void notice.error(next.text);
     },
   });
 
@@ -102,6 +107,7 @@ export function InviterChangeDialog({
     const nextReasonError = reasonError(reason);
     setInviterError(nextInviterError);
     setReasonFieldError(nextReasonError);
+    setFailure(undefined);
     if (nextInviterError !== undefined || nextReasonError !== undefined) return;
     const payload: InviterPayload = {
       inviter_user_id: mode === 'set' ? value : null,
@@ -121,10 +127,12 @@ export function InviterChangeDialog({
   const summary = (
     <Summary
       items={[
+        { key: 'nickname', label: t.nickname, value: user.nickname },
+        { key: 'uid', label: t.uid, value: <span style={code}>{user.user_id}</span> },
         {
           key: 'inviter',
           label: t.currentInviter,
-          value: <span style={code}>{current ?? t.noInviter}</span>,
+          value: current === null ? t.noInviter : <span style={code}>{current}</span>,
         },
       ]}
     />
@@ -134,7 +142,7 @@ export function InviterChangeDialog({
   let footer: ReactNode;
   if (locked) {
     body = (
-      <Flex vertical gap={16} style={{ paddingTop: token.paddingXS }}>
+      <Flex vertical gap={16}>
         {summary}
         <Alert
           type="error"
@@ -142,9 +150,6 @@ export function InviterChangeDialog({
           message={t.inviter.lockedTitle(t.errors.inviterLocked)}
           description={t.inviter.lockedDetail}
         />
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {t.inviter.lockedNote}
-        </Typography.Text>
       </Flex>
     );
     footer = (
@@ -153,98 +158,68 @@ export function InviterChangeDialog({
       </Flex>
     );
   } else {
-    const option = (value: Mode, label: string, hint?: string) => {
-      const checked = mode === value;
-      return (
-        <div
-          style={{
-            flex: 1,
-            padding: `${token.paddingSM}px ${token.padding}px`,
-            borderRadius: token.borderRadiusLG,
-            border: `${token.lineWidth}px ${token.lineType} ${checked ? token.colorPrimary : token.colorBorderSecondary}`,
-            background: checked ? token.colorPrimaryBg : token.colorBgContainer,
-          }}
-        >
-          <Radio value={value}>
-            <Flex vertical gap={2}>
-              <span>{label}</span>
-              {hint === undefined ? null : (
-                <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                  {hint}
-                </Typography.Text>
-              )}
-            </Flex>
-          </Radio>
-        </div>
-      );
-    };
     body = (
       <Form layout="vertical" component={false}>
-        <Flex vertical gap={16} style={{ paddingTop: token.paddingXS }}>
+        <Flex vertical gap={16}>
           {summary}
+          <Alert
+            type="warning"
+            showIcon
+            message={mode === 'set' ? t.inviter.note : t.inviter.removeNote}
+          />
           <Radio.Group
             {...RADIO_GROUP}
             aria-label={t.changeInviter}
             value={mode}
             disabled={busy}
-            style={{ width: '100%' }}
             onChange={(event) => {
               setMode(event.target.value as Mode);
               setInviterError(undefined);
             }}
           >
-            <Flex gap={12}>
-              {option('set', t.inviter.modeSet)}
-              {option('remove', t.inviter.modeRemove, t.inviter.modeRemoveHint)}
-            </Flex>
+            <Radio value="set">{t.inviter.modeSet}</Radio>
+            <Radio value="remove">{t.inviter.modeRemove}</Radio>
           </Radio.Group>
+          {mode === 'set' ? (
+            <Form.Item
+              label={t.inviter.label}
+              htmlFor={inviterId}
+              required
+              validateStatus={inviterError === undefined ? '' : 'error'}
+              help={inviterError}
+              style={{ marginBottom: 0 }}
+            >
+              <Input
+                id={inviterId}
+                value={inviter}
+                disabled={busy}
+                aria-required
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t.inviter.placeholder}
+                style={code}
+                onChange={(event) => {
+                  setInviter(event.target.value);
+                  setInviterError(undefined);
+                }}
+              />
+            </Form.Item>
+          ) : null}
+          <ReasonField
+            id={reasonId}
+            value={reason}
+            error={reasonFieldError}
+            disabled={busy}
+            onChange={(value) => {
+              setReason(value);
+              if (reasonFieldError !== undefined) setReasonFieldError(reasonError(value));
+            }}
+          />
+          {failure === undefined ? null : <FailureNotice failure={failure} />}
         </Flex>
-        {mode === 'set' ? (
-          <Form.Item
-            label={t.inviter.label}
-            htmlFor={inviterId}
-            required
-            validateStatus={inviterError === undefined ? '' : 'error'}
-            help={inviterError}
-            style={{ marginTop: token.marginMD }}
-          >
-            <Input
-              id={inviterId}
-              value={inviter}
-              disabled={busy}
-              aria-required
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={t.inviter.placeholder}
-              style={code}
-              onChange={(event) => {
-                setInviter(event.target.value);
-                setInviterError(undefined);
-              }}
-            />
-          </Form.Item>
-        ) : (
-          <div style={{ height: token.marginMD }} />
-        )}
-        <ReasonField
-          id={reasonId}
-          value={reason}
-          error={reasonFieldError}
-          extra={t.inviter.reasonExtra}
-          disabled={busy}
-          onChange={(value) => {
-            setReason(value);
-            if (reasonFieldError !== undefined) setReasonFieldError(reasonError(value));
-          }}
-        />
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {t.inviter.note}
-        </Typography.Text>
       </Form>
     );
-    footer = (
-      <DialogFooter permission={PERMISSION} busy={busy} onCancel={cancel} onSubmit={submit} />
-    );
+    footer = <DialogFooter busy={busy} onCancel={cancel} onSubmit={submit} />;
   }
 
   const target = pending?.inviter_user_id;
@@ -253,9 +228,10 @@ export function InviterChangeDialog({
       {contextHolder}
       <Modal
         open
-        width={560}
-        title={t.inviter.title(user.user_id)}
-        maskClosable={false}
+        {...DIALOG_PROPS}
+        width={DIALOG.form}
+        styles={{ body: DIALOG_BODY }}
+        title={t.inviter.title}
         keyboard={!busy}
         closable={!busy}
         onCancel={cancel}
@@ -266,7 +242,7 @@ export function InviterChangeDialog({
       <StepUpModal
         open={write.phase === 'verify'}
         tier="totp"
-        operation={t.inviter.operation}
+        operation={t.inviter.title}
         details={[
           t.stepUpUser(user.user_id),
           ...(pending === undefined

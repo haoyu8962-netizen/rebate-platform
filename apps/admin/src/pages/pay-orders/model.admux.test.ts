@@ -4,12 +4,13 @@ import { payOrdersTexts as t } from '../../texts/pay-orders.ts';
 import {
   EMPTY_ORDER_DRAFT,
   ORDER_STATUSES,
-  anomalyStatusTone,
+  orderDraftDiffers,
+  ANOMALY_STATUS,
   orderStart,
-  orderStatusTone,
+  ORDER_STATUS,
   pageFrom,
   pageParam,
-  refundStatusTone,
+  REFUND_STATUS,
   tabFrom,
 } from './model.ts';
 import { refundSubmitFen } from './RefundModal.tsx';
@@ -78,18 +79,25 @@ it('[AC-ADMUX-E-6-UNIT#1] 只在金额合法且不超过可退金额时在提交
 });
 
 it('[F1-13-TONE-UNIT#1] 支付单、退款与异常收款状态各有区分的标签颜色，未知的异常收款状态为中性', () => {
-  expect(ORDER_STATUSES.map((code) => [code, orderStatusTone(code)])).toEqual([
+  expect(ORDER_STATUSES.map((code) => [code, ORDER_STATUS[code].color])).toEqual([
     ['PENDING', 'processing'],
     ['PAID', 'success'],
     ['CLOSED', 'default'],
   ]);
-  expect(refundStatusTone('PROCESSING')).toBe('processing');
-  expect(refundStatusTone('SUCCESS')).toBe('success');
-  expect(refundStatusTone('FAILED')).toBe('error');
-  expect(['open', 'refunded', 'closed', 'other'].map(anomalyStatusTone)).toEqual([
-    'warning',
-    'success',
-    'default',
-    'default',
-  ]);
+  expect(REFUND_STATUS.PROCESSING.color).toBe('processing');
+  expect(REFUND_STATUS.SUCCESS.color).toBe('success');
+  expect(REFUND_STATUS.FAILED.color).toBe('error');
+  expect(
+    ['open', 'refunded', 'closed', 'other'].map((code) => ANOMALY_STATUS[code]?.color),
+  ).toEqual(['warning', 'success', 'default', undefined]);
+});
+
+it('[F1-13-DIRTY-UNIT#1] 支付单筛选：草稿与已查询的条件相同（含首尾空格）时不算改动，任一项不同就算', () => {
+  const filters = { status: 'PAID', outTradeNo: 'P1' } as const;
+  const draft = { ...EMPTY_ORDER_DRAFT, status: 'PAID', outTradeNo: ' P1 ' } as const;
+  expect(orderDraftDiffers(draft, filters)).toBe(false);
+  expect(orderDraftDiffers(EMPTY_ORDER_DRAFT, {})).toBe(false);
+  expect(orderDraftDiffers({ ...draft, needsManual: false }, filters)).toBe(true);
+  expect(orderDraftDiffers({ ...draft, status: undefined }, filters)).toBe(true);
+  expect(orderDraftDiffers({ ...draft, userId: 'u' }, filters)).toBe(true);
 });

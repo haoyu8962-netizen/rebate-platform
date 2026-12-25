@@ -52,6 +52,12 @@ export interface ListAddress {
 /** Router state of a list → full-page detail navigation: 【返回】 goes back to that entry. */
 export const FROM_LIST: { readonly fromList: true } = { fromList: true };
 
+/**
+ * Router state of a link inside the console that sets any parameter of the list's address (its tab
+ * included), not only the entryKeys a typed address may set.
+ */
+export const WHOLE_ADDRESS: { readonly wholeAddress: true } = { wholeAddress: true };
+
 type RouterKind = 'browser' | 'memory';
 
 interface Entry {
@@ -334,7 +340,9 @@ export function useListAddress(spec: ListAddressSpec): ListAddress {
   // Read once, synchronously on the first render: the page's first list read already carries it.
   const [start] = useState<AddressStart>(() => {
     const keys = [...spec.keys];
-    const entryKeys = spec.entryKeys ?? keys;
+    const state: unknown = location.state;
+    const whole = isRecord(state) && state['wholeAddress'] === true;
+    const entryKeys = whole ? keys : (spec.entryKeys ?? keys);
     const router = store?.router ?? detectRouter(location.pathname);
     if (router === 'memory') {
       const saved = store?.entries.get(location.key)?.values;

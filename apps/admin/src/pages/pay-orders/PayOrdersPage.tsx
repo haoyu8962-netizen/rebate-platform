@@ -5,10 +5,12 @@
 // pay.refund 给出【退款】；支付单的写入口在详情页。后台体验 X-1：当前页签、各页签已查询的条件与页码
 // 写进地址（不新增历史记录），从详情【返回】、浏览器后退或刷新时原样还原，滚动位置也还原。
 // TODO(规划/11 §7): 「退款单」页签、【导出】 — blocked on 退款单列表读接口 / 导出契约未接入
-import { Alert, Card, Flex, Result, Tabs, Typography } from 'antd';
+import { Card, Flex, Tabs } from 'antd';
 import { useState, type ReactElement } from 'react';
-import { useListAddress } from '../../layout/list-memory.tsx';
+import { Forbidden } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { payOrdersTexts as t } from '../../texts/pay-orders.ts';
 import { AnomaliesTab } from './AnomaliesTab.tsx';
@@ -21,20 +23,12 @@ export function canReadPayOrders(access: AccessControl): boolean {
   return access.can('pay.view');
 }
 
-export function PayTitle({ children }: { readonly children?: string }): ReactElement {
-  return (
-    <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-      {children ?? t.title}
-    </Typography.Title>
-  );
-}
-
 export function PayForbidden(): ReactElement {
   return (
     <Flex vertical gap={16}>
-      <PayTitle />
+      <PageHeader title={t.title} />
       <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+        <Forbidden name={t.title} />
       </Card>
     </Flex>
   );
@@ -65,9 +59,7 @@ function PayOrdersContent({ access }: PayOrdersPageProps): ReactElement {
   };
   return (
     <Flex vertical gap={16}>
-      <PayTitle />
-      <Alert type="info" showIcon role="note" message={t.balanceNotice} />
-      <Alert type="info" showIcon role="note" message={t.writeNotice} />
+      <PageHeader title={t.title} note={t.note} />
       <Tabs
         activeKey={tab}
         onChange={changeTab}

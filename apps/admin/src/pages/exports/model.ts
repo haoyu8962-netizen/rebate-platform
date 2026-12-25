@@ -2,7 +2,9 @@
 // answers), its BR-TEXT-25 name, and which action a row offers. No copy lives here. The names of a
 // status and of a source come from the console dictionary (admin_dict.export_status.*,
 // admin_dict.export_resource.*); a code the dictionary has no name for shows the code itself.
+import type { StatusColor, StatusMapping } from '../../components/status-tag/index.ts';
 import { export_resource, export_status, type Schema } from '@couli/contracts-ts';
+import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
@@ -36,22 +38,19 @@ export const RESOURCES: readonly ExportResource[] = export_resource;
  */
 export const POLL_MS = 15_000;
 
-/** Day format of the 发起时间 pickers (Beijing days). */
-export const DAY_FORMAT = 'YYYY-MM-DD';
-
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** YYYY-MM-DD HH:mm in Beijing time; null shows the dash. */
+/** YYYY-MM-DD HH:mm:ss in Beijing time; null shows the dash. */
 export function beijingTime(iso: string | null | undefined): string {
   if (iso === null || iso === undefined) return t.dash;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
 }
 
 /** Status as shown: done whose expires_at has come (now included) counts as expired. */
@@ -60,6 +59,14 @@ export function shownStatus(row: ExportRow, now: number): ExportStatus {
   if (row.expires_at === null) return 'done';
   const expires = Date.parse(row.expires_at);
   return Number.isNaN(expires) || expires > now ? 'done' : 'expired';
+}
+
+/** A file lives 24 hours; the last three are marked. */
+const EXPIRING_MS = 3 * 60 * 60 * 1000;
+
+export function expiresSoon(row: ExportRow, now: number): boolean {
+  if (shownStatus(row, now) !== 'done' || row.expires_at === null) return false;
+  return Date.parse(row.expires_at) - now < EXPIRING_MS;
 }
 
 /** Earliest expires_at still ahead of `now` among the done rows (when 【下载】 must go). */
@@ -99,17 +106,30 @@ export function resourceLabel(resource: string): string {
   return dictLabel('export_resource', resource);
 }
 
-/** antd preset Tag colour by status (the text carries the meaning). */
-export function statusTagColor(status: ExportStatus): string {
-  if (status === 'done') return 'success';
-  if (status === 'running' || status === 'pending') return 'processing';
-  if (status === 'failed') return 'error';
-  return 'default';
+const STATUS_COLORS: Readonly<Record<ExportStatus, StatusColor>> = {
+  pending: 'processing',
+  running: 'processing',
+  done: 'success',
+  failed: 'error',
+  expired: 'default',
+  cancelled: 'default',
+};
+
+/** Name (from the dictionary) and colour of a status, for StatusTag. */
+export function statusMapping(status: ExportStatus): StatusMapping {
+  return { [status]: { label: statusLabel(status), color: STATUS_COLORS[status] } };
 }
 
 export function validReason(reason: string): boolean {
   return reason.trim() !== '' && rawCodePointLength(reason) <= REASON_MAX;
 }
+
+/** A write without a definite answer: no connection, an unreadable answer, a server failure. */
+export const outcomeUnknown = (cause: unknown): boolean =>
+  !(cause instanceof AdminApiError) ||
+  cause.kind !== 'api' ||
+  cause.httpStatus >= 500 ||
+  cause.code === 50000;
 
 /** data.status of a 30417 answer, when it names a known status. */
 export function rejectedStatus(data: unknown): ExportStatus | undefined {

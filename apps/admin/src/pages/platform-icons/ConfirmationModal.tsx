@@ -1,10 +1,10 @@
-import { Alert, Button, Flex, Modal, Typography, theme } from 'antd';
-import { InfoCircleOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
+import { ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Descriptions, Flex, Modal, Typography, theme } from 'antd';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import { currentLabel, time, type ActionError, type Confirmation } from './model.ts';
 import { builtinRow, Preview, type PreviewRow } from './Preview.tsx';
 import { VersionDetails } from './VersionDetails.tsx';
-import { PermissionLine } from './PermissionLine.tsx';
 
 export function ConfirmationModal({
   action,
@@ -61,16 +61,62 @@ export function ConfirmationModal({
   const needsRefresh = error !== undefined && error.kind !== 'source';
   const latest = error?.kind === 'conflict' ? error.latest : undefined;
   const conflict = error?.kind === 'conflict';
+  const failure =
+    error === undefined ? null : (
+      <Alert
+        role="alert"
+        type={error.kind === 'failed' ? 'warning' : 'error'}
+        showIcon
+        message={
+          error.kind === 'failed'
+            ? error.message
+            : error.kind === 'conflict'
+              ? t.conflictTitle(t[kind])
+              : error.kind === 'version'
+                ? t.versionInvalid
+                : t.sourceMissing
+        }
+        description={
+          conflict ? (
+            <>
+              <div>{t.conflict(platform)}</div>
+              {latest && (
+                <div>
+                  {t.latest(
+                    currentLabel(latest),
+                    time(latest.updated_at),
+                    latest.updated_by ?? t.dash,
+                  )}{' '}
+                  {t.reconsider(
+                    kind === 'restore'
+                      ? t.restore
+                      : kind === 'rollback'
+                        ? t.rollbackDecision(n)
+                        : t.publishDecision(n),
+                  )}
+                </div>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+    );
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      centered
-      width={640}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={
         <div>
           {title}
-          <div style={{ fontSize: 12, fontWeight: 400, color: token.colorTextSecondary }}>
-            {conflict ? icon.key : t.currentSubtitle(icon.key, currentLabel(icon))}
+          <div>
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
+            >
+              {conflict ? icon.key : t.currentSubtitle(icon.key, currentLabel(icon))}
+            </Typography.Text>
           </div>
         </div>
       }
@@ -104,132 +150,51 @@ export function ConfirmationModal({
               {t.register}
             </Button>
           ) : (
-            <Button type="primary" disabled={busy} aria-busy={busy} onClick={onConfirm}>
+            <Button
+              type="primary"
+              danger={kind === 'rollback'}
+              loading={busy}
+              disabled={busy}
+              onClick={onConfirm}
+            >
               {t.confirm[kind]}
             </Button>
           )}
         </Flex>
       }
     >
-      <Flex vertical gap={16} style={{ paddingTop: 16, paddingBottom: 8 }}>
-        {error && (
-          <Alert
-            role="alert"
-            type="error"
-            showIcon
-            icon={<WarningOutlined aria-hidden style={{ fontSize: 14, marginTop: 4 }} />}
-            style={{
-              padding: 12,
-              border: 0,
-              alignItems: 'flex-start',
-              background: 'var(--color-status-error-background)',
-            }}
-            message={
-              <Flex vertical gap={4} style={{ color: token.colorError }}>
-                <div style={{ fontWeight: 600 }}>
-                  {error.kind === 'conflict'
-                    ? t.conflictTitle(t[kind])
-                    : error.kind === 'version'
-                      ? t.versionInvalid
-                      : error.kind === 'source'
-                        ? t.sourceMissing
-                        : t.writeFailed}
-                </div>
-                {error.kind === 'conflict' && (
-                  <>
-                    <div>{t.conflict(platform)}</div>
-                    {latest && (
-                      <div>
-                        {t.latest(
-                          currentLabel(latest),
-                          time(latest.updated_at, true),
-                          latest.updated_by ?? t.dash,
-                        )}{' '}
-                        {t.reconsider(
-                          kind === 'restore'
-                            ? t.restore
-                            : kind === 'rollback'
-                              ? t.rollbackDecision(n)
-                              : t.publishDecision(n),
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </Flex>
-            }
-          />
-        )}
+      <Flex vertical gap={16}>
         {conflict ? (
-          <div>
-            <Typography.Paragraph strong style={{ marginBottom: 8 }}>
-              {t.openedState}
-            </Typography.Paragraph>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr 1fr',
-                padding: 12,
-                borderRadius: token.borderRadius,
-                background: token.colorInfoBg,
-              }}
-            >
-              <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t.current}
-                </Typography.Text>
-                <div>{currentLabel(icon)}</div>
-              </div>
-              <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t.targetVersion}
-                </Typography.Text>
-                <div>{kind === 'restore' ? t.builtin : t.version(n)}</div>
-              </div>
-              <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t.opened}
-                </Typography.Text>
-                <div>{time(action.openedAt, true)}</div>
-              </div>
-            </div>
-          </div>
+          <>
+            {failure}
+            <Descriptions
+              title={t.openedState}
+              size="small"
+              column={1}
+              colon={false}
+              styles={{ label: { width: 80, flex: 'none' } }}
+              items={[
+                { key: 'current', label: t.current, children: currentLabel(icon) },
+                {
+                  key: 'target',
+                  label: t.targetVersion,
+                  children: kind === 'restore' ? t.builtin : t.version(n),
+                },
+                { key: 'opened', label: t.opened, children: time(action.openedAt) },
+              ]}
+            />
+          </>
         ) : (
           <>
-            <div>
-              <Typography.Paragraph strong style={{ marginBottom: 8 }}>
-                {t.preview}
-              </Typography.Paragraph>
-              <Preview iconKey={icon.key} rows={rows} large />
-            </div>
-            {target && (
-              <div
-                style={{
-                  padding: 12,
-                  borderRadius: token.borderRadius,
-                  background: token.colorInfoBg,
-                }}
-              >
-                <VersionDetails
-                  version={target}
-                  confirmation={kind === 'rollback' ? 'rollback' : 'publish'}
-                />
-              </div>
+            <Flex vertical gap={8}>
+              <Typography.Text strong>{t.preview}</Typography.Text>
+              <Preview iconKey={icon.key} rows={rows} />
+            </Flex>
+            {target && <VersionDetails version={target} rollback={kind === 'rollback'} />}
+            {/* Every user of the App and H5 sees the change at the next configuration read. */}
+            {failure ?? (
+              <Alert role="note" type="warning" showIcon message={effect} description={retained} />
             )}
-            <Alert
-              role="note"
-              type="info"
-              showIcon
-              icon={<InfoCircleOutlined aria-hidden style={{ marginTop: 4 }} />}
-              style={{ alignItems: 'flex-start' }}
-              message={
-                <>
-                  <div>{effect}</div>
-                  <div style={{ marginTop: 4 }}>{retained}</div>
-                </>
-              }
-            />
-            <PermissionLine />
           </>
         )}
       </Flex>

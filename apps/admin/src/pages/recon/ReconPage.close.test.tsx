@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 import { STEP_UP_URL, beijingClockTime, statusLabel, type ReconDiffDetail } from './model.ts';
 
@@ -207,7 +208,7 @@ function confirmButton(): HTMLElement {
 
 /** 【详情】 → 【已关闭（不处理）】 → the close dialog with `reason` typed in. */
 async function openClose(reason: string): Promise<void> {
-  const detail = await screen.findByRole('button', { name: /^详\s*情$/ });
+  const detail = await screen.findByRole('button', { name: /^详情/ });
   await click(detail);
   await click(await screen.findByRole('button', { name: t.drawer.closeEntry }));
   await waitFor(() => expect(dialogsTitled(t.close.title)).toHaveLength(1));
@@ -408,7 +409,7 @@ it('[AC-F1-08co-UNIT#8] 关闭结果未知后的重读还没回来时同框再�
   expect(dialogsTitled(t.close.title)).toEqual([]);
   // The reads sent after the success answer the closed difference.
   await waitFor(() => {
-    expect(screen.queryByText(t.loading)).toBeNull();
+    expect(screen.queryByText(componentsTexts.listState.loading)).toBeNull();
     expect(rowStatus()).toBe(statusLabel('closed'));
     expect(drawerStatuses()).toEqual([statusLabel('closed')]);
   });

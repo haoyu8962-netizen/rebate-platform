@@ -39,39 +39,48 @@
 // 【确认恢复】与【按单号手动同步】的结果提示记着所属差错单：该差错单的抽屉开着时显示在抽屉里，
 // 否则（含别的差错单的迟到结果）显示在列表上方，不覆盖、不清掉当前抽屉的提示。
 // TODO(规划/11 §7): 「对账任务」页签（任务列表、手动触发 R1、月末三项、导出）与工作台计数 — blocked on 契约未出
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
-  ConfigProvider,
-  Empty,
   Flex,
-  Form,
   Input,
-  Result,
   Select,
   Table,
-  Tag,
   Typography,
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
-import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { FilterCard, FilterField, errorIdOf } from '../../components/filter-card/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  moneyColumn,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { noticeOf, useSyncRequest } from '../orders/sync.ts';
+import { canRead as canReadWithdrawals } from '../withdrawals/model.ts';
 import { ClawbackModal } from './ClawbackModal.tsx';
 import { CloseModal } from './CloseModal.tsx';
 import { DetailDrawer, type DetailState } from './DetailDrawer.tsx';
@@ -81,6 +90,7 @@ import { WriteOffModal } from './WriteOffModal.tsx';
 import {
   ADDRESS_ENTRY_KEYS,
   ADDRESS_KEYS,
+  DIFF_STATUS,
   EMPTY_DRAFT,
   PAGE_SIZE,
   SOURCES,
@@ -91,6 +101,7 @@ import {
   blacklistDimensions,
   blacklistOrderKey,
   checkDraft,
+  draftDiffers,
   clawable,
   clawbackReason,
   codeOf,
@@ -104,6 +115,7 @@ import {
   money,
   newRequestKey,
   ordersAddress,
+  refTypeLabel,
   rejectedFields,
   restorable,
   closable,
@@ -111,7 +123,6 @@ import {
   rowOf,
   sourceLabel,
   syncRefusedText,
-  statusColor,
   statusLabel,
   typeLabel,
   waitingDays,
@@ -130,6 +141,17 @@ import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 const LIST_URL = '/admin/v1/recon-diffs';
 const itemUrl = (id: string): string => `${LIST_URL}/${encodeURIComponent(id)}`;
+
+/** Column widths beside COL's: with them the 关联单据 column keeps 122 px at 1280. */
+const WIDTH = { id: 96, type: 96, status: 128, source: 72, period: 96 } as const;
+
+const REF_LINES: CSSProperties = {
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 3,
+  overflow: 'hidden',
+  wordBreak: 'break-all',
+};
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 
@@ -325,11 +347,9 @@ export function ReconPage({ access }: ReconPageProps): ReactElement {
   if (!access.can('fund.recon') && !access.can('fund.view')) {
     return (
       <Flex vertical gap={16}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
+        <PageHeader title={t.title} />
         <Card>
-          <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+          <Forbidden name={t.listTitle} />
         </Card>
       </Flex>
     );
@@ -341,6 +361,7 @@ export function ReconPage({ access }: ReconPageProps): ReactElement {
       canClawback={access.can('order.blacklist_clawback')}
       canRestore={access.can('order.restore')}
       canViewOrders={access.can('order.view')}
+      canViewWithdrawals={canReadWithdrawals(access)}
     />
   );
 }
@@ -351,12 +372,14 @@ function ReconContent({
   canClawback,
   canRestore,
   canViewOrders,
+  canViewWithdrawals,
 }: {
   readonly canClose: boolean;
   readonly canWriteOff: boolean;
   readonly canClawback: boolean;
   readonly canRestore: boolean;
   readonly canViewOrders: boolean;
+  readonly canViewWithdrawals: boolean;
 }): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
@@ -365,8 +388,7 @@ function ReconContent({
     type: useId(),
     source: useId(),
     status: useId(),
-    from: useId(),
-    to: useId(),
+    period: useId(),
     ref: useId(),
   };
   const navigate = useNavigate();
@@ -1303,83 +1325,37 @@ function ReconContent({
     ownNotice !== undefined && drawer?.id === ownNotice.scope ? ownNotice : undefined;
   const ownListNotice = drawerNotice === undefined ? ownNotice : undefined;
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
-  const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
   const now = CONSOLE_CLOCK.now();
   /** 后台体验 D-5: a handled difference reads as done (secondary text; its status Tag keeps its colour). */
   const settledText = (row: ReconDiff) =>
-    closable(row.status) ? undefined : { color: token.colorTextSecondary };
-  // 后台体验 X-2 / D-5: at 1280 the status, the difference and 【详情】 are on screen without
-  // scrolling sideways: the ids show their first 8 characters (the cell's text is still the full id),
-  // the source and period follow the status, 【详情】 stays on the right.
+    closable(row.status) ? {} : { color: token.colorTextSecondary };
+  const amountCell = (row: ReconDiff, fen: number) => (
+    <span style={settledText(row)}>{money(fen)}</span>
+  );
   const columns: TableColumnsType<ReconDiff> = [
     {
       key: 'id',
       title: t.columns.id,
-      render: (_, row) => <IdText value={row.recon_diff_id} />,
+      width: WIDTH.id,
+      render: (_, row) => <IdText value={row.recon_diff_id} copyable={false} />,
     },
     {
       key: 'type',
       title: t.columns.type,
+      width: WIDTH.type,
       render: (_, row) => <span style={settledText(row)}>{typeLabel(row.type)}</span>,
-    },
-    {
-      key: 'ref',
-      title: t.columns.ref,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          <span style={secondary}>{row.ref_type}</span>
-          {/* A month or a platform order number is short and read as it is. */}
-          <span style={{ ...code, ...settledText(row) }}>
-            {UUID.test(row.ref_id) ? <IdText value={row.ref_id} /> : row.ref_id}
-          </span>
-        </Flex>
-      ),
-    },
-    {
-      key: 'expected',
-      title: t.columns.expected,
-      align: 'right',
-      render: (_, row) => (
-        <span style={{ ...amount, ...settledText(row) }}>{money(row.expected_fen)}</span>
-      ),
-    },
-    {
-      key: 'actual',
-      title: t.columns.actual,
-      align: 'right',
-      render: (_, row) => (
-        <span style={{ ...amount, ...settledText(row) }}>{money(row.actual_fen)}</span>
-      ),
-    },
-    {
-      key: 'diff',
-      title: t.columns.diff,
-      align: 'right',
-      render: (_, row) => (
-        <span
-          style={{
-            ...amount,
-            ...settledText(row),
-            ...(closable(row.status) ? { fontWeight: token.fontWeightStrong } : {}),
-          }}
-        >
-          {money(row.diff_fen)}
-        </span>
-      ),
     },
     {
       key: 'status',
       title: t.columns.status,
+      width: WIDTH.status,
       render: (_, row) => {
         const days = waitingDays(row, now);
         return (
           <Flex vertical gap={2} align="flex-start">
-            <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
-              {statusLabel(row.status)}
-            </Tag>
+            <StatusTag value={row.status} mapping={DIFF_STATUS} />
             {days === undefined ? null : (
               <span
                 style={{ ...secondary, whiteSpace: 'nowrap' }}
@@ -1393,108 +1369,127 @@ function ReconContent({
       },
     },
     {
+      // The column that takes the room left.
+      key: 'ref',
+      title: t.columns.ref,
+      render: (_, row) => {
+        const type = (
+          <span style={secondary} title={row.ref_type}>
+            {refTypeLabel(row.ref_type)}
+          </span>
+        );
+        if (UUID.test(row.ref_id))
+          return (
+            <Flex vertical gap={2}>
+              {type}
+              <IdText value={row.ref_id} copyable={false} />
+            </Flex>
+          );
+        return (
+          <span style={REF_LINES} title={row.ref_id}>
+            {type}{' '}
+            <span
+              style={{
+                fontFamily: token.fontFamilyCode,
+                fontSize: token.fontSizeSM,
+                ...settledText(row),
+              }}
+            >
+              {row.ref_id}
+            </span>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'expected',
+      title: t.columns.expected,
+      ...moneyColumn<ReconDiff>(),
+      render: (_, row) => amountCell(row, row.expected_fen),
+    },
+    {
+      key: 'actual',
+      title: t.columns.actual,
+      ...moneyColumn<ReconDiff>(),
+      render: (_, row) => amountCell(row, row.actual_fen),
+    },
+    {
+      key: 'diff',
+      title: (
+        <Flex align="center" justify="end" gap={4}>
+          {t.columns.diff}
+          <HelpTip label={t.columns.diff} text={t.diffHelp} />
+        </Flex>
+      ),
+      ...moneyColumn<ReconDiff>(),
+      render: (_, row) => amountCell(row, row.diff_fen),
+    },
+    {
       key: 'source',
       title: t.columns.source,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap', ...settledText(row) }}>{sourceLabel(row.source)}</span>
-      ),
+      width: WIDTH.source,
+      render: (_, row) => <span style={settledText(row)}>{sourceLabel(row.source)}</span>,
     },
     {
       key: 'period',
       title: t.columns.period,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap', ...settledText(row) }}>{row.period}</span>
-      ),
+      width: WIDTH.period,
+      onCell: () => ({ style: { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } }),
+      render: (_, row) => <span style={settledText(row)}>{row.period}</span>,
     },
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 80,
-      fixed: 'right',
-      render: (_, row) => (
-        <Button
-          type="link"
-          size="small"
-          style={{ paddingInline: 0 }}
-          onClick={() => showDetail(row.recon_diff_id)}
-        >
+      ...actionsColumn<ReconDiff>(1, (row) => (
+        <Button {...ROW_ACTION} onClick={() => showDetail(row.recon_diff_id)}>
           {t.detailEntry}
         </Button>
-      ),
+      )),
     },
   ];
-
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{ padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
 
   let body: ReactElement;
   if (status === 'forbidden') {
     body = (
-      <Card title={t.listTitle}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      <Card>
+        <Forbidden name={t.listTitle} />
       </Card>
     );
   } else if (status === 'failed') {
     body = (
-      <Card title={t.listTitle}>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-              {t.retryLoad}
-            </Button>
-          }
-        />
+      <Card>
+        <ListFailed name={t.listTitle} onRetry={reload} />
       </Card>
     );
   } else if (data === undefined) {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card>
+        <FirstLoad />
       </Card>
     );
   } else {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card styles={TABLE_CARD_STYLES}>
+        {status === 'loading' ? (
+          <VisuallyHidden role="status">{componentsTexts.listState.loading}</VisuallyHidden>
+        ) : null}
         <Table<ReconDiff>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE },
+          })}
           rowKey="recon_diff_id"
-          columns={columns}
+          columns={edgePadded(columns)}
           dataSource={data.items as ReconDiff[]}
           loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
           locale={{
             emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
+              <ListEmpty
+                name={t.listTitle}
+                filtered={Object.keys(filters).length > 0}
+                onReset={reset}
               />
             ),
-          }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: 16 },
           }}
           onChange={changePage}
         />
@@ -1502,39 +1497,27 @@ function ReconContent({
     );
   }
 
-  const periodItem = (which: 'from' | 'to') => {
-    const error = which === 'from' ? draftErrors.periodFrom : draftErrors.periodTo;
-    const field = which === 'from' ? 'periodFrom' : 'periodTo';
-    return (
-      <Form.Item
-        label={which === 'from' ? t.filter.periodFrom : t.filter.periodTo}
-        htmlFor={which === 'from' ? ids.from : ids.to}
-        validateStatus={error === undefined ? '' : 'error'}
-        help={error}
-        style={{ marginBottom: 0 }}
-      >
-        <Input
-          id={which === 'from' ? ids.from : ids.to}
-          value={draft[field]}
-          placeholder={t.filter.periodPlaceholder}
-          aria-invalid={error === undefined ? undefined : true}
-          style={{ width: 232 }}
-          onChange={(event) => {
-            const value = event.target.value;
-            setDraft((previous) => ({ ...previous, [field]: value }));
-          }}
-        />
-      </Form.Item>
-    );
-  };
+  const periodError = draftErrors.periodFrom ?? draftErrors.periodTo;
+  const periodBox = (field: 'periodFrom' | 'periodTo') => (
+    <Input
+      {...(field === 'periodFrom' ? { id: ids.period } : {})}
+      aria-label={t.filter[field]}
+      value={draft[field]}
+      placeholder={t.filter.periodPlaceholder}
+      {...(draftErrors[field] === undefined
+        ? {}
+        : { 'aria-invalid': true, 'aria-describedby': errorIdOf(ids.period) })}
+      onChange={(event) => {
+        const value = event.target.value;
+        setDraft((previous) => ({ ...previous, [field]: value }));
+      }}
+      onPressEnter={runQuery}
+    />
+  );
 
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
-      <Alert type="info" showIcon role="note" message={t.runsPending} />
-      <Alert type="info" showIcon role="note" message={t.r4Notice} />
+      <PageHeader title={t.title} note={t.notHere} />
       {notice === undefined ? null : (
         <Alert
           type={notice.type}
@@ -1553,79 +1536,75 @@ function ReconContent({
           onClose={() => setOwnNotice(undefined)}
         />
       )}
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex wrap gap={16} align="flex-end">
-              <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
-                <Select<ReconDiffType>
-                  id={ids.type}
-                  value={draft.type ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={t.filter.all}
-                  style={{ width: 180 }}
-                  options={TYPES.map((item) => ({ value: item, label: typeLabel(item) }))}
-                  onChange={(value: ReconDiffType | undefined) =>
-                    setDraft((previous) => ({ ...previous, type: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              <Form.Item label={t.filter.source} htmlFor={ids.source} style={{ marginBottom: 0 }}>
-                <Select<ReconDiffSource>
-                  id={ids.source}
-                  value={draft.source ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={t.filter.all}
-                  style={{ width: 140 }}
-                  options={SOURCES.map((item) => ({ value: item, label: sourceLabel(item) }))}
-                  onChange={(value: ReconDiffSource | undefined) =>
-                    setDraft((previous) => ({ ...previous, source: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-                <Select<ReconDiffStatus>
-                  id={ids.status}
-                  value={draft.status ?? null}
-                  allowClear
-                  virtual={false}
-                  placeholder={t.filter.all}
-                  style={{ width: 160 }}
-                  options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
-                  onChange={(value: ReconDiffStatus | undefined) =>
-                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                  }
-                />
-              </Form.Item>
-              {periodItem('from')}
-              {periodItem('to')}
-              <Form.Item label={t.filter.ref} htmlFor={ids.ref} style={{ marginBottom: 0 }}>
-                <Input
-                  id={ids.ref}
-                  value={draft.refId}
-                  maxLength={64}
-                  placeholder={t.filter.refPlaceholder}
-                  style={{ width: 200 }}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setDraft((previous) => ({ ...previous, refId: value }));
-                  }}
-                  onPressEnter={runQuery}
-                />
-              </Form.Item>
-              <Flex gap={8}>
-                <Button onClick={reset}>{t.filter.reset}</Button>
-                <Button type="primary" onClick={runQuery}>
-                  {t.filter.query}
-                </Button>
-              </Flex>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-      </Card>
-      <Alert type="info" showIcon role="note" message={t.amountNotice} />
+      <FilterCard onSubmit={runQuery} onReset={reset} dirty={draftDiffers(draft, filters)}>
+        <FilterField label={t.filter.ref} htmlFor={ids.ref}>
+          <Input
+            id={ids.ref}
+            value={draft.refId}
+            maxLength={64}
+            placeholder={t.filter.refPlaceholder}
+            onChange={(event) => {
+              const value = event.target.value;
+              setDraft((previous) => ({ ...previous, refId: value }));
+            }}
+            onPressEnter={runQuery}
+          />
+        </FilterField>
+        <FilterField label={t.filter.status} htmlFor={ids.status}>
+          <Select<ReconDiffStatus>
+            id={ids.status}
+            value={draft.status ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
+            onChange={(value: ReconDiffStatus | undefined) =>
+              setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField label={t.filter.type} htmlFor={ids.type}>
+          <Select<ReconDiffType>
+            id={ids.type}
+            value={draft.type ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={TYPES.map((item) => ({ value: item, label: typeLabel(item) }))}
+            onChange={(value: ReconDiffType | undefined) =>
+              setDraft((previous) => ({ ...previous, type: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField label={t.filter.source} htmlFor={ids.source}>
+          <Select<ReconDiffSource>
+            id={ids.source}
+            value={draft.source ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={SOURCES.map((item) => ({ value: item, label: sourceLabel(item) }))}
+            onChange={(value: ReconDiffSource | undefined) =>
+              setDraft((previous) => ({ ...previous, source: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField
+          label={t.filter.period}
+          htmlFor={ids.period}
+          span={2}
+          error={periodError}
+          filled={draft.periodFrom !== '' || draft.periodTo !== ''}
+        >
+          <Flex align="center" gap={4}>
+            {periodBox('periodFrom')}
+            <Typography.Text type="secondary">
+              {componentsTexts.filterBar.rangeSeparator}
+            </Typography.Text>
+            {periodBox('periodTo')}
+          </Flex>
+        </FilterField>
+      </FilterCard>
       {body}
       <DetailDrawer
         open={drawer !== undefined}
@@ -1635,6 +1614,7 @@ function ReconContent({
         canClawback={canClawback}
         canRestore={canRestore}
         canViewOrders={canViewOrders}
+        canViewWithdrawals={canViewWithdrawals}
         syncing={sync.busy}
         notice={drawerNotice}
         closing={

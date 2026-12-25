@@ -1,28 +1,30 @@
 // Editor view of the home page configuration (design-hifi AdmHomeConfig): page selector, status
-// tags, the read-only block list (type, id, audience) on the left and the whole-page sections
-// JSON on the right. Only the JSON text is edited; there is no form, drag, add or local preview.
-// The preview token panel shows page_key, token, the Beijing expiry and a QR code of the App's
-// HomePreview deep link for this token (drawn as SVG, no icon).
+// tags, the block list (type, id, audience) on the left and the whole-page sections JSON on the
+// right. Only the JSON text is edited. The preview card shows the token, its Beijing expiry and a
+// QR code of the App's HomePreview deep link for this token (drawn as SVG, no icon).
 import { HistoryOutlined } from '@ant-design/icons';
 import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
   Button,
   Card,
-  Empty,
   Flex,
+  Form,
   Input,
   QRCode,
   Select,
   Tag,
   Typography,
   theme,
+  type GetRef,
 } from 'antd';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import {
+  beijingMinute,
   beijingTime,
-  pageOptionLabel,
+  pageLabel,
   previewDeepLink,
   type BlockSummary,
   type PageConfig,
@@ -33,6 +35,7 @@ import {
 // Dark on light in both schemes: a phone camera may not read an inverted code.
 const QR_INK = tokenValues.light.color.text.primary;
 const QR_PAPER = tokenValues.light.color.background.surface;
+const QR_SIZE = 120;
 
 export interface EditorViewProps {
   readonly pageKeys: readonly string[];
@@ -40,6 +43,9 @@ export interface EditorViewProps {
   readonly page: PageConfig | null;
   readonly latest: VersionSummary | null;
   readonly text: string;
+  readonly textRef: Ref<GetRef<typeof Input.TextArea>>;
+  /** Why the text was not saved: not JSON, or not an array. */
+  readonly textError: string | undefined;
   /** The text differs from what was last read or saved. */
   readonly dirty: boolean;
   readonly blocks: readonly BlockSummary[];
@@ -54,14 +60,15 @@ export interface EditorViewProps {
   readonly onSave: () => void;
   readonly onPublish: () => void;
   readonly onPreview: () => void;
+  readonly onClosePreview: () => void;
   readonly onHistory: () => void;
 }
 
-export function EditorView(props: EditorViewProps): ReactElement {
+export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement {
   const { token } = theme.useToken();
   const { page, latest } = props;
-  const small = { fontSize: 12 } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 12 } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
+  const code = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
   const locked = props.busy || props.switching;
 
   const latestNumber = page?.latest_version ?? null;
@@ -71,173 +78,95 @@ export function EditorView(props: EditorViewProps): ReactElement {
     latest.status === 'draft' &&
     latest.version === latestNumber &&
     page.gray_version === null;
-  let publishNote: string | null = null;
-  if (page !== null && page.gray_version !== null)
-    publishNote = t.publish.blockedByGray(page.gray_version);
-  else if (page !== null && latest !== null && latest.status !== 'draft')
-    publishNote = t.publish.notDraft;
+  // One primary button: what the state asks for next.
+  const saveFirst = props.dirty || latestNumber === null;
 
-  const tags: ReactNode[] = [];
-  if (latestNumber !== null)
-    tags.push(
-      <Tag key="latest" color={latest?.status === 'draft' ? 'default' : 'processing'}>
-        {latest?.status === 'draft' ? t.tags.draft(latestNumber) : t.tags.latest(latestNumber)}
-      </Tag>,
+  let state: ReactNode = null;
+  if (page === null) state = <Alert type="info" showIcon message={t.empty} />;
+  else if (page.gray_version !== null)
+    state = (
+      <Alert
+        type="warning"
+        showIcon
+        message={t.publish.blockedByGray(page.gray_version)}
+        action={
+          <Button size="small" disabled={props.switching} onClick={props.onHistory}>
+            {t.actions.handleGray}
+          </Button>
+        }
+      />
     );
-  if (page !== null) {
-    tags.push(
-      <Tag key="current" color={page.current_version === null ? 'default' : 'success'}>
-        {page.current_version === null ? t.tags.noCurrent : t.tags.current(page.current_version)}
-      </Tag>,
-      <Tag key="grayTag" color={page.gray_version === null ? 'default' : 'warning'}>
-        {page.gray_version === null
-          ? t.tags.noGray
-          : t.tags.gray(page.gray_version, page.gray_percent)}
-      </Tag>,
+  else if (latest !== null && latest.status !== 'draft')
+    state = <Alert type="info" showIcon message={t.publish.notDraft} />;
+  else if (props.dirty && publishable && latestNumber !== null)
+    state = (
+      <Alert role="note" type="warning" showIcon message={t.publish.savedOnlyNote(latestNumber)} />
     );
-  }
-
-  const options = props.pageKeys.map((key) => ({ value: key, label: pageOptionLabel(key) }));
 
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="center" gap={16} wrap>
-        <Flex align="center" gap={12} wrap>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {t.title}
-          </Typography.Title>
-          <Flex gap={4} wrap>
-            {tags}
-          </Flex>
-        </Flex>
-        <Flex gap={8} wrap>
-          <Button
-            icon={<HistoryOutlined aria-hidden />}
-            disabled={props.switching}
-            onClick={props.onHistory}
-          >
-            {t.actions.history}
-          </Button>
-          <Button disabled={locked || latestNumber === null} onClick={props.onPreview}>
-            {t.actions.preview}
-          </Button>
-          <Button disabled={locked} onClick={props.onSave}>
-            {t.actions.save}
-          </Button>
-          <Button type="primary" disabled={locked || !publishable} onClick={props.onPublish}>
-            {t.actions.publish}
-          </Button>
-        </Flex>
-      </Flex>
-      {props.dirty && publishable && latestNumber !== null ? (
-        <Flex justify="end">
-          <Alert
-            role="note"
-            type="warning"
-            showIcon
-            message={t.publish.savedOnlyNote(latestNumber)}
-            style={{
-              ...small,
-              width: 'fit-content',
-              maxWidth: '100%',
-              paddingBlock: token.paddingXXS,
-              paddingInline: token.paddingSM,
-            }}
-          />
-        </Flex>
-      ) : null}
-      <Flex vertical gap={4}>
-        <Typography.Text type="secondary" style={small}>
-          {t.pageLabel}
-        </Typography.Text>
-        <Flex align="center" gap={16} wrap>
-          <Select<string>
-            aria-label={t.pageLabel}
-            value={props.pageKey}
-            options={options}
-            virtual={false}
-            disabled={locked}
-            onChange={props.onSelectPage}
-            style={{ width: 200 }}
-          />
-          <Typography.Text type="secondary" style={small}>
-            {page === null || page.updated_at === null
-              ? t.neverSaved
-              : t.lastSaved(page.updated_by ?? t.systemActor, beijingTime(page.updated_at))}
-          </Typography.Text>
-        </Flex>
-      </Flex>
+      <PageHeader
+        title={t.title}
+        tags={
+          <>
+            <Select<string>
+              aria-label={t.pageLabel}
+              value={props.pageKey}
+              options={props.pageKeys.map((key) => ({ value: key, label: pageLabel(key) }))}
+              virtual={false}
+              disabled={locked}
+              onChange={props.onSelectPage}
+              style={{ width: 168 }}
+            />
+            <StateTags page={page} latest={latest} />
+          </>
+        }
+        extra={
+          <>
+            <Button
+              icon={<HistoryOutlined aria-hidden />}
+              disabled={props.switching}
+              onClick={props.onHistory}
+            >
+              {t.actions.history}
+            </Button>
+            <Button disabled={locked || latestNumber === null} onClick={props.onPreview}>
+              {t.actions.preview}
+            </Button>
+            <Button
+              {...(saveFirst ? { type: 'primary' as const } : {})}
+              disabled={locked}
+              onClick={props.onSave}
+            >
+              {t.actions.save}
+            </Button>
+            <Button
+              {...(saveFirst ? {} : { type: 'primary' as const })}
+              disabled={locked || !publishable}
+              onClick={props.onPublish}
+            >
+              {t.actions.publish}
+            </Button>
+          </>
+        }
+      />
+      {state}
       {props.notice}
-      {page === null ? (
-        <Card>
-          <Empty description={t.empty} />
-        </Card>
-      ) : null}
-      {publishNote === null ? null : (
-        <Typography.Text type="secondary" style={small}>
-          {publishNote}
-        </Typography.Text>
-      )}
       {props.preview === null ? null : (
-        <Card title={t.preview.title(props.preview.version)} size="small">
-          <Flex vertical gap={8}>
-            <Flex gap={24} wrap>
-              <Flex vertical gap={2}>
-                <Typography.Text type="secondary" style={small}>
-                  {t.preview.page}
-                </Typography.Text>
-                <Typography.Text style={code}>{props.preview.page_key}</Typography.Text>
-              </Flex>
-              <Flex vertical gap={2}>
-                <Typography.Text type="secondary" style={small}>
-                  {t.preview.token}
-                </Typography.Text>
-                <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
-                  {props.preview.token}
-                </Typography.Text>
-              </Flex>
-              <Flex vertical gap={2}>
-                <Typography.Text type="secondary" style={small}>
-                  {t.preview.expire}
-                </Typography.Text>
-                <Typography.Text>
-                  {t.preview.expireAt(beijingTime(props.preview.expire_at))}
-                </Typography.Text>
-              </Flex>
-            </Flex>
-            <Flex align="center" gap={16} wrap>
-              <div
-                role="img"
-                aria-label={t.preview.qrLabel(props.preview.page_key, props.preview.version)}
-                style={{ flex: 'none' }}
-              >
-                <QRCode
-                  value={previewDeepLink(props.preview)}
-                  type="svg"
-                  errorLevel="M"
-                  size={160}
-                  color={QR_INK}
-                  bgColor={QR_PAPER}
-                  aria-hidden="true"
-                />
-              </div>
-              <Typography.Text type="secondary" style={small}>
-                {t.preview.qr}
-              </Typography.Text>
-            </Flex>
-            <Typography.Text type="secondary" style={small}>
-              {t.preview.savedOnly}
-            </Typography.Text>
-          </Flex>
-        </Card>
+        <PreviewCard preview={props.preview} dirty={props.dirty} onClose={props.onClosePreview} />
       )}
       <Flex gap={16} align="flex-start">
         <Card
+          size="small"
           style={{ width: 280, flex: 'none' }}
           title={t.blocks.title(props.blocks.length)}
-          styles={{ body: { padding: 12 } }}
         >
           <Flex vertical gap={8}>
+            {props.blocksStale ? (
+              <Typography.Text type="warning" style={small}>
+                {t.blocks.stale}
+              </Typography.Text>
+            ) : null}
             {props.blocks.length === 0 ? (
               <Typography.Text type="secondary">{t.blocks.empty}</Typography.Text>
             ) : (
@@ -246,10 +175,11 @@ export function EditorView(props: EditorViewProps): ReactElement {
                   key={block.key}
                   vertical
                   gap={4}
+                  align="flex-start"
                   style={{
-                    padding: 12,
+                    padding: token.paddingSM,
                     borderRadius: token.borderRadius,
-                    border: `1px solid ${token.colorBorderSecondary}`,
+                    border: `${token.lineWidth}px solid ${token.colorBorderSecondary}`,
                   }}
                 >
                   <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
@@ -257,54 +187,133 @@ export function EditorView(props: EditorViewProps): ReactElement {
                     {t.blocks.separator}
                     {block.id}
                   </Typography.Text>
-                  <span>
-                    <Tag
-                      color={block.everyone ? 'default' : 'processing'}
-                      style={{ marginInlineEnd: 0, whiteSpace: 'normal' }}
-                    >
-                      {block.audience}
-                    </Tag>
-                  </span>
+                  <Tag
+                    bordered={false}
+                    color={block.everyone ? 'default' : 'processing'}
+                    style={{ marginInlineEnd: 0, whiteSpace: 'normal' }}
+                  >
+                    {block.audience}
+                  </Tag>
                 </Flex>
               ))
             )}
-            {props.blocksStale ? (
-              <Typography.Text type="warning" style={small}>
-                {t.blocks.stale}
-              </Typography.Text>
-            ) : null}
-            <Typography.Text type="secondary" style={small}>
-              {t.blocks.note}
-            </Typography.Text>
           </Flex>
         </Card>
         <Card
+          size="small"
           style={{ flex: 1, minWidth: 0 }}
           title={t.editor.title}
           extra={
-            props.basedOn === null ? null : (
-              <Typography.Text type="secondary" style={small}>
-                {t.editor.basedOn(props.basedOn)}
-              </Typography.Text>
-            )
+            <Typography.Text type="secondary" style={small}>
+              {[
+                page === null || page.updated_at === null
+                  ? t.neverSaved
+                  : t.lastSaved(page.updated_by ?? t.systemActor, beijingTime(page.updated_at)),
+                ...(props.basedOn === null ? [] : [t.editor.basedOn(props.basedOn)]),
+              ].join(t.blocks.separator)}
+            </Typography.Text>
           }
         >
-          <Flex vertical gap={8}>
-            <Typography.Text type="secondary" style={small}>
-              {t.editor.hint}
-            </Typography.Text>
-            <Input.TextArea
-              aria-label={t.editor.label}
-              value={props.text}
-              spellCheck={false}
-              autoSize={{ minRows: 16, maxRows: 32 }}
-              readOnly={props.switching}
-              onChange={(event) => props.onText(event.target.value)}
-              style={code}
-            />
-          </Flex>
+          <Form layout="vertical">
+            <Form.Item
+              style={{ marginBottom: 0 }}
+              validateStatus={props.textError === undefined ? '' : 'error'}
+              help={props.textError}
+            >
+              <Input.TextArea
+                ref={textRef}
+                aria-label={t.editor.label}
+                aria-invalid={props.textError === undefined ? undefined : true}
+                value={props.text}
+                spellCheck={false}
+                autoSize={{ minRows: 16, maxRows: 32 }}
+                readOnly={props.switching}
+                onChange={(event) => props.onText(event.target.value)}
+                style={code}
+              />
+            </Form.Item>
+          </Form>
         </Card>
       </Flex>
     </Flex>
+  );
+}
+
+function StateTags({
+  page,
+  latest,
+}: Pick<EditorViewProps, 'page' | 'latest'>): ReactElement | null {
+  if (page === null) return null;
+  const number = page.latest_version;
+  const draft = latest?.status === 'draft';
+  return (
+    <Flex gap={4} wrap>
+      <Tag
+        bordered={false}
+        color={page.current_version === null ? 'default' : 'success'}
+        style={{ marginInlineEnd: 0 }}
+      >
+        {page.current_version === null ? t.tags.noCurrent : t.tags.current(page.current_version)}
+      </Tag>
+      {page.gray_version === null ? null : (
+        <Tag bordered={false} color="warning" style={{ marginInlineEnd: 0 }}>
+          {t.tags.gray(page.gray_version, page.gray_percent)}
+        </Tag>
+      )}
+      {number === null ? null : (
+        <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+          {draft ? t.tags.draft(number) : t.tags.latest(number)}
+        </Tag>
+      )}
+    </Flex>
+  );
+}
+
+function PreviewCard({
+  preview,
+  dirty,
+  onClose,
+}: {
+  readonly preview: PreviewToken;
+  readonly dirty: boolean;
+  readonly onClose: () => void;
+}): ReactElement {
+  const { token } = theme.useToken();
+  const small = { fontSize: token.fontSizeSM } as const;
+  return (
+    <Card size="small">
+      <Flex gap={16} align="center">
+        <div
+          role="img"
+          aria-label={t.preview.qrLabel(preview.page_key, preview.version)}
+          style={{ flex: 'none' }}
+        >
+          <QRCode
+            value={previewDeepLink(preview)}
+            type="svg"
+            errorLevel="M"
+            size={QR_SIZE}
+            color={QR_INK}
+            bgColor={QR_PAPER}
+            aria-hidden="true"
+          />
+        </div>
+        <Flex vertical gap={4} style={{ flex: 1, minWidth: 0 }}>
+          <Typography.Text strong>{t.preview.title(preview.version)}</Typography.Text>
+          <Typography.Text>{t.preview.scan(beijingMinute(preview.expire_at))}</Typography.Text>
+          {dirty ? <Typography.Text type="warning">{t.preview.savedOnly}</Typography.Text> : null}
+          <Typography.Text
+            type="secondary"
+            copyable
+            style={{ ...small, fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' }}
+          >
+            {preview.token}
+          </Typography.Text>
+        </Flex>
+        <Button style={{ alignSelf: 'flex-start' }} onClick={onClose}>
+          {t.actions.close}
+        </Button>
+      </Flex>
+    </Card>
   );
 }

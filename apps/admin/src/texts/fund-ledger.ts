@@ -4,35 +4,25 @@
 // 错误措辞按 contracts/error-codes.yaml。
 export const fundLedgerTexts = {
   title: '平台资金台账',
-  listTitle: '按日台账',
-  dash: '—',
-  loading: '正在加载按日台账…',
-  empty: '暂无资产快照',
-  emptyHint: '所选区间内没有写入快照的日子；快照每日凌晨生成，没写快照的日子不补行。',
-  total: (total: number): string => `共 ${total} 天`,
-  loadFailedTitle: '按日台账加载失败',
-  loadFailedDescription: '网络错误或服务异常，点【重试】重新请求。',
-  invalidTitle: '查询条件不正确',
-  invalidDescription: '请核对快照日期区间后再查。',
-  retryLoad: '重试',
-  forbiddenTitle: '无权限查看平台资金台账',
-  forbiddenDescription: '当前账号缺少资金查看权限点（fund.view），请联系超管勾选。',
-  // 后台体验 E-4：企业支付宝余额已能在「提现审核 → 打款队列」录入，这里不再说它尚未接入。
-  readOnlyNotice:
-    '录入联盟回款、台账概览与垫资水位、导出等功能尚未接入，接口定稿后开放；本页先提供按日台账只读查看。企业支付宝余额请到「提现审核」的「打款队列」页签录入。',
-  snapshotNotice:
-    '按日台账即每日资产快照：金额照快照原样显示，不在页面上重算；没写快照的日子没有行。',
+  notYet: '录入联盟回款、概览、水位与导出尚未接入。',
+  /** 「企业支付宝余额在「提现审核 › 打款队列」录入。」 with the middle part as the link. */
+  balance: {
+    before: '企业支付宝余额在「',
+    link: '提现审核 › 打款队列',
+    after: '」录入。',
+  },
+  empty: '暂无资产快照，没有写入快照的日子不补行。',
+  invalidTitle: '查询条件不正确，请核对快照日期后再查。',
   notComparable: '不可比',
-  notComparableHint: '该日快照确认晚于时限，已收货待结算与预估合计不可与其他日子直接比较。',
+  notComparableHint: '当天快照确认得晚，已收货待结算与预估合计不能与其他日子直接比较。',
+  receivableTotal: '合计',
   filter: {
+    date: '快照日期',
     dateFrom: '快照日期起',
     dateTo: '快照日期止',
-    datePlaceholder: 'YYYY-MM-DD',
-    query: '查询',
-    reset: '重置',
-    dateInvalid: '日期写成 YYYY-MM-DD',
+    dateInvalid: '请选择正确的日期',
     dateRange: '起始日期不能晚于截止日期',
-    serverInvalid: '日期格式或区间不正确（起始不能晚于截止）',
+    serverInvalid: '日期区间不正确',
   },
   columns: {
     date: '快照日期',

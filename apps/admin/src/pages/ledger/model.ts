@@ -98,6 +98,18 @@ export const EMPTY_DRAFT: Draft = {
   ref: '',
 };
 
+/** The draft would send something else than the applied `filters`. */
+export function draftDiffers(draft: Draft, filters: Filters): boolean {
+  return (
+    draft.ledgerType !== filters.ledgerType ||
+    draft.subType.trim() !== (filters.subType ?? '') ||
+    draft.subAccount !== filters.subAccount ||
+    draft.dateFrom.trim() !== (filters.dateFrom ?? '') ||
+    draft.dateTo.trim() !== (filters.dateTo ?? '') ||
+    draft.ref.trim() !== (filters.ref ?? '')
+  );
+}
+
 export interface DraftErrors {
   readonly dateFrom?: string;
   readonly dateTo?: string;

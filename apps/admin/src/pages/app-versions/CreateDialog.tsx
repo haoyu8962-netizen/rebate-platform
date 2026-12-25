@@ -1,15 +1,16 @@
-// 版本管理页【新增】的小对话框：先选端（ios、android、harmony），再按端选渠道（model.ts
-// PLATFORM_CHANNELS），选全后【下一步】交给页面进编辑子页 /app-versions/<platform>/<channel>。
-// 对话框不发任何请求；已有的端与渠道由编辑子页照旧读出原来的那一行。由页面在打开时渲染、关闭即
-// 卸载，所以每次打开都从空白选起；焦点由页面还给打开它的按钮。
-import { Button, Flex, Form, Modal, Radio, Typography } from 'antd';
+// 【新增】: pick the platform, then one of its channels (PLATFORM_CHANNELS); 【下一步】 opens the edit
+// page. It sends nothing. A combination that is already registered says so and opens its row. The
+// page mounts it on opening, so it always starts empty, and gives the focus back on closing.
+import { Alert, Button, Flex, Form, Modal, Radio, Typography } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { appVersionsTexts } from '../../texts/app-versions.ts';
 import {
   EDITABLE_PLATFORMS,
   channelAfter,
   channelsOf,
   codeLabel,
+  type AppVersionRow,
   type ChannelCode,
   type EditTarget,
   type EditablePlatform,
@@ -17,27 +18,36 @@ import {
 
 const t = appVersionsTexts.create;
 
-// 两组单选各给自己的 name：组件库在测试环境里给所有组同一个默认 name，两组会被当成同一组原生单选。
+// Each radio group has its own name: under test antd gives all groups the same one, which would
+// make them a single native group.
 
 export interface CreateDialogProps {
+  /** The rows already registered. */
+  readonly rows: readonly AppVersionRow[];
   readonly onCancel: () => void;
   readonly onNext: (target: EditTarget) => void;
 }
 
-export function CreateDialog({ onCancel, onNext }: CreateDialogProps): ReactElement {
+export function CreateDialog({ rows, onCancel, onNext }: CreateDialogProps): ReactElement {
   const ids = { platform: useId(), channel: useId() };
   const [platform, setPlatform] = useState<EditablePlatform>();
   const [channel, setChannel] = useState<ChannelCode>();
   const target =
     platform !== undefined && channel !== undefined ? { platform, channel } : undefined;
 
+  const existing =
+    target === undefined
+      ? undefined
+      : rows.find((row) => row.platform === target.platform && row.channel === target.channel);
+
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      centered
+      width={DIALOG.confirm}
+      styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      maskClosable={false}
       onCancel={onCancel}
       footer={[
         <Button key="cancel" onClick={onCancel}>
@@ -55,7 +65,7 @@ export function CreateDialog({ onCancel, onNext }: CreateDialogProps): ReactElem
         </Button>,
       ]}
     >
-      <Flex vertical gap={12}>
+      <Flex vertical gap={16}>
         <Typography.Text type="secondary">{t.intro}</Typography.Text>
         <Form layout="vertical" component="div" colon={false}>
           <Form.Item label={<span id={ids.platform}>{t.platform}</span>} required>
@@ -74,7 +84,11 @@ export function CreateDialog({ onCancel, onNext }: CreateDialogProps): ReactElem
               }))}
             />
           </Form.Item>
-          <Form.Item label={<span id={ids.channel}>{t.channel}</span>} required>
+          <Form.Item
+            label={<span id={ids.channel}>{t.channel}</span>}
+            required
+            style={{ marginBottom: 0 }}
+          >
             {platform === undefined ? (
               <Typography.Text type="secondary">{t.channelPending}</Typography.Text>
             ) : (
@@ -91,6 +105,9 @@ export function CreateDialog({ onCancel, onNext }: CreateDialogProps): ReactElem
             )}
           </Form.Item>
         </Form>
+        {existing === undefined ? null : (
+          <Alert type="info" showIcon message={t.exists(existing.latest_version)} />
+        )}
       </Flex>
     </Modal>
   );

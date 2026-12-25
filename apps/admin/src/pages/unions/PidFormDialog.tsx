@@ -5,6 +5,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -15,7 +16,7 @@ import {
   codeOf,
   fieldStatus,
   fieldsOf,
-  isNetwork,
+  outcomeUnknown,
   pidUrl,
   platformLabel,
   sceneOption,
@@ -77,7 +78,7 @@ export function PidFormDialog({
   const [scene, setScene] = useState<PidScene | undefined>(row?.pid_scene);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
-  const [message, setMessage] = useState<{ type: 'error' | 'info'; text: string }>();
+  const [message, setMessage] = useState<{ type: 'error' | 'warning' | 'info'; text: string }>();
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -166,7 +167,7 @@ export function PidFormDialog({
         return;
       }
       if (code === 10403) setMessage({ type: 'error', text: t.noPermissionAction });
-      else if (isNetwork(cause)) setMessage({ type: 'error', text: t.networkUnknown });
+      else if (outcomeUnknown(cause)) setMessage({ type: 'warning', text: t.networkUnknown });
       else setMessage({ type: 'error', text: t.failed });
     }
   };
@@ -240,11 +241,11 @@ export function PidFormDialog({
   return (
     <Modal
       open
-      centered
-      width={560}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={editing ? t.pids.editTitle(row.pid) : t.pids.registerTitle}
       destroyOnHidden
-      maskClosable={false}
       closable={!busy}
       keyboard={!busy && !filled}
       onCancel={() => {
@@ -266,9 +267,9 @@ export function PidFormDialog({
       ]}
     >
       <Flex vertical gap={12}>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-          {editing ? t.pids.editIntro : t.pids.registerIntro}
-        </Typography.Paragraph>
+        {editing ? null : (
+          <Typography.Text type="secondary">{t.pids.registerIntro}</Typography.Text>
+        )}
         {accountsHint === undefined ? null : (
           <Alert
             id={accountHintId}
@@ -292,6 +293,7 @@ export function PidFormDialog({
               id={platformId}
               value={platform ?? null}
               disabled={busy}
+              placeholder={t.pids.platformRequired}
               options={platforms.map((value) => ({ value, label: platformLabel(value) }))}
               onChange={changePlatform}
             />
@@ -325,7 +327,10 @@ export function PidFormDialog({
                 disabled={busy}
                 autoComplete="off"
                 maxLength={64}
-                onChange={(event) => setSite(event.target.value)}
+                onChange={(event) => {
+                  setSite(event.target.value);
+                  clear('site_id');
+                }}
               />
             </Form.Item>
           ) : null}
@@ -336,7 +341,10 @@ export function PidFormDialog({
               disabled={busy}
               autoComplete="off"
               maxLength={64}
-              onChange={(event) => setPid(event.target.value)}
+              onChange={(event) => {
+                setPid(event.target.value);
+                clear('pid');
+              }}
             />
           </Form.Item>
           <Form.Item label={t.pids.sceneLabel} htmlFor={sceneId} required {...item('pid_scene')}>
@@ -344,6 +352,7 @@ export function PidFormDialog({
               id={sceneId}
               value={scene ?? null}
               disabled={busy}
+              placeholder={t.pids.sceneRequired}
               options={PID_SCENES.map((value) => ({ value, label: sceneOption(value) }))}
               onChange={(value) => {
                 setScene(value);

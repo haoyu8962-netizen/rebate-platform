@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { beijingClockTime, type SettleBatch, type SettleBillDetail } from './model.ts';
@@ -371,7 +372,7 @@ function batchRow(id: string): HTMLElement | null {
 /** The detail's body is reading the bill (its own role=status line). */
 function bodyLoading(): boolean {
   return Array.from(document.querySelectorAll<HTMLElement>('[role="status"]')).some(
-    (node) => node.textContent?.trim() === settleBillsTexts.detail.loading,
+    (node) => node.textContent?.trim() === componentsTexts.listState.loading,
   );
 }
 

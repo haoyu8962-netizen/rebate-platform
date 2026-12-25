@@ -1,18 +1,37 @@
-// 编辑 / 登记短信抽屉（AdmNotifySmsEdit*）：编码、变体只读；当前生效与新配置；签名、阿里云模板 CODE、
-// 模板类型（锁定）、预览正文，下方列出该变体定义的变量（只读）。【保存】先做前端预检（变量、验证码
-// 有效期），再交给页面：首次登记或签名、模板 CODE 变了 → 测试发送弹窗（没有验证手机号则直接动态码）；
-// 只改预览正文 → 动态码后直接保存。字段旁的提示来自预检或服务端 20001 的 data.fields。「待测试」登记
-// 已受理时另给【启用新配置】。资金类编码没有 content.fund_terms 时只读，不给【保存】与【启用新配置】。
-import { Alert, Button, Drawer, Flex, Form, Input, Radio, Tag, Typography } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+// Drawer that edits or registers a template's SMS: the registration in use beside the new one, then
+// signature, template CODE, the locked type and the preview text with the variables it may use.
+// 【保存】 checks variables and code validity here first, then hands over: a first registration or a
+// changed signature / CODE goes through a test send, a changed preview text alone is saved
+// directly. Field errors come from that check or from the server's data.fields. A fund template
+// without content.fund_terms is read only.
+import {
+  Alert,
+  Button,
+  Card,
+  Descriptions,
+  Drawer,
+  Flex,
+  Form,
+  Input,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
+import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { DRAWER, drawerWidth } from '../../components/dialog/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
 import { messagesTexts as t } from '../../texts/messages.ts';
 import {
   PREVIEW_MAX,
   SIGN_MAX,
+  SMS_STATUS,
   TEMPLATE_MAX,
+  displayName,
   enableReady,
   lockedType,
   needsTestSend,
+  pendingNote,
+  statusOf,
   ttlMismatch,
   variableMismatch,
   type ChannelItem,
@@ -26,15 +45,15 @@ export type DrawerErrors = Partial<Record<DrawerField, string>>;
 export interface SmsDrawerProps {
   readonly item: ChannelItem;
   readonly row: SmsVariantRow;
-  /** 资金类编码而没有 content.fund_terms：只读。 */
+  /** A fund template without content.fund_terms. */
   readonly readOnly: boolean;
-  /** 页面在写（保存或启用在途）。 */
+  /** Saving or enabling is under way. */
   readonly busy: boolean;
-  /** 服务端按字段拒的提示（20001 data.fields）。 */
+  /** Field errors, from the check here or the server's 20001 data.fields. */
   readonly errors: DrawerErrors;
-  /** 抽屉顶部的错误条（字段以外的拒绝、冲突、无权限）。 */
-  readonly notice: string | undefined;
-  /** 上次没存成功时填过的内容（【修改配置】回抽屉）。 */
+  /** A refusal that belongs to no field, a conflict or an unknown result; above the buttons. */
+  readonly notice: ReactNode;
+  /** What was typed before a save that did not go through (【修改配置】 comes back to it). */
   readonly draft: RegisterDraft | undefined;
   readonly onErrors: (errors: DrawerErrors) => void;
   readonly onSave: (draft: RegisterDraft, test: boolean) => void;
@@ -42,11 +61,49 @@ export interface SmsDrawerProps {
   readonly onClose: () => void;
 }
 
-const status = (error: string | undefined): { validateStatus?: 'error'; help?: string } =>
-  error === undefined ? {} : { validateStatus: 'error', help: error };
+/** The error of a field, else its hint: both at once would not fit the space below a field. */
+const status = (
+  error: string | undefined,
+  hint?: string,
+): { validateStatus?: 'error'; help?: string; extra?: string } =>
+  error === undefined
+    ? hint === undefined
+      ? {}
+      : { extra: hint }
+    : { validateStatus: 'error', help: error };
 
-const registered = (label: string, value: { sign_name: string; template_code: string }) =>
-  `${label}${t.colon}${value.sign_name} · ${value.template_code}`;
+function Registration({
+  title,
+  state,
+  note,
+  value,
+}: {
+  readonly title: string;
+  readonly state: ReactElement;
+  readonly note?: string | undefined;
+  readonly value: { readonly sign_name: string; readonly template_code: string };
+}): ReactElement {
+  return (
+    <Card size="small" title={title} extra={state} style={{ flex: '1 1 0', minWidth: 0 }}>
+      <Descriptions
+        size="small"
+        column={1}
+        colon={false}
+        styles={{ label: { width: 88, flex: 'none' } }}
+        items={[
+          { key: 'sign', label: t.drawer.sign, children: value.sign_name },
+          { key: 'template', label: t.drawer.template, children: value.template_code },
+        ]}
+      />
+      {note === undefined ? null : <Typography.Text type="secondary">{note}</Typography.Text>}
+    </Card>
+  );
+}
+
+/** antd's box around the title: see `aria-labelledby` below. */
+function dropTitleBoxId(title: HTMLElement | null): void {
+  title?.parentElement?.removeAttribute('id');
+}
 
 export function SmsDrawer({
   item,
@@ -61,6 +118,7 @@ export function SmsDrawer({
   onEnable,
   onClose,
 }: SmsDrawerProps): ReactElement {
+  const { token } = theme.useToken();
   const signId = useId();
   const templateId = useId();
   const previewId = useId();
@@ -72,8 +130,14 @@ export function SmsDrawer({
   const [preview, setPreview] = useState(initial?.preview_text ?? '');
   const { code } = item;
   const { variant } = row;
-  const first = row.active === null;
+  const name = displayName(code, variant);
   const locked = readOnly || busy;
+  const typed: RegisterDraft = {
+    sign_name: sign.trim(),
+    template_code: template.trim(),
+    template_type: type,
+    preview_text: preview,
+  };
 
   const clear = (field: DrawerField) => {
     if (errors[field] === undefined) return;
@@ -84,13 +148,12 @@ export function SmsDrawer({
 
   const submit = () => {
     if (busy || readOnly) return;
-    const signValue = sign.trim();
-    const templateValue = template.trim();
     const next: DrawerErrors = {};
-    if (signValue === '') next.sign_name = t.errors.signRequired;
-    else if (signValue.length > SIGN_MAX) next.sign_name = t.errors.signInvalid;
-    if (templateValue === '') next.template_code = t.errors.templateRequired;
-    else if (templateValue.length > TEMPLATE_MAX) next.template_code = t.errors.templateInvalid;
+    if (typed.sign_name === '') next.sign_name = t.errors.signRequired;
+    else if (typed.sign_name.length > SIGN_MAX) next.sign_name = t.errors.signInvalid;
+    if (typed.template_code === '') next.template_code = t.errors.templateRequired;
+    else if (typed.template_code.length > TEMPLATE_MAX)
+      next.template_code = t.errors.templateInvalid;
     const mismatch = variableMismatch(preview, row.variables);
     const written = ttlMismatch(preview, item.sms_code_ttl_sec);
     if (preview.trim() === '') next.preview_text = t.errors.previewRequired;
@@ -101,13 +164,7 @@ export function SmsDrawer({
       next.preview_text = t.errors.previewTtl(written, item.sms_code_ttl_sec);
     onErrors(next);
     if (Object.keys(next).length > 0) return;
-    const payload: RegisterDraft = {
-      sign_name: signValue,
-      template_code: templateValue,
-      template_type: type,
-      preview_text: preview,
-    };
-    onSave(payload, needsTestSend(row, payload));
+    onSave(typed, needsTestSend(row, typed));
   };
 
   const close = () => {
@@ -115,8 +172,8 @@ export function SmsDrawer({
   };
 
   const canEnable = !readOnly && enableReady(row);
-  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
-  // 和该行已登记的配置比、不和刚提交的草稿比：没存成功的内容仍算没保存（F1-08cv）。
+  // Compared with what is registered, not with a draft that was just refused: text that was not
+  // saved keeps Esc and the mask from closing the drawer (F1-08cv). 【取消】 and the X still close.
   const saved = row.pending ?? row.active;
   const dirty =
     sign !== (saved?.sign_name ?? '') ||
@@ -126,74 +183,95 @@ export function SmsDrawer({
   return (
     <Drawer
       open
-      width={640}
+      width={drawerWidth(DRAWER.detail)}
+      styles={{ footer: { paddingBlock: token.paddingSM, paddingInline: token.paddingLG } }}
       destroyOnHidden
       maskClosable={!busy && !dirty}
       keyboard={!busy && !dirty}
       onClose={close}
       title={
-        <span id={titleId}>
-          {first && row.pending === null
-            ? t.drawer.registerTitle(code, variant)
-            : t.drawer.editTitle(code, variant)}
-        </span>
+        <Flex ref={dropTitleBoxId} vertical gap={2}>
+          <Flex align="center" gap={8} wrap>
+            <span id={titleId}>
+              {saved === null ? t.drawer.registerTitle(name) : t.drawer.editTitle(name)}
+            </span>
+            {item.fund_terms ? (
+              <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+                {t.fund}
+              </Tag>
+            ) : null}
+          </Flex>
+          <Typography.Text
+            type="secondary"
+            style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
+          >
+            {t.drawer.code(code, variant)}
+          </Typography.Text>
+        </Flex>
       }
-      // 标题用自己的 React useId 关联：antd 在测试环境给 Drawer 与 Modal 的标题同一个 id，
-      // 动态码对话框叠在抽屉上时它的可访问名会被抽屉标题顶替。
+      // Its own id, and antd's title box loses its one: under test antd gives every Drawer and
+      // Modal title the same id, and the step-up dialog above would take this title as its name.
       aria-labelledby={titleId}
       footer={
-        <Flex justify="end" gap={8}>
-          <Button autoInsertSpace={false} disabled={busy} onClick={close}>
-            {readOnly ? t.close : t.cancel}
-          </Button>
-          {canEnable ? (
-            <Button autoInsertSpace={false} disabled={busy} onClick={onEnable}>
-              {t.enable}
+        <Flex vertical gap={12}>
+          {notice}
+          <Flex align="center" justify="end" gap={8}>
+            {!readOnly && needsTestSend(row, typed) ? (
+              <Typography.Text type="secondary" style={{ marginInlineEnd: 'auto' }}>
+                {t.drawer.needsTest}
+              </Typography.Text>
+            ) : null}
+            <Button autoInsertSpace={false} disabled={busy} onClick={close}>
+              {readOnly ? t.close : t.cancel}
             </Button>
-          ) : null}
-          {readOnly ? null : (
-            <Button type="primary" autoInsertSpace={false} loading={busy} onClick={submit}>
-              {t.drawer.save}
-            </Button>
-          )}
+            {canEnable ? (
+              <Button autoInsertSpace={false} disabled={busy} onClick={onEnable}>
+                {t.enable}
+              </Button>
+            ) : null}
+            {readOnly ? null : (
+              <Button type="primary" autoInsertSpace={false} loading={busy} onClick={submit}>
+                {t.drawer.save}
+              </Button>
+            )}
+          </Flex>
         </Flex>
       }
     >
-      <Flex vertical gap={12}>
-        {notice === undefined ? null : <Alert type="error" showIcon message={notice} />}
-        <Typography.Text>
-          {row.active === null
-            ? `${t.drawer.current}${t.colon}${t.drawer.currentNone}`
-            : registered(t.drawer.current, row.active)}
-        </Typography.Text>
-        {row.pending === null ? null : (
-          <Typography.Text>
-            {registered(t.drawer.pending, row.pending)}
-            {' · '}
-            {row.pending.test.status === 'failed'
-              ? t.status.failed
-              : row.pending.test.status === 'accepted'
-                ? t.withNote(t.status.pending, t.status.accepted)
-                : t.withNote(t.status.pending, t.status.notSent)}
-          </Typography.Text>
-        )}
-        {item.fund_terms ? (
+      <Flex vertical gap={24}>
+        {readOnly ? (
           <Alert
-            type="warning"
+            type="info"
             showIcon
-            message={readOnly ? t.drawer.fundReadOnly : t.drawer.fundWarning(code)}
+            message={t.drawer.fundReadOnly}
+            {...(enableReady(row) ? { description: t.enableFundNeeded } : {})}
           />
         ) : null}
-        {readOnly && enableReady(row) ? (
-          <Typography.Text type="secondary">{t.enableFundNeeded}</Typography.Text>
-        ) : null}
+        {saved === null ? null : (
+          <Flex gap={16}>
+            {row.active === null ? null : (
+              <Registration
+                title={t.drawer.current}
+                state={<StatusTag value="enabled" mapping={SMS_STATUS} />}
+                value={row.active}
+              />
+            )}
+            {row.pending === null ? null : (
+              <Registration
+                title={t.drawer.pending}
+                state={<StatusTag value={statusOf(row)} mapping={SMS_STATUS} />}
+                note={pendingNote(row.pending)}
+                value={row.pending}
+              />
+            )}
+          </Flex>
+        )}
         <Form layout="vertical" component="div" requiredMark={!readOnly}>
           <Form.Item
             label={t.drawer.sign}
             htmlFor={signId}
             required
-            extra={t.drawer.signExtra}
-            {...status(errors.sign_name)}
+            {...status(errors.sign_name, t.drawer.signExtra)}
           >
             <Input
               id={signId}
@@ -210,7 +288,6 @@ export function SmsDrawer({
             label={t.drawer.template}
             htmlFor={templateId}
             required
-            extra={t.drawer.templateExtra}
             {...status(errors.template_code)}
           >
             <Input
@@ -224,54 +301,49 @@ export function SmsDrawer({
               }}
             />
           </Form.Item>
-          <Form.Item
-            label={t.drawer.type}
-            extra={t.drawer.typeLocked}
-            {...status(errors.template_type)}
-          >
-            <Radio.Group
-              value={type}
-              disabled
-              options={[
-                { value: 'verify', label: t.templateTypes['verify'] ?? 'verify' },
-                { value: 'notice', label: t.templateTypes['notice'] ?? 'notice' },
-              ]}
-            />
+          <Form.Item label={t.drawer.type} {...status(errors.template_type)}>
+            <Typography.Text>{t.templateTypes[type] ?? type}</Typography.Text>
           </Form.Item>
           <Form.Item
             label={t.drawer.preview}
             htmlFor={previewId}
             required
-            extra={`${t.drawer.previewExtra} ${t.drawer.previewCount(preview.length)}`}
-            {...status(errors.preview_text)}
+            {...status(errors.preview_text, t.drawer.previewExtra)}
           >
             <Input.TextArea
               id={previewId}
               value={preview}
               autoSize={{ minRows: 3, maxRows: 6 }}
               disabled={locked}
+              count={{ show: true, max: PREVIEW_MAX, strategy: (text) => text.length }}
               onChange={(event) => {
                 setPreview(event.target.value);
                 clear('preview_text');
               }}
             />
           </Form.Item>
-        </Form>
-        <Flex vertical gap={4}>
-          <Typography.Text type="secondary">{t.drawer.variables}</Typography.Text>
-          <Flex wrap gap={4}>
+          <Form.Item
+            label={t.drawer.variables} // An error takes the space below the field above.
+            style={{
+              marginBottom: 0,
+              paddingBlockStart: errors.preview_text === undefined ? 0 : token.paddingLG,
+            }}
+          >
             {row.variables.length === 0 ? (
               <Typography.Text type="secondary">{t.drawer.noVariables}</Typography.Text>
             ) : (
-              row.variables.map((name) => <Tag key={name}>{`\${${name}}`}</Tag>)
+              <Flex wrap gap={4}>
+                {row.variables.map((variable) => (
+                  <Tag
+                    key={variable}
+                    bordered={false}
+                    style={{ marginInlineEnd: 0 }}
+                  >{`\${${variable}}`}</Tag>
+                ))}
+              </Flex>
             )}
-          </Flex>
-        </Flex>
-        {readOnly ? null : (
-          <Typography.Text type="secondary">
-            {first ? t.drawer.footnoteFirst : t.drawer.footnote}
-          </Typography.Text>
-        )}
+          </Form.Item>
+        </Form>
       </Flex>
     </Drawer>
   );
