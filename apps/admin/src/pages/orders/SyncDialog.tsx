@@ -30,6 +30,8 @@ import {
 import { nextNoticeId, noticeOf, useSyncRequest, type SyncNotice } from './sync.ts';
 
 const t = ordersTexts.sync;
+// antd's Radio.Group takes a role but does not type it; without one its name is not read out.
+const RADIO_GROUP = { role: 'radiogroup' } as const;
 
 /** The form being filled: by time window or by order numbers. */
 type Mode = 'byTime' | 'byNumbers';
@@ -192,6 +194,7 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
         <Form.Item label={t.mode}>
           <Radio.Group
             optionType="button"
+            {...RADIO_GROUP}
             aria-label={t.mode}
             value={mode}
             onChange={(event) => {
@@ -292,6 +295,7 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
     );
   }
 
+  const filled = from !== '' || to !== '' || orderNos !== '';
   return (
     <Modal
       open
@@ -300,9 +304,13 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
       title={t.dialogTitle}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy && !filled}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button

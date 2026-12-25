@@ -3,10 +3,22 @@
 // 页码写进地址（X-1）；1280 宽下状态、金额与【详情】不用横向拖动就能看到（X-2：用户只显示短编号，
 // 渠道排在状态后面，操作列固定在右侧）。
 // TODO(规划/11 §7): 【导出】、需人工处理单的【处置】、创建时间区间筛选 — blocked on 写接口 / 导出契约未出
-import { Button, Card, Flex, Form, Input, Select, Tag, Typography, theme } from 'antd';
+import {
+  Button,
+  Card,
+  ConfigProvider,
+  Flex,
+  Form,
+  Input,
+  Select,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
@@ -25,6 +37,7 @@ import {
   orderParams,
   orderStart,
   orderStatusLabel,
+  orderStatusTone,
   pageParam,
   refundState,
   type OrderDraft,
@@ -130,7 +143,7 @@ export function OrdersTab({ restoreScroll = false }: OrdersTabProps): ReactEleme
         const refunds = refundState(row);
         return (
           <Flex wrap gap={4}>
-            <Tag style={{ marginInlineEnd: 0 }}>
+            <Tag color={orderStatusTone(row.status)} style={{ marginInlineEnd: 0 }}>
               <DictName>{orderStatusLabel(row.status)}</DictName>
             </Tag>
             {refunds === 'none' ? null : (
@@ -175,7 +188,9 @@ export function OrdersTab({ restoreScroll = false }: OrdersTabProps): ReactEleme
       fixed: 'right',
       render: (_, row) => (
         <Button
+          type="link"
           size="small"
+          style={{ paddingInline: 0 }}
           onClick={() =>
             void navigate(`/pay-orders/${encodeURIComponent(row.pay_order_id)}`, {
               state: FROM_LIST,
@@ -190,107 +205,112 @@ export function OrdersTab({ restoreScroll = false }: OrdersTabProps): ReactEleme
 
   return (
     <Flex vertical gap={16}>
+      <Typography.Text type="secondary">{t.note}</Typography.Text>
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-start">
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<PayOrderStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={payOrdersTexts.all}
-                style={{ width: 140 }}
-                options={ORDER_STATUSES.map((item) => ({
-                  value: item,
-                  label: orderStatusLabel(item),
-                }))}
-                onChange={(value: PayOrderStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.channel} htmlFor={ids.channel} style={{ marginBottom: 0 }}>
-              <Select<PayChannel>
-                id={ids.channel}
-                value={draft.payChannel ?? null}
-                allowClear
-                virtual={false}
-                placeholder={payOrdersTexts.all}
-                style={{ width: 200 }}
-                options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
-                onChange={(value: PayChannel | undefined) =>
-                  setDraft((previous) => ({ ...previous, payChannel: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.manual} htmlFor={ids.manual} style={{ marginBottom: 0 }}>
-              <Select<'true' | 'false'>
-                id={ids.manual}
-                value={
-                  draft.needsManual === undefined ? null : draft.needsManual ? 'true' : 'false'
-                }
-                allowClear
-                virtual={false}
-                placeholder={payOrdersTexts.all}
-                style={{ width: 120 }}
-                options={[
-                  { value: 'true', label: t.filter.manualYes },
-                  { value: 'false', label: t.filter.manualNo },
-                ]}
-                onChange={(value: 'true' | 'false' | undefined) =>
-                  setDraft((previous) => ({
-                    ...previous,
-                    needsManual:
-                      value === undefined || value === null ? undefined : value === 'true',
-                  }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.outTradeNo}
-              htmlFor={ids.outTradeNo}
-              style={{ marginBottom: 0 }}
-            >
-              <Input
-                id={ids.outTradeNo}
-                value={draft.outTradeNo}
-                placeholder={t.filter.outTradeNoPlaceholder}
-                maxLength={64}
-                style={{ width: 200 }}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft((previous) => ({ ...previous, outTradeNo: value }));
-                }}
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.user}
-              htmlFor={ids.user}
-              validateStatus={userError === undefined ? '' : 'error'}
-              help={userError}
-              style={{ marginBottom: 0 }}
-            >
-              <Input
-                id={ids.user}
-                value={draft.userId}
-                placeholder={t.filter.userPlaceholder}
-                aria-invalid={userError === undefined ? undefined : true}
-                style={{ width: 300 }}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft((previous) => ({ ...previous, userId: value }));
-                }}
-              />
-            </Form.Item>
-            <Flex gap={8} style={{ alignSelf: 'flex-end' }}>
-              <Button onClick={reset}>{payOrdersTexts.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {payOrdersTexts.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-start">
+              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
+                <Select<PayOrderStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={payOrdersTexts.all}
+                  style={{ width: 140 }}
+                  options={ORDER_STATUSES.map((item) => ({
+                    value: item,
+                    label: orderStatusLabel(item),
+                  }))}
+                  onChange={(value: PayOrderStatus | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.channel} htmlFor={ids.channel} style={{ marginBottom: 0 }}>
+                <Select<PayChannel>
+                  id={ids.channel}
+                  value={draft.payChannel ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={payOrdersTexts.all}
+                  style={{ width: 200 }}
+                  options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
+                  onChange={(value: PayChannel | undefined) =>
+                    setDraft((previous) => ({ ...previous, payChannel: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.manual} htmlFor={ids.manual} style={{ marginBottom: 0 }}>
+                <Select<'true' | 'false'>
+                  id={ids.manual}
+                  value={
+                    draft.needsManual === undefined ? null : draft.needsManual ? 'true' : 'false'
+                  }
+                  allowClear
+                  virtual={false}
+                  placeholder={payOrdersTexts.all}
+                  style={{ width: 120 }}
+                  options={[
+                    { value: 'true', label: t.filter.manualYes },
+                    { value: 'false', label: t.filter.manualNo },
+                  ]}
+                  onChange={(value: 'true' | 'false' | undefined) =>
+                    setDraft((previous) => ({
+                      ...previous,
+                      needsManual:
+                        value === undefined || value === null ? undefined : value === 'true',
+                    }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                label={t.filter.outTradeNo}
+                htmlFor={ids.outTradeNo}
+                style={{ marginBottom: 0 }}
+              >
+                <Input
+                  id={ids.outTradeNo}
+                  value={draft.outTradeNo}
+                  placeholder={t.filter.outTradeNoPlaceholder}
+                  maxLength={64}
+                  style={{ width: 200 }}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft((previous) => ({ ...previous, outTradeNo: value }));
+                  }}
+                  onPressEnter={runQuery}
+                />
+              </Form.Item>
+              <Form.Item
+                label={t.filter.user}
+                htmlFor={ids.user}
+                validateStatus={userError === undefined ? '' : 'error'}
+                help={userError}
+                style={{ marginBottom: 0 }}
+              >
+                <Input
+                  id={ids.user}
+                  value={draft.userId}
+                  placeholder={t.filter.userPlaceholder}
+                  aria-invalid={userError === undefined ? undefined : true}
+                  style={{ width: 300 }}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft((previous) => ({ ...previous, userId: value }));
+                  }}
+                  onPressEnter={runQuery}
+                />
+              </Form.Item>
+              <Flex gap={8} style={{ alignSelf: 'flex-end' }}>
+                <Button onClick={reset}>{payOrdersTexts.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {payOrdersTexts.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
       <PagedTable<PayOrder>
         read={read}
@@ -301,7 +321,6 @@ export function OrdersTab({ restoreScroll = false }: OrdersTabProps): ReactEleme
         failedText={t.failed}
         emptyText={t.empty}
       />
-      <Typography.Text type="secondary">{t.note}</Typography.Text>
     </Flex>
   );
 }

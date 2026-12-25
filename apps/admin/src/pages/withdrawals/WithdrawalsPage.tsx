@@ -29,6 +29,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -42,6 +43,7 @@ import {
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
+  type ThemeConfig,
 } from 'antd';
 import {
   useCallback,
@@ -54,6 +56,7 @@ import {
   type ReactElement,
 } from 'react';
 import { useNavigate } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import {
   CONSOLE_CLOCK,
@@ -322,6 +325,14 @@ interface WithdrawalsListProps {
   /** The list's place changed: its address values (defaults left out). */
   readonly onPlace: (values: Readonly<Record<string, string | undefined>>) => void;
 }
+
+/** The labels here sit beside the 36 high controls: as high as them, so both centre on one line. */
+const INLINE_FILTER_THEME: ThemeConfig = {
+  components: {
+    ...FILTER_THEME.components,
+    Form: { ...FILTER_THEME.components?.Form, labelHeight: 36 },
+  },
+};
 
 /** Width of the 「原因 / 执行结果」 column: each line is cut with an ellipsis (X-2). */
 const REASON_WIDTH = 260;
@@ -765,7 +776,9 @@ function WithdrawalsList({
       fixed: 'right',
       render: (_, row) => (
         <Button
+          type="link"
           size="small"
+          style={{ paddingInline: 0 }}
           onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
         >
           {t.detailEntry}
@@ -894,101 +907,103 @@ function WithdrawalsList({
       <ListNotice reviewer={reviewer} recorder={recorder} executor={executor} />
       <Card>
         {/* Labels beside the controls (not above): the filters take two short lines, not two tall ones. */}
-        <Form layout="inline" component="div">
-          <Flex wrap gap={16} align="center">
-            <Form.Item
-              label={t.filter.status}
-              htmlFor={ids.status}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<WithdrawalStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 140 }}
-                options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
-                onChange={(value: WithdrawalStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.reviewMode}
-              htmlFor={ids.reviewMode}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<ReviewMode>
-                id={ids.reviewMode}
-                value={draft.reviewMode ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 120 }}
-                options={REVIEW_MODES.map((item) => ({
-                  value: item,
-                  label: reviewModeLabel(item),
-                }))}
-                onChange={(value: ReviewMode | undefined) =>
-                  setDraft((previous) => ({ ...previous, reviewMode: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.channel}
-              htmlFor={ids.channel}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<PayoutChannel>
-                id={ids.channel}
-                value={draft.channel ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 120 }}
-                options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
-                onChange={(value: PayoutChannel | undefined) =>
-                  setDraft((previous) => ({ ...previous, channel: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.riskFlag}
-              htmlFor={ids.riskFlag}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<RiskFlagCode>
-                id={ids.riskFlag}
-                value={draft.riskFlag ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 180 }}
-                options={RISK_FLAGS.map((item) => ({ value: item, label: riskLabel(item) }))}
-                onChange={(value: RiskFlagCode | undefined) =>
-                  setDraft((previous) => ({ ...previous, riskFlag: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            {textItem(
-              'outBizNo',
-              ids.outBizNo,
-              t.filter.outBizNo,
-              t.filter.outBizNoPlaceholder,
-              180,
-            )}
-            {textItem('userId', ids.userId, t.filter.userId, t.filter.userIdPlaceholder, 200)}
-            {textItem('dateFrom', ids.from, t.filter.createdFrom, t.filter.datePlaceholder, 130)}
-            {textItem('dateTo', ids.to, t.filter.createdTo, t.filter.datePlaceholder, 130)}
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
+        <ConfigProvider theme={INLINE_FILTER_THEME}>
+          <Form layout="inline" component="div">
+            <Flex wrap gap={16} align="center">
+              <Form.Item
+                label={t.filter.status}
+                htmlFor={ids.status}
+                style={{ marginBottom: 0, marginInlineEnd: 0 }}
+              >
+                <Select<WithdrawalStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 140 }}
+                  options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
+                  onChange={(value: WithdrawalStatus | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                label={t.filter.reviewMode}
+                htmlFor={ids.reviewMode}
+                style={{ marginBottom: 0, marginInlineEnd: 0 }}
+              >
+                <Select<ReviewMode>
+                  id={ids.reviewMode}
+                  value={draft.reviewMode ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 120 }}
+                  options={REVIEW_MODES.map((item) => ({
+                    value: item,
+                    label: reviewModeLabel(item),
+                  }))}
+                  onChange={(value: ReviewMode | undefined) =>
+                    setDraft((previous) => ({ ...previous, reviewMode: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                label={t.filter.channel}
+                htmlFor={ids.channel}
+                style={{ marginBottom: 0, marginInlineEnd: 0 }}
+              >
+                <Select<PayoutChannel>
+                  id={ids.channel}
+                  value={draft.channel ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 120 }}
+                  options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
+                  onChange={(value: PayoutChannel | undefined) =>
+                    setDraft((previous) => ({ ...previous, channel: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item
+                label={t.filter.riskFlag}
+                htmlFor={ids.riskFlag}
+                style={{ marginBottom: 0, marginInlineEnd: 0 }}
+              >
+                <Select<RiskFlagCode>
+                  id={ids.riskFlag}
+                  value={draft.riskFlag ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 180 }}
+                  options={RISK_FLAGS.map((item) => ({ value: item, label: riskLabel(item) }))}
+                  onChange={(value: RiskFlagCode | undefined) =>
+                    setDraft((previous) => ({ ...previous, riskFlag: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              {textItem(
+                'outBizNo',
+                ids.outBizNo,
+                t.filter.outBizNo,
+                t.filter.outBizNoPlaceholder,
+                180,
+              )}
+              {textItem('userId', ids.userId, t.filter.userId, t.filter.userIdPlaceholder, 200)}
+              {textItem('dateFrom', ids.from, t.filter.createdFrom, t.filter.datePlaceholder, 130)}
+              {textItem('dateTo', ids.to, t.filter.createdTo, t.filter.datePlaceholder, 130)}
+              <Flex gap={8}>
+                <Button onClick={reset}>{t.filter.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {t.filter.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
         {sameDraft(draft, applied) ? null : (
           <Alert
             type="warning"

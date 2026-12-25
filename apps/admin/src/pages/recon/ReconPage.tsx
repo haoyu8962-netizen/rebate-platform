@@ -45,6 +45,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -64,6 +65,7 @@ import type { Schema } from '@couli/contracts-ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { reconTexts as t } from '../../texts/recon.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
@@ -85,6 +87,7 @@ import {
   STATUSES,
   TYPES,
   STEP_UP_URL,
+  UUID,
   blacklistDimensions,
   blacklistOrderKey,
   checkDraft,
@@ -1309,7 +1312,7 @@ function ReconContent({
   const settledText = (row: ReconDiff) =>
     closable(row.status) ? undefined : { color: token.colorTextSecondary };
   // 后台体验 X-2 / D-5: at 1280 the status, the difference and 【详情】 are on screen without
-  // scrolling sideways: the id shows its first 8 characters (the cell's text is still the full id),
+  // scrolling sideways: the ids show their first 8 characters (the cell's text is still the full id),
   // the source and period follow the status, 【详情】 stays on the right.
   const columns: TableColumnsType<ReconDiff> = [
     {
@@ -1328,7 +1331,10 @@ function ReconContent({
       render: (_, row) => (
         <Flex vertical gap={2}>
           <span style={secondary}>{row.ref_type}</span>
-          <span style={{ ...code, ...settledText(row) }}>{row.ref_id}</span>
+          {/* A month or a platform order number is short and read as it is. */}
+          <span style={{ ...code, ...settledText(row) }}>
+            {UUID.test(row.ref_id) ? <IdText value={row.ref_id} /> : row.ref_id}
+          </span>
         </Flex>
       ),
     },
@@ -1406,7 +1412,12 @@ function ReconContent({
       width: 80,
       fixed: 'right',
       render: (_, row) => (
-        <Button size="small" onClick={() => showDetail(row.recon_diff_id)}>
+        <Button
+          type="link"
+          size="small"
+          style={{ paddingInline: 0 }}
+          onClick={() => showDetail(row.recon_diff_id)}
+        >
           {t.detailEntry}
         </Button>
       ),
@@ -1507,7 +1518,7 @@ function ReconContent({
           value={draft[field]}
           placeholder={t.filter.periodPlaceholder}
           aria-invalid={error === undefined ? undefined : true}
-          style={{ width: 180 }}
+          style={{ width: 232 }}
           onChange={(event) => {
             const value = event.target.value;
             setDraft((previous) => ({ ...previous, [field]: value }));
@@ -1522,7 +1533,7 @@ function ReconContent({
       <Typography.Title level={4} style={{ margin: 0 }}>
         {t.title}
       </Typography.Title>
-      <Typography.Text type="secondary">{t.runsPending}</Typography.Text>
+      <Alert type="info" showIcon role="note" message={t.runsPending} />
       <Alert type="info" showIcon role="note" message={t.r4Notice} />
       {notice === undefined ? null : (
         <Alert
@@ -1543,75 +1554,78 @@ function ReconContent({
         />
       )}
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
-              <Select<ReconDiffType>
-                id={ids.type}
-                value={draft.type ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 180 }}
-                options={TYPES.map((item) => ({ value: item, label: typeLabel(item) }))}
-                onChange={(value: ReconDiffType | undefined) =>
-                  setDraft((previous) => ({ ...previous, type: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.source} htmlFor={ids.source} style={{ marginBottom: 0 }}>
-              <Select<ReconDiffSource>
-                id={ids.source}
-                value={draft.source ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 140 }}
-                options={SOURCES.map((item) => ({ value: item, label: sourceLabel(item) }))}
-                onChange={(value: ReconDiffSource | undefined) =>
-                  setDraft((previous) => ({ ...previous, source: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<ReconDiffStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 160 }}
-                options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
-                onChange={(value: ReconDiffStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            {periodItem('from')}
-            {periodItem('to')}
-            <Form.Item label={t.filter.ref} htmlFor={ids.ref} style={{ marginBottom: 0 }}>
-              <Input
-                id={ids.ref}
-                value={draft.refId}
-                maxLength={64}
-                placeholder={t.filter.refPlaceholder}
-                style={{ width: 200 }}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft((previous) => ({ ...previous, refId: value }));
-                }}
-              />
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
+                <Select<ReconDiffType>
+                  id={ids.type}
+                  value={draft.type ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 180 }}
+                  options={TYPES.map((item) => ({ value: item, label: typeLabel(item) }))}
+                  onChange={(value: ReconDiffType | undefined) =>
+                    setDraft((previous) => ({ ...previous, type: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.source} htmlFor={ids.source} style={{ marginBottom: 0 }}>
+                <Select<ReconDiffSource>
+                  id={ids.source}
+                  value={draft.source ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 140 }}
+                  options={SOURCES.map((item) => ({ value: item, label: sourceLabel(item) }))}
+                  onChange={(value: ReconDiffSource | undefined) =>
+                    setDraft((previous) => ({ ...previous, source: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
+                <Select<ReconDiffStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 160 }}
+                  options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
+                  onChange={(value: ReconDiffStatus | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              {periodItem('from')}
+              {periodItem('to')}
+              <Form.Item label={t.filter.ref} htmlFor={ids.ref} style={{ marginBottom: 0 }}>
+                <Input
+                  id={ids.ref}
+                  value={draft.refId}
+                  maxLength={64}
+                  placeholder={t.filter.refPlaceholder}
+                  style={{ width: 200 }}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft((previous) => ({ ...previous, refId: value }));
+                  }}
+                  onPressEnter={runQuery}
+                />
+              </Form.Item>
+              <Flex gap={8}>
+                <Button onClick={reset}>{t.filter.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {t.filter.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
-      <Alert type="info" role="note" message={t.amountNotice} />
+      <Alert type="info" showIcon role="note" message={t.amountNotice} />
       {body}
       <DetailDrawer
         open={drawer !== undefined}

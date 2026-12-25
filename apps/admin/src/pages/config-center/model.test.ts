@@ -3,7 +3,10 @@ import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
   collectBatch,
   effectTextOf,
+  nameOf,
   parseInput,
+  unitOf,
+  valueLabel,
   type ConfigRow,
   type FieldValue,
 } from './model.ts';
@@ -167,4 +170,31 @@ it('[AC-F1-08czd-UNIT#1] 提现设置里不在提交提现单时读的三类 wit
     'withdraw.daily_count_per_user',
   ])
     expect(effectTextOf(row(key)), key).toBe(t.drawer.withdrawEffectText);
+});
+
+it('names are distinct, and a grouped key names its platform, client or year', () => {
+  const names = [...Object.values(t.names), ...Object.values(t.groupedNames)];
+  expect(new Set(names).size).toBe(names.length);
+
+  expect(nameOf('settle.period_basis.jd')).toBe('结算周期取法（京东）');
+  expect(nameOf('order_sync.rescan.pdd.days')).toBe('订单回扫天数（拼多多）');
+  expect(nameOf('union.taobao.auth_methods.ios')).toBe('淘宝授权方式（iOS App）');
+  expect(nameOf('calendar.cn_holidays.2027')).toBe('法定放假日（2027）');
+  // An own entry wins over the group; a key without a basis has no name.
+  expect(nameOf('order_sync.rescan.taobao.enabled')).toBe('淘宝订单天档回扫');
+  expect(nameOf('share.taobao_enabled')).toBeNull();
+});
+
+it('an empty list reads 空列表, and units come only from what the key itself states', () => {
+  const list = row('search.hot_words', { value: [], value_type: 'object' });
+  expect(valueLabel(list, [])).toBe(t.emptyList);
+  expect(valueLabel(list, ['a', 'b'])).toBe('a、b');
+
+  expect(unitOf('rank.cache_ttl_seconds')).toBe('秒');
+  expect(unitOf('agent.search_cache_ttl_s')).toBe('秒');
+  expect(unitOf('pool.max_age_sec')).toBe('秒');
+  expect(unitOf('agent.model_timeout_ms')).toBe('毫秒');
+  expect(unitOf('order_sync.rescan.jd.days')).toBe('天');
+  for (const key of ['risk.withdraw.invalid_min_count', 'agent.member_daily_quota'])
+    expect(unitOf(key), key).toBe('');
 });

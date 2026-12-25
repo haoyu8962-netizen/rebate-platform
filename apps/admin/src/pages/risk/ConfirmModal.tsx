@@ -32,10 +32,11 @@ export function ConfirmModal({
   const errorId = useId();
   const reason = useRef(initialReason);
   const [tooLong, setTooLong] = useState(false);
+  const [filled, setFilled] = useState(initialReason !== '');
   const verb = change === 'enable' ? t.enable : t.disable;
   const stopping = change === 'disable';
   const label = (text: string) => (
-    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+    <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
       {text}
     </Typography.Text>
   );
@@ -55,6 +56,7 @@ export function ConfirmModal({
       title={t.confirm.title(verb, rule.name)}
       destroyOnHidden
       maskClosable={false}
+      keyboard={!filled}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>
@@ -85,7 +87,9 @@ export function ConfirmModal({
           <Flex vertical gap={2}>
             {label(t.confirm.rule)}
             <Typography.Text strong>{rule.name}</Typography.Text>
-            <Typography.Text style={{ fontFamily: token.fontFamilyCode, fontSize: 12 }}>
+            <Typography.Text
+              style={{ fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM }}
+            >
               {rule.rule_id}
             </Typography.Text>
           </Flex>
@@ -97,7 +101,7 @@ export function ConfirmModal({
           </Flex>
         </div>
         <Flex vertical gap={6}>
-          <Typography.Text id={reasonId} style={{ fontSize: 12 }}>
+          <Typography.Text id={reasonId} style={{ fontSize: token.fontSizeSM }}>
             {t.confirm.reasonLabel}
           </Typography.Text>
           {/* 后台体验 N-3：字数计数画在文本框下方框外，留出一行高，不被下面的按钮或提示压住。 */}
@@ -113,17 +117,18 @@ export function ConfirmModal({
               placeholder={t.confirm.reasonPlaceholder}
               onChange={(event) => {
                 reason.current = event.target.value;
+                setFilled(event.target.value !== '');
                 if (rawCodePointLength(event.target.value) <= REASON_MAX) setTooLong(false);
               }}
             />
           </div>
           {tooLong ? (
-            <Typography.Text id={errorId} type="danger" style={{ fontSize: 12 }}>
+            <Typography.Text id={errorId} type="danger" style={{ fontSize: token.fontSizeSM }}>
               {t.confirm.reasonTooLong(REASON_MAX)}
             </Typography.Text>
           ) : null}
         </Flex>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
           <SafetyOutlined aria-hidden /> {t.confirm.stepUpHint}
         </Typography.Text>
       </Flex>

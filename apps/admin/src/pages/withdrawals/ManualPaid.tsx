@@ -475,7 +475,7 @@ export function ManualPaid({
     {
       key: 'paidAt',
       title: t.paidAt,
-      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'paidAt', t.paidAt, 180)),
+      render: (_, row) => (manualPaidClosed(row) ? null : input(row, 'paidAt', t.paidAt, 220)),
     },
     {
       key: 'amount',

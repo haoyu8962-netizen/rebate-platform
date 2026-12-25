@@ -40,6 +40,7 @@ export function ReasonModal({
       title={t.title}
       destroyOnHidden
       maskClosable={false}
+      keyboard={reason === ''}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>

@@ -28,6 +28,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCKED = 30409;
 const UNAVAILABLE = 30401;
 const CONFLICT = 30403;
+// antd's Radio.Group takes a role but does not type it; without one its name is not read out.
+const RADIO_GROUP = { role: 'radiogroup' } as const;
 
 type Mode = 'set' | 'remove';
 
@@ -181,6 +183,8 @@ export function InviterChangeDialog({
         <Flex vertical gap={16} style={{ paddingTop: token.paddingXS }}>
           {summary}
           <Radio.Group
+            {...RADIO_GROUP}
+            aria-label={t.changeInviter}
             value={mode}
             disabled={busy}
             style={{ width: '100%' }}

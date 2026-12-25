@@ -4,6 +4,7 @@
 // The preview token panel shows page_key, token, the Beijing expiry and a QR code of the App's
 // HomePreview deep link for this token (drawn as SVG, no icon).
 import { HistoryOutlined } from '@ant-design/icons';
+import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
   Button,
@@ -28,6 +29,10 @@ import {
   type PreviewToken,
   type VersionSummary,
 } from './model.ts';
+
+// Dark on light in both schemes: a phone camera may not read an inverted code.
+const QR_INK = tokenValues.light.color.text.primary;
+const QR_PAPER = tokenValues.light.color.background.surface;
 
 export interface EditorViewProps {
   readonly pageKeys: readonly string[];
@@ -57,7 +62,6 @@ export function EditorView(props: EditorViewProps): ReactElement {
   const { page, latest } = props;
   const small = { fontSize: 12 } as const;
   const code = { fontFamily: token.fontFamilyCode, fontSize: 12 } as const;
-  const card = { boxShadow: token.boxShadowTertiary } as const;
   const locked = props.busy || props.switching;
 
   const latestNumber = page?.latest_version ?? null;
@@ -165,7 +169,7 @@ export function EditorView(props: EditorViewProps): ReactElement {
       </Flex>
       {props.notice}
       {page === null ? (
-        <Card style={card}>
+        <Card>
           <Empty description={t.empty} />
         </Card>
       ) : null}
@@ -175,7 +179,7 @@ export function EditorView(props: EditorViewProps): ReactElement {
         </Typography.Text>
       )}
       {props.preview === null ? null : (
-        <Card style={card} title={t.preview.title(props.preview.version)} size="small">
+        <Card title={t.preview.title(props.preview.version)} size="small">
           <Flex vertical gap={8}>
             <Flex gap={24} wrap>
               <Flex vertical gap={2}>
@@ -212,6 +216,8 @@ export function EditorView(props: EditorViewProps): ReactElement {
                   type="svg"
                   errorLevel="M"
                   size={160}
+                  color={QR_INK}
+                  bgColor={QR_PAPER}
                   aria-hidden="true"
                 />
               </div>
@@ -227,7 +233,7 @@ export function EditorView(props: EditorViewProps): ReactElement {
       )}
       <Flex gap={16} align="flex-start">
         <Card
-          style={{ ...card, width: 280, flex: 'none' }}
+          style={{ width: 280, flex: 'none' }}
           title={t.blocks.title(props.blocks.length)}
           styles={{ body: { padding: 12 } }}
         >
@@ -273,7 +279,7 @@ export function EditorView(props: EditorViewProps): ReactElement {
           </Flex>
         </Card>
         <Card
-          style={{ ...card, flex: 1, minWidth: 0 }}
+          style={{ flex: 1, minWidth: 0 }}
           title={t.editor.title}
           extra={
             props.basedOn === null ? null : (

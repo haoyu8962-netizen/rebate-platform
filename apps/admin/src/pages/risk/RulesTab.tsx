@@ -11,7 +11,6 @@ import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
-  ConfigProvider,
   Empty,
   Flex,
   Result,
@@ -252,8 +251,8 @@ export function RulesTab(): ReactElement {
 
   const writingId = pending?.phase === 'writing' ? pending.rule.rule_id : undefined;
   const locked = writingId !== undefined || refreshing;
-  const small = { fontSize: 12 } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 12 } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
+  const code = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
 
   const columns: TableColumnsType<RiskRule> = [
     {
@@ -317,7 +316,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'thresholds',
       title: t.columns.thresholds,
-      width: 230,
+      width: 194,
       render: (_, rule) =>
         rule.threshold_keys.length === 0 ? (
           <Typography.Text type="secondary">{t.dash}</Typography.Text>
@@ -338,7 +337,7 @@ export function RulesTab(): ReactElement {
     {
       key: 'updated',
       title: t.columns.updated,
-      width: 140,
+      width: 176,
       render: (_, rule) => (
         <Typography.Text type="secondary" style={small}>
           {beijingTime(rule.updated_at)}
@@ -397,32 +396,20 @@ export function RulesTab(): ReactElement {
     body = <Empty description={t.empty} />;
   } else {
     body = (
-      <ConfigProvider
-        theme={{
-          components: {
-            Table: {
-              headerBg: token.colorInfoBg,
-              headerColor: token.colorTextSecondary,
-              cellPaddingBlock: 12,
-            },
-          },
-        }}
-      >
-        <Flex vertical gap={8}>
-          <Typography.Text type="secondary" style={small}>
-            {t.count(rules.length)}
-          </Typography.Text>
-          <Table<RiskRule>
-            rowKey="rule_id"
-            columns={columns}
-            dataSource={rules}
-            pagination={false}
-            tableLayout="fixed"
-            // 后台体验 X-2：各列合计不超过 1280 宽下的可视宽度，操作列不用固定（固定会盖住阈值链接）。
-            scroll={{ x: 960 }}
-          />
-        </Flex>
-      </ConfigProvider>
+      <Flex vertical gap={8}>
+        <Typography.Text type="secondary" style={small}>
+          {t.count(rules.length)}
+        </Typography.Text>
+        <Table<RiskRule>
+          rowKey="rule_id"
+          columns={columns}
+          dataSource={rules}
+          pagination={false}
+          tableLayout="fixed"
+          // 后台体验 X-2：各列合计不超过 1280 宽下的可视宽度，操作列不用固定（固定会盖住阈值链接）。
+          scroll={{ x: 960 }}
+        />
+      </Flex>
     );
   }
 

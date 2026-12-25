@@ -13,6 +13,7 @@ import {
   money,
   reasonLabel,
   refTypeLabel,
+  statusColor,
   statusLabel,
   subjectLabel,
   type Adjustment,
@@ -151,7 +152,11 @@ export function DetailDrawer({
             {
               key: 'status',
               label: f.status,
-              children: <Tag style={{ marginInlineEnd: 0 }}>{statusLabel(item.status)}</Tag>,
+              children: (
+                <Tag color={statusColor(item.status)} style={{ marginInlineEnd: 0 }}>
+                  {statusLabel(item.status)}
+                </Tag>
+              ),
             },
             {
               key: 'subject',

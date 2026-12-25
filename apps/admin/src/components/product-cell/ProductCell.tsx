@@ -39,7 +39,7 @@ function Line({ label, children }: { readonly label: string; readonly children: 
   return (
     <div>
       <Typography.Text type="secondary">{label}</Typography.Text>{' '}
-      <span className="tabular-nums">{children}</span>
+      <span style={{ fontVariantNumeric: 'tabular-nums' }}>{children}</span>
     </div>
   );
 }

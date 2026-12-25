@@ -29,7 +29,11 @@ export interface AdminApiOptions {
 export interface AdminApi {
   readonly auth: AdminAuthProvider;
   readonly data: AdminDataProvider;
-  loadPermissions(): Promise<{ snapshot: PermissionSnapshot; username: string }>;
+  loadPermissions(): Promise<{
+    snapshot: PermissionSnapshot;
+    username: string;
+    displayName: string;
+  }>;
 }
 
 export interface AdminDataOptions {
@@ -89,7 +93,11 @@ export function createAdminApi(options: AdminApiOptions): AdminApi {
       // Every load (first render, 刷新权限) asks the server again, never the cached answer.
       const me = await auth.getIdentity({ refresh: true });
       if (me === null) throw new Error('admin session ended');
-      return { snapshot: permissionsFromMe(me), username: me.username };
+      return {
+        snapshot: permissionsFromMe(me),
+        username: me.username,
+        displayName: me.display_name ?? me.username,
+      };
     },
   };
 }

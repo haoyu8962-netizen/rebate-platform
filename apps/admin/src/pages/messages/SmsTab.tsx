@@ -6,6 +6,7 @@
 import {
   Alert,
   Button,
+  Card,
   Flex,
   Popconfirm,
   Table,
@@ -129,6 +130,7 @@ export function SmsTab({
     {
       key: 'code',
       title: t.smsColumns.code,
+      width: 160,
       render: (_, { item, row }) => (
         <span id={row === item.sms_registrations[0] ? rowId(item.code) : undefined}>
           <TemplateName code={item.code} suffix={` · ${row.variant}`} />
@@ -138,11 +140,13 @@ export function SmsTab({
     {
       key: 'sign',
       title: t.smsColumns.sign,
+      width: 72,
       render: (_, { row }) => (row.active ?? row.pending)?.sign_name ?? t.dash,
     },
     {
       key: 'template',
       title: t.smsColumns.template,
+      width: 188,
       render: (_, { row }) => (
         <Flex vertical gap={2}>
           <span>{row.active?.template_code ?? t.dash}</span>
@@ -159,6 +163,7 @@ export function SmsTab({
     {
       key: 'type',
       title: t.smsColumns.type,
+      width: 64,
       render: (_, { row }) => {
         const registered = row.active ?? row.pending;
         return registered === null
@@ -169,6 +174,7 @@ export function SmsTab({
     {
       key: 'preview',
       title: t.smsColumns.preview,
+      width: 156,
       render: (_, { row }) => {
         const text = (row.active ?? row.pending)?.preview_text;
         return text === undefined ? (
@@ -192,6 +198,7 @@ export function SmsTab({
     {
       key: 'channel',
       title: t.smsColumns.channel,
+      width: 80,
       render: (_, { item }) =>
         item.sms_fixed
           ? t.channelState.fixed
@@ -202,6 +209,7 @@ export function SmsTab({
     {
       key: 'status',
       title: t.smsColumns.status,
+      width: 148,
       // SmsRow 带 React key（行键），不能整体展开进 JSX。
       render: (_, { item, row }) => <StatusCell item={item} row={row} />,
     },
@@ -210,6 +218,8 @@ export function SmsTab({
           {
             key: 'actions',
             title: t.smsColumns.actions,
+            width: 140,
+            fixed: 'right' as const,
             render: (_: unknown, entry: SmsRow) => (
               <Flex wrap gap={8}>
                 {actionsOf(entry)}
@@ -224,15 +234,19 @@ export function SmsTab({
     <Flex vertical gap={12}>
       <Alert type="info" showIcon message={t.smsIntro} />
       <Alert type="warning" showIcon message={t.smsFundIntro} />
-      <Table<SmsRow>
-        rowKey="key"
-        size="middle"
-        columns={columns}
-        dataSource={rows}
-        pagination={false}
-        rowClassName={({ item }) => (item.code === focus ? 'ant-table-row-selected' : '')}
-        locale={{ emptyText: t.emptySms }}
-      />
+      <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
+        <Table<SmsRow>
+          rowKey="key"
+          size="middle"
+          columns={columns}
+          dataSource={rows}
+          pagination={false}
+          tableLayout="fixed"
+          scroll={{ x: 1008 }}
+          rowClassName={({ item }) => (item.code === focus ? 'ant-table-row-selected' : '')}
+          locale={{ emptyText: t.emptySms }}
+        />
+      </Card>
     </Flex>
   );
 }

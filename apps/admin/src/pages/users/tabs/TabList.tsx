@@ -8,12 +8,15 @@ import {
   Card,
   Empty,
   Result,
+  Skeleton,
   Table,
   Typography,
+  theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
+import { delayedLoading, useLoadingClock } from '../../../motion.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { TAB_PAGE_SIZE, tabFailureOf } from './model.ts';
 
@@ -39,6 +42,8 @@ export interface TabListProps<Row> {
   readonly copy: TabListCopy;
   readonly columns: TableColumnsType<Row>;
   readonly rowKey: (row: Row) => string;
+  readonly page: number;
+  readonly onPageChange: (page: number) => void;
 }
 
 type Status = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -49,9 +54,12 @@ export function TabList<Row extends object>({
   copy,
   columns,
   rowKey,
+  page,
+  onPageChange,
 }: TabListProps<Row>): ReactElement {
+  const { token } = theme.useToken();
+  const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
-  const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>('loading');
   const [data, setData] = useState<ListPage<Row>>();
@@ -89,17 +97,23 @@ export function TabList<Row extends object>({
 
   const changePage = (pagination: TablePaginationConfig) => {
     if (pagination.current === undefined || pagination.current === page) return;
+    // The rows stay under a loading layer until the new page answers (规划/03 §9.2).
     setStatus('loading');
-    setData(undefined);
-    setPage(pagination.current);
+    onPageChange(pagination.current);
   };
 
-  if (status === 'loading')
+  if (status === 'loading' && data === undefined)
     return (
       <Card>
         <Typography.Text type="secondary" role="status">
           {copy.loading}
         </Typography.Text>
+        <Skeleton
+          active
+          title={false}
+          paragraph={{ rows: 6 }}
+          style={{ marginTop: token.margin }}
+        />
       </Card>
     );
   if (status === 'forbidden')
@@ -126,6 +140,7 @@ export function TabList<Row extends object>({
         rowKey={rowKey}
         columns={columns}
         dataSource={[...data.items]}
+        loading={delayedLoading(status === 'loading', loadingClock)}
         scroll={{ x: 'max-content' }}
         onChange={changePage}
         pagination={

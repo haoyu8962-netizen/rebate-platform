@@ -2,6 +2,7 @@ import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { Breadcrumb, Button, Flex, Layout, Tag, Typography, theme } from 'antd';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AdminSearch } from '../components/search/index.ts';
+import { useLeaveGuard } from '../components/unsaved/index.ts';
 import type { AdminEnvironment } from '../shell-options.ts';
 import { shellTexts } from '../texts/shell.ts';
 import { SIDEBAR_ID, setSidebarOpen, sidebarOpen, useSidebarState } from './sidebar-state.ts';
@@ -22,6 +23,7 @@ export interface TopBarProps {
  * right (antd Layout.Header).
  */
 export function TopBar({ crumbs, environment, displayName, onLogout, onOpenUser }: TopBarProps) {
+  const guardLeave = useLeaveGuard();
   const [loggingOut, setLoggingOut] = useState(false);
   // The click handler reads this, so a second click in the same frame is ignored too.
   const inFlight = useRef(false);
@@ -94,7 +96,7 @@ export function TopBar({ crumbs, environment, displayName, onLogout, onOpenUser 
             autoInsertSpace={false}
             disabled={loggingOut}
             aria-busy={loggingOut || undefined}
-            onClick={logout}
+            onClick={() => guardLeave(logout)}
           >
             {shellTexts.logout}
           </Button>

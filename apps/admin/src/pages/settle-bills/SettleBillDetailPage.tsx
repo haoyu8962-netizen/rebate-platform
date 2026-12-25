@@ -37,9 +37,11 @@ import { DictName } from './DictName.tsx';
 import {
   batchKindLabel,
   batchStatusLabel,
+  batchStatusTone,
   beijingClockTime,
   beijingTime,
   billStatusLabel,
+  billStatusTone,
   billUrl,
   canCancelSchedule,
   canLaunchSupplement,
@@ -317,7 +319,10 @@ function DetailContent({
       title: t.batchColumns.status,
       render: (_, row) => (
         <Flex vertical gap={2}>
-          <Tag style={{ marginInlineEnd: 0, alignSelf: 'flex-start' }}>
+          <Tag
+            color={batchStatusTone(row.status)}
+            style={{ marginInlineEnd: 0, alignSelf: 'flex-start' }}
+          >
             <DictName>{batchStatusLabel(row.status)}</DictName>
           </Tag>
           {row.paused_by_switch_at === null ? null : (
@@ -365,7 +370,9 @@ function DetailContent({
       render: (_, row) => (
         <Flex gap={8} wrap={false}>
           <Button
+            type="link"
             size="small"
+            style={{ paddingInline: 0 }}
             onClick={() =>
               setItems((previous) => ({ batch: row, read: (previous?.read ?? 0) + 1 }))
             }
@@ -428,7 +435,7 @@ function DetailContent({
     body = (
       <Flex vertical gap={16}>
         <Flex wrap gap={16} align="center">
-          <Tag style={{ marginInlineEnd: 0 }}>
+          <Tag color={billStatusTone(bill.status)} style={{ marginInlineEnd: 0 }}>
             <DictName>{billStatusLabel(bill.status)}</DictName>
           </Tag>
           <Typography.Text type="secondary">
@@ -460,7 +467,7 @@ function DetailContent({
             </Flex>
           ) : null}
         </Flex>
-        <Alert type="info" role="note" message={settleBillsTexts.totalsNotice} />
+        <Alert type="info" showIcon role="note" message={settleBillsTexts.totalsNotice} />
         <Flex wrap gap={12}>
           <Stat label={t.stats.orders}>
             <PlatformValues

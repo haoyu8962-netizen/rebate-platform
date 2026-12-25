@@ -11,6 +11,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import {
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -25,6 +26,7 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
@@ -54,6 +56,7 @@ import {
   filtersOf,
   money,
   reasonLabel,
+  statusColor,
   statusLabel,
   type Adjustment,
   type AdjustmentDetail,
@@ -361,7 +364,11 @@ export function AdjustmentsTab({
       key: 'status',
       title: c.status,
       width: WIDTHS.status,
-      render: (_, row) => <Tag style={{ marginInlineEnd: 0 }}>{statusLabel(row.status)}</Tag>,
+      render: (_, row) => (
+        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
+          {statusLabel(row.status)}
+        </Tag>
+      ),
     },
     // F1-08cr: 创建时间 right after 状态 (with the middle size below) so that it is shown whole, beside
     // the fixed 操作 column, on a 1280 screen.
@@ -507,57 +514,59 @@ export function AdjustmentsTab({
   return (
     <Flex vertical gap={16}>
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<AdjustmentStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={adjustmentsTexts.all}
-                style={{ width: 160 }}
-                options={STATUSES.map((value) => ({ value, label: statusLabel(value) }))}
-                onChange={(value: AdjustmentStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.reason} htmlFor={ids.reason} style={{ marginBottom: 0 }}>
-              <Select<ReasonCode>
-                id={ids.reason}
-                value={draft.reasonCode ?? null}
-                allowClear
-                virtual={false}
-                placeholder={adjustmentsTexts.all}
-                style={{ width: 200 }}
-                options={REASONS.map((value) => ({ value, label: reasonLabel(value) }))}
-                onChange={(value: ReasonCode | undefined) =>
-                  setDraft((previous) => ({ ...previous, reasonCode: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.user} htmlFor={ids.user} style={{ marginBottom: 0 }}>
-              <Input
-                id={ids.user}
-                value={draft.userId}
-                allowClear
-                style={{ width: 320 }}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft((previous) => ({ ...previous, userId: value }));
-                }}
-                onPressEnter={runQuery}
-              />
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{adjustmentsTexts.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {adjustmentsTexts.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
+                <Select<AdjustmentStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={adjustmentsTexts.all}
+                  style={{ width: 160 }}
+                  options={STATUSES.map((value) => ({ value, label: statusLabel(value) }))}
+                  onChange={(value: AdjustmentStatus | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.reason} htmlFor={ids.reason} style={{ marginBottom: 0 }}>
+                <Select<ReasonCode>
+                  id={ids.reason}
+                  value={draft.reasonCode ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={adjustmentsTexts.all}
+                  style={{ width: 200 }}
+                  options={REASONS.map((value) => ({ value, label: reasonLabel(value) }))}
+                  onChange={(value: ReasonCode | undefined) =>
+                    setDraft((previous) => ({ ...previous, reasonCode: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.user} htmlFor={ids.user} style={{ marginBottom: 0 }}>
+                <Input
+                  id={ids.user}
+                  value={draft.userId}
+                  allowClear
+                  style={{ width: 320 }}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft((previous) => ({ ...previous, userId: value }));
+                  }}
+                  onPressEnter={runQuery}
+                />
+              </Form.Item>
+              <Flex gap={8}>
+                <Button onClick={reset}>{adjustmentsTexts.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {adjustmentsTexts.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
       <Card styles={{ body: { padding: 0 } }}>
         <div aria-busy={loading}>{body}</div>

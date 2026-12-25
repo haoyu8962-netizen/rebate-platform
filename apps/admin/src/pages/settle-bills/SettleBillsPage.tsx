@@ -12,6 +12,7 @@ import {
   Button,
   Card,
   Checkbox,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -28,6 +29,7 @@ import {
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -40,6 +42,7 @@ import {
   PAGE_SIZE,
   beijingTime,
   billStatusLabel,
+  billStatusTone,
   checkDraft,
   codeOf,
   listStart,
@@ -210,7 +213,7 @@ function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): React
       key: 'status',
       title: t.columns.status,
       render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>
+        <Tag color={billStatusTone(row.status)} style={{ marginInlineEnd: 0 }}>
           <DictName>{billStatusLabel(row.status)}</DictName>
         </Tag>
       ),
@@ -275,7 +278,9 @@ function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): React
       fixed: 'right',
       render: (_, row) => (
         <Button
+          type="link"
           size="small"
+          style={{ paddingInline: 0 }}
           onClick={() =>
             void navigate(`/settle-bills/${encodeURIComponent(row.bill_id)}`, {
               state: FROM_LIST,
@@ -403,48 +408,50 @@ function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): React
         message={`${canWrite ? t.listWriteNotice : t.viewOnlyNotice}${t.listNotYet}`}
       />
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            {monthItem('from')}
-            {monthItem('to')}
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<SettleBillStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 160 }}
-                options={BILL_STATUSES.map((item) => ({
-                  value: item,
-                  label: billStatusLabel(item),
-                }))}
-                onChange={(value: SettleBillStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item style={{ marginBottom: 0 }}>
-              <Checkbox
-                checked={draft.awaitingConfirm}
-                onChange={(event) => {
-                  const on = event.target.checked;
-                  setDraft((previous) => ({ ...previous, awaitingConfirm: on }));
-                }}
-              >
-                {t.filter.awaitingConfirm}
-              </Checkbox>
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              {monthItem('from')}
+              {monthItem('to')}
+              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
+                <Select<SettleBillStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={t.filter.all}
+                  style={{ width: 160 }}
+                  options={BILL_STATUSES.map((item) => ({
+                    value: item,
+                    label: billStatusLabel(item),
+                  }))}
+                  onChange={(value: SettleBillStatus | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item style={{ marginBottom: 0 }}>
+                <Checkbox
+                  checked={draft.awaitingConfirm}
+                  onChange={(event) => {
+                    const on = event.target.checked;
+                    setDraft((previous) => ({ ...previous, awaitingConfirm: on }));
+                  }}
+                >
+                  {t.filter.awaitingConfirm}
+                </Checkbox>
+              </Form.Item>
+              <Flex gap={8}>
+                <Button onClick={reset}>{t.filter.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {t.filter.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
-      <Alert type="info" role="note" message={t.totalsNotice} />
+      <Alert type="info" showIcon role="note" message={t.totalsNotice} />
       {body}
     </Flex>
   );

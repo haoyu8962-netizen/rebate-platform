@@ -15,7 +15,15 @@ import {
 } from '@ant-design/icons';
 import { useDataProvider, type DataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Result, Skeleton, Statistic, Tag, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { Link, useNavigate } from 'react-router';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -169,11 +177,15 @@ function OverviewCard(props: {
   );
 }
 
+/** The tags sit in a Flex with its own gap: no antd end margin. */
+const FLUSH_TAG: CSSProperties = { marginInlineEnd: 0 };
+
 function StatusTag({ ok, children }: { readonly ok: boolean; readonly children: ReactNode }) {
   return (
     <Tag
       bordered={false}
-      className={ok ? 'dashboard-tag dashboard-tag-ok' : 'dashboard-tag dashboard-tag-warn'}
+      color={ok ? 'success' : 'warning'}
+      style={FLUSH_TAG}
       icon={
         ok ? (
           <CheckCircleOutlined aria-hidden="true" />
@@ -246,11 +258,8 @@ function StatusSection({ status }: { readonly status: DashboardStatus }) {
               <StatusTag ok={!status.payout_queue_paused}>{queueState}</StatusTag>
               <Tag
                 bordered={false}
-                className={
-                  status.payout_channel_paused.length === 0
-                    ? 'dashboard-tag'
-                    : 'dashboard-tag dashboard-tag-warn'
-                }
+                {...(status.payout_channel_paused.length === 0 ? {} : { color: 'warning' })}
+                style={FLUSH_TAG}
               >
                 {s.queue.channels(channels)}
               </Tag>
@@ -265,7 +274,7 @@ function StatusSection({ status }: { readonly status: DashboardStatus }) {
           hint={s.balance.hint}
           tags={
             status.balance_w_expired === null ? (
-              <Tag bordered={false} className="dashboard-tag">
+              <Tag bordered={false} style={FLUSH_TAG}>
                 {balanceState}
               </Tag>
             ) : (
@@ -485,6 +494,7 @@ function DashboardContent({
       {body}
       <Alert
         type="info"
+        showIcon
         message={t.notice.title}
         description={
           <Flex vertical gap={4}>

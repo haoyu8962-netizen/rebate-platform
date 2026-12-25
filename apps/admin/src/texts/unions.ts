@@ -204,6 +204,7 @@ export const unionsTexts = {
     confirmedAtInvalid: '确认时间不能晚于现在',
     confirmedAtRejected: '确认时间未通过校验，请重新填写（不能晚于现在）',
     evidenceLabel: '花卷云忽略截图',
+    evidenceChoose: '选择图片',
     evidenceHint: 'PNG 或 JPEG，不超过 5 MB',
     evidenceRequired: '请上传花卷云忽略截图',
     evidenceInvalid: '截图须为 PNG 或 JPEG，且不超过 5 MB',

@@ -8,6 +8,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -22,6 +23,7 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
@@ -401,24 +403,26 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
   return (
     <Flex vertical gap={16}>
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-start">
-            {textItem('user')}
-            {textItem('session')}
-            {flagItem('badcase')}
-            {flagItem('reported')}
-            {timeItem('from')}
-            {timeItem('to')}
-            <Form.Item label=" " style={{ marginBottom: 0 }}>
-              <Flex gap={8}>
-                <Button onClick={reset}>{f.reset}</Button>
-                <Button type="primary" onClick={runQuery}>
-                  {f.query}
-                </Button>
-              </Flex>
-            </Form.Item>
-          </Flex>
-        </Form>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-start">
+              {textItem('user')}
+              {textItem('session')}
+              {flagItem('badcase')}
+              {flagItem('reported')}
+              {timeItem('from')}
+              {timeItem('to')}
+              <Form.Item label=" " style={{ marginBottom: 0 }}>
+                <Flex gap={8}>
+                  <Button onClick={reset}>{f.reset}</Button>
+                  <Button type="primary" onClick={runQuery}>
+                    {f.query}
+                  </Button>
+                </Flex>
+              </Form.Item>
+            </Flex>
+          </Form>
+        </ConfigProvider>
         {serverInvalid ? (
           <Alert
             type="warning"
@@ -428,7 +432,7 @@ export function SessionsTab({ tracePlanned, onOpenTrace }: SessionsTabProps): Re
           />
         ) : null}
       </Card>
-      <Alert type="info" role="note" message={t.listNote} />
+      <Alert type="info" showIcon role="note" message={t.listNote} />
       {body}
     </Flex>
   );

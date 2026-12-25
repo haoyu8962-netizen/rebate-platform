@@ -6,9 +6,11 @@ import { AdminApiError } from '../../../providers/data/index.ts';
 import { dictName } from '../../../providers/dict/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 
-/** The tab keys (the tab state is kept in the view, not in the address). */
+/** The tab keys, as the address names them (?tab=, only read back when returning to the entry). */
 export type TabKey = 'overview' | 'tabOrderList' | 'claimList' | 'withdrawalList';
 export type ListKey = Exclude<TabKey, 'overview'>;
+
+export const LIST_KEYS: readonly ListKey[] = ['tabOrderList', 'claimList', 'withdrawalList'];
 
 /** page_size of every tab list (contract ≤ 200). */
 export const TAB_PAGE_SIZE = 20;

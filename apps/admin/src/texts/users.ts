@@ -113,7 +113,8 @@ export const usersTexts = {
     stepUpAgain: '上一次验证已失效，请重新输入动态码。',
     revealed: '完整号码',
     forbidden: '当前账号没有查看完整手机号的权限（pii.reveal_phone）。',
-    network: '网络异常，查看失败，请稍后手动重试。',
+    /** 断网、超时或 5xx：不知道有没有查看成功，也可能已记日志。 */
+    unknown: '网络中断或服务异常，结果未知（可能已记入操作日志），请稍后手动重试。',
     noPhone: '该用户未绑定手机号，没有可查看的号码。',
     failed: '查看失败，请稍后手动重试。',
   },
@@ -142,8 +143,8 @@ export const usersTexts = {
     close: '关闭',
     submit: '验证并保存',
     stepUpNote: (permission: string): string => `需动态码二次验证 · 所需权限 ${permission}`,
-    network: '网络异常，保存失败，请稍后手动重试；已填内容已保留。',
-    server: '服务异常，保存失败，请稍后手动重试；已填内容已保留。',
+    /** 断网、超时或 5xx：这次写可能已经生效。 */
+    unknown: '网络中断或服务异常，结果未知，请刷新核对后再操作。',
     forbidden: '当前账号没有这项操作的权限，保存失败。',
     failed: '保存失败，请稍后手动重试；已填内容已保留。',
     /** 契约 contracts/texts.default.json error.<code> 原文（BR-TEXT-14）。 */
@@ -327,7 +328,8 @@ export const usersTexts = {
     userMissing: '用户不存在或不属于本应用，操作未生效。',
     forbidden: '当前账号没有这项操作的权限，操作未生效。',
     invalid: '填写内容有误，操作未生效。',
-    network: '网络异常，操作失败，请稍后手动重试。',
+    /** 断网、超时或 5xx：这次写可能已经生效。 */
+    unknown: '网络中断或服务异常，结果未知，请刷新核对后再操作。',
     failed: '操作失败，请稍后手动重试。',
   },
   /**
@@ -399,7 +401,8 @@ export const usersTexts = {
     userMissing: '用户不存在或不属于本应用，操作未生效。',
     forbidden: '当前账号没有这项操作的权限，操作未生效。',
     invalid: '填写内容有误，操作未生效。',
-    network: '网络异常，操作失败，请稍后手动重试。',
+    /** 断网、超时或 5xx：这次写可能已经生效。 */
+    unknown: '网络中断或服务异常，结果未知，请刷新核对后再操作。',
     failed: '操作失败，请稍后手动重试。',
   },
   /** 列表标题行【导出】【导出记录】与导出对话框（adminCreateExport，resource=users）。 */
@@ -426,6 +429,8 @@ export const usersTexts = {
     created: '导出任务已创建，可在【导出记录】查看进度与下载。',
     forbidden: '当前账号没有导出权限，未创建导出任务。',
     filtersInvalid: '筛选条件有误，未创建导出任务，请调整筛选后再试。',
+    /** 断网、超时或 5xx：任务可能已经创建。 */
+    unknown: '网络中断或服务异常，结果未知，请先到【导出记录】核对是否已创建，再决定是否重新导出。',
     failed: '导出任务未能创建，请稍后再试。',
   },
 } as const;

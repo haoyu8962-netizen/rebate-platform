@@ -40,6 +40,8 @@ import {
 import { useOrderWrite, type OrderWrite, type WriteDone } from './useOrderWrite.tsx';
 
 const w = ordersTexts.writes;
+// antd's Radio.Group takes a role but does not type it; without one its name is not read out.
+const RADIO_GROUP = { role: 'radiogroup' } as const;
 
 export interface DialogProps {
   readonly order: OrderDetail;
@@ -57,11 +59,13 @@ function WriteModal<B>(props: {
   readonly submitText: string;
   readonly write: OrderWrite<B>;
   readonly suspended: boolean;
+  /** Something was entered: Esc no longer closes the dialog (规划/03 §9.2). */
+  readonly filled: boolean;
   readonly onSubmit: () => void;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }): ReactElement | null {
-  const { title, submitText, write, suspended, onSubmit, onClose, children } = props;
+  const { title, submitText, write, suspended, filled, onSubmit, onClose, children } = props;
   if (suspended) return null;
   const closable = dialogClosable(write.phase);
   const close = () => {
@@ -98,7 +102,7 @@ function WriteModal<B>(props: {
       footer={footer}
       closable={closable}
       maskClosable={false}
-      keyboard={closable}
+      keyboard={closable && !filled}
       onCancel={close}
     >
       <Flex vertical gap={12}>
@@ -184,6 +188,7 @@ export function HoldDialog(
       submitText={mode === 'hold' ? w.submit.hold : w.submit.unhold}
       write={write}
       suspended={suspended}
+      filled={reason !== undefined || note !== ''}
       onSubmit={submit}
       onClose={onClose}
     >
@@ -198,6 +203,8 @@ export function HoldDialog(
           help={tried && reason === undefined ? h.reasonRequired : undefined}
         >
           <Radio.Group
+            {...RADIO_GROUP}
+            aria-label={mode === 'hold' ? h.holdReason : h.unholdReason}
             value={reason}
             disabled={write.locked}
             options={STAFF_HOLD_REASONS.map((code) => ({
@@ -223,9 +230,8 @@ export function ReasonSubDialog(props: DialogProps): ReactElement | null {
   const s = w.reasonSub;
   const subs = subReasonsOf(order.reason);
   const current = order.reason_sub ?? null;
-  const [value, setValue] = useState<ReasonSubChoice | undefined>(() =>
-    current === null ? NONE : subs.find((sub) => sub === current),
-  );
+  const saved = current === null ? NONE : subs.find((sub) => sub === current);
+  const [value, setValue] = useState<ReasonSubChoice | undefined>(saved);
   const [tried, setTried] = useState(false);
   const write = useOrderWrite<ReasonSubBody>({
     url: writeUrl(order, 'reason-sub'),
@@ -248,6 +254,7 @@ export function ReasonSubDialog(props: DialogProps): ReactElement | null {
       submitText={w.submit.reasonSub}
       write={write}
       suspended={suspended}
+      filled={value !== saved}
       onSubmit={submit}
       onClose={onClose}
     >
@@ -260,6 +267,8 @@ export function ReasonSubDialog(props: DialogProps): ReactElement | null {
         help={tried && value === undefined ? w.hold.reasonRequired : undefined}
       >
         <Radio.Group
+          {...RADIO_GROUP}
+          aria-label={s.field}
           value={value}
           disabled={write.locked}
           options={[
@@ -310,6 +319,7 @@ export function AssignDialog(props: DialogProps): ReactElement | null {
       submitText={w.submit.assign}
       write={write}
       suspended={suspended}
+      filled={user !== '' || reason !== ''}
       onSubmit={submit}
       onClose={onClose}
     >

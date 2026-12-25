@@ -10,6 +10,7 @@ import {
   Button,
   Card,
   Checkbox,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -24,6 +25,7 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
@@ -478,48 +480,50 @@ export function ReportsTab({
   return (
     <Flex vertical gap={16}>
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-start">
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<ReportStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={f.all}
-                style={{ width: 140 }}
-                options={REPORT_STATUSES.map((value) => ({
-                  value,
-                  label: t.statuses[value],
-                }))}
-                onChange={(value: ReportStatus | null | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            {timeItem('from')}
-            {timeItem('to')}
-            <Form.Item label=" " style={{ marginBottom: 0 }}>
-              <Flex gap={16} align="center">
-                <Checkbox
-                  checked={draft.overdue}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    setDraft((previous) => ({ ...previous, overdue: checked }));
-                  }}
-                >
-                  {t.filter.overdue}
-                </Checkbox>
-                <Flex gap={8}>
-                  <Button onClick={reset}>{f.reset}</Button>
-                  <Button type="primary" onClick={runQuery}>
-                    {f.query}
-                  </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-start">
+              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
+                <Select<ReportStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={f.all}
+                  style={{ width: 140 }}
+                  options={REPORT_STATUSES.map((value) => ({
+                    value,
+                    label: t.statuses[value],
+                  }))}
+                  onChange={(value: ReportStatus | null | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              {timeItem('from')}
+              {timeItem('to')}
+              <Form.Item label=" " style={{ marginBottom: 0 }}>
+                <Flex gap={16} align="center">
+                  <Checkbox
+                    checked={draft.overdue}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setDraft((previous) => ({ ...previous, overdue: checked }));
+                    }}
+                  >
+                    {t.filter.overdue}
+                  </Checkbox>
+                  <Flex gap={8}>
+                    <Button onClick={reset}>{f.reset}</Button>
+                    <Button type="primary" onClick={runQuery}>
+                      {f.query}
+                    </Button>
+                  </Flex>
                 </Flex>
-              </Flex>
-            </Form.Item>
-          </Flex>
-        </Form>
+              </Form.Item>
+            </Flex>
+          </Form>
+        </ConfigProvider>
         {serverInvalid ? (
           <Alert
             type="warning"
@@ -529,7 +533,7 @@ export function ReportsTab({
           />
         ) : null}
       </Card>
-      <Alert type="info" role="note" message={t.listNote} />
+      <Alert type="info" showIcon role="note" message={t.listNote} />
       {notice === undefined ? null : (
         <Alert
           type={notice.type}

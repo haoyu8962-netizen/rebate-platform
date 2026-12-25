@@ -65,7 +65,6 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
   const { token } = theme.useToken();
   const { page, versions } = props;
   const small = { fontSize: 12 } as const;
-  const card = { boxShadow: token.boxShadowTertiary } as const;
   const big = { margin: 0, fontWeight: 600 } as const;
 
   const columns: TableColumnsType<VersionSummary> = [
@@ -141,7 +140,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
       key: 'actions',
       title: t.history.columns.actions,
       render: (_, row) => (
-        <Flex gap={4} wrap>
+        <Flex gap={8} wrap>
           <Button
             type="link"
             size="small"
@@ -154,7 +153,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
             <Button
               type="link"
               size="small"
-              style={{ paddingInline: 4 }}
+              style={{ paddingInline: 0 }}
               disabled={props.busy || page === null || page.gray_version !== null}
               onClick={() => props.onPublish(row.version)}
             >
@@ -166,7 +165,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
               type="link"
               size="small"
               danger
-              style={{ paddingInline: 4 }}
+              style={{ paddingInline: 0 }}
               disabled={props.busy}
               onClick={() => props.onRollback(row.version)}
             >
@@ -186,7 +185,6 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
     const view = props.detail;
     detail = (
       <Card
-        style={card}
         size="small"
         title={t.history.detailTitle(view.version)}
         extra={
@@ -232,7 +230,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
         <Button onClick={props.onBack}>{t.actions.back}</Button>
       </Flex>
       {props.notice}
-      <Card style={card}>
+      <Card>
         <Flex vertical gap={16}>
           <Flex gap={24} wrap>
             <Flex vertical gap={4} style={{ flex: 1, minWidth: 200 }}>
@@ -287,7 +285,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
         </Flex>
       </Card>
       {detail}
-      <Card style={card} styles={{ body: { padding: 0 } }}>
+      <Card styles={{ body: { padding: 0 } }}>
         {versions.status === 'failed' ? (
           <Flex vertical align="center" gap={8} style={{ padding: 24 }}>
             <Typography.Text type="danger">{t.history.failed}</Typography.Text>
@@ -298,10 +296,7 @@ export function HistoryView(props: HistoryViewProps): ReactElement {
             rowKey="version"
             columns={columns}
             dataSource={[...versions.items]}
-            loading={delayedLoading(
-              versions.status === 'loading' && versions.items.length === 0,
-              loadingClock,
-            )}
+            loading={delayedLoading(versions.status === 'loading', loadingClock)}
             locale={{ emptyText: <Empty description={t.history.empty} /> }}
             tableLayout="fixed"
             pagination={{

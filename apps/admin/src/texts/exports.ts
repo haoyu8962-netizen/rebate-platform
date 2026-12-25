@@ -26,6 +26,7 @@ export const exportsTexts = {
     fromPlaceholder: '开始日期',
     toPlaceholder: '结束日期',
     rangeInvalid: '开始日期不能晚于结束日期',
+    reset: '重置',
     submit: '查询',
   },
   columns: {

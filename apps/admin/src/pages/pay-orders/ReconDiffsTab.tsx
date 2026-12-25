@@ -2,12 +2,14 @@
 // 我方 / 渠道金额与差额照契约原样显示（差额保留负号，不在页面上运算）。已查询的条件与页码写进地址
 // （X-1）；关联单号只显示短编号（X-2）。
 // TODO(规划/11 §7): 对账任务表、【手动下载并核对】、差错单的处置 — blocked on 读接口 / 写接口契约未出
-import { Button, Card, Flex, Form, Select, Tag, Typography, theme } from 'antd';
+import { Button, Card, ConfigProvider, Flex, Form, Select, Tag, Typography, theme } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
+import { statusColor } from '../recon/model.ts';
 import { DictName } from './DictName.tsx';
 import {
   DIFFS_URL,
@@ -135,7 +137,7 @@ export function ReconDiffsTab({ restoreScroll = false }: ReconDiffsTabProps): Re
       key: 'status',
       title: t.columns.status,
       render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>
+        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
           <DictName>{diffStatusLabel(row.status)}</DictName>
         </Tag>
       ),
@@ -153,47 +155,49 @@ export function ReconDiffsTab({ restoreScroll = false }: ReconDiffsTabProps): Re
     <Flex vertical gap={16}>
       <Typography.Text type="secondary">{t.note}</Typography.Text>
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
-              <Select<PayReconDiffType>
-                id={ids.type}
-                value={draft.type ?? null}
-                allowClear
-                virtual={false}
-                placeholder={payOrdersTexts.all}
-                style={{ width: 180 }}
-                options={DIFF_TYPES.map((item) => ({ value: item, label: diffTypeLabel(item) }))}
-                onChange={(value: PayReconDiffType | undefined) =>
-                  setDraft((previous) => ({ ...previous, type: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<ReconDiffStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={payOrdersTexts.all}
-                style={{ width: 180 }}
-                options={DIFF_STATUSES.map((item) => ({
-                  value: item,
-                  label: diffStatusLabel(item),
-                }))}
-                onChange={(value: ReconDiffStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{payOrdersTexts.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {payOrdersTexts.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
+                <Select<PayReconDiffType>
+                  id={ids.type}
+                  value={draft.type ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={payOrdersTexts.all}
+                  style={{ width: 180 }}
+                  options={DIFF_TYPES.map((item) => ({ value: item, label: diffTypeLabel(item) }))}
+                  onChange={(value: PayReconDiffType | undefined) =>
+                    setDraft((previous) => ({ ...previous, type: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
+                <Select<ReconDiffStatus>
+                  id={ids.status}
+                  value={draft.status ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={payOrdersTexts.all}
+                  style={{ width: 180 }}
+                  options={DIFF_STATUSES.map((item) => ({
+                    value: item,
+                    label: diffStatusLabel(item),
+                  }))}
+                  onChange={(value: ReconDiffStatus | undefined) =>
+                    setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+                  }
+                />
+              </Form.Item>
+              <Flex gap={8}>
+                <Button onClick={reset}>{payOrdersTexts.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {payOrdersTexts.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
       <PagedTable<PayReconDiff>
         read={read}

@@ -2,7 +2,16 @@
 // （X-3）、确认框文案（E-5）、列表提示（E-4）。
 import { expect, it } from 'vitest';
 import { settleBillsTexts as t } from '../../texts/settle-bills.ts';
-import { EMPTY_DRAFT, itemAmountText, listStart, platformLabel, roleLabel } from './model.ts';
+import {
+  BILL_STATUSES,
+  EMPTY_DRAFT,
+  batchStatusTone,
+  billStatusTone,
+  itemAmountText,
+  listStart,
+  platformLabel,
+  roleLabel,
+} from './model.ts';
 
 it('[AC-ADMUX-X-1-UNIT#1] 月结列表：地址里的待确认、状态、账单月区间与页码原样还原', () => {
   expect(
@@ -60,4 +69,20 @@ it('[AC-ADMUX-E-4-UNIT#1] 列表提示不再说确认、驳回等操作尚未接
   for (const word of ['确认', '驳回', '定时执行', '继续执行', '补充批次'])
     expect(t.listNotYet).not.toContain(word);
   expect(t.listWriteNotice).not.toContain('尚未接入');
+});
+
+it('[F1-08-TONE-UNIT#1] 账单与批次状态的标签颜色：等人处理为警示，进行中为处理中，完成为成功，已驳回为中性', () => {
+  expect(Object.fromEntries(BILL_STATUSES.map((code) => [code, billStatusTone(code)]))).toEqual({
+    generating: 'processing',
+    issued: 'warning',
+    scheduled: 'processing',
+    settling: 'processing',
+    settled: 'success',
+  });
+  expect(batchStatusTone('DRAFT')).toBe('warning');
+  expect(batchStatusTone('PARTIAL')).toBe('warning');
+  expect(batchStatusTone('CONFIRMED')).toBe('processing');
+  expect(batchStatusTone('EXECUTING')).toBe('processing');
+  expect(batchStatusTone('DONE')).toBe('success');
+  expect(batchStatusTone('CANCELLED')).toBe('default');
 });

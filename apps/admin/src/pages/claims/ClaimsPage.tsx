@@ -32,10 +32,10 @@ import {
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
-  type ThemeConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -96,16 +96,6 @@ interface Draft {
 }
 
 const ALL = 'all';
-
-// Filter card (AdmClaims): 36 high controls, small labels above them.
-const FILTER_THEME: ThemeConfig = {
-  components: {
-    Input: { controlHeight: 36 },
-    Select: { controlHeight: 36 },
-    Button: { controlHeight: 36 },
-    Form: { labelFontSize: 12, verticalLabelPadding: '0 0 4px' },
-  },
-};
 
 function draftOf(query: ClaimQuery): Draft {
   return {
@@ -346,7 +336,7 @@ function ClaimsList(): ReactElement {
                 overflowCount={Number.MAX_SAFE_INTEGER}
                 color={first ? token.colorWarning : token.colorFillSecondary}
                 style={{
-                  color: first ? token.colorTextLightSolid : token.colorTextSecondary,
+                  color: first ? token.colorBgContainer : token.colorTextSecondary,
                   boxShadow: 'none',
                 }}
               />

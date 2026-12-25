@@ -42,7 +42,7 @@ function valueOf(card: StatCard): ReactNode {
   return card.kind === 'money' ? (
     <MoneyText fen={card.fen} signed={card.signed === true} />
   ) : (
-    <span className="tabular-nums">{groupCount(card.value)}</span>
+    <span style={{ fontVariantNumeric: 'tabular-nums' }}>{groupCount(card.value)}</span>
   );
 }
 

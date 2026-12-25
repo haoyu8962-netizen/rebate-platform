@@ -105,10 +105,14 @@ export const messagesTexts = {
     `${code} 的这个渠道不能在后台开关（服务端拒绝），已恢复原值。`,
   switchNotReady: (code: string): string =>
     `${code} 的短信未就绪，不能打开：请先在「短信」页签登记并启用新配置。已刷新列表。`,
+  switchNotReadyStale: (code: string): string =>
+    `${code} 的短信未就绪，不能打开：请先在「短信」页签登记并启用新配置。列表重新读取失败，请刷新页面后再操作。`,
   switchBillingRefused: (code: string): string =>
     `${code} 打开短信需要先确认按条计费，开关没有成功，请重新操作。`,
   forbiddenWrite: '无权限执行这项操作（需要「通知渠道」权限），没有成功。',
   conflict: '这个编码已被他人修改，已刷新为最新内容，请核对后重试。',
+  /** Replaces the notices that say the list was refreshed when that refresh fails. */
+  conflictStale: '这个编码已被他人修改，列表重新读取失败，请刷新页面后再操作。',
   stepUpAgain: '动态码已失效，请重新验证。',
   confirm: {
     title: (code: string): string => `打开 ${code} 的短信？`,
@@ -169,6 +173,7 @@ export const messagesTexts = {
   discardFailed: '放弃新配置没有成功，请稍后重试。',
   enabled: (code: string, variant: string): string => `${code} · ${variant} 的新配置已启用。`,
   enableRefused: '只有测试已受理的新配置才能启用，已刷新列表。',
+  enableRefusedStale: '只有测试已受理的新配置才能启用。列表重新读取失败，请刷新页面后再操作。',
   enableFailed: '启用新配置没有成功，请稍后重试。',
   enableFundNeeded: '这是资金类编码：启用新配置需要「资金术语」权限，请让有该权限的同事启用。',
   enableOperation: (code: string, variant: string): string => `启用 ${code} · ${variant} 的新配置`,
@@ -261,5 +266,8 @@ export const messagesTexts = {
     noPhoneKept: '原配置继续生效。',
     failed: '测试发送没有完成，请稍后重试。',
     refused: '测试发送被拒绝：新配置可能已变化，已刷新列表。',
+    refusedStale: '测试发送被拒绝：新配置可能已变化。列表重新读取失败，请刷新页面后再操作。',
+    phoneUnread: '没读到你的验证手机号，请刷新页面后再试。',
+    phoneReading: '还在读取你的验证手机号，请稍等再试。',
   },
 } as const;

@@ -100,6 +100,22 @@ export const diffTypeLabel = (code: string): string => dictLabel('recon_diff_typ
 /** admin_dict.recon_diff_status.<code>, else the code. */
 export const diffStatusLabel = (code: string): string => dictLabel('recon_diff_status', code);
 
+/** antd preset Tag colour by pay order status (the text carries the meaning). */
+export function orderStatusTone(code: PayOrderStatus): 'success' | 'processing' | 'default' {
+  if (code === 'PENDING') return 'processing';
+  return code === 'PAID' ? 'success' : 'default';
+}
+/** antd preset Tag colour by refund status. */
+export function refundStatusTone(code: PayRefund['status']): 'success' | 'error' | 'processing' {
+  if (code === 'PROCESSING') return 'processing';
+  return code === 'SUCCESS' ? 'success' : 'error';
+}
+/** antd preset Tag colour by anomaly status (a plain string in the contract). */
+export function anomalyStatusTone(code: string): 'success' | 'warning' | 'default' {
+  if (code === 'open') return 'warning';
+  return code === 'refunded' ? 'success' : 'default';
+}
+
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept). */
 export function money(fen: number): string {
   return formatYuanAdmin(parseFen(fen));
@@ -156,7 +172,7 @@ export const EMPTY_ORDER_DRAFT: OrderDraft = {
   userId: '',
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Checks the draft before sending (user_id is a whole id, as the server checks). */
 export function checkOrderDraft(

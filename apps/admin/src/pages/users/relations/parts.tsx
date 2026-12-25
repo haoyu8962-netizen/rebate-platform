@@ -4,6 +4,7 @@ import { SafetyOutlined } from '@ant-design/icons';
 import { Button, Flex, Form, Input, Typography, theme } from 'antd';
 import type { ReactElement, ReactNode } from 'react';
 import { AdminApiError } from '../../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { rawCodePointLength } from '../../../text-length.ts';
 import { REASON_MAX } from '../model.ts';
@@ -27,11 +28,8 @@ export function fieldsOf(cause: unknown): readonly unknown[] {
 
 /** 不落在某个输入旁的失败：用 message.error 提示，已填内容保留，不自动重发。 */
 export function failureText(cause: unknown): string {
-  if (!(cause instanceof AdminApiError)) return t.failed;
-  if (cause.kind === 'network') return t.network;
-  if (cause.kind === 'parse' || cause.kind === 'http' || cause.httpStatus >= 500) return t.server;
-  if (cause.code === 10403) return t.forbidden;
-  return t.failed;
+  if (cause instanceof AdminApiError && cause.code === 10403) return t.forbidden;
+  return writeOutcomeUnknown(cause) ? t.unknown : t.failed;
 }
 
 export interface SummaryItem {

@@ -7,7 +7,6 @@ import {
   memo,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -23,6 +22,7 @@ import {
   EyeOutlined,
   UserOutlined,
 } from '@ant-design/icons';
+import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
   Avatar,
@@ -42,6 +42,7 @@ import {
 import { OTP_LENGTH, OtpInput } from '../../components/otp-input/index.ts';
 import type { AdminAuthProvider, LoginError, LoginSnapshot } from '../../providers/auth/index.ts';
 import type { AdminEnvironment } from '../../shell-options.ts';
+import { useFollowColorScheme } from '../../follow-color-scheme.ts';
 import { useReducedMotion } from '../../motion.ts';
 import { createAntdTheme } from '../../theme.ts';
 import { ensureMatchMedia } from './media-query.ts';
@@ -108,6 +109,9 @@ export function loginErrorText(error: LoginError, now = Date.now()): string {
 
 /** QR drawing size; the 148 × 148 frame (login.css) holds it with its quiet zone. */
 const QR_SIZE = 120;
+// Dark on light in both schemes: authenticator apps may not read an inverted code.
+const QR_INK = tokenValues.light.color.text.primary;
+const QR_PAPER = tokenValues.light.color.background.surface;
 
 function groupSecret(secret: string): string {
   return (secret.match(/.{1,4}/g) ?? []).join(' ');
@@ -383,10 +387,11 @@ export function LoginPage({
   // The login page also renders on its own (outside the app's ConfigProvider).
   // Reduced motion (规划/03 §10.6 第 8 条) switches antd motion off here too.
   const reducedMotion = useReducedMotion();
-  const theme = useMemo(() => {
+  const [theme, setTheme] = useState(() => {
     ensureMatchMedia();
     return createAntdTheme(document.documentElement, { reducedMotion });
-  }, [reducedMotion]);
+  });
+  useFollowColorScheme(setTheme, reducedMotion);
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
@@ -719,6 +724,7 @@ export function LoginPage({
                 role="img"
                 aria-label={loginText('bind.qr_label')}
                 data-drawn={secret === undefined ? undefined : ''}
+                style={secret === undefined ? undefined : { backgroundColor: QR_PAPER }}
               >
                 {/* Drawn only from this account's current URI; nothing before the secret. */}
                 {secret === undefined ? null : (
@@ -727,7 +733,7 @@ export function LoginPage({
                     type="svg"
                     errorLevel="M"
                     bordered={false}
-                    color="currentColor"
+                    color={QR_INK}
                     bgColor="transparent"
                     size={QR_SIZE}
                     aria-hidden="true"

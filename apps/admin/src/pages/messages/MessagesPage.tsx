@@ -102,7 +102,8 @@ function MessagesContent({
     address.initial['tab'] === 'sms' ? 'sms' : 'channels',
   );
   const [focus, setFocus] = useState<string>();
-  const [phone, setPhone] = useState<string | null>(null);
+  const [phone, setPhone] = useState<string | null | undefined>(undefined);
+  const [phoneUnread, setPhoneUnread] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const noticeId = useRef(0);
   useEffect(() => {
@@ -162,20 +163,23 @@ function MessagesContent({
     [getProvider],
   );
 
+  /** Resolves to false only when the list on screen could not be refreshed. */
   const load = useCallback(
-    (first: boolean) => {
+    (first: boolean): Promise<boolean> => {
       const request = ++listSequence.current;
       return call<{ items: ChannelItem[] }>({ url: LIST_URL, method: 'get' }).then(
         (data) => {
-          if (request !== listSequence.current) return;
+          if (request !== listSequence.current) return true;
           show(data.items);
           setStatus('ready');
+          return true;
         },
         (cause: unknown) => {
-          if (request !== listSequence.current) return;
+          if (request !== listSequence.current) return true;
           if (codeOf(cause) === 10403) setStatus('forbidden');
           // 重新读取失败时保留已显示的列表（各写操作已各自提示）。
           else if (first) setStatus('failed');
+          return false;
         },
       );
     },
@@ -196,7 +200,8 @@ function MessagesContent({
         if (live) setPhone(me.verify_phone_masked);
       },
       () => {
-        // 读不到时按没有验证手机号处理：测试发送前提示先登记。
+        // 读不到时也不发测试短信，但提示「没读到」，不说没登记。
+        if (live) setPhoneUnread(true);
       },
     );
     return () => {
@@ -218,11 +223,21 @@ function MessagesContent({
     [show],
   );
 
-  const reload = useCallback(() => void load(false), [load]);
+  const reload = useCallback(
+    (onStale?: () => void) => {
+      void load(false).then((fresh) => {
+        if (!fresh) onStale?.();
+      });
+    },
+    [load],
+  );
 
   const conflict = () => {
     notify('warning', t.conflict);
-    reload();
+    reload(() => {
+      notify('warning', t.conflictStale);
+      setDrawerNotice((shown) => (shown === t.conflict ? t.conflictStale : shown));
+    });
   };
 
   const closeDrawer = () => {
@@ -366,6 +381,11 @@ function MessagesContent({
         run: (token) => void register(code, variant, draft, test, token),
         onCancel: () => showDialog(undefined),
       });
+    if (test && phone === undefined) {
+      // 没读到（或还在读）时分不清会不会真发短信，不能跳过发送确认；抽屉与已填内容保留。
+      setDrawerNotice(phoneUnread ? t.test.phoneUnread : t.test.phoneReading);
+      return;
+    }
     const item = current(code);
     if (!test || phone === null || item === undefined) {
       // 只改预览正文直接保存；没有验证手机号时仍存为「待测试」、不发（D10-339 ⑤）。
@@ -421,7 +441,7 @@ function MessagesContent({
       if (failure === 20902) conflict();
       else if (failure === 20001) {
         notify('error', t.test.refused);
-        reload();
+        reload(() => notify('error', t.test.refusedStale));
       } else if (failure === 10403) notify('error', t.forbiddenWrite);
       else notify('error', t.test.failed);
     }
@@ -432,6 +452,10 @@ function MessagesContent({
     if (item === undefined) return;
     const next = testDialog(item, variant, 'row');
     if (next === undefined) return;
+    if (phone === undefined) {
+      notify('error', phoneUnread ? t.test.phoneUnread : t.test.phoneReading);
+      return;
+    }
     // 页面读到没有验证手机号：直接弹「先登记验证手机号」，不要动态码、不请求。
     showDialog(phone === null ? { ...next, view: 'noPhone', saved: false } : next);
   };
@@ -493,7 +517,7 @@ function MessagesContent({
       if (failure === 20902) conflict();
       else if (failure === 20001) {
         notify('error', t.enableRefused);
-        reload();
+        reload(() => notify('error', t.enableRefusedStale));
       } else if (failure === 10403) notify('error', t.forbiddenWrite);
       else notify('error', t.enableFailed);
     }
@@ -654,7 +678,7 @@ function MessagesContent({
       {dialog === undefined || stepUp.open ? null : (
         <TestSendModal
           dialog={dialog}
-          phone={phone}
+          phone={phone ?? null}
           onSend={send}
           onClose={() => {
             const open = dialogRef.current;

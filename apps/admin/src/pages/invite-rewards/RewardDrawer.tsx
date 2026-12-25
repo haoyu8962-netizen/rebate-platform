@@ -2,7 +2,7 @@
 // shown as the server answered (never the list row's older copy). 30701 shows 「无记录」; nothing
 // is resent by itself; no write operation.
 import { useDataProvider } from '@refinedev/core';
-import { Button, Descriptions, Drawer, Empty, Result, Typography, theme } from 'antd';
+import { Button, Descriptions, Drawer, Empty, Result, Tag, Typography, theme } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { inviteRewardsTexts as t } from '../../texts/invite-rewards.ts';
@@ -14,6 +14,7 @@ import {
   rewardUrl,
   skipReasonLabel,
   statusLabel,
+  statusTone,
   voidReasonLabel,
   type Reward,
 } from './model.ts';
@@ -146,7 +147,15 @@ export function RewardDrawer({ inviteeId, onClose }: RewardDrawerProps): ReactEl
             label: t.detail.triggeredAt,
             children: beijingTime(reward.triggered_at),
           },
-          { key: 'status', label: t.detail.status, children: statusLabel(reward.status) },
+          {
+            key: 'status',
+            label: t.detail.status,
+            children: (
+              <Tag color={statusTone(reward.status)} style={{ marginInlineEnd: 0 }}>
+                {statusLabel(reward.status)}
+              </Tag>
+            ),
+          },
           ...(reward.status === 'voided'
             ? [
                 {

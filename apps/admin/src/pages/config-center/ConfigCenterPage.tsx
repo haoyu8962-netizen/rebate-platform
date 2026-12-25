@@ -26,10 +26,11 @@ import {
 } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
-import { configCenterTexts as t } from '../../texts/config-center.ts';
+import { configCenterTexts as t, configSearchTexts } from '../../texts/config-center.ts';
 import { BatchDrawer } from './BatchDrawer.tsx';
 import { ConfirmModal } from './ConfirmModal.tsx';
 import { InviteBudgetCard } from './InviteBudgetCard.tsx';
@@ -386,15 +387,17 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
   const group: GroupId =
     selected ?? groupIds.find((id) => (counts.get(id) ?? 0) > 0) ?? GROUP_IDS[0];
   const groupRows = useMemo(() => rows.filter((row) => groupOf(row) === group), [rows, group]);
+  const query = search.trim().toLowerCase();
+  // A search covers every group; without one the list is the selected group.
+  const searching = query !== '';
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
     if (query === '') return groupRows;
-    return groupRows.filter(
+    return rows.filter(
       (row) =>
         row.key.toLowerCase().includes(query) ||
         (nameOf(row.key) ?? '').toLowerCase().includes(query),
     );
-  }, [groupRows, search]);
+  }, [rows, groupRows, query]);
   const batchRows = groupRows.filter((row) => editable(row, access) && !unconfirmed.has(row.key));
 
   const drawerRow = drawerKey === undefined ? undefined : rows.find((row) => row.key === drawerKey);
@@ -465,7 +468,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
     {
       key: 'item',
       title: t.columns.item,
-      width: 232,
+      width: 184,
       render: (_, row) => (
         <Flex vertical gap={2}>
           {nameOf(row.key) === null ? null : (
@@ -474,13 +477,18 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
           <Typography.Text type="secondary" style={{ ...code, overflowWrap: 'anywhere' }}>
             {row.key}
           </Typography.Text>
+          {searching ? (
+            <Typography.Text type="secondary" style={small}>
+              {configSearchTexts.group(groupLabel(groupOf(row)))}
+            </Typography.Text>
+          ) : null}
         </Flex>
       ),
     },
     {
       key: 'current',
       title: t.columns.current,
-      width: 160,
+      width: 124,
       render: (_, row) => (
         <Flex align="center" gap={6} wrap>
           <Typography.Text {...(row.value === null ? { type: 'secondary' as const } : {})}>
@@ -512,7 +520,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
     {
       key: 'scope',
       title: t.columns.scope,
-      width: 112,
+      width: 88,
       render: (_, row) => <Typography.Text>{scopeOf(row.key)}</Typography.Text>,
     },
     {
@@ -524,7 +532,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
     {
       key: 'updated',
       title: t.columns.updated,
-      width: 144,
+      width: 130,
       render: (_, row) => (
         <Flex vertical gap={2}>
           <Typography.Text>{authorOf(row.updated_by)}</Typography.Text>
@@ -600,17 +608,14 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
   } else {
     body = (
       <Flex gap={16} align="flex-start">
-        <Card
-          style={{ width: 240, flex: 'none', boxShadow: token.boxShadowTertiary }}
-          styles={{ body: { padding: 12 } }}
-        >
+        <Card style={{ width: 240, flex: 'none' }} styles={{ body: { padding: 12 } }}>
           <Flex vertical gap={8}>
             <Typography.Text type="secondary" style={{ ...small, paddingInline: 12 }}>
               {t.groupsTitle}
             </Typography.Text>
             <Menu
               mode="inline"
-              selectedKeys={[group]}
+              selectedKeys={searching ? [] : [group]}
               style={{ borderInlineEnd: 0, background: token.colorBgContainer }}
               onClick={({ key }) => {
                 setSelected(key as GroupId);
@@ -641,30 +646,33 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
           </Flex>
         </Card>
         <Flex vertical gap={16} style={{ flex: 1, minWidth: 0 }}>
-          <Card style={{ boxShadow: token.boxShadowTertiary }}>
+          <Card>
             <Flex justify="space-between" align="center" gap={16} wrap>
               {/* The description wraps in its own column; the search stays beside it while it fits. */}
               <Flex vertical gap={4} style={{ flex: '1 1 280px', minWidth: 0 }}>
                 <Typography.Title level={5} style={{ margin: 0 }}>
-                  {groupLabel(group)}
+                  {searching ? configSearchTexts.title : groupLabel(group)}
                 </Typography.Title>
                 <Typography.Text type="secondary" style={small}>
-                  {groupDescription}
+                  {searching ? configSearchTexts.count(filtered.length) : groupDescription}
                 </Typography.Text>
               </Flex>
               <Flex gap={8} align="center" style={{ flex: 'none' }}>
-                <Input
-                  allowClear
-                  prefix={<SearchOutlined aria-hidden />}
-                  placeholder={t.searchPlaceholder}
-                  aria-label={t.searchLabel}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  style={{ width: 260 }}
-                />
+                <ConfigProvider theme={FILTER_THEME}>
+                  <Input
+                    allowClear
+                    prefix={<SearchOutlined aria-hidden />}
+                    placeholder={t.searchPlaceholder}
+                    aria-label={t.searchLabel}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    style={{ width: 260 }}
+                  />
+                </ConfigProvider>
                 {batchRows.length > 1 ? (
                   <Button
-                    disabled={locked || pending !== undefined}
+                    // A batch belongs to one group (one permission): not over search results.
+                    disabled={searching || locked || pending !== undefined}
                     onClick={() => {
                       setNotice(undefined);
                       setBatchOpen(true);
@@ -678,12 +686,15 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
           </Card>
           {group === 'invite' && access.can('fund.view') ? (
             // Budget used and the record subpage: fund.view only (BR-INV-24 ④, F-ADM-27).
-            <InviteBudgetCard
-              rows={groupRows}
-              onOpenRecords={() => void navigate(INVITE_REWARDS_PATH)}
-            />
+            // Hidden, not unmounted, during a search: coming back sends no new request.
+            <div hidden={searching}>
+              <InviteBudgetCard
+                rows={groupRows}
+                onOpenRecords={() => void navigate(INVITE_REWARDS_PATH)}
+              />
+            </div>
           ) : null}
-          {group === 'withdraw' ? (
+          {group === 'withdraw' && !searching ? (
             <Alert
               role="note"
               type="info"
@@ -699,34 +710,19 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
           ) : null}
           {filtered.length === 0 ? (
             <Card>
-              <Empty description={groupRows.length === 0 ? t.groupEmpty : t.filteredEmpty} />
+              <Empty description={searching ? t.filteredEmpty : t.groupEmpty} />
             </Card>
           ) : (
-            <ConfigProvider
-              theme={{
-                components: {
-                  Table: {
-                    headerBg: token.colorInfoBg,
-                    headerColor: token.colorTextSecondary,
-                    cellPaddingBlock: 12,
-                  },
-                },
-              }}
-            >
-              <Card
-                styles={{ body: { padding: 0 } }}
-                style={{ overflow: 'hidden', boxShadow: token.boxShadowTertiary }}
-              >
-                <Table<ConfigRow>
-                  rowKey="key"
-                  columns={columns}
-                  dataSource={filtered}
-                  pagination={false}
-                  tableLayout="fixed"
-                  scroll={{ x: 876 }}
-                />
-              </Card>
-            </ConfigProvider>
+            <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
+              <Table<ConfigRow>
+                rowKey="key"
+                columns={columns}
+                dataSource={filtered}
+                pagination={false}
+                tableLayout="fixed"
+                scroll={{ x: 754 }}
+              />
+            </Card>
           )}
         </Flex>
       </Flex>

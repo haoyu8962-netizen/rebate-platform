@@ -24,6 +24,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
 import { useBackToList } from '../../layout/list-memory.tsx';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -42,12 +43,15 @@ import {
   orderRefundable,
   orderResolveUrl,
   orderStatusLabel,
+  orderStatusTone,
   orderUrl,
   outcomeUnknown,
   RESOLVE_BODY,
+  UUID,
   refundReasonLabel,
   refundState,
   refundStatusLabel,
+  refundStatusTone,
   type PayOrder,
   type PayOrderDetail,
   type PayOrderResolveResult,
@@ -260,7 +264,7 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
       key: 'status',
       title: t.refundColumns.status,
       render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>
+        <Tag color={refundStatusTone(row.status)} style={{ marginInlineEnd: 0 }}>
           <DictName>{refundStatusLabel(row.status)}</DictName>
         </Tag>
       ),
@@ -273,9 +277,13 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
     {
       key: 'operator',
       title: t.refundColumns.operator,
-      render: (_, row) => (
-        <span style={{ ...code, fontSize: token.fontSizeSM }}>{orDash(row.operator)}</span>
-      ),
+      // An operator that is not an id is short and shown as it is.
+      render: (_, row) =>
+        UUID.test(row.operator) ? (
+          <IdText value={row.operator} />
+        ) : (
+          <span style={code}>{orDash(row.operator)}</span>
+        ),
     },
     {
       key: 'created',
@@ -404,7 +412,7 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
                 label: f.status,
                 children: (
                   <Flex wrap gap={4}>
-                    <Tag style={{ marginInlineEnd: 0 }}>
+                    <Tag color={orderStatusTone(order.status)} style={{ marginInlineEnd: 0 }}>
                       <DictName>{orderStatusLabel(order.status)}</DictName>
                     </Tag>
                     {refunded === 'none' ? null : (
@@ -440,16 +448,12 @@ function DetailContent({ access, payOrderId }: PayOrderDetailPageProps): ReactEl
               {
                 key: 'bizRef',
                 label: f.bizRef,
-                children: (
-                  <span style={{ ...code, fontSize: token.fontSizeSM }}>{order.biz_ref}</span>
-                ),
+                children: <span style={code}>{order.biz_ref}</span>,
               },
               {
                 key: 'user',
                 label: f.user,
-                children: (
-                  <span style={{ ...code, fontSize: token.fontSizeSM }}>{order.user_id}</span>
-                ),
+                children: <IdText value={order.user_id} />,
               },
               {
                 key: 'amount',

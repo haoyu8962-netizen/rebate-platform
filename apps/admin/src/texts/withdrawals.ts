@@ -164,8 +164,8 @@ export const withdrawalsTexts = {
     attemptsNone: '暂无转账尝试',
     attemptKind: '类型',
     attemptResult: '结果',
-    attemptCode: '结果码',
-    attemptSubCode: '子结果码',
+    attemptCode: '响应码',
+    attemptSubCode: '响应子码',
     attemptAt: '时间',
     holds: '生效的提现冻结',
     holdsNone: '无生效的提现冻结',
@@ -175,7 +175,7 @@ export const withdrawalsTexts = {
     holdUntil: '冻结至',
     holdUntilReleased: '解除前一直有效',
     history: '处理记录',
-    historyNote: '提现单没有单独的状态历史表，以下为单据上记录的各时间点。',
+    historyNote: '以下为单据上记录的各时间点。',
     historyCreated: '申请',
     historyRisk: '风险标签计算',
     historyDecided: '自动到账判定',
@@ -459,7 +459,7 @@ export const withdrawalsTexts = {
   /** 「打款队列」「结果待确认」与打款记录抽屉（规格 admin-payouts.md，只读）。 */
   payouts: {
     readOnlyNotice:
-      '持 payout.execute 时可勾选待执行的单【执行所选】；持 fund.cash_entry 时可录入企业支付宝余额与微信运营账户余额；持 switch.payout 或 switch.all 时可【暂停队列】【解除暂停】，并在已暂停的通道卡上【解除通道暂停】；结果待确认的单在提现单详情处置。',
+      '可在此执行打款、录入余额、暂停或恢复队列，操作按钮按你的账号权限显示；结果待确认的单在提现单详情处置。',
     overviewLoading: '正在读取打款概览…',
     overviewFailed: '打款概览读取失败',
     overviewFailedDescription: '网络错误或服务异常，点【重试】重新读取。',
@@ -822,7 +822,7 @@ export const withdrawalsTexts = {
     masterLoading: '读取中…',
     masterFailed: '读取失败',
     masterNote:
-      '总开关在本页只读。紧急开关页只能关闭总开关（需 switch.all）；开启不在控制台办理，须先满足下方「开启前置检查」并经负责人确认。',
+      '总开关在本页只读。紧急开关页只能关闭总开关（需要相应权限）；开启不在控制台办理，须先满足下方「开启前置检查」并经负责人确认。',
     switchEntry: '去紧急开关页',
     noAuto: '不自动到账',
     noAutoNote: '花卷云只有这一个选项，本页只读。',
@@ -849,10 +849,10 @@ export const withdrawalsTexts = {
     checksIntro:
       '把总开关改为开启之前，系统逐项校验下列条目，任一条不成立都不能开启；开启须经负责人确认，不在控制台办理（紧急开关页只能关闭总开关）。本页只列条目，不显示校验结果。',
     checks: [
-      '单笔与单日限额（BR-WDR-22 ②）须在规划/09 判为支持',
-      '失败码与查询状态（BR-WDR-22 ⑤）须在规划/09 判为支持',
-      '按日账单含 out_biz_no（BR-WDR-22 ⑧）须在规划/09 判为支持',
-      '每日通道对账（BR-WDR-23）须已连续跑通，天数由负责人在开启时定',
+      '单笔与单日限额须先核实通道支持',
+      '失败码与查询状态须先核实通道支持',
+      '按日账单须先核实含 out_biz_no',
+      '每日通道对账须已连续跑通，天数由负责人在开启时定',
     ],
     save: '保存',
     noChange: '没有改动，无需保存。',

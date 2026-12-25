@@ -129,9 +129,8 @@ function ExpiryLine({ auth, endsAt }: ExpiryLineProps): ReactElement {
         type="warning"
         showIcon
         role="timer"
-        className="tabular-nums"
         message={text}
-        style={{ boxShadow: token.boxShadowSecondary }}
+        style={{ boxShadow: token.boxShadowSecondary, fontVariantNumeric: 'tabular-nums' }}
       />
     </Flex>
   );
@@ -216,7 +215,7 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
       <Flex vertical gap={12}>
         <Typography.Text
           strong
-          className="tabular-nums"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
           {...(idle ? {} : { type: 'danger' as const })}
         >
           {remaining}

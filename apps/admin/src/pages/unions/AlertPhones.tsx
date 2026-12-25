@@ -5,6 +5,7 @@ import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Form, Input, List, Modal, Typography } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DelayedSpin } from '../../components/loading/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -180,9 +181,10 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
   let content: ReactElement;
   if (status === 'loading') {
     content = (
-      <Typography.Text type="secondary" role="status">
-        {t.phones.loading}
-      </Typography.Text>
+      <Flex align="center" gap={8} role="status">
+        <DelayedSpin size="small" />
+        <Typography.Text type="secondary">{t.phones.loading}</Typography.Text>
+      </Flex>
     );
   } else if (status === 'forbidden') {
     content = <Typography.Text type="secondary">{t.noPermissionAction}</Typography.Text>;
@@ -349,9 +351,13 @@ function AddPhoneDialog({
       title={t.phones.addTitle}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy && phone === '' && reason === ''}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button key="submit" type="primary" disabled={busy} onClick={submit}>
@@ -448,9 +454,13 @@ function RemovePhoneDialog({
       title={t.phones.removeTitle}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button key="submit" type="primary" danger disabled={busy} onClick={submit}>

@@ -28,6 +28,7 @@
 // 资金评审（D10-2050）：没有无交互角色却带点击 / 按键处理的元素（时段用原生下拉、标签用原生勾选框），
 // 也没有任何把金额、默认值或当前时间填进输入框的入口。
 import type { Schema } from '@couli/contracts-ts';
+import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
@@ -880,31 +881,40 @@ export function AutoPayoutSettings({
   };
 
   if (load === 'forbidden')
-    return <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />;
+    return (
+      <Card>
+        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      </Card>
+    );
   if (load === 'failed' && items.length === 0)
     return (
-      <Result
-        status="error"
-        title={t.loadFailedTitle}
-        subTitle={t.loadFailedDescription}
-        extra={
-          <Button
-            type="primary"
-            onClick={() => {
-              setLoad('loading');
-              setAttempt((value) => value + 1);
-            }}
-          >
-            {t.retry}
-          </Button>
-        }
-      />
+      <Card>
+        <Result
+          status="error"
+          title={t.loadFailedTitle}
+          subTitle={t.loadFailedDescription}
+          extra={
+            <Button
+              type="primary"
+              icon={<ReloadOutlined aria-hidden />}
+              onClick={() => {
+                setLoad('loading');
+                setAttempt((value) => value + 1);
+              }}
+            >
+              {t.retry}
+            </Button>
+          }
+        />
+      </Card>
     );
   if (load === 'loading' && items.length === 0)
     return (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
+      <Card>
+        <Typography.Text type="secondary" role="status">
+          {t.loading}
+        </Typography.Text>
+      </Card>
     );
 
   return (
@@ -1204,7 +1214,8 @@ function TimeField(
         aria-invalid={error === undefined ? undefined : true}
         style={{
           minWidth: 160,
-          height: token.controlHeight,
+          height: token.controlHeightLG,
+          font: 'inherit',
           paddingInline: token.paddingSM,
           borderRadius: token.borderRadius,
           border: `1px solid ${error === undefined ? token.colorBorder : token.colorError}`,

@@ -1,5 +1,5 @@
 import { CheckCircleOutlined, WarningOutlined } from '@ant-design/icons';
-import { Tag, theme } from 'antd';
+import { Tag } from 'antd';
 import type { ReactNode } from 'react';
 
 export function StatusTag({
@@ -9,9 +9,9 @@ export function StatusTag({
   readonly tone?: 'neutral' | 'success' | 'warning' | 'error';
   readonly children: ReactNode;
 }) {
-  const { token } = theme.useToken();
   return (
     <Tag
+      color={tone === 'neutral' ? 'default' : tone}
       bordered={false}
       icon={
         tone === 'success' ? (
@@ -20,25 +20,6 @@ export function StatusTag({
           <WarningOutlined aria-hidden />
         ) : undefined
       }
-      style={{
-        color:
-          tone === 'success'
-            ? token.colorSuccess
-            : tone === 'warning'
-              ? token.colorWarning
-              : tone === 'error'
-                ? token.colorError
-                : token.colorTextSecondary,
-        background:
-          tone === 'success'
-            ? 'var(--color-status-success-background)'
-            : tone === 'warning'
-              ? 'var(--color-status-warning-background)'
-              : tone === 'error'
-                ? 'var(--color-status-error-background)'
-                : token.colorInfoBg,
-        borderRadius: token.borderRadiusSM * 4,
-      }}
     >
       {children}
     </Tag>

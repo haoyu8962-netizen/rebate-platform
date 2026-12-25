@@ -73,7 +73,7 @@ export const noPermissionTexts = {
   viewReports: '查看报表',
   availableTitle: '现在可以做的',
   reportsTitle: '报表',
-  reportsDescription: '转链与成交漏斗、Agent 看板登录即可看；资金看板要有资金查看权限',
+  reportsDescription: '报表页还在开发，上线后在这里查看',
   auditLogsTitle: '操作日志',
   auditLogsDescription: '只能看本人的操作记录；看全部人的日志要有查看全部操作日志的权限',
   accountInfo: (username: string, displayName: string, count: number): string =>

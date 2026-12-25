@@ -98,6 +98,12 @@ export function statusLabel(status: RewardStatus): string {
   return lookup(t.status, status);
 }
 
+/** antd preset Tag colour by status (the text carries the meaning). */
+export function statusTone(status: RewardStatus): 'success' | 'processing' | 'default' {
+  if (status === 'processed') return 'success';
+  return status === 'qualified' || status === 'deferred' ? 'processing' : 'default';
+}
+
 export function resultLabel(result: PartyResult | null): string {
   return result === null ? t.noResult : lookup(t.result, result);
 }
@@ -128,12 +134,4 @@ export function inviterParty(reward: Reward): string {
 
 export function inviteeParty(reward: Reward): string {
   return partyLabel(reward.invitee_result, reward.invitee_skip_reason);
-}
-
-/** Status with the void reason of a voided record: 「已作废 · 触发订单被扣回」. */
-export function statusWithReason(reward: Reward): string {
-  const shown = statusLabel(reward.status);
-  return reward.status === 'voided' && reward.void_reason !== null
-    ? `${shown}${t.separator}${voidReasonLabel(reward.void_reason)}`
-    : shown;
 }

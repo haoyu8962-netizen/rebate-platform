@@ -7,6 +7,7 @@ export const inviteRewardsTexts = {
   back: '返回配置中心',
   dash: '—',
   description: '只读：每位被邀请人至多一条记录；手机号已脱敏，金额为每方金额。',
+  listTitle: '记录列表',
   loading: '正在加载发放记录…',
   empty: '暂无发放记录',
   filteredEmpty: '没有符合条件的发放记录',

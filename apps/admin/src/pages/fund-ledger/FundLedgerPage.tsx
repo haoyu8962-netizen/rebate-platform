@@ -9,6 +9,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -22,6 +23,7 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { fundLedgerTexts as t } from '../../texts/fund-ledger.ts';
@@ -370,20 +372,22 @@ function FundLedgerContent(): ReactElement {
       <LedgerTitle />
       <ReadOnlyNotice />
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            {dayItem('from')}
-            {dayItem('to')}
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              {dayItem('from')}
+              {dayItem('to')}
+              <Flex gap={8}>
+                <Button onClick={reset}>{t.filter.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {t.filter.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
-      <Alert type="info" role="note" message={t.snapshotNotice} />
+      <Alert type="info" showIcon role="note" message={t.snapshotNotice} />
       {body}
     </Flex>
   );
