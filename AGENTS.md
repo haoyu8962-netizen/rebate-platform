@@ -88,7 +88,7 @@
 
 <!-- risk-table:end -->
 
-默认分工（负责人 2026-10-05，`ops/approvals.yaml` 第 19 条；规划/11 §1.1）：主实现一律是 Claude Opus 5.5 子代理（模型 `claude-opus-5-5`，在任务 worktree 里，不提交）；Codex 在实现前写规则 / 验收测试和只抛 `NotImplemented` 的骨架（经 `tools/agent/codex-run.sh impl`），先红由编排者在隔离容器里核对，再以新只读会话做对抗评审（模型 gpt-6.3-astra，负责人 2026-12-22；推理档位默认 medium，`ops/approvals.yaml` 第 52 条）；2026-10-09 起（`ops/approvals.yaml` 第 27 条）各风险级的代码评审都只跑 Codex 这一家，RV2 不再另派 Claude 新子代理评审；Codex 写的规则测试仍由 Claude 新子代理过审。2026-10-21 起（`ops/approvals.yaml` 第 36 条）Codex 不可用或额度不足时，写规则测试与对抗评审（含 money / contract / general / spec-test）改由无上下文的独立 Claude 子代理经 `tools/agent/claude-run.sh` 承担（每次 `claude -p` 新会话，与写实现的不是同一上下文；写测试前台账 `tester` 先改为 `claude-independent`），证据如实记为 `claude-independent`、不得记成 `codex`；Codex 能用时仍优先 Codex。Codex 沙箱里只做不执行测试的静态检查，Codex 生成的任何可执行内容都不在宿主运行；实现子代理只经 `tools/ops/verify-container.sh <编号> --fast` 在容器里跑 `verify:fast`。派工细节见 `tools/agent/README.md`。
+默认分工（负责人 2026-10-05，`ops/approvals.yaml` 第 19 条；规划/11 §1.1）：主实现一律是 Claude 子代理（在任务 worktree 里，不提交；型号由负责人或编排在派工时定，默认最新的 Opus，不在仓库里写死，证据如实记录实际型号，负责人 2026-12-25，`ops/approvals.yaml` 第 299 条）；Codex 在实现前写规则 / 验收测试和只抛 `NotImplemented` 的骨架（经 `tools/agent/codex-run.sh impl`），先红由编排者在隔离容器里核对，再以新只读会话做对抗评审（型号不写死：由 `CODEX_MODEL` 指定，不设用 gpt-6.3-astra，证据如实记录实际跑的 `gpt-…` 型号，2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条；推理档位默认 medium，`ops/approvals.yaml` 第 52 条）；2026-10-09 起（`ops/approvals.yaml` 第 27 条）各风险级的代码评审都只跑 Codex 这一家，RV2 不再另派 Claude 新子代理评审；Codex 写的规则测试仍由 Claude 新子代理过审。2026-10-21 起（`ops/approvals.yaml` 第 36 条）Codex 不可用或额度不足时，写规则测试与对抗评审（含 money / contract / general / spec-test）改由无上下文的独立 Claude 子代理经 `tools/agent/claude-run.sh` 承担（每次 `claude -p` 新会话，与写实现的不是同一上下文；写测试前台账 `tester` 先改为 `claude-independent`），证据如实记为 `claude-independent`、不得记成 `codex`；Codex 能用时仍优先 Codex。Codex 沙箱里只做不执行测试的静态检查，Codex 生成的任何可执行内容都不在宿主运行；实现子代理只经 `tools/ops/verify-container.sh <编号> --fast` 在容器里跑 `verify:fast`。派工细节见 `tools/agent/README.md`。
 
 ## 4. 硬规则
 
@@ -142,7 +142,7 @@
 - 任务 worktree 放 `../couli-runs/worktrees/<任务编号>`，分支 `task/<任务编号>`；运行产物都在 `../couli-runs/`，不入库。
 - Codex 只经 `tools/agent/codex-run.sh` 调用，不直接运行 `codex exec`；写测试与评审用的独立 Claude 子代理只经 `tools/agent/claude-run.sh` 调用（第 36 条）。
 - 应用代码日志只走 pino（`console` 只允许出现在 `tools/**` 与 `**/scripts/**`）；Shell 脚本要兼容 macOS bash 3.2，路径一律加引号（仓库路径含中文）。
-- 嵌套规则文件 `<目录>/AGENTS.md`（≤60 行）与同目录只有一行 `@AGENTS.md` 的 `CLAUDE.md` 成对出现，不写数值和公式。
+- 嵌套规则文件 `<目录>/AGENTS.md`（建议 ≤60 行，超过只提示、不拦，2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条）与同目录只有一行 `@AGENTS.md` 的 `CLAUDE.md` 成对出现，不写数值和公式。
 - 还不能做的事写成 `TODO(规划/11 §<节>): <内容> — blocked on <原因>`，不留假装能用的文件。
 
 ## 10. 技术栈、开发约束、测试要求（指针）

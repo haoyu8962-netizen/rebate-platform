@@ -1,4 +1,5 @@
-// AGENTS.md / CLAUDE.md pairing and line caps (规划/11 §5.1, §5.5).
+// AGENTS.md / CLAUDE.md pairing (规划/11 §5.1, §5.5); a file longer than suggested only
+// gets a notice (ops/approvals.yaml id 300).
 import { agentsPairCheck } from './lib/checks.ts';
 import { UsageError, parseArgs, report, resolveRoot, runCli } from './lib/cli.ts';
 import { listTreeFiles } from './lib/tree.ts';

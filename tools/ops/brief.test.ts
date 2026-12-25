@@ -4,9 +4,14 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { repoRoot } from '../lib/paths.ts';
 import { listTaskIds, loadTask } from '../lib/task-file.ts';
 import {
+  ADVISED_BRIEF_BYTES,
   agentsFilesFor,
+  briefSizeNotice,
+  COMPACT_HOPS_BYTES,
+  COMPACT_HOPS_NOTE,
+  FAILURE_TAIL_BYTES,
+  FAILURE_TAIL_LINES,
   generateBrief,
-  MAX_BRIEF_BYTES,
   ruleTestFiles,
   sectionSizes,
 } from './brief.ts';
@@ -472,45 +477,60 @@ it('[D10-2406] the review brief carries no local-command rule; the three other p
   expect(review).not.toContain('本机只许');
 });
 
-it('refuses a brief over 24 KB and tells that the task must be split', () => {
-  writeFiles(root, { 'packages/huge/AGENTS.md': `# huge\n\n${'规则'.repeat(5000)}\n` });
+it('[approvals 300] a brief over 24 KB is written in full; the notice names the size of each section', () => {
+  const rules = `# huge\n\n${'规则'.repeat(5000)}`;
+  writeFiles(root, { 'packages/huge/AGENTS.md': `${rules}\n` });
   const out = join(base, 'runs', 'X1-02', 'brief.md');
-  expect(() => generateBrief('X1-02', opts())).toThrow(
-    /超过上限 24576 字节（24KB）：任务 X1-02 该拆小[\s\S]*各节字节数：0\. 文件头 \d+；1\. 目标 \d+；[\s\S]*5\. 必须遵守的仓库规则 3\d{4}；[\s\S]*8\. 输出 \d+$/,
+  expect(generateBrief('X1-02', opts())).toBe(out);
+  const text = readFileSync(out, 'utf8');
+  expect(Buffer.byteLength(text, 'utf8')).toBeGreaterThan(ADVISED_BRIEF_BYTES);
+  expect(text).toContain(rules);
+  expect(briefSizeNotice(text)).toMatch(
+    /^notice: 任务书 \d+ 字节，超过建议的 24576 字节（24KB）；只是提示，[\s\S]*各节字节数：0\. 文件头 \d+；1\. 目标 \d+；[\s\S]*5\. 必须遵守的仓库规则 3\d{4}；[\s\S]*8\. 输出 \d+$/,
   );
-  expect(existsSync(out)).toBe(false);
-  expect(MAX_BRIEF_BYTES).toBe(24576);
+  expect(ADVISED_BRIEF_BYTES).toBe(24576);
+  expect(briefSizeNotice('x'.repeat(ADVISED_BRIEF_BYTES))).toBeNull();
+  expect(briefSizeNotice('x'.repeat(ADVISED_BRIEF_BYTES + 1))).not.toBeNull();
   removeDir(join(root, 'packages', 'huge'));
 });
 
 it(
-  'shrinks the previous failure output to the room that is left instead of refusing a retry',
+  '[approvals 300] the previous failure output keeps a fixed tail, however large the rest of the brief',
   () => {
-    // About 19 KB of rules: with the full 8 KB failure tail the brief would pass 24 KB.
-    writeFiles(root, {
-      'packages/big/AGENTS.md': `# big\n\n${'规则很长。'.repeat(1250)}\n`,
-      'ops/tasks/X1-03.yaml': taskYaml({ id: 'X1-03', paths: "\n  - 'packages/big/**'" }),
-    });
     const log = join(base, 'big-log.txt');
-    const lines = Array.from({ length: 200 }, (_, i) => `失败输出 ${i + 1} ${'x'.repeat(80)}`);
+    const lines = Array.from({ length: 300 }, (_, i) => `失败输出 ${i + 1} ${'x'.repeat(80)}`);
     writeFileSync(log, `${lines.join('\n')}\n`);
     bumpAttempt('X1-03', 'impl');
     bumpAttempt('X1-03', 'impl');
     updateState('X1-03', { state: 'doing', last_error: log });
-
-    const text = readFileSync(generateBrief('X1-03', opts()), 'utf8');
-    const bytes = Buffer.byteLength(text, 'utf8');
-    expect(bytes).toBeLessThanOrEqual(MAX_BRIEF_BYTES);
+    const sections: string[] = [];
+    // About 1 KB, 19 KB and 40 KB of rules: under, near and far over the suggested size.
+    for (const n of [60, 1250, 2700]) {
+      const rules = `# big\n\n${'规则很长。'.repeat(n)}`;
+      writeFiles(root, {
+        'packages/big/AGENTS.md': `${rules}\n`,
+        'ops/tasks/X1-03.yaml': taskYaml({ id: 'X1-03', paths: "\n  - 'packages/big/**'" }),
+      });
+      const text = readFileSync(generateBrief('X1-03', opts()), 'utf8');
+      expect(text).toContain(rules);
+      sections.push(text.slice(text.indexOf('## 7.'), text.indexOf('## 8.')));
+    }
+    const [section = ''] = sections;
+    expect(new Set(sections).size).toBe(1);
+    const tail = section.split('\n').filter((l) => l.startsWith('失败输出 '));
+    const bytes = Buffer.byteLength(`${tail.join('\n')}\n`, 'utf8');
+    expect(FAILURE_TAIL_BYTES).toBe(8 * 1024);
+    expect(bytes).toBeLessThanOrEqual(FAILURE_TAIL_BYTES);
     // The room is used: no more than one log line is left unused.
-    expect(bytes).toBeGreaterThan(MAX_BRIEF_BYTES - 200);
-    const section = text.slice(text.indexOf('## 7.'), text.indexOf('## 8.'));
+    expect(bytes).toBeGreaterThan(FAILURE_TAIL_BYTES - 200);
     expect(section).toMatch(/（更早的 \d+ 行已截去）/);
-    expect(section).toContain('失败输出 200 ');
+    expect(section).toContain('失败输出 300 ');
     expect(section).not.toContain('失败输出 1 ');
-
-    // With less than 1 KB left for the failure output the task is too big: refuse.
-    writeFiles(root, { 'packages/big/AGENTS.md': `# big\n\n${'规则很长。'.repeat(1480)}\n` });
-    expect(() => generateBrief('X1-03', opts())).toThrow(/该拆小/);
+    // Short lines: the number of lines is capped as well.
+    writeFileSync(log, `${Array.from({ length: 900 }, (_, i) => `L${i + 1}`).join('\n')}\n`);
+    const short = readFileSync(generateBrief('X1-03', opts()), 'utf8');
+    expect(short).toContain(`\nL${900 - FAILURE_TAIL_LINES + 1}\n`);
+    expect(short).not.toContain(`\nL${900 - FAILURE_TAIL_LINES}\n`);
     removeDir(join(root, 'packages', 'big'));
   },
   CLI_TIMEOUT,
@@ -561,52 +581,26 @@ it('refuses a brief that hits a banned term and leaves no file behind', () => {
 // The cases below use the real ledger, the real guards and the planning repository at SPEC_REF.
 
 it(
-  'generates the brief of a real task within the size limit, with the real rules embedded',
+  'generates the brief of a real task, with the real rules embedded',
   () => {
-    // The open tasks of the ledger, in order. Tasks leave the ledger when they are archived
-    // (规划/11 §2.1), so nothing here names one. CT-06zzzi (D10-720): an open task whose brief is
-    // over the size limit is refused by brief.ts by design (exit 1, the "超过上限" message, no file);
-    // that refusal is asserted and the next open task is tried, until one generates; the checks
-    // below then run on it. The limit itself is not relaxed.
+    // The first open task of the ledger. Tasks leave the ledger when they are archived (规划/11
+    // §2.1), so nothing here names one. Since approvals 300 the size of a brief refuses no task.
     const runs = join(base, 'real-runs');
     const open = listTaskIds().filter((t) => loadTask(t).status === 'todo');
-    const candidates = open.length > 0 ? open : listTaskIds().slice(0, 1);
-    if (candidates.length === 0) {
+    const [id] = open.length > 0 ? open : listTaskIds();
+    if (id === undefined) {
       expect(runCli('brief.ts', ['ZZ-99'], { COULI_RUNS: runs }).status).toBe(1);
       return;
     }
-    let id: string | undefined;
-    let res: ReturnType<typeof runCli> | undefined;
-    const overLimit: string[] = [];
-    for (const candidate of candidates) {
-      const tried = runCli('brief.ts', [candidate], { COULI_RUNS: runs });
-      if (tried.status === 0) {
-        id = candidate;
-        res = tried;
-        break;
-      }
-      // Any other failure than the size limit fails here, with its output.
-      expect(tried.status, `${candidate}: ${tried.stderr}`).toBe(1);
-      expect(tried.stderr, candidate).toMatch(
-        new RegExp(
-          `任务书 \\d+ 字节，超过上限 ${MAX_BRIEF_BYTES} 字节（24KB）：任务 ${candidate} 该拆小`,
-        ),
-      );
-      expect(existsSync(join(runs, candidate, 'brief.md')), `${candidate}: no file`).toBe(false);
-      overLimit.push(candidate);
-    }
-    if (id === undefined || res === undefined) {
-      // Every open task is over the limit: each refusal above was checked; at least one exists.
-      expect(overLimit.length).toBeGreaterThan(0);
-      return;
-    }
+    const res = runCli('brief.ts', [id], { COULI_RUNS: runs });
     const task = loadTask(id);
     expect(res.stderr).toContain('任务书已生成');
     expect(res.status).toBe(0);
     const out = join(runs, id, 'brief.md');
     expect(res.stdout.trim()).toBe(out);
     const text = readFileSync(out, 'utf8');
-    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(MAX_BRIEF_BYTES);
+    const large = Buffer.byteLength(text, 'utf8') > ADVISED_BRIEF_BYTES;
+    expect(res.stderr.includes('notice: 任务书 ')).toBe(large);
     expect(text.startsWith(`# 任务 ${id}：${task.title}\n`)).toBe(true);
     expect(text).toContain(`；实现：${task.impl}；规则测试作者：${task.tester}\n`);
     expect(text).toMatch(/\n- 风险级：RV[012]；/);
@@ -836,7 +830,8 @@ it('[CT-06n] a task that may change contracts/openapi.yaml is told which generat
   }
 });
 
-// CT-06o: over 24 KB, the one-hop references of section 2 shrink to id, title and status.
+// approvals 300: the one-hop references of section 2 keep their full rows up to 96 KB and are listed
+// by id, title and status over it (CT-06o did so over 24 KB); the refs themselves are always in full.
 
 /** A rule that names `hops` long rules plus one without a bold lead. */
 const bigSpec = (hops: number): ReturnType<typeof memorySpec> => {
@@ -850,7 +845,7 @@ const bigSpec = (hops: number): ReturnType<typeof memorySpec> => {
       '| --- | --- | --- | --- |',
       `| BR-BIG-01 | **大规则**<br>见 ${ids.join('、')}、BR-BIG-99 | 已确认 | 影响面 |`,
       ...rows,
-      `| BR-BIG-99 | 没有加粗标题的规则首句写得很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长。第二句不该出现<br>${'尾巴'.repeat(150)} | 默认假设 | 影响面 |`,
+      `| BR-BIG-99 | 没有加粗标题的规则首句写得很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长。第二句也照写<br>${'尾巴'.repeat(150)} | 默认假设 | 影响面 |`,
       '',
       '#### BR-BIG-01 细则 · 大规则',
       '',
@@ -875,113 +870,98 @@ const padTask = (id: string, pad: number): void => {
   });
 };
 
-/** Pad bytes that make the first-attempt brief of `id` exactly `target` bytes in the full format. */
-const padFor = (id: string, spec2: ReturnType<typeof memorySpec>, target: number): number => {
-  padTask(id, 1);
-  const out = join(base, 'runs', id, 'measure.md');
-  const size = Buffer.byteLength(
-    readFileSync(generateBrief(id, opts({ spec: spec2, attempt: 1, out })), 'utf8'),
-    'utf8',
-  );
-  return 1 + target - size;
-};
-
-it('[CT-06o] a brief that fits keeps the full one-hop rows byte for byte; one byte over switches to the compact table with the refs still in full', () => {
+it('[approvals 300] a brief over 24 KB quotes the refs and the one-hop references in full, on the first attempt and on a retry', () => {
   const spec2 = bigSpec(10);
+  const log = join(base, 'full-hops-log.txt');
+  writeFileSync(log, '失败输出 末行\n');
   try {
-    padTask('X2-01', padFor('X2-01', spec2, MAX_BRIEF_BYTES));
-    const full = readFileSync(generateBrief('X2-01', opts({ spec: spec2, attempt: 1 })), 'utf8');
-    expect(Buffer.byteLength(full, 'utf8')).toBe(MAX_BRIEF_BYTES);
-    expect(full).toContain(
-      `| 编号 | 规则 | 状态 |\n| --- | --- | --- |\n| BR-BIG-02 | **被引用的长规则 2**<br>${'长文'.repeat(150)} | 已确认 |\n`,
-    );
-    expect(full).not.toContain('一跳引用只列标题');
-
-    padTask('X2-01', padFor('X2-01', spec2, MAX_BRIEF_BYTES) + 1);
-    const text = readFileSync(generateBrief('X2-01', opts({ spec: spec2, attempt: 1 })), 'utf8');
-    expect(Buffer.byteLength(text, 'utf8')).toBeLessThan(MAX_BRIEF_BYTES - 8000);
-    const section2 = text.slice(text.indexOf('## 2. '), text.indexOf('## 3. '));
-    // The refs keep their row and their detail in full.
-    expect(section2).toContain('### BR-BIG-01（状态：已确认）');
-    expect(section2).toContain('| BR-BIG-01 | **大规则**<br>见 BR-BIG-02、');
-    expect(section2).toContain(
-      '#### BR-BIG-01 细则 · 大规则\n\n- 状态：已确认\n- 大规则的细则全文',
-    );
-    // The one-hop references: id, bold title (or the first sentence, cut at 40 chars), status.
-    expect(section2).toContain(
-      '### 一跳引用\n\n任务书超过 24KB，一跳引用只列标题；原文见 SPEC_REF 版本的规划/08\n\n| 编号 | 标题 | 状态 |\n| --- | --- | --- |\n| BR-BIG-02 | 被引用的长规则 2 | 已确认 |\n',
-    );
-    expect(section2).toContain('| BR-BIG-11 | 被引用的长规则 11 | 已确认 |\n');
-    expect(section2).toContain(
-      `| BR-BIG-99 | 没有加粗标题的规则首句写得${'很长'.repeat(13)}很… | 默认假设 |\n`,
-    );
-    expect(section2).not.toContain('长文');
-    expect(section2).not.toContain('第二句');
-    expect(section2).not.toContain('影响面');
-    expect(section2).toContain('列名、错误码、枚举值以 `contracts/` 与 `db/schema.sql` 为准');
-  } finally {
-    removeDir(join(root, 'packages', 'pad'));
-  }
-});
-
-it('[CT-06o] a brief still over 24 KB with the compact table is refused, and the refusal says so', () => {
-  const spec2 = bigSpec(10);
-  try {
-    padTask('X2-02', MAX_BRIEF_BYTES);
-    const out = join(base, 'runs', 'X2-02', 'brief.md');
-    expect(() => generateBrief('X2-02', opts({ spec: spec2, attempt: 1 }))).toThrow(
-      /超过上限 24576 字节（24KB）：任务 X2-02 该拆小（规划\/11 §5\.3），没有写出文件（第 2 节一跳引用已改用精简表，只列编号、标题与状态，仍然超限）\n各节字节数：[\s\S]*5\. 必须遵守的仓库规则 2\d{4}；/,
-    );
-    expect(existsSync(out)).toBe(false);
-  } finally {
-    removeDir(join(root, 'packages', 'pad'));
-  }
-});
-
-it(
-  '[CT-06o] on a retry the format is chosen without the failure output, then the failure output gets the room the chosen format leaves',
-  () => {
-    const log = join(base, 'ct06o-log.txt');
-    const lines = Array.from({ length: 200 }, (_, i) => `失败输出 ${i + 1} ${'x'.repeat(80)}`);
-    writeFileSync(log, `${lines.join('\n')}\n`);
-    try {
-      // About 4 KB under the limit without the failure output: the 8 KB tail would pass it, yet
-      // the full format stays and the tail is cut to the room that is left.
-      const spec10 = bigSpec(10);
-      padTask('X2-03', padFor('X2-03', spec10, MAX_BRIEF_BYTES - 4000));
-      updateState('X2-03', { state: 'doing', last_error: log });
-      const kept = readFileSync(generateBrief('X2-03', opts({ spec: spec10, attempt: 2 })), 'utf8');
-      expect(kept).not.toContain('一跳引用只列标题');
-      expect(kept).toContain(
-        `| BR-BIG-02 | **被引用的长规则 2**<br>${'长文'.repeat(150)} | 已确认 |`,
+    padTask('X2-01', ADVISED_BRIEF_BYTES);
+    updateState('X2-01', { state: 'doing', last_error: log });
+    for (const attempt of [1, 2]) {
+      const text = readFileSync(generateBrief('X2-01', opts({ spec: spec2, attempt })), 'utf8');
+      expect(Buffer.byteLength(text, 'utf8')).toBeGreaterThan(ADVISED_BRIEF_BYTES);
+      const section2 = text.slice(text.indexOf('## 2. '), text.indexOf('## 3. '));
+      expect(section2).toContain('### BR-BIG-01（状态：已确认）');
+      expect(section2).toContain('| BR-BIG-01 | **大规则**<br>见 BR-BIG-02、');
+      expect(section2).toContain(
+        '#### BR-BIG-01 细则 · 大规则\n\n- 状态：已确认\n- 大规则的细则全文',
       );
-      expect(Buffer.byteLength(kept, 'utf8')).toBeLessThanOrEqual(MAX_BRIEF_BYTES);
-      expect(Buffer.byteLength(kept, 'utf8')).toBeGreaterThan(MAX_BRIEF_BYTES - 200);
-      const tail1 = kept.slice(kept.indexOf('## 7.'), kept.indexOf('## 8.'));
-      expect(tail1).toMatch(/（更早的 \d+ 行已截去）/);
-      expect(tail1).toContain('失败输出 200 ');
-
-      // Over the limit without the failure output: the compact table, and the room is the one
-      // the compact brief leaves (about 3 KB with four long hops), so the tail is still cut.
-      const spec4 = bigSpec(4);
-      padTask('X2-04', padFor('X2-04', spec4, MAX_BRIEF_BYTES + 500));
-      updateState('X2-04', { state: 'doing', last_error: log });
-      const compact = readFileSync(
-        generateBrief('X2-04', opts({ spec: spec4, attempt: 2 })),
-        'utf8',
+      expect(section2).toContain(
+        `### 一跳引用\n\n| 编号 | 规则 | 状态 |\n| --- | --- | --- |\n| BR-BIG-02 | **被引用的长规则 2**<br>${'长文'.repeat(150)} | 已确认 |\n`,
       );
-      expect(compact).toContain('任务书超过 24KB，一跳引用只列标题；原文见 SPEC_REF 版本的规划/08');
-      expect(compact).toContain('| BR-BIG-05 | 被引用的长规则 5 | 已确认 |');
-      expect(compact).toContain('- 大规则的细则全文');
-      expect(Buffer.byteLength(compact, 'utf8')).toBeLessThanOrEqual(MAX_BRIEF_BYTES);
-      expect(Buffer.byteLength(compact, 'utf8')).toBeGreaterThan(MAX_BRIEF_BYTES - 200);
-      const tail2 = compact.slice(compact.indexOf('## 7.'), compact.indexOf('## 8.'));
-      expect(tail2).toMatch(/（更早的 \d+ 行已截去）/);
-      expect(tail2).toContain('失败输出 200 ');
-      expect(tail2).not.toContain('失败输出 1 ');
-    } finally {
-      removeDir(join(root, 'packages', 'pad'));
+      for (let i = 2; i <= 11; i += 1) {
+        expect(section2).toContain(`**被引用的长规则 ${i}**<br>${'长文'.repeat(150)} | 已确认 |`);
+      }
+      expect(section2).toContain(`第二句也照写<br>${'尾巴'.repeat(150)} | 默认假设 |`);
+      expect(section2).not.toContain('只列标题');
+      expect(section2).not.toContain('影响面');
+      expect(section2).toContain('列名、错误码、枚举值以 `contracts/` 与 `db/schema.sql` 为准');
+      expect(text.includes('失败输出 末行')).toBe(attempt === 2);
     }
-  },
-  CLI_TIMEOUT,
-);
+  } finally {
+    removeDir(join(root, 'packages', 'pad'));
+  }
+});
+
+it('[approvals 300] over 96 KB, the failure output not counted, the one-hop references are listed by title and the notice names them; still over, it is written all the same', () => {
+  const spec2 = bigSpec(10);
+  const log = join(base, 'compact-hops-log.txt');
+  writeFileSync(log, `${'失败输出 '.padEnd(300, 'x')}\n`.repeat(100));
+  const hopIds = [...Array.from({ length: 10 }, (_, i) => i + 2), 99].map(
+    (n) => `BR-BIG-${String(n).padStart(2, '0')}`,
+  );
+  const make = (pad: number, attempt = 1): { text: string; notices: string[]; bytes: number } => {
+    padTask('X2-02', pad);
+    const notices: string[] = [];
+    const notify = (n: string): void => void notices.push(n);
+    const text = readFileSync(
+      generateBrief('X2-02', opts({ spec: spec2, attempt, notify })),
+      'utf8',
+    );
+    return { text, notices, bytes: Buffer.byteLength(text, 'utf8') };
+  };
+  const refsInFull = (text: string): void => {
+    expect(text).toContain('| BR-BIG-01 | **大规则**<br>见 BR-BIG-02、');
+    expect(text).toContain('#### BR-BIG-01 细则 · 大规则\n\n- 状态：已确认\n- 大规则的细则全文');
+  };
+  const compactTable = `### 一跳引用\n\n${COMPACT_HOPS_NOTE}\n\n| 编号 | 标题 | 状态 |\n| --- | --- | --- |\n| BR-BIG-02 | 被引用的长规则 2 | 已确认 |\n`;
+  try {
+    updateState('X2-02', { state: 'doing', last_error: log });
+    expect(COMPACT_HOPS_BYTES).toBe(98304);
+    const frame = make(1).bytes - 1;
+    // Exactly 96 KB: everything in full.
+    const fits = make(COMPACT_HOPS_BYTES - frame);
+    expect(fits.bytes).toBe(COMPACT_HOPS_BYTES);
+    refsInFull(fits.text);
+    for (let i = 2; i <= 11; i += 1) {
+      expect(fits.text).toContain(`**被引用的长规则 ${i}**<br>${'长文'.repeat(150)} | 已确认 |`);
+    }
+    expect(fits.text).not.toContain(COMPACT_HOPS_NOTE);
+    expect(fits.notices).toHaveLength(1);
+    expect(fits.notices[0]).not.toContain('一跳引用只列了标题');
+    // A retry with 8 KB of failure output on top: still in full.
+    const retry = make(COMPACT_HOPS_BYTES - frame - 100, 2);
+    expect(retry.bytes).toBeGreaterThan(COMPACT_HOPS_BYTES + 7000);
+    expect(retry.text).not.toContain(COMPACT_HOPS_NOTE);
+    // One byte over: titles only; the notice, one line, says why and names every one of them.
+    const over = make(COMPACT_HOPS_BYTES - frame + 1);
+    expect(over.bytes).toBeLessThan(COMPACT_HOPS_BYTES);
+    refsInFull(over.text);
+    expect(over.text).toContain(compactTable);
+    expect(over.text).toMatch(/\| BR-BIG-99 \| 没有加粗标题的规则首句[^|]{29}… \| 默认假设 \|/);
+    expect(over.text).not.toContain('长文');
+    expect(over.notices).toHaveLength(1);
+    expect(over.notices[0]).toMatch(/^notice: [^\n]*$/);
+    expect(over.notices[0]).toContain(
+      `因为超过 98304 字节（96KB，不含上一轮失败输出），一跳引用只列了标题：${hopIds.join('、')}；`,
+    );
+    // Over 96 KB even so: written, with the same notice.
+    const huge = make(2 * COMPACT_HOPS_BYTES);
+    expect(huge.bytes).toBeGreaterThan(2 * COMPACT_HOPS_BYTES);
+    refsInFull(huge.text);
+    expect(huge.text).toContain(compactTable);
+    expect(huge.notices[0]).toContain(`一跳引用只列了标题：${hopIds.join('、')}；`);
+  } finally {
+    removeDir(join(root, 'packages', 'pad'));
+  }
+});

@@ -127,8 +127,9 @@ describe('ops/approvals.yaml of this repository', () => {
       // ids 22 and 23 (2026-10-06); row 15, tasks not yet started go to Codex, is id 30
       // (2026-10-16); row 16, implementation back with Claude and Codex reviews only, is id 34
       // (2026-10-17, superseding id 30); row 17, App UI implemented by GPT / Codex, is id 288
-      // (owner 2026-12-13, planning 93f96d1f).
-      expect(approval.row).toBeLessThanOrEqual(17);
+      // (owner 2026-12-13, planning 93f96d1f); row 18, no model name fixed in the repository,
+      // advised sizes and rounds granted by the orchestrator, is ids 299 and 300 (owner 2026-12-25).
+      expect(approval.row).toBeLessThanOrEqual(18);
       expect(approval.note).not.toBe('');
     }
   });

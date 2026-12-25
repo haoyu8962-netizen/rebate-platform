@@ -15,6 +15,8 @@
 //   node tools/ops/state.ts bump-attempt <id> test|impl|handover [--engine codex|claude-independent]
 //   node tools/ops/state.ts bump-attempt <id> review --review-type money|general|contract|spec-test
 //                                        [--engine codex|claude-independent]
+//   node tools/ops/state.ts grant-attempt <id> test|impl|handover|spec-test|code
+//                                    --ruling D10-<n> --reason <text> [--owner <session>]
 //   node tools/ops/state.ts breakers <id> [--engine codex|claude-independent]
 //                                    [--review-type money|general|contract|spec-test
 //                                     (--call <call id> | --dry-run)]
@@ -55,7 +57,7 @@
 // - five counters with their own limits (default split of 2026-10-05, ops/approvals.yaml id 19:
 //   Opus implements, Codex writes the rule tests first and reviews):
 //     test       Codex writes the rule / acceptance tests (codex-run.sh impl --phase test)   3
-//     impl       the Claude Opus 5.5 implementation subagent (bumped by the orchestrator)   3
+//     impl       the Claude implementation subagent (bumped by the orchestrator)   3
 //     handover   Codex implements once after the Opus attempts ran out, RV0 / RV1 only
 //                (规划/11 §2.5 超限换家; codex-run.sh impl --phase handover)                 1
 //     spec-test  rule-test review (a fresh Claude subagent since 2026-10-05)                 2
@@ -109,6 +111,17 @@
 //   read-modify-write, the `--call` check included, runs under it, also when nothing is written
 //   (no state file, nothing to release); a held lock is waited for like any writer (exit 1,
 //   nothing written, when it cannot be had), and the write checks the token under the gate.
+// - `grant-attempt` adds one round to one counter of one task (owner decision 2026-12-25,
+//   ops/approvals.yaml id 300): past the regular limit the orchestrator decides on another round
+//   itself, for every task, funds and attribution included, and reports it to the owner
+//   afterwards; no approvals entry is needed. Each call adds exactly one and records who, when,
+//   the ruling (`--ruling`, D<n>-<n>) and why (`--reason`, at least 10 characters: which listed
+//   problems the round fixes) in `attempt_grants`, which is only ever appended to. It is refused
+//   (exit 2, nothing written) while rounds are left, so that every record stands for one round
+//   dispatched past the limit. The limit of `bump-attempt` is then ATTEMPT_LIMITS[kind] plus the
+//   grants of that kind; `attempts` keeps the real count. A grant opens no breaker: the cap of 10 calls, 3 calls without output in a row and
+//   the Opus failures refuse as before. `get` shows the records and, computed from them,
+//   `granted_attempts` and `attempt_limits` by kind (not stored).
 //
 // Opus failure breaker (RO2-03; default split of 2026-10-05, ops/approvals.yaml id 19): the
 // Opus implementation subagent is no Codex call and leaves no meta.json, so its runs are
@@ -268,6 +281,22 @@ export type PendingBump = {
   started_by?: string;
 };
 
+/** One more round of one counter, granted by the orchestrator (ops/approvals.yaml id 300). */
+export type AttemptGrant = {
+  kind: AttemptKind;
+  /** The orchestrator's ruling, e.g. D10-4627. */
+  ruling: string;
+  /** Which listed problems the round fixes. */
+  reason: string;
+  /** The session that granted it. */
+  session: string;
+  at: string;
+};
+
+/** The shape of a ruling id: D<number>-<number>. */
+export const RULING_ID = /^D[0-9]+-[0-9]+$/;
+export const GRANT_REASON_MIN_CHARS = 10;
+
 const PENDING_OUTCOMES = ['refunded', 'kept', 'superseded', 'refused'] as const;
 
 /**
@@ -323,6 +352,11 @@ export type TaskState = {
    * (parseState reads them as an empty list).
    */
   pending_bumps?: PendingBump[];
+  /**
+   * Rounds granted past ATTEMPT_LIMITS (`grant-attempt`), oldest first, only ever appended to;
+   * absent in older files (parseState reads them as an empty list).
+   */
+  attempt_grants?: AttemptGrant[];
   /** Runs of the Opus implementation subagent without a result (RO2-03); absent in older files. */
   opus_failures: OpusFailures;
   /** Every settled Opus run, by its run id (CR-07: settling is idempotent); absent in older files. */
@@ -361,6 +395,7 @@ function initialState(id: string, now: Date): TaskState {
     last_error: null,
     uncounted_calls: [],
     pending_bumps: [],
+    attempt_grants: [],
     opus_failures: noOpusFailures(),
     opus_runs: [],
     updated_at: now.toISOString(),
@@ -450,6 +485,24 @@ export function parseState(raw: unknown, file: string): TaskState {
       );
     }
   });
+  // Absent before ops/approvals.yaml id 300: no round was granted.
+  const grants = o.attempt_grants ?? [];
+  if (!Array.isArray(grants)) bad('attempt_grants must be an array');
+  (grants as unknown[]).forEach((g, i) => {
+    const e = g as Record<string, unknown>;
+    if (
+      typeof g !== 'object' ||
+      g === null ||
+      !(ATTEMPT_KINDS as readonly unknown[]).includes(e.kind) ||
+      typeof e.ruling !== 'string' ||
+      !RULING_ID.test(e.ruling) ||
+      typeof e.reason !== 'string' ||
+      typeof e.session !== 'string' ||
+      typeof e.at !== 'string'
+    ) {
+      bad(`attempt_grants[${i}] must be {kind, ruling, reason, session, at}`);
+    }
+  });
   if (!(o.pid === null || isCount(o.pid))) bad('pid must be an integer or null');
   for (const key of [
     'spec_commit',
@@ -497,6 +550,7 @@ export function parseState(raw: unknown, file: string): TaskState {
     ...(raw as TaskState),
     attempts: filled as Record<AttemptKind, number>,
     pending_bumps: pending as PendingBump[],
+    attempt_grants: grants as AttemptGrant[],
     opus_failures: opus,
     opus_runs: runs as TaskState['opus_runs'],
     implementer: implementer as TaskState['implementer'],
@@ -829,6 +883,7 @@ export type StatePatch = Partial<
     | 'attempts'
     | 'uncounted_calls'
     | 'pending_bumps'
+    | 'attempt_grants'
     | 'opus_failures'
     | 'updated_at'
     | 'ask_created_at'
@@ -850,11 +905,77 @@ export function updateState(id: string, patch: StatePatch, now: Date = new Date(
   });
 }
 
+/** The rounds granted to each counter of a task (`grant-attempt`). */
+export function grantedAttempts(
+  state: Pick<TaskState, 'attempt_grants'> | null,
+): Record<AttemptKind, number> {
+  const granted = emptyAttempts();
+  for (const g of state?.attempt_grants ?? []) granted[g.kind] += 1;
+  return granted;
+}
+
+/** The limit of each counter of a task: the regular one plus the granted rounds. */
+export function attemptLimits(
+  state: Pick<TaskState, 'attempt_grants'> | null,
+): Record<AttemptKind, number> {
+  const limits = grantedAttempts(state);
+  for (const kind of ATTEMPT_KINDS) limits[kind] += ATTEMPT_LIMITS[kind];
+  return limits;
+}
+
+/**
+ * Grants one more round of `kind` (owner decision 2026-12-25, ops/approvals.yaml id 300): appends
+ * one record; `attempts` is left alone. Only when the rounds of `kind` are used up: each record then
+ * stands for one round dispatched past the limit. The failure breakers are not asked here and not changed:
+ * bump-attempt and the runners check them as before.
+ */
+export function grantAttempt(
+  id: string,
+  kind: AttemptKind,
+  grant: { ruling: string; reason: string; session: string },
+  now: Date = new Date(),
+): TaskState {
+  const reason = grant.reason.trim();
+  const session = grant.session.trim();
+  if (!RULING_ID.test(grant.ruling)) {
+    throw new UsageError(
+      `--ruling must be the id of the orchestrator's ruling, D<number>-<number> (got "${grant.ruling}")`,
+    );
+  }
+  if ([...reason].length < GRANT_REASON_MIN_CHARS) {
+    throw new UsageError(
+      `--reason needs at least ${GRANT_REASON_MIN_CHARS} characters: which listed problems the round fixes`,
+    );
+  }
+  if (session === '') throw new UsageError('--owner must name the session');
+  return withStateLock(id, () => {
+    const prev = readState(id) ?? initialState(id, now);
+    const left = attemptLimits(prev)[kind] - prev.attempts[kind];
+    if (left > 0) {
+      throw new UsageError(
+        `${id}: ${kind} 还剩 ${left} 次没用（已用 ${prev.attempts[kind]}，上限 ${attemptLimits(prev)[kind]}），用完后才能追加`,
+      );
+    }
+    const at = now.toISOString();
+    const next: TaskState = {
+      ...prev,
+      attempt_grants: [
+        ...(prev.attempt_grants ?? []),
+        { kind, ruling: grant.ruling, reason, session, at },
+      ],
+      updated_at: at,
+    };
+    writeStateLocked(next);
+    return next;
+  });
+}
+
 /**
  * Counts an attempt BEFORE the dispatch (规划/11 §2.5), so that a run that dies
- * without a trace is still counted. Past the limit nothing is written. An open failure
- * breaker (`taskCalls`) refuses first, with BreakerError (exit 3). A counted bump is recorded
- * as pending, for `settle` to pair with its call.
+ * without a trace is still counted. Past the limit (the regular one plus the rounds granted with
+ * `grant-attempt`) nothing is written. An open failure breaker (`taskCalls`) refuses first, with
+ * BreakerError (exit 3), granted rounds or not. A counted bump is recorded as pending, for
+ * `settle` to pair with its call.
  */
 export function bumpAttempt(
   id: string,
@@ -869,9 +990,12 @@ export function bumpAttempt(
     }
     const prev = readState(id) ?? initialState(id, now);
     const used = prev.attempts[kind];
-    if (used >= ATTEMPT_LIMITS[kind]) {
+    const limit = attemptLimits(prev)[kind];
+    if (used >= limit) {
       throw new CheckError(
-        `${id}: ${kind} attempts exhausted (${used} of ${ATTEMPT_LIMITS[kind]}, 规划/11 §2.5)`,
+        `${id}: ${kind} attempts exhausted (${used} of ${limit}: regular limit ` +
+          `${ATTEMPT_LIMITS[kind]}, granted ${limit - ATTEMPT_LIMITS[kind]}; 规划/11 §2.5); ` +
+          `one more round: state.ts grant-attempt ${id} ${kind} --ruling D10-<n> --reason <text>`,
       );
     }
     const next: TaskState = {
@@ -1972,6 +2096,7 @@ function main(argv: string[]): number {
       engine: { type: 'string' },
       reason: { type: 'string' },
       call: { type: 'string' },
+      ruling: { type: 'string' },
       apply: { type: 'boolean', default: false },
       'done-only': { type: 'boolean', default: false },
     },
@@ -1994,11 +2119,20 @@ function main(argv: string[]): number {
   }
   const id = assertTaskId(rawId);
   const owner = values.owner ?? 'orchestrator';
+  if (values.ruling !== undefined && cmd !== 'grant-attempt') {
+    throw new UsageError('--ruling applies to grant-attempt only');
+  }
 
   if (cmd === 'get') {
     const state = readState(id);
     if (!state) throw new CheckError(`${id}: no state file`);
-    console.log(JSON.stringify(state, null, 2));
+    // The two sums are computed from attempt_grants on every read, not stored.
+    const view = {
+      ...state,
+      granted_attempts: grantedAttempts(state),
+      attempt_limits: attemptLimits(state),
+    };
+    console.log(JSON.stringify(view, null, 2));
     return 0;
   }
   if (cmd === 'set') {
@@ -2102,6 +2236,34 @@ function main(argv: string[]): number {
     console.log(JSON.stringify(state, null, 2));
     return 0;
   }
+  if (cmd === 'grant-attempt') {
+    if (!(ATTEMPT_KINDS as readonly unknown[]).includes(extra)) {
+      throw new UsageError(`grant-attempt <id> needs one of ${ATTEMPT_KINDS.join(', ')}`);
+    }
+    if (positionals.length > 3) throw new UsageError('grant-attempt adds one round per call');
+    if (values.ruling === undefined || values.reason === undefined) {
+      throw new UsageError('grant-attempt <id> <kind> needs --ruling D10-<n> and --reason <text>');
+    }
+    const kind = extra as AttemptKind;
+    const state = grantAttempt(id, kind, {
+      ruling: values.ruling,
+      reason: values.reason,
+      session: values.owner ?? (process.env.COULI_SESSION || 'orchestrator'),
+    });
+    const limit = attemptLimits(state)[kind];
+    console.log(
+      JSON.stringify({
+        task: id,
+        kind,
+        used: state.attempts[kind],
+        regular_limit: ATTEMPT_LIMITS[kind],
+        granted: limit - ATTEMPT_LIMITS[kind],
+        limit,
+        grant: state.attempt_grants?.at(-1),
+      }),
+    );
+    return 0;
+  }
   if (cmd === 'breakers') {
     const engine = parseEngine(values.engine);
     // Only the runner, which names the review it is about to start and its own call id (or says it
@@ -2187,7 +2349,7 @@ function main(argv: string[]): number {
     return 0;
   }
   throw new UsageError(
-    'expected: get|set|claim|release|bump-attempt|breakers|settle|opus-run|migrate <id> ... | reconcile [--apply] [--done-only]',
+    'expected: get|set|claim|release|bump-attempt|grant-attempt|breakers|settle|opus-run|migrate <id> ... | reconcile [--apply] [--done-only]',
   );
 }
 

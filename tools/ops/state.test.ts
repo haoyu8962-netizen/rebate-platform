@@ -13,6 +13,7 @@ import { LEASE_MS } from './lock.ts';
 import * as stateModule from './state.ts';
 import {
   ATTEMPT_LIMITS,
+  attemptLimits,
   BUMP_CLOCK_SKEW_MS,
   BUMP_MATCH_WINDOW_MS,
   bumpAttempt,
@@ -20,6 +21,8 @@ import {
   callKind,
   claimDir,
   claimTask,
+  grantAttempt,
+  grantedAttempts,
   listStates,
   MAX_CALLS_PER_TASK,
   MAX_CONSECUTIVE_NO_OUTPUT,
@@ -82,6 +85,7 @@ it('creates the state file on first use and writes it atomically', () => {
     pending_bumps: [],
     opus_failures: { total: 0, consecutive: 0, last_reason: null },
     opus_runs: [],
+    attempt_grants: [],
     updated_at: T0.toISOString(),
   });
   expect(JSON.parse(readFileSync(stateFile('A1-01'), 'utf8'))).toEqual(state);
@@ -134,6 +138,191 @@ it('[规划/11 §2.5] rule-test review has 2 rounds, code review 3, each its own
   });
   expect(() => bumpAttempt('A1-07', 'code', T0)).toThrow(/code attempts exhausted \(3 of 3/);
 });
+
+const GRANT = { ruling: 'D10-4627', reason: '只修评审第 3 轮列明的两条 S1', session: 's1' };
+
+it('[approvals 300] grant-attempt adds one round to one counter of one task; without it the limit still refuses', () => {
+  const id = 'N1-01';
+  for (const kind of ['test', 'impl', 'handover', 'spec-test', 'code'] as const) {
+    const regular = ATTEMPT_LIMITS[kind];
+    for (let n = 1; n <= regular; n += 1) bumpAttempt(id, kind, T0);
+    expect(() => bumpAttempt(id, kind, T0)).toThrow(
+      `${kind} attempts exhausted (${regular} of ${regular}: regular limit ${regular}, granted 0;`,
+    );
+    // The grant leaves the real count alone and opens exactly one more round.
+    expect(grantAttempt(id, kind, GRANT, T0).attempts[kind]).toBe(regular);
+    expect(bumpAttempt(id, kind, T0).attempts[kind]).toBe(regular + 1);
+    expect(() => bumpAttempt(id, kind, T0)).toThrow(
+      `${kind} attempts exhausted (${regular + 1} of ${regular + 1}: regular limit ${regular}, granted 1;`,
+    );
+  }
+  // Appended to, oldest first; the first records stay as they were.
+  const first = readState(id)?.attempt_grants ?? [];
+  expect(first).toHaveLength(5);
+  expect(first[0]).toEqual({ kind: 'test', ...GRANT, at: T0.toISOString() });
+  const second = { ruling: 'D10-4630', reason: '  再修一条已列明的 S1 问题  ', session: 's2' };
+  const after = grantAttempt(id, 'code', second, later(1000));
+  expect(after.attempt_grants?.slice(0, 5)).toEqual(first);
+  expect(after.attempt_grants?.at(-1)).toEqual({
+    kind: 'code',
+    ruling: 'D10-4630',
+    reason: '再修一条已列明的 S1 问题',
+    session: 's2',
+    at: later(1000).toISOString(),
+  });
+  expect(grantedAttempts(after)).toMatchObject({ test: 1, handover: 1, code: 2 });
+  expect(attemptLimits(after)).toMatchObject({ test: 4, handover: 2, code: 5 });
+  // Another task got nothing, and ordinary writers keep the records.
+  for (const n of [1, 2, 3]) expect(bumpAttempt('N1-02', 'code', T0).attempts.code).toBe(n);
+  expect(() => bumpAttempt('N1-02', 'code', T0)).toThrow(/code attempts exhausted \(3 of 3/);
+  expect(updateState(id, { state: 'review' }, later(2000)).attempt_grants).toHaveLength(6);
+  expect(claimTask(id, { owner: 's1', now: later(2000) }).attempt_grants).toHaveLength(6);
+  expect(releaseTask(id, { owner: 's1', now: later(2000) }).attempt_grants).toHaveLength(6);
+  expect(migrateState(id, { now: later(2000) }).attempt_grants).toHaveLength(6);
+  for (const t of [id, 'N1-02']) removeDir(stateFile(t));
+});
+
+it('[approvals 300] grant-attempt needs a ruling id and a reason of 10 characters; a refused one writes nothing', () => {
+  const id = 'N1-03';
+  for (const ruling of ['', 'D10', '4627', 'd10-4627', 'D10-4627a', 'D10-', ' D10-4627']) {
+    expect(() => grantAttempt(id, 'code', { ...GRANT, ruling }, T0), ruling).toThrow(/--ruling/);
+  }
+  for (const reason of ['', '再来一轮', '         补一轮        ']) {
+    expect(() => grantAttempt(id, 'code', { ...GRANT, reason }, T0), reason).toThrow(/--reason/);
+  }
+  expect(() => grantAttempt(id, 'code', { ...GRANT, session: ' ' }, T0)).toThrow(/--owner/);
+  expect(existsSync(stateFile(id))).toBe(false);
+});
+
+it('[approvals 300] grant-attempt is refused while rounds are left: one record per round past the limit', () => {
+  const id = 'N1-09';
+  expect(() => grantAttempt(id, 'code', GRANT, T0)).toThrow(/code 还剩 3 次没用/);
+  expect(existsSync(stateFile(id))).toBe(false);
+  bumpAttempt(id, 'code', T0);
+  bumpAttempt(id, 'code', T0);
+  expect(() => grantAttempt(id, 'code', GRANT, T0)).toThrow(/code 还剩 1 次没用（已用 2，上限 3）/);
+  bumpAttempt(id, 'code', T0);
+  // Another counter used up does not open this one.
+  expect(() => grantAttempt(id, 'spec-test', GRANT, T0)).toThrow(/spec-test 还剩 2 次没用/);
+  expect(readState(id)?.attempt_grants).toEqual([]);
+  grantAttempt(id, 'code', GRANT, T0);
+  // The granted round counts as left until it is used.
+  expect(() => grantAttempt(id, 'code', GRANT, T0)).toThrow(/code 还剩 1 次没用（已用 3，上限 4）/);
+  expect(readState(id)?.attempt_grants).toHaveLength(1);
+  bumpAttempt(id, 'code', T0);
+  expect(grantAttempt(id, 'code', GRANT, T0).attempt_grants).toHaveLength(2);
+  removeDir(stateFile(id));
+});
+
+it('[approvals 300] a state file without attempt_grants reads as none granted; a damaged record is refused', () => {
+  const id = 'N1-04';
+  const old = { ...bumpAttempt(id, 'code', T0) } as Record<string, unknown>;
+  delete old['attempt_grants'];
+  writeFileSync(stateFile(id), JSON.stringify(old));
+  expect(readState(id)?.attempt_grants).toEqual([]);
+  expect(attemptLimits(readState(id))).toEqual(ATTEMPT_LIMITS);
+  expect(bumpAttempt(id, 'code', T0).attempts.code).toBe(2);
+  const good = { kind: 'code', ...GRANT, at: T0.toISOString() };
+  for (const bad of [
+    'code',
+    [{ ...good, kind: 'deploy' }],
+    [{ ...good, ruling: 'owner' }],
+    [{ ...good, reason: 1 }],
+    [null],
+  ]) {
+    writeFileSync(stateFile(id), JSON.stringify({ ...old, attempt_grants: bad }));
+    expect(() => readState(id), JSON.stringify(bad)).toThrow(/attempt_grants/);
+  }
+  removeDir(stateFile(id));
+});
+
+it('[approvals 300] a grant opens no failure breaker: the call cap and calls without output still refuse', () => {
+  writeCalls('N1-05', Array<'ok'>(MAX_CALLS_PER_TASK).fill('ok'));
+  writeCalls('N1-06', Array<'none'>(MAX_CONSECUTIVE_NO_OUTPUT).fill('none'));
+  for (const [id, breaker] of [
+    ['N1-05', 'task_calls'],
+    ['N1-06', 'no_output'],
+  ] as const) {
+    const before = taskCalls(id);
+    expect(before.reasons.map((r) => r.breaker)).toEqual([breaker]);
+    updateState(id, { state: 'review' }, T0);
+    const used = { ...readState(id)?.attempts, code: ATTEMPT_LIMITS.code };
+    writeFileSync(stateFile(id), JSON.stringify({ ...readState(id), attempts: used }));
+    grantAttempt(id, 'code', GRANT, T0);
+    expect(taskCalls(id)).toEqual(before);
+    expect(() => bumpAttempt(id, 'code', T0)).toThrow(before.reasons[0]?.message);
+    expect(readState(id)?.attempts.code).toBe(ATTEMPT_LIMITS.code);
+    removeDir(stateFile(id));
+    removeDir(join(runs, id));
+  }
+  // The Opus failures (3 in a row) still hand over or block, whatever was granted.
+  const opus = 'N1-07';
+  for (let n = 1; n <= ATTEMPT_LIMITS.impl; n += 1) bumpAttempt(opus, 'impl', T0);
+  grantAttempt(opus, 'impl', GRANT, T0);
+  for (const run of ['a', 'b']) {
+    expect(recordOpusRun(opus, run, 'timeout', 'RV2', T0).next).toBe('continue');
+  }
+  expect(recordOpusRun(opus, 'c', 'timeout', 'RV2', T0).next).toBe('blocked');
+  removeDir(stateFile(opus));
+});
+
+it(
+  '[approvals 300] grant-attempt on the command line; get shows the records and the resulting limits',
+  () => {
+    const env = { COULI_RUNS: runs, COULI_SESSION: 'lane-7' };
+    const id = 'N1-08';
+    const args = ['--ruling', 'D10-4627', '--reason', GRANT.reason];
+    const bump = ['bump-attempt', id, 'review', '--review-type', 'spec-test'];
+    for (const n of [1, 2]) {
+      expect(runCli('state.ts', bump, env).status, String(n)).toBe(0);
+    }
+    const refused = runCli('state.ts', bump, env);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain(`state.ts grant-attempt ${id} spec-test --ruling`);
+    for (const wrong of [
+      ['grant-attempt', id, ...args],
+      ['grant-attempt', id, 'review', ...args],
+      ['grant-attempt', id, 'code', '2', ...args],
+      ['grant-attempt', id, 'spec-test', '--ruling', 'D10-4627'],
+      ['grant-attempt', id, 'spec-test', '--reason', GRANT.reason],
+      ['grant-attempt', id, 'spec-test', '--ruling', 'owner', '--reason', GRANT.reason],
+      ['grant-attempt', id, 'spec-test', '--ruling', 'D10-4627', '--reason', '再来一轮'],
+      [...bump, '--ruling', 'D10-4627'],
+    ]) {
+      expect(runCli('state.ts', wrong, env).status, wrong.join(' ')).toBe(2);
+    }
+    const granted = runCli('state.ts', ['grant-attempt', id, 'spec-test', ...args], env);
+    expect(granted.status, granted.stderr).toBe(0);
+    expect(granted.stderr).toBe('');
+    expect(JSON.parse(granted.stdout)).toMatchObject({
+      task: id,
+      kind: 'spec-test',
+      used: 2,
+      regular_limit: 2,
+      granted: 1,
+      limit: 3,
+      grant: { ruling: 'D10-4627', session: 'lane-7' },
+    });
+    expect(JSON.parse(runCli('state.ts', ['get', id], env).stdout)).toMatchObject({
+      attempts: { 'spec-test': 2 },
+      attempt_grants: [{ kind: 'spec-test', reason: GRANT.reason, session: 'lane-7' }],
+      granted_attempts: { 'spec-test': 1, code: 0 },
+      attempt_limits: { 'spec-test': 3, code: 3 },
+    });
+    // The sums are computed by get, not stored.
+    expect(readFileSync(stateFile(id), 'utf8')).not.toContain('attempt_limits');
+    expect(runCli('state.ts', bump, env).status).toBe(0);
+    expect(runCli('state.ts', bump, env).status).toBe(1);
+    // Rounds left: refused with the number left, nothing written.
+    const was = readFileSync(stateFile(id), 'utf8');
+    const early = runCli('state.ts', ['grant-attempt', id, 'code', ...args], env);
+    expect(early.status).toBe(2);
+    expect(early.stderr).toContain(`${id}: code 还剩 3 次没用（已用 0，上限 3）`);
+    expect(readFileSync(stateFile(id), 'utf8')).toBe(was);
+    removeDir(stateFile(id));
+  },
+  CLI_TIMEOUT,
+);
 
 function meta(over: Partial<CallMeta> = {}): CallMeta {
   return {
@@ -2022,6 +2211,7 @@ function fullState(id: string, over: Partial<TaskState>): TaskState {
         outcome: null,
       },
     ],
+    attempt_grants: [{ kind: 'code', ...GRANT, at: '2026-10-01T02:10:00.000Z' }],
     opus_failures: { total: 2, consecutive: 1, last_reason: 'timeout' },
     opus_runs: [
       { run_id: 'o1', outcome: 'timeout', at: '2026-10-01T02:30:00.000Z' },
@@ -2162,6 +2352,7 @@ function history(s: TaskState): Record<string, unknown> {
     last_error: s.last_error,
     uncounted_calls: s.uncounted_calls,
     pending_bumps: s.pending_bumps,
+    attempt_grants: s.attempt_grants,
     opus_failures: s.opus_failures,
     opus_runs: s.opus_runs,
   };
@@ -2725,9 +2916,12 @@ it('[CT-06zzzq] every state writer takes the lock and leaves no lock file behind
       ),
     );
     const settle = meta({ ...NO_OUTPUT, review_type: 'money', started_at: fx.now.toISOString() });
+    // grant-attempt needs a counter that is used up.
+    fx.within(() => bumpAttempt('R1-04', 'spec-test', fx.now));
     const writers: [string, string, () => unknown][] = [
       ['updateState', 'R1-04', () => updateState('R1-04', { last_error: '/x' }, fx.now)],
       ['bumpAttempt', 'R1-06', () => bumpAttempt('R1-06', 'test', fx.now)],
+      ['grantAttempt', 'R1-04', () => grantAttempt('R1-04', 'spec-test', GRANT, fx.now)],
       ['settleCall', 'R1-08', () => settleCall('R1-08', settle, fx.now)],
       ['recordOpusRun', 'R1-07', () => recordOpusRun('R1-07', 'run-x', 'ok', 'RV1', fx.now)],
       ['migrateState', 'R8-01', () => migrateState('R8-01', { now: fx.now })],
@@ -3081,9 +3275,12 @@ it('[CT-06zzzq] every state write lands while its writer holds the takeover gate
       ),
     );
     const settle = meta({ ...NO_OUTPUT, review_type: 'money', started_at: fx.now.toISOString() });
+    // grant-attempt needs a counter that is used up.
+    fx.within(() => bumpAttempt('R1-04', 'spec-test', fx.now));
     const writers: [string, string, () => unknown][] = [
       ['updateState', 'R1-04', () => updateState('R1-04', { last_error: '/x' }, fx.now)],
       ['bumpAttempt', 'R1-06', () => bumpAttempt('R1-06', 'test', fx.now)],
+      ['grantAttempt', 'R1-04', () => grantAttempt('R1-04', 'spec-test', GRANT, fx.now)],
       ['settleCall', 'R1-08', () => settleCall('R1-08', settle, fx.now)],
       ['recordOpusRun', 'R1-07', () => recordOpusRun('R1-07', 'run-z', 'ok', 'RV1', fx.now)],
       ['migrateState', 'R8-01', () => migrateState('R8-01', { now: fx.now })],

@@ -30,10 +30,14 @@ import { globsMayOverlap, literalPrefix } from './overlap.ts';
 import { findRule, ruleHash, taskIdKnown } from './spec.ts';
 import type { SpecSource } from './spec.ts';
 
-export const MAX_TASK_LINES = 40;
+/**
+ * Suggested length of a task file (规划/11 §5.1), not a limit since the owner's decision of 2026-12-25
+ * (ops/approvals.yaml id 300): a longer file passes `task.ts check` with a notice.
+ */
+export const ADVISED_TASK_LINES = 40;
 
 /**
- * The lines of a task file that count towards MAX_TASK_LINES (CT-06t, orchestrator ruling of
+ * The lines of a task file that count towards ADVISED_TASK_LINES (CT-06t, orchestrator ruling of
  * 2026-10-19, option A): the `red_exempt` section is left out — the `red_exempt:` line and the
  * indented lines that follow it up to the next top-level line — because yaml-lite writes one
  * declaration as three lines (file / test / reason) and the section has its own limit
@@ -316,18 +320,20 @@ function regularFile(path: string): boolean {
   }
 }
 
+/** What `task.ts check` says about a task file without failing it: a length over the suggestion. */
+export function taskNotices(id: string, root: string = repoRoot()): string[] {
+  const lines = countedLines(readTaskText(id, root));
+  if (lines <= ADVISED_TASK_LINES) return [];
+  return [
+    `${lines} lines, the suggested length is ${ADVISED_TASK_LINES} (not a limit; 规划/11 §5.1; the red_exempt section is not counted, CT-06t, nor the renames section, CT-06zxc, nor expected_values, CT-06zxe, nor red_exempt_outside, CT-06zzzc, nor red_exempt_rows, CT-06zzze, nor modify_existing, CT-06zzzg)`,
+  ];
+}
+
 /** All problems of one task file; an empty list means the file is valid. */
 export function checkTask(id: string, opts: CheckOptions = {}): string[] {
   const root = opts.root ?? repoRoot();
   const problems: string[] = [];
   const text = readTaskText(id, root);
-
-  const lines = countedLines(text);
-  if (lines > MAX_TASK_LINES) {
-    problems.push(
-      `${lines} lines, the limit is ${MAX_TASK_LINES} (规划/11 §5.1; the red_exempt section is not counted, CT-06t, nor the renames section, CT-06zxc, nor expected_values, CT-06zxe, nor red_exempt_outside, CT-06zzzc, nor red_exempt_rows, CT-06zzze, nor modify_existing, CT-06zzzg)`,
-    );
-  }
 
   let task: TaskFile;
   try {
@@ -675,7 +681,12 @@ export function checkTask(id: string, opts: CheckOptions = {}): string[] {
   return problems;
 }
 
-export type CheckResult = { id: string; problems: string[] };
+export type CheckResult = {
+  id: string;
+  problems: string[];
+  /** Printed, never failing (taskNotices); absent when there is none. */
+  notices?: string[];
+};
 
 export function checkTasks(ids: readonly string[] = [], opts: CheckOptions = {}): CheckResult[] {
   const root = opts.root ?? repoRoot();
@@ -696,7 +707,9 @@ export function checkTasks(ids: readonly string[] = [], opts: CheckOptions = {})
   const results: CheckResult[] = [];
   for (const id of wanted) {
     try {
-      results.push({ id, problems: checkTask(id, { ...opts, risk }) });
+      const problems = checkTask(id, { ...opts, risk });
+      const notices = taskNotices(id, root);
+      results.push(notices.length > 0 ? { id, problems, notices } : { id, problems });
     } catch (err) {
       results.push({ id, problems: [err instanceof Error ? err.message : String(err)] });
     }
@@ -749,6 +762,9 @@ function main(argv: string[]): number {
     const failed = results.filter((r) => r.problems.length > 0);
     if (values.json) {
       console.log(JSON.stringify({ ok: failed.length === 0, tasks: results }, null, 2));
+    }
+    for (const r of results) {
+      for (const n of r.notices ?? []) console.error(`notice: ops/tasks/${r.id}: ${n}`);
     }
     for (const r of failed) {
       for (const p of r.problems) console.error(`ops/tasks/${r.id}: ${p}`);

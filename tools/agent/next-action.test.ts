@@ -230,6 +230,15 @@ it('failed runs are retried with backoff until the attempts are used up', () => 
     reason: 'attempts-exhausted',
     last_failure: 'no-usable-output',
   });
+  // [approvals 300] A granted round (state.ts grant-attempt) moves the limit by one, no further.
+  expect(nextAction(input({ attempts: 3, granted: 1 }, { exit_code: 10 }))).toMatchObject({
+    action: 'retry',
+    reason: 'no-usable-output',
+  });
+  expect(nextAction(input({ attempts: 4, granted: 1 }, { exit_code: 10 }))).toMatchObject({
+    action: 'blocked',
+    reason: 'attempts-exhausted',
+  });
   expect(failed({ task: 'B2-02a', run: '/r', attempts: 1 }, 'orphan', { detail: 'x' })).toEqual({
     action: 'retry',
     task: 'B2-02a',

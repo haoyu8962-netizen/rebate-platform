@@ -12,7 +12,9 @@
 # prompts / schemas / validator, run directory and meta.json as codex-run.sh: this script runs
 # codex-run.sh with the engine claude-independent, so the two cannot drift apart. What differs:
 #   - every call is `claude -p` with a new session (never --resume / --continue, not persisted),
-#     model claude-opus-5-5, without user, project or plugin configuration;
+#     without user, project or plugin configuration. The model is not fixed here (owner decision
+#     2026-12-25, ops/approvals.yaml id 299): CLAUDE_INDEPENDENT_MODEL, unset the CLI alias `opus`
+#     (the newest Opus); meta.json records the model that actually ran;
 #   - review: read-only tools (Read, Grep, Glob, read-only git commands); the working tree must
 #     be unchanged afterwards (exit 12 otherwise);
 #   - impl: only --phase test; edits are allowed in the trusted ledger's test_paths and paths (the

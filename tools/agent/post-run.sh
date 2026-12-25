@@ -82,15 +82,21 @@ case "$phase" in
     ;;
 esac
 attempts=0
+granted=0
 spec_commit=''
 state_pid=''
 if node "$OPS/state.ts" get "$TASK" >"$WORK/state.json" 2>/dev/null; then
   attempts="$(meta_get "$WORK/state.json" "attempts.$counter")"
+  granted="$(meta_get "$WORK/state.json" "granted_attempts.$counter")"
   spec_commit="$(meta_get "$WORK/state.json" spec_commit)"
   state_pid="$(meta_get "$WORK/state.json" pid)"
 fi
 case "$attempts" in
   '' | *[!0-9]*) attempts=0 ;;
+esac
+# Rounds granted past the regular limit (state.ts grant-attempt); an older state.ts prints none.
+case "$granted" in
+  '' | *[!0-9]*) granted=0 ;;
 esac
 
 pid_alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
@@ -131,7 +137,7 @@ if [ -z "$finished" ]; then
   # The wrapper died without finishing meta.json: an orphan. Its attempt was counted before
   # the launch (规划/11 §2.5: 孤儿算一次).
   node "$SELF_DIR/next-action.ts" --task "$TASK" --run "$RUN" --attempts "$attempts" \
-    --phase "$phase" --failure orphan --detail "$detail"
+    --granted "$granted" --phase "$phase" --failure orphan --detail "$detail"
   exit 0
 fi
 
@@ -144,7 +150,8 @@ if [ "$(meta_get "$META" group_gone)" != true ]; then
 fi
 
 exit_code="$(meta_get "$META" exit_code)"
-decide=(--task "$TASK" --run "$RUN" --meta "$META" --attempts "$attempts" --phase "$phase")
+decide=(--task "$TASK" --run "$RUN" --meta "$META" --attempts "$attempts" --granted "$granted"
+  --phase "$phase")
 
 if [ "$exit_code" = 0 ]; then
   WT="$(meta_get "$META" worktree)"

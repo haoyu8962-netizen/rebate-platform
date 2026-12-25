@@ -1,9 +1,11 @@
-// AGENTS.md / CLAUDE.md pairing and line caps (规划/11 §5.1, §5.5).
+// AGENTS.md / CLAUDE.md pairing (规划/11 §5.1, §5.5). The line counts are advice since the owner's
+// decision of 2026-12-25 (ops/approvals.yaml id 300): a longer file gets a notice, never a problem.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-export const ROOT_AGENTS_MAX_LINES = 150;
-export const NESTED_AGENTS_MAX_LINES = 60;
+/** Suggested lengths, not limits. */
+export const ROOT_AGENTS_ADVISED_LINES = 150;
+export const NESTED_AGENTS_ADVISED_LINES = 60;
 const CLAUDE_CONTENT = '@AGENTS.md';
 
 function lineCount(text: string): number {
@@ -19,10 +21,15 @@ function sibling(file: string, name: string): string {
 
 /**
  * `files` are repo-relative paths (node_modules, .tmp and dist are already excluded by the
- * tree listing). Returns one problem per violation.
+ * tree listing). Returns one problem per violation of the pairing, and one notice per file
+ * longer than suggested.
  */
-export function checkAgentsPairs(root: string, files: readonly string[]): string[] {
+export function checkAgentsPairs(
+  root: string,
+  files: readonly string[],
+): { problems: string[]; notices: string[] } {
   const problems: string[] = [];
+  const notices: string[] = [];
   const set = new Set(files);
   if (!set.has('AGENTS.md')) problems.push('AGENTS.md: the root rules file is missing');
   for (const file of files) {
@@ -34,12 +41,15 @@ export function checkAgentsPairs(root: string, files: readonly string[]): string
       } else if (readFileSync(join(root, claude), 'utf8').trim() !== CLAUDE_CONTENT) {
         problems.push(`${claude}: must contain exactly one line "${CLAUDE_CONTENT}"`);
       }
-      const max = file === 'AGENTS.md' ? ROOT_AGENTS_MAX_LINES : NESTED_AGENTS_MAX_LINES;
+      const advised =
+        file === 'AGENTS.md' ? ROOT_AGENTS_ADVISED_LINES : NESTED_AGENTS_ADVISED_LINES;
       const lines = lineCount(readFileSync(join(root, file), 'utf8'));
-      if (lines > max) problems.push(`${file}: ${lines} lines, the cap is ${max}`);
+      if (lines > advised) {
+        notices.push(`${file}: ${lines} lines, the suggested length is ${advised} (not a limit)`);
+      }
     } else if (name === 'CLAUDE.md' && !set.has(sibling(file, 'AGENTS.md'))) {
       problems.push(`${file}: no sibling AGENTS.md`);
     }
   }
-  return problems;
+  return { problems, notices };
 }

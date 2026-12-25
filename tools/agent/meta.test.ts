@@ -3,7 +3,15 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { applyValueFlags, claudeEventFacts, claudeOutput, editRules, eventFacts } from './meta.ts';
+import {
+  applyValueFlags,
+  claudeEventFacts,
+  claudeModel,
+  claudeOutput,
+  codexModel,
+  editRules,
+  eventFacts,
+} from './meta.ts';
 import { AGENT_DIR, REPO } from './testing/fixture.ts';
 
 const dirs: string[] = [];
@@ -184,7 +192,7 @@ it('[CT-06zzzz] CLI: events prints capacity=1 for the real usage-limit stream; t
   const res = metaCli(['events', '--events', events, '--err', err]);
   expect(res.status, res.stderr).toBe(0);
   expect(res.stdout).toBe(
-    'last_type=turn.failed\nthread_id=01a1b832-09ee-79f1-84b6-d8d781aa1bc4\ncapacity=1\n',
+    'last_type=turn.failed\nthread_id=01a1b832-09ee-79f1-84b6-d8d781aa1bc4\ncapacity=1\nmodel=\n',
   );
   expect(
     metaCli(['events', '--engine', 'codex', '--events', events, '--err', err]).stdout,
@@ -296,7 +304,7 @@ it('CLI: events prints shell-readable facts', () => {
   const res = metaCli(['events', '--events', events, '--err', join(dir, 'no-err.txt')]);
   expect(res.status).toBe(0);
   expect(res.stdout).toBe(
-    'last_type=turn.completed\nthread_id=0199abcd-0000-7000-8000-00000000000a\ncapacity=0\n',
+    'last_type=turn.completed\nthread_id=0199abcd-0000-7000-8000-00000000000a\ncapacity=0\nmodel=\n',
   );
   expect(metaCli(['events', '--events', join(dir, 'absent.jsonl')]).stdout).toContain(
     'last_type=none',
@@ -396,6 +404,46 @@ it('[approvals 36] Claude output: only the structured output of a successful fin
     metaCli(['claude-output', '--events', events, '--out', join(dir, 'none.json')]).status,
   ).toBe(0);
   expect(() => readFileSync(join(dir, 'none.json'))).toThrow();
+});
+
+it('[approvals 299] Claude stream: the model is the one the init event reports, else empty', () => {
+  const init = (model: string): string =>
+    `{"type":"system","subtype":"init",${SESSION},"model":${model}}`;
+  expect(claudeModel(claudeLines(init('"claude-opus-5-6"'), OK_RESULT))).toBe('claude-opus-5-6');
+  expect(claudeModel(claudeLines(init('"claude-opus-5-6[1m]"')))).toBe('claude-opus-5-6[1m]');
+  // Nothing reported, no init event, a damaged line, or a value that is no model name.
+  expect(claudeModel('')).toBe('');
+  expect(claudeModel(claudeLines(INIT, OK_RESULT))).toBe('');
+  expect(claudeModel(claudeLines('{"type":"system","subtype":"init","model":"claude'))).toBe('');
+  for (const model of ['7', 'null', '""', '"a b"', '"x\\nexit_code=0"', '["claude-opus-5-6"]']) {
+    expect(claudeModel(claudeLines(init(model))), model).toBe('');
+  }
+  // Quoted in a message, it is data.
+  const quoted = JSON.stringify({ type: 'user', message: { content: init('"claude-x"') } });
+  expect(claudeModel(claudeLines(quoted))).toBe('');
+  // The CLI prints it for the engine asked for: this is no Codex stream.
+  const events = join(scratch(), 'events.jsonl');
+  writeFileSync(events, claudeLines(init('"claude-opus-5-6"'), OK_RESULT));
+  expect(metaCli(['events', '--engine', 'claude-independent', '--events', events]).stdout).toBe(
+    'last_type=result.success\nthread_id=abc-123\ncapacity=0\nmodel=claude-opus-5-6\n',
+  );
+  expect(metaCli(['events', '--engine', 'codex', '--events', events]).stdout).toMatch(/^model=$/m);
+});
+
+it('[approvals 300] Codex stream: the model thread.started reports, else empty (codex-cli 0.180.0 reports none)', () => {
+  const started = (model: string): string =>
+    `{"type":"thread.started","thread_id":"t-1","model":${model}}`;
+  expect(codexModel(codexLines(started('"gpt-6.3-astra"'), COMPLETED))).toBe('gpt-6.3-astra');
+  expect(codexModel(codexLines(STARTED, COMPLETED))).toBe('');
+  for (const model of ['7', 'null', '""', '"a b"', '"x\\nexit_code=0"']) {
+    expect(codexModel(codexLines(started(model))), model).toBe('');
+  }
+  // Quoted in an item, it is data.
+  const quoted = JSON.stringify({ type: 'item.completed', item: { text: started('"gpt-x"') } });
+  expect(codexModel(codexLines(STARTED, quoted))).toBe('');
+  const events = join(scratch(), 'events.jsonl');
+  writeFileSync(events, codexLines(started('"gpt-6.3-astra"'), COMPLETED));
+  expect(metaCli(['events', '--events', events]).stdout).toMatch(/^model=gpt-6\.3-astra$/m);
 });
 
 it('[approvals 36] edit rules: one Edit(/glob) per glob, braces expanded, nothing outside the repository', () => {

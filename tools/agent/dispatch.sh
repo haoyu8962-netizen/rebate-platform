@@ -2,7 +2,7 @@
 # dispatch.sh <id> [--handover] — preflight and background launch of one Codex run in impl mode
 # (规划/11 §2.2 后台运行, §2.3 steps 3 and 5, §2.5).
 #
-# Default split since 2026-10-05 (ops/approvals.yaml id 19): Claude Opus 5.5 implements (a
+# Default split since 2026-10-05 (ops/approvals.yaml id 19): Claude implements (a
 # subagent the orchestrator starts, README §10, not this script), Codex writes the rule tests.
 # So this script launches one of two Codex runs:
 #   (default)    test phase: Codex writes red rule tests and NotImplemented skeletons. Refused
@@ -286,6 +286,8 @@ if [ "$brief_phase_ok" = 0 ] || [ "$attempts_now" -ge 2 ]; then
   mkdir -p "$RUN"
   node "$OPS/brief.ts" "$TASK" --phase "$BRIEF_PHASE" --out "$RUN/brief.md" >/dev/null 2>"$ERR_FILE" ||
     stop 1 brief-failed "$(last_error)"
+  # A brief larger than suggested is written all the same (ops/approvals.yaml id 300).
+  grep '^notice: ' "$ERR_FILE" >&2 || true
   [ -s "$RUN/brief.md" ] || stop 1 brief-failed "brief.ts wrote no $RUN/brief.md"
 fi
 

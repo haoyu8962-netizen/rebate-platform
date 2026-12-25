@@ -1,63 +1,85 @@
 // CT-06zzzzzs (FU-CODEX-MODEL-GPT62SOL, D10-2134): helpers for the rule tests of the Codex model
 // switch to gpt-6.2-sol. The owner said, 2026-11-19 before 18:22: 「Codex 对抗评审模型请修改为
 // gpt-6.2 sol」. On 2026-12-22 the owner moved it on to gpt-6.3-astra (「改用 6.3」); these tests
-// follow, and gpt-6.2-sol joins gpt-6-astra as a transition name. evidence-check is
-// reached only through its exported engineProblem / ENGINE_MODELS with in-memory entries; codex-run.sh and ops/approvals.yaml are read as text (no process, no
-// database, no codex call). No new export name of the implementation is required: the transition
-// constant (gpt-6-astra still accepted until FU-CODEX-MODEL-ASTRA-SUNSET) is the implementer's to
-// name; only its effect on engineProblem is pinned.
+// follow. On 2026-12-25 the owner had the fixed version removed (approvals 300): gpt-6.3-astra is
+// only the default of codex-run.sh, an entry names any gpt-… model that ran, and the transition
+// list is gone. evidence-check is reached only through its exported engineProblem with in-memory
+// entries; codex-run.sh and ops/approvals.yaml are read as text (no process, no database, no codex
+// call).
 import { join } from 'node:path';
 
 export const REPO = join(import.meta.dirname, '..', '..', '..', '..');
 export const CODEX_RUN = join(REPO, 'tools', 'agent', 'codex-run.sh');
 export const APPROVALS = join(REPO, 'ops', 'approvals.yaml');
 
-/** The model Codex runs from now on (codex-run.sh MODEL, ENGINE_MODELS.codex). */
+/** The model Codex runs when CODEX_MODEL is not set (codex-run.sh). */
 export const CODEX_MODEL = 'gpt-6.3-astra';
-/** The models before each switch: codex entries recorded with them are still accepted (transition). */
+/** The models before each switch: codex entries recorded with them are accepted like any gpt-… name. */
 export const CODEX_MODEL_GPT62 = 'gpt-6.2-sol';
 export const CODEX_MODEL_TRANSITION = 'gpt-6-astra';
-/** The model of the independent Claude engine: unchanged. */
-export const CLAUDE_INDEPENDENT_MODEL = 'claude-opus-5-5';
-
-/** Every model name a codex entry may carry during the transition, the new one first. */
-export const CODEX_ACCEPTED = [CODEX_MODEL, CODEX_MODEL_GPT62, CODEX_MODEL_TRANSITION] as const;
+/**
+ * Independent Claude: no model is fixed in the repository (owner 2026-12-25, approvals 299). An
+ * entry records the model that ran, any full claude-… name; these are examples, not a list.
+ */
+export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-opus-5-6', 'claude-future-9'] as const;
+/** Model values a claude-independent entry must not carry (every Codex name is refused as well). */
+export const CLAUDE_REFUSED: readonly unknown[] = [
+  '',
+  'gpt-6.2 sol',
+  'opus',
+  'claude',
+  'claude-',
+  'Claude-Opus-5-6',
+  ' claude-opus-5-6',
+  null,
+  0,
+  true,
+  ['claude-opus-5-6'],
+  { model: 'claude-opus-5-6' },
+];
 
 /**
- * Model values a codex entry must not carry: other engines' models, empty, spacing / case /
- * suffix / separator variants of any Codex name, and non-string values (a one-element array
- * would stringify to the accepted name).
+ * Model names a codex entry may carry: any full gpt-… name (approvals 300). The three models used so
+ * far, the default first, then other versions and spellings; these are examples, not a list.
+ */
+export const CODEX_ACCEPTED = [
+  CODEX_MODEL,
+  CODEX_MODEL_GPT62,
+  CODEX_MODEL_TRANSITION,
+  'gpt-6.3',
+  'gpt-6.3-sol',
+  'gpt-6.3-astra-mini',
+  'gpt-6.2-sol-mini',
+  'gpt-7-future',
+] as const;
+
+/**
+ * Model values a codex entry must not carry: other engines' models, engine names, aliases, empty,
+ * spacing / case variants of any Codex name, and non-string values (a one-element array would
+ * stringify to an accepted name).
  */
 export const CODEX_REFUSED: readonly unknown[] = [
-  CLAUDE_INDEPENDENT_MODEL,
+  ...CLAUDE_MODELS,
+  'opus',
+  'codex',
+  'claude-independent',
+  'gpt',
+  'gpt-',
   '',
   'gpt-6.3 astra',
   'GPT-6.3-ASTRA',
-  'gpt-6.3-astra-mini',
   ' gpt-6.3-astra',
   'gpt-6.3-astra ',
-  'gpt-6.3_astra',
-  'gpt-6.3',
-  'gpt-6.3-sol',
-  'gpt-6.3-astra,gpt-6.2-sol',
   'gpt-6.2 sol',
   'GPT-6.2-SOL',
   'Gpt-6.2-Sol',
-  'gpt-6.2-sol-mini',
-  'gpt-6.2-SOL',
   ' gpt-6.2-sol',
   'gpt-6.2-sol ',
-  'gpt-6.2_sol',
-  'gpt-6.2sol',
-  'gpt-6.2',
-  'gpt-6-sol',
-  'gpt-6.2-astra',
-  'gpt-6-astra-mini',
   'GPT-6-ASTRA',
   'gpt-6 astra',
   ' gpt-6-astra',
   'gpt-6-astra ',
-  'gpt-6.2-sol,gpt-6-astra',
+  'gpt-6.2-sol gpt-6-astra',
   null,
   0,
   true,
