@@ -146,7 +146,7 @@ groups:
           fund: 'true'
         annotations:
           summary: '有提现单执行打款满 24 小时仍没有转账记录，需要人工排查；账单未核'
-          description: 'couli_payout_unsent_over_24h counts the PAYING withdrawals of an app without needs_manual that were executed 24 hours ago or more and have no transfer attempt of any result (BR-WDR-13), whether or not their job was sent again. The recovery scan of the payout process lists their ids in its log line payout_transfer_recovery_overdue. A person finds out why they are not sent (payout switches, the payout process, the queue) and checks the channel bill: it has not been checked (账单未核). Apps without such withdrawals have no sample.'
+          description: 'couli_payout_unsent_over_24h counts the PAYING withdrawals of an app without needs_manual that were executed 24 hours ago or more and have no transfer attempt of any result (BR-WDR-13), whether or not their job was sent again. The recovery scan of the payout process lists their ids in its log line payout_transfer_recovery_overdue. A person finds out why they are not sent (payout switches, the payout process, the queue) and checks the channel bill: it has not been checked (账单未核). Apps without such withdrawals have no sample. This is a snapshot of the present value: a withdrawal that stays without a transfer attempt keeps it above 0 and fires; one that passes the 24 hour line and gets its first transfer attempt within about 10 minutes (the 5 minute cache plus for 5m) does not fire this rule. A lasting record of overdue events is the follow-up FU-B2-09zr-OVERDUE-LATCH.'
       - alert: CouliPayoutTransferResent
         expr: '(time() - couli_payout_transfer_resent_timestamp_seconds) < 86400'
         for: '5m'

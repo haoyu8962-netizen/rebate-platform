@@ -10,10 +10,10 @@
 // A job is EXECUTE's own when it was created less than RESENT_MIN_GAP_MS after the execution of its
 // singleton key `<withdrawal_id>:<seq>`, otherwise it was sent again. The execution's time is the
 // `at` of the withdrawal's seq-th 'paying' batch item by (at, id); without that item, executed_at
-// when seq is still the current execute_seq (W9 clears executed_at and keeps execute_seq). With
-// neither (no such withdrawal, a key of another form, a seq ahead, missing history) the job counts as
-// sent again: an alert too many rather than one missing. The withdrawal's present status is not
-// looked at.
+// when seq is still the current execute_seq (W9 clears executed_at and keeps execute_seq). Both the
+// withdrawal and its items must be of the app_id in the job's payload. With neither time (no such
+// withdrawal in that app, a key of another form, a seq ahead, missing history) the job counts as sent
+// again: an alert too many rather than one missing. The withdrawal's present status is not looked at.
 //
 // Reads on the handle they are given; "now" is the injected Clock only. No cache here and no
 // transaction of their own. A failed read rejects with its own error, it is never turned into 0 or
@@ -71,12 +71,13 @@ export async function readPayoutTransferResent(
       SELECT s.id, s.app_id, s.created_on,
         COALESCE(item.at, CASE WHEN w.execute_seq = s.seq THEN w.executed_at END) AS executed_at
       FROM sent s
-      LEFT JOIN app.withdrawals w ON w.id = s.withdrawal_id
+      LEFT JOIN app.withdrawals w ON w.id = s.withdrawal_id AND w.app_id = s.app_id
       LEFT JOIN LATERAL (
         SELECT p.at FROM (
           SELECT i.at, row_number() OVER (ORDER BY i.at, i.id) AS n
           FROM app.payout_batch_items i
-          WHERE i.withdrawal_id = s.withdrawal_id AND i.result = 'paying'
+          WHERE i.withdrawal_id = s.withdrawal_id AND i.app_id = s.app_id
+            AND i.result = 'paying'
         ) p
         WHERE p.n = s.seq
       ) item ON true
