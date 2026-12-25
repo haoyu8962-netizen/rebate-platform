@@ -35,4 +35,4 @@ accept:
   - 'test/spec/admin/step-up-reset/**'
   - 'test/spec/admin/step-up/**'
   - 'test/spec/admin/auth/**'
-status: todo
+status: done
