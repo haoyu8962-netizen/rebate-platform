@@ -1,0 +1,37 @@
+id: F1-08czk
+repo: rebate-platform
+title: '后台视觉统一与展示遗漏修补：控件高度、标签颜色、编号与中文名、表格列宽、深色可读性全模块统一；补退出前问未保存、用户详情回到原页签、短信保存等手机号、导出【重置】、配置跨组搜索'
+type: impl
+# 2026-12-25 入账（负责人 12-24 在对话里要求修正整个后台前端的视觉不一致并处理遗漏；12-25 定「保留全部改动，先过 Gemini 把关，再提交、推送并开 PR，不合并」）。实现已做完：PR #1357，提交 6b7bee5b8，基于主干 9ac6abb0d，122 个文件，全在 apps/admin/。没有合并授权。
+# 做（展示）：主题补组件颜色（按钮、页签、分页、标签、单选、步骤条、表头）与深色可读性，筛选卡共用 FILTER_THEME；状态标签按含义上色；金额右对齐；长编号缩短可复制；编码旁显示中文名；1280 宽压缩列宽；网站图标、浏览器标签页标题、侧栏滚到当前菜单。
+# 做（行为，评审重点）：(1) 点【退出】先走未保存确认，没有未保存内容时直接退出；(2) 用户详情的页签与页码写进地址，返回或刷新后恢复，新进入仍从概览开始；(3) 短信模板保存并测试时，验证手机号没读到就不提交、在抽屉里提示；(4) 多处填写型弹窗（联盟、手动同步等）填过内容按 Esc 不关，提交中不能关；(5) 导出记录加【重置】（多一次只读查询）；(6) 配置中心跨组搜索，搜索时停用【批量修改】；(7) 邀请奖励读取中不接受翻页。
+# 资金页面：withdrawals、adjustments 只动展示——标签颜色、编号组件、列宽与固定操作列、说明文字、详情里原因显示中文名、打款尝试按时间从早到晚排。金额计算、请求内容、幂等键、权限判断、二次验证、状态迁移都没改。adjustments/CreateDrawer.tsx 没碰。
+# 不做：接口、契约、权限点、数据库、字典文件；五个占位页（申诉、商品池、内容管理、报表、分佣规则）；【查询】【重置】先后统一（待负责人定）；深色侧栏选中项对比度（颜色被冻结用例钉住）；支付单与邀请奖励表在 1440 / 1280 仍要横向滚动；share.taobao_enabled 没有中文名。
+# 冻结约束：test/spec、test/acceptance 一个文件都没改，须全绿；多红一条就停下报编排。
+# 规则测试：现在还没有（只改了 7 个与源码同目录的单测）。RV2 必须有独立写测，下面是建议，由 Codex 写、只新增、新目录，每条在主干上须因断言而红，写前逐条核 [AC-F1-08czk#n]：① 有未保存修改时点【退出】先弹确认，【继续编辑】不发退出请求；② 用户详情开订单页签第 2 页，进订单再返回，仍是该页签第 2 页；③ 手机号读取中或读取失败时保存短信模板不发请求、抽屉内有提示、已填内容还在；④ 联盟换凭据弹窗填过内容按 Esc 不关；⑤ 导出记录【重置】清空两个条件并回第 1 页；⑥ 配置中心搜索命中其他组的项，搜索时【批量修改】不可用；⑦ 深浅两套下，进行中标签与中性标签的边框取值不同。没有未保存内容时直接退出、新进入从概览开始、没填内容按 Esc 能关，主干上本来就绿，只作保留用例。
+# 评审现状（都不在 6b7bee5b8 上，合并前须在当时的头提交重跑）：Codex gpt-6.3-astra low，本机评审提交，分 6 组。提现与调账组两轮 pass（两次埋雷抽查都没命中）；月结等资金页组、运营页组第二轮 pass。未关闭：共用层与系统页共 3 条 S1，即上面 (1)(5)(6)，负责人看过后定保留；用户与订单组只审一轮，1 条 S1（即 (2)）、1 条 S2（翻页时旧行留到新数据返回），没改，依据规划/03 §9.2「返回列表保持原样」，待负责人定。Gemini 4 Neon 一轮，无 P0，P1 大部分已改，改后没再送审。
+# 证据边界：测试机容器跑后台单测与前端规则测试 637 个文件 3271 条全绿，之后的小改动只重跑相关的 95 个和 82 个文件，全绿；不是全部测试。页面走查 1440 / 1280 浅色与 1440 深色，用假接口假数据，没有连真实后端、staging 或生产，不算验收完成。
+# 撞车：草稿 #1274（F1-08czf）也改 App.tsx；后台登录那场会话可能改 pages/login，没核对，后合的一方变基。合并后同步规划/03 §9.2「顶栏【退出】现在还不拦」。
+refs: [BR-TEXT-10, BR-TEXT-18, BR-TEXT-25]
+refs_hash:
+  BR-TEXT-10: d23d58e26df1
+  BR-TEXT-18: 1614256f1cf7
+  BR-TEXT-25: 4bcf4eacce62
+deps: []
+paths:
+  - 'apps/admin/index.html'
+  - 'apps/admin/public/favicon.svg' # 新文件
+  - 'apps/admin/src/{App.tsx,theme.ts,follow-color-scheme.ts}' # follow-color-scheme.ts 新文件，从 App.tsx 移出
+  - 'apps/admin/src/components/{detail-drawer,filter-bar,money-text,product-cell,search,session-expiry,stat-cards}/**'
+  - 'apps/admin/src/layout/{Sidebar,TopBar,pages}.tsx'
+  - 'apps/admin/src/providers/{admin-api,admin-api.test}.ts'
+  - 'apps/admin/src/pages/{adjustments,admins,agent-traces,app-versions,audit-logs,claims,config-center,dashboard,exports,fund-ledger,home-config,invite-rewards,kill-switches,ledger,login,messages,orders,pay-orders,platform-icons,recon,risk,settle-bills,unions,users,withdrawals}/**'
+  - 'apps/admin/src/texts/{adjustments,admins,app-versions,claims,config-center,config-center-names,exports,invite-rewards,messages,pay-orders,platform-icons,shell,unions,users,withdrawals}.ts'
+test_paths:
+  - 'test/spec/frontend/admin-visual-consistency/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-*/**'
+status: todo
