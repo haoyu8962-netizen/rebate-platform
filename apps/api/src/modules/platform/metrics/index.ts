@@ -34,6 +34,8 @@ export { cacheWaterLowCollector } from './water-low.ts';
 export type { WaterLowSnapshot } from './water-low.ts';
 export { cacheWaterStaleCollector } from './water-stale.ts';
 export type { WaterStaleSnapshot } from './water-stale.ts';
+export { cacheTransferResentCollector, cacheUnsentOver24hCollector } from './payout-unsent.ts';
+export type { TransferResentSnapshot, UnsentOver24hSnapshot } from './payout-unsent.ts';
 export { cacheCreditPostcheckCollector } from './credit-postcheck.ts';
 export type { CreditPostcheckSnapshot } from './credit-postcheck.ts';
 export {

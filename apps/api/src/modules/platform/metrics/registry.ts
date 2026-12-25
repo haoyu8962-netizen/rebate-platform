@@ -9,6 +9,8 @@
 // The open post-credit diffs gauge (B2-02v) only on the worker, filled by `collectCreditPostcheck`.
 // The channel recon diff gauge and the two latest-bill gauges (B2-09zn) only on the worker, filled by
 // `collectChannelMismatch` and `collectSettleBillMismatch`.
+// The two gauges of payouts never sent (B2-09zr) only on the worker, filled by `collectUnsentOver24h`
+// and `collectTransferResent`.
 // The three payout failure gauges (B2-09zj) only on the worker, filled by `collectWithdrawalFail`.
 // The empty reply counter (B1-01zzv) only on the stream, filled by `collectAgentReplyEmpty` from
 // agent's in-process counter.
@@ -27,6 +29,12 @@ import type { WorkerCollection, WorkerMetricsSnapshot } from './collect.ts';
 import { CREDIT_POSTCHECK_GAUGE, type CreditPostcheckSnapshot } from './credit-postcheck.ts';
 import { DASHBOARD_DAY_LAG_GAUGE, type DashboardDayLagSnapshot } from './dashboard-day-lag.ts';
 import type { FundMetricsSnapshot } from './fund.ts';
+import {
+  TRANSFER_RESENT_GAUGE,
+  UNSENT_OVER_24H_GAUGE,
+  type TransferResentSnapshot,
+  type UnsentOver24hSnapshot,
+} from './payout-unsent.ts';
 import { pddServiceFeeMissingTotal } from './pdd-service-fee.ts';
 import {
   CHANNEL_MISMATCH_GAUGE,
@@ -65,14 +73,10 @@ export interface MetricsRegistryOptions {
   readonly collectAgentTraceMissing?: () => Promise<AgentTraceMissingSnapshot>;
   /** The stale W gauge (B2-09ze). Used only on 'worker'; called once per render(). */
   readonly collectWaterStale?: () => Promise<WaterStaleSnapshot>;
-  readonly collectUnsentOver24h?: () => Promise<{
-    readonly over24h: Readonly<Record<string, number>>;
-  }>;
-  readonly collectTransferResent?: () => Promise<{
-    readonly jobs: Readonly<
-      Record<string, { readonly appId: string; readonly createdAtSeconds: number }>
-    >;
-  }>;
+  /** The 24 hours without a transfer gauge (B2-09zr). Used only on 'worker'; once per render(). */
+  readonly collectUnsentOver24h?: () => Promise<UnsentOver24hSnapshot>;
+  /** The transfer jobs sent again (B2-09zr). Used only on 'worker'; called once per render(). */
+  readonly collectTransferResent?: () => Promise<TransferResentSnapshot>;
   /** The open post-credit diffs gauge (B2-02v). Used only on 'worker'; called once per render(). */
   readonly collectCreditPostcheck?: () => Promise<CreditPostcheckSnapshot>;
   /** The channel recon diff gauge (B2-09zn). Used only on 'worker'; called once per render(). */
@@ -420,6 +424,37 @@ function waterStaleFamilies(snapshot: WaterStaleSnapshot): Family[] {
   ];
 }
 
+/** The 24 hours without a transfer gauge (B2-09zr): only this snapshot's app_ids, none made up. */
+function unsentOver24hFamilies(snapshot: UnsentOver24hSnapshot): Family[] {
+  return [
+    {
+      name: UNSENT_OVER_24H_GAUGE.name,
+      help: UNSENT_OVER_24H_GAUGE.help,
+      type: 'gauge',
+      samples: Object.entries(snapshot.over24h).map(([appId, value]) => ({
+        labels: { [UNSENT_OVER_24H_GAUGE.label]: appId },
+        value,
+      })),
+    },
+  ];
+}
+
+/** The transfer jobs sent again (B2-09zr): one sample per job of this snapshot, never summed up. */
+function transferResentFamilies(snapshot: TransferResentSnapshot): Family[] {
+  const { name, help, appLabel, jobLabel } = TRANSFER_RESENT_GAUGE;
+  return [
+    {
+      name,
+      help,
+      type: 'gauge',
+      samples: Object.entries(snapshot.jobs).map(([jobId, job]) => ({
+        labels: { [appLabel]: job.appId, [jobLabel]: jobId },
+        value: job.createdAtSeconds,
+      })),
+    },
+  ];
+}
+
 /** The open post-credit diffs gauge (B2-02v): only this snapshot's app_ids, an app without any has none. */
 function creditPostcheckFamilies(snapshot: CreditPostcheckSnapshot): Family[] {
   return [
@@ -557,6 +592,8 @@ export function createMetricsRegistry(options: MetricsRegistryOptions): MetricsR
   const collectWaterLow = worker ? options.collectWaterLow : undefined;
   const collectAgentTraceMissing = worker ? options.collectAgentTraceMissing : undefined;
   const collectWaterStale = worker ? options.collectWaterStale : undefined;
+  const collectUnsentOver24h = worker ? options.collectUnsentOver24h : undefined;
+  const collectTransferResent = worker ? options.collectTransferResent : undefined;
   const collectCreditPostcheck = worker ? options.collectCreditPostcheck : undefined;
   const collectChannelMismatch = worker ? options.collectChannelMismatch : undefined;
   const collectSettleBillMismatch = worker ? options.collectSettleBillMismatch : undefined;
@@ -579,6 +616,8 @@ export function createMetricsRegistry(options: MetricsRegistryOptions): MetricsR
         waterLow,
         agentTraceMissing,
         waterStale,
+        unsentOver24h,
+        transferResent,
         creditPostcheck,
         channelMismatch,
         settleBillMismatch,
@@ -602,6 +641,12 @@ export function createMetricsRegistry(options: MetricsRegistryOptions): MetricsR
         collectWaterStale === undefined
           ? []
           : Promise.resolve().then(collectWaterStale).then(waterStaleFamilies),
+        collectUnsentOver24h === undefined
+          ? []
+          : Promise.resolve().then(collectUnsentOver24h).then(unsentOver24hFamilies),
+        collectTransferResent === undefined
+          ? []
+          : Promise.resolve().then(collectTransferResent).then(transferResentFamilies),
         collectCreditPostcheck === undefined
           ? []
           : Promise.resolve().then(collectCreditPostcheck).then(creditPostcheckFamilies),
@@ -632,6 +677,8 @@ export function createMetricsRegistry(options: MetricsRegistryOptions): MetricsR
         ...waterLow,
         ...agentTraceMissing,
         ...waterStale,
+        ...unsentOver24h,
+        ...transferResent,
         ...creditPostcheck,
         ...channelMismatch,
         ...settleBillMismatch,

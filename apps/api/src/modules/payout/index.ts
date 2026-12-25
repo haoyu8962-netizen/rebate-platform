@@ -167,6 +167,8 @@ export type { PayoutWaterLow } from './application/water-low-read.ts';
 // B2-09ze (BR-WDR-18 ②, D10-805 ④): the worker's stale / missing W gauge (read only).
 export { readPayoutWaterStale } from './application/water-stale-read.ts';
 export type { PayoutWaterStale } from './application/water-stale-read.ts';
+// B2-09zr (BR-WDR-13, BR-WDR-24; D10-4623): the worker's gauges of withdrawals never sent: 24 hours
+// without a transfer attempt, and each transfer job sent again (read only).
 export { readPayoutUnsentOver24h, readPayoutTransferResent } from './application/unsent-read.ts';
 export type { PayoutUnsentOver24h, PayoutTransferResent } from './application/unsent-read.ts';
 // B2-09zj (BR-WDR-24, D10-1157): the worker's payout failure gauges (read only).
