@@ -198,10 +198,20 @@ it('[AC-F1-06zy#5] 动态码和短信码成功各清零一次，重放不计数�
   expect((await row(h, s.a)).failed_login_count).toBe(1);
 }, 30_000);
 
-it('[AC-F1-06zy#6] 锁定期间两个会话交正确动态码和发短信都被拒，账号整行不变', async () => {
+async function expectTotpReset(s: Scenario) {
+  s.f.clock.advanceMs(30_000);
+  await ok(await s.step('totp', totp(s.a.secret, s.f.clock)), STEP);
+  expect((await row(h, s.a)).failed_login_count).toBe(0);
+}
+
+it('[AC-F1-06zy#6] 清零后再锁定，两个会话交正确动态码和发短信都被拒，账号整行不变', async () => {
   const s = await setup(h);
   s.f.clock.advanceMs(30_000);
   const second = await signedIn(s.f, s.a);
+  await wrongTotp(s);
+  expect((await row(h, s.a)).failed_login_count).toBe(1);
+  await expectTotpReset(s);
+
   await ok(await s.send(), SEND);
   await fourFailures(s, lastCode(s.f));
   const locked = await fifthFailure(s);
@@ -216,8 +226,12 @@ it('[AC-F1-06zy#6] 锁定期间两个会话交正确动态码和发短信都被�
   }
 }, 30_000);
 
-it('[AC-F1-06zy#9] 失败次数已是零，短信二次验证成功不更新账号行', async () => {
+it('[AC-F1-06zy#9] 动态码验证清零后，短信二次验证成功不更新账号行', async () => {
   const s = await setup(h);
+  await wrongTotp(s);
+  expect((await row(h, s.a)).failed_login_count).toBe(1);
+  await expectTotpReset(s);
+
   // 连原值写回也会生成新的行版本，单比业务字段看不出这类写入。
   const snapshot = h.db
     .selectFrom('admin_users')
@@ -232,7 +246,8 @@ it('[AC-F1-06zy#9] 失败次数已是零，短信二次验证成功不更新账�
   expect(await snapshot.executeTakeFirstOrThrow()).toEqual(before);
 }, 30_000);
 
-it('[AC-F1-06zy#10] 无待验短信码或未登记验证手机号时，拒绝请求且保留已有失败次数', async () => {
+it('[AC-F1-06zy#10] 无待验短信码或未登记验证手机号时保留失败次数，动态码通过后清零', async () => {
+  const rejected: Scenario[] = [];
   for (const hasPhone of [true, false]) {
     const s = await setup(h, hasPhone);
     await h.db
@@ -244,5 +259,7 @@ it('[AC-F1-06zy#10] 无待验短信码或未登记验证手机号时，拒绝请
     if (hasPhone) await error(response, STEP, 20003);
     else await error(response, STEP, 10003, { reason: 'verify_phone_missing' });
     expect((await row(h, s.a)).failed_login_count).toBe(2);
+    rejected.push(s);
   }
+  for (const s of rejected) await expectTotpReset(s);
 }, 30_000);

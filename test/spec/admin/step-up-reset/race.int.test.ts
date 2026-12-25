@@ -23,8 +23,19 @@ async function waiting(pid: number, request: Promise<unknown>) {
   }
 }
 
-it('[AC-F1-06zy#7] 短信验证与锁定交错，清零不能覆盖并发提交的第五次失败和锁定时刻', async () => {
+async function setupAfterSmsReset() {
   const s = await setup(h);
+  await error(await s.step('totp', wrongCode(s.a.secret, s.f.clock)), STEP, 20002);
+  expect((await row(h, s.a)).failed_login_count).toBe(1);
+  await ok(await s.send(), SEND);
+  await ok(await s.step('sms', lastCode(s.f)), STEP);
+  expect((await row(h, s.a)).failed_login_count).toBe(0);
+  s.f.clock.advanceMs(60_000);
+  return s;
+}
+
+it('[AC-F1-06zy#7] 短信验证与锁定交错，清零不能覆盖并发提交的第五次失败和锁定时刻', async () => {
+  const s = await setupAfterSmsReset();
   await ok(await s.send(), SEND);
   const code = lastCode(s.f);
   await h.db
@@ -53,7 +64,7 @@ it('[AC-F1-06zy#7] 短信验证与锁定交错，清零不能覆盖并发提交�
 }, 30_000);
 
 it('[AC-F1-06zy#8] 四次失败后短信正确与动态码错误并发，最终只能锁定或重新计一次', async () => {
-  const s = await setup(h);
+  const s = await setupAfterSmsReset();
   await h.db
     .updateTable('admin_users')
     .set({ failed_login_count: 4 })
