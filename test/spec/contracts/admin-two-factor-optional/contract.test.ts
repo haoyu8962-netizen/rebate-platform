@@ -164,3 +164,49 @@ it('[AC-CT-24zzzz#9] 后台共 29 项带档位，14 项 strict 与清单双向�
   expect(listed.sort()).toEqual(ids.sort());
   expect(marked).toHaveLength(29);
 });
+
+function jsonSchema(message: Obj) {
+  const media = object(object(message.content)['application/json']);
+  return object(media.schema);
+}
+
+it.each(routes.filter(({ auth }) => auth === 'super'))(
+  '[AC-CT-24zzzz#10] $id 要求超管在请求体中填写原因',
+  ({ id }) => {
+    const op = operations.find((entry) => entry.id === id)?.op;
+    const body = resolve(op?.requestBody);
+    expect(body.required).toBe(true);
+    const schema = resolve(jsonSchema(body));
+    expect(schema.required).toEqual(expect.arrayContaining(['reason']));
+    expect(object(schema.properties)).toHaveProperty('reason');
+  },
+);
+
+it('[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话', () => {
+  const op = operations.find((entry) => entry.id === 'adminOpenSession')?.op;
+  const body = resolve(op?.requestBody);
+  expect(body.required).toBe(true);
+  const schema = resolve(jsonSchema(body));
+  expect(schema.required).toEqual(expect.arrayContaining(['login_ticket']));
+  const response = resolve(object(op?.responses)['200']);
+  expect(jsonSchema(response).$ref).toBe('#/components/schemas/AdminSessionResponse');
+});
+
+it.each([
+  { name: 'AdminAccount', field: 'two_factor_off' },
+  { name: 'AdminMe', field: 'two_factor_off' },
+  { name: 'AdminMe', field: 'step_up_waived' },
+])('[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段', ({ name, field }) => {
+  const schemas = object(object(contract.components).schemas);
+  const schema = resolve(schemas[name]);
+  const property = resolve(object(schema.properties)[field]);
+  expect(property.type).toBe('boolean');
+  expect(schema.required ?? []).not.toContain(field);
+});
+
+it('[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证', () => {
+  const { codes } = yaml('contracts/error-codes.yaml');
+  const entries = Array.isArray(codes) ? codes.map(object) : [];
+  const entry = entries.find((item) => item.code === 50301);
+  expect(entry?.meaning).toEqual(expect.stringContaining('两步验证'));
+});
