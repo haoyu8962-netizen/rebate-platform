@@ -27,6 +27,8 @@ exec 9> "$STATE/deploy.lock"
 if ! flock -n 9; then fail 'another production release is running'; exit 2; fi
 
 PREVIOUS="$(cat "$STATE/current" 2> /dev/null || true)"
+# `current` is the record. Whoever was killed right after writing it left the rest undone.
+[[ -z "$PREVIOUS" ]] || touch "$STATE/releases/$PREVIOUS/succeeded"
 RELEASE="$STATE/releases/$TAG"
 
 dc() { # TAG COMPOSE ARGS...
@@ -98,7 +100,7 @@ if [[ "$TAG" == "$PREVIOUS" || -f "$RELEASE/succeeded" ]]; then
 fi
 [[ -n "$IMAGE_ID" ]] || { fail "image couli-api:$TAG is not loaded"; exit 2; }
 # Each service must say so itself: a matching line elsewhere in the file does not count.
-PROD="$(awk '/^[^ #]/ { top = $1 } top == "services:" && /^  [a-z]/ { service = $1; block = "" } top == "services:" && /^    [a-z]/ { block = $1 }
+PROD="$(awk '/^[^ #]/ { top = $1; service = ""; block = "" } top == "services:" && /^  [a-z]/ { service = $1; block = "" } top == "services:" && /^    [a-z]/ { block = $1 }
   block == "environment:" && /^      APP_ENV: prod$/ { print service }' "$SOURCE" | sort | tr -d '\n')"
 if [[ "$PROD" != admin:api:payout:stream:worker: ]]; then fail "$SOURCE does not set APP_ENV: prod for all five processes"; exit 2; fi
 
