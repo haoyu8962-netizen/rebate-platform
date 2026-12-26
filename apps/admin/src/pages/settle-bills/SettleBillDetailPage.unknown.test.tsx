@@ -614,14 +614,15 @@ it('[AC-ADMUI-FIX-money-books#10] 发起补充批次结果未知：对话框开�
   expect(server.writes(path)).toHaveLength(1);
 });
 
-it('[AC-ADMUI-FIX-money-books#12] 发起补充批次被拒「还有待确认批次」：页面还没读到那一批，关闭后重读账单并显示它', async () => {
+it('[AC-ADMUI-FIX-money-books#12] 发起补充批次被拒「还有待确认批次」：页面还没读到那一批，再提交因别的原因被拒也一样，关闭后重读账单并显示它', async () => {
   const settledBill: SettleBillDetail = {
     ...BILL,
     status: 'settled',
     draft_batch_count: 0,
     batches: [{ ...BATCH, status: 'DONE' }],
   };
-  const server = createServer([() => envelope(20001, { reason: 'pending_draft' }, 400)]);
+  const refused = (reason: string) => () => envelope(20001, { reason }, 400);
+  const server = createServer([refused('pending_draft'), refused('credit_disabled')]);
   server.setBill(settledBill);
   await mount(server.fetch);
   await waitFor(() => expect(writeEntries()).toHaveLength(1));
@@ -630,6 +631,10 @@ it('[AC-ADMUI-FIX-money-books#12] 发起补充批次被拒「还有待确认批�
   await submitAndVerify(title, t.supplement.submit);
   await waitFor(() =>
     expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.pendingDraft),
+  );
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() =>
+    expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.creditDisabled),
   );
   const reads = billReads(server);
   server.setBill({

@@ -568,7 +568,7 @@ export function SupplementDialog({
     },
     onFailed: (cause) => {
       const text = supplementFailure(cause);
-      setOutdated(reasonOf(cause) === 'pending_draft');
+      if (reasonOf(cause) === 'pending_draft') setOutdated(true);
       if (supplementUnknown(cause)) {
         setEarlier(text);
         setError(undefined);
