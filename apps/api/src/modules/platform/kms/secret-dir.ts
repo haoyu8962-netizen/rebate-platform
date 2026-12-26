@@ -7,24 +7,19 @@
 // The logical names are a closed list of the code (KmsSecretName), never input. Read when asked for,
 // master.key once. Failures are fixed errors: no path, no content, no cause. Nothing here logs.
 import { posix } from 'node:path';
+import { readLocalKeyProvider } from '../config/keyring-startup.ts';
 import { readStartupSecretFile } from '../config/startup-secret-file.ts';
 import type { KeyProvider } from '../crypto/index.ts';
-import type { KmsAccess, KmsError, KmsErrorCode, KmsSecretName } from './index.ts';
+import { KmsError, type KmsAccess, type KmsSecretName } from './types.ts';
 
-export function createSecretDirAccess(
-  directory: string,
-  keyId: string,
-  fail: (code: KmsErrorCode) => KmsError,
-): KmsAccess {
+export function createSecretDirAccess(directory: string, keyId: string): KmsAccess {
   let opened: Promise<KeyProvider> | undefined;
   const local = (): Promise<KeyProvider> => {
-    // Imported when needed: ../config/keyring-startup.ts belongs to the callers of this module.
-    opened ??= import('../config/keyring-startup.ts')
-      .then((startup) => startup.readLocalKeyProvider(posix.join(directory, 'master.key')))
-      .catch((error: unknown) => {
-        opened = undefined;
-        throw error;
-      });
+    opened ??= readLocalKeyProvider(posix.join(directory, 'master.key')).catch((error: unknown) => {
+      // Not kept: the next startup factory may try again.
+      opened = undefined;
+      throw error;
+    });
     return opened;
   };
   const keyProvider: KeyProvider = Object.freeze({
@@ -35,9 +30,12 @@ export function createSecretDirAccess(
   return Object.freeze({
     keyProvider,
     async readSecret(logicalName: KmsSecretName, maxBytes: number): Promise<string> {
-      if (logicalName.startsWith('payout/')) throw fail('kms_read_failed');
-      return readStartupSecretFile(posix.join(directory, logicalName), maxBytes, (reason) =>
-        fail(reason === 'secret_invalid' ? 'secret_invalid' : 'kms_read_failed'),
+      if (logicalName.startsWith('payout/')) throw new KmsError('kms_read_failed');
+      return readStartupSecretFile(
+        posix.join(directory, logicalName),
+        maxBytes,
+        (reason) =>
+          new KmsError(reason === 'secret_invalid' ? 'secret_invalid' : 'kms_read_failed'),
       );
     },
   });
