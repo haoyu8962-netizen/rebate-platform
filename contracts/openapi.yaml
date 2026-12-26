@@ -2879,7 +2879,7 @@ paths:
         - $ref: '#/components/parameters/Build'
         - $ref: '#/components/parameters/Channel'
         - $ref: '#/components/parameters/TraceId'
-        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/OptionalDeviceId'
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -2958,7 +2958,7 @@ paths:
         - $ref: '#/components/parameters/Build'
         - $ref: '#/components/parameters/Channel'
         - $ref: '#/components/parameters/TraceId'
-        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/OptionalDeviceId'
       requestBody:
         required: true
         content:
@@ -3140,7 +3140,7 @@ paths:
         - $ref: '#/components/parameters/Build'
         - $ref: '#/components/parameters/Channel'
         - $ref: '#/components/parameters/TraceId'
-        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/OptionalDeviceId'
         - name: platform
           in: query
           required: false
@@ -3236,7 +3236,7 @@ paths:
         - $ref: '#/components/parameters/Build'
         - $ref: '#/components/parameters/Channel'
         - $ref: '#/components/parameters/TraceId'
-        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/OptionalDeviceId'
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -4305,7 +4305,7 @@ paths:
         - $ref: '#/components/parameters/Build'
         - $ref: '#/components/parameters/Channel'
         - $ref: '#/components/parameters/TraceId'
-        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/OptionalDeviceId'
       responses:
         '200':
           description: My invite information.
