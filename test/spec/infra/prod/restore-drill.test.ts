@@ -1,0 +1,74 @@
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { nodeFixture, put, read } from './kit.ts';
+
+function drill(closed: boolean) {
+  const { root, stub, run, trace } = nodeFixture();
+  const invariants = join(root, 'invariants');
+  put(join(invariants, 'probe.sql'), "SELECT 'date_probe', 3, 'none';\n");
+  // Evaluate the script's aggregation on in-memory rows. The global min and max
+  // both differ from the last day closed by the slower app.
+  put(
+    join(root, 'balances.cjs'),
+    `const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync(':memory:');
+db.exec("ATTACH ':memory:' AS app; CREATE TABLE app.daily_balances(app_id, accounting_date)");
+if (process.env.CLOSED === 'yes') {
+  db.exec("INSERT INTO app.daily_balances VALUES ('a','2001-03-01'), ('a','2001-03-09'), ('b','2001-03-02'), ('b','2001-03-06')");
+}
+const rows = db.prepare(process.argv[2]).all();
+for (const row of rows) process.stdout.write(Object.values(row).join('|') + '\\n');
+db.close();`,
+  );
+  stub('df', 'echo 10000');
+  stub('sleep', 'exit 97');
+  stub(
+    'docker',
+    `case "$*" in
+  "container inspect couli-prod-drill"|"volume inspect couli-prod-drill") exit 1 ;;
+  "volume create couli-prod-drill"|"volume rm couli-prod-drill"|"rm -f couli-prod-drill") ;;
+  "info -f "*) echo "$HOME" ;;
+  "exec couli-prod-pg du -sm "*) echo 10 ;;
+  "run "*" install -d "*) ;;
+  "run "*" pgbackrest "*" restore"*) echo restore >> "$TRACE" ;;
+  "run "*" --name couli-prod-drill "*" -carchive_mode=off "*) ;;
+  "exec "*" couli-prod-pg psql "*)
+    [[ "$(cat)" == *"app.ledger_entries"* ]]
+    echo '2/1/3/1' ;;
+  "exec "*" couli-prod-drill psql "*)
+    sql="$(cat)"
+    case "$sql" in
+      *pg_is_in_recovery*) echo t ;;
+      *date_probe*) echo "$sql" >> "$TRACE"; echo 'date_probe|3|none' ;;
+      *app.daily_balances*)
+        echo balances >> "$TRACE"
+        "$NODE" --no-warnings "$HOME/balances.cjs" "$sql" ;;
+      *app.ledger_entries*) echo '2/1/3/1' ;;
+      *) exit 97 ;;
+    esac ;;
+  *) exit 97 ;;
+esac`,
+  );
+  const { status, output } = run('backup/restore-drill.sh', [], {
+    COULI_INVARIANTS: invariants,
+    NODE: process.execPath,
+    CLOSED: closed ? 'yes' : 'no',
+  });
+  const sql = read(trace);
+  expect(sql).toMatch(/^restore\nbalances\n[\s\S]*date_probe/);
+  expect(status, output).toBe(0);
+  return { sql, output };
+}
+
+it('[AC-B1-26c#49] C15 invariants use the earliest per-app last close in the copy', () => {
+  const { sql, output } = drill(true);
+  expect(sql).toMatch(/set_config\(\s*'couli\.check_date',\s*'2001-03-06'/);
+  expect(output.trim()).toMatch(/,invariants=1,passed$/);
+});
+
+it('[AC-B1-26c#50] C15 no closed date prevents a plain pass even with ledger rows', () => {
+  const { output } = drill(false);
+  expect(output).toMatch(/daily balances cannot be verified/i);
+  expect(output.trim()).toMatch(/,invariants=1,[^,\n]+$/);
+  expect(output).not.toMatch(/,passed\s*$/m);
+});

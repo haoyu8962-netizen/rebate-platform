@@ -91,8 +91,8 @@ fi`,
   stub(
     'docker',
     `case "$1" in
-  image) [[ "$*" == "image inspect $EXPECTED_IMAGE" ]] ;;
-  run) [[ "$*" == *"--network none $EXPECTED_IMAGE "* ]] ;;
+  image) [[ "$*" == "image inspect $EXPECTED_IMAGE" ]]; echo inspected >> "$TRACE" ;;
+  run) [[ "$*" == *"--network none $EXPECTED_IMAGE "* ]]; echo ran >> "$TRACE" ;;
   inspect) [[ "$3" == '{{.State.Health.Status}}' ]]; echo healthy ;;
   ps) [[ "$2" == --format ]]; echo couli-prod-api-1 ;;
   *) exit 97 ;;
@@ -114,6 +114,17 @@ it('[AC-B1-26c#40] C2 preflight checks the retained image for a successful tag',
   const { state, check } = prepared();
   put(join(state, 'releases/candidate/succeeded'), '');
   check(true, 'couli-prod-api:candidate');
+});
+
+it('[AC-B1-26c#51] C10 preflight inspects and runs the supplied immutable image', () => {
+  const { run, trace } = prepared();
+  const id = 'sha256:' + 'c'.repeat(64);
+  const { status, output } = run('preflight.sh', ['candidate'], {
+    COULI_PROD_IMAGE: id,
+    EXPECTED_IMAGE: id,
+  });
+  expect(status, output).toBe(0);
+  expect(read(trace).split('\n')).toEqual(expect.arrayContaining(['inspected', 'ran']));
 });
 
 const forbidden = ['REDIS_URL', 'COULI_JWT_DIR', 'JWT_PRIVATE_KEY_PEM', 'CONFIG_SIGN_KEY_FILE'];
@@ -186,8 +197,32 @@ exec /usr/bin/openssl "$@"`,
   expect(statSync(backup).size).toBeGreaterThan(0);
   for (const secret of [master, marker]) expect(read(backup).includes(secret)).toBe(false);
   expect(existsSync(file(receipt))).toBe(false);
-  return { action, check, file };
+  return { action, check, file, stub };
 }
+
+it('[AC-B1-26c#48] C14 confirmation covers only the keys decrypted from the backup', () => {
+  const { action, check, file, stub } = archive();
+  const original = read(file(masterFile));
+  const digest = createHash('sha256').update(original).digest('hex');
+  put(file('replacement'), other + '\n');
+  // Rotate both live copies after a successful comparison. The two processes still
+  // agree, so only the receipt can prevent release with the unbacked-up master.
+  stub(
+    'cmp',
+    `/usr/bin/cmp "$@"
+etc="$HOME/etc/couli-prod"
+if [[ "\${!#}" == "$etc/secrets-app/master.key" && -f "$etc/replacement" ]]; then
+  cp "$etc/replacement" "$etc/secrets-payout/master.key"
+  mv "$etc/replacement" "$etc/secrets-app/master.key"
+fi`,
+  );
+  expect(action('confirm')).toBe(0);
+  for (const path of [masterFile, 'secrets-payout/master.key']) {
+    expect(read(file(path)) === other + '\n').toBe(true);
+  }
+  expect(read(file(receipt)).split('\n')).toContain(`${digest}  ${masterFile}`);
+  check(false);
+});
 
 it.each(['master.key', ...rings])(
   '[AC-B1-26c#19] C5/D6 confirmation is required and expires when both copies of %s change',
