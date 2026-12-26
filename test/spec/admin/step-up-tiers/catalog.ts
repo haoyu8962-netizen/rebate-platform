@@ -51,6 +51,8 @@ export const rules: Record<string, { tier: Tier; permissions: string[]; when?: s
   adminChangeMyVerifyPhone: { tier: 'strict', permissions: [] },
   adminResetAdminTotp: { tier: 'strict', permissions: [] },
   adminRegenerateAdminInitialPassword: { tier: 'strict', permissions: [] },
+  adminDisableMyTwoFactor: { tier: 'strict', permissions: [] },
+  adminDisableAdminTwoFactor: { tier: 'strict', permissions: [] },
 };
 export const conditionalRequests = [
   'adminCreateExport',

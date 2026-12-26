@@ -149,7 +149,7 @@ it('[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
   const adminStepUp = stepUp.filter(({ where }) => where.includes(' /admin/v1/'));
-  expect(adminStepUp).toHaveLength(27);
+  expect(adminStepUp).toHaveLength(29);
   expect(
     adminStepUp
       .filter(({ op }) => op['x-step-up'] === 'sudo')
@@ -185,6 +185,8 @@ it('[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值
       'adminChangeMyVerifyPhone',
       'adminResetAdminTotp',
       'adminRegenerateAdminInitialPassword',
+      'adminDisableMyTwoFactor',
+      'adminDisableAdminTwoFactor',
       'adminCreateAdjustment',
       'adminApproveAdjustment',
       'adminApproveBadDebtWriteoff',
