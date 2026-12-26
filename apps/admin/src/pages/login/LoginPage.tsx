@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -20,15 +21,19 @@ import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
   Button,
+  Card,
   ConfigProvider,
   Flex,
   Form,
   Input,
+  Layout,
   QRCode,
   Steps,
   Tag,
   Typography,
+  theme as antdTheme,
   type InputRef,
+  type ThemeConfig,
 } from 'antd';
 import { OTP_LENGTH, OtpInput } from '../../components/otp-input/index.ts';
 import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
@@ -361,6 +366,28 @@ function CodeForm({
   );
 }
 
+/**
+ * The console theme with antd's own input border and, in light mode, its page grey, for this page
+ * only (后台界面标准 §14, §19 第 12 条). The brand colour stays on the button, links and focus; step
+ * circles are neutral.
+ */
+function createLoginTheme(theme: ThemeConfig): ThemeConfig {
+  // Spelled out: the console's ConfigProvider around this page would pass its own values down.
+  const { colorBorder, colorBgLayout, colorFillSecondary } = antdTheme.getDesignToken(
+    theme.algorithm === undefined ? {} : { algorithm: theme.algorithm },
+  );
+  const token = { ...theme.token, colorBorder };
+  const Layout = {
+    ...theme.components?.Layout,
+    ...(theme.algorithm === undefined ? { bodyBg: colorBgLayout } : {}),
+  };
+  const Steps = { ...theme.components?.Steps, controlItemBgActive: colorFillSecondary };
+  if (token.colorTextSecondary !== undefined) Steps.colorPrimary = token.colorTextSecondary;
+  // A button that cannot be pressed yet needs no outline: its grey fill says so.
+  const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
+  return { ...theme, token, components: { ...theme.components, Button, Layout, Steps } };
+}
+
 /** Two-character Chinese buttons keep their text as written (no inserted space). */
 const BUTTON_CONFIG = { autoInsertSpace: false } as const;
 
@@ -416,11 +443,9 @@ export function LoginPage({
     return createAntdTheme(document.documentElement, { reducedMotion });
   });
   useFollowColorScheme(setTheme, reducedMotion);
-  // A button that cannot be pressed yet needs no outline: its grey fill says so.
-  const loginTheme = useMemo(() => {
-    const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
-    return { ...theme, components: { ...theme.components, Button } };
-  }, [theme]);
+  const loginTheme = useMemo(() => createLoginTheme(theme), [theme]);
+  // The code cells (otp-input.css) draw their border from this variable: the same as the inputs'.
+  const cellBorder = { '--color-border-control': loginTheme.token?.colorBorder } as CSSProperties;
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
@@ -898,26 +923,29 @@ export function LoginPage({
 
   return (
     <ConfigProvider theme={loginTheme} button={BUTTON_CONFIG}>
-      <Flex vertical align="center" justify="center" className="login-page">
-        <Flex vertical gap="large" className="login-column" data-wide={wide ? '' : undefined}>
-          {view === 'done' ? null : (
-            <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
-              {loginText(titleKey)}
-            </VisuallyHidden>
-          )}
-          <Flex align="center" gap="small">
-            <Typography.Text strong className="login-brand">
-              {loginText('brand')}
-            </Typography.Text>
-            {environment === 'production' ? null : (
-              <Tag color="warning" bordered={false}>
-                {loginText('env.test')}
-              </Tag>
+      <Layout className="login-page" style={cellBorder}>
+        <Card variant="borderless" className="login-column" data-wide={wide ? '' : undefined}>
+          <Flex vertical gap="large">
+            {view === 'done' ? null : (
+              <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
+                {loginText(titleKey)}
+              </VisuallyHidden>
             )}
+            <Flex align="center" justify="center" gap="small">
+              <img src="/favicon.svg" alt="" width={32} height={32} />
+              <Typography.Text strong className="login-brand">
+                {loginText('brand')}
+              </Typography.Text>
+              {environment === 'production' ? null : (
+                <Tag color="warning" bordered={false}>
+                  {loginText('env.test')}
+                </Tag>
+              )}
+            </Flex>
+            {body}
           </Flex>
-          {body}
-        </Flex>
-      </Flex>
+        </Card>
+      </Layout>
     </ConfigProvider>
   );
 }
