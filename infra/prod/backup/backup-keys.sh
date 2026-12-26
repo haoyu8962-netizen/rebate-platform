@@ -2,7 +2,8 @@
 # Offline backup of the field encryption keys (B1-26c). Run by the owner, as root.
 #   backup-keys.sh create OUTPUT   encrypts master.key and both keyrings; openssl asks for a passphrase
 #   backup-keys.sh confirm FILE    decrypts a copy brought back from the offline place, compares it with
-#                                  the keys in use and records that; preflight.sh asks for the record
+#                                  the keys in use and records their digests; preflight.sh asks for that
+#                                  record, and any change of a key or keyring needs a new one
 # Without KMS these files are the only way to read phone numbers, identities and payout accounts, in
 # the database and in every database backup. Prints no key and never writes one in plain outside /run.
 set -Eeuo pipefail
@@ -25,5 +26,5 @@ openssl enc -d "${CIPHER[@]}" -in "$2" 2> /dev/null | tar -C "$WORK" -xf - 2> /d
 for f in "${FILES[@]}"; do
   cmp -s "$WORK/$f" "$ETC/$f" || { echo "[keys-backup] FAILED: $f differs from the one in use" >&2; exit 1; }
 done
-sha256sum < "$ETC/secrets-app/master.key" | cut -d' ' -f1 > "$ETC/keys-backup.sha256"
+(cd "$ETC" && sha256sum "${FILES[@]}") > "$ETC/keys-backup.sha256"
 echo '[keys-backup] confirmed'

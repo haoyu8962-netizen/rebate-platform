@@ -27,6 +27,8 @@ archive="$(docker exec -u postgres couli-prod-pg psql -XqAt -U postgres -c "SELE
 last="$(docker exec -u postgres couli-prod-pg pgbackrest --stanza=couli --output=json info 2> /dev/null | grep -oE '"stop":[0-9]+' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
 [[ -n "$last" && $(($(date +%s) - last)) -lt 93600 ]] || PROBLEMS+=('超过 26 小时没有成功的备份')
 
+[[ -z "$(find "$STATE/switching" -mmin +20 2> /dev/null)" ]] || PROBLEMS+=('上次发布中断，正在跑的版本没有验收过：重新运行 deploy.sh')
+
 mkdir -p "$STATE"
 TEXT="$(printf '%s\n' "${PROBLEMS[@]+"${PROBLEMS[@]}"}")"
 LAST="$STATE/check.last"

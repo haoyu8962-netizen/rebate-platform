@@ -54,7 +54,7 @@
 在服务器上以 root 执行。先把本仓库同一版本的 `infra/prod` 放到 `/opt/couli/prod`，`db/bootstrap` 放到 `/opt/couli/bootstrap`，`db/invariants/ledger` 放到 `/opt/couli/invariants`。
 
 1. 停掉 staging，腾出内存；挂好数据盘。
-2. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`。把 `systemd/` 里的文件放到 `/etc/systemd/system/`，`systemctl daemon-reload`，启动 `couliprod.slice` 和 `couli-prod-firewall.service`。
+2. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`。把 `systemd/` 里的文件放到 `/etc/systemd/system/`，`systemctl daemon-reload`，`systemctl start couliprod.slice`，`systemctl enable --now couli-prod-firewall.service`。**必须 enable**，否则机器重启后容器自己起来，防火墙不会。核对：`systemctl show -p Requires docker.service` 里有它。
 3. 数据库镜像：在开发机按 `data/Dockerfile` 构建，`docker save` 后在服务器 `docker load`。
 4. 备份：照 `backup/pgbackrest.conf.example` 写 `/etc/couli-prod/pgbackrest/pgbackrest.conf`。**加密口令另存一份离线的，丢了所有备份都打不开。**
 5. 初始化：`COULI_BOOTSTRAP=/opt/couli/bootstrap ./init-node.sh --production`。
@@ -64,7 +64,7 @@
    - `secrets-app/union/` 下四个联盟密钥（20001），每个文件只放密钥本身：`pdd/client-secret`、`taobao/app-secret`、`jd/app-secret`、`dataoke/app-secret`；
    - `secrets-payout/`（20002）只有主密钥，别的都不放；
    - `config-sign/es256.pem`（20001）：当前那把配置签名私钥，备用的不放；它的公钥放 `config-sign.pub.pem`，必须是三端包里内置的那把。
-7. 填完 `/etc/couli-prod/app.env`、`payout.env` 里的空项，跑 `./preflight.sh <版本>` 直到没有问题。
+7. 填完 `/etc/couli-prod/app.env`、`admin.env`（只给后台进程）、`payout.env` 里的空项，跑 `./preflight.sh <版本>` 直到没有问题。
 8. 第一次 `./deploy.sh <版本> --production` 会在迁移后停下，提示缺客户端配置。执行一次（填真实值）：
 
    ```bash
@@ -73,20 +73,20 @@
 
    再运行同一条发布命令。
 9. 入口：静态文件放 `/srv/couli/{admin,h5,s,l}-prod`；`caddy/couli-prod.caddy` 用单独一行 import 接进 Caddyfile，先 `caddy validate` 再重启。**这个 Caddy 还服务别的系统，重启会一起断。**
-10. 启动四个定时器（防火墙刷新、周全量、日增量、检查），再做一次恢复演练。
+10. 对四个定时器（防火墙刷新、周全量、日增量、检查）各执行 `systemctl enable --now`，再做一次恢复演练。第一次上线后重启一次机器，核对防火墙和定时器都还在。
 
 ## 5. 发布与回退
 
 - 发布：`./deploy.sh <版本> --production`。顺序是检查、备份、迁移、切换、冒烟、记录。原地替换，中间有短暂中断。
-- 切换或冒烟不过：自动回到上一个成功版本。首次发布没有上一版，就停掉进程。
-- 手动回退：同一条命令写旧版本号，会用那一版当时的编排文件。
+- 切换或冒烟不过、中途按 Ctrl-C 或断线：自动回到上一个成功版本。首次发布没有上一版，就停掉进程。发布时整机断电或进程被强杀，`check.sh` 会报，重新运行 `deploy.sh` 会先回退再发布。
+- 手动回退：同一条命令写旧版本号，会用那一版当时的编排文件和镜像。镜像发布时另存名 `couli-prod-api`，staging 重新加载同名镜像不影响。同一个版本号换了内容会被拒，要换新版本号。
 - **迁移不会回退。**
 
 ## 6. 日常
 
 - 恢复演练：先停 staging，再 `COULI_INVARIANTS=/opt/couli/invariants ./backup/restore-drill.sh [时间点]`。恢复到一次性容器，跑账务不变量并比对行数，最后一行记进私有库的演练记录。
-- 从备份恢复成正式库之前，先保持 `payout` 关闭，对完支付宝账单再开（ADR-0002 §3）。
-- 清磁盘：镜像和 staging 共用 `couli-api` 这个名字，脚本不自动删。手工删时，先看 `/var/lib/couli-prod/current`、`previous` 和 staging 正在用的版本。
+- 从备份恢复成正式库之前，先停掉 `payout` 和 `worker`（自动审核、入账都在 `worker` 里），并关掉 `payout.enabled` 和各平台 `credit.enabled`；这期间不要运行 `deploy.sh`，它会把五个进程都拉起来。用支付宝账单逐单核对 `PAYING`、`APPROVED`、`PENDING_REVIEW` 三类提现单，用联盟订单补齐缺的订单，账务不变量全过，才恢复进程，最后再开开关（ADR-0002 §3）。
+- 清磁盘：脚本不自动删镜像。手工删时，先看 `/var/lib/couli-prod/current`、`previous` 和 staging 正在用的版本。
 - 整机宕机时 `check.sh` 也停了，必须另配外部拨测。
 
 ## 7. 上线前核对

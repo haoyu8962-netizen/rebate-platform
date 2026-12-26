@@ -83,7 +83,9 @@ export function readKmsConfig(
   }
   if (secretDir !== '') {
     if (appEnv !== 'prod') return { kms: null, problems: [`${DIR}: is only for APP_ENV=prod`] };
-    if (anyKms) {
+    // By name, so that a variable this file does not know is refused as well.
+    const others = Object.keys(env).filter((name) => name.startsWith('KMS_') && name !== DIR);
+    if (others.some((name) => value(env, name) !== '')) {
       return { kms: null, problems: [`${DIR}: must be the only KMS_* variable set`] };
     }
     if (!posix.isAbsolute(secretDir)) {

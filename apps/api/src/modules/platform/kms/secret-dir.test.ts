@@ -40,6 +40,9 @@ it('[AC-B1-26c-U#1] the directory is accepted in prod only, alone and absolute',
   expect(problems('prod', { KMS_SECRET_DIR: '/run/x', KMS_RAM_ROLE: 'r' })).toEqual([
     'KMS_SECRET_DIR: must be the only KMS_* variable set',
   ]);
+  expect(problems('prod', { KMS_SECRET_DIR: '/run/x', KMS_ACCESS_KEY_ID: 'k' })).toEqual([
+    'KMS_SECRET_DIR: must be the only KMS_* variable set',
+  ]);
   expect(kmsVariablesSet({ KMS_SECRET_DIR: '/run/x' })).toBe(true);
   expect(kmsVariablesSet({ KMS_SECRET_DIR: '' })).toBe(false);
 });

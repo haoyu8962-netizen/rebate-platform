@@ -11,6 +11,9 @@ DATA="${COULI_PROD_DATA:-/data/couli-prod}"
 PROBLEMS=0
 problem() { printf '[preflight] PROBLEM: %s\n' "$*" >&2; PROBLEMS=$((PROBLEMS + 1)); }
 # value FILE NAME: the raw value (last one wins, as in Docker), empty when unset.
+# A release that once succeeded runs from its kept image (deploy.sh).
+IMAGE="couli-api:$TAG"
+[[ ! -f "$ROOT/var/lib/couli-prod/releases/$TAG/succeeded" ]] || IMAGE="couli-prod-api:$TAG"
 value() { sed -n "s/^$2=//p" "$1" 2> /dev/null | tail -n 1; }
 need() { [[ -n "$(value "$1" "$2")" ]] || problem "$2 is not set in $1"; }
 forbid() { [[ -z "$(value "$1" "$2")" ]] || problem "$2 must not be set in $1 ($3)"; }
@@ -21,7 +24,7 @@ owned() { # PATH UID
   [[ "$(stat -c %u "$1")" == "$2" ]] || problem "$1 must be owned by uid $2"
   [[ "$(stat -c %a "$1")" =~ ^[4-7]00$ ]] || problem "$1 must not be accessible to group or others"
 }
-for f in app.env payout.env migrator.env; do owned "$ETC/$f" "$(id -u)"; done
+for f in app.env admin.env payout.env migrator.env; do owned "$ETC/$f" "$(id -u)"; done
 [[ -s "$ETC/pki/ca.crt" ]] || problem "$ETC/pki/ca.crt is missing"
 for f in keys/keyring.json keys/prior-identity-keyring.json secrets-app/master.key secrets-app/union/{pdd/client-secret,taobao/app-secret,jd/app-secret,dataoke/app-secret} jwt/es256.pem jwt/key-id jwt-pub/es256.pub.pem jwt-pub/key-id config-sign/es256.pem; do owned "$ETC/$f" 20001; done
 for f in keys-payout/keyring.json keys-payout/prior-identity-keyring.json secrets-payout/master.key; do owned "$ETC/$f" 20002; done
@@ -31,27 +34,37 @@ owned "$ETC/pgbackrest/pgbackrest.conf" 999
 [[ -z "$(find "$ETC/secrets-payout" -mindepth 1 ! -name master.key 2> /dev/null)" ]] || problem "$ETC/secrets-payout may hold master.key only (BR-WDR-13)"
 [[ ! -e "$ETC/secrets-app/payout" ]] || problem "$ETC/secrets-app must not hold payout credentials (BR-WDR-13)"
 # Without KMS this file is the only way to read the encrypted data, database backups included.
-if [[ -s "$ETC/secrets-app/master.key" && "$(cat "$ETC/keys-backup.sha256" 2> /dev/null)" != "$(sha256sum < "$ETC/secrets-app/master.key" | cut -d' ' -f1)" ]]; then
-  problem 'the offline backup of the keys is not confirmed (backup/backup-keys.sh, README section 4)'
+KEYS="$(cd "$ETC" && sha256sum secrets-app/master.key keys/keyring.json keys/prior-identity-keyring.json 2> /dev/null)"
+if [[ -z "$KEYS" || "$(cat "$ETC/keys-backup.sha256" 2> /dev/null)" != "$KEYS" ]]; then
+  problem 'the offline backup of the keys in use is not confirmed (backup/backup-keys.sh, README section 4)'
 fi
+for pair in secrets-app/master.key:secrets-payout/master.key keys/keyring.json:keys-payout/keyring.json keys/prior-identity-keyring.json:keys-payout/prior-identity-keyring.json; do
+  cmp -s "$ETC/${pair%%:*}" "$ETC/${pair#*:}" || problem "$ETC/${pair#*:} differs from ${pair%%:*}"
+done
 
 # --- variables the processes refuse to start without, and those prod must not have
-APP="$ETC/app.env"; PAY="$ETC/payout.env"
-if [[ -f "$APP" && -f "$PAY" ]]; then
-  for n in DATABASE_URL DATABASE_READ_URL DATABASE_MAINT_URL REDIS_URL TRUSTED_PROXIES ADMIN_TOKEN_SIGNING_KEY ADMIN_IP_ALLOWLIST \
+APP="$ETC/app.env"; PAY="$ETC/payout.env"; ADM="$ETC/admin.env"
+if [[ -f "$APP" && -f "$PAY" && -f "$ADM" ]]; then
+  for n in DATABASE_URL DATABASE_READ_URL DATABASE_MAINT_URL REDIS_URL TRUSTED_PROXIES \
     CONFIG_SIGN_KEY_FILE CONFIG_SIGN_KEY_ID PDD_CLIENT_ID TAOBAO_APP_KEY JD_APP_KEY DATAOKE_APP_KEY \
     SMS_ACCESS_KEY_ID SMS_ACCESS_KEY_SECRET SMS_SIGN_NAME SMS_TEMPLATE_VERIFY_CODE; do need "$APP" "$n"; done
   need "$PAY" DATABASE_URL
+  # The console's signing key goes to the admin process alone.
+  for n in ADMIN_TOKEN_SIGNING_KEY ADMIN_IP_ALLOWLIST; do need "$ADM" "$n"; done
+  if grep -Evq '^(#.*|ADMIN_(TOKEN_SIGNING_KEY|IP_ALLOWLIST|CORS_ORIGIN)=.*|)$' "$ADM"; then problem "$ADM may hold ADMIN_* settings only"; fi
   for f in "$APP" "$PAY"; do
-    for n in KMS_SECRET_DIR AGENT_USER_HASH_KEY FIELD_KEYRING_FILE PRIOR_IDENTITY_KEYRING_FILE; do need "$f" "$n"; done
+    for n in AGENT_USER_HASH_KEY FIELD_KEYRING_FILE PRIOR_IDENTITY_KEYRING_FILE; do need "$f" "$n"; done
     for n in FIELD_KEY_PROVIDER PRIOR_IDENTITY_KEY_PROVIDER; do [[ "$(value "$f" "$n")" == kms ]] || problem "$n must be kms in $f"; done
-    for n in KMS_REGION_ID KMS_ENDPOINT KMS_KEY_ID KMS_RAM_ROLE KMS_ACCESS_KEY_FILE; do forbid "$f" "$n" 'the secret directory stands in for KMS'; done
+    [[ "$(value "$f" KMS_SECRET_DIR)" == /run/couli-secrets ]] || problem "KMS_SECRET_DIR in $f must be /run/couli-secrets, where compose.yaml mounts it"
+    if grep -E '^KMS_[^=]*=.' "$f" | grep -qv '^KMS_SECRET_DIR='; then problem "$f must set no other KMS_* variable: the secret directory stands in for KMS"; fi
+    forbid "$f" ADMIN_TOKEN_SIGNING_KEY 'admin.env only'
     forbid "$f" CLOCK_NOW 'prod uses the real clock'
     forbid "$f" APP_ENV 'compose.yaml sets it'
     for n in STAGING_TEST_PHONES STAGING_TEST_SMS_CODE_FILE STAGING_TEST_REALNAME_USER_IDS UNION_ENDPOINT_OVERRIDE_DIR PAY_CHANNEL_IMPL PAY_ALIPAY_GATEWAY; do forbid "$f" "$n" 'staging only'; done
     if grep -Eqi 'staging|-stg\.|@couli-pg:|@couli-redis:' "$f"; then problem "$f mentions a staging host, database or key id"; fi
   done
-  forbid "$PAY" REDIS_URL 'payout never uses Redis'
+  # BR-WDR-13: no Redis, no signing key, nothing of the app processes.
+  if grep -Evq '^(#.*|(DATABASE_URL|(FIELD|PRIOR_IDENTITY)_(KEY_PROVIDER|KEYRING_FILE)|KMS_SECRET_DIR|AGENT_USER_HASH_KEY|PAYOUT_MODE)=.*|)$' "$PAY"; then problem "$PAY holds a setting payout does not need"; fi
   forbid "$APP" PAYOUT_MODE 'payout only'
   # Same-host rule: no real payout while production shares the machine (README section 1).
   case "$(value "$PAY" PAYOUT_MODE)" in '' | dry_run) ;; *) problem 'PAYOUT_MODE must stay dry_run while production shares this host' ;; esac
@@ -59,12 +72,12 @@ if [[ -f "$APP" && -f "$PAY" ]]; then
 fi
 
 # --- image: present, contains these files, every union endpoint live
-if ! docker image inspect "couli-api:$TAG" > /dev/null 2>&1; then
-  problem "image couli-api:$TAG is not loaded"
+if ! docker image inspect "$IMAGE" > /dev/null 2>&1; then
+  problem "image $IMAGE is not loaded"
 else
-  docker run --rm --pull never --network none "couli-api:$TAG" test -f infra/prod/healthcheck.mjs || problem "image couli-api:$TAG predates infra/prod"
+  docker run --rm --pull never --network none "$IMAGE" test -f infra/prod/healthcheck.mjs || problem "image $IMAGE predates infra/prod"
   for p in jd pdd taobao; do
-    docker run --rm --pull never --network none "couli-api:$TAG" node -e 'const e = JSON.parse(require("node:fs").readFileSync("config/union-endpoints/" + process.argv[1] + ".json", "utf8")); process.exit(e.mode === "live" ? 0 : 1)' "$p" \
+    docker run --rm --pull never --network none "$IMAGE" node -e 'const e = JSON.parse(require("node:fs").readFileSync("config/union-endpoints/" + process.argv[1] + ".json", "utf8")); process.exit(e.mode === "live" ? 0 : 1)' "$p" \
       || problem "union endpoint $p in the image is not live; the processes would refuse to start"
   done
 fi

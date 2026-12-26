@@ -10,6 +10,9 @@ TAG="${1:-}"
 [[ $# == 2 && "$2" == --production && -n "$TAG" ]] || { echo 'usage: init-keys.sh IMAGE_TAG --production' >&2; exit 2; }
 ETC="${COULI_PROD_ROOT:-}/etc/couli-prod"
 [[ -d "$ETC/secrets-app" && -d "$ETC/keys" ]] || { echo '[keys] run init-node.sh first' >&2; exit 2; }
+# Held to the end: two runs at once must not both find the files missing.
+exec 9> "$ETC/.init-keys.lock"
+flock -n 9 || { echo '[keys] refused: another run is in progress' >&2; exit 2; }
 for f in secrets-app/master.key secrets-payout/master.key {keys,keys-payout}/{keyring,prior-identity-keyring}.json; do
   [[ ! -e "$ETC/$f" ]] || { echo "[keys] refused: $ETC/$f exists" >&2; exit 2; }
 done

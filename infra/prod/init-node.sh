@@ -83,12 +83,9 @@ HASH_KEY="$(openssl rand -hex 32)"
   echo "DATABASE_MAINT_URL=$(url maint)"
   echo "REDIS_URL=redis://:$REDIS_PASSWORD@couli-prod-redis:6379"
   key_settings
-  echo "ADMIN_TOKEN_SIGNING_KEY=$(openssl rand 32 | basenc --base64url | tr -d '=\n')"
   echo "AGENT_USER_HASH_KEY=$HASH_KEY"
   cat << 'APP'
 TRUSTED_PROXIES=10.78.40.1/32
-ADMIN_IP_ALLOWLIST=
-ADMIN_CORS_ORIGIN=https://admin.couliapp.com
 CONFIG_SIGN_KEY_FILE=/run/couli-config-sign/es256.pem
 CONFIG_SIGN_KEY_ID=
 TAOBAO_OAUTH_REDIRECT_URI=https://admin.couliapp.com/unions/oauth-callback
@@ -103,6 +100,11 @@ SMS_SIGN_NAME=
 SMS_TEMPLATE_VERIFY_CODE=
 APP
 } > "$ETC/app.env"
+{
+  echo "ADMIN_TOKEN_SIGNING_KEY=$(openssl rand 32 | basenc --base64url | tr -d '=\n')"
+  echo ADMIN_IP_ALLOWLIST=
+  echo ADMIN_CORS_ORIGIN=https://admin.couliapp.com
+} > "$ETC/admin.env"
 { echo "DATABASE_URL=$(url payout)"; key_settings; echo "AGENT_USER_HASH_KEY=$HASH_KEY"; echo 'PAYOUT_MODE=dry_run'; } > "$ETC/payout.env"
 echo "MIGRATOR_DATABASE_URL=$(url migrator)&uselibpqcompat=true" > "$ETC/migrator.env"
 chmod 400 "$ETC/ca"/*

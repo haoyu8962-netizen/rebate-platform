@@ -9,7 +9,7 @@ name: couli-prod
 
 services:
   api:
-    image: 'couli-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
+    image: 'couli-prod-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
     pull_policy: never
     cgroup_parent: couliprod.slice
     init: true
@@ -70,7 +70,7 @@ services:
     mem_limit: 640m
 
   stream:
-    image: 'couli-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
+    image: 'couli-prod-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
     pull_policy: never
     cgroup_parent: couliprod.slice
     init: true
@@ -130,7 +130,7 @@ services:
     mem_limit: 384m
 
   worker:
-    image: 'couli-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
+    image: 'couli-prod-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
     pull_policy: never
     cgroup_parent: couliprod.slice
     init: true
@@ -180,7 +180,7 @@ services:
     mem_limit: 640m
 
   admin:
-    image: 'couli-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
+    image: 'couli-prod-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
     pull_policy: never
     cgroup_parent: couliprod.slice
     init: true
@@ -199,6 +199,8 @@ services:
     networks: [app]
     env_file:
       - path: '${COULI_PROD_ROOT:-}/etc/couli-prod/app.env'
+        format: raw
+      - path: '${COULI_PROD_ROOT:-}/etc/couli-prod/admin.env'
         format: raw
     command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.admin.js]
     environment:
@@ -234,7 +236,7 @@ services:
   # BR-WDR-13: own uid, own database role, own secret directory, own network with an outbound
   # allowlist (firewall/), no published port. Never gets app.env, Redis or a signing key.
   payout:
-    image: 'couli-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
+    image: 'couli-prod-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
     pull_policy: never
     cgroup_parent: couliprod.slice
     init: true

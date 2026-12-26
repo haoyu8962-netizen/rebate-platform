@@ -19,11 +19,17 @@ WEB_UID="$(id -u "$WEB_USER")"
 render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" "$HERE/couli-prod.nft.template"; }
 
 refresh() {
-  local set names name address status=0
+  local set allowed names name address status=0
   for set in kms4:KMS_HOSTS oss4:OSS_HOSTS payout4:PAYOUT_HOSTS; do
+    # Each set takes only the names it is for; payout4 only the gateways of the payout channels.
+    case "$set" in
+      kms4:*) allowed='^(kms-vpc\.[a-z0-9-]+|[a-z0-9-]+\.cryptoservice\.kms)\.aliyuncs\.com$' ;;
+      oss4:*) allowed='^([a-z0-9-]+\.)?oss-[a-z0-9-]+\.aliyuncs\.com$' ;;
+      payout4:*) allowed='^openapi\.alipay\.com$' ;;
+    esac
     names="$(value "${set#*:}")"
     for name in ${names//,/ }; do
-      [[ "$name" =~ ^[a-z0-9.-]+\.(aliyuncs|alipay)\.com$ ]] || { echo "[firewall] $name is not an allowed name" >&2; status=1; continue; }
+      [[ "$name" =~ $allowed ]] || { echo "[firewall] $name is not an allowed name" >&2; status=1; continue; }
       local found=0
       for address in $(getent ahostsv4 "$name" | awk '{print $1}' | sort -u); do
         # The metadata service must never enter a set, whatever DNS says.

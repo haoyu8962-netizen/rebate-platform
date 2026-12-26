@@ -45,14 +45,23 @@ done
 [[ "${READY:-}" == 1 ]] || { docker logs --tail 20 "$NAME" >&2; echo '[drill] FAILED: the restored database did not finish recovery' >&2; exit 1; }
 RESTORED="$(date +%s)"
 
+# The day the invariants check: yesterday (+08), as the daily runner; for a restore to an earlier
+# time, the last day that was closed by then.
+CHECK_DATE="$(TZ=Asia/Shanghai date -d yesterday +%F)"
+if [[ -n "$TARGET" ]]; then
+  CLOSED="$(q "$NAME" <<< 'SELECT max(accounting_date) FROM app.daily_balances')"
+  CHECK_DATE="${CLOSED:-$CHECK_DATE}"
+fi
+echo "[drill] checking accounting date $CHECK_DATE"
+
 FAILED=0
 COUNTED=0
 for file in "$INVARIANTS"/*.sql; do
-  # Same convention as the daily runner: superseded files are skipped, check_date is yesterday (+08).
+  # Same convention as the daily runner: superseded files are skipped.
   name="$(basename "$file")"
   if grep -Eq "\"file\": *\"$name\"" "$INVARIANTS/superseded.json" 2> /dev/null; then continue; fi
   COUNTED=$((COUNTED + 1))
-  if ! OUT="$({ echo "BEGIN READ ONLY; SELECT set_config('couli.check_date', to_char((now() AT TIME ZONE 'Asia/Shanghai')::date - 1, 'YYYY-MM-DD'), true) \\g /dev/null"; cat "$file"; printf '\n;ROLLBACK;\n'; } | q "$NAME" 2>&1)"; then
+  if ! OUT="$({ echo "BEGIN READ ONLY; SELECT set_config('couli.check_date', '$CHECK_DATE', true) \\g /dev/null"; cat "$file"; printf '\n;ROLLBACK;\n'; } | q "$NAME" 2>&1)"; then
     echo "[drill] invariant $name could not run" >&2; FAILED=1
   else
     # Columns: invariant | checked_rows | scope | ...; one row with scope "none" means no difference.
