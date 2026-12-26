@@ -30,6 +30,8 @@ export const settleBillsTexts = {
     actions: '操作',
     platform: '平台',
   },
+  awaitingHelp:
+    '待确认 / 全部批次，含补充批次。其余各列合计只反映账单日任务，补充批次不计入；金额核对以批次明细为准。',
   awaiting: (drafts: number, all: number): string => `${drafts} / ${all}`,
   viewEntry: '查看',
   viewOf: (month: string): string => `查看 ${month} 月结账单`,
@@ -89,8 +91,7 @@ export const settleBillsTexts = {
       beneficiary: '受益人',
       settle: '联盟结算佣金',
       amount: '入账金额',
-      result: '结果',
-      reason: '原因',
+      result: '结果与原因',
     },
   },
   /** 放弃已填写内容的确认（对话框【取消】）。 */
@@ -115,8 +116,6 @@ export const settleBillsTexts = {
       titleSchedule: (month: string): string => `定时执行 · ${month}`,
       scope: (count: number, orders: number): string =>
         `将一次确认本账单全部待确认批次，不能只选其中几个；共 ${count} 个批次、${orders} 单。`,
-      beneficiaryTotal: (amount: string): string =>
-        `本账单受益人份额 ${amount}（出账时合计，不含补充批次）`,
       nowNote: '确认后立即逐单入账，不能撤销；想留出核对时间，请改用【定时执行】。',
       scheduleNote: '到执行时间后系统逐单入账；开始执行前可以【撤销定时】。',
       time: '执行时间（北京时间）',
@@ -173,8 +172,9 @@ export const settleBillsTexts = {
       creditDisabled: '该平台入账开关已关闭，不能发起补充',
       notReady: '账单尚未出账完成，或该平台在本账单没有账单日结果',
       keyConflict: '本次发起的内容与之前提交的不一致，请关闭对话框后重新发起',
-      running: '上一次发起仍在处理，请稍后刷新账单查看',
-      unknown: '没有收到确定的结果，补充批次可能已经生成。请关闭后刷新账单核对，或原样再次提交。',
+      running: '上一次发起仍在处理。关闭后会重新读取账单，请核对后再操作。',
+      unknown:
+        '没有收到确定的结果，补充批次可能已经生成。关闭后会重新读取账单供核对，也可以原样再次提交。',
     },
     changed: '状态已变化，已重新读取账单，请核对后再操作',
     // F1-08co pins the words 「没有 settle.bill 权限」.

@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -13,10 +14,12 @@ import { DetailPayoutActions } from './DetailPayoutActions.tsx';
 import { ManualPaid } from './ManualPaid.tsx';
 import { PayoutExecute } from './PayoutExecute.tsx';
 import { PauseEntry } from './PayoutPause.tsx';
+import { PayoutQueuePanel } from './PayoutTabs.tsx';
 import { WatermarkEntry } from './PayoutWatermark.tsx';
 import { ReviewActions } from './ReviewActions.tsx';
 import { UnknownPayoutActions } from './UnknownPayoutActions.tsx';
 import {
+  OVERVIEW_URL,
   sentPercent,
   settlesEarlier,
   type PayoutOverview,
@@ -128,6 +131,24 @@ it('[AC-ADMUI-FIX-money-out#1] 单日已打款进度：整数分向下取整的�
   expect(sentPercent(9007199254740990, 9007199254740991)).toBe(99);
   expect(sentPercent(-1, 5000000)).toBe(0);
   expect(sentPercent(100, 0)).toBeUndefined();
+});
+
+it('[AC-ADMUI-FIX-money-out#16] 今日已发出达到单日限额：进度条满格，但不显示成「成功」', async () => {
+  const cap = overview.daily_cap_fen;
+  custom.mockImplementation(({ url }: { url: string }) =>
+    Promise.resolve({
+      data: url === OVERVIEW_URL ? { ...overview, daily_sent_fen: cap } : { items: [], total: 0 },
+    }),
+  );
+  show(
+    <MemoryRouter>
+      <PayoutQueuePanel canList={false} canExecute={false} canEnter={false} canSwitch={false} />
+    </MemoryRouter>,
+  );
+  const bar = await screen.findByRole('progressbar', { name: t.payouts.dailyProgress });
+  expect(bar.getAttribute('aria-valuenow')).toBe('100');
+  expect(bar.className).toContain('ant-progress-status-normal');
+  expect(screen.getByText(t.payouts.blockers.dailyCap)).toBeTruthy();
 });
 
 it('[AC-ADMUI-FIX-money-out#2] 结果未知之后哪些回答算确定：无权限、键冲突、过于频繁、会话失效与未定的失败都不算', () => {

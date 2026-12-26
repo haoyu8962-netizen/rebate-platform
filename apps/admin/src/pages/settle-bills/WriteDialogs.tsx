@@ -4,7 +4,8 @@
 // 确认、驳回、撤销定时、继续执行拿不到明确结果（F1-08co，判定见 providers/data/write-outcome.ts）时同样
 // 交回详情页，提示「结果未知」（页面上常驻、不自动消失）并重读；这几个写请求不带幂等键、靠行版本
 // 防并发，页面从不自动重发。
-// 发起补充批次不走这条路（它有自己的幂等键，失败留在对话框里、同框再提交沿用原键）。
+// 发起补充批次有自己的幂等键，失败留在对话框里、同框再提交沿用原键；有过结果未知的提交之后关闭对话框，
+// 才同样交回详情页提示并重读。
 // 发起补充批次的 Idempotency-Key 在对话框打开时生成，同一对话框再次提交沿用，重新打开换新；有过结果
 // 未知的提交之后平台锁定，只能原样再提交。
 import {
@@ -47,7 +48,6 @@ import {
   draftBatches,
   expectedBatches,
   fieldsOf,
-  money,
   newRequestKey,
   platformLabel,
   reasonOf,
@@ -349,7 +349,6 @@ export function ConfirmDialog({
     >
       <Typography.Text>{scope}</Typography.Text>
       <BatchTable batches={drafts} />
-      <Typography.Text>{c.beneficiaryTotal(money(bill.beneficiary_total_fen))}</Typography.Text>
       <Alert type="warning" showIcon message={scheduled ? c.scheduleNote : c.nowNote} />
       {scheduled ? (
         <Form layout="vertical" component={false}>
@@ -552,6 +551,8 @@ export function SupplementDialog({
   // its notice stays whatever a later submit is answered.
   const [earlier, setEarlier] = useState<string>();
   const locked = earlier !== undefined;
+  /** Refused for a pending batch: the page, which offered the launch, has not read it yet. */
+  const [outdated, setOutdated] = useState(false);
 
   const write = useSettleWrite<SupplementResult>({
     onDone: (result) => {
@@ -567,6 +568,7 @@ export function SupplementDialog({
     },
     onFailed: (cause) => {
       const text = supplementFailure(cause);
+      setOutdated(reasonOf(cause) === 'pending_draft');
       if (supplementUnknown(cause)) {
         setEarlier(text);
         setError(undefined);
@@ -584,18 +586,30 @@ export function SupplementDialog({
     });
   };
 
+  const operation = s.operation(
+    bill.bill_id,
+    platform === undefined ? '' : platformLabel(platform),
+  );
+  // Reopening takes a new key: after an unknown outcome the page has to read the bill again first.
+  const close = () => {
+    if (locked)
+      onFinished({ type: 'warning', text: t.outcomeUnknown.body, sticky: true, operation });
+    else if (outdated) onFinished({ type: 'warning', text: s.pendingDraft });
+    else onClose();
+  };
+
   return (
     <WriteShell
       title={s.title(bill.bill_id)}
       submitText={s.submit}
       canSubmit={platform !== undefined}
       write={write}
-      operation={s.operation(bill.bill_id, platform === undefined ? '' : platformLabel(platform))}
+      operation={operation}
       details={[]}
       dirty={platform !== preset && !locked}
       warning={earlier}
       error={error}
-      onClose={onClose}
+      onClose={close}
       onSubmit={submit}
     >
       <Typography.Text type="secondary">{s.note}</Typography.Text>

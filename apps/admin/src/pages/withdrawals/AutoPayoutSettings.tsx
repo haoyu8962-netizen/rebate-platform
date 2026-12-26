@@ -30,7 +30,6 @@
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Affix,
   Alert,
   Button,
   Card,
@@ -93,6 +92,12 @@ import {
 } from './model.ts';
 
 const t = withdrawalsTexts.autoPayout;
+/** Stays at the bottom edge of the scrolling content area, over its padding. */
+const SAVE_BAR = {
+  position: 'sticky',
+  bottom: 'calc(-1 * var(--space-6))',
+  zIndex: 1,
+} as const;
 const FORBIDDEN = 10403;
 const INVALID = 20001;
 const CONFLICT = 20902;
@@ -1017,31 +1022,30 @@ export function AutoPayoutSettings({
               ))}
             </ul>
           </Card>
-          <Affix offsetBottom={0}>
-            <Flex
-              align="center"
-              justify="space-between"
-              gap={16}
-              style={{
-                padding: `${token.paddingSM}px ${token.paddingLG}px`,
-                background: token.colorBgElevated,
-                border: `1px solid ${token.colorBorderSecondary}`,
-                borderRadius: token.borderRadiusLG,
-              }}
+          <Flex
+            align="center"
+            justify="space-between"
+            gap={16}
+            style={{
+              ...SAVE_BAR,
+              padding: `${token.paddingSM}px ${token.paddingLG}px`,
+              background: token.colorBgElevated,
+              border: `1px solid ${token.colorBorderSecondary}`,
+              borderRadius: token.borderRadiusLG,
+            }}
+          >
+            <Typography.Text type={hasErrors ? 'danger' : 'secondary'}>
+              {hasErrors ? t.invalidCount(errorCount) : t.changedCount(changed)}
+            </Typography.Text>
+            <Button
+              autoInsertSpace={false}
+              type="primary"
+              disabled={locked || cooling || (changed === 0 && !hasErrors)}
+              onClick={save}
             >
-              <Typography.Text type={hasErrors ? 'danger' : 'secondary'}>
-                {hasErrors ? t.invalidCount(errorCount) : t.changedCount(changed)}
-              </Typography.Text>
-              <Button
-                autoInsertSpace={false}
-                type="primary"
-                disabled={locked || cooling || (changed === 0 && !hasErrors)}
-                onClick={save}
-              >
-                {t.save}
-              </Button>
-            </Flex>
-          </Affix>
+              {t.save}
+            </Button>
+          </Flex>
         </Flex>
       </Form>
       <Modal

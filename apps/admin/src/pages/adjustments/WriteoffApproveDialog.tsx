@@ -11,7 +11,7 @@
 //   关闭、【取消】换成【去列表核对】，再按【批准核销】即原样重试（重新验证）；之后遇 40901 / 5xx 仍结果未知，
 //   拿到确定的回答才解除。
 // - 带外壳的结果未定（5xx、40901）：沿用原 Idempotency-Key。
-// - 以上结果未定都提示失败，并先重新读取候选单列表；读回前【批准核销】不可用，读回仍待批准才放开，已不是待批准
+// - 以上结果未定都提示可能已经生效，并先重新读取候选单列表；读回前【批准核销】不可用，读回仍待批准才放开，已不是待批准
 //   （或已不在）就交回页面提示并刷新、不再提交。20902 同样交回页面。任何失败都不自动重发。
 import { Alert, Button, Descriptions, Flex, Modal, Typography, theme } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
@@ -148,7 +148,7 @@ export function WriteoffApproveDialog({
   const content = useRef<HTMLDivElement>(null);
   useRevealNotices(content, {
     covered: approval.busy,
-    unknown,
+    unknown: unknown || approval.undetermined,
     error: writeError ?? (frozenRefused ? w.frozenPending : undefined),
   });
 
@@ -274,7 +274,16 @@ export function WriteoffApproveDialog({
           </div>
         ) : null}
         {frozenRefused ? frozenNotice : null}
-        <WriteNotices unknown={unknown ? w.unknown : undefined} error={writeError} />
+        <WriteNotices
+          unknown={
+            unknown
+              ? w.unknown
+              : approval.undetermined
+                ? adjustmentsTexts.write.unsettled
+                : undefined
+          }
+          error={writeError}
+        />
       </Flex>
       {approval.stepUp}
     </Modal>

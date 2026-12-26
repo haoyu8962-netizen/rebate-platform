@@ -19,6 +19,7 @@ import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/li
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import { StatusTag } from '../../components/status-tag/index.ts';
 import {
+  COL,
   ROW_ACTION,
   TABLE_CARD_STYLES,
   TABLE_TOOLBAR_STYLE,
@@ -57,13 +58,13 @@ const WIDTHS = {
   id: 108,
   user: 108,
   since: 98,
-  days: 84,
-  candidate: 96,
-  available: 104,
-  frozen: 84,
+  days: 80,
+  candidate: COL.money,
+  available: COL.money,
+  frozen: COL.money,
   status: 72,
-  created: 160,
-  actions: 96,
+  created: COL.time,
+  actions: COL.action2,
 } as const;
 /** The two 负余额… titles break after their first three characters. */
 const HEAD = { display: 'inline-block', maxWidth: '3.5em' } as const;
@@ -167,21 +168,18 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
       key: 'candidate',
       title: c.candidate,
       ...moneyColumn<Writeoff>(),
-      width: WIDTHS.candidate,
       render: (_, row) => money(row.candidate_fen),
     },
     {
       key: 'available',
       title: c.available,
       ...moneyColumn<Writeoff>(),
-      width: WIDTHS.available,
       render: (_, row) => money(row.available_fen),
     },
     {
       key: 'frozen',
       title: c.frozen,
       ...moneyColumn<Writeoff>(),
-      width: WIDTHS.frozen,
       // The cell's text is the amount alone (frozen list test): the reason is the tag in 操作.
       render: (_, row) =>
         row.status === 'PENDING' && row.approve_blocked ? (
@@ -199,8 +197,7 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
     {
       key: 'created',
       title: c.created,
-      ...timeColumn<Writeoff>('full'),
-      width: WIDTHS.created,
+      ...timeColumn<Writeoff>(),
       render: (_, row) => beijingTime(row.created_at),
     },
     ...(canWriteoff

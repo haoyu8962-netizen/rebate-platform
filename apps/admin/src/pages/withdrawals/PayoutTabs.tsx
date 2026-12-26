@@ -196,6 +196,8 @@ function OverviewCards(props: {
             <Progress
               aria-label={p.dailyProgress}
               percent={sentShare}
+              // At 100 antd would show success; a reached cap stops the payouts.
+              status="normal"
               showInfo={false}
               size="small"
               style={{ width: 48, margin: 0, lineHeight: 1 }}

@@ -12,8 +12,8 @@
 //   关闭、【取消】换成【去列表核对】；之后遇 40901 / 5xx 仍结果未知，拿到确定的回答才解除；重试遇到先于
 //   幂等回放判的 10403（及批准的 verify_phone_missing）显示原文、仍结果未知（F1-08as，批准与驳回一致）。
 // - 带外壳的结果未定（5xx、40901）：沿用原键（驳回原因同样锁定，原请求体重发）。
-// - 以上结果未定都提示失败，并先重新读取该单：读回前两个决定都不可用，读回仍待批准才放开，已不是待批准就
-//   交回页面提示并刷新、不再提交。20902 同样交回页面。
+// - 以上结果未定都提示可能已经生效，并先重新读取该单：读回前两个决定都不可用（读取失败时按钮上方给
+//   【重新读取】），读回仍待批准才放开，已不是待批准就交回页面提示并刷新、不再提交。20902 同样交回页面。
 // 打开时的读单与【重新读取】读回的单已不是待批准，同样交回页面提示并刷新，两个决定不可用（F1-08cg）。
 // 任何失败都不自动重发。
 import {
@@ -201,8 +201,13 @@ export function ApproveDialog({
   const locked = inFlight || rechecking || notPending;
   /** A decision got no reply in the unified envelope: the dialog cannot be closed, only checked. */
   const unknown = approval.unknown || rejection.unknown;
+  const undetermined = approval.undetermined || rejection.undetermined;
   const content = useRef<HTMLDivElement>(null);
-  useRevealNotices(content, { covered: inFlight, unknown, error: writeError });
+  useRevealNotices(content, {
+    covered: inFlight,
+    unknown: unknown || undetermined,
+    error: writeError,
+  });
   const reveal = useRevealField();
   const reasonLocked = openRejection !== undefined;
   /** BR-FUND-24 ④: approval needs the balance before and after shown (the read has answered). */
@@ -247,7 +252,7 @@ export function ApproveDialog({
   // What was sent is not input to lose.
   const discard = useDiscard({
     buttonAsks: false,
-    dirty: reason !== '' && !reasonLocked && !uncertain,
+    dirty: reason !== '' && !reasonLocked,
     disabled: inFlight,
     text: a.cancel,
     onClose: close,
@@ -259,6 +264,12 @@ export function ApproveDialog({
 
   const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const amount = { fontVariantNumeric: 'tabular-nums' } as const;
+
+  const reread = (
+    <Button size="small" onClick={() => setAttempt((value) => value + 1)}>
+      {a.reread}
+    </Button>
+  );
 
   let before: ReactNode;
   let take: ReactNode;
@@ -280,9 +291,8 @@ export function ApproveDialog({
     before = (
       <Flex align="center" gap={8}>
         <span>{a.readFailed}</span>
-        <Button size="small" onClick={() => setAttempt((value) => value + 1)}>
-          {a.reread}
-        </Button>
+        {/* While the decisions wait for this read, the button is in the notice above them. */}
+        {rechecking ? null : reread}
       </Flex>
     );
     take = adjustmentsTexts.dash;
@@ -440,8 +450,15 @@ export function ApproveDialog({
             <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
           </div>
         ) : null}
-        {rechecking ? <Alert type="info" showIcon message={a.rechecking} /> : null}
-        <WriteNotices unknown={unknown ? a.unknown : undefined} error={writeError} />
+        {!rechecking ? null : detail.status === 'failed' ? (
+          <Alert type="error" showIcon message={a.recheckFailed} action={reread} />
+        ) : (
+          <Alert type="info" showIcon message={a.rechecking} />
+        )}
+        <WriteNotices
+          unknown={unknown ? a.unknown : undetermined ? w.unsettled : undefined}
+          error={writeError}
+        />
       </Flex>
       {approval.stepUp}
     </Modal>

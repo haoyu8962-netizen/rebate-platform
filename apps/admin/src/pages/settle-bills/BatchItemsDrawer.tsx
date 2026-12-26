@@ -148,7 +148,7 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'type',
       title: t.columns.type,
-      width: 88,
+      width: 104,
       render: (_, row) => itemTypeLabel(row.item_type),
     },
     {
@@ -172,7 +172,7 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'settle',
       title: t.columns.settle,
-      width: 104,
+      width: COL.money,
       align: 'right',
       render: (_, row) => (
         <span style={amount}>
@@ -183,21 +183,21 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'amount',
       title: t.columns.amount,
-      width: 88,
+      width: COL.money,
       align: 'right',
       render: (_, row) => <span style={amount}>{itemAmountText(row)}</span>,
     },
     {
       key: 'result',
       title: t.columns.result,
-      width: 136,
-      render: (_, row) => <StatusTag value={row.result ?? 'pending'} mapping={ITEM_RESULT} />,
-    },
-    {
-      key: 'reason',
-      title: t.columns.reason,
-      render: (_, row) => row.skip_reason ?? componentsTexts.placeholder,
-      onCell: () => ({ style: { overflowWrap: 'anywhere', fontSize: token.fontSizeSM } }),
+      render: (_, row) => (
+        <Flex vertical gap={4} align="flex-start">
+          <StatusTag value={row.result ?? 'pending'} mapping={ITEM_RESULT} />
+          {row.skip_reason === null ? null : (
+            <span style={{ ...secondary, overflowWrap: 'anywhere' }}>{row.skip_reason}</span>
+          )}
+        </Flex>
+      ),
     },
   ];
 

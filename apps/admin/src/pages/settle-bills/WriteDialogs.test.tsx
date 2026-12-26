@@ -289,12 +289,13 @@ const TWO_PLATFORMS: SettleBillDetail = {
 const radios = (dialog: HTMLElement): HTMLInputElement[] =>
   within(dialog).getAllByRole<HTMLInputElement>('radio', { hidden: true });
 
-it('[AC-ADMUI-FIX-money-books#3] 补充批次：选了平台后【取消】先问；结果未知后平台锁定，【取消】直接关闭', async () => {
+it('[AC-ADMUI-FIX-money-books#3] 补充批次：选了平台后【取消】先问；结果未知后平台锁定，【取消】不再问，交回页面提示结果未知', async () => {
   const server = createServer([() => envelope(50001, null, 500)]);
   const onClose = vi.fn();
+  const finished = vi.fn<(notice: WriteNotice) => void>();
   await mount(
     server.fetch,
-    <SupplementDialog bill={TWO_PLATFORMS} onClose={onClose} onFinished={() => {}} />,
+    <SupplementDialog bill={TWO_PLATFORMS} onClose={onClose} onFinished={finished} />,
   );
   const title = t.supplement.title(BILL_ID);
   const dialog = (): HTMLElement => dialogsTitled(title)[0]!;
@@ -307,9 +308,18 @@ it('[AC-ADMUI-FIX-money-books#3] 补充批次：选了平台后【取消】先�
   await submitAndVerify(title, t.supplement.submit);
   await waitFor(() => expect(dialogsTitled(title)).toHaveLength(1));
   await waitFor(() => expect(dialog().textContent).toContain(t.supplement.unknown));
+  const sent = radios(dialog())[1]!;
   expect(radios(dialog()).map((radio) => radio.disabled)).toEqual([true, true]);
+  expect(finished).not.toHaveBeenCalled();
+  const platform = sent.closest('label')!.textContent!.trim();
   await click(buttonIn(dialog(), t.cancel));
-  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(finished).toHaveBeenCalledExactlyOnceWith({
+    type: 'warning',
+    text: t.outcomeUnknown.body,
+    sticky: true,
+    operation: t.supplement.operation(BILL_ID, platform),
+  });
 });
 
 it('[AC-ADMUI-FIX-money-books#4] 补充批次被明确拒绝后平台仍可改', async () => {

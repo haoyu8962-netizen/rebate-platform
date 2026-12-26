@@ -396,3 +396,36 @@ it('[AC-ADMUI-FIX-money-out#12] 批准调账单：填了驳回原因点 × 先�
   fireEvent.click(dialog.getByRole('button', { name: a.cancel }));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it('[AC-ADMUI-FIX-adjustments#1] 批准调账单与坏账核销：上次提交收到 5xx 而未锁定时，写明可能已经生效', () => {
+  undetermined = true;
+  render(
+    <ApproveDialog
+      item={{ ...original(), status: 'PENDING', refs: [] } as unknown as Adjustment}
+      approvePlanned={false}
+      rejectPlanned={false}
+      clock={clock}
+      onClose={() => {}}
+      onApproved={() => {}}
+      onRejected={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  expect(within(screen.getByRole('dialog')).getByText(w.unsettled)).toBeTruthy();
+  cleanup();
+  render(
+    <MemoryRouter>
+      <WriteoffApproveDialog
+        item={candidate('wo_1', false)}
+        planned={false}
+        clock={clock}
+        onClose={() => {}}
+        onApproved={() => {}}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />
+    </MemoryRouter>,
+  );
+  expect(within(screen.getByRole('dialog')).getByText(w.unsettled)).toBeTruthy();
+});

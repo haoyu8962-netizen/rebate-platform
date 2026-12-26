@@ -33,7 +33,6 @@ import {
   alreadyReversed,
   feedback,
   oppositeOf,
-  outcomeUnknown,
   reverseNoteError,
   writeErrorText,
   type Executed,
@@ -71,8 +70,6 @@ export function ReverseDialog({
   const [note, setNote] = useState('');
   const [checked, setChecked] = useState(false);
   const [writeError, setWriteError] = useState<string>();
-  /** The last submission got no definite answer (an enveloped 5xx / 40901). */
-  const [lastUnknown, setLastUnknown] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const detail = useRead<AdjustmentDetail>(adjustmentUrl(item.adjust_id), undefined, attempt);
 
@@ -81,7 +78,6 @@ export function ReverseDialog({
     clock,
     onDone: onReversed,
     onFailed: (cause) => {
-      setLastUnknown(outcomeUnknown(cause));
       if (alreadyReversed(cause)) onStale();
       else setWriteError(writeErrorText(cause));
     },
@@ -106,7 +102,6 @@ export function ReverseDialog({
       return;
     }
     setWriteError(undefined);
-    setLastUnknown(false);
     write.submit({ reverses_adjust_id: item.adjust_id, note: note.trim() });
   };
   const close = () => {
@@ -116,7 +111,7 @@ export function ReverseDialog({
   const discard = useDiscard({
     dirty: note !== '',
     unanswered: write.undetermined,
-    lastUnanswered: lastUnknown,
+    lastUnanswered: write.lastUndetermined,
     content: note,
     disabled: write.busy || locked,
     text: w.cancel,

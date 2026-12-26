@@ -311,7 +311,15 @@ interface WithdrawalsListProps {
 }
 
 /** Column widths; 「原因 / 执行结果」 takes the rest. */
-const WIDTHS = { number: 160, user: 144, amount: 118, net: 120, status: 128, risk: 110 } as const;
+const WIDTHS = {
+  number: 152,
+  /** A masked phone and 微信零钱 on one line. */
+  user: 144,
+  amount: COL.money,
+  net: COL.money,
+  status: COL.status,
+  risk: 110,
+} as const;
 
 /** Two lines at most, the whole text on hover. */
 const TWO_LINES: CSSProperties = {
@@ -638,7 +646,8 @@ function WithdrawalsList({
         return (
           <>
             {outcome === undefined ? null : (
-              <div style={{ ...TWO_LINES, fontSize: token.fontSizeSM }} title={outcome}>
+              // Never cut: the result of a payout, and below the reject code to check against.
+              <div style={{ fontSize: token.fontSizeSM }}>
                 <span style={secondary}>{t.colon(t.batchPayout.listResult)}</span>
                 {outcome}
               </div>
@@ -651,7 +660,7 @@ function WithdrawalsList({
                 </span>
               )}
               {rejected === null ? null : (
-                <span style={TWO_LINES} title={t.withCode(rejectReasonLabel(rejected), rejected)}>
+                <span>
                   <span style={secondary}>{t.colon(t.rejectReason)}</span>
                   {rejectReasonLabel(rejected)}
                   {rejectReasonLabel(rejected) === rejected ? null : (

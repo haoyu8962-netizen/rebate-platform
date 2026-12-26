@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { componentsTexts } from '../../texts/components.ts';
 import { reconTexts } from '../../texts/recon.ts';
+import { ClawbackModal } from './ClawbackModal.tsx';
 import { CloseModal } from './CloseModal.tsx';
 import { RestoreModal } from './RestoreModal.tsx';
 import { WriteOffModal } from './WriteOffModal.tsx';
@@ -149,3 +150,57 @@ it('[AC-ADMUI-FIX-money-books#8] 恢复框被明确拒绝后备注仍可改：�
   expect(screen.getByText(componentsTexts.discard.title)).toBeTruthy();
   expect(onCancel).not.toHaveBeenCalled();
 });
+
+const refusedProps = (onCancel: () => void) => ({
+  fieldError: undefined,
+  error: reconTexts.close.failed,
+  canSubmit: true,
+  onCancel,
+  onSubmit: () => {},
+});
+const idleProps = { busy: false, covered: false, locked: false };
+
+it.each([
+  [
+    '关闭',
+    (onCancel: () => void) => (
+      <CloseModal reconDiffId="d1" sending={false} {...refusedProps(onCancel)} />
+    ),
+  ],
+  [
+    '核销',
+    (onCancel: () => void) => (
+      <WriteOffModal
+        reconDiffId="d2"
+        withdrawalRef="wd-2"
+        {...idleProps}
+        {...refusedProps(onCancel)}
+      />
+    ),
+  ],
+  [
+    '确认扣回',
+    (onCancel: () => void) => (
+      <ClawbackModal
+        reconDiffId="d3"
+        orderKey="order-3"
+        dimensions={[]}
+        expectedFen={100}
+        {...idleProps}
+        {...refusedProps(onCancel)}
+      />
+    ),
+  ],
+])(
+  '[AC-ADMUI-FIX-money-books#11] %s框被明确拒绝后：右上角关闭先问，【取消】直接关闭',
+  (_, dialog) => {
+    const onCancel = vi.fn();
+    render(dialog(onCancel));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'test note' } });
+    fireEvent.click(document.querySelector('.ant-modal-close')!);
+    expect(screen.getByText(componentsTexts.discard.title)).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: reconTexts.close.cancel }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  },
+);

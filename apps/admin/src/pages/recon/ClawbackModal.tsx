@@ -98,10 +98,10 @@ export function ClawbackModal({
 
   // What was sent with an unknown outcome, or can no longer be sent, is not input to lose.
   const filled = note.trim() !== '' && !busy && !locked && canSubmit;
-  // F1-08cp pins it: after a refusal 【取消】 closes at once (Esc still does not).
-  const dirty = filled && error === undefined;
   const discard = useDiscard({
-    dirty,
+    dirty: filled,
+    // F1-08cp pins it: after a refusal 【取消】 closes at once (the close icon still asks).
+    buttonAsks: error === undefined,
     text: t.cancel,
     onClose: onCancel,
   });

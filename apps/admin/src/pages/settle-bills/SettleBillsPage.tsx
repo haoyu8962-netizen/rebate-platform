@@ -24,6 +24,7 @@ import { useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
 import { MonthField } from '../../components/date-range/index.ts';
 import { FilterCard, FilterField, errorIdOf } from '../../components/filter-card/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { MoneyText } from '../../components/money-text/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
@@ -216,13 +217,18 @@ function SettleBillsContent(): ReactElement {
     {
       key: 'status',
       title: t.columns.status,
-      width: 88,
+      width: 80,
       render: (_, row) => <StatusTag value={row.status} mapping={BILL_STATUS} />,
     },
     {
       key: 'awaiting',
-      title: t.columns.awaiting,
-      width: 96,
+      title: (
+        <Flex align="center" gap={4}>
+          {t.columns.awaiting}
+          <HelpTip label={t.columns.awaiting} text={t.awaitingHelp} />
+        </Flex>
+      ),
+      width: 116,
       render: (_, row) => {
         if (row.batch_count === 0) return componentsTexts.placeholder;
         const text = t.awaiting(row.draft_batch_count, row.batch_count);
@@ -238,7 +244,7 @@ function SettleBillsContent(): ReactElement {
     {
       key: 'orders',
       title: t.columns.orders,
-      width: 80,
+      width: 76,
       align: 'right',
       render: (_, row) => count(orderTotal(row.platform_order_counts)),
     },
@@ -263,7 +269,7 @@ function SettleBillsContent(): ReactElement {
     {
       key: 'errors',
       title: t.columns.errors,
-      width: 64,
+      width: 60,
       align: 'right',
       render: (_, row) => count(row.error_count),
     },
