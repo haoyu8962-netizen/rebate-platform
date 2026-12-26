@@ -342,7 +342,6 @@ export function renderErrorCodes(
     out.push(`    retry: ${JSON.stringify(c.retry)},`);
     out.push(`    retry_kind: ${JSON.stringify(c.retry_kind)},`);
     out.push(`    retry_kind_by_reason: ${JSON.stringify(c.retry_kind_by_reason)},`);
-    out.push(`    retry_kind_by_operation: ${JSON.stringify(c.retry_kind_by_operation)},`);
     out.push(`    data: ${JSON.stringify(c.data)},`);
     out.push(`    headers: ${JSON.stringify(c.headers)},`);
     out.push(`    sources: ${JSON.stringify(c.sources)},`);
@@ -353,6 +352,20 @@ export function renderErrorCodes(
   out.push('} as const;');
   out.push('export type ErrorCode = keyof typeof errorCodes;');
   out.push('export type ErrorRetryKind = (typeof errorCodes)[ErrorCode]["retry_kind"];');
+  out.push('');
+  // Apart from errorCodes: the App H5 bundles that whole table, and it has a size limit.
+  out.push(
+    comment([
+      'retry_kind_by_operation of the codes that have one: operationId → retry kind, instead of',
+      'retry_kind when the answer carries no data.reason.',
+    ]),
+  );
+  out.push('export const errorRetryKindByOperation = {');
+  for (const c of codes) {
+    if (Object.keys(c.retry_kind_by_operation).length === 0) continue;
+    out.push(`  ${c.code}: ${JSON.stringify(c.retry_kind_by_operation)},`);
+  }
+  out.push('} as const;');
   out.push('');
   out.push('/** Code ranges reserved as a whole (e.g. the JSBridge-only 90001–90500). */');
   out.push(`export const errorCodeRanges = ${JSON.stringify(ranges)} as const;`);

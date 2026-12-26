@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
-import { enums, errorCodeRanges, errorCodes, ledger_type, platform, scene } from './index.ts';
+import {
+  enums,
+  errorCodeRanges,
+  errorCodes,
+  errorRetryKindByOperation,
+  ledger_type,
+  platform,
+  scene,
+} from './index.ts';
 
 const codes = Object.keys(errorCodes).map(Number);
 
@@ -102,14 +110,9 @@ it('retry policy splits by data.reason where 08 §13.11 does', () => {
 it('50301 is not retried by the two disable operations; its other cases keep their policy', () => {
   // 08 §13.11 case ⑤ carries no data.reason, nor do ②–④, which stay `later` (D10-4639).
   expect(errorCodes[50301].retry_kind).toBe('later');
-  expect(errorCodes[50301].retry_kind_by_operation).toEqual({
-    adminDisableMyTwoFactor: 'never',
-    adminDisableAdminTwoFactor: 'never',
+  expect(errorRetryKindByOperation).toEqual({
+    50301: { adminDisableMyTwoFactor: 'never', adminDisableAdminTwoFactor: 'never' },
   });
-  for (const code of codes.filter((c) => c !== 50301)) {
-    const entry = errorCodes[code as keyof typeof errorCodes];
-    expect(entry.retry_kind_by_operation, String(code)).toEqual({});
-  }
 });
 
 it.each([
