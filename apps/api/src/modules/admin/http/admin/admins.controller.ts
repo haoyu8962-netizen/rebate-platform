@@ -1,10 +1,12 @@
 // /admin/v1/admins (F1-06m; contract operations adminListAdmins, adminGetAdmin): read-only admin
 // accounts, super admin only. B1-34h adds the writes adminCreateAdmin,
 // adminRegenerateAdminInitialPassword, adminDisableAdmin, adminEnableAdmin, adminResetAdminTotp
-// and adminUpdateAdminDisplayName (no step-up: BR-ID-34 none since 2026-11-23); B1-34k adds
-// adminSaveAdminPermissions (strict step-up through the step-up gate: claimed before, consumed only
-// by the 2xx answer; CAS on expected_row_version) and row_version on the reads; refusals are thrown
-// inside the gate, so they keep the step-up token usable. The answers with a one-time initial password carry
+// and adminUpdateAdminDisplayName; B1-34k adds adminSaveAdminPermissions (CAS on
+// expected_row_version) and row_version on the reads. Step-up (BR-ID-34, specs/step-up.yaml):
+// adminSaveAdminPermissions and, since 2026-12-17, adminRegenerateAdminInitialPassword and
+// adminResetAdminTotp are strict, through the step-up gate (the token is claimed before, consumed
+// only by the 2xx answer); the other writes are none. Refusals are thrown inside the gate, so they
+// keep the step-up token usable. The answers with a one-time initial password carry
 // Cache-Control: no-store. The admin request check (application/admin-check.ts) has already
 // verified the admin_token and refused any account that is not a super admin (10403
 // admin_permission_denied) before the query schema ran; the handlers only take the parameters,
@@ -147,8 +149,9 @@ export class AdminAccountsController {
 
   /**
    * Runs `write` behind the step-up of the contract operation `operationId` as specs/step-up.yaml
-   * lists it (BR-ID-34: only saving points is strict; the other account writes are none since
-   * 2026-11-23); a refusal is thrown (token stays usable).
+   * lists it (BR-ID-34: saving points, resetting an authenticator and regenerating an initial
+   * password are strict; the other account writes are none); a refusal is thrown (token stays
+   * usable).
    */
   private async stepped<T extends AccountResponse | CreatedResponse>(
     request: AdminsRequest,
