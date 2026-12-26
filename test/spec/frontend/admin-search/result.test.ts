@@ -64,7 +64,7 @@ async function placeholderHit(hit: Hit, query: string): Promise<void> {
   });
   // The current page's own reads (the orders list once that page is live) settle before the
   // search; only those may reach the shared users/page fixture, and nothing may be added by the
-  // search or by activating the hit.
+  // search; activating the hit adds only the read of its detail page.
   await settled(server);
   // BR-ID-46: besides the orders list, the orders page reads the latest sync record at most once
   // for its status bar (GET order-syncs, page=1 and page_size=1 only); nothing else may be read.
@@ -90,13 +90,19 @@ async function placeholderHit(hit: Hit, query: string): Promise<void> {
   expect((await listbox()).textContent).not.toContain(USER.id);
   const before = mainElement().textContent;
   expect(before).toContain('订单查询');
-  const crumbs = screen.getByRole('navigation', { name: '面包屑' }).textContent;
-  // Chosen allowed fallback: show the summary, and keep the current page on activation.
+  // The candidate opens the detail page of the hit, whose own read is the only new request.
   await click(entries[0]!);
   await settled(server);
-  expect(mainElement().textContent).toBe(before);
-  expect(screen.getByRole('navigation', { name: '面包屑' }).textContent).toBe(crumbs);
-  expect(server.users.log).toHaveLength(pageRequests);
+  const detail = hit.type === 'order' ? '订单详情' : '提现单详情';
+  const list = hit.type === 'order' ? '/admin/v1/orders' : '/admin/v1/withdrawals';
+  expect(mainElement().textContent).not.toBe(before);
+  expect(screen.getByRole('navigation', { name: '面包屑' }).textContent).toContain(detail);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(
+    server.users.log
+      .slice(pageRequests)
+      .map(({ method, path, query }) => ({ method, path, query })),
+  ).toEqual([{ method: 'GET', path: `${list}/${hit.id}`, query: {} }]);
 }
 
 async function multiplePlaceholderHit(
@@ -108,7 +114,7 @@ async function multiplePlaceholderHit(
   await mount(server);
   // The current page's own reads (the orders list once that page is live) settle before the
   // search; only those may reach the shared users/page fixture, and nothing may be added by the
-  // search or by activating the hit.
+  // search; activating the hit adds only the read of its detail page.
   await settled(server);
   // BR-ID-46: besides the orders list, the orders page reads the latest sync record at most once
   // for its status bar (GET order-syncs, page=1 and page_size=1 only); nothing else may be read.
@@ -135,15 +141,21 @@ async function multiplePlaceholderHit(
   expect(entries[0]!.getAttribute('aria-selected')).toBe('true');
   expect((await listbox()).contains(document.activeElement)).toBe(true);
   const before = mainElement().textContent;
-  const crumbs = screen.getByRole('navigation', { name: '面包屑' }).textContent;
   expect(before).toContain('订单查询');
-  // Use the same allowed fallback as single hits: activation keeps the current page.
+  // Same as single hits: activation opens the detail page of the hit.
   if (by === 'enter') await key('{Enter}');
   else await click(entries[0]!);
   await settled(server);
-  expect(mainElement().textContent).toBe(before);
-  expect(screen.getByRole('navigation', { name: '面包屑' }).textContent).toBe(crumbs);
-  expect(server.users.log).toHaveLength(pageRequests);
+  const detail = hit.type === 'order' ? '订单详情' : '提现单详情';
+  const list = hit.type === 'order' ? '/admin/v1/orders' : '/admin/v1/withdrawals';
+  expect(mainElement().textContent).not.toBe(before);
+  expect(screen.getByRole('navigation', { name: '面包屑' }).textContent).toContain(detail);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(
+    server.users.log
+      .slice(pageRequests)
+      .map(({ method, path, query }) => ({ method, path, query })),
+  ).toEqual([{ method: 'GET', path: `${list}/${hit.id}`, query: {} }]);
   expect(server.log).toHaveLength(1);
 }
 
@@ -166,7 +178,7 @@ it(
 );
 
 it(
-  '[AC-F1-07h-RESULT#2] 单个 order 命中只显示候选摘要，点击保持原页',
+  '[AC-F1-07h-RESULT#2] 单个 order 命中先显示候选摘要，点击打开订单详情',
   async () => {
     await placeholderHit(ORDER, ORDER_NUMBER);
   },
@@ -174,7 +186,7 @@ it(
 );
 
 it(
-  '[AC-F1-07h-RESULT#3] 单个 withdrawal 命中只显示候选摘要，点击保持原页',
+  '[AC-F1-07h-RESULT#3] 单个 withdrawal 命中先显示候选摘要，点击打开提现单详情',
   async () => {
     await placeholderHit(WITHDRAWAL, WITHDRAWAL_NUMBER);
   },
@@ -203,7 +215,7 @@ it(
       expect(entries[index]!.getAttribute('aria-selected')).toBe(String(index === 0));
     }
     expect(box.contains(document.activeElement)).toBe(true);
-    expect(box.textContent).toContain(FOOTER);
+    expect(box.textContent).not.toContain(FOOTER);
     expect(box.textContent).not.toContain('请输入更完整的号码');
     expect(box.textContent).not.toContain('13800005678');
   },
@@ -277,7 +289,7 @@ it(
     for (const [index, hit] of hits.entries())
       expect(entries[index]!.textContent).toContain(hit.summary);
     expect((await listbox()).textContent).toContain('请输入更完整的号码');
-    expect((await listbox()).textContent).toContain(FOOTER);
+    expect((await listbox()).textContent).not.toContain(FOOTER);
   },
   FLOW_TIMEOUT,
 );
@@ -329,7 +341,7 @@ it(
 );
 
 it(
-  '[AC-F1-07h-RESULT#11] 订单与所属用户多命中时，回车激活订单保持原页、不进入假详情',
+  '[AC-F1-07h-RESULT#11] 订单与所属用户多命中时，回车激活订单打开订单详情',
   async () => {
     await multiplePlaceholderHit(ORDER, ORDER_NUMBER, 'enter');
   },
@@ -337,7 +349,7 @@ it(
 );
 
 it(
-  '[AC-F1-07h-RESULT#12] 订单与所属用户多命中时，点击订单保持原页、不进入假详情',
+  '[AC-F1-07h-RESULT#12] 订单与所属用户多命中时，点击订单打开订单详情',
   async () => {
     await multiplePlaceholderHit(ORDER, ORDER_NUMBER, 'click');
   },
@@ -345,7 +357,7 @@ it(
 );
 
 it(
-  '[AC-F1-07h-RESULT#13] 提现单与所属用户多命中时，回车激活提现单保持原页、不进入假详情',
+  '[AC-F1-07h-RESULT#13] 提现单与所属用户多命中时，回车激活提现单打开提现单详情',
   async () => {
     await multiplePlaceholderHit(WITHDRAWAL, WITHDRAWAL_NUMBER, 'enter');
   },
@@ -353,7 +365,7 @@ it(
 );
 
 it(
-  '[AC-F1-07h-RESULT#14] 提现单与所属用户多命中时，点击提现单保持原页、不进入假详情',
+  '[AC-F1-07h-RESULT#14] 提现单与所属用户多命中时，点击提现单打开提现单详情',
   async () => {
     await multiplePlaceholderHit(WITHDRAWAL, WITHDRAWAL_NUMBER, 'click');
   },

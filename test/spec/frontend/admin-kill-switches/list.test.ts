@@ -53,9 +53,10 @@ it('[AC-F1-06zf-LIST#1] 按四组呈现完整登记列表、服务端组内顺�
         ).not.toBe(0);
       previous = current;
       for (const permission of entry.permissions)
-        expectText(column(entry.key, '权限点'), permission);
+        expect(current.textContent).not.toContain(permission);
     }
   }
+  expect(within(mainElement()).queryByRole('columnheader', { name: '权限点' })).toBeNull();
   expectText(row(TARGET), '淘宝转链');
   for (const entry of rows().filter((value) => value.value_type === 'boolean')) {
     checked(entry.key, (entry.value ?? entry.default) as boolean);

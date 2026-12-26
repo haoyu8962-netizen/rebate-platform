@@ -31,7 +31,8 @@ it(
   async () => {
     const { server, directFetch } = await mount();
     const confirmation = await confirm();
-    expectText(confirmation, '淘宝转链', TARGET, 'switch.all');
+    expectText(confirmation, '淘宝转链', TARGET);
+    expect(confirmation.textContent).not.toContain('switch.all');
     expect(confirmation.textContent).toMatch(/动态码|totp/);
     expect(confirmation.textContent).toMatch(/10\s*秒/);
     expect(confirmation.textContent).toMatch(/已生成.*链接.*订单.*不受影响/);

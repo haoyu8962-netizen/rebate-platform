@@ -194,7 +194,7 @@ it(
     await click(onlyButton(modal, COPY.saveRegister));
     await waitFor(() => expect(within(modal).queryAllByRole('alert')).toHaveLength(1));
     const alert = within(modal).getByRole('alert');
-    expectText(alert, '未生效', '本次没有做任何修改（20902）');
+    expectText(alert, '未生效', '本次没有做任何修改。');
     expect((patches(server)[0]!.body as { expected_revision?: unknown }).expected_revision).toBe(5);
     for (const item of buttonsNamed(modal, COPY.saveRegister))
       expect(item.disabled, '【保存登记】 no longer usable').toBe(true);

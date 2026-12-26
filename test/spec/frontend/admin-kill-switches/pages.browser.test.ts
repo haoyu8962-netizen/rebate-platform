@@ -68,7 +68,7 @@ async function screenshot(name: string): Promise<void> {
   if (path !== image.path) await commands.removeFile(image.path);
 }
 
-it('[AC-F1-06zf-BROWSER#1] AdmSwitches：1440 宽四组列表、权限列、差异标签和只读开关可见', async () => {
+it('[AC-F1-06zf-BROWSER#1] AdmSwitches：1440 宽四组列表、差异标签和只读开关可见，不显示权限点', async () => {
   await page.viewport(1440, 2810);
   show();
   for (const name of GROUPS)
@@ -76,7 +76,7 @@ it('[AC-F1-06zf-BROWSER#1] AdmSwitches：1440 宽四组列表、权限列、差�
   await expect
     .element(page.getByRole('switch', { name: TARGET, exact: true }), FIRST)
     .toBeVisible();
-  await expect.element(page.getByText('权限点', { exact: true }).first()).toBeVisible();
+  await expect.element(page.getByText('权限点', { exact: true })).not.toBeInTheDocument();
   await expect.element(page.getByText('与默认不同', { exact: true }).first()).toBeVisible();
   await expect
     .element(page.getByRole('switch', { name: 'agent.whitelist_only', exact: true }))
@@ -88,7 +88,7 @@ it('[AC-F1-06zf-BROWSER#1] AdmSwitches：1440 宽四组列表、权限列、差�
   await screenshot('admin-kill-switches-list');
 });
 
-it('[AC-F1-06zf-BROWSER#2] AdmSwitchOff：1440 宽关闭确认，影响、权限和动态码档可见', async () => {
+it('[AC-F1-06zf-BROWSER#2] AdmSwitchOff：1440 宽关闭确认，影响和动态码档可见，不显示权限点', async () => {
   await page.viewport(1440, 1000);
   show();
   const toggle = page.getByRole('switch', { name: TARGET, exact: true });
@@ -98,7 +98,7 @@ it('[AC-F1-06zf-BROWSER#2] AdmSwitchOff：1440 宽关闭确认，影响、权限
   await expect.element(modal, FIRST).toBeVisible();
   await expect.element(modal.getByText(TARGET, { exact: true })).toBeVisible();
   await expect.element(modal.getByText(/10\s*秒/)).toBeVisible();
-  await expect.element(modal.getByText(/switch\.all/)).toBeVisible();
+  await expect.element(modal.getByText(/switch\.all/)).not.toBeInTheDocument();
   await expect.element(modal.getByText(/动态码|totp/).first()).toBeVisible();
   await expect.element(modal.getByRole('button', { name: '取消', exact: true })).toBeVisible();
   await expect.element(modal.getByRole('button', { name: /验证并|确认/ })).toBeVisible();

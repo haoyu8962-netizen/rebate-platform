@@ -34,19 +34,19 @@ async function heading(step: keyof typeof TITLES) {
   await waitFor(() => expect(document.activeElement).toBe(title));
 }
 
-it('[AC-F1-06h-UI#1] 首屏品牌、必填字段、说明和测试环境；空值不能提交', async () => {
+it('[AC-F1-06h-UI#1] 首屏品牌、必填字段和测试环境，不显示页脚与说明；空值不能提交', async () => {
   const h = mount();
   await heading('credentials');
   expect(screen.getByText('凑狸管理后台')).toBeTruthy();
   expect(screen.getByText('账号密码')).toBeTruthy();
   expect(screen.getByText('动态码')).toBeTruthy();
   expect(screen.getByText('测试环境')).toBeTruthy();
-  expect(screen.getByText('凑狸内部系统 · 所有操作都会记入操作日志')).toBeTruthy();
+  expect(screen.queryByText('凑狸内部系统 · 所有操作都会记入操作日志')).toBeNull();
   expect(
-    screen.getByText(
+    screen.queryByText(
       '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
     ),
-  ).toBeTruthy();
+  ).toBeNull();
   expect((screen.getByLabelText(/^密码/) as HTMLInputElement).type).toBe('password');
   await h.user.click(screen.getByRole('button', { name: '下一步' }));
   expect(h.fetch).not.toHaveBeenCalled();
@@ -117,13 +117,13 @@ for (const step of ['totp', 'bind_totp'] as const) {
     if (step === 'bind_totp') {
       await heading('done');
       expect(
-        screen.getByText('已勾选权限点的账号：打开左侧菜单里有权限的第一个页面。'),
-      ).toBeTruthy();
+        screen.queryByText('已勾选权限点的账号：打开左侧菜单里有权限的第一个页面。'),
+      ).toBeNull();
       expect(
-        screen.getByText(
+        screen.queryByText(
           '还没有任何权限点（新建账号默认如此）：打开「暂无权限」提示页，只能看报表和本人的操作日志。',
         ),
-      ).toBeTruthy();
+      ).toBeNull();
       expect(h.onComplete).not.toHaveBeenCalled();
       await h.user.click(screen.getByRole('button', { name: '进入后台' }));
     }

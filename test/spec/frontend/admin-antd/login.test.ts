@@ -94,12 +94,10 @@ for (const stage of stages) {
       expect(account.closest('.ant-form-item')).not.toBeNull();
       passwordInput(/^密码/);
       expect(
-        screen
-          .getByText(
-            '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
-          )
-          .closest('.ant-alert'),
-      ).not.toBeNull();
+        screen.queryByText(
+          '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
+        ),
+      ).toBeNull();
     }
     if (stage.step === 'change_password') {
       passwordInput('新密码');

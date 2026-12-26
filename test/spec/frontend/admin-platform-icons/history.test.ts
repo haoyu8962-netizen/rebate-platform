@@ -70,11 +70,10 @@ it(
     expect(versionsOf(h.server.log, 'alipay')).toEqual([{ page: '1', page_size: '20' }]);
     expect(writes(h.server)).toEqual([]);
 
-    // Header: key, permission line, what is live and who changed it last.
+    // Header: key, what is live and who changed it last.
     expectText(
       drawer,
       'alipay',
-      '所需权限 content.platform_icon（不需二次验证）',
       '发布即生效，不分灰度',
       '当前生效',
       '版本 2',
@@ -84,6 +83,7 @@ it(
       '共 3 个',
       '版本（新的在前）',
     );
+    expect(drawer.textContent).not.toContain('content.platform_icon');
     expect(button(drawer, '上传新版本').disabled).toBe(false);
     expect(button(drawer, '恢复内置').disabled).toBe(false);
 

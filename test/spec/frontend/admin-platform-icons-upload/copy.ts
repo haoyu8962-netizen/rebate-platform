@@ -3,8 +3,7 @@
 // runs in plain Node). The size limit is the default 200KB (orchestrator: no config read API yet).
 export const COPY = {
   requirements: '文件要求',
-  rule1:
-    '支持 SVG，或边长不小于 512px 的透明底 PNG；单张不超过 200KB（配置中心 content.platform_icon.max_bytes，当前值）。',
+  rule1: '支持 SVG，或边长不小于 512px 的透明底 PNG；单张不超过 200KB。',
   rule2:
     'SVG 会先保真转换、再按白名单清洗，去掉脚本、外部引用等不允许的内容；无法保真转换的整份拒收，请换一份官方 SVG 或改传 PNG。',
   rule3: '上传只生成清洗后的预览，不会生效；存为版本、发布是后面两步。',
@@ -37,8 +36,11 @@ export const COPY = {
   unconfirmed: '已清除不安全内容，请确认预览后再保存',
   unknownKey: '没有这个平台标识',
   saved: (n: number) => `已存为版本 ${n}。`,
-  savedPublishable: (n: number) =>
-    `已存为版本 ${n}。还没有发布，App 与 H5 仍显示内置图；核对预览后点【发布】。`,
+  /** `live`: the version online now; left out for the built-in image. */
+  savedPublishable: (n: number, live?: number) =>
+    live === undefined
+      ? `已存为版本 ${n}。还没有发布，App 与 H5 仍显示内置图；核对预览后点【发布】。`
+      : `已存为版本 ${n}，尚未发布，线上仍是版本 ${live}。核对预览后点【发布】。`,
   registerNote: (n: number) =>
     `只能给从未发布过的版本登记或改正；两项都登记后，版本 ${n} 变为可发布。`,
   saveRegister: '保存登记',

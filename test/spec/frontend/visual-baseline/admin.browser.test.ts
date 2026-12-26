@@ -139,9 +139,7 @@ async function openLogin(): Promise<HTMLElement> {
   await expect
     .element(page.getByRole('button', { name: '下一步', exact: true }), WAIT)
     .toBeVisible();
-  await expect
-    .element(page.getByText('凑狸内部系统 · 所有操作都会记入操作日志'), WAIT)
-    .toBeVisible();
+  await expect.element(page.getByText('凑狸管理后台', { exact: true }), WAIT).toBeVisible();
   return marker;
 }
 

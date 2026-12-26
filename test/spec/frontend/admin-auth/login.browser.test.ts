@@ -61,7 +61,7 @@ for (const state of ['credentials', 'totp', 'bind_totp', 'bind_invalid'] as cons
             '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
           ),
         )
-        .toBeVisible();
+        .not.toBeInTheDocument();
     } else {
       await act(async () => {
         await page.getByLabelText(/^账号/).fill('ops-yi');
@@ -110,7 +110,9 @@ for (const state of ['credentials', 'totp', 'bind_totp', 'bind_invalid'] as cons
         }
       }
     }
-    await expect.element(page.getByText('凑狸内部系统 · 所有操作都会记入操作日志')).toBeVisible();
+    await expect
+      .element(page.getByText('凑狸内部系统 · 所有操作都会记入操作日志'))
+      .not.toBeInTheDocument();
     await document.fonts.ready;
     const name = {
       credentials: 'admin-login',

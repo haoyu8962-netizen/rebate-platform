@@ -16,7 +16,7 @@ export const COPY = {
   expired: '验证码已失效，请重新获取',
   frequent: '操作太频繁，请稍后再试',
   generic: '验证失败，请稍后重试',
-  smsExplanation: '这一类操作会改动账户余额，需要短信验证；本次验证会记入操作日志。',
+  smsExplanation: '这一类操作会改动账户余额，需要短信验证。',
 } as const;
 
 export function modalProps(overrides: Partial<StepUpModalProps> = {}): StepUpModalProps {

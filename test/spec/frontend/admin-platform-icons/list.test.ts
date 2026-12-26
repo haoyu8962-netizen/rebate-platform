@@ -55,7 +55,7 @@ const lightDark = (platform: string, label: string) => [
 ];
 
 it(
-  '[AC-F1-06zd-LIST#1] 进入页面只 GET 一次列表，8 个标识键按枚举顺序成行，列头、标题与说明按画板',
+  '[AC-F1-06zd-LIST#1] 进入页面只 GET 一次列表，8 个标识键按枚举顺序成行，列头与标题按画板，不显示权限点与常驻说明',
   async () => {
     const h = mount();
     const table = await listTable();
@@ -70,15 +70,18 @@ it(
     }
     const main = mainElement();
     expect(within(main).getByRole('heading', { name: '平台标识' })).toBeTruthy();
-    expectText(main, '共 8 个标识', '所需权限', 'content.platform_icon', '不需二次验证');
-    // The two-paragraph explanation of the board (BR-TEXT-24 wording), not a shortened note.
-    expectText(
-      main,
+    expectText(main, '共 8 个标识');
+    // No permission line and no standing explanation on the page.
+    for (const removed of [
+      '所需权限',
+      'content.platform_icon',
+      '不需二次验证',
       '界面里的平台来源、授权、支付 / 收款方式、分享去向标识只用平台官方原图。',
       '远程图缺失、加载失败或校验不通过时，App 与 H5 显示内置图。',
       '标注「仅限签约商户」「不得公开分发」的素材不要上传（替换图经 CDN 公开可读）。',
       '发布、回滚、恢复内置都写入操作日志。',
-    );
+    ])
+      expect(main.textContent).not.toContain(removed);
     expect(h.media).not.toHaveBeenCalled();
   },
   FLOW_TIMEOUT,

@@ -108,7 +108,7 @@ async function width(marker: HTMLElement, expected: number): Promise<void> {
     .toHaveAttribute('data-search-width', String(expected));
 }
 
-it('[AC-F1-07h-BROWSER#1] 1440 多命中下拉与首条高亮、摘要、固定说明可见，admin-search-multi', async () => {
+it('[AC-F1-07h-BROWSER#1] 1440 多命中下拉与首条高亮、摘要可见，不显示固定说明，admin-search-multi', async () => {
   await page.viewport(1440, 1360);
   const marker = show({ items: [WITHDRAWAL, USER], truncated: false });
   await search(WITHDRAWAL_NUMBER);
@@ -119,7 +119,7 @@ it('[AC-F1-07h-BROWSER#1] 1440 多命中下拉与首条高亮、摘要、固定�
   await expect.element(first).toMatchTextContent('提现单');
   await expect.element(first).toMatchTextContent(WITHDRAWAL.summary);
   await expect.element(list.getByRole('option').last()).toMatchTextContent(USER.summary);
-  await expect.element(list.getByText(FOOTER, { exact: false })).toBeVisible();
+  await expect.element(list.getByText(FOOTER, { exact: false })).not.toBeInTheDocument();
   await width(marker, 280);
   await screenshot('admin-search-multi', marker);
 });

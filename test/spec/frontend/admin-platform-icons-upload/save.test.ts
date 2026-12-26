@@ -222,7 +222,7 @@ it(
     const after = await historyDrawer('支付宝');
     const cards = await cardsShown(after, '支付宝', [4, 3, 2, 1]);
     expect(server.log.filter(isVersions('alipay')).length).toBeGreaterThan(reads);
-    drawerBar(after, COPY.savedPublishable(4));
+    drawerBar(after, COPY.savedPublishable(4, 2));
     expectReplacementPreview(cards.get(4)!, '支付宝 版本 4，浅色底 16、24、32px', upload.url);
     expectText(cards.get(4)!, '可发布', 'https://example.test/brand/alipay/2026');
     noButton(cards.get(4)!, /^回滚/);
