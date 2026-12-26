@@ -160,6 +160,11 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const [again, setAgain] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [failure, setFailure] = useState<WriteFailure>();
+  /**
+   * The channel whose open dialog sent an entry that may have been recorded: only the same content
+   * goes out again — an edited one is a second entry, and the newest entry is the balance.
+   */
+  const [pinned, setPinned] = useState<WatermarkChannel>();
   const phaseRef = useRef<Phase>('idle');
   /** The key of the last unconfirmed entry and the body it was for. */
   const keyRef = useRef<{ readonly body: string; readonly key: string } | undefined>(undefined);
@@ -246,6 +251,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       unsettled.done(payload.channel);
       setPhase('idle');
       setErrors({});
+      setPinned(undefined);
       void notify.success(t.done);
       onClose();
       onEntered();
@@ -260,8 +266,13 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       pendingRef.current = undefined;
       // 服务端已确定的拒绝换新键；网络错误、40901、5xx 等结果未定的失败保留原键。
       if (isSettledRejection(cause)) keyRef.current = undefined;
-      if (!isSettledRejection(cause)) unsettled.mark(payload.channel, key);
-      else if (settlesEarlier(cause)) unsettled.settle(key);
+      if (!isSettledRejection(cause)) {
+        unsettled.mark(payload.channel, key);
+        setPinned(payload.channel);
+      } else if (settlesEarlier(cause)) {
+        unsettled.settle(key);
+        setPinned(undefined);
+      }
       setPhase('idle');
       if (cause instanceof AdminApiError && cause.kind === 'api' && cause.code === 20001) {
         const placed = refusalErrors(cause);
@@ -285,6 +296,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
     if (phaseRef.current !== 'idle') return;
     setErrors({});
     setFailure(undefined);
+    setPinned(undefined);
     onClose();
   };
 
@@ -302,6 +314,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           errors={errors}
           failure={failure}
           earlier={unsettled.has(channel)}
+          pinned={pinned === channel}
           onErrors={setErrors}
           onSubmit={start}
           onCancel={close}
@@ -333,13 +346,16 @@ interface WatermarkDialogProps {
   readonly failure: WriteFailure | undefined;
   /** An entry of this channel without a definite answer may have been recorded. */
   readonly earlier: boolean;
+  /** What is typed was sent by this dialog and may have been recorded: it cannot be changed. */
+  readonly pinned: boolean;
   readonly onErrors: (update: (current: DraftErrors) => DraftErrors) => void;
   readonly onSubmit: (payload: WatermarkRequest) => void;
   readonly onCancel: () => void;
 }
 
 function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
-  const { channel, current, phase, errors, failure, earlier, onErrors, onSubmit, onCancel } = props;
+  const { channel, current, phase, errors, failure, earlier, pinned } = props;
+  const { onErrors, onSubmit, onCancel } = props;
   const availableId = useId();
   const measuredAtId = useId();
   const noteId = useId();
@@ -450,7 +466,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
               inputMode="decimal"
               autoComplete="off"
               value={draft.available}
-              disabled={busy}
+              disabled={busy || pinned}
               onChange={(event) => edit('available', event.target.value)}
             />
             {fieldError(`${availableId}-error`, errors.available)}
@@ -469,7 +485,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
               autoComplete="off"
               placeholder={t.measuredAtPlaceholder}
               value={draft.measuredAt}
-              disabled={busy}
+              disabled={busy || pinned}
               onChange={(event) => edit('measuredAt', event.target.value)}
             />
             {fieldError(`${measuredAtId}-error`, errors.measuredAt)}
@@ -486,7 +502,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
               {...invalid(`${noteId}-error`, errors.note)}
               rows={3}
               value={draft.note}
-              disabled={busy}
+              disabled={busy || pinned}
               onChange={(event) => edit('note', event.target.value)}
             />
             {fieldError(`${noteId}-error`, errors.note)}

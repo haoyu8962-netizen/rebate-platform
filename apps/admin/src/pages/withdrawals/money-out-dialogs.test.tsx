@@ -451,3 +451,44 @@ it('[AC-ADMUI-FIX-money-out#18] 驳回：结果未知后原因与备注锁住，
   expect(sent[1]!.payload).toEqual(sent[0]!.payload);
   expect(sent[1]!.meta.idempotencyKey).toBe(sent[0]!.meta.idempotencyKey);
 });
+
+it('[AC-ADMUI-FIX-money-out#19] 录入余额：结果未知后三项都锁住，原样重提沿用原键；没有权限不算确定，明确拒绝才解锁；关掉重开可以重填', async () => {
+  const entry = (channel?: 'alipay') => (
+    <WatermarkEntry channel={channel} overview={overview} onClose={noop} onEntered={noop} />
+  );
+  const view = show(entry('alipay'));
+  type(t.watermark.available, '1.00');
+  type(t.watermark.measuredAt, '2026-11-14 09:55:00');
+  const inputs = () =>
+    dialog()
+      .getAllByRole('textbox')
+      .map((node) => (node as HTMLInputElement).disabled);
+  const send = async (answer: AdminApiError, locked: boolean) => {
+    const times = custom.mock.calls.length + 1;
+    custom.mockRejectedValueOnce(answer);
+    press(t.watermark.submit);
+    pass();
+    await waitFor(() => expect(custom).toHaveBeenCalledTimes(times));
+    await waitFor(() =>
+      expect(dialog().getByRole('button', { name: t.watermark.submit })).toHaveProperty(
+        'disabled',
+        false,
+      ),
+    );
+    expect(inputs()).toEqual([locked, locked, locked]);
+    return custom.mock.calls.at(-1)?.[0] as { payload: unknown; meta: { idempotencyKey: string } };
+  };
+  const first = await send(refused(50001, 500), true);
+  const again = await send(refused(40901, 409), true);
+  expect(again.payload).toEqual(first.payload);
+  expect(again.meta.idempotencyKey).toBe(first.meta.idempotencyKey);
+  await send(refused(10403, 403), true);
+  await send(refused(20001), false);
+
+  await send(lost(), true);
+  press(t.watermark.cancel);
+  view.rerender(wrapped(entry()));
+  view.rerender(wrapped(entry('alipay')));
+  expect(shown(t.earlierUnknown)).toBe(1);
+  expect(inputs()).toEqual([false, false, false]);
+});
