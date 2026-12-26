@@ -353,6 +353,8 @@ function ReviewDialog({
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState<string>();
   const [failure, setFailure] = useState<WriteFailure>();
+  /** What this dialog sent may have taken effect: only the same content goes out again. */
+  const [pinned, setPinned] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
@@ -398,6 +400,8 @@ function ReviewDialog({
         fieldsOf(cause).includes('note')
       )
         setNoteError(t.noteInvalid);
+      if (!isSettledRejection(cause)) setPinned(true);
+      else if (settlesEarlier(cause)) setPinned(false);
       setFailure({ text: failureNotice(cause), unknown: !isSettledRejection(cause) });
     },
   });
@@ -513,7 +517,7 @@ function ReviewDialog({
                   <Radio.Group
                     aria-labelledby={reasonId}
                     value={reason}
-                    disabled={busy}
+                    disabled={busy || pinned}
                     onChange={(event) => {
                       const next = event.target.value as RejectReason;
                       setReason(next);
@@ -549,7 +553,7 @@ function ReviewDialog({
                     id={noteId}
                     rows={3}
                     value={note}
-                    disabled={busy}
+                    disabled={busy || pinned}
                     onChange={(event) => {
                       setNote(event.target.value);
                       if (noteError !== undefined)

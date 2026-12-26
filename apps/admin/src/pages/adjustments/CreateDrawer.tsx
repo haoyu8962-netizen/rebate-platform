@@ -128,8 +128,12 @@ export function CreateDrawer({
 
   /** The result of the last submission is unknown: nothing can be changed. */
   const locked = write.unknown;
-  /** What is being sent is fixed at the press of submit, before the code is even sent. */
-  const frozen = locked || write.busy;
+  /**
+   * What is being sent is fixed at the press of submit, before the code is even sent, and stays
+   * fixed while it may have taken effect (an enveloped 5xx / 40901): only the same content goes
+   * out again. An edited one would be refused 20901, and the next one book a second form.
+   */
+  const frozen = locked || write.busy || write.undetermined;
   const errors = checked ? checkNew(draft) : {};
   const change = (patch: Partial<NewDraft>) => setDraft((previous) => ({ ...previous, ...patch }));
 

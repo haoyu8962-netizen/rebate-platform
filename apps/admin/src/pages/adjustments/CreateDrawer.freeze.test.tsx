@@ -67,7 +67,8 @@ function hold() {
   };
 }
 
-it('[AC-ADMUI-FIX-adjustments#3] 新建调账：从点提交到有结果，所有控件都锁住；发码失败或取消验证后恢复；发出的就是显示的金额', async () => {
+/** Opens the drawer and fills in a correction of ¥100.00. */
+async function filled() {
   const onCreated = vi.fn();
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
@@ -105,6 +106,11 @@ it('[AC-ADMUI-FIX-adjustments#3] 新建调账：从点提交到有结果，所�
   fireEvent.change(drawer.getByLabelText(w.labels.refId), { target: { value: '1' } });
   fireEvent.click(drawer.getByRole('button', { name: w.addRef }));
   expect(new Set(controls())).toEqual(new Set([false]));
+  return { onCreated, controls, amount, submit };
+}
+
+it('[AC-ADMUI-FIX-adjustments#3] 新建调账：从点提交到有结果，所有控件都锁住；发码失败或取消验证后恢复；发出的就是显示的金额', async () => {
+  const { onCreated, controls, amount, submit } = await filled();
 
   // The code is on its way: nothing can be edited. It fails: everything can.
   const refused = hold();
@@ -136,4 +142,38 @@ it('[AC-ADMUI-FIX-adjustments#3] 新建调账：从点提交到有结果，所�
   expect(sent.payload).toMatchObject({ user_id: USER, direction: 'increase', amount_fen: 1000 });
   await written.ok({ id: 'adj_1' });
   expect(onCreated).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-ADMUI-FIX-adjustments#4] 新建调账：服务端回 5xx 后可能已经生效，内容锁住，只能原键原体再发；得到确定的拒绝才解锁', async () => {
+  const { controls, submit } = await filled();
+  const api = (code: number, httpStatus: number) =>
+    new AdminApiError({ kind: 'api', code, msg: '', data: null, httpStatus });
+  const send = async (answer: AdminApiError) => {
+    const code = hold();
+    submit();
+    await code.ok();
+    const written = hold();
+    fireEvent.click(screen.getByText('pass'));
+    await written.fail(answer);
+    return custom.mock.calls.at(-1)?.[0] as {
+      payload: unknown;
+      meta: { idempotencyKey: string };
+    };
+  };
+  const first = await send(api(50001, 500));
+  expect(screen.getByText(w.unsettled)).toBeTruthy();
+  expect(new Set(controls())).toEqual(new Set([true]));
+
+  // Leaving the verification of the next try settles nothing.
+  const code = hold();
+  submit();
+  await code.ok();
+  fireEvent.click(screen.getByText('drop'));
+  expect(new Set(controls())).toEqual(new Set([true]));
+
+  const again = await send(api(20001, 400));
+  expect(again.payload).toEqual(first.payload);
+  expect(again.meta.idempotencyKey).toBe(first.meta.idempotencyKey);
+  expect(screen.queryByText(w.unsettled)).toBeNull();
+  expect(new Set(controls())).toEqual(new Set([false]));
 });

@@ -419,3 +419,35 @@ it('[AC-ADMUI-FIX-money-out#8] 驳回：只选了原因也算已填，Esc 不关
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(custom).not.toHaveBeenCalled();
 });
+
+it('[AC-ADMUI-FIX-money-out#18] 驳回：结果未知后原因与备注锁住，原样重提沿用原键；没有权限不算确定，明确拒绝才解锁', async () => {
+  show(<ReviewActions item={row()} access={access} onChanged={noop} />);
+  fireEvent.click(screen.getByRole('button', { name: t.review.reject }));
+  fireEvent.click(dialog().getAllByRole('radio')[0]!);
+  const inputs = () =>
+    [...dialog().getAllByRole('radio'), dialog().getByRole('textbox')].map(
+      (node) => (node as HTMLInputElement).disabled,
+    );
+  const answers: [AdminApiError, boolean][] = [
+    [lost(), true],
+    [refused(10403, 403), true],
+    [refused(20001, 400), false],
+  ];
+  for (const [index, [answer, locked]] of answers.entries()) {
+    custom.mockRejectedValueOnce(answer);
+    press(t.review.rejectSubmit);
+    await waitFor(() => expect(custom).toHaveBeenCalledTimes(index + 1));
+    await waitFor(() =>
+      expect(dialog().getByRole('button', { name: t.review.rejectSubmit })).toHaveProperty(
+        'disabled',
+        false,
+      ),
+    );
+    expect(new Set(inputs())).toEqual(new Set([locked]));
+  }
+  const sent = custom.mock.calls.map(
+    ([request]) => request as { payload: unknown; meta: { idempotencyKey: string } },
+  );
+  expect(sent[1]!.payload).toEqual(sent[0]!.payload);
+  expect(sent[1]!.meta.idempotencyKey).toBe(sent[0]!.meta.idempotencyKey);
+});

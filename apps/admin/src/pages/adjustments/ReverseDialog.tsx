@@ -255,7 +255,7 @@ export function ReverseDialog({
             <Input.TextArea
               id={ids.note}
               value={note}
-              disabled={write.busy || locked}
+              disabled={write.busy || locked || write.undetermined}
               autoSize={{ minRows: 3, maxRows: 6 }}
               count={{ show: true, max: MAX_NOTE }}
               onChange={(event) => setNote(event.target.value)}
