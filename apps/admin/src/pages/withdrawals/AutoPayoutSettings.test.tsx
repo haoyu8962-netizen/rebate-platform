@@ -6,6 +6,7 @@ import { clearUnknown, markUnknown, readUnknown } from '../../components/unknown
 import type { PermissionSnapshot } from '../../providers/access-control/index.ts';
 import { AdminApiError, createDataProvider } from '../../providers/data/index.ts';
 import { unsavedTexts } from '../../texts/shell.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { AUTO_KEY, CONFIG_BATCH_URL, CONFIG_ITEMS_URL, isValidStored } from './auto-payout.ts';
@@ -929,7 +930,7 @@ it('[F1-08ap-UNIT-MONEY#14] the first read of the tab giving ② without admin_e
         : undefined,
     false,
   );
-  const title = await screen.findByText(t.loadFailedTitle);
+  const title = await screen.findByText(componentsTexts.listState.failed(t.mainGroup));
   const panel = title.closest<HTMLElement>('[role="tabpanel"]');
   expect(panel, 'the tab panel of 「自动到账设置」').not.toBeNull();
   expect(screen.queryByLabelText(t.labels.maxAmount, { exact: true }), 'no form').toBeNull();
@@ -937,7 +938,9 @@ it('[F1-08ap-UNIT-MONEY#14] the first read of the tab giving ② without admin_e
   // antd puts a space between two Chinese characters of a button (「重 试」): matched by text.
   const retries = within(panel!)
     .getAllByRole('button')
-    .filter((button) => (button.textContent ?? '').replace(/\s/g, '') === t.retry);
+    .filter(
+      (button) => (button.textContent ?? '').replace(/\s/g, '') === componentsTexts.listState.retry,
+    );
   expect(retries, '【重试】 offered').toHaveLength(1);
 });
 

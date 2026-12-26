@@ -1,15 +1,26 @@
-// Admin accounts list (design-hifi AdmAdmins; design/specs/admins.md): super admins only,
-// read-only. antd Table with server pagination over adminListAdmins through the Refine data
-// provider; loading / empty / failed states, and a no-permission page for 10403.
+// Admin accounts list (design/specs/admins.md): super admins only, read-only. antd Table with server
+// pagination over adminListAdmins through the Refine data provider; an account's permission points
+// (part of the same answer) open in a drawer.
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Empty, Flex, Result, Table, Tag, Typography } from 'antd';
-import type { TableColumnsType, TablePaginationConfig } from 'antd';
+import { Alert, Button, Card, Flex, Table, type TableColumnsType, type TableProps } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { AdminApiError } from '../../providers/data/index.ts';
-import { adminsTexts } from '../../texts/admins.ts';
-import { formatBeijingDate, formatBeijingTime, isLocked } from './format.ts';
+import { DetailDrawer } from '../../components/detail-drawer/index.ts';
+import { Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTag, type StatusMapping } from '../../components/status-tag/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
+import { AdminApiError } from '../../providers/data/index.ts';
+import { getAdminMenuGroups } from '../../resources/index.ts';
+import { adminsTexts } from '../../texts/admins.ts';
+import { componentsTexts } from '../../texts/components.ts';
+import { formatBeijingDate, formatLockEnd, isLocked } from './format.ts';
 
 type Account = Schema<'AdminAccount'>;
 
@@ -42,9 +53,31 @@ function isPermissionDenied(error: unknown): boolean {
   );
 }
 
-function columns(now: Date): TableColumnsType<Account> {
+const STATUS = {
+  active: { label: adminsTexts.status.active, color: 'success' },
+  disabled: { label: adminsTexts.status.disabled, color: 'default' },
+} satisfies StatusMapping;
+
+function AccountStatus({ account, now }: { readonly account: Account; readonly now: Date }) {
+  const until = account.locked_until;
+  if (account.status !== 'disabled' && isLocked(until, now))
+    return (
+      <StatusTag
+        value="locked"
+        mapping={{
+          locked: {
+            label: adminsTexts.lockedUntil(formatLockEnd(until ?? '', now)),
+            color: 'warning',
+          },
+        }}
+      />
+    );
+  return <StatusTag value={account.status} mapping={STATUS} />;
+}
+
+function columns(now: Date, onPermissions: (account: Account) => void): TableColumnsType<Account> {
   const texts = adminsTexts;
-  return [
+  return edgePadded<Account>([
     { key: 'username', title: texts.columns.username, dataIndex: 'username', width: 180 },
     {
       key: 'type',
@@ -56,8 +89,20 @@ function columns(now: Date): TableColumnsType<Account> {
       key: 'permissions',
       title: texts.columns.permissions,
       width: 100,
-      render: (_, account) =>
-        account.is_super ? texts.permissionsAll : texts.permissionCount(account.permissions.length),
+      render: (_, account) => {
+        const count = account.permissions.length;
+        if (account.is_super) return texts.permissionsAll;
+        if (count === 0) return texts.permissionCount(count);
+        return (
+          <Button
+            {...ROW_ACTION}
+            aria-label={texts.permissionsOf(account.username, count)}
+            onClick={() => onPermissions(account)}
+          >
+            {texts.permissionCount(count)}
+          </Button>
+        );
+      },
     },
     {
       key: 'totp',
@@ -68,36 +113,45 @@ function columns(now: Date): TableColumnsType<Account> {
     {
       key: 'verifyPhone',
       title: texts.columns.verifyPhone,
-      width: 140,
+      width: 150,
       render: (_, account) => account.verify_phone_masked ?? texts.verifyPhoneMissing,
     },
     {
       key: 'status',
       title: texts.columns.status,
-      width: 160,
-      render: (_, account) => {
-        // The text carries the meaning; the preset tag colour only reinforces it.
-        if (account.status === 'disabled') return <Tag>{texts.status.disabled}</Tag>;
-        if (isLocked(account.locked_until, now)) {
-          return (
-            <Tag color="warning">
-              {texts.lockedUntil(formatBeijingTime(account.locked_until ?? ''))}
-            </Tag>
-          );
-        }
-        return <Tag color="success">{texts.status.active}</Tag>;
-      },
+      width: 220,
+      render: (_, account) => <AccountStatus account={account} now={now} />,
     },
     {
       key: 'createdAt',
       title: texts.columns.createdAt,
-      width: 120,
+      width: 140,
       render: (_, account) => formatBeijingDate(account.created_at),
     },
-  ];
+  ]);
 }
 
-const SCROLL_X = 180 + 120 + 100 + 100 + 140 + 160 + 120;
+/** The menus one permission point opens; some points only add an action inside a page. */
+function menusOf(permission: string): string {
+  return getAdminMenuGroups()
+    .flatMap((group) => group.items)
+    .filter(
+      ({ access }) =>
+        access.kind === 'any' && access.permissions.some((point) => point === permission),
+    )
+    .map((item) => item.label)
+    .join(adminsTexts.menuSeparator);
+}
+
+/** The points have no Chinese names in the console dictionary yet: the key beside its menus. */
+const PERMISSION_COLUMNS: TableColumnsType<{ readonly permission: string }> = [
+  { key: 'permission', title: adminsTexts.columns.permissions, dataIndex: 'permission' },
+  {
+    key: 'menus',
+    title: adminsTexts.permissionMenus,
+    render: (_, { permission }) => menusOf(permission) || componentsTexts.placeholder,
+  },
+];
 
 export function AdminsPage({ now }: AdminsPageProps): ReactElement {
   const loadingClock = useLoadingClock();
@@ -106,6 +160,7 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [data, setData] = useState<PageData>({ items: [], total: 0 });
   const [attempt, setAttempt] = useState(0);
+  const [shown, setShown] = useState<Account>();
   const latest = useRef(0);
 
   useEffect(() => {
@@ -138,8 +193,8 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
     setState({ status: 'loading' });
     setAttempt((value) => value + 1);
   }, []);
-  const onChange = useCallback(
-    (pagination: TablePaginationConfig) => {
+  const onChange = useCallback<NonNullable<TableProps<Account>['onChange']>>(
+    (pagination) => {
       if (pagination.current === undefined || pagination.current === current) return;
       setState({ status: 'loading' });
       setCurrent(pagination.current);
@@ -150,55 +205,53 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
   let body: ReactElement;
   if (state.status === 'forbidden') {
     body = (
-      <Result
-        status="403"
-        title={adminsTexts.forbiddenTitle}
-        subTitle={adminsTexts.forbiddenDescription}
-      />
+      <Card>
+        <Forbidden name={adminsTexts.name} description={adminsTexts.forbiddenDescription} />
+      </Card>
     );
   } else if (state.status === 'failed') {
     body = (
-      <Result
-        status="error"
-        title={adminsTexts.loadFailedTitle}
-        subTitle={adminsTexts.loadFailedDescription}
-        extra={
-          <Button type="primary" onClick={retry}>
-            {adminsTexts.retry}
-          </Button>
-        }
-      />
+      <Card>
+        <ListFailed name={adminsTexts.name} onRetry={retry} />
+      </Card>
     );
   } else {
     body = (
-      <Table<Account>
-        rowKey="admin_id"
-        columns={columns(now?.() ?? new Date())}
-        dataSource={data.items as Account[]}
-        loading={delayedLoading(state.status === 'loading', loadingClock)}
-        scroll={{ x: SCROLL_X }}
-        locale={{
-          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={adminsTexts.empty} />,
-        }}
-        pagination={{
-          current,
-          pageSize: PAGE_SIZE,
-          total: data.total,
-          showSizeChanger: false,
-          showTotal: (total) => adminsTexts.total(total),
-        }}
-        onChange={onChange}
-      />
+      <Card styles={TABLE_CARD_STYLES}>
+        <Table<Account>
+          {...tablePreset({ total: data.total, pagination: { current, pageSize: PAGE_SIZE } })}
+          rowKey="admin_id"
+          columns={columns(now?.() ?? new Date(), setShown)}
+          dataSource={data.items as Account[]}
+          loading={delayedLoading(state.status === 'loading', loadingClock)}
+          locale={{ emptyText: <ListEmpty name={adminsTexts.name} /> }}
+          onChange={onChange}
+        />
+      </Card>
     );
   }
 
   return (
-    <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
-        {adminsTexts.title}
-      </Typography.Title>
-      <Alert type="info" showIcon role="note" message={adminsTexts.note} />
+    <Flex vertical gap={16}>
+      <PageHeader title={adminsTexts.title} />
+      {state.status === 'forbidden' ? null : (
+        <Alert type="info" showIcon role="note" message={adminsTexts.note} />
+      )}
       {body}
+      <DetailDrawer
+        open={shown !== undefined}
+        title={shown === undefined ? '' : adminsTexts.permissionsTitle(shown.username)}
+        groups={[]}
+        onClose={() => setShown(undefined)}
+      >
+        <Table
+          {...tablePreset({ pagination: false, minWidth: 480 })}
+          size="small"
+          rowKey="permission"
+          columns={PERMISSION_COLUMNS}
+          dataSource={shown?.permissions.map((permission) => ({ permission })) ?? []}
+        />
+      </DetailDrawer>
     </Flex>
   );
 }

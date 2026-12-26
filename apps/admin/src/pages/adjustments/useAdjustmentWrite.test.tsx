@@ -13,6 +13,7 @@ import type { StepUpModalProps } from '../../components/step-up/index.ts';
 import { clearUnknown, markUnknown, readUnknown } from '../../components/unknown-marker/index.ts';
 import { AdminApiError, type AdminApiErrorDetails } from '../../providers/data/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { ApproveDialog } from './ApproveDialog.tsx';
 import type { Adjustment } from './model.ts';
@@ -296,6 +297,36 @@ it('[AC-F1-08atb-UNIT#10] an enveloped 5xx, then the body edited under the same 
   );
   await submit(hook, 'edited again');
   expect(readUnknown(SCOPE)?.at, 'a success of a later body').toBe('2026-11-18T04:00:00.000Z');
+});
+
+it('[AC-ADMUI-FIX-money-out#9] undetermined: set by an enveloped 5xx, kept over a 10403 and over the refusal of an edited body, dropped by its own settled answer', async () => {
+  const { hook } = await mounted();
+  expect(hook.result.current.undetermined).toBe(false);
+  answers.push(SETTLED);
+  await submit(hook);
+  expect(hook.result.current.undetermined, 'a plain refusal').toBe(false);
+  answers.push(SERVER_ERROR, fail(FORBIDDEN), SETTLED);
+  await submit(hook);
+  expect(hook.result.current.undetermined, 'an enveloped 5xx').toBe(true);
+  expect(hook.result.current.unknown).toBe(false);
+  await submit(hook);
+  expect(hook.result.current.undetermined, '10403').toBe(true);
+  await submit(hook);
+  expect(hook.result.current.undetermined, 'its own refusal').toBe(false);
+  answers.push(SERVER_ERROR, SETTLED);
+  await submit(hook);
+  await submit(hook, 'edited');
+  expect(hook.result.current.undetermined, 'the refusal of an edited body').toBe(true);
+});
+
+it('[AC-ADMUI-FIX-money-out#15] undetermined: an unanswered submission outlives its key — a settled answer under a new key says nothing about it', async () => {
+  const { hook } = await mounted();
+  answers.push(SERVER_ERROR, fail(KEY_CONFLICT), SERVER_ERROR, SETTLED);
+  await submit(hook);
+  await submit(hook, 'edited');
+  await submit(hook, 'edited');
+  await submit(hook, 'edited');
+  expect(hook.result.current.undetermined).toBe(true);
 });
 
 it('[AC-F1-08atb-UNIT#11] an enveloped 5xx, then the same body under the same key answered 20901: not settled, the marker stays; an unedited replay of a 5xx still settles it', async () => {
@@ -925,5 +956,140 @@ it(
     expect(write?.meta?.stepUpToken).toBe('token-1');
     expect(write?.meta?.idempotencyKey).toEqual(expect.stringMatching(/\S/));
     expect(codeSends()).toHaveLength(1);
+  },
+);
+
+it(
+  '[AC-ADMUI-FIX-adjustments#2] 红冲：原因甲收到 5xx 后直接关；改成乙再提交、发码失败（乙没发出）时【取消】先问；乙真的发出并收到 5xx 才直接关',
+  { timeout: 30_000 },
+  async () => {
+    stubMatchMedia();
+    const item = formOf('APPROVED', 'increase', 'RECON_FIX');
+    readReady(item);
+    const onClose = vi.fn();
+    render(
+      <ReverseDialog
+        item={item}
+        planned={false}
+        clock={clock}
+        onClose={onClose}
+        onReversed={() => {}}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />,
+    );
+    await act(async () => {});
+    const w = adjustmentsTexts.write;
+    const root = screen.getByRole('dialog', { name: w.reverse.title });
+    const type = (value: string) =>
+      fireEvent.change(within(root).getByLabelText(w.reverse.noteLabel), { target: { value } });
+    const send = async (sent: number) => {
+      answers.push(CODE_SENT);
+      await press(control(root, w.submit));
+      const code = await screen.findByLabelText(stepUpTexts.sms.label, { exact: true });
+      const dialog = code.closest<HTMLElement>('[role="dialog"]')!;
+      answers.push(tokenOf(`token-${sent}`), SERVER_ERROR);
+      fireEvent.change(code, { target: { value: '246802' } });
+      await press(control(dialog, stepUpTexts.submit));
+      await waitFor(() => expect(writeRequests()).toHaveLength(sent));
+    };
+    const cancel = () => press(control(root, w.cancel));
+
+    type('甲');
+    await send(1);
+    await cancel();
+    expect(onClose, '甲 was sent').toHaveBeenCalledTimes(1);
+
+    type('乙');
+    answers.push(NETWORK);
+    await press(control(root, w.submit));
+    expect(codeSends()).toHaveLength(2);
+    expect(writeRequests(), '乙 was not sent').toHaveLength(1);
+    await cancel();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(componentsTexts.discard.title)).not.toBeNull();
+
+    await send(2);
+    await cancel();
+    expect(onClose, '乙 was sent').toHaveBeenCalledTimes(2);
+  },
+);
+
+it(
+  '[AC-ADMUI-FIX-adjustments#3] 批准调账单：驳回收到 5xx 后重新读取失败时，按钮上方写明读取失败并给唯一的【重新读取】；读回仍待批准才放开',
+  { timeout: 30_000 },
+  async () => {
+    stubMatchMedia();
+    const item = formOf('PENDING', 'decrease', 'ACCOUNT_CLOSED');
+    readReady(item);
+    render(
+      <ApproveDialog
+        item={item}
+        approvePlanned={false}
+        rejectPlanned={false}
+        clock={clock}
+        onClose={() => {}}
+        onApproved={() => {}}
+        onRejected={() => {}}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />,
+    );
+    await act(async () => {});
+    const a = adjustmentsTexts.approve;
+    const root = screen.getByRole('dialog', { name: a.title });
+    fireEvent.change(within(root).getByLabelText(a.reasonLabel), { target: { value: '不符' } });
+    read.mockImplementation(() => ({ status: 'failed', cause: undefined }));
+    answers.push(SERVER_ERROR);
+    await press(control(root, a.reject));
+    expect(within(root).getByText(adjustmentsTexts.write.unsettled)).toBeTruthy();
+    expect(within(root).queryByText(a.rechecking)).toBeNull();
+    const notice = within(root).getByText(a.recheckFailed).closest<HTMLElement>('[role="alert"]')!;
+    const reread = within(root).getAllByRole('button', { name: a.reread });
+    expect(reread).toHaveLength(1);
+    expect(notice.contains(reread[0]!)).toBe(true);
+    expect(control(root, a.reject).hasAttribute('disabled')).toBe(true);
+
+    readReady(item);
+    await press(reread[0]!);
+    expect(within(root).queryByText(a.recheckFailed)).toBeNull();
+    expect(control(root, a.reject).hasAttribute('disabled')).toBe(false);
+    expect(writeRequests()).toHaveLength(1);
+  },
+);
+
+it(
+  '[AC-ADMUI-FIX-adjustments#4] 批准调账单：填了驳回原因再按批准、发码失败（什么都没发出）：不写「可能已经生效」，点右上角关闭先问',
+  { timeout: 30_000 },
+  async () => {
+    stubMatchMedia();
+    const item = formOf('PENDING', 'decrease', 'ACCOUNT_CLOSED');
+    readReady(item);
+    const onClose = vi.fn();
+    render(
+      <ApproveDialog
+        item={item}
+        approvePlanned={false}
+        rejectPlanned={false}
+        clock={clock}
+        onClose={onClose}
+        onApproved={() => {}}
+        onRejected={() => {}}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />,
+    );
+    await act(async () => {});
+    const a = adjustmentsTexts.approve;
+    const root = screen.getByRole('dialog', { name: a.title });
+    fireEvent.change(within(root).getByLabelText(a.reasonLabel), { target: { value: '不符' } });
+    answers.push(NETWORK);
+    await press(control(root, a.approve));
+    expect(codeSends()).toHaveLength(1);
+    expect(writeRequests()).toHaveLength(0);
+    expect(within(root).queryByText(adjustmentsTexts.write.unsettled)).toBeNull();
+    await press(root.querySelector<HTMLElement>('.ant-modal-close')!);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText(componentsTexts.discard.title)).not.toBeNull();
   },
 );

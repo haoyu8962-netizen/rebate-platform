@@ -11,6 +11,7 @@ import {
   createDataProvider,
   type AdminApiErrorDetails,
 } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import {
@@ -456,7 +457,9 @@ describe.each(PLACES)('$place 退款', (place) => {
       server.state.anomaly = { ...ANOMALY, refunded_fen: 500 };
       await server.release();
       const again = await openRefund(place);
-      expect(again.textContent).toContain(t.refund.refundable(place.order ? '¥20.00' : '¥4.90'));
+      expect(again.textContent).toContain(
+        `${t.refund.refundable} ${place.order ? '¥20.00' : '¥4.90'}`,
+      );
       expect(server.sent).toHaveLength(submits);
     },
   );
@@ -468,11 +471,11 @@ describe.each(PLACES)('$place 退款', (place) => {
     await waitFor(() => expect(server.sent).toHaveLength(1));
     server.state.readFails = true;
     await cancel();
-    await waitFor(() => expect(buttons(t.retry, 'page')).toHaveLength(1));
+    await waitFor(() => expect(buttons(componentsTexts.listState.retry, 'page')).toHaveLength(1));
     expect(buttons(place.entry, 'page')).toEqual([]);
 
     server.state.readFails = false;
-    await press(t.retry, 'page');
+    await press(componentsTexts.listState.retry, 'page');
     await openRefund(place);
     expect(server.sent).toHaveLength(1);
   });

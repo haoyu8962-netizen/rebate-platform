@@ -4,11 +4,23 @@
 // PENDING_REVIEW 或 APPROVED；不可审或无权限时不显示。会员有冻结 / 挂起记录照样显示，阻断只由
 // 服务端判。流程：确认框 → 写请求（带 Idempotency-Key）→ 重新拉详情；sudo 档（BR-ID-34）同一登录会话
 // 180 分钟内不重问，服务端回 10003 时才要动态码，再以新凭证、原幂等键、原请求体发。通过走批量接口、
-// 只传当前这一张，逐单结果被跳过时按契约原因提示，不报成功。20902 提示并刷新；其余失败提示后
-// 保留确认框，不自动重发。提交中确认框保留、提交按钮禁用；关闭后焦点回触发按钮。
+// 只传当前这一张，逐单结果被跳过时按契约原因提示，不报成功。20902 提示并刷新；其余失败写在
+// 确认框里、保留确认框，不自动重发。提交中确认框保留、提交按钮禁用；关闭后焦点回触发按钮。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Descriptions, Flex, Form, Input, Modal, Radio, message, theme } from 'antd';
+import {
+  Alert,
+  Button,
+  Descriptions,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Radio,
+  Typography,
+  message,
+  theme,
+} from 'antd';
 import {
   useCallback,
   useEffect,
@@ -18,6 +30,14 @@ import {
   type ReactElement,
   type RefObject,
 } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealField,
+  useRevealNotices,
+  useDiscard,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -34,6 +54,7 @@ import {
   channelLabel,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   newRequestKey,
   reasonOf,
@@ -44,6 +65,8 @@ import {
   type RejectReason,
   type WithdrawalDetail,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
+import { useUnsettled, type Unsettled } from './useUnsettled.ts';
 
 const t = withdrawalsTexts.review;
 const STEP_UP_REFUSED = 10003;
@@ -69,6 +92,8 @@ export function ReviewActions({
 }: ReviewActionsProps): ReactElement | null {
   const [notify, contextHolder] = message.useMessage();
   const unknownRef = useRef<UnknownWrites>(new Map());
+  /** By endpoint; kept while the dialog is closed. */
+  const unsettled = useUnsettled();
   const [target, setTarget] = useState<Action>();
   const approveRef = useRef<HTMLButtonElement>(null);
   const rejectRef = useRef<HTMLButtonElement>(null);
@@ -127,6 +152,7 @@ export function ReviewActions({
           action={target}
           notify={notify}
           unknownRef={unknownRef}
+          unsettled={unsettled}
           onClose={close}
           onChanged={onChanged}
         />
@@ -157,6 +183,7 @@ const writeId = (url: string, payload: Pending['payload']): string =>
 function useReviewWrite(options: {
   readonly url: string;
   readonly unknownRef: RefObject<UnknownWrites>;
+  readonly unsettled: Unsettled;
   readonly onDone: (data: unknown) => void;
   readonly onFailed: (cause: unknown) => void;
 }) {
@@ -166,7 +193,7 @@ function useReviewWrite(options: {
   const phaseRef = useRef<Phase>('idle');
   const pendingRef = useRef<Pending | undefined>(undefined);
   const alive = useRef(true);
-  const { url, unknownRef, onDone, onFailed } = options;
+  const { url, unknownRef, unsettled, onDone, onFailed } = options;
 
   useEffect(() => {
     alive.current = true;
@@ -235,6 +262,7 @@ function useReviewWrite(options: {
         },
       });
       unknownRef.current.delete(id);
+      unsettled.done(url);
       if (!alive.current) return;
       pendingRef.current = undefined;
       setPhase('idle');
@@ -243,6 +271,8 @@ function useReviewWrite(options: {
       const stepUpRefused = cause instanceof AdminApiError && cause.code === STEP_UP_REFUSED;
       if (!isSettledRejection(cause)) unknownRef.current.set(id, pending);
       else if (!stepUpRefused) unknownRef.current.delete(id);
+      if (!isSettledRejection(cause)) unsettled.mark(url, pending.key);
+      else if (!stepUpRefused && settlesEarlier(cause)) unsettled.settle(pending.key);
       if (!alive.current) return;
       if (stepUpRefused) {
         // 窗口已过（没带凭证）或凭证未被接受：验证后以新凭证、原幂等键与原请求体再发；只有带过凭证的
@@ -301,6 +331,7 @@ interface ReviewDialogProps {
   readonly action: Action;
   readonly notify: Notify;
   readonly unknownRef: RefObject<UnknownWrites>;
+  readonly unsettled: Unsettled;
   readonly onClose: () => void;
   readonly onChanged: () => void;
 }
@@ -310,6 +341,7 @@ function ReviewDialog({
   action,
   notify,
   unknownRef,
+  unsettled,
   onClose,
   onChanged,
 }: ReviewDialogProps): ReactElement {
@@ -320,6 +352,10 @@ function ReviewDialog({
   const [reasonError, setReasonError] = useState<string>();
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
+  /** What this dialog sent may have taken effect: only the same content goes out again. */
+  const [pinned, setPinned] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
 
   const finish = (notice: () => void) => {
@@ -328,9 +364,12 @@ function ReviewDialog({
     onChanged();
   };
 
+  const url = action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id);
+  const earlier = unsettled.has(url);
   const write = useReviewWrite({
-    url: action === 'approve' ? APPROVE_URL : rejectUrl(item.withdrawal_id),
+    url,
     unknownRef,
+    unsettled,
     onDone: (data) => {
       if (action === 'reject') {
         finish(() => void notify.success(t.rejected));
@@ -361,13 +400,22 @@ function ReviewDialog({
         fieldsOf(cause).includes('note')
       )
         setNoteError(t.noteInvalid);
-      void notify.error(failureNotice(cause));
+      if (!isSettledRejection(cause)) setPinned(true);
+      else if (settlesEarlier(cause)) setPinned(false);
+      setFailure({ text: failureNotice(cause), unknown: !isSettledRejection(cause) });
     },
   });
   const busy = write.phase !== 'idle';
+  const reveal = useRevealField();
+  useRevealNotices(content, {
+    covered: write.phase === 'verify',
+    unknown: earlier || failure?.unknown === true,
+    error: failure?.text,
+  });
 
   const submit = () => {
     if (busy) return;
+    setFailure(undefined);
     if (action === 'approve') {
       write.start({ withdrawal_ids: [item.withdrawal_id] });
       return;
@@ -376,15 +424,25 @@ function ReviewDialog({
     const noteIssue = noteProblem(reason, note);
     setReasonError(reasonIssue);
     setNoteError(noteIssue);
-    if (reason === undefined || noteIssue !== undefined) return;
+    if (reason === undefined || noteIssue !== undefined) {
+      reveal(reason === undefined ? reasonId : noteId);
+      return;
+    }
     const trimmed = note.trim();
     write.start(trimmed === '' ? { reason_code: reason } : { reason_code: reason, note: trimmed });
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  const touched = reason !== undefined || note !== '';
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: touched,
+    unanswered: earlier,
+    lastUnanswered: failure?.unknown === true,
+    content: JSON.stringify([reason, note]),
+    disabled: write.phase === 'sending',
+    text: t.cancel,
+    onClose,
+  });
 
   const title =
     action === 'approve' ? t.approveTitle(item.out_biz_no) : t.rejectTitle(item.out_biz_no);
@@ -392,19 +450,18 @@ function ReviewDialog({
   return (
     <>
       <Modal
+        {...DIALOG_PROPS}
         open
-        width={560}
+        width={DIALOG.form}
+        styles={{ body: DIALOG_BODY }}
         title={title}
         destroyOnHidden
-        maskClosable={false}
-        keyboard={write.phase !== 'sending'}
+        keyboard={write.phase !== 'sending' && !touched}
         closable={write.phase !== 'sending'}
-        onCancel={cancel}
+        onCancel={discard.close}
         footer={
           <Flex justify="end" gap={8}>
-            <Button autoInsertSpace={false} disabled={write.phase === 'sending'} onClick={cancel}>
-              {t.cancel}
-            </Button>
+            {discard.button}
             <Button
               autoInsertSpace={false}
               type="primary"
@@ -418,7 +475,7 @@ function ReviewDialog({
         }
       >
         <Form layout="vertical" component={false}>
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+          <Flex vertical gap={16} ref={content}>
             <Descriptions
               bordered
               size="small"
@@ -440,11 +497,11 @@ function ReviewDialog({
                 { key: 'status', label: t.status, children: statusLabel(item.status) },
               ]}
             />
-            <Alert
-              type={action === 'approve' ? 'info' : 'warning'}
-              showIcon
-              message={action === 'approve' ? t.approveConsequence : t.rejectConsequence}
-            />
+            {action === 'approve' ? (
+              <Typography.Text type="secondary">{t.approveConsequence}</Typography.Text>
+            ) : (
+              <Alert type="warning" showIcon message={t.rejectConsequence} />
+            )}
             {item.holds.length === 0 ? null : (
               <Alert type="warning" showIcon message={t.holdsNotice(item.holds.length)} />
             )}
@@ -460,7 +517,7 @@ function ReviewDialog({
                   <Radio.Group
                     aria-labelledby={reasonId}
                     value={reason}
-                    disabled={busy}
+                    disabled={busy || pinned}
                     onChange={(event) => {
                       const next = event.target.value as RejectReason;
                       setReason(next);
@@ -496,7 +553,7 @@ function ReviewDialog({
                     id={noteId}
                     rows={3}
                     value={note}
-                    disabled={busy}
+                    disabled={busy || pinned}
                     onChange={(event) => {
                       setNote(event.target.value);
                       if (noteError !== undefined)
@@ -506,6 +563,7 @@ function ReviewDialog({
                 </Form.Item>
               </>
             ) : null}
+            <WriteNotice failure={failure} earlier={earlier} />
           </Flex>
         </Form>
       </Modal>

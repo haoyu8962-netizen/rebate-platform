@@ -6,28 +6,25 @@
 // rule is a success too). Threshold keys only lead to the config center (/config?item=<key>);
 // this page never edits a threshold.
 import type { Schema } from '@couli/contracts-ts';
-import { SafetyOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
-import {
-  Alert,
-  Button,
-  ConfigProvider,
-  Empty,
-  Flex,
-  Result,
-  Table,
-  Tag,
-  Typography,
-  theme,
-  type TableColumnsType,
-} from 'antd';
+import { Alert, Button, Flex, Table, Tag, Typography, theme, type TableColumnsType } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  ROW_ACTION,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { riskTexts } from '../../texts/risk.ts';
+import { nameOf } from '../config-center/model.ts';
 import { ConfirmModal } from './ConfirmModal.tsx';
 import {
   REASON_MAX,
@@ -61,7 +58,7 @@ interface Pending {
 }
 
 interface Notice {
-  readonly type: 'success' | 'error';
+  readonly type: 'success' | 'warning' | 'error';
   readonly text: string;
 }
 
@@ -234,7 +231,7 @@ export function RulesTab(): ReactElement {
       }
       if (writeOutcomeUnknown(cause)) {
         // The change may have been applied: never resend; read the server's state instead.
-        setNotice({ type: 'error', text: t.errors.unknown(verb) });
+        setNotice({ type: 'warning', text: t.errors.unknown(verb) });
         refresh();
         return;
       }
@@ -252,17 +249,15 @@ export function RulesTab(): ReactElement {
 
   const writingId = pending?.phase === 'writing' ? pending.rule.rule_id : undefined;
   const locked = writingId !== undefined || refreshing;
-  const small = { fontSize: 12 } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 12 } as const;
+  const code = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
 
   const columns: TableColumnsType<RiskRule> = [
     {
       key: 'rule',
       title: t.columns.rule,
-      width: 190,
       render: (_, rule) => (
-        <Flex vertical gap={2}>
-          <Typography.Text strong>{rule.name}</Typography.Text>
+        <Flex vertical>
+          <Typography.Text>{rule.name}</Typography.Text>
           <Typography.Text type="secondary" style={{ ...code, overflowWrap: 'anywhere' }}>
             {rule.rule_id}
           </Typography.Text>
@@ -272,44 +267,29 @@ export function RulesTab(): ReactElement {
     {
       key: 'scene',
       title: t.columns.scene,
-      width: 110,
-      // F1-08czb: the dictionary name, with the code on the next line as small grey text; the code
-      // alone while the dictionary has no name for it.
+      width: 128,
       render: (_, rule) => {
         const name = sceneLabel(rule.scene);
-        if (name === rule.scene)
-          return (
-            <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
-              {rule.scene}
-            </Typography.Text>
-          );
         return (
-          <Flex vertical gap={2}>
-            <Typography.Text>{name}</Typography.Text>
-            <Typography.Text type="secondary" style={{ ...code, overflowWrap: 'anywhere' }}>
-              {rule.scene}
-            </Typography.Text>
-          </Flex>
+          <span title={rule.scene} style={{ overflowWrap: 'anywhere' }}>
+            {name}
+            {name === rule.scene ? null : <VisuallyHidden> {rule.scene}</VisuallyHidden>}
+          </span>
         );
       },
     },
     {
       key: 'action',
       title: t.columns.action,
-      width: 100,
-      render: (_, rule) => (
-        <Tag style={{ marginInlineEnd: 0 }}>{actionLabel(rule.risk_action)}</Tag>
-      ),
+      width: 112,
+      render: (_, rule) => actionLabel(rule.risk_action),
     },
     {
       key: 'status',
       title: t.columns.status,
-      width: 90,
+      width: 96,
       render: (_, rule) => (
-        <Tag
-          color={rule.status === 'enabled' ? 'success' : 'default'}
-          style={{ marginInlineEnd: 0 }}
-        >
+        <Tag color={rule.status === 'enabled' ? 'success' : 'default'}>
           {statusLabel(rule.status)}
         </Tag>
       ),
@@ -317,129 +297,92 @@ export function RulesTab(): ReactElement {
     {
       key: 'thresholds',
       title: t.columns.thresholds,
-      width: 230,
+      width: 256,
       render: (_, rule) =>
         rule.threshold_keys.length === 0 ? (
-          <Typography.Text type="secondary">{t.dash}</Typography.Text>
+          t.dash
         ) : (
           <Flex vertical align="flex-start" gap={4}>
-            {rule.threshold_keys.map((key) => (
-              <Link
-                key={key}
-                to={configItemTarget(key)}
-                style={{ ...code, overflowWrap: 'anywhere' }}
-              >
-                {key}
-              </Link>
-            ))}
+            {rule.threshold_keys.map((key) => {
+              const name = nameOf(key);
+              return (
+                <Link
+                  key={key}
+                  to={configItemTarget(key)}
+                  aria-label={key}
+                  title={key}
+                  style={{ overflowWrap: 'anywhere', ...(name === null ? code : {}) }}
+                >
+                  {name ?? key}
+                </Link>
+              );
+            })}
           </Flex>
         ),
     },
     {
       key: 'updated',
       title: t.columns.updated,
-      width: 140,
-      render: (_, rule) => (
-        <Typography.Text type="secondary" style={small}>
-          {beijingTime(rule.updated_at)}
-        </Typography.Text>
-      ),
+      ...timeColumn<RiskRule>('full'),
+      render: (_, rule) => beijingTime(rule.updated_at),
     },
     {
       key: 'operations',
       title: t.columns.operations,
-      width: 100,
-      render: (_, rule) => {
+      ...actionsColumn<RiskRule>(1, (rule) => {
         const change = changeOf(rule);
         const planned = change === 'enable' ? enablePlanned : disablePlanned;
         return (
           <Button
-            type="link"
-            size="small"
+            {...ROW_ACTION}
             danger={change === 'disable'}
-            icon={<SafetyOutlined aria-hidden />}
-            style={{ paddingInline: 0 }}
+            aria-label={t.operationName(verbOf(change), rule.name)}
+            loading={writingId === rule.rule_id}
             disabled={locked}
-            aria-busy={writingId === rule.rule_id ? true : undefined}
             onClick={() => openConfirm(rule)}
             {...plannedButtonProps(planned)}
           >
             {verbOf(change)}
           </Button>
         );
-      },
+      }),
     },
   ];
 
   let body: ReactElement;
-  if (status === 'loading') {
+  if (status === 'loading') body = <FirstLoad />;
+  else if (status === 'forbidden')
     body = (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
+      <Forbidden name={t.name} title={t.forbiddenTitle} description={t.forbiddenDescription} />
     );
-  } else if (status === 'forbidden') {
-    body = <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />;
-  } else if (status === 'failed') {
+  else if (status === 'failed') body = <ListFailed name={riskTexts.tabs.rules} onRetry={retry} />;
+  else if (rules.length === 0) body = <ListEmpty name={t.name} />;
+  else
     body = (
-      <Result
-        status="error"
-        title={t.loadFailedTitle}
-        subTitle={t.loadFailedDescription}
-        extra={
-          <Button onClick={retry} disabled={refreshing}>
-            {t.retry}
-          </Button>
-        }
+      <Table<RiskRule>
+        rowKey="rule_id"
+        columns={edgePadded(columns)}
+        dataSource={rules}
+        {...tablePreset({ pagination: false })}
       />
     );
-  } else if (rules.length === 0) {
-    body = <Empty description={t.empty} />;
-  } else {
-    body = (
-      <ConfigProvider
-        theme={{
-          components: {
-            Table: {
-              headerBg: token.colorInfoBg,
-              headerColor: token.colorTextSecondary,
-              cellPaddingBlock: 12,
-            },
-          },
-        }}
-      >
-        <Flex vertical gap={8}>
-          <Typography.Text type="secondary" style={small}>
-            {t.count(rules.length)}
-          </Typography.Text>
-          <Table<RiskRule>
-            rowKey="rule_id"
-            columns={columns}
-            dataSource={rules}
-            pagination={false}
-            tableLayout="fixed"
-            // 后台体验 X-2：各列合计不超过 1280 宽下的可视宽度，操作列不用固定（固定会盖住阈值链接）。
-            scroll={{ x: 960 }}
-          />
-        </Flex>
-      </ConfigProvider>
-    );
-  }
+  const padded = status !== 'ready' || rules.length === 0;
 
   const pendingVerb = pending === undefined ? '' : verbOf(pending.change);
   return (
-    <Flex vertical gap={12}>
-      <Typography.Text type="secondary">{t.intro}</Typography.Text>
+    <>
       {notice === undefined ? null : (
-        <Alert
-          type={notice.type}
-          showIcon
-          closable
-          message={notice.text}
-          onClose={() => setNotice(undefined)}
-        />
+        <div style={{ padding: token.padding, ...(padded ? { paddingBottom: 0 } : {}) }}>
+          <Alert
+            type={notice.type}
+            showIcon
+            closable
+            message={notice.text}
+            onClose={() => setNotice(undefined)}
+          />
+        </div>
       )}
-      {body}
+      <div style={padded ? { padding: token.paddingLG } : {}}>{body}</div>
       {pending?.phase === 'confirm' ? (
         <ConfirmModal
           rule={pending.rule}
@@ -462,7 +405,6 @@ export function RulesTab(): ReactElement {
             ? []
             : [
                 t.stepUpDetail(
-                  pending.rule.rule_id,
                   statusLabel(pending.rule.status),
                   statusLabel(targetOf(pending.change)),
                 ),
@@ -473,6 +415,6 @@ export function RulesTab(): ReactElement {
         onClose={cancel}
         onVerified={onVerified}
       />
-    </Flex>
+    </>
   );
 }

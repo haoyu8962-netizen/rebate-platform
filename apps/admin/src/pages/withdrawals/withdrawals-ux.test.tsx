@@ -1,6 +1,6 @@
 // 后台体验（2026-12-16）提现审核页：列表记忆的地址取值（X-1）、附加态与驳回原因的中文名（X-3）、
-// 顶部说明按权限（E-4）、审核通过与批量通过确认框的实付合计（C-4）、
-// 单张审核结果未知后的幂等键（F1-08ci）。
+// 审核通过与批量通过确认框的实付合计（C-4）、
+// 单张审核结果未知后的幂等键（F1-08ci）与框内提示，列表与打款队列的派生取值。
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { addFen, formatYuanAdmin, parseFen } from '@couli/money';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -10,14 +10,19 @@ import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { BatchApprove } from './BatchApprove.tsx';
 import {
   EMPTY_DRAFT,
+  blockersOf,
+  holdKindLabel,
   marksOf,
+  netTotal,
   placeFromValues,
   placeValues,
+  riskValue,
+  waitedDays,
+  type PayoutOverview,
   type WithdrawalDetail,
   type WithdrawalRow,
 } from './model.ts';
 import { ReviewActions } from './ReviewActions.tsx';
-import { ListNotice } from './WithdrawalsPage.tsx';
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -152,34 +157,19 @@ it('[AC-ADMUX-X-3-UNIT#1] 附加态：暂停与退回待执行显示中文原因
         auto_decision: { execute_blocked: 'queue_paused' } as WithdrawalRow['auto_decision'],
       }),
     ),
-  ).toEqual(['暂停（用户余额为负）', '执行受阻：queue_paused', '退回待执行：单日上限']);
+  ).toEqual([
+    { text: '暂停（用户余额为负）' },
+    { text: '执行受阻：queue_paused', hint: '打款队列已暂停' },
+    { text: '退回待执行：单日上限' },
+  ]);
   expect(marksOf(row('2', { hold_reason: 'brand_new_reason' as never }))).toEqual([
-    '退回待执行：brand_new_reason',
+    { text: '退回待执行：brand_new_reason' },
   ]);
 });
 
-it('[AC-ADMUX-E-4-UNIT#1] 顶部说明按权限：只读账号一句话、不提批量按钮；可批量的账号一行，展开后只列自己有的按钮', () => {
-  const { unmount } = render(<ListNotice reviewer={false} recorder={false} executor={false} />);
-  const viewOnly = screen.getByRole('note');
-  expect(viewOnly.textContent).toBe(t.notice.viewOnly);
-  expect(viewOnly.textContent).not.toMatch(/批量/);
-  expect(within(viewOnly).queryByRole('button')).toBeNull();
-  unmount();
-
-  render(<ListNotice reviewer recorder={false} executor={false} />);
-  const note = screen.getByRole('note');
-  expect(note.textContent).toContain(t.notice.summary);
-  // 工作台卡片进入后正文须含「尚未接入」（admin-dashboard/todo.test.ts），收起时也要有。
-  expect(note.textContent).toContain('尚未接入');
-  expect(note.textContent).not.toContain(t.notice.approve);
-  const toggle = within(note).getByRole('button', { name: t.notice.expand });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(toggle);
-  expect(note.textContent).toContain(t.notice.approve);
-  expect(note.textContent).not.toContain(t.notice.manual);
-  expect(note.textContent).not.toContain(t.notice.auto);
-  fireEvent.click(within(note).getByRole('button', { name: t.notice.collapse }));
-  expect(note.textContent).not.toContain(t.notice.approve);
+it('冻结记录的原因显示字典中文名，缺字典键仍显示编码', () => {
+  expect(holdKindLabel('recon_diff')).toBe('对账差异');
+  expect(holdKindLabel('no_such_kind')).toBe('no_such_kind');
 });
 
 it('[AC-ADMUX-C-4-UNIT#1] 批量通过确认框：表格合计行「将通过 N 张，合计实付」只算不受阻的单，受阻的写明跳过张数；列不变', () => {
@@ -188,20 +178,30 @@ it('[AC-ADMUX-C-4-UNIT#1] 批量通过确认框：表格合计行「将通过 N 
     row('2', { net_fen: 100, blocked_reason: 'NEGATIVE_BALANCE' }),
     row('3', { net_fen: 12345 }),
   ];
-  render(<BatchApprove rows={rows} onFinished={() => {}} onBusyChange={() => {}} />);
+  render(<BatchApprove rows={rows} primary onFinished={() => {}} onBusyChange={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: t.batchApprove.entry }));
   const dialog = screen.getByRole('dialog');
   const total = formatYuanAdmin(addFen(parseFen(49000), parseFen(12345)));
   expect(within(dialog).getByText(t.batchApprove.willSummary(2, total, 1))).toBeTruthy();
-  expect(t.batchApprove.willSummary(2, total, 1)).toBe(
-    `将通过 2 张，合计实付 ${total}（跳过 1 张不计）`,
-  );
+  expect(t.batchApprove.willSummary(2, total, 1)).toBe(`将通过 2 张，合计实付 ${total}；跳过 1 张`);
   expect(
     within(dialog)
       .getAllByRole('columnheader')
       .map((node) => node.textContent),
   ).toEqual(['提现单号', '用户', '金额', '本次处理']);
   expect(custom).not.toHaveBeenCalled();
+});
+
+it('[AC-ADMUX-C-4-UNIT#3] 所选全部受阻：写明没有可以通过的单，【确认通过】仍可点', () => {
+  const rows = [row('1', { blocked_reason: 'NEGATIVE_BALANCE' })];
+  render(<BatchApprove rows={rows} primary onFinished={() => {}} onBusyChange={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: t.batchApprove.entry }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(t.batchApprove.allBlocked)).toBeTruthy();
+  expect(dialog.getByRole('button', { name: t.batchApprove.submit })).toHaveProperty(
+    'disabled',
+    false,
+  );
 });
 
 it('[AC-ADMUX-C-4-UNIT#2] 审核通过确认框多列实付金额与收款方式；驳回框不加', () => {
@@ -229,6 +229,95 @@ it('[AC-ADMUX-C-4-UNIT#2] 审核通过确认框多列实付金额与收款方式
   expect(reject.textContent).not.toContain(t.review.channel);
   expect(custom).not.toHaveBeenCalled();
 });
+
+it('[AC-ADMUI-MO-UNIT#1] 合计实付按分相加；已等待天数按整天、不足一天或没有首次转账时间不显示', () => {
+  expect(netTotal([row('1', { net_fen: 49000 }), row('2', { net_fen: 5 })])).toBe('¥490.05');
+  expect(netTotal([])).toBe('¥0.00');
+  const now = Date.parse('2026-11-14T10:00:00+08:00');
+  expect(waitedDays('2026-11-11T10:00:00+08:00', now)).toBe(3);
+  expect(waitedDays('2026-11-13T10:00:01+08:00', now)).toBeUndefined();
+  expect(waitedDays(null, now)).toBeUndefined();
+});
+
+it('[AC-ADMUI-MO-UNIT#2] 风险标签的实际值：命中、比例、没有值、计算失败的标签名', () => {
+  expect(riskValue({ code: 'first_withdrawal', value: true, threshold: null })).toBe('命中');
+  expect(riskValue({ code: 'invalid_ratio_60d', value: 3150, threshold: 3000 })).toBe('31.50%');
+  expect(riskValue({ code: 'withdraw_vs_received', value: null, threshold: 10000 })).toBe('—');
+  expect(
+    riskValue({
+      code: 'risk_calc_failed',
+      value: ['first_withdrawal', 'recon_diff'],
+      threshold: null,
+    }),
+  ).toBe('首次提现、有对账差错');
+});
+
+it('[AC-ADMUI-MO-UNIT#3] 打款队列提醒：一切正常时没有；开关、队列、限额、余额各自成立时才写', () => {
+  const overview = (
+    changes: Partial<PayoutOverview>,
+    alipay: Partial<PayoutOverview['channels'][number]> = {},
+  ): PayoutOverview => ({
+    payout_enabled: true,
+    queue_paused: false,
+    watermark_usable_bp: 9000,
+    single_cap_fen: 500000,
+    daily_cap_fen: 5000000,
+    daily_sent_fen: 0,
+    as_of: '2026-11-14T10:00:00+08:00',
+    channels: [
+      {
+        channel: 'alipay',
+        enabled: true,
+        paused: false,
+        watermark: {
+          available_fen: 3000000,
+          measured_at: '2026-11-14T09:00:00+08:00',
+          entered_by: 'a1',
+          entered_by_name: 'ops',
+        },
+        forecast_withdrawal_fen: 100,
+        water_level: 'normal',
+        ...alipay,
+      },
+    ],
+    ...changes,
+  });
+  const b = t.payouts.blockers;
+  expect(blockersOf(overview({}))).toEqual([]);
+  expect(blockersOf(overview({ payout_enabled: false, queue_paused: true }))).toEqual([
+    b.payoutOff,
+    b.queuePaused,
+  ]);
+  expect(blockersOf(overview({ daily_sent_fen: 5000000 }))).toEqual([b.dailyCap]);
+  expect(blockersOf(overview({}, { watermark: null, water_level: null }))).toEqual([b.unentered]);
+  expect(blockersOf(overview({}, { water_level: null }))).toEqual([b.stale]);
+  expect(blockersOf(overview({}, { water_level: 'low' }))).toEqual([b.low]);
+});
+
+it.each([
+  { name: '断网', kind: 'network' as const, code: 0, httpStatus: 0, unknown: true },
+  { name: '明确拒绝', kind: 'api' as const, code: 10403, httpStatus: 403, unknown: false },
+])(
+  '[AC-ADMUI-MO-UNIT#4] 单张通过$name：原因写在确认框里，只有结果未定时说明可能已经生效',
+  async ({ kind, code, httpStatus, unknown }) => {
+    const access: AccessControl = {
+      isSuper: false,
+      can: (point) => point === 'withdraw.review',
+      stepUpTier: () => 'totp',
+    };
+    const item = { ...row('1'), payout_method: 'alipay', holds: [] } as unknown as WithdrawalDetail;
+    custom.mockRejectedValueOnce(
+      new AdminApiError({ kind, code, msg: '', data: null, httpStatus }),
+    );
+    render(<ReviewActions item={item} access={access} onChanged={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: t.review.approve }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: t.review.approveSubmit }));
+    const alert = await dialog.findByRole('alert');
+    expect(alert.textContent).toContain(unknown ? t.review.network : t.review.forbidden);
+    expect(alert.textContent?.includes(t.unknownOutcome)).toBe(unknown);
+  },
+);
 
 it('[AC-F1-08ci-UNIT#1] 单张通过：结果未知后原样重提（关掉确认框再打开也一样）沿用原幂等键与请求体；服务端明确拒绝后再提换新键', async () => {
   const access: AccessControl = {

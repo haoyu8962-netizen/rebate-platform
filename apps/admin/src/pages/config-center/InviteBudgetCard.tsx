@@ -4,12 +4,13 @@
 // them); the limits are the config items daily_budget_fen / total_budget_fen of the rows shown.
 // Remaining = limit − used, shown as 0.00 when used is over the limit. Amounts only through
 // @couli/money. 【发放记录】 opens the read-only record subpage.
-import { UnorderedListOutlined } from '@ant-design/icons';
 import type { Schema } from '@couli/contracts-ts';
 import { formatYuanAdmin, parseFen, subFen } from '@couli/money';
 import { useDataProvider } from '@refinedev/core';
 import { Button, Card, Flex, Typography, theme } from 'antd';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { HelpTip } from '../../components/help-tip/index.ts';
+import { FirstLoad } from '../../components/list-state/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { configCenterTexts } from '../../texts/config-center.ts';
 import type { ConfigRow } from './model.ts';
@@ -94,11 +95,14 @@ export function InviteBudgetCard({ rows, onOpenRecords }: InviteBudgetCardProps)
   }, [getProvider, attempt]);
 
   const small = { fontSize: token.fontSizeSM } as const;
-  const figure = (label: string, value: string) => (
-    <Flex vertical gap={4} style={{ flex: '1 1 140px', minWidth: 120 }}>
-      <Typography.Text type="secondary" style={small}>
-        {label}
-      </Typography.Text>
+  const figure = (label: string, value: string, help?: ReactNode) => (
+    <Flex vertical gap={4} style={{ flex: '1 1 0', minWidth: 112 }}>
+      <Flex align="center" style={{ minHeight: token.controlHeightSM }}>
+        <Typography.Text type="secondary" style={small}>
+          {label}
+        </Typography.Text>
+        {help}
+      </Flex>
       <Typography.Text
         strong
         style={{ fontSize: token.fontSizeLG, fontVariantNumeric: 'tabular-nums' }}
@@ -110,11 +114,7 @@ export function InviteBudgetCard({ rows, onOpenRecords }: InviteBudgetCardProps)
 
   let content: ReactElement;
   if (state.status === 'loading') {
-    content = (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
-    );
+    content = <FirstLoad rows={1} />;
   } else if (state.status === 'forbidden') {
     content = <Typography.Text type="secondary">{t.forbidden}</Typography.Text>;
   } else if (state.status === 'failed') {
@@ -141,34 +141,38 @@ export function InviteBudgetCard({ rows, onOpenRecords }: InviteBudgetCardProps)
       total.granted_fen,
     );
     content = (
-      <Flex vertical gap={12}>
-        <Typography.Text type="secondary" style={small}>
-          {t.todayOf(today.date)}
-        </Typography.Text>
-        <Flex gap={16} wrap>
-          {figure(t.todayGranted, amount(today.granted_fen))}
-          {figure(t.todayLeft, todayLeft === undefined ? t.dash : formatYuanAdmin(todayLeft))}
-          {figure(t.reserved, amount(total.reserved_fen))}
-          {figure(t.totalGranted, amount(total.granted_fen))}
-          {figure(t.totalLeft, totalLeft === undefined ? t.dash : formatYuanAdmin(totalLeft))}
-        </Flex>
-        <Typography.Text type="secondary" style={small}>
-          {t.note}
-        </Typography.Text>
+      <Flex gap={16} wrap>
+        {figure(t.todayGranted, amount(today.granted_fen))}
+        {figure(t.todayLeft, todayLeft === undefined ? t.dash : formatYuanAdmin(todayLeft))}
+        {figure(t.reserved, amount(total.reserved_fen))}
+        {figure(t.totalGranted, amount(total.granted_fen))}
+        {figure(
+          t.totalLeft,
+          totalLeft === undefined ? t.dash : formatYuanAdmin(totalLeft),
+          <HelpTip label={t.totalLeft} text={t.totalLeftHelp} />,
+        )}
       </Flex>
     );
   }
 
   return (
     <Card
-      style={{ boxShadow: token.boxShadowTertiary }}
+      // The same inset as the table card below.
+      styles={{ header: { paddingInline: token.padding }, body: { padding: token.padding } }}
       title={
-        <Typography.Title level={5} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
+        <Flex align="center" gap={8} wrap>
+          <Typography.Title level={5} style={{ margin: 0 }}>
+            {t.title}
+          </Typography.Title>
+          {state.status === 'ready' ? (
+            <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
+              {t.todayOf(state.budget.today.date)}
+            </Typography.Text>
+          ) : null}
+        </Flex>
       }
       extra={
-        <Button icon={<UnorderedListOutlined aria-hidden />} onClick={onOpenRecords}>
+        <Button type="link" size="small" style={{ padding: 0 }} onClick={onOpenRecords}>
           {t.records}
         </Button>
       }

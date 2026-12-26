@@ -1,4 +1,4 @@
-import { ConfigProvider, DatePicker, Form, Input, Typography } from 'antd';
+import { DatePicker, Form, Input, theme } from 'antd';
 import dayjs from 'dayjs';
 import { useId } from 'react';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
@@ -42,50 +42,44 @@ export function SourceFields({
   readonly invalid?: boolean;
 }) {
   const id = useId();
+  const { token } = theme.useToken();
   return (
-    <ConfigProvider
-      theme={{
-        components: {
-          Input: { controlHeight: 36 },
-          DatePicker: { controlHeight: 36 },
-          Form: { labelFontSize: 12, verticalLabelPadding: '0 0 4px' },
-        },
-      }}
-    >
-      <Form layout="vertical" disabled={disabled} requiredMark={false}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 200px', gap: 16 }}>
-          <Form.Item
-            label={t.sourceLabel}
-            htmlFor={`${id}-url`}
-            validateStatus={invalid ? 'error' : ''}
-            help={invalid ? t.sourceInvalid : undefined}
-            style={{ marginBottom: 0 }}
-          >
-            <Input
-              id={`${id}-url`}
-              value={values.sourceUrl}
-              placeholder={t.sourcePlaceholder}
-              maxLength={2048}
-              onChange={(event) => onChange({ ...values, sourceUrl: event.target.value })}
-            />
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t.sourceHelp}
-            </Typography.Text>
-          </Form.Item>
-          <Form.Item label={t.dateLabel} htmlFor={`${id}-date`} style={{ marginBottom: 0 }}>
-            <DatePicker
-              id={`${id}-date`}
-              value={values.downloadedOn ? dayjs(values.downloadedOn) : null}
-              format="YYYY-MM-DD"
-              placeholder={t.datePlaceholder}
-              style={{ width: '100%' }}
-              onChange={(date) =>
-                onChange({ ...values, downloadedOn: date ? date.format('YYYY-MM-DD') : '' })
-              }
-            />
-          </Form.Item>
-        </div>
-      </Form>
-    </ConfigProvider>
+    <Form layout="vertical" disabled={disabled} requiredMark={false}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) 200px',
+          gap: token.margin,
+        }}
+      >
+        <Form.Item
+          label={t.sourceLabel}
+          htmlFor={`${id}-url`}
+          validateStatus={invalid ? 'error' : ''}
+          help={invalid ? t.sourceInvalid : t.sourceHelp}
+          style={{ marginBottom: 0 }}
+        >
+          <Input
+            id={`${id}-url`}
+            value={values.sourceUrl}
+            placeholder={t.sourcePlaceholder}
+            maxLength={2048}
+            onChange={(event) => onChange({ ...values, sourceUrl: event.target.value })}
+          />
+        </Form.Item>
+        <Form.Item label={t.dateLabel} htmlFor={`${id}-date`} style={{ marginBottom: 0 }}>
+          <DatePicker
+            id={`${id}-date`}
+            value={values.downloadedOn ? dayjs(values.downloadedOn) : null}
+            format="YYYY-MM-DD"
+            placeholder={t.datePlaceholder}
+            style={{ width: '100%' }}
+            onChange={(date) =>
+              onChange({ ...values, downloadedOn: date ? date.format('YYYY-MM-DD') : '' })
+            }
+          />
+        </Form.Item>
+      </div>
+    </Form>
   );
 }

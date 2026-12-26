@@ -1,29 +1,19 @@
-/* Login layout only (规划/03 §9.1): antd + theme.ts; colours from @couli/ui-tokens. */
+/* Login layout only (规划/03 §9.1): one column on the plain surface; only inputs have a border. */
 .login-page {
-  position: relative;
   min-height: 100vh;
   padding: var(--space-6);
   box-sizing: border-box;
-  background-color: var(--color-background-admin-canvas);
+  background-color: var(--color-background-surface);
 }
-.login-card {
-  width: 400px;
+.login-column {
+  width: 360px;
   max-width: 100%;
 }
-.login-card[data-wide] {
-  width: 520px;
-}
-.login-logo {
-  background-color: var(--color-brand-primary);
-  font-weight: var(--font-weight-semibold);
+.login-column[data-wide] {
+  width: 480px;
 }
 .login-brand {
   font-size: 20px;
-}
-.login-env {
-  position: absolute;
-  top: var(--space-6);
-  right: var(--space-6);
 }
 .login-qr {
   box-sizing: border-box;
@@ -33,22 +23,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: var(--component-control-border-width) dashed var(--color-border-control);
   border-radius: var(--radius-small);
-  color: var(--color-text-primary);
+  background-color: var(--color-background-muted);
 }
-.login-qr[data-drawn] {
-  border-style: solid;
-  border-color: var(--color-border-subtle);
-}
-.login-bind-manual,
-.login-bind-body {
-  flex: 1 1 0;
+.login-bind-body,
+.login-bind-manual {
+  flex: 1 1 220px;
   min-width: 0;
-}
-.login-progress {
-  width: min(320px, 100%);
-  align-self: center;
 }
 .login-focus-title:focus {
   outline: none;

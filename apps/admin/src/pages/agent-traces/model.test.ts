@@ -1,8 +1,12 @@
 import { expect, it } from 'vitest';
+import { AdminApiError } from '../../providers/data/index.ts';
 import {
+  costText,
+  outcomeUnknown,
   pageOf,
   reportAddressOf,
   reportStartOf,
+  secondsText,
   sessionAddressOf,
   sessionStartOf,
 } from './model.ts';
@@ -55,4 +59,22 @@ it('[AC-ADMUX-X-1-UNIT#63] AI 举报：工作台卡片的只看超时与网址�
     filters: { overdue: 'true' },
     page: 1,
   });
+});
+
+it('[AC-ADMUI-SY5-UNIT#1] 毫秒换成秒、毫分换成元，都不舍入', () => {
+  expect(secondsText(3200)).toBe('3.2');
+  expect(secondsText(815)).toBe('0.815');
+  expect(costText(0)).toBe('¥0.00');
+  expect(costText(12345)).toBe('¥0.12345');
+  expect(costText(250000)).toBe('¥2.50');
+  expect(costText(7)).toBe('¥0.00007');
+});
+
+it('[AC-ADMUI-SY5-UNIT#2] 处理举报断网或服务端 5xx 算结果未知，明确拒绝不算', () => {
+  const api = (code: number, httpStatus: number) =>
+    new AdminApiError({ kind: 'api', code, msg: '', data: null, httpStatus });
+  expect(outcomeUnknown(new TypeError('offline'))).toBe(true);
+  expect(outcomeUnknown(api(50000, 500))).toBe(true);
+  expect(outcomeUnknown(api(20001, 200))).toBe(false);
+  expect(outcomeUnknown(api(10403, 200))).toBe(false);
 });

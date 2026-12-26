@@ -1,38 +1,40 @@
-// Emergency switches (design-hifi AdmSwitches, AdmSwitchOff; F-ADM-13, 规划/04 §10.2). Lists every
-// switch the server registered, in four groups and registry order, page by page through the data
-// provider. A change goes confirmation → totp step-up (/admin/v1/auth/step-up) → one PUT
-// /admin/v1/kill-switches/{key} with X-Step-Up-Token; the row then shows the server's answer.
-// Who may change a row follows the row's `permissions` and `admin_editable`; the auto payout
-// switch is only ever turned off here (BR-WDR-30).
+// Emergency switches (F-ADM-13, 规划/04 §10.2). Lists every switch the server registered, in four
+// groups and registry order, page by page through the data provider. A change goes confirmation →
+// totp step-up (/admin/v1/auth/step-up) → one PUT /admin/v1/kill-switches/{key} with
+// X-Step-Up-Token; the row then shows the server's answer. Who may change a row follows the row's
+// `permissions` and `admin_editable`; the auto payout switch is only ever turned off here
+// (BR-WDR-30).
 import type { Schema } from '@couli/contracts-ts';
-import {
-  HistoryOutlined,
-  SafetyOutlined,
-  SearchOutlined,
-  WarningOutlined,
-} from '@ant-design/icons';
+import { HistoryOutlined, SearchOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
-  Checkbox,
-  ConfigProvider,
-  Empty,
   Flex,
   Input,
-  Result,
   Select,
   Switch,
   Table,
   Tag,
   Typography,
+  message,
   theme,
-  type TableColumnsType,
+  type TableColumnType,
 } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTabs } from '../../components/status-tabs/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  TABLE_TOOLBAR_STYLE,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
@@ -40,8 +42,10 @@ import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 import { ConfirmModal, REASON_MAX } from './ConfirmModal.tsx';
 import {
   AUTO_PAYOUT,
+  PHASE_COLOR,
   allowedTarget,
   beijingTime,
+  changeTitle,
   changeable,
   currentOf,
   differs,
@@ -53,12 +57,12 @@ import {
   isUnconnected,
   nameOf,
   permitted,
+  phaseOf,
   stateLabel,
   successText,
   targetLabel,
   unsetNote,
   unsetWithoutDefault,
-  valueLabel,
   verbOf,
   writeOutcomeUnknown,
   type SwitchRow,
@@ -71,7 +75,19 @@ export interface KillSwitchesPageProps {
 }
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
-type StatusFilter = 'all' | 'on' | 'off';
+const STATUS_FILTERS = ['all', 'paused', 'running', 'different', 'unconnected'] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
+
+/** One table for all groups: a heading row opens each group that has rows. */
+interface GroupHead {
+  readonly key: string;
+  readonly heading: string;
+  readonly count: number;
+}
+type Entry = SwitchRow | GroupHead;
+const isHead = (entry: Entry): entry is GroupHead => 'heading' in entry;
+
+const ALL_GROUPS = 'all';
 
 interface Pending {
   readonly row: SwitchRow;
@@ -83,7 +99,7 @@ interface Pending {
 }
 
 interface Notice {
-  readonly type: 'success' | 'error';
+  readonly type: 'error' | 'warning';
   readonly text: string;
   /** Offer 【重新读取】 (a write whose result is still unconfirmed). */
   readonly reload?: boolean;
@@ -128,7 +144,9 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
   const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(NO_KEYS);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [differentOnly, setDifferentOnly] = useState(false);
+  const [group, setGroup] = useState(ALL_GROUPS);
+  const [toast, toastHolder] = message.useMessage();
+  const noticeRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<Pending | undefined>(undefined);
   const listSequence = useRef(0);
   const writeSequence = useRef(0);
@@ -181,6 +199,12 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       writeSequence.current += 1;
     };
   }, [loadList]);
+
+  // The action may be far down the list: its failure is brought into view.
+  useEffect(() => {
+    // jsdom has no scrollIntoView.
+    if (notice !== undefined) noticeRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [notice]);
 
   const customOf = () => {
     const custom = getProvider().custom;
@@ -250,7 +274,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       const updated = response.data;
       setRows((previous) => previous.map((item) => (item.key === updated.key ? updated : item)));
       setPending(undefined);
-      setNotice({ type: 'success', text: successText(updated) });
+      void toast.success(successText(updated));
     } catch (cause) {
       if (request !== writeSequence.current) return;
       if (cause instanceof AdminApiError && cause.code === 10003) {
@@ -268,7 +292,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       if (writeOutcomeUnknown(cause)) {
         // The change may have been applied: never resend; read the server's value instead.
         setUnconfirmed((previous) => new Set(previous).add(row.key));
-        setNotice({ type: 'error', text: t.errors.unknownChecking(name) });
+        setNotice({ type: 'warning', text: t.errors.unknownChecking(name) });
         await verifyAfterUnknown(row.key, name);
         return;
       }
@@ -282,12 +306,12 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     const fresh = await loadList();
     if (fresh === undefined) return;
     if (fresh === null) {
-      setNotice({ type: 'error', text: t.errors.unknownUnread(name), reload: true });
+      setNotice({ type: 'warning', text: t.errors.unknownUnread(name), reload: true });
       return;
     }
     const latest = fresh.find((item) => item.key === key);
     setNotice({
-      type: 'error',
+      type: 'warning',
       text:
         latest === undefined
           ? t.errors.unknownMissing(name)
@@ -318,33 +342,36 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
   const writingKey = pending?.phase === 'writing' ? pending.row.key : undefined;
   const locked = writingKey !== undefined || refreshing;
 
-  const filtered = useMemo(() => {
+  const pausedCount = rows.filter((row) => phaseOf(row) === 'paused').length;
+  const entries = useMemo((): Entry[] => {
     const query = search.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (differentOnly && !differs(row)) return false;
-      const current = currentOf(row);
-      if (statusFilter === 'on' && current !== true) return false;
-      if (statusFilter === 'off' && current !== false) return false;
-      if (query === '') return true;
+    const kept = rows.filter((row) => {
+      if (group !== ALL_GROUPS && String(groupOf(row.key)) !== group) return false;
+      if (
+        statusFilter === 'different'
+          ? !differs(row)
+          : statusFilter !== 'all' && phaseOf(row) !== statusFilter
+      )
+        return false;
       return (
         row.key.toLowerCase().includes(query) ||
         (nameOf(row.key) ?? '').toLowerCase().includes(query)
       );
     });
-  }, [rows, search, statusFilter, differentOnly]);
+    return t.groups.flatMap((heading, index): Entry[] => {
+      const items = kept.filter((row) => groupOf(row.key) === index);
+      if (items.length === 0) return [];
+      // A chosen tab already names the group.
+      if (group !== ALL_GROUPS) return items;
+      return [{ key: `group:${String(index)}`, heading, count: items.length }, ...items];
+    });
+  }, [rows, search, statusFilter, group]);
 
-  const small = { fontSize: 12 } as const;
-  const warningTag = {
-    marginInlineEnd: 0,
-    border: 0,
-    color: token.colorWarning,
-    background: 'var(--color-status-warning-background)',
-  } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 12 } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
 
   const unconfirmedTag = (row: SwitchRow) =>
     unconfirmed.has(row.key) ? (
-      <Tag color="error" style={{ marginInlineEnd: 0 }}>
+      <Tag bordered={false} color="error" style={{ marginInlineEnd: 0 }}>
         {t.unconfirmed}
       </Tag>
     ) : null;
@@ -361,36 +388,15 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
 
   const renderCurrent = (row: SwitchRow) => {
     const current = currentOf(row);
-    const can = changeable(row, access) && !unconfirmed.has(row.key);
-    // F1-10kd: never written and no default: no on/off switch (it would read as off), only 没设置过.
-    if (unsetWithoutDefault(row))
-      return (
-        <Flex align="center" gap={8} wrap>
-          <Typography.Text strong>{currentLabel(row)}</Typography.Text>
-          {unconfirmedTag(row)}
-        </Flex>
-      );
-    if (row.value_type === 'boolean')
-      return (
-        <Flex vertical align="flex-start" gap={2}>
-          <Flex align="center" gap={8}>
-            <Switch
-              checked={current === true}
-              disabled={!can || locked}
-              aria-label={row.key}
-              aria-busy={writingKey === row.key ? true : undefined}
-              onChange={(checked) => openConfirm(row, checked)}
-            />
-            <Typography.Text strong>{currentLabel(row)}</Typography.Text>
-            {unconfirmedTag(row)}
-          </Flex>
-          {unsetHint(row)}
-        </Flex>
-      );
     return (
       <Flex vertical align="flex-start" gap={4}>
-        <Tag style={{ whiteSpace: 'normal', marginInlineEnd: 0 }}>
-          {typeof current === 'string' ? <EnumText option={current} /> : valueLabel(current)}
+        <Tag
+          bordered={false}
+          color={PHASE_COLOR[phaseOf(row)]}
+          style={{ marginInlineEnd: 0, whiteSpace: 'normal' }}
+          title={row.value_type === 'enum' && typeof current === 'string' ? current : undefined}
+        >
+          {currentLabel(row)}
         </Tag>
         {unsetHint(row)}
         {unconfirmedTag(row)}
@@ -399,14 +405,13 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
   };
 
   const renderActions = (row: SwitchRow) => {
-    if (!row.admin_editable || row.value_type === 'object')
-      return (
-        <Typography.Text type="secondary" style={small}>
-          {t.readOnly}
-        </Typography.Text>
-      );
+    const readOnly = !row.admin_editable || row.value_type === 'object';
     const can = changeable(row, access) && !unconfirmed.has(row.key);
-    const note = unconfirmed.has(row.key) ? (
+    const note = readOnly ? (
+      <Typography.Text type="secondary" style={small}>
+        {t.readOnly}
+      </Typography.Text>
+    ) : unconfirmed.has(row.key) ? (
       <Typography.Text type="danger" style={small}>
         {t.unconfirmedNote}
       </Typography.Text>
@@ -427,8 +432,6 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
           // Picking an option only opens the confirmation; the value changes after the PUT.
           <Select<string>
             size="small"
-            variant="borderless"
-            prefix={<SafetyOutlined aria-hidden style={{ color: token.colorPrimary }} />}
             placeholder={t.switchTo}
             value={null}
             popupMatchSelectWidth={false}
@@ -443,62 +446,91 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
             onChange={(value) => openConfirm(row, value)}
           />
         ) : null}
-        {next !== undefined && can ? (
-          <Button
-            type="link"
-            size="small"
-            // F1-08cz: a switch nothing reads only has its value saved: no business verb, no red.
-            danger={!isUnconnected(row.key) && isStopping(row, next)}
-            icon={<SafetyOutlined aria-hidden />}
-            style={{ paddingInline: 0 }}
-            disabled={locked}
-            onClick={() => openConfirm(row, next)}
-          >
-            {isUnconnected(row.key) ? t.unconnected.action : verbOf(row, next)}
-          </Button>
-        ) : null}
+        {/* F1-10kd: never written and no default: a slider would read as off. */}
+        {next === undefined || (unsetWithoutDefault(row) && !can) ? null : (
+          <Flex align="center" gap={8}>
+            {unsetWithoutDefault(row) ? null : (
+              <Switch
+                size="small"
+                checked={current === true}
+                disabled={!can || locked}
+                loading={writingKey === row.key}
+                aria-label={row.key}
+                aria-busy={writingKey === row.key ? true : undefined}
+                onChange={(checked) => openConfirm(row, checked)}
+              />
+            )}
+            {can ? (
+              <Button
+                {...ROW_ACTION}
+                // F1-08cz: a switch nothing reads only has its value saved: no verb, no red.
+                danger={!isUnconnected(row.key) && isStopping(row, next)}
+                disabled={locked}
+                onClick={() => openConfirm(row, next)}
+              >
+                {isUnconnected(row.key) ? t.unconnected.action : verbOf(row, next)}
+              </Button>
+            ) : null}
+          </Flex>
+        )}
         {note}
       </Flex>
     );
   };
 
-  const columns: TableColumnsType<SwitchRow> = [
+  const cell = (
+    title: string,
+    width: number | undefined,
+    render: (row: SwitchRow) => ReactElement,
+  ): TableColumnType<Entry> => ({
+    title,
+    ...(width === undefined ? {} : { width }),
+    onCell: (entry) => (isHead(entry) ? { colSpan: 0 } : {}),
+    render: (_, entry) => (isHead(entry) ? null : render(entry)),
+  });
+  const columns: TableColumnType<Entry>[] = [
     {
       key: 'name',
       title: t.columns.name,
-      width: 188,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          {nameOf(row.key) === null ? null : (
-            <Typography.Text strong>{nameOf(row.key)}</Typography.Text>
-          )}
-          <Typography.Text type="secondary" style={{ ...code, overflowWrap: 'anywhere' }}>
-            {row.key}
-          </Typography.Text>
-        </Flex>
-      ),
+      width: 232,
+      onCell: (entry) =>
+        isHead(entry)
+          ? { colSpan: 6, style: { background: token.colorFillQuaternary } }
+          : { style: { overflowWrap: 'anywhere' } },
+      render: (_, entry) =>
+        isHead(entry) ? (
+          <Flex align="baseline" gap={8}>
+            <Typography.Title level={5} style={{ margin: 0, fontSize: token.fontSize }}>
+              {entry.heading}
+            </Typography.Title>
+            <Typography.Text type="secondary" style={small}>
+              {t.count(entry.count)}
+            </Typography.Text>
+          </Flex>
+        ) : (
+          <Flex vertical>
+            <Typography.Text strong>{nameOf(entry.key) ?? t.unnamed}</Typography.Text>
+            <Typography.Text
+              type="secondary"
+              style={{ ...small, fontFamily: token.fontFamilyCode }}
+            >
+              {entry.key}
+            </Typography.Text>
+          </Flex>
+        ),
     },
     {
       key: 'impact',
-      title: t.columns.impact,
-      width: 220,
-      render: (_, row) => (
-        <Typography.Text type={isUnconnected(row.key) ? 'warning' : 'secondary'} style={small}>
-          {impactOf(row.key) ?? t.dash}
+      ...cell(t.columns.impact, undefined, (row) => (
+        <Typography.Text type="secondary" style={small}>
+          {impactOf(row.key) ?? t.impactUnknown}
         </Typography.Text>
-      ),
+      )),
     },
-    {
-      key: 'current',
-      title: t.columns.current,
-      width: 168,
-      render: (_, row) => renderCurrent(row),
-    },
+    { key: 'current', ...cell(t.columns.current, 136, renderCurrent) },
     {
       key: 'default',
-      title: t.columns.default,
-      width: 140,
-      render: (_, row) => (
+      ...cell(t.columns.default, 120, (row) => (
         <Flex vertical align="flex-start" gap={4}>
           <Typography.Text>
             {typeof row.default === 'string' ? (
@@ -508,210 +540,141 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
             )}
           </Typography.Text>
           {differs(row) ? (
-            <Tag color="warning" icon={<WarningOutlined aria-hidden />} style={warningTag}>
+            <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
               {t.different}
             </Tag>
           ) : null}
         </Flex>
-      ),
+      )),
     },
     {
       key: 'updated',
-      title: t.columns.updated,
-      width: 152,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          <Typography.Text strong>{row.updated_by ?? t.systemInit}</Typography.Text>
+      ...cell(t.columns.updated, 132, (row) => (
+        <Flex vertical>
+          <Typography.Text>{row.updated_by ?? t.systemInit}</Typography.Text>
           {row.updated_at === null ? null : (
             <Typography.Text type="secondary" style={small}>
               {beijingTime(row.updated_at)}
             </Typography.Text>
           )}
         </Flex>
-      ),
+      )),
     },
-    {
-      key: 'permissions',
-      title: t.columns.permissions,
-      width: 128,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          {row.permissions.map((permission) => (
-            <Typography.Text key={permission} type="secondary" style={code}>
-              {permission}
-            </Typography.Text>
-          ))}
-        </Flex>
-      ),
-    },
-    {
-      key: 'actions',
-      title: t.columns.actions,
-      width: 140,
-      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
-      fixed: 'right',
-      render: (_, row) => renderActions(row),
-    },
+    { key: 'actions', fixed: 'right', ...cell(t.columns.actions, 136, renderActions) },
   ];
 
-  let body: ReactElement;
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+  };
+
+  let body: ReactElement | undefined;
   if (status === 'loading') {
-    body = (
-      <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Card>
-    );
+    body = <FirstLoad rows={8} />;
   } else if (status === 'forbidden') {
-    body = (
-      <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
-      </Card>
-    );
+    body = <Forbidden name={t.title} />;
   } else if (status === 'failed') {
-    body = (
-      <Card>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={<Button onClick={retry}>{t.retry}</Button>}
-        />
-      </Card>
-    );
+    body = <ListFailed name={t.title} onRetry={retry} />;
   } else if (rows.length === 0) {
-    body = (
-      <Card>
-        <Empty description={t.empty} />
-      </Card>
-    );
-  } else if (filtered.length === 0) {
-    body = (
-      <Card>
-        <Empty description={t.filteredEmpty} />
-      </Card>
-    );
-  } else {
-    body = (
-      <ConfigProvider
-        theme={{
-          components: {
-            Table: {
-              headerBg: token.colorInfoBg,
-              headerColor: token.colorTextSecondary,
-              cellPaddingBlock: 12,
-            },
-          },
-        }}
-      >
-        {t.groups.map((group, index) => {
-          const items = filtered.filter((row) => groupOf(row.key) === index);
-          if (items.length === 0) return null;
-          return (
-            <Card
-              key={group}
-              title={
-                <Typography.Title level={5} style={{ margin: 0 }}>
-                  {group}
-                </Typography.Title>
-              }
-              extra={
-                <Typography.Text type="secondary" style={small}>
-                  {t.count(items.length)}
-                </Typography.Text>
-              }
-              styles={{ body: { padding: 0 } }}
-              style={{ overflow: 'hidden', boxShadow: token.boxShadowTertiary }}
-            >
-              <Table<SwitchRow>
-                rowKey="key"
-                columns={columns}
-                dataSource={items}
-                pagination={false}
-                tableLayout="fixed"
-                scroll={{ x: 1136 }}
-              />
-            </Card>
-          );
-        })}
-      </ConfigProvider>
-    );
+    body = <ListEmpty name={t.title} />;
   }
 
-  const pendingName = pending === undefined ? '' : displayName(pending.row.key);
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="center" wrap gap={8}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        <Button icon={<HistoryOutlined aria-hidden />} onClick={() => void navigate('/audit-logs')}>
-          {t.history}
-        </Button>
-      </Flex>
-      <Alert
-        role="note"
-        type="warning"
-        showIcon
-        style={{
-          border: 0,
-          alignItems: 'flex-start',
-          background: 'var(--color-status-warning-background)',
-        }}
-        message={
-          <Flex vertical gap={4}>
-            <Typography.Text strong style={{ color: token.colorWarning }}>
-              {t.bannerTitle}
-            </Typography.Text>
-            <Typography.Text>{t.bannerBody}</Typography.Text>
-          </Flex>
+      {toastHolder}
+      <PageHeader
+        title={t.title}
+        tags={
+          pausedCount === 0 ? null : (
+            <Flex align="center" gap={8} wrap>
+              <Tag bordered={false} color="warning" style={{ marginInlineEnd: 0 }}>
+                {t.pausedCount(pausedCount)}
+              </Tag>
+              {statusFilter === 'paused' && group === ALL_GROUPS && search === '' ? null : (
+                <Button
+                  {...ROW_ACTION}
+                  onClick={() => {
+                    setGroup(ALL_GROUPS);
+                    setSearch('');
+                    setStatusFilter('paused');
+                  }}
+                >
+                  {t.showPaused}
+                </Button>
+              )}
+            </Flex>
+          )
+        }
+        extra={
+          <Button
+            icon={<HistoryOutlined aria-hidden />}
+            onClick={() => void navigate('/audit-logs?target_type=switch')}
+          >
+            {t.history}
+          </Button>
         }
       />
-      <Flex align="center" gap={12} wrap>
-        <Input
-          allowClear
-          prefix={<SearchOutlined aria-hidden />}
-          placeholder={t.searchPlaceholder}
-          aria-label={t.searchLabel}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          style={{ width: 280 }}
-        />
-        <Select<StatusFilter>
-          aria-label={t.statusFilterLabel}
-          value={statusFilter}
-          onChange={setStatusFilter}
-          style={{ width: 140 }}
-          options={(['all', 'on', 'off'] as const).map((value) => ({
-            value,
-            label: t.statusFilter[value],
-          }))}
-        />
-        <Checkbox
-          checked={differentOnly}
-          onChange={(event) => setDifferentOnly(event.target.checked)}
-        >
-          {t.differentOnly}
-        </Checkbox>
-      </Flex>
       {notice === undefined ? null : (
-        <Alert
-          type={notice.type}
-          showIcon
-          closable
-          message={notice.text}
-          action={
-            notice.reload === true && unconfirmed.size > 0 ? (
-              <Button size="small" disabled={refreshing} onClick={reloadUnconfirmed}>
-                {t.reload}
-              </Button>
-            ) : undefined
-          }
-          onClose={() => setNotice(undefined)}
-        />
+        <div ref={noticeRef}>
+          <Alert
+            type={notice.type}
+            showIcon
+            closable
+            message={notice.text}
+            action={
+              notice.reload === true && unconfirmed.size > 0 ? (
+                <Button size="small" disabled={refreshing} onClick={reloadUnconfirmed}>
+                  {t.reload}
+                </Button>
+              ) : undefined
+            }
+            onClose={() => setNotice(undefined)}
+          />
+        </div>
       )}
-      {body}
+      {body === undefined ? (
+        <Card styles={TABLE_CARD_STYLES}>
+          <StatusTabs
+            activeKey={group}
+            onChange={setGroup}
+            items={[
+              { key: ALL_GROUPS, label: t.allGroups, count: rows.length },
+              ...t.groups.map((label, index) => ({
+                key: String(index),
+                label,
+                count: rows.filter((row) => groupOf(row.key) === index).length,
+              })),
+            ]}
+          />
+          <Flex align="center" gap={12} wrap style={TABLE_TOOLBAR_STYLE}>
+            <Input
+              allowClear
+              prefix={<SearchOutlined aria-hidden />}
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchLabel}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              style={{ width: 280 }}
+            />
+            <Select<StatusFilter>
+              aria-label={t.statusFilterLabel}
+              value={statusFilter}
+              onChange={setStatusFilter}
+              style={{ width: 160 }}
+              options={STATUS_FILTERS.map((value) => ({ value, label: t.statusFilter[value] }))}
+            />
+          </Flex>
+          <Table<Entry>
+            {...tablePreset({ pagination: false })}
+            rowKey="key"
+            columns={edgePadded<Entry>(columns)}
+            dataSource={entries}
+            locale={{ emptyText: <ListEmpty name={t.object} filtered onReset={resetFilters} /> }}
+          />
+        </Card>
+      ) : (
+        <Card>{body}</Card>
+      )}
       {pending?.phase === 'confirm' ? (
         <ConfirmModal
           row={pending.row}
@@ -732,13 +695,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
       <StepUpModal
         open={pending?.phase === 'verify'}
         tier="totp"
-        operation={
-          pending === undefined
-            ? ''
-            : isUnconnected(pending.row.key)
-              ? t.unconnected.confirmTitle(pendingName)
-              : `${verbOf(pending.row, pending.next)}${pendingName}`
-        }
+        operation={pending === undefined ? '' : changeTitle(pending.row, pending.next)}
         details={
           pending === undefined
             ? []

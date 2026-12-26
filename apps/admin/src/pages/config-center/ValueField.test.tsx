@@ -114,3 +114,50 @@ it('[F1-06zg] the batch drawer sends only the item the operator changed', async 
     '调整收藏上限',
   );
 });
+
+it('[AC-ADMUI-SY3-UNIT#2] the changes are counted, and a search never drops one', async () => {
+  const onSave = vi.fn();
+  const count = row('favorites.max_per_user', { value: 200 });
+  const bill = row('settle.bill_day', { value: 25 });
+  render(
+    <ConfigProvider button={{ autoInsertSpace: false }}>
+      <BatchDrawer
+        group="other"
+        rows={[count, bill]}
+        busy={false}
+        notice={null}
+        onClose={() => undefined}
+        onSave={onSave}
+      />
+    </ConfigProvider>,
+  );
+  const save = () => screen.getByRole<HTMLButtonElement>('button', { name: t.batchDrawer.save });
+  expect(save().disabled).toBe(false);
+  expect(screen.getByText(t.batchDrawer.changedCount(0))).toBeDefined();
+  await act(async () => {
+    fireEvent.change(screen.getByRole('spinbutton', { name: /favorites\.max_per_user/ }), {
+      target: { value: '300' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: t.drawer.reason }), {
+      target: { value: '调整收藏上限' },
+    });
+  });
+  expect(screen.getByText(t.batchDrawer.changedCount(1))).toBeDefined();
+  expect(screen.getByText('200 个 → 300 个')).toBeDefined();
+  await act(async () => {
+    fireEvent.change(screen.getByRole('textbox', { name: t.batchDrawer.searchLabel }), {
+      target: { value: 'settle' },
+    });
+  });
+  expect(screen.queryByRole('spinbutton', { name: /favorites\.max_per_user/ })).toBeNull();
+  await act(async () => {
+    fireEvent.click(save());
+  });
+  await vi.waitFor(() =>
+    expect(onSave).toHaveBeenCalledWith(
+      'config.general',
+      [{ row: count, value: 300 }],
+      '调整收藏上限',
+    ),
+  );
+});

@@ -6,40 +6,53 @@
 // conditions (as typed) and the page live in the address (后台体验 X-1): 【返回】 from the detail,
 // the browser's back button and a reload bring them back, with the scroll position.
 import { admin_permission, type Schema } from '@couli/contracts-ts';
-import { ExportOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ExportOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
+  AutoComplete,
   Button,
   Card,
-  ConfigProvider,
-  Empty,
   Flex,
-  Form,
   Input,
-  Result,
   Select,
   Table,
   Typography,
+  message,
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
-  type ThemeConfig,
 } from 'antd';
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
+import { DateRangeField } from '../../components/date-range/index.ts';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import {
+  COL,
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
-import { auditLogsTexts as t } from '../../texts/audit-logs.ts';
+import { AUDIT_TARGET_TYPES, auditLogsTexts as t } from '../../texts/audit-logs.ts';
+import { NamedCode } from './NamedCode.tsx';
 import {
   ADDRESS_KEYS,
   EMPTY_DRAFT,
   PAGE_SIZE,
+  actionName,
   addressOf,
   beijingTime,
   filtersOf,
+  isUuid,
   listStart,
+  outcomeUnknown,
+  targetTypeName,
   type AuditFilters,
   type AuditRow,
   type FilterDraft,
@@ -54,6 +67,12 @@ interface ListQuery {
   readonly filters: AuditFilters;
 }
 
+/** Why an export was not created; `warning` when there is no definite answer. */
+interface ExportNotice {
+  readonly type: 'error' | 'warning';
+  readonly text: string;
+}
+
 type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 
 interface ListData {
@@ -61,16 +80,18 @@ interface ListData {
   readonly total: number;
 }
 
-type Notice = { readonly type: 'success' | 'error'; readonly text: string };
-
-// Filter card: inputs and the select share one control height.
-const FILTER_THEME: ThemeConfig = {
-  components: { Input: { controlHeight: 36 }, Select: { controlHeight: 36 } },
-};
-
 const ADDRESS = { keys: ADDRESS_KEYS } as const;
 
 const PERMISSION_OPTIONS = admin_permission.map((key) => ({ value: key, label: key }));
+const TYPE_OPTIONS = Object.entries(AUDIT_TARGET_TYPES).map(([code, name]) => ({
+  value: name,
+  label: t.withCode(name, code),
+}));
+
+function optionMatches(input: string, option: { readonly label?: unknown } | undefined): boolean {
+  const label = option?.label;
+  return typeof label === 'string' && label.toLowerCase().includes(input.trim().toLowerCase());
+}
 
 function fieldsOf(error: AdminApiError): readonly unknown[] {
   const data = error.data;
@@ -88,14 +109,12 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
     targetType: useId(),
     targetId: useId(),
     permission: useId(),
-    from: useId(),
-    to: useId(),
   };
   const canExport = access.can('export');
   const address = useListAddress(ADDRESS);
   const [start] = useState(() => listStart(address.initial, admin_permission));
   const [draft, setDraft] = useState<FilterDraft>(start.draft);
-  const [draftError, setDraftError] = useState<{ field: 'from' | 'to'; text: string }>();
+  const [draftError, setDraftError] = useState<string>();
   // The draft the list was last queried with (what the address keeps, as typed).
   const [applied, setApplied] = useState<FilterDraft>(start.draft);
   const [query, setQuery] = useState<ListQuery>(() => ({
@@ -106,7 +125,10 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
   const [creating, setCreating] = useState(false);
-  const [notice, setNotice] = useState<Notice>();
+  const [exportNotice, setExportNotice] = useState<ExportNotice>();
+  const [toast, toastHolder] = message.useMessage();
+  // Accounts seen in the rows read so far, offered in 操作人 (no request of their own).
+  const [actors, setActors] = useState<ReadonlyMap<string, string>>(new Map());
   const creatingRef = useRef(false);
   const alive = useRef(true);
 
@@ -135,6 +157,12 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
       (response) => {
         if (!current) return;
         setData({ items: response.data.items, total: response.data.total });
+        setActors((known) => {
+          const next = new Map(known);
+          for (const { actor_id: id, actor_name: name } of response.data.items)
+            if (id !== null && typeof name === 'string') next.set(id, name);
+          return next;
+        });
         setStatus('ready');
       },
       (cause: unknown) => {
@@ -164,10 +192,7 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
   const submit = () => {
     const result = filtersOf(draft);
     if (!result.ok) {
-      setDraftError({
-        field: result.field,
-        text: result.kind === 'range' ? t.filters.rangeInvalid : t.filters.timeInvalid,
-      });
+      setDraftError(result.kind === 'range' ? t.filters.rangeInvalid : t.filters.timeInvalid);
       return;
     }
     setDraftError(undefined);
@@ -199,97 +224,119 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
     if (creatingRef.current) return;
     creatingRef.current = true;
     setCreating(true);
-    setNotice(undefined);
+    setExportNotice(undefined);
     const payload: Schema<'AdminExportCreateAuditLogsRequest'> = {
       resource: 'audit_logs',
       filters: query.filters,
     };
-    let result: Notice;
+    let failure: ExportNotice | undefined;
     try {
       await customOf()<Schema<'AdminExport'>>({ url: EXPORTS_URL, method: 'post', payload });
-      result = { type: 'success', text: t.exportCreated };
     } catch (cause) {
       if (cause instanceof AdminApiError && cause.kind === 'http' && cause.httpStatus === 202) {
         // 202 Accepted with the new task: the provider only treats 200 as success.
-        result = { type: 'success', text: t.exportCreated };
       } else if (cause instanceof AdminApiError && cause.code === 10403) {
-        result = { type: 'error', text: t.exportForbidden };
+        failure = { type: 'error', text: t.exportForbidden };
       } else if (
         cause instanceof AdminApiError &&
         cause.code === 20001 &&
         fieldsOf(cause).includes('from')
       ) {
-        result = { type: 'error', text: t.exportRangeInvalid };
+        failure = { type: 'error', text: t.exportRangeInvalid };
+      } else if (outcomeUnknown(cause)) {
+        failure = { type: 'warning', text: t.exportUnknown };
       } else {
-        result = { type: 'error', text: t.exportFailed };
+        failure = { type: 'error', text: t.exportFailed };
       }
     }
     creatingRef.current = false;
     if (!alive.current) return;
     setCreating(false);
-    setNotice(result);
+    if (failure === undefined) void toast.success(t.exportCreated);
+    else setExportNotice(failure);
   };
 
-  const code = { fontFamily: token.fontFamilyCode } as const;
-  const secondary = {
+  const smallCode = {
+    fontFamily: token.fontFamilyCode,
     fontSize: token.fontSizeSM,
-    color: token.colorTextSecondary,
     wordBreak: 'break-all',
   } as const;
+  const actorOptions = useMemo(
+    () => [...actors].map(([id, name]) => ({ value: id, label: name })),
+    [actors],
+  );
 
   const columns: TableColumnsType<AuditRow> = [
     {
       key: 'at',
       title: t.columns.at,
-      width: 180,
+      width: COL.timeFull,
       render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.at)}</span>,
     },
     {
       key: 'actor',
       title: t.columns.actor,
+      width: COL.user,
       render: (_, row) => (
-        <Flex vertical>
-          <span>{row.actor_name ?? t.dash}</span>
-          <span style={{ ...code, ...secondary }}>{row.actor_id}</span>
+        <Flex vertical align="flex-start">
+          <span>{row.actor_name ?? (row.actor_id === null ? t.dash : null)}</span>
+          {row.actor_id === null ? null : <IdText value={row.actor_id} />}
         </Flex>
       ),
     },
     {
       key: 'action',
       title: t.columns.action,
-      render: (_, row) => <span style={code}>{row.action}</span>,
+      render: (_, row) => <NamedCode name={actionName(row.action)} code={row.action} />,
     },
     {
       key: 'target',
       title: t.columns.target,
+      width: 176,
       render: (_, row) =>
         row.target_type === null && row.target_id === null ? (
           t.dash
         ) : (
-          <Flex vertical>
-            <span>{row.target_type ?? t.dash}</span>
-            <span style={{ ...code, ...secondary }}>{row.target_id ?? t.dash}</span>
+          <Flex vertical align="flex-start">
+            {row.target_type === null ? null : (
+              <NamedCode name={targetTypeName(row.target_type)} code={row.target_type} inline />
+            )}
+            {row.target_id === null ? null : isUuid(row.target_id) ? (
+              <IdText value={row.target_id} />
+            ) : (
+              <Typography.Text
+                type="secondary"
+                style={smallCode}
+                ellipsis={{ tooltip: row.target_id }}
+              >
+                {row.target_id}
+              </Typography.Text>
+            )}
           </Flex>
         ),
     },
     {
-      key: 'permission',
-      title: t.columns.permission,
-      render: (_, row) => <span style={code}>{row.permission ?? t.dash}</span>,
-    },
-    {
       key: 'ip',
       title: t.columns.ip,
-      render: (_, row) => <span style={code}>{row.ip ?? t.dash}</span>,
+      width: 128,
+      render: (_, row) => <span style={smallCode}>{row.ip ?? t.dash}</span>,
+    },
+    {
+      key: 'permission',
+      title: t.columns.permission,
+      width: 140,
+      render: (_, row) => <span style={smallCode}>{row.permission ?? t.dash}</span>,
     },
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 80,
+      width: COL.action1,
       render: (_, row) => (
         <Link
           to={`/audit-logs/${encodeURIComponent(row.id)}`}
           state={FROM_LIST}
+          // As heavy as the row actions of the other lists, which are buttons.
+          style={{ fontWeight: token.fontWeightStrong }}
           aria-label={t.viewName(row.id)}
         >
           {t.view}
@@ -298,219 +345,133 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
     },
   ];
 
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{ padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
+  const filtered = Object.keys(query.filters).length > 0;
+  const dirty = JSON.stringify(addressOf(draft, 1)) !== JSON.stringify(addressOf(applied, 1));
 
   let body: ReactElement;
   if (status === 'forbidden') {
     body = (
-      <Card title={t.listTitle}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      <Card>
+        <Forbidden name={t.title} />
       </Card>
     );
   } else if (status === 'failed') {
     body = (
-      <Card title={t.listTitle}>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retry}>
-              {t.retry}
-            </Button>
-          }
-        />
+      <Card>
+        <ListFailed name={t.name} onRetry={retry} />
       </Card>
     );
   } else if (data === undefined) {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card>
+        <FirstLoad rows={8} />
       </Card>
     );
   } else {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card styles={TABLE_CARD_STYLES}>
         <Table<AuditRow>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: query.page, pageSize: PAGE_SIZE },
+          })}
           rowKey="id"
-          columns={columns}
+          columns={edgePadded(columns)}
           dataSource={data.items as AuditRow[]}
           loading={delayedLoading(status === 'loading', loadingClock)}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
-              />
-            ),
-          }}
-          pagination={{
-            current: query.page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            hideOnSinglePage: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: 16 },
-          }}
+          locale={{ emptyText: <ListEmpty name={t.name} filtered={filtered} onReset={reset} /> }}
           onChange={changePage}
         />
       </Card>
     );
   }
 
-  const timeError = (field: 'from' | 'to') =>
-    draftError?.field === field ? (
-      <Typography.Text type="danger">{draftError.text}</Typography.Text>
-    ) : undefined;
-
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="center" wrap gap={8}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        {canExport ? (
-          <Flex align="center" gap={12}>
-            <Link to="/exports">{t.exportRecords}</Link>
-            <Button
-              icon={<ExportOutlined aria-hidden />}
-              disabled={creating}
-              loading={creating}
-              onClick={() => void createExport()}
-            >
-              {t.exportAction}
-            </Button>
-          </Flex>
-        ) : null}
-      </Flex>
-      {notice === undefined ? null : (
+      {toastHolder}
+      <PageHeader
+        title={t.title}
+        extra={
+          canExport ? (
+            <Flex align="center" gap={12}>
+              <Link to="/exports">{t.exportRecords}</Link>
+              <Button
+                icon={<ExportOutlined aria-hidden />}
+                disabled={creating}
+                loading={creating}
+                onClick={() => void createExport()}
+              >
+                {t.exportAction}
+              </Button>
+            </Flex>
+          ) : null
+        }
+      />
+      {exportNotice === undefined ? null : (
         <Alert
-          type={notice.type}
+          type={exportNotice.type}
           showIcon
           closable
-          message={notice.text}
-          onClose={() => setNotice(undefined)}
+          message={exportNotice.text}
+          onClose={() => setExportNotice(undefined)}
         />
       )}
-      <Card>
-        <ConfigProvider theme={FILTER_THEME}>
-          <Form layout="vertical" component="div">
-            <Flex align="flex-start" gap={16} wrap>
-              <Form.Item label={t.filters.actor} htmlFor={ids.actor} style={{ marginBottom: 0 }}>
-                <Input
-                  id={ids.actor}
-                  allowClear
-                  placeholder={t.filters.actorPlaceholder}
-                  value={draft.actor}
-                  onChange={(event) => update({ actor: event.target.value })}
-                  style={{ width: 280 }}
-                />
-              </Form.Item>
-              <Form.Item
-                label={t.filters.targetType}
-                htmlFor={ids.targetType}
-                style={{ marginBottom: 0 }}
-              >
-                <Input
-                  id={ids.targetType}
-                  allowClear
-                  placeholder={t.filters.targetTypePlaceholder}
-                  value={draft.targetType}
-                  onChange={(event) => update({ targetType: event.target.value })}
-                  style={{ width: 160 }}
-                />
-              </Form.Item>
-              <Form.Item
-                label={t.filters.targetId}
-                htmlFor={ids.targetId}
-                style={{ marginBottom: 0 }}
-              >
-                <Input
-                  id={ids.targetId}
-                  allowClear
-                  placeholder={t.filters.targetIdPlaceholder}
-                  value={draft.targetId}
-                  onChange={(event) => update({ targetId: event.target.value })}
-                  style={{ width: 280 }}
-                />
-              </Form.Item>
-              <Form.Item
-                label={t.filters.permission}
-                htmlFor={ids.permission}
-                style={{ marginBottom: 0 }}
-              >
-                <Select<string | undefined>
-                  id={ids.permission}
-                  allowClear
-                  showSearch
-                  virtual={false}
-                  placeholder={t.filters.permissionPlaceholder}
-                  value={draft.permission}
-                  options={PERMISSION_OPTIONS}
-                  onChange={(value) => update({ permission: value })}
-                  style={{ width: 220 }}
-                />
-              </Form.Item>
-              <Form.Item
-                label={t.filters.from}
-                htmlFor={ids.from}
-                style={{ marginBottom: 0 }}
-                validateStatus={draftError?.field === 'from' ? 'error' : ''}
-                help={timeError('from')}
-              >
-                <Input
-                  id={ids.from}
-                  allowClear
-                  placeholder={t.filters.timePlaceholder}
-                  value={draft.from}
-                  onChange={(event) => update({ from: event.target.value })}
-                  style={{ width: 230 }}
-                />
-              </Form.Item>
-              <Form.Item
-                label={t.filters.to}
-                htmlFor={ids.to}
-                style={{ marginBottom: 0 }}
-                validateStatus={draftError?.field === 'to' ? 'error' : ''}
-                help={timeError('to')}
-              >
-                <Input
-                  id={ids.to}
-                  allowClear
-                  placeholder={t.filters.timePlaceholder}
-                  value={draft.to}
-                  onChange={(event) => update({ to: event.target.value })}
-                  style={{ width: 230 }}
-                />
-              </Form.Item>
-            </Flex>
-            <Flex gap={8} style={{ marginTop: 16 }}>
-              <Button type="primary" icon={<SearchOutlined aria-hidden />} onClick={submit}>
-                {t.filters.submit}
-              </Button>
-              <Button onClick={reset}>{t.filters.reset}</Button>
-            </Flex>
-          </Form>
-        </ConfigProvider>
-      </Card>
+      <FilterCard onSubmit={submit} onReset={reset} dirty={dirty}>
+        <FilterField label={t.filters.actor} htmlFor={ids.actor}>
+          <AutoComplete<string>
+            id={ids.actor}
+            allowClear
+            placeholder={t.filters.actorPlaceholder}
+            // A known account shows its name; the draft keeps the id.
+            value={actors.get(draft.actor) ?? draft.actor}
+            options={actorOptions}
+            filterOption={optionMatches}
+            onChange={(value) => update({ actor: value })}
+          />
+        </FilterField>
+        <FilterField label={t.filters.targetType} htmlFor={ids.targetType}>
+          <AutoComplete<string>
+            id={ids.targetType}
+            allowClear
+            placeholder={t.filters.targetTypePlaceholder}
+            value={draft.targetType}
+            options={TYPE_OPTIONS}
+            filterOption={optionMatches}
+            onChange={(value) => update({ targetType: value })}
+          />
+        </FilterField>
+        <FilterField label={t.filters.targetId} htmlFor={ids.targetId}>
+          <Input
+            id={ids.targetId}
+            allowClear
+            placeholder={t.filters.targetIdPlaceholder}
+            value={draft.targetId}
+            onChange={(event) => update({ targetId: event.target.value })}
+            onPressEnter={submit}
+          />
+        </FilterField>
+        <FilterField label={t.filters.permission} htmlFor={ids.permission}>
+          <Select<string | undefined>
+            id={ids.permission}
+            allowClear
+            showSearch
+            virtual={false}
+            placeholder={t.filters.permissionPlaceholder}
+            value={draft.permission}
+            options={PERMISSION_OPTIONS}
+            onChange={(value) => update({ permission: value })}
+          />
+        </FilterField>
+        <DateRangeField
+          label={t.filters.range}
+          startLabel={t.filters.from}
+          endLabel={t.filters.to}
+          showTime
+          value={{ start: draft.from, end: draft.to }}
+          onChange={({ start: from, end: to }) => update({ from, to })}
+          error={draftError}
+        />
+      </FilterCard>
       {body}
     </Flex>
   );

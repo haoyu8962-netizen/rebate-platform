@@ -5,6 +5,7 @@ import type { Schema } from '@couli/contracts-ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
+import type { StatusColor } from '../../components/status-tag/index.ts';
 import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 
 export type SwitchRow = Schema<'AdminKillSwitch'>;
@@ -165,17 +166,61 @@ function isPausedKind(key: string): boolean {
   return key.split('.').some((segment) => segment.endsWith('paused'));
 }
 
+const WHITELIST = 'agent.whitelist_only';
+
 /** Whether changing the row to `next` stops something (pause, turn off): shown as danger. */
 export function isStopping(row: SwitchRow, next: SwitchValue): boolean {
-  if (typeof next !== 'boolean') return false;
+  if (typeof next !== 'boolean' || row.key === WHITELIST) return false;
   return isPausedKind(row.key) ? next : !next;
+}
+
+/**
+ * What the chosen target does, for the confirmation: stopping and starting have their own words
+ * (starting may let money move again), an enum says what the picked option shows.
+ */
+export function changeImpact(row: SwitchRow, next: SwitchValue): string {
+  const known = impactOf(row.key) ?? t.impactUnknown;
+  if (isUnconnected(row.key)) return known;
+  const [a, b, c] = row.key.split('.');
+  if (typeof next !== 'boolean')
+    return a === 'convert' && b === 'off_reason' && c !== undefined && typeof next === 'string'
+      ? t.offReasonImpact(dictLabel('platform', c), enumLabel(next))
+      : known;
+  if (row.key === WHITELIST) return next ? t.whitelistImpacts.on : t.whitelistImpacts.off;
+  if (isStopping(row, next)) {
+    if (Object.hasOwn(t.stopImpacts, row.key)) return t.stopImpacts[row.key] ?? known;
+    return a === 'payout' && b === 'channel_paused' && c !== undefined
+      ? t.stopPatternImpacts.payoutPaused(lookup(t.payoutChannels, c))
+      : known;
+  }
+  if (Object.hasOwn(t.startImpacts, row.key)) return t.startImpacts[row.key] ?? known;
+  return startPatternImpact(row.key) ?? known;
+}
+
+function startPatternImpact(key: string): string | null {
+  const [a, b, c, d] = key.split('.');
+  const detail = detailPattern(key);
+  if (detail !== null) return t.startPatternImpacts[detail.kind](detail.platform);
+  if (c === undefined) return null;
+  if (a === 'agent' && b === 'tools' && d === 'enabled') return t.startPatternImpacts.tool;
+  if (d !== undefined) return null;
+  const kind = platformKind(a, b);
+  if (kind === 'convert' || kind === 'search' || kind === 'credit')
+    return t.startPatternImpacts[kind](dictLabel('platform', c));
+  if (a === 'payout' && b === 'channel_enabled')
+    return t.startPatternImpacts.payoutChannel(lookup(t.payoutChannels, c));
+  if (a === 'payout' && b === 'channel_paused')
+    return t.startPatternImpacts.payoutPaused(lookup(t.payoutChannels, c));
+  if (a === 'pay' && b === 'channel_enabled')
+    return t.startPatternImpacts.payChannel(dictLabel('pay_channel', c));
+  return null;
 }
 
 /** Business label of a boolean value of this row. */
 export function booleanLabel(row: SwitchRow, value: boolean): string {
   if (isUnconnected(row.key)) return value ? t.unconnected.on : t.unconnected.off;
   if (isPausedKind(row.key)) return value ? t.state.paused : t.state.normal;
-  if (row.key === 'agent.whitelist_only') return value ? t.state.whitelist : t.state.everyone;
+  if (row.key === WHITELIST) return value ? t.state.whitelist : t.state.everyone;
   if (value) return t.state.open;
   if (row.default === true) return t.state.paused;
   return row.key.startsWith('convert.enabled.') ? t.state.notOpen : t.state.notEnabled;
@@ -184,12 +229,7 @@ export function booleanLabel(row: SwitchRow, value: boolean): string {
 /** Label of the target state in the confirmation: turning an enabled switch off is a pause. */
 export function targetLabel(row: SwitchRow, value: SwitchValue): string {
   if (typeof value === 'boolean') {
-    if (
-      !value &&
-      !isPausedKind(row.key) &&
-      row.key !== 'agent.whitelist_only' &&
-      !isUnconnected(row.key)
-    )
+    if (!value && !isPausedKind(row.key) && row.key !== WHITELIST && !isUnconnected(row.key))
       return t.state.paused;
     return booleanLabel(row, value);
   }
@@ -238,25 +278,47 @@ export function currentLabel(row: SwitchRow): string {
   return stateLabel(row, current);
 }
 
-/** Raw value as the confirmation's reference line shows it (on / off, option, JSON). */
-export function rawLabel(value: SwitchValue): string {
-  if (typeof value === 'boolean') return value ? 'on' : 'off';
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value) ?? t.dash;
+export type SwitchPhase = 'paused' | 'running' | 'off' | 'unconnected' | 'other';
+
+/** Business state of the row: its tag colour and the state filter follow it. */
+export function phaseOf(row: SwitchRow): SwitchPhase {
+  if (isUnconnected(row.key)) return 'unconnected';
+  const current = currentOf(row);
+  if (typeof current !== 'boolean' || row.key === WHITELIST) return 'other';
+  if (currentLabel(row) === t.state.paused) return 'paused';
+  return current || isPausedKind(row.key) ? 'running' : 'off';
 }
 
-/** The current raw value for the confirmation (never 「null」: an unset row without default). */
-export function rawCurrentLabel(row: SwitchRow): string {
-  return unsetWithoutDefault(row) ? t.unset.raw : rawLabel(currentOf(row));
-}
+export const PHASE_COLOR = {
+  paused: 'warning',
+  running: 'success',
+  off: 'default',
+  unconnected: 'default',
+  other: 'default',
+} as const satisfies Readonly<Record<SwitchPhase, StatusColor>>;
 
 /** Verb of changing the row to `next`. */
 export function verbOf(row: SwitchRow, next: SwitchValue): string {
-  if (typeof next !== 'boolean') return t.verb.change;
+  if (typeof next !== 'boolean' || row.key === WHITELIST) return t.verb.change;
   if (row.key === AUTO_PAYOUT) return next ? t.verb.enable : t.verb.close;
   if (isPausedKind(row.key)) return next ? t.verb.pause : t.verb.resume;
   if (!next) return t.verb.pause;
   return row.key.startsWith('convert.enabled.') ? t.verb.open : t.verb.enable;
+}
+
+/** The change in one phrase, titling the confirmation and the step-up (「解除打款队列暂停」). */
+export function changeTitle(row: SwitchRow, next: SwitchValue): string {
+  const name = displayName(row.key);
+  if (isUnconnected(row.key)) return t.unconnected.confirmTitle(name);
+  if (!isPausedKind(row.key) || typeof next !== 'boolean')
+    return t.confirmTitle(verbOf(row, next), name);
+  // The name may itself say 「暂停」: then what it pauses is named instead.
+  const [a, b, c] = row.key.split('.');
+  const subject =
+    a === 'payout' && b === 'channel_paused' && c !== undefined
+      ? t.payoutPausedSubject(lookup(t.payoutChannels, c))
+      : (t.subjects[row.key] ?? name);
+  return next ? t.confirmTitle(t.verb.pause, subject) : t.resumeTitle(subject);
 }
 
 /** Whether the account holds any permission point the server listed for the row. */
@@ -288,12 +350,12 @@ function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** YYYY-MM-DD HH:mm in Beijing time; unreadable input is shown as is. */
+/** YYYY-MM-DD HH:mm:ss in Beijing time; unreadable input is shown as is. */
 export function beijingTime(iso: string): string {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
 }
 
 /**

@@ -1,43 +1,22 @@
-// 提现审核（资源 withdrawals，菜单 资金 / 提现审核；规格 admin-withdrawals.md，F1-08a 第一段只读）：
-// 「审核列表」——状态页签（全部 / 待审 / 驳回 / 手动 / 自动）、筛选（提现状态、审核方式、收款方式、
-// 风险标签、提现单号、用户 ID、申请日期区间；改了未点【查询】不发请求）、页码分页，
-// GET /admin/v1/withdrawals（CT-24y listAdminWithdrawals）；行【详情】进 withdrawals/{id}。
-// 持 withdraw.review 或 fund.view 可看；两者都没有时本页说明无权限、不发请求。
-// 持 withdraw.review（超管持有全部点）时待审核（PENDING_REVIEW）行可勾选，勾选后出现批量栏与
-// 【批量通过】（F1-08ai，BatchApprove.tsx）；【查询】【重置】、换页签或换页清空已选。
-// 持 fund.view 或 payout.execute 时页面分三个页签「审核列表」「打款队列」「结果待确认」（F1-08ba，
-// PayoutTabs.tsx，只读）：审核列表为默认页签；后两个页签进入时才读各自的接口。两个都不持时只有审核列表、
-// 不出页签栏。
-// 持 payout.manual_entry（超管持有全部点）时待执行（APPROVED，按真实 status）行可勾选，勾到待执行单时
-// 批量栏出现【批量手动打款】（F1-08al，ManualPaid.tsx，契约 adminBatchManualPaid）；待审核单的勾选与
-// 【批量通过】不受影响。页面时钟由 props 注入（clock，缺省为系统时钟）。
-// 持 payout.execute（超管持有全部点）时待执行行也可勾选，列表上方出工具条：【一键组批】不勾选也可用（纯前端
-// 选中本页可执行的待执行单），勾到待执行单时出现【批量自动打款】（F1-08an，BatchPayout.tsx，契约
-// adminCreatePayoutBatch）；逐单结果写进本页「原因 / 执行结果」列（只取这次回答，列表重读后状态以服务端为准）。
-// 各状态页签显示计数：每个页签一次 page_size=1 的 listAdminWithdrawals（只带该页签的快捷筛选），显示返回的
-// total；进页时与【批量自动打款】执行后各读一次，读取失败时该页签不显示计数、不报错、不阻塞列表。
-// 持 config.business（超管持有全部点）时另有第四个页签「自动到账设置」（F1-08ap，AutoPayoutSettings.tsx，
-// BR-WDR-30 细则「后台配置页」）：进入时才读 config-items 与 kill-switches，保存走 config-items/batch（totp）；
-// 不持 config.business 的账号页签栏照旧。
-// 后台体验（2026-12-16）：页签、筛选、页码记在地址里（X-1，layout/list-memory.tsx），新进入只认
-// status 与 user_id；从详情返回、浏览器后退、刷新回到原条目时全部还原，并还原一次滚动位置。
-// 长编号只显示前 8 位、悬停看全文（X-2），操作列固定在右侧；顶部说明按权限压成一行（E-4）。
+// 提现审核（资源 withdrawals，菜单 资金 / 提现审核；规格 admin-withdrawals.md）。页签：审核列表（withdraw.review
+// 或 fund.view）、打款队列与结果待确认（fund.view 或 payout.execute）、自动到账设置（config.business）；
+// 后三个进入时才读各自的接口。
+// 审核列表：GET /admin/v1/withdrawals（CT-24y listAdminWithdrawals），改了筛选未点【查询】不发请求；【查询】
+// 【重置】、换页签或换页清空已选。待审核行（withdraw.review）可勾选给【批量通过】，待执行行可勾选给
+// 【批量手动打款】（payout.manual_entry）与【批量自动打款】（payout.execute）；【一键组批】只在前端选中本页
+// 可执行的待执行单。【批量自动打款】的逐单结果写进「原因 / 执行结果」列（只取这次回答）。
+// 各状态页签的计数是一次 page_size=1 读取返回的 total；读取失败时该页签不显示计数。
+// 页签、筛选、页码记在地址里（X-1，layout/list-memory.tsx），新进入只认 status 与 user_id。
 // TODO(规划/11 §7): 【导出】 — blocked on be ③ 契约未出
-import { InfoCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Alert,
   Button,
   Card,
-  Empty,
   Flex,
-  Form,
   Input,
-  Result,
   Select,
   Table,
   Tabs,
-  Tag,
   Typography,
   theme,
   type TableColumnsType,
@@ -50,11 +29,26 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type Key,
   type ReactElement,
 } from 'react';
 import { useNavigate } from 'react-router';
+import { DateRangeField } from '../../components/date-range/index.ts';
+import { FilterCard, FilterField, errorIdOf } from '../../components/filter-card/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTabs } from '../../components/status-tabs/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import {
   CONSOLE_CLOCK,
   UnknownMarkerBanner,
@@ -66,50 +60,52 @@ import {
   useRestoreScroll,
   type ListAddress,
 } from '../../layout/list-memory.tsx';
+import { delayedLoading, useLoadingClock } from '../../motion.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { withdrawalsTexts as t } from '../../texts/withdrawals.ts';
 import { AutoPayoutSettings } from './AutoPayoutSettings.tsx';
 import { canReadMaster, canSeeAutoPayout } from './auto-payout.ts';
 import { BatchApprove } from './BatchApprove.tsx';
-import { BatchPayout } from './BatchPayout.tsx';
+import { BatchPayout, groupable } from './BatchPayout.tsx';
 import { MARKER_PAGE, ManualPaid, type ManualPaidClock } from './ManualPaid.tsx';
 import { PayoutQueuePanel, UnknownPayoutsPanel } from './PayoutTabs.tsx';
+import { MarkTags, RiskTags, StatusWithMode } from './parts.tsx';
 import {
+  CASH_ENTRY_PERMISSION,
   CHANNELS,
   EMPTY_DRAFT,
+  EXECUTE_PERMISSION,
   LIST_ENTRY_KEYS,
   LIST_KEYS,
   LIST_URL,
+  MANUAL_ENTRY_PERMISSION,
   PAGE_SIZE,
   REVIEW_MODES,
   REVIEW_PERMISSION,
-  SWITCH_PERMISSIONS,
   RISK_FLAGS,
   STATUSES,
   STATUS_TABS,
+  SWITCH_PERMISSIONS,
   beijingTime,
   canApprove,
-  canRecordPaid,
-  MANUAL_ENTRY_PERMISSION,
+  canExecute,
   canRead,
+  canRecordPaid,
+  canSeePayouts,
   channelLabel,
   checkDraft,
   codeOf,
-  canSeePayouts,
   conditionLabel,
   detailRoute,
-  CASH_ENTRY_PERMISSION,
-  EXECUTE_PERMISSION,
   listQuery,
-  marksOf,
   money,
+  netTotal,
   placeFromValues,
   placeValues,
   rejectReasonLabel,
   reviewModeLabel,
   riskLabel,
   sameDraft,
-  statusColor,
   statusLabel,
   type Draft,
   type DraftErrors,
@@ -122,7 +118,6 @@ import {
   type WithdrawalRow,
   type WithdrawalStatus,
 } from './model.ts';
-import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 
@@ -139,19 +134,6 @@ export interface WithdrawalsPageProps {
 
 /** No clock injected: the console's default clock (the same source as 调账与核销, F1-08at). */
 const SYSTEM_CLOCK: ManualPaidClock = CONSOLE_CLOCK;
-
-export function Forbidden(): ReactElement {
-  return (
-    <Flex vertical gap={16}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
-      <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
-      </Card>
-    </Flex>
-  );
-}
 
 type PageTab = 'review' | 'queue' | 'unknown' | 'auto';
 const PAGE_TABS: readonly PageTab[] = ['review', 'queue', 'unknown', 'auto'];
@@ -228,7 +210,15 @@ export function WithdrawalsPage({
   }, [commit, tab]);
   // F1-08at: the account whose result-unknown marker of this page is shown on top.
   const account = useMarkerAccount();
-  if (!reader && !payouts) return <Forbidden />;
+  if (!reader && !payouts)
+    return (
+      <Flex vertical gap={16}>
+        <PageHeader title={t.title} />
+        <Card>
+          <Forbidden name={t.object} />
+        </Card>
+      </Flex>
+    );
   const review = reader ? (
     <WithdrawalsList
       reviewer={access.can(REVIEW_PERMISSION)}
@@ -241,7 +231,7 @@ export function WithdrawalsPage({
     />
   ) : (
     <Card>
-      <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      <Forbidden name={t.object} />
     </Card>
   );
   const payoutTabs = [
@@ -265,15 +255,14 @@ export function WithdrawalsPage({
         <UnknownPayoutsPanel
           restoreScroll={firstTab === 'unknown'}
           canList={access.can(EXECUTE_PERMISSION)}
+          clock={clock}
         />
       ),
     },
   ];
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
+      <PageHeader title={t.title} note={t.exportNote} />
       <UnknownMarkerBanner scope={{ page: MARKER_PAGE, account }} />
       {payouts || settings ? (
         <Tabs
@@ -305,8 +294,6 @@ export function WithdrawalsPage({
     </Flex>
   );
 }
-export { marksOf };
-
 interface WithdrawalsListProps {
   /** withdraw.review: PENDING_REVIEW rows can be ticked for 【批量通过】. */
   readonly reviewer: boolean;
@@ -323,63 +310,24 @@ interface WithdrawalsListProps {
   readonly onPlace: (values: Readonly<Record<string, string | undefined>>) => void;
 }
 
-/** Width of the 「原因 / 执行结果」 column: each line is cut with an ellipsis (X-2). */
-const REASON_WIDTH = 260;
+/** Column widths; 「原因 / 执行结果」 takes the rest. */
+const WIDTHS = {
+  number: 152,
+  /** A masked phone and 微信零钱 on one line. */
+  user: 144,
+  amount: COL.money,
+  net: COL.money,
+  status: COL.status,
+  risk: 110,
+} as const;
 
-/**
- * The one-line notice on top of the review list (E-4): what this account can do here, by its
- * permission points; the full lines open under 【展开说明】. A view-only account gets one sentence.
- */
-export function ListNotice({
-  reviewer,
-  recorder,
-  executor,
-}: {
-  readonly reviewer: boolean;
-  readonly recorder: boolean;
-  readonly executor: boolean;
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  const { token } = theme.useToken();
-  const n = t.notice;
-  if (!reviewer && !recorder && !executor)
-    return <Alert type="info" showIcon role="note" message={n.viewOnly} />;
-  const lines = [
-    ...(reviewer ? [n.approve] : []),
-    ...(recorder ? [n.manual] : []),
-    ...(executor ? [n.auto] : []),
-  ];
-  return (
-    <Alert
-      type="info"
-      showIcon
-      role="note"
-      message={
-        <Flex align="center" justify="space-between" gap={8} wrap>
-          <span>{n.summary}</span>
-          <Button
-            type="link"
-            size="small"
-            aria-expanded={open}
-            style={{ paddingInline: 0, height: 'auto' }}
-            onClick={() => setOpen((value) => !value)}
-          >
-            {open ? n.collapse : n.expand}
-          </Button>
-        </Flex>
-      }
-      description={
-        open ? (
-          <ul style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
-            {lines.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        ) : undefined
-      }
-    />
-  );
-}
+/** Two lines at most, the whole text on hover. */
+const TWO_LINES: CSSProperties = {
+  display: '-webkit-box',
+  overflow: 'hidden',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 2,
+};
 
 /** The status tab counts: the `total` of one page_size=1 read per tab (absent: not read / failed). */
 type Counts = Partial<Record<StatusTab, number>>;
@@ -404,8 +352,6 @@ function WithdrawalsList({
     riskFlag: useId(),
     outBizNo: useId(),
     userId: useId(),
-    from: useId(),
-    to: useId(),
   };
   // A new entry's status (a workbench card) and user_id (【去处理提现单】) are only the starting
   // filter, applied from the first read on; an entry the page wrote itself (back, reload) also
@@ -542,6 +488,13 @@ function WithdrawalsList({
     [executor, selectedRows],
   );
 
+  /** The one primary button of the selection bar; none when both payout actions apply. */
+  const executable = payoutRows.some(canExecute);
+  let primary: 'approve' | 'manual' | 'payout' | undefined;
+  if (approveRows.length > 0) primary = 'approve';
+  else if (manualRows.length > 0 && !executable) primary = 'manual';
+  else if (manualRows.length === 0 && executable) primary = 'payout';
+
   const batchFinished = useCallback(() => {
     setSelected([]);
     setStatus('loading');
@@ -552,7 +505,6 @@ function WithdrawalsList({
     batchFinished();
     setCountAttempt((value) => value + 1);
   }, [batchFinished]);
-  const group = useCallback((ids: readonly string[]) => setSelected(ids), []);
 
   const runQuery = () => {
     const checked = checkDraft(draft);
@@ -597,33 +549,34 @@ function WithdrawalsList({
     setPage(pagination.current);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
   const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-  /** One line of the reason column: cut with an ellipsis, the whole text on hover. */
-  const clipped = {
-    display: 'block',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  } as const;
-  const line = { display: 'flex', alignItems: 'center', flexWrap: 'wrap' } as const;
+  const filtered = Object.keys(filters).length > 0;
 
   const columns: TableColumnsType<WithdrawalRow> = [
     {
       key: 'number',
       title: t.columns.number,
-      render: (_, row) => <span style={{ ...code, whiteSpace: 'nowrap' }}>{row.out_biz_no}</span>,
+      width: WIDTHS.number,
+      render: (_, row) => (
+        <Flex vertical gap={2}>
+          <span style={{ fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' }}>
+            {row.out_biz_no}
+          </span>
+          <span style={{ ...secondary, ...amount }}>{beijingTime(row.created_at)}</span>
+        </Flex>
+      ),
     },
     {
       key: 'user',
       title: t.columns.user,
+      width: WIDTHS.user,
       render: (_, row) => (
         <Flex vertical gap={2} align="flex-start">
           <IdText value={row.user.user_id} />
-          <Flex gap={token.marginXS} align="baseline" style={{ whiteSpace: 'nowrap' }}>
+          <Flex wrap gap={4} style={{ ...secondary, whiteSpace: 'nowrap' }}>
             {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
-            <span style={secondary}>{channelLabel(row.payout_channel)}</span>
+            <span>{channelLabel(row.payout_channel)}</span>
           </Flex>
         </Flex>
       ),
@@ -631,18 +584,19 @@ function WithdrawalsList({
     {
       key: 'amount',
       title: t.columns.amount,
+      width: WIDTHS.amount,
       align: 'right',
       render: (_, row) => (
         <Flex vertical gap={2} align="flex-end">
           <span style={amount}>{money(row.amount_fen)}</span>
           {row.fee_fen === 0 ? null : (
-            <span style={{ ...secondary, ...amount }}>
-              {t.fee} {money(row.fee_fen)}
+            <span style={secondary}>
+              {t.fee} <span style={amount}>{money(row.fee_fen)}</span>
             </span>
           )}
           {row.tax_fen === 0 ? null : (
-            <span style={{ ...secondary, ...amount }}>
-              {t.tax} {money(row.tax_fen)}
+            <span style={secondary}>
+              {t.tax} <span style={amount}>{money(row.tax_fen)}</span>
             </span>
           )}
         </Flex>
@@ -651,409 +605,329 @@ function WithdrawalsList({
     {
       key: 'net',
       title: t.columns.net,
+      width: WIDTHS.net,
       align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.net_fen)}</span>,
+      render: (_, row) => (
+        <Typography.Text strong style={amount}>
+          {money(row.net_fen)}
+        </Typography.Text>
+      ),
     },
     {
       key: 'status',
       title: t.columns.status,
+      width: WIDTHS.status,
       render: (_, row) => (
         <Flex vertical gap={4} align="flex-start">
-          <Flex gap={token.marginXS} align="center" style={{ whiteSpace: 'nowrap' }}>
-            <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
-              {statusLabel(row.status)}
-            </Tag>
-            {row.review_mode === null ? null : (
-              <span style={secondary}>{reviewModeLabel(row.review_mode)}</span>
-            )}
-          </Flex>
-          {marksOf(row).map((mark) => (
-            <Tag key={mark} color="warning" style={{ marginInlineEnd: 0 }}>
-              {mark}
-            </Tag>
-          ))}
+          <StatusWithMode row={row} />
+          <MarkTags row={row} />
         </Flex>
       ),
     },
     {
       key: 'risk',
       title: t.columns.risk,
-      width: 180,
+      width: WIDTHS.risk,
       render: (_, row) =>
         row.risk_flags.length === 0 ? (
           <span style={secondary}>{t.noRisk}</span>
         ) : (
-          <Flex wrap gap={4}>
-            {row.risk_flags.map((flag) => (
-              <Tag key={flag.code} color="error" style={{ marginInlineEnd: 0 }}>
-                {riskLabel(flag.code)}
-              </Tag>
-            ))}
-          </Flex>
+          <RiskTags codes={row.risk_flags.map((flag) => flag.code)} />
         ),
     },
     {
       key: 'reason',
       title: t.columns.reason,
-      width: REASON_WIDTH,
       render: (_, row) => {
         const conditions = row.auto_decision?.failed_conditions ?? [];
         const outcome = payoutResults.get(row.withdrawal_id);
         const conditionText = t.joinList(conditions.map(conditionLabel));
+        const rejected = row.reject_reason_code;
         return (
-          <Flex vertical gap={2} style={{ maxWidth: REASON_WIDTH - token.paddingSM * 2 }}>
-            {conditions.length === 0 ? null : (
-              <span style={clipped} title={`${t.colon(t.manualReasons)}${conditionText}`}>
-                <span style={secondary}>{t.colon(t.manualReasons)}</span>
-                {conditionText}
-              </span>
-            )}
-            {row.reviewer_id === null ? null : (
-              <span style={line}>
-                <span style={secondary}>{t.colon(t.reviewer)}</span>
-                <IdText value={row.reviewer_id} />
-                {row.reviewed_at === null ? null : (
-                  <span style={{ whiteSpace: 'nowrap' }}>{` ${beijingTime(row.reviewed_at)}`}</span>
-                )}
-              </span>
-            )}
-            {row.reject_reason_code === null ? null : (
-              <span
-                style={clipped}
-                title={t.withCode(
-                  rejectReasonLabel(row.reject_reason_code),
-                  row.reject_reason_code,
-                )}
-              >
-                <span style={secondary}>{t.colon(t.rejectReason)}</span>
-                {rejectReasonLabel(row.reject_reason_code)}
-                {/* 受保护用例要求驳回单行里看得到原因码：中文为主，编码小号灰字。 */}
-                {rejectReasonLabel(row.reject_reason_code) === row.reject_reason_code ? null : (
-                  <span style={{ ...secondary, ...code, marginInlineStart: token.marginXXS }}>
-                    {row.reject_reason_code}
-                  </span>
-                )}
-              </span>
-            )}
-            {row.batch_id === null ? null : (
-              <span style={line}>
-                <span style={secondary}>{t.colon(t.batch)}</span>
-                <IdText value={row.batch_id} />
-              </span>
-            )}
+          <>
             {outcome === undefined ? null : (
-              <span style={clipped} title={outcome}>
+              // Never cut: the result of a payout, and below the reject code to check against.
+              <div style={{ fontSize: token.fontSizeSM }}>
                 <span style={secondary}>{t.colon(t.batchPayout.listResult)}</span>
                 {outcome}
-              </span>
+              </div>
             )}
-          </Flex>
+            <Flex vertical gap={2} style={{ fontSize: token.fontSizeSM }}>
+              {conditions.length === 0 ? null : (
+                <span style={TWO_LINES} title={`${t.colon(t.manualReasons)}${conditionText}`}>
+                  <span style={secondary}>{t.colon(t.manualReasons)}</span>
+                  {conditionText}
+                </span>
+              )}
+              {rejected === null ? null : (
+                <span>
+                  <span style={secondary}>{t.colon(t.rejectReason)}</span>
+                  {rejectReasonLabel(rejected)}
+                  {rejectReasonLabel(rejected) === rejected ? null : (
+                    <span style={secondary}> {rejected}</span>
+                  )}
+                </span>
+              )}
+              {row.reviewer_id === null ? null : (
+                <span
+                  {...(row.reviewed_at === null
+                    ? {}
+                    : { title: `${t.detail.reviewedAt} ${beijingTime(row.reviewed_at)}` })}
+                >
+                  <span style={secondary}>{t.colon(t.reviewer)}</span>
+                  <IdText value={row.reviewer_id} copyable={false} />
+                </span>
+              )}
+              {row.batch_id === null ? null : (
+                <span>
+                  <span style={secondary}>{t.colon(t.batch)}</span>
+                  <IdText value={row.batch_id} copyable={false} />
+                </span>
+              )}
+            </Flex>
+          </>
         );
       },
     },
     {
-      key: 'createdAt',
-      title: t.columns.createdAt,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
-      ),
-    },
-    {
       key: 'actions',
       title: t.columns.actions,
-      width: 80,
-      fixed: 'right',
-      render: (_, row) => (
+      ...actionsColumn<WithdrawalRow>(1, (row) => (
         <Button
-          size="small"
+          {...ROW_ACTION}
           onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
         >
           {t.detailEntry}
         </Button>
-      ),
+      )),
     },
   ];
 
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{ padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
-
   let body: ReactElement;
-  if (status === 'forbidden') {
-    body = <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />;
-  } else if (status === 'failed') {
+  if (status === 'forbidden') body = <Forbidden name={t.object} />;
+  else if (status === 'failed') body = <ListFailed name={t.object} onRetry={reload} />;
+  else if (data === undefined)
     body = (
-      <Result
-        status="error"
-        title={t.loadFailedTitle}
-        subTitle={t.loadFailedDescription}
-        extra={
-          <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-            {t.retry}
-          </Button>
-        }
+      <div style={{ padding: token.padding }}>
+        <FirstLoad rows={6} />
+      </div>
+    );
+  else
+    body = (
+      <Table<WithdrawalRow>
+        {...tablePreset({
+          total: data.total,
+          pagination: { current: page, pageSize: PAGE_SIZE },
+        })}
+        rowKey="withdrawal_id"
+        columns={edgePadded(columns, { start: !selectable })}
+        {...(selectable
+          ? {
+              rowSelection: {
+                // No select-all box: ticking is per row, 【一键组批】 picks the executable ones; a
+                // select-all would mix subsets of different batches.
+                hideSelectAll: true,
+                columnWidth: COL.select,
+                selectedRowKeys: selectedRows.map((row) => row.withdrawal_id),
+                onChange: (keys: readonly Key[]) => {
+                  if (!batchBusy) setSelected(keys.map(String));
+                },
+                getCheckboxProps: (row: WithdrawalRow) => ({
+                  disabled: batchBusy || !canTick(row),
+                }),
+              },
+            }
+          : {})}
+        dataSource={data.items as WithdrawalRow[]}
+        loading={delayedLoading(status === 'loading', loadingClock)}
+        locale={{ emptyText: <ListEmpty name={t.object} filtered={filtered} onReset={reset} /> }}
+        onChange={changePage}
       />
     );
-  } else if (data === undefined) {
-    body = loadingLine ?? <span />;
-  } else {
-    body = (
-      <>
-        {loadingLine}
-        <Table<WithdrawalRow>
-          rowKey="withdrawal_id"
-          columns={columns}
-          {...(selectable
-            ? {
-                rowSelection: {
-                  // No select-all box (as the payout queue): ticking is per row, 【一键组批】
-                  // picks the executable ones; a select-all would mix subsets of different batches.
-                  hideSelectAll: true,
-                  selectedRowKeys: selectedRows.map((row) => row.withdrawal_id),
-                  onChange: (keys: readonly Key[]) => {
-                    if (!batchBusy) setSelected(keys.map(String));
-                  },
-                  getCheckboxProps: (row: WithdrawalRow) => ({
-                    disabled: batchBusy || !canTick(row),
-                  }),
-                },
-              }
-            : {})}
-          dataSource={data.items as WithdrawalRow[]}
-          loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
-              />
-            ),
-          }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: 16 },
-          }}
-          onChange={changePage}
-        />
-      </>
-    );
-  }
 
-  const textItem = (
-    field: 'outBizNo' | 'userId' | 'dateFrom' | 'dateTo',
-    id: string,
-    label: string,
-    placeholder: string,
-    width: number,
-  ) => {
+  const textField = (field: 'outBizNo' | 'userId', id: string, placeholder: string) => {
     const error = draftErrors[field];
     return (
-      <Form.Item
-        label={label}
-        htmlFor={id}
-        validateStatus={error === undefined ? '' : 'error'}
-        help={error}
-        style={{ marginBottom: 0, marginInlineEnd: 0 }}
-      >
+      <FilterField label={t.filter[field]} htmlFor={id} error={error}>
         <Input
           id={id}
           value={draft[field]}
           placeholder={placeholder}
           aria-invalid={error === undefined ? undefined : true}
-          style={{ width }}
+          aria-describedby={error === undefined ? undefined : errorIdOf(id)}
           onChange={(event) => {
             const value = event.target.value;
             setDraft((previous) => ({ ...previous, [field]: value }));
           }}
+          onPressEnter={runQuery}
         />
-      </Form.Item>
+      </FilterField>
     );
   };
 
+  const kinds = (
+    [
+      [t.selection.pending, selectedRows.filter((row) => canApprove(row.status))],
+      [t.selection.approved, selectedRows.filter((row) => canExecute(row))],
+    ] as const
+  ).filter(([, rows]) => rows.length > 0);
+
   return (
     <Flex vertical gap={16}>
-      <ListNotice reviewer={reviewer} recorder={recorder} executor={executor} />
-      <Card>
-        {/* Labels beside the controls (not above): the filters take two short lines, not two tall ones. */}
-        <Form layout="inline" component="div">
-          <Flex wrap gap={16} align="center">
-            <Form.Item
-              label={t.filter.status}
-              htmlFor={ids.status}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<WithdrawalStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 140 }}
-                options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
-                onChange={(value: WithdrawalStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.reviewMode}
-              htmlFor={ids.reviewMode}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<ReviewMode>
-                id={ids.reviewMode}
-                value={draft.reviewMode ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 120 }}
-                options={REVIEW_MODES.map((item) => ({
-                  value: item,
-                  label: reviewModeLabel(item),
-                }))}
-                onChange={(value: ReviewMode | undefined) =>
-                  setDraft((previous) => ({ ...previous, reviewMode: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.channel}
-              htmlFor={ids.channel}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<PayoutChannel>
-                id={ids.channel}
-                value={draft.channel ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 120 }}
-                options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
-                onChange={(value: PayoutChannel | undefined) =>
-                  setDraft((previous) => ({ ...previous, channel: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filter.riskFlag}
-              htmlFor={ids.riskFlag}
-              style={{ marginBottom: 0, marginInlineEnd: 0 }}
-            >
-              <Select<RiskFlagCode>
-                id={ids.riskFlag}
-                value={draft.riskFlag ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 180 }}
-                options={RISK_FLAGS.map((item) => ({ value: item, label: riskLabel(item) }))}
-                onChange={(value: RiskFlagCode | undefined) =>
-                  setDraft((previous) => ({ ...previous, riskFlag: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            {textItem(
-              'outBizNo',
-              ids.outBizNo,
-              t.filter.outBizNo,
-              t.filter.outBizNoPlaceholder,
-              180,
-            )}
-            {textItem('userId', ids.userId, t.filter.userId, t.filter.userIdPlaceholder, 200)}
-            {textItem('dateFrom', ids.from, t.filter.createdFrom, t.filter.datePlaceholder, 130)}
-            {textItem('dateTo', ids.to, t.filter.createdTo, t.filter.datePlaceholder, 130)}
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
-            </Flex>
-          </Flex>
-        </Form>
-        {sameDraft(draft, applied) ? null : (
-          <Alert
-            type="warning"
-            showIcon
-            role="status"
-            style={{ marginTop: 16 }}
-            message={t.filter.draftNotice}
+      <FilterCard onSubmit={runQuery} onReset={reset} dirty={!sameDraft(draft, applied)}>
+        {textField('outBizNo', ids.outBizNo, t.filter.outBizNoPlaceholder)}
+        {textField('userId', ids.userId, t.filter.userIdPlaceholder)}
+        <FilterField label={t.filter.status} htmlFor={ids.status}>
+          <Select<WithdrawalStatus>
+            id={ids.status}
+            value={draft.status ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={STATUSES.map((item) => ({ value: item, label: statusLabel(item) }))}
+            onChange={(value: WithdrawalStatus | undefined) =>
+              setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+            }
           />
-        )}
-      </Card>
-      <Card styles={{ body: { padding: 0 } }}>
-        <Tabs
+        </FilterField>
+        <FilterField label={t.filter.riskFlag} htmlFor={ids.riskFlag}>
+          <Select<RiskFlagCode>
+            id={ids.riskFlag}
+            value={draft.riskFlag ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={RISK_FLAGS.map((item) => ({ value: item, label: riskLabel(item) }))}
+            onChange={(value: RiskFlagCode | undefined) =>
+              setDraft((previous) => ({ ...previous, riskFlag: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField label={t.filter.reviewMode} htmlFor={ids.reviewMode}>
+          <Select<ReviewMode>
+            id={ids.reviewMode}
+            value={draft.reviewMode ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={REVIEW_MODES.map((item) => ({ value: item, label: reviewModeLabel(item) }))}
+            onChange={(value: ReviewMode | undefined) =>
+              setDraft((previous) => ({ ...previous, reviewMode: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField label={t.filter.channel} htmlFor={ids.channel}>
+          <Select<PayoutChannel>
+            id={ids.channel}
+            value={draft.channel ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
+            onChange={(value: PayoutChannel | undefined) =>
+              setDraft((previous) => ({ ...previous, channel: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <DateRangeField
+          label={t.filter.created}
+          startLabel={t.filter.createdFrom}
+          endLabel={t.filter.createdTo}
+          value={{ start: draft.dateFrom, end: draft.dateTo }}
+          onChange={({ start, end }) =>
+            setDraft((previous) => ({ ...previous, dateFrom: start, dateTo: end }))
+          }
+        />
+      </FilterCard>
+      <Card styles={TABLE_CARD_STYLES}>
+        <StatusTabs
           activeKey={tab}
           onChange={changeTab}
-          style={{ paddingInline: 16 }}
-          tabBarExtraContent={
-            <Flex align="center" gap={token.marginSM}>
-              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                <InfoCircleOutlined aria-hidden style={{ marginInlineEnd: token.marginXXS }} />
-                {t.pendingTabHint}
+          items={STATUS_TABS.map((key) => ({
+            key,
+            label: t.statusTabs[key],
+            count: counts[key],
+          }))}
+          extra={
+            <Flex align="center" gap={8}>
+              <HelpTip label={t.statusTabs.pendingReview} text={t.pendingTabHint} />
+              {executor ? (
+                <Button
+                  autoInsertSpace={false}
+                  disabled={batchBusy || status !== 'ready'}
+                  onClick={() =>
+                    setSelected(
+                      (data?.items ?? []).filter(groupable).map((row) => row.withdrawal_id),
+                    )
+                  }
+                >
+                  {t.batchPayout.group}
+                </Button>
+              ) : null}
+            </Flex>
+          }
+        />
+        {selectable ? (
+          // Hidden, not removed: the batch dialogs inside outlive the selection they were opened for.
+          <Flex
+            align="center"
+            justify="space-between"
+            gap={16}
+            wrap
+            style={{
+              ...(selectedRows.length === 0 ? { display: 'none' } : {}),
+              padding: `${token.paddingXS}px ${token.padding}px`,
+              background: token.colorPrimaryBg,
+            }}
+          >
+            <Flex align="center" gap={16} wrap>
+              {selectedRows.length === 0 ? null : (
+                <Typography.Text strong>
+                  <span aria-live="polite">
+                    {t.batchApprove.selected(selectedRows.length, netTotal(selectedRows))}
+                  </span>
+                </Typography.Text>
+              )}
+              <Typography.Text type="secondary">
+                {kinds
+                  .map(([name, rows]) => t.selection.kind(name, rows.length, netTotal(rows)))
+                  .join(t.selection.separator)}
               </Typography.Text>
+              <Button {...ROW_ACTION} disabled={batchBusy} onClick={() => setSelected([])}>
+                {t.selection.clear}
+              </Button>
+            </Flex>
+            <Flex gap={8}>
+              {recorder ? (
+                <ManualPaid
+                  rows={manualRows}
+                  clock={clock}
+                  primary={primary === 'manual'}
+                  // C-6: recorded rows move from 「待审」 to 「手动」, so the tab counts are read again too.
+                  onFinished={payoutFinished}
+                  onBusyChange={setManualBusy}
+                />
+              ) : null}
               {executor ? (
                 <BatchPayout
-                  inline
                   rows={payoutRows}
-                  listed={data?.items ?? []}
                   clock={clock}
-                  locked={batchBusy || status !== 'ready'}
-                  onGroup={group}
+                  primary={primary === 'payout'}
                   onExecuted={setPayoutResults}
                   onFinished={payoutFinished}
                   onBusyChange={setPayoutBusy}
                 />
               ) : null}
+              {reviewer ? (
+                <BatchApprove
+                  rows={approveRows}
+                  primary={primary === 'approve'}
+                  onFinished={batchFinished}
+                  onBusyChange={setApproveBusy}
+                />
+              ) : null}
             </Flex>
-          }
-          items={STATUS_TABS.map((key) => ({
-            key,
-            label: (
-              <span>
-                <span>{t.statusTabs[key]}</span>
-                {counts[key] === undefined ? null : (
-                  <span style={{ ...secondary, marginInlineStart: token.marginXXS }}>
-                    {counts[key]}
-                  </span>
-                )}
-              </span>
-            ),
-          }))}
-        />
-        {reviewer ? (
-          <BatchApprove
-            rows={approveRows}
-            onFinished={batchFinished}
-            onBusyChange={setApproveBusy}
-          />
-        ) : null}
-        {recorder ? (
-          <ManualPaid
-            rows={manualRows}
-            clock={clock}
-            // C-6: recorded rows move from 「待审」 to 「手动」, so the tab counts are read again too.
-            onFinished={payoutFinished}
-            onBusyChange={setManualBusy}
-          />
+          </Flex>
         ) : null}
         {body}
       </Card>

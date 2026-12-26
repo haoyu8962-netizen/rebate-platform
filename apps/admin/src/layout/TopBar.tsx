@@ -1,27 +1,39 @@
 import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { Breadcrumb, Button, Flex, Layout, Tag, Typography, theme } from 'antd';
+import type { AdminSearchHitType } from '@couli/contracts-ts';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Link } from 'react-router';
 import { AdminSearch } from '../components/search/index.ts';
+import { useLeaveGuard } from '../components/unsaved/index.ts';
 import type { AdminEnvironment } from '../shell-options.ts';
 import { shellTexts } from '../texts/shell.ts';
+import { useMenuLink } from './menu-link.ts';
 import { SIDEBAR_ID, setSidebarOpen, sidebarOpen, useSidebarState } from './sidebar-state.ts';
 import { useAdminTier } from './viewport.ts';
 
+export interface Crumb {
+  readonly label: string;
+  /** The level's own address: it is a link. */
+  readonly path?: string | undefined;
+}
+
 export interface TopBarProps {
-  readonly crumbs: readonly string[];
+  readonly crumbs: readonly Crumb[];
   readonly environment: AdminEnvironment;
   readonly displayName: string;
   /** A returned promise keeps 【退出】 disabled until the request ends (success, failure, timeout). */
   readonly onLogout: () => void | Promise<unknown>;
-  /** Shows the top-bar search (pages with permission keys only); opens a user hit's detail. */
-  readonly onOpenUser?: ((userId: string) => void) | undefined;
+  /** Shows the top-bar search (pages with permission keys only); opens a hit's detail. */
+  readonly onOpenHit?: ((type: AdminSearchHitType, id: string) => void) | undefined;
 }
 
 /**
  * Sidebar toggle and breadcrumb on the left; search, environment tag, account and logout on the
  * right (antd Layout.Header).
  */
-export function TopBar({ crumbs, environment, displayName, onLogout, onOpenUser }: TopBarProps) {
+export function TopBar({ crumbs, environment, displayName, onLogout, onOpenHit }: TopBarProps) {
+  const guardLeave = useLeaveGuard();
+  const follow = useMenuLink();
   const [loggingOut, setLoggingOut] = useState(false);
   // The click handler reads this, so a second click in the same frame is ignored too.
   const inFlight = useRef(false);
@@ -78,11 +90,21 @@ export function TopBar({ crumbs, environment, displayName, onLogout, onOpenUser 
           />
           <Breadcrumb
             aria-label={shellTexts.breadcrumb}
-            items={crumbs.map((crumb, index) => ({ key: index, title: crumb }))}
+            items={crumbs.map(({ label, path }, index) => ({
+              key: index,
+              title:
+                path === undefined ? (
+                  label
+                ) : (
+                  <Link to={path} onClick={(event) => follow(event, path)}>
+                    {label}
+                  </Link>
+                ),
+            }))}
           />
         </Flex>
         <Flex align="center" gap="small" wrap={narrow}>
-          {onOpenUser === undefined ? null : <AdminSearch onOpenUser={onOpenUser} />}
+          {onOpenHit === undefined ? null : <AdminSearch onOpenHit={onOpenHit} />}
           {environment === 'production' ? null : (
             <Tag color="warning" bordered={false}>
               {shellTexts.nonProductionEnvironment}
@@ -94,7 +116,12 @@ export function TopBar({ crumbs, environment, displayName, onLogout, onOpenUser 
             autoInsertSpace={false}
             disabled={loggingOut}
             aria-busy={loggingOut || undefined}
-            onClick={logout}
+            // The way out, not the page's action: it must not outshine the page's buttons.
+            style={{
+              fontWeight: 'normal',
+              ...(loggingOut ? {} : { color: token.colorTextSecondary }),
+            }}
+            onClick={() => guardLeave(logout)}
           >
             {shellTexts.logout}
           </Button>

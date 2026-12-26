@@ -1,6 +1,5 @@
-/* Workbench layout (design-hifi AdmDashboard*, spec §6): 4 columns at the wide tier, 3 at the
-   standard tier, 2 at the compact tier, 1 at the narrow tier; equal card heights; colours only
-   from @couli/ui-tokens variables. */
+/* Workbench layout (后台界面标准 §5): 4 columns from 1280 up, 2 at the compact tier, 1 at the narrow
+   tier, equal card heights. Viewport tiers come from the shell (layout/viewport.ts). */
 
 /* The workbench is a single menu above the groups (boards): its one-item group shows no title. */
 .admin-nav-menu > li:first-child:has(a[href$='/dashboard']) > div:first-child {
@@ -12,17 +11,6 @@
   flex-direction: column;
   gap: var(--space-3);
 }
-.dashboard-section-heading {
-  row-gap: 0;
-}
-.dashboard-page .dashboard-section-title,
-.dashboard-page .dashboard-title {
-  margin: 0;
-}
-.dashboard-small {
-  font-size: var(--font-size-caption);
-  line-height: var(--font-line-height-caption);
-}
 .dashboard-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -32,79 +20,19 @@
 .dashboard-grid-status {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-/* Viewport tiers come from the shell (layout/viewport.ts, html[data-admin-tier]). */
-html[data-admin-tier='standard'] .dashboard-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 html[data-admin-tier='compact'] .dashboard-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 html[data-admin-tier='narrow'] .dashboard-grid {
   grid-template-columns: minmax(0, 1fr);
 }
-.dashboard-page .dashboard-card {
-  height: 100%;
-  box-shadow: var(--shadow-card);
-}
-/* A to-do card with work waiting: a coloured leading edge, so it reads apart from the cards at 0
-   (those keep the plain card and a grey number; no opacity, the text stays readable). */
-.dashboard-page .dashboard-card-due {
-  border-inline-start: var(--space-1) solid var(--color-status-warning-text);
-}
 .dashboard-card-link {
   display: block;
   min-width: 0;
-  height: 100%;
-  color: inherit;
   text-decoration: none;
-  border-radius: var(--radius-panel);
-}
-.dashboard-card-link:hover {
-  color: inherit;
+  border-radius: var(--radius-small);
 }
 .dashboard-card-link:focus-visible {
   outline: var(--focus-width) solid var(--color-focus-ring);
   outline-offset: var(--focus-offset);
-}
-/* Whole-card links lift on hover (手感方案 ⑥, D10-1037): the floating shadow token. This rule must
-   outrank the resting card shadow above, which would otherwise hide the hover change. */
-.dashboard-page .dashboard-card-link:hover .dashboard-card,
-.dashboard-page .dashboard-card-link:focus-visible .dashboard-card {
-  box-shadow: var(--shadow-floating);
-}
-.dashboard-card-footer {
-  margin-top: var(--space-1);
-  font-size: var(--font-size-caption);
-  line-height: var(--font-line-height-caption);
-}
-.dashboard-enter {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--color-brand-emphasis);
-  white-space: nowrap;
-}
-.dashboard-tags {
-  min-height: 28px;
-}
-.dashboard-page .dashboard-failed-icon {
-  color: var(--color-status-error-text);
-}
-.dashboard-page .dashboard-detail {
-  display: block;
-  min-height: 1lh;
-}
-.dashboard-page .dashboard-tag {
-  margin-inline-end: 0;
-  border-radius: var(--radius-pill);
-  background-color: var(--color-background-muted);
-  color: var(--color-text-secondary);
-}
-.dashboard-page .dashboard-tag-ok {
-  background-color: var(--color-status-success-background);
-  color: var(--color-status-success-text);
-}
-.dashboard-page .dashboard-tag-warn {
-  background-color: var(--color-status-warning-background);
-  color: var(--color-status-warning-text);
 }

@@ -5,6 +5,7 @@
 // 这里不放文案。
 import { formatYuanAdmin, parseFen } from '@couli/money';
 import { recon_diff_status, type Schema } from '@couli/contracts-ts';
+import type { StatusColor } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
 import { PLATFORMS } from '../orders/model.ts';
@@ -52,6 +53,9 @@ function dictLabel(enumName: string, code: string, fallback: string): string {
   return typeof name === 'string' && name !== '' ? name : fallback;
 }
 
+/** An internal id; ref_id may also hold a month or a platform order number. */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** admin_dict.recon_diff_type.<code>, else the code. */
 export const typeLabel = (code: string): string => dictLabel('recon_diff_type', code, code);
 /** admin_dict.recon_diffs.source.<code>, else the code. */
@@ -59,13 +63,22 @@ export const sourceLabel = (code: string): string => dictLabel('recon_diffs.sour
 /** admin_dict.recon_diff_status.<code>, else the code. */
 export const statusLabel = (code: string): string => dictLabel('recon_diff_status', code, code);
 
-/** antd preset Tag colour by status (the text carries the meaning). */
-export function statusColor(code: ReconDiffStatus): string {
-  if (code === 'open') return 'warning';
-  if (code === 'processing') return 'processing';
-  if (code === 'closed') return 'default';
-  return 'success';
+interface StatusTone {
+  readonly label: string;
+  readonly color: StatusColor;
 }
+/** Tag of a difference's status (后台界面标准 §8). */
+export const DIFF_STATUS = {
+  open: { label: statusLabel('open'), color: 'warning' },
+  processing: { label: statusLabel('processing'), color: 'processing' },
+  adjusted: { label: statusLabel('adjusted'), color: 'success' },
+  written_off: { label: statusLabel('written_off'), color: 'success' },
+  closed: { label: statusLabel('closed'), color: 'default' },
+} satisfies Record<ReconDiffStatus, StatusTone>;
+
+/** What ref_type names; the code of an unlisted one is for the hover title. */
+export const refTypeLabel = (code: string): string =>
+  Object.hasOwn(t.refTypes, code) ? (t.refTypes[code] ?? t.otherRef) : t.otherRef;
 
 /** Only open / processing differences can be closed (closeAdminReconDiff). */
 export const closable = (status: ReconDiffStatus): boolean =>
@@ -116,6 +129,12 @@ export function blacklistDimensions(item: {
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
+}
+
+/** The order of an order-linked ref_id that carries more after a `#` (an event, dimensions). */
+export function compoundOrderKey(item: { ref_type: string; ref_id: string }): string | undefined {
+  const at = item.ref_type === 'order' ? item.ref_id.indexOf('#') : -1;
+  return at > 0 ? item.ref_id.slice(0, at) : undefined;
 }
 
 /** Console name of a blacklist dimension, else the code. */
@@ -228,6 +247,18 @@ export function draftFromSearch(search: string): Draft {
   const value = new URLSearchParams(search).get('status');
   const status = STATUSES.find((item) => item === value);
   return status === undefined ? EMPTY_DRAFT : { ...EMPTY_DRAFT, status };
+}
+
+/** The draft would send something else than the applied `filters`. */
+export function draftDiffers(draft: Draft, filters: Filters): boolean {
+  return (
+    draft.type !== filters.type ||
+    draft.source !== filters.source ||
+    draft.status !== filters.status ||
+    draft.periodFrom.trim() !== (filters.periodFrom ?? '') ||
+    draft.periodTo.trim() !== (filters.periodTo ?? '') ||
+    draft.refId.trim() !== (filters.refId ?? '')
+  );
 }
 
 const PERIOD = /^[0-9]{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?$/;

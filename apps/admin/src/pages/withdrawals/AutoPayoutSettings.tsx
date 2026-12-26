@@ -3,7 +3,7 @@
 // withdraw.auto_payout.*；持 switch.* 任一时读 GET /admin/v1/kill-switches，只读显示总开关
 // withdraw.auto_payout.enabled 的状态并放【去紧急开关页】（本页不发任何开关写请求、无开关控件，D10-2375 ①）；
 // 不持 switch.* 时不请求开关列表、总开关显示无权限查看。
-// 分组：「自动到账设置」按花卷云 ①–⑧ 的顺序；⑨ ⑫ 另列「本系统附加」并注明花卷云无此项；⑤ ⑥ 只读「不自动到账」；
+// 分组：「自动到账设置」内按花卷云 ①–⑧ 的顺序分五段（不写编号）；⑨ ⑫ 另列「本系统附加」并注明花卷云无此项；⑤ ⑥ 只读「不自动到账」；
 // 「开启前置检查」只列四个条目、不显示满足与否；不做配置历史与【恢复默认值】（D10-2017）。
 // 写：【保存】只送改过的键，一次 POST /admin/v1/config-items/batch {items:[{key,value,expected_version}]}；
 // config.business 为 totp 档动态码，凭证一次性，每次保存都重新要动态码。成功后以回答的新 version 刷新。
@@ -33,18 +33,20 @@ import {
   Alert,
   Button,
   Card,
-  Divider,
+  Col,
   Flex,
   Form,
   Input,
   Modal,
-  Result,
+  Row,
   Switch,
   Typography,
   theme,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { endsSession, useUnknownMarker } from '../../components/unknown-marker/index.ts';
 import { useUnsavedFlag } from '../../components/unsaved/index.ts';
@@ -90,6 +92,12 @@ import {
 } from './model.ts';
 
 const t = withdrawalsTexts.autoPayout;
+/** Stays at the bottom edge of the scrolling content area, over its padding. */
+const SAVE_BAR = {
+  position: 'sticky',
+  bottom: 'calc(-1 * var(--space-6))',
+  zIndex: 1,
+} as const;
 const FORBIDDEN = 10403;
 const INVALID = 20001;
 const CONFLICT = 20902;
@@ -426,6 +434,10 @@ export function AutoPayoutSettings({
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const checkedRef = useRef<readonly AutoPayoutItem[] | undefined>(undefined);
   const markerRef = useRef(marker);
+  const formRef = useRef<HTMLDivElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  /** How many times 【保存】 was stopped by the field checks. */
+  const [refused, setRefused] = useState(0);
   useEffect(() => {
     markerRef.current = marker;
   }, [marker]);
@@ -575,6 +587,20 @@ export function AutoPayoutSettings({
   const checked = checkDraft(items, draft);
   const changed = 'entries' in checked ? checked.entries.length : 0;
   const hasErrors = 'errors' in checked;
+  const errorCount = 'errors' in checked ? Object.keys(checked.errors).length : 0;
+  // 【保存】 stays in view while the notices and the marked fields may be scrolled away.
+  // jsdom has no scrollIntoView.
+  const unresolved = phase === 'unknown' || phase === 'rechecking';
+  useEffect(() => {
+    if (unresolved || notice !== undefined)
+      noticeRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [unresolved, notice]);
+  useEffect(() => {
+    if (refused > 0)
+      formRef.current
+        ?.querySelector('[aria-invalid="true"]')
+        ?.scrollIntoView?.({ block: 'center' });
+  }, [refused]);
   // F1-08cv: leaving through the sidebar or the top-bar search is confirmed by the shell, closing
   // or reloading the page by the browser.
   const unsaved = hasUnsavedInput(items, draft);
@@ -611,6 +637,7 @@ export function AutoPayoutSettings({
         marks[key as AutoPayoutKey] = ERROR_TEXT[error];
       setErrors(marks);
       setNotice(undefined);
+      setRefused((value) => value + 1);
       return;
     }
     if (result.entries.length === 0) {
@@ -880,97 +907,102 @@ export function AutoPayoutSettings({
   };
 
   if (load === 'forbidden')
-    return <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />;
+    return (
+      <Card>
+        <Forbidden name={t.mainGroup} />
+      </Card>
+    );
   if (load === 'failed' && items.length === 0)
     return (
-      <Result
-        status="error"
-        title={t.loadFailedTitle}
-        subTitle={t.loadFailedDescription}
-        extra={
-          <Button
-            type="primary"
-            onClick={() => {
-              setLoad('loading');
-              setAttempt((value) => value + 1);
-            }}
-          >
-            {t.retry}
-          </Button>
-        }
-      />
+      <Card>
+        <ListFailed
+          name={t.mainGroup}
+          onRetry={() => {
+            setLoad('loading');
+            setAttempt((value) => value + 1);
+          }}
+        />
+      </Card>
     );
   if (load === 'loading' && items.length === 0)
     return (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
+      <Card>
+        <FirstLoad rows={8} />
+      </Card>
     );
 
   return (
     <Flex vertical gap={16}>
-      {phase === 'unknown' || phase === 'rechecking' ? (
-        <Alert
-          type="warning"
-          showIcon
-          message={t.unknownTitle}
-          description={
-            <Flex vertical gap={8}>
-              <span>{t.unknown}</span>
-              {unknownNote === undefined ? null : <span>{unknownNote}</span>}
-              <Flex gap={8} wrap>
-                <Button
-                  autoInsertSpace={false}
-                  type="primary"
-                  disabled={phase !== 'unknown' || cooling}
-                  onClick={retry}
-                >
-                  {t.unknownRetry}
-                </Button>
-                <Button autoInsertSpace={false} disabled={phase !== 'unknown'} onClick={recheck}>
-                  {t.unknownRecheck}
-                </Button>
-                {mayAbandon ? (
-                  <Button
-                    autoInsertSpace={false}
-                    danger
-                    disabled={phase !== 'unknown'}
-                    onClick={() => {
-                      if (phaseRef.current === 'unknown') setConfirmAbandon(true);
-                    }}
-                  >
-                    {t.abandon}
-                  </Button>
-                ) : null}
-              </Flex>
-            </Flex>
-          }
-        />
-      ) : null}
-      {notice === undefined ? null : (
-        <Alert
-          type={notice.type}
-          showIcon
-          message={notice.text}
-          {...(stale && notice.type === 'error'
-            ? {
-                action: (
-                  <Button
-                    autoInsertSpace={false}
-                    size="small"
-                    loading={phase === 'refreshing'}
-                    disabled={phase !== 'edit' && phase !== 'refreshing'}
-                    onClick={refresh}
-                  >
-                    {t.refresh}
-                  </Button>
-                ),
+      {unresolved || notice !== undefined ? (
+        <Flex vertical gap={16} ref={noticeRef}>
+          {unresolved ? (
+            <Alert
+              type="warning"
+              showIcon
+              message={t.unknownTitle}
+              description={
+                <Flex vertical gap={8}>
+                  <span>{t.unknown}</span>
+                  {unknownNote === undefined ? null : <span>{unknownNote}</span>}
+                  <Flex gap={8} wrap>
+                    <Button
+                      autoInsertSpace={false}
+                      type="primary"
+                      disabled={phase !== 'unknown' || cooling}
+                      onClick={retry}
+                    >
+                      {t.unknownRetry}
+                    </Button>
+                    <Button
+                      autoInsertSpace={false}
+                      disabled={phase !== 'unknown'}
+                      onClick={recheck}
+                    >
+                      {t.unknownRecheck}
+                    </Button>
+                    {mayAbandon ? (
+                      <Button
+                        autoInsertSpace={false}
+                        danger
+                        disabled={phase !== 'unknown'}
+                        onClick={() => {
+                          if (phaseRef.current === 'unknown') setConfirmAbandon(true);
+                        }}
+                      >
+                        {t.abandon}
+                      </Button>
+                    ) : null}
+                  </Flex>
+                </Flex>
               }
-            : {})}
-        />
-      )}
+            />
+          ) : null}
+          {notice === undefined ? null : (
+            <Alert
+              type={notice.type}
+              showIcon
+              message={notice.text}
+              {...(stale && notice.type === 'error'
+                ? {
+                    action: (
+                      <Button
+                        autoInsertSpace={false}
+                        size="small"
+                        loading={phase === 'refreshing'}
+                        disabled={phase !== 'edit' && phase !== 'refreshing'}
+                        onClick={refresh}
+                      >
+                        {t.refresh}
+                      </Button>
+                    ),
+                  }
+                : {})}
+            />
+          )}
+        </Flex>
+      ) : null}
       <Form layout="vertical" component="div" disabled={locked}>
-        <Flex vertical gap={16}>
+        <Flex vertical gap={16} ref={formRef}>
           <MainGroup
             items={items}
             draft={draft}
@@ -982,7 +1014,7 @@ export function AutoPayoutSettings({
             onSwitches={() => void navigate(SWITCHES_ROUTE)}
           />
           <ExtraGroup items={items} draft={draft} errors={errors} locked={locked} onEdit={edit} />
-          <Card title={t.checksTitle} size="small">
+          <Card title={t.checksTitle}>
             <Typography.Paragraph type="secondary">{t.checksIntro}</Typography.Paragraph>
             <ul style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
               {t.checks.map((check) => (
@@ -990,7 +1022,20 @@ export function AutoPayoutSettings({
               ))}
             </ul>
           </Card>
-          <Flex gap={8} align="center">
+          <Flex
+            align="center"
+            justify="space-between"
+            gap={16}
+            style={{
+              ...SAVE_BAR,
+              padding: `${token.paddingSM}px ${token.paddingLG}px`,
+              background: token.colorBgElevated,
+              borderBlockStart: `1px solid ${token.colorBorderSecondary}`,
+            }}
+          >
+            <Typography.Text type={hasErrors ? 'danger' : 'secondary'}>
+              {hasErrors ? t.invalidCount(errorCount) : t.changedCount(changed)}
+            </Typography.Text>
             <Button
               autoInsertSpace={false}
               type="primary"
@@ -1003,10 +1048,12 @@ export function AutoPayoutSettings({
         </Flex>
       </Form>
       <Modal
+        {...DIALOG_PROPS}
         open={confirmAbandon && phase === 'unknown'}
+        width={DIALOG.confirm}
+        styles={{ body: DIALOG_BODY }}
         title={t.abandonTitle}
         destroyOnHidden
-        maskClosable={false}
         onCancel={() => setConfirmAbandon(false)}
         footer={
           <Flex justify="end" gap={8}>
@@ -1019,7 +1066,7 @@ export function AutoPayoutSettings({
           </Flex>
         }
       >
-        <Typography.Paragraph>{t.abandonConfirm}</Typography.Paragraph>
+        <Alert type="warning" showIcon message={t.abandonConfirm} />
       </Modal>
       <StepUpModal
         open={phase === 'verify'}
@@ -1058,17 +1105,31 @@ function Missing(): ReactElement {
   return <Typography.Text type="warning">{t.missing}</Typography.Text>;
 }
 
-/** A step title of a group (①–⑫); plain text, not a heading. */
-function Step({ children }: { readonly children: ReactNode }): ReactElement {
-  const { token } = theme.useToken();
+/** A titled part of 「自动到账设置」, with the one hint its fields share. */
+function Part(props: {
+  readonly title: string;
+  readonly hint?: string;
+  readonly children: ReactNode;
+}): ReactElement {
   return (
-    <Divider orientation="left" orientationMargin={0} plain style={{ marginBlock: token.marginXS }}>
-      <Typography.Text strong>{children}</Typography.Text>
-    </Divider>
+    <section aria-label={props.title}>
+      <Typography.Title level={5} style={{ marginBlock: '0 var(--space-3)' }}>
+        {props.title}
+      </Typography.Title>
+      {props.hint === undefined ? null : (
+        <Typography.Paragraph type="secondary">{props.hint}</Typography.Paragraph>
+      )}
+      <Row gutter={24}>{props.children}</Row>
+    </section>
   );
 }
 
-/** A read-only field: its label and its value side by side (no control). */
+const HALF = { xs: 24, md: 12 } as const;
+const THIRD = { xs: 24, md: 8 } as const;
+/** Every control of the form ends at the same edge. */
+const CONTROL = { width: '100%', maxWidth: 360 } as const;
+
+/** A read-only field, laid out as a form item: its label above its value (no control). */
 function ReadOnly(props: {
   readonly label: string;
   readonly value: string;
@@ -1076,15 +1137,11 @@ function ReadOnly(props: {
 }): ReactElement {
   const { token } = theme.useToken();
   return (
-    <Flex vertical gap={4} style={{ marginBottom: token.marginSM }}>
-      <div>
-        <span style={{ color: token.colorTextSecondary }}>{props.label}</span>
-        <span style={{ marginInlineStart: token.marginSM, fontWeight: 500 }}>{props.value}</span>
-      </div>
+    <Flex vertical gap={8} style={{ marginBottom: token.marginLG }}>
+      <div>{props.label}</div>
+      <Typography.Text strong>{props.value}</Typography.Text>
       {props.note === undefined ? null : (
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {props.note}
-        </Typography.Text>
+        <Typography.Text type="secondary">{props.note}</Typography.Text>
       )}
     </Flex>
   );
@@ -1095,7 +1152,8 @@ function TextField(
   props: GroupProps & {
     readonly field: AutoPayoutKey;
     readonly label: string;
-    readonly hint: string;
+    /** Left out when the part shows one hint for all its fields. */
+    readonly hint?: string;
     readonly inputMode: 'decimal' | 'numeric';
   },
 ): ReactElement {
@@ -1112,8 +1170,20 @@ function TextField(
       htmlFor={id}
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
-      extra={item === undefined ? <Missing /> : unset ? t.unsetWith(hint) : hint}
-      style={{ marginBottom: token.margin }}
+      extra={
+        item === undefined ? (
+          <Missing />
+        ) : unset ? (
+          hint === undefined ? (
+            t.unset
+          ) : (
+            t.unsetWith(hint)
+          )
+        ) : (
+          hint
+        )
+      }
+      style={{ marginBottom: token.marginLG }}
     >
       <Input
         id={id}
@@ -1127,7 +1197,7 @@ function TextField(
             ? { placeholder: t.selectPlaceholder }
             : {})}
         aria-invalid={error === undefined ? undefined : true}
-        style={{ maxWidth: 240 }}
+        style={CONTROL}
         onChange={(event) => onEdit(field, event.target.value)}
       />
     </Form.Item>
@@ -1156,7 +1226,7 @@ function FlagField(
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
       extra={item === undefined ? <Missing /> : unset ? t.unsetWith(hint) : hint}
-      style={{ marginBottom: token.margin }}
+      style={{ marginBottom: token.marginLG }}
     >
       <Switch
         id={id}
@@ -1195,7 +1265,7 @@ function TimeField(
       validateStatus={error === undefined ? '' : 'error'}
       help={error}
       {...(item === undefined ? { extra: <Missing /> } : unset ? { extra: t.unset } : {})}
-      style={{ marginBottom: token.margin }}
+      style={{ marginBottom: token.marginLG }}
     >
       <select
         id={id}
@@ -1203,9 +1273,11 @@ function TimeField(
         disabled={disabled}
         aria-invalid={error === undefined ? undefined : true}
         style={{
-          minWidth: 160,
-          height: token.controlHeight,
-          paddingInline: token.paddingSM,
+          ...CONTROL,
+          // The height of the theme's Input; the browser adds its own inset to the text.
+          height: token.controlHeight + token.paddingXXS,
+          font: 'inherit',
+          paddingInline: token.paddingXS,
           borderRadius: token.borderRadius,
           border: `1px solid ${error === undefined ? token.colorBorder : token.colorError}`,
           background: disabled ? token.colorBgContainerDisabled : token.colorBgContainer,
@@ -1249,87 +1321,102 @@ function MainGroup(
   const L = t.labels;
   const H = t.hints;
   return (
-    <Card title={t.mainGroup} size="small">
-      <Step>{t.steps.master}</Step>
-      <ReadOnly label={L.master} value={masterText(master)} note={t.masterNote} />
-      {canReadMaster ? (
-        <div style={{ marginBottom: token.margin }}>
-          <Button autoInsertSpace={false} size="small" onClick={onSwitches}>
-            {t.switchEntry}
-          </Button>
-        </div>
-      ) : null}
-      <Step>{t.steps.amount}</Step>
-      <TextField
-        {...group}
-        field={AUTO_KEY.maxAmount}
-        label={L.maxAmount}
-        hint={H.maxAmount}
-        inputMode="decimal"
-      />
-      <Step>{t.steps.window}</Step>
-      <FlagField
-        {...group}
-        field={AUTO_KEY.windowLimit}
-        label={L.windowLimit}
-        hint={H.windowLimit}
-      />
-      <Flex gap={16} wrap>
-        <TimeField
-          {...group}
-          field={AUTO_KEY.windowStart}
-          label={L.windowStart}
-          fallback={DEFAULT_STARTS}
-        />
-        <TimeField
-          {...group}
-          field={AUTO_KEY.windowEnd}
-          label={L.windowEnd}
-          fallback={DEFAULT_ENDS}
-        />
+    <Card title={t.mainGroup}>
+      <Flex vertical gap={16}>
+        <Part title={t.parts.master}>
+          <Col span={24}>
+            <ReadOnly label={L.master} value={masterText(master)} note={t.masterNote} />
+            {canReadMaster ? (
+              <Button
+                autoInsertSpace={false}
+                style={{ marginBottom: token.margin }}
+                onClick={onSwitches}
+              >
+                {t.switchEntry}
+              </Button>
+            ) : null}
+          </Col>
+        </Part>
+        <Part title={t.parts.amount}>
+          <Col {...HALF}>
+            <TextField
+              {...group}
+              field={AUTO_KEY.maxAmount}
+              label={L.maxAmount}
+              hint={H.maxAmount}
+              inputMode="decimal"
+            />
+          </Col>
+          <Col {...HALF}>
+            <FlagField
+              {...group}
+              field={AUTO_KEY.windowLimit}
+              label={L.windowLimit}
+              hint={H.windowLimit}
+            />
+          </Col>
+          <Col {...HALF}>
+            <TimeField
+              {...group}
+              field={AUTO_KEY.windowStart}
+              label={L.windowStart}
+              fallback={DEFAULT_STARTS}
+            />
+          </Col>
+          <Col {...HALF}>
+            <TimeField
+              {...group}
+              field={AUTO_KEY.windowEnd}
+              label={L.windowEnd}
+              fallback={DEFAULT_ENDS}
+            />
+          </Col>
+        </Part>
+        <Part title={t.parts.conditions}>
+          <Col {...THIRD}>
+            <FlagField
+              {...group}
+              field={AUTO_KEY.firstLimit}
+              label={L.firstLimit}
+              hint={H.firstLimit}
+            />
+          </Col>
+          <Col {...THIRD}>
+            <ReadOnly label={L.frozen} value={t.noAuto} />
+          </Col>
+          <Col {...THIRD}>
+            <ReadOnly label={L.sameDay} value={t.noAuto} />
+          </Col>
+        </Part>
+        <Part title={t.parts.counts} hint={H.count}>
+          {(
+            [
+              [AUTO_KEY.payeeDaily, L.payeeDaily],
+              [AUTO_KEY.payeeMonthly, L.payeeMonthly],
+              [AUTO_KEY.userDaily, L.userDaily],
+              [AUTO_KEY.userMonthly, L.userMonthly],
+            ] as const
+          ).map(([field, label]) => (
+            <Col key={field} {...HALF}>
+              <TextField {...group} field={field} label={label} inputMode="numeric" />
+            </Col>
+          ))}
+        </Part>
+        <Part title={t.parts.warn} hint={H.warn}>
+          {(
+            [
+              [AUTO_KEY.warnRate, L.warnRate],
+              [AUTO_KEY.warnOrders, L.warnOrders],
+              [AUTO_KEY.warnInvalid, L.warnInvalid],
+              [AUTO_KEY.warnReceived, L.warnReceived],
+            ] as const
+          ).map(([field, label]) => (
+            <Col key={field} {...HALF}>
+              <TextField {...group} field={field} label={label} inputMode="decimal" />
+            </Col>
+          ))}
+        </Part>
       </Flex>
-      <Step>{t.steps.first}</Step>
-      <FlagField {...group} field={AUTO_KEY.firstLimit} label={L.firstLimit} hint={H.firstLimit} />
-      <Step>{t.steps.frozen}</Step>
-      <ReadOnly label={L.frozen} value={t.noAuto} note={t.noAutoNote} />
-      <Step>{t.steps.sameDay}</Step>
-      <ReadOnly label={L.sameDay} value={t.noAuto} note={t.noAutoNote} />
-      <Step>{t.steps.counts}</Step>
-      {(
-        [
-          [AUTO_KEY.payeeDaily, L.payeeDaily],
-          [AUTO_KEY.payeeMonthly, L.payeeMonthly],
-          [AUTO_KEY.userDaily, L.userDaily],
-          [AUTO_KEY.userMonthly, L.userMonthly],
-        ] as const
-      ).map(([field, label]) => (
-        <TextField
-          key={field}
-          {...group}
-          field={field}
-          label={label}
-          hint={H.count}
-          inputMode="numeric"
-        />
-      ))}
-      <Step>{t.steps.warn}</Step>
-      {(
-        [
-          [AUTO_KEY.warnRate, L.warnRate],
-          [AUTO_KEY.warnOrders, L.warnOrders],
-          [AUTO_KEY.warnInvalid, L.warnInvalid],
-          [AUTO_KEY.warnReceived, L.warnReceived],
-        ] as const
-      ).map(([field, label]) => (
-        <TextField
-          key={field}
-          {...group}
-          field={field}
-          label={label}
-          hint={H.warn}
-          inputMode="decimal"
-        />
-      ))}
     </Card>
   );
 }
@@ -1357,9 +1444,7 @@ function ExtraGroup(props: GroupProps): ReactElement {
     minHeight: token.controlHeightSM,
   } as const;
   return (
-    <Card title={t.extraGroup} size="small">
-      <Typography.Paragraph type="secondary">{t.extraNote}</Typography.Paragraph>
-      <Step>{t.steps.platform}</Step>
+    <Card title={t.extraGroup}>
       <TextField
         {...props}
         field={AUTO_KEY.platformDaily}
@@ -1367,7 +1452,6 @@ function ExtraGroup(props: GroupProps): ReactElement {
         hint={t.hints.platformDaily}
         inputMode="decimal"
       />
-      <Step>{t.steps.flags}</Step>
       <Form.Item
         label={L.riskFlags}
         validateStatus={error === undefined ? '' : 'error'}
@@ -1383,7 +1467,15 @@ function ExtraGroup(props: GroupProps): ReactElement {
         }
         style={{ marginBottom: 0 }}
       >
-        <Flex wrap gap={token.marginMD}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            columnGap: token.margin,
+            rowGap: token.marginXS,
+            paddingBottom: token.paddingXS,
+          }}
+        >
           {RISK_FLAGS.map((code) =>
             code === FIXED_FLAG ? (
               // blacklist_hit is checked on every decision: always ticked, cannot be removed.
@@ -1404,7 +1496,7 @@ function ExtraGroup(props: GroupProps): ReactElement {
               </label>
             ),
           )}
-        </Flex>
+        </div>
       </Form.Item>
     </Card>
   );

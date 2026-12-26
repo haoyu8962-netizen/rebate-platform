@@ -21,8 +21,9 @@ html[data-admin-tier='narrow'] .admin-search .admin-search-input {
 .admin-search-listbox:focus {
   outline: none;
 }
-.admin-search-listbox:focus-visible {
-  outline: 2px solid var(--color-brand-primary);
+/* The list holds the focus; the ring marks the option Enter opens. */
+.admin-search-listbox:focus-visible [aria-selected='true'] {
+  outline: var(--focus-width) solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 .admin-search-head {
@@ -45,7 +46,6 @@ html[data-admin-tier='narrow'] .admin-search .admin-search-input {
   flex: none;
   margin-inline-end: 0;
 }
-.admin-search-truncated,
-.admin-search-foot {
+.admin-search-truncated {
   padding: 10px 16px;
 }

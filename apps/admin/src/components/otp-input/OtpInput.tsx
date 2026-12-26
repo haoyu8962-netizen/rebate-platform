@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { Alert, Flex, Input, Typography, type InputRef } from 'antd';
+import { useDigitCapture } from './useDigitCapture.ts';
 import './otp-input.css';
 
 export const OTP_LENGTH = 6;
@@ -18,9 +19,15 @@ export interface OtpInputProps {
   value: string;
   onChange(value: string): void;
   label: string;
-  hint: string;
+  hint?: string | undefined;
+  /** Id of a text already on the page that says what to type, instead of a hint. */
+  describedBy?: string | undefined;
+  /** The cells share the width of the container (antd Button's `block`). */
+  block?: boolean;
   autoFocus?: boolean;
   invalid?: boolean;
+  /** While a code is being checked. */
+  disabled?: boolean;
   /** Error line under the cells (antd Alert, `role=alert`), linked to the input with the hint. */
   error?: string | undefined;
   inputRef?: Ref<HTMLInputElement>;
@@ -38,15 +45,34 @@ export function sanitizeOtp(raw: string): string {
  * six decorative cells (规划/03 §9.1–9.2). Pasted text is cleaned before maxlength can cut it.
  */
 export function OtpInput(props: OtpInputProps): ReactElement {
-  const { value, onChange, label, hint, autoFocus, invalid, error, inputRef, onEnter } = props;
+  const {
+    value,
+    onChange,
+    label,
+    hint,
+    describedBy: outsideId,
+    block = false,
+    autoFocus,
+    invalid,
+    disabled = false,
+    error,
+    inputRef,
+    onEnter,
+  } = props;
   const inputId = useId();
   const hintId = useId();
   const errorId = useId();
   const [focused, setFocused] = useState(false);
+  // Disabling a focused input drops its focus without a blur event.
+  if (disabled && focused) setFocused(false);
   const antdRef = useRef<InputRef>(null);
   // Callers keep a plain HTMLInputElement ref (focus after a wrong code).
   useImperativeHandle(inputRef, () => antdRef.current?.input as HTMLInputElement, []);
+  const elementRef = useRef<HTMLInputElement>(null);
+  useImperativeHandle(elementRef, () => antdRef.current?.input as HTMLInputElement, []);
+  useDigitCapture(elementRef);
   const digits = sanitizeOtp(value);
+  const describedBy = [error && errorId, outsideId, hint && hintId].filter(Boolean).join(' ');
   const active = Math.min(digits.length, OTP_LENGTH - 1);
 
   function handleChange(event: ChangeEvent<HTMLInputElement>): void {
@@ -69,7 +95,13 @@ export function OtpInput(props: OtpInputProps): ReactElement {
   }
 
   return (
-    <Flex vertical align="center" gap="small" className="otp-input">
+    <Flex
+      vertical
+      align="center"
+      gap="small"
+      className="otp-input"
+      data-block={block ? '' : undefined}
+    >
       <div className="otp-input-field">
         <label htmlFor={inputId} className="otp-input-label">
           {label}
@@ -97,9 +129,10 @@ export function OtpInput(props: OtpInputProps): ReactElement {
           maxLength={OTP_LENGTH}
           value={digits}
           autoFocus={autoFocus}
+          disabled={disabled}
           status={invalid ? 'error' : ''}
           aria-invalid={invalid ? true : undefined}
-          aria-describedby={error === undefined ? hintId : `${errorId} ${hintId}`}
+          aria-describedby={describedBy === '' ? undefined : describedBy}
           onChange={handleChange}
           onPaste={handlePaste}
           onKeyDown={handleKeyDown}
@@ -108,9 +141,11 @@ export function OtpInput(props: OtpInputProps): ReactElement {
         />
       </div>
       {error === undefined ? null : <Alert id={errorId} type="error" showIcon message={error} />}
-      <Typography.Text id={hintId} type="secondary" className="otp-input-hint">
-        {hint}
-      </Typography.Text>
+      {hint === undefined ? null : (
+        <Typography.Text id={hintId} type="secondary" className="otp-input-hint">
+          {hint}
+        </Typography.Text>
+      )}
     </Flex>
   );
 }

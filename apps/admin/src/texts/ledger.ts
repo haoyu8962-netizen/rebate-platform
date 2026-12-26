@@ -5,10 +5,6 @@
 // 编码，所以这里不写这些名字。错误措辞按 contracts/error-codes.yaml。
 export const ledgerTexts = {
   title: '余额流水',
-  dash: '—',
-  query: '查询',
-  reset: '重置',
-  retry: '重试',
   exportsEntry: '导出记录',
   /** F1-08fb: adminCreateExport resource=ledger with the applied user and filters. */
   export: {
@@ -25,21 +21,18 @@ export const ledgerTexts = {
   },
   uid: {
     label: '用户 UID',
-    placeholder: '输入用户 UID 后点【查询】',
+    placeholder: '完整用户 UID',
     required: '请输入用户 UID',
     /** 20001 data.fields=[user_id]: unknown, malformed or of another app. */
     unknown: 'UID 不存在或格式不对',
+    before: '输入用户 UID 后查看资金摘要与流水',
   },
   forbiddenTitle: '无权限查看余额流水',
   forbiddenDescription: '当前账号没有资金查看权限点（fund.view 或 user.lookup），请联系超管勾选。',
-  readOnlyNotice: '本页只读：查看单个用户的资金摘要与余额流水，不能在这里改动余额。',
   summary: {
     title: '资金摘要',
     /** F1-08fe: opens the user detail (/users) of the queried user. */
     viewUser: '查看用户详情',
-    loading: '资金摘要加载中…',
-    failed: '资金摘要加载失败',
-    failedHint: '网络错误或服务异常，点【重试】重新读取资金摘要。',
     userId: '用户 UID',
     available: '可用余额',
     frozen: '冻结金额',
@@ -50,13 +43,7 @@ export const ledgerTexts = {
     holdJoiner: '、',
   },
   list: {
-    title: '流水明细',
-    loading: '余额流水加载中…',
-    failed: '余额流水加载失败',
-    failedHint: '网络错误或服务异常，点【重试】按当前条件重新读取。',
     invalid: '查询条件不正确，请核对后再查。',
-    empty: '暂无余额流水',
-    total: (total: number): string => `共 ${total} 条`,
   },
   filter: {
     ledgerType: '流水类型',
@@ -66,9 +53,8 @@ export const ledgerTexts = {
     dateTo: '会计日止',
     ref: '业务单号',
     all: '全部',
-    subTypePlaceholder: '编码，如 INDIRECT',
-    datePlaceholder: 'YYYY-MM-DD',
-    refPlaceholder: '订单号或提现单号等',
+    subTypePlaceholder: '子类型编码',
+    refPlaceholder: '完整订单号或提现单号',
     dateInvalid: '日期写成 YYYY-MM-DD',
     dateRange: '会计日起不能晚于会计日止',
   },

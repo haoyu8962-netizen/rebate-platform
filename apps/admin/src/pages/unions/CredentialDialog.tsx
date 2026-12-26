@@ -2,9 +2,10 @@
 // → 动态码 → PUT …/{union_account_id}/credential。凭据在发出请求时就从输入框清空，任何地方都不
 // 回显；只有 10003 重新验证后的那一次重发还会用到它。成功后用响应里的账号行更新列表。
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -14,7 +15,8 @@ import {
   codeOf,
   credentialUrl,
   fieldsOf,
-  isNetwork,
+  refusalType,
+  outcomeUnknown,
   type UnionAccount,
   fieldStatus,
 } from './model.ts';
@@ -41,6 +43,8 @@ export function CredentialDialog({
   const expiresId = useId();
   const reasonId = useId();
   const [credential, setCredential] = useState('');
+  /** Edits of the credential, for the discard question: the text itself is kept nowhere else. */
+  const [credentialEdits, setCredentialEdits] = useState(0);
   const [expires, setExpires] = useState('');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
@@ -97,7 +101,7 @@ export function CredentialDialog({
         return;
       }
       if (code === 10403) setMessage(t.noPermissionAction);
-      else if (isNetwork(cause)) setMessage(t.networkUnknown);
+      else if (outcomeUnknown(cause)) setMessage(t.networkUnknown);
       else setMessage(t.failed);
     }
   };
@@ -126,47 +130,65 @@ export function CredentialDialog({
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
+  const noted = expires !== '' || reason !== '';
+  // 只填了凭据时【取消】直接关闭并清掉（AC-F1-10ga-MANUAL#4）；结果未知后直接关闭，又改过才问。
+  const discard = useDiscard({
+    dirty: noted,
+    unanswered: message === t.networkUnknown,
+    content: JSON.stringify([expires, reason, credentialEdits]),
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   // 动态码对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
     <Modal
       open
-      centered
-      width={520}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.credential.title(account.account_name)}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onClose}
-      footer={[
-        <Button key="cancel" onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {t.credential.submit}
-        </Button>,
-      ]}
+      closable={!busy}
+      keyboard={!busy && credential === '' && !noted}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
+            {t.credential.submit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-          {t.credential.intro}
-        </Typography.Paragraph>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {message === undefined ? null : (
+          <Alert type={refusalType(message)} showIcon message={message} />
+        )}
         <Form layout="vertical" component={false}>
-          <Form.Item label={t.credential.label} htmlFor={credentialId} {...item('credential')}>
+          <Form.Item
+            label={t.credential.label}
+            htmlFor={credentialId}
+            required
+            {...item('credential')}
+          >
             <Input.Password
               id={credentialId}
               value={credential}
               visibilityToggle={false}
               autoComplete="off"
               placeholder={t.credential.placeholder}
-              onChange={(event) => setCredential(event.target.value)}
+              onChange={(event) => {
+                setCredential(event.target.value);
+                setCredentialEdits((count) => count + 1);
+                setErrors((previous) => {
+                  const next = { ...previous };
+                  delete next.credential;
+                  return next;
+                });
+              }}
             />
           </Form.Item>
           <Form.Item
@@ -177,6 +199,8 @@ export function CredentialDialog({
           >
             <Input
               id={expiresId}
+              // Native on purpose: a DatePicker parses in the browser's time zone, which can drop a
+              // valid Beijing time (daylight saving).
               type="datetime-local"
               step={1}
               value={expires}

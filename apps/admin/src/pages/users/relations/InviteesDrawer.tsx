@@ -6,9 +6,7 @@ import { useDataProvider } from '@refinedev/core';
 import {
   Button,
   Drawer,
-  Empty,
   Flex,
-  Result,
   Table,
   Typography,
   theme,
@@ -16,10 +14,20 @@ import {
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
+import { DRAWER, drawerWidth } from '../../../components/dialog/index.ts';
+import { IdText } from '../../../components/id-text/index.ts';
+import { FirstLoad, ListEmpty, ListFailed } from '../../../components/list-state/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  actionsColumn,
+  tablePreset,
+  timeColumn,
+} from '../../../components/table-preset/index.ts';
+import { delayedLoading, useLoadingClock } from '../../../motion.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { beijingTime } from '../model.ts';
 import type { InviteesDrawerProps } from './types.ts';
-import { delayedLoading, useLoadingClock } from '../../../motion.ts';
 
 const t = usersTexts.relations.invitees;
 const USERS_URL = '/admin/v1/users';
@@ -105,100 +113,87 @@ export function InviteesDrawer({
     setPaging({ page, size });
   };
 
-  const code = { fontFamily: token.fontFamilyCode } as const;
   const columns: TableColumnsType<Invitee> = [
     {
       key: 'uid',
       title: t.columns.uid,
-      render: (_, row) => (
-        <Button
-          type="link"
-          size="small"
-          aria-label={t.open(row.user_id)}
-          style={{ paddingInline: 0, height: 'auto', ...code }}
-          onClick={() => onOpenUser(row.user_id)}
-        >
-          {row.user_id}
-        </Button>
-      ),
+      width: COL.id,
+      render: (_, row) => <IdText value={row.user_id} />,
     },
-    { key: 'nickname', title: t.columns.nickname, render: (_, row) => row.nickname },
+    { key: 'nickname', title: t.columns.nickname, dataIndex: 'nickname', ellipsis: true },
     {
       key: 'phone',
       title: t.columns.phone,
-      width: 120,
+      width: 128,
       render: (_, row) => row.phone_masked ?? usersTexts.dash,
     },
+    { key: 'level', title: t.columns.level, dataIndex: 'level', width: 64 },
     {
       key: 'registeredAt',
       title: t.columns.registeredAt,
-      width: 150,
+      ...timeColumn<Invitee>('full'),
       render: (_, row) => beijingTime(row.registered_at),
     },
-    { key: 'level', title: t.columns.level, width: 64, render: (_, row) => row.level },
+    {
+      key: 'actions',
+      title: t.columns.actions,
+      ...actionsColumn<Invitee>(1, (row) => (
+        <Button
+          {...ROW_ACTION}
+          aria-label={t.openName(row.user_id)}
+          onClick={() => onOpenUser(row.user_id)}
+        >
+          {t.open}
+        </Button>
+      )),
+    },
   ];
 
-  const title = (
-    <Flex vertical gap={4}>
-      <span>{t.title(userId)}</span>
-      <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM, fontWeight: 400 }}>
-        {total === undefined ? t.summary : `${t.count(total)} · ${t.summary}`}
-      </Typography.Text>
-    </Flex>
-  );
+  let body: ReactElement;
+  if (status === 'failed') body = <ListFailed name={t.title} onRetry={retry} />;
+  else if (total === undefined) body = <FirstLoad />;
+  else if (total === 0) body = <ListEmpty name={t.title} description={t.empty} />;
+  else
+    body = (
+      <Table<Invitee>
+        aria-label={t.title}
+        rowKey="user_id"
+        columns={columns}
+        dataSource={items}
+        loading={delayedLoading(status === 'loading', loadingClock)}
+        {...tablePreset({
+          minWidth: 640,
+          total,
+          pagination: { current: paging.page, pageSize: paging.size, style: { paddingInline: 0 } },
+        })}
+        onChange={changePage}
+      />
+    );
 
   return (
     <Drawer
       open={open}
-      width={800}
-      title={title}
+      width={drawerWidth(DRAWER.table)}
+      title={
+        <Flex align="baseline" gap={8}>
+          <span>{t.title}</span>
+          {total === undefined ? null : (
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
+            >
+              {t.count(total)}
+            </Typography.Text>
+          )}
+        </Flex>
+      }
       closable={{ placement: 'end' }}
       onClose={onClose}
       afterOpenChange={(visible) => {
         if (!visible) afterClose?.();
       }}
-      footer={
-        <Flex justify="end">
-          <Button onClick={onClose}>{t.close}</Button>
-        </Flex>
-      }
     >
-      {status === 'failed' ? (
-        <Result
-          status="error"
-          title={t.failedTitle}
-          subTitle={t.failedDescription}
-          extra={<Button onClick={retry}>{t.retry}</Button>}
-        />
-      ) : (
-        <Table<Invitee>
-          aria-label={t.tableLabel}
-          rowKey="user_id"
-          size="middle"
-          columns={columns}
-          dataSource={status === 'loading' && total === undefined ? [] : [...items]}
-          loading={delayedLoading(status === 'loading', loadingClock)}
-          locale={{
-            emptyText:
-              status === 'loading' ? (
-                <Typography.Text type="secondary" role="status">
-                  {t.loading}
-                </Typography.Text>
-              ) : (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.empty} />
-              ),
-          }}
-          pagination={{
-            current: paging.page,
-            pageSize: paging.size,
-            total: total ?? 0,
-            showSizeChanger: false,
-            showTotal: (count) => t.total(count),
-            hideOnSinglePage: false,
-          }}
-          onChange={changePage}
-        />
-      )}
+      {body}
     </Drawer>
   );
 }

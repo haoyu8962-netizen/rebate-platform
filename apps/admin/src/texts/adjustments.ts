@@ -7,25 +7,16 @@ export const adjustmentsTexts = {
   dash: '—',
   /** created_by null: a form the system prefilled. */
   system: '系统',
-  readOnlyNotice:
-    '新建调账与红冲一步提交并生效；系统预填的待批准单经【批准】批准或驳回；待批准的坏账核销候选单经【批准核销】短信验证后核销。',
   forbidden: '无权限查看调账与核销',
-  forbiddenDescription:
-    '当前账号缺少资金权限点（fund.adjust、fund.writeoff 或 fund.view），请联系超管勾选。',
   retry: '重试',
-  query: '查询',
-  reset: '重置',
   all: '全部',
-  total: (total: number): string => `共 ${total} 张`,
   tabs: {
     adjustments: '调账单',
     writeoffs: '坏账核销',
   },
   adjustments: {
-    loading: '正在加载调账单…',
+    name: '调账单',
     empty: '暂无调账单',
-    failed: '调账单加载失败',
-    failedDescription: '网络错误或服务异常，点【重试】重新请求。',
     reversed: '已红冲',
     detailEntry: '详情',
     reverseEntry: '红冲',
@@ -34,7 +25,10 @@ export const adjustmentsTexts = {
       status: '状态',
       reason: '原因',
       user: '用户 ID',
+      userPlaceholder: '完整用户 ID',
     },
+    /** 行操作的无障碍名称：动作加单号末 8 位。 */
+    rowAction: (action: string, id: string): string => `${action} 调账单 ${id.slice(-8)}`,
     columns: {
       id: '调账单号',
       user: '用户',
@@ -49,10 +43,7 @@ export const adjustmentsTexts = {
     },
   },
   writeoffs: {
-    loading: '正在加载核销候选单…',
-    empty: '暂无核销候选单',
-    failed: '核销候选单加载失败',
-    failedDescription: '网络错误或服务异常，点【重试】重新请求。',
+    name: '核销候选单',
     columns: {
       id: '候选单号',
       user: '用户',
@@ -66,6 +57,8 @@ export const adjustmentsTexts = {
       actions: '操作',
     },
     approveEntry: '批准核销',
+    /** 行操作的无障碍名称：动作加单号末 8 位。 */
+    rowAction: (action: string, id: string): string => `${action} 候选单 ${id.slice(-8)}`,
     /** 后台体验 N-1: next to 【批准核销】 on a candidate the server would refuse now (approve_blocked). */
     blocked: '有冻结提现',
     blockedHint:
@@ -73,10 +66,10 @@ export const adjustmentsTexts = {
   },
   detail: {
     title: '调账单详情',
-    loading: '正在读取调账单…',
     missing: '调账单不存在或已不可见',
     failed: '调账单读取失败',
     forbidden: '无权限查看该调账单',
+    groups: { document: '单据', process: '处理' },
     refsTitle: '关联单据',
     noRefs: '无关联单据',
     fields: {
@@ -165,9 +158,8 @@ export const adjustmentsTexts = {
     cancel: '取消',
     addRef: '添加单据',
     removeRef: '移除',
-    noRefs: '尚未添加关联单据',
     otherRefsHint: '原因码为「其他」且没有可关联单据时，在原因说明里写明客服处理说明代替。',
-    payoutSubjectHint: '打款追回的对方科目由服务端按提现通道取现金科目，不需选择。',
+    payoutSubjectHint: '打款追回的对方科目由系统按提现通道取现金科目，不需选择。',
     preview: (user: string, direction: string, amount: string, reason: string): string =>
       `预览：用户 ${user} ${direction} ${amount}，原因：${reason}`,
     created: (adjustId: string): string => `调账已生效，调账单号 ${adjustId}`,
@@ -180,6 +172,8 @@ export const adjustmentsTexts = {
     /** 提交没拿到带统一外壳的回答（网络错误、无法解析）：结果未知，只能原样重试或去列表核对。 */
     unknown:
       '上次提交结果未知：可能已经生效。请按【重试】用原内容原样重新提交（不会重复记账），或按【去列表核对】查看是否已生效。',
+    /** 带外壳的 5xx、40901：表单不锁定。 */
+    unsettled: '上次提交没有收到确定的结果，可能已经生效，请先到列表核对。',
     retry: '重试',
     check: '去列表核对',
     /** StepUpModal 的「本次操作」。 */
@@ -277,7 +271,9 @@ export const adjustmentsTexts = {
     readFailed: '调账单读取失败',
     reread: '重新读取',
     /** 结果未定后正在重新读取该单（读回前两个决定都不可用）。 */
-    rechecking: '上次提交结果未定，正在重新读取该调账单，读取完成前不能再次提交。',
+    rechecking: '正在重新读取该调账单，读取完成前不能再次提交。',
+    /** 上面那次重新读取失败：按钮上方，旁边是【重新读取】。 */
+    recheckFailed: '重新读取该调账单失败，读到最新状态前不能再次提交。',
     /** 决定没拿到带统一外壳的回答（网络错误、无法解析）：结果未知，只能原样重试或去列表核对。 */
     unknown:
       '上次提交结果未知：可能已经生效。重新读取后仍待批准时，再按同一个决定用原内容原样重新提交（不会重复执行），或按【去列表核对】查看是否已处理。',

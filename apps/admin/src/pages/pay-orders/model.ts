@@ -18,9 +18,11 @@ import {
   recon_diff_status,
   type Schema,
 } from '@couli/contracts-ts';
+import type { StatusColor } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { dictName } from '../../providers/dict/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { payOrdersTexts as t } from '../../texts/pay-orders.ts';
 
 export type PayOrder = Schema<'AdminPayOrder'>;
@@ -100,6 +102,30 @@ export const diffTypeLabel = (code: string): string => dictLabel('recon_diff_typ
 /** admin_dict.recon_diff_status.<code>, else the code. */
 export const diffStatusLabel = (code: string): string => dictLabel('recon_diff_status', code);
 
+interface StatusTone {
+  readonly label: string;
+  readonly color: StatusColor;
+}
+/** Tag of a pay order's status (后台界面标准 §8), as the three below. */
+export const ORDER_STATUS = {
+  PENDING: { label: orderStatusLabel('PENDING'), color: 'processing' },
+  PAID: { label: orderStatusLabel('PAID'), color: 'success' },
+  CLOSED: { label: orderStatusLabel('CLOSED'), color: 'default' },
+} satisfies Record<PayOrderStatus, StatusTone>;
+export const REFUND_STATUS = {
+  PROCESSING: { label: refundStatusLabel('PROCESSING'), color: 'processing' },
+  SUCCESS: { label: refundStatusLabel('SUCCESS'), color: 'success' },
+  FAILED: { label: refundStatusLabel('FAILED'), color: 'error' },
+} satisfies Record<PayRefund['status'], StatusTone>;
+/** A plain string in the contract: any other value shows its code in the neutral colour. */
+export const ANOMALY_STATUS: Readonly<Partial<Record<string, StatusTone>>> = {
+  open: { label: anomalyStatusLabel('open'), color: 'warning' },
+  refunded: { label: anomalyStatusLabel('refunded'), color: 'success' },
+  closed: { label: anomalyStatusLabel('closed'), color: 'default' },
+};
+
+export const fenOf = (value: number): bigint => parseFen(value);
+
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept). */
 export function money(fen: number): string {
   return formatYuanAdmin(parseFen(fen));
@@ -107,7 +133,9 @@ export function money(fen: number): string {
 
 /** A value as given; null or empty shows the dash. */
 export function orDash(value: string | null | undefined): string {
-  return value === null || value === undefined || value === '' ? t.dash : value;
+  return value === null || value === undefined || value === ''
+    ? componentsTexts.placeholder
+    : value;
 }
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -115,7 +143,7 @@ const two = (value: number): string => String(value).padStart(2, '0');
 
 /** YYYY-MM-DD HH:mm:ss in Beijing; null shows the dash, unreadable input is shown as is. */
 export function beijingTime(iso: string | null): string {
-  if (iso === null) return t.dash;
+  if (iso === null) return componentsTexts.placeholder;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const d = new Date(ms + BEIJING_OFFSET_MS);
@@ -156,7 +184,7 @@ export const EMPTY_ORDER_DRAFT: OrderDraft = {
   userId: '',
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Checks the draft before sending (user_id is a whole id, as the server checks). */
 export function checkOrderDraft(
@@ -174,6 +202,17 @@ export function checkOrderDraft(
       ...(userId === '' ? {} : { userId }),
     },
   };
+}
+
+/** The draft would send something else than the applied `filters`. */
+export function orderDraftDiffers(draft: OrderDraft, filters: OrderFilters): boolean {
+  return (
+    draft.status !== filters.status ||
+    draft.payChannel !== filters.payChannel ||
+    draft.needsManual !== filters.needsManual ||
+    draft.outTradeNo.trim() !== (filters.outTradeNo ?? '') ||
+    draft.userId.trim() !== (filters.userId ?? '')
+  );
 }
 
 /** Filter parameters of listAdminPayOrders (paging is added by the read). */

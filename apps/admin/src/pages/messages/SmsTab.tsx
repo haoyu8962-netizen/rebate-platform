@@ -1,46 +1,67 @@
-// 「短信」页签：每个 code × variant 一行（只列 sms_registrations 非空的编码）：编码 · 变体、签名、
-// 模板 CODE（有新配置时另列「新配置 …」）、类型、预览正文、短信渠道、状态、操作。状态取在用配置与
-// 「待测试」登记：已启用 / 待测试（受理后旁注「测试已受理」）/ 测试失败 / 未登记，SMS_CODE 兜底时
-// 「部署配置兜底」。按钮：已启用【编辑】；待测试【编辑】【测试发送】（有在用配置时另有【放弃新配置】）；
-// 测试失败【编辑】【重新测试】【放弃新配置】；未登记【登记】。没有 notify.channels 时不出按钮。
+// SMS tab: one row per code × variant that has registrations. The registration in use and the new
+// one share a row (签名 / 模板 CODE and 预览正文 show the new values on a second line). Actions
+// follow the status; 【启用】 appears once the test was accepted and, for fund templates, only with
+// content.fund_terms. Without notify.channels there are no actions.
 import {
-  Alert,
   Button,
+  Card,
   Flex,
   Popconfirm,
   Table,
   Tag,
+  Tooltip,
   Typography,
+  theme,
   type TableColumnsType,
 } from 'antd';
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
+import { ListEmpty } from '../../components/list-state/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { messagesTexts as t } from '../../texts/messages.ts';
 import { TemplateName } from './TemplateName.tsx';
-import { hasChannel, smsRowsOf, statusOf, type ChannelItem, type SmsRow } from './model.ts';
+import {
+  SMS_STATUS,
+  displayName,
+  enableReady,
+  focusRowOf,
+  hasChannel,
+  pendingNote,
+  smsRowsOf,
+  statusOf,
+  type ChannelItem,
+  type SmsRow,
+} from './model.ts';
+
+/** How long the row opened from the channels tab stays marked. */
+const FOCUS_MS = 2000;
 
 export interface SmsTabProps {
   readonly items: readonly ChannelItem[];
-  /** 持有 notify.channels：给行按钮。 */
+  /** Holds notify.channels: row actions. */
   readonly canWrite: boolean;
-  /** 从「消息模板」页签来时要定位并高亮的编码。 */
+  /** Holds content.fund_terms, needed to enable a fund template. */
+  readonly canFund: boolean;
+  /** Key of the row whose new configuration is being enabled. */
+  readonly busyRow: string | undefined;
+  /** The template to scroll to and mark, coming from the channels tab. */
   readonly focus: string | undefined;
+  readonly onFocused: () => void;
+  readonly onEnable: (code: string, variant: string) => void;
   readonly onEdit: (code: string, variant: string) => void;
   readonly onTest: (code: string, variant: string) => void;
   readonly onDiscard: (code: string, variant: string) => void;
 }
 
-const STATUS_COLOR = {
-  enabled: 'success',
-  pending: 'processing',
-  failed: 'error',
-  unregistered: 'default',
-} as const;
-
-const rowId = (code: string): string => `messages-sms-${code}`;
-
 function Note({ children }: { children: string }): ReactElement {
+  const { token } = theme.useToken();
   return (
-    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+    <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
       {children}
     </Typography.Text>
   );
@@ -49,22 +70,81 @@ function Note({ children }: { children: string }): ReactElement {
 function StatusCell({ item, row }: Pick<SmsRow, 'item' | 'row'>): ReactElement {
   const status = statusOf(row);
   const fallback = item.sms_deploy_fallback && row.active === null;
-  const notes: string[] = [];
-  if (row.pending?.test.status === 'accepted') notes.push(t.status.accepted);
-  if (row.pending?.test.status === 'not_sent_no_verify_phone') notes.push(t.status.notSent);
-  if (status === 'failed' && row.active !== null) notes.push(t.status.failedKept);
-  if (fallback && status === 'unregistered') notes.push(t.status.fallbackNote);
+  const note =
+    status === 'failed' && row.active !== null
+      ? t.status.failedKept
+      : row.pending === null
+        ? undefined
+        : pendingNote(row.pending);
   return (
-    <Flex vertical align="flex-start" gap={2}>
-      <Flex wrap gap={4}>
-        {status === 'unregistered' && fallback ? null : (
-          <Tag color={STATUS_COLOR[status]}>{t.status[status]}</Tag>
-        )}
-        {fallback ? <Tag color="warning">{t.status.fallback}</Tag> : null}
+    <Flex vertical align="flex-start" gap={4}>
+      {status === 'unregistered' && fallback ? null : (
+        <StatusTag value={status} mapping={SMS_STATUS} />
+      )}
+      {fallback ? (
+        <Tag bordered={false} color="warning" style={{ marginInlineEnd: 0 }}>
+          {t.status.fallback}
+        </Tag>
+      ) : null}
+      {note === undefined ? null : <Note>{note}</Note>}
+    </Flex>
+  );
+}
+
+function TemplateCell({ row }: Pick<SmsRow, 'row'>): ReactElement {
+  const { active, pending } = row;
+  if (active === null)
+    return pending === null ? (
+      <>{t.dash}</>
+    ) : (
+      <Flex vertical gap={4} style={{ overflowWrap: 'anywhere' }}>
+        <span>{t.signedCode(pending.sign_name, pending.template_code)}</span>
+        <Note>{t.newConfig}</Note>
       </Flex>
-      {notes.map((note) => (
-        <Note key={note}>{note}</Note>
-      ))}
+    );
+  return (
+    <Flex vertical gap={4} style={{ overflowWrap: 'anywhere' }}>
+      <span>{t.signedCode(active.sign_name, active.template_code)}</span>
+      {pending === null ? null : (
+        <Note>
+          {`${t.newConfig} ${
+            pending.sign_name === active.sign_name
+              ? pending.template_code
+              : t.signedCode(pending.sign_name, pending.template_code)
+          }`}
+        </Note>
+      )}
+    </Flex>
+  );
+}
+
+function Clamped({ text, muted = false }: { text: string; muted?: boolean }): ReactElement {
+  const { token } = theme.useToken();
+  return (
+    <Tooltip title={text}>
+      <span
+        style={{
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden',
+          ...(muted ? { color: token.colorTextSecondary, fontSize: token.fontSizeSM } : {}),
+        }}
+      >
+        {text}
+      </span>
+    </Tooltip>
+  );
+}
+
+function PreviewCell({ row }: Pick<SmsRow, 'row'>): ReactElement {
+  const current = row.active?.preview_text;
+  const next = row.pending?.preview_text;
+  if (current === undefined) return next === undefined ? <>{t.dash}</> : <Clamped text={next} />;
+  return (
+    <Flex vertical gap={4}>
+      <Clamped text={current} />
+      {next === undefined || next === current ? null : <Clamped text={t.newPreview(next)} muted />}
     </Flex>
   );
 }
@@ -72,39 +152,51 @@ function StatusCell({ item, row }: Pick<SmsRow, 'item' | 'row'>): ReactElement {
 export function SmsTab({
   items,
   canWrite,
+  canFund,
+  busyRow,
   focus,
+  onFocused,
+  onEnable,
   onEdit,
   onTest,
   onDiscard,
 }: SmsTabProps): ReactElement {
+  const { token } = theme.useToken();
   const rows = smsRowsOf(items);
+  const marked = focus === undefined ? undefined : focusRowOf(rows, focus)?.key;
+  const mark = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (focus === undefined) return;
-    const target = document.getElementById(rowId(focus));
-    if (target !== null && typeof target.scrollIntoView === 'function')
-      target.scrollIntoView({ block: 'center' });
-  }, [focus]);
+    if (marked === undefined) return;
+    const row = mark.current?.closest('tr');
+    if (typeof row?.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+    row?.querySelector('button')?.focus({ preventScroll: true });
+    const timer = setTimeout(onFocused, FOCUS_MS);
+    return () => clearTimeout(timer);
+  }, [marked, onFocused]);
 
-  const link = (label: string, onClick: () => void): ReactElement => (
-    <Button
-      key={label}
-      type="link"
-      size="small"
-      style={{ padding: 0 }}
-      autoInsertSpace={false}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
-  );
-
-  const actionsOf = ({ item, row }: SmsRow): ReactElement[] => {
+  const actionsOf = ({ key, item, row }: SmsRow): ReactElement[] => {
     const { code } = item;
     const { variant } = row;
     const status = statusOf(row);
+    const name = displayName(code, variant);
+    const link = (label: string, onClick: () => void, spoken = t.actionOf(label, name)) => (
+      <Button
+        key={label}
+        {...ROW_ACTION}
+        autoInsertSpace={false}
+        aria-label={spoken}
+        disabled={busyRow === key}
+        onClick={onClick}
+      >
+        {label}
+      </Button>
+    );
     if (status === 'unregistered') return [link(t.register, () => onEdit(code, variant))];
-    const offered = [link(t.edit, () => onEdit(code, variant))];
+    const offered: ReactElement[] = [];
+    if (enableReady(row) && (!item.fund_terms || canFund))
+      offered.push(link(t.enableShort, () => onEnable(code, variant), t.enableOf(name)));
+    offered.push(link(t.edit, () => onEdit(code, variant)));
     if (status === 'pending') offered.push(link(t.testSend, () => onTest(code, variant)));
     if (status === 'failed') offered.push(link(t.retest, () => onTest(code, variant)));
     if (status === 'failed' || (status === 'pending' && row.active !== null))
@@ -115,9 +207,17 @@ export function SmsTab({
           description={t.discardConfirm.description}
           okText={t.discardConfirm.ok}
           cancelText={t.discardConfirm.cancel}
+          okButtonProps={{ danger: true, autoInsertSpace: false }}
+          cancelButtonProps={{ autoInsertSpace: false }}
           onConfirm={() => onDiscard(code, variant)}
         >
-          <Button type="link" size="small" danger style={{ padding: 0 }} autoInsertSpace={false}>
+          <Button
+            {...ROW_ACTION}
+            danger
+            autoInsertSpace={false}
+            aria-label={t.actionOf(t.discard, name)}
+            disabled={busyRow === key}
+          >
             {t.discard}
           </Button>
         </Popconfirm>,
@@ -129,36 +229,23 @@ export function SmsTab({
     {
       key: 'code',
       title: t.smsColumns.code,
-      render: (_, { item, row }) => (
-        <span id={row === item.sms_registrations[0] ? rowId(item.code) : undefined}>
+      width: 168,
+      render: (_, { key, item, row }) => (
+        <span ref={key === marked ? mark : undefined}>
           <TemplateName code={item.code} suffix={` · ${row.variant}`} />
         </span>
       ),
     },
     {
-      key: 'sign',
-      title: t.smsColumns.sign,
-      render: (_, { row }) => (row.active ?? row.pending)?.sign_name ?? t.dash,
-    },
-    {
       key: 'template',
       title: t.smsColumns.template,
-      render: (_, { row }) => (
-        <Flex vertical gap={2}>
-          <span>{row.active?.template_code ?? t.dash}</span>
-          {row.pending === null ? null : (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {`${t.newConfig} ${row.pending.template_code} · ${
-                statusOf(row) === 'failed' ? t.notEnabled : t.status.pending
-              }`}
-            </Typography.Text>
-          )}
-        </Flex>
-      ),
+      width: 200,
+      render: (_, { row }) => <TemplateCell row={row} />,
     },
     {
       key: 'type',
       title: t.smsColumns.type,
+      width: 72,
       render: (_, { row }) => {
         const registered = row.active ?? row.pending;
         return registered === null
@@ -169,40 +256,22 @@ export function SmsTab({
     {
       key: 'preview',
       title: t.smsColumns.preview,
-      render: (_, { row }) => {
-        const text = (row.active ?? row.pending)?.preview_text;
-        return text === undefined ? (
-          t.dash
-        ) : (
-          <span
-            title={text}
-            style={{
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              maxWidth: 320,
-            }}
-          >
-            {text}
-          </span>
-        );
-      },
+      render: (_, { row }) => <PreviewCell row={row} />,
     },
     {
       key: 'channel',
       title: t.smsColumns.channel,
-      render: (_, { item }) =>
-        item.sms_fixed
-          ? t.channelState.fixed
-          : hasChannel(item, 'sms')
-            ? t.channelState.on
-            : t.channelState.off,
+      width: 88,
+      render: (_, { item }) => {
+        if (item.sms_fixed) return t.alwaysOn;
+        return hasChannel(item, 'sms') ? t.on : t.off;
+      },
     },
     {
       key: 'status',
       title: t.smsColumns.status,
-      // SmsRow 带 React key（行键），不能整体展开进 JSX。
+      width: 128,
+      // SmsRow holds a React key (the row key), so it cannot be spread into JSX.
       render: (_, { item, row }) => <StatusCell item={item} row={row} />,
     },
     ...(canWrite
@@ -210,8 +279,10 @@ export function SmsTab({
           {
             key: 'actions',
             title: t.smsColumns.actions,
+            width: 160,
+            fixed: 'right' as const,
             render: (_: unknown, entry: SmsRow) => (
-              <Flex wrap gap={8}>
+              <Flex wrap gap="4px 8px">
                 {actionsOf(entry)}
               </Flex>
             ),
@@ -221,18 +292,21 @@ export function SmsTab({
   ];
 
   return (
-    <Flex vertical gap={12}>
-      <Alert type="info" showIcon message={t.smsIntro} />
-      <Alert type="warning" showIcon message={t.smsFundIntro} />
+    <Card styles={TABLE_CARD_STYLES}>
       <Table<SmsRow>
+        {...tablePreset({ pagination: false })}
         rowKey="key"
-        size="middle"
-        columns={columns}
+        columns={edgePadded<SmsRow>(
+          columns.map((column) => ({
+            ...column,
+            // On the cells, because the fixed column paints its own background.
+            onCell: ({ key }) =>
+              key === marked ? { style: { background: token.controlItemBgActive } } : {},
+          })),
+        )}
         dataSource={rows}
-        pagination={false}
-        rowClassName={({ item }) => (item.code === focus ? 'ant-table-row-selected' : '')}
-        locale={{ emptyText: t.emptySms }}
+        locale={{ emptyText: <ListEmpty name={t.title} description={t.emptySms} /> }}
       />
-    </Flex>
+    </Card>
   );
 }

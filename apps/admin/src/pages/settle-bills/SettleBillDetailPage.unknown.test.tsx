@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAdminShell } from '../../App.tsx';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { beijingClockTime, type SettleBatch, type SettleBillDetail } from './model.ts';
@@ -352,6 +353,7 @@ const WRITE_ENTRY_TEXTS: readonly string[] = [
   t.entries.reject,
   t.entries.cancelSchedule,
   t.entries.resume,
+  t.entries.supplement,
 ];
 
 /** Write entries on the page (outside dialogs): confirm now / schedule / reject / cancel / resume. */
@@ -371,7 +373,7 @@ function batchRow(id: string): HTMLElement | null {
 /** The detail's body is reading the bill (its own role=status line). */
 function bodyLoading(): boolean {
   return Array.from(document.querySelectorAll<HTMLElement>('[role="status"]')).some(
-    (node) => node.textContent?.trim() === settleBillsTexts.detail.loading,
+    (node) => node.textContent?.trim() === componentsTexts.listState.loading,
   );
 }
 
@@ -562,4 +564,89 @@ it('[AC-F1-08cp-UNIT#9] 驳回结果未知后再开写操作对话框并取消�
   await waitFor(() => expect(dialogsTitled(t.reject.title)).toEqual([]));
   await waitFor(() => expect(unknownNotices()).toEqual([]));
   await waitFor(() => expect(screen.getByText(t.reject.done)).toBeTruthy());
+});
+
+it('[AC-ADMUI-FIX-money-books#10] 发起补充批次结果未知：对话框开着时不重读；关闭后页面常驻结果未知、重读账单，读回之前不能再发起，读回后显示已生成的补充批次', async () => {
+  const settledBill: SettleBillDetail = {
+    ...BILL,
+    status: 'settled',
+    draft_batch_count: 0,
+    batches: [{ ...BATCH, status: 'DONE' }],
+  };
+  const path = `${BILL_PATH}/supplement-batches`;
+  const server = createServer([() => envelope(50001, null, 500)]);
+  server.setBill(settledBill);
+  await mount(server.fetch);
+  await waitFor(() => expect(writeEntries()).toHaveLength(1));
+  await click(writeEntries()[0]!);
+  const title = t.supplement.title(BILL_ID);
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() => expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.unknown));
+  const reads = billReads(server);
+  expect(reads).toBe(1);
+
+  server.setBill({
+    ...settledBill,
+    batch_count: 2,
+    draft_batch_count: 1,
+    batches: [
+      ...settledBill.batches,
+      { ...BATCH, batch_id: OTHER_ID, kind: 'supplement' },
+    ] as SettleBatch[],
+  });
+  server.hold(true);
+  await click(modalButton(dialogsTitled(title)[0]!, t.cancel));
+  await waitFor(() => expect(dialogsTitled(title)).toEqual([]));
+  await waitFor(() => expect(billReads(server)).toBe(reads + 1));
+  expect(bodyLoading()).toBe(true);
+  expect(writeEntries()).toEqual([]);
+  const notices = Array.from(document.querySelectorAll<HTMLElement>('.ant-alert')).filter((node) =>
+    node.textContent?.includes('结果未知'),
+  );
+  expect(notices).toHaveLength(1);
+  expect(notices[0]!.textContent).toContain(t.entries.supplement);
+
+  server.hold(false);
+  await act(async () => {
+    server.release();
+  });
+  await waitFor(() => expect(batchRow(OTHER_ID)).not.toBeNull());
+  expect(server.writes(path)).toHaveLength(1);
+});
+
+it('[AC-ADMUI-FIX-money-books#12] 发起补充批次被拒「还有待确认批次」：页面还没读到那一批，再提交因别的原因被拒也一样，关闭后重读账单并显示它', async () => {
+  const settledBill: SettleBillDetail = {
+    ...BILL,
+    status: 'settled',
+    draft_batch_count: 0,
+    batches: [{ ...BATCH, status: 'DONE' }],
+  };
+  const refused = (reason: string) => () => envelope(20001, { reason }, 400);
+  const server = createServer([refused('pending_draft'), refused('credit_disabled')]);
+  server.setBill(settledBill);
+  await mount(server.fetch);
+  await waitFor(() => expect(writeEntries()).toHaveLength(1));
+  await click(writeEntries()[0]!);
+  const title = t.supplement.title(BILL_ID);
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() =>
+    expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.pendingDraft),
+  );
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() =>
+    expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.creditDisabled),
+  );
+  const reads = billReads(server);
+  server.setBill({
+    ...settledBill,
+    batch_count: 2,
+    draft_batch_count: 1,
+    batches: [
+      ...settledBill.batches,
+      { ...BATCH, batch_id: OTHER_ID, kind: 'supplement' },
+    ] as SettleBatch[],
+  });
+  await click(modalButton(dialogsTitled(title)[0]!, t.cancel));
+  await waitFor(() => expect(batchRow(OTHER_ID)).not.toBeNull());
+  expect(billReads(server)).toBe(reads + 1);
 });

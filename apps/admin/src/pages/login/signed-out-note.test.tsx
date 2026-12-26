@@ -129,8 +129,8 @@ it('[AC-F1-08ct-UNIT#11] a session left on the binding-done step until it ends s
   await advance(2 * MINUTE);
   expectStep('credentials.title');
   expect(noteOf('signed_out.idle')?.classList.contains('ant-alert-warning')).toBe(true);
-  // The standing note below the form keeps its own look.
-  expect(noteOf('credentials.note')?.classList.contains('ant-alert-info')).toBe(true);
+  // Nothing else stands on the page.
+  expect(screen.getAllByRole('note')).toHaveLength(1);
 });
 
 it('[AC-F1-08ct-UNIT#12] 【换账号】 drops the line; a refused attempt and 【返回】 keep it', async () => {

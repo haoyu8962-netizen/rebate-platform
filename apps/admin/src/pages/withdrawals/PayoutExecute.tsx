@@ -1,27 +1,33 @@
-// 打款队列的批量栏与【执行所选】（F1-08bb；契约 adminCreatePayoutBatch POST /admin/v1/payout-batches，
+// 打款队列的勾选栏与【执行所选】（F1-08bb；契约 adminCreatePayoutBatch POST /admin/v1/payout-batches，
 // payout.execute，totp 档 step-up，Idempotency-Key 必填；BR-WDR-11 / 12 / 13）。只在勾选了至少一张
 // 待执行单时出现：统计「已选 N 张，合计实付」（aria-live）与【执行所选】；概览为打款开关关闭或队列
 // 暂停时不放【执行所选】，写明原因。流程：执行确认（按列表顺序列本次执行的单与「执行前检查」，各项
 // 全取打款概览，未满足不拦提交，服务端再查）→ 动态码 → 只发一次 POST（body 只有 withdrawal_ids）→
 // executed：显示新批次号与逐单结果，清空已选并重新读队列与概览；rejected：显示整批原因，勾选保留。
 // 幂等键：10003 重新验证、网络 / 40901 / 5xx 后不改勾选重提（含关闭再打开）沿用原键；rejected、
-// 其他已确定的拒绝、executed 之后或勾选改变后换新键。任何错误都不自动重发。
+// 其他已确定的拒绝、executed 之后或勾选改变后换新键。失败提示写在确认框里，任何错误都不自动重发。
 import { addFen, formatYuanAdmin, parseFen, subFen } from '@couli/money';
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Alert,
   Button,
   Descriptions,
   Flex,
   Modal,
   Table,
   Typography,
-  message,
   theme,
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { PreChecks, type PreCheckItem } from '../../components/pre-checks/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
@@ -31,8 +37,10 @@ import {
   beijingTime,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   nameOr,
+  netTotal,
   newRequestKey,
   waterLevelLabel,
   type PayoutBatchLeftItem,
@@ -41,6 +49,8 @@ import {
   type PayoutOverview,
   type WithdrawalRow,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
+import { useUnsettled } from './useUnsettled.ts';
 
 const t = withdrawalsTexts.execute;
 const channelTitles = withdrawalsTexts.payouts.channelTitles;
@@ -62,24 +72,17 @@ export interface PayoutExecuteProps {
 /** What the pre-checks read of a withdrawal (a list row or the detail). */
 export type CheckedRow = Pick<WithdrawalRow, 'payout_channel' | 'net_fen'>;
 
-/** Sum of the net amounts (integer fen through @couli/money). */
-function netTotal(rows: readonly CheckedRow[]): bigint {
-  let total = parseFen(0);
-  for (const row of rows) total = addFen(total, parseFen(row.net_fen));
-  return total;
-}
-
 const channelName = (code: string): string => nameOr(channelTitles, code);
 
 /** The 执行前检查 items, every one taken from the overview (no threshold of its own). */
-export function checksOf(rows: readonly CheckedRow[], overview: PayoutOverview): string[] {
+export function checksOf(rows: readonly CheckedRow[], overview: PayoutOverview): PreCheckItem[] {
+  const check = (label: string, value: string, ok: boolean): PreCheckItem => ({
+    text: t.check(label, value, ok),
+    ok,
+  });
   const items = [
-    t.check(t.payout, overview.payout_enabled ? t.payoutOn : t.payoutOff, overview.payout_enabled),
-    t.check(
-      t.queue,
-      overview.queue_paused ? t.queuePaused : t.queueRunning,
-      !overview.queue_paused,
-    ),
+    check(t.payout, overview.payout_enabled ? t.payoutOn : t.payoutOff, overview.payout_enabled),
+    check(t.queue, overview.queue_paused ? t.queuePaused : t.queueRunning, !overview.queue_paused),
   ];
   const used = new Set<string>(rows.map((row) => row.payout_channel));
   const known = overview.channels.map((channel) => channel.channel as string);
@@ -89,23 +92,23 @@ export function checksOf(rows: readonly CheckedRow[], overview: PayoutOverview):
     const watermark = channel.watermark;
     const level = channel.water_level;
     if (watermark === null) {
-      items.push(t.check(t.balance(name), t.unentered, false));
+      items.push(check(t.balance(name), t.unentered, false));
     } else {
       const w = money(watermark.available_fen);
       const time = beijingTime(watermark.measured_at);
       items.push(
         level === null
-          ? t.check(t.balance(name), t.stale(w, time), false)
-          : t.check(t.balance(name), t.fresh(w, time), true),
+          ? check(t.balance(name), t.stale(w, time), false)
+          : check(t.balance(name), t.fresh(w, time), true),
       );
     }
     if (watermark === null || level === null) {
-      items.push(t.check(t.level(name), t.noLevel, false));
+      items.push(check(t.level(name), t.noLevel, false));
     } else {
       const w = parseFen(watermark.available_fen);
       const p = parseFen(channel.forecast_withdrawal_fen);
       items.push(
-        t.check(
+        check(
           t.level(name),
           t.levelValue(formatYuanAdmin(w), formatYuanAdmin(p), waterLevelLabel(level)),
           w >= p,
@@ -116,13 +119,14 @@ export function checksOf(rows: readonly CheckedRow[], overview: PayoutOverview):
   for (const channel of used) {
     if (known.includes(channel)) continue;
     const name = channelName(channel);
-    items.push(t.check(t.balance(name), t.unentered, false));
-    items.push(t.check(t.level(name), t.noLevel, false));
+    items.push(check(t.balance(name), t.unentered, false));
+    items.push(check(t.level(name), t.noLevel, false));
   }
   const left = subFen(parseFen(overview.daily_cap_fen), parseFen(overview.daily_sent_fen));
-  const sum = netTotal(rows);
+  let sum = parseFen(0);
+  for (const row of rows) sum = addFen(sum, parseFen(row.net_fen));
   items.push(
-    t.check(t.daily, t.dailyValue(formatYuanAdmin(left), formatYuanAdmin(sum)), sum <= left),
+    check(t.daily, t.dailyValue(formatYuanAdmin(left), formatYuanAdmin(sum)), sum <= left),
   );
   return items;
 }
@@ -170,20 +174,29 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
   const { rows, overview, onFinished, onBusyChange } = props;
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
-  const [notify, contextHolder] = message.useMessage();
   const [snapshot, setSnapshot] = useState<readonly WithdrawalRow[]>();
   const [phase, setPhaseValue] = useState<Phase>('preview');
   const [again, setAgain] = useState(false);
   const [result, setResult] = useState<PayoutBatchResult>();
-  const [refusal, setRefusal] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
   const phaseRef = useRef<Phase>('preview');
   const pendingKey = useRef<string | undefined>(undefined);
   /** The key of the last unconfirmed operation and the ids it was for. */
   const keyRef = useRef<{ readonly ids: string; readonly key: string } | undefined>(undefined);
+  /** By the withdrawal ids sent. */
+  const unsettled = useUnsettled();
   const entryRef = useRef<HTMLButtonElement>(null);
   const closedRef = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const busy = phase === 'verify' || phase === 'sending';
+  const earlier =
+    snapshot !== undefined && unsettled.has(snapshot.map((row) => row.withdrawal_id).join(','));
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: earlier || failure?.unknown === true,
+    error: failure?.text,
+  });
   const signature = rows.map((row) => row.withdrawal_id).join(',');
 
   useEffect(() => {
@@ -235,7 +248,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
   const openDialog = () => {
     if (snapshot !== undefined || rows.length === 0 || !offered) return;
     setResult(undefined);
-    setRefusal(undefined);
+    setFailure(undefined);
     setAgain(false);
     setPhase('preview');
     setSnapshot(rows);
@@ -251,7 +264,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
     if (phaseRef.current !== 'preview' || snapshot === undefined) return;
     pendingKey.current = keyFor(snapshot.map((row) => row.withdrawal_id).join(','));
     setAgain(false);
-    setRefusal(undefined);
+    setFailure(undefined);
     setPhase('verify');
   };
 
@@ -284,6 +297,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
     stepUpToken: string,
   ): Promise<void> => {
     const payload: PayoutBatchRequest = { withdrawal_ids: items.map((row) => row.withdrawal_id) };
+    const ids = payload.withdrawal_ids.join(',');
     try {
       const response = await customOf()<PayoutBatchResult>({
         url: PAYOUT_BATCHES_URL,
@@ -295,14 +309,16 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       // 服务端已给出结论（executed 或 rejected）：下一次提交是新操作，换新键。
       keyRef.current = undefined;
       pendingKey.current = undefined;
+      unsettled.settle(key);
       const answer = response.data;
       if (answer.outcome === 'executed') {
+        unsettled.done(ids);
         setResult(answer);
         setPhase('done');
         onFinished();
         return;
       }
-      setRefusal(refusedText(answer));
+      setFailure({ text: refusedText(answer), unknown: false });
       setPhase('preview');
     } catch (cause) {
       if (!alive.current) return;
@@ -315,9 +331,12 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       pendingKey.current = undefined;
       // 只有服务端确定拒绝（4xx 业务错误，40901 除外）才清空幂等键；网络错误、40901、5xx 等结果
       // 未确定的失败保留原键，不改勾选手动重提时服务端返回首次结果。任何错误都不自动重发。
-      if (isSettledRejection(cause)) keyRef.current = undefined;
+      const settled = isSettledRejection(cause);
+      if (settled) keyRef.current = undefined;
+      if (!settled) unsettled.mark(ids, key);
+      else if (settlesEarlier(cause)) unsettled.settle(key);
+      setFailure({ text: failureNotice(cause), unknown: !settled });
       setPhase('preview');
-      void notify.error(failureNotice(cause));
     }
   };
 
@@ -328,7 +347,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
     void send(snapshot, key, stepUpToken);
   };
 
-  const code = { fontFamily: token.fontFamilyCode, wordBreak: 'break-all' } as const;
+  const code = { fontFamily: token.fontFamilyCode, overflowWrap: 'anywhere' } as const;
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const done = phase === 'done' && result !== undefined;
   const paying = new Set(result?.paying ?? []);
@@ -345,7 +364,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       title: t.user,
       render: (_, row) => (
         <Flex vertical gap={2}>
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user.user_id}</span>
+          <IdText value={row.user.user_id} copyable={false} />
           {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
         </Flex>
       ),
@@ -377,15 +396,20 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       const count = snapshot.filter((row) => paying.has(row.withdrawal_id)).length;
       body = (
         <>
+          <Typography.Text strong>{t.summary(count, snapshot.length - count)}</Typography.Text>
           <Descriptions
-            bordered
             size="small"
             column={1}
             items={[
               {
                 key: 'batch',
                 label: t.batch,
-                children: <span style={code}>{result.batch_id ?? withdrawalsTexts.dash}</span>,
+                children:
+                  result.batch_id === null ? (
+                    withdrawalsTexts.dash
+                  ) : (
+                    <IdText value={result.batch_id} full copyable={false} />
+                  ),
               },
             ]}
           />
@@ -396,18 +420,13 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
             dataSource={snapshot as WithdrawalRow[]}
             pagination={false}
           />
-          <Typography.Text type="secondary">
-            {t.summary(count, snapshot.length - count)}
-          </Typography.Text>
         </>
       );
     } else {
       const checks = overview === undefined ? [] : checksOf(snapshot, overview);
       body = (
         <>
-          {refusal === undefined ? null : (
-            <Alert type="error" showIcon role="alert" message={refusal} />
-          )}
+          <Typography.Text strong>{t.willPay(snapshot.length, netTotal(snapshot))}</Typography.Text>
           <Table<WithdrawalRow>
             rowKey="withdrawal_id"
             size="small"
@@ -415,13 +434,9 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
             dataSource={snapshot as WithdrawalRow[]}
             pagination={false}
           />
-          <Flex vertical gap={4}>
+          <Flex vertical gap={8}>
             <Typography.Text strong>{t.checkTitle}</Typography.Text>
-            <ul style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
-              {checks.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
+            <PreChecks items={checks} />
             {overview === undefined ? null : (
               <Typography.Text type="secondary">
                 {t.recheck(beijingTime(overview.as_of))}
@@ -429,6 +444,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
             )}
           </Flex>
           <Typography.Text type="secondary">{t.consequence}</Typography.Text>
+          <WriteNotice failure={failure} earlier={earlier} />
         </>
       );
     }
@@ -436,7 +452,6 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
 
   return (
     <>
-      {contextHolder}
       {rows.length === 0 ? null : (
         <Flex
           align="center"
@@ -446,10 +461,11 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
           style={{
             padding: `${token.paddingXS}px ${token.padding}px`,
             background: token.colorPrimaryBg,
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
-          <span aria-live="polite">{t.selected(rows.length, formatYuanAdmin(netTotal(rows)))}</span>
+          <Typography.Text strong>
+            <span aria-live="polite">{t.selected(rows.length, netTotal(rows))}</span>
+          </Typography.Text>
           {offered ? (
             <Button
               ref={entryRef}
@@ -473,11 +489,12 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
       )}
       {snapshot === undefined ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={760}
+          width={DIALOG.table}
+          styles={{ body: DIALOG_BODY }}
           title={done ? t.resultTitle(snapshot.length) : t.title(snapshot.length)}
           destroyOnHidden
-          maskClosable={false}
           keyboard={!busy}
           closable={!busy}
           onCancel={close}
@@ -500,7 +517,7 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
             )
           }
         >
-          <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+          <Flex vertical gap={16} ref={content}>
             {body}
           </Flex>
         </Modal>

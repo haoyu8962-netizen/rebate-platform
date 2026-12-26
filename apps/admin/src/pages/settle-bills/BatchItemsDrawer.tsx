@@ -2,14 +2,10 @@
 // 角色）、联盟结算佣金 B_settle 与入账金额（分 → 元，保留负号）、结果（未执行显示 pending 的字典名）、
 // 跳过原因；明细类型 / 结果筛选，页码分页。批次不存在（20001）显示未找到。只读。子订单行的入账金额
 // 按契约恒为 null（入账落在受益人行），显示「不适用」而不是「未入账」。
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Button,
   Drawer,
-  Empty,
   Flex,
-  Form,
   Result,
   Select,
   Table,
@@ -20,20 +16,30 @@ import {
 } from 'antd';
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
+import { DRAWER, drawerWidth } from '../../components/dialog/index.ts';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import { COL, tablePreset } from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
+import { delayedLoading, useLoadingClock } from '../../motion.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
-import { DictName } from './DictName.tsx';
 import {
+  ITEM_RESULT,
   ITEM_RESULTS,
   ITEM_TYPES,
   PAGE_SIZE,
+  batchKindLabel,
   codeOf,
-  itemResultLabel,
   itemAmountText,
+  itemResultLabel,
   itemTypeLabel,
   itemsQuery,
   itemsUrl,
   money,
+  platformLabel,
   roleLabel,
   type ItemFilters,
   type SettleBatch,
@@ -41,9 +47,11 @@ import {
   type SettleBatchItemResultFilter,
   type SettleBatchItemType,
 } from './model.ts';
-import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 const t = settleBillsTexts.items;
+
+/** The drawer's width without its padding. */
+const TABLE_WIDTH = 752;
 
 type ItemsStatus = 'loading' | 'ready' | 'failed' | 'missing' | 'forbidden';
 
@@ -134,21 +142,24 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'order',
       title: t.columns.order,
+      width: COL.id,
       render: (_, row) => <IdText value={row.order_id} />,
     },
     {
       key: 'type',
       title: t.columns.type,
-      render: (_, row) => <DictName>{itemTypeLabel(row.item_type)}</DictName>,
+      width: 104,
+      render: (_, row) => itemTypeLabel(row.item_type),
     },
     {
       key: 'beneficiary',
       title: t.columns.beneficiary,
+      width: COL.id,
       render: (_, row) =>
         row.user_id === null ? (
           t.noBeneficiary
         ) : (
-          <Flex vertical gap={2}>
+          <Flex vertical>
             <IdText value={row.user_id} />
             {row.role === null ? null : (
               <span style={secondary} title={row.role}>
@@ -161,6 +172,7 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'settle',
       title: t.columns.settle,
+      width: COL.money,
       align: 'right',
       render: (_, row) => (
         <span style={amount}>
@@ -171,115 +183,102 @@ export function BatchItemsDrawer({ batch, onClose }: BatchItemsDrawerProps): Rea
     {
       key: 'amount',
       title: t.columns.amount,
+      width: COL.money,
       align: 'right',
       render: (_, row) => <span style={amount}>{itemAmountText(row)}</span>,
     },
     {
       key: 'result',
       title: t.columns.result,
-      render: (_, row) => <DictName>{itemResultLabel(row.result ?? 'pending')}</DictName>,
-    },
-    {
-      key: 'reason',
-      title: t.columns.reason,
-      render: (_, row) => row.skip_reason ?? settleBillsTexts.dash,
+      render: (_, row) => (
+        <Flex vertical gap={4} align="flex-start">
+          <StatusTag value={row.result ?? 'pending'} mapping={ITEM_RESULT} />
+          {row.skip_reason === null ? null : (
+            <span style={{ ...secondary, overflowWrap: 'anywhere' }}>{row.skip_reason}</span>
+          )}
+        </Flex>
+      ),
     },
   ];
 
+  const filtered = filters.itemType !== undefined || filters.result !== undefined;
   let body: ReactElement;
-  if (status === 'missing' || status === 'failed' || status === 'forbidden') {
-    body = (
-      <Result
-        status={status === 'forbidden' ? '403' : status === 'missing' ? 'warning' : 'error'}
-        title={
-          status === 'forbidden'
-            ? settleBillsTexts.forbiddenTitle
-            : status === 'missing'
-              ? t.missing
-              : t.failed
-        }
-        extra={
-          status === 'failed' ? (
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-              {t.retry}
-            </Button>
-          ) : undefined
-        }
-      />
-    );
+  if (status === 'forbidden') {
+    body = <Forbidden name={t.name} />;
+  } else if (status === 'missing') {
+    body = <Result status="warning" title={t.missing} />;
+  } else if (status === 'failed') {
+    body = <ListFailed name={t.name} onRetry={reload} />;
   } else if (data === undefined) {
-    body = (
-      <Typography.Text type="secondary" role="status">
-        {t.loading}
-      </Typography.Text>
-    );
+    body = <FirstLoad />;
   } else {
     body = (
-      <Table<SettleBatchItem>
-        rowKey="id"
-        columns={columns}
-        dataSource={data.items as SettleBatchItem[]}
-        loading={delayedLoading(status === 'loading', loadingClock)}
-        scroll={{ x: 'max-content' }}
-        locale={{
-          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.empty} />,
-        }}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total: data.total,
-          showSizeChanger: false,
-          showTotal: (total) => t.total(total),
-        }}
-        onChange={changePage}
-      />
+      <>
+        {status === 'loading' ? (
+          <VisuallyHidden role="status">{componentsTexts.listState.loading}</VisuallyHidden>
+        ) : null}
+        <Table<SettleBatchItem>
+          {...tablePreset({
+            minWidth: TABLE_WIDTH,
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE },
+          })}
+          rowKey="id"
+          columns={columns}
+          dataSource={data.items as SettleBatchItem[]}
+          loading={delayedLoading(status === 'loading', loadingClock)}
+          locale={{ emptyText: <ListEmpty name={t.name} filtered={filtered} onReset={reset} /> }}
+          onChange={changePage}
+        />
+      </>
     );
   }
 
   return (
-    <Drawer open width={960} title={t.title(batchId)} onClose={onClose}>
+    <Drawer
+      open
+      width={drawerWidth(DRAWER.compare)}
+      title={t.title(platformLabel(batch.platform), batchKindLabel(batch.kind))}
+      onClose={onClose}
+    >
       <Flex vertical gap={16}>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filter.type} htmlFor={ids.type} style={{ marginBottom: 0 }}>
-              <Select<SettleBatchItemType>
-                id={ids.type}
-                value={draft.itemType ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 160 }}
-                options={ITEM_TYPES.map((item) => ({ value: item, label: itemTypeLabel(item) }))}
-                onChange={(value: SettleBatchItemType | undefined) =>
-                  setDraft((previous) => ({ ...previous, itemType: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item label={t.filter.result} htmlFor={ids.result} style={{ marginBottom: 0 }}>
-              <Select<SettleBatchItemResultFilter>
-                id={ids.result}
-                value={draft.result ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 160 }}
-                options={ITEM_RESULTS.map((item) => ({
-                  value: item,
-                  label: itemResultLabel(item),
-                }))}
-                onChange={(value: SettleBatchItemResultFilter | undefined) =>
-                  setDraft((previous) => ({ ...previous, result: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
-            </Flex>
-          </Flex>
-        </Form>
+        <Flex align="center" gap={8} wrap>
+          <Typography.Text type="secondary">{t.batchId}</Typography.Text>
+          <IdText value={batchId} full />
+        </Flex>
+        <FilterCard
+          bare
+          onSubmit={runQuery}
+          onReset={reset}
+          dirty={draft.itemType !== filters.itemType || draft.result !== filters.result}
+        >
+          <FilterField label={t.filter.type} htmlFor={ids.type}>
+            <Select<SettleBatchItemType>
+              id={ids.type}
+              value={draft.itemType ?? null}
+              allowClear
+              virtual={false}
+              placeholder={t.filter.all}
+              options={ITEM_TYPES.map((item) => ({ value: item, label: itemTypeLabel(item) }))}
+              onChange={(value: SettleBatchItemType | undefined) =>
+                setDraft((previous) => ({ ...previous, itemType: value ?? undefined }))
+              }
+            />
+          </FilterField>
+          <FilterField label={t.filter.result} htmlFor={ids.result}>
+            <Select<SettleBatchItemResultFilter>
+              id={ids.result}
+              value={draft.result ?? null}
+              allowClear
+              virtual={false}
+              placeholder={t.filter.all}
+              options={ITEM_RESULTS.map((item) => ({ value: item, label: itemResultLabel(item) }))}
+              onChange={(value: SettleBatchItemResultFilter | undefined) =>
+                setDraft((previous) => ({ ...previous, result: value ?? undefined }))
+              }
+            />
+          </FilterField>
+        </FilterCard>
         {body}
       </Flex>
     </Drawer>

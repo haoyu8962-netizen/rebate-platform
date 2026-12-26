@@ -10,6 +10,9 @@ export const shellTexts = {
   expandSidebar: '展开侧栏',
   nonProductionEnvironment: '测试环境',
   logout: '退出',
+  skipToContent: '跳到正文',
+  /** Tooltip of a menu whose page is not built yet. */
+  unconnected: '尚未接入',
   welcomeCrumb: '欢迎',
   welcomeTitle: '欢迎使用凑狸管理后台',
   welcomeHint: '从左侧菜单选择要处理的业务。',
@@ -32,7 +35,7 @@ export const shellTexts = {
 // 契约里仍标 planned 的接口（D10-284）：页面 / 页签占位与置灰按钮的标记。
 export const plannedTexts = {
   title: '功能开发中',
-  description: '这项功能的接口还在开发，上线后这里会自动恢复。',
+  description: '接口还在开发。',
 } as const;
 
 const timeToExit = (minutes: number, seconds: number): string =>
@@ -57,9 +60,8 @@ export const sessionExpiryTexts = {
   /** 点【知道了】之后留在页面底部的一条。 */
   remainingAbsolute: (minutes: number, seconds: number): string =>
     `本次登录不能延长，${timeToExit(minutes, seconds)}，请尽快保存。`,
-  idle: '已有一段时间没有操作，到点会自动退出登录，没保存的内容会丢失。要接着用，请点【继续使用】。',
-  absolute:
-    '本次登录已接近最长时限，不能再延长，到点后需要重新登录。请先保存正在编辑的内容，没保存的会丢失。',
+  idle: '长时间没有操作，到点会自动退出，没保存的内容会丢失。',
+  absolute: '本次登录快到最长时限。请先保存内容，到点后重新登录。',
   stay: '继续使用',
   acknowledge: '知道了',
   failed: '没有续上，请稍后再试；到点仍会自动退出。',
@@ -71,13 +73,6 @@ export const noPermissionTexts = {
     `账号 ${username} 已经可以登录，但超级管理员还没有给它勾选任何权限点，所以左侧菜单里没有业务页面。请联系超管在「后台账号与权限」为你勾选需要的权限点，勾选后刷新本页即可看到对应菜单。`,
   refresh: '刷新权限',
   viewReports: '查看报表',
-  availableTitle: '现在可以做的',
-  reportsTitle: '报表',
-  reportsDescription: '转链与成交漏斗、Agent 看板登录即可看；资金看板要有资金查看权限',
-  auditLogsTitle: '操作日志',
-  auditLogsDescription: '只能看本人的操作记录；看全部人的日志要有查看全部操作日志的权限',
-  accountInfo: (username: string, displayName: string, count: number): string =>
-    `账号信息：${username} · ${displayName} · 普通账号 · ${count} 项权限点`,
 } as const;
 
 // Local preview accounts (main.tsx, development builds only).

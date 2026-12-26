@@ -69,6 +69,7 @@ async function effectOf(item: ConfigRow): Promise<string> {
           unconfirmed={false}
           notice={null}
           onClose={() => {}}
+          onOpenLogs={() => {}}
           onSave={() => {}}
           onRollback={() => {}}
         />

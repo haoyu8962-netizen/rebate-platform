@@ -1,64 +1,87 @@
-// Shared pieces of the order list and detail: the status tag (dictionary name and code, the code
-// alone while BR-TEXT-25 has no row) and the order flags, each its own tag so 「已锁定」 and
-// 「归属已锁定」 stand side by side. 后台体验 X-3: the name is the main text; the code stays visible
-// (BR-TEXT-18) as small secondary text after it (CodeName), also in the list tabs and filters.
-import { LockOutlined, PauseCircleOutlined, WarningOutlined } from '@ant-design/icons';
+// Shared pieces of the order list and detail: statuses as 「中文 CODE」 (the code alone while
+// BR-TEXT-25 has no row) and the order flags. The code always stays in the text (BR-TEXT-18):
+// small and secondary on the detail, for screen readers and on hover in lists and filters.
 import { Flex, Tag, Typography, theme } from 'antd';
-import type { CSSProperties, ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { StatusTag as SharedStatusTag } from '../../components/status-tag/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { ordersTexts as t } from '../../texts/orders.ts';
-import { dictName, toneOf, type DictKind, type OrderRow } from './model.ts';
+import { STATUS_TAGS, dictName, type DictKind, type OrderRow } from './model.ts';
 
-/** 「中文 CODE」 with the code as small secondary text; the code alone without a dictionary row. */
-export function CodeName(props: { readonly kind: DictKind; readonly code: string }): ReactElement {
+function Code(props: { readonly code: string; readonly shown: boolean }): ReactElement {
   const { token } = theme.useToken();
-  const name = dictName(props.kind, props.code);
-  if (name === undefined) return <span>{props.code}</span>;
-  const hint: CSSProperties = {
-    fontFamily: token.fontFamilyCode,
-    fontSize: token.fontSizeSM,
-    color: token.colorTextTertiary,
-  };
-  // The text stays 「name code」 (one space), as codeLabel writes it.
+  if (!props.shown) return <VisuallyHidden>{props.code}</VisuallyHidden>;
   return (
-    <span title={props.code}>
-      {name} <span style={hint}>{props.code}</span>
+    <Typography.Text
+      type="secondary"
+      style={{ fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM }}
+    >
+      {props.code}
+    </Typography.Text>
+  );
+}
+
+/** A name followed by its code; the code alone without a name. */
+export function NamedCode(props: {
+  readonly name: ReactNode;
+  readonly code: string;
+  readonly codeShown?: boolean | undefined;
+}): ReactElement {
+  const { name, code, codeShown = true } = props;
+  if (name === undefined) return <span>{code}</span>;
+  return (
+    <span title={code}>
+      {name} <Code code={code} shown={codeShown} />
     </span>
   );
 }
 
-export function StatusTag(props: {
+export function CodeName(props: {
   readonly kind: DictKind;
   readonly code: string;
-  /** List cells: the name in the tag and the code on its own line under it (AdmOrders). */
-  readonly stacked?: boolean;
+  readonly codeShown?: boolean | undefined;
 }): ReactElement {
-  const { token } = theme.useToken();
-  const name = dictName(props.kind, props.code);
-  const codeStyle = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
-  if (props.stacked === true && name !== undefined) {
-    return (
-      <Flex vertical align="flex-start" gap={2}>
-        <Tag color={toneOf(props.code)} style={{ marginInlineEnd: 0 }}>
-          {name}
-        </Tag>
-        <Typography.Text type="secondary" style={codeStyle}>
-          {props.code}
-        </Typography.Text>
-      </Flex>
-    );
-  }
-  if (name === undefined) {
-    return (
-      <Tag color={toneOf(props.code)} style={{ marginInlineEnd: 0, ...codeStyle }}>
-        {props.code}
-      </Tag>
-    );
-  }
+  const { kind, code, codeShown } = props;
+  return <NamedCode name={dictName(kind, code)} code={code} codeShown={codeShown} />;
+}
+
+export function StatusTag(props: {
+  readonly kind: keyof typeof STATUS_TAGS;
+  readonly code: string;
+  readonly codeShown?: boolean | undefined;
+}): ReactElement {
+  const { kind, code, codeShown } = props;
+  const tag = <SharedStatusTag value={code} mapping={STATUS_TAGS[kind]} />;
+  if (dictName(kind, code) === undefined) return tag;
+  return <NamedCode name={tag} code={code} codeShown={codeShown} />;
+}
+
+/** One order flag. */
+export function FlagTag(props: {
+  readonly warning?: boolean | undefined;
+  readonly children: ReactNode;
+}): ReactElement {
   return (
-    <Tag color={toneOf(props.code)} style={{ marginInlineEnd: 0 }}>
-      <CodeName kind={props.kind} code={props.code} />
+    <Tag
+      bordered={false}
+      color={props.warning === true ? 'warning' : 'default'}
+      style={{ marginInlineEnd: 0 }}
+    >
+      {props.children}
     </Tag>
   );
+}
+
+/** 「暂停」 with its reason: the dictionary name, else 「暂停 CODE」. */
+export function HoldTag(props: {
+  readonly reason: OrderRow['hold_reason'];
+  readonly codeShown?: boolean | undefined;
+}): ReactElement {
+  const { reason, codeShown } = props;
+  if (reason === null) return <FlagTag warning>{t.flags.hold}</FlagTag>;
+  const name = dictName('order_hold_reason', reason);
+  if (name === undefined) return <FlagTag warning>{t.flags.holdWithReason(reason)}</FlagTag>;
+  return <NamedCode name={<FlagTag warning>{name}</FlagTag>} code={reason} codeShown={codeShown} />;
 }
 
 /** The flags that are set, one tag each; none shows the dash. */
@@ -67,56 +90,14 @@ export function FlagTags(props: {
   readonly holdReason: OrderRow['hold_reason'];
 }): ReactElement {
   const { flags, holdReason } = props;
-  const tags: ReactElement[] = [];
-  if (flags.locked)
-    tags.push(
-      <Tag key="locked" bordered={false} style={{ marginInlineEnd: 0 }}>
-        {t.flags.locked}
-      </Tag>,
-    );
-  if (flags.status_locked)
-    tags.push(
-      <Tag
-        key="status_locked"
-        bordered={false}
-        icon={<LockOutlined aria-hidden />}
-        style={{ marginInlineEnd: 0 }}
-      >
-        {t.flags.statusLocked}
-      </Tag>,
-    );
-  if (flags.rights_pending)
-    tags.push(
-      <Tag
-        key="rights_pending"
-        color="warning"
-        icon={<WarningOutlined aria-hidden />}
-        style={{ marginInlineEnd: 0 }}
-      >
-        {t.flags.rightsPending}
-      </Tag>,
-    );
-  if (flags.hold)
-    tags.push(
-      <Tag
-        key="hold"
-        color="warning"
-        icon={<PauseCircleOutlined aria-hidden />}
-        style={{ marginInlineEnd: 0 }}
-      >
-        {holdReason === null ? (
-          t.flags.hold
-        ) : dictName('order_hold_reason', holdReason) === undefined ? (
-          t.flags.holdWithReason(holdReason)
-        ) : (
-          <CodeName kind="order_hold_reason" code={holdReason} />
-        )}
-      </Tag>,
-    );
-  if (tags.length === 0) return <span>{t.dash}</span>;
+  if (!flags.locked && !flags.status_locked && !flags.rights_pending && !flags.hold)
+    return <span>{t.dash}</span>;
   return (
-    <Flex vertical align="flex-start" gap={4}>
-      {tags}
+    <Flex wrap gap={4}>
+      {flags.locked ? <FlagTag>{t.flags.locked}</FlagTag> : null}
+      {flags.status_locked ? <FlagTag>{t.flags.statusLocked}</FlagTag> : null}
+      {flags.rights_pending ? <FlagTag warning>{t.flags.rightsPending}</FlagTag> : null}
+      {flags.hold ? <HoldTag reason={holdReason} codeShown={false} /> : null}
     </Flex>
   );
 }

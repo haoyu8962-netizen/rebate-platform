@@ -1,7 +1,9 @@
 // AI 助手记录页的数据辅助：契约类型、接口地址、北京时间显示与输入、两张列表的筛选预检与查询参数、
-// 错误分类。这里不放文案（texts/agent-traces.ts）。超时只取行里的 overdue / deadline_at，这里不读时钟。
+// 状态标签的叫法与颜色、错误分类。文案在 texts/agent-traces.ts。超时只取行里的 overdue / deadline_at，这里不读时钟。
 import type { Schema } from '@couli/contracts-ts';
+import type { StatusMapping } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { agentTracesTexts } from '../../texts/agent-traces.ts';
 import { codePointLength } from '../../text-length.ts';
 
 export type SessionItem = Schema<'AdminAgentSessionListItem'>;
@@ -27,6 +29,16 @@ export const PAGE_SIZE = 20;
 export const NOTE_MAX = 500;
 
 export const REPORT_STATUSES: readonly ReportStatus[] = ['pending', 'handled'];
+
+export const REPORT_STATUS = {
+  pending: { label: agentTracesTexts.reports.statuses.pending, color: 'warning' },
+  handled: { label: agentTracesTexts.reports.statuses.handled, color: 'default' },
+} satisfies StatusMapping;
+
+export const SESSION_STATE = {
+  live: { label: agentTracesTexts.sessions.live, color: 'processing' },
+  expired: { label: agentTracesTexts.sessions.expired, color: 'default' },
+} satisfies StatusMapping;
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
@@ -304,6 +316,13 @@ export function validNote(note: string): boolean {
 export const codeOf = (cause: unknown): number | undefined =>
   cause instanceof AdminApiError ? cause.code : undefined;
 
+/** A write without a definite answer: no connection, an unreadable answer, a server failure. */
+export const outcomeUnknown = (cause: unknown): boolean =>
+  !(cause instanceof AdminApiError) ||
+  cause.kind !== 'api' ||
+  cause.httpStatus >= 500 ||
+  cause.code === 50000;
+
 /** The rejected fields of a 20001 answer (data.fields), else none. */
 export function rejectedFields(cause: unknown): readonly string[] {
   if (!(cause instanceof AdminApiError)) return [];
@@ -324,4 +343,15 @@ export function overdueOf(search: string): boolean {
 export function argsText(args: TraceToolCall['args']): string | undefined {
   if (args === null) return undefined;
   return JSON.stringify(args);
+}
+
+/** Milliseconds as seconds, nothing rounded away: 3200 → 3.2. */
+export function secondsText(ms: number): string {
+  return String(ms / 1000);
+}
+
+/** A model cost in milli-fen (1/1000 fen) as yuan, every digit kept: 12345 → ¥0.12345. */
+export function costText(mfen: number): string {
+  const digits = String(mfen).padStart(6, '0');
+  return `¥${digits.slice(0, -5)}.${digits.slice(-5).replace(/0{1,3}$/, '')}`;
 }

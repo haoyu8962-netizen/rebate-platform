@@ -15,6 +15,7 @@ import {
 } from 'react';
 import type { AdminAuthProvider, ExpiryNotice } from '../../providers/auth/index.ts';
 import { sessionExpiryTexts as t } from '../../texts/shell.ts';
+import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 
 type ExpiryGuard = Pick<AdminAuthProvider, 'subscribe' | 'getExpiryNotice' | 'getIdentity' | 'now'>;
 
@@ -129,9 +130,8 @@ function ExpiryLine({ auth, endsAt }: ExpiryLineProps): ReactElement {
         type="warning"
         showIcon
         role="timer"
-        className="tabular-nums"
         message={text}
-        style={{ boxShadow: token.boxShadowSecondary }}
+        style={{ boxShadow: token.boxShadowSecondary, fontVariantNumeric: 'tabular-nums' }}
       />
     </Flex>
   );
@@ -185,12 +185,11 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
   return (
     <Modal
       open
-      centered
-      width={480}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
       zIndex={Z_INDEX}
       title={idle ? t.title : t.titleAbsolute}
       closable={false}
-      maskClosable={false}
       keyboard={false}
       footer={
         idle ? (
@@ -216,7 +215,7 @@ function ExpiryDialog({ auth, notice, onAcknowledge }: ExpiryDialogProps): React
       <Flex vertical gap={12}>
         <Typography.Text
           strong
-          className="tabular-nums"
+          style={{ fontVariantNumeric: 'tabular-nums' }}
           {...(idle ? {} : { type: 'danger' as const })}
         >
           {remaining}

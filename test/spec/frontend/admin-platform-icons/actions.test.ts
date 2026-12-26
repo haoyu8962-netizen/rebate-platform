@@ -145,11 +145,10 @@ for (const scenario of PUBLISH_CASES) {
         target.source_url!,
         target.downloaded_on!,
         `发布后立即生效，不分灰度：App 与 H5 下次取配置时换成版本 ${n}；远程图加载失败时仍显示内置图。`,
-        `发布后版本 ${n} 的来源登记锁定，不能再改。之后可随时回滚到其他版本或恢复内置。发布写入操作日志。`,
-        '所需权限',
-        'content.platform_icon',
-        '不需二次验证',
+        `发布后版本 ${n} 的来源登记锁定，不能再改。之后可随时回滚到其他版本或恢复内置。`,
       );
+      expect(modal.textContent).not.toContain('content.platform_icon');
+      expect(modal.textContent).not.toContain('写入操作日志');
       expect(previewNames(modal).sort()).toEqual(
         [
           ...lightDark(platform, `版本 ${n}（发布后）`),
@@ -166,7 +165,7 @@ for (const scenario of PUBLISH_CASES) {
       expect(writes(h.server)).toEqual([]);
 
       await click(confirm);
-      const sentence = `${platform} 已发布版本 ${n}，立即生效。App 与 H5 下次取配置时换成新图，加载失败时仍显示内置图。已写入操作日志。`;
+      const sentence = `${platform} 已发布版本 ${n}，立即生效。App 与 H5 下次取配置时换成新图，加载失败时仍显示内置图。`;
       const bar = await waitSuccess(sentence);
       expect(writes(h.server)).toEqual([
         {
@@ -219,10 +218,10 @@ it(
       '2026-10-02',
       'ops-yi · 2026-10-02 11:00',
       '回滚即重新发布版本 1，立即生效、不分灰度；App 与 H5 下次取配置时换成版本 1。',
-      '版本 2、版本 3 保留在历史里，可再次发布。回滚写入操作日志。',
-      'content.platform_icon',
-      '不需二次验证',
+      '版本 2、版本 3 保留在历史里，可再次发布。',
     );
+    expect(modal.textContent).not.toContain('content.platform_icon');
+    expect(modal.textContent).not.toContain('写入操作日志');
     expect(modal.textContent).not.toContain('确认发布');
     expect(previewNames(modal).sort()).toEqual(
       [
@@ -275,10 +274,10 @@ it(
       modal,
       'alipay · 当前生效：版本 2',
       '恢复后下发里去掉支付宝的替换图，App 与 H5 下次取配置时回到安装包与 H5 内置的图。',
-      '已存的 3 个版本都保留，可在版本历史里再次发布。恢复内置写入操作日志。',
-      'content.platform_icon',
-      '不需二次验证',
+      '已存的 3 个版本都保留，可在版本历史里再次发布。',
     );
+    expect(modal.textContent).not.toContain('content.platform_icon');
+    expect(modal.textContent).not.toContain('写入操作日志');
     expect(previewNames(modal).sort()).toEqual(
       [...lightDark('支付宝', '内置图（恢复后）'), ...lightDark('支付宝', '版本 2（当前）')].sort(),
     );
@@ -293,7 +292,7 @@ it(
 
     await click(confirm);
     const bar = await waitSuccess(
-      '支付宝 已恢复内置图。App 与 H5 下次取配置时回到内置图；已存的 3 个版本仍保留，可在版本历史里再次发布。已写入操作日志。',
+      '支付宝 已恢复内置图。App 与 H5 下次取配置时回到内置图；已存的 3 个版本仍保留，可在版本历史里再次发布。',
     );
     expect(button(bar, '查看操作日志')).toBeTruthy();
     expect(writes(h.server)).toEqual([

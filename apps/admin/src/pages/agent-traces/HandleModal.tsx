@@ -1,8 +1,10 @@
 // 【标记已处理】对话框：必填处理说明（去首尾空白后 1–500 个码点，按 text-length.ts 计，前端先查，
 // 不合格不发请求、不截断）。请求由页面发出（请求体只有 note 与 expected_row_version），这里只收说明、
 // 显示说明旁错误与本次提交的结果提示。
-import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
+import { Alert, Button, Descriptions, Flex, Form, Input, Modal, theme } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
 import { agentTracesTexts } from '../../texts/agent-traces.ts';
 import { codePointLength } from '../../text-length.ts';
 import { NOTE_MAX, validNote, type Report } from './model.ts';
@@ -30,6 +32,7 @@ export function HandleModal({
   onSubmit,
 }: HandleModalProps): ReactElement {
   const { token } = theme.useToken();
+  const noteId = useId();
   const errorId = useId();
   const [note, setNote] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -47,12 +50,12 @@ export function HandleModal({
 
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      centered
-      width={520}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      maskClosable={false}
       // F1-08cv：填了说明后按 Esc 不关。
       keyboard={note === ''}
       onCancel={onCancel}
@@ -65,39 +68,52 @@ export function HandleModal({
         </Flex>
       }
     >
-      <Flex vertical gap={12} style={{ paddingTop: token.paddingXS }}>
-        <Typography.Text type="secondary" style={{ wordBreak: 'break-all' }}>
-          {t.target(report.session_id)}
-        </Typography.Text>
-        {report.report_reason === null ? null : (
-          <Typography.Text>{t.reason(report.report_reason)}</Typography.Text>
+      <Flex vertical gap={16}>
+        <Descriptions
+          size="small"
+          column={1}
+          items={[
+            {
+              key: 'session',
+              label: t.session,
+              children: <IdText value={report.session_id} copyable={false} />,
+            },
+            ...(report.report_reason === null
+              ? []
+              : [{ key: 'reason', label: t.reason, children: report.report_reason }]),
+          ]}
+        />
+        <Form layout="vertical" component="div">
+          {/* 后台体验 N-3：字数计数画在文本框下方框外，留出一行高，不被下面的提示或按钮压住。 */}
+          <Form.Item
+            label={t.label}
+            htmlFor={noteId}
+            required
+            validateStatus={shownError === undefined ? '' : 'error'}
+            help={shownError === undefined ? undefined : <span id={errorId}>{shownError}</span>}
+            style={{ marginBottom: Math.ceil(token.fontSize * token.lineHeight) }}
+          >
+            <Input.TextArea
+              id={noteId}
+              aria-invalid={shownError === undefined ? undefined : true}
+              aria-describedby={shownError === undefined ? undefined : errorId}
+              aria-required
+              value={note}
+              rows={4}
+              showCount
+              count={{ max: NOTE_MAX, strategy: codePointLength }}
+              placeholder={t.placeholder}
+              disabled={sending}
+              onChange={(event) => {
+                setNote(event.target.value);
+                if (invalid) setInvalid(!validNote(event.target.value));
+              }}
+            />
+          </Form.Item>
+        </Form>
+        {error === undefined ? null : (
+          <Alert type={error === t.unknown ? 'warning' : 'error'} showIcon message={error} />
         )}
-        {/* 后台体验 N-3：字数计数画在文本框下方框外，留出一行高，不被下面的按钮或提示压住。 */}
-        <div style={{ paddingBottom: Math.ceil(token.fontSize * token.lineHeight) }}>
-          <Input.TextArea
-            aria-label={t.label}
-            aria-invalid={shownError === undefined ? undefined : true}
-            aria-describedby={shownError === undefined ? undefined : errorId}
-            aria-required
-            value={note}
-            rows={4}
-            showCount
-            count={{ max: NOTE_MAX, strategy: codePointLength }}
-            status={shownError === undefined ? '' : 'error'}
-            placeholder={t.placeholder}
-            disabled={sending}
-            onChange={(event) => {
-              setNote(event.target.value);
-              if (invalid) setInvalid(!validNote(event.target.value));
-            }}
-          />
-        </div>
-        {shownError === undefined ? null : (
-          <Typography.Text id={errorId} type="danger">
-            {shownError}
-          </Typography.Text>
-        )}
-        {error === undefined ? null : <Alert type="error" showIcon message={error} />}
       </Flex>
     </Modal>
   );

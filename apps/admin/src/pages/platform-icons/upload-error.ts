@@ -1,4 +1,5 @@
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 
 export function errorFields(error: unknown): readonly unknown[] {
@@ -19,4 +20,11 @@ export function uploadErrorMessage(error: unknown): string {
     if (reason === 'icon_svg_unconvertible') return t.unconvertible;
   }
   return t.uploadFailed;
+}
+
+/** What to say when a write did not come back as done; `unknown` when it may have taken effect. */
+export function writeErrorMessage(error: unknown, unknown: string = t.writeUnknown): string {
+  if (writeOutcomeUnknown(error)) return unknown;
+  // Local errors carry keys, not copy.
+  return t.writeRefused(error instanceof AdminApiError && error.kind === 'api' ? error.msg : '');
 }

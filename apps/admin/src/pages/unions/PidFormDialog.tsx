@@ -5,6 +5,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Select, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -15,7 +16,7 @@ import {
   codeOf,
   fieldStatus,
   fieldsOf,
-  isNetwork,
+  outcomeUnknown,
   pidUrl,
   platformLabel,
   sceneOption,
@@ -77,7 +78,7 @@ export function PidFormDialog({
   const [scene, setScene] = useState<PidScene | undefined>(row?.pid_scene);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
-  const [message, setMessage] = useState<{ type: 'error' | 'info'; text: string }>();
+  const [message, setMessage] = useState<{ type: 'error' | 'warning' | 'info'; text: string }>();
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -166,7 +167,7 @@ export function PidFormDialog({
         return;
       }
       if (code === 10403) setMessage({ type: 'error', text: t.noPermissionAction });
-      else if (isNetwork(cause)) setMessage({ type: 'error', text: t.networkUnknown });
+      else if (outcomeUnknown(cause)) setMessage({ type: 'warning', text: t.networkUnknown });
       else setMessage({ type: 'error', text: t.failed });
     }
   };
@@ -227,37 +228,49 @@ export function PidFormDialog({
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
+  const filled =
+    platform !== row?.platform ||
+    account !== row?.union_account_id ||
+    site !== (row?.site_id ?? '') ||
+    pid !== (row?.pid ?? '') ||
+    scene !== row?.pid_scene ||
+    reason !== '';
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
+  const discard = useDiscard({
+    dirty: filled,
+    unanswered: message?.type === 'warning',
+    content: JSON.stringify([platform, account, site, pid, scene, reason]),
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   // 动态码对话框打开时先收起（见 StepUp.open），填过的内容保留在本组件里。
   if (stepUp.open) return null;
   return (
     <Modal
       open
-      centered
-      width={560}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={editing ? t.pids.editTitle(row.pid) : t.pids.registerTitle}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onClose}
-      footer={[
-        <Button key="cancel" onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {editing ? t.pids.editSubmit : t.pids.registerSubmit}
-        </Button>,
-      ]}
+      closable={!busy}
+      keyboard={!busy && !filled}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
+            {editing ? t.pids.editSubmit : t.pids.registerSubmit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-          {editing ? t.pids.editIntro : t.pids.registerIntro}
-        </Typography.Paragraph>
+        {editing ? null : (
+          <Typography.Text type="secondary">{t.pids.registerIntro}</Typography.Text>
+        )}
         {accountsHint === undefined ? null : (
           <Alert
             id={accountHintId}
@@ -281,6 +294,7 @@ export function PidFormDialog({
               id={platformId}
               value={platform ?? null}
               disabled={busy}
+              placeholder={t.pids.platformRequired}
               options={platforms.map((value) => ({ value, label: platformLabel(value) }))}
               onChange={changePlatform}
             />
@@ -314,7 +328,10 @@ export function PidFormDialog({
                 disabled={busy}
                 autoComplete="off"
                 maxLength={64}
-                onChange={(event) => setSite(event.target.value)}
+                onChange={(event) => {
+                  setSite(event.target.value);
+                  clear('site_id');
+                }}
               />
             </Form.Item>
           ) : null}
@@ -325,7 +342,10 @@ export function PidFormDialog({
               disabled={busy}
               autoComplete="off"
               maxLength={64}
-              onChange={(event) => setPid(event.target.value)}
+              onChange={(event) => {
+                setPid(event.target.value);
+                clear('pid');
+              }}
             />
           </Form.Item>
           <Form.Item label={t.pids.sceneLabel} htmlFor={sceneId} required {...item('pid_scene')}>
@@ -333,6 +353,7 @@ export function PidFormDialog({
               id={sceneId}
               value={scene ?? null}
               disabled={busy}
+              placeholder={t.pids.sceneRequired}
               options={PID_SCENES.map((value) => ({ value, label: sceneOption(value) }))}
               onChange={(value) => {
                 setScene(value);

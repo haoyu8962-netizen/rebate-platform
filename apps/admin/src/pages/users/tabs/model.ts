@@ -6,9 +6,11 @@ import { AdminApiError } from '../../../providers/data/index.ts';
 import { dictName } from '../../../providers/dict/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 
-/** The tab keys (the tab state is kept in the view, not in the address). */
+/** The tab keys, as the address names them (?tab=, only read back when returning to the entry). */
 export type TabKey = 'overview' | 'tabOrderList' | 'claimList' | 'withdrawalList';
 export type ListKey = Exclude<TabKey, 'overview'>;
+
+export const LIST_KEYS: readonly ListKey[] = ['tabOrderList', 'claimList', 'withdrawalList'];
 
 /** page_size of every tab list (contract ≤ 200). */
 export const TAB_PAGE_SIZE = 20;
@@ -34,6 +36,17 @@ export function canOpen(access: Access, key: ListKey): boolean {
 export function dictLabel(kind: string, code: string): string {
   const name = dictName(kind, code);
   return typeof name === 'string' && name !== '' ? name : code;
+}
+
+/** antd preset Tag colour by withdrawal status, as on the withdrawals page. */
+export function withdrawalTone(
+  code: string,
+): 'success' | 'warning' | 'error' | 'processing' | 'default' {
+  if (code === 'PENDING_REVIEW' || code === 'APPROVED') return 'warning';
+  if (code === 'PAYING') return 'processing';
+  if (code === 'PAID_API' || code === 'PAID_MANUAL') return 'success';
+  if (code === 'FAILED') return 'error';
+  return 'default';
 }
 
 /** Admin amount (¥, thousands, two decimals, minus sign kept); null shows the dash. */

@@ -8,8 +8,18 @@
 // the fields it names. A new or reused request closes the dialog and the page tells which; the
 // other refusals stay in the dialog with the input kept, never resent on their own.
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Radio, Result, Select, Typography } from 'antd';
-import { useEffect, useId, useState, type ReactElement } from 'react';
+import { Alert, Button, Flex, Form, Input, Modal, Radio, Select } from 'antd';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DayField } from '../../components/date-range/index.ts';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useDiscard,
+  useRevealNotices,
+} from '../../components/dialog/index.ts';
+import { errorIdOf } from '../../components/filter-card/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { ordersTexts } from '../../texts/orders.ts';
 import {
   ORDER_NO_MAX,
@@ -30,6 +40,9 @@ import {
 import { nextNoticeId, noticeOf, useSyncRequest, type SyncNotice } from './sync.ts';
 
 const t = ordersTexts.sync;
+// antd's Radio.Group takes a role but does not type it; without one its name is not read out.
+const RADIO_GROUP = { role: 'radiogroup' } as const;
+const MINUTES = { format: 'HH:mm' } as const;
 
 /** The form being filled: by time window or by order numbers. */
 type Mode = 'byTime' | 'byNumbers';
@@ -116,8 +129,7 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
       };
     if (Date.parse(start) >= Date.parse(end)) return { errors: { to: t.timeOrder } };
     const earliest = minuteUp(limit.earliest_from);
-    if (Date.parse(start) < Date.parse(earliest))
-      return { errors: { from: t.tooEarly(beijingMinute(earliest)) } };
+    if (Date.parse(start) < Date.parse(earliest)) return { errors: { from: t.tooEarly } };
     // TODO(规划/11 §7.1): 手动同步状态筛选 — blocked on 各平台 status_filter 取值登记（CAP-*-07）
     return { body: { platform: limit.platform, from: start, to: end } };
   };
@@ -163,35 +175,48 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
     if (shown !== undefined) setNotice({ id: nextNoticeId(), ...shown });
   };
 
-  const status = (error: string | undefined) =>
-    error === undefined ? {} : { validateStatus: 'error' as const, help: error };
+  const anchor = useRef<HTMLDivElement>(null);
+  useRevealNotices(anchor, { covered: false, unknown: false, error: notice?.text });
+
+  const status = (error: string | undefined, id: string) =>
+    error === undefined
+      ? {}
+      : { validateStatus: 'error' as const, help: <span id={errorIdOf(id)}>{error}</span> };
+  const describedBy = (error: string | undefined, id: string) =>
+    error === undefined ? undefined : errorIdOf(id);
+  const earliest = limit === undefined ? undefined : beijingMinute(minuteUp(limit.earliest_from));
 
   let content: ReactElement;
   if (limitsStatus === 'loading') {
-    content = (
-      <Typography.Text type="secondary" role="status">
-        {t.limitsLoading}
-      </Typography.Text>
-    );
+    content = <FirstLoad />;
   } else if (limitsStatus === 'forbidden') {
-    content = <Result status="403" title={t.forbidden} />;
+    content = (
+      <Forbidden
+        name={t.manualEntry}
+        title={t.forbiddenTitle}
+        description={ordersTexts.forbiddenDescription}
+      />
+    );
   } else if (limitsStatus === 'failed') {
     content = (
-      <Flex vertical align="flex-start" gap={12}>
-        <Alert type="error" showIcon message={t.limitsFailed} />
-        <Button onClick={() => (setLimitsStatus('loading'), setAttempt((value) => value + 1))}>
-          {ordersTexts.retry}
-        </Button>
-      </Flex>
+      <ListFailed
+        name={t.manualEntry}
+        title={t.limitsFailed}
+        onRetry={() => {
+          setLimitsStatus('loading');
+          setAttempt((value) => value + 1);
+        }}
+      />
     );
   } else if (limits.length === 0) {
-    content = <Typography.Text type="secondary">{t.limitsEmpty}</Typography.Text>;
+    content = <ListEmpty name={t.platform} description={t.limitsEmpty} />;
   } else {
     content = (
       <Form layout="vertical" component="div" colon={false}>
         <Form.Item label={t.mode}>
           <Radio.Group
             optionType="button"
+            {...RADIO_GROUP}
             aria-label={t.mode}
             value={mode}
             onChange={(event) => {
@@ -204,7 +229,11 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
             ]}
           />
         </Form.Item>
-        <Form.Item label={t.platform} htmlFor={ids.platform} {...status(errors.platform)}>
+        <Form.Item
+          label={t.platform}
+          htmlFor={ids.platform}
+          {...status(errors.platform, ids.platform)}
+        >
           <Select<PlatformCode>
             id={ids.platform}
             aria-label={t.platform}
@@ -228,25 +257,23 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
           />
         </Form.Item>
         {mode === 'byTime' ? (
-          <Flex gap={12} wrap>
+          <Flex gap={16} wrap>
             <Form.Item
               label={t.start}
               htmlFor={ids.from}
               style={{ flex: '1 1 200px' }}
-              {...status(errors.from)}
-              extra={
-                limit === undefined
-                  ? undefined
-                  : t.earliest(beijingMinute(minuteUp(limit.earliest_from)))
-              }
+              {...status(errors.from, ids.from)}
+              extra={earliest === undefined ? undefined : t.earliest(earliest)}
             >
-              <Input
+              <DayField
                 id={ids.from}
                 placeholder={t.timePlaceholder}
+                showTime={MINUTES}
+                min={earliest}
                 value={from}
-                autoComplete="off"
-                onChange={(event) => {
-                  setFrom(event.target.value);
+                describedBy={describedBy(errors.from, ids.from)}
+                onChange={(value) => {
+                  setFrom(value);
                   setErrors({ ...errors, from: undefined });
                 }}
               />
@@ -255,15 +282,18 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
               label={t.end}
               htmlFor={ids.to}
               style={{ flex: '1 1 200px' }}
-              {...status(errors.to)}
+              {...status(errors.to, ids.to)}
             >
-              <Input
+              <DayField
                 id={ids.to}
                 placeholder={t.timePlaceholder}
+                showTime={MINUTES}
+                min={earliest}
+                endOfDay
                 value={to}
-                autoComplete="off"
-                onChange={(event) => {
-                  setTo(event.target.value);
+                describedBy={describedBy(errors.to, ids.to)}
+                onChange={(value) => {
+                  setTo(value);
                   setErrors({ ...errors, to: undefined });
                 }}
               />
@@ -273,7 +303,7 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
           <Form.Item
             label={t.orderNos}
             htmlFor={ids.orderNos}
-            {...status(errors.orderNos)}
+            {...status(errors.orderNos, ids.orderNos)}
             extra={t.orderNosHelp(maxOrderNos)}
           >
             <Input.TextArea
@@ -292,36 +322,41 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
     );
   }
 
+  // The first platform on offer is filled in when the dialog opens.
+  const dirty = from !== '' || to !== '' || orderNos !== '' || platform !== limits[0]?.platform;
+  const discard = useDiscard({ dirty, disabled: busy, text: t.cancel, onClose });
   return (
     <Modal
       open
-      centered
-      width={560}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.dialogTitle}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onClose}
-      footer={[
-        <Button key="cancel" onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy || limitsStatus !== 'ready' || limits.length === 0}
-          aria-busy={busy || undefined}
-          onClick={() => void submit()}
-        >
-          {t.submit}
-        </Button>,
-      ]}
+      closable={!busy}
+      keyboard={!busy && !dirty}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button
+            type="primary"
+            disabled={busy || limitsStatus !== 'ready' || limits.length === 0}
+            aria-busy={busy || undefined}
+            onClick={() => void submit()}
+          >
+            {t.submit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
-        <Typography.Text type="secondary">{t.intro}</Typography.Text>
-        {notice === undefined ? null : (
-          <Alert key={notice.id} type={notice.type} showIcon message={notice.text} />
-        )}
         {content}
+        {notice === undefined ? null : (
+          <div ref={anchor}>
+            <Alert key={notice.id} type={notice.type} showIcon message={notice.text} />
+          </div>
+        )}
       </Flex>
     </Modal>
   );

@@ -5,17 +5,23 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
+import { componentsTexts } from '../../texts/components.ts';
+import { ApproveDialog } from './ApproveDialog.tsx';
 import { CreateDrawer } from './CreateDrawer.tsx';
 import { directionLabel, reasonLabel, type Adjustment, type Writeoff } from './model.ts';
 import { ReverseDialog } from './ReverseDialog.tsx';
+import { WriteNotices } from './WriteNotices.tsx';
 import { WriteoffApproveDialog } from './WriteoffApproveDialog.tsx';
 import { WriteoffsTab } from './WriteoffsTab.tsx';
 
 const submit = vi.fn();
+let undetermined = false;
+let busy = false;
 vi.mock('./useAdjustmentWrite.tsx', () => ({
   useAdjustmentWrite: () => ({
-    busy: false,
+    busy,
     unknown: false,
+    undetermined,
     phoneMissing: false,
     stepUp: null,
     submit,
@@ -48,6 +54,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   submit.mockReset();
+  undetermined = false;
+  busy = false;
   read.mockReset();
   read.mockImplementation(() => ({ status: 'idle' }));
 });
@@ -108,6 +116,29 @@ it('[AC-ADMUX-D-4-UNIT#3] 新建调账：填了内容点【取消】照旧直接
   expect(screen.queryByText(w.discard.title)).toBeNull();
 });
 
+it('[AC-ADMUI-FIX-adjustments#2] 新建调账与红冲：点了提交、验证码还没发出时，已填内容就不能再改', () => {
+  busy = true;
+  const drawer = within(renderCreate(() => {}));
+  const enabled = [...drawer.getAllByRole('textbox'), ...drawer.getAllByRole('radio')].filter(
+    (node) => !(node as HTMLInputElement).disabled,
+  );
+  expect(enabled).toEqual([]);
+  cleanup();
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={() => {}}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const note = screen.getByLabelText(w.reverse.noteLabel) as HTMLTextAreaElement;
+  expect(note.disabled).toBe(true);
+});
+
 it('[AC-ADMUX-D-3-UNIT#1] 新建调账：记账预览放在底栏按钮旁（始终在视线内）', async () => {
   const drawer = renderCreate(() => {});
   const user = 'c1000001-0000-4000-8000-000000000001';
@@ -122,6 +153,44 @@ it('[AC-ADMUX-D-3-UNIT#1] 新建调账：记账预览放在底栏按钮旁（始
   const preview = w.preview(user, directionLabel('increase'), '¥1.00', reasonLabel('RECON_FIX'));
   await waitFor(() => expect(within(footer!).getByText(preview)).toBeTruthy());
   expect(within(footer!).getByRole('button', { name: w.submit })).toBeTruthy();
+});
+
+it('[AC-ADMUI-MO-UNIT#5] 新建调账：校验不过时第一个有错的字段滚到可见处，不发请求', async () => {
+  const shown: string[] = [];
+  const scrollIntoView = vi.fn(function scroll(this: Element) {
+    shown.push(this.id);
+  });
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+  });
+  try {
+    const drawer = renderCreate(() => {});
+    const user = within(drawer).getByLabelText(w.labels.user);
+    const amount = within(drawer).getByLabelText(w.labels.amount);
+    fireEvent.change(user, { target: { value: 'c1000001-0000-4000-8000-000000000001' } });
+    fireEvent.click(within(drawer).getByRole('radio', { name: directionLabel('increase') }));
+    fireEvent.click(within(drawer).getByRole('button', { name: w.submit }));
+    await waitFor(() => expect(shown).toEqual([amount.id]));
+    fireEvent.change(user, { target: { value: '' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: w.submit }));
+    await waitFor(() => expect(shown).toEqual([amount.id, user.id]));
+    expect(submit).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  }
+});
+
+it('[AC-ADMUI-MO-UNIT#6] 结果未知时，笼统的「提交失败」并进未知提示，不单独标红；明确的拒绝仍单独显示', () => {
+  const alerts = () => screen.queryAllByRole('alert').map((node) => node.textContent);
+  const view = render(<WriteNotices unknown={undefined} error={undefined} />);
+  expect(alerts()).toEqual([]);
+  view.rerender(<WriteNotices unknown={undefined} error={w.errors.failed} />);
+  expect(alerts()).toEqual([w.errors.failed]);
+  view.rerender(<WriteNotices unknown={w.unknown} error={w.errors.failed} />);
+  expect(alerts()).toEqual([w.unknown + w.errors.failed]);
+  view.rerender(<WriteNotices unknown={w.unknown} error={w.errors.forbidden} />);
+  expect(alerts()).toEqual([w.unknown, w.errors.forbidden]);
 });
 
 function original(): Adjustment {
@@ -225,6 +294,29 @@ it('[AC-ADMUX-N-1-UNIT#1] 坏账核销对话框：拦截时冻结提示排在后
   expect(approve.hasAttribute('disabled')).toBe(false);
 });
 
+it('红冲：没填原因时按 Esc 关闭，填了之后 Esc 不关', () => {
+  const onClose = vi.fn();
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={onClose}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const dialog = screen.getByRole('dialog');
+  const note = within(dialog).getByLabelText(w.reverse.noteLabel);
+  fireEvent.change(note, { target: { value: '录错' } });
+  pressEscape(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.change(note, { target: { value: '' } });
+  pressEscape(dialog);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it('[AC-ADMUX-N-1-UNIT#2] 坏账核销列表：被拦截的待批准行在【批准核销】旁有提示，按钮照常可用；未拦截的行没有', () => {
   read.mockImplementation(() => ({
     status: 'ready',
@@ -241,7 +333,124 @@ it('[AC-ADMUX-N-1-UNIT#2] 坏账核销列表：被拦截的待批准行在【批
   const t = adjustmentsTexts.writeoffs;
   expect(within(blocked!).getByText(t.blocked)).toBeTruthy();
   expect(
-    within(blocked!).getByRole('button', { name: t.approveEntry }).hasAttribute('disabled'),
+    within(blocked!)
+      .getByRole('button', { name: t.rowAction(t.approveEntry, 'wo_1') })
+      .hasAttribute('disabled'),
   ).toBe(false);
   expect(within(free!).queryByText(t.blocked)).toBeNull();
+});
+
+const discard = componentsTexts.discard;
+/** antd puts a space between the two characters. */
+const DROP = new RegExp(`^${[...discard.ok].join('\\s*')}$`);
+
+it('[AC-ADMUI-FIX-money-out#10] 红冲：没填时【取消】直接关；填了【取消】先问，【继续填写】留着，点 × 再【放弃】才关', async () => {
+  const onClose = vi.fn();
+  const dialog = () => within(screen.getByRole('dialog'));
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={onClose}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const cancel = () => fireEvent.click(dialog().getByRole('button', { name: w.cancel }));
+  cancel();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  const note = dialog().getByLabelText(w.reverse.noteLabel);
+  fireEvent.change(note, { target: { value: '录错' } });
+  cancel();
+  fireEvent.click(await screen.findByRole('button', { name: discard.keep }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(note).toHaveProperty('value', '录错');
+  fireEvent.click(dialog().getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: DROP }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('[AC-ADMUI-FIX-money-out#11] 红冲与新建调账：上次提交收到 5xx 而未锁定时，写明可能已经生效；之后又改了备注，【取消】先问', async () => {
+  undetermined = true;
+  const onClose = vi.fn();
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={onClose}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(w.unsettled)).toBeTruthy();
+  fireEvent.change(dialog.getByLabelText(w.reverse.noteLabel), { target: { value: '录错' } });
+  fireEvent.click(dialog.getByRole('button', { name: w.cancel }));
+  expect(await screen.findByText(discard.title)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  cleanup();
+  expect(within(renderCreate(() => {})).getByText(w.unsettled)).toBeTruthy();
+});
+
+it('[AC-ADMUI-FIX-money-out#12] 批准调账单：填了驳回原因点 × 先问，【取消】照旧直接关', async () => {
+  const onClose = vi.fn();
+  render(
+    <ApproveDialog
+      item={{ ...original(), status: 'PENDING', refs: [] } as unknown as Adjustment}
+      approvePlanned={false}
+      rejectPlanned={false}
+      clock={clock}
+      onClose={onClose}
+      onApproved={() => {}}
+      onRejected={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const a = adjustmentsTexts.approve;
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText(a.reasonLabel), { target: { value: '不符' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+  expect(await screen.findByText(discard.title)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: a.cancel }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-ADMUI-FIX-adjustments#1] 批准调账单与坏账核销：上次提交收到 5xx 而未锁定时，写明可能已经生效', () => {
+  undetermined = true;
+  render(
+    <ApproveDialog
+      item={{ ...original(), status: 'PENDING', refs: [] } as unknown as Adjustment}
+      approvePlanned={false}
+      rejectPlanned={false}
+      clock={clock}
+      onClose={() => {}}
+      onApproved={() => {}}
+      onRejected={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  expect(within(screen.getByRole('dialog')).getByText(w.unsettled)).toBeTruthy();
+  cleanup();
+  render(
+    <MemoryRouter>
+      <WriteoffApproveDialog
+        item={candidate('wo_1', false)}
+        planned={false}
+        clock={clock}
+        onClose={() => {}}
+        onApproved={() => {}}
+        onStale={() => {}}
+        onCheck={() => {}}
+      />
+    </MemoryRouter>,
+  );
+  expect(within(screen.getByRole('dialog')).getByText(w.unsettled)).toBeTruthy();
 });

@@ -136,8 +136,9 @@ it('[AC-F1-07h-SOURCE#2] 搜索文案来自 texts/search.ts 并经现有 data pr
   const dictionary = join(root, 'texts/search.ts');
   expect(existsSync(dictionary), 'search dictionary exists').toBe(true);
   const copy = readFileSync(dictionary, 'utf8');
-  for (const text of [PLACEHOLDER, FOOTER, NO_HIT_FOOTER, '请输入更完整的号码', '没有找到'])
+  for (const text of [PLACEHOLDER, NO_HIT_FOOTER, '请输入更完整的号码', '没有找到'])
     expect(copy).toContain(text);
+  expect(copy).not.toContain(FOOTER);
   const imported: string[] = [];
   const identifiers: string[] = [];
   for (const file of sources())

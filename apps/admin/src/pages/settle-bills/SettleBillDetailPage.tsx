@@ -10,51 +10,68 @@
 // （这四个写请求没有幂等键，照旧状态再点是真的第二次写）。
 // 读不弹动态码。【返回列表】回到打开它的那条列表记录（条件、页码、滚动照旧，X-1）。
 // TODO(规划/11 §7): 一致性校验结果表 — blocked on 契约未出
-import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
+  Descriptions,
+  Empty,
   Flex,
   Result,
   Table,
-  Tag,
   Typography,
   message,
   theme,
   type TableColumnsType,
 } from 'antd';
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { MoneyText } from '../../components/money-text/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
 import { useBackToList } from '../../layout/list-memory.tsx';
+import { useAdminTier } from '../../layout/viewport.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { BatchItemsDrawer } from './BatchItemsDrawer.tsx';
-import { DictName } from './DictName.tsx';
 import {
+  BATCH_STATUS,
+  BILL_STATUS,
   batchKindLabel,
-  batchStatusLabel,
+  batchProgress,
   beijingClockTime,
   beijingTime,
-  billStatusLabel,
   billUrl,
   canCancelSchedule,
   canLaunchSupplement,
   codeOf,
   count,
-  money,
-  platformEntries,
+  fenOf,
+  fenTotal,
+  orderTotal,
   platformLabel,
+  platformRows,
   refreshWaitAfter,
   settleModeLabel,
   type BatchWrite,
   type SettleBatch,
   type SettleBillDetail,
 } from './model.ts';
-import { PlatformValues } from './PlatformValues.tsx';
+import { PlatformTable } from './PlatformTable.tsx';
 import { SettleForbidden, canReadSettleBills } from './SettleBillsPage.tsx';
 import { BatchDialog, ConfirmDialog, SupplementDialog, type WriteNotice } from './WriteDialogs.tsx';
 
@@ -123,15 +140,43 @@ export function SettleBillDetailPage({ access, billId }: SettleBillDetailPagePro
   return <DetailContent billId={billId} canWrite={access.can('settle.bill')} />;
 }
 
-function Stat({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+/** The bill-day totals (display only, D10-280 ③) and their per-platform split. */
+function TotalsCard({ bill }: { readonly bill: SettleBillDetail }): ReactElement {
   const { token } = theme.useToken();
+  const tier = useAdminTier();
+  const item = (key: keyof typeof t.stats, children: ReactElement | string) => ({
+    key,
+    label: t.stats[key],
+    children,
+  });
   return (
-    <Card size="small" style={{ minWidth: 160, flex: '1 1 160px' }}>
-      <Flex vertical gap={4}>
-        <Typography.Text type="secondary">{label}</Typography.Text>
-        <div style={{ fontSize: token.fontSizeLG, fontVariantNumeric: 'tabular-nums' }}>
-          {children}
-        </div>
+    <Card
+      title={
+        <Flex align="center" gap={4}>
+          {t.totalsTitle}
+          <HelpTip label={t.totalsTitle} text={t.totalsHelp} />
+        </Flex>
+      }
+    >
+      <Flex vertical gap={16}>
+        <Descriptions
+          size="small"
+          colon={false}
+          column={tier === 'narrow' ? 1 : tier === 'compact' ? 2 : 3}
+          styles={{ label: { color: token.colorTextSecondary } }}
+          items={[
+            item('orders', count(orderTotal(bill.platform_order_counts))),
+            item(
+              'commission',
+              <MoneyText fen={fenTotal(bill.platform_settle_commission_totals)} />,
+            ),
+            item('beneficiary', <MoneyText fen={fenOf(bill.beneficiary_total_fen)} />),
+            item('retained', <MoneyText fen={fenOf(bill.platform_retained_fen)} />),
+            item('errors', count(bill.error_count)),
+            item('held', count(bill.held_count)),
+          ]}
+        />
+        {platformRows(bill).length === 0 ? null : <PlatformTable bill={bill} />}
       </Flex>
     </Card>
   );
@@ -266,9 +311,10 @@ function DetailContent({
     const entry = (action: BatchWrite, text: string, danger = false) => (
       <Button
         key={action}
-        size="small"
+        {...ROW_ACTION}
         danger={danger}
         autoInsertSpace={false}
+        aria-label={t.actionOf(text, row.batch_id)}
         // F1-08cy: loading while the bill is read again (antd ignores clicks while loading).
         loading={writeBusy}
         onClick={() => startWrite({ kind: 'batch', action, batch: row })}
@@ -290,82 +336,92 @@ function DetailContent({
     {
       key: 'id',
       title: t.batchColumns.id,
+      width: COL.id,
       render: (_, row) => <IdText value={row.batch_id} />,
     },
     {
       key: 'platform',
       title: t.batchColumns.platform,
-      render: (_, row) => (
-        <span title={row.platform} style={{ whiteSpace: 'nowrap' }}>
-          {platformLabel(row.platform)}
-        </span>
-      ),
+      width: 72,
+      render: (_, row) => <span title={row.platform}>{platformLabel(row.platform)}</span>,
     },
     {
       key: 'kind',
       title: t.batchColumns.kind,
-      render: (_, row) => <DictName>{batchKindLabel(row.kind)}</DictName>,
+      width: 80,
+      render: (_, row) => batchKindLabel(row.kind),
     },
     {
       key: 'orders',
       title: t.batchColumns.orders,
+      width: 80,
       align: 'right',
       render: (_, row) => row.order_count,
     },
     {
       key: 'status',
       title: t.batchColumns.status,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          <Tag style={{ marginInlineEnd: 0, alignSelf: 'flex-start' }}>
-            <DictName>{batchStatusLabel(row.status)}</DictName>
-          </Tag>
-          {row.paused_by_switch_at === null ? null : (
-            <span style={secondary}>{t.pausedAt(beijingTime(row.paused_by_switch_at))}</span>
-          )}
-          {row.cancelled_reason === null ? null : (
-            <span style={secondary}>{t.cancelledReason(row.cancelled_reason)}</span>
-          )}
-        </Flex>
-      ),
+      render: (_, row) => {
+        const progress = batchProgress(row);
+        return (
+          <Flex vertical gap={4} align="flex-start">
+            <StatusTag value={row.status} mapping={BATCH_STATUS} />
+            {progress === undefined ? null : <span style={secondary}>{progress}</span>}
+            {row.paused_by_switch_at === null ? null : (
+              <span style={secondary}>{t.pausedAt(beijingTime(row.paused_by_switch_at))}</span>
+            )}
+            {row.cancelled_reason === null ? null : (
+              <span style={secondary}>{t.cancelledReason(row.cancelled_reason)}</span>
+            )}
+          </Flex>
+        );
+      },
     },
     {
       key: 'mode',
       title: t.batchColumns.mode,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          <span style={{ whiteSpace: 'nowrap' }}>
-            <DictName>{settleModeLabel(row.settle_mode)}</DictName>
-          </span>
-          {row.scheduled_at === null ? null : (
-            <span style={{ ...secondary, whiteSpace: 'nowrap' }}>
-              {beijingTime(row.scheduled_at)}
-            </span>
-          )}
-        </Flex>
-      ),
+      width: 148,
+      render: (_, row) =>
+        // Nobody has chosen one yet: the contract carries its default.
+        row.status === 'DRAFT' ? (
+          componentsTexts.placeholder
+        ) : (
+          <Flex vertical>
+            {settleModeLabel(row.settle_mode)}
+            {row.scheduled_at === null ? null : (
+              <span style={{ ...secondary, whiteSpace: 'nowrap' }}>
+                {beijingTime(row.scheduled_at)}
+              </span>
+            )}
+          </Flex>
+        ),
     },
     {
       key: 'confirmer',
       title: t.batchColumns.confirmer,
+      width: 148,
       render: (_, row) =>
-        row.confirmed_by === null ? settleBillsTexts.dash : <IdText value={row.confirmed_by} />,
-    },
-    {
-      key: 'confirmedAt',
-      title: t.batchColumns.confirmedAt,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.confirmed_at)}</span>
-      ),
+        row.confirmed_by === null ? (
+          componentsTexts.placeholder
+        ) : (
+          <Flex vertical>
+            <IdText value={row.confirmed_by} />
+            {row.confirmed_at === null ? null : (
+              <span style={{ ...secondary, whiteSpace: 'nowrap' }}>
+                {beijingTime(row.confirmed_at)}
+              </span>
+            )}
+          </Flex>
+        ),
     },
     {
       key: 'actions',
       title: t.batchColumns.actions,
-      fixed: 'right',
-      render: (_, row) => (
-        <Flex gap={8} wrap={false}>
+      ...actionsColumn<SettleBatch>(3, (row) => (
+        <>
           <Button
-            size="small"
+            {...ROW_ACTION}
+            aria-label={t.actionOf(t.itemsEntry, row.batch_id)}
             onClick={() =>
               setItems((previous) => ({ batch: row, read: (previous?.read ?? 0) + 1 }))
             }
@@ -373,75 +429,108 @@ function DetailContent({
             {t.itemsEntry}
           </Button>
           {rowWrites(row)}
-        </Flex>
-      ),
+        </>
+      )),
     },
   ];
+
+  const bill = state.status === 'ready' ? state.data : undefined;
+  const hasDraft = bill?.batches.some((batch) => batch.status === 'DRAFT') ?? false;
+  // F1-08cy: why the write entries spin after a write (plain text; not while read as 【重新读取】,
+  // which says so itself), only when the title row or the batch card has a write entry.
+  const refreshNote =
+    bill !== undefined &&
+    refreshing !== undefined &&
+    !billReading &&
+    canWrite &&
+    (hasDraft ||
+      canLaunchSupplement(bill) ||
+      bill.batches.some((batch) => rowWrites(batch).length > 0));
 
   let body: ReactElement;
   if (state.status === 'loading') {
     body = (
       <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
+        <FirstLoad />
       </Card>
     );
   } else if (state.status === 'forbidden') {
     body = (
       <Card>
-        <Result
-          status="403"
-          title={settleBillsTexts.forbiddenTitle}
-          subTitle={settleBillsTexts.forbiddenDescription}
-        />
+        <Forbidden name={settleBillsTexts.title} />
       </Card>
     );
-  } else if (state.status === 'missing' || state.status === 'failed') {
+  } else if (bill === undefined) {
     body = (
       <Card>
-        <Result
-          status={state.status === 'missing' ? 'warning' : 'error'}
-          title={state.status === 'missing' ? t.missing : t.failed}
-          extra={
-            state.status === 'missing' ? undefined : (
-              <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={retry}>
-                {t.retry}
-              </Button>
-            )
-          }
-        />
+        {state.status === 'missing' ? (
+          <Result status="warning" title={t.missing} />
+        ) : (
+          <ListFailed name={settleBillsTexts.title} onRetry={retry} />
+        )}
       </Card>
     );
   } else {
-    const bill = state.data;
-    const hasDraft = bill.batches.some((batch) => batch.status === 'DRAFT');
-    // F1-08cy: why the write entries spin after a write (plain text; not while read as 【重新读取】,
-    // which says so itself), only when the title row or the batch card has a write entry.
-    const refreshNote =
-      refreshing !== undefined &&
-      !billReading &&
-      canWrite &&
-      (hasDraft ||
-        canLaunchSupplement(bill) ||
-        bill.batches.some((batch) => rowWrites(batch).length > 0));
     body = (
-      <Flex vertical gap={16}>
-        <Flex wrap gap={16} align="center">
-          <Tag style={{ marginInlineEnd: 0 }}>
-            <DictName>{billStatusLabel(bill.status)}</DictName>
-          </Tag>
-          <Typography.Text type="secondary">
-            {t.generationStarted} {beijingTime(bill.generation_started_at)}
-          </Typography.Text>
-          <Typography.Text type="secondary">
-            {t.generated} {beijingTime(bill.generated_at)}
-          </Typography.Text>
-          {refreshNote ? (
-            <Typography.Text type="secondary">{settleBillsTexts.writes.refreshing}</Typography.Text>
-          ) : null}
-          {canWrite && hasDraft ? (
-            <Flex gap={8} wrap style={{ marginInlineStart: 'auto' }}>
+      <>
+        <Card
+          title={t.batchesTitle}
+          styles={TABLE_CARD_STYLES}
+          extra={
+            canWrite && canLaunchSupplement(bill) ? (
+              <Button
+                size="small"
+                autoInsertSpace={false}
+                loading={writeBusy}
+                onClick={() => startWrite({ kind: 'supplement', bill })}
+              >
+                {settleBillsTexts.writes.entries.supplement}
+              </Button>
+            ) : undefined
+          }
+        >
+          <Table<SettleBatch>
+            {...tablePreset({ pagination: false })}
+            rowKey="batch_id"
+            columns={edgePadded(columns)}
+            dataSource={bill.batches as SettleBatch[]}
+            locale={{
+              emptyText: (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t.batchesEmpty} />
+              ),
+            }}
+          />
+        </Card>
+        <TotalsCard bill={bill} />
+      </>
+    );
+  }
+
+  return (
+    <Flex vertical gap={16}>
+      <PageHeader
+        title={t.title(billId)}
+        back={{ label: t.back, onClick: back }}
+        tags={
+          bill === undefined ? undefined : (
+            <>
+              <StatusTag value={bill.status} mapping={BILL_STATUS} />
+              <Typography.Text style={secondary}>
+                {bill.generated_at === null
+                  ? t.startedAt(beijingTime(bill.generation_started_at))
+                  : t.generatedAt(beijingTime(bill.generated_at))}
+              </Typography.Text>
+              {refreshNote ? (
+                <Typography.Text style={secondary}>
+                  {settleBillsTexts.writes.refreshing}
+                </Typography.Text>
+              ) : null}
+            </>
+          )
+        }
+        extra={
+          bill !== undefined && canWrite && hasDraft ? (
+            <>
               <Button
                 autoInsertSpace={false}
                 loading={writeBusy}
@@ -457,71 +546,9 @@ function DetailContent({
               >
                 {settleBillsTexts.writes.entries.confirmNow}
               </Button>
-            </Flex>
-          ) : null}
-        </Flex>
-        <Alert type="info" role="note" message={settleBillsTexts.totalsNotice} />
-        <Flex wrap gap={12}>
-          <Stat label={t.stats.orders}>
-            <PlatformValues
-              entries={platformEntries(bill.platform_order_counts)}
-              format={(value) => count(value)}
-            />
-          </Stat>
-          <Stat label={t.stats.commission}>
-            <PlatformValues
-              entries={platformEntries(bill.platform_settle_commission_totals)}
-              format={(value) => money(value)}
-            />
-          </Stat>
-          <Stat label={t.stats.beneficiary}>{money(bill.beneficiary_total_fen)}</Stat>
-          <Stat label={t.stats.retained}>{money(bill.platform_retained_fen)}</Stat>
-          <Stat label={t.stats.errors}>{count(bill.error_count)}</Stat>
-          <Stat label={t.stats.held}>{count(bill.held_count)}</Stat>
-        </Flex>
-        <Card
-          title={t.batchesTitle}
-          styles={{ body: { padding: 0 } }}
-          extra={
-            canWrite && canLaunchSupplement(bill) ? (
-              <Button
-                autoInsertSpace={false}
-                loading={writeBusy}
-                onClick={() => startWrite({ kind: 'supplement', bill })}
-              >
-                {settleBillsTexts.writes.entries.supplement}
-              </Button>
-            ) : undefined
-          }
-        >
-          <Table<SettleBatch>
-            rowKey="batch_id"
-            columns={columns}
-            dataSource={bill.batches as SettleBatch[]}
-            pagination={false}
-            scroll={{ x: 'max-content' }}
-            locale={{ emptyText: t.batchesEmpty }}
-          />
-        </Card>
-      </Flex>
-    );
-  }
-
-  return (
-    <Flex vertical gap={16}>
-      <Flex align="center" gap={12} wrap>
-        <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={back}>
-          {t.back}
-        </Button>
-        <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-          {t.title(billId)}
-        </Typography.Title>
-      </Flex>
-      <Alert
-        type="info"
-        showIcon
-        role="note"
-        message={canWrite ? settleBillsTexts.writeNotice : settleBillsTexts.viewOnlyNotice}
+            </>
+          ) : undefined
+        }
       />
       {unknown === undefined ? null : (
         <Alert

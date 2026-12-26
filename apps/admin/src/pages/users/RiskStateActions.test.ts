@@ -27,7 +27,7 @@ it('[AC-F1-07jd-ENTRY#7] 不持 risk.*：没有任何操作', () => {
 });
 
 it('[AC-F1-07jd-WRITE#2] 到期时间按北京时间解释并带 +08:00 发出；格式不对时为 undefined', () => {
-  const sent = beijingInstant('2030-12-31T23:59');
+  const sent = beijingInstant('2030-12-31 23:59:00');
   expect(sent).toBe('2030-12-31T23:59:00+08:00');
   expect(Date.parse(sent ?? '')).toBe(Date.UTC(2030, 11, 31, 15, 59));
   expect(beijingInstant('')).toBeUndefined();

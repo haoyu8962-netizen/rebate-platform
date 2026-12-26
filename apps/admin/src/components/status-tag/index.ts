@@ -1,1 +1,6 @@
-export { StatusTag, type StatusTagProps } from './StatusTag.tsx';
+export {
+  StatusTag,
+  type StatusColor,
+  type StatusMapping,
+  type StatusTagProps,
+} from './StatusTag.tsx';

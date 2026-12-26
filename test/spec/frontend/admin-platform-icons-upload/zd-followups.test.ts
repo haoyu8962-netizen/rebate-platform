@@ -77,7 +77,7 @@ it(
         expected_revision: 3,
       });
       const alert = await waitFor(() => within(modal).getByRole('alert'));
-      expectText(alert, '恢复内置未生效', '（20902）');
+      expectText(alert, '恢复内置未生效', '本次没有做任何修改。');
       await settle();
       expect(writes(server)).toHaveLength(1);
       expect(clean(cell('alipay', '当前生效').textContent)).toMatch(/^版本 2/);

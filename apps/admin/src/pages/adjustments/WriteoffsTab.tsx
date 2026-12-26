@@ -2,24 +2,32 @@
 // 当前可用余额（负数保留负号）、冻结、状态（后台字典名）与生成时间，页码分页。持 fund.writeoff（超管含）时
 // 待批准的行有【批准核销】（F1-08cd，WriteoffApproveDialog，短信验证）；成功、20902 或结果未定后读回已不是
 // 待批准时，提示交给页面、列表重新读取；结果未知时【去列表核对】关对话框、列表重新读取。
-import { ReloadOutlined } from '@ant-design/icons';
 import {
   Button,
   Card,
-  Empty,
   Flex,
-  Result,
   Table,
   Tag,
   Tooltip,
   Typography,
-  theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
 import { IdText } from '../../components/id-text/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  TABLE_TOOLBAR_STYLE,
+  edgePadded,
+  moneyColumn,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -28,11 +36,11 @@ import {
   PAGE_SIZE,
   WRITEOFFS_ADDRESS_KEYS,
   WRITEOFFS_URL,
+  WRITEOFF_STATUS,
   beijingTime,
   codeOf,
   money,
   pageOf,
-  writeoffStatusLabel,
   writeoffsQuery,
   type Writeoff,
   type WriteoffPage,
@@ -45,23 +53,21 @@ import type { WriteoffApproved } from './write.ts';
 const t = adjustmentsTexts.writeoffs;
 const w = adjustmentsTexts.writeoffApprove;
 
-/**
- * F1-08cz: column widths in CSS px, cell padding included (middle size): an id shows its 8
- * characters and the copy button, each heading and amount one line, 生成时间 the time to the second.
- * The table scrolls by their sum (without 操作 when the account has no 批准核销).
- */
+/** Column widths in CSS px, cell padding included; with 操作 they fill the 1010 of a 1280 screen. */
 const WIDTHS = {
-  id: 124,
-  user: 124,
-  since: 100,
-  days: 88,
-  candidate: 96,
-  available: 104,
-  frozen: 96,
+  id: 108,
+  user: 108,
+  since: 98,
+  days: 80,
+  candidate: COL.money,
+  available: COL.money,
+  frozen: COL.money,
   status: 72,
-  created: 164,
-  actions: 96,
+  created: COL.time,
+  actions: COL.action2,
 } as const;
+/** The two 负余额… titles break after their first three characters. */
+const HEAD = { display: 'inline-block', maxWidth: '3.5em' } as const;
 const TABLE_WIDTH = Object.values(WIDTHS).reduce((sum, width) => sum + width, 0);
 
 export interface WriteoffsTabProps {
@@ -80,7 +86,6 @@ interface Approval {
 
 export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps): ReactElement {
   const loadingClock = useLoadingClock();
-  const { token } = theme.useToken();
   // 后台体验 X-1: the page number lives in the address (read back on return).
   const address = useListAddress({ keys: WRITEOFFS_ADDRESS_KEYS });
   const [page, setPage] = useState(() => pageOf(address.initial['writeoff_page']));
@@ -136,16 +141,9 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
   };
 
   const nowrap = { whiteSpace: 'nowrap' } as const;
-  const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
   const c = t.columns;
 
-  // F1-08cz: every column has its own width (middle size, as 调账单) and the table scrolls by their
-  // sum (WIDTHS, 1064; 968 without 操作), with 操作 fixed on the right as in the other tables. On a
-  // 1440 screen the table fits and does not scroll. On a 1280 screen it scrolls sideways (only with
-  // 操作): 操作 stays on the right (antd shades its left edge while there is more to the left of
-  // it), and scrolled to the end it covers no column.
   const columns: TableColumnsType<Writeoff> = [
-    // 后台体验 X-2: ids show their first 8 characters (the cell's text is still the full id).
     { key: 'id', title: c.id, width: WIDTHS.id, render: (_, row) => <IdText value={row.id} /> },
     {
       key: 'user',
@@ -155,13 +153,13 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
     },
     {
       key: 'since',
-      title: c.since,
+      title: <span style={HEAD}>{c.since}</span>,
       width: WIDTHS.since,
       render: (_, row) => <span style={nowrap}>{row.negative_since}</span>,
     },
     {
       key: 'days',
-      title: c.days,
+      title: <span style={HEAD}>{c.days}</span>,
       width: WIDTHS.days,
       align: 'right',
       render: (_, row) => String(row.negative_days),
@@ -169,37 +167,38 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
     {
       key: 'candidate',
       title: c.candidate,
-      width: WIDTHS.candidate,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.candidate_fen)}</span>,
+      ...moneyColumn<Writeoff>(),
+      render: (_, row) => money(row.candidate_fen),
     },
     {
       key: 'available',
       title: c.available,
-      width: WIDTHS.available,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.available_fen)}</span>,
+      ...moneyColumn<Writeoff>(),
+      render: (_, row) => money(row.available_fen),
     },
     {
       key: 'frozen',
       title: c.frozen,
-      width: WIDTHS.frozen,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.frozen_fen)}</span>,
+      ...moneyColumn<Writeoff>(),
+      // The cell's text is the amount alone (frozen list test): the reason is the tag in 操作.
+      render: (_, row) =>
+        row.status === 'PENDING' && row.approve_blocked ? (
+          <Typography.Text type="warning">{money(row.frozen_fen)}</Typography.Text>
+        ) : (
+          money(row.frozen_fen)
+        ),
     },
     {
       key: 'status',
       title: c.status,
       width: WIDTHS.status,
-      render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>{writeoffStatusLabel(row.status)}</Tag>
-      ),
+      render: (_, row) => <StatusTag value={row.status} mapping={WRITEOFF_STATUS} />,
     },
     {
       key: 'created',
       title: c.created,
-      width: WIDTHS.created,
-      render: (_, row) => <span style={nowrap}>{beijingTime(row.created_at)}</span>,
+      ...timeColumn<Writeoff>(),
+      render: (_, row) => beijingTime(row.created_at),
     },
     ...(canWriteoff
       ? [
@@ -210,12 +209,12 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
             fixed: 'right' as const,
             render: (_: unknown, row: Writeoff) =>
               row.status === 'PENDING' ? (
-                <Flex vertical gap={2} align="flex-start">
+                <Flex vertical gap={4} align="flex-start">
                   <Button
-                    type="link"
-                    size="small"
+                    {...ROW_ACTION}
                     danger
                     autoInsertSpace={false}
+                    aria-label={t.rowAction(t.approveEntry, row.id)}
                     {...plannedButtonProps(approvePlanned)}
                     onClick={(event) => openApprove(row, event.currentTarget)}
                   >
@@ -224,7 +223,12 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
                   {/* 后台体验 N-1: only a hint; the entry stays usable (the server decides). */}
                   {row.approve_blocked ? (
                     <Tooltip title={t.blockedHint} placement="bottom">
-                      <Tag color="warning" style={{ marginInlineEnd: 0 }} tabIndex={0}>
+                      <Tag
+                        color="warning"
+                        bordered={false}
+                        style={{ marginInlineEnd: 0 }}
+                        tabIndex={0}
+                      >
                         {t.blocked}
                       </Tag>
                     </Tooltip>
@@ -243,66 +247,27 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
 
   let body: ReactElement;
   if (list.status === 'failed' && codeOf(list.cause) === 10403) {
-    body = (
-      <Result
-        status="403"
-        title={adjustmentsTexts.forbidden}
-        subTitle={adjustmentsTexts.forbiddenDescription}
-      />
-    );
+    body = <Forbidden name={adjustmentsTexts.title} title={adjustmentsTexts.forbidden} />;
   } else if (list.status === 'failed') {
-    body = (
-      <Result
-        status="error"
-        title={t.failed}
-        subTitle={t.failedDescription}
-        extra={
-          <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-            {adjustmentsTexts.retry}
-          </Button>
-        }
-      />
-    );
+    body = <ListFailed name={t.name} onRetry={reload} />;
   } else if (rows === undefined) {
     body = (
-      <Flex
-        align="center"
-        gap={8}
-        style={{
-          padding: `${token.paddingSM}px ${token.padding}px`,
-          borderBottom: `${token.lineWidth}px ${token.lineType} ${token.colorBorderSecondary}`,
-        }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
+      <div style={TABLE_TOOLBAR_STYLE}>
+        <FirstLoad rows={6} />
+      </div>
     );
   } else {
     body = (
       <Table<Writeoff>
+        {...tablePreset({
+          minWidth: canWriteoff ? TABLE_WIDTH : TABLE_WIDTH - WIDTHS.actions,
+          pagination: { current: page, pageSize: PAGE_SIZE, total: rows.total },
+        })}
         rowKey="id"
-        size="middle"
-        columns={columns}
+        columns={edgePadded(columns)}
         dataSource={rows.items}
         loading={delayedLoading(loading, loadingClock)}
-        scroll={{ x: canWriteoff ? TABLE_WIDTH : TABLE_WIDTH - WIDTHS.actions }}
-        locale={{
-          emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={<Typography.Text>{t.empty}</Typography.Text>}
-            />
-          ),
-        }}
-        pagination={{
-          current: page,
-          pageSize: PAGE_SIZE,
-          total: rows.total,
-          showSizeChanger: false,
-          showTotal: (total) => adjustmentsTexts.total(total),
-          style: { paddingInline: token.padding },
-        }}
+        locale={{ emptyText: <ListEmpty name={t.name} /> }}
         onChange={changePage}
       />
     );
@@ -310,7 +275,7 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
 
   return (
     <>
-      <Card styles={{ body: { padding: 0 } }}>
+      <Card styles={TABLE_CARD_STYLES}>
         <div aria-busy={loading}>{body}</div>
       </Card>
       {approval === undefined ? null : (

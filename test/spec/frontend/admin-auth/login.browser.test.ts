@@ -61,7 +61,7 @@ for (const state of ['credentials', 'totp', 'bind_totp', 'bind_invalid'] as cons
             '仅限公司网络访问。连续输错 5 次，账号锁定 30 分钟。忘记密码请联系超级管理员重置。',
           ),
         )
-        .toBeVisible();
+        .not.toBeInTheDocument();
     } else {
       await act(async () => {
         await page.getByLabelText(/^账号/).fill('ops-yi');
@@ -81,7 +81,9 @@ for (const state of ['credentials', 'totp', 'bind_totp', 'bind_invalid'] as cons
       await expect.element(page.getByRole('button', { name: '返回上一步' })).toBeVisible();
       if (state === 'totp') {
         await expect.element(page.getByText('请输入身份验证器中的 6 位动态码')).toBeVisible();
-        await expect.element(page.getByText('无法获取动态码？请联系超级管理员')).toBeVisible();
+        await expect
+          .element(page.getByText('无法获取动态码？请联系超级管理员'))
+          .not.toBeInTheDocument();
         await expect.element(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
       } else {
         const qr = page.getByRole('img', { name: /二维码/ });
@@ -102,7 +104,9 @@ for (const state of ['credentials', 'totp', 'bind_totp', 'bind_invalid'] as cons
           await expect
             .element(page.getByRole('alert'))
             .toHaveTextContent(COPY['error.20002.totp_bind_invalid']);
-          await expect.element(page.getByText('绑定未完成', { exact: true })).toBeVisible();
+          await expect
+            .element(page.getByText('绑定未完成', { exact: true }))
+            .not.toBeInTheDocument();
           await expect.element(input).toHaveValue('');
           await expect
             .element(page.getByText('身份验证器已绑定', { exact: true }))
@@ -110,7 +114,9 @@ for (const state of ['credentials', 'totp', 'bind_totp', 'bind_invalid'] as cons
         }
       }
     }
-    await expect.element(page.getByText('凑狸内部系统 · 所有操作都会记入操作日志')).toBeVisible();
+    await expect
+      .element(page.getByText('凑狸内部系统 · 所有操作都会记入操作日志'))
+      .not.toBeInTheDocument();
     await document.fonts.ready;
     const name = {
       credentials: 'admin-login',

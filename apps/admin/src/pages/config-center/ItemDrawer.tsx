@@ -1,12 +1,12 @@
 // Edit drawer of one configuration item (design-hifi AdmConfigItemDrawer): description, current
-// value, scope and version, the new-value control by type with the required reason, and the
+// value, scope and last change, the new-value control by type with the required reason, and the
 // version history (GET …/versions, newest first) with rollback to any older version. Saving and
 // rolling back only hand a request to the page, which confirms, verifies and writes.
-import { SafetyOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
+  Descriptions,
   Drawer,
   Flex,
   Form,
@@ -18,6 +18,9 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { DRAWER, drawerWidth, useDiscard } from '../../components/dialog/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
+import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 import {
@@ -27,16 +30,15 @@ import {
   descriptionOf,
   displayName,
   effectTextOf,
-  fenLabel,
   groupLabel,
   groupOf,
   initialInput,
-  isMoney,
   isPendingOwner,
   itemUrl,
   needsStepUp,
   parseInput,
   scopeOf,
+  unchangedInput,
   valueLabel,
   type ConfigRow,
   type ConfigVersion,
@@ -44,6 +46,7 @@ import {
   type NewValue,
 } from './model.ts';
 import { ValueField } from './ValueField.tsx';
+import { useDrawerInput } from './useDrawerInput.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 const VERSION_PAGE_SIZE = 20;
@@ -52,7 +55,7 @@ export interface ItemDrawerProps {
   readonly row: ConfigRow;
   /** The account may change the row (admin_editable and the row's point held). */
   readonly editable: boolean;
-  /** The account holds the row's permission point (else the read-only note names it). */
+  /** The account holds the row's permission point (else the note says so). */
   readonly permitted: boolean;
   /** A write or re-read is under way: controls are disabled. */
   readonly busy: boolean;
@@ -63,8 +66,18 @@ export interface ItemDrawerProps {
   /** Notice of the last write, shown at the top of the drawer. */
   readonly notice: ReactNode;
   readonly onClose: () => void;
+  /** Opens the change log of this item. */
+  readonly onOpenLogs: () => void;
   readonly onSave: (value: NewValue, reason: string) => void;
   readonly onRollback: (version: ConfigVersion, reason: string) => void;
+}
+
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+/** Who changed it: an account name, or the account's id when the server has no name for it. */
+function Author({ by }: { readonly by: string | null }): ReactElement {
+  if (by !== null && UUID.test(by)) return <IdText value={by} />;
+  return <Typography.Text style={{ overflowWrap: 'anywhere' }}>{authorOf(by)}</Typography.Text>;
 }
 
 interface FormValues {
@@ -86,6 +99,7 @@ export function ItemDrawer({
   unconfirmed,
   notice,
   onClose,
+  onOpenLogs,
   onSave,
   onRollback,
 }: ItemDrawerProps): ReactElement {
@@ -93,8 +107,15 @@ export function ItemDrawer({
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const [form] = Form.useForm<FormValues>();
-  // 后台体验 F-3：填过内容后点遮罩或按 Esc 不再关抽屉（防误触丢内容）；【取消】与右上角关闭照旧直接关。
-  const [dirty, setDirty] = useState(false);
+  // The row may be read again while the drawer is open; the form still starts from this one.
+  const [opened] = useState(row);
+  const { dirty, unsent, onInput } = useDrawerInput(notice);
+  const discard = useDiscard({
+    dirty: unsent,
+    disabled: busy,
+    text: t.drawer.cancel,
+    onClose,
+  });
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   // One read per item version, page and retry; until its answer arrives the history is loading.
@@ -157,33 +178,30 @@ export function ItemDrawer({
     );
   };
 
-  const small = { fontSize: 12 } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 13 } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
   const sectionTitle = (text: string) => (
     <Typography.Title level={5} style={{ margin: 0 }}>
       {text}
     </Typography.Title>
   );
-  const label = (text: string) => (
-    <Typography.Text type="secondary" style={small}>
-      {text}
-    </Typography.Text>
-  );
-  const fen = isMoney(row) && row.value !== null ? fenLabel(row.value) : null;
 
   const columns: TableColumnsType<ConfigVersion> = [
     {
       key: 'version',
+      title: t.drawer.historyColumns.version,
       width: 56,
-      render: (_, version) => <Typography.Text>{t.version(version.version)}</Typography.Text>,
+      render: (_, version) => t.version(version.version),
     },
     {
       key: 'value',
+      title: t.drawer.historyColumns.value,
       render: (_, version) => (
-        <Flex vertical gap={2}>
-          <Typography.Text>{valueLabel(row, version.value)}</Typography.Text>
+        <Flex vertical>
+          <Typography.Text style={{ overflowWrap: 'anywhere' }}>
+            {valueLabel(row, version.value)}
+          </Typography.Text>
           {version.reason === null || version.reason === '' ? null : (
-            <Typography.Text type="secondary" style={small}>
+            <Typography.Text type="secondary" style={{ ...small, overflowWrap: 'anywhere' }}>
               {version.reason}
             </Typography.Text>
           )}
@@ -192,34 +210,33 @@ export function ItemDrawer({
     },
     {
       key: 'author',
-      width: 108,
-      render: (_, version) => <Typography.Text>{authorOf(version.updated_by)}</Typography.Text>,
+      title: t.drawer.historyColumns.author,
+      width: 120,
+      render: (_, version) => <Author by={version.updated_by} />,
     },
     {
       key: 'time',
-      width: 150,
-      render: (_, version) => <Typography.Text>{beijingTime(version.created_at)}</Typography.Text>,
+      title: t.drawer.historyColumns.time,
+      width: 152,
+      render: (_, version) => beijingTime(version.created_at),
     },
     {
       key: 'action',
-      width: 104,
-      align: 'right',
+      title: t.drawer.historyColumns.actions,
+      width: 72,
       render: (_, version) => {
         if (version.version === row.version)
           return (
-            <Tag color="success" style={{ marginInlineEnd: 0 }}>
+            <Tag bordered={false} color="success" style={{ marginInlineEnd: 0 }}>
               {t.drawer.currentTag}
             </Tag>
           );
         if (!editable || version.version > row.version) return null;
         return (
           <Button
-            type="link"
-            size="small"
-            icon={stepUp ? <SafetyOutlined aria-hidden /> : undefined}
+            {...ROW_ACTION}
             aria-label={t.drawer.rollbackLabel(version.version)}
             disabled={locked}
-            style={{ paddingInline: 0 }}
             onClick={() => rollback(version)}
           >
             {t.drawer.rollback}
@@ -250,7 +267,7 @@ export function ItemDrawer({
       <Table<ConfigVersion>
         rowKey="version"
         size="middle"
-        showHeader={false}
+        tableLayout="fixed"
         columns={columns}
         loading={delayedLoading(history.status === 'loading', loadingClock)}
         dataSource={history.status === 'ready' ? history.items : []}
@@ -271,88 +288,95 @@ export function ItemDrawer({
     );
   }
 
+  const description = descriptionOf(row.key);
   const summary = (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: 16,
-        padding: 16,
-        borderRadius: token.borderRadius,
-        background: token.colorInfoBg,
-      }}
-    >
-      <Flex vertical gap={4}>
-        {label(t.drawer.key)}
-        <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>{row.key}</Typography.Text>
-      </Flex>
-      <Flex vertical gap={4}>
-        {label(t.drawer.current)}
-        <Flex align="center" gap={8} wrap>
-          <Typography.Text strong>{valueLabel(row, row.value)}</Typography.Text>
-          {fen === null ? null : <Typography.Text type="secondary">{t.fen(fen)}</Typography.Text>}
-          {isPendingOwner(row.key) ? <Tag color="warning">{t.pendingOwner}</Tag> : null}
-        </Flex>
-      </Flex>
-      <Flex vertical gap={4}>
-        {label(t.drawer.scope)}
-        <Typography.Text>{scopeOf(row.key)}</Typography.Text>
-      </Flex>
-      <Flex vertical gap={4}>
-        {label(t.drawer.effect)}
-        <Typography.Text>{effectTextOf(row)}</Typography.Text>
-      </Flex>
-      <Flex vertical gap={4}>
-        {label(t.drawer.version)}
-        <Typography.Text>{t.version(row.version)}</Typography.Text>
-      </Flex>
-      <Flex vertical gap={4}>
-        {label(t.drawer.updated)}
-        <Typography.Text>
-          {t.drawer.updatedLine(
-            authorOf(row.updated_by),
-            row.updated_at === null ? null : beijingTime(row.updated_at),
-          )}
-        </Typography.Text>
-      </Flex>
-    </div>
+    <Descriptions
+      column={1}
+      size="small"
+      colon={false}
+      styles={{ label: { width: 72, flex: 'none' } }}
+      items={[
+        {
+          key: 'key',
+          label: t.drawer.key,
+          children: (
+            <Typography.Text
+              style={{
+                ...small,
+                fontFamily: token.fontFamilyCode,
+                lineHeight: token.lineHeight,
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {row.key}
+            </Typography.Text>
+          ),
+        },
+        ...(description === null
+          ? []
+          : [{ key: 'description', label: t.drawer.description, children: description }]),
+        {
+          key: 'current',
+          label: t.drawer.current,
+          children: (
+            <Flex align="center" gap={8} wrap>
+              <Typography.Text strong style={{ overflowWrap: 'anywhere' }}>
+                {valueLabel(row, row.value)}
+              </Typography.Text>
+              {isPendingOwner(row.key) ? (
+                <Tag bordered={false} color="warning" style={{ marginInlineEnd: 0 }}>
+                  {t.pendingOwner}
+                </Tag>
+              ) : null}
+            </Flex>
+          ),
+        },
+        { key: 'scope', label: t.drawer.scope, children: scopeOf(row.key) },
+        { key: 'effect', label: t.drawer.effect, children: effectTextOf(row) },
+        {
+          key: 'updated',
+          label: t.drawer.updated,
+          children: (
+            <Flex align="center" gap={8} wrap>
+              <Author by={row.updated_by} />
+              {row.updated_at === null ? null : (
+                <Typography.Text type="secondary">{beijingTime(row.updated_at)}</Typography.Text>
+              )}
+            </Flex>
+          ),
+        },
+      ]}
+    />
   );
 
-  const description = descriptionOf(row.key);
   let readOnlyNote: string | null = null;
   if (!row.admin_editable) readOnlyNote = t.drawer.readOnlyNote;
-  else if (!permitted) readOnlyNote = t.drawer.noPermissionNote(row.permission);
+  else if (!permitted) readOnlyNote = t.drawer.noPermissionNote;
   else if (unconfirmed) readOnlyNote = t.unconfirmedNote;
 
   return (
     <Drawer
       open
-      width={640}
+      width={drawerWidth(DRAWER.detail)}
+      rootStyle={{ outline: 'none' }}
       destroyOnHidden
       maskClosable={!busy && !dirty}
       keyboard={!busy && !dirty}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
+      onClose={discard.close}
       title={
-        <Flex vertical gap={2}>
-          <Typography.Text strong style={{ fontSize: 16 }}>
-            {editable ? t.drawer.editTitle(name) : t.drawer.viewTitle(name)}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={small}>
-            {t.drawer.subtitle(groupLabel(groupOf(row)), row.permission)}
+        <Flex vertical>
+          <span>{editable ? t.drawer.editTitle(name) : t.drawer.viewTitle(name)}</span>
+          <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
+            {groupLabel(groupOf(row))}
           </Typography.Text>
         </Flex>
       }
       footer={
         editable ? (
           <Flex justify="end" gap={8}>
-            <Button disabled={busy} onClick={onClose}>
-              {t.drawer.cancel}
-            </Button>
+            {discard.button}
             <Button
               type="primary"
-              icon={stepUp ? <SafetyOutlined aria-hidden /> : undefined}
               disabled={locked}
               aria-busy={writing ? true : undefined}
               onClick={save}
@@ -362,19 +386,13 @@ export function ItemDrawer({
           </Flex>
         ) : (
           <Flex justify="end">
-            <Button onClick={onClose}>{t.drawer.cancel}</Button>
+            <Button onClick={onClose}>{t.drawer.close}</Button>
           </Flex>
         )
       }
     >
       <Flex vertical gap={24}>
         {notice}
-        {description === null ? null : (
-          <Flex vertical gap={8}>
-            {sectionTitle(t.drawer.description)}
-            <Typography.Text>{description}</Typography.Text>
-          </Flex>
-        )}
         {summary}
         {readOnlyNote === null ? null : (
           <Alert role="note" type="info" showIcon message={readOnlyNote} />
@@ -385,11 +403,13 @@ export function ItemDrawer({
             <Form<FormValues>
               form={form}
               name="config-item-edit"
-              onValuesChange={() => setDirty(true)}
+              onValuesChange={(_, input) =>
+                onInput(input.reason !== '' || !unchangedInput(opened, input.value))
+              }
               layout="vertical"
               requiredMark={false}
               disabled={locked}
-              initialValues={{ value: initialInput(row), reason: '' }}
+              initialValues={{ value: initialInput(opened), reason: '' }}
             >
               <ValueField
                 row={row}
@@ -398,6 +418,8 @@ export function ItemDrawer({
               />
               <Form.Item
                 name="reason"
+                // The counter is drawn below the box.
+                style={{ marginBottom: 24 }}
                 label={t.drawer.reason}
                 rules={[
                   {
@@ -411,13 +433,22 @@ export function ItemDrawer({
                   },
                 ]}
               >
-                <Input.TextArea rows={3} placeholder={t.drawer.reasonPlaceholder} />
+                <Input.TextArea
+                  rows={3}
+                  showCount
+                  count={{ max: REASON_MAX, strategy: codePointLength }}
+                />
               </Form.Item>
             </Form>
           </Flex>
         ) : null}
         <Flex vertical gap={8}>
-          {sectionTitle(t.drawer.history)}
+          <Flex justify="space-between" align="center" gap={8}>
+            {sectionTitle(t.drawer.history)}
+            <Button {...ROW_ACTION} onClick={onOpenLogs}>
+              {t.drawer.logs}
+            </Button>
+          </Flex>
           {historyBody}
         </Flex>
       </Flex>

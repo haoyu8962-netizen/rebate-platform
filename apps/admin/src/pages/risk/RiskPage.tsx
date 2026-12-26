@@ -2,9 +2,13 @@
 // (resources/index.ts, unchanged); inside it the 规则清单 tab needs config.risk (or a super
 // admin), as GET /admin/v1/risk-rules does. Without it no tab is shown and nothing is requested.
 // The hit records, blocklist and appeal tabs wait for their contract (CT-24r) and are not shown.
-import { Card, Flex, Tabs, Typography } from 'antd';
+import { Card, Flex } from 'antd';
 import type { ReactElement } from 'react';
+import { Forbidden } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
+import { StatusTabs } from '../../components/status-tabs/index.ts';
+import { TABLE_CARD_STYLES } from '../../components/table-preset/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { riskTexts as t } from '../../texts/risk.ts';
 import { RulesTab } from './RulesTab.tsx';
@@ -24,21 +28,19 @@ export function RiskPage({ access }: RiskPageProps): ReactElement {
   const rulesPlanned = usePlanned('adminListRiskRules');
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
+      <PageHeader title={t.title} />
       {canRules ? (
-        <Card>
-          <Tabs
+        <Card styles={TABLE_CARD_STYLES}>
+          <StatusTabs
             activeKey={RULES_TAB}
+            onChange={() => undefined}
             items={[{ key: RULES_TAB, label: t.tabs.rules }]}
-            style={{ marginBottom: 8 }}
           />
           {rulesPlanned ? <PlannedPanel /> : <RulesTab />}
         </Card>
       ) : (
         <Card>
-          <Typography.Text type="secondary">{t.noTab}</Typography.Text>
+          <Forbidden name={t.title} description={t.noTab} />
         </Card>
       )}
     </Flex>

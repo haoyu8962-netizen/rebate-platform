@@ -1,4 +1,4 @@
-/* 后台体验 X-2: a long id (uuid) shows its first 8 characters; the full id stays the only text of
+/* 后台体验 X-2: a long id (uuid) shows its last 8 characters; the full id stays the only text of
    the cell (hover shows it, the button copies it). Colours come from @couli/ui-tokens variables. */
 .admin-id-text {
   display: inline-flex;
@@ -9,17 +9,32 @@
 }
 .admin-id-text__value {
   display: inline-block;
-  /* 8 characters plus the ellipsis (wider than one character), in a monospace face (1ch each). */
-  max-width: 10ch;
+  /* 8 characters plus the ellipsis in a monospace face (1ch each), with room for rounding. */
+  max-width: 9.05ch;
+  /* A right-to-left box puts the ellipsis before the text, so the end of the id stays visible. */
+  direction: rtl;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: bottom;
   font-variant-numeric: tabular-nums;
 }
+/* `isolate` keeps the id itself in order; `plaintext` would show its head again. */
+.admin-id-text__text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.admin-id-text__value--full {
+  max-width: 100%;
+  direction: ltr;
+  white-space: normal;
+  word-break: break-all;
+}
 .admin-id-text .admin-id-text__link[type] {
   height: auto;
   padding: 0;
+  font-weight: inherit;
 }
 .admin-id-text .admin-id-text__copy[data-state] {
   flex: none;

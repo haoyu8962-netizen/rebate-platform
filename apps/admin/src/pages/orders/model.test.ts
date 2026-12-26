@@ -1,6 +1,7 @@
 // Unit tests of the order helpers (F1-07e): Beijing day bounds, request parameters, basis-point
 // percentages, admin amounts and the router state of 【返回】.
 import { expect, it } from 'vitest';
+import { ordersTexts } from '../../texts/orders.ts';
 import {
   backQueryOf,
   beijingTime,
@@ -12,6 +13,7 @@ import {
   queryFromSearch,
   requestQuery,
   showsPager,
+  userText,
   withoutBackState,
 } from './model.ts';
 
@@ -105,4 +107,12 @@ it('[AC-F1-07ed-UNIT#3] 地址里的日期只认真实日历日，非法日期�
   expect(query.paidFrom).toBeUndefined();
   expect(query.paidTo).toBeUndefined();
   expect(requestQuery(query)).toEqual({ page: 1, page_size: 20, platform: 'pdd' });
+});
+
+it('用户侧文案按编码取自契约默认文案，没有登记的编码不编造', () => {
+  expect(userText('order_status', 'PAID')).toBeTruthy();
+  expect(userText('order_reason', 'PRICE_PROTECT')).toBeTruthy();
+  expect(userText('order_reason', 'PRICE_PROTECT')).not.toContain(ordersTexts.userTextTail);
+  expect(userText('order_reason', 'FUTURE_REASON')).toBeUndefined();
+  expect(userText('order_status', 'toString')).toBeUndefined();
 });

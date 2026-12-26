@@ -168,10 +168,8 @@ it('[AC-F1-08ct-UNIT#7] a switch nothing reads yet is confirmed and saved withou
   };
 
   const other = await open(KEY);
-  expect(other.textContent).toContain(t.effect(t.verb.pause, t.names[KEY]!));
-  expect(other.textContent).toContain(t.stepUpHint);
-  for (const text of [t.unconnected.effect, t.unconnected.stepUpHint, t.unconnected.alertNote])
-    expect(other.textContent).not.toContain(text);
+  expect(other.textContent).toContain(t.effective);
+  expect(other.textContent).not.toContain(t.unconnected.effect);
   expect(within(other).queryByRole('button', { name: t.submit(t.verb.pause) })).not.toBeNull();
   await act(async () => {
     fireEvent.click(within(other).getByRole('button', { name: t.cancel }));
@@ -181,9 +179,7 @@ it('[AC-F1-08ct-UNIT#7] a switch nothing reads yet is confirmed and saved withou
   const confirmation = await open(key);
   for (const text of [
     t.unconnected.effect,
-    t.unconnected.unset,
-    t.unconnected.alertNote,
-    t.unconnected.stepUpHint,
+    t.impacts[key]!,
     `${t.unconnected.off} → ${t.unconnected.on}`,
   ])
     expect(confirmation.textContent).toContain(text);

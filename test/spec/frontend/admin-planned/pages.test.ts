@@ -2,7 +2,7 @@
 // F1-06zu (D10-284): a page or tab whose read depends on a planned operation keeps its menu, shows
 // the 「功能开发中」 placeholder, sends none of its requests and shows no error.
 import { createElement } from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import {
   ENDPOINT as DASHBOARD,
@@ -15,16 +15,11 @@ import {
   createServer as ordersServer,
 } from '../admin-orders/orders-fixtures.ts';
 import { createServer as riskServer } from '../admin-risk-rules/fixtures.ts';
-import {
-  ORDER_NUMBER,
-  SEARCH,
-  createServer as searchServer,
-} from '../admin-search/search-fixtures.ts';
+import { SEARCH, createServer as searchServer } from '../admin-search/search-fixtures.ts';
 import { createServer as unionsServer, ok as unionsOk } from '../admin-unions/fixtures.ts';
 import {
   FLOW_TIMEOUT,
   OPS,
-  attemptSearch,
   click,
   mainElement,
   menuLink,
@@ -34,8 +29,6 @@ import {
   quiet,
   recorder,
   routes,
-  searchBox,
-  searchMarked,
   settled,
   tab,
 } from './kit.ts';
@@ -165,7 +158,7 @@ it(
 );
 
 it(
-  '[AC-F1-06zu-PAGE#6] 顶栏一框搜依赖 adminSearch 为 planned：输入框仍在顶栏，置灰或点开即「功能开发中」，回车与放大镜都不请求',
+  '[AC-F1-06zu-PAGE#6] 顶栏一框搜依赖 adminSearch 为 planned：顶栏不放搜索框，也不请求',
   async () => {
     const server = recorder(searchServer().fetch);
     const { directFetch, onError } = await mount({
@@ -175,11 +168,11 @@ it(
       renderPage: () => createElement('p', null, 'page:static'),
     });
     await waitFor(() => expect(mainElement().textContent).toContain('page:static'));
-    const box = await searchBox();
-    await attemptSearch(box, ORDER_NUMBER);
     await settled(server);
+    const banner = screen.getByRole('banner');
+    expect(within(banner).queryByRole('search')).toBeNull();
+    expect(within(banner).queryAllByRole('textbox')).toHaveLength(0);
     expect(server.hits('GET', SEARCH)).toEqual([]);
-    await waitFor(() => expect(searchMarked(box)).toBe(true));
     await settled(server);
     expect(server.log).toEqual([]);
     expect(document.body.textContent).not.toContain('搜索失败');

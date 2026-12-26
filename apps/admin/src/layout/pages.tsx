@@ -5,23 +5,18 @@ import { LockOutlined } from '@ant-design/icons';
 import { Avatar, Button, Card, Empty, Flex, Result, Typography, theme } from 'antd';
 import { useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { useHref, useLinkClickHandler } from 'react-router';
+import { PageHeader } from '../components/page-header/index.ts';
+import { PlannedPlaceholder } from '../components/planned/index.ts';
 import { noPermissionTexts, shellTexts } from '../texts/shell.ts';
 
 export interface NoPermissionPageProps {
   readonly username: string;
-  readonly displayName: string;
-  readonly permissionCount: number;
   readonly onRefresh: () => void;
 }
 
 const REPORTS = '/reports';
 
-export function NoPermissionPage({
-  username,
-  displayName,
-  permissionCount,
-  onRefresh,
-}: NoPermissionPageProps) {
+export function NoPermissionPage({ username, onRefresh }: NoPermissionPageProps) {
   const reportsHref = useHref(REPORTS);
   // A real link: plain left clicks navigate inside the router; modified or middle clicks keep the
   // browser's default (new tab / window).
@@ -30,10 +25,8 @@ export function NoPermissionPage({
     handleReportsClick(event as MouseEvent<HTMLAnchorElement>);
   }
   return (
-    <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
-        {shellTexts.welcomeTitle}
-      </Typography.Title>
+    <Flex vertical gap={16}>
+      <PageHeader title={shellTexts.welcomeTitle} />
       <Card>
         <Result
           icon={<Avatar size={64} icon={<LockOutlined />} className="admin-result-avatar" />}
@@ -49,39 +42,14 @@ export function NoPermissionPage({
           ]}
         />
       </Card>
-      <Card title={<h2 className="admin-plain-heading">{noPermissionTexts.availableTitle}</h2>}>
-        <Flex gap="middle">
-          <Card size="small" style={{ flex: 1 }}>
-            <Flex vertical gap={4}>
-              <Typography.Text strong>{noPermissionTexts.reportsTitle}</Typography.Text>
-              <Typography.Text type="secondary">
-                {noPermissionTexts.reportsDescription}
-              </Typography.Text>
-            </Flex>
-          </Card>
-          <Card size="small" style={{ flex: 1 }}>
-            <Flex vertical gap={4}>
-              <Typography.Text strong>{noPermissionTexts.auditLogsTitle}</Typography.Text>
-              <Typography.Text type="secondary">
-                {noPermissionTexts.auditLogsDescription}
-              </Typography.Text>
-            </Flex>
-          </Card>
-        </Flex>
-        <Typography.Paragraph type="secondary" className="admin-footnote">
-          {noPermissionTexts.accountInfo(username, displayName, permissionCount)}
-        </Typography.Paragraph>
-      </Card>
     </Flex>
   );
 }
 
 export function WelcomePage() {
   return (
-    <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
-        {shellTexts.welcomeTitle}
-      </Typography.Title>
+    <Flex vertical gap={16}>
+      <PageHeader title={shellTexts.welcomeTitle} />
       <Card>
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={shellTexts.welcomeHint} />
       </Card>
@@ -91,16 +59,9 @@ export function WelcomePage() {
 
 export function PagePending({ title }: { readonly title: string }) {
   return (
-    <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
-        {title}
-      </Typography.Title>
-      <Card>
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={shellTexts.pagePendingDescription}
-        />
-      </Card>
+    <Flex vertical gap={16}>
+      <PageHeader title={title} />
+      <PlannedPlaceholder description={shellTexts.pagePendingDescription} />
     </Flex>
   );
 }

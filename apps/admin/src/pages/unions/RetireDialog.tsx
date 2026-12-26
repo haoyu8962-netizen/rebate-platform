@@ -3,6 +3,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -10,7 +11,8 @@ import {
   codeOf,
   fieldStatus,
   fieldsOf,
-  isNetwork,
+  refusalType,
+  outcomeUnknown,
   retireUrl,
   type PidRetireRequest,
   type UnionPid,
@@ -87,7 +89,7 @@ export function RetireDialog({
         return;
       }
       if (code === 10403) setMessage(t.noPermissionAction);
-      else if (isNetwork(cause)) setMessage(t.networkUnknown);
+      else if (outcomeUnknown(cause)) setMessage(t.networkUnknown);
       else setMessage(t.failed);
     }
   };
@@ -108,38 +110,51 @@ export function RetireDialog({
     stepUp.ask({ operation, run: (token) => void send(payload, token) });
   };
 
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
+  const discard = useDiscard({
+    dirty: reason !== '',
+    unanswered: message === t.networkUnknown,
+    content: reason,
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
+
   // 动态码对话框打开时先收起（见 StepUp.open）。
   if (stepUp.open) return null;
   return (
     <Modal
       open
-      centered
-      width={480}
-      title={t.pids.retireTitle(row.pid)}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
+      styles={{ body: DIALOG_BODY }}
+      title={t.pids.retireTitle}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onClose}
-      footer={[
-        <Button key="cancel" onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          danger
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {t.pids.retireSubmit}
-        </Button>,
-      ]}
+      closable={!busy}
+      keyboard={!busy && reason === ''}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button
+            type="primary"
+            danger
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={submit}
+          >
+            {t.pids.retireSubmit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         <Typography.Paragraph style={{ margin: 0 }}>
           {t.pids.retireConfirm(row.pid)}
         </Typography.Paragraph>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {message === undefined ? null : (
+          <Alert type={refusalType(message)} showIcon message={message} />
+        )}
         <Form layout="vertical" component={false}>
           <Form.Item
             label={t.reasonLabel}

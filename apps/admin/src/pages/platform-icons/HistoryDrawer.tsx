@@ -1,31 +1,37 @@
 import { useDataProvider } from '@refinedev/core';
-import { PictureOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import { UploadOutlined } from '@ant-design/icons';
 import {
   Alert,
-  Avatar,
   Button,
+  Descriptions,
   Drawer,
+  Empty,
   Flex,
   Pagination,
-  Result,
   Space,
+  Tooltip,
   Typography,
   theme,
 } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
+import { DRAWER } from '../../components/dialog/index.ts';
+import { ListFailed } from '../../components/list-state/index.ts';
+import { DelayedSpin } from '../../components/loading/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import {
+  VERSION_STATUS,
   canPublish,
   currentLabel,
+  fileLabel,
   time,
   type ActionKind,
   type Icon,
   type Version,
 } from './model.ts';
 import { builtinRow, Preview } from './Preview.tsx';
-import { VersionDetails } from './VersionDetails.tsx';
-import { StatusTag } from './StatusTag.tsx';
-import { DelayedSpin } from '../../components/loading/index.ts';
+import { Registered } from './VersionDetails.tsx';
 
 export function HistoryDrawer({
   icon,
@@ -43,7 +49,7 @@ export function HistoryDrawer({
   readonly onUpload: () => void;
   readonly onSource: (version: Version) => void;
   readonly savedVersion: Version | undefined;
-}) {
+}): ReactElement {
   const provider = useDataProvider();
   const { token } = theme.useToken();
   const [pagination, setPagination] = useState({ page: 1, saved: savedVersion?.version });
@@ -80,18 +86,21 @@ export function HistoryDrawer({
     setState((old) => ({ ...old, status: 'loading', items: [] }));
     setPagination({ page: next, saved: savedVersion?.version });
   };
+  const small = { fontSize: token.fontSizeSM } as const;
   return (
     <Drawer
       open
-      width={720}
-      closable={{ placement: 'end' }}
+      // A plain number: the drawer itself never grows past the viewport.
+      width={DRAWER.table}
       title={
-        <div>
+        <>
           {t.historyTitle(platform)}
-          <div style={{ fontSize: 12, fontWeight: 400, color: token.colorTextSecondary }}>
-            {icon.key} · {t.permission} · {t.immediate}
+          <div>
+            <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
+              {t.historySubtitle(icon.key)}
+            </Typography.Text>
           </div>
-        </div>
+        </>
       }
       onClose={onClose}
       footer={
@@ -105,55 +114,44 @@ export function HistoryDrawer({
           <Alert
             type="success"
             showIcon
-            style={{ border: 0, background: 'var(--color-status-success-background)' }}
             message={
               savedVersion.publishable
-                ? t.savedPublishable(savedVersion.version)
+                ? t.savedPublishable(savedVersion.version, icon.current_version)
                 : t.savedDraft(savedVersion.version)
             }
           />
         )}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1fr',
-            background: token.colorInfoBg,
-            borderRadius: token.borderRadius,
-            padding: 12,
-          }}
-        >
-          <div>
-            <Typography.Text type="secondary">{t.current}</Typography.Text>
-            <div>
-              <StatusTag tone={icon.current ? 'success' : 'neutral'}>
-                {currentLabel(icon)}
-              </StatusTag>
-            </div>
-          </div>
-          <div>
-            <Typography.Text type="secondary">{t.changed}</Typography.Text>
-            <div>
-              {icon.updated_at ? `${time(icon.updated_at)} · ${icon.updated_by ?? t.dash}` : t.dash}
-            </div>
-          </div>
-          <div>
-            <Typography.Text type="secondary">{t.savedVersions}</Typography.Text>
-            <div>{t.savedCount(state.total)}</div>
-          </div>
-        </div>
+        <Descriptions
+          size="small"
+          layout="vertical"
+          column={3}
+          colon={false}
+          items={[
+            { key: 'current', label: t.current, children: currentLabel(icon) },
+            {
+              key: 'changed',
+              label: t.changed,
+              children: icon.updated_at
+                ? `${time(icon.updated_at)} · ${icon.updated_by ?? t.dash}`
+                : t.dash,
+            },
+            { key: 'count', label: t.savedVersions, children: t.savedCount(state.total) },
+          ]}
+        />
         {!(state.status === 'ready' && state.total === 0) && (
           <Flex justify="space-between" align="center">
             <Typography.Text strong>{t.versions}</Typography.Text>
-            <Space>
+            <Space size={8}>
+              <Tooltip title={icon.current_version === null ? t.alreadyBuiltin : undefined}>
+                <Button
+                  disabled={icon.current_version === null}
+                  onClick={() => onAction('restore')}
+                >
+                  {t.restore}
+                </Button>
+              </Tooltip>
               <Button icon={<UploadOutlined aria-hidden />} onClick={onUpload}>
                 {t.uploadNew}
-              </Button>
-              <Button
-                icon={<UndoOutlined aria-hidden />}
-                disabled={icon.current_version === null}
-                onClick={() => onAction('restore')}
-              >
-                {t.restore}
               </Button>
             </Space>
           </Flex>
@@ -161,164 +159,56 @@ export function HistoryDrawer({
         {state.status === 'loading' ? (
           <DelayedSpin />
         ) : state.status === 'failed' ? (
-          <Result
-            status="error"
-            title={t.historyFailed}
-            extra={
-              <Button
-                onClick={() => {
-                  setState((old) => ({ ...old, status: 'loading' }));
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                {t.retry}
-              </Button>
-            }
+          <ListFailed
+            name={t.versionObject}
+            onRetry={() => {
+              setState((old) => ({ ...old, status: 'loading' }));
+              setAttempt((n) => n + 1);
+            }}
           />
         ) : state.total === 0 ? (
           <>
             <Typography.Text strong>{t.builtinPreview}</Typography.Text>
             <Preview iconKey={icon.key} rows={[builtinRow(icon.key)]} />
-            <Result
-              icon={
-                <Avatar
-                  shape="square"
-                  size={96}
-                  icon={<PictureOutlined />}
-                  style={{
-                    background: token.colorInfoBg,
-                    color: token.colorTextSecondary,
-                    borderRadius: token.borderRadiusLG,
-                  }}
-                />
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                <Flex vertical gap={4}>
+                  <Typography.Text strong>{t.empty}</Typography.Text>
+                  <Typography.Text type="secondary">{t.emptyDescription(platform)}</Typography.Text>
+                </Flex>
               }
-              title={
-                <Typography.Text strong style={{ fontSize: 16 }}>
-                  {t.empty}
-                </Typography.Text>
-              }
-              subTitle={t.emptyDescription(platform)}
-              extra={
-                <Button type="primary" icon={<UploadOutlined aria-hidden />} onClick={onUpload}>
-                  {t.uploadReplacement}
-                </Button>
-              }
-            />
+            >
+              <Button type="primary" icon={<UploadOutlined aria-hidden />} onClick={onUpload}>
+                {t.uploadReplacement}
+              </Button>
+            </Empty>
           </>
         ) : (
           <>
-            <Flex vertical gap={12} role="list">
-              {state.items.map((version) => {
-                const live = version.version === icon.current_version;
-                const publishable = canPublish(version);
-                const rollback =
-                  publishable &&
-                  icon.current_version !== null &&
-                  version.version < icon.current_version;
-                const label = live
-                  ? t.current
-                  : !publishable
-                    ? t.draft
-                    : version.ever_published
-                      ? t.published
-                      : t.publishable;
-                return (
-                  <div
-                    key={version.version}
-                    role="listitem"
-                    style={{
-                      padding: 16,
-                      border: `1px solid ${live ? token.colorPrimary : token.colorBorderSecondary}`,
-                      borderRadius: token.borderRadius,
-                      background: live ? 'var(--color-brand-subtle)' : token.colorBgContainer,
-                    }}
-                  >
-                    <Flex justify="space-between" align="center" style={{ marginBottom: 12 }}>
-                      <Space>
-                        <Typography.Text strong>{t.version(version.version)}</Typography.Text>
-                        <StatusTag tone={live ? 'success' : !publishable ? 'warning' : 'neutral'}>
-                          {label}
-                        </StatusTag>
-                      </Space>
-                      <Space size={8}>
-                        {!version.ever_published && !live && (
-                          <Button
-                            type="link"
-                            size="small"
-                            aria-label={
-                              publishable
-                                ? t.editName(platform, version.version)
-                                : t.registerName(platform, version.version)
-                            }
-                            onClick={() => onSource(version)}
-                          >
-                            {publishable ? t.editSource : t.register}
-                          </Button>
-                        )}
-                        {!live && (
-                          <Button
-                            type={
-                              savedVersion?.version === version.version && publishable
-                                ? 'primary'
-                                : 'link'
-                            }
-                            size="small"
-                            disabled={!publishable}
-                            aria-label={
-                              rollback
-                                ? t.rollbackName(platform, version.version)
-                                : t.publishName(platform, version.version)
-                            }
-                            onClick={() =>
-                              onAction(
-                                rollback ? 'rollback' : 'publish',
-                                version,
-                                state.items
-                                  .filter((item) => item.version !== version.version)
-                                  .map((item) => item.version)
-                                  .sort((a, b) => a - b),
-                              )
-                            }
-                          >
-                            {rollback ? t.rollbackTo : t.publish}
-                          </Button>
-                        )}
-                      </Space>
-                    </Flex>
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '292px minmax(0, 1fr)',
-                        gap: 16,
-                      }}
-                    >
-                      <Preview
-                        iconKey={icon.key}
-                        rows={[
-                          { label: t.version(version.version), url: version.url },
-                          builtinRow(icon.key),
-                        ]}
-                      />
-                      <VersionDetails version={version} />
-                    </div>
-                    {(!publishable || !live) && (
-                      <Typography.Paragraph
-                        type="secondary"
-                        style={{ fontSize: 12, margin: '12px 0 0' }}
-                      >
-                        {!publishable
-                          ? t.sourceRequired
-                          : version.ever_published
-                            ? t.sourceLocked
-                            : t.sourceEditable}
-                      </Typography.Paragraph>
-                    )}
-                  </div>
-                );
-              })}
+            <Flex vertical gap={24} role="list">
+              {state.items.map((version) => (
+                <VersionCard
+                  key={version.version}
+                  icon={icon}
+                  version={version}
+                  justSaved={savedVersion?.version === version.version}
+                  onSource={() => onSource(version)}
+                  onAction={(kind) =>
+                    onAction(
+                      kind,
+                      version,
+                      state.items
+                        .filter((item) => item.version !== version.version)
+                        .map((item) => item.version)
+                        .sort((a, b) => a - b),
+                    )
+                  }
+                />
+              ))}
             </Flex>
             <Flex justify="space-between" align="center" gap={8}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={small}>
                 {t.pagination(state.total, page, pages)}
               </Typography.Text>
               <Pagination
@@ -329,14 +219,7 @@ export function HistoryDrawer({
                 onChange={changePage}
                 itemRender={(_, type) =>
                   type === 'prev' || type === 'next' ? (
-                    <Button
-                      size="small"
-                      style={{
-                        background: token.colorInfoBg,
-                        borderColor: token.colorBorderSecondary,
-                      }}
-                      disabled={type === 'prev' ? page <= 1 : page >= pages}
-                    >
+                    <Button size="small" disabled={type === 'prev' ? page <= 1 : page >= pages}>
                       {type === 'prev' ? t.previous : t.next}
                     </Button>
                   ) : null
@@ -347,5 +230,119 @@ export function HistoryDrawer({
         )}
       </Flex>
     </Drawer>
+  );
+}
+
+function VersionCard({
+  icon,
+  version,
+  justSaved,
+  onSource,
+  onAction,
+}: {
+  readonly icon: Icon;
+  readonly version: Version;
+  readonly justSaved: boolean;
+  readonly onSource: () => void;
+  readonly onAction: (kind: ActionKind) => void;
+}): ReactElement {
+  const { token } = theme.useToken();
+  const platform = t.names[icon.key];
+  const n = version.version;
+  const live = n === icon.current_version;
+  const publishable = canPublish(version);
+  const rollback = publishable && icon.current_version !== null && n < icon.current_version;
+  const status = live
+    ? 'live'
+    : !publishable
+      ? 'draft'
+      : version.ever_published
+        ? 'published'
+        : 'publishable';
+  const note = !publishable
+    ? t.sourceRequired
+    : !live && version.ever_published
+      ? t.sourceLocked
+      : undefined;
+  const small = { fontSize: token.fontSizeSM } as const;
+  const publishProps =
+    justSaved && publishable ? ({ type: 'primary', size: 'small' } as const) : ROW_ACTION;
+  return (
+    <Flex vertical gap={8} role="listitem">
+      <Flex align="center" gap={8}>
+        <Typography.Text strong>{t.version(n)}</Typography.Text>
+        <StatusTag value={status} mapping={VERSION_STATUS} />
+        <Typography.Text type="secondary" style={{ ...small, flex: 1 }}>
+          {fileLabel(version)}
+        </Typography.Text>
+        {version.ever_published || live ? null : (
+          <Button
+            {...(publishable ? ROW_ACTION : ({ size: 'small' } as const))}
+            aria-label={publishable ? t.editName(platform, n) : t.registerName(platform, n)}
+            onClick={onSource}
+          >
+            {publishable ? t.editSource : t.register}
+          </Button>
+        )}
+        {live ? null : (
+          <Tooltip title={publishable ? undefined : note}>
+            <Button
+              {...publishProps}
+              danger={rollback}
+              disabled={!publishable}
+              aria-label={rollback ? t.rollbackName(platform, n) : t.publishName(platform, n)}
+              onClick={() => onAction(rollback ? 'rollback' : 'publish')}
+            >
+              {rollback ? t.rollbackTo : t.publish}
+            </Button>
+          </Tooltip>
+        )}
+      </Flex>
+      <Flex gap={24} align="center">
+        <Preview
+          iconKey={icon.key}
+          rows={[{ label: t.version(n), url: version.url }, builtinRow(icon.key)]}
+        />
+        <Flex vertical gap={4} style={{ flex: 1, minWidth: 0, ...small }}>
+          <Fact label={t.source}>
+            <Registered value={version.source_url} />
+          </Fact>
+          <Fact label={t.downloadDate}>
+            <Registered value={version.downloaded_on} />
+          </Fact>
+          <Fact label={t.saved}>{`${version.created_by} · ${time(version.created_at)}`}</Fact>
+          {note === undefined ? null : (
+            <Typography.Text type="secondary" style={small}>
+              {note}
+            </Typography.Text>
+          )}
+        </Flex>
+      </Flex>
+    </Flex>
+  );
+}
+
+/** One line: a label and its value, cut off with the whole value in a tooltip. */
+function Fact({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactElement | string;
+}): ReactElement {
+  const { token } = theme.useToken();
+  const small = { fontSize: token.fontSizeSM } as const;
+  return (
+    <Flex gap={8}>
+      <Typography.Text
+        type="secondary"
+        style={{ ...small, flex: 'none', width: token.fontSizeSM * 5 }}
+      >
+        {label}
+      </Typography.Text>
+      <Typography.Text style={{ ...small, minWidth: 0 }} ellipsis={{ tooltip: true }}>
+        {children}
+      </Typography.Text>
+    </Flex>
   );
 }

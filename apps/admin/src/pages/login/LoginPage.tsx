@@ -1,8 +1,7 @@
-// Admin login pages (design-hifi AdmLogin, AdmLoginTotp, AdmLoginTotpBind, AdmLoginTotpBindInvalid,
-// AdmLoginTotpBindDone; BR-ID-34), built from antd Form / Input / Steps / Alert (规划/03 §9.1).
-// The step comes from the auth provider; each step moves focus to its title, errors use
-// role=alert, and leaving the page discards the ticket and the binding secret. The
-// change-password step has no artboard and reuses the AdmLogin layout.
+// Admin login pages (BR-ID-34), built from antd Form / Input / Steps / Alert (后台界面标准 §14).
+// The step comes from the auth provider; each step moves focus to its title (for screen readers
+// only: the card shows the product name), errors use role=alert, and leaving the page discards the
+// ticket and the binding secret.
 import {
   memo,
   useEffect,
@@ -16,32 +15,26 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import {
-  CheckCircleOutlined,
-  CopyOutlined,
-  EyeInvisibleOutlined,
-  EyeOutlined,
-  UserOutlined,
-} from '@ant-design/icons';
+import { EyeInvisibleOutlined, EyeOutlined, LoadingOutlined } from '@ant-design/icons';
+import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
-  Avatar,
   Button,
-  Card,
   ConfigProvider,
   Flex,
   Form,
   Input,
   QRCode,
-  Result,
   Steps,
   Tag,
   Typography,
   type InputRef,
 } from 'antd';
 import { OTP_LENGTH, OtpInput } from '../../components/otp-input/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import type { AdminAuthProvider, LoginError, LoginSnapshot } from '../../providers/auth/index.ts';
 import type { AdminEnvironment } from '../../shell-options.ts';
+import { useFollowColorScheme } from '../../follow-color-scheme.ts';
 import { useReducedMotion } from '../../motion.ts';
 import { createAntdTheme } from '../../theme.ts';
 import { ensureMatchMedia } from './media-query.ts';
@@ -108,6 +101,9 @@ export function loginErrorText(error: LoginError, now = Date.now()): string {
 
 /** QR drawing size; the 148 × 148 frame (login.css) holds it with its quiet zone. */
 const QR_SIZE = 120;
+// Dark on light in both schemes: authenticator apps may not read an inverted code.
+const QR_INK = tokenValues.light.color.text.primary;
+const QR_PAPER = tokenValues.light.color.background.surface;
 
 function groupSecret(secret: string): string {
   return (secret.match(/.{1,4}/g) ?? []).join(' ');
@@ -115,38 +111,37 @@ function groupSecret(secret: string): string {
 
 type View = 'credentials' | 'change_password' | 'totp' | 'bind_totp' | 'done';
 
+/** Told apart letter by letter while it is typed over. */
+const SECRET_STYLE = { fontFamily: 'ui-monospace, Menlo, Consolas, monospace' } as const;
+
+/** The binding page's third instruction; it also describes the code input. */
+const BIND_CODE_ID = 'login-bind-code';
+
 /** Role for the step bar; antd Steps forwards it to its root element. */
 const STEPS_GROUP = { role: 'group' } as const;
 
-/** Two-step bar: account and password, then the second step (antd Steps). */
+/** The steps of this login: those before `current` are done, those after it are to come. */
 function LoginSteps({
-  second,
-  stage,
+  steps,
+  current,
 }: {
-  readonly second: string;
-  readonly stage: 'first' | 'second' | 'done';
+  readonly steps: readonly LoginTextKey[];
+  readonly current: number;
 }) {
-  // antd Steps has no list semantics of its own: name the bar and mark the current step.
-  const current = { 'aria-current': 'step' } as const;
   return (
     <Steps
       {...STEPS_GROUP}
       aria-label={loginText('steps.label')}
       size="small"
-      responsive={false}
-      className="login-progress"
-      items={[
-        {
-          title: loginText('steps.credentials'),
-          status: stage === 'first' ? 'process' : 'finish',
-          ...(stage === 'first' ? current : {}),
-        },
-        {
-          title: second,
-          status: stage === 'first' ? 'wait' : stage === 'second' ? 'process' : 'finish',
-          ...(stage === 'second' ? current : {}),
-        },
-      ]}
+      // Three names do not fit beside their icons in the card: below them, or in a column on a phone.
+      responsive={steps.length > 2}
+      labelPlacement={steps.length > 2 ? 'vertical' : 'horizontal'}
+      items={steps.map((step, index) => ({
+        title: loginText(step),
+        status: index < current ? 'finish' : index === current ? 'process' : 'wait',
+        // antd Steps does not mark the current step for screen readers.
+        ...(index === current ? { 'aria-current': 'step' as const } : {}),
+      }))}
     />
   );
 }
@@ -176,6 +171,8 @@ function renderVisibilityToggle(visible: boolean): ReactNode {
       aria-label={loginText(visible ? 'credentials.hide_password' : 'credentials.show_password')}
       aria-pressed={visible}
       icon={visible ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+      // Its 24 high target takes up one text line, so the field is no taller than the one above it.
+      style={{ marginBlock: 'calc((1lh - var(--space-6)) / 2)' }}
     />
   );
 }
@@ -217,7 +214,17 @@ const Field = memo(function Field({
       htmlFor={id}
       required={required === true}
       validateStatus={invalid ? 'error' : ''}
-      help={invalid ? <span id={errorId}>{error}</span> : undefined}
+      help={
+        invalid ? (
+          // Room below, so the line reads as this field's and not as the next label's.
+          <span
+            id={errorId}
+            style={{ display: 'block', paddingBlock: 'var(--space-1) var(--space-3)' }}
+          >
+            {error}
+          </span>
+        ) : undefined
+      }
     >
       {password === true ? (
         <Input.Password {...inputProps} iconRender={renderVisibilityToggle} />
@@ -228,13 +235,34 @@ const Field = memo(function Field({
   );
 });
 
-function ErrorBanner({ text }: { readonly text: string }) {
-  return <Alert type="error" showIcon message={text} />;
+/** 换账号, 返回上一步, 复制密钥: flush with the text around them. */
+const TEXT_ACTION = { type: 'link', size: 'small', style: { paddingInline: 0 } } as const;
+
+/** The step's main button; `busy` shows a spinner beside its (unchanged) name. */
+function SubmitButton({
+  busy = false,
+  disabled = false,
+  children,
+}: {
+  readonly busy?: boolean;
+  readonly disabled?: boolean;
+  readonly children: string;
+}) {
+  return (
+    <Button
+      type="primary"
+      htmlType="submit"
+      block
+      disabled={disabled}
+      icon={busy ? <LoadingOutlined aria-hidden="true" /> : undefined}
+    >
+      {children}
+    </Button>
+  );
 }
 
-/** Explanations, not alerts: role=note keeps role=alert for errors only. */
-function InfoBanner({ text }: { readonly text: string }) {
-  return <Alert type="info" showIcon role="note" message={text} />;
+function ErrorBanner({ text }: { readonly text: string }) {
+  return <Alert type="error" showIcon message={text} />;
 }
 
 /** 42901: submit stays disabled for Retry-After seconds (default 5) from the error's arrival. */
@@ -251,18 +279,13 @@ function useCooldown(error: LoginError | undefined): boolean {
 
 type FieldCheck = readonly [RefObject<InputRef | null>, boolean];
 
-/** A wrong dynamic code (20002): counts towards the lock (BR-ID-34). */
-function isWrongCode(error: LoginError | undefined): boolean {
-  return error?.key.startsWith('error.20002') === true;
-}
-
 /**
  * The code must be typed again: a wrong code (20002), or a same-step replay (20003 totp_used,
  * BR-ID-34 「同码重放」) that waits for the authenticator's next code. Both empty, focus and mark the
  * cells and keep the current step.
  */
 function isCodeError(error: LoginError | undefined): boolean {
-  return isWrongCode(error) || error?.key === 'error.20003.totp_used';
+  return error?.key.startsWith('error.20002') === true || error?.key === 'error.20003.totp_used';
 }
 
 interface CodeFormProps {
@@ -270,9 +293,12 @@ interface CodeFormProps {
   readonly error: LoginError | undefined;
   readonly readError: () => LoginError | undefined;
   readonly disabled: boolean;
+  /** The code is being checked. */
+  readonly busy: boolean;
   readonly submitLabel: string;
   readonly label: string;
-  readonly hint: string;
+  readonly hint?: string | undefined;
+  readonly describedBy?: string | undefined;
   readonly invalid: boolean;
   readonly errorText: string | undefined;
   readonly inputRef: Ref<HTMLInputElement>;
@@ -286,9 +312,11 @@ function CodeForm({
   error,
   readError,
   disabled,
+  busy,
   submitLabel,
   label,
   hint,
+  describedBy,
   invalid,
   errorText,
   inputRef,
@@ -303,7 +331,10 @@ function CodeForm({
   }>({ value: '', seenError: undefined });
   const code = codeState.seenError !== error && isCodeError(error) ? '' : codeState.value;
   const setCode = (value: string): void => setCodeState({ value, seenError: readError() });
-  const submit = (): void => onSubmit(code);
+  // Enter in the cells must not get past a button that is switched off.
+  const submit = (): void => {
+    if (!disabled) onSubmit(code);
+  };
   return (
     <Form layout="vertical" onFinish={submit}>
       <Flex vertical gap="large">
@@ -313,20 +344,17 @@ function CodeForm({
             onChange={setCode}
             label={label}
             hint={hint}
+            describedBy={describedBy}
+            block
             invalid={invalid}
+            disabled={busy}
             error={errorText}
             inputRef={inputRef}
             onEnter={submit}
           />,
-          <Button
-            type="primary"
-            htmlType="submit"
-            size="large"
-            block
-            disabled={disabled || code.length !== OTP_LENGTH}
-          >
+          <SubmitButton busy={busy} disabled={disabled || code.length !== OTP_LENGTH}>
             {submitLabel}
-          </Button>,
+          </SubmitButton>,
         )}
       </Flex>
     </Form>
@@ -383,16 +411,24 @@ export function LoginPage({
   // The login page also renders on its own (outside the app's ConfigProvider).
   // Reduced motion (规划/03 §10.6 第 8 条) switches antd motion off here too.
   const reducedMotion = useReducedMotion();
-  const theme = useMemo(() => {
+  const [theme, setTheme] = useState(() => {
     ensureMatchMedia();
     return createAntdTheme(document.documentElement, { reducedMotion });
-  }, [reducedMotion]);
+  });
+  useFollowColorScheme(setTheme, reducedMotion);
+  // A button that cannot be pressed yet needs no outline: its grey fill says so.
+  const loginTheme = useMemo(() => {
+    const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
+    return { ...theme, components: { ...theme.components, Button } };
+  }, [theme]);
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [copied, setCopied] = useState(false);
+  // This login began with setting a new password: the binding is then its third step.
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const headingRef = useRef<HTMLElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<InputRef>(null);
@@ -436,6 +472,8 @@ export function LoginPage({
     setShownView(view);
     setCopied(false);
     setFieldErrors({});
+    if (view === 'credentials' || view === 'change_password')
+      setPasswordChanged(view === 'change_password');
     // Each step's form mounts afresh (keyed by step) and starts from these values.
     if (view === 'credentials') typed.set('password', '');
     if (view !== 'change_password') {
@@ -529,9 +567,24 @@ export function LoginPage({
       if (step === 'totp') onComplete();
       return;
     }
-    const error = authProvider.getSnapshot().error;
-    if (isCodeError(error) || error?.fields?.includes('code') === true) codeRef.current?.focus();
   }
+
+  // The code input is disabled while a code is checked, which drops its focus: it comes back when
+  // the code has to be typed again, or when nothing else has taken the focus meanwhile.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (submitting) {
+      checked.current = codeRef.current !== null;
+      return;
+    }
+    const error = authProvider.getSnapshot().error;
+    if (checked.current && error !== undefined) {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost || isCodeError(error) || error.fields?.includes('code') === true)
+        codeRef.current?.focus();
+    }
+    checked.current = false;
+  }, [authProvider, submitting]);
 
   function enter(): void {
     // The session may have ended while the done page waited; the provider then shows step one.
@@ -570,26 +623,31 @@ export function LoginPage({
   let body: ReactNode = null;
   let wide = false;
 
-  const backRow = (help: string) => (
-    <Flex align="center" justify="space-between">
-      <Button type="link" onClick={() => backToStart(true)}>
-        {loginText('back')}
-      </Button>
-      <Typography.Text type="secondary">{help}</Typography.Text>
-    </Flex>
+  const backButton = (
+    <Button {...TEXT_ACTION} onClick={() => backToStart(true)}>
+      {loginText('back')}
+    </Button>
   );
+  const bindSteps: readonly LoginTextKey[] = passwordChanged
+    ? ['steps.credentials', 'password.step', 'steps.bind']
+    : ['steps.credentials', 'steps.bind'];
 
   switch (view) {
     case 'credentials':
       titleKey = 'credentials.title';
       body = (
         <>
-          <LoginSteps second={loginText('steps.totp')} stage="first" />
+          <LoginSteps steps={['steps.credentials', 'steps.totp']} current={0} />
           {signedOutNote === undefined ? null : (
-            // Stands out from the note below the form, yet is no error: role=note, not alert.
+            // Why they are here, no error: role=note, not alert.
             <Alert type="warning" showIcon role="note" message={signedOutNote} />
           )}
-          <Form key={view} layout="vertical" onFinish={() => void submitCredentials()}>
+          <Form
+            key={view}
+            layout="vertical"
+            requiredMark={false}
+            onFinish={() => void submitCredentials()}
+          >
             <Field
               label={loginText('credentials.username')}
               initial={typed.get('username')}
@@ -613,10 +671,9 @@ export function LoginPage({
               {credentialsErrorText === undefined ? null : (
                 <ErrorBanner text={credentialsErrorText} />
               )}
-              <Button type="primary" htmlType="submit" size="large" block disabled={blocked}>
+              <SubmitButton busy={submitting} disabled={blocked}>
                 {loginText('next')}
-              </Button>
-              <InfoBanner text={loginText('credentials.note')} />
+              </SubmitButton>
             </Flex>
           </Form>
         </>
@@ -627,9 +684,8 @@ export function LoginPage({
       titleKey = 'password.title';
       body = (
         <>
-          <LoginSteps second={loginText('password.step')} stage="second" />
+          <LoginSteps steps={['steps.credentials', 'password.step', 'steps.bind']} current={1} />
           <AccountRow username={snapshot.username} onSwitch={() => backToStart(false)} />
-          <InfoBanner text={loginText('password.intro')} />
           <Form key={view} layout="vertical" onFinish={() => void submitPassword()}>
             <Field
               label={loginText('password.new')}
@@ -651,35 +707,32 @@ export function LoginPage({
             />
             <Flex vertical gap="middle">
               {errorText === undefined ? null : <ErrorBanner text={errorText} />}
-              <Button type="primary" htmlType="submit" size="large" block disabled={blocked}>
+              <SubmitButton busy={submitting} disabled={blocked}>
                 {loginText('next')}
-              </Button>
-              <Flex>
-                <Button type="link" onClick={() => backToStart(true)}>
-                  {loginText('back')}
-                </Button>
-              </Flex>
+              </SubmitButton>
+              <Flex>{backButton}</Flex>
             </Flex>
           </Form>
         </>
       );
       break;
 
-    case 'totp': {
+    case 'totp':
       titleKey = 'totp.title';
-      const totpBack = backRow(loginText('totp.help'));
       body = (
         <>
-          <LoginSteps second={loginText('steps.totp')} stage="second" />
+          <LoginSteps steps={['steps.credentials', 'steps.totp']} current={1} />
           <AccountRow username={snapshot.username} onSwitch={() => backToStart(false)} />
           <CodeForm
             key={view}
             error={snapshot.error}
             readError={readError}
             disabled={blocked}
+            busy={submitting}
             submitLabel={loginText('totp.submit')}
             label={loginText('totp.label')}
-            hint={loginText('totp.hint')}
+            // The error line already asks for the same code.
+            hint={errorText === undefined ? loginText('totp.hint') : undefined}
             invalid={codeInvalid}
             errorText={errorText}
             inputRef={codeRef}
@@ -688,37 +741,32 @@ export function LoginPage({
               <>
                 {input}
                 {submit}
-                {totpBack}
+                <Flex>{backButton}</Flex>
               </>
             )}
           />
         </>
       );
       break;
-    }
 
     case 'bind_totp': {
       wide = true;
       titleKey = 'bind.title';
       const secret = snapshot.secret;
-      // 「绑定未完成」 explains a wrong code and its lock count; a replay is neither (BR-ID-34), so the
-      // intro stays and only the cells show the replay line.
-      const invalid = isWrongCode(snapshot.error);
       // The secret could not be fetched: the ticket is kept, only the secret is asked again.
       const secretFailed =
         secret === undefined && snapshot.secretLoading !== true && snapshot.error !== undefined;
       const bindIntro = (
         <>
-          <BindStep number={1} title={loginText('bind.step1')}>
-            <Typography.Text type="secondary">{loginText('bind.step1_hint')}</Typography.Text>
-          </BindStep>
+          <BindStep number={1} title={loginText('bind.step1')} />
           <BindStep number={2} title={loginText('bind.step2')}>
-            <Flex gap="large" align="flex-start">
+            <Flex wrap gap="large" align="flex-start">
               <div
                 className="login-qr"
                 role="img"
                 aria-label={loginText('bind.qr_label')}
                 data-drawn={secret === undefined ? undefined : ''}
+                style={secret === undefined ? undefined : { backgroundColor: QR_PAPER }}
               >
                 {/* Drawn only from this account's current URI; nothing before the secret. */}
                 {secret === undefined ? null : (
@@ -727,34 +775,41 @@ export function LoginPage({
                     type="svg"
                     errorLevel="M"
                     bordered={false}
-                    color="currentColor"
+                    color={QR_INK}
                     bgColor="transparent"
                     size={QR_SIZE}
                     aria-hidden="true"
                   />
                 )}
               </div>
-              <Flex vertical gap={4} className="login-bind-manual">
+              <Flex vertical gap="small" className="login-bind-manual">
                 <Typography.Text type="secondary">{loginText('bind.manual')}</Typography.Text>
-                <Typography.Text type="secondary">
-                  {loginText('bind.account_label')}
-                </Typography.Text>
-                <Typography.Text>
-                  {loginText('bind.account_value', { username: snapshot.username })}
-                </Typography.Text>
-                <Typography.Text type="secondary">{loginText('bind.secret_label')}</Typography.Text>
-                <Typography.Text strong code>
-                  {secret !== undefined
-                    ? groupSecret(secret.totp_secret)
-                    : snapshot.secretLoading === true
-                      ? loginText('bind.secret_loading')
-                      : ''}
-                </Typography.Text>
-                <Flex align="center" gap="small">
+                <Flex gap="small">
+                  <Typography.Text type="secondary">
+                    {loginText('bind.account_label')}
+                  </Typography.Text>
+                  <Typography.Text>
+                    {loginText('bind.account_value', { username: snapshot.username })}
+                  </Typography.Text>
+                </Flex>
+                <Typography.Text type="secondary">{loginText('bind.type')}</Typography.Text>
+                <Flex wrap align="center" gap="small">
+                  <Typography.Text type="secondary">
+                    {loginText('bind.secret_label')}
+                  </Typography.Text>
+                  <Typography.Text
+                    strong={secret !== undefined}
+                    {...(secret === undefined ? {} : { style: SECRET_STYLE })}
+                  >
+                    {secret !== undefined
+                      ? groupSecret(secret.totp_secret)
+                      : snapshot.secretLoading === true
+                        ? loginText('bind.secret_loading')
+                        : loginText('bind.secret_missing')}
+                  </Typography.Text>
                   {secretFailed ? (
                     <Button
-                      type="link"
-
+                      {...TEXT_ACTION}
                       disabled={blocked}
                       onClick={() => void authProvider.retryBindingSecret()}
                     >
@@ -762,9 +817,7 @@ export function LoginPage({
                     </Button>
                   ) : (
                     <Button
-                      type="link"
-
-                      icon={<CopyOutlined aria-hidden="true" />}
+                      {...TEXT_ACTION}
                       disabled={secret === undefined}
                       onClick={() => {
                         if (secret !== undefined) void copySecret(secret.totp_secret);
@@ -773,51 +826,29 @@ export function LoginPage({
                       {loginText('bind.copy')}
                     </Button>
                   )}
-                  <Typography.Text type="success" role="status">
-                    {copied ? loginText('bind.copied') : ''}
-                  </Typography.Text>
                 </Flex>
-                <Typography.Text type="secondary">{loginText('bind.type')}</Typography.Text>
+                <Typography.Text type="success" role="status">
+                  {copied ? loginText('bind.copied') : ''}
+                </Typography.Text>
               </Flex>
             </Flex>
           </BindStep>
         </>
       );
-      const bindEnd = (
-        <>
-          {backRow(loginText('bind.help'))}
-          <Typography.Text type="secondary">{loginText('bind.leave_note')}</Typography.Text>
-        </>
-      );
       body = (
         <>
-          <LoginSteps second={loginText('steps.bind')} stage="second" />
-          <AccountRow
-            username={snapshot.username}
-            tag={loginText('bind.pending_tag')}
-            onSwitch={() => backToStart(false)}
-          />
-          {invalid ? (
-            // The code error itself is the alert under the cells; this explains the state.
-            <Alert
-              type="error"
-              showIcon
-              role="status"
-              message={loginText('bind.invalid_title')}
-              description={loginText('bind.invalid_desc')}
-            />
-          ) : (
-            <InfoBanner text={loginText('bind.intro')} />
-          )}
+          <LoginSteps steps={bindSteps} current={bindSteps.length - 1} />
+          <AccountRow username={snapshot.username} onSwitch={() => backToStart(false)} />
           {secretFailed && errorText !== undefined ? <ErrorBanner text={errorText} /> : null}
           <CodeForm
             key={view}
             error={snapshot.error}
             readError={readError}
             disabled={blocked || secret === undefined}
+            busy={submitting}
             submitLabel={loginText('bind.submit')}
             label={loginText('bind.label')}
-            hint={loginText('bind.hint')}
+            describedBy={BIND_CODE_ID}
             invalid={codeInvalid}
             errorText={secretFailed ? undefined : errorText}
             inputRef={codeRef}
@@ -825,11 +856,16 @@ export function LoginPage({
             layout={(input, submit) => (
               <>
                 {bindIntro}
-                <BindStep number={3} title={loginText('bind.step3')}>
-                  {input}
+                <BindStep number={3} title={loginText('bind.step3')} titleId={BIND_CODE_ID}>
+                  <Flex vertical gap="large">
+                    {input}
+                    {submit}
+                  </Flex>
                 </BindStep>
-                {submit}
-                {bindEnd}
+                <Flex vertical align="flex-start" gap="small">
+                  {backButton}
+                  <Typography.Text type="secondary">{loginText('bind.leave_note')}</Typography.Text>
+                </Flex>
               </>
             )}
           />
@@ -839,40 +875,21 @@ export function LoginPage({
     }
 
     case 'done':
-      wide = true;
-      titleKey = 'done.title';
       body = (
         <>
-          <LoginSteps second={loginText('steps.bind')} stage="done" />
-          <AccountRow username={snapshot.username} tag={loginText('done.bound_tag')} tagDone />
-          <Result
-            status="success"
-            className="login-result"
-            title={
-              <Typography.Title
-                level={4}
-                ref={headingRef}
-                tabIndex={-1}
-                className="login-focus-title"
-              >
-                {loginText('done.title')}
-              </Typography.Title>
-            }
-            subTitle={loginText('done.desc', { username: snapshot.username })}
-          />
-          <Card size="small" title={loginText('done.landing_title')}>
-            <Flex vertical gap={4}>
-              <LandingLine text={loginText('done.landing_with')} />
-              <LandingLine text={loginText('done.landing_without')} />
-            </Flex>
-          </Card>
-          <Form layout="vertical" onFinish={enter}>
-            <Flex vertical gap="middle" align="center">
-              <Button type="primary" htmlType="submit" size="large" block>
-                {loginText('done.enter')}
-              </Button>
-              <Typography.Text type="secondary">{loginText('done.lost')}</Typography.Text>
-            </Flex>
+          <LoginSteps steps={bindSteps} current={bindSteps.length} />
+          <Typography.Title
+            level={5}
+            aria-level={1}
+            ref={headingRef}
+            tabIndex={-1}
+            className="login-focus-title"
+            style={{ margin: 0 }}
+          >
+            {loginText('done.title')}
+          </Typography.Title>
+          <Form onFinish={enter}>
+            <SubmitButton>{loginText('done.enter')}</SubmitButton>
           </Form>
         </>
       );
@@ -880,53 +897,28 @@ export function LoginPage({
   }
 
   return (
-    <ConfigProvider theme={theme} button={BUTTON_CONFIG}>
-      <Flex vertical align="center" justify="center" gap="large" className="login-page">
-        <Card className="login-card" data-wide={wide ? '' : undefined}>
-          <Flex vertical gap="large">
-            <Flex vertical align="center" gap="small">
-              <Avatar shape="square" size={48} className="login-logo" aria-hidden="true">
-                {loginText('brand.logo')}
-              </Avatar>
-              <Typography.Text strong className="login-brand">
-                {loginText('brand')}
-              </Typography.Text>
-              {view === 'done' ? (
-                <Typography.Text type="secondary">{loginText('done.subtitle')}</Typography.Text>
-              ) : (
-                <Typography.Title
-                  level={5}
-                  ref={headingRef}
-                  tabIndex={-1}
-                  className="login-focus-title"
-                  style={{ margin: 0 }}
-                >
-                  {loginText(titleKey)}
-                </Typography.Title>
-              )}
-            </Flex>
-            {body}
+    <ConfigProvider theme={loginTheme} button={BUTTON_CONFIG}>
+      <Flex vertical align="center" justify="center" className="login-page">
+        <Flex vertical gap="large" className="login-column" data-wide={wide ? '' : undefined}>
+          {view === 'done' ? null : (
+            <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
+              {loginText(titleKey)}
+            </VisuallyHidden>
+          )}
+          <Flex align="center" gap="small">
+            <Typography.Text strong className="login-brand">
+              {loginText('brand')}
+            </Typography.Text>
+            {environment === 'production' ? null : (
+              <Tag color="warning" bordered={false}>
+                {loginText('env.test')}
+              </Tag>
+            )}
           </Flex>
-        </Card>
-        <Typography.Text type="secondary">{loginText('footer')}</Typography.Text>
-        {environment === 'production' ? null : (
-          <Tag color="warning" bordered={false} className="login-env">
-            {loginText('env.test')}
-          </Tag>
-        )}
+          {body}
+        </Flex>
       </Flex>
     </ConfigProvider>
-  );
-}
-
-function LandingLine({ text }: { readonly text: string }) {
-  return (
-    <Flex gap="small">
-      <Typography.Text type="secondary" aria-hidden="true">
-        ·
-      </Typography.Text>
-      <Typography.Text>{text}</Typography.Text>
-    </Flex>
   );
 }
 
@@ -934,53 +926,46 @@ function LandingLine({ text }: { readonly text: string }) {
 function BindStep({
   number,
   title,
+  titleId,
   children,
 }: {
   readonly number: number;
   readonly title: string;
-  readonly children: ReactNode;
+  readonly titleId?: string;
+  readonly children?: ReactNode;
 }) {
   return (
     <Flex gap="small" align="flex-start">
-      <Avatar size={24} className="login-bind-number" aria-hidden="true">
+      <Typography.Text
+        type="secondary"
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+        aria-hidden="true"
+      >
         {number}
-      </Avatar>
+      </Typography.Text>
       <Flex vertical gap="small" className="login-bind-body">
-        <Typography.Text strong>{title}</Typography.Text>
+        <Typography.Text strong {...(titleId === undefined ? {} : { id: titleId })}>
+          {title}
+        </Typography.Text>
         {children}
       </Flex>
     </Flex>
   );
 }
 
-interface AccountRowProps {
+function AccountRow({
+  username,
+  onSwitch,
+}: {
   readonly username: string;
-  readonly tag?: string;
-  readonly tagDone?: boolean;
-  readonly onSwitch?: () => void;
-}
-
-function AccountRow({ username, tag, tagDone, onSwitch }: AccountRowProps) {
+  readonly onSwitch: () => void;
+}) {
   return (
-    <Flex align="center" justify="space-between" className="login-account">
-      <Flex align="center" gap="small">
-        <Avatar size="small" icon={<UserOutlined aria-hidden="true" />} />
-        <Typography.Text>{username}</Typography.Text>
-        {tag === undefined ? null : (
-          <Tag
-            bordered={false}
-            color={tagDone === true ? 'success' : 'processing'}
-            icon={tagDone === true ? <CheckCircleOutlined aria-hidden="true" /> : undefined}
-          >
-            {tag}
-          </Tag>
-        )}
-      </Flex>
-      {onSwitch === undefined ? null : (
-        <Button type="link" onClick={onSwitch}>
-          {loginText('switch_account')}
-        </Button>
-      )}
+    <Flex align="center" justify="space-between" gap="small">
+      <Typography.Text>{username}</Typography.Text>
+      <Button {...TEXT_ACTION} onClick={onSwitch}>
+        {loginText('switch_account')}
+      </Button>
     </Flex>
   );
 }

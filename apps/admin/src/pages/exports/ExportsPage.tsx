@@ -9,36 +9,43 @@
 // point the page says so and sends nothing. The status tab, the applied conditions and the page
 // live in the address (后台体验 X-1), so the browser's back button and a reload bring them back.
 import type { Schema } from '@couli/contracts-ts';
-import { DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
-  DatePicker,
-  Empty,
   Flex,
-  Form,
-  Result,
   Select,
   Table,
-  Tabs,
   Tag,
   Typography,
+  message,
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
 } from 'antd';
-import dayjs from 'dayjs';
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { DateRangeField } from '../../components/date-range/index.ts';
+import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTabs } from '../../components/status-tabs/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  COL,
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+  timeColumn,
+} from '../../components/table-preset/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError, BACKGROUND_REQUEST } from '../../providers/data/index.ts';
 import { exportsTexts as t } from '../../texts/exports.ts';
 import {
   ADDRESS_KEYS,
-  DAY_FORMAT,
   PAGE_SIZE,
   POLL_MS,
   RESOURCES,
@@ -46,14 +53,16 @@ import {
   beijingTime,
   dayAfter,
   dayStart,
+  expiresSoon,
   inFlight,
   listStart,
   nextExpiry,
+  outcomeUnknown,
   rejectedStatus,
   resourceLabel,
   shownStatus,
   statusLabel,
-  statusTagColor,
+  statusMapping,
   type ExportResource,
   type ExportRow,
   type ExportStatus,
@@ -63,10 +72,6 @@ import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 const EXPORTS_URL = '/admin/v1/exports';
 const STEP_UP_URL = '/admin/v1/auth/step-up';
-/** F1-08czb: width of 筛选条件 and of all columns together (see the column list). */
-const FILTERS_WIDTH = 220;
-const TABLE_WIDTH = 136 + 124 + FILTERS_WIDTH + 140 + 88 + 140 + 140 + 96;
-
 type StatusFilter = ExportStatus | 'all';
 type ResourceFilter = ExportResource | 'all';
 
@@ -99,7 +104,6 @@ interface ListQuery {
   readonly filters: Filters;
 }
 
-/** Query of one list read: page, size, then only the conditions set. */
 /**
  * The page to read instead when `page` came back empty although `total` rows remain: the last
  * page that still has rows (at least 1). Undefined when the answer is to be shown as it is.
@@ -110,6 +114,7 @@ function pageBack(page: number, count: number, total: number): number | undefine
   return last < page ? last : undefined;
 }
 
+/** Query of one list read: page, size, then only the conditions set. */
 function listParams(query: ListQuery): Record<string, string | number> {
   const { filters } = query;
   return {
@@ -121,15 +126,6 @@ function listParams(query: ListQuery): Record<string, string | number> {
     ...(filters.to === undefined ? {} : { to: dayAfter(filters.to) }),
   };
 }
-
-const HIDDEN: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  overflow: 'hidden',
-  clipPath: 'inset(50%)',
-  whiteSpace: 'nowrap',
-};
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
 
@@ -148,8 +144,6 @@ const SYSTEM_CLOCK: ExportsClock = { now: () => Date.now() };
 /** setTimeout keeps a 32-bit delay; a later expiry is checked again after this long. */
 const MAX_TIMER_MS = 2_147_483_647;
 
-type Notice = { readonly type: 'success' | 'error'; readonly text: string };
-
 /** Unmasked retry under way: reason first, then the totp step-up, then one POST. */
 type RetryFlow =
   | { readonly phase: 'idle' }
@@ -163,6 +157,12 @@ type RetryFlow =
 
 const IDLE: RetryFlow = { phase: 'idle' };
 
+/** Why a download or a retry did not go through; `warning` when a retry has no definite answer. */
+interface Notice {
+  readonly type: 'error' | 'warning';
+  readonly text: string;
+}
+
 export interface ExportsPageProps {
   readonly access: AccessControl;
   /** Injected clock (App options); expiry is judged against it at render and before a download. */
@@ -173,11 +173,9 @@ export function ExportsPage({ access, clock = SYSTEM_CLOCK }: ExportsPageProps):
   if (!access.can('export')) {
     return (
       <Flex vertical gap={16}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
+        <PageHeader title={t.title} />
         <Card>
-          <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+          <Forbidden name={t.title} title={t.forbiddenTitle} />
         </Card>
       </Flex>
     );
@@ -190,8 +188,6 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
   const sourceId = useId();
-  const fromId = useId();
-  const toId = useId();
   const address = useListAddress(ADDRESS);
   const [start] = useState(() => startQuery(address.initial));
   const [query, setQuery] = useState<ListQuery>(start);
@@ -200,6 +196,8 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const [status, setStatus] = useState<ListStatus>('loading');
   const [data, setData] = useState<ListData>();
   const [notice, setNotice] = useState<Notice>();
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const [toast, toastHolder] = message.useMessage();
   const [busy, setBusyState] = useState<ReadonlySet<string>>(new Set());
   const [flow, setFlowState] = useState<RetryFlow>(IDLE);
   const busyRef = useRef(new Set<string>());
@@ -217,6 +215,14 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       alive.current = false;
     };
   }, []);
+
+  // The row acted on may be far down the page: the answer is brought into view.
+  useEffect(() => {
+    // jsdom has no scrollIntoView.
+    if (notice !== undefined) noticeRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [notice]);
+
+  const setError = (text: string) => setNotice({ type: 'error', text });
 
   const setFlow = (next: RetryFlow) => {
     flowRef.current = next;
@@ -389,6 +395,22 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     setQuery({ ...query, page: 1, filters: draft });
   };
 
+  /** 【重置】: both conditions cleared and read once from page 1; the status tab stays. */
+  const reset = () => {
+    const filters: Filters = { resource: 'all' };
+    setDraft(filters);
+    setStatus('loading');
+    setQuery({ ...query, page: 1, filters });
+  };
+
+  /** 【重置条件】 of an empty list: the status tab goes back to 全部 too. */
+  const resetAll = () => {
+    const filters: Filters = { resource: 'all' };
+    setDraft(filters);
+    setStatus('loading');
+    setQuery({ page: 1, status: 'all', filters });
+  };
+
   const changePage = (pagination: TablePaginationConfig) => {
     if (pagination.current === undefined || pagination.current === query.page) return;
     setStatus('loading');
@@ -399,10 +421,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const handleRejected = (cause: unknown): boolean => {
     if (!(cause instanceof AdminApiError) || cause.code !== 30417) return false;
     const current = rejectedStatus(cause.data);
-    setNotice({
-      type: 'error',
-      text: t.statusChanged(current === undefined ? t.dash : statusLabel(current)),
-    });
+    setError(t.statusChanged(current === undefined ? t.dash : statusLabel(current)));
     reload();
     return true;
   };
@@ -410,7 +429,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
   const download = async (row: ExportRow) => {
     // Judged again at the click: a task that expired since the last render is never requested.
     if (shownStatus(row, clock.now()) !== 'done') {
-      setNotice({ type: 'error', text: t.downloadExpired });
+      setError(t.downloadExpired);
       reload();
       return;
     }
@@ -429,7 +448,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
       let text: string = t.downloadFailed;
       if (cause instanceof AdminApiError && cause.code === 10403) text = t.downloadForbidden;
       else if (cause instanceof AdminApiError && cause.code === 20001) text = t.downloadMissing;
-      setNotice({ type: 'error', text });
+      setError(text);
     } finally {
       release(row.id);
     }
@@ -454,7 +473,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
               items: previous.items.map((item) => (item.id === task.id ? task : item)),
             },
       );
-      setNotice({ type: 'success', text: t.retried });
+      void toast.success(t.retried);
       endFlowOf(id);
     } catch (cause) {
       if (!alive.current) return;
@@ -477,8 +496,12 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
         if (handleRejected(cause)) return;
         if (cause instanceof AdminApiError && cause.code === 10403) text = t.retryForbidden;
         else if (cause instanceof AdminApiError && cause.code === 20001) text = t.retryMissing;
+        else if (outcomeUnknown(cause)) {
+          setNotice({ type: 'warning', text: t.retryUnknown });
+          return;
+        }
       }
-      setNotice({ type: 'error', text });
+      setError(text);
     } finally {
       // The row stays busy only while its own dialog is open (verify again).
       if (!flowOwnedBy(id)) release(id);
@@ -529,25 +552,15 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     void sendRetry(current.id, current.reason, stepUpToken);
   };
 
-  const code = { fontFamily: token.fontFamilyCode } as const;
-  const secondary = { fontSize: token.fontSizeSM, color: token.colorTextSecondary } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
 
-  // F1-08cz: a middle table (8px side padding, like the other admin lists) with fixed layout where
-  // every column has its own width: 状态 (≥140) fits a failure reason about ten characters a line,
-  // 资源 (≥124) the longest name on one line, the times (minutes, no seconds) on one line.
-  // F1-08czb: 筛选条件 has its own width too (FILTERS_WIDTH, two lines of a usual summary such as
-  // 「时间：… 至 …」, cut with an ellipsis and shown whole on hover); the columns add up to
-  // TABLE_WIDTH (1084). At 1440 wide the table fits and does not scroll; wider content areas share
-  // the rest among the columns. At 1280 wide with the sidebar open (content about 1010) the table
-  // scrolls sideways and 操作 is fixed on the right (like 调账 and 对账), so it is always whole
-  // (antd shades its left edge while columns pass under it); scrolled to the far right no column
-  // is covered.
   const columns: TableColumnsType<ExportRow> = [
     {
-      key: 'id',
-      title: t.columns.id,
-      width: 136,
-      render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.id}</span>,
+      key: 'createdAt',
+      title: t.columns.createdAt,
+      ...timeColumn(),
+      width: 116,
+      render: (_, row) => beijingTime(row.created_at),
     },
     {
       key: 'resource',
@@ -558,7 +571,7 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'filters',
       title: t.columns.filters,
-      width: FILTERS_WIDTH,
+      width: 260,
       render: (_, row) => (
         <Flex vertical gap={4} align="flex-start">
           <Typography.Paragraph
@@ -567,7 +580,11 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
           >
             {row.filters_summary}
           </Typography.Paragraph>
-          {row.masked ? null : <Tag style={{ marginInlineEnd: 0 }}>{t.unmasked}</Tag>}
+          {row.masked ? null : (
+            <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+              {t.unmasked}
+            </Tag>
+          )}
         </Flex>
       ),
     },
@@ -579,17 +596,19 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
         const shown = shownStatus(row, now);
         return (
           <Flex vertical gap={4} align="flex-start">
-            <Tag color={statusTagColor(shown)} style={{ marginInlineEnd: 0 }}>
-              {statusLabel(shown)}
-            </Tag>
+            <StatusTag value={shown} mapping={statusMapping(shown)} />
             {shown === 'running' && row.progress !== null ? (
-              <span style={secondary}>{t.progress(row.progress)}</span>
+              <Typography.Text type="secondary" style={small}>
+                {t.progress(row.progress)}
+              </Typography.Text>
             ) : null}
             {shown === 'done' && row.row_count !== null ? (
-              <span style={secondary}>{t.rows(row.row_count)}</span>
+              <Typography.Text type="secondary" style={small}>
+                {t.rows(row.row_count)}
+              </Typography.Text>
             ) : null}
             {shown === 'failed' && row.failure_reason !== null ? (
-              <Typography.Text type="danger" style={{ fontSize: token.fontSizeSM }}>
+              <Typography.Text type="danger" style={small}>
                 {row.failure_reason}
               </Typography.Text>
             ) : null}
@@ -600,55 +619,51 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     {
       key: 'createdBy',
       title: t.columns.createdBy,
-      width: 88,
+      width: 96,
       ellipsis: true,
-      onHeaderCell: () => ({ style: { whiteSpace: 'nowrap' } }),
-      onCell: () => ({ style: { whiteSpace: 'nowrap' } }),
       render: (_, row) => row.created_by_name ?? t.dash,
-    },
-    {
-      key: 'createdAt',
-      title: t.columns.createdAt,
-      width: 140,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.created_at)}</span>
-      ),
     },
     {
       key: 'expiresAt',
       title: t.columns.expiresAt,
-      width: 140,
+      ...timeColumn(),
+      render: (_, row) =>
+        expiresSoon(row, now) ? (
+          <Typography.Text type="warning">{beijingTime(row.expires_at)}</Typography.Text>
+        ) : (
+          beijingTime(row.expires_at)
+        ),
+    },
+    {
+      // The cell holds the id and nothing else.
+      key: 'id',
+      title: t.columns.id,
+      width: 106,
       render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.expires_at)}</span>
+        <Typography.Text
+          type="secondary"
+          ellipsis={{ tooltip: row.id }}
+          style={{ ...small, fontFamily: token.fontFamilyCode }}
+        >
+          {row.id}
+        </Typography.Text>
       ),
     },
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 96,
-      fixed: 'right',
+      width: COL.action1,
       render: (_, row) => {
         const shown = shownStatus(row, now);
-        const inFlight = busy.has(row.id);
         if (shown === 'done')
           return (
-            <Button
-              size="small"
-              icon={<DownloadOutlined aria-hidden />}
-              disabled={inFlight}
-              onClick={() => void download(row)}
-            >
+            <Button {...ROW_ACTION} disabled={busy.has(row.id)} onClick={() => void download(row)}>
               {t.download}
             </Button>
           );
         if (shown === 'failed')
           return (
-            <Button
-              size="small"
-              icon={<ReloadOutlined aria-hidden />}
-              disabled={inFlight}
-              onClick={() => retry(row)}
-            >
+            <Button {...ROW_ACTION} disabled={busy.has(row.id)} onClick={() => retry(row)}>
               {t.retry}
             </Button>
           );
@@ -657,174 +672,97 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     },
   ];
 
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{
-          padding: `${token.paddingSM}px ${token.padding}px`,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
+  const { filters: applied } = query;
+  const filtered =
+    query.status !== 'all' ||
+    applied.resource !== 'all' ||
+    applied.from !== undefined ||
+    applied.to !== undefined;
+  const dirty =
+    draft.resource !== applied.resource || draft.from !== applied.from || draft.to !== applied.to;
 
   let body: ReactElement;
-  if (status === 'forbidden') {
+  if (status === 'forbidden') body = <Forbidden name={t.title} title={t.forbiddenTitle} />;
+  else if (status === 'failed') body = <ListFailed name={t.name} onRetry={reload} />;
+  else if (data === undefined)
     body = (
-      <Card title={t.listTitle}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
-      </Card>
+      <div style={{ padding: 'var(--space-4)' }}>
+        <FirstLoad rows={8} />
+      </div>
     );
-  } else if (status === 'failed') {
+  else
     body = (
-      <Card title={t.listTitle}>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-              {t.retryLoad}
-            </Button>
-          }
-        />
-      </Card>
+      <Table<ExportRow>
+        {...tablePreset({
+          total: data.total,
+          pagination: { current: query.page, pageSize: PAGE_SIZE },
+        })}
+        rowKey="id"
+        columns={edgePadded(columns)}
+        dataSource={data.items as ExportRow[]}
+        loading={delayedLoading(status === 'loading', loadingClock)}
+        locale={{
+          emptyText: (
+            <ListEmpty
+              name={t.name}
+              filtered={filtered}
+              onReset={resetAll}
+              {...(filtered ? {} : { description: t.empty })}
+            />
+          ),
+        }}
+        onChange={changePage}
+      />
     );
-  } else if (data === undefined) {
-    body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
-      </Card>
-    );
-  } else {
-    body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
-        <Table<ExportRow>
-          rowKey="id"
-          size="middle"
-          tableLayout="fixed"
-          scroll={{ x: TABLE_WIDTH }}
-          columns={columns}
-          dataSource={data.items as ExportRow[]}
-          loading={delayedLoading(status === 'loading', loadingClock)}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
-              />
-            ),
-          }}
-          pagination={{
-            current: query.page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: token.padding },
-          }}
-          onChange={changePage}
-        />
-      </Card>
-    );
-  }
 
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {t.title}
-      </Typography.Title>
+      {toastHolder}
+      <PageHeader title={t.title} />
       {notice === undefined ? null : (
-        <Alert
-          type={notice.type}
-          showIcon
-          closable
-          message={notice.text}
-          onClose={() => setNotice(undefined)}
-        />
+        <div ref={noticeRef}>
+          <Alert
+            type={notice.type}
+            showIcon
+            closable
+            message={notice.text}
+            onClose={() => setNotice(undefined)}
+          />
+        </div>
       )}
-      <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filters.source} htmlFor={sourceId} style={{ marginBottom: 0 }}>
-              <Select<ResourceFilter>
-                id={sourceId}
-                value={draft.resource}
-                onChange={(resource) => setDraft({ ...draft, resource })}
-                style={{ width: 200 }}
-                options={[
-                  { value: 'all', label: t.filters.sourceAll },
-                  ...RESOURCES.map((item) => ({ value: item, label: resourceLabel(item) })),
-                ]}
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filters.time}
-              style={{ marginBottom: 0, minWidth: 320 }}
-              validateStatus={draftInvalid ? 'error' : ''}
-              {...(draftInvalid ? { help: t.filters.rangeInvalid } : {})}
-            >
-              <Flex gap={8}>
-                <label htmlFor={fromId} style={HIDDEN}>
-                  {t.filters.timeFrom}
-                </label>
-                <DatePicker
-                  id={fromId}
-                  format={DAY_FORMAT}
-                  placeholder={t.filters.fromPlaceholder}
-                  value={draft.from === undefined ? null : dayjs(draft.from)}
-                  onChange={(value) =>
-                    setDraft({ ...draft, from: value?.format(DAY_FORMAT) ?? undefined })
-                  }
-                  style={{ flex: 1, minWidth: 0 }}
-                />
-                <label htmlFor={toId} style={HIDDEN}>
-                  {t.filters.timeTo}
-                </label>
-                <DatePicker
-                  id={toId}
-                  format={DAY_FORMAT}
-                  placeholder={t.filters.toPlaceholder}
-                  value={draft.to === undefined ? null : dayjs(draft.to)}
-                  onChange={(value) =>
-                    setDraft({ ...draft, to: value?.format(DAY_FORMAT) ?? undefined })
-                  }
-                  style={{ flex: 1, minWidth: 0 }}
-                />
-              </Flex>
-            </Form.Item>
-            <Button
-              type="primary"
-              icon={<SearchOutlined aria-hidden />}
-              disabled={draftInvalid}
-              onClick={submit}
-            >
-              {t.filters.submit}
-            </Button>
-          </Flex>
-        </Form>
-        <Tabs
+      <FilterCard onSubmit={submit} onReset={reset} submitDisabled={draftInvalid} dirty={dirty}>
+        <FilterField label={t.filters.source} htmlFor={sourceId}>
+          <Select<ResourceFilter>
+            id={sourceId}
+            value={draft.resource}
+            onChange={(resource) => setDraft({ ...draft, resource })}
+            options={[
+              { value: 'all', label: t.filters.sourceAll },
+              ...RESOURCES.map((item) => ({ value: item, label: resourceLabel(item) })),
+            ]}
+          />
+        </FilterField>
+        <DateRangeField
+          label={t.filters.time}
+          startLabel={t.filters.timeFrom}
+          endLabel={t.filters.timeTo}
+          value={{ start: draft.from ?? '', end: draft.to ?? '' }}
+          onChange={({ start: from, end: to }) =>
+            setDraft({ ...draft, from: from || undefined, to: to || undefined })
+          }
+        />
+      </FilterCard>
+      <Card styles={TABLE_CARD_STYLES}>
+        <StatusTabs
           activeKey={query.status}
           onChange={(key) => changeStatus(key as StatusFilter)}
-          style={{ marginTop: token.margin }}
           items={[
             { key: 'all', label: t.statusAll },
             ...STATUSES.map((item) => ({ key: item, label: statusLabel(item) })),
           ]}
         />
+        {body}
       </Card>
-      {body}
       {flow.phase === 'reason' ? (
         <ReasonModal
           onCancel={cancelFlow}

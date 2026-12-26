@@ -2,6 +2,7 @@
 // and times as shown. Amounts are integer fen and only go through @couli/money.
 import type { Schema } from '@couli/contracts-ts';
 import { formatYuanAdmin, parseFen } from '@couli/money';
+import type { StatusMapping } from '../../components/status-tag/index.ts';
 import { inviteRewardsTexts as t } from '../../texts/invite-rewards.ts';
 
 export type Reward = Schema<'AdminInviteReward'>;
@@ -80,13 +81,13 @@ function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** YYYY-MM-DD HH:mm in Beijing time; null shows the dash. */
+/** YYYY-MM-DD HH:mm:ss in Beijing time; null shows the dash. */
 export function beijingTime(iso: string | null | undefined): string {
   if (iso === null || iso === undefined) return t.dash;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
 }
 
 function lookup(map: Readonly<Record<string, string>>, code: string | null): string {
@@ -98,11 +99,20 @@ export function statusLabel(status: RewardStatus): string {
   return lookup(t.status, status);
 }
 
-export function resultLabel(result: PartyResult | null): string {
+/** 「已处理」 says the record is done, not that anyone was paid: the results column says that. */
+export const REWARD_STATUS = {
+  qualified: { label: t.status.qualified, color: 'default' },
+  deferred: { label: t.status.deferred, color: 'default' },
+  processed: { label: t.status.processed, color: 'success' },
+  voided: { label: t.status.voided, color: 'default' },
+  expired: { label: t.status.expired, color: 'default' },
+} satisfies StatusMapping;
+
+function resultLabel(result: PartyResult | null): string {
   return result === null ? t.noResult : lookup(t.result, result);
 }
 
-export function skipReasonLabel(reason: SkipReason | null): string {
+function skipReasonLabel(reason: SkipReason | null): string {
   return lookup(t.skipReason, reason);
 }
 
@@ -114,26 +124,23 @@ export function bindSourceLabel(source: BindSource): string {
   return lookup(t.bindSource, source);
 }
 
+export interface PartyOutcome {
+  readonly result: PartyResult | null;
+  readonly reason: SkipReason | null;
+}
+
 /** One party's result with its own reason (never the other party's): 「不发 · 同设备」. */
-export function partyLabel(result: PartyResult | null, reason: SkipReason | null): string {
+export function partyLabel({ result, reason }: PartyOutcome): string {
   const shown = resultLabel(result);
   return result === 'skipped' && reason !== null
     ? `${shown}${t.separator}${skipReasonLabel(reason)}`
     : shown;
 }
 
-export function inviterParty(reward: Reward): string {
-  return partyLabel(reward.inviter_result, reward.inviter_skip_reason);
+export function inviterOutcome(reward: Reward): PartyOutcome {
+  return { result: reward.inviter_result, reason: reward.inviter_skip_reason };
 }
 
-export function inviteeParty(reward: Reward): string {
-  return partyLabel(reward.invitee_result, reward.invitee_skip_reason);
-}
-
-/** Status with the void reason of a voided record: 「已作废 · 触发订单被扣回」. */
-export function statusWithReason(reward: Reward): string {
-  const shown = statusLabel(reward.status);
-  return reward.status === 'voided' && reward.void_reason !== null
-    ? `${shown}${t.separator}${voidReasonLabel(reward.void_reason)}`
-    : shown;
+export function inviteeOutcome(reward: Reward): PartyOutcome {
+  return { result: reward.invitee_result, reason: reward.invitee_skip_reason };
 }

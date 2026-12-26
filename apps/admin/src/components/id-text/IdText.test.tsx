@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { IdText } from './IdText.tsx';
 
-// 后台体验 X-2: a long id shows its first 8 characters by style only; the cell's text is the full id
+// 后台体验 X-2: a long id shows its last 8 characters by style only; the cell's text is the full id
 // (one text node), the hover title is the full id, the copy button adds no text. S2-3: the copy
 // result is shown (antd message) and announced (live region), both outside the cell.
 
@@ -141,4 +141,18 @@ it('[AC-ADMUX-X-2-UNIT#3] 链接与点击两种形式：文本仍是完整 ID，
   expect(textNodes(td2)).toEqual([ID]);
   screen.getByRole('button', { name: ID }).click();
   expect(onClick).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-ADMUX-X-2-UNIT#4] full 只换样式：文本、悬停与复制说明仍是完整 ID；notice=false 只播报、不弹提示', async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const td = cell(<IdText value={ID} full notice={false} />);
+  expect(textNodes(td)).toEqual([ID]);
+  expect(screen.getByTitle(ID).classList.contains('admin-id-text__value--full')).toBe(true);
+  await act(async () => {
+    screen.getByRole('button', { name: '复制' }).click();
+  });
+  expect(writeText).toHaveBeenCalledWith(ID);
+  expect(liveRegion().textContent).toBe('已复制');
+  expect(screen.getAllByText('已复制')).toHaveLength(1);
 });

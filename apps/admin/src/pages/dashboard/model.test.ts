@@ -4,8 +4,11 @@ import {
   beijingYesterday,
   formatCount,
   isConsoleRoute,
+  problemsOf,
+  queueTags,
   sortTodo,
   toView,
+  type DashboardStatus,
   type TodoCard,
 } from './model.ts';
 
@@ -63,7 +66,7 @@ it('[F1-14a] keeps known cards in order, ignores unknown keys and unsafe routes,
   expect(dictionary['admin_dict.claim_status.manual_review']).toBeTruthy();
   expect(cards[1]!.detail).toBe(`${dictionary['admin_dict.claim_status.manual_review']} 3`);
   expect(view.yesterday?.rebate).toBe('¥1.00');
-  expect(view.yesterday?.day).toBe('10-11');
+  expect(view.yesterday?.date).toBe('2026-10-11');
   expect(view.yesterday?.asOf).toBe('2026-10-12 06:00');
   expect(view.status).toBeUndefined();
 });
@@ -133,5 +136,47 @@ it('[AC-ADMUX-A-1-UNIT#1] 待办按负责人定的先后排序，表外的排在
     'recon_diff_open',
     'claim_review_pending',
     'withdraw_review_pending',
+  ]);
+});
+
+const status = (over: Partial<DashboardStatus> = {}): DashboardStatus => ({
+  payout_queue_paused: false,
+  payout_channel_paused: [],
+  settle_auto_enabled: true,
+  balance_w_expired: false,
+  ...over,
+});
+
+it('[AC-ADMUI-SH3-UNIT#3] 有通道暂停时队列不写「正常」，暂停的通道逐个写出', () => {
+  expect(queueTags(status())).toEqual([
+    { text: '正常，未暂停', color: 'success' },
+    { text: '通道暂停 无', color: 'default' },
+  ]);
+  expect(queueTags(status({ payout_channel_paused: ['alipay', 'bank_card'] }))).toEqual([
+    { text: '队列未暂停', color: 'default' },
+    { text: '支付宝、银行卡通道已暂停', color: 'warning' },
+  ]);
+  expect(queueTags(status({ payout_queue_paused: true }))[0]).toEqual({
+    text: '已暂停',
+    color: 'warning',
+  });
+});
+
+it('[AC-ADMUI-SH3-UNIT#4] 异常逐条列出；余额未接入不算过期，没有系统状态就没有异常', () => {
+  expect(problemsOf(undefined)).toEqual([]);
+  expect(problemsOf(status({ balance_w_expired: null }))).toEqual([]);
+  expect(
+    problemsOf(
+      status({
+        payout_queue_paused: true,
+        payout_channel_paused: ['alipay', 'bank_card'],
+        balance_w_expired: true,
+      }),
+    ),
+  ).toEqual([
+    '打款队列已暂停',
+    '支付宝通道已暂停',
+    '银行卡通道已暂停',
+    '企业支付宝余额已过期，打款前须重新录入',
   ]);
 });

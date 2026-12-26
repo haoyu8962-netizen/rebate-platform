@@ -250,7 +250,7 @@ const named = (text: string): RegExp => new RegExp(`^${text.split('').join('\\s*
 /** 【详情】 → the drawer's entry `entry` → its dialog titled `title`. */
 async function openFrom(entry: string, title: string): Promise<HTMLElement> {
   if (document.querySelector('.ant-drawer-open') === null)
-    await click(await screen.findByRole('button', { name: named('详情') }));
+    await click(await screen.findByRole('button', { name: /^详情/ }));
   await click(await screen.findByRole('button', { name: named(entry) }));
   await waitFor(() => expect(dialogsTitled(title)).toHaveLength(1));
   return dialog(title);

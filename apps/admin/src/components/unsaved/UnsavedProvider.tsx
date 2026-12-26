@@ -9,6 +9,7 @@
 import { Button, Modal } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { unsavedTexts as t } from '../../texts/shell.ts';
+import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 import { UnsavedContext, type UnsavedRegister } from './context.ts';
 
 interface Question {
@@ -100,18 +101,17 @@ function LeaveDialog({ onStay, onLeave }: LeaveDialogProps): ReactElement {
   return (
     <Modal
       open
-      centered
-      width={440}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
       title={t.title}
       closable={false}
-      maskClosable={false}
       onCancel={onStay}
       footer={[
-        <Button key="stay" ref={stayRef} type="primary" onClick={onStay}>
-          {t.stay}
-        </Button>,
         <Button key="leave" danger onClick={onLeave}>
           {t.leave}
+        </Button>,
+        <Button key="stay" ref={stayRef} type="primary" onClick={onStay}>
+          {t.stay}
         </Button>,
       ]}
     >

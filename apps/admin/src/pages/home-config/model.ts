@@ -45,8 +45,15 @@ export function defaultPageKey(pages: readonly PageConfig[]): string {
   return pages[0]?.page_key ?? HOME_KEY;
 }
 
-export function pageOptionLabel(key: string): string {
-  return t.pageOption(key, Object.hasOwn(t.pageNames, key) ? t.pageNames[key] : undefined);
+/** The page's Chinese name, else its key. */
+export function pageName(key: string): string {
+  return Object.hasOwn(t.pageNames, key) ? (t.pageNames[key] ?? key) : key;
+}
+
+/** Name and key; the key alone for a page without a name. */
+export function pageLabel(key: string): string {
+  const name = pageName(key);
+  return name === key ? key : t.pageOption(key, name);
 }
 
 export function sectionsText(sections: readonly Section[]): string {
@@ -57,16 +64,33 @@ export type ParsedSections =
   | { readonly ok: true; readonly sections: Section[] }
   | { readonly ok: false; readonly message: string };
 
+/**
+ * The line a JSON error points at, or null. Browsers word it differently: a line, a position, or
+ * (V8) a quoted piece of the text with ten characters before the fault, usable when it is unique.
+ */
+function errorLine(cause: unknown, text: string): number | null {
+  const detail = cause instanceof Error ? cause.message : '';
+  const lineAt = (position: number) => text.slice(0, position).split('\n').length;
+  const line = /\bline (\d+)/.exec(detail)?.[1];
+  if (line !== undefined) return Number(line);
+  const position = /\bposition (\d+)/.exec(detail)?.[1];
+  if (position !== undefined) return lineAt(Number(position));
+  if (/\bend of JSON input/.test(detail)) return lineAt(text.length);
+  const quoted = /, (\.\.\.)?"([\s\S]+)"(?:\.\.\.)? is not valid JSON$/.exec(detail);
+  const piece = quoted?.[2];
+  if (piece === undefined) return null;
+  const start = text.indexOf(piece);
+  if (start < 0 || start !== text.lastIndexOf(piece)) return null;
+  return quoted?.[1] === undefined ? null : lineAt(start + 10);
+}
+
 /** Local check only: valid JSON and an array. Everything else is decided by the server. */
 export function parseSections(text: string): ParsedSections {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (cause) {
-    return {
-      ok: false,
-      message: t.editor.invalidJson(cause instanceof Error ? cause.message : String(cause)),
-    };
+    return { ok: false, message: t.editor.invalidJson(errorLine(cause, text)) };
   }
   if (!Array.isArray(value)) return { ok: false, message: t.editor.notArray };
   return { ok: true, sections: value as Section[] };
@@ -131,12 +155,17 @@ function two(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** YYYY-MM-DD HH:mm in Beijing time; unreadable input is shown as is. */
+/** YYYY-MM-DD HH:mm:ss in Beijing time; unreadable input is shown as is. */
 export function beijingTime(iso: string): string {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
+}
+
+/** The same without seconds, for a time inside a sentence. */
+export function beijingMinute(iso: string): string {
+  return beijingTime(iso).replace(/:\d{2}$/, '');
 }
 
 export type VersionRole = 'draft' | 'full' | 'graying' | 'replaced' | 'rolledBack';

@@ -1,61 +1,52 @@
-import { Typography } from 'antd';
-import type { ReactNode } from 'react';
+import { Descriptions } from 'antd';
+import type { ReactElement, ReactNode } from 'react';
+import { StatusTag } from '../../components/status-tag/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
-import { fileLabel, time, type Version } from './model.ts';
-import { StatusTag } from './StatusTag.tsx';
+import { SOURCE_STATUS, fileLabel, time, type Version } from './model.ts';
 
-export function VersionDetails({
-  version,
-  confirmation = false,
-}: {
-  readonly version: Version;
-  readonly confirmation?: false | 'publish' | 'rollback';
-}) {
-  const entries: readonly (readonly [string, ReactNode])[] = [
-    [
-      confirmation === 'rollback' ? t.targetVersion : t.file,
-      `${confirmation === 'rollback' ? `${t.version(version.version)} · ` : ''}${fileLabel(version)}`,
-    ],
-    [t.source, version.source_url ?? <StatusTag tone="warning">{t.missing}</StatusTag>],
-    [t.downloadDate, version.downloaded_on ?? <StatusTag tone="warning">{t.missing}</StatusTag>],
-    [t.saved, `${version.created_by} · ${time(version.created_at, true)}`],
-  ];
-  return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: confirmation ? '1fr 1fr' : '76px minmax(0, 1fr)',
-        gap: confirmation ? 12 : '4px 8px',
-        minWidth: 0,
-        overflowWrap: 'anywhere',
-      }}
-    >
-      {(confirmation === 'publish'
-        ? [entries[0]!, entries[3]!, entries[1]!, entries[2]!]
-        : entries
-      ).map(([label, value]) =>
-        confirmation ? (
-          <div key={label}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {label}
-            </Typography.Text>
-            <div>{value}</div>
-          </div>
-        ) : (
-          <Detail key={label} label={label} value={value} />
-        ),
-      )}
-    </div>
-  );
+/** The value, or the 「未登记」 tag when it is missing. */
+export function Registered({ value }: { readonly value: ReactNode }): ReactElement {
+  return <>{value ?? <StatusTag value="missing" mapping={SOURCE_STATUS} />}</>;
 }
 
-function Detail({ label, value }: { readonly label: string; readonly value: ReactNode }) {
+/** What is about to go live, in the publish and rollback confirmations. */
+export function VersionDetails({
+  version,
+  rollback,
+}: {
+  readonly version: Version;
+  readonly rollback: boolean;
+}): ReactElement {
   return (
-    <>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {label}
-      </Typography.Text>
-      <span>{value}</span>
-    </>
+    <Descriptions
+      size="small"
+      column={1}
+      colon={false}
+      styles={{ label: { width: 80, flex: 'none' }, content: { overflowWrap: 'anywhere' } }}
+      items={[
+        {
+          key: 'file',
+          label: rollback ? t.targetVersion : t.file,
+          children: rollback
+            ? `${t.version(version.version)} · ${fileLabel(version)}`
+            : fileLabel(version),
+        },
+        {
+          key: 'source',
+          label: t.source,
+          children: <Registered value={version.source_url} />,
+        },
+        {
+          key: 'date',
+          label: t.downloadDate,
+          children: <Registered value={version.downloaded_on} />,
+        },
+        {
+          key: 'saved',
+          label: t.saved,
+          children: `${version.created_by} · ${time(version.created_at)}`,
+        },
+      ]}
+    />
   );
 }

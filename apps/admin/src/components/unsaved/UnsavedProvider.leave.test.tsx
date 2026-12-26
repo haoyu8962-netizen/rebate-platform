@@ -69,11 +69,11 @@ async function ask(proceed: () => void): Promise<HTMLElement> {
   return screen.findByRole('dialog');
 }
 
-it('[AC-F1-08cy-UNIT#4] 离开确认框：继续编辑为主按钮并获得焦点，放弃修改为危险次按钮，两者左右顺序不变', async () => {
+it('[AC-F1-08cy-UNIT#4] 离开确认框：继续编辑为主按钮并获得焦点，放弃修改为危险次按钮，主按钮在最右', async () => {
   const dialog = await ask(vi.fn<() => void>());
   const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'));
-  expect(buttons.map((node) => node.textContent?.replace(/\s/g, ''))).toEqual([t.stay, t.leave]);
-  const [stay, leave] = buttons;
+  expect(buttons.map((node) => node.textContent?.replace(/\s/g, ''))).toEqual([t.leave, t.stay]);
+  const [leave, stay] = buttons;
   expect(stay!.classList.contains('ant-btn-primary')).toBe(true);
   expect(leave!.classList.contains('ant-btn-primary')).toBe(false);
   expect(leave!.classList.contains('ant-btn-dangerous')).toBe(true);

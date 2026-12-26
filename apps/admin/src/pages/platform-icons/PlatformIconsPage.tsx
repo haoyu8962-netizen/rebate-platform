@@ -1,28 +1,35 @@
 import type { Schema } from '@couli/contracts-ts';
-import { InfoCircleOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
-  ConfigProvider,
+  Card,
   Flex,
-  Result,
-  Space,
   Table,
+  Tooltip,
   Typography,
   theme,
   type TableColumnsType,
 } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { Forbidden, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import { ConfirmationModal } from './ConfirmationModal.tsx';
 import { HistoryDrawer } from './HistoryDrawer.tsx';
-import { PermissionLine } from './PermissionLine.tsx';
-import { StatusTag } from './StatusTag.tsx';
 import { SourceDialog, UploadDialog } from './upload.ts';
 import {
+  SOURCE_STATUS,
   currentLabel,
   time,
   type ActionError,
@@ -32,6 +39,7 @@ import {
   type Version,
 } from './model.ts';
 import { builtinRow, Preview } from './Preview.tsx';
+import { writeErrorMessage } from './upload-error.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 export interface PlatformIconsPageProps {
@@ -201,53 +209,60 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
           handleUnknownKey();
           return;
         }
-        setError({
-          kind: fields.includes('version')
-            ? 'version'
+        setError(
+          fields.includes('version')
+            ? { kind: 'version' }
             : fields.includes('source_url') || fields.includes('downloaded_on')
-              ? 'source'
-              : 'failed',
-        });
-      } else setError({ kind: 'failed' });
+              ? { kind: 'source' }
+              : { kind: 'failed', message: writeErrorMessage(cause) },
+        );
+      } else setError({ kind: 'failed', message: writeErrorMessage(cause) });
     } finally {
       writing.current = false;
       if (request === writeSequence.current) setBusy(false);
     }
   };
+  const secondary = { fontSize: token.fontSizeSM } as const;
   const columns: TableColumnsType<Icon> = [
     {
       title: t.columns[0],
       key: 'identity',
-      width: 144,
+      width: 104,
       render: (_, icon) => (
-        <>
-          <Typography.Text strong>{t.names[icon.key]}</Typography.Text>
-          <div style={{ fontSize: 12, fontFamily: 'monospace', color: token.colorTextSecondary }}>
+        <Flex vertical>
+          <Typography.Text>{t.names[icon.key]}</Typography.Text>
+          <Typography.Text
+            type="secondary"
+            style={{ ...secondary, fontFamily: token.fontFamilyCode }}
+          >
             {icon.key}
-          </div>
-        </>
+          </Typography.Text>
+        </Flex>
       ),
     },
     {
       title: t.columns[1],
       key: 'current',
-      width: 184,
+      width: 112,
       render: (_, icon) => (
-        <>
-          <StatusTag tone={icon.current ? 'success' : 'neutral'}>{currentLabel(icon)}</StatusTag>
-          {icon.latest_version !== null && icon.latest_version > (icon.current_version ?? 0) && (
-            <div style={{ fontSize: 12, marginTop: 4 }}>{t.unpublished(icon.latest_version)}</div>
-          )}
-        </>
+        <Flex vertical>
+          <Typography.Text>{currentLabel(icon)}</Typography.Text>
+          {icon.latest_version !== null && icon.latest_version > (icon.current_version ?? 0) ? (
+            <Typography.Text type="warning" style={secondary}>
+              {t.unpublished(icon.latest_version)}
+            </Typography.Text>
+          ) : null}
+        </Flex>
       ),
     },
     {
       title: t.columns[2],
       key: 'preview',
-      width: 316,
+      width: 344,
       render: (_, icon) => (
         <Preview
           iconKey={icon.key}
+          names="end"
           rows={[
             ...(icon.current
               ? [{ label: t.version(icon.current.version), url: icon.current.url }]
@@ -260,37 +275,44 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[3],
       key: 'source',
-      width: 168,
-      render: (_, icon) => (
-        <div style={{ fontSize: 12, overflowWrap: 'anywhere', color: token.colorTextSecondary }}>
-          {icon.current ? (
-            <>
-              <StatusTag tone="success">{t.registered}</StatusTag>
-              <div style={{ marginTop: 4 }}>{icon.current.source_url}</div>
-              <div>
-                {t.downloaded(icon.current.downloaded_on ?? t.dash)} ·{' '}
-                {icon.current.format.toUpperCase()}
-                {icon.current.sanitized ? ` · ${t.cleaned}` : ''}
-              </div>
-            </>
-          ) : (
-            t.builtinSource
-          )}
-        </div>
-      ),
+      render: (_, icon) =>
+        icon.current ? (
+          <Flex vertical align="flex-start" gap={4}>
+            <StatusTag value="registered" mapping={SOURCE_STATUS} />
+            <Typography.Text
+              style={{ ...secondary, maxWidth: '100%' }}
+              ellipsis={{ tooltip: true }}
+            >
+              {icon.current.source_url}
+            </Typography.Text>
+            <Typography.Text type="secondary" style={secondary}>
+              {t.sourceFacts(
+                icon.current.downloaded_on ?? t.dash,
+                icon.current.format.toUpperCase(),
+                icon.current.sanitized,
+              )}
+            </Typography.Text>
+          </Flex>
+        ) : (
+          <Typography.Text type="secondary" style={secondary}>
+            {t.builtinSource}
+          </Typography.Text>
+        ),
     },
     {
       title: t.columns[4],
       key: 'changed',
-      width: 128,
+      width: 144,
       render: (_, icon) =>
         icon.updated_at ? (
-          <>
-            <div>{time(icon.updated_at)}</div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Flex vertical>
+            <Typography.Text style={{ whiteSpace: 'nowrap' }}>
+              {time(icon.updated_at)}
+            </Typography.Text>
+            <Typography.Text type="secondary" style={secondary}>
               {icon.updated_by}
             </Typography.Text>
-          </>
+          </Flex>
         ) : (
           t.dash
         ),
@@ -298,142 +320,103 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[5],
       key: 'actions',
-      width: 232,
-      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
-      fixed: 'right',
-      render: (_, icon) => (
-        <Space size={8}>
-          <Button
-            type="link"
-            size="small"
-            style={{ paddingInline: 0 }}
-            aria-label={t.rowAction(t.upload, t.names[icon.key])}
-            onClick={() => openUpload(icon)}
-          >
-            {t.upload}
-          </Button>
-          <Button
-            type="link"
-            size="small"
-            style={{ paddingInline: 0 }}
-            aria-label={t.rowAction(t.history, t.names[icon.key])}
-            onClick={() => setHistoryKey(icon.key)}
-          >
-            {t.history}
-          </Button>
-          <Button
-            type="link"
-            size="small"
-            style={{ paddingInline: 0 }}
-            aria-label={t.rowAction(t.restore, t.names[icon.key])}
-            disabled={icon.current_version === null}
-            onClick={() => openAction(icon, 'restore', false)}
-          >
-            {t.restore}
-          </Button>
-        </Space>
-      ),
+      ...actionsColumn<Icon>(3, (icon) => {
+        const builtin = icon.current_version === null;
+        const name = t.names[icon.key];
+        return (
+          <>
+            <Button
+              {...ROW_ACTION}
+              aria-label={t.rowAction(t.upload, name)}
+              onClick={() => openUpload(icon)}
+            >
+              {t.upload}
+            </Button>
+            <Button
+              {...ROW_ACTION}
+              aria-label={t.rowAction(t.history, name)}
+              onClick={() => setHistoryKey(icon.key)}
+            >
+              {t.history}
+            </Button>
+            <Tooltip title={builtin ? t.alreadyBuiltin : undefined}>
+              <Button
+                {...ROW_ACTION}
+                aria-label={t.rowAction(t.restore, name)}
+                disabled={builtin}
+                onClick={() => openAction(icon, 'restore', false)}
+              >
+                {t.restore}
+              </Button>
+            </Tooltip>
+          </>
+        );
+      }),
     },
   ];
   const historyIcon = items.find((item) => item.key === historyKey);
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="center" wrap gap={8}>
-        <Space>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {t.title}
-          </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {t.total(items.length)}
-          </Typography.Text>
-        </Space>
-        <PermissionLine />
-      </Flex>
+      <PageHeader
+        title={t.title}
+        tags={
+          status === 'ready' ? (
+            <Typography.Text type="secondary" style={secondary}>
+              {t.total(items.length)}
+            </Typography.Text>
+          ) : null
+        }
+      />
       {unknownKey && <Alert type="error" showIcon message={t.unknownKey} />}
       {result && (
         <Alert
           type="success"
           showIcon
-          style={{
-            background: 'var(--color-status-success-background)',
-            border: 0,
-          }}
-          message={<span style={{ color: token.colorSuccess }}>{result.message}</span>}
+          message={result.message}
           action={
-            <Button type="link" onClick={audit}>
+            <Button size="small" type="link" onClick={audit}>
               {t.audit}
             </Button>
           }
         />
       )}
-      <Alert
-        type="info"
-        showIcon
-        icon={<InfoCircleOutlined aria-hidden style={{ marginTop: 4 }} />}
-        role="note"
-        style={{ padding: 12, alignItems: 'flex-start' }}
-        message={
-          <>
-            <div>{t.introduction}</div>
-            <div style={{ marginTop: 4 }}>{t.instructions}</div>
-          </>
-        }
-      />
       {status === 'forbidden' ? (
-        <Result status="403" title={t.forbidden} />
+        <Card>
+          <Forbidden name={t.title} />
+        </Card>
       ) : status === 'failed' ? (
-        <Result
-          status="error"
-          title={t.failed}
-          extra={
-            <Button
-              onClick={() => {
-                setStatus('loading');
-                void loadList();
-              }}
-            >
-              {t.retry}
-            </Button>
-          }
-        />
-      ) : (
-        <ConfigProvider
-          theme={{
-            components: {
-              Table: {
-                headerBg: token.colorInfoBg,
-                headerColor: token.colorTextSecondary,
-                cellPaddingBlock: 12,
-              },
-            },
-          }}
-        >
-          <Table<Icon>
-            style={{
-              borderRadius: token.borderRadiusLG,
-              overflow: 'hidden',
-              boxShadow: token.boxShadowTertiary,
+        <Card>
+          <ListFailed
+            name={t.title}
+            onRetry={() => {
+              setStatus('loading');
+              void loadList();
             }}
-            rowKey="key"
-            columns={columns.map((column) => ({
-              ...column,
-              onCell: (icon: Icon) => ({
-                style:
-                  result?.key === icon.key ? { backgroundColor: 'var(--color-brand-subtle)' } : {},
-              }),
-            }))}
-            dataSource={items}
-            pagination={false}
-            loading={delayedLoading(status === 'loading', loadingClock)}
-            tableLayout="fixed"
-            scroll={{ x: 1172 }}
-            rowClassName={(icon) => (result?.key === icon.key ? 'platform-icon-changed' : '')}
           />
-        </ConfigProvider>
+        </Card>
+      ) : (
+        <Card styles={TABLE_CARD_STYLES}>
+          <Table<Icon>
+            {...tablePreset({ pagination: false })}
+            rowKey="key"
+            columns={edgePadded(
+              columns.map((column) => ({
+                ...column,
+                onCell: (icon: Icon) => ({
+                  style:
+                    result?.key === icon.key
+                      ? { backgroundColor: 'var(--color-brand-subtle)' }
+                      : {},
+                }),
+              })),
+            )}
+            dataSource={items}
+            loading={delayedLoading(status === 'loading', loadingClock)}
+            // No 「暂无数据」 while the list is still being read.
+            locale={status === 'loading' ? { emptyText: ' ' } : {}}
+          />
+        </Card>
       )}
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {t.footnote}
-      </Typography.Text>
       {historyIcon && (
         <HistoryDrawer
           key={`history-${historyIcon.key}`}

@@ -1,22 +1,16 @@
 // 月结账单（资源 settle-bills，菜单 资金 / 月结账单；规格 admin-settle-bills.md，F1-08d 第一段只读）：
 // 账单列表 GET /admin/v1/settle-bills（账单月区间 / 账单状态筛选，页码分页），【查看】进
 // settle-bills/{bill_id} 详情。持 settle.bill 或 fund.view 可看；两者都没有时本页说明无权限、不发请求。
-// 合计只作展示（契约 D10-280 ③），按平台照契约原样显示、不在页面上求和。
+// 合计只作展示（契约 D10-280 ③）：列里是各平台之和，按平台的拆分在展开行里。
 // 后台体验 X-1：已查询的条件与页码写进地址（不新增历史记录），从详情【返回】、浏览器后退或刷新时
 // 原样还原，滚动位置也还原；新进入的地址只认 awaiting_confirm（工作台卡片）。
 // TODO(规划/11 §7): 下一期卡（结算数据来源、【上传结算明细】）、导出 — blocked on 契约未出
-import { ReloadOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
-  Alert,
   Button,
   Card,
   Checkbox,
-  Empty,
   Flex,
-  Form,
-  Input,
-  Result,
   Select,
   Table,
   Tag,
@@ -28,12 +22,30 @@ import {
 import { useEffect, useId, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
+import { MonthField } from '../../components/date-range/index.ts';
+import { FilterCard, FilterField, errorIdOf } from '../../components/filter-card/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { MoneyText } from '../../components/money-text/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  actionsColumn,
+  edgePadded,
+  moneyColumn,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
+import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts as t } from '../../texts/settle-bills.ts';
 import {
   AWAITING_PARAM,
+  BILL_STATUS,
   BILL_STATUSES,
   EMPTY_DRAFT,
   LIST_URL,
@@ -42,19 +54,21 @@ import {
   billStatusLabel,
   checkDraft,
   codeOf,
-  listStart,
   count,
+  draftDiffers,
+  fenOf,
+  fenTotal,
   listQuery,
-  money,
-  platformEntries,
+  listStart,
+  orderTotal,
+  platformRows,
   type Draft,
   type DraftErrors,
   type Filters,
   type SettleBill,
   type SettleBillStatus,
 } from './model.ts';
-import { PlatformValues } from './PlatformValues.tsx';
-import { DictName } from './DictName.tsx';
+import { PlatformTable } from './PlatformTable.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
 
 type ListStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -69,20 +83,12 @@ export function canReadSettleBills(access: AccessControl): boolean {
   return access.can('settle.bill') || access.can('fund.view');
 }
 
-export function SettleTitle(): ReactElement {
-  return (
-    <Typography.Title level={4} className="admin-page-title" style={{ margin: 0 }}>
-      {t.title}
-    </Typography.Title>
-  );
-}
-
 export function SettleForbidden(): ReactElement {
   return (
     <Flex vertical gap={16}>
-      <SettleTitle />
+      <PageHeader title={t.title} />
       <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+        <Forbidden name={t.title} />
       </Card>
     </Flex>
   );
@@ -96,7 +102,7 @@ export function SettleBillsPage({ access }: SettleBillsPageProps): ReactElement 
   const planned = usePlanned('listAdminSettleBills');
   if (planned) return <PlannedPage title={t.title} />;
   if (!canReadSettleBills(access)) return <SettleForbidden />;
-  return <SettleBillsContent canWrite={access.can('settle.bill')} />;
+  return <SettleBillsContent />;
 }
 
 /** The address parameters of the list (X-1); a new entry reads only awaiting_confirm. */
@@ -105,12 +111,15 @@ const ADDRESS = {
   entryKeys: [AWAITING_PARAM],
 } as const;
 
-function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): ReactElement {
+/** Width of the expand column. */
+const EXPAND_WIDTH = 40;
+
+function SettleBillsContent(): ReactElement {
   const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
   const navigate = useNavigate();
   const { token } = theme.useToken();
-  const ids = { from: useId(), to: useId(), status: useId() };
+  const ids = { month: useId(), status: useId() };
   // /settle-bills?awaiting_confirm=true (workbench card settle_bill_pending) starts with 「待确认」
   // on, so the very first read carries it. Which bills wait is the server's call (CT-24zzj).
   // Coming back to an entry this list wrote restores every condition and the page as well.
@@ -198,84 +207,93 @@ function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): React
     setPage(pagination.current);
   };
 
-  const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
-
   const columns: TableColumnsType<SettleBill> = [
     {
       key: 'month',
       title: t.columns.month,
+      width: 80,
       render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{row.bill_id}</span>,
     },
     {
       key: 'status',
       title: t.columns.status,
-      render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>
-          <DictName>{billStatusLabel(row.status)}</DictName>
-        </Tag>
-      ),
+      width: 80,
+      render: (_, row) => <StatusTag value={row.status} mapping={BILL_STATUS} />,
     },
     {
-      key: 'generated',
-      title: t.columns.generated,
-      render: (_, row) => (
-        <span style={{ whiteSpace: 'nowrap' }}>{beijingTime(row.generated_at)}</span>
+      key: 'awaiting',
+      title: (
+        <Flex align="center" gap={4}>
+          {t.columns.awaiting}
+          <HelpTip label={t.columns.awaiting} text={t.awaitingHelp} />
+        </Flex>
       ),
+      width: 116,
+      render: (_, row) => {
+        if (row.batch_count === 0) return componentsTexts.placeholder;
+        const text = t.awaiting(row.draft_batch_count, row.batch_count);
+        return row.draft_batch_count === 0 ? (
+          text
+        ) : (
+          <Tag bordered={false} color="warning">
+            {text}
+          </Tag>
+        );
+      },
     },
     {
       key: 'orders',
       title: t.columns.orders,
+      width: 76,
       align: 'right',
-      render: (_, row) => (
-        <PlatformValues
-          entries={platformEntries(row.platform_order_counts)}
-          format={(value) => count(value)}
-        />
-      ),
+      render: (_, row) => count(orderTotal(row.platform_order_counts)),
     },
     {
       key: 'commission',
       title: t.columns.commission,
-      align: 'right',
-      render: (_, row) => (
-        <PlatformValues
-          entries={platformEntries(row.platform_settle_commission_totals)}
-          format={(value) => money(value)}
-        />
-      ),
+      ...moneyColumn<SettleBill>(),
+      render: (_, row) => <MoneyText fen={fenTotal(row.platform_settle_commission_totals)} />,
     },
     {
       key: 'beneficiary',
       title: t.columns.beneficiary,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.beneficiary_total_fen)}</span>,
+      ...moneyColumn<SettleBill>(),
+      render: (_, row) => <MoneyText fen={fenOf(row.beneficiary_total_fen)} />,
     },
     {
       key: 'retained',
       title: t.columns.retained,
-      align: 'right',
-      render: (_, row) => <span style={amount}>{money(row.platform_retained_fen)}</span>,
+      ...moneyColumn<SettleBill>(),
+      render: (_, row) => <MoneyText fen={fenOf(row.platform_retained_fen)} />,
     },
     {
       key: 'errors',
       title: t.columns.errors,
+      width: 60,
       align: 'right',
       render: (_, row) => count(row.error_count),
     },
     {
       key: 'held',
       title: t.columns.held,
+      width: 56,
       align: 'right',
       render: (_, row) => count(row.held_count),
     },
     {
+      // The column that takes the room left: the time then fits on one line.
+      key: 'generated',
+      title: t.columns.generated,
+      onCell: () => ({ style: { fontVariantNumeric: 'tabular-nums' } }),
+      render: (_, row) => beijingTime(row.generated_at),
+    },
+    {
       key: 'actions',
       title: t.columns.actions,
-      width: 80,
-      fixed: 'right',
-      render: (_, row) => (
+      ...actionsColumn<SettleBill>(1, (row) => (
         <Button
-          size="small"
+          {...ROW_ACTION}
+          aria-label={t.viewOf(row.bill_id)}
           onClick={() =>
             void navigate(`/settle-bills/${encodeURIComponent(row.bill_id)}`, {
               state: FROM_LIST,
@@ -284,167 +302,117 @@ function SettleBillsContent({ canWrite }: { readonly canWrite: boolean }): React
         >
           {t.viewEntry}
         </Button>
-      ),
+      )),
     },
   ];
 
-  const loadingLine =
-    status === 'loading' ? (
-      <Flex
-        align="center"
-        gap={8}
-        style={{ padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}
-      >
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
-      </Flex>
-    ) : null;
-
+  const filtered = Object.keys(filters).length > 0;
   let body: ReactElement;
   if (status === 'forbidden') {
     body = (
-      <Card title={t.listTitle}>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+      <Card>
+        <Forbidden name={t.title} />
       </Card>
     );
   } else if (status === 'failed') {
     body = (
-      <Card title={t.listTitle}>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={
-            <Button type="primary" icon={<ReloadOutlined aria-hidden />} onClick={reload}>
-              {t.retryLoad}
-            </Button>
-          }
-        />
+      <Card>
+        <ListFailed name={t.title} onRetry={reload} />
       </Card>
     );
   } else if (data === undefined) {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card>
+        <FirstLoad />
       </Card>
     );
   } else {
     body = (
-      <Card title={t.listTitle} styles={{ body: { padding: 0 } }}>
-        {loadingLine}
+      <Card styles={TABLE_CARD_STYLES}>
+        {status === 'loading' ? (
+          <VisuallyHidden role="status">{componentsTexts.listState.loading}</VisuallyHidden>
+        ) : null}
         <Table<SettleBill>
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: PAGE_SIZE },
+          })}
           rowKey="bill_id"
-          columns={columns}
+          columns={edgePadded(columns, { start: false })}
           dataSource={data.items as SettleBill[]}
           loading={delayedLoading(status === 'loading', loadingClock)}
-          scroll={{ x: 'max-content' }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Flex vertical align="center" gap={4}>
-                    <Typography.Text strong>{t.empty}</Typography.Text>
-                    <Typography.Text type="secondary">{t.emptyHint}</Typography.Text>
-                  </Flex>
-                }
-              />
-            ),
+          expandable={{
+            columnWidth: EXPAND_WIDTH,
+            rowExpandable: (row) => platformRows(row).length > 0,
+            expandedRowRender: (row) => <PlatformTable bill={row} />,
           }}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: data.total,
-            showSizeChanger: false,
-            showTotal: (total) => t.total(total),
-            style: { paddingInline: 16 },
-          }}
+          locale={{ emptyText: <ListEmpty name={t.title} filtered={filtered} onReset={reset} /> }}
           onChange={changePage}
         />
       </Card>
     );
   }
 
-  const monthItem = (which: 'from' | 'to') => {
-    const field = which === 'from' ? 'billFrom' : 'billTo';
-    const error = draftErrors[field];
-    const id = which === 'from' ? ids.from : ids.to;
-    return (
-      <Form.Item
-        label={which === 'from' ? t.filter.billFrom : t.filter.billTo}
-        htmlFor={id}
-        validateStatus={error === undefined ? '' : 'error'}
-        help={error}
-        style={{ marginBottom: 0 }}
-      >
-        <Input
-          id={id}
-          value={draft[field]}
-          placeholder={t.filter.monthPlaceholder}
-          aria-invalid={error === undefined ? undefined : true}
-          style={{ width: 140 }}
-          onChange={(event) => {
-            const value = event.target.value;
-            setDraft((previous) => ({ ...previous, [field]: value }));
-          }}
-        />
-      </Form.Item>
-    );
-  };
+  const monthError = draftErrors.billFrom ?? draftErrors.billTo;
+  const monthBox = (which: 'billFrom' | 'billTo') => (
+    <MonthField
+      {...(which === 'billFrom' ? { id: ids.month } : {})}
+      label={t.filter[which]}
+      placeholder={
+        which === 'billFrom' ? componentsTexts.dateRange.start : componentsTexts.dateRange.end
+      }
+      value={draft[which]}
+      describedBy={monthError === undefined ? undefined : errorIdOf(ids.month)}
+      compact
+      onChange={(month) => setDraft((previous) => ({ ...previous, [which]: month }))}
+    />
+  );
 
   return (
     <Flex vertical gap={16}>
-      <SettleTitle />
-      <Alert
-        type="info"
-        showIcon
-        role="note"
-        message={`${canWrite ? t.listWriteNotice : t.viewOnlyNotice}${t.listNotYet}`}
-      />
-      <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            {monthItem('from')}
-            {monthItem('to')}
-            <Form.Item label={t.filter.status} htmlFor={ids.status} style={{ marginBottom: 0 }}>
-              <Select<SettleBillStatus>
-                id={ids.status}
-                value={draft.status ?? null}
-                allowClear
-                virtual={false}
-                placeholder={t.filter.all}
-                style={{ width: 160 }}
-                options={BILL_STATUSES.map((item) => ({
-                  value: item,
-                  label: billStatusLabel(item),
-                }))}
-                onChange={(value: SettleBillStatus | undefined) =>
-                  setDraft((previous) => ({ ...previous, status: value ?? undefined }))
-                }
-              />
-            </Form.Item>
-            <Form.Item style={{ marginBottom: 0 }}>
-              <Checkbox
-                checked={draft.awaitingConfirm}
-                onChange={(event) => {
-                  const on = event.target.checked;
-                  setDraft((previous) => ({ ...previous, awaitingConfirm: on }));
-                }}
-              >
-                {t.filter.awaitingConfirm}
-              </Checkbox>
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{t.filter.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {t.filter.query}
-              </Button>
-            </Flex>
+      <PageHeader title={t.title} note={t.notYet} />
+      <FilterCard onSubmit={runQuery} onReset={reset} dirty={draftDiffers(draft, filters)}>
+        <FilterField
+          label={t.filter.month}
+          htmlFor={ids.month}
+          error={monthError}
+          filled={draft.billFrom !== '' || draft.billTo !== ''}
+        >
+          <Flex align="center" gap={4}>
+            {monthBox('billFrom')}
+            <Typography.Text type="secondary">
+              {componentsTexts.filterBar.rangeSeparator}
+            </Typography.Text>
+            {monthBox('billTo')}
           </Flex>
-        </Form>
-      </Card>
-      <Alert type="info" role="note" message={t.totalsNotice} />
+        </FilterField>
+        <FilterField label={t.filter.status} htmlFor={ids.status}>
+          <Select<SettleBillStatus>
+            id={ids.status}
+            value={draft.status ?? null}
+            allowClear
+            virtual={false}
+            placeholder={t.filter.all}
+            options={BILL_STATUSES.map((item) => ({ value: item, label: billStatusLabel(item) }))}
+            onChange={(value: SettleBillStatus | undefined) =>
+              setDraft((previous) => ({ ...previous, status: value ?? undefined }))
+            }
+          />
+        </FilterField>
+        <FilterField label={t.filter.awaiting} filled={draft.awaitingConfirm}>
+          <Flex align="center" style={{ minHeight: token.controlHeight }}>
+            <Checkbox
+              checked={draft.awaitingConfirm}
+              onChange={(event) => {
+                const on = event.target.checked;
+                setDraft((previous) => ({ ...previous, awaitingConfirm: on }));
+              }}
+            >
+              {t.filter.awaitingConfirm}
+            </Checkbox>
+          </Flex>
+        </FilterField>
+      </FilterCard>
       {body}
     </Flex>
   );

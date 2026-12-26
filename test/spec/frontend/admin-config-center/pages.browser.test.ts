@@ -142,7 +142,7 @@ it('[AC-F1-06zg-BROWSER#2] AdmConfigItemDrawer：1440 宽右侧编辑抽屉、�
   const drawer = page.getByRole('dialog');
   await expect.element(drawer, FIRST).toBeVisible();
   await expect.element(drawer.getByText(KEY, { exact: true })).toBeVisible();
-  await expect.element(drawer.getByText(/config\.business/)).toBeVisible();
+  await expect.element(drawer.getByText(/config\.business/)).not.toBeInTheDocument();
   await expect.element(drawer.getByRole('spinbutton', { name: /新值/ })).toBeVisible();
   await expect.element(drawer.getByRole('textbox', { name: /修改原因/ })).toBeVisible();
   await expect.element(drawer.getByText('版本记录', { exact: true })).toBeVisible();

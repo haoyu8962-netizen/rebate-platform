@@ -1,13 +1,14 @@
 // 提现审核页的数据辅助：提现状态 / 审核方式 / 转人工原因 / 风险标签的后台字典名（BR-TEXT-25，缺键
 // 显示编码）、后台金额（BR-TEXT-10，经 @couli/money，只用整数分）、北京时间、筛选条件到
 // listAdminWithdrawals 查询参数（CT-24y）、错误分类。这里不放文案。
-import { formatYuanAdmin, parseFen } from '@couli/money';
+import { addFen, formatYuanAdmin, mulDivFloor, parseFen } from '@couli/money';
 import {
   payout_method,
   withdrawal_review_mode,
   withdrawal_status,
   type Schema,
 } from '@couli/contracts-ts';
+import type { StatusMapping } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
 import { withdrawalsTexts as t } from '../../texts/withdrawals.ts';
@@ -18,7 +19,6 @@ export type WithdrawalPage = Schema<'AdminWithdrawalPage'>;
 export type WithdrawalStatus = Schema<'WithdrawalStatus'>;
 export type ReviewMode = Schema<'WithdrawalReviewMode'>;
 export type PayoutChannel = Schema<'AdminPayoutChannelCode'>;
-export type DisplayStatus = Schema<'AdminWithdrawalDisplayStatus'>;
 export type RiskFlagCode = Schema<'AdminWithdrawalRiskFlagCode'>;
 
 export const LIST_URL = '/admin/v1/withdrawals';
@@ -68,9 +68,6 @@ export function conditionLabel(code: string): string {
   if (risk !== null) return riskLabel(risk[1]!);
   return dictLabel('withdrawals.auto_decision.failed_conditions', code);
 }
-/** admin_dict.admin_withdrawal_display_status.<code>, else the code. */
-export const displayStatusLabel = (code: string): string =>
-  dictLabel('admin_withdrawal_display_status', code);
 /** admin_dict.withdraw_reject_reason.<code>, else the code. */
 export const rejectReasonLabel = (code: string): string =>
   dictLabel('withdraw_reject_reason', code);
@@ -79,24 +76,46 @@ export const blockedReasonLabel = (code: string): string =>
   dictLabel('withdrawal_blocked_reason', code);
 /** admin_dict.withdrawal_hold_reason.<code>, else the code. */
 export const holdReasonLabel = (code: string): string => dictLabel('withdrawal_hold_reason', code);
+/** admin_dict.withdraw_hold_kind.<code>, else the code. */
+export const holdKindLabel = (code: string): string => dictLabel('withdraw_hold_kind', code);
 /** The payout channel's name (no admin_dict row), else the code. */
 export const channelLabel = (code: string): string => t.channels[code] ?? code;
 /** A name from `names`, else the code. */
 export const nameOr = (names: Readonly<Record<string, string>>, code: string): string =>
   names[code] ?? code;
 
-/** antd preset Tag colour by status (the text carries the meaning). */
-export function statusColor(code: WithdrawalStatus): string {
-  if (code === 'PENDING_REVIEW' || code === 'APPROVED') return 'warning';
-  if (code === 'PAYING') return 'processing';
-  if (code === 'PAID_API' || code === 'PAID_MANUAL') return 'success';
-  if (code === 'FAILED') return 'error';
-  return 'default';
-}
+/** Status tags of a withdrawal. */
+export const WITHDRAWAL_STATUS = {
+  PENDING_REVIEW: { label: statusLabel('PENDING_REVIEW'), color: 'warning' },
+  APPROVED: { label: statusLabel('APPROVED'), color: 'warning' },
+  REJECTED: { label: statusLabel('REJECTED'), color: 'default' },
+  PAYING: { label: statusLabel('PAYING'), color: 'processing' },
+  PAID_API: { label: statusLabel('PAID_API'), color: 'success' },
+  PAID_MANUAL: { label: statusLabel('PAID_MANUAL'), color: 'success' },
+  FAILED: { label: statusLabel('FAILED'), color: 'error' },
+} as const satisfies StatusMapping & Record<WithdrawalStatus, unknown>;
+/** The tag colour of a status, for the pages that render their own tag. */
+export const statusColor = (code: WithdrawalStatus): string => WITHDRAWAL_STATUS[code].color;
 
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept). */
 export function money(fen: number): string {
   return formatYuanAdmin(parseFen(fen));
+}
+
+/** Sum of the net amounts of `rows` (integer fen through @couli/money). */
+export function netTotal(rows: readonly Pick<WithdrawalRow, 'net_fen'>[]): string {
+  let total = parseFen(0);
+  for (const row of rows) total = addFen(total, parseFen(row.net_fen));
+  return formatYuanAdmin(total);
+}
+
+/** The whole percent of `cap_fen` already sent, 0–100 (floored); undefined without a cap. */
+export function sentPercent(sent_fen: number, cap_fen: number): number | undefined {
+  const sent = parseFen(sent_fen);
+  const cap = parseFen(cap_fen);
+  if (cap <= 0n) return undefined;
+  if (sent <= 0n) return 0;
+  return sent >= cap ? 100 : Number(mulDivFloor(sent, 100n, cap));
 }
 
 /** A ratio in bp as a percentage with two decimals (integer arithmetic only). */
@@ -567,16 +586,44 @@ export function oldestFirst(attempts: readonly PayoutAttempt[]): PayoutAttempt[]
   return [...attempts].sort((a, b) => timeOf(a.at) - timeOf(b.at));
 }
 
+export interface Mark {
+  readonly text: string;
+  /** Shown on hover: the Chinese name when `text` carries a code. */
+  readonly hint?: string;
+}
+
 /** The marks shown beside a row's status (「暂停」, 执行受阻, needs_manual, hold_reason). */
-export function marksOf(row: WithdrawalRow): string[] {
-  const marks: string[] = [];
-  if (row.blocked_reason !== null) marks.push(t.paused(blockedReasonLabel(row.blocked_reason)));
+export function marksOf(row: WithdrawalRow): Mark[] {
+  const marks: Mark[] = [];
+  if (row.blocked_reason !== null)
+    marks.push({ text: t.paused(blockedReasonLabel(row.blocked_reason)) });
   const blocked = row.auto_decision?.execute_blocked ?? null;
-  if (blocked !== null) marks.push(t.executeBlocked(blocked));
-  if (row.needs_manual) marks.push(t.needsManual);
-  if (row.hold_reason !== null) marks.push(t.holdReason(holdReasonLabel(row.hold_reason)));
+  if (blocked !== null) {
+    const hint = t.executeBlockedNames[blocked];
+    marks.push({ text: t.executeBlocked(blocked), ...(hint === undefined ? {} : { hint }) });
+  }
+  if (row.needs_manual) marks.push({ text: t.needsManual });
+  if (row.hold_reason !== null)
+    marks.push({ text: t.holdReason(holdReasonLabel(row.hold_reason)) });
   return marks;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Whole days since `iso` at `now` (epoch ms); undefined for none, unreadable or under a day. */
+export function waitedDays(iso: string | null, now: number): number | undefined {
+  const ms = iso === null ? NaN : Date.parse(iso);
+  const days = Math.floor((now - ms) / DAY_MS);
+  return days >= 1 ? days : undefined;
+}
+
+/** Whether the account may open a user's detail (user.list or user.lookup). */
+export const canOpenUser = (access: { can(permission: string): boolean }): boolean =>
+  access.can('user.list') || access.can('user.lookup');
+/** The console address of a user's detail. */
+export const userTarget = (userId: string): { pathname: string; search: string } => ({
+  pathname: '/users',
+  search: `?${new URLSearchParams({ user_id: userId })}`,
+});
 
 // ---- 打款队列【执行所选】（F1-08bb） -------------------------------------------------------------
 
@@ -603,6 +650,19 @@ export function isSettledRejection(cause: unknown): boolean {
     cause.code !== IN_FLIGHT &&
     cause.httpStatus >= 400 &&
     cause.httpStatus < 500
+  );
+}
+
+/** Signed out, no permission, key bound to another body, too frequent. */
+const SAYS_NOTHING: ReadonlySet<number> = new Set([10001, 10403, 20901, 42901]);
+
+/**
+ * Whether the answer to a resent submission settles it: a refusal judged before the idempotent
+ * replay leaves the result of the earlier send as unknown as it was.
+ */
+export function settlesEarlier(cause: unknown): boolean {
+  return (
+    isSettledRejection(cause) && !(cause instanceof AdminApiError && SAYS_NOTHING.has(cause.code))
   );
 }
 
@@ -678,4 +738,31 @@ export function parsePaidAt(
   const at = Date.parse(text);
   if (Number.isNaN(at)) return undefined;
   return { at, iso: new Date(at).toISOString() };
+}
+
+/** Descriptions with four columns; antd fills every breakpoint left out with its own default (3). */
+export const FOUR_COLUMNS = { xs: 1, sm: 1, md: 2, lg: 2, xl: 4, xxl: 4 } as const;
+
+type RiskFlag = WithdrawalDetail['risk_flags'][number];
+
+/** The measured value of a risk flag: a hit, a share, or the flags that could not be computed. */
+export function riskValue(flag: RiskFlag): string {
+  if (typeof flag.value === 'boolean') return flag.value ? t.detail.riskHit : t.detail.riskMiss;
+  if (Array.isArray(flag.value)) return t.joinList(flag.value.map((code) => riskLabel(code)));
+  return percentOf(flag.value as number | null);
+}
+
+/** What stops or endangers a payout now, in plain sentences (empty: nothing does). */
+export function blockersOf(overview: PayoutOverview): string[] {
+  const alipay = overview.channels.find((channel) => channel.channel === 'alipay');
+  const b = t.payouts.blockers;
+  return [
+    ...(overview.payout_enabled ? [] : [b.payoutOff]),
+    ...(overview.queue_paused ? [b.queuePaused] : []),
+    ...(overview.daily_sent_fen >= overview.daily_cap_fen ? [b.dailyCap] : []),
+    ...(alipay === undefined || alipay.watermark !== null ? [] : [b.unentered]),
+    // The conclusion is null with a balance entered: that balance is too old to be used.
+    ...(alipay?.watermark != null && alipay.water_level === null ? [b.stale] : []),
+    ...(alipay?.water_level === 'low' ? [b.low] : []),
+  ];
 }

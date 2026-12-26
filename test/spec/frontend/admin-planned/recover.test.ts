@@ -2,7 +2,7 @@
 // F1-06zu (D10-284): without the option nothing is blocked (the frozen page tests mount the shell
 // that way); once a route ships its operationId leaves the generated list and the page works again.
 import { createElement } from 'react';
-import { waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import {
   ENDPOINT as DASHBOARD,
@@ -41,7 +41,6 @@ import {
   reset,
   routes,
   searchBox,
-  searchMarked,
   settled,
   shipped,
 } from './kit.ts';
@@ -111,17 +110,17 @@ it.each(CASES)(
 );
 
 it(
-  '[AC-F1-06zu-RECOVER#2] 顶栏一框搜：adminSearch 在清单里时不请求；清单去掉 adminSearch 后回车照常请求 GET /admin/v1/search',
+  '[AC-F1-06zu-RECOVER#2] 顶栏一框搜：adminSearch 在清单里时顶栏没有搜索框、不请求；清单去掉 adminSearch 后回车照常请求 GET /admin/v1/search',
   async () => {
     const page = () => createElement('p', null, 'page:static');
     const first = recorder(backend());
     await mount({ route: '/users', fetch: first.fetch, planned: ALL_PLANNED, renderPage: page });
     await waitFor(() => expect(mainElement().textContent).toContain('page:static'));
-    const blocked = await searchBox();
-    await attemptSearch(blocked, ORDER_NUMBER);
     await settled(first);
+    const banner = screen.getByRole('banner');
+    expect(within(banner).queryByRole('search')).toBeNull();
+    expect(within(banner).queryAllByRole('textbox')).toHaveLength(0);
     expect(first.hits('GET', SEARCH)).toEqual([]);
-    await waitFor(() => expect(searchMarked(blocked)).toBe(true));
     reset();
     const second = recorder(backend());
     await mount({

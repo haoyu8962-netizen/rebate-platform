@@ -1,4 +1,4 @@
-// 打款队列的【录入企业支付宝余额】（标题行）与【录入运营账户余额】（微信零钱通道卡）（F1-08bc；契约
+// 打款队列的【录入企业支付宝余额】（概览卡）与【录入运营账户余额】（微信零钱通道卡）（F1-08bc；契约
 // adminCreatePayoutWatermark POST /admin/v1/payout-watermarks，fund.cash_entry，totp 档 step-up，
 // Idempotency-Key 必填；BR-WDR-18 W 与 t_W）。只在持 fund.cash_entry 时出现（超管持有全部点）；
 // 银行卡没有入口。对话框：账户、该通道当前 W（取打款概览）、可用余额（元，经 @couli/money 换成
@@ -9,8 +9,15 @@
 import { InvalidAmount, fenToJsonNumber, yuanStrToFen } from '@couli/money';
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Button, Descriptions, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
+import { Button, Descriptions, Flex, Form, Input, Modal, Typography, message } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  useRevealNotices,
+  useDiscard,
+} from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -22,6 +29,7 @@ import {
   beijingTime,
   fieldsOf,
   isSettledRejection,
+  settlesEarlier,
   money,
   nameOr,
   newRequestKey,
@@ -30,6 +38,8 @@ import {
   type WatermarkChannel,
   type WatermarkRequest,
 } from './model.ts';
+import { WriteNotice, type WriteFailure } from './parts.tsx';
+import { useUnsettled } from './useUnsettled.ts';
 
 const t = withdrawalsTexts.watermark;
 const channelTitles = withdrawalsTexts.payouts.channelTitles;
@@ -50,7 +60,6 @@ export function WatermarkEntryButton(props: {
     <Button
       autoInsertSpace={false}
       size={channel === 'alipay' ? 'middle' : 'small'}
-      type={channel === 'alipay' ? 'primary' : 'default'}
       onClick={(event) => onEnter(channel, event.currentTarget)}
     >
       {t.entries[channel]}
@@ -150,9 +159,17 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const [phase, setPhaseValue] = useState<Phase>('idle');
   const [again, setAgain] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({});
+  const [failure, setFailure] = useState<WriteFailure>();
+  /**
+   * The channel whose open dialog sent an entry that may have been recorded: only the same content
+   * goes out again — an edited one is a second entry, and the newest entry is the balance.
+   */
+  const [pinned, setPinned] = useState<WatermarkChannel>();
   const phaseRef = useRef<Phase>('idle');
   /** The key of the last unconfirmed entry and the body it was for. */
   const keyRef = useRef<{ readonly body: string; readonly key: string } | undefined>(undefined);
+  /** By channel. */
+  const unsettled = useUnsettled();
   const pendingRef = useRef<{ readonly payload: WatermarkRequest; readonly key: string }>(
     undefined,
   );
@@ -188,6 +205,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
     if (phaseRef.current !== 'idle') return;
     pendingRef.current = { payload, key: keyFor(payload) };
     setErrors({});
+    setFailure(undefined);
     setAgain(false);
     setPhase('verify');
   };
@@ -229,8 +247,11 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       keyRef.current = undefined;
       pendingRef.current = undefined;
       if (!alive.current) return;
+      // The newest entry of a channel is its balance: earlier ones of it no longer matter.
+      unsettled.done(payload.channel);
       setPhase('idle');
       setErrors({});
+      setPinned(undefined);
       void notify.success(t.done);
       onClose();
       onEntered();
@@ -245,6 +266,13 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
       pendingRef.current = undefined;
       // 服务端已确定的拒绝换新键；网络错误、40901、5xx 等结果未定的失败保留原键。
       if (isSettledRejection(cause)) keyRef.current = undefined;
+      if (!isSettledRejection(cause)) {
+        unsettled.mark(payload.channel, key);
+        setPinned(payload.channel);
+      } else if (settlesEarlier(cause)) {
+        unsettled.settle(key);
+        setPinned(undefined);
+      }
       setPhase('idle');
       if (cause instanceof AdminApiError && cause.kind === 'api' && cause.code === 20001) {
         const placed = refusalErrors(cause);
@@ -253,7 +281,7 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           return;
         }
       }
-      void notify.error(failureNotice(cause));
+      setFailure({ text: failureNotice(cause), unknown: !isSettledRejection(cause) });
     }
   };
 
@@ -267,6 +295,8 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
   const close = () => {
     if (phaseRef.current !== 'idle') return;
     setErrors({});
+    setFailure(undefined);
+    setPinned(undefined);
     onClose();
   };
 
@@ -282,6 +312,9 @@ export function WatermarkEntry(props: WatermarkEntryProps): ReactElement {
           current={current}
           phase={phase}
           errors={errors}
+          failure={failure}
+          earlier={unsettled.has(channel)}
+          pinned={pinned === channel}
           onErrors={setErrors}
           onSubmit={start}
           onCancel={close}
@@ -310,20 +343,42 @@ interface WatermarkDialogProps {
   readonly current: Watermark;
   readonly phase: Phase;
   readonly errors: DraftErrors;
+  readonly failure: WriteFailure | undefined;
+  /** An entry of this channel without a definite answer may have been recorded. */
+  readonly earlier: boolean;
+  /** What is typed was sent by this dialog and may have been recorded: it cannot be changed. */
+  readonly pinned: boolean;
   readonly onErrors: (update: (current: DraftErrors) => DraftErrors) => void;
   readonly onSubmit: (payload: WatermarkRequest) => void;
   readonly onCancel: () => void;
 }
 
 function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
-  const { channel, current, phase, errors, onErrors, onSubmit, onCancel } = props;
-  const { token } = theme.useToken();
+  const { channel, current, phase, errors, failure, earlier, pinned } = props;
+  const { onErrors, onSubmit, onCancel } = props;
   const availableId = useId();
   const measuredAtId = useId();
   const noteId = useId();
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const busy = phase !== 'idle';
   const sending = phase === 'sending';
+  const untouched = draft.available === '' && draft.measuredAt === '' && draft.note === '';
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, {
+    covered: phase === 'verify',
+    unknown: earlier || failure?.unknown === true,
+    error: failure?.text,
+  });
+  const discard = useDiscard({
+    buttonAsks: false,
+    dirty: !untouched,
+    unanswered: earlier,
+    lastUnanswered: failure?.unknown === true,
+    content: JSON.stringify(draft),
+    disabled: sending,
+    text: t.cancel,
+    onClose: onCancel,
+  });
   const amount = { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 
   const edit = (name: keyof Draft, value: string) => {
@@ -354,19 +409,18 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
 
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      width={600}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title(channelName(channel))}
       destroyOnHidden
-      maskClosable={false}
-      keyboard={!sending}
+      keyboard={!sending && untouched}
       closable={!sending}
-      onCancel={onCancel}
+      onCancel={discard.close}
       footer={
         <Flex justify="end" gap={8}>
-          <Button autoInsertSpace={false} disabled={sending} onClick={onCancel}>
-            {t.cancel}
-          </Button>
+          {discard.button}
           <Button autoInsertSpace={false} type="primary" disabled={busy} onClick={submit}>
             {t.submit}
           </Button>
@@ -374,9 +428,8 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
       }
     >
       <Form layout="vertical" component={false}>
-        <Flex vertical gap={token.marginSM} style={{ paddingTop: token.paddingXS }}>
+        <Flex vertical gap={16} ref={content}>
           <Descriptions
-            bordered
             size="small"
             column={1}
             items={[
@@ -413,7 +466,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
               inputMode="decimal"
               autoComplete="off"
               value={draft.available}
-              disabled={busy}
+              disabled={busy || pinned}
               onChange={(event) => edit('available', event.target.value)}
             />
             {fieldError(`${availableId}-error`, errors.available)}
@@ -432,7 +485,7 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
               autoComplete="off"
               placeholder={t.measuredAtPlaceholder}
               value={draft.measuredAt}
-              disabled={busy}
+              disabled={busy || pinned}
               onChange={(event) => edit('measuredAt', event.target.value)}
             />
             {fieldError(`${measuredAtId}-error`, errors.measuredAt)}
@@ -449,11 +502,12 @@ function WatermarkDialog(props: WatermarkDialogProps): ReactElement {
               {...invalid(`${noteId}-error`, errors.note)}
               rows={3}
               value={draft.note}
-              disabled={busy}
+              disabled={busy || pinned}
               onChange={(event) => edit('note', event.target.value)}
             />
             {fieldError(`${noteId}-error`, errors.note)}
           </Form.Item>
+          <WriteNotice failure={failure} earlier={earlier} />
         </Flex>
       </Form>
     </Modal>

@@ -2,18 +2,28 @@
 // adminResetUserUnionBinding / adminDisableUserUnionBinding / adminEnableUserUnionBinding）：
 // 确认框（后果说明 + 必填原因）→ 动态码 → 一次 POST …/union-bindings/{platform}/{action}，
 // 带 X-Step-Up-Token，body 只有去首尾空白的原因与该行 row_version，不带 Idempotency-Key。
-// 成功、20902、30154 之后重新拉详情；其余失败提示后保留已填原因，不自动重发。
+// 成功、20902、30154 之后重新拉详情；其余失败在按钮上方说明并保留已填原因，不自动重发。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Flex, Form, Modal, Typography, message, theme } from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
+import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, platformLabel, type UnionBinding, type UserDetail } from './model.ts';
-import { DialogFooter, ReasonField, fieldsOf } from './relations/parts.tsx';
+import {
+  DialogFooter,
+  FailureNotice,
+  ReasonField,
+  Summary,
+  fieldsOf,
+  type WriteFailure,
+} from './relations/parts.tsx';
 import { useVerifiedWrite } from './relations/useVerifiedWrite.ts';
 
 const t = usersTexts.unionBindings;
@@ -73,17 +83,15 @@ function reasonProblem(reason: string): string | undefined {
   return undefined;
 }
 
-function failureNotice(cause: unknown): string {
-  if (!(cause instanceof AdminApiError)) return t.failed;
-  if (cause.kind === 'network') return t.network;
-  if (cause.code === 10403) return t.forbidden;
-  if (cause.code === 20001) {
+function failureText(cause: unknown): string {
+  if (cause instanceof AdminApiError && cause.code === 10403) return t.forbidden;
+  if (cause instanceof AdminApiError && cause.code === 20001) {
     const fields = fieldsOf(cause);
     if (fields.includes('platform')) return t.platformUnsupported;
     if (fields.includes('user_id')) return t.userMissing;
     return t.invalid;
   }
-  return t.failed;
+  return writeOutcomeUnknown(cause) ? t.unknown : t.failed;
 }
 
 /**
@@ -187,15 +195,13 @@ function EntryButtons({ entries, platform, onOpen }: EntryButtonsProps): ReactEl
   if (entries.length === 0) return <>{usersTexts.dash}</>;
   const name = platformLabel(platform);
   return (
-    <Flex vertical gap={2}>
-      <Flex gap={12} wrap>
+    <Flex vertical gap={4}>
+      <Flex gap={8} wrap>
         {entries.map((entry) => (
           <Button
             key={entry.action}
-            type="link"
-            size="small"
+            {...ROW_ACTION}
             autoInsertSpace={false}
-            style={{ paddingInline: 0 }}
             danger={entry.action !== 'enable'}
             disabled={entry.blockedBy !== undefined}
             aria-label={t.actionName(t.actions[entry.action], name)}
@@ -244,7 +250,9 @@ function ActionDialog({
   const { token } = theme.useToken();
   const reasonId = useId();
   const [reason, setReason] = useState('');
+  const [edited, setEdited] = useState(false);
   const [reasonError, setReasonError] = useState<string>();
+  const [failure, setFailure] = useState<WriteFailure>();
   const platform = platformLabel(target.platform);
   const actionName = t.actions[target.action];
 
@@ -270,7 +278,7 @@ function ActionDialog({
         setReasonError(t.reasonRefused);
         return;
       }
-      void notify.error(failureNotice(cause));
+      setFailure({ unknown: writeOutcomeUnknown(cause), text: failureText(cause) });
     },
   });
 
@@ -278,16 +286,22 @@ function ActionDialog({
 
   const submit = () => {
     if (busy) return;
+    setEdited(false);
     const problem = reasonProblem(reason);
     setReasonError(problem);
+    setFailure(undefined);
     if (problem !== undefined) return;
     write.start({ reason: reason.trim(), expected_row_version: target.rowVersion });
   };
 
-  const cancel = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  // 点过提交之后，再改动内容前关闭不再询问。
+  const dirty = edited && reason !== '';
+  const discard = useDiscard({
+    dirty,
+    disabled: busy,
+    text: usersTexts.relations.cancel,
+    onClose,
+  });
 
   return (
     <>
@@ -296,41 +310,53 @@ function ActionDialog({
       {busy ? null : (
         <Modal
           open
-          width={520}
+          {...DIALOG_PROPS}
+          width={DIALOG.form}
+          styles={{ body: DIALOG_BODY }}
           title={t.title(actionName, platform)}
           destroyOnHidden
-          maskClosable={false}
-          keyboard={!busy}
-          closable={!busy}
-          onCancel={cancel}
+          keyboard={reason === ''}
+          onCancel={discard.close}
           footer={
             <DialogFooter
-              permission={target.action === 'reset' ? RESET_PERMISSION : DISABLE_PERMISSION}
               busy={busy}
-              onCancel={cancel}
+              submitText={t.submits[target.action]}
+              danger={target.action !== 'enable'}
+              cancel={discard.button}
               onSubmit={submit}
             />
           }
         >
           <Form layout="vertical" component={false}>
-            <div style={{ paddingTop: token.paddingXS, marginBottom: token.marginMD }}>
+            <Flex vertical gap={16}>
+              <Summary
+                items={[
+                  { key: 'nickname', label: usersTexts.relations.nickname, value: user.nickname },
+                  {
+                    key: 'uid',
+                    label: usersTexts.relations.uid,
+                    value: <span style={{ fontFamily: token.fontFamilyCode }}>{user.user_id}</span>,
+                  },
+                ]}
+              />
               <Alert
                 type={target.action === 'enable' ? 'info' : 'warning'}
                 showIcon
                 message={consequenceOf(target, platform)}
               />
-            </div>
-            <ReasonField
-              id={reasonId}
-              value={reason}
-              error={reasonError}
-              extra={t.reasonExtra}
-              disabled={busy}
-              onChange={(value) => {
-                setReason(value);
-                if (reasonError !== undefined) setReasonError(reasonProblem(value));
-              }}
-            />
+              <ReasonField
+                id={reasonId}
+                value={reason}
+                error={reasonError}
+                disabled={busy}
+                onChange={(value) => {
+                  setReason(value);
+                  setEdited(true);
+                  if (reasonError !== undefined) setReasonError(reasonProblem(value));
+                }}
+              />
+              {failure === undefined ? null : <FailureNotice failure={failure} />}
+            </Flex>
           </Form>
         </Modal>
       )}

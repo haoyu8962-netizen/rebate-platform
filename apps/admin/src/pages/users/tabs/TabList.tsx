@@ -3,28 +3,28 @@
 // failed with 【重试】 that resends only this list, empty) plus no permission on 10403. Mounted
 // only once its tab is opened, and keyed by the user (a new user never sees old rows).
 import { useDataProvider } from '@refinedev/core';
-import {
-  Button,
-  Card,
-  Empty,
-  Result,
-  Table,
-  Typography,
-  type TableColumnsType,
-  type TablePaginationConfig,
-} from 'antd';
+import { Card, Table, type TableColumnsType, type TablePaginationConfig } from 'antd';
 import { useEffect, useState, type ReactElement } from 'react';
+import {
+  FirstLoad,
+  Forbidden,
+  ListEmpty,
+  ListFailed,
+} from '../../../components/list-state/index.ts';
+import {
+  TABLE_CARD_STYLES,
+  edgePadded,
+  tablePreset,
+} from '../../../components/table-preset/index.ts';
+import { delayedLoading, useLoadingClock } from '../../../motion.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { TAB_PAGE_SIZE, tabFailureOf } from './model.ts';
 
-const t = usersTexts.tabs;
-
 export interface TabListCopy {
+  readonly name: string;
   readonly label: string;
-  readonly loading: string;
   readonly failedTitle: string;
   readonly forbiddenTitle: string;
-  readonly forbiddenDescription: string;
   readonly empty: string;
 }
 
@@ -39,6 +39,8 @@ export interface TabListProps<Row> {
   readonly copy: TabListCopy;
   readonly columns: TableColumnsType<Row>;
   readonly rowKey: (row: Row) => string;
+  readonly page: number;
+  readonly onPageChange: (page: number) => void;
 }
 
 type Status = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -49,9 +51,11 @@ export function TabList<Row extends object>({
   copy,
   columns,
   rowKey,
+  page,
+  onPageChange,
 }: TabListProps<Row>): ReactElement {
+  const loadingClock = useLoadingClock();
   const getProvider = useDataProvider();
-  const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>('loading');
   const [data, setData] = useState<ListPage<Row>>();
@@ -89,60 +93,40 @@ export function TabList<Row extends object>({
 
   const changePage = (pagination: TablePaginationConfig) => {
     if (pagination.current === undefined || pagination.current === page) return;
+    // The rows stay under a loading layer until the new page answers (规划/03 §9.2).
     setStatus('loading');
-    setData(undefined);
-    setPage(pagination.current);
+    onPageChange(pagination.current);
   };
 
-  if (status === 'loading')
-    return (
-      <Card>
-        <Typography.Text type="secondary" role="status">
-          {copy.loading}
-        </Typography.Text>
-      </Card>
+  let body: ReactElement;
+  if (status === 'loading' && data === undefined) body = <FirstLoad rows={6} />;
+  else if (status === 'forbidden')
+    body = (
+      <Forbidden
+        name={copy.name}
+        title={copy.forbiddenTitle}
+        description={usersTexts.forbiddenDescription}
+      />
     );
-  if (status === 'forbidden')
+  else if (status === 'failed' || data === undefined)
+    body = <ListFailed name={copy.name} title={copy.failedTitle} onRetry={retry} />;
+  else if (data.total === 0) body = <ListEmpty name={copy.name} description={copy.empty} />;
+  else
     return (
-      <Card>
-        <Result status="403" title={copy.forbiddenTitle} subTitle={copy.forbiddenDescription} />
-      </Card>
-    );
-  if (status === 'failed' || data === undefined)
-    return (
-      <Card>
-        <Result
-          status="error"
-          title={copy.failedTitle}
-          subTitle={t.failedDescription}
-          extra={<Button onClick={retry}>{t.retry}</Button>}
+      <Card styles={TABLE_CARD_STYLES}>
+        <Table<Row>
+          aria-label={copy.label}
+          rowKey={rowKey}
+          columns={edgePadded(columns)}
+          dataSource={data.items}
+          loading={delayedLoading(status === 'loading', loadingClock)}
+          {...tablePreset({
+            total: data.total,
+            pagination: { current: page, pageSize: TAB_PAGE_SIZE },
+          })}
+          onChange={changePage}
         />
       </Card>
     );
-  return (
-    <Card styles={{ body: { paddingTop: 0 } }}>
-      <Table<Row>
-        aria-label={copy.label}
-        rowKey={rowKey}
-        columns={columns}
-        dataSource={[...data.items]}
-        scroll={{ x: 'max-content' }}
-        onChange={changePage}
-        pagination={
-          data.total > 0
-            ? {
-                current: page,
-                pageSize: TAB_PAGE_SIZE,
-                total: data.total,
-                showSizeChanger: false,
-                showTotal: (total) => t.total(total),
-              }
-            : false
-        }
-        locale={{
-          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={copy.empty} />,
-        }}
-      />
-    </Card>
-  );
+  return <Card>{body}</Card>;
 }

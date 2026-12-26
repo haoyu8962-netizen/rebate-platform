@@ -172,6 +172,31 @@ export function draftChanged(draft: Draft, original: AppVersionRow | undefined):
   return !sameDraft(draft, draftOf(original));
 }
 
+/** How many fields differ from what was read; the store list counts as one. */
+export function changedCount(draft: Draft, original: AppVersionRow | undefined): number {
+  const before = draftOf(original);
+  return (Object.keys(before) as (keyof Draft)[]).filter(
+    (key) => !sameDraft({ ...before, [key]: draft[key] }, before),
+  ).length;
+}
+
+/** Codes this row already used: read from the server, so not a typing mistake. */
+export function savedStores(row: AppVersionRow | undefined): string[] {
+  if (row === undefined) return [];
+  return [...new Set([...row.store_listings.map((item) => item.store), row.default_store])].filter(
+    (store) => store !== '',
+  );
+}
+
+/** A typed store code with neither a dictionary name nor a place in the saved row. */
+export function unknownStore(store: string, row: AppVersionRow | undefined): boolean {
+  return (
+    store.trim() !== '' &&
+    !savedStores(row).includes(store) &&
+    dictName('app_store', store) === undefined
+  );
+}
+
 export function draftOf(row: AppVersionRow | undefined): Draft {
   return {
     latest: row?.latest_version ?? '',
@@ -238,8 +263,10 @@ export function codeOf(cause: unknown): number | undefined {
   return cause instanceof AdminApiError ? cause.code : undefined;
 }
 
-export function isNetwork(cause: unknown): boolean {
-  return cause instanceof AdminApiError && cause.kind === 'network';
+/** The server's own reason of a refusal. */
+export function serverMessage(cause: unknown): string | undefined {
+  if (!(cause instanceof AdminApiError) || cause.kind !== 'api') return undefined;
+  return cause.msg.trim() === '' ? undefined : cause.msg;
 }
 
 function dataOf(cause: unknown): Record<string, unknown> | undefined {
@@ -261,12 +288,12 @@ export function tierOf(cause: unknown): 'totp' | 'sms' | undefined {
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const two = (n: number): string => String(n).padStart(2, '0');
 
-/** 北京时间 YYYY-MM-DD HH:mm；读不出时原样显示。 */
+/** Beijing time YYYY-MM-DD HH:mm:ss; text that is not a time is shown as is. */
 export function beijingTime(iso: string): string {
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
 }
 
 // 后台字典名经 providers/dict 查（随包字典，BR-TEXT-25）。

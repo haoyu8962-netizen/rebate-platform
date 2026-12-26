@@ -5,6 +5,7 @@
 // No copy lives here (texts/orders.ts).
 import type { Schema } from '@couli/contracts-ts';
 import { formatYuanAdmin, parseFen } from '@couli/money';
+import type { StatusColor, StatusMapping } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName as lookupDictName } from '../../providers/dict/index.ts';
 import { ordersTexts as t } from '../../texts/orders.ts';
@@ -112,20 +113,6 @@ export function requestQuery(query: OrderQuery): Record<string, string | number>
     ...(query.paidFrom === undefined ? {} : { paid_from: dayStart(query.paidFrom) }),
     ...(query.paidTo === undefined ? {} : { paid_to: dayEnd(query.paidTo) }),
   };
-}
-
-/** Whether any filter (not the page) is applied. */
-export function hasConditions(query: OrderQuery): boolean {
-  return (
-    query.platform !== undefined ||
-    query.platformStatus !== undefined ||
-    query.rebateStatus !== undefined ||
-    query.flag !== undefined ||
-    query.q !== undefined ||
-    query.userId !== undefined ||
-    query.paidFrom !== undefined ||
-    query.paidTo !== undefined
-  );
 }
 
 /** Router state of the detail subpage and of 【返回】: the list conditions to restore. */
@@ -310,26 +297,79 @@ export const roleLabel = (code: string): string => lookupDictName('beneficiary_r
 // Dictionary names are looked up through providers/dict (the bundled dictionary, BR-TEXT-25).
 
 /** F1-08czb: `scene` names the link source of 转链记录 (admin_dict.scene.*). */
-export type DictKind = 'platform_status' | 'rebate_status' | 'order_hold_reason' | 'scene';
+export type DictKind =
+  'platform_status' | 'rebate_status' | 'order_hold_reason' | 'scene' | 'beneficiary_role';
 
 /** The dictionary name of a code (admin_dict.<kind>.<code>), undefined while it has no row. */
 export function dictName(kind: DictKind, code: string): string | undefined {
   return lookupDictName(kind, code);
 }
 
-/** 「中文 CODE」 with a dictionary row (BR-TEXT-18 double column), else the code alone. */
-export function codeLabel(kind: DictKind, code: string): string {
-  const name = dictName(kind, code);
-  return name === undefined ? code : `${name} ${code}`;
+/** The dictionary name of a code, the code itself while it has none. */
+export function nameOf(kind: DictKind, code: string): string {
+  return dictName(kind, code) ?? code;
 }
 
-/** antd preset Tag colour by status (the text carries the meaning). */
-export function toneOf(code: string): 'success' | 'warning' | 'error' | 'processing' | 'default' {
-  if (code === 'SETTLED' || code === 'CREDITED') return 'success';
-  if (code === 'UNATTRIBUTED') return 'warning';
-  if (code === 'INVALID' || code === 'VOID' || code === 'CLAWED_BACK') return 'error';
-  return 'default';
+interface UserTexts {
+  readonly texts: Readonly<Record<string, string>>;
 }
+// A Vite glob keeps the JSON outside this package's TypeScript project (as providers/dict does).
+const userLoaded = import.meta.glob<UserTexts>('../../../../../contracts/texts.default.json', {
+  eager: true,
+  import: 'default',
+});
+const userTexts: Readonly<Record<string, string>> = Object.values(userLoaded)[0]?.texts ?? {};
+
+/**
+ * What the App tells the user for a display status or a reason, without the closing words that
+ * point at the App's own card; undefined without a text.
+ */
+export function userText(kind: 'order_status' | 'order_reason', code: string): string | undefined {
+  const key = `${kind}.${code}.summary`;
+  if (!Object.hasOwn(userTexts, key)) return undefined;
+  return userTexts[key]?.replace(t.userTextTail, '');
+}
+
+const TONES: Readonly<Record<'platform_status' | 'rebate_status', Record<string, StatusColor>>> = {
+  platform_status: {
+    DEPOSIT_PAID: 'default',
+    PAID: 'default',
+    RECEIVED: 'default',
+    SETTLED: 'success',
+    INVALID: 'error',
+  },
+  rebate_status: {
+    UNATTRIBUTED: 'warning',
+    ESTIMATED: 'default',
+    WAITING: 'default',
+    CREDITED: 'success',
+    VOID: 'error',
+    CLAWED_BACK: 'error',
+  },
+};
+
+const statusMapping = (kind: keyof typeof TONES): StatusMapping =>
+  Object.fromEntries(
+    Object.entries(TONES[kind]).map(([code, color]) => [
+      code,
+      { label: nameOf(kind, code), color },
+    ]),
+  );
+
+export const STATUS_TAGS: Readonly<Record<keyof typeof TONES, StatusMapping>> = {
+  platform_status: statusMapping('platform_status'),
+  rebate_status: statusMapping('rebate_status'),
+};
+
+interface Access {
+  can(permission: string): boolean;
+}
+/** Whether the account may open a user's detail (user.list or user.lookup). */
+export const canOpenUser = (access: Access): boolean =>
+  access.can('user.list') || access.can('user.lookup');
+/** The console address of a user's detail. */
+export const userAddress = (userId: string): string =>
+  `/users?user_id=${encodeURIComponent(userId)}`;
 
 export type FailureKind = 'forbidden' | 'invalid' | 'failed';
 
@@ -431,13 +471,18 @@ export function syncStatusName(code: string): string {
   return lookupDictName('order_sync_requests.status', code) ?? code;
 }
 
-/** antd preset Tag colour of a sync status. */
-export function syncTone(code: string): 'success' | 'error' | 'processing' | 'default' {
-  if (code === 'done') return 'success';
-  if (code === 'failed') return 'error';
-  if (code === 'running') return 'processing';
-  return 'default';
+/** The dictionary name of a platform status filter of a sync, else the code. */
+export function syncFilterName(code: string): string {
+  return lookupDictName('order_sync_requests.status_filter', code) ?? code;
 }
+
+/** Status tags of a sync request. */
+export const SYNC_TAGS = {
+  queued: { label: syncStatusName('queued'), color: 'default' },
+  running: { label: syncStatusName('running'), color: 'processing' },
+  done: { label: syncStatusName('done'), color: 'success' },
+  failed: { label: syncStatusName('failed'), color: 'error' },
+} as const satisfies StatusMapping;
 
 /** What a manual sync submit came to. */
 export type SyncOutcome =

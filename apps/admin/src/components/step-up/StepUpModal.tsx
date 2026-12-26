@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Button, Flex, Modal, Typography } from 'antd';
 import { stepUpTexts } from '../../texts/step-up.ts';
+import { DIALOG, DIALOG_PROPS } from '../dialog/index.ts';
 import { OTP_LENGTH, OtpInput } from '../otp-input/index.ts';
 import type { StepUpModalProps, StepUpResult } from './types.ts';
 import './step-up.css';
@@ -181,6 +182,10 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   // Bumped on every successful resend. An SMS 20003 from a submission made under an older send round
   // refers to a code that has already been replaced, so it must not expire the new one.
   const sendRoundRef = useRef(0);
+  /** A code has been checked since the input was last enabled. */
+  const checkedRef = useRef(false);
+  /** That check failed in a way that asks for a new code. */
+  const retypeRef = useRef(false);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
   const [invalid, setInvalid] = useState(false);
@@ -278,6 +283,21 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
     return () => clearTimeout(timer);
   }, [resendAt, throttleAt, unlockAt, now, clock]);
 
+  // The input is disabled while a code is checked, which drops its focus: it comes back when the
+  // code has to be typed again, or when nothing else has taken the focus meanwhile.
+  useEffect(() => {
+    if (submitting) {
+      retypeRef.current = false;
+      checkedRef.current = true;
+      return;
+    }
+    if (checkedRef.current) {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (retypeRef.current || lost) inputRef.current?.focus();
+    }
+    checkedRef.current = false;
+  }, [submitting]);
+
   const complete = code.length === OTP_LENGTH;
   const canSubmit = complete && submitLock <= 0;
 
@@ -299,6 +319,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
       setError(replayed ? stepUpTexts.errors.totpUsed : stepUpTexts.errors.incorrect);
       setInvalid(true);
       setCode('');
+      retypeRef.current = true;
       inputRef.current?.focus();
       return;
     }
@@ -379,8 +400,9 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
       key="submit"
       type="primary"
       autoInsertSpace={false}
-      // Busy state is aria-busy only (no antd loading icon): the accessible name stays
-      // 「验证并继续」 and repeated clicks are dropped by busyRef, as before.
+      // antd's loading icon is an image with a name of its own, so the button's is given outright.
+      loading={submitting}
+      aria-label={stepUpTexts.submit}
       disabled={!canSubmit}
       aria-busy={submitting ? true : undefined}
       onClick={() => void submit()}
@@ -392,11 +414,10 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   return (
     <Modal
       open
-      centered
-      width={480}
+      {...DIALOG_PROPS}
+      width={DIALOG.confirm}
       title={copy.title}
       closable={{ 'aria-label': stepUpTexts.close }}
-      maskClosable={false}
       // Escape and Tab are handled by the capture listener above (cancel in-flight work first).
       keyboard={false}
       destroyOnHidden
@@ -439,6 +460,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
               <Button
                 type="link"
                 size="small"
+                style={{ paddingInline: 0 }}
                 autoInsertSpace={false}
                 disabled={countdown > 0 || resending || onResend === undefined}
                 onClick={() => void resend()}
@@ -453,6 +475,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
             label={copy.label}
             hint={copy.hint}
             invalid={invalid}
+            disabled={submitting}
             error={error}
             inputRef={inputRef}
             onEnter={() => void submit()}

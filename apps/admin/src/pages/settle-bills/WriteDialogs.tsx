@@ -4,17 +4,42 @@
 // 确认、驳回、撤销定时、继续执行拿不到明确结果（F1-08co，判定见 providers/data/write-outcome.ts）时同样
 // 交回详情页，提示「结果未知」（页面上常驻、不自动消失）并重读；这几个写请求不带幂等键、靠行版本
 // 防并发，页面从不自动重发。
-// 发起补充批次不走这条路（它有自己的幂等键，失败留在对话框里、同框再提交沿用原键）。
-// 发起补充批次的 Idempotency-Key 在对话框打开时生成，同一对话框再次提交沿用，重新打开换新。
-import { Alert, Button, Flex, Form, Input, Modal, Radio, Typography, theme } from 'antd';
+// 发起补充批次有自己的幂等键，失败留在对话框里、同框再提交沿用原键；有过结果未知的提交之后关闭对话框，
+// 才同样交回详情页提示并重读。
+// 发起补充批次的 Idempotency-Key 在对话框打开时生成，同一对话框再次提交沿用，重新打开换新；有过结果
+// 未知的提交之后平台锁定，只能原样再提交。
+import {
+  Alert,
+  Button,
+  ConfigProvider,
+  Flex,
+  Form,
+  Modal,
+  Radio,
+  Table,
+  Tag,
+  Typography,
+  theme,
+  type TableColumnsType,
+} from 'antd';
 import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  NoteField,
+  useDiscard,
+} from '../../components/dialog/index.ts';
+import { DayField } from '../../components/date-range/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
-import { DictName } from './DictName.tsx';
 import {
   batchKindLabel,
+  batchOrderTotal,
+  batchProgress,
   batchWriteUrl,
   beijingIso,
   billPlatforms,
@@ -37,6 +62,7 @@ import {
 import { useSettleWrite, type SettleWrite } from './useSettleWrite.ts';
 
 const t = settleBillsTexts.writes;
+const d = settleBillsTexts.detail;
 
 const CONFLICT = 20902;
 const INVALID = 20001;
@@ -99,9 +125,19 @@ interface ShellProps {
   readonly title: string;
   readonly submitText: string;
   readonly canSubmit: boolean;
+  /** The write takes something away: a red submit button. */
+  readonly danger?: boolean;
+  /** Something is filled in: Esc must not throw it away. */
+  readonly dirty?: boolean;
+  /** 【取消】 drops the input without asking (F1-08cp pins it for the reject dialog); × asks. */
+  readonly closesAtOnce?: boolean;
+  /** One of DIALOG (default DIALOG.form). */
+  readonly width?: number;
   readonly write: SettleWrite;
   readonly operation: string;
   readonly details: readonly string[];
+  /** An earlier submit without a definite answer. */
+  readonly warning?: string | undefined;
   readonly error: string | undefined;
   readonly onClose: () => void;
   readonly onSubmit: () => void;
@@ -110,12 +146,15 @@ interface ShellProps {
 
 /** The dialog, its footer and its step-up. */
 function WriteShell(props: ShellProps): ReactElement {
-  const { write, onClose } = props;
+  const { write, onClose, dirty = false } = props;
   const busy = write.phase !== 'idle';
-  const close = () => {
-    if (write.phase === 'sending') return;
-    onClose();
-  };
+  const discard = useDiscard({
+    dirty,
+    buttonAsks: props.closesAtOnce !== true,
+    disabled: write.phase === 'sending',
+    text: t.cancel,
+    onClose,
+  });
   // While the code dialog is open this dialog is taken out (its state stays in the caller): antd
   // gives every dialog title the same id outside production builds, so two dialogs on the page
   // would share one accessible name.
@@ -124,21 +163,21 @@ function WriteShell(props: ShellProps): ReactElement {
     <>
       {verifying ? null : (
         <Modal
+          {...DIALOG_PROPS}
           open
-          width={560}
+          width={props.width ?? DIALOG.form}
+          styles={{ body: DIALOG_BODY }}
           title={props.title}
           destroyOnHidden
-          maskClosable={false}
-          keyboard={!busy}
+          keyboard={!busy && !dirty}
           closable={!busy}
-          onCancel={close}
+          onCancel={discard.close}
           footer={
             <Flex justify="flex-end" gap={8}>
-              <Button onClick={close} disabled={write.phase === 'sending'}>
-                {t.cancel}
-              </Button>
+              {discard.button}
               <Button
                 type="primary"
+                danger={props.danger ?? false}
                 autoInsertSpace={false}
                 loading={write.phase === 'sending'}
                 disabled={!props.canSubmit}
@@ -151,6 +190,9 @@ function WriteShell(props: ShellProps): ReactElement {
         >
           <Flex vertical gap={12}>
             {props.children}
+            {props.warning === undefined ? null : (
+              <Alert type="warning" showIcon role="alert" message={props.warning} />
+            )}
             {props.error === undefined ? null : (
               <Alert type="error" showIcon role="alert" message={props.error} />
             )}
@@ -170,16 +212,48 @@ function WriteShell(props: ShellProps): ReactElement {
   );
 }
 
-/** One batch: its id, platform (name, code on hover), kind and its sub-order count (order_count). */
-function BatchSummary({ batch }: { readonly batch: SettleBatch }): ReactElement {
-  const { token } = theme.useToken();
+/** The batches a write is about. */
+function BatchTable({ batches }: { readonly batches: readonly SettleBatch[] }): ReactElement {
+  const columns: TableColumnsType<SettleBatch> = [
+    {
+      key: 'platform',
+      title: d.batchColumns.platform,
+      render: (_, batch) => <span title={batch.platform}>{platformLabel(batch.platform)}</span>,
+    },
+    {
+      key: 'kind',
+      title: d.batchColumns.kind,
+      render: (_, batch) => (
+        <Flex align="center" gap={8}>
+          {batchKindLabel(batch.kind)}
+          {batch.in_current_round ? null : (
+            <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
+              {t.outsideRound}
+            </Tag>
+          )}
+        </Flex>
+      ),
+    },
+    {
+      key: 'orders',
+      title: d.batchColumns.orders,
+      align: 'right',
+      render: (_, batch) => batch.order_count,
+    },
+    {
+      key: 'id',
+      title: d.batchColumns.id,
+      render: (_, batch) => <IdText value={batch.batch_id} />,
+    },
+  ];
   return (
-    <Typography.Text>
-      <span style={{ fontFamily: token.fontFamilyCode }} title={batch.platform}>
-        {t.batchLine(batch.batch_id, platformLabel(batch.platform))}
-      </span>{' '}
-      · <DictName>{batchKindLabel(batch.kind)}</DictName>· {t.batchOrders(batch.order_count)}
-    </Typography.Text>
+    <Table<SettleBatch>
+      size="small"
+      rowKey="batch_id"
+      columns={columns}
+      dataSource={[...batches]}
+      pagination={false}
+    />
   );
 }
 
@@ -196,14 +270,15 @@ export function ConfirmDialog({
   onClose,
   onFinished,
 }: ConfirmDialogProps): ReactElement {
-  const { token } = theme.useToken();
   const timeId = useId();
+  const timeErrorId = useId();
   const [time, setTime] = useState('');
   const [timeError, setTimeError] = useState<string>();
   const [error, setError] = useState<string>();
   const drafts = draftBatches(bill);
   const c = t.confirm;
   const scheduled = mode === 'SCHEDULED';
+  const scope = c.scope(drafts.length, batchOrderTotal(drafts));
   const operation = scheduled ? c.operationSchedule(bill.bill_id) : c.operationNow(bill.bill_id);
 
   const write = useSettleWrite<SettleBillDetail>({
@@ -265,22 +340,16 @@ export function ConfirmDialog({
       canSubmit={drafts.length > 0 && (!scheduled || time.trim() !== '')}
       write={write}
       operation={operation}
-      details={[c.scope(drafts.length)]}
+      details={[scope]}
+      dirty={time !== ''}
+      width={DIALOG.table}
       error={error}
       onClose={onClose}
       onSubmit={submit}
     >
-      <Alert type="info" showIcon message={c.scope(drafts.length)} />
-      <ul style={{ margin: 0, paddingInlineStart: token.paddingLG }}>
-        {drafts.map((batch) => (
-          <li key={batch.batch_id}>
-            <BatchSummary batch={batch} />
-            {batch.in_current_round ? null : (
-              <Typography.Text type="secondary"> {c.outsideRound}</Typography.Text>
-            )}
-          </li>
-        ))}
-      </ul>
+      <Typography.Text>{scope}</Typography.Text>
+      <BatchTable batches={drafts} />
+      <Alert type="warning" showIcon message={scheduled ? c.scheduleNote : c.nowNote} />
       {scheduled ? (
         <Form layout="vertical" component={false}>
           <Form.Item
@@ -289,24 +358,26 @@ export function ConfirmDialog({
             required
             extra={c.timeExtra}
             validateStatus={timeError === undefined ? '' : 'error'}
-            help={timeError}
+            help={timeError === undefined ? undefined : <span id={timeErrorId}>{timeError}</span>}
             style={{ marginBottom: 0 }}
           >
-            <Input
-              id={timeId}
-              type="datetime-local"
-              value={time}
-              disabled={write.phase !== 'idle'}
-              onChange={(event) => {
-                setTime(event.target.value);
-                setTimeError(undefined);
-              }}
-            />
+            <div style={{ width: 200 }}>
+              <DayField
+                id={timeId}
+                value={time}
+                showTime
+                placeholder={c.timePlaceholder}
+                disabled={write.phase !== 'idle'}
+                describedBy={timeError === undefined ? undefined : timeErrorId}
+                onChange={(value) => {
+                  setTime(value);
+                  setTimeError(undefined);
+                }}
+              />
+            </div>
           </Form.Item>
         </Form>
-      ) : (
-        <Typography.Text type="secondary">{c.nowNote}</Typography.Text>
-      )}
+      ) : null}
     </WriteShell>
   );
 }
@@ -330,8 +401,6 @@ export function BatchDialog({
   onClose,
   onFinished,
 }: BatchDialogProps): ReactElement {
-  const reasonId = useId();
-  const { token } = theme.useToken();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [error, setError] = useState<string>();
@@ -339,6 +408,7 @@ export function BatchDialog({
   const operation = copy.operation(batch.batch_id);
   const rejecting = action === 'reject';
   const trimmed = reason.trim();
+  const progress = batchProgress(batch);
 
   const write = useSettleWrite<SettleBillDetail>({
     onDone: () => onFinished({ type: 'success', text: copy.done }),
@@ -396,6 +466,9 @@ export function BatchDialog({
     <WriteShell
       title={copy.title}
       submitText={copy.submit}
+      danger={rejecting}
+      dirty={reason !== ''}
+      closesAtOnce
       canSubmit={!rejecting || (trimmed !== '' && codePointLength(trimmed) <= REASON_MAX)}
       write={write}
       operation={operation}
@@ -404,46 +477,43 @@ export function BatchDialog({
       onClose={onClose}
       onSubmit={submit}
     >
-      <BatchSummary batch={batch} />
+      <BatchTable batches={[batch]} />
+      {action === 'resume' && progress !== undefined ? (
+        <Typography.Text>{progress}</Typography.Text>
+      ) : null}
       <Typography.Text type="secondary">{copy.note}</Typography.Text>
       {rejecting ? (
-        <Form layout="vertical" component={false}>
-          <Form.Item
-            label={t.reject.reason}
-            htmlFor={reasonId}
-            required
-            validateStatus={reasonError === undefined ? '' : 'error'}
-            help={reasonError}
-            style={{ marginBottom: 0 }}
-          >
-            <Input.TextArea
-              id={reasonId}
-              value={reason}
-              rows={3}
-              placeholder={t.reject.reasonPlaceholder}
-              disabled={write.phase !== 'idle'}
-              // F1-08cz: locked while the write is verified and sent, the reason stays readable
-              // (body colour, not the faint disabled one); it stays disabled.
-              {...(write.phase === 'idle'
-                ? {}
-                : { styles: { textarea: { color: token.colorText } } })}
-              onChange={(event) => {
-                setReason(event.target.value);
-                setReasonError(
-                  codePointLength(event.target.value) > REASON_MAX
-                    ? t.reject.reasonTooLong
-                    : undefined,
-                );
-              }}
-            />
-          </Form.Item>
-        </Form>
+        <NoteField
+          label={t.reject.reason}
+          required
+          placeholder={t.reject.reasonPlaceholder}
+          value={reason}
+          max={REASON_MAX}
+          // Counted as the check and the server do: code points of the trimmed text.
+          count={(text) => codePointLength(text.trim())}
+          error={reasonError}
+          disabled={write.phase !== 'idle'}
+          // F1-08cz: readable while the write is verified and sent.
+          locked={write.phase !== 'idle'}
+          onChange={(value) => {
+            setReason(value);
+            setReasonError(
+              codePointLength(value) > REASON_MAX ? t.reject.reasonTooLong : undefined,
+            );
+          }}
+        />
       ) : null}
     </WriteShell>
   );
 }
 
 // ---- 发起补充批次 --------------------------------------------------------------------------
+
+/** The launch may have taken effect, or is still being handled. */
+function supplementUnknown(cause: unknown): boolean {
+  const code = codeOf(cause);
+  return code === RUNNING || (code !== FORBIDDEN && writeOutcomeUnknown(cause));
+}
 
 function supplementFailure(cause: unknown): string {
   const s = t.supplement;
@@ -456,6 +526,7 @@ function supplementFailure(cause: unknown): string {
   }
   if (code === KEY_CONFLICT) return s.keyConflict;
   if (code === RUNNING) return s.running;
+  if (supplementUnknown(cause)) return s.unknown;
   return generalText(cause);
 }
 
@@ -469,13 +540,19 @@ export function SupplementDialog({
   onFinished,
 }: SupplementDialogProps): ReactElement {
   const s = t.supplement;
+  const { token } = theme.useToken();
   const platforms = billPlatforms(bill);
   // One key per opening: a second submission of the same dialog replays it.
   const [requestKey] = useState(newRequestKey);
-  const [platform, setPlatform] = useState<PlatformCode | undefined>(
-    platforms.length === 1 ? platforms[0] : undefined,
-  );
+  const preset = platforms.length === 1 ? platforms[0] : undefined;
+  const [platform, setPlatform] = useState<PlatformCode | undefined>(preset);
   const [error, setError] = useState<string>();
+  // A submit of this dialog may have taken effect: its key only goes with the platform sent, and
+  // its notice stays whatever a later submit is answered.
+  const [earlier, setEarlier] = useState<string>();
+  const locked = earlier !== undefined;
+  /** Refused for a pending batch: the page, which offered the launch, has not read it yet. */
+  const [outdated, setOutdated] = useState(false);
 
   const write = useSettleWrite<SupplementResult>({
     onDone: (result) => {
@@ -490,7 +567,12 @@ export function SupplementDialog({
       );
     },
     onFailed: (cause) => {
-      setError(supplementFailure(cause));
+      const text = supplementFailure(cause);
+      if (reasonOf(cause) === 'pending_draft') setOutdated(true);
+      if (supplementUnknown(cause)) {
+        setEarlier(text);
+        setError(undefined);
+      } else setError(text);
     },
   });
 
@@ -504,30 +586,47 @@ export function SupplementDialog({
     });
   };
 
+  const operation = s.operation(
+    bill.bill_id,
+    platform === undefined ? '' : platformLabel(platform),
+  );
+  // Reopening takes a new key: after an unknown outcome the page has to read the bill again first.
+  const close = () => {
+    if (locked)
+      onFinished({ type: 'warning', text: t.outcomeUnknown.body, sticky: true, operation });
+    else if (outdated) onFinished({ type: 'warning', text: s.pendingDraft });
+    else onClose();
+  };
+
   return (
     <WriteShell
       title={s.title(bill.bill_id)}
       submitText={s.submit}
       canSubmit={platform !== undefined}
       write={write}
-      operation={s.operation(bill.bill_id, platform === undefined ? '' : platformLabel(platform))}
+      operation={operation}
       details={[]}
+      dirty={platform !== preset && !locked}
+      warning={earlier}
       error={error}
-      onClose={onClose}
+      onClose={close}
       onSubmit={submit}
     >
       <Typography.Text type="secondary">{s.note}</Typography.Text>
       <Form layout="vertical" component={false}>
         <Form.Item label={s.platform} required style={{ marginBottom: 0 }}>
-          <Radio.Group
-            value={platform}
-            disabled={write.phase !== 'idle'}
-            options={platforms.map((code) => ({
-              value: code,
-              label: <span title={code}>{platformLabel(code)}</span>,
-            }))}
-            onChange={(event) => setPlatform(event.target.value as PlatformCode)}
-          />
+          {/* The locked choice stays readable. */}
+          <ConfigProvider theme={locked ? { token: { colorTextDisabled: token.colorText } } : {}}>
+            <Radio.Group
+              value={platform}
+              disabled={write.phase !== 'idle' || locked}
+              options={platforms.map((code) => ({
+                value: code,
+                label: <span title={code}>{platformLabel(code)}</span>,
+              }))}
+              onChange={(event) => setPlatform(event.target.value as PlatformCode)}
+            />
+          </ConfigProvider>
         </Form.Item>
       </Form>
     </WriteShell>

@@ -107,6 +107,16 @@ export interface AdjustmentWrite<B extends object = CreateRequest> {
    * retry() (or checking the list) is offered.
    */
   readonly unknown: boolean;
+  /**
+   * For the notice only: a submission of this form got an undetermined answer (`unknown`, or an
+   * enveloped 5xx / 40901 that leaves the form unlocked) and none of its own has settled it.
+   */
+  readonly undetermined: boolean;
+  /**
+   * The write of the last submission went out and got an undetermined answer. False when it was
+   * never sent (the code request failed, the verification was cancelled).
+   */
+  readonly lastUndetermined: boolean;
   /** Starts one submission of `body` (ignored while busy, unknown or after `phoneMissing`). */
   submit(body: B): void;
   /** Sends the unknown submission again: the same key and the same body (verified again). */
@@ -157,6 +167,12 @@ export function useAdjustmentWrite<
   const totpRef = useRef(false);
   const [unknown, setUnknownValue] = useState(false);
   const unknownRef = useRef(false);
+  /**
+   * The submissions — (key, body) — without a definite answer, for the notice: each stays until
+   * its own answer, also after the key was replaced.
+   */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [lastUndetermined, setLastUndetermined] = useState(false);
   const bodyRef = useRef<B | undefined>(undefined);
   /** The Idempotency-Key of the submission whose outcome is still open; undefined: take a new one. */
   const keyRef = useRef<string | undefined>(undefined);
@@ -248,6 +264,7 @@ export function useAdjustmentWrite<
 
   /** Verify first (every submission, strict); without step-up: write right away. */
   const start = (body: B, key: string) => {
+    setLastUndetermined(false);
     if (needsStepUp) {
       verifyAgain();
       return;
@@ -335,6 +352,7 @@ export function useAdjustmentWrite<
       handle.clear();
       forget();
       if (!alive.current) return;
+      setOpen(new Set());
       setUnknown(false);
       setPhase('idle');
       onDone(response.data);
@@ -371,6 +389,8 @@ export function useAdjustmentWrite<
         uncertainRef.current = true;
         handle.mark();
         if (!alive.current) return;
+        setOpen((now) => new Set(now).add(id));
+        setLastUndetermined(true);
         setUnknown(true);
         setPhase('idle');
         onUnknown?.();
@@ -384,6 +404,8 @@ export function useAdjustmentWrite<
         uncertainRef.current = true;
         handle.mark();
         if (!alive.current) return;
+        setOpen((now) => new Set(now).add(id));
+        setLastUndetermined(true);
       } else if (uncertainRef.current && refusedBeforeReplay(cause)) {
         // Money r1 S1-2: a 10403 judged before the replay, after an enveloped 5xx / 40901 under
         // this key (the form unlocked): the earlier send may have taken effect. The marker and
@@ -404,11 +426,15 @@ export function useAdjustmentWrite<
         const otherBodySent = Array.from(submissions.keys()).some(
           (other) => other !== id && other.startsWith(`${key}\0`),
         );
+        const contradicts = keyConflict(cause) && submission.uncertain && !otherBodySent;
         if (endsSession(cause)) handle.sessionEnded();
-        else if (keyConflict(cause) && submission.uncertain && !otherBodySent) handle.mark();
+        else if (contradicts) handle.mark();
         else handle.clear();
         forget();
         if (!alive.current) return;
+        // This answer settles no other submission, and an ended session not even this one.
+        if (!contradicts && !endsSession(cause))
+          setOpen((now) => new Set([...now].filter((other) => other !== id)));
         setUnknown(false);
       }
       setPhase('idle');
@@ -451,5 +477,14 @@ export function useAdjustmentWrite<
     />
   );
 
-  return { busy: phase !== 'idle', phoneMissing: missing, unknown, submit, retry, stepUp };
+  return {
+    busy: phase !== 'idle',
+    phoneMissing: missing,
+    unknown,
+    undetermined: open.size > 0,
+    lastUndetermined,
+    submit,
+    retry,
+    stepUp,
+  };
 }

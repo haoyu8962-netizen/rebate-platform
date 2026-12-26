@@ -4,9 +4,10 @@
 // hjy_ignore_evidence、reason）。30155（同平台同场景已有启用中的）只在服务端返回后提示，并重新读取
 // 列表；20001 按 data.fields 在字段旁提示；20902 交给页签提示刷新并重新读取。
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal, Typography, Upload } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { codePointLength } from '../../text-length.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 import {
@@ -18,7 +19,8 @@ import {
   codeOf,
   fieldStatus,
   fieldsOf,
-  isNetwork,
+  refusalType,
+  outcomeUnknown,
   type UnionPid,
 } from './model.ts';
 import type { StepUp } from './useStepUp.tsx';
@@ -61,6 +63,8 @@ export function ActivateDialog({
   const reasonId = useId();
   const [time, setTime] = useState('');
   const [evidence, setEvidence] = useState<File>();
+  /** 选过几次截图：换成同名同大小的文件也算改过。 */
+  const [evidenceEdits, setEvidenceEdits] = useState(0);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState<string>();
@@ -133,7 +137,7 @@ export function ActivateDialog({
         return;
       }
       if (code === 10403) setMessage(t.noPermissionAction);
-      else if (isNetwork(cause)) setMessage(t.networkUnknown);
+      else if (outcomeUnknown(cause)) setMessage(t.networkUnknown);
       else setMessage(t.failed);
     }
   };
@@ -157,50 +161,58 @@ export function ActivateDialog({
     stepUp.ask({ operation, run: (token) => void send(activation, token) });
   };
 
-  const choose = (file: File | undefined) => {
+  const choose = (file: File) => {
     setEvidence(file);
+    setEvidenceEdits((count) => count + 1);
     setErrors((previous) => {
       const next = { ...previous };
-      if (file !== undefined && !evidenceValid(file))
-        next.hjy_ignore_evidence = t.pids.evidenceInvalid;
+      if (!evidenceValid(file)) next.hjy_ignore_evidence = t.pids.evidenceInvalid;
       else delete next.hjy_ignore_evidence;
       return next;
     });
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
+  const filled = time !== '' || evidence !== undefined || reason !== '';
+  // 结果未知后直接关闭（可能已经生效）；又改过才问。
+  const discard = useDiscard({
+    dirty: filled,
+    unanswered: message === t.networkUnknown,
+    content: JSON.stringify([time, evidenceEdits, reason]),
+    disabled: busy,
+    text: t.cancel,
+    onClose,
+  });
 
   // 动态码对话框打开时先收起（见 StepUp.open），填过的时间与选好的截图保留在本组件里。
   if (stepUp.open) return null;
   return (
     <Modal
       open
-      centered
-      width={560}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.pids.activateTitle(row.pid)}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={onClose}
-      footer={[
-        <Button key="cancel" onClick={onClose}>
-          {t.cancel}
-        </Button>,
-        <Button
-          key="submit"
-          type="primary"
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={submit}
-        >
-          {t.pids.activateSubmit}
-        </Button>,
-      ]}
+      closable={!busy}
+      keyboard={!busy && !filled}
+      onCancel={discard.close}
+      footer={
+        <Flex justify="end" gap={8}>
+          {discard.button}
+          <Button type="primary" disabled={busy} aria-busy={busy || undefined} onClick={submit}>
+            {t.pids.activateSubmit}
+          </Button>
+        </Flex>
+      }
     >
       <Flex vertical gap={12}>
         <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
           {t.pids.activateIntro}
         </Typography.Paragraph>
-        {message === undefined ? null : <Alert type="error" showIcon message={message} />}
+        {message === undefined ? null : (
+          <Alert type={refusalType(message)} showIcon message={message} />
+        )}
         <Form layout="vertical" component={false}>
           <Form.Item
             label={t.pids.confirmedAtLabel}
@@ -210,6 +222,8 @@ export function ActivateDialog({
           >
             <Input
               id={timeId}
+              // Native on purpose: a DatePicker parses in the browser's time zone, which can drop a
+              // valid Beijing time (daylight saving).
               type="datetime-local"
               step={1}
               value={time}
@@ -224,13 +238,20 @@ export function ActivateDialog({
             extra={evidence === undefined ? t.pids.evidenceHint : evidence.name}
             {...item('hjy_ignore_evidence')}
           >
-            <input
+            <Upload
               id={fileId}
-              type="file"
               accept={EVIDENCE_TYPES.join(',')}
+              maxCount={1}
+              showUploadList={false}
+              fileList={[]}
               disabled={busy}
-              onChange={(event) => choose(event.target.files?.[0])}
-            />
+              beforeUpload={(file) => {
+                choose(file);
+                return false;
+              }}
+            >
+              <Button disabled={busy}>{t.pids.evidenceChoose}</Button>
+            </Upload>
           </Form.Item>
           <Form.Item
             label={t.reasonLabel}

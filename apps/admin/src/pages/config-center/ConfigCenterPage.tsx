@@ -6,39 +6,51 @@
 // new step-up and replays the same body; a conflict (20902) re-reads; an unknown result
 // (network, unreadable answer, 5xxxx) is reported and re-read, never resent.
 import type { Schema } from '@couli/contracts-ts';
-import { HistoryOutlined, SafetyOutlined, SearchOutlined } from '@ant-design/icons';
+import { HistoryOutlined, SearchOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
   Card,
-  ConfigProvider,
-  Empty,
   Flex,
   Input,
   Menu,
-  Result,
+  Select,
   Table,
   Tag,
   Typography,
+  message,
   theme,
   type TableColumnsType,
 } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
+import { PageHeader } from '../../components/page-header/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import {
+  ROW_ACTION,
+  TABLE_CARD_STYLES,
+  TABLE_TOOLBAR_STYLE,
+  edgePadded,
+  tablePreset,
+} from '../../components/table-preset/index.ts';
+import { useLeaveGuard } from '../../components/unsaved/index.ts';
+import { useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
-import { configCenterTexts as t } from '../../texts/config-center.ts';
+import { configCenterTexts as t, configSearchTexts } from '../../texts/config-center.ts';
 import { BatchDrawer } from './BatchDrawer.tsx';
 import { ConfirmModal } from './ConfirmModal.tsx';
 import { InviteBudgetCard } from './InviteBudgetCard.tsx';
 import { ItemDrawer } from './ItemDrawer.tsx';
 import {
+  CATEGORY_IDS,
   GROUP_IDS,
   STEP_UP_URL,
   authorOf,
   beijingTime,
+  categoryOf,
   displayName,
   editable,
   errorText,
@@ -53,6 +65,7 @@ import {
   typeLabel,
   valueLabel,
   writeOutcomeUnknown,
+  type CategoryId,
   type ConfigRow,
   type GroupId,
 } from './model.ts';
@@ -79,7 +92,7 @@ interface Pending {
 }
 
 interface Notice {
-  readonly type: 'success' | 'error' | 'warning';
+  readonly type: 'error' | 'warning';
   readonly text: string;
   /** Offer 【重新读取】 (a write whose result is still unconfirmed, or a failed re-read). */
   readonly reload?: boolean;
@@ -91,17 +104,29 @@ interface BatchResponse extends Record<string, unknown> {
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 const PAGE_SIZE = 200;
+const ALL_CATEGORIES = 'all';
+const ADDRESS = { keys: ['group', 'category'] } as const;
+/** The change log of the configuration items; `target_id` narrows it to one key. */
+const LOGS_PATH = '/audit-logs?target_type=config_item';
 /** The invite reward record subpage (App.tsx routes it under 配置中心). */
 const INVITE_REWARDS_PATH = '/invite-rewards';
 
 export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElement {
   const getProvider = useDataProvider();
   const navigate = useNavigate();
+  const guardLeave = useLeaveGuard();
   const { token } = theme.useToken();
+  const [toast, toastHolder] = message.useMessage();
+  const address = useListAddress(ADDRESS);
   const [rows, setRows] = useState<ConfigRow[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<GroupId>();
+  const [selected, setSelected] = useState<GroupId | undefined>(() =>
+    [...GROUP_IDS, 'other' as const].find((id) => id === address.initial['group']),
+  );
+  const [category, setCategory] = useState<CategoryId | undefined>(() =>
+    CATEGORY_IDS.find((id) => id === address.initial['category']),
+  );
   const [search, setSearch] = useState('');
   const [drawerKey, setDrawerKey] = useState<string>();
   const [batchOpen, setBatchOpen] = useState(false);
@@ -109,6 +134,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
   const [notice, setNotice] = useState<Notice>();
   // Rows whose last write has an unknown result and no successful read since.
   const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(NO_KEYS);
+  const noticeRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<Pending | undefined>(undefined);
   const listSequence = useRef(0);
   const writeSequence = useRef(0);
@@ -170,6 +196,17 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
       writeSequence.current += 1;
     };
   }, [loadList]);
+
+  // The drawer or the page may be scrolled down: what went wrong is brought into view.
+  useEffect(() => {
+    // jsdom has no scrollIntoView.
+    if (notice !== undefined) noticeRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [notice]);
+
+  const { write: writeAddress } = address;
+  useEffect(() => {
+    writeAddress({ group: selected, category: selected === 'other' ? category : undefined });
+  }, [writeAddress, selected, category]);
 
   const customOf = () => {
     const custom = getProvider().custom;
@@ -260,7 +297,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
     const fresh = await reread(request);
     if (fresh === undefined) return;
     if (fresh === null) {
-      setNotice({ type: 'error', text: t.errors.unknownUnread, reload: true });
+      setNotice({ type: 'warning', text: t.errors.unknownUnread, reload: true });
       return;
     }
     if (fresh === true) {
@@ -292,19 +329,17 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
         const items = (response.data as BatchResponse).items;
         merge(items);
         setBatchOpen(false);
-        setNotice({ type: 'success', text: t.success.batch(items.length) });
+        void toast.success(t.success.batch(items.length));
         return;
       }
       const updated = response.data as ConfigRow;
       merge([updated]);
       setDrawerKey(undefined);
-      setNotice({
-        type: 'success',
-        text:
-          request.kind === 'edit'
-            ? t.success.edit(displayName(updated.key), valueLabel(updated, updated.value))
-            : t.success.rollback(displayName(updated.key), updated.version),
-      });
+      void toast.success(
+        request.kind === 'edit'
+          ? t.success.edit(displayName(updated.key), valueLabel(updated, updated.value))
+          : t.success.rollback(displayName(updated.key), updated.version),
+      );
     } catch (cause) {
       if (sequence !== writeSequence.current) return;
       if (cause instanceof AdminApiError && cause.code === 10003) {
@@ -336,7 +371,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
         const fresh = key === undefined ? await loadList() : await readOne(key);
         if (fresh === undefined) return;
         if (fresh === null) {
-          setNotice({ type: 'error', text: t.errors.unknownUnread, reload: true });
+          setNotice({ type: 'warning', text: t.errors.unknownUnread, reload: true });
           return;
         }
         setNotice(
@@ -386,78 +421,61 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
   const group: GroupId =
     selected ?? groupIds.find((id) => (counts.get(id) ?? 0) > 0) ?? GROUP_IDS[0];
   const groupRows = useMemo(() => rows.filter((row) => groupOf(row) === group), [rows, group]);
+  const query = search.trim().toLowerCase();
+  const searching = query !== '';
+  // 分类 narrows the 其他 group, and a search made while one is chosen.
+  const chosen = group === 'other' ? category : undefined;
   const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (query === '') return groupRows;
-    return groupRows.filter(
+    // A search covers every group; without one the list is the selected group.
+    const base = query === '' || chosen !== undefined ? groupRows : rows;
+    return base.filter(
       (row) =>
-        row.key.toLowerCase().includes(query) ||
-        (nameOf(row.key) ?? '').toLowerCase().includes(query),
+        (chosen === undefined || categoryOf(row.key) === chosen) &&
+        (row.key.toLowerCase().includes(query) ||
+          (nameOf(row.key) ?? '').toLowerCase().includes(query)),
     );
-  }, [groupRows, search]);
+  }, [rows, groupRows, query, chosen]);
   const batchRows = groupRows.filter((row) => editable(row, access) && !unconfirmed.has(row.key));
 
   const drawerRow = drawerKey === undefined ? undefined : rows.find((row) => row.key === drawerKey);
 
-  const small = { fontSize: 12 } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 12 } as const;
+  const small = { fontSize: token.fontSizeSM } as const;
 
-  const groupDescription = (() => {
-    const points = [...new Set(groupRows.map((row) => row.permission))];
-    const [point] = points;
-    if (point === undefined) return t.groupDescription.empty;
-    if (points.length === 1) return t.groupDescription.single(point, needsStepUp(point));
-    return t.groupDescription.mixed(points.join(t.separator));
-  })();
+  const openDrawer = (key: string) => {
+    setNotice(undefined);
+    setDrawerKey(key);
+  };
 
   const renderActions = (row: ConfigRow) => {
     const name = displayName(row.key);
     if (!editable(row, access))
       return (
-        <Flex vertical align="flex-start" gap={2}>
+        <Flex vertical align="flex-start">
           <Button
-            type="link"
-            size="small"
+            {...ROW_ACTION}
             aria-label={t.viewLabel(name)}
-            style={{ paddingInline: 0 }}
             disabled={status !== 'ready'}
-            onClick={() => {
-              setNotice(undefined);
-              setDrawerKey(row.key);
-            }}
+            onClick={() => openDrawer(row.key)}
           >
             {t.view}
           </Button>
           <Typography.Text type="secondary" style={small}>
-            {row.admin_editable ? t.noPermission(row.permission) : t.readOnly}
+            {t.readOnly}
           </Typography.Text>
         </Flex>
       );
-    const blocked = unconfirmed.has(row.key);
     return (
-      <Flex vertical align="flex-start" gap={2}>
-        <Button
-          type="link"
-          size="small"
-          icon={needsStepUp(row.permission) ? <SafetyOutlined aria-hidden /> : undefined}
-          aria-label={t.editLabel(name)}
-          aria-busy={writingKeys.includes(row.key) ? true : undefined}
-          style={{ paddingInline: 0 }}
-          disabled={locked || blocked || pending !== undefined}
-          onClick={() => {
-            if (pendingRef.current !== undefined) return;
-            setNotice(undefined);
-            setDrawerKey(row.key);
-          }}
-        >
-          {t.edit}
-        </Button>
-        {blocked ? (
-          <Typography.Text type="danger" style={small}>
-            {t.unconfirmedNote}
-          </Typography.Text>
-        ) : null}
-      </Flex>
+      <Button
+        {...ROW_ACTION}
+        aria-label={t.editLabel(name)}
+        aria-busy={writingKeys.includes(row.key) ? true : undefined}
+        disabled={locked || unconfirmed.has(row.key) || pending !== undefined}
+        onClick={() => {
+          if (pendingRef.current === undefined) openDrawer(row.key);
+        }}
+      >
+        {t.edit}
+      </Button>
     );
   };
 
@@ -465,68 +483,83 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
     {
       key: 'item',
       title: t.columns.item,
-      width: 232,
-      render: (_, row) => (
-        <Flex vertical gap={2}>
-          {nameOf(row.key) === null ? null : (
-            <Typography.Text strong>{nameOf(row.key)}</Typography.Text>
-          )}
-          <Typography.Text type="secondary" style={{ ...code, overflowWrap: 'anywhere' }}>
-            {row.key}
-          </Typography.Text>
-        </Flex>
-      ),
+      render: (_, row) => {
+        const name = nameOf(row.key);
+        const group = searching ? groupLabel(groupOf(row)) : undefined;
+        return (
+          <Flex vertical>
+            {name === null ? null : <Typography.Text strong>{name}</Typography.Text>}
+            <Typography.Text
+              type="secondary"
+              ellipsis
+              title={row.key}
+              style={{ ...small, fontFamily: token.fontFamilyCode }}
+            >
+              {row.key}
+            </Typography.Text>
+            {group === undefined ? null : (
+              <Typography.Text type="secondary" style={small}>
+                {group}
+              </Typography.Text>
+            )}
+          </Flex>
+        );
+      },
     },
     {
       key: 'current',
       title: t.columns.current,
-      width: 160,
-      render: (_, row) => (
-        <Flex align="center" gap={6} wrap>
-          <Typography.Text {...(row.value === null ? { type: 'secondary' as const } : {})}>
-            {valueLabel(row, row.value)}
-          </Typography.Text>
-          {isPendingOwner(row.key) ? (
-            <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-              {t.pendingOwner}
-            </Tag>
-          ) : null}
-          {unconfirmed.has(row.key) ? (
-            <Tag color="error" style={{ marginInlineEnd: 0 }}>
-              {t.unconfirmed}
-            </Tag>
-          ) : null}
-        </Flex>
-      ),
+      width: 142,
+      render: (_, row) => {
+        const value = valueLabel(row, row.value);
+        return (
+          <Flex vertical align="flex-start" gap={4}>
+            <Typography.Text
+              ellipsis
+              title={value}
+              style={{ maxWidth: '100%' }}
+              {...(row.value === null ? { type: 'secondary' as const } : {})}
+            >
+              {value}
+            </Typography.Text>
+            {isPendingOwner(row.key) ? (
+              <Tag bordered={false} color="warning" style={{ marginInlineEnd: 0 }}>
+                {t.pendingOwner}
+              </Tag>
+            ) : null}
+            {unconfirmed.has(row.key) ? (
+              <Tag bordered={false} color="error" style={{ marginInlineEnd: 0 }}>
+                {t.unconfirmed}
+              </Tag>
+            ) : null}
+          </Flex>
+        );
+      },
     },
     {
       key: 'type',
       title: t.columns.type,
       width: 64,
-      render: (_, row) => (
-        <Typography.Text type="secondary" style={small}>
-          {typeLabel(row)}
-        </Typography.Text>
-      ),
+      render: (_, row) => typeLabel(row),
     },
     {
       key: 'scope',
       title: t.columns.scope,
-      width: 112,
-      render: (_, row) => <Typography.Text>{scopeOf(row.key)}</Typography.Text>,
+      width: 96,
+      render: (_, row) => scopeOf(row.key),
     },
     {
       key: 'version',
       title: t.columns.version,
-      width: 64,
-      render: (_, row) => <Typography.Text>{t.version(row.version)}</Typography.Text>,
+      width: 56,
+      render: (_, row) => t.version(row.version),
     },
     {
       key: 'updated',
       title: t.columns.updated,
       width: 144,
       render: (_, row) => (
-        <Flex vertical gap={2}>
+        <Flex vertical>
           <Typography.Text>{authorOf(row.updated_by)}</Typography.Text>
           {row.updated_at === null ? null : (
             <Typography.Text type="secondary" style={small}>
@@ -539,8 +572,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 100,
-      // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能点【编辑】。
+      width: 76,
       fixed: 'right',
       render: (_, row) => renderActions(row),
     },
@@ -548,147 +580,113 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
 
   const noticeNode =
     notice === undefined ? null : (
-      <Alert
-        type={notice.type}
-        showIcon
-        closable
-        message={notice.text}
-        action={
-          notice.reload === true ? (
-            <Button size="small" disabled={refreshing || writing} onClick={reload}>
-              {t.reload}
-            </Button>
-          ) : undefined
-        }
-        onClose={() => setNotice(undefined)}
-      />
+      <div ref={noticeRef}>
+        <Alert
+          type={notice.type}
+          showIcon
+          closable
+          message={notice.text}
+          action={
+            notice.reload === true ? (
+              <Button size="small" disabled={refreshing || writing} onClick={reload}>
+                {t.reload}
+              </Button>
+            ) : undefined
+          }
+          onClose={() => setNotice(undefined)}
+        />
+      </div>
     );
   const noticeInDrawer = drawerRow !== undefined || batchOpen;
+
+  let title = groupLabel(group);
+  let note: string = t.groupNote;
+  if (searching) {
+    title = configSearchTexts.title;
+    note =
+      chosen === undefined
+        ? configSearchTexts.count(filtered.length)
+        : configSearchTexts.countIn(t.categories[chosen], filtered.length);
+  }
 
   let body: ReactElement;
   if (status === 'loading') {
     body = (
-      <Card aria-busy>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
+      <Card>
+        <FirstLoad rows={8} />
       </Card>
     );
   } else if (status === 'forbidden') {
     body = (
       <Card>
-        <Result status="403" title={t.forbiddenTitle} subTitle={t.forbiddenDescription} />
+        <Forbidden name={t.title} />
       </Card>
     );
   } else if (status === 'failed') {
     body = (
       <Card>
-        <Result
-          status="error"
-          title={t.loadFailedTitle}
-          subTitle={t.loadFailedDescription}
-          extra={<Button onClick={retry}>{t.retry}</Button>}
-        />
+        <ListFailed name={t.title} onRetry={retry} />
       </Card>
     );
   } else if (rows.length === 0) {
     body = (
       <Card>
-        <Empty description={t.empty} />
+        <ListEmpty name={t.object} />
       </Card>
     );
   } else {
     body = (
       <Flex gap={16} align="flex-start">
-        <Card
-          style={{ width: 240, flex: 'none', boxShadow: token.boxShadowTertiary }}
-          styles={{ body: { padding: 12 } }}
-        >
-          <Flex vertical gap={8}>
-            <Typography.Text type="secondary" style={{ ...small, paddingInline: 12 }}>
-              {t.groupsTitle}
-            </Typography.Text>
-            <Menu
-              mode="inline"
-              selectedKeys={[group]}
-              style={{ borderInlineEnd: 0, background: token.colorBgContainer }}
-              onClick={({ key }) => {
-                setSelected(key as GroupId);
-                setSearch('');
-              }}
-              items={groupIds.map((id) => ({
-                key: id,
-                label: (
-                  <Flex justify="space-between" align="center" gap={8}>
-                    <Typography.Text style={{ color: 'inherit' }}>{groupLabel(id)}</Typography.Text>
-                    <Typography.Text type="secondary" style={{ ...small, color: 'inherit' }}>
-                      {t.count(counts.get(id) ?? 0)}
-                    </Typography.Text>
-                  </Flex>
-                ),
-              }))}
-            />
-            <Typography.Text
-              type="secondary"
-              style={{
-                ...small,
-                padding: 12,
-                borderBlockStart: `1px solid ${token.colorBorderSecondary}`,
-              }}
-            >
-              {t.groupsFootnote}
-            </Typography.Text>
-          </Flex>
-        </Card>
-        <Flex vertical gap={16} style={{ flex: 1, minWidth: 0 }}>
-          <Card style={{ boxShadow: token.boxShadowTertiary }}>
-            <Flex justify="space-between" align="center" gap={16} wrap>
-              {/* The description wraps in its own column; the search stays beside it while it fits. */}
-              <Flex vertical gap={4} style={{ flex: '1 1 280px', minWidth: 0 }}>
-                <Typography.Title level={5} style={{ margin: 0 }}>
-                  {groupLabel(group)}
-                </Typography.Title>
-                <Typography.Text type="secondary" style={small}>
-                  {groupDescription}
-                </Typography.Text>
-              </Flex>
-              <Flex gap={8} align="center" style={{ flex: 'none' }}>
-                <Input
-                  allowClear
-                  prefix={<SearchOutlined aria-hidden />}
-                  placeholder={t.searchPlaceholder}
-                  aria-label={t.searchLabel}
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  style={{ width: 260 }}
-                />
-                {batchRows.length > 1 ? (
-                  <Button
-                    disabled={locked || pending !== undefined}
-                    onClick={() => {
-                      setNotice(undefined);
-                      setBatchOpen(true);
+        <Card style={{ width: 200, flex: 'none' }} styles={{ body: { padding: 8 } }}>
+          <Menu
+            mode="inline"
+            inlineIndent={16}
+            selectedKeys={searching && chosen === undefined ? [] : [group]}
+            style={{ borderInlineEnd: 0, background: token.colorBgContainer }}
+            onClick={({ key }) => {
+              setSelected(key as GroupId);
+              setCategory(undefined);
+              setSearch('');
+            }}
+            items={groupIds.map((id) => ({
+              key: id,
+              label: (
+                <Flex justify="space-between" align="center" gap={8}>
+                  <Typography.Text
+                    style={{
+                      color:
+                        id === group && !(searching && chosen === undefined)
+                          ? 'var(--color-brand-emphasis)'
+                          : 'inherit',
                     }}
                   >
-                    {t.batch}
-                  </Button>
-                ) : null}
-              </Flex>
-            </Flex>
-          </Card>
+                    {groupLabel(id)}
+                  </Typography.Text>
+                  <Typography.Text type="secondary" style={small}>
+                    {counts.get(id) ?? 0}
+                  </Typography.Text>
+                </Flex>
+              ),
+            }))}
+          />
+        </Card>
+        <Flex vertical gap={16} style={{ flex: 1, minWidth: 0 }}>
           {group === 'invite' && access.can('fund.view') ? (
             // Budget used and the record subpage: fund.view only (BR-INV-24 ④, F-ADM-27).
-            <InviteBudgetCard
-              rows={groupRows}
-              onOpenRecords={() => void navigate(INVITE_REWARDS_PATH)}
-            />
+            // Hidden, not unmounted, during a search: coming back sends no new request.
+            <div hidden={searching}>
+              <InviteBudgetCard
+                rows={groupRows}
+                onOpenRecords={() => void navigate(INVITE_REWARDS_PATH)}
+              />
+            </div>
           ) : null}
-          {group === 'withdraw' ? (
+          {group === 'withdraw' && !searching ? (
             <Alert
               role="note"
               type="info"
               showIcon
-              style={{ border: 0, alignItems: 'flex-start' }}
+              style={{ alignItems: 'flex-start' }}
               message={
                 <Flex vertical gap={4}>
                   <Typography.Text strong>{t.placeholderTitle}</Typography.Text>
@@ -697,52 +695,96 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
               }
             />
           ) : null}
-          {filtered.length === 0 ? (
-            <Card>
-              <Empty description={groupRows.length === 0 ? t.groupEmpty : t.filteredEmpty} />
-            </Card>
-          ) : (
-            <ConfigProvider
-              theme={{
-                components: {
-                  Table: {
-                    headerBg: token.colorInfoBg,
-                    headerColor: token.colorTextSecondary,
-                    cellPaddingBlock: 12,
-                  },
-                },
-              }}
-            >
-              <Card
-                styles={{ body: { padding: 0 } }}
-                style={{ overflow: 'hidden', boxShadow: token.boxShadowTertiary }}
-              >
-                <Table<ConfigRow>
-                  rowKey="key"
-                  columns={columns}
-                  dataSource={filtered}
-                  pagination={false}
-                  tableLayout="fixed"
-                  scroll={{ x: 876 }}
+          <Card styles={TABLE_CARD_STYLES}>
+            <Flex align="center" gap={12} style={TABLE_TOOLBAR_STYLE}>
+              <Flex vertical style={{ flex: 1, minWidth: 0 }}>
+                <Typography.Title level={5} style={{ margin: 0 }}>
+                  {title}
+                </Typography.Title>
+                <Typography.Text type="secondary" style={small}>
+                  {note}
+                </Typography.Text>
+              </Flex>
+              {group === 'other' ? (
+                <Select<CategoryId | typeof ALL_CATEGORIES>
+                  aria-label={t.categoryLabel}
+                  value={category ?? ALL_CATEGORIES}
+                  onChange={(value) => {
+                    setSelected('other');
+                    setCategory(value === ALL_CATEGORIES ? undefined : value);
+                  }}
+                  style={{ width: 184 }}
+                  options={[
+                    {
+                      value: ALL_CATEGORIES,
+                      label: t.categoryOption(t.allCategories, groupRows.length),
+                    },
+                    ...CATEGORY_IDS.flatMap((id) => {
+                      const count = groupRows.filter((row) => categoryOf(row.key) === id).length;
+                      return count === 0
+                        ? []
+                        : [{ value: id, label: t.categoryOption(t.categories[id], count) }];
+                    }),
+                  ]}
                 />
-              </Card>
-            </ConfigProvider>
-          )}
+              ) : null}
+              <Input
+                allowClear
+                prefix={<SearchOutlined aria-hidden />}
+                placeholder={t.searchPlaceholder}
+                aria-label={t.searchLabel}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                style={{ width: 220 }}
+              />
+              {batchRows.length > 1 ? (
+                <Button
+                  // A batch belongs to one group (one permission): not over search results.
+                  disabled={searching || locked || pending !== undefined}
+                  onClick={() => {
+                    setNotice(undefined);
+                    setBatchOpen(true);
+                  }}
+                >
+                  {t.batch}
+                </Button>
+              ) : null}
+            </Flex>
+            <Table<ConfigRow>
+              {...tablePreset({ minWidth: 794, pagination: false })}
+              rowKey="key"
+              columns={edgePadded<ConfigRow>(columns)}
+              dataSource={filtered}
+              locale={{
+                emptyText: (
+                  <ListEmpty
+                    name={t.object}
+                    filtered={searching}
+                    onReset={() => {
+                      setSearch('');
+                      setCategory(undefined);
+                    }}
+                  />
+                ),
+              }}
+            />
+          </Card>
         </Flex>
       </Flex>
     );
   }
 
   return (
-    <Flex vertical gap={16} aria-busy={status === 'loading' ? true : undefined}>
-      <Flex justify="space-between" align="center" wrap gap={8}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {t.title}
-        </Typography.Title>
-        <Button icon={<HistoryOutlined aria-hidden />} onClick={() => void navigate('/audit-logs')}>
-          {t.history}
-        </Button>
-      </Flex>
+    <Flex vertical gap={16}>
+      {toastHolder}
+      <PageHeader
+        title={t.title}
+        extra={
+          <Button icon={<HistoryOutlined aria-hidden />} onClick={() => void navigate(LOGS_PATH)}>
+            {t.history}
+          </Button>
+        }
+      />
       {noticeInDrawer ? null : noticeNode}
       {body}
       {drawerRow === undefined ? null : (
@@ -755,6 +797,11 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
           writing={writingKeys.includes(drawerRow.key)}
           unconfirmed={unconfirmed.has(drawerRow.key)}
           notice={noticeNode}
+          onOpenLogs={() =>
+            guardLeave(
+              () => void navigate(`${LOGS_PATH}&target_id=${encodeURIComponent(drawerRow.key)}`),
+            )
+          }
           onClose={() => {
             if (pendingRef.current !== undefined) return;
             setDrawerKey(undefined);

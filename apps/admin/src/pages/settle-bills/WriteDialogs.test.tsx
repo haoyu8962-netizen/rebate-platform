@@ -1,14 +1,16 @@
 // F1-08co：月结写操作拿不到明确结果时的分流。驳回等四个入口交回详情页（结果未知、只写一次）；
-// 【发起补充批次】不走这条路，收 5xx 仍留在对话框里、同框再提交沿用原键原体（F1-08db 现状）。
+// 【发起补充批次】不走这条路，收 5xx 仍留在对话框里（平台锁定）、同框再提交沿用原键原体（F1-08db）。
+// 另含定时执行的时间框与放弃已填内容的确认。
 import { Refine } from '@refinedev/core';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDataProvider } from '../../providers/data/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts } from '../../texts/settle-bills.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import type { SettleBatch, SettleBillDetail } from './model.ts';
-import { BatchDialog, SupplementDialog, type WriteNotice } from './WriteDialogs.tsx';
+import { BatchDialog, ConfirmDialog, SupplementDialog, type WriteNotice } from './WriteDialogs.tsx';
 
 // antd Modal 在 jsdom 下注入样式后 getComputedStyle 变慢，整条流程可能超过默认 5 秒。
 vi.setConfig({ testTimeout: 30_000 });
@@ -180,7 +182,7 @@ async function submitAndVerify(title: string, submit: string): Promise<void> {
   await click(buttonIn(modal, stepUpTexts.submit));
 }
 
-it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、提示原失败文案、不交回页面，同框再提交原键原体', async () => {
+it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、写明可能已经生成、不交回页面，同框再提交原键原体', async () => {
   const server = createServer([
     () => envelope(50001, null, 500),
     () =>
@@ -201,8 +203,8 @@ it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、
   await waitFor(() => expect(server.writes(SUPPLEMENT)).toHaveLength(1));
   await waitFor(() => expect(dialogsTitled(title)).toHaveLength(1));
   const dialog = dialogsTitled(title)[0]!;
-  await waitFor(() => expect(dialog.textContent).toContain(t.failed));
-  expect(dialog.textContent).not.toContain('结果未知');
+  await waitFor(() => expect(dialog.textContent).toContain(t.supplement.unknown));
+  expect(dialog.textContent).not.toContain(t.failed);
   expect(dialog.textContent).not.toContain(t.outcomeUnknown.body);
   expect(finished).not.toHaveBeenCalled();
 
@@ -218,6 +220,21 @@ it('[AC-F1-08co-UNIT#5] 发起补充批次收 5xx 后照旧：对话框仍在、
   expect(first!.headers.get('Idempotency-Key')).toBeTruthy();
   expect(second!.headers.get('Idempotency-Key')).toBe(first!.headers.get('Idempotency-Key'));
   expect(second!.body).toBe(first!.body);
+});
+
+it('[AC-ADMUI-FIX-money-books#9] 发起补充批次结果未知后再提交被拒（10403）：可能已经生成的提示还在，另写这次的原因', async () => {
+  const server = createServer([badGateway, () => envelope(10403, null, 403)]);
+  await mount(
+    server.fetch,
+    <SupplementDialog bill={BILL} onClose={() => {}} onFinished={() => {}} />,
+  );
+  const title = t.supplement.title(BILL_ID);
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() => expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.unknown));
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() => expect(server.writes(SUPPLEMENT)).toHaveLength(2));
+  await waitFor(() => expect(dialogsTitled(title)[0]?.textContent).toContain(t.forbidden));
+  expect(dialogsTitled(title)[0]!.textContent).toContain(t.supplement.unknown);
 });
 
 it('[AC-F1-08co-UNIT#6] 驳回收不带外壳的 502：交回页面提示结果未知，只写一次、不自动重发', async () => {
@@ -261,4 +278,98 @@ it('[AC-F1-08co-UNIT#6] 驳回收不带外壳的 502：交回页面提示结果�
     t.outcomeUnknown.unread,
   ];
   for (const text of shown) expect(text).not.toMatch(/失败|再点|重试|操作未完成|稍后/);
+});
+
+const TWO_PLATFORMS: SettleBillDetail = {
+  ...BILL,
+  platform_order_counts: { taobao: 3, jd: 2 },
+  platform_settle_commission_totals: { taobao: 900, jd: 100 },
+};
+
+const radios = (dialog: HTMLElement): HTMLInputElement[] =>
+  within(dialog).getAllByRole<HTMLInputElement>('radio', { hidden: true });
+
+it('[AC-ADMUI-FIX-money-books#3] 补充批次：选了平台后【取消】先问；结果未知后平台锁定，【取消】不再问，交回页面提示结果未知', async () => {
+  const server = createServer([() => envelope(50001, null, 500)]);
+  const onClose = vi.fn();
+  const finished = vi.fn<(notice: WriteNotice) => void>();
+  await mount(
+    server.fetch,
+    <SupplementDialog bill={TWO_PLATFORMS} onClose={onClose} onFinished={finished} />,
+  );
+  const title = t.supplement.title(BILL_ID);
+  const dialog = (): HTMLElement => dialogsTitled(title)[0]!;
+  expect(radios(dialog())).toHaveLength(2);
+  await click(radios(dialog())[1]!);
+  await click(buttonIn(dialog(), t.cancel));
+  expect(document.body.textContent).toContain(componentsTexts.discard.title);
+  expect(onClose).not.toHaveBeenCalled();
+
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() => expect(dialogsTitled(title)).toHaveLength(1));
+  await waitFor(() => expect(dialog().textContent).toContain(t.supplement.unknown));
+  const sent = radios(dialog())[1]!;
+  expect(radios(dialog()).map((radio) => radio.disabled)).toEqual([true, true]);
+  expect(finished).not.toHaveBeenCalled();
+  const platform = sent.closest('label')!.textContent!.trim();
+  await click(buttonIn(dialog(), t.cancel));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(finished).toHaveBeenCalledExactlyOnceWith({
+    type: 'warning',
+    text: t.outcomeUnknown.body,
+    sticky: true,
+    operation: t.supplement.operation(BILL_ID, platform),
+  });
+});
+
+it('[AC-ADMUI-FIX-money-books#4] 补充批次被明确拒绝后平台仍可改', async () => {
+  const server = createServer([
+    () => envelope(20001, { fields: ['platform'], reason: 'credit_disabled' }, 400),
+  ]);
+  await mount(
+    server.fetch,
+    <SupplementDialog bill={TWO_PLATFORMS} onClose={() => {}} onFinished={() => {}} />,
+  );
+  const title = t.supplement.title(BILL_ID);
+  await click(radios(dialogsTitled(title)[0]!)[0]!);
+  await submitAndVerify(title, t.supplement.submit);
+  await waitFor(() =>
+    expect(dialogsTitled(title)[0]?.textContent).toContain(t.supplement.creditDisabled),
+  );
+  expect(radios(dialogsTitled(title)[0]!).map((radio) => radio.disabled)).toEqual([false, false]);
+});
+
+it('[AC-ADMUI-FIX-money-books#5] 定时执行：所填时间按北京时间原样发出；填了时间后【取消】先问', async () => {
+  const server = createServer([() => envelope(0, BILL)]);
+  const finished = vi.fn<(notice: WriteNotice) => void>();
+  const onClose = vi.fn();
+  await mount(
+    server.fetch,
+    <ConfirmDialog
+      bill={{ ...BILL, status: 'issued', batches: [BATCH] }}
+      mode="SCHEDULED"
+      onClose={onClose}
+      onFinished={finished}
+    />,
+  );
+  const title = t.confirm.titleSchedule(BILL_ID);
+  const dialog = dialogsTitled(title)[0]!;
+  const time = within(dialog).getByLabelText<HTMLInputElement>(new RegExp(t.confirm.time));
+  await act(async () => {
+    fireEvent.change(time, { target: { value: '2099-03-08 02:30:00' } });
+    fireEvent.blur(time);
+  });
+  expect(time.value).toBe('2099-03-08 02:30:00');
+  await click(buttonIn(dialog, t.cancel));
+  expect(document.body.textContent).toContain(componentsTexts.discard.title);
+  expect(onClose).not.toHaveBeenCalled();
+
+  await submitAndVerify(title, t.confirm.submitSchedule);
+  await waitFor(() => expect(finished).toHaveBeenCalledTimes(1));
+  const [write] = server.writes(`/admin/v1/settle-bills/${BILL_ID}/confirm`);
+  expect(JSON.parse(String(write!.body))).toEqual({
+    expected_batches: [{ batch_id: BATCH_ID, expected_row_version: 4 }],
+    settle_mode: 'SCHEDULED',
+    scheduled_at: '2099-03-08T02:30:00+08:00',
+  });
 });

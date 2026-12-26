@@ -1,10 +1,12 @@
 // 月结账单页的数据辅助：账单状态、批次状态、结算方式、批次类型、明细类型与结果的后台字典名
-// （BR-TEXT-25，缺键显示编码）、后台金额（BR-TEXT-10，经 @couli/money，只用整数分、不做客户端
-// 运算）、北京时间、筛选条件到查询参数、错误分类。这里不放文案。
-import { formatYuanAdmin, parseFen } from '@couli/money';
+// （BR-TEXT-25，缺键显示编码）与标签颜色、后台金额（BR-TEXT-10，经 @couli/money，只用整数分）、
+// 北京时间、筛选条件到查询参数、错误分类。这里不放文案。
+import { addFen, formatYuanAdmin, parseFen } from '@couli/money';
 import { admin_settle_bill_status, settle_batch_item_type, type Schema } from '@couli/contracts-ts';
+import type { StatusColor } from '../../components/status-tag/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
+import { componentsTexts } from '../../texts/components.ts';
 import { settleBillsTexts as t } from '../../texts/settle-bills.ts';
 
 export type SettleBill = Schema<'AdminSettleBill'>;
@@ -12,6 +14,7 @@ export type SettleBillDetail = Schema<'AdminSettleBillDetail'>;
 export type SettleBatch = Schema<'AdminSettleBatch'>;
 export type SettleBatchItem = Schema<'AdminSettleBatchItem'>;
 export type SettleBillStatus = Schema<'AdminSettleBillStatus'>;
+export type SettleBatchStatus = Schema<'AdminSettleBatchStatus'>;
 export type SettleBatchItemType = Schema<'AdminSettleBatchItemType'>;
 export type SettleBatchItemResultFilter = Schema<'AdminSettleBatchItemResultFilterValue'>;
 
@@ -54,6 +57,36 @@ export const itemTypeLabel = (code: string): string =>
 export const itemResultLabel = (code: string): string =>
   dictLabel('settle_batch_item.result', code);
 
+interface StatusTone {
+  readonly label: string;
+  readonly color: StatusColor;
+}
+
+export const BILL_STATUS = {
+  generating: { label: billStatusLabel('generating'), color: 'processing' },
+  issued: { label: billStatusLabel('issued'), color: 'warning' },
+  scheduled: { label: billStatusLabel('scheduled'), color: 'processing' },
+  settling: { label: billStatusLabel('settling'), color: 'processing' },
+  settled: { label: billStatusLabel('settled'), color: 'success' },
+} satisfies Record<SettleBillStatus, StatusTone>;
+
+export const BATCH_STATUS = {
+  DRAFT: { label: batchStatusLabel('DRAFT'), color: 'warning' },
+  CONFIRMED: { label: batchStatusLabel('CONFIRMED'), color: 'processing' },
+  EXECUTING: { label: batchStatusLabel('EXECUTING'), color: 'processing' },
+  PARTIAL: { label: batchStatusLabel('PARTIAL'), color: 'warning' },
+  DONE: { label: batchStatusLabel('DONE'), color: 'success' },
+  CANCELLED: { label: batchStatusLabel('CANCELLED'), color: 'default' },
+} satisfies Record<SettleBatchStatus, StatusTone>;
+
+/** Results of a batch item; `pending`: not executed yet (result null). */
+export const ITEM_RESULT = {
+  credited: { label: itemResultLabel('credited'), color: 'success' },
+  skipped: { label: itemResultLabel('skipped'), color: 'default' },
+  deferred: { label: itemResultLabel('deferred'), color: 'warning' },
+  pending: { label: itemResultLabel('pending'), color: 'processing' },
+} satisfies Record<SettleBatchItemResultFilter, StatusTone>;
+
 /** admin_dict.beneficiary_role.<code>, else the code. */
 export const roleLabel = (code: string): string => dictLabel('beneficiary_role', code);
 /** admin_dict.platform.<code>, else the code. */
@@ -61,9 +94,12 @@ export function platformLabel(code: string): string {
   return dictLabel('platform', code);
 }
 
+/** An amount of the contract as fen; null stays null. */
+export const fenOf = (fen: number | null): bigint | null => (fen === null ? null : parseFen(fen));
+
 /** Admin amount (BR-TEXT-10: ¥, thousands, two decimals, minus sign kept); null shows the dash. */
 export function money(fen: number | null): string {
-  return fen === null ? t.dash : formatYuanAdmin(parseFen(fen));
+  return fen === null ? componentsTexts.placeholder : formatYuanAdmin(parseFen(fen));
 }
 
 /**
@@ -77,14 +113,52 @@ export function itemAmountText(row: Pick<SettleBatchItem, 'item_type' | 'amount_
 
 /** A count as given; null (still generating) shows the dash. */
 export function count(value: number | null): string {
-  return value === null ? t.dash : String(value);
+  return value === null ? componentsTexts.placeholder : String(value);
 }
 
-/** Per-platform entries as the contract gives them (no sum on the client). */
-export function platformEntries(
-  values: Readonly<Record<string, number>> | null,
-): readonly (readonly [string, number])[] {
-  return values === null ? [] : Object.entries(values);
+type PlatformNumbers = Readonly<Record<string, number>> | null;
+
+/** One platform of a bill; a number the bill does not give for it is null. */
+export interface PlatformRow {
+  readonly platform: string;
+  readonly orders: number | null;
+  readonly commissionFen: number | null;
+}
+
+/** The per-platform split of a bill (empty while generating). */
+export function platformRows(
+  bill: Pick<SettleBill, 'platform_order_counts' | 'platform_settle_commission_totals'>,
+): PlatformRow[] {
+  const orders: PlatformNumbers = bill.platform_order_counts;
+  const commissions: PlatformNumbers = bill.platform_settle_commission_totals;
+  const platforms = new Set([...Object.keys(orders ?? {}), ...Object.keys(commissions ?? {})]);
+  return [...platforms].map((platform) => ({
+    platform,
+    orders: orders?.[platform] ?? null,
+    commissionFen: commissions?.[platform] ?? null,
+  }));
+}
+
+/** Sub-orders of every platform; null while generating. */
+export function orderTotal(values: PlatformNumbers): number | null {
+  return values === null ? null : Object.values(values).reduce((sum, value) => sum + value, 0);
+}
+
+/** The amounts of every platform in fen; null while generating. */
+export function fenTotal(values: PlatformNumbers): bigint | null {
+  if (values === null) return null;
+  return Object.values(values).reduce((sum, value) => addFen(sum, parseFen(value)), 0n);
+}
+
+/** Sub-orders of `batches` together. */
+export const batchOrderTotal = (batches: readonly SettleBatch[]): number =>
+  batches.reduce((sum, batch) => sum + batch.order_count, 0);
+
+/** How far the sub-orders of a batch are; undefined while it waits for confirmation. */
+export function batchProgress(batch: SettleBatch): string | undefined {
+  if (batch.status === 'DRAFT' || batch.status === 'CANCELLED') return undefined;
+  const { credited, skipped, pending } = batch.item_counts.order;
+  return t.detail.progress(credited, skipped, pending);
 }
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -92,7 +166,7 @@ const two = (value: number): string => String(value).padStart(2, '0');
 
 /** YYYY-MM-DD HH:mm:ss in Beijing; null shows the dash, unreadable input is shown as is. */
 export function beijingTime(iso: string | null): string {
-  if (iso === null) return t.dash;
+  if (iso === null) return componentsTexts.placeholder;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const d = new Date(ms + BEIJING_OFFSET_MS);
@@ -203,6 +277,19 @@ export function listStart(values: Readonly<Record<string, string>>): {
   return { draft, filters: checked.filters, page: Number.isInteger(page) && page > 1 ? page : 1 };
 }
 
+/** The draft gives other conditions than the applied ones (an unusable draft does too). */
+export function draftDiffers(draft: Draft, applied: Filters): boolean {
+  const checked = checkDraft(draft);
+  if ('errors' in checked) return true;
+  const { filters } = checked;
+  return (
+    filters.billFrom !== applied.billFrom ||
+    filters.billTo !== applied.billTo ||
+    filters.status !== applied.status ||
+    filters.awaitingConfirm !== applied.awaitingConfirm
+  );
+}
+
 /** Query parameters of listAdminSettleBills for a page under `filters`. */
 export function listQuery(filters: Filters, page: number): Record<string, string | number> {
   return {
@@ -281,9 +368,9 @@ export const canLaunchSupplement = (bill: SettleBillDetail): boolean =>
   billPlatforms(bill).length > 0 &&
   !bill.batches.some((batch) => batch.status === 'DRAFT');
 
-const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/;
 
-/** A datetime-local value read as Beijing wall-clock time, as an ISO date-time with +08:00. */
+/** Beijing wall-clock text (`YYYY-MM-DD HH:mm[:ss]`) as an ISO date-time with +08:00. */
 export function beijingIso(local: string): string | undefined {
   const match = LOCAL_TIME.exec(local.trim());
   if (match === null) return undefined;

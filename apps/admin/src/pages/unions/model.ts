@@ -2,6 +2,7 @@
 import type { Schema } from '@couli/contracts-ts';
 import type { DataProvider } from '@refinedev/core';
 import { AdminApiError } from '../../providers/data/index.ts';
+import type { StatusColor, StatusMapping } from '../../components/status-tag/index.ts';
 import { dictName } from '../../providers/dict/index.ts';
 import { unionsTexts as t } from '../../texts/unions.ts';
 
@@ -36,6 +37,48 @@ export function dictLabel(field: 'auth_status' | 'last_probe_ok', code: string):
   return dictName(`union_accounts.${field}`, code) ?? code;
 }
 
+const AUTH_COLORS: Readonly<Partial<Record<string, StatusColor>>> = {
+  active: 'success',
+  expiring: 'warning',
+  expired: 'error',
+};
+const PID_COLORS: Readonly<Partial<Record<string, StatusColor>>> = {
+  active: 'success',
+  pending: 'warning',
+};
+
+/** 授权状态的标签：名字取自字典，字典没有的状态按需要处理显示。 */
+export function authStatusMapping(code: string): StatusMapping {
+  return {
+    [code]: { label: dictLabel('auth_status', code), color: AUTH_COLORS[code] ?? 'warning' },
+  };
+}
+
+export function probeMapping(ok: boolean | null): StatusMapping {
+  return ok === null
+    ? { null: { label: t.probeUnknown, color: 'default' } }
+    : {
+        [String(ok)]: {
+          label: dictLabel('last_probe_ok', String(ok)),
+          color: ok ? 'success' : 'error',
+        },
+      };
+}
+
+export function pidStatusMapping(code: string): StatusMapping {
+  return { [code]: { label: pidStatusLabel(code), color: PID_COLORS[code] ?? 'default' } };
+}
+
+/** 授权不正常或最近一次探测失效的账号要人处理。 */
+export function needsAttention(row: UnionAccount): boolean {
+  return row.auth_status !== 'active' || row.last_probe_ok === false;
+}
+
+/** 要处理的排在前面，其余保持服务端给的顺序。 */
+export function attentionFirst(rows: readonly UnionAccount[]): UnionAccount[] {
+  return [...rows.filter(needsAttention), ...rows.filter((row) => !needsAttention(row))];
+}
+
 export function platformLabel(code: string): string {
   return dictName('platform', code) ?? code;
 }
@@ -43,13 +86,13 @@ export function platformLabel(code: string): string {
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const two = (value: number): string => String(value).padStart(2, '0');
 
-/** YYYY-MM-DD HH:mm（北京时间）；null 显示破折号，读不懂的原样显示。 */
+/** YYYY-MM-DD HH:mm:ss（北京时间）；null 显示破折号，读不懂的原样显示。 */
 export function beijingTime(iso: string | null | undefined): string {
   if (iso === null || iso === undefined) return t.dash;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const date = new Date(ms + BEIJING_OFFSET_MS);
-  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
+  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())} ${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
 }
 
 /**
@@ -87,6 +130,11 @@ export const codeOf = (error: unknown): number | undefined =>
 export const isNetwork = (error: unknown): boolean =>
   !(error instanceof AdminApiError) || error.kind !== 'api';
 
+/** 写请求没有得到确定的结果：断网、读不懂的响应、服务端 5xx。 */
+export const outcomeUnknown = (error: unknown): boolean =>
+  isNetwork(error) ||
+  (error instanceof AdminApiError && (error.httpStatus >= 500 || error.code === 50000));
+
 /** 只接受 http(s) 地址作为授权页面，其他（如 javascript:）一律不打开。 */
 export function safeAuthUrl(raw: string): string | undefined {
   try {
@@ -96,6 +144,10 @@ export function safeAuthUrl(raw: string): string | undefined {
     return undefined;
   }
 }
+
+/** 对话框里的提示框颜色：结果未知不是失败。 */
+export const refusalType = (text: string): 'error' | 'warning' =>
+  text === t.networkUnknown ? 'warning' : 'error';
 
 /** Form.Item 的错误态：有提示时标红并把提示放在字段下方（.ant-form-item-explain-error）。 */
 export function fieldStatus(error: string | undefined): {

@@ -1,15 +1,12 @@
 import type { Schema } from '@couli/contracts-ts';
-import {
-  ClockCircleOutlined,
-  FileOutlined,
-  UploadOutlined,
-  WarningOutlined,
-} from '@ant-design/icons';
+import { FileOutlined } from '@ant-design/icons';
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Checkbox, Flex, List, Modal, Space, Typography, Upload, theme } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
+import { DIALOG, DIALOG_BODY } from '../../components/dialog/index.ts';
+import { StatusTag } from '../../components/status-tag/index.ts';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
-import { currentLabel, time, type Version } from './model.ts';
+import { FILE_STATUS, currentLabel, time, type Version } from './model.ts';
 import { builtinRow, Preview } from './Preview.tsx';
 import {
   SourceFields,
@@ -18,8 +15,7 @@ import {
   validSourceUrl,
   type SourceValues,
 } from './SourceFields.tsx';
-import { StatusTag } from './StatusTag.tsx';
-import { errorFields, uploadErrorMessage } from './upload-error.ts';
+import { errorFields, uploadErrorMessage, writeErrorMessage } from './upload-error.ts';
 import type { UploadDialogProps } from './upload-types.ts';
 
 type CleanedUpload = Schema<'AdminPlatformIconUpload'>;
@@ -132,7 +128,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
       } else if (fields.includes('sanitized_confirmed')) {
         setConfirmed(false);
         setUnconfirmed(true);
-      } else setSaveError(t.writeFailed);
+      } else setSaveError(writeErrorMessage(cause, t.saveUnknown));
     } finally {
       operation.current = undefined;
       if (active.current) setBusy(undefined);
@@ -152,7 +148,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
       }}
     >
       <Button
-        size={file ? 'small' : 'middle'}
+        {...(file ? { size: 'small' as const } : {})}
         disabled={busy !== undefined}
         icon={!file ? <FileOutlined aria-hidden /> : undefined}
       >
@@ -160,16 +156,20 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
       </Button>
     </Upload>
   );
+  const small = { fontSize: token.fontSizeSM } as const;
   return (
     <Modal
       open
       centered
-      width={preview ? 720 : 640}
+      width={preview ? DIALOG.table : DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={
         <div>
           {t.uploadTitle(t.names[icon.key])}
-          <div style={{ fontSize: 12, fontWeight: 400, color: token.colorTextSecondary }}>
-            {t.uploadSubtitle(t.names[icon.key], icon.key, currentLabel(icon))}
+          <div>
+            <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
+              {t.uploadSubtitle(t.names[icon.key], icon.key, currentLabel(icon))}
+            </Typography.Text>
           </div>
         </div>
       }
@@ -180,7 +180,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
       footer={
         <Flex justify={preview ? 'space-between' : 'end'} align="center" gap={12} wrap>
           {preview && (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={small}>
               {t.saveNote((icon.latest_version ?? 0) + 1)}
             </Typography.Text>
           )}
@@ -188,11 +188,13 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             <Button disabled={busy === 'save'} onClick={close}>
               {t.cancel}
             </Button>
+            {/* Two buttons, not one reused: antd's loading icon of the first would linger. */}
             {preview ? (
               <Button
+                key="save"
                 type="primary"
                 disabled={busy !== undefined || expired || (preview.sanitized && !confirmed)}
-                aria-busy={busy === 'save'}
+                loading={busy === 'save'}
                 onClick={() => {
                   void save();
                 }}
@@ -201,9 +203,10 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
               </Button>
             ) : (
               <Button
+                key="upload"
                 type="primary"
                 disabled={!file || busy !== undefined || Boolean(uploadError)}
-                aria-busy={busy === 'upload'}
+                loading={busy === 'upload'}
                 onClick={() => {
                   void upload();
                 }}
@@ -215,35 +218,29 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
         </Flex>
       }
     >
-      <Flex vertical gap={16} style={{ paddingTop: 16, paddingBottom: 8 }}>
+      <Flex vertical gap={16}>
         {file ? (
           <Flex
             align="center"
             gap={12}
             style={{
-              border: `1px solid ${uploadError ? token.colorError : token.colorBorderSecondary}`,
+              border: `${token.lineWidth}px solid ${uploadError ? token.colorError : token.colorBorderSecondary}`,
               borderRadius: token.borderRadius,
-              padding: 12,
+              padding: token.paddingSM,
             }}
           >
             <FileOutlined aria-hidden style={{ color: token.colorTextSecondary }} />
             <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
               <div>{file.name}</div>
-              <Typography.Text ellipsis type="secondary" style={{ fontSize: 12, width: '100%' }}>
+              <Typography.Text ellipsis type="secondary" style={{ ...small, width: '100%' }}>
                 {preview
-                  ? `${t.cleanedSize(file.size, preview.bytes)} · ${preview.format.toUpperCase()} · ${t.previewExpires(time(preview.expires_at))}`
+                  ? `${t.cleanedSize(file.size, preview.bytes)} · ${preview.format.toUpperCase()} · ${t.previewExpires(time(preview.expires_at).slice(5))}`
                   : `${t.fileSize(file.size)} · ${file.type === 'image/png' || /\.png$/i.test(file.name) ? 'PNG' : 'SVG'}`}
               </Typography.Text>
             </div>
-            {preview?.sanitized && <StatusTag tone="warning">{t.cleaned}</StatusTag>}
-            {uploadError && <StatusTag tone="error">{t.failedTag}</StatusTag>}
-            {busy === 'upload' ? (
-              <StatusTag>
-                <ClockCircleOutlined aria-hidden /> {t.uploading}
-              </StatusTag>
-            ) : (
-              chooser
-            )}
+            {preview?.sanitized && <StatusTag value="cleaned" mapping={FILE_STATUS} />}
+            {uploadError && <StatusTag value="failed" mapping={FILE_STATUS} />}
+            {busy === 'upload' ? <StatusTag value="uploading" mapping={FILE_STATUS} /> : chooser}
           </Flex>
         ) : (
           <Flex
@@ -251,64 +248,42 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             align="center"
             gap={8}
             style={{
-              padding: 24,
-              border: `1px dashed ${token.colorBorder}`,
+              padding: token.paddingLG,
+              border: `${token.lineWidth}px dashed ${token.colorBorder}`,
               borderRadius: token.borderRadius,
               background: token.colorBgLayout,
             }}
           >
-            <UploadOutlined aria-hidden style={{ fontSize: 20, color: token.colorTextSecondary }} />
             {chooser}
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Typography.Text type="secondary" style={small}>
               {t.noFile}
             </Typography.Text>
           </Flex>
         )}
         {busy === 'upload' && (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={small}>
             {t.discardUpload}
           </Typography.Text>
         )}
         {uploadError && (
-          <Flex vertical gap={16}>
-            <Typography.Text role="alert" type="danger" style={{ fontSize: 12, marginTop: -12 }}>
-              <WarningOutlined aria-hidden /> {uploadError}
-            </Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t.notUploaded}
-            </Typography.Text>
-          </Flex>
+          <Alert type="error" showIcon message={uploadError} description={t.notUploaded} />
         )}
-        {saveError && <Alert type="error" showIcon message={saveError} />}
         {preview ? (
           <>
             {preview.sanitized && (
-              <Alert
-                type="warning"
-                showIcon
-                icon={<WarningOutlined aria-hidden style={{ fontSize: 14, marginTop: 4 }} />}
-                message={<Typography.Text strong>{t.sanitized}</Typography.Text>}
-                description={t.sanitizedBody}
-                style={{
-                  border: 0,
-                  padding: 12,
-                  background: 'var(--color-status-warning-background)',
-                }}
-              />
+              <Alert type="warning" showIcon message={t.sanitized} description={t.sanitizedBody} />
             )}
             <Flex vertical gap={8}>
               <Typography.Text strong>{t.cleanedPreview}</Typography.Text>
               <Preview
                 iconKey={icon.key}
                 rows={[{ label: t.cleanedRow, url: preview.url }, builtinRow(icon.key)]}
-                large
               />
             </Flex>
             {preview.sanitized && (
-              <Flex vertical gap={2}>
+              <Flex vertical gap={4}>
                 <Checkbox
                   checked={confirmed}
-                  style={{ fontWeight: 600 }}
                   disabled={busy !== undefined}
                   aria-describedby={hintId}
                   onChange={(event) => {
@@ -321,7 +296,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
                 <Typography.Text
                   id={hintId}
                   type={unconfirmed ? 'danger' : 'secondary'}
-                  style={{ fontSize: 12, paddingLeft: 24 }}
+                  style={{ ...small, paddingInlineStart: token.paddingLG }}
                 >
                   {unconfirmed ? t.unconfirmed : t.confirmPreviewHint}
                 </Typography.Text>
@@ -338,28 +313,35 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
                 disabled={busy !== undefined}
                 invalid={invalidSource}
               />
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <Typography.Text type="secondary" style={small}>
                 {t.draftNote}
               </Typography.Text>
             </Flex>
           </>
         ) : (
-          <div>
+          <Flex vertical gap={8}>
             <Typography.Text strong>{t.requirements}</Typography.Text>
+            <Alert role="note" type="warning" showIcon message={t.uploadWarning} />
             <List
               split={false}
-              style={{ marginTop: 8, paddingLeft: 20 }}
+              style={{ paddingInlineStart: token.padding }}
               dataSource={[...t.uploadRules]}
               renderItem={(rule) => (
                 <List.Item
-                  style={{ display: 'list-item', listStyle: 'disc', padding: 0, marginBottom: 4 }}
+                  style={{
+                    display: 'list-item',
+                    listStyle: 'disc',
+                    padding: 0,
+                    marginBottom: token.marginXXS,
+                  }}
                 >
                   {rule}
                 </List.Item>
               )}
             />
-          </div>
+          </Flex>
         )}
+        {saveError && <Alert type={expired ? 'error' : 'warning'} showIcon message={saveError} />}
       </Flex>
     </Modal>
   );

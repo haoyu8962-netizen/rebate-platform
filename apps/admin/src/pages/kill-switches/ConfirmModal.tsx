@@ -1,24 +1,33 @@
-// Change confirmation (design-hifi AdmSwitchOff): what changes, its effect, the optional
-// operation note (≤200 characters, sent with the change) and the step-up that follows. Nothing is
-// written here; 【验证并…】 hands over to the totp step-up.
-import { SafetyOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Input, Modal, Radio, Typography, theme } from 'antd';
+// Change confirmation: what changes, what the chosen direction does, and the optional operation
+// note (≤200 characters, sent with the change). Nothing is written here; 【验证并…】 hands over to
+// the totp step-up.
+import {
+  Alert,
+  Button,
+  Descriptions,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Radio,
+  Typography,
+  theme,
+} from 'antd';
 import { useId, useRef, useState, type ReactElement } from 'react';
+import { DIALOG, DIALOG_BODY, DIALOG_PROPS } from '../../components/dialog/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { killSwitchesTexts as t } from '../../texts/kill-switches.ts';
 import {
-  displayName,
+  changeImpact,
+  changeTitle,
   currentLabel,
-  impactOf,
+  currentOf,
+  displayName,
   isStopping,
   isUnconnected,
-  neverWritten,
-  rawCurrentLabel,
-  rawLabel,
-  stateLabel,
   targetLabel,
+  unsetNote,
   verbOf,
-  currentOf,
   type SwitchRow,
   type SwitchValue,
 } from './model.ts';
@@ -49,97 +58,87 @@ export function ConfirmModal({
   // Uncontrolled: the note never round-trips through page state on every keystroke.
   const reason = useRef('');
   const [tooLong, setTooLong] = useState(false);
-  /** The note holds text now: Esc keeps the dialog (F1-08cv). */
+  /** The note holds text now, or another option was picked: Esc keeps the dialog (F1-08cv). */
   const [filled, setFilled] = useState(false);
-  const name = displayName(row.key);
-  const verb = verbOf(row, next);
-  const current = currentOf(row);
-  const from = currentLabel(row);
-  const to = targetLabel(row, next);
-  // F1-10kd: never written: say what is in force now (its default, or nothing) and that this is
-  // the first setting; the raw value line never shows 「null」.
-  const rawFrom = rawCurrentLabel(row);
+  const [opened] = useState(next);
   // F1-08ct: nothing reads the switch yet, so no line may say that the change takes effect.
   const unconnected = isUnconnected(row.key);
-  const unsetLine = !neverWritten(row)
-    ? null
-    : unconnected
-      ? t.unconnected.unset
-      : row.default === null
-        ? t.unsetNoDefault
-        : t.unsetByDefault(stateLabel(row, row.default));
-  const impact = impactOf(row.key);
-  const turningOff = isStopping(row, next);
-  const label = (text: string) => (
-    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-      {text}
-    </Typography.Text>
-  );
+  const unset = unsetNote(row);
+  const small = { fontSize: token.fontSizeSM } as const;
   return (
     <Modal
+      {...DIALOG_PROPS}
       open
-      centered
-      width={640}
-      title={unconnected ? t.unconnected.confirmTitle(name) : t.confirmTitle(verb, name)}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
+      title={changeTitle(row, next)}
       destroyOnHidden
-      maskClosable={false}
-      keyboard={!filled}
+      keyboard={!filled && next === opened}
       onCancel={onCancel}
       footer={
         <Flex justify="end" gap={8}>
           <Button onClick={onCancel}>{t.cancel}</Button>
           <Button
-            type={turningOff ? 'default' : 'primary'}
-            danger={turningOff}
+            type="primary"
+            danger={!unconnected && isStopping(row, next)}
             disabled={tooLong}
-            icon={<SafetyOutlined aria-hidden />}
             onClick={() => onConfirm(reason.current)}
           >
-            {unconnected ? t.unconnected.submit : t.submit(verb)}
+            {unconnected ? t.unconnected.submit : t.submit(verbOf(row, next))}
           </Button>
         </Flex>
       }
     >
-      <Flex vertical gap={16} style={{ paddingTop: 8 }}>
-        <Typography.Paragraph style={{ margin: 0 }}>
-          {unconnected ? t.unconnected.effect : t.effect(verb, name)}
-          {impact === null ? null : impact}
-        </Typography.Paragraph>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 12,
-            padding: 16,
-            borderRadius: token.borderRadius,
-            background: token.colorFillQuaternary,
-          }}
-        >
-          <Flex vertical gap={2}>
-            {label(t.feature)}
-            <Typography.Text strong>{name}</Typography.Text>
-            <Typography.Text style={{ fontFamily: token.fontFamilyCode, fontSize: 12 }}>
-              {row.key}
-            </Typography.Text>
-          </Flex>
-          <Flex vertical gap={2}>
-            {label(t.change)}
-            <Typography.Text strong>{`${from} → ${to}`}</Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t.valueChange(rawFrom, rawLabel(next))}
-            </Typography.Text>
-          </Flex>
-        </div>
-        {unsetLine === null ? null : (
-          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-            {unsetLine}
-          </Typography.Text>
-        )}
+      <Flex vertical gap={16} style={{ paddingTop: token.paddingXS }}>
+        <Descriptions
+          column={1}
+          size="small"
+          colon={false}
+          styles={{ label: { width: 72, flex: 'none' } }}
+          items={[
+            {
+              key: 'target',
+              label: t.target,
+              children: (
+                <Flex vertical>
+                  <Typography.Text strong>{displayName(row.key)}</Typography.Text>
+                  {displayName(row.key) === row.key ? null : (
+                    <Typography.Text
+                      type="secondary"
+                      style={{ ...small, fontFamily: token.fontFamilyCode }}
+                    >
+                      {row.key}
+                    </Typography.Text>
+                  )}
+                </Flex>
+              ),
+            },
+            {
+              key: 'change',
+              label: t.change,
+              children: (
+                <Flex vertical>
+                  <Typography.Text strong>
+                    {`${currentLabel(row)} → ${targetLabel(row, next)}`}
+                  </Typography.Text>
+                  {unset === null ? null : (
+                    <Typography.Text type="secondary" style={small}>
+                      {unset}
+                    </Typography.Text>
+                  )}
+                </Flex>
+              ),
+            },
+            {
+              key: 'effective',
+              label: t.effectiveAt,
+              children: unconnected ? t.unconnected.effect : t.effective,
+            },
+          ]}
+        />
         {row.value_type === 'enum' ? (
-          <Flex vertical gap={6}>
-            <Typography.Text id={optionsId} strong>
-              {t.newValue}
-            </Typography.Text>
+          <Flex vertical gap={8}>
+            <Typography.Text id={optionsId}>{t.newValue}</Typography.Text>
             <Radio.Group
               aria-labelledby={optionsId}
               value={typeof next === 'string' ? next : null}
@@ -147,7 +146,7 @@ export function ConfirmModal({
             >
               <Flex vertical gap={8}>
                 {(row.options ?? []).map((option) => (
-                  <Radio key={option} value={option} disabled={option === current}>
+                  <Radio key={option} value={option} disabled={option === currentOf(row)}>
                     <EnumText option={option} />
                   </Radio>
                 ))}
@@ -155,60 +154,38 @@ export function ConfirmModal({
             </Radio.Group>
           </Flex>
         ) : null}
-        {/* 后台体验 N-3：字数计数画在文本框下方框外，底部留出一行高，不被下方提示条压住。 */}
-        <Flex
-          vertical
-          gap={6}
-          style={{ paddingBottom: Math.ceil(token.fontSize * token.lineHeight) }}
-        >
-          <Typography.Text id={reasonId} style={{ fontSize: 12 }}>
-            {t.reasonLabel}
-          </Typography.Text>
-          <Input.TextArea
-            aria-labelledby={reasonId}
-            defaultValue=""
-            aria-invalid={tooLong ? true : undefined}
-            showCount
-            count={{ max: REASON_MAX, strategy: rawCodePointLength }}
-            status={tooLong ? 'error' : ''}
-            rows={3}
-            placeholder={t.reasonPlaceholder}
-            onChange={(event) => {
-              reason.current = event.target.value;
-              setFilled(event.target.value !== '');
-              setTooLong(rawCodePointLength(event.target.value) > REASON_MAX);
-            }}
-          />
-        </Flex>
         <Alert
           role="note"
-          type="warning"
+          type={unconnected ? 'info' : 'warning'}
           showIcon
-          style={{
-            border: 0,
-            alignItems: 'flex-start',
-            background: 'var(--color-status-warning-background)',
-          }}
-          message={
-            <Flex vertical gap={4}>
-              <Typography.Text strong style={{ color: token.colorWarning }}>
-                {t.alertTitle}
-              </Typography.Text>
-              <Typography.Text>
-                {t.alertBody(name, row.key, rawFrom, rawLabel(next))}
-                {unconnected ? t.unconnected.alertNote : null}
-              </Typography.Text>
-            </Flex>
-          }
+          message={t.impact}
+          description={changeImpact(row, next)}
         />
-        <Flex vertical gap={4}>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            <SafetyOutlined aria-hidden /> {unconnected ? t.unconnected.stepUpHint : t.stepUpHint}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {t.permissionLine(row.permissions.join(' / '))}
-          </Typography.Text>
-        </Flex>
+        <Form layout="vertical" component={false}>
+          {/* The counter is drawn below the box: the margin keeps it inside the dialog. */}
+          <Form.Item
+            label={t.reasonLabel}
+            htmlFor={reasonId}
+            style={{ marginBottom: 24 }}
+            {...(tooLong ? { validateStatus: 'error', help: t.reasonTooLong(REASON_MAX) } : {})}
+          >
+            <Input.TextArea
+              id={reasonId}
+              defaultValue=""
+              aria-invalid={tooLong ? true : undefined}
+              showCount
+              count={{ max: REASON_MAX, strategy: rawCodePointLength }}
+              status={tooLong ? 'error' : ''}
+              rows={3}
+              placeholder={t.reasonPlaceholder}
+              onChange={(event) => {
+                reason.current = event.target.value;
+                setFilled(event.target.value !== '');
+                setTooLong(rawCodePointLength(event.target.value) > REASON_MAX);
+              }}
+            />
+          </Form.Item>
+        </Form>
       </Flex>
     </Modal>
   );

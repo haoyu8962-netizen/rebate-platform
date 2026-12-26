@@ -11,17 +11,19 @@
 //   关闭、【取消】换成【去列表核对】，再按【批准核销】即原样重试（重新验证）；之后遇 40901 / 5xx 仍结果未知，
 //   拿到确定的回答才解除。
 // - 带外壳的结果未定（5xx、40901）：沿用原 Idempotency-Key。
-// - 以上结果未定都提示失败，并先重新读取候选单列表；读回前【批准核销】不可用，读回仍待批准才放开，已不是待批准
+// - 以上结果未定都提示可能已经生效，并先重新读取候选单列表；读回前【批准核销】不可用，读回仍待批准才放开，已不是待批准
 //   （或已不在）就交回页面提示并刷新、不再提交。20902 同样交回页面。任何失败都不自动重发。
 import { Alert, Button, Descriptions, Flex, Modal, Typography, theme } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
+import { DIALOG_BODY, DIALOG_PROPS, useRevealNotices } from '../../components/dialog/index.ts';
 import { plannedButtonProps } from '../../components/planned/index.ts';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { adjustmentsTexts } from '../../texts/adjustments.ts';
 import { stepUpTexts } from '../../texts/step-up.ts';
 import { WRITEOFFS_URL, money, type Writeoff, type WriteoffPage } from './model.ts';
 import { useAdjustmentWrite } from './useAdjustmentWrite.tsx';
+import { WriteNotices } from './WriteNotices.tsx';
 import { useRead } from './useRead.ts';
 import { userWithdrawalsRoute } from '../withdrawals/prefill.ts';
 import {
@@ -38,6 +40,9 @@ const w = adjustmentsTexts.writeoffApprove;
 const s = w.summary;
 /** The approval body: always exactly {} (the same object on every resend). */
 const APPROVE_BODY: ApproveRequest = {};
+
+/** Between DIALOG.form and DIALOG.table: whole ids beside their labels on one line. */
+const WIDTH = 640;
 
 /** Largest page the contract allows: the member's candidates are read in one page. */
 const CHECK_PAGE_SIZE = 200;
@@ -140,6 +145,12 @@ export function WriteoffApproveDialog({
   const locked = approval.busy || rechecking;
   /** The approval got no reply in the unified envelope: the dialog cannot be closed, only checked. */
   const unknown = approval.unknown;
+  const content = useRef<HTMLDivElement>(null);
+  useRevealNotices(content, {
+    covered: approval.busy,
+    unknown: unknown || approval.undetermined,
+    error: writeError ?? (frozenRefused ? w.frozenPending : undefined),
+  });
 
   const approve = () => {
     if (locked || approval.phoneMissing || planned) return;
@@ -186,56 +197,64 @@ export function WriteoffApproveDialog({
     </Button>,
   ];
 
+  const frozenNotice = (
+    <Alert
+      type="error"
+      showIcon
+      message={w.frozenPending}
+      action={<Link to={userWithdrawalsRoute(item.user_id)}>{w.toWithdrawals}</Link>}
+    />
+  );
+
   return (
     <Modal
       open
-      width={560}
+      {...DIALOG_PROPS}
+      width={WIDTH}
+      styles={{ body: DIALOG_BODY }}
       title={w.title}
-      maskClosable={false}
       keyboard={!approval.busy && !unknown}
       closable={!unknown}
       destroyOnHidden
       footer={footer}
       onCancel={close}
     >
-      <Flex vertical gap={16}>
-        {/* 后台体验 N-1: the frozen notice comes first, before the consequence (the entry stays usable). */}
-        {current.approve_blocked || frozenRefused ? (
-          <Alert
-            type="error"
-            showIcon
-            message={w.frozenPending}
-            action={<Link to={userWithdrawalsRoute(item.user_id)}>{w.toWithdrawals}</Link>}
-          />
-        ) : null}
-        <Alert type="warning" showIcon role="note" message={w.consequence} />
+      <Flex vertical gap={16} ref={content}>
+        {/* 后台体验 N-1: known from the list, it comes first, before the consequence (the entry
+            stays usable); a refusal shows it above the buttons instead. */}
+        {current.approve_blocked && !frozenRefused ? frozenNotice : null}
         <Descriptions
           bordered
           size="small"
           column={1}
           items={[
-            { key: 'id', label: s.id, children: <span style={code}>{current.id}</span> },
-            { key: 'user', label: s.user, children: <span style={code}>{current.user_id}</span> },
-            { key: 'since', label: s.since, children: current.negative_since },
-            { key: 'days', label: s.days, children: String(current.negative_days) },
-            {
-              key: 'candidate',
-              label: s.candidate,
-              children: <span style={amount}>{money(current.candidate_fen)}</span>,
-            },
             {
               key: 'available',
               label: s.available,
-              children: <span style={amount}>{money(current.available_fen)}</span>,
+              children: (
+                <Typography.Text strong style={amount}>
+                  {money(current.available_fen)}
+                </Typography.Text>
+              ),
             },
             {
               key: 'frozen',
               label: s.frozen,
               children: <span style={amount}>{money(current.frozen_fen)}</span>,
             },
+            {
+              key: 'candidate',
+              label: s.candidate,
+              children: <span style={amount}>{money(current.candidate_fen)}</span>,
+            },
+            { key: 'since', label: s.since, children: current.negative_since },
+            { key: 'days', label: s.days, children: String(current.negative_days) },
+            { key: 'id', label: s.id, children: <span style={code}>{current.id}</span> },
+            { key: 'user', label: s.user, children: <span style={code}>{current.user_id}</span> },
           ]}
         />
         <Typography.Text type="secondary">{w.amountNotice}</Typography.Text>
+        <Alert type="warning" showIcon role="note" message={w.consequence} />
         {rechecking && reread.status === 'failed' ? (
           <Flex align="center" gap={8}>
             <Typography.Text type="danger">{w.checkFailed}</Typography.Text>
@@ -254,8 +273,17 @@ export function WriteoffApproveDialog({
             <Alert type="warning" showIcon message={stepUpTexts.verifyPhoneMissing} />
           </div>
         ) : null}
-        {unknown ? <Alert type="warning" showIcon message={w.unknown} /> : null}
-        {writeError === undefined ? null : <Alert type="error" showIcon message={writeError} />}
+        {frozenRefused ? frozenNotice : null}
+        <WriteNotices
+          unknown={
+            unknown
+              ? w.unknown
+              : approval.undetermined
+                ? adjustmentsTexts.write.unsettled
+                : undefined
+          }
+          error={writeError}
+        />
       </Flex>
       {approval.stepUp}
     </Modal>

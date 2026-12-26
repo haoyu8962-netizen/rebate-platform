@@ -1,12 +1,17 @@
 import { expect, it, vi } from 'vitest';
+import { AdminApiError } from '../../providers/data/index.ts';
+import { usersTexts } from '../../texts/users.ts';
 import {
   RISK_STATES,
   detailUserIdOf,
   listSearchOf,
   nextHanded,
+  pageOf,
+  revealErrorText,
   riskLabel,
   type UserDetail,
 } from './model.ts';
+import { failureOf } from './relations/parts.tsx';
 
 // BR-TEXT-25: risk state names are compared with the console dictionary's default file itself.
 const loaded = import.meta.glob<{ readonly texts: Readonly<Record<string, string>> }>(
@@ -61,4 +66,22 @@ it('[AC-F1-08czi-UNIT#1] 风控状态名取后台字典，字典里没有的状�
   } finally {
     warn.mockRestore();
   }
+});
+
+it('地址里的页码只认不小于 1 的整数，其余都是第 1 页', () => {
+  expect(pageOf('3')).toBe(3);
+  for (const value of [undefined, '', '0', '-1', '1.5', 'x']) expect(pageOf(value)).toBe(1);
+});
+
+it('写操作断网或 5xx 提示结果未知，服务端明确拒绝仍提示原来的失败', () => {
+  const error = (kind: 'network' | 'http' | 'api', code: number, httpStatus: number) =>
+    new AdminApiError({ kind, code, httpStatus, msg: '', data: null });
+  const r = usersTexts.relations;
+  for (const cause of [error('network', 0, 0), error('http', 0, 502), error('api', 50000, 500)]) {
+    expect(failureOf(cause)).toEqual({ unknown: true, text: r.unknown });
+    expect(revealErrorText(cause)).toBe(usersTexts.reveal.unknown);
+  }
+  expect(failureOf(error('api', 10403, 403))).toEqual({ unknown: false, text: r.forbidden });
+  expect(failureOf(error('api', 20001, 400))).toEqual({ unknown: false, text: r.failed });
+  expect(revealErrorText(error('api', 10403, 403))).toBe(usersTexts.reveal.forbidden);
 });

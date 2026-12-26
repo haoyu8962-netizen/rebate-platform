@@ -4,11 +4,17 @@
 // 前端先查）。不走二次验证（BR-ID-34 把 ADMIN_RESTORE 归 none，D10-3425 ①）。请求由页面发出；
 // 结果未知时（D10-1731 / D10-1739）备注锁定为已发出的那份，只给【原样重试】（同键同体）与核对
 // 入口，不出【确认恢复】。请求体只有可选 note，金额从不由控制台发送。
-import { Alert, Button, Flex, Input, Modal, Typography, theme } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { Alert, Button, Flex, Modal, Typography } from 'antd';
+import { useState, type ReactElement } from 'react';
+import {
+  DIALOG,
+  DIALOG_BODY,
+  DIALOG_PROPS,
+  NoteField,
+  useDiscard,
+} from '../../components/dialog/index.ts';
 import { reconTexts } from '../../texts/recon.ts';
 import { NOTE_MAX, money, noteLength } from './model.ts';
-import { CountRoom } from './CountRoom.tsx';
 
 const t = reconTexts.restore;
 
@@ -59,8 +65,6 @@ export function RestoreModal({
   onRetry,
   onCheck,
 }: RestoreModalProps): ReactElement {
-  const { token } = theme.useToken();
-  const errorId = useId();
   const [note, setNote] = useState('');
   const [invalid, setInvalid] = useState(false);
   const shownError = invalid ? t.invalid : fieldError;
@@ -78,15 +82,18 @@ export function RestoreModal({
     onSubmit(trimmed === '' ? undefined : trimmed);
   };
 
-  const cancel = () => {
-    if (!busy) onCancel();
-  };
+  // What was sent with an unknown outcome, or can no longer be sent, is not input to lose.
+  const dirty = note.trim() !== '' && !busy && !unknown && canSubmit;
+  const discard = useDiscard({
+    dirty,
+    disabled: busy,
+    text: t.cancel,
+    onClose: onCancel,
+  });
 
   const footer = unknown ? (
     <Flex justify="end" gap={8}>
-      <Button disabled={busy} onClick={cancel}>
-        {t.cancel}
-      </Button>
+      {discard.button}
       <Button disabled={busy} onClick={() => !busy && onCheck()}>
         {t.check}
       </Button>
@@ -96,9 +103,7 @@ export function RestoreModal({
     </Flex>
   ) : (
     <Flex justify="end" gap={8}>
-      <Button disabled={busy} onClick={cancel}>
-        {t.cancel}
-      </Button>
+      {discard.button}
       <Button type="primary" loading={busy} disabled={!canSubmit} onClick={submit}>
         {t.submit}
       </Button>
@@ -108,16 +113,16 @@ export function RestoreModal({
   return (
     <Modal
       open
-      centered
-      width={520}
+      {...DIALOG_PROPS}
+      width={DIALOG.form}
+      styles={{ body: DIALOG_BODY }}
       title={t.title}
       destroyOnHidden
-      maskClosable={false}
-      onCancel={cancel}
+      keyboard={!dirty}
+      onCancel={discard.close}
       footer={footer}
     >
-      <Flex vertical gap={12} style={{ paddingTop: token.paddingXS }}>
-        <Alert role="note" type="warning" showIcon message={t.note} />
+      <Flex vertical gap={16}>
         <Flex vertical gap={4}>
           <Typography.Text type="secondary" style={{ wordBreak: 'break-all' }}>
             {t.target(reconDiffId)}
@@ -128,29 +133,21 @@ export function RestoreModal({
             {t.expected(money(expectedFen))}
           </Typography.Text>
         </Flex>
-        <CountRoom>
-          <Input.TextArea
-            aria-label={t.label}
-            aria-invalid={shownError === undefined ? undefined : true}
-            aria-describedby={shownError === undefined ? undefined : errorId}
-            value={note}
-            rows={3}
-            showCount
-            count={{ max: NOTE_MAX, strategy: noteLength }}
-            status={shownError === undefined ? '' : 'error'}
-            placeholder={t.placeholder}
-            disabled={busy || unknown}
-            onChange={(event) => {
-              setNote(event.target.value);
-              if (invalid) setInvalid(noteTooLong(event.target.value));
-            }}
-          />
-        </CountRoom>
-        {shownError === undefined ? null : (
-          <Typography.Text id={errorId} type="danger">
-            {shownError}
-          </Typography.Text>
-        )}
+        <Alert role="note" type="warning" showIcon message={t.note} />
+        <NoteField
+          label={t.label}
+          placeholder={t.placeholder}
+          value={note}
+          max={NOTE_MAX}
+          count={noteLength}
+          error={shownError}
+          disabled={busy}
+          locked={unknown}
+          onChange={(value) => {
+            setNote(value);
+            if (invalid) setInvalid(noteTooLong(value));
+          }}
+        />
         {unknown ? (
           <Alert
             type="warning"
