@@ -77,8 +77,8 @@ export const configCenterTexts = {
   reload: '重新读取',
   retry: '重试',
   drawer: {
-    editTitle: (name: string): string => `编辑配置 · ${name}`,
-    viewTitle: (name: string): string => `查看配置 · ${name}`,
+    editTitle: (name: string): string => `编辑配置：${name}`,
+    viewTitle: (name: string): string => `查看配置：${name}`,
     description: '说明',
     key: '键',
     current: '当前值',
@@ -186,7 +186,7 @@ export const configCenterTexts = {
     rollbackStepUp: '验证并回滚',
   },
   batchDrawer: {
-    title: (group: string): string => `批量修改 · ${group}`,
+    title: (group: string): string => `批量修改：${group}`,
     scope: '修改范围',
     scopes: {
       'config.general': '普通配置',

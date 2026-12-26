@@ -224,7 +224,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             align="center"
             gap={12}
             style={{
-              border: `${token.lineWidth}px solid ${uploadError ? token.colorError : token.colorBorderSecondary}`,
+              background: uploadError ? token.colorErrorBg : token.colorFillQuaternary,
               borderRadius: token.borderRadius,
               padding: token.paddingSM,
             }}
@@ -249,9 +249,8 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
             gap={8}
             style={{
               padding: token.paddingLG,
-              border: `${token.lineWidth}px dashed ${token.colorBorder}`,
               borderRadius: token.borderRadius,
-              background: token.colorBgLayout,
+              background: token.colorFillQuaternary,
             }}
           >
             {chooser}

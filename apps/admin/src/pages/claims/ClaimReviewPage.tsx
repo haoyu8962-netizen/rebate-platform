@@ -151,7 +151,7 @@ function ReviewForbidden(): ReactElement {
 
 function StatusTag({ status }: { readonly status: string }): ReactElement {
   return (
-    <Tag color={statusTone(status)} style={{ marginInlineEnd: 0 }}>
+    <Tag bordered={false} color={statusTone(status)} style={{ marginInlineEnd: 0 }}>
       {statusLabel(status)}
     </Tag>
   );
@@ -159,7 +159,12 @@ function StatusTag({ status }: { readonly status: string }): ReactElement {
 
 function EvidenceTag({ level }: { readonly level: string | null }): ReactElement {
   return (
-    <Tag color={evidenceTone(level)} title={evidenceTitle(level)} style={{ marginInlineEnd: 0 }}>
+    <Tag
+      bordered={false}
+      color={evidenceTone(level)}
+      title={evidenceTitle(level)}
+      style={{ marginInlineEnd: 0 }}
+    >
       {evidenceText(level)}
     </Tag>
   );
@@ -486,7 +491,11 @@ function ItemEvidence({ item }: { readonly item: ClaimItem }): ReactElement {
       width: 96,
       // The server's verdict only; the strings are never compared here.
       render: (_, row) => (
-        <Tag color={row.matched ? 'success' : 'error'} style={{ marginInlineEnd: 0 }}>
+        <Tag
+          bordered={false}
+          color={row.matched ? 'success' : 'error'}
+          style={{ marginInlineEnd: 0 }}
+        >
           {row.matched ? t.review.matched : t.review.mismatched}
         </Tag>
       ),

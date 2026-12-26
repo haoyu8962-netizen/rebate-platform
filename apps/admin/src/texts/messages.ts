@@ -160,8 +160,8 @@ export const messagesTexts = {
   saved: (name: string): string => `已保存「${name}」的短信登记`,
   refusedNoReason: '服务端拒绝了这次操作。',
   drawer: {
-    editTitle: (name: string): string => `编辑短信 · ${name}`,
-    registerTitle: (name: string): string => `登记短信 · ${name}`,
+    editTitle: (name: string): string => `编辑短信：${name}`,
+    registerTitle: (name: string): string => `登记短信：${name}`,
     code: (code: string, variant: string): string => `${code} · ${variant}`,
     current: '当前生效',
     pending: '新配置',
@@ -206,7 +206,7 @@ export const messagesTexts = {
     invalid: '没有保存：内容不正确，请刷新后重试。',
   },
   test: {
-    title: (name: string): string => `测试发送 · ${name}`,
+    title: (name: string): string => `测试发送：${name}`,
     fresh: '新配置',
     current: '当前生效',
     to: '发送到',

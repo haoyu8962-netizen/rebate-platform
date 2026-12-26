@@ -311,7 +311,11 @@ function ClaimsList({ access }: ClaimsPageProps): ReactElement {
         row.evidence_level === null ? (
           evidenceText(null)
         ) : (
-          <Tag color={evidenceTone(row.evidence_level)} title={evidenceTitle(row.evidence_level)}>
+          <Tag
+            bordered={false}
+            color={evidenceTone(row.evidence_level)}
+            title={evidenceTitle(row.evidence_level)}
+          >
             {evidenceText(row.evidence_level)}
           </Tag>
         ),
@@ -320,7 +324,11 @@ function ClaimsList({ access }: ClaimsPageProps): ReactElement {
       key: 'status',
       title: t.columns.status,
       width: 136,
-      render: (_, row) => <Tag color={statusTone(row.status)}>{statusLabel(row.status)}</Tag>,
+      render: (_, row) => (
+        <Tag bordered={false} color={statusTone(row.status)}>
+          {statusLabel(row.status)}
+        </Tag>
+      ),
     },
     {
       key: 'actions',

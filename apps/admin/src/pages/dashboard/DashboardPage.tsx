@@ -86,7 +86,6 @@ const CARD = {
   style: { height: '100%' },
   styles: { body: { height: '100%' } },
 } as const;
-const VALUE = { fontSize: 28, lineHeight: '36px', fontWeight: 600 } as const;
 
 function SectionHeading({ title, hint }: { readonly title: string; readonly hint?: string }) {
   return (
@@ -112,7 +111,7 @@ function LinkCard(props: {
   const unbuilt = props.unbuilt === true;
   return (
     <Link to={props.to} state={state} aria-label={props.label} className="dashboard-card-link">
-      <Card {...CARD} hoverable className="admin-card-action">
+      <Card {...CARD} hoverable>
         <Flex vertical gap={4} style={{ height: '100%', position: 'relative' }}>
           {unbuilt ? null : (
             <ArrowRightOutlined
@@ -144,12 +143,7 @@ function TodoCardView({ card }: { readonly card: TodoCard }) {
   const { token } = theme.useToken();
   const text = t.todo.cards[card.key];
   const unbuilt = UNBUILT_TODO.has(card.key);
-  const color =
-    card.count === 0
-      ? token.colorTextSecondary
-      : unbuilt
-        ? token.colorText
-        : 'var(--color-status-warning-text)';
+  const color = card.count === 0 ? token.colorTextSecondary : token.colorText;
   return (
     <LinkCard
       to={card.route}
@@ -157,12 +151,7 @@ function TodoCardView({ card }: { readonly card: TodoCard }) {
       destination={text.destination}
       unbuilt={unbuilt}
     >
-      <Statistic
-        title={text.title}
-        value={card.count}
-        groupSeparator=","
-        valueStyle={{ ...VALUE, color }}
-      />
+      <Statistic title={text.title} value={card.count} groupSeparator="," valueStyle={{ color }} />
       {card.detail === undefined ? null : (
         <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
           {card.detail}
@@ -188,7 +177,6 @@ function OverviewCard(props: {
         }
         value={props.value}
         groupSeparator=","
-        valueStyle={VALUE}
       />
     </Card>
   );

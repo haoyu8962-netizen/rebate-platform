@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createAntdTheme } from '../../../../apps/admin/src/theme.ts';
-import { color, emulateSystemDark, mapping } from './fixtures.ts';
+import { antdOwn, color, emulateSystemDark, mapping } from './fixtures.ts';
 
 const moduleUrl = import.meta.url;
 // Vite's jsdom CSS handling can turn a .css?raw import into an empty module.
@@ -14,7 +14,12 @@ const tokenCss = readFileSync(
 // antd belongs to the admin package; resolve its installed copy without adding a test dependency.
 const { theme } = createRequire(new URL('../../../../apps/admin/package.json', moduleUrl))(
   'antd',
-) as { theme: { darkAlgorithm: unknown } };
+) as {
+  theme: {
+    darkAlgorithm: unknown;
+    getDesignToken(config: { algorithm?: unknown }): { colorBgContainer: string };
+  };
+};
 const sheets: HTMLStyleElement[] = [];
 let oldTheme: string | null;
 let oldStyle: string | null;
@@ -51,13 +56,16 @@ function check(mode: 'light' | 'dark', root: Element = document.documentElement)
     expect(style.getPropertyValue(variable).trim(), variable).toBe(leaf[key]);
     expect(result.token?.[name], name).toBe(leaf[key]);
   }
-  expect(result.components?.Menu?.itemSelectedBg).toBe(color.brand.subtle[key]);
-  expect(result.components?.Menu?.itemSelectedColor).toBe(color.brand.primary[key]);
-  expect(result.components?.Layout?.headerBg).toBe(color.background.surface[key]);
-  expect(result.components?.Layout?.bodyBg).toBe(color.background['admin-canvas'][key]);
+  for (const name of antdOwn) expect(result.token?.[name], name).toBeUndefined();
+  expect(result.components?.Menu?.itemSelectedBg).toBeUndefined();
+  expect(result.components?.Menu?.itemSelectedColor).toBeUndefined();
+  expect(result.components?.Layout?.bodyBg).toBeUndefined();
+  // The header is the same surface as antd's own containers.
+  const own = theme.getDesignToken(mode === 'dark' ? { algorithm: theme.darkAlgorithm } : {});
+  expect(result.components?.Layout?.headerBg).toBe(own.colorBgContainer);
 }
 
-it('[AC-F1-06zl-THEME#1] 显式深色使用 darkAlgorithm 与完整深色映射，切回浅色恢复原映射', () => {
+it('[AC-F1-06zl-THEME#1] 显式深色使用 darkAlgorithm 与深色品牌色，切回浅色恢复', () => {
   document.documentElement.setAttribute('data-theme', 'light');
   check('light');
   document.documentElement.setAttribute('data-theme', 'dark');

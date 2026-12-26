@@ -289,7 +289,7 @@ export function RulesTab(): ReactElement {
       title: t.columns.status,
       width: 96,
       render: (_, rule) => (
-        <Tag color={rule.status === 'enabled' ? 'success' : 'default'}>
+        <Tag bordered={false} color={rule.status === 'enabled' ? 'success' : 'default'}>
           {statusLabel(rule.status)}
         </Tag>
       ),

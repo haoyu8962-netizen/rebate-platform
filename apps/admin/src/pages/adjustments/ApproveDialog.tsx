@@ -350,7 +350,6 @@ export function ApproveDialog({
     >
       <Flex vertical gap={16} ref={content}>
         <Descriptions
-          bordered
           size="small"
           column={1}
           styles={{ label: LABEL }}
@@ -393,7 +392,6 @@ export function ApproveDialog({
           </Form.Item>
         </Form>
         <Descriptions
-          bordered
           size="small"
           column={1}
           styles={{ label: LABEL }}

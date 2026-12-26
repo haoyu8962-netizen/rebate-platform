@@ -18,25 +18,28 @@ const { tokens } = JSON.parse(tokenSource) as {
 };
 export const color = tokens.color;
 
-// Independent acceptance mapping: expectations come from the contract, never theme.ts.
+// Independent acceptance mapping: expectations come from the contract, never theme.ts. Only the
+// brand colours are ours; every other colour is antd's own (后台界面标准 §2, owner 2026-12-26).
 export const mapping = [
   ['colorPrimary', '--color-brand-primary', color.brand.primary],
   ['colorLink', '--color-text-link', color.text.link],
-  ['colorText', '--color-text-primary', color.text.primary],
-  ['colorTextSecondary', '--color-text-secondary', color.text.secondary],
-  ['colorBorder', '--color-border-control', color.border.control],
-  ['colorBorderSecondary', '--color-border-subtle', color.border.subtle],
-  ['colorBgLayout', '--color-background-admin-canvas', color.background['admin-canvas']],
-  ['colorBgContainer', '--color-background-surface', color.background.surface],
-  ['colorSuccess', '--color-status-success-text', color.status.success.text],
-  ['colorWarning', '--color-status-warning-text', color.status.warning.text],
-  ['colorError', '--color-status-error-text', color.status.error.text],
-  ['colorInfo', '--color-text-secondary', color.text.secondary],
-  ['colorInfoHover', '--color-text-secondary', color.text.secondary],
-  ['colorInfoText', '--color-text-secondary', color.text.secondary],
-  ['colorInfoBg', '--color-background-muted', color.background.muted],
-  ['colorInfoBorder', '--color-background-muted', color.background.muted],
-  ['colorInfoBorderHover', '--color-background-muted', color.background.muted],
+] as const;
+
+/** Colours the theme must leave to antd. */
+export const antdOwn = [
+  'colorText',
+  'colorTextSecondary',
+  'colorBorder',
+  'colorBorderSecondary',
+  'colorBgLayout',
+  'colorBgContainer',
+  'colorSuccess',
+  'colorWarning',
+  'colorWarningBg',
+  'colorWarningBorder',
+  'colorError',
+  'colorInfo',
+  'colorInfoBg',
 ] as const;
 
 /** Same CSS rules as the system media block, only the media condition is removed.

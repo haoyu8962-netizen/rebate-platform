@@ -506,7 +506,6 @@ function DetailExecute({ item, access, clock, onChanged }: DetailPayoutActionsPr
               <Typography.Text strong>{te.willPay(1, money(snapshot.net_fen))}</Typography.Text>
             )}
             <Descriptions
-              bordered
               size="small"
               column={1}
               items={[
@@ -875,7 +874,6 @@ function DetailManualPaid({
         >
           <Flex vertical gap={16} ref={content}>
             <Descriptions
-              bordered
               size="small"
               column={1}
               items={[

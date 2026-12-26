@@ -1,4 +1,4 @@
-import { Layout, Menu, Typography, type MenuProps } from 'antd';
+import { Layout, Menu, Typography, theme, type MenuProps } from 'antd';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import type { AdminMenuGroup } from '../resources/index.ts';
@@ -20,6 +20,7 @@ const SIDER_WIDTH = 220;
  * shows it again.
  */
 export function Sidebar({ groups, activeId }: SidebarProps) {
+  const { token } = theme.useToken();
   const tier = usePublishedAdminTier();
   const current = useSidebarState();
   const open = sidebarOpen(current, tier);
@@ -52,7 +53,7 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
           style={{
             textDecoration: 'none',
             ...(UNCONNECTED_MENUS.has(item.id) && item.id !== activeId
-              ? { color: 'var(--color-text-secondary)' }
+              ? { color: token.colorTextSecondary }
               : {}),
           }}
           title={UNCONNECTED_MENUS.has(item.id) ? shellTexts.unconnected : undefined}

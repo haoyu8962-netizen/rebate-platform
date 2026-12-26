@@ -51,7 +51,7 @@ export const unionsTexts = {
   reasonInvalid: '原因最多 200 字',
 
   reauth: {
-    title: (name: string): string => `重新授权 · ${name}`,
+    title: (name: string): string => `重新授权：${name}`,
     intro: '验证动态码后会在新窗口打开联盟授权页面，请在联盟页面登录站长账号并同意授权。',
     submit: '验证并开始授权',
     operation: (name: string): string => `重新授权 ${name}`,
@@ -68,7 +68,7 @@ export const unionsTexts = {
   },
 
   credential: {
-    title: (name: string): string => `录入新凭据 · ${name}`,
+    title: (name: string): string => `录入新凭据：${name}`,
     label: '新凭据',
     placeholder: '从联盟后台复制，提交后不再显示',
     required: '请输入新凭据',
@@ -185,12 +185,12 @@ export const unionsTexts = {
     registerSubmit: '验证并登记',
     registerOperation: (pid: string): string => `登记推广位 ${pid}`,
     registered: (pid: string): string => `推广位 ${pid} 已登记（待确认）`,
-    editTitle: (pid: string): string => `修改推广位 · ${pid}`,
+    editTitle: (pid: string): string => `修改推广位：${pid}`,
     editSubmit: '验证并保存',
     editOperation: (pid: string): string => `修改推广位 ${pid}`,
     unchanged: '未修改任何项，无需保存',
     saved: (pid: string): string => `推广位 ${pid} 已保存`,
-    activateTitle: (pid: string): string => `启用推广位 · ${pid}`,
+    activateTitle: (pid: string): string => `启用推广位：${pid}`,
     activateIntro: '启用前须先在花卷云完成忽略登记。',
     confirmedAtLabel: '花卷云忽略确认时间（北京时间）',
     confirmedAtRequired: '请填写花卷云忽略确认时间',

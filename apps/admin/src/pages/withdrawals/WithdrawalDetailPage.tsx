@@ -379,7 +379,12 @@ function DetailBody({
             ) : (
               <Flex wrap gap={4}>
                 {decision.failed_conditions.map((condition) => (
-                  <Tag key={condition} color="warning" style={{ marginInlineEnd: 0 }}>
+                  <Tag
+                    bordered={false}
+                    key={condition}
+                    color="warning"
+                    style={{ marginInlineEnd: 0 }}
+                  >
                     {conditionLabel(condition)}
                   </Tag>
                 ))}

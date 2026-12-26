@@ -652,16 +652,7 @@ export function ConfigCenterPage({ access }: ConfigCenterPageProps): ReactElemen
               key: id,
               label: (
                 <Flex justify="space-between" align="center" gap={8}>
-                  <Typography.Text
-                    style={{
-                      color:
-                        id === group && !(searching && chosen === undefined)
-                          ? 'var(--color-brand-emphasis)'
-                          : 'inherit',
-                    }}
-                  >
-                    {groupLabel(id)}
-                  </Typography.Text>
+                  <span>{groupLabel(id)}</span>
                   <Typography.Text type="secondary" style={small}>
                     {counts.get(id) ?? 0}
                   </Typography.Text>

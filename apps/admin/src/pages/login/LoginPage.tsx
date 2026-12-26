@@ -6,11 +6,9 @@ import {
   memo,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -31,9 +29,7 @@ import {
   Steps,
   Tag,
   Typography,
-  theme as antdTheme,
   type InputRef,
-  type ThemeConfig,
 } from 'antd';
 import { OTP_LENGTH, OtpInput } from '../../components/otp-input/index.ts';
 import { VisuallyHidden } from '../../components/visually-hidden/index.ts';
@@ -366,28 +362,6 @@ function CodeForm({
   );
 }
 
-/**
- * The console theme with antd's own input border and, in light mode, its page grey, for this page
- * only (后台界面标准 §14, §19 第 12 条). The brand colour stays on the button, links and focus; step
- * circles are neutral.
- */
-function createLoginTheme(theme: ThemeConfig): ThemeConfig {
-  // Spelled out: the console's ConfigProvider around this page would pass its own values down.
-  const { colorBorder, colorBgLayout, colorFillSecondary } = antdTheme.getDesignToken(
-    theme.algorithm === undefined ? {} : { algorithm: theme.algorithm },
-  );
-  const token = { ...theme.token, colorBorder };
-  const Layout = {
-    ...theme.components?.Layout,
-    ...(theme.algorithm === undefined ? { bodyBg: colorBgLayout } : {}),
-  };
-  const Steps = { ...theme.components?.Steps, controlItemBgActive: colorFillSecondary };
-  if (token.colorTextSecondary !== undefined) Steps.colorPrimary = token.colorTextSecondary;
-  // A button that cannot be pressed yet needs no outline: its grey fill says so.
-  const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
-  return { ...theme, token, components: { ...theme.components, Button, Layout, Steps } };
-}
-
 /** Two-character Chinese buttons keep their text as written (no inserted space). */
 const BUTTON_CONFIG = { autoInsertSpace: false } as const;
 
@@ -443,9 +417,6 @@ export function LoginPage({
     return createAntdTheme(document.documentElement, { reducedMotion });
   });
   useFollowColorScheme(setTheme, reducedMotion);
-  const loginTheme = useMemo(() => createLoginTheme(theme), [theme]);
-  // The code cells (otp-input.css) draw their border from this variable: the same as the inputs'.
-  const cellBorder = { '--color-border-control': loginTheme.token?.colorBorder } as CSSProperties;
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
@@ -922,8 +893,8 @@ export function LoginPage({
   }
 
   return (
-    <ConfigProvider theme={loginTheme} button={BUTTON_CONFIG}>
-      <Layout className="login-page" style={cellBorder}>
+    <ConfigProvider theme={theme} button={BUTTON_CONFIG}>
+      <Layout className="login-page">
         <Card variant="borderless" className="login-column" data-wide={wide ? '' : undefined}>
           <Flex vertical gap="large">
             {view === 'done' ? null : (

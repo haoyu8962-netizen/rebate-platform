@@ -208,7 +208,6 @@ export function ReverseDialog({
     >
       <Flex vertical gap={16} ref={content}>
         <Descriptions
-          bordered
           size="small"
           column={1}
           items={[

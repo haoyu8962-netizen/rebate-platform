@@ -73,7 +73,7 @@ export const settleBillsTexts = {
     actionOf: (action: string, batchId: string): string => `${action} 批次 ${batchId.slice(-8)}`,
   },
   items: {
-    title: (platform: string, kind: string): string => `批次明细 · ${platform} ${kind}`,
+    title: (platform: string, kind: string): string => `批次明细：${platform} ${kind}`,
     name: '批次明细',
     batchId: '批次号',
     missing: '批次不存在或已不可见',
@@ -112,8 +112,8 @@ export const settleBillsTexts = {
     stepUpAgain: '动态码已失效，请重新验证后继续提交',
     outsideRound: '往轮',
     confirm: {
-      titleNow: (month: string): string => `确认立即执行 · ${month}`,
-      titleSchedule: (month: string): string => `定时执行 · ${month}`,
+      titleNow: (month: string): string => `确认立即执行：${month}`,
+      titleSchedule: (month: string): string => `定时执行：${month}`,
       scope: (count: number, orders: number): string =>
         `将一次确认本账单全部待确认批次，不能只选其中几个；共 ${count} 个批次、${orders} 单。`,
       nowNote: '确认后立即逐单入账，不能撤销；想留出核对时间，请改用【定时执行】。',
@@ -159,7 +159,7 @@ export const settleBillsTexts = {
       snapshotPending: '当日资产快照尚未完成，请等快照完成后再继续',
     },
     supplement: {
-      title: (month: string): string => `发起补充批次 · ${month}`,
+      title: (month: string): string => `发起补充批次：${month}`,
       note: '把所选平台新可结算的子订单生成补充批次，确认后才执行；没有可纳入的就不生成。',
       platform: '平台',
       submit: '确认发起',
