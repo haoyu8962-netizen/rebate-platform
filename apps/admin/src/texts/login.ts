@@ -29,7 +29,6 @@ const texts = {
 
   // Shared frame.
   brand: '凑狸管理后台',
-  'brand.logo': '凑',
   'env.test': '测试环境',
   'steps.label': '登录步骤',
   'steps.credentials': '账号密码',
@@ -57,8 +56,6 @@ const texts = {
   // Change the initial password (no artboard: 代理补全，待设计补稿).
   'password.title': '设置新密码',
   'password.step': '设置新密码',
-  'password.intro':
-    '这是本账号第一次登录，请先把初始密码换成只有你知道的新密码，再绑定身份验证器。',
   'password.new': '新密码',
   'password.confirm': '再次输入',
   'password.new_required': '请输入新密码',
@@ -69,14 +66,9 @@ const texts = {
   'totp.label': '动态码',
   'totp.hint': '请输入身份验证器中的 6 位动态码',
   'totp.submit': '登录',
-  'totp.help': '无法获取动态码？请联系超级管理员',
 
   // Step 2 for a new account: bind the authenticator (AdmLoginTotpBind / BindInvalid).
   'bind.title': '第二步：绑定身份验证器（首次登录）',
-  'bind.intro':
-    '这是本账号第一次登录，需要先绑定身份验证器。绑定后，每次登录和后台二次验证都要用它生成的 6 位动态码。',
-  'bind.invalid_title': '绑定未完成',
-  'bind.invalid_desc': '连续输错 5 次，账号会锁定 30 分钟。',
   'bind.step1': '在手机上打开身份验证器 App',
   'bind.step2': '扫描二维码，添加本账号',
   // Agent wording (no artboard text for the drawn code): the accessible name of the QR region.
@@ -94,14 +86,12 @@ const texts = {
   'bind.type': '类型：基于时间（TOTP），6 位，30 秒一换',
   'bind.step3': '输入验证器上显示的 6 位动态码',
   'bind.label': '动态码',
-  'bind.hint': '请输入身份验证器中的 6 位动态码',
   'bind.submit': '验证并绑定',
   'bind.leave_note':
     '中途离开或返回上一步：绑定不生效，下次登录仍从这一步开始，二维码和密钥重新生成，本页的作废。',
 
   // Binding done (AdmLoginTotpBindDone).
   'done.title': '身份验证器已绑定',
-  'done.desc': '以后登录和二次验证，都用它显示的 6 位动态码。',
   'done.enter': '进入后台',
 } as const satisfies LoginTexts;
 

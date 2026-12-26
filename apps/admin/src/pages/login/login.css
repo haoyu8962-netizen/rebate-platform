@@ -1,29 +1,33 @@
-/* Login layout only (规划/03 §9.1): antd + theme.ts; colours from @couli/ui-tokens. */
+/* Login layout only (规划/03 §9.1): one column on the plain surface; only inputs have a border. */
 .login-page {
-  position: relative;
   min-height: 100vh;
   padding: var(--space-6);
   box-sizing: border-box;
-  background-color: var(--color-background-admin-canvas);
+  background-color: var(--color-background-surface);
 }
-.login-card {
-  width: 400px;
+.login-column {
+  width: 360px;
   max-width: 100%;
 }
-.login-card[data-wide] {
-  width: 560px;
-}
-.login-logo {
-  background-color: var(--color-brand-primary);
-  font-weight: var(--font-weight-semibold);
+.login-column[data-wide] {
+  width: 480px;
 }
 .login-brand {
   font-size: 20px;
 }
-.login-env {
-  position: absolute;
-  top: var(--space-6);
-  right: var(--space-6);
+/* The cells share the column's width, so all six fit on a phone. */
+.login-column .otp-input {
+  align-items: stretch;
+}
+.login-column .otp-input-field {
+  max-width: 360px;
+}
+.login-column .otp-input-cell {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.login-column .otp-input-hint {
+  text-align: start;
 }
 .login-qr {
   box-sizing: border-box;
@@ -33,22 +37,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: var(--component-control-border-width) dashed var(--color-border-control);
   border-radius: var(--radius-small);
-  color: var(--color-text-primary);
-}
-.login-qr[data-drawn] {
-  border-style: solid;
-  border-color: var(--color-border-subtle);
+  background-color: var(--color-background-muted);
 }
 .login-bind-body,
 .login-bind-manual {
   flex: 1 1 220px;
   min-width: 0;
 }
-.login-progress {
-  width: min(320px, 100%);
-  align-self: center;
+.login-secret {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-weight: var(--font-weight-semibold);
 }
 .login-focus-title:focus {
   outline: none;

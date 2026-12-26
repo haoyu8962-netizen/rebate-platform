@@ -19,7 +19,7 @@ export interface OtpInputProps {
   value: string;
   onChange(value: string): void;
   label: string;
-  hint: string;
+  hint?: string | undefined;
   autoFocus?: boolean;
   invalid?: boolean;
   /** While a code is being checked. */
@@ -64,6 +64,9 @@ export function OtpInput(props: OtpInputProps): ReactElement {
   useImperativeHandle(elementRef, () => antdRef.current?.input as HTMLInputElement, []);
   useDigitCapture(elementRef);
   const digits = sanitizeOtp(value);
+  const describedBy = [error === undefined ? '' : errorId, hint === undefined ? '' : hintId]
+    .filter((id) => id !== '')
+    .join(' ');
   const active = Math.min(digits.length, OTP_LENGTH - 1);
 
   function handleChange(event: ChangeEvent<HTMLInputElement>): void {
@@ -117,7 +120,7 @@ export function OtpInput(props: OtpInputProps): ReactElement {
           disabled={disabled}
           status={invalid ? 'error' : ''}
           aria-invalid={invalid ? true : undefined}
-          aria-describedby={error === undefined ? hintId : `${errorId} ${hintId}`}
+          aria-describedby={describedBy === '' ? undefined : describedBy}
           onChange={handleChange}
           onPaste={handlePaste}
           onKeyDown={handleKeyDown}
@@ -126,9 +129,11 @@ export function OtpInput(props: OtpInputProps): ReactElement {
         />
       </div>
       {error === undefined ? null : <Alert id={errorId} type="error" showIcon message={error} />}
-      <Typography.Text id={hintId} type="secondary" className="otp-input-hint">
-        {hint}
-      </Typography.Text>
+      {hint === undefined ? null : (
+        <Typography.Text id={hintId} type="secondary" className="otp-input-hint">
+          {hint}
+        </Typography.Text>
+      )}
     </Flex>
   );
 }

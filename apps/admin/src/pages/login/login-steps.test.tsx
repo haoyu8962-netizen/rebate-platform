@@ -88,3 +88,35 @@ it('[AC-ADMUI-SH4-UNIT#2] 核对动态码时输入框锁定，没通过后光标
   expect(input.value).toBe('');
   expect(document.activeElement).toBe(input);
 });
+
+it('[AC-ADMUI-SH4-UNIT#3] 动态码输错只出一条提示，输入说明让位给它；两种第二步都一样', async () => {
+  const page = mount({ step: 'totp', username: 'ops-yi' });
+  const input = () => screen.getByRole('textbox', { name: loginText('totp.label') });
+  const described = () =>
+    (input().getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '');
+  expect(described()).toEqual([loginText('totp.hint')]);
+  await page.show({
+    step: 'totp',
+    username: 'ops-yi',
+    error: { key: 'error.20002.totp_invalid' },
+  });
+  expect(screen.queryByText(loginText('totp.hint'))).toBeNull();
+  expect(described()).toEqual([loginText('error.20002.totp_invalid')]);
+  const secret = {
+    totp_secret: 'JBSWY3DPEHPK3PXP',
+    otpauth_uri: 'otpauth://totp/a?secret=JBSWY3DPEHPK3PXP',
+  };
+  await page.show({ step: 'bind_totp', username: 'ops-yi', secret });
+  expect(input().hasAttribute('aria-describedby')).toBe(false);
+  expect(document.querySelectorAll('.ant-alert')).toHaveLength(0);
+  await page.show({
+    step: 'bind_totp',
+    username: 'ops-yi',
+    secret,
+    error: { key: 'error.20002.totp_bind_invalid' },
+  });
+  expect(document.querySelectorAll('.ant-alert')).toHaveLength(1);
+  expect(described()).toEqual([loginText('error.20002.totp_bind_invalid')]);
+});
