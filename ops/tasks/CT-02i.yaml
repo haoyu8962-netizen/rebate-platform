@@ -12,7 +12,7 @@ type: contract
 refs: [BR-WDR-17, BR-INV-21]
 refs_hash:
   BR-WDR-17: 25dba2f638b0
-  BR-INV-21: 4f7038350f5b
+  BR-INV-21: ea43fb3f0512
 contract_sections: ['10.2', '11.2']
 deps: []
 paths:

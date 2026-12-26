@@ -10,7 +10,7 @@ refs: [BR-WDR-23, BR-WDR-15, BR-FUND-24]
 refs_hash:
   BR-WDR-23: 7e643fce9aca
   BR-WDR-15: 46639f1a008f
-  BR-FUND-24: 9516a8fee09f
+  BR-FUND-24: f0dc3b536f1e
 deps: [B2-07a, B2-07b, B2-06h]
 paths:
   - 'apps/api/src/modules/payout/jobs/recon-*.ts'

@@ -23,7 +23,7 @@ refs_hash:
   BR-PAY-01: 1e194c503a3e
   BR-PAY-04: 887f6768846a
   BR-PAY-05: fcfe2b4e2346
-  BR-PAY-06: 8e0f0e5a3ba1
+  BR-PAY-06: 401a4a2e8664
 deps: []
 paths:
   - 'test/spec/payment/result-completion-keep/{controls.int.test,controls-config.int.test,concurrency,kit,references,state-lists.int.test,state-lists}.ts'

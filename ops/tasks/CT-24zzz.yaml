@@ -15,8 +15,8 @@ type: contract
 # 2026-12-26 完成：PR #1367 合并（d4bff2b48）。重置验证器、重新生成初始密码自此要求 strict；本人提交验证手机号的控制器接入在 B1-34u，两张之间不晋升生产。留给 B1-34u：adminSendMyVerifyPhoneCode 的说明与 specs/step-up.yaml 文件头注释的措辞。另记 FU-ADMIN-APPVERSIONS-TEST-TIMEOUT：apps/admin 的 [AC-F1-10ha-UNIT#3] 在 CI 上贴着 5 秒上限（主干 3.9 秒，本 PR 两次超时、第三次通过；本机 0.6 秒，与本单改动无关）。
 refs: [BR-ID-34, BR-ID-43, BR-ID-45]
 refs_hash:
-  BR-ID-34: 5ad290aef9c7
-  BR-ID-43: a4f0c94a4aeb
+  BR-ID-34: 781dd24dcf8f
+  BR-ID-43: 6f33afb1f5db
   BR-ID-45: dc64b7b4d011
 deps: []
 paths:

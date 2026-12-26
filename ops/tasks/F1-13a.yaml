@@ -8,7 +8,7 @@ type: impl
 # 资金页面（收款、R4 差错）：评审走 money 口径。Codex 到 11-02 不可用：规则测试由新鲜独立 Claude 写（approvals #36），实现 Claude Opus，评审独立 Claude；独立 Claude 每任务 10 次上限（D10-319 / D10-417）。
 refs: [BR-PAY-06, BR-PAY-07]
 refs_hash:
-  BR-PAY-06: 8e0f0e5a3ba1
+  BR-PAY-06: 401a4a2e8664
   BR-PAY-07: a98350f4412a
 deps: [CT-21e, B2-15f, B2-15j]
 paths:

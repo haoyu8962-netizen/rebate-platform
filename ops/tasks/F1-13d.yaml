@@ -21,7 +21,7 @@ type: impl
 refs: [BR-PAY-05, BR-PAY-06]
 refs_hash:
   BR-PAY-05: fcfe2b4e2346
-  BR-PAY-06: 8e0f0e5a3ba1
+  BR-PAY-06: 401a4a2e8664
 deps: [F1-13e] # 主干上本来就绿的对照用例先由它合入（编排 D10-4409）；规则测试评审第 2 轮指出的缺口也由它补，它的评审确认两份合起来没有漏之后，本单规则测试才算定稿
 paths:
   - 'apps/admin/src/pages/pay-orders/{AnomaliesTab,PayOrderDetailPage,RefundModal,useRefund}.tsx'
