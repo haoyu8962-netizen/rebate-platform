@@ -59,6 +59,11 @@ it.each(STEP_UP_OPERATIONS)(
       ...(victim === undefined ? {} : { id: victim.id }),
       ...(body === undefined ? {} : { body }),
     });
+    if (operation === 'regenerate' || operation === 'reset') {
+      await error(reply, operation, 10003, { tier: 'strict' });
+      expect(await f.snapshot()).toEqual(before);
+      return;
+    }
     expect(reply.statusCode).toBe(200);
     expect(reply.json()).toMatchObject({ code: 0 });
     const after = await f.snapshot();

@@ -13,9 +13,15 @@ it.each(Object.keys(PATHS) as Operation[])(
       'x-error-codes'?: number[];
     };
     const hasToken = (parameters ?? []).some((parameter) => parameter.name === 'X-Step-Up-Token');
-    expect(hasToken).toBe(false);
-    if ((STEP_UP_OPERATIONS as readonly string[]).includes(operation)) {
-      expect(errorCodes ?? []).not.toContain(10003);
+    if (operation === 'regenerate' || operation === 'reset') {
+      expect(hasToken).toBe(true);
+      expect(errorCodes ?? []).toContain(10003);
+      expect(spec).toHaveProperty('x-step-up', 'strict');
+    } else {
+      expect(hasToken).toBe(false);
+      if ((STEP_UP_OPERATIONS as readonly string[]).includes(operation)) {
+        expect(errorCodes ?? []).not.toContain(10003);
+      }
     }
     // Test-phase source stays unchanged; the implementer removes just these six markers.
     expect(spec['x-implementation']).not.toBe('planned');
