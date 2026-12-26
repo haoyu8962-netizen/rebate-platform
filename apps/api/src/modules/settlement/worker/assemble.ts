@@ -190,7 +190,10 @@ export function createSettleWorkerHandler(
       ? {}
       : { regenerateSnapshot: createBillSnapshotRegeneration({ clock, refresh }) }),
     // The conclusion port is passed for the shape only; the reader never calls it (D10-2415 ③).
-    readSource: createBillSourceReader({ readUnionAuthoritative: ports.readUnionAuthoritative }),
+    readSource: createBillSourceReader({
+      readUnionAuthoritative: ports.readUnionAuthoritative,
+      skipFinished: true,
+    }),
     readSnapshot: ports.readSnapshot,
     readTljDeductFen: ports.readTljDeductFen,
     snapshotStatus: ports.snapshotStatus,

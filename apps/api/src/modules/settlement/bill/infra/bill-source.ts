@@ -2,6 +2,12 @@
 // Read only, on the job's transaction: the app / platform's orders with every order_settlements row,
 // plus settlement rows without an order (order = null). Scope, cut-off and the greatest seq stay
 // with the bill job; nothing the job has to judge is filtered out here.
+// skipFinished (production): the statement leaves out the orders on which the bill and the supplement
+// have nothing left to do, so a run loads the open orders and not the whole history of the platform:
+//   - CREDITED without an open beneficiary obligation (⑫ takes open obligations only);
+//   - ESTIMATED / VOID / CLAWED_BACK without any settlement row (the classification is null).
+// Their only trace in a run was the 'already_credited' share of settle_jobs.processed_count. Orphan
+// settlement rows and every WAITING order still come through.
 // B2-18 (D10-2415 ③, D10-2567): the recon diff 「以联盟为准」 conclusion is no longer an input of the
 // bill or the supplement. The reader never calls the conclusion port it may still be given (kept until
 // FU-B2-18-RETIRE-UNION-CONCLUSION) and never reads recon_diffs; unionAuthoritative is always false.
@@ -31,6 +37,8 @@ export interface BillSourceDependencies {
     db: Kysely<DB>,
     selection: { readonly appId: string; readonly orderKeys: readonly string[] },
   ) => Promise<ReadonlySet<string> | ReadonlyMap<string, readonly BillUnionConclusion[]>>;
+  /** Leave the finished orders out in the statement itself (see the header). Default false: every order. */
+  readonly skipFinished?: boolean;
 }
 
 type BillRebateStatus = BillSourceOrder['rebateStatus'];
@@ -139,7 +147,7 @@ export function createBillSourceReader(
   dependencies: BillSourceDependencies,
 ): BillJobDependencies['readSource'] {
   // B2-18: the conclusion port is not used (see the header).
-  void dependencies;
+  const skipFinished = dependencies.skipFinished === true;
   return async (trx, input) => {
     // FU-B204ZD-SNAPSHOT: orders and order_settlements in ONE statement, so both come from the same
     // snapshot even on a READ COMMITTED transaction with other statements before this one (an
@@ -151,6 +159,16 @@ export function createBillSourceReader(
         NULL::timestamptz AS settled_at, NULL::bigint AS settle_commission_fen
       FROM app.orders AS o
       WHERE o.app_id = ${input.appId} AND o.platform = ${input.platform}
+        AND NOT (${skipFinished}::boolean AND (
+          (o.rebate_status = 'CREDITED' AND NOT EXISTS (
+            SELECT 1 FROM app.beneficiary_credits AS c
+            WHERE c.app_id = o.app_id AND c.order_id = o.order_id AND c.status = 'open'
+          ))
+          OR (o.rebate_status IN ('ESTIMATED', 'VOID', 'CLAWED_BACK') AND NOT EXISTS (
+            SELECT 1 FROM app.order_settlements AS e
+            WHERE e.app_id = o.app_id AND e.order_id = o.order_id
+          ))
+        ))
       UNION ALL
       SELECT 'settlement' AS kind, s.order_id::text AS order_id, k.platform, k.sub_order_id,
         NULL::text, NULL::text, NULL::boolean, NULL::boolean, NULL::integer,
@@ -158,6 +176,14 @@ export function createBillSourceReader(
       FROM app.order_settlements AS s
       INNER JOIN app.order_keys AS k ON k.app_id = s.app_id AND k.order_id = s.order_id
       WHERE s.app_id = ${input.appId} AND k.platform = ${input.platform}
+        AND NOT (${skipFinished}::boolean AND EXISTS (
+          SELECT 1 FROM app.orders AS f
+          WHERE f.app_id = s.app_id AND f.order_id = s.order_id AND f.rebate_status = 'CREDITED'
+            AND NOT EXISTS (
+              SELECT 1 FROM app.beneficiary_credits AS c
+              WHERE c.app_id = f.app_id AND c.order_id = f.order_id AND c.status = 'open'
+            )
+        ))
       ORDER BY kind, order_id, seq
     `.execute(trx);
     const orders: OrderFact[] = [];

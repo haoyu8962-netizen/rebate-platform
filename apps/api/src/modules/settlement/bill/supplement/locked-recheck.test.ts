@@ -829,7 +829,7 @@ it('[AC-B2-04re-UNIT#15] 开关复核仍 on：释放复核保存点后照常分�
   expect(dup.trace.filter((e) => e === 'gate-rollback')).toEqual([]);
 });
 
-it('[AC-B2-04re-UNIT#16] lockAndReread 有候选（两块）：未上锁的行取最后一次块内重读里的非候选行；重读里变成候选的、重读里缺失的沿用第一次读；重读里新出现的不理会；来源读次数 = 块数', async () => {
+it('[AC-B2-04re-UNIT#16] lockAndReread 有候选（两块）：未上锁的行取最后一次块内重读里的非候选行；重读里变成候选的沿用第一次读、重读里缺失的（等锁期间办完了）不要；重读里新出现的候选不理会；来源读次数 = 块数', async () => {
   const cand = (r: BillSourceRow) => r.order !== null && r.order.hold === false;
   const a = row('a', waiting('o-a'));
   const c = row('c', waiting('o-c'));
@@ -858,8 +858,8 @@ it('[AC-B2-04re-UNIT#16] lockAndReread 有候选（两块）：未上锁的行�
     `lock:${key('a')}`,
     `lock:${key('c')}`,
   ]);
-  // o 取最后一次重读的行；u 重读里变成候选 → 沿用第一次；g 重读里缺失 → 沿用第一次；n 不理会。
-  expect(out).toEqual([a, oLast, unheld, gone, c]);
+  // o 取最后一次重读的行；u 重读里变成候选 → 沿用第一次；g 重读里缺失 → 不要；n 是候选 → 不理会。
+  expect(out).toEqual([a, oLast, unheld, c]);
 });
 
 it('[AC-B2-04re-UNIT#17] lockAndReread 没有候选：不开保存点、不取锁，恰一次重读，按同一规则替换', async () => {
@@ -873,7 +873,7 @@ it('[AC-B2-04re-UNIT#17] lockAndReread 没有候选：不开保存点、不取�
   const out = await lockAndReread([o, u, g], cand, s.ports);
 
   expect(s.log).toEqual(['reread']);
-  expect(out).toEqual([oAfter, u, g]);
+  expect(out).toEqual([oAfter, u]);
 });
 
 it('[AC-B2-04re-UNIT#18] 补充（有候选）：第一次读时暂缓的 O 在等平台锁期间被旧批次入账、为冻结受益人开了补记义务——本轮按锁后重读出逐单结果「已入账」与补记项，不出首次入账明细；来源读 1 + 块数', async () => {
@@ -938,4 +938,15 @@ it('[AC-B2-04re-UNIT#19] 补充（没有候选）：平台锁之后恰一次来�
       beneficiary_credit_id: 'bc-9',
     }),
   ]);
+});
+
+it('lockAndReread：重读里新出现的单，不是候选的接在后面（来源读口略去的办完的单又有了事要办）；没上锁的候选与没有订单行的不理会', async () => {
+  const cand = (r: BillSourceRow) => r.order !== null && r.order.rebateStatus === 'WAITING';
+  const a = row('a', waiting('o-a'));
+  const owed = row('d', waiting('o-d', { rebateStatus: 'CREDITED' }));
+  const settled = row('e', waiting('o-e', { rebateStatus: 'ESTIMATED' }));
+  const s = stubPorts(() => [a, row('n', waiting('o-n')), owed, row('x', null), settled]);
+
+  expect(await lockAndReread([a], cand, s.ports)).toEqual([a, owed, settled]);
+  expect(await lockAndReread([], cand, s.ports)).toEqual([owed, settled]);
 });

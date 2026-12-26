@@ -166,6 +166,7 @@ export function createAdminSettleCommandDeps(
   // The conclusion port is passed for the shape only; the reader never calls it (D10-2415 ③).
   const readSource = createBillSourceReader({
     readUnionAuthoritative: ports.readUnionAuthoritative,
+    skipFinished: true,
   });
   // B2-18: the supplement's amount mismatch follows the union in the launch's own transaction.
   const refresh = ports.regenerationRefresh?.(clock);
