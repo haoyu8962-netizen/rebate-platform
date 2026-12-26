@@ -371,6 +371,7 @@ it('[AC-B1-34i#30] 本人发码后超管为其代改并生效：本人先前那�
     await f.call('changeMine', {
       token: own.admin_token,
       body: { phone: mine, code: mineCode },
+      step: await f.issue(a, own.admin_token),
     }),
     'changeMine',
     20003,
@@ -405,6 +406,7 @@ it('[AC-B1-34i#31] 超管代改之后，本人仍可在「我的账号」自行�
     await f.call('changeMine', {
       token: own.admin_token,
       body: { phone: later, code: f.lastCodeTo(later) },
+      step: await f.issue(a, own.admin_token),
     }),
     'changeMine',
   );

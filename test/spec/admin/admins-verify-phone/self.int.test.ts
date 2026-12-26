@@ -56,6 +56,7 @@ it.each([
     expect(JSON.stringify(sent.json())).not.toContain(code);
 
     // Sent but not verified: nothing registered yet.
+    const step = await s.issue();
     const before = await f.row(s.account.id);
     expect(f.storedPhone(before)).toBeNull();
     expect((await f.me(s.token)).verify_phone_masked).toBeNull();
@@ -63,6 +64,7 @@ it.each([
     const changed = await f.call('changeMine', {
       token: s.token,
       body: { phone: fresh, code },
+      step,
     });
     const result = await ok<VerifyPhone>(changed, 'changeMine');
     expect(result.verify_phone_masked).toBe(mask(fresh));
@@ -127,7 +129,11 @@ it('[AC-B1-34i#3] 换号期间旧号一直有效：短信档仍发旧号并可�
 
   // The pending change still completes; from then on the new phone gets the codes.
   await ok<VerifyPhone>(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code: pending } }),
+    await f.call('changeMine', {
+      token: s.token,
+      body: { phone: fresh, code: pending },
+      step: granted.step_up_token,
+    }),
     'changeMine',
   );
   expect(f.storedPhone(await f.row(s.account.id))).toBe(fresh);
@@ -202,6 +208,7 @@ it('[AC-B1-34i#6] 新号按规范化处理：带 +86 与分隔符发码，短信
     await f.call('changeMine', {
       token: s.token,
       body: { phone: fresh, code: f.lastCodeTo(fresh) },
+      step: await s.issue(),
     }),
     'changeMine',
   );
@@ -219,20 +226,25 @@ it('[AC-B1-34i#7] 错码返回 20002（无 data）且不生效，随后正确码
     'sendMine',
   );
   const code = f.lastCodeTo(fresh);
+  const step = await s.issue();
   const before = await f.row(s.account.id);
   await error(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code: wrong(code) } }),
+    await f.call('changeMine', { token: s.token, body: { phone: fresh, code: wrong(code) }, step }),
     'changeMine',
     20002,
   );
   expect(await f.row(s.account.id)).toEqual(before);
   await ok<VerifyPhone>(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code } }),
+    await f.call('changeMine', { token: s.token, body: { phone: fresh, code }, step }),
     'changeMine',
   );
   expect(f.storedPhone(await f.row(s.account.id))).toBe(fresh);
   await error(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code } }),
+    await f.call('changeMine', {
+      token: s.token,
+      body: { phone: fresh, code },
+      step: await s.issue(),
+    }),
     'changeMine',
     20003,
   );
@@ -257,9 +269,14 @@ it.each(['从未发码', '码发给了另一个号'] as const)(
       );
       code = f.lastCodeTo(other);
     }
+    const submitStep = await s.issue();
     const before = await f.row(s.account.id);
     await error(
-      await f.call('changeMine', { token: s.token, body: { phone: fresh, code } }),
+      await f.call('changeMine', {
+        token: s.token,
+        body: { phone: fresh, code },
+        step: submitStep,
+      }),
       'changeMine',
       20003,
     );
@@ -282,11 +299,14 @@ it('[AC-B1-34i#9] 验证码有效期 300 秒：差 1 毫秒仍可提交，恰满
     'sendMine',
   );
   const firstCode = f.lastCodeTo(firstPhone);
-  f.clock.advanceMs(299_999);
+  // Each issue() already advances the clock by 30 s after the SMS was sent.
+  const firstStep = await first.issue();
+  f.clock.advanceMs(299_999 - 30_000);
   await ok<VerifyPhone>(
     await f.call('changeMine', {
       token: first.token,
       body: { phone: firstPhone, code: firstCode },
+      step: firstStep,
     }),
     'changeMine',
   );
@@ -303,12 +323,14 @@ it('[AC-B1-34i#9] 验证码有效期 300 秒：差 1 毫秒仍可提交，恰满
     'sendMine',
   );
   const secondCode = f.lastCodeTo(secondPhone);
+  const secondStep = await second.issue();
   const before = await f.row(second.account.id);
-  f.clock.advanceMs(300_000);
+  f.clock.advanceMs(300_000 - 30_000);
   await error(
     await f.call('changeMine', {
       token: second.token,
       body: { phone: secondPhone, code: secondCode },
+      step: secondStep,
     }),
     'changeMine',
     20003,
@@ -338,14 +360,15 @@ it.each(['另一个新号', '同一个新号'] as const)(
     );
     const latest = f.lastCodeTo(second);
     expect(latest).not.toBe(earlier);
+    const step = await s.issue();
     await error(
-      await f.call('changeMine', { token: s.token, body: { phone: first, code: earlier } }),
+      await f.call('changeMine', { token: s.token, body: { phone: first, code: earlier }, step }),
       'changeMine',
       20003,
     );
     expect(f.storedPhone(await f.row(s.account.id))).toBe(old);
     await ok<VerifyPhone>(
-      await f.call('changeMine', { token: s.token, body: { phone: second, code: latest } }),
+      await f.call('changeMine', { token: s.token, body: { phone: second, code: latest }, step }),
       'changeMine',
     );
     expect(f.storedPhone(await f.row(s.account.id))).toBe(second);
@@ -395,10 +418,12 @@ it('[AC-B1-34i#12] 新号验证码与短信档验证码互不通用', async () =
   await stepOk(await f.smsCode(s.token), SEND);
   const stepCode = f.lastCodeTo(old);
   // The sms-tier code sent to the old phone does not verify the new phone.
+  const step = await s.issue();
   const before = await f.row(s.account.id);
   const swapped = await f.call('changeMine', {
     token: s.token,
     body: { phone: fresh, code: stepCode },
+    step,
   });
   expect(swapped.statusCode).toBe(400);
   expect([20002, 20003]).toContain(swapped.json().code);
@@ -407,7 +432,7 @@ it('[AC-B1-34i#12] 新号验证码与短信档验证码互不通用', async () =
   const granted = await stepOk<Grant>(await f.stepUp(s.token, 'sms', stepCode), STEP);
   expect(granted.tier).toBe('sms');
   await ok<VerifyPhone>(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code: pending } }),
+    await f.call('changeMine', { token: s.token, body: { phone: fresh, code: pending }, step }),
     'changeMine',
   );
   expect(f.storedPhone(await f.row(s.account.id))).toBe(fresh);
@@ -432,6 +457,7 @@ it('[AC-B1-34i#13] 待核验的新号与验证码不以明文落 Redis、日志�
   const changed = await f.call('changeMine', {
     token: s.token,
     body: { phone: fresh, code },
+    step: await s.issue(),
   });
   await ok(changed, 'changeMine');
   expectNoPlain(JSON.stringify(changed.json()), [fresh, old], [code]);
@@ -450,8 +476,11 @@ it('[AC-B1-34i#14] 同一个码并发提交两次：恰好一次生效，另一�
     'sendMine',
   );
   const code = f.lastCodeTo(fresh);
-  const submit = () => f.call('changeMine', { token: s.token, body: { phone: fresh, code } });
-  const results = await Promise.all([submit(), submit()]);
+  const firstStep = await s.issue();
+  const secondStep = await s.issue();
+  const submit = (step: string) =>
+    f.call('changeMine', { token: s.token, body: { phone: fresh, code }, step });
+  const results = await Promise.all([submit(firstStep), submit(secondStep)]);
   expect(results.map((item) => item.statusCode).sort((a, b) => a - b)).toEqual([200, 400]);
   for (const item of results) {
     await (item.statusCode === 200 ? ok(item, 'changeMine') : error(item, 'changeMine', 20003));
