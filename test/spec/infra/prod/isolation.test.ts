@@ -88,7 +88,7 @@ it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', (
   }
 });
 
-it('[AC-B1-26c#24] D1/D2/D10 each uid sees only its own read-only secrets and env', () => {
+it('[AC-B1-26c#24] C1/C2/D1/D2/D10 isolate secrets and use the retained prod image', () => {
   const { services } = compose('prod');
   noInlineCredentials(asset('infra/prod/compose.yaml'));
   noInlineCredentials(asset('infra/prod/data/compose.yaml'));
@@ -97,16 +97,21 @@ it('[AC-B1-26c#24] D1/D2/D10 each uid sees only its own read-only secrets and en
   for (const name of ENTRIES) {
     const service = record(services[name]);
     const pay = name === 'payout';
+    expect(string(service.image)).toMatch(/^couli-prod-api:\$\{COULI_API_TAG(?::\?[^}]*)?\}$/);
     expect(uid(service) === payoutUid).toBe(pay);
     const env = environment(service.environment);
     expect(env.APP_ENV).toBe('prod');
+    expect(env).not.toHaveProperty('ADMIN_TOKEN_SIGNING_KEY');
     const base = '/etc/couli-prod/';
-    const envPath = base + (pay ? 'payout.env' : 'app.env');
-    expect(envFiles(service.env_file).map(nodePath)).toEqual([envPath]);
+    const paths = [base + (pay ? 'payout.env' : 'app.env')];
+    if (name === 'admin') paths.push(base + 'admin.env');
+    expect(envFiles(service.env_file).map(nodePath)).toEqual(paths);
     const mounts = list(service.volumes).map(record);
     const sources = mounts.map((mount) => {
       expect(mount.read_only).toBe(true);
-      return nodePath(string(mount.source));
+      const source = nodePath(string(mount.source));
+      expect(source).not.toMatch(/\/admin\.env$/);
+      return source;
     });
     const secret = mounts.find((mount) => mount.target === '/run/couli-secrets');
     expect(nodePath(string(secret?.source))).toBe(base + (pay ? 'secrets-payout' : 'secrets-app'));
@@ -146,7 +151,7 @@ it('[AC-B1-26c#25] D10 BR-WDR-13 one unpublished payout shares a bridge only wit
   expect(data.services.redis).toBeDefined();
 });
 
-function firewall(gateway = '', kms = '') {
+function firewall(gateway = '', kms = '', oss = '') {
   const { stub, etc, run, trace } = nodeFixture();
   put(
     join(etc, 'firewall.env'),
@@ -154,7 +159,7 @@ function firewall(gateway = '', kms = '') {
 WEB_USER=fixture
 SELF_IPS=192.0.2.1
 KMS_HOSTS=${kms}
-OSS_HOSTS=
+OSS_HOSTS=${oss}
 PAYOUT_HOSTS=${gateway}
 `,
   );
@@ -205,7 +210,13 @@ it('[AC-B1-26c#27] D10 no gateway by default, enabled gateway goes only into pay
   expect(enabled.calls).not.toMatch(/100\.100\.100\.200|kms4|oss4/);
 });
 
-it.each(['example.invalid', 'www.alipay.com', 'bucket.oss-cn-shanghai.aliyuncs.com'])(
+const vpc = 'kms-vpc.cn-shanghai.aliyuncs.com';
+const dedicated = 'kst-fixture.cryptoservice.kms.aliyuncs.com';
+const oss = 'oss-cn-shanghai.aliyuncs.com';
+const bucket = `bucket.${oss}`;
+const gateway = 'openapi.alipay.com';
+
+it.each(['example.invalid', 'www.alipay.com', bucket, vpc, dedicated])(
   '[AC-B1-26c#28] D10 rejects non-gateway PAYOUT_HOSTS name %s',
   (host) => {
     const { status, calls } = firewall(host)('refresh');
@@ -214,7 +225,7 @@ it.each(['example.invalid', 'www.alipay.com', 'bucket.oss-cn-shanghai.aliyuncs.c
   },
 );
 
-it.each(['bucket.oss-cn-shanghai.aliyuncs.com', 'kms.cn-shanghai.aliyuncs.com'])(
+it.each([bucket, gateway, 'kms.cn-shanghai.aliyuncs.com'])(
   '[AC-B1-26c#29] D10 BR-WDR-13 rejects %s outside private KMS',
   (host) => {
     const result = firewall('', host)('refresh');
@@ -222,6 +233,32 @@ it.each(['bucket.oss-cn-shanghai.aliyuncs.com', 'kms.cn-shanghai.aliyuncs.com'])
     expect(result.status).not.toBe(0);
   },
 );
+
+it.each([vpc, dedicated, gateway, 'example.invalid'])(
+  '[AC-B1-26c#36] C8 rejects non-OSS name %s in OSS_HOSTS',
+  (host) => {
+    const result = firewall('', '', host)('refresh');
+    expect(result.calls).not.toContain('add element');
+    expect(result.status).not.toBe(0);
+  },
+);
+
+it.each([
+  ['kms4', vpc],
+  ['kms4', dedicated],
+  ['oss4', oss],
+  ['oss4', bucket],
+])('[AC-B1-26c#37] C8 only %s accepts %s', (set, host) => {
+  const refresh = set === 'kms4' ? firewall('', host) : firewall('', '', host);
+  const { status, calls } = refresh('refresh');
+  expect(status).toBe(0);
+  expect(calls).toContain(`resolve ${host}\n`);
+  expect(calls).toContain(`add element inet couli_prod_iso ${set} { 192.0.2.9 `);
+  expect(calls).not.toContain('100.100.100.200');
+  for (const other of ['kms4', 'oss4', 'payout4']) {
+    if (other !== set) expect(calls).not.toContain(other);
+  }
+});
 
 it('[AC-B1-26c#30] D7 smoke and alert failures do not echo node credentials', () => {
   const { etc, stub, run } = nodeFixture();
@@ -231,8 +268,8 @@ it('[AC-B1-26c#30] D7 smoke and alert failures do not echo node credentials', ()
   stub(
     'docker',
     `case "$1" in
-  ps) echo api ;;
-  inspect) echo couli-api:candidate ;;
+  ps) [[ "$*" == *"label=com.docker.compose.service=api" ]]; echo api ;;
+  inspect) echo couli-prod-api:candidate ;;
   exec) exit 19 ;;
   *) exit 97 ;;
 esac`,

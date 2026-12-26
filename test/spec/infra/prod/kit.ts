@@ -62,7 +62,7 @@ export function nodeFixture() {
     put(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, 0o700);
   }
 
-  for (const name of ['docker', 'systemctl', 'nft', 'getent', 'curl', 'flock']) {
+  for (const name of ['docker', 'systemctl', 'nft', 'getent', 'curl']) {
     stub(name, `echo 'unexpected ${name}' >&2; exit 97`);
   }
 

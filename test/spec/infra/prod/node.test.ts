@@ -2,18 +2,17 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { kmsNames, marker, master, nodeFixture, other, put, read } from './kit.ts';
+import { kmsNames, marker, master, nodeFixture, other, prod, put, read } from './kit.ts';
 
 const rings = ['keyring.json', 'prior-identity-keyring.json'];
 const masterFile = 'secrets-app/master.key';
 const receipt = 'keys-backup.sha256';
+const adminOnly = ['ADMIN_TOKEN_SIGNING_KEY', 'ADMIN_IP_ALLOWLIST'];
 const appOnly = [
   'DATABASE_READ_URL',
   'DATABASE_MAINT_URL',
   'REDIS_URL',
   'TRUSTED_PROXIES',
-  'ADMIN_TOKEN_SIGNING_KEY',
-  'ADMIN_IP_ALLOWLIST',
   'CONFIG_SIGN_KEY_FILE',
   'CONFIG_SIGN_KEY_ID',
   'PDD_CLIENT_ID',
@@ -38,7 +37,9 @@ FIELD_KEYRING_FILE=/run/couli-keys/keyring.json
 PRIOR_IDENTITY_KEYRING_FILE=/run/couli-keys/prior-identity-keyring.json
 KMS_SECRET_DIR=/run/couli-secrets
 `;
-  put(file('app.env'), common + appOnly.map((key) => `${key}=${marker}\n`).join(''));
+  const settings = (keys: string[]) => keys.map((key) => `${key}=${marker}\n`).join('');
+  put(file('app.env'), common + settings(appOnly));
+  put(file('admin.env'), settings(adminOnly));
   put(file('payout.env'), common + 'PAYOUT_MODE=dry_run\n');
   const url = `${marker}?sslmode=verify-ca&uselibpqcompat=true`;
   put(file('migrator.env'), `MIGRATOR_DATABASE_URL=${url}`);
@@ -62,7 +63,15 @@ KMS_SECRET_DIR=/run/couli-secrets
     put(file(suffix ? 'secrets-payout/master.key' : masterFile), master + '\n');
     for (const ring of rings) put(file(`keys${suffix}/${ring}`), JSON.stringify({ marker, ring }));
   }
-  if (confirmed) put(file(receipt), createHash('sha256').update(master + '\n').digest('hex'));
+  if (confirmed) {
+    const files = [masterFile, ...rings.map((ring) => `keys/${ring}`)];
+    const lines = files.map((path) => {
+      const content = read(file(path));
+      const digest = createHash('sha256').update(content).digest('hex');
+      return `${digest}  ${path}\n`;
+    });
+    put(file(receipt), lines.join(''));
+  }
 
   // Only the synthetic owners need emulation. Size, mode and file contents remain real.
   stub(
@@ -82,14 +91,15 @@ fi`,
   stub(
     'docker',
     `case "$1" in
-  image|run) exit 0 ;;
-  inspect) echo healthy ;;
-  ps) echo couli-prod-api-1 ;;
+  image) [[ "$*" == "image inspect $EXPECTED_IMAGE" ]] ;;
+  run) [[ "$*" == *"--network none $EXPECTED_IMAGE "* ]] ;;
+  inspect) [[ "$3" == '{{.State.Health.Status}}' ]]; echo healthy ;;
+  ps) [[ "$2" == --format ]]; echo couli-prod-api-1 ;;
   *) exit 97 ;;
 esac`,
   );
-  function check(ok: boolean) {
-    const { output, status } = run('preflight.sh', ['candidate']);
+  function check(ok: boolean, image = 'couli-api:candidate') {
+    const { output, status } = run('preflight.sh', ['candidate'], { EXPECTED_IMAGE: image });
     expect(status, output).toBe(ok ? 0 : 1);
     if (!ok) expect(output).toContain('[preflight] PROBLEM:');
   }
@@ -100,20 +110,31 @@ it('[AC-B1-26c#15] D3/D4/D6/D10 preflight admits the confirmed dry_run baseline'
   prepared().check(true);
 });
 
+it('[AC-B1-26c#40] C2 preflight checks the retained image for a successful tag', () => {
+  const { state, check } = prepared();
+  put(join(state, 'releases/candidate/succeeded'), '');
+  check(true, 'couli-prod-api:candidate');
+});
+
+const forbidden = ['REDIS_URL', 'COULI_JWT_DIR', 'JWT_PRIVATE_KEY_PEM', 'CONFIG_SIGN_KEY_FILE'];
 const refusals = [
   ['D3', 'payout', 'PAYOUT_MODE', 'live'],
+  ...adminOnly.map((key) => ['C1', 'admin', key, '']),
+  ['C1', 'admin', 'DATABASE_URL', marker],
+  ['C7', 'payout', 'SMS_ACCESS_KEY_SECRET', marker],
+  ['C7', 'payout', 'UNKNOWN_SETTING', marker],
   ...['app', 'payout'].flatMap((entry) => [
+    ['C1', entry, 'ADMIN_TOKEN_SIGNING_KEY', marker],
+    ['C7', entry, 'KMS_SECRET_DIR', '/run/another-directory'],
     ['D4', entry, 'KMS_SECRET_DIR', ''],
     ['D4', entry, 'KMS_SECRET_DIR', 'relative/secrets'],
     ['D4', entry, 'FIELD_KEY_PROVIDER', 'local'],
     ...kmsNames.map((key) => ['D4', entry, key, marker]),
   ]),
-  ...['REDIS_URL', 'COULI_JWT_DIR', 'JWT_PRIVATE_KEY_PEM', 'CONFIG_SIGN_KEY_FILE'].map(
-    (key) => ['D10', 'payout', key, marker],
-  ),
+  ...forbidden.map((key) => ['D10', 'payout', key, marker]),
 ];
 
-it.each(refusals)('[AC-B1-26c#16] %s preflight refuses %s.env %s (%#)', (_, entry, key, val) => {
+it.each(refusals)('[AC-B1-26c#16] %s preflight refuses %s.env %s=%s', (_, entry, key, val) => {
   const { file, check } = prepared();
   const path = file(`${entry}.env`);
   const rest = read(path).replace(new RegExp(`^${key}=.*\\n`, 'm'), '');
@@ -131,8 +152,9 @@ it.each([
   check(false);
 });
 
-it.each([masterFile, 'secrets-payout/master.key'])(
-  '[AC-B1-26c#18] D6 a different master at %s invalidates release clearance',
+const payoutRings = rings.map((ring) => `keys-payout/${ring}`);
+it.each([masterFile, 'secrets-payout/master.key', ...payoutRings])(
+  '[AC-B1-26c#18] C5/D6 a different copy at %s invalidates release clearance',
   (name) => {
     const { file, check } = prepared();
     put(file(name), other + '\n');
@@ -167,14 +189,20 @@ exec /usr/bin/openssl "$@"`,
   return { action, check, file };
 }
 
-it('[AC-B1-26c#19] D6 creation alone cannot release, confirmation works until rotation', () => {
-  const { action, check, file } = archive();
-  check(false);
-  expect(action('confirm')).toBe(0);
-  check(true);
-  for (const path of [masterFile, 'secrets-payout/master.key']) put(file(path), other + '\n');
-  check(false);
-});
+it.each(['master.key', ...rings])(
+  '[AC-B1-26c#19] C5/D6 confirmation is required and expires when both copies of %s change',
+  (name) => {
+    const { action, check, file } = archive();
+    check(false);
+    expect(action('confirm')).toBe(0);
+    check(true);
+    const masterKey = name === 'master.key';
+    const dirs = masterKey ? ['secrets-app', 'secrets-payout'] : ['keys', 'keys-payout'];
+    const changed = masterKey ? other + '\n' : JSON.stringify({ other, ring: name });
+    for (const dir of dirs) put(file(`${dir}/${name}`), changed);
+    check(false);
+  },
+);
 
 it.each(['wrong passphrase', masterFile, ...rings.map((ring) => `keys/${ring}`)])(
   '[AC-B1-26c#20] D6/D7 no confirmation on mismatch of %s',
@@ -206,19 +234,54 @@ exec /usr/bin/install "\${args[@]}"`,
   return node;
 }
 
-it('[AC-B1-26c#21] D2/D5/D7 init-keys refuses a second run without changing either copy', () => {
-  const { etc, stub, run, canaries, trace } = bootstrap();
+function keyFixture() {
+  const node = bootstrap();
+  const { etc, stub, run } = node;
   const dirs = ['secrets-app', 'secrets-payout', 'keys', 'keys-payout'];
   for (const dir of dirs) mkdirSync(join(etc, dir));
+  // Start the contender while the first run is generating its first ring, before any
+  // final file exists. Close the inherited lock descriptor and use the real flock.
   stub(
     'docker',
     `[[ "$1" == run && "$*" == *"keyring-init-kms.ts"* ]]
+echo "generate \${!#}" >> "$TRACE"
+if [[ -n "$CONTENDER" && "\${!#}" == /out/keyring.json ]]; then
+  [[ ! -e "$HOME/etc/couli-prod/secrets-app/master.key" ]]
+  status=0
+  CONTENDER='' bash "$CONTENDER" candidate --production 9>&- || status=$?
+  echo "contender $status" >> "$TRACE"
+fi
 for arg in "$@"; do
   if [[ "$arg" == *"/out:/out" ]]; then out="\${arg%:/out}"; fi
 done
 printf '%s' "$CANARY-\${!#}" > "$out/$(basename "\${!#}")"`,
   );
-  const init = () => run('init-keys.sh', ['candidate', '--production']);
+  function init(concurrent = false) {
+    return run('init-keys.sh', ['candidate', '--production'], {
+      CONTENDER: concurrent ? join(prod, 'init-keys.sh') : '',
+    });
+  }
+  return { ...node, dirs, init };
+}
+
+it('[AC-B1-26c#35] C6 concurrent init-keys refuses the contender before generation', () => {
+  const { init, trace, etc } = keyFixture();
+  const result = init(true);
+  expect(result.status).toBe(0);
+  const events = read(trace).split('\n');
+  expect(events.filter((line) => /^(generate|contender) /.test(line))).toEqual([
+    'generate /out/keyring.json',
+    'contender 2',
+    'generate /out/prior-identity-keyring.json',
+  ]);
+  const value = read(join(etc, masterFile)).trim();
+  expect(value).toMatch(/^[a-f0-9]{64}$/);
+  expect(result.output.includes(value)).toBe(false);
+  expect(read(join(etc, 'secrets-payout/master.key')).trim()).toBe(value);
+});
+
+it('[AC-B1-26c#21] D2/D5/D7 init-keys refuses a second run without changing either copy', () => {
+  const { etc, dirs, init, canaries, trace } = keyFixture();
   const first = init();
   expect(first.status).toBe(0);
   const value = read(join(etc, masterFile)).trim();
@@ -265,8 +328,26 @@ it('[AC-B1-26c#22] D1/D7/D10 init-node keeps application secrets out of payout a
   expect(payout).toContain('PAYOUT_MODE=dry_run');
   expect(payout).toContain('DATABASE_URL=postgres://couli_payout:');
   expect(payout).not.toMatch(/REDIS|JWT|CONFIG_SIGN|ADMIN_TOKEN/);
-  for (const name of ['app.env', 'payout.env', 'migrator.env']) {
+  const settings = Array.from(payout.matchAll(/^([^#=\s]+)=/gm), (match) => match[1]);
+  expect(settings.sort()).toEqual([
+    'AGENT_USER_HASH_KEY',
+    'DATABASE_URL',
+    'FIELD_KEYRING_FILE',
+    'FIELD_KEY_PROVIDER',
+    'KMS_SECRET_DIR',
+    'PAYOUT_MODE',
+    'PRIOR_IDENTITY_KEYRING_FILE',
+    'PRIOR_IDENTITY_KEY_PROVIDER',
+  ]);
+  const admin = read(join(etc, 'admin.env'));
+  expect(admin).toMatch(/^ADMIN_TOKEN_SIGNING_KEY=.+$/m);
+  expect(admin).toMatch(/^ADMIN_IP_ALLOWLIST=/m);
+  for (const name of ['app.env', 'admin.env', 'payout.env', 'migrator.env']) {
     const path = join(etc, name);
+    if (name !== 'admin.env') expect(read(path)).not.toMatch(/^ADMIN_/m);
+    if (name === 'app.env' || name === 'payout.env') {
+      expect(read(path)).toMatch(/^KMS_SECRET_DIR=\/run\/couli-secrets$/m);
+    }
     expect(statSync(path).mode & 0o077).toBe(0);
     const secrets = read(path).matchAll(/(?:KEY=|:)([a-zA-Z0-9_-]{32,})(?:@|$)/gm);
     const values = Array.from(secrets, (match) => match[1] ?? '');
