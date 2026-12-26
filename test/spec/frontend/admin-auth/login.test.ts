@@ -109,7 +109,7 @@ for (const step of ['totp', 'bind_totp'] as const) {
     expect(h.auth.getToken()).toBeNull();
     expect(h.onComplete).not.toHaveBeenCalled();
     if (step === 'bind_totp') {
-      expect(screen.getByText('绑定未完成')).toBeTruthy();
+      expect(screen.queryByText('绑定未完成')).toBeNull();
       expect(screen.queryByText('身份验证器已绑定')).toBeNull();
     }
     await h.user.type(input, '123456');

@@ -103,23 +103,19 @@ for (const stage of stages) {
       passwordInput('新密码');
       passwordInput('再次输入');
       expect(
-        screen
-          .getByText(
-            '这是本账号第一次登录，请先把初始密码换成只有你知道的新密码，再绑定身份验证器。',
-          )
-          .closest('.ant-alert'),
-      ).not.toBeNull();
+        screen.queryByText(
+          '这是本账号第一次登录，请先把初始密码换成只有你知道的新密码，再绑定身份验证器。',
+        ),
+      ).toBeNull();
     }
     if (stage.step === 'totp' || stage.step === 'bind_totp')
       expect(screen.getByRole('textbox', { name: '动态码' }).matches('input.ant-input')).toBe(true);
     if (stage.step === 'bind_totp') {
       expect(
-        screen
-          .getByText(
-            '这是本账号第一次登录，需要先绑定身份验证器。绑定后，每次登录和后台二次验证都要用它生成的 6 位动态码。',
-          )
-          .closest('.ant-alert'),
-      ).not.toBeNull();
+        screen.queryByText(
+          '这是本账号第一次登录，需要先绑定身份验证器。绑定后，每次登录和后台二次验证都要用它生成的 6 位动态码。',
+        ),
+      ).toBeNull();
       await waitFor(() => {
         const region = screen.queryByRole('img', { name: /二维码/ });
         expect(region).not.toBeNull();
@@ -201,8 +197,8 @@ for (const step of ['totp', 'bind_totp'] as const) {
       const message = screen.queryByText(COPY[`error.20002.${reason}`]);
       expect(message).not.toBeNull();
       expect(message?.closest('.ant-alert') ?? null).not.toBeNull();
-      if (step === 'bind_totp')
-        expect(screen.queryByText('绑定未完成')?.closest('.ant-alert') ?? null).not.toBeNull();
+      // The error line under the cells is the only notice.
+      if (step === 'bind_totp') expect(screen.queryByText('绑定未完成')).toBeNull();
     });
   });
 }
