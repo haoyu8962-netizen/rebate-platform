@@ -24,11 +24,12 @@
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
-.otp-input-cell[data-invalid] {
-  border-color: var(--color-status-error-text);
-}
 .otp-input-cell[data-active] {
   border: var(--focus-width) solid var(--color-focus-ring);
+}
+/* After the focus rule: the cell to retype is thicker, and red like the others. */
+.otp-input-cell[data-invalid] {
+  border-color: var(--color-status-error-text);
 }
 .otp-input-field .otp-input-control {
   position: absolute;
@@ -40,4 +41,14 @@
 .otp-input-hint {
   font-size: var(--font-size-caption);
   text-align: center;
+}
+.otp-input[data-block] {
+  align-items: stretch;
+}
+.otp-input[data-block] .otp-input-cell {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.otp-input[data-block] .otp-input-hint {
+  text-align: start;
 }

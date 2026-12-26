@@ -111,6 +111,12 @@ function groupSecret(secret: string): string {
 
 type View = 'credentials' | 'change_password' | 'totp' | 'bind_totp' | 'done';
 
+/** Told apart letter by letter while it is typed over. */
+const SECRET_STYLE = { fontFamily: 'ui-monospace, Menlo, Consolas, monospace' } as const;
+
+/** The binding page's third instruction; it also describes the code input. */
+const BIND_CODE_ID = 'login-bind-code';
+
 /** Role for the step bar; antd Steps forwards it to its root element. */
 const STEPS_GROUP = { role: 'group' } as const;
 
@@ -292,6 +298,7 @@ interface CodeFormProps {
   readonly submitLabel: string;
   readonly label: string;
   readonly hint?: string | undefined;
+  readonly describedBy?: string | undefined;
   readonly invalid: boolean;
   readonly errorText: string | undefined;
   readonly inputRef: Ref<HTMLInputElement>;
@@ -309,6 +316,7 @@ function CodeForm({
   submitLabel,
   label,
   hint,
+  describedBy,
   invalid,
   errorText,
   inputRef,
@@ -323,7 +331,10 @@ function CodeForm({
   }>({ value: '', seenError: undefined });
   const code = codeState.seenError !== error && isCodeError(error) ? '' : codeState.value;
   const setCode = (value: string): void => setCodeState({ value, seenError: readError() });
-  const submit = (): void => onSubmit(code);
+  // Enter in the cells must not get past a button that is switched off.
+  const submit = (): void => {
+    if (!disabled) onSubmit(code);
+  };
   return (
     <Form layout="vertical" onFinish={submit}>
       <Flex vertical gap="large">
@@ -333,6 +344,8 @@ function CodeForm({
             onChange={setCode}
             label={label}
             hint={hint}
+            describedBy={describedBy}
+            block
             invalid={invalid}
             disabled={busy}
             error={errorText}
@@ -747,7 +760,7 @@ export function LoginPage({
         <>
           <BindStep number={1} title={loginText('bind.step1')} />
           <BindStep number={2} title={loginText('bind.step2')}>
-            <Flex wrap gap="large" align="center">
+            <Flex wrap gap="large" align="flex-start">
               <div
                 className="login-qr"
                 role="img"
@@ -784,7 +797,10 @@ export function LoginPage({
                   <Typography.Text type="secondary">
                     {loginText('bind.secret_label')}
                   </Typography.Text>
-                  <Typography.Text {...(secret === undefined ? {} : { className: 'login-secret' })}>
+                  <Typography.Text
+                    strong={secret !== undefined}
+                    {...(secret === undefined ? {} : { style: SECRET_STYLE })}
+                  >
                     {secret !== undefined
                       ? groupSecret(secret.totp_secret)
                       : snapshot.secretLoading === true
@@ -811,8 +827,7 @@ export function LoginPage({
                     </Button>
                   )}
                 </Flex>
-                {/* Its line is kept free, so copying moves nothing. */}
-                <Typography.Text type="success" role="status" style={{ minHeight: '1lh' }}>
+                <Typography.Text type="success" role="status">
                   {copied ? loginText('bind.copied') : ''}
                 </Typography.Text>
               </Flex>
@@ -833,6 +848,7 @@ export function LoginPage({
             busy={submitting}
             submitLabel={loginText('bind.submit')}
             label={loginText('bind.label')}
+            describedBy={BIND_CODE_ID}
             invalid={codeInvalid}
             errorText={secretFailed ? undefined : errorText}
             inputRef={codeRef}
@@ -840,10 +856,12 @@ export function LoginPage({
             layout={(input, submit) => (
               <>
                 {bindIntro}
-                <BindStep number={3} title={loginText('bind.step3')}>
-                  {input}
+                <BindStep number={3} title={loginText('bind.step3')} titleId={BIND_CODE_ID}>
+                  <Flex vertical gap="large">
+                    {input}
+                    {submit}
+                  </Flex>
                 </BindStep>
-                {submit}
                 <Flex vertical align="flex-start" gap="small">
                   {backButton}
                   <Typography.Text type="secondary">{loginText('bind.leave_note')}</Typography.Text>
@@ -861,7 +879,8 @@ export function LoginPage({
         <>
           <LoginSteps steps={bindSteps} current={bindSteps.length} />
           <Typography.Title
-            level={4}
+            level={5}
+            aria-level={1}
             ref={headingRef}
             tabIndex={-1}
             className="login-focus-title"
@@ -907,10 +926,12 @@ export function LoginPage({
 function BindStep({
   number,
   title,
+  titleId,
   children,
 }: {
   readonly number: number;
   readonly title: string;
+  readonly titleId?: string;
   readonly children?: ReactNode;
 }) {
   return (
@@ -923,7 +944,9 @@ function BindStep({
         {number}
       </Typography.Text>
       <Flex vertical gap="small" className="login-bind-body">
-        <Typography.Text strong>{title}</Typography.Text>
+        <Typography.Text strong {...(titleId === undefined ? {} : { id: titleId })}>
+          {title}
+        </Typography.Text>
         {children}
       </Flex>
     </Flex>

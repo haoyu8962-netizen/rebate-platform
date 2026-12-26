@@ -20,6 +20,10 @@ export interface OtpInputProps {
   onChange(value: string): void;
   label: string;
   hint?: string | undefined;
+  /** Id of a text already on the page that says what to type, instead of a hint. */
+  describedBy?: string | undefined;
+  /** The cells share the width of the container (antd Button's `block`). */
+  block?: boolean;
   autoFocus?: boolean;
   invalid?: boolean;
   /** While a code is being checked. */
@@ -46,6 +50,8 @@ export function OtpInput(props: OtpInputProps): ReactElement {
     onChange,
     label,
     hint,
+    describedBy: outsideId,
+    block = false,
     autoFocus,
     invalid,
     disabled = false,
@@ -57,6 +63,8 @@ export function OtpInput(props: OtpInputProps): ReactElement {
   const hintId = useId();
   const errorId = useId();
   const [focused, setFocused] = useState(false);
+  // Disabling a focused input drops its focus without a blur event.
+  if (disabled && focused) setFocused(false);
   const antdRef = useRef<InputRef>(null);
   // Callers keep a plain HTMLInputElement ref (focus after a wrong code).
   useImperativeHandle(inputRef, () => antdRef.current?.input as HTMLInputElement, []);
@@ -64,9 +72,7 @@ export function OtpInput(props: OtpInputProps): ReactElement {
   useImperativeHandle(elementRef, () => antdRef.current?.input as HTMLInputElement, []);
   useDigitCapture(elementRef);
   const digits = sanitizeOtp(value);
-  const describedBy = [error === undefined ? '' : errorId, hint === undefined ? '' : hintId]
-    .filter((id) => id !== '')
-    .join(' ');
+  const describedBy = [error && errorId, outsideId, hint && hintId].filter(Boolean).join(' ');
   const active = Math.min(digits.length, OTP_LENGTH - 1);
 
   function handleChange(event: ChangeEvent<HTMLInputElement>): void {
@@ -89,7 +95,13 @@ export function OtpInput(props: OtpInputProps): ReactElement {
   }
 
   return (
-    <Flex vertical align="center" gap="small" className="otp-input">
+    <Flex
+      vertical
+      align="center"
+      gap="small"
+      className="otp-input"
+      data-block={block ? '' : undefined}
+    >
       <div className="otp-input-field">
         <label htmlFor={inputId} className="otp-input-label">
           {label}

@@ -24,6 +24,7 @@ function mount(first: LoginSnapshot) {
   let snapshot = first;
   const listeners = new Set<() => void>();
   let settle: (success: boolean) => void = () => {};
+  const submitted: unknown[] = [];
   const move = (next: LoginSnapshot): void => {
     snapshot = next;
     for (const listener of listeners) listener();
@@ -35,13 +36,16 @@ function mount(first: LoginSnapshot) {
     },
     getSnapshot: () => snapshot,
     resetLogin: () => {},
-    login: () =>
-      new Promise((resolve) => {
+    login: (params: unknown) => {
+      submitted.push(params);
+      return new Promise((resolve) => {
         settle = (success) => resolve({ success });
-      }),
+      });
+    },
   } as unknown as AdminAuthProvider;
   render(<LoginPage authProvider={auth} environment="test" onComplete={() => {}} />);
   return {
+    submitted,
     show: (next: LoginSnapshot) => act(async () => move(next)),
     fail: (error: LoginError) =>
       act(async () => {
@@ -109,7 +113,7 @@ it('[AC-ADMUI-SH4-UNIT#3] 动态码输错只出一条提示，输入说明让位
     otpauth_uri: 'otpauth://totp/a?secret=JBSWY3DPEHPK3PXP',
   };
   await page.show({ step: 'bind_totp', username: 'ops-yi', secret });
-  expect(input().hasAttribute('aria-describedby')).toBe(false);
+  expect(described()).toEqual([loginText('bind.step3')]);
   expect(document.querySelectorAll('.ant-alert')).toHaveLength(0);
   await page.show({
     step: 'bind_totp',
@@ -118,5 +122,39 @@ it('[AC-ADMUI-SH4-UNIT#3] 动态码输错只出一条提示，输入说明让位
     error: { key: 'error.20002.totp_bind_invalid' },
   });
   expect(document.querySelectorAll('.ant-alert')).toHaveLength(1);
-  expect(described()).toEqual([loginText('error.20002.totp_bind_invalid')]);
+  expect(described()).toEqual([
+    loginText('error.20002.totp_bind_invalid'),
+    loginText('bind.step3'),
+  ]);
+});
+
+it('[AC-ADMUI-SH4-UNIT#4] 密钥还没取到时，在动态码框按回车也不提交', async () => {
+  const page = mount({ step: 'bind_totp', username: 'ops-yi', secretLoading: true });
+  const input = screen.getByRole('textbox', { name: loginText('bind.label') });
+  const enter = () =>
+    act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    });
+  fireEvent.change(input, { target: { value: '123456' } });
+  await enter();
+  expect(page.submitted).toEqual([]);
+  await page.show({
+    step: 'bind_totp',
+    username: 'ops-yi',
+    secret: { totp_secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/a?secret=JBSW' },
+  });
+  await enter();
+  expect(page.submitted).toEqual([{ step: 'bind_totp', code: '123456' }]);
+});
+
+it('[AC-ADMUI-SH4-UNIT#5] 核对动态码期间没有哪一格还显示光标框', async () => {
+  mount({ step: 'totp', username: 'ops-yi' });
+  const input = screen.getByRole('textbox', { name: loginText('totp.label') });
+  act(() => input.focus());
+  expect(document.querySelectorAll('[data-active]')).toHaveLength(1);
+  fireEvent.change(input, { target: { value: '123456' } });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+  });
+  expect(document.querySelectorAll('[data-active]')).toHaveLength(0);
 });

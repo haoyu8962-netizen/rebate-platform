@@ -15,20 +15,6 @@
 .login-brand {
   font-size: 20px;
 }
-/* The cells share the column's width, so all six fit on a phone. */
-.login-column .otp-input {
-  align-items: stretch;
-}
-.login-column .otp-input-field {
-  max-width: 360px;
-}
-.login-column .otp-input-cell {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.login-column .otp-input-hint {
-  text-align: start;
-}
 .login-qr {
   box-sizing: border-box;
   width: 148px;
@@ -44,10 +30,6 @@
 .login-bind-manual {
   flex: 1 1 220px;
   min-width: 0;
-}
-.login-secret {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-weight: var(--font-weight-semibold);
 }
 .login-focus-title:focus {
   outline: none;
