@@ -18,7 +18,6 @@ import {
   Button,
   Card,
   ConfigProvider,
-  Divider,
   Empty,
   Flex,
   Form,
@@ -417,7 +416,6 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
         aria-live="polite"
         style={{
           padding: `${token.paddingSM}px ${token.padding}px`,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
         }}
       >
         <Tag bordered={false} style={{ marginInlineEnd: 0 }}>
@@ -477,9 +475,6 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
           <Form layout="vertical" component="div">
             <Flex align="flex-start" gap={16} wrap={tier === 'narrow' || tier === 'compact'}>
               {lookupField}
-              {lookupField === null || filterField === null || tier === 'narrow' ? null : (
-                <Divider type="vertical" style={{ alignSelf: 'stretch', height: 'auto' }} />
-              )}
               {filterField}
             </Flex>
           </Form>

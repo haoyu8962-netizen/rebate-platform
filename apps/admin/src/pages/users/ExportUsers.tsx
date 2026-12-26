@@ -6,7 +6,7 @@
 // 成功后关闭对话框，用 message 提示并指向【导出记录】；失败时对话框留着并在按钮上方说明，可改后再试或取消。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Button, Checkbox, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
+import { Button, Checkbox, Flex, Form, Input, Modal, Typography, message } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
@@ -119,7 +119,6 @@ function ExportDialog({
   onClose,
 }: ExportDialogProps): ReactElement {
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   const reasonId = useId();
   const [unmasked, setUnmasked] = useState(false);
   const [reason, setReason] = useState('');
@@ -235,31 +234,21 @@ function ExportDialog({
         }
       >
         <Flex vertical gap={16}>
-          <Flex vertical gap={4}>
-            <Typography.Text>{t.scope(riskText)}</Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              {t.maskedNote}
-            </Typography.Text>
-          </Flex>
+          <Typography.Text>{t.scope(riskText)}</Typography.Text>
           {canReveal ? (
-            <Flex vertical gap={4}>
-              <Checkbox
-                checked={unmasked}
-                disabled={busy}
-                onChange={(event) => {
-                  setUnmasked(event.target.checked);
-                  if (!event.target.checked) {
-                    setReason('');
-                    setReasonFieldError(undefined);
-                  }
-                }}
-              >
-                {t.unmaskLabel}
-              </Checkbox>
-              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                {t.unmaskNote}
-              </Typography.Text>
-            </Flex>
+            <Checkbox
+              checked={unmasked}
+              disabled={busy}
+              onChange={(event) => {
+                setUnmasked(event.target.checked);
+                if (!event.target.checked) {
+                  setReason('');
+                  setReasonFieldError(undefined);
+                }
+              }}
+            >
+              {t.unmaskLabel}
+            </Checkbox>
           ) : null}
           {canReveal && unmasked ? (
             <Form layout="vertical" component="div">

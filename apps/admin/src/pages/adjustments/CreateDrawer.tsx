@@ -398,9 +398,7 @@ export function CreateDrawer({
                 </Form.Item>
               </Flex>
               <Flex vertical gap={4}>
-                {draft.refs.length === 0 ? (
-                  <Typography.Text type="secondary">{w.noRefs}</Typography.Text>
-                ) : (
+                {draft.refs.length === 0 ? null : (
                   <Table<Ref>
                     size="small"
                     pagination={false}

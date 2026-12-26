@@ -309,7 +309,6 @@ export function BatchDrawer({
                 rows={3}
                 showCount
                 count={{ max: REASON_MAX, strategy: codePointLength }}
-                placeholder={t.drawer.reasonPlaceholder}
               />
             </Form.Item>
           </Flex>

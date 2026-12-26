@@ -8,7 +8,7 @@
 // the fields it names. A new or reused request closes the dialog and the page tells which; the
 // other refusals stay in the dialog with the input kept, never resent on their own.
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Radio, Select, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal, Radio, Select } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { DayField } from '../../components/date-range/index.ts';
 import {
@@ -351,7 +351,6 @@ export function SyncDialog({ onClose, onDone }: SyncDialogProps): ReactElement {
       }
     >
       <Flex vertical gap={12}>
-        <Typography.Text type="secondary">{t.intro}</Typography.Text>
         {content}
         {notice === undefined ? null : (
           <div ref={anchor}>

@@ -3,7 +3,6 @@ import { UploadOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
-  Card,
   Descriptions,
   Drawer,
   Empty,
@@ -187,7 +186,7 @@ export function HistoryDrawer({
           </>
         ) : (
           <>
-            <Flex vertical gap={8} role="list">
+            <Flex vertical gap={32} role="list">
               {state.items.map((version) => (
                 <VersionCard
                   key={version.version}
@@ -262,72 +261,64 @@ function VersionCard({
         : 'publishable';
   const note = !publishable
     ? t.sourceRequired
-    : live
-      ? undefined
-      : version.ever_published
-        ? t.sourceLocked
-        : t.sourceEditable;
+    : !live && version.ever_published
+      ? t.sourceLocked
+      : undefined;
   const small = { fontSize: token.fontSizeSM } as const;
   const publishProps =
     justSaved && publishable ? ({ type: 'primary', size: 'small' } as const) : ROW_ACTION;
   return (
-    <Card
-      size="small"
-      role="listitem"
-      {...(live ? { style: { borderColor: token.colorPrimary } } : {})}
-    >
-      <Flex vertical gap={8}>
-        <Flex align="center" gap={8}>
-          <Typography.Text strong>{t.version(n)}</Typography.Text>
-          <StatusTag value={status} mapping={VERSION_STATUS} />
-          <Typography.Text type="secondary" style={{ ...small, flex: 1 }}>
-            {fileLabel(version)}
-          </Typography.Text>
-          {version.ever_published || live ? null : (
+    <Flex vertical gap={8} role="listitem">
+      <Flex align="center" gap={8}>
+        <Typography.Text strong>{t.version(n)}</Typography.Text>
+        <StatusTag value={status} mapping={VERSION_STATUS} />
+        <Typography.Text type="secondary" style={{ ...small, flex: 1 }}>
+          {fileLabel(version)}
+        </Typography.Text>
+        {version.ever_published || live ? null : (
+          <Button
+            {...(publishable ? ROW_ACTION : ({ size: 'small' } as const))}
+            aria-label={publishable ? t.editName(platform, n) : t.registerName(platform, n)}
+            onClick={onSource}
+          >
+            {publishable ? t.editSource : t.register}
+          </Button>
+        )}
+        {live ? null : (
+          <Tooltip title={publishable ? undefined : note}>
             <Button
-              {...(publishable ? ROW_ACTION : ({ size: 'small' } as const))}
-              aria-label={publishable ? t.editName(platform, n) : t.registerName(platform, n)}
-              onClick={onSource}
+              {...publishProps}
+              danger={rollback}
+              disabled={!publishable}
+              aria-label={rollback ? t.rollbackName(platform, n) : t.publishName(platform, n)}
+              onClick={() => onAction(rollback ? 'rollback' : 'publish')}
             >
-              {publishable ? t.editSource : t.register}
+              {rollback ? t.rollbackTo : t.publish}
             </Button>
+          </Tooltip>
+        )}
+      </Flex>
+      <Flex gap={24} align="center">
+        <Preview
+          iconKey={icon.key}
+          rows={[{ label: t.version(n), url: version.url }, builtinRow(icon.key)]}
+        />
+        <Flex vertical gap={4} style={{ flex: 1, minWidth: 0, ...small }}>
+          <Fact label={t.source}>
+            <Registered value={version.source_url} />
+          </Fact>
+          <Fact label={t.downloadDate}>
+            <Registered value={version.downloaded_on} />
+          </Fact>
+          <Fact label={t.saved}>{`${version.created_by} · ${time(version.created_at)}`}</Fact>
+          {note === undefined ? null : (
+            <Typography.Text type="secondary" style={small}>
+              {note}
+            </Typography.Text>
           )}
-          {live ? null : (
-            <Tooltip title={publishable ? undefined : note}>
-              <Button
-                {...publishProps}
-                danger={rollback}
-                disabled={!publishable}
-                aria-label={rollback ? t.rollbackName(platform, n) : t.publishName(platform, n)}
-                onClick={() => onAction(rollback ? 'rollback' : 'publish')}
-              >
-                {rollback ? t.rollbackTo : t.publish}
-              </Button>
-            </Tooltip>
-          )}
-        </Flex>
-        <Flex gap={24} align="center">
-          <Preview
-            iconKey={icon.key}
-            rows={[{ label: t.version(n), url: version.url }, builtinRow(icon.key)]}
-          />
-          <Flex vertical gap={4} style={{ flex: 1, minWidth: 0, ...small }}>
-            <Fact label={t.source}>
-              <Registered value={version.source_url} />
-            </Fact>
-            <Fact label={t.downloadDate}>
-              <Registered value={version.downloaded_on} />
-            </Fact>
-            <Fact label={t.saved}>{`${version.created_by} · ${time(version.created_at)}`}</Fact>
-            {note === undefined ? null : (
-              <Typography.Text type="secondary" style={small}>
-                {note}
-              </Typography.Text>
-            )}
-          </Flex>
         </Flex>
       </Flex>
-    </Card>
+    </Flex>
   );
 }
 

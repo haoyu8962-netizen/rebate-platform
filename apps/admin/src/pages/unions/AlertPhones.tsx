@@ -3,9 +3,10 @@
 // expected_version 用整组 version。20902 提示已被他人修改并重新读取，不自动重写。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Card, Flex, Form, Input, Modal, Typography, message, theme } from 'antd';
+import { Alert, Button, Card, Flex, Form, Input, Modal, Typography, message } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
 import { FirstLoad } from '../../components/list-state/index.ts';
 import { ROW_ACTION } from '../../components/table-preset/index.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -41,7 +42,6 @@ export interface AlertPhonesBlockProps {
 
 export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): ReactElement {
   const getProvider = useDataProvider();
-  const { token } = theme.useToken();
   const [toast, toastHolder] = message.useMessage();
   const [phones, setPhonesState] = useState<AlertPhones>();
   const [status, setStatus] = useState<LoadStatus>('loading');
@@ -232,14 +232,9 @@ export function AlertPhonesBlock({ stepUp, onPhones }: AlertPhonesBlockProps): R
   return (
     <Card
       title={
-        <Flex align="baseline" gap={8} wrap>
+        <Flex align="center" gap={4}>
           {t.phones.title}
-          <Typography.Text
-            type="secondary"
-            style={{ fontSize: token.fontSizeSM, fontWeight: 'normal' }}
-          >
-            {t.phones.description}
-          </Typography.Text>
+          <HelpTip label={t.phones.title} text={t.phones.description} />
         </Flex>
       }
       extra={

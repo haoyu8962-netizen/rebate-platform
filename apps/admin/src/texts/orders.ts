@@ -111,7 +111,6 @@ export const ordersTexts = {
     recordsEntry: '同步记录',
     thisOrderEntry: '同步此单',
     dialogTitle: '手动同步',
-    intro: '提交后排队执行，结果看同步记录',
     mode: '同步方式',
     modeWindow: '按时间窗',
     modeOrderNos: '按订单号',

@@ -58,7 +58,6 @@ export const platformIconsTexts = {
   original: '原样保存',
   sourceRequired: '缺来源页地址与下载日期，补登后才能发布。',
   sourceLocked: '来源登记在发布后锁定，不能再改。',
-  sourceEditable: '还没发布过，来源登记可以改正；发布后锁定。',
   register: '补登来源',
   editSource: '修改来源',
   publish: '发布',

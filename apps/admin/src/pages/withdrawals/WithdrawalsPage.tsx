@@ -878,7 +878,6 @@ function WithdrawalsList({
               ...(selectedRows.length === 0 ? { display: 'none' } : {}),
               padding: `${token.paddingXS}px ${token.padding}px`,
               background: token.colorPrimaryBg,
-              borderBottom: `1px solid ${token.colorBorderSecondary}`,
             }}
           >
             <Flex align="center" gap={16} wrap>

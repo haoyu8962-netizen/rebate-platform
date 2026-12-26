@@ -161,7 +161,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           style={{ width: 280, flex: 'none' }}
           title={t.blocks.title(props.blocks.length)}
         >
-          <Flex vertical gap={8}>
+          <Flex vertical gap={16}>
             {props.blocksStale ? (
               <Typography.Text type="warning" style={small}>
                 {t.blocks.stale}
@@ -171,17 +171,7 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
               <Typography.Text type="secondary">{t.blocks.empty}</Typography.Text>
             ) : (
               props.blocks.map((block) => (
-                <Flex
-                  key={block.key}
-                  vertical
-                  gap={4}
-                  align="flex-start"
-                  style={{
-                    padding: token.paddingSM,
-                    borderRadius: token.borderRadius,
-                    border: `${token.lineWidth}px solid ${token.colorBorderSecondary}`,
-                  }}
-                >
+                <Flex key={block.key} vertical gap={4} align="flex-start">
                   <Typography.Text style={{ ...code, overflowWrap: 'anywhere' }}>
                     {block.type}
                     {t.blocks.separator}

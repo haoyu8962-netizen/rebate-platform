@@ -437,7 +437,6 @@ export function ItemDrawer({
                   rows={3}
                   showCount
                   count={{ max: REASON_MAX, strategy: codePointLength }}
-                  placeholder={t.drawer.reasonPlaceholder}
                 />
               </Form.Item>
             </Form>

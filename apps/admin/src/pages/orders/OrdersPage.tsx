@@ -665,7 +665,6 @@ function OrdersList({ linkUser }: { readonly linkUser: boolean }): ReactElement 
         aria-live="polite"
         style={{
           padding: `${token.paddingSM}px ${token.padding}px`,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
         }}
       >
         <Tag bordered={false} style={{ marginInlineEnd: 0 }}>

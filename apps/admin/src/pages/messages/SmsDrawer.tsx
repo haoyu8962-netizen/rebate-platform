@@ -7,7 +7,6 @@
 import {
   Alert,
   Button,
-  Card,
   Descriptions,
   Drawer,
   Flex,
@@ -83,8 +82,23 @@ function Registration({
   readonly note?: string | undefined;
   readonly value: { readonly sign_name: string; readonly template_code: string };
 }): ReactElement {
+  const { token } = theme.useToken();
   return (
-    <Card size="small" title={title} extra={state} style={{ flex: '1 1 0', minWidth: 0 }}>
+    <Flex
+      vertical
+      gap={8}
+      style={{
+        flex: '1 1 0',
+        minWidth: 0,
+        padding: token.paddingSM,
+        background: token.colorFillQuaternary,
+        borderRadius: token.borderRadiusLG,
+      }}
+    >
+      <Flex justify="space-between" align="center" gap={8}>
+        <Typography.Text strong>{title}</Typography.Text>
+        {state}
+      </Flex>
       <Descriptions
         size="small"
         column={1}
@@ -96,7 +110,7 @@ function Registration({
         ]}
       />
       {note === undefined ? null : <Typography.Text type="secondary">{note}</Typography.Text>}
-    </Card>
+    </Flex>
   );
 }
 

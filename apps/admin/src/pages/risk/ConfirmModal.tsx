@@ -106,7 +106,6 @@ export function ConfirmModal({
               showCount
               count={{ max: REASON_MAX, strategy: rawCodePointLength }}
               rows={3}
-              placeholder={t.confirm.reasonPlaceholder}
               onChange={(event) => {
                 reason.current = event.target.value;
                 setDirty(event.target.value !== initialReason);

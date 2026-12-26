@@ -222,12 +222,17 @@ export function createAntdTheme(
       InputNumber: { controlHeight: CONTROL_HEIGHT },
       Select: { controlHeight: CONTROL_HEIGHT },
       DatePicker: { controlHeight: CONTROL_HEIGHT },
-      Tabs: shades.Tabs,
+      Tabs: { ...shades.Tabs, colorBorderSecondary: 'transparent' },
       Pagination: shades.Pagination,
+      // Surfaces stand apart from the canvas by their fill: no outline, no rule under a title.
+      Card: { colorBorderSecondary: 'transparent', boxShadowTertiary: 'none' },
+      Drawer: { colorSplit: 'transparent' },
+      // `bordered` is kept for its label and value cells only (rule tests pair them).
+      Descriptions: { colorSplit: 'transparent' },
       Tag: shades.Tag,
       Radio: shades.Radio,
       Steps: shades.Steps,
-      Table: { cellPaddingBlock: 12, ...shades.Table },
+      Table: { cellPaddingBlock: 12, headerSplitColor: 'transparent', ...shades.Table },
       Form: { itemMarginBottom: FORM_ITEM_GAP, verticalLabelPadding: `0 0 ${FORM_LABEL_GAP}px` },
       // Shell (design-hifi Adm* boards): 220 wide light sider, 56 high header on the surface.
       Layout: {
@@ -243,7 +248,7 @@ export function createAntdTheme(
         itemMarginInline: MENU_ITEM_MARGIN_INLINE,
         groupTitleFontSize: 12,
         activeBarBorderWidth: 0,
-        // The sider's own background and divider line show through.
+        // The sider's own background shows through.
         itemBg: 'transparent',
         ...(menuSelectedBg === '' ? {} : { itemSelectedBg: menuSelectedBg }),
         ...(menuSelectedColor === '' ? {} : { itemSelectedColor: menuSelectedColor }),

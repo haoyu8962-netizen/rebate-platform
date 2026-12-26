@@ -158,7 +158,6 @@ export const adjustmentsTexts = {
     cancel: '取消',
     addRef: '添加单据',
     removeRef: '移除',
-    noRefs: '尚未添加关联单据',
     otherRefsHint: '原因码为「其他」且没有可关联单据时，在原因说明里写明客服处理说明代替。',
     payoutSubjectHint: '打款追回的对方科目由系统按提现通道取现金科目，不需选择。',
     preview: (user: string, direction: string, amount: string, reason: string): string =>

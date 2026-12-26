@@ -461,7 +461,6 @@ export function PayoutExecute(props: PayoutExecuteProps): ReactElement {
           style={{
             padding: `${token.paddingXS}px ${token.padding}px`,
             background: token.colorPrimaryBg,
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
           <Typography.Text strong>

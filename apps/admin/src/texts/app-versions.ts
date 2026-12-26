@@ -26,7 +26,7 @@ export const appVersionsTexts = {
   create: {
     entry: '新增',
     title: '新增版本信息',
-    intro: '选择端与渠道后进入编辑页填写。已有的端与渠道会打开原来的版本信息。',
+    intro: '已有的端与渠道会打开原来的版本信息。',
     platform: '端',
     channel: '渠道',
     channelPending: '请先选择端',

@@ -93,6 +93,8 @@ const FOOTER = {
   position: 'sticky',
   bottom: 'calc(-1 * var(--space-6))',
   zIndex: 1,
+  borderRadius: 0,
+  borderBlockStart: '1px solid var(--color-border-subtle)',
 } as const;
 /** Store rows: code, listed version, buttons; also under their column names. */
 const STORE_COLUMNS = {

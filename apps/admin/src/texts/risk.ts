@@ -38,7 +38,6 @@ export const riskTexts = {
       action: '命中动作',
       change: '状态变化',
       reasonLabel: '原因（选填）',
-      reasonPlaceholder: '写明本次操作的原因',
       reasonTooLong: (max: number): string => `原因不能超过 ${max} 字`,
       cancel: '取消',
       submit: (verb: string): string => `确认${verb}`,

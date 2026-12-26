@@ -80,7 +80,6 @@ function SyncStatusLine({ onRecords, onResync }: SyncStatusBarProps): ReactEleme
           message={
             <Flex align="center" gap={8} wrap>
               <span>{t.lastFailed(platformLabel(item.platform))}</span>
-              <StatusTag value={item.status} mapping={SYNC_TAGS} />
               <Typography.Text type="secondary">
                 {t.createdAt(beijingMinute(item.created_at))}
               </Typography.Text>

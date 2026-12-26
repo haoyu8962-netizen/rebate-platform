@@ -3,7 +3,7 @@
 // withdraw.auto_payout.*；持 switch.* 任一时读 GET /admin/v1/kill-switches，只读显示总开关
 // withdraw.auto_payout.enabled 的状态并放【去紧急开关页】（本页不发任何开关写请求、无开关控件，D10-2375 ①）；
 // 不持 switch.* 时不请求开关列表、总开关显示无权限查看。
-// 分组：「自动到账设置」内按花卷云 ①–⑧ 的顺序分五张小卡（不写编号）；⑨ ⑫ 另列「本系统附加」并注明花卷云无此项；⑤ ⑥ 只读「不自动到账」；
+// 分组：「自动到账设置」内按花卷云 ①–⑧ 的顺序分五段（不写编号）；⑨ ⑫ 另列「本系统附加」并注明花卷云无此项；⑤ ⑥ 只读「不自动到账」；
 // 「开启前置检查」只列四个条目、不显示满足与否；不做配置历史与【恢复默认值】（D10-2017）。
 // 写：【保存】只送改过的键，一次 POST /admin/v1/config-items/batch {items:[{key,value,expected_version}]}；
 // config.business 为 totp 档动态码，凭证一次性，每次保存都重新要动态码。成功后以回答的新 version 刷新。
@@ -1030,8 +1030,7 @@ export function AutoPayoutSettings({
               ...SAVE_BAR,
               padding: `${token.paddingSM}px ${token.paddingLG}px`,
               background: token.colorBgElevated,
-              border: `1px solid ${token.colorBorderSecondary}`,
-              borderRadius: token.borderRadiusLG,
+              borderBlockStart: `1px solid ${token.colorBorderSecondary}`,
             }}
           >
             <Typography.Text type={hasErrors ? 'danger' : 'secondary'}>
@@ -1112,20 +1111,16 @@ function Part(props: {
   readonly hint?: string;
   readonly children: ReactNode;
 }): ReactElement {
-  const { token } = theme.useToken();
   return (
-    <Card
-      type="inner"
-      size="small"
-      title={props.title}
-      // The last field brings the space below it.
-      styles={{ body: { paddingBlock: `${token.paddingSM}px 0` } }}
-    >
+    <section aria-label={props.title}>
+      <Typography.Title level={5} style={{ marginBlock: '0 var(--space-3)' }}>
+        {props.title}
+      </Typography.Title>
       {props.hint === undefined ? null : (
         <Typography.Paragraph type="secondary">{props.hint}</Typography.Paragraph>
       )}
       <Row gutter={24}>{props.children}</Row>
-    </Card>
+    </section>
   );
 }
 

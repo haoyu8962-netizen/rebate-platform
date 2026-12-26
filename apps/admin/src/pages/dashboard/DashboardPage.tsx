@@ -103,7 +103,7 @@ function LinkCard(props: {
   readonly to: string;
   readonly label: string;
   readonly destination: string;
-  /** The page behind the link is not built yet: the footer says so instead of 「进入…」. */
+  /** The page behind the link is not built yet: the footer says so, and there is no arrow. */
   readonly unbuilt?: boolean;
   readonly children: ReactNode;
 }) {
@@ -113,24 +113,27 @@ function LinkCard(props: {
   return (
     <Link to={props.to} state={state} aria-label={props.label} className="dashboard-card-link">
       <Card {...CARD} hoverable>
-        <Flex vertical gap={4} style={{ height: '100%' }}>
+        <Flex vertical gap={4} style={{ height: '100%', position: 'relative' }}>
+          {unbuilt ? null : (
+            <ArrowRightOutlined
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                insetBlockStart: 4,
+                insetInlineEnd: 0,
+                color: token.colorTextSecondary,
+              }}
+            />
+          )}
           {props.children}
-          <Typography.Text
-            {...(unbuilt ? { type: 'secondary' as const } : {})}
-            style={{
-              marginBlockStart: 'auto',
-              fontSize: token.fontSizeSM,
-              ...(unbuilt ? {} : { color: 'var(--color-brand-emphasis)' }),
-            }}
-          >
-            {unbuilt ? (
-              t.todo.unbuilt
-            ) : (
-              <>
-                {t.todo.enter(props.destination)} <ArrowRightOutlined aria-hidden="true" />
-              </>
-            )}
-          </Typography.Text>
+          {unbuilt ? (
+            <Typography.Text
+              type="secondary"
+              style={{ marginBlockStart: 'auto', fontSize: token.fontSizeSM }}
+            >
+              {t.todo.unbuilt}
+            </Typography.Text>
+          ) : null}
         </Flex>
       </Card>
     </Link>

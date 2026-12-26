@@ -128,7 +128,6 @@ export const configCenterTexts = {
     newValuePlaceholder: '输入新值',
     yuan: '元',
     reason: '修改原因',
-    reasonPlaceholder: '说明为什么修改',
     history: '版本记录',
     logs: '操作日志',
     historyColumns: {

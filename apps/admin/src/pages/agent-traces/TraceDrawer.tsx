@@ -73,7 +73,7 @@ function ReportFacts({ message }: { readonly message: TraceMessage }): ReactElem
       gap={4}
       style={{
         padding: token.paddingSM,
-        border: `1px solid ${token.colorBorderSecondary}`,
+        background: token.colorFillQuaternary,
         borderRadius: token.borderRadiusLG,
       }}
     >
@@ -334,6 +334,7 @@ function TraceBody({ data }: { readonly data: SessionDetail }): ReactElement {
       </Section>
       <Section title={t.technical}>
         <Collapse
+          ghost
           size="small"
           items={[
             {
