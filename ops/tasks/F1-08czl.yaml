@@ -1,0 +1,319 @@
+id: F1-08czl
+repo: rebate-platform
+title: '后台按界面标准重做：28 个页面与登录页统一标题、筛选、表格、状态颜色和弹窗，去掉内部说明与权限编码；填写型弹窗关闭前先问，动钱提交结果未知时按请求编号核对'
+type: impl
+# 2026-12-26 入账（草稿 PR，编排 D10-4629）：负责人 2026-12-25 在「管理后台视觉一致性修正」会话原话「通知编排补台账 / 请编排登记任务和 49 条测试改动，不合并。」本条只登记，不是合并授权。
+# 入账时的状态：BR-TEXT-31 还在规划 couli#196（未合并），所以 refs_hash 那一项是占位、task.ts check 不过；couli#196 合并、SPEC_REF 跟上后重算再转正。
+# 与 F1-08czk：本单已含 F1-08czk（PR #1357）的全部改动，两张台账并存；本单合并时 F1-08czk 作废留号。关 #1357 要负责人说。
+# 规则测试怎么做（D10-4629 ④⑤）：下面 6 条支撑登记里写着「门禁拒」的，是分支现在的写法；入账后由编排派 Codex 换成门禁能收的形式（只在末尾追加、新语句，或收进用例块），预期与批准表逐条相同。实现会话不再动 test/spec。合并前分支按「规则测试提交在前、实现在后」重排成 task/F1-08czl。
+# 待负责人答复的一处：平台标识 5 条里「不需二次验证」几个字随权限说明一起去掉（其中 [LIST#1] 另断言它不出现），批准时的表没有单列；答复前这一处不算已批准（approvals 第 301 条 note）。
+# 来由：负责人 2026-12-25 原话「请你修改这些不合理的Ui 设计，并且全面审查管理后台的Ui UX设计 ，请把这个设计稿移除掉。从新按照标准来设计 UI」。标准与变更记录在规划仓库 PR couli#196（未合并）：design/ui-rules/admin.md、docs/changes/20261225-后台界面按标准重做.md。
+# 现状：实现已做完，PR #1365，分支 feat/admin-ui-standard，头 d5a324b5a，切自主干 9ac6abb0d，已含 #1357（F1-08czk）的全部改动。负责人要求不合并，没有合并授权。
+# 做（行为，评审重点）：(1) 填过内容的弹窗关闭前先问；(2) 提现、打款、调账、月结等动钱提交没拿到明确答复时提示「可能已经生效」，按请求编号核对，原样再提沿用同一个幂等键；(3) 月结补充批次结果未知或被「还有待确认批次」拒后，关窗重新读取账单；(4) 顶栏搜索点订单或提现单直接打开详情，没上线时不显示搜索框；(5) 登录绑定页密钥没取到时按回车不能提交。
+# 不做：接口、契约、权限点、金额口径、状态迁移、数据库都不改。lint/style/baseline.json 随改动更新了 apps/admin 的条目，请编排核对只减不增。
+# 冻结用例：负责人分两次批准共 49 条、22 个文件（见 approvals 草稿），逐条在下面；多红一条就停下报编排。
+# 规则测试：还没有独立写测，只有与源码同目录的单测；合并前由 Codex 在新目录写。
+# 评审现状：GPT 6.3 验收公共层第 1 轮、其余页面第 4 轮、动钱页第 6 轮通过；把关修复与登录页精简各再审一轮通过，1 条 S2 已在 802b4d062 修。Gemini 4 Neon 送审一轮无 P0，11 条 P1 已修、没有第二轮；登录页另送一轮无 P0，12 条 P1 有 4 条没改、2 条改了一部分。d5a324b5a 之后没有再送审，合并前须在当时的头提交重跑。
+# 证据边界：测试明细见 PR #1365 说明；全量是在较早的提交上跑的，之后只重跑相关部分。页面走查用假接口假数据，没连真实后端、staging 或生产，不算验收完成。
+# 与 F1-08czk：两张台账并存，本单已含它的全部改动；本单合并时 F1-08czk 作废留号（编排 D10-4629）。
+# 撞车：草稿 #1274（F1-08czf）也改 App.tsx；与 F1-08czk 的 paths 重叠。
+refs: [BR-TEXT-24, BR-TEXT-31]
+refs_hash:
+  BR-TEXT-24: a3b3f13e5be8
+  BR-TEXT-31: '000000000000' # 待填：BR-TEXT-31 在规划 couli#196（未合并），SPEC_REF 跟上后用 task.ts hash 重算
+deps: []
+paths:
+  - 'apps/admin/index.html'
+  - 'apps/admin/public/favicon.svg'
+  - 'apps/admin/src/{App.tsx,theme.ts,follow-color-scheme.ts}'
+  - 'apps/admin/src/styles/admin.css'
+  - 'apps/admin/src/components/{date-range,detail-drawer,dialog,filter-bar,filter-card,help-tip,id-text,list-state,member-cell,money-text,otp-input,page-header,planned,pre-checks,product-cell,search,session-expiry,stat-cards,status-tabs,status-tag,step-up,table-preset,unsaved,visually-hidden}/**'
+  - 'apps/admin/src/layout/**'
+  - 'apps/admin/src/providers/{admin-api,admin-api.test}.ts'
+  - 'apps/admin/src/pages/{adjustments,admins,agent-traces,app-versions,audit-logs,claims,config-center,dashboard,exports,fund-ledger,home-config,invite-rewards,kill-switches,ledger,login,messages,orders,pay-orders,platform-icons,recon,risk,settle-bills,unions,users,withdrawals}/**'
+  - 'apps/admin/src/texts/{adjustments,admins,agent-traces,app-versions,audit-logs,claims,components,config-center,config-center-names,dashboard,exports,fund-ledger,home-config,invite-rewards,kill-switches,ledger,login,messages,orders,pay-orders,platform-icons,recon,risk,search,settle-bills,shell,step-up,unions,users,withdrawals}.ts'
+  - 'lint/style/baseline.json'
+test_paths:
+  - 'test/spec/frontend/admin-ui-standard/**' # 新目录，还没有
+  - 'test/spec/frontend/admin-antd/login.test.ts'
+  - 'test/spec/frontend/admin-auth/login.browser.test.ts'
+  - 'test/spec/frontend/admin-auth/login.test.ts'
+  - 'test/spec/frontend/admin-config-center/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-kill-switches/list.test.ts'
+  - 'test/spec/frontend/admin-kill-switches/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-kill-switches/toggle.test.ts'
+  - 'test/spec/frontend/admin-planned/pages.test.ts'
+  - 'test/spec/frontend/admin-planned/recover.test.ts'
+  - 'test/spec/frontend/admin-platform-icons-upload/save.test.ts'
+  - 'test/spec/frontend/admin-platform-icons-upload/source-register.test.ts'
+  - 'test/spec/frontend/admin-platform-icons-upload/zd-followups.test.ts'
+  - 'test/spec/frontend/admin-platform-icons/actions.test.ts'
+  - 'test/spec/frontend/admin-platform-icons/conflict.test.ts'
+  - 'test/spec/frontend/admin-platform-icons/history.test.ts'
+  - 'test/spec/frontend/admin-platform-icons/list.test.ts'
+  - 'test/spec/frontend/admin-search/pages.browser.test.ts'
+  - 'test/spec/frontend/admin-search/result.test.ts'
+  - 'test/spec/frontend/admin-search/source.test.ts'
+  - 'test/spec/frontend/admin-platform-icons-upload/copy.ts'
+  - 'test/spec/frontend/admin-stepup/fixtures.ts'
+  - 'test/spec/frontend/visual-baseline/admin.browser.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-antd/login.test.ts'
+    test: '[AC-F1-06p-LOGIN#1] ${stage.step} 使用 Form、主按钮、Steps 和对应 antd 输入控件'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '整块登记（for…of，标题按模板原文）。说明文字的断言由「在 Alert 里」改为「不出现」。同块 5 行：credentials、change_password、bind_totp 三行期望改变，totp、done 两行不变。'
+  - file: 'test/spec/frontend/admin-antd/login.test.ts'
+    test: '[AC-F1-06p-LOGIN#5] ${step} 验证失败提示使用 Alert'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '整块登记（for…of，标题按模板原文）。「绑定未完成」提示由出现改为不出现。同块 2 行：bind_totp 期望改变，totp 不变。'
+  - file: 'test/spec/frontend/admin-auth/login.browser.test.ts'
+    test: '[AC-F1-06h-BROWSER#1] ${state} 1440×900 登录画板'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '整块登记（for…of，标题按模板原文）。同块 4 行都变：页脚不再出现；另有常驻说明、「无法获取动态码？请联系超级管理员」、「绑定未完成」按各自状态改为不出现。'
+  - file: 'test/spec/frontend/admin-auth/login.test.ts'
+    test: '[AC-F1-06h-UI#1] 首屏品牌、必填字段、说明和测试环境；空值不能提交'
+    retitle_to: '[AC-F1-06h-UI#1] 首屏品牌、必填字段和测试环境，不显示页脚与说明；空值不能提交'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '页脚与「仅限公司网络访问…」说明由出现改为不出现；必填、空值不能提交的断言不动。'
+  - file: 'test/spec/frontend/admin-auth/login.test.ts'
+    test: '[AC-F1-06h-UI#4] ${step} 错误 role=alert、清空动态码、不完成，重试成功'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '整块登记（for…of，标题按模板原文）。「绑定未完成」与完成页两段去向说明由出现改为不出现。同块 2 行：bind_totp 期望改变，totp 不变；清空动态码、重试成功的断言不动。'
+  - file: 'test/spec/frontend/admin-config-center/pages.browser.test.ts'
+    test: '[AC-F1-06zg-BROWSER#2] AdmConfigItemDrawer：1440 宽右侧编辑抽屉、必填原因和历史回滚可见'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '抽屉里的权限键由可见改为不出现。'
+  - file: 'test/spec/frontend/admin-kill-switches/list.test.ts'
+    test: '[AC-F1-06zf-LIST#1] 按四组呈现完整登记列表、服务端组内顺序、列与默认差异，仅 GET 一次'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '「权限点」列和权限键由显示改为不出现。'
+  - file: 'test/spec/frontend/admin-kill-switches/pages.browser.test.ts'
+    test: '[AC-F1-06zf-BROWSER#1] AdmSwitches：1440 宽四组列表、权限列、差异标签和只读开关可见'
+    retitle_to: '[AC-F1-06zf-BROWSER#1] AdmSwitches：1440 宽四组列表、差异标签和只读开关可见，不显示权限点'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '「权限点」列由可见改为不出现。'
+  - file: 'test/spec/frontend/admin-kill-switches/pages.browser.test.ts'
+    test: '[AC-F1-06zf-BROWSER#2] AdmSwitchOff：1440 宽关闭确认，影响、权限和动态码档可见'
+    retitle_to: '[AC-F1-06zf-BROWSER#2] AdmSwitchOff：1440 宽关闭确认，影响和动态码档可见，不显示权限点'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '确认弹窗里的权限键由可见改为不出现。'
+  - file: 'test/spec/frontend/admin-kill-switches/toggle.test.ts'
+    test: '[AC-F1-06zf-TOGGLE#1] 确认变更前后与操作说明、再 totp，PUT 带 token、版本与说明，成功采用服务端值'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '确认弹窗里的 switch.all 由显示改为不出现；二次验证、版本号、请求体的断言不动。'
+  - file: 'test/spec/frontend/admin-planned/pages.test.ts'
+    test: '[AC-F1-06zu-PAGE#6] 顶栏一框搜依赖 adminSearch 为 planned：输入框仍在顶栏，置灰或点开即「功能开发中」，回车与放大镜都不请求'
+    retitle_to: '[AC-F1-06zu-PAGE#6] 顶栏一框搜依赖 adminSearch 为 planned：顶栏不放搜索框，也不请求'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '搜索没上线时，由「留一个标着功能开发中的框」改为「顶栏没有搜索框」；不发请求的断言保留。'
+  - file: 'test/spec/frontend/admin-planned/pages.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '块外只删掉不再用到的导入（ORDER_NUMBER、attemptSearch、searchBox、searchMarked），另从 testing-library 多导入 within。门禁拒：块外只许追加，不许删。'
+  - file: 'test/spec/frontend/admin-planned/recover.test.ts'
+    test: '[AC-F1-06zu-RECOVER#2] 顶栏一框搜：adminSearch 在清单里时不请求；清单去掉 adminSearch 后回车照常请求 GET /admin/v1/search'
+    retitle_to: '[AC-F1-06zu-RECOVER#2] 顶栏一框搜：adminSearch 在清单里时顶栏没有搜索框、不请求；清单去掉 adminSearch 后回车照常请求 GET /admin/v1/search'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '同上；上线后照常请求的断言不动。'
+  - file: 'test/spec/frontend/admin-planned/recover.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '块外只删掉不再用到的导入 searchMarked，另多导入 screen、within。门禁拒，理由同上。'
+  - file: 'test/spec/frontend/admin-platform-icons-upload/save.test.ts'
+    test: '[AC-F1-06ze-SAVE#4] 从抽屉上传新版本（支付宝）：存为版本 4 后抽屉重读版本，新卡片在最前并显示上传的文件'
+    reason: rule_change
+    br: [BR-TEXT-24]
+    ruling: D10-4629
+    note: '保存后的提示改为「已存为版本 4，尚未发布，线上仍是版本 2…」。旧提示说「仍显示内置图」，而支付宝线上已有替换图版本 2，按 BR-TEXT-24「有替换图时显示替换图」旧提示不对。'
+  - file: 'test/spec/frontend/admin-platform-icons-upload/source-register.test.ts'
+    test: '[AC-F1-06ze-SOURCE-REGISTER#4] 20902（别人先登记了）：冲突写法，不重发；【刷新版本历史】关弹窗并重读，显示别人登记的结果'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '冲突提示去掉错误码 20902；不重发的断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons-upload/zd-followups.test.ts'
+    test: '[AC-F1-06ze-REVISION#1] 恢复内置确认用弹窗打开时的 revision：打开后列表重读带来新 revision，确认仍发旧值并走 20902 冲突提示'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '冲突提示去掉错误码 20902；revision 的断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons/actions.test.ts'
+    test: '[AC-F1-06zd-PUBLISH#1] ${scenario.name}：确认弹窗按画板，确认后请求带列表读到的 revision，结果提示、高亮并显示新版本'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '整块登记（for…of，标题按模板原文）。同块 2 行都变：确认弹窗去掉权限键、「不需二次验证」与「写入操作日志」，结果提示去掉「已写入操作日志」；断言权限键与「写入操作日志」不出现，「不需二次验证」只删去原断言；请求与 revision 的断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons/actions.test.ts'
+    test: '[AC-F1-06zd-ROLLBACK#1] 回滚：同一发布接口，标题与说明不同，预览列目标、当前与内置图；结果提示「已回滚到版本 n」'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '确认弹窗去掉权限键、「不需二次验证」与「写入操作日志」；断言权限键与「写入操作日志」不出现，「不需二次验证」只删去原断言。'
+  - file: 'test/spec/frontend/admin-platform-icons/actions.test.ts'
+    test: '[AC-F1-06zd-RESTORE#1] 行【恢复内置】确认弹窗主按钮用主色，请求带 revision；结果提示、该行回到内置图且按钮置灰'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '确认弹窗去掉权限键、「不需二次验证」与「写入操作日志」，结果提示去掉「已写入操作日志」；断言权限键与「写入操作日志」不出现，「不需二次验证」只删去原断言。'
+  - file: 'test/spec/frontend/admin-platform-icons/conflict.test.ts'
+    test: '[AC-F1-06zd-CONFLICT#1] 回滚遇 20902：显示未生效与重读到的最新状态，不重发；【刷新版本历史】回到刷新后的抽屉'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '冲突提示去掉错误码 20902，其余断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons/conflict.test.ts'
+    test: '[AC-F1-06zd-CONFLICT#2] 发布遇 20902：标题「发布未生效」，最新状态取重读的当前版本与操作人'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '冲突提示去掉错误码 20902，其余断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons/conflict.test.ts'
+    test: '[AC-F1-06zd-CONFLICT#3] 列表行恢复内置遇 20902：「恢复内置未生效」，【刷新版本历史】回到列表并重读'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '冲突提示去掉错误码 20902，其余断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons/conflict.test.ts'
+    test: '[AC-F1-06zd-CONFLICT#4] 20902 后重读列表失败：只显示第一句与【刷新版本历史】，刷新后恢复'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '冲突提示去掉错误码 20902，其余断言不动。'
+  - file: 'test/spec/frontend/admin-platform-icons/history.test.ts'
+    test: '[AC-F1-06zd-HISTORY#1] 行【历史】打开 720 宽 antd 抽屉，GET 第 1 页版本，卡片新的在前并标状态、文件与登记'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '抽屉头部的权限行由显示改为不出现。'
+  - file: 'test/spec/frontend/admin-platform-icons/list.test.ts'
+    test: '[AC-F1-06zd-LIST#1] 进入页面只 GET 一次列表，8 个标识键按枚举顺序成行，列头、标题与说明按画板'
+    retitle_to: '[AC-F1-06zd-LIST#1] 进入页面只 GET 一次列表，8 个标识键按枚举顺序成行，列头与标题按画板，不显示权限点与常驻说明'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '权限行与两段常驻说明由显示改为不出现。'
+  - file: 'test/spec/frontend/admin-search/pages.browser.test.ts'
+    test: '[AC-F1-07h-BROWSER#1] 1440 多命中下拉与首条高亮、摘要、固定说明可见，admin-search-multi'
+    retitle_to: '[AC-F1-07h-BROWSER#1] 1440 多命中下拉与首条高亮、摘要可见，不显示固定说明，admin-search-multi'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '下拉底部的固定说明由可见改为不出现。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#2] 单个 order 命中只显示候选摘要，点击保持原页'
+    retitle_to: '[AC-F1-07h-RESULT#2] 单个 order 命中先显示候选摘要，点击打开订单详情'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '激活结果由「停在原页、不多发请求」改为「打开对应详情，只多一次读详情的 GET」（断言在块外辅助函数里）。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#3] 单个 withdrawal 命中只显示候选摘要，点击保持原页'
+    retitle_to: '[AC-F1-07h-RESULT#3] 单个 withdrawal 命中先显示候选摘要，点击打开提现单详情'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '激活结果由「停在原页、不多发请求」改为「打开对应详情，只多一次读详情的 GET」（断言在块外辅助函数里）。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#4] 多命中按服务端顺序显示类型与脱敏摘要，读屏名含 ID，首条高亮且焦点进入列表'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '下拉底部的固定说明由出现改为不出现。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#8] 服务端最多十条且 truncated 时全部显示并提示请输入更完整的号码'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '下拉底部的固定说明由出现改为不出现。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#11] 订单与所属用户多命中时，回车激活订单保持原页、不进入假详情'
+    retitle_to: '[AC-F1-07h-RESULT#11] 订单与所属用户多命中时，回车激活订单打开订单详情'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '激活结果由「停在原页、不多发请求」改为「打开对应详情，只多一次读详情的 GET」（断言在块外辅助函数里）。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#12] 订单与所属用户多命中时，点击订单保持原页、不进入假详情'
+    retitle_to: '[AC-F1-07h-RESULT#12] 订单与所属用户多命中时，点击订单打开订单详情'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '激活结果由「停在原页、不多发请求」改为「打开对应详情，只多一次读详情的 GET」（断言在块外辅助函数里）。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#13] 提现单与所属用户多命中时，回车激活提现单保持原页、不进入假详情'
+    retitle_to: '[AC-F1-07h-RESULT#13] 提现单与所属用户多命中时，回车激活提现单打开提现单详情'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '激活结果由「停在原页、不多发请求」改为「打开对应详情，只多一次读详情的 GET」（断言在块外辅助函数里）。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    test: '[AC-F1-07h-RESULT#14] 提现单与所属用户多命中时，点击提现单保持原页、不进入假详情'
+    retitle_to: '[AC-F1-07h-RESULT#14] 提现单与所属用户多命中时，点击提现单打开提现单详情'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '激活结果由「停在原页、不多发请求」改为「打开对应详情，只多一次读详情的 GET」（断言在块外辅助函数里）。'
+  - file: 'test/spec/frontend/admin-search/result.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '两个块外辅助函数 placeholderHit、multiplePlaceholderHit 改了断言（停在原页 → 打开详情、只多一次 GET），RESULT#2、#3、#11–#14 靠它们。门禁拒：块外断言被改。'
+  - file: 'test/spec/frontend/admin-search/source.test.ts'
+    test: '[AC-F1-07h-SOURCE#2] 搜索文案来自 texts/search.ts 并经现有 data provider 或 admin API 层请求'
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '固定说明由必须在文案文件里改为不得出现。'
+  - file: 'test/spec/frontend/admin-platform-icons-upload/copy.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-24, BR-TEXT-31]
+    ruling: D10-4629
+    note: '共用文案两处：rule1 去掉配置键；savedPublishable 增加可选的线上版本参数。块体没改而期望随之变的 5 条：upload.test.ts 的 [AC-F1-06ze-UPLOAD#1]（3 行）、source.test.ts 的 [AC-F1-06ze-SOURCE#2]、pages.browser.test.ts 的 [AC-F1-06ze-BROWSER#1]。门禁拒：改了原有文字。'
+  - file: 'test/spec/frontend/admin-stepup/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '共用文案一处：短信说明去掉「本次验证会记入操作日志」。块体没改而期望随之变的 1 条：modal.test.ts 的 [AC-F1-06f-MODAL#1] 的 sms 行。门禁拒，理由同上。'
+  - file: 'test/spec/frontend/visual-baseline/admin.browser.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-31]
+    ruling: D10-4629
+    note: '辅助函数 openLogin 等待的文字由页脚改为品牌名。块体没改而随之变的 3 条：[AC-DSX-50-ADMIN#1]、[AC-DSX-50-REPORT#2]、[AC-DSX-50-STABLE#2]。门禁拒：块外断言与文字被改。'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-*/**'
+status: todo
