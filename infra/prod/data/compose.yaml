@@ -1,0 +1,91 @@
+# Production PostgreSQL and Redis (B1-26c). Own project: releases never recreate it. No published
+# port. Creates the two production networks. Subnets lie outside the node's Docker address pool.
+# PostgreSQL joins both networks; Redis only the app one, so payout cannot reach it.
+name: couli-prod-data
+
+x-common: &common
+  pull_policy: never
+  cgroup_parent: couliprod.slice
+  oom_score_adj: 550
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: json-file, options: { max-size: '20m', max-file: '5' } }
+
+services:
+  pg:
+    <<: *common
+    image: couli-prod-pg:18-pgbackrest-2.60.2
+    container_name: couli-prod-pg
+    # Sizes for a 1 GiB limit. archive_timeout: at most about one minute of writes is lost (ADR-0002).
+    command:
+      - postgres
+      - -cmax_connections=100
+      - -cshared_buffers=256MB
+      - -ceffective_cache_size=640MB
+      - -cwork_mem=4MB
+      - -cmaintenance_work_mem=64MB
+      - -cssl=on
+      - -cssl_cert_file=/etc/couli-pg/server.crt
+      - -cssl_key_file=/etc/couli-pg/server.key
+      - -chba_file=/etc/couli-pg/pg_hba.conf
+      - -cpassword_encryption=scram-sha-256
+      - -cwal_level=replica
+      - -carchive_mode=on
+      - -carchive_timeout=60s
+      - -carchive_command=pgbackrest --stanza=couli archive-push %p
+    environment:
+      POSTGRES_PASSWORD_FILE: /etc/couli-pg/superuser
+      POSTGRES_INITDB_ARGS: '--locale=C.UTF-8 --encoding=UTF8 --data-checksums'
+      LANG: C.UTF-8
+    volumes:
+      - '${COULI_PROD_DATA:?set COULI_PROD_DATA}/pg:/var/lib/postgresql'
+      - '${COULI_PROD_ROOT:-}/etc/couli-prod/pg:/etc/couli-pg:ro'
+      - '${COULI_PROD_ROOT:-}/etc/couli-prod/pgbackrest:/etc/pgbackrest:ro'
+    healthcheck:
+      {
+        test: [CMD, pg_isready, -U, postgres, -d, postgres],
+        interval: 5s,
+        timeout: 3s,
+        retries: 30,
+        start_period: 20s,
+      }
+    shm_size: 128m
+    cpus: '1.0'
+    mem_limit: 1024m
+    pids_limit: 300
+    stop_grace_period: 60s
+    networks:
+      app: { ipv4_address: 10.78.40.10, aliases: [couli-prod-pg], gw_priority: 1 }
+      payout: { ipv4_address: 10.78.41.10, aliases: [couli-prod-pg] }
+
+  redis:
+    <<: *common
+    image: redis:7.4.11-alpine
+    container_name: couli-prod-redis
+    command: [redis-server, /etc/couli-redis/redis.conf]
+    user: '999:1000'
+    cap_drop: [ALL]
+    volumes:
+      - '${COULI_PROD_DATA:?set COULI_PROD_DATA}/redis:/data'
+      - '${COULI_PROD_ROOT:-}/etc/couli-prod/redis:/etc/couli-redis:ro'
+    healthcheck:
+      {
+        test: ['CMD-SHELL', 'redis-cli ping 2>&1 | grep -qE "PONG|NOAUTH"'],
+        interval: 5s,
+        timeout: 3s,
+        retries: 20,
+      }
+    cpus: '0.25'
+    mem_limit: 256m
+    pids_limit: 64
+    networks: { app: { ipv4_address: 10.78.40.11, aliases: [couli-prod-redis] } }
+
+networks:
+  app:
+    name: couli-prod-app
+    driver_opts: { com.docker.network.bridge.name: cprod-app }
+    ipam: { config: [{ subnet: 10.78.40.0/24, gateway: 10.78.40.1 }] }
+  payout:
+    name: couli-prod-payout
+    driver_opts: { com.docker.network.bridge.name: cprod-pay }
+    ipam: { config: [{ subnet: 10.78.41.0/24, gateway: 10.78.41.1 }] }

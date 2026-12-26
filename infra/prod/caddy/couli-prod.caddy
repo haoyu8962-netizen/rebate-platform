@@ -1,0 +1,92 @@
+# Production sites (B1-26c). Imported by its own line in the Caddyfile, apart from staging's.
+# Validate before reloading: this Caddy also serves the other systems on the host.
+# Own snippet names: staging's file defines couli_*. No source address list (BR-ID-34, 2026-12-25);
+# until the admin process drops ADMIN_IP_ALLOWLIST it still checks its own.
+(couliprod_common) {
+	encode zstd gzip
+	header {
+		-Server
+		-Via
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+}
+(couliprod_spa) {
+	root * /srv/couli/{args[0]}
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@pages not path /assets/*
+	header @pages Cache-Control "no-cache"
+	try_files {path} /index.html
+	file_server
+}
+
+api.couliapp.com {
+	import couliprod_common
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy 127.0.0.1:3200 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+stream.couliapp.com {
+	header -Server
+	header Strict-Transport-Security "max-age=31536000"
+	# SSE: no compression, no buffering, silence of up to 120s allowed (at least 90s required).
+	reverse_proxy 127.0.0.1:3201 {
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+		transport http {
+			read_timeout 120s
+		}
+	}
+}
+admin-api.couliapp.com {
+	import couliprod_common
+	reverse_proxy 127.0.0.1:3202 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+admin.couliapp.com {
+	import couliprod_common
+	header X-Frame-Options DENY
+	handle /admin/v1/* {
+		reverse_proxy 127.0.0.1:3202 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle {
+		import couliprod_spa admin-prod
+	}
+}
+h5.couliapp.com {
+	import couliprod_common
+	handle /taobao-auth-callback* {
+		root * /srv/couli/h5-prod
+		header Cache-Control "no-cache"
+		rewrite * /taobao-auth-callback/index.html
+		file_server
+	}
+	handle {
+		import couliprod_spa h5-prod
+	}
+}
+s.couliapp.cn {
+	import couliprod_common
+	import couliprod_spa s-prod
+}
+l.couliapp.com {
+	import couliprod_common
+	handle /.well-known/* {
+		root * /srv/couli/l-prod
+		header Content-Type application/json
+		file_server
+	}
+	handle /r/* {
+		redir * https://s.couliapp.cn/download 302
+	}
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,173 @@
+# Production processes (B1-26c). Started only by infra/prod/deploy.sh. Database and Redis are a
+# separate project (data/compose.yaml), so a release never touches them.
+# Shares the host with staging: own project, slice, networks, ports, uids, node files. Nothing here
+# may reuse a staging value (README section 2). COULI_PROD_ROOT is empty on the node; only the
+# trial run (README section 8) sets it.
+# The slice is `couliprod.slice`, without a dash: `couli-prod.slice` would be a child of staging's
+# couli.slice and share its limits.
+name: couli-prod
+
+x-image: &image
+  image: 'couli-api:${COULI_API_TAG:?deploy.sh exports the image tag}'
+  pull_policy: never
+  cgroup_parent: couliprod.slice
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  pids_limit: 256
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: '20m', max-file: '5' } }
+
+x-app: &app
+  <<: *image
+  user: '20001:20001'
+  oom_score_adj: 600
+  networks: [app]
+  env_file: [{ path: '${COULI_PROD_ROOT:-}/etc/couli-prod/app.env', format: raw }]
+
+x-health: &health { interval: 10s, timeout: 5s, retries: 3, start_period: 60s }
+
+x-env: &env
+  APP_ENV: prod
+  COULI_DEPLOY_VERSION: '${COULI_API_TAG:?deploy.sh exports the image tag}'
+
+x-mounts:
+  - &ca {
+      type: bind,
+      source: '${COULI_PROD_ROOT:-}/etc/couli-prod/pki/ca.crt',
+      target: /etc/pki/ca.crt,
+      read_only: true,
+    }
+  - &keys {
+      type: bind,
+      source: '${COULI_PROD_ROOT:-}/etc/couli-prod/keys',
+      target: /run/couli-keys,
+      read_only: true,
+    }
+  - &kms {
+      type: bind,
+      source: '${COULI_PROD_ROOT:-}/etc/couli-prod/kms-app',
+      target: /run/couli-kms,
+      read_only: true,
+    }
+
+services:
+  api:
+    <<: *app
+    command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.api.js]
+    environment:
+      <<: *env
+      API_HOST: '0.0.0.0'
+      API_PORT: '3200'
+      METRICS_HOST: '0.0.0.0'
+      METRICS_PORT: '9561'
+      COULI_JWT_DIR: /run/couli-jwt
+    ports: ['127.0.0.1:3200:3200', '127.0.0.1:9561:9561']
+    volumes:
+      - *ca
+      - *keys
+      - *kms
+      # Signing keys: api only.
+      - {
+          type: bind,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/jwt',
+          target: /run/couli-jwt,
+          read_only: true,
+        }
+      - {
+          type: bind,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/config-sign',
+          target: /run/couli-config-sign,
+          read_only: true,
+        }
+    healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, http, '3200'] }
+    cpus: '1.0'
+    mem_limit: 640m
+
+  stream:
+    <<: *app
+    command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.stream.js]
+    environment:
+      <<: *env
+      API_HOST: '0.0.0.0'
+      STREAM_PORT: '3201'
+      COULI_JWT_PUB_DIR: /run/couli-jwt-pub
+      AGENT_PROMPT_DIR: /run/couli-agent-prompts
+    ports: ['127.0.0.1:3201:3201']
+    volumes:
+      - *ca
+      - *keys
+      - *kms
+      - {
+          type: bind,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/jwt-pub',
+          target: /run/couli-jwt-pub,
+          read_only: true,
+        }
+      - {
+          type: bind,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/agent-prompts',
+          target: /run/couli-agent-prompts,
+          read_only: true,
+        }
+    healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, http, '3201'] }
+    cpus: '0.5'
+    mem_limit: 384m
+
+  worker:
+    <<: *app
+    command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.worker.js]
+    environment: { <<: *env, METRICS_HOST: '0.0.0.0', METRICS_PORT: '9562' }
+    ports: ['127.0.0.1:9562:9562']
+    volumes: [*ca, *keys, *kms]
+    healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, worker] }
+    cpus: '0.5'
+    mem_limit: 640m
+
+  admin:
+    <<: *app
+    command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.admin.js]
+    environment:
+      <<: *env
+      API_HOST: '0.0.0.0'
+      ADMIN_PORT: '3202'
+      METRICS_HOST: '0.0.0.0'
+      METRICS_PORT: '9563'
+    ports: ['127.0.0.1:3202:3202', '127.0.0.1:9563:9563']
+    volumes: [*ca, *keys, *kms]
+    healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, http, '3202'] }
+    cpus: '0.5'
+    mem_limit: 320m
+
+  # BR-WDR-13: own uid, own database role, own KMS credential, own network with an outbound
+  # allowlist (firewall/), no published port. Never gets app.env, Redis or a signing key.
+  payout:
+    <<: *image
+    user: '20002:20002'
+    oom_score_adj: 600
+    networks: { payout: { ipv4_address: 10.78.41.20 } }
+    command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.payout.js]
+    env_file: [{ path: '${COULI_PROD_ROOT:-}/etc/couli-prod/payout.env', format: raw }]
+    environment: { <<: *env }
+    volumes:
+      - *ca
+      - {
+          type: bind,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/keys-payout',
+          target: /run/couli-keys,
+          read_only: true,
+        }
+      - {
+          type: bind,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/kms-payout',
+          target: /run/couli-kms,
+          read_only: true,
+        }
+    healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, payout] }
+    cpus: '0.25'
+    mem_limit: 320m
+
+networks:
+  app: { name: couli-prod-app, external: true }
+  payout: { name: couli-prod-payout, external: true }

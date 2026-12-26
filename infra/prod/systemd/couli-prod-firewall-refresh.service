@@ -1,0 +1,7 @@
+[Unit]
+Description=Couli production: refresh allowed addresses
+
+[Service]
+Type=oneshot
+Environment=COULI_PROD_DATA=/data/couli-prod
+ExecStart=/opt/couli/prod/firewall/firewall.sh refresh

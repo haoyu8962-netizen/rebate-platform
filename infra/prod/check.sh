@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Host check every 2 minutes (B1-26c): containers, backup age, WAL archiving, disk, memory, firewall.
+# Exit 1 with one line per problem. When /etc/couli-prod/alert-webhook (a WeCom robot address, root,
+# 400) exists, a changed list of problems, or an unchanged one every 6 hours, is pushed there.
+# It runs on the same machine, so a dead machine stays silent: the outside probe covers that.
+set -uo pipefail
+ROOT="${COULI_PROD_ROOT:-}"
+DATA="${COULI_PROD_DATA:-/data/couli-prod}"
+STATE="$ROOT/var/lib/couli-prod"
+WEBHOOK="$ROOT/etc/couli-prod/alert-webhook"
+PROBLEMS=()
+
+for name in couli-prod-{pg,redis,api-1,stream-1,worker-1,admin-1,payout-1}; do
+  health="$(docker inspect -f '{{.State.Health.Status}}' "$name" 2> /dev/null || echo missing)"
+  [[ "$health" == healthy ]] || PROBLEMS+=("容器 $name 状态：$health")
+done
+for path in / "$DATA"; do
+  used="$(df --output=pcent "$path" 2> /dev/null | tail -n 1 | tr -dc 0-9)"
+  if [[ -z "$used" ]]; then PROBLEMS+=("读不到磁盘 $path"); elif [[ "$used" -ge 80 ]]; then PROBLEMS+=("磁盘 $path 已用八成以上"); fi
+done
+[[ "$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)" -ge 800 ]] || PROBLEMS+=('可用内存低于 800 MB')
+[[ -n "$ROOT" ]] || nft list table inet couli_prod_iso > /dev/null 2>&1 || PROBLEMS+=('防火墙规则没有加载')
+
+# Archiving is failing when the last failure is newer than the last success.
+archive="$(docker exec -u postgres couli-prod-pg psql -XqAt -U postgres -c "SELECT coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) FROM pg_stat_archiver" 2> /dev/null)"
+[[ "$archive" == f ]] || PROBLEMS+=('数据库日志归档失败或查不到')
+last="$(docker exec -u postgres couli-prod-pg pgbackrest --stanza=couli --output=json info 2> /dev/null | grep -oE '"stop":[0-9]+' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
+[[ -n "$last" && $(($(date +%s) - last)) -lt 93600 ]] || PROBLEMS+=('超过 26 小时没有成功的备份')
+
+mkdir -p "$STATE"
+TEXT="$(printf '%s\n' "${PROBLEMS[@]+"${PROBLEMS[@]}"}")"
+LAST="$STATE/check.last"
+if [[ "$TEXT" != "$(cat "$LAST" 2> /dev/null)" || ( -n "$TEXT" && -n "$(find "$LAST" -mmin +360 2> /dev/null)" ) ]]; then
+  SENT=1
+  if [[ -s "$WEBHOOK" ]]; then
+    body="$(printf '凑狸生产检查\n%s' "${TEXT:-已恢复正常}" | python3 -c 'import json,sys; print(json.dumps({"msgtype":"text","text":{"content":sys.stdin.read()}}))')"
+    # The address goes in through stdin so that it never shows in the process list.
+    printf 'url = "%s"\n' "$(cat "$WEBHOOK")" | curl -fsS -m 10 -K - -H 'content-type: application/json' -d "$body" 2> /dev/null | grep -q '"errcode":0' || SENT=0
+  fi
+  # A push that failed is tried again on the next run.
+  [[ "$SENT" == 0 ]] || printf '%s' "$TEXT" > "$LAST"
+fi
+[[ -z "$TEXT" ]] && exit 0
+printf '%s\n' "$TEXT" >&2
+exit 1

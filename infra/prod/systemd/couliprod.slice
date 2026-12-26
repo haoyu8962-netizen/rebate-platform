@@ -1,0 +1,14 @@
+# /etc/systemd/system/couliprod.slice. No dash in the name: couli-prod.slice would sit inside staging's
+# couli.slice. When memory runs out staging goes first (oom 700-800), then production (550-600),
+# the other system on this host last (500).
+[Unit]
+Description=Couli production containers
+
+[Slice]
+CPUQuota=140%
+CPUWeight=50
+IOWeight=50
+MemoryHigh=3400M
+MemoryMax=3584M
+MemorySwapMax=0
+TasksMax=2000
