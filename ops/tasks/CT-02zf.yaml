@@ -9,6 +9,9 @@ type: contract
 # 冻结用例：不改（原要改的 [CT-04f#1] 随 listOrderClaims 移出而不需要）；多红一条就停下报编排。基准文件不变。
 # 排序（D10-4210 ④）：契约槽一次一张，CT-24zzz 合并后才占槽起实现；分佣上限契约单排在本单之后。落地后 ops 重部署 staging、native-android 复核五页，上线清单加一项（⑤）。评审 Codex contract（不可用按 #36 独立 Claude）。
 # 2026-12-23 收窄入账（编排 D10-4541）：负责人 2026-12-18、12-19 定不做订单找回（规划 docs/changes/20261218-不做订单找回改为订单帮助.md），listOrderClaims 移出本单，由 6 个改为 5 个；任务说明里写 6 个、写 listOrderClaims 的地方以本段为准。取代 PR #1227。
+# 2026-12-26 完成：PR #1374 合并（d0438e30d）。五个操作的 DeviceId 换成 OptionalDeviceId，契约 5 行，生成物随之重出；其余操作与签名操作不变。测试机：先红 2 条（各列出这五个操作）、h5-contract-headers / h5-app-api / contracts 103 个文件 936 条 0 失败；Codex 契约评审与独立 Claude 评测试各一轮通过。分支曾落后主干一个台账提交，重接后按新提交号重跑过先红与全绿。
+#   未验证：尚未部署，五个 H5 页面没有对着运行中的服务打开过；落地后 staging 重部署后端并复核五页（D10-4210 ⑤），发布时间由负责人定。
+#   后续：FU-CT-02zf-SCOPE-PIN（没有规则测试钉住「五个之外的未签名登录操作仍必填 X-Device-Id」，以后契约改宽时规则测试不会红）。
 refs: [BR-ID-32]
 refs_hash:
   BR-ID-32: c5f3ac98f9e0
@@ -28,5 +31,5 @@ accept:
   - 'pnpm verify'
   - 'pnpm contracts:check'
   - 'test/spec/frontend/h5-contract-headers/**'
-status: todo
-pr: null
+status: done
+pr: 1374
