@@ -179,6 +179,10 @@ it.each(routes.filter(({ auth }) => auth === 'super'))(
     const schema = resolve(jsonSchema(body));
     expect(schema.required).toEqual(expect.arrayContaining(['reason']));
     expect(object(schema.properties)).toHaveProperty('reason');
+    const reason = resolve(object(schema.properties).reason);
+    expect(reason.type).toBe('string');
+    expect(reason.minLength).toBeTypeOf('number');
+    expect(reason.minLength).toBeGreaterThanOrEqual(1);
   },
 );
 
@@ -187,7 +191,9 @@ it('[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话
   const body = resolve(op?.requestBody);
   expect(body.required).toBe(true);
   const schema = resolve(jsonSchema(body));
-  expect(schema.required).toEqual(expect.arrayContaining(['login_ticket']));
+  expect(schema.required).toStrictEqual(['login_ticket']);
+  expect(Object.keys(object(schema.properties))).toStrictEqual(['login_ticket']);
+  expect(op?.['x-error-codes']).toEqual(expect.arrayContaining([10001]));
   const response = resolve(object(op?.responses)['200']);
   expect(jsonSchema(response).$ref).toBe('#/components/schemas/AdminSessionResponse');
 });
