@@ -1055,6 +1055,16 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "idempotent": false
   },
   {
+    "operationId": "adminOpenSession",
+    "method": "POST",
+    "path": "/admin/v1/auth/session",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
     "operationId": "adminLogout",
     "method": "POST",
     "path": "/admin/v1/auth/logout",
@@ -1088,6 +1098,26 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminGetMyPermissions",
     "method": "GET",
     "path": "/admin/v1/me/permissions",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminDisableMyTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/disable",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminEnableMyTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/enable",
     "gate": null,
     "sessionScopes": [
       "full"
@@ -1198,6 +1228,26 @@ export const CONTRACT_MIN_VERSION_ROUTES = [
     "operationId": "adminResetAdminTotp",
     "method": "POST",
     "path": "/admin/v1/admins/:admin_id/totp/reset",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminDisableAdminTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+    "gate": null,
+    "sessionScopes": [
+      "full"
+    ],
+    "idempotent": false
+  },
+  {
+    "operationId": "adminEnableAdminTwoFactor",
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/enable",
     "gate": null,
     "sessionScopes": [
       "full"

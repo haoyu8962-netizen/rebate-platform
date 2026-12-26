@@ -7937,12 +7937,16 @@ paths:
         account or password is 10008 without data (an unknown account is not told apart) and
         counts towards the consecutive-failure lock; a locked account gets 10009 with
         `data.locked_until` even with the right password.
-        Success never issues an admin_token: it returns a `login_ticket` for exactly the step in
-        `next` — `totp` (bound authenticator: POST /admin/v1/auth/totp), `change_password` (still on
-        the initial password: POST /admin/v1/auth/password, then the binding) or `bind_totp` (no
-        authenticator bound: POST /admin/v1/auth/totp/secret, then POST
-        /admin/v1/auth/totp/bind). The ticket can call nothing but that step; its lifetime is set
-        by the server and given in `ticket_expires_at`.
+        This answer never carries an admin_token: it returns a `login_ticket` for exactly the step
+        in `next` — `totp` (bound authenticator: POST /admin/v1/auth/totp), `change_password` (still
+        on the initial password: POST /admin/v1/auth/password, then the step it returns),
+        `bind_totp` (no authenticator bound: POST /admin/v1/auth/totp/secret, then POST
+        /admin/v1/auth/totp/bind) or `session` (two-step verification is off for this account: no
+        further step, exchange the ticket at once with POST /admin/v1/auth/session). `session` is
+        returned only when the account's two-step verification is switched off and the environment
+        allows it (never in production, where the setting has no effect); `change_password` comes
+        first when it is due. The ticket can call nothing but that step; its lifetime is set by the
+        server and given in `ticket_expires_at`.
         Not decided by BR-ID-43 and not fixed here: how the initial password is handed out beyond
         the rule itself. The initial password comes from POST /admin/v1/admins; a lost
         authenticator is reset by a super admin with POST /admin/v1/admins/{admin_id}/totp/reset.
@@ -8007,6 +8011,16 @@ paths:
                       login_ticket: example-login-ticket-bind
                       ticket_expires_at: '2026-10-07T10:05:00+08:00'
                     trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+                session:
+                  summary: Two-step verification is off, exchange the ticket for the session
+                  value:
+                    code: 0
+                    msg: ''
+                    data:
+                      next: session
+                      login_ticket: example-login-ticket-session
+                      ticket_expires_at: '2026-10-07T10:05:00+08:00'
+                    trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
         '429':
           $ref: '#/components/responses/TooManyRequests'
         4XX:
@@ -8038,8 +8052,10 @@ paths:
         The new password must differ from the initial one, which stops working once replaced; a
         new password that is rejected is 20001 with `data.fields=[new_password]` and the ticket
         stays usable. Password composition rules are not fixed by BR-ID-43 and are left to the
-        admin module task. Success consumes the ticket and returns the next step (`bind_totp` for a
-        new account) with a new ticket; no admin_token is issued before the binding is done.
+        admin module task. Success consumes the ticket and returns the next step with a new ticket,
+        never an admin_token: `bind_totp` for a new account, or `session` when two-step verification
+        is off for the account (see POST /admin/v1/auth/login), which is then exchanged with POST
+        /admin/v1/auth/session.
         A ticket that is expired, already used, invalid or issued for another step is 10001 with
         `data.reason=login_ticket_expired` (back to the first step). A locked account is 10009.
       x-auth: none
@@ -8334,6 +8350,80 @@ paths:
                   $ref: '#/components/examples/AdminIpNotAllowed'
         5XX:
           $ref: '#/components/responses/ServerError'
+  /admin/v1/auth/session:
+    post:
+      operationId: adminOpenSession
+      tags:
+        - admin-auth
+      summary: Exchange the login ticket for the session when two-step verification is off
+      description: |
+        Takes a `login_ticket` whose `next` was `session` (POST /admin/v1/auth/login or POST
+        /admin/v1/auth/password) and issues the admin_token (login complete). No code is asked. The
+        server decides again from the account as it is now, not from the ticket: when two-step
+        verification is no longer off for the account, or the environment does not allow it, no
+        admin_token is issued and the answer is 10001 with `data.reason=login_ticket_expired` (back
+        to the first step). A ticket that is expired, already used, invalid or issued for another
+        step is the same 10001. A locked account is 10009. Success consumes the ticket and clears
+        the consecutive-failure count, as every completed login does; the session starts without a
+        second-factor verification, so it opens no sudo window.
+      x-implementation: planned
+      x-auth: none
+      x-signed: false
+      x-idempotent: false
+      x-error-codes:
+        - 10001
+        - 10009
+        - 10403
+        - 20001
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLoginTicketRequest'
+            example:
+              login_ticket: example-login-ticket-session
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSessionResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  admin_token: example-admin-token
+                  expires_at: '2026-10-07T18:00:00+08:00'
+                  idle_timeout_sec: 1800
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not signed in (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                ticketExpired:
+                  $ref: '#/components/examples/AdminLoginTicketExpired'
+                locked:
+                  $ref: '#/components/examples/AdminLocked'
+                ipNotAllowed:
+                  $ref: '#/components/examples/AdminIpNotAllowed'
+        5XX:
+          $ref: '#/components/responses/ServerError'
   /admin/v1/auth/logout:
     post:
       operationId: adminLogout
@@ -8501,7 +8591,9 @@ paths:
         administrator start the operation again; it must not assume that the token can still be
         used. While one request holds the token, another request with it is 10003. An operation
         that needs no step-up ignores a token sent with it. Not fixed by BR-ID-34 and left open
-        here: whether wrong step-up codes count towards the login-failure lock.
+        here: whether wrong step-up codes count towards the login-failure lock. While the step-up
+        is waived for the caller (`step_up_waived` of GET /admin/v1/me/permissions) no operation
+        needs a token, and a failed verification here is never counted towards that lock.
       x-auth: admin
       x-signed: false
       x-idempotent: false
@@ -8617,6 +8709,10 @@ paths:
         二次验证分三档); operation keys come from specs/permissions.yaml (B1-18).
         `verify_phone_masked` is null when
         no verify phone is registered: the SMS method is not offered (03 §9.2).
+        `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
+        verification is off for the account and the environment allows it (never in production).
+        With `step_up_waived` the console submits step-up operations directly, without asking for a
+        code; the tiers above stay as they are.
       x-auth: admin
       x-error-codes:
         - 10001
@@ -8668,6 +8764,23 @@ paths:
                           step_up_tier: sudo
                           step_up_operations: []
                     trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+                twoFactorOff:
+                  summary: Two-step verification is off, step-up operations need no token
+                  value:
+                    code: 0
+                    msg: ''
+                    data:
+                      admin_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01
+                      username: finance-jia
+                      is_super: false
+                      verify_phone_masked: null
+                      permissions:
+                        - key: withdraw.review
+                          step_up_tier: sudo
+                          step_up_operations: []
+                      two_factor_off: true
+                      step_up_waived: true
+                    trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
                 noPermission:
                   summary: Account without any permission point (「暂无权限」 page)
                   value:
@@ -8684,6 +8797,127 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         4XX:
           description: Not available (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+                ipNotAllowed:
+                  $ref: '#/components/examples/AdminIpNotAllowed'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /admin/v1/me/two-factor/disable:
+    post:
+      operationId: adminDisableMyTwoFactor
+      tags:
+        - admin-auth
+      summary: Switch off two-step verification for the signed-in account
+      description: |
+        For the signed-in account itself, super admins included (no permission point). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call. No request body.
+        Once off, login asks for the password only (`next` session, POST /admin/v1/auth/login) and
+        the account's operations marked `x-step-up` run without a token (`step_up_waived` of GET
+        /admin/v1/me/permissions). The authenticator binding and the verify phone are kept.
+        Not available in production: 50301 without data and nothing changes.
+        Effects, in one transaction: the setting is off, and every admin_token, login ticket and
+        step-up token of the account stops working at once, the caller's own session included — the
+        console sends the holder back to the login page. Already off: 200, nothing is written and no
+        session ends. Audit: action admin_two_factor_disable. No Idempotency-Key (04 §6.6).
+      x-implementation: planned
+      x-auth: admin
+      x-step-up: strict
+      x-error-codes:
+        - 10001
+        - 10003
+        - 10403
+        - 50301
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/AdminStepUpToken'
+      responses:
+        '200':
+          description: Two-step verification is off for the account.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+              example:
+                code: 0
+                msg: ''
+                data: {}
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not switched off (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                stepUpRequired:
+                  $ref: '#/components/examples/AdminStepUpRequiredStrict'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+                ipNotAllowed:
+                  $ref: '#/components/examples/AdminIpNotAllowed'
+        5XX:
+          $ref: '#/components/responses/AdminTwoFactorDisableUnavailable'
+  /admin/v1/me/two-factor/enable:
+    post:
+      operationId: adminEnableMyTwoFactor
+      tags:
+        - admin-auth
+      summary: Switch on two-step verification for the signed-in account
+      description: |
+        For the signed-in account itself, super admins included (no permission point). No step-up:
+        it only tightens. No request body. Available in every environment.
+        Effects, in one transaction: the setting is on, and every admin_token, login ticket and
+        step-up token of the account stops working at once, the caller's own session included. The
+        next login asks for the authenticator code, or goes through the first binding when no
+        authenticator is bound (`next` totp or bind_totp, POST /admin/v1/auth/login). Already on:
+        200, nothing is written and no session ends. Audit: action admin_two_factor_enable. No
+        Idempotency-Key (04 §6.6).
+      x-implementation: planned
+      x-auth: admin
+      x-error-codes:
+        - 10001
+        - 10403
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+      responses:
+        '200':
+          description: Two-step verification is on for the account.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+              example:
+                code: 0
+                msg: ''
+                data: {}
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not switched on (codes in contracts/error-codes.yaml).
           headers:
             X-Trace-Id:
               $ref: '#/components/headers/TraceId'
@@ -9122,7 +9356,8 @@ paths:
         afterwards by the holder through PUT /admin/v1/me/verify-phone, or by a super admin
         through PUT /admin/v1/admins/{admin_id}/verify-phone), the authenticator is not bound and
         the account is on its initial password, so its first login goes through
-        `change_password` and then `bind_totp` (POST /admin/v1/auth/login).
+        `change_password` and then `bind_totp`, or `session` when two-step verification has been
+        switched off for it (POST /admin/v1/auth/login).
         `username` (the login name, cannot be changed later) must differ from every existing
         account's, disabled accounts included (BR-ID-43「停用后台账号」: a name is never
         given out again); a taken name is 20001 with `data.fields=[username]`. `display_name` is
@@ -9688,8 +9923,10 @@ paths:
         Effects, in one transaction: the TOTP secret is discarded and the account is back to
         not bound (`totp_bound=false`); every admin_token, login ticket and step-up token of the
         account stops working at once; its next login binds a newly generated secret (`next`
-        bind_totp after the password, POST /admin/v1/auth/login). Permission points, status,
-        password and verify phone are unchanged. Audit: action admin_totp_reset with the reason.
+        bind_totp after the password, POST /admin/v1/auth/login), except while two-step verification
+        is off for the account (`two_factor_off`): then login asks for the password only and the
+        binding follows once it is switched on again. Permission points, status, password, verify
+        phone and the two-step verification setting are unchanged. Audit: action admin_totp_reset with the reason.
         The response is the account as it is now. No Idempotency-Key (04 §6.6).
       x-auth: super
       x-step-up: strict
@@ -9754,6 +9991,192 @@ paths:
               examples:
                 stepUpRequired:
                   $ref: '#/components/examples/AdminStepUpRequiredStrict'
+                reasonMissing:
+                  $ref: '#/components/examples/AdminUserReasonInvalid'
+                unknownAdmin:
+                  $ref: '#/components/examples/AdminUnknownAdmin'
+                ownAccount:
+                  $ref: '#/components/examples/AdminSelfTargetDenied'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /admin/v1/admins/{admin_id}/two-factor/disable:
+    post:
+      operationId: adminDisableAdminTwoFactor
+      tags:
+        - admin-accounts
+      summary: Switch off two-step verification for another admin account (super admin, reason)
+      description: |
+        Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call.
+        `reason` is required (1–200 characters, not only blanks, else 20001 with `data.fields=[reason]`). An unknown
+        `admin_id` is 20001 with `data.fields=[admin_id]`.
+        Target: any other account, another super admin included, disabled accounts as well. The
+        caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
+        POST /admin/v1/me/two-factor/disable).
+        Not available in production: 50301 without data and nothing changes.
+        Effects, in one transaction: the setting is off (`two_factor_off=true`), and every
+        admin_token, login ticket and step-up token of the account stops working at once; its next
+        login asks for the password only (an initial password is still changed first). The
+        authenticator binding, permission points, status,
+        password and verify phone are unchanged. Already off: 200 with the account as it is, nothing
+        is written and no session ends. Audit: action admin_two_factor_disable with the reason. The
+        response is the account as it is now. No Idempotency-Key (04 §6.6).
+      x-implementation: planned
+      x-auth: super
+      x-step-up: strict
+      x-error-codes:
+        - 10001
+        - 10003
+        - 10403
+        - 20001
+        - 50301
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/AdminIdPath'
+        - $ref: '#/components/parameters/AdminStepUpToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+            example:
+              reason: 测试环境联调账号，登录只用密码
+      responses:
+        '200':
+          description: The account, with two-step verification off.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  admin_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b04
+                  username: query.xiaoli
+                  display_name: 查询小狸
+                  is_super: false
+                  status: active
+                  totp_bound: true
+                  two_factor_off: true
+                  verify_phone_masked: '133****4455'
+                  locked_until: null
+                  permissions:
+                    - user.lookup
+                    - order.view
+                  created_at: '2026-09-20T09:00:00+08:00'
+                  row_version: 7
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not switched off (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                stepUpRequired:
+                  $ref: '#/components/examples/AdminStepUpRequiredStrict'
+                reasonMissing:
+                  $ref: '#/components/examples/AdminUserReasonInvalid'
+                unknownAdmin:
+                  $ref: '#/components/examples/AdminUnknownAdmin'
+                ownAccount:
+                  $ref: '#/components/examples/AdminSelfTargetDenied'
+                tokenExpired:
+                  $ref: '#/components/examples/AdminTokenExpired'
+        5XX:
+          $ref: '#/components/responses/AdminTwoFactorDisableUnavailable'
+  /admin/v1/admins/{admin_id}/two-factor/enable:
+    post:
+      operationId: adminEnableAdminTwoFactor
+      tags:
+        - admin-accounts
+      summary: Switch on two-step verification for another admin account (super admin, reason)
+      description: |
+        Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). No step-up:
+        it only tightens. Available in every environment.
+        `reason` is required (1–200 characters, not only blanks, else 20001 with `data.fields=[reason]`). An unknown
+        `admin_id` is 20001 with `data.fields=[admin_id]`.
+        Target: any other account, another super admin included, disabled accounts as well. The
+        caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
+        POST /admin/v1/me/two-factor/enable).
+        Effects, in one transaction: the setting is on (`two_factor_off` is no longer returned), and
+        every admin_token, login ticket and step-up token of the account stops working at once; its
+        next login asks for the authenticator code, or goes through the first binding when no
+        authenticator is bound (an initial password is changed first). Everything else is unchanged. Already on: 200 with the account as it
+        is, nothing is written and no session ends. Audit: action admin_two_factor_enable with the
+        reason. The response is the account as it is now. No Idempotency-Key (04 §6.6).
+      x-implementation: planned
+      x-auth: super
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/AdminIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+            example:
+              reason: 联调结束，恢复两步验证
+      responses:
+        '200':
+          description: The account, with two-step verification on.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  admin_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b04
+                  username: query.xiaoli
+                  display_name: 查询小狸
+                  is_super: false
+                  status: active
+                  totp_bound: true
+                  verify_phone_masked: '133****4455'
+                  locked_until: null
+                  permissions:
+                    - user.lookup
+                    - order.view
+                  created_at: '2026-09-20T09:00:00+08:00'
+                  row_version: 8
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          description: Not switched on (codes in contracts/error-codes.yaml).
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
                 reasonMissing:
                   $ref: '#/components/examples/AdminUserReasonInvalid'
                 unknownAdmin:
@@ -33591,6 +34014,10 @@ components:
         operation or of another session → 10003 with data.tier = the tier the operation needs (not
         20001; that is why the header is optional). Only on admin console operations; app
         operations use StepUpToken.
+        Waived: while two-step verification is off for the calling account and the environment
+        allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
+        strict operations do not read this header and never answer 10003 for want of a token,
+        whatever the operation's own description says.
         The token is spent when the operation succeeds: code=0 and, for an operation whose answer
         carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
         it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -34367,6 +34794,24 @@ components:
             code: 42901
             msg: 请求过于频繁
             trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+    AdminTwoFactorDisableUnavailable:
+      description: |
+        This environment does not support switching two-step verification off (production) → 50301 without data;
+        nothing changes and a retry does not help. Other server errors as ServerError.
+      headers:
+        X-Trace-Id:
+          $ref: '#/components/headers/TraceId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            notSupportedHere:
+              summary: 50301 two-step verification cannot be switched off in this environment
+              value:
+                code: 50301
+                msg: 当前环境暂不支持关闭两步验证
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
     AdminNotifySmsTestNotAccepted:
       description: |
         The test SMS of an admin SMS registration was not accepted by the SMS provider (D10-335 ③): rejected (including a
@@ -34599,7 +35044,7 @@ components:
           reason: admin_permission_denied
         trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
     AdminSelfTargetDenied:
-      summary: 10403 a super admin cannot reset its own authenticator
+      summary: 10403 the target is the caller's own account, which a super admin cannot change here
       value:
         code: 10403
         msg: 当前账号没有这项操作的权限，请联系超级管理员开通
@@ -46647,11 +47092,12 @@ components:
           $ref: '#/components/schemas/AdminTotpCode'
     AdminLoginStep:
       type: string
-      description: Next login step (enum admin_login_step).
+      description: Next login step (enum admin_login_step); session = no further step, exchange the ticket with POST /admin/v1/auth/session.
       enum:
         - totp
         - change_password
         - bind_totp
+        - session
     AdminLoginStepData:
       type: object
       additionalProperties: false
@@ -46907,6 +47353,16 @@ components:
           description: Every point for a super admin, the ticked points otherwise; empty = no permission.
           items:
             $ref: '#/components/schemas/AdminPermissionGrant'
+        two_factor_off:
+          type: boolean
+          description: Sent only as true, while two-step verification is off for the account and the environment allows it (never in production); absent = login asks for the second step.
+          enum:
+            - true
+        step_up_waived:
+          type: boolean
+          description: Sent only as true, while the server runs this account's sudo and strict operations without a step-up token (two-step verification off, never in production); absent = 10003 is answered as usual.
+          enum:
+            - true
     AdminMeResponse:
       type: object
       additionalProperties: false
@@ -47135,7 +47591,12 @@ components:
           $ref: '#/components/schemas/AdminAccountStatus'
         totp_bound:
           type: boolean
-          description: false = the next login goes through the first binding.
+          description: false = the next login goes through the first binding, unless two_factor_off is true.
+        two_factor_off:
+          type: boolean
+          description: Sent only as true, while two-step verification is off for the account and the environment allows it (never in production); absent = login asks for the second step.
+          enum:
+            - true
         verify_phone_masked:
           type:
             - string
@@ -47161,7 +47622,8 @@ components:
           description: |
             CAS value of the account (plus 1 on every change made through the /admin/v1/admins
             operations: status, display name, permission points, authenticator reset, initial
-            password regeneration, verify phone); PUT /admin/v1/admins/{admin_id}/permissions sends it back as
+            password regeneration, verify phone, two-step verification — the last one also through
+            /admin/v1/me/two-factor); PUT /admin/v1/admins/{admin_id}/permissions sends it back as
             expected_row_version. Returned by the reads (adminListAdmins, adminGetAdmin) and the
             writes (B1-34h, B1-34k).
     AdminAccountResponse:

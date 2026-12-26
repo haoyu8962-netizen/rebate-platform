@@ -82,11 +82,12 @@ enums:
       sms: 短信验证码（发到本人登记的验证手机号）
   admin_login_step:
     source: 规划/08 BR-ID-34 细则「首次绑定身份验证器」、BR-ID-43「首次登录强制改密码」；规划/04 §6.6 auth（CT-02f）
-    description: 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；两步都完成才签发 admin_token
+    description: 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；完成这一步才签发 admin_token（change_password 之后还有下一步）
     values:
       totp: 已绑定身份验证器，输入动态码
       change_password: 仍在用初始密码，先改密码
       bind_totp: 未绑定身份验证器，先绑定
+      session: 该账号已关闭两步验证（生产环境不生效），没有下一步，凭 login_ticket 直接换取 admin_token（POST /admin/v1/auth/session）
   admin_account_status:
     source: 规划/04 §3.2 admin_users.status；规划/08 BR-ID-43「停用后台账号」（CT-02f）
     description: 后台账号状态；停用的账号名仍占用，不再分配给新账号
