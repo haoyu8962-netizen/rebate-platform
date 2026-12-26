@@ -12,6 +12,8 @@ type: impl
 # 2026-12-26 补丁 1（编排 D10-4630）：CT-24zzz 已合并（d4bff2b48）。探针：主干加本单实现（账号 4，本机提交 1ae932469，不推送）、测试不改，测试机真库跑 test/spec/admin 与 test/spec/contracts 共 230 个文件 2013 条，红 17 条，全在下面三个冻结文件里，原因都是本人提交没带凭证先回 10003；其余全绿。
 #   登记办法：17 条逐条块级登记（三个 .each 表是字面量，门禁逐行展开，按行登），不走支撑文件——让每条用例自己带凭证，看得见；kit.ts 不改，只用现成的取凭证辅助。实际多红一条就停下报编排。17 条不到 20 条、无资金类用例，按第 24 条凭 PR 头的负责人标签生效。
 #   另记给后续契约小单：adminSendMyVerifyPhoneCode 的说明（「丢了旧号不妨碍换号」「只验证新号和验证器」）与现行规则有出入——只开短信又丢了旧号的，要走超管代办（BR-ID-45）；本单不许改契约。范围外的过期注释三处（admin-auth.module.ts、application/admin-verify-phone.ts、admins-verify-phone/kit.ts）同样留给它。
+# 2026-12-26 完成：PR #1371 合并（98140a64d）。本人登记或更换验证手机号的提交自此要求 strict 凭证，补上 CT-24zzz 留下的空档。测试机真库：先红 10 条、全绿 2023 条 0 失败、反向恰红登记的 17 条；独立 Claude 评测试、Codex 资金清单评代码，都是第 1 轮通过。没有部署时的结论只到合并；staging 由后台界面那条线随主干 98140a64d 一并发。
+#   后续：FU-B1-34U-UNKNOWN-OUTCOME（结果未知时凭证占用到过期，没有经本路由的测试）；FU-ID45-FIRST-LOGIN-SMS（契约没有首次登录用短信开启第二因子的操作）；契约小单（adminSendMyVerifyPhoneCode 说明与三处范围外注释过期）；FU-H5-GUIDE-TEST-FLAKY 在本 PR 的 verify-unit 上又偶发一次（guide.test.tsx [AC-B4-GUIDE-UNIT#1]，重跑通过）。
 refs: [BR-ID-34, BR-ID-45]
 refs_hash:
   BR-ID-34: 5ad290aef9c7
@@ -131,4 +133,4 @@ modify_existing:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/admin/verify-phone-step-up/**']
-status: todo
+status: done
