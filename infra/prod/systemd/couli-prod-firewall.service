@@ -1,0 +1,15 @@
+[Unit]
+Description=Couli production container firewall (nft table inet couli_prod_iso)
+Before=docker.service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A name that does not resolve yet is not fatal: its set stays empty (refused) until the refresh.
+ExecStart=/bin/sh -c '/opt/couli/prod/firewall/firewall.sh apply || nft list table inet couli_prod_iso > /dev/null'
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=docker.service

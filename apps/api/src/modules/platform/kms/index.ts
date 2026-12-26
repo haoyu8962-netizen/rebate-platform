@@ -5,12 +5,15 @@
 // test, or KMS_* unset) never loads it, and kmsAccessOf itself imports nothing and sends nothing. One
 // client per KmsAccess, also when several factories use it for the first time at once.
 //
+// With KMS_SECRET_DIR a directory on the node takes the place of KMS: ./secret-dir.ts, same interface.
+//
 // Secrets are named couli/<appEnv>/<logical name> and must be of type text. Every failure is a
 // KmsError or, in the key provider, a fixed Error: nothing of the SDK's error is kept (it may quote
 // the request). Nothing here logs.
 import type { AppEnv } from '../config/app-env.ts';
 import type { KmsConfig } from '../config/kms.ts';
 import type { KeyProvider } from '../crypto/index.ts';
+import { createSecretDirAccess } from './secret-dir.ts';
 import type { KmsSdkClient } from './sdk.ts';
 
 export type KmsErrorCode = 'kms_read_failed' | 'secret_invalid';
@@ -187,7 +190,14 @@ export function kmsAccessOf(config: {
   if (config.kms === null || config.kms === undefined) return null;
   let access = accesses.get(config);
   if (access === undefined) {
-    access = createKmsAccess(config.appEnv, config.kms);
+    access =
+      config.kms.secretDir === undefined
+        ? createKmsAccess(config.appEnv, config.kms)
+        : createSecretDirAccess(
+            config.kms.secretDir,
+            config.kms.keyId,
+            (code) => new KmsError(code),
+          );
     accesses.set(config, access);
   }
   return access;

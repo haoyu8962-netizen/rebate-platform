@@ -1,0 +1,66 @@
+# Rendered by firewall.sh. Own table: staging's couli_iso matches "docker0" and "br-couli*" only, so
+# the production bridges are named cprod-* to stay out of it (a drop in any table is final).
+table inet couli_prod_iso
+delete table inet couli_prod_iso
+table inet couli_prod_iso {
+  set private4 {
+    type ipv4_addr
+    flags interval
+    auto-merge
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3, @SELF_IPS@ }
+  }
+  set dns4 { type ipv4_addr; elements = { 223.5.5.5, 119.29.29.29 }; }
+  set kms4 { type ipv4_addr; flags timeout; }
+  set oss4 { type ipv4_addr; flags timeout; }
+  set payout4 { type ipv4_addr; flags timeout; }
+
+  # Containers never open a connection to the host.
+  chain input {
+    type filter hook input priority filter - 10; policy accept;
+    iifname "cprod-*" ct state established,related accept
+    iifname "cprod-*" counter drop
+  }
+
+  chain forward {
+    type filter hook forward priority filter - 10; policy accept;
+    iifname "cprod-*" meta nfproto ipv6 counter drop
+    oifname "cprod-*" meta nfproto ipv6 counter drop
+    iifname "cprod-*" ct state established,related accept
+    oifname "cprod-*" ct state established,related accept
+    iifname "cprod-app" oifname "cprod-app" accept
+    iifname "cprod-pay" oifname "cprod-pay" accept
+    # Nothing outside reaches in: not staging, not the internet, not the other production network.
+    oifname "cprod-*" counter drop
+    iifname "cprod-app" jump from_app
+    iifname "cprod-pay" jump from_payout
+  }
+
+  chain from_app {
+    oifname != "@WAN_IF@" counter drop
+    # PostgreSQL (.10) and the restore drill (.12): the backup bucket only. Redis (.11): nothing.
+    ip saddr { 10.78.40.10, 10.78.40.12 } ip daddr @oss4 tcp dport 443 accept
+    ip saddr { 10.78.40.10, 10.78.40.12 } ip daddr @dns4 meta l4proto { tcp, udp } th dport 53 accept
+    ip saddr { 10.78.40.10, 10.78.40.11, 10.78.40.12 } counter drop
+    # The processes: KMS inside the VPC, otherwise the public internet; no metadata, no private network.
+    ip daddr @kms4 tcp dport 443 accept
+    ip daddr @private4 counter drop
+  }
+
+  # BR-WDR-13: the gateways of the enabled channels, KMS and name resolution, nothing else.
+  chain from_payout {
+    oifname != "@WAN_IF@" counter drop
+    ip saddr 10.78.41.20 ip daddr @payout4 tcp dport 443 accept
+    ip saddr 10.78.41.20 ip daddr @kms4 tcp dport 443 accept
+    ip saddr 10.78.41.20 ip daddr @dns4 meta l4proto { tcp, udp } th dport 53 accept
+    counter drop
+  }
+
+  # Programs on the host: only root (docker-proxy) reaches the containers, only the web server the
+  # three published HTTP ports, and only root the metrics ports.
+  chain output {
+    type filter hook output priority filter - 10; policy accept;
+    oifname "cprod-*" meta skuid != 0 counter drop
+    oifname "lo" tcp dport { 3200, 3201, 3202 } meta skuid != { 0, @WEB_UID@ } counter drop
+    oifname "lo" tcp dport { 9561, 9562, 9563 } meta skuid != 0 counter drop
+  }
+}
