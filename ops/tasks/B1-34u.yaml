@@ -9,6 +9,9 @@ type: impl
 # 规则测试先写（新目录）：未带凭证回 10003 data.tier=strict 且号码与审计不变；sudo 窗口不适用；动态码凭证、发到当前号的短信凭证都可完成提交；新号验证码填错后同一凭证可重试；凭证只用一次、只用于本操作；发码两步照旧不需凭证。
 # 冻结用例：CT-24zzz 合并后跑探针定清单再登 modify_existing（rule_change，br BR-ID-34，裁定号由编排登）；优先只改支撑文件，用例正文不动。
 # 评审：RV2 严格（授权边界），Claude 新会话 + Codex。
+# 2026-12-26 补丁 1（编排 D10-4630）：CT-24zzz 已合并（d4bff2b48）。探针：主干加本单实现（账号 4，本机提交 1ae932469，不推送）、测试不改，测试机真库跑 test/spec/admin 与 test/spec/contracts 共 230 个文件 2013 条，红 17 条，全在下面三个冻结文件里，原因都是本人提交没带凭证先回 10003；其余全绿。
+#   登记办法：17 条逐条块级登记（三个 .each 表是字面量，门禁逐行展开，按行登），不走支撑文件——让每条用例自己带凭证，看得见；kit.ts 不改，只用现成的取凭证辅助。实际多红一条就停下报编排。17 条不到 20 条、无资金类用例，按第 24 条凭 PR 头的负责人标签生效。
+#   另记给后续契约小单：adminSendMyVerifyPhoneCode 的说明（「丢了旧号不妨碍换号」「只验证新号和验证器」）与现行规则有出入——只开短信又丢了旧号的，要走超管代办（BR-ID-45）；本单不许改契约。范围外的过期注释三处（admin-auth.module.ts、application/admin-verify-phone.ts、admins-verify-phone/kit.ts）同样留给它。
 refs: [BR-ID-34, BR-ID-45]
 refs_hash:
   BR-ID-34: 5ad290aef9c7
@@ -19,6 +22,112 @@ paths:
   - 'apps/api/src/modules/admin/http/admin/admins.controller.ts' # 只改过期注释
 test_paths:
   - 'test/spec/admin/verify-phone-step-up/**' # 新建
+  - 'test/spec/admin/admins-verify-phone/self.int.test.ts' # 冻结，改动见 modify_existing
+  - 'test/spec/admin/admins-verify-phone/super.int.test.ts' # 冻结，改动见 modify_existing
+  - 'test/spec/admin/admins-verify-phone-route/route.int.test.ts' # 冻结，改动见 modify_existing
+modify_existing:
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#2] 普通账号（未勾选任何权限点） 本人登记验证手机号：动态码档发码到新号，核验后才生效，短信档改发新号，写审计，会话不作废'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#2] 超管 本人登记验证手机号：动态码档发码到新号，核验后才生效，短信档改发新号，写审计，会话不作废'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#3] 换号期间旧号一直有效：短信档仍发旧号并可用旧号的码完成，登记的仍是旧号；核验后才改发新号'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#6] 新号按规范化处理：带 +86 与分隔符发码，短信发到 11 位号，按 11 位号提交生效'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#7] 错码返回 20002（无 data）且不生效，随后正确码生效；用过的码再交返回 20003'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#8] 从未发码时提交返回 20003，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#8] 码发给了另一个号时提交返回 20003，什么都不变'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#9] 验证码有效期 300 秒：差 1 毫秒仍可提交，恰满 300 秒返回 20003 且不生效'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#10] 再次发码（另一个新号）覆盖前一次：前一个码返回 20003，只认最近一次的码'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#10] 再次发码（同一个新号）覆盖前一次：前一个码返回 20003，只认最近一次的码'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#12] 新号验证码与短信档验证码互不通用'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#13] 待核验的新号与验证码不以明文落 Redis、日志与响应（BR-ID-33）'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/self.int.test.ts'
+    test: '[AC-B1-34i#14] 同一个码并发提交两次：恰好一次生效，另一次 20003，只写一条审计'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/super.int.test.ts'
+    test: '[AC-B1-34i#30] 本人发码后超管为其代改并生效：本人先前那个码作废，提交返回 20003，号码保持代改结果'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone/super.int.test.ts'
+    test: '[AC-B1-34i#31] 超管代改之后，本人仍可在「我的账号」自行再换号'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone-route/route.int.test.ts'
+    test: '[AC-B1-34o#1] 本人在「我的账号」发的码，超管经代改接口提交被拒（20002/20003），什么都不变；本人随后提交生效，审计记本人、无原因'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
+  - file: 'test/spec/admin/admins-verify-phone-route/route.int.test.ts'
+    test: '[AC-B1-34o#2] 超管代发的码，本人经「我的账号」提交被拒（20002/20003），什么都不变；超管随后代改提交生效，审计记该超管与原因'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-45]
+    ruling: D10-4630
+    note: '本条里对「本人提交」（PUT /admin/v1/me/verify-phone）的每次调用都带一张 strict 二次验证凭证：成功的提交消耗凭证，再次提交另取一张；业务拒绝（20002 / 20003）不消耗。原有断言与预期结果一字不松，不删行、不删用例；发码两步与超管代改的调用不动。探针（主干 d4bff2b48 加实现、测试不改，测试机真库，tests/1）里本条因先回 10003 而红。'
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/admin/verify-phone-step-up/**']
