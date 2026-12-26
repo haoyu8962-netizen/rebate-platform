@@ -9,6 +9,7 @@ import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
+  Card,
   Flex,
   Modal,
   Switch,
@@ -47,7 +48,8 @@ export interface ChannelsTabProps {
   /** adminSwitchNotifyChannels 还是 planned：开关置灰。 */
   readonly switchPlanned: boolean;
   readonly onItem: (item: ChannelItem) => void;
-  readonly onReload: () => void;
+  /** Reads the list again; `onStale` runs when that read fails. */
+  readonly onReload: (onStale?: () => void) => void;
   readonly notify: Notify;
   /** 「去「短信」登记 / 处理」：切到「短信」页签并定位该编码。 */
   readonly onGoSms: (code: string) => void;
@@ -134,13 +136,13 @@ export function ChannelsTab({
       const fields = fieldsOf(cause);
       if (failure === 20902) {
         notify('warning', t.conflict);
-        onReload();
+        onReload(() => notify('warning', t.conflictStale));
       } else if (failure === 20001 && fields.includes('confirm_sms_billing'))
         notify('error', t.switchBillingRefused(code));
       else if (failure === 20001 && fields.includes('sms') && reasonOf(cause) === undefined) {
         // 未就绪打开短信：20001 [sms] 不带 reason；刷新列表让置灰跟上服务端。
         notify('error', t.switchNotReady(code));
-        onReload();
+        onReload(() => notify('error', t.switchNotReadyStale(code)));
       } else if (failure === 20001) notify('error', t.switchRefused(code));
       else if (failure === 10403) notify('error', t.forbiddenWrite);
       else notify('error', t.switchFailed(code));
@@ -291,14 +293,16 @@ export function ChannelsTab({
     <Flex vertical gap={12}>
       <Alert type="warning" showIcon message={t.pushNotConnected} />
       <Alert type="info" showIcon message={t.channelsIntro} />
-      <Table<ChannelItem>
-        rowKey="code"
-        size="middle"
-        columns={columns}
-        dataSource={[...items]}
-        pagination={false}
-        locale={{ emptyText: t.emptyChannels }}
-      />
+      <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
+        <Table<ChannelItem>
+          rowKey="code"
+          size="middle"
+          columns={columns}
+          dataSource={[...items]}
+          pagination={false}
+          locale={{ emptyText: t.emptyChannels }}
+        />
+      </Card>
       {confirm === undefined ? null : (
         <Modal
           open

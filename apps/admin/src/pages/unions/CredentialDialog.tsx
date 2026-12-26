@@ -137,9 +137,13 @@ export function CredentialDialog({
       title={t.credential.title(account.account_name)}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy && credential === '' && expires === '' && reason === ''}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button
@@ -177,6 +181,8 @@ export function CredentialDialog({
           >
             <Input
               id={expiresId}
+              // Native on purpose: a DatePicker parses in the browser's time zone, which can drop a
+              // valid Beijing time (daylight saving).
               type="datetime-local"
               step={1}
               value={expires}

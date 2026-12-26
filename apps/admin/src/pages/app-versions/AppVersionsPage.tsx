@@ -28,6 +28,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { Schema } from '@couli/contracts-ts';
+import { DelayedSpin } from '../../components/loading/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { appVersionsTexts as t } from '../../texts/app-versions.ts';
 import { AppVersionEditor } from './AppVersionEditor.tsx';
@@ -217,7 +218,7 @@ function AppVersionList({
       title: t.columns.actions,
       render: (_, row) =>
         isEditable(row.platform) ? (
-          <Button type="link" size="small" onClick={() => onEdit(row)}>
+          <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => onEdit(row)}>
             {t.edit}
           </Button>
         ) : (
@@ -230,9 +231,10 @@ function AppVersionList({
   if (load.status === 'loading') {
     body = (
       <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
+        <Flex align="center" gap={8} role="status">
+          <DelayedSpin size="small" />
+          <Typography.Text type="secondary">{t.loading}</Typography.Text>
+        </Flex>
       </Card>
     );
   } else if (load.status === 'forbidden') {
@@ -282,7 +284,7 @@ function AppVersionList({
     );
   } else {
     body = (
-      <Card>
+      <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
         <Table<AppVersionRow>
           rowKey={(row) => `${row.platform}/${row.channel}`}
           columns={columns}

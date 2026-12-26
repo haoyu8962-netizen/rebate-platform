@@ -31,6 +31,7 @@ import {
   Empty,
   Flex,
   Result,
+  Skeleton,
   Table,
   Tag,
   Timeline,
@@ -55,7 +56,7 @@ import {
 import { createDetailGate } from './detail-writes/detailGate.ts';
 import { OrderWrites, UnknownWritePrompt } from './detail-writes/OrderWrites.tsx';
 import { useOrderMarker } from './detail-writes/useOrderMarker.ts';
-import { FlagTags, StatusTag } from './parts.tsx';
+import { CodeName, FlagTags, StatusTag } from './parts.tsx';
 import { nextNoticeId, noticeOf, useSyncRequest, type SyncNotice } from './sync.ts';
 import {
   backQueryOf,
@@ -276,6 +277,12 @@ function OrderDetailContent({
         <Typography.Text type="secondary" role="status">
           {t.loading}
         </Typography.Text>
+        <Skeleton
+          active
+          title={false}
+          paragraph={{ rows: 6 }}
+          style={{ marginTop: token.margin }}
+        />
       </Card>
     );
   } else if (view === 'missing') {
@@ -519,9 +526,7 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
           <Typography.Text type="secondary">{ordersTexts.noUser}</Typography.Text>
         ) : (
           <Flex gap={8} wrap>
-            <span style={{ ...code, color: token.colorPrimary, wordBreak: 'break-all' }}>
-              {order.user.user_id}
-            </span>
+            <span style={{ ...code, wordBreak: 'break-all' }}>{order.user.user_id}</span>
             <span style={code}>{order.user.phone_masked ?? dash}</span>
           </Flex>
         ),
@@ -555,13 +560,13 @@ function DetailBody({ order }: { readonly order: OrderDetail }): ReactElement {
     {
       key: 'user',
       title: s.beneficiary,
-      render: (_, row) => (
-        <span style={{ ...code, color: token.colorPrimary, wordBreak: 'break-all' }}>
-          {row.user_id}
-        </span>
-      ),
+      render: (_, row) => <span style={{ ...code, wordBreak: 'break-all' }}>{row.user_id}</span>,
     },
-    { key: 'role', title: s.role, render: (_, row) => <span style={code}>{row.role}</span> },
+    {
+      key: 'role',
+      title: s.role,
+      render: (_, row) => <CodeName kind="beneficiary_role" code={row.role} />,
+    },
     { key: 'ratio', title: s.ratio, align: 'right', render: (_, row) => percent(row.ratio_bp) },
     {
       key: 'forfeit',

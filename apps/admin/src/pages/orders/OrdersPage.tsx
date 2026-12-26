@@ -50,7 +50,6 @@ import {
   Typography,
   theme,
   type TableColumnsType,
-  type ThemeConfig,
 } from 'antd';
 import dayjs from 'dayjs';
 import {
@@ -67,6 +66,7 @@ import { useLocation, useNavigate } from 'react-router';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { PlannedPage, plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import { CopyText } from '../../components/copy-text/index.ts';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FROM_LIST, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -137,6 +137,8 @@ interface Draft {
 }
 
 const ALL = 'all';
+// 200 at 1440 wide; narrower screens give the room to the status column.
+const PRODUCT_WIDTH = 'clamp(112px, calc(100vw - 1168px), 200px)';
 const DAY_FORMAT = 'YYYY-MM-DD';
 /** localStorage key of this list's column settings. */
 const COLUMNS_KEY = 'admin.orders.list.columns';
@@ -195,17 +197,6 @@ function writeAddress(query: OrderQuery, detailId: string | undefined): void {
   const { pathname, hash } = window.location;
   window.history.replaceState(next, '', `${pathname}${search}${hash}`);
 }
-
-// Filter card (AdmOrders): 36 high controls, small labels above them, four per line.
-const FILTER_THEME: ThemeConfig = {
-  components: {
-    Input: { controlHeight: 36 },
-    Select: { controlHeight: 36 },
-    DatePicker: { controlHeight: 36 },
-    Button: { controlHeight: 36 },
-    Form: { labelFontSize: 12, verticalLabelPadding: '0 0 4px' },
-  },
-};
 
 // Visually hidden label of each date input (the group label stays visible above them).
 const HIDDEN: CSSProperties = {
@@ -457,7 +448,7 @@ function OrdersList(): ReactElement {
       key: 'orderNo',
       title: t.columns.orderNo,
       render: (_, row) => (
-        <span style={{ ...code, ...nowrap, color: token.colorPrimary }}>
+        <span style={{ ...code, ...nowrap }}>
           <CopyText text={row.sub_order_id} maxLength={WHOLE} />
         </span>
       ),
@@ -474,12 +465,12 @@ function OrdersList(): ReactElement {
     {
       key: 'product',
       title: t.columns.product,
-      width: 120,
+      width: PRODUCT_WIDTH,
       render: (_, row) =>
         row.title === null && row.image_url === null ? (
           t.dash
         ) : (
-          <div style={{ maxWidth: 120 }}>
+          <div style={{ maxWidth: PRODUCT_WIDTH }}>
             <ProductCell title={row.title} imageUrl={row.image_url} />
           </div>
         ),

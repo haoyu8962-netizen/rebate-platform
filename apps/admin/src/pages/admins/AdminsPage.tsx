@@ -3,7 +3,7 @@
 // provider; loading / empty / failed states, and a no-permission page for 10403.
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Empty, Flex, Result, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Flex, Result, Table, Tag, Typography, theme } from 'antd';
 import type { TableColumnsType, TablePaginationConfig } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -100,6 +100,7 @@ function columns(now: Date): TableColumnsType<Account> {
 const SCROLL_X = 180 + 120 + 100 + 100 + 140 + 160 + 120;
 
 export function AdminsPage({ now }: AdminsPageProps): ReactElement {
+  const { token } = theme.useToken();
   const loadingClock = useLoadingClock();
   const getDataProvider = useDataProvider();
   const [current, setCurrent] = useState(1);
@@ -171,30 +172,35 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
     );
   } else {
     body = (
-      <Table<Account>
-        rowKey="admin_id"
-        columns={columns(now?.() ?? new Date())}
-        dataSource={data.items as Account[]}
-        loading={delayedLoading(state.status === 'loading', loadingClock)}
-        scroll={{ x: SCROLL_X }}
-        locale={{
-          emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={adminsTexts.empty} />,
-        }}
-        pagination={{
-          current,
-          pageSize: PAGE_SIZE,
-          total: data.total,
-          showSizeChanger: false,
-          showTotal: (total) => adminsTexts.total(total),
-        }}
-        onChange={onChange}
-      />
+      <Card styles={{ body: { padding: 0 } }}>
+        <Table<Account>
+          rowKey="admin_id"
+          columns={columns(now?.() ?? new Date())}
+          dataSource={data.items as Account[]}
+          loading={delayedLoading(state.status === 'loading', loadingClock)}
+          scroll={{ x: SCROLL_X }}
+          locale={{
+            emptyText: (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={adminsTexts.empty} />
+            ),
+          }}
+          pagination={{
+            current,
+            pageSize: PAGE_SIZE,
+            total: data.total,
+            showSizeChanger: false,
+            showTotal: (total) => adminsTexts.total(total),
+            style: { paddingInline: token.padding },
+          }}
+          onChange={onChange}
+        />
+      </Card>
     );
   }
 
   return (
     <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
+      <Typography.Title level={4} style={{ margin: 0 }}>
         {adminsTexts.title}
       </Typography.Title>
       <Alert type="info" showIcon role="note" message={adminsTexts.note} />

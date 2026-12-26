@@ -227,6 +227,13 @@ export function PidFormDialog({
   };
 
   const item = (field: Field) => fieldStatus(errors[field]);
+  const filled =
+    platform !== row?.platform ||
+    account !== row?.union_account_id ||
+    site !== (row?.site_id ?? '') ||
+    pid !== (row?.pid ?? '') ||
+    scene !== row?.pid_scene ||
+    reason !== '';
 
   // 动态码对话框打开时先收起（见 StepUp.open），填过的内容保留在本组件里。
   if (stepUp.open) return null;
@@ -238,9 +245,13 @@ export function PidFormDialog({
       title={editing ? t.pids.editTitle(row.pid) : t.pids.registerTitle}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy && !filled}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button

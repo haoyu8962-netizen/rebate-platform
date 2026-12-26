@@ -32,6 +32,7 @@ import {
   codeOf,
   money,
   pageOf,
+  statusColor,
   writeoffStatusLabel,
   writeoffsQuery,
   type Writeoff,
@@ -192,7 +193,9 @@ export function WriteoffsTab({ canWriteoff, clock, onNotice }: WriteoffsTabProps
       title: c.status,
       width: WIDTHS.status,
       render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>{writeoffStatusLabel(row.status)}</Tag>
+        <Tag color={statusColor(row.status)} style={{ marginInlineEnd: 0 }}>
+          {writeoffStatusLabel(row.status)}
+        </Tag>
       ),
     },
     {

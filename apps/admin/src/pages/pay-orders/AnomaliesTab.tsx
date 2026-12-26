@@ -4,9 +4,21 @@
 // 列表没有处理中的退款，之前的提交结果未知时重开先提示核对（F1-13d）。已查询的渠道与页码写进地址
 // （X-1）；渠道排在状态后面、操作列固定在右侧，1280 宽下不用横向拖动（X-2）。
 // TODO(规划/11 §7): 异常收款的退款记录与单笔退款详情 — blocked on pay-refunds 读接口未实现
-import { Alert, Button, Card, Flex, Form, Select, Tag, Typography, theme } from 'antd';
+import {
+  Alert,
+  Button,
+  Card,
+  ConfigProvider,
+  Flex,
+  Form,
+  Select,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
@@ -20,6 +32,7 @@ import {
   anomalyRefundUrl,
   anomalyRefundable,
   anomalyStatusLabel,
+  anomalyStatusTone,
   beijingTime,
   channelLabel,
   money,
@@ -151,7 +164,7 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
       key: 'status',
       title: t.columns.status,
       render: (_, row) => (
-        <Tag style={{ marginInlineEnd: 0 }}>
+        <Tag color={anomalyStatusTone(row.status)} style={{ marginInlineEnd: 0 }}>
           <DictName>{anomalyStatusLabel(row.status)}</DictName>
         </Tag>
       ),
@@ -209,28 +222,30 @@ export function AnomaliesTab({ access, restoreScroll = false }: AnomaliesTabProp
         />
       )}
       <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filter.channel} htmlFor={channelId} style={{ marginBottom: 0 }}>
-              <Select<PayChannel>
-                id={channelId}
-                value={draft ?? null}
-                allowClear
-                virtual={false}
-                placeholder={payOrdersTexts.all}
-                style={{ width: 200 }}
-                options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
-                onChange={(value: PayChannel | undefined) => setDraft(value ?? undefined)}
-              />
-            </Form.Item>
-            <Flex gap={8}>
-              <Button onClick={reset}>{payOrdersTexts.reset}</Button>
-              <Button type="primary" onClick={runQuery}>
-                {payOrdersTexts.query}
-              </Button>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              <Form.Item label={t.filter.channel} htmlFor={channelId} style={{ marginBottom: 0 }}>
+                <Select<PayChannel>
+                  id={channelId}
+                  value={draft ?? null}
+                  allowClear
+                  virtual={false}
+                  placeholder={payOrdersTexts.all}
+                  style={{ width: 200 }}
+                  options={CHANNELS.map((item) => ({ value: item, label: channelLabel(item) }))}
+                  onChange={(value: PayChannel | undefined) => setDraft(value ?? undefined)}
+                />
+              </Form.Item>
+              <Flex gap={8}>
+                <Button onClick={reset}>{payOrdersTexts.reset}</Button>
+                <Button type="primary" onClick={runQuery}>
+                  {payOrdersTexts.query}
+                </Button>
+              </Flex>
             </Flex>
-          </Flex>
-        </Form>
+          </Form>
+        </ConfigProvider>
       </Card>
       <PagedTable<PayAnomaly>
         read={read}

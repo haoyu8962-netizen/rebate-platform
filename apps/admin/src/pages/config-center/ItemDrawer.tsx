@@ -158,7 +158,7 @@ export function ItemDrawer({
   };
 
   const small = { fontSize: 12 } as const;
-  const code = { fontFamily: token.fontFamilyCode, fontSize: 13 } as const;
+  const code = { fontFamily: token.fontFamilyCode, fontSize: token.fontSizeSM } as const;
   const sectionTitle = (text: string) => (
     <Typography.Title level={5} style={{ margin: 0 }}>
       {text}
@@ -411,7 +411,12 @@ export function ItemDrawer({
                   },
                 ]}
               >
-                <Input.TextArea rows={3} placeholder={t.drawer.reasonPlaceholder} />
+                <Input.TextArea
+                  rows={3}
+                  showCount
+                  count={{ max: REASON_MAX, strategy: codePointLength }}
+                  placeholder={t.drawer.reasonPlaceholder}
+                />
               </Form.Item>
             </Form>
           </Flex>

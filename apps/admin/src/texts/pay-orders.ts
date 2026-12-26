@@ -37,8 +37,8 @@ export const payOrdersTexts = {
       outTradeNo: '商户单号',
       outTradeNoPlaceholder: '精确匹配',
       user: '用户',
-      userPlaceholder: 'user_id',
-      userInvalid: '用户写成完整的 user_id',
+      userPlaceholder: '用户 UID',
+      userInvalid: '请输入完整的用户 UID',
     },
     columns: {
       outTradeNo: '商户单号',

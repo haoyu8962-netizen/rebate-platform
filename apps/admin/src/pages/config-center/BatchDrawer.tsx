@@ -149,7 +149,9 @@ export function BatchDrawer({
               hint={false}
               label={
                 <Flex vertical gap={0}>
-                  <Typography.Text strong>{nameOf(row.key) ?? row.key}</Typography.Text>
+                  {nameOf(row.key) === null ? null : (
+                    <Typography.Text strong>{nameOf(row.key)}</Typography.Text>
+                  )}
                   <Typography.Text type="secondary" style={code}>
                     {row.key}
                   </Typography.Text>

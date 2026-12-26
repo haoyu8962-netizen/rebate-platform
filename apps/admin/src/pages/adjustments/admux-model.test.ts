@@ -1,6 +1,6 @@
 // 后台体验 X-1：调账单页签的条件、页码与打开的详情在地址里还原。
 import { expect, it } from 'vitest';
-import { adjustmentsAddress, adjustmentsStart, pageOf } from './model.ts';
+import { adjustmentsAddress, adjustmentsStart, pageOf, statusColor } from './model.ts';
 
 it('[AC-ADMUX-X-1-UNIT#20] 调账单地址：状态、原因、用户、页码、打开的详情原样还原；默认值不写', () => {
   const start = adjustmentsStart({
@@ -36,4 +36,11 @@ it('[AC-ADMUX-X-1-UNIT#21] 调账单地址：非契约状态 / 原因与坏页�
   expect(pageOf(undefined)).toBe(1);
   expect(pageOf('0')).toBe(1);
   expect(pageOf('12')).toBe(12);
+});
+
+it('调账单与核销候选单的状态颜色：待批准 warning、已生效 success、其余不上色', () => {
+  expect(statusColor('PENDING')).toBe('warning');
+  expect(statusColor('APPROVED')).toBe('success');
+  expect(statusColor('REJECTED')).toBe('default');
+  expect(statusColor('CANCELLED')).toBe('default');
 });

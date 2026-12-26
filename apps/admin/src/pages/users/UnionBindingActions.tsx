@@ -10,6 +10,7 @@ import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, platformLabel, type UnionBinding, type UserDetail } from './model.ts';
@@ -74,16 +75,14 @@ function reasonProblem(reason: string): string | undefined {
 }
 
 function failureNotice(cause: unknown): string {
-  if (!(cause instanceof AdminApiError)) return t.failed;
-  if (cause.kind === 'network') return t.network;
-  if (cause.code === 10403) return t.forbidden;
-  if (cause.code === 20001) {
+  if (cause instanceof AdminApiError && cause.code === 10403) return t.forbidden;
+  if (cause instanceof AdminApiError && cause.code === 20001) {
     const fields = fieldsOf(cause);
     if (fields.includes('platform')) return t.platformUnsupported;
     if (fields.includes('user_id')) return t.userMissing;
     return t.invalid;
   }
-  return t.failed;
+  return writeOutcomeUnknown(cause) ? t.unknown : t.failed;
 }
 
 /**
@@ -300,7 +299,7 @@ function ActionDialog({
           title={t.title(actionName, platform)}
           destroyOnHidden
           maskClosable={false}
-          keyboard={!busy}
+          keyboard={!busy && reason === ''}
           closable={!busy}
           onCancel={cancel}
           footer={

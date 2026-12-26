@@ -161,7 +161,6 @@ export function InviteBudgetCard({ rows, onOpenRecords }: InviteBudgetCardProps)
 
   return (
     <Card
-      style={{ boxShadow: token.boxShadowTertiary }}
       title={
         <Typography.Title level={5} style={{ margin: 0 }}>
           {t.title}

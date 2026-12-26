@@ -18,6 +18,8 @@ import {
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
+import { DelayedSpin } from '../../components/loading/index.ts';
 import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -47,6 +49,7 @@ export interface UnionsPageProps {
 }
 
 export const UNION_PERMISSION = 'union.account_auth';
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SYSTEM_CLOCK: AuthClock = { now: () => Date.now() };
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -174,19 +177,19 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
     {
       key: 'platform',
       title: t.columns.platform,
-      width: 96,
+      width: 76,
       render: (_, row) => <Typography.Text>{platformLabel(row.platform)}</Typography.Text>,
     },
     {
       key: 'account',
       title: t.columns.account,
-      width: 180,
+      width: 130,
       render: (_, row) => <Typography.Text strong>{row.account_name}</Typography.Text>,
     },
     {
       key: 'auth_status',
       title: t.columns.authStatus,
-      width: 112,
+      width: 92,
       render: (_, row) => (
         <Tag
           color={
@@ -205,7 +208,7 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
     {
       key: 'expires',
       title: t.columns.expiresAt,
-      width: 180,
+      width: 156,
       render: (_, row) => (
         <Flex align="center" gap={6} wrap>
           <Typography.Text>{beijingTime(row.auth_expires_at)}</Typography.Text>
@@ -226,7 +229,7 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
         const refreshable = row.auth_refreshable ?? null;
         return (
           <Tag
-            color={refreshable === null ? 'default' : refreshable ? 'success' : 'error'}
+            color={refreshable === null ? 'default' : refreshable ? 'success' : 'default'}
             style={{ marginInlineEnd: 0 }}
           >
             {refreshable === null
@@ -241,23 +244,28 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
     {
       key: 'renewed',
       title: t.columns.renewed,
-      width: 200,
+      width: 162,
       render: (_, row) =>
         row.auth_renewed_at === null ? (
           <Typography.Text type="secondary">{t.dash}</Typography.Text>
         ) : (
           <Flex vertical gap={2}>
             <Typography.Text>{beijingTime(row.auth_renewed_at)}</Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
-              {row.auth_renewed_by ?? t.autoRenewed}
-            </Typography.Text>
+            {/* The operator is an account id, or a name written out in full. */}
+            {row.auth_renewed_by !== null && UUID.test(row.auth_renewed_by) ? (
+              <IdText value={row.auth_renewed_by} />
+            ) : (
+              <Typography.Text type="secondary" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+                {row.auth_renewed_by ?? t.autoRenewed}
+              </Typography.Text>
+            )}
           </Flex>
         ),
     },
     {
       key: 'probe',
       title: t.columns.probe,
-      width: 200,
+      width: 166,
       render: (_, row) =>
         row.last_probe_at === null && row.last_probe_ok === null ? (
           <Typography.Text type="secondary">{t.neverProbed}</Typography.Text>
@@ -280,7 +288,7 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 120,
+      width: 116,
       // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
       fixed: 'right',
       render: (_, row) =>
@@ -312,9 +320,10 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
   if (status === 'loading') {
     body = (
       <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.loading}
-        </Typography.Text>
+        <Flex align="center" gap={8} role="status">
+          <DelayedSpin size="small" />
+          <Typography.Text type="secondary">{t.loading}</Typography.Text>
+        </Flex>
       </Card>
     );
   } else if (status === 'forbidden') {
@@ -345,7 +354,7 @@ function AccountsTab({ clock }: { readonly clock: AuthClock }): ReactElement {
           dataSource={rows}
           pagination={false}
           tableLayout="fixed"
-          scroll={{ x: 1088 }}
+          scroll={{ x: 1010 }}
         />
       </Card>
     );

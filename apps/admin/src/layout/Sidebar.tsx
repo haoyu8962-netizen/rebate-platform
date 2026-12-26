@@ -1,5 +1,5 @@
 import { Layout, Menu, Typography, type MenuProps } from 'antd';
-import { useLayoutEffect, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useHasUnsaved, useLeaveGuard } from '../components/unsaved/index.ts';
 import { listResetState } from './list-memory.tsx';
@@ -32,6 +32,7 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
   const navigate = useNavigate();
   const hasUnsaved = useHasUnsaved();
   const guardLeave = useLeaveGuard();
+  const navRef = useRef<HTMLElement>(null);
 
   // The current menu again: back to the page's start (bare address, default conditions, top), as a
   // new history entry when there is something to go back to, so the screen, the address and the
@@ -67,6 +68,13 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
     resetSidebar();
   }, []);
 
+  // Opened from an address, a card or the search: the current menu may be below the fold.
+  useEffect(() => {
+    const current = navRef.current?.querySelector('[aria-current="page"]') ?? null;
+    if (current !== null && typeof current.scrollIntoView === 'function')
+      current.scrollIntoView({ block: 'nearest' });
+  }, [activeId, open]);
+
   const items: MenuProps['items'] = groups.map((group) => ({
     type: 'group',
     key: group.key,
@@ -77,6 +85,8 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
       label: (
         <Link
           to={`/${item.id}`}
+          // The menu item draws its own hover; the theme underlines text links only.
+          style={{ textDecoration: 'none' }}
           aria-current={item.id === activeId ? 'page' : undefined}
           onClick={(event) => follow(event, `/${item.id}`)}
         >
@@ -100,7 +110,7 @@ export function Sidebar({ groups, activeId }: SidebarProps) {
         </span>
         <Typography.Text strong>{shellTexts.brand}</Typography.Text>
       </div>
-      <nav aria-label={shellTexts.mainNavigation}>
+      <nav ref={navRef} aria-label={shellTexts.mainNavigation}>
         <Menu
           mode="inline"
           items={items}

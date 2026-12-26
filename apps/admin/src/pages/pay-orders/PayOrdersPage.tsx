@@ -67,7 +67,7 @@ function PayOrdersContent({ access }: PayOrdersPageProps): ReactElement {
     <Flex vertical gap={16}>
       <PayTitle />
       <Alert type="info" showIcon role="note" message={t.balanceNotice} />
-      <Alert type="info" role="note" message={t.writeNotice} />
+      <Alert type="info" showIcon role="note" message={t.writeNotice} />
       <Tabs
         activeKey={tab}
         onChange={changeTab}

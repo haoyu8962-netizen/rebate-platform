@@ -118,9 +118,13 @@ export function RetireDialog({
       title={t.pids.retireTitle(row.pid)}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy && reason === ''}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button

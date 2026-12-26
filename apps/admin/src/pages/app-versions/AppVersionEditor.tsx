@@ -13,6 +13,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Form, Input, Modal, Result, Select, Typography } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { Schema } from '@couli/contracts-ts';
+import { DelayedSpin } from '../../components/loading/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -60,6 +61,12 @@ type Load =
   | { readonly status: 'failed' }
   | { readonly status: 'forbidden' }
   | { readonly status: 'ready'; readonly row: AppVersionRow | undefined };
+
+/** The three version numbers share one width; the hint under one of them wraps. */
+const VERSION_FIELD = { width: 240 } as const;
+/** Store rows: code and listed version, also the widths of their column names. */
+const STORE_WIDTH = 220;
+const LISTED_WIDTH = 160;
 
 type Errors = Partial<Record<FieldName, string>>;
 type Notice = { readonly type: 'error' | 'success'; readonly text: string };
@@ -157,6 +164,13 @@ export function AppVersionEditor({
   // （新建）时和空白草稿比（S2-4）。
   const dirty = load.status === 'ready' && draftChanged(draft, original);
   useUnsavedFlag(dirty);
+  // The notice is above the form and 【保存】 below it: bring a failure into view.
+  const noticeBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = noticeBox.current;
+    if (notice?.type === 'error' && typeof box?.scrollIntoView === 'function')
+      box.scrollIntoView({ block: 'nearest' });
+  }, [notice]);
   const [leaveModal, leaveHolder] = Modal.useModal();
   useEffect(() => {
     if (!dirty) return;
@@ -370,9 +384,10 @@ export function AppVersionEditor({
       <Flex vertical gap="middle">
         {header}
         <Card>
-          <Typography.Text type="secondary" role="status">
-            {t.editor.loading}
-          </Typography.Text>
+          <Flex align="center" gap={8} role="status">
+            <DelayedSpin size="small" />
+            <Typography.Text type="secondary">{t.editor.loading}</Typography.Text>
+          </Flex>
         </Card>
       </Flex>
     );
@@ -418,7 +433,11 @@ export function AppVersionEditor({
     <Flex vertical gap="middle">
       {header}
       {original === undefined ? <Alert type="info" showIcon message={t.editor.missing} /> : null}
-      {notice === undefined ? null : <Alert type={notice.type} showIcon message={notice.text} />}
+      {notice === undefined ? null : (
+        <div ref={noticeBox}>
+          <Alert type={notice.type} showIcon message={notice.text} />
+        </div>
+      )}
       <Form layout="vertical" component={false}>
         <Card title={t.editor.versionSection} size="small">
           <Flex gap={16} wrap>
@@ -427,6 +446,7 @@ export function AppVersionEditor({
                 id={ids.platform}
                 value={codeLabel('client_platform', platform)}
                 title={platform}
+                variant="filled"
                 readOnly
               />
             </Form.Item>
@@ -435,12 +455,19 @@ export function AppVersionEditor({
                 id={ids.channel}
                 value={codeLabel('install_channel', channel)}
                 title={channel}
+                variant="filled"
                 readOnly
               />
             </Form.Item>
           </Flex>
           <Flex gap={16} wrap>
-            <Form.Item label={t.editor.latest} htmlFor={ids.latest} {...status('latest_version')}>
+            <Form.Item
+              label={t.editor.latest}
+              htmlFor={ids.latest}
+              required
+              style={VERSION_FIELD}
+              {...status('latest_version')}
+            >
               <Input
                 id={ids.latest}
                 value={draft.latest}
@@ -452,6 +479,7 @@ export function AppVersionEditor({
               label={t.editor.minimum}
               htmlFor={ids.minimum}
               extra={t.editor.minimumHint}
+              style={VERSION_FIELD}
               {...status('min_supported_version')}
             >
               <Input
@@ -464,6 +492,7 @@ export function AppVersionEditor({
             <Form.Item
               label={t.editor.recommended}
               htmlFor={ids.recommended}
+              style={VERSION_FIELD}
               {...status('recommended_version')}
             >
               <Input
@@ -477,6 +506,7 @@ export function AppVersionEditor({
           <Form.Item
             label={t.editor.defaultStore}
             htmlFor={ids.defaultStore}
+            required
             {...status('default_store')}
             style={{ marginBottom: 0, maxWidth: 360 }}
           >
@@ -511,6 +541,7 @@ export function AppVersionEditor({
           <Form.Item
             label={t.editor.storeUrl}
             htmlFor={ids.storeUrl}
+            required
             {...status('store_url')}
             style={{ marginBottom: 0 }}
           >
@@ -534,7 +565,16 @@ export function AppVersionEditor({
             )}
             {draft.listings.length === 0 ? (
               <Typography.Text type="secondary">{t.editor.noStores}</Typography.Text>
-            ) : null}
+            ) : (
+              <Flex gap={8}>
+                <Typography.Text type="secondary" style={{ width: STORE_WIDTH }}>
+                  {t.editor.storeColumn}
+                </Typography.Text>
+                <Typography.Text type="secondary" style={{ width: LISTED_WIDTH }}>
+                  {t.editor.listedColumn}
+                </Typography.Text>
+              </Flex>
+            )}
             {draft.listings.map((listing, index) => {
               const n = index + 1;
               const name = t.editor.rowName(listing.store, n);
@@ -543,14 +583,14 @@ export function AppVersionEditor({
                   <Input
                     aria-label={t.editor.storeName(n)}
                     value={listing.store}
-                    style={{ width: 220 }}
+                    style={{ width: STORE_WIDTH }}
                     onChange={(event) => setListing(listing.id, { store: event.target.value })}
                   />
                   <Input
                     aria-label={t.editor.listedVersion(n)}
                     value={listing.listed}
                     placeholder="x.y.z"
-                    style={{ width: 160 }}
+                    style={{ width: LISTED_WIDTH }}
                     onChange={(event) => setListing(listing.id, { listed: event.target.value })}
                   />
                   <Button

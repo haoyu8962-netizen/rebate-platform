@@ -65,6 +65,8 @@ export const appVersionsTexts = {
     updateTitle: '更新标题',
     updateNotes: '更新说明',
     storeUrl: '商店地址',
+    storeColumn: '商店编码',
+    listedColumn: '已上架版本',
     storeName: (n: number): string => `商店编码 ${n}`,
     listedVersion: (n: number): string => `已上架版本 ${n}`,
     rowName: (store: string, n: number): string => (store === '' ? `第 ${n} 行` : store),

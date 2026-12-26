@@ -22,7 +22,7 @@ html[data-admin-tier='narrow'] .admin-search .admin-search-input {
   outline: none;
 }
 .admin-search-listbox:focus-visible {
-  outline: 2px solid var(--color-brand-primary);
+  outline: var(--focus-width) solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 .admin-search-head {

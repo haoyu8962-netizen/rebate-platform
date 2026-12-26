@@ -24,10 +24,11 @@ import {
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
-  type ThemeConfig,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { IdText } from '../../components/id-text/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -63,10 +64,8 @@ interface ListData {
 
 type Notice = { readonly type: 'success' | 'error'; readonly text: string };
 
-// Filter card: inputs and the select share one control height.
-const FILTER_THEME: ThemeConfig = {
-  components: { Input: { controlHeight: 36 }, Select: { controlHeight: 36 } },
-};
+// A target id may also be a readable key (a switch, a platform): only a UUID is shortened.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ADDRESS = { keys: ADDRESS_KEYS } as const;
 
@@ -250,7 +249,9 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
       render: (_, row) => (
         <Flex vertical>
           <span>{row.actor_name ?? t.dash}</span>
-          <span style={{ ...code, ...secondary }}>{row.actor_id}</span>
+          <span style={secondary}>
+            {row.actor_id === null ? t.dash : <IdText value={row.actor_id} />}
+          </span>
         </Flex>
       ),
     },
@@ -268,7 +269,13 @@ export function AuditLogsPage({ access }: { readonly access: AccessControl }): R
         ) : (
           <Flex vertical>
             <span>{row.target_type ?? t.dash}</span>
-            <span style={{ ...code, ...secondary }}>{row.target_id ?? t.dash}</span>
+            {row.target_id !== null && UUID.test(row.target_id) ? (
+              <span style={secondary}>
+                <IdText value={row.target_id} />
+              </span>
+            ) : (
+              <span style={{ ...code, ...secondary }}>{row.target_id ?? t.dash}</span>
+            )}
           </Flex>
         ),
     },

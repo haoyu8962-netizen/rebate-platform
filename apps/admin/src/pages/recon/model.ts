@@ -52,6 +52,9 @@ function dictLabel(enumName: string, code: string, fallback: string): string {
   return typeof name === 'string' && name !== '' ? name : fallback;
 }
 
+/** An internal id; ref_id may also hold a month or a platform order number. */
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** admin_dict.recon_diff_type.<code>, else the code. */
 export const typeLabel = (code: string): string => dictLabel('recon_diff_type', code, code);
 /** admin_dict.recon_diffs.source.<code>, else the code. */

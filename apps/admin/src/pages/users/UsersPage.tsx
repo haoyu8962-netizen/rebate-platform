@@ -39,10 +39,10 @@ import {
   theme,
   type TableColumnsType,
   type TablePaginationConfig,
-  type ThemeConfig,
 } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FROM_LIST, useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -56,6 +56,7 @@ import {
   listSearchOf,
   lookupErrorText,
   lookupQuery,
+  pageOf,
   riskLabel,
   type RiskState,
   type UserDetail,
@@ -99,22 +100,8 @@ function riskOf(value: string | undefined): RiskFilter {
   return RISK_STATES.find((state) => state === value) ?? 'all';
 }
 
-function pageOf(value: string | undefined): number {
-  const page = Number(value);
-  return Number.isInteger(page) && page >= 1 ? page : 1;
-}
-
 const USERS_URL = '/admin/v1/users';
 const LOOKUP_URL = `${USERS_URL}/lookup`;
-
-// Filter card (AdmUsers): 36 high controls, small labels above them.
-const FILTER_THEME: ThemeConfig = {
-  components: {
-    Input: { controlHeight: 36 },
-    Select: { controlHeight: 36 },
-    Form: { labelFontSize: 12, verticalLabelPadding: '0 0 4px' },
-  },
-};
 
 export function UsersPage({ access }: UsersPageProps): ReactElement {
   const canList = access.can('user.list');

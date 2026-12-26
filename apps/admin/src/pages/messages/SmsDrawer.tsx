@@ -131,7 +131,14 @@ export function SmsDrawer({
       maskClosable={!busy && !dirty}
       keyboard={!busy && !dirty}
       onClose={close}
-      // 标题自己渲染并用 React useId 关联：antd 在测试环境给 Drawer 与 Modal 的标题同一个 id，
+      title={
+        <span id={titleId}>
+          {first && row.pending === null
+            ? t.drawer.registerTitle(code, variant)
+            : t.drawer.editTitle(code, variant)}
+        </span>
+      }
+      // 标题用自己的 React useId 关联：antd 在测试环境给 Drawer 与 Modal 的标题同一个 id，
       // 动态码对话框叠在抽屉上时它的可访问名会被抽屉标题顶替。
       aria-labelledby={titleId}
       footer={
@@ -153,11 +160,6 @@ export function SmsDrawer({
       }
     >
       <Flex vertical gap={12}>
-        <Typography.Title id={titleId} level={5} style={{ margin: 0 }}>
-          {first && row.pending === null
-            ? t.drawer.registerTitle(code, variant)
-            : t.drawer.editTitle(code, variant)}
-        </Typography.Title>
         {notice === undefined ? null : <Alert type="error" showIcon message={notice} />}
         <Typography.Text>
           {row.active === null

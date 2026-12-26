@@ -3,6 +3,7 @@
 // nothing is invented beyond the contract fields.
 import type { Schema } from '@couli/contracts-ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { dictName } from '../../providers/dict/index.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { usersTexts as t } from '../../texts/users.ts';
@@ -17,6 +18,12 @@ export const RISK_STATES: readonly RiskState[] = ['normal', 'frozen', 'appealing
 
 /** page_size of the list (contract ≤ 200). */
 export const PAGE_SIZE = 20;
+
+/** A page number read from the address; anything else is page 1. */
+export function pageOf(value: string | undefined): number {
+  const page = Number(value);
+  return Number.isInteger(page) && page >= 1 ? page : 1;
+}
 
 /** Reason of a reveal: 1–200 characters (AdminUserRevealRequest.reason). */
 export const REASON_MAX = 200;
@@ -142,10 +149,8 @@ export function lookupErrorText(cause: unknown): string {
 
 /** The alert next to the phone number for a failed reveal (never retried automatically). */
 export function revealErrorText(cause: unknown): string {
-  if (!(cause instanceof AdminApiError)) return t.reveal.failed;
-  if (cause.kind === 'network') return t.reveal.network;
-  if (cause.code === 10403) return t.reveal.forbidden;
-  if (cause.code === 20001) {
+  if (cause instanceof AdminApiError && cause.code === 10403) return t.reveal.forbidden;
+  if (cause instanceof AdminApiError && cause.code === 20001) {
     // 20001 on a reveal names user_id (unknown user), reason (checked here before sending) or
     // the requested field itself (no bound phone number: nothing to show). The last is matched
     // as "neither of the others": the bare property name reads as a CSS system colour to the
@@ -154,7 +159,7 @@ export function revealErrorText(cause: unknown): string {
     if (!fields.includes('user_id') && !fields.includes('reason') && fields.length > 0)
       return t.reveal.noPhone;
   }
-  return t.reveal.failed;
+  return writeOutcomeUnknown(cause) ? t.reveal.unknown : t.reveal.failed;
 }
 
 /** Reason accepted by the contract: not blank and at most 200 code points as sent (untrimmed). */

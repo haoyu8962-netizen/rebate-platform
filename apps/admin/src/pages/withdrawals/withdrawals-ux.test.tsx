@@ -10,6 +10,7 @@ import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { BatchApprove } from './BatchApprove.tsx';
 import {
   EMPTY_DRAFT,
+  holdKindLabel,
   marksOf,
   placeFromValues,
   placeValues,
@@ -156,6 +157,11 @@ it('[AC-ADMUX-X-3-UNIT#1] 附加态：暂停与退回待执行显示中文原因
   expect(marksOf(row('2', { hold_reason: 'brand_new_reason' as never }))).toEqual([
     '退回待执行：brand_new_reason',
   ]);
+});
+
+it('冻结记录的原因显示字典中文名，缺字典键仍显示编码', () => {
+  expect(holdKindLabel('recon_diff')).toBe('对账差异');
+  expect(holdKindLabel('no_such_kind')).toBe('no_such_kind');
 });
 
 it('[AC-ADMUX-E-4-UNIT#1] 顶部说明按权限：只读账号一句话、不提批量按钮；可批量的账号一行，展开后只列自己有的按钮', () => {

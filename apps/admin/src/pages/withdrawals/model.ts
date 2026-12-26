@@ -79,6 +79,8 @@ export const blockedReasonLabel = (code: string): string =>
   dictLabel('withdrawal_blocked_reason', code);
 /** admin_dict.withdrawal_hold_reason.<code>, else the code. */
 export const holdReasonLabel = (code: string): string => dictLabel('withdrawal_hold_reason', code);
+/** admin_dict.withdraw_hold_kind.<code>, else the code. */
+export const holdKindLabel = (code: string): string => dictLabel('withdraw_hold_kind', code);
 /** The payout channel's name (no admin_dict row), else the code. */
 export const channelLabel = (code: string): string => t.channels[code] ?? code;
 /** A name from `names`, else the code. */

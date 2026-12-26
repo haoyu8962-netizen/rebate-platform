@@ -9,18 +9,28 @@ import { theme as antdTheme, type ThemeConfig } from 'antd';
 
 type ColorToken =
   | 'colorPrimary'
+  | 'colorPrimaryBorder'
   | 'colorLink'
+  | 'colorLinkHover'
+  | 'colorLinkActive'
   | 'colorText'
   | 'colorTextSecondary'
+  | 'colorTextTertiary'
+  | 'colorTextPlaceholder'
   | 'colorBorder'
   | 'colorBorderSecondary'
   | 'colorBgLayout'
   | 'colorBgContainer'
+  | 'colorBgElevated'
   | 'colorSuccess'
+  | 'colorSuccessBg'
+  | 'colorSuccessBorder'
   | 'colorWarning'
   | 'colorWarningBg'
   | 'colorWarningBorder'
   | 'colorError'
+  | 'colorErrorBg'
+  | 'colorErrorBorder'
   | 'colorInfo'
   | 'colorInfoHover'
   | 'colorInfoText'
@@ -30,19 +40,31 @@ type ColorToken =
 
 const COLOR_VARIABLES: readonly (readonly [ColorToken, string])[] = [
   ['colorPrimary', '--color-brand-primary'],
+  // antd draws the keyboard focus outline with this one.
+  ['colorPrimaryBorder', '--color-focus-ring'],
   ['colorLink', '--color-text-link'],
+  ['colorLinkHover', '--color-brand-emphasis'],
+  ['colorLinkActive', '--color-brand-emphasis'],
   ['colorText', '--color-text-primary'],
   ['colorTextSecondary', '--color-text-secondary'],
+  // Descriptions, small table text and placeholders: antd's own greys are below 4.5:1.
+  ['colorTextTertiary', '--color-text-secondary'],
+  ['colorTextPlaceholder', '--color-text-secondary'],
   ['colorBorder', '--color-border-control'],
   ['colorBorderSecondary', '--color-border-subtle'],
   ['colorBgLayout', '--color-background-admin-canvas'],
   ['colorBgContainer', '--color-background-surface'],
+  ['colorBgElevated', '--color-background-surface'],
+  // Status notices and tags sit on their status tint with no visible border.
   ['colorSuccess', '--color-status-success-text'],
+  ['colorSuccessBg', '--color-status-success-background'],
+  ['colorSuccessBorder', '--color-status-success-background'],
   ['colorWarning', '--color-status-warning-text'],
-  // Warning notices sit on the status tint with no border, like info (no warning border token).
   ['colorWarningBg', '--color-status-warning-background'],
   ['colorWarningBorder', '--color-status-warning-background'],
   ['colorError', '--color-status-error-text'],
+  ['colorErrorBg', '--color-status-error-background'],
+  ['colorErrorBorder', '--color-status-error-background'],
   // Info is neutral on the boards (muted panel, no border, secondary icon), not antd blue.
   ['colorInfo', '--color-text-secondary'],
   ['colorInfoHover', '--color-text-secondary'],
@@ -68,6 +90,69 @@ const FONT_SIZE = tokenPx(tokenValues.light.font.size.footnote);
 const RADIUS = tokenPx(tokenValues.light.radius.small);
 const MENU_ITEM_MARGIN_INLINE = tokenPx(tokenValues.light.space['2']);
 const BUTTON_PADDING_INLINE = tokenPx(tokenValues.light.space['4']);
+
+type ComponentTokens = NonNullable<ThemeConfig['components']>;
+
+/**
+ * Component colours read straight from the variables: a component token is used as it is, while
+ * darkAlgorithm shifts the global colorPrimary. An absent variable leaves antd's default.
+ */
+function componentColors(style: CSSStyleDeclaration) {
+  const read = (variable: string): string => style.getPropertyValue(variable).trim();
+  const all = <T extends object>(tokens: T): Partial<T> =>
+    Object.values(tokens).includes('') ? {} : tokens;
+  const emphasis = read('--color-brand-emphasis');
+  const primary = read('--color-button-primary-default-background');
+  const pressed = read('--color-button-primary-pressed-background');
+  const surface = read('--color-background-surface');
+  const neutralBg = read('--color-status-pending-background');
+  return {
+    Button: {
+      ...all({ colorPrimary: primary, colorPrimaryHover: pressed, colorPrimaryActive: pressed }),
+      ...all({
+        defaultHoverColor: emphasis,
+        defaultHoverBorderColor: emphasis,
+        defaultActiveColor: emphasis,
+        defaultActiveBorderColor: emphasis,
+      }),
+      ...all({ dangerColor: surface }),
+    },
+    // Brand colour as text: the emphasis token, readable on both schemes.
+    Tabs: all({
+      itemSelectedColor: emphasis,
+      itemHoverColor: emphasis,
+      itemActiveColor: emphasis,
+      inkBarColor: emphasis,
+    }),
+    Pagination: all({
+      itemActiveColor: emphasis,
+      itemActiveColorHover: emphasis,
+      colorPrimary: emphasis,
+      colorPrimaryHover: emphasis,
+    }),
+    // The default tag is the neutral status tag.
+    Tag: all({
+      defaultBg: neutralBg,
+      colorBorder: neutralBg,
+      defaultColor: read('--color-status-pending-text'),
+      // Work in progress: outlined, so it does not read like the flat neutral tag of an ended state.
+      colorInfo: read('--color-text-primary'),
+      colorInfoBorder: read('--color-border-control'),
+    }),
+    // Selected button radio: brand colour as text, as for the tabs.
+    Radio: all({
+      colorPrimary: emphasis,
+      colorPrimaryHover: emphasis,
+      colorPrimaryActive: emphasis,
+    }),
+    // Step circles: emphasis on its tint when done, the surface colour on emphasis when current.
+    Steps: all({ colorPrimary: emphasis, colorTextLightSolid: surface }),
+    Table: all({
+      headerBg: read('--color-background-muted'),
+      headerColor: read('--color-text-secondary'),
+    }),
+  } satisfies ComponentTokens;
+}
 
 /** True when the computed `color-scheme` of `root` is dark only (the dark token blocks). */
 export function isDarkScheme(root: Element = document.documentElement): boolean {
@@ -103,10 +188,12 @@ export function createAntdTheme(
   }
   const menuSelectedBg = style.getPropertyValue('--color-brand-subtle').trim();
   const menuSelectedColor = style.getPropertyValue('--color-brand-primary').trim();
+  const shades = componentColors(style);
   return {
     ...dark,
     token: {
       ...colors,
+      linkHoverDecoration: 'underline',
       fontFamily: 'var(--font-family-system)',
       fontSize: FONT_SIZE,
       borderRadius: RADIUS,
@@ -118,8 +205,18 @@ export function createAntdTheme(
         controlHeight: 36,
         fontWeight: 600,
         paddingInline: BUTTON_PADDING_INLINE,
+        ...shades.Button,
       },
+      // One height for form controls; filter cards use FILTER_THEME (components/filter-bar).
       Input: { controlHeight: 40 },
+      Select: { controlHeight: 40 },
+      DatePicker: { controlHeight: 40 },
+      Tabs: shades.Tabs,
+      Pagination: shades.Pagination,
+      Tag: shades.Tag,
+      Radio: shades.Radio,
+      Steps: shades.Steps,
+      Table: { cellPaddingBlock: 12, ...shades.Table },
       Form: { itemMarginBottom: 20, verticalLabelPadding: '0 0 6px' },
       // Shell (design-hifi Adm* boards): 220 wide light sider, 56 high header on the surface.
       Layout: {
@@ -135,6 +232,8 @@ export function createAntdTheme(
         itemMarginInline: MENU_ITEM_MARGIN_INLINE,
         groupTitleFontSize: 12,
         activeBarBorderWidth: 0,
+        // The sider's own background and divider line show through.
+        itemBg: 'transparent',
         ...(menuSelectedBg === '' ? {} : { itemSelectedBg: menuSelectedBg }),
         ...(menuSelectedColor === '' ? {} : { itemSelectedColor: menuSelectedColor }),
       },

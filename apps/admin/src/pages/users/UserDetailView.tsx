@@ -14,6 +14,7 @@ import {
   Empty,
   Flex,
   Result,
+  Skeleton,
   Table,
   Tag,
   Typography,
@@ -23,6 +24,7 @@ import {
 } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
+import { useListAddress } from '../../layout/list-memory.tsx';
 import { createAccessControl, type AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { usersTexts } from '../../texts/users.ts';
@@ -43,7 +45,7 @@ import { plannedButtonProps, usePlanned } from '../../components/planned/index.t
 import { LevelChangeDialog, UserRelationsCard, useDialogSwitch } from './relations.ts';
 import { RiskTag } from './RiskTag.tsx';
 import { useRiskStateActions } from './RiskStateActions.tsx';
-import { UserTabs } from './tabs/UserTabs.tsx';
+import { USER_TABS_ADDRESS, UserTabs } from './tabs/UserTabs.tsx';
 import { useUnionBindingActions } from './UnionBindingActions.tsx';
 
 const t = usersTexts.detail;
@@ -90,6 +92,8 @@ export function UserDetailView({
 }: UserDetailViewProps): ReactElement {
   const getProvider = useDataProvider();
   const { token } = theme.useToken();
+  // Read here, on the first render: by the time the tabs mount the list page has tidied the address.
+  const tabsAddress = useListAddress(USER_TABS_ADDRESS);
   const [user, setUser] = useState<UserDetail | undefined>(initial);
   const [status, setStatus] = useState<LoadStatus>(initial === undefined ? 'loading' : 'ready');
   const [attempt, setAttempt] = useState(0);
@@ -237,6 +241,12 @@ export function UserDetailView({
         <Typography.Text type="secondary" role="status">
           {t.loading}
         </Typography.Text>
+        <Skeleton
+          active
+          title={false}
+          paragraph={{ rows: 6 }}
+          style={{ marginTop: token.margin }}
+        />
       </Card>
     );
   } else if (status === 'forbidden') {
@@ -268,6 +278,7 @@ export function UserDetailView({
       <UserTabs
         userId={user.user_id}
         access={access}
+        address={tabsAddress}
         overview={
           <DetailBody
             user={user}

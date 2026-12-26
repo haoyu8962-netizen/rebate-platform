@@ -39,6 +39,7 @@ import {
 import { useLocation, useNavigate } from 'react-router';
 import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { claimsTexts as t } from '../../texts/claims.ts';
 import type { ClaimsBackState } from './ClaimsPage.tsx';
 import { FROM_LIST } from '../../layout/list-memory.tsx';
@@ -290,7 +291,14 @@ function ReviewContent({
         setRefreshing(true);
         setAttempt((value) => value + 1);
       } else {
-        patch(item.item_id, { error: kind === 'invalid' ? t.review.invalid : t.review.failed });
+        patch(item.item_id, {
+          error:
+            kind === 'invalid'
+              ? t.review.invalid
+              : writeOutcomeUnknown(cause)
+                ? t.review.unknown
+                : t.review.failed,
+        });
       }
     } finally {
       submittingRef.current = false;

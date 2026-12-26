@@ -10,6 +10,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -22,6 +23,8 @@ import {
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
+import { DelayedSpin } from '../../components/loading/index.ts';
 import { usePlanned } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AuthClock } from '../../providers/auth/index.ts';
@@ -205,13 +208,13 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'platform',
       title: t.pids.columns.platform,
-      width: 88,
+      width: 80,
       render: (_, row) => <Typography.Text>{platformLabel(row.platform)}</Typography.Text>,
     },
     {
       key: 'account',
       title: t.pids.columns.account,
-      width: 180,
+      width: 148,
       render: (_, row) => (
         <Typography.Text style={{ overflowWrap: 'anywhere' }}>
           {accountName(row.union_account_id)}
@@ -221,7 +224,7 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'site',
       title: t.pids.columns.site,
-      width: 120,
+      width: 112,
       render: (_, row) =>
         row.site_id === null ? (
           <Typography.Text type="secondary">{t.dash}</Typography.Text>
@@ -232,7 +235,7 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'pid',
       title: t.pids.columns.pid,
-      width: 160,
+      width: 156,
       render: (_, row) => (
         <Typography.Text strong style={{ overflowWrap: 'anywhere' }}>
           {row.pid}
@@ -242,7 +245,7 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'scene',
       title: t.pids.columns.scene,
-      width: 120,
+      width: 112,
       // 中文名，下一行小号灰字编码；字典没有名字时只显示一次编码。
       render: (_, row) => {
         const name = sceneLabel(row.pid_scene);
@@ -263,7 +266,7 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'status',
       title: t.pids.columns.status,
-      width: 96,
+      width: 88,
       render: (_, row) => (
         <Tag
           color={
@@ -282,7 +285,7 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     {
       key: 'confirmed',
       title: t.pids.columns.confirmedAt,
-      width: 170,
+      width: 194,
       render: (_, row) =>
         row.hjy_ignore_confirmed_at === null ? (
           <Typography.Text type="secondary">{t.dash}</Typography.Text>
@@ -338,9 +341,10 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
   if (status === 'loading') {
     body = (
       <Card>
-        <Typography.Text type="secondary" role="status">
-          {t.pids.loading}
-        </Typography.Text>
+        <Flex align="center" gap={8} role="status">
+          <DelayedSpin size="small" />
+          <Typography.Text type="secondary">{t.pids.loading}</Typography.Text>
+        </Flex>
       </Card>
     );
   } else if (status === 'failed') {
@@ -375,7 +379,7 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
           dataSource={shown}
           pagination={false}
           tableLayout="fixed"
-          scroll={{ x: 1054 }}
+          scroll={{ x: 1010 }}
         />
       </Card>
     );
@@ -385,40 +389,44 @@ export function PidsTab({ clock }: PidsTabProps): ReactElement {
     <Flex vertical gap={16}>
       <Card size="small">
         <Flex align="flex-end" justify="space-between" gap={16} wrap>
-          <Form layout="inline" component="div">
-            <Form.Item
-              label={t.pids.filterPlatform}
-              htmlFor={platformFilterId}
-              style={{ marginBottom: 0 }}
-            >
-              <Select<string>
-                id={platformFilterId}
-                value={platformFilter}
-                style={{ width: 140 }}
-                onChange={setPlatformFilter}
-                options={[
-                  { value: ALL, label: t.pids.filterAll },
-                  ...platforms.map((value) => ({ value, label: platformLabel(value) })),
-                ]}
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.pids.filterScene}
-              htmlFor={sceneFilterId}
-              style={{ marginBottom: 0 }}
-            >
-              <Select<string>
-                id={sceneFilterId}
-                value={sceneFilter}
-                style={{ width: 160 }}
-                onChange={setSceneFilter}
-                options={[
-                  { value: ALL, label: t.pids.filterAll },
-                  ...scenes.map((value) => ({ value, label: sceneLabel(value) })),
-                ]}
-              />
-            </Form.Item>
-          </Form>
+          <ConfigProvider theme={FILTER_THEME}>
+            <Form layout="vertical" component="div">
+              <Flex wrap gap={16} align="flex-end">
+                <Form.Item
+                  label={t.pids.filterPlatform}
+                  htmlFor={platformFilterId}
+                  style={{ marginBottom: 0 }}
+                >
+                  <Select<string>
+                    id={platformFilterId}
+                    value={platformFilter}
+                    style={{ width: 140 }}
+                    onChange={setPlatformFilter}
+                    options={[
+                      { value: ALL, label: t.pids.filterAll },
+                      ...platforms.map((value) => ({ value, label: platformLabel(value) })),
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item
+                  label={t.pids.filterScene}
+                  htmlFor={sceneFilterId}
+                  style={{ marginBottom: 0 }}
+                >
+                  <Select<string>
+                    id={sceneFilterId}
+                    value={sceneFilter}
+                    style={{ width: 160 }}
+                    onChange={setSceneFilter}
+                    options={[
+                      { value: ALL, label: t.pids.filterAll },
+                      ...scenes.map((value) => ({ value, label: sceneLabel(value) })),
+                    ]}
+                  />
+                </Form.Item>
+              </Flex>
+            </Form>
+          </ConfigProvider>
           <Button type="primary" onClick={() => open({ kind: 'register' })}>
             {t.pids.register}
           </Button>

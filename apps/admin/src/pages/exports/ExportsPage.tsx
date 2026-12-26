@@ -15,6 +15,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   DatePicker,
   Empty,
   Flex,
@@ -31,6 +32,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
@@ -387,6 +389,14 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
     if (draftInvalid) return;
     setStatus('loading');
     setQuery({ ...query, page: 1, filters: draft });
+  };
+
+  /** 【重置】: both conditions cleared and read once from page 1; the status tab stays. */
+  const reset = () => {
+    const filters: Filters = { resource: 'all' };
+    setDraft(filters);
+    setStatus('loading');
+    setQuery({ ...query, page: 1, filters });
   };
 
   const changePage = (pagination: TablePaginationConfig) => {
@@ -754,70 +764,76 @@ function ExportsContent({ clock }: { readonly clock: ExportsClock }): ReactEleme
           onClose={() => setNotice(undefined)}
         />
       )}
-      <Card>
-        <Form layout="vertical" component="div">
-          <Flex wrap gap={16} align="flex-end">
-            <Form.Item label={t.filters.source} htmlFor={sourceId} style={{ marginBottom: 0 }}>
-              <Select<ResourceFilter>
-                id={sourceId}
-                value={draft.resource}
-                onChange={(resource) => setDraft({ ...draft, resource })}
-                style={{ width: 200 }}
-                options={[
-                  { value: 'all', label: t.filters.sourceAll },
-                  ...RESOURCES.map((item) => ({ value: item, label: resourceLabel(item) })),
-                ]}
-              />
-            </Form.Item>
-            <Form.Item
-              label={t.filters.time}
-              style={{ marginBottom: 0, minWidth: 320 }}
-              validateStatus={draftInvalid ? 'error' : ''}
-              {...(draftInvalid ? { help: t.filters.rangeInvalid } : {})}
-            >
+      <Card styles={{ body: { paddingBottom: 0 } }}>
+        <ConfigProvider theme={FILTER_THEME}>
+          <Form layout="vertical" component="div">
+            <Flex wrap gap={16} align="flex-end">
+              <Form.Item label={t.filters.source} htmlFor={sourceId} style={{ marginBottom: 0 }}>
+                <Select<ResourceFilter>
+                  id={sourceId}
+                  value={draft.resource}
+                  onChange={(resource) => setDraft({ ...draft, resource })}
+                  style={{ width: 200 }}
+                  options={[
+                    { value: 'all', label: t.filters.sourceAll },
+                    ...RESOURCES.map((item) => ({ value: item, label: resourceLabel(item) })),
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item
+                label={t.filters.time}
+                style={{ marginBottom: 0, minWidth: 320 }}
+                validateStatus={draftInvalid ? 'error' : ''}
+                {...(draftInvalid ? { help: t.filters.rangeInvalid } : {})}
+              >
+                <Flex gap={8}>
+                  <label htmlFor={fromId} style={HIDDEN}>
+                    {t.filters.timeFrom}
+                  </label>
+                  <DatePicker
+                    id={fromId}
+                    format={DAY_FORMAT}
+                    placeholder={t.filters.fromPlaceholder}
+                    value={draft.from === undefined ? null : dayjs(draft.from)}
+                    onChange={(value) =>
+                      setDraft({ ...draft, from: value?.format(DAY_FORMAT) ?? undefined })
+                    }
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
+                  <label htmlFor={toId} style={HIDDEN}>
+                    {t.filters.timeTo}
+                  </label>
+                  <DatePicker
+                    id={toId}
+                    format={DAY_FORMAT}
+                    placeholder={t.filters.toPlaceholder}
+                    value={draft.to === undefined ? null : dayjs(draft.to)}
+                    onChange={(value) =>
+                      setDraft({ ...draft, to: value?.format(DAY_FORMAT) ?? undefined })
+                    }
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
+                </Flex>
+              </Form.Item>
               <Flex gap={8}>
-                <label htmlFor={fromId} style={HIDDEN}>
-                  {t.filters.timeFrom}
-                </label>
-                <DatePicker
-                  id={fromId}
-                  format={DAY_FORMAT}
-                  placeholder={t.filters.fromPlaceholder}
-                  value={draft.from === undefined ? null : dayjs(draft.from)}
-                  onChange={(value) =>
-                    setDraft({ ...draft, from: value?.format(DAY_FORMAT) ?? undefined })
-                  }
-                  style={{ flex: 1, minWidth: 0 }}
-                />
-                <label htmlFor={toId} style={HIDDEN}>
-                  {t.filters.timeTo}
-                </label>
-                <DatePicker
-                  id={toId}
-                  format={DAY_FORMAT}
-                  placeholder={t.filters.toPlaceholder}
-                  value={draft.to === undefined ? null : dayjs(draft.to)}
-                  onChange={(value) =>
-                    setDraft({ ...draft, to: value?.format(DAY_FORMAT) ?? undefined })
-                  }
-                  style={{ flex: 1, minWidth: 0 }}
-                />
+                <Button onClick={reset}>{t.filters.reset}</Button>
+                <Button
+                  type="primary"
+                  icon={<SearchOutlined aria-hidden />}
+                  disabled={draftInvalid}
+                  onClick={submit}
+                >
+                  {t.filters.submit}
+                </Button>
               </Flex>
-            </Form.Item>
-            <Button
-              type="primary"
-              icon={<SearchOutlined aria-hidden />}
-              disabled={draftInvalid}
-              onClick={submit}
-            >
-              {t.filters.submit}
-            </Button>
-          </Flex>
-        </Form>
+            </Flex>
+          </Form>
+        </ConfigProvider>
         <Tabs
           activeKey={query.status}
           onChange={(key) => changeStatus(key as StatusFilter)}
           style={{ marginTop: token.margin }}
+          tabBarStyle={{ marginBottom: 0 }}
           items={[
             { key: 'all', label: t.statusAll },
             ...STATUSES.map((item) => ({ key: item, label: statusLabel(item) })),

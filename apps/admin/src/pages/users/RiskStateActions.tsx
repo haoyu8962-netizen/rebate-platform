@@ -10,6 +10,7 @@ import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, riskLabel, type UserDetail } from './model.ts';
@@ -21,6 +22,8 @@ const t = usersTexts.riskState;
 const USERS_URL = '/admin/v1/users';
 const FREEZE_PERMISSION = 'risk.freeze';
 const BAN_PERMISSION = 'risk.ban';
+// antd's Radio.Group takes a role but does not type it; without one its name is not read out.
+const RADIO_GROUP = { role: 'radiogroup' } as const;
 
 export type RiskAction = Schema<'AdminUserRiskStateAction'>;
 type RiskPayload = Schema<'AdminUserRiskStateUpdateRequest'>;
@@ -76,14 +79,12 @@ function categoryName(code: string): string {
 }
 
 function failureNotice(cause: unknown): string {
-  if (!(cause instanceof AdminApiError)) return t.failed;
-  if (cause.kind === 'network') return t.network;
-  if (cause.code === 10403) return t.forbidden;
-  if (cause.code === 20001) {
+  if (cause instanceof AdminApiError && cause.code === 10403) return t.forbidden;
+  if (cause instanceof AdminApiError && cause.code === 20001) {
     if (fieldsOf(cause).includes('user_id')) return t.userMissing;
     return t.invalid;
   }
-  return t.failed;
+  return writeOutcomeUnknown(cause) ? t.unknown : t.failed;
 }
 
 export interface RiskStateActions {
@@ -236,6 +237,7 @@ function RiskDialog({
   });
 
   const busy = write.phase !== 'idle';
+  const filled = category !== undefined || period !== 'none' || reason !== '';
 
   const payloadOf = (): RiskPayload | undefined => {
     const reasonIssue = reasonProblem(reason);
@@ -276,6 +278,7 @@ function RiskDialog({
           title={t.title(actionName, user.user_id)}
           destroyOnHidden
           maskClosable={false}
+          keyboard={!filled}
           onCancel={cancel}
           footer={
             <DialogFooter
@@ -311,6 +314,7 @@ function RiskDialog({
                 extra={t.categoryExtra}
               >
                 <Radio.Group
+                  {...RADIO_GROUP}
                   aria-labelledby={categoryId}
                   value={category}
                   disabled={busy}
@@ -333,6 +337,8 @@ function RiskDialog({
               <>
                 <Form.Item label={t.periodLabel} required>
                   <Radio.Group
+                    {...RADIO_GROUP}
+                    aria-label={t.periodLabel}
                     value={period}
                     disabled={busy}
                     onChange={(event) => {

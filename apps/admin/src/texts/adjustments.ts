@@ -16,7 +16,7 @@ export const adjustmentsTexts = {
   query: '查询',
   reset: '重置',
   all: '全部',
-  total: (total: number): string => `共 ${total} 张`,
+  total: (total: number): string => `共 ${total} 条`,
   tabs: {
     adjustments: '调账单',
     writeoffs: '坏账核销',

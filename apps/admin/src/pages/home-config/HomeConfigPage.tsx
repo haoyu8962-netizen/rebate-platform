@@ -9,6 +9,7 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Modal, Result, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { DelayedSpin } from '../../components/loading/index.ts';
 import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
@@ -540,9 +541,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           {t.title}
         </Typography.Title>
         <Card aria-busy>
-          <Typography.Text type="secondary" role="status">
-            {t.loading}
-          </Typography.Text>
+          <Flex align="center" gap={8} role="status">
+            <DelayedSpin size="small" />
+            <Typography.Text type="secondary">{t.loading}</Typography.Text>
+          </Flex>
         </Card>
       </Flex>
     );

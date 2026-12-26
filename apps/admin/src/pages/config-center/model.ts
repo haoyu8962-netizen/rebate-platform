@@ -6,6 +6,7 @@ import type { Schema } from '@couli/contracts-ts';
 import { fenToJsonNumber, formatYuanAdmin, parseFen, yuanStrToFen } from '@couli/money';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { dictName } from '../../providers/dict/index.ts';
 import { configCenterTexts as t } from '../../texts/config-center.ts';
 
 export type ConfigRow = Schema<'AdminConfigItem'>;
@@ -80,9 +81,21 @@ function lookup(map: Readonly<Record<string, string>>, key: string): string | nu
   return Object.hasOwn(map, key) ? (map[key] ?? null) : null;
 }
 
+/** Name of a key with a platform, client or year segment, as 「name（segment name）」. */
+function groupedNameOf(key: string): string | null {
+  const parts = key.split('.');
+  for (const [index, part] of parts.entries()) {
+    const name = lookup(t.groupedNames, parts.with(index, '*').join('.'));
+    if (name === null) continue;
+    const member = /^\d{4}$/.test(part) ? part : dictName(['platform', 'client_platform'], part);
+    return member === undefined ? null : t.groupedName(name, member);
+  }
+  return null;
+}
+
 /** Business name of a key, or null when the page has none (the key is shown alone). */
 export function nameOf(key: string): string | null {
-  return lookup(t.names, key);
+  return lookup(t.names, key) ?? groupedNameOf(key);
 }
 
 export function displayName(key: string): string {
@@ -104,12 +117,14 @@ export function isMoney(row: ConfigRow): boolean {
 export function unitOf(key: string): string {
   if (t.countKeys.includes(key)) return t.units.count;
   if (t.itemKeys.includes(key)) return t.units.item;
-  if (key.endsWith('_sec')) return t.units.seconds;
+  if (key.endsWith('_ms')) return t.units.milliseconds;
+  if (/_(?:sec|seconds|ttl_s)$/.test(key)) return t.units.seconds;
   if (key.endsWith('_minutes')) return t.units.minutes;
   if (key.endsWith('_hours')) return t.units.hours;
-  if (key.endsWith('_days')) return t.units.days;
+  if (/[._]days$/.test(key)) return t.units.days;
   if (key.endsWith('_months')) return t.units.months;
   if (key.endsWith('_bp')) return t.units.bp;
+  if (/_mfen(?:_|$)/.test(key)) return t.units.mfen;
   return '';
 }
 
@@ -149,6 +164,7 @@ export function valueLabel(row: ConfigRow, value: unknown): string {
   }
   if (typeof value === 'boolean') return value ? t.booleanOn : t.booleanOff;
   if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value.length === 0) return t.emptyList;
   if (Array.isArray(value) && value.every((item) => typeof item === 'string'))
     return value.map((item) => lookup(t.valueLabels, item) ?? item).join(t.separator);
   return json(value);

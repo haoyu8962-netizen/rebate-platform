@@ -12,13 +12,7 @@ import {
   type ResourceProps,
 } from '@refinedev/core';
 import routerProvider from '@refinedev/react-router';
-import {
-  ConfigProvider,
-  Layout,
-  Typography,
-  type ConfigProviderProps,
-  type ThemeConfig,
-} from 'antd';
+import { ConfigProvider, Layout, Typography, type ConfigProviderProps } from 'antd';
 import zhCNModule from 'antd/locale/zh_CN.js';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn.js';
@@ -29,10 +23,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type Dispatch,
   type ReactElement,
   type ReactNode,
-  type SetStateAction,
 } from 'react';
 import {
   BrowserRouter,
@@ -53,6 +45,7 @@ import {
   type SignOutReason,
 } from './components/session-expiry/index.ts';
 import { UnsavedProvider, useLeaveGuard } from './components/unsaved/index.ts';
+import { useFollowColorScheme } from './follow-color-scheme.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
 import {
   LoadFailedPage,
@@ -102,6 +95,7 @@ import {
   withdrawalIdOf,
 } from './pages/withdrawals/index.ts';
 import { canRead as canReadWithdrawals, canSeePayouts } from './pages/withdrawals/model.ts';
+import { detailUserIdOf } from './pages/users/model.ts';
 import { UserDetailView } from './pages/users/UserDetailView.tsx';
 import { LoginPage } from './pages/login/index.ts';
 import {
@@ -132,9 +126,10 @@ import { payOrdersTexts } from './texts/pay-orders.ts';
 import { settleBillsTexts } from './texts/settle-bills.ts';
 import { shellTexts } from './texts/shell.ts';
 import { unionsTexts } from './texts/unions.ts';
+import { usersTexts } from './texts/users.ts';
 import { withdrawalsTexts } from './texts/withdrawals.ts';
 import { useReducedMotion } from './motion.ts';
-import { createAntdTheme, sameAntdTheme } from './theme.ts';
+import { createAntdTheme } from './theme.ts';
 
 // antd's date pickers (placeholders, month/week names) read dayjs's global locale rather than the
 // ConfigProvider locale, so the global locale is set once here, next to the antd zh_CN locale.
@@ -540,38 +535,6 @@ function ShellRouter({ kind, initialRoute, children }: ShellRouterProps) {
   return <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>;
 }
 
-// The antd theme follows the CSS in effect: rebuilt when the system scheme changes or <html>
-// data-theme changes, and only when the resulting theme differs. The tree is never remounted.
-// Reduced motion (规划/03 §10.6 第 8 条) switches antd motion off and follows the setting too.
-function useFollowColorScheme(
-  setTheme: Dispatch<SetStateAction<ThemeConfig>>,
-  reducedMotion: boolean,
-): void {
-  useEffect(() => {
-    const refresh = (): void =>
-      setTheme((previous) => {
-        const next = createAntdTheme(document.documentElement, { reducedMotion });
-        return sameAntdTheme(previous, next) ? previous : next;
-      });
-    const media =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: dark)')
-        : undefined;
-    media?.addEventListener('change', refresh);
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-    // The scheme may have changed between the first render and this effect.
-    refresh();
-    return () => {
-      media?.removeEventListener('change', refresh);
-      observer.disconnect();
-    };
-  }, [setTheme, reducedMotion]);
-}
-
 function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const reducedMotion = useReducedMotion();
   const [theme, setTheme] = useState(() =>
@@ -594,7 +557,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     default: options.dataProvider ?? ownApi?.data ?? defaultDataProvider(auth),
   }));
   const [state, setState] = useState<PermissionState>({ status: 'loading' });
-  const [signedInName, setSignedInName] = useState<string | undefined>(undefined);
+  const [signedInAs, setSignedInAs] = useState<AdminShellOptions['account'] | undefined>(undefined);
   const latestRequest = useRef(0);
 
   // Guard: the shell shows only with a live session that finished the login steps here (the
@@ -618,15 +581,12 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     if (ownApi === undefined) return options.permissionsProvider;
     return async () => {
       // Every load (first render, 刷新权限) asks the server again, never the cached answer.
-      const { snapshot, username } = await ownApi.loadPermissions();
-      setSignedInName(username);
+      const { snapshot, username, displayName } = await ownApi.loadPermissions();
+      setSignedInAs({ username, displayName });
       return snapshot;
     };
   }, [ownApi, options.permissionsProvider]);
-  const account =
-    signedInName === undefined
-      ? options.account
-      : { username: signedInName, displayName: signedInName };
+  const account = signedInAs ?? options.account;
 
   // Each load (first render, 刷新权限) asks the provider again; only the latest answer counts.
   const loadPermissions = useCallback(() => {
@@ -650,7 +610,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     setWasSignedIn(signedIn);
     if (!signedIn) {
       setState({ status: 'loading' });
-      setSignedInName(undefined);
+      setSignedInAs(undefined);
       // 【退出】 before the landing was done: nothing to go back to any more.
       if (auth?.signedOutByUser?.() === true) setReturnAddress(undefined);
     }
@@ -873,6 +833,13 @@ function ShellFrame({
   if (match !== undefined && appVersionEdit) subpage = appVersionsTexts.editor.crumb;
   if (match !== undefined && settleBillId !== undefined) subpage = settleBillsTexts.detail.crumb;
   if (match !== undefined && payOrderId !== undefined) subpage = payOrdersTexts.detail.crumb;
+  // A user's detail opens on the users list (?user_id=, or a hit of the top-bar search).
+  if (
+    match !== undefined &&
+    menuId === USERS_MENU_ID &&
+    (searchUser !== undefined || detailUserIdOf(location.search) !== undefined)
+  )
+    subpage ??= usersTexts.detail.title;
   // A workbench card opened a route whose page is not in the catalogue yet (e.g. /risk/appeals):
   // the placeholder shows under the card's page name instead of falling back home.
   const cardTarget =
@@ -893,6 +860,15 @@ function ShellFrame({
   if (match === undefined) crumbs = [cardTarget ?? shellTexts.welcomeCrumb];
   else if (match.group.key === DASHBOARD_MENU_ID) crumbs = [match.item.label];
   else crumbs = [match.group.label, match.item.label, ...(subpage === undefined ? [] : [subpage])];
+
+  // The browser tab names the page, so several open tabs can be told apart.
+  const pageTitle = `${crumbs.at(-1) ?? shellTexts.welcomeCrumb} - ${shellTexts.brand}`;
+  useEffect(() => {
+    document.title = pageTitle;
+    return () => {
+      document.title = shellTexts.brand;
+    };
+  }, [pageTitle]);
 
   let content: ReactNode = (
     <Typography.Text type="secondary" role="status">

@@ -14,6 +14,7 @@ import {
   Alert,
   Button,
   Card,
+  ConfigProvider,
   Empty,
   Flex,
   Form,
@@ -25,8 +26,17 @@ import {
   theme,
   type TableColumnsType,
 } from 'antd';
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { PlannedPage, usePlanned } from '../../components/planned/index.ts';
 import { useListAddress, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -380,6 +390,12 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
     rereadLedger();
   };
 
+  /** Enter in a filter text box queries; the native form is never submitted. */
+  const applyOnEnter = (event: KeyboardEvent) => {
+    event.preventDefault();
+    applyFilters();
+  };
+
   const resetFilters = () => {
     setDraft(EMPTY_DRAFT);
     setDraftErrors({});
@@ -443,33 +459,35 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
 
   const uidForm = (
     <Card>
-      <Form layout="vertical">
-        <Flex wrap gap={16} align="flex-end">
-          <Form.Item
-            label={t.uid.label}
-            htmlFor={ids.uid}
-            validateStatus={uidError === undefined ? '' : 'error'}
-            help={uidError}
-            style={{ marginBottom: 0 }}
-          >
-            <Input
-              id={ids.uid}
-              value={uidDraft}
-              placeholder={t.uid.placeholder}
-              aria-invalid={uidError === undefined ? undefined : true}
-              style={{ width: 360 }}
-              onChange={(event) => setUidDraft(event.target.value)}
-              onPressEnter={(event) => {
-                event.preventDefault();
-                queryUser();
-              }}
-            />
-          </Form.Item>
-          <Button type="primary" onClick={queryUser}>
-            {t.query}
-          </Button>
-        </Flex>
-      </Form>
+      <ConfigProvider theme={FILTER_THEME}>
+        <Form layout="vertical">
+          <Flex wrap gap={16} align="flex-end">
+            <Form.Item
+              label={t.uid.label}
+              htmlFor={ids.uid}
+              validateStatus={uidError === undefined ? '' : 'error'}
+              help={uidError}
+              style={{ marginBottom: 0 }}
+            >
+              <Input
+                id={ids.uid}
+                value={uidDraft}
+                placeholder={t.uid.placeholder}
+                aria-invalid={uidError === undefined ? undefined : true}
+                style={{ width: 360 }}
+                onChange={(event) => setUidDraft(event.target.value)}
+                onPressEnter={(event) => {
+                  event.preventDefault();
+                  queryUser();
+                }}
+              />
+            </Form.Item>
+            <Button type="primary" onClick={queryUser}>
+              {t.query}
+            </Button>
+          </Flex>
+        </Form>
+      </ConfigProvider>
     </Card>
   );
 
@@ -591,67 +609,79 @@ function LedgerContent({ canExport }: { readonly canExport: boolean }): ReactEle
   };
 
   const filterForm = (
-    <Form layout="vertical">
-      <Flex wrap gap={16} align="flex-end">
-        <Form.Item label={t.filter.ledgerType} htmlFor={ids.ledgerType} style={{ marginBottom: 0 }}>
-          <Select
-            id={ids.ledgerType}
-            value={draft.ledgerType}
-            placeholder={t.filter.all}
-            allowClear
-            virtual={false}
-            popupMatchSelectWidth={false}
-            style={{ width: 180 }}
-            options={LEDGER_TYPES.map((code) => ({ value: code, label: ledgerTypeName(code) }))}
-            onChange={(value) => setDraft((previous) => ({ ...previous, ledgerType: value }))}
-          />
-        </Form.Item>
-        <Form.Item label={t.filter.subType} htmlFor={ids.subType} style={{ marginBottom: 0 }}>
-          <Input
-            id={ids.subType}
-            value={draft.subType}
-            placeholder={t.filter.subTypePlaceholder}
-            style={{ width: 160 }}
-            onChange={(event) => {
-              const value = event.target.value;
-              setDraft((previous) => ({ ...previous, subType: value }));
-            }}
-          />
-        </Form.Item>
-        <Form.Item label={t.filter.subAccount} htmlFor={ids.subAccount} style={{ marginBottom: 0 }}>
-          <Select
-            id={ids.subAccount}
-            value={draft.subAccount}
-            placeholder={t.filter.all}
-            allowClear
-            virtual={false}
-            style={{ width: 120 }}
-            options={SUB_ACCOUNTS.map((code) => ({ value: code, label: subAccountName(code) }))}
-            onChange={(value) => setDraft((previous) => ({ ...previous, subAccount: value }))}
-          />
-        </Form.Item>
-        {dayItem('dateFrom')}
-        {dayItem('dateTo')}
-        <Form.Item label={t.filter.ref} htmlFor={ids.ref} style={{ marginBottom: 0 }}>
-          <Input
-            id={ids.ref}
-            value={draft.ref}
-            placeholder={t.filter.refPlaceholder}
-            style={{ width: 300 }}
-            onChange={(event) => {
-              const value = event.target.value;
-              setDraft((previous) => ({ ...previous, ref: value }));
-            }}
-          />
-        </Form.Item>
-        <Flex gap={8}>
-          <Button onClick={resetFilters}>{t.reset}</Button>
-          <Button type="primary" onClick={applyFilters}>
-            {t.query}
-          </Button>
+    <ConfigProvider theme={FILTER_THEME}>
+      <Form layout="vertical">
+        <Flex wrap gap={16} align="flex-end">
+          <Form.Item
+            label={t.filter.ledgerType}
+            htmlFor={ids.ledgerType}
+            style={{ marginBottom: 0 }}
+          >
+            <Select
+              id={ids.ledgerType}
+              value={draft.ledgerType}
+              placeholder={t.filter.all}
+              allowClear
+              virtual={false}
+              popupMatchSelectWidth={false}
+              style={{ width: 180 }}
+              options={LEDGER_TYPES.map((code) => ({ value: code, label: ledgerTypeName(code) }))}
+              onChange={(value) => setDraft((previous) => ({ ...previous, ledgerType: value }))}
+            />
+          </Form.Item>
+          <Form.Item label={t.filter.subType} htmlFor={ids.subType} style={{ marginBottom: 0 }}>
+            <Input
+              id={ids.subType}
+              value={draft.subType}
+              placeholder={t.filter.subTypePlaceholder}
+              style={{ width: 160 }}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDraft((previous) => ({ ...previous, subType: value }));
+              }}
+              onPressEnter={applyOnEnter}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t.filter.subAccount}
+            htmlFor={ids.subAccount}
+            style={{ marginBottom: 0 }}
+          >
+            <Select
+              id={ids.subAccount}
+              value={draft.subAccount}
+              placeholder={t.filter.all}
+              allowClear
+              virtual={false}
+              style={{ width: 120 }}
+              options={SUB_ACCOUNTS.map((code) => ({ value: code, label: subAccountName(code) }))}
+              onChange={(value) => setDraft((previous) => ({ ...previous, subAccount: value }))}
+            />
+          </Form.Item>
+          {dayItem('dateFrom')}
+          {dayItem('dateTo')}
+          <Form.Item label={t.filter.ref} htmlFor={ids.ref} style={{ marginBottom: 0 }}>
+            <Input
+              id={ids.ref}
+              value={draft.ref}
+              placeholder={t.filter.refPlaceholder}
+              style={{ width: 300 }}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDraft((previous) => ({ ...previous, ref: value }));
+              }}
+              onPressEnter={applyOnEnter}
+            />
+          </Form.Item>
+          <Flex gap={8}>
+            <Button onClick={resetFilters}>{t.reset}</Button>
+            <Button type="primary" onClick={applyFilters}>
+              {t.query}
+            </Button>
+          </Flex>
         </Flex>
-      </Flex>
-    </Form>
+      </Form>
+    </ConfigProvider>
   );
 
   let ledgerBody: ReactElement;

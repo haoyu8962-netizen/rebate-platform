@@ -1,7 +1,12 @@
 import type { PlatformIconKey } from '@couli/contracts-ts';
+import { tokenValues } from '@couli/ui-tokens';
 import { Typography, theme } from 'antd';
 import { platformIconsTexts as t } from '../../texts/platform-icons.ts';
 import { builtinIconUrls } from './builtin.ts';
+
+// The two grounds the icons are checked on stay the same in both colour schemes.
+const LIGHT_GROUND = tokenValues.light.color.background.surface;
+const DARK_GROUND = tokenValues.dark.color.background.surface;
 
 export interface PreviewRow {
   readonly label: string;
@@ -46,8 +51,6 @@ export function Preview({
           row={row}
           border={token.colorBorderSecondary}
           radius={token.borderRadius}
-          light={token.colorBgContainer}
-          dark={token.colorText}
           large={large}
         />
       ))}
@@ -60,16 +63,12 @@ function PreviewLine({
   row,
   border,
   radius,
-  light,
-  dark,
   large,
 }: {
   readonly iconKey: PlatformIconKey;
   readonly row: PreviewRow;
   readonly border: string;
   readonly radius: number;
-  readonly light: string;
-  readonly dark: string;
   readonly large: boolean;
 }) {
   return (
@@ -88,8 +87,8 @@ function PreviewLine({
             padding: large ? 10 : 6,
             height: large ? 54 : 46,
             boxSizing: 'border-box',
-            background: background === t.light ? light : dark,
-            border: `1px solid ${background === t.light ? border : dark}`,
+            background: background === t.light ? LIGHT_GROUND : DARK_GROUND,
+            border: `1px solid ${border}`,
             borderRadius: radius,
           }}
         >

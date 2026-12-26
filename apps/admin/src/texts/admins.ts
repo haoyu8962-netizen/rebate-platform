@@ -2,7 +2,7 @@
 // Admin copy stays here, not in contracts/texts.default.json (规划/03 §9).
 export const adminsTexts = {
   title: '后台账号与权限',
-  note: '本页只有超级管理员可见。新建、停用账号和勾选、撤销权限点，每次都需要二次验证，并记入操作日志。',
+  note: '本页只有超级管理员可见，目前只能查看；新建、停用账号和调整权限点尚未开放。',
   columns: {
     username: '账号',
     type: '类型',

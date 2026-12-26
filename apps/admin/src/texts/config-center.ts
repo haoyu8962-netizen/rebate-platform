@@ -2,6 +2,7 @@
 // §10). Names, descriptions, scopes and units are display only: which items exist, their type,
 // options, permission point, admin_editable and version always come from the server rows
 // (GET /admin/v1/config-items), never from this file. A key without an entry shows the key alone.
+import { configGroupedNames, configItemNames } from './config-center-names.ts';
 
 /** F1-08ct: no time is given (D10-4262); why it may take a while is said in drawer.effectText. */
 const EFFECT_NOTE = '除另有说明外，保存后不一定立刻生效';
@@ -55,6 +56,7 @@ export const configCenterTexts = {
   systemInit: '系统初始化',
   dash: '—',
   builtinDefault: '使用内置默认值',
+  emptyList: '空列表',
   booleanOn: '开启',
   booleanOff: '关闭',
   pendingOwner: '待负责人确认',
@@ -243,37 +245,18 @@ export const configCenterTexts = {
   units: {
     count: '次',
     item: '个',
+    milliseconds: '毫秒',
     seconds: '秒',
     minutes: '分钟',
     hours: '小时',
     days: '天',
     months: '个月',
     bp: 'bp',
+    mfen: '千分之一分',
   },
-  names: {
-    'withdraw.min_amount_fen': '单笔最低提现金额',
-    'withdraw.max_amount_fen': '单笔最高提现金额',
-    'withdraw.amount_step_fen': '提现金额步长',
-    'withdraw.daily_count_per_user': '每人每日提现次数',
-    'withdraw.monthly_count_per_user': '每人每月提现次数',
-    'withdraw.payee_daily_count': '同一收款账号每日申请次数',
-    'withdraw.payout_methods': '可用收款方式',
-    'withdraw.payout_account_verify_per_day': '收款账号付费核验每日次数上限',
-    'withdraw.auto_payout.max_amount_fen': '自动到账单笔上限',
-    'earnings.dashboard.enabled': '收益看板',
-    'order.user_query_months': '用户可查订单月数',
-    'app_update.recheck_interval_sec': 'App 更新复查间隔',
-    'agent.page_guide.routes': 'AI 页面引导可去页面',
-    'agent.result_check.provider': 'AI 找货结果核对方式',
-    external_hosts: '外部域名清单',
-    'favorites.max_per_user': '每人收藏上限',
-    'growth.invite_reward.amount_fen': '邀请奖励每方金额',
-    'growth.invite_reward.daily_budget_fen': '邀请奖励每日预算',
-    'growth.invite_reward.total_budget_fen': '邀请奖励总预算',
-    'growth.invite_reward.min_paid_fen': '邀请奖励首单实付下限',
-    'growth.invite_reward.ip_window_hours': '邀请奖励同 IP 判定时长',
-    'growth.invite_reward.eligibility_days': '邀请奖励资格有效期',
-  } as Readonly<Record<string, string>>,
+  names: configItemNames,
+  groupedNames: configGroupedNames,
+  groupedName: (name: string, member: string): string => `${name}（${member}）`,
   descriptions: {
     'withdraw.min_amount_fen': '每笔提现申请的金额下限（含）。低于下限的申请被拒绝。',
     'withdraw.max_amount_fen':
@@ -354,4 +337,11 @@ export const configCenterTexts = {
     'growth.invite_reward.ip_window_hours',
     'growth.invite_reward.eligibility_days',
   ] as readonly string[],
+} as const;
+
+/** A search covers every group: its title, hit count and the group beside each hit's key. */
+export const configSearchTexts = {
+  title: '搜索结果',
+  count: (n: number): string => `在全部分组中找到 ${n} 项`,
+  group: (name: string): string => `所属分组：${name}`,
 } as const;

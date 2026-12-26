@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { StepUpModal } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { codePointLength } from '../../text-length.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { REASON_MAX, type RiskState } from './model.ts';
@@ -25,7 +26,7 @@ type ExportRequest = Schema<'AdminExportCreateUsersRequest'>;
 type Notify = ReturnType<typeof message.useMessage>[0];
 
 /** 一次导出的结果：已创建，或某类失败（原因被拒时提示在原因旁）。 */
-type Outcome = 'created' | 'forbidden' | 'filters' | 'reason' | 'failed';
+type Outcome = 'created' | 'forbidden' | 'filters' | 'reason' | 'unknown' | 'failed';
 
 function fieldsOf(cause: AdminApiError): readonly unknown[] {
   const data = cause.data;
@@ -35,16 +36,17 @@ function fieldsOf(cause: AdminApiError): readonly unknown[] {
 }
 
 function outcomeOf(cause: unknown): Outcome {
-  if (!(cause instanceof AdminApiError)) return 'failed';
-  // 202 Accepted 带新任务：data provider 只把 200 当成功。
-  if (cause.kind === 'http' && cause.httpStatus === 202) return 'created';
-  if (cause.code === 10403) return 'forbidden';
-  if (cause.code === 20001) {
-    const fields = fieldsOf(cause);
-    if (fields.includes('reason')) return 'reason';
-    if (fields.includes('filters')) return 'filters';
+  if (cause instanceof AdminApiError) {
+    // 202 Accepted 带新任务：data provider 只把 200 当成功。
+    if (cause.kind === 'http' && cause.httpStatus === 202) return 'created';
+    if (cause.code === 10403) return 'forbidden';
+    if (cause.code === 20001) {
+      const fields = fieldsOf(cause);
+      if (fields.includes('reason')) return 'reason';
+      if (fields.includes('filters')) return 'filters';
+    }
   }
-  return 'failed';
+  return writeOutcomeUnknown(cause) ? 'unknown' : 'failed';
 }
 
 function reasonError(reason: string): string | undefined {
@@ -148,6 +150,9 @@ function ExportDialog({
       case 'filters':
         void notify.error(t.filtersInvalid);
         return;
+      case 'unknown':
+        void notify.error(t.unknown);
+        return;
       case 'failed':
         void notify.error(t.failed);
         return;
@@ -210,6 +215,7 @@ function ExportDialog({
         title={t.dialogTitle}
         destroyOnHidden
         maskClosable={false}
+        keyboard={!busy && reason === ''}
         closable={!busy}
         onCancel={cancel}
         footer={

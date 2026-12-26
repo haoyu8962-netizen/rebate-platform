@@ -29,6 +29,7 @@ import {
   type TableColumnsType,
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { IdText } from '../../components/id-text/index.ts';
 import { useBackToList } from '../../layout/list-memory.tsx';
 import {
   CONSOLE_CLOCK,
@@ -44,9 +45,11 @@ import {
   codeOf,
   conditionLabel,
   displayStatusLabel,
+  holdKindLabel,
   itemUrl,
   money,
   nameOr,
+  oldestFirst,
   percentOf,
   rejectReasonLabel,
   reviewModeLabel,
@@ -67,6 +70,9 @@ const dash = withdrawalsTexts.dash;
 type Attempt = WithdrawalDetail['payout_attempts'][number];
 type BatchItem = WithdrawalDetail['batch_items'][number];
 type Hold = WithdrawalDetail['holds'][number];
+
+/** antd fills every breakpoint left out with its own default (3), so all of them are given. */
+const TWO_COLUMNS = { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 };
 
 /** No clock injected: the console's default clock (the same source as 调账与核销, F1-08at). */
 const SYSTEM_CLOCK: ManualPaidClock = CONSOLE_CLOCK;
@@ -343,18 +349,31 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
   ];
 
   const itemColumns: TableColumnsType<BatchItem> = [
-    { key: 'batch', title: t.itemBatch, render: (_, row) => id(row.batch_id) },
+    { key: 'batch', title: t.itemBatch, render: (_, row) => <IdText value={row.batch_id} /> },
     {
       key: 'result',
       title: t.itemResult,
       render: (_, row) => named(nameOr(withdrawalsTexts.itemResults, row.result), row.result),
     },
-    { key: 'reason', title: t.itemReason, render: (_, row) => id(row.reason) },
-    { key: 'moved', title: t.itemMovedTo, render: (_, row) => id(row.moved_to_batch_id) },
+    {
+      key: 'reason',
+      title: t.itemReason,
+      render: (_, row) =>
+        row.reason === null
+          ? dash
+          : named(nameOr(withdrawalsTexts.executeBlockedNames, row.reason), row.reason),
+    },
+    {
+      key: 'moved',
+      title: t.itemMovedTo,
+      render: (_, row) =>
+        row.moved_to_batch_id === null ? dash : <IdText value={row.moved_to_batch_id} />,
+    },
     { key: 'at', title: t.itemAt, render: (_, row) => beijingTime(row.at) },
   ];
 
   const attemptColumns: TableColumnsType<Attempt> = [
+    { key: 'at', title: t.attemptAt, render: (_, row) => beijingTime(row.at) },
     {
       key: 'kind',
       title: t.attemptKind,
@@ -367,11 +386,14 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
     },
     { key: 'code', title: t.attemptCode, render: (_, row) => id(row.resp_code) },
     { key: 'sub', title: t.attemptSubCode, render: (_, row) => id(row.resp_sub_code) },
-    { key: 'at', title: t.attemptAt, render: (_, row) => beijingTime(row.at) },
   ];
 
   const holdColumns: TableColumnsType<Hold> = [
-    { key: 'reason', title: t.holdReason, render: (_, row) => id(row.reason) },
+    {
+      key: 'reason',
+      title: t.holdReason,
+      render: (_, row) => named(holdKindLabel(row.reason), row.reason),
+    },
     { key: 'source', title: t.holdSource, render: (_, row) => id(row.source_ref) },
     { key: 'created', title: t.holdCreatedAt, render: (_, row) => beijingTime(row.created_at) },
     {
@@ -413,10 +435,15 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
   return (
     <Flex vertical gap={16}>
       <Card title={t.basic}>
-        <Descriptions bordered size="small" column={{ xs: 1, md: 2 }} items={basic} />
+        <Descriptions bordered size="small" column={TWO_COLUMNS} items={basic} />
       </Card>
       <Card title={t.amounts}>
-        <Descriptions bordered size="small" column={{ xs: 1, md: 4 }} items={amounts} />
+        <Descriptions
+          bordered
+          size="small"
+          column={{ xs: 1, sm: 2, md: 4, lg: 4, xl: 4, xxl: 4 }}
+          items={amounts}
+        />
       </Card>
       <Card title={t.decision}>
         {decision === null ? (
@@ -520,7 +547,7 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
             message={`${withdrawalsTexts.colon(t.channelState)}${nameOr(withdrawalsTexts.channelStates, item.channel_state)}`}
           />
         )}
-        <Descriptions bordered size="small" column={{ xs: 1, md: 2 }} items={payee} />
+        <Descriptions bordered size="small" column={TWO_COLUMNS} items={payee} />
       </Card>
       <Card title={t.batch}>
         {item.batch === null ? (
@@ -529,7 +556,7 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
           <Descriptions
             bordered
             size="small"
-            column={{ xs: 1, md: 3 }}
+            column={{ xs: 1, sm: 1, md: 3, lg: 3, xl: 3, xxl: 3 }}
             items={[
               { key: 'id', label: t.batchId, children: id(item.batch.batch_id) },
               {
@@ -558,7 +585,12 @@ function DetailBody({ item }: { readonly item: WithdrawalDetail }): ReactElement
         )}
       </Card>
       <Card title={t.attempts}>
-        {table(item.payout_attempts, attemptColumns, (row) => row.attempt_id, t.attemptsNone)}
+        {table(
+          oldestFirst(item.payout_attempts),
+          attemptColumns,
+          (row) => row.attempt_id,
+          t.attemptsNone,
+        )}
       </Card>
       <Card title={t.holds}>
         {item.holds.length === 0 ? (

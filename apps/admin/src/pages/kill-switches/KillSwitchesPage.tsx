@@ -32,6 +32,7 @@ import {
 } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { FILTER_THEME } from '../../components/filter-bar/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
@@ -429,7 +430,9 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
             size="small"
             variant="borderless"
             prefix={<SafetyOutlined aria-hidden style={{ color: token.colorPrimary }} />}
-            placeholder={t.switchTo}
+            placeholder={
+              <span style={locked ? undefined : { color: token.colorLink }}>{t.switchTo}</span>
+            }
             value={null}
             popupMatchSelectWidth={false}
             style={{ width: '100%' }}
@@ -466,7 +469,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     {
       key: 'name',
       title: t.columns.name,
-      width: 188,
+      width: 168,
       render: (_, row) => (
         <Flex vertical gap={2}>
           {nameOf(row.key) === null ? null : (
@@ -481,7 +484,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     {
       key: 'impact',
       title: t.columns.impact,
-      width: 220,
+      width: 190,
       render: (_, row) => (
         <Typography.Text type={isUnconnected(row.key) ? 'warning' : 'secondary'} style={small}>
           {impactOf(row.key) ?? t.dash}
@@ -491,13 +494,13 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     {
       key: 'current',
       title: t.columns.current,
-      width: 168,
+      width: 152,
       render: (_, row) => renderCurrent(row),
     },
     {
       key: 'default',
       title: t.columns.default,
-      width: 140,
+      width: 124,
       render: (_, row) => (
         <Flex vertical align="flex-start" gap={4}>
           <Typography.Text>
@@ -518,10 +521,10 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     {
       key: 'updated',
       title: t.columns.updated,
-      width: 152,
+      width: 140,
       render: (_, row) => (
         <Flex vertical gap={2}>
-          <Typography.Text strong>{row.updated_by ?? t.systemInit}</Typography.Text>
+          <Typography.Text>{row.updated_by ?? t.systemInit}</Typography.Text>
           {row.updated_at === null ? null : (
             <Typography.Text type="secondary" style={small}>
               {beijingTime(row.updated_at)}
@@ -533,7 +536,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     {
       key: 'permissions',
       title: t.columns.permissions,
-      width: 128,
+      width: 112,
       render: (_, row) => (
         <Flex vertical gap={2}>
           {row.permissions.map((permission) => (
@@ -547,7 +550,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     {
       key: 'actions',
       title: t.columns.actions,
-      width: 140,
+      width: 124,
       // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
       fixed: 'right',
       render: (_, row) => renderActions(row),
@@ -594,17 +597,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
     );
   } else {
     body = (
-      <ConfigProvider
-        theme={{
-          components: {
-            Table: {
-              headerBg: token.colorInfoBg,
-              headerColor: token.colorTextSecondary,
-              cellPaddingBlock: 12,
-            },
-          },
-        }}
-      >
+      <>
         {t.groups.map((group, index) => {
           const items = filtered.filter((row) => groupOf(row.key) === index);
           if (items.length === 0) return null;
@@ -622,7 +615,7 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
                 </Typography.Text>
               }
               styles={{ body: { padding: 0 } }}
-              style={{ overflow: 'hidden', boxShadow: token.boxShadowTertiary }}
+              style={{ overflow: 'hidden' }}
             >
               <Table<SwitchRow>
                 rowKey="key"
@@ -630,12 +623,12 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
                 dataSource={items}
                 pagination={false}
                 tableLayout="fixed"
-                scroll={{ x: 1136 }}
+                scroll={{ x: 1010 }}
               />
             </Card>
           );
         })}
-      </ConfigProvider>
+      </>
     );
   }
 
@@ -668,33 +661,35 @@ export function KillSwitchesPage({ access }: KillSwitchesPageProps): ReactElemen
           </Flex>
         }
       />
-      <Flex align="center" gap={12} wrap>
-        <Input
-          allowClear
-          prefix={<SearchOutlined aria-hidden />}
-          placeholder={t.searchPlaceholder}
-          aria-label={t.searchLabel}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          style={{ width: 280 }}
-        />
-        <Select<StatusFilter>
-          aria-label={t.statusFilterLabel}
-          value={statusFilter}
-          onChange={setStatusFilter}
-          style={{ width: 140 }}
-          options={(['all', 'on', 'off'] as const).map((value) => ({
-            value,
-            label: t.statusFilter[value],
-          }))}
-        />
-        <Checkbox
-          checked={differentOnly}
-          onChange={(event) => setDifferentOnly(event.target.checked)}
-        >
-          {t.differentOnly}
-        </Checkbox>
-      </Flex>
+      <ConfigProvider theme={FILTER_THEME}>
+        <Flex align="center" gap={12} wrap>
+          <Input
+            allowClear
+            prefix={<SearchOutlined aria-hidden />}
+            placeholder={t.searchPlaceholder}
+            aria-label={t.searchLabel}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            style={{ width: 280 }}
+          />
+          <Select<StatusFilter>
+            aria-label={t.statusFilterLabel}
+            value={statusFilter}
+            onChange={setStatusFilter}
+            style={{ width: 140 }}
+            options={(['all', 'on', 'off'] as const).map((value) => ({
+              value,
+              label: t.statusFilter[value],
+            }))}
+          />
+          <Checkbox
+            checked={differentOnly}
+            onChange={(event) => setDifferentOnly(event.target.checked)}
+          >
+            {t.differentOnly}
+          </Checkbox>
+        </Flex>
+      </ConfigProvider>
       {notice === undefined ? null : (
         <Alert
           type={notice.type}

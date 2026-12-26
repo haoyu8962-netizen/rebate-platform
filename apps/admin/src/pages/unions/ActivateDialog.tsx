@@ -4,7 +4,7 @@
 // hjy_ignore_evidence、reason）。30155（同平台同场景已有启用中的）只在服务端返回后提示，并重新读取
 // 列表；20001 按 data.fields 在字段旁提示；20902 交给页签提示刷新并重新读取。
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal, Typography, Upload } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AuthClock } from '../../providers/auth/index.ts';
 import { codePointLength } from '../../text-length.ts';
@@ -157,12 +157,11 @@ export function ActivateDialog({
     stepUp.ask({ operation, run: (token) => void send(activation, token) });
   };
 
-  const choose = (file: File | undefined) => {
+  const choose = (file: File) => {
     setEvidence(file);
     setErrors((previous) => {
       const next = { ...previous };
-      if (file !== undefined && !evidenceValid(file))
-        next.hjy_ignore_evidence = t.pids.evidenceInvalid;
+      if (!evidenceValid(file)) next.hjy_ignore_evidence = t.pids.evidenceInvalid;
       else delete next.hjy_ignore_evidence;
       return next;
     });
@@ -180,9 +179,13 @@ export function ActivateDialog({
       title={t.pids.activateTitle(row.pid)}
       destroyOnHidden
       maskClosable={false}
-      onCancel={onClose}
+      closable={!busy}
+      keyboard={!busy && time === '' && evidence === undefined && reason === ''}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={[
-        <Button key="cancel" onClick={onClose}>
+        <Button key="cancel" disabled={busy} onClick={onClose}>
           {t.cancel}
         </Button>,
         <Button
@@ -210,6 +213,8 @@ export function ActivateDialog({
           >
             <Input
               id={timeId}
+              // Native on purpose: a DatePicker parses in the browser's time zone, which can drop a
+              // valid Beijing time (daylight saving).
               type="datetime-local"
               step={1}
               value={time}
@@ -224,13 +229,20 @@ export function ActivateDialog({
             extra={evidence === undefined ? t.pids.evidenceHint : evidence.name}
             {...item('hjy_ignore_evidence')}
           >
-            <input
+            <Upload
               id={fileId}
-              type="file"
               accept={EVIDENCE_TYPES.join(',')}
+              maxCount={1}
+              showUploadList={false}
+              fileList={[]}
               disabled={busy}
-              onChange={(event) => choose(event.target.files?.[0])}
-            />
+              beforeUpload={(file) => {
+                choose(file);
+                return false;
+              }}
+            >
+              <Button disabled={busy}>{t.pids.evidenceChoose}</Button>
+            </Upload>
           </Form.Item>
           <Form.Item
             label={t.reasonLabel}

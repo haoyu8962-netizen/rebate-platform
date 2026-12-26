@@ -21,6 +21,7 @@ const SESSION = {
 const ME = {
   admin_id: 'a',
   username: 'ops-yi',
+  display_name: '运营乙',
   is_super: false,
   permissions: [],
 };
@@ -156,13 +157,14 @@ it('20001 on the password step keeps the fields the server named and stays on th
   });
 });
 
-it('loadPermissions reads /me/permissions every time and returns the account name', async () => {
+it('loadPermissions reads /me/permissions every time and returns the account and display names', async () => {
   const { api, calls } = setup();
   await expect(api.loadPermissions()).rejects.toBeInstanceOf(Error);
   await signIn(api);
   await expect(api.loadPermissions()).resolves.toEqual({
     username: 'ops-yi',
     snapshot: { isSuper: false, permissions: [], stepUp: {} },
+    displayName: '运营乙',
   });
   await api.loadPermissions();
   expect(calls.filter((call) => call.path === '/admin/v1/me/permissions')).toHaveLength(2);

@@ -4,7 +4,7 @@ import { useDataProvider } from '@refinedev/core';
 import {
   Alert,
   Button,
-  ConfigProvider,
+  Card,
   Flex,
   Result,
   Space,
@@ -218,11 +218,17 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[0],
       key: 'identity',
-      width: 144,
+      width: 112,
       render: (_, icon) => (
         <>
           <Typography.Text strong>{t.names[icon.key]}</Typography.Text>
-          <div style={{ fontSize: 12, fontFamily: 'monospace', color: token.colorTextSecondary }}>
+          <div
+            style={{
+              fontSize: 12,
+              fontFamily: token.fontFamilyCode,
+              color: token.colorTextSecondary,
+            }}
+          >
             {icon.key}
           </div>
         </>
@@ -231,7 +237,7 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[1],
       key: 'current',
-      width: 184,
+      width: 128,
       render: (_, icon) => (
         <>
           <StatusTag tone={icon.current ? 'success' : 'neutral'}>{currentLabel(icon)}</StatusTag>
@@ -260,7 +266,7 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[3],
       key: 'source',
-      width: 168,
+      width: 140,
       render: (_, icon) => (
         <div style={{ fontSize: 12, overflowWrap: 'anywhere', color: token.colorTextSecondary }}>
           {icon.current ? (
@@ -282,7 +288,7 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[4],
       key: 'changed',
-      width: 128,
+      width: 112,
       render: (_, icon) =>
         icon.updated_at ? (
           <>
@@ -298,7 +304,7 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
     {
       title: t.columns[5],
       key: 'actions',
-      width: 232,
+      width: 202,
       // 后台体验 X-2：操作列固定在右侧，1280 宽不用横向拖动就能看到操作按钮。
       fixed: 'right',
       render: (_, icon) => (
@@ -343,9 +349,11 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
           <Typography.Title level={4} style={{ margin: 0 }}>
             {t.title}
           </Typography.Title>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {t.total(items.length)}
-          </Typography.Text>
+          {status === 'ready' ? (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t.total(items.length)}
+            </Typography.Text>
+          ) : null}
         </Space>
         <PermissionLine />
       </Flex>
@@ -397,23 +405,8 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
           }
         />
       ) : (
-        <ConfigProvider
-          theme={{
-            components: {
-              Table: {
-                headerBg: token.colorInfoBg,
-                headerColor: token.colorTextSecondary,
-                cellPaddingBlock: 12,
-              },
-            },
-          }}
-        >
+        <Card styles={{ body: { padding: 0 } }} style={{ overflow: 'hidden' }}>
           <Table<Icon>
-            style={{
-              borderRadius: token.borderRadiusLG,
-              overflow: 'hidden',
-              boxShadow: token.boxShadowTertiary,
-            }}
             rowKey="key"
             columns={columns.map((column) => ({
               ...column,
@@ -425,11 +418,13 @@ export function PlatformIconsPage({ now }: PlatformIconsPageProps): ReactElement
             dataSource={items}
             pagination={false}
             loading={delayedLoading(status === 'loading', loadingClock)}
+            // No 「暂无数据」 while the list is still being read.
+            locale={status === 'loading' ? { emptyText: ' ' } : {}}
             tableLayout="fixed"
-            scroll={{ x: 1172 }}
+            scroll={{ x: 1010 }}
             rowClassName={(icon) => (result?.key === icon.key ? 'platform-icon-changed' : '')}
           />
-        </ConfigProvider>
+        </Card>
       )}
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {t.footnote}

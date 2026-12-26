@@ -12,6 +12,7 @@ export type SettleBillDetail = Schema<'AdminSettleBillDetail'>;
 export type SettleBatch = Schema<'AdminSettleBatch'>;
 export type SettleBatchItem = Schema<'AdminSettleBatchItem'>;
 export type SettleBillStatus = Schema<'AdminSettleBillStatus'>;
+export type SettleBatchStatus = Schema<'AdminSettleBatchStatus'>;
 export type SettleBatchItemType = Schema<'AdminSettleBatchItemType'>;
 export type SettleBatchItemResultFilter = Schema<'AdminSettleBatchItemResultFilterValue'>;
 
@@ -43,6 +44,22 @@ function dictLabel(enumName: string, code: string): string {
 export const billStatusLabel = (code: string): string => dictLabel('settle_bill.status', code);
 /** admin_dict.settle_batch.status.<code>, else the code. */
 export const batchStatusLabel = (code: string): string => dictLabel('settle_batch.status', code);
+/** antd preset Tag colour by bill status (the text carries the meaning). */
+export function billStatusTone(code: SettleBillStatus): 'success' | 'warning' | 'processing' {
+  if (code === 'issued') return 'warning';
+  if (code === 'settled') return 'success';
+  return 'processing';
+}
+/** antd preset Tag colour by batch status. */
+export function batchStatusTone(
+  code: SettleBatchStatus,
+): 'success' | 'warning' | 'processing' | 'default' {
+  if (code === 'DRAFT' || code === 'PARTIAL') return 'warning';
+  if (code === 'DONE') return 'success';
+  if (code === 'CANCELLED') return 'default';
+  return 'processing';
+}
+
 /** admin_dict.settle_mode.<code>, else the code. */
 export const settleModeLabel = (code: string): string => dictLabel('settle_mode', code);
 /** admin_dict.settle_batch.kind.<code>, else the code. */

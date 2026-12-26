@@ -31,7 +31,7 @@ export function NoPermissionPage({
   }
   return (
     <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
+      <Typography.Title level={4} style={{ margin: 0 }}>
         {shellTexts.welcomeTitle}
       </Typography.Title>
       <Card>
@@ -50,27 +50,29 @@ export function NoPermissionPage({
         />
       </Card>
       <Card title={<h2 className="admin-plain-heading">{noPermissionTexts.availableTitle}</h2>}>
-        <Flex gap="middle">
-          <Card size="small" style={{ flex: 1 }}>
-            <Flex vertical gap={4}>
-              <Typography.Text strong>{noPermissionTexts.reportsTitle}</Typography.Text>
-              <Typography.Text type="secondary">
-                {noPermissionTexts.reportsDescription}
-              </Typography.Text>
-            </Flex>
-          </Card>
-          <Card size="small" style={{ flex: 1 }}>
-            <Flex vertical gap={4}>
-              <Typography.Text strong>{noPermissionTexts.auditLogsTitle}</Typography.Text>
-              <Typography.Text type="secondary">
-                {noPermissionTexts.auditLogsDescription}
-              </Typography.Text>
-            </Flex>
-          </Card>
+        <Flex vertical gap="middle">
+          <Flex gap="middle">
+            <Card size="small" style={{ flex: 1 }}>
+              <Flex vertical gap={4}>
+                <Typography.Text strong>{noPermissionTexts.reportsTitle}</Typography.Text>
+                <Typography.Text type="secondary">
+                  {noPermissionTexts.reportsDescription}
+                </Typography.Text>
+              </Flex>
+            </Card>
+            <Card size="small" style={{ flex: 1 }}>
+              <Flex vertical gap={4}>
+                <Typography.Text strong>{noPermissionTexts.auditLogsTitle}</Typography.Text>
+                <Typography.Text type="secondary">
+                  {noPermissionTexts.auditLogsDescription}
+                </Typography.Text>
+              </Flex>
+            </Card>
+          </Flex>
+          <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+            {noPermissionTexts.accountInfo(username, displayName, permissionCount)}
+          </Typography.Paragraph>
         </Flex>
-        <Typography.Paragraph type="secondary" className="admin-footnote">
-          {noPermissionTexts.accountInfo(username, displayName, permissionCount)}
-        </Typography.Paragraph>
       </Card>
     </Flex>
   );
@@ -79,7 +81,7 @@ export function NoPermissionPage({
 export function WelcomePage() {
   return (
     <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
+      <Typography.Title level={4} style={{ margin: 0 }}>
         {shellTexts.welcomeTitle}
       </Typography.Title>
       <Card>
@@ -92,7 +94,7 @@ export function WelcomePage() {
 export function PagePending({ title }: { readonly title: string }) {
   return (
     <Flex vertical gap="middle">
-      <Typography.Title level={4} className="admin-page-title">
+      <Typography.Title level={4} style={{ margin: 0 }}>
         {title}
       </Typography.Title>
       <Card>

@@ -17,6 +17,7 @@ export interface ReasonModalProps {
 
 export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactElement {
   const { token } = theme.useToken();
+  const labelId = useId();
   const errorId = useId();
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -50,9 +51,10 @@ export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactEle
       <Flex vertical gap={12} style={{ paddingTop: 8 }}>
         <Alert role="note" type="info" showIcon message={t.note} />
         {/* The character count sits below the box: one line of room keeps it clear of the footer. */}
-        <div style={{ paddingBottom: token.fontSize * token.lineHeight }}>
+        <Flex vertical gap={6} style={{ paddingBottom: token.fontSize * token.lineHeight }}>
+          <Typography.Text id={labelId}>{t.label}</Typography.Text>
           <Input.TextArea
-            aria-label={t.label}
+            aria-labelledby={labelId}
             aria-invalid={invalid ? true : undefined}
             aria-describedby={invalid ? errorId : undefined}
             aria-required
@@ -67,7 +69,7 @@ export function ReasonModal({ onCancel, onConfirm }: ReasonModalProps): ReactEle
               if (invalid) setInvalid(!validReason(event.target.value));
             }}
           />
-        </div>
+        </Flex>
         {invalid ? (
           <Typography.Text id={errorId} type="danger">
             {t.invalid}

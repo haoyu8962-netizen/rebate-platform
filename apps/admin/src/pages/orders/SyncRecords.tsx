@@ -12,6 +12,7 @@ import {
   Flex,
   Modal,
   Result,
+  Skeleton,
   Table,
   Tag,
   Typography,
@@ -154,9 +155,17 @@ export function SyncRecords({ onClose }: { readonly onClose: () => void }): Reac
   let body: ReactElement;
   if (status === 'loading') {
     body = (
-      <Typography.Text type="secondary" role="status">
-        {t.recordsLoading}
-      </Typography.Text>
+      <>
+        <Typography.Text type="secondary" role="status">
+          {t.recordsLoading}
+        </Typography.Text>
+        <Skeleton
+          active
+          title={false}
+          paragraph={{ rows: 6 }}
+          style={{ marginTop: token.margin }}
+        />
+      </>
     );
   } else if (status === 'forbidden') {
     body = <Result status="403" title={t.recordsForbidden} />;

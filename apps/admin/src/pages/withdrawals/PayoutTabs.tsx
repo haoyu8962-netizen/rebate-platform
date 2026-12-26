@@ -42,6 +42,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router';
+import { IdText } from '../../components/id-text/index.ts';
 import { FROM_LIST, useRestoreScroll } from '../../layout/list-memory.tsx';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import { delayedLoading, useLoadingClock } from '../../motion.ts';
@@ -544,8 +545,8 @@ function QueueArea(props: {
       key: 'user',
       title: p.columns.user,
       render: (_, row) => (
-        <Flex vertical gap={2}>
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user.user_id}</span>
+        <Flex vertical gap={2} align="flex-start">
+          <IdText value={row.user.user_id} />
           {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
           <span style={secondary}>{channelLabel(row.payout_channel)}</span>
         </Flex>
@@ -596,7 +597,7 @@ function QueueArea(props: {
         row.batch_id === null ? (
           <span style={secondary}>{t.dash}</span>
         ) : (
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.batch_id}</span>
+          <IdText value={row.batch_id} />
         ),
     },
     {
@@ -609,17 +610,26 @@ function QueueArea(props: {
     {
       key: 'actions',
       title: p.columns.actions,
+      width: 132,
+      fixed: 'right',
       render: (_, row) => (
-        <Space size={8}>
+        <Space size={token.margin}>
           <Button
+            type="link"
             size="small"
+            style={{ paddingInline: 0 }}
             onClick={() =>
               void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })
             }
           >
             {t.detailEntry}
           </Button>
-          <Button size="small" onClick={() => setDrawerRow(row)}>
+          <Button
+            type="link"
+            size="small"
+            style={{ paddingInline: 0 }}
+            onClick={() => setDrawerRow(row)}
+          >
             {p.attemptsEntry}
           </Button>
         </Space>
@@ -1019,8 +1029,8 @@ export function UnknownPayoutsPanel({
       key: 'user',
       title: u.user,
       render: (_, row) => (
-        <Flex vertical gap={2}>
-          <span style={{ ...code, fontSize: token.fontSizeSM }}>{row.user.user_id}</span>
+        <Flex vertical gap={2} align="flex-start">
+          <IdText value={row.user.user_id} />
           {row.user.phone_masked === null ? null : <span>{row.user.phone_masked}</span>}
           <span style={secondary}>{channelLabel(row.payout_channel)}</span>
         </Flex>
@@ -1081,9 +1091,13 @@ export function UnknownPayoutsPanel({
     {
       key: 'actions',
       title: u.actions,
+      width: 80,
+      fixed: 'right',
       render: (_, row) => (
         <Button
+          type="link"
           size="small"
+          style={{ paddingInline: 0 }}
           onClick={() => void navigate(detailRoute(row.withdrawal_id), { state: { ...FROM_LIST } })}
         >
           {p.handleEntry}

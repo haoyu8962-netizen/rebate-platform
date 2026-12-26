@@ -54,6 +54,12 @@ export const reasonLabel = (code: string): string =>
 /** admin_dict.bad_debt_writeoff.status.<code>, else the code. */
 export const writeoffStatusLabel = (code: string): string =>
   dictLabel('admin_dict.bad_debt_writeoff.status.', code);
+/** antd preset Tag colour of a form's or a candidate's status (the text carries the meaning). */
+export function statusColor(status: AdjustmentStatus | Writeoff['status']): string {
+  if (status === 'PENDING') return 'warning';
+  if (status === 'APPROVED') return 'success';
+  return 'default';
+}
 /** admin_dict.platform.<code> (新建调账的平台下拉), else the code. */
 export const platformLabel = (code: string): string => dictLabel('admin_dict.platform.', code);
 
