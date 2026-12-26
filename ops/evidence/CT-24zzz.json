@@ -1,0 +1,259 @@
+{
+  "task": "CT-24zzz",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "82e362179cc58493973743f751b5487831087ca1",
+  "red_tests": [
+    "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#1] adminChangeMyVerifyPhone 声明 strict 和 10003 的严格档示例",
+    "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#1] adminResetAdminTotp 声明 strict 和 10003 的严格档示例",
+    "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#1] adminRegenerateAdminInitialPassword 声明 strict 和 10003 的严格档示例",
+    "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#2] 三项变更声明令牌，另七个账号操作不声明档位和令牌",
+    "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#3] 清单升级并无条件登记三项变更，全部 strict 操作与后台契约双向一致",
+    "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#4] 生成的档位表和请求头只为三项变更登记 strict 和二次验证令牌",
+    "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值",
+    "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外",
+    "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明"
+  ],
+  "risk_note": "CT-24zzz (BR-ID-34 strict list, the row 变更后台账号的验证方式, owner 2026-12-17; BR-ID-43, BR-ID-45; rulings D10-4217 / D10-4628): contract only. specs/step-up.yaml (version 1 -> 2) and contracts/openapi.yaml mark adminChangeMyVerifyPhone, adminResetAdminTotp and adminRegenerateAdminInitialPassword as strict (x-step-up, AdminStepUpToken, 10003 with the strict example, descriptions), and the generated files follow (contracts-ts, step-up.gen.ts, route-schemas.gen.ts). No controller or application code changes, no new error code, enum or field. Runtime effect at merge: the controllers of reset TOTP and regenerate initial password read their tier from the generated list, so both require a strict step-up from this commit on (frozen row [AC-B1-34h#9], real database); the controller of adminChangeMyVerifyPhone is not behind the gate until B1-34u, so between the two tasks the contract says strict and the server does not enforce it for that one route: no promotion to production between CT-24zzz and B1-34u, staging deploy after both. Frozen tests: 21 cases in seven files changed with the owner's batch approval (ops/approvals.yaml 298, 293), registered as 10 block entries and 2 support entries after ledger patch 2 (#1366), plus 10 red_exempt blocks of one file. What ran: red check on the test machine at the spec commit (red/2, exit 0); the head implementation on the test machine with a real database, test/spec/admin, test/spec/contracts and test/spec/payout/withdraw-no-step-up, 234 files, 2052 tests, 0 failed (tests/2, tree ac97d85936); a probe before the rule tests were written (the contract change on main, tests unchanged: exactly the 11 registered cases red of 2046). On the orchestrator's Mac: pnpm run typecheck 0 errors, pnpm contracts:check exit 0, contracts-ts unit tests 489 passed, path-guard pass. Not verified: nothing was deployed, no request was made against staging or production, the admin web has no action for these three operations yet (apps/admin/src/pages/admins is a read-only list, read in the code), so no page changes behaviour at merge. Open S2 of the spec-test review: no rule test pins the wording of the three descriptions; the contract review read them and found nothing, the rule tests were not reopened. Left for B1-34u: the description of adminSendMyVerifyPhoneCode and the header comment of specs/step-up.yaml (this task may not touch the former).",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "82e362179cc58493973743f751b5487831087ca1",
+      "tree": "a2686c863b5beaf0fcaaa78a8d36b074f07408e4",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-26T03:41:23Z",
+      "finished_at": "2026-12-26T03:43:02Z",
+      "red_tests": [
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#1] adminChangeMyVerifyPhone 声明 strict 和 10003 的严格档示例",
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#1] adminResetAdminTotp 声明 strict 和 10003 的严格档示例",
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#1] adminRegenerateAdminInitialPassword 声明 strict 和 10003 的严格档示例",
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#2] 三项变更声明令牌，另七个账号操作不声明档位和令牌",
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#3] 清单升级并无条件登记三项变更，全部 strict 操作与后台契约双向一致",
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts > [AC-CT-24zzz#4] 生成的档位表和请求头只为三项变更登记 strict 和二次验证令牌",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明"
+      ],
+      "expected": [
+        "test/spec/contracts/admin-step-up-recovery/contract.test.ts",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "53f75e4a48a6488b6724023e300f16efc11325fca731ac810c69563811eeac1c"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/contracts/admin-step-up-tiers/contract.test.ts",
+      "test": "[AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it('[AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明', () => {\n  // 固定改造前使用 AdminStepUpToken 且本次归 none 的 48 个操作。\n  const formerlyProtected = new Set([\n    'adminSendMyVerifyPhoneCode',\n    'adminCreateAdmin',\n    'adminRegenerateAdminInitialPassword',\n    'adminDisableAdmin',\n    'adminEnableAdmin',\n    'adminResetAdminTotp',\n    'adminSendAdminVerifyPhoneCode',\n    'adminDisableUserUnionBinding',\n    'adminEnableUserUnionBinding',\n    'adminChangeUserLevel',\n    'adminChangeInviter',\n    'adminEditUserProfile',\n    'adminAddUserReverifiedDevice',\n    'adminCorrectUserRealname',\n    'adminCreateUserDataExport',\n    'adminDownloadUserDataExport',\n    'adminReassignOrder',\n    'adminCreateRightsImport',\n    'adminAddUnionAlertPhone',\n    'adminRemoveUnionAlertPhone',\n    'adminPublishAgreementVersion',\n    'adminSaveDictItems',\n    'adminRollbackDictItems',\n    'adminSwitchNotifyChannels',\n    'adminRegisterNotifySms',\n    'adminEnableNotifySms',\n    'adminSaveAppVersion',\n    'adminEnableRiskRule',\n    'adminDisableRiskRule',\n    'resolveAdminPayOrder',\n    'writeOffAdminReconDiff',\n    'restoreAdminReconDiff',\n    'blacklistClawbackAdminReconDiff',\n    'recalcBalanceAdminReconDiff',\n    'adminApproveSettleAdjustBatch',\n    'adminRejectSettleAdjustBatch',\n    'adminRunSettleAdjust',\n    'adminBatchManualPaid',\n    'adminQueryPayoutResult',\n    'adminResolveUnknownPayout',\n    'confirmAdminSettleBill',\n    'createAdminSettleSupplementBatches',\n    'cancelAdminSettleBatchSchedule',\n    'rejectAdminSettleBatch',\n    'resumeAdminSettleBatch',\n    'adminCreateUnionReceipt',\n    'adminReverseUnionReceipt',\n    'adminCreatePayoutWatermark',\n  ]);\n  const allowedMentions = [\n    /\\/auth\\/step-up(?:\\/[a-z0-9-]+)*/g,\n    /\\bstep[- ]up\\s*:\\s*none\\b/g,\n    /\\b(?:no|without) step[- ]up(?: (?:checks?|token|verification))?\\b/g,\n    /\\b(?:no longer|not|never|doesn['’]t) (?:requires?|needs?) [^.!?;,]{0,80}?\\b(?:(?:x-)?step[- _]up(?:[- _](?:checks?|tokens?|verification))?|(?:totp|sms)[ -]tier|(?:sudo|strict) verification)\\b/g,\n    /\\b(?:no longer|not|never|doesn['’]t|won['’]t) (?:returns?|answers?|responds? with) 10003(?: with data\\.tier(?:\\s*=\\s*\\w+)?)?\\b/g,\n    /\\b10003(?: with data\\.tier(?:\\s*=\\s*\\w+)?)? (?:is not|isn['’]t) (?:an? )?(?:error(?: here)?|returned)\\b/g,\n    /不再(?:需要|需)(?:通过|完成)?二次验证/g,\n  ];\n  const requirements = [\n    /\\b(?:x-step-up-token|step_up_token)\\b/,\n    /(?:→\\s*|\\b(?:returns?|answers?|responds? with) )10003\\b|\\b10003 with data\\.tier\\b/,\n    /\\b(?:totp|sms)[ -]tier\\b/,\n    /\\b(?:requires?|needs?|must|without a valid) [^.!?;,]{0,80}\\bstep[- ]up\\b/,\n    /\\bstep[- ]up\\s*(?:[:(]|(?:totp|sms|sudo|strict|checks?|token is a header|as above|(?:is )?(?:needed|required))\\b)/,\n    /(?:\\b(?:and |permission, |with )|→\\s*)step[- ]up\\b/,\n    /,\\s*step[- ]up and\\b/,\n    /\\b(?:sudo|strict)(?:[ -]tier| (?:verification|every time|on every (?:call|request|operation)|(?:is )?(?:needed|required)))\\b/,\n    /\\b(?:requires?|needs?|must (?:pass|use)) (?:an? )?(?:sudo|strict)(?=\\s*(?:[,.!?;)]|$)| (?:for|on|before|when|to)\\b)/,\n    /(?<![不无])(?:需要|需|必须)(?:通过|完成)?二次验证/,\n  ];\n  for (const { id, operation } of operations(contract(), '/admin/v1/')) {\n    if (!formerlyProtected.has(id)) continue;\n    let description = wording(operation['description'] ?? '');\n    for (const mention of allowedMentions) description = description.replace(mention, ' ');\n    if (id === 'adminDisableAdmin' || id === 'adminResetAdminTotp') {\n      description = description.replace(\n        /\\band step[- ]up tokens? of the account stops? working\\b/g,\n        ' ',\n      );\n    }\n    for (const requirement of requirements) expect(description, id).not.toMatch(requirement);\n  }\n});",
+      "after": "it('[AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明', () => {\n  // 固定改造前使用 AdminStepUpToken 且本次归 none 的 46 个操作。\n  const formerlyProtected = new Set([\n    'adminSendMyVerifyPhoneCode',\n    'adminCreateAdmin',\n    'adminDisableAdmin',\n    'adminEnableAdmin',\n    'adminSendAdminVerifyPhoneCode',\n    'adminDisableUserUnionBinding',\n    'adminEnableUserUnionBinding',\n    'adminChangeUserLevel',\n    'adminChangeInviter',\n    'adminEditUserProfile',\n    'adminAddUserReverifiedDevice',\n    'adminCorrectUserRealname',\n    'adminCreateUserDataExport',\n    'adminDownloadUserDataExport',\n    'adminReassignOrder',\n    'adminCreateRightsImport',\n    'adminAddUnionAlertPhone',\n    'adminRemoveUnionAlertPhone',\n    'adminPublishAgreementVersion',\n    'adminSaveDictItems',\n    'adminRollbackDictItems',\n    'adminSwitchNotifyChannels',\n    'adminRegisterNotifySms',\n    'adminEnableNotifySms',\n    'adminSaveAppVersion',\n    'adminEnableRiskRule',\n    'adminDisableRiskRule',\n    'resolveAdminPayOrder',\n    'writeOffAdminReconDiff',\n    'restoreAdminReconDiff',\n    'blacklistClawbackAdminReconDiff',\n    'recalcBalanceAdminReconDiff',\n    'adminApproveSettleAdjustBatch',\n    'adminRejectSettleAdjustBatch',\n    'adminRunSettleAdjust',\n    'adminBatchManualPaid',\n    'adminQueryPayoutResult',\n    'adminResolveUnknownPayout',\n    'confirmAdminSettleBill',\n    'createAdminSettleSupplementBatches',\n    'cancelAdminSettleBatchSchedule',\n    'rejectAdminSettleBatch',\n    'resumeAdminSettleBatch',\n    'adminCreateUnionReceipt',\n    'adminReverseUnionReceipt',\n    'adminCreatePayoutWatermark',\n  ]);\n  const allowedMentions = [\n    /\\/auth\\/step-up(?:\\/[a-z0-9-]+)*/g,\n    /\\bstep[- ]up\\s*:\\s*none\\b/g,\n    /\\b(?:no|without) step[- ]up(?: (?:checks?|token|verification))?\\b/g,\n    /\\b(?:no longer|not|never|doesn['’]t) (?:requires?|needs?) [^.!?;,]{0,80}?\\b(?:(?:x-)?step[- _]up(?:[- _](?:checks?|tokens?|verification))?|(?:totp|sms)[ -]tier|(?:sudo|strict) verification)\\b/g,\n    /\\b(?:no longer|not|never|doesn['’]t|won['’]t) (?:returns?|answers?|responds? with) 10003(?: with data\\.tier(?:\\s*=\\s*\\w+)?)?\\b/g,\n    /\\b10003(?: with data\\.tier(?:\\s*=\\s*\\w+)?)? (?:is not|isn['’]t) (?:an? )?(?:error(?: here)?|returned)\\b/g,\n    /不再(?:需要|需)(?:通过|完成)?二次验证/g,\n  ];\n  const requirements = [\n    /\\b(?:x-step-up-token|step_up_token)\\b/,\n    /(?:→\\s*|\\b(?:returns?|answers?|responds? with) )10003\\b|\\b10003 with data\\.tier\\b/,\n    /\\b(?:totp|sms)[ -]tier\\b/,\n    /\\b(?:requires?|needs?|must|without a valid) [^.!?;,]{0,80}\\bstep[- ]up\\b/,\n    /\\bstep[- ]up\\s*(?:[:(]|(?:totp|sms|sudo|strict|checks?|token is a header|as above|(?:is )?(?:needed|required))\\b)/,\n    /(?:\\b(?:and |permission, |with )|→\\s*)step[- ]up\\b/,\n    /,\\s*step[- ]up and\\b/,\n    /\\b(?:sudo|strict)(?:[ -]tier| (?:verification|every time|on every (?:call|request|operation)|(?:is )?(?:needed|required)))\\b/,\n    /\\b(?:requires?|needs?|must (?:pass|use)) (?:an? )?(?:sudo|strict)(?=\\s*(?:[,.!?;)]|$)| (?:for|on|before|when|to)\\b)/,\n    /(?<![不无])(?:需要|需|必须)(?:通过|完成)?二次验证/,\n  ];\n  for (const { id, operation } of operations(contract(), '/admin/v1/')) {\n    if (!formerlyProtected.has(id)) continue;\n    let description = wording(operation['description'] ?? '');\n    for (const mention of allowedMentions) description = description.replace(mention, ' ');\n    if (id === 'adminDisableAdmin' || id === 'adminResetAdminTotp') {\n      description = description.replace(\n        /\\band step[- ]up tokens? of the account stops? working\\b/g,\n        ' ',\n      );\n    }\n    for (const requirement of requirements) expect(description, id).not.toMatch(requirement);\n  }\n  const byId = new Map(operations(contract(), '/admin/v1/').map((entry) => [entry.id, entry]));\n  for (const id of ['adminRegenerateAdminInitialPassword', 'adminResetAdminTotp']) {\n    expect(byId.get(id)?.operation['x-step-up'], id).toBe('strict');\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明 fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/contracts/admin-step-up-tiers/contract.test.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before_sha256": "572d7a5c7be78abfa77aef34d1d37296f4b199ba8c6b51d3eb7852fe290fb993",
+      "after_sha256": "3c70e1b0dbbd2fcabb9ea78eb422db79c711cafc957d444f8bec1f9c12ca4f62",
+      "reverse_red": [
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#6] 后台 10003 示例覆盖两档及短信重测，三个手机号例外的 data 只含缺失原因"
+      ],
+      "note": "Reverse check on the orchestrator's Mac (no database: the file reads only the contract), in a worktree at the head implementation 79390ec83 with this file's top-level push statement taken out (the file otherwise as at the head), never committed and restored: 3 of its 13 tests fail, the three listed, 10 pass."
+    },
+    {
+      "file": "test/spec/admin/step-up-tiers/catalog.test.ts",
+      "test": "[AC-B1-18l#1] 清单只登记确认的 24 个操作，按键或条件分档，契约与权限展示双向一致",
+      "retitle_to": "[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it('[AC-B1-18l#1] 清单只登记确认的 24 个操作，按键或条件分档，契约与权限展示双向一致', async () => {\n  const file = new URL('specs/step-up.yaml', ROOT);\n  expect(existsSync(file), '缺少后台二次验证机读清单').toBe(true);\n  const { operations } = parseYamlLite(readFileSync(file, 'utf8')) as { operations: Entry[] };\n  expect(Array.isArray(operations)).toBe(true);\n  expect(operations.map((entry) => entry.operation_id).sort()).toEqual(Object.keys(rules).sort());\n  const entries = new Map(operations.map((entry) => [entry.operation_id, entry]));\n  for (const [id, rule] of Object.entries(rules)) {\n    const entry = entries.get(id)!;\n    expect(entry.tier, id).toBe(rule.tier);\n    expect([...entry.permissions].sort(), id).toEqual([...rule.permissions].sort());\n    if (conditionalRequests.includes(id)) {\n      expect(entry.when, id).toEqual([expect.stringMatching(/\\S/)]);\n    } else {\n      expect(entry.when?.slice().sort(), id).toEqual(rule.when?.slice().sort());\n    }\n  }\n  const contract = await contractOperations();\n  expect(new Set(contract.map((op) => op.id)).size).toBe(contract.length);\n  const marked = contract.filter((op) => op.tier !== undefined).map((op) => op.id);\n  expect(marked.sort()).toEqual([...entries.keys()].sort());\n  for (const op of contract) expect(op.tier, op.id).toBe(entries.get(op.id)?.tier);\n\n  const rawPermissions = readFileSync(new URL('specs/permissions.yaml', ROOT), 'utf8');\n  const { permissions } = parseYamlLite(rawPermissions) as { permissions: Permission[] };\n  const shown = new Map(permissions.map((permission) => [permission.key, permission.step_up_tier]));\n  for (const entry of operations) {\n    for (const key of entry.permissions) expect(shown.has(key), key).toBe(true);\n  }\n  for (const permission of permissions) {\n    const tiers = operations\n      .filter((entry) => entry.permissions.includes(permission.key))\n      .map((entry) => entry.tier);\n    const highest = tiers.includes('strict') ? 'strict' : tiers.includes('sudo') ? 'sudo' : null;\n    expect(permission.step_up_tier, permission.key).toBe(highest);\n    expect(permission.operations, permission.key).toEqual([]);\n  }\n});",
+      "after": "it('[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致', async () => {\n  const file = new URL('specs/step-up.yaml', ROOT);\n  expect(existsSync(file), '缺少后台二次验证机读清单').toBe(true);\n  const { operations } = parseYamlLite(readFileSync(file, 'utf8')) as { operations: Entry[] };\n  expect(Array.isArray(operations)).toBe(true);\n  expect(operations.map((entry) => entry.operation_id).sort()).toEqual(Object.keys(rules).sort());\n  const entries = new Map(operations.map((entry) => [entry.operation_id, entry]));\n  for (const [id, rule] of Object.entries(rules)) {\n    const entry = entries.get(id)!;\n    expect(entry.tier, id).toBe(rule.tier);\n    expect([...entry.permissions].sort(), id).toEqual([...rule.permissions].sort());\n    if (conditionalRequests.includes(id)) {\n      expect(entry.when, id).toEqual([expect.stringMatching(/\\S/)]);\n    } else {\n      expect(entry.when?.slice().sort(), id).toEqual(rule.when?.slice().sort());\n    }\n  }\n  const contract = await contractOperations();\n  expect(new Set(contract.map((op) => op.id)).size).toBe(contract.length);\n  const marked = contract.filter((op) => op.tier !== undefined).map((op) => op.id);\n  expect(marked.sort()).toEqual([...entries.keys()].sort());\n  for (const op of contract) expect(op.tier, op.id).toBe(entries.get(op.id)?.tier);\n\n  const rawPermissions = readFileSync(new URL('specs/permissions.yaml', ROOT), 'utf8');\n  const { permissions } = parseYamlLite(rawPermissions) as { permissions: Permission[] };\n  const shown = new Map(permissions.map((permission) => [permission.key, permission.step_up_tier]));\n  for (const entry of operations) {\n    for (const key of entry.permissions) expect(shown.has(key), key).toBe(true);\n  }\n  for (const permission of permissions) {\n    const tiers = operations\n      .filter((entry) => entry.permissions.includes(permission.key))\n      .map((entry) => entry.tier);\n    const highest = tiers.includes('strict') ? 'strict' : tiers.includes('sudo') ? 'sudo' : null;\n    expect(permission.step_up_tier, permission.key).toBe(highest);\n    expect(permission.operations, permission.key).toEqual([]);\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致 fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/step-up-tiers/catalog.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before_sha256": "df46dd2d91daefcdbb31241ad3427ac2ba2e97dfc21686e73d90355b90abe08b",
+      "after_sha256": "d535417be45ceca687164e7dc4d27756f8dba1ba3e716d64dfe1ca8517170303",
+      "reverse_red": [
+        "test/spec/admin/step-up-tiers/catalog.test.ts > [AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致"
+      ],
+      "note": "Reverse check on the orchestrator's Mac (no database), in a worktree at the head implementation 79390ec83 with catalog.ts put back to the merge base bb491064b, never committed and restored: the one test of catalog.test.ts fails."
+    },
+    {
+      "file": "test/spec/admin/admins-write/contract.test.ts",
+      "test": "[AC-B1-34h#1] %s 保持 super 鉴权与契约的 step-up 头并去掉 planned",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(Object.keys(PATHS) as Operation[])(\n  '[AC-B1-34h#1] %s 保持 super 鉴权与契约的 step-up 头并去掉 planned',\n  async (operation) => {\n    const spec = (await contract()).paths[PATHS[operation]]![METHODS[operation]]!;\n    expect(spec).toMatchObject({ operationId: OPERATION_IDS[operation], 'x-auth': 'super' });\n    const { parameters, 'x-error-codes': errorCodes } = spec as unknown as {\n      parameters?: { name?: string }[];\n      'x-error-codes'?: number[];\n    };\n    const hasToken = (parameters ?? []).some((parameter) => parameter.name === 'X-Step-Up-Token');\n    expect(hasToken).toBe(false);\n    if ((STEP_UP_OPERATIONS as readonly string[]).includes(operation)) {\n      expect(errorCodes ?? []).not.toContain(10003);\n    }\n    // Test-phase source stays unchanged; the implementer removes just these six markers.\n    expect(spec['x-implementation']).not.toBe('planned');\n  },\n);",
+      "after": "it.each(Object.keys(PATHS) as Operation[])(\n  '[AC-B1-34h#1] %s 保持 super 鉴权与契约的 step-up 头并去掉 planned',\n  async (operation) => {\n    const spec = (await contract()).paths[PATHS[operation]]![METHODS[operation]]!;\n    expect(spec).toMatchObject({ operationId: OPERATION_IDS[operation], 'x-auth': 'super' });\n    const { parameters, 'x-error-codes': errorCodes } = spec as unknown as {\n      parameters?: { name?: string }[];\n      'x-error-codes'?: number[];\n    };\n    const hasToken = (parameters ?? []).some((parameter) => parameter.name === 'X-Step-Up-Token');\n    if (operation === 'regenerate' || operation === 'reset') {\n      expect(hasToken).toBe(true);\n      expect(errorCodes ?? []).toContain(10003);\n      expect(spec).toHaveProperty('x-step-up', 'strict');\n    } else {\n      expect(hasToken).toBe(false);\n      if ((STEP_UP_OPERATIONS as readonly string[]).includes(operation)) {\n        expect(errorCodes ?? []).not.toContain(10003);\n      }\n    }\n    // Test-phase source stays unchanged; the implementer removes just these six markers.\n    expect(spec['x-implementation']).not.toBe('planned');\n  },\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-B1-34h#1] regenerate 保持 super 鉴权与契约的 step-up 头并去掉 planned; [AC-B1-34h#1] reset 保持 super 鉴权与契约的 step-up 头并去掉 planned fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/admins-write/auth.int.test.ts",
+      "test": "[AC-B1-34h#9] 超管不带 step-up 令牌调用 create 返回 10003 tier=totp，什么都不变",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 1 of 5: 'create'",
+      "after": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    if (operation === 'regenerate' || operation === 'reset') {\n      await error(reply, operation, 10003, { tier: 'strict' });\n      expect(await f.snapshot()).toEqual(before);\n      return;\n    }\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 1 of 5: 'create'",
+      "mutation": [
+        {
+          "mutant": "on the head implementation 79390ec83, apps/api/src/modules/admin/domain/step-up.gen.ts also lists adminCreateAdmin, adminDisableAdmin and adminEnableAdmin as strict (local commit 5d7582f1a, never pushed); this row, whose expectation did not change (the call succeeds without a token), fails: [AC-B1-34h#9] 超管不带 step-up 令牌调用 create 返回 10003 tier=totp，什么都不变 (test machine, real database, verify-container --tests, run tests/4, tree 69a8d53b18)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/admins-write/auth.int.test.ts",
+      "test": "[AC-B1-34h#9] 超管不带 step-up 令牌调用 regenerate 返回 10003 tier=totp，什么都不变",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 2 of 5: 'regenerate'",
+      "after": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    if (operation === 'regenerate' || operation === 'reset') {\n      await error(reply, operation, 10003, { tier: 'strict' });\n      expect(await f.snapshot()).toEqual(before);\n      return;\n    }\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 2 of 5: 'regenerate'",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-B1-34h#9] 超管不带 step-up 令牌调用 regenerate 返回 10003 tier=totp，什么都不变 fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/admins-write/auth.int.test.ts",
+      "test": "[AC-B1-34h#9] 超管不带 step-up 令牌调用 disable 返回 10003 tier=totp，什么都不变",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 3 of 5: 'disable'",
+      "after": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    if (operation === 'regenerate' || operation === 'reset') {\n      await error(reply, operation, 10003, { tier: 'strict' });\n      expect(await f.snapshot()).toEqual(before);\n      return;\n    }\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 3 of 5: 'disable'",
+      "mutation": [
+        {
+          "mutant": "on the head implementation 79390ec83, apps/api/src/modules/admin/domain/step-up.gen.ts also lists adminCreateAdmin, adminDisableAdmin and adminEnableAdmin as strict (local commit 5d7582f1a, never pushed); this row, whose expectation did not change (the call succeeds without a token), fails: [AC-B1-34h#9] 超管不带 step-up 令牌调用 disable 返回 10003 tier=totp，什么都不变 (test machine, real database, verify-container --tests, run tests/4, tree 69a8d53b18)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/admins-write/auth.int.test.ts",
+      "test": "[AC-B1-34h#9] 超管不带 step-up 令牌调用 enable 返回 10003 tier=totp，什么都不变",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 4 of 5: 'enable'",
+      "after": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    if (operation === 'regenerate' || operation === 'reset') {\n      await error(reply, operation, 10003, { tier: 'strict' });\n      expect(await f.snapshot()).toEqual(before);\n      return;\n    }\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 4 of 5: 'enable'",
+      "mutation": [
+        {
+          "mutant": "on the head implementation 79390ec83, apps/api/src/modules/admin/domain/step-up.gen.ts also lists adminCreateAdmin, adminDisableAdmin and adminEnableAdmin as strict (local commit 5d7582f1a, never pushed); this row, whose expectation did not change (the call succeeds without a token), fails: [AC-B1-34h#9] 超管不带 step-up 令牌调用 enable 返回 10003 tier=totp，什么都不变 (test machine, real database, verify-container --tests, run tests/4, tree 69a8d53b18)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/admins-write/auth.int.test.ts",
+      "test": "[AC-B1-34h#9] 超管不带 step-up 令牌调用 reset 返回 10003 tier=totp，什么都不变",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 5 of 5: 'reset'",
+      "after": "it.each(STEP_UP_OPERATIONS)(\n  '[AC-B1-34h#9] 超管不带 step-up 令牌调用 %s 返回 10003 tier=totp，什么都不变',\n  async (operation) => {\n    const f = await setup(h);\n    const victim = await f.eligible(operation);\n    const body = bodyOf(operation);\n    const before = await f.snapshot();\n    const reply = await f.send(operation, {\n      token: f.token,\n      ...(victim === undefined ? {} : { id: victim.id }),\n      ...(body === undefined ? {} : { body }),\n    });\n    if (operation === 'regenerate' || operation === 'reset') {\n      await error(reply, operation, 10003, { tier: 'strict' });\n      expect(await f.snapshot()).toEqual(before);\n      return;\n    }\n    expect(reply.statusCode).toBe(200);\n    expect(reply.json()).toMatchObject({ code: 0 });\n    const after = await f.snapshot();\n    expect(after.accounts).not.toEqual(before.accounts);\n    expect(after.audit).toHaveLength(before.audit.length + 1);\n    expect(after.permissions).toEqual(before.permissions);\n    expect(after.exports).toEqual(before.exports);\n  },\n);\n// .each row 5 of 5: 'reset'",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-B1-34h#9] 超管不带 step-up 令牌调用 reset 返回 10003 tier=totp，什么都不变 fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/admins-verify-phone/contract.test.ts",
+      "test": "[AC-B1-34i#1] %s 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it.each(Object.keys(PATHS) as Operation[])(\n  '[AC-B1-34i#1] %s 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45',\n  async (operation) => {\n    const spec = (await contract()).paths[PATHS[operation]]![METHODS[operation]]!;\n    expect(spec).toMatchObject({\n      operationId: OPERATION_IDS[operation],\n      'x-auth': AUTH[operation],\n    });\n    const { parameters, 'x-error-codes': errorCodes } = spec as unknown as {\n      parameters?: { name?: string }[];\n      'x-error-codes'?: number[];\n    };\n    const hasToken = (parameters ?? []).some((parameter) => parameter.name === 'X-Step-Up-Token');\n    expect(hasToken).toBe(false);\n    if ((STEP_UP_OPERATIONS as readonly string[]).includes(operation)) {\n      expect(errorCodes ?? []).not.toContain(10003);\n    }\n    // Test-phase source stays unchanged; the implementer removes these four markers.\n    expect(spec['x-implementation']).not.toBe('planned');\n    // Task §9: the rule was split out of BR-ID-34 as BR-ID-45 (2026-10-23).\n    const description = (spec as unknown as { description?: string }).description ?? '';\n    expect(description).toContain('BR-ID-45');\n    expect(description).not.toContain('BR-ID-34 细则「验证手机号的登记与更换」');\n  },\n);",
+      "after": "it.each(Object.keys(PATHS) as Operation[])(\n  '[AC-B1-34i#1] %s 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45',\n  async (operation) => {\n    const spec = (await contract()).paths[PATHS[operation]]![METHODS[operation]]!;\n    expect(spec).toMatchObject({\n      operationId: OPERATION_IDS[operation],\n      'x-auth': AUTH[operation],\n    });\n    const { parameters, 'x-error-codes': errorCodes } = spec as unknown as {\n      parameters?: { name?: string }[];\n      'x-error-codes'?: number[];\n    };\n    const hasToken = (parameters ?? []).some((parameter) => parameter.name === 'X-Step-Up-Token');\n    if (operation === 'changeMine') {\n      expect(hasToken).toBe(true);\n      expect(errorCodes ?? []).toContain(10003);\n      expect(spec).toHaveProperty('x-step-up', 'strict');\n    } else {\n      expect(hasToken).toBe(false);\n      if ((STEP_UP_OPERATIONS as readonly string[]).includes(operation)) {\n        expect(errorCodes ?? []).not.toContain(10003);\n      }\n    }\n    // Test-phase source stays unchanged; the implementer removes these four markers.\n    expect(spec['x-implementation']).not.toBe('planned');\n    // Task §9: the rule was split out of BR-ID-34 as BR-ID-45 (2026-10-23).\n    const description = (spec as unknown as { description?: string }).description ?? '';\n    expect(description).toContain('BR-ID-45');\n    expect(description).not.toContain('BR-ID-34 细则「验证手机号的登记与更换」');\n  },\n);",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-B1-34i#1] changeMine 保持契约的鉴权级别与 step-up 头，去掉 planned，规则出处改指 BR-ID-45 fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/payout/withdraw-no-step-up/contract.test.ts",
+      "test": "[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43", "BR-ID-45"],
+      "before": "it('[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up', () => {\n  const all = operations(raw());\n  const sensitive = all.filter(({ op }) => Object.hasOwn(op, 'x-sensitive-operation'));\n  expect(sensitive.map(({ where }) => where).sort()).toEqual(\n    SENSITIVE.map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort(),\n  );\n  for (const { op } of sensitive) expect(op['x-sensitive-operation']).toBe(true);\n  const stepUp = all.filter(({ op }) => Object.hasOwn(op, 'x-step-up'));\n  expect(\n    stepUp\n      .filter(({ where }) => !where.includes(' /admin/v1/'))\n      .map(({ where, op }) => [where, op['x-step-up']])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  ).toEqual(\n    SENSITIVE.filter((s) => s.action !== null)\n      .map(({ method, path, action }) => [`${method.toUpperCase()} ${path}`, action])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  );\n  const adminStepUp = stepUp.filter(({ where }) => where.includes(' /admin/v1/'));\n  expect(adminStepUp).toHaveLength(24);\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'sudo')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminRevealUserField',\n      'adminResetUserUnionBinding',\n      'adminStartUnionReauthorization',\n      'adminPutUnionCredential',\n      'adminCreateUnionPid',\n      'adminUpdateUnionPid',\n      'adminActivateUnionPid',\n      'adminRetireUnionPid',\n      'adminBatchApproveWithdrawals',\n      'adminRejectWithdrawal',\n      'adminCreateExport',\n      'adminRetryExport',\n      'adminUpdateUserRiskState',\n      'adminResolveAppeal',\n      'closeAdminReconDiff',\n    ].sort(),\n  );\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'strict')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminSaveAdminPermissions',\n      'adminCreateAdjustment',\n      'adminApproveAdjustment',\n      'adminApproveBadDebtWriteoff',\n      'adminCreatePayoutBatch',\n      'adminUpdateKillSwitch',\n      'adminBatchUpdateConfigItems',\n      'adminUpdateConfigItem',\n      'adminRollbackConfigItem',\n    ].sort(),\n  );\n  // Only an x-step-up operation lists the X-Step-Up-Token parameter (no admin header here: /v1).\n  for (const { where, op } of all) {\n    if (!where.includes(' /v1/')) continue;\n    if (parameterRefs(op).includes('#/components/parameters/StepUpToken')) {\n      expect(op, where).toHaveProperty('x-step-up');\n    }\n  }\n});",
+      "after": "it('[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up', () => {\n  const all = operations(raw());\n  const sensitive = all.filter(({ op }) => Object.hasOwn(op, 'x-sensitive-operation'));\n  expect(sensitive.map(({ where }) => where).sort()).toEqual(\n    SENSITIVE.map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort(),\n  );\n  for (const { op } of sensitive) expect(op['x-sensitive-operation']).toBe(true);\n  const stepUp = all.filter(({ op }) => Object.hasOwn(op, 'x-step-up'));\n  expect(\n    stepUp\n      .filter(({ where }) => !where.includes(' /admin/v1/'))\n      .map(({ where, op }) => [where, op['x-step-up']])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  ).toEqual(\n    SENSITIVE.filter((s) => s.action !== null)\n      .map(({ method, path, action }) => [`${method.toUpperCase()} ${path}`, action])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  );\n  const adminStepUp = stepUp.filter(({ where }) => where.includes(' /admin/v1/'));\n  expect(adminStepUp).toHaveLength(27);\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'sudo')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminRevealUserField',\n      'adminResetUserUnionBinding',\n      'adminStartUnionReauthorization',\n      'adminPutUnionCredential',\n      'adminCreateUnionPid',\n      'adminUpdateUnionPid',\n      'adminActivateUnionPid',\n      'adminRetireUnionPid',\n      'adminBatchApproveWithdrawals',\n      'adminRejectWithdrawal',\n      'adminCreateExport',\n      'adminRetryExport',\n      'adminUpdateUserRiskState',\n      'adminResolveAppeal',\n      'closeAdminReconDiff',\n    ].sort(),\n  );\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'strict')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminSaveAdminPermissions',\n      'adminChangeMyVerifyPhone',\n      'adminResetAdminTotp',\n      'adminRegenerateAdminInitialPassword',\n      'adminCreateAdjustment',\n      'adminApproveAdjustment',\n      'adminApproveBadDebtWriteoff',\n      'adminCreatePayoutBatch',\n      'adminUpdateKillSwitch',\n      'adminBatchUpdateConfigItems',\n      'adminUpdateConfigItem',\n      'adminRollbackConfigItem',\n    ].sort(),\n  );\n  // Only an x-step-up operation lists the X-Step-Up-Token parameter (no admin header here: /v1).\n  for (const { where, op } of all) {\n    if (!where.includes(' /v1/')) continue;\n    if (parameterRefs(op).includes('#/components/parameters/StepUpToken')) {\n      expect(op, where).toHaveProperty('x-step-up');\n    }\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the rule tests of the spec commit 82e362179 on the contract, the list and the generated files of the merge base bb491064b (the three operations still none: no x-step-up, no AdminStepUpToken, no 10003); [AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up fails (test machine, real database, verify-container --tests, run tests/3, tree a2686c863b)",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "contract",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (contract form, CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25), base bb491064b, head 79390ec83 (implementation by an independent Claude session on account 4, claude-opus-5-6; generated files regenerated by the orchestrator): round 1 full, pass, no finding, nothing out of scope. A read-only static review: it ran no test and no generator (couli-runs/CT-24zzz/review-code-r1.json). Canary: n/a (no mutation of the list lands on the added lines)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra), two attempts (the second only changed the form of the support edits and added a positive assertion to [AC-CT-24zzv#8], D10-4628). Spec-test review by an independent Claude (tools/agent/claude-run.sh, account 5, approvals 19 / 36) at 82e362179: round 1 full, pass, no S0 / S1, one S2 (no rule test checks that the descriptions of the three operations drop the old no-step-up wording; kept open, see risk_note). red_exempt, in the reviewer's words: \"In the diff, the ten `red_exempt` blocks ([AC-CT-24zzv#3] to #7 and #9 to #13) are unchanged, and the only edit outside the blocks of that file is the appended push of three ids, as `red_exempt_outside` says.\" (couli-runs/CT-24zzz/review-spec-test-r1.json). The reviewer read the code and ran nothing."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d7664cea935a2621303719327b17362c466712b7",
+    "specs": "476290584686ce3009803ff632a356fd7bc19d02"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

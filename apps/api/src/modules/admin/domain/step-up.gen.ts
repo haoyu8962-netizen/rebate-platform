@@ -1,7 +1,7 @@
 // Generated from specs/step-up.yaml and contracts/openapi.yaml by
 // admin/scripts/generate-step-up.ts. Do not edit by hand; regenerate after changing either.
 export const ADMIN_STEP_UP = {
-  "version": "1",
+  "version": "2",
   "operations": [
     {
       "operation_id": "adminSaveAdminPermissions",
@@ -111,6 +111,24 @@ export const ADMIN_STEP_UP = {
         "payout.wechat.single_cap_fen",
         "payout.wechat.daily_cap_fen"
       ]
+    },
+    {
+      "operation_id": "adminChangeMyVerifyPhone",
+      "tier": "strict",
+      "category": "变更后台账号的验证方式",
+      "permissions": []
+    },
+    {
+      "operation_id": "adminResetAdminTotp",
+      "tier": "strict",
+      "category": "变更后台账号的验证方式",
+      "permissions": []
+    },
+    {
+      "operation_id": "adminRegenerateAdminInitialPassword",
+      "tier": "strict",
+      "category": "变更后台账号的验证方式",
+      "permissions": []
     },
     {
       "operation_id": "adminBatchApproveWithdrawals",

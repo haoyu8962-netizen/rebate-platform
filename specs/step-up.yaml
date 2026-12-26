@@ -16,7 +16,7 @@
 # 运行时不解析本文件：apps/api/src/modules/admin/scripts/generate-step-up.ts 生成
 # apps/api/src/modules/admin/domain/step-up.gen.ts，并在生成时核对：本清单与契约 x-step-up 一一对应、
 # specs/permissions.yaml 的展示档位等于本清单推出的值。改动本文件或契约后重新生成。
-version: '1'
+version: '2'
 operations:
   # ---- strict ----
   - operation_id: adminSaveAdminPermissions
@@ -90,6 +90,18 @@ operations:
       - payout.daily_cap_fen
       - payout.wechat.single_cap_fen
       - payout.wechat.daily_cap_fen
+  - operation_id: adminChangeMyVerifyPhone
+    tier: strict
+    category: 变更后台账号的验证方式
+    permissions: []
+  - operation_id: adminResetAdminTotp
+    tier: strict
+    category: 变更后台账号的验证方式
+    permissions: []
+  - operation_id: adminRegenerateAdminInitialPassword
+    tier: strict
+    category: 变更后台账号的验证方式
+    permissions: []
   # ---- sudo ----
   - operation_id: adminBatchApproveWithdrawals
     tier: sudo

@@ -3334,7 +3334,10 @@ export interface paths {
         /**
          * Register or change the signed-in account's verify phone with the new phone's code
          * @description Second step of the change started by POST /admin/v1/me/verify-phone/sms-codes (BR-ID-45
-         *     ①). Any signed-in admin account; no step-up (BR-ID-34: none). `phone` is normalised as for sending.
+         *     ①). Any signed-in admin account. Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call.
+         *     The step-up uses either method the account has enabled (authenticator code or SMS); with
+         *     `method=sms` its code goes to the currently registered verify phone, not to the new one
+         *     (BR-ID-45). `phone` is normalised as for sending.
          *     `code` must be the pending code sent to this `phone` for this account: a wrong code is
          *     20002 without a reason; no pending code for this account and phone, an expired code or
          *     one voided (by too many wrong tries, a newer send or a change that succeeded meanwhile,
@@ -3512,7 +3515,7 @@ export interface paths {
          * Regenerate the one-time initial password of an account not yet signed in (super admin)
          * @description For an initial password that never reached the holder, e.g. when the outcome of POST
          *     /admin/v1/admins was unknown (BR-ID-43「重新生成初始密码」). Super admin only (otherwise
-         *     10403 with `data.reason=admin_permission_denied`). No request body. An unknown
+         *     10403 with `data.reason=admin_permission_denied`). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call. No request body. An unknown
          *     `admin_id` is 20001 with `data.fields=[admin_id]`; a target with `is_super=true`, the
          *     caller's own account included, is 10403 with `data.reason=admin_permission_denied`
          *     (super admin rows are 「不可修改」).
@@ -3654,7 +3657,7 @@ export interface paths {
         put?: never;
         /**
          * Reset another admin account's authenticator (super admin, reason)
-         * @description Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`).
+         * @description Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call.
          *     `reason` is required and says how the holder was confirmed to be who they claim (1–200
          *     characters, else 20001 with `data.fields=[reason]`; BR-ID-43「重置身份验证器」). An
          *     unknown `admin_id` is 20001 with `data.fields=[admin_id]`.
@@ -31664,6 +31667,30 @@ export interface operations {
             header?: {
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
             };
             path?: never;
             cookie?: never;
@@ -31965,6 +31992,30 @@ export interface operations {
             header?: {
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
             };
             path: {
                 /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */
@@ -32268,6 +32319,30 @@ export interface operations {
             header?: {
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
             };
             path: {
                 /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */

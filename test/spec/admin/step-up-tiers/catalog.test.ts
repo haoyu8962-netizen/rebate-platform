@@ -10,7 +10,7 @@ import {
   type Permission,
 } from './catalog.ts';
 
-it('[AC-B1-18l#1] 清单只登记确认的 24 个操作，按键或条件分档，契约与权限展示双向一致', async () => {
+it('[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致', async () => {
   const file = new URL('specs/step-up.yaml', ROOT);
   expect(existsSync(file), '缺少后台二次验证机读清单').toBe(true);
   const { operations } = parseYamlLite(readFileSync(file, 'utf8')) as { operations: Entry[] };

@@ -64,10 +64,8 @@ function stepUpExamples(operation: Row): Row[] {
 const NONE = [
   'adminSendMyVerifyPhoneCode',
   'adminCreateAdmin',
-  'adminRegenerateAdminInitialPassword',
   'adminDisableAdmin',
   'adminEnableAdmin',
-  'adminResetAdminTotp',
   'adminSendAdminVerifyPhoneCode',
   'adminDisableUserUnionBinding',
   'adminEnableUserUnionBinding',
@@ -126,13 +124,13 @@ const FORBIDDEN = [
   'step-up as above',
 ];
 // Sentences that describe the step-up tokens an account already holds (they stop working when the
-// account is disabled or its authenticator reset); these are not a requirement of the operation.
+// account is disabled); these are not a requirement of the operation.
 const HELD = String.raw`[^.]*\bstep-up token of the account stops working[^.]*\.`;
-const HELD_TOKENS = new Set(['adminDisableAdmin', 'adminResetAdminTotp']);
+const HELD_TOKENS = new Set(['adminDisableAdmin']);
 
 it('[CT-24zzv] the none operations keep no step-up requirement or wording in their descriptions', () => {
   const byId = new Map(adminOperations().map((entry) => [entry.id, entry.operation]));
-  expect(NONE).toHaveLength(48);
+  expect(NONE).toHaveLength(46);
   for (const id of NONE) {
     const operation = byId.get(id);
     expect(operation, `${id} must exist`).toBeDefined();

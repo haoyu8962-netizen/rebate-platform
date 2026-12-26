@@ -48,6 +48,9 @@ export const rules: Record<string, { tier: Tier; permissions: string[]; when?: s
   adminBatchUpdateConfigItems: { tier: 'strict', permissions: ['config.business'], when: CAP_KEYS },
   adminUpdateConfigItem: { tier: 'strict', permissions: ['config.business'], when: CAP_KEYS },
   adminRollbackConfigItem: { tier: 'strict', permissions: ['config.business'], when: CAP_KEYS },
+  adminChangeMyVerifyPhone: { tier: 'strict', permissions: [] },
+  adminResetAdminTotp: { tier: 'strict', permissions: [] },
+  adminRegenerateAdminInitialPassword: { tier: 'strict', permissions: [] },
 };
 export const conditionalRequests = [
   'adminCreateExport',
