@@ -6,6 +6,7 @@ import {
   memo,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -14,25 +15,16 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import {
-  CopyOutlined,
-  EyeInvisibleOutlined,
-  EyeOutlined,
-  LoadingOutlined,
-  UserOutlined,
-} from '@ant-design/icons';
+import { EyeInvisibleOutlined, EyeOutlined, LoadingOutlined } from '@ant-design/icons';
 import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
-  Avatar,
   Button,
-  Card,
   ConfigProvider,
   Flex,
   Form,
   Input,
   QRCode,
-  Result,
   Steps,
   Tag,
   Typography,
@@ -138,7 +130,6 @@ function LoginSteps({
       // Three names do not fit beside their icons in the card: below them, or in a column on a phone.
       responsive={steps.length > 2}
       labelPlacement={steps.length > 2 ? 'vertical' : 'horizontal'}
-      className="login-progress"
       items={steps.map((step, index) => ({
         title: loginText(step),
         status: index < current ? 'finish' : index === current ? 'process' : 'wait',
@@ -174,6 +165,8 @@ function renderVisibilityToggle(visible: boolean): ReactNode {
       aria-label={loginText(visible ? 'credentials.hide_password' : 'credentials.show_password')}
       aria-pressed={visible}
       icon={visible ? <EyeOutlined /> : <EyeInvisibleOutlined />}
+      // Its 24 high target takes up one text line, so the field is no taller than the one above it.
+      style={{ marginBlock: 'calc((1lh - var(--space-6)) / 2)' }}
     />
   );
 }
@@ -253,7 +246,6 @@ function SubmitButton({
     <Button
       type="primary"
       htmlType="submit"
-      size="large"
       block
       disabled={disabled}
       icon={busy ? <LoadingOutlined aria-hidden="true" /> : undefined}
@@ -265,11 +257,6 @@ function SubmitButton({
 
 function ErrorBanner({ text }: { readonly text: string }) {
   return <Alert type="error" showIcon message={text} />;
-}
-
-/** Explanations, not alerts: role=note keeps role=alert for errors only. */
-function InfoBanner({ text }: { readonly text: string }) {
-  return <Alert type="info" showIcon role="note" message={text} />;
 }
 
 /** 42901: submit stays disabled for Retry-After seconds (default 5) from the error's arrival. */
@@ -286,18 +273,13 @@ function useCooldown(error: LoginError | undefined): boolean {
 
 type FieldCheck = readonly [RefObject<InputRef | null>, boolean];
 
-/** A wrong dynamic code (20002): counts towards the lock (BR-ID-34). */
-function isWrongCode(error: LoginError | undefined): boolean {
-  return error?.key.startsWith('error.20002') === true;
-}
-
 /**
  * The code must be typed again: a wrong code (20002), or a same-step replay (20003 totp_used,
  * BR-ID-34 「同码重放」) that waits for the authenticator's next code. Both empty, focus and mark the
  * cells and keep the current step.
  */
 function isCodeError(error: LoginError | undefined): boolean {
-  return isWrongCode(error) || error?.key === 'error.20003.totp_used';
+  return error?.key.startsWith('error.20002') === true || error?.key === 'error.20003.totp_used';
 }
 
 interface CodeFormProps {
@@ -309,7 +291,7 @@ interface CodeFormProps {
   readonly busy: boolean;
   readonly submitLabel: string;
   readonly label: string;
-  readonly hint: string;
+  readonly hint?: string | undefined;
   readonly invalid: boolean;
   readonly errorText: string | undefined;
   readonly inputRef: Ref<HTMLInputElement>;
@@ -421,6 +403,11 @@ export function LoginPage({
     return createAntdTheme(document.documentElement, { reducedMotion });
   });
   useFollowColorScheme(setTheme, reducedMotion);
+  // A button that cannot be pressed yet needs no outline: its grey fill says so.
+  const loginTheme = useMemo(() => {
+    const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
+    return { ...theme, components: { ...theme.components, Button } };
+  }, [theme]);
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
@@ -686,7 +673,6 @@ export function LoginPage({
         <>
           <LoginSteps steps={['steps.credentials', 'password.step', 'steps.bind']} current={1} />
           <AccountRow username={snapshot.username} onSwitch={() => backToStart(false)} />
-          <InfoBanner text={loginText('password.intro')} />
           <Form key={view} layout="vertical" onFinish={() => void submitPassword()}>
             <Field
               label={loginText('password.new')}
@@ -732,7 +718,8 @@ export function LoginPage({
             busy={submitting}
             submitLabel={loginText('totp.submit')}
             label={loginText('totp.label')}
-            hint={loginText('totp.hint')}
+            // The error line already asks for the same code.
+            hint={errorText === undefined ? loginText('totp.hint') : undefined}
             invalid={codeInvalid}
             errorText={errorText}
             inputRef={codeRef}
@@ -741,10 +728,7 @@ export function LoginPage({
               <>
                 {input}
                 {submit}
-                <Flex wrap align="center" justify="space-between" gap="small">
-                  {backButton}
-                  <Typography.Text type="secondary">{loginText('totp.help')}</Typography.Text>
-                </Flex>
+                <Flex>{backButton}</Flex>
               </>
             )}
           />
@@ -756,9 +740,6 @@ export function LoginPage({
       wide = true;
       titleKey = 'bind.title';
       const secret = snapshot.secret;
-      // 「绑定未完成」 explains a wrong code and its lock count; a replay is neither (BR-ID-34), so the
-      // intro stays and only the cells show the replay line.
-      const invalid = isWrongCode(snapshot.error);
       // The secret could not be fetched: the ticket is kept, only the secret is asked again.
       const secretFailed =
         secret === undefined && snapshot.secretLoading !== true && snapshot.error !== undefined;
@@ -798,23 +779,18 @@ export function LoginPage({
                     {loginText('bind.account_value', { username: snapshot.username })}
                   </Typography.Text>
                 </Flex>
-                <Flex gap="small">
+                <Typography.Text type="secondary">{loginText('bind.type')}</Typography.Text>
+                <Flex wrap align="center" gap="small">
                   <Typography.Text type="secondary">
                     {loginText('bind.secret_label')}
                   </Typography.Text>
-                  {secret !== undefined ? (
-                    <Typography.Text strong code>
-                      {groupSecret(secret.totp_secret)}
-                    </Typography.Text>
-                  ) : (
-                    <Typography.Text>
-                      {snapshot.secretLoading === true
+                  <Typography.Text {...(secret === undefined ? {} : { className: 'login-secret' })}>
+                    {secret !== undefined
+                      ? groupSecret(secret.totp_secret)
+                      : snapshot.secretLoading === true
                         ? loginText('bind.secret_loading')
                         : loginText('bind.secret_missing')}
-                    </Typography.Text>
-                  )}
-                </Flex>
-                <Flex align="center" gap="small">
+                  </Typography.Text>
                   {secretFailed ? (
                     <Button
                       {...TEXT_ACTION}
@@ -826,7 +802,6 @@ export function LoginPage({
                   ) : (
                     <Button
                       {...TEXT_ACTION}
-                      icon={<CopyOutlined aria-hidden="true" />}
                       disabled={secret === undefined}
                       onClick={() => {
                         if (secret !== undefined) void copySecret(secret.totp_secret);
@@ -835,11 +810,11 @@ export function LoginPage({
                       {loginText('bind.copy')}
                     </Button>
                   )}
-                  <Typography.Text type="success" role="status">
-                    {copied ? loginText('bind.copied') : ''}
-                  </Typography.Text>
                 </Flex>
-                <Typography.Text type="secondary">{loginText('bind.type')}</Typography.Text>
+                {/* Its line is kept free, so copying moves nothing. */}
+                <Typography.Text type="success" role="status" style={{ minHeight: '1lh' }}>
+                  {copied ? loginText('bind.copied') : ''}
+                </Typography.Text>
               </Flex>
             </Flex>
           </BindStep>
@@ -849,18 +824,6 @@ export function LoginPage({
         <>
           <LoginSteps steps={bindSteps} current={bindSteps.length - 1} />
           <AccountRow username={snapshot.username} onSwitch={() => backToStart(false)} />
-          {invalid ? (
-            // The code error itself is the alert under the cells; this explains the state.
-            <Alert
-              type="error"
-              showIcon
-              role="status"
-              message={loginText('bind.invalid_title')}
-              description={loginText('bind.invalid_desc')}
-            />
-          ) : (
-            <InfoBanner text={loginText('bind.intro')} />
-          )}
           {secretFailed && errorText !== undefined ? <ErrorBanner text={errorText} /> : null}
           <CodeForm
             key={view}
@@ -870,7 +833,6 @@ export function LoginPage({
             busy={submitting}
             submitLabel={loginText('bind.submit')}
             label={loginText('bind.label')}
-            hint={loginText('bind.hint')}
             invalid={codeInvalid}
             errorText={secretFailed ? undefined : errorText}
             inputRef={codeRef}
@@ -898,21 +860,15 @@ export function LoginPage({
       body = (
         <>
           <LoginSteps steps={bindSteps} current={bindSteps.length} />
-          <Result
-            status="success"
-            style={{ padding: 0 }}
-            title={
-              <Typography.Title
-                level={4}
-                ref={headingRef}
-                tabIndex={-1}
-                className="login-focus-title"
-              >
-                {loginText('done.title')}
-              </Typography.Title>
-            }
-            subTitle={loginText('done.desc')}
-          />
+          <Typography.Title
+            level={4}
+            ref={headingRef}
+            tabIndex={-1}
+            className="login-focus-title"
+            style={{ margin: 0 }}
+          >
+            {loginText('done.title')}
+          </Typography.Title>
           <Form onFinish={enter}>
             <SubmitButton>{loginText('done.enter')}</SubmitButton>
           </Form>
@@ -922,37 +878,26 @@ export function LoginPage({
   }
 
   return (
-    <ConfigProvider theme={theme} button={BUTTON_CONFIG}>
+    <ConfigProvider theme={loginTheme} button={BUTTON_CONFIG}>
       <Flex vertical align="center" justify="center" className="login-page">
-        <Card className="login-card" data-wide={wide ? '' : undefined}>
-          <Flex vertical gap="large">
-            {view === 'done' ? null : (
-              <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
-                {loginText(titleKey)}
-              </VisuallyHidden>
+        <Flex vertical gap="large" className="login-column" data-wide={wide ? '' : undefined}>
+          {view === 'done' ? null : (
+            <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
+              {loginText(titleKey)}
+            </VisuallyHidden>
+          )}
+          <Flex align="center" gap="small">
+            <Typography.Text strong className="login-brand">
+              {loginText('brand')}
+            </Typography.Text>
+            {environment === 'production' ? null : (
+              <Tag color="warning" bordered={false}>
+                {loginText('env.test')}
+              </Tag>
             )}
-            {/* One row on the long binding page: its button stays in the first screen. */}
-            <Flex vertical={!wide} align="center" justify="center" gap="small">
-              <Avatar
-                shape="square"
-                size={wide ? 32 : 48}
-                className="login-logo"
-                aria-hidden="true"
-              >
-                {loginText('brand.logo')}
-              </Avatar>
-              <Typography.Text strong className="login-brand">
-                {loginText('brand')}
-              </Typography.Text>
-            </Flex>
-            {body}
           </Flex>
-        </Card>
-        {environment === 'production' ? null : (
-          <Tag color="warning" bordered={false} className="login-env">
-            {loginText('env.test')}
-          </Tag>
-        )}
+          {body}
+        </Flex>
       </Flex>
     </ConfigProvider>
   );
@@ -970,9 +915,13 @@ function BindStep({
 }) {
   return (
     <Flex gap="small" align="flex-start">
-      <Avatar size={24} className="login-bind-number" aria-hidden="true">
+      <Typography.Text
+        type="secondary"
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+        aria-hidden="true"
+      >
         {number}
-      </Avatar>
+      </Typography.Text>
       <Flex vertical gap="small" className="login-bind-body">
         <Typography.Text strong>{title}</Typography.Text>
         {children}
@@ -990,10 +939,7 @@ function AccountRow({
 }) {
   return (
     <Flex align="center" justify="space-between" gap="small">
-      <Flex align="center" gap="small">
-        <Avatar size="small" icon={<UserOutlined aria-hidden="true" />} />
-        <Typography.Text>{username}</Typography.Text>
-      </Flex>
+      <Typography.Text>{username}</Typography.Text>
       <Button {...TEXT_ACTION} onClick={onSwitch}>
         {loginText('switch_account')}
       </Button>
