@@ -7,7 +7,7 @@ refs: [BR-FUND-10, BR-FUND-16, BR-FUND-24]
 refs_hash:
   BR-FUND-10: 3ed330a761d1
   BR-FUND-16: 493ff1223801
-  BR-FUND-24: 9516a8fee09f
+  BR-FUND-24: f0dc3b536f1e
 deps: []
 paths:
   - 'packages/domain/src/ledger/ledger.ts'

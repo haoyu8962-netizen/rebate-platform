@@ -16,7 +16,7 @@ type: impl
 #   后续：FU-B1-34U-UNKNOWN-OUTCOME（结果未知时凭证占用到过期，没有经本路由的测试）；FU-ID45-FIRST-LOGIN-SMS（契约没有首次登录用短信开启第二因子的操作）；契约小单（adminSendMyVerifyPhoneCode 说明与三处范围外注释过期）；FU-H5-GUIDE-TEST-FLAKY 在本 PR 的 verify-unit 上又偶发一次（guide.test.tsx [AC-B4-GUIDE-UNIT#1]，重跑通过）。
 refs: [BR-ID-34, BR-ID-45]
 refs_hash:
-  BR-ID-34: 5ad290aef9c7
+  BR-ID-34: 781dd24dcf8f
   BR-ID-45: dc64b7b4d011
 deps: [CT-24zzz]
 paths:
