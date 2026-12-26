@@ -57,6 +57,9 @@ const texts = {
   'password.title': '设置新密码',
   'password.step': '设置新密码',
   'password.new': '新密码',
+  // The server's rule (apps/api admin/domain/login-policy.ts newPasswordShapeOk, and not the
+  // initial password); its 20001 names the field only, not what is wrong with it.
+  'password.rule': '至少 10 位，不能与初始密码或账号相同',
   'password.confirm': '再次输入',
   'password.new_required': '请输入新密码',
   'password.mismatch': '两次输入的新密码不一致',
