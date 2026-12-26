@@ -61,13 +61,17 @@ recover() { # back to the last successful release, or stop a first one: never le
 # back. The marker covers a kill or a reboot: the next run recovers first, and check.sh reports it.
 SWITCHING=''
 COMMIT=''
+recorded() { # what follows the record; repeated by finish when a signal came in between
+  rm -f "$STATE/switching"
+  touch "$RELEASE/succeeded"
+  if [[ "$TAG" != "$PREVIOUS" ]]; then printf '%s\n' "$PREVIOUS" > "$STATE/previous"; fi
+}
 finish() {
   local status=$?
   trap - EXIT
   trap '' INT TERM HUP
   if [[ -n "$COMMIT" && ! -e "$COMMIT" ]]; then
-    rm -f "$STATE/switching"
-    touch "$RELEASE/succeeded"
+    recorded
     [[ "$status" == 0 ]] || log "couli-api:$TAG was already recorded as the running release"
   elif [[ -n "$SWITCHING" ]]; then
     fail "couli-api:$TAG did not pass; the migration is not reverted"
@@ -149,9 +153,8 @@ else
   COMMIT="$STATE/current.partial"
   mv -f "$STATE/current.partial" "$STATE/current"
 fi
+recorded
 SWITCHING=''
-rm -f "$STATE/switching"
-touch "$RELEASE/succeeded"
-if [[ "$TAG" != "$PREVIOUS" ]]; then printf '%s\n' "$PREVIOUS" > "$STATE/previous"; fi
+COMMIT=''
 # Images are shared with staging by content, so nothing is removed here (README section 6).
 log "step 5/5: recorded couli-api:$TAG"
