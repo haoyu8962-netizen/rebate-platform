@@ -3704,8 +3704,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "required": [
         "x-app-id",
         "x-platform",
-        "x-app-version",
-        "x-device-id"
+        "x-app-version"
       ]
     },
     "querystring": {
@@ -3784,8 +3783,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "required": [
         "x-app-id",
         "x-platform",
-        "x-app-version",
-        "x-device-id"
+        "x-app-version"
       ]
     },
     "body": {
@@ -4010,8 +4008,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "required": [
         "x-app-id",
         "x-platform",
-        "x-app-version",
-        "x-device-id"
+        "x-app-version"
       ]
     },
     "querystring": {
@@ -4094,8 +4091,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "required": [
         "x-app-id",
         "x-platform",
-        "x-app-version",
-        "x-device-id"
+        "x-app-version"
       ]
     },
     "querystring": {
@@ -5221,8 +5217,7 @@ export const CONTRACT_ROUTE_SCHEMAS = {
       "required": [
         "x-app-id",
         "x-platform",
-        "x-app-version",
-        "x-device-id"
+        "x-app-version"
       ]
     }
   },

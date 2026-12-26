@@ -26768,8 +26768,8 @@ export interface operations {
                 "X-Channel"?: components["parameters"]["Channel"];
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
-                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
-                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description device_id issued by POST /v1/devices, when the device is registered. */
+                "X-Device-Id"?: components["parameters"]["OptionalDeviceId"];
             };
             path?: never;
             cookie?: never;
@@ -26840,8 +26840,8 @@ export interface operations {
                 "X-Channel"?: components["parameters"]["Channel"];
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
-                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
-                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description device_id issued by POST /v1/devices, when the device is registered. */
+                "X-Device-Id"?: components["parameters"]["OptionalDeviceId"];
             };
             path?: never;
             cookie?: never;
@@ -27007,8 +27007,8 @@ export interface operations {
                 "X-Channel"?: components["parameters"]["Channel"];
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
-                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
-                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description device_id issued by POST /v1/devices, when the device is registered. */
+                "X-Device-Id"?: components["parameters"]["OptionalDeviceId"];
             };
             path?: never;
             cookie?: never;
@@ -27115,8 +27115,8 @@ export interface operations {
                 "X-Channel"?: components["parameters"]["Channel"];
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
-                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
-                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description device_id issued by POST /v1/devices, when the device is registered. */
+                "X-Device-Id"?: components["parameters"]["OptionalDeviceId"];
             };
             path?: never;
             cookie?: never;
@@ -28074,8 +28074,8 @@ export interface operations {
                 "X-Channel"?: components["parameters"]["Channel"];
                 /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
                 "X-Trace-Id"?: components["parameters"]["TraceId"];
-                /** @description device_id issued by POST /v1/devices; anything else is 10402 (BR-ID-09). */
-                "X-Device-Id": components["parameters"]["DeviceId"];
+                /** @description device_id issued by POST /v1/devices, when the device is registered. */
+                "X-Device-Id"?: components["parameters"]["OptionalDeviceId"];
             };
             path?: never;
             cookie?: never;
