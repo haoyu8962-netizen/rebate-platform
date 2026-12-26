@@ -221,6 +221,8 @@ it('[AC-ADMUI-FIX-money-out#17] 解除暂停：写入回了 200 但应答读不�
   press(t.pause.submits.resume);
   pass();
   await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
+  expect(shown(t.pause.unreadable)).toBe(1);
+  expect(shown(t.pause.failed)).toBe(0);
 
   custom.mockResolvedValueOnce(switches(false));
   press(t.pause.submits.resume);

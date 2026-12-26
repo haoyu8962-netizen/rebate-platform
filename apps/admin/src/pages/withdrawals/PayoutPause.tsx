@@ -119,6 +119,7 @@ export function PauseEntryButton(props: {
 function failureNotice(cause: unknown): string {
   if (!(cause instanceof AdminApiError)) return t.failed;
   if (cause.kind === 'network') return t.network;
+  if (cause.kind === 'parse' || cause.kind === 'http') return t.unreadable;
   if (cause.code === 10403) return t.forbidden;
   if (cause.code === 20001) return t.invalid;
   return t.failed;

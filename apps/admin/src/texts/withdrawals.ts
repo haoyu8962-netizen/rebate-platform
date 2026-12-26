@@ -747,6 +747,7 @@ export const withdrawalsTexts = {
     forbidden: '无权限执行此操作（需要 switch.payout 或 switch.all 权限点）',
     invalid: '提交内容有误，请检查后重试',
     network: '网络错误，请检查网络后重试；未确认前不会重复提交',
+    unreadable: '服务器的应答读不出来，请先核对开关状态',
     failed: '提交失败，请稍后重试',
   },
   /**
