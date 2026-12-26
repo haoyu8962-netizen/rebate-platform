@@ -45,10 +45,10 @@ x-mounts:
       target: /run/couli-keys,
       read_only: true,
     }
-  - &kms {
+  - &secrets {
       type: bind,
-      source: '${COULI_PROD_ROOT:-}/etc/couli-prod/kms-app',
-      target: /run/couli-kms,
+      source: '${COULI_PROD_ROOT:-}/etc/couli-prod/secrets-app',
+      target: /run/couli-secrets,
       read_only: true,
     }
 
@@ -67,7 +67,7 @@ services:
     volumes:
       - *ca
       - *keys
-      - *kms
+      - *secrets
       # Signing keys: api only.
       - {
           type: bind,
@@ -98,7 +98,7 @@ services:
     volumes:
       - *ca
       - *keys
-      - *kms
+      - *secrets
       - {
           type: bind,
           source: '${COULI_PROD_ROOT:-}/etc/couli-prod/jwt-pub',
@@ -120,7 +120,7 @@ services:
     command: [node, '--import', ./infra/staging/boot.mjs, apps/api/dist/main.worker.js]
     environment: { <<: *env, METRICS_HOST: '0.0.0.0', METRICS_PORT: '9562' }
     ports: ['127.0.0.1:9562:9562']
-    volumes: [*ca, *keys, *kms]
+    volumes: [*ca, *keys, *secrets]
     healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, worker] }
     cpus: '0.5'
     mem_limit: 640m
@@ -135,12 +135,12 @@ services:
       METRICS_HOST: '0.0.0.0'
       METRICS_PORT: '9563'
     ports: ['127.0.0.1:3202:3202', '127.0.0.1:9563:9563']
-    volumes: [*ca, *keys, *kms]
+    volumes: [*ca, *keys, *secrets]
     healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, http, '3202'] }
     cpus: '0.5'
     mem_limit: 320m
 
-  # BR-WDR-13: own uid, own database role, own KMS credential, own network with an outbound
+  # BR-WDR-13: own uid, own database role, own secret directory, own network with an outbound
   # allowlist (firewall/), no published port. Never gets app.env, Redis or a signing key.
   payout:
     <<: *image
@@ -160,8 +160,8 @@ services:
         }
       - {
           type: bind,
-          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/kms-payout',
-          target: /run/couli-kms,
+          source: '${COULI_PROD_ROOT:-}/etc/couli-prod/secrets-payout',
+          target: /run/couli-secrets,
           read_only: true,
         }
     healthcheck: { <<: *health, test: [CMD, node, infra/prod/healthcheck.mjs, payout] }

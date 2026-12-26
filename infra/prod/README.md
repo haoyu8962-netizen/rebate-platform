@@ -10,13 +10,16 @@
 
 | 缺什么 | 谁做 |
 | --- | --- |
-| 阿里云 KMS：主密钥、`couli/prod/...` 凭据、两个 RAM 用户（应用一个、打款一个） | 负责人（花钱） |
+| 字段主密钥的离线加密备份（§4 第 6 步） | 负责人 |
+| 淘宝、京东、拼多多、大淘客的正式密钥文件 | 负责人 |
 | 备份用的 OSS 私有 bucket 和只能读写它的 RAM 用户 | 负责人（花钱） |
 | 单独的数据盘，挂在 `/data/couli-prod` | 负责人（花钱）；不加要显式设 `COULI_PROD_ALLOW_SYSTEM_DISK=1` |
 | 京东、拼多多、淘宝的 `config/union-endpoints/*.json` 改成 live；购买跳转放行表 | 另开任务，经真实验证后改 |
 | 生产域名解析；短信签名与模板；客服链接 | 负责人 |
 
 `payout` 只能是演练模式（`dry_run`）：和别的系统同机期间，`preflight.sh` 拒绝 `live`。拿到这台机器 root 的人能动所有东西，隔离挡不住。
+
+**内测期不用阿里云 KMS**（负责人 2026-12-26 定，规划 `docs/changes/20261226-生产内测密钥改用服务器文件.md`）：原来放 KMS 的内容改放服务器上只有对应容器读得到的目录，由 `KMS_SECRET_DIR` 指定。打款密钥一律不放这里，程序也不从这里读；打款转真之前必须换成真正的 KMS。
 
 ## 2. 两套不重叠的地方
 
@@ -37,10 +40,11 @@
 | 文件 | 作用 |
 | --- | --- |
 | `init-node.sh` | 首次准备：生成口令、证书、签名密钥，起数据库和 Redis，写配置文件 |
+| `init-keys.sh` | 生成字段主密钥和两份密钥环，只能跑一次 |
 | `preflight.sh` | 发布前检查，只读 |
 | `deploy.sh` | 发布与回退 |
 | `smoke.sh` | 冒烟：健康检查，并核对 `/v1/config` 的签名 |
-| `backup/` | 备份、恢复演练 |
+| `backup/` | 数据库备份、恢复演练；`backup-keys.sh` 备份主密钥 |
 | `firewall/` | 容器出入站规则 |
 | `check.sh` | 每 2 分钟查容器、备份、磁盘、内存，可推企业微信 |
 | `caddy/`、`systemd/`、`data/`、`sql/` | 入口、定时任务、数据库、首次配置 |
@@ -55,9 +59,11 @@
 4. 备份：照 `backup/pgbackrest.conf.example` 写 `/etc/couli-prod/pgbackrest/pgbackrest.conf`。**加密口令另存一份离线的，丢了所有备份都打不开。**
 5. 初始化：`COULI_BOOTSTRAP=/opt/couli/bootstrap ./init-node.sh --production`。
 6. 密钥文件（属主照写，文件 400、目录 500）：
-   - `kms-app/access-key.json`（20001）、`kms-payout/access-key.json`（20002）：两个不同的 RAM 用户，格式 `{"access_key_id": "...", "access_key_secret": "..."}`；
-   - `config-sign/es256.pem`（20001）：当前那把配置签名私钥，备用的不放；它的公钥放 `config-sign.pub.pem`，必须是三端包里内置的那把；
-   - `keys/` 的两个 keyring：用后端镜像跑 `apps/api/scripts/keyring-init-kms.ts` 各生成一次（20001），同一份再放进 `keys-payout/`（20002）。**生成后不能重做，否则已加密的数据打不开。**
+   - 字段主密钥和密钥环：`./init-keys.sh <版本> --production` 生成并放好（应用、打款各一份）。**只能做一次，重做会让已加密的数据打不开。**
+   - 备份主密钥：`./backup/backup-keys.sh create <文件>`，按提示设口令。把文件拷离服务器，口令另存一处；再把拷出去的那份拿回来，跑 `./backup/backup-keys.sh confirm <文件>`。没确认过，`preflight.sh` 不放行。**主密钥和备份都丢了，手机号、实名、收款账号就再也解不开，数据库备份也一样。**
+   - `secrets-app/union/` 下四个联盟密钥（20001），每个文件只放密钥本身：`pdd/client-secret`、`taobao/app-secret`、`jd/app-secret`、`dataoke/app-secret`；
+   - `secrets-payout/`（20002）只有主密钥，别的都不放；
+   - `config-sign/es256.pem`（20001）：当前那把配置签名私钥，备用的不放；它的公钥放 `config-sign.pub.pem`，必须是三端包里内置的那把。
 7. 填完 `/etc/couli-prod/app.env`、`payout.env` 里的空项，跑 `./preflight.sh <版本>` 直到没有问题。
 8. 第一次 `./deploy.sh <版本> --production` 会在迁移后停下，提示缺客户端配置。执行一次（填真实值）：
 
@@ -91,7 +97,8 @@
 | 客服链接能打开 | 负责人 | App 里点一次 | 同上 |
 | 协议版本 `legal.*` 与已发布的协议一致 | 负责人 | 后台配置页对照协议页 | 同上 |
 | 最低版本要求没有挡住已上架的包 | 代理给值，负责人确认 | 用已上架的包打开一次 | 同上 |
-| 应用的 KMS 凭据取不到打款密钥 | 负责人 | 用应用那份凭据取打款凭据，应被拒绝 | 同上 |
+| 打款容器读不到联盟密钥，应用和打款的密钥目录互不可见 | 负责人 | 在两个容器里各列一次 `/run/couli-secrets` | 同上 |
+| 主密钥备份能打开 | 负责人 | `backup-keys.sh confirm` | 同上 |
 | staging 连不到生产库、打款连不到名单外地址 | 负责人 | 在对应容器里各试一次 | 同上 |
 | 恢复演练通过 | 负责人 | §6 | 私有库演练记录 |
 | 告警能收到 | 负责人 | 停一个容器，等 2–4 分钟 | 私有库上线清单 |
@@ -102,5 +109,6 @@
 
 - 用真实后端镜像，但环境改成 staging、密钥用本地文件、备份放本地目录，跑通了初始化、缺配置时停下、发布、坏版本自动回退、恢复演练。演练时账务表是空的，只证明能恢复，没证明有账时不变量照样过。
 - 防火墙规则在隔离的网络环境里逐条发包核对过。
-- 用 `APP_ENV=prod` 和假凭据启动过五个进程：配置检查都通过；api、stream、worker、admin 停在联盟接口不是 live，payout 停在字段密钥（要真实 KMS）。
-- **没有试过**：真实 KMS、OSS、`APP_ENV=prod` 下完整启动、生产域名证书、企业微信推送、`couliprod.slice` 限额、压测。
+- 密钥改用服务器文件后，又用 `APP_ENV=prod` 和假凭据走了一遍：初始化、生成密钥、没备份主密钥时被拦、备份与核对、发布、9 项冒烟，五个进程都健康。为了能启动，试跑镜像把三家联盟的地址换成了连不通的假地址，并切断了外部域名解析。
+- 同一次还核对了：打款容器只看得到主密钥；主密钥换成别的就起不来；`PAYOUT_MODE=live` 时发布前检查拒绝，绕过检查直接启动，进程也拒绝。
+- **没有试过**：真实的联盟、短信、OSS、生产域名证书、企业微信推送、`couliprod.slice` 限额、压测。

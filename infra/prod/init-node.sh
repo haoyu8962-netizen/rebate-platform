@@ -19,7 +19,7 @@ refuse() { echo "[init] refused: $*" >&2; exit 2; }
 [[ ! -e "$COULI_PROD_DATA/pg" && ! -e "$COULI_PROD_DATA/redis" ]] || refuse "$COULI_PROD_DATA already holds data"
 [[ -d "$COULI_PROD_DATA" ]] || refuse "$COULI_PROD_DATA does not exist (mount the data disk there)"
 [[ -s "$ETC/pgbackrest/pgbackrest.conf" ]] || refuse "$ETC/pgbackrest/pgbackrest.conf is missing"
-if grep -v '^#' "$ETC/pgbackrest/pgbackrest.conf" | grep -q '<'; then refuse 'pgbackrest.conf still has <...> to fill in'; fi
+if [[ "$(grep -v '^#' "$ETC/pgbackrest/pgbackrest.conf")" == *'<'* ]]; then refuse 'pgbackrest.conf still has <...> to fill in'; fi
 [[ -s "$BOOTSTRAP/roles.sql" && -s "$BOOTSTRAP/extensions.sql" ]] || refuse "$BOOTSTRAP is incomplete"
 docker image inspect couli-prod-pg:18-pgbackrest-2.60.2 redis:7.4.11-alpine > /dev/null 2>&1 || refuse 'the database or redis image is not loaded'
 if [[ -z "$COULI_PROD_ROOT" ]]; then nft list table inet couli_prod_iso > /dev/null 2>&1 || refuse 'the firewall is not loaded'; fi
@@ -59,7 +59,7 @@ psql_su -d postgres <<< 'CREATE DATABASE couli OWNER couli_migrator; REVOKE CONN
 psql_su -d couli < "$BOOTSTRAP/extensions.sql"
 
 echo '[init] signing keys and env files'
-install -d -m 700 "$ETC"/{jwt,jwt-pub,config-sign,keys,keys-payout,kms-app,kms-payout}
+install -d -m 700 "$ETC"/{jwt,jwt-pub,config-sign,keys,keys-payout,secrets-app,secrets-payout}
 install -d -m 755 "$ETC/agent-prompts"
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$ETC/jwt/es256.pem" 2> /dev/null
 openssl pkey -in "$ETC/jwt/es256.pem" -pubout -out "$ETC/jwt-pub/es256.pub.pem"
@@ -67,16 +67,13 @@ date +prod-%Y-%m | tee "$ETC/jwt/key-id" > "$ETC/jwt-pub/key-id"
 own 20001:20001 "$ETC/jwt"
 own 20001:20001 "$ETC/jwt-pub"
 url() { printf 'postgres://couli_%s:%s@couli-prod-pg:5432/couli?sslmode=verify-ca&sslrootcert=/etc/pki/ca.crt' "$1" "${PASSWORD[$1]}"; }
-kms() { cat << 'KMS'
+key_settings() { cat << 'KEYS'
 FIELD_KEY_PROVIDER=kms
 FIELD_KEYRING_FILE=/run/couli-keys/keyring.json
 PRIOR_IDENTITY_KEY_PROVIDER=kms
 PRIOR_IDENTITY_KEYRING_FILE=/run/couli-keys/prior-identity-keyring.json
-KMS_REGION_ID=cn-shanghai
-KMS_ENDPOINT=
-KMS_KEY_ID=
-KMS_ACCESS_KEY_FILE=/run/couli-kms/access-key.json
-KMS
+KMS_SECRET_DIR=/run/couli-secrets
+KEYS
 }
 # Every production process refuses to start without it, payout included; one value for all.
 HASH_KEY="$(openssl rand -hex 32)"
@@ -85,7 +82,7 @@ HASH_KEY="$(openssl rand -hex 32)"
   echo "DATABASE_READ_URL=$(url readonly)"
   echo "DATABASE_MAINT_URL=$(url maint)"
   echo "REDIS_URL=redis://:$REDIS_PASSWORD@couli-prod-redis:6379"
-  kms
+  key_settings
   echo "ADMIN_TOKEN_SIGNING_KEY=$(openssl rand 32 | basenc --base64url | tr -d '=\n')"
   echo "AGENT_USER_HASH_KEY=$HASH_KEY"
   cat << 'APP'
@@ -106,7 +103,7 @@ SMS_SIGN_NAME=
 SMS_TEMPLATE_VERIFY_CODE=
 APP
 } > "$ETC/app.env"
-{ echo "DATABASE_URL=$(url payout)"; kms; echo "AGENT_USER_HASH_KEY=$HASH_KEY"; echo 'PAYOUT_MODE=dry_run'; } > "$ETC/payout.env"
+{ echo "DATABASE_URL=$(url payout)"; key_settings; echo "AGENT_USER_HASH_KEY=$HASH_KEY"; echo 'PAYOUT_MODE=dry_run'; } > "$ETC/payout.env"
 echo "MIGRATOR_DATABASE_URL=$(url migrator)&uselibpqcompat=true" > "$ETC/migrator.env"
 chmod 400 "$ETC/ca"/*
-echo '[init] done; preflight.sh lists what is still to be filled in'
+echo '[init] done; next init-keys.sh, then preflight.sh lists what is still to be filled in'

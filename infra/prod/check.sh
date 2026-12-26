@@ -35,7 +35,8 @@ if [[ "$TEXT" != "$(cat "$LAST" 2> /dev/null)" || ( -n "$TEXT" && -n "$(find "$L
   if [[ -s "$WEBHOOK" ]]; then
     body="$(printf '凑狸生产检查\n%s' "${TEXT:-已恢复正常}" | python3 -c 'import json,sys; print(json.dumps({"msgtype":"text","text":{"content":sys.stdin.read()}}))')"
     # The address goes in through stdin so that it never shows in the process list.
-    printf 'url = "%s"\n' "$(cat "$WEBHOOK")" | curl -fsS -m 10 -K - -H 'content-type: application/json' -d "$body" 2> /dev/null | grep -q '"errcode":0' || SENT=0
+    REPLY_BODY="$(printf 'url = "%s"\n' "$(cat "$WEBHOOK")" | curl -fsS -m 10 -K - -H 'content-type: application/json' -d "$body" 2> /dev/null)" || SENT=0
+    [[ "$REPLY_BODY" == *'"errcode":0'* ]] || SENT=0
   fi
   # A push that failed is tried again on the next run.
   [[ "$SENT" == 0 ]] || printf '%s' "$TEXT" > "$LAST"

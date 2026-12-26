@@ -23,12 +23,16 @@ owned() { # PATH UID
 }
 for f in app.env payout.env migrator.env; do owned "$ETC/$f" "$(id -u)"; done
 [[ -s "$ETC/pki/ca.crt" ]] || problem "$ETC/pki/ca.crt is missing"
-for f in keys/keyring.json keys/prior-identity-keyring.json kms-app/access-key.json jwt/es256.pem jwt/key-id jwt-pub/es256.pub.pem jwt-pub/key-id config-sign/es256.pem; do owned "$ETC/$f" 20001; done
-for f in keys-payout/keyring.json keys-payout/prior-identity-keyring.json kms-payout/access-key.json; do owned "$ETC/$f" 20002; done
+for f in keys/keyring.json keys/prior-identity-keyring.json secrets-app/master.key secrets-app/union/{pdd/client-secret,taobao/app-secret,jd/app-secret,dataoke/app-secret} jwt/es256.pem jwt/key-id jwt-pub/es256.pub.pem jwt-pub/key-id config-sign/es256.pem; do owned "$ETC/$f" 20001; done
+for f in keys-payout/keyring.json keys-payout/prior-identity-keyring.json secrets-payout/master.key; do owned "$ETC/$f" 20002; done
 [[ -d "$ETC/agent-prompts" ]] || problem "$ETC/agent-prompts is missing (may be empty)"
 owned "$ETC/pgbackrest/pgbackrest.conf" 999
-if [[ -f "$ETC/kms-app/access-key.json" ]] && cmp -s "$ETC/kms-app/access-key.json" "$ETC/kms-payout/access-key.json"; then
-  problem 'payout and the other processes must not share one KMS credential (BR-WDR-13)'
+# payout opens the field keyrings and needs nothing else; no transfer credential may lie on this host.
+[[ -z "$(find "$ETC/secrets-payout" -mindepth 1 ! -name master.key 2> /dev/null)" ]] || problem "$ETC/secrets-payout may hold master.key only (BR-WDR-13)"
+[[ ! -e "$ETC/secrets-app/payout" ]] || problem "$ETC/secrets-app must not hold payout credentials (BR-WDR-13)"
+# Without KMS this file is the only way to read the encrypted data, database backups included.
+if [[ -s "$ETC/secrets-app/master.key" && "$(cat "$ETC/keys-backup.sha256" 2> /dev/null)" != "$(sha256sum < "$ETC/secrets-app/master.key" | cut -d' ' -f1)" ]]; then
+  problem 'the offline backup of the keys is not confirmed (backup/backup-keys.sh, README section 4)'
 fi
 
 # --- variables the processes refuse to start without, and those prod must not have
@@ -39,9 +43,9 @@ if [[ -f "$APP" && -f "$PAY" ]]; then
     SMS_ACCESS_KEY_ID SMS_ACCESS_KEY_SECRET SMS_SIGN_NAME SMS_TEMPLATE_VERIFY_CODE; do need "$APP" "$n"; done
   need "$PAY" DATABASE_URL
   for f in "$APP" "$PAY"; do
-    for n in KMS_REGION_ID KMS_ENDPOINT KMS_KEY_ID KMS_ACCESS_KEY_FILE AGENT_USER_HASH_KEY FIELD_KEYRING_FILE PRIOR_IDENTITY_KEYRING_FILE; do need "$f" "$n"; done
+    for n in KMS_SECRET_DIR AGENT_USER_HASH_KEY FIELD_KEYRING_FILE PRIOR_IDENTITY_KEYRING_FILE; do need "$f" "$n"; done
     for n in FIELD_KEY_PROVIDER PRIOR_IDENTITY_KEY_PROVIDER; do [[ "$(value "$f" "$n")" == kms ]] || problem "$n must be kms in $f"; done
-    forbid "$f" KMS_RAM_ROLE 'an instance role is readable by every program on this shared host'
+    for n in KMS_REGION_ID KMS_ENDPOINT KMS_KEY_ID KMS_RAM_ROLE KMS_ACCESS_KEY_FILE; do forbid "$f" "$n" 'the secret directory stands in for KMS'; done
     forbid "$f" CLOCK_NOW 'prod uses the real clock'
     forbid "$f" APP_ENV 'compose.yaml sets it'
     for n in STAGING_TEST_PHONES STAGING_TEST_SMS_CODE_FILE STAGING_TEST_REALNAME_USER_IDS UNION_ENDPOINT_OVERRIDE_DIR PAY_CHANNEL_IMPL PAY_ALIPAY_GATEWAY; do forbid "$f" "$n" 'staging only'; done
@@ -80,7 +84,7 @@ USED="$(df --output=pcent / | tail -n 1 | tr -dc 0-9)"
 [[ "$USED" -lt 80 ]] || problem "system disk is ${USED}% full"
 AVAILABLE="$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)"
 # A first release starts 2304 MB of limits; a later one reuses what the running processes hold.
-if ! docker ps --format '{{.Names}}' | grep -q '^couli-prod-api'; then
+if [[ "$(docker ps --format '{{.Names}}')" != *couli-prod-api* ]]; then
   [[ "$AVAILABLE" -ge 2560 ]] || problem "only ${AVAILABLE} MB memory available, 2560 needed: stop staging first"
 fi
 

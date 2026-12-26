@@ -15,6 +15,11 @@
 //   KMS_ACCESS_KEY_FILE: set only one`; one of the other three missing → `KMS_REGION_ID, KMS_ENDPOINT,
 //   KMS_KEY_ID, KMS_ACCESS_KEY_FILE: must be set together`; the endpoint problem below; a path that
 //   is not absolute → `KMS_ACCESS_KEY_FILE: must be an absolute path`.
+// - KMS_SECRET_DIR (owner's decision of 2026-12-26: no KMS during the closed beta): an absolute path of
+//   a directory on the node that stands in for KMS (../kms/secret-dir.ts). prod only and alone; it
+//   never provides the payout transfer credentials, so PAYOUT_MODE=live still needs the real KMS.
+//   Any other KMS_* set too → `KMS_SECRET_DIR: must be the only KMS_* variable set`; staging →
+//   `KMS_SECRET_DIR: is only for APP_ENV=prod`; not absolute → `KMS_SECRET_DIR: must be an absolute path`.
 // - KMS_ENDPOINT is a host name only (no scheme, path or port) ending in .aliyuncs.com, otherwise
 //   `KMS_ENDPOINT: must be a host name ending in .aliyuncs.com`.
 // loadConfig: `AppConfig.kms` is optional and the key is absent when kms is null; these problems
@@ -30,11 +35,17 @@ export interface KmsConfig {
   readonly ramRole: string;
   /** Absent with the RAM role. */
   readonly accessKeyFile?: string;
+  /** The directory that stands in for KMS; the fields above are then '' but for keyId. */
+  readonly secretDir?: string;
 }
 
 const SHARED_NAMES = ['KMS_REGION_ID', 'KMS_ENDPOINT', 'KMS_KEY_ID'] as const;
 const ROLE = 'KMS_RAM_ROLE';
 const FILE = 'KMS_ACCESS_KEY_FILE';
+const DIR = 'KMS_SECRET_DIR';
+
+/** key_id of the keyrings wrapped with the directory's master key: a staging (`local`) one never opens. */
+export const SECRET_DIR_KEY_ID = 'prod-secret-dir';
 
 // Whole labels only, so nothing can sit in front of the suffix (`x#.aliyuncs.com` reaches x).
 const ENDPOINT = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+aliyuncs\.com$/i;
@@ -45,11 +56,13 @@ const value = (env: Readonly<Record<string, string | undefined>>, name: string):
 /**
  * The shared variables and a credential source are set: prod then keeps the public ids of the union
  * credentials. Both sources at once count as set, so that readKmsConfig's problem is the only one.
+ * The directory that stands in for KMS counts as set by itself.
  */
 export function kmsVariablesSet(env: Readonly<Record<string, string | undefined>>): boolean {
   return (
-    SHARED_NAMES.every((name) => value(env, name) !== '') &&
-    (value(env, ROLE) !== '' || value(env, FILE) !== '')
+    value(env, DIR) !== '' ||
+    (SHARED_NAMES.every((name) => value(env, name) !== '') &&
+      (value(env, ROLE) !== '' || value(env, FILE) !== ''))
   );
 }
 
@@ -57,8 +70,9 @@ export function readKmsConfig(
   appEnv: AppEnv,
   env: Readonly<Record<string, string | undefined>>,
 ): { readonly kms: KmsConfig | null; readonly problems: readonly string[] } {
-  const anySet = [...SHARED_NAMES, ROLE, FILE].some((name) => value(env, name) !== '');
-  if (!anySet) return { kms: null, problems: [] };
+  const secretDir = value(env, DIR);
+  const anyKms = [...SHARED_NAMES, ROLE, FILE].some((name) => value(env, name) !== '');
+  if (!anyKms && secretDir === '') return { kms: null, problems: [] };
   if (appEnv === 'local' || appEnv === 'test') {
     return {
       kms: null,
@@ -66,6 +80,23 @@ export function readKmsConfig(
         `KMS_*: must not be set when APP_ENV=${appEnv} (local and test never load real keys)`,
       ],
     };
+  }
+  if (secretDir !== '') {
+    if (appEnv !== 'prod') return { kms: null, problems: [`${DIR}: is only for APP_ENV=prod`] };
+    if (anyKms) {
+      return { kms: null, problems: [`${DIR}: must be the only KMS_* variable set`] };
+    }
+    if (!posix.isAbsolute(secretDir)) {
+      return { kms: null, problems: [`${DIR}: must be an absolute path`] };
+    }
+    const kms: KmsConfig = {
+      regionId: '',
+      endpoint: '',
+      keyId: SECRET_DIR_KEY_ID,
+      ramRole: '',
+      secretDir,
+    };
+    return { kms: Object.freeze(kms), problems: [] };
   }
   const ramRole = value(env, ROLE);
   const accessKeyFile = value(env, FILE);
