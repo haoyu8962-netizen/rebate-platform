@@ -36,10 +36,12 @@ function compareText(a: string, b: string): number {
  * 重读一次 → 回滚到保存点（含末块：重读完成之后、函数返回之前）。全部块完成后返回要逐单校验的行（顺序同第一次读）：
  * - 已上锁的单换成所在块锁内重读到的行（重读里已不在的，本轮不记结果、不入批）；
  * - 没上锁的单（第一次读里不是候选）：B2-04re r2（BR-FUND-04 ⑫）按取到平台排他锁之后的状态来——用最后一次块内
- *   重读（一定在调用方取到平台排他锁之后）里同键的行替换，但只在替换后它仍不是候选时才替换；替换后会变成候选的、
- *   或重读里已没有这张单的，沿用第一次读的行（没上订单键锁的单绝不能写成首次入账明细）。
+ *   重读（一定在调用方取到平台排他锁之后）里同键的行替换，但只在替换后它仍不是候选时才替换；替换后会变成候选的，
+ *   沿用第一次读的行（没上订单键锁的单绝不能写成首次入账明细）。重读里已没有这张单的不要：来源读口带 skipFinished
+ *   时那就是等锁期间办完了（例如旧批次刚入账），拿第一次读的旧状态会多计暂缓数或登记假差错单。
  * 没有候选时不开保存点、不取锁，经 `reread` 补做一次来源读（调用方已取到平台排他锁），按同一规则替换。
- * 重读里新出现、第一次读里没有的单一律不理会。
+ * 重读里新出现、第一次读里没有的单：有订单行且不是候选的接在后面（来源读口带 skipFinished 时，第一次读略去的办完的
+ * 单可能在两次读之间新开了补记义务、或来了结算行，⑫ 与差错登记本轮就要看到）；其余（没上订单键锁的候选、没有订单行的）不理会。
  */
 export async function lockAndReread(
   first: readonly BillSourceRow[],
@@ -82,11 +84,15 @@ export async function lockAndReread(
   for (const row of first) {
     if (!locked.has(row.orderKey)) {
       const again = afterGate.get(row.orderKey);
-      rows.push(again !== undefined && !isCandidate(again) ? again : row);
+      if (again !== undefined) rows.push(isCandidate(again) ? row : again);
       continue;
     }
     const again = latest.get(row.orderKey);
     if (again !== undefined) rows.push(again);
+  }
+  const known = new Set(first.map((row) => row.orderKey));
+  for (const [key, row] of afterGate) {
+    if (!known.has(key) && row.order !== null && !isCandidate(row)) rows.push(row);
   }
   return rows;
 }

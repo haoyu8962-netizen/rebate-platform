@@ -114,6 +114,13 @@ const RAW_SQL_ALLOWLIST: Readonly<Record<string, readonly { sql: string; use: st
         'NULL::timestamptz AS settled_at, NULL::bigint AS settle_commission_fen ' +
         'FROM app.orders AS o ' +
         'WHERE o.app_id = ${input.appId} AND o.platform = ${input.platform} ' +
+        'AND NOT (${skipFinished}::boolean AND ( ' +
+        "(o.rebate_status = 'CREDITED' AND NOT EXISTS ( " +
+        'SELECT 1 FROM app.beneficiary_credits AS c ' +
+        "WHERE c.app_id = o.app_id AND c.order_id = o.order_id AND c.status = 'open' )) " +
+        "OR (o.rebate_status IN ('ESTIMATED', 'VOID', 'CLAWED_BACK') AND NOT EXISTS ( " +
+        'SELECT 1 FROM app.order_settlements AS e ' +
+        'WHERE e.app_id = o.app_id AND e.order_id = o.order_id )) )) ' +
         'UNION ALL ' +
         "SELECT 'settlement' AS kind, s.order_id::text AS order_id, k.platform, k.sub_order_id, " +
         'NULL::text, NULL::text, NULL::boolean, NULL::boolean, NULL::integer, ' +
@@ -121,8 +128,13 @@ const RAW_SQL_ALLOWLIST: Readonly<Record<string, readonly { sql: string; use: st
         'FROM app.order_settlements AS s ' +
         'INNER JOIN app.order_keys AS k ON k.app_id = s.app_id AND k.order_id = s.order_id ' +
         'WHERE s.app_id = ${input.appId} AND k.platform = ${input.platform} ' +
+        'AND NOT (${skipFinished}::boolean AND EXISTS ( ' +
+        'SELECT 1 FROM app.orders AS f ' +
+        "WHERE f.app_id = s.app_id AND f.order_id = s.order_id AND f.rebate_status = 'CREDITED' " +
+        'AND NOT EXISTS ( SELECT 1 FROM app.beneficiary_credits AS c ' +
+        "WHERE c.app_id = f.app_id AND c.order_id = f.order_id AND c.status = 'open' ) )) " +
         'ORDER BY kind, order_id, seq',
-      use: '来源读口：orders 与 order_settlements 同一条语句（FU-B204ZD-SNAPSHOT），只读这两张表与 order_keys',
+      use: '来源读口：orders 与 order_settlements 同一条语句（FU-B204ZD-SNAPSHOT），只读这两张表、order_keys 与 beneficiary_credits（略去办完的单）',
     },
   ],
 };

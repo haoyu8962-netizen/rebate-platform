@@ -43,6 +43,12 @@ function setup(options: {
   readonly clock?: FixedClock;
   /** 自定义 config 读口（第三个参数：是否已见过平台共享锁）；给了就取代 offAfterGate 的缺省读口。 */
   readonly config?: (app: string, key: string, gateSeen: boolean) => Promise<unknown>;
+  /** 每条语句（以及 BEGIN / COMMIT / ROLLBACK）执行时先问它：回错误则该步失败，回 0n 则命中 0 行。 */
+  readonly fault?: (step: string) => Error | 0n | undefined;
+  /** 入账端口取到订单键锁之后调用；抛错即这张单入账失败。 */
+  readonly onCredit?: (orderId: string) => void;
+  /** 快照检查的读口（缺省恒为 complete）。 */
+  readonly snapshot?: (accountingDate: string) => void;
 }) {
   const log: Entry[] = [];
   let gateSeen = false;
@@ -52,6 +58,9 @@ function setup(options: {
     executeQuery<R>(compiled: CompiledQuery): Promise<QueryResult<R>> {
       const text = compiled.sql.trim();
       log.push({ sql: text, params: compiled.parameters });
+      const fault = options.fault?.(text);
+      if (fault instanceof Error) return Promise.reject(fault);
+      if (fault === 0n) return Promise.resolve(result([], 0n));
       if (text === GATE_SHARED) {
         gateSeen = true;
         return Promise.resolve(result([]));
@@ -105,18 +114,17 @@ function setup(options: {
       throw new Error('not used');
     },
   };
+  const step = async (name: string) => {
+    log.push(name);
+    const fault = options.fault?.(name);
+    if (fault instanceof Error) throw fault;
+  };
   const driver: Driver = {
     init: async () => undefined,
     acquireConnection: async () => connection,
-    beginTransaction: async () => {
-      log.push('BEGIN');
-    },
-    commitTransaction: async () => {
-      log.push('COMMIT');
-    },
-    rollbackTransaction: async () => {
-      log.push('ROLLBACK');
-    },
+    beginTransaction: () => step('BEGIN'),
+    commitTransaction: () => step('COMMIT'),
+    rollbackTransaction: () => step('ROLLBACK'),
     releaseConnection: async () => undefined,
     destroy: async () => undefined,
   };
@@ -145,10 +153,14 @@ function setup(options: {
         return gateSeen && key === options.offAfterGate ? 'off' : 'on';
       },
     },
-    snapshotStatus: async () => ({ state: 'complete', snapshotId: 's-1', waitingComparable: true }),
+    snapshotStatus: async (_on, { accountingDate }) => {
+      options.snapshot?.(accountingDate);
+      return { state: 'complete', snapshotId: 's-1', waitingComparable: true };
+    },
     creditOrder: {
       credit: async (trx, input) => {
         await orderLock(trx, input.orderId);
+        options.onCredit?.(input.orderId);
         credits.push(input.orderId);
         return { outcome: 'credited' } as Awaited<
           ReturnType<BatchExecutorDependencies['creditOrder']['credit']>
@@ -419,4 +431,177 @@ it('[AC-B2-04re-UNIT#27] 取到共享锁后的复核：第一组两个开关都 
   expect(partialWrites(t)).toHaveLength(1);
   // 明细事务之前一组 + 锁后慢的一组 + 重读一组（以总开关那一次结束）。
   expect(t.reads).toEqual([AUTO, CREDIT_TB, AUTO, CREDIT_TB, AUTO]);
+});
+
+// B2-18e：接管只越过这张单自己的入账错误；明细事务里其余任何一步出错都立即终止本轮并原样抛出。
+const THREE: readonly ItemSpec[] = ['a', 'b', 'c'].map((sub) => ({
+  id: `i-${sub}`,
+  type: 'order',
+  sub,
+}));
+const WRITE_ITEM = /^update "app"\."settle_batch_items"/;
+const COUNT_CREDIT = /^update "app"\."settle_batches" set "credited_count"/;
+
+/** 跑一次接管，回它抛出的错误（没抛则为 undefined）。 */
+async function rejection(t: ReturnType<typeof setup>): Promise<unknown> {
+  return t.executor.run({ appId: APP, batchId: BATCH }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+/** 接管本身的 CAS 之外，没有任何改批次状态的写入（没有 DONE，也没有 PARTIAL）。 */
+function expectStillExecuting(t: ReturnType<typeof setup>) {
+  const moves = t.log.filter(
+    (e): e is { sql: string; params: readonly unknown[] } =>
+      typeof e !== 'string' && /^update "app"\."settle_batches" set "status" = \$1/.test(e.sql),
+  );
+  expect(moves.map((e) => e.params[0])).toEqual(['EXECUTING']);
+}
+
+const boom = new Error('not one order of the batch');
+/** 只在 setup 之后生效一次的错误：之后的明细若被执行就会成功，从而暴露「越过」。 */
+function once<T>(when: (step: string) => boolean, value: T): (step: string) => T | undefined {
+  let used = false;
+  return (step) => {
+    if (used || !when(step)) return undefined;
+    used = true;
+    return value;
+  };
+}
+
+const notTheOrders: readonly {
+  readonly name: string;
+  readonly options: () => Partial<Parameters<typeof setup>[0]>;
+  readonly message: string | RegExp;
+  readonly credits: readonly string[];
+}[] = [
+  {
+    name: '取平台共享锁失败',
+    options: () => ({ fault: once((s) => s === GATE_SHARED, boom) }),
+    message: boom.message,
+    credits: [],
+  },
+  {
+    name: '锁后读开关出普通错误',
+    options: () => {
+      let failed = false;
+      return {
+        config: async (_app, _key, gateSeen) => {
+          if (gateSeen && !failed) {
+            failed = true;
+            throw boom;
+          }
+          return 'on';
+        },
+      };
+    },
+    message: boom.message,
+    credits: [],
+  },
+  {
+    name: '明细行已被别人写过（命中 0 行）',
+    options: () => ({ fault: once((s) => WRITE_ITEM.test(s), 0n) }),
+    message: /already processed/,
+    credits: ['o-a'],
+  },
+  {
+    name: '批次已不在 EXECUTING，credited_count 命中 0 行',
+    options: () => ({ fault: once((s) => COUNT_CREDIT.test(s), 0n) }),
+    message: /credited_count not counted/,
+    credits: ['o-a'],
+  },
+  {
+    name: '提交前跨日检查读快照出错',
+    options: () => {
+      const clock = new FixedClock(new Date('2032-07-26T23:59:59+08:00'));
+      let failed = false;
+      return {
+        clock,
+        onCredit: () => clock.set('2032-07-27T00:01:00+08:00'),
+        snapshot: (d) => {
+          if (d !== '2032-07-26' || failed) return;
+          failed = true;
+          throw boom;
+        },
+      };
+    },
+    message: boom.message,
+    credits: ['o-a'],
+  },
+  {
+    name: '开事务失败',
+    options: () => ({ fault: once((s) => s === 'BEGIN', boom) }),
+    message: boom.message,
+    credits: [],
+  },
+  {
+    name: '提交失败',
+    options: () => ({ fault: once((s) => s === 'COMMIT', boom) }),
+    message: boom.message,
+    credits: ['o-a'],
+  },
+];
+
+for (const c of notTheOrders) {
+  it(`[AC-B2-18e-UNIT#1] 接管：${c.name} → 立即原样抛出，其后的明细本轮不处理，批次留在 EXECUTING`, async () => {
+    const t = setup({ platform: 'taobao', items: THREE, ...c.options() });
+
+    const error = await rejection(t);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(c.message);
+    if (c.message === boom.message) expect(error).toBe(boom);
+    expect(t.credits).toEqual(c.credits);
+    expect(itemTransactions(t).length).toBeLessThanOrEqual(1);
+    expectStillExecuting(t);
+  });
+}
+
+it('[AC-B2-18e-UNIT#2] 接管：单张订单入账失败照旧越过，其余订单入账，循环后原样抛出那个错误，批次留在 EXECUTING', async () => {
+  const bad = new Error('order a cannot be credited');
+  const t = setup({
+    platform: 'taobao',
+    items: THREE,
+    onCredit: (orderId) => {
+      if (orderId === 'o-a') throw bad;
+    },
+  });
+
+  expect(await rejection(t)).toBe(bad);
+  expect(t.credits).toEqual(['o-b', 'o-c']);
+  expect(itemTransactions(t).map((x) => x.end)).toEqual(['ROLLBACK', 'COMMIT', 'COMMIT']);
+  expectStillExecuting(t);
+});
+
+it('[AC-B2-18e-UNIT#3] 接管：先有坏单，后面一单取平台锁失败 → 抛后面这个错误，不再往下', async () => {
+  let gates = 0;
+  const t = setup({
+    platform: 'taobao',
+    items: THREE,
+    onCredit: () => {
+      throw new Error('order a cannot be credited');
+    },
+    fault: (s) => (s === GATE_SHARED && ++gates === 2 ? boom : undefined),
+  });
+
+  expect(await rejection(t)).toBe(boom);
+  expect(gates).toBe(2);
+  expect(t.credits).toEqual([]);
+  expectStillExecuting(t);
+});
+
+it('[AC-B2-18e-UNIT#4] 接管：坏单的回滚本身失败 → 连接状态不明，抛回滚的错误，不越过', async () => {
+  const t = setup({
+    platform: 'taobao',
+    items: THREE,
+    onCredit: (orderId) => {
+      if (orderId === 'o-a') throw new Error('order a cannot be credited');
+    },
+    fault: once((s) => s === 'ROLLBACK', boom),
+  });
+
+  expect(await rejection(t)).toBe(boom);
+  expect(t.credits).toEqual([]);
+  expectStillExecuting(t);
 });
