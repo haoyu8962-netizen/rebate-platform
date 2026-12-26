@@ -36,9 +36,6 @@ export const rules: Record<string, { tier: Tier; permissions: string[]; when?: s
   adminResolveAppeal: { tier: 'sudo', permissions: ['risk.freeze'] },
   closeAdminReconDiff: { tier: 'sudo', permissions: ['fund.recon'] },
   adminSaveAdminPermissions: { tier: 'strict', permissions: [] },
-  adminChangeMyVerifyPhone: { tier: 'strict', permissions: [] },
-  adminResetAdminTotp: { tier: 'strict', permissions: [] },
-  adminRegenerateAdminInitialPassword: { tier: 'strict', permissions: [] },
   adminCreateAdjustment: { tier: 'strict', permissions: ['fund.adjust'] },
   adminApproveAdjustment: { tier: 'strict', permissions: ['fund.adjust'] },
   adminApproveBadDebtWriteoff: { tier: 'strict', permissions: ['fund.writeoff'] },
@@ -51,6 +48,9 @@ export const rules: Record<string, { tier: Tier; permissions: string[]; when?: s
   adminBatchUpdateConfigItems: { tier: 'strict', permissions: ['config.business'], when: CAP_KEYS },
   adminUpdateConfigItem: { tier: 'strict', permissions: ['config.business'], when: CAP_KEYS },
   adminRollbackConfigItem: { tier: 'strict', permissions: ['config.business'], when: CAP_KEYS },
+  adminChangeMyVerifyPhone: { tier: 'strict', permissions: [] },
+  adminResetAdminTotp: { tier: 'strict', permissions: [] },
+  adminRegenerateAdminInitialPassword: { tier: 'strict', permissions: [] },
 };
 export const conditionalRequests = [
   'adminCreateExport',

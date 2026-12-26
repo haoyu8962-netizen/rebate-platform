@@ -32,9 +32,6 @@ const sudoOperations = [
 ];
 const strictOperations = [
   'adminSaveAdminPermissions',
-  'adminChangeMyVerifyPhone',
-  'adminResetAdminTotp',
-  'adminRegenerateAdminInitialPassword',
   'adminCreateAdjustment',
   'adminApproveAdjustment',
   'adminApproveBadDebtWriteoff',
@@ -44,6 +41,11 @@ const strictOperations = [
   'adminUpdateConfigItem',
   'adminRollbackConfigItem',
 ];
+strictOperations.push(
+  'adminChangeMyVerifyPhone',
+  'adminResetAdminTotp',
+  'adminRegenerateAdminInitialPassword',
+);
 const tiers = new Map<string, 'sudo' | 'strict'>([
   ...sudoOperations.map((id) => [id, 'sudo'] as const),
   ...strictOperations.map((id) => [id, 'strict'] as const),
@@ -336,6 +338,10 @@ it('[AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除
       );
     }
     for (const requirement of requirements) expect(description, id).not.toMatch(requirement);
+  }
+  const byId = new Map(operations(contract(), '/admin/v1/').map((entry) => [entry.id, entry]));
+  for (const id of ['adminRegenerateAdminInitialPassword', 'adminResetAdminTotp']) {
+    expect(byId.get(id)?.operation['x-step-up'], id).toBe('strict');
   }
 });
 
