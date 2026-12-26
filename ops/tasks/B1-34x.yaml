@@ -1,0 +1,37 @@
+id: B1-34x
+repo: rebate-platform
+title: '后台账号的登录两步验证开关：按账号关闭或开启，关着时密码正确即登录；只在本地与测试环境生效（BR-ID-34、BR-ID-43 修订）'
+type: impl
+# 2026-12-26 入账（编排 D10-4633；负责人 2026-12-26 的决定与分步见规划仓库 docs/changes/20261226-后台登录两步验证可关闭.md）。紧接 CT-24zzzz，中间不晋升生产。
+# 做：迁移加 admin_users.login_2fa_enabled（默认开）；adminLogin、adminChangeInitialPassword 的下一步可为 session，adminOpenSession 凭 login_ticket 换取登录；本人与超管各一对开启、关闭接口——
+#   关闭先过一次 strict，超管改他人必填原因，都写审计，改动后该账号已有登录全部失效；后台账号信息带开关状态；建首个超级管理员可选不开（只限本地与测试环境）；去掉契约里五个 planned 标记并重出生成物。
+#   环境判断：只有明确是本地或测试环境才认开关。正式环境、环境变量读不到或是未知值，一律按正式环境——登录仍要第二步，sudo 与 strict 操作仍回 10003，关闭请求回 50301。
+# 不做：正式环境放开（要先补动钱操作的验证，另行提出由负责人定）；登录第二步用短信；登录防护三样（另单）；不改二次验证清单与金额、归属。
+# 规则测试先写（新目录，Codex 写，不看实现）：上面每条各自成例；重点钉「判断不出环境按正式环境」「正式环境开关不起作用」「关闭必须带 strict 凭证」「改动后旧登录失效」。会话自测留在运行目录 B1-34x/reference-tests，只作场景参考，不提交。
+# 迁移号：现取 0169；与在途分支 task/F1-08czf 撞号，后合的一方顺延。
+# 评审：改变后台授权边界，严格档——Claude 新会话 + Codex，开 PR 前过 Gemini 把关；完成标准含测试环境真实走一遍（关着直接进、打开后要绑定验证器），不以单测全绿代替。
+refs: [BR-ID-34, BR-ID-43]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+  BR-ID-43: 6f33afb1f5db
+deps: [CT-24zzzz]
+paths:
+  - 'apps/api/scripts/admin-bootstrap.ts'
+  - 'apps/api/src/modules/admin/admin-auth.module.ts'
+  - 'apps/api/src/modules/admin/application/**'
+  - 'apps/api/src/modules/admin/domain/{audit-log-view,login-policy}{,.test}.ts'
+  - 'apps/api/src/modules/admin/http/admin/**'
+  - 'apps/api/src/modules/admin/infra/**'
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物，随契约重出
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'contracts/openapi.yaml' # 只去掉五个 planned 标记
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts' # 生成物
+  - 'db/migrations/0169_admin-login-2fa-switch.sql'
+  - 'db/schema.sql'
+  - 'packages/db/src/db.gen.ts' # 生成物
+test_paths:
+  - 'test/spec/admin/two-factor-optional/**' # 新建
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/admin/two-factor-optional/**']
+status: todo
