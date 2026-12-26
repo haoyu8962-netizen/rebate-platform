@@ -1,0 +1,72 @@
+{
+  "task": "CT-02zf",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "3150b55462013944997e9b65b27511a97f27e1ea",
+  "red_tests": [
+    "test/spec/frontend/h5-contract-headers/headers.test.ts > [AC-CT-02zf#1] 五个登录操作的 H5 实发请求头不带设备号，均通过路由校验",
+    "test/spec/frontend/h5-contract-headers/headers.test.ts > [AC-CT-02zf#2] H5 源码调用的每个操作都发齐契约要求的请求头"
+  ],
+  "risk_note": "CT-02zf (BR-ID-32; rulings D10-4210, D10-4541): five logged-in operations that H5 calls (listMessages, markMessagesRead, getEarningsSummary, listWalletLedger, getMyInvite) now reference the existing OptionalDeviceId parameter instead of the required DeviceId. H5 sends no X-Device-Id by design (apps/h5/src/shared/api/app-api.ts; frozen test test/spec/frontend/h5-app-api/headers.test.ts), so the route check answered 400 / 20001 and five H5 pages could not load. contracts/openapi.yaml changes exactly five lines (required DeviceId references 89 before, 84 after); packages/contracts-ts/src/openapi.gen.ts and apps/api/src/modules/platform/validation/route-schemas.gen.ts are regenerated (in the route schemas each of the five loses x-device-id from its required headers and nothing else); the auth, signing and min-version route lists were regenerated and came out unchanged. listOrderClaims (the claims page is being removed) and every signed operation keep the required header. A required request parameter becoming optional; no frozen test changed. What ran: red check on the test machine at the spec commit (red/2, exit 0, both new cases red by assertion, each listing the five operations, typecheck 0 errors); the head on the test machine, test/spec/frontend/h5-contract-headers, test/spec/frontend/h5-app-api and test/spec/contracts, 103 files, 936 tests, 0 failed (tests/2, tree 2250446bc5). The branch was first cut from a9a1f883b; main then gained one ledger-only commit (536da50eb, ops/tasks/B2-18e.yaml), so the two commits were rebased onto it with no change to any file of this task (old commits 5f307e7e2 and a1a1e71a2; their runs red/1 and tests/1 gave the same counts) and both runs were repeated at the new commits. On the orchestrator's Mac: pnpm contracts:codegen and the four route generators rerun, pnpm contracts:check exit 0, apps/api unit tests of src/modules/platform/validation 4 files 17 passed, prettier on the changed files. Not verified: nothing was deployed and no H5 page was opened against a running server; the five pages are to be rechecked on staging after the deploy (ruling D10-4210 item 5). The server code of the five operations was read by the implementer and by the contract reviewer and neither found a place that needs the header present; that is a reading of the code, not a run. Open S2 from the spec-test review, kept as a follow-up (FU-CT-02zf-SCOPE-PIN): no rule test pins that unsigned logged-in operations outside the five, for example getUnreadMessageCount, still require X-Device-Id, so a wider loosening in a later contract edit would leave the rule tests green; in this diff the scope was checked by count and by the contract review. Two further S2 notes are outside the allowed paths' present behaviour (the source scan recognises two call shapes; call-site headers are not counted), both about H5 code that does not exist today.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "3150b55462013944997e9b65b27511a97f27e1ea",
+      "tree": "a6c8d900635292ac56bd730ef46c51dac1a816de",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-26T10:07:52Z",
+      "finished_at": "2026-12-26T10:09:31Z",
+      "red_tests": [
+        "test/spec/frontend/h5-contract-headers/headers.test.ts > [AC-CT-02zf#1] 五个登录操作的 H5 实发请求头不带设备号，均通过路由校验",
+        "test/spec/frontend/h5-contract-headers/headers.test.ts > [AC-CT-02zf#2] H5 源码调用的每个操作都发齐契约要求的请求头"
+      ],
+      "expected": ["test/spec/frontend/h5-contract-headers/headers.test.ts"],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "0869cadd9632f3afb9c7c44ce4a525c30db93bc5c94947d37ff52c293dfefd62"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "contract",
+      "round": 1,
+      "note": "Codex via tools/agent/codex-run.sh review (contract form, CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25), base a9a1f883b, head a1a1e71a2, before the rebase onto 536da50eb that changed no file of this task (contract edit by an independent Claude session on account 4, claude-opus-5-6; generated files re-emitted by the orchestrator): round 1 full, pass, no finding, nothing out of scope. A read-only static review: it ran no test and regenerated nothing (couli-runs/CT-02zf/review-code-r1.json). Canary: n/a."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 1,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra). Two attempts for one unchanged file: the wrapper rejected the first attempt's output because the orchestrator created an unrelated branch in the same repository while it ran (position assertion); the second attempt rechecked the file and handed it back unchanged. Spec-test review by an independent Claude (tools/agent/claude-run.sh, account 5, approvals 19 / 36) at a1a1e71a2 (before the rebase, same files): round 1 full, pass, no S0 / S1, one S2 in scope and two S2 notes out of scope (see risk_note; couli-runs/CT-02zf/review-spec-test-r1.json). The reviewer read the code and ran nothing. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "df62e16a29cf9560b4dc5f562952b976da9f0dfc",
+    "specs": "476290584686ce3009803ff632a356fd7bc19d02"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
