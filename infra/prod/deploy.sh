@@ -28,19 +28,6 @@ if ! flock -n 9; then fail 'another production release is running'; exit 2; fi
 
 PREVIOUS="$(cat "$STATE/current" 2> /dev/null || true)"
 RELEASE="$STATE/releases/$TAG"
-# A release that once succeeded keeps its image under couli-prod-api: staging shares the couli-api
-# name on this host and may load another build with the same tag. It is also redeployed with its own
-# compose file; only the running release and tags that never succeeded take the file next to this script.
-SOURCE="$HERE/compose.yaml"
-if [[ -f "$RELEASE/succeeded" ]]; then
-  [[ "$TAG" == "$PREVIOUS" ]] || SOURCE="$RELEASE/compose.yaml"
-  LOADED="$(docker image inspect -f '{{.Id}}' "couli-api:$TAG" 2> /dev/null || true)"
-  if [[ -n "$LOADED" && "$LOADED" != "$(docker image inspect -f '{{.Id}}' "couli-prod-api:$TAG" 2> /dev/null)" ]]; then
-    fail "couli-api:$TAG is not the image that was released as $TAG; build it under a new tag"
-    exit 2
-  fi
-fi
-[[ "$(grep -E '^ *APP_ENV:' "$SOURCE" | sort | uniq -c | tr -s ' ')" == ' 5 APP_ENV: prod' ]] || { fail "$SOURCE does not set APP_ENV: prod for all five processes"; exit 2; }
 
 dc() { # TAG COMPOSE ARGS...
   local tag="$1" file="$2"
@@ -71,11 +58,16 @@ recover() { # back to the last successful release, or stop a first one: never le
 # From the switch until the release is recorded, any way out (a failure, Ctrl-C, a lost session) goes
 # back. The marker covers a kill or a reboot: the next run recovers first, and check.sh reports it.
 SWITCHING=''
+COMMIT=''
 finish() {
   local status=$?
   trap - EXIT
   trap '' INT TERM HUP
-  if [[ -n "$SWITCHING" ]]; then
+  if [[ -n "$COMMIT" && ! -e "$COMMIT" ]]; then
+    rm -f "$STATE/switching"
+    touch "$RELEASE/succeeded"
+    [[ "$status" == 0 ]] || log "couli-api:$TAG was already recorded as the running release"
+  elif [[ -n "$SWITCHING" ]]; then
     fail "couli-api:$TAG did not pass; the migration is not reverted"
     recover || true
     exit 1
@@ -89,7 +81,28 @@ if [[ -e "$STATE/switching" ]]; then
   log "the release of $(cat "$STATE/switching") was interrupted"
   recover || exit 1
 fi
-"${COULI_PROD_PREFLIGHT:-$HERE/preflight.sh}" "$TAG" || { fail 'preflight; the running release was not touched'; exit 2; }
+# A release that once succeeded keeps its image under couli-prod-api: staging shares the couli-api
+# name on this host and may load another build with the same tag. It is also redeployed with its own
+# compose file; only the running release and tags that never succeeded take the file next to this script.
+# The image is resolved once: preflight checks, and the production name is given to, this very image.
+SOURCE="$HERE/compose.yaml"
+IMAGE_ID="$(docker image inspect -f '{{.Id}}' "couli-api:$TAG" 2> /dev/null || true)"
+if [[ "$TAG" == "$PREVIOUS" || -f "$RELEASE/succeeded" ]]; then
+  [[ "$TAG" == "$PREVIOUS" ]] || SOURCE="$RELEASE/compose.yaml"
+  KEPT="$(docker image inspect -f '{{.Id}}' "couli-prod-api:$TAG" 2> /dev/null || true)"
+  if [[ -n "$IMAGE_ID" && "$IMAGE_ID" != "$KEPT" ]]; then
+    fail "couli-api:$TAG is not the image that was released as $TAG; build it under a new tag"
+    exit 2
+  fi
+  IMAGE_ID="$KEPT"
+fi
+[[ -n "$IMAGE_ID" ]] || { fail "image couli-api:$TAG is not loaded"; exit 2; }
+# Each service must say so itself: a matching line elsewhere in the file does not count.
+PROD="$(awk '/^[^ #]/ { top = $1 } top == "services:" && /^  [a-z]/ { service = $1; block = "" } top == "services:" && /^    [a-z]/ { block = $1 }
+  block == "environment:" && /^      APP_ENV: prod$/ { print service }' "$SOURCE" | sort | tr -d '\n')"
+if [[ "$PROD" != admin:api:payout:stream:worker: ]]; then fail "$SOURCE does not set APP_ENV: prod for all five processes"; exit 2; fi
+
+COULI_PROD_IMAGE="$IMAGE_ID" "${COULI_PROD_PREFLIGHT:-$HERE/preflight.sh}" "$TAG" || { fail 'preflight; the running release was not touched'; exit 2; }
 if [[ -n "$PREVIOUS" ]] && ! docker image inspect "couli-prod-api:$PREVIOUS" > /dev/null 2>&1; then
   fail "image couli-prod-api:$PREVIOUS is gone, so there would be no way back"
   exit 2
@@ -97,7 +110,7 @@ fi
 mkdir -p "$RELEASE"
 COMPOSE="$RELEASE/compose.candidate.yaml"
 cp "$SOURCE" "$COMPOSE"
-[[ -f "$RELEASE/succeeded" ]] || docker tag "couli-api:$TAG" "couli-prod-api:$TAG"
+docker tag "$IMAGE_ID" "couli-prod-api:$TAG"
 
 log "releasing couli-api:$TAG (last successful: ${PREVIOUS:-none})"
 log 'step 1/5: database backup'
@@ -123,13 +136,20 @@ log 'step 4/5: smoke test'
 "${COULI_PROD_SMOKE:-$HERE/smoke.sh}" "$TAG"
 settle "$TAG" "$COMPOSE"
 
-trap '' INT TERM HUP
-mv -f "$COMPOSE" "$RELEASE/compose.yaml"
-touch "$RELEASE/succeeded"
-if [[ "$TAG" != "$PREVIOUS" ]]; then printf '%s\n' "$PREVIOUS" > "$STATE/previous"; fi
-printf '%s\n' "$TAG" > "$STATE/current.partial"
-mv -f "$STATE/current.partial" "$STATE/current"
+# The record is one rename: before it any way out goes back, after it the release counts. For the
+# running tag that is its compose file, so the last good one is there until then; else `current`.
+if [[ "$TAG" == "$PREVIOUS" ]]; then
+  COMMIT="$COMPOSE"
+  mv -f "$COMPOSE" "$RELEASE/compose.yaml"
+else
+  mv -f "$COMPOSE" "$RELEASE/compose.yaml"
+  printf '%s\n' "$TAG" > "$STATE/current.partial"
+  COMMIT="$STATE/current.partial"
+  mv -f "$STATE/current.partial" "$STATE/current"
+fi
 SWITCHING=''
 rm -f "$STATE/switching"
+touch "$RELEASE/succeeded"
+if [[ "$TAG" != "$PREVIOUS" ]]; then printf '%s\n' "$PREVIOUS" > "$STATE/previous"; fi
 # Images are shared with staging by content, so nothing is removed here (README section 6).
 log "step 5/5: recorded couli-api:$TAG"

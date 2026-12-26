@@ -11,9 +11,11 @@ DATA="${COULI_PROD_DATA:-/data/couli-prod}"
 PROBLEMS=0
 problem() { printf '[preflight] PROBLEM: %s\n' "$*" >&2; PROBLEMS=$((PROBLEMS + 1)); }
 # value FILE NAME: the raw value (last one wins, as in Docker), empty when unset.
-# A release that once succeeded runs from its kept image (deploy.sh).
+# deploy.sh passes the id of the image it is about to release. Alone: the kept image of a release that
+# once succeeded, else the loaded one.
 IMAGE="couli-api:$TAG"
 [[ ! -f "$ROOT/var/lib/couli-prod/releases/$TAG/succeeded" ]] || IMAGE="couli-prod-api:$TAG"
+IMAGE="${COULI_PROD_IMAGE:-$IMAGE}"
 value() { sed -n "s/^$2=//p" "$1" 2> /dev/null | tail -n 1; }
 need() { [[ -n "$(value "$1" "$2")" ]] || problem "$2 is not set in $1"; }
 forbid() { [[ -z "$(value "$1" "$2")" ]] || problem "$2 must not be set in $1 ($3)"; }
@@ -56,7 +58,7 @@ if [[ -f "$APP" && -f "$PAY" && -f "$ADM" ]]; then
     for n in AGENT_USER_HASH_KEY FIELD_KEYRING_FILE PRIOR_IDENTITY_KEYRING_FILE; do need "$f" "$n"; done
     for n in FIELD_KEY_PROVIDER PRIOR_IDENTITY_KEY_PROVIDER; do [[ "$(value "$f" "$n")" == kms ]] || problem "$n must be kms in $f"; done
     [[ "$(value "$f" KMS_SECRET_DIR)" == /run/couli-secrets ]] || problem "KMS_SECRET_DIR in $f must be /run/couli-secrets, where compose.yaml mounts it"
-    if grep -E '^KMS_[^=]*=.' "$f" | grep -qv '^KMS_SECRET_DIR='; then problem "$f must set no other KMS_* variable: the secret directory stands in for KMS"; fi
+    if [[ -n "$(sed -n '/^KMS_SECRET_DIR=/d; /^KMS_[^=]*=./p' "$f")" ]]; then problem "$f must set no other KMS_* variable: the secret directory stands in for KMS"; fi
     forbid "$f" ADMIN_TOKEN_SIGNING_KEY 'admin.env only'
     forbid "$f" CLOCK_NOW 'prod uses the real clock'
     forbid "$f" APP_ENV 'compose.yaml sets it'

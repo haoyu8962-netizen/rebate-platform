@@ -26,5 +26,7 @@ openssl enc -d "${CIPHER[@]}" -in "$2" 2> /dev/null | tar -C "$WORK" -xf - 2> /d
 for f in "${FILES[@]}"; do
   cmp -s "$WORK/$f" "$ETC/$f" || { echo "[keys-backup] FAILED: $f differs from the one in use" >&2; exit 1; }
 done
-(cd "$ETC" && sha256sum "${FILES[@]}") > "$ETC/keys-backup.sha256"
+# Digests of the decrypted copy, not of the files in use: those may change while this runs.
+(cd "$WORK" && sha256sum "${FILES[@]}") > "$ETC/keys-backup.sha256.partial"
+mv -f "$ETC/keys-backup.sha256.partial" "$ETC/keys-backup.sha256"
 echo '[keys-backup] confirmed'

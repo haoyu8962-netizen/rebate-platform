@@ -45,14 +45,16 @@ done
 [[ "${READY:-}" == 1 ]] || { docker logs --tail 20 "$NAME" >&2; echo '[drill] FAILED: the restored database did not finish recovery' >&2; exit 1; }
 RESTORED="$(date +%s)"
 
-# The day the invariants check: yesterday (+08), as the daily runner; for a restore to an earlier
-# time, the last day that was closed by then.
-CHECK_DATE="$(TZ=Asia/Shanghai date -d yesterday +%F)"
-if [[ -n "$TARGET" ]]; then
-  CLOSED="$(q "$NAME" <<< 'SELECT max(accounting_date) FROM app.daily_balances')"
-  CHECK_DATE="${CLOSED:-$CHECK_DATE}"
+# The day the invariants check: the last one the daily run has closed for every app in the restored
+# copy. The clock of this host says nothing about that (the run of yesterday starts at 01:00 +08).
+CHECK_DATE="$(q "$NAME" <<< 'SELECT min(d) FROM (SELECT max(accounting_date) AS d FROM app.daily_balances GROUP BY app_id) closed')"
+CLOSED="$CHECK_DATE"
+if [[ -n "$CLOSED" ]]; then
+  echo "[drill] checking accounting date $CLOSED, the last closed one"
+else
+  CHECK_DATE=1970-01-01
+  echo '[drill] no accounting date is closed yet: daily balances cannot be verified, the other checks run'
 fi
-echo "[drill] checking accounting date $CHECK_DATE"
 
 FAILED=0
 COUNTED=0
@@ -77,6 +79,7 @@ echo "[drill] users/orders/ledger entries/config items: production $LIVE, restor
 RESULT=passed
 # An empty ledger proves that the restore works, not that the ledger survives it.
 [[ "$(cut -d/ -f3 <<< "$COPY")" != 0 ]] || RESULT=passed-without-ledger-data
+[[ -n "$CLOSED" || "$RESULT" != passed ]] || RESULT=passed-without-daily-balances
 [[ "$FAILED" == 0 ]] || RESULT=failed
 printf '%s,prod,%s,restore=%ss,invariants=%s,%s\n' "$(date +%F)" "${TARGET:-latest}" "$((RESTORED - STARTED))" "$COUNTED" "$RESULT"
 exit "$FAILED"
