@@ -99,6 +99,41 @@ it('retry policy splits by data.reason where 08 §13.11 does', () => {
   expect(errorCodes[10001].retry_kind_by_reason).toEqual({});
 });
 
+it('50301 is not retried by the two disable operations; its other cases keep their policy', () => {
+  // 08 §13.11 case ⑤ carries no data.reason, nor do ②–④, which stay `later` (D10-4639).
+  expect(errorCodes[50301].retry_kind).toBe('later');
+  expect(errorCodes[50301].retry_kind_by_operation).toEqual({
+    adminDisableMyTwoFactor: 'never',
+    adminDisableAdminTwoFactor: 'never',
+  });
+  for (const code of codes.filter((c) => c !== 50301)) {
+    const entry = errorCodes[code as keyof typeof errorCodes];
+    expect(entry.retry_kind_by_operation, String(code)).toEqual({});
+  }
+});
+
+it.each([
+  ['an unknown operation', 'adminNoSuchOperation'],
+  ['an operation that does not list the code', 'adminEnableMyTwoFactor'],
+])('retry_kind_by_operation: %s is reported', (_case, operation) => {
+  type Def = { code: number; retry_kind_by_operation: Record<string, string> };
+  const scripts = createRequire(import.meta.url);
+  const { loadErrorCodes } = scripts('../scripts/catalog.ts') as {
+    loadErrorCodes(): { codes: Def[] };
+  };
+  const { checkRetryOperations } = scripts('../scripts/conformance.ts') as {
+    checkRetryOperations(codes: readonly Def[]): string[];
+  };
+  const defs = loadErrorCodes().codes;
+  expect(checkRetryOperations(defs)).toEqual([]);
+  const wrong = defs.map((def) =>
+    def.code === 50301 ? { ...def, retry_kind_by_operation: { [operation]: 'never' } } : def,
+  );
+  expect(checkRetryOperations(wrong)).toEqual([
+    `error-codes.yaml 50301: retry_kind_by_operation ${operation} is not an operation that lists 50301 in x-error-codes`,
+  ]);
+});
+
 it('every enum is non-empty with unique values', () => {
   for (const [name, values] of Object.entries(enums)) {
     expect(values.length, name).toBeGreaterThan(0);

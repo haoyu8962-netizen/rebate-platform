@@ -8886,10 +8886,9 @@ paths:
         it only tightens. No request body. Available in every environment.
         Effects, in one transaction: the setting is on, and every admin_token, login ticket and
         step-up token of the account stops working at once, the caller's own session included. The
-        next login asks for the authenticator code, or goes through the first binding when no
-        authenticator is bound (`next` totp or bind_totp, POST /admin/v1/auth/login). Already on:
-        200, nothing is written and no session ends. Audit: action admin_two_factor_enable. No
-        Idempotency-Key (04 §6.6).
+        next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login.
+        Already on: 200, nothing is written and no session ends. Audit: action
+        admin_two_factor_enable. No Idempotency-Key (04 §6.6).
       x-implementation: planned
       x-auth: admin
       x-error-codes:
@@ -10114,10 +10113,11 @@ paths:
         POST /admin/v1/me/two-factor/enable).
         Effects, in one transaction: the setting is on (`two_factor_off` is no longer returned), and
         every admin_token, login ticket and step-up token of the account stops working at once; its
-        next login asks for the authenticator code, or goes through the first binding when no
-        authenticator is bound (an initial password is changed first). Everything else is unchanged. Already on: 200 with the account as it
-        is, nothing is written and no session ends. Audit: action admin_two_factor_enable with the
-        reason. The response is the account as it is now. No Idempotency-Key (04 §6.6).
+        next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login
+        (an initial password is changed first). Everything else is unchanged. Already on: 200 with
+        the account as it is, nothing is written and no session ends. Audit: action
+        admin_two_factor_enable with the reason. The response is the account as it is now. No
+        Idempotency-Key (04 §6.6).
       x-implementation: planned
       x-auth: super
       x-error-codes:

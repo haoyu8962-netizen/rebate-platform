@@ -24,6 +24,7 @@ export type ErrorCodeDef = {
   retry: string;
   retry_kind: RetryKind;
   retry_kind_by_reason: Record<string, RetryKind>;
+  retry_kind_by_operation: Record<string, RetryKind>;
   data: Record<string, string[] | null>;
   headers: string[];
   sources: string[];
@@ -175,6 +176,7 @@ export function loadErrorCodes(file: string = errorCodesFile): {
       'retry',
       'retry_kind',
       'retry_kind_by_reason',
+      'retry_kind_by_operation',
       'data',
       'headers',
       'sources',
@@ -214,6 +216,23 @@ export function loadErrorCodes(file: string = errorCodesFile): {
         byReason[reason] = kind as RetryKind;
       }
     }
+    // Whether an operation exists and lists the code is checked with the contract (checkRetryOperations).
+    const byOperation: Record<string, RetryKind> = {};
+    const rawByOperation = entry['retry_kind_by_operation'];
+    if (rawByOperation !== undefined) {
+      if (!isRecord(rawByOperation) || Object.keys(rawByOperation).length === 0) {
+        fail(where, 'retry_kind_by_operation must be a non-empty mapping');
+      }
+      for (const [operation, kind] of Object.entries(rawByOperation)) {
+        if (!(RETRY_KINDS as readonly unknown[]).includes(kind)) {
+          fail(
+            where,
+            `retry_kind_by_operation.${operation} must be one of ${RETRY_KINDS.join(', ')}`,
+          );
+        }
+        byOperation[operation] = kind as RetryKind;
+      }
+    }
     const phase = entry['phase'];
     if (phase !== undefined && phase !== 'P1') fail(where, 'phase must be P1 when present');
     const deprecated = entry['deprecated'];
@@ -227,6 +246,7 @@ export function loadErrorCodes(file: string = errorCodesFile): {
       retry: text(`${where}.retry`, entry['retry']),
       retry_kind: retryKind as RetryKind,
       retry_kind_by_reason: byReason,
+      retry_kind_by_operation: byOperation,
       data,
       headers:
         entry['headers'] === undefined ? [] : stringList(`${where}.headers`, entry['headers']),
@@ -322,6 +342,7 @@ export function renderErrorCodes(
     out.push(`    retry: ${JSON.stringify(c.retry)},`);
     out.push(`    retry_kind: ${JSON.stringify(c.retry_kind)},`);
     out.push(`    retry_kind_by_reason: ${JSON.stringify(c.retry_kind_by_reason)},`);
+    out.push(`    retry_kind_by_operation: ${JSON.stringify(c.retry_kind_by_operation)},`);
     out.push(`    data: ${JSON.stringify(c.data)},`);
     out.push(`    headers: ${JSON.stringify(c.headers)},`);
     out.push(`    sources: ${JSON.stringify(c.sources)},`);
