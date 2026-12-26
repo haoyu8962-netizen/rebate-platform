@@ -1,0 +1,32 @@
+id: F1-08czm
+repo: rebate-platform
+title: '后台页面：账号的登录两步验证开关；关着时登录直接进入，原先弹动态码的操作改为普通确认（BR-ID-34、BR-ID-43 修订）'
+type: impl
+# 2026-12-26 入账（编排 D10-4633；规划仓库 docs/changes/20261226-后台登录两步验证可关闭.md）。接 B1-34x。
+# 做：登录页处理下一步 session（凭 login_ticket 换取登录）；本人账号抽屉与后台账号页加开关（关闭先过 strict，超管改他人必填原因）；
+#   服务端告知本账号免验证时（只会出现在本地与测试环境），原来在验证弹窗里给出操作内容与影响的页面改为普通确认框——只免动态码，不免确认；涉及提现、调账、月结等页面的只换确认形式，请求内容、金额与幂等键不动。
+# 不做：正式环境的表现不变（服务端不会告知免验证）；不改接口、契约、权限点；登录防护与图形验证另单。
+# 冻结约束：登录第一页的步骤条被 admin-antd-stepup/login-steps、admin-antd/login、admin-auth/login 三处冻结用例钉住，照旧保留，只有刚关掉两步验证退回登录页时不显示；test/spec、test/acceptance 现有文件不改，须全绿。
+# 规则测试先写（新目录，Codex 写）：开关的显示与提交；session 一步登录；免验证时每个原弹窗处都出现普通确认且取消不发请求；未免验证时仍弹验证窗。
+# 评审：授权相关页面，严格档；界面改动提交前真实启动后台实际操作一遍、浏览器 Console 0 报错，1440 与 1280 截图随 Gemini 把关送审。
+refs: [BR-ID-34, BR-ID-43]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+  BR-ID-43: 6f33afb1f5db
+deps: [B1-34x]
+paths:
+  - 'apps/admin/src/App.tsx'
+  - 'apps/admin/src/components/{step-up,two-factor}/**'
+  - 'apps/admin/src/layout/{AccountDrawer,AccountDrawer.test,TopBar}.tsx'
+  - 'apps/admin/src/pages/{adjustments,admins,app-versions,config-center,exports,kill-switches,login,messages,recon,risk,settle-bills,unions,users,withdrawals}/**'
+  - 'apps/admin/src/pages/waived-confirm.test.tsx'
+  - 'apps/admin/src/providers/{admin-api,admin-api.test}.ts'
+  - 'apps/admin/src/providers/auth/{index,index.test}.ts'
+  - 'apps/admin/src/providers/data/index.ts'
+  - 'apps/admin/src/texts/{adjustments,admins,audit-logs,exports,kill-switches,messages,step-up,two-factor,unions,users,withdrawals}.ts'
+test_paths:
+  - 'test/spec/frontend/admin-two-factor-optional/**' # 新建
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'test/spec/frontend/admin-*/**']
+status: todo

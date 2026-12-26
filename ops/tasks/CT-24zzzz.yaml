@@ -1,0 +1,101 @@
+id: CT-24zzzz
+repo: rebate-platform
+title: '契约与清单：后台登录两步验证可按账号关闭——换取登录、本人与超管各一对开关操作，两个关闭操作列入 strict（BR-ID-34、BR-ID-43 修订）'
+type: contract
+# 2026-12-26 入账（编排 D10-4633；负责人 2026-12-26 定「后台应该支持 选择或者关闭两步验证」「能关，动钱仍验证」，规划仓库 docs/changes/20261226-后台登录两步验证可关闭.md，SPEC_REF 93c87f72）。本期开关只在本地与测试环境起作用；正式环境与判断不出的环境拒绝关闭、验证照旧。
+# 做：openapi.yaml 新增 adminOpenSession（POST /admin/v1/auth/session，none）、adminDisableMyTwoFactor 与 adminDisableAdminTwoFactor（strict）、adminEnableMyTwoFactor 与 adminEnableAdminTwoFactor（none），五个都标 x-implementation: planned；
+#   AdminLoginStep 枚举加 session（只加应答枚举值，登在 oasdiff-accepted.txt）；50301 说明补「关闭请求在该环境不受理」；specs/step-up.yaml 加两个关闭操作（strict，category 变更后台账号的验证方式，permissions []），version 递增；重出生成物。
+#   apps/admin/src/providers/auth/index.ts 单列：枚举多了 session，不加一段兼容分支类型检查不过；真正的页面处理在 F1-08czm。
+# 不做：原有 27 个档位操作不减、不降档；不新增错误码；登录第二步用短信不在本单。占契约槽；与 B1-34x、F1-08czm 连着落地，中间不晋升生产。
+# 规则测试先写（新目录，Codex 写）：五个操作的路径、档位标记、令牌参数与 10003 示例；两个开启操作无令牌；AdminLoginStep 含 session；清单、契约、生成物三方一致；五个操作在本单都是 planned。
+# 冻结用例（负责人 2026-12-26 批准，approvals 302）：5 条的期望随名单加两项而变（27 → 29），登记见 modify_existing；多红一条就停下报编排。
+# 评审：改变授权边界，严格档——Claude 新会话 + Codex，开 PR 前过一轮 Gemini 把关。
+refs: [BR-ID-34, BR-ID-43]
+refs_hash:
+  BR-ID-34: 781dd24dcf8f
+  BR-ID-43: 6f33afb1f5db
+deps: []
+paths:
+  - 'contracts/openapi.yaml'
+  - 'contracts/enums/admin.yaml'
+  - 'contracts/error-codes.yaml'
+  - 'contracts/oasdiff-accepted.txt'
+  - 'specs/step-up.yaml'
+  - 'packages/contracts-ts/**'
+  - 'apps/api/src/modules/admin/domain/step-up.gen.ts'
+  - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/admin/src/providers/auth/index.ts' # 只加 session 的兼容分支
+test_paths:
+  - 'test/spec/contracts/admin-two-factor-optional/**' # 新建
+  - 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+  - 'test/spec/admin/step-up-tiers/catalog.test.ts'
+  - 'test/spec/admin/step-up-tiers/catalog.ts'
+  - 'test/spec/payout/withdraw-no-step-up/contract.test.ts'
+modify_existing:
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43]
+    ruling: D10-4636
+    note: '块外改动只有一处：顶层 strictOperations 之后的 push 再追加 adminDisableMyTwoFactor、adminDisableAdminTwoFactor 两项（strict），供 #1、#2、#6 读取；数组字面量、手机号例外名单与其他顶层常量不动。#1、#2、#6 块体不改，期望随这份名单变（strict 12 → 14）。'
+  - file: 'test/spec/admin/step-up-tiers/catalog.test.ts'
+    test: '[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致'
+    retitle_to: '[AC-B1-18l#1] 清单只登记确认的 29 个操作，按键或条件分档，契约与权限展示双向一致'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43]
+    ruling: D10-4636
+    note: '期望在支撑文件 catalog.ts 的 rules（加两项后 29 项），块内比较语句不改；标题的 27 随之改 29。'
+  - file: 'test/spec/admin/step-up-tiers/catalog.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43]
+    ruling: D10-4636
+    note: 'rules 末尾加两个关闭操作（只在对象字面量末尾追加；strict，permissions 为空，无条件），共 29 项；其余导出不动。'
+  - file: 'test/spec/payout/withdraw-no-step-up/contract.test.ts'
+    test: '[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up'
+    reason: rule_change
+    br: [BR-ID-34, BR-ID-43]
+    ruling: D10-4636
+    note: '两处：后台带档位标记的操作个数 27 → 29；strict 名单 12 → 14 项（加两个关闭操作）。四个敏感操作、用户端三处、sudo 名单与同文件其余提现用例不动；本条没有金额断言。门禁判为资金类测试，负责人本人已确认（approvals 302）。'
+red_exempt_outside:
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    reason: '块外只在顶层 strictOperations 之后的 push 里追加两个 strict 操作（文件级支撑条目），其余块外代码不动'
+red_exempt:
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#3] 仅部分请求验证的后台操作在说明中写出档位与触发条件'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#4] 档位枚举过渡期保留四个值，验证方式枚举只有 totp 和 sms'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#5] 签发请求只要求 code，method 和兼容字段 tier 都使用验证方式枚举'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#6] 后台 10003 示例覆盖两档及短信重测，三个手机号例外的 data 只含缺失原因'
+    reason: '冻结用例、块体与主干逐字相同。它在负责人批准的 5 条之内（期望随名单变），但先红阶段是绿的：它按顶层档位表逐个检查已有的 10003 示例，旧契约里还没有这两个操作，所以旧契约下成立；只在「契约已加、名单没加」时才红，实现后多检查这两项'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#7] 10003 码表含 sudo、strict 和手机号缺失原因'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#8] 原先带二次验证令牌且现在归 none 的操作移除验证要求说明'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#9] strict 凭证在首次使用时绑定操作，只能重试同一操作'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#10] 签发接口与凭证请求头说明验证成功起五分钟有效'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#11] strict 凭证成功即消耗、明确失败可重试、结果未知占用到过期'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#12] 我的权限中最高档位仅供展示，验证由操作标记和 10003 决定'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+  - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
+    test: '[AC-CT-24zzv#13] 签发与发送验证码接口说明移除已取消的验证方式档位'
+    reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
+impl: claude
+tester: codex
+accept: ['pnpm verify', 'pnpm contracts:check', 'test/spec/contracts/admin-two-factor-optional/**']
+status: todo
