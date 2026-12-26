@@ -11,6 +11,8 @@ import {
 import { createSettleWorkerHandler } from '../../../../apps/api/src/modules/settlement/worker/assemble.ts';
 import {
   AFTER,
+  BEFORE,
+  EARLY,
   newApp,
   readOnly,
   seedKey,
@@ -101,6 +103,24 @@ it(
     await obligation(noRecord, 'open');
     const orphan = await seedKey(db, appId);
     await seedSettlement(db, orphan, { source: 'STATEMENT' });
+    // BR-FUND-09 R1：已入库的未归因单不属于「我方无单」。两次键列表都应排除它，连 order=null 也不返回。
+    const unattributed = await seedKey(db, appId);
+    await db
+      .insertInto('orders')
+      .values({
+        app_id: appId,
+        order_id: unattributed.orderId,
+        platform: unattributed.platform,
+        sub_order_id: unattributed.subOrderId,
+        raw_item_id: 'synthetic-item',
+        platform_status: 'SETTLED',
+        rebate_status: 'UNATTRIBUTED',
+        attr_at: new Date(EARLY),
+        created_at: new Date(EARLY),
+        updated_at: new Date(BEFORE),
+      })
+      .execute();
+    await seedSettlement(db, unattributed, { source: 'API', createdAt: BEFORE });
     const waiting = await seedOrder(db, appId, { settlePeriod: '2032-05' });
     await seedSettlement(db, waiting);
     const kept = [
