@@ -1,0 +1,107 @@
+{
+  "task": "B2-18e",
+  "spec_ref": "ae6ec335fc20b50ee2279a975d62d3dc2f16e5f8",
+  "spec_commit": "9d1493d0f0d5752d8aaebd9617fd3640583f7f70",
+  "red_tests": [
+    "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#11] BR-FUND-04 ⑦ SB9 越过坏单后，平台锁内复读开关抛普通错误，原样抛出并立即停止",
+    "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#12] BR-FUND-04 ⑦ SB9 越过坏单后，下一单提交前跨日读快照失败，整单回滚并原样抛出快照错误",
+    "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#13] BR-FUND-04 ⑦ SB9 越过坏单后，下一单等待平台锁超时，立即抛出数据库锁错误",
+    "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#14] BR-FUND-04 ⑦ SB6/SB9 越过坏单后，批次已退出执行中，计数失败须回滚当前单并立即停下",
+    "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#15] BR-FUND-04 ⑦ SB9 越过坏单后，下一条明细已被处理，保留并发结果并立即抛错",
+    "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#16] BR-FUND-04 ⑦ 跨日细则、SB9 越过坏单后，提交前跨日且快照未就绪，正常暂停并在快照完成后续跑",
+    "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#1] BR-FUND-04 ⑦ SB9/SB6 首投遇错即停，接管只回滚坏单，其余各入账一次，全部成功才发完成事件",
+    "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#2] BR-FUND-04 ⑦⑫ SB9 同单补记失败后跳过余项，别单继续，逐单记明细号和错误类型且不泄露正文，最后抛首错",
+    "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#3] BR-FUND-04 ⑦ SB9 接管连续失败 49 单后成功一单清零，再连续失败 50 单即停",
+    "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#4] BR-FUND-04 ⑦ SB9 跳过坏单后，下一单事务内开关读数过期，立即抛开关错误，后续订单不入账",
+    "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#5] BR-FUND-04 ⑦ SB7/SB8 接管遇坏单后开关关闭，转为 PARTIAL，恢复开关仍须手动继续",
+    "test/spec/settlement/bill-source-finished/new-rows.int.test.ts > [AC-B2-18e#17] BR-FUND-04 ④⑦⑧、BR-FUND-09 R1 首读已有候选，锁后新增的作废单结算须报差错，未上锁的新候选和新增无单结算留到下轮",
+    "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#6] BR-FUND-04 ③④⑫、BR-FUND-09 R1 默认全读，开启后只略去无待补记的已入账单和无结算行的预估、作废、已扣回单",
+    "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#7] BR-FUND-04 ⑧⑫ A 首读略去已入账单，等平台锁期间新开延后义务，本轮只出该义务的补记项",
+    "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#8] BR-FUND-04 ④⑧、BR-FUND-09 R1 B/C 暂缓单与有结算的预估单在锁前入账，重读消失后不计暂缓、不报差错，保留正常候选",
+    "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#9] BR-FUND-04 ④⑧、BR-FUND-09 R1 作废单首读无结算，锁后才读到截点内结算，本轮登记联盟差错且不入批",
+    "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#10] BR-FUND-04 ③④⑧⑫ 自动出账和后台补充两个入口都略去已办完的历史单，仍处理暂缓单"
+  ],
+  "risk_note": "B2-18e (BR-FUND-04 items 3, 4, 7, 8, 12 and the batch transitions SB6 / SB9; BR-FUND-09; rulings D10-4632, D10-4634): monthly settlement, money crediting path. Three changes under apps/api/src/modules/settlement. (1) Batch executor: a first delivery still stops at the first failing item; a take-over of a batch left in EXECUTING now rolls back only the failing order, skips that order's other items in this delivery, goes on with the other orders, and throws the first failure at the end so the batch does not complete and no done event is published while an item is unprocessed; 50 failures in a row stop the delivery. Only an error thrown by the order's own crediting step (executeItem) is skipped: the gate lock, the switch read after it, the item write, the batch count, the day check and the transaction itself end the delivery at once with that error (D10-4634; added after the first gate review). (2) Bill source: with skipFinished the read leaves out only finished orders (credited with no open beneficiary credit; estimated, void or clawed back with no settlement row) and the settlement rows of finished credited orders; an unattributed order with a settlement row is never returned as a settlement without an order. Both production entries switch it on. (3) Supplement re-read under the gate lock: a row gone on the re-read is dropped; a row that appears while waiting is appended only when it has an order and is not a first-credit candidate, so an order whose key lock was not taken is never written as a first-credit item. No amount, rate, rounding, entry direction, contract or migration changes. Existing unit tests changed with the implementation: the SQL sentence list of bill/no-union-conclusion-read.test.ts and two expectations of bill/supplement/locked-recheck.test.ts ([AC-B2-04re-UNIT#16], [#17]); the executor's gate.test.ts gains ten cases. What ran: red check on the test machine with a real PostgreSQL at the spec commit (red/3, exit 0, all 17 new cases red by assertion, typecheck 0 errors); the head implementation on the test machine, all of test/spec/settlement, 346 files, 1887 tests, 0 failed (tests/3, tree a22e7f569f). Earlier runs of the same kind at the earlier commits: red/1 and red/2 (10 cases), tests/1 and tests/2 (344 files, 1880 tests, 0 failed). On the orchestrator's Mac: settlement unit tests 40 files 317 passed, pnpm run typecheck 0 errors, eslint and prettier on the changed files. Not verified: nothing was deployed; no batch was run on staging or production, and no take-over of a real interrupted batch has been observed. This is the strict tier: the passing tests are not acceptance, which needs a real closed loop on staging (a batch interrupted mid-way, redelivered, every order credited once). The owner asked for evidence only on 2026-12-26: not to be merged or deployed without the owner's word. Three S2 notes from the reviews, none of them a wrong credit, are kept as follow-ups and were reported to the owner; their text is in the run directory, not in this file (couli-runs/B2-18e/followups.md). Scenario B of the supplement re-read (estimated with a settlement row) keeps the existing ruling FU-B2-18B-REPULL-BY-ORDER and has no case of its own.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "9d1493d0f0d5752d8aaebd9617fd3640583f7f70",
+      "tree": "5645982d69021656f07c2be673b67e694dee1ac1",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-26T10:18:43Z",
+      "finished_at": "2026-12-26T10:20:28Z",
+      "red_tests": [
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#11] BR-FUND-04 ⑦ SB9 越过坏单后，平台锁内复读开关抛普通错误，原样抛出并立即停止",
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#12] BR-FUND-04 ⑦ SB9 越过坏单后，下一单提交前跨日读快照失败，整单回滚并原样抛出快照错误",
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#13] BR-FUND-04 ⑦ SB9 越过坏单后，下一单等待平台锁超时，立即抛出数据库锁错误",
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#14] BR-FUND-04 ⑦ SB6/SB9 越过坏单后，批次已退出执行中，计数失败须回滚当前单并立即停下",
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#15] BR-FUND-04 ⑦ SB9 越过坏单后，下一条明细已被处理，保留并发结果并立即抛错",
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts > [AC-B2-18e#16] BR-FUND-04 ⑦ 跨日细则、SB9 越过坏单后，提交前跨日且快照未就绪，正常暂停并在快照完成后续跑",
+        "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#1] BR-FUND-04 ⑦ SB9/SB6 首投遇错即停，接管只回滚坏单，其余各入账一次，全部成功才发完成事件",
+        "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#2] BR-FUND-04 ⑦⑫ SB9 同单补记失败后跳过余项，别单继续，逐单记明细号和错误类型且不泄露正文，最后抛首错",
+        "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#3] BR-FUND-04 ⑦ SB9 接管连续失败 49 单后成功一单清零，再连续失败 50 单即停",
+        "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#4] BR-FUND-04 ⑦ SB9 跳过坏单后，下一单事务内开关读数过期，立即抛开关错误，后续订单不入账",
+        "test/spec/settlement/batch-failed-item/takeover.int.test.ts > [AC-B2-18e#5] BR-FUND-04 ⑦ SB7/SB8 接管遇坏单后开关关闭，转为 PARTIAL，恢复开关仍须手动继续",
+        "test/spec/settlement/bill-source-finished/new-rows.int.test.ts > [AC-B2-18e#17] BR-FUND-04 ④⑦⑧、BR-FUND-09 R1 首读已有候选，锁后新增的作废单结算须报差错，未上锁的新候选和新增无单结算留到下轮",
+        "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#6] BR-FUND-04 ③④⑫、BR-FUND-09 R1 默认全读，开启后只略去无待补记的已入账单和无结算行的预估、作废、已扣回单",
+        "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#7] BR-FUND-04 ⑧⑫ A 首读略去已入账单，等平台锁期间新开延后义务，本轮只出该义务的补记项",
+        "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#8] BR-FUND-04 ④⑧、BR-FUND-09 R1 B/C 暂缓单与有结算的预估单在锁前入账，重读消失后不计暂缓、不报差错，保留正常候选",
+        "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#9] BR-FUND-04 ④⑧、BR-FUND-09 R1 作废单首读无结算，锁后才读到截点内结算，本轮登记联盟差错且不入批",
+        "test/spec/settlement/bill-source-finished/source.int.test.ts > [AC-B2-18e#10] BR-FUND-04 ③④⑧⑫ 自动出账和后台补充两个入口都略去已办完的历史单，仍处理暂缓单"
+      ],
+      "expected": [
+        "test/spec/settlement/batch-failed-item/guards.int.test.ts",
+        "test/spec/settlement/batch-failed-item/takeover.int.test.ts",
+        "test/spec/settlement/bill-source-finished/new-rows.int.test.ts",
+        "test/spec/settlement/bill-source-finished/source.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "84c7112ea6cd973468f0ff35bc1d4866562a53b834daa151d96faced3072415d"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "Codex via tools/agent/codex-run.sh review (money form, required for RV2; CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25), base 536da50eb. Round 1 full at 344285f5d (the implementation of draft PR #1364 by the settlement audit session, a Claude session, taken unchanged): pass, no finding. Round 2 incremental at c5c894d99 (adds the executor change of D10-4634, a patch by the same session applied unchanged): pass, no finding; checklist 7 items (idempotency, concurrency, clock, app_id ok; rounding, sign, partial_refund n/a). Both read-only static reviews: no test was run (couli-runs/B2-18e/review-code-r1.json, review-code-r2.json). Before this task was entered the same implementation had three informal Codex rounds under a temporary id, each with one finding that was then fixed; they are not counted. Gate review outside the counted rounds (root CLAUDE.md, strict tier): Gemini 4 Neon, read-only, round 1 no P0 and three P1 (guard errors skipped as failing orders; two gaps in the rule tests), all three closed by D10-4634, the executor change and cases #11-#17; round 2 no P0, no P1 (couli-runs/B2-18e/gemini-r1.md, gemini-r2.md). Canary: n/a."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra), three attempts, never shown the implementation: ten cases, then one seed added to [AC-B2-18e#6], then cases #11-#17 in two new files. Spec-test review by an independent Claude (tools/agent/claude-run.sh, account 5, approvals 19 / 36). Round 1 full: fail, one S1 (no unattributed order with a settlement row in #6; a test gap, the implementation was right). Round 2 incremental: pass, the S1 closed. Round 3 incremental, on the seven cases added after the gate review: pass, no S0 / S1. Round 3 is past the regular limit of two; granted by the orchestrator (approvals 300, ruling D10-4635). The grant and the count were recorded after the round had run, because the orchestrator's script did not stop when the count was refused; the review itself was not affected. Out-of-scope S2 notes are in the run directory (couli-runs/B2-18e/review-spec-test-r1.json, -r2.json, -r3.json). The reviewer read the code and ran nothing. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "b802409ec797287f65c488c01b7218ef4f7189c7",
+    "specs": "476290584686ce3009803ff632a356fd7bc19d02"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
