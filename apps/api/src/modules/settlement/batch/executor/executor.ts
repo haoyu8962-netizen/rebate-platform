@@ -70,14 +70,19 @@
 //      An unexpected error of an item transaction rolls it back (the item stays unprocessed) and
 //      run() rejects with that error; the batch stays EXECUTING for a later SB9 take-over. When:
 //        - the delivery that starts the batch (SB5) rejects at once: the fault may be a passing one;
-//        - a take-over (SB9, the batch was already EXECUTING) goes on with the items of the other
+//        - a take-over (SB9, the batch was already EXECUTING) goes past an error of the order's own
+//          credit (creditOrder.credit / creditBeneficiary.execute and the checks on their input and
+//          answer): it goes on with the items of the other
 //          orders first and rejects with the first error after the last one, so an order that fails
 //          on every delivery cannot keep the orders behind it unpaid. Later items of the failed
 //          order are not tried in this delivery. The batch never reaches DONE with an unprocessed
 //          item. After MAX_ITEM_FAILURES failures in a row it rejects at once (a fault that is
 //          not one order's); an item that goes through starts the count again, so any number of
-//          bad orders among good ones keeps none of the good ones unpaid. SwitchReadStale is
-//          never an order's fault: it rejects at once.
+//          bad orders among good ones keeps none of the good ones unpaid;
+//        - any other error of a take-over's item transaction (the gate, the switch reads after it,
+//          SwitchReadStale included, the item row, credited_count, the day check, BEGIN / COMMIT /
+//          ROLLBACK) is not the order's: it rejects at once with that error, as the first delivery
+//          does, and no later item is tried.
 //        Every failed item is logged with its item id and error class (never the message).
 //   5. No item left: one transaction moves EXECUTING → DONE (SB6, event COMPLETE, CAS), sets
 //      finished_at = clock.now() and publishes settle.batch_done (payload with batch_id) through
@@ -304,6 +309,17 @@ class LostCas extends Error {
   constructor() {
     super('settle batch row_version CAS lost');
     this.name = 'LostCas';
+  }
+}
+
+/**
+ * executeItem failed: the only error of an item transaction that is the order's own, so the only
+ * one a take-over goes past (step 4). Never leaves run(): `cause` is what is logged and thrown.
+ */
+class OrderFault extends Error {
+  constructor(cause: unknown) {
+    super('settle batch item credit failed', { cause });
+    this.name = 'OrderFault';
   }
 }
 
@@ -796,7 +812,7 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
       return result('partial');
     };
 
-    // Step 4: only a take-over goes past a failing item.
+    // Step 4: only a take-over goes past a failing item, and only past an OrderFault.
     const takeOver = batch.status === 'EXECUTING';
     const failedOrders = new Set<string>();
     let failuresInRow = 0;
@@ -821,7 +837,9 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
           if (!(await switchesOn(trx, batch.app_id, batch.platform))) {
             throw new SwitchedOffUnderGate();
           }
-          const write = await executeItem(trx, batch, item);
+          const write = await executeItem(trx, batch, item).catch((cause: unknown) => {
+            throw new OrderFault(cause);
+          });
           await writeItem(trx, batch, item, write);
           if (write.result === 'credited') await countCredit(trx, batch);
           // Right before commit: crossing into a day whose snapshot is not ready rolls back.
@@ -830,14 +848,15 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
           day = after;
         });
         failuresInRow = 0;
-      } catch (error) {
-        if (error instanceof DayRollover) {
+      } catch (thrown) {
+        if (thrown instanceof DayRollover) {
           logger.warn({ ...fields, event: 'settle_batch_day_rollover' }, 'settle batch paused');
           return result('day_rollover');
         }
         // Nothing of this item was written (the transaction rolled back): the same SB7 stop as a
         // switch read off before the item transaction.
-        if (error instanceof SwitchedOffUnderGate) return switchedOff();
+        if (thrown instanceof SwitchedOffUnderGate) return switchedOff();
+        const error = thrown instanceof OrderFault ? thrown.cause : thrown;
         logger.error(
           {
             ...fields,
@@ -847,7 +866,7 @@ export function createBatchExecutor(deps: BatchExecutorDependencies): BatchExecu
           },
           'settle batch item transaction failed',
         );
-        if (!takeOver || error instanceof SwitchReadStale) throw error;
+        if (!takeOver || !(thrown instanceof OrderFault)) throw error;
         if (failedOrders.size === 0) firstFailure = error;
         failuresInRow += 1;
         if (failuresInRow >= MAX_ITEM_FAILURES) throw firstFailure;
