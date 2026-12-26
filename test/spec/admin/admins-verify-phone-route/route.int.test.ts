@@ -45,7 +45,11 @@ it('[AC-B1-34o#1] 本人在「我的账号」发的码，超管经代改接口�
 
   // The holder's own pending change is not used up by the refused submission.
   const result = await ok<VerifyPhone>(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code } }),
+    await f.call('changeMine', {
+      token: s.token,
+      body: { phone: fresh, code },
+      step: await s.issue(),
+    }),
     'changeMine',
   );
   expect(result.verify_phone_masked).toBe(mask(fresh));
@@ -71,10 +75,11 @@ it('[AC-B1-34o#2] 超管代发的码，本人经「我的账号」提交被拒�
     'sendFor',
   );
   const code = f.lastCodeTo(fresh);
+  const step = await s.issue();
   const before = await f.snapshot();
 
   await refused(
-    await f.call('changeMine', { token: s.token, body: { phone: fresh, code } }),
+    await f.call('changeMine', { token: s.token, body: { phone: fresh, code }, step }),
     'changeMine',
   );
   expect(await f.snapshot()).toEqual(before);

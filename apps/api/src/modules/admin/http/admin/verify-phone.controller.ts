@@ -2,9 +2,12 @@
 // adminSendMyVerifyPhoneCode, adminChangeMyVerifyPhone, adminSendAdminVerifyPhoneCode,
 // adminChangeAdminVerifyPhone). Served by the admin entry only. The admin request check
 // (application/admin-check.ts) has already verified the admin_token (x-auth admin: any signed-in
-// account; x-auth super: a super admin, else 10403) before the body schema ran. No step-up
-// (BR-ID-34 三档: registering or changing a verify phone is none since 2026-11-23). The handlers
-// only take the principal and the parameters, call the use case and map its answer.
+// account; x-auth super: a super admin, else 10403) before the body schema ran. Step-up
+// (BR-ID-34 三档, specs/step-up.yaml): the holder's own submission adminChangeMyVerifyPhone is strict
+// (2026-12-17, B1-34u) and runs inside the step-up gate: no code is checked and nothing is written
+// before the token is claimed, and refusals are thrown inside the gate, so they keep the token
+// usable. Both sends and the super admin's change are none. The handlers only take the principal
+// and the parameters, call the use case and map its answer.
 import {
   Body,
   Controller,
@@ -34,7 +37,9 @@ import type {
   VerifyPhoneRefused,
   VerifyPhoneSendAnswer,
 } from '../../application/admin-verify-phone.ts';
-import { ADMIN_VERIFY_PHONE } from '../../application/tokens.ts';
+import type { AdminStepUpGate } from '../../application/permission-guard.ts';
+import { ADMIN_STEP_UP_GATE, ADMIN_VERIFY_PHONE } from '../../application/tokens.ts';
+import { adminStepUpTierOf } from '../../domain/step-up-catalog.ts';
 
 type SendResponse = Schema<'SendSmsCodeResponse'>;
 type MineResponse = Schema<'AdminVerifyPhoneResponse'>;
@@ -144,10 +149,37 @@ function refused(
 
 @Controller('admin/v1')
 export class AdminVerifyPhoneController {
-  constructor(@Inject(ADMIN_VERIFY_PHONE) private readonly service: AdminVerifyPhoneService) {}
+  constructor(
+    @Inject(ADMIN_VERIFY_PHONE) private readonly service: AdminVerifyPhoneService,
+    @Inject(ADMIN_STEP_UP_GATE) private readonly gate: AdminStepUpGate,
+  ) {}
 
-  /** Runs `send` (BR-ID-34: none — no step-up since 2026-11-23); a refusal is thrown. */
-  private async stepped(
+  /**
+   * Runs `write` behind the step-up of the contract operation `operationId` as specs/step-up.yaml
+   * lists it (BR-ID-34); a refusal is thrown (token stays usable).
+   */
+  private async stepped<T extends MineResponse>(
+    request: VerifyPhoneRequest,
+    operationId: string,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    const tier = adminStepUpTierOf(operationId);
+    if (tier === null) return await write();
+    const principal = principalOf(request);
+    let response: T | undefined;
+    await this.gate.run(
+      { principal, tier, operationId, headers: request.headers, traceId: request.id },
+      async () => {
+        response = await write();
+        return { statusCode: 200, body: response };
+      },
+    );
+    if (response === undefined) throw new Error('admin: step-up gate returned without an answer');
+    return response;
+  }
+
+  /** Runs `send` and maps its answer (BR-ID-34: sending is none, no step-up); a refusal is thrown. */
+  private async sendCode(
     request: VerifyPhoneRequest,
     reply: HeaderReply,
     send: () => Promise<VerifyPhoneSendAnswer>,
@@ -171,10 +203,12 @@ export class AdminVerifyPhoneController {
     @Body() body: Schema<'AdminVerifyPhoneCodeRequest'>,
     @Res({ passthrough: true }) reply: HeaderReply,
   ): Promise<SendResponse> {
-    return this.stepped(request, reply, () => this.service.sendMine(callerOf(request), body.phone));
+    return this.sendCode(request, reply, () =>
+      this.service.sendMine(callerOf(request), body.phone),
+    );
   }
 
-  /** adminChangeMyVerifyPhone: the new verify phone takes effect with its code. */
+  /** adminChangeMyVerifyPhone: behind the step-up; the new verify phone takes effect with its code. */
   @Put('me/verify-phone')
   @HttpCode(200)
   @RouteSchema(contractRouteSchema('adminChangeMyVerifyPhone'))
@@ -182,17 +216,19 @@ export class AdminVerifyPhoneController {
     @Req() request: VerifyPhoneRequest,
     @Body() body: Schema<'AdminChangeMyVerifyPhoneRequest'>,
   ): Promise<MineResponse> {
-    const answer = await this.service.changeMine(callerOf(request), body.phone, body.code);
-    if (answer.kind !== 'ok') throw refused(answer, request.id);
-    return {
-      code: 0,
-      msg: '',
-      data: {
-        verify_phone_masked: answer.masked,
-        verify_phone_set_at: answer.setAt.toISOString(),
-      },
-      trace_id: request.id,
-    };
+    return this.stepped(request, 'adminChangeMyVerifyPhone', async () => {
+      const answer = await this.service.changeMine(callerOf(request), body.phone, body.code);
+      if (answer.kind !== 'ok') throw refused(answer, request.id);
+      return {
+        code: 0,
+        msg: '',
+        data: {
+          verify_phone_masked: answer.masked,
+          verify_phone_set_at: answer.setAt.toISOString(),
+        },
+        trace_id: request.id,
+      };
+    });
   }
 
   /** adminSendAdminVerifyPhoneCode: a code to another account's new verify phone (super admin). */
@@ -204,7 +240,7 @@ export class AdminVerifyPhoneController {
     @Body() body: Schema<'AdminVerifyPhoneCodeRequest'>,
     @Res({ passthrough: true }) reply: HeaderReply,
   ): Promise<SendResponse> {
-    return this.stepped(request, reply, () =>
+    return this.sendCode(request, reply, () =>
       this.service.sendFor(callerOf(request), request.params.admin_id ?? '', body.phone),
     );
   }
