@@ -99,7 +99,12 @@ export function StatCards({
               size="small"
               hoverable={clickable}
               style={{ minWidth: token.controlHeightLG * 4 }}
-              {...(clickable ? { styles: { body: { padding: token.paddingXXS } } } : {})}
+              {...(clickable
+                ? {
+                    className: 'admin-card-action',
+                    styles: { body: { padding: token.paddingXXS } },
+                  }
+                : {})}
             >
               {clickable ? (
                 <button type="button" style={buttonStyle} onClick={select}>

@@ -399,6 +399,7 @@ export const usersTexts = {
     records: '导出记录',
     dialogTitle: '导出用户列表',
     scope: (risk: string): string => `导出当前筛选下的全部用户（风控状态：${risk}）`,
+    maskedNote: '手机号脱敏导出',
     unmaskLabel: '导出完整手机号',
     reasonLabel: '原因',
     reasonPlaceholder: '写明调取完整手机号的依据',

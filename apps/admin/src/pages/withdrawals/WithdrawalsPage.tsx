@@ -500,7 +500,7 @@ function WithdrawalsList({
     setStatus('loading');
     setAttempt((value) => value + 1);
   }, []);
-  // 【批量自动打款】 executed (or left to the list): the tab counts are read again as well.
+  // Rows changed state (approved, recorded, executed): the tab counts are read again as well.
   const payoutFinished = useCallback(() => {
     batchFinished();
     setCountAttempt((value) => value + 1);
@@ -922,7 +922,7 @@ function WithdrawalsList({
                 <BatchApprove
                   rows={approveRows}
                   primary={primary === 'approve'}
-                  onFinished={batchFinished}
+                  onFinished={payoutFinished}
                   onBusyChange={setApproveBusy}
                 />
               ) : null}

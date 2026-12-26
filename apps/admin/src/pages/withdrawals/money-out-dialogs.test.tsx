@@ -207,6 +207,28 @@ it('[AC-ADMUI-FIX-money-out#4] 解除暂停：没有发出过写入时，读开�
   expect(shown(t.earlierUnknown) + shown(t.unknownOutcome)).toBe(0);
 });
 
+it('[AC-ADMUI-FIX-money-out#17] 解除暂停：写入回了 200 但应答读不成时，写明可能已经生效；再试读到已是目标值就按已生效提示', async () => {
+  const garbled = new AdminApiError({
+    kind: 'parse',
+    code: -2,
+    msg: '',
+    data: null,
+    httpStatus: 200,
+  });
+  custom.mockResolvedValueOnce(switches(true)).mockRejectedValueOnce(garbled);
+  const onClose = vi.fn();
+  pause(onClose);
+  press(t.pause.submits.resume);
+  pass();
+  await waitFor(() => expect(shown(t.unknownOutcome)).toBe(1));
+
+  custom.mockResolvedValueOnce(switches(false));
+  press(t.pause.submits.resume);
+  pass();
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(custom).toHaveBeenCalledTimes(3);
+});
+
 interface Sibling {
   readonly name: string;
   readonly node: ReactElement;

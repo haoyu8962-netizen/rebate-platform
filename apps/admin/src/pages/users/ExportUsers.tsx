@@ -234,7 +234,10 @@ function ExportDialog({
         }
       >
         <Flex vertical gap={16}>
-          <Typography.Text>{t.scope(riskText)}</Typography.Text>
+          <Flex vertical gap={4}>
+            <Typography.Text>{t.scope(riskText)}</Typography.Text>
+            {unmasked ? null : <Typography.Text type="secondary">{t.maskedNote}</Typography.Text>}
+          </Flex>
           {canReveal ? (
             <Checkbox
               checked={unmasked}

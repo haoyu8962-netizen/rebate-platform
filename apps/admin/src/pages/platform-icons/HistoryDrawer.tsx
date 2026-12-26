@@ -186,7 +186,7 @@ export function HistoryDrawer({
           </>
         ) : (
           <>
-            <Flex vertical gap={32} role="list">
+            <Flex vertical gap={24} role="list">
               {state.items.map((version) => (
                 <VersionCard
                   key={version.version}

@@ -112,7 +112,7 @@ function LinkCard(props: {
   const unbuilt = props.unbuilt === true;
   return (
     <Link to={props.to} state={state} aria-label={props.label} className="dashboard-card-link">
-      <Card {...CARD} hoverable>
+      <Card {...CARD} hoverable className="admin-card-action">
         <Flex vertical gap={4} style={{ height: '100%', position: 'relative' }}>
           {unbuilt ? null : (
             <ArrowRightOutlined

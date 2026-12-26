@@ -43,7 +43,6 @@ import {
 } from 'antd';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { HelpTip } from '../../components/help-tip/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
@@ -451,9 +450,11 @@ function DetailBody({
       key: 'statusLock',
       label: t.status.statusLock,
       children: order.flags.status_locked ? (
-        <Flex align="center" gap={4}>
+        <Flex vertical align="flex-start" gap={4}>
           <FlagTag>{ordersTexts.flags.statusLocked}</FlagTag>
-          <HelpTip label={t.status.statusLock} text={t.status.statusLockNote} />
+          <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+            {t.status.statusLockNote}
+          </Typography.Text>
         </Flex>
       ) : (
         <FlagTag>{ordersTexts.flags.unlocked}</FlagTag>

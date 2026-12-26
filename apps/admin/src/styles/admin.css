@@ -43,6 +43,11 @@ body {
   overflow-y: auto;
   padding: var(--space-6);
 }
+/* A clickable card answers the pointer with its fill; cards carry no shadow. */
+.admin-card-action:hover {
+  box-shadow: none;
+  background-color: var(--color-background-muted);
+}
 .admin-result-avatar {
   background-color: var(--color-background-muted);
   color: var(--color-text-secondary);

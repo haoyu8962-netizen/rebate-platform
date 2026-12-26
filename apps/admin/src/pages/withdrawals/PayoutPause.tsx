@@ -21,6 +21,7 @@ import {
 } from '../../components/dialog/index.ts';
 import { StepUpModal, type StepUpResult } from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { rawCodePointLength } from '../../text-length.ts';
 import { withdrawalsTexts } from '../../texts/withdrawals.ts';
 import {
@@ -149,7 +150,7 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
     body?: KillSwitchUpdate;
   }>(undefined);
   /**
-   * 最近一次 PUT 结果未定（网络错误或 5xx，服务端可能已经写入）的操作 id，各记各的。
+   * 最近一次 PUT 结果未定（没有明确回答，服务端可能已经写入）的操作 id，各记各的。
    * 再试时若开关已是目标值，多半就是那次写已生效，按已生效提示，而不是报「他人修改」。
    */
   const unknownRef = useRef<ReadonlySet<string>>(new Set());
@@ -319,11 +320,9 @@ export function PauseEntry(props: PauseEntryProps): ReactElement {
         setPhase('verify');
         return;
       }
-      // PUT 已发出却遇到网络错误或 5xx：结果未定，记下以便再试时识别「其实已生效」；
+      // PUT 已发出却没有明确回答（网络错误、应答读不成、5xx）：结果未定，记下以便再试时识别「其实已生效」；
       // 确定失败则清掉。PUT 没发出（读开关列表失败）时保留原值：不清掉之前的未定，也不凭空记成未定。
-      const unknown =
-        putSent &&
-        (!(cause instanceof AdminApiError) || cause.kind === 'network' || cause.httpStatus >= 500);
+      const unknown = putSent && writeOutcomeUnknown(cause);
       if (putSent) setUnknown(id, unknown);
       failed(cause, unknown);
     }

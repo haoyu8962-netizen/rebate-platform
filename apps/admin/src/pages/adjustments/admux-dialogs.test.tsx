@@ -16,9 +16,10 @@ import { WriteoffsTab } from './WriteoffsTab.tsx';
 
 const submit = vi.fn();
 let undetermined = false;
+let busy = false;
 vi.mock('./useAdjustmentWrite.tsx', () => ({
   useAdjustmentWrite: () => ({
-    busy: false,
+    busy,
     unknown: false,
     undetermined,
     phoneMissing: false,
@@ -54,6 +55,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   submit.mockReset();
   undetermined = false;
+  busy = false;
   read.mockReset();
   read.mockImplementation(() => ({ status: 'idle' }));
 });
@@ -112,6 +114,29 @@ it('[AC-ADMUX-D-4-UNIT#3] 新建调账：填了内容点【取消】照旧直接
   fireEvent.click(within(drawer).getByRole('button', { name: w.cancel }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(w.discard.title)).toBeNull();
+});
+
+it('[AC-ADMUI-FIX-adjustments#2] 新建调账与红冲：点了提交、验证码还没发出时，已填内容就不能再改', () => {
+  busy = true;
+  const drawer = within(renderCreate(() => {}));
+  const enabled = [...drawer.getAllByRole('textbox'), ...drawer.getAllByRole('radio')].filter(
+    (node) => !(node as HTMLInputElement).disabled,
+  );
+  expect(enabled).toEqual([]);
+  cleanup();
+  render(
+    <ReverseDialog
+      item={original()}
+      planned={false}
+      clock={clock}
+      onClose={() => {}}
+      onReversed={() => {}}
+      onStale={() => {}}
+      onCheck={() => {}}
+    />,
+  );
+  const note = screen.getByLabelText(w.reverse.noteLabel) as HTMLTextAreaElement;
+  expect(note.disabled).toBe(true);
 });
 
 it('[AC-ADMUX-D-3-UNIT#1] 新建调账：记账预览放在底栏按钮旁（始终在视线内）', async () => {
