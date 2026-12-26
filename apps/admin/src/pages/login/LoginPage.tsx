@@ -156,6 +156,8 @@ interface FieldProps {
   readonly autoComplete: string;
   readonly required?: boolean;
   readonly error?: string | undefined;
+  /** What the value has to meet; stays below the field, also under an error. */
+  readonly hint?: string;
   readonly inputRef?: Ref<InputRef>;
 }
 
@@ -189,12 +191,17 @@ const Field = memo(function Field({
   autoComplete,
   required,
   error,
+  hint,
   inputRef,
 }: FieldProps) {
   const id = useId();
   const errorId = useId();
+  const hintId = useId();
   const [value, setValue] = useState(initial);
   const invalid = error !== undefined;
+  const describedBy = [invalid ? errorId : '', hint === undefined ? '' : hintId]
+    .filter((part) => part !== '')
+    .join(' ');
   const inputProps = {
     id,
     ref: inputRef,
@@ -202,7 +209,7 @@ const Field = memo(function Field({
     autoComplete,
     'aria-required': required === true ? true : undefined,
     'aria-invalid': invalid ? true : undefined,
-    'aria-describedby': invalid ? errorId : undefined,
+    'aria-describedby': describedBy === '' ? undefined : describedBy,
     onChange: (event: { target: { value: string } }) => {
       setValue(event.target.value);
       onValue(event.target.value);
@@ -214,12 +221,28 @@ const Field = memo(function Field({
       htmlFor={id}
       required={required === true}
       validateStatus={invalid ? 'error' : ''}
+      extra={
+        hint === undefined ? undefined : (
+          <span
+            id={hintId}
+            style={{
+              display: 'block',
+              paddingBlock: invalid ? '0 var(--space-3)' : 'var(--space-1) 0',
+            }}
+          >
+            {hint}
+          </span>
+        )
+      }
       help={
         invalid ? (
           // Room below, so the line reads as this field's and not as the next label's.
           <span
             id={errorId}
-            style={{ display: 'block', paddingBlock: 'var(--space-1) var(--space-3)' }}
+            style={{
+              display: 'block',
+              paddingBlock: `var(--space-1) ${hint === undefined ? 'var(--space-3)' : '0'}`,
+            }}
           >
             {error}
           </span>
@@ -693,6 +716,7 @@ export function LoginPage({
               onValue={typed.setter('newPassword')}
               password
               autoComplete="new-password"
+              hint={loginText('password.rule')}
               inputRef={newPasswordRef}
               error={fieldError(fieldErrors['newPassword'], 'new_password')}
             />

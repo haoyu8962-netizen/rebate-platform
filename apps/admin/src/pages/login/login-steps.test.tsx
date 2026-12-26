@@ -158,3 +158,22 @@ it('[AC-ADMUI-SH4-UNIT#5] 核对动态码期间没有哪一格还显示光标框
   });
   expect(document.querySelectorAll('[data-active]')).toHaveLength(0);
 });
+
+it('[AC-ADMUI-SH4-UNIT#6] 新密码框下写明要求，被服务端退回时要求仍在，读屏先读错误再读要求', async () => {
+  const page = mount({ step: 'change_password', username: 'ops-yi' });
+  const described = (label: string) =>
+    (screen.getByLabelText(label, { exact: true }).getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '');
+  const rule = '至少 10 位，不能与初始密码或账号相同';
+  expect(screen.getAllByText(rule)).toHaveLength(1);
+  expect(described(loginText('password.new'))).toEqual([rule]);
+  expect(described(loginText('password.confirm'))).toEqual(['']);
+  await page.show({
+    step: 'change_password',
+    username: 'ops-yi',
+    error: { key: 'error.20001', fields: ['new_password'] },
+  });
+  expect(screen.getAllByText(rule)).toHaveLength(1);
+  expect(described(loginText('password.new'))).toEqual([loginText('field.invalid'), rule]);
+});
