@@ -75,7 +75,7 @@ it.each([
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] %s只填%s而缺%s，不允许提交单端窗口',
   { timeout: 60_000 },
-  async (_, kind, label) => {
+  async (...[, kind, label, ,]) => {
     const api = service();
     const { root } = await ready(api, kind);
     await pick(root, /按时间筛选/, /付款时间/);
