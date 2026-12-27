@@ -99,7 +99,7 @@ export const admin_login_step = [
   "totp", // 已绑定身份验证器，输入动态码
   "change_password", // 仍在用初始密码，先改密码
   "bind_totp", // 未绑定身份验证器，先绑定
-  "session", // 该账号已关闭两步验证（生产环境不生效），没有下一步，凭 login_ticket 直接换取 admin_token（POST /admin/v1/auth/session）
+  "session", // 该账号已关闭两步验证（只在本地和测试环境生效；正式环境以及判断不出是哪种环境时不生效），没有下一步，凭 login_ticket 直接换取 admin_token（POST /admin/v1/auth/session）
 ] as const;
 export type AdminLoginStep = (typeof admin_login_step)[number];
 

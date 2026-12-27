@@ -3012,7 +3012,8 @@ export interface paths {
          *     /admin/v1/auth/totp/bind) or `session` (two-step verification is off for this account: no
          *     further step, exchange the ticket at once with POST /admin/v1/auth/session). `session` is
          *     returned only when the account's two-step verification is switched off and the environment
-         *     allows it (never in production, where the setting has no effect); `change_password` comes
+         *     allows it: local and test environments only. In production, and where the environment cannot
+         *     be determined (treated as production), the setting has no effect. `change_password` comes
          *     first when it is due. The ticket can call nothing but that step; its lifetime is set by the
          *     server and given in `ticket_expires_at`.
          *     Not decided by BR-ID-43 and not fixed here: how the initial password is handed out beyond
@@ -3275,7 +3276,7 @@ export interface paths {
          *     that needs no step-up ignores a token sent with it. Not fixed by BR-ID-34 and left open
          *     here: whether wrong step-up codes count towards the login-failure lock. While the step-up
          *     is waived for the caller (`step_up_waived` of GET /admin/v1/me/permissions) no operation
-         *     needs a token, and a failed verification here is never counted towards that lock.
+         *     needs a token.
          */
         post: operations["adminStepUp"];
         delete?: never;
@@ -3316,9 +3317,10 @@ export interface paths {
          *     `verify_phone_masked` is null when
          *     no verify phone is registered: the SMS method is not offered (03 §9.2).
          *     `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
-         *     verification is off for the account and the environment allows it (never in production).
-         *     With `step_up_waived` the console submits step-up operations directly, without asking for a
-         *     code; the tiers above stay as they are.
+         *     verification is off for the account and the environment allows it: local and test
+         *     environments only, not production and not where the environment cannot be determined
+         *     (treated as production). With `step_up_waived` the console submits step-up operations
+         *     directly, without asking for a code; the tiers above stay as they are.
          */
         get: operations["adminGetMyPermissions"];
         put?: never;
@@ -3344,7 +3346,8 @@ export interface paths {
          *     Once off, login asks for the password only (`next` session, POST /admin/v1/auth/login) and
          *     the account's operations marked `x-step-up` run without a token (`step_up_waived` of GET
          *     /admin/v1/me/permissions). The authenticator binding and the verify phone are kept.
-         *     Not available in production: 50301 without data and nothing changes.
+         *     Local and test environments only. In production, and where the environment cannot be
+         *     determined (treated as production): 50301 without data and nothing changes.
          *     Effects, in one transaction: the setting is off, and every admin_token, login ticket and
          *     step-up token of the account stops working at once, the caller's own session included — the
          *     console sends the holder back to the login page. Already off: 200, nothing is written and no
@@ -3794,7 +3797,8 @@ export interface paths {
          *     Target: any other account, another super admin included, disabled accounts as well. The
          *     caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
          *     POST /admin/v1/me/two-factor/disable).
-         *     Not available in production: 50301 without data and nothing changes.
+         *     Local and test environments only. In production, and where the environment cannot be
+         *     determined (treated as production): 50301 without data and nothing changes.
          *     Effects, in one transaction: the setting is off (`two_factor_off=true`), and every
          *     admin_token, login ticket and step-up token of the account stops working at once; its next
          *     login asks for the password only (an initial password is still changed first). The
@@ -16735,12 +16739,12 @@ export interface components {
             /** @description Every point for a super admin, the ticked points otherwise; empty = no permission. */
             permissions: components["schemas"]["AdminPermissionGrant"][];
             /**
-             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (never in production); absent = login asks for the second step.
+             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
              * @enum {boolean}
              */
             two_factor_off?: true;
             /**
-             * @description Sent only as true, while the server runs this account's sudo and strict operations without a step-up token (two-step verification off, never in production); absent = 10003 is answered as usual.
+             * @description Sent only as true, while the server runs this account's sudo and strict operations without a step-up token (two-step verification off, local and test environments only; production, or an environment that cannot be determined, never sends it); absent = 10003 is answered as usual.
              * @enum {boolean}
              */
             step_up_waived?: true;
@@ -16859,7 +16863,7 @@ export interface components {
             /** @description false = the next login goes through the first binding, unless two_factor_off is true. */
             totp_bound: boolean;
             /**
-             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (never in production); absent = login asks for the second step.
+             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
              * @enum {boolean}
              */
             two_factor_off?: true;
@@ -24049,7 +24053,8 @@ export interface components {
             };
         };
         /**
-         * @description This environment does not support switching two-step verification off (production) → 50301 without data;
+         * @description This environment does not support switching two-step verification off (production, or an
+         *     environment that cannot be determined, which is treated as production) → 50301 without data;
          *     nothing changes and a retry does not help. Other server errors as ServerError.
          */
         AdminTwoFactorDisableUnavailable: {
@@ -24418,9 +24423,10 @@ export interface components {
          *     20001; that is why the header is optional). Only on admin console operations; app
          *     operations use StepUpToken.
          *     Waived: while two-step verification is off for the calling account and the environment
-         *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-         *     strict operations do not read this header and never answer 10003 for want of a token,
-         *     whatever the operation's own description says.
+         *     allows it (local and test environments only, not production and not where the environment
+         *     cannot be determined, which is treated as production; `step_up_waived` of GET
+         *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+         *     answer 10003 for want of a token, whatever the operation's own description says.
          *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
          *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
          *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -31877,9 +31883,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32049,9 +32056,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32378,9 +32386,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32604,9 +32613,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32713,9 +32723,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32812,9 +32823,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33487,9 +33499,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33633,9 +33646,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -34208,9 +34222,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -34299,9 +34314,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -34370,9 +34386,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37222,9 +37239,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37386,9 +37404,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37798,9 +37817,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37886,9 +37906,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37984,9 +38005,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -38097,9 +38119,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -43541,9 +43564,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44648,9 +44672,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -45130,9 +45155,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -45325,9 +45351,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -45607,9 +45634,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -46314,9 +46342,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -46714,9 +46743,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47959,9 +47989,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48373,9 +48404,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48561,9 +48593,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48740,9 +48773,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48916,9 +48950,10 @@ export interface operations {
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
                  *     Waived: while two-step verification is off for the calling account and the environment
-                 *     allows it (never in production; `step_up_waived` of GET /admin/v1/me/permissions), sudo and
-                 *     strict operations do not read this header and never answer 10003 for want of a token,
-                 *     whatever the operation's own description says.
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
