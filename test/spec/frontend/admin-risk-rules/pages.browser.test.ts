@@ -120,10 +120,9 @@ it('[AC-F1-10fa-BROWSER#1] 真实路由可见规则清单与全部字段，开�
   await page.viewport(1440, 1000);
   const { server } = await show();
   const main = page.getByRole('main');
-  await expect
-    .element(main.getByRole('tab', { name: '规则清单', exact: true }), FIRST)
-    .toBeVisible();
   await expect.element(main.getByText(TARGET, { exact: true }), FIRST).toBeVisible();
+  // One list, so no tab bar with a single tab.
+  await expect.element(main.getByRole('tab')).not.toBeInTheDocument();
   await expect.element(currentRow()).toMatchTextContent('同设备注册上限');
   await expect.element(currentRow()).toMatchTextContent('register');
   await expect.element(currentRow()).toMatchTextContent(/2026[-/]10[-/]23/);

@@ -5,7 +5,6 @@ import { PARENT, UID } from '../admin-users/fixtures.ts';
 import {
   FLOW_TIMEOUT,
   appliedBar,
-  card,
   expectMonospace,
   filterRisk,
   listQueries,
@@ -16,6 +15,7 @@ import {
   row,
   searchBox,
   settled,
+  listCard,
 } from './helpers.ts';
 
 afterEach(() => {
@@ -94,7 +94,10 @@ it(
 it('[AC-F1-07j-LIST#3] 列表卡标题、横向滚动与等宽 UID；每行详情读屏名包含本行 UID', async () => {
   const { server } = await mount();
   await loaded();
-  const tableCard = card('用户查询列表');
+  const tableCard = listCard();
+  // The page title already names the list, so its card repeats nothing.
+  expect(within(mainElement()).queryByText('用户查询列表')).toBeNull();
+  expect(tableCard.querySelector('.ant-card-head')).toBeNull();
   const table = required(within(tableCard).queryByRole('table'), 'users table');
   const ancestors: HTMLElement[] = [];
   let parent = table.parentElement;

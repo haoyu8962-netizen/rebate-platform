@@ -168,7 +168,7 @@ export function UploadDialog({ icon, onClose, onSaved, onUnknownKey }: UploadDia
           {t.uploadTitle(t.names[icon.key])}
           <div>
             <Typography.Text type="secondary" style={{ ...small, fontWeight: 'normal' }}>
-              {t.uploadSubtitle(t.names[icon.key], icon.key, currentLabel(icon))}
+              {t.uploadSubtitle(icon.key, currentLabel(icon))}
             </Typography.Text>
           </div>
         </div>

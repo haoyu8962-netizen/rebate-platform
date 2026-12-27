@@ -1,14 +1,13 @@
-// Risk page copy (/risk; F1-10fa: the 规则清单 tab, contract CT-24f admin-risk). Admin copy stays
+// Risk page copy (/risk; F1-10fa: the rule list, contract CT-24f admin-risk). Admin copy stays
 // here, not in contracts/texts.default.json (规划/03 §9). The names of a rule's status and hit
 // action are read only from the console dictionary (BR-TEXT-25 admin_dict.risk_rule_status.*,
 // admin_dict.risk_action.*); without a row the page shows the code, so none of them is written
 // here. Which rules exist, their thresholds and versions always come from the server.
 export const riskTexts = {
   title: '风控',
-  tabs: {
-    rules: '规则清单',
-  },
-  /** An account with risk.* but without config.risk: no tab of this page is open to it yet. */
+  /** Names the list in its failed state. */
+  rulesTitle: '规则清单',
+  /** An account with risk.* but without config.risk: nothing on this page is open to it yet. */
   noTab: '当前账号没有权限，请联系超级管理员',
   rules: {
     name: '风控规则',

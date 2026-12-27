@@ -355,7 +355,7 @@ export function RulesTab(): ReactElement {
     body = (
       <Forbidden name={t.name} title={t.forbiddenTitle} description={t.forbiddenDescription} />
     );
-  else if (status === 'failed') body = <ListFailed name={riskTexts.tabs.rules} onRetry={retry} />;
+  else if (status === 'failed') body = <ListFailed name={riskTexts.rulesTitle} onRetry={retry} />;
   else if (rules.length === 0) body = <ListEmpty name={t.name} />;
   else
     body = (

@@ -148,7 +148,8 @@ it(
     await placeholder();
     await settled(server);
     expect(menuLink('风控').getAttribute('aria-current')).toBe('page');
-    expect(tab('规则清单')).toBeDefined();
+    // The rule list is the page's only part: the placeholder stands in the page, without a tab bar.
+    expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);
     expect(server.log).toEqual([]);
     expect(screen.queryAllByRole('table')).toHaveLength(0);
     quiet(onError);

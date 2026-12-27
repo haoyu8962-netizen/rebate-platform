@@ -42,7 +42,9 @@ vi.mock('../../../../contracts/texts.admin.default.json', async () => {
 it('[AC-F1-10fa-LIST#1] 全部字段、开放 scene、全部动作与状态从注入字典读取，时间固定北京时间', async () => {
   const { server, directFetch } = await mount();
   await loaded('PASS_REGISTER');
-  expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).not.toBeNull();
+  // One list, so no tab bar with a single tab.
+  expect(within(mainElement()).queryByRole('table')).not.toBeNull();
+  expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);
   for (const entry of rows()) {
     const current = row(entry.rule_id);
     for (const text of [
@@ -172,11 +174,12 @@ it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(
     // Prove the page renders before checking absence, so an unimplemented page cannot pass.
     await mount(createServer(), PERMITTED);
     await loaded();
-    expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).not.toBeNull();
+    expect(within(mainElement()).queryByRole('table')).not.toBeNull();
     cleanup();
     const { server } = await mount(createServer(), { isSuper: false, permissions: [permission] });
     await settled(server);
-    expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();
+    expect(within(mainElement()).queryByRole('table')).toBeNull();
+    expect(mainElement().textContent).toContain('当前账号没有权限');
     expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();
     expect(server.log).toEqual([]);
   },
@@ -186,12 +189,8 @@ it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.ris
   for (const snapshot of [PERMITTED, SUPER]) {
     await mount(createServer(), snapshot, true);
     await loaded();
-    expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).not.toBeNull();
-    expect(
-      within(mainElement())
-        .queryAllByRole('tab')
-        .map((tab) => tab.textContent),
-    ).toEqual(['规则清单']);
+    expect(within(mainElement()).queryByRole('table')).not.toBeNull();
+    expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);
     cleanup();
   }
   // Check the negative on the real route too, after a positive so this case stays initially red.
@@ -201,7 +200,8 @@ it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.ris
     true,
   );
   await settled(server);
-  expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();
+  expect(within(mainElement()).queryByRole('table')).toBeNull();
+  expect(mainElement().textContent).toContain('当前账号没有权限');
   expect(server.requests('GET', LIST)).toEqual([]);
   cleanup();
   const configOnly = await mount(

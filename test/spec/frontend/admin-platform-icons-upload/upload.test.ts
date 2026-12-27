@@ -59,14 +59,14 @@ const ENTRIES: readonly {
     name: '列表行【上传 淘宝】',
     key: 'taobao',
     platform: '淘宝',
-    subtitle: '淘宝 · taobao · 当前生效：内置图',
+    subtitle: 'taobao · 当前生效：内置图',
     open: () => openUploadFromRow('taobao', '淘宝'),
   },
   {
     name: '版本历史抽屉【上传新版本】（支付宝）',
     key: 'alipay',
     platform: '支付宝',
-    subtitle: '支付宝 · alipay · 当前生效：版本 2',
+    subtitle: 'alipay · 当前生效：版本 2',
     open: async () => {
       const drawer = await openHistory('alipay', '支付宝');
       await cardsShown(drawer, '支付宝', [3, 2, 1]);
@@ -78,7 +78,7 @@ const ENTRIES: readonly {
     name: '空态抽屉【上传替换图】（天猫）',
     key: 'tmall',
     platform: '天猫',
-    subtitle: '天猫 · tmall · 当前生效：内置图',
+    subtitle: 'tmall · 当前生效：内置图',
     open: async () => {
       const drawer = await openHistory('tmall', '天猫');
       await waitFor(() => expectText(drawer, '还没有上传过替换图'));
@@ -104,8 +104,10 @@ for (const entry of ENTRIES) {
         COPY.requirements,
         COPY.rule1,
         COPY.rule2,
-        COPY.rule3,
       );
+      // The title names the platform and the save note says nothing is live yet: neither is repeated.
+      expect(modal.textContent).not.toContain(`${entry.platform} · ${entry.key}`);
+      expect(modal.textContent).not.toContain(COPY.removedRule);
       // One key per dialog: only this platform's dialog is open.
       expect(dialogs('上传替换图')).toHaveLength(1);
       const input = fileInput(modal);
@@ -297,7 +299,8 @@ it(
     const h = mountUpload();
     await listTable();
     const modal = await openUploadFromRow('wechat_pay', '微信支付');
-    expectText(modal, '微信支付 · wechat_pay · 当前生效：内置图');
+    expectText(modal, uploadTitle('微信支付'), 'wechat_pay · 当前生效：内置图');
+    expect(modal.textContent).not.toContain('微信支付 · wechat_pay');
     await uploadFile(h.server, modal, svgFile('wechat-pay.svg', 4096));
     expect(uploads(h.server).map((request) => request.path)).toEqual([
       '/admin/v1/platform-icons/wechat_pay/uploads',

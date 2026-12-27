@@ -481,7 +481,7 @@ function UsersContent({ access, canList, canLookup, canReveal }: UsersContentPro
         </ConfigProvider>
       </Card>
       {canList ? (
-        <Card title={t.listTitle} styles={TABLE_CARD_STYLES}>
+        <Card styles={TABLE_CARD_STYLES}>
           {applied}
           {listed ? (
             <>
