@@ -2,9 +2,14 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { hasExpired, timeLeft } from './outcome.ts';
-import type { TrialRecord } from './TrialCard.tsx';
 
 const TICK_MS = 1000;
+
+/** A trial report and when it arrived, by the page's clock. */
+interface ReceivedTrial {
+  readonly trial: { readonly expires_at: string };
+  readonly generatedAt: number;
+}
 
 /** `read()` now, looked at again every second; renders only when the value changes. */
 function useWatched<T extends string | boolean>(watching: boolean, read: () => T): T {
@@ -21,7 +26,7 @@ function useWatched<T extends string | boolean>(watching: boolean, read: () => T
  * True once the report's time has passed; without a report nothing expires. A report that was
  * already over when it arrived means this computer's clock is ahead: the server judges alone.
  */
-export function useExpired(record: TrialRecord | undefined, clock: MarkerClock): boolean {
+export function useExpired(record: ReceivedTrial | undefined, clock: MarkerClock): boolean {
   const watched =
     record !== undefined && !hasExpired(record.trial.expires_at, record.generatedAt)
       ? record.trial.expires_at

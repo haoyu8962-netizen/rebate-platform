@@ -34,7 +34,6 @@ paths:
   - 'apps/admin/src/components/unsaved/**' # 离开前确认的公用钩子
 test_paths:
   - 'test/spec/frontend/admin-commission-rules/**' # 新目录
-  - 'test/spec/frontend/admin-commission-rules-publish/**' # 新目录
   - 'test/spec/frontend/admin-shell/fixtures.ts' # 只插入两处，见 modify_existing
 impl: claude
 tester: codex
