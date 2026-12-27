@@ -11,6 +11,7 @@ type: impl
 # 迁移号：现取 0169；与在途分支 task/F1-08czf 撞号，后合的一方顺延。
 # 评审：改变后台授权边界，严格档——Claude 新会话 + Codex，开 PR 前过 Gemini 把关；完成标准含测试环境真实走一遍（关着直接进、打开后要绑定验证器），不以单测全绿代替。
 # 台账补丁 1（2026-12-27，编排 D10-4647）：CT-24zzzz 已合并（#1384），它的 [AC-CT-24zzzz#8] 断言五个操作为 planned，本单去掉标记后必然变红——登记 modify_existing，随本单的规则测试提交一起改。
+#   同一补丁：五条契约层断言（D10-4643 留给本单）出生即绿，登记 red_exempt，标题由编排先定、Codex 照写。
 refs: [BR-ID-34, BR-ID-43]
 refs_hash:
   BR-ID-34: 781dd24dcf8f
@@ -41,6 +42,22 @@ modify_existing:
     br: [BR-ID-34]
     ruling: D10-4647
     note: 'CT-24zzzz 把五个操作登记为 planned、注明由 B1-34x 实现；本单实现后去掉 planned（先例 B1-36 的 [AC-CT-27#15]）。只改这一条的期望：x-implementation 由 planned 改为不存在、planned 清单由含改为不含；同文件其余用例不动，由写规则测试的一方改，不由实现方改'
+red_exempt:
+  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
+    test: '[AC-B1-34x-CONTRACT#1] 50301 的重试策略按操作覆盖：两个关闭操作恰为 never，整码仍为 later，生成表与码表一致'
+    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
+  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
+    test: '[AC-B1-34x-CONTRACT#2] 两个关闭操作的 50301 响应示例不带 data'
+    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
+  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
+    test: '[AC-B1-34x-CONTRACT#3] 两个开启操作的错误码清单不含 50301'
+    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
+  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
+    test: '[AC-B1-34x-CONTRACT#4] two_factor_off 与 step_up_waived 三个字段的 schema 只允许 true'
+    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
+  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
+    test: '[AC-B1-34x-CONTRACT#5] adminOpenSession 的错误码清单含 10009，请求体不允许多余字段'
+    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/admin/two-factor-optional/**']
