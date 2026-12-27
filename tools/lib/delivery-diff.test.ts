@@ -334,6 +334,83 @@ it('looks only: values of a theme or a dictionary change, no code', () => {
   }
 });
 
+/** Commits `text` at `path`; says whether an edit of it is wording only. */
+function wordingOf(path: string, text: string): (from: string, to: string) => boolean {
+  put(path, text);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'wording');
+  base = git('rev-parse', 'HEAD');
+  return (from, to) => {
+    expect(text).toContain(from);
+    put(
+      path,
+      text.replace(from, () => to),
+    );
+    return isLooksOnly({ repo: REPO, base, head: null }, [{ path }]);
+  };
+}
+
+it('looks only: the list titles and the joined sentence of the real dictionaries', () => {
+  const real = (path: string): string =>
+    readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
+
+  const icons = 'apps/admin/src/texts/platform-icons.ts';
+  const list = wordingOf(icons, real(icons));
+  expect(list("columns: ['标识', '当前生效'", "columns: ['平台标识', '现在生效'")).toBe(true);
+  expect(list("'来源登记', '最近变更', '操作'],", "'来源', '最近变更', '操作',\n  ],")).toBe(true);
+  // The page takes the titles by index: another number of them is code.
+  expect(list("columns: ['标识', ", 'columns: [')).toBe(false);
+  expect(list("columns: ['标识', ", "columns: ['标识', '备注', ")).toBe(false);
+  expect(list("columns: ['标识'", "columns: ['icon'")).toBe(false);
+  expect(list("columns: ['标识'", 'columns: [title()')).toBe(false);
+
+  const messages = 'apps/h5/src/texts/messages.ts';
+  const joined = wordingOf(messages, real(messages));
+  expect(joined("'有 ' + count + ' 条未读'", "'还有 ' + count + ' 条没读'")).toBe(true);
+  for (const to of [
+    "'有 ' + total + ' 条未读'",
+    "'有 ' + send(count) + ' 条未读'",
+    "'有 ' + count",
+    "'https://example.invalid/有' + count + ' 条未读'",
+  ]) {
+    expect(joined("'有 ' + count + ' 条未读'", to), to).toBe(false);
+  }
+  expect(joined('count > 0', 'count > 1')).toBe(false);
+});
+
+it('looks only: keys, compared values, arguments and indexes in a dictionary stay code', () => {
+  const edit = wordingOf(
+    TEXTS,
+    [
+      'export const texts = {',
+      "  keys: ['a.b', 'c.d'],",
+      "  known: ['甲', '乙'].includes(name),",
+      "  picked: names['丙'],",
+      "  sent: send('丁'),",
+      "  link: (n: number): string => 'x' + '//example.invalid/戊' + n,",
+      "  same: (s: string): string => (s === '己' ? 'a' : 'b'),",
+      "  whole: (s: string, n: number) => s === n + '庚',",
+      "  call: (n: number): string => send(n + '辛'),",
+      "  line: (n: number): string => n + '壬',",
+      '} as const;',
+      '',
+    ].join('\n'),
+  );
+  for (const [from, to] of [
+    ["'a.b'", "'a.c'"],
+    ['甲', '甲甲'],
+    ['丙', '丙丙'],
+    ['丁', '丁丁'],
+    ['戊', '戊戊'],
+    ['己', '己己'],
+    ['庚', '庚庚'],
+    ['辛', '辛辛'],
+  ] as const) {
+    expect(edit(from, to), from).toBe(false);
+  }
+  expect(edit('壬', '壬壬')).toBe(true);
+});
+
 it('looks only: a style sheet that loads nothing; tests do not count; a new or unreadable file is code', () => {
   const looks = (path: string, untracked = false): boolean =>
     isLooksOnly({ repo: REPO, base, head: null }, [{ path, untracked }]);

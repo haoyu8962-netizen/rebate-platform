@@ -274,6 +274,28 @@ it('[CT-06flow] an integration test beside the front-end sources is refused; whe
   }
 });
 
+it('[CT-06flow] a front-end test named *.spec.ts(x) is refused with the names that run', () => {
+  for (const [file, name] of [
+    ['test/spec/frontend/h5-help/page.spec.ts', '*.browser.test.tsx'],
+    ['test/spec/frontend/h5-help/page.spec.tsx', '*.browser.test.tsx'],
+    ['apps/admin/src/pages/app-versions/save.spec.ts', '*.test.ts or *.test.tsx'],
+    ['apps/h5/src/entries/app/pages/help/page.spec.tsx', '*.test.ts or *.test.tsx'],
+  ] as const) {
+    const [finding, ...more] = scanFile(file, fx.TOP_LEVEL_IT);
+    expect(more, file).toEqual([]);
+    expect(finding?.rule, file).toBe('test-never-runs');
+    expect(finding?.message, file).toContain('no Vitest project runs *.spec.ts(x)');
+    expect(finding?.message, file).toContain(name);
+  }
+  for (const file of [
+    'test/spec/frontend/h5-help/spec-data.ts',
+    'apps/admin/src/pages/app-versions/save.test.ts',
+    'packages/db/src/pool.spec.ts',
+  ]) {
+    expect(rules(file, fx.TOP_LEVEL_IT), file).toEqual([]);
+  }
+});
+
 describe('acceptance tests', () => {
   const file = 'test/acceptance/search.test.ts';
 

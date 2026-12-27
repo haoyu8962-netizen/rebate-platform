@@ -944,6 +944,8 @@ it(
     expect(impl).not.toContain('嵌套规则正文');
     expect(impl).toContain('交一次独立评审');
     expect(impl).toContain(`pnpm exec eslint ${page}`);
+    // The new task is checked in its own work tree, by the trusted scripts.
+    expect(impl).toContain(` X1-20 --worktree '${repo}' --related`);
     expect(impl).not.toContain('NotImplemented');
     expect(impl).not.toContain('blocked_reason');
 

@@ -260,11 +260,54 @@ const TEMPLATE_TEXT = /((?:[^`\\$]|\\[\s\S]|\$(?!\{))*)(`|\$\{)/y;
 const LINK = /(?:https?|javascript|vbscript|data):|^['"]?\/\/|url\(/i;
 const CSS_LOAD = /@import|url\(|image-set\(|expression\(/i;
 
+/** A string shapeOf kept as it is. */
+const KEPT = String.raw`"(?:[^"\\]|\\.)*"`;
+/** `key: ['…', '…']`: a list of strings only that is the whole value of an entry. */
+const TEXT_LIST = new RegExp(
+  `(?<=[{,][\\w$]+:)\\[(?:${KEPT},)*${KEPT},?\\](?=(?:as const)?[,}])`,
+  'g',
+);
+/**
+ * `key: (n: number): string => …`: an entry made of names, strings, `+`, `?:`, comparisons and
+ * brackets only. A call, an index, a member of a string, a list or an object does not match, and
+ * neither does a bracket that is compared.
+ */
+const TEXT_ENTRY = new RegExp(
+  '(?<=[{,][\\w$]+:)(\\([^()]*\\)(?::string)?=>)' +
+    `(\\(?(?:${KEPT}(?!\\.)|#|[\\w$.](?!\\()|[?:+<>=!&|]|(?<![\\w$.)=<>!&|])\\(|\\)(?![.(=<>!&|]))+)(?=[,}])`,
+  'g',
+);
+const COMPARED = /[=<>!&|]/;
+
+/** `#` for Chinese wording that is no link; any other kept string, a key for one, stays. */
+const wording = (kept: string): string =>
+  /\p{Script=Han}/u.test(kept) && !LINK.test(kept.replace(/^"\\?/, '')) ? '#' : kept;
+
+/**
+ * The Chinese wording in the lists and the joined sentences of a dictionary as `#`. The number of
+ * list items stays (a page takes them by index), and so does a string that is compared. An entry
+ * that joins and compares in one operand is left alone.
+ */
+function withoutWording(shape: string): string {
+  const kept = new RegExp(KEPT, 'g');
+  return shape
+    .replace(TEXT_LIST, (list) => list.replace(kept, (s) => wording(s)).replace(/,\]$/, ']'))
+    .replace(TEXT_ENTRY, (entry: string, head: string, body: string) => {
+      const operands = body.replace(kept, '#').split(/[?:]/);
+      if (operands.some((o) => o.includes('+') && COMPARED.test(o))) return entry;
+      const words = body.replace(kept, (s: string, at: number) =>
+        COMPARED.test(body.charAt(at - 1) + body.charAt(at + s.length)) ? s : wording(s),
+      );
+      return head + words;
+    });
+}
+
 /**
  * The code of a dictionary or a theme without its looks: every string, number and template text
- * that is a value (after `:`, `?` or `=>`) becomes `#`, entries that are only such a value, comments
- * and spacing are dropped; everything else stays, the `${…}` of a template included. Two texts of
- * the same shape differ in wording, colours and sizes only. null when it cannot be read.
+ * that is a value (after `:`, `?` or `=>`) becomes `#`, and so does the Chinese wording of lists and
+ * joined sentences (withoutWording); entries that are only such a value, comments and spacing are
+ * dropped; everything else stays, the `${…}` of a template included. Two texts of the same shape
+ * differ in wording, colours and sizes only. null when it cannot be read.
  */
 function shapeOf(text: string): string | null {
   let out = '';
@@ -311,7 +354,7 @@ function shapeOf(text: string): string | null {
     }
   }
   if (holes.length > 0) return null;
-  return out.replace(/ ?([^\w$ ]) ?/g, '$1').replace(/(?<=[{,])[\w$]+:#,/g, '');
+  return withoutWording(out.replace(/ ?([^\w$ ]) ?/g, '$1')).replace(/(?<=[{,])[\w$]+:#,/g, '');
 }
 
 /**

@@ -54,7 +54,8 @@ afterAll(() => {
   for (const dir of dirs) removeDir(dir);
 });
 
-const plan = (): DeliveryPlan => deliveryPlan(ID, root);
+/** Judged by this checkout, whatever trusted copy the machine has. */
+const plan = (): DeliveryPlan => deliveryPlan(ID, root, repoRoot());
 
 /**
  * Commits files to main; the task branch, which has no commit of its own, follows with `forked` and
@@ -508,7 +509,7 @@ it(
 );
 
 it(
-  '[CT-06flow] planned from its own checkout, a work tree gets the short relative commands',
+  '[CT-06flow] planned from the trusted root itself, the commands are relative and still name the work tree',
   () => {
     const rules = ['tools/guard/protected-paths.json', 'ops/risk-map.yaml'];
     onMain(
@@ -521,9 +522,56 @@ it(
     expect(now.delivery.checks).toEqual([
       `pnpm exec prettier --check ${HELP}/page.tsx`,
       `pnpm exec eslint ${HELP}/page.tsx`,
-      `tools/ops/verify-container.sh ${ID} --related`,
+      `tools/ops/verify-container.sh ${ID} --worktree ${quoted(root)} --related`,
     ]);
-    expect(now.delivery.recheck).toBe(`node tools/ops/delivery-plan.ts ${ID}`);
+    expect(now.delivery.recheck).toBe(
+      `node tools/ops/delivery-plan.ts ${ID} --worktree ${quoted(root)}`,
+    );
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[CT-06flow] started outside the trusted root, the script hands over to the trusted one with the work tree named',
+  () => {
+    const trusted = scratchDir("trusted copy's");
+    dirs.push(trusted);
+    const env = { COULI_TRUSTED_ROOT: trusted };
+    const missing = runCli('delivery-plan.ts', [ID, '--worktree', root], env);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain('可信副本里没有 tools/ops/delivery-plan.ts');
+
+    writeFiles(trusted, {
+      'tools/ops/delivery-plan.ts':
+        'console.log(JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = 1;\n',
+    });
+    // Without --worktree the checkout of the script that was started is the work tree.
+    for (const [args, seen] of [
+      [[ID], [ID, '--worktree', repoRoot()]],
+      [
+        [ID, '--worktree', root, '--json'],
+        [ID, '--worktree', root, '--json'],
+      ],
+    ] as const) {
+      const res = runCli('delivery-plan.ts', [...args], env);
+      expect(res.status, res.stderr).toBe(1);
+      expect(JSON.parse(res.stdout)).toEqual(seen);
+    }
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[CT-06flow] a task worktree is never its own trusted root: refused, with the command of the main checkout',
+  () => {
+    const res = runCli('delivery-plan.ts', [ID, '--worktree', root], {
+      COULI_TRUSTED_ROOT: join(root, 'couli-runs/worktrees', ID),
+    });
+    expect(res.status).toBe(2);
+    expect(res.stdout).toBe('');
+    expect(res.stderr).toContain(
+      `node <主干检出>/tools/ops/delivery-plan.ts ${ID} --worktree ${quoted(root)}`,
+    );
   },
   CLI_TIMEOUT,
 );
@@ -694,6 +742,10 @@ it(
     const reasons = plan().delivery.reasons.join('\n');
     expect(reasons).toContain(`请改名为普通的 *.test.ts 或 *.test.tsx：${HELP}/a.int.test.ts`);
     expect(reasons).not.toContain('*.browser.test.tsx');
+    writeFiles(root, { [`${HELP}/b.spec.tsx`]: '// new\n' });
+    expect(plan().delivery.reasons.join('\n')).toContain(
+      `请改名为普通的 *.test.ts 或 *.test.tsx：${HELP}/a.int.test.ts、${HELP}/b.spec.tsx`,
+    );
   },
   CLI_TIMEOUT,
 );
@@ -715,25 +767,25 @@ it(
 
 it('[CT-06flow] a path with spaces or quotes is one word of the command', () => {
   const files = ['a b.css', '“说明”.yaml', "it's.ts", 'icon.svg', 'guide.md'];
-  expect(checksOf(ID, files, null)).toEqual([
+  expect(checksOf(ID, files, { root: "/it's here", gates: "/it's here" })).toEqual([
     `pnpm exec prettier --check 'a b.css' '“说明”.yaml' 'it'\\''s.ts'`,
     `pnpm exec eslint 'it'\\''s.ts'`,
-    `tools/ops/verify-container.sh ${ID} --related`,
+    `tools/ops/verify-container.sh ${ID} --worktree '/it'\\''s here' --related`,
   ]);
 });
 
 it(
   '[CT-06flow] the command prints the task fields and the plan as JSON; no ledger is exit 1, bad usage exit 2',
   () => {
-    const res = runCli('delivery-plan.ts', [ID, '--worktree', root, '--json']);
+    const run = (...args: string[]): ReturnType<typeof runCli> =>
+      runCli('delivery-plan.ts', args, { COULI_TRUSTED_ROOT: repoRoot() });
+    const res = run(ID, '--worktree', root, '--json');
     expect(res.status, res.stderr).toBe(0);
     expect(JSON.parse(res.stdout)).toEqual(plan());
-    expect(runCli('delivery-plan.ts', [ID, '--worktree', root]).stdout).toContain(
-      '能否直接实现：能',
-    );
-    expect(runCli('delivery-plan.ts', ['X1-99', '--worktree', root]).status).toBe(1);
-    expect(runCli('delivery-plan.ts', []).status).toBe(2);
-    expect(runCli('delivery-plan.ts', [ID, '--worktree', `${root}/none`]).status).toBe(2);
+    expect(run(ID, '--worktree', root).stdout).toContain('能否直接实现：能');
+    expect(run('X1-99', '--worktree', root).status).toBe(1);
+    expect(run().status).toBe(2);
+    expect(run(ID, '--worktree', `${root}/none`).status).toBe(2);
   },
   CLI_TIMEOUT,
 );

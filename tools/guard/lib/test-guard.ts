@@ -1136,13 +1136,14 @@ export function scanFile(file: string, text: string): Finding[] {
   const findings: Finding[] = [];
   const isTest = TEST_FILE.test(file);
   if (isUncollectedTest(file)) {
+    const spec = /\.spec\.tsx?$/.test(file);
     findings.push({
       file,
       line: 1,
       rule: 'test-never-runs',
       message: file.startsWith('apps/')
-        ? 'no Vitest project runs *.int.test.ts under apps/admin/src or apps/h5/src: rename it to *.test.ts or *.test.tsx (unit test, jsdom), or move an integration test to test/spec'
-        : 'no Vitest project runs *.test.tsx under test/spec/frontend: rename it to *.test.ts (jsdom, no JSX) or *.browser.test.tsx (real browser)',
+        ? `no Vitest project runs ${spec ? '*.spec.ts(x)' : '*.int.test.ts'} under apps/admin/src or apps/h5/src: rename it to *.test.ts or *.test.tsx (unit test, jsdom), or move an integration test to test/spec`
+        : `no Vitest project runs ${spec ? '*.spec.ts(x)' : '*.test.tsx'} under test/spec/frontend: rename it to *.test.ts (jsdom, no JSX) or *.browser.test.tsx (real browser)`,
     });
   }
   if (isTest) findings.push(...scanTestFile(file, text));

@@ -221,6 +221,32 @@ it('an integration test beside the front-end sources runs nowhere; the other tes
   }
 });
 
+it('a front-end test named *.spec.ts(x) runs nowhere; helpers and other places are not judged', () => {
+  for (const dir of [
+    'test/spec/frontend/admin-app-versions-create',
+    'apps/admin/src/pages/app-versions',
+    'apps/h5/src/entries/app/pages/help',
+  ]) {
+    for (const name of ['a.spec.ts', 'a.spec.tsx', 'a.browser.spec.tsx', 'a.int.spec.ts']) {
+      const path = `${dir}/${name}`;
+      expect(isUncollectedTest(path), path).toBe(true);
+      expect(isPlainSource(path), path).toBe(false);
+      expect(isPlainCompanion(path, 'F1-10ha'), path).toBe(false);
+      expect(deliveryProfile([PAGE, path]), path).toBe('strict');
+    }
+    for (const name of ['spec.ts', 'spec-data.ts', 'a.spec.fixtures.ts', 'a.spec.test.ts']) {
+      expect(isUncollectedTest(`${dir}/${name}`), `${dir}/${name}`).toBe(false);
+    }
+  }
+  for (const path of [
+    'test/spec/money/a.spec.ts',
+    'apps/api/src/modules/health/a.spec.ts',
+    'packages/db/src/a.spec.ts',
+  ]) {
+    expect(isUncollectedTest(path), path).toBe(false);
+  }
+});
+
 it('plain documents alone, with the files of their task, are presentation', () => {
   const DOCS = ['docs/guide.md', 'docs/README.md', 'docs/qa/QA-12-读屏与无障碍检查清单.md'];
   for (const path of DOCS) {

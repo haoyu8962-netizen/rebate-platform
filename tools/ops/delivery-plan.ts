@@ -16,8 +16,10 @@
 // The ledger announces a tier (taskDelivery); the changed files, by name (tools/lib/delivery.ts) and
 // by their changed lines (tools/lib/delivery-diff.ts), can only raise it. The base
 // is always the merge base with main, never an argument, and the classification comes from the
-// checkout this script is in, never from --worktree: codex-run.sh runs the trusted copy on a
-// worktree. The JSON has the task fields at the top level, as `task.ts show --json`.
+// trusted root (tools/lib/paths.ts trustedRoot), never from the work tree: started from any other
+// checkout, this script hands over to the one of the trusted root, and without a trusted root (a
+// task worktree on its own) it refuses. The JSON has the task fields at the top level, as
+// `task.ts show --json`.
 //
 // The ledger of the work tree cannot lower what main already agreed: the task's ledger at the fork
 // point and on main as it is now (archive included) count as well. When either is strict or cannot
@@ -27,12 +29,14 @@
 // A branch that only adds the ledger of a new task registers it (`registration`): that may be
 // self-checked and handed in, but it is no feature, and the tier of the task stays what it is.
 //
-// The commands it prints check the work tree it looked at: run on another checkout, format and lint
-// run inside that one, verify-container.sh and the next plan from here with its --worktree.
+// The commands it prints check the work tree it looked at: format and lint run inside that one,
+// verify-container.sh and the next plan from the trusted root, always with its --worktree.
 //
 // Read-only. Exit codes: 0 plan printed (strict included), 1 no readable ledger, 2 usage/internal.
+import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findProtectedHits, gitReaders, loadProtected } from '../guard/lib/protected.ts';
 import { loadRiskMap, riskOfPaths } from '../guard/lib/risk.ts';
@@ -48,7 +52,7 @@ import type { DeliveryProfile } from '../lib/delivery.ts';
 import { changedFiles, listTree, showFile, tryGit } from '../lib/git.ts';
 import type { Change } from '../lib/git.ts';
 import { matchesAny } from '../lib/glob.ts';
-import { repoRoot } from '../lib/paths.ts';
+import { repoRoot, trustedRoot } from '../lib/paths.ts';
 import { isMoneyOrAttributionTest, parseTaskFile } from '../lib/task-file.ts';
 import type { TaskFile } from '../lib/task-file.ts';
 import { assertTaskId, CheckError, runMain, UsageError } from './cli.ts';
@@ -100,6 +104,8 @@ export type DeliveryPlan = Pick<
   };
 };
 
+const SCRIPT = 'tools/ops/delivery-plan.ts';
+
 /** Where the branch left main, and the main it left; null when that cannot be told. */
 function forkPoint(root: string): { base: string; main: string } | null {
   for (const main of ['origin/main', 'main']) {
@@ -149,7 +155,7 @@ function strictTerms(agreed: TaskFile): string {
 /** One word for a POSIX shell, whatever the path holds. */
 const shellQuote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
-function sameDirectory(a: string, b: string): boolean {
+function samePath(a: string, b: string): boolean {
   try {
     return realpathSync(a) === realpathSync(b);
   } catch {
@@ -166,18 +172,22 @@ const isPlainRuleTest = (path: string): boolean =>
 /** A path as a shell word, quoted only when it needs to be. */
 const shellPath = (path: string): string => (/^[\w./@-]+$/.test(path) ? path : shellQuote(path));
 
-/** Null when the work tree is the checkout of the rules: the commands are then relative. */
-type OtherTree = { root: string; gates: string } | null;
+/** The work tree that is checked and the trusted root, absolute; the same one: relative commands. */
+type Trees = { root: string; gates: string };
 
 /** Commands run inside the work tree, each in a subshell: the next one starts where it did. */
-const inTree = (commands: readonly string[], other: OtherTree): string[] =>
-  commands.map((c) => (other === null ? c : `(cd ${shellQuote(other.root)} && ${c})`));
+const inTree = (commands: readonly string[], { root, gates }: Trees): string[] =>
+  commands.map((c) => (samePath(root, gates) ? c : `(cd ${shellQuote(root)} && ${c})`));
+
+/** A script of the trusted root on the work tree, which is always named. */
+const trustedCommand = (script: string, id: string, { root, gates }: Trees): string =>
+  `${samePath(root, gates) ? script : shellQuote(join(gates, script))} ${id} --worktree ${shellQuote(root)}`;
 
 /** Files Prettier has a parser for (it fails on .png and .svg); Markdown is in .prettierignore. */
 const FORMATTED = /\.(?:tsx?|css|json|ya?ml)$/;
 
 /** Format and lint of the changed files and the related tests. */
-export function checksOf(id: string, files: readonly string[], other: OtherTree): string[] {
+export function checksOf(id: string, files: readonly string[], trees: Trees): string[] {
   const formatted = files.filter((f) => FORMATTED.test(f)).map(shellPath);
   const code = files.filter((f) => /\.tsx?$/.test(f)).map(shellPath);
   const local: string[] = [];
@@ -187,25 +197,22 @@ export function checksOf(id: string, files: readonly string[], other: OtherTree)
   }
   if (formatted.length > 0) local.push(`pnpm exec prettier --check ${formatted.join(' ')}`);
   if (code.length > 0) local.push(`pnpm exec eslint ${code.join(' ')}`);
-  const verify =
-    other === null
-      ? `tools/ops/verify-container.sh ${id} --related`
-      : `${shellQuote(join(other.gates, 'tools/ops/verify-container.sh'))} ${id} --worktree ${shellQuote(other.root)} --related`;
-  return [...inTree(local, other), verify];
+  const verify = `${trustedCommand('tools/ops/verify-container.sh', id, trees)} --related`;
+  return [...inTree(local, trees), verify];
 }
 
 /** The checks of the task's own ledger; task.ts reads the ledgers of the checkout it is in. */
-const ledgerChecks = (id: string, other: OtherTree): string[] =>
+const ledgerChecks = (id: string, trees: Trees): string[] =>
   inTree(
     [`pnpm exec prettier --check ops/tasks/${id}.yaml`, `node tools/ops/task.ts check ${id}`],
-    other,
+    trees,
   );
 
-/** The plan of a task in the work tree `root`, judged by the rules of the checkout `gates`. */
+/** The plan of a task in the work tree `root`, judged by the rules of the trusted root `gates`. */
 export function deliveryPlan(
   id: string,
   root: string = repoRoot(),
-  gates: string = repoRoot(),
+  gates: string = trustedRoot(),
 ): DeliveryPlan {
   let task: TaskFile;
   try {
@@ -296,7 +303,7 @@ export function deliveryPlan(
   }
   if (besideSource.length > 0) {
     reasons.push(
-      `前端源码旁的 *.int.test.ts 不会被运行，请改名为普通的 *.test.ts 或 *.test.tsx：${besideSource.join('、')}`,
+      `前端源码旁的 *.int.test.ts、*.spec.ts、*.spec.tsx 不会被运行，请改名为普通的 *.test.ts 或 *.test.tsx：${besideSource.join('、')}`,
     );
   }
   if (behaviour.length > 0) reasons.push(`实际改动涉及敏感行为：${behaviour.join('、')}`);
@@ -344,7 +351,7 @@ export function deliveryPlan(
   const strict = tier === 'strict';
   const present = work.filter((f) => existsSync(resolve(root, f)));
   const frontend = [...task.paths, ...work].some((p) => /^apps\/(?:admin|h5)\//.test(p));
-  const other = sameDirectory(root, gates) ? null : { root: resolve(root), gates: resolve(gates) };
+  const trees: Trees = { root: resolve(root), gates: resolve(gates) };
   const documents =
     !strict && (work.length > 0 ? documentsOnly : task.paths.some((p) => p.startsWith('docs/')));
   const ledger = `ops/tasks/${id}.yaml`;
@@ -358,8 +365,8 @@ export function deliveryPlan(
     agreed.ledgers.length === 0 &&
     agreed.errors.length === 0;
   const plainChecks = (): string[] => {
-    if (!documents) return checksOf(task.id, present, other);
-    return ledgerChanged ? ledgerChecks(task.id, other) : [];
+    if (!documents) return checksOf(task.id, present, trees);
+    return ledgerChanged ? ledgerChecks(task.id, trees) : [];
   };
   return {
     id: task.id,
@@ -379,7 +386,7 @@ export function deliveryPlan(
       direct: !strict && task.status === 'todo' && !closedOnMain,
       deliverable: !strict && actual !== null && !closedOnMain,
       documents,
-      registration: registers ? { checks: ledgerChecks(task.id, other) } : null,
+      registration: registers ? { checks: ledgerChecks(task.id, trees) } : null,
       reasons,
       files,
       out_of_scope: outOfScope,
@@ -387,12 +394,10 @@ export function deliveryPlan(
       browser_check: !strict && frontend,
       checks: strict ? [] : plainChecks(),
       main_status: onMain?.status ?? null,
-      recheck:
-        other === null
-          ? `node tools/ops/delivery-plan.ts ${task.id}`
-          : `node ${shellQuote(join(other.gates, 'tools/ops/delivery-plan.ts'))} ${task.id} --worktree ${shellQuote(other.root)}`,
-      strict_guide:
-        other === null ? 'tools/agent/README.md' : join(other.gates, 'tools/agent/README.md'),
+      recheck: `node ${trustedCommand(SCRIPT, task.id, trees)}`,
+      strict_guide: samePath(root, gates)
+        ? 'tools/agent/README.md'
+        : join(trees.gates, 'tools/agent/README.md'),
     },
   };
 }
@@ -488,6 +493,18 @@ export function renderPlan(plan: DeliveryPlan): string {
   return out.join('\n');
 }
 
+/** The trusted root; without one, how to run the script of the main checkout instead. */
+function gatesFor(id: string, root: string): string {
+  try {
+    return trustedRoot();
+  } catch (err) {
+    throw new UsageError(
+      `${err instanceof Error ? err.message : String(err)}\n` +
+        `任务工作树不能自己判断分档，请改用主干检出里的脚本：node <主干检出>/${SCRIPT} ${id} --worktree ${shellQuote(root)}`,
+    );
+  }
+}
+
 function main(argv: string[]): number {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -501,7 +518,17 @@ function main(argv: string[]): number {
   if (values.worktree !== undefined && !existsSync(values.worktree)) {
     throw new UsageError(`--worktree does not exist: ${values.worktree}`);
   }
-  const plan = deliveryPlan(id, resolve(values.worktree ?? repoRoot()));
+  const root = resolve(values.worktree ?? repoRoot());
+  const gates = gatesFor(id, root);
+  const trusted = join(gates, SCRIPT);
+  if (!samePath(trusted, fileURLToPath(import.meta.url))) {
+    if (!existsSync(trusted)) {
+      throw new UsageError(`可信副本里没有 ${SCRIPT}，请先把它同步到最新主干：${gates}`);
+    }
+    const args = [trusted, id, '--worktree', root, ...(values.json ? ['--json'] : [])];
+    return spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 2;
+  }
+  const plan = deliveryPlan(id, root, gates);
   console.log(values.json ? JSON.stringify(plan, null, 2) : renderPlan(plan));
   return 0;
 }

@@ -62,6 +62,8 @@ const UNCOLLECTED_RULE_TEST = /^test\/spec\/frontend\/(?!.*\.browser\.test\.tsx$
  * excluded and runs as a unit test.
  */
 const UNCOLLECTED_APP_TEST = /^apps\/(?:admin|h5)\/src\/.*\.int\.test\.ts$/;
+/** Named *.spec.ts(x): every Vitest project takes *.test.* names only, and there is no other runner. */
+const UNCOLLECTED_SPEC = /^(?:test\/spec\/frontend|apps\/(?:admin|h5)\/src)\/.*\.spec\.tsx?$/;
 /** A Markdown file under docs/: letters of any language, no spaces, shell characters or wildcards. */
 const DOCUMENT = /^docs\/(?:[\p{L}\p{N}_][\p{L}\p{N}._-]*\/)*[\p{L}\p{N}_][\p{L}\p{N}._-]*\.md$/u;
 /** Untrusted material, handbooks of the running servers, and the rules agents follow. */
@@ -203,10 +205,14 @@ export function isStrictBusiness(path: string): boolean {
 
 /**
  * Whether a file is named like a front-end test, a rule test or one beside the sources, but would
- * never run (UNCOLLECTED_RULE_TEST, UNCOLLECTED_APP_TEST).
+ * never run (UNCOLLECTED_RULE_TEST, UNCOLLECTED_APP_TEST, UNCOLLECTED_SPEC).
  */
 export function isUncollectedTest(path: string): boolean {
-  return UNCOLLECTED_RULE_TEST.test(path) || UNCOLLECTED_APP_TEST.test(path);
+  return (
+    UNCOLLECTED_RULE_TEST.test(path) ||
+    UNCOLLECTED_APP_TEST.test(path) ||
+    UNCOLLECTED_SPEC.test(path)
+  );
 }
 
 /**
