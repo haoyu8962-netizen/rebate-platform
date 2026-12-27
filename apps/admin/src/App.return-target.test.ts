@@ -5,8 +5,11 @@ import { returnTargetOf } from './App.tsx';
 import { createAccessControl } from './providers/access-control/index.ts';
 import { selectAdminMenuGroups } from './resources/index.ts';
 
-function back(pathname: string, search = ''): string | undefined {
-  const account = { isSuper: true, permissions: [] };
+function back(
+  pathname: string,
+  search = '',
+  account: { isSuper: boolean; permissions: string[] } = { isSuper: true, permissions: [] },
+): string | undefined {
   return returnTargetOf(
     { pathname, search },
     selectAdminMenuGroups(account),
@@ -45,4 +48,10 @@ it('[AC-F1-08czb-UNIT#2] a dot inside a segment is not a dot segment: judged as 
   expect(back('/audit-logs/a\\b')).toBeUndefined();
   expect(back('//ledger')).toBeUndefined();
   expect(back('/ledger:x')).toBeUndefined();
+});
+
+it('[F1-10m-REVIEW-UNIT#6] 只有补差权限的账号登录后不回到账单详情（读不了），列表可以', () => {
+  const account = { isSuper: false, permissions: ['fund.settle_adjust'] };
+  expect(back('/settle-bills/0199a3b4', '', account)).toBeUndefined();
+  expect(back('/settle-bills', '', account)).toBe('/settle-bills');
 });
