@@ -101,7 +101,6 @@ export function StatCards({
               style={{ minWidth: token.controlHeightLG * 4 }}
               {...(clickable
                 ? {
-                    className: 'admin-card-action',
                     styles: { body: { padding: token.paddingXXS } },
                   }
                 : {})}

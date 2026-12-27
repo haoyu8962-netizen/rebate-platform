@@ -4,7 +4,6 @@
 // state names come from the admin dictionary (admin_dict.risk_state, BR-TEXT-25), not from here.
 export const usersTexts = {
   title: '用户查询',
-  listTitle: '用户查询列表',
   dash: '—',
   loading: '正在加载…',
   /** The object the shared empty and failed states name. */

@@ -492,7 +492,6 @@ function ResolveDialog({
       <Form layout="vertical" component={false}>
         <Flex vertical gap={16} ref={content}>
           <Descriptions
-            bordered
             size="small"
             column={1}
             items={[

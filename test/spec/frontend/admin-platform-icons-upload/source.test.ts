@@ -134,7 +134,6 @@ it('[AC-F1-06ze-SOURCE#2] 上传、清洗预览、来源登记与错误提示的
     COPY.requirements,
     COPY.rule1,
     COPY.rule2,
-    COPY.rule3,
     COPY.noFile,
     COPY.choose,
     COPY.upload,
@@ -162,6 +161,7 @@ it('[AC-F1-06ze-SOURCE#2] 上传、清洗预览、来源登记与错误提示的
     '下载日期（发布前必填）',
   ];
   expect(required.filter((sentence) => !literal(sentence))).toEqual([]);
+  expect(literal(COPY.removedRule)).toBe(false);
   // The F1-06zd placeholder for the missing upload is gone.
   expect(texts.includes('上传与来源登记功能暂未开放')).toBe(false);
 });

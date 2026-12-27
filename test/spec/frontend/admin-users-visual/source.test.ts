@@ -51,13 +51,13 @@ it('[AC-F1-07j-SOURCE#1] 定稿新文案集中于 users 字典，页面不硬编
   for (const text of [
     'UID 或手机号',
     '已应用',
-    '用户查询列表',
     '没有符合条件的用户',
     '重置条件',
     '列表加载失败',
     '网络错误或服务异常；已填条件保留，点【重试】按同样条件重新请求。',
   ])
     expect(copy.has(text), `texts/users.ts contains final copy: ${text}`).toBe(true);
+  expect(copy.has('用户查询列表'), 'no list title that repeats the page title').toBe(false);
 
   const violations: string[] = [];
   const imports: string[] = [];

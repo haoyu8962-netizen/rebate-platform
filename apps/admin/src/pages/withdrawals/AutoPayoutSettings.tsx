@@ -1108,14 +1108,18 @@ function Missing(): ReactElement {
 /** A titled part of 「自动到账设置」, with the one hint its fields share. */
 function Part(props: {
   readonly title: string;
+  /** The part's only field already says the same. */
+  readonly titleHidden?: boolean;
   readonly hint?: string;
   readonly children: ReactNode;
 }): ReactElement {
   return (
     <section aria-label={props.title}>
-      <Typography.Title level={5} style={{ marginBlock: '0 var(--space-3)' }}>
-        {props.title}
-      </Typography.Title>
+      {props.titleHidden === true ? null : (
+        <Typography.Title level={5} style={{ marginBlock: '0 var(--space-3)' }}>
+          {props.title}
+        </Typography.Title>
+      )}
       {props.hint === undefined ? null : (
         <Typography.Paragraph type="secondary">{props.hint}</Typography.Paragraph>
       )}
@@ -1274,8 +1278,8 @@ function TimeField(
         aria-invalid={error === undefined ? undefined : true}
         style={{
           ...CONTROL,
-          // The height of the theme's Input; the browser adds its own inset to the text.
-          height: token.controlHeight + token.paddingXXS,
+          // As high as the Input beside it.
+          height: token.controlHeight,
           font: 'inherit',
           paddingInline: token.paddingXS,
           borderRadius: token.borderRadius,
@@ -1323,7 +1327,7 @@ function MainGroup(
   return (
     <Card title={t.mainGroup}>
       <Flex vertical gap={16}>
-        <Part title={t.parts.master}>
+        <Part title={t.parts.master} titleHidden>
           <Col span={24}>
             <ReadOnly label={L.master} value={masterText(master)} note={t.masterNote} />
             {canReadMaster ? (

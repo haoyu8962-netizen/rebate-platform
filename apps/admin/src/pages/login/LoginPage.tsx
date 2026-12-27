@@ -6,7 +6,6 @@ import {
   memo,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,10 +19,12 @@ import { tokenValues } from '@couli/ui-tokens';
 import {
   Alert,
   Button,
+  Card,
   ConfigProvider,
   Flex,
   Form,
   Input,
+  Layout,
   QRCode,
   Steps,
   Tag,
@@ -416,11 +417,6 @@ export function LoginPage({
     return createAntdTheme(document.documentElement, { reducedMotion });
   });
   useFollowColorScheme(setTheme, reducedMotion);
-  // A button that cannot be pressed yet needs no outline: its grey fill says so.
-  const loginTheme = useMemo(() => {
-    const Button = { ...theme.components?.Button, borderColorDisabled: 'transparent' };
-    return { ...theme, components: { ...theme.components, Button } };
-  }, [theme]);
   // What the user typed lives in the fields; the page keeps a copy for submitting and only
   // re-renders on its own state (step, errors, submitting), not on every keystroke.
   const [typed] = useState(() => new TypedValues());
@@ -897,27 +893,30 @@ export function LoginPage({
   }
 
   return (
-    <ConfigProvider theme={loginTheme} button={BUTTON_CONFIG}>
-      <Flex vertical align="center" justify="center" className="login-page">
-        <Flex vertical gap="large" className="login-column" data-wide={wide ? '' : undefined}>
-          {view === 'done' ? null : (
-            <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
-              {loginText(titleKey)}
-            </VisuallyHidden>
-          )}
-          <Flex align="center" gap="small">
-            <Typography.Text strong className="login-brand">
-              {loginText('brand')}
-            </Typography.Text>
-            {environment === 'production' ? null : (
-              <Tag color="warning" bordered={false}>
-                {loginText('env.test')}
-              </Tag>
+    <ConfigProvider theme={theme} button={BUTTON_CONFIG}>
+      <Layout className="login-page">
+        <Card variant="borderless" className="login-column" data-wide={wide ? '' : undefined}>
+          <Flex vertical gap="large">
+            {view === 'done' ? null : (
+              <VisuallyHidden as="h1" ref={headingRef} tabIndex={-1}>
+                {loginText(titleKey)}
+              </VisuallyHidden>
             )}
+            <Flex align="center" justify="center" gap="small">
+              <img src="/favicon.svg" alt="" width={32} height={32} />
+              <Typography.Text strong className="login-brand">
+                {loginText('brand')}
+              </Typography.Text>
+              {environment === 'production' ? null : (
+                <Tag color="warning" bordered={false}>
+                  {loginText('env.test')}
+                </Tag>
+              )}
+            </Flex>
+            {body}
           </Flex>
-          {body}
-        </Flex>
-      </Flex>
+        </Card>
+      </Layout>
     </ConfigProvider>
   );
 }

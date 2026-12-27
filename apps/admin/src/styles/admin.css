@@ -3,7 +3,6 @@
 
 body {
   margin: 0;
-  background-color: var(--color-background-admin-canvas);
 }
 .admin-shell {
   height: 100vh;
@@ -35,20 +34,7 @@ body {
   font: inherit;
   color: inherit;
 }
-.admin-nav-menu a[aria-current='page'] {
-  color: var(--color-brand-emphasis);
-  font-weight: var(--font-weight-semibold);
-}
 .admin-content {
   overflow-y: auto;
   padding: var(--space-6);
-}
-/* A clickable card answers the pointer with its fill; cards carry no shadow. */
-.admin-card-action:hover {
-  box-shadow: none;
-  background-color: var(--color-background-muted);
-}
-.admin-result-avatar {
-  background-color: var(--color-background-muted);
-  color: var(--color-text-secondary);
 }

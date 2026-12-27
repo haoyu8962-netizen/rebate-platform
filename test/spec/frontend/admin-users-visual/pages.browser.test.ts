@@ -100,7 +100,7 @@ it('[AC-F1-07j-BROWSER#1] 1440 定稿用户查询：上方标签、具名行操�
   const marker = show(createServer(rows().slice(0, 8)));
   const main = page.getByRole('main');
   await expect.element(main.getByText(UID, { exact: true }), FIRST).toBeVisible();
-  await expect.element(main.getByText('用户查询列表', { exact: true })).toBeVisible();
+  await expect.element(main.getByText('用户查询列表', { exact: true })).not.toBeInTheDocument();
   await expect.element(main.getByText('UID 或手机号', { exact: true })).toBeVisible();
   await expect
     .element(main.getByRole('button', { name: `详情 ${UID}`, exact: true }))
@@ -129,7 +129,7 @@ it('[AC-F1-07j-BROWSER#2] 1440 空态：当前条件、重置入口和空态图'
   const marker = show(createServer([]));
   const main = page.getByRole('main');
   await expect.element(main.getByText('没有符合条件的用户', { exact: true }), FIRST).toBeVisible();
-  await expect.element(main.getByText('用户查询列表', { exact: true })).toBeVisible();
+  await expect.element(main.getByText('用户查询列表', { exact: true })).not.toBeInTheDocument();
   await expect.element(main.getByText(/当前条件[：:]/)).toBeVisible();
   await expect.element(main.getByRole('button', { name: '重置条件', exact: true })).toBeVisible();
   await screenshot('admin-users-empty', marker);

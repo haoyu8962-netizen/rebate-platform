@@ -179,7 +179,7 @@ export const withdrawalsTexts = {
     approve: '审核通过',
     reject: '驳回',
     cancel: '取消',
-    approveTitle: (number: string): string => `审核通过 · ${number}`,
+    approveTitle: (number: string): string => `审核通过：${number}`,
     rejectTitle: (number: string): string => `驳回 · ${number}`,
     approveSubmit: '确认通过',
     rejectSubmit: '确认驳回',
@@ -501,7 +501,7 @@ export const withdrawalsTexts = {
       approved: '待执行的提现单',
     },
     allTruncated: (size: number): string =>
-      `「全部」只列出待执行与打款中各最新 ${size} 张；更多请切到「打款中」或「待执行」翻页查看。`,
+      `只列出待执行与打款中各最新 ${size} 张，更多请切到对应页签。`,
     columns: {
       number: '提现单号',
       user: '用户 / 收款方式',

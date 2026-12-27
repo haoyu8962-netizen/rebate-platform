@@ -32,7 +32,6 @@ export const platformIconsTexts = {
   alreadyBuiltin: '当前已是内置图',
   rowAction: (action: string, platform: string) => `${action} ${platform}`,
   historyTitle: (platform: string) => `版本历史 · ${platform}`,
-  historySubtitle: (key: string) => `${key} · 发布即生效，不分灰度`,
   current: '当前生效',
   changed: '最近变更',
   savedVersions: '已存版本',
@@ -116,14 +115,12 @@ export const platformIconsTexts = {
       ? '操作被拒绝，没有生效。请刷新版本历史核对后再操作。'
       : `操作被拒绝，没有生效：${reason}`,
   uploadTitle: (platform: string) => `上传替换图 · ${platform}`,
-  uploadSubtitle: (platform: string, key: string, current: string) =>
-    `${platform} · ${key} · 当前生效：${current}`,
+  uploadSubtitle: (key: string, current: string) => `${key} · 当前生效：${current}`,
   requirements: '文件要求',
   uploadWarning: '标注「仅限签约商户」「不得公开分发」的素材不要上传：替换图公开可读。',
   uploadRules: [
     '支持 SVG，或边长不小于 512px 的透明底 PNG；单张不超过 200KB。',
     'SVG 会先保真转换、再按白名单清洗，去掉脚本、外部引用等不允许的内容；无法保真转换的整份拒收，请换一份官方 SVG 或改传 PNG。',
-    '上传只生成清洗后的预览，不会生效；存为版本、发布是后面两步。',
   ],
   noFile: '未选择文件 · SVG 或 PNG',
   chooseFile: '选择文件',

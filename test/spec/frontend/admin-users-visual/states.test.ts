@@ -6,7 +6,6 @@ import {
   FLOW_TIMEOUT,
   appliedBar,
   button,
-  card,
   click,
   filterRisk,
   listQueries,
@@ -16,6 +15,7 @@ import {
   required,
   searchBox,
   settled,
+  listCard,
 } from './helpers.ts';
 
 afterEach(() => {
@@ -30,7 +30,7 @@ it(
     await loaded();
     await filterRisk('已封禁');
     await settled(server);
-    const list = card('用户查询列表');
+    const list = listCard();
     const empty = required(list.querySelector('.ant-empty'), 'antd Empty');
     expect(empty.textContent).toContain('没有符合条件的用户');
     expect(empty.querySelector('svg, img'), 'empty illustration').not.toBeNull();
@@ -94,7 +94,7 @@ it('[AC-F1-07j-STATES#3] 首次请求在途时列表卡有可感知的加载中�
   try {
     await mount(server);
     await waitFor(() => expect(listQueries(server)).toHaveLength(1));
-    const list = card('用户查询列表');
+    const list = listCard();
     const status = Array.from(list.querySelectorAll('[role="status"], [aria-live="polite"]')).find(
       (node) => /加载/.test(node.textContent ?? ''),
     );
@@ -114,7 +114,7 @@ it('[AC-F1-07j-STATES#4] 更换筛选后请求在途仍有可感知提示，不�
   try {
     await filterRisk('已冻结');
     await waitFor(() => expect(listQueries(server)).toHaveLength(2));
-    const list = card('用户查询列表');
+    const list = listCard();
     const status = Array.from(list.querySelectorAll('[role="status"], [aria-live="polite"]')).find(
       (node) => /加载/.test(node.textContent ?? ''),
     );

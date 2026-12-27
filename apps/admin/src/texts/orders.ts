@@ -175,7 +175,7 @@ export const ordersTexts = {
       loading: '正在读取同步状态…',
       empty: '暂无同步记录',
       failed: '同步状态读取失败',
-      createdAt: (time: string): string => `创建于 ${time}（北京时间）`,
+      createdAt: (time: string): string => `创建于 ${time}`,
       /** HH:mm:ss (24-hour, Beijing) of the moment the bar was read. */
       updatedAt: (time: string): string => `更新于 ${time}`,
       lastFailed: (platform: string): string => `${platform} 最近一次同步失败，订单可能不是最新`,

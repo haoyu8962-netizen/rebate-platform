@@ -71,7 +71,6 @@ export function Preview({
                   style={{
                     padding: token.paddingXXS,
                     background: ground.color,
-                    border: `${token.lineWidth}px solid ${token.colorBorderSecondary}`,
                     borderRadius: token.borderRadiusSM,
                   }}
                 >

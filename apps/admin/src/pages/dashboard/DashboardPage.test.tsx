@@ -96,7 +96,7 @@ const cards = () =>
     'link',
   );
 
-it('[AC-ADMUX-A-1-UNIT#2] 有件的卡排前、数字用提醒色，0 件的排后、数字变灰，仍是完整可用的整卡链接', async () => {
+it('[AC-ADMUX-A-1-UNIT#2] 有件的卡排前、数字用正文色，0 件的排后、数字变灰，仍是完整可用的整卡链接', async () => {
   answers.push(reply(0));
   await mounted();
   const links = cards();
@@ -109,10 +109,7 @@ it('[AC-ADMUX-A-1-UNIT#2] 有件的卡排前、数字用提醒色，0 件的排�
   const colors = links.map(
     (link) => link.querySelector<HTMLElement>('.ant-statistic-content')?.style.color,
   );
-  expect(colors.slice(0, 2)).toEqual([
-    'var(--color-status-warning-text)',
-    'var(--color-status-warning-text)',
-  ]);
+  expect(new Set(colors.slice(0, 2)).size).toBe(1);
   expect(new Set(colors.slice(2)).size).toBe(1);
   expect(colors[2]).not.toBe(colors[0]);
   for (const link of links.slice(2)) {

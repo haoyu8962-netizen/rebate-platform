@@ -133,7 +133,7 @@ function OnOff(props: {
   readonly offText: string;
 }): ReactElement {
   return (
-    <Tag color={props.on ? 'success' : 'default'} style={{ marginInlineEnd: 0 }}>
+    <Tag bordered={false} color={props.on ? 'success' : 'default'} style={{ marginInlineEnd: 0 }}>
       {props.on ? props.onText : props.offText}
     </Tag>
   );
@@ -230,7 +230,11 @@ function OverviewCards(props: {
       key: 'queue',
       label: p.fields.queue,
       children: (
-        <Tag color={overview.queue_paused ? 'error' : 'success'} style={{ marginInlineEnd: 0 }}>
+        <Tag
+          bordered={false}
+          color={overview.queue_paused ? 'error' : 'success'}
+          style={{ marginInlineEnd: 0 }}
+        >
           {overview.queue_paused ? p.queuePaused : p.queueRunning}
         </Tag>
       ),
@@ -242,7 +246,11 @@ function OverviewCards(props: {
             key: 'level',
             label: p.fields.level,
             children: (
-              <Tag color={level === 'low' ? 'warning' : 'success'} style={{ marginInlineEnd: 0 }}>
+              <Tag
+                bordered={false}
+                color={level === 'low' ? 'warning' : 'success'}
+                style={{ marginInlineEnd: 0 }}
+              >
                 {waterLevelLabel(level)}
               </Tag>
             ),
@@ -337,7 +345,11 @@ function ChannelCard(props: {
       key: 'paused',
       label: p.fields.paused,
       children: (
-        <Tag color={channel.paused ? 'error' : 'default'} style={{ marginInlineEnd: 0 }}>
+        <Tag
+          bordered={false}
+          color={channel.paused ? 'error' : 'default'}
+          style={{ marginInlineEnd: 0 }}
+        >
           {channel.paused ? p.channelPaused : p.channelRunning}
         </Tag>
       ),
@@ -624,13 +636,13 @@ function QueueArea(props: {
     body = (
       <>
         {all && data.truncated ? (
-          <Alert
-            type="info"
-            showIcon
+          <Typography.Paragraph
+            type="secondary"
             role="note"
-            style={{ margin: token.padding }}
-            message={p.allTruncated(PAGE_SIZE)}
-          />
+            style={{ margin: 0, padding: `${token.paddingSM}px ${token.padding}px` }}
+          >
+            {p.allTruncated(PAGE_SIZE)}
+          </Typography.Paragraph>
         ) : null}
         <Table<WithdrawalRow>
           {...tablePreset({

@@ -20,6 +20,15 @@ export function card(title: string): HTMLElement {
   return required(label.closest<HTMLElement>('.ant-card'), `antd Card: ${title}`);
 }
 
+/** The list card carries no title (it would repeat the page title): it is the card without the filters. */
+export function listCard(): HTMLElement {
+  const cards = Array.from(mainElement().querySelectorAll<HTMLElement>('.ant-card')).filter(
+    (node) => !within(node).queryByRole('combobox', { name: /风控状态/ }),
+  );
+  expect(cards, 'one antd Card besides the filter card').toHaveLength(1);
+  return cards[0]!;
+}
+
 export function detailHeader(): HTMLElement {
   const heading = required(
     within(mainElement()).queryByRole('heading', { name: '用户详情' }),

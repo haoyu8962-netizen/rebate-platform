@@ -7,7 +7,7 @@ import { createDataProvider } from '../../../../apps/admin/src/providers/data/in
 import tokenCss from '../../../../packages/ui-tokens/src/tokens.gen.css?raw';
 import { createServer as configServer, item } from '../admin-config-center/fixtures.ts';
 import { BASE_URL, UID, createServer, rows } from '../admin-users/fixtures.ts';
-import { color, emulateSystemDark } from './fixtures.ts';
+import { emulateSystemDark } from './fixtures.ts';
 
 // Capture queries before App's imports execute, including module-level subscriptions.
 // Keep native EventTargets so both addListener and addEventListener receive changes.
@@ -51,6 +51,19 @@ const systemMedia = vi.hoisted(() => {
 });
 
 const FIRST = { timeout: 10_000 };
+// Surfaces and text are antd's own defaults in both schemes (后台界面标准 §2, owner 2026-12-26).
+const antd = {
+  light: {
+    colorBgContainer: 'rgb(255, 255, 255)',
+    colorBgLayout: 'rgb(245, 245, 245)',
+    colorText: 'rgba(0, 0, 0, 0.88)',
+  },
+  dark: {
+    colorBgContainer: 'rgb(20, 20, 20)',
+    colorBgLayout: 'rgb(0, 0, 0)',
+    colorText: 'rgba(255, 255, 255, 0.85)',
+  },
+};
 let root: Root | undefined;
 let oldTheme: string | null;
 const sheets: HTMLStyleElement[] = [];
@@ -131,21 +144,21 @@ async function usersReady(): Promise<HTMLInputElement> {
 }
 
 async function usersColors(mode: 'light' | 'dark'): Promise<void> {
-  const key = mode === 'dark' ? 'dark' : 'value';
+  const { colorBgContainer, colorBgLayout, colorText } = antd[mode];
   await expect.element(document.documentElement).toHaveStyle({ colorScheme: mode });
   for (const selector of ['.ant-card', '.ant-table', '.ant-input-affix-wrapper']) {
     const node = document.querySelector<HTMLElement>(selector);
     await expect.element(node, FIRST).toBeVisible();
     await expect.element(node, FIRST).toHaveStyle({
-      backgroundColor: color.background.surface[key],
-      color: color.text.primary[key],
+      backgroundColor: colorBgContainer,
+      color: colorText,
     });
   }
   await expect.element(document.querySelector<HTMLElement>('.admin-header'), FIRST).toHaveStyle({
-    backgroundColor: color.background.surface[key],
+    backgroundColor: colorBgContainer,
   });
   await expect.element(document.querySelector<HTMLElement>('.admin-column'), FIRST).toHaveStyle({
-    backgroundColor: color.background['admin-canvas'][key],
+    backgroundColor: colorBgLayout,
   });
 }
 
@@ -213,7 +226,7 @@ it('[AC-F1-06zl-RUNTIME#3] 已打开配置抽屉随主题更新派生浮层底�
   const lightBackground = getComputedStyle(content!).backgroundColor;
   const lightColor = getComputedStyle(content!).color;
   document.documentElement.setAttribute('data-theme', 'dark');
-  await expect.element(content, FIRST).toHaveStyle({ color: color.text.primary.dark });
+  await expect.element(content, FIRST).toHaveStyle({ color: antd.dark.colorText });
   await expect.element(content, FIRST).not.toHaveStyle({ backgroundColor: lightBackground });
   await expect.element(input).toBeVisible();
   await expect.element(input).toHaveValue('主题切换保留草稿');

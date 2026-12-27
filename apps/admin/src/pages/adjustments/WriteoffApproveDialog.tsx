@@ -224,7 +224,6 @@ export function WriteoffApproveDialog({
             stays usable); a refusal shows it above the buttons instead. */}
         {current.approve_blocked && !frozenRefused ? frozenNotice : null}
         <Descriptions
-          bordered
           size="small"
           column={1}
           items={[
