@@ -27,7 +27,7 @@ paths:
   - 'apps/api/src/modules/platform/**/*.gen.ts' # 生成物
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
   - 'apps/admin/src/**'
-  - 'apps/h5/src/shared/api/anonymous.ts' # 登记两个免登录查询
+  - 'apps/h5/src/shared/api/{anonymous,signed}.ts' # 登记两个免登录查询、一个签名接口
   - 'apps/h5/vite.config.ts' # 构建时剔除 H5 不读的错误码 data，抵消新错误码的体积
   - 'contracts/{openapi.yaml,error-codes.yaml,texts.default.json,texts.admin.default.json}'
   - 'contracts/enums/ops.yaml'
@@ -42,6 +42,7 @@ test_paths:
   - 'test/spec/content/switch-read/kit.ts' # 只加三行，见 modify_existing
   - 'test/spec/content/kill-switches-unset/list.int.test.ts' # 只加两行、改两处标题计数
   - 'test/spec/frontend/admin-kill-switches-unset/list.test.ts' # 只加两行、改一处计数
+  - 'test/spec/contracts/settle-adjusted-template/kit.ts' # 只加一行
 modify_existing:
   - file: 'test/spec/content/switch-read/kit.ts'
     scope: support
@@ -82,6 +83,12 @@ modify_existing:
     br: [BR-WATCH-22, BR-ATTR-29]
     ruling: '负责人 2026-12-27'
     note: '标题与 toHaveLength 的计数 35 → 41，其余断言不动'
+  - file: 'test/spec/contracts/settle-adjusted-template/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WATCH-22]
+    ruling: '负责人 2026-12-27'
+    note: 'ordinaryTemplates 末尾加 CAMPAIGN_STARTING（活动开始提醒，不涉及钱）；[AC-CT-26za#9] 的断言不变，期望随清单多一项'
 impl: claude
 tester: codex
 accept:

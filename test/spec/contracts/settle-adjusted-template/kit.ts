@@ -85,13 +85,14 @@ export const previousFundTemplates = [
   'DELETION_PROGRESS',
 ];
 
-/** ordinary.notify_templates 本单不变。 */
+/** ordinary.notify_templates 本单不变。B1-38 新增一项 CAMPAIGN_STARTING。 */
 export const ordinaryTemplates = [
   'SMS_CODE',
   'UNION_AUTH_EXPIRING',
   'UNION_AUTH_EXPIRED',
   'DATA_COPY_READY',
   'DATA_COPY_CODE',
+  'CAMPAIGN_STARTING',
 ];
 
 export function read(path: string): string {
