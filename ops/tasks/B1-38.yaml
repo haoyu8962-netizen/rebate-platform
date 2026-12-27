@@ -43,6 +43,7 @@ test_paths:
   - 'test/spec/content/kill-switches-unset/list.int.test.ts' # 只加两行、改两处标题计数
   - 'test/spec/frontend/admin-kill-switches-unset/list.test.ts' # 只加两行、改一处计数
   - 'test/spec/contracts/settle-adjusted-template/kit.ts' # 只加一行
+  - 'test/spec/contracts/admin-commission-rules/operations.test.ts' # 只改一处计数
 modify_existing:
   - file: 'test/spec/content/switch-read/kit.ts'
     scope: support
@@ -89,6 +90,12 @@ modify_existing:
     br: [BR-WATCH-22]
     ruling: '负责人 2026-12-27'
     note: 'ordinaryTemplates 末尾加 CAMPAIGN_STARTING（活动开始提醒，不涉及钱）；[AC-CT-26za#9] 的断言不变，期望随清单多一项'
+  - file: 'test/spec/contracts/admin-commission-rules/operations.test.ts'
+    test: '[AC-CT-24zzw#9] 错误码沿用现有码值并登记新取值'
+    reason: rule_change
+    br: [BR-WATCH-22, BR-ATTR-29]
+    ruling: '负责人 2026-12-27'
+    note: '错误码总数 111 → 112（新增 30149），其余断言不动'
 impl: claude
 tester: codex
 accept:
