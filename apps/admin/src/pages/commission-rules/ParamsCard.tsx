@@ -1,0 +1,148 @@
+// 草稿的版本参数：生效时间、备注、基准版本（只读）与间推开关。生效时间按北京时间逐字段拼出，不经浏览器时区。
+import { Alert, Card, Descriptions, Flex, Form, Input, Switch, Typography } from 'antd';
+import { useId, type ReactElement } from 'react';
+import { DayField } from '../../components/date-range/index.ts';
+import { HelpTip } from '../../components/help-tip/index.ts';
+import { commissionRulesTexts } from '../../texts/commission-rules.ts';
+import { NOTE_MAX, noteLength, type DraftForm } from './draft.ts';
+import { versionLabel, type VersionDetail } from './model.ts';
+import { indirectText } from './Parts.tsx';
+
+const t = commissionRulesTexts.params;
+
+export interface ParamsCardProps {
+  readonly form: DraftForm;
+  readonly onChange: (change: Partial<DraftForm>) => void;
+  readonly disabled: boolean;
+  /** Undefined: there is none, or it could not be read. */
+  readonly base: VersionDetail | undefined;
+  /** The base version's number, also when its content could not be read. */
+  readonly baseText: string;
+  /** The server refused the time or the note as they are now. */
+  readonly timeRefused: boolean;
+  readonly noteRefused: boolean;
+  /** A check is about the time as it was saved. */
+  readonly timeMarked: boolean;
+  readonly timeId: string;
+  readonly indirectId: string;
+}
+
+/** An error under a field, tied to it by `id`. */
+const errorProps = (id: string, error: string | undefined) =>
+  error === undefined
+    ? {}
+    : { validateStatus: 'error' as const, help: <span id={id}>{error}</span> };
+
+export function ParamsCard({
+  form,
+  onChange,
+  disabled,
+  base,
+  baseText,
+  timeRefused,
+  noteRefused,
+  timeMarked,
+  timeId,
+  indirectId,
+}: ParamsCardProps): ReactElement {
+  const noteId = useId();
+  const timeErrorId = `${timeId}-error`;
+  const noteErrorId = `${noteId}-error`;
+  const timeError = timeRefused ? t.effectiveInvalid : undefined;
+  const noteError = noteRefused || noteLength(form.note) > NOTE_MAX ? t.noteTooLong : undefined;
+  return (
+    <Card title={t.title}>
+      <Form layout="vertical" component="div">
+        <Flex wrap gap="0 24px">
+          <Form.Item
+            label={t.effectiveFrom}
+            htmlFor={timeId}
+            required
+            style={{ flex: '1 1 240px' }}
+            extra={t.effectiveHint}
+            {...(timeMarked ? { validateStatus: 'error' as const } : {})}
+            {...errorProps(timeErrorId, timeError)}
+          >
+            <DayField
+              id={timeId}
+              showTime
+              value={form.effectiveFrom}
+              placeholder={t.effectivePlaceholder}
+              disabled={disabled}
+              describedBy={timeError === undefined ? undefined : timeErrorId}
+              onChange={(effectiveFrom) => onChange({ effectiveFrom })}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t.note}
+            htmlFor={noteId}
+            style={{ flex: '1 1 240px' }}
+            {...errorProps(noteErrorId, noteError)}
+          >
+            <Input
+              id={noteId}
+              value={form.note}
+              placeholder={t.notePlaceholder}
+              disabled={disabled}
+              showCount
+              count={{ max: NOTE_MAX, strategy: noteLength }}
+              {...(noteError === undefined
+                ? {}
+                : { 'aria-invalid': true, 'aria-describedby': noteErrorId })}
+              onChange={(event) => onChange({ note: event.target.value })}
+            />
+          </Form.Item>
+        </Flex>
+      </Form>
+      <Descriptions
+        size="small"
+        colon={false}
+        column={1}
+        items={[
+          {
+            key: 'base',
+            label: (
+              <Flex align="center" gap={4}>
+                {t.base}
+                <HelpTip label={t.base} text={t.baseHint} />
+              </Flex>
+            ),
+            children: baseText,
+          },
+          {
+            key: 'indirect',
+            label: (
+              <Flex align="center" gap={4}>
+                {t.indirect}
+                <HelpTip label={t.indirect} text={t.indirectHint} />
+              </Flex>
+            ),
+            children: (
+              <Flex wrap align="center" gap={8}>
+                <Switch
+                  id={indirectId}
+                  size="small"
+                  aria-label={t.indirect}
+                  checked={form.indirectEnabled}
+                  disabled={disabled}
+                  onChange={(indirectEnabled) => onChange({ indirectEnabled })}
+                />
+                <span>{indirectText(form.indirectEnabled)}</span>
+                {base === undefined || base.indirect_enabled === form.indirectEnabled ? null : (
+                  <Typography.Text type="secondary">
+                    {t.indirectNow(versionLabel(base), indirectText(base.indirect_enabled))}
+                  </Typography.Text>
+                )}
+              </Flex>
+            ),
+          },
+        ]}
+      />
+    </Card>
+  );
+}
+
+/** What of a whole card the server could not store. */
+export function PartRefused({ text }: { readonly text: string | undefined }): ReactElement | null {
+  return text === undefined ? null : <Alert type="error" showIcon message={text} />;
+}
