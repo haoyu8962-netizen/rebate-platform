@@ -660,6 +660,8 @@ function removalCheckShapeProblems(value: unknown, field: string): string[] {
 export type ModifyRequirement = {
   entries: readonly ModifyExistingDeclaration[];
   base: string;
+  /** Accepted and not read (an approval label until 2026-12-25): frozen rule tests pass it. */
+  approval?: unknown;
 };
 
 /**
