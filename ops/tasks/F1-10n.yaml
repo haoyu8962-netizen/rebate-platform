@@ -24,8 +24,16 @@ test_paths:
   - 'test/spec/frontend/admin-dashboard/{menu,todo}.test.ts'
   - 'test/spec/frontend/admin-planned/pages.test.ts'
   - 'test/spec/frontend/admin-risk-rules/list.test.ts'
-# 块外只加了取数替身：辅助函数、常量与 import，没有改别的用例。
+# 三个用例文件块外只加了取数替身：辅助函数、常量与 import，没有改别的用例。
+# 共用夹具 admin-shell/fixtures.ts 登记在这里（D10-4651，规则依据 D10-4645），改动落在写测提交，逐处如下（改前 → 改后）：
+# ① 配置中心：['config.general', 'config.risk', 'config.business'] → ['config.general', 'config.risk', 'config.business', 'content.fund_terms', 'content.agreement']（契约 adminListDictItems 的权限声明）
+# ② AI 助手记录：['agent.trace', 'agent.report'] → ['agent.trace', 'agent.report', 'feedback.view']（契约 adminListProductFeedbacks 的权限声明）
+# 反向验证：换回旧夹具，下面三条变红——
+#   [AC-F1-06e-MENU#2] 菜单目录逐项固定分组、顺序、名称与任一权限点规则
+#   [AC-F1-06e-MENU#4] 单独授予 content.agreement 只显示匹配菜单与登录可见菜单
+#   [AC-F1-06e-MENU#4] 单独授予 content.fund_terms 只显示匹配菜单与登录可见菜单
 protected_paths:
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
   - 'test/spec/frontend/admin-dashboard/menu.test.ts'
   - 'test/spec/frontend/admin-dashboard/todo.test.ts'
   - 'test/spec/frontend/admin-risk-rules/list.test.ts'
@@ -73,12 +81,6 @@ modify_existing:
     br: [BR-ID-36]
     ruling: D10-4645
     note: '占位断言随页面接入失效。同持者与超管多了申诉页签；默认仍打开规则清单'
-  - file: 'test/spec/frontend/admin-shell/fixtures.ts'
-    scope: support
-    reason: rule_change
-    br: [BR-ID-36]
-    ruling: D10-4645
-    note: '配置中心加认 content.fund_terms、content.agreement（只看文案字典）：契约 adminListDictItems 的权限声明；分佣规则那一行随 F1-08cj（D10-4188）；AI 助手记录加认 feedback.view（只看商品反馈）：契约 adminListProductFeedbacks 的权限声明'
 impl: claude
 tester: claude-independent
 accept:
