@@ -125,16 +125,16 @@ function harness(patch: Partial<AdminTwoFactorService> = {}) {
   const calls: unknown[][] = [];
   const service: AdminTwoFactorService = {
     canDisable: true,
-    disableMine: async (actor, waived) => {
-      calls.push(['disableMine', actor.adminId, waived]);
+    disableMine: async (actor, waiver) => {
+      calls.push(['disableMine', actor.adminId, waiver]);
       return { kind: 'ok' };
     },
     enableMine: async (actor) => {
       calls.push(['enableMine', actor.adminId]);
       return { kind: 'ok' };
     },
-    disableFor: async (_actor, adminId, reason, waived) => {
-      calls.push(['disableFor', adminId, reason, waived]);
+    disableFor: async (_actor, adminId, reason, waiver) => {
+      calls.push(['disableFor', adminId, reason, waiver]);
       return { kind: 'ok', account: OFF };
     },
     enableFor: async (_actor, adminId, reason) => {
@@ -191,17 +191,17 @@ it('[AC-B1-34x-UNIT#27] a valid token or a waived principal runs the disable; th
   expect(await h.controller.disableMine(h.request(await h.issue()))).toEqual(empty);
   const off = await h.controller.disableFor(h.request(await h.issue()), BODY);
   expect(off.data).toMatchObject({ admin_id: ID, two_factor_off: true, row_version: 4 });
-  const waived = { ...PRINCIPAL, stepUpWaived: true };
+  const waived = { ...PRINCIPAL, stepUpWaived: true, issuedAtMs: 1_800_000_000_000 };
   expect(await h.controller.disableMine(h.request(undefined, waived))).toEqual(empty);
   await h.controller.disableFor(h.request(undefined, waived), BODY);
   expect(await h.controller.enableMine(h.request())).toEqual(empty);
   const on = await h.controller.enableFor(h.request(), BODY);
   expect(on.data).not.toHaveProperty('two_factor_off');
   expect(h.calls).toEqual([
-    ['disableMine', PRINCIPAL.adminId, false],
-    ['disableFor', ID, '联调', false],
-    ['disableMine', PRINCIPAL.adminId, true],
-    ['disableFor', ID, '联调', true],
+    ['disableMine', PRINCIPAL.adminId, null],
+    ['disableFor', ID, '联调', null],
+    ['disableMine', PRINCIPAL.adminId, { issuedAtMs: 1_800_000_000_000 }],
+    ['disableFor', ID, '联调', { issuedAtMs: 1_800_000_000_000 }],
     ['enableMine', PRINCIPAL.adminId],
     ['enableFor', ID, '联调'],
   ]);

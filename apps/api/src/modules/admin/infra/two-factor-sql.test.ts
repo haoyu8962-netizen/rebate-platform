@@ -29,6 +29,7 @@ afterEach(async () => {
 function fixture(
   row: Record<string, unknown> | readonly Record<string, unknown>[] | undefined,
   updated = 1n,
+  voidedAtMs: number | null = null,
 ) {
   const found = row === undefined ? [] : [row].flat();
   /** Statements, transaction ends and voiding instants, in order. */
@@ -75,7 +76,10 @@ function fixture(
         voids.push({ ...account, atMs });
         log.push('void');
       },
-      voidedAt: async () => null,
+      voidedAt: async (account) => {
+        log.push(`voidedAt ${account.adminId}`);
+        return voidedAtMs;
+      },
     },
   });
   const accounts = createAdminAccounts({ db, clock, sensitiveKeys: [] });
@@ -92,17 +96,27 @@ const locked = (id: string, login_2fa_enabled: boolean, is_super = false) => ({
   totp_bound_at: null,
   display_name: null,
   login_2fa_enabled,
+  locked_until: null,
   row_version: 3,
 });
 
-const change = (adminId: string, enabled: boolean, reason: string | null, waived = false) => ({
+/** The issuance of the waived caller's session. */
+const ISSUED = Date.parse('2026-12-26T01:00:00.000Z');
+const WAIVED = { issuedAtMs: ISSUED };
+
+const change = (
+  adminId: string,
+  enabled: boolean,
+  reason: string | null,
+  waiver: { readonly issuedAtMs: number | undefined } | null = null,
+) => ({
   appId: APP,
   actor: ACTOR,
   ip: null,
   adminId,
   enabled,
   reason,
-  waived,
+  waiver,
 });
 
 it('[AC-B1-34x-UNIT#21] a switch locks the row, writes only the flag with row_version + 1, audits, and voids last before the commit', async () => {
@@ -156,7 +170,7 @@ it('[AC-B1-34x-UNIT#34] a disable that passed on the waiver writes nothing once 
     [TARGET, '代办', [locked(TARGET, true)]],
   ] as const) {
     const f = fixture(rows);
-    expect(await f.writes.setTwoFactor(change(adminId, false, reason, true))).toEqual({
+    expect(await f.writes.setTwoFactor(change(adminId, false, reason, WAIVED))).toEqual({
       kind: 'waiver_gone',
     });
     expect(f.log).toEqual(['begin', 'select admin_users', 'rollback']);
@@ -170,7 +184,7 @@ it('[AC-B1-34x-UNIT#34] a disable that passed on the waiver writes nothing once 
 
 it('[AC-B1-34x-UNIT#35] a waiver that still holds, or a disable on a strict token, goes through', async () => {
   const waived = fixture([locked(ACTOR, false, true), locked(TARGET, true)]);
-  expect(await waived.writes.setTwoFactor(change(TARGET, false, '代办', true))).toMatchObject({
+  expect(await waived.writes.setTwoFactor(change(TARGET, false, '代办', WAIVED))).toMatchObject({
     kind: 'written',
   });
   expect(waived.voids).toMatchObject([{ adminId: TARGET }]);
@@ -181,10 +195,67 @@ it('[AC-B1-34x-UNIT#35] a waiver that still holds, or a disable on a strict toke
   expect(stepped.sqlOf('select')[0]!.parameters).toEqual([APP, ACTOR]);
   // Repeated by its holder on the waiver: nothing to write, not refused.
   const again = fixture(locked(ACTOR, false));
-  expect(await again.writes.setTwoFactor(change(ACTOR, false, null, true))).toMatchObject({
+  expect(await again.writes.setTwoFactor(change(ACTOR, false, null, WAIVED))).toMatchObject({
     kind: 'written',
   });
   expect([...again.sqlOf('update'), ...again.voids]).toEqual([]);
+});
+
+it('[AC-B1-34x-UNIT#37] a waived caller switched on and off again, or disabled, or locked while its request waited writes nothing', async () => {
+  // The switch reads off in every case: what tells is the rest of the entry's rules.
+  const actor = locked(ACTOR, false, true);
+  const until = (at: string) => ({ ...actor, locked_until: new Date(at) });
+  for (const [caller, voidedAtMs, waiver] of [
+    [actor, ISSUED + 1, WAIVED],
+    [{ ...actor, status: 'disabled' }, null, WAIVED],
+    [until('2026-12-26T02:00:00.001Z'), null, WAIVED],
+    // A session whose issuance is unknown cannot be judged: refused.
+    [actor, null, { issuedAtMs: undefined }],
+  ] as const) {
+    // The target's switch is on (a real change), or off already (refused before that is looked at).
+    for (const targetOn of [true, false]) {
+      const f = fixture([caller, locked(TARGET, targetOn)], 1n, voidedAtMs);
+      expect(await f.writes.setTwoFactor(change(TARGET, false, '代办', waiver))).toEqual({
+        kind: 'waiver_gone',
+      });
+      expect(f.log.filter((line) => !line.startsWith('voidedAt'))).toEqual([
+        'begin',
+        'select admin_users',
+        'rollback',
+      ]);
+      expect(f.voids).toEqual([]);
+    }
+    const own = fixture(caller, 1n, voidedAtMs);
+    expect(await own.writes.setTwoFactor(change(ACTOR, false, null, waiver))).toEqual({
+      kind: 'waiver_gone',
+    });
+  }
+  // The entry's comparison: issued at the voiding instant, or a lock that has run out, passes.
+  for (const f of [
+    fixture([actor, locked(TARGET, true)], 1n, ISSUED),
+    fixture([until('2026-12-26T02:00:00.000Z'), locked(TARGET, true)]),
+  ]) {
+    expect(await f.writes.setTwoFactor(change(TARGET, false, '代办', WAIVED))).toMatchObject({
+      kind: 'written',
+    });
+  }
+});
+
+it('[AC-B1-34x-UNIT#38] the voiding instant is read under the row locks, for the caller, and only for a waived request', async () => {
+  const waived = fixture([locked(ACTOR, false, true), locked(TARGET, true)]);
+  await waived.writes.setTwoFactor(change(TARGET, false, '代办', WAIVED));
+  expect(waived.log.slice(0, 4)).toEqual([
+    'begin',
+    'select admin_users',
+    `voidedAt ${ACTOR}`,
+    'update admin_users',
+  ]);
+  // A strict token was judged by the gate; its request is not judged again here.
+  const stepped = fixture({ ...locked(ACTOR, true), status: 'disabled' }, 1n, ISSUED + 1);
+  expect(await stepped.writes.setTwoFactor(change(ACTOR, false, null))).toMatchObject({
+    kind: 'written',
+  });
+  expect(stepped.log.some((line) => line.startsWith('voidedAt'))).toBe(false);
 });
 
 it('[AC-B1-34x-UNIT#23] the super route refuses the own account, the own route any other, an unknown account is unknown', async () => {
