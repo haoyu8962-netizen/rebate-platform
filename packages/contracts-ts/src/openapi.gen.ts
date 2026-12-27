@@ -8014,8 +8014,8 @@ export interface paths {
          *       (SMS may be turned on or off) and `sms_fixed` (SMS is always on and only its registration
          *       may be replaced: `SMS_CODE`, `UNION_AUTH_EXPIRING`, `UNION_AUTH_EXPIRED`,
          *       `DATA_COPY_CODE`). Codes 08 sends as inbox messages only (the three codes of BR-TEXT-23,
-         *       `BALANCE_ADJUSTED`, and `BALANCE_CORRECTED` by owner decision D10-2092 pending its
-         *       write-back to 08) have both switches false; codes outside the
+         *       `BALANCE_ADJUSTED`, `CAMPAIGN_STARTING` of BR-WATCH-22, and `BALANCE_CORRECTED` by owner
+         *       decision D10-2092 pending its write-back to 08) have both switches false; codes outside the
          *       service category never get SMS (subscription codes, BR-WATCH-15; marketing SMS is P1);
          *       codes without inbox (`SMS_CODE`, the station-owner alerts) cannot get push either.
          *       `sms_billing_confirm` is true for a service code whose default channels have no SMS:

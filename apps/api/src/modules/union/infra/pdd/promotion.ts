@@ -99,7 +99,7 @@ const BLOCKED_SCHEMES: ReadonlySet<string> = new Set([
 ]);
 
 /** App scheme 链接（如 pinduoduo://）；脚本类 scheme 丢弃。 */
-function appScheme(value: unknown): string | undefined {
+export function appScheme(value: unknown): string | undefined {
   if (typeof value !== 'string' || !/^[a-z][a-z0-9+.-]*:\/\/\S/i.test(value)) return undefined;
   const scheme = value.slice(0, value.indexOf(':') + 1).toLowerCase();
   return BLOCKED_SCHEMES.has(scheme) ? undefined : value;

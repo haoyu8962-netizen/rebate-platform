@@ -138,6 +138,11 @@ const REGISTRY: readonly SwitchSpec[] = Object.freeze([
   spec('tlj.enabled', false, ALL),
   spec('growth.invite_bind.enabled', true, ALL),
   spec('watch.enabled.<platform>', false, ALL),
+  // B1-38: marketing campaigns, all default off. Collection, venue entry (BR-ATTR-29) and start
+  // reminders (BR-WATCH-22) are opened separately; each reader takes JSON true alone as on.
+  spec('campaign.collect.enabled.<platform>', false, ALL),
+  spec('campaign.open.enabled.<platform>', false, ALL),
+  spec('campaign.remind.enabled', false, ALL),
   // F1-02zn: BR-INV-24 invite reward campaign switches, both default off. Turning `enabled` on
   // is guarded by the invite reward prerequisites (../domain/invite-reward.ts).
   spec('growth.invite_reward.enabled', false, ALL),

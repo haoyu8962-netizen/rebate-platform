@@ -8,6 +8,8 @@ export type {
 } from './admin.ts';
 export { createCampaignOf, createCampaignReads } from './calendar.ts';
 export type { CampaignListQuery, CampaignReads, CampaignReadsOptions } from './calendar.ts';
+export { CampaignWorkerModule } from './campaign-worker.module.ts';
+export type { CampaignWorkerOptions } from './campaign-worker.module.ts';
 export { COLLECT_INTERVAL_MS, COLLECT_LEASE_MS, createCampaignCollector } from './collect.ts';
 export type { CampaignCollector, CampaignCollectorOptions } from './collect.ts';
 export { CampaignError } from './errors.ts';

@@ -6,6 +6,7 @@ import type { Kysely } from 'kysely';
 import {
   SourceLinkReader,
   createCatalogCardEntry,
+  type CampaignOf,
   type CardRebateQuoter,
   type Catalog,
   type CatalogProductReader,
@@ -56,6 +57,12 @@ import {
   type ShopOpenShops,
 } from './application/shop-open.ts';
 import { ShopOpenController } from './http/public/shop-open.controller.ts';
+import {
+  ActivityOpenService,
+  createActivityOpen,
+  type ActivityOpenInput,
+} from './application/activity-open.ts';
+import { ActivityOpenController } from './http/public/activity-open.controller.ts';
 import {
   createTaobaoLinkOpen,
   type TaobaoLinkOpenOptions,
@@ -204,6 +211,11 @@ export interface LinkOpenPorts {
    * entry. Absent (isolated HTTP unit tests) every shop entry fails closed with 50301.
    */
   readonly shops?: ShopOpenShops;
+  /**
+   * B1-38: catalog's read of one campaign (createCampaignOf) for the venue entry. Absent (no
+   * database handle) every venue entry fails closed with 50301.
+   */
+  readonly campaignOf?: CampaignOf;
 }
 
 /** B1-15w: the share's ports outside linking, assembled by app.module.ts. */
@@ -351,6 +363,20 @@ function createRedisShopCache(
 /** The shop entry of a process without its ports: 50301 like the open, nothing converted. */
 class PausedShopOpen extends ShopOpenService {
   override open(input: ShopOpenInput): Promise<HandlerResult> {
+    return Promise.resolve({
+      status: 503,
+      envelope: {
+        code: 50301,
+        msg: '该平台暂时无法购买，请稍后再试',
+        trace_id: input.traceId,
+      },
+    });
+  }
+}
+
+/** The venue entry of a process without its ports: 50301 like the open, nothing registered. */
+class PausedActivityOpen extends ActivityOpenService {
+  override open(input: ActivityOpenInput): Promise<HandlerResult> {
     return Promise.resolve({
       status: 503,
       envelope: {
@@ -764,6 +790,7 @@ export class LinkingModule {
       controllers: [
         LinkOpenController,
         ShopOpenController,
+        ActivityOpenController,
         LinkConvertController,
         SharesController,
         LinkLandingController,
@@ -822,6 +849,19 @@ export class LinkingModule {
               appEnv: appConfig.appEnv,
               authApps: authAppsFor(parts.authApps, appConfig, ports),
             });
+          },
+        },
+        {
+          // B1-38: POST /v1/campaigns/{campaign_id}/open, per request like the open, over the same
+          // parts and catalog's campaign port of LINK_OPEN_PORTS.
+          provide: ActivityOpenService,
+          scope: Scope.REQUEST,
+          inject: OPEN_INJECT,
+          useFactory: (...args: OpenFactoryArgs): ActivityOpenService => {
+            const parts = openParts(...args);
+            const campaignOf = parts?.ports.campaignOf;
+            if (parts === null || campaignOf === undefined) return new PausedActivityOpen();
+            return createActivityOpen({ ...openOptions(parts), campaignOf });
           },
         },
         {

@@ -23,6 +23,7 @@ paths:
   - 'apps/api/src/modules/content/domain/switch-registry{,.test}.ts'
   - 'apps/api/src/modules/content/specs/*.gen.ts' # 生成物
   - 'apps/api/src/modules/admin/domain/step-up.gen.ts' # 生成物
+  - 'apps/api/src/modules/admin/domain/audit-log-view.ts' # 登记两个审计动作
   - 'apps/api/src/modules/platform/**/*.gen.ts' # 生成物
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
   - 'apps/admin/src/**'

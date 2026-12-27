@@ -1,6 +1,6 @@
 # 京东联盟映射
 
-本文件记京东适配器定下的映射，依次是订单、商品、转链。
+本文件记京东适配器定下的映射，依次是订单、商品、转链、活动。
 
 # 京东订单映射（B1-04zb）
 
@@ -290,3 +290,26 @@
 ## 不泄密
 
 错误与告警不带 `subUnionId`、`clickURL`、`itemId`、推广位与上游 `message`。告警只含 `method` 与 `code`。
+
+# 京东活动（B1-38）
+
+依据 BR-WATCH-22、BR-ATTR-05、BR-ATTR-29。参数与映射在 `apps/api/src/modules/union/infra/jd/activity.ts`，三平台共用的字段清洗在 `infra/activity-fields.ts`。
+
+## 列活动
+
+- 接口 `jd.union.open.activity.query`，`poolId` 1（营销日历热门会场），`pageSize` 50。
+- `activeDate` 从今天起逐日查 16 个北京日，每天最多 4 页；内层 1002003 是空页。不需要 `siteId`。
+- 一轮至少 16 个请求，按请求各取一枚 pool_refresh 令牌；中途没有令牌时治理层等下一枚（`governed-adapter.ts` 的 `pacedCtx`），第一个请求就没有令牌则直接失败。
+- `data` 收数组与 `{activityResp: …}` 两种；缺失或空对象是空页，其他形状 → `upstream_unavailable`。
+- `platformType` 1（只在电脑端）跳过；`id`、`title` 或起止时间不可用的行跳过；同一 `id` 只留第一条。
+- `targetRef` 取 `urlM`，只收 jd.com 及其子域的 https 地址，不合格或超过 2048 字符为 null（只展示，不能转链）。
+
+## 会场转链
+
+- 接口 `jd.union.open.promotion.common.get`，参数同单品，`materialId` 是会场地址，不传 `couponUrl`。
+- 没配 `siteId` → `adapter_unimplemented`，与单品一致。
+- 身份没有 `subUnionId` → `invalid_identity`，不发请求：会场没有无返利路径。
+- 内层 2001105、2001106、2001107 → `item_unavailable`；2001702 → `upstream_misconfigured` 并告警；其余同单品。
+- 结果只认 `union-click.jd.com` 与 `u.jd.com` 的 `clickURL`，否则 `invalid_dto`，错误不带地址。
+
+未录制核对：`data` 的形状、时间单位、`activeDate` 的含义。
