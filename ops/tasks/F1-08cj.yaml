@@ -16,7 +16,7 @@ type: impl
 # 台账补丁 2（2026-12-17，编排 D10-4188 ①、D10-4189）：菜单「分佣规则」加认 fund.view（只读查看，契约 CT-24zzw 已合并），冻结的菜单夹具跟着改，只插入两处，见 modify_existing；先例 F1-08e。
 # 台账补丁 3（2026-12-23，approvals 292，编排 D10-4540）：准第 4 次实现与资金评审第 4 轮（最后一轮），范围四处见该条；不改规则测试。
 # 台账补丁 4（2026-12-27，负责人 2026-12-26 要求补完后台前端）：F1-08ck、F1-08cl 的内容（编辑器、校验、试算、发布）已一并实现，随本单同一个 PR 落地；
-#   「发布后立即生效」不做：契约仍要求填生效时间。发布流程的规则测试由没有参与实现的 Claude 会话在实现之后补写，不是先红。
+#   「发布后立即生效」不做：契约仍要求填生效时间。实现之后补写的发布流程测试只作页面自己的单测；这部分的规则测试放 admin-commission-rules-publish，由看不到实现的另一家对着规则与契约写。
 refs: [BR-CALC-22, BR-CALC-11, BR-CALC-06, BR-CALC-07, BR-CALC-02]
 refs_hash:
   BR-CALC-22: ba2b83da6596
@@ -34,6 +34,7 @@ paths:
   - 'apps/admin/src/components/unsaved/**' # 离开前确认的公用钩子
 test_paths:
   - 'test/spec/frontend/admin-commission-rules/**' # 新目录
+  - 'test/spec/frontend/admin-commission-rules-publish/**' # 新目录：起草、校验、试算、发布、撤销
   - 'test/spec/frontend/admin-shell/fixtures.ts' # 只插入两处，见 modify_existing
 impl: claude
 tester: codex
