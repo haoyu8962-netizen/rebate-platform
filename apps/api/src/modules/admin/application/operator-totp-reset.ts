@@ -202,7 +202,13 @@ export function createOperatorTotpReset(deps: OperatorTotpResetDeps): OperatorTo
             before: { totp_bound: target.totp_bound_at !== null },
             after: { admin_id: target.id, totp_bound: false, reason: request.reason },
           });
-          await revocations.voidBefore({ appId: request.appId, adminId: target.id }, now.getTime());
+          // The instant is taken here, not with `now` above, for the reason given at voidCredentials
+          // in ../infra/admin-account-writes.ts: an account whose second step is switched off is
+          // not refused for its missing binding, so only this instant ends its sessions.
+          await revocations.voidBefore(
+            { appId: request.appId, adminId: target.id },
+            clock.now().getTime(),
+          );
         });
       } catch (error) {
         if (error instanceof NothingWritten) return error.result;
