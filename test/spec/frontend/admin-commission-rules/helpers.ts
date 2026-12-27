@@ -16,11 +16,11 @@ import {
 } from '../../../../apps/admin/src/providers/auth/index.ts';
 import { createDataProvider } from '../../../../apps/admin/src/providers/data/index.ts';
 import { installMediaQuery } from '../admin-auth-qr/helpers.ts';
-import { BASE, MENU, NOW, type Server, type Version } from './fixtures.ts';
+import { BASE, MENU, NOW, operator, type Server, type Version } from './fixtures.ts';
 
 configure({ asyncUtilTimeout: 5000 });
 export const FLOW_TIMEOUT = 30_000;
-export const A: PermissionSnapshot = { isSuper: false, permissions: ['config.business'] };
+export const A = operator;
 export const B: PermissionSnapshot = { isSuper: false, permissions: ['fund.view'] };
 export const C: PermissionSnapshot = { isSuper: false, permissions: ['content.page'] };
 export const S: PermissionSnapshot = { isSuper: true, permissions: [] };
@@ -52,6 +52,8 @@ interface MountOptions {
 }
 
 export async function mount(server: Server, options: MountOptions = {}) {
+  const snapshot = options.account ?? A;
+  const account = server.setAccount(snapshot);
   mounted.add(server);
   installMediaQuery();
   vi.stubGlobal('fetch', server.fetch);
@@ -88,8 +90,8 @@ export async function mount(server: Server, options: MountOptions = {}) {
   const shell = createAdminShell({
     router: options.browser ? 'browser' : 'memory',
     initialRoute: { menuId: route },
-    permissionsProvider: async () => options.account ?? A,
-    account: { username: 'commission-operator', displayName: '小狸' },
+    permissionsProvider: async () => snapshot,
+    account,
     environment: 'test',
     onLogout: vi.fn(),
     clock,

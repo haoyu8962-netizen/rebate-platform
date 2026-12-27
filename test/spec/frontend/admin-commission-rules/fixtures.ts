@@ -1,3 +1,5 @@
+import type { PermissionSnapshot } from '../../../../apps/admin/src/providers/access-control/index.ts';
+import { ADMIN_PERMISSIONS } from '../../../../apps/api/src/modules/admin/domain/permissions.gen.ts';
 import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
 
 export type Version = Schema<'AdminCommissionRuleVersion'>;
@@ -187,11 +189,47 @@ interface Override {
   readonly reply: Reply;
 }
 
+export const operator: PermissionSnapshot = { isSuper: false, permissions: ['config.business'] };
+
+// 同一组测试权限重复挂载时沿用同一账号，避免不同账号共用未知标记。
+const accounts = new Map<string, readonly [number, string]>([
+  ['config.business', [101, 'commission-operator']],
+  ['fund.view', [102, 'commission-finance']],
+  ['content.page', [103, 'commission-content']],
+  ['super', [104, 'commission-super']],
+  ['config.business,fund.view', [105, 'commission-combined']],
+]);
+
+function adminMe(snapshot: PermissionSnapshot): Schema<'AdminMe'> {
+  const profile = snapshot.isSuper ? 'super' : [...snapshot.permissions].sort().join(',');
+  const [number, username] = accounts.get(profile) ?? ([106, 'commission-other'] as const);
+  return {
+    admin_id: id(number),
+    username,
+    display_name: '小狸',
+    is_super: snapshot.isSuper,
+    verify_phone_masked: null,
+    permissions: ADMIN_PERMISSIONS.permissions
+      .filter(({ key }) => snapshot.isSuper || snapshot.permissions.includes(key))
+      .map(({ key, step_up_tier, operations }) => ({
+        key,
+        step_up_tier,
+        step_up_operations: [...operations],
+      })),
+  };
+}
+
 export function createServer(initial: readonly Version[] = VERSIONS) {
   const versions = new Map(initial.map((item) => [item.rule_version_id, item]));
   const requests: RequestLog[] = [];
   const overrides: Override[] = [];
   const unexpected: RequestLog[] = [];
+  let me = adminMe(operator);
+
+  function setAccount(snapshot: PermissionSnapshot) {
+    me = adminMe(snapshot);
+    return { username: me.username, displayName: me.display_name ?? me.username };
+  }
 
   function put(item: Version): void {
     versions.set(item.rule_version_id, item);
@@ -235,6 +273,11 @@ export function createServer(initial: readonly Version[] = VERSIONS) {
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
+    // 登录守卫的公共读取，不计入页面请求或意外请求。
+    if (request.method === 'GET' && url.pathname === '/admin/v1/me/permissions') {
+      const body: Schema<'AdminMeResponse'> = ok(me);
+      return Response.json(body);
+    }
     const log: RequestLog = {
       method: request.method,
       path: url.pathname,
@@ -312,6 +355,7 @@ export function createServer(initial: readonly Version[] = VERSIONS) {
 
   return {
     fetch,
+    setAccount,
     requests,
     reads,
     listReads,
