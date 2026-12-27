@@ -27,6 +27,7 @@ paths:
   - 'apps/api/src/modules/platform/**/*.gen.ts' # 生成物
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
   - 'apps/admin/src/**'
+  - 'apps/h5/src/shared/api/anonymous.ts' # 登记两个免登录查询
   - 'contracts/{openapi.yaml,error-codes.yaml,texts.default.json,texts.admin.default.json}'
   - 'contracts/enums/ops.yaml'
   - 'packages/contracts-ts/**'
