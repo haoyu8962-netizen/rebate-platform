@@ -1,7 +1,7 @@
 // B1-38: the domain error of the campaign use cases; the route layer answers it as the envelope of
-// its contract code (30701 → 404 semantics as the contract registers it, 30148 / 20001 / 20902).
+// its contract code (30701 → 404 semantics as the contract registers it, 30149 / 20001 / 20902).
 
-/** Envelope `data` of a refusal: the 30148 reason, the 20001 fields or the 20902 resource. */
+/** Envelope `data` of a refusal: the 30149 reason, the 20001 fields or the 20902 resource. */
 export interface CampaignErrorData {
   readonly reason?: 'remind_disabled' | 'reminder_limit' | 'already_started';
   readonly fields?: readonly string[];
@@ -9,7 +9,7 @@ export interface CampaignErrorData {
 }
 
 export class CampaignError extends Error {
-  readonly code: 20001 | 20902 | 30148 | 30701;
+  readonly code: 20001 | 20902 | 30149 | 30701;
   readonly data: CampaignErrorData;
 
   constructor(code: CampaignError['code'], data: CampaignErrorData = {}) {

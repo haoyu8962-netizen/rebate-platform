@@ -654,12 +654,12 @@ ordinary:
     - error.30144
     - error.30145
     - error.30146
-    - error.30148
-    - error.30148.already_started
-    - error.30148.ended
-    - error.30148.not_started
-    - error.30148.remind_disabled
-    - error.30148.reminder_limit
+    - error.30149
+    - error.30149.already_started
+    - error.30149.ended
+    - error.30149.not_started
+    - error.30149.remind_disabled
+    - error.30149.reminder_limit
     - error.30151.auth_manage
     - error.30401
     - error.30402

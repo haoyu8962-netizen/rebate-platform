@@ -7601,11 +7601,11 @@ paths:
         promotion slot → 50301 as on open. The server takes the venue from its own campaign record, never
         from the client, and converts it with the identity of BR-ATTR-05 (self_buy slot and the current
         user's attribution parameters); each conversion registers a link_id (BR-ATTR-05). An unknown or
-        hidden campaign → 30701. Not enterable now → 30148 with data.reason: not_started, ended,
+        hidden campaign → 30701. Not enterable now → 30149 with data.reason: not_started, ended,
         open_disabled (campaign.open.enabled.<platform> is off, or the campaign has no venue we can
         convert) or not_convertible (the union refuses this venue). A conversion that fails otherwise →
         50303; exception to the 50303 action for this endpoint: the client only shows a notice (text
-        error.30148), offers no 「仍去购买（无返利）」 button and does not jump out. The server never
+        error.30149), offers no 「仍去购买（无返利）」 button and does not jump out. The server never
         answers with a venue address without attribution parameters, and no rebate amount is promised for
         a venue (BR-PRICE-21). A request stopped by 30101, 30102 or 30111 and sent again after the user
         authorized is a new request with a new Idempotency-Key. Version gate: applied.
@@ -7618,7 +7618,7 @@ paths:
         - 30101
         - 30102
         - 30111
-        - 30148
+        - 30149
         - 30153
         - 30701
         - 50301
@@ -7742,15 +7742,15 @@ paths:
         Set only by the user's own tap (规划/01 F-H5-08: a reminder is never created automatically). One
         per user and campaign; setting it again returns the one already recorded. The reminder is an
         in-app message about 10 minutes before start_at, or at once when less is left; a changed start
-        time is followed. campaign.remind.enabled off, or 100 reminders already pending → 30148 with
-        data.reason=remind_disabled or reminder_limit. The campaign has started or ended → 30148 with
+        time is followed. campaign.remind.enabled off, or 100 reminders already pending → 30149 with
+        data.reason=remind_disabled or reminder_limit. The campaign has started or ended → 30149 with
         data.reason=already_started. Unknown or hidden campaign → 30701. Version gate: applied.
       x-auth: login
       x-signed: false
       x-idempotent: false
       x-min-version-gate: true
       x-error-codes:
-        - 30148
+        - 30149
         - 30701
         - 10405
       security:
