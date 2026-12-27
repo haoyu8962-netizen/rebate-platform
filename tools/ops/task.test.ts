@@ -1630,7 +1630,7 @@ it(
       });
       const only = [expect.stringMatching(/^ops\/tasks\/X1-01\.yaml: .*\(task is stale\)$/)];
       expect(completedRefsProblems(own, 'main', spec)).toEqual(only);
-      // The same once committed; and a done task whose hash is rewritten is compared again.
+      // The same once committed; and a done task whose hash is rewritten is refused.
       fixtureGit(own, ['add', '-A']);
       fixtureGit(own, ['commit', '-q', '-m', 'done']);
       expect(completedRefsProblems(own, 'main', spec)).toEqual(only);
@@ -1641,10 +1641,88 @@ it(
         'ops/tasks/X1-01d.yaml': ledger('X1-01d', 'done', OLD),
       });
       expect(completedRefsProblems(own, 'main', spec)).toEqual([
-        expect.stringMatching(/^ops\/tasks\/X1-01c\.yaml: .*stale/),
+        expect.stringMatching(/^ops\/tasks\/X1-01c\.yaml: .*already done at the base/),
         expect.stringMatching(/^ops\/tasks\/X1-01d\.yaml: .*stale/),
       ]);
       expect(() => completedRefsProblems(own, 'no-such-ref', spec)).toThrow(/no merge base/);
+    } finally {
+      removeDir(own);
+    }
+  },
+  CLI_TIMEOUT,
+);
+
+it.each(['done', 'void'])(
+  '[CT-06flow] a task another branch turned %s first keeps its refs_hash in the merged tree, even when the new hash is the one at SPEC_REF',
+  (finished) => {
+    const own = scratchDir('task-merged');
+    const OLD = 'aaaaaaaaaaaa';
+    const FILE = 'ops/tasks/X1-01.yaml';
+    const OTHER = 'ops/tasks/X1-01a.yaml';
+    const ledger = (
+      status: string,
+      hashes: [string, string][],
+      fields: Record<string, string> = {},
+    ): string =>
+      good({
+        impl: 'claude',
+        tester: 'none',
+        status,
+        refs: `[${hashes.map(([ref]) => ref).join(', ')}]`,
+        refs_hash: hashes.map(([ref, hash]) => `\n  ${ref}: ${hash}`).join(''),
+        ...fields,
+      });
+    const A: [string, string] = ['BR-DEMO-01', OLD];
+    const B: [string, string] = ['BR-DEMO-02', 'bbbbbbbbbbbb'];
+    const other = (status: string, hash: string): string =>
+      ledger(status, [['BR-DEMO-01', hash]], { id: 'X1-01a' });
+    const commit = (files: Record<string, string>): void => {
+      writeFiles(own, files);
+      fixtureGit(own, ['add', '-A']);
+      fixtureGit(own, ['commit', '-q', '-m', 'fixture']);
+    };
+    const refused = (status: string) => [
+      expect.stringMatching(
+        new RegExp(`^ops/tasks/X1-01\\.yaml: refs / refs_hash: .*already ${status} at the base`),
+      ),
+    ];
+    const problems = (): string[] => completedRefsProblems(own, 'main', spec);
+    try {
+      fixtureGit(own, ['init', '-q', '-b', 'main']);
+      commit({ [FILE]: ledger('todo', [A]), [OTHER]: other('todo', OLD) });
+      fixtureGit(own, ['branch', 'sync']);
+      // Branch A lands first: only the status moves (and another task is finished meanwhile).
+      commit({ [FILE]: ledger(finished, [A]), [OTHER]: other(finished, HASH) });
+      // Branch B, from the same fork point, moves the still open task to the new planning text.
+      fixtureGit(own, ['checkout', '-q', 'sync']);
+      expect(problems()).toEqual([]); // behind main: the ledgers it left alone are not its change
+      commit({ [FILE]: ledger('todo', [['BR-DEMO-01', HASH]]) });
+      expect(problems()).toEqual(refused(finished));
+
+      // The merge commit CI tests: main first, B second; git joins the two lines by itself.
+      fixtureGit(own, ['checkout', '-q', '-b', 'merged', 'main']);
+      fixtureGit(own, ['merge', '-q', '--no-ff', '-m', 'merge', 'sync']);
+      expect(readTaskText('X1-01', own)).toBe(ledger(finished, [['BR-DEMO-01', HASH]]));
+      expect(problems()).toEqual(refused(finished));
+      // Another status does not free the version.
+      for (const status of ['todo', 'done', 'void']) {
+        writeFiles(own, { [FILE]: ledger(status, [['BR-DEMO-01', HASH]]) });
+        expect(problems()).toEqual(refused(finished));
+      }
+
+      // Restored, with the pull request number filled in or voided: the same accepted version.
+      writeFiles(own, { [FILE]: ledger(finished, [A], { pr: '7' }) });
+      expect(problems()).toEqual([]);
+      writeFiles(own, { [FILE]: ledger('void', [A]) });
+      expect(problems()).toEqual([]);
+
+      // Another order of the same values is the same version; dropping one is not.
+      fixtureGit(own, ['checkout', '-q', '-f', 'main']);
+      commit({ [FILE]: ledger(finished, [A, B]) });
+      writeFiles(own, { [FILE]: ledger(finished, [B, A]) });
+      expect(problems()).toEqual([]);
+      writeFiles(own, { [FILE]: ledger(finished, [A]) });
+      expect(problems()).toEqual(refused(finished));
     } finally {
       removeDir(own);
     }

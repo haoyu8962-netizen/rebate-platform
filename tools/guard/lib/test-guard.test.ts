@@ -234,6 +234,46 @@ describe('rule tests under test/spec and test/properties', () => {
   });
 });
 
+it('[CT-06flow] a front-end rule test no Vitest project collects is refused with the names that run', () => {
+  const [finding, ...more] = scanFile('test/spec/frontend/h5-help/page.test.tsx', fx.TOP_LEVEL_IT);
+  expect(more).toEqual([]);
+  expect(finding?.rule).toBe('test-never-runs');
+  expect(finding?.message).toContain('*.test.ts ');
+  expect(finding?.message).toContain('*.browser.test.tsx');
+  for (const file of [
+    'test/spec/frontend/h5-help/page.test.ts',
+    'test/spec/frontend/h5-help/page.browser.test.ts',
+    'test/spec/frontend/h5-help/page.browser.test.tsx',
+    'test/spec/frontend/h5-help/fixtures.tsx',
+    'apps/admin/src/pages/app-versions/CreateDialog.test.tsx',
+    'apps/h5/src/entries/app/pages/help/page.test.tsx',
+  ]) {
+    expect(rules(file, fx.TOP_LEVEL_IT), file).toEqual([]);
+  }
+});
+
+it('[CT-06flow] an integration test beside the front-end sources is refused; where a project runs it, it is not', () => {
+  for (const file of [
+    'apps/admin/src/pages/app-versions/save.int.test.ts',
+    'apps/h5/src/entries/app/pages/help/page.int.test.ts',
+  ]) {
+    const [finding, ...more] = scanFile(file, fx.TOP_LEVEL_IT);
+    expect(more, file).toEqual([]);
+    expect(finding?.rule, file).toBe('test-never-runs');
+    expect(finding?.message, file).toContain('rename it to *.test.ts or *.test.tsx');
+  }
+  for (const file of [
+    'test/spec/frontend/admin-live/live.int.test.ts',
+    'test/spec/identity/session.int.test.ts',
+    'apps/api/src/modules/health/health.int.test.ts',
+    'packages/db/src/pool.int.test.ts',
+    'apps/admin/src/pages/app-versions/save.test.ts',
+    'apps/admin/src/pages/app-versions/save.test.tsx',
+  ]) {
+    expect(rules(file, fx.TOP_LEVEL_IT), file).toEqual([]);
+  }
+});
+
 describe('acceptance tests', () => {
   const file = 'test/acceptance/search.test.ts';
 

@@ -3,8 +3,10 @@ import {
   deliveryProfile,
   deliveryScope,
   isPlainCompanion,
+  isPlainDocumentation,
   isPlainSource,
   isStrictBusiness,
+  isUncollectedTest,
   taskDelivery,
 } from './delivery.ts';
 import type { DeliveryLedger } from './delivery.ts';
@@ -173,6 +175,126 @@ it('tests and task files accompany a change, never make one, and belong to one t
   }
 });
 
+it('a front-end rule test counts only under a name a Vitest project collects', () => {
+  const dir = 'test/spec/frontend/admin-app-versions-create';
+  for (const name of ['a.test.ts', 'a.browser.test.ts', 'a.browser.test.tsx', 'fixtures.tsx']) {
+    expect(isUncollectedTest(`${dir}/${name}`), name).toBe(false);
+    expect(isPlainCompanion(`${dir}/${name}`, 'F1-10ha'), name).toBe(true);
+    expect(deliveryProfile([PAGE, `${dir}/${name}`]), name).toBe('ordinary');
+  }
+  for (const name of ['a.test.tsx', 'a.int.test.tsx', 'a.browser.test.tsx/b.test.tsx']) {
+    expect(isUncollectedTest(`${dir}/${name}`), name).toBe(true);
+    expect(isPlainCompanion(`${dir}/${name}`, 'F1-10ha'), name).toBe(false);
+    expect(deliveryProfile([PAGE, `${dir}/${name}`]), name).toBe('strict');
+  }
+  // Unit tests beside the components stay *.test.tsx.
+  for (const path of [
+    'apps/admin/src/pages/app-versions/CreateDialog.test.tsx',
+    'apps/h5/src/entries/app/pages/help/page.test.tsx',
+  ]) {
+    expect(isUncollectedTest(path), path).toBe(false);
+    expect(isPlainCompanion(path, 'F1-10ha'), path).toBe(true);
+  }
+});
+
+it('an integration test beside the front-end sources runs nowhere; the other test names do', () => {
+  for (const dir of [
+    'apps/admin/src/pages/app-versions',
+    'apps/h5/src/entries/app/pages/help',
+    'apps/admin/src',
+  ]) {
+    const path = `${dir}/a.int.test.ts`;
+    expect(isUncollectedTest(path), path).toBe(true);
+    expect(isPlainCompanion(path, 'F1-10ha'), path).toBe(false);
+    expect(deliveryProfile([PAGE, path]), path).toBe('strict');
+    for (const name of ['a.test.ts', 'a.test.tsx', 'a.int.test.tsx', 'print.test.ts']) {
+      expect(isUncollectedTest(`${dir}/${name}`), `${dir}/${name}`).toBe(false);
+    }
+  }
+  for (const path of [
+    'test/spec/frontend/admin-live/live.int.test.ts',
+    'test/spec/identity/a.int.test.ts',
+    'apps/api/src/modules/health/a.int.test.ts',
+    'packages/db/src/a.int.test.ts',
+  ]) {
+    expect(isUncollectedTest(path), path).toBe(false);
+  }
+});
+
+it('plain documents alone, with the files of their task, are presentation', () => {
+  const DOCS = ['docs/guide.md', 'docs/README.md', 'docs/qa/QA-12-读屏与无障碍检查清单.md'];
+  for (const path of DOCS) {
+    expect(isPlainDocumentation(path), path).toBe(true);
+    expect(deliveryProfile([path]), path).toBe('presentation');
+    expect(deliveryScope([path]), path).toBe('presentation');
+    // No application code and no companion of it.
+    expect(isPlainSource(path), path).toBe(false);
+    expect(isPlainCompanion(path, 'F1-10ha'), path).toBe(false);
+  }
+  const own = ['ops/tasks/F1-10ha.yaml', 'ops/evidence/F1-10ha.json'];
+  expect(deliveryProfile([...DOCS, ...own])).toBe('presentation');
+  expect(deliveryProfile(own)).toBe('strict');
+  // Beside anything else they lower nothing.
+  for (const path of [
+    PAGE,
+    'apps/admin/src/theme.ts',
+    'apps/admin/src/pages/app-versions/model.test.ts',
+    'test/spec/frontend/admin-app-versions-create/create.test.ts',
+    'ops/tasks/F1-10h.yaml',
+    'tools/README.md',
+    'package.json',
+  ]) {
+    expect(deliveryProfile(['docs/guide.md', own[0] ?? '', path]), path).toBe('strict');
+  }
+});
+
+it('research, handbooks, agent rules, scripts, sensitive or unclear documents are not plain', () => {
+  for (const path of [
+    'docs/research/README.md',
+    'docs/Research/a.md',
+    'docs/runbooks/redis.md',
+    'docs/AGENTS.md',
+    'docs/qa/CLAUDE.md',
+    'docs/qa/claude.local.md',
+    'docs/privacy.md',
+    'docs/withdrawals/guide.md',
+    'docs/规划/提现.md',
+    'docs/用户协议.md',
+    'docs/deploy.md',
+    'docs/setup.sh',
+    'docs/page.html',
+    'docs/guide.mdx',
+    'docs/guide',
+    'docs/.hidden.md',
+    'docs/../AGENTS.md',
+    'docs//guide.md',
+    'docs/a b.md',
+    'docs/$(id).md',
+    'docs/guide.md\n',
+    'docs/*.md',
+    'apps/docs/guide.md',
+    'README.md',
+  ]) {
+    expect(isPlainDocumentation(path), JSON.stringify(path)).toBe(false);
+    expect(deliveryProfile(['docs/guide.md', path]), JSON.stringify(path)).toBe('strict');
+  }
+  for (const glob of ['docs/*.md', 'docs/qa/*.md', 'docs/qa/**/*.md']) {
+    expect(deliveryScope([glob]), glob).toBe('presentation');
+    expect(deliveryScope([glob, PAGE]), glob).toBe('strict');
+  }
+  for (const glob of [
+    'docs/**',
+    'docs/**/*.md',
+    'docs/qa/**',
+    'docs/research/*.md',
+    'docs/runbooks/**/*.md',
+    'docs/{qa,research}/*.md',
+    'docs/*/*.md',
+  ]) {
+    expect(deliveryScope([glob]), glob).toBe('strict');
+  }
+});
+
 it('isPlainSource tells application code from the files beside it', () => {
   expect(isPlainSource(PAGE)).toBe(true);
   expect(isPlainSource('apps/admin/src/theme.ts')).toBe(true);
@@ -224,6 +346,20 @@ it('taskDelivery: only an impl task without a rule-test author or a declared exc
   ];
   for (const fields of strict) {
     expect(taskDelivery({ ...ledger, ...fields }), JSON.stringify(fields)).toBe('strict');
+  }
+  // A task of plain documents only, under the same conditions.
+  const documents = { ...ledger, paths: ['docs/guide.md'] };
+  expect(taskDelivery(documents)).toBe('presentation');
+  const raised: Partial<DeliveryLedger>[] = [
+    { tester: 'codex' },
+    { type: 'guard-change' },
+    { protected_paths: ['docs/guide.md'] },
+    { owner_approval: 1 },
+    { paths: ['docs/guide.md', 'docs/research/a.md'] },
+    { paths: ['docs/guide.md', ...ledger.paths] },
+  ];
+  for (const fields of raised) {
+    expect(taskDelivery({ ...documents, ...fields }), JSON.stringify(fields)).toBe('strict');
   }
 });
 

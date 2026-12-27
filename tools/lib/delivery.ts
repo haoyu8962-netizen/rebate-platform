@@ -2,8 +2,9 @@
 // imports. Everything is an allow list: a path that is not known to be plain is `strict`.
 //
 //   presentation  wording, colours and spacing only: the style sheets of plain pages and components,
-//                 the base style sheets, the admin theme, plain dictionaries
-//   ordinary      plain admin / H5 pages and components, and the plain API modules
+//                 the base style sheets, the admin theme, plain dictionaries; or plain documents
+//                 alone (isPlainDocumentation), which beside anything else are strict
+//   ordinary     plain admin / H5 pages and components, and the plain API modules
 //   strict        everything else: money, attribution, identity, privacy, configuration, contracts,
 //                 migrations, tools, frozen assets, unknown or malformed paths
 //
@@ -14,7 +15,7 @@
 export type DeliveryProfile = 'presentation' | 'ordinary' | 'strict';
 
 /** What one path is; `test` and `task` only accompany a change and never decide its profile. */
-type Kind = 'presentation' | 'ordinary' | 'test' | 'task';
+type Kind = 'presentation' | 'ordinary' | 'document' | 'test' | 'task';
 
 const ADMIN_PAGES = 'app-versions|dashboard|home-config|messages|platform-icons';
 const ADMIN_COMPONENTS =
@@ -50,6 +51,26 @@ const FRONTEND_TEST = new RegExp(
     `(?:admin-(?:${ADMIN_PAGES}|${ADMIN_COMPONENTS}|dark)|h5-(?:${H5_PAGES}|${H5_COMPONENTS}|dark))` +
     '(?:-[a-z0-9-]+)?/.+\\.tsx?)$',
 );
+/**
+ * A front-end rule test no Vitest project collects: test/vitest.config.ts takes *.test.ts only, the
+ * browser project *.browser.test.{ts,tsx}. The unit tests of the apps may be *.test.tsx.
+ */
+const UNCOLLECTED_RULE_TEST = /^test\/spec\/frontend\/(?!.*\.browser\.test\.tsx$).*\.test\.tsx$/;
+/**
+ * A test beside the front-end sources no Vitest project collects: unitConfig (vitest.shared.ts)
+ * excludes *.int.test.ts, and neither app has an integration project. *.int.test.tsx is not
+ * excluded and runs as a unit test.
+ */
+const UNCOLLECTED_APP_TEST = /^apps\/(?:admin|h5)\/src\/.*\.int\.test\.ts$/;
+/** A Markdown file under docs/: letters of any language, no spaces, shell characters or wildcards. */
+const DOCUMENT = /^docs\/(?:[\p{L}\p{N}_][\p{L}\p{N}._-]*\/)*[\p{L}\p{N}_][\p{L}\p{N}._-]*\.md$/u;
+/** Untrusted material, handbooks of the running servers, and the rules agents follow. */
+const SPECIAL_DOCUMENT = /^docs\/(?:research|runbooks)\/|\/(?:agents|claude)(?:\.[^/]*)?\.md$/i;
+/** Subjects of a document that STRICT_NAME, made for code names, does not know. */
+const STRICT_DOCUMENT =
+  /deploy|production|security|资金|账务|金额|提现|打款|收款|付款|退款|佣金|返利|结算|归属|权限|隐私|授权|协议|合规|实名|注销|密钥|安全|生产|上线/i;
+/** The Markdown files of one literal directory, with or without those below it. */
+const DOCUMENT_GLOB = /^(docs\/(?:[^*?{[]+\/)?)(\*\*\/)?\*\.md$/;
 /** Generated files and tool configurations are never plain, wherever they are. */
 const SPECIAL_FILE = /\.(?:gen|config)\./i;
 
@@ -180,9 +201,32 @@ export function isStrictBusiness(path: string): boolean {
   return WILDCARD.test(path) && scopeKind(path) === null;
 }
 
+/**
+ * Whether a file is named like a front-end test, a rule test or one beside the sources, but would
+ * never run (UNCOLLECTED_RULE_TEST, UNCOLLECTED_APP_TEST).
+ */
+export function isUncollectedTest(path: string): boolean {
+  return UNCOLLECTED_RULE_TEST.test(path) || UNCOLLECTED_APP_TEST.test(path);
+}
+
+/**
+ * Whether a literal path is an ordinary explanatory document: Markdown under docs/, but not
+ * docs/research, a server handbook, an agent rule file, or one named after a sensitive subject.
+ * By name only: what the text says is for the self-check.
+ */
+export function isPlainDocumentation(path: string): boolean {
+  return (
+    DOCUMENT.test(path) &&
+    !SPECIAL_DOCUMENT.test(path) &&
+    !STRICT_DOCUMENT.test(path) &&
+    !hasStrictName(path)
+  );
+}
+
 /** The kind of one literal path; null when it is not known to be plain. */
 function kindOf(path: string): Kind | null {
-  if (!PLAIN_PATH.test(path)) return null;
+  if (isPlainDocumentation(path)) return 'document';
+  if (!PLAIN_PATH.test(path) || isUncollectedTest(path)) return null;
   if (TASK_FILE.test(path)) return 'task';
   if (SPECIAL_FILE.test(path) || isStrictBusiness(path)) return null;
   if (PRESENTATION.test(path)) return 'presentation';
@@ -191,8 +235,17 @@ function kindOf(path: string): Kind | null {
   return UNIT_TEST.test(path) ? 'test' : 'ordinary';
 }
 
-/** The kind of a ledger entry: a literal path, or `<literal directory>/**` inside a plain subtree. */
+/**
+ * The kind of a ledger entry: a literal path, `<literal directory>/**` inside a plain subtree, or
+ * the Markdown files of a plain directory of docs/ (DOCUMENT_GLOB; not of all docs/, which holds
+ * docs/research).
+ */
 function scopeKind(entry: string): Kind | null {
+  const documents = DOCUMENT_GLOB.exec(entry);
+  if (documents !== null) {
+    const dir = documents[1] ?? '';
+    return dir === 'docs/' && documents[2] !== undefined ? null : kindOf(`${dir}x.md`);
+  }
   return kindOf(entry.endsWith('/**') ? `${entry.slice(0, -3)}/x.ts` : entry);
 }
 
@@ -208,6 +261,10 @@ function decide(paths: readonly string[], kind: (path: string) => Kind | null): 
   // The ledger and the evidence of one task only.
   const tasks = new Set(paths.map(taskOf).filter((id) => id !== undefined));
   if (tasks.size > 1) return 'strict';
+  // Documents are plain only by themselves, with the files of their task.
+  if (kinds.includes('document')) {
+    return kinds.every((k) => k === 'document' || k === 'task') ? 'presentation' : 'strict';
+  }
   if (kinds.includes('ordinary')) return 'ordinary';
   // Tests, a ledger or evidence alone change no feature: not lowered.
   return kinds.includes('presentation') ? 'presentation' : 'strict';

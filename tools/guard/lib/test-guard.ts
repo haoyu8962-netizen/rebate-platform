@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { isUncollectedTest } from '../../lib/delivery.ts';
 import type { Change } from '../../lib/git.ts';
 import type { ProtectedConfig, ProtectedHit } from './protected.ts';
 import { findProtectedHits } from './protected.ts';
@@ -1134,6 +1135,16 @@ function scanAcceptanceFile(file: string, text: string): Finding[] {
 export function scanFile(file: string, text: string): Finding[] {
   const findings: Finding[] = [];
   const isTest = TEST_FILE.test(file);
+  if (isUncollectedTest(file)) {
+    findings.push({
+      file,
+      line: 1,
+      rule: 'test-never-runs',
+      message: file.startsWith('apps/')
+        ? 'no Vitest project runs *.int.test.ts under apps/admin/src or apps/h5/src: rename it to *.test.ts or *.test.tsx (unit test, jsdom), or move an integration test to test/spec'
+        : 'no Vitest project runs *.test.tsx under test/spec/frontend: rename it to *.test.ts (jsdom, no JSX) or *.browser.test.tsx (real browser)',
+    });
+  }
   if (isTest) findings.push(...scanTestFile(file, text));
   if (VITEST_CONFIG.test(file)) findings.push(...scanVitestConfig(file, text));
   if (file === 'package.json' || file.endsWith('/package.json')) {

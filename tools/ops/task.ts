@@ -7,12 +7,13 @@
 //
 // CT-06flow: an open task is held to the planning text at SPEC_REF; a done or void one keeps the
 // version it was accepted against (its refs_hash is checked for shape only). A task this change
-// marks done is still held to SPEC_REF once: --completed-since, or completedRefsProblems.
+// marks done is still held to SPEC_REF once, and one already done or void at the base may not have
+// its refs or refs_hash rewritten: --completed-since, or completedRefsProblems.
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { taskDelivery } from '../lib/delivery.ts';
-import { changedFiles, showFile, tryGit } from '../lib/git.ts';
+import { changedFiles, existsAt, showFile, tryGit } from '../lib/git.ts';
 import { matchesAny } from '../lib/glob.ts';
 import { RULE_TEST_FILE } from '../guard/lib/red-check.ts';
 import { namesWholeBlock } from '../guard/lib/test-blocks.ts';
@@ -832,8 +833,13 @@ export function checkTasks(ids: readonly string[] = [], opts: CheckOptions = {})
 /**
  * The tasks the work tree at `root` marks done since it left `base` (their merge base), held to
  * the planning text at the tree's own SPEC_REF: turning a stale open task into a done one does not
- * skip the comparison. Also a done task whose refs or refs_hash were rewritten. Untouched done
- * tasks are not read.
+ * skip the comparison.
+ *
+ * A task that is already done or void at `base` itself keeps its refs and refs_hash, whatever they
+ * would hash to now and whatever its status becomes: when another branch finished it after this one
+ * forked, both edits can merge cleanly, and the fork point (guard-git) still shows an open task.
+ * Order is free, and so are the other fields. Only files changed since the merge base are read, so
+ * a branch behind `base` is not blamed for ledgers it left alone.
  */
 export function completedRefs(root: string, base: string, spec?: SpecSource): CheckResult[] {
   if (base === '' || base.startsWith('-')) throw new UsageError(`invalid base "${base}"`);
@@ -854,6 +860,12 @@ export function completedRefs(root: string, base: string, spec?: SpecSource): Ch
       [...t.refs].sort(),
       Object.entries(t.refs_hash).sort(([a], [b]) => (a < b ? -1 : 1)),
     ]);
+  /** The ledger at a commit; null when it is absent or unreadable there. */
+  const recorded = (ref: string, path: string, id: string): TaskFile | null => {
+    if (!existsAt(root, ref, path)) return null;
+    const task = parsed(showFile(root, ref, path), id);
+    return typeof task === 'string' ? null : task;
+  };
   const seen = new Map<string, Hashed>();
   let source = spec;
   const results: CheckResult[] = [];
@@ -865,17 +877,26 @@ export function completedRefs(root: string, base: string, spec?: SpecSource): Ch
       results.push({ id, problems: [now] });
       continue;
     }
-    if (now.status !== 'done') continue;
-    if (change.status === 'M') {
-      const before = parsed(showFile(root, from, change.path), id);
-      if (
-        typeof before !== 'string' &&
-        before.status === 'done' &&
-        version(before) === version(now)
-      ) {
-        continue;
-      }
+    const before = recorded(from, change.path, id);
+    const rewritten = before === null || version(before) !== version(now);
+    // The base as it is now, not the fork point; the fork point when the base has no such file.
+    const current = recorded(base, change.path, id) ?? before;
+    if (
+      rewritten &&
+      current !== null &&
+      (current.status === 'done' || current.status === 'void') &&
+      version(current) !== version(now)
+    ) {
+      results.push({
+        id,
+        problems: [
+          `refs / refs_hash: the task is already ${current.status} at the base and keeps the version it was accepted against; restore them`,
+        ],
+      });
+      continue;
     }
+    if (now.status !== 'done') continue;
+    if (before?.status === 'done' && !rewritten) continue;
     source ??= gitSpecSource(specRepo(), readFileSync(join(root, 'SPEC_REF'), 'utf8').trim());
     results.push({ id, problems: refsProblems(now, (ref) => hashAtSpec(ref, source, seen)) });
   }

@@ -58,6 +58,7 @@ const TEXTS = 'apps/admin/src/texts/app-versions.ts';
 /** A plain page that already checks a permission. */
 const GUARDED = 'apps/admin/src/pages/home-config/HomeConfigPage.tsx';
 const GUARD = "const allowed = access.can('content.page');\n";
+const GUARDED_TEXT = `${GUARD}if (allowed) loadAll();\nexport const title = '标题';\n`;
 
 const BASE_FILES = [
   PAGE,
@@ -108,7 +109,7 @@ beforeAll(() => {
   git('init', '-q', '-b', 'main');
   // Distinct contents, long enough for git to recognise a rename.
   for (const p of BASE_FILES) put(p, `// ${p}\n`.repeat(5));
-  put(GUARDED, `${GUARD}export const title = '标题';\n`);
+  put(GUARDED, GUARDED_TEXT);
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
   base = git('rev-parse', 'HEAD');
@@ -136,7 +137,7 @@ const LIGHT: [string, Step[]][] = [
   ],
   [
     'a page whose unchanged lines check a permission',
-    [() => put(GUARDED, `${GUARD}export const title = '新标题';\n`)],
+    [() => put(GUARDED, GUARDED_TEXT.replace('标题', '新标题'))],
   ],
   ['a page deleted', [edit(PAGE), remove(MODEL)]],
   [
@@ -149,6 +150,7 @@ const LIGHT: [string, Step[]][] = [
         'apps/admin/src/texts/app-versions.ts',
         'test/spec/frontend/admin-app-versions-create/choices.ts',
         'test/spec/frontend/admin-app-versions-create/more.test.ts',
+        'test/spec/frontend/admin-app-versions-create/dialog.browser.test.tsx',
         LEDGER,
         EVIDENCE,
       ),
@@ -177,6 +179,31 @@ const FULL: [string, Step[]][] = [
   [
     'a new front-end integration test',
     [edit(PAGE, 'test/spec/frontend/admin-app-versions-create/a.int.test.ts')],
+  ],
+  [
+    'a rule test no Vitest project runs',
+    [edit(PAGE, 'test/spec/frontend/admin-app-versions-create/dialog.test.tsx')],
+  ],
+  [
+    'an integration test beside an admin page, which no Vitest project runs',
+    [edit(PAGE, 'apps/admin/src/pages/app-versions/save.int.test.ts')],
+  ],
+  [
+    'an integration test beside an H5 page, which no Vitest project runs',
+    [edit(H5_PAGE, 'apps/h5/src/entries/app/pages/help/help.int.test.ts')],
+  ],
+  ['only a document', [edit('docs/guide.md')]],
+  [
+    'a permission sentence in a plain dictionary',
+    [() => put(TEXTS, "export const t = '无权限执行该操作，权限可能已被收回。';\n")],
+  ],
+  [
+    'a billing sentence in a plain dictionary',
+    [() => put(TEXTS, "export const t = '每次通知都会给用户发短信，按条计费。';\n")],
+  ],
+  [
+    'only the use of a permission variable changed',
+    [() => put(GUARDED, `${GUARD}if (true) loadAll();\nexport const title = '标题';\n`)],
   ],
   ['a unit test deleted', [edit(PAGE), remove(PAGE_TEST)]],
   ['a file moved to another directory', [move(MODEL, 'apps/admin/src/pages/messages/model.ts')]],

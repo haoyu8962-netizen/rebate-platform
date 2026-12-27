@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeEach, expect, it } from 'vitest';
-import { sensitiveDiff } from './delivery-diff.ts';
+import { isLooksOnly, sensitiveDiff } from './delivery-diff.ts';
 
 const SCRATCH = join(
   resolve(import.meta.dirname, '../..'),
@@ -81,6 +81,9 @@ it('an ordinary change shows nothing: theme tokens, roles, users, orders in comm
     'const withdrawn = notice.withdrawn;',
     'const width = "100%";',
     'if (canRollback(row, page)) open();',
+    "const tip = '按条件筛选，按次序排列';",
+    'const feed = feedback.items;',
+    '// 打开短信要先二次确认（按条计费），没有权限时不显示',
   ]) {
     expect(added(text), text).toBe('');
   }
@@ -102,6 +105,12 @@ it.each([
   ["const cap = '每单 5 元';", '金额'],
   ['order.attribution = next;', '订单归属'],
   ["const promise = '我们承诺不会泄露';", '合规承诺'],
+  ["const tip = '无权限查看';", '权限判断'],
+  ["const tip = '短信按条计费';", '计费与收费'],
+  ["const tip = '这项服务不收费';", '计费与收费'],
+  ['const body = { confirm_sms_billing: true };', '计费与收费'],
+  ['const total = smsFee + 1;', '计费与收费'],
+  ["const tip = '保存前需要二次确认';", '敏感确认'],
   // Code after or before a comment is still code.
   ["/* x */ checkPermission('a');", '权限判断'],
   ["checkPermission('a'); // 说明", '权限判断'],
@@ -120,6 +129,224 @@ it('removed and commented-out lines count; untouched sensitive lines do not', ()
   expect(work(PAGE).join()).toContain('权限判断');
   unlinkSync(join(REPO, PAGE));
   expect(work(PAGE).join()).toContain('权限判断');
+});
+
+/** Commits `text` as the page and returns what `edit` of it shows. */
+function edited(text: string): (from: string, to: string) => string {
+  put(PAGE, text);
+  git('add', '-A');
+  git('commit', '-q', '--allow-empty', '-m', 'page');
+  base = git('rev-parse', 'HEAD');
+  return (from, to) => {
+    expect(text).toContain(from);
+    put(PAGE, text.replace(from, to));
+    return work(PAGE).join();
+  };
+}
+
+it('a variable that keeps a permission is one wherever it is used; other lines beside it are not', () => {
+  const edit = edited(
+    [
+      'export function Page({ access }: Props): ReactElement {',
+      "  const allowed = access.can('content.page');",
+      '  const closed: boolean =',
+      '    busy ||',
+      '    !allowed;',
+      '  const mayPublish = useMemo(() => {',
+      "    return access.can('content.publish');",
+      '  }, [access]);',
+      "  const [status, setStatus] = useState<Status>(allowed ? 'loading' : 'forbidden');",
+      '  const reload = () => {',
+      '    if (closed) return;',
+      '    loadAll(1);',
+      '  };',
+      '  useEffect(() => {',
+      '    if (allowed) loadAll();',
+      '  }, [loadAll]);',
+      "  if (status === 'forbidden') return <Forbidden />;",
+      "  if (status === 'failed') return <Failed onRetry={reload} />;",
+      '  return <Button disabled={closed} hidden={!mayPublish} title="发布" />;',
+      '}',
+      '',
+    ].join('\n'),
+  );
+  for (const [from, to] of [
+    ['if (allowed) loadAll();', 'loadAll();'],
+    ['if (allowed) loadAll();', 'if (true) loadAll();'],
+    ["access.can('content.page')", 'true'],
+    ['    !allowed;', '    false;'],
+    ['    if (closed) return;\n', ''],
+    ['disabled={closed}', 'disabled={false}'],
+    ['hidden={!mayPublish}', ''],
+    ["  if (status === 'forbidden') return <Forbidden />;\n", ''],
+  ] as const) {
+    expect(edit(from, to), from).toContain('权限判断');
+  }
+  for (const [from, to] of [
+    ['loadAll(1)', 'loadAll(2)'],
+    ["status === 'failed'", "status !== 'ready'"],
+    ['onRetry={reload}', 'onRetry={() => reload()}'],
+    ['  }, [loadAll]);', '  }, [loadAll, page]);'],
+    ['  const reload', '  // allowed 在上面\n  const reload'],
+  ] as const) {
+    expect(edit(from, to), from).toBe('');
+  }
+});
+
+it('the real home configuration page: its permission variable is found, its plain logic is not', () => {
+  const page = 'apps/admin/src/pages/home-config/HomeConfigPage.tsx';
+  const edit = edited(readFileSync(join(import.meta.dirname, '../..', page), 'utf8'));
+  expect(edit('if (allowed) loadAll();', 'loadAll();')).toContain('权限判断');
+  expect(edit("(allowed ? 'loading' : 'forbidden')", "('loading')")).toContain('权限判断');
+  expect(edit("setView('history');", "setView('editor');")).toBe('');
+  expect(edit('if (!dirty) return;', 'if (!dirty || writing) return;')).toBe('');
+});
+
+it('the real dictionaries: a permission or billing sentence counts on either side, other wording does not', () => {
+  const real = (name: string): string =>
+    readFileSync(join(import.meta.dirname, '../../apps/admin/src/texts', name), 'utf8');
+
+  const home = edited(real('home-config.ts'));
+  const forbidden = "    forbidden: '无权限执行该操作，权限可能已被收回。',\n";
+  expect(home(forbidden, "    forbidden: '操作失败。',\n")).toContain('权限判断');
+  expect(home(forbidden, '')).toContain('权限判断');
+  expect(home("title: '首页配置'", "title: '首页配置（无权限）'")).toContain('权限判断');
+  expect(home("title: '首页配置'", "title: '首页内容'")).toBe('');
+  expect(home("rateLimited: '操作太频繁，请稍后再试。'", "rateLimited: '请稍后再试。'")).toBe('');
+
+  const messages = edited(real('messages.ts'));
+  const billing = "    billing: '打开后，每次通知都会给用户发短信，按条计费。',\n";
+  expect(messages(billing, "    billing: '打开后会发短信。',\n")).toContain('计费与收费');
+  expect(messages(billing, '')).toContain('计费与收费');
+  expect(messages('需要先确认按条计费，请重新操作', '请重新操作')).toContain('计费与收费');
+  expect(messages("reload: '刷新列表'", "reload: '刷新列表（免费）'")).toContain('计费与收费');
+  expect(messages("reload: '刷新列表'", "reload: '重新读取列表'")).toBe('');
+
+  // The page of #1348: its new-version dialog is plain wording.
+  const versions = edited(real('app-versions.ts'));
+  expect(versions("title: '新增版本信息'", "title: '新增版本'")).toBe('');
+  expect(versions("next: '下一步'", "next: '继续'")).toBe('');
+});
+
+it('props and names that decide a permission count; the same words elsewhere do not', () => {
+  for (const text of [
+    'if (busy || readOnly) return;',
+    '{readOnly ? null : <Save />}',
+    'if (!allowed) return null;',
+    'if (allowed === false) return null;',
+    '{canEdit ? <Edit /> : null}',
+    'if (!hasAccess) return;',
+  ]) {
+    expect(added(text), text).toContain('权限判断');
+  }
+  for (const text of [
+    '<Input readOnly value={code} />',
+    'readOnly={props.switching}',
+    'readonly readOnly?: boolean;',
+    "const allowed = ['png', 'svg'];\nif (!allowed.includes(type)) fail();",
+    'if (canPublish(version)) open();',
+    "setLoad({ status: code === 10403 ? 'forbidden' : 'failed' });",
+  ]) {
+    expect(added(text), text).toBe('');
+  }
+});
+
+const THEME = 'apps/admin/src/theme.ts';
+const TEXTS = 'apps/admin/src/texts/messages.ts';
+
+it('looks only: values of a theme or a dictionary change, no code', () => {
+  const theme = [
+    "import { theme as antd } from 'antd';",
+    'export function create(root: Element) {',
+    "  const dark = words(root).includes('dark');",
+    '  return {',
+    "    token: { ...vars({ colorPrimary: '--brand', colorLink: '--link' }) },",
+    "    Card: { border: dark ? '#111' : 'transparent' },",
+    "    Layout: { height: 56, padding: '0 24px' },",
+    '  };',
+    '}',
+    '',
+  ].join('\n');
+  const texts = [
+    'export const texts = {',
+    "  title: '消息', // 标题",
+    '  count: (n: number): string => `共 ${n} 条`,',
+    "  line: (c: string, name?: string): string => `${c}${name === undefined ? '' : `（${name}）`}`,",
+    "  help: 'https://example.invalid/help',",
+    '} as const;',
+    '',
+  ].join('\n');
+  put(THEME, theme);
+  put(TEXTS, texts);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'looks');
+  base = git('rev-parse', 'HEAD');
+  const looks = (path: string, text: string, from: string, to: string): boolean => {
+    expect(text).toContain(from);
+    put(
+      path,
+      text.replace(from, () => to),
+    );
+    return isLooksOnly({ repo: REPO, base, head: null }, [{ path }]);
+  };
+
+  for (const [from, to] of [
+    ["'--brand'", "'--brand-strong'"],
+    ["'#111'", "'#222'"],
+    ['height: 56', 'height: 64'],
+    ["'0 24px'", "'0 16px'"],
+    ["{ height: 56, padding: '0 24px' }", '{ height: 48 , padding: "0" }'],
+  ] as const) {
+    expect(looks(THEME, theme, from, to), to).toBe(true);
+  }
+  for (const [from, to] of [
+    ["'消息'", "'站内消息'"],
+    ['// 标题', '// 页面标题'],
+    ['共 ${n} 条', '一共 ${n} 条消息'],
+    ['（${name}）', '(${name})'],
+    ["  title: '消息',", "  title: '消息',\n  empty: '暂无消息',"],
+  ] as const) {
+    expect(looks(TEXTS, texts, from, to), to).toBe(true);
+  }
+
+  for (const [from, to] of [
+    ["'#111'", "(fetch('/x'), '#111')"],
+    ["'#111'", "'#111'.concat(send())"],
+    ["'#111'", "'url(https://example.invalid/x.png)'"],
+    ["import { theme as antd } from 'antd';", "import { theme as antd } from './other.ts';"],
+    ['export function', "import './side-effect.ts';\nexport function"],
+    ["includes('dark')", "includes('light')"],
+    ['  return {', '  localStorage.clear();\n  return {'],
+    ['height: 56', 'height: size()'],
+    ['height: 56', 'get height() { return send(); }'],
+  ] as const) {
+    expect(looks(THEME, theme, from, to), to).toBe(false);
+  }
+  for (const [from, to] of [
+    ['共 ${n} 条', '共 ${send(n)} 条'],
+    ['（${name}）', '（${send(name)}）'],
+    ['=> `共 ${n} 条`', '=> send(`共 ${n} 条`)'],
+    ["'消息'", "'消息' + send()"],
+    ["'https://example.invalid/help'", "'https://example.invalid/other'"],
+    ['共 ${n} 条`', '共 ${n} 条'],
+  ] as const) {
+    expect(looks(TEXTS, texts, from, to), to).toBe(false);
+  }
+});
+
+it('looks only: a style sheet that loads nothing; tests do not count; a new or unreadable file is code', () => {
+  const looks = (path: string, untracked = false): boolean =>
+    isLooksOnly({ repo: REPO, base, head: null }, [{ path, untracked }]);
+  const css = readFileSync(join(REPO, CSS), 'utf8');
+  put(CSS, css.replace('red', 'blue'));
+  expect(looks(CSS)).toBe(true);
+  put(CSS, css.replace('color: red', 'background: url(https://example.invalid/x)'));
+  expect(looks(CSS)).toBe(false);
+  put(TEST, 'send();\n');
+  expect(looks(TEST, true)).toBe(true);
+  put(THEME, "export const theme = { color: '#111' };\n");
+  expect(looks(THEME, true)).toBe(false);
+  expect(looks(TEXTS)).toBe(false);
 });
 
 it('a style sheet is judged by the selector of the changed line', () => {

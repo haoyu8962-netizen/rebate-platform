@@ -9,7 +9,8 @@
 // needed:
 //   1. here, by change: added, modified or deleted regular non-executable files only (a rename,
 //      a copy, a type change, a link or a submodule runs everything), .ts / .tsx / .css below
-//      apps/{admin,h5}/src (a unit test is not deleted), files ADDED below test/spec/frontend
+//      apps/{admin,h5}/src (a unit test is not deleted; *.int.test.ts, which nothing runs there,
+//      is refused), files ADDED below test/spec/frontend
 //      (existing ones are frozen; *.int.test.* does not run in verify-frontend), and
 //      ops/tasks/<id>.yaml, ops/evidence/<id>.json (not deleted);
 //   2. tools/lib/delivery.ts, by name: the profile of the paths is not `strict` (an allow list:
@@ -23,7 +24,7 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { sensitiveDiff } from '../lib/delivery-diff.ts';
-import { deliveryProfile } from '../lib/delivery.ts';
+import { deliveryProfile, isUncollectedTest } from '../lib/delivery.ts';
 import { git } from '../lib/git.ts';
 import { type Change, diffPaths, isDocsPath, isLedgerPath } from './ledger-only.ts';
 
@@ -55,10 +56,13 @@ function refusal(change: Change, severalTasks: boolean): string | null {
   if (!STATUSES.has(status)) return `${path}: status ${status} (renamed, copied or retyped)`;
   if (!change.modes.every((mode) => MODES.has(mode))) return `${path}: not a plain regular file`;
   if (SOURCE.test(path)) {
+    if (isUncollectedTest(path)) return `${path}: a test no Vitest project runs`;
     return status === 'D' && UNIT_TEST.test(path) ? `${path}: a unit test is deleted` : null;
   }
   if (SPEC.test(path)) {
     if (status !== 'A') return `${path}: an existing rule test changes`;
+    // test-guard (verify-static and guard-git) refuses the file itself.
+    if (isUncollectedTest(path)) return `${path}: a rule test no Vitest project runs`;
     return INT_TEST.test(path) ? `${path}: an integration test` : null;
   }
   if (isLedgerPath(path) || EVIDENCE.test(path)) {

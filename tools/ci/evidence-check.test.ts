@@ -841,8 +841,8 @@ it('CT-06flow: a plain change of a task with new frontend tests needs no funds e
   expect(sensitive).toMatchObject({ ok: false, risk: 'RV2' });
   expect(sensitive.notices.join('\n')).toContain('strict delivery');
 
-  // A new task without a rule-test author is refused for sensitive business by itself: without new
-  // rule tests (the paths alone are RV1), beside other files, and whatever its ledger declares.
+  // A task without a rule-test author is refused for sensitive business by itself: without new rule
+  // tests (the paths alone are RV1), beside other files, and whatever its new ledger declares.
   const REFUSED = '请改走严格独立写测流程';
   const LOGIN_CSS = 'apps/admin/src/pages/login/login.css';
   const css = { [LOGIN_CSS]: '.card { color: red; }\n' };
@@ -868,16 +868,26 @@ it('CT-06flow: a plain change of a task with new frontend tests needs no funds e
     const problem = report.problems.find((p) => p.includes(REFUSED));
     expect(problem, name).toContain(file);
   }
-  expect(refused[0]?.[1].risk).toBe('RV1');
+  expect(refused[0]?.[1].risk).toBe('RV2');
 
-  // Plain behaviour, unknown application files, a rule-test author, no ledger: as before.
+  // Plain behaviour, unknown application files, no ledger: as before.
   const passes: [string, ReturnType<typeof run>][] = [
     ['plain page', run(page)],
     ['plain page beside an unknown file', run({ ...page, ...other })],
-    ['rule-test author', run({ ...guarded, [LEDGER]: withTester })],
-    ['no ledger', run(guarded, { task: 'F1-10zy' })],
+    ['plain page, no ledger', run(page, { task: 'F1-10zy' })],
   ];
   for (const [name, report] of passes) expect(report, name).toMatchObject(ok);
+  // A rule-test author or sensitive code without a ledger: RV1 paths, but the evidence is wanted.
+  const wanted: [string, ReturnType<typeof run>][] = [
+    ['rule-test author, plain page', run({ ...page, [LEDGER]: withTester })],
+    ['rule-test author, sensitive page', run({ ...guarded, [LEDGER]: withTester })],
+    ['sensitive page, no ledger', run(guarded, { task: 'F1-10zy' })],
+  ];
+  for (const [name, report] of wanted) {
+    expect(report, name).toMatchObject({ ok: false, risk: 'RV2' });
+    expect(report.problems.join('\n'), name).toContain('RV2 change without ops/evidence/');
+    expect(report.problems.join('\n'), name).not.toContain(REFUSED);
+  }
   // Tools are no application code, whatever they are named.
   const tool = run({ 'tools/withdrawals.ts': 'export const checkPermission = 1;\n' });
   expect(tool.problems.join('\n')).not.toContain(REFUSED);
@@ -886,15 +896,154 @@ it('CT-06flow: a plain change of a task with new frontend tests needs no funds e
   write(TRUSTED, { [LEDGER]: withTester });
   try {
     expect(run({ ...page, ...added })).toMatchObject({ ok: false, risk: 'RV2' });
-    // An agreed task without an author keeps what it had: no new refusal, no exemption either.
+    // An agreed plain task stays plain for plain changes only.
     write(TRUSTED, { [LEDGER]: ledger });
-    expect(run(guarded)).toMatchObject(ok);
-    const agreed = run({ ...guarded, ...added });
-    expect(agreed).toMatchObject({ ok: false, risk: 'RV2' });
-    expect(agreed.problems.join('\n')).not.toContain(REFUSED);
-    expect(agreed.problems.join('\n')).toContain(`without ${OWN}`);
+    expect(run(page)).toMatchObject(ok);
+    expect(run({ ...page, ...added })).toMatchObject(ok);
+    for (const files of [guarded, { ...guarded, ...added }]) {
+      const agreed = run(files);
+      expect(agreed).toMatchObject({ ok: false, risk: 'RV2' });
+      expect(agreed.problems.join('\n')).toContain(REFUSED);
+    }
+    // Naming the author in the same pull request is the way out: then the full check applies.
+    const upgraded = run({ ...guarded, [LEDGER]: withTester }).problems.join('\n');
+    expect(upgraded).not.toContain(REFUSED);
+    expect(upgraded).toContain(`without ${OWN}`);
+    // One agreed as strict without an author keeps its flow: the evidence, no refusal.
+    write(TRUSTED, { [LEDGER]: wide });
+    const strictAgreed = run(guarded);
+    expect(strictAgreed).toMatchObject({ ok: false, risk: 'RV2' });
+    expect(strictAgreed.problems.join('\n')).not.toContain(REFUSED);
+    expect(strictAgreed.problems.join('\n')).toContain(`without ${OWN}`);
   } finally {
     rmSync(join(TRUSTED, LEDGER));
+  }
+});
+
+it('CT-06flow: an agreed rule-test author cannot be dropped, and sensitive code needs a task on any branch', () => {
+  const ID = 'F1-10zx';
+  const LEDGER = `ops/tasks/${ID}.yaml`;
+  const PAGE = 'apps/admin/src/pages/messages/List.tsx';
+  const UNIT = 'apps/admin/src/pages/messages/model.test.ts';
+  const TESTS = 'test/spec/frontend/admin-messages-list/**';
+  const MORE = 'test/spec/frontend/admin-messages-more/**';
+  const ledgerOf = (
+    tester: string,
+    testPaths: string[],
+    opts: { status?: string; declared?: string } = {},
+  ): string =>
+    [
+      `id: ${ID}`,
+      'repo: rebate-platform',
+      'title: agreed page fixture',
+      'type: impl',
+      'refs: []',
+      'refs_hash: {}',
+      'deps: []',
+      'paths:',
+      "  - 'apps/admin/src/pages/messages/**'",
+      ...(testPaths.length === 0 ? [] : ['test_paths:', ...testPaths.map((p) => `  - '${p}'`)]),
+      ...(opts.declared === undefined ? [] : ['protected_paths:', `  - '${opts.declared}'`]),
+      'impl: claude',
+      `tester: ${tester}`,
+      'accept:',
+      "  - 'pnpm verify'",
+      `status: ${opts.status ?? 'todo'}`,
+      'pr: null',
+      '',
+    ].join('\n');
+  const agreed = ledgerOf('codex', [TESTS, MORE]);
+  const plain = ledgerOf('none', []);
+  let n = 0;
+  const run = (files: Record<string, string>, headRef = `task/${ID}`) =>
+    checkEvidence({
+      prDir: repo,
+      base,
+      head: branchFromBase(`agreed-${n++}`, files),
+      headRef,
+      trusted: TRUSTED,
+    });
+  const page = { [PAGE]: 'export const a = 2;\n' };
+  const pass = { ok: true, problems: [] };
+  const DOWN = '台账降档';
+
+  write(TRUSTED, { [LEDGER]: agreed });
+  try {
+    // The reported hole: the author and the tests dropped, only a plain RV1 page changed, no JSON.
+    const dropped = run({ ...page, [LEDGER]: plain });
+    expect(dropped).toMatchObject({ ok: false, risk: 'RV2' });
+    expect(dropped.problems.join('\n')).toContain(DOWN);
+    expect(dropped.problems.join('\n')).toContain(`without ops/evidence/${ID}.json`);
+    // The ledger left alone, or broken so that it cannot be read: the page still needs the evidence.
+    for (const files of [page, { ...page, [LEDGER]: 'id: x\n' }]) {
+      expect(run(files)).toMatchObject({ ok: false, risk: 'RV2' });
+    }
+    // Ledgers only, on any branch: it would lower the base of the next pull request.
+    for (const headRef of [`task/${ID}`, 'chore/ledger']) {
+      const lowered = run({ [LEDGER]: plain }, headRef);
+      expect(lowered, headRef).toMatchObject({ ok: false, risk: 'RV0' });
+      expect(lowered.problems.join('\n'), headRef).toContain('tester: codex → none');
+    }
+    const fewer = run({ [LEDGER]: ledgerOf('codex', [TESTS]) }).problems.join('\n');
+    expect(fewer).toContain(MORE);
+    expect(fewer).not.toContain(TESTS);
+
+    // No downgrade: a status, another author, moved or merged tests, documents, a unit test.
+    const fine: [string, Record<string, string>][] = [
+      ['done', { [LEDGER]: ledgerOf('codex', [TESTS, MORE], { status: 'done' }) }],
+      ['void', { [LEDGER]: ledgerOf('codex', [TESTS, MORE], { status: 'void' }) }],
+      ['another author', { [LEDGER]: ledgerOf('claude-independent', [TESTS, MORE]) }],
+      [
+        'moved tests',
+        { [LEDGER]: ledgerOf('codex', [TESTS, 'test/spec/frontend/admin-messages-new/**']) },
+      ],
+      ['merged tests', { [LEDGER]: ledgerOf('codex', ['test/spec/frontend/**']) }],
+      ['new ledger', { 'ops/tasks/F1-10zw.yaml': plain.replace(ID, 'F1-10zw') }],
+      ['document', { 'docs/note.md': '# note\n' }],
+      ['unit test', { [UNIT]: "it('models', () => {});\n" }],
+    ];
+    for (const [name, files] of fine) expect(run(files), name).toMatchObject(pass);
+
+    // A strict ledger without an author: dropping what it declared is a downgrade too.
+    write(TRUSTED, { [LEDGER]: ledgerOf('none', [], { declared: 'turbo.json' }) });
+    expect(run({ [LEDGER]: plain }).problems.join('\n')).toContain('把严格台账改成了普通台账');
+
+    // A legacy ledger keeps what it had: no evidence for an RV1 page.
+    write(TRUSTED, {
+      [LEDGER]: ledgerOf('claude', []),
+      'tools/guard/legacy-tasks.json': JSON.stringify({ baseline: 'fixture', tasks: [ID] }),
+    });
+    expect(run(page)).toMatchObject({ ...pass, risk: 'RV1' });
+  } finally {
+    rmSync(join(TRUSTED, LEDGER));
+    write(TRUSTED, {
+      'tools/guard/legacy-tasks.json': JSON.stringify({ baseline: 'fixture', tasks: [] }),
+    });
+  }
+
+  // No task branch: plain pages, unit tests and generated files pass, sensitive code does not.
+  const RISK = 'apps/api/src/modules/risk/application';
+  for (const files of [
+    page,
+    { [`${RISK}/rules.test.ts`]: "it('x', () => {});\n" },
+    { [`${RISK}/min-version-routes.gen.ts`]: 'export {};\n' },
+  ]) {
+    expect(run(files, 'fix/page'), Object.keys(files)[0]).toMatchObject({ ...pass, risk: 'RV1' });
+  }
+  const sensitive: Record<string, string>[] = [
+    { [PAGE]: "export const a = checkPermission('content.page');\n" },
+    { [PAGE]: 'export const a = formatMoney(amountFen);\n' },
+    { [`${RISK}/rules.ts`]: 'export {};\n' },
+    // A new rule test beside it does not make it a light change.
+    {
+      [PAGE]: 'export const a = formatMoney(amountFen);\n',
+      'test/spec/money/beside.test.ts': "it('x', () => {});\n",
+    },
+  ];
+  for (const files of sensitive) {
+    const report = run(files, 'fix/page');
+    expect(report, Object.keys(files)[0]).toMatchObject({ ok: false, risk: 'RV2', waived: false });
+    expect(report.problems.join('\n')).toContain('the branch must be task/<id>');
   }
 });
 
