@@ -359,7 +359,7 @@ it('[F1-10m-ACCOUNT-UNIT#8] 手机号规范化与昵称字数同服务端口径'
   expect(mobileOf('12900000002')).toBeUndefined();
   expect(mobileOf('1390000000')).toBeUndefined();
   expect(maskMobile('13900000002')).toBe('139****0002');
-  expect(nicknameLength(' 👨‍👩‍👧小狸 ')).toBe(3);
+  expect(nicknameLength(' 👨\u200D👩\u200D👧小狸 ')).toBe(3);
 });
 
 const WECOM = {
