@@ -17,9 +17,8 @@
 //     issues a step_up_token bound to the account and the admin session (5 minutes; the method is
 //     stored as a record only — the token serves any sudo or strict operation) and restarts the
 //     session's sudo window (BR-ID-34 「sudo 窗口」).
-//     A caller whose step-up is waived (login second step off for the account) needs no token;
-//     a wrong code from it is 20002 all the same but never counts towards the lock (an account
-//     without an authenticator could otherwise only lock itself).
+//     A caller whose step-up is waived (login second step off for the account) needs no token; a
+//     wrong code from it still counts towards the lock, as any other (BR-ID-34 「锁定照旧」).
 //   me: the account, its permission points (every point for a super admin) with their step-up
 //     annotation, and its verify phone masked (BR-ID-33) or null.
 //
