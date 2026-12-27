@@ -1,5 +1,4 @@
 /// <reference types="@vitest/browser-playwright" />
-import { theme as antdTheme } from 'antd';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
@@ -52,10 +51,18 @@ const systemMedia = vi.hoisted(() => {
 });
 
 const FIRST = { timeout: 10_000 };
-// Surfaces and text are antd's own in both schemes (后台界面标准 §2, owner 2026-12-26).
+// Surfaces and text are antd's own defaults in both schemes (后台界面标准 §2, owner 2026-12-26).
 const antd = {
-  light: antdTheme.getDesignToken(),
-  dark: antdTheme.getDesignToken({ algorithm: antdTheme.darkAlgorithm }),
+  light: {
+    colorBgContainer: 'rgb(255, 255, 255)',
+    colorBgLayout: 'rgb(245, 245, 245)',
+    colorText: 'rgba(0, 0, 0, 0.88)',
+  },
+  dark: {
+    colorBgContainer: 'rgb(20, 20, 20)',
+    colorBgLayout: 'rgb(0, 0, 0)',
+    colorText: 'rgba(255, 255, 255, 0.85)',
+  },
 };
 let root: Root | undefined;
 let oldTheme: string | null;
