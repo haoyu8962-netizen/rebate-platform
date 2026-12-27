@@ -1,0 +1,30 @@
+id: F1-10m
+repo: rebate-platform
+title: '管理后台动钱的页面：结算补差（生成候选、批次批准与驳回）、联盟回款（登记与整笔冲正）、维权 / 违规单导入（上传、处理结果、下载错误行）'
+type: impl
+# 2026-12-26 负责人在主会话直接指派（「完成这个项目的管理后台前端的开发」）。其余页面在 F1-10n，分佣规则在 F1-08cj。
+# 档位：动钱的页面按最严一档（负责人 2026-12-27，编排 D10-4646）：规则测试由看不到实现的 Codex 对着规则与契约写，先红；实现提交重接到写测提交之后。
+# 接口都是已合并的，契约不改；recon-diffs balance-recalc 有意不做。已写好的实现自带的单测只作页面自己的单测，不顶替规则测试。
+refs: [BR-FUND-09, BR-FUND-20, BR-FUND-06, BR-ATTR-26]
+refs_hash:
+  BR-FUND-09: cf44ea624587
+  BR-FUND-20: c29dae35777c
+  BR-FUND-06: 2ae9891ce607
+  BR-ATTR-26: 2764b31ac92d
+deps: [F1-08cj, F1-10n]
+paths:
+  - 'apps/admin/src/pages/settle-bills/**'
+  - 'apps/admin/src/pages/fund-ledger/**'
+  - 'apps/admin/src/pages/orders/**'
+  - 'apps/admin/src/pages/money-flows.test.ts'
+  - 'apps/admin/src/texts/{settle-bills,fund-ledger,orders}.ts'
+  - 'apps/admin/src/App.tsx'
+  - 'apps/admin/src/App.return-target.test.ts'
+test_paths:
+  - 'test/spec/frontend/admin-console-funds/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-console-funds/**'
+status: todo

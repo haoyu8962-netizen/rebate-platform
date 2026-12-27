@@ -1,0 +1,23 @@
+id: B2-03zc
+repo: rebate-platform
+title: '新库的占位分佣规则版本没有版本号，后台「分佣规则」列表回 500：种子写明 version_no，迁移补上已有的空号'
+type: impl
+# 2026-12-26 负责人直接指派「管理后台前端」会话在真实后端走查时发现：空库先跑完 0167（给已有行编号）再跑种子 0002，占位版本的 version_no 一直为 NULL，listAdminCommissionRules 整页 500。测试环境现有 2 行。
+# 只写 version_no，不动比例、预留、状态与生效时间；读写接口与契约不变。
+refs: [BR-CALC-22, BR-CALC-11]
+refs_hash:
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
+deps: [B2-03l]
+paths:
+  - 'db/migrations/0169_commission-rule-version-no-seeded.sql'
+  - 'db/seeds/0002_commission-rules.sql'
+  - 'db/schema.sql'
+test_paths:
+  - 'test/spec/commission/version-no-seeded/**' # 新目录
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/commission/version-no-seeded/**'
+status: todo
