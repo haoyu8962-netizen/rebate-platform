@@ -34,7 +34,7 @@ test_paths:
   - 'test/spec/admin/step-up-tiers/catalog.test.ts'
   - 'test/spec/admin/step-up-tiers/catalog.ts'
   - 'test/spec/payout/withdraw-no-step-up/contract.test.ts'
-  - 'test/spec/catalog/detail-reparse/contract.test.ts' # 只动 [B1-05w#66] 与它读的 MEANING_50301
+  - 'test/spec/catalog/detail-reparse/contract.test.ts' # 只动 [B1-05w#66] 这一条的块内
 modify_existing:
   - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
     scope: support
@@ -66,16 +66,8 @@ modify_existing:
     reason: rule_change
     br: [BR-ID-34]
     ruling: D10-4640
-    note: '块内只改一处：retry 那行的期望由「maintenance：稍后；not_launched：否」改为「maintenance：稍后；not_launched：否；⑤（不带 reason）：否」（08 §13.11 原文）。sources、http、retry_kind、retry_kind_by_reason 与 data 的断言一字不动。标题不改：负责人批准的只有两处期望文字；标题里的「retry 不变」指原有两种 reason 的重试口径，这两种确实没变。负责人本人已确认（approvals 302）。'
-  - file: 'test/spec/catalog/detail-reparse/contract.test.ts'
-    scope: support
-    reason: rule_change
-    br: [BR-ID-34]
-    ruling: D10-4640
-    note: '块外只改顶层常量 MEANING_50301 一处：④ 那句之后补「；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。」，紧接着的「②～④ 不带」改为「②～⑤ 不带」，与 08 §13.11 该行逐字相同。SOURCES_50301、辅助函数与其余顶层代码不动。只有 #66 读这个常量。'
+    note: '改动全在这一条的块内，两处期望：① meaning 的期望在 ④ 那句之后补「；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。」，紧接着的「②～④ 不带」改为「②～⑤ 不带」，与 08 §13.11 该行逐字相同；② retry 的期望由「maintenance：稍后；not_launched：否」改为「maintenance：稍后；not_launched：否；⑤（不带 reason）：否」。顶层常量 MEANING_50301 不动（冻结文件块外的字面量门禁不放行改动），新的期望在块内写出。sources、http、retry_kind、retry_kind_by_reason 与 data 的断言一字不动；同文件 #64、#65 不动。标题不改：负责人批准的只有两处期望文字；标题里的「retry 不变」指原有两种 reason 的重试口径，这两种确实没变。负责人本人已确认（approvals 302）。'
 red_exempt_outside:
-  - file: 'test/spec/catalog/detail-reparse/contract.test.ts'
-    reason: '块外只改顶层常量 MEANING_50301 的文字（文件级支撑条目），只有 [B1-05w#66] 读它；其余块外代码不动'
   - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
     reason: '块外只在顶层 strictOperations 之后的 push 里追加两个 strict 操作（文件级支撑条目），其余块外代码不动'
 red_exempt:
@@ -112,12 +104,6 @@ red_exempt:
   - file: 'test/spec/contracts/admin-step-up-tiers/contract.test.ts'
     test: '[AC-CT-24zzv#13] 签发与发送验证码接口说明移除已取消的验证方式档位'
     reason: '冻结用例、块体与主干逐字相同；同文件因顶层名单 strictOperations 追加两项（文件级支撑条目）被整份重判。先红在测试机跑出后，与实际不符的条目随任务 PR 更正'
-  - file: 'test/spec/catalog/detail-reparse/contract.test.ts'
-    test: '[B1-05w#64][BR-PRICE-11] getProduct 的 x-error-codes 补 50401，原有的 30141、30143 还在'
-    reason: '冻结用例、块体与主干逐字相同，查的是 getProduct 的错误码名单，不读 MEANING_50301；同文件因这个顶层常量改动被整份重判'
-  - file: 'test/spec/catalog/detail-reparse/contract.test.ts'
-    test: '[B1-05w#65][BR-PRICE-11] getProduct 的描述写明 50401：旧缓存与商品池降级都不可用时'
-    reason: '冻结用例、块体与主干逐字相同，查的是 getProduct 的描述文字，不读 MEANING_50301；同文件因这个顶层常量改动被整份重判'
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'pnpm contracts:check', 'test/spec/contracts/admin-two-factor-optional/**']
