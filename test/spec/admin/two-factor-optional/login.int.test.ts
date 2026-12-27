@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { sql } from 'kysely';
 import { expect, it } from 'vitest';
-import { setup, ticketGone } from '../admins-write/kit.ts';
+import { setup, text, ticketGone } from '../admins-write/kit.ts';
 import { login, useHarness, wrongCode } from '../auth/kit.ts';
 import {
   change,
@@ -44,11 +44,18 @@ it('[AC-B1-34x#2] 默认开启，只有关闭的账号可以不绑定任何第�
 it('[AC-B1-34x#3] 关闭后同一登录凭证并发兑换只能成功一次，用过后回 10001', async () => {
   const { f, a } = await ready();
   const ticket = await passwordTicket(f, a);
+  const logins = async () => (await f.audits('admin.login')).filter((log) => log.admin_id === a.id);
+  expect(await logins()).toHaveLength(0);
   const replies = await Promise.all([exchange(f, ticket), exchange(f, ticket)]);
   const [first, second] = replies.sort((x, y) => x.statusCode - y.statusCode);
   expect(switched(first!)).toHaveProperty('admin_token');
   ticketGone(second!);
   ticketGone(await exchange(f, ticket));
+  const records = await logins();
+  expect(records).toHaveLength(1);
+  const token = first!.json<{ data: { admin_token: string } }>().data.admin_token;
+  expect(text(records)).not.toContain(ticket);
+  expect(text(records)).not.toContain(token);
 });
 
 it('[AC-B1-34x#4] 关闭后登录凭证满五分钟即失效', async () => {

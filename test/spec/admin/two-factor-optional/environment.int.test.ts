@@ -11,6 +11,7 @@ import {
   forbidden,
   passwordSession,
   passwordTicket,
+  reason,
   result,
   snapshot,
   switched,
@@ -21,8 +22,8 @@ const closedEnvironments = [
   { label: '正式', env: 'prod' },
   { label: '环境缺失', env: undefined },
   { label: '未知环境', env: 'unknown' },
-  { label: '预发布', env: 'staging' },
 ];
+const allowedEnvironments = ['local', 'test', 'staging'];
 
 // 只替换后台鉴权模块收到的环境名。测试库、Redis、测试密钥仍由测试环境装配，
 // 不让平台启动校验先行拒绝未知值，也不启动正式环境的外部服务。
@@ -105,7 +106,7 @@ it.each(refusals)(
   },
 );
 
-it.each(['local', 'test'])(
+it.each(allowedEnvironments)(
   '[AC-B1-34x#15] %s 关闭后密码会话免 sudo 和 strict，权限与审计仍生效',
   async (env) => {
     const f = await inEnvironment(env, () => setup(h));
@@ -177,3 +178,44 @@ it('[AC-B1-34x#17] 测试环境签发的直接登录凭证到正式环境重新�
   prod.clock.advanceMs(32_000);
   ticketGone(await exchange(prod, ticket));
 });
+
+async function withoutFactors(env: string, isSuper: boolean) {
+  const f = await inEnvironment(env, () => accounts(h));
+  const operator = await f.target({ isSuper, bound: false });
+  expect(await f.row(operator.id)).toHaveProperty('login_2fa_enabled', true);
+  // seed 即使未绑定也会预置密文。模拟从未设置过第二因子的密码账号。
+  await sql`update app.admin_users set login_2fa_enabled = false, totp_secret_cipher = null
+            where id = ${operator.id}`.execute(h.db);
+  expect(await f.row(operator.id)).toMatchObject({
+    login_2fa_enabled: false,
+    totp_bound_at: null,
+    totp_secret_cipher: null,
+    verify_phone_cipher: null,
+  });
+  return { f, operator, token: await passwordSession(f, operator) };
+}
+
+it.each(allowedEnvironments)(
+  '[AC-B1-34x#30] %s 已关闭且未绑定第二因子的超管可免凭证关闭他人的两步验证',
+  async (env) => {
+    const { f, operator, token } = await withoutFactors(env, true);
+    const target = await f.target();
+    expect(await f.row(target.id)).toHaveProperty('login_2fa_enabled', true);
+    switched(await change(f, token, 'disable', target.id));
+    expect(await f.row(target.id)).toHaveProperty('login_2fa_enabled', false);
+    expect(await f.audits('admin_two_factor_disable')).toMatchObject([
+      { admin_id: operator.id, target: `admin_users:${target.id}`, after: { reason } },
+    ]);
+  },
+);
+
+it.each(allowedEnvironments)(
+  '[AC-B1-34x#31] %s 本人免凭证重复关闭成功，不写账号和审计，保留登录',
+  async (env) => {
+    const { f, operator, token } = await withoutFactors(env, false);
+    const before = await snapshot(f, operator);
+    expect(switched(await change(f, token, 'disable'))).toEqual({});
+    expect(await snapshot(f, operator)).toEqual(before);
+    await alive(f, token);
+  },
+);

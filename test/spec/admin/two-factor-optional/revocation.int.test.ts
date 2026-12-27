@@ -135,3 +135,40 @@ it.each([
     else expect(after['two_factor_off']).toBe(!enabling);
   },
 );
+
+it('[AC-B1-34x#32] 超管先开启再关闭两步验证，原 session 凭证在五分钟内仍然作废', async () => {
+  const f = await setup(h);
+  const a = await f.target();
+  await disableOther(f, a);
+  const ticket = await passwordTicket(f, a);
+  const issuedAt = f.clock.now().getTime();
+  f.clock.advanceMs(1_000);
+  switched(await change(f, f.token, 'enable', a.id));
+  expect(await f.row(a.id)).toHaveProperty('login_2fa_enabled', true);
+  // disableOther 申请新的 strict 凭证时会再推进 30 秒。
+  await disableOther(f, a);
+  expect(await f.row(a.id)).toHaveProperty('login_2fa_enabled', false);
+  expect(f.clock.now().getTime() - issuedAt).toBeLessThan(300_000);
+  const response = await exchange(f, ticket);
+  ticketGone(response);
+  expect(response.json().data).not.toHaveProperty('admin_token');
+});
+
+it('[AC-B1-34x#33] 账号停用后重新启用，原 session 凭证在五分钟内仍然作废', async () => {
+  const f = await setup(h);
+  const a = await f.target();
+  await disableOther(f, a);
+  const ticket = await passwordTicket(f, a);
+  const issuedAt = f.clock.now().getTime();
+  f.clock.advanceMs(1_000);
+  switched(await f.send('disable', { token: f.token, id: a.id, body: { reason } }));
+  expect(await f.row(a.id)).toHaveProperty('status', 'disabled');
+  f.clock.advanceMs(1_000);
+  switched(await f.send('enable', { token: f.token, id: a.id }));
+  expect(await f.row(a.id)).toMatchObject({ status: 'active', login_2fa_enabled: false });
+  f.clock.advanceMs(1_000);
+  expect(f.clock.now().getTime() - issuedAt).toBeLessThan(300_000);
+  const response = await exchange(f, ticket);
+  ticketGone(response);
+  expect(response.json().data).not.toHaveProperty('admin_token');
+});
