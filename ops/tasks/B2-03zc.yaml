@@ -10,7 +10,7 @@ refs_hash:
   BR-CALC-11: 3da9b8caf808
 deps: [B2-03l]
 paths:
-  - 'db/migrations/0169_commission-rule-version-no-seeded.sql'
+  - 'db/migrations/0170_commission-rule-version-no-seeded.sql'
   - 'db/seeds/0002_commission-rules.sql'
   - 'db/schema.sql'
 test_paths:

@@ -7,7 +7,7 @@
 -- SELECT / INSERT, so it also runs as couli_app (test/spec/db/content/kit.ts).
 
 -- One published version, indirect rewards off, in effect from 2026-01-01 (+08:00). version_no is the
--- app's next number (1 on a new database): the admin console lists versions by it (0167, 0169).
+-- app's next number (1 on a new database): the admin console lists versions by it (0167, 0170).
 INSERT INTO app.commission_rule_versions
   (rule_version_id, app_id, status, effective_from, indirect_enabled, published_at, version_no)
 SELECT '0192f000-0000-7000-8000-00000000b201', 'couli', 'published',
