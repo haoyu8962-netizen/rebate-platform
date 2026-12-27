@@ -12,6 +12,7 @@ type: impl
 # 评审：改变后台授权边界，严格档——Claude 新会话 + Codex，开 PR 前过 Gemini 把关；完成标准含测试环境真实走一遍（关着直接进、打开后要绑定验证器），不以单测全绿代替。
 # 台账补丁 1（2026-12-27，编排 D10-4647）：CT-24zzzz 已合并（#1384），它的 [AC-CT-24zzzz#8] 断言五个操作为 planned，本单去掉标记后必然变红——登记 modify_existing，随本单的规则测试提交一起改。
 # 台账补丁 2（2026-12-27，编排 D10-4648）：五条契约层断言（D10-4643 留给本单）本来就成立，门禁不认新文件里出生即绿的用例（测试机先红第 1、2 次实测），改为收紧 CT-24zzzz 的三条已有用例（#11、#12、#13）（tighten_only，只加断言）。
+# 台账补丁 3（2026-12-27，编排 D10-4648 续）：[AC-CT-24zzzz#12] 是能展开的 .each 表，测试机先红第 3 次要求按 Vitest 展开后的全名逐行登记，不认标题模板；改成三行，裁定与范围不变。
 refs: [BR-ID-34, BR-ID-43]
 refs_hash:
   BR-ID-34: 781dd24dcf8f
@@ -48,10 +49,20 @@ modify_existing:
     ruling: D10-4648
     note: '只加断言：x-error-codes 含 10009（锁定照旧）、请求体 schema additionalProperties 为 false；原有断言不动'
   - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
-    test: '[AC-CT-24zzzz#12] $name 的 $field 为可选布尔字段'
+    test: '[AC-CT-24zzzz#12] AdminAccount 的 two_factor_off 为可选布尔字段'
     reason: tighten_only
     ruling: D10-4648
-    note: '只加断言：三个字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminMe 的 two_factor_off 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminMe 的 step_up_waived 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
   - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
     test: '[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证'
     reason: tighten_only
