@@ -914,3 +914,15 @@ it('[AC-B1-34w] a system row derives its object but no point, and no permission 
     expect(plan.accountRowsOnly).toBeUndefined();
   }
 });
+
+it('[AC-B1-34x-UNIT#30] the two-factor switch derives the account as its object and no point', () => {
+  for (const action of ['admin_two_factor_disable', 'admin_two_factor_enable']) {
+    expect(REGISTERED_AUDIT_ACTIONS.has(action)).toBe(true);
+    const row = { action, target: `admin_users:${USER}`, after: { changed_by: 'self' } };
+    expect(deriveAudit(row, CONFIG)).toEqual({
+      targetType: 'admin_user',
+      targetId: USER,
+      permission: null,
+    });
+  }
+});

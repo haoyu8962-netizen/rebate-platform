@@ -391,6 +391,9 @@ const RULES: readonly ActionRule[] = Object.freeze([
       'admin_account_enable',
       'admin_display_name_update',
       'admin_permissions_save',
+      // Also the holder's own switch (/admin/v1/me/two-factor, any signed-in account): no point.
+      'admin_two_factor_disable',
+      'admin_two_factor_enable',
     ],
     'admin_user',
     'admin_users:',

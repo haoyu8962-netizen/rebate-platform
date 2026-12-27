@@ -7,7 +7,9 @@
 //   node --conditions=couli-src apps/api/scripts/admin-bootstrap.ts --app couli --login <登录名>
 //
 // 可选：--status <值>（启用状态，默认 active；admin_users.status 的取值契约未定，须与登录校验用的一致），
-//       --issuer <名称>（身份验证器里显示的发行方，默认「Couli Admin」，非 prod 环境自动加环境名）。
+//       --issuer <名称>（身份验证器里显示的发行方，默认「Couli Admin」，非 prod 环境自动加环境名），
+//       --no-two-factor（只限 APP_ENV=local / test / staging，其他环境在提问前就拒绝：不绑定身份验证器，
+//       建好的超管两步验证为关闭，登录只用密码；跳过下面的绑定链接与动态码两步）。
 // 流程：回显 app_id 与登录名并输入 yes 确认（不确认即退出、不写库）→ 输入两次密码（不回显）→ 终端显示一次 otpauth 绑定链接 → 用身份验证器 App 添加 → 输入当前 6 位动态码
 // （不回显）→ 校验通过才在同一事务里建超管、写绑定、写审计。绑定信息只出现在终端，不写日志、不落文件；
 // 结束时清屏。退出码见 BOOTSTRAP_EXIT（0 成功，3 已有超管，4 动态码未确认，5 登录名被占用，2 参数或输入不合法，
@@ -26,6 +28,7 @@ import {
   hashAdminPassword,
   type BootstrapTerminal,
 } from '../src/modules/admin/application/bootstrap.ts';
+import { loginSecondFactorOff } from '../src/modules/admin/domain/login-policy.ts';
 import { createAuditWriter } from '../src/modules/admin/infra/audit-writer.ts';
 import { clockFromConfig } from '../src/modules/platform/clock/clock.ts';
 import { loadConfig } from '../src/modules/platform/config/config.ts';
@@ -112,14 +115,24 @@ async function main(): Promise<number> {
       login: { type: 'string' },
       status: { type: 'string', default: 'active' },
       issuer: { type: 'string', default: 'Couli Admin' },
+      'no-two-factor': { type: 'boolean', default: false },
     },
     strict: true,
   });
   if (values.app === undefined || values.login === undefined) {
-    process.stderr.write('用法：admin-bootstrap.ts --app <app_id> --login <登录名>\n');
+    process.stderr.write(
+      '用法：admin-bootstrap.ts --app <app_id> --login <登录名> [--no-two-factor]\n',
+    );
     return BOOTSTRAP_EXIT.invalid;
   }
   const config = loadConfig(process.env);
+  const withoutTwoFactor = values['no-two-factor'];
+  if (withoutTwoFactor && !loginSecondFactorOff(config.appEnv, false)) {
+    process.stderr.write(
+      '--no-two-factor（不开启两步验证）只能在本地或测试环境使用（APP_ENV=local、test、staging），当前环境不支持，已退出。\n',
+    );
+    return BOOTSTRAP_EXIT.invalid;
+  }
   if (config.keyring === null) {
     process.stderr.write('未配置字段加密密钥（FIELD_*），无法加密身份验证器密钥。\n');
     return BOOTSTRAP_EXIT.invalid;
@@ -157,7 +170,11 @@ async function main(): Promise<number> {
       activeStatus: values.status,
       issuer: config.appEnv === 'prod' ? values.issuer : `${values.issuer} ${config.appEnv}`,
     });
-    const { exitCode } = await bootstrap.run({ appId: values.app, loginName: values.login });
+    const { exitCode } = await bootstrap.run({
+      appId: values.app,
+      loginName: values.login,
+      ...(withoutTwoFactor ? { withoutTwoFactor } : {}),
+    });
     if (tty.bindingShown()) {
       await readHidden('按回车清屏并退出（绑定链接将从屏幕上清除）：');
       process.stdout.write(CLEAR_SCREEN);

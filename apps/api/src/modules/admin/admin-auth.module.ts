@@ -12,7 +12,10 @@
 // read. And the verify phone registration and change of the holder (「我的账号」) and of a super
 // admin on an ordinary account's behalf (B1-34i, /admin/v1/me/verify-phone and
 // /admin/v1/admins/{admin_id}/verify-phone; primary database, the step-up Redis namespace and the
-// SMS sender below). Loaded on the admin entry only (app.module).
+// SMS sender below). And the switch of an account's login second step (/admin/v1/me/two-factor and
+// /admin/v1/admins/{admin_id}/two-factor), whose effect loginSecondFactorOff (domain/login-policy.ts)
+// limits by APP_ENV; every provider that judges it gets config.appEnv. Loaded on the admin entry
+// only (app.module).
 //
 // Step-up and me/permissions (F1-06l) live here too: POST auth/step-up/sms-codes, POST
 // auth/step-up and GET me/permissions, over the same accounts, sessions and Redis; the SMS sender
@@ -59,6 +62,10 @@ import { createExportCanceller } from './application/export-worker.ts';
 import { AdminOperationGuardImpl } from './application/admin-operation-guard.ts';
 import { createAuditLogsReader, type AuditLogsReader } from './application/audit-logs-read.ts';
 import {
+  createAdminTwoFactorService,
+  type AdminTwoFactorService,
+} from './application/admin-two-factor.ts';
+import {
   createAdminVerifyPhoneService,
   type AdminVerifyPhoneService,
 } from './application/admin-verify-phone.ts';
@@ -88,18 +95,20 @@ import {
   ADMIN_HTTP_POLICY,
   ADMIN_STEP_UP,
   ADMIN_STEP_UP_GATE,
+  ADMIN_TWO_FACTOR,
   ADMIN_VERIFY_PHONE,
 } from './application/tokens.ts';
 import type { ConfigPermissions } from './domain/audit-log-view.ts';
-import { createIpAllowlist } from './domain/login-policy.ts';
+import { createIpAllowlist, loginSecondFactorOff } from './domain/login-policy.ts';
 import { createTotpVerifier } from './domain/totp.ts';
 import { AdminAccountsController } from './http/admin/admins.controller.ts';
 import { AdminAuditLogsController } from './http/admin/audit-logs.controller.ts';
 import { AdminAuthController } from './http/admin/auth.controller.ts';
 import { AdminExportsController } from './http/admin/exports.controller.ts';
 import { AdminStepUpController } from './http/admin/step-up.controller.ts';
+import { AdminTwoFactorController } from './http/admin/two-factor.controller.ts';
 import { AdminVerifyPhoneController } from './http/admin/verify-phone.controller.ts';
-import { createAdminAccountWrites } from './infra/admin-account-writes.ts';
+import { createAdminAccountWrites, type AdminAccountWrites } from './infra/admin-account-writes.ts';
 import { createAdminAccounts, type AdminAccounts } from './infra/admin-accounts.ts';
 import { createAdminVerifyPhoneWrites } from './infra/admin-verify-phone-writes.ts';
 import { createAdminDirectory } from './infra/admin-directory.ts';
@@ -177,6 +186,21 @@ function unavailable(what: string): never {
   throw new Error(`admin auth: no ${what} configured for this process`);
 }
 
+/** The admin_users writes of the super admin's operations and of the two-factor switch. */
+function accountWrites(
+  db: Kysely<Database>,
+  clock: Clock,
+  stores: AdminStores,
+): AdminAccountWrites {
+  return createAdminAccountWrites({
+    db,
+    clock,
+    sensitiveKeys: SENSITIVE_KEYS,
+    exports: createExportCanceller({ clock, sensitiveKeys: SENSITIVE_KEYS }),
+    revocations: stores.revocations(),
+  });
+}
+
 /** Staging / prod refuse to start without the signing key and the whitelist (ruling §9.2 #5, #6). */
 function startupProblems(config: AppConfig): string[] {
   if (config.appEnv !== 'staging' && config.appEnv !== 'prod') return [];
@@ -206,6 +230,7 @@ export class AdminAuthModule {
         AdminAuditLogsController,
         AdminExportsController,
         AdminVerifyPhoneController,
+        AdminTwoFactorController,
       ],
       providers: [
         ...(sender === undefined ? [] : [sender]),
@@ -296,6 +321,7 @@ export class AdminAuthModule {
                 bindingSecret: refuse,
                 bindTotp: refuse,
                 verifyTotp: refuse,
+                openSession: refuse,
                 logout: refuse,
               };
             }
@@ -314,6 +340,7 @@ export class AdminAuthModule {
               crypto,
               issuer: config.appEnv === 'prod' ? ISSUER : `${ISSUER} ${config.appEnv}`,
               revocations: stores.revocations(),
+              appEnv: config.appEnv,
             });
           },
         },
@@ -359,8 +386,14 @@ export class AdminAuthModule {
         {
           provide: ADMIN_ACCOUNTS_READ,
           // DB is the primary (couli_app); DB_READ is deliberately not used (ruling §9.2 #1).
-          inject: [CLOCK, { token: DB, optional: true }, { token: FIELD_CRYPTO, optional: true }],
+          inject: [
+            APP_CONFIG,
+            CLOCK,
+            { token: DB, optional: true },
+            { token: FIELD_CRYPTO, optional: true },
+          ],
           useFactory: (
+            config: AppConfig,
             clock: Clock,
             db?: Kysely<Database>,
             crypto?: FieldCrypto,
@@ -376,6 +409,7 @@ export class AdminAuthModule {
               clock,
               directory: createAdminDirectory({ db }),
               crypto,
+              appEnv: config.appEnv,
             });
           },
         },
@@ -445,8 +479,9 @@ export class AdminAuthModule {
         },
         {
           provide: ADMIN_CHECK,
-          inject: [CLOCK, ADMIN_TOKENS, ADMIN_STORES, ADMIN_ALLOWLIST],
+          inject: [APP_CONFIG, CLOCK, ADMIN_TOKENS, ADMIN_STORES, ADMIN_ALLOWLIST],
           useFactory: (
+            config: AppConfig,
             clock: Clock,
             tokens: AdminTokens,
             stores: AdminStores,
@@ -459,6 +494,7 @@ export class AdminAuthModule {
               sessions: stores.sessions,
               accounts: stores.accounts,
               revocations: stores.revocations,
+              appEnv: config.appEnv,
             }),
         },
         {
@@ -493,12 +529,14 @@ export class AdminAuthModule {
           provide: ADMIN_ACCOUNTS_WRITE,
           // B1-34h: primary database (couli_app), as the reads; each write one transaction.
           inject: [
+            APP_CONFIG,
             CLOCK,
             ADMIN_STORES,
             { token: DB, optional: true },
             { token: FIELD_CRYPTO, optional: true },
           ],
           useFactory: (
+            config: AppConfig,
             clock: Clock,
             stores: AdminStores,
             db?: Kysely<Database>,
@@ -522,13 +560,46 @@ export class AdminAuthModule {
             return createAdminAccountsWriter({
               clock,
               crypto,
-              writes: createAdminAccountWrites({
-                db,
-                clock,
-                sensitiveKeys: SENSITIVE_KEYS,
-                exports: createExportCanceller({ clock, sensitiveKeys: SENSITIVE_KEYS }),
-                revocations: stores.revocations(),
-              }),
+              writes: accountWrites(db, clock, stores),
+              appEnv: config.appEnv,
+            });
+          },
+        },
+        {
+          provide: ADMIN_TWO_FACTOR,
+          // Primary database (couli_app), through the same account writes.
+          inject: [
+            APP_CONFIG,
+            CLOCK,
+            ADMIN_STORES,
+            { token: DB, optional: true },
+            { token: FIELD_CRYPTO, optional: true },
+          ],
+          useFactory: (
+            config: AppConfig,
+            clock: Clock,
+            stores: AdminStores,
+            db?: Kysely<Database>,
+            crypto?: FieldCrypto,
+          ): AdminTwoFactorService => {
+            if (db === undefined || crypto === undefined) {
+              const refuse = (): Promise<never> =>
+                Promise.reject(
+                  new Error('admin two-factor: needs the database and the field cipher'),
+                );
+              return {
+                canDisable: loginSecondFactorOff(config.appEnv, false),
+                disableMine: refuse,
+                enableMine: refuse,
+                disableFor: refuse,
+                enableFor: refuse,
+              };
+            }
+            return createAdminTwoFactorService({
+              clock,
+              crypto,
+              writes: accountWrites(db, clock, stores),
+              appEnv: config.appEnv,
             });
           },
         },
@@ -536,6 +607,7 @@ export class AdminAuthModule {
           provide: ADMIN_VERIFY_PHONE,
           // B1-34i: primary database (couli_app); pending codes in the step-up namespace.
           inject: [
+            APP_CONFIG,
             CLOCK,
             ADMIN_STORES,
             ADMIN_SMS_SENDER,
@@ -543,6 +615,7 @@ export class AdminAuthModule {
             { token: FIELD_CRYPTO, optional: true },
           ],
           useFactory: (
+            config: AppConfig,
             clock: Clock,
             stores: AdminStores,
             sender: AdminSmsSender,
@@ -563,6 +636,7 @@ export class AdminAuthModule {
               sender,
               writes: createAdminVerifyPhoneWrites({ db, clock, sensitiveKeys: SENSITIVE_KEYS }),
               crypto,
+              appEnv: config.appEnv,
             });
           },
         },

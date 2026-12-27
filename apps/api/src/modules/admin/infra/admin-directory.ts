@@ -19,6 +19,8 @@ export interface AdminDirectoryRow {
   readonly totpBoundAt: Date | null;
   readonly verifyPhoneCipher: Buffer | null;
   readonly lockedUntil: Date | null;
+  /** admin_users.login_2fa_enabled; judged only through loginSecondFactorOff (absent: on). */
+  readonly login2faEnabled?: boolean;
   readonly createdAt: Date;
   /** CAS value of the account (B1-34h write responses). */
   readonly rowVersion: number;
@@ -45,6 +47,7 @@ const COLUMNS = [
   'totp_bound_at',
   'verify_phone_cipher',
   'locked_until',
+  'login_2fa_enabled',
   'created_at',
   'row_version',
 ] as const;
@@ -59,6 +62,7 @@ interface Row {
   totp_bound_at: Date | null;
   verify_phone_cipher: Buffer | null;
   locked_until: Date | null;
+  login_2fa_enabled: boolean;
   created_at: Date;
   row_version: number;
 }
@@ -98,6 +102,7 @@ export function createAdminDirectory(deps: { readonly db: Kysely<DB> }): AdminDi
       totpBoundAt: row.totp_bound_at,
       verifyPhoneCipher: row.verify_phone_cipher,
       lockedUntil: row.locked_until,
+      login2faEnabled: row.login_2fa_enabled,
       createdAt: row.created_at,
       rowVersion: row.row_version,
       permissionKeys: keys.get(row.id) ?? [],
