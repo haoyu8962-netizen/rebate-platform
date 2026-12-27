@@ -51,17 +51,30 @@ const APPEAL_PAGE = {
   counts: { processing: 1, overdue: 0, closed: 5, all: 6 },
 };
 
+/** Test names of appeal_status (BR-TEXT-25); hoisted so the dictionary mock and the case share them. */
+const APPEAL_STATUS_NAMES = vi.hoisted(() => ({
+  processing: '字典测试：处理中',
+  upheld: '字典测试：维持',
+  revoked: '字典测试：已撤销',
+}));
+
 // Mock the actual dictionary boundary, never the page's label formatter.
 vi.mock('../../../../contracts/texts.admin.default.json', async () => {
   const { NAMES } = await import('./fixtures.ts');
   return {
     default: {
-      texts: Object.fromEntries(
-        Object.entries(NAMES).map(([code, name]) => [
-          `admin_dict.${code === 'enabled' || code === 'disabled' ? 'risk_rule_status' : 'risk_action'}.${code}`,
-          name,
-        ]),
-      ),
+      // Full keys, so no code is filed under a guessed enum.
+      texts: {
+        'admin_dict.risk_rule_status.enabled': NAMES.enabled,
+        'admin_dict.risk_rule_status.disabled': NAMES.disabled,
+        'admin_dict.risk_action.pass': NAMES.pass,
+        'admin_dict.risk_action.manual_review': NAMES.manual_review,
+        'admin_dict.risk_action.block': NAMES.block,
+        'admin_dict.risk_action.void_commission': NAMES.void_commission,
+        'admin_dict.appeal_status.processing': APPEAL_STATUS_NAMES.processing,
+        'admin_dict.appeal_status.upheld': APPEAL_STATUS_NAMES.upheld,
+        'admin_dict.appeal_status.revoked': APPEAL_STATUS_NAMES.revoked,
+      },
     },
   };
 });
@@ -211,11 +224,13 @@ it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(
       await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));
       await settled(server);
       expect(within(mainElement()).queryByRole('table')).not.toBeNull();
-      // No tab of the page itself: the only tab bar is the status filter of the appeal list.
+      // No tab of the page itself: the only tab bar is the status filter of the appeal list,
+      // known by the dictionary's name (a count may follow it), never by a name the page carries.
+      const openTab = (name: string) => name.startsWith(APPEAL_STATUS_NAMES.processing);
       expect(
         within(mainElement())
           .queryAllByRole('tablist')
-          .filter((bar) => within(bar).queryByRole('tab', { name: /^处理中/ }) === null)
+          .filter((bar) => within(bar).queryByRole('tab', { name: openTab }) === null)
           .flatMap((bar) => within(bar).queryAllByRole('tab'))
           .map((node) => node.textContent),
       ).toEqual([]);
