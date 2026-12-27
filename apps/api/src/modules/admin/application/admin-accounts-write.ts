@@ -90,17 +90,40 @@ export function reasonOk(value: string): boolean {
 
 const fields = (...names: string[]): AdminAccountRefusal => ({ kind: 'fields', fields: names });
 
-const refusalOf = (reason: AccountRefusal): AdminAccountRefusal =>
+export const refusalOf = (reason: AccountRefusal): AdminAccountRefusal =>
   reason === 'unknown'
     ? fields('admin_id')
     : reason === 'forbidden'
       ? { kind: 'forbidden' }
       : { kind: 'conflict' };
 
+/**
+ * The written row as the answer shows it; runs after the write's COMMIT. Its only fallible step
+ * (decrypting the verify phone for its mask) then must not pass for a roll-back: the step-up gate
+ * would give the token back and a retry would repeat a committed write (a second initial
+ * password, B2-02ze money r1 S1), so a failure here is the agreed outcome-unknown error.
+ */
+export function writtenAccountView(
+  row: AdminDirectoryRow,
+  now: Date,
+  crypto: Pick<FieldCrypto, 'decrypt'>,
+  appEnv: string | undefined,
+): AdminAccountView {
+  try {
+    return toAccountView(row, now, crypto, appEnv);
+  } catch (error) {
+    throw new AdminOutcomeUnknownError('admin: account written, its view failed', {
+      cause: error,
+    });
+  }
+}
+
 export function createAdminAccountsWriter(deps: {
   readonly clock: Clock;
   readonly writes: AdminAccountWrites;
   readonly crypto: Pick<FieldCrypto, 'decrypt'>;
+  /** APP_ENV, for the answered account view (toAccountView). */
+  readonly appEnv?: string;
   /** Overridable in unit tests; production hashes with F1-06c's admin password hash. */
   readonly hashPassword?: (password: string) => Promise<string>;
   readonly generatePassword?: () => string;
@@ -109,21 +132,8 @@ export function createAdminAccountsWriter(deps: {
   const hash = deps.hashPassword ?? hashAdminPassword;
   const generate = deps.generatePassword ?? generateAdminInitialPassword;
 
-  /**
-   * The written row as the answer shows it; runs after the write's COMMIT. Its only fallible step
-   * (decrypting the verify phone for its mask) then must not pass for a roll-back: the step-up gate
-   * would give the token back and a retry would repeat a committed write (a second initial
-   * password, B2-02ze money r1 S1), so a failure here is the agreed outcome-unknown error.
-   */
-  const view = (row: AdminDirectoryRow): AdminAccountView => {
-    try {
-      return toAccountView(row, clock.now(), crypto);
-    } catch (error) {
-      throw new AdminOutcomeUnknownError('admin: account written, its view failed', {
-        cause: error,
-      });
-    }
-  };
+  const view = (row: AdminDirectoryRow): AdminAccountView =>
+    writtenAccountView(row, clock.now(), crypto, deps.appEnv);
 
   const answer = (result: Awaited<ReturnType<AdminAccountWrites['enable']>>): AccountAnswer =>
     result.kind === 'written'

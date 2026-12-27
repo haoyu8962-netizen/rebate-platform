@@ -67,6 +67,7 @@ it('[AC-F1-06k] [AC-F1-06l#19] the admin entry mounts the auth and step-up route
       '/admin/v1/auth/totp/secret',
       '/admin/v1/auth/totp/bind',
       '/admin/v1/auth/totp',
+      '/admin/v1/auth/session',
       '/admin/v1/auth/logout',
       // F1-06l: step-up (me/permissions is outside /admin/v1/auth/).
       '/admin/v1/auth/step-up/sms-codes',
@@ -308,4 +309,36 @@ it('[AC-F1-06zz] a wrong code or a lock is not logged as a replay', async () => 
     });
     expect(logs).toEqual([]);
   }
+});
+
+it('[AC-B1-34x-UNIT#15] adminOpenSession hands the ticket on and answers the session, or 10001 login_ticket_expired', async () => {
+  const expiresAt = new Date('2026-10-09T10:00:00.000Z');
+  const calls: unknown[] = [];
+  let result: Awaited<ReturnType<AdminAuthService['openSession']>> = {
+    code: 0,
+    token: 'a.b.c',
+    expiresAt,
+    idleTimeoutSec: 1800,
+  };
+  const controller = new AdminAuthController({
+    openSession: (input: unknown) => {
+      calls.push(input);
+      return Promise.resolve(result);
+    },
+  } as unknown as AdminAuthService);
+  const request = { id: 't', ip: '127.0.0.1', body: { login_ticket: 'ticket-x' } } as never;
+  expect(await controller.openSession(request)).toEqual({
+    code: 0,
+    msg: '',
+    data: { admin_token: 'a.b.c', expires_at: expiresAt.toISOString(), idle_timeout_sec: 1800 },
+    trace_id: 't',
+  });
+  expect(calls).toEqual([{ ticket: 'ticket-x', ip: '127.0.0.1' }]);
+  result = { code: 10001 };
+  const refused: unknown = await controller.openSession(request).catch((error: unknown) => error);
+  expect((refused as HttpException).getStatus()).toBe(401);
+  expect((refused as HttpException).getResponse()).toMatchObject({
+    code: 10001,
+    data: { reason: 'login_ticket_expired' },
+  });
 });

@@ -9,13 +9,17 @@
 //      session must be live in Redis (not logged out, last checked request less than 30 minutes
 //      ago by the Clock) and its account active, not locked and with a bound authenticator
 //      (admin_users.totp_bound_at, B1-34h), and the token issued no earlier than the account's
-//      voiding instant (disable, authenticator reset, initial password regeneration;
-//      ../infra/admin-revocations.ts); else 10001 without data. A
+//      voiding instant (disable, authenticator reset, initial password regeneration, a switch of
+//      the login second step; ../infra/admin-revocations.ts); else 10001 without data.
+//      The binding is not needed while the login second step is off for the account
+//      (loginSecondFactorOff, never in production); when it is not off, a session that never
+//      passed a second factor (secondFactorAtMs 0) is refused as well. A
 //      passing request records its activity (the idle period restarts) and carries the
 //      adminPrincipal, which also holds the verified issuance (issuedAtMs = iat × 1000, the value
 //      compared with the voiding instant here) for the step-up gate's own session check
-//      (./permission-guard.ts step 3). A super route then needs a super account: else 10403
-//      data.reason=admin_permission_denied.
+//      (./permission-guard.ts step 3), and stepUpWaived while the second step is off (judged per
+//      request on the account as read, never stored in the session). A super route then needs a
+//      super account: else 10403 data.reason=admin_permission_denied.
 // Redis or the database failing is an error (50001), never a pass.
 //
 // No decorators. The 403 with data is an HttpException (a RequestRejection carries no data), as
@@ -29,7 +33,7 @@ import {
   type RequestCheck,
   type RequestCheckInput,
 } from '../../platform/index.ts';
-import { adminSessionLive, isLocked } from '../domain/login-policy.ts';
+import { adminSessionLive, isLocked, loginSecondFactorOff } from '../domain/login-policy.ts';
 import type { AdminAccounts } from '../infra/admin-accounts.ts';
 import { issuedBeforeVoid, type AdminRevocations } from '../infra/admin-revocations.ts';
 import type { AdminSessions } from '../infra/admin-sessions.ts';
@@ -81,12 +85,19 @@ export const adminUnauthenticated = (): RequestRejection =>
  */
 export interface VerifiedAdminPrincipal extends AdminPrincipal {
   readonly issuedAtMs: number;
+  /** Present, and true, only while the login second step is off for the account (no step-up). */
+  readonly stepUpWaived?: true;
 }
 
 /** The verified issuance on an attached adminPrincipal (undefined when it carries none). */
 export function verifiedIssuedAtMs(principal: AdminPrincipal): number | undefined {
   const value = (principal as Partial<VerifiedAdminPrincipal>).issuedAtMs;
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** Whether the check waived the step-up for this request's account (anything but true: no). */
+export function isStepUpWaived(principal: AdminPrincipal): boolean {
+  return (principal as Partial<VerifiedAdminPrincipal>).stepUpWaived === true;
 }
 
 export function createAdminRequestCheck(deps: {
@@ -97,6 +108,8 @@ export function createAdminRequestCheck(deps: {
   readonly accounts: () => AdminAccounts;
   /** B1-34h voiding instants; the admin entry always passes it. */
   readonly revocations?: () => AdminRevocations;
+  /** APP_ENV, for loginSecondFactorOff; absent: the second step is never off. */
+  readonly appEnv?: string;
 }): RequestCheck {
   const { clock, allows, tokens } = deps;
 
@@ -129,10 +142,14 @@ export function createAdminRequestCheck(deps: {
       throw adminUnauthenticated();
     }
     const account = await deps.accounts().byId(claims.appId, claims.adminId);
+    const secondFactorOff = loginSecondFactorOff(deps.appEnv, account?.login2faEnabled);
     if (
       account === undefined ||
       account.status !== ADMIN_ACTIVE_STATUS ||
-      account.totpBoundAt === null ||
+      (account.totpBoundAt === null && !secondFactorOff) ||
+      // A password-only session does not outlive the switch being turned back on, also when its
+      // login interleaved with that change and escaped the voiding instant.
+      (session.secondFactorAtMs === 0 && !secondFactorOff) ||
       isLocked(account.lockedUntil, clock.now())
     ) {
       throw adminUnauthenticated();
@@ -155,6 +172,7 @@ export function createAdminRequestCheck(deps: {
       sessionId: claims.sessionId,
       isSuper: account.isSuper,
       issuedAtMs,
+      ...(secondFactorOff ? { stepUpWaived: true as const } : {}),
     };
     request.adminPrincipal = principal;
   };

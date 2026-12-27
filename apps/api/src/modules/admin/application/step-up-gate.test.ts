@@ -652,3 +652,49 @@ it('[AC-B1-18l-UNIT#12] a token whose expiry the Clock passes while it is claime
   expect(await s.gate.run(attempt(s, { token }), business)).toBe(SUCCESS);
   expect(business).toHaveBeenCalledTimes(1);
 });
+
+it('[AC-B1-34x-UNIT#9] a waived caller runs sudo and strict without a token; one sent along is neither read nor spent', async () => {
+  const s = setup();
+  s.sessions.records.set(s.principal.sessionId, {
+    ...s.sessions.records.get(s.principal.sessionId)!,
+    secondFactorAtMs: 0,
+  });
+  const token = (await s.tokens.issue({ ...s.principal, tier: 'totp' })).step_up_token;
+  const before = s.redis.calls.length;
+  const waived = { ...s.principal, stepUpWaived: true };
+  const business = vi.fn(async () => SUCCESS);
+  for (const tier of ['sudo', 'strict'] as const) {
+    expect(await s.gate.run(attempt(s, { principal: waived, tier, token }), business)).toBe(
+      SUCCESS,
+    );
+  }
+  expect(business).toHaveBeenCalledTimes(2);
+  expect(s.redis.calls).toHaveLength(before);
+  // Not waived, the same session (no second factor yet) needs a token for both tiers.
+  for (const tier of ['sudo', 'strict'] as const) {
+    for (const principal of [s.principal, { ...s.principal, stepUpWaived: false }]) {
+      expect(await refusal(s.gate.run(attempt(s, { principal, tier }), business))).toMatchObject({
+        code: 10003,
+        data: { tier },
+      });
+    }
+  }
+  expect(business).toHaveBeenCalledTimes(2);
+});
+
+it('[AC-B1-34x-UNIT#10] the waiver never passes a missing, expired or voided session', async () => {
+  const business = vi.fn(async () => SUCCESS);
+  const run = (s: Setup) =>
+    s.gate.run(attempt(s, { principal: { ...s.principal, stepUpWaived: true } }), business);
+  const gone = setup();
+  gone.sessions.records.clear();
+  await expectUnauthenticated(run(gone));
+  const idle = setup();
+  idle.clock.advanceMs(31 * MINUTE);
+  await expectUnauthenticated(run(idle));
+  let voided: number | null = null;
+  const stale = setup(() => voided);
+  voided = stale.issuedAtMs + 1;
+  await expectUnauthenticated(run(stale));
+  expect(business).not.toHaveBeenCalled();
+});

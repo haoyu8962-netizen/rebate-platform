@@ -183,3 +183,60 @@ it('[AC-F1-06c-UNIT#7] the app id and login name must be confirmed with yes befo
   expect(ok.reads.password).toBe(1);
   expect(ok.bindings).toHaveLength(1);
 });
+
+it('[AC-B1-34x-UNIT#17] withoutTwoFactor inserts an unbound super with the switch off, asks for no code and audits totp_bound false', async () => {
+  const f = fixture({});
+  const audits: unknown[] = [];
+  const generated: string[] = [];
+  const questions: string[] = [];
+  const result = await createAdminBootstrap({
+    ...f.deps,
+    generateTotpSecret: () => {
+      generated.push('secret');
+      return Buffer.alloc(20);
+    },
+    audit: () => ({
+      append: async (event) => {
+        audits.push(event);
+      },
+    }),
+    terminal: {
+      ...f.deps.terminal,
+      readConfirmation: async (question) => {
+        questions.push(question);
+        return 'yes';
+      },
+    },
+  }).run({ ...REQUEST, withoutTwoFactor: true });
+  expect(result.exitCode).toBe(BOOTSTRAP_EXIT.ok);
+  expect(f.reads).toEqual({ password: 1, code: 0 });
+  expect([f.bindings, generated]).toEqual([[], []]);
+  expect(questions[0]).toContain('不绑定身份验证器');
+  const insert = f.queries.find((query) =>
+    query.sql.startsWith('insert into "app"."admin_users"'),
+  )!;
+  const columns = /\(([^)]*)\) values/.exec(insert.sql)![1]!.replaceAll('"', '').split(', ');
+  const values = Object.fromEntries(columns.map((name, i) => [name, insert.parameters[i]]));
+  expect(values).toMatchObject({
+    login_name: 'owner',
+    totp_secret_cipher: null,
+    totp_bound_at: null,
+    login_2fa_enabled: false,
+    is_super: true,
+  });
+  // The password is the owner's own choice: the column's default (false) stands.
+  expect(columns).not.toContain('password_must_change');
+  expect(f.queries.some((query) => query.sql.includes('totp_last_step'))).toBe(false);
+  expect(audits).toEqual([
+    expect.objectContaining({
+      after: {
+        login_name: 'owner',
+        is_super: true,
+        status: 'unit-active',
+        totp_bound: false,
+        login_2fa_enabled: false,
+      },
+    }),
+  ]);
+  expect(f.messages.join()).toContain('登录只用密码');
+});

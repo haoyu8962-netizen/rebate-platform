@@ -19,6 +19,11 @@
 // with the points before and after and the added and removed keys. Sessions are not voided: the
 // permission guard reads the points on every request.
 //
+// setTwoFactor switches the login second step of an account (admin_users.login_2fa_enabled) for the
+// holder or for a super admin: the same lock, row_version + 1, one audit row and the voiding
+// instant last. A switch already in the wanted position writes, audits and voids nothing. Where the
+// switch may be turned off at all is the use case's rule (../application/admin-two-factor.ts).
+//
 // Pure module (no decorators, erasable syntax, type-only imports from the platform barrel).
 import type { DB } from '@couli/db';
 import type { Kysely, Transaction } from 'kysely';
@@ -40,6 +45,8 @@ export const ADMIN_ACCOUNT_AUDIT = Object.freeze({
   reset: 'admin_totp_reset',
   rename: 'admin_display_name_update',
   permissions: 'admin_permissions_save',
+  twoFactorDisable: 'admin_two_factor_disable',
+  twoFactorEnable: 'admin_two_factor_enable',
 });
 
 /** Why a write was refused (nothing written). */
@@ -95,6 +102,13 @@ export interface AdminAccountWrites {
       readonly expectedRowVersion: number;
     },
   ): Promise<AccountWriteResult>;
+  /**
+   * Switches the login second step on or off. `reason` null: the holder's own switch (the target
+   * must be the actor); a text: a super admin's, on any other account, super admins included.
+   */
+  setTwoFactor(
+    input: Target & { readonly enabled: boolean; readonly reason: string | null },
+  ): Promise<AccountWriteResult>;
 }
 
 interface LockedRow {
@@ -104,6 +118,7 @@ interface LockedRow {
   readonly password_must_change: boolean;
   readonly totp_bound_at: Date | null;
   readonly display_name: string | null;
+  readonly login_2fa_enabled: boolean;
   readonly row_version: number;
 }
 
@@ -180,6 +195,7 @@ export function createAdminAccountWrites(deps: {
             'password_must_change',
             'totp_bound_at',
             'display_name',
+            'login_2fa_enabled',
             'row_version',
           ])
           .where('app_id', '=', input.appId)
@@ -210,6 +226,7 @@ export function createAdminAccountWrites(deps: {
       totp_bound_at: null;
       totp_last_step: null;
       display_name: string;
+      login_2fa_enabled: boolean;
     }>,
     now: Date,
   ): Promise<void> => {
@@ -223,8 +240,15 @@ export function createAdminAccountWrites(deps: {
     if (result.numUpdatedRows !== 1n) throw new Error('admin: locked account row not updated');
   };
 
-  const voidCredentials = (input: Target, now: Date): Promise<void> =>
-    revocations.voidBefore({ appId: input.appId, adminId: input.adminId }, now.getTime());
+  /**
+   * `adminId` is the locked row's id, never the request's: PostgreSQL also matches an upper-case
+   * uuid, but the voiding instant is read under the stored (lower-case) id. The writes below take
+   * row.id for the audit target for the same reason. The instant is taken here, not at the start
+   * of the transaction: a login whose write committed just before the row lock may issue its token
+   * while this transaction runs, and that token must be older than the instant.
+   */
+  const voidCredentials = (appId: string, adminId: string): Promise<void> =>
+    revocations.voidBefore({ appId, adminId }, clock.now().getTime());
 
   /** Super admin rows are 「不可修改」; this also keeps the caller off its own row. */
   const ordinaryOnly = (input: Target, row: LockedRow): AccountRefusal | null =>
@@ -286,12 +310,12 @@ export function createAdminAccountWrites(deps: {
             appId: input.appId,
             actor: input.actor,
             action: ADMIN_ACCOUNT_AUDIT.regenerate,
-            target: targetOf(input.adminId),
+            target: targetOf(row.id),
             before: null,
-            after: { admin_id: input.adminId },
+            after: { admin_id: row.id },
             ip: input.ip,
           });
-          await voidCredentials(input, now);
+          await voidCredentials(input.appId, row.id);
         },
       );
     },
@@ -306,7 +330,7 @@ export function createAdminAccountWrites(deps: {
           await update(trx, input, row, { status: ADMIN_ACCOUNT_STATUS.disabled }, now);
           await exports.cancelByCreator(trx, {
             appId: input.appId,
-            adminId: input.adminId,
+            adminId: row.id,
             actor: input.actor,
             ip: input.ip,
           });
@@ -314,23 +338,23 @@ export function createAdminAccountWrites(deps: {
           // wecom_session copy requests in this transaction, one audit row each.
           await failWecomCopiesOfRegistrant(
             trx,
-            { appId: input.appId, adminId: input.adminId, actor: input.actor, ip: input.ip },
+            { appId: input.appId, adminId: row.id, actor: input.actor, ip: input.ip },
             { clock, audit: audit(trx) },
           );
           await audit(trx).append({
             appId: input.appId,
             actor: input.actor,
             action: ADMIN_ACCOUNT_AUDIT.disable,
-            target: targetOf(input.adminId),
+            target: targetOf(row.id),
             before: { status: row.status },
             after: {
-              admin_id: input.adminId,
+              admin_id: row.id,
               status: ADMIN_ACCOUNT_STATUS.disabled,
               reason: input.reason,
             },
             ip: input.ip,
           });
-          await voidCredentials(input, now);
+          await voidCredentials(input.appId, row.id);
         },
       );
     },
@@ -351,12 +375,12 @@ export function createAdminAccountWrites(deps: {
             appId: input.appId,
             actor: input.actor,
             action: ADMIN_ACCOUNT_AUDIT.enable,
-            target: targetOf(input.adminId),
+            target: targetOf(row.id),
             before: { status: row.status },
-            after: { admin_id: input.adminId, status: ADMIN_ACCOUNT_STATUS.active },
+            after: { admin_id: row.id, status: ADMIN_ACCOUNT_STATUS.active },
             ip: input.ip,
           });
-          await voidCredentials(input, now);
+          await voidCredentials(input.appId, row.id);
         },
       );
     },
@@ -378,12 +402,12 @@ export function createAdminAccountWrites(deps: {
             appId: input.appId,
             actor: input.actor,
             action: ADMIN_ACCOUNT_AUDIT.reset,
-            target: targetOf(input.adminId),
+            target: targetOf(row.id),
             before: { totp_bound: row.totp_bound_at !== null },
-            after: { admin_id: input.adminId, totp_bound: false, reason: input.reason },
+            after: { admin_id: row.id, totp_bound: false, reason: input.reason },
             ip: input.ip,
           });
-          await voidCredentials(input, now);
+          await voidCredentials(input.appId, row.id);
         },
       );
     },
@@ -398,11 +422,41 @@ export function createAdminAccountWrites(deps: {
             appId: input.appId,
             actor: input.actor,
             action: ADMIN_ACCOUNT_AUDIT.rename,
-            target: targetOf(input.adminId),
+            target: targetOf(row.id),
             before: { display_name: row.display_name },
-            after: { admin_id: input.adminId, display_name: input.displayName },
+            after: { admin_id: row.id, display_name: input.displayName },
             ip: input.ip,
           });
+        },
+      );
+    },
+
+    setTwoFactor(input) {
+      const own = input.reason === null;
+      return onTarget(
+        input,
+        // A super admin's own account goes through the holder's route, as resetTotp refuses it.
+        (row) => ((row.id === input.actor) === own ? null : 'forbidden'),
+        async (trx, row, now) => {
+          if (row.login_2fa_enabled === input.enabled) return;
+          await update(trx, input, row, { login_2fa_enabled: input.enabled }, now);
+          await audit(trx).append({
+            appId: input.appId,
+            actor: input.actor,
+            action: input.enabled
+              ? ADMIN_ACCOUNT_AUDIT.twoFactorEnable
+              : ADMIN_ACCOUNT_AUDIT.twoFactorDisable,
+            target: targetOf(row.id),
+            before: { login_2fa_enabled: row.login_2fa_enabled },
+            after: {
+              admin_id: row.id,
+              login_2fa_enabled: input.enabled,
+              changed_by: own ? 'self' : 'super_admin',
+              ...(input.reason === null ? {} : { reason: input.reason }),
+            },
+            ip: input.ip,
+          });
+          await voidCredentials(input.appId, row.id);
         },
       );
     },
@@ -419,7 +473,7 @@ export function createAdminAccountWrites(deps: {
               .selectFrom('admin_permissions')
               .select('permission_key')
               .where('app_id', '=', input.appId)
-              .where('admin_id', '=', input.adminId)
+              .where('admin_id', '=', row.id)
               .execute()
           ).map((item) => item.permission_key);
           const diff = permissionDiff(held, input.permissions);
@@ -427,7 +481,7 @@ export function createAdminAccountWrites(deps: {
             await trx
               .deleteFrom('admin_permissions')
               .where('app_id', '=', input.appId)
-              .where('admin_id', '=', input.adminId)
+              .where('admin_id', '=', row.id)
               .where('permission_key', 'in', diff.removed)
               .execute();
           }
@@ -437,7 +491,7 @@ export function createAdminAccountWrites(deps: {
               .values(
                 diff.added.map((permission_key) => ({
                   app_id: input.appId,
-                  admin_id: input.adminId,
+                  admin_id: row.id,
                   permission_key,
                   granted_by: input.actor,
                   granted_at: now,
@@ -451,10 +505,10 @@ export function createAdminAccountWrites(deps: {
             appId: input.appId,
             actor: input.actor,
             action: ADMIN_ACCOUNT_AUDIT.permissions,
-            target: targetOf(input.adminId),
+            target: targetOf(row.id),
             before: { permissions: diff.before },
             after: {
-              admin_id: input.adminId,
+              admin_id: row.id,
               permissions: diff.after,
               added: diff.added,
               removed: diff.removed,

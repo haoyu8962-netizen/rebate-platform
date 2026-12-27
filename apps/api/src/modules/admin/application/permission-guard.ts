@@ -29,7 +29,9 @@
 //      → 401 / 10001, the admin entry's own refusal (adminUnauthenticated of ./admin-check.ts),
 //      judged before the sudo window: no token is read or claimed and the operation does not run.
 //      Without a session store nothing is judged here (sudo then counts as outside its window); a
-//      failing read is an error, never a pass;
+//      failing read is an error, never a pass. After it, a caller whose step-up the admin entry
+//      waived for this request (principal.stepUpWaived: login second step off for the account,
+//      never in production; ./admin-check.ts) runs the operation without any token being read;
 //   4. sudo: the live session's last second-factor verification (secondFactorAtMs on the
 //      session record: login second step or any successful step-up; a record without it counts
 //      from the session's issuance) lies within 180 minutes by the Clock reading of step 3 → run
@@ -120,6 +122,11 @@ export interface AdminPermissionPrincipal {
    * admin_token lifetime).
    */
   readonly issuedAtMs?: number;
+  /**
+   * True only when the admin entry's token check waived the step-up for this request
+   * (VerifiedAdminPrincipal of ./admin-check.ts). Absent: not waived.
+   */
+  readonly stepUpWaived?: boolean;
 }
 
 export interface AdminPermissionRequest {
@@ -299,7 +306,7 @@ export interface AdminStepUpGateRequest {
   /** The verified admin_token's account, session and issuance (server-injected). */
   readonly principal: Pick<
     AdminPermissionPrincipal,
-    'appId' | 'adminId' | 'sessionId' | 'issuedAtMs'
+    'appId' | 'adminId' | 'sessionId' | 'issuedAtMs' | 'stepUpWaived'
   >;
   /**
    * sudo or strict. The former tier words totp / sms of internal callers are still accepted and
@@ -442,6 +449,8 @@ export function createAdminStepUpGate(deps: {
       if (session !== undefined && !adminSessionLive(session, sessionNowMs)) {
         throw adminUnauthenticated();
       }
+      // Waived: a live, unvoided session needs no token; one sent along is neither read nor spent.
+      if (principal.stepUpWaived === true) return await business();
       if (tier === 'sudo' && inSudoWindow(session, sessionNowMs)) return await business();
       const token = headerToken(request.headers);
       if (token === undefined) throw stepUpRequired(tier, traceId);

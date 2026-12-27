@@ -1,5 +1,5 @@
 // /admin/v1/auth (F1-06k; contract operations adminLogin, adminChangeInitialPassword,
-// adminGetTotpBindingSecret, adminBindTotp, adminVerifyTotp, adminLogout). Served by the admin
+// adminGetTotpBindingSecret, adminBindTotp, adminVerifyTotp, adminOpenSession, adminLogout). Served by the admin
 // entry only. The admin request check (application/admin-check.ts) has already refused a source
 // outside the whitelist (10403) and, for logout, verified the admin_token (10001) before the body
 // schema ran; the handlers only take the parameters, call the use case and map its answer.
@@ -253,6 +253,20 @@ export class AdminAuthController {
       ip: request.ip,
     });
     return this.#session(result, request.id);
+  }
+
+  /** adminOpenSession: a `session` ticket → admin_token (login second step switched off). */
+  @Post('session')
+  @HttpCode(200)
+  @RouteSchema(contractRouteSchema('adminOpenSession'))
+  async openSession(
+    @Req() request: AdminRequest<Schema<'AdminLoginTicketRequest'>>,
+  ): Promise<SessionResponse> {
+    const result = await this.auth.openSession({
+      ticket: request.body.login_ticket,
+      ip: request.ip,
+    });
+    return session(result, request.id);
   }
 
   /** adminLogout: revoke the session of the verified admin_token. */
