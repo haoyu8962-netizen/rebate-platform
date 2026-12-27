@@ -34,6 +34,7 @@ import {
   expectPublished,
   openConfirmation,
   opened,
+  ready,
   regenerate,
   runTrial,
   startTimers,
@@ -63,6 +64,29 @@ it('[AC-F1-08cl-024#6] 校验通过但还没有试算，不能发布', async () 
   expect(disabled(trialButton())).toBe(false);
   await blockPublish(server);
   expect(server.writes()).toEqual([]);
+});
+
+async function recheckWithTrial(response: Response) {
+  const { server } = await ready();
+  expect(checkReport('已生成')).toContain('剩余10:00');
+  expect(disabled(button('发布'))).toBe(false);
+  server.once('GET', validationPath(), () => response);
+  await click(button('重新校验'));
+  expect(server.reads(validationPath())).toHaveLength(2);
+  await blockPublish(server);
+  expect(dialogs()).toHaveLength(0);
+  expectPublished(server);
+  expectPosts(server, trials, [null]);
+}
+
+it('[AC-F1-08cl-024#8] T1 有效时重新校验未通过，不能打开确认框或发布', async () => {
+  await recheckWithTrial(validation([{ code: 'effective_before_publish' }]));
+  expect(copy()).toContain('未通过，不能试算和发布');
+});
+
+it('[AC-F1-08cl-024#9] T1 有效时重新校验返回 50001，不能打开确认框或发布', async () => {
+  await recheckWithTrial(error(500, 50001));
+  expect(copy()).toContain('校验没能完成（4f5a6b）');
 });
 
 function expired() {

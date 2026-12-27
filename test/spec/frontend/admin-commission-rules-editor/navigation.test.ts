@@ -189,3 +189,25 @@ it('[AC-F1-08ck-043#2] 差异图例按格计 18 个，不把预留和开关算�
   await changedDraft();
   expect(copy()).toContain('本稿与v3不同的比例共18个');
 });
+
+it('[AC-F1-08ck-043#1] 本人和直推分别改在不同组，只高亮对应格并显示各自原值', async () => {
+  const draft = detail(D1);
+  for (const row of draft.rules) {
+    if (row.platform === 'pdd' && row.order_type === 'self' && row.level === 'L1') {
+      row.r_own_bp = 3333;
+    }
+    if (row.platform === 'jd' && row.order_type === 'share' && row.level === 'L3') {
+      row.r_direct_bp = 555;
+    }
+  }
+  await openDraft(editorServer(draft));
+  const own = ratio('拼多多', '自购', 'L1', '本人');
+  const direct = ratio('京东', '分享', 'L3', '直推');
+  const unchanged = [ratio('拼多多', '自购', 'L1', '直推'), ratio('京东', '分享', 'L3', '本人')];
+  expectHighlight(own, unchanged);
+  expectHighlight(direct, unchanged);
+  expect(description(own)).toContain('原 50.00');
+  expect(description(direct)).toContain('原 10.00');
+  for (const input of unchanged) expect(description(input)).not.toMatch(/原\s*\d/);
+  expect(copy()).toContain('本稿与v3不同的比例共2个');
+});

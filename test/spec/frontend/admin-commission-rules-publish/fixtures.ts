@@ -8,6 +8,7 @@ import {
   v1,
   v2,
   v3,
+  v5,
   type Version,
 } from '../admin-commission-rules/fixtures.ts';
 import { D1, detail, scheduled, type Detail } from '../admin-commission-rules-editor/server.ts';
@@ -127,7 +128,7 @@ export function scenario(kind: Scenario = 'scheduled') {
     }
   }
 
-  const server = createServer([v1, v2, v3, header]);
+  const server = createServer([v1, v2, v3, header, v5]);
   for (const item of [current, base, draft]) {
     server.once('GET', detailPath(item), () => readDetail(item));
   }
