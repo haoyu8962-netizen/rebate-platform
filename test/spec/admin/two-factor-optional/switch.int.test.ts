@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { sql } from 'kysely';
 import { expect, it } from 'vitest';
 import { alive, setup } from '../admins-write/kit.ts';
-import { signedIn, useHarness } from '../auth/kit.ts';
+import { signedIn, useHarness, type Response } from '../auth/kit.ts';
 import { denied } from '../step-up-tiers/kit.ts';
 import {
   change,
@@ -140,3 +142,65 @@ it.each([
     await alive(f, f.token);
   },
 );
+
+async function waitForBoth(holder: number, requests: Promise<Response>[]) {
+  const finished = Promise.race(requests).then(
+    () => true,
+    () => true,
+  );
+  const deadline = performance.now() + 5_000;
+  let count = 0;
+  while (performance.now() < deadline) {
+    // 第一个请求等持锁事务，第二个可能在同一行上排在第一个请求后面。
+    const { rows } = await sql<{ pid: number }>`
+      with recursive waiting(pid) as (
+        select pid from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'
+          and ${holder}::int = any(pg_blocking_pids(pid))
+        union
+        select a.pid from pg_stat_activity a
+        join waiting w on w.pid = any(pg_blocking_pids(a.pid))
+        where a.datname = current_database() and a.wait_event_type = 'Lock'
+      )
+      select pid from waiting`.execute(h.db);
+    count = rows.length;
+    if (count >= 2 || (await Promise.race([finished, delay(20, false)]))) break;
+  }
+  expect(count, '两个后台请求都应等待目标账号行锁').toBe(2);
+}
+
+it('[AC-B1-34x#34] 两位超管并发关闭同一账号，两次成功只更新一次并写一条审计', async () => {
+  const f = await setup(h);
+  const other = await f.target({ isSuper: true });
+  const { admin_token: token } = await signedIn(f, other);
+  const first = await f.issue();
+  const second = await f.issue(other, token);
+  const a = await f.target();
+  const before = await f.row(a.id);
+  const requests: Promise<Response>[] = [];
+  const holder = await h.db.startTransaction().execute();
+  try {
+    const { pid } = await holder
+      .selectFrom('admin_users')
+      .select(sql<number>`pg_backend_pid()`.as('pid'))
+      .where('id', '=', a.id)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+    requests.push(
+      Promise.resolve(change(f, f.token, 'disable', a.id, first)),
+      Promise.resolve(change(f, token, 'disable', a.id, second)),
+    );
+    await waitForBoth(pid, requests);
+  } finally {
+    await holder.rollback().execute();
+    await Promise.allSettled(requests);
+  }
+  for (const response of await Promise.all(requests)) switched(response);
+  expect(await f.row(a.id)).toMatchObject({
+    row_version: before.row_version + 1,
+    login_2fa_enabled: false,
+  });
+  expect(await f.audits('admin_two_factor_disable')).toMatchObject([
+    { target: `admin_users:${a.id}` },
+  ]);
+}, 30_000);
