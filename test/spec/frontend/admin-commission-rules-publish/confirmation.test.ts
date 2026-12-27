@@ -104,9 +104,18 @@ function expectImpact(modal: HTMLElement, trial: Trial) {
 }
 
 it('[AC-F1-08cl-028#5] 差异相对 v3，影响说明按报告合计用户三项与平台两项', async () => {
-  const { modal, trial } = await opened();
+  const flow = scenario();
+  // 拼多多 L1 自购改了本人和直推，再改一格直推，区分两列的计数。
+  for (const row of flow.draft.rules) {
+    if (row.platform === 'jd' && row.level === 'L3' && row.order_type === 'share') {
+      row.r_direct_bp = 725;
+    }
+  }
+  const { modal, trial } = await opened(flow);
   expect(copy(modal)).toContain('与基准版本v3的差异');
   expect(copy(modal)).toContain('拼多多平台预留比例0.00%→13.33%');
+  expect(copy(modal)).toMatch(/本人比例（1个）[，、：]?详见矩阵/);
+  expect(copy(modal)).toMatch(/直推比例（2个）[，、：]?详见矩阵/);
   expectImpact(modal, trial);
 });
 
