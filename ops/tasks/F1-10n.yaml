@@ -1,0 +1,29 @@
+id: F1-10n
+repo: rebate-platform
+title: '管理后台一般页面：商品池、首页弹窗素材与定时发布、商品反馈、退款单只读列表与详情，加离开页面时保护未保存内容的共用件'
+type: impl
+# 2026-12-26 负责人在主会话直接指派（「完成这个项目的管理后台前端的开发」）。从 F1-10m 拆出：这里不动资金、授权与个人信息，可以先走。
+# 新规则测试由没有写实现的独立会话写，在实现之后、读得到实现，不是先红。
+refs: [BR-TEXT-10, BR-PAY-06]
+refs_hash:
+  BR-TEXT-10: d23d58e26df1
+  BR-PAY-06: 401a4a2e8664
+deps: []
+paths:
+  - 'apps/admin/src/**'
+test_paths:
+  - 'test/spec/frontend/admin-console-complete/**' # 新目录
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-shell/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-TEXT-10]
+    ruling: D10-4645
+    note: 'AI 助手记录加认 feedback.view（只看商品反馈）：契约 adminListProductFeedbacks 的权限声明'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-*/**'
+status: todo

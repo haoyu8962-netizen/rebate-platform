@@ -1,0 +1,86 @@
+id: F1-10m
+repo: rebate-platform
+title: '管理后台前端收尾：接上全部已有接口的页面与入口（内容管理、风控申诉、结算补差、联盟回款、文案字典、维权导入、后台账号与权限、用户协助类操作、个人信息副本下载）'
+type: impl
+# 2026-12-26 负责人在主会话直接指派（「完成这个项目的管理后台前端的开发」）。一张单覆盖其余缺页，不再逐页拆单；分佣规则页是资金路径，单独在 F1-08cj，一般页面（商品池、弹窗素材、商品反馈、退款单）在 F1-10n；本单排在两张后面，动资金、授权或个人信息，按严格档走。
+# 接口都是已合并的，契约不改。「报表」没有接口，仍是如实占位；recon-diffs balance-recalc 有意不做。
+# 旧规则用例只改因页面接上而过时的断言（占位页、只读提示），见 modify_existing，由没有写实现的独立会话改；新规则测试也由它写（实现已在，不是先红）。
+refs: [BR-FUND-09, BR-TEXT-10, BR-TEXT-25, BR-ID-33, BR-ID-34, BR-ID-36]
+refs_hash:
+  BR-FUND-09: cf44ea624587
+  BR-TEXT-10: d23d58e26df1
+  BR-TEXT-25: 4bcf4eacce62
+  BR-ID-33: c076ad3517fa
+  BR-ID-34: 781dd24dcf8f
+  BR-ID-36: 5673d7c75bb8
+deps: [F1-08cj, F1-10n]
+paths:
+  - 'apps/admin/src/**'
+test_paths:
+  - 'test/spec/frontend/admin-console-complete/**' # 新目录
+  - 'test/spec/frontend/admin-shell/fixtures.ts'
+  - 'test/spec/frontend/admin-admins/list.test.ts'
+  - 'test/spec/frontend/admin-dashboard/{menu,todo}.test.ts'
+  - 'test/spec/frontend/admin-planned/pages.test.ts'
+  - 'test/spec/frontend/admin-risk-rules/list.test.ts'
+# 块外只加了取数替身：辅助函数、常量与 import，没有改别的用例。
+protected_paths:
+  - 'test/spec/frontend/admin-dashboard/menu.test.ts'
+  - 'test/spec/frontend/admin-dashboard/todo.test.ts'
+  - 'test/spec/frontend/admin-risk-rules/list.test.ts'
+modify_existing:
+  - file: 'test/spec/frontend/admin-admins/list.test.ts'
+    test: '[AC-F1-06i-LIST#1] 默认 admins 页按契约取数，展示七列、超管及普通账号映射且只读'
+    reason: rule_change
+    br: [BR-ID-34]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。账号页接上新建、停用、权限点、动态码、手机号等写操作：去掉「只读提示必须在」与「没有新建账号按钮」两条断言，七列与取数断言不动'
+  - file: 'test/spec/frontend/admin-dashboard/menu.test.ts'
+    test: '[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard'
+    reason: rule_change
+    br: [BR-TEXT-10]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。内容管理已接入，不再是「尚未接入」占位：改核落到 /content 的真实页面，不请求 dashboard 照旧'
+  - file: 'test/spec/frontend/admin-dashboard/menu.test.ts'
+    test: '[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环'
+    reason: rule_change
+    br: [BR-TEXT-10]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。同上，不重试循环照旧'
+  - file: 'test/spec/frontend/admin-dashboard/todo.test.ts'
+    test: '[AC-F1-14a-TODO#${index + 4}] ${title} 按服务端 route 保留筛选、落对应未接入占位页'
+    retitle_to: '[AC-F1-14a-TODO#${index + 4}] ${title} 按服务端 route 保留筛选、落对应页面'
+    reason: rule_change
+    br: [BR-ID-36]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。申诉页已接入：「待处理申诉」落真实列表页；保留筛选照旧，其余行不动'
+  - file: 'test/spec/frontend/admin-planned/pages.test.ts'
+    test: '[AC-F1-06zu-PAGE#5] 风控规则清单页签依赖 adminListRiskRules 为 planned：菜单与页签照常，显示占位、不请求'
+    reason: rule_change
+    br: [BR-ID-36]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。风控页多了申诉页签，页签结构变了：规则清单仍显示占位、不请求照旧'
+  - file: 'test/spec/frontend/admin-risk-rules/list.test.ts'
+    test: '[AC-F1-10fa-PERMISSION#2] risk.appeal 可进风控但没有 config.risk 时不出现规则清单且不请求列表'
+    reason: rule_change
+    br: [BR-ID-36]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。只有 risk.appeal 的账号现在进申诉列表：仍不出现规则清单、不请求规则接口'
+  - file: 'test/spec/frontend/admin-risk-rules/list.test.ts'
+    test: '[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.risk 同持者和超管可读'
+    reason: rule_change
+    br: [BR-ID-36]
+    ruling: D10-4645
+    note: '占位断言随页面接入失效。同持者与超管多了申诉页签；默认仍打开规则清单'
+  - file: 'test/spec/frontend/admin-shell/fixtures.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-ID-36]
+    ruling: D10-4645
+    note: '配置中心加认 content.fund_terms、content.agreement（只看文案字典）：契约 adminListDictItems 的权限声明；分佣规则那一行随 F1-08cj（D10-4188），AI 助手记录那一行随 F1-10n'
+impl: claude
+tester: claude-independent
+accept:
+  - 'pnpm verify'
+  - 'test/spec/frontend/admin-*/**'
+status: todo
