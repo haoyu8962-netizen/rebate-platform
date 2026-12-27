@@ -19,6 +19,9 @@
 # There is no quota gate: the owner said on 2026-10-02 that the Codex quota is unlimited
 # (ops/approvals.yaml id 15). Only failures stop a task (§2.5), checked in step 2.
 #
+# A plain task (CT-06flow, tools/ops/delivery-plan.ts) is not dispatched: reason `direct-delivery`,
+# before anything is claimed or counted.
+#
 # Preflight, in this order; the first failure stops everything:
 #   1. claim               node <TRUSTED>/tools/ops/state.ts claim <id> --owner <session>
 #                          The owner is COULI_SESSION when set, else a name unique to this
@@ -163,6 +166,24 @@ on_exit() {
 }
 trap on_exit EXIT
 last_error() { tail -n 1 "$ERR_FILE" 2>/dev/null || true; }
+
+# CT-06flow: a plain task has no test phase to dispatch. The session that works on it implements it
+# and writes its tests in its own branch (tools/ops/delivery-plan.ts); nothing is claimed or counted.
+# The task's own worktree is asked first, then the trusted ledger.
+if [ "$HANDOVER" = 0 ] && [ -f "$OPS/delivery-plan.ts" ]; then
+  plan_json=''
+  if [ -d "$WT" ]; then
+    plan_json="$(node "$OPS/delivery-plan.ts" "$TASK" --worktree "$WT" --json 2>/dev/null || true)"
+  fi
+  if [ -z "$plan_json" ]; then
+    plan_json="$(node "$OPS/delivery-plan.ts" "$TASK" --json 2>/dev/null || true)"
+  fi
+  direct="$(printf '%s\n' "$plan_json" |
+    node "$SELF_DIR/meta.ts" get --file /dev/stdin delivery.direct 2>/dev/null || true)"
+  if [ "$direct" = true ]; then
+    stop 1 direct-delivery "task $TASK is plain: implement it with its tests in branch task/$TASK, no dispatch needed; steps: node tools/ops/delivery-plan.ts $TASK"
+  fi
+fi
 
 # 1. Claim (规划/11 §2.2 领任务). Every orchestrator session has its own owner name, so a
 # renewal can never ride on another session's claim. Without COULI_SESSION the name is unique

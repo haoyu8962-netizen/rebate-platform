@@ -18,6 +18,7 @@ paths:
   - 'AGENTS.md'
   - 'ops/approvals.yaml'
   - 'ops/evidence/README.md'
+  - 'REVIEW.md'
   - 'ops/risk-map.yaml'
   - 'SPEC_REF'
 protected_paths:
@@ -37,4 +38,4 @@ tester: none
 accept:
   - 'pnpm test:tools'
   - 'pnpm verify:fast'
-status: todo
+status: done

@@ -1,27 +1,17 @@
-// Renders the 分工 table of the root AGENTS.md from ops/risk-map.yaml (规划/11 §1.2).
+// Renders the risk table of the root AGENTS.md from ops/risk-map.yaml (规划/11 §1.2): path and base
+// risk level only. Who implements, tests and reviews is not a property of the path (规划/11 §3.5
+// row 29), so the table names no model and no role.
 import type { RiskMap } from './risk.ts';
 
 export const TABLE_BEGIN = '<!-- risk-table:begin -->';
 export const TABLE_END = '<!-- risk-table:end -->';
 
-const NAMES: Record<string, string> = { codex: 'Codex', claude: 'Claude', none: '—' };
-
-function who(value: string): string {
-  return value
-    .split('+')
-    .map((part) => NAMES[part] ?? part)
-    .join(' + ');
-}
-
 export function renderRiskTable(map: RiskMap): string {
-  const rows = map.rules.map(
-    (r) => `| \`${r.path}\` | ${who(r.impl)} | ${who(r.tester)} | ${who(r.review)} | ${r.risk} |`,
-  );
   return [
-    '| 路径 | 主实现 | 规则测试作者 | 对抗评审 | 风险级 |',
-    '| --- | --- | --- | --- | --- |',
-    ...rows,
-    '| 其他（未列入的任何路径） | 见任务台账 | 见任务台账 | Claude + Codex | RV2 |',
+    '| 路径 | 基础风险级 |',
+    '| --- | --- |',
+    ...map.rules.map((r) => `| \`${r.path}\` | ${r.risk} |`),
+    '| 其他（未列入的任何路径） | RV2 |',
   ].join('\n');
 }
 

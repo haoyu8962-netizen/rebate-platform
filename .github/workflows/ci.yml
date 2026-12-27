@@ -23,6 +23,14 @@
 # still run, and ci-gate accepts those skips only when the detection itself succeeded and said
 # only=true.
 #
+# Low-risk front-end path (CT-06flow): when the same detection job says frontend=true (decided from
+# the base copy of tools/ci/frontend-only.ts), the sixteen heavy jobs are skipped and
+# verify-frontend runs instead; ci-gate accepts those skips only when verify-frontend succeeded.
+# It uploads no `verified-…` record, so a light pass never stands for a full one.
+# On a push to main the same two light paths apply to everything merged since the last commit whose
+# push run passed (tools/ci/main-delta.ts, output `delta` of verify-reuse); without such a commit, or
+# in any doubt, every job runs.
+#
 # Replay tests (D10-1372, CT-06zzzzza): verify-replay runs `test:replay` (test/replay) beside the
 # verify-int jobs. It is not a required check yet: ci-gate does not need or judge it, and
 # verify-reuse and the ledger-only path's job lists do not name it (it is still skipped on a
@@ -31,10 +39,10 @@ name: ci
 
 on:
   pull_request:
-    # labeled / unlabeled: no check reads a label any more (owner decision 2026-12-25, 规划/11 §7.3
-    # row 18); a label event (dependabot's, for one) makes the verify jobs reuse an earlier pass on the same tested tree
-    # (verify-reuse, D10-242).
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # No labeled / unlabeled (CT-06flow): no check reads a label any more (owner decision
+    # 2026-12-25, 规划/11 §7.3 row 18). The label branches of `concurrency` and verify-reuse below
+    # are kept as they were; without these events they are never taken.
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
@@ -64,6 +72,8 @@ env:
 
 jobs:
   verify-reuse:
+    # CT-06flow: label events no longer start this workflow (see `on:`). The label parts below are
+    # history kept for the transition; what runs today is the push path (B2 and `delta`).
     # D10-242 (CT-06zm): an owner-approval label added or removed changes no code, so on a
     # labeled / unlabeled event the verify jobs reuse what already passed instead of running a
     # second time. Reuse holds only when, for EACH of verify-static, verify-unit, verify-spec-1,
@@ -127,11 +137,16 @@ jobs:
     # skipped and no artifacts). A fork, a different tree, an expired or missing artifact, a job
     # whose latest attempt did not pass, zero or several matching pull requests, or any API error:
     # reuse=false (exit 0), the whole round runs in full. The push path never takes the wait above
-    # (it is for label events only) and never sleeps. ci-gate, its decision and the required
-    # check names are unchanged: on a push it accepts a skipped job only when this job succeeded
-    # with reuse=true, as on a label event. pull-requests: read is for the commit-to-PR lookup.
+    # (it is for label events only) and never sleeps. The required check names are unchanged: on a
+    # push ci-gate accepts a skipped job only when this job succeeded with reuse=true, as on a
+    # label event, or with a `delta` that covers it (CT-06flow, below). pull-requests: read is for
+    # the commit-to-PR lookup.
     # Known effect: a reused verify-props-sha-* pass ran with the seed of H, not of the pushed
     # commit.
+    # CT-06flow: a push without such a pass (a light pull request has none) then asks
+    # tools/ci/main-delta.ts, of the pushed main itself, what changed since the nearest ancestor
+    # whose push run passed: delta=ledger, delta=frontend, or empty (every job runs). It needs the
+    # history, hence fetch-depth 0 on a push ('0' is a string: the number 0 would be falsy).
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
@@ -145,9 +160,11 @@ jobs:
     outputs:
       reuse: ${{ steps.find.outputs.reuse }}
       moved: ${{ steps.find.outputs.moved }}
+      delta: ${{ steps.delta.outputs.delta }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
       - id: find
         run: |
@@ -290,6 +307,26 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           REUSE_WAIT_SECONDS: 3600
           REUSE_POLL_SECONDS: 60
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: ${{ github.event_name == 'push' && steps.find.outputs.reuse != 'true' }}
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Judge what changed since the last passed commit of main
+        id: delta
+        if: ${{ github.event_name == 'push' && steps.find.outputs.reuse != 'true' }}
+        run: |
+          if [ "$EVENT_NAME" != push ] || [ ! -f tools/ci/main-delta.ts ]; then
+            echo "delta=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node tools/ci/main-delta.ts --repo "$GITHUB_WORKSPACE" --head "$PUSH_SHA" \
+            --github-repo "$REPO"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_SHA: ${{ github.sha }}
 
   ledger-only-detect:
     # D10-935 (CT-06zzzv, FU-CI-LEDGER-ONLY-FAST): about half of the pull requests change nothing
@@ -307,12 +344,15 @@ jobs:
     # way guard-git and evidence-check do), so a branch cannot change the rule that lets it skip
     # its own tests; Node built-ins only, nothing is installed, nothing of the PR is executed. A
     # base without the script, any git error, or this job failing means only is not `true`: every
-    # job runs. Pull requests only; on push to main this job is skipped and everything runs.
+    # job runs. Pull requests only; on a push to main this job is skipped and verify-reuse decides
+    # (outputs `reuse` and `delta`).
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       only: ${{ steps.detect.outputs.only }}
+      # CT-06flow: low-risk front-end changes; a decision of its own, `only` does not depend on it.
+      frontend: ${{ steps.frontend.outputs.frontend }}
     steps:
       - name: Check out the PR head with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -344,6 +384,21 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # The script prints its answer last and exits 0; the fallback is for a base copy that does
+      # not even start.
+      - name: Decide from the base copy of tools/ci whether only low-risk front-end files change
+        id: frontend
+        run: |
+          if [ ! -f base/tools/ci/frontend-only.ts ]; then
+            echo "::notice::the base branch has no base/tools/ci/frontend-only.ts; no front-end path"
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          node base/tools/ci/frontend-only.ts --repo "$GITHUB_WORKSPACE/pr" \
+            --base "$BASE_SHA" --head "$HEAD_SHA" || echo "frontend=false" >> "$GITHUB_OUTPUT"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
   # D10-298 (CT-06zx): the former verify-fast job ran `pnpm verify:fast` on one runner, 849–1475 s
   # (p90 about 23–25 minutes), most of it `turbo run test` with 12 packages competing for 4 cores.
@@ -372,15 +427,19 @@ jobs:
   # D10-935 (CT-06zzzv): verify-unit, verify-spec-1 / -2 / -3 and the other heavy jobs below are also
   # skipped when ledger-only-detect says only=true (the pull request changes nothing but
   # ops/tasks/<id>.yaml or docs/**, D10-1024 E); verify-static never is. On push ledger-only-detect is skipped, its output
-  # is empty, and `!cancelled()` lets every job run as before.
+  # is empty, and `!cancelled()` lets the jobs run unless verify-reuse says otherwise.
+  # CT-06flow: the heavy jobs are also skipped when ledger-only-detect says frontend=true, or on a
+  # push when verify-reuse gives a non-empty `delta`; ci-gate checks that such a skip is covered.
   verify-static:
     needs: [verify-reuse]
     if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Full history: the task ledger check below needs the merge base with the event's base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       # The tree this job tests (the PR merge commit, or the pushed commit): recorded before
       # anything runs, uploaded under that name only when every step passed (D10-242).
@@ -420,9 +479,13 @@ jobs:
       # verify-unit check them too when that job runs. task.ts reads the planning text at SPEC_REF
       # from COULI_SPEC_REPO; with no couli-runs directory on the runner its trusted root (the risk
       # map and guards it asks) is this checkout, as for every other step of this job.
+      # CT-06flow: --completed-since also holds the tasks this change marks done (or whose accepted
+      # version it rewrites) to SPEC_REF. The base is the pull request's, or the commit main was at
+      # before the push. An empty, all-zero (first push) or unreachable base fails the step.
       - name: Task ledger check
-        run: node tools/ops/task.ts check
+        run: node tools/ops/task.ts check --completed-since="$COMPLETED_SINCE"
         env:
+          COMPLETED_SINCE: ${{ github.event.pull_request.base.sha || github.event.before }}
           COULI_SPEC_REPO: ${{ github.workspace }}/.tmp/spec-repo
       # DSX-42 (D10-683): specs/client/manifest.json must list exactly the shared client vector
       # files with their sha256. A failure is this repository's own error (a vector changed
@@ -449,7 +512,7 @@ jobs:
 
   verify-unit:
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -506,7 +569,7 @@ jobs:
     # nor the planning repository is needed here. PROP_RUNS / PROP_SEED stay unset, as in
     # verify:fast.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -544,7 +607,7 @@ jobs:
   verify-spec-2:
     # Same as verify-spec-1, other shard.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -582,7 +645,7 @@ jobs:
   verify-spec-3:
     # Same as verify-spec-1, other shard.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -646,7 +709,7 @@ jobs:
     # D10-935 (CT-06zzzv): also skipped when ledger-only-detect says only=true (see that job); so
     # are the other heavy jobs, each with the same condition.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -682,7 +745,7 @@ jobs:
   verify-props-2:
     # Same as verify-props-1, shard 2/3 (fixed seed).
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -718,7 +781,7 @@ jobs:
   verify-props-3:
     # Same as verify-props-1, shard 3/3 (fixed seed).
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -754,7 +817,7 @@ jobs:
   verify-props-sha-1:
     # The commit-SHA-seed pass of verify-props-1 (D10-902, CT-06zzzr), shard 1/3.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ubuntu-latest again since ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp); batch 1 (D10-1206,
     # CT-06zzzzp) had routed this job to the LAN runner.
     runs-on: ubuntu-latest
@@ -797,7 +860,7 @@ jobs:
   verify-props-sha-2:
     # The commit-SHA-seed pass of verify-props-2 (D10-902, CT-06zzzr), shard 2/3.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ubuntu-latest again since ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp); batch 1 (D10-1206,
     # CT-06zzzzp) had routed this job to the LAN runner.
     runs-on: ubuntu-latest
@@ -840,7 +903,7 @@ jobs:
   verify-props-sha-3:
     # The commit-SHA-seed pass of verify-props-3 (D10-902, CT-06zzzr), shard 3/3.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ubuntu-latest again since ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp); batch 1 (D10-1206,
     # CT-06zzzzp) had routed this job to the LAN runner.
     runs-on: ubuntu-latest
@@ -911,7 +974,7 @@ jobs:
     # same tested tree (see verify-reuse), or when the PR head moved (moved=true, D10-1046 ②);
     # every other event, and any other failure of verify-reuse, runs it in full.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -1015,7 +1078,7 @@ jobs:
     # Skipped only when verify-reuse found a success of this very job on the same tested tree
     # (D10-242), when the PR head moved, or on a ledger-only pull request.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -1095,7 +1158,7 @@ jobs:
     # Skipped only when verify-reuse found a success of this very job on the same tested tree
     # (D10-242), when the PR head moved, or on a ledger-only pull request.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -1176,7 +1239,7 @@ jobs:
     # verify-int-1 before. Skipped only when verify-reuse found a success of this very job on
     # the same tested tree (D10-242), when the PR head moved, or on a ledger-only pull request.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -1462,7 +1525,7 @@ jobs:
     # Skipped only when verify-reuse found a success of this very job on the same tested tree
     # (D10-242), when the PR head moved, or on a ledger-only pull request.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -1542,7 +1605,7 @@ jobs:
     # Skipped only when verify-reuse found a success of this very job on the same tested tree
     # (D10-242), when the PR head moved, or on a ledger-only pull request.
     needs: [verify-reuse, ledger-only-detect]
-    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' }}
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     # ADR-0004 batch 2 (D10-3705, CT-06zzzzzzzp): the LAN one-shot VM runner only when the
     # repository variables SELF_HOSTED_CI and SELF_HOSTED_CI_IDLE are both 'on' and this is a push
     # or a same-repository PR; otherwise, and by default (either variable unset), ubuntu-latest.
@@ -1628,8 +1691,9 @@ jobs:
   # *.test.ts and, when there is none, prints a notice and test:replay is skipped (D10-1389).
   verify-replay:
     # Needs Docker (Testcontainers starts the one-shot PostgreSQL): ubuntu-latest, never ubuntu-slim.
-    needs: [ledger-only-detect]
-    if: ${{ !cancelled() && needs.ledger-only-detect.outputs.only != 'true' }}
+    # verify-reuse only for its `delta` (a light push to main); a reused pass does not skip this job.
+    needs: [verify-reuse, ledger-only-detect]
+    if: ${{ !cancelled() && needs.ledger-only-detect.outputs.only != 'true' && needs.ledger-only-detect.outputs.frontend != 'true' && needs.verify-reuse.outputs.delta == '' }}
     runs-on: ubuntu-latest
     # No timing yet (no scenario); install and build take about 4 minutes in the int jobs.
     timeout-minutes: 30
@@ -1693,6 +1757,78 @@ jobs:
         run: pnpm --filter @couli/spec-tests run test:replay
         env:
           TEST_REDIS_URL: redis://127.0.0.1:6379/0
+
+  verify-frontend:
+    # CT-06flow: the tests of a low-risk front-end change, instead of the sixteen heavy jobs: the
+    # unit tests of both apps, every front-end rule test (and the one contract suite that loads H5
+    # pages), then the browser tests and the build smoke, which builds and opens every entry.
+    # verify-static runs beside it as always. No database, no property runs, no back-end tests.
+    # Skipped on every other change. No `verified-…` record on purpose: verify-reuse must never
+    # take this for a full pass.
+    needs: [verify-reuse, ledger-only-detect]
+    if: ${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && needs.verify-reuse.outputs.moved != 'true' && (needs.ledger-only-detect.outputs.frontend == 'true' || needs.verify-reuse.outputs.delta == 'frontend') }}
+    runs-on: ubuntu-latest
+    # No timing yet. The three spec shards take up to 22 minutes each and this runs their front-end
+    # files on one runner, then the browser tests. A timeout is `cancelled`, which fails ci-gate.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec turbo run test --env-mode=loose --filter=@couli/admin --filter=@couli/h5
+      # Vitest takes the arguments as path filters; the run fails when they match no file at all.
+      - run: pnpm --filter @couli/spec-tests run test spec/frontend/ spec/contracts/bridge-save-image-and-settlement/
+      - name: Read the playwright version for the front-end browser tests
+        id: playwright
+        run: |
+          version="$(pnpm --filter @couli/spec-tests exec playwright --version | awk '{print $2}')"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::unexpected playwright --version output: ${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      # The same key as in verify-int-4: one cached Chromium per playwright version.
+      - name: Cache Chromium for the front-end browser tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      # The .deb files verify-int-4 saved (same key; restored only, never saved here), so a slow
+      # Ubuntu mirror does not stall this job on the fonts. A miss just downloads them.
+      - name: Read the runner image for the front-end apt cache
+        id: apt-key
+        run: |
+          echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "packages=$(printf 'fonts-noto-cjk playwright-%s-chromium-deps' "$PLAYWRIGHT" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        env:
+          PLAYWRIGHT: ${{ steps.playwright.outputs.version }}
+      - name: Restore the apt .deb cache for the front-end browser tests
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-archives/*.deb
+          key: apt-debs-${{ steps.apt-key.outputs.image }}-${{ steps.apt-key.outputs.packages }}
+      - name: Install Chromium and the CJK fonts for the front-end browser tests
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$HOME/apt-archives/partial"
+          printf '%s\n' \
+            'Acquire::http::Timeout "30";' \
+            'Acquire::https::Timeout "30";' \
+            'Acquire::Retries "5";' \
+            "Dir::Cache::Archives \"$HOME/apt-archives\";" \
+            | sudo tee /etc/apt/apt.conf.d/99couli-ci > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          pnpm --filter @couli/spec-tests exec playwright install --with-deps chromium
+      - run: pnpm --filter @couli/spec-tests run test:browser
+      - run: pnpm --filter @couli/spec-tests run test:smoke
 
   guard-git:
     # Git-dependent guards run from the BASE copy of tools/guard against the PR tree, so a branch
@@ -1771,6 +1907,8 @@ jobs:
     # pull request changes nothing but task ledgers or docs (docs/**, D10-1024 E). A failed, cancelled or skipped detection, or
     # any other output, never lets a skip pass; verify-static and guard-git are not covered by it.
     # The reuse rule and the push rule are unchanged.
+    # CT-06flow: a skipped heavy job also passes on the light paths, see light() below; a
+    # verify-frontend that ran and did not succeed always fails the gate.
     if: always()
     needs:
       - verify-static
@@ -1790,6 +1928,7 @@ jobs:
       - verify-int-4
       - verify-int-5
       - verify-int-6
+      - verify-frontend
       - guard-git
       - verify-reuse
       - ledger-only-detect
@@ -1798,7 +1937,7 @@ jobs:
     steps:
       - name: Summarise
         run: |
-          echo "verify-static=${STATIC} verify-unit=${UNIT} verify-spec-1=${SPEC1} verify-spec-2=${SPEC2} verify-spec-3=${SPEC3} verify-props-1=${PROPS1} verify-props-2=${PROPS2} verify-props-3=${PROPS3} verify-props-sha-1=${PROPSSHA1} verify-props-sha-2=${PROPSSHA2} verify-props-sha-3=${PROPSSHA3} verify-int-1=${INT1} verify-int-2=${INT2} verify-int-3=${INT3} verify-int-4=${INT4} verify-int-5=${INT5} verify-int-6=${INT6} guard-git=${GUARD} event=${EVENT} reuse=${REUSE_RESULT}/${REUSE} ledger-only-detect=${LEDGER_RESULT}/${LEDGER_ONLY}"
+          echo "verify-static=${STATIC} verify-unit=${UNIT} verify-spec-1=${SPEC1} verify-spec-2=${SPEC2} verify-spec-3=${SPEC3} verify-props-1=${PROPS1} verify-props-2=${PROPS2} verify-props-3=${PROPS3} verify-props-sha-1=${PROPSSHA1} verify-props-sha-2=${PROPSSHA2} verify-props-sha-3=${PROPSSHA3} verify-int-1=${INT1} verify-int-2=${INT2} verify-int-3=${INT3} verify-int-4=${INT4} verify-int-5=${INT5} verify-int-6=${INT6} verify-frontend=${FRONTEND} guard-git=${GUARD} event=${EVENT} reuse=${REUSE_RESULT}/${REUSE} delta=${DELTA} ledger-only-detect=${LEDGER_RESULT}/${LEDGER_ONLY}/${FRONTEND_ONLY}"
           # A verify job passes when it succeeded, or (label event, D10-242; push to main,
           # D10-1024 B2) when verify-reuse itself succeeded and found its success on the same
           # tested tree, so it was skipped.
@@ -1810,23 +1949,40 @@ jobs:
             [ "$EVENT" = pull_request ] && [ "$LEDGER_RESULT" = success ] &&
               [ "$LEDGER_ONLY" = true ] && [ "$1" = skipped ]
           }
+          # The light paths of CT-06flow. Pull request: the detection succeeded, said frontend=true,
+          # and verify-frontend passed. Push to main: verify-reuse succeeded and judged the range
+          # since the last passed commit as ledger, or as frontend with verify-frontend passed.
+          light() {
+            [ "$1" = skipped ] || return 1
+            case "$EVENT" in
+              pull_request)
+                [ "$LEDGER_RESULT" = success ] && [ "$FRONTEND_ONLY" = true ] && [ "$FRONTEND" = success ]
+                ;;
+              push)
+                [ "$REUSE_RESULT" = success ] || return 1
+                [ "$DELTA" = ledger ] || { [ "$DELTA" = frontend ] && [ "$FRONTEND" = success ]; }
+                ;;
+              *) return 1 ;;
+            esac
+          }
           [ "$STATIC" = success ] || reused "$STATIC" || exit 1
-          [ "$UNIT" = success ] || reused "$UNIT" || ledger_only "$UNIT" || exit 1
-          [ "$SPEC1" = success ] || reused "$SPEC1" || ledger_only "$SPEC1" || exit 1
-          [ "$SPEC2" = success ] || reused "$SPEC2" || ledger_only "$SPEC2" || exit 1
-          [ "$SPEC3" = success ] || reused "$SPEC3" || ledger_only "$SPEC3" || exit 1
-          [ "$PROPS1" = success ] || reused "$PROPS1" || ledger_only "$PROPS1" || exit 1
-          [ "$PROPS2" = success ] || reused "$PROPS2" || ledger_only "$PROPS2" || exit 1
-          [ "$PROPS3" = success ] || reused "$PROPS3" || ledger_only "$PROPS3" || exit 1
-          [ "$PROPSSHA1" = success ] || reused "$PROPSSHA1" || ledger_only "$PROPSSHA1" || exit 1
-          [ "$PROPSSHA2" = success ] || reused "$PROPSSHA2" || ledger_only "$PROPSSHA2" || exit 1
-          [ "$PROPSSHA3" = success ] || reused "$PROPSSHA3" || ledger_only "$PROPSSHA3" || exit 1
-          [ "$INT1" = success ] || reused "$INT1" || ledger_only "$INT1" || exit 1
-          [ "$INT2" = success ] || reused "$INT2" || ledger_only "$INT2" || exit 1
-          [ "$INT3" = success ] || reused "$INT3" || ledger_only "$INT3" || exit 1
-          [ "$INT4" = success ] || reused "$INT4" || ledger_only "$INT4" || exit 1
-          [ "$INT5" = success ] || reused "$INT5" || ledger_only "$INT5" || exit 1
-          [ "$INT6" = success ] || reused "$INT6" || ledger_only "$INT6" || exit 1
+          [ "$FRONTEND" = success ] || [ "$FRONTEND" = skipped ] || exit 1
+          [ "$UNIT" = success ] || reused "$UNIT" || ledger_only "$UNIT" || light "$UNIT" || exit 1
+          [ "$SPEC1" = success ] || reused "$SPEC1" || ledger_only "$SPEC1" || light "$SPEC1" || exit 1
+          [ "$SPEC2" = success ] || reused "$SPEC2" || ledger_only "$SPEC2" || light "$SPEC2" || exit 1
+          [ "$SPEC3" = success ] || reused "$SPEC3" || ledger_only "$SPEC3" || light "$SPEC3" || exit 1
+          [ "$PROPS1" = success ] || reused "$PROPS1" || ledger_only "$PROPS1" || light "$PROPS1" || exit 1
+          [ "$PROPS2" = success ] || reused "$PROPS2" || ledger_only "$PROPS2" || light "$PROPS2" || exit 1
+          [ "$PROPS3" = success ] || reused "$PROPS3" || ledger_only "$PROPS3" || light "$PROPS3" || exit 1
+          [ "$PROPSSHA1" = success ] || reused "$PROPSSHA1" || ledger_only "$PROPSSHA1" || light "$PROPSSHA1" || exit 1
+          [ "$PROPSSHA2" = success ] || reused "$PROPSSHA2" || ledger_only "$PROPSSHA2" || light "$PROPSSHA2" || exit 1
+          [ "$PROPSSHA3" = success ] || reused "$PROPSSHA3" || ledger_only "$PROPSSHA3" || light "$PROPSSHA3" || exit 1
+          [ "$INT1" = success ] || reused "$INT1" || ledger_only "$INT1" || light "$INT1" || exit 1
+          [ "$INT2" = success ] || reused "$INT2" || ledger_only "$INT2" || light "$INT2" || exit 1
+          [ "$INT3" = success ] || reused "$INT3" || ledger_only "$INT3" || light "$INT3" || exit 1
+          [ "$INT4" = success ] || reused "$INT4" || ledger_only "$INT4" || light "$INT4" || exit 1
+          [ "$INT5" = success ] || reused "$INT5" || ledger_only "$INT5" || light "$INT5" || exit 1
+          [ "$INT6" = success ] || reused "$INT6" || ledger_only "$INT6" || light "$INT6" || exit 1
           if [ "$EVENT" = pull_request ]; then
             [ "$GUARD" = success ] || exit 1
           else
@@ -1850,9 +2006,12 @@ jobs:
           INT4: ${{ needs.verify-int-4.result }}
           INT5: ${{ needs.verify-int-5.result }}
           INT6: ${{ needs.verify-int-6.result }}
+          FRONTEND: ${{ needs.verify-frontend.result }}
           GUARD: ${{ needs.guard-git.result }}
           REUSE_RESULT: ${{ needs.verify-reuse.result }}
           REUSE: ${{ needs.verify-reuse.outputs.reuse }}
+          DELTA: ${{ needs.verify-reuse.outputs.delta }}
           EVENT: ${{ github.event_name }}
           LEDGER_RESULT: ${{ needs.ledger-only-detect.result }}
           LEDGER_ONLY: ${{ needs.ledger-only-detect.outputs.only }}
+          FRONTEND_ONLY: ${{ needs.ledger-only-detect.outputs.frontend }}

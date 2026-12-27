@@ -1,6 +1,15 @@
 # tools/
 
-编排与门禁脚本。规则出处：规划仓库 `规划/11_开发协作与自主推进.md`（下称 11）。整个目录是保护路径第三类（11 §4.4）：改动要负责人确认。
+本目录是保护路径第三类。规则见规划/11 §3.5、§4.4 和 §7.3 第 26–29 项。
+
+## 普通任务的入口
+
+从可信主干运行 `node tools/ops/delivery-plan.ts <编号> --worktree <工作树>`。主会话直接完成并提交，按真实行为和提交前差异确定流程。用法见 [ops/README.md](ops/README.md)。严格任务的独立写测和评审见 [agent/README.md](agent/README.md)。
+
+- 纯台账或说明改动保留静态校验。已完成或作废的任务保留原指纹。在办任务和本次新完成的记录对照当前规划核验。
+- 普通前端差异通过基线脚本确认后运行 `verify-static` 和 `verify-frontend`。后者检查前端构建、单测、规格、浏览器和构建冒烟。新增的常规前端用例随功能提交。改删冻结用例、共享依赖变化、敏感或无法确认的改动仍跑完整检查。
+- 合入主干后先检查同一代码树是否已有完整通过记录。否则由 `ci/main-delta.ts` 从最近一次成功推送的主干祖先起算全部差异。日志缺失或无法判定时全跑。轻量检查不会生成全量通过记录。
+- `ci-gate` 核对实际执行结果。密钥、受保护路径、任务范围、契约、证据与长期属性检查保留。切换批准标签不再触发整轮验证。
 
 ## 约定
 
@@ -56,10 +65,10 @@
 | `spec-ref.ts` | `SPEC_REF` 是 40 位提交号，且是规划仓库 `origin/main` 的祖先 | 11 §5.3 |
 | `agents-pair.ts` | 每个 `AGENTS.md` 配一个内容只有 `@AGENTS.md` 的 `CLAUDE.md`；建议根 ≤150 行、嵌套 ≤60 行，超过只给一条 notice、不失败（2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条；此前是硬上限） | 11 §5.1、§5.5 |
 | `risk-map-coverage.ts` | `apps/api/src/modules/*`、`packages/*` 的每个目录都在 `ops/risk-map.yaml` 里点名出现 | 11 §1.2 |
-| `agents-table.ts --write \| --check` | 根 `AGENTS.md` 里 `<!-- risk-table:begin -->` 与 `<!-- risk-table:end -->` 之间的分工表由 `ops/risk-map.yaml` 生成 | 11 §1.2 |
+| `agents-table.ts --write \| --check` | 根 `AGENTS.md` 里 `<!-- risk-table:begin -->` 与 `<!-- risk-table:end -->` 之间的基础风险表由 `ops/risk-map.yaml` 生成 | 11 §1.2 |
 | `protected-sync.ts` | `protected-paths.json` 与 `lib/declared-release.mjs` 各自和 `.github/workflows/protected-paths.yml` 里内嵌的副本一致 | 11 §4.4 |
 | `hidden-unicode.ts` | 文本文件里没有双向控制符和零宽字符 | 11 §4.1 |
-| `lib/ledger-overwrite.ts`（在 `run.ts git` 里） | 分叉点（`--base` 与头提交的合并基）上已存在的 `ops/tasks/<编号>.yaml` 不得改 `id` / `type` / `title`，`status: done` 不得改回，不得删除或改名；其余字段（status 推进、`pr`、`paths`、`test_paths`、`refs`、`refs_hash`、`deps`、`accept`）与注释随便改。错误信息「<编号> 已存在且为 done，新任务请换编号」（CT-06q） | 11 §2.1 |
+| `lib/ledger-overwrite.ts`（在 `run.ts git` 里） | 分叉点（`--base` 与头提交的合并基）上已存在的 `ops/tasks/<编号>.yaml` 不得改 `id` / `type` / `title`，`status: done` 不得改回，不得删除或改名；原为 `done` 或 `void` 的记录保留 `refs`、`refs_hash`，允许调整顺序和补记 PR。在办任务的引用可按实际范围修订。错误信息「<编号> 已存在且为 done，新任务请换编号」（CT-06q） | 11 §2.1 |
 | `lib/migration-sequence.ts`（在 `run.ts git` 里） | 受检树比 `--base`（CI 里是基线分支的当前提交，所以落后的分支也看得到中途合并的迁移）多出的 `db/migrations/NNNN_*.sql`，编号必须依次为 base 最大号 + 1、+2 …，不重复、不跳号、不与 base 已有编号相同，文件名合 `NNNN_kebab-name.sql`；信息「NNNN 已被 <文件> 占用，请改为 <下一号>」（CT-06q） | ADR-0001 §4 |
 | `lib/lockfile.ts`（在 `run.ts static` 里） | `pnpm-lock.yaml` 里的每个 URL 都是 `https://registry.npmjs.org/` 下、不带查询串与凭据；gitleaks 的默认配置不扫锁文件，这条补上 | 11 §8 |
 | `run.ts static` | 依次跑：schema-lint、agents-pair、risk-map-coverage、agents-table、protected-sync、test-guard、hidden-unicode、lockfile-urls、spec-ref、banned-terms。不需要 git 历史；没有 `.git` 时（verify 容器）改为遍历目录，并跳过需要规划仓库的两项 | `pnpm guard:static` |
@@ -76,7 +85,7 @@
 
 契约机械提交（`ops/approvals.yaml` 第 31 条，编排会话按规划/11 §7.3 第 11 项决定，落实第 30 条；第 30 条自 2026-10-17 由第 34 条停用，本规则只对清单里已开工的 Codex 任务继续有效，清单冻结不再新增；第 288 条逐个加的 App 内 H5 界面任务不碰契约，不许写 `mechanical_paths`）：Codex 实现的接口任务须在同一 PR 去掉 `contracts/openapi.yaml` 的 `x-implementation: planned` 并重生成，这一步由 Claude 单独提交，提交信息的结尾块带 trailer `Couli-Mechanical: contract-codegen`。path-guard 的范围（`spec_commit` 或 `--base` 到头提交）里有这种提交时按提交分开查（`guard/lib/checks.ts` 的 `taskPathGuardCheck`，规则在 `guard/lib/mechanical.ts`）：没带 trailer 的提交与工作区照旧只许任务 `paths`；带 trailer 的提交只许同时落在台账 `mechanical_paths` 与可信根 `codex-impl-tasks.json` 的 `mechanical_paths` 里的文件，只能修改（不能新增、删除、改名），契约文件只能删 `x-implementation: planned` 行（至少一行），`*.gen.ts` 与 codegen 是否一致由必过检查 contracts-gate（`codegen --check`）与 ci-gate（`contract-routes.test.ts`）判；trailer 值不是 `contract-codegen`、台账没有 `mechanical_paths`、范围里有合并提交都失败。范围里没有这种提交时行为不变。`path-guard.ts`（`post-run.sh` 用的）不认 trailer，始终只认 `paths`，所以机械提交要在 Codex 的运行都结束之后再提交。只删 planned 标记也会重生成 `packages/contracts-ts/src/planned-operations.gen.ts`，`task.ts check` 要求 `mechanical_paths` 碰到契约的未完成台账也覆盖它（CT-06zxd，见 `ops/README.md`「契约生成物」）。
 
-台账不覆盖、迁移号连号（CT-06q，编排会话 2026-10-18 按 `ops/approvals.yaml` 第 16 条决定；起因：#778 把已 done 的 `ops/tasks/F1-09i.yaml` 整个覆盖成另一个任务，#775 与 #750 都带 `0046_*.sql`）：`run.ts git` 在每条分支上都跑 **ledger-overwrite** 与 **migration-sequence**，台账声明不豁免这两项；`task/<编号>` 分支改别的任务已有的台账也在这里拦。ledger-overwrite 以分叉点（`--base` 与头提交的合并基；算不出就用 `--base`）为准，只看本分支自己对已有台账文件做了什么：`id` / `type` / `title` 任一改变、`status: done` 改回、删除、改名都失败；改范围就换编号新增文件。migration-sequence 以 `--base` 本身为准（CI 里是基线分支的当前提交）：受检树多出的迁移文件按编号排序后必须恰好是 base 最大号 + 1、+2 …；与 base 已有编号相同时信息指出占用它的文件与应改的号；approvals 第 32 条的 `fix/migration-<NNNN>-collision` 纯改名（改成 base 最大号 + 1）照常通过，protected-paths 对它的判定不变。实现在 `guard/lib/ledger-overwrite.ts`、`guard/lib/migration-sequence.ts`，接线在 `guard/lib/checks.ts`。
+台账不覆盖、迁移号连号（CT-06q，编排会话 2026-10-18 按 `ops/approvals.yaml` 第 16 条决定；起因：#778 把已 done 的 `ops/tasks/F1-09i.yaml` 整个覆盖成另一个任务，#775 与 #750 都带 `0046_*.sql`）：`run.ts git` 在每条分支上都跑 **ledger-overwrite** 与 **migration-sequence**，台账声明不豁免这两项；`task/<编号>` 分支改别的任务已有的台账也在这里拦。ledger-overwrite 以分叉点（`--base` 与头提交的合并基；算不出就用 `--base`）为准，只看本分支自己对已有台账文件做了什么：`id` / `type` / `title` 任一改变、状态回退、改写历史验收指纹、删除或改名都失败；改范围就换编号新增文件。migration-sequence 以 `--base` 本身为准（CI 里是基线分支的当前提交）：受检树多出的迁移文件按编号排序后必须恰好是 base 最大号 + 1、+2 …；与 base 已有编号相同时信息指出占用它的文件与应改的号；approvals 第 32 条的 `fix/migration-<NNNN>-collision` 纯改名（改成 base 最大号 + 1）照常通过，protected-paths 对它的判定不变。实现在 `guard/lib/ledger-overwrite.ts`、`guard/lib/migration-sequence.ts`，接线在 `guard/lib/checks.ts`。
 
 按分叉点判改动（CT-06zzzzg，FU-GUARDGIT-MERGEBASE，编排会话 2026-11-08 入账；起因：#2831、#2832 落后主干时白跑一整轮 CI 再变基）：**protected-paths** 与 **test-guard**（带 `--base` 的部分：只增不改、prop-timeout）同 ledger-overwrite 一样，以分叉点（`--base` 与头提交的合并基；算不出就用 `--base`）为准，只看本分支自分叉以来（含工作区与未跟踪文件）的改动；需要改前内容的地方（`package.json` 的 `scripts` 比较、prop-timeout 判改动块）也读分叉点上的版本。这样主干在分叉之后新增、修改、删除的文件不再算成本分支的改动；本分支自己删、改冻结文件照样报。分叉点不是 `--base` 时两项各打一条与 ledger-overwrite 相同的 notice（`the branch forked from <分叉点>, behind <base>: compared with the fork point`）；分叉点就是 `--base`（例如 `post-run.sh` 传的 `spec_commit`）时结果与原来相同、不打这条 notice。单独跑 `protected-paths.ts --base`、`test-guard.ts --base` 同样按分叉点。migration-sequence 不变，仍比 `--base` 本身；按台账放行的范围不变。实现在 `guard/lib/checks.ts` 的 `protectedPathsCheck`、`testGuardCheck`。
 

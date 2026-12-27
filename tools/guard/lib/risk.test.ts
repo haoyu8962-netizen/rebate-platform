@@ -17,36 +17,36 @@ describe('ops/risk-map.yaml', () => {
       'apps/api/src/modules/health/** RV1 claude/codex/codex',
       'apps/api/src/modules/identity/** RV1 claude/codex/codex',
       'apps/api/src/modules/risk/** RV1 claude/codex/codex',
-      'apps/api/src/modules/union/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/commission/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/ledger/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/settlement/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/payment/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/payout/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/orders/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/admin/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/content/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/analytics/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/linking/** RV2 claude/codex/claude+codex',
-      'apps/api/src/modules/growth/** RV2 claude/codex/claude+codex',
+      'apps/api/src/modules/union/** RV2 claude/codex/codex',
+      'apps/api/src/modules/commission/** RV2 claude/codex/codex',
+      'apps/api/src/modules/ledger/** RV2 claude/codex/codex',
+      'apps/api/src/modules/settlement/** RV2 claude/codex/codex',
+      'apps/api/src/modules/payment/** RV2 claude/codex/codex',
+      'apps/api/src/modules/payout/** RV2 claude/codex/codex',
+      'apps/api/src/modules/orders/** RV2 claude/codex/codex',
+      'apps/api/src/modules/admin/** RV2 claude/codex/codex',
+      'apps/api/src/modules/content/** RV2 claude/codex/codex',
+      'apps/api/src/modules/analytics/** RV2 claude/codex/codex',
+      'apps/api/src/modules/linking/** RV2 claude/codex/codex',
+      'apps/api/src/modules/growth/** RV2 claude/codex/codex',
       'apps/api/src/modules/catalog/** RV1 claude/codex/codex',
       'apps/api/src/modules/parsing/** RV1 claude/codex/codex',
       'apps/api/src/modules/notification/** RV1 claude/codex/codex',
       'apps/api/src/modules/feedback/** RV1 claude/codex/codex',
       'apps/api/src/modules/agent/** RV1 claude/codex/codex',
-      'apps/api/src/modules/platform/** RV2 claude/codex/claude+codex',
+      'apps/api/src/modules/platform/** RV2 claude/codex/codex',
       'packages/evals/** RV1 claude/codex/codex',
-      'apps/admin/src/**/{withdrawals,adjustments}/** RV2 claude/codex/claude+codex',
-      'apps/admin/src/**/{withdrawals,adjustments}.* RV2 claude/codex/claude+codex',
+      'apps/admin/src/**/{withdrawals,adjustments}/** RV2 claude/codex/codex',
+      'apps/admin/src/**/{withdrawals,adjustments}.* RV2 claude/codex/codex',
       'apps/admin/** RV1 claude/codex/codex',
       'apps/h5/** RV1 claude/codex/codex',
       'packages/bridge-sdk/** RV1 claude/codex/codex',
       'packages/ui-tokens/** RV1 claude/codex/codex',
-      'packages/money/** RV2 claude/codex/claude+codex',
-      'packages/domain/** RV2 claude/codex/claude+codex',
-      'packages/db/** RV2 claude/codex/claude+codex',
+      'packages/money/** RV2 claude/codex/codex',
+      'packages/domain/** RV2 claude/codex/codex',
+      'packages/db/** RV2 claude/codex/codex',
       'db/invariants/** RV2 codex/none/claude',
-      'db/** RV2 claude/codex/claude+codex',
+      'db/** RV2 claude/codex/codex',
       'packages/testing/** RV2 codex/none/claude',
       'test/** RV2 codex/none/claude',
     ]);
@@ -223,6 +223,62 @@ describe('riskOfPath: task globs', () => {
       rule: 'packages/money/**',
     });
     expect(riskOfPath('packages/money/src/**', layered, cfg).risk).toBe('RV2');
+  });
+
+  it('CT-06flow: a plain admin subtree is RV1; wide, sensitive and unknown ones stay RV2', () => {
+    for (const glob of [
+      'apps/admin/src/pages/app-versions/**',
+      'apps/admin/src/pages/dashboard/**',
+      'apps/admin/src/components/search/**',
+    ]) {
+      expect(riskOfPath(glob, map, cfg), glob).toMatchObject({
+        risk: 'RV1',
+        rule: 'apps/admin/**',
+      });
+    }
+    for (const glob of [
+      'apps/admin/**',
+      'apps/admin/src/**',
+      'apps/admin/src/pages/**',
+      'apps/admin/src/pages/app-*/**',
+      'apps/admin/src/pages/withdrawals/**',
+      'apps/admin/src/pages/app-versions/adjustments/**',
+      'apps/admin/src/pages/users/**',
+      'apps/admin/src/pages/brand-new/**',
+      'apps/admin/src/pages/{app-versions,withdrawals}/**',
+    ]) {
+      expect(riskOfPath(glob, map, cfg).risk, glob).toBe('RV2');
+    }
+    // The changed file itself is judged by the rules, inside a plain subtree too.
+    for (const file of ['withdrawals/List.tsx', 'x/adjustments.ts']) {
+      expect(riskOfPath(`apps/admin/src/pages/app-versions/${file}`, map, cfg).risk, file).toBe(
+        'RV2',
+      );
+    }
+    expect(
+      riskOfPaths(
+        ['apps/admin/src/pages/app-versions/**', 'apps/admin/src/texts/app-versions.ts'],
+        map,
+        cfg,
+      ).risk,
+    ).toBe('RV1');
+  });
+
+  it('CT-06flow: another RV2 rule still raises a plain subtree', () => {
+    const custom: RiskMap = {
+      version: 1,
+      rules: [
+        {
+          path: 'apps/admin/src/**/secret/**',
+          risk: 'RV2',
+          impl: 'claude',
+          tester: 'codex',
+          review: 'claude+codex',
+        },
+        { path: 'apps/admin/**', risk: 'RV1', impl: 'claude', tester: 'codex', review: 'codex' },
+      ],
+    };
+    expect(riskOfPath('apps/admin/src/pages/app-versions/**', custom, cfg).risk).toBe('RV2');
   });
 
   it('marks globs that target a protected area', () => {

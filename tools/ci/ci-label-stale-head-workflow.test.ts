@@ -1422,7 +1422,11 @@ function gatePasses(
 ): { pass: boolean; out: string } {
   const github = prGithub('labeled', '/w');
   const needs = labelNeeds(result, outputs);
-  const all: Needs = { ...needs, 'guard-git': { result: 'success', outputs: {} } };
+  const all: Needs = {
+    ...needs,
+    'guard-git': { result: 'success', outputs: {} },
+    'verify-frontend': { result: 'skipped', outputs: {} },
+  };
   for (const j of VERIFY_JOBS) {
     all[j] = { result: jobRuns(j, needs, github) ? 'success' : 'skipped', outputs: {} };
   }

@@ -359,7 +359,7 @@ it.each(TAIL_STEP_NAMES.map((name) => ({ name })))(
 );
 
 it.each(TAIL_RUNS.map((command) => ({ command })))(
-  '[CT-06zzzzq] `$command` runs in verify-int-4 only, once',
+  '[CT-06zzzzq] `$command` runs in verify-int-4 only, once (browser and smoke also in verify-frontend, which replaces it on the light path)',
   ({ command }) => {
     const where: string[] = [];
     for (const job of jobIds()) {
@@ -368,7 +368,9 @@ it.each(TAIL_RUNS.map((command) => ({ command })))(
       for (const s of steps(job))
         for (const c of commandLines(s.run)) if (c === command) where.push(job);
     }
-    expect(where).toEqual([LIGHTEST_JOB]);
+    expect(where).toEqual(
+      command === 'pnpm db:check' ? [LIGHTEST_JOB] : [LIGHTEST_JOB, 'verify-frontend'],
+    );
   },
 );
 
@@ -456,7 +458,7 @@ it('[CT-06zzzzq] ci-gate needs verify-int-1 … -6 and no other int job', () => 
   const needs = listItems(entry(requireJob('ci-gate'), 'needs', 4));
   expect(needs.filter((j) => j.startsWith('verify-int')).sort()).toEqual([...INT_JOBS].sort());
   expect(new Set(needs)).toEqual(
-    new Set([...VERIFY_JOBS, 'guard-git', 'verify-reuse', 'ledger-only-detect']),
+    new Set([...VERIFY_JOBS, 'verify-frontend', 'guard-git', 'verify-reuse', 'ledger-only-detect']),
   );
 });
 
@@ -475,7 +477,7 @@ it('[CT-06zzzzq] ci-gate Summarise reads INT1 … INT6 from verify-int-1 … -6,
     const v = `INT${String(i)}`;
     expect(s.env[v]).toBe(`\${{ needs.verify-int-${String(i)}.result }}`);
     expect(lines, v).toContain(
-      `[ "$${v}" = success ] || reused "$${v}" || ledger_only "$${v}" || exit 1`,
+      `[ "$${v}" = success ] || reused "$${v}" || ledger_only "$${v}" || light "$${v}" || exit 1`,
     );
     const echo = lines.find((l) => l.startsWith('echo '));
     expect(echo ?? '', `the summary line shows verify-int-${String(i)}`).toContain(
@@ -494,6 +496,9 @@ function runGate(results: Record<string, string>): { status: number | null; out:
     'needs.ledger-only-detect.result': 'success',
     [`needs.ledger-only-detect.${['outputs', 'only'].join('.')}`]: 'false',
     'needs.guard-git.result': 'success',
+    'needs.ledger-only-detect.outputs.frontend': 'false',
+    'needs.verify-reuse.outputs.delta': '',
+    'needs.verify-frontend.result': 'skipped',
   };
   for (const j of VERIFY_JOBS) values[`needs.${j}.result`] = results[j] ?? 'success';
   const env: Record<string, string> = {};

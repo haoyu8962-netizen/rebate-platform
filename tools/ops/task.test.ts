@@ -7,6 +7,7 @@ import {
   batchRisk,
   checkTask,
   checkTasks,
+  completedRefsProblems,
   computeRefsHash,
   CONTRACT_GENERATED,
   CONTRACT_GENERATED_EXEMPT,
@@ -16,12 +17,14 @@ import {
   missingContractGenerated,
   readTaskText,
   showTask,
+  taskDelivery,
   taskNotices,
 } from './task.ts';
 import type { CheckOptions, RiskReport } from './task.ts';
 import {
   CLI_TIMEOUT,
   fixedRisk,
+  fixtureGit,
   memorySpec,
   removeDir,
   runCli,
@@ -1555,6 +1558,143 @@ it('[approvals 36] tester: claude-independent passes check on a new ledger; RV2 
   expect(checkTask('X1-01r', opts('RV1')).join('\n')).toContain(
     'test_paths: required for a task with a rule-test author (tester: claude-independent)',
   );
+});
+
+it('[CT-06flow] a done or void task keeps the version it was accepted against; an open one is held to SPEC_REF; the shape is checked for all', () => {
+  const own = scratchDir('task-accepted');
+  const o: CheckOptions = { root: own, spec, risk: fixedRisk('RV1') };
+  const stale = '\n  BR-DEMO-01: aaaaaaaaaaaa\n  BR-GONE-09: bbbbbbbbbbbb';
+  const write = (status: string, refsHash: string): void =>
+    writeFiles(own, {
+      'ops/tasks/X1-01.yaml': good({
+        type: 'sync',
+        impl: 'claude',
+        tester: 'none',
+        refs: '[BR-DEMO-01, BR-GONE-09]',
+        refs_hash: refsHash,
+        status,
+      }),
+    });
+  try {
+    for (const status of ['done', 'void']) {
+      write(status, stale);
+      expect(checkTask('X1-01', o)).toEqual([]);
+      expect(checkTasks([], o)).toEqual([{ id: 'X1-01', problems: [] }]);
+      write(status, '\n  BR-DEMO-01: nothexdigits\n  BR-OTHER-01: bbbbbbbbbbbb');
+      expect(checkTask('X1-01', o)).toEqual([
+        'refs_hash: BR-DEMO-01 is nothexdigits, not 12 hex digits',
+        'refs_hash: missing entry for BR-GONE-09',
+        'refs_hash: BR-OTHER-01 is not listed in refs',
+      ]);
+    }
+    write('todo', stale);
+    const open = checkTask('X1-01', o).join('\n');
+    expect(open).toContain('(task is stale)');
+    expect(open).toContain('BR-GONE-09: not found');
+  } finally {
+    removeDir(own);
+  }
+});
+
+it(
+  '[CT-06flow] a task the branch turns into done is still held to SPEC_REF; done tasks it leaves alone are not',
+  () => {
+    const own = scratchDir('task-completed');
+    const ledger = (id: string, status: string, hash: string): string =>
+      good({
+        id,
+        impl: 'claude',
+        tester: 'none',
+        status,
+        refs_hash: `\n  BR-DEMO-01: ${hash}`,
+      });
+    const OLD = 'aaaaaaaaaaaa';
+    try {
+      writeFiles(own, {
+        'ops/tasks/X1-01.yaml': ledger('X1-01', 'todo', OLD),
+        'ops/tasks/X1-01a.yaml': ledger('X1-01a', 'todo', HASH),
+        'ops/tasks/X1-01b.yaml': ledger('X1-01b', 'done', OLD),
+        'ops/tasks/X1-01c.yaml': ledger('X1-01c', 'done', HASH),
+      });
+      fixtureGit(own, ['init', '-q', '-b', 'main']);
+      fixtureGit(own, ['add', '-A']);
+      fixtureGit(own, ['commit', '-q', '-m', 'fixture']);
+      fixtureGit(own, ['checkout', '-q', '-b', 'task/X1-01']);
+      expect(completedRefsProblems(own, 'main', spec)).toEqual([]);
+
+      writeFiles(own, {
+        'ops/tasks/X1-01.yaml': ledger('X1-01', 'done', OLD),
+        'ops/tasks/X1-01a.yaml': ledger('X1-01a', 'done', HASH),
+        // Only its pull request number is filled in: the accepted version is the same.
+        'ops/tasks/X1-01b.yaml': ledger('X1-01b', 'done', OLD).replace('pr: null', 'pr: 7'),
+      });
+      const only = [expect.stringMatching(/^ops\/tasks\/X1-01\.yaml: .*\(task is stale\)$/)];
+      expect(completedRefsProblems(own, 'main', spec)).toEqual(only);
+      // The same once committed; and a done task whose hash is rewritten is compared again.
+      fixtureGit(own, ['add', '-A']);
+      fixtureGit(own, ['commit', '-q', '-m', 'done']);
+      expect(completedRefsProblems(own, 'main', spec)).toEqual(only);
+      writeFiles(own, {
+        'ops/tasks/X1-01.yaml': ledger('X1-01', 'done', HASH),
+        'ops/tasks/X1-01c.yaml': ledger('X1-01c', 'done', 'cccccccccccc'),
+        // Added as done in one step.
+        'ops/tasks/X1-01d.yaml': ledger('X1-01d', 'done', OLD),
+      });
+      expect(completedRefsProblems(own, 'main', spec)).toEqual([
+        expect.stringMatching(/^ops\/tasks\/X1-01c\.yaml: .*stale/),
+        expect.stringMatching(/^ops\/tasks\/X1-01d\.yaml: .*stale/),
+      ]);
+      expect(() => completedRefsProblems(own, 'no-such-ref', spec)).toThrow(/no merge base/);
+    } finally {
+      removeDir(own);
+    }
+  },
+  CLI_TIMEOUT,
+);
+
+it('[CT-06flow] a plain impl task may name either model and tester: none; sensitive paths, other types and declared protected paths stay strict', () => {
+  const HELP = 'apps/h5/src/entries/app/pages/help/**';
+  const TESTS = 'test/spec/frontend/h5-help/**';
+  // The frontend tests are RV2 by their place, as in ops/risk-map.yaml.
+  const risk = (paths: readonly string[]): RiskReport => {
+    const of = (p: string): 'RV1' | 'RV2' => (/^(test|db)\/|ledger/.test(p) ? 'RV2' : 'RV1');
+    return {
+      risk: paths.some((p) => of(p) === 'RV2') ? 'RV2' : 'RV1',
+      ask: false,
+      paths: paths.map((path) => ({ path, risk: of(path), rule: null, protected: null })),
+    };
+  };
+  const own = scratchDir('task-plain');
+  const check = (fields: Record<string, string>): string => {
+    writeFiles(own, {
+      'ops/tasks/X1-01.yaml': good({
+        impl: 'codex',
+        tester: 'none',
+        paths: `\n  - '${HELP}'\n  - '${TESTS}'`,
+        ...fields,
+      }),
+    });
+    return checkTask('X1-01', { root: own, spec, risk }).join('\n');
+  };
+  try {
+    expect(check({})).toBe('');
+    expect(taskDelivery(loadTask('X1-01', own))).toBe('ordinary');
+    expect(check({ impl: 'claude' })).toBe('');
+
+    expect(check({ paths: "\n  - 'apps/api/src/modules/ledger/**'" })).toContain(
+      'impl: must be claude',
+    );
+    expect(check({ impl: 'claude', paths: `\n  - '${HELP}'\n  - 'db/migrations/**'` })).toContain(
+      'RV2 tasks need a rule-test author',
+    );
+    expect(check({ type: 'sync' })).toContain('impl: must be claude');
+    expect(check({ protected_paths: "\n  - 'turbo.json'" })).toContain('impl: must be claude');
+    // A rule-test author keeps the split of the strict flow.
+    expect(check({ tester: 'claude' })).toContain('impl: must be claude');
+    expect(taskDelivery(loadTask('X1-01', own))).toBe('strict');
+  } finally {
+    removeDir(own);
+  }
 });
 
 // CT-06zzzzzi (D10-1662): a file-level support entry (scope: support) may name a shared fixture

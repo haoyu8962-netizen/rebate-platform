@@ -8,10 +8,13 @@
 // - `id`, `type` and `title` may not change (a change of scope is a new task with a new id);
 // - `status: done` may not go back to todo (it may become `void`, D10-190), and `status: void`
 //   may not become anything else;
+// - a task that is `done` or `void` there keeps the values of `refs` and `refs_hash`: they record
+//   the planning version it was accepted against (CT-06flow). Their order is free;
 // - the file may not be deleted or renamed (ops/tasks never lost a file; fail-closed).
-// Everything else is free: status forward, `pr`, `paths`, `test_paths`, `refs`, `refs_hash`,
-// `deps`, `accept`, `mechanical_paths`, `red_exempt` (CT-06r), and the comment lines. A side that cannot be parsed
-// fails (the comparison cannot be made; task.ts check keeps the base parseable).
+// Everything else is free: status forward, `pr`, `paths`, `test_paths`, `deps`, `accept`,
+// `mechanical_paths`, `red_exempt` (CT-06r), the `refs` and `refs_hash` of a todo task, and the
+// comment lines. A side that cannot be parsed fails (the comparison cannot be made; task.ts check
+// keeps the base parseable).
 // - on a task/<id> branch, no other task's existing file changes at all (规划/11 §7.3 row 26: a
 //   ledger rides its own task's pull request, and only that one); new files may be added.
 // Nothing waives these problems: guard-git lists them next to the path guard.
@@ -44,6 +47,17 @@ function parse(text: string, path: string): { task: TaskFile } | { error: string
   }
 }
 
+/** The fields of the accepted planning version that differ, order aside (CT-06flow). */
+function changedVersionFields(before: TaskFile, after: TaskFile): string[] {
+  const refs = (t: TaskFile): string => JSON.stringify([...t.refs].sort());
+  const hashes = (t: TaskFile): string =>
+    JSON.stringify(Object.entries(t.refs_hash).sort(([a], [b]) => (a < b ? -1 : 1)));
+  return [
+    ...(refs(before) === refs(after) ? [] : ['refs']),
+    ...(hashes(before) === hashes(after) ? [] : ['refs_hash']),
+  ];
+}
+
 /**
  * The problems of one existing task file changed from `before` to `after` (both parseable
  * texts), or none. Exported for the unit tests; `ledgerOverwriteProblems` is the entry point.
@@ -60,11 +74,22 @@ export function compareLedger(path: string, before: TaskFile, after: TaskFile): 
     (before.status === 'done' && after.status === 'todo') ||
     (before.status === 'void' && after.status !== 'void');
   if (reverted) details.push(`status ${before.status} → ${after.status}`);
-  if (details.length === 0) return [];
   const what = details.join('；');
   if (before.status === 'done' || before.status === 'void') {
-    return [`${path}: ${before.id} 已存在且为 ${before.status}，新任务请换编号（${what}）`];
+    const problems: string[] = [];
+    const task = `${path}: ${before.id}`;
+    if (details.length > 0) {
+      problems.push(`${task} 已存在且为 ${before.status}，新任务请换编号（${what}）`);
+    }
+    const version = changedVersionFields(before, after);
+    if (version.length > 0) {
+      problems.push(
+        `${task} 已为 ${before.status}，不得改 ${version.join(' / ')}：保留验收当时的规划版本`,
+      );
+    }
+    return problems;
   }
+  if (details.length === 0) return [];
   return [
     `${path}: ${before.id} 已存在（status ${before.status}），不得改 ${FROZEN_FIELDS.join(' / ')}；` +
       `改范围请换编号，补充字段请保留这三项（${what}）`,

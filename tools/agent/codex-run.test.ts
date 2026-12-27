@@ -1234,6 +1234,78 @@ it('review type follows the risk level: RV2 defaults to money and refuses genera
 });
 
 it(
+  '[CT-06flow] a plain change gets the general review whatever the place of its tests; a sensitive one, and a strict task not on main, stay money',
+  LONG,
+  () => {
+    const fx = fixture('review-delivery');
+    const ops = join(fx.trusted, 'tools', 'ops');
+    const ledger = (risk: string | null): void =>
+      writeStub(join(ops, 'task.ts'), 'task', [
+        risk === null
+          ? { when: ['show'], exit: 1 }
+          : {
+              when: ['show'],
+              stdout: JSON.stringify({ id: TASK, type: 'impl', risk, tester: 'none' }),
+            },
+      ]);
+    const plan = (tier: string, declared: string, risk: string): void =>
+      writeStub(join(ops, 'delivery-plan.ts'), 'plan', [
+        {
+          stdout: JSON.stringify({
+            id: TASK,
+            type: 'impl',
+            impl: 'codex',
+            tester: 'none',
+            refs: ['BR-DEMO-01'],
+            paths: ['apps/h5/src/components/base/**'],
+            risk,
+            delivery: { tier, declared },
+          }),
+        },
+      ]);
+    const review = (...extra: string[]): RunResult =>
+      codexRun(fx, ['review', TASK, '--base', fx.baseSha, '--dry-run', ...extra]);
+    const typeOf = (res: RunResult): string | undefined => {
+      expect(res.status, res.stderr).toBe(0);
+      return /- Review type: ([a-z-]+)/.exec(decodeDryRun(res.stdout).join('\n'))?.[1];
+    };
+
+    // The ledger on main is RV2 only because its paths name a new frontend test.
+    ledger('RV2');
+    plan('ordinary', 'ordinary', 'RV1');
+    expect(typeOf(review())).toBe('general');
+    expect(typeOf(review('--review-type', 'general'))).toBe('general');
+    expect(stubCalls(fx, 'plan')[0]).toEqual(['plan', TASK, '--worktree', fx.worktree, '--json']);
+    // Not on main yet: the ledger of the worktree gives the scope too.
+    ledger(null);
+    const fresh = review();
+    expect(typeOf(fresh)).toBe('general');
+    expect(decodeDryRun(fresh.stdout).join('\n')).toContain('BR-DEMO-01');
+    plan('strict', 'strict', 'RV2');
+    expect(typeOf(review())).toBe('money');
+
+    // Announced plain, but a sensitive file changed: raised, and general is refused.
+    ledger('RV1');
+    plan('strict', 'ordinary', 'RV2');
+    expect(typeOf(review())).toBe('money');
+    expect(review('--review-type', 'general').status).toBe(2);
+    // A strict task on main is decided by that ledger alone.
+    plan('strict', 'strict', 'RV2');
+    expect(typeOf(review())).toBe('general');
+    ledger('RV2');
+    plan('strict', 'strict', 'RV1');
+    expect(typeOf(review())).toBe('money');
+
+    // The ledger of the worktree never names the author for a spec-test review.
+    ledger(null);
+    plan('ordinary', 'ordinary', 'RV1');
+    const spec = review('--review-type', 'spec-test');
+    expect(spec.status).toBe(2);
+    expect(spec.stderr).toContain('the rule-test author is unknown');
+  },
+);
+
+it(
   '[ops/approvals.yaml id 27 / id 52] review effort: default medium, CODEX_REVIEW_EFFORT, impl stays high',
   LONG,
   () => {

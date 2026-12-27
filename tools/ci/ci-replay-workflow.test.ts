@@ -56,8 +56,14 @@ const VERIFY_JOBS = [
   'verify-int-5',
   'verify-int-6',
 ];
-/** ci-gate's needs on main, in file order. */
-const MAIN_GATE_NEEDS = [...VERIFY_JOBS, 'guard-git', 'verify-reuse', 'ledger-only-detect'];
+/** ci-gate's needs on main, in file order (verify-frontend since CT-06flow). */
+const MAIN_GATE_NEEDS = [
+  ...VERIFY_JOBS,
+  'verify-frontend',
+  'guard-git',
+  'verify-reuse',
+  'ledger-only-detect',
+];
 /** The env names of ci-gate's Summarise on main. */
 const MAIN_SUMMARISE_ENV = [
   'STATIC',
@@ -77,12 +83,15 @@ const MAIN_SUMMARISE_ENV = [
   'INT4',
   'INT5',
   'INT6',
+  'FRONTEND',
   'GUARD',
   'REUSE_RESULT',
   'REUSE',
+  'DELTA',
   'EVENT',
   'LEDGER_RESULT',
   'LEDGER_ONLY',
+  'FRONTEND_ONLY',
 ];
 
 // --- line-based YAML helpers (as in ci-concurrency-workflow.test.ts) ----------------------------

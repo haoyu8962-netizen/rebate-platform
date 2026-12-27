@@ -109,6 +109,65 @@ describe('compareLedger', () => {
     expect(compareLedger(PATH, parse(DONE), parse(filled))).toEqual([]);
   });
 
+  describe('CT-06flow: the accepted planning version of a finished task', () => {
+    const versioned = (text: string, refs: string, hashes: string[]): string =>
+      replace(
+        replace(text, 'refs: []', `refs: ${refs}`),
+        'refs_hash: {}',
+        ['refs_hash:', ...hashes.map((h) => `  ${h}`)].join('\n'),
+      );
+    const A = 'BR-CT-01: aaaaaaaaaaaa';
+    const B = 'BR-CT-02: bbbbbbbbbbbb';
+    const VOID = replace(DONE, 'status: done\n', 'status: void\n');
+
+    it.each([
+      ['done', DONE],
+      ['void', VOID],
+    ])('a %s task keeps the values of refs and refs_hash', (status, text) => {
+      const before = parse(versioned(text, '[BR-CT-01, BR-CT-02]', [A, B]));
+      const refused = (fields: string) => [
+        `${PATH}: F1-09i 已为 ${status}，不得改 ${fields}：保留验收当时的规划版本`,
+      ];
+      const compare = (refs: string, hashes: string[]) =>
+        compareLedger(PATH, before, parse(versioned(text, refs, hashes)));
+      // Re-hashed after the planning text moved on.
+      expect(compare('[BR-CT-01, BR-CT-02]', [A, 'BR-CT-02: cccccccccccc'])).toEqual(
+        refused('refs_hash'),
+      );
+      expect(compare('[BR-CT-01, BR-CT-02]', [A])).toEqual(refused('refs_hash'));
+      expect(compare('[BR-CT-01]', [A, B])).toEqual(refused('refs'));
+      expect(compare('[BR-CT-01]', [A])).toEqual(refused('refs / refs_hash'));
+      expect(compareLedger(PATH, before, parse(text))).toEqual(refused('refs / refs_hash'));
+      // Another order of the same values is the same version.
+      expect(compare('[BR-CT-02, BR-CT-01]', [B, A])).toEqual([]);
+    });
+
+    it('voiding a done task or filling in its pr is fine, but not with a new hash', () => {
+      const before = parse(versioned(DONE, '[BR-CT-01]', [A]));
+      const filled = replace(versioned(DONE, '[BR-CT-01]', [A]), 'pr: 717', 'pr: 718');
+      expect(compareLedger(PATH, before, parse(filled))).toEqual([]);
+      expect(compareLedger(PATH, before, parse(versioned(VOID, '[BR-CT-01]', [A])))).toEqual([]);
+      const rehashed = versioned(VOID, '[BR-CT-01]', ['BR-CT-01: cccccccccccc']);
+      expect(compareLedger(PATH, before, parse(rehashed))).toHaveLength(1);
+    });
+
+    it('a todo task may correct them, also in the change that marks it done', () => {
+      const before = parse(versioned(TODO, '[BR-CT-01]', [A]));
+      for (const text of [TODO, DONE]) {
+        const after = parse(versioned(text, '[BR-CT-02]', [B]));
+        expect(compareLedger(PATH, before, after)).toEqual([]);
+      }
+    });
+
+    it('is reported next to a revert, not instead of it', () => {
+      const before = parse(versioned(DONE, '[BR-CT-01]', [A]));
+      const problems = compareLedger(PATH, before, parse(TODO));
+      expect(problems).toHaveLength(2);
+      expect(problems[0]).toContain('status done → todo');
+      expect(problems[1]).toContain('不得改 refs / refs_hash');
+    });
+  });
+
   it('a done task may not go back to todo, even with everything else unchanged', () => {
     const reverted = replace(DONE, 'status: done\n', 'status: todo\n');
     expect(compareLedger(PATH, parse(DONE), parse(reverted))).toEqual([

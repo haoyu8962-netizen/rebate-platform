@@ -1797,17 +1797,38 @@ const GATE_VARS: [string, VerifyJob][] = [
 // Spelled from its parts: test-guard (no-skip-only) matches the dot-only text.
 const LEDGER_OUTPUT = ['needs.ledger-only-detect.outputs', 'only'].join('.');
 
-/** The decision lines of Summarise as they were before CT-06zzzzf (comments and echo left out). */
+/**
+ * The decision lines of Summarise (comments and echo left out): as before CT-06zzzzf, plus the light
+ * paths of CT-06flow (`light`, the FRONTEND line), whose cases are in ci-frontend-workflow.test.ts.
+ */
 const GATE_DECISION = [
   'reused() { [ "$REUSE_RESULT" = success ] && [ "$REUSE" = true ] && [ "$1" = skipped ]; }',
   'ledger_only() {',
   '[ "$EVENT" = pull_request ] && [ "$LEDGER_RESULT" = success ] &&',
   '[ "$LEDGER_ONLY" = true ] && [ "$1" = skipped ]',
   '}',
-  ...GATE_VARS.map(([v]) =>
+  'light() {',
+  '[ "$1" = skipped ] || return 1',
+  'case "$EVENT" in',
+  'pull_request)',
+  '[ "$LEDGER_RESULT" = success ] && [ "$FRONTEND_ONLY" = true ] && [ "$FRONTEND" = success ]',
+  ';;',
+  'push)',
+  '[ "$REUSE_RESULT" = success ] || return 1',
+  '[ "$DELTA" = ledger ] || { [ "$DELTA" = frontend ] && [ "$FRONTEND" = success ]; }',
+  ';;',
+  '*) return 1 ;;',
+  'esac',
+  '}',
+  ...GATE_VARS.flatMap(([v]) =>
     v === 'STATIC'
-      ? `[ "$${v}" = success ] || reused "$${v}" || exit 1`
-      : `[ "$${v}" = success ] || reused "$${v}" || ledger_only "$${v}" || exit 1`,
+      ? [
+          `[ "$${v}" = success ] || reused "$${v}" || exit 1`,
+          '[ "$FRONTEND" = success ] || [ "$FRONTEND" = skipped ] || exit 1',
+        ]
+      : [
+          `[ "$${v}" = success ] || reused "$${v}" || ledger_only "$${v}" || light "$${v}" || exit 1`,
+        ],
   ),
   'if [ "$EVENT" = pull_request ]; then',
   '[ "$GUARD" = success ] || exit 1',
@@ -1830,7 +1851,7 @@ it('[CT-06zzzzf] ci-gate keeps if: always(), its needs, the Summarise env and th
     .filter((l) => l.startsWith('- '))
     .map((l) => l.slice(2).trim());
   expect(new Set(needs)).toEqual(
-    new Set([...VERIFY_JOBS, 'guard-git', 'verify-reuse', 'ledger-only-detect']),
+    new Set([...VERIFY_JOBS, 'verify-frontend', 'guard-git', 'verify-reuse', 'ledger-only-detect']),
   );
   const s = summarise();
   const expectedEnv: Record<string, string> = {};
@@ -1841,6 +1862,9 @@ it('[CT-06zzzzf] ci-gate keeps if: always(), its needs, the Summarise env and th
   expectedEnv['EVENT'] = '${{ github.event_name }}';
   expectedEnv['LEDGER_RESULT'] = '${{ needs.ledger-only-detect.result }}';
   expectedEnv['LEDGER_ONLY'] = `\${{ ${LEDGER_OUTPUT} }}`;
+  expectedEnv['FRONTEND'] = '${{ needs.verify-frontend.result }}';
+  expectedEnv['DELTA'] = '${{ needs.verify-reuse.outputs.delta }}';
+  expectedEnv['FRONTEND_ONLY'] = '${{ needs.ledger-only-detect.outputs.frontend }}';
   expect(s.env).toEqual(expectedEnv);
   const decision = (s.run ?? '')
     .split('\n')
@@ -2018,6 +2042,9 @@ it.each(GATES)('[CT-06zzzzf] ci-gate Summarise: $name -> pass=$pass', (g) => {
   env['EVENT'] = g.event;
   env['LEDGER_RESULT'] = g.ledger[0];
   env['LEDGER_ONLY'] = g.ledger[1];
+  env['FRONTEND'] = 'skipped';
+  env['DELTA'] = '';
+  env['FRONTEND_ONLY'] = '';
   const res = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', s.run ?? ''], {
     encoding: 'utf8',
     env: { PATH: process.env['PATH'] ?? '', ...env },
