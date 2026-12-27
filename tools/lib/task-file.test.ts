@@ -78,6 +78,8 @@ describe('parseTaskFile', () => {
       red_exempt_outside: [],
       red_exempt_rows: [],
       modify_existing: [],
+      protected_paths: [],
+      owner_approval: null,
       renames: [],
       expected_values: [],
       tester: 'claude',
@@ -329,6 +331,33 @@ describe('parseTaskFile', () => {
     expect(messageOf(many(301), 'B2-02a.yaml')).toContain(
       'red_exempt_rows: 301 entries, the limit is 300 (CT-06zzze;',
     );
+  });
+
+  it('protected_paths, owner_approval and modify_existing files: what the workflow reads as text is what YAML says', () => {
+    const at = (extra: string) => EXAMPLE.replace('tester: claude', `tester: claude\n${extra}`);
+    const good = parseTaskFile(
+      at('protected_paths:\n  - turbo.json # why\nowner_approval: 12'),
+      'B2-02a.yaml',
+    );
+    expect(good).toMatchObject({ protected_paths: ['turbo.json'], owner_approval: 12 });
+    const hidden = [
+      'modify_existing:',
+      '  - file: test/spec/a/a.test.ts',
+      "    test: '[AC-1] a'",
+      '    reason: tighten_only',
+      '    ruling: D10-1',
+      '    note: |',
+      '      why this frozen test changes',
+      '      file: test/spec/payout/b.test.ts',
+    ].join('\n');
+    for (const [extra, want] of [
+      [hidden, 'modify_existing: one "file: <path>" line per entry'],
+      ['protected_paths: [turbo.json]', 'protected_paths: must be a block list'],
+      ['protected_paths:\n  - tools/**', 'is too wide'],
+      ["owner_approval: '12a'", 'owner_approval: must be the id'],
+    ] as const) {
+      expect(messageOf(at(extra), 'B2-02a.yaml'), extra).toContain(want);
+    }
   });
 
   it('[CT-06zzzg] modify_existing: file / test / reason / ruling / note, optional, every malformed entry refused, never also exempt, the cap shared with red_exempt', () => {

@@ -12,7 +12,9 @@
 // Everything else is free: status forward, `pr`, `paths`, `test_paths`, `refs`, `refs_hash`,
 // `deps`, `accept`, `mechanical_paths`, `red_exempt` (CT-06r), and the comment lines. A side that cannot be parsed
 // fails (the comparison cannot be made; task.ts check keeps the base parseable).
-// No owner label waives these problems: guard-git lists them next to the path guard.
+// - on a task/<id> branch, no other task's existing file changes at all (规划/11 §7.3 row 26: a
+//   ledger rides its own task's pull request, and only that one); new files may be added.
+// Nothing waives these problems: guard-git lists them next to the path guard.
 import type { Change } from '../../lib/git.ts';
 import { parseTaskFile } from '../../lib/task-file.ts';
 import type { TaskFile } from '../../lib/task-file.ts';
@@ -115,4 +117,18 @@ export function ledgerOverwriteProblems(changes: readonly Change[], sides: Ledge
     problems.push(...compareLedger(change.path, before.task, after.task));
   }
   return problems;
+}
+
+/** On the branch of `taskId`: the existing ledgers of other tasks that `changes` touch. */
+export function otherLedgerProblems(changes: readonly Change[], taskId: string): string[] {
+  return changes.flatMap((change) => {
+    const path = change.oldPath ?? change.path;
+    const id = LEDGER_FILE.exec(path)?.[1];
+    if (id === undefined || id === taskId || change.status === 'A' || change.status === '?') {
+      return [];
+    }
+    return [
+      `${path}: task/${taskId} 的 PR 只准改自己的台账，不得改 ${id} 的（规划/11 §7.3 第 26 项）`,
+    ];
+  });
 }

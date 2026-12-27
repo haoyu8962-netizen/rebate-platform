@@ -22,8 +22,7 @@
 // its change through; a removal or a rename is a problem, named by its original path. A rename is
 // judged by its original path only: a file moved into the class 1 paths from elsewhere counts as
 // an addition (money-codex r1 S1; land judges both sides, unchanged). Unlike land
-// it reads no evidence file (absent or invalid alike), does not look up the owner approval label
-// (declared entries are judged as if approved and a note says the label is checked at land) and
+// it reads no evidence file (absent or invalid alike) and
 // does not judge the risk level, reviews, runs or trees. A declared file unchanged in the range
 // gets a note. Output { task, base, spec, problems, notes } (--json: one line; otherwise text
 // ending with `evidence shape: N problem(s)`); exit 1 with a problem, 0 without, 2 on usage
@@ -119,13 +118,10 @@
 //              change more outside the tests: the file is judged whole, the confirmation is still
 //              asked — one more confirmation, never a looser check).
 //              The expected list is unchanged by them (such a file still needs a red test).
-//              Declared changes of frozen tests (CT-06zzzg, D10-701): a trusted ledger with
+//              Declared changes of frozen tests (CT-06zzzg, D10-701): a ledger with
 //              `modify_existing` (frozen tests the task only tightens or de-flakes, green before
 //              and after, or rewrites for a changed BR, rule_change; red-check lets them pass
-//              green) needs, whatever its tester, ① the owner's
-//              approval label owner-approved-<head 12> on the PR head (the same label check as the
-//              waiver below, looked up only with --pr-number: without it, or when the lookup fails,
-//              the entries do not apply and the check fails); ② an evidence `modify_existing` list,
+//              green) needs, whatever its tester, an evidence `modify_existing` list,
 //              one record per ledger entry in ledger order — file, test, reason, the block's raw
 //              text at the merge base (`before`) and at the head (`after`), both compared character
 //              for character with the blocks tools/guard/lib/test-blocks.ts compareModifiedBlocks
@@ -141,7 +137,7 @@
 //              same `mutation` as rule_change and `overturned` and `basis` exactly as the ledger
 //              entry's, never `br` or `loops` (overturned / basis on another reason's record are
 //              refused; a money or attribution test never gets here, parseTaskFile refuses such a
-//              ledger); a record too many or too few is refused. With the label, a listed file that changed after
+//              ledger); a record too many or too few is refused. A listed file that changed after
 //              spec_commit (modified, not removed or renamed) is no longer a class 1 hit when every
 //              difference between its spec_commit and head content lies inside the declared
 //              blocks (compareModifiedBlocks: the code outside the tests and every other test
@@ -220,13 +216,11 @@
 //              (a null value too) and any other mode are refused. An unreadable switch is refused;
 //              without the file `longrun` is judged as before. Known limit: no network, so a job
 //              or a log that does not exist is not found out.
-//              Owner waiver (owner decision 2026-10-02, ops/approvals.yaml id 12): on a branch
-//              that is not task/<id> (test-change and gate-change PRs), the evidence file is
-//              not required when the PR carries a valid owner approval label for the head (the
-//              label check of the protected-paths workflow, tools/guard/lib/owner-approval.mjs;
-//              looked up only with --pr-number) AND no changed path is a money / attribution
-//              implementation path (MONEY_PATHS). Touching one keeps the requirement exactly as
-//              before. Task branches are never waived.
+//              Light changes (owner decision 2026-12-25, 规划/11 §7.3 row 18; before: an owner
+//              approval label): on a branch that is not task/<id>, no evidence file is required
+//              when every changed RV2 path speaks for itself (lightProblem): a rule-test file that
+//              is only added, ops/approvals.yaml that only gains entries at its end, SPEC_REF moved
+//              from one commit id to another. Any other RV2 change needs a task branch.
 //   Migration rename hotfix (ops/approvals.yaml id 32): on branch fix/migration-<NNNN>-collision a
 //              change that only renames colliding migrations exactly (and replaces their file names
 //              in non-SQL text and db/schema.sql) needs no task branch and no evidence file; the
@@ -278,14 +272,18 @@ import type { BaselineReader } from '../guard/lib/red-check.ts';
 import { matchesAny } from '../lib/glob.ts';
 import { loadProtected, splitFragment } from '../guard/lib/protected.ts';
 import type { ProtectedConfig } from '../guard/lib/protected.ts';
-import { ownerApprovalFromEnv } from '../guard/lib/owner-approval-env.ts';
-import type { OwnerApproval } from '../guard/lib/owner-approval-env.ts';
+import {
+  APPROVALS_FILE,
+  SPEC_REF_FILE,
+  movesSpecRef,
+  onlyAppends,
+} from '../guard/lib/declared-release.mjs';
 import { loadRiskMap, riskOfPaths } from '../guard/lib/risk.ts';
 import { COMMIT_ID, isAncestor } from '../guard/lib/spec-base.ts';
 import type { RiskLevel } from '../guard/lib/risk.ts';
 
 // Money and attribution implementation paths (owner decision 2026-10-02): a PR touching any of
-// them needs the evidence file even with an owner approval label; matched case-insensitively.
+// them needs the evidence file on any branch; matched case-insensitively.
 // Since CT-06zzzzzh (D10-1597) the one list lives in tools/lib/task-file.ts (a ruling_correction
 // entry may not name a money or attribution test, a superset of it); re-exported here under the
 // same name for the existing importers.
@@ -340,7 +338,7 @@ function migrationNumbers(prDir: string, ref: string): { numbers: number[]; bad:
  *   money / attribution implementation path) whose head content is exactly its base content with
  *   every renamed file name replaced by its new name (a file-name reference, nothing else).
  * Then no task branch and no evidence file are required. guard-git and protected-paths are
- * unchanged: db/migrations stays a protected path and needs the owner approval label.
+ * unchanged: db/migrations stays a protected path (declared-release.mjs releases the pure rename).
  */
 export function migrationRename(
   prDir: string,
@@ -470,18 +468,13 @@ export type EvidenceReport = {
   evidence_file: string | null;
   problems: string[];
   notices: string[];
-  /** RV2 on a non-task branch touching no MONEY_PATHS: an owner approval would waive evidence. */
-  waivable: boolean;
-  /** The evidence requirement was waived by the owner approval. */
+  /** An RV2 change on a non-task branch that needs no evidence file (lightProblem). */
   waived: boolean;
   /** Changed paths that are money / attribution implementation paths. */
   money_paths: string[];
   /** A pure migration rename hotfix (ops/approvals.yaml id 32): no task branch, no evidence. */
   migration_rename: boolean;
-  /**
-   * CT-06zzzg (D10-701): the trusted ledger declares modify_existing, so the owner approval of the
-   * head decides (main looks it up with --pr-number, as for the waiver).
-   */
+  /** The task ledger declares modify_existing (the name predates 2026-12-25: a label decided). */
   approval_wanted: boolean;
 };
 
@@ -493,8 +486,8 @@ export type EvidenceInput = {
   headRef: string;
   /** The checkout whose risk map and protected-path list are used (this script's own). */
   trusted: string;
-  /** Owner approval of the PR for `head`, when it was looked up (see ownerApprovalFromEnv). */
-  approval?: OwnerApproval | null;
+  /** Accepted and not read (an approval label until 2026-12-25): frozen rule tests pass it. */
+  approval?: unknown;
 };
 
 const SHA = /^[0-9a-f]{40,64}$/;
@@ -661,32 +654,17 @@ function removalCheckShapeProblems(value: unknown, field: string): string[] {
 }
 
 /**
- * What a ledger's modify_existing needs (CT-06zzzg, D10-701): its entries (trusted ledger, in
- * order), the merge base the `before` blocks are read from, and the owner approval of the head
- * (null: not looked up).
+ * What a ledger's modify_existing needs (CT-06zzzg, D10-701): its entries (the task ledger's, in
+ * order) and the merge base the `before` blocks are read from.
  */
 export type ModifyRequirement = {
   entries: readonly ModifyExistingDeclaration[];
   base: string;
-  approval: OwnerApproval | null;
 };
-
-/** Why the owner approval does not let modify_existing apply, or null when it does. */
-function modifyApprovalProblem(modify: ModifyRequirement, head: string): string | null {
-  const label = `owner-approved-${head.slice(0, 12)}`;
-  const want = `the ledger declares ${modify.entries.length} change(s) of frozen tests (modify_existing, CT-06zzzg, D10-701): they apply only with the owner's approval label \`${label}\` on the PR head (added by the owner account after the orchestrator checked them, ops/approvals.yaml #24)`;
-  if (modify.approval === null) {
-    return `${want}; the label was not looked up (CI looks it up with --pr-number; a local run cannot see it), so the entries do not apply`;
-  }
-  if (!modify.approval.approved) {
-    return `${want}; owner approval: no (${modify.approval.reason}), so the entries do not apply`;
-  }
-  return null;
-}
 
 /**
  * Why a class 1 hit after spec_commit is not let through by the ledger's modify_existing, or null
- * when it is: the owner approved the head, the file was modified (not removed or renamed), and
+ * when it is: the file was modified (not removed or renamed), and
  * every difference between its spec_commit and head content lies inside the declared blocks.
  */
 function modifiedHitProblem(
@@ -701,9 +679,6 @@ function modifiedHitProblem(
   // CT-06zzzzzi (D10-1662): a file-level support entry of the file.
   const support = supportEntries(modify?.entries ?? []).find((e) => e.file === hit.path);
   if (modify === undefined || (names.length === 0 && support === undefined)) return '';
-  if (modifyApprovalProblem(modify, head) !== null) {
-    return 'declared in modify_existing, but without the owner approval label';
-  }
   // CT-06zzzzzzzc (money-codex r1 S1-1): which entries are whole blocks is ruled once, at the merge
   // base (as the record check rules it), and spec_commit → head follows that ruling.
   return declaredHitProblem(
@@ -757,11 +732,13 @@ function wholeEntriesProblem(
   return why.length === 0 ? null : `declared in modify_existing, but ${why.join('; ')}`;
 }
 
+const OUTSIDE_BLOCKS = 'changed outside the declared blocks';
+
 /**
  * The shape half of modifiedHitProblem (CT-06zzzzzz, D10-2341): why a class 1 hit whose file has
  * modify_existing entries (`declared` block entries, `support` its file-level support entry) is not
- * let through from `from` to `head`, the owner approval aside, or null when it is. Shared by the
- * land check (after the approval) and --early (which cannot see the label).
+ * let through from `from` to `head`, or null when it is. Shared by the
+ * land check and --early.
  */
 function declaredHitProblem(
   prDir: string,
@@ -798,7 +775,7 @@ function declaredHitProblem(
   const whole = wholeEntriesProblem(compared, declared);
   if (whole !== null) return whole;
   if (compared.outside !== null) {
-    return `declared in modify_existing, but changed outside the declared blocks: ${compared.outside}`;
+    return `declared in modify_existing, but ${OUTSIDE_BLOCKS}: ${compared.outside}`;
   }
   return null;
 }
@@ -1556,7 +1533,7 @@ export function evidenceProblems(
     /** Why the implementer is what it is, for the error message (absent: the implementer). */
     implementerWhy?: string;
     /**
-     * CT-06zzzg (D10-701): the trusted ledger's modify_existing and the owner approval; absent
+     * CT-06zzzg (D10-701): the task ledger's modify_existing; absent
      * when the ledger declares none (an evidence modify_existing list is then refused).
      */
     modify?: ModifyRequirement;
@@ -1591,7 +1568,7 @@ export function evidenceProblems(
       at('spec_commit', `${specCommit} is not an ancestor of the head ${ctx.head}`);
     } else {
       // CT-06zzzg (D10-701): a declared change of frozen tests lying wholly inside the declared
-      // blocks, with the owner's label, is no hit (modifiedHitProblem).
+      // blocks is no hit (modifiedHitProblem).
       const changed = class1Hits(ctx.prDir, specCommit, ctx.head, ctx.cfg)
         .map((c) => ({
           hit: c,
@@ -1605,15 +1582,13 @@ export function evidenceProblems(
     }
   }
 
-  // CT-06zzzg (D10-701): declared changes of frozen tests need the owner's label and their record.
+  // CT-06zzzg (D10-701): declared changes of frozen tests need their record.
   if (ctx.modify !== undefined) {
-    const approval = modifyApprovalProblem(ctx.modify, ctx.head);
-    if (approval !== null) at('modify_existing', approval);
     problems.push(...modifyRecordProblems(doc['modify_existing'], ctx.modify, ctx.prDir, ctx.head));
   } else if (doc['modify_existing'] !== undefined) {
     at(
       'modify_existing',
-      'the trusted ledger declares no modify_existing: a record without a ledger entry is refused',
+      'the task ledger declares no modify_existing: a record without a ledger entry is refused',
     );
   }
 
@@ -2073,40 +2048,74 @@ function implementerOf(
   };
 }
 
-/** The task ledger from the trusted root only; null when absent or unreadable (CT-06zzzg). */
-function readTrustedLedger(input: EvidenceInput, task: string): TaskFile | null {
+/** The text of the task ledger: the head's, the trusted root's when the head has none. */
+function ledgerText(input: EvidenceInput, task: string): string | null {
+  const rel = `ops/tasks/${task}.yaml`;
+  const file = join(input.trusted, rel);
+  return (
+    showOrNull(input.prDir, input.head, rel) ??
+    (existsSync(file) ? readFileSync(file, 'utf8') : null)
+  );
+}
+
+/**
+ * The task ledger (owner decision 2026-12-25, 规划/11 §7.3 row 26: a ledger rides its own task's
+ * pull request, so the head's copy counts also when the base has one); null when absent or
+ * unreadable. Who implements, who writes the rule tests and the `paths` the handover rule
+ * judges stay the base's when it has the ledger: a pull request cannot drop its rule-test author,
+ * choose its reviewer or lower its own risk. Red exemptions it adds count, and still need the
+ * reviewer's confirmation in the evidence.
+ */
+function readLedger(input: EvidenceInput, task: string): TaskFile | null {
   const rel = `ops/tasks/${task}.yaml`;
   try {
-    return parseTaskFile(readFileSync(join(input.trusted, rel), 'utf8'), rel);
+    const ledger = parseTaskFile(ledgerText(input, task) ?? '', rel);
+    const file = join(input.trusted, rel);
+    if (!existsSync(file)) return ledger;
+    const { impl, tester, paths } = parseTaskFile(readFileSync(file, 'utf8'), rel);
+    return { ...ledger, impl, tester, paths };
   } catch {
     return null;
   }
 }
 
-/** Why the trusted root's ledger cannot be parsed (CT-06zzzzzzzc); null when it can or is absent. */
-function trustedLedgerError(input: EvidenceInput, task: string): string | null {
-  const rel = `ops/tasks/${task}.yaml`;
-  const file = join(input.trusted, rel);
-  if (!existsSync(file)) return null;
+/** Why the task ledger cannot be parsed (CT-06zzzzzzzc); null when it can or is absent. */
+function ledgerError(input: EvidenceInput, task: string): string | null {
+  const text = ledgerText(input, task);
+  if (text === null) return null;
   try {
-    parseTaskFile(readFileSync(file, 'utf8'), rel);
+    parseTaskFile(text, `ops/tasks/${task}.yaml`);
     return null;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
 }
 
-/** The task ledger from the trusted root, or from the head when the PR adds it; null if unreadable. */
-function readLedger(input: EvidenceInput, task: string): TaskFile | null {
-  const rel = `ops/tasks/${task}.yaml`;
-  const trustedFile = join(input.trusted, rel);
-  try {
-    return existsSync(trustedFile)
-      ? parseTaskFile(readFileSync(trustedFile, 'utf8'), rel)
-      : parseTaskFile(showOrNull(input.prDir, input.head, rel) ?? '', rel);
-  } catch {
-    return null;
+/** Rule-test directories whose new files need no task branch (lightProblem). */
+const LIGHT_TEST_DIRS = [
+  'test/spec/**',
+  'test/acceptance/**',
+  'test/properties/**',
+  'test/replay/**',
+];
+
+/** Why an RV2 path of a non-task branch does not speak for itself, or null when it does. */
+function lightProblem(
+  input: EvidenceInput,
+  mergeBase: string,
+  change: { path: string; status: string },
+): string | null {
+  const { path, status } = change;
+  if (status === 'A' && matchesAny(path, LIGHT_TEST_DIRS)) return null;
+  if (status === 'M' && (path === APPROVALS_FILE || path === SPEC_REF_FILE)) {
+    const before = showOrNull(input.prDir, mergeBase, path);
+    const after = showOrNull(input.prDir, input.head, path);
+    if (path === APPROVALS_FILE) {
+      return onlyAppends(before, after) ? null : 'changes entries that exist';
+    }
+    return movesSpecRef(before, after) ? null : 'is not one commit id';
   }
+  return 'is not a change that needs no task';
 }
 
 /**
@@ -2154,8 +2163,7 @@ export function handoverPolicy(
 
 /**
  * Whether the task needs a red run, and which rule-test files it must cover (CR2-05). The ledger
- * comes from the trusted root, or from the head when the PR adds it; the switch-baseline list
- * from the trusted root. A ledger that cannot be read requires the red run with no expected
+ * is readLedger's; the switch-baseline list comes from the trusted root. A ledger that cannot be read requires the red run with no expected
  * file, which fails (fail-closed).
  */
 export function redRequirement(
@@ -2196,16 +2204,8 @@ export function redRequirement(
   // in its declared modify_existing blocks, and a file with both kinds of declared change are left
   // out the same way, by the function red-check.ts calls (expectedRedFiles → ruleTestsLeftOut);
   // the coverage rule below is unchanged, red_exempt_confirmed is still required (the ledger
-  // declares them), and the label and the record of each block too (evidenceProblems). Codex r1
-  // S2: the modify_existing entries come from the trusted root's ledger only (readTrustedLedger,
-  // as checkEvidence reads them for the label and the record); a ledger the PR head adds never
-  // leaves a file out.
-  const expected = expectedRedFiles(
-    all,
-    read,
-    ledger,
-    readTrustedLedger(input, task)?.modify_existing ?? [],
-  );
+  // declares them), and the record of each block too (evidenceProblems).
+  const expected = expectedRedFiles(all, read, ledger, ledger.modify_existing);
   // Review r1 S2-1: renames that hit a rule-test file of the task need the reviewer's confirmation.
   const hit = renamesHit(all, read, ledger.renames);
   // CT-06zxe (D10-371): registered expected values that apply need the reviewer's confirmation.
@@ -2244,8 +2244,8 @@ export function redRequirement(
 /**
  * The rule-test files whose red tests evidence-check wants (CT-06zzzzzr, D10-2125): `all`
  * (expectedRuleTests at the spec_commit) without the files red-check leaves out, by the same
- * functions in the same order (ruleTestsLeftOut); `modifyExisting` the trusted ledger's entries
- * only (a ledger the PR head adds never leaves a file out). redRequirement calls it.
+ * functions in the same order (ruleTestsLeftOut); `modifyExisting` the ledger's entries.
+ * redRequirement calls it.
  */
 export function expectedRedFiles(
   all: readonly string[],
@@ -2280,15 +2280,20 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
     }
   }
   const mergeBase = git(['merge-base', input.base, input.head], { cwd: input.prDir });
-  const changed = changedBetween(input.prDir, mergeBase, input.head).map((c) => c.path);
-  const risk = riskOfPaths(changed, riskMap, cfg).risk;
+  const changes = changedBetween(input.prDir, mergeBase, input.head);
+  const changed = changes.map((c) => c.path);
+  const { risk, paths: risks } = riskOfPaths(changed, riskMap, cfg);
   const branch = /^task\/(.+)$/.exec(input.headRef);
   const task = branch !== null && TASK_ID.test(branch[1] ?? '') ? (branch[1] ?? null) : null;
   const evidencePath = task === null ? null : `ops/evidence/${task}.json`;
   const text = evidencePath === null ? null : showOrNull(input.prDir, input.head, evidencePath);
   const moneyPaths = changed.filter((p) => matchesAny(p.toLowerCase(), MONEY_PATHS));
-  const waivable = risk === 'RV2' && task === null && moneyPaths.length === 0;
-  const approval = input.approval ?? null;
+  const rv2 = new Set(risks.filter((p) => p.risk === 'RV2').map((p) => p.path));
+  const heavy = changes.flatMap((c) => {
+    if (!rv2.has(c.path)) return [];
+    const why = lightProblem(input, mergeBase, c);
+    return why === null ? [] : [`${c.path} ${why}`];
+  });
   let waived = false;
   const rename = migrationRename(input.prDir, mergeBase, input.head, input.headRef);
   if (rename.branch && !rename.ok) {
@@ -2306,11 +2311,11 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
         .join(', ')}): no task branch and no evidence file required (ops/approvals.yaml id 32); ` +
         'db/migrations stays a protected path (protected-paths, guard-git)',
     );
-  } else if (task === null && waivable && approval?.approved === true) {
+  } else if (task === null && rv2.size > 0 && heavy.length === 0) {
     waived = true;
     notices.push(
-      `RV2 change on branch "${input.headRef}": evidence file waived by the owner approval ` +
-        `(${approval.reason}); no money / attribution implementation path changed`,
+      `RV2 change on branch "${input.headRef}": no evidence file required, every RV2 path is a ` +
+        'new rule-test file, an appended approval or a moved SPEC_REF',
     );
   } else if (task === null) {
     problems.push(
@@ -2318,39 +2323,40 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
         'ops/evidence/<id>.json can be checked',
     );
     if (moneyPaths.length > 0) {
-      problems.push(
-        `money / attribution implementation paths changed (${moneyPaths.join(', ')}): an owner ` +
-          'approval label does not waive the evidence file',
-      );
-    } else if (approval !== null) {
-      problems.push(`owner approval: no (${approval.reason})`);
-    } else {
-      notices.push(
-        'an owner approval label for the head would waive the evidence file (no money / ' +
-          'attribution implementation path changed); it is looked up only with --pr-number',
-      );
+      problems.push(`money / attribution implementation paths changed (${moneyPaths.join(', ')})`);
     }
+    if (heavy.length > 0) notices.push(`needs a task: ${heavy.join('; ')}`);
   } else if (text === null) {
     problems.push(`RV2 change without ${evidencePath} at the head (规划/11 §3.2 证据文件)`);
   }
 
-  // CT-06zzzg (D10-701): the trusted ledger's modify_existing (never the head's).
-  const trustedLedger = task === null ? null : readTrustedLedger(input, task);
-  const modifyEntries = trustedLedger?.modify_existing ?? [];
-  // CT-06zzzzzzzc (D10-2559 B): a trusted ledger that cannot be read for its modify_existing (a
+  // CT-06zzzg (D10-701): the task ledger's modify_existing.
+  const ledger = task === null ? null : readLedger(input, task);
+  const modifyEntries = ledger?.modify_existing ?? [];
+  // CT-06zzzzzzzc (D10-2559 B): a ledger that cannot be read for its modify_existing (a
   // whole-block entry without a note among them) is said, its entries named, not passed over.
-  if (task !== null && trustedLedger === null) {
-    const why = trustedLedgerError(input, task);
+  if (task !== null && ledger === null) {
+    const why = ledgerError(input, task);
     if (why !== null && why.includes('modify_existing[')) {
       problems.push(
-        `ops/tasks/${task}.yaml (trusted root): its modify_existing cannot be read, no entry applies: ${why}`,
+        `ops/tasks/${task}.yaml: its modify_existing cannot be read, no entry applies: ${why}`,
       );
     }
   }
   const modify: ModifyRequirement | undefined =
-    modifyEntries.length === 0
-      ? undefined
-      : { entries: modifyEntries, base: mergeBase, approval: input.approval ?? null };
+    modifyEntries.length === 0 ? undefined : { entries: modifyEntries, base: mergeBase };
+  // A file released by its block entries only (declared-release.mjs) may change nowhere else, before
+  // spec_commit too. A wider change is declared by the file's own path in protected_paths.
+  for (const change of changes) {
+    const blocks = blockEntries(modifyEntries).filter((e) => e.file === change.path);
+    if (blocks.length === 0 || change.status !== 'M') continue;
+    if (supportEntries(modifyEntries).some((e) => e.file === change.path)) continue;
+    if (ledger?.protected_paths.includes(change.path) === true) continue;
+    const why = declaredHitProblem(input.prDir, mergeBase, input.head, change, blocks, undefined);
+    if (why !== null && why.includes(OUTSIDE_BLOCKS)) {
+      problems.push(`${change.path}: ${why} (or declare the file in protected_paths)`);
+    }
+  }
 
   if (text !== null && task !== null) {
     const red = redRequirement(input, task, mergeBase, text);
@@ -2375,7 +2381,7 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
           cfg,
           red,
           handover: handoverPolicy(input, task, changed, riskMap, cfg),
-          ...implementerOf(input, readLedger(input, task), mergeBase, doc),
+          ...implementerOf(input, ledger, mergeBase, doc),
           ...(modify === undefined ? {} : { modify }),
           longrunSource: source.on,
         }).map((p) => `${evidencePath}: ${p}`),
@@ -2392,7 +2398,6 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
     evidence_file: evidencePath,
     problems,
     notices,
-    waivable,
     waived,
     money_paths: moneyPaths,
     migration_rename: task === null && rename.ok,
@@ -2437,7 +2442,7 @@ function resolveCommit(prDir: string, flag: string, ref: string): string {
  * The early shape check (CT-06zzzzzz, D10-2341): the class 1 hits of merge-base(base, spec) → spec
  * (class1Hits, as the land check takes them after spec_commit) against the modify_existing of the
  * ledger at `spec`, each declared hit judged by declaredHitProblem, the land check's judgement
- * without the owner approval (the label is looked up at land only; registered entries get a note).
+ * as land judges them.
  * A modified hit without an entry, a removal and a rename are problems. A rename is judged only by
  * its original path (money-codex r1 S1): when that is class 1 the removal side is the problem (its
  * text names the original path and where it went); the target side is not judged, so a file moved
@@ -2496,7 +2501,7 @@ export function checkEarly(input: EarlyInput): EarlyReport {
   }
   if (entries.length > 0) {
     notes.push(
-      `the owner approval label (owner-approved-<head 12>) is not checked here: a local run cannot see it, land looks it up; the ${entries.length} modify_existing entr${entries.length === 1 ? 'y was' : 'ies were'} judged as if approved`,
+      `the ${entries.length} modify_existing declaration(s) apply without an owner label (规划/11 §7.3 row 18)`,
     );
   }
   const hitPaths = new Set(hits.map((h) => h.path));
@@ -2560,7 +2565,7 @@ function earlyMain(argv: readonly string[]): number {
   return report.problems.length === 0 ? 0 : 1;
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+function main(argv: readonly string[]): number {
   if (argv.includes('--early')) return earlyMain(argv);
   const values = new Map<string, string>();
   let json = false;
@@ -2601,14 +2606,7 @@ async function main(argv: readonly string[]): Promise<number> {
     headRef,
     trusted: resolve(import.meta.dirname, '../..'),
   };
-  let report = checkEvidence(input);
-  // The API is asked only when an approval could change the outcome (the waiver, or a ledger's
-  // modify_existing, CT-06zzzg).
-  if (!report.ok && (report.waivable || report.approval_wanted) && prNumber !== undefined) {
-    const fullHead = git(['rev-parse', '--verify', `${head}^{commit}`], { cwd: input.prDir });
-    const approval = await ownerApprovalFromEnv(prNumber, fullHead);
-    report = checkEvidence({ ...input, approval });
-  }
+  const report = checkEvidence(input);
   if (json) console.log(JSON.stringify(report, null, 2));
   for (const notice of report.notices) console.error(`evidence-check: notice: ${notice}`);
   for (const problem of report.problems) console.error(`evidence-check: ${problem}`);
@@ -2619,13 +2617,10 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
-  main(process.argv.slice(2)).then(
-    (code) => {
-      process.exitCode = code;
-    },
-    (error: unknown) => {
-      console.error(`evidence-check: ${error instanceof Error ? error.message : String(error)}`);
-      process.exitCode = 2;
-    },
-  );
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    console.error(`evidence-check: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 2;
+  }
 }

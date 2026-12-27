@@ -250,7 +250,7 @@ describe('protected-sync', () => {
   });
 });
 
-describe('protected-sync: the embedded owner-approval script', () => {
+describe('protected-sync: the embedded release script', () => {
   const source = "export function f(a) {\n  return a + '!';\n}\n\nexport const g = 1;\n";
   const workflow = (body: string[], indent = '          '): string =>
     [
@@ -274,7 +274,7 @@ describe('protected-sync: the embedded owner-approval script', () => {
   it('reports drift, missing markers and a line outside the block', () => {
     const drifted = verbatim.map((l) => l.replace("'!'", "'?'"));
     expect(compareEmbeddedScript(source, workflow(drifted))).toEqual([
-      'the embedded copy differs from tools/guard/lib/owner-approval.mjs',
+      'the embedded copy differs from tools/guard/lib/declared-release.mjs',
     ]);
     expect(compareEmbeddedScript(source, 'jobs: {}\n')[0]).toMatch(/must appear exactly once/);
     const shallow = workflow(verbatim).replace('          return', '  return');

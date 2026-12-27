@@ -23,7 +23,7 @@ import type { AllowEntry, Term } from './banned-terms.ts';
 import { result, skipped } from './cli.ts';
 import type { CheckResult } from './cli.ts';
 import { scanFilesForHiddenUnicode } from './hidden-unicode.ts';
-import { LEDGER_FILE, ledgerOverwriteProblems } from './ledger-overwrite.ts';
+import { LEDGER_FILE, ledgerOverwriteProblems, otherLedgerProblems } from './ledger-overwrite.ts';
 import { checkLockfile } from './lockfile.ts';
 import { MIGRATIONS_DIR, migrationSequenceProblems } from './migration-sequence.ts';
 import { checkPaths } from './path-guard.ts';
@@ -31,6 +31,8 @@ import type { PathGuardResult } from './path-guard.ts';
 import { compareEmbedded, compareEmbeddedScript } from './protected-sync.ts';
 import { findProtectedHits, gitReaders, loadProtected, splitFragment } from './protected.ts';
 import type { ProtectedHit } from './protected.ts';
+import { APPROVALS_FILE, SPEC_REF_FILE, judgeHits } from './declared-release.mjs';
+import type { ReleaseVerdict } from './declared-release.mjs';
 import { checkCoverage } from './risk-map-coverage.ts';
 import { loadRiskMap } from './risk.ts';
 import { lintSchema } from './schema-lint.ts';
@@ -49,7 +51,7 @@ import type { TreeListing } from './tree.ts';
 
 export const SCHEMA_DIR = 'tools/agent/schemas';
 export const PROTECTED_WORKFLOW = '.github/workflows/protected-paths.yml';
-export const OWNER_APPROVAL_SCRIPT = 'tools/guard/lib/owner-approval.mjs';
+export const RELEASE_SCRIPT = 'tools/guard/lib/declared-release.mjs';
 
 /** schema-lint: explicit files (absolute or relative to the current directory), or the schema dir. */
 export function schemaLintCheck(root: string, explicit: readonly string[] = []): CheckResult {
@@ -114,10 +116,10 @@ export function protectedSyncCheck(root: string): CheckResult {
   if (!existsSync(workflow)) return skipped(name, `${PROTECTED_WORKFLOW} does not exist yet`);
   const source = readJsonFile(join(root, 'tools', 'guard', 'protected-paths.json'));
   const text = readFileSync(workflow, 'utf8');
-  const scriptFile = join(root, OWNER_APPROVAL_SCRIPT);
+  const scriptFile = join(root, RELEASE_SCRIPT);
   const scriptProblems = existsSync(scriptFile)
     ? compareEmbeddedScript(readFileSync(scriptFile, 'utf8'), text)
-    : [`${OWNER_APPROVAL_SCRIPT} is missing, so its embedded copy cannot be compared`];
+    : [`${RELEASE_SCRIPT} is missing, so its embedded copy cannot be compared`];
   return result(
     name,
     [...compareEmbedded(source, text), ...scriptProblems].map((p) => `${PROTECTED_WORKFLOW}: ${p}`),
@@ -176,8 +178,8 @@ export function addOnlyProblem(hit: ProtectedHit): string {
 
 /**
  * Turns the problems selected by `waived` into warnings (printed, not failing); the check fails
- * only when other problems remain. guard-git uses it for an owner-approved head (规划/11 §4.4):
- * every protected-paths problem and the add-only problems of test-guard; nothing else.
+ * only when other problems remain. guard-git uses it for the protected paths the task ledger
+ * declares (规划/11 §4.4): their protected-paths and add-only test-guard problems, nothing else.
  */
 export function waiveProblems(
   check: CheckResult,
@@ -542,10 +544,11 @@ export function forkPoint(root: string, base: string): { ref: string; notice: st
 
 /**
  * ledger-overwrite (CT-06q): a task file that exists at the fork point keeps its id, type and
- * title, a done one stays done, and none is deleted or renamed (lib/ledger-overwrite.ts). Not
- * waived by the owner label.
+ * title, a done one stays done, and none is deleted or renamed (lib/ledger-overwrite.ts). On the
+ * branch of `taskId` the ledgers of other tasks that exist there may not change at all. Not waived
+ * by a declaration.
  */
-export function ledgerOverwriteCheck(root: string, base: string): CheckResult {
+export function ledgerOverwriteCheck(root: string, base: string, taskId?: string): CheckResult {
   const name = 'ledger-overwrite';
   const fork = forkPoint(root, base);
   const changes = changedFiles(fork.ref, { cwd: root }).filter(
@@ -561,6 +564,7 @@ export function ledgerOverwriteCheck(root: string, base: string): CheckResult {
       return existsSync(file) ? readFileSync(file, 'utf8') : null;
     },
   });
+  if (taskId !== undefined) problems.push(...otherLedgerProblems(changes, taskId));
   return result(name, problems, [
     ...(fork.notice === null ? [] : [fork.notice]),
     `${changes.length} task file(s) changed since ${fork.ref.slice(0, 12)}`,
@@ -570,8 +574,8 @@ export function ledgerOverwriteCheck(root: string, base: string): CheckResult {
 /**
  * migration-sequence (CT-06q): the migrations the inspected tree adds to `base` (the base tip,
  * not the fork point: what was merged meanwhile counts) continue its numbering without a gap,
- * a repeat or a number the base already has (lib/migration-sequence.ts). Not waived by the
- * owner label.
+ * a repeat or a number the base already has (lib/migration-sequence.ts). Not waived by a
+ * declaration.
  */
 export function migrationSequenceCheck(root: string, base: string): CheckResult {
   const name = 'migration-sequence';
@@ -640,14 +644,81 @@ export function protectedPathsCheck(
   return {
     check: result(
       'protected-paths',
-      hits.map((h) => `${h.path}: class ${h.class} (${h.rule}) ${h.change}`),
+      hits.map(protectedProblem),
       fork.notice === null ? [] : [fork.notice],
     ),
     hits,
   };
 }
 
-/** Task definition from the trusted root: a branch cannot widen its own `paths`. */
+const RELEASE_STATUS: Record<string, string> = {
+  added: 'added',
+  untracked: 'added',
+  modified: 'modified',
+  deleted: 'removed',
+  renamed: 'renamed',
+};
+
+/**
+ * The verdict of lib/declared-release.mjs on every protected hit (`problem`: its line in the
+ * protected-paths check): the ledger of the task branch is read at HEAD, the contents before
+ * the change at the fork point, those after it in the inspected tree.
+ */
+export function releaseVerdicts(
+  root: string,
+  base: string,
+  branch: string | null,
+  hits: readonly ProtectedHit[],
+): (ReleaseVerdict & { problem: string })[] {
+  if (hits.length === 0) return [];
+  const from = forkPoint(root, base).ref;
+  const at = (ref: string, path: string): string | null => {
+    const res = tryGit(['show', `${ref}:${path}`], { cwd: root });
+    return res.status === 0 ? res.stdout : null;
+  };
+  const id = /^task\/(.+)$/.exec(branch ?? '')?.[1];
+  const ledger =
+    id !== undefined && TASK_ID_PATTERN.test(id) ? at('HEAD', `ops/tasks/${id}.yaml`) : null;
+  const moved = new Map(
+    changedFiles(from, { cwd: root }).flatMap((c) =>
+      c.status === 'R' && c.oldPath !== undefined ? [[c.oldPath, c.path] as const] : [],
+    ),
+  );
+  const verdicts = judgeHits({
+    branch,
+    // The protected-paths workflow, which sees the repositories, refuses a fork.
+    sameRepo: true,
+    ledger,
+    baseLedger:
+      id !== undefined && TASK_ID_PATTERN.test(id) ? at(base, `ops/tasks/${id}.yaml`) : null,
+    approvals: at(from, APPROVALS_FILE),
+    hits: hits.map((h) => {
+      const to = moved.get(h.path);
+      const own = h.path === APPROVALS_FILE || h.path === SPEC_REF_FILE;
+      const before = own || to !== undefined ? at(from, h.path) : null;
+      return {
+        path: h.path,
+        cls: h.class,
+        status: RELEASE_STATUS[h.change] ?? h.change,
+        ...(own ? { before, after: gitReaders(root, from).readWork(h.path) } : {}),
+        ...(to === undefined
+          ? {}
+          : { to, identical: before !== null && before === at('HEAD', to) }),
+      };
+    }),
+  });
+  return verdicts.map((v, i) => {
+    const h = hits[i] as ProtectedHit;
+    return { ...v, problem: protectedProblem(h) };
+  });
+}
+
+/** The protected-paths problem line of a hit. */
+export function protectedProblem(h: ProtectedHit): string {
+  return `${h.path}: class ${h.class} (${h.rule}) ${h.change}`;
+}
+
+/** Task definition from the trusted root. */
 export function trustedTask(id: string): {
   paths: string[];
   type: string;
@@ -676,28 +747,22 @@ export type GuardTask = {
 };
 
 /**
- * Task definition for `run.ts git --task <id>` (owner decision 2026-10-02, ops/approvals.yaml
- * id 17): from the trusted root as before; only when the trusted root has no
- * `ops/tasks/<id>.yaml` AND the pull request itself adds that file (absent at `base`, present
- * in the committed `HEAD` of `root`) is the ledger read from the head. The id comes from the
- * task branch name, so a branch can only bring the ledger of its own task, never change one
- * that is already on the base; every other guard still reads the trusted root.
+ * Task definition for `run.ts git --task <id>`: the ledger ops/tasks/<id>.yaml committed at HEAD
+ * of `root` (owner decision 2026-12-25, 规划/11 §7.3 row 26: a task's ledger rides its own pull
+ * request, also when the base has one), the trusted root's when HEAD has none. The id comes from
+ * the branch name and ledger-overwrite refuses a change of any other task's ledger, so a branch
+ * only ever brings its own; the diff of the ledger is reviewed with the change.
  */
 export function guardTask(id: string, root: string, base: string): GuardTask {
   if (!TASK_ID_PATTERN.test(id)) throw new Error(`invalid task id: "${id}"`);
   if (base === '' || base.startsWith('-')) throw new Error(`invalid base: "${base}"`);
   const rel = `ops/tasks/${id}.yaml`;
-  const trustedFile = join(trustedRoot(), rel);
-  if (existsSync(trustedFile)) return { ...trustedTask(id), source: 'trusted', notice: null };
-  const atBase = tryGit(['cat-file', '-e', `${base}:${rel}`], { cwd: root });
-  if (atBase.status === 0) {
-    throw new Error(
-      `task file not found: ${trustedFile} (the base has ${rel}; the trusted copy is stale)`,
-    );
-  }
   const atHead = tryGit(['show', `HEAD:${rel}`], { cwd: root });
   if (atHead.status !== 0) {
-    throw new Error(`task file not found: ${trustedFile}, and HEAD does not add ${rel}`);
+    if (existsSync(join(trustedRoot(), rel))) {
+      return { ...trustedTask(id), source: 'trusted', notice: null };
+    }
+    throw new Error(`task file not found: HEAD has no ${rel}, nor has the trusted root`);
   }
   const task = parseTaskFile(atHead.stdout, rel);
   return {
@@ -707,8 +772,6 @@ export function guardTask(id: string, root: string, base: string): GuardTask {
     tester: task.tester,
     type: task.type,
     source: 'head',
-    notice:
-      `task ${id}: no ${rel} on the base; the ledger is the one this pull request adds ` +
-      '(read from HEAD, ops/approvals.yaml id 17)',
+    notice: `task ${id}: the ledger is ${rel} at HEAD (规划/11 §7.3 row 26)`,
   };
 }

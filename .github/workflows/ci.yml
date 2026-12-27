@@ -31,8 +31,8 @@ name: ci
 
 on:
   pull_request:
-    # labeled / unlabeled: guard-git reads the owner approval label, so the check reruns when it
-    # is added or removed; the verify jobs then reuse an earlier pass on the same tested tree
+    # labeled / unlabeled: no check reads a label any more (owner decision 2026-12-25, 规划/11 §7.3
+    # row 18); a label event (dependabot's, for one) makes the verify jobs reuse an earlier pass on the same tested tree
     # (verify-reuse, D10-242).
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
@@ -1698,10 +1698,10 @@ jobs:
     # Git-dependent guards run from the BASE copy of tools/guard against the PR tree, so a branch
     # cannot weaken the guards that judge it (规划/11 §2.4, §8). A change to this job's script
     # therefore takes effect only once it is on the base branch.
-    # Owner approval (owner decision 2026-10-02): with the label `owner-approved-<first 12 chars
-    # of the head sha>` added by the repository owner account (the same check as the
-    # protected-paths workflow, tools/guard/lib/owner-approval.mjs), protected-paths problems and
-    # changed add-only test assets are reported as warnings; every other guard still fails.
+    # Protected paths (owner decision 2026-12-25, 规划/11 §7.3 row 18; the approval label is gone):
+    # a protected-path or add-only problem is a warning when the task's ledger at the head declares
+    # the path, or its content speaks for itself (tools/guard/lib/declared-release.mjs, the same
+    # rule as the protected-paths workflow); every other guard still fails.
     # Task branches (owner decision 2026-10-02, ops/approvals.yaml id 14): the path guard starts
     # at the spec_commit of ops/evidence/<id>.json once it is verified to lie between the base and
     # the head; the commits before it are checked as the rule-test author's (path-guard-author).

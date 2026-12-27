@@ -7,6 +7,7 @@ import { valueChangeRefusal, valueSkeleton } from '../guard/lib/test-blocks.ts';
 import { matchesAny } from './glob.ts';
 import { repoRoot } from './paths.ts';
 import { parseYamlLite } from './yaml-lite.ts';
+import { declarationsOf, protectedEntryProblem } from '../guard/lib/declared-release.mjs';
 
 export type TaskFile = {
   id: string;
@@ -85,10 +86,9 @@ export type TaskFile = {
    * tools/ops/task.ts), the test's full name, the reason, the orchestrator ruling (D10-<n>) and a
    * note of at least RED_EXEMPT_REASON_MIN characters. Only the named blocks are covered: red-check
    * lets them pass green (tools/guard/lib/red-check.ts), and evidence-check lets a change after
-   * spec_commit through only when it lies wholly inside them, the PR head carries the owner's
-   * approval label and the evidence records each block before and after
-   * (tools/ci/evidence-check.ts). Removing a test or loosening it is not covered. Read from the
-   * trusted root like red_exempt; together with red_exempt at most RED_EXEMPT_MAX entries.
+   * spec_commit through only when it lies wholly inside them and the evidence records each block before and after
+   * (tools/ci/evidence-check.ts). Removing a test or loosening it is not covered. Read from
+   * the PR head; together with red_exempt at most RED_EXEMPT_MAX entries.
    * Optional, [] when absent.
    *
    * CT-06zzzzzi (D10-1662): an entry may instead be a file-level support entry (no `test`,
@@ -98,6 +98,15 @@ export type TaskFile = {
    * (evidence-check). Both kinds share this list in ledger order; isSupportEntry tells them apart.
    */
   modify_existing: ModifyExistingDeclaration[];
+  /**
+   * The protected paths (tools/guard/protected-paths.json) this task changes on purpose (规划/11
+   * §4.4; owner decision 2026-12-25, it replaces the approval label): an exact path, or
+   * <dir>/<dir>/** for classes 2 and 3. Judged by tools/guard/lib/declared-release.mjs. [] when
+   * absent. A frozen test declared in modify_existing need not be repeated here.
+   */
+  protected_paths: string[];
+  /** The ops/approvals.yaml id a change of .gitleaks.toml needs; null when absent. */
+  owner_approval: number | null;
   /**
    * CT-06zxc (orchestrator ruling D10-347): literal renames the task makes inside rule-test files
    * that existed at the base (a queue job name 'freeze-expiry' → 'freeze_expiry' its frozen tests
@@ -532,6 +541,8 @@ const KNOWN_KEYS = new Set([
   'red_exempt_outside',
   'red_exempt_rows',
   'modify_existing',
+  'protected_paths',
+  'owner_approval',
   'renames',
   'expected_values',
   'impl',
@@ -1236,6 +1247,8 @@ export function parseTaskFile(text: string, fileName: string): TaskFile {
       key !== 'red_exempt_outside' &&
       key !== 'red_exempt_rows' &&
       key !== 'modify_existing' &&
+      key !== 'protected_paths' &&
+      key !== 'owner_approval' &&
       key !== 'renames' &&
       key !== 'expected_values' &&
       !Object.hasOwn(doc, key)
@@ -1338,6 +1351,28 @@ export function parseTaskFile(text: string, fileName: string): TaskFile {
       }
     }
   }
+  // The CI workflow reads these two without a YAML parser (tools/guard/lib/declared-release.mjs):
+  // what it reads must be what this parser reads.
+  const declared = declarationsOf(text);
+  const protectedPaths = Object.hasOwn(doc, 'protected_paths')
+    ? stringList(doc, 'protected_paths', problems, { nonEmpty: true })
+    : [];
+  for (const entry of protectedPaths) {
+    const problem = protectedEntryProblem(entry);
+    if (problem !== null) problems.push(`protected_paths: "${entry}" ${problem}`);
+  }
+  if (JSON.stringify(protectedPaths) !== JSON.stringify(declared.paths)) {
+    problems.push('protected_paths: must be a block list, one "- path" per line');
+  }
+  if (JSON.stringify(modifyExisting.map((e) => e.file)) !== JSON.stringify(declared.frozen)) {
+    problems.push(
+      'modify_existing: one "file: <path>" line per entry, and no other line that starts with file:',
+    );
+  }
+  const ownerApproval = doc['owner_approval'] ?? null;
+  if (ownerApproval !== null && ownerApproval !== declared.ownerApproval) {
+    problems.push('owner_approval: must be the id of an entry of ops/approvals.yaml');
+  }
   const renames = Object.hasOwn(doc, 'renames') ? renameList(doc['renames'], problems) : [];
   const expectedValues = Object.hasOwn(doc, 'expected_values')
     ? expectedValueList(doc['expected_values'], problems)
@@ -1421,6 +1456,8 @@ export function parseTaskFile(text: string, fileName: string): TaskFile {
     red_exempt_outside: redExemptOutside,
     red_exempt_rows: redExemptRows,
     modify_existing: modifyExisting,
+    protected_paths: protectedPaths,
+    owner_approval: declared.ownerApproval,
     renames,
     expected_values: expectedValues,
     impl: impl as TaskFile['impl'],
