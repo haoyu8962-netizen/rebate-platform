@@ -1,6 +1,7 @@
 // 「退款单」页签（只读）：没打开时不读；筛选参数；【详情】按单重新读取，以那次读到的状态为准。
 import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { componentsTexts } from '../../texts/components.ts';
 import { payOrdersTexts } from '../../texts/pay-orders.ts';
 import {
   accessOf,
@@ -92,4 +93,36 @@ it('[F1-10m-FUND-UNIT#20] 【详情】重新读取这一单：显示读到的最
   gone = true;
   await click(button(t.detailOf(REFUND.out_refund_no)));
   await waitFor(() => expect(drawer()?.textContent).toContain(t.detail.missing));
+});
+
+it('[F1-10n-REVIEW-UNIT#5] 金额缺失：列表这一格显示占位、其余照常；详情说明加载失败，【重试】重新读取', async () => {
+  let missing = true;
+  const bare = { ...REFUND, amount_fen: undefined };
+  const server = createServer({
+    [ORDERS]: ok(pageOf([])),
+    [REFUNDS]: ok(
+      pageOf([
+        bare,
+        { ...REFUND, pay_refund_id: 'r2', out_refund_no: 'TESTREFUND0002', amount_fen: null },
+        { ...REFUND, pay_refund_id: 'r3', out_refund_no: 'TESTREFUND0003', amount_fen: 0 },
+      ]),
+    ),
+    [ONE]: () => envelope(0, missing ? bare : REFUND),
+  });
+  await mount(server, <PayOrdersPage access={accessOf('pay.view')} />, '/?tab=refund');
+  await waitFor(() => expect(document.body.textContent).toContain('TESTREFUND0003'));
+  const amount = (no: string) =>
+    [...document.querySelectorAll('tbody tr')]
+      .find((row) => row.textContent?.includes(no))!
+      .querySelectorAll('td')[2]!.textContent;
+  expect(amount('TESTREFUND0001')).toBe(componentsTexts.placeholder);
+  expect(amount('TESTREFUND0002')).toBe(componentsTexts.placeholder);
+  expect(amount('TESTREFUND0003')).toBe('¥0.00');
+  const drawer = () => document.querySelector<HTMLElement>('.ant-drawer')!;
+  await click(button(t.detailOf(REFUND.out_refund_no)));
+  await waitFor(() => expect(button('重试', drawer())).toBeTruthy());
+  expect(drawer().textContent).not.toContain('¥');
+  missing = false;
+  await click(button('重试', drawer()));
+  await waitFor(() => expect(drawer().textContent).toContain('¥19.90'));
 });

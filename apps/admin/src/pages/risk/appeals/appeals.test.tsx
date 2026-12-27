@@ -372,3 +372,58 @@ it('[F1-10m-APPEAL-UNIT#11] 没有看订单的权限时填订单 ID，不去查�
   expect(posts(log)[0]?.body).toMatchObject({ target_type: 'order', target_id: id('a7') });
   expect(log.some(({ path }) => path === ORDERS_URL)).toBe(false);
 });
+
+it('[F1-10n-REVIEW-UNIT#3] 被拦请求的编号整条可见：同一分钟、同金额的两条也分得清，选中的就是那一条', async () => {
+  const twin = { ...BLOCKED, blocked_request_id: id('e2') };
+  const { log, dialog } = await openRegister((sent) => {
+    if (sent.path === BLOCKED_REQUESTS_URL)
+      return ok({ items: [BLOCKED, twin], page: 1, page_size: 10, total: 2 });
+    return sent.method === 'POST' && sent.path === APPEALS_URL ? ok(DETAIL) : undefined;
+  });
+  await type(
+    within(dialog).getByLabelText(t.form.byPhone, { selector: 'input[type="text"]' }),
+    '13600004411',
+  );
+  await press(within(dialog).getByRole('button', { name: t.form.find }));
+  expect((await within(dialog).findByText(BLOCKED.blocked_request_id)).textContent).toBe(id('e1'));
+  const row = within(dialog).getByText(twin.blocked_request_id).closest('tr')!;
+  await press(within(row).getByRole('radio'));
+  await fillAndSubmit(dialog);
+  await waitFor(() => expect(posts(log)).toHaveLength(1));
+  expect(posts(log)[0]?.body).toMatchObject({ target_id: twin.blocked_request_id });
+});
+
+it('[F1-10n-REVIEW-UNIT#4] 查到 11 条能翻到第 2 页：条件不变，旧选择清掉、不自动选中', async () => {
+  const rows = Array.from({ length: 11 }, (_, index) => ({
+    ...BLOCKED,
+    blocked_request_id: id(`f${String(index).padStart(2, '0')}`),
+  }));
+  const { log, dialog } = await openRegister((sent) => {
+    if (sent.path !== BLOCKED_REQUESTS_URL) return undefined;
+    const page = Number(sent.query['page']);
+    return ok({
+      items: rows.slice((page - 1) * 10, page * 10),
+      page,
+      page_size: 10,
+      total: rows.length,
+    });
+  });
+  await type(
+    within(dialog).getByLabelText(t.form.byPhone, { selector: 'input[type="text"]' }),
+    '136 0000 4411',
+  );
+  await press(within(dialog).getByRole('button', { name: t.form.find }));
+  const first = await within(dialog).findByRole('radio', { name: new RegExp(id('f00')) });
+  await press(first);
+  await press(within(dialog).getByRole('listitem', { name: '2' }));
+  const last = await within(dialog).findByRole<HTMLInputElement>('radio', {
+    name: new RegExp(id('f10')),
+  });
+  expect(last.checked).toBe(false);
+  expect(log.filter(({ path }) => path === BLOCKED_REQUESTS_URL).map(({ query }) => query)).toEqual(
+    ['1', '2'].map((page) => ({ phone: '13600004411', page, page_size: '10' })),
+  );
+  await fillAndSubmit(dialog);
+  await within(dialog).findByText(t.form.errors.pickRequest);
+  expect(posts(log)).toEqual([]);
+});

@@ -3,6 +3,7 @@ import { useDataProvider } from '@refinedev/core';
 import { Button, Flex, message } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { plannedButtonProps, usePlanned } from '../../../components/planned/index.ts';
+import type { MarkerClock } from '../../../components/unknown-marker/index.ts';
 import type { AccessControl } from '../../../providers/access-control/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import type { UserDetail } from '../model.ts';
@@ -23,6 +24,7 @@ const t = usersTexts.assist;
 export interface AssistEntriesProps {
   readonly user: UserDetail;
   readonly access: AccessControl;
+  readonly clock: MarkerClock;
   /** 会员信息可能已变：调用方要同时丢掉已查看的完整手机号。 */
   readonly onUserChange: (user: UserDetail) => void;
 }
@@ -32,6 +34,7 @@ type Entry = keyof typeof t.entries;
 export function AssistEntries({
   user,
   access,
+  clock,
   onUserChange,
 }: AssistEntriesProps): ReactElement | null {
   const getProvider = useDataProvider();
@@ -89,7 +92,7 @@ export function AssistEntries({
       ) : null}
       {open === 'devices' ? <DevicesDrawer {...common} /> : null}
       {open === 'copies' ? (
-        <CopiesDrawer {...common} canDownload={access.can(REVEAL_PERMISSION)} />
+        <CopiesDrawer {...common} canDownload={access.can(REVEAL_PERMISSION)} clock={clock} />
       ) : null}
     </>
   );

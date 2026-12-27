@@ -7,7 +7,7 @@ import { DateRangeField } from '../../components/date-range/index.ts';
 import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
-import { MoneyText } from '../../components/money-text/index.ts';
+import { MoneyText, fenOrMissing } from '../../components/money-text/index.ts';
 import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
 import {
   COL,
@@ -172,11 +172,11 @@ function FeedbackList({ linkUser }: { readonly linkUser: boolean }): ReactElemen
       width: 144,
       render: (_, row) => (
         <Flex vertical>
-          {amount(t.price, <MoneyText fen={BigInt(row.shown_final_price_fen)} />)}
+          {amount(t.price, <MoneyText fen={fenOrMissing(row.shown_final_price_fen)} />)}
           {row.shown_rebate_fen === null ? (
             <Typography.Text type="secondary">{t.noRebate}</Typography.Text>
           ) : (
-            amount(t.rebate, <MoneyText fen={BigInt(row.shown_rebate_fen)} />)
+            amount(t.rebate, <MoneyText fen={fenOrMissing(row.shown_rebate_fen)} />)
           )}
         </Flex>
       ),

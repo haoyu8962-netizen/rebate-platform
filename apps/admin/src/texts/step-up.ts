@@ -13,6 +13,8 @@ export const stepUpTexts = {
   },
   operationPrefix: '本次操作：',
   smsExplanation: '这一类操作会改动账户余额，需要短信验证。',
+  useSms: '改用短信验证码',
+  useTotp: '改用动态码',
   smsSentTo: '验证码已发送至 ',
   resend: '重新发送',
   resendCountdown: (seconds: number): string => `重新发送（${seconds} 秒）`,

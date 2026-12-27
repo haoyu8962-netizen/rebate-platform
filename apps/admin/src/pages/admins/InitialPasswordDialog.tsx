@@ -1,16 +1,16 @@
-// 【重新生成初始密码】（adminRegenerateAdminInitialPassword，仅超管，每次都验证动态码）：确认后果 →
-// 动态码 → 一次没有请求体的 POST → 只显示一次的结果。
+// 【重新生成初始密码】（adminRegenerateAdminInitialPassword，仅超管，每次都做二次验证）：确认后果 →
+// 二次验证 → 一次没有请求体的 POST → 只显示一次的结果。
 import type { Schema } from '@couli/contracts-ts';
 import { Alert } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { DIALOG } from '../../components/dialog/index.ts';
-import { StepUpModal } from '../../components/step-up/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
 import { codeOf } from '../users/assist/model.ts';
 import { useReturnFocus } from '../users/assist/useReturnFocus.ts';
 import { WriteDialog } from '../users/assist/WriteDialog.tsx';
 import { Summary } from '../users/relations/parts.tsx';
 import { useVerifiedWrite } from '../users/relations/useVerifiedWrite.ts';
+import { VerifiedStepUp } from '../users/relations/VerifiedStepUp.tsx';
 import { InitialPasswordResult, accountSummary } from './InitialPasswordResult.tsx';
 import type { AccountDialogProps } from './types.ts';
 import { useAccountFailure } from './useAccountFailure.ts';
@@ -62,17 +62,13 @@ export function InitialPasswordDialog(props: AccountDialogProps): ReactElement {
         <Summary items={accountSummary(account)} />
         <Alert type="warning" showIcon message={t.warning} />
       </WriteDialog>
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
+      <VerifiedStepUp
+        write={write}
         operation={t.action}
         details={[
           adminsTexts.account.title(account.username),
           ...(write.again ? [adminsTexts.account.stepUpAgain] : []),
         ]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
       />
     </>
   );

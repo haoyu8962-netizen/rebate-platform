@@ -66,8 +66,6 @@ export interface Read<T> {
   readonly status: ReadStatus;
   /** The last answer; it stays while the next one is awaited and goes when a read fails. */
   readonly data: T | undefined;
-  /** When `data` arrived (epoch ms). */
-  readonly at: number;
   readonly reload: () => void;
 }
 
@@ -75,7 +73,6 @@ interface Answer<T> {
   readonly key: string;
   readonly status: Exclude<ReadStatus, 'loading'>;
   readonly data: T | undefined;
-  readonly at: number;
 }
 
 function failureOf(cause: unknown): Answer<never>['status'] {
@@ -101,8 +98,7 @@ export function useRead<T extends BaseRecord>(
     if (custom === undefined) throw new Error('Missing custom data provider');
     const settle = (status: Answer<T>['status'], data: T | undefined) => {
       if (!current) return;
-      const at = Date.now();
-      setAnswer({ key: JSON.stringify([url, queryKey, attempt]), status, data, at });
+      setAnswer({ key: JSON.stringify([url, queryKey, attempt]), status, data });
     };
     custom<T>({ url, method: 'get', query: JSON.parse(queryKey) as object }).then(
       (response) => settle('ready', response.data),
@@ -117,7 +113,6 @@ export function useRead<T extends BaseRecord>(
   return {
     status: answer?.key === key ? answer.status : 'loading',
     data: answer?.data,
-    at: answer?.at ?? 0,
     reload,
   };
 }

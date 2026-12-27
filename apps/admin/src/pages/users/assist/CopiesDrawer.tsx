@@ -2,11 +2,11 @@
 // user.data_export，不需要二次验证。列表只有状态与时刻，没有链接、提取码和密码。
 import type { Schema } from '@couli/contracts-ts';
 import { Button, Flex, Form, Radio, Tag, Typography, type TableColumnsType } from 'antd';
-import { useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import { StatusTag, type StatusMapping } from '../../../components/status-tag/index.ts';
 import { plannedButtonProps, usePlanned } from '../../../components/planned/index.ts';
 import { ROW_ACTION, timeColumn } from '../../../components/table-preset/index.ts';
-import { useMarkerAccount } from '../../../components/unknown-marker/index.ts';
+import { useMarkerAccount, type MarkerClock } from '../../../components/unknown-marker/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { beijingTime } from '../model.ts';
 import {
@@ -40,9 +40,23 @@ const STATUS = {
   cancelled: { label: t.status.cancelled, color: 'default' },
 } satisfies StatusMapping;
 
+/** setTimeout 只收 32 位毫秒；更远的时刻到点前再排一次。 */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** 这一页里 `now` 之后最近的一个到期或最迟交付时刻：到时超期标签与下载入口要跟着变。 */
+function nextChange(items: readonly Copy[], now: number): number | undefined {
+  const moments = items
+    .flatMap((copy) => [copy.expires_at, copy.due_at])
+    .map((at) => (at === null ? Number.NaN : Date.parse(at)))
+    .filter((at) => at > now);
+  return moments.length === 0 ? undefined : Math.min(...moments);
+}
+
 /** 还没交付而最迟交付时刻已过（失败与过期后要重新登记，时限不变）。 */
 function overdue(copy: Copy, now: number): boolean {
-  return copy.delivered_at === null && copy.status !== 'cancelled' && Date.parse(copy.due_at) < now;
+  return (
+    copy.delivered_at === null && copy.status !== 'cancelled' && Date.parse(copy.due_at) <= now
+  );
 }
 
 /** 企业微信会话交付、已生成且没过期的才能下载（服务端仍会再判）。 */
@@ -58,12 +72,14 @@ function downloadable(copy: Copy, now: number): boolean {
 export interface CopiesDrawerProps extends AssistDrawerProps {
   /** 持 pii.reveal_phone（下载还要求 user.data_export，抽屉本身已要求）。 */
   readonly canDownload: boolean;
+  readonly clock: MarkerClock;
 }
 
 export function CopiesDrawer({
   user,
   notify,
   canDownload,
+  clock,
   onClose,
 }: CopiesDrawerProps): ReactElement {
   useReturnFocus();
@@ -74,7 +90,25 @@ export function CopiesDrawer({
   const [downloading, setDownloading] = useState<Copy>();
   const downloadPlanned = usePlanned('adminDownloadUserDataExport');
   const account = useMarkerAccount();
-  const [now] = useState(() => Date.now());
+  const [tick, setTick] = useState(0);
+  // 每次渲染都按注入的时钟重新判断，不停在打开抽屉的那一刻。
+  const now = clock.now();
+  const { items } = list;
+  useEffect(() => {
+    const next = nextChange(items, now);
+    if (next === undefined) return;
+    const timer = setTimeout(
+      () => setTick((value) => value + 1),
+      Math.min(Math.max(next - clock.now(), 0), MAX_TIMER_MS),
+    );
+    return () => clearTimeout(timer);
+  }, [items, clock, now, tick]);
+
+  const download = (copy: Copy) => {
+    // 休眠后定时器会迟到：点的这一刻再判一次，过期的只更新入口。
+    if (downloadable(copy, clock.now())) setDownloading(copy);
+    else setTick((value) => value + 1);
+  };
 
   const columns: TableColumnsType<Copy> = [
     {
@@ -160,7 +194,7 @@ export function CopiesDrawer({
             {...ROW_ACTION}
             aria-label={t.download.actionName(beijingTime(row.created_at))}
             {...(others ? { disabled: true, title: t.download.notRegistrant } : {})}
-            onClick={() => setDownloading(row)}
+            onClick={() => download(row)}
             {...plannedButtonProps(downloadPlanned)}
           >
             {t.download.action}
@@ -197,6 +231,7 @@ export function CopiesDrawer({
         <CopyDownloadDialog
           user={user}
           copy={downloading}
+          clock={clock}
           onClose={() => setDownloading(undefined)}
           onStale={list.reload}
         />

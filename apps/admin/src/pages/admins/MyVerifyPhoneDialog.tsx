@@ -1,14 +1,14 @@
-// 本人登记 / 更换验证手机号（adminSendMyVerifyPhoneCode → adminChangeMyVerifyPhone，每次都验证动态码）。
+// 本人登记 / 更换验证手机号（adminSendMyVerifyPhoneCode → adminChangeMyVerifyPhone，每次都做二次验证）。
 // 任何后台账号都能用，由外壳的账号区打开：只在打开时渲染（卸载式），关闭即清掉号码与验证码。
 import type { Schema } from '@couli/contracts-ts';
 import { useState, type ReactElement } from 'react';
-import { StepUpModal } from '../../components/step-up/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
 import { commonFailure, maskMobile } from '../users/assist/model.ts';
 import { useReturnFocus } from '../users/assist/useReturnFocus.ts';
 import { WriteDialog } from '../users/assist/WriteDialog.tsx';
 import { Summary, type WriteFailure } from '../users/relations/parts.tsx';
 import { useVerifiedWrite } from '../users/relations/useVerifiedWrite.ts';
+import { VerifiedStepUp } from '../users/relations/VerifiedStepUp.tsx';
 import { useVerifyPhone, type PhoneAndCode } from './useVerifyPhone.tsx';
 
 const t = adminsTexts.phone;
@@ -86,17 +86,13 @@ export function MyVerifyPhoneDialog({
         />
         {fields.render(busy || failure?.unknown === true)}
       </WriteDialog>
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
+      <VerifiedStepUp
+        write={write}
         operation={title}
         details={[
           ...(pending === undefined ? [] : [pending]),
           ...(write.again ? [t.stepUpAgain] : []),
         ]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
       />
     </>
   );

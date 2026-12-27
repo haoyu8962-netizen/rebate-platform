@@ -10,6 +10,7 @@ import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { DayField } from '../../components/date-range/index.ts';
 import { DIALOG, DIALOG_BODY, DIALOG_PROPS, useDiscard } from '../../components/dialog/index.ts';
 import { errorIdOf } from '../../components/filter-card/index.ts';
+import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { beijingMinute, checkGrayPercent, scheduleTime, type PageSchedule } from './model.ts';
 
@@ -152,6 +153,7 @@ export interface PublishModalProps extends DialogProps {
   readonly dirty: boolean;
   /** The fully released version; without one only 100 is accepted. */
   readonly current: number | null;
+  readonly clock: MarkerClock;
   /** `publishAt` only for a scheduled publish. */
   readonly onSubmit: (grayPercent: number, publishAt?: string) => void;
 }
@@ -160,6 +162,7 @@ export function PublishModal({
   version,
   dirty,
   current,
+  clock,
   onSubmit,
   ...dialog
 }: PublishModalProps): ReactElement {
@@ -173,7 +176,7 @@ export function PublishModal({
   const atId = useId();
   const checked = checkGrayPercent(percent);
   const submit = () => {
-    const publishAt = timed ? scheduleTime(at) : undefined;
+    const publishAt = timed ? scheduleTime(at, clock.now()) : undefined;
     const badTime = timed && publishAt === undefined;
     const badPercent = mode === 'partial' && !checked.ok;
     setAtError(badTime ? t.publish.scheduleInvalid : undefined);

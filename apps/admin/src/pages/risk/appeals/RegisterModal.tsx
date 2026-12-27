@@ -18,6 +18,7 @@ import {
   Table,
   Typography,
   type TableColumnsType,
+  type TablePaginationConfig,
 } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
@@ -28,7 +29,7 @@ import {
   useDiscard,
 } from '../../../components/dialog/index.ts';
 import { IdText } from '../../../components/id-text/index.ts';
-import { MoneyText } from '../../../components/money-text/index.ts';
+import { MoneyText, fenOrMissing } from '../../../components/money-text/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
 import { appealsTexts } from '../../../texts/appeals.ts';
@@ -123,12 +124,25 @@ export function RegisterModal({
       ...(r === undefined ? {} : { reason: r }),
     }));
   };
+  const pick = (id: string | undefined) => {
+    setPicked(id);
+    setProblems(({ content: c, reason: r }) => ({
+      ...(c === undefined ? {} : { content: c }),
+      ...(r === undefined ? {} : { reason: r }),
+    }));
+  };
   const setTargetProblem = (text: string) =>
     setProblems((previous) => ({ ...previous, target: text }));
 
-  const find = async () => {
+  /**
+   * Reads one page of the lookup; without a page a new lookup. The conditions are those on screen: changing any of them clears
+   * the lookup, so another page is always one of the same conditions. The rows shown stay until
+   * the new page is there; the row picked on the old one is dropped at once.
+   */
+  const find = async (other?: number) => {
     const value = key.trim();
-    clearLookup();
+    if (other === undefined) clearLookup();
+    else pick(undefined);
     if (target === 'order') {
       if (value === '') return setTargetProblem(t.errors.pickOrder);
     } else if (by === 'phone') {
@@ -137,7 +151,7 @@ export function RegisterModal({
       return setTargetProblem(by === 'user' ? t.errors.uid : t.errors.requestNo);
     const request = ++lookup.current;
     setFinding(true);
-    const page = { page: 1, page_size: LOOKUP_SIZE };
+    const page = { page: other ?? 1, page_size: LOOKUP_SIZE };
     try {
       let next: Found;
       if (target === 'order') {
@@ -164,7 +178,7 @@ export function RegisterModal({
       if (request !== lookup.current) return;
       setFound(next);
       // A single hit that can be registered needs no second click.
-      const only = next.page.items.length === 1 ? next.page.items[0] : undefined;
+      const only = next.page.total === 1 ? next.page.items[0] : undefined;
       if (only !== undefined) {
         if ('order_id' in only) setPicked(only.order_id);
         else if (only.processing_appeal_id === null) setPicked(only.blocked_request_id);
@@ -353,13 +367,9 @@ export function RegisterModal({
             found={found}
             picked={picked}
             disabled={sending}
-            onPick={(id) => {
-              setPicked(id);
-              setProblems(({ content: c, reason: r }) => ({
-                ...(c === undefined ? {} : { content: c }),
-                ...(r === undefined ? {} : { reason: r }),
-              }));
-            }}
+            reading={finding}
+            onPick={pick}
+            onPage={(page) => void find(page)}
             onOpen={onRegistered}
           />
         )}
@@ -415,17 +425,35 @@ function Results({
   found,
   picked,
   disabled,
+  reading,
   onPick,
+  onPage,
   onOpen,
 }: {
   readonly found: Found;
   readonly picked: string | undefined;
   readonly disabled: boolean;
+  readonly reading: boolean;
   readonly onPick: (id: string) => void;
+  readonly onPage: (page: number) => void;
   readonly onOpen: (appealId: string) => void;
 }): ReactElement {
-  const { items, total } = found.page;
-  if (items.length === 0) return <Typography.Text type="secondary">{t.foundNone}</Typography.Text>;
+  const { total, page } = found.page;
+  if (total === 0) return <Typography.Text type="secondary">{t.foundNone}</Typography.Text>;
+  const paging = {
+    loading: reading,
+    pagination: {
+      current: page,
+      total,
+      pageSize: LOOKUP_SIZE,
+      hideOnSinglePage: true,
+      showSizeChanger: false,
+      disabled,
+    },
+    onChange: ({ current }: TablePaginationConfig) => {
+      if (current !== undefined && current !== page) onPage(current);
+    },
+  } as const;
   const pick = (id: string, name: string): ReactNode => (
     <Radio
       checked={picked === id}
@@ -465,6 +493,12 @@ function Results({
           ? pick(row.blocked_request_id, row.blocked_request_id)
           : null,
     },
+    {
+      key: 'no',
+      title: t.byRequest,
+      width: 152,
+      render: (_, row) => <IdText value={row.blocked_request_id} full copyable={false} />,
+    },
     { key: 'type', title: f.requestType, render: (_, row) => requestTypeLabel(row.request_type) },
     { key: 'phone', title: f.phone, render: (_, row) => row.phone_masked ?? appealsTexts.dash },
     { key: 'at', title: f.blockedAt, width: 144, render: (_, row) => beijingTime(row.blocked_at) },
@@ -472,9 +506,7 @@ function Results({
     {
       key: 'amount',
       title: f.amount,
-      render: (_, row) => (
-        <MoneyText fen={row.amount_fen === null ? null : BigInt(row.amount_fen)} />
-      ),
+      render: (_, row) => <MoneyText fen={fenOrMissing(row.amount_fen)} />,
     },
     {
       key: 'appeal',
@@ -501,7 +533,7 @@ function Results({
           rowKey="order_id"
           columns={orderColumns}
           dataSource={found.page.items}
-          pagination={false}
+          {...paging}
         />
       ) : (
         <Table<BlockedRequest>
@@ -509,12 +541,9 @@ function Results({
           rowKey="blocked_request_id"
           columns={requestColumns}
           dataSource={found.page.items}
-          pagination={false}
+          {...paging}
         />
       )}
-      {total > items.length ? (
-        <Typography.Text type="secondary">{t.more(items.length, total)}</Typography.Text>
-      ) : null}
     </Flex>
   );
 }

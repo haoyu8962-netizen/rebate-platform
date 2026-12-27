@@ -3,6 +3,7 @@
 // lives here (texts/pools.ts).
 import type { Schema } from '@couli/contracts-ts';
 import type { StatusMapping } from '../../components/status-tag/index.ts';
+import { CONSOLE_CLOCK } from '../../components/unknown-marker/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../providers/data/write-outcome.ts';
 import { dictName } from '../../providers/dict/index.ts';
@@ -179,7 +180,7 @@ export function hasUpdate(pool: Pool, update: PoolUpdate): boolean {
 }
 
 /** A lowercase UUIDv7: the server refuses any other version. */
-export function newPoolId(now: number = Date.now()): string {
+export function newPoolId(now: number = CONSOLE_CLOCK.now()): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   let ms = now;
   for (let index = 5; index >= 0; index -= 1) {

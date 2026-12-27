@@ -9,7 +9,6 @@ export const appealsTexts = {
   dash: '—',
   register: '代登记申诉',
   tabs: {
-    processing: '处理中',
     overdue: '已超时',
     all: '全部',
   },
@@ -171,8 +170,6 @@ export const appealsTexts = {
     requestPlaceholder: '请输入完整的拦截编号',
     find: '查找',
     foundNone: '没有找到记录',
-    more: (shown: number, total: number): string =>
-      `共 ${String(total)} 条，仅显示最近 ${String(shown)} 条`,
     pick: '选择',
     openAppeal: '查看申诉',
     alreadyProcessing: '已有处理中的申诉',

@@ -1,17 +1,17 @@
-// 【调整权限点】（adminSaveAdminPermissions，仅超管，每次都验证动态码）：打开时先读一次最新账号，按组
+// 【调整权限点】（adminSaveAdminPermissions，仅超管，每次都做二次验证）：打开时先读一次最新账号，按组
 // 勾选，提交的是勾选后的整组权限点，带读到的 row_version；别人先改过则 20902，重新读取后再勾。
 import type { Schema } from '@couli/contracts-ts';
 import { Alert, Checkbox, Flex, Typography, theme } from 'antd';
 import { useEffect, useEffectEvent, useState, type ReactElement } from 'react';
 import { DIALOG } from '../../components/dialog/index.ts';
 import { FirstLoad, ListFailed } from '../../components/list-state/index.ts';
-import { StepUpModal } from '../../components/step-up/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
 import { codeOf } from '../users/assist/model.ts';
 import { useReturnFocus } from '../users/assist/useReturnFocus.ts';
 import { WriteDialog } from '../users/assist/WriteDialog.tsx';
 import { Summary, fieldsOf } from '../users/relations/parts.tsx';
 import { useVerifiedWrite } from '../users/relations/useVerifiedWrite.ts';
+import { VerifiedStepUp } from '../users/relations/VerifiedStepUp.tsx';
 import { accountSummary } from './InitialPasswordResult.tsx';
 import {
   permissionChange,
@@ -160,18 +160,14 @@ export function PermissionsDialog(props: AccountDialogProps): ReactElement {
           />
         )}
       </WriteDialog>
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
+      <VerifiedStepUp
+        write={write}
         operation={t.action}
         details={[
           adminsTexts.account.title(account.username),
           ...lines,
           ...(write.again ? [adminsTexts.account.stepUpAgain] : []),
         ]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
       />
     </>
   );

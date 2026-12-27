@@ -25,6 +25,7 @@ import { FirstLoad, Forbidden, ListEmpty, ListFailed } from '../../components/li
 import { PageHeader } from '../../components/page-header/index.ts';
 import { StatusTabs } from '../../components/status-tabs/index.ts';
 import { StatusTag } from '../../components/status-tag/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import {
   ROW_ACTION,
   TABLE_CARD_STYLES,
@@ -70,12 +71,18 @@ export interface PoolDetailPageProps {
   readonly poolId: string;
   /** Called with the pool's name once it is known, for the breadcrumb. */
   readonly onName?: ((name: string) => void) | undefined;
+  readonly clock?: MarkerClock | undefined;
 }
 
-export function PoolDetailPage({ access, poolId, onName }: PoolDetailPageProps): ReactElement {
+export function PoolDetailPage({
+  access,
+  poolId,
+  onName,
+  clock = CONSOLE_CLOCK,
+}: PoolDetailPageProps): ReactElement {
   const back = useBackToList(LIST_PATH);
   if (access.can(PERMISSION))
-    return <PoolDetail key={poolId} poolId={poolId} onName={onName} onBack={back} />;
+    return <PoolDetail key={poolId} poolId={poolId} onName={onName} onBack={back} clock={clock} />;
   return (
     <Flex vertical gap={16}>
       <PageHeader title={t.detail.crumb} back={{ label: t.detail.back, onClick: back }} />
@@ -107,14 +114,18 @@ function PoolDetail({
   poolId,
   onName,
   onBack,
+  clock,
 }: {
   readonly poolId: string;
   readonly onName: PoolDetailPageProps['onName'];
   readonly onBack: () => void;
+  readonly clock: MarkerClock;
 }): ReactElement {
   const { token } = theme.useToken();
   const tier = useAdminTier();
-  const clock = useLoadingClock();
+  const loadingClock = useLoadingClock();
+  // Judged at every render, not at the time of the read.
+  const now = clock.now();
   const tagId = useId();
   const address = useListAddress(ADDRESS);
   const [query, setQuery] = useState<Query>(() => ({
@@ -214,7 +225,7 @@ function PoolDetail({
   );
   const note = (item: PoolItem): string | undefined => {
     if (item.status === 'offline') return item.invalid_reason ?? t.items.manual;
-    const state = windowState(item, items.at);
+    const state = windowState(item, now);
     return state === undefined ? undefined : t.items[state];
   };
 
@@ -334,7 +345,7 @@ function PoolDetail({
         rowKey="product_key"
         columns={edgePadded(columns)}
         dataSource={items.data.items}
-        loading={delayedLoading(items.status === 'loading', clock)}
+        loading={delayedLoading(items.status === 'loading', loadingClock)}
         locale={{
           emptyText: (
             <ListEmpty

@@ -32,6 +32,7 @@ import {
   tablePreset,
   timeColumn,
 } from '../../components/table-preset/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import { useListAddress } from '../../layout/list-memory.tsx';
 import { useAdminTier } from '../../layout/viewport.ts';
 import { createAccessControl, type AccessControl } from '../../providers/access-control/index.ts';
@@ -74,6 +75,8 @@ export interface UserDetailViewProps {
   readonly access?: AccessControl | undefined;
   readonly onBack: () => void;
   readonly onOpenUser: (userId: string) => void;
+  /** The console clock when left out. */
+  readonly clock?: MarkerClock | undefined;
 }
 
 type LoadStatus = 'loading' | 'ready' | 'failed' | 'forbidden' | 'missing';
@@ -99,6 +102,7 @@ export function UserDetailView({
   access = NO_ACCESS,
   onBack,
   onOpenUser,
+  clock = CONSOLE_CLOCK,
 }: UserDetailViewProps): ReactElement {
   const getProvider = useDataProvider();
   // Read here, on the first render: by the time the tabs mount the list page has tidied the address.
@@ -292,6 +296,7 @@ export function UserDetailView({
             onCloseError={() => setRevealError(undefined)}
             onOpenUser={onOpenUser}
             onUserChange={setUser}
+            clock={clock}
             onProfileChange={(next) => {
               // The number shown in full may no longer be the bound one.
               setPhone(undefined);
@@ -345,6 +350,7 @@ interface DetailBodyProps {
   readonly onCloseError: () => void;
   readonly onOpenUser: (userId: string) => void;
   readonly onUserChange: (user: UserDetail) => void;
+  readonly clock: MarkerClock;
   readonly onProfileChange: (user: UserDetail) => void;
 }
 
@@ -362,6 +368,7 @@ function DetailBody({
   onCloseError,
   onOpenUser,
   onUserChange,
+  clock,
   onProfileChange,
 }: DetailBodyProps): ReactElement {
   const f = t.fields;
@@ -558,7 +565,9 @@ function DetailBody({
     <Flex vertical gap={16}>
       <Card
         title={t.basicTitle}
-        extra={<AssistEntries user={user} access={access} onUserChange={onProfileChange} />}
+        extra={
+          <AssistEntries user={user} access={access} clock={clock} onUserChange={onProfileChange} />
+        }
       >
         <Flex vertical gap={16}>
           {revealError === undefined ? null : (

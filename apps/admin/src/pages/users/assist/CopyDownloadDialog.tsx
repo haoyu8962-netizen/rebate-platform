@@ -6,6 +6,7 @@ import { Alert, Button, Flex, Modal } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { CopyText } from '../../../components/copy-text/index.ts';
 import { DIALOG, DIALOG_PROPS } from '../../../components/dialog/index.ts';
+import type { MarkerClock } from '../../../components/unknown-marker/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { beijingTime, type UserDetail } from '../model.ts';
@@ -35,6 +36,7 @@ function refusedStatus(cause: unknown): string {
 export interface CopyDownloadDialogProps {
   readonly user: UserDetail;
   readonly copy: Copy;
+  readonly clock: MarkerClock;
   readonly onClose: () => void;
   /** 状态可能已变（已交付、已过期或结果未知）：重新读取列表。 */
   readonly onStale: () => void;
@@ -43,6 +45,7 @@ export interface CopyDownloadDialogProps {
 export function CopyDownloadDialog({
   user,
   copy,
+  clock,
   onClose,
   onStale,
 }: CopyDownloadDialogProps): ReactElement {
@@ -76,6 +79,12 @@ export function CopyDownloadDialog({
   });
 
   const send = (payload: Schema<'AdminUserDataExportDownloadRequest'>) => {
+    // 对话框开着时到期：不再发请求，说明已过期并重读列表。
+    if (copy.expires_at === null || Date.parse(copy.expires_at) <= clock.now()) {
+      setFailure(refusal(d.gone(t.status.expired)));
+      onStale();
+      return;
+    }
     setFailure(undefined);
     write.send(payload);
   };

@@ -1,9 +1,8 @@
-// 【重置动态码】（adminResetAdminTotp，仅超管，每次都验证动态码）：必填原因写明如何核实本人；成功后
+// 【重置动态码】（adminResetAdminTotp，仅超管，每次都做二次验证）：必填原因写明如何核实本人；成功后
 // 该账号立即退出登录，下次登录重新绑定身份验证器。
 import type { Schema } from '@couli/contracts-ts';
 import { Alert } from 'antd';
 import { useId, useState, type ReactElement } from 'react';
-import { StepUpModal } from '../../components/step-up/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
 import { usersTexts } from '../../texts/users.ts';
 import { codeOf } from '../users/assist/model.ts';
@@ -11,6 +10,7 @@ import { useReturnFocus } from '../users/assist/useReturnFocus.ts';
 import { WriteDialog } from '../users/assist/WriteDialog.tsx';
 import { ReasonField, Summary, fieldsOf, reasonError } from '../users/relations/parts.tsx';
 import { useVerifiedWrite } from '../users/relations/useVerifiedWrite.ts';
+import { VerifiedStepUp } from '../users/relations/VerifiedStepUp.tsx';
 import { accountSummary } from './InitialPasswordResult.tsx';
 import type { Account, AccountDialogProps } from './types.ts';
 import { useAccountFailure } from './useAccountFailure.ts';
@@ -68,17 +68,13 @@ export function TotpResetDialog(props: AccountDialogProps): ReactElement {
           onChange={setReason}
         />
       </WriteDialog>
-      <StepUpModal
-        open={write.phase === 'verify'}
-        tier="totp"
+      <VerifiedStepUp
+        write={write}
         operation={t.action}
         details={[
           adminsTexts.account.title(account.username),
           ...(write.again ? [adminsTexts.account.stepUpAgain] : []),
         ]}
-        onSubmit={write.verify}
-        onClose={write.cancel}
-        onVerified={write.onVerified}
       />
     </>
   );

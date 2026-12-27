@@ -15,7 +15,7 @@ import {
 import { useId, type ReactElement, type ReactNode } from 'react';
 import { formatYuanAdmin } from '@couli/money';
 import { DayField } from '../../components/date-range/index.ts';
-import { MoneyText } from '../../components/money-text/index.ts';
+import { MoneyText, fenOrMissing } from '../../components/money-text/index.ts';
 import { ProductCell } from '../../components/product-cell/index.ts';
 import { poolsTexts as t } from '../../texts/pools.ts';
 import {
@@ -89,11 +89,16 @@ export function Price({
   readonly couponFen: number;
 }): ReactElement {
   const { token } = theme.useToken();
+  const coupon = fenOrMissing(couponFen);
   return (
     <Flex vertical>
-      <MoneyText fen={BigInt(finalFen)} />
+      <MoneyText fen={fenOrMissing(finalFen)} />
       <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-        {couponFen === 0 ? t.items.noCoupon : t.items.coupon(formatYuanAdmin(BigInt(couponFen)))}
+        {couponFen === 0
+          ? t.items.noCoupon
+          : coupon === null
+            ? null
+            : t.items.coupon(formatYuanAdmin(coupon))}
       </Typography.Text>
     </Flex>
   );

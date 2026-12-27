@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { useNavigate } from 'react-router';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
+import { CONSOLE_CLOCK, type MarkerClock } from '../../components/unknown-marker/index.ts';
 import { useLeaveGuard, useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
@@ -53,6 +54,7 @@ import {
 
 export interface HomeConfigPageProps {
   readonly access: AccessControl;
+  readonly clock?: MarkerClock | undefined;
 }
 
 type Status = 'loading' | 'ready' | 'failed' | 'forbidden';
@@ -107,7 +109,10 @@ function summaryOf(version: PageVersion | null): VersionSummary | null {
   return summary;
 }
 
-export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
+export function HomeConfigPage({
+  access,
+  clock = CONSOLE_CLOCK,
+}: HomeConfigPageProps): ReactElement {
   const allowed = access.can('content.page');
   const getProvider = useDataProvider();
   const navigate = useNavigate();
@@ -603,6 +608,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         version={dialog.version}
         dirty={dirty}
         current={page?.current_version ?? null}
+        clock={clock}
         onSubmit={(percent, publishAt) =>
           void perform({ kind: 'publish', version: dialog.version, percent, publishAt })
         }
