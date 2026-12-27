@@ -164,11 +164,13 @@ function isolate(layer: HTMLElement, root: HTMLElement | null): () => void {
  */
 export function StepUpModal(props: StepUpModalProps): ReactElement | null {
   if (!props.open) return null;
-  return <StepUpDialog {...props} />;
+  // The other method is another opening: its own empty code, countdown and focus.
+  return <StepUpDialog key={props.tier} {...props} />;
 }
 
 function StepUpDialog(props: StepUpModalProps): ReactElement {
   const { tier, operation, details, maskedPhone, onSubmit, onResend, onClose, onVerified } = props;
+  const { alternative } = props;
   const clock = props.clock ?? monotonicNow;
   const copy = stepUpTexts[tier];
   const descriptionId = useId();
@@ -191,6 +193,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
   const [invalid, setInvalid] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
+  const [switching, setSwitching] = useState(false);
   // Countdowns are kept as deadlines on a monotonic clock (ms) and recomputed on every tick, so
   // a throttled or sleeping machine does not stretch them and a wall-clock jump cannot cut them.
   const [now, setNow] = useState(clock);
@@ -392,6 +395,27 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
     } else applyFailure(result, 'resend', sendRoundRef.current);
   }
 
+  async function changeMethod(): Promise<void> {
+    if (alternative === undefined || switching || busyRef.current) return;
+    const generation = generationRef.current;
+    setSwitching(true);
+    setError(undefined);
+    let result: StepUpResult;
+    try {
+      result = await alternative.onSelect();
+    } catch {
+      result = { ok: false, code: 0 };
+    }
+    // Closed meanwhile, or already the other method's dialog.
+    if (generation !== generationRef.current) return;
+    setSwitching(false);
+    if (result.ok) return;
+    // Asking for the other method says nothing about the code typed here: no field is marked.
+    setError(
+      result.code === ERROR_TOO_FREQUENT ? stepUpTexts.errors.frequent : stepUpTexts.errors.generic,
+    );
+  }
+
   const footer: ReactNode = [
     <Button key="cancel" autoInsertSpace={false} onClick={dismiss}>
       {stepUpTexts.cancel}
@@ -444,7 +468,7 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
               {line}
             </Typography.Text>
           ))}
-          {tier === 'sms' ? (
+          {tier === 'sms' && alternative === undefined ? (
             <Typography.Text type="secondary">{stepUpTexts.smsExplanation}</Typography.Text>
           ) : null}
         </Flex>
@@ -480,6 +504,17 @@ function StepUpDialog(props: StepUpModalProps): ReactElement {
             inputRef={inputRef}
             onEnter={() => void submit()}
           />
+          {alternative === undefined ? null : (
+            <Button
+              type="link"
+              size="small"
+              autoInsertSpace={false}
+              disabled={submitting || switching}
+              onClick={() => void changeMethod()}
+            >
+              {alternative.label}
+            </Button>
+          )}
         </Flex>
       </Flex>
     </Modal>

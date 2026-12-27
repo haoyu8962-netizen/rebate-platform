@@ -63,7 +63,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(permissions: readonly string[] = [], isSuper = permissions.length === 0) {
+const CLOCK = { now: () => Date.now() };
+
+function mount(
+  permissions: readonly string[] = [],
+  isSuper = permissions.length === 0,
+  clock = CLOCK,
+) {
   const onUserChange = vi.fn();
   const fetch: typeof globalThis.fetch = (input, init) => {
     const request = new Request(input, init);
@@ -104,6 +110,7 @@ function mount(permissions: readonly string[] = [], isSuper = permissions.length
         <AssistEntries
           user={USER}
           access={createAccessControl({ isSuper, permissions })}
+          clock={clock}
           onUserChange={onUserChange}
         />
       </Refine>
@@ -464,4 +471,54 @@ it('[F1-10m-ACCOUNT-UNIT#10] 下载：首次给密码且只显示一次；之后
     [`${BASE}/data-exports/e1/download`, { regenerate: true }],
     [`${BASE}/data-exports/e1/download`, {}],
   ]);
+});
+
+it('[F1-10n-REVIEW-UNIT#7] 副本开着抽屉时到期：按注入的时钟到点收起下载入口；定时器没到时点下载也不打开', async () => {
+  const start = Date.parse('2026-10-06T10:00:00+08:00');
+  let now = start;
+  const clock = { now: () => now };
+  const until = (ms: number) => new Date(start + ms).toISOString();
+  answers[`GET ${BASE}/data-exports`] = ok({
+    items: [
+      { ...WECOM, due_at: until(400), expires_at: until(400) },
+      { ...WECOM, export_id: 'e2', expires_at: until(3_600_000) },
+    ],
+    page: 1,
+    page_size: 10,
+    total: 2,
+  });
+  const entries = () => screen.queryAllByRole('button', { name: /^下载 / });
+  mount([], true, clock);
+  press(t.entries.copies);
+  await waitFor(() => expect(entries()).toHaveLength(2));
+  expect(screen.queryByText(t.copies.overdue)).toBeNull();
+  // 没有重新读取，也没有别的操作：到时自己收起。
+  now = start + 400;
+  await waitFor(() => expect(entries()).toHaveLength(1));
+  expect(screen.getByText(t.copies.overdue)).toBeTruthy();
+  // 电脑休眠：时钟过了到期时刻，定时器还没响。
+  now = start + 3_600_000;
+  fireEvent.click(entries()[0]!);
+  await waitFor(() => expect(entries()).toHaveLength(0));
+  expect(screen.queryByRole('button', { name: t.copies.download.first })).toBeNull();
+  expect(calls).toHaveLength(1);
+});
+
+it('[F1-10n-REVIEW-UNIT#8] 下载对话框开着时到期：不发下载请求，说明已过期并重读列表', async () => {
+  let now = Date.parse('2026-10-06T10:00:00+08:00');
+  const expires = new Date(now + 3_600_000).toISOString();
+  answers[`GET ${BASE}/data-exports`] = ok({
+    items: [{ ...WECOM, expires_at: expires }],
+    page: 1,
+    page_size: 10,
+    total: 1,
+  });
+  mount([], true, { now: () => now });
+  press(t.entries.copies);
+  fireEvent.click(await screen.findByRole('button', { name: /^下载 / }));
+  now += 3_600_000;
+  press(t.copies.download.first);
+  expect(await screen.findByText(t.copies.download.gone(t.copies.status.expired))).toBeTruthy();
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(writes()).toEqual([]);
 });

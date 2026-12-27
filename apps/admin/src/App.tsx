@@ -38,6 +38,7 @@ import {
   type Path,
 } from 'react-router';
 import { ErrorBoundary, PageErrorBoundary } from './components/error-boundary/index.ts';
+import { StepUpPhoneContext, StepUpWaiverContext } from './components/step-up/index.ts';
 import { PlannedOperationsContext } from './components/planned/index.ts';
 import {
   ExpiryLineRoom,
@@ -45,6 +46,7 @@ import {
   useSignOutReason,
   type SignOutReason,
 } from './components/session-expiry/index.ts';
+import { CONSOLE_CLOCK } from './components/unknown-marker/index.ts';
 import { UnsavedProvider, useLeaveGuard } from './components/unsaved/index.ts';
 import { useFollowColorScheme } from './follow-color-scheme.ts';
 import { ListInstance, ListMemoryProvider } from './layout/list-memory.tsx';
@@ -601,6 +603,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const [adminId, setAdminId] = useState<string | undefined>(undefined);
   // Own guard only: the account's masked verification phone (null: none), read with the permissions.
   const [verifyPhone, setVerifyPhone] = useState<string | null | undefined>(undefined);
+  // Own guard only: this account's step-up operations run without a code (local and test only).
+  const [stepUpWaived, setStepUpWaived] = useState(false);
   const latestRequest = useRef(0);
 
   // Guard: the shell shows only with a live session that finished the login steps here (the
@@ -630,6 +634,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
       const keep = () => {
         setSignedInAs({ username, displayName });
         setVerifyPhone(me.verifyPhoneMasked);
+        setStepUpWaived(me.stepUpWaived === true);
         setAdminId(me.adminId);
       };
       return { snapshot, keep };
@@ -663,6 +668,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
       setState({ status: 'loading' });
       setSignedInAs(undefined);
       setVerifyPhone(undefined);
+      setStepUpWaived(false);
       setAdminId(undefined);
       // 【退出】 before the landing was done: nothing to go back to any more.
       if (auth?.signedOutByUser?.() === true) setReturnAddress(undefined);
@@ -708,24 +714,28 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
             {signedIn || auth === undefined ? (
               <PlannedOperationsContext value={options.plannedOperations ?? NO_PLANNED}>
                 <UnsavedProvider>
-                  <ShellFrame
-                    options={options}
-                    account={account}
-                    adminId={adminId}
-                    verifyPhone={verifyPhone}
-                    onVerifyPhone={setVerifyPhone}
-                    state={state}
-                    access={access}
-                    groups={groups}
-                    landing={landing}
-                    returnAddress={returnAddress}
-                    onLanded={() => {
-                      setLanding(false);
-                      setReturnAddress(undefined);
-                    }}
-                    onRefresh={loadPermissions}
-                    onLogout={onLogout}
-                  />
+                  <StepUpWaiverContext value={stepUpWaived}>
+                    <StepUpPhoneContext value={verifyPhone ?? null}>
+                      <ShellFrame
+                        options={options}
+                        account={account}
+                        adminId={adminId}
+                        verifyPhone={verifyPhone}
+                        onVerifyPhone={setVerifyPhone}
+                        state={state}
+                        access={access}
+                        groups={groups}
+                        landing={landing}
+                        returnAddress={returnAddress}
+                        onLanded={() => {
+                          setLanding(false);
+                          setReturnAddress(undefined);
+                        }}
+                        onRefresh={loadPermissions}
+                        onLogout={onLogout}
+                      />
+                    </StepUpPhoneContext>
+                  </StepUpWaiverContext>
                 </UnsavedProvider>
                 {auth === undefined ? null : <SessionExpiry auth={auth} />}
               </PlannedOperationsContext>
@@ -1023,6 +1033,7 @@ function ShellFrame({
           access={access}
           poolId={poolId}
           onName={(name) => namePool(poolId, name)}
+          clock={options.clock}
         />
       );
     } else if (match !== undefined && contentRoute !== undefined) {
@@ -1065,13 +1076,16 @@ function ShellFrame({
           canReveal={access.can('pii.reveal_phone')}
           onBack={() => void navigate(`/${USERS_MENU_ID}`)}
           onOpenUser={openUser}
+          clock={options.clock}
         />
       );
     } else if (match !== undefined && match.item.id === DASHBOARD_MENU_ID) {
       content = <DashboardPage access={access} fallback={fallback} />;
     } else if (match !== undefined && match.item.id === 'admins') {
       // Default page for the super-admin-only menu (the menu itself is hidden otherwise).
-      content = <AdminsPage selfId={adminId} />;
+      content = (
+        <AdminsPage selfId={adminId} now={() => new Date((options.clock ?? CONSOLE_CLOCK).now())} />
+      );
     } else if (match !== undefined && match.item.id === 'platform-icons') {
       content = <PlatformIconsPage />;
     } else if (match !== undefined && match.item.id === 'messages') {
@@ -1126,7 +1140,7 @@ function ShellFrame({
       // 内容管理: content.article for articles, content.agreement for agreements.
       content = <ContentPage key={location.key} access={access} />;
     } else if (match !== undefined && match.item.id === 'pages') {
-      content = <HomeConfigPage access={access} />;
+      content = <HomeConfigPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === CLAIMS_MENU_ID) {
       // Keyed by the history entry: a new address (sidebar, 【返回】, ?status= link) reads its
       // conditions afresh.
@@ -1135,7 +1149,7 @@ function ShellFrame({
       // Keyed by the history entry: 【返回】 from a detail restores the conditions it carries.
       content = <OrdersPage key={location.key} access={access} />;
     } else if (match !== undefined && match.item.id === 'users') {
-      content = <UsersPage access={access} />;
+      content = <UsersPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === AUDIT_LOGS_MENU_ID) {
       content = <AuditLogsPage access={access} />;
     } else if (match !== undefined && match.item.id === AGENT_TRACES_MENU_ID) {

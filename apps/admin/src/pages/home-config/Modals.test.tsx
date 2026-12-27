@@ -73,7 +73,15 @@ it('[AC-ADMUI-FIX-content#1] 灰度百分比改过后 Esc 不关闭，取消与�
 
 it('[AC-ADMUI-FIX-content#2] 发布框改过发布方式后取消先问，选回来则直接关闭；写入中关不掉', async () => {
   const onCancel = vi.fn();
-  const props = { ...common, version: 8, dirty: false, current: 4, onCancel, onSubmit: vi.fn() };
+  const props = {
+    ...common,
+    version: 8,
+    dirty: false,
+    current: 4,
+    clock: { now: () => 0 },
+    onCancel,
+    onSubmit: vi.fn(),
+  };
   const view = render(<PublishModal {...props} />);
   const choose = async (name: string) => {
     await act(async () => {

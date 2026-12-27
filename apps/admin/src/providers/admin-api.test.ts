@@ -43,7 +43,13 @@ afterEach(() => {
   for (const api of apis.splice(0)) api.auth.dispose();
 });
 
-function setup(options: { next?: 'totp' | 'change_password'; list?: () => Response } = {}) {
+function setup(
+  options: {
+    next?: 'totp' | 'change_password';
+    list?: () => Response;
+    me?: Record<string, unknown>;
+  } = {},
+) {
   const calls: { path: string; authorization: string | null }[] = [];
   const values = new Map<string, string>();
   let now = NOW;
@@ -65,7 +71,7 @@ function setup(options: { next?: 'totp' | 'change_password'; list?: () => Respon
       case '/admin/v1/auth/totp':
         return Promise.resolve(ok(SESSION));
       case '/admin/v1/me/permissions':
-        return Promise.resolve(ok(ME));
+        return Promise.resolve(ok({ ...ME, ...options.me }));
       case '/admin/v1/admins':
         return Promise.resolve(options.list?.() ?? ok({ items: [], total: 0 }));
       default:
@@ -220,4 +226,16 @@ it('[AC-F1-08cs-UNIT#10] the marker changes nothing in what is sent', async () =
   expect(plain?.input).toBe(`${BASE_URL}/admin/v1/exports?page=1`);
   expect(Object.keys(marked?.init ?? {})).toEqual(Object.keys(plain?.init ?? {}));
   expect(marked).toEqual(plain);
+});
+
+it('loadPermissions keeps step_up_waived only when the server says true', async () => {
+  for (const [sent, kept] of [
+    [true, { stepUpWaived: true }],
+    [false, {}],
+  ] as const) {
+    const { api } = setup({ me: { step_up_waived: sent } });
+    await signIn(api);
+    const loaded = await api.loadPermissions();
+    expect('stepUpWaived' in loaded ? { stepUpWaived: loaded.stepUpWaived } : {}).toEqual(kept);
+  }
 });

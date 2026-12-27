@@ -9,7 +9,7 @@ import { DetailDrawer } from '../../components/detail-drawer/index.ts';
 import { FilterCard, FilterField } from '../../components/filter-card/index.ts';
 import { IdText } from '../../components/id-text/index.ts';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
-import { MoneyText } from '../../components/money-text/index.ts';
+import { MoneyText, fenOrMissing } from '../../components/money-text/index.ts';
 import { StatusTag } from '../../components/status-tag/index.ts';
 import {
   ROW_ACTION,
@@ -29,7 +29,6 @@ import {
   UUID,
   beijingTime,
   codeOf,
-  fenOf,
   orDash,
   pageFrom,
   pageParam,
@@ -144,7 +143,7 @@ export function RefundsTab({ restoreScroll = false }: RefundsTabProps): ReactEle
       key: 'amount',
       title: c.amount,
       ...moneyColumn<PayRefund>(),
-      render: (_, row) => <MoneyText fen={fenOf(row.amount_fen)} />,
+      render: (_, row) => <MoneyText fen={fenOrMissing(row.amount_fen)} />,
     },
     {
       key: 'status',
@@ -283,7 +282,10 @@ function RefundDrawer({
     if (custom === undefined) throw new Error('Missing custom data provider');
     custom<PayRefund>({ url: refundUrl(refundId), method: 'get' }).then(
       (response) => {
-        if (current) setState({ status: 'ready', refund: response.data });
+        if (!current) return;
+        // The amount is the only one of this drawer: without it nothing here can be relied on.
+        const missing = fenOrMissing(response.data.amount_fen) === null;
+        setState(missing ? { status: 'failed' } : { status: 'ready', refund: response.data });
       },
       (cause: unknown) => {
         if (!current) return;
@@ -334,7 +336,7 @@ function RefundDrawer({
             {
               key: 'amount',
               label: c.amount,
-              value: <MoneyText fen={fenOf(row.amount_fen)} />,
+              value: <MoneyText fen={fenOrMissing(row.amount_fen)} />,
             },
             {
               key: 'target',

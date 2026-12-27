@@ -179,7 +179,7 @@ const TYPED_MINUTE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/;
 const SCHEDULE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** The Beijing minute chosen for a scheduled publish as ISO 8601; undefined when out of range. */
-export function scheduleTime(text: string, now: number = Date.now()): string | undefined {
+export function scheduleTime(text: string, now: number): string | undefined {
   const found = TYPED_MINUTE.exec(text.trim());
   if (found === null) return undefined;
   const iso = `${found[1]}T${found[2]}:00+08:00`;

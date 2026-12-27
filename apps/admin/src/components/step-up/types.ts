@@ -5,6 +5,13 @@ export type StepUpTier = 'totp' | 'sms';
 export type StepUpResult =
   { ok: true; stepUpToken?: string } | { ok: false; code: number; retryAfterSeconds?: number };
 
+/** The account's other method (BR-ID-34: with both turned on, either one, chosen each time). */
+export interface StepUpAlternative {
+  readonly label: string;
+  /** The caller then shows the other tier; a refusal stays in this dialog. */
+  onSelect(): Promise<StepUpResult>;
+}
+
 export interface StepUpModalProps {
   open: boolean;
   tier: StepUpTier;
@@ -17,6 +24,8 @@ export interface StepUpModalProps {
   onSubmit(code: string): Promise<StepUpResult>;
   /** SMS tier: send a new code. Opening the dialog counts as the first send. */
   onResend?(): Promise<StepUpResult>;
+  /** Offers the other method under the code; without it the dialog has the one tier. */
+  alternative?: StepUpAlternative;
   onClose(): void;
   onVerified(token: string): void;
   /** Made `inert` and `aria-hidden` while open; defaults to `#root`. */

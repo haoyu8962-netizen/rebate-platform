@@ -48,7 +48,7 @@ export const adminsTexts = {
     rereading: '没有收到确定的结果，可能已经生效。正在重新读取该账号。',
     rereadFailed: '没有收到确定的结果，也没有读到最新状态。请刷新页面核对后再操作。',
     reread: (now: string): string => `没有收到确定的结果。已重新读取：${now}。`,
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
+    stepUpAgain: '上一次验证已失效，请重新验证。',
   },
   create: {
     action: '新建账号',
@@ -248,7 +248,7 @@ export const adminsTexts = {
     submit: '保存',
     submitVerified: '验证并保存',
     reasonPlaceholder: '如：本人换号，已当面核实',
-    stepUpAgain: '上一次验证已失效，请重新输入动态码。',
+    stepUpAgain: '上一次验证已失效，请重新验证。',
     saved: (masked: string): string => `验证手机号已改为 ${masked}`,
     now: (masked: string): string => `验证手机号是 ${masked}`,
   },

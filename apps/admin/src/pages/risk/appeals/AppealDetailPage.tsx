@@ -28,7 +28,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { DIALOG, DIALOG_PROPS, NoteField } from '../../../components/dialog/index.ts';
 import { IdText } from '../../../components/id-text/index.ts';
 import { FirstLoad, Forbidden, ListFailed } from '../../../components/list-state/index.ts';
-import { MoneyText } from '../../../components/money-text/index.ts';
+import { MoneyText, fenOrMissing } from '../../../components/money-text/index.ts';
 import { PageHeader } from '../../../components/page-header/index.ts';
 import { StatusTag } from '../../../components/status-tag/index.ts';
 import { CONSOLE_CLOCK, type MarkerClock } from '../../../components/unknown-marker/index.ts';
@@ -540,7 +540,7 @@ function BlockedCard({
                 {
                   key: 'amount',
                   label: f.amount,
-                  children: <MoneyText fen={BigInt(request.amount_fen)} />,
+                  children: <MoneyText fen={fenOrMissing(request.amount_fen)} />,
                 },
               ]),
         ]}

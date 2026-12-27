@@ -437,3 +437,15 @@ it('[F1-10m-POOL-UNIT#26] 链接入池：多件商品标在输入框下；覆盖
     end_at: null,
   });
 });
+
+it('[F1-10n-REVIEW-UNIT#11] 商品的展示时段按注入的时钟判断；券后价缺失时显示占位，不报错', async () => {
+  const end = Date.parse('2026-10-07T10:00:00+08:00');
+  const item = { ...ITEM, status: 'online', start_at: null, end_at: new Date(end).toISOString() };
+  const items = [{ ...item, final_price_fen: null }] as unknown as Server['items'];
+  mount(<PoolDetailPage access={allowed} poolId={ID} clock={{ now: () => end }} />, { items });
+  expect((await screen.findAllByText(componentsTexts.placeholder)).length).toBeGreaterThan(0);
+  expect(screen.queryByText(t.items.over)).toBeNull();
+  cleanup();
+  mount(<PoolDetailPage access={allowed} poolId={ID} clock={{ now: () => end + 1 }} />, { items });
+  expect(await screen.findByText(t.items.over)).toBeTruthy();
+});
