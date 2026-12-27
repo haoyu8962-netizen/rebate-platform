@@ -236,7 +236,7 @@ function CampaignList(): ReactElement {
       render: (_, row) => t.source[row.source],
     },
     {
-      key: 'window',
+      key: 'period',
       title: t.columns.window,
       ...timeColumn<Campaign>('full'),
       width: 192,
