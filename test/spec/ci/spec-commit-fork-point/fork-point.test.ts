@@ -168,3 +168,142 @@ it('[AC-CT-06zzzzzzzze#7] an unreadable change list rules out the fork-point all
   expect(resolveSpecBase(root, tip, head, task).ok).toBe(false);
   expect(readable).toMatchObject({ ok: true, specCommit: spec });
 });
+
+import { expandBraces, matchesAny } from '../../../../tools/lib/glob.ts';
+import { MONEY_PATHS } from '../../../../tools/lib/task-file.ts';
+
+// Exercise each alternative independently, including modules grouped in a single glob.
+const strictGlobs = MONEY_PATHS.flatMap(expandBraces);
+
+function samplePath(glob: string): string {
+  expect(glob).not.toBe('');
+  const path = glob.replaceAll(/\*+/g, 'sample').replaceAll('?', 'x');
+  expect(matchesAny(path, [glob]), glob).toBe(true);
+  return path;
+}
+
+// Keep both the main-only edit and the strict edit inside the task scope. An ordinary
+// path violation must not be what stops a branch without usable evidence.
+function strictBranch() {
+  const path = samplePath(strictGlobs[0] ?? '');
+  const { root, base } = makeRepo({
+    [`ops/tasks/${task}.yaml`]: taskYaml({
+      id: task,
+      paths: `\n  - '${item}'\n  - '${path}'`,
+      test_paths: "\n  - 'test/spec/catalog/**'",
+      impl: 'claude',
+      tester: 'codex',
+    }),
+  });
+  const tip = commit(root, 'advance main', { [item]: 'export const item = 1;\n' });
+  git(root, ['checkout', '-qb', `task/${task}`, base]);
+  return { root, tip, files: { [path]: 'export type Amount = number;\n' } };
+}
+
+function pathProblems(stderr: string): string[] {
+  return stderr
+    .split('\n')
+    .filter((line) => /^path-guard: (?!notice:|warning:)/.test(line))
+    .map((line) => line.slice('path-guard: '.length));
+}
+
+const strictScope = /money|funds?|attribution|资金|归属/i;
+
+function expectStrictFailure(root: string, tip: string) {
+  const result = guard(root, tip);
+  expect(result.status, result.stderr).toBe(1);
+  expect(result.stdout).toMatch(/^FAIL path-guard /m);
+  const reason = pathProblems(result.stderr).join('\n');
+  expect(reason).toMatch(strictScope);
+  expect(reason).toMatch(/base|main|主干|基线/i);
+  expect(reason).toMatch(
+    /latest|current|tip|descend|ancestor|rebase|behind|on --base|最新|落后|重接|后代|祖先/i,
+  );
+}
+
+it(
+  '[AC-CT-06zzzzzzzze#8] valid evidence cannot excuse a money branch behind main',
+  () => {
+    const { root, tip, files } = strictBranch();
+    record(root, tests(root), files);
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#9] a money branch behind main fails even without evidence',
+  () => {
+    const { root, tip, files } = strictBranch();
+    commit(root, 'implementation without evidence', files);
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#10] only the out-of-scope file edited after the tests is reported',
+  () => {
+    const { root, tip } = branch();
+    const outside = 'apps/api/src/modules/health/ping.ts';
+    const spec = tests(root);
+    record(root, spec, { [outside]: 'export const ping = () => 1;\n' });
+
+    const result = guard(root, tip);
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).toMatch(/^FAIL path-guard /m);
+    const paths = pathProblems(result.stderr).map((problem) => problem.split(':')[0]);
+    expect(paths).toEqual([outside]);
+    expect(result.stdout).toMatch(/^PASS path-guard-author$/m);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#11] deleting a money file still requires the latest base',
+  () => {
+    const path = samplePath(strictGlobs[0] ?? '');
+    const { root, fork, tip } = branch(undefined, { [path]: 'export type Amount = number;\n' });
+    const spec = tests(root);
+    git(root, ['rm', '--', path]);
+    const head = record(root, spec);
+    expect(rejection(root, fork, tip, head, spec)).toMatch(strictScope);
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it.each(strictGlobs)(
+  '[AC-CT-06zzzzzzzze#12] a change matching %s requires the latest base',
+  (glob) => {
+    const { root, fork, tip } = branch();
+    const spec = tests(root);
+    const head = record(root, spec, { [samplePath(glob)]: 'sample change\n' });
+    expect(rejection(root, fork, tip, head, spec)).toMatch(strictScope);
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#13] without evidence the fallback ignores files added only on main',
+  () => {
+    const { root, tip } = branch();
+    commit(root, 'in-scope implementation', { [item]: 'export const item = 1;\n' });
+
+    const result = guard(root, tip);
+    expect(result.stdout, result.stderr).toMatch(/^PASS path-guard$/m);
+    expect(result.status, result.stderr).toBe(0);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#14] invalid evidence cannot excuse a money branch behind main',
+  () => {
+    const { root, tip, files } = strictBranch();
+    record(root, tip, files);
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
