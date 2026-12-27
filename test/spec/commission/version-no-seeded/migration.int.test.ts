@@ -1,4 +1,4 @@
-// B2-03zc (claude-independent) · BR-CALC-22, BR-CALC-11: 0169 numbers the versions that have no
+// B2-03zc (claude-independent) · BR-CALC-22, BR-CALC-11: 0170 numbers the versions that have no
 // number — per app, after the app's greatest number, in created_at order — and writes nothing else.
 // The file's own Up section runs over rows as an older database holds them (kit.ts says where).
 import type { DB } from '@couli/db';

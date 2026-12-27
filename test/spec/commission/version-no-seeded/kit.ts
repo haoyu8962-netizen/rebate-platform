@@ -1,10 +1,10 @@
 // B2-03zc rule-test kit (claude-independent). BR-CALC-22 / BR-CALC-11: every commission rule version
 // carries a number that is unique within its app. A fresh database is numbered by the migrations
 // before the seeds insert the placeholder version, so the seed itself has to number it, and the
-// migration 0169 numbers the rows older databases already hold without one.
+// migration 0170 numbers the rows older databases already hold without one.
 // - runSeeds executes the seed files themselves, in file-name order, each in its own transaction, as
 //   packages/db/scripts/seed.ts does.
-// - The migration cannot be replayed on a clone: 0169 has already run in the template and the test
+// - The migration cannot be replayed on a clone: 0170 has already run in the template and the test
 //   roles hold no UPDATE on version_no. It runs, text unchanged, in a scratch database of the run's
 //   factory role (scratchDatabase of the recon-diffs-unresolved kit) that holds the three rule tables
 //   exactly as db/schema.sql declares them (foreign keys left out).
@@ -15,7 +15,7 @@ import { expect } from 'vitest';
 
 const ROOT = new URL('../../../../', import.meta.url);
 const SEEDS = new URL('db/seeds/', ROOT);
-const MIGRATION = 'db/migrations/0169_commission-rule-version-no-seeded.sql';
+const MIGRATION = 'db/migrations/0170_commission-rule-version-no-seeded.sql';
 
 /** The placeholder version of db/seeds/0002_commission-rules.sql. */
 export const PLACEHOLDER = '0192f000-0000-7000-8000-00000000b201';
@@ -42,7 +42,7 @@ export async function runSeeds(db: Kysely<DB>): Promise<void> {
   }
 }
 
-/** The Up section of 0169; a missing file is a failed assertion, not a read error. */
+/** The Up section of 0170; a missing file is a failed assertion, not a read error. */
 export function upMigration(): string {
   const file = new URL(MIGRATION, ROOT);
   expect(existsSync(file), `${MIGRATION} 存在`).toBe(true);
@@ -63,7 +63,7 @@ export async function runUp(db: Kysely<DB>, up: string): Promise<void> {
 
 /**
  * Creates the three rule tables of db/schema.sql (columns, CHECKs, keys, indexes) in an empty
- * database. version_no is left nullable whatever the snapshot says: that is the state before 0169.
+ * database. version_no is left nullable whatever the snapshot says: that is the state before 0170.
  */
 export async function createRuleTables(db: Kysely<DB>): Promise<void> {
   const schema = readFileSync(new URL('db/schema.sql', ROOT), 'utf8');
