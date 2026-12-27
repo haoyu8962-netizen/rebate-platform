@@ -15,12 +15,13 @@ import { PlannedPanel, usePlanned } from '../../components/planned/index.ts';
 import { useListAddress } from '../../layout/list-memory.tsx';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { agentTracesTexts as t } from '../../texts/agent-traces.ts';
+import { ProductFeedbacksTab, canReadFeedbacks } from '../product-feedbacks/index.ts';
 import { codeOf, sessionUrl, type SessionDetail } from './model.ts';
 import { ReportsTab } from './ReportsTab.tsx';
 import { SessionsTab } from './SessionsTab.tsx';
 import { TraceDrawer, type TraceState } from './TraceDrawer.tsx';
 
-export type AgentTracesTab = 'sessions' | 'reports';
+export type AgentTracesTab = 'sessions' | 'reports' | 'feedbacks';
 
 const TAB_ADDRESS = { keys: ['tab'] } as const;
 
@@ -49,7 +50,7 @@ function NoAccess(): ReactElement {
 
 export function AgentTracesPage({
   access,
-  initialTab = 'sessions',
+  initialTab: openedTab = 'sessions',
   initialOverdue = false,
 }: AgentTracesPageProps): ReactElement {
   const sessionsPlanned = usePlanned('adminListAgentSessions');
@@ -58,12 +59,17 @@ export function AgentTracesPage({
   const handlePlanned = usePlanned('adminHandleAgentReport');
   const canRead = access.can('agent.trace');
   const canHandle = access.can('agent.report');
+  // With feedback.view alone the page is 商品反馈.
+  const feedbacksOnly = !canRead && !canHandle && canReadFeedbacks(access);
+  const initialTab = feedbacksOnly ? 'feedbacks' : openedTab;
   const getProvider = useDataProvider();
   // 后台体验 X-1：所在页签记在网址里（与本入口默认页签不同时写 tab=），后退、刷新回来仍是同一页签。
   // 留痕抽屉不记：每读一次留痕服务端都记一条查看审计，只在运营点【查看留痕】时读。
   const address = useListAddress(TAB_ADDRESS);
   const [tab, setTab] = useState<AgentTracesTab>(() => {
+    if (feedbacksOnly) return 'feedbacks';
     const saved = address.initial['tab'];
+    if (saved === 'feedbacks') return canReadFeedbacks(access) ? saved : initialTab;
     return saved === 'reports' || saved === 'sessions' ? saved : initialTab;
   });
   const [trace, setTrace] = useState<TraceTarget>();
@@ -137,10 +143,24 @@ export function AgentTracesPage({
       <PageHeader title={t.title} note={t.pendingNotice} />
       <Tabs
         activeKey={tab}
-        onChange={(key) => setTab(key === 'reports' ? 'reports' : 'sessions')}
+        onChange={(key) => setTab(key === 'reports' || key === 'feedbacks' ? key : 'sessions')}
         items={[
-          { key: 'sessions', label: t.tabs.sessions, children: sessionsPane },
-          { key: 'reports', label: t.tabs.reports, children: reportsPane },
+          ...(feedbacksOnly
+            ? []
+            : [
+                { key: 'sessions', label: t.tabs.sessions, children: sessionsPane },
+                { key: 'reports', label: t.tabs.reports, children: reportsPane },
+              ]),
+          // 用户对商品卡价格、返利的反馈，和 AI 举报一样由用户提交；只给有权限的账号显示。
+          ...(canReadFeedbacks(access)
+            ? [
+                {
+                  key: 'feedbacks',
+                  label: t.tabs.feedbacks,
+                  children: <ProductFeedbacksTab access={access} />,
+                },
+              ]
+            : []),
         ]}
       />
       {trace === undefined ? null : (

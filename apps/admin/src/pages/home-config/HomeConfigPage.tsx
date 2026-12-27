@@ -17,17 +17,20 @@ import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
 import { EditorView } from './EditorView.tsx';
 import { HistoryView, type VersionDetailState, type VersionsState } from './HistoryView.tsx';
-import { ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
+import { CancelScheduleModal, ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
+import { PopupAssetDialog } from './PopupAssetDialog.tsx';
 import {
   LIST_PAGE_SIZE,
   LIST_URL,
   VERSIONS_PAGE_SIZE,
   actionUrl,
+  beijingMinute,
   codeOf,
   defaultPageKey,
   fieldsOf,
   pageLabel,
   parseSections,
+  scheduleUrl,
   sectionsText,
   serverMessage,
   summarize,
@@ -38,6 +41,7 @@ import {
   type BlockSummary,
   type PageConfig,
   type PageList,
+  type PageSchedule,
   type PageVersion,
   type PreviewToken,
   type Section,
@@ -56,11 +60,19 @@ type Dialog =
   | { readonly kind: 'adjust' }
   | { readonly kind: 'full' }
   | { readonly kind: 'stop' }
-  | { readonly kind: 'rollback'; readonly version: number };
+  | { readonly kind: 'rollback'; readonly version: number }
+  | { readonly kind: 'cancelSchedule'; readonly schedule: PageSchedule };
 
 type WriteOp =
   | { readonly kind: 'save'; readonly sections: Section[]; readonly text: string }
-  | { readonly kind: 'publish'; readonly version: number; readonly percent: number }
+  | {
+      readonly kind: 'publish';
+      readonly version: number;
+      readonly percent: number;
+      /** Only for a scheduled publish. */
+      readonly publishAt?: string | undefined;
+    }
+  | { readonly kind: 'cancelSchedule'; readonly version: number }
   | { readonly kind: 'adjust'; readonly version: number; readonly percent: number }
   | { readonly kind: 'rollback'; readonly version: number; readonly stop: boolean }
   | { readonly kind: 'preview'; readonly version: number };
@@ -116,6 +128,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const [versions, setVersions] = useState<VersionsState>(EMPTY_VERSIONS);
   const [detail, setDetail] = useState<VersionDetailState | null>(null);
   const [dialog, setDialog] = useState<Dialog>();
+  const [assetOpen, setAssetOpen] = useState(false);
   const [writing, setWritingState] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   /** Why the server refused the write of the open dialog. */
@@ -365,7 +378,11 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     switch (op.kind) {
       case 'save':
         return t.success.saved((result as PageVersion).version);
+      case 'cancelSchedule':
+        return t.success.scheduleCancelled(op.version);
       case 'publish':
+        if (op.publishAt !== undefined)
+          return t.success.scheduled(op.version, beijingMinute(op.publishAt));
         return op.percent === 100
           ? t.success.publishedFull(op.version)
           : t.success.publishedGray(op.version, op.percent);
@@ -406,10 +423,23 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         // The preview card itself says it worked.
         setPreview(response.data);
         return;
+      } else if (op.kind === 'cancelSchedule') {
+        const response = await custom()<PageConfig>({
+          url: scheduleUrl(key),
+          method: 'delete',
+          query: { expected_revision: revision },
+        });
+        result = response.data;
+        setPage(response.data);
       } else {
         const payload =
           op.kind === 'publish'
-            ? { version: op.version, gray_percent: op.percent, expected_revision: revision }
+            ? {
+                version: op.version,
+                gray_percent: op.percent,
+                expected_revision: revision,
+                ...(op.publishAt === undefined ? {} : { publish_at: op.publishAt }),
+              }
             : op.kind === 'adjust'
               ? { gray_percent: op.percent, expected_revision: revision }
               : { version: op.version, expected_revision: revision };
@@ -437,10 +467,15 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         setDialog(undefined);
         setNotice({ type: 'error', text: t.errors.forbidden });
         setStatus('forbidden');
-      } else if (code === 20902 || writeOutcomeUnknown(cause)) {
+      } else if (
+        code === 20902 ||
+        writeOutcomeUnknown(cause) ||
+        (op.kind === 'cancelSchedule' && code === 30701)
+      ) {
         // What the dialog was opened on may no longer hold.
         setDialog(undefined);
-        const reason = code === 20902 ? t.errors.conflict : t.errors.unknown;
+        const reason =
+          code === 20902 ? t.errors.conflict : code === 30701 ? t.scheduled.gone : t.errors.unknown;
         setNotice({ type: code === 20902 ? 'error' : 'warning', text: reason });
         const ok = await reread(key);
         if (!ok)
@@ -479,6 +514,11 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     setNotice(undefined);
     setRefusal(undefined);
     setDialog(next);
+  };
+
+  const cancelSchedule = () => {
+    const schedule = page?.scheduled ?? null;
+    if (schedule !== null) openDialog({ kind: 'cancelSchedule', schedule });
   };
 
   const openHistory = () => {
@@ -553,7 +593,9 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         version={dialog.version}
         dirty={dirty}
         current={page?.current_version ?? null}
-        onSubmit={(percent) => void perform({ kind: 'publish', version: dialog.version, percent })}
+        onSubmit={(percent, publishAt) =>
+          void perform({ kind: 'publish', version: dialog.version, percent, publishAt })
+        }
       />
     );
   else if (dialog?.kind === 'adjust' && gray !== null && page !== null)
@@ -585,6 +627,14 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
         submit={t.confirm.stopSubmit}
         danger
         onSubmit={() => void perform({ kind: 'rollback', version: gray, stop: true })}
+      />
+    );
+  else if (dialog?.kind === 'cancelSchedule')
+    modal = (
+      <CancelScheduleModal
+        {...common}
+        schedule={dialog.schedule}
+        onSubmit={() => void perform({ kind: 'cancelSchedule', version: dialog.schedule.version })}
       />
     );
   else if (dialog?.kind === 'rollback') {
@@ -640,6 +690,10 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           }}
           onClosePreview={() => setPreview(null)}
           onHistory={openHistory}
+          onCancelSchedule={cancelSchedule}
+          onPopupAsset={() => {
+            if (!writingRef.current) setAssetOpen(true);
+          }}
         />
       ) : (
         <HistoryView
@@ -666,9 +720,22 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           onAdjust={() => openDialog({ kind: 'adjust' })}
           onFull={() => openDialog({ kind: 'full' })}
           onStop={() => openDialog({ kind: 'stop' })}
+          onCancelSchedule={cancelSchedule}
         />
       )}
       {modal}
+      {assetOpen ? (
+        <PopupAssetDialog
+          text={text}
+          onClose={() => setAssetOpen(false)}
+          onInsert={(next) => {
+            setAssetOpen(false);
+            setTextError(undefined);
+            applyText(next);
+            void toast.success(t.popupAsset.inserted);
+          }}
+        />
+      ) : null}
     </>
   );
 }

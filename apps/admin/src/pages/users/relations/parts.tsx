@@ -81,6 +81,7 @@ export interface ReasonFieldProps {
   readonly value: string;
   readonly error: string | undefined;
   readonly extra?: string | undefined;
+  readonly placeholder?: string | undefined;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
 }
@@ -90,6 +91,7 @@ export function ReasonField({
   value,
   error,
   extra = t.reasonExtra,
+  placeholder = t.reasonPlaceholder,
   disabled,
   onChange,
 }: ReasonFieldProps): ReactElement {
@@ -111,7 +113,7 @@ export function ReasonField({
         disabled={disabled}
         showCount
         count={{ max: REASON_MAX, strategy: rawCodePointLength }}
-        placeholder={t.reasonPlaceholder}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
       />
     </Form.Item>

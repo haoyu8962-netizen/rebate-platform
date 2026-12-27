@@ -15,6 +15,8 @@ import {
   pay_channel,
   pay_order_status,
   pay_refund_reason,
+  pay_refund_status,
+  pay_refund_target_type,
   recon_diff_status,
   type Schema,
 } from '@couli/contracts-ts';
@@ -36,6 +38,8 @@ export type PayChannel = Schema<'AdminPayChannel'>;
 export type PayReconDiffType = Schema<'AdminPayReconDiffType'>;
 export type ReconDiffStatus = Schema<'AdminReconDiffStatus'>;
 export type PayRefundReason = Schema<'AdminPayRefundReason'>;
+export type PayRefundStatus = Schema<'AdminPayRefundStatus'>;
+export type PayRefundTargetType = Schema<'AdminPayRefundTargetType'>;
 export type PayRefundCreateRequest = Schema<'AdminPayRefundCreateRequest'>;
 export type PayOrderResolveRequest = Schema<'AdminPayOrderResolveRequest'>;
 export type PayOrderResolveResult = Schema<'AdminPayOrderResolveResult'>;
@@ -43,6 +47,11 @@ export type PayOrderResolveResult = Schema<'AdminPayOrderResolveResult'>;
 export const ORDERS_URL = '/admin/v1/pay-orders';
 export const ANOMALIES_URL = '/admin/v1/pay-anomalies';
 export const DIFFS_URL = '/admin/v1/pay-recon-diffs';
+/** GET listAdminPayRefunds. */
+export const REFUNDS_URL = '/admin/v1/pay-refunds';
+/** GET getAdminPayRefund. */
+export const refundUrl = (payRefundId: string): string =>
+  `${REFUNDS_URL}/${encodeURIComponent(payRefundId)}`;
 export const orderUrl = (payOrderId: string): string =>
   `${ORDERS_URL}/${encodeURIComponent(payOrderId)}`;
 
@@ -62,10 +71,13 @@ export const RESOLVE_BODY: PayOrderResolveRequest = {
 
 /** pay_refund_reason, in its contract order. */
 export const REFUND_REASONS: readonly PayRefundReason[] = pay_refund_reason;
+/** pay_refund_status and pay_refund_target_type, in their contract order. */
+export const REFUND_STATUSES: readonly PayRefundStatus[] = pay_refund_status;
+export const REFUND_TARGETS: readonly PayRefundTargetType[] = pay_refund_target_type;
 /** note of AdminPayRefundCreateRequest: at most 200 characters. */
 export const REFUND_NOTE_MAX = 200;
 
-/** page_size of the three lists (contract ≤ 200). */
+/** page_size of the four lists (contract ≤ 200). */
 export const PAGE_SIZE = 20;
 
 export const ORDER_STATUSES: readonly PayOrderStatus[] = pay_order_status;
@@ -90,6 +102,9 @@ export const bizTypeLabel = (code: string): string => dictLabel('pay_biz_type', 
 export const refundStatusLabel = (code: string): string => dictLabel('pay_refund_status', code);
 /** admin_dict.pay_refund_reason.<code>, else the code. */
 export const refundReasonLabel = (code: string): string => dictLabel('pay_refund_reason', code);
+/** admin_dict.pay_refund_target_type.<code>, else the code. */
+export const refundTargetLabel = (code: string): string =>
+  dictLabel('pay_refund_target_type', code);
 /** admin_dict.pay_query_attempt_kind.<code>, else the code. */
 export const attemptKindLabel = (code: string): string => dictLabel('pay_query_attempt_kind', code);
 /** admin_dict.pay_query_attempt_result.<code>, else the code. */
@@ -252,6 +267,21 @@ export function diffParams(filters: DiffFilters): Record<string, string> {
   };
 }
 
+export interface RefundFilters {
+  readonly status?: PayRefundStatus;
+  readonly targetType?: PayRefundTargetType;
+  readonly reason?: PayRefundReason;
+}
+
+/** Filter parameters of listAdminPayRefunds (paging is added by the read). */
+export function refundParams(filters: RefundFilters): Record<string, string> {
+  return {
+    ...(filters.status === undefined ? {} : { status: filters.status }),
+    ...(filters.targetType === undefined ? {} : { target_type: filters.targetType }),
+    ...(filters.reason === undefined ? {} : { reason_code: filters.reason }),
+  };
+}
+
 export const codeOf = (cause: unknown): number | undefined =>
   cause instanceof AdminApiError ? cause.code : undefined;
 
@@ -295,11 +325,7 @@ export interface RefundSent {
   readonly amountFen: number;
 }
 
-const REFUND_STATUSES: ReadonlySet<unknown> = new Set<PayRefund['status']>([
-  'PROCESSING',
-  'SUCCESS',
-  'FAILED',
-]);
+const KNOWN_REFUND_STATUSES: ReadonlySet<unknown> = new Set(REFUND_STATUSES);
 
 /**
  * The accepted answer of the refund `sent`: a refund with its id and number, a known status, and
@@ -312,7 +338,7 @@ export function isRefundAnswer(data: unknown, sent: RefundSent): data is PayRefu
   return (
     named('pay_refund_id') &&
     named('out_refund_no') &&
-    REFUND_STATUSES.has(refund['status']) &&
+    KNOWN_REFUND_STATUSES.has(refund['status']) &&
     refund['target_type'] === sent.targetType &&
     refund['target_id'] === sent.targetId &&
     refund['amount_fen'] === sent.amountFen
@@ -387,7 +413,7 @@ export function parseRefundAmount(text: string): bigint | 'empty' | 'invalid' {
 // ---- list address (后台体验 X-1) ------------------------------------------------------------
 
 /** The tabs of the page; the first is the default (left out of the address). */
-export const PAY_TABS = ['orders', 'anomalies', 'recon'] as const;
+export const PAY_TABS = ['orders', 'anomalies', 'refund', 'recon'] as const;
 export type PayTab = (typeof PAY_TABS)[number];
 
 /** The tab an address names, else the first. */
@@ -438,3 +464,11 @@ export const ANOMALY_KEYS = ['anomaly_channel', 'anomaly_page'] as const;
 
 /** The address parameters of the 「收款对账」 tab. */
 export const DIFF_KEYS = ['diff_type', 'diff_status', 'diff_page'] as const;
+
+/** The address parameters of the 「退款单」 tab. */
+export const REFUND_KEYS = [
+  'refund_status',
+  'refund_target',
+  'refund_reason',
+  'refund_page',
+] as const;
