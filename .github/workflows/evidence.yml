@@ -3,10 +3,9 @@
 # BASE copy of tools/ (like guard-git), with the PR checkout as data, so a branch cannot weaken
 # the check that judges it. RV0 / RV1 pull requests pass (an evidence file, when present, is
 # still validated). It prevents omissions, not malice.
-# Owner waiver (owner decision 2026-10-02): an RV2 PR on a branch that is not task/<id> needs no
-# evidence file when it carries the owner approval label for its head (the check of the
-# protected-paths workflow, tools/guard/lib/owner-approval.mjs) and touches no money /
-# attribution implementation path (MONEY_PATHS in tools/ci/evidence-check.ts).
+# An RV2 PR on a branch that is not task/<id> needs no evidence file only when each RV2 path is a
+# new rule-test file, an appended approval or a moved SPEC_REF (owner decision 2026-12-25, 规划/11
+# §7.3 row 18; the approval label is gone).
 #
 # Written on 2026-10-02 without a GitHub remote: nothing in this file has run on GitHub yet.
 # TODO(规划/11 §3.2): `run_attempt` > 1 on funds paths (不许重跑到绿) — blocked on GitHub remote
@@ -15,9 +14,7 @@ name: evidence
 
 on:
   pull_request:
-    # labeled / unlabeled: the owner waiver reads the approval label, so the check reruns when it
-    # is added or removed.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read

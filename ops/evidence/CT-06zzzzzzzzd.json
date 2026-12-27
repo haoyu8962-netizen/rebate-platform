@@ -1,0 +1,67 @@
+{
+  "risk_note": "CT-06zzzzzzzzd (guard-change; ops/approvals.yaml ids 303, 304; orchestrator D10-4644). Protected paths go by the task's own ledger at the PR head instead of an approval label. Judged by the old gates of the base, so it still needs one last label. Local on macOS: tools tests of guard, ci and lib 932 of 932; test/spec/ci of this gate 123 of 123; all 2037 ledgers parse. spec_commit is the base: the task adds no rule test, one registered frozen case changes. Known: of the last 74 merged PRs with block entries 14 would have had to name the file in protected_paths; .gitleaksignore is not protected (follow-up); of the owner's four classes only .gitleaks.toml is held by a script. Not run: the workflows on GitHub with the new scripts (they take effect after the merge).",
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 2,
+      "note": "tools/agent/codex-run.sh review (money form, required for RV2), run from a detached copy of main. r1 fail, two S1: an owner_approval id was not looked up; a declared pnpm-lock.yaml was let through outside a deps task. Both changed. r2 pass, no finding. Static review, no test run by the reviewer."
+    },
+    {
+      "reviewer": "claude",
+      "engine": "claude",
+      "model": "claude-opus-5-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 1,
+      "round": 2,
+      "commit": "c71c73aa80479dc95e0cc32c7edb2a95bfa3c562",
+      "note": "Read-only subagent of the implementing session with its own context, not the implementer's; not run through claude-run.sh, no meta.json. It checked the frozen case #18 (Codex wrote it): red on the old implementation, green on the new one, two mutants killed. r1: two S1 (undeclared blocks of a declared file changed before spec_commit; a file line hidden in a note), three S2, three S3, each tried end to end; all changed. r2: its samples run again, none gets through; one S2 left, .gitleaksignore is not a protected path (it was not before either). Reviewed as eb04dcc31, the same change before the rebase; after it only the type of an unused field, evidence and ledger text changed."
+    }
+  ],
+  "task": "CT-06zzzzzzzzd",
+  "spec_commit": "59070f8d7ec4c4d177896f5f1ab06c06b7be9c7f",
+  "spec_ref": "93c87f72a4d4137dcb2dd202da0a0ce4b746e42c",
+  "red_tests": [],
+  "runs": [],
+  "modify_existing": [
+    {
+      "file": "test/spec/ci/modify-existing-support/evidence-records.test.ts",
+      "test": "[CT-06zzzzzi#18] support entries apply only with the owner label owner-approved-<head 12>, as block entries",
+      "retitle_to": "[CT-06zzzzzi#18] support entries apply from the ledger without an owner label, as block entries",
+      "reason": "ruling_correction",
+      "before": "it(\n  '[CT-06zzzzzi#18] support entries apply only with the owner label owner-approved-<head 12>, as block entries',\n  () => {\n    const dir = supportOnly();\n    const head = branch(repo, 'label', { [SUPPORT]: SUPPORT_HEAD }, [goodRecord()]);\n    expect(check(repo, head, dir).problems).toEqual([]);\n    const local = check(repo, head, dir, 'none');\n    expect(local.ok).toBe(false);\n    expect(local.approval_wanted).toBe(true);\n    expect(problemsOf(local)).toContain(`owner-approved-${head.slice(0, 12)}`);\n    const other = check(repo, head, dir, 'other');\n    expect(other.ok).toBe(false);\n    expect(other.approval_wanted).toBe(true);\n    expect(problemsOf(other)).toContain('owner approval: no');\n  },\n  SLOW,\n);",
+      "after": "it(\n  '[CT-06zzzzzi#18] support entries apply from the ledger without an owner label, as block entries',\n  () => {\n    const dir = supportOnly();\n    const head = branch(repo, 'label', { [SUPPORT]: SUPPORT_HEAD }, [goodRecord()]);\n    for (const approval of ['owner', 'none', 'other'] as const) {\n      const report = check(repo, head, dir, approval);\n      expect(report.problems, approval).toEqual([]);\n      expect(report, approval).toMatchObject({ ok: true, approval_wanted: true });\n    }\n    const undeclared = trusted('undeclared', ledger(null));\n    const refused = check(repo, head, undeclared, 'owner');\n    expect(refused.ok).toBe(false);\n    expect(problemsOf(refused)).toContain(SUPPORT);\n  },\n  SLOW,\n);",
+      "mutation": [
+        {
+          "mutant": "the implementation of the base (the label is still looked up): the changed case is red at approval none",
+          "result": "killed"
+        },
+        {
+          "mutant": "undeclared class 1 changes let through: red at the undeclared ledger",
+          "result": "killed"
+        }
+      ],
+      "overturned": "D10-1662",
+      "basis": "规划/11 §7.3"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d52e69dffd048992ee60ca18fbc8c9500a962ebd",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

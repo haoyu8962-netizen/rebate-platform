@@ -12,6 +12,11 @@ type: contract
 # 第 6 条（负责人 2026-12-26 另行批准，approvals 302，编排 D10-4640）：test/spec/catalog/detail-reparse/contract.test.ts 的 [B1-05w#66] 把 50301 的说明与重试两列逐字写死，规则给这条码加了第 ⑤ 种情形（08 §13.11，SPEC_REF 93c87f72），期望两处随之更新；同文件 #64、#65 不动。实现提交起它变红时已停下报告，没有并入第 301 条。
 # 编排裁定：D10-4637——开关状态字段归本单（AdminAccount、AdminMe 的 two_factor_off，AdminMe 的 step_up_waived；布尔、可选、只在为真时下发）。D10-4639——50301 码表加按操作覆盖的重试口径（retry_kind_by_operation：两个关闭操作 never，整码的 retry_kind 仍是 later），生成器与生成物在 packages/contracts-ts/** 内；它在运行时的断言归 B1-34x。
 # 评审：改变授权边界，严格档——Claude 新会话 + Codex，开 PR 前过一轮 Gemini 把关。
+# 2026-12-27 完成：PR #1384 合并（f7c60da53）。契约加五个操作（都标 planned）、AdminLoginStep 加 session、两处开关状态字段；清单两个关闭操作列 strict（27 → 29）；50301 补第 ⑤ 种情形与按操作登记的重试策略；生成物随之重出；后台登录只加一段 session 兼容分支。服务端行为不变。
+#   测试机（真库）：先红 21 条都因断言而红；旧契约配最终测试红 24 条、支撑文件放回红 4 条，都如登记；头实现四个目录 460 份文件 4578 条 0 失败。评审：独立 Claude 评测试 4 轮、Codex 契约评审 3 轮，末轮都通过；Gemini 把关 2 轮无 P0，第 2 轮无 P1（D10-4643）。
+#   分支重接：第一个头落后主干且 [B1-05w#66] 的提交排在实现段，CI 的 path-guard 不过（标签免不掉）；重接到主干并把该提交挪到写测段末尾后通过，文件内容未变，反向验证与评审没有重做。
+#   未验证：没有部署，没有对 staging 或生产发过请求；五个操作在 B1-34x 之前没有路由。真实环境走查在 B1-34x、F1-08czm 落到 staging 之后做，三张之间不晋升生产。
+#   留给 B1-34x 的规则测试：超管不得对自己用第二对开关、全空白原因、五条路由的请求头、五条契约层断言（按操作的重试策略、关闭操作的 50301 示例不带 data、开启操作不列 50301、三个状态字段只许 true、adminOpenSession 列 10009 且请求体封闭）；环境按白名单判断；豁免期间输错验证码照常计数。
 refs: [BR-ID-34, BR-ID-43]
 refs_hash:
   BR-ID-34: 781dd24dcf8f
@@ -107,4 +112,5 @@ red_exempt:
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'pnpm contracts:check', 'test/spec/contracts/admin-two-factor-optional/**']
-status: todo
+status: done
+pr: 1384

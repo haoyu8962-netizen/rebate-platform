@@ -10,20 +10,16 @@
 #   (enforced from 2026-11-02, doc-derived); the Actions policy that allows exactly this workflow
 #   file must be created when the remote exists; fallback is `workflow_run` plus a commit status
 #   — blocked on GitHub remote.
-# Owner approval: the label `owner-approved-<first 12 chars of head sha>` is accepted only when
-#   the PR timeline shows it was added by the repository owner account (GITHUB_REPOSITORY_OWNER).
-#   The check is tools/guard/lib/owner-approval.mjs, embedded below verbatim; guard-git and
-#   evidence-check import the same file from their base checkout (owner decision 2026-10-02).
-# TODO(规划/11 §4.4): a single account cannot tell the owner's browser from the agent's
-#   fine-grained token, so on the agent side the PreToolUse hook (tools/guard/hooks) turns any
-#   command that adds an `owner-approved-*` label, or POSTs through `gh api`, into a question
-#   for the owner, and tools/ops/merge.sh must still require couli-runs/approvals/<PR> —
-#   blocked on owner decision and tools/ops/merge.sh.
+# Release (owner decision 2026-12-25, 规划/11 §7.3 row 18; no label any more): a hit passes when the
+#   ledger ops/tasks/<id>.yaml of the task/<id> branch declares the path (read at the PR head), or
+#   when its content speaks for itself (approvals only appended, SPEC_REF moved, a colliding
+#   migration renamed). The rule is tools/guard/lib/declared-release.mjs, embedded below verbatim;
+#   guard-git and evidence-check import the same file from their base checkout.
 name: protected-paths
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -108,86 +104,215 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync } from 'node:fs';
 
-          // Verbatim copy of tools/guard/lib/owner-approval.mjs (the one implementation of the owner
-          // approval, also used by guard-git and evidence-check); the protected-sync guard compares them.
-          // BEGIN owner-approval.mjs
-          // Owner approval of a pull request (规划/11 §4.4): the one implementation used by the
-          // `protected-paths` workflow (a verbatim copy between its BEGIN / END owner-approval.mjs marker
-          // lines, kept identical by the protected-sync guard), by `tools/guard/run.ts git` (CI job
-          // guard-git) and by `tools/ci/evidence-check.ts`.
-          // Plain JavaScript without imports or type syntax: the workflow copy runs as an inline script
-          // on the runner's own node, with no checkout and no install. Types: owner-approval.d.mts.
+          // Verbatim copy of tools/guard/lib/declared-release.mjs (the one implementation of which
+          // protected-path changes a pull request may carry); a guard compares the two.
+          // BEGIN declared-release.mjs
+          // Which protected-path hits a pull request may carry (规划/11 §4.4; owner decision 2026-12-25,
+          // 规划/11 §7.3 row 18: the approval label is gone). The one implementation: the `protected-paths`
+          // workflow embeds this file verbatim between its BEGIN / END declared-release.mjs marker lines
+          // (kept identical by `node tools/guard/protected-sync.ts`); guard-git (tools/guard/run.ts) and
+          // evidence-check (tools/ci/evidence-check.ts) import it from their base checkout. It has no
+          // imports, no network and no file access: the workflow runs it on the runner's own node, with no
+          // checkout and no install. Types: declared-release.d.mts.
           //
-          // Approved means all of: the PR head is still `expectedHead` (the commit that was checked); the
-          // PR carries the label `owner-approved-<first 12 hex digits of that head>`, so a label for an
-          // older head never matches; and the last `labeled` event for that label in the PR timeline was
-          // made by the repository owner account (any other actor, app or bot: not approved).
-          // HTTP errors throw; every caller fails closed.
+          // A hit is released when
+          //   - the branch is task/<id> and the ledger ops/tasks/<id>.yaml AT THE HEAD declares the path: in
+          //     `protected_paths` (an exact path, or <dir>/<dir>/** for classes 2 and 3), or, for a modified
+          //     class 1 file, as the `file` of a modify_existing entry (evidence-check holds the change to
+          //     the declared blocks). .gitleaks.toml also needs `owner_approval: <id>`, an entry that is already
+          //     in ops/approvals.yaml AT THE BASE, granted, and has `files: ['.gitleaks.toml']`: loosening the secret scan
+          //     stays the owner's decision, and a pull request cannot bring its own approval. pnpm-lock.yaml
+          //     is never released: only a task of type deps may change it (no hit is raised for one);
+          //   - or, on any branch, its content speaks for itself: ops/approvals.yaml only gains lines at its
+          //     end; SPEC_REF goes from one commit id to another; or, on fix/migration-<NNNN>-collision, a
+          //     migration <NNNN>_* is renamed with its content unchanged (evidence-check verifies the rest
+          //     of that hotfix, ops/approvals.yaml id 32).
+          // Everything else fails: open a task that names the path. A ledger that is done or void on the base
+          // declares nothing any more: later work takes a new id, so its declaration is in its own diff.
+          export const APPROVALS_FILE = 'ops/approvals.yaml';
+          export const SPEC_REF_FILE = 'SPEC_REF';
+          export const OWNER_ONLY_FILES = ['.gitleaks.toml'];
+          export const DEPS_ONLY_FILES = ['pnpm-lock.yaml'];
 
-          export function ownerApprovalLabel(headSha) {
-            return 'owner-approved-' + String(headSha).slice(0, 12);
+          /** A scalar of the ledger's own block style: quotes and a trailing comment removed. */
+          function scalar(text) {
+            const t = text.trim();
+            const quoted = /^'([^']*)'\s*(?:#.*)?$/.exec(t) ?? /^"([^"\\]*)"\s*(?:#.*)?$/.exec(t);
+            return quoted ? quoted[1] : t.replace(/\s+#.*$/, '');
           }
 
-          export async function checkOwnerApproval(options) {
-            const expectedHead = String(options.expectedHead);
-            const label = ownerApprovalLabel(expectedHead);
-            const outcome = { label, approved: false, actor: null, reason: '' };
-            const getJson = async (path) => {
-              const res = await fetch(options.api + path, {
-                headers: {
-                  authorization: 'Bearer ' + options.token,
-                  accept: 'application/vnd.github+json',
-                  'x-github-api-version': '2022-11-28',
-                  'user-agent': 'couli-owner-approval',
-                },
-              });
-              if (!res.ok) throw new Error('GET ' + path + ' -> HTTP ' + res.status);
-              return res.json();
+          /** The indented lines under the top-level key `key:` of a ledger, comments and blanks left out. */
+          function blockOf(text, key) {
+            const lines = text.split(/\r?\n/);
+            const start = lines.findIndex((l) => l.replace(/\s+(?:#.*)?$/, '') === key + ':');
+            if (start < 0) return [];
+            const out = [];
+            for (const line of lines.slice(start + 1)) {
+              if (/^\s*(?:#.*)?$/.test(line)) continue;
+              if (!/^\s/.test(line)) break;
+              out.push(line);
+            }
+            return out;
+          }
+
+          /** Why an entry of `protected_paths` is refused, or null: an exact path or <dir>/<dir>/**. */
+          export function protectedEntryProblem(entry) {
+            const dir = entry.endsWith('/**') ? entry.slice(0, -3) : null;
+            const literal = dir ?? entry;
+            if (literal === '' || /[*?{}[\]!\\]/.test(literal)) {
+              return 'must be an exact path or a directory followed by /**';
+            }
+            if (
+              literal.startsWith('/') ||
+              literal.split('/').some((s) => s === '' || s === '.' || s === '..')
+            ) {
+              return 'must be a repository-relative path';
+            }
+            if (dir !== null && !dir.includes('/')) {
+              return 'is too wide: name a directory at least two levels deep, or the files';
+            }
+            return null;
+          }
+
+          /** What a ledger declares; `text` null (no ledger) declares nothing. */
+          export function declarationsOf(text) {
+            if (text === null) return { id: null, status: null, paths: [], frozen: [], ownerApproval: null };
+            const lines = text.split(/\r?\n/);
+            const top = (key) => {
+              const line = lines.find((l) => l.startsWith(key + ':'));
+              return line === undefined ? null : scalar(line.slice(key.length + 1));
             };
-            if (!/^[0-9a-f]{40,64}$/.test(expectedHead)) {
-              outcome.reason = 'the checked head ' + expectedHead + ' is not a full commit id';
-              return outcome;
-            }
-            const prPath = '/repos/' + options.repo + '/pulls/' + options.prNumber;
-            const pr = options.pr ?? (await getJson(prPath));
-            const headSha = pr && pr.head ? pr.head.sha : null;
-            if (headSha !== expectedHead) {
-              outcome.reason = 'the PR head is ' + headSha + ', not the checked head ' + expectedHead;
-              return outcome;
-            }
-            const labels = Array.isArray(pr.labels) ? pr.labels : [];
-            if (!labels.some((entry) => entry && entry.name === label)) {
-              outcome.reason = 'the PR does not carry the label `' + label + '`';
-              return outcome;
-            }
-            if (!options.owner) throw new Error('GITHUB_REPOSITORY_OWNER is not set');
-            const events = [];
-            for (let page = 1; page <= 10; page += 1) {
-              const batch = await getJson(
-                '/repos/' +
-                  options.repo +
-                  '/issues/' +
-                  options.prNumber +
-                  '/events?per_page=100&page=' +
-                  page,
-              );
-              events.push(...batch);
-              if (batch.length < 100) break;
-            }
-            const labelings = events.filter(
-              (e) => e && e.event === 'labeled' && e.label && e.label.name === label,
-            );
-            const last = labelings[labelings.length - 1];
-            outcome.actor = last && last.actor ? last.actor.login : null;
-            outcome.approved = outcome.actor === options.owner;
-            outcome.reason = outcome.approved
-              ? 'label `' + label + '` added by the owner account ' + outcome.actor
-              : outcome.actor === null
-                ? 'the PR timeline has no `labeled` event for `' + label + '`'
-                : 'label `' + label + '` was added by `' + outcome.actor + '`, not by the owner account';
-            return outcome;
+            const approval = top('owner_approval');
+            return {
+              id: top('id'),
+              status: top('status'),
+              paths: blockOf(text, 'protected_paths')
+                .map((l) => /^\s+-\s+(.+)$/.exec(l))
+                .filter((m) => m !== null)
+                .map((m) => scalar(m[1])),
+              frozen: blockOf(text, 'modify_existing')
+                .map((l) => /^\s+(?:-\s+)?file:\s+(.+)$/.exec(l))
+                .filter((m) => m !== null)
+                .map((m) => scalar(m[1])),
+              ownerApproval: approval !== null && /^[1-9][0-9]*$/.test(approval) ? Number(approval) : null,
+            };
           }
-          // END owner-approval.mjs
+
+          /** Whether ops/approvals.yaml `text` holds one entry `id`, granted, whose own `files` list has `path`. */
+          export function approvalNames(text, id, path) {
+            if (typeof text !== 'string' || id === null) return false;
+            const own = text
+              .split(/^(?= {2}- id: )/m)
+              .filter((e) => /^ {2}- id: [0-9]+\s*\n/.test(e) && Number(e.slice(8).split('\n')[0]) === id);
+            if (own.length !== 1 || !/^ {4}granted: true\s*$/m.test(own[0])) return false;
+            const files = own[0].match(/^ {4}files: .*$/gm) ?? [];
+            return files.length === 1 && files[0].trim() === "files: ['" + path + "']";
+          }
+
+          /** Whether `after` is `before` with new entries (`  - id: <n>`) added at its end, nothing else. */
+          export function onlyAppends(before, after) {
+            if (typeof before !== 'string' || typeof after !== 'string') return false;
+            const kept = before.replace(/\n*$/, '\n');
+            if (before.trim() === '' || !after.startsWith(kept)) return false;
+            // The first added line starts an entry, or the lines would extend the last one.
+            const added = after.slice(kept.length).split(/\r?\n/);
+            return /^ {2}- id: [0-9]+\s*$/.test(added.find((l) => !/^\s*(?:#.*)?$/.test(l)) ?? '');
+          }
+
+          /** Whether both sides are one full commit id. */
+          export function movesSpecRef(before, after) {
+            const id = /^[0-9a-f]{40}\n?$/;
+            return (
+              typeof before === 'string' && typeof after === 'string' && id.test(before) && id.test(after)
+            );
+          }
+
+          /**
+           * Judges every hit. `hits`: { path, cls, status, to?, before?, after?, identical? } — `status` is
+           * GitHub's word (added / modified / removed / renamed / ...), `before` / `after` the contents of
+           * ops/approvals.yaml and SPEC_REF, `to` and `identical` those of a rename. `approvals`:
+           * ops/approvals.yaml at the base (read for OWNER_ONLY_FILES); `baseLedger`: the ledger there, null
+           * when it is new. Returns one
+           * { path, cls, released, reason } per hit, in order.
+           */
+          export function judgeHits({ branch, sameRepo, ledger, baseLedger, approvals, hits }) {
+            const task = /^task\/([A-Za-z0-9._-]+)$/.exec(branch ?? '');
+            const collision = /^fix\/migration-([0-9]{4})-collision$/.exec(branch ?? '');
+            const declared = declarationsOf(ledger);
+            const closed = ['done', 'void'].includes(declarationsOf(baseLedger).status);
+            const file = task === null ? null : 'ops/tasks/' + task[1] + '.yaml';
+            return hits.map((hit) => {
+              const say = (released, reason) => ({ path: hit.path, cls: hit.cls, released, reason });
+              if (!sameRepo) return say(false, 'a pull request from a fork may not touch protected paths');
+              if (
+                hit.path === APPROVALS_FILE &&
+                hit.status === 'modified' &&
+                onlyAppends(hit.before, hit.after)
+              ) {
+                return say(true, 'only adds entries at the end');
+              }
+              if (
+                hit.path === SPEC_REF_FILE &&
+                hit.status === 'modified' &&
+                movesSpecRef(hit.before, hit.after)
+              ) {
+                return say(true, 'moves SPEC_REF from one commit id to another');
+              }
+              if (
+                collision !== null &&
+                hit.cls === 1 &&
+                hit.status === 'renamed' &&
+                hit.identical === true &&
+                hit.path.startsWith('db/migrations/' + collision[1] + '_') &&
+                typeof hit.to === 'string' &&
+                /^db\/migrations\/[0-9]{4}_[^/]+\.sql$/.test(hit.to)
+              ) {
+                return say(true, 'a pure rename of a colliding migration');
+              }
+              if (task === null) {
+                return say(false, 'open a task/<id> branch whose ledger declares it in protected_paths');
+              }
+              if (ledger === null) return say(false, file + ' does not exist at the head');
+              if (declared.id !== task[1]) return say(false, file + ' does not carry the id ' + task[1]);
+              if (closed) {
+                return say(false, file + ' is done or void on the base: take a new task id');
+              }
+              if (DEPS_ONLY_FILES.includes(hit.path)) {
+                return say(false, 'only a task of type deps may change it, whatever the ledger declares');
+              }
+              const exact = declared.paths.some((p) => p === hit.path && protectedEntryProblem(p) === null);
+              const under = declared.paths.some(
+                (p) =>
+                  p.endsWith('/**') &&
+                  protectedEntryProblem(p) === null &&
+                  hit.path.startsWith(p.slice(0, -2)),
+              );
+              const frozen = hit.cls === 1 && hit.status === 'modified' && declared.frozen.includes(hit.path);
+              if (!exact && !frozen && !(under && hit.cls !== 1)) {
+                return say(
+                  false,
+                  under
+                    ? file + ' declares only its directory: a frozen test asset is declared by its exact path'
+                    : 'not declared in ' + file + ' (protected_paths, or modify_existing for a frozen test)',
+                );
+              }
+              if (
+                OWNER_ONLY_FILES.includes(hit.path.toLowerCase()) &&
+                !approvalNames(approvals, declared.ownerApproval, hit.path)
+              ) {
+                return say(
+                  false,
+                  file +
+                    ' needs owner_approval: the id of a granted ops/approvals.yaml entry on the base with files: [this file]',
+                );
+              }
+              return say(
+                true,
+                frozen && !exact ? 'declared in modify_existing' : 'declared in protected_paths',
+              );
+            });
+          }
+          // END declared-release.mjs
 
           const env = process.env;
           const api = env.GITHUB_API_URL;
@@ -341,11 +466,24 @@ jobs:
             const isNew = file.status === 'added' || file.status === 'copied';
             for (const path of paths) {
               // Class 1: additions pass; modified, removed and renamed files count.
-              if (!isNew && matches(class1, path)) {
-                hits.push({ cls: 1, path, reason: file.status + ' (only additions are allowed)' });
+              // A rename inside class 1 counts once, by its old path.
+              const counted = renamed && path === file.filename && matches(class1, file.previous_filename);
+              if (!isNew && !counted && matches(class1, path)) {
+                hits.push({
+                  cls: 1,
+                  path,
+                  status: file.status,
+                  to: renamed ? file.filename : undefined,
+                  identical: renamed && file.changes === 0,
+                  reason: file.status + ' (only additions are allowed)',
+                });
               }
-              if (matches(class2, path)) hits.push({ cls: 2, path, reason: file.status });
-              if (matches(class3, path)) hits.push({ cls: 3, path, reason: file.status });
+              if (matches(class2, path)) {
+                hits.push({ cls: 2, path, status: file.status, reason: file.status });
+              }
+              if (matches(class3, path)) {
+                hits.push({ cls: 3, path, status: file.status, reason: file.status });
+              }
               if (lockfileProtected && path === LOCKFILE) lockfileTouched = true;
             }
             // `**/package.json#scripts`: only a change of the `scripts` object counts.
@@ -358,7 +496,12 @@ jobs:
                 ? scriptsOf(await mustRead(headRepo, file.filename, headSha))
                 : 'null';
               if (before !== after) {
-                hits.push({ cls: 2, path: file.filename, reason: 'package.json scripts changed' });
+                hits.push({
+                  cls: 2,
+                  path: file.filename,
+                  status: file.status,
+                  reason: 'package.json scripts changed',
+                });
               }
             }
           }
@@ -372,25 +515,50 @@ jobs:
               allowed = task !== null && /^type:[ \t]*["']?deps["']?[ \t]*(#.*)?$/m.test(task);
             }
             if (!allowed) {
-              hits.push({ cls: 2, path: LOCKFILE, reason: 'lockfile changed outside a deps task' });
+              hits.push({
+                cls: 2,
+                path: LOCKFILE,
+                status: 'modified',
+                reason: 'lockfile changed outside a deps task',
+              });
             }
           }
 
-          // Owner approval: the label for exactly this head, and the PR timeline must show it
-          // was added by the repository owner account (any other actor, app or bot: no).
-          const approval = await checkOwnerApproval({
-            api,
-            repo,
-            prNumber,
-            owner: env.GITHUB_REPOSITORY_OWNER,
-            token: env.GH_TOKEN,
-            expectedHead: headSha,
-            pr,
+          // Which hits the pull request may carry. The ledger is the one at the head of a task
+          // branch; the contents of ops/approvals.yaml and SPEC_REF decide for any branch.
+          const branchTask = /^task\/([A-Za-z0-9._-]+)$/.exec(pr.head.ref);
+          const ledger =
+            hits.length > 0 && branchTask && sameRepo
+              ? await fileAt(headRepo, 'ops/tasks/' + branchTask[1] + '.yaml', headSha)
+              : null;
+          for (const hit of hits) {
+            if (hit.status !== 'modified') continue;
+            if (hit.path !== APPROVALS_FILE && hit.path !== SPEC_REF_FILE) continue;
+            hit.before = await mustRead(repo, hit.path, baseRef);
+            hit.after = await mustRead(headRepo, hit.path, headSha);
+          }
+          // An owner approval counts only once it is on the base.
+          const approvals = hits.some((h) => OWNER_ONLY_FILES.includes(h.path.toLowerCase()))
+            ? await fileAt(repo, APPROVALS_FILE, baseRef)
+            : null;
+          const baseLedger =
+            ledger === null
+              ? null
+              : await fileAt(repo, 'ops/tasks/' + branchTask[1] + '.yaml', pr.base.sha);
+          const verdicts = judgeHits({
+            branch: pr.head.ref,
+            sameRepo,
+            ledger,
+            baseLedger,
+            approvals,
+            hits,
           });
-          const label = approval.label;
-          const approved = approval.approved;
-          const labelActor = approval.actor;
-          const lines = hits.map((hit) => '- class ' + hit.cls + ': `' + hit.path + '` (' + hit.reason + ')');
+          const refused = verdicts.filter((v) => !v.released);
+          const lines = hits.map(
+            (hit, i) =>
+              '- class ' + hit.cls + ': `' + hit.path + '` (' + hit.reason + ') — ' +
+              (verdicts[i].released ? 'allowed: ' : 'REFUSED: ') + verdicts[i].reason,
+          );
           const summary = [
             '## protected-paths',
             '',
@@ -400,16 +568,14 @@ jobs:
             '',
             hits.length === 0
               ? 'result: pass (no protected path touched)'
-              : approved
-                ? 'result: pass (label `' + label + '` added by the owner account ' + labelActor + ')'
-                : labelActor !== null
-                  ? 'result: FAIL (label `' + label + '` was added by `' + labelActor + '`, not by the owner account)'
-                  : 'result: FAIL (needs owner approval: label `' + label + '`)',
+              : refused.length === 0
+                ? 'result: pass (every protected path is declared or allowed by its content)'
+                : 'result: FAIL (' + refused.length + ' protected path(s) not declared)',
           ].join('\n');
           console.log(summary);
           if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary + '\n');
 
-          if (hits.length > 0 && !approved) {
-            fail(hits.length + ' protected path(s) touched without owner approval (规划/11 §4.4)');
+          if (refused.length > 0) {
+            fail(refused.length + ' protected path(s) touched without a declaration (规划/11 §4.4)');
           }
           NODE

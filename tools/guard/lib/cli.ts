@@ -119,7 +119,7 @@ export function report(check: CheckResult): number {
       : check.status === 'skip'
         ? ` (${check.notices[0] ?? 'skipped'})`
         : warnings.length > 0
-          ? ` (${plural(warnings.length, 'warning')}, owner-approved)`
+          ? ` (${plural(warnings.length, 'warning')}, declared)`
           : '';
   process.stdout.write(`${label} ${check.name}${detail}\n`);
   return check.status === 'fail' ? 1 : 0;

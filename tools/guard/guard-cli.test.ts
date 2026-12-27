@@ -1156,16 +1156,14 @@ describe('run.ts static and the single-purpose guards', () => {
   });
 });
 
-describe('run.ts git --pr-number: owner approval (规划/11 §4.4, owner decision 2026-10-02)', () => {
-  const FAKE_GITHUB = join(repoRoot(), 'tools', 'ci', 'testing', 'fake-github.ts');
-  let routeCount = 0;
+describe('run.ts git: protected paths the ledger declares (规划/11 §4.4, owner decision 2026-12-25)', () => {
+  const DECLARED = LEDGER_TASK.replace(
+    'impl: codex',
+    'protected_paths:\n  - "turbo.json"\n  - "test/spec/ledger/post.test.ts"\nimpl: codex',
+  ).replace('/ledger/**"', '/ledger/**"\n  - "turbo.json"\n  - "test/spec/ledger/**"');
 
   /** A committed head that changes a class 2 file and modifies an add-only test asset. */
-  function approvedChange(extra: Record<string, string> = {}): {
-    root: string;
-    base: string;
-    head: string;
-  } {
+  function change(extra: Record<string, string> = {}): { root: string; base: string } {
     const { root, base } = workRepo();
     writeFiles(root, {
       'turbo.json': '{ "x": 1 }\n',
@@ -1174,235 +1172,84 @@ describe('run.ts git --pr-number: owner approval (规划/11 §4.4, owner decisio
     });
     fixtureGit(root, ['add', '-A']);
     fixtureGit(root, ['commit', '-q', '-m', 'test-change']);
-    return { root, base, head: fixtureGit(root, ['rev-parse', 'HEAD']) };
+    return { root, base };
   }
+  const runGit = (root: string, base: string, ...more: string[]) =>
+    guard('run.ts', ['git', '--base', base, '--cwd', root, ...more], { env: { HEAD_REF: '' } });
 
-  /** run.ts git with fetch answered from canned routes for PR #7 of o/r (owner account `o`). */
-  function guardWithPr(
-    root: string,
-    args: string[],
-    pr: { head: string; labels: string[]; labeledBy?: string },
-  ): { status: number | null; stdout: string; stderr: string } {
-    const routes = {
-      '/repos/o/r/pulls/7': {
-        status: 200,
-        body: { head: { sha: pr.head }, labels: pr.labels.map((name) => ({ name })) },
-      },
-      '/repos/o/r/issues/7/events?per_page=100&page=1': {
-        status: 200,
-        body: pr.labels.map((name) => ({
-          event: 'labeled',
-          label: { name },
-          actor: { login: pr.labeledBy ?? 'o' },
-        })),
-      },
-    };
-    const file = join(root, '..', `routes-${process.pid}-${++routeCount}.json`);
-    writeFileSync(file, JSON.stringify(routes));
-    const res = spawnSync(
-      process.execPath,
-      ['--import', FAKE_GITHUB, join(GUARD_DIR, 'run.ts'), 'git', ...args, '--cwd', root],
-      {
-        cwd: trusted,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          COULI_TRUSTED_ROOT: trusted,
-          COULI_SPEC_REPO: '/nonexistent/planning-repo',
-          COULI_FAKE_GITHUB: file,
-          GITHUB_API_URL: 'https://api.github.invalid',
-          GITHUB_REPOSITORY: 'o/r',
-          GITHUB_REPOSITORY_OWNER: 'o',
-          GH_TOKEN: 'not-a-real-token',
-        },
-      },
-    );
-    rmSync(file, { force: true });
-    return { status: res.status, stdout: res.stdout, stderr: res.stderr };
-  }
-
-  const label = (sha: string): string => `owner-approved-${sha.slice(0, 12)}`;
-
-  it('a valid label turns protected-path and add-only problems into warnings', () => {
-    const { root, base, head } = approvedChange();
-    const without = guard('run.ts', ['git', '--base', base, '--cwd', root]);
-    expect(without.status).toBe(1);
-    const res = guardWithPr(root, ['--base', base, '--pr-number', '7'], {
-      head,
-      labels: [label(head)],
-    });
-    expect(res.status).toBe(0);
-    expect(res.stdout).toBe(
-      [
-        'PASS ledger-overwrite',
-        'PASS migration-sequence',
-        'PASS protected-paths (2 warnings, owner-approved)',
-        'PASS test-guard (1 warning, owner-approved)',
-        'guard git: 4 passed, 0 failed, 0 skipped',
-        '',
-      ].join('\n'),
-    );
-    // Still printed, as warnings.
+  it('declared at the head: warnings; not declared, or no task branch: still problems', () => {
+    const { root, base } = change({ 'ops/tasks/B2-02a.yaml': DECLARED });
+    // --pr-number is accepted and unused (ci.yml of older branches passes it).
+    const res = runGit(root, base, '--task', 'B2-02a', '--pr-number', '7');
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('PASS protected-paths (2 warnings, declared)');
+    expect(res.stdout).toContain('PASS test-guard (1 warning, declared)');
     expect(res.stderr).toContain('protected-paths: warning: turbo.json: class 2');
-    expect(res.stderr).toContain(
-      'protected-paths: warning: test/spec/ledger/post.test.ts: class 1',
-    );
     expect(res.stderr).toContain(
       'test-guard: warning: test/spec/ledger/post.test.ts: [add-only] existing test asset',
     );
-    expect(res.stderr).toContain(`label \`${label(head)}\` added by the owner account o`);
+    const noTask = runGit(root, base);
+    expect(noTask.status).toBe(1);
+    expect(noTask.stdout).toContain('FAIL protected-paths (2 problems)');
+    expect(noTask.stdout).toContain('FAIL test-guard (1 problem)');
+    expect(noTask.stderr).toContain('turbo.json: refused: open a task/<id> branch');
+
+    const { root: bare, base: bareBase } = change();
+    const undeclared = runGit(bare, bareBase, '--task', 'B2-02a');
+    expect(undeclared.status).toBe(1);
+    expect(undeclared.stdout).toContain('FAIL protected-paths (2 problems)');
   });
 
-  it('a label for an older head or added by another account changes nothing', () => {
-    const { root, base, head } = approvedChange();
-    const stale = guardWithPr(root, ['--base', base, '--pr-number', '7'], {
-      head,
-      labels: [label(base)],
-    });
-    expect(stale.status).toBe(1);
-    expect(stale.stdout.split('\n').slice(2, 4)).toEqual([
-      'FAIL protected-paths (2 problems)',
-      'FAIL test-guard (1 problem)',
-    ]);
-    expect(stale.stderr).toContain(`does not carry the label \`${label(head)}\``);
-
-    const byBot = guardWithPr(root, ['--base', base, '--pr-number', '7'], {
-      head,
-      labels: [label(head)],
-      labeledBy: 'ci-bot',
-    });
-    expect(byBot.status).toBe(1);
-    expect(byBot.stderr).toContain('was added by `ci-bot`, not by the owner account');
-
-    // The PR moved on: the label for the new head does not approve the checked commit.
-    const moved = guardWithPr(root, ['--base', base, '--pr-number', '7'], {
-      head: 'e'.repeat(40),
-      labels: [label('e'.repeat(40))],
-    });
-    expect(moved.status).toBe(1);
-    expect(moved.stderr).toContain(`not the checked head ${head}`);
-  });
-
-  it('every other guard problem still fails with a valid label', () => {
-    const { root, base, head } = approvedChange({
+  it('every other guard problem still fails, ledger-overwrite and migration-sequence too', () => {
+    const { root, base } = change({
+      'ops/tasks/B2-02a.yaml': DECLARED,
       'apps/api/src/modules/ledger/post.test.ts': fx.FOCUSED_TEST,
       'apps/api/src/modules/orders/sync.ts': 'export const sync = 2;\n',
+      'db/migrations/0009_gap.sql': 'select 1;\n',
     });
-    const res = guardWithPr(root, ['--base', base, '--task', 'B2-02a', '--pr-number', '7'], {
-      head,
-      labels: [label(head)],
-    });
+    const res = runGit(root, base, '--task', 'B2-02a');
     expect(res.status).toBe(1);
-    expect(res.stdout.split('\n').slice(0, 6)).toEqual([
-      'FAIL path-guard (3 problems)',
-      'PASS ledger-overwrite',
-      'PASS migration-sequence',
-      'PASS protected-paths (2 warnings, owner-approved)',
-      'FAIL test-guard (1 problem)',
-      'guard git: 3 passed, 2 failed, 0 skipped',
-    ]);
-    expect(res.stderr).toContain('test-guard: warning: test/spec/ledger/post.test.ts: [add-only]');
+    expect(res.stdout).toContain('FAIL path-guard');
+    expect(res.stdout).toContain('FAIL migration-sequence');
+    expect(res.stdout).toContain('PASS protected-paths (2 warnings, declared)');
+    expect(res.stdout).toContain('FAIL test-guard (1 problem)');
     expect(res.stderr).toContain('apps/api/src/modules/ledger/post.test.ts:1: [no-skip-only]');
   });
 
-  it('a valid label waives neither ledger-overwrite nor migration-sequence (CT-06q)', () => {
-    const doneTask = NO_TESTER_TASK.replace('status: todo\npr: null', 'status: done\npr: 5');
+  it('a task branch may not change the ledger of another task, only add one', () => {
     const { root, base } = makeRepo({
-      'ops/tasks/N1-01.yaml': doneTask,
-      'db/migrations/0001_init.sql': '-- Up Migration\nselect 1;\n',
-      'turbo.json': '{}\n',
+      'ops/tasks/N1-01.yaml': NO_TESTER_TASK,
+      'ops/tasks/B2-02a.yaml': LEDGER_TASK,
     });
     writeFiles(root, {
-      'ops/tasks/N1-01.yaml': doneTask
-        .replace('title: ledger：凭证与分录写入', 'title: 另一个任务')
-        .replace('status: done\npr: 5', 'status: todo\npr: null'),
-      'db/migrations/0001_again.sql': '-- Up Migration\nselect 2;\n',
-      'turbo.json': '{ "x": 1 }\n',
+      'ops/tasks/N1-01.yaml': NO_TESTER_TASK.replace('status: todo', 'status: done'),
+      'ops/tasks/B2-02a.yaml': LEDGER_TASK.replace('status: todo', 'status: done'),
+      'ops/tasks/B2-02b.yaml': AUTHOR_TASK,
     });
     fixtureGit(root, ['add', '-A']);
-    fixtureGit(root, ['commit', '-q', '-m', 'overwrite and collide']);
-    const head = fixtureGit(root, ['rev-parse', 'HEAD']);
-    const res = guardWithPr(root, ['--base', base, '--pr-number', '7'], {
-      head,
-      labels: [label(head)],
-    });
+    fixtureGit(root, ['commit', '-q', '-m', 'ledgers']);
+    const res = runGit(root, base, '--task', 'B2-02a');
     expect(res.status).toBe(1);
-    expect(res.stdout).toBe(
-      [
-        'FAIL ledger-overwrite (1 problem)',
-        'FAIL migration-sequence (1 problem)',
-        'PASS protected-paths (1 warning, owner-approved)',
-        'PASS test-guard',
-        'guard git: 2 passed, 2 failed, 0 skipped',
-        '',
-      ].join('\n'),
-    );
-    expect(res.stderr).toContain(
-      'ledger-overwrite: ops/tasks/N1-01.yaml: N1-01 已存在且为 done，新任务请换编号（title 「ledger：凭证与分录写入」→「另一个任务」；status done → todo）',
-    );
-    expect(res.stderr).toContain(
-      'migration-sequence: db/migrations/0001_again.sql: 0001 已被 0001_init.sql 占用，请改为 0002',
-    );
+    expect(res.stdout).toContain('FAIL ledger-overwrite (1 problem)');
+    expect(res.stderr).toContain('task/B2-02a 的 PR 只准改自己的台账，不得改 N1-01 的');
+    expect(runGit(root, base).stdout).toContain('PASS ledger-overwrite');
   });
 
-  it('[CT-06zzzzg] a branch behind the base: the label waives only its own protected-path and add-only problems', () => {
-    const { root, base: fork } = makeRepo({
-      'turbo.json': '{}\n',
-      'test/spec/ledger/post.test.ts': "it('posts', () => {});\n",
-      'docs/notes.md': '# notes\n',
+  it('--head-ref: approvals appended and a colliding migration renamed pass without a task', () => {
+    const { root, base } = makeRepo({
+      'ops/approvals.yaml': 'approvals:\n  - id: 1\n',
+      'db/migrations/0001_a.sql': 'select 1;\n',
+      'db/migrations/0001_b.sql': 'select 2;\n',
     });
-    writeFiles(root, {
-      'turbo.json': '{ "x": 1 }\n',
-      'test/spec/ledger/post.test.ts': "it('posts, rewritten', () => {});\n",
-    });
+    writeFiles(root, { 'ops/approvals.yaml': 'approvals:\n  - id: 1\n  - id: 2\n' });
+    fixtureGit(root, ['mv', 'db/migrations/0001_b.sql', 'db/migrations/0002_b.sql']);
     fixtureGit(root, ['add', '-A']);
-    fixtureGit(root, ['commit', '-q', '-m', 'test-change']);
-    const head = fixtureGit(root, ['rev-parse', 'HEAD']);
-    // The base moved on after the fork: frozen and gate files the branch has never seen.
-    fixtureGit(root, ['checkout', '-q', '-b', 'base', fork]);
-    writeFiles(root, {
-      'test/spec/x/new.test.ts': "it('new', () => {});\n",
-      '.github/workflows/ci.yml': 'name: ci\n',
-    });
-    fixtureGit(root, ['add', '-A']);
-    fixtureGit(root, ['commit', '-q', '-m', 'base moves']);
-    const tip = fixtureGit(root, ['rev-parse', 'HEAD']);
-    fixtureGit(root, ['checkout', '-q', 'main']);
-    const res = guardWithPr(root, ['--base', tip, '--pr-number', '7'], {
-      head,
-      labels: [label(head)],
-    });
-    expect(res.status, res.stderr).toBe(0);
-    expect(res.stdout).toBe(
-      [
-        'PASS ledger-overwrite',
-        'PASS migration-sequence',
-        'PASS protected-paths (2 warnings, owner-approved)',
-        'PASS test-guard (1 warning, owner-approved)',
-        'guard git: 4 passed, 0 failed, 0 skipped',
-        '',
-      ].join('\n'),
-    );
-    expect(res.stderr).toContain('protected-paths: warning: turbo.json: class 2');
-    expect(res.stderr).toContain(
-      'protected-paths: warning: test/spec/ledger/post.test.ts: class 1',
-    );
-    expect(res.stderr).not.toContain('test/spec/x/new.test.ts');
-    expect(res.stderr).not.toContain('.github/workflows/ci.yml');
-  });
-
-  it('an approval binds to a clean commit only, and the PR number is validated', () => {
-    const { root, base, head } = approvedChange();
-    writeFiles(root, { 'docs/notes.md': '# uncommitted\n' });
-    const dirty = guardWithPr(root, ['--base', base, '--pr-number', '7'], {
-      head,
-      labels: [label(head)],
-    });
-    expect(dirty.status).toBe(1);
-    expect(dirty.stderr).toContain('uncommitted changes');
-    expect(guard('run.ts', ['git', '--base', base, '--cwd', root, '--pr-number', 'x']).status).toBe(
-      2,
-    );
+    fixtureGit(root, ['commit', '-q', '-m', 'hotfix']);
+    const res = runGit(root, base, '--head-ref', 'fix/migration-0001-collision');
+    expect(res.stdout, res.stderr).toContain('PASS protected-paths (2 warnings, declared)');
+    const other = runGit(root, base, '--head-ref', 'fix/other');
+    expect(other.stdout).toContain('FAIL protected-paths (1 problem)');
+    expect(runGit(root, base, '--pr-number', 'x').status).toBe(2);
   });
 });
 
@@ -1436,7 +1283,7 @@ describe('run.ts git --task: the path guard starts at spec_commit (owner decisio
         'test/spec/ledger/rule.test.ts': "it('[BR-FUND-13] rule', () => { expect(1).toBe(1); });\n",
         'test/properties/ledger/rule.prop.test.ts': "it('[BR-FUND-13] prop', () => {});\n",
         'apps/api/src/modules/ledger/post.ts': SKELETON,
-        'ops/tasks/B2-02a.yaml': LEDGER_TASK.replace('status: todo', 'status: doing'),
+        'ops/tasks/B2-02a.yaml': LEDGER_TASK.replace('status: todo', 'status: todo # started'),
       },
     );
     for (const path of opts.authorRemove ?? []) fixtureGit(root, ['rm', '-q', path]);
@@ -1713,7 +1560,7 @@ describe('run.ts git --task: a ledger the pull request adds (owner decision 2026
   const runGit = (root: string, base: string, id: string) =>
     guard('run.ts', ['git', '--base', base, '--task', id, '--cwd', root]);
 
-  it('no ledger in the trusted root: the one the PR adds is read from HEAD', () => {
+  it('the ledger is read from HEAD', () => {
     const { root, base } = workRepo();
     writeFiles(root, {
       'ops/tasks/CT-09.yaml': NEW_TASK,
@@ -1724,7 +1571,7 @@ describe('run.ts git --task: a ledger the pull request adds (owner decision 2026
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout.split('\n')[0]).toBe('PASS path-guard');
     expect(res.stderr).toContain(
-      'path-guard: notice: task CT-09: no ops/tasks/CT-09.yaml on the base; the ledger is the one this pull request adds',
+      'path-guard: notice: task CT-09: the ledger is ops/tasks/CT-09.yaml at HEAD',
     );
   });
 
@@ -1746,21 +1593,10 @@ describe('run.ts git --task: a ledger the pull request adds (owner decision 2026
     writeFiles(root, { 'ops/tasks/CT-09.yaml': NEW_TASK });
     const res = runGit(root, base, 'CT-09');
     expect(res.status).toBe(2);
-    expect(res.stderr).toContain('HEAD does not add ops/tasks/CT-09.yaml');
+    expect(res.stderr).toContain('HEAD has no ops/tasks/CT-09.yaml');
   });
 
-  it('a ledger already on the base is never read from the head', () => {
-    const { root } = workRepo();
-    writeFiles(root, { 'ops/tasks/CT-09.yaml': NEW_TASK });
-    const base = commitAll(root, 'ledger on base');
-    writeFiles(root, { 'contracts/enums/x.yaml': 'x: 1\n' });
-    commitAll(root, 'work');
-    const res = runGit(root, base, 'CT-09');
-    expect(res.status).toBe(2);
-    expect(res.stderr).toContain('the trusted copy is stale');
-  });
-
-  it('a trusted ledger wins over a widened copy at the head', () => {
+  it('a ledger that exists on the base is read from the head too (规划/11 §7.3 row 26)', () => {
     const { root, base } = workRepo();
     writeFiles(root, {
       'ops/tasks/B2-02a.yaml': LEDGER_TASK.replace(
@@ -1771,9 +1607,8 @@ describe('run.ts git --task: a ledger the pull request adds (owner decision 2026
     });
     commitAll(root, 'widen');
     const res = runGit(root, base, 'B2-02a');
-    expect(res.status).toBe(1);
-    expect(res.stderr).not.toContain('the ledger is the one this pull request adds');
-    expect(res.stderr).toContain('apps/api/src/modules/orders/sync.ts');
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stderr).toContain('the ledger is ops/tasks/B2-02a.yaml at HEAD');
   });
 });
 
@@ -1981,7 +1816,7 @@ describe('run.ts git: ledger-overwrite and migration-sequence (CT-06q, 2026-10-1
     expect(res.stderr).toContain('migration-sequence: notice: no migration added (base max 0002)');
   });
 
-  it('overwriting a done task file with another task fails, label or not; a new id passes', () => {
+  it('overwriting a done task file with another task fails; a new id passes', () => {
     const { root, base } = repo();
     writeFiles(root, { 'ops/tasks/N1-01.yaml': OVERWRITE });
     const res = runGit(root, base);
@@ -1999,7 +1834,8 @@ describe('run.ts git: ledger-overwrite and migration-sequence (CT-06q, 2026-10-1
     expect(withTask.status).toBe(1);
     expect(lines(withTask.stdout, 2)).toEqual([
       'PASS path-guard',
-      'FAIL ledger-overwrite (1 problem)',
+      // Both the overwrite and the change of another task's ledger.
+      'FAIL ledger-overwrite (2 problems)',
     ]);
   });
 
