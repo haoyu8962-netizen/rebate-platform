@@ -74,7 +74,17 @@ const CATALOGUE: readonly CatalogueRow[] = [
     'rules-config',
     [
       ['commission-rules', any('config.business')],
-      ['config', any('config.general', 'config.risk', 'config.business')],
+      [
+        'config',
+        // The last two read and write 文案字典 only, a part of 配置中心.
+        any(
+          'config.general',
+          'config.risk',
+          'config.business',
+          'content.fund_terms',
+          'content.agreement',
+        ),
+      ],
       ['switches', any('switch.all', 'switch.payout', 'switch.pay')],
       ['unions', any('union.account_auth', 'union.pid')],
     ],
@@ -83,7 +93,7 @@ const CATALOGUE: readonly CatalogueRow[] = [
     'risk-ai',
     [
       ['risk', any('risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal')],
-      ['agent-traces', any('agent.trace', 'agent.report')],
+      ['agent-traces', any('agent.trace', 'agent.report', 'feedback.view')],
     ],
   ],
   ['data', [['reports', AUTHENTICATED]]],

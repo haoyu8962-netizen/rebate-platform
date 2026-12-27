@@ -33,6 +33,10 @@ export interface AdminApi {
     snapshot: PermissionSnapshot;
     username: string;
     displayName: string;
+    /** The signed-in account's id: tells the account's own work from others'. */
+    adminId: string;
+    /** The signed-in account's own verification phone, masked; null when none is registered. */
+    verifyPhoneMasked: string | null;
   }>;
 }
 
@@ -97,6 +101,8 @@ export function createAdminApi(options: AdminApiOptions): AdminApi {
         snapshot: permissionsFromMe(me),
         username: me.username,
         displayName: me.display_name ?? me.username,
+        adminId: me.admin_id,
+        verifyPhoneMasked: me.verify_phone_masked ?? null,
       };
     },
   };
