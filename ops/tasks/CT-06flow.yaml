@@ -1,0 +1,40 @@
+id: CT-06flow
+repo: rebate-platform
+title: '开发流程按实际风险分档，普通功能同单完成，历史任务保留验收版本'
+type: guard-change
+# 负责人 2026-12-27 确认执行开发效率评审的删改方案。仅改协作规则和工具，资金、权限与生产放行条件保持严格。
+# 测试置于 tools/ 同目录，沿用原用例并补充直接调用与工作流回放。不改冻结的业务用例。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/guard/**'
+  - 'tools/ci/**'
+  - 'tools/lib/**'
+  - 'tools/ops/**'
+  - 'tools/agent/**'
+  - 'tools/README.md'
+  - '.github/workflows/ci.yml'
+  - 'AGENTS.md'
+  - 'ops/approvals.yaml'
+  - 'ops/evidence/README.md'
+  - 'ops/risk-map.yaml'
+  - 'SPEC_REF'
+protected_paths:
+  - 'tools/guard/**'
+  - 'tools/ci/**'
+  - 'tools/lib/**'
+  - 'tools/ops/**'
+  - 'tools/agent/**'
+  - 'tools/README.md'
+  - '.github/workflows/ci.yml'
+  - 'AGENTS.md'
+  - 'ops/approvals.yaml'
+  - 'ops/risk-map.yaml'
+  - 'SPEC_REF'
+impl: claude
+tester: none
+accept:
+  - 'pnpm test:tools'
+  - 'pnpm verify:fast'
+status: todo
