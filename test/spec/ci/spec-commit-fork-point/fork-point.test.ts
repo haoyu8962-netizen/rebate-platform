@@ -182,19 +182,26 @@ function samplePath(glob: string): string {
   return path;
 }
 
+const renamed = 'renamed.ts';
+
 // Keep both the main-only edit and the strict edit inside the task scope. An ordinary
 // path violation must not be what stops a branch without usable evidence.
-function strictBranch() {
-  const path = samplePath(strictGlobs[0] ?? '');
-  const { root, base } = makeRepo({
+function strictRepo(path: string, initial: Files = {}) {
+  return makeRepo({
+    ...initial,
     [`ops/tasks/${task}.yaml`]: taskYaml({
       id: task,
-      paths: `\n  - '${item}'\n  - '${path}'`,
+      paths: `\n  - '${item}'\n  - '${path}'\n  - '${renamed}'`,
       test_paths: "\n  - 'test/spec/catalog/**'",
       impl: 'claude',
       tester: 'codex',
     }),
   });
+}
+
+function strictBranch(initial: Files = {}) {
+  const path = samplePath(strictGlobs[0] ?? '');
+  const { root, base } = strictRepo(path, initial);
   const tip = commit(root, 'advance main', { [item]: 'export const item = 1;\n' });
   git(root, ['checkout', '-qb', `task/${task}`, base]);
   return { root, tip, files: { [path]: 'export type Amount = number;\n' } };
@@ -211,14 +218,14 @@ const strictScope = /money|funds?|attribution|资金|归属/i;
 
 function expectStrictFailure(root: string, tip: string) {
   const result = guard(root, tip);
-  expect(result.status, result.stderr).toBe(1);
-  expect(result.stdout).toMatch(/^FAIL path-guard /m);
   const reason = pathProblems(result.stderr).join('\n');
-  expect(reason).toMatch(strictScope);
+  expect(reason, result.stderr).toMatch(strictScope);
   expect(reason).toMatch(/base|main|主干|基线/i);
   expect(reason).toMatch(
     /latest|current|tip|descend|ancestor|rebase|behind|on --base|最新|落后|重接|后代|祖先/i,
   );
+  expect(result.stdout).toMatch(/^FAIL path-guard /m);
+  expect(result.status, result.stderr).toBe(1);
 }
 
 it(
@@ -286,23 +293,91 @@ it.each(strictGlobs)(
 );
 
 it(
-  '[AC-CT-06zzzzzzzze#13] without evidence the fallback ignores files added only on main',
+  '[AC-CT-06zzzzzzzze#13] without evidence main-only files affect neither scope nor money checks',
   () => {
-    const { root, tip } = branch();
+    const path = samplePath(strictGlobs[0] ?? '');
+    const { root, tip } = branch({
+      [other]: 'export const ready = true;\n',
+      [path]: 'export type Amount = number;\n',
+    });
     commit(root, 'in-scope implementation', { [item]: 'export const item = 1;\n' });
 
     const result = guard(root, tip);
+    expect(pathProblems(result.stderr)).toEqual([]);
     expect(result.stdout, result.stderr).toMatch(/^PASS path-guard$/m);
     expect(result.status, result.stderr).toBe(0);
   },
   CLI_TIMEOUT,
 );
 
-it(
-  '[AC-CT-06zzzzzzzze#14] invalid evidence cannot excuse a money branch behind main',
-  () => {
+it.each([
+  { label: 'invalid JSON', content: () => '{' },
+  {
+    label: 'another task',
+    content: (spec: string) => JSON.stringify({ task: 'CT-06a', spec_commit: spec }),
+  },
+  {
+    label: 'malformed commit id',
+    content: () => JSON.stringify({ task, spec_commit: 'HEAD' }),
+  },
+  {
+    label: 'missing commit',
+    content: () => JSON.stringify({ task, spec_commit: 'f'.repeat(40) }),
+  },
+  {
+    label: 'commit outside the head ancestry',
+    content: (_spec: string, tip: string) => JSON.stringify({ task, spec_commit: tip }),
+  },
+])(
+  '[AC-CT-06zzzzzzzze#14] $label cannot excuse a money branch behind main',
+  ({ content }) => {
     const { root, tip, files } = strictBranch();
-    record(root, tip, files);
+    const spec = commit(root, 'in-scope skeleton', {
+      [item]: "export function item(): number { throw new Error('NotImplemented: item'); }\n",
+    });
+    commit(root, 'invalid evidence', { ...files, [evidence]: content(spec, tip) });
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#15] without evidence identical money edits on both branches still count',
+  () => {
+    const path = samplePath(strictGlobs[0] ?? '');
+    const { root, base } = strictRepo(path, { [path]: 'export type Amount = string;\n' });
+    const shared = { [path]: 'export type Amount = number;\n' };
+    const tip = commit(root, 'main changes amount', shared);
+    git(root, ['checkout', '-qb', `task/${task}`, base]);
+    commit(root, 'task independently changes amount', shared);
+
+    expect(git(root, ['diff', '--name-only', tip, 'HEAD'])).toBe('');
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#16] without evidence a rename still counts its original money path',
+  () => {
+    const path = samplePath(strictGlobs[0] ?? '');
+    const { root, tip } = strictBranch({ [path]: 'export type Amount = number;\n' });
+    git(root, ['mv', path, renamed]);
+    commit(root, 'move amount out of its original directory', {});
+    expectStrictFailure(root, tip);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[AC-CT-06zzzzzzzze#17] without evidence unrelated histories require the latest base',
+  () => {
+    const path = samplePath(strictGlobs[0] ?? '');
+    const { root, base: tip } = strictRepo(path);
+    git(root, ['checkout', '-q', '--orphan', `task/${task}`]);
+    commit(root, 'independent task root', { [path]: 'export type Amount = number;\n' });
+
+    expect(tryGit(['merge-base', tip, 'HEAD'], { cwd: root }).status).toBe(1);
     expectStrictFailure(root, tip);
   },
   CLI_TIMEOUT,
