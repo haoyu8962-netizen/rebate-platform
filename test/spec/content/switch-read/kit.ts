@@ -156,6 +156,9 @@ export const EXPECTED: readonly ExpectedSwitch[] = [
   entry('tlj.enabled', 'tlj.enabled', BOOL, false, ALL),
   entry('growth.invite_bind.enabled', 'growth.invite_bind.enabled', BOOL, true, ALL),
   entry('watch.enabled.<platform>', 'watch.enabled.pdd', BOOL, false, ALL),
+  entry('campaign.collect.enabled.<platform>', 'campaign.collect.enabled.jd', BOOL, false, ALL),
+  entry('campaign.open.enabled.<platform>', 'campaign.open.enabled.jd', BOOL, false, ALL),
+  entry('campaign.remind.enabled', 'campaign.remind.enabled', BOOL, false, ALL),
 ];
 
 // F1-02zm (F1-02zt：过渡已收紧, always registered).

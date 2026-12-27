@@ -64,6 +64,8 @@ const groups: readonly Group[] = [
   },
   { prefix: 'credit.enabled', suffixes: platforms, default: false },
   { prefix: 'watch.enabled', suffixes: platforms, default: false },
+  { prefix: 'campaign.collect.enabled', suffixes: platforms, default: false },
+  { prefix: 'campaign.open.enabled', suffixes: platforms, default: false },
 ];
 
 const expected: Row[] = groups.flatMap((group) =>
@@ -93,7 +95,7 @@ async function rowCounts(appId: string) {
   return { items: items.length, versions: versions.length };
 }
 
-it('[AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录', async () => {
+it('[AC-F1-10kd-LIST#1] 无写入时列出 41 个未设置的具体开关，读取不产生配置或版本记录', async () => {
   const f = await setup(h);
   const before = await rowCounts(f.appId);
   expect(before).toEqual({ items: 0, versions: 0 });
@@ -203,7 +205,7 @@ it('[AC-F1-10kd-LIST#6] 其他 app 写过同一具体键，本 app 仍显示未�
   expect(rows.filter((row) => row.key === key)).toMatchObject([unset]);
 });
 
-it('[AC-F1-10kd-LIST#7] 无写入时展开 35 个具体键，工具开关不会被展开', async () => {
+it('[AC-F1-10kd-LIST#7] 无写入时展开 41 个具体键，工具开关不会被展开', async () => {
   const f = await setup(h);
   const rows = await listAll(f, f.token);
   expect(rows.filter((row) => row.key.startsWith('agent.tools.'))).toEqual([]);
