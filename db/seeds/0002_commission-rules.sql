@@ -6,12 +6,15 @@
 -- second run changes nothing and config values changed by an operator are kept. Uses only
 -- SELECT / INSERT, so it also runs as couli_app (test/spec/db/content/kit.ts).
 
--- One published version, indirect rewards off, in effect from 2026-01-01 (+08:00).
+-- One published version, indirect rewards off, in effect from 2026-01-01 (+08:00). version_no is the
+-- app's next number (1 on a new database): the admin console lists versions by it (0167, 0169).
 INSERT INTO app.commission_rule_versions
-  (rule_version_id, app_id, status, effective_from, indirect_enabled, published_at)
-VALUES
-  ('0192f000-0000-7000-8000-00000000b201', 'couli', 'published',
-   '2026-01-01T00:00:00+08:00', false, '2026-01-01T00:00:00+08:00')
+  (rule_version_id, app_id, status, effective_from, indirect_enabled, published_at, version_no)
+SELECT '0192f000-0000-7000-8000-00000000b201', 'couli', 'published',
+  '2026-01-01T00:00:00+08:00', false, '2026-01-01T00:00:00+08:00',
+  coalesce(max(version_no), 0) + 1
+FROM app.commission_rule_versions
+WHERE app_id = 'couli'
 ON CONFLICT DO NOTHING;
 
 -- commission.platforms × {L1, L2, L3} × {self, share} = 18 rows: r_own 5000, r_direct 1000,
