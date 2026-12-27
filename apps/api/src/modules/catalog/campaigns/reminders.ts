@@ -128,15 +128,18 @@ export function createCampaignReminders(options: CampaignRemindersOptions): Camp
             throw new CampaignError(30149, { reason: 'already_started' });
           }
           const mine = app
-            .selectFrom('campaign_reminders')
-            .where('app_id', '=', appId)
-            .where('user_id', '=', userId);
+            .selectFrom('campaign_reminders as r')
+            .where('r.app_id', '=', appId)
+            .where('r.user_id', '=', userId);
           const existing = await mine
-            .select('created_at')
-            .where('campaign_id', '=', campaign.id)
+            .select('r.created_at')
+            .where('r.campaign_id', '=', campaign.id)
             .executeTakeFirst();
           if (existing === undefined) {
+            // Those the list shows: a hidden campaign's reminder cannot be cancelled there.
             const { n } = await mine
+              .innerJoin('campaigns as c', 'c.id', 'r.campaign_id')
+              .where('c.hidden_reason', 'is', null)
               .select((eb) => eb.fn.countAll<string>().as('n'))
               .executeTakeFirstOrThrow();
             if (Number(n) >= MAX_CAMPAIGN_REMINDERS) {
@@ -211,7 +214,7 @@ export function createCampaignReminderScan(
     row.end_at.getTime() <= now.getTime() ||
     now.getTime() - row.start_at.getTime() > REMIND_LATE_MS;
 
-  async function settle(trx: Transaction<DB>, id: string, now: Date, on: boolean): Promise<void> {
+  async function settle(trx: Transaction<DB>, id: string, on: boolean): Promise<void> {
     await sql`SELECT set_config('lock_timeout', ${SCAN_LOCK_TIMEOUT}, true)`.execute(trx);
     // One worker per reminder. An advisory lock, not FOR UPDATE SKIP LOCKED: couli_app has no
     // UPDATE grant on the table, which PostgreSQL requires for any row lock clause.
@@ -221,14 +224,18 @@ export function createCampaignReminderScan(
     }>`SELECT pg_try_advisory_xact_lock(${key}::bigint) AS acquired`.execute(trx);
     if (lock.rows[0]?.acquired !== true) return;
     const app = trx.withSchema('app');
+    // The campaign is locked until the commit: it cannot be moved or hidden while its message is
+    // being written.
     const row = await app
       .selectFrom('campaign_reminders as r')
       .innerJoin('campaigns as c', 'c.id', 'r.campaign_id')
       .select(['r.app_id', 'r.user_id', 'c.title', 'c.start_at', 'c.end_at', 'c.hidden_reason'])
       .where('r.id', '=', id)
+      .forShare('c')
       .executeTakeFirst();
     if (row === undefined) return;
-    // The campaign may have moved since the batch was read.
+    // Judged now, not when the run began: the campaign may have moved, or ended meanwhile.
+    const now = clock.now();
     if (row.start_at.getTime() - REMIND_LEAD_MS > now.getTime()) return;
     const late = expired(row, now);
     if (!late && !on) return;
@@ -272,22 +279,16 @@ export function createCampaignReminderScan(
         if (after !== null) query = query.where('r.id', '>', after);
         const batch: { id: string; app_id: string; start_at: Date; end_at: Date }[] =
           await query.execute();
-        // Read again for every batch, so switching it off stops a long run.
-        const switches = new Map<string, boolean>();
         for (const row of batch) {
-          let on = switches.get(row.app_id);
-          if (on === undefined) {
-            on = await campaignSwitchOn(config, row.app_id, REMIND_SWITCH);
-            switches.set(row.app_id, on);
-          }
-          // Switched off: the row stays until it expires.
-          if (!on && !expired(row, now)) continue;
-          const enabled = on;
+          // Read for every reminder, so switching it off stops a long run at once. Off: the row
+          // stays until it expires.
+          const on = await campaignSwitchOn(config, row.app_id, REMIND_SWITCH);
+          if (!on && !expired(row, clock.now())) continue;
           try {
             await db
               .transaction()
               .setIsolationLevel('read committed')
-              .execute((trx) => settle(trx, row.id, now, enabled));
+              .execute((trx) => settle(trx, row.id, on));
           } catch (error: unknown) {
             if (error instanceof ReminderGone) continue;
             logger.warn(
