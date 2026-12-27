@@ -96,7 +96,7 @@ export const messagesTexts = {
   conflictStale: `这个模板已被他人修改。${STALE}`,
   reload: '刷新列表',
   reloadFailed: STALE,
-  stepUpAgain: '动态码已失效，请重新验证。',
+  stepUpAgain: '上次的验证已失效，请重新验证。',
   confirm: {
     title: (name: string): string => `打开「${name}」的短信？`,
     billing: '打开后，每次通知都会给用户发短信，按条计费。',

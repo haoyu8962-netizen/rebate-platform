@@ -65,6 +65,10 @@ function filtersOf({ status, targetType, reason }: RefundDraft): RefundFilters {
   };
 }
 
+/** Rows without a single amount: the whole block failed (BR-TEXT-10); some missing stay 「—」. */
+const noAmounts = (rows: readonly PayRefund[]): boolean =>
+  rows.length > 0 && rows.every((row) => fenOrMissing(row.amount_fen) === null);
+
 /** What was refunded: a pay order opens its page; an anomaly has no page of its own. */
 function TargetId({ row }: { readonly row: PayRefund }): ReactElement {
   return row.target_type === 'pay_order' ? (
@@ -98,7 +102,7 @@ export function RefundsTab({ restoreScroll = false }: RefundsTabProps): ReactEle
   const [draft, setDraft] = useState<RefundDraft>(start.draft);
   const [filters, setFilters] = useState<RefundFilters>(start.filters);
   const [opened, setOpened] = useState<PayRefund>();
-  const read = usePagedRead<PayRefund>(REFUNDS_URL, refundParams(filters), start.page);
+  const read = usePagedRead<PayRefund>(REFUNDS_URL, refundParams(filters), start.page, noAmounts);
   useEffect(() => {
     if (filters === start.filters && read.page === start.page) return;
     address.write({

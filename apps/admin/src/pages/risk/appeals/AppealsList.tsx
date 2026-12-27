@@ -47,7 +47,7 @@ import {
   readFailureOf,
   requestQuery,
   riskStateLabel,
-  statusTabLabel,
+  statusLabel,
   targetLabel,
   type AppealPage,
   type AppealQuery,
@@ -70,7 +70,7 @@ interface Draft {
 const ALL = 'all';
 
 const viewLabel = (view: AppealView): string =>
-  view === 'overdue' || view === 'all' ? t.tabs[view] : statusTabLabel(view);
+  view === 'overdue' || view === 'all' ? t.tabs[view] : statusLabel(view);
 
 export function AppealsList({ access, clock }: AppealsListProps): ReactElement {
   const getProvider = useDataProvider();
