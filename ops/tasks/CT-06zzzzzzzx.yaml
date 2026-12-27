@@ -18,4 +18,5 @@ paths:
 impl: claude
 tester: none
 accept: ['pnpm verify:fast']
-status: todo
+# 2026-12-26 作废：负责人解除开发冻结（规划 docs/changes/20261226-解除开发冻结.md，规划/11 §7.3 第 27 项），各任务已去掉对本任务的依赖。以上「不得置 void」「只有一个入口」等说明随之失效。
+status: void
