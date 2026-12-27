@@ -11,7 +11,8 @@ type: impl
 # 迁移号：现取 0169；与在途分支 task/F1-08czf 撞号，后合的一方顺延。
 # 评审：改变后台授权边界，严格档——Claude 新会话 + Codex，开 PR 前过 Gemini 把关；完成标准含测试环境真实走一遍（关着直接进、打开后要绑定验证器），不以单测全绿代替。
 # 台账补丁 1（2026-12-27，编排 D10-4647）：CT-24zzzz 已合并（#1384），它的 [AC-CT-24zzzz#8] 断言五个操作为 planned，本单去掉标记后必然变红——登记 modify_existing，随本单的规则测试提交一起改。
-#   同一补丁：五条契约层断言（D10-4643 留给本单）出生即绿，登记 red_exempt，标题由编排先定、Codex 照写。
+# 台账补丁 2（2026-12-27，编排 D10-4648）：五条契约层断言（D10-4643 留给本单）本来就成立，门禁不认新文件里出生即绿的用例（测试机先红第 1、2 次实测），改为收紧 CT-24zzzz 的三条已有用例（#11、#12、#13）（tighten_only，只加断言）。
+# 台账补丁 3（2026-12-27，编排 D10-4648 续）：[AC-CT-24zzzz#12] 是能展开的 .each 表，测试机先红第 3 次要求按 Vitest 展开后的全名逐行登记，不认标题模板；改成三行，裁定与范围不变。
 refs: [BR-ID-34, BR-ID-43]
 refs_hash:
   BR-ID-34: 781dd24dcf8f
@@ -42,22 +43,31 @@ modify_existing:
     br: [BR-ID-34]
     ruling: D10-4647
     note: 'CT-24zzzz 把五个操作登记为 planned、注明由 B1-34x 实现；本单实现后去掉 planned（先例 B1-36 的 [AC-CT-27#15]）。只改这一条的期望：x-implementation 由 planned 改为不存在、planned 清单由含改为不含；同文件其余用例不动，由写规则测试的一方改，不由实现方改'
-red_exempt:
-  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
-    test: '[AC-B1-34x-CONTRACT#1] 50301 的重试策略按操作覆盖：两个关闭操作恰为 never，整码仍为 later，生成表与码表一致'
-    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
-  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
-    test: '[AC-B1-34x-CONTRACT#2] 两个关闭操作的 50301 响应示例不带 data'
-    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
-  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
-    test: '[AC-B1-34x-CONTRACT#3] 两个开启操作的错误码清单不含 50301'
-    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
-  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
-    test: '[AC-B1-34x-CONTRACT#4] two_factor_off 与 step_up_waived 三个字段的 schema 只允许 true'
-    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
-  - file: 'test/spec/admin/two-factor-optional/contract.test.ts'
-    test: '[AC-B1-34x-CONTRACT#5] adminOpenSession 的错误码清单含 10009，请求体不允许多余字段'
-    reason: '契约层断言，CT-24zzzz（#1384）已让它成立，本单不改契约的这一处，出生即绿；CT-24zzzz 的实现提交之后不能再改它自己的规则测试，按 D10-4643 留到本单补写'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：x-error-codes 含 10009（锁定照旧）、请求体 schema additionalProperties 为 false；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminAccount 的 two_factor_off 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminMe 的 two_factor_off 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#12] AdminMe 的 step_up_waived 为可选布尔字段'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言：该字段的 schema 为 enum [true]（D10-4637 只在为真时下发）；原有断言不动'
+  - file: 'test/spec/contracts/admin-two-factor-optional/contract.test.ts'
+    test: '[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证'
+    reason: tighten_only
+    ruling: D10-4648
+    note: '只加断言，都是 50301 在这五个操作上的契约事实：码表 retry_kind_by_operation 恰为两个关闭操作、值都是 never，整码 retry_kind 仍是 later，生成表 errorRetryKindByOperation 与码表一致（D10-4639）；两个关闭操作的 50301 响应示例不带 data（08 §13.11）；另外三个操作的 x-error-codes 不含 50301。原有断言不动。#2、#3 是展不开的 .each 表，不能登 tighten_only，所以这两点并到本条'
 impl: claude
 tester: codex
 accept: ['pnpm verify', 'test/spec/admin/two-factor-optional/**']

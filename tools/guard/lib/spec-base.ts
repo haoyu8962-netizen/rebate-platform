@@ -5,16 +5,21 @@
 // tests, the NotImplemented skeleton and the ledger change (step 3) and records `spec_commit`;
 // then the implementer works on top of it. guard-git splits the branch at the `spec_commit` of
 // the task's evidence file (ops/evidence/<id>.json at the head) — only after checking that it lies
-// on the branch: an ancestor of the head and a descendant of the base. Then
+// on the branch: an ancestor of the head and a descendant of the fork point, merge-base(base,
+// head) (owner decision 2026-12-27, 规划/11 §7.3 row 28, ops/approvals.yaml id 305, CT-06zzzzzzzze:
+// a branch behind the base is not re-attached each time the base moves). A branch that changes a
+// funds or attribution path (moneyPathChanged below) between the fork point and the
+// head keeps the old rule: its spec_commit must descend from the base itself. Then
 //   - spec_commit..head (working tree included) is the implementer's: the task `paths`, as before;
-//   - base..spec_commit is the rule-test author's: rule-test assets (class 1 of
+//   - fork point..spec_commit is the rule-test author's: rule-test assets (class 1 of
 //     tools/guard/protected-paths.json), the ledger `ops/tasks/**`, and NotImplemented skeleton
 //     shells inside the task `paths`; anything else fails.
 // No evidence file, or a spec_commit that is not on base..head: the caller falls back to one
 // range from the base (the behaviour before this split; it fails closed on rule tests).
-import { tryGit } from '../../lib/git.ts';
+import { changedBetweenCommits, tryGit } from '../../lib/git.ts';
 import type { Change } from '../../lib/git.ts';
 import { matchesAny } from '../../lib/glob.ts';
+import { isMoneyOrAttributionTest } from '../../lib/task-file.ts';
 import type { PathGuardResult } from './path-guard.ts';
 import type { ProtectedHit } from './protected.ts';
 import { skeletonProblems } from './skeleton.ts';
@@ -42,11 +47,85 @@ function resolveCommit(dir: string, ref: string): string | null {
 }
 
 export type SpecBase =
-  { ok: true; specCommit: string; evidenceFile: string } | { ok: false; reason: string };
+  | { ok: true; specCommit: string; evidenceFile: string; forkPoint: string }
+  | { ok: false; reason: string; reattach?: true };
+
+/**
+ * Funds and attribution paths beside MONEY_PATHS and the money tests (independent review of
+ * CT-06zzzzzzzze): ops/risk-map.yaml calls the growth module attribution (invite relations and
+ * rewards), and the schema, the payout entry and the commission examples carry funds rules.
+ * Only wider than MONEY_PATHS; used for the re-attach rule alone.
+ */
+export const REATTACH_EXTRA_PATHS: readonly string[] = [
+  'apps/api/src/modules/growth/**',
+  'apps/api/src/main.payout.ts',
+  'db/schema.sql',
+  'specs/commission-examples.csv',
+];
+
+/**
+ * The first funds or attribution path changed between `fork` and `head`, or null: MONEY_PATHS,
+ * the money and attribution tests (isMoneyOrAttributionTest) and REATTACH_EXTRA_PATHS.
+ * A change list that cannot be read counts as one (fail closed): the branch keeps the old rule.
+ */
+function moneyPathChanged(dir: string, fork: string, head: string): string | null {
+  let changes;
+  try {
+    changes = changedBetweenCommits(fork, head, { cwd: dir });
+  } catch {
+    return '(the changes since the fork point cannot be listed)';
+  }
+  for (const change of changes) {
+    for (const path of [change.path, change.oldPath]) {
+      if (path === undefined) continue;
+      if (isMoneyOrAttributionTest(path) || matchesAny(path.toLowerCase(), REATTACH_EXTRA_PATHS)) {
+        return path;
+      }
+    }
+  }
+  return null;
+}
+
+const NO_FORK = '(the branch and the base have no common ancestor)';
+const SEVERAL_FORKS = '(the branch and the base have several merge bases)';
+
+/** Every merge base of two commits (`git merge-base --all`); empty when there is none. */
+function forkPoints(dir: string, baseSha: string, headSha: string): string[] {
+  const res = tryGit(['merge-base', '--all', baseSha, headSha], { cwd: dir });
+  if (res.status !== 0) return [];
+  return res.stdout.split('\n').filter((line) => /^[0-9a-f]{40,64}$/.test(line));
+}
+
+function reattachReason(base: string, money: string): string {
+  return (
+    `the branch is behind the base ${base} and changes a funds or attribution path (${money}): ` +
+    'it must be re-attached to the base and its evidence renewed (规划/11 §7.3 row 28, ' +
+    'ops/approvals.yaml id 305)'
+  );
+}
+
+/**
+ * Why a branch must be re-attached, or null: `head` does not descend from `base` and changes a
+ * funds or attribution path since the fork point (or the change list cannot be read). This
+ * holds with or without an evidence file; guard-git fails on it (it is not a fallback).
+ */
+export function fundsBranchBehindBase(dir: string, base: string, head: string): string | null {
+  const baseSha = resolveCommit(dir, base);
+  const headSha = resolveCommit(dir, head);
+  if (baseSha === null || headSha === null) return null;
+  const forks = forkPoints(dir, baseSha, headSha);
+  if (forks.length === 1 && forks[0] === baseSha) return null;
+  // No common ancestor, or several: the fork point cannot be told, so the strict rule holds.
+  if (forks.length !== 1) return reattachReason(base, forks.length === 0 ? NO_FORK : SEVERAL_FORKS);
+  const money = moneyPathChanged(dir, forks[0] ?? baseSha, headSha);
+  return money === null ? null : reattachReason(base, money);
+}
 
 /**
  * The verified `spec_commit` of the task's evidence file at `head`: it must name a commit that
- * is an ancestor of `head` and a descendant of `base`, and the file's `task` must be `taskId`.
+ * is an ancestor of `head` and a descendant of the fork point merge-base(`base`, `head`) — of
+ * `base` itself when the branch changes a funds or attribution path — and the file's `task` must
+ * be `taskId`. `forkPoint` is where the rule-test author's range starts.
  * Never throws for bad data; the reason says why the split cannot be used.
  */
 export function resolveSpecBase(dir: string, base: string, head: string, taskId: string): SpecBase {
@@ -90,13 +169,29 @@ export function resolveSpecBase(dir: string, base: string, head: string, taskId:
       reason: `${file}: spec_commit ${specCommit} is not an ancestor of the head`,
     };
   }
-  if (!isAncestor(dir, baseSha, specSha)) {
+  const forks = forkPoints(dir, baseSha, headSha);
+  const forkSha = forks[0];
+  if (forkSha === undefined) {
+    return { ok: false, reason: `no merge base of the base ${base} and the head` };
+  }
+  // Several merge bases (the branch merged commits of a base that has merge commits): one of
+  // them cannot stand for the fork point, so the branch is treated as a funds branch.
+  if (forks.length > 1) {
+    return { ok: false, reason: reattachReason(base, SEVERAL_FORKS), reattach: true };
+  }
+  if (!isAncestor(dir, forkSha, specSha)) {
     return {
       ok: false,
-      reason: `${file}: spec_commit ${specCommit} is not a descendant of the base ${base}`,
+      reason:
+        `${file}: spec_commit ${specCommit} is not a descendant of the fork point ` +
+        `${forkSha.slice(0, 12)} of the base ${base}`,
     };
   }
-  return { ok: true, specCommit: specSha, evidenceFile: file };
+  if (forkSha !== baseSha) {
+    const money = moneyPathChanged(dir, forkSha, headSha);
+    if (money !== null) return { ok: false, reason: reattachReason(base, money), reattach: true };
+  }
+  return { ok: true, specCommit: specSha, evidenceFile: file, forkPoint: forkSha };
 }
 
 export type AuthorScope = {
