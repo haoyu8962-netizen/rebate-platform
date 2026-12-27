@@ -18,9 +18,10 @@ import {
   type CheckedRequest,
 } from '../../../platform/index.ts';
 import type { AccountAnswer, AdminActor } from '../../application/admin-accounts-write.ts';
-import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
+import { ADMIN_MESSAGES, isStepUpWaived } from '../../application/admin-check.ts';
 import type {
   AdminTwoFactorService,
+  CallerExpired,
   MyTwoFactorAnswer,
   TwoFactorUnsupported,
 } from '../../application/admin-two-factor.ts';
@@ -105,14 +106,24 @@ export class AdminTwoFactorController {
     @Inject(ADMIN_STEP_UP_GATE) private readonly gate: AdminStepUpGate,
   ) {}
 
-  /** A disable: refused where unsupported, else `write` behind the operation's step-up. */
+  /**
+   * A disable: refused where unsupported, else `write` behind the operation's step-up. `write` is
+   * told whether the gate let the request pass on the caller's waiver, for the write to judge again.
+   */
   private async disable<T extends { readonly code: number }>(
     request: TwoFactorRequest,
     operationId: string,
-    write: () => Promise<T>,
+    write: (waived: boolean) => Promise<T>,
   ): Promise<T> {
     if (!this.service.canDisable) throw refused({ kind: 'unsupported' }, request.id);
-    return await runStepped(this.gate, request, () => principalOf(request), operationId, write);
+    const principal = principalOf(request);
+    return await runStepped(
+      this.gate,
+      request,
+      () => principal,
+      operationId,
+      () => write(isStepUpWaived(principal)),
+    );
   }
 
   private mine(request: TwoFactorRequest, answer: MyTwoFactorAnswer): EmptyResponse {
@@ -122,7 +133,7 @@ export class AdminTwoFactorController {
 
   private account(
     request: TwoFactorRequest,
-    answer: AccountAnswer | TwoFactorUnsupported,
+    answer: AccountAnswer | TwoFactorUnsupported | CallerExpired,
   ): AccountResponse {
     if (answer.kind !== 'ok') throw refused(answer, request.id);
     return { code: 0, msg: '', data: toAccount(answer.account), trace_id: request.id };
@@ -133,8 +144,8 @@ export class AdminTwoFactorController {
   @HttpCode(200)
   @RouteSchema(contractRouteSchema('adminDisableMyTwoFactor'))
   async disableMine(@Req() request: TwoFactorRequest): Promise<EmptyResponse> {
-    return this.disable(request, 'adminDisableMyTwoFactor', async () =>
-      this.mine(request, await this.service.disableMine(actorOf(request))),
+    return this.disable(request, 'adminDisableMyTwoFactor', async (waived) =>
+      this.mine(request, await this.service.disableMine(actorOf(request), waived)),
     );
   }
 
@@ -154,10 +165,15 @@ export class AdminTwoFactorController {
     @Req() request: TwoFactorRequest,
     @Body() body: Schema<'AdminReasonRequest'>,
   ): Promise<AccountResponse> {
-    return this.disable(request, 'adminDisableAdminTwoFactor', async () =>
+    return this.disable(request, 'adminDisableAdminTwoFactor', async (waived) =>
       this.account(
         request,
-        await this.service.disableFor(actorOf(request), request.params.admin_id ?? '', body.reason),
+        await this.service.disableFor(
+          actorOf(request),
+          request.params.admin_id ?? '',
+          body.reason,
+          waived,
+        ),
       ),
     );
   }

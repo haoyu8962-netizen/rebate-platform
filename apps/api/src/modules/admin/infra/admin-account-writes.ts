@@ -23,6 +23,9 @@
 // holder or for a super admin: the same lock, row_version + 1, one audit row and the voiding
 // instant last. A switch already in the wanted position writes, audits and voids nothing. Where the
 // switch may be turned off at all is the use case's rule (../application/admin-two-factor.ts).
+// A request that passed the strict step-up only because the caller's own switch was off is judged
+// again under the lock: the caller's row is locked too, and when its switch is on by now nothing is
+// written. Otherwise a request waiting for the row could undo the very change that ended its session.
 //
 // Pure module (no decorators, erasable syntax, type-only imports from the platform barrel).
 import type { DB } from '@couli/db';
@@ -61,6 +64,11 @@ export type AccountRefusal =
 export type AccountWriteResult =
   | { readonly kind: 'written'; readonly row: AdminDirectoryRow }
   | { readonly kind: 'refused'; readonly reason: AccountRefusal };
+
+export type TwoFactorWriteResult =
+  | AccountWriteResult
+  /** The waiver the request passed the step-up on no longer holds (nothing written): 10001. */
+  | { readonly kind: 'waiver_gone' };
 
 export type CreateResult =
   | { readonly kind: 'written'; readonly row: AdminDirectoryRow }
@@ -105,10 +113,16 @@ export interface AdminAccountWrites {
   /**
    * Switches the login second step on or off. `reason` null: the holder's own switch (the target
    * must be the actor); a text: a super admin's, on any other account, super admins included.
+   * `waived`: the request passed the strict step-up on the actor's own switched-off second step,
+   * not on a token; the write goes through only while that still holds under the row lock.
    */
   setTwoFactor(
-    input: Target & { readonly enabled: boolean; readonly reason: string | null },
-  ): Promise<AccountWriteResult>;
+    input: Target & {
+      readonly enabled: boolean;
+      readonly reason: string | null;
+      readonly waived: boolean;
+    },
+  ): Promise<TwoFactorWriteResult>;
 }
 
 interface LockedRow {
@@ -158,6 +172,9 @@ class Refused extends Error {
   }
 }
 
+/** Thrown inside a transaction to roll it back: see TwoFactorWriteResult. */
+class WaiverGone extends Error {}
+
 export function createAdminAccountWrites(deps: {
   readonly db: Kysely<DB>;
   readonly clock: Clock;
@@ -177,16 +194,19 @@ export function createAdminAccountWrites(deps: {
 
   /**
    * Locks the target, lets `judge` refuse, then runs `write`; a refusal rolls back with nothing
-   * written. The answer is the account as re-read in the transaction.
+   * written. The answer is the account as re-read in the transaction. With `lockActor` the actor's
+   * row is locked by the same statement, in id order (two super admins acting on each other cannot
+   * deadlock), and handed to `judge`.
    */
   const onTarget = async (
     input: Target,
-    judge: (row: LockedRow) => AccountRefusal | null,
+    judge: (row: LockedRow, actor: LockedRow | undefined) => AccountRefusal | null,
     write: (trx: Transaction<DB>, row: LockedRow, now: Date) => Promise<void>,
+    lockActor = false,
   ): Promise<AccountWriteResult> => {
     try {
       return await db.transaction().execute(async (trx): Promise<AccountWriteResult> => {
-        const row = await trx
+        const rows: LockedRow[] = await trx
           .selectFrom('admin_users')
           .select([
             'id',
@@ -199,11 +219,17 @@ export function createAdminAccountWrites(deps: {
             'row_version',
           ])
           .where('app_id', '=', input.appId)
-          .where('id', '=', input.adminId)
+          .where('id', 'in', lockActor ? [input.adminId, input.actor] : [input.adminId])
+          .orderBy('id')
           .forUpdate()
-          .executeTakeFirst();
+          .execute();
+        // Stored ids are lower-case; the request's may not be.
+        const row = rows.find((item) => item.id === input.adminId.toLowerCase());
         if (row === undefined) throw new Refused('unknown');
-        const refusal = judge(row);
+        const refusal = judge(
+          row,
+          rows.find((item) => item.id === input.actor),
+        );
         if (refusal !== null) throw new Refused(refusal);
         await write(trx, row, clock.now());
         return { kind: 'written', row: await reread(trx, input.appId, input.adminId) };
@@ -431,34 +457,44 @@ export function createAdminAccountWrites(deps: {
       );
     },
 
-    setTwoFactor(input) {
+    async setTwoFactor(input) {
       const own = input.reason === null;
-      return onTarget(
-        input,
-        // A super admin's own account goes through the holder's route, as resetTotp refuses it.
-        (row) => ((row.id === input.actor) === own ? null : 'forbidden'),
-        async (trx, row, now) => {
-          if (row.login_2fa_enabled === input.enabled) return;
-          await update(trx, input, row, { login_2fa_enabled: input.enabled }, now);
-          await audit(trx).append({
-            appId: input.appId,
-            actor: input.actor,
-            action: input.enabled
-              ? ADMIN_ACCOUNT_AUDIT.twoFactorEnable
-              : ADMIN_ACCOUNT_AUDIT.twoFactorDisable,
-            target: targetOf(row.id),
-            before: { login_2fa_enabled: row.login_2fa_enabled },
-            after: {
-              admin_id: row.id,
-              login_2fa_enabled: input.enabled,
-              changed_by: own ? 'self' : 'super_admin',
-              ...(input.reason === null ? {} : { reason: input.reason }),
-            },
-            ip: input.ip,
-          });
-          await voidCredentials(input.appId, row.id);
-        },
-      );
+      try {
+        return await onTarget(
+          input,
+          (row, actor) => {
+            // A super admin's own account goes through the holder's route, as resetTotp refuses it.
+            if ((row.id === input.actor) !== own) return 'forbidden';
+            if (input.waived && actor?.login_2fa_enabled !== false) throw new WaiverGone();
+            return null;
+          },
+          async (trx, row, now) => {
+            if (row.login_2fa_enabled === input.enabled) return;
+            await update(trx, input, row, { login_2fa_enabled: input.enabled }, now);
+            await audit(trx).append({
+              appId: input.appId,
+              actor: input.actor,
+              action: input.enabled
+                ? ADMIN_ACCOUNT_AUDIT.twoFactorEnable
+                : ADMIN_ACCOUNT_AUDIT.twoFactorDisable,
+              target: targetOf(row.id),
+              before: { login_2fa_enabled: row.login_2fa_enabled },
+              after: {
+                admin_id: row.id,
+                login_2fa_enabled: input.enabled,
+                changed_by: own ? 'self' : 'super_admin',
+                ...(input.reason === null ? {} : { reason: input.reason }),
+              },
+              ip: input.ip,
+            });
+            await voidCredentials(input.appId, row.id);
+          },
+          input.waived,
+        );
+      } catch (error) {
+        if (error instanceof WaiverGone) return { kind: 'waiver_gone' };
+        throw error;
+      }
     },
 
     savePermissions(input) {
