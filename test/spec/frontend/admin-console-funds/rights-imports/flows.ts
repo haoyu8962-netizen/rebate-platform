@@ -13,7 +13,6 @@ import { choose } from '../../admin-settle-bills/helpers.ts';
 import { JD_ACCOUNT } from '../../admin-union-pids/fixtures.ts';
 import { checkList, sample, type Api } from './fixtures.ts';
 
-export const FLOW = { timeout: 60_000 };
 export const ROUTE = '/orders?view=rights-imports';
 export const TITLE = '维权/违规导入';
 export const FIRST = '新建导入';

@@ -6,7 +6,7 @@ import { settled } from '../../admin-orders/orders-helpers.ts';
 import { main } from '../../admin-orders-sync/helpers.ts';
 import { cellText, labelledTexts } from '../../admin-settle-bills/helpers.ts';
 import { DETAIL, ID, checkList, row, service, type Api, type Result } from './fixtures.ts';
-import { FLOW, REFRESH, VIEW, button, enter, press } from './flows.ts';
+import { REFRESH, VIEW, button, enter, press } from './flows.ts';
 
 const finished_at = '2026-12-15T16:24:39Z';
 const waiting = '还在处理，稍后刷新查看结果';
@@ -78,29 +78,33 @@ async function view(api: Api): Promise<HTMLElement> {
   return drawer();
 }
 
-it('[AC-F1-10m-RIGHTS#54] 空列表明确说明还没有导入记录', FLOW, async () => {
+it('[AC-F1-10m-RIGHTS#54] 空列表明确说明还没有导入记录', { timeout: 60_000 }, async () => {
   const api = service();
   await enter(api);
   expect(main().textContent).toContain('还没有导入记录');
   expect(api.writes()).toEqual([]);
 });
 
-it('[AC-F1-10m-RIGHTS#55] 列表各列显示接口值，成功、失败、窗外与重复各自计数', FLOW, async () => {
-  const api = service(undefined, [summary]);
-  await enter(api);
-  const item = record(/运营小周/);
-  expect(cellText(item, /^提交时间$/)).toContain('2026-12-16 00:03');
-  expect(cellText(item, /^类型$/).trim()).toBe('违规单');
-  expect(cellText(item, /^平台$/)).toContain('京东');
-  expect(cellText(item, /^状态$/).trim()).toBe('已完成');
-  expect(cellText(item, /^提交人$/).trim()).toBe('运营小周');
-  for (const [label, count] of labels) {
-    expect(cellText(item, new RegExp('^' + label + '$')).trim()).toBe(count);
-  }
-  expect(cellText(item, /^操作$/)).toMatch(/查\s*看/);
-  expect(button(item, VIEW)).toBeDefined();
-  expect(api.server.log).toEqual(api.reads());
-});
+it(
+  '[AC-F1-10m-RIGHTS#55] 列表各列显示接口值，成功、失败、窗外与重复各自计数',
+  { timeout: 60_000 },
+  async () => {
+    const api = service(undefined, [summary]);
+    await enter(api);
+    const item = record(/运营小周/);
+    expect(cellText(item, /^提交时间$/)).toContain('2026-12-16 00:03');
+    expect(cellText(item, /^类型$/).trim()).toBe('违规单');
+    expect(cellText(item, /^平台$/)).toContain('京东');
+    expect(cellText(item, /^状态$/).trim()).toBe('已完成');
+    expect(cellText(item, /^提交人$/).trim()).toBe('运营小周');
+    for (const [label, count] of labels) {
+      expect(cellText(item, new RegExp('^' + label + '$')).trim()).toBe(count);
+    }
+    expect(cellText(item, /^操作$/)).toMatch(/查\s*看/);
+    expect(button(item, VIEW)).toBeDefined();
+    expect(api.server.log).toEqual(api.reads());
+  },
+);
 
 it.each([
   [56, 'rights', '维权单', 'queued', '排队中'],
@@ -108,7 +112,7 @@ it.each([
   [58, 'punish', '违规单', 'failed', '失败'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 列表将 %s 显示为%s，%s 显示为%s，提交人缺失时写账号已删除',
-  FLOW,
+  { timeout: 60_000 },
   async (_, kind, type, status, name) => {
     const item = row({
       kind,
@@ -126,28 +130,32 @@ it.each([
   },
 );
 
-it('[AC-F1-10m-RIGHTS#59] 排队任务不自动刷新，点击刷新才重读并展示新状态', FLOW, async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    const api = service(undefined, [row()]);
-    await enter(api);
-    api.state.items = [row({ status: 'running' })];
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-    checkList(api);
-    expect(record(/运营小周/).textContent).toContain('排队中');
-    await press(main(), REFRESH);
-    await settled(api.server);
-    checkList(api, [1, 1]);
-    expect(record(/运营小周/).textContent).toContain('导入中');
-    expect(api.server.log).toEqual(api.reads());
-  } finally {
-    vi.useRealTimers();
-  }
-});
+it(
+  '[AC-F1-10m-RIGHTS#59] 排队任务不自动刷新，点击刷新才重读并展示新状态',
+  { timeout: 60_000 },
+  async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const api = service(undefined, [row()]);
+      await enter(api);
+      api.state.items = [row({ status: 'running' })];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      checkList(api);
+      expect(record(/运营小周/).textContent).toContain('排队中');
+      await press(main(), REFRESH);
+      await settled(api.server);
+      checkList(api, [1, 1]);
+      expect(record(/运营小周/).textContent).toContain('导入中');
+      expect(api.server.log).toEqual(api.reads());
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
-it('[AC-F1-10m-RIGHTS#60] 按所选编号读取最新概况及五项计数', FLOW, async () => {
+it('[AC-F1-10m-RIGHTS#60] 按所选编号读取最新概况及五项计数', { timeout: 60_000 }, async () => {
   const other = row({
     import_id: '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f6c06',
     created_by_name: '另一人',
@@ -176,26 +184,30 @@ it('[AC-F1-10m-RIGHTS#60] 按所选编号读取最新概况及五项计数', FLO
   }
 });
 
-it('[AC-F1-10m-RIGHTS#61] 失败明细按文件行号对应五种中文原因，不暴露英文枚举', FLOW, async () => {
-  const api = service(undefined, [summary]);
-  api.state.result = result;
-  const root = await view(api);
-  expect(root.textContent).not.toContain(noFailures);
-  for (const [number, code, label] of failures) {
-    const rows = within(root).queryAllByRole('row', { name: new RegExp(label) });
-    expect(rows, code).toHaveLength(1);
-    expect(cellText(rows[0]!, /^文件行号$/).trim()).toBe(String(number));
-    expect(cellText(rows[0]!, /^失败原因$/).trim()).toBe(label);
-    expect(root.textContent).not.toContain(code);
-  }
-});
+it(
+  '[AC-F1-10m-RIGHTS#61] 失败明细按文件行号对应五种中文原因，不暴露英文枚举',
+  { timeout: 60_000 },
+  async () => {
+    const api = service(undefined, [summary]);
+    api.state.result = result;
+    const root = await view(api);
+    expect(root.textContent).not.toContain(noFailures);
+    for (const [number, code, label] of failures) {
+      const rows = within(root).queryAllByRole('row', { name: new RegExp(label) });
+      expect(rows, code).toHaveLength(1);
+      expect(cellText(rows[0]!, /^文件行号$/).trim()).toBe(String(number));
+      expect(cellText(rows[0]!, /^失败原因$/).trim()).toBe(label);
+      expect(root.textContent).not.toContain(code);
+    }
+  },
+);
 
 it.each([
   [62, 'queued', '排队中', 'rights'],
   [63, 'running', '导入中', 'channel'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] %s 详情显示%s和待刷新提示，不提前声称没有失败的行',
-  FLOW,
+  { timeout: 60_000 },
   async (_, status, label, kind) => {
     const api = service(undefined, [row({ status, kind })]);
     const root = await view(api);
@@ -209,7 +221,7 @@ it.each([
 
 it(
   '[AC-F1-10m-RIGHTS#64] 刷新详情只重读当前任务，完成且零失败才显示没有失败的行',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(undefined, [row({ status: 'running' })]);
     const root = await view(api);
@@ -227,15 +239,19 @@ it(
   },
 );
 
-it('[AC-F1-10m-RIGHTS#65] 结果读取失败可重试同一详情请求，不再上传文件', FLOW, async () => {
-  const api = service(undefined, [row()]);
-  api.state.read = () => rejected(['import_id']);
-  const root = await view(api);
-  expect(root.textContent).toContain('导入结果加载失败');
-  api.state.read = undefined;
-  await press(root, /^重\s*试$/);
-  await settled(api.server);
-  checkDetails(api, 2);
-  expect(drawer().textContent).not.toContain('导入结果加载失败');
-  expect(drawer().textContent).toContain(waiting);
-});
+it(
+  '[AC-F1-10m-RIGHTS#65] 结果读取失败可重试同一详情请求，不再上传文件',
+  { timeout: 60_000 },
+  async () => {
+    const api = service(undefined, [row()]);
+    api.state.read = () => rejected(['import_id']);
+    const root = await view(api);
+    expect(root.textContent).toContain('导入结果加载失败');
+    api.state.read = undefined;
+    await press(root, /^重\s*试$/);
+    await settled(api.server);
+    checkDetails(api, 2);
+    expect(drawer().textContent).not.toContain('导入结果加载失败');
+    expect(drawer().textContent).toContain(waiting);
+  },
+);
