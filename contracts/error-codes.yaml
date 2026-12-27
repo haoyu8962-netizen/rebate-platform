@@ -510,7 +510,16 @@ codes:
     retry: 否
     retry_kind: never
     data:
-      reason: [not_started, ended, open_disabled, not_convertible, remind_disabled, reminder_limit, already_started]
+      reason:
+        [
+          not_started,
+          ended,
+          open_disabled,
+          not_convertible,
+          remind_disabled,
+          reminder_limit,
+          already_started,
+        ]
     sources: [BR-WATCH-22, BR-ATTR-29, BR-TEXT-14]
   - code: 30151
     http: 422

@@ -119,8 +119,8 @@ export function mapPddVenueLink(envelope: unknown, promotionSlot: string): Activ
   const row: unknown = Array.isArray(list) ? list[0] : undefined;
   if (!isRecord(row)) throw noPromotionLink('pdd');
   const url = promotionLink(row.mobile_url, PDD_DOMAINS, 'pdd');
-  const pid = new URL(url).searchParams.get('pid');
-  if (pid !== null && pid !== promotionSlot) throw noPromotionLink('pdd');
+  const pids = new URL(url).searchParams.getAll('pid');
+  if (pids.some((pid) => pid !== promotionSlot)) throw noPromotionLink('pdd');
   const schemaUrl = appScheme(row.schema_url);
   return schemaUrl === undefined ? { url } : { url, schemaUrl };
 }
