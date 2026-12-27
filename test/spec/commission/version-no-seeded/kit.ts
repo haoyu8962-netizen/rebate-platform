@@ -20,6 +20,8 @@ const MIGRATION = 'db/migrations/0169_commission-rule-version-no-seeded.sql';
 /** The placeholder version of db/seeds/0002_commission-rules.sql. */
 export const PLACEHOLDER = '0192f000-0000-7000-8000-00000000b201';
 export const APP = 'couli';
+/** Both effective_from and published_at of the placeholder in that seed file, to the microsecond. */
+export const PLACEHOLDER_SINCE = '2026-01-01T00:00:00.000000+08:00';
 
 const TABLES = [
   'commission_rule_versions',
@@ -142,6 +144,8 @@ export interface VersionSeed {
   readonly status?: 'draft' | 'published' | 'revoked';
   /** Defaults to created_at; the published rows of one app need distinct instants. */
   readonly effectiveFrom?: string;
+  /** Defaults to created_at; a draft has none. */
+  readonly publishedAt?: string;
   readonly note?: string;
   readonly deletedAt?: string;
 }
@@ -155,7 +159,7 @@ export async function addVersion(db: Kysely<DB>, v: VersionSeed): Promise<void> 
       (rule_version_id, app_id, version_no, status, effective_from, note, created_at, published_at,
        revoked_at, deleted_at)
     VALUES (${v.id}, ${v.appId}, ${v.no}, ${status}, ${effective}, ${v.note ?? null},
-      ${v.createdAt}, ${status === 'draft' ? null : v.createdAt},
+      ${v.createdAt}, ${status === 'draft' ? null : (v.publishedAt ?? v.createdAt)},
       ${status === 'revoked' ? v.createdAt : null}, ${v.deletedAt ?? null})`.execute(db);
   await sql`
     INSERT INTO app.commission_rules

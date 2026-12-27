@@ -13,6 +13,7 @@ import {
   expectNumbered,
   numbers,
   PLACEHOLDER,
+  PLACEHOLDER_SINCE,
   runSeeds,
   type NumberedRow,
 } from './kit.ts';
@@ -34,17 +35,32 @@ afterEach(async () => {
 const placeholder = (rows: readonly NumberedRow[]) =>
   rows.find((row) => row.rule_version_id === PLACEHOLDER);
 
-/** The placeholder is whole: published, 3 platforms × 3 levels × 2 order types, 3 reserves. */
+/**
+ * The placeholder is whole: published, 3 platforms × 3 levels × 2 order types, 3 reserves, and both
+ * instants as the seed has always written them (effective_from is never before published_at).
+ */
 async function expectPlaceholderWhole(): Promise<void> {
   const { rows } = await sql`
     SELECT v.app_id, v.status, v.indirect_enabled,
+      to_char(v.effective_from AT TIME ZONE 'Asia/Shanghai',
+        'YYYY-MM-DD"T"HH24:MI:SS.US"+08:00"') AS effective_from,
+      to_char(v.published_at AT TIME ZONE 'Asia/Shanghai',
+        'YYYY-MM-DD"T"HH24:MI:SS.US"+08:00"') AS published_at,
       (SELECT count(*)::int FROM app.commission_rules r
         WHERE r.rule_version_id = v.rule_version_id) AS rules,
       (SELECT count(*)::int FROM app.commission_rule_reserves r
         WHERE r.rule_version_id = v.rule_version_id) AS reserves
     FROM app.commission_rule_versions v WHERE v.rule_version_id = ${PLACEHOLDER}`.execute(db);
   expect(rows, '占位版本与它的比例、预留').toEqual([
-    { app_id: APP, status: 'published', indirect_enabled: false, rules: 18, reserves: 3 },
+    {
+      app_id: APP,
+      status: 'published',
+      indirect_enabled: false,
+      effective_from: PLACEHOLDER_SINCE,
+      published_at: PLACEHOLDER_SINCE,
+      rules: 18,
+      reserves: 3,
+    },
   ]);
 }
 
