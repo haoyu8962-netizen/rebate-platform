@@ -9,6 +9,8 @@ export const appealsTexts = {
   dash: '—',
   register: '代登记申诉',
   tabs: {
+    /** Only when the dictionary has no name for the state. */
+    processingFallback: '处理中',
     overdue: '已超时',
     all: '全部',
   },
