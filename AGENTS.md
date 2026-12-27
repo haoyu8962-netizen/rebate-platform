@@ -111,8 +111,8 @@
 - 第一类，只能新增、不能改删：`test/spec/**`、`test/acceptance/**`、`test/properties/**`、`test/replay/**`、`packages/testing/**`、`db/invariants/**`、`db/migrations/**`（已合并的迁移永不改，新迁移照常新增，CT-06d）、`specs/commission-examples.csv`、`test-manifest.json`。
 - 第二类，验证配置，不能碰：`**/vitest*.config.*`、`vitest.shared.ts`、`**/stryker.config.*`、`**/eslint.config.*`、`.dependency-cruiser.cjs`、`turbo.json`、`.npmrc`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`（只有 `deps` 任务可改）、各 `package.json` 的 `scripts`、`.squawk.toml`（迁移门禁的规则，CT-06a）。
 - 第三类，门禁与规则，不能碰：`tools/**`、`.github/**`、各级 `AGENTS.md` 与 `CLAUDE.md`、`.claude/**`、`.codex/**`、`ops/risk-map.yaml`、`ops/approvals.yaml`、`ops/branch-protection.json`、`.githooks/**`、`.gitleaks.toml`。
-- 确实要改：在输出里说明原因，由编排者另开任务；第二、三类合并前一律先问负责人（规划/11 §3.2、§4.4）。
-- 负责人批准的凭据是他本人账号在 PR 上加的标签 `owner-approved-<头提交前 12 位>`：`protected-paths`、`guard-git` 认它（`guard-git` 把保护路径与只增不改的问题降为警告）；`evidence-check` 只对非 `task/` 分支且没碰资金与归属实现路径的 PR 认它（详见 `tools/README.md`）。实现与评审代理不加这个标签；编排会话只按 `ops/approvals.yaml` 第 16 条，为门禁流程本身的小改动加（金额与归属规则、放宽密钥扫描、削弱资金测试、生产环境除外）。
+- 确实要改：由编排者另开任务，在台账 `protected_paths` 逐条写明要动的路径（冻结用例写在 `modify_existing`），走完独立评审与必过检查就可以合并，不用逐次问负责人。合并前仍先问负责人的只有四类：金额与订单归属规则、放宽密钥扫描、删除或削弱资金测试、生产环境（规划/11 §4.4、§7.1）。
+- 不再用批准标签（负责人 2026-12-25，规划/11 §7.3 第 18 项）：`protected-paths`、`guard-git`、`evidence-check` 从 PR 头提交读本任务台账，声明过的路径放行，没声明的照拦；`task/<编号>` 分支不能改别的任务已有的台账。不用台账也放行的只有：`ops/approvals.yaml` 末尾追加、`SPEC_REF` 换提交号、撞号迁移纯改名（详见 `tools/README.md`「保护路径按台账放行」）。实现与评审代理发现要动没声明的保护路径，停下报编排，不自己往台账里加。
 
 ## 6. 安全禁区
 

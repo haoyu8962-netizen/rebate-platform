@@ -42,4 +42,4 @@ modify_existing:
     ruling: D10-4644
     basis: '规划/11 §7.3'
     note: '负责人 2026-12-25 取消批准标签（规划/11 §7.3 第 18 项）：台账登记的支撑文件条目不再要标签就生效。由 Codex 改，另一家只读复核并反向验证；不是资金或归属测试。'
-status: todo
+status: done
