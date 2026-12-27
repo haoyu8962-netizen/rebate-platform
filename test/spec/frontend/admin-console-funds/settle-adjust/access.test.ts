@@ -24,7 +24,7 @@ import {
 } from '../../admin-settle-bills/helpers.ts';
 import { fill } from '../../admin-settle-bills-write/helpers.ts';
 import { BATCH, mixed, row, service, type Candidate } from './fixtures.ts';
-import { FLOW, ROUTE, button, enter, entries, mount, resetShell, tab } from './flows.ts';
+import { ROUTE, button, enter, entries, mount, resetShell, tab } from './flows.ts';
 
 function menu(): HTMLElement[] {
   return screen.queryAllByRole('link', { name: '月结账单' });
@@ -40,7 +40,7 @@ const WRITE = /生成补差候选|批\s*准|驳\s*回/;
 
 it(
   '[AC-F1-10m-ADJ#52] 只持 fund.view 无菜单，直达可读两个页签，待审行也没有任何写入口',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service([row(1)], VIEW_GRANTS);
     await enter(api);
@@ -62,7 +62,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#53] 只持 fund.settle_adjust 有菜单，原账单页无权限，切到补差才有三个写入口',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service([row(1)], ADJUST_GRANTS);
     await mount(api, '/settle-bills');
@@ -85,7 +85,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#54] 同一地址只持 settle.bill 无补差页签也不读取候选，加 fund.view 才可读',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const bills = service([row(1)], SETTLE_GRANTS);
     await mount(bills);
@@ -114,7 +114,7 @@ const statuses: Candidate['status'][] = [
 
 it(
   '[AC-F1-10m-ADJ#55] 五种候选状态使用不同中文名，只有待审行可以整批操作，列表不显示合计',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(statuses.map((status, i) => row(i, { status })));
     await enter(api);
@@ -142,7 +142,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#56] 只输入批次号末八位提示需要完整批次号，点击查询不发送新的列表请求',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     await enter(api);
@@ -156,7 +156,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#57] 组合筛选将中文状态映射回枚举并带完整批次号，重置后清除两项',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(mixed());
     await enter(api);
@@ -187,7 +187,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#58] 列表重新读取期间不可用旧行打开整批批准或驳回，返回后恢复',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     await enter(api);

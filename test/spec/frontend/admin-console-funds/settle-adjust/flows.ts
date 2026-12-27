@@ -20,7 +20,6 @@ import {
 import { fill } from '../../admin-settle-bills-write/helpers.ts';
 import { BATCH, PATH, REASON, RUN, TODAY, type Action, type Service } from './fixtures.ts';
 
-export const FLOW = { timeout: 60_000 };
 export const ROUTE = '/settle-bills?tab=adjust';
 export const SUFFIX = BATCH.slice(-8);
 const sessions: AdminAuthProvider[] = [];

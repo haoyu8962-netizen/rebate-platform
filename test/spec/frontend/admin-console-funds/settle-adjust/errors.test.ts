@@ -5,7 +5,7 @@ import { fieldError } from '../../admin-fund-ledger/helpers.ts';
 import { TRACE_ID, denied, rejected } from '../../admin-settle-bills/fixtures.ts';
 import { main, textbox } from '../../admin-settle-bills/helpers.ts';
 import { LIST, PATH, conflict, service } from './fixtures.ts';
-import { FLOW, checkWrite, dialog, send } from './flows.ts';
+import { checkWrite, dialog, send } from './flows.ts';
 
 function limited(): Response {
   return Response.json(
@@ -28,7 +28,7 @@ const cases = (['生成', '批准', '驳回'] as const).flatMap((action, i) =>
 
 it.each(cases)(
   '[AC-F1-10m-ADJ#%i] %s收到 %i 显示对应的确定拒绝提示，不引导按结果未知重试',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, _code, reply, message) => {
     const api = service();
     api.server.once('POST', PATH[action], reply);
@@ -44,7 +44,7 @@ it.each([
   [46, '生成', 'bill_date', /月结账单日/, '月结账单日不能晚于今天'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s遇 20001 指向 %s，保留对话框并在对应字段下显示提示',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, field, label, message) => {
     const api = service();
     api.server.once('POST', PATH[action], () => rejected([field]));
@@ -56,7 +56,7 @@ it.each([
 
 it(
   '[AC-F1-10m-ADJ#47] 生成候选遇 20001 指向平台时提示核对提交内容，不误报账单日错误',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     api.server.once('POST', PATH.生成, () => rejected(['platform']));
@@ -73,7 +73,7 @@ it.each([
   [51, '驳回', 20902],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s遇批次错误 %i，关闭确认框并重新读取列表，区分不可见和已处理',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, code) => {
     const api = service();
     api.server.once('POST', PATH[action], () =>
