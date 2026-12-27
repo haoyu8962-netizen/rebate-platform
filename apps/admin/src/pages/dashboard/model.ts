@@ -15,9 +15,6 @@ export const DASHBOARD_URL = '/admin/v1/dashboard';
 /** 「打款队列」 tab of 提现审核: where a paused queue is resumed and the balance is entered. */
 export const PAYOUT_QUEUE_ROUTE = '/withdrawals?tab=queue';
 
-/** To-do cards whose own page is not built yet: their link opens the placeholder. */
-export const UNBUILT_TODO: ReadonlySet<DashboardTodoKey> = new Set(['appeal_pending']);
-
 export const STATUS_ROUTES = {
   queue: '/withdrawals',
   balance: '/fund-ledger',

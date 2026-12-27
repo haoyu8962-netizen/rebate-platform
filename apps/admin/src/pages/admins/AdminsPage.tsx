@@ -1,14 +1,14 @@
-// Admin accounts list (design/specs/admins.md): super admins only, read-only. antd Table with server
-// pagination over adminListAdmins through the Refine data provider; an account's permission points
-// (part of the same answer) open in a drawer.
-import type { Schema } from '@couli/contracts-ts';
+// Admin accounts list (design/specs/admins.md): super admins only. antd Table with server pagination
+// over adminListAdmins through the Refine data provider; an account's permission points and its
+// detail (both part of the same answer) open in a drawer, the detail with the write actions. The
+// list has no 「操作」 column: its seven columns are pinned by AC-F1-06i-LIST#1.
 import { useDataProvider } from '@refinedev/core';
-import { Alert, Button, Card, Flex, Table, type TableColumnsType, type TableProps } from 'antd';
+import { Button, Card, Flex, Table, type TableColumnsType, type TableProps } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { DetailDrawer } from '../../components/detail-drawer/index.ts';
 import { Forbidden, ListEmpty, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { StatusTag, type StatusMapping } from '../../components/status-tag/index.ts';
+import { plannedButtonProps, usePlanned } from '../../components/planned/index.ts';
 import {
   ROW_ACTION,
   TABLE_CARD_STYLES,
@@ -20,13 +20,17 @@ import { AdminApiError } from '../../providers/data/index.ts';
 import { getAdminMenuGroups } from '../../resources/index.ts';
 import { adminsTexts } from '../../texts/admins.ts';
 import { componentsTexts } from '../../texts/components.ts';
-import { formatBeijingDate, formatLockEnd, isLocked } from './format.ts';
-
-type Account = Schema<'AdminAccount'>;
+import { AccountDrawer } from './AccountDrawer.tsx';
+import { AccountStatus } from './AccountStatus.tsx';
+import { CreateDialog } from './CreateDialog.tsx';
+import { formatBeijingDate } from './format.ts';
+import type { Account } from './types.ts';
 
 export interface AdminsPageProps {
   /** Current time for the lock state (tests); defaults to the clock. */
   readonly now?: () => Date;
+  /** The signed-in account, once known: its own verifier is not reset here. */
+  readonly selfId?: string | undefined;
 }
 
 const PAGE_SIZE = 20;
@@ -53,32 +57,31 @@ function isPermissionDenied(error: unknown): boolean {
   );
 }
 
-const STATUS = {
-  active: { label: adminsTexts.status.active, color: 'success' },
-  disabled: { label: adminsTexts.status.disabled, color: 'default' },
-} satisfies StatusMapping;
-
-function AccountStatus({ account, now }: { readonly account: Account; readonly now: Date }) {
-  const until = account.locked_until;
-  if (account.status !== 'disabled' && isLocked(until, now))
-    return (
-      <StatusTag
-        value="locked"
-        mapping={{
-          locked: {
-            label: adminsTexts.lockedUntil(formatLockEnd(until ?? '', now)),
-            color: 'warning',
-          },
-        }}
-      />
-    );
-  return <StatusTag value={account.status} mapping={STATUS} />;
-}
-
-function columns(now: Date, onPermissions: (account: Account) => void): TableColumnsType<Account> {
+function columns(
+  now: Date,
+  onAccount: (account: Account) => void,
+  onPermissions: (account: Account) => void,
+): TableColumnsType<Account> {
   const texts = adminsTexts;
   return edgePadded<Account>([
-    { key: 'username', title: texts.columns.username, dataIndex: 'username', width: 180 },
+    {
+      key: 'username',
+      title: texts.columns.username,
+      width: 180,
+      render: (_, account) => (
+        <Button
+          {...ROW_ACTION}
+          href={`#${account.admin_id}`}
+          autoInsertSpace={false}
+          onClick={(event) => {
+            event.preventDefault();
+            onAccount(account);
+          }}
+        >
+          {account.username}
+        </Button>
+      ),
+    },
     {
       key: 'type',
       title: texts.columns.type,
@@ -153,7 +156,7 @@ const PERMISSION_COLUMNS: TableColumnsType<{ readonly permission: string }> = [
   },
 ];
 
-export function AdminsPage({ now }: AdminsPageProps): ReactElement {
+export function AdminsPage({ now, selfId }: AdminsPageProps): ReactElement {
   const loadingClock = useLoadingClock();
   const getDataProvider = useDataProvider();
   const [current, setCurrent] = useState(1);
@@ -161,6 +164,10 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
   const [data, setData] = useState<PageData>({ items: [], total: 0 });
   const [attempt, setAttempt] = useState(0);
   const [shown, setShown] = useState<Account>();
+  /** The account open in the detail drawer (also one just created, on another page of the list). */
+  const [opened, setOpened] = useState<Account>();
+  const [creating, setCreating] = useState(false);
+  const createPlanned = usePlanned('adminCreateAdmin');
   const latest = useRef(0);
 
   useEffect(() => {
@@ -202,6 +209,25 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
     [current],
   );
 
+  /** A write's answer or a re-read shows at once in the row and in the open drawer. */
+  const update = (saved: Account) => {
+    setData((before) => ({
+      ...before,
+      items: before.items.map((one) => (one.admin_id === saved.admin_id ? saved : one)),
+    }));
+    setOpened((before) => (before?.admin_id === saved.admin_id ? saved : before));
+  };
+  const reread = (id: string): Promise<Account | undefined> =>
+    getDataProvider()
+      .getOne<Account>({ resource: 'admins', id })
+      .then(
+        (response) => {
+          update(response.data);
+          return response.data;
+        },
+        () => undefined,
+      );
+
   let body: ReactElement;
   if (state.status === 'forbidden') {
     body = (
@@ -221,7 +247,7 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
         <Table<Account>
           {...tablePreset({ total: data.total, pagination: { current, pageSize: PAGE_SIZE } })}
           rowKey="admin_id"
-          columns={columns(now?.() ?? new Date(), setShown)}
+          columns={columns(now?.() ?? new Date(), setOpened, setShown)}
           dataSource={data.items as Account[]}
           loading={delayedLoading(state.status === 'loading', loadingClock)}
           locale={{ emptyText: <ListEmpty name={adminsTexts.name} /> }}
@@ -233,11 +259,36 @@ export function AdminsPage({ now }: AdminsPageProps): ReactElement {
 
   return (
     <Flex vertical gap={16}>
-      <PageHeader title={adminsTexts.title} />
-      {state.status === 'forbidden' ? null : (
-        <Alert type="info" showIcon role="note" message={adminsTexts.note} />
-      )}
+      <PageHeader
+        title={adminsTexts.title}
+        extra={
+          state.status === 'forbidden' ? null : (
+            <Button
+              type="primary"
+              autoInsertSpace={false}
+              onClick={() => setCreating(true)}
+              {...plannedButtonProps(createPlanned)}
+            >
+              {adminsTexts.create.action}
+            </Button>
+          )
+        }
+      />
       {body}
+      {opened === undefined ? null : (
+        <AccountDrawer
+          key={opened.admin_id}
+          account={opened}
+          self={opened.admin_id === selfId}
+          now={now?.() ?? new Date()}
+          onClose={() => setOpened(undefined)}
+          onSaved={update}
+          reread={() => reread(opened.admin_id)}
+        />
+      )}
+      {creating ? (
+        <CreateDialog onClose={() => setCreating(false)} onListStale={retry} onOpen={setOpened} />
+      ) : null}
       <DetailDrawer
         open={shown !== undefined}
         title={shown === undefined ? '' : adminsTexts.permissionsTitle(shown.username)}

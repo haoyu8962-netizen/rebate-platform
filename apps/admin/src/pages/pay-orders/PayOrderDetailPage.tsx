@@ -6,7 +6,6 @@
 // （resolveAdminPayOrder：totp 动态码、固定请求体、无 Idempotency-Key，按结果提示并重新读取详情）。
 // F1-13d：没有拿到明确答复时提示未确认、重新读取；重新读取期间两个写入口都不可用，读取失败时整页只剩
 // 【重试】，读到最新详情后才能再操作。
-// TODO(规划/11 §7): 单笔退款详情与退款单列表 — blocked on pay-refunds 读接口未实现
 // TODO(规划/11 §7): 【处置】、渠道通知记录、状态历史与收款凭证 — blocked on 写接口 / 读接口契约未出
 import { useDataProvider } from '@refinedev/core';
 import {

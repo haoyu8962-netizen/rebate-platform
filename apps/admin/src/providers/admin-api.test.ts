@@ -23,6 +23,7 @@ const ME = {
   username: 'ops-yi',
   display_name: '运营乙',
   is_super: false,
+  verify_phone_masked: '138****5678',
   permissions: [],
 };
 
@@ -165,6 +166,8 @@ it('loadPermissions reads /me/permissions every time and returns the account and
     username: 'ops-yi',
     snapshot: { isSuper: false, permissions: [], stepUp: {} },
     displayName: '运营乙',
+    adminId: 'a',
+    verifyPhoneMasked: '138****5678',
   });
   await api.loadPermissions();
   expect(calls.filter((call) => call.path === '/admin/v1/me/permissions')).toHaveLength(2);

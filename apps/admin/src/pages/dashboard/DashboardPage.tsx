@@ -33,7 +33,6 @@ import {
   DASHBOARD_URL,
   PAYOUT_QUEUE_ROUTE,
   STATUS_ROUTES,
-  UNBUILT_TODO,
   beijingYesterday,
   formatCount,
   problemsOf,
@@ -102,37 +101,24 @@ function LinkCard(props: {
   readonly to: string;
   readonly label: string;
   readonly destination: string;
-  /** The page behind the link is not built yet: the footer says so, and there is no arrow. */
-  readonly unbuilt?: boolean;
   readonly children: ReactNode;
 }) {
   const { token } = theme.useToken();
   const state: DashboardLinkState = { dashboardTarget: props.destination };
-  const unbuilt = props.unbuilt === true;
   return (
     <Link to={props.to} state={state} aria-label={props.label} className="dashboard-card-link">
       <Card {...CARD} hoverable>
         <Flex vertical gap={4} style={{ height: '100%', position: 'relative' }}>
-          {unbuilt ? null : (
-            <ArrowRightOutlined
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                insetBlockStart: 4,
-                insetInlineEnd: 0,
-                color: token.colorTextSecondary,
-              }}
-            />
-          )}
+          <ArrowRightOutlined
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              insetBlockStart: 4,
+              insetInlineEnd: 0,
+              color: token.colorTextSecondary,
+            }}
+          />
           {props.children}
-          {unbuilt ? (
-            <Typography.Text
-              type="secondary"
-              style={{ marginBlockStart: 'auto', fontSize: token.fontSizeSM }}
-            >
-              {t.todo.unbuilt}
-            </Typography.Text>
-          ) : null}
         </Flex>
       </Card>
     </Link>
@@ -142,14 +128,12 @@ function LinkCard(props: {
 function TodoCardView({ card }: { readonly card: TodoCard }) {
   const { token } = theme.useToken();
   const text = t.todo.cards[card.key];
-  const unbuilt = UNBUILT_TODO.has(card.key);
   const color = card.count === 0 ? token.colorTextSecondary : token.colorText;
   return (
     <LinkCard
       to={card.route}
       label={t.todo.linkName(text.title, formatCount(card.count), text.destination)}
       destination={text.destination}
-      unbuilt={unbuilt}
     >
       <Statistic title={text.title} value={card.count} groupSeparator="," valueStyle={{ color }} />
       {card.detail === undefined ? null : (

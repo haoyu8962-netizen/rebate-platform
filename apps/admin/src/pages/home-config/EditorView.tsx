@@ -21,6 +21,7 @@ import {
 import type { ReactElement, ReactNode, Ref } from 'react';
 import { PageHeader } from '../../components/page-header/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
+import { ScheduleNotice } from './Modals.tsx';
 import {
   beijingMinute,
   beijingTime,
@@ -63,6 +64,8 @@ export interface EditorViewProps {
   readonly onClosePreview: () => void;
   readonly onHistory: () => void;
   readonly onCampaigns: () => void;
+  readonly onCancelSchedule: () => void;
+  readonly onPopupAsset: () => void;
 }
 
 export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement {
@@ -73,12 +76,14 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
   const locked = props.busy || props.switching;
 
   const latestNumber = page?.latest_version ?? null;
+  const schedule = page?.scheduled ?? null;
   const publishable =
     page !== null &&
     latest !== null &&
     latest.status === 'draft' &&
     latest.version === latestNumber &&
-    page.gray_version === null;
+    page.gray_version === null &&
+    schedule === null;
   // One primary button: what the state asks for next.
   const saveFirst = props.dirty || latestNumber === null;
 
@@ -154,6 +159,9 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           </>
         }
       />
+      {schedule === null ? null : (
+        <ScheduleNotice schedule={schedule} disabled={locked} onCancel={props.onCancelSchedule} />
+      )}
       {state}
       {props.notice}
       {props.preview === null ? null : (
@@ -198,14 +206,19 @@ export function EditorView({ textRef, ...props }: EditorViewProps): ReactElement
           style={{ flex: 1, minWidth: 0 }}
           title={t.editor.title}
           extra={
-            <Typography.Text type="secondary" style={small}>
-              {[
-                page === null || page.updated_at === null
-                  ? t.neverSaved
-                  : t.lastSaved(page.updated_by ?? t.systemActor, beijingTime(page.updated_at)),
-                ...(props.basedOn === null ? [] : [t.editor.basedOn(props.basedOn)]),
-              ].join(t.blocks.separator)}
-            </Typography.Text>
+            <Flex align="center" gap={12}>
+              <Typography.Text type="secondary" style={small}>
+                {[
+                  page === null || page.updated_at === null
+                    ? t.neverSaved
+                    : t.lastSaved(page.updated_by ?? t.systemActor, beijingTime(page.updated_at)),
+                  ...(props.basedOn === null ? [] : [t.editor.basedOn(props.basedOn)]),
+                ].join(t.blocks.separator)}
+              </Typography.Text>
+              <Button size="small" disabled={locked} onClick={props.onPopupAsset}>
+                {t.actions.popupAsset}
+              </Button>
+            </Flex>
           }
         >
           <Form layout="vertical">

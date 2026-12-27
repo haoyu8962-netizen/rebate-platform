@@ -13,7 +13,7 @@ import {
   type ResourceProps,
 } from '@refinedev/core';
 import routerProvider from '@refinedev/react-router';
-import { ConfigProvider, Layout, Typography, type ConfigProviderProps } from 'antd';
+import { ConfigProvider, Layout, Typography, message, type ConfigProviderProps } from 'antd';
 import zhCNModule from 'antd/locale/zh_CN.js';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn.js';
@@ -61,7 +61,7 @@ import { MAIN_ID, SkipLink } from './layout/SkipLink.tsx';
 import { TopBar, type Crumb } from './layout/TopBar.tsx';
 import { AdjustmentsPage } from './pages/adjustments/index.ts';
 import { canReadAdjustments, canReadWriteoffs } from './pages/adjustments/model.ts';
-import { AdminsPage } from './pages/admins/index.ts';
+import { AdminsPage, MyVerifyPhoneDialog } from './pages/admins/index.ts';
 import { AgentTracesPage, overdueOf } from './pages/agent-traces/index.ts';
 import { APP_VERSIONS_MENU_ID, AppVersionsPage, editTargetOf } from './pages/app-versions/index.ts';
 import { CAMPAIGNS_PATH, CampaignsPage } from './pages/campaigns/index.ts';
@@ -74,6 +74,15 @@ import {
   commissionRuleRouteOf,
 } from './pages/commission-rules/index.ts';
 import { ConfigCenterPage } from './pages/config-center/index.ts';
+import {
+  AgreementPage,
+  ArticleEditorPage,
+  CONTENT_MENU_ID,
+  ContentPage,
+  agreementName,
+  contentRouteOf,
+  type ContentRoute,
+} from './pages/content/index.ts';
 import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
 import { ExportsPage } from './pages/exports/index.ts';
 import { FundLedgerPage } from './pages/fund-ledger/index.ts';
@@ -87,8 +96,9 @@ import { OrderDetailPage, OrdersPage } from './pages/orders/index.ts';
 import { PayOrderDetailPage, PayOrdersPage } from './pages/pay-orders/index.ts';
 import { canReadPayOrders } from './pages/pay-orders/PayOrdersPage.tsx';
 import { PlatformIconsPage } from './pages/platform-icons/index.ts';
+import { POOLS_MENU_ID, PoolDetailPage, PoolsPage } from './pages/pools/index.ts';
 import { ReconPage } from './pages/recon/index.ts';
-import { RiskPage } from './pages/risk/index.ts';
+import { AppealDetailPage, RiskPage, appealIdOf, isAppealsPath } from './pages/risk/index.ts';
 import { SettleBillDetailPage, SettleBillsPage } from './pages/settle-bills/index.ts';
 import { canReadSettleBills } from './pages/settle-bills/SettleBillsPage.tsx';
 import {
@@ -124,16 +134,20 @@ import {
   type AdminMenuGroup,
 } from './resources/index.ts';
 import type { AdminShellOptions } from './shell-options.ts';
+import { adminsTexts } from './texts/admins.ts';
 import { appVersionsTexts } from './texts/app-versions.ts';
+import { appealsTexts } from './texts/appeals.ts';
+import { auditLogsTexts } from './texts/audit-logs.ts';
 import { campaignsTexts } from './texts/campaigns.ts';
 import { claimsTexts } from './texts/claims.ts';
-import { auditLogsTexts } from './texts/audit-logs.ts';
 import { commissionRulesTexts } from './texts/commission-rules.ts';
+import { contentTexts } from './texts/content.ts';
 import { exportsTexts } from './texts/exports.ts';
 import { inviteRewardsTexts } from './texts/invite-rewards.ts';
 import { loginText, type LoginTextKey } from './texts/login.ts';
 import { ordersTexts } from './texts/orders.ts';
 import { payOrdersTexts } from './texts/pay-orders.ts';
+import { poolsTexts } from './texts/pools.ts';
 import { settleBillsTexts } from './texts/settle-bills.ts';
 import { shellTexts } from './texts/shell.ts';
 import { unionsTexts } from './texts/unions.ts';
@@ -169,6 +183,7 @@ const AGENT_TRACES_MENU_ID = 'agent-traces';
 const AGENT_REPORTS_ROUTE = 'agent/reports';
 const SETTLE_BILLS_MENU_ID = 'settle-bills';
 const ADJUSTMENTS_MENU_ID = 'adjustments';
+const RISK_MENU_ID = 'risk';
 const SETTLE_BILL_DETAIL = /^settle-bills\/([^/]+)$/;
 const PAY_ORDERS_MENU_ID = 'pay-orders';
 const PAY_ORDER_DETAIL = /^pay-orders\/([^/]+)$/;
@@ -176,6 +191,19 @@ const PAY_ORDER_DETAIL = /^pay-orders\/([^/]+)$/;
 /** The pay_order_id of a pay order detail address (/pay-orders/<pay_order_id>), else undefined. */
 function payOrderIdOf(path: string): string | undefined {
   const found = PAY_ORDER_DETAIL.exec(path)?.[1];
+  if (found === undefined) return undefined;
+  try {
+    return decodeURIComponent(found);
+  } catch {
+    return found;
+  }
+}
+
+const POOL_DETAIL = /^pools\/([^/]+)$/;
+
+/** The pool_id of a pool detail address (/pools/<pool_id>), else undefined. */
+function poolIdOf(path: string): string | undefined {
+  const found = POOL_DETAIL.exec(path)?.[1];
   if (found === undefined) return undefined;
   try {
     return decodeURIComponent(found);
@@ -260,7 +288,16 @@ function menuIdOfPath(path: string): string {
   if (settleBillIdOf(path) !== undefined) return SETTLE_BILLS_MENU_ID;
   if (payOrderIdOf(path) !== undefined) return PAY_ORDERS_MENU_ID;
   if (commissionRuleRouteOf(path) !== undefined) return COMMISSION_RULES_MENU_ID;
+  if (isAppealsPath(path)) return RISK_MENU_ID;
+  if (poolIdOf(path) !== undefined) return POOLS_MENU_ID;
+  if (contentRouteOf(path) !== undefined) return CONTENT_MENU_ID;
   return path;
+}
+
+/** The breadcrumb of a subpage of 内容管理. */
+function contentCrumbOf(route: ContentRoute): string {
+  if (route.kind === 'agreement') return agreementName(route.type);
+  return route.kind === 'article-new' ? contentTexts.article.newCrumb : contentTexts.article.crumb;
 }
 
 const LOGIN_ROUTE = 'login';
@@ -574,6 +611,10 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   }));
   const [state, setState] = useState<PermissionState>({ status: 'loading' });
   const [signedInAs, setSignedInAs] = useState<AdminShellOptions['account'] | undefined>(undefined);
+  // Own guard only: the account's id.
+  const [adminId, setAdminId] = useState<string | undefined>(undefined);
+  // Own guard only: the account's masked verification phone (null: none), read with the permissions.
+  const [verifyPhone, setVerifyPhone] = useState<string | null | undefined>(undefined);
   const latestRequest = useRef(0);
 
   // Guard: the shell shows only with a live session that finished the login steps here (the
@@ -593,24 +634,32 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const { reason: signOutReason, forget: forgetSignOutReason } = useSignOutReason(auth, subscribe);
 
   // With its own guard the app reads permissions (and the account name) from /me/permissions.
-  const permissionsProvider = useMemo<PermissionsProvider>(() => {
-    if (ownApi === undefined) return options.permissionsProvider;
+  const given: PermissionsProvider = options.permissionsProvider;
+  const readPermissions = useMemo(() => {
+    if (ownApi === undefined)
+      return async () => ({ snapshot: await given(), keep: () => undefined });
     return async () => {
       // Every load (first render, 刷新权限) asks the server again, never the cached answer.
-      const { snapshot, username, displayName } = await ownApi.loadPermissions();
-      setSignedInAs({ username, displayName });
-      return snapshot;
+      const { snapshot, username, displayName, ...me } = await ownApi.loadPermissions();
+      const keep = () => {
+        setSignedInAs({ username, displayName });
+        setVerifyPhone(me.verifyPhoneMasked);
+        setAdminId(me.adminId);
+      };
+      return { snapshot, keep };
     };
-  }, [ownApi, options.permissionsProvider]);
+  }, [ownApi, given]);
   const account = signedInAs ?? options.account;
 
   // Each load (first render, 刷新权限) asks the provider again; only the latest answer counts.
   const loadPermissions = useCallback(() => {
     latestRequest.current += 1;
     const request = latestRequest.current;
-    void permissionsProvider().then(
-      (snapshot) => {
-        if (request === latestRequest.current) setState({ status: 'ready', snapshot });
+    void readPermissions().then(
+      ({ snapshot, keep }) => {
+        if (request !== latestRequest.current) return;
+        keep();
+        setState({ status: 'ready', snapshot });
       },
       () => {
         // A failed refresh keeps the menus already shown; a failed first load shows a retry.
@@ -618,7 +667,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
         setState((previous) => (previous.status === 'ready' ? previous : { status: 'failed' }));
       },
     );
-  }, [permissionsProvider]);
+  }, [readPermissions]);
 
   // Permissions load only for a signed-in account; signing out drops the old answer.
   const [wasSignedIn, setWasSignedIn] = useState(signedIn);
@@ -627,6 +676,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
     if (!signedIn) {
       setState({ status: 'loading' });
       setSignedInAs(undefined);
+      setVerifyPhone(undefined);
+      setAdminId(undefined);
       // 【退出】 before the landing was done: nothing to go back to any more.
       if (auth?.signedOutByUser?.() === true) setReturnAddress(undefined);
     }
@@ -674,6 +725,9 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                   <ShellFrame
                     options={options}
                     account={account}
+                    adminId={adminId}
+                    verifyPhone={verifyPhone}
+                    onVerifyPhone={setVerifyPhone}
                     state={state}
                     access={access}
                     groups={groups}
@@ -718,6 +772,10 @@ interface ShellFrameProps {
   readonly access: AccessControl | undefined;
   readonly groups: readonly AdminMenuGroup[];
   readonly account: AdminShellOptions['account'];
+  readonly adminId: string | undefined;
+  /** Masked verification phone of the account; null: none registered, undefined: not known here. */
+  readonly verifyPhone: string | null | undefined;
+  readonly onVerifyPhone: (masked: string) => void;
   /**
    * Just signed in: open the address the login page replaced when this account reads it, else the
    * first permitted menu, or the home page without permission keys.
@@ -735,6 +793,9 @@ function ShellFrame({
   access,
   groups,
   account,
+  adminId,
+  verifyPhone,
+  onVerifyPhone,
   landing,
   returnAddress,
   onLanded,
@@ -820,6 +881,17 @@ function ShellFrame({
     setVersionCrumb(text === undefined ? undefined : { versionId, text });
   }, []);
 
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [messages, messageHolder] = message.useMessage();
+
+  // The breadcrumb of the pool on screen, named by its page once it is read.
+  const [poolCrumb, setPoolCrumb] = useState<{ readonly poolId: string; readonly text: string }>();
+  const namePool = useCallback((poolId: string, text: string) => {
+    setPoolCrumb((previous) =>
+      previous?.poolId === poolId && previous.text === text ? previous : { poolId, text },
+    );
+  }, []);
+
   const path = location.pathname.replace(/^\/+/, '');
   // The audit record detail (/audit-logs/<id>) and 导出记录 (/exports) are subpages of 操作日志.
   const auditLogId = auditLogIdOf(path);
@@ -863,6 +935,11 @@ function ShellFrame({
   const payOrderId = payOrderIdOf(menuId);
   // 新建草稿 and a version (/commission-rules/new, /commission-rules/<id>) belong to 分佣规则.
   const commissionRoute = commissionRuleRouteOf(menuId);
+  // 申诉处理 (/risk/appeals, /risk/appeals/<appeal_id>) belongs to 风控.
+  const appealId = appealIdOf(menuId);
+  // A pool (/pools/<pool_id>) belongs to 商品池; an article or agreement (/content/…) to 内容管理.
+  const poolId = poolIdOf(menuId);
+  const contentRoute = contentRouteOf(menuId);
   const match = findMenuItem(groups, menuIdOfPath(path));
   let subpage = match === undefined ? undefined : (auditSubpage ?? subpageOf(location.state));
   if (match !== undefined && claimId !== undefined) subpage = claimsTexts.review.crumb;
@@ -874,6 +951,10 @@ function ShellFrame({
   if (match !== undefined && appVersionEdit) subpage = appVersionsTexts.editor.crumb;
   if (match !== undefined && settleBillId !== undefined) subpage = settleBillsTexts.detail.crumb;
   if (match !== undefined && payOrderId !== undefined) subpage = payOrdersTexts.detail.crumb;
+  if (match !== undefined && appealId !== undefined) subpage = appealsTexts.detail.crumb;
+  if (match !== undefined && poolId !== undefined)
+    subpage = poolCrumb?.poolId === poolId ? poolCrumb.text : poolsTexts.detail.crumb;
+  if (match !== undefined && contentRoute !== undefined) subpage = contentCrumbOf(contentRoute);
   // A user's detail opens on the users list (?user_id=, or a hit of the top-bar search).
   if (
     match !== undefined &&
@@ -983,6 +1064,34 @@ function ShellFrame({
           onCrumb={nameVersion}
         />
       );
+    } else if (match !== undefined && poolId !== undefined) {
+      // Direct address or a row's entry: this pool and its items.
+      content = (
+        <PoolDetailPage
+          key={poolId}
+          access={access}
+          poolId={poolId}
+          onName={(name) => namePool(poolId, name)}
+        />
+      );
+    } else if (match !== undefined && contentRoute !== undefined) {
+      // 新建文章, one article or one kind of agreement.
+      content =
+        contentRoute.kind === 'agreement' ? (
+          <AgreementPage
+            key={contentRoute.type}
+            access={access}
+            type={contentRoute.type}
+            clock={options.clock}
+          />
+        ) : (
+          <ArticleEditorPage
+            key={contentRoute.kind === 'article' ? contentRoute.articleId : contentRoute.kind}
+            access={access}
+            articleId={contentRoute.kind === 'article' ? contentRoute.articleId : undefined}
+            clock={options.clock}
+          />
+        );
     } else if (match !== undefined && auditLogId !== undefined) {
       // Direct address or 【查看】 of a row: only this record is read, never the list.
       content = <AuditLogDetailPage key={auditLogId} id={auditLogId} access={access} />;
@@ -1013,7 +1122,7 @@ function ShellFrame({
       content = <DashboardPage access={access} fallback={fallback} />;
     } else if (match !== undefined && match.item.id === 'admins') {
       // Default page for the super-admin-only menu (the menu itself is hidden otherwise).
-      content = <AdminsPage />;
+      content = <AdminsPage selfId={adminId} />;
     } else if (match !== undefined && match.item.id === 'platform-icons') {
       content = <PlatformIconsPage />;
     } else if (match !== undefined && match.item.id === 'messages') {
@@ -1052,9 +1161,24 @@ function ShellFrame({
       content = <KillSwitchesPage access={access} />;
     } else if (match !== undefined && match.item.id === CONFIG_MENU_ID) {
       content = <ConfigCenterPage access={access} />;
-    } else if (match !== undefined && match.item.id === 'risk') {
-      // 风控: the 规则清单 tab needs config.risk on top of the risk.* keys that show the menu.
-      content = <RiskPage access={access} />;
+    } else if (match !== undefined && match.item.id === RISK_MENU_ID) {
+      // 风控: 规则清单 needs config.risk, 申诉 needs risk.appeal; the page says so without them.
+      content =
+        appealId === undefined ? (
+          <RiskPage
+            key={location.key}
+            access={access}
+            part={isAppealsPath(menuId) ? 'appeals' : 'rules'}
+          />
+        ) : (
+          <AppealDetailPage key={appealId} access={access} appealId={appealId} adminId={adminId} />
+        );
+    } else if (match !== undefined && match.item.id === POOLS_MENU_ID) {
+      // 商品池: content.pool reads and writes. Keyed by the history entry, as the orders list is.
+      content = <PoolsPage key={location.key} access={access} />;
+    } else if (match !== undefined && match.item.id === CONTENT_MENU_ID) {
+      // 内容管理: content.article for articles, content.agreement for agreements.
+      content = <ContentPage key={location.key} access={access} />;
     } else if (match !== undefined && match.item.id === 'pages') {
       content = <HomeConfigPage access={access} />;
     } else if (match !== undefined && match.item.id === CLAIMS_MENU_ID) {
@@ -1154,6 +1278,18 @@ function ShellFrame({
   return (
     <>
       <SkipLink target={contentRef} />
+      {messageHolder}
+      {phoneOpen && verifyPhone !== undefined ? (
+        <MyVerifyPhoneDialog
+          currentMasked={verifyPhone}
+          onClose={() => setPhoneOpen(false)}
+          onChanged={(masked) => {
+            onVerifyPhone(masked);
+            void messages.success(adminsTexts.phone.saved(masked));
+          }}
+          onStale={onRefresh}
+        />
+      ) : null}
       <Layout hasSider className="admin-shell">
         <Sidebar groups={groups} activeId={match?.item.id} />
         <Layout className="admin-column">
@@ -1161,6 +1297,20 @@ function ShellFrame({
             crumbs={crumbs}
             environment={options.environment}
             displayName={account.displayName}
+            accountActions={
+              verifyPhone === undefined
+                ? undefined
+                : [
+                    {
+                      key: 'verify-phone',
+                      label:
+                        verifyPhone === null
+                          ? adminsTexts.phone.addAction
+                          : adminsTexts.phone.changeAction,
+                      onClick: () => setPhoneOpen(true),
+                    },
+                  ]
+            }
             onLogout={onLogout}
             onOpenHit={showSearch ? openHit : undefined}
           />

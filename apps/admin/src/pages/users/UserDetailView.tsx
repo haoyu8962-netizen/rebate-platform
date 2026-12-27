@@ -54,6 +54,7 @@ import { plannedButtonProps, usePlanned } from '../../components/planned/index.t
 import { LevelChangeDialog, UserRelationsCard, useDialogSwitch } from './relations.ts';
 import { RiskTag } from './RiskTag.tsx';
 import { useRiskStateActions } from './RiskStateActions.tsx';
+import { AssistEntries } from './assist/AssistEntries.tsx';
 import { USER_TABS_ADDRESS, UserTabs } from './tabs/UserTabs.tsx';
 import { useUnionBindingActions } from './UnionBindingActions.tsx';
 
@@ -291,6 +292,11 @@ export function UserDetailView({
             onCloseError={() => setRevealError(undefined)}
             onOpenUser={onOpenUser}
             onUserChange={setUser}
+            onProfileChange={(next) => {
+              // The number shown in full may no longer be the bound one.
+              setPhone(undefined);
+              setUser(next);
+            }}
           />
         }
       />
@@ -339,6 +345,7 @@ interface DetailBodyProps {
   readonly onCloseError: () => void;
   readonly onOpenUser: (userId: string) => void;
   readonly onUserChange: (user: UserDetail) => void;
+  readonly onProfileChange: (user: UserDetail) => void;
 }
 
 /** Keeps the columns of the basic information about even: the cells size themselves by content. */
@@ -355,6 +362,7 @@ function DetailBody({
   onCloseError,
   onOpenUser,
   onUserChange,
+  onProfileChange,
 }: DetailBodyProps): ReactElement {
   const f = t.fields;
   const { token } = theme.useToken();
@@ -548,7 +556,10 @@ function DetailBody({
 
   return (
     <Flex vertical gap={16}>
-      <Card title={t.basicTitle}>
+      <Card
+        title={t.basicTitle}
+        extra={<AssistEntries user={user} access={access} onUserChange={onProfileChange} />}
+      >
         <Flex vertical gap={16}>
           {revealError === undefined ? null : (
             <Alert type="error" showIcon closable message={revealError} onClose={onCloseError} />
