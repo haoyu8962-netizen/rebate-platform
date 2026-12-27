@@ -32,6 +32,8 @@ export function createCampaignReminders(options: CampaignRemindersOptions): Camp
 export interface CampaignReminderScanOptions {
   readonly db: Kysely<DB>;
   readonly clock: Clock;
+  /** campaign.remind.enabled: off sends nothing and keeps the rows that have not expired. */
+  readonly config: CatalogConfigReader;
   readonly record: RecordCampaignStarting;
   /** Whether the account may still be told (not deleted, not in the deletion cooling period). */
   readonly reachable: (trx: Transaction<DB>, appId: string, userId: string) => Promise<boolean>;
