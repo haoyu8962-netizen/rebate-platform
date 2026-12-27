@@ -14,8 +14,8 @@
 //      from ci.yml and run in fixture checkouts under .tmp/ (README.md, provenance.json and other
 //      non-*.test.ts files count as none; a *.test.ts outside test/replay does not count).
 //   2. It is not required (yet): ci-gate neither needs nor judges it, and ci-gate's needs and
-//      Summarise are as on main. verify-reuse's two job lists (push path, label path) are as on
-//      main: the sixteen verify jobs, without verify-replay (reuse and its judgement unchanged).
+//      Summarise are as on main. verify-reuse's one job list is the seventeen verify jobs, without
+//      verify-replay (reuse and its judgement unchanged).
 //
 // The line-based YAML helpers are those of ci-int-shards-workflow.test.ts (no YAML dependency).
 import { spawnSync } from 'node:child_process';
@@ -36,7 +36,7 @@ const JOB = 'verify-replay';
 /** A reference integration job: verify-replay copies its services and Redis set-up. */
 const REF = 'verify-int-1';
 
-/** The sixteen verify jobs of main (verify-reuse's lists, ci-gate's needs). */
+/** The seventeen verify jobs of main (verify-reuse's list, ci-gate's needs). */
 const VERIFY_JOBS = [
   'verify-static',
   'verify-unit',
@@ -94,7 +94,7 @@ const MAIN_SUMMARISE_ENV = [
   'FRONTEND_ONLY',
 ];
 
-// --- line-based YAML helpers (as in ci-concurrency-workflow.test.ts) ----------------------------
+// --- line-based YAML helpers (as in ci-reuse-push-workflow.test.ts) ----------------------------
 
 function indentOf(line: string): number {
   return line.length - line.trimStart().length;
@@ -550,21 +550,13 @@ it('[CT-06zzzzza] ci-gate Summarise neither reads nor judges verify-replay; its 
   expect(requireJob('ci-gate').join('\n')).not.toContain(JOB);
 });
 
-it('[CT-06zzzzza] verify-reuse: both job lists are the sixteen verify jobs of main, without verify-replay', () => {
+it('[CT-06zzzzza] verify-reuse: its one job list is the seventeen verify jobs of main, without verify-replay', () => {
   const find = steps('verify-reuse').find((s) => s.id === 'find');
   expect(find?.run, 'verify-reuse has the find step').toBeTruthy();
-  const lines = commandLines(find?.run ?? null);
-  const push = lines.filter((l) => /^jobs='/.test(l));
-  const label = lines.filter((l) => /^for job in verify-.*; do$/.test(l));
-  expect(push.length).toBe(1);
-  expect(label.length).toBe(1);
-  const lists = [
-    (/^jobs='(.*)'$/.exec(push[0] ?? '')?.[1] ?? '').split(/\s+/),
-    (/^for job in (.*); do$/.exec(label[0] ?? '')?.[1] ?? '').split(/\s+/),
-  ];
-  for (const list of lists) {
-    expect(new Set(list)).toEqual(new Set(VERIFY_JOBS));
-    expect(list).not.toContain(JOB);
-  }
+  const lists = commandLines(find?.run ?? null).filter((l) => l.includes('verify-static'));
+  expect(lists.length).toBe(1);
+  const list = (/^jobs='(.*)'$/.exec(lists[0] ?? '')?.[1] ?? '').split(/\s+/);
+  expect(new Set(list)).toEqual(new Set(VERIFY_JOBS));
+  expect(list).not.toContain(JOB);
   expect(requireJob('verify-reuse').join('\n')).not.toContain(JOB);
 });

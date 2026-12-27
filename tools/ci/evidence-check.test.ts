@@ -987,6 +987,19 @@ it('CT-06flow: an agreed rule-test author cannot be dropped, and sensitive code 
     const fewer = run({ [LEDGER]: ledgerOf('codex', [TESTS]) }).problems.join('\n');
     expect(fewer).toContain(MORE);
     expect(fewer).not.toContain(TESTS);
+    // A directory narrowed to a part of itself is no move, however many entries replace it.
+    const inside = (name: string): string => MORE.replace('**', name);
+    const narrowed: string[][] = [
+      [inside('login.test.ts')],
+      [inside('login/**')],
+      [inside('login.test.ts'), inside('list.test.ts')],
+      [inside('login.test.ts'), 'test/spec/frontend/admin-messages-new/**'],
+    ];
+    for (const paths of narrowed) {
+      const report = run({ [LEDGER]: ledgerOf('codex', [TESTS, ...paths]) });
+      expect(report.ok, paths.join()).toBe(false);
+      expect(report.problems.join('\n'), paths.join()).toContain(`test_paths：${MORE}）`);
+    }
 
     // No downgrade: a status, another author, moved or merged tests, documents, a unit test.
     const fine: [string, Record<string, string>][] = [
@@ -998,6 +1011,10 @@ it('CT-06flow: an agreed rule-test author cannot be dropped, and sensitive code 
         { [LEDGER]: ledgerOf('codex', [TESTS, 'test/spec/frontend/admin-messages-new/**']) },
       ],
       ['merged tests', { [LEDGER]: ledgerOf('codex', ['test/spec/frontend/**']) }],
+      [
+        'more tests',
+        { [LEDGER]: ledgerOf('codex', [TESTS, MORE, MORE.replace('**', 'login.test.ts')]) },
+      ],
       ['new ledger', { 'ops/tasks/F1-10zw.yaml': plain.replace(ID, 'F1-10zw') }],
       ['document', { 'docs/note.md': '# note\n' }],
       ['unit test', { [UNIT]: "it('models', () => {});\n" }],

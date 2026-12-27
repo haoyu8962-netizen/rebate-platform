@@ -2,7 +2,7 @@
 // .github/workflows/ci.yml reuses the passes of the pull request that produced the pushed commit,
 // read from the real file.
 //
-// Reuse holds only when ALL of these hold, for every one of the sixteen verify jobs (verify-int-1 … -6 since CT-06zzzzq):
+// Reuse holds only when ALL of these hold, for every one of the seventeen verify jobs:
 //   1. `repos/<repo>/commits/<pushed sha>/pulls` lists exactly one pull request, and it is merged,
 //      its base is main and its head repository (`head.repo.full_name`) is this repository;
 //   2. a ci.yml run of event pull_request on that pull request's final head H, whose
@@ -12,16 +12,14 @@
 // Anything else (a fork, a tree that differs, an expired or missing artifact, a job that did not
 // pass, zero or several or unmerged pull requests, a base other than main, any API error, or only
 // some of the jobs qualifying) means reuse=false: every job runs in full, and the step still
-// exits 0. The push path never waits (no sleep). ci-gate and the required check names do not
-// change.
+// exits 0. It never waits (no sleep). ci-gate counts the reuse on a push only (CT-06flow).
 //
-// The `if:` values are evaluated with a small evaluator of the GitHub expression language (copied
-// from ci-concurrency-workflow.test.ts). The run steps of verify-reuse are executed with bash under
-// the context of a push to main, with a fake `gh` and a fake `sleep` first on PATH. The fake gh
-// answers `gh api` GET for the endpoints listed at its routes from a scenario file and implements
-// the jq subset of ci-concurrency-workflow.test.ts for `--jq` (the verify image has no jq); every
-// other gh command, an unknown endpoint or a jq feature outside the subset fails loudly. The
-// ci-gate Summarise step is executed with bash, unchanged in logic.
+// The `if:` values are evaluated with a small evaluator of the GitHub expression language. The run
+// steps of verify-reuse are executed with bash under the context of a push to main, with a fake
+// `gh` and a fake `sleep` first on PATH. The fake gh answers `gh api` GET for the endpoints listed
+// at its routes from a scenario file and implements a subset of jq for `--jq` (the verify image has
+// no jq); every other gh command, an unknown endpoint or a jq feature outside the subset fails
+// loudly. The ci-gate Summarise step is executed with bash.
 // The YAML helpers are line-based (no YAML dependency), as in ci-ledger-only-workflow.test.ts.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,8 +43,6 @@ const RUN_ID = 9000;
 const PR_NUMBER = 2817;
 const GH_REPO = 'o/r';
 const FORK_REPO = 'evil/r';
-const WAIT_VAR = 'REUSE_WAIT_SECONDS';
-const POLL_VAR = 'REUSE_POLL_SECONDS';
 const VERIFY_JOBS = [
   'verify-static',
   'verify-unit',
@@ -67,6 +63,7 @@ const VERIFY_JOBS = [
   'verify-int-6',
 ] as const;
 type VerifyJob = (typeof VERIFY_JOBS)[number];
+const INT_JOBS = VERIFY_JOBS.filter((job) => job.startsWith('verify-int-'));
 
 // --- line-based YAML helpers (as in ci-ledger-only-workflow.test.ts) ----------------------------
 
@@ -544,15 +541,13 @@ function pushEvent(): Ev {
   return { name: 'push to refs/heads/main', ctx: { github: pushGithub('f'.repeat(40), '', '/w') } };
 }
 
-// --- 1. verify-reuse also runs on a push to main -----------------------------------------------
+// --- 1. verify-reuse runs on a push to main only -----------------------------------------------
 
-it('[CT-06zzzzf] verify-reuse runs on a push to main and on labeled / unlabeled events, never on pull_request code events', () => {
+it('[CT-06zzzzf] verify-reuse runs on a push to main, never on a pull_request event', () => {
   const cond = jobIf('verify-reuse');
   expect(cond, 'verify-reuse has an if').toMatch(/\S/);
   const truth = (ev: Ev): boolean => ghTruthy(ghEvaluate(cond, ev.ctx));
   expect(truth(pushEvent()), 'push to main').toBe(true);
-  expect(truth(prEvent('labeled')), 'labeled').toBe(true);
-  expect(truth(prEvent('unlabeled')), 'unlabeled').toBe(true);
   for (const a of ['opened', 'synchronize', 'reopened']) expect(truth(prEvent(a)), a).toBe(false);
 });
 
@@ -597,9 +592,8 @@ it.each(VERIFY_JOBS.map((job) => ({ job })))(
   },
 );
 
-// The fake gh (CommonJS, run with this Node). Written without template literals on purpose. The
-// jq subset is the one of ci-concurrency-workflow.test.ts; the endpoints add pull requests,
-// run attempts, head repositories and expired artifacts.
+// The fake gh (CommonJS, run with this Node): a jq subset, then the endpoints with pull requests,
+// run attempts, head repositories and expired artifacts. No template literals in it, on purpose.
 const FAKE_GH = String.raw`'use strict';
 const fs = require('node:fs');
 
@@ -1268,8 +1262,8 @@ function codeRun(id: number, o: Partial<FakeRun> = {}): FakeRun {
   };
 }
 
-/** The label run on the final head (owner approval label): verify jobs skipped, no artifacts. */
-function labelRun(id: number, o: Partial<FakeRun> = {}): FakeRun {
+/** A newer run on the final head whose verify jobs were all skipped: no artifacts, no pass. */
+function skippedRun(id: number, o: Partial<FakeRun> = {}): FakeRun {
   const jobs: Record<string, string> = { 'verify-reuse': 'success' };
   jobs['ledger-only-detect'] = 'success';
   for (const j of VERIFY_JOBS) jobs[j] = 'skipped';
@@ -1312,7 +1306,7 @@ function noise(): FakeRun[] {
 
 /** Reuse holds: one merged own-repo PR; its code run on the final head passed on this tree. */
 function good(): Scenario {
-  return { pulls: [pull()], runs: [...noise(), codeRun(5001), labelRun(5002)] };
+  return { pulls: [pull()], runs: [...noise(), codeRun(5001), skippedRun(5002)] };
 }
 
 /** `tree` with its last character replaced. */
@@ -1421,9 +1415,6 @@ function runPush(s: Scenario): PushRun {
           GIT_CONFIG_NOSYSTEM: '1',
           ...jobEnv,
           ...env,
-          // The ledger's limit and interval: a wait taken by mistake reaches the fake sleep.
-          [WAIT_VAR]: '3600',
-          [POLL_VAR]: '60',
           FAKE_GH_STATE: stateFile,
           FAKE_GH_LOG: ghLog,
           FAKE_SLEEP_LOG: sleepLog,
@@ -1465,7 +1456,7 @@ function expectFullRun(r: PushRun): void {
 
 // --- 2. reuse on a push to main ----------------------------------------------------------------
 
-it('[CT-06zzzzf] push to main: one merged own-repo PR whose final-head ci.yml pull_request run passed all sixteen jobs on this very tree -> reuse=true, without waiting', () => {
+it('[CT-06zzzzf] push to main: one merged own-repo PR whose final-head ci.yml pull_request run passed all seventeen jobs on this very tree -> reuse=true, without waiting', () => {
   const r = runPush(good());
   expect(r.status, r.out).toBe(0);
   expect(r.reuse, r.out).toBe('true');
@@ -1477,6 +1468,8 @@ it('[CT-06zzzzf] push to main: one merged own-repo PR whose final-head ci.yml pu
     ),
     JSON.stringify(r.calls),
   ).toBe(true);
+  // Its current head is never asked for: only the merged pull request of the commit counts.
+  expect(r.calls.filter((c) => /\/pulls\/\d+/.test(c.path))).toEqual([]);
   // The decision reads the pull request, the runs, their jobs and their artifacts.
   const kinds = new Set(r.calls.map((c) => c.kind));
   for (const k of ['pulls', 'runs', 'jobs', 'artifacts']) expect(kinds.has(k), k).toBe(true);
@@ -1492,7 +1485,7 @@ it('[CT-06zzzzf] push to main: a job whose first attempt failed and whose latest
     codeRun(5001, {
       attempts: [jobsAll('success', { 'verify-unit': 'failure' }), jobsAll('success')],
     }),
-    labelRun(5002),
+    skippedRun(5002),
   ];
   const r = runPush(s);
   expect(r.status, r.out).toBe(0);
@@ -1502,9 +1495,9 @@ it('[CT-06zzzzf] push to main: a job whose first attempt failed and whose latest
 
 // --- 4. no waiting on a push -------------------------------------------------------------------
 
-it('[CT-06zzzzf] push to main never takes the label-event wait: unfinished ci.yml runs on the PR head and elsewhere do not make it sleep', () => {
+it('[CT-06zzzzf] push to main never waits: unfinished ci.yml runs on the PR head and elsewhere do not make it sleep', () => {
   const s = good();
-  s.runs = [...s.runs, labelRun(5003, { pending: true })];
+  s.runs = [...s.runs, skippedRun(5003, { pending: true })];
   const r = runPush(s);
   expect(r.status, r.out).toBe(0);
   expect(r.sleeps, 'sleep is never called on a push').toBe(0);
@@ -1526,60 +1519,60 @@ const FULL_RUN_CASES: Case[] = [
   {
     name: 'a: the pull request comes from a fork (head.repo evil/r), and so do its runs',
     make: withRuns(
-      () => [codeRun(5001, { headRepo: FORK.id }), labelRun(5002, { headRepo: FORK.id })],
+      () => [codeRun(5001, { headRepo: FORK.id }), skippedRun(5002, { headRepo: FORK.id })],
       () => [pull({ headRepo: FORK })],
     ),
   },
   {
     name: 'a: the pull request comes from a fork although its runs name this repository',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [pull({ headRepo: FORK })],
     ),
   },
   {
     name: 'a: the head repository of the pull request is evil/r, not marked as a fork',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [pull({ headRepo: LOOKALIKE })],
     ),
   },
   {
     name: 'a: the head repository of the pull request is gone (null)',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [pull({ headRepo: null })],
     ),
   },
   {
     name: 'a: own-repo pull request, but the run that carries the artifacts has a fork as head_repository',
-    make: withRuns(() => [codeRun(5001, { headRepo: FORK.id }), labelRun(5002)]),
+    make: withRuns(() => [codeRun(5001, { headRepo: FORK.id }), skippedRun(5002)]),
   },
   {
     name: 'a: own-repo pull request, but the run that carries the artifacts has head_repository evil/r (not marked fork)',
-    make: withRuns(() => [codeRun(5001, { headRepo: LOOKALIKE.id }), labelRun(5002)]),
+    make: withRuns(() => [codeRun(5001, { headRepo: LOOKALIKE.id }), skippedRun(5002)]),
   },
   {
     name: 'a: the passing run on the final head is another workflow file, not ci.yml',
-    make: withRuns(() => [codeRun(5001, { workflow: 'other.yml' }), labelRun(5002)]),
+    make: withRuns(() => [codeRun(5001, { workflow: 'other.yml' }), skippedRun(5002)]),
   },
   // b. trees
   {
     name: 'b: every artifact names a tree that differs in its last character',
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified(oneCharOff(TREE)) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
     name: 'b: every artifact names this tree plus one more character',
-    make: withRuns(() => [codeRun(5001, { artifacts: verified(`${TREE}0`) }), labelRun(5002)]),
+    make: withRuns(() => [codeRun(5001, { artifacts: verified(`${TREE}0`) }), skippedRun(5002)]),
   },
   {
     name: 'b: every artifact names this tree without its last character',
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified(TREE.slice(0, -1)) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
@@ -1588,7 +1581,7 @@ const FULL_RUN_CASES: Case[] = [
       codeRun(5001, {
         artifacts: verified(undefined, { 'verify-props-sha-2': { tree: oneCharOff(TREE) } }),
       }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
@@ -1596,7 +1589,7 @@ const FULL_RUN_CASES: Case[] = [
     make: withRuns(() => [
       codeRun(4500, { head: OLD_HEAD }),
       codeRun(5001, { artifacts: verified(oneCharOff(TREE)) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
@@ -1604,7 +1597,7 @@ const FULL_RUN_CASES: Case[] = [
     make: withRuns(() => [
       codeRun(6100, { head: OTHER_HEAD, pr: 2900 }),
       codeRun(5001, { artifacts: verified(oneCharOff(TREE)) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
@@ -1612,7 +1605,7 @@ const FULL_RUN_CASES: Case[] = [
     make: withRuns(() => [
       codeRun(3001, { event: 'push', head: 'd'.repeat(40), pr: null }),
       codeRun(5001, { artifacts: [] }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   // c. expired or missing
@@ -1620,25 +1613,25 @@ const FULL_RUN_CASES: Case[] = [
     name: 'c: every artifact is expired',
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified().map((a) => ({ ...a, expired: true })) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
     name: 'c: only the artifact of verify-unit is expired',
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified(undefined, { 'verify-unit': { expired: true } }) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
     name: 'c: no artifact at all',
-    make: withRuns(() => [codeRun(5001, { artifacts: [] }), labelRun(5002)]),
+    make: withRuns(() => [codeRun(5001, { artifacts: [] }), skippedRun(5002)]),
   },
   {
     name: 'c: only the artifact of verify-int-2 is missing',
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified(undefined, { 'verify-int-2': { missing: true } }) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   // CT-06zzzzq: each of the four added int shards is checked like the others.
@@ -1646,14 +1639,14 @@ const FULL_RUN_CASES: Case[] = [
     name: `c: only the artifact of ${job} is missing`,
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified(undefined, { [job]: { missing: true } }) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   })),
-  ...(['verify-int-3', 'verify-int-6'] as const).map((job) => ({
+  ...INT_JOBS.map((job) => ({
     name: `d: the latest attempt of ${job} is failure (its artifact is there)`,
     make: withRuns(() => [
       codeRun(5001, { attempts: [jobsAll('success', { [job]: 'failure' })] }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   })),
   // d. a job that did not pass
@@ -1661,7 +1654,7 @@ const FULL_RUN_CASES: Case[] = [
     name: `d: the latest attempt of verify-spec-2 is ${c} (its artifact is there)`,
     make: withRuns(() => [
       codeRun(5001, { attempts: [jobsAll('success', { 'verify-spec-2': c })] }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   })),
   {
@@ -1670,42 +1663,42 @@ const FULL_RUN_CASES: Case[] = [
       codeRun(5001, {
         attempts: [jobsAll('success'), jobsAll('success', { 'verify-unit': 'failure' })],
       }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   // e. which pull request
   {
     name: 'e: no pull request is associated with the pushed commit',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [],
     ),
   },
   {
     name: 'e: two merged own-repo pull requests are associated with the pushed commit, both with passes on this tree',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002), codeRun(6200, { head: OTHER_HEAD, pr: 2818 })],
+      () => [codeRun(5001), skippedRun(5002), codeRun(6200, { head: OTHER_HEAD, pr: 2818 })],
       () => [pull(), pull({ number: 2818, head: OTHER_HEAD })],
     ),
   },
   {
     name: 'e: the pull request is still open (not merged)',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [pull({ merged: false, open: true })],
     ),
   },
   {
     name: 'e: the pull request was closed without merging',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [pull({ merged: false })],
     ),
   },
   {
     name: 'e: the pull request was merged into release, not main',
     make: withRuns(
-      () => [codeRun(5001), labelRun(5002)],
+      () => [codeRun(5001), skippedRun(5002)],
       () => [pull({ base: 'release' })],
     ),
   },
@@ -1727,14 +1720,14 @@ const FULL_RUN_CASES: Case[] = [
           'verify-int-1': { tree: oneCharOff(TREE) },
         }),
       }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
   {
     name: 'g: sixteen jobs qualify, verify-static has no artifact',
     make: withRuns(() => [
       codeRun(5001, { artifacts: verified(undefined, { 'verify-static': { missing: true } }) }),
-      labelRun(5002),
+      skippedRun(5002),
     ]),
   },
 ];
@@ -1772,7 +1765,7 @@ it('[CT-06zzzzf] push to main runs in full (reuse=false, exit 0) when only the f
   }
 });
 
-// --- 6b. ci-gate: the Summarise decision and the required check names are unchanged ------------
+// --- 6b. ci-gate: the Summarise decision and the required check names --------------------------
 
 /** The env variable of each verify job in Summarise, in the order it is checked. */
 const GATE_VARS: [string, VerifyJob][] = [
@@ -1798,11 +1791,11 @@ const GATE_VARS: [string, VerifyJob][] = [
 const LEDGER_OUTPUT = ['needs.ledger-only-detect.outputs', 'only'].join('.');
 
 /**
- * The decision lines of Summarise (comments and echo left out): as before CT-06zzzzf, plus the light
- * paths of CT-06flow (`light`, the FRONTEND line), whose cases are in ci-frontend-workflow.test.ts.
+ * The decision lines of Summarise (comments and echo left out). The cases of the light paths
+ * (`light`, the FRONTEND line) are in ci-frontend-workflow.test.ts.
  */
 const GATE_DECISION = [
-  'reused() { [ "$REUSE_RESULT" = success ] && [ "$REUSE" = true ] && [ "$1" = skipped ]; }',
+  'reused() { [ "$EVENT" = push ] && [ "$REUSE_RESULT" = success ] && [ "$REUSE" = true ] && [ "$1" = skipped ]; }',
   'ledger_only() {',
   '[ "$EVENT" = pull_request ] && [ "$LEDGER_RESULT" = success ] &&',
   '[ "$LEDGER_ONLY" = true ] && [ "$1" = skipped ]',
@@ -2013,19 +2006,28 @@ const GATES: Gate[] = [
     pass: false,
   },
   {
-    name: 'labeled pull_request, reuse=true, every verify job skipped, guard-git success',
+    name: 'pull_request, reuse=true does not count: every verify job skipped, guard-git success',
     event: 'pull_request',
     reuse: ['success', 'true'],
     verify: { all: 'skipped' },
     guard: 'success',
     ledger: ['success', 'false'],
+    pass: false,
+  },
+  {
+    name: 'pull_request, verify-reuse skipped, every verify job passed, guard-git success',
+    event: 'pull_request',
+    reuse: ['skipped', ''],
+    verify: { all: 'success' },
+    guard: 'success',
+    ledger: ['success', 'false'],
     pass: true,
   },
   {
-    name: 'labeled pull_request, reuse=true, every verify job skipped, guard-git skipped',
+    name: 'pull_request, verify-reuse skipped, every verify job passed, guard-git skipped',
     event: 'pull_request',
-    reuse: ['success', 'true'],
-    verify: { all: 'skipped' },
+    reuse: ['skipped', ''],
+    verify: { all: 'success' },
     guard: 'skipped',
     ledger: ['success', 'false'],
     pass: false,

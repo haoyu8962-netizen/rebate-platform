@@ -94,7 +94,8 @@ export function decideDelta(repo: string, head: string, passed: ReadonlySet<stri
   return { delta: frontend.frontendOnly ? 'frontend' : '', base, reason: frontend.reason };
 }
 
-function decide(argv: string[]): MainDelta {
+/** The whole decision, from the arguments of the CLI; any error is an empty delta. */
+export function decide(argv: string[]): MainDelta {
   try {
     const { values } = parseArgs({
       args: argv,

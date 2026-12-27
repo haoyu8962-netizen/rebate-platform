@@ -21,12 +21,12 @@
 //      lightest. The browser tests, the build smoke, db:check and their set-up (playwright and apt
 //      caches, the Chromium / font install, the wait for the network to settle, the screenshot-
 //      baseline upload), until now in verify-int-1 only, are in verify-int-4 only.
-//   4. verify-reuse lists exactly the sixteen verify jobs in both of its job lists (push path and
-//      label path); ci-gate needs verify-int-1 … -6 and judges each of them in Summarise.
+//   4. verify-reuse lists exactly the seventeen verify jobs in its one job list; ci-gate needs
+//      verify-int-1 … -6 and judges each of them in Summarise.
 //   5. Locally nothing is sharded: tools/ops/verify-container.sh still runs `pnpm verify`, whose one
 //      `pnpm run test:int` runs every package's integration tests in one go.
 //
-// The line-based YAML helpers are those of ci-concurrency-workflow.test.ts (no YAML dependency).
+// The line-based YAML helpers are those of ci-reuse-push-workflow.test.ts (no YAML dependency).
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -82,7 +82,7 @@ const TAIL_RUNS = [
   'pnpm db:check',
 ];
 
-// --- line-based YAML helpers (as in ci-concurrency-workflow.test.ts) ----------------------------
+// --- line-based YAML helpers (as in ci-reuse-push-workflow.test.ts) ----------------------------
 
 function indentOf(line: string): number {
   return line.length - line.trimStart().length;
@@ -406,7 +406,6 @@ it.each(INT_JOBS.map((job) => ({ job })))(
     const cond = jobIf(job);
     expect(cond).toContain('!cancelled()');
     expect(cond).toContain("needs.verify-reuse.outputs.reuse != 'true'");
-    expect(cond).toContain("needs.verify-reuse.outputs.moved != 'true'");
     expect(cond).toContain(`needs.ledger-only-detect.${['outputs', 'only'].join('.')} != 'true'`);
     expect(cond, 'the same if as verify-int-1').toBe(jobIf('verify-int-1'));
     // ADR-0004 batch 2 (D10-3705): every int shard uses the fixed LAN routing expression.
@@ -435,23 +434,15 @@ it.each(INT_JOBS.map((job) => ({ job })))(
 
 // --- 4. verify-reuse and ci-gate --------------------------------------------------------------
 
-it('[CT-06zzzzq] verify-reuse: the push-path list and the label-path loop both name exactly the sixteen verify jobs, verify-int-1 … -6 among them', () => {
+it('[CT-06zzzzq] verify-reuse: its one job list names exactly the seventeen verify jobs, verify-int-1 … -6 among them', () => {
   const find = steps('verify-reuse').find((s) => s.id === 'find');
   expect(find?.run, 'verify-reuse has the find step').toBeTruthy();
-  const lines = commandLines(find?.run ?? null);
-  const push = lines.filter((l) => /^jobs='/.test(l));
-  const label = lines.filter((l) => /^for job in verify-.*; do$/.test(l));
-  expect(push.length, "one jobs='…' line").toBe(1);
-  expect(label.length, 'one for job in verify-…; do line (the label path)').toBe(1);
-  const names = [
-    (/^jobs='(.*)'$/.exec(push[0] ?? '')?.[1] ?? '').split(/\s+/),
-    (/^for job in (.*); do$/.exec(label[0] ?? '')?.[1] ?? '').split(/\s+/),
-  ];
-  for (const list of names) {
-    expect(list.length, 'no duplicates').toBe(new Set(list).size);
-    expect(new Set(list)).toEqual(new Set(VERIFY_JOBS));
-    expect(list.filter((j) => j.startsWith('verify-int'))).toEqual(INT_JOBS);
-  }
+  const lists = commandLines(find?.run ?? null).filter((l) => l.includes('verify-static'));
+  expect(lists.length, "one jobs='…' line, no second list").toBe(1);
+  const list = (/^jobs='(.*)'$/.exec(lists[0] ?? '')?.[1] ?? '').split(/\s+/);
+  expect(list.length, 'no duplicates').toBe(new Set(list).size);
+  expect(new Set(list)).toEqual(new Set(VERIFY_JOBS));
+  expect(list.filter((j) => j.startsWith('verify-int'))).toEqual(INT_JOBS);
 });
 
 it('[CT-06zzzzq] ci-gate needs verify-int-1 … -6 and no other int job', () => {

@@ -807,9 +807,11 @@ const GATE_CASES: [string, Gate, number][] = [
   ],
   ['a full run: everything success, only=true', { detect: ONLY_OK }, 0],
   [
-    'label event reuse: all sixteen verify jobs skipped, reuse success/true',
+    'push reuse: all seventeen verify jobs skipped, reuse success/true',
     {
-      detect: { result: 'success', output: 'false' },
+      event: 'push',
+      detect: { result: 'skipped', output: '' },
+      guard: 'skipped',
       reuse: { result: 'success', reuse: 'true' },
       heavy: 'skipped',
       static: 'skipped',
@@ -817,19 +819,20 @@ const GATE_CASES: [string, Gate, number][] = [
     0,
   ],
   [
-    'label event reuse with the detection failed: reuse still counts',
-    {
-      detect: { result: 'failure', output: '' },
-      reuse: { result: 'success', reuse: 'true' },
-      heavy: 'skipped',
-      static: 'skipped',
-    },
-    0,
-  ],
-  [
-    'reuse=true but verify-reuse failed: skipped jobs fail',
+    'pull_request: reuse never counts, even success/true',
     {
       detect: { result: 'success', output: 'false' },
+      reuse: { result: 'success', reuse: 'true' },
+      heavy: 'skipped',
+    },
+    1,
+  ],
+  [
+    'push: reuse=true but verify-reuse failed: skipped jobs fail',
+    {
+      event: 'push',
+      detect: { result: 'skipped', output: '' },
+      guard: 'skipped',
       reuse: { result: 'failure', reuse: 'true' },
       heavy: 'skipped',
       static: 'skipped',

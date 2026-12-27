@@ -2270,7 +2270,8 @@ const LEDGER_FILE = /^ops\/tasks\/([^/]+)\.yaml$/;
 
 /**
  * How the changed ledgers fall behind what the trusted root agreed: the rule-test author or some
- * test_paths dropped, or a strict ledger turned plain by dropping a declaration. Not a downgrade:
+ * test_paths dropped, a test path narrowed to files or directories inside it, or a strict ledger
+ * turned plain by dropping a declaration. Not a downgrade:
  * a new ledger, a status or a note, another author, test_paths moved elsewhere or merged into a
  * wider glob, and narrower `paths` (the changed files are judged by themselves). A ledger that
  * cannot be read at the head is refused by `task.ts check`.
@@ -2300,8 +2301,11 @@ function ledgerDowngrades(
     }
     const lost = agreed.test_paths.filter((p) => !now.test_paths.some((q) => covers(q, p)));
     const added = now.test_paths.filter((p) => !agreed.test_paths.includes(p));
-    if (lost.length > added.length) {
-      return [`${path}：去掉了约定的测试范围（test_paths：${lost.join('、')}）`];
+    // What is left inside a lost path is only a part of it: narrowed, not moved, whatever was added.
+    const narrowed = lost.filter((p) => now.test_paths.some((q) => covers(p, q)));
+    if (narrowed.length > 0 || lost.length > added.length) {
+      const gone = lost.length > added.length ? lost : narrowed;
+      return [`${path}：去掉了约定的测试范围（test_paths：${gone.join('、')}）`];
     }
     // The agreed paths are replaced by the head's: only a dropped declaration is left to matter.
     const lowered =

@@ -61,11 +61,12 @@ it('[CT-06flow] the front-end decision runs the base copy only and says false wh
 it('[CT-06flow] verify-reuse asks main-delta only on a push without a reusable pass, with the history checked out', () => {
   const reuse = job('verify-reuse');
   expect(reuse).toContain('delta: ${{ steps.delta.outputs.delta }}');
-  expect(reuse).toContain("fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}");
-  const step = reuse.slice(reuse.indexOf('        id: delta\n'));
-  expect(step).toContain(
-    "if: ${{ github.event_name == 'push' && steps.find.outputs.reuse != 'true' }}",
+  expect(jobIf('verify-reuse')).toBe(
+    "github.event_name == 'push' && github.ref == 'refs/heads/main'",
   );
+  expect(reuse).toContain('          fetch-depth: 0\n');
+  const step = reuse.slice(reuse.indexOf('        id: delta\n'));
+  expect(step).toContain("        if: ${{ steps.find.outputs.reuse != 'true' }}\n");
   expect(step).toContain('node tools/ci/main-delta.ts');
 });
 
@@ -78,7 +79,6 @@ it.each(HEAVY.map((id) => ({ id })))(
     expect(terms).toEqual([
       '!cancelled()',
       "needs.verify-reuse.outputs.reuse != 'true'",
-      "needs.verify-reuse.outputs.moved != 'true'",
       `${ONLY} != 'true'`,
       `${FRONTEND} != 'true'`,
       `${DELTA} == ''`,
@@ -97,7 +97,7 @@ it('[CT-06flow] verify-static and guard-git know nothing of the light paths', ()
 it('[CT-06flow] verify-frontend runs exactly on the front-end decisions', () => {
   expect(jobIf('verify-frontend')).toBe(
     "${{ !cancelled() && needs.verify-reuse.outputs.reuse != 'true' && " +
-      `needs.verify-reuse.outputs.moved != 'true' && (${FRONTEND} == 'true' || ${DELTA} == 'frontend') }}`,
+      `(${FRONTEND} == 'true' || ${DELTA} == 'frontend') }}`,
   );
   expect(job('verify-frontend')).toContain('needs: [verify-reuse, ledger-only-detect]');
 });
