@@ -37,7 +37,11 @@ export function createAntdTheme(
         .map(([token, variable]) => [token, style.getPropertyValue(variable).trim()] as const)
         .filter(([, value]) => value !== ''),
     );
-  const scheme = isDarkScheme(root) ? { algorithm: antdTheme.darkAlgorithm } : {};
+  const dark = isDarkScheme(root);
+  const scheme = dark ? { algorithm: antdTheme.darkAlgorithm } : {};
+  // darkAlgorithm darkens the brand colour until selected text sinks into its background
+  // (2.2:1 in the menu); the brand's own dark shade reads (≥ 4.5:1). Light keeps antd's.
+  const selectedText = dark ? fromVariables({ itemSelectedColor: '--color-brand-emphasis' }) : {};
   return {
     ...scheme,
     token: {
@@ -46,6 +50,8 @@ export function createAntdTheme(
         colorLink: '--color-text-link',
         colorLinkHover: '--color-brand-emphasis',
         colorLinkActive: '--color-brand-emphasis',
+        // antd draws the keyboard focus outline with this token; its own tint is under 2:1.
+        colorPrimaryBorder: '--color-brand-emphasis',
       }),
       ...(options.reducedMotion === true ? { motion: false } : {}),
     },
@@ -59,7 +65,7 @@ export function createAntdTheme(
       // White on the page grey already sets a surface apart: no outline, no rule under a title.
       Card: { colorBorderSecondary: 'transparent' },
       Drawer: { colorSplit: 'transparent' },
-      Tabs: { colorBorderSecondary: 'transparent' },
+      Tabs: { colorBorderSecondary: 'transparent', ...selectedText },
       Table: { headerSplitColor: 'transparent' },
       // A light header of the same surface as the sider.
       Layout: {
@@ -67,7 +73,7 @@ export function createAntdTheme(
         headerPadding: '0 24px',
         headerBg: antdTheme.getDesignToken(scheme).colorBgContainer,
       },
-      Menu: { activeBarBorderWidth: 0 },
+      Menu: { activeBarBorderWidth: 0, ...selectedText },
     },
   };
 }

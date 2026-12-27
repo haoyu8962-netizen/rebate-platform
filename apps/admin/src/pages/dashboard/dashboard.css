@@ -33,6 +33,6 @@ html[data-admin-tier='narrow'] .dashboard-grid {
   border-radius: var(--radius-small);
 }
 .dashboard-card-link:focus-visible {
-  outline: var(--focus-width) solid var(--color-focus-ring);
+  outline: var(--focus-width) solid var(--color-brand-emphasis);
   outline-offset: var(--focus-offset);
 }
