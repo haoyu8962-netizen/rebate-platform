@@ -9,6 +9,7 @@ export const payOrdersTexts = {
   tabs: {
     orders: '支付单',
     anomalies: '异常收款',
+    refunds: '退款单',
     recon: '收款对账',
   },
   orders: {
@@ -59,17 +60,42 @@ export const payOrdersTexts = {
     refundTarget: (tradeNo: string): string => `异常收款 ${tradeNo}`,
     refundableNote: '按收款金额减去已退成功的金额计算，未扣除尚未完成的退款，以提交结果为准。',
     repeatWarning:
-      '这笔收款此前有退款提交没有得到明确答复，可能已受理，再次提交可能重复退款。本页不显示处理中的退款，请先到支付渠道的商户后台核对，确认没有退款后再提交。',
+      '这笔收款此前有退款提交没有得到明确答复，可能已受理，再次提交可能重复退款。请先查看「退款单」页签，再到支付渠道的商户后台核对，确认没有退款后再提交。',
     accepted: (amount: string): string =>
       `退款已受理（${amount}），退款中；结果以渠道回执为准，可以离开本页。`,
     conflict: '异常收款状态已变化，已重新读取列表，请核对后再操作。',
-    // 本页没有退款记录，核对都指向支付渠道的商户后台。
+    // 本页签没有退款记录，核对都指向支付渠道的商户后台。
     unconfirmed: {
       unknown:
         '网络或服务异常，未确认退款是否已受理；可在本对话框原样重试，不会重复退款。取消后请先到支付渠道的商户后台核对，再决定是否重新发起。',
       changed:
         '请求内容有变化，本对话框不再重复提交；同一请求此前可能已生效，请取消后先到支付渠道的商户后台核对，再决定是否重新发起。',
       earlier: '此前的提交仍未确认是否已受理，请先到支付渠道的商户后台核对，再决定是否重新发起。',
+    },
+  },
+  refunds: {
+    name: '退款单',
+    filter: { status: '退款状态', target: '退款对象', reason: '退款原因' },
+    columns: {
+      outRefundNo: '退款单号',
+      target: '退款对象',
+      amount: '退款金额',
+      status: '退款状态',
+      reason: '退款原因',
+      created: '发起时间',
+      succeeded: '成功时间',
+      actions: '操作',
+    },
+    detailEntry: '详情',
+    detailOf: (outRefundNo: string): string => `详情 退款单 ${outRefundNo}`,
+    detail: {
+      title: (outRefundNo: string): string => `退款单 ${outRefundNo}`,
+      missing: '退款单不存在或已不可见',
+      refund: '退款信息',
+      progress: '处理进度',
+      note: '备注',
+      channelRefundNo: '渠道退款号',
+      operator: '发起人',
     },
   },
   recon: {

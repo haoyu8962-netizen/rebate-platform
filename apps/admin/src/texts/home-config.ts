@@ -30,6 +30,8 @@ export const homeConfigTexts = {
     adjust: '调整比例',
     full: '转为全量',
     stop: '停止灰度',
+    cancelSchedule: '取消定时发布',
+    popupAsset: '弹窗素材',
     reload: '重新读取',
     close: '关闭',
     cancel: '取消',
@@ -78,6 +80,69 @@ export const homeConfigTexts = {
     savedOnlyNote: (n: number): string =>
       `现在发布的是已保存的 v${n}，不含未保存的修改；要一起发布请先【保存草稿】。`,
     savedOnlyAlert: (n: number): string => `发布的是已保存的 v${n}，不含未保存的修改。`,
+    schedule: '定时发布',
+    scheduleAt: '发布时间（北京时间）',
+    schedulePlaceholder: 'YYYY-MM-DD HH:mm',
+    scheduleHint: '30 天内；到时间自动发布，之前可以取消。',
+    scheduleInvalid: '请选择 30 天内、晚于现在的时间',
+    scheduleEffect: (at: string, effect: string): string => `${at} 起，${effect}`,
+    scheduleSubmit: '确认定时发布',
+  },
+  /** 待生效的定时发布（每个页面最多一条）。 */
+  scheduled: {
+    title: (n: number, percent: number, at: string): string =>
+      percent === 100
+        ? `v${n} 将在 ${at}（北京时间）自动全量发布`
+        : `v${n} 将在 ${at}（北京时间）自动灰度发布给约 ${percent}% 的设备`,
+    note: '取消之前不能发布其他版本。',
+    noteBy: (by: string): string => `由 ${by} 安排；取消之前不能发布其他版本。`,
+    cancelTitle: (n: number): string => `取消 v${n} 的定时发布`,
+    cancelBody: (n: number): string => `v${n} 不再自动发布，仍保留为草稿；线上版本不变`,
+    at: '原定时间',
+    cancelSubmit: '取消定时发布',
+    gone: '已经没有待生效的定时发布：可能已经发布，或被他人取消。已读取最新状态。',
+  },
+  /** 首页弹窗的动画与静态图（BR-TEXT-26 细则「素材与校验」）。 */
+  popupAsset: {
+    title: '弹窗素材',
+    slots: {
+      lottie: {
+        label: '动画',
+        hint: 'Lottie 动画的 JSON 文件，不超过 300 KB、3 秒，图片须内嵌在文件里',
+      },
+      image: {
+        label: '静态图',
+        hint: 'PNG 或 JPEG，不超过 1 MB；有动画时，动画放不出来就显示这张图',
+      },
+    },
+    choose: '选择文件',
+    reselect: '重新选择',
+    uploading: '上传中',
+    uploaded: '已上传',
+    chooseName: (slot: string): string => `选择${slot}文件`,
+    reselectName: (slot: string): string => `重新选择${slot}文件`,
+    size: (width: number, height: number): string => `${width}×${height}`,
+    seconds: (value: string): string => `${value} 秒`,
+    separator: '，',
+    ratio: '动画和静态图的宽高比相差超过 2%，切换时画面可能变形，建议换一张比例相同的静态图。',
+    note: '填入后还要【保存草稿】并发布，用户才会看到。',
+    noPopup: '页面内容里还没有弹窗卡，请先加上再填入。',
+    notReadable: '页面内容不是正确的 JSON，请先改好再填入。',
+    needImage: '用动画时必须同时有静态图，请上传静态图。',
+    insert: '填入弹窗卡',
+    inserted: '已填入弹窗卡，保存草稿后生效',
+    errors: {
+      lottieFormat: '不是可用的 Lottie 动画文件，请重新导出 JSON 文件',
+      lottieTooLarge: '动画文件超过 300 KB，请压缩后重新选择',
+      lottieTooLong: '动画时长须大于 0 且不超过 3 秒',
+      lottieExternal: '动画引用了外部图片，请把图片内嵌后重新导出',
+      imageFormat: '只支持 PNG 或 JPEG 图片',
+      imageTooLarge: '图片超过 1 MB，请压缩后重新选择',
+      forbidden: '没有上传弹窗素材的权限',
+      rateLimited: '操作太频繁，请稍后再试',
+      unknown: '没有收到确定的结果，请重新选择这个文件再传一次，不会产生重复素材。',
+      failed: '上传失败，请稍后再试',
+    },
   },
   gray: {
     title: (n: number): string => `调整 v${n} 灰度比例`,
@@ -151,6 +216,8 @@ export const homeConfigTexts = {
     full: (n: number): string => `v${n} 已转为全量`,
     stopped: (n: number): string => `已停止灰度（v${n} 已回滚）`,
     rolledBack: (n: number): string => `已回滚 v${n}`,
+    scheduled: (n: number, at: string): string => `已安排 v${n} 在 ${at} 发布`,
+    scheduleCancelled: (n: number): string => `已取消 v${n} 的定时发布`,
   },
   errors: {
     conflict: '页面已被他人修改，这次操作没有生效。已读取最新状态，你的编辑内容还在。',
@@ -159,7 +226,9 @@ export const homeConfigTexts = {
     rereadFailed: '重新读取失败，请点【重新读取】。',
     forbidden: '无权限执行该操作，权限可能已被收回。',
     invalid: '校验失败，请修改以下位置：',
-    fields: { version: '版本', gray_percent: '灰度比例' } as Readonly<Record<string, string>>,
+    fields: { version: '版本', gray_percent: '灰度比例', publish_at: '发布时间' } as Readonly<
+      Record<string, string>
+    >,
     invalidNoFields: '校验失败，请检查内容后重试。',
     rateLimited: '操作太频繁，请稍后再试。',
     failed: (msg: string): string => (msg === '' ? '操作失败，请稍后重试。' : `操作失败：${msg}`),

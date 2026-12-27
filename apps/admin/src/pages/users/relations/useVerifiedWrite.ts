@@ -6,6 +6,7 @@ import { useDataProvider } from '@refinedev/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StepUpResult } from '../../../components/step-up/index.ts';
 import { AdminApiError } from '../../../providers/data/index.ts';
+import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
 import type { UserDetail } from '../model.ts';
 
 const STEP_UP_URL = '/admin/v1/auth/step-up';
@@ -32,6 +33,11 @@ export interface VerifiedWriteOptions<TResult = UserDetail> {
   readonly url: string;
   /** 写请求的方法；默认 post（风控状态是 PUT）。 */
   readonly method?: 'post' | 'put';
+  /**
+   * 服务端明确拒绝（业务码）后凭证没有消耗：再次提交时先用它，不再弹动态码；凭证只留在内存，
+   * 10003 或结果未知后作废。默认每次提交都验证。
+   */
+  readonly keepToken?: boolean;
   readonly onSaved: (result: TResult) => void;
   readonly onFailed: (cause: unknown) => void;
 }
@@ -41,6 +47,7 @@ const IDLE: VerifiedWriteState = { phase: 'idle', again: false };
 export function useVerifiedWrite<TPayload, TResult = UserDetail>({
   url,
   method = 'post',
+  keepToken = false,
   onSaved,
   onFailed,
 }: VerifiedWriteOptions<TResult>): VerifiedWrite<TPayload> {
@@ -48,6 +55,7 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
   const [state, setStateValue] = useState<VerifiedWriteState>(IDLE);
   const stateRef = useRef<VerifiedWriteState>(IDLE);
   const payloadRef = useRef<TPayload | undefined>(undefined);
+  const tokenRef = useRef<string | undefined>(undefined);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -71,6 +79,12 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
   const start = (payload: TPayload) => {
     if (stateRef.current.phase !== 'idle') return;
     payloadRef.current = payload;
+    const kept = tokenRef.current;
+    if (kept !== undefined) {
+      setState({ phase: 'sending', again: false });
+      void send(payload, kept);
+      return;
+    }
     setState({ phase: 'verify', again: false });
   };
 
@@ -98,6 +112,7 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
   };
 
   const send = async (payload: TPayload, stepUpToken: string): Promise<void> => {
+    tokenRef.current = undefined;
     try {
       const response = await customOf()({
         url,
@@ -115,16 +130,17 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
         setState({ phase: 'verify', again: true });
         return;
       }
+      if (keepToken && !writeOutcomeUnknown(cause)) tokenRef.current = stepUpToken;
       setState(IDLE);
       onFailed(cause);
     }
   };
 
   const onVerified = (stepUpToken: string) => {
-    const payload = payloadRef.current;
-    if (stateRef.current.phase !== 'verify' || payload === undefined) return;
+    if (stateRef.current.phase !== 'verify') return;
     setState({ phase: 'sending', again: stateRef.current.again });
-    void send(payload, stepUpToken);
+    // Set by the start() that opened the verification; undefined for a request without a body.
+    void send(payloadRef.current as TPayload, stepUpToken);
   };
 
   return { ...state, start, cancel, verify, onVerified };

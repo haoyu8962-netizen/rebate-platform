@@ -1,10 +1,10 @@
 // 支付单（资源 pay-orders，菜单 资金 / 支付单；画板 AdmPayOrders / AdmPayRecon，F1-13a 第一段只读）：
-// 「支付单」「异常收款」「收款对账」三个页签，分别只读 CT-21e 的 listAdminPayOrders、
-// listAdminPayAnomalies、listAdminPayReconDiffs。持 pay.view 可看；只持 pay.refund / pay.resolve
+// 「支付单」「异常收款」「退款单」「收款对账」四个页签，分别只读 CT-21e 的 listAdminPayOrders、
+// listAdminPayAnomalies、listAdminPayRefunds、listAdminPayReconDiffs。持 pay.view 可看；只持 pay.refund / pay.resolve
 // 时本页说明无权限、不发请求。收款不进用户余额（BR-PAY-07）的说明常驻页头。F1-13b：异常收款页签按
 // pay.refund 给出【退款】；支付单的写入口在详情页。后台体验 X-1：当前页签、各页签已查询的条件与页码
 // 写进地址（不新增历史记录），从详情【返回】、浏览器后退或刷新时原样还原，滚动位置也还原。
-// TODO(规划/11 §7): 「退款单」页签、【导出】 — blocked on 退款单列表读接口 / 导出契约未接入
+// TODO(规划/11 §7): 【导出】 — blocked on 导出契约未接入
 import { Card, Flex, Tabs } from 'antd';
 import { useState, type ReactElement } from 'react';
 import { Forbidden } from '../../components/list-state/index.ts';
@@ -17,8 +17,9 @@ import { AnomaliesTab } from './AnomaliesTab.tsx';
 import { tabFrom, type PayTab } from './model.ts';
 import { OrdersTab } from './OrdersTab.tsx';
 import { ReconDiffsTab } from './ReconDiffsTab.tsx';
+import { RefundsTab } from './RefundsTab.tsx';
 
-/** The four reads of CT-21e all need pay.view. */
+/** The reads of CT-21e all need pay.view. */
 export function canReadPayOrders(access: AccessControl): boolean {
   return access.can('pay.view');
 }
@@ -73,6 +74,11 @@ function PayOrdersContent({ access }: PayOrdersPageProps): ReactElement {
             key: 'anomalies',
             label: t.tabs.anomalies,
             children: <AnomaliesTab access={access} restoreScroll={first === 'anomalies'} />,
+          },
+          {
+            key: 'refund',
+            label: t.tabs.refunds,
+            children: <RefundsTab restoreScroll={first === 'refund'} />,
           },
           {
             key: 'recon',

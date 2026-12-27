@@ -10,6 +10,7 @@ export const agentTracesTexts = {
   tabs: {
     sessions: '会话留痕',
     reports: 'AI 举报',
+    feedbacks: '商品反馈',
   },
   guest: '访客',
   invalidTitle: '查询条件不正确',
