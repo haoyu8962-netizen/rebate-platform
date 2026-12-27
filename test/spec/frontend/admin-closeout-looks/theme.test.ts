@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
 import { createAntdTheme } from '../../../../apps/admin/src/theme.ts';
-import { antdOwn, emulateSystemDark, mapping } from '../admin-dark/fixtures.ts';
+import { antdOwn, emulateSystemDark, mapping, selectedText } from '../admin-dark/fixtures.ts';
 
 const moduleUrl = import.meta.url;
 const tokenCss = readFileSync(
@@ -31,7 +31,8 @@ function check(mode: 'light' | 'dark'): void {
   }
   for (const name of antdOwn) expect(result.token?.[name], name).toBeUndefined();
   expect(result.components?.Menu?.itemSelectedBg).toBeUndefined();
-  expect(result.components?.Menu?.itemSelectedColor).toBeUndefined();
+  expect(result.components?.Menu?.itemSelectedColor).toBe(selectedText[mode]);
+  expect(result.components?.Tabs?.itemSelectedColor).toBe(selectedText[mode]);
   expect(result.components?.Layout?.bodyBg).toBeUndefined();
   // The header is the same surface as antd's own containers.
   const own = theme.getDesignToken(mode === 'dark' ? { algorithm: theme.darkAlgorithm } : {});
