@@ -24,7 +24,7 @@ import {
 } from '../../platform/index.ts';
 import { adminOperationIdOf } from '../domain/step-up-catalog.ts';
 import type { AdminProfiles } from '../infra/admin-profiles.ts';
-import { ADMIN_MESSAGES, verifiedIssuedAtMs } from './admin-check.ts';
+import { ADMIN_MESSAGES, isStepUpWaived, verifiedIssuedAtMs } from './admin-check.ts';
 import { ADMIN_ACTIVE_STATUS } from './admin-login.ts';
 import type { AdminPermissionGuard, AdminPermissionRequest } from './permission-guard.ts';
 
@@ -109,6 +109,7 @@ export class AdminOperationGuardImpl extends AdminOperationGuard {
           isSuper: profile.isSuper,
           permissions,
           ...(issuedAtMs === undefined ? {} : { issuedAtMs }),
+          ...(isStepUpWaived(principal) ? { stepUpWaived: true as const } : {}),
         },
         permission,
         ...(operationId === undefined ? {} : { operationId }),

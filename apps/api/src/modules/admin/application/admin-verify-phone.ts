@@ -111,6 +111,8 @@ export interface AdminVerifyPhoneDeps {
   readonly sender: AdminSmsSender;
   readonly writes: AdminVerifyPhoneWrites;
   readonly crypto: Pick<FieldCrypto, 'encrypt' | 'decrypt' | 'blindIndex'>;
+  /** APP_ENV, for the answered account view (toAccountView). */
+  readonly appEnv?: string;
 }
 
 const fields = (...names: string[]): VerifyPhoneRefused => ({ kind: 'fields', fields: names });
@@ -319,7 +321,10 @@ export function createAdminVerifyPhoneService(deps: AdminVerifyPhoneDeps): Admin
       const account: Account = { appId: caller.appId, adminId };
       const result = await change(caller, account, phone, body.code, body.reason);
       if (result.kind === 'refused') return refusalOf(result.reason);
-      return { kind: 'ok', account: toAccountView(result.row, clock.now(), crypto) };
+      return {
+        kind: 'ok',
+        account: toAccountView(result.row, clock.now(), crypto, deps.appEnv),
+      };
     },
   };
 }

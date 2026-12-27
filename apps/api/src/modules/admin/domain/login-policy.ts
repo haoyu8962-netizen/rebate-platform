@@ -40,18 +40,48 @@ export const ADMIN_TOKEN_ISSUER = 'couli-admin';
 export const ADMIN_PASSWORD_MIN_LENGTH = 10;
 export const ADMIN_PASSWORD_MAX_LENGTH = 128;
 
-/** The steps a login ticket can be issued for (contract enum admin_login_step). */
-export type AdminLoginStep = 'totp' | 'change_password' | 'bind_totp';
+/** The environments where switching an account's login second step off has any effect. */
+const SECOND_FACTOR_OPTIONAL_ENVS: readonly string[] = Object.freeze(['local', 'test', 'staging']);
+
+/**
+ * The one policy of the per-account switch admin_users.login_2fa_enabled: the login second step
+ * (and with it the step-up) is off only when the account's switch is exactly false and the process
+ * runs in one of the named environments. An allow-list: production, an unknown or a missing
+ * environment, and a switch that was not read all keep the second step. Every consumer (login,
+ * request check, account views, the switch itself) asks this function.
+ */
+export function loginSecondFactorOff(
+  appEnv: string | undefined,
+  login2faEnabled: boolean | undefined,
+): boolean {
+  return (
+    appEnv !== undefined &&
+    SECOND_FACTOR_OPTIONAL_ENVS.includes(appEnv) &&
+    login2faEnabled === false
+  );
+}
+
+/**
+ * The steps a login ticket can be issued for (contract enum admin_login_step). `session`: no
+ * further step, the ticket is exchanged for the session at once.
+ */
+export type AdminLoginStep = 'totp' | 'change_password' | 'bind_totp' | 'session';
 
 /** Account state the first step reads to choose the next step. */
 export interface AdminStepState {
   readonly passwordMustChange: boolean;
   readonly totpBound: boolean;
+  /** Result of loginSecondFactorOff for the account as read; absent counts as not off. */
+  readonly secondFactorOff?: boolean;
 }
 
-/** Initial password first, then the binding, then the dynamic code (BR-ID-34 细则). */
+/**
+ * Initial password first; then nothing more when the second step is off for the account, else the
+ * binding, then the dynamic code (BR-ID-34 细则).
+ */
 export function nextLoginStep(state: AdminStepState): AdminLoginStep {
   if (state.passwordMustChange) return 'change_password';
+  if (state.secondFactorOff === true) return 'session';
   return state.totpBound ? 'totp' : 'bind_totp';
 }
 

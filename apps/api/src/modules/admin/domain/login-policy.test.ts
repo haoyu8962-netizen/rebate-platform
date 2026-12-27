@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { createIpAllowlist, newPasswordShapeOk, nextLoginStep } from './login-policy.ts';
+import {
+  createIpAllowlist,
+  loginSecondFactorOff,
+  newPasswordShapeOk,
+  nextLoginStep,
+} from './login-policy.ts';
 
 it('[AC-F1-06k] the whitelist matches addresses and ranges of both families, mapped IPv4 included', () => {
   const allows = createIpAllowlist(['192.0.2.0/24', '2001:db8::/32', '198.51.100.7']);
@@ -29,4 +34,29 @@ it('[AC-F1-06k] new password: 10 to 128 characters and not the account name', ()
   expect(newPasswordShapeOk('a'.repeat(128), 'ops')).toBe(true);
   expect(newPasswordShapeOk('a'.repeat(129), 'ops')).toBe(false);
   expect(newPasswordShapeOk('ops-account-1', 'ops-account-1')).toBe(false);
+});
+
+it('[AC-B1-34x-UNIT#1] the second step is off only for a switch that is false in local, test or staging', () => {
+  for (const env of ['local', 'test', 'staging']) {
+    expect(loginSecondFactorOff(env, false)).toBe(true);
+    expect(loginSecondFactorOff(env, true)).toBe(false);
+    expect(loginSecondFactorOff(env, undefined)).toBe(false);
+  }
+  for (const env of ['prod', 'production', 'Staging', 'dev', '', undefined]) {
+    expect(loginSecondFactorOff(env, false)).toBe(false);
+  }
+});
+
+it('[AC-B1-34x-UNIT#1] next step with the second step off: still the initial password first, then the session', () => {
+  for (const totpBound of [true, false]) {
+    expect(nextLoginStep({ passwordMustChange: true, totpBound, secondFactorOff: true })).toBe(
+      'change_password',
+    );
+    expect(nextLoginStep({ passwordMustChange: false, totpBound, secondFactorOff: true })).toBe(
+      'session',
+    );
+    expect(nextLoginStep({ passwordMustChange: false, totpBound, secondFactorOff: false })).toBe(
+      totpBound ? 'totp' : 'bind_totp',
+    );
+  }
 });

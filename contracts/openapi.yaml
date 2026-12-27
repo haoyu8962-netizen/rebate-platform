@@ -8367,7 +8367,6 @@ paths:
         step is the same 10001. A locked account is 10009. Success consumes the ticket and clears
         the consecutive-failure count, as every completed login does; the session starts without a
         second-factor verification, so it opens no sudo window.
-      x-implementation: planned
       x-auth: none
       x-signed: false
       x-idempotent: false
@@ -8830,7 +8829,6 @@ paths:
         step-up token of the account stops working at once, the caller's own session included — the
         console sends the holder back to the login page. Already off: 200, nothing is written and no
         session ends. Audit: action admin_two_factor_disable. No Idempotency-Key (04 §6.6).
-      x-implementation: planned
       x-auth: admin
       x-step-up: strict
       x-error-codes:
@@ -8892,7 +8890,6 @@ paths:
         next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login.
         Already on: 200, nothing is written and no session ends. Audit: action
         admin_two_factor_enable. No Idempotency-Key (04 §6.6).
-      x-implementation: planned
       x-auth: admin
       x-error-codes:
         - 10001
@@ -10025,7 +10022,6 @@ paths:
         password and verify phone are unchanged. Already off: 200 with the account as it is, nothing
         is written and no session ends. Audit: action admin_two_factor_disable with the reason. The
         response is the account as it is now. No Idempotency-Key (04 §6.6).
-      x-implementation: planned
       x-auth: super
       x-step-up: strict
       x-error-codes:
@@ -10122,7 +10118,6 @@ paths:
         the account as it is, nothing is written and no session ends. Audit: action
         admin_two_factor_enable with the reason. The response is the account as it is now. No
         Idempotency-Key (04 §6.6).
-      x-implementation: planned
       x-auth: super
       x-error-codes:
         - 10001

@@ -10,7 +10,11 @@ import { createAdminTokens } from './admin-tokens.ts';
 const APP = 'couli';
 const ID = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01';
 
-async function setup(account: Partial<AdminAccount>, voidedAt: number | null) {
+async function setup(
+  account: Partial<AdminAccount>,
+  voidedAt: number | null,
+  extra: { appEnv?: string; secondFactorAtMs?: number } = {},
+) {
   const clock = new FixedClock('2026-10-09T02:00:00.000Z');
   const tokens = createAdminTokens({ key: new Uint8Array(randomBytes(32)), clock });
   const { token, claims } = await tokens.issue({ adminId: ID, appId: APP });
@@ -19,6 +23,7 @@ async function setup(account: Partial<AdminAccount>, voidedAt: number | null) {
     appId: APP,
     expiresAtMs: claims.expiresAt * 1000,
     lastSeenMs: clock.now().getTime(),
+    ...(extra.secondFactorAtMs === undefined ? {} : { secondFactorAtMs: extra.secondFactorAtMs }),
   };
   const sessions: AdminSessions = {
     create: async () => undefined,
@@ -54,6 +59,7 @@ async function setup(account: Partial<AdminAccount>, voidedAt: number | null) {
     sessions: () => sessions,
     accounts: () => accounts,
     revocations: () => revocations,
+    ...(extra.appEnv === undefined ? {} : { appEnv: extra.appEnv }),
   });
   const input: RequestCheckInput = {
     id: 'trace',
@@ -84,4 +90,44 @@ it('[AC-B1-34h] a token issued before the voiding instant is 10001', async () =>
 it('[AC-B1-34h] an account whose authenticator is no longer bound is 10001', async () => {
   const { check, input } = await setup({ totpBoundAt: null }, null);
   await expect(check(input)).rejects.toMatchObject({ code: 10001 });
+});
+
+it('[AC-B1-34x-UNIT#7] an unbound account passes, with the step-up waived, only while its second step is off here', async () => {
+  const off = { totpBoundAt: null, login2faEnabled: false };
+  for (const appEnv of ['local', 'test', 'staging']) {
+    const ok = await setup(off, null, { appEnv, secondFactorAtMs: 0 });
+    await ok.check(ok.input);
+    expect(ok.input.adminPrincipal).toMatchObject({ adminId: ID, stepUpWaived: true });
+    const on = await setup({ totpBoundAt: null, login2faEnabled: true }, null, { appEnv });
+    await expect(on.check(on.input)).rejects.toMatchObject({ code: 10001 });
+  }
+  for (const extra of [{ appEnv: 'prod' }, { appEnv: 'other' }, {}]) {
+    const refused = await setup(off, null, extra);
+    await expect(refused.check(refused.input)).rejects.toMatchObject({ code: 10001 });
+  }
+});
+
+it('[AC-B1-34x-UNIT#8] a session that never passed a second factor is 10001 unless the second step is off; others are not waived', async () => {
+  for (const [account, appEnv] of [
+    [{ login2faEnabled: true }, 'staging'],
+    [{}, 'staging'],
+    [{ login2faEnabled: false }, 'prod'],
+  ] as const) {
+    const refused = await setup(account, null, { appEnv, secondFactorAtMs: 0 });
+    await expect(refused.check(refused.input)).rejects.toMatchObject({ code: 10001 });
+    const passed = await setup(account, null, { appEnv, secondFactorAtMs: 1 });
+    await passed.check(passed.input);
+    expect(passed.input.adminPrincipal).not.toHaveProperty('stepUpWaived');
+  }
+});
+
+it('[AC-B1-34x-UNIT#8] the voiding instant and the lock still refuse an account whose second step is off', async () => {
+  const off = { login2faEnabled: false };
+  const { issuedAtMs } = await setup(off, null, { appEnv: 'test' });
+  const voided = await setup(off, issuedAtMs + 1, { appEnv: 'test' });
+  await expect(voided.check(voided.input)).rejects.toMatchObject({ code: 10001 });
+  const locked = await setup({ ...off, lockedUntil: new Date('2026-10-09T02:10:00.000Z') }, null, {
+    appEnv: 'test',
+  });
+  await expect(locked.check(locked.input)).rejects.toMatchObject({ code: 10001 });
 });

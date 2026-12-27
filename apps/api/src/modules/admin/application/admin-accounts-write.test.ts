@@ -41,6 +41,7 @@ function setup(writes: Partial<AdminAccountWrites> = {}) {
     resetTotp: vi.fn(async () => ({ kind: 'written' as const, row: row() })),
     rename: vi.fn(async () => ({ kind: 'written' as const, row: row() })),
     savePermissions: vi.fn(async () => ({ kind: 'written' as const, row: row() })),
+    setTwoFactor: vi.fn(async () => ({ kind: 'written' as const, row: row() })),
     ...writes,
   };
   const hashPassword = vi.fn(async (password: string) => `hash(${password.length})`);
