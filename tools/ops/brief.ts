@@ -12,6 +12,8 @@
 //           checks, lint and tests run on the test machine, by the orchestrator (D10-2406)
 //   handover  Codex implements once (规划/11 §2.5): rule tests frozen as in impl
 //   review  the brief as data for a reviewer: read-only
+// CT-06flow: impl and review of a plain task (delivery-plan.ts) are a short brief instead, made from
+// the ledger of this work tree: one session writes the implementation and its tests.
 // Locally every phase runs only prettier --check and eslint on the changed files (D10-2404 /
 // D10-2406): no tsc, no full typecheck or lint, no test. Type checks, lint and every run that
 // executes tests are the orchestrator's, on the test machine (verify-container.sh) or in CI.
@@ -31,6 +33,8 @@ import { matchesAny } from '../lib/glob.ts';
 import { repoRoot, runsDir, specRef, trustedRoot } from '../lib/paths.ts';
 import type { TaskFile } from '../lib/task-file.ts';
 import { assertTaskId, CheckError, runGuard, runMain, UsageError } from './cli.ts';
+import { deliveryPlan, deliverySteps } from './delivery-plan.ts';
+import type { DeliveryPlan } from './delivery-plan.ts';
 import { globsMayOverlap, literalDir } from './overlap.ts';
 import {
   CONTRACTS_FILE,
@@ -47,7 +51,13 @@ import { isCodexFirst, loadCodexImplTasks } from '../lib/codex-impl-tasks.ts';
 import { loadLegacyTasks, ruleTestScope } from '../lib/legacy-tasks.ts';
 import { readState } from './state.ts';
 import type { TaskState } from './state.ts';
-import { CONTRACT_GENERATED, CONTRACT_SOURCE, readTask, riskOfPaths } from './task.ts';
+import {
+  CONTRACT_GENERATED,
+  CONTRACT_SOURCE,
+  readTask,
+  riskOfPaths,
+  taskDelivery,
+} from './task.ts';
 import type { RiskReport } from './task.ts';
 
 /**
@@ -583,6 +593,53 @@ export function renderBrief(input: BriefInput): string {
   return `${out.join('\n')}\n`;
 }
 
+/**
+ * The short brief of a plain task (CT-06flow, delivery-plan.ts), for the session that does all of
+ * it and for its reviewer: the rules in full, the one-hop references by title, the paths, the
+ * nested AGENTS.md files by name and the steps. No red run, no in-flight state, no JSON hand-back.
+ */
+export function renderShortBrief(
+  task: TaskFile,
+  plan: DeliveryPlan,
+  opts: { phase: 'impl' | 'review'; specRef: string; rulesRoot: string; spec?: SpecSource },
+): string {
+  const { delivery } = plan;
+  const review = opts.phase === 'review';
+  const out = [`# 任务 ${task.id}：${task.title}`, ''];
+  out.push(`- 分支：\`task/${task.id}\`；规格版本：\`SPEC_REF=${opts.specRef}\``);
+  out.push(`- 风险级：${plan.risk}；分档：${delivery.tier}；实现：${task.impl}；测试由实现者写`);
+  out.push(
+    `- 本轮阶段：${opts.phase}（${review ? '评审对照（只读）：不改任何文件' : '直接交付：实现与相关测试一轮写完'}）`,
+    '',
+    '## 1. 目标',
+    '',
+    `${task.title}。`,
+    '',
+    '## 2. 规则原文（来自 08，版本同 SPEC_REF）',
+    '',
+  );
+  if (task.refs.length === 0) out.push('（无）', '');
+  for (const ref of task.refs) out.push(...ruleSection(findRule(ref, opts.spec)));
+  const hops = hopRules(task, opts.spec).map((h) => `${h.id} ${hopTitle(h)}`);
+  if (hops.length > 0) out.push(`一跳引用（只列标题）：${hops.join('；')}。`, '');
+  out.push('## 3. 可以改的路径', '', ...task.paths.map((p) => `- \`${p}\``), '');
+  out.push('已有的冻结用例不改不删；保护路径、迁移、契约和工具配置不能碰。', '');
+  const agents = agentsFilesFor(task.paths, opts.rulesRoot);
+  if (agents.length > 0) {
+    out.push(`动手前先读：${agents.map((f) => `\`${f}\``).join('、')}。`, '');
+  }
+  if (review) {
+    out.push('## 4. 评审', '');
+    out.push('只报正确性、安全和契约问题，每条给出失败场景与 `文件:行`；不套资金清单。');
+    if (delivery.files.length > 0) {
+      out.push('', '本次改动：', '', ...delivery.files.map((f) => `- \`${f}\``));
+    }
+  } else {
+    out.push('## 4. 步骤', '', ...deliverySteps(plan).map((s, i) => `${i + 1}. ${s}`));
+  }
+  return `${out.join('\n')}\n`;
+}
+
 /** Bytes per numbered `## ` section of a brief (the header is section 0), to see what to split. */
 export function sectionSizes(text: string): { title: string; bytes: number }[] {
   const sizes: { title: string; bytes: number }[] = [{ title: '0. 文件头', bytes: 0 }];
@@ -646,8 +703,21 @@ function runBannedTerms(file: string): { ok: boolean; detail: string } {
 export function generateBrief(id: string, opts: GenerateOptions = {}): string {
   const root = opts.root ?? repoRoot();
   const task = readTask(id, root);
-  const state = readState(id);
   const phase = opts.phase ?? 'impl';
+  // A plain task gets the short brief, unless its changes have become strict.
+  if ((phase === 'impl' || phase === 'review') && taskDelivery(task) !== 'strict') {
+    const plan = deliveryPlan(id, root);
+    if (plan.delivery.tier !== 'strict') {
+      const text = renderShortBrief(task, plan, {
+        phase,
+        specRef: specRef(),
+        rulesRoot: root,
+        ...(opts.spec ? { spec: opts.spec } : {}),
+      });
+      return writeBrief(text, opts.out ?? shortBriefFile(id, root), opts);
+    }
+  }
+  const state = readState(id);
   const legacy = loadLegacyTasks(opts.root ?? trustedRoot()).has(id);
   const codexImpl = isCodexFirst(task, loadCodexImplTasks(opts.root ?? trustedRoot()));
   if (phase === 'test' && task.test_paths.length === 0 && !legacy) {
@@ -685,7 +755,22 @@ export function generateBrief(id: string, opts: GenerateOptions = {}): string {
       ? hopRules(task, opts.spec).map((r) => r.id)
       : [];
   const text = renderBrief({ ...input, compactHops: compacted.length > 0 });
-  const out = opts.out ?? join(runsDir(), id, 'brief.md');
+  const out = writeBrief(text, opts.out ?? join(runsDir(), id, 'brief.md'), opts);
+  const notice = briefSizeNotice(text, compacted);
+  if (notice !== null) opts.notify?.(notice);
+  return out;
+}
+
+/** The run directory of the task; without a run-state directory, the work tree's own `.tmp/`. */
+function shortBriefFile(id: string, root: string): string {
+  try {
+    return join(runsDir(), id, 'brief.md');
+  } catch {
+    return join(root, '.tmp', id, 'brief.md');
+  }
+}
+
+function writeBrief(text: string, out: string, opts: GenerateOptions): string {
   // Check the candidate before it can be picked up under its final name.
   const candidate = `${out}.candidate`;
   writeFileAtomic(candidate, text);
@@ -700,8 +785,6 @@ export function generateBrief(id: string, opts: GenerateOptions = {}): string {
   } finally {
     rmSync(candidate, { force: true });
   }
-  const notice = briefSizeNotice(text, compacted);
-  if (notice !== null) opts.notify?.(notice);
   return out;
 }
 

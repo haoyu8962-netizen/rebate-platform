@@ -790,6 +790,30 @@ it(
 );
 
 it(
+  '[CT-06flow] dispatch: a plain task is pointed to the direct entry before anything is claimed or counted; a strict one is dispatched as before',
+  LONG,
+  () => {
+    const fx = fixture('dispatch-direct');
+    const plan = join(fx.trusted, 'tools', 'ops', 'delivery-plan.ts');
+    const answer = (direct: boolean): void =>
+      writeStub(plan, 'plan', [{ stdout: JSON.stringify({ delivery: { direct } }) }]);
+    answer(true);
+    const res = runScript('dispatch.sh', [TASK], fx.env);
+    expect(res.status, res.stderr).toBe(1);
+    expect(lastJsonLine(res.stdout)).toMatchObject({ action: 'none', reason: 'direct-delivery' });
+    expect(stubCalls(fx, 'plan')).toEqual([['plan', TASK, '--worktree', fx.worktree, '--json']]);
+    expect(stubCalls(fx, 'state')).toEqual([]);
+    expect(existsSync(join(fx.run, 'dispatch.lock'))).toBe(false);
+
+    answer(false);
+    const strict = runScript('dispatch.sh', [TASK], fx.env);
+    expect(strict.status, strict.stderr).toBe(0);
+    expect(lastJsonLine(strict.stdout)).toMatchObject({ action: 'dispatched', phase: 'test' });
+    expect(waitForRun(fx)).toMatchObject({ exit_code: 0 });
+  },
+);
+
+it(
   '[legacy flow] dispatch: a legacy impl: codex ledger is dispatched as the old Codex implementation',
   LONG,
   () => {

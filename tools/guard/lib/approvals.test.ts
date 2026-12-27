@@ -1,8 +1,37 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { repoRoot } from '../../lib/paths.ts';
+import { showFile } from '../../lib/git.ts';
+import { repoRoot, specRef, specRepo } from '../../lib/paths.ts';
+import { tableRows } from '../../ops/spec.ts';
 import { findApproval, isGranted, parseApprovals } from './approvals.ts';
+
+const PLAN_FILE = '规划/11_开发协作与自主推进.md';
+
+/** Row numbers of the approval table under `### 7.3`, up to the next heading of level 1-3. */
+function approvalRows(text: string): number[] {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => /^### 7\.3(\s|$)/.test(l));
+  if (start < 0) throw new Error(`§7.3 not found in ${PLAN_FILE}`);
+  const length = lines.slice(start + 1).findIndex((l) => /^#{1,3} /.test(l));
+  const section = lines.slice(start + 1, length < 0 ? undefined : start + 1 + length).join('\n');
+  const rows = tableRows(section)
+    .filter((r) => r.header[0] === '#' && r.header.includes('负责人原话与日期'))
+    .map((r) => (r.cells[0] ?? '').trim())
+    .filter((cell) => /^\d+$/.test(cell))
+    .map(Number);
+  if (rows.length === 0) throw new Error(`no approval rows in §7.3 of ${PLAN_FILE}`);
+  return rows;
+}
+
+/** §7.3 at SPEC_REF. Rows 0-29 only when no planning repository is configured or present. */
+function knownRows(): number[] {
+  const repo = specRepo();
+  if (!process.env['COULI_SPEC_REPO'] && !existsSync(repo)) {
+    return Array.from({ length: 30 }, (_, i) => i);
+  }
+  return approvalRows(showFile(repo, specRef(), PLAN_FILE));
+}
 
 const FIXTURE = [
   '# Machine-readable copy of 规划/11 §7.3.',
@@ -120,22 +149,22 @@ describe('ops/approvals.yaml of this repository', () => {
       ? parseApprovals(readFileSync(file, 'utf8')).approvals.filter((a) => a.id >= 10)
       : [];
     expect(later.map((a) => a.id)).toEqual(later.map((_, i) => 10 + i));
+    const rows = knownRows();
+    expect(rows).toContain(0);
     for (const approval of later) {
-      expect(approval.row).toBeGreaterThanOrEqual(0);
-      // §7.3 has rows 0–15 in the planning repository since couli#114 (87238fa): row 12, the
-      // default split of 2026-10-05, is itself the approval id 19 records; rows 13 and 14 are
-      // ids 22 and 23 (2026-10-06); row 15, tasks not yet started go to Codex, is id 30
-      // (2026-10-16); row 16, implementation back with Claude and Codex reviews only, is id 34
-      // (2026-10-17, superseding id 30); row 17, App UI implemented by GPT / Codex, is id 288
-      // (owner 2026-12-13, planning 93f96d1f); rows 18 to 24 are the owner's decisions of
-      // 2026-12-25 on slimming the collaboration rules (planning a681290, couli#193); row 25, no
-      // model name fixed in the repository, advised sizes and rounds granted by the orchestrator,
-      // is ids 299 and 300 (owner 2026-12-25; they said row 18 until the numbers collided);
-      // row 18, no approval label, is id 303; row 26, lighter small tasks, is id 304; row 27 is
-      // the planning repository's (no entry here); row 28, the rule-test commit descends from
-      // the fork point, is id 305 (owner 2026-12-27).
-      expect(approval.row).toBeLessThanOrEqual(28);
+      expect(rows, `approval id ${approval.id} names a §7.3 row`).toContain(approval.row);
       expect(approval.note).not.toBe('');
     }
+  });
+
+  it('takes row numbers from the approval table of §7.3 only', () => {
+    const header = '| # | 改为 | 负责人原话与日期 |\n| --- | --- | --- |';
+    const text = [
+      `### 7.2 前一节\n\n${header}\n| 97 | a | b |`,
+      `### 7.3 批准栏\n\n${header}\n| 0 | a | b |\n| 2 | a | b |`,
+      '| # | 说明 |\n| --- | --- |\n| 98 | 另一张表 |',
+      `## 8. 后一节\n\n${header}\n| 99 | a | b |`,
+    ].join('\n\n');
+    expect(approvalRows(text)).toEqual([0, 2]);
   });
 });

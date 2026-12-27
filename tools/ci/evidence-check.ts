@@ -30,6 +30,29 @@
 //
 // What is checked, per risk level (computed by tools/guard/lib/risk.ts from the changed paths):
 //   RV0 / RV1  pass; an evidence file for the task, when present, is validated all the same.
+//   Plain change of a task (CT-06flow, plainChange): plain application code (deliveryProfile of
+//              tools/lib/delivery.ts) with new plain frontend rule tests and the task's own ledger
+//              and evidence takes the risk of the application code, so no evidence, red run or
+//              funds review is asked; an evidence file, when present, must be a JSON object of this
+//              task. Only for a ledger that is plain itself (taskDelivery: tester none, nothing
+//              protected declared). A rule-test author, a path outside the ledger, a frozen test
+//              modified, removed or renamed, or a line that shows sensitive behaviour
+//              (tools/lib/delivery-diff.ts, said in a notice) keeps the full check.
+//   Raised to RV2 (CT-06flow), whatever the paths alone say:
+//              - a task with a rule-test author (authoredCode; the trusted root's ledger decides, so
+//                the head cannot drop the author) that changes code: documents, ledgers and unit
+//                tests alone do not count, the legacy ledgers keep what they had;
+//              - application changes (apps/) that touch sensitive business, by path
+//                (isStrictBusiness) or by a changed line of a plain file (sensitiveDiff), on any
+//                branch, ledger or not; unit tests and generated files alone do not count.
+//   Task without a rule-test author (CT-06flow, untestedSensitive): refused, evidence or not, when
+//              it touches such sensitive business and is new (no ledger in the trusted root) or was
+//              agreed there as a plain task. One agreed there as strict without an author keeps its
+//              flow: the evidence and the review, no red run.
+//   Lowered ledger (CT-06flow, ledgerDowngrades): on any branch and at any risk level, a ledger of
+//              the trusted root may not lose its rule-test author or test_paths, nor turn from
+//              strict to plain by dropping what it declared; a pull request of ledgers only would
+//              otherwise lower the base the next one is judged by.
 //   RV2        ops/evidence/<id>.json must exist at the head (id from the branch `task/<id>`):
 //              task id, spec_ref = SPEC_REF of the head, spec_commit is an ancestor of the head
 //              and no class 1 test asset changed between it and the head, the review of the
@@ -235,6 +258,15 @@ import { existsSync, lstatSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { git, tryGit } from '../lib/git.ts';
 import type { Change } from '../lib/git.ts';
+import { sensitiveDiff } from '../lib/delivery-diff.ts';
+import {
+  deliveryProfile,
+  isMixedPath,
+  isPlainCompanion,
+  isPlainSource,
+  isStrictBusiness,
+  taskDelivery,
+} from '../lib/delivery.ts';
 import { loadLegacyTasks } from '../lib/legacy-tasks.ts';
 import {
   MONEY_PATHS,
@@ -270,7 +302,7 @@ import {
 } from '../guard/lib/red-check.ts';
 import type { BaselineReader } from '../guard/lib/red-check.ts';
 import { matchesAny } from '../lib/glob.ts';
-import { loadProtected, splitFragment } from '../guard/lib/protected.ts';
+import { covers, loadProtected, splitFragment } from '../guard/lib/protected.ts';
 import type { ProtectedConfig } from '../guard/lib/protected.ts';
 import {
   APPROVALS_FILE,
@@ -2060,22 +2092,35 @@ function ledgerText(input: EvidenceInput, task: string): string | null {
   );
 }
 
+/** The trusted root's own copy of a task ledger; null when it has none. */
+function agreedLedger(input: EvidenceInput, task: string): TaskFile | 'unreadable' | null {
+  const rel = `ops/tasks/${task}.yaml`;
+  const file = join(input.trusted, rel);
+  if (!existsSync(file)) return null;
+  try {
+    return parseTaskFile(readFileSync(file, 'utf8'), rel);
+  } catch {
+    return 'unreadable';
+  }
+}
+
 /**
  * The task ledger (owner decision 2026-12-25, 规划/11 §7.3 row 26: a ledger rides its own task's
  * pull request, so the head's copy counts also when the base has one); null when absent or
  * unreadable. Who implements, who writes the rule tests and the `paths` the handover rule
  * judges stay the base's when it has the ledger: a pull request cannot drop its rule-test author,
- * choose its reviewer or lower its own risk. Red exemptions it adds count, and still need the
- * reviewer's confirmation in the evidence.
+ * choose its reviewer or lower its own risk. It may name an author where the base has none: that
+ * only adds the red run. Red exemptions it adds count, and still need the reviewer's confirmation
+ * in the evidence.
  */
 function readLedger(input: EvidenceInput, task: string): TaskFile | null {
-  const rel = `ops/tasks/${task}.yaml`;
+  const agreed = agreedLedger(input, task);
+  if (agreed === 'unreadable') return null;
   try {
-    const ledger = parseTaskFile(ledgerText(input, task) ?? '', rel);
-    const file = join(input.trusted, rel);
-    if (!existsSync(file)) return ledger;
-    const { impl, tester, paths } = parseTaskFile(readFileSync(file, 'utf8'), rel);
-    return { ...ledger, impl, tester, paths };
+    const ledger = parseTaskFile(ledgerText(input, task) ?? '', `ops/tasks/${task}.yaml`);
+    if (agreed === null) return ledger;
+    const tester = agreed.tester === 'none' ? ledger.tester : agreed.tester;
+    return { ...ledger, impl: agreed.impl, tester, paths: agreed.paths };
   } catch {
     return null;
   }
@@ -2118,6 +2163,173 @@ function lightProblem(
     return movesSpecRef(before, after) ? null : 'is not one commit id';
   }
   return 'is not a change that needs no task';
+}
+
+/**
+ * The paths of a plain ledger (taskDelivery), else null. The base's own copy, when it has one, must
+ * be plain too: a pull request cannot drop what an agreed ledger declared.
+ */
+function plainLedgerPaths(input: EvidenceInput, task: string): readonly string[] | null {
+  const ledger = readLedger(input, task);
+  if (ledger === null || ledger.id !== task || taskDelivery(ledger) === 'strict') return null;
+  const agreed = agreedLedger(input, task);
+  if (agreed === null) return ledger.paths;
+  return agreed === 'unreadable' || taskDelivery(agreed) === 'strict' ? null : ledger.paths;
+}
+
+/**
+ * A plain change of `task` (CT-06flow), null when it is not one. The new rule tests and the task's
+ * own files, RV2 by their place, are left out of the risk when all of these hold:
+ * - every path, both sides of a rename included, is plain (deliveryProfile) and, but for the task's
+ *   own ledger and evidence, inside the paths of a plain ledger (plainLedgerPaths);
+ * - every path under test/ is an added file, and no unit test, ledger or evidence is removed or
+ *   renamed;
+ * - the content of an application file (not a test) was added or changed;
+ * - the remaining paths are below RV2 in the trusted risk map and in no class 2 / 3 protected path;
+ * - no changed line shows sensitive behaviour: `sensitive` says where one does, `risk` is then null.
+ * A mixed file (isMixedPath) is left out of the risk too and is RV1, unless it is a class 2 / 3
+ * protected path: sensitiveDiff reports it unless its change is proven to be display only.
+ * `sourceSigns` is the search of the plain application files, shared with untestedSensitive.
+ */
+function plainChange(
+  input: EvidenceInput,
+  task: string,
+  mergeBase: string,
+  changes: readonly { path: string; status: string }[],
+  riskMap: ReturnType<typeof loadRiskMap>,
+  cfg: ProtectedConfig,
+  sourceSigns: () => string[],
+): { risk: RiskLevel | null; sensitive: string[] } | null {
+  if (deliveryProfile(changes.map((c) => c.path)) === 'strict') return null;
+  const scope = plainLedgerPaths(input, task);
+  if (scope === null) return null;
+  const rest: string[] = [];
+  let changesFeature = false;
+  for (const { path, status } of changes) {
+    const added = status === 'A';
+    const written = added || status === 'M';
+    const own = path.startsWith('ops/');
+    if (!own && !matchesAny(path, scope)) return null;
+    if (isPlainSource(path)) {
+      if (!written && status !== 'D' && status !== 'R') return null;
+      changesFeature ||=
+        written && treeOf(input.prDir, mergeBase, path) !== treeOf(input.prDir, input.head, path);
+    } else if (!isPlainCompanion(path, task) || !(path.startsWith('test/') ? added : written)) {
+      return null;
+    }
+    if (!own && !path.startsWith('test/') && !isMixedPath(path)) rest.push(path);
+  }
+  if (!changesFeature) return null;
+  const mixed = changes.map((c) => c.path).filter(isMixedPath);
+  if (riskOfPaths(mixed, riskMap, cfg).ask) return null;
+  const report = rest.length === 0 ? null : riskOfPaths(rest, riskMap, cfg);
+  if (report !== null && (report.risk === 'RV2' || report.ask)) return null;
+  // The files beside the application code are only checked to be readable regular files.
+  const beside = changes.filter((c) => !isPlainSource(c.path));
+  const sensitive = [
+    ...sourceSigns(),
+    ...sensitiveDiff({ repo: input.prDir, base: mergeBase, head: input.head }, beside),
+  ];
+  return { risk: sensitive.length > 0 ? null : (report?.risk ?? 'RV1'), sensitive };
+}
+
+/**
+ * Whether a task without a rule-test author may not touch sensitive business at all: a new one, or
+ * one the trusted root agreed as plain. False for one agreed there as strict without an author, one
+ * with an author, or one whose ledger cannot be read (nothing says then who writes its tests): the
+ * full check judges those. Independent of plainChange: other files beside the sensitive one, or a
+ * new ledger that is not plain, do not turn it off.
+ */
+function untestedSensitive(input: EvidenceInput, task: string, ledger: TaskFile | null): boolean {
+  if (ledger?.tester !== 'none') return false;
+  const agreed = agreedLedger(input, task);
+  return agreed === null || (agreed !== 'unreadable' && taskDelivery(agreed) !== 'strict');
+}
+
+/** Unit tests and generated files hold no logic of their own (the codegen check judges the latter). */
+const NO_LOGIC = /\.(?:test\.tsx?|gen\.ts)$/;
+
+/**
+ * The code a task with a rule-test author changes: its red run and reviews are wanted although the
+ * paths alone may be RV1 (no rule test in the pull request, no evidence file). The trusted root's
+ * author counts whatever the head says, and an agreed ledger that cannot be read counts as having
+ * one. [] for the legacy ledgers, and for documents, ledgers and unit tests alone.
+ */
+function authoredCode(
+  input: EvidenceInput,
+  task: string,
+  ledger: TaskFile | null,
+  risks: readonly { path: string; risk: RiskLevel }[],
+): string[] {
+  if (loadLegacyTasks(input.trusted).has(task)) return [];
+  const agreed = agreedLedger(input, task);
+  const authored =
+    agreed === 'unreadable' ||
+    (agreed !== null && agreed.tester !== 'none') ||
+    (ledger !== null && ledger.tester !== 'none');
+  if (!authored) return [];
+  return risks.filter((p) => p.risk !== 'RV0' && !NO_LOGIC.test(p.path)).map((p) => p.path);
+}
+
+const LEDGER_FILE = /^ops\/tasks\/([^/]+)\.yaml$/;
+
+/**
+ * How the changed ledgers fall behind what the trusted root agreed: the rule-test author or some
+ * test_paths dropped, a test path narrowed to files or directories inside it, or a strict ledger
+ * turned plain by dropping a declaration. Not a downgrade:
+ * a new ledger, a status or a note, another author, test_paths moved elsewhere or merged into a
+ * wider glob, and narrower `paths` (the changed files are judged by themselves). A ledger that
+ * cannot be read at the head is refused by `task.ts check`.
+ */
+function ledgerDowngrades(
+  input: EvidenceInput,
+  changes: readonly { path: string; status: string }[],
+): string[] {
+  return changes.flatMap(({ path }) => {
+    const task = LEDGER_FILE.exec(path)?.[1];
+    const agreed = task === undefined ? null : agreedLedger(input, task);
+    if (agreed === null || agreed === 'unreadable') return [];
+    const text = showOrNull(input.prDir, input.head, path);
+    if (text === null) {
+      return agreed.tester === 'none'
+        ? []
+        : [`${path}：删除了有独立写测人的台账（作废请写 status: void）`];
+    }
+    let now: TaskFile;
+    try {
+      now = parseTaskFile(text, path);
+    } catch {
+      return [];
+    }
+    if (agreed.tester !== 'none' && now.tester === 'none') {
+      return [`${path}：去掉了约定的独立写测人（tester: ${agreed.tester} → none）`];
+    }
+    const lost = agreed.test_paths.filter((p) => !now.test_paths.some((q) => covers(q, p)));
+    const added = now.test_paths.filter((p) => !agreed.test_paths.includes(p));
+    // What is left inside a lost path is only a part of it: narrowed, not moved, whatever was added.
+    const narrowed = lost.filter((p) => now.test_paths.some((q) => covers(p, q)));
+    if (narrowed.length > 0 || lost.length > added.length) {
+      const gone = lost.length > added.length ? lost : narrowed;
+      return [`${path}：去掉了约定的测试范围（test_paths：${gone.join('、')}）`];
+    }
+    // The agreed paths are replaced by the head's: only a dropped declaration is left to matter.
+    const lowered =
+      taskDelivery(now) !== 'strict' && taskDelivery({ ...agreed, paths: now.paths }) === 'strict';
+    return lowered ? [`${path}：去掉了原有声明，把严格台账改成了普通台账`] : [];
+  });
+}
+
+/** Problems of the evidence file of a plain change: a JSON object of this task, nothing more. */
+function plainEvidenceProblems(text: string, task: string): string[] {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch (err) {
+    return [`not valid JSON (${err instanceof Error ? err.message : String(err)})`];
+  }
+  if (!isRecord(doc)) return ['evidence is not a JSON object'];
+  if (doc['task'] === task) return [];
+  return [`task: must be "${task}" (got ${JSON.stringify(doc['task'])})`];
 }
 
 /**
@@ -2284,9 +2496,46 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
   const mergeBase = git(['merge-base', input.base, input.head], { cwd: input.prDir });
   const changes = changedBetween(input.prDir, mergeBase, input.head);
   const changed = changes.map((c) => c.path);
-  const { risk, paths: risks } = riskOfPaths(changed, riskMap, cfg);
+  const { risk: pathRisk, paths: risks } = riskOfPaths(changed, riskMap, cfg);
   const branch = /^task\/(.+)$/.exec(input.headRef);
   const task = branch !== null && TASK_ID.test(branch[1] ?? '') ? (branch[1] ?? null) : null;
+  // One git diff per plain application file: only when asked for, and once.
+  let signs: string[] | undefined;
+  const sourceSigns = (): string[] =>
+    (signs ??= sensitiveDiff(
+      { repo: input.prDir, base: mergeBase, head: input.head },
+      changes.filter((c) => c.path.startsWith('apps/') && isPlainSource(c.path)),
+    ));
+  const plain =
+    task === null ? null : plainChange(input, task, mergeBase, changes, riskMap, cfg, sourceSigns);
+  const plainRisk = plain?.risk ?? null;
+  for (const why of plain?.sensitive ?? []) {
+    notices.push(`strict delivery, not a plain change (sensitive behaviour): ${why}`);
+  }
+  // CT-06flow: what the paths alone would let through as RV0 / RV1 (header, "Raised to RV2"). Only
+  // a mixed file is let off, and only in a plain change (plainRisk), which proved its content.
+  const ledger = task === null ? null : readLedger(input, task);
+  const isProven = (p: string): boolean => plainRisk !== null && isMixedPath(p);
+  const sensitive = [
+    ...changed.filter((p) => p.startsWith('apps/') && isStrictBusiness(p) && !isProven(p)),
+    ...sourceSigns(),
+  ];
+  const sensitiveLogic = sensitive.filter((p) => !NO_LOGIC.test(p));
+  const authored = task === null ? [] : authoredCode(input, task, ledger, risks);
+  const raised = sensitiveLogic.length > 0 || authored.length > 0;
+  const risk = raised ? 'RV2' : (plainRisk ?? pathRisk);
+  if (raised && pathRisk !== 'RV2') {
+    if (authored.length > 0) {
+      notices.push(
+        `raised from ${pathRisk} to RV2: the task has a rule-test author: ${authored.join(', ')}`,
+      );
+    }
+    if (sensitiveLogic.length > 0) {
+      notices.push(
+        `raised from ${pathRisk} to RV2: sensitive business: ${sensitiveLogic.join(', ')}`,
+      );
+    }
+  }
   const evidencePath = task === null ? null : `ops/evidence/${task}.json`;
   const text = evidencePath === null ? null : showOrNull(input.prDir, input.head, evidencePath);
   const moneyPaths = changed.filter((p) => matchesAny(p.toLowerCase(), MONEY_PATHS));
@@ -2313,7 +2562,7 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
         .join(', ')}): no task branch and no evidence file required (ops/approvals.yaml id 32); ` +
         'db/migrations stays a protected path (protected-paths, guard-git)',
     );
-  } else if (task === null && rv2.size > 0 && heavy.length === 0) {
+  } else if (task === null && !raised && rv2.size > 0 && heavy.length === 0) {
     waived = true;
     notices.push(
       `RV2 change on branch "${input.headRef}": no evidence file required, every RV2 path is a ` +
@@ -2332,9 +2581,23 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
     problems.push(`RV2 change without ${evidencePath} at the head (规划/11 §3.2 证据文件)`);
   }
 
+  for (const why of ledgerDowngrades(input, changes)) {
+    problems.push(
+      `台账降档：${why}。已约定的独立写测要求不能由 PR 自行去掉：请恢复原声明；` +
+        '确实不再需要时，把本任务作废（status: void）并另登记新任务',
+    );
+  }
+
   // CT-06zzzg (D10-701): the task ledger's modify_existing.
-  const ledger = task === null ? null : readLedger(input, task);
   const modifyEntries = ledger?.modify_existing ?? [];
+  if (task !== null && sensitive.length > 0 && untestedSensitive(input, task, ledger)) {
+    problems.push(
+      `任务没有独立写测人（tester: none），实际改动却涉及敏感业务：${sensitive.join('、')}。` +
+        `请改走严格独立写测流程：在 ops/tasks/${task}.yaml 写明 tester 与 test_paths，` +
+        '由独立写测人先写规则测试并跑出先红，再实现、评审（tools/agent/README.md）；' +
+        '或把敏感改动移出本任务',
+    );
+  }
   // CT-06zzzzzzzc (D10-2559 B): a ledger that cannot be read for its modify_existing (a
   // whole-block entry without a note among them) is said, its entries named, not passed over.
   if (task !== null && ledger === null) {
@@ -2360,7 +2623,9 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
     }
   }
 
-  if (text !== null && task !== null) {
+  if (text !== null && task !== null && plainRisk !== null) {
+    problems.push(...plainEvidenceProblems(text, task).map((p) => `${evidencePath}: ${p}`));
+  } else if (text !== null && task !== null) {
     const red = redRequirement(input, task, mergeBase, text);
     let doc: unknown;
     try {

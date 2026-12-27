@@ -148,6 +148,9 @@ CONFIRM_ROUND=0
 CONFIRM_BASELINE=''
 CONFIRM_DELTA=''
 TASK_TYPE=''
+# CT-06flow: the delivery tier of a reviewed change and the plan it comes from (read_delivery_plan).
+TASK_DELIVERY=''
+PLAN_JSON=''
 # CT-06zzzp: a refusal gives back the caller's round only once the arguments are parsed (task id,
 # mode, phase, --dry-run known) and the trusted root is resolved.
 ARGS_PARSED=0
@@ -636,6 +639,36 @@ resolve_roots() {
 # The review type follows the risk level computed by the trusted tools from the task paths
 # (规划/11 §1.2, §3.3): an RV2 task gets the money review (checklist enforced) by default, and
 # `--review-type general` is refused for it. Without a readable task file the default is general.
+#
+# CT-06flow: a code review also asks the trusted delivery-plan.ts about the reviewed worktree: its
+# own ledger for this task and every file changed since main, classified by the trusted rules.
+#   - plain (presentation / ordinary): the risk of the application code. The new frontend tests and
+#     the evidence, RV2 by their place only, do not make it a funds review;
+#   - announced plain, but the change is sensitive or out of scope: never lower than the plan's risk;
+#   - a task not on main yet: the ledger of the worktree stands in for the missing trusted one.
+# The ledger of a strict task on main decides as before, and a spec-test review reads that one only.
+read_delivery_plan() {
+  TASK_DELIVERY=''
+  PLAN_JSON=''
+  local wt="${WT_ARG:-$RUNS/worktrees/$TASK}"
+  [ "$MODE" = review ] && [ "$REVIEW_TYPE" != spec-test ] && [ -d "$wt" ] &&
+    [ -f "$TRUSTED/tools/ops/delivery-plan.ts" ] || return 0
+  PLAN_JSON="$(node "$TRUSTED/tools/ops/delivery-plan.ts" "$TASK" --worktree "$wt" --json 2>/dev/null || true)"
+  TASK_DELIVERY="$(plan_field delivery.tier)"
+  case "$TASK_DELIVERY" in
+    presentation | ordinary | strict) ;;
+    *)
+      TASK_DELIVERY=''
+      PLAN_JSON=''
+      ;;
+  esac
+}
+
+plan_field() {
+  [ -n "$PLAN_JSON" ] || return 0
+  printf '%s\n' "$PLAN_JSON" | node "$SELF_DIR/meta.ts" get --file /dev/stdin "$1" 2>/dev/null || true
+}
+
 read_task_info() {
   TASK_RISK=''
   TASK_REFS=''
@@ -648,6 +681,8 @@ read_task_info() {
   if [ -f "$TRUSTED/tools/ops/task.ts" ]; then
     task_json="$(node "$TRUSTED/tools/ops/task.ts" show "$TASK" --json 2>/dev/null || true)"
   fi
+  read_delivery_plan
+  if [ -z "$task_json" ]; then task_json="$PLAN_JSON"; fi
   if [ -n "$task_json" ]; then
     TASK_RISK="$(printf '%s\n' "$task_json" |
       node "$SELF_DIR/meta.ts" get --file /dev/stdin risk 2>/dev/null || true)"
@@ -681,6 +716,16 @@ read_task_info() {
       *[!A-Za-z0-9_.@*{},/-]* | *..*) TASK_TEST_PATHS='' ;;
     esac
   fi
+  local plan_risk
+  plan_risk="$(plan_field risk)"
+  case "$TASK_DELIVERY" in
+    presentation | ordinary) TASK_RISK="$plan_risk" ;;
+    strict)
+      if [ "$(plan_field delivery.declared)" != strict ] && [ "$plan_risk" = RV2 ]; then
+        TASK_RISK=RV2
+      fi
+      ;;
+  esac
   case "$TASK_RISK" in
     RV0 | RV1 | RV2) ;;
     *) TASK_RISK='' ;;
@@ -1868,6 +1913,7 @@ run_task() {
   fi
   if [ "$MODE" = review ]; then
     meta_args+=(--str "review_type=$REVIEW_TYPE" --str "base=$BASE_SHA" --str "risk=$TASK_RISK")
+    if [ -n "$TASK_DELIVERY" ]; then meta_args+=(--str "delivery=$TASK_DELIVERY"); fi
     # CT-06zzzw (D10-896, D10-940): the scope build_previous_round decided before the call, why a
     # full review, and the baseline output where archive_previous keeps it (null for a full
     # review), so that the round can be checked later. All three keys, a null written out.

@@ -19,6 +19,7 @@ import type { GenerateOptions } from './brief.ts';
 import { findRule } from './spec.ts';
 import { isCodexFirst, loadCodexImplTasks } from '../lib/codex-impl-tasks.ts';
 import { bumpAttempt, updateState } from './state.ts';
+import { taskDelivery } from './task.ts';
 import {
   CLI_TIMEOUT,
   fixedRisk,
@@ -586,7 +587,11 @@ it(
     // The first open task of the ledger. Tasks leave the ledger when they are archived (规划/11
     // §2.1), so nothing here names one. Since approvals 300 the size of a brief refuses no task.
     const runs = join(base, 'real-runs');
-    const open = listTaskIds().filter((t) => loadTask(t).status === 'todo');
+    // A plain task gets the short brief (CT-06flow), tested below.
+    const open = listTaskIds().filter((t) => {
+      const task = loadTask(t);
+      return task.status === 'todo' && taskDelivery(task) === 'strict';
+    });
     const [id] = open.length > 0 ? open : listTaskIds();
     if (id === undefined) {
       expect(runCli('brief.ts', ['ZZ-99'], { COULI_RUNS: runs }).status).toBe(1);
@@ -902,6 +907,58 @@ it('[approvals 300] a brief over 24 KB quotes the refs and the one-hop reference
     removeDir(join(root, 'packages', 'pad'));
   }
 });
+
+it(
+  '[CT-06flow] a plain task gets the short brief for impl and review; a sensitive change of it gets the full one',
+  () => {
+    const repo = join(base, 'plain');
+    const page = 'apps/h5/src/entries/app/pages/help/page.tsx';
+    writeFiles(repo, {
+      'README.md': 'fixture\n',
+      'apps/h5/AGENTS.md': '# h5\n\n嵌套规则正文。\n',
+      'tools/guard/protected-paths.json': PROTECTED,
+    });
+    fixtureGit(repo, ['init', '-q', '-b', 'main']);
+    fixtureGit(repo, ['add', '-A']);
+    fixtureGit(repo, ['commit', '-q', '-m', 'fixture']);
+    fixtureGit(repo, ['checkout', '-q', '-b', 'task/X1-20']);
+    // The ledger is on the task branch only.
+    writeFiles(repo, {
+      'ops/tasks/X1-20.yaml': taskYaml({
+        id: 'X1-20',
+        title: '帮助页加一条说明',
+        impl: 'codex',
+        tester: 'none',
+        paths: "\n  - 'apps/h5/src/entries/app/pages/help/**'",
+      }),
+      [page]: 'export const page = 1;\n',
+    });
+    const brief = (phase: 'impl' | 'review'): string =>
+      readFileSync(generateBrief('X1-20', opts({ root: repo, phase })), 'utf8');
+
+    const impl = brief('impl');
+    expect(impl).toContain('- 本轮阶段：impl（直接交付');
+    expect(impl).toContain('| BR-DEMO-01 | **演示规则**<br>金额用整数分，见 BR-DEMO-02 | 已确认 |');
+    expect(impl).toContain('一跳引用（只列标题）：BR-DEMO-02 被引用的规则。');
+    expect(impl).toContain('动手前先读：`apps/h5/AGENTS.md`。');
+    expect(impl).not.toContain('嵌套规则正文');
+    expect(impl).toContain('交一次独立评审');
+    expect(impl).toContain(`pnpm exec eslint ${page}`);
+    // The new task is checked in its own work tree, by the trusted scripts.
+    expect(impl).toContain(` X1-20 --worktree '${repo}' --related`);
+    expect(impl).not.toContain('NotImplemented');
+    expect(impl).not.toContain('blocked_reason');
+
+    const review = brief('review');
+    expect(review).toContain('- 本轮阶段：review（评审对照（只读）');
+    expect(review).toContain(`- \`${page}\``);
+    expect(review).not.toContain('## 4. 步骤');
+
+    writeFiles(repo, { 'apps/h5/src/entries/app/pages/wallet/page.tsx': 'export {};\n' });
+    expect(brief('impl')).toContain('## 8. 输出');
+  },
+  CLI_TIMEOUT,
+);
 
 it('[approvals 300] over 96 KB, the failure output not counted, the one-hop references are listed by title and the notice names them; still over, it is written all the same', () => {
   const spec2 = bigSpec(10);

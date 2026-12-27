@@ -1,6 +1,7 @@
 // Risk level by path (规划/11 §1.2): default RV2, first match wins, whitelist in ops/risk-map.yaml.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { deliveryScope } from '../../lib/delivery.ts';
 import { globToRegExp, hasWildcard, matchesAny } from '../../lib/glob.ts';
 import { parseYamlLite } from '../../lib/yaml-lite.ts';
 import { classOfPath, covers } from './protected.ts';
@@ -111,6 +112,16 @@ function mayOverlap(rule: string, input: string): boolean {
   return a.startsWith(b) || b.startsWith(a);
 }
 
+/**
+ * The admin funds rules match a directory name at any depth, so by their literal prefix they
+ * overlap every admin page. They do not raise a glob that is a plain subtree (deliveryScope,
+ * CT-06flow); a withdrawals or adjustments file inside one is still RV2 as a changed file.
+ */
+const ADMIN_FUNDS_RULES: ReadonlySet<string> = new Set([
+  'apps/admin/src/**/{withdrawals,adjustments}/**',
+  'apps/admin/src/**/{withdrawals,adjustments}.*',
+]);
+
 function normalise(input: string): string {
   let p = input.normalize('NFC');
   while (p.startsWith('./')) p = p.slice(2);
@@ -121,7 +132,8 @@ function normalise(input: string): string {
  * Risk of one literal path (changed file) or one task glob.
  * - Literal path: the first matching rule wins; no match means RV2.
  * - Glob: the glob must lie entirely inside one rule to leave the default, and it takes the
- *   highest risk among all rules it may overlap, so a wide glob never lowers the level.
+ *   highest risk among all rules it may overlap, so a wide glob never lowers the level (the admin
+ *   funds rules do not overlap a plain subtree: ADMIN_FUNDS_RULES).
  */
 export function riskOfPath(input: string, map: RiskMap, cfg: ProtectedConfig): PathRisk {
   const path = normalise(input);
@@ -139,7 +151,9 @@ export function riskOfPath(input: string, map: RiskMap, cfg: ProtectedConfig): P
   const covering = map.rules.find((r) => covers(r.path, path));
   if (!covering) return { ...fallback, protected: prot };
   let chosen = covering;
+  const plain = deliveryScope([path]) !== 'strict';
   for (const rule of map.rules) {
+    if (plain && ADMIN_FUNDS_RULES.has(rule.path)) continue;
     if (mayOverlap(rule.path, path) && rank(rule.risk) > rank(chosen.risk)) chosen = rule;
   }
   return { path, risk: chosen.risk, rule: chosen.path, protected: prot };

@@ -3,18 +3,10 @@
 # - First match wins; a path that matches no rule is RV2.
 # - Every directory under apps/api/src/modules/* and packages/* must appear here
 #   (tools/guard/risk-map-coverage.ts fails otherwise).
-# - The 分工 table in the root AGENTS.md is generated from this file
-#   (node tools/guard/agents-table.ts --write); do not edit that table by hand.
-# - Columns (规划/11 §1.1; owner decision 2026-10-05, ops/approvals.yaml id 19): impl is always
-#   claude (a Claude subagent in the task worktree; its model is chosen at dispatch, not fixed in
-#   the repository, owner decision 2026-12-25, ops/approvals.yaml id 299); tester is
-#   codex where it was claude before (rule and acceptance tests written BEFORE the
-#   implementation and red first, through tools/agent/codex-run.sh impl --phase test); none
-#   stays none (docs, ledger); review is
-#   codex (a fresh read-only Codex session) for RV0 / RV1 and claude+codex for RV2 (a fresh
-#   read-only Codex session plus a fresh Claude subagent that is not the implementing one).
-#   The rule-test assets themselves (test/**, packages/testing/**, db/invariants/**) are mapped
-#   apart: impl codex (they are the test author's), review claude, risk unchanged.
+# - The AGENTS.md base risk table is generated with node tools/guard/agents-table.ts --write.
+# - impl, tester and review preserve the defaults for delegated work. One independent review
+#   (approval 27) replaces the former two reviewers. The new ordinary flow uses the actual
+#   implementer, with tests in the same task. See tools/lib/delivery.ts and planning §3.5.
 # Protected path, class 3 (规划/11 §4.4): changing this file needs owner approval.
 version: 1
 rules:
@@ -65,72 +57,72 @@ rules:
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # commission: 返利规则版本与报价（资金，规划/02 §4.1、规划/11 §1.1 资金行）为 RV2，分工同 union（B2-03e，2026-10-16）。
   - path: 'apps/api/src/modules/commission/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # ledger: 账本（资金，规划/02 §4.1、规划/11 §1.1 资金行）为 RV2，分工同 commission（B2-02a，2026-10-17）。
   - path: 'apps/api/src/modules/ledger/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # settlement: 订单类凭证编排与返利状态（资金，规划/02 §4.1、规划/11 §1.1 资金行）为 RV2，分工同 ledger（B2-04c，2026-10-20）。
   - path: 'apps/api/src/modules/settlement/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # payment: 收款基础设施（资金：收款分录与对账，规划/02 §4.1 payment 行、08 BR-PAY-07、规划/11 §1.1 资金行）为 RV2，分工同 ledger（B2-15g，2026-10-22）。
   - path: 'apps/api/src/modules/payment/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # payout: 提现单、冻结、打款与通道（资金，规划/02 §4.1 payout 行、规划/11 §1.1 资金行）为 RV2，分工同 ledger（B2-05a，2026-10-22）。
   - path: 'apps/api/src/modules/payout/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # orders: 订单同步、映射、归因与状态（订单归属，规划/02 §4.1、规划/11 §1.1 第 3 行）为 RV2，分工同 union（B1-08b，2026-10-17）。
   - path: 'apps/api/src/modules/orders/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # admin、content: 规划/11 §1.1 没有单列，按 §1.2「未列入白名单的任何路径」为 RV2；分工按 2026-10-05 改定的通则。
   - path: 'apps/api/src/modules/admin/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   - path: 'apps/api/src/modules/content/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # analytics：规划/11 §1.1 没有单列，按 §1.2 为 RV2，同 admin、content；存 user_id / device_id，注销处理见 C-36；D10-1529
   - path: 'apps/api/src/modules/analytics/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # linking: 归属（规划/11 §1.1 第 3 行：orders、linking、union）为 RV2，评审另加 Claude 新子代理。
   - path: 'apps/api/src/modules/linking/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # growth: 邀请关系与等级（归属：上级关系、等级日志）为 RV2，分工同 linking（B1-11o，2026-10-18）。
   - path: 'apps/api/src/modules/growth/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # catalog、parsing: 规划/11 §1.1 第 4 行「其他交易模块」为 RV1，分工同 identity、risk（2026-10-05 改定）。
   - path: 'apps/api/src/modules/catalog/**'
     risk: RV1
@@ -166,7 +158,7 @@ rules:
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # evals: Agent 评测框架（规划/02 §9.3、§16.2「公开库只放加载器、schema 与合成样例」；05 B3-01）。
   # 非资金、非归属，按规划/11 §1.1「Agent 服务」为 RV1；正式评测题与录制只在 rebate-private。
   - path: 'packages/evals/**'
@@ -181,12 +173,12 @@ rules:
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   - path: 'apps/admin/src/**/{withdrawals,adjustments}.*'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   - path: 'apps/admin/**'
     risk: RV1
     impl: claude
@@ -211,17 +203,17 @@ rules:
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   - path: 'packages/domain/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   - path: 'packages/db/**'
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   # Rule-test assets (class 1 of tools/guard/protected-paths.json) are written by the rule-test
   # author Codex and reviewed by the other model, Claude (the spec-test review by a fresh Claude
   # subagent, tools/agent/README.md §11); risk unchanged. db/invariants/** comes before db/**.
@@ -234,7 +226,7 @@ rules:
     risk: RV2
     impl: claude
     tester: codex
-    review: claude+codex
+    review: codex
   - path: 'packages/testing/**'
     risk: RV2
     impl: codex

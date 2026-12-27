@@ -16,6 +16,8 @@
 //     shells inside the task `paths`; anything else fails.
 // No evidence file, or a spec_commit that is not on base..head: the caller falls back to one
 // range from the base (the behaviour before this split; it fails closed on rule tests).
+import { sensitiveDiff } from '../../lib/delivery-diff.ts';
+import { deliveryProfile, isMixedPath } from '../../lib/delivery.ts';
 import { changedBetweenCommits, tryGit } from '../../lib/git.ts';
 import type { Change } from '../../lib/git.ts';
 import { matchesAny } from '../../lib/glob.ts';
@@ -67,6 +69,8 @@ export const REATTACH_EXTRA_PATHS: readonly string[] = [
  * The first funds or attribution path changed between `fork` and `head`, or null: MONEY_PATHS,
  * the money and attribution tests (isMoneyOrAttributionTest) and REATTACH_EXTRA_PATHS.
  * A change list that cannot be read counts as one (fail closed): the branch keeps the old rule.
+ * The one exception: every such path is a mixed file (isMixedPath), the whole branch is plain, and
+ * the content proves that only display values changed (sensitiveDiff).
  */
 function moneyPathChanged(dir: string, fork: string, head: string): string | null {
   let changes;
@@ -75,15 +79,15 @@ function moneyPathChanged(dir: string, fork: string, head: string): string | nul
   } catch {
     return '(the changes since the fork point cannot be listed)';
   }
-  for (const change of changes) {
-    for (const path of [change.path, change.oldPath]) {
-      if (path === undefined) continue;
-      if (isMoneyOrAttributionTest(path) || matchesAny(path.toLowerCase(), REATTACH_EXTRA_PATHS)) {
-        return path;
-      }
-    }
-  }
-  return null;
+  const paths = changes.flatMap((c) => (c.oldPath === undefined ? [c.path] : [c.path, c.oldPath]));
+  const money = paths.filter(
+    (p) => isMoneyOrAttributionTest(p) || matchesAny(p.toLowerCase(), REATTACH_EXTRA_PATHS),
+  );
+  const [first] = money;
+  if (first === undefined) return null;
+  if (!money.every(isMixedPath) || deliveryProfile(paths) === 'strict') return first;
+  const files = paths.map((path) => ({ path }));
+  return sensitiveDiff({ repo: dir, base: fork, head }, files).length === 0 ? null : first;
 }
 
 const NO_FORK = '(the branch and the base have no common ancestor)';

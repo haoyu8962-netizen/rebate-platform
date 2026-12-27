@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
+import { completedRefs } from '../ops/task.ts';
 import { checkWorkflows } from './check-workflows.ts';
 
 const REPO = resolve(import.meta.dirname, '../..');
@@ -592,6 +593,47 @@ it('[CT-06zzzv] verify-static runs node tools/ops/task.ts check with COULI_SPEC_
   expect(at).toBeGreaterThan(planning);
 });
 
+it('[CT-06flow] the one task ledger check compares completed tasks with the event base, with full history', () => {
+  const all = steps('verify-static');
+  const checks = all.filter((s) => (s.run ?? '').includes('tools/ops/task.ts'));
+  expect(checks.map((s) => s.run)).toEqual([
+    'node tools/ops/task.ts check --completed-since="$COMPLETED_SINCE"',
+  ]);
+  expect(expressionOf(checks[0]?.env['COMPLETED_SINCE'] ?? '')).toBe(
+    'github.event.pull_request.base.sha || github.event.before',
+  );
+  // The first checkout is the tested tree itself: the default ref (merge commit or pushed commit).
+  const checkout = all.find((s) => (s.uses ?? '').startsWith('actions/checkout@'));
+  expect(checkout?.with).toEqual({ 'fetch-depth': '0', 'persist-credentials': 'false' });
+});
+
+it.each([
+  { name: 'pull request base or push before', since: BASE_SHA },
+  { name: 'first push (all zeros)', since: '0'.repeat(40) },
+  { name: 'no base at all', since: '' },
+])('[CT-06flow] the task ledger check hands on the base and its exit code: $name', ({ since }) => {
+  const step = steps('verify-static').find((s) => s.name === 'Task ledger check');
+  const dir = join(SCRATCH, `ledger-check-${since.slice(0, 1)}`);
+  mkdirSync(join(dir, 'tools/ops'), { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{ "type": "module" }\n');
+  writeFileSync(
+    join(dir, 'tools/ops/task.ts'),
+    'console.log(JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = 1;\n',
+  );
+  const res = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', step?.run ?? ''], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: process.env['PATH'] ?? '', COMPLETED_SINCE: since },
+  });
+  expect(res.status, res.stderr).toBe(1);
+  expect(JSON.parse(res.stdout)).toEqual(['check', `--completed-since=${since}`]);
+});
+
+it('[CT-06flow] task.ts refuses an empty and an all-zero base, so the ledger check fails closed', () => {
+  expect(() => completedRefs(REPO, '')).toThrow(/invalid base/);
+  expect(() => completedRefs(REPO, '0'.repeat(40))).toThrow(/no merge base/);
+});
+
 // --- 4. ci-gate --------------------------------------------------------------------------------
 
 it('[CT-06zzzv] ci-gate needs ledger-only-detect besides every job it needed before', () => {
@@ -630,6 +672,10 @@ function gateValues(g: Gate): Record<string, string> {
     'needs.verify-reuse.outputs.reuse': g.reuse?.reuse ?? '',
     [`needs.${DETECT}.result`]: g.detect?.result ?? 'success',
     [`needs.${DETECT}.${ONLY_OUTPUT}`]: g.detect?.output ?? 'false',
+    // CT-06flow: no light front-end path in these cases (ci-frontend-workflow.test.ts has those).
+    [`needs.${DETECT}.outputs.frontend`]: 'false',
+    'needs.verify-reuse.outputs.delta': '',
+    'needs.verify-frontend.result': 'skipped',
   };
   for (const id of HEAVY) values[`needs.${id}.result`] = per[id] ?? heavyDefault;
   return values;
@@ -761,9 +807,11 @@ const GATE_CASES: [string, Gate, number][] = [
   ],
   ['a full run: everything success, only=true', { detect: ONLY_OK }, 0],
   [
-    'label event reuse: all sixteen verify jobs skipped, reuse success/true',
+    'push reuse: all seventeen verify jobs skipped, reuse success/true',
     {
-      detect: { result: 'success', output: 'false' },
+      event: 'push',
+      detect: { result: 'skipped', output: '' },
+      guard: 'skipped',
       reuse: { result: 'success', reuse: 'true' },
       heavy: 'skipped',
       static: 'skipped',
@@ -771,19 +819,20 @@ const GATE_CASES: [string, Gate, number][] = [
     0,
   ],
   [
-    'label event reuse with the detection failed: reuse still counts',
-    {
-      detect: { result: 'failure', output: '' },
-      reuse: { result: 'success', reuse: 'true' },
-      heavy: 'skipped',
-      static: 'skipped',
-    },
-    0,
-  ],
-  [
-    'reuse=true but verify-reuse failed: skipped jobs fail',
+    'pull_request: reuse never counts, even success/true',
     {
       detect: { result: 'success', output: 'false' },
+      reuse: { result: 'success', reuse: 'true' },
+      heavy: 'skipped',
+    },
+    1,
+  ],
+  [
+    'push: reuse=true but verify-reuse failed: skipped jobs fail',
+    {
+      event: 'push',
+      detect: { result: 'skipped', output: '' },
+      guard: 'skipped',
       reuse: { result: 'failure', reuse: 'true' },
       heavy: 'skipped',
       static: 'skipped',

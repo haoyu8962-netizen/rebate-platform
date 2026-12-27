@@ -1,8 +1,20 @@
 # tools/ops：编排脚本
 
-编排会话（Claude 主会话）用来推进任务的脚本：台账、在途状态与失败熔断、用量账本（只记账）、看板、任务书、交接、沙箱外验证。规则出处是规划仓库 `规划/11_开发协作与自主推进.md`（下称 11），本文件只写用法和现状。
+主会话从本次改动的行为开始。一个功能一个工作树和一张 PR，直接提交、推送、开 PR，合并时再核对依赖。先读规划/11 §3.5。
 
-本目录是保护路径第三类（11 §4.4）：改动要负责人确认。脚本一律从可信副本运行（11 §2.4），可信副本建好前就是主检出；从 `couli-runs/worktrees/<编号>` 下运行一律拒绝。
+1. 在 `task/<编号>` 分支写自己的 `ops/tasks/<编号>.yaml`。新普通功能用 `type: impl`，按实际写 `impl`，无单独测试作者写 `tester: none`。把配套测试直接列在 `paths`。无需另开登记和销账单。
+2. 从可信主干运行 `node tools/ops/delivery-plan.ts <编号> --worktree <工作树>`，提交前再核对实际文件与业务影响。普通展示要实看。普通功能同轮配套写测、一次独立评审。若影响敏感业务或改动超出范围，按严格流程走。
+3. 用受影响的测试验证本次行为，在 PR 中说明实测结果。按实际完成情况更新 `status`。新完成记录仍核验当前规划。同步 `SPEC_REF` 时只改受影响的在办任务，旧 `done` 和 `void` 保留验收版本。只在相同验证输入已有通过记录时复用。
+
+普通说明和单独登记可自检，登记后仍保持 `todo`。改页面条件、跳转或调用至少需要一次独立评审，即使文件名是 `texts/*.ts`。改权限、隐私或计费提示仍走严格档。前端组件单测用 `*.test.ts` 或 `*.test.tsx`，`test/spec/frontend` 的普通规则测试用 `*.test.ts`，浏览器测试用 `*.browser.test.ts` 或 `*.browser.test.tsx`。
+
+**在订单和联盟模块先看结果。** 只改订单页主标题、列设置或商品列的普通文字，可以自检。只换商品图片或店铺名读取的同类字段，来源、用途和计算不变，按普通功能处理。已有脱敏样例能判定对错时直接复用。无需按字段再写证明。后端仍跑完整远端验证。
+
+台账只写实际变动的文件。工具会核对前后两版，只有整份改动都能确认时才减免。改本地用户匹配、收款人、金额、发放资格或防重复逻辑，保留独立写测和最新主干复验。权限、隐私、敏感承诺、修改受保护测试或无法确认影响的改动仍走严格流程。
+
+以下状态、租约、任务书和派工记录供使用委派流程时查阅。普通任务无须先分配角色和申领派工次数。
+
+本目录是保护路径第三类。使用可信主干或工具副本检查任务分支，勿把待检查工作树中的脚本当成已生效的守卫。
 
 ## 1. 已有的脚本
 
@@ -10,7 +22,8 @@
 
 | 脚本 | 做什么 | 出处 |
 | --- | --- | --- |
-| `task.ts check [编号…]` | 校验 `ops/tasks/*.yaml`：字段、文件名；建议 ≤40 行，超过只在标准错误给一条 `notice:`、不影响退出码（2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条；此前是硬上限，下列各段的条数上限不变）（行数不计 `red_exempt` 段，该段单独 ≤ 300 条，CT-06t，CT-06zzzb 由 50 放到 150，CT-06zzzc 由 150 放到 300（D10-624）；`red_exempt_outside` 段同样不计、≤ 300 条，只能列 `test_paths` 内、受信根已存在且有 `red_exempt` 或 `red_exempt_rows` 声明的 `*.test.ts`，CT-06zzzc；`red_exempt_rows` 段同样不计、单独 ≤ 300 条，只能写 `test_paths` 内、受信根已存在的 `*.test.ts`，CT-06zzze；`modify_existing` 段同样不计、与 `red_exempt` 合计 ≤ 300 条，字段 file / test / reason（`flake_fix` / `tighten_only` / `rule_change` / `ruling_correction`）/ ruling（`D10-<数字>`）/ note（≥ 10 字），`reason: rule_change`（BR 改了、冻结用例跟着改，不再借 `tighten_only` 的名；CT-06zzzzw，D10-1299 ③）必须另写 `br`：非空、不重复的 BR 编号列表（`BR-<大写域>-<数字>`，数字后可带一个小写字母），每项都须在本任务 `refs` 里（由 `parseTaskFile` 核对，CT-06zzzzzb，D10-1356 ②：本命令把它作为台账读不出报一次 `modify_existing[<i>].br`，red-check、evidence-check 也整份拒读），另两种原因不得写 `br`；rule_change 可按新规则改期望值，但资金 / 归属用例的期望改动或削弱仍属 #24 四类，须负责人本人先确认（有 `br` 和裁定号也不行，D10-1356 ①）；证据要反向验证（`mutation`：实现改回旧规则，用例须变红），见 `tools/README.md`；`reason: ruling_correction`（裁定更正：冻结用例钉的是后来被推翻的编排裁定、依据在规划/02 或 04 的形状规则或 ADR、不在 08；CT-06zzzzzh，D10-1580 ②c / D10-1597）必须另写 `overturned`（被推翻的裁定 `D10-<数字>`，不得等于 `ruling`，`ruling` 写推翻它的裁定）与 `basis`（以 `规划/` 或 `docs/adr/` 开头的出处，如 `规划/02 §12.3`），不得写 `br`，另三种原因不得写这两项；`file` 是资金 / 归属用例（`tools/lib/task-file.ts` 的 `isMoneyOrAttributionTest`：MONEY_PATHS、`test/properties/**`、`test/replay/**`、`test/` 下目录段含资金 / 归属关键词）时由 `parseTaskFile` 整份拒读——这类用例仍只能走 rule_change 并由负责人本人确认（D10-1356）；其余校验与证据要求同 rule_change，证据另须与台账一致的 `overturned`、`basis`，见 `tools/README.md`；`file` 须是受信根已存在的第一类 `*.test.ts`：有规则测试作者时在 `test_paths` 内，`tester: none` 时在 `paths` 内（编排定夺 D10-701 第 2 轮：`tester: none` 的台账按本表规则不得有 `test_paths`，而只改冻结测试、不改实现的单（B2-09v、FU-B209R-FLAKE）恰是 `tester: none`、测试文件写在 `paths` 里；放开「tester none 不写 test_paths」会牵动 red-check 范围与路径守卫，所以改为按 `paths` 判，两种都另须落在第一类规则测试资产内；与 `red_exempt` 不同，`tester: none` 也可写，因为本段要打开的正是 evidence-check 的第一类只增，这类单的 spec_commit 就是主干），`test` 可写 `.each` / `.for` 展开后的单行标题（CT-06zzzk，D10-738 A；能否展开、表是否逐行相同由 red-check / evidence-check 判，见 `tools/README.md`），可选 `retitle_to` 写改标题后的完整名（CT-06zzzzr，D10-1278 ②；非空、不等于 `test`、两者 `[AC-…]` 编号序列逐字相同、同一文件里不与别条的 `test` / `retitle_to` 重名；只对普通块，位置与 describe 不变，见 `tools/README.md`），同一 (file, test) 不得重复、不得同时写在 `red_exempt` / `red_exempt_rows` 里，CT-06zzzg，见 `tools/README.md`）、编号前缀在 05 里存在、`refs` 存在且 `refs_hash` 与规划原文一致、依赖存在、RV2 的实现与规则测试作者不是同一家、契约任务列全生成物（见下文「契约生成物」）。`pnpm ops:task:check` | 11 §2.1 |
+| `delivery-plan.ts <编号> [--worktree <目录>] [--json]` | 根据任务范围与实际改动列出分档、验证和评审要求 | 11 §3.5 |
+| `task.ts check [编号…] [--completed-since <基线>]` | 后一选项在校验在办任务时一并复核本次新完成的记录。校验 `ops/tasks/*.yaml`：字段、文件名；建议 ≤40 行，超过只在标准错误给一条 `notice:`、不影响退出码（2026-12-25 负责人决定，`ops/approvals.yaml` 第 300 条；此前是硬上限，下列各段的条数上限不变）（行数不计 `red_exempt` 段，该段单独 ≤ 300 条，CT-06t，CT-06zzzb 由 50 放到 150，CT-06zzzc 由 150 放到 300（D10-624）；`red_exempt_outside` 段同样不计、≤ 300 条，只能列 `test_paths` 内、受信根已存在且有 `red_exempt` 或 `red_exempt_rows` 声明的 `*.test.ts`，CT-06zzzc；`red_exempt_rows` 段同样不计、单独 ≤ 300 条，只能写 `test_paths` 内、受信根已存在的 `*.test.ts`，CT-06zzze；`modify_existing` 段同样不计、与 `red_exempt` 合计 ≤ 300 条，字段 file / test / reason（`flake_fix` / `tighten_only` / `rule_change` / `ruling_correction`）/ ruling（`D10-<数字>`）/ note（≥ 10 字），`reason: rule_change`（BR 改了、冻结用例跟着改，不再借 `tighten_only` 的名；CT-06zzzzw，D10-1299 ③）必须另写 `br`：非空、不重复的 BR 编号列表（`BR-<大写域>-<数字>`，数字后可带一个小写字母），每项都须在本任务 `refs` 里（由 `parseTaskFile` 核对，CT-06zzzzzb，D10-1356 ②：本命令把它作为台账读不出报一次 `modify_existing[<i>].br`，red-check、evidence-check 也整份拒读），另两种原因不得写 `br`；rule_change 可按新规则改期望值，但资金 / 归属用例的期望改动或削弱仍属 #24 四类，须负责人本人先确认（有 `br` 和裁定号也不行，D10-1356 ①）；证据要反向验证（`mutation`：实现改回旧规则，用例须变红），见 `tools/README.md`；`reason: ruling_correction`（裁定更正：冻结用例钉的是后来被推翻的编排裁定、依据在规划/02 或 04 的形状规则或 ADR、不在 08；CT-06zzzzzh，D10-1580 ②c / D10-1597）必须另写 `overturned`（被推翻的裁定 `D10-<数字>`，不得等于 `ruling`，`ruling` 写推翻它的裁定）与 `basis`（以 `规划/` 或 `docs/adr/` 开头的出处，如 `规划/02 §12.3`），不得写 `br`，另三种原因不得写这两项；`file` 是资金 / 归属用例（`tools/lib/task-file.ts` 的 `isMoneyOrAttributionTest`：MONEY_PATHS、`test/properties/**`、`test/replay/**`、`test/` 下目录段含资金 / 归属关键词）时由 `parseTaskFile` 整份拒读——这类用例仍只能走 rule_change 并由负责人本人确认（D10-1356）；其余校验与证据要求同 rule_change，证据另须与台账一致的 `overturned`、`basis`，见 `tools/README.md`；`file` 须是受信根已存在的第一类 `*.test.ts`：有规则测试作者时在 `test_paths` 内，`tester: none` 时在 `paths` 内（编排定夺 D10-701 第 2 轮：`tester: none` 的台账按本表规则不得有 `test_paths`，而只改冻结测试、不改实现的单（B2-09v、FU-B209R-FLAKE）恰是 `tester: none`、测试文件写在 `paths` 里；放开「tester none 不写 test_paths」会牵动 red-check 范围与路径守卫，所以改为按 `paths` 判，两种都另须落在第一类规则测试资产内；与 `red_exempt` 不同，`tester: none` 也可写，因为本段要打开的正是 evidence-check 的第一类只增，这类单的 spec_commit 就是主干），`test` 可写 `.each` / `.for` 展开后的单行标题（CT-06zzzk，D10-738 A；能否展开、表是否逐行相同由 red-check / evidence-check 判，见 `tools/README.md`），可选 `retitle_to` 写改标题后的完整名（CT-06zzzzr，D10-1278 ②；非空、不等于 `test`、两者 `[AC-…]` 编号序列逐字相同、同一文件里不与别条的 `test` / `retitle_to` 重名；只对普通块，位置与 describe 不变，见 `tools/README.md`），同一 (file, test) 不得重复、不得同时写在 `red_exempt` / `red_exempt_rows` 里，CT-06zzzg，见 `tools/README.md`）、编号前缀在 05 里存在、`refs` 存在且 `refs_hash` 与规划原文一致、依赖存在、RV2 的实现与规则测试作者不是同一家、契约任务列全生成物（见下文「契约生成物」）。`pnpm ops:task:check` | 11 §2.1 |
 | `task.ts show <编号> --json` | 任务字段（平铺）加算出的 `risk`、`ask`、`risk_paths` | 11 §1.2 |
 | `task.ts hash <编号>` | 打印可直接粘贴的 `refs_hash` 段 | 11 §5.3 |
 | `state.ts get\|set\|claim\|release\|bump-attempt\|grant-attempt\|settle\|opus-run\|migrate <编号>`；`state.ts reconcile [--apply] [--done-only]` | 在途状态 `couli-runs/state/<编号>.json`（先写临时文件再改名）；领任务 `couli-runs/claims/<编号>/`，租约 20 分钟，`claim --renew` 续期，过期才能被别的会话接手。轮次与失败熔断见下文「轮次怎么计」「失败熔断」；`bump-attempt` 在熔断打开时退出 3；`grant-attempt` 由编排给一个计数器追加一轮，见「追加一轮」。`reconcile` 按台账收口在途状态，见下文「在途状态按台账收口」 | 11 §2.1、§2.2、§2.5 |
@@ -213,7 +226,7 @@ FU-STATE-HYGIENE，编排 D10-900。台账是事实来源，`couli-runs/state/` 
 - TODO(规划/11 §5.1): 交接、日志、备忘写进私有库 `rebate-private/ops-state/` — blocked on GitHub remote（私有库未建）。交接现在写在 `couli-runs/handoff/`
 - TODO(规划/11 §2.5): 重派退避（15、30、60 分钟）与超限后换家 / `blocked` 的处理 — blocked on `tick.sh`。`state.ts bump-attempt` / `settle` 只负责计数、结算与上限
 
-### 现在怎么手动走一轮（`tick.sh` 之前）
+### 严格档如何委派和核验
 
 1. `pnpm ops:status` 看就绪任务与失败熔断。
 2. 建 worktree `../couli-runs/worktrees/<编号>`（分支 `task/<编号>`）并在沙箱外 `pnpm install --frozen-lockfile`。
