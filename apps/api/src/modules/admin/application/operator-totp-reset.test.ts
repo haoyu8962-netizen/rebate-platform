@@ -194,6 +194,15 @@ it('[AC-B1-34t] disabled or unbound super admins do not block; the reset clears,
   );
 });
 
+it('[AC-B1-34x-UNIT#33] the voiding instant is taken when it is written: a token issued during the reset is older', async () => {
+  const f = setup([rows(row()), updated(1n)]);
+  f.appendAction.mockImplementationOnce(async () => {
+    f.clock.advanceMs(1_000);
+  });
+  expect(await f.useCase.reset(REQUEST)).toEqual({ kind: 'reset' });
+  expect(f.voidedAt()).toBe(f.clock.now().getTime());
+});
+
 it('[AC-B1-34t] a lost row_version race throws and rolls back before the audit', async () => {
   const f = setup([rows(row()), updated(0n)]);
   await expect(f.useCase.reset(REQUEST)).rejects.toThrow('locked account row not updated');
