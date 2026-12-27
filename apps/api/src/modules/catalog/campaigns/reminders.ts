@@ -224,32 +224,38 @@ export function createCampaignReminderScan(
     }>`SELECT pg_try_advisory_xact_lock(${key}::bigint) AS acquired`.execute(trx);
     if (lock.rows[0]?.acquired !== true) return;
     const app = trx.withSchema('app');
-    // The campaign is locked until the commit: it cannot be moved or hidden while its message is
-    // being written.
-    const row = await app
-      .selectFrom('campaign_reminders as r')
-      .innerJoin('campaigns as c', 'c.id', 'r.campaign_id')
-      .select(['r.app_id', 'r.user_id', 'c.title', 'c.start_at', 'c.end_at', 'c.hidden_reason'])
-      .where('r.id', '=', id)
-      .forShare('c')
+    const reminder = await app
+      .selectFrom('campaign_reminders')
+      .select(['app_id', 'user_id', 'campaign_id'])
+      .where('id', '=', id)
       .executeTakeFirst();
-    if (row === undefined) return;
+    if (reminder === undefined) return;
+    // Locked until the commit: the campaign cannot be moved or hidden while its message is being
+    // written.
+    const campaign = await app
+      .selectFrom('campaigns')
+      .select(['title', 'start_at', 'end_at', 'hidden_reason'])
+      .where('id', '=', reminder.campaign_id)
+      .forShare()
+      .executeTakeFirstOrThrow();
     // Judged now, not when the run began: the campaign may have moved, or ended meanwhile.
     const now = clock.now();
-    if (row.start_at.getTime() - REMIND_LEAD_MS > now.getTime()) return;
-    const late = expired(row, now);
+    if (campaign.start_at.getTime() - REMIND_LEAD_MS > now.getTime()) return;
+    const late = expired(campaign, now);
     if (!late && !on) return;
     const send =
-      !late && row.hidden_reason === null && (await reachable(trx, row.app_id, row.user_id));
+      !late &&
+      campaign.hidden_reason === null &&
+      (await reachable(trx, reminder.app_id, reminder.user_id));
     // The message before the delete: its foreign key locks the users row, which the account
     // deletion cleanup also takes before the reminders, so the two never deadlock.
     if (send) {
       await record(trx, {
-        appId: row.app_id,
-        userId: row.user_id,
+        appId: reminder.app_id,
+        userId: reminder.user_id,
         reminderId: id,
-        title: row.title,
-        startAt: row.start_at,
+        title: campaign.title,
+        startAt: campaign.start_at,
         now,
       });
     }
