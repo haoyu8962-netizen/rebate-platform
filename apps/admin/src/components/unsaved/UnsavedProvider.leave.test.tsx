@@ -120,3 +120,30 @@ it('[AC-F1-08cy-UNIT#4] 点离开时按当下地址算：地址已不是提问�
   await closed();
   expect(proceed).toHaveBeenCalledTimes(1);
 });
+
+it('[F1-08ck-UNIT#31] 页面自带的提问用自己的字，撤掉后回到通用的', async () => {
+  const own = { title: 'title', content: 'content', leave: 'leave', stay: 'stay' };
+  function OwnWords({ words }: { readonly words: boolean }): ReactElement {
+    useUnsavedFlag(true);
+    useUnsavedFlag(words, own);
+    const guard = useLeaveGuard();
+    return (
+      <button type="button" onClick={() => guard(vi.fn())}>
+        go
+      </button>
+    );
+  }
+  const shown = (words: boolean) => (
+    <UnsavedProvider>
+      <OwnWords words={words} />
+    </UnsavedProvider>
+  );
+  const { rerender } = render(shown(true));
+  await press(named('go'));
+  expect((await screen.findByRole('dialog')).textContent).toBe('titlecontentleavestay');
+  await press(named('stay'));
+  await closed();
+  rerender(shown(false));
+  await press(named('go'));
+  expect((await screen.findByRole('dialog')).textContent).toContain(t.content);
+});
