@@ -146,12 +146,12 @@ it('[AC-CT-24zzzz#7] 生成的五条 POST 路由分别使用约定的鉴权级�
   }
 });
 
-it('[AC-CT-24zzzz#8] 五个操作本单为 planned，契约标记与生成清单一致', () => {
+it('[AC-CT-24zzzz#8] 五个操作已由 B1-34x 实现：不再登记为 planned，也不在生成的 planned 清单', () => {
   for (const { id } of routes) {
     const entry = operations.find((item) => item.id === id);
-    const marker = entry?.op['x-implementation'];
-    const listed = plannedOperations.has(id);
-    expect({ listed, marker }, id).toEqual({ listed: true, marker: 'planned' });
+    expect(entry, id).toBeDefined();
+    expect(entry?.op, id).not.toHaveProperty('x-implementation');
+    expect(plannedOperations.has(id), id).toBe(false);
   }
 });
 
