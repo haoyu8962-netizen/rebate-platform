@@ -13,6 +13,7 @@ import {
   expectNumbered,
   numbers,
   PLACEHOLDER,
+  PLACEHOLDER_SINCE,
   runUp,
   upMigration,
   type VersionSeed,
@@ -129,7 +130,16 @@ it('[AC-B2-03zc#3] 同一 App 里 created_at 相同的空号也各有各的号',
 it('[AC-B2-03zc#3] 补号只写 version_no：版本的其他列、比例与预留表一字不变', async () => {
   await withRows(
     [
-      { id: PLACEHOLDER, appId: APP, no: null, createdAt: '2026-10-05T00:00:00.123456Z' },
+      // As older databases hold it: created in October, published and in effect since 2026-01-01.
+      // created_at differs from both, so copying it into either column would show.
+      {
+        id: PLACEHOLDER,
+        appId: APP,
+        no: null,
+        createdAt: '2026-10-05T00:00:00.123456Z',
+        effectiveFrom: PLACEHOLDER_SINCE,
+        publishedAt: PLACEHOLDER_SINCE,
+      },
       {
         id: id(52),
         appId: 'app_mixed',
