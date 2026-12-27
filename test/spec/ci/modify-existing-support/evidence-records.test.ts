@@ -217,19 +217,19 @@ it(
 );
 
 it(
-  '[CT-06zzzzzi#18] support entries apply only with the owner label owner-approved-<head 12>, as block entries',
+  '[CT-06zzzzzi#18] support entries apply from the ledger without an owner label, as block entries',
   () => {
     const dir = supportOnly();
     const head = branch(repo, 'label', { [SUPPORT]: SUPPORT_HEAD }, [goodRecord()]);
-    expect(check(repo, head, dir).problems).toEqual([]);
-    const local = check(repo, head, dir, 'none');
-    expect(local.ok).toBe(false);
-    expect(local.approval_wanted).toBe(true);
-    expect(problemsOf(local)).toContain(`owner-approved-${head.slice(0, 12)}`);
-    const other = check(repo, head, dir, 'other');
-    expect(other.ok).toBe(false);
-    expect(other.approval_wanted).toBe(true);
-    expect(problemsOf(other)).toContain('owner approval: no');
+    for (const approval of ['owner', 'none', 'other'] as const) {
+      const report = check(repo, head, dir, approval);
+      expect(report.problems, approval).toEqual([]);
+      expect(report, approval).toMatchObject({ ok: true, approval_wanted: true });
+    }
+    const undeclared = trusted('undeclared', ledger(null));
+    const refused = check(repo, head, undeclared, 'owner');
+    expect(refused.ok).toBe(false);
+    expect(problemsOf(refused)).toContain(SUPPORT);
   },
   SLOW,
 );
