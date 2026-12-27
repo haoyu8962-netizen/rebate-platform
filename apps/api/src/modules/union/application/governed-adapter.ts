@@ -47,6 +47,7 @@ import {
   isServerIdentity,
   UnionError,
   type CallCtx,
+  type ActivityConvertReq,
   type ShopConvertReq,
   type UnionAdapter,
   type UnionEndpoint,
@@ -172,6 +173,8 @@ export function governAdapter(
     taobaoShareCode,
     shortenTaobaoUrl,
     convertShop,
+    listActivities,
+    convertActivity,
   } = adapter;
   // B1-04zzt: the adapter's configured shop convert source, read once here.
   const shopConvertSources = adapter.shopConvertSources;
@@ -227,6 +230,22 @@ export function governAdapter(
           },
         }),
     ...(shopConvertSources === undefined ? {} : { shopConvertSources }),
+    // B1-38: the activity list is a traversal of idempotent reads, one token per upstream request.
+    ...(listActivities === undefined
+      ? {}
+      : { listActivities: (ctx: CallCtx) => listActivities.call(adapter, perRequestCtx(ctx)) }),
+    // B1-38: a venue promotion link is governed as the shop's: server-built identity, online, no retry.
+    ...(convertActivity === undefined
+      ? {}
+      : {
+          async convertActivity(req: ActivityConvertReq, identity: UnionIdentity, ctx: CallCtx) {
+            assertIdentity(identity, ctx, 'convertActivity');
+            const online: CallCtx = { ...ctx, purpose: 'online' };
+            return await run('write', online, (c) =>
+              convertActivity.call(adapter, req, identity, c),
+            );
+          },
+        }),
     ...(bindPublisher === undefined
       ? {}
       : {

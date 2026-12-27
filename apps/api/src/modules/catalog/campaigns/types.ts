@@ -1,0 +1,51 @@
+// B1-38: the shared types of the marketing campaigns (08 BR-WATCH-22, BR-ATTR-29; tables of
+// migration 0169). Storage and collection: store.ts, collect.ts; calendar: calendar.ts; reminders:
+// reminders.ts. Contract: getCampaignCalendar, listCampaigns, the campaign-reminders operations and
+// /admin/v1/campaigns; openCampaign is linking's, over CampaignOf.
+import type { DB } from '@couli/db';
+import type { Transaction } from 'kysely';
+import type { Platform, RegisteredPlatform } from '../../union/index.ts';
+
+/** Switches of the three functions (content's switch registry); on only for the JSON value true. */
+export const collectSwitch = (platform: RegisteredPlatform): string =>
+  `campaign.collect.enabled.${platform}`;
+export const openSwitch = (platform: RegisteredPlatform): string =>
+  `campaign.open.enabled.${platform}`;
+export const REMIND_SWITCH = 'campaign.remind.enabled';
+
+/** A reminder fires this long before the campaign's start_at. */
+export const REMIND_LEAD_MS = 10 * 60_000;
+
+/** What linking needs to enter one campaign's venue; hidden and unknown campaigns are null. */
+export interface CampaignForOpen {
+  readonly campaignId: string;
+  readonly platform: Platform;
+  /** null: shown in the calendar only, never enterable. */
+  readonly targetRef: string | null;
+  readonly startAt: Date;
+  readonly endAt: Date;
+}
+
+/** Read only, scoped by app; a campaign id that is no UUID is null without a query. */
+export type CampaignOf = (appId: string, campaignId: string) => Promise<CampaignForOpen | null>;
+
+/** One reminder that fires now. */
+export interface CampaignStarting {
+  readonly appId: string;
+  readonly userId: string;
+  /** Names the message's dedupe key: one reminder is told once. */
+  readonly reminderId: string;
+  readonly title: string;
+  readonly startAt: Date;
+  /** The injected Clock's instant of this scan. */
+  readonly now: Date;
+}
+
+/**
+ * Writes the in-app message of a starting campaign on the caller's transaction (notification's
+ * recordCampaignStartingMessage, injected by app.module). False when it was already written.
+ */
+export type RecordCampaignStarting = (
+  trx: Transaction<DB>,
+  input: CampaignStarting,
+) => Promise<boolean>;

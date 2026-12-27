@@ -75,6 +75,9 @@ import type {
   TaobaoPriceWarning,
 } from '../../domain/taobao-price.ts';
 import {
+  type ActivityConvertReq,
+  type ActivityConvertResult,
+  type UnionActivity,
   UnionError,
   type BindReq,
   type BindResult,
@@ -1452,6 +1455,22 @@ export class TaobaoUnionAdapter implements UnionAdapter {
     });
     // BR-PRICE-11：quoted_at 取收到响应后的注入时钟。
     return mapPrivilegeLink(data, this.#clock.now(), this.#warn);
+  }
+
+  /** B1-38 (BR-WATCH-22): the venues the union lists now. */
+  listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
+    void ctx;
+    return Promise.reject(new Error('NotImplemented'));
+  }
+
+  /** B1-38 (BR-ATTR-05, BR-ATTR-29): one venue's promotion link of the server-built identity. */
+  convertActivity(
+    req: ActivityConvertReq,
+    identity: UnionIdentity,
+    ctx: CallCtx,
+  ): Promise<ActivityConvertResult> {
+    void [req, identity, ctx];
+    return Promise.reject(new Error('NotImplemented'));
   }
 
   /** B1-04zzt: 大淘客 shop convert (see shop-convert.ts). */

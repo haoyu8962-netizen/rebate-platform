@@ -146,6 +146,9 @@ export type {
 } from './application/balance-adjusted-message.ts';
 export { recordBalanceAdjustedMessage } from './application/balance-adjusted-message-record.ts';
 export type { BalanceAdjustedRecordInput } from './application/balance-adjusted-message-record.ts';
+// B1-38: the CAMPAIGN_STARTING inbox message, written on the reminder scan's transaction.
+export { recordCampaignStartingMessage } from './application/campaign-starting-message.ts';
+export type { CampaignStartingRecordInput } from './application/campaign-starting-message.ts';
 // B2-02z: the BALANCE_CORRECTED inbox message of a balance recalculation (D10-2092 ⑤, D10-2097),
 // written on ledger's recalculation transaction. ledger never imports it: app.module hands it over.
 export { renderBalanceCorrectedMessage } from './application/balance-corrected-message.ts';

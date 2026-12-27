@@ -7,6 +7,9 @@
 // 不读 process.env、不读文件；client_secret 只在内存里参与签名。
 import type { Clock } from '../../../platform/index.ts';
 import {
+  type ActivityConvertReq,
+  type ActivityConvertResult,
+  type UnionActivity,
   UnionError,
   type CallCtx,
   type ConvertReq,
@@ -521,6 +524,22 @@ export class PddUnionAdapter implements UnionAdapter {
       ctx,
     );
     return mapConvertResult(envelope);
+  }
+
+  /** B1-38 (BR-WATCH-22): the venues the union lists now. */
+  listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
+    void ctx;
+    return Promise.reject(new Error('NotImplemented'));
+  }
+
+  /** B1-38 (BR-ATTR-05, BR-ATTR-29): one venue's promotion link of the server-built identity. */
+  convertActivity(
+    req: ActivityConvertReq,
+    identity: UnionIdentity,
+    ctx: CallCtx,
+  ): Promise<ActivityConvertResult> {
+    void [req, identity, ctx];
+    return Promise.reject(new Error('NotImplemented'));
   }
 
   /** member.authority.query：pid = identity.promotionSlot（备案按推广位分开，D-u3）；bind 为整数 1 才算已备案。 */

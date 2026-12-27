@@ -13,6 +13,9 @@
 // goods.query；内层 code 按端口细分（201 空结果、202 分页上限，410、411 识别不了）。
 import type { Clock } from '../../../platform/index.ts';
 import {
+  type ActivityConvertReq,
+  type ActivityConvertResult,
+  type UnionActivity,
   UnionError,
   type CallCtx,
   type ConvertReq,
@@ -448,6 +451,22 @@ export class JdUnionAdapter implements UnionAdapter {
       },
     );
     return mapJdConvertResult(inner);
+  }
+
+  /** B1-38 (BR-WATCH-22): the venues the union lists now. */
+  listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
+    void ctx;
+    return Promise.reject(new Error('NotImplemented'));
+  }
+
+  /** B1-38 (BR-ATTR-05, BR-ATTR-29): one venue's promotion link of the server-built identity. */
+  convertActivity(
+    req: ActivityConvertReq,
+    identity: UnionIdentity,
+    ctx: CallCtx,
+  ): Promise<ActivityConvertResult> {
+    void [req, identity, ctx];
+    return Promise.reject(new Error('NotImplemented'));
   }
 
   /**
