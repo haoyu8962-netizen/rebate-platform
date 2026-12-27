@@ -20,12 +20,12 @@
       "open_s0_s1": 0,
       "open_s2": 1,
       "round": 2,
-      "commit": "eb04dcc3166241f705e19b6ccd8918fd3a429662",
-      "note": "Read-only subagent of the implementing session with its own context, not the implementer's; not run through claude-run.sh, no meta.json. It checked the frozen case #18 (Codex wrote it): red on the old implementation, green on the new one, two mutants killed. r1: two S1 (undeclared blocks of a declared file changed before spec_commit; a file line hidden in a note), three S2, three S3, each tried end to end; all changed. r2: its samples run again, none gets through; one S2 left, .gitleaksignore is not a protected path (it was not before either)."
+      "commit": "c71c73aa80479dc95e0cc32c7edb2a95bfa3c562",
+      "note": "Read-only subagent of the implementing session with its own context, not the implementer's; not run through claude-run.sh, no meta.json. It checked the frozen case #18 (Codex wrote it): red on the old implementation, green on the new one, two mutants killed. r1: two S1 (undeclared blocks of a declared file changed before spec_commit; a file line hidden in a note), three S2, three S3, each tried end to end; all changed. r2: its samples run again, none gets through; one S2 left, .gitleaksignore is not a protected path (it was not before either). Reviewed as eb04dcc31, the same change before the rebase; after it only the type of an unused field, evidence and ledger text changed."
     }
   ],
   "task": "CT-06zzzzzzzzd",
-  "spec_commit": "3b8f6b2e0845aadde4a8b368452c30e455b6abac",
+  "spec_commit": "59070f8d7ec4c4d177896f5f1ab06c06b7be9c7f",
   "spec_ref": "93c87f72a4d4137dcb2dd202da0a0ce4b746e42c",
   "red_tests": [],
   "runs": [],
@@ -56,8 +56,8 @@
     "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
     "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
     "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
-    "test/spec": "78b4b685a56996d5e4ae47b4f3bfd65743b7d0c3",
-    "specs": "476290584686ce3009803ff632a356fd7bc19d02"
+    "test/spec": "d52e69dffd048992ee60ca18fbc8c9500a962ebd",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
   },
   "longrun": {
     "mode": "required-check",
