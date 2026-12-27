@@ -32,14 +32,23 @@ function run(env: Record<string, string>) {
   return { status: child.status, output: child.stdout + child.stderr };
 }
 
-it.each(['local', 'test'])(
+it.each(['local', 'test', 'staging'])(
   '[AC-B1-34x#27] %s 引导命令可直接创建关闭两步验证的首个超管，无须绑定或输入动态码',
   async (env) => {
     const database = await createTestDatabase();
     const url = database.urlFor('couli_app');
     const db = createDb({ connectionString: url }).withSchema('app');
     try {
-      const child = run({ ...h.env, APP_ENV: env, DATABASE_URL: url });
+      const config = { ...h.env, APP_ENV: env, DATABASE_URL: url };
+      if (env === 'staging') {
+        // 字段加密沿用夹具的本地密钥。建号不会读取独立的历史身份密钥环。
+        Object.assign(config, {
+          PRIOR_IDENTITY_KEY_PROVIDER: 'kms',
+          PRIOR_IDENTITY_KEYRING_FILE: '/not-opened/test-prior-keyring.json',
+        });
+        expect(loadConfig(config).appEnv).toBe('staging');
+      }
+      const child = run(config);
       expect(child.status).toBe(0);
       expect(child.output).not.toMatch(/otpauth:|输入.*动态码/);
       const users = await db.selectFrom('admin_users').selectAll().execute();
