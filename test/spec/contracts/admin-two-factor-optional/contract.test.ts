@@ -196,6 +196,8 @@ it('[AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话
   expect(op?.['x-error-codes']).toEqual(expect.arrayContaining([10001]));
   const response = resolve(object(op?.responses)['200']);
   expect(jsonSchema(response).$ref).toBe('#/components/schemas/AdminSessionResponse');
+  expect(op?.['x-error-codes']).toContain(10009);
+  expect(schema.additionalProperties).toBe(false);
 });
 
 it.each([
@@ -208,11 +210,38 @@ it.each([
   const property = resolve(object(schema.properties)[field]);
   expect(property.type).toBe('boolean');
   expect(schema.required ?? []).not.toContain(field);
+  expect(property.enum).toStrictEqual([true]);
 });
 
-it('[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证', () => {
+it('[AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证', async () => {
   const { codes } = yaml('contracts/error-codes.yaml');
   const entries = Array.isArray(codes) ? codes.map(object) : [];
   const entry = entries.find((item) => item.code === 50301);
   expect(entry?.meaning).toEqual(expect.stringContaining('两步验证'));
+  expect(entry?.retry_kind).toBe('later');
+  expect(entry?.retry_kind_by_operation).toStrictEqual({
+    adminDisableMyTwoFactor: 'never',
+    adminDisableAdminTwoFactor: 'never',
+  });
+  const { errorCodes, errorRetryKindByOperation } =
+    await import('../../../../packages/contracts-ts/src/error-codes.gen.ts');
+  expect(errorCodes[50301].retry_kind).toBe(entry?.retry_kind);
+  expect(errorRetryKindByOperation[50301]).toStrictEqual(entry?.retry_kind_by_operation);
+
+  for (const { id } of strict) {
+    const op = operations.find((item) => item.id === id)?.op;
+    const examples = Object.values(object(op?.responses)).flatMap((response) => {
+      const media = object(object(resolve(response).content)['application/json']);
+      const named = Object.values(object(media.examples)).map((item) => resolve(item).value);
+      return [media.example, ...named].map(object).filter((example) => example.code === 50301);
+    });
+    expect(examples.length, id).toBeGreaterThan(0);
+    for (const example of examples) expect(example, id).not.toHaveProperty('data');
+  }
+
+  for (const { id } of unmarked) {
+    const op = operations.find((item) => item.id === id)?.op;
+    expect(op?.['x-error-codes'], id).toBeInstanceOf(Array);
+    expect(op?.['x-error-codes'], id).not.toContain(50301);
+  }
 });
