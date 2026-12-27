@@ -1,0 +1,35 @@
+{
+  "task": "CT-06flow",
+  "risk_note": "CT-06flow. 规划/11 §3.5、§7.3 第 29 项。仅修改协作规则、可信检查工具和相邻单测，未改应用、业务规则或冻结用例。新任务按行为分档，旧任务保留约定，受保护改动仍需完整验证。复用仅限已通过的相同业务输入。普通页面仍须人工判断实际影响，工具只识别可确定的差异。Claude Opus 实现，独立 Codex 复评。工具任务无单独规则测试提交，以基线作 spec_commit。CI 工具测试 833 项、已有 CI 规则测试 625 项、交付分档等定向测试 314 项、21 个场景回放通过。完整验证以本 PR 真实运行的检查为准。",
+  "spec_commit": "a16f6372cb3fc7ae33b4f618d33dd93f256f19d9",
+  "spec_ref": "7ba83995f4c8374b0729237294fbfff485012c38",
+  "red_tests": [],
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "独立只读 Codex 评审完成七项清单。首轮发现五项 S1，涉及测试收集、并发改写验收版本、展示文件中的逻辑、权限和计费提示、既定分工降级。第二轮核实 S1 均已修复。第三轮核对剩余的测试范围、工作树命令、文案判定、标签移除和 CI 复用。无未解决项。主会话另行执行验证。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "d52e69dffd048992ee60ca18fbc8c9500a962ebd",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
