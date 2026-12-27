@@ -131,8 +131,10 @@ describe('ops/approvals.yaml of this repository', () => {
       // 2026-12-25 on slimming the collaboration rules (planning a681290, couli#193); row 25, no
       // model name fixed in the repository, advised sizes and rounds granted by the orchestrator,
       // is ids 299 and 300 (owner 2026-12-25; they said row 18 until the numbers collided);
-      // row 18, no approval label, is id 303; row 26, lighter small tasks, is id 304.
-      expect(approval.row).toBeLessThanOrEqual(26);
+      // row 18, no approval label, is id 303; row 26, lighter small tasks, is id 304; row 27 is
+      // the planning repository's (no entry here); row 28, the rule-test commit descends from
+      // the fork point, is id 305 (owner 2026-12-27).
+      expect(approval.row).toBeLessThanOrEqual(28);
       expect(approval.note).not.toBe('');
     }
   });
