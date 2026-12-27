@@ -161,8 +161,8 @@ const mappings: { problem: Problem; failed: number[] }[] = [
   { problem: { code: 'missing_rule', ...rule }, failed: [1] },
   { problem: { code: 'duplicate_rule', ...rule }, failed: [1] },
   { problem: { code: 'unknown_platform', ...rule, platform: 'meituan' }, failed: [1] },
-  // 只有平台编码，无法区分规则和预留时，两项都要标出。
-  { problem: { code: 'unknown_platform', platform: 'meituan' }, failed: [1, 2] },
+  // 按 AdminCommissionRuleProblem 契约，规则行问题总带 level 和 order_type，只有 platform 的 unknown_platform 属于预留行。
+  { problem: { code: 'unknown_platform', platform: 'meituan' }, failed: [2] },
   { problem: { code: 'missing_reserve', platform: 'jd' }, failed: [2] },
   { problem: { code: 'duplicate_reserve', platform: 'jd' }, failed: [2] },
   { problem: { code: 'ratio_out_of_range', ...rule }, failed: [3] },
