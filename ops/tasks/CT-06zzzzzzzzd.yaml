@@ -11,6 +11,8 @@ type: guard-change
 # (5) 判断只有一份：tools/guard/lib/declared-release.mjs；protected-paths.yml 内嵌逐字副本，protected-sync 核对。
 # 不做：独立评审、RV2 证据文件、必过检查、先红、迁移号连号、密钥扫描都不变。冻结用例按文件登记（第 26 项另一半）另开一张。
 # 仍先问负责人的四类（金额与订单归属规则、放宽密钥扫描、删除或削弱资金测试、生产环境）除 .gitleaks.toml 外没有脚本拦，靠评审核对。
+# tester 写 none：没有新增规则测试；唯一一条冻结用例由 Codex 改，另一家只读复核并反向验证（见 modify_existing）。
+# 台账先不写 protected_paths：基线上的旧解析器不认这个字段，合并后的新任务才写。
 # 本 PR 由基线上的旧门禁判，合并前仍要最后加一次标签。
 refs: []
 refs_hash: {}
@@ -26,10 +28,9 @@ paths:
   - 'docs/README.md'
   - 'ops/approvals.yaml'
   - 'ops/evidence/README.md'
-test_paths:
   - 'test/spec/ci/modify-existing-support/evidence-records.test.ts'
 impl: claude
-tester: codex
+tester: none
 accept:
   - 'pnpm verify:fast'
 modify_existing:
