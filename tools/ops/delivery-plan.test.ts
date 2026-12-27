@@ -2,6 +2,18 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it } from 'vitest';
+import {
+  MAPPING,
+  MAPPING_MONEY,
+  MAPPING_NEXT,
+  MAPPING_TEST,
+  MAPPING_TEXT,
+  ORDERS,
+  ORDERS_MONEY,
+  ORDERS_NEXT,
+  ORDERS_TEXT,
+  UNION,
+} from '../lib/mixed.test-kit.ts';
 import { repoRoot } from '../lib/paths.ts';
 import { checksOf, deliveryPlan, renderPlan } from './delivery-plan.ts';
 import type { DeliveryPlan } from './delivery-plan.ts';
@@ -761,6 +773,60 @@ it(
       inTree(`pnpm exec eslint ${HELP}/page.tsx`),
       verifyCommand(),
     ]);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[CT-06flow] a union mapping that only reads another display field is ordinary, in the work tree and committed',
+  () => {
+    onMain({ [MAPPING]: MAPPING_TEXT }, true);
+    const scope = { paths: `\n  - '${MAPPING}'\n  - '${MAPPING_TEST}'` };
+    branchLedger(scope);
+    // The narrow ledger is a first answer only.
+    expect(plan()).toMatchObject({ risk: 'RV1', delivery: { tier: 'ordinary', actual: null } });
+    writeFiles(root, { [MAPPING]: MAPPING_NEXT, [MAPPING_TEST]: "it('reads', () => {});\n" });
+    const expected = {
+      risk: 'RV1',
+      delivery: {
+        tier: 'ordinary',
+        actual: 'ordinary',
+        review: 'independent',
+        browser_check: false,
+        reasons: [],
+      },
+    };
+    expect(plan()).toMatchObject(expected);
+    fixtureGit(root, ['add', '-A']);
+    fixtureGit(root, ['commit', '-q', '-m', 'mapping']);
+    expect(plan()).toMatchObject(expected);
+
+    // Money beside it, a rule-test author or a strict file: strict and RV2 again.
+    const strict = { risk: 'RV2', delivery: { tier: 'strict', deliverable: false } };
+    writeFiles(root, { [MAPPING]: MAPPING_MONEY });
+    expect(plan()).toMatchObject(strict);
+    writeFiles(root, { [MAPPING]: MAPPING_NEXT });
+    branchLedger({ ...scope, tester: 'codex' });
+    expect(plan()).toMatchObject(strict);
+    branchLedger(scope);
+    writeFiles(root, { [`${UNION}/orders.ts`]: 'export {};\n' });
+    expect(plan()).toMatchObject(strict);
+  },
+  CLI_TIMEOUT,
+);
+
+it(
+  '[CT-06flow] plain wording of the order dictionary needs no reviewer; a funds text is strict',
+  () => {
+    onMain({ [ORDERS]: ORDERS_TEXT }, true);
+    branchLedger({ paths: `\n  - '${ORDERS}'` });
+    writeFiles(root, { [ORDERS]: ORDERS_NEXT });
+    expect(plan()).toMatchObject({
+      risk: 'RV1',
+      delivery: { tier: 'presentation', review: 'none', browser_check: true, reasons: [] },
+    });
+    writeFiles(root, { [ORDERS]: ORDERS_MONEY });
+    expect(plan()).toMatchObject({ risk: 'RV2', delivery: { tier: 'strict' } });
   },
   CLI_TIMEOUT,
 );

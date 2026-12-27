@@ -1737,9 +1737,10 @@ jobs:
     # the path, or its content speaks for itself (tools/guard/lib/declared-release.mjs, the same
     # rule as the protected-paths workflow); every other guard still fails.
     # Task branches (owner decision 2026-10-02, ops/approvals.yaml id 14): the path guard starts
-    # at the spec_commit of ops/evidence/<id>.json once it is verified to lie between the base and
-    # the head; the commits before it are checked as the rule-test author's (path-guard-author).
-    # Without a usable spec_commit it starts at the base, as before.
+    # at the spec_commit in ops/evidence/<id>.json once verified between the fork point and head.
+    # The earlier range is checked as the rule-test author's (path-guard-author). Without a usable
+    # spec_commit the guard checks from the fork. Funds and attribution changes require the latest
+    # base in both cases. Proven display-only changes follow the ordinary rule (spec-base.ts).
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15

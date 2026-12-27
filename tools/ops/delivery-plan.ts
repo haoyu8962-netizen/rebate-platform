@@ -43,6 +43,7 @@ import { loadRiskMap, riskOfPaths } from '../guard/lib/risk.ts';
 import { isLooksOnly, sensitiveDiff } from '../lib/delivery-diff.ts';
 import {
   deliveryProfile,
+  isMixedPath,
   isPlainCompanion,
   isPlainDocumentation,
   isPlainSource,
@@ -336,9 +337,15 @@ export function deliveryPlan(
     // Narrower paths on the branch do not lower the risk main agreed.
     ...agreedStrict.flatMap((l) => l.paths),
   ];
+  // A mixed file is RV1 while nothing is against the task: its change, once there, was proven to be
+  // display only (sensitiveDiff). With any reason it counts by its path.
+  const byPath = reasons.length > 0 ? counted : counted.filter((p) => !isMixedPath(p));
   let risk: RiskLevel = 'RV2';
   try {
-    risk = riskOfPaths(counted, loadRiskMap(gates), cfg).risk;
+    // Read even when only mixed files are left: an unreadable map makes any task strict.
+    const riskMap = loadRiskMap(gates);
+    risk =
+      byPath.length === 0 && counted.length > 0 ? 'RV1' : riskOfPaths(byPath, riskMap, cfg).risk;
   } catch (err) {
     reasons.push(`风险级算不出：${err instanceof Error ? err.message : String(err)}`);
   }

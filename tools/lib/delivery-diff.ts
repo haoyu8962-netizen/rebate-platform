@@ -3,12 +3,15 @@
 // frontend-only.ts. It can only make a change strict: no finding is no proof that the behaviour is
 // harmless, which stays for the review.
 //
+// A file that also holds funds or orders (isMixedPath) is judged the other way round: it is a
+// finding unless both sides are the same but for display values (displayCode).
+//
 // Reads through git (no external diff, no text conversion) between fixed commits, or between a
 // commit and the work tree; untracked files are read directly, never through a symbolic link.
 // Nothing of the change is executed. Whatever cannot be read as a plain regular file is a finding.
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { hasStrictName, isPlainSource } from './delivery.ts';
+import { hasStrictName, isMixedPath, isPlainSource } from './delivery.ts';
 import { tryGit } from './git.ts';
 
 /** `head: null` is the work tree. */
@@ -63,7 +66,7 @@ const SIGNALS: readonly (readonly [string, readonly RegExp[]])[] = [
       /step[_-]?up|\btotp\b|\botp\b|captcha|real_?name|id_?card|principal/i,
       /(?:verify|check)_?identity|identity_?(?:verif|check)|\b(?:login|logout|sign_?in|sign_?out)\b/i,
       /(?:access|admin|csrf|refresh|session)_?token|\bgetToken\b|\bAuthorization\b/i,
-      /实名|身份(?:证|校验|验证)|验证码|动态码/,
+      /实名|身份(?:证|校验|验证)|验证码|动态码|登录|免登(?!记)/,
     ],
   ],
   [
@@ -77,7 +80,7 @@ const SIGNALS: readonly (readonly [string, readonly RegExp[]])[] = [
     '收款与提现',
     [
       /withdraw(?!n(?![a-z]))|payout|payment|refund|pay_?order|bank_?(?:account|card)|wallet/i,
-      /提现|打款|收款|付款|退款|到账|入账|钱包/,
+      /提现|打款|收款|付款|退款|到账|入账|钱包|(?<!往)返还/,
     ],
   ],
   [
@@ -92,7 +95,8 @@ const SIGNALS: readonly (readonly [string, readonly RegExp[]])[] = [
     [
       /amount|money|yuan|(?:^|[^a-z])fen(?![a-z])/i,
       /[a-z]Fen\b|balance_|_balance|[a-z]Balance(?![a-z])/,
-      /金额|余额|[¥￥]|\d\s*元/,
+      // Not 安全额度 or 完全额外.
+      /金额|余额|(?<![安完])全额|[¥￥]|\d\s*元/,
     ],
   ],
   [
@@ -231,11 +235,15 @@ function selectorOf(lines: readonly Line[], i: number): string {
   return text;
 }
 
-function signalsOf(path: string, lines: readonly Line[]): string[] {
-  if (path.endsWith('.png')) return [];
+function assertText(lines: readonly Line[]): void {
   if (lines.some((l) => l.text.includes('\0') || l.text.includes('\uFFFD'))) {
     throw new Error('不是文本');
   }
+}
+
+function signalsOf(path: string, lines: readonly Line[]): string[] {
+  if (path.endsWith('.png')) return [];
+  assertText(lines);
   if (path.endsWith('.css')) {
     const sensitive = lines.some((line, i) => {
       if (line.side === ' ') return false;
@@ -381,9 +389,80 @@ export function isLooksOnly(range: DiffRange, files: readonly DiffFile[]): boole
 }
 
 /**
+ * A display target read directly from one upstream field, the whole line. The field name is made of
+ * the words of its own kind only, so no user, owner, price or id field fits.
+ */
+const DISPLAY_READS: readonly RegExp[] = [
+  /^(\s+main_image_url: field\(\w+, ')(?:(?:goods|item|product|main|white|small)_)*(?:image|img|pict|pic|thumbnail|thumb)_url('\),)$/,
+  /^(\s+image_urls: field\(\w+, ')(?:(?:goods|item|product|main|white|small)_)*(?:image|img|pict|pic|thumbnail|thumb|gallery)_urls('\),)$/,
+  /^(\s+\.\.\.shopNameField\(field\((?:\w+|recordField\(\w+, '\w+'\)), ')(?:shop|mall|store)_?(?:[Nn]ame|[Tt]itle)('\)\),)$/,
+];
+/**
+ * The display places of a dictionary, the whole line: its main title, its column settings and its
+ * product column. The place decides, not the words: any text of Chinese characters only fits, so
+ * no digit, sign, space, link or expression does.
+ */
+const TITLE_LINE = /^( {2}(?:title|columnSettings): '| {4}product: ')\p{Script=Han}+(',)$/u;
+const DICTIONARY = /^export const \w+ = \{$/;
+/** What SIGNALS leaves out because it is ordinary elsewhere: here it may state a fact of an order. */
+const ORDER_CLAIM = /状态|[已未待]|用户|确认|支付|转账|百分|[佣元价钱赚]/;
+
+/** The line that opens the block of line `i`: the nearest one above with less indentation. */
+function ownerOf(side: readonly string[], i: number): number {
+  const indent = (k: number): number => (side[k] ?? '').search(/\S/);
+  let k = i - 1;
+  while (k >= 0 && (indent(k) === -1 || indent(k) >= indent(i))) k -= 1;
+  return k;
+}
+
+/** Whether a TITLE_LINE stands directly in a dictionary, or a column directly in its `columns`. */
+function isDisplayPlace(side: readonly string[], i: number): boolean {
+  let owner = ownerOf(side, i);
+  if (side[i]?.startsWith('    ') === true) {
+    if (side[owner] !== '  columns: {') return false;
+    owner = ownerOf(side, owner);
+  }
+  return DICTIONARY.test(side[owner] ?? '');
+}
+
+/** Line `i` of one side with its replaceable display value as `#`; any other line as it is. */
+function displayCode(path: string, side: readonly string[], i: number): string {
+  const line = side[i] ?? '';
+  if (path.startsWith('apps/api/')) {
+    return DISPLAY_READS.reduce((text, read) => text.replace(read, '$1#$2'), line);
+  }
+  if (!TITLE_LINE.test(line) || !isDisplayPlace(side, i)) return line;
+  const sensitive =
+    ORDER_CLAIM.test(line) || SIGNALS.some(([, signs]) => signs.some((s) => s.test(line)));
+  return sensitive ? line : line.replace(TITLE_LINE, '$1#$2');
+}
+
+/**
+ * Why a mixed file (isMixedPath) is not proven plain. A test must be new. In a source at least one
+ * display value is replaced and every other line, comments and spacing included, stays as it is.
+ * A line with an unpaired backtick, on either side, may put the lines below it inside a template.
+ */
+function unprovenOf(path: string, lines: readonly Line[]): string[] {
+  if (!isPlainSource(path)) {
+    return lines.some((l) => l.side !== '+') ? ['改动了已有测试'] : [];
+  }
+  assertText(lines);
+  const sideOf = (other: string): string[] =>
+    lines.flatMap((l) => (l.side === other ? [] : [l.text]));
+  const [before, after] = [sideOf('+'), sideOf('-')];
+  const codeOfSide = (side: string[]): string =>
+    side.map((_, i) => displayCode(path, side, i)).join('\n');
+  const proven =
+    before.join('\n') !== after.join('\n') &&
+    codeOfSide(before) === codeOfSide(after) &&
+    lines.every((l) => l.text.split('`').length % 2 === 1);
+  return proven ? [] : ['不能确认只改了展示内容'];
+}
+
+/**
  * Why the content of these changed files is not plain, one entry per file; [] when nothing was
  * found. Every file must be a readable regular file; only application code (isPlainSource) is
- * searched for signs, a test may name what it likes.
+ * searched for signs, a test may name what it likes. A mixed file needs proof (unprovenOf).
  */
 export function sensitiveDiff(range: DiffRange, files: readonly DiffFile[]): string[] {
   return files.flatMap((file) => {
@@ -391,7 +470,8 @@ export function sensitiveDiff(range: DiffRange, files: readonly DiffFile[]): str
     let found: string[];
     try {
       const lines = linesOf(range, file);
-      found = isPlainSource(path) ? signalsOf(path, lines) : [];
+      if (isMixedPath(path)) found = unprovenOf(path, lines);
+      else found = isPlainSource(path) ? signalsOf(path, lines) : [];
     } catch (err) {
       found = [`无法核对：${err instanceof Error ? err.message : String(err)}`];
     }

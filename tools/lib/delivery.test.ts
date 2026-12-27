@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   deliveryProfile,
   deliveryScope,
+  isMixedPath,
   isPlainCompanion,
   isPlainDocumentation,
   isPlainSource,
@@ -422,6 +423,47 @@ it('deliveryScope takes a plain subtree and refuses wide or unclear globs', () =
     expect(deliveryScope([PAGE, glob]), glob).toBe('strict');
   }
   expect(deliveryScope([])).toBe('strict');
+});
+
+it('mixed files are candidates by their exact name only, and stay strict business', () => {
+  const UNION = 'apps/api/src/modules/union/infra';
+  const ORDERS = 'apps/admin/src/texts/orders.ts';
+  for (const [path, kind] of [
+    [ORDERS, 'presentation'],
+    [`${UNION}/pdd/goods.ts`, 'ordinary'],
+    [`${UNION}/jd/goods.ts`, 'ordinary'],
+    [`${UNION}/taobao/goods.ts`, 'ordinary'],
+  ] as const) {
+    expect(isMixedPath(path), path).toBe(true);
+    expect(isStrictBusiness(path), path).toBe(true);
+    expect(deliveryScope([path]), path).toBe(kind);
+    expect(deliveryProfile([path, `${UNION}/pdd/goods-image.test.ts`]), path).toBe(kind);
+    expect(deliveryProfile([path, `${UNION}/pdd/orders.ts`]), path).toBe('strict');
+  }
+  const tests = [
+    `${UNION}/pdd/goods-image.test.ts`,
+    'apps/admin/src/pages/orders/title.test.tsx',
+    'apps/admin/src/texts/orders.test.ts',
+  ];
+  for (const path of tests) expect(isPlainCompanion(path, 'F1-10ha'), path).toBe(true);
+  expect(deliveryProfile(tests)).toBe('strict');
+  for (const path of [
+    `${UNION}/**`,
+    `${UNION}/pdd/**`,
+    `${UNION}/pdd/orders.ts`,
+    `${UNION}/pdd/orders.test.ts`,
+    `${UNION}/pdd/goods.int.test.ts`,
+    `${UNION}/demo/goods.ts`,
+    'apps/api/src/modules/union/domain/types.ts',
+    'apps/admin/src/pages/orders/**',
+    'apps/admin/src/pages/orders/model.ts',
+    'apps/admin/src/pages/orders/a.int.test.ts',
+    'apps/admin/src/texts/pay-orders.ts',
+    'test/spec/union/pdd-images/mapping.test.ts',
+  ]) {
+    expect(isMixedPath(path), path).toBe(false);
+    expect(deliveryScope([ORDERS, path]), path).toBe('strict');
+  }
 });
 
 it('isStrictBusiness knows the dangerous businesses by place and by name', () => {

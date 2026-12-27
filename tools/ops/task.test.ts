@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { loadProtected } from '../guard/lib/protected.ts';
+import { loadRiskMap, riskOfPaths } from '../guard/lib/risk.ts';
+import { MAPPING, MAPPING_TEST, UNION } from '../lib/mixed.test-kit.ts';
+import { repoRoot } from '../lib/paths.ts';
 import { listTaskIds, loadTask } from '../lib/task-file.ts';
 import { ruleHash, findRuleInText } from './spec.ts';
 import {
@@ -1770,6 +1774,58 @@ it('[CT-06flow] a plain impl task may name either model and tester: none; sensit
     // A rule-test author keeps the split of the strict flow.
     expect(check({ tester: 'claude' })).toContain('impl: must be claude');
     expect(taskDelivery(loadTask('X1-01', own))).toBe('strict');
+  } finally {
+    removeDir(own);
+  }
+});
+
+it('[CT-06flow] by the real risk map a mixed mapping and its new test need no rule-test author; anything wider does', () => {
+  const map = loadRiskMap(repoRoot());
+  const cfg = loadProtected(repoRoot());
+  const own = scratchDir('task-mixed');
+  /** The problems, the same from checkTask and checkTasks. */
+  const check = (
+    paths: readonly string[],
+    fields: Record<string, string> = {},
+    guard = cfg,
+  ): string => {
+    writeFiles(own, {
+      'ops/tasks/X1-01.yaml': good({
+        impl: 'claude',
+        tester: 'none',
+        paths: paths.map((p) => `\n  - '${p}'`).join(''),
+        ...fields,
+      }),
+    });
+    const o: CheckOptions = { root: own, spec, risk: (set) => riskOfPaths(set, map, guard) };
+    const problems = checkTask('X1-01', o);
+    expect(checkTasks(['X1-01'], o)).toEqual([{ id: 'X1-01', problems }]);
+    return problems.join('\n');
+  };
+  const REFUSED = 'RV2 tasks need a rule-test author';
+  try {
+    // The map itself still counts the mapping as RV2.
+    expect(riskOfPaths([MAPPING], map, cfg).risk).toBe('RV2');
+    expect(check([MAPPING])).toBe('');
+    expect(check([MAPPING, MAPPING_TEST])).toBe('');
+    expect(check([MAPPING, MAPPING_TEST], { impl: 'codex' })).toBe('');
+
+    for (const paths of [
+      [`${UNION}/orders.ts`],
+      [MAPPING, `${UNION}/orders.ts`],
+      [MAPPING, 'apps/api/src/modules/ledger/**'],
+      [MAPPING, 'test/spec/union/**'],
+      [`${UNION}/**`],
+      [`${UNION}/goods*.ts`],
+      [MAPPING, `${UNION}/goods*.test.ts`],
+      [MAPPING_TEST],
+    ]) {
+      expect(check(paths), paths.join()).toContain(REFUSED);
+    }
+    expect(check([MAPPING], { protected_paths: "\n  - 'turbo.json'" })).toContain(REFUSED);
+    expect(check([MAPPING], {}, { ...cfg, class3_gates: [MAPPING] })).toContain(REFUSED);
+    // A named rule-test author keeps the split of the strict flow.
+    expect(check([MAPPING], { tester: 'codex' })).toContain('test_paths: required');
   } finally {
     removeDir(own);
   }

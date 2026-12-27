@@ -261,6 +261,7 @@ import type { Change } from '../lib/git.ts';
 import { sensitiveDiff } from '../lib/delivery-diff.ts';
 import {
   deliveryProfile,
+  isMixedPath,
   isPlainCompanion,
   isPlainSource,
   isStrictBusiness,
@@ -2186,6 +2187,8 @@ function plainLedgerPaths(input: EvidenceInput, task: string): readonly string[]
  * - the content of an application file (not a test) was added or changed;
  * - the remaining paths are below RV2 in the trusted risk map and in no class 2 / 3 protected path;
  * - no changed line shows sensitive behaviour: `sensitive` says where one does, `risk` is then null.
+ * A mixed file (isMixedPath) is left out of the risk too and is RV1, unless it is a class 2 / 3
+ * protected path: sensitiveDiff reports it unless its change is proven to be display only.
  * `sourceSigns` is the search of the plain application files, shared with untestedSensitive.
  */
 function plainChange(
@@ -2214,18 +2217,20 @@ function plainChange(
     } else if (!isPlainCompanion(path, task) || !(path.startsWith('test/') ? added : written)) {
       return null;
     }
-    if (!own && !path.startsWith('test/')) rest.push(path);
+    if (!own && !path.startsWith('test/') && !isMixedPath(path)) rest.push(path);
   }
   if (!changesFeature) return null;
-  const report = riskOfPaths(rest, riskMap, cfg);
-  if (report.risk === 'RV2' || report.ask) return null;
+  const mixed = changes.map((c) => c.path).filter(isMixedPath);
+  if (riskOfPaths(mixed, riskMap, cfg).ask) return null;
+  const report = rest.length === 0 ? null : riskOfPaths(rest, riskMap, cfg);
+  if (report !== null && (report.risk === 'RV2' || report.ask)) return null;
   // The files beside the application code are only checked to be readable regular files.
   const beside = changes.filter((c) => !isPlainSource(c.path));
   const sensitive = [
     ...sourceSigns(),
     ...sensitiveDiff({ repo: input.prDir, base: mergeBase, head: input.head }, beside),
   ];
-  return { risk: sensitive.length > 0 ? null : report.risk, sensitive };
+  return { risk: sensitive.length > 0 ? null : (report?.risk ?? 'RV1'), sensitive };
 }
 
 /**
@@ -2507,11 +2512,12 @@ export function checkEvidence(input: EvidenceInput): EvidenceReport {
   for (const why of plain?.sensitive ?? []) {
     notices.push(`strict delivery, not a plain change (sensitive behaviour): ${why}`);
   }
-  // CT-06flow: what the paths alone would let through as RV0 / RV1 (header, "Raised to RV2"). A
-  // plain change (plainRisk) has neither: no author, no sensitive path and no sensitive line.
+  // CT-06flow: what the paths alone would let through as RV0 / RV1 (header, "Raised to RV2"). Only
+  // a mixed file is let off, and only in a plain change (plainRisk), which proved its content.
   const ledger = task === null ? null : readLedger(input, task);
+  const isProven = (p: string): boolean => plainRisk !== null && isMixedPath(p);
   const sensitive = [
-    ...changed.filter((p) => p.startsWith('apps/') && isStrictBusiness(p)),
+    ...changed.filter((p) => p.startsWith('apps/') && isStrictBusiness(p) && !isProven(p)),
     ...sourceSigns(),
   ];
   const sensitiveLogic = sensitive.filter((p) => !NO_LOGIC.test(p));

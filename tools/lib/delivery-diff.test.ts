@@ -12,7 +12,19 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeEach, expect, it } from 'vitest';
+import { detectFrontendOnly } from '../ci/frontend-only.ts';
 import { isLooksOnly, sensitiveDiff } from './delivery-diff.ts';
+import {
+  MAPPING,
+  MAPPING_MONEY,
+  MAPPING_NEXT,
+  MAPPING_TEST,
+  MAPPING_TEXT,
+  ORDERS,
+  ORDERS_MONEY,
+  ORDERS_NEXT,
+  ORDERS_TEXT,
+} from './mixed.test-kit.ts';
 
 const SCRATCH = join(
   resolve(import.meta.dirname, '../..'),
@@ -193,37 +205,82 @@ it('a variable that keeps a permission is one wherever it is used; other lines b
   }
 });
 
-it('the real home configuration page: its permission variable is found, its plain logic is not', () => {
-  const page = 'apps/admin/src/pages/home-config/HomeConfigPage.tsx';
-  const edit = edited(readFileSync(join(import.meta.dirname, '../..', page), 'utf8'));
+// The samples below are made up, so that no edit of the apps can fail these tests.
+it('a page with an editor: its permission variable is found, its plain logic is not', () => {
+  const edit = edited(
+    [
+      'export function SamplePage({ access }: Props): ReactElement {',
+      "  const allowed = access.can('content.page');",
+      "  const [status, setStatus] = useState<Status>(allowed ? 'loading' : 'forbidden');",
+      '  const dirty = draft !== saved;',
+      '  useEffect(() => {',
+      '    if (allowed) loadAll();',
+      '  }, [allowed, loadAll]);',
+      '  const openHistory = () => {',
+      '    if (!dirty) return;',
+      "    setView('history');",
+      '  };',
+      '}',
+      '',
+    ].join('\n'),
+  );
   expect(edit('if (allowed) loadAll();', 'loadAll();')).toContain('权限判断');
   expect(edit("(allowed ? 'loading' : 'forbidden')", "('loading')")).toContain('权限判断');
   expect(edit("setView('history');", "setView('editor');")).toBe('');
   expect(edit('if (!dirty) return;', 'if (!dirty || writing) return;')).toBe('');
 });
 
-it('the real dictionaries: a permission or billing sentence counts on either side, other wording does not', () => {
-  const real = (name: string): string =>
-    readFileSync(join(import.meta.dirname, '../../apps/admin/src/texts', name), 'utf8');
-
-  const home = edited(real('home-config.ts'));
+it('dictionaries: a permission or billing sentence counts on either side, other wording does not', () => {
   const forbidden = "    forbidden: '无权限执行该操作，权限可能已被收回。',\n";
+  const home = edited(
+    [
+      'export const homeTexts = {',
+      "  title: '首页配置',",
+      '  errors: {',
+      `${forbidden}    rateLimited: '操作太频繁，请稍后再试。',`,
+      '  },',
+      '} as const;',
+      '',
+    ].join('\n'),
+  );
   expect(home(forbidden, "    forbidden: '操作失败。',\n")).toContain('权限判断');
   expect(home(forbidden, '')).toContain('权限判断');
   expect(home("title: '首页配置'", "title: '首页配置（无权限）'")).toContain('权限判断');
   expect(home("title: '首页配置'", "title: '首页内容'")).toBe('');
   expect(home("rateLimited: '操作太频繁，请稍后再试。'", "rateLimited: '请稍后再试。'")).toBe('');
 
-  const messages = edited(real('messages.ts'));
   const billing = "    billing: '打开后，每次通知都会给用户发短信，按条计费。',\n";
+  const messages = edited(
+    [
+      'export const noticeTexts = {',
+      "  reload: '刷新列表',",
+      '  confirm: {',
+      `${billing}  },`,
+      '  errors: {',
+      "    unconfirmed: '需要先确认按条计费，请重新操作',",
+      '  },',
+      '} as const;',
+      '',
+    ].join('\n'),
+  );
   expect(messages(billing, "    billing: '打开后会发短信。',\n")).toContain('计费与收费');
   expect(messages(billing, '')).toContain('计费与收费');
   expect(messages('需要先确认按条计费，请重新操作', '请重新操作')).toContain('计费与收费');
   expect(messages("reload: '刷新列表'", "reload: '刷新列表（免费）'")).toContain('计费与收费');
   expect(messages("reload: '刷新列表'", "reload: '重新读取列表'")).toBe('');
 
-  // The page of #1348: its new-version dialog is plain wording.
-  const versions = edited(real('app-versions.ts'));
+  // A new-version dialog like the one of #1348 is plain wording.
+  const versions = edited(
+    [
+      'export const versionTexts = {',
+      '  create: {',
+      "    title: '新增版本信息',",
+      "    next: '下一步',",
+      '  },',
+      '} as const;',
+      '',
+    ].join('\n'),
+  );
   expect(versions("title: '新增版本信息'", "title: '新增版本'")).toBe('');
   expect(versions("next: '下一步'", "next: '继续'")).toBe('');
 });
@@ -350,12 +407,19 @@ function wordingOf(path: string, text: string): (from: string, to: string) => bo
   };
 }
 
-it('looks only: the list titles and the joined sentence of the real dictionaries', () => {
-  const real = (path: string): string =>
-    readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
-
-  const icons = 'apps/admin/src/texts/platform-icons.ts';
-  const list = wordingOf(icons, real(icons));
+it('looks only: the list titles and the joined sentence of a dictionary', () => {
+  // Only the paths are real, because the rules go by them.
+  const list = wordingOf(
+    'apps/admin/src/texts/platform-icons.ts',
+    [
+      'export const iconTexts = {',
+      '  total: (n: number) => `共 ${n} 个标识`,',
+      "  columns: ['标识', '当前生效', '预览（16 · 24 · 32px）', '来源登记', '最近变更', '操作'],",
+      "  builtin: '内置图',",
+      '} as const;',
+      '',
+    ].join('\n'),
+  );
   expect(list("columns: ['标识', '当前生效'", "columns: ['平台标识', '现在生效'")).toBe(true);
   expect(list("'来源登记', '最近变更', '操作'],", "'来源', '最近变更', '操作',\n  ],")).toBe(true);
   // The page takes the titles by index: another number of them is code.
@@ -364,8 +428,21 @@ it('looks only: the list titles and the joined sentence of the real dictionaries
   expect(list("columns: ['标识'", "columns: ['icon'")).toBe(false);
   expect(list("columns: ['标识'", 'columns: [title()')).toBe(false);
 
-  const messages = 'apps/h5/src/texts/messages.ts';
-  const joined = wordingOf(messages, real(messages));
+  const joined = wordingOf(
+    'apps/h5/src/texts/messages.ts',
+    [
+      'export const noticeTexts = {',
+      "  all: '（所有类别）',",
+      '  unreadCount: (count: number, partial: boolean): string =>',
+      '    count > 0',
+      "      ? (partial ? '已加载消息中' : '') + '有 ' + count + ' 条未读'",
+      '      : partial',
+      "        ? '已加载的消息均已读'",
+      "        : '消息均已读',",
+      '} as const;',
+      '',
+    ].join('\n'),
+  );
   expect(joined("'有 ' + count + ' 条未读'", "'还有 ' + count + ' 条没读'")).toBe(true);
   for (const to of [
     "'有 ' + total + ' 条未读'",
@@ -481,6 +558,223 @@ it('links, executables, binary text and missing files cannot be judged', () => {
   unlinkSync(join(REPO, PAGE));
   symlinkSync(secret, join(REPO, PAGE));
   expect(work(PAGE).join()).toContain('不是普通文件');
+});
+
+const UNPROVEN = '不能确认只改了展示内容';
+
+/** Commits `text` as the mixed file `path`; returns what an edit of it shows. */
+function mixed(path: string, text: string): (from: string, to: string) => string {
+  const edit = wordingOf(path, text);
+  return (from, to) => {
+    edit(from, to);
+    return work(path).join();
+  };
+}
+
+it('an order dictionary: another plain main title is wording, anything else is not proven', () => {
+  const edit = mixed(ORDERS, ORDERS_TEXT);
+  const title = "  title: '商品列表',\n";
+  expect(edit("'商品列表'", "'最近商品'")).toBe('');
+  expect(edit("'商品列表'", "'商品名称'")).toBe('');
+  expect(isLooksOnly({ repo: REPO, base, head: null }, [{ path: ORDERS }])).toBe(true);
+  for (const [from, to] of [
+    ["'商品列表'", "'商品列表（已到账）'"],
+    ["'商品列表'", "send('商品列表')"],
+    ["'商品列表'", '1'],
+    ['title:', 'heading:'],
+    [title, ` ${title}`],
+    [title, `${title}  more: '商品',\n`],
+    [title, `  // note\n  title: '商品名称',\n`],
+    [title, ''],
+    ["'分佣'", "'商品'"],
+    ["'佣金'", "'商品'"],
+    ["'确认暂停'", "'商品'"],
+    ['${n}', '${n + 1}'],
+  ] as const) {
+    expect(edit(from, to), to).toContain(UNPROVEN);
+  }
+  const amount = mixed(ORDERS, "export const texts = {\n  payAmount: '商品',\n};\n");
+  expect(amount("'商品'", "'订单'")).toContain(UNPROVEN);
+});
+
+it('an order dictionary: the display place decides, and a sensitive word on either side is not proven', () => {
+  const text = [
+    'export const texts = {',
+    "  title: '订单查询',",
+    "  name: '订单',",
+    '',
+    "  columnSettings: '列设置',",
+    '  columns: {',
+    "    platform: '平台',",
+    "    product: '商品',",
+    '  },',
+    '  sync: {',
+    "    title: '同步',",
+    "    product: '货品',",
+    '  },',
+    '};',
+    'export const names: Names = {',
+    "  title: '别名',",
+    '};',
+    '',
+  ].join('\n');
+  const edit = mixed(ORDERS, text);
+  for (const [from, to] of [
+    ['订单查询', '最近的订单'],
+    ['订单查询', '按平台和下单日期查询最近的全部订单'],
+    ['列设置', '调整表头'],
+    ["'商品'", "'宝贝'"],
+  ] as const) {
+    expect(edit(from, to), to).toBe('');
+  }
+  // The same harmless wording anywhere else, or beside another change.
+  for (const [from, to] of [
+    ["'订单'", "'最近的订单'"],
+    ["'平台'", "'来源'"],
+    ["'同步'", "'最近的订单'"],
+    ["'货品'", "'宝贝'"],
+    ["'别名'", "'最近的订单'"],
+    ["'订单查询',", "'最近的订单',\n  more: '商品',"],
+  ] as const) {
+    expect(edit(from, to), from).toContain(UNPROVEN);
+  }
+  const sensitive = ['分佣订单', '订单状态', '已完成订单', '归属订单', '用户订单', '隐私订单'];
+  sensitive.push(
+    '授权订单',
+    '收款订单',
+    '确认订单',
+    '承诺订单',
+    '转账订单',
+    '返利订单',
+    '五元订单',
+  );
+  for (const to of [
+    ...sensitive,
+    '订单金额',
+    '订单费率',
+    '订单5',
+    '订单100%',
+    '//订单',
+    'orders',
+    '',
+  ]) {
+    expect(edit('订单查询', to), to).toContain(UNPROVEN);
+  }
+  const back = mixed(ORDERS, text.replace('订单查询', '用户订单'));
+  expect(back('用户订单', '最近的订单')).toContain(UNPROVEN);
+});
+
+it('a title that promises access without login or a full return is sensitive in both directions', () => {
+  const title = "'商品列表'";
+  const edit = mixed(ORDERS, ORDERS_TEXT);
+  for (const to of ['避免登记重复的订单', '安全额度', '完全额外的订单', '往返还是单程']) {
+    expect(edit(title, `'${to}'`), to).toBe('');
+    expect(added(`const title = '${to}';`), to).toBe('');
+  }
+  for (const [to, label] of [
+    ['无需登录即可查看订单', '身份校验'],
+    ['免登查看订单', '身份校验'],
+    ['全额返还订单', '收款与提现'],
+    ['全额订单', '金额'],
+  ] as const) {
+    expect(added(`const title = '${to}';`), to).toContain(label);
+    const there = mixed(ORDERS, ORDERS_TEXT);
+    expect(there(title, `'${to}'`), to).toContain(UNPROVEN);
+    const back = mixed(ORDERS, ORDERS_TEXT.replace(title, `'${to}'`));
+    expect(back(`'${to}'`, title), to).toContain(UNPROVEN);
+  }
+});
+
+it('a union mapping: a display target may read another field of its kind, nothing else', () => {
+  const edit = mixed(MAPPING, MAPPING_TEXT);
+  for (const [from, to] of [
+    ["'image_url'", "'goods_thumbnail_url'"],
+    ["'image_urls'", "'gallery_urls'"],
+    ["'shop_name'", "'mall_title'"],
+  ] as const) {
+    expect(edit(from, to), to).toBe('');
+    for (const other of ["'user_avatar'", "'goods_id'", "'sale_price'"]) {
+      expect(edit(from, other), `${from} ${other}`).toContain(UNPROVEN);
+    }
+  }
+  const image = "  main_image_url: field(row, 'image_url'),\n";
+  const next = image.replace("'image_url'", "'thumb_url'");
+  for (const [from, to] of [
+    ["'sale_price'", "'image_url'"],
+    ['* 2n', '* 3n'],
+    ['main_image_url:', 'shop_logo:'],
+    ['main_image_url: field(', 'main_image_url: other('],
+    ['main_image_url: field(row', 'main_image_url: field(user'],
+    [image, ''],
+    [image, `${image}  price: field(row, 'image_url'),\n`],
+    [image, `  // @ts-expect-error\n${next}`],
+    [image, `  /* ${next}  */\n`],
+    [image, next.replace(',\n', ', // x\n')],
+    ['// sample\n', ''],
+    ['// sample', '/// <reference path="x" />'],
+  ] as const) {
+    expect(edit(from, to), to).toContain(UNPROVEN);
+  }
+  // Beside a plain one, too, and between two commits.
+  put(MAPPING, MAPPING_MONEY);
+  git('commit', '-q', '-a', '-m', 'mixed');
+  const head = git('rev-parse', 'HEAD');
+  expect(sensitiveDiff({ repo: REPO, base, head }, [{ path: MAPPING }]).join()).toContain(UNPROVEN);
+});
+
+it('a line inside a template is not proven, though it looks like an entry', () => {
+  const texts = mixed(ORDERS, "export const sent = `\n  title: '商品',\n`;\n");
+  expect(texts("'商品'", "'订单'")).toContain(UNPROVEN);
+  const mapping = mixed(MAPPING, `export const sent = \`\n${MAPPING_TEXT}\`;\n`);
+  expect(mapping("'image_url'", "'thumb_url'")).toContain(UNPROVEN);
+});
+
+it('a mixed file that is new, removed, linked or executable is not proven', () => {
+  for (const text of ['', 'export {};\n']) {
+    put(MAPPING, text);
+    expect(work(MAPPING, true).join()).toContain(UNPROVEN);
+  }
+  const edit = mixed(MAPPING, MAPPING_TEXT);
+  expect(edit("'image_url'", "'thumb_url'")).toBe('');
+  chmodSync(join(REPO, MAPPING), 0o755);
+  expect(work(MAPPING).join()).toContain('不是普通文件');
+  unlinkSync(join(REPO, MAPPING));
+  expect(work(MAPPING).join()).toContain(UNPROVEN);
+  symlinkSync('orders.ts', join(REPO, MAPPING));
+  expect(work(MAPPING).join()).toContain('不是普通文件');
+});
+
+it('beside a mixed file only new unit tests are plain', () => {
+  for (const path of [MAPPING_TEST, 'apps/admin/src/pages/orders/title.test.tsx']) {
+    put(path, "it('reads', () => {});\n");
+    expect(work(path, true), path).toEqual([]);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'test');
+    base = git('rev-parse', 'HEAD');
+    put(path, "it('reads less', () => {});\n");
+    expect(work(path).join(), path).toContain('改动了已有测试');
+    unlinkSync(join(REPO, path));
+    expect(work(path).join(), path).toContain('改动了已有测试');
+  }
+});
+
+it('the front-end selection follows the same proof, and never takes an API mapping', () => {
+  mixed(MAPPING, MAPPING_TEXT);
+  mixed(ORDERS, ORDERS_TEXT);
+  const light = (): boolean => {
+    git('add', '-A');
+    git('commit', '-q', '-m', 'change');
+    const head = git('rev-parse', 'HEAD');
+    const result = detectFrontendOnly({ repo: REPO, base, head });
+    git('reset', '-q', '--hard', base);
+    return result.frontendOnly;
+  };
+  put(ORDERS, ORDERS_NEXT);
+  expect(light()).toBe(true);
+  put(ORDERS, ORDERS_MONEY);
+  expect(light()).toBe(false);
+  put(MAPPING, MAPPING_NEXT);
+  expect(light()).toBe(false);
 });
 
 it('an image is a plain file without text', () => {

@@ -12,7 +12,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { taskDelivery } from '../lib/delivery.ts';
+import { isMixedPath, taskDelivery } from '../lib/delivery.ts';
 import { changedFiles, existsAt, showFile, tryGit } from '../lib/git.ts';
 import { matchesAny } from '../lib/glob.ts';
 import { RULE_TEST_FILE } from '../guard/lib/red-check.ts';
@@ -753,11 +753,17 @@ function checkOne(id: string, opts: CheckOptions, shared?: RunMemo): string[] {
     problems.push('paths: must not be empty');
   } else if (task.type === 'impl' || task.type === 'migration') {
     // Hard rule 3 (规划/11 §0) and §2.3 step 3: RV2 work needs rule tests written
-    // by the other model. A plain task is RV2 only by the place of its new frontend tests.
+    // by the other model. A plain task is RV2 only by the place of its new frontend tests, or of an
+    // unprotected mixed file, whose actual change evidence-check still has to prove plain.
     try {
       const report = (opts.risk ?? riskOfPaths)(task.paths);
       const rv2 = plain
-        ? report.paths.some((p) => p.risk === 'RV2' && !p.path.startsWith('test/'))
+        ? report.paths.some(
+            (p) =>
+              p.risk === 'RV2' &&
+              !p.path.startsWith('test/') &&
+              !(p.protected === null && isMixedPath(p.path)),
+          )
         : report.risk === 'RV2';
       if (rv2) {
         if (task.tester === 'none') {

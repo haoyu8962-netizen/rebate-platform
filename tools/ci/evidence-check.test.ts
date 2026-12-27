@@ -23,6 +23,18 @@ import {
 } from './evidence-check.ts';
 import type { HandoverPolicy, RedRequirement } from './evidence-check.ts';
 import { loadProtected } from '../guard/lib/protected.ts';
+import {
+  MAPPING,
+  MAPPING_MONEY,
+  MAPPING_NEXT,
+  MAPPING_TEST,
+  MAPPING_TEXT,
+  ORDERS,
+  ORDERS_MONEY,
+  ORDERS_NEXT,
+  ORDERS_TEXT,
+  UNION,
+} from '../lib/mixed.test-kit.ts';
 import { MONEY_PATHS as TASK_FILE_MONEY_PATHS, loadTask } from '../lib/task-file.ts';
 import { mixedOnlyFiles, mixedOnlyNote, ruleTestsLeftOut } from '../guard/lib/red-check.ts';
 import { loadRiskMap } from '../guard/lib/risk.ts';
@@ -1061,6 +1073,93 @@ it('CT-06flow: an agreed rule-test author cannot be dropped, and sensitive code 
     const report = run(files, 'fix/page');
     expect(report, Object.keys(files)[0]).toMatchObject({ ok: false, risk: 'RV2', waived: false });
     expect(report.problems.join('\n')).toContain('the branch must be task/<id>');
+  }
+});
+
+it('CT-06flow: a proven display change of a mixed file needs no funds evidence; anything beside it does', () => {
+  const ID = 'B1-90zz';
+  const LEDGER = `ops/tasks/${ID}.yaml`;
+  const OLD_TEST = `${UNION}/goods.test.ts`;
+  const ledgerOf = (tester: string, paths: string[]): string =>
+    [
+      `id: ${ID}`,
+      'repo: rebate-platform',
+      'title: display fixture',
+      'type: impl',
+      'refs: []',
+      'refs_hash: {}',
+      'deps: []',
+      'paths:',
+      ...paths.map((p) => `  - '${p}'`),
+      ...(tester === 'none' ? [] : ['test_paths:', "  - 'test/spec/union/**'"]),
+      'impl: claude',
+      `tester: ${tester}`,
+      'accept:',
+      "  - 'pnpm verify'",
+      'status: todo',
+      'pr: null',
+      '',
+    ].join('\n');
+  const paths = [MAPPING, OLD_TEST, MAPPING_TEST, ORDERS];
+  const ledger = ledgerOf('none', paths);
+  const start = branchFromBase('display-base', {
+    [MAPPING]: MAPPING_TEXT,
+    [OLD_TEST]: "it('maps', () => {});\n",
+    [ORDERS]: ORDERS_TEXT,
+  });
+  let n = 0;
+  const run = (files: Record<string, string>, headRef = `task/${ID}`) => {
+    git(repo, ['checkout', '-q', '-b', `display-${n++}`, start]);
+    write(repo, files);
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'display']);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    git(repo, ['checkout', '-q', 'task/B2-01a']);
+    return checkEvidence({ prDir: repo, base: start, head, headRef, trusted: TRUSTED });
+  };
+  const mapping = { [MAPPING]: MAPPING_NEXT, [LEDGER]: ledger };
+  const added = { [MAPPING_TEST]: "it('reads', () => {});\n" };
+  const ok = { ok: true, risk: 'RV1', problems: [] };
+
+  expect(run(mapping)).toMatchObject(ok);
+  expect(run({ ...mapping, ...added })).toMatchObject(ok);
+  expect(run({ [ORDERS]: ORDERS_NEXT, [LEDGER]: ledger })).toMatchObject(ok);
+
+  const strict: [string, ReturnType<typeof run>][] = [
+    ['money beside it', run({ ...mapping, [MAPPING]: MAPPING_MONEY })],
+    ['an existing test changed', run({ ...mapping, [OLD_TEST]: "it('less', () => {});\n" })],
+    ['only a test', run({ ...added, [LEDGER]: ledger })],
+    ['another union file', run({ ...mapping, [`${UNION}/orders.ts`]: 'export {};\n' })],
+    ['a new union rule test', run({ ...mapping, 'test/spec/union/x.test.ts': '// x\n' })],
+    ['a rule-test author', run({ ...mapping, [LEDGER]: ledgerOf('codex', paths) })],
+    ['a wide ledger', run({ ...mapping, [LEDGER]: ledgerOf('none', [`${UNION}/**`]) })],
+    ['no task', run(mapping, 'fix/image')],
+    ['a funds text', run({ [ORDERS]: ORDERS_MONEY, [LEDGER]: ledger })],
+  ];
+  for (const [name, report] of strict) {
+    expect(report, name).toMatchObject({ ok: false, risk: 'RV2' });
+  }
+
+  // What the trusted root agreed is not lowered by the head's ledger.
+  try {
+    for (const agreed of [ledgerOf('codex', paths), ledgerOf('none', [`${UNION}/**`])]) {
+      write(TRUSTED, { [LEDGER]: agreed });
+      expect(run(mapping)).toMatchObject({ ok: false, risk: 'RV2' });
+    }
+  } finally {
+    rmSync(join(TRUSTED, LEDGER));
+  }
+
+  // A mixed file that becomes a protected path keeps the full check.
+  const GATES = 'tools/guard/protected-paths.json';
+  const gates = readFileSync(join(TRUSTED, GATES), 'utf8');
+  try {
+    write(TRUSTED, {
+      [GATES]: JSON.stringify({ ...loadProtected(TRUSTED), class3_gates: [MAPPING] }),
+    });
+    expect(run(mapping)).toMatchObject({ ok: false, risk: 'RV2' });
+  } finally {
+    write(TRUSTED, { [GATES]: gates });
   }
 });
 

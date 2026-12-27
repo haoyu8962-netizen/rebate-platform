@@ -45,6 +45,18 @@ const ORDINARY = new RegExp(
     `api/src/modules/(?:${API_MODULES})/.+\\.ts)$`,
 );
 const UNIT_TEST = /\.test\.tsx?$/;
+/**
+ * Files that hold both display and funds or orders. Their name makes them candidates only: every
+ * caller also asks sensitiveDiff (delivery-diff.ts), which wants proof that nothing but the display
+ * part changed. isStrictBusiness and the risk map still count them as what they are.
+ */
+const MIXED_TEXTS = 'apps/admin/src/texts/orders.ts';
+const MIXED_MAPPING = /^apps\/api\/src\/modules\/union\/infra\/(?:jd|pdd|taobao)\/goods\.ts$/;
+/** Unit tests beside them; only new ones are plain (sensitiveDiff). */
+const MIXED_TEST = new RegExp(
+  '^apps/(?:admin/src/(?:pages/orders/.+|texts/orders[\\w.-]*)\\.test\\.tsx?|' +
+    'api/src/modules/union/infra/(?:jd|pdd|taobao)/goods[\\w.-]*\\.test\\.ts)$',
+);
 /** The theme tests are the only plain ones of admin-closeout-looks (it also tests funds pages). */
 const FRONTEND_TEST = new RegExp(
   '^test/spec/frontend/(?:admin-closeout-looks/theme\\.test\\.ts|' +
@@ -229,11 +241,25 @@ export function isPlainDocumentation(path: string): boolean {
   );
 }
 
+/** The kind of a file that is plain only when its content proves it; null for any other path. */
+function mixedKind(path: string): Kind | null {
+  if (path === MIXED_TEXTS) return 'presentation';
+  if (MIXED_MAPPING.test(path)) return 'ordinary';
+  return MIXED_TEST.test(path) && !/\.int\.test\./.test(path) ? 'test' : null;
+}
+
+/** Whether a path is plain only with the proof of sensitiveDiff (MIXED_TEXTS, MIXED_MAPPING). */
+export function isMixedPath(path: string): boolean {
+  return mixedKind(path) !== null;
+}
+
 /** The kind of one literal path; null when it is not known to be plain. */
 function kindOf(path: string): Kind | null {
   if (isPlainDocumentation(path)) return 'document';
   if (!PLAIN_PATH.test(path) || isUncollectedTest(path)) return null;
   if (TASK_FILE.test(path)) return 'task';
+  const mixed = mixedKind(path);
+  if (mixed !== null) return mixed;
   if (SPECIAL_FILE.test(path) || isStrictBusiness(path)) return null;
   if (PRESENTATION.test(path)) return 'presentation';
   if (FRONTEND_TEST.test(path)) return 'test';
