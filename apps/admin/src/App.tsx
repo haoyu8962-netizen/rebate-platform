@@ -66,6 +66,12 @@ import { AgentTracesPage, overdueOf } from './pages/agent-traces/index.ts';
 import { APP_VERSIONS_MENU_ID, AppVersionsPage, editTargetOf } from './pages/app-versions/index.ts';
 import { ClaimReviewPage, ClaimsPage } from './pages/claims/index.ts';
 import { AuditLogDetailPage, AuditLogsPage } from './pages/audit-logs/index.ts';
+import {
+  COMMISSION_RULES_MENU_ID,
+  CommissionRuleVersionPage,
+  CommissionRulesPage,
+  commissionRuleRouteOf,
+} from './pages/commission-rules/index.ts';
 import { ConfigCenterPage } from './pages/config-center/index.ts';
 import { DashboardPage, dashboardTargetOf } from './pages/dashboard/index.ts';
 import { ExportsPage } from './pages/exports/index.ts';
@@ -120,6 +126,7 @@ import type { AdminShellOptions } from './shell-options.ts';
 import { appVersionsTexts } from './texts/app-versions.ts';
 import { claimsTexts } from './texts/claims.ts';
 import { auditLogsTexts } from './texts/audit-logs.ts';
+import { commissionRulesTexts } from './texts/commission-rules.ts';
 import { exportsTexts } from './texts/exports.ts';
 import { inviteRewardsTexts } from './texts/invite-rewards.ts';
 import { loginText, type LoginTextKey } from './texts/login.ts';
@@ -246,6 +253,7 @@ function menuIdOfPath(path: string): string {
   if (editTargetOf(path) !== undefined) return APP_VERSIONS_MENU_ID;
   if (settleBillIdOf(path) !== undefined) return SETTLE_BILLS_MENU_ID;
   if (payOrderIdOf(path) !== undefined) return PAY_ORDERS_MENU_ID;
+  if (commissionRuleRouteOf(path) !== undefined) return COMMISSION_RULES_MENU_ID;
   return path;
 }
 
@@ -797,6 +805,15 @@ function ShellFrame({
     [guardLeave, navigate, openUser],
   );
 
+  // The breadcrumb of the commission rule version on screen, named by its page once it is read.
+  const [versionCrumb, setVersionCrumb] = useState<{
+    readonly versionId: string;
+    readonly text: string;
+  }>();
+  const nameVersion = useCallback((versionId: string, text: string | undefined) => {
+    setVersionCrumb(text === undefined ? undefined : { versionId, text });
+  }, []);
+
   const path = location.pathname.replace(/^\/+/, '');
   // The audit record detail (/audit-logs/<id>) and 导出记录 (/exports) are subpages of 操作日志.
   const auditLogId = auditLogIdOf(path);
@@ -836,6 +853,8 @@ function ShellFrame({
   const settleBillId = settleBillIdOf(menuId);
   // A pay order's detail page (/pay-orders/<pay_order_id>) belongs to 支付单 (sidebar, crumbs).
   const payOrderId = payOrderIdOf(menuId);
+  // 新建草稿 and a version (/commission-rules/new, /commission-rules/<id>) belong to 分佣规则.
+  const commissionRoute = commissionRuleRouteOf(menuId);
   const match = findMenuItem(groups, menuIdOfPath(path));
   let subpage = match === undefined ? undefined : (auditSubpage ?? subpageOf(location.state));
   if (match !== undefined && claimId !== undefined) subpage = claimsTexts.review.crumb;
@@ -853,6 +872,15 @@ function ShellFrame({
     (searchUser !== undefined || detailUserIdOf(location.search) !== undefined)
   )
     subpage ??= usersTexts.detail.title;
+  if (match !== undefined && commissionRoute !== undefined) {
+    const { crumbs: ruleCrumbs } = commissionRulesTexts;
+    if (commissionRoute.kind === 'new') subpage = ruleCrumbs.newDraft;
+    else
+      subpage =
+        versionCrumb?.versionId === commissionRoute.versionId
+          ? versionCrumb.text
+          : ruleCrumbs.version;
+  }
   // A workbench card opened a route whose page is not in the catalogue yet (e.g. /risk/appeals):
   // the placeholder shows under the card's page name instead of falling back home.
   const cardTarget =
@@ -934,6 +962,18 @@ function ShellFrame({
     } else if (match !== undefined && payOrderId !== undefined) {
       // Direct address or 【详情】 of a row: only this pay order is read, never the list.
       content = <PayOrderDetailPage key={payOrderId} access={access} payOrderId={payOrderId} />;
+    } else if (commissionRoute !== undefined) {
+      // 【新建草稿】, a row's entry or a direct address. Also without the menu (neither config.business
+      // nor fund.view): the page itself says so and sends nothing.
+      content = (
+        <CommissionRuleVersionPage
+          key={commissionRoute.kind === 'new' ? commissionRoute.kind : commissionRoute.versionId}
+          access={access}
+          route={commissionRoute}
+          clock={options.clock}
+          onCrumb={nameVersion}
+        />
+      );
     } else if (match !== undefined && auditLogId !== undefined) {
       // Direct address or 【查看】 of a row: only this record is read, never the list.
       content = <AuditLogDetailPage key={auditLogId} id={auditLogId} access={access} />;
@@ -989,6 +1029,9 @@ function ShellFrame({
     } else if (match !== undefined && match.item.id === PAY_ORDERS_MENU_ID) {
       // 支付单: pay.view reads; pay.refund / pay.resolve alone get the page's notice.
       content = <PayOrdersPage access={access} />;
+    } else if (match !== undefined && match.item.id === COMMISSION_RULES_MENU_ID) {
+      // 分佣规则: config.business or fund.view reads; only config.business writes.
+      content = <CommissionRulesPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === UNIONS_MENU_ID) {
       content = <UnionsPage access={access} clock={options.clock} />;
     } else if (match !== undefined && match.item.id === APP_VERSIONS_MENU_ID) {
@@ -1074,6 +1117,10 @@ function ShellFrame({
       // A direct address to /adjustments without the menu (fund.view alone reads both tabs; no
       // read key at all: the page itself says so and sends nothing).
       content = <AdjustmentsPage access={access} />;
+    } else if (menuId === COMMISSION_RULES_MENU_ID) {
+      // A direct address to /commission-rules without the menu (neither config.business nor
+      // fund.view): the page itself says so and sends nothing.
+      content = <CommissionRulesPage access={access} clock={options.clock} />;
     } else if (inviteRewardsRoute && (snapshot.isSuper || snapshot.permissions.length > 0)) {
       // A direct address without the 配置中心 menu (fund.view alone reads; without it the page
       // itself says so and sends nothing).
