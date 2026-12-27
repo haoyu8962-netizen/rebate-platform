@@ -117,8 +117,12 @@ function httpsUrl(text: string): string | null {
   }
 }
 
-/** Checks the draft; times and cover only when the operator may change them (not `collected`). */
-export function checkDraft(draft: Draft, collected: boolean): Errors {
+/**
+ * Checks the draft; times and cover only when the operator may change them (not `collected`).
+ * `before` is the draft an edit began with: its untouched times are cut to the second, so their
+ * order is not judged again.
+ */
+export function checkDraft(draft: Draft, collected: boolean, before?: Draft): Errors {
   const errors: Errors = {};
   if (draft.platform === undefined) errors.platform = t.errors.platformRequired;
   if (draft.title.trim() === '') errors.title = t.errors.titleRequired;
@@ -129,7 +133,12 @@ export function checkDraft(draft: Draft, collected: boolean): Errors {
   if (draft.start_at === '') errors.start_at = t.errors.startRequired;
   if (draft.end_at === '') errors.end_at = t.errors.endRequired;
   // Same fixed-width format on both sides: text order is time order.
-  else if (draft.start_at !== '' && draft.end_at <= draft.start_at) errors.end_at = t.errors.order;
+  else if (
+    draft.start_at !== '' &&
+    draft.end_at <= draft.start_at &&
+    (draft.start_at !== before?.start_at || draft.end_at !== before.end_at)
+  )
+    errors.end_at = t.errors.order;
   if (draft.cover_url.trim() !== '') {
     const url = httpsUrl(draft.cover_url);
     if (url === null || url.length > LIMITS.cover_url) errors.cover_url = t.errors.cover;

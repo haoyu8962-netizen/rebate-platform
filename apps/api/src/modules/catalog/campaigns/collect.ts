@@ -1,7 +1,7 @@
 // B1-38: the periodic collection of each union's campaigns into app.campaigns (BR-WATCH-22).
 // The schedule is the table's: a run claims a due (app, platform) with one conditional write, asks
 // the union outside any transaction, then stores the answer and the next run together. A failed or
-// crashed run is due again when its lease ends.
+// crashed run is due again when its lease ends; a run that outlived its lease stores nothing.
 import { randomUUID } from 'node:crypto';
 import type { DB } from '@couli/db';
 import { sql, type Kysely } from 'kysely';
@@ -49,8 +49,11 @@ function errorCode(error: unknown): string {
 export function createCampaignCollector(options: CampaignCollectorOptions): CampaignCollector {
   const { db, clock, config, adapter, logger } = options;
 
-  /** True for the one run that takes a due platform; a platform never collected is due. */
-  async function claim(appId: string, platform: RegisteredPlatform): Promise<boolean> {
+  /**
+   * When the one run that takes a due platform started, else null; a platform never collected is
+   * due. The instant also names the lease: a later claim replaces it.
+   */
+  async function claim(appId: string, platform: RegisteredPlatform): Promise<Date | null> {
     const now = clock.now();
     const claimed = {
       next_run_at: toPlusEight(now.getTime() + COLLECT_LEASE_MS),
@@ -68,18 +71,19 @@ export function createCampaignCollector(options: CampaignCollectorOptions): Camp
           .where(sql<boolean>`campaign_collect_states.next_run_at <= ${now}`),
       )
       .executeTakeFirst();
-    return result.numInsertedOrUpdatedRows === 1n;
+    return result.numInsertedOrUpdatedRows === 1n ? now : null;
   }
 
   async function store(
     appId: string,
     platform: RegisteredPlatform,
+    startedAt: Date,
     activities: readonly UnionActivity[],
   ): Promise<void> {
     const now = clock.now();
     await db.transaction().execute(async (trx) => {
-      await writeCollectedCampaigns(trx, { appId, platform }, activities, now);
-      await trx
+      // The schedule first: it is locked, and a run whose lease another took over stops here.
+      const held = await trx
         .withSchema('app')
         .updateTable('campaign_collect_states')
         .set({
@@ -91,21 +95,30 @@ export function createCampaignCollector(options: CampaignCollectorOptions): Camp
         })
         .where('app_id', '=', appId)
         .where('platform', '=', platform)
-        .execute();
+        .where('last_started_at', '=', startedAt)
+        .executeTakeFirst();
+      if (held.numUpdatedRows === 0n) {
+        throw Object.assign(new Error('campaigns: the lease was taken over'), {
+          code: 'lease_lost',
+        });
+      }
+      await writeCollectedCampaigns(trx, { appId, platform }, activities, now);
     });
   }
 
   async function collect(appId: string, platform: RegisteredPlatform): Promise<void> {
     if (!(await campaignSwitchOn(config, appId, collectSwitch(platform)))) return;
     const union = adapter(platform);
-    if (union.listActivities === undefined || !(await claim(appId, platform))) return;
+    if (union.listActivities === undefined) return;
+    const startedAt = await claim(appId, platform);
+    if (startedAt === null) return;
     try {
       const activities = await union.listActivities({
         appId,
         requestId: randomUUID(),
         purpose: 'pool_refresh',
       });
-      await store(appId, platform, activities);
+      await store(appId, platform, startedAt, activities);
     } catch (error: unknown) {
       const code = errorCode(error);
       logger.warn({ app_id: appId, platform, error_code: code }, 'campaign_collect_failed');
@@ -115,6 +128,7 @@ export function createCampaignCollector(options: CampaignCollectorOptions): Camp
         .set({ last_error_code: code, updated_at: clock.now() })
         .where('app_id', '=', appId)
         .where('platform', '=', platform)
+        .where('last_started_at', '=', startedAt)
         .execute();
     }
   }

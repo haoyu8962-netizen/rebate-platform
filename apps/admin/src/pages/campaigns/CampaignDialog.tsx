@@ -79,7 +79,7 @@ export function CampaignDialog({
 
   const submit = async (): Promise<void> => {
     if (busy) return;
-    const found = checkDraft(draft, collected);
+    const found = checkDraft(draft, collected, initial);
     setErrors(found);
     setMessage(undefined);
     const { platform } = draft;

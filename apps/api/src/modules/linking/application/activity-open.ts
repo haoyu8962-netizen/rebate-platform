@@ -329,11 +329,13 @@ class ComposedActivityOpen extends ActivityOpenService {
       return refuse(50301);
     }
 
-    // The link freezes the very slot its conversion uses.
+    // The link freezes the very slot and relation_id its conversion uses (BR-ATTR-05).
+    const relationId = this.#conversion.venueRelationId(owner);
     const snapshot: IdentitySnapshot = {
       ...owner.identitySnapshot,
       pid,
       attr_code: await attrCodeOf(this.#attrCodes, appId, userId),
+      ...(relationId === undefined ? {} : { relation_id: relationId }),
     };
     const issue = await linkCodeIssue(this.#config, { appId, platform, userId }, this.#options);
     await sql`SAVEPOINT activity_open_link`.execute(trx);

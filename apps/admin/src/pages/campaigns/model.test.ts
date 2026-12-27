@@ -76,6 +76,13 @@ it('[AC-B1-38-ADMIN-unit#4] 录入前检查必填、先后与 https 封面；选
   expect(
     Object.keys(checkDraft({ ...draftOf(ROW), end_at: '2027-01-01 00:30:00' }, false)),
   ).toEqual(['end_at']);
+  // Stored to the millisecond, shown to the second: a title edit is not stopped by equal texts.
+  const sameSecond = draftOf({
+    ...ROW,
+    start_at: '2027-01-01T12:00:00.100+08:00',
+    end_at: '2027-01-01T12:00:00.900+08:00',
+  });
+  expect(checkDraft({ ...sameSecond, title: '改名' }, false, sameSecond)).toStrictEqual({});
   expect(createBody('id-1', 'vip', { ...draft, cover_url: '' })).toStrictEqual({
     campaign_id: 'id-1',
     platform: 'vip',

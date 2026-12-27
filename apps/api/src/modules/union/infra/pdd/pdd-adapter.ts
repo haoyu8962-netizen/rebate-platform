@@ -543,7 +543,7 @@ export class PddUnionAdapter implements UnionAdapter {
     const now = this.#clock.now();
     const rows: unknown[] = [];
     for (let page = 1; page <= PDD_ACTIVITY_MAX_PAGES; page += 1) {
-      const found = await this.#activityPage(pddActivityParameters(now, page), ctx);
+      const found = await this.#activityPage(pddActivityParameters(now, page), page, ctx);
       rows.push(...found);
       if (found.length < PDD_ACTIVITY_PAGE_SIZE) break;
     }
@@ -551,12 +551,16 @@ export class PddUnionAdapter implements UnionAdapter {
   }
 
   /** tmc.activity.list 的一页，经 ctx.gateUpstream 单独计量（同 #orderSender）。 */
-  #activityPage(parameters: PddParameters, ctx: CallCtx): Promise<readonly unknown[]> {
+  #activityPage(
+    parameters: PddParameters,
+    page: number,
+    ctx: CallCtx,
+  ): Promise<readonly unknown[]> {
     const method = PDD_TMC_ACTIVITY_LIST;
     const send = async (signal: AbortSignal | undefined): Promise<readonly unknown[]> => {
       const response = await this.#send(method, parameters, signal, archiveContext(method, ctx));
       unwrapPddResponse(method, response, this.#warn);
-      return pddActivityRows(response.body, pddEnvelopeKey(method)!);
+      return pddActivityRows(response.body, pddEnvelopeKey(method)!, page);
     };
     const gate = ctx?.gateUpstream;
     return gate === undefined ? send(ctx?.signal) : gate(send);
@@ -577,7 +581,7 @@ export class PddUnionAdapter implements UnionAdapter {
       // 同一接口的备案链接归 authority（pddArchiveKind），这里是转链。
       typeof appId === 'string' ? { appId, kind: 'convert' } : undefined,
     );
-    return mapPddVenueLink(envelope);
+    return mapPddVenueLink(envelope, identity.claims.promotionSlot ?? '');
   }
 
   /** member.authority.query：pid = identity.promotionSlot（备案按推广位分开，D-u3）；bind 为整数 1 才算已备案。 */

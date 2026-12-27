@@ -269,3 +269,39 @@ it('[B1-38-UNIT#7] 拼多多活动 id 不丢精度，转链时原样进 tmcc_par
   });
   expect(transport).toHaveBeenCalledTimes(2);
 });
+
+it('[B1-38-UNIT#11] 拼多多后续页缺列表：total 说还有就整次失败，说没有了才算翻完', async () => {
+  const first = Array.from({ length: 50 }, (_, i) => ({
+    id: i + 1,
+    name: '神券',
+    start_time: '2026-12-28 00:00:00',
+    end_time: '2026-12-29 00:00:00',
+  }));
+  const list = (total: number) => {
+    let page = 0;
+    const { adapter } = pdd(() => {
+      page += 1;
+      const answer = page === 1 ? { total, tmc_aty_vo_list: first } : { total };
+      return JSON.stringify({ tmc_aty_list_response: answer });
+    });
+    return adapter.listActivities(ctx);
+  };
+  await expect(list(80)).rejects.toMatchObject({ code: 'upstream_unavailable' });
+  expect(await list(50)).toHaveLength(50);
+});
+
+it('[B1-38-UNIT#12] 拼多多会场地址写着别人的推广位：拒绝', async () => {
+  let pid = 'other-pid';
+  const { adapter } = pdd(() =>
+    JSON.stringify({
+      rp_promotion_url_generate_response: {
+        url_list: [{ mobile_url: `https://mobile.yangkeduo.com/a?pid=${pid}` }],
+      },
+    }),
+  );
+  const who = new UnitIdentity('pdd', 'unit-pid', { custom: { app: 'n', uid: 'abc' } });
+  const convert = () => adapter.convertActivity({ targetRef: 'tmc:7' }, who, ctx);
+  await expect(convert()).rejects.toMatchObject({ code: 'invalid_dto' });
+  pid = 'unit-pid';
+  expect(await convert()).toEqual({ url: 'https://mobile.yangkeduo.com/a?pid=unit-pid' });
+});

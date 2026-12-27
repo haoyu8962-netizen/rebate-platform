@@ -131,13 +131,13 @@
 ## 列活动
 
 - 接口 `pdd.ddk.tmc.activity.list`（千万神券），开始时间窗为前 6 天到后 7 天，`page_size` 50，最多 5 页。
-- 没有 `tmc_aty_vo_list` 或为 null 是空页，不是数组 → `upstream_unavailable`。
+- 没有 `tmc_aty_vo_list` 或为 null：`total` 不超过前面各页的容量时是空页，否则是残缺响应 → `upstream_unavailable`，整次采集失败重来。不是数组同样失败。
 - `id` 从响应原文取，不经过 number；`targetRef` 为 `tmc:<id>`。接口不给简介、规则、封面，三项为 null。
 
 ## 会场转链
 
 - 接口 `pdd.ddk.rp.prom.url.generate`，`channel_type` 34，`tmcc_param` 为 `{"tmc_config_id":<id>}`；推广位与 `custom_parameters` 取自服务端身份，不重建。
 - `custom_parameters` 没有 `uid` → `invalid_identity`；`targetRef` 不是 `tmc:<id>` → `item_unavailable`。两种都不发请求。
-- 结果只取 `mobile_url`，限 yangkeduo.com 与 pinduoduo.com 及其子域，否则 `invalid_dto`；`schema_url` 可用才带 `schemaUrl`。
+- 结果只取 `mobile_url`，限 yangkeduo.com 与 pinduoduo.com 及其子域，否则 `invalid_dto`；地址写明了 `pid` 且不是本次请求的推广位，同样 `invalid_dto`。`schema_url` 可用才带 `schemaUrl`。
 
 未录制核对：起止时间的格式、转链出参的字段。

@@ -166,11 +166,14 @@ function CampaignList(): ReactElement {
     setNotice(undefined);
     setEditing(next);
   };
-  /** A write ended: closes the dialog, says what happened and reads the list again. */
-  const finish = (next: Notice) => {
-    setEditing(undefined);
+  /** A write ended: says what happened and reads the list again; an open dialog stays. */
+  const settle = (next: Notice) => {
     setNotice(next);
     reload();
+  };
+  const finish = (next: Notice) => {
+    setEditing(undefined);
+    settle(next);
   };
 
   const toggle = async (row: Campaign, hidden: boolean): Promise<void> => {
@@ -186,17 +189,17 @@ function CampaignList(): ReactElement {
         payload: { hidden },
       });
       if (alive.current)
-        finish({ type: 'success', text: hidden ? t.hidden(row.title) : t.shown(row.title) });
+        settle({ type: 'success', text: hidden ? t.hidden(row.title) : t.shown(row.title) });
     } catch (cause) {
       if (!alive.current) return;
       const code = codeOf(cause);
-      if (code === 30701) finish({ type: 'warning', text: t.gone });
+      if (code === 30701) settle({ type: 'warning', text: t.gone });
       else if (code === 20001 && !hidden)
         setNotice({ type: 'error', text: t.errors.showBlocked(row.title) });
       else if (code === 10403) setNotice({ type: 'error', text: t.errors.forbidden });
       else if (code === 42901) setNotice({ type: 'error', text: t.errors.rateLimited });
       else if (writeOutcomeUnknown(cause))
-        finish({ type: 'warning', text: t.errors.unknownToggle(row.title) });
+        settle({ type: 'warning', text: t.errors.unknownToggle(row.title) });
       else setNotice({ type: 'error', text: t.errors.failed });
     } finally {
       if (alive.current) setToggling(undefined);

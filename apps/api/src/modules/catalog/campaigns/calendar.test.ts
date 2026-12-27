@@ -51,4 +51,7 @@ it('[BR-WATCH-22] a cursor only works for the day and the platform it was issued
   // Well formed, but no instant PostgreSQL could read.
   const beyond = encodeCampaignCursor(query, { ...position, startMs: 9e15 });
   expect(decodeCampaignCursor(query, beyond)).toBeNull();
+  // Before Christ: written without its era it would name another instant.
+  const ancient = encodeCampaignCursor(query, { ...position, startMs: -1e14 });
+  expect(decodeCampaignCursor(query, ancient)).toBeNull();
 });

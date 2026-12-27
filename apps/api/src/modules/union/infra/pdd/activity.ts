@@ -43,15 +43,26 @@ export function pddActivityParameters(now: Date, page: number): PddParameters {
   };
 }
 
-/** 一页的行，从响应原文再解析一次：id 是 LONG，取数字原文，不经过 number。 */
-export function pddActivityRows(body: string, envelopeKey: string): readonly unknown[] {
+/**
+ * 第 page 页的行，从响应原文再解析一次：id 是 LONG，取数字原文，不经过 number。没有列表字段只在
+ * total 说明这一页本来就没有数据时算空页；否则是残缺响应，整次采集失败，不拿半份当完整结果。
+ */
+export function pddActivityRows(
+  body: string,
+  envelopeKey: string,
+  page: number,
+): readonly unknown[] {
   const parsed: unknown = JSON.parse(
     body,
     (name: string, value: unknown, context?: { readonly source?: string }): unknown =>
       name === 'id' && typeof value === 'number' ? context?.source : value,
   );
   const envelope = isRecord(parsed) ? parsed[envelopeKey] : undefined;
-  const list = isRecord(envelope) ? (envelope.tmc_aty_vo_list ?? []) : undefined;
+  const total = isRecord(envelope) ? envelope.total : undefined;
+  const pastEnd = typeof total === 'number' && total <= (page - 1) * PDD_ACTIVITY_PAGE_SIZE;
+  const list = isRecord(envelope)
+    ? (envelope.tmc_aty_vo_list ?? (pastEnd ? [] : undefined))
+    : undefined;
   if (!Array.isArray(list)) {
     throw new UnionError(
       'upstream_unavailable',
@@ -102,11 +113,14 @@ export function pddVenueParameters(
   };
 }
 
-export function mapPddVenueLink(envelope: unknown): ActivityConvertResult {
+/** promotionSlot：本次请求的 p_id。地址写明了别的推广位就不是我们的链接，拒绝。 */
+export function mapPddVenueLink(envelope: unknown, promotionSlot: string): ActivityConvertResult {
   const list = isRecord(envelope) ? envelope.url_list : undefined;
   const row: unknown = Array.isArray(list) ? list[0] : undefined;
   if (!isRecord(row)) throw noPromotionLink('pdd');
   const url = promotionLink(row.mobile_url, PDD_DOMAINS, 'pdd');
+  const pid = new URL(url).searchParams.get('pid');
+  if (pid !== null && pid !== promotionSlot) throw noPromotionLink('pdd');
   const schemaUrl = appScheme(row.schema_url);
   return schemaUrl === undefined ? { url } : { url, schemaUrl };
 }

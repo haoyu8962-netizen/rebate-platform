@@ -695,7 +695,13 @@ function createTaobaoConversion(
     });
   }
 
-  return { prepare, admit, authorize, cacheTag, slotPid, convert, venueIdentity };
+  /** B1-38: the relation_id venueIdentity converts with; undefined when it has none. */
+  function venueRelationId(owner: LinkOpenOwnerResult): string | undefined {
+    const decided = authorized.get(owner);
+    return decided === undefined ? undefined : taobaoTaoke(decided)?.relation_id;
+  }
+
+  return { prepare, admit, authorize, cacheTag, slotPid, convert, venueIdentity, venueRelationId };
 }
 
 /**
@@ -705,6 +711,8 @@ function createTaobaoConversion(
 export interface VenueConversion {
   /** The identity of an owner `authorize` let through; paused (50301) when it has none. */
   venueIdentity(input: VenueIdentityInput): Promise<UnionIdentity>;
+  /** The relation_id of that identity, for the link's snapshot; undefined on jd and pdd. */
+  venueRelationId(owner: LinkOpenOwnerResult): string | undefined;
   /** The admitted jump plan of a venue's promotion URL; paused (50301) when no path is admitted. */
   venueJump(input: {
     readonly appId: string;
@@ -757,6 +765,7 @@ export function composeTaobaoConversion(
         ? taobao.venueIdentity(input.owner)
         : jdPddVenueIdentity(pdd.scoped(input));
     },
+    venueRelationId: (owner) => (isTaobao(owner) ? taobao.venueRelationId(owner) : undefined),
     async venueJump({ appId, platform, client, installed, url, schemaUrl }) {
       const { clock, environment } = options;
       const at = await taobaoJumpExpiry(openScopedConfig(options.config), clock, appId);

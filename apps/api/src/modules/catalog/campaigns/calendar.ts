@@ -122,7 +122,8 @@ export function decodeCampaignCursor(
     if (!Array.isArray(parsed) || parsed.length !== 5) return null;
     const [, , , startMs, id] = parsed as unknown[];
     if (typeof startMs !== 'number' || typeof id !== 'string' || !UUID.test(id)) return null;
-    if (!Number.isInteger(startMs) || Math.abs(startMs) >= CURSOR_INSTANT_LIMIT_MS) return null;
+    if (!Number.isInteger(startMs) || startMs < 0 || startMs >= CURSOR_INSTANT_LIMIT_MS)
+      return null;
     // Encoding it again checks the version, the day, the platform and that nothing was added.
     const position = { startMs, id };
     return encodeCampaignCursor(query, position) === cursor ? position : null;
