@@ -96,9 +96,44 @@ it('[AC-F1-14a-TODO#3] 千分位、北京时间最早时间及已知细分计数
   expect(within(mainElement()).queryByRole('button', { name: '重试' })).toBeNull();
 });
 
-for (const [index, [, title, destination, route]] of CARDS.entries()) {
-  it(`[AC-F1-14a-TODO#${index + 4}] ${title} 按服务端 route 保留筛选、落对应未接入占位页`, async () => {
-    const server = createServer();
+const APPEALS = '/admin/v1/appeals';
+/** The dashboard server, which also answers the appeal list (contract example of adminListAppeals). */
+function serverWithAppeals(): ReturnType<typeof createServer> {
+  const server = createServer();
+  const base = server.fetch;
+  server.fetch = async (input, init) => {
+    const answer = await base(input, init);
+    if (new URL(String(input)).pathname !== APPEALS) return answer;
+    const userId = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5c01';
+    return ok({
+      items: [
+        {
+          appeal_id: '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5d01',
+          user: { user_id: userId, phone_masked: '138****5678' },
+          target_type: 'account',
+          target_id: userId,
+          target_no: userId,
+          request_type: null,
+          prev_risk_state: 'banned',
+          created_at: '2026-11-02T15:00:00+08:00',
+          deadline_at: '2026-11-06T00:00:00+08:00',
+          status: 'processing',
+          handler_id: '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01',
+          handler_name: '客服小林',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      counts: { processing: 1, overdue: 0, closed: 5, all: 6 },
+    });
+  };
+  return server;
+}
+
+for (const [index, [key, title, destination, route]] of CARDS.entries()) {
+  it(`[AC-F1-14a-TODO#${index + 4}] ${title} 按服务端 route 保留筛选、落对应页面`, async () => {
+    const server = key === 'appeal_pending' ? serverWithAppeals() : createServer();
     const { todo: items } = server.state;
     // Add a valid query value to detect hardcoded routes or silently discarded filters.
     const target = `${route}${route.includes('?') ? '&' : '?'}dashboard_probe=case${index}`;
@@ -113,8 +148,30 @@ for (const [index, [, title, destination, route]] of CARDS.entries()) {
     ).toBe(link);
     expect(link.getAttribute('href')).toBe(target);
     await click(link);
-    await waitFor(() => expect(window.location.pathname + window.location.search).toBe(target));
-    await waitFor(() => expect(mainElement().textContent).toContain('尚未接入'));
+    if (key === 'appeal_pending') {
+      // The real list: open appeals are what it shows first, so its address leaves them out.
+      await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));
+      expect(window.location.pathname).toBe('/risk/appeals');
+      expect(new URLSearchParams(window.location.search).get('dashboard_probe')).toBe(
+        `case${index}`,
+      );
+      const reads = server.log.filter(({ path }) => path === APPEALS);
+      expect(reads.map(({ method }) => method)).toEqual(['GET']);
+      expect(Object.fromEntries(new URLSearchParams(reads[0]!.search))).toEqual({
+        status: 'processing',
+        page: '1',
+        page_size: '20',
+      });
+      expect(
+        within(mainElement())
+          .queryAllByRole('tab', { selected: true })
+          .map((node) => node.textContent?.replace(/\d+$/, '').trim()),
+      ).toContain('处理中');
+      expect(mainElement().textContent).not.toContain('尚未接入');
+    } else {
+      await waitFor(() => expect(window.location.pathname + window.location.search).toBe(target));
+      await waitFor(() => expect(mainElement().textContent).toContain('尚未接入'));
+    }
     expect(within(mainElement()).queryByRole('heading', { name: /昨日概览/ })).toBeNull();
   });
 }

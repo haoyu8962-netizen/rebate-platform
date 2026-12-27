@@ -14,8 +14,46 @@ import {
   installMediaQuery,
   mountShell,
 } from '../admin-auth-qr/helpers.ts';
-import { ENDPOINT, createServer, failure } from './dashboard-fixtures.ts';
+import { ENDPOINT, createServer, failure, ok } from './dashboard-fixtures.ts';
 import { FLOW_TIMEOUT, loaded, mainElement, mount, settled } from './dashboard-helpers.ts';
+
+const AGREEMENTS = '/admin/v1/agreements';
+/** The dashboard server, which also answers the agreement list with the contract's example. */
+function serverWithAgreements(): ReturnType<typeof createServer> {
+  const server = createServer();
+  const base = server.fetch;
+  server.fetch = async (input, init) => {
+    const answer = await base(input, init);
+    const { pathname, searchParams } = new URL(String(input));
+    if (pathname !== AGREEMENTS) return answer;
+    const type = searchParams.get('type');
+    const version = {
+      type: 'labor_agreement',
+      version: 2,
+      min_version: 2,
+      requires_resign: true,
+      article_id: '0199a3b4-0000-7000-8000-000000000003',
+      article_version: 2,
+      text_sha256: '0'.repeat(64),
+      url: 'https://cdn.example.test/legal/labor-agreement-v2.html',
+      legal_confirmed_by: 'legal-zhang',
+      legal_confirm_note: '劳务协议第 2 版需重签',
+      published_at: '2026-10-02T09:00:00+08:00',
+      published_by: '0199a3b4-0000-7000-8000-00000000000a',
+    };
+    const items = type === null || type === version.type ? [version] : [];
+    return ok({ items, page: 1, page_size: 20, total: items.length });
+  };
+  return server;
+}
+/** The real content page of an account with content.agreement only: its agreements, as read. */
+async function agreementsShown(): Promise<void> {
+  const main = within(mainElement());
+  await waitFor(() => expect(main.queryByText('legal-zhang')).not.toBeNull());
+  expect(main.queryByRole('heading', { name: '内容管理' })).not.toBeNull();
+  expect(main.queryByText('legal-zhang')?.closest('tr')?.textContent).toContain('劳务协议');
+  expect(mainElement().textContent).not.toContain('尚未接入');
+}
 
 const sessions: AdminAuthProvider[] = [];
 afterEach(() => {
@@ -104,7 +142,7 @@ it(
 );
 
 it('[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard', async () => {
-  const server = createServer();
+  const server = serverWithAgreements();
   await mount(server, {
     permissionsProvider: async () => ({
       isSuper: false,
@@ -112,17 +150,21 @@ it('[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准
     }),
   });
   await waitFor(() => expect(window.location.pathname).toBe('/content'));
-  expect(mainElement().textContent).toContain('尚未接入');
+  await agreementsShown();
   expect(
     within(screen.getByRole('navigation', { name: '主导航' })).queryByRole('link', {
       name: '工作台',
     }),
   ).toBeNull();
-  expect(server.log).toEqual([]);
+  await settled(server);
+  // Only the page's own reads: never the dashboard.
+  expect([...new Set(server.log.map(({ method, path }) => `${method} ${path}`))]).toEqual([
+    `GET ${AGREEMENTS}`,
+  ]);
 });
 
 it('[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环', async () => {
-  const server = createServer();
+  const server = serverWithAgreements();
   server.once(() => failure(10403, { reason: 'admin_permission_denied' }));
   await mount(server, {
     permissionsProvider: async () => ({
@@ -131,8 +173,14 @@ it('[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首�
     }),
   });
   await waitFor(() => expect(window.location.pathname).toBe('/content'));
-  expect(mainElement().textContent).toContain('尚未接入');
+  await agreementsShown();
   await settled(server);
-  expect(server.log.map(({ path }) => path)).toEqual([ENDPOINT]);
+  expect(server.log.map(({ path }) => path).filter((path) => path !== AGREEMENTS)).toEqual([
+    ENDPOINT,
+  ]);
+  // The agreements are read once each, not over and over.
+  const reads = server.log.filter(({ path }) => path === AGREEMENTS).map(({ search }) => search);
+  expect(reads.length).toBeGreaterThan(0);
+  expect(new Set(reads).size).toBe(reads.length);
   expect(within(mainElement()).queryByRole('button', { name: '重试' })).toBeNull();
 });
