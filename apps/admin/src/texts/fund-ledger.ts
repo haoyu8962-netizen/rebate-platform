@@ -5,7 +5,7 @@
 export const fundLedgerTexts = {
   title: '平台资金台账',
   notYet: '概览、水位与导出尚未接入。',
-  tabs: { daily: '按日台账', receipts: '联盟回款' },
+  tabs: { daily: '按日台账', receipts: '联盟回款记录' },
   /** 「企业支付宝余额在「提现审核 › 打款队列」录入。」 with the middle part as the link. */
   balance: {
     before: '企业支付宝余额在「',

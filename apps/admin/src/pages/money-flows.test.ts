@@ -300,7 +300,7 @@ async function openReceipts(...rows: readonly unknown[]): Promise<Server> {
     },
   );
   await open(server, '/fund-ledger');
-  await tab('联盟回款');
+  await tab('联盟回款记录');
   await waitFor(() => expect(server.sent(`GET ${RECEIPTS}`)).toHaveLength(1));
   return server;
 }
