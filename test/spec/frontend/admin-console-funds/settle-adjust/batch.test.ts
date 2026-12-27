@@ -13,7 +13,7 @@ import {
 } from '../../admin-settle-bills/helpers.ts';
 import { fill } from '../../admin-settle-bills-write/helpers.ts';
 import { BATCH, PATH, REASON, approved, many, mixed, service, type Service } from './fixtures.ts';
-import { FLOW, button, checkWrite, enter, open, prepare, submit } from './flows.ts';
+import { button, checkWrite, enter, open, prepare, submit } from './flows.ts';
 
 type Decision = '批准' | '驳回';
 
@@ -51,7 +51,7 @@ it.each([
   [2, '驳回'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s提交到所点行的整批地址，不能带参考金额、候选清单或其他批次',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action) => {
     const rows = mixed().slice(0, 5);
     const api = service(rows);
@@ -81,7 +81,7 @@ it.each([
   [4, '驳回'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s要等到第 201 条返回才能提交，合计包含末页',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action) => {
     const rows = many();
     const api = service(rows);
@@ -128,7 +128,7 @@ it.each([
   [8, '驳回', '总数不符'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s遇末页%s，两项合计均为破折号，禁止提交，可重新读取',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, error) => {
     const api = service(many());
     await enter(api);
@@ -161,7 +161,7 @@ it.each([
   [10, '驳回'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s打开时该批待审候选已经清空，不沿用列表旧行提交',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action) => {
     const api = service();
     await enter(api);
@@ -180,7 +180,7 @@ it.each([
   [60, '驳回'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] %s只合计本批待审候选，受益人和平台分开，负的平台份额保留符号',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action) => {
     const api = service(mixed());
     await enter(api);

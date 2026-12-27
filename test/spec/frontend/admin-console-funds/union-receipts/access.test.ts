@@ -14,7 +14,7 @@ import {
 } from '../../admin-fund-ledger/helpers.ts';
 import { choose } from '../../admin-settle-bills/helpers.ts';
 import { ENTRY, created, receipt, reversed, service } from './fixtures.ts';
-import { FLOW, REVERSE, ROUTE, button, checkReads, enter, mount, tab, unmount } from './flows.ts';
+import { REVERSE, ROUTE, button, checkReads, enter, mount, tab, unmount } from './flows.ts';
 
 function menu(): HTMLElement[] {
   return screen.queryAllByRole('link', { name: '平台资金台账' });
@@ -28,34 +28,42 @@ function noActions(): void {
   expect(ui.queryAllByRole('columnheader', { name: '操作' })).toHaveLength(0);
 }
 
-it('[AC-F1-10m-RCPT#58] 默认按日台账不预读回款，切换页签才请求并同步地址', FLOW, async () => {
-  const api = service();
-  await mount(api, '/fund-ledger');
-  expect(tab('按日台账').getAttribute('aria-selected')).toBe('true');
-  expect(tab().getAttribute('aria-selected')).toBe('false');
-  await settled(api.server);
-  expect(api.server.reads().length).toBeGreaterThan(0);
-  expect(api.reads()).toEqual([]);
-  await click(tab());
-  await settled(api.server);
-  expect(tab().getAttribute('aria-selected')).toBe('true');
-  expect(window.location.pathname + window.location.search).toBe(ROUTE);
-  expect(api.reads().length).toBeGreaterThan(0);
-  expect(api.writes()).toEqual([]);
-});
+it(
+  '[AC-F1-10m-RCPT#58] 默认按日台账不预读回款，切换页签才请求并同步地址',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    await mount(api, '/fund-ledger');
+    expect(tab('按日台账').getAttribute('aria-selected')).toBe('true');
+    expect(tab().getAttribute('aria-selected')).toBe('false');
+    await settled(api.server);
+    expect(api.server.reads().length).toBeGreaterThan(0);
+    expect(api.reads()).toEqual([]);
+    await click(tab());
+    await settled(api.server);
+    expect(tab().getAttribute('aria-selected')).toBe('true');
+    expect(window.location.pathname + window.location.search).toBe(ROUTE);
+    expect(api.reads().length).toBeGreaterThan(0);
+    expect(api.writes()).toEqual([]);
+  },
+);
 
-it('[AC-F1-10m-RCPT#59] 只持 fund.view 无菜单，直达可读，无录入和红冲入口', FLOW, async () => {
-  const api = service([receipt()], VIEW_GRANTS);
-  await enter(api);
-  expect(menu()).toHaveLength(0);
-  expect(within(main()).queryAllByRole('cell', { name: '¥1,234.56' })).toHaveLength(1);
-  noActions();
-  expect(api.writes()).toEqual([]);
-});
+it(
+  '[AC-F1-10m-RCPT#59] 只持 fund.view 无菜单，直达可读，无录入和红冲入口',
+  { timeout: 60_000 },
+  async () => {
+    const api = service([receipt()], VIEW_GRANTS);
+    await enter(api);
+    expect(menu()).toHaveLength(0);
+    expect(within(main()).queryAllByRole('cell', { name: '¥1,234.56' })).toHaveLength(1);
+    noActions();
+    expect(api.writes()).toEqual([]);
+  },
+);
 
 it(
   '[AC-F1-10m-RCPT#60] 同持两项权限有写入口，去掉 fund.view 仍有菜单但无页签、无读写',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const both = service();
     await enter(both);
@@ -80,7 +88,7 @@ it(
 
 it(
   '[AC-F1-10m-RCPT#61] 已红冲记录保留原金额、操作人与北京时间，红冲按钮禁用并提示',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service([reversed()]);
     await enter(api);
@@ -117,7 +125,7 @@ it(
 
 it(
   '[AC-F1-10m-RCPT#79] 后台录入与 R1 对账确认使用不同名称，缺少备注和红冲信息时显示横线',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const auto = receipt({
       method: 'R1_RECON',
@@ -143,7 +151,7 @@ it(
   },
 );
 
-it('[AC-F1-10m-RCPT#62] 列表重读期间不能使用旧行发起红冲', FLOW, async () => {
+it('[AC-F1-10m-RCPT#62] 列表重读期间不能使用旧行发起红冲', { timeout: 60_000 }, async () => {
   const api = service();
   await enter(api);
   expect(isDisabled(button(main(), REVERSE))).toBe(false);
@@ -169,36 +177,40 @@ it('[AC-F1-10m-RCPT#62] 列表重读期间不能使用旧行发起红冲', FLOW,
   expect(isDisabled(button(main(), REVERSE))).toBe(false);
 });
 
-it('[AC-F1-10m-RCPT#63] 组合查询按平台和回款日期闭区间读取，重置清除筛选', FLOW, async () => {
-  const api = service();
-  await enter(api);
-  await choose(main(), /平台/, /京东/);
-  await fillRange('2026-10-06', '2026-10-06');
-  const since = api.server.log.length;
-  await query();
-  await settled(api.server);
-  expect(checkReads(api, since).at(-1)?.query).toMatchObject({
-    platform: 'jd',
-    date_from: '2026-10-06',
-    date_to: '2026-10-06',
-  });
-  expect(main().textContent).toContain('¥1,234.56');
-  const filtered = api.server.log.length;
-  await click(button(main(), /^重\s*置$/));
-  await settled(api.server);
-  const reset = checkReads(api, filtered).at(-1)!.query;
-  expect(reset).not.toHaveProperty('platform');
-  expect(reset).not.toHaveProperty('date_from');
-  expect(reset).not.toHaveProperty('date_to');
-  expect(api.writes()).toEqual([]);
-});
+it(
+  '[AC-F1-10m-RCPT#63] 组合查询按平台和回款日期闭区间读取，重置清除筛选',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    await enter(api);
+    await choose(main(), /平台/, /京东/);
+    await fillRange('2026-10-06', '2026-10-06');
+    const since = api.server.log.length;
+    await query();
+    await settled(api.server);
+    expect(checkReads(api, since).at(-1)?.query).toMatchObject({
+      platform: 'jd',
+      date_from: '2026-10-06',
+      date_to: '2026-10-06',
+    });
+    expect(main().textContent).toContain('¥1,234.56');
+    const filtered = api.server.log.length;
+    await click(button(main(), /^重\s*置$/));
+    await settled(api.server);
+    const reset = checkReads(api, filtered).at(-1)!.query;
+    expect(reset).not.toHaveProperty('platform');
+    expect(reset).not.toHaveProperty('date_from');
+    expect(reset).not.toHaveProperty('date_to');
+    expect(api.writes()).toEqual([]);
+  },
+);
 
 it.each([
   [64, '2026-10-07', '2026-10-06', '起始日期不能晚于截止日期'],
   [65, '2026-09-31', '2026-10-06', '请选择正确的日期'],
 ] as const)(
   '[AC-F1-10m-RCPT#%i] 筛选日期 %s 至 %s 无效，显示提示且不发查询',
-  FLOW,
+  { timeout: 60_000 },
   async (_, from, to, message) => {
     const api = service();
     await enter(api);

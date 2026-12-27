@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { fill, fillWindow, textbox } from '../../admin-orders-sync/helpers.ts';
 import { JD_ACCOUNT } from '../../admin-union-pids/fixtures.ts';
 import { CHANNEL, PUNISH, RIGHTS, checkPost, service } from './fixtures.ts';
-import { ACCOUNT, FLOW, next, pick, ready, submit } from './flows.ts';
+import { ACCOUNT, next, pick, ready, submit } from './flows.ts';
 
 // 北京时间跨年，也接受同一时刻对应的 UTC 字符串。
 const windowFields = {
@@ -15,7 +15,7 @@ const windowFields = {
 
 it(
   '[AC-F1-10m-RIGHTS#8] 默认维权全量导入只发 kind、platform 和所选文件，不带时间和子原因',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     const { root, file } = await ready(api);
@@ -32,7 +32,7 @@ it.each([
   [10, '违规单', '收货时间', 'received', PUNISH],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] %s按%s筛选，跨年窗口两端按北京时间发出，不改动右端点',
-  FLOW,
+  { timeout: 60_000 },
   async (_, kind, basis, code, fields) => {
     const api = service();
     const { root, file } = await ready(api, kind);
@@ -49,7 +49,7 @@ it.each([
 
 it(
   '[AC-F1-10m-RIGHTS#11] 违规单默认按平台记录自动判断，不传 reason_sub 和时间三项',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     const { root, file } = await ready(api, '违规单');
@@ -68,7 +68,7 @@ it.each([
   [14, '违规推广', 'VIOLATION_PROMO'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 违规单手选「%s」时确认页回显选择，提交 reason_sub=%s',
-  FLOW,
+  { timeout: 60_000 },
   async (_, label, code) => {
     const api = service();
     const { root, file } = await ready(api, '违规单');
@@ -80,21 +80,25 @@ it.each([
   },
 );
 
-it('[AC-F1-10m-RIGHTS#15] 违规单选过子原因后切回维权单，清除手选原因', FLOW, async () => {
-  const api = service();
-  const { root, file } = await ready(api, '违规单');
-  await pick(root, /原因细分/, /虚假交易/);
-  await pick(root, /类型/, /维权单/);
-  expect(root.textContent).not.toContain('原因细分');
-  const review = await next(api);
-  expect(review.textContent).not.toContain('虚假交易');
-  await submit(api);
-  checkPost(api, file, RIGHTS);
-});
+it(
+  '[AC-F1-10m-RIGHTS#15] 违规单选过子原因后切回维权单，清除手选原因',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    const { root, file } = await ready(api, '违规单');
+    await pick(root, /原因细分/, /虚假交易/);
+    await pick(root, /类型/, /维权单/);
+    expect(root.textContent).not.toContain('原因细分');
+    const review = await next(api);
+    expect(review.textContent).not.toContain('虚假交易');
+    await submit(api);
+    checkPost(api, file, RIGHTS);
+  },
+);
 
 it(
   '[AC-F1-10m-RIGHTS#16] 切换渠道单排除时间与子原因，无账号读权限时仅手填联盟账号',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(CHANNEL);
     const { root, file } = await ready(api, '违规单');
@@ -113,14 +117,18 @@ it(
   },
 );
 
-it('[AC-F1-10m-RIGHTS#17] 取消时间筛选后不发送曾经填写的窗口和筛选口径', FLOW, async () => {
-  const api = service();
-  const { root, file } = await ready(api);
-  await pick(root, /按时间筛选/, /付款时间/);
-  await fillWindow(root, '2026-12-03 01:21', '2026-12-06 03:18');
-  await pick(root, /按时间筛选/, /不筛选/);
-  expect(root.textContent).not.toMatch(/开始时间|结束时间/);
-  await next(api);
-  await submit(api);
-  checkPost(api, file, RIGHTS);
-});
+it(
+  '[AC-F1-10m-RIGHTS#17] 取消时间筛选后不发送曾经填写的窗口和筛选口径',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    const { root, file } = await ready(api);
+    await pick(root, /按时间筛选/, /付款时间/);
+    await fillWindow(root, '2026-12-03 01:21', '2026-12-06 03:18');
+    await pick(root, /按时间筛选/, /不筛选/);
+    expect(root.textContent).not.toMatch(/开始时间|结束时间/);
+    await next(api);
+    await submit(api);
+    checkPost(api, file, RIGHTS);
+  },
+);

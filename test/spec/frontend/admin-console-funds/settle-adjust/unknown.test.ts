@@ -5,7 +5,7 @@ import { failure } from '../../admin-settle-bills/fixtures.ts';
 import { click, isDisabled, main, settled } from '../../admin-settle-bills/helpers.ts';
 import { observe } from '../../admin-write-outcome-unknown/replies.ts';
 import { LIST, PATH, conflict, service, success, type Action } from './fixtures.ts';
-import { FLOW, button, checkWrite, dialog, send } from './flows.ts';
+import { button, checkWrite, dialog, send } from './flows.ts';
 
 const UNKNOWN = '没有收到确定的结果，可能已经生效';
 const CHECKED = '上一次提交没有收到确定的结果，列表已重新读取，核对清楚前不要重新发起。';
@@ -40,7 +40,7 @@ const cases = actions.flatMap((action, i) =>
 
 it.each(cases)(
   '[AC-F1-10m-ADJ#%i] %s遇%s锁定内容，不自动重发，手动重试逐字复用幂等键和请求体',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, _loss, reply) => {
     const api = service();
     api.server.once('POST', PATH[action], reply);
@@ -63,7 +63,7 @@ it.each(cases)(
 
 it.each(actions.map((action, i) => [33 + i, action] as const))(
   '[AC-F1-10m-ADJ#%i] %s结果未知时去列表核对，关闭对话框、重新读取并提醒核对，不再提交',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action) => {
     const api = service();
     api.server.once('POST', PATH[action], () => conflict(40901));

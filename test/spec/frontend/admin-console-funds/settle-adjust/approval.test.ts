@@ -2,11 +2,11 @@
 import { expect, it } from 'vitest';
 import { main, settled, squash } from '../../admin-settle-bills/helpers.ts';
 import { PATH, approved, mixed, row, service, type Result } from './fixtures.ts';
-import { FLOW, SUFFIX, checkWrite, enter, open, prepare, send, submit } from './flows.ts';
+import { SUFFIX, checkWrite, enter, open, prepare, send, submit } from './flows.ts';
 
 it(
   '[AC-F1-10m-ADJ#11] 批准后分别列出五种结果的子订单数，受益人合计按实际入账额',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const outcomes: Result['outcome'][] = [
       'approved',
@@ -50,7 +50,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#12] 全批在批准前因扣回作废，只报出现的结果，不显示零个入账等空项',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     api.server.once('POST', PATH.批准, () =>
@@ -65,7 +65,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#13] 只有平台补一分也可批准，受益人实际入账为零仍按 approved 计数',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const item = row(1, { user: null, role: null, diff_fen: 1 });
     const api = service([item]);
@@ -84,7 +84,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#14] 同一单三条候选等维权，列表标记、对话框按一单提醒，仍可批准',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const rows = mixed().slice(1, 5);
     for (const candidate of rows) {

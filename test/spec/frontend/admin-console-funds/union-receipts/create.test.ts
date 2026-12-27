@@ -12,7 +12,7 @@ import {
 import { choose } from '../../admin-settle-bills/helpers.ts';
 import { fill } from '../../admin-settle-bills-write/helpers.ts';
 import { ENTRY, LIST, TODAY, created, many, service, success, type Service } from './fixtures.ts';
-import { FLOW, button, checkWrite, enter, form, open, refreshed, submit } from './flows.ts';
+import { button, checkWrite, enter, form, open, refreshed, submit } from './flows.ts';
 
 it.each([
   [1, '0.07', 7, '¥0.07'],
@@ -21,7 +21,7 @@ it.each([
   [4, '1234.56', 123456, '¥1,234.56'],
 ] as const)(
   '[AC-F1-10m-RCPT#%i] 录入 %s 元按 %i 整数分提交，默认企业支付宝，不传空备注、录入人和方式',
-  FLOW,
+  { timeout: 60_000 },
   async (_, amount, fen, display) => {
     const api = service([]);
     await enter(api);
@@ -48,7 +48,7 @@ it.each([
 
 it(
   '[AC-F1-10m-RCPT#5] 改选企业对公银行账户时提交 CASH_BANK，恰好 500 字的备注随回款提交',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service([]);
     await enter(api);
@@ -71,7 +71,7 @@ it(
 
 it(
   '[AC-F1-10m-RCPT#6] UTC 仍为 6 日，北京已过零点，7 日原样提交，全空白备注省略',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service([]);
     await enter(api, '2026-10-06T16:00:00Z');
@@ -104,7 +104,7 @@ it.each([
   [12, '', '请输入回款金额'],
 ] as const)(
   '[AC-F1-10m-RCPT#%i] 金额为「%s」时提示修改且不提交',
-  FLOW,
+  { timeout: 60_000 },
   async (_, amount, message) => {
     const api = service([]);
     await enter(api);
@@ -120,7 +120,7 @@ it.each([
   [15, '', '请选择回款日期'],
 ] as const)(
   '[AC-F1-10m-RCPT#%i] 北京 6 日 23:59:59 输入「%s」时提示日期错误且不提交',
-  FLOW,
+  { timeout: 60_000 },
   async (_, day, message) => {
     const api = service([]);
     await enter(api, '2026-10-06T15:59:59Z');
@@ -132,7 +132,7 @@ it.each([
   },
 );
 
-it('[AC-F1-10m-RCPT#16] 未选平台时不提前查重、不提交', FLOW, async () => {
+it('[AC-F1-10m-RCPT#16] 未选平台时不提前查重、不提交', { timeout: 60_000 }, async () => {
   const api = service([]);
   await enter(api);
   const before = api.reads().length;
@@ -144,7 +144,7 @@ it('[AC-F1-10m-RCPT#16] 未选平台时不提前查重、不提交', FLOW, async
   expect(api.reads()).toHaveLength(before);
 });
 
-it('[AC-F1-10m-RCPT#17] 备注超过 500 字时不提交', FLOW, async () => {
+it('[AC-F1-10m-RCPT#17] 备注超过 500 字时不提交', { timeout: 60_000 }, async () => {
   const api = service([]);
   await enter(api);
   const root = await open('录入');
@@ -153,7 +153,7 @@ it('[AC-F1-10m-RCPT#17] 备注超过 500 字时不提交', FLOW, async () => {
   await invalid(api, root, '备注最多 500 字');
 });
 
-it('[AC-F1-10m-RCPT#18] 在第二页录入成功后从第一页重读列表', FLOW, async () => {
+it('[AC-F1-10m-RCPT#18] 在第二页录入成功后从第一页重读列表', { timeout: 60_000 }, async () => {
   const api = service(many(201, 'taobao'));
   await enter(api);
   await nextPageNear(button(main(), '录入联盟回款'));

@@ -21,7 +21,6 @@ import { choose } from '../../admin-settle-bills/helpers.ts';
 import { fill } from '../../admin-settle-bills-write/helpers.ts';
 import { BODY, ID, LIST, PATH, REASON, TODAY, type Action, type Service } from './fixtures.ts';
 
-export const FLOW = { timeout: 60_000 };
 export const ROUTE = '/fund-ledger?tab=receipts';
 export const REVERSE = '红冲 回款记录 ' + ID.slice(-8);
 export const NOW = '2026-10-06T16:05:00Z';

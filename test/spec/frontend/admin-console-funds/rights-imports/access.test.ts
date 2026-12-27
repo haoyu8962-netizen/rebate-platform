@@ -18,7 +18,6 @@ import { CHANNEL, PUNISH, checkList, checkPost, sample, service } from './fixtur
 import {
   ACCOUNT,
   FIRST,
-  FLOW,
   ROUTE,
   TITLE,
   enter,
@@ -31,30 +30,34 @@ import {
   unmount,
 } from './flows.ts';
 
-it('[AC-F1-10m-RIGHTS#1] 持订单查看和认领权限，从订单查询进入导入记录并返回', FLOW, async () => {
-  const api = service();
-  await mount(api, '/orders');
-  expect(main().textContent).toContain(NUMBER);
-  await press(main(), TITLE);
-  await settled(api.server);
-  expect(window.location.pathname + window.location.search).toBe(ROUTE);
-  expect(main().textContent).toContain(TITLE);
-  checkList(api);
-  const ui = within(main());
-  const name = '返回订单查询';
-  const back = [...ui.queryAllByRole('link', { name }), ...ui.queryAllByRole('button', { name })];
-  expect(back).toHaveLength(1);
-  await click(back[0]!);
-  await settled(api.server);
-  expect(window.location.pathname).toBe('/orders');
-  expect(window.location.search).not.toContain('view=rights-imports');
-  expect(main().textContent).toContain(NUMBER);
-  expect(api.writes()).toEqual([]);
-});
+it(
+  '[AC-F1-10m-RIGHTS#1] 持订单查看和认领权限，从订单查询进入导入记录并返回',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    await mount(api, '/orders');
+    expect(main().textContent).toContain(NUMBER);
+    await press(main(), TITLE);
+    await settled(api.server);
+    expect(window.location.pathname + window.location.search).toBe(ROUTE);
+    expect(main().textContent).toContain(TITLE);
+    checkList(api);
+    const ui = within(main());
+    const name = '返回订单查询';
+    const back = [...ui.queryAllByRole('link', { name }), ...ui.queryAllByRole('button', { name })];
+    expect(back).toHaveLength(1);
+    await click(back[0]!);
+    await settled(api.server);
+    expect(window.location.pathname).toBe('/orders');
+    expect(window.location.search).not.toContain('view=rights-imports');
+    expect(main().textContent).toContain(NUMBER);
+    expect(api.writes()).toEqual([]);
+  },
+);
 
 it(
   '[AC-F1-10m-RIGHTS#2] 缺 order.claim 即使能管黑名单也无入口，直达提示无权限且零请求',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const grants = ['order.view', 'risk.blocklist'];
     const orders = service(grants);
@@ -75,7 +78,7 @@ it(
 
 it(
   '[AC-F1-10m-RIGHTS#3] 只有 order.claim 可直达导入，无订单菜单、入口及订单查询请求',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(['order.claim']);
     await enter(api);
@@ -90,7 +93,7 @@ it(
 
 it(
   '[AC-F1-10m-RIGHTS#4] 缺 risk.blocklist 不提供渠道单，改选违规单也只发送 punish',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(['order.claim', 'union.pid']);
     const root = await start(api);
@@ -116,7 +119,7 @@ it.each([
   [6, 'union.account_auth'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 持 %s 时渠道单只可选本平台账号，按选中的完整 ID 提交',
-  FLOW,
+  { timeout: 60_000 },
   async (_, grant) => {
     const api = service([...CHANNEL, grant]);
     const root = await start(api);
@@ -144,7 +147,7 @@ it.each([
 
 it(
   '[AC-F1-10m-RIGHTS#7] 可读账号但读取失败时明确提示，改填完整 ID 仍可提交渠道单',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service([...CHANNEL, 'union.pid']);
     api.state.options = unavailable;

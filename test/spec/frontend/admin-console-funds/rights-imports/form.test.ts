@@ -8,7 +8,6 @@ import { CHANNEL, PUNISH, checkPost, sample, service } from './fixtures.ts';
 import {
   ACCOUNT,
   FIRST,
-  FLOW,
   blocked,
   dialog,
   next,
@@ -26,7 +25,7 @@ it.each([
   [21, '清单.xlsx.csv', 256, '只能导入 xlsx 文件'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] %s（%i 字节）在第一步拦截，不请求服务端',
-  FLOW,
+  { timeout: 60_000 },
   async (_, name, size, message) => {
     const api = service();
     const root = await start(api);
@@ -36,34 +35,46 @@ it.each([
   },
 );
 
-it('[AC-F1-10m-RIGHTS#22] 未选文件时第一步提示请选择文件，不发请求', FLOW, async () => {
-  const api = service();
-  await pick(await start(api), /平台/, /京东/);
-  await blocked(api, '请选择文件');
-});
+it(
+  '[AC-F1-10m-RIGHTS#22] 未选文件时第一步提示请选择文件，不发请求',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    await pick(await start(api), /平台/, /京东/);
+    await blocked(api, '请选择文件');
+  },
+);
 
-it('[AC-F1-10m-RIGHTS#23] 未选平台时第一步提示请选择平台，不发请求', FLOW, async () => {
-  const api = service();
-  await chooseFile(await start(api), sample());
-  await blocked(api, '请选择平台');
-});
+it(
+  '[AC-F1-10m-RIGHTS#23] 未选平台时第一步提示请选择平台，不发请求',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    await chooseFile(await start(api), sample());
+    await blocked(api, '请选择平台');
+  },
+);
 
-it('[AC-F1-10m-RIGHTS#24] 文件大小恰好达到上限可进入确认，下一步不发请求', FLOW, async () => {
-  const api = service();
-  const root = await start(api);
-  await pick(root, /平台/, /京东/);
-  await chooseFile(root, sample('边界.xlsx', 1024 * 1024));
-  const review = await next(api);
-  expect(review.textContent).toContain('边界.xlsx');
-  expect(api.server.log).toEqual(api.reads());
-});
+it(
+  '[AC-F1-10m-RIGHTS#24] 文件大小恰好达到上限可进入确认，下一步不发请求',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    const root = await start(api);
+    await pick(root, /平台/, /京东/);
+    await chooseFile(root, sample('边界.xlsx', 1024 * 1024));
+    const review = await next(api);
+    expect(review.textContent).toContain('边界.xlsx');
+    expect(api.server.log).toEqual(api.reads());
+  },
+);
 
 it.each([
   [25, '维权单', '开始时间', '结束时间'],
   [26, '违规单', '结束时间', '开始时间'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] %s只填%s而缺%s，不允许提交单端窗口',
-  FLOW,
+  { timeout: 60_000 },
   async (_, kind, label) => {
     const api = service();
     const { root } = await ready(api, kind);
@@ -78,7 +89,7 @@ it.each([
   [28, '2026-12-01 08:07'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 收货窗口结束于 %s，不晚于 08:08 时拒绝进入确认',
-  FLOW,
+  { timeout: 60_000 },
   async (_, end) => {
     const api = service();
     const { root } = await ready(api, '违规单');
@@ -93,7 +104,7 @@ it.each([
   [30, '不完整', JD_ACCOUNT.slice(-8), '请填写完整的联盟账号 ID'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 渠道单联盟账号%s时不发请求',
-  FLOW,
+  { timeout: 60_000 },
   async (_, _label, value, message) => {
     const api = service(CHANNEL);
     const root = await start(api);
@@ -115,7 +126,7 @@ it.each([
   ],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] %s确认前列明文件、类型、平台、具体影响和不可撤回提示',
-  FLOW,
+  { timeout: 60_000 },
   async (_, kind, impact) => {
     const api = service(CHANNEL);
     const { file } = await ready(api, kind);
@@ -132,7 +143,7 @@ it.each([
 
 it(
   '[AC-F1-10m-RIGHTS#34] 确认后返回修改保留文件、平台、类型与子原因，再确认才发一次',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     const { root, file } = await ready(api, '违规单');
@@ -147,7 +158,7 @@ it(
   },
 );
 
-it('[AC-F1-10m-RIGHTS#35] 第一步取消关闭对话框，不创建任务', FLOW, async () => {
+it('[AC-F1-10m-RIGHTS#35] 第一步取消关闭对话框，不创建任务', { timeout: 60_000 }, async () => {
   const api = service();
   const { root } = await ready(api);
   await press(root, /^取\s*消$/);
