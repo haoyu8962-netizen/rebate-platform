@@ -11,11 +11,13 @@
 //     CI), else task/<id> of --task. --pr-number is accepted and unused (older ci.yml pass it).
 //     With --task (a task/<id> branch), the path guard is split at the spec_commit of
 //     ops/evidence/<id>.json at HEAD once it is verified to be an ancestor of HEAD and a
-//     descendant of --base (owner decision 2026-10-02, ops/approvals.yaml id 14):
+//     descendant of the fork point, the merge base of --base and HEAD (owner decisions
+//     2026-10-02 and 2026-12-27, ops/approvals.yaml ids 14 and 305):
 //     path-guard checks spec_commit..HEAD (plus the working tree) against the task paths, and
-//     path-guard-author checks --base..spec_commit against the rule-test author's paths
-//     (lib/spec-base.ts). Without a usable spec_commit, path-guard runs from --base as before.
-//     protected-paths and test-guard always run from --base.
+//     path-guard-author checks fork point..spec_commit against the rule-test author's paths
+//     (lib/spec-base.ts). Without a usable spec_commit, path-guard runs from the fork point.
+//     A branch behind --base that changes a funds or attribution path fails path-guard: it must
+//     be re-attached. protected-paths and test-guard run from the fork point.
 //     ledger-overwrite and migration-sequence (CT-06q, 2026-10-18) run on every branch: a task
 //     file ops/tasks/<id>.yaml that exists at the fork point (merge base of --base and HEAD)
 //     keeps its id, type and title, a done one stays done, none is deleted or renamed
@@ -42,6 +44,7 @@ import {
   ledgerOverwriteCheck,
   lockfileCheck,
   migrationSequenceCheck,
+  forkPoint,
   protectedPathsCheck,
   protectedSyncCheck,
   releaseVerdicts,
@@ -56,7 +59,7 @@ import {
 } from './lib/checks.ts';
 import { UsageError, parseArgs, report, resolveRoot, runCli } from './lib/cli.ts';
 import type { CheckResult } from './lib/cli.ts';
-import { resolveSpecBase } from './lib/spec-base.ts';
+import { fundsBranchBehindBase, resolveSpecBase } from './lib/spec-base.ts';
 import type { SpecBase } from './lib/spec-base.ts';
 import { listTreeFiles } from './lib/tree.ts';
 import { ledgerWritersCheck, trackedFiles } from './ledger-writers.ts';
@@ -148,9 +151,10 @@ function runGit(argv: string[]): number {
     }
     if (spec.ok) {
       const specCommit = spec.specCommit;
+      const specFork = spec.forkPoint;
       const note =
         `implementer scope starts at spec_commit ${specCommit.slice(0, 12)} (${spec.evidenceFile}, ` +
-        'an ancestor of the head and a descendant of the base); the commits before it are ' +
+        `an ancestor of the head and a descendant of the fork point ${spec.forkPoint.slice(0, 12)}); the commits before it are ` +
         "checked as the rule-test author's (path-guard-author)";
       results.push(
         runCheck('path-guard', () => {
@@ -160,15 +164,25 @@ function runGit(argv: string[]): number {
       );
       results.push(
         runCheck('path-guard-author', () =>
-          authorPathsCheck(root, base, specCommit, { id: taskId ?? '', ...task }),
+          authorPathsCheck(root, specFork, specCommit, { id: taskId ?? '', ...task }),
         ),
       );
     } else {
-      const note = `implementer scope starts at the base: ${spec.reason}`;
+      const note = `implementer scope starts at the fork point of the base: ${spec.reason}`;
+      // A funds or attribution branch behind the base fails here whatever the path check says
+      // (规划/11 §7.3 row 28, ops/approvals.yaml id 305): with or without an evidence file.
+      const reattach = fundsBranchBehindBase(root, base, 'HEAD');
       results.push(
         runCheck('path-guard', () => {
-          const check = taskPathGuardCheck(root, base, task);
-          return { ...check, notices: [...ledgerNotes, note, ...check.notices] };
+          // From the fork point: what the base merged meanwhile is not the branch's change.
+          const check = taskPathGuardCheck(root, forkPoint(root, base).ref, task);
+          const problems = reattach === null ? check.problems : [...check.problems, reattach];
+          return {
+            ...check,
+            status: problems.length === 0 ? check.status : 'fail',
+            problems,
+            notices: [...ledgerNotes, note, ...check.notices],
+          };
         }),
       );
     }

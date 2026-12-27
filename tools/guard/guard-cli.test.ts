@@ -1343,7 +1343,7 @@ describe('run.ts git --task: the path guard starts at spec_commit (owner decisio
     expect(res.stdout.split('\n')[0]).toBe('FAIL path-guard (2 problems)');
     expect(res.stdout).not.toContain('path-guard-author');
     expect(res.stderr).toContain(
-      'path-guard: notice: implementer scope starts at the base: no ops/evidence/B2-02a.json at the head',
+      'path-guard: notice: implementer scope starts at the fork point of the base: no ops/evidence/B2-02a.json at the head',
     );
     expect(res.stderr).toContain('test/spec/ledger/rule.test.ts: added outside the task paths');
   });
@@ -1381,7 +1381,87 @@ describe('run.ts git --task: the path guard starts at spec_commit (owner decisio
     const res = runGit(root, newBase);
     expect(res.status).toBe(1);
     expect(res.stdout.split('\n')[0]).toBe('FAIL path-guard (2 problems)');
-    expect(res.stderr).toContain(`is not a descendant of the base ${newBase}`);
+    expect(res.stderr).toContain('is not a descendant of the fork point');
+    expect(res.stderr).toContain(`of the base ${newBase}`);
+  });
+
+  // CT-06zzzzzzzze (规划/11 §7.3 row 28): the base moved and the branch was not re-attached.
+  const moveMain = (root: string, base: string): string => {
+    const head = fixtureGit(root, ['rev-parse', 'HEAD']).trim();
+    fixtureGit(root, ['switch', '-q', '--detach', base]);
+    writeFiles(root, { 'docs/notes.md': '# main moved\n', 'apps/admin/src/x.ts': 'export {};\n' });
+    const newBase = commitAll(root, 'main moved');
+    fixtureGit(root, ['switch', '-q', '--detach', head]);
+    return newBase;
+  };
+
+  it('[CT-06zzzzzzzze] a branch behind the base without a funds path keeps its spec_commit', () => {
+    const { root, base, spec } = taskBranch({
+      author: {
+        'test/spec/h5/rule.test.ts': "it('[BR-X-1] rule', () => { expect(1).toBe(1); });\n",
+        'apps/h5/src/a.ts': SKELETON,
+        'ops/tasks/B2-02a.yaml': LEDGER_TASK.replace(
+          '"apps/api/src/modules/ledger/**"',
+          '"apps/h5/src/**"',
+        ),
+      },
+      implementer: { 'apps/h5/src/a.ts': 'export function a(): number {\n  return 2;\n}\n' },
+    });
+    const newBase = moveMain(root, base);
+    const res = runGit(root, newBase);
+    expect(res.stderr).toContain(`implementer scope starts at spec_commit ${spec.slice(0, 12)}`);
+    expect(res.stderr).toContain(`a descendant of the fork point ${base.slice(0, 12)}`);
+    expect(res.stdout).toContain('PASS path-guard\nPASS path-guard-author');
+    // The author's range starts at the fork point: what main merged meanwhile is not the author's.
+    expect(res.stderr).not.toContain('docs/notes.md');
+    expect(res.stderr).not.toContain('apps/admin/src/x.ts');
+  });
+
+  it('[CT-06zzzzzzzze] a funds branch behind the base fails even when its paths are all allowed', () => {
+    // No rule test, no evidence file: the path check alone would pass (Codex review r1, S1).
+    const { root, base } = workRepo();
+    writeFiles(root, { 'apps/api/src/modules/ledger/post.ts': 'export const post = 2;\n' });
+    commitAll(root, 'feat(ledger): change');
+    const ok = runGit(root, base);
+    expect(ok.stdout).toContain('PASS path-guard');
+    const newBase = moveMain(root, base);
+    const res = runGit(root, newBase);
+    expect(res.status).toBe(1);
+    expect(res.stdout.split('\n')[0]).toBe('FAIL path-guard (1 problem)');
+    expect(res.stderr).toContain(`path-guard: the branch is behind the base ${newBase}`);
+  });
+
+  it('[CT-06zzzzzzzze] growth (invite relations) and money tests count as funds paths', () => {
+    for (const path of ['apps/api/src/modules/growth/invite.ts', 'test/spec/payout/a.test.ts']) {
+      const { root, base } = workRepo();
+      writeFiles(root, { [path]: 'export const x = 2;\n' });
+      commitAll(root, 'change');
+      const newBase = moveMain(root, base);
+      const res = runGit(root, newBase);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain(`funds or attribution path (${path})`);
+    }
+  });
+
+  it('[CT-06zzzzzzzze] a branch behind the base that changes a funds path must be re-attached', () => {
+    const { root, base, spec } = taskBranch();
+    const newBase = moveMain(root, base);
+    const res = runGit(root, newBase);
+    expect(res.status).toBe(1);
+    expect(res.stdout.split('\n')[0]).toMatch(/^FAIL path-guard /);
+    expect(spec).not.toBe(newBase);
+    expect(res.stderr).toContain(`the branch is behind the base ${newBase}`);
+    expect(res.stderr).toContain('funds or attribution path (apps/api/src/modules/ledger/post');
+    // Re-attached, the same branch is accepted.
+    fixtureGit(root, ['switch', '-q', '-c', 'reattached']);
+    fixtureGit(root, ['rebase', '-q', newBase]);
+    const respec = fixtureGit(root, ['rev-parse', 'HEAD~2']).trim();
+    writeFiles(root, {
+      'ops/evidence/B2-02a.json': JSON.stringify({ task: 'B2-02a', spec_commit: respec }),
+    });
+    commitAll(root, 'ops(evidence) after the re-attach');
+    const again = runGit(root, newBase);
+    expect(again.stdout).toContain('PASS path-guard\nPASS path-guard-author');
   });
 
   it('an evidence file of another task or without a commit id is not used', () => {
