@@ -25,8 +25,12 @@ afterEach(async () => {
   await Promise.all(handles.splice(0).map((db) => db.destroy()));
 });
 
-/** `row` answers every read of admin_users; updates touch `updated` rows. */
-function fixture(row: Record<string, unknown> | undefined, updated = 1n) {
+/** `row` (or rows) answers every read of admin_users; updates touch `updated` rows. */
+function fixture(
+  row: Record<string, unknown> | readonly Record<string, unknown>[] | undefined,
+  updated = 1n,
+) {
+  const found = row === undefined ? [] : [row].flat();
   /** Statements, transaction ends and voiding instants, in order. */
   const log: string[] = [];
   const queries: CompiledQuery[] = [];
@@ -43,7 +47,7 @@ function fixture(row: Record<string, unknown> | undefined, updated = 1n) {
       log.push(`${verb} ${table}`);
       onQuery[verb]?.();
       if (verb === 'update') return { rows: [] as R[], numAffectedRows: updated };
-      const rows = verb === 'select' && table === 'admin_users' && row !== undefined ? [row] : [];
+      const rows = verb === 'select' && table === 'admin_users' ? found : [];
       return { rows: rows as R[] };
     },
     streamQuery: async function* () {
@@ -91,13 +95,14 @@ const locked = (id: string, login_2fa_enabled: boolean, is_super = false) => ({
   row_version: 3,
 });
 
-const change = (adminId: string, enabled: boolean, reason: string | null) => ({
+const change = (adminId: string, enabled: boolean, reason: string | null, waived = false) => ({
   appId: APP,
   actor: ACTOR,
   ip: null,
   adminId,
   enabled,
   reason,
+  waived,
 });
 
 it('[AC-B1-34x-UNIT#21] a switch locks the row, writes only the flag with row_version + 1, audits, and voids last before the commit', async () => {
@@ -141,6 +146,45 @@ it('[AC-B1-34x-UNIT#22] an unchanged switch writes, audits and voids nothing', a
     });
     expect([...f.sqlOf('update'), ...f.sqlOf('insert'), ...f.voids]).toEqual([]);
   }
+});
+
+it('[AC-B1-34x-UNIT#34] a disable that passed on the waiver writes nothing once the caller is switched on under the lock', async () => {
+  for (const [adminId, reason, rows] of [
+    [ACTOR, null, [locked(ACTOR, true)]],
+    [TARGET, '代办', [locked(ACTOR, true, true), locked(TARGET, true)]],
+    // The caller's row is gone: no waiver either.
+    [TARGET, '代办', [locked(TARGET, true)]],
+  ] as const) {
+    const f = fixture(rows);
+    expect(await f.writes.setTwoFactor(change(adminId, false, reason, true))).toEqual({
+      kind: 'waiver_gone',
+    });
+    expect(f.log).toEqual(['begin', 'select admin_users', 'rollback']);
+    expect(f.voids).toEqual([]);
+    // Both rows in one statement and in id order, so that no two requests wait for each other.
+    const lock = f.sqlOf('select')[0]!;
+    expect(lock.sql).toMatch(/"id" in \(\$2, \$3\) order by "id" for update$/);
+    expect(lock.parameters).toEqual([APP, adminId, ACTOR]);
+  }
+});
+
+it('[AC-B1-34x-UNIT#35] a waiver that still holds, or a disable on a strict token, goes through', async () => {
+  const waived = fixture([locked(ACTOR, false, true), locked(TARGET, true)]);
+  expect(await waived.writes.setTwoFactor(change(TARGET, false, '代办', true))).toMatchObject({
+    kind: 'written',
+  });
+  expect(waived.voids).toMatchObject([{ adminId: TARGET }]);
+  const stepped = fixture(locked(ACTOR, true));
+  expect(await stepped.writes.setTwoFactor(change(ACTOR, false, null))).toMatchObject({
+    kind: 'written',
+  });
+  expect(stepped.sqlOf('select')[0]!.parameters).toEqual([APP, ACTOR]);
+  // Repeated by its holder on the waiver: nothing to write, not refused.
+  const again = fixture(locked(ACTOR, false));
+  expect(await again.writes.setTwoFactor(change(ACTOR, false, null, true))).toMatchObject({
+    kind: 'written',
+  });
+  expect([...again.sqlOf('update'), ...again.voids]).toEqual([]);
 });
 
 it('[AC-B1-34x-UNIT#23] the super route refuses the own account, the own route any other, an unknown account is unknown', async () => {

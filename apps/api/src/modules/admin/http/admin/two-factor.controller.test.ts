@@ -125,16 +125,16 @@ function harness(patch: Partial<AdminTwoFactorService> = {}) {
   const calls: unknown[][] = [];
   const service: AdminTwoFactorService = {
     canDisable: true,
-    disableMine: async (actor) => {
-      calls.push(['disableMine', actor.adminId]);
+    disableMine: async (actor, waived) => {
+      calls.push(['disableMine', actor.adminId, waived]);
       return { kind: 'ok' };
     },
     enableMine: async (actor) => {
       calls.push(['enableMine', actor.adminId]);
       return { kind: 'ok' };
     },
-    disableFor: async (_actor, adminId, reason) => {
-      calls.push(['disableFor', adminId, reason]);
+    disableFor: async (_actor, adminId, reason, waived) => {
+      calls.push(['disableFor', adminId, reason, waived]);
       return { kind: 'ok', account: OFF };
     },
     enableFor: async (_actor, adminId, reason) => {
@@ -193,13 +193,15 @@ it('[AC-B1-34x-UNIT#27] a valid token or a waived principal runs the disable; th
   expect(off.data).toMatchObject({ admin_id: ID, two_factor_off: true, row_version: 4 });
   const waived = { ...PRINCIPAL, stepUpWaived: true };
   expect(await h.controller.disableMine(h.request(undefined, waived))).toEqual(empty);
+  await h.controller.disableFor(h.request(undefined, waived), BODY);
   expect(await h.controller.enableMine(h.request())).toEqual(empty);
   const on = await h.controller.enableFor(h.request(), BODY);
   expect(on.data).not.toHaveProperty('two_factor_off');
   expect(h.calls).toEqual([
-    ['disableMine', PRINCIPAL.adminId],
-    ['disableFor', ID, '联调'],
-    ['disableMine', PRINCIPAL.adminId],
+    ['disableMine', PRINCIPAL.adminId, false],
+    ['disableFor', ID, '联调', false],
+    ['disableMine', PRINCIPAL.adminId, true],
+    ['disableFor', ID, '联调', true],
     ['enableMine', PRINCIPAL.adminId],
     ['enableFor', ID, '联调'],
   ]);
