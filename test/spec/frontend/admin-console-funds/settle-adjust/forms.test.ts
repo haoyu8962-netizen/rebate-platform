@@ -5,7 +5,7 @@ import { fillDay } from '../../admin-fund-ledger/helpers.ts';
 import { choose, click, main, settle, settled, textbox } from '../../admin-settle-bills/helpers.ts';
 import { fill } from '../../admin-settle-bills-write/helpers.ts';
 import { PATH, TODAY, service, success } from './fixtures.ts';
-import { FLOW, button, checkWrite, enter, open, prepare, send, submit } from './flows.ts';
+import { button, checkWrite, enter, open, prepare, send, submit } from './flows.ts';
 
 it.each([
   [15, '空原因', '', '请填写原因'],
@@ -13,7 +13,7 @@ it.each([
   [17, '201 字', '核'.repeat(201), '原因最多 200 字'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] 整批驳回遇%s显示对应的原因提示，不发出任何写请求',
-  FLOW,
+  { timeout: 60_000 },
   async (_, _name, reason, message) => {
     const api = service();
     const root = await prepare(api, '驳回', reason);
@@ -26,7 +26,7 @@ it.each([
 
 it(
   '[AC-F1-10m-ADJ#18] 驳回原因恰好 200 字可提交，保留首尾和中间空格，仅提交 reason',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     const reason = ' 复核  账单' + '差'.repeat(192) + ' ';
@@ -41,7 +41,7 @@ it(
 
 it(
   '[AC-F1-10m-ADJ#19] 生成候选时必须选择平台，只填正确的月结账单日也要提示且不发请求',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     await enter(api);
@@ -60,7 +60,7 @@ it.each([
   [22, '北京明天', '2026-10-08', '月结账单日不能晚于今天'],
 ] as const)(
   '[AC-F1-10m-ADJ#%i] 生成候选时账单日为%s，提示核对月结账单日并拦截提交',
-  FLOW,
+  { timeout: 60_000 },
   async (_, _name, day, message) => {
     const api = service();
     await enter(api);
@@ -76,7 +76,7 @@ it.each([
 
 it(
   '[AC-F1-10m-ADJ#23] UTC 仍是 6 日，北京已是 7 日，允许仅提交平台和 7 日，成功只提示已提交任务',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service();
     api.server.once('POST', PATH.生成, () => success('生成'));

@@ -26,7 +26,6 @@ import {
   type Service,
 } from './fixtures.ts';
 import {
-  FLOW,
   button,
   checkReads,
   checkWrite,
@@ -96,7 +95,7 @@ const cases = actions.flatMap((action, i) =>
 
 it.each(cases)(
   '[AC-F1-10m-RCPT#%i] %s遇%s结果未知，锁定内容不自动重发，重试逐字复用原幂等键和请求体',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, _name, reply) => {
     const api = service();
     api.server.once('POST', PATH[action], reply);
@@ -125,7 +124,7 @@ const retries = actions.flatMap((action, i) =>
 
 it.each(retries)(
   '[AC-F1-10m-RCPT#%i] %s断线后重试收到 %i，不能判定原请求失败，内容继续锁定',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action, code, reply) => {
     const api = service();
     api.server.once('POST', PATH[action], () => Promise.reject(new Error('网络中断')));
@@ -141,7 +140,7 @@ it.each([
   [57, '红冲'],
 ] as const)(
   '[AC-F1-10m-RCPT#%i] %s结果未知时去列表核对并重读，重新打开仍提示发生时刻，可关闭提醒',
-  FLOW,
+  { timeout: 60_000 },
   async (_, action) => {
     const api = service();
     api.server.once('POST', PATH[action], () => conflict(40901));

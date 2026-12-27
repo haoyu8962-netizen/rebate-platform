@@ -7,18 +7,7 @@ import { fileInput } from '../../admin-platform-icons-upload/helpers.ts';
 import { JD_ACCOUNT } from '../../admin-union-pids/fixtures.ts';
 import { observe } from '../../admin-write-outcome-unknown/replies.ts';
 import { CHANNEL, PUNISH, RIGHTS, checkPost, queued, service } from './fixtures.ts';
-import {
-  ACCOUNT,
-  CONFIRM,
-  FIRST,
-  FLOW,
-  button,
-  dialog,
-  next,
-  pick,
-  ready,
-  submit,
-} from './flows.ts';
+import { ACCOUNT, CONFIRM, FIRST, button, dialog, next, pick, ready, submit } from './flows.ts';
 
 function tooLarge(): Response {
   return Response.json(
@@ -67,7 +56,7 @@ it.each([
   [46, 'platform', /平台(?:不正确|不支持)，请重新选择/],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 20001 指向 %s（body 为 413），返回首步在对应字段提示并保留文件与选择',
-  FLOW,
+  { timeout: 60_000 },
   async (_, field, message) => {
     const api = service();
     const { root, file } = await ready(api, '违规单');
@@ -95,7 +84,7 @@ it.each([
 
 it(
   '[AC-F1-10m-RIGHTS#47] 20001 指向联盟账号，回到账号下提示并保留完整 ID 与文件',
-  FLOW,
+  { timeout: 60_000 },
   async () => {
     const api = service(CHANNEL);
     const { file } = await ready(api, '渠道单');
@@ -117,7 +106,7 @@ it.each([
   [50, 'to', /结束时间(?:不正确|不支持)，请重新选择/],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 20001 指向 %s，在对应控件下提示，保留所选时间窗与文件',
-  FLOW,
+  { timeout: 60_000 },
   async (_, field, message) => {
     const api = service();
     const { root, file } = await ready(api);
@@ -150,7 +139,7 @@ it.each([
   [53, 10001, () => failure(10001, undefined, '请先登录'), '导入没有提交成功，请稍后再试。'],
 ] as const)(
   '[AC-F1-10m-RIGHTS#%i] 确定拒绝 %i 时留在确认框，明确提示未提交，不自动重发',
-  FLOW,
+  { timeout: 60_000 },
   async (_, _code, reply, message) => {
     const api = service();
     const { file } = await ready(api);
@@ -166,30 +155,38 @@ it.each([
   },
 );
 
-it('[AC-F1-10m-RIGHTS#67] 原因细分被拒后只改原因，原文件和平台随第二次确认发出', FLOW, async () => {
-  const api = service();
-  const { root, file } = await ready(api, '违规单');
-  await pick(root, /原因细分/, /虚假交易/);
-  await next(api);
-  api.state.submit = () => rejected(['reason_sub']);
-  await submit(api);
-  checkPost(api, file, { ...PUNISH, reason_sub: 'FAKE_TRADE' });
-  await pick(dialog(FIRST), /原因细分/, /^无$/);
-  await next(api, 1);
-  api.state.submit = queued;
-  await submit(api);
-  checkPost(api, file, { ...PUNISH, reason_sub: 'none' }, 2);
-});
+it(
+  '[AC-F1-10m-RIGHTS#67] 原因细分被拒后只改原因，原文件和平台随第二次确认发出',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    const { root, file } = await ready(api, '违规单');
+    await pick(root, /原因细分/, /虚假交易/);
+    await next(api);
+    api.state.submit = () => rejected(['reason_sub']);
+    await submit(api);
+    checkPost(api, file, { ...PUNISH, reason_sub: 'FAKE_TRADE' });
+    await pick(dialog(FIRST), /原因细分/, /^无$/);
+    await next(api, 1);
+    api.state.submit = queued;
+    await submit(api);
+    checkPost(api, file, { ...PUNISH, reason_sub: 'none' }, 2);
+  },
+);
 
-it('[AC-F1-10m-RIGHTS#68] 权限拒绝后留在原确认框，人工再点确认才再次提交', FLOW, async () => {
-  const api = service();
-  const { file } = await ready(api);
-  await next(api);
-  api.state.submit = denied;
-  await submit(api);
-  checkPost(api, file, RIGHTS);
-  expect(dialog(CONFIRM).textContent).toContain(file.name);
-  api.state.submit = queued;
-  await submit(api);
-  checkPost(api, file, RIGHTS, 2);
-});
+it(
+  '[AC-F1-10m-RIGHTS#68] 权限拒绝后留在原确认框，人工再点确认才再次提交',
+  { timeout: 60_000 },
+  async () => {
+    const api = service();
+    const { file } = await ready(api);
+    await next(api);
+    api.state.submit = denied;
+    await submit(api);
+    checkPost(api, file, RIGHTS);
+    expect(dialog(CONFIRM).textContent).toContain(file.name);
+    api.state.submit = queued;
+    await submit(api);
+    checkPost(api, file, RIGHTS, 2);
+  },
+);
