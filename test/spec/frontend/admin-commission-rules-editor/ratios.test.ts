@@ -124,7 +124,10 @@ it('[AC-F1-08ck-011#3] 详情预留 5 和 10000 bp 分别显示 0.05 和 100.00'
   expect(reserve('京东').value).toBe('100.00');
 });
 
-it('[AC-F1-08ck-012#1] 负数、超过百分百、精度超限和非数字逐项报错并阻止保存', async () => {
+it.each([
+  { name: '比例格', input: ratio },
+  { name: '预留格', input: reserve },
+])('[AC-F1-08ck-012#1] $name 四种非法输入逐项报错并阻止保存', async ({ input }) => {
   const server = await openDraft();
   await fill(reserve(), '13');
   expect(disabled(saveButton())).toBe(false);
@@ -134,10 +137,10 @@ it('[AC-F1-08ck-012#1] 负数、超过百分百、精度超限和非数字逐项
     ['1.234', '最多两位小数'],
     ['abc', '请输入数字，比如 12.5'],
   ] as const) {
-    await fill(ratio(), value);
-    expectNear(ratio(), message);
-    expect(ratio().getAttribute('aria-invalid')).toBe('true');
-    expect(description(ratio())).not.toMatch(/=\s*\d+\s*bp/);
+    await fill(input(), value);
+    expectNear(input(), message);
+    expect(input().getAttribute('aria-invalid')).toBe('true');
+    expect(description(input())).not.toMatch(/=\s*\d+\s*bp/);
     expect(disabled(saveButton())).toBe(true);
     const count = server.requests.length;
     await click(saveButton());
@@ -221,4 +224,30 @@ it('[AC-F1-08ck-013#4] 间推开关与基准不同才在开关旁显示已修改
   expectNear(toggle(), '已修改');
   await click(toggle());
   expect(copy()).not.toContain('已修改');
+});
+
+it('[AC-F1-08ck-013#5] 从关闭改为开启后另存，发送开启和拼多多分享 L3 的间推值', async () => {
+  const server = await openDraft(offServer());
+  expectSwitch(false);
+  await click(toggle());
+  await fill(indirect(), '5.00');
+  acceptSave(server, D2);
+  await save();
+  const body = payload(server);
+  expect(body.indirect_enabled).toBe(true);
+  expect(body.rules).toHaveLength(18);
+  expect(body.rules.filter((row) => row.r_indirect_bp !== 0)).toMatchObject([
+    { platform: 'pdd', order_type: 'share', level: 'L3', r_indirect_bp: 500 },
+  ]);
+});
+
+it('[AC-F1-08ck-013#6] 从开启改为关闭后另存，发送关闭且全部 18 行间推清零', async () => {
+  const server = await openDraft();
+  expectSwitch(true);
+  await click(toggle());
+  acceptSave(server, D2);
+  await save();
+  const body = payload(server);
+  expect(body.indirect_enabled).toBe(false);
+  expect(body.rules.map((row) => row.r_indirect_bp)).toEqual(Array(18).fill(0));
 });

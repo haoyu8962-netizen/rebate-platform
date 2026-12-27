@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { LIST, detailPath, detailRoute, error, v3 } from '../admin-commission-rules/fixtures.ts';
+import {
+  LIST,
+  detailPath,
+  detailRoute,
+  error,
+  v3,
+  v5,
+} from '../admin-commission-rules/fixtures.ts';
 import { action, click, copy, dialog, disabled, main } from '../admin-commission-rules/helpers.ts';
 import {
   button,
@@ -196,8 +203,11 @@ it('[AC-F1-08ck-017#1] 另存保留 D1 的原基准 v3，即使已发布更新�
 });
 
 async function resave() {
-  const server = await changeReserve();
-  acceptSave(server, D2);
+  // 017#2、#3 的指定场景中，v5 留给新草稿 D2。
+  const server = editorServer(detail(D1));
+  server.remove(v5);
+  await changeReserve(server);
+  acceptSave(server, { ...D2, version_no: 5 });
   await save();
   return server;
 }
@@ -234,6 +244,28 @@ it('[AC-F1-08ck-017#5] 未改动时不能重复保存', async () => {
   expect(disabled(saveButton())).toBe(true);
   await click(saveButton());
   expect(server.writes()).toEqual([]);
+});
+
+it('[AC-F1-08ck-017#6] UTC 下只改预留另存，保留 D1 的北京时间、秒和时区', async () => {
+  vi.stubEnv('TZ', 'UTC');
+  try {
+    const server = await changeReserve();
+    expect(new Date(D1.effective_from).getTimezoneOffset()).toBe(0);
+    expect(effective().value.replace(' ', 'T')).toBe('2026-05-01T07:08:09');
+    acceptSave(server, D2);
+    await save();
+    expect(payload(server).effective_from).toBe('2026-05-01T07:08:09+08:00');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('[AC-F1-08ck-017#7] 只改生效时间另存，发送新选的北京时间而非 D1 原值', async () => {
+  const server = await openDraft();
+  await setTime(scheduled);
+  acceptSave(server, D2);
+  await save();
+  expect(payload(server).effective_from).toBe('2026-12-20T00:00:00+08:00');
 });
 
 it('[AC-F1-08ck-035#1] 另存在途时校验、试算、发布、删除及全部表单输入禁用', async () => {

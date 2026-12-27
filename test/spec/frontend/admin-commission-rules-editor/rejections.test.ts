@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { LIST, detailRoute, error, type Server } from '../admin-commission-rules/fixtures.ts';
+import { LIST, detailRoute, error, v5, type Server } from '../admin-commission-rules/fixtures.ts';
 import { FLOW_TIMEOUT, click, copy, main, mount } from '../admin-commission-rules/helpers.ts';
 import {
   button,
@@ -9,6 +9,7 @@ import {
   draftPath,
   effective,
   expectEditor,
+  expectNear,
   fill,
   note,
   openDraft,
@@ -89,16 +90,36 @@ it('[AC-F1-08ck-018#4] commission_rule_invalid 的 rules 错误放在比例矩�
 it(
   '[AC-F1-08ck-018#5] 字段或卡片被拒均保留输入和原地址，不跳转也不清表',
   async () => {
-    for (const [field, content] of [
-      ['rules.3.r_own_bp', false],
-      ['reserves.1.reserve_bp', false],
-      ['base_version_id', false],
-      ['note', false],
-      ['effective_from', false],
-      ['rules', false],
-      ['rules', true],
-      ['reserves', true],
-      ['effective_from', true],
+    for (const [field, content, message, input] of [
+      [
+        'rules.3.r_own_bp',
+        false,
+        '这个比例超出了系统允许的范围，没能保存',
+        () => ratio('淘宝', '分享', 'L2'),
+      ],
+      [
+        'reserves.1.reserve_bp',
+        false,
+        '这个预留比例超出了系统允许的范围，没能保存',
+        () => reserve('京东'),
+      ],
+      ['base_version_id', false, '基准版本已经不是有效的已发布版本'],
+      ['note', false, '备注最多 40 个字', note],
+      ['effective_from', false, '生效时间格式不对，请重新选择', effective],
+      ['rules', false, '填写内容有误，请检查'],
+      [
+        'rules',
+        true,
+        '比例矩阵里有存不了的内容（比如平台不在可分佣的平台里，或同一格重复了）。',
+        ratio,
+      ],
+      [
+        'reserves',
+        true,
+        '平台预留里有存不了的内容（比如平台不在可分佣的平台里，或重复了）。',
+        reserve,
+      ],
+      ['effective_from', true, '生效时间存不了，请重新选择。', effective],
     ] as const) {
       const server = editorServer(detail(D1));
       const view = await mount(server, { route: detailRoute(D1), browser: true });
@@ -116,6 +137,16 @@ it(
       expect(note().value).toBe('不丢失');
       expect(ratio().value).toBe('41.23');
       expect(effective().value).toBe(time);
+      if (!input) {
+        const alerts = [...main().querySelectorAll<HTMLElement>('[role="alert"]')];
+        expect(alerts.map(copy).join(' '), field).toContain(message);
+      } else if (content) {
+        const card = input().closest<HTMLElement>('section, article, [role="region"], .ant-card');
+        expect(card, field).not.toBeNull();
+        expect(copy(card!), field).toContain(message);
+      } else {
+        expectNear(input(), message);
+      }
       view.unmount();
     }
   },
@@ -130,7 +161,9 @@ const recent = {
 };
 
 async function loseResponse() {
-  const server = await changeReserve();
+  const server = editorServer(detail(D1));
+  server.remove(v5); // 此处 v5 是一分钟以前保存的旧草稿。
+  await changeReserve(server);
   await fill(note(), '保存结果待核对');
   server.once('POST', LIST, () => {
     server.put({

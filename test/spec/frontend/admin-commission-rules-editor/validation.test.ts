@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { TRACE, conflict, error, missingVersion, v2 } from '../admin-commission-rules/fixtures.ts';
+import {
+  TRACE,
+  conflict,
+  error,
+  missingVersion,
+  v2,
+  v5,
+} from '../admin-commission-rules/fixtures.ts';
 import { action, click, copy, disabled, main } from '../admin-commission-rules/helpers.ts';
 import {
   button,
@@ -149,6 +156,57 @@ it('[AC-F1-08ck-021#6] 校验成功显示前六项通过，并按当前比例显
   expect(copy(checkItem(3, '通过'))).toContain('当前最高72.07%（京东·自购）');
 });
 
+const rule = { platform: 'jd', level: 'L2', order_type: 'self' };
+const mappings: { problem: Problem; failed: number[] }[] = [
+  { problem: { code: 'missing_rule', ...rule }, failed: [1] },
+  { problem: { code: 'duplicate_rule', ...rule }, failed: [1] },
+  { problem: { code: 'unknown_platform', ...rule, platform: 'meituan' }, failed: [1] },
+  // 只有平台编码，无法区分规则和预留时，两项都要标出。
+  { problem: { code: 'unknown_platform', platform: 'meituan' }, failed: [1, 2] },
+  { problem: { code: 'missing_reserve', platform: 'jd' }, failed: [2] },
+  { problem: { code: 'duplicate_reserve', platform: 'jd' }, failed: [2] },
+  { problem: { code: 'ratio_out_of_range', ...rule }, failed: [3] },
+  { problem: { code: 'reserve_out_of_range', platform: 'jd' }, failed: [3] },
+  { problem: { code: 'activity_bonus_out_of_range' }, failed: [3] },
+  { problem: total, failed: [3] },
+  { problem: { code: 'indirect_disabled', ...rule }, failed: [4] },
+  { problem: { code: 'effective_not_increasing' }, failed: [5] },
+  { problem: { code: 'invalid_published_effective_from' }, failed: [5] },
+  { problem: { code: 'effective_before_publish' }, failed: [6] },
+  { problem: { code: 'invalid_effective_from' }, failed: [6] },
+  { problem: { code: 'invalid_publish_at' }, failed: [6] },
+];
+
+it.each(mappings)(
+  '[AC-F1-08ck-021#7] 单独返回 $problem.code 时仅第 $failed 项未通过',
+  async ({ problem, failed }) => {
+    const draft = sample(problem.code === 'total_ratio_exceeded');
+    if (problem.code === 'effective_not_increasing') draft.effective_from = latest.effective_from;
+    if (problem.code === 'indirect_disabled') {
+      draft.indirect_enabled = false;
+      for (const row of draft.rules) {
+        const affected =
+          row.platform === problem.platform &&
+          row.level === problem.level &&
+          row.order_type === problem.order_type;
+        row.r_indirect_bp = affected ? 500 : 0;
+      }
+    }
+    await validateWith(validation([problem]), editorServer(draft));
+    for (const index of [1, 2, 3, 4, 5, 6]) {
+      checkItem(index, failed.includes(index) ? '未通过' : '通过');
+    }
+    if (problem.code === 'effective_not_increasing') {
+      expect(copy(checkItem(5, '未通过'))).toContain('生效时间没有晚于已发布、未撤销的版本');
+      expect(copy()).not.toContain('生效时间早于现在');
+    }
+    if (problem.code === 'indirect_disabled') {
+      expect(copy(checkItem(4, '未通过'))).toContain('间推已关闭，但京东·自购·L2的间推比例不是0');
+    }
+    expectLocked('生成试算报告', '发布');
+  },
+);
+
 it('[AC-F1-08ck-022#1] 状态冲突时说明可能已发布，表单只读且可回列表', async () => {
   await validateWith(conflict());
   expect(copy()).toContain('状态已经变了（可能已被发布）');
@@ -203,6 +261,31 @@ it('[AC-F1-08ck-023#2] 按最新版本重新起草进入新建页，使用 v3 �
   expect(ratio().value).toBe('50.00');
   expect(ratio('淘宝', '自购', 'L1', '间推').value).toBe('5.00');
   expectSwitch(true);
+});
+
+it('[AC-F1-08ck-023#3] 起草后基准 v5 被撤销，提示最新为 v3 且不能试算或发布', async () => {
+  const draft = detail({
+    ...D1,
+    version_no: 6,
+    base_version_id: v5.rule_version_id,
+    created_at: '2026-03-16T10:00:00+08:00',
+  });
+  const server = await openDraft(editorServer(draft));
+  expect(copy()).toContain('基准版本已经不是最新的了');
+  expect(copy()).toContain('这份草稿基于v5，但现在最新发布的是v3');
+  expect(button('以最新版本重新起草')).toBeDefined();
+  checkItem(7, '未通过');
+  expectLocked('生成试算报告', '发布');
+  if (!disabled(button('校验'))) {
+    server.once('GET', validationPath(), () => validation());
+    await click(button('校验'));
+    expect(server.reads(validationPath())).toHaveLength(1);
+    checkItem(7, '未通过');
+    expectLocked('生成试算报告', '发布');
+  }
+  await click(button('生成试算报告'));
+  await click(button('发布'));
+  expect(server.writes()).toEqual([]);
 });
 
 it('[AC-F1-08ck-040#1] 相同输入的超限提示完全取决于服务端校验结果', async () => {

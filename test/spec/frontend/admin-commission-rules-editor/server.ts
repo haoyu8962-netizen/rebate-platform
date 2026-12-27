@@ -11,6 +11,7 @@ import {
   v2,
   v3,
   v4,
+  v5,
   version,
   type Server,
   type Version,
@@ -22,7 +23,7 @@ export type Draft = Schema<'AdminCommissionRuleDraftRequest'>;
 export type Problem = Schema<'AdminCommissionRuleProblem'>;
 export const latest = { ...v3, indirect_enabled: true };
 export const D1 = { ...v4, rule_version_id: 'D1' };
-export const D2 = { ...D1, rule_version_id: 'D2', version_no: 5 };
+export const D2 = { ...D1, rule_version_id: 'D2', version_no: 6 };
 export const scheduled = '2026-12-20T00:00:00+08:00';
 
 export function detail(item: Version): Detail {
@@ -73,7 +74,8 @@ export function editorServer(draft?: Detail, base = detail(latest), extra: Versi
     void reserves;
     return header;
   });
-  const server = createServer([...headers, ...extra]);
+  // v5 有发布时间，生效时间也晚于 v3，但已经撤销，不能拿来作基准。
+  const server = createServer([...headers, v5, ...extra]);
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const req = new Request(input, init);
     const response = await server.fetch(req);
