@@ -1,0 +1,185 @@
+{
+  "task": "CT-24zzzz",
+  "spec_ref": "93c87f72a4d4137dcb2dd202da0a0ce4b746e42c",
+  "spec_commit": "02e673ff85ea2f1870815b515e6303cf30aa76b0",
+  "red_tests": [
+    "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值",
+    "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#1] 核对五个 POST 的路径、鉴权与超管目标账号参数",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#2] adminDisableMyTwoFactor 要求 strict 并声明 10003 和 50301",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#2] adminDisableAdminTwoFactor 要求 strict 并声明 10003 和 50301",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#3] adminOpenSession 无档位、令牌和 10003",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#3] adminEnableMyTwoFactor 无档位、令牌和 10003",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#3] adminEnableAdminTwoFactor 无档位、令牌和 10003",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#4] 清单升级，五项中仅两项关闭操作无条件列入 strict",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#5] AdminLoginStep 在原有三个登录步骤之外增加 session",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#6] 生成的档位表只为两项关闭操作登记 strict",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#7] 生成的五条 POST 路由分别使用约定的鉴权级别",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#8] 五个操作本单为 planned，契约标记与生成清单一致",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#9] 后台共 29 项带档位，14 项 strict 与清单双向一致",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#10] adminDisableAdminTwoFactor 要求超管在请求体中填写原因",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#10] adminEnableAdminTwoFactor 要求超管在请求体中填写原因",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#12] AdminAccount 的 two_factor_off 为可选布尔字段",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#12] AdminMe 的 two_factor_off 为可选布尔字段",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#12] AdminMe 的 step_up_waived 为可选布尔字段",
+    "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证"
+  ],
+  "risk_note": "CT-24zzzz (BR-ID-34 细则「登录两步验证开关」 and BR-ID-43, owner 2026-12-26, docs/changes/20261226-后台登录两步验证可关闭.md; rulings D10-4633, D10-4636, D10-4637, D10-4639, D10-4640, D10-4643): contract and list only. contracts/openapi.yaml adds five operations, all x-implementation: planned: adminOpenSession (no tier), adminDisableMyTwoFactor and adminDisableAdminTwoFactor (strict), adminEnableMyTwoFactor and adminEnableAdminTwoFactor (no tier); AdminLoginStep gains session; AdminAccount and AdminMe gain the optional booleans two_factor_off / step_up_waived (sent only as true); specs/step-up.yaml lists the two disable operations as strict (version 2 -> 3; 29 operations with a tier, 14 strict); contracts/error-codes.yaml 50301 gains case ⑤ (meaning and retry word for word as 08 §13.11) and retry_kind_by_operation (the two disable operations never; retry_kind stays later); the generated files follow. apps/admin/src/providers/auth/index.ts gets one compatibility branch (next = session goes back to the credentials step with a generic error) so that the type check passes; the page work is F1-08czm. No controller or application code changes and no new error code. Runtime effect at merge: none on the server; the five operations have no route until B1-34x, and the server never answers next = session before B1-34x. No promotion to production between CT-24zzzz, B1-34x and F1-08czm. Frozen tests, with the owner's approvals (ops/approvals.yaml 301 for five cases, 302 for the sixth): three block entries ([AC-B1-18l#1] retitled 27 -> 29, [AC-B1-02zzzc#12], [B1-05w#66]) and two support entries, plus 11 red_exempt blocks of one file. [B1-05w#66] was changed after the first implementation commits existed (commit 02e673ff8, before the re-attachment 48d2023f6; by Codex, blind to the implementation, written in a tests-only worktree on top of the other rule tests; in the branch it now stands as the last rule-test commit, which is the spec commit; the author dates of the commits show the real order): it pins the meaning and retry columns of 50301 word for word, went red on the implementation, was reported and approved separately, and its change lies wholly inside its block. Re-attachment (2026-12-27): after ledger PR #1383 merged, the first head of this PR (b988b6780, on e17dcb57e) failed path-guard in CI, because the spec commit was not a descendant of the new base and the [B1-05w#66] commit lay in the implementer's range. The orchestrator rebased the eight commits onto main three times, as main moved (03dfeb844; 3b8f6b2e0 after ledger PR #1385; 5fd5cfc0f after PR #1382, admin pages: 60 files under apps/admin and test/spec/frontend, none in this task's paths), and moved the [B1-05w#66] commit in front of the four implementation commits; no file content changed (contracts, specs, packages, apps/api, apps/admin/src/providers and the four rule-test directories of this task are identical to e005c3b13; those four directories at the spec commit are identical to 1a6b33497). The red check was repeated on the new spec commit; the head run was done on 90d1f1d56 (the first rebase), which differs from the head implementation cb7cdaf07 exactly by what main gained since (61 files: the ledger file of PR #1385 and the 60 files of PR #1382); it was not repeated on the last rebase, the CI of the PR runs the whole suite on it. The two reverse runs (tests/3, tests/5), the reviews and the Gemini gate were not repeated; the commit ids in their notes are the ones before the re-attachment. What ran: red check on the test machine at the spec commit 02e673ff8 (red/7, exit 0, 21 red by assertion); the final rule tests on the old contract (tests/3, 24 red: the 19 new cases, [AC-CT-24zzv#1], #2, [AC-B1-18l#1], [AC-B1-02zzzc#12], [B1-05w#66]); the head with the two support files put back (tests/5, 4 red); the head implementation (run on 90d1f1d56, see above) on the test machine with a real database, test/spec/contracts, test/spec/admin, test/spec/payout/withdraw-no-step-up and test/spec/catalog, 460 files, 4578 tests, 0 failed (tests/7, tree f0302773eb). Reported by the implementer on its own machine and not re-run by the orchestrator: pnpm contracts:check pass, contracts-ts unit tests 492 passed, type check of contracts-ts 0 errors, prettier pass (at e005c3b13); the non-frontend suite at 48d2023f6 had 49 red, all in test/spec/ci and the same 49 as on main in that directory (its scripts refuse a worktree under /private/tmp), so that run verifies nothing about test/spec/ci. Not run anywhere before the PR: oasdiff (the contracts workflow of the PR runs it; contracts/oasdiff-accepted.txt registers the enum value session), the whole pnpm verify, the other real-database directories, browser tests. Not verified: nothing was deployed and no request was made against staging or production; this task has no real-environment evidence and needs none on its own, the real walk-through belongs to B1-34x and F1-08czm on staging. Left for B1-34x by ruling (D10-4637, D10-4639, D10-4643; the rule tests of this task may not change after the spec commit): a super admin may not use the second pair on itself; an all-blank reason; the request-header schemas of the five routes; and five contract-level assertions that no rule test of this task pins yet (retry_kind_by_operation present with the two disable operations never; the 50301 examples of the two disable operations carry no data; the two enable operations do not list 50301; the three state fields allow only true; adminOpenSession lists 10009 and its request body is closed). Until then retry_kind_by_operation is guarded by the implementer's unit test packages/contracts-ts/src/catalog.test.ts only.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "02e673ff85ea2f1870815b515e6303cf30aa76b0",
+      "tree": "487c467aadd89f8061a620f3c2c523eb12bba8e4",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-27T07:06:50Z",
+      "finished_at": "2026-12-27T07:08:29Z",
+      "red_tests": [
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#1] 核对五个 POST 的路径、鉴权与超管目标账号参数",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#2] adminDisableMyTwoFactor 要求 strict 并声明 10003 和 50301",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#2] adminDisableAdminTwoFactor 要求 strict 并声明 10003 和 50301",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#3] adminOpenSession 无档位、令牌和 10003",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#3] adminEnableMyTwoFactor 无档位、令牌和 10003",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#3] adminEnableAdminTwoFactor 无档位、令牌和 10003",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#4] 清单升级，五项中仅两项关闭操作无条件列入 strict",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#5] AdminLoginStep 在原有三个登录步骤之外增加 session",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#6] 生成的档位表只为两项关闭操作登记 strict",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#7] 生成的五条 POST 路由分别使用约定的鉴权级别",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#8] 五个操作本单为 planned，契约标记与生成清单一致",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#9] 后台共 29 项带档位，14 项 strict 与清单双向一致",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#10] adminDisableAdminTwoFactor 要求超管在请求体中填写原因",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#10] adminEnableAdminTwoFactor 要求超管在请求体中填写原因",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#11] adminOpenSession 必须凭 login_ticket 换取登录会话",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#12] AdminAccount 的 two_factor_off 为可选布尔字段",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#12] AdminMe 的 two_factor_off 为可选布尔字段",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#12] AdminMe 的 step_up_waived 为可选布尔字段",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts > [AC-CT-24zzzz#13] 50301 的含义涵盖当前环境不允许关闭两步验证"
+      ],
+      "expected": [
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts",
+        "test/spec/contracts/admin-two-factor-optional/contract.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "917ddda5e4486ff5812fed2149d24a7b514a2a6d26ebadd8c84cb96ef1ccdd90"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/contracts/admin-step-up-tiers/contract.test.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43"],
+      "before_sha256": "3c70e1b0dbbd2fcabb9ea78eb422db79c711cafc957d444f8bec1f9c12ca4f62",
+      "after_sha256": "9b633b534d6c9e018d520bfd90c026d783620e4b9c5a4ba7637a96a7cff0cf2e",
+      "reverse_red": [
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#1] 后台档位严格按白名单标记，用户端三处标记保持原值",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#2] 只有标档操作声明二次验证令牌，10003 另允许三个验证手机号例外",
+        "test/spec/contracts/admin-step-up-tiers/contract.test.ts > [AC-CT-24zzv#6] 后台 10003 示例覆盖两档及短信重测，三个手机号例外的 data 只含缺失原因"
+      ],
+      "note": "Reverse check on the test machine (real database, verify-container --tests, run tests/5, tree c621a4076d, 12 files, 88 tests): a local probe commit 3d25ec9ad, never pushed, = the head implementation e005c3b13 with this file and test/spec/admin/step-up-tiers/catalog.ts put back to the merge base e17dcb57e. Four tests fail, no load error: the three listed, all in this file (10 of its 13 pass), and [AC-B1-18l#1], which reads catalog.ts. Run before the branch was re-attached to main (head implementation now cb7cdaf07); the files involved are the same."
+    },
+    {
+      "file": "test/spec/admin/step-up-tiers/catalog.test.ts",
+      "test": "[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致",
+      "retitle_to": "[AC-B1-18l#1] 清单只登记确认的 29 个操作，按键或条件分档，契约与权限展示双向一致",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43"],
+      "before": "it('[AC-B1-18l#1] 清单只登记确认的 27 个操作，按键或条件分档，契约与权限展示双向一致', async () => {\n  const file = new URL('specs/step-up.yaml', ROOT);\n  expect(existsSync(file), '缺少后台二次验证机读清单').toBe(true);\n  const { operations } = parseYamlLite(readFileSync(file, 'utf8')) as { operations: Entry[] };\n  expect(Array.isArray(operations)).toBe(true);\n  expect(operations.map((entry) => entry.operation_id).sort()).toEqual(Object.keys(rules).sort());\n  const entries = new Map(operations.map((entry) => [entry.operation_id, entry]));\n  for (const [id, rule] of Object.entries(rules)) {\n    const entry = entries.get(id)!;\n    expect(entry.tier, id).toBe(rule.tier);\n    expect([...entry.permissions].sort(), id).toEqual([...rule.permissions].sort());\n    if (conditionalRequests.includes(id)) {\n      expect(entry.when, id).toEqual([expect.stringMatching(/\\S/)]);\n    } else {\n      expect(entry.when?.slice().sort(), id).toEqual(rule.when?.slice().sort());\n    }\n  }\n  const contract = await contractOperations();\n  expect(new Set(contract.map((op) => op.id)).size).toBe(contract.length);\n  const marked = contract.filter((op) => op.tier !== undefined).map((op) => op.id);\n  expect(marked.sort()).toEqual([...entries.keys()].sort());\n  for (const op of contract) expect(op.tier, op.id).toBe(entries.get(op.id)?.tier);\n\n  const rawPermissions = readFileSync(new URL('specs/permissions.yaml', ROOT), 'utf8');\n  const { permissions } = parseYamlLite(rawPermissions) as { permissions: Permission[] };\n  const shown = new Map(permissions.map((permission) => [permission.key, permission.step_up_tier]));\n  for (const entry of operations) {\n    for (const key of entry.permissions) expect(shown.has(key), key).toBe(true);\n  }\n  for (const permission of permissions) {\n    const tiers = operations\n      .filter((entry) => entry.permissions.includes(permission.key))\n      .map((entry) => entry.tier);\n    const highest = tiers.includes('strict') ? 'strict' : tiers.includes('sudo') ? 'sudo' : null;\n    expect(permission.step_up_tier, permission.key).toBe(highest);\n    expect(permission.operations, permission.key).toEqual([]);\n  }\n});",
+      "after": "it('[AC-B1-18l#1] 清单只登记确认的 29 个操作，按键或条件分档，契约与权限展示双向一致', async () => {\n  const file = new URL('specs/step-up.yaml', ROOT);\n  expect(existsSync(file), '缺少后台二次验证机读清单').toBe(true);\n  const { operations } = parseYamlLite(readFileSync(file, 'utf8')) as { operations: Entry[] };\n  expect(Array.isArray(operations)).toBe(true);\n  expect(operations.map((entry) => entry.operation_id).sort()).toEqual(Object.keys(rules).sort());\n  const entries = new Map(operations.map((entry) => [entry.operation_id, entry]));\n  for (const [id, rule] of Object.entries(rules)) {\n    const entry = entries.get(id)!;\n    expect(entry.tier, id).toBe(rule.tier);\n    expect([...entry.permissions].sort(), id).toEqual([...rule.permissions].sort());\n    if (conditionalRequests.includes(id)) {\n      expect(entry.when, id).toEqual([expect.stringMatching(/\\S/)]);\n    } else {\n      expect(entry.when?.slice().sort(), id).toEqual(rule.when?.slice().sort());\n    }\n  }\n  const contract = await contractOperations();\n  expect(new Set(contract.map((op) => op.id)).size).toBe(contract.length);\n  const marked = contract.filter((op) => op.tier !== undefined).map((op) => op.id);\n  expect(marked.sort()).toEqual([...entries.keys()].sort());\n  for (const op of contract) expect(op.tier, op.id).toBe(entries.get(op.id)?.tier);\n\n  const rawPermissions = readFileSync(new URL('specs/permissions.yaml', ROOT), 'utf8');\n  const { permissions } = parseYamlLite(rawPermissions) as { permissions: Permission[] };\n  const shown = new Map(permissions.map((permission) => [permission.key, permission.step_up_tier]));\n  for (const entry of operations) {\n    for (const key of entry.permissions) expect(shown.has(key), key).toBe(true);\n  }\n  for (const permission of permissions) {\n    const tiers = operations\n      .filter((entry) => entry.permissions.includes(permission.key))\n      .map((entry) => entry.tier);\n    const highest = tiers.includes('strict') ? 'strict' : tiers.includes('sudo') ? 'sudo' : null;\n    expect(permission.step_up_tier, permission.key).toBe(highest);\n    expect(permission.operations, permission.key).toEqual([]);\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the final rule tests (commit 1a6b33497, the same test files as the spec commit 02e673ff8, no implementation) on the contract, the list and the generated files of the merge base e17dcb57e (no operation to switch two-step verification, 50301 without case ⑤); [AC-B1-18l#1] 清单只登记确认的 29 个操作，按键或条件分档，契约与权限展示双向一致 fails (test machine, real database, verify-container --tests, run tests/3, tree b7e13dfc21; 24 of 1143 tests fail, no load error; run before the branch was re-attached to main, the files involved are the same)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/admin/step-up-tiers/catalog.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43"],
+      "before_sha256": "d535417be45ceca687164e7dc4d27756f8dba1ba3e716d64dfe1ca8517170303",
+      "after_sha256": "6a70e02b9f38234f0c92e33fe9925a8eaa4762c43935c348245cc0da631b780a",
+      "reverse_red": [
+        "test/spec/admin/step-up-tiers/catalog.test.ts > [AC-B1-18l#1] 清单只登记确认的 29 个操作，按键或条件分档，契约与权限展示双向一致"
+      ],
+      "note": "Reverse check on the test machine (real database, verify-container --tests, run tests/5, tree c621a4076d, 12 files, 88 tests): a local probe commit 3d25ec9ad, never pushed, = the head implementation e005c3b13 with this file and test/spec/contracts/admin-step-up-tiers/contract.test.ts put back to the merge base e17dcb57e. Four tests fail, no load error: the one test of catalog.test.ts, listed here, and three of the other file, which does not read catalog.ts. Run before the branch was re-attached to main (head implementation now cb7cdaf07); the files involved are the same."
+    },
+    {
+      "file": "test/spec/payout/withdraw-no-step-up/contract.test.ts",
+      "test": "[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up",
+      "reason": "rule_change",
+      "br": ["BR-ID-34", "BR-ID-43"],
+      "before": "it('[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up', () => {\n  const all = operations(raw());\n  const sensitive = all.filter(({ op }) => Object.hasOwn(op, 'x-sensitive-operation'));\n  expect(sensitive.map(({ where }) => where).sort()).toEqual(\n    SENSITIVE.map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort(),\n  );\n  for (const { op } of sensitive) expect(op['x-sensitive-operation']).toBe(true);\n  const stepUp = all.filter(({ op }) => Object.hasOwn(op, 'x-step-up'));\n  expect(\n    stepUp\n      .filter(({ where }) => !where.includes(' /admin/v1/'))\n      .map(({ where, op }) => [where, op['x-step-up']])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  ).toEqual(\n    SENSITIVE.filter((s) => s.action !== null)\n      .map(({ method, path, action }) => [`${method.toUpperCase()} ${path}`, action])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  );\n  const adminStepUp = stepUp.filter(({ where }) => where.includes(' /admin/v1/'));\n  expect(adminStepUp).toHaveLength(27);\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'sudo')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminRevealUserField',\n      'adminResetUserUnionBinding',\n      'adminStartUnionReauthorization',\n      'adminPutUnionCredential',\n      'adminCreateUnionPid',\n      'adminUpdateUnionPid',\n      'adminActivateUnionPid',\n      'adminRetireUnionPid',\n      'adminBatchApproveWithdrawals',\n      'adminRejectWithdrawal',\n      'adminCreateExport',\n      'adminRetryExport',\n      'adminUpdateUserRiskState',\n      'adminResolveAppeal',\n      'closeAdminReconDiff',\n    ].sort(),\n  );\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'strict')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminSaveAdminPermissions',\n      'adminChangeMyVerifyPhone',\n      'adminResetAdminTotp',\n      'adminRegenerateAdminInitialPassword',\n      'adminCreateAdjustment',\n      'adminApproveAdjustment',\n      'adminApproveBadDebtWriteoff',\n      'adminCreatePayoutBatch',\n      'adminUpdateKillSwitch',\n      'adminBatchUpdateConfigItems',\n      'adminUpdateConfigItem',\n      'adminRollbackConfigItem',\n    ].sort(),\n  );\n  // Only an x-step-up operation lists the X-Step-Up-Token parameter (no admin header here: /v1).\n  for (const { where, op } of all) {\n    if (!where.includes(' /v1/')) continue;\n    if (parameterRefs(op).includes('#/components/parameters/StepUpToken')) {\n      expect(op, where).toHaveProperty('x-step-up');\n    }\n  }\n});",
+      "after": "it('[AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up', () => {\n  const all = operations(raw());\n  const sensitive = all.filter(({ op }) => Object.hasOwn(op, 'x-sensitive-operation'));\n  expect(sensitive.map(({ where }) => where).sort()).toEqual(\n    SENSITIVE.map(({ method, path }) => `${method.toUpperCase()} ${path}`).sort(),\n  );\n  for (const { op } of sensitive) expect(op['x-sensitive-operation']).toBe(true);\n  const stepUp = all.filter(({ op }) => Object.hasOwn(op, 'x-step-up'));\n  expect(\n    stepUp\n      .filter(({ where }) => !where.includes(' /admin/v1/'))\n      .map(({ where, op }) => [where, op['x-step-up']])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  ).toEqual(\n    SENSITIVE.filter((s) => s.action !== null)\n      .map(({ method, path, action }) => [`${method.toUpperCase()} ${path}`, action])\n      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),\n  );\n  const adminStepUp = stepUp.filter(({ where }) => where.includes(' /admin/v1/'));\n  expect(adminStepUp).toHaveLength(29);\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'sudo')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminRevealUserField',\n      'adminResetUserUnionBinding',\n      'adminStartUnionReauthorization',\n      'adminPutUnionCredential',\n      'adminCreateUnionPid',\n      'adminUpdateUnionPid',\n      'adminActivateUnionPid',\n      'adminRetireUnionPid',\n      'adminBatchApproveWithdrawals',\n      'adminRejectWithdrawal',\n      'adminCreateExport',\n      'adminRetryExport',\n      'adminUpdateUserRiskState',\n      'adminResolveAppeal',\n      'closeAdminReconDiff',\n    ].sort(),\n  );\n  expect(\n    adminStepUp\n      .filter(({ op }) => op['x-step-up'] === 'strict')\n      .map(({ op }) => op['operationId'])\n      .sort(),\n  ).toEqual(\n    [\n      'adminSaveAdminPermissions',\n      'adminChangeMyVerifyPhone',\n      'adminResetAdminTotp',\n      'adminRegenerateAdminInitialPassword',\n      'adminDisableMyTwoFactor',\n      'adminDisableAdminTwoFactor',\n      'adminCreateAdjustment',\n      'adminApproveAdjustment',\n      'adminApproveBadDebtWriteoff',\n      'adminCreatePayoutBatch',\n      'adminUpdateKillSwitch',\n      'adminBatchUpdateConfigItems',\n      'adminUpdateConfigItem',\n      'adminRollbackConfigItem',\n    ].sort(),\n  );\n  // Only an x-step-up operation lists the X-Step-Up-Token parameter (no admin header here: /v1).\n  for (const { where, op } of all) {\n    if (!where.includes(' /v1/')) continue;\n    if (parameterRefs(op).includes('#/components/parameters/StepUpToken')) {\n      expect(op, where).toHaveProperty('x-step-up');\n    }\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the final rule tests (commit 1a6b33497, the same test files as the spec commit 02e673ff8, no implementation) on the contract, the list and the generated files of the merge base e17dcb57e (no operation to switch two-step verification, 50301 without case ⑤); [AC-B1-02zzzc#12] 全契约恰好四个操作带 x-sensitive-operation（值为 true），恰好三个带 x-step-up fails (test machine, real database, verify-container --tests, run tests/3, tree b7e13dfc21; 24 of 1143 tests fail, no load error; run before the branch was re-attached to main, the files involved are the same)",
+          "result": "killed"
+        }
+      ]
+    },
+    {
+      "file": "test/spec/catalog/detail-reparse/contract.test.ts",
+      "test": "[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变",
+      "reason": "rule_change",
+      "br": ["BR-ID-34"],
+      "before": "it('[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变', () => {\n  const entry = errorEntry(50301);\n\n  expect(scalar(entry, 'meaning')).toBe(MEANING_50301);\n  expect(scalar(entry, 'sources')).toBe(`[${SOURCES_50301.join(', ')}]`);\n  expect(scalar(entry, 'http')).toBe('503');\n  expect(scalar(entry, 'retry')).toBe('maintenance：稍后；not_launched：否');\n  expect(scalar(entry, 'retry_kind')).toBe('later');\n  expect(entry).toContain(\n    [\n      '    retry_kind_by_reason:',\n      '      maintenance: later',\n      '      not_launched: never',\n      '    data:',\n      '      platform: ~',\n      '      reason: [maintenance, not_launched]',\n    ].join('\\n'),\n  );\n});",
+      "after": "it('[B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变', () => {\n  const entry = errorEntry(50301);\n\n  // 08 §13.11 于 2026-12-26 新增 ⑤（BR-ID-34），顶层常量已冻结，在这里更新期望。\n  const expectedMeaning = MEANING_50301.replace(\n    '编排裁定 D10-335 ③）。②～④ 不带',\n    '编排裁定 D10-335 ③）；⑤ 后台账号关闭两步验证，而当前环境（生产）不支持，重试无用（BR-ID-34，2026-12-26）。②～⑤ 不带',\n  );\n  expect(expectedMeaning).toContain('⑤ 后台账号关闭两步验证');\n  expect(scalar(entry, 'meaning')).toBe(expectedMeaning);\n  expect(scalar(entry, 'sources')).toBe(`[${SOURCES_50301.join(', ')}]`);\n  expect(scalar(entry, 'http')).toBe('503');\n  expect(scalar(entry, 'retry')).toBe('maintenance：稍后；not_launched：否；⑤（不带 reason）：否');\n  expect(scalar(entry, 'retry_kind')).toBe('later');\n  expect(entry).toContain(\n    [\n      '    retry_kind_by_reason:',\n      '      maintenance: later',\n      '      not_launched: never',\n      '    data:',\n      '      platform: ~',\n      '      reason: [maintenance, not_launched]',\n    ].join('\\n'),\n  );\n});",
+      "mutation": [
+        {
+          "mutant": "reverse check, the implementation put back to the old rule: the final rule tests (commit 1a6b33497, the same test files as the spec commit 02e673ff8, no implementation) on the contract, the list and the generated files of the merge base e17dcb57e (no operation to switch two-step verification, 50301 without case ⑤); [B1-05w#66][BR-PROD-05] error-codes.yaml 50301 的 meaning 与 sources 按 08 §13.11 同步，http、retry、data 不变 fails (test machine, real database, verify-container --tests, run tests/3, tree b7e13dfc21; 24 of 1143 tests fail, no load error; run before the branch was re-attached to main, the files involved are the same)",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "contract",
+      "round": 3,
+      "note": "Codex via tools/agent/codex-run.sh review (contract form, CODEX_REVIEW_EFFORT=low by the owner's instruction of 2026-12-25), base e17dcb57e (commit ids as before the re-attachment of 2026-12-27; same file contents); implementation by another Claude session. Round 1 full at fb76415da: fail, two S1 (the two enable operations said the next login must bind an authenticator, wrong for an account with SMS only; 50301 for a refused disable read retry_kind later while the rule says a retry is useless). Round 2 incremental at 44cd56929: pass, both closed (ruling D10-4639 for retry_kind_by_operation); one out-of-scope S1, the frozen case [B1-05w#66], since changed with the owner's approval 302. Round 3 incremental at e005c3b13 (the two commits after round 2: the [B1-05w#66] test commit and a description-only commit that drops a lock-counting sentence without a rule behind it and rewords the environment limit as BR-ID-34 has it): pass, no finding, nothing out of scope. Read-only static reviews: no test and no generator was run (couli-runs/CT-24zzzz/review-code-r1.json to r3.json). Canary after rounds 2 and 3: caught (GEN-03 on apps/admin/src/providers/auth/index.ts)."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 4,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra), five attempts (attempt 1 stopped on a wrong brief, 2 wrote 12 cases, 3 added #10 to #13, 4 tightened #10 and #11, 5 changed the two expectations of [B1-05w#66]; rulings D10-4638, D10-4641). Spec-test review by an independent Claude (tools/agent/claude-run.sh, account 5): round 1 full at d0ce503af fail (two S1 test gaps: the reason required of a super admin, the request and response of adminOpenSession); round 2 incremental at 9923fc643 fail (one S1: #11 let a request that also requires a code pass); round 3 incremental at d7a08bd7a pass, all closed; round 4 incremental at 1a6b33497 (extra round, ruling D10-4642; the same rule-test files of this task as the spec commit 02e673ff8 and the head) pass, no finding: the [B1-05w#66] change lies inside its block, equals the 08 §13.11 row, and cannot fall back to the old text silently. red_exempt, in the reviewer's words of round 1: \"The blocks listed under red_exempt are unchanged in the diff.\"; the file was not touched in rounds 2 to 4 (couli-runs/CT-24zzzz/review-spec-test-r1.json to r4.json). The reviewer read the code and ran nothing. Canary: n/a (no mutation to plant in a spec-test review)."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "8e8510c72cc65e20ff1629e3026cf52700b1a926",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

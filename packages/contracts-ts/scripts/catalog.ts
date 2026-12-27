@@ -24,6 +24,7 @@ export type ErrorCodeDef = {
   retry: string;
   retry_kind: RetryKind;
   retry_kind_by_reason: Record<string, RetryKind>;
+  retry_kind_by_operation: Record<string, RetryKind>;
   data: Record<string, string[] | null>;
   headers: string[];
   sources: string[];
@@ -175,6 +176,7 @@ export function loadErrorCodes(file: string = errorCodesFile): {
       'retry',
       'retry_kind',
       'retry_kind_by_reason',
+      'retry_kind_by_operation',
       'data',
       'headers',
       'sources',
@@ -214,6 +216,23 @@ export function loadErrorCodes(file: string = errorCodesFile): {
         byReason[reason] = kind as RetryKind;
       }
     }
+    // Whether an operation exists and lists the code is checked with the contract (checkRetryOperations).
+    const byOperation: Record<string, RetryKind> = {};
+    const rawByOperation = entry['retry_kind_by_operation'];
+    if (rawByOperation !== undefined) {
+      if (!isRecord(rawByOperation) || Object.keys(rawByOperation).length === 0) {
+        fail(where, 'retry_kind_by_operation must be a non-empty mapping');
+      }
+      for (const [operation, kind] of Object.entries(rawByOperation)) {
+        if (!(RETRY_KINDS as readonly unknown[]).includes(kind)) {
+          fail(
+            where,
+            `retry_kind_by_operation.${operation} must be one of ${RETRY_KINDS.join(', ')}`,
+          );
+        }
+        byOperation[operation] = kind as RetryKind;
+      }
+    }
     const phase = entry['phase'];
     if (phase !== undefined && phase !== 'P1') fail(where, 'phase must be P1 when present');
     const deprecated = entry['deprecated'];
@@ -227,6 +246,7 @@ export function loadErrorCodes(file: string = errorCodesFile): {
       retry: text(`${where}.retry`, entry['retry']),
       retry_kind: retryKind as RetryKind,
       retry_kind_by_reason: byReason,
+      retry_kind_by_operation: byOperation,
       data,
       headers:
         entry['headers'] === undefined ? [] : stringList(`${where}.headers`, entry['headers']),
@@ -332,6 +352,20 @@ export function renderErrorCodes(
   out.push('} as const;');
   out.push('export type ErrorCode = keyof typeof errorCodes;');
   out.push('export type ErrorRetryKind = (typeof errorCodes)[ErrorCode]["retry_kind"];');
+  out.push('');
+  // Apart from errorCodes: the App H5 bundles that whole table, and it has a size limit.
+  out.push(
+    comment([
+      'retry_kind_by_operation of the codes that have one: operationId → retry kind, instead of',
+      'retry_kind when the answer carries no data.reason.',
+    ]),
+  );
+  out.push('export const errorRetryKindByOperation = {');
+  for (const c of codes) {
+    if (Object.keys(c.retry_kind_by_operation).length === 0) continue;
+    out.push(`  ${c.code}: ${JSON.stringify(c.retry_kind_by_operation)},`);
+  }
+  out.push('} as const;');
   out.push('');
   out.push('/** Code ranges reserved as a whole (e.g. the JSBridge-only 90001–90500). */');
   out.push(`export const errorCodeRanges = ${JSON.stringify(ranges)} as const;`);

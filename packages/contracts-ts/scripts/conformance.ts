@@ -773,6 +773,36 @@ function checkStream(doc: Obj, op: Obj, where: string, problems: string[]): void
   }
 }
 
+/**
+ * Every operation of a code's retry_kind_by_operation exists and lists that code. Apart from
+ * checkConformance: it needs the whole contract, that one also takes a file with some paths only.
+ */
+export function checkRetryOperations(codes: readonly ErrorCodeDef[]): string[] {
+  const doc = parseYamlLite(readFileSync(openapiFile, 'utf8'));
+  const paths = isObj(doc) && isObj(doc['paths']) ? doc['paths'] : {};
+  const problems: string[] = [];
+  const listedBy = new Map<unknown, unknown>();
+  for (const item of Object.values(paths)) {
+    if (!isObj(item)) continue;
+    for (const method of METHODS) {
+      const op = item[method];
+      if (isObj(op)) listedBy.set(op['operationId'], op['x-error-codes']);
+    }
+  }
+  for (const { code, retry_kind_by_operation } of codes) {
+    for (const operation of Object.keys(retry_kind_by_operation)) {
+      const listed = listedBy.get(operation);
+      if (!Array.isArray(listed) || !listed.includes(code)) {
+        problems.push(
+          `error-codes.yaml ${code}: retry_kind_by_operation ${operation} is not an operation ` +
+            `that lists ${code} in x-error-codes`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 export function checkConformance(
   enums: readonly EnumDef[],
   codes: readonly ErrorCodeDef[],

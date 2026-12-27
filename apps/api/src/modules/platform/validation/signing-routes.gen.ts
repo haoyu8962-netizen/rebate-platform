@@ -518,6 +518,11 @@ export const CONTRACT_SIGNING_ROUTES = [
   },
   {
     "method": "POST",
+    "path": "/admin/v1/auth/session",
+    "signed": false
+  },
+  {
+    "method": "POST",
     "path": "/admin/v1/auth/logout",
     "signed": false
   },
@@ -534,6 +539,16 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "GET",
     "path": "/admin/v1/me/permissions",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/disable",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/enable",
     "signed": false
   },
   {
@@ -589,6 +604,16 @@ export const CONTRACT_SIGNING_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/admins/:admin_id/totp/reset",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+    "signed": false
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/enable",
     "signed": false
   },
   {

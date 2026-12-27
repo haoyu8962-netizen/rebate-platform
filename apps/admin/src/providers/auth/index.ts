@@ -533,6 +533,12 @@ export function createAuthProvider(options: AuthOptions): SessionAuthProvider {
     username: string,
     mine: number,
   ): Promise<AuthActionResponse> {
+    // Declared ahead of its route: no server names this step yet, F1-08czm brings it to the page.
+    if (data.next === 'session') {
+      const error: LoginError = { key: 'error.unknown' };
+      toCredentials(error);
+      return failed(error);
+    }
     // The previous ticket is spent: keep the new one before anything else can fail.
     pending = { step: data.next, ticket: data.login_ticket };
     if (data.next === 'bind_totp') {
