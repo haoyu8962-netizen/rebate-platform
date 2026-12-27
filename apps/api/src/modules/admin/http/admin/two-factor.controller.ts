@@ -18,7 +18,11 @@ import {
   type CheckedRequest,
 } from '../../../platform/index.ts';
 import type { AccountAnswer, AdminActor } from '../../application/admin-accounts-write.ts';
-import { ADMIN_MESSAGES, isStepUpWaived } from '../../application/admin-check.ts';
+import {
+  ADMIN_MESSAGES,
+  isStepUpWaived,
+  verifiedIssuedAtMs,
+} from '../../application/admin-check.ts';
 import type {
   AdminTwoFactorService,
   CallerExpired,
@@ -26,6 +30,7 @@ import type {
   TwoFactorUnsupported,
 } from '../../application/admin-two-factor.ts';
 import type { AdminStepUpGate } from '../../application/permission-guard.ts';
+import type { StepUpWaiver } from '../../infra/admin-account-writes.ts';
 import { ADMIN_STEP_UP_GATE, ADMIN_TWO_FACTOR } from '../../application/tokens.ts';
 import { runStepped, toAccount } from './admin-account.ts';
 
@@ -108,12 +113,12 @@ export class AdminTwoFactorController {
 
   /**
    * A disable: refused where unsupported, else `write` behind the operation's step-up. `write` is
-   * told whether the gate let the request pass on the caller's waiver, for the write to judge again.
+   * handed the caller's waiver when the gate let the request pass on it, for the write to judge again.
    */
   private async disable<T extends { readonly code: number }>(
     request: TwoFactorRequest,
     operationId: string,
-    write: (waived: boolean) => Promise<T>,
+    write: (waiver: StepUpWaiver | null) => Promise<T>,
   ): Promise<T> {
     if (!this.service.canDisable) throw refused({ kind: 'unsupported' }, request.id);
     const principal = principalOf(request);
@@ -122,7 +127,7 @@ export class AdminTwoFactorController {
       request,
       () => principal,
       operationId,
-      () => write(isStepUpWaived(principal)),
+      () => write(isStepUpWaived(principal) ? { issuedAtMs: verifiedIssuedAtMs(principal) } : null),
     );
   }
 
@@ -144,8 +149,8 @@ export class AdminTwoFactorController {
   @HttpCode(200)
   @RouteSchema(contractRouteSchema('adminDisableMyTwoFactor'))
   async disableMine(@Req() request: TwoFactorRequest): Promise<EmptyResponse> {
-    return this.disable(request, 'adminDisableMyTwoFactor', async (waived) =>
-      this.mine(request, await this.service.disableMine(actorOf(request), waived)),
+    return this.disable(request, 'adminDisableMyTwoFactor', async (waiver) =>
+      this.mine(request, await this.service.disableMine(actorOf(request), waiver)),
     );
   }
 
@@ -165,14 +170,14 @@ export class AdminTwoFactorController {
     @Req() request: TwoFactorRequest,
     @Body() body: Schema<'AdminReasonRequest'>,
   ): Promise<AccountResponse> {
-    return this.disable(request, 'adminDisableAdminTwoFactor', async (waived) =>
+    return this.disable(request, 'adminDisableAdminTwoFactor', async (waiver) =>
       this.account(
         request,
         await this.service.disableFor(
           actorOf(request),
           request.params.admin_id ?? '',
           body.reason,
-          waived,
+          waiver,
         ),
       ),
     );

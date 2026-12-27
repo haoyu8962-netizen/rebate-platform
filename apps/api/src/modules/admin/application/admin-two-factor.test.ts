@@ -13,6 +13,7 @@ const ACTOR = {
   ip: '127.0.0.1',
 };
 const TARGET = '0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01';
+const WAIVER = { issuedAtMs: 1_800_000_000_000 };
 
 const row = (patch: Partial<AdminDirectoryRow> = {}): AdminDirectoryRow => ({
   id: TARGET,
@@ -50,8 +51,8 @@ it('[AC-B1-34x-UNIT#18] switching off is refused in prod, an unknown or a missin
   for (const env of ['prod', 'preview', undefined]) {
     const { service, setTwoFactor } = setup(env);
     expect(service.canDisable).toBe(false);
-    expect(await service.disableMine(ACTOR, false)).toEqual({ kind: 'unsupported' });
-    expect(await service.disableFor(ACTOR, TARGET, '原因', false)).toEqual({ kind: 'unsupported' });
+    expect(await service.disableMine(ACTOR, null)).toEqual({ kind: 'unsupported' });
+    expect(await service.disableFor(ACTOR, TARGET, '原因', null)).toEqual({ kind: 'unsupported' });
     expect(setTwoFactor).not.toHaveBeenCalled();
     expect(await service.enableMine(ACTOR)).toEqual({ kind: 'ok' });
     expect(await service.enableFor(ACTOR, TARGET, '原因')).toMatchObject({ kind: 'ok' });
@@ -60,22 +61,22 @@ it('[AC-B1-34x-UNIT#18] switching off is refused in prod, an unknown or a missin
 
 it('[AC-B1-34x-UNIT#36] only a disable hands the waiver to the write; a waiver gone there is an expired caller', async () => {
   const { service, setTwoFactor } = setup('test', { kind: 'waiver_gone' });
-  expect(await service.disableMine(ACTOR, true)).toEqual({ kind: 'expired' });
-  expect(await service.disableFor(ACTOR, TARGET, '联调', true)).toEqual({ kind: 'expired' });
+  expect(await service.disableMine(ACTOR, WAIVER)).toEqual({ kind: 'expired' });
+  expect(await service.disableFor(ACTOR, TARGET, '联调', WAIVER)).toEqual({ kind: 'expired' });
   await service.enableMine(ACTOR);
   await service.enableFor(ACTOR, TARGET, '联调');
-  expect(setTwoFactor.mock.calls.map(([input]) => input.waived)).toEqual([
-    true,
-    true,
-    false,
-    false,
+  expect(setTwoFactor.mock.calls.map(([input]) => input.waiver)).toEqual([
+    WAIVER,
+    WAIVER,
+    null,
+    null,
   ]);
 });
 
 it('[AC-B1-34x-UNIT#19] the own switch targets the caller without a reason, the other one carries it', async () => {
   const { service, setTwoFactor } = setup('staging');
-  expect(await service.disableMine(ACTOR, false)).toEqual({ kind: 'ok' });
-  expect(await service.disableFor(ACTOR, TARGET, '联调', false)).toMatchObject({
+  expect(await service.disableMine(ACTOR, null)).toEqual({ kind: 'ok' });
+  expect(await service.disableFor(ACTOR, TARGET, '联调', null)).toMatchObject({
     kind: 'ok',
     account: { adminId: TARGET, twoFactorOff: true },
   });
@@ -84,7 +85,7 @@ it('[AC-B1-34x-UNIT#19] the own switch targets the caller without a reason, the 
     actor: ACTOR.adminId,
     ip: ACTOR.ip,
     enabled: false,
-    waived: false,
+    waiver: null,
   };
   expect(setTwoFactor.mock.calls.map(([input]) => input)).toEqual([
     { ...base, adminId: ACTOR.adminId, reason: null },
@@ -95,21 +96,21 @@ it('[AC-B1-34x-UNIT#19] the own switch targets the caller without a reason, the 
 it('[AC-B1-34x-UNIT#20] a blank reason or a malformed id writes nothing; refusals of the write are mapped', async () => {
   const { service, setTwoFactor } = setup('local');
   for (const call of [service.disableFor, service.enableFor]) {
-    expect(await call(ACTOR, TARGET, '  ', false)).toEqual({ kind: 'fields', fields: ['reason'] });
-    expect(await call(ACTOR, 'nope', '原因', false)).toEqual({
+    expect(await call(ACTOR, TARGET, '  ', null)).toEqual({ kind: 'fields', fields: ['reason'] });
+    expect(await call(ACTOR, 'nope', '原因', null)).toEqual({
       kind: 'fields',
       fields: ['admin_id'],
     });
   }
   expect(setTwoFactor).not.toHaveBeenCalled();
   const own = setup('local', { kind: 'refused', reason: 'forbidden' }).service;
-  expect(await own.disableFor(ACTOR, ACTOR.adminId, '原因', false)).toEqual({ kind: 'forbidden' });
+  expect(await own.disableFor(ACTOR, ACTOR.adminId, '原因', null)).toEqual({ kind: 'forbidden' });
   const gone = setup('local', { kind: 'refused', reason: 'unknown' }).service;
   expect(await gone.enableFor(ACTOR, TARGET, '原因')).toEqual({
     kind: 'fields',
     fields: ['admin_id'],
   });
-  expect(await gone.disableMine(ACTOR, false)).toEqual({ kind: 'expired' });
+  expect(await gone.disableMine(ACTOR, null)).toEqual({ kind: 'expired' });
 });
 
 it('[AC-B1-34x-UNIT#20] a view that fails after the committed write is the outcome-unknown error', async () => {
@@ -118,7 +119,7 @@ it('[AC-B1-34x-UNIT#20] a view that fails after the committed write is the outco
     row: row({ verifyPhoneCipher: Buffer.from('cipher') }),
   });
   const thrown: unknown = await service
-    .disableFor(ACTOR, TARGET, '原因', false)
+    .disableFor(ACTOR, TARGET, '原因', null)
     .catch((error: unknown) => error);
   expect(isOutcomeUnknown(thrown)).toBe(true);
 });

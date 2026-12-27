@@ -12,7 +12,7 @@
 import type { Clock, FieldCrypto } from '../../platform/index.ts';
 import { isAdminId } from '../domain/admin-view.ts';
 import { loginSecondFactorOff } from '../domain/login-policy.ts';
-import type { AdminAccountWrites } from '../infra/admin-account-writes.ts';
+import type { AdminAccountWrites, StepUpWaiver } from '../infra/admin-account-writes.ts';
 import {
   reasonOk,
   refusalOf,
@@ -26,7 +26,7 @@ export interface TwoFactorUnsupported {
   readonly kind: 'unsupported';
 }
 
-/** The caller's account is gone, or the waiver its request passed on (its session is void): 10001. */
+/** The caller's account is gone, or its session or waiver ended while the request ran: 10001. */
 export interface CallerExpired {
   readonly kind: 'expired';
 }
@@ -36,14 +36,14 @@ export type MyTwoFactorAnswer = { readonly kind: 'ok' } | TwoFactorUnsupported |
 export interface AdminTwoFactorService {
   /** Whether switching off is possible here; the disable operations refuse by it as well. */
   readonly canDisable: boolean;
-  /** `waived` (both disables): the request passed the strict step-up on the caller's waiver. */
-  disableMine(actor: AdminActor, waived: boolean): Promise<MyTwoFactorAnswer>;
+  /** `waiver` (both disables): set when the strict step-up was passed on the caller's waiver. */
+  disableMine(actor: AdminActor, waiver: StepUpWaiver | null): Promise<MyTwoFactorAnswer>;
   enableMine(actor: AdminActor): Promise<MyTwoFactorAnswer>;
   disableFor(
     actor: AdminActor,
     adminId: string,
     reason: string,
-    waived: boolean,
+    waiver: StepUpWaiver | null,
   ): Promise<AccountAnswer | TwoFactorUnsupported | CallerExpired>;
   enableFor(
     actor: AdminActor,
@@ -67,7 +67,7 @@ export function createAdminTwoFactorService(deps: {
   const mine = async (
     actor: AdminActor,
     enabled: boolean,
-    waived: boolean,
+    waiver: StepUpWaiver | null,
   ): Promise<MyTwoFactorAnswer> => {
     const result = await writes.setTwoFactor({
       appId: actor.appId,
@@ -76,7 +76,7 @@ export function createAdminTwoFactorService(deps: {
       adminId: actor.adminId,
       enabled,
       reason: null,
-      waived,
+      waiver,
     });
     return result.kind === 'written' ? { kind: 'ok' } : { kind: 'expired' };
   };
@@ -86,7 +86,7 @@ export function createAdminTwoFactorService(deps: {
     adminId: string,
     reason: string,
     enabled: boolean,
-    waived: boolean,
+    waiver: StepUpWaiver | null,
   ): Promise<AccountAnswer | CallerExpired> => {
     if (!reasonOk(reason)) return { kind: 'fields', fields: ['reason'] };
     if (!isAdminId(adminId)) return { kind: 'fields', fields: ['admin_id'] };
@@ -97,7 +97,7 @@ export function createAdminTwoFactorService(deps: {
       adminId,
       enabled,
       reason,
-      waived,
+      waiver,
     });
     if (result.kind === 'waiver_gone') return { kind: 'expired' };
     return result.kind === 'written'
@@ -107,12 +107,12 @@ export function createAdminTwoFactorService(deps: {
 
   return {
     canDisable,
-    disableMine: async (actor, waived) =>
-      canDisable ? await mine(actor, false, waived) : UNSUPPORTED,
+    disableMine: async (actor, waiver) =>
+      canDisable ? await mine(actor, false, waiver) : UNSUPPORTED,
     // Switching on asks for no step-up, so no waiver was relied on.
-    enableMine: (actor) => mine(actor, true, false),
-    disableFor: async (actor, adminId, reason, waived) =>
-      canDisable ? await other(actor, adminId, reason, false, waived) : UNSUPPORTED,
-    enableFor: (actor, adminId, reason) => other(actor, adminId, reason, true, false),
+    enableMine: (actor) => mine(actor, true, null),
+    disableFor: async (actor, adminId, reason, waiver) =>
+      canDisable ? await other(actor, adminId, reason, false, waiver) : UNSUPPORTED,
+    enableFor: (actor, adminId, reason) => other(actor, adminId, reason, true, null),
   };
 }

@@ -24,8 +24,12 @@
 // instant last. A switch already in the wanted position writes, audits and voids nothing. Where the
 // switch may be turned off at all is the use case's rule (../application/admin-two-factor.ts).
 // A request that passed the strict step-up only because the caller's own switch was off is judged
-// again under the lock: the caller's row is locked too, and when its switch is on by now nothing is
-// written. Otherwise a request waiting for the row could undo the very change that ended its session.
+// again under the lock, by the admin entry's own rules (../application/admin-check.ts): the caller's
+// row is locked too, and its account must be active and not locked, its switch still off, and the
+// request's session issued no earlier than the account's voiding instant as it is now. Otherwise
+// nothing is written. The switch alone would not do: switched on and off again while the request
+// waited, it looks untouched, and only the voiding instant tells the session is over. Whoever
+// changed the caller recorded that instant before releasing the row, so it is always seen here.
 //
 // Pure module (no decorators, erasable syntax, type-only imports from the platform barrel).
 import type { DB } from '@couli/db';
@@ -33,8 +37,9 @@ import type { Kysely, Transaction } from 'kysely';
 import type { Clock } from '../../platform/index.ts';
 import { failWecomCopiesOfRegistrant } from '../../identity/index.ts';
 import type { ExportCanceller } from '../application/export-worker.ts';
+import { isLocked } from '../domain/login-policy.ts';
 import { createAdminDirectory, type AdminDirectoryRow } from './admin-directory.ts';
-import type { AdminRevocations } from './admin-revocations.ts';
+import { issuedBeforeVoid, type AdminRevocations } from './admin-revocations.ts';
 import { createAuditWriter } from './audit-writer.ts';
 
 export const ADMIN_ACCOUNT_STATUS = Object.freeze({ active: 'active', disabled: 'disabled' });
@@ -67,8 +72,14 @@ export type AccountWriteResult =
 
 export type TwoFactorWriteResult =
   | AccountWriteResult
-  /** The waiver the request passed the step-up on no longer holds (nothing written): 10001. */
+  /** The caller the step-up was waived for is no longer signed in so (nothing written): 10001. */
   | { readonly kind: 'waiver_gone' };
+
+/** What a waived request is judged on again. */
+export interface StepUpWaiver {
+  /** The verified issuance of the caller's admin_token (iat × 1000); absent: refused. */
+  readonly issuedAtMs: number | undefined;
+}
 
 export type CreateResult =
   | { readonly kind: 'written'; readonly row: AdminDirectoryRow }
@@ -113,14 +124,15 @@ export interface AdminAccountWrites {
   /**
    * Switches the login second step on or off. `reason` null: the holder's own switch (the target
    * must be the actor); a text: a super admin's, on any other account, super admins included.
-   * `waived`: the request passed the strict step-up on the actor's own switched-off second step,
-   * not on a token; the write goes through only while that still holds under the row lock.
+   * `waiver`: the request passed the strict step-up on the actor's own switched-off second step,
+   * not on a token (null: it did not); the write goes through only while the entry would still
+   * accept that session and waive the step-up, judged under the row lock.
    */
   setTwoFactor(
     input: Target & {
       readonly enabled: boolean;
       readonly reason: string | null;
-      readonly waived: boolean;
+      readonly waiver: StepUpWaiver | null;
     },
   ): Promise<TwoFactorWriteResult>;
 }
@@ -133,6 +145,7 @@ interface LockedRow {
   readonly totp_bound_at: Date | null;
   readonly display_name: string | null;
   readonly login_2fa_enabled: boolean;
+  readonly locked_until: Date | null;
   readonly row_version: number;
 }
 
@@ -200,7 +213,10 @@ export function createAdminAccountWrites(deps: {
    */
   const onTarget = async (
     input: Target,
-    judge: (row: LockedRow, actor: LockedRow | undefined) => AccountRefusal | null,
+    judge: (
+      row: LockedRow,
+      actor: LockedRow | undefined,
+    ) => AccountRefusal | null | Promise<AccountRefusal | null>,
     write: (trx: Transaction<DB>, row: LockedRow, now: Date) => Promise<void>,
     lockActor = false,
   ): Promise<AccountWriteResult> => {
@@ -216,6 +232,7 @@ export function createAdminAccountWrites(deps: {
             'totp_bound_at',
             'display_name',
             'login_2fa_enabled',
+            'locked_until',
             'row_version',
           ])
           .where('app_id', '=', input.appId)
@@ -226,7 +243,7 @@ export function createAdminAccountWrites(deps: {
         // Stored ids are lower-case; the request's may not be.
         const row = rows.find((item) => item.id === input.adminId.toLowerCase());
         if (row === undefined) throw new Refused('unknown');
-        const refusal = judge(
+        const refusal = await judge(
           row,
           rows.find((item) => item.id === input.actor),
         );
@@ -238,6 +255,25 @@ export function createAdminAccountWrites(deps: {
       if (error instanceof Refused) return { kind: 'refused', reason: error.reason };
       throw error;
     }
+  };
+
+  /** The admin entry's rules on `actor`, its row locked by this transaction. */
+  const waiverHolds = async (
+    waiver: StepUpWaiver,
+    appId: string,
+    actor: LockedRow | undefined,
+  ): Promise<boolean> => {
+    if (
+      actor === undefined ||
+      actor.status !== ADMIN_ACCOUNT_STATUS.active ||
+      actor.login_2fa_enabled ||
+      isLocked(actor.locked_until, clock.now()) ||
+      waiver.issuedAtMs === undefined
+    ) {
+      return false;
+    }
+    const voidedAt = await revocations.voidedAt({ appId, adminId: actor.id });
+    return !issuedBeforeVoid(waiver.issuedAtMs, voidedAt);
   };
 
   /** Conditional on the locked row_version: a concurrent write cannot interleave. */
@@ -462,10 +498,12 @@ export function createAdminAccountWrites(deps: {
       try {
         return await onTarget(
           input,
-          (row, actor) => {
+          async (row, actor) => {
             // A super admin's own account goes through the holder's route, as resetTotp refuses it.
             if ((row.id === input.actor) !== own) return 'forbidden';
-            if (input.waived && actor?.login_2fa_enabled !== false) throw new WaiverGone();
+            if (input.waiver !== null && !(await waiverHolds(input.waiver, input.appId, actor))) {
+              throw new WaiverGone();
+            }
             return null;
           },
           async (trx, row, now) => {
@@ -489,7 +527,7 @@ export function createAdminAccountWrites(deps: {
             });
             await voidCredentials(input.appId, row.id);
           },
-          input.waived,
+          input.waiver !== null,
         );
       } catch (error) {
         if (error instanceof WaiverGone) return { kind: 'waiver_gone' };
