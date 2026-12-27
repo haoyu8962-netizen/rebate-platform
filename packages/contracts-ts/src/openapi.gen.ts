@@ -3005,12 +3005,17 @@ export interface paths {
          *     account or password is 10008 without data (an unknown account is not told apart) and
          *     counts towards the consecutive-failure lock; a locked account gets 10009 with
          *     `data.locked_until` even with the right password.
-         *     Success never issues an admin_token: it returns a `login_ticket` for exactly the step in
-         *     `next` — `totp` (bound authenticator: POST /admin/v1/auth/totp), `change_password` (still on
-         *     the initial password: POST /admin/v1/auth/password, then the binding) or `bind_totp` (no
-         *     authenticator bound: POST /admin/v1/auth/totp/secret, then POST
-         *     /admin/v1/auth/totp/bind). The ticket can call nothing but that step; its lifetime is set
-         *     by the server and given in `ticket_expires_at`.
+         *     This answer never carries an admin_token: it returns a `login_ticket` for exactly the step
+         *     in `next` — `totp` (bound authenticator: POST /admin/v1/auth/totp), `change_password` (still
+         *     on the initial password: POST /admin/v1/auth/password, then the step it returns),
+         *     `bind_totp` (no authenticator bound: POST /admin/v1/auth/totp/secret, then POST
+         *     /admin/v1/auth/totp/bind) or `session` (two-step verification is off for this account: no
+         *     further step, exchange the ticket at once with POST /admin/v1/auth/session). `session` is
+         *     returned only when the account's two-step verification is switched off and the environment
+         *     allows it: local and test environments only. In production, and where the environment cannot
+         *     be determined (treated as production), the setting has no effect. `change_password` comes
+         *     first when it is due. The ticket can call nothing but that step; its lifetime is set by the
+         *     server and given in `ticket_expires_at`.
          *     Not decided by BR-ID-43 and not fixed here: how the initial password is handed out beyond
          *     the rule itself. The initial password comes from POST /admin/v1/admins; a lost
          *     authenticator is reset by a super admin with POST /admin/v1/admins/{admin_id}/totp/reset.
@@ -3037,8 +3042,10 @@ export interface paths {
          *     The new password must differ from the initial one, which stops working once replaced; a
          *     new password that is rejected is 20001 with `data.fields=[new_password]` and the ticket
          *     stays usable. Password composition rules are not fixed by BR-ID-43 and are left to the
-         *     admin module task. Success consumes the ticket and returns the next step (`bind_totp` for a
-         *     new account) with a new ticket; no admin_token is issued before the binding is done.
+         *     admin module task. Success consumes the ticket and returns the next step with a new ticket,
+         *     never an admin_token: `bind_totp` for a new account, or `session` when two-step verification
+         *     is off for the account (see POST /admin/v1/auth/login), which is then exchanged with POST
+         *     /admin/v1/auth/session.
          *     A ticket that is expired, already used, invalid or issued for another step is 10001 with
          *     `data.reason=login_ticket_expired` (back to the first step). A locked account is 10009.
          */
@@ -3130,6 +3137,34 @@ export interface paths {
          *     account still gets 10009 first.
          */
         post: operations["adminVerifyTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the login ticket for the session when two-step verification is off
+         * @description Takes a `login_ticket` whose `next` was `session` (POST /admin/v1/auth/login or POST
+         *     /admin/v1/auth/password) and issues the admin_token (login complete). No code is asked. The
+         *     server decides again from the account as it is now, not from the ticket: when two-step
+         *     verification is no longer off for the account, or the environment does not allow it, no
+         *     admin_token is issued and the answer is 10001 with `data.reason=login_ticket_expired` (back
+         *     to the first step). A ticket that is expired, already used, invalid or issued for another
+         *     step is the same 10001. A locked account is 10009. Success consumes the ticket and clears
+         *     the consecutive-failure count, as every completed login does; the session starts without a
+         *     second-factor verification, so it opens no sudo window.
+         */
+        post: operations["adminOpenSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3239,7 +3274,9 @@ export interface paths {
          *     administrator start the operation again; it must not assume that the token can still be
          *     used. While one request holds the token, another request with it is 10003. An operation
          *     that needs no step-up ignores a token sent with it. Not fixed by BR-ID-34 and left open
-         *     here: whether wrong step-up codes count towards the login-failure lock.
+         *     here: whether wrong step-up codes count towards the login-failure lock. While the step-up
+         *     is waived for the caller (`step_up_waived` of GET /admin/v1/me/permissions) no operation
+         *     needs a token.
          */
         post: operations["adminStepUp"];
         delete?: never;
@@ -3279,10 +3316,70 @@ export interface paths {
          *     二次验证分三档); operation keys come from specs/permissions.yaml (B1-18).
          *     `verify_phone_masked` is null when
          *     no verify phone is registered: the SMS method is not offered (03 §9.2).
+         *     `two_factor_off` and `step_up_waived` are present, and then true, only while two-step
+         *     verification is off for the account and the environment allows it: local and test
+         *     environments only, not production and not where the environment cannot be determined
+         *     (treated as production). With `step_up_waived` the console submits step-up operations
+         *     directly, without asking for a code; the tiers above stay as they are.
          */
         get: operations["adminGetMyPermissions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch off two-step verification for the signed-in account
+         * @description For the signed-in account itself, super admins included (no permission point). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call. No request body.
+         *     Once off, login asks for the password only (`next` session, POST /admin/v1/auth/login) and
+         *     the account's operations marked `x-step-up` run without a token (`step_up_waived` of GET
+         *     /admin/v1/me/permissions). The authenticator binding and the verify phone are kept.
+         *     Local and test environments only. In production, and where the environment cannot be
+         *     determined (treated as production): 50301 without data and nothing changes.
+         *     Effects, in one transaction: the setting is off, and every admin_token, login ticket and
+         *     step-up token of the account stops working at once, the caller's own session included — the
+         *     console sends the holder back to the login page. Already off: 200, nothing is written and no
+         *     session ends. Audit: action admin_two_factor_disable. No Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminDisableMyTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/me/two-factor/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch on two-step verification for the signed-in account
+         * @description For the signed-in account itself, super admins included (no permission point). No step-up:
+         *     it only tightens. No request body. Available in every environment.
+         *     Effects, in one transaction: the setting is on, and every admin_token, login ticket and
+         *     step-up token of the account stops working at once, the caller's own session included. The
+         *     next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login.
+         *     Already on: 200, nothing is written and no session ends. Audit: action
+         *     admin_two_factor_enable. No Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminEnableMyTwoFactor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3453,7 +3550,8 @@ export interface paths {
          *     afterwards by the holder through PUT /admin/v1/me/verify-phone, or by a super admin
          *     through PUT /admin/v1/admins/{admin_id}/verify-phone), the authenticator is not bound and
          *     the account is on its initial password, so its first login goes through
-         *     `change_password` and then `bind_totp` (POST /admin/v1/auth/login).
+         *     `change_password` and then `bind_totp`, or `session` when two-step verification has been
+         *     switched off for it (POST /admin/v1/auth/login).
          *     `username` (the login name, cannot be changed later) must differ from every existing
          *     account's, disabled accounts included (BR-ID-43「停用后台账号」: a name is never
          *     given out again); a taken name is 20001 with `data.fields=[username]`. `display_name` is
@@ -3669,11 +3767,80 @@ export interface paths {
          *     Effects, in one transaction: the TOTP secret is discarded and the account is back to
          *     not bound (`totp_bound=false`); every admin_token, login ticket and step-up token of the
          *     account stops working at once; its next login binds a newly generated secret (`next`
-         *     bind_totp after the password, POST /admin/v1/auth/login). Permission points, status,
-         *     password and verify phone are unchanged. Audit: action admin_totp_reset with the reason.
+         *     bind_totp after the password, POST /admin/v1/auth/login), except while two-step verification
+         *     is off for the account (`two_factor_off`): then login asks for the password only and the
+         *     binding follows once it is switched on again. Permission points, status, password, verify
+         *     phone and the two-step verification setting are unchanged. Audit: action admin_totp_reset with the reason.
          *     The response is the account as it is now. No Idempotency-Key (04 §6.6).
          */
         post: operations["adminResetAdminTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admins/{admin_id}/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch off two-step verification for another admin account (super admin, reason)
+         * @description Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). Step-up: strict (BR-ID-34 strict list「变更后台账号的验证方式」): every call needs a valid `X-Step-Up-Token`, the sudo window does not apply (without one → 10003 with `data.tier=strict`); a token serves one successful call.
+         *     `reason` is required (1–200 characters, not only blanks, else 20001 with `data.fields=[reason]`). An unknown
+         *     `admin_id` is 20001 with `data.fields=[admin_id]`.
+         *     Target: any other account, another super admin included, disabled accounts as well. The
+         *     caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
+         *     POST /admin/v1/me/two-factor/disable).
+         *     Local and test environments only. In production, and where the environment cannot be
+         *     determined (treated as production): 50301 without data and nothing changes.
+         *     Effects, in one transaction: the setting is off (`two_factor_off=true`), and every
+         *     admin_token, login ticket and step-up token of the account stops working at once; its next
+         *     login asks for the password only (an initial password is still changed first). The
+         *     authenticator binding, permission points, status,
+         *     password and verify phone are unchanged. Already off: 200 with the account as it is, nothing
+         *     is written and no session ends. Audit: action admin_two_factor_disable with the reason. The
+         *     response is the account as it is now. No Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminDisableAdminTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/admins/{admin_id}/two-factor/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch on two-step verification for another admin account (super admin, reason)
+         * @description Super admin only (otherwise 10403 with `data.reason=admin_permission_denied`). No step-up:
+         *     it only tightens. Available in every environment.
+         *     `reason` is required (1–200 characters, not only blanks, else 20001 with `data.fields=[reason]`). An unknown
+         *     `admin_id` is 20001 with `data.fields=[admin_id]`.
+         *     Target: any other account, another super admin included, disabled accounts as well. The
+         *     caller's own account is 10403 with `data.reason=admin_permission_denied` (its holder uses
+         *     POST /admin/v1/me/two-factor/enable).
+         *     Effects, in one transaction: the setting is on (`two_factor_off` is no longer returned), and
+         *     every admin_token, login ticket and step-up token of the account stops working at once; its
+         *     next login needs a second step again; which one is in `next` of POST /admin/v1/auth/login
+         *     (an initial password is changed first). Everything else is unchanged. Already on: 200 with
+         *     the account as it is, nothing is written and no session ends. Audit: action
+         *     admin_two_factor_enable with the reason. The response is the account as it is now. No
+         *     Idempotency-Key (04 §6.6).
+         */
+        post: operations["adminEnableAdminTwoFactor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16460,10 +16627,10 @@ export interface components {
             code: components["schemas"]["AdminTotpCode"];
         };
         /**
-         * @description Next login step (enum admin_login_step).
+         * @description Next login step (enum admin_login_step); session = no further step, exchange the ticket with POST /admin/v1/auth/session.
          * @enum {string}
          */
-        AdminLoginStep: "totp" | "change_password" | "bind_totp";
+        AdminLoginStep: "totp" | "change_password" | "bind_totp" | "session";
         AdminLoginStepData: {
             next: components["schemas"]["AdminLoginStep"];
             login_ticket: components["schemas"]["AdminLoginTicket"];
@@ -16571,6 +16738,16 @@ export interface components {
             verify_phone_masked: string | null;
             /** @description Every point for a super admin, the ticked points otherwise; empty = no permission. */
             permissions: components["schemas"]["AdminPermissionGrant"][];
+            /**
+             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
+             * @enum {boolean}
+             */
+            two_factor_off?: true;
+            /**
+             * @description Sent only as true, while the server runs this account's sudo and strict operations without a step-up token (two-step verification off, local and test environments only; production, or an environment that cannot be determined, never sends it); absent = 10003 is answered as usual.
+             * @enum {boolean}
+             */
+            step_up_waived?: true;
         };
         AdminMeResponse: {
             code: components["schemas"]["SuccessCode"];
@@ -16683,8 +16860,13 @@ export interface components {
             display_name?: string;
             is_super: boolean;
             status: components["schemas"]["AdminAccountStatus"];
-            /** @description false = the next login goes through the first binding. */
+            /** @description false = the next login goes through the first binding, unless two_factor_off is true. */
             totp_bound: boolean;
+            /**
+             * @description Sent only as true, while two-step verification is off for the account and the environment allows it (local and test environments only; production, or an environment that cannot be determined, never sends it); absent = login asks for the second step.
+             * @enum {boolean}
+             */
+            two_factor_off?: true;
             verify_phone_masked: string | null;
             /**
              * Format: date-time
@@ -16698,7 +16880,8 @@ export interface components {
             /**
              * @description CAS value of the account (plus 1 on every change made through the /admin/v1/admins
              *     operations: status, display name, permission points, authenticator reset, initial
-             *     password regeneration, verify phone); PUT /admin/v1/admins/{admin_id}/permissions sends it back as
+             *     password regeneration, verify phone, two-step verification — the last one also through
+             *     /admin/v1/me/two-factor); PUT /admin/v1/admins/{admin_id}/permissions sends it back as
              *     expected_row_version. Returned by the reads (adminListAdmins, adminGetAdmin) and the
              *     writes (B1-34h, B1-34k).
              */
@@ -23870,6 +24053,20 @@ export interface components {
             };
         };
         /**
+         * @description This environment does not support switching two-step verification off (production, or an
+         *     environment that cannot be determined, which is treated as production) → 50301 without data;
+         *     nothing changes and a retry does not help. Other server errors as ServerError.
+         */
+        AdminTwoFactorDisableUnavailable: {
+            headers: {
+                "X-Trace-Id": components["headers"]["TraceId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /**
          * @description The test SMS of an admin SMS registration was not accepted by the SMS provider (D10-335 ③): rejected (including a
          *     wrong signature or template CODE) or provider error → 50301; timeout or unknown outcome → 50401. The pending
          *     registration is saved with test.status=failed and the active registration stays in force; other server errors
@@ -24225,6 +24422,11 @@ export interface components {
          *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
          *     20001; that is why the header is optional). Only on admin console operations; app
          *     operations use StepUpToken.
+         *     Waived: while two-step verification is off for the calling account and the environment
+         *     allows it (local and test environments only, not production and not where the environment
+         *     cannot be determined, which is treated as production; `step_up_waived` of GET
+         *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+         *     answer 10003 for want of a token, whatever the operation's own description says.
          *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
          *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
          *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -31438,6 +31640,63 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminOpenSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "login_ticket": "example-login-ticket-session"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminLoginTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "admin_token": "example-admin-token",
+                     *         "expires_at": "2026-10-07T18:00:00+08:00",
+                     *         "idle_timeout_sec": 1800
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminSessionResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not signed in (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminLogout: {
         parameters: {
             query?: never;
@@ -31605,6 +31864,123 @@ export interface operations {
             "5XX": components["responses"]["ServerError"];
         };
     };
+    adminDisableMyTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Two-step verification is off for the account. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {},
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmptyResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched off (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["AdminTwoFactorDisableUnavailable"];
+        };
+    };
+    adminEnableMyTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Two-step verification is on for the account. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {},
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmptyResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched on (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
     adminSendMyVerifyPhoneCode: {
         parameters: {
             query?: never;
@@ -31679,6 +32055,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32004,6 +32385,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32226,6 +32612,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32331,6 +32722,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -32396,6 +32792,178 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             /** @description Not reset (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["ServerError"];
+        };
+    };
+    adminDisableAdminTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+                /**
+                 * @description step_up_token from POST /admin/v1/auth/step-up (BR-ID-34 二次验证分三档), listed only on
+                 *     operations marked `x-step-up: sudo` or `x-step-up: strict`. It is valid for 5 minutes
+                 *     from the successful verification that issued it (its expire_at). A live token of this
+                 *     account and admin session that no operation has used yet serves either tier (the token is
+                 *     not tiered). The first time a strict operation takes the token, the token is bound to that
+                 *     operation: from then on only the same operation may retry with it until its expire_at. A
+                 *     sudo operation does not read it within 180 minutes of the session's last second-factor
+                 *     verification; a strict operation always needs it. Missing, expired, used, bound to another
+                 *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
+                 *     20001; that is why the header is optional). Only on admin console operations; app
+                 *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
+                 *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
+                 *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
+                 *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
+                 *     outcome=rejected (POST /admin/v1/payout-batches refused with payout_disabled, say) is such
+                 *     a definite rejection, so the token is not spent and the same operation may be retried with
+                 *     it. When the outcome is unknown, it stays held until it expires and cannot be sent again; a
+                 *     new verification is needed (see POST /admin/v1/auth/step-up). Transitional until B1-18l:
+                 *     the current server still uses the token up on every HTTP 2xx answer with code=0,
+                 *     outcome=rejected included; the rule above is the contract and B1-18l brings the server to
+                 *     it.
+                 */
+                "X-Step-Up-Token"?: components["parameters"]["AdminStepUpToken"];
+            };
+            path: {
+                /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */
+                admin_id: components["parameters"]["AdminIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "测试环境联调账号，登录只用密码"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The account, with two-step verification off. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "admin_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b04",
+                     *         "username": "query.xiaoli",
+                     *         "display_name": "查询小狸",
+                     *         "is_super": false,
+                     *         "status": "active",
+                     *         "totp_bound": true,
+                     *         "two_factor_off": true,
+                     *         "verify_phone_masked": "133****4455",
+                     *         "locked_until": null,
+                     *         "permissions": [
+                     *           "user.lookup",
+                     *           "order.view"
+                     *         ],
+                     *         "created_at": "2026-09-20T09:00:00+08:00",
+                     *         "row_version": 7
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched off (codes in contracts/error-codes.yaml). */
+            "4XX": {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            "5XX": components["responses"]["AdminTwoFactorDisableUnavailable"];
+        };
+    };
+    adminEnableAdminTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated trace id, echoed as `trace_id` when well-formed. */
+                "X-Trace-Id"?: components["parameters"]["TraceId"];
+            };
+            path: {
+                /** @description Id of an admin account; unknown → 20001 with data.fields=[admin_id]. */
+                admin_id: components["parameters"]["AdminIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "联调结束，恢复两步验证"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description The account, with two-step verification on. */
+            200: {
+                headers: {
+                    "X-Trace-Id": components["headers"]["TraceId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": 0,
+                     *       "msg": "",
+                     *       "data": {
+                     *         "admin_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b04",
+                     *         "username": "query.xiaoli",
+                     *         "display_name": "查询小狸",
+                     *         "is_super": false,
+                     *         "status": "active",
+                     *         "totp_bound": true,
+                     *         "verify_phone_masked": "133****4455",
+                     *         "locked_until": null,
+                     *         "permissions": [
+                     *           "user.lookup",
+                     *           "order.view"
+                     *         ],
+                     *         "created_at": "2026-09-20T09:00:00+08:00",
+                     *         "row_version": 8
+                     *       },
+                     *       "trace_id": "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminAccountResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Not switched on (codes in contracts/error-codes.yaml). */
             "4XX": {
                 headers: {
                     "X-Trace-Id": components["headers"]["TraceId"];
@@ -32930,6 +33498,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33072,6 +33645,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33643,6 +34221,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33730,6 +34313,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -33797,6 +34385,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -36645,6 +37238,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -36805,6 +37403,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37213,6 +37816,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37297,6 +37905,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37391,6 +38004,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -37500,6 +38118,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -42940,6 +43563,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44043,6 +44671,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44521,6 +45154,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44712,6 +45350,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -44990,6 +45633,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -45693,6 +46341,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -46089,6 +46742,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47330,6 +47988,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47740,6 +48403,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -47924,6 +48592,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48099,6 +48772,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with
@@ -48271,6 +48949,11 @@ export interface operations {
                  *     operation or of another session → 10003 with data.tier = the tier the operation needs (not
                  *     20001; that is why the header is optional). Only on admin console operations; app
                  *     operations use StepUpToken.
+                 *     Waived: while two-step verification is off for the calling account and the environment
+                 *     allows it (local and test environments only, not production and not where the environment
+                 *     cannot be determined, which is treated as production; `step_up_waived` of GET
+                 *     /admin/v1/me/permissions), sudo and strict operations do not read this header and never
+                 *     answer 10003 for want of a token, whatever the operation's own description says.
                  *     The token is spent when the operation succeeds: code=0 and, for an operation whose answer
                  *     carries an `outcome`, an outcome other than rejected. After a definite rejection or failure
                  *     it is not spent and can be sent again until its expire_at; an answer of code=0 with

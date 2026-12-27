@@ -92,13 +92,14 @@ export const admin_step_up_method = [
 export type AdminStepUpMethod = (typeof admin_step_up_method)[number];
 
 /**
- * 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；两步都完成才签发 admin_token
+ * 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；完成这一步才签发 admin_token（change_password 之后还有下一步）
  * Source: 规划/08 BR-ID-34 细则「首次绑定身份验证器」、BR-ID-43「首次登录强制改密码」；规划/04 §6.6 auth（CT-02f） (contracts/enums/admin.yaml).
  */
 export const admin_login_step = [
   "totp", // 已绑定身份验证器，输入动态码
   "change_password", // 仍在用初始密码，先改密码
   "bind_totp", // 未绑定身份验证器，先绑定
+  "session", // 该账号已关闭两步验证（只在本地和测试环境生效；正式环境以及判断不出是哪种环境时不生效），没有下一步，凭 login_ticket 直接换取 admin_token（POST /admin/v1/auth/session）
 ] as const;
 export type AdminLoginStep = (typeof admin_login_step)[number];
 

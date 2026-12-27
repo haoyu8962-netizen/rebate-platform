@@ -23,7 +23,7 @@ html[data-admin-tier='narrow'] .admin-search .admin-search-input {
 }
 /* The list holds the focus; the ring marks the option Enter opens. */
 .admin-search-listbox:focus-visible [aria-selected='true'] {
-  outline: var(--focus-width) solid var(--color-focus-ring);
+  outline: var(--focus-width) solid var(--color-brand-emphasis);
   outline-offset: -2px;
 }
 .admin-search-head {

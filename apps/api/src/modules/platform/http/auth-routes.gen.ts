@@ -518,6 +518,11 @@ export const CONTRACT_AUTH_ROUTES = [
   },
   {
     "method": "POST",
+    "path": "/admin/v1/auth/session",
+    "auth": "none"
+  },
+  {
+    "method": "POST",
     "path": "/admin/v1/auth/logout",
     "auth": "admin"
   },
@@ -534,6 +539,16 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "GET",
     "path": "/admin/v1/me/permissions",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/disable",
+    "auth": "admin"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/me/two-factor/enable",
     "auth": "admin"
   },
   {
@@ -589,6 +604,16 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "POST",
     "path": "/admin/v1/admins/:admin_id/totp/reset",
+    "auth": "super"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/disable",
+    "auth": "super"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/admins/:admin_id/two-factor/enable",
     "auth": "super"
   },
   {

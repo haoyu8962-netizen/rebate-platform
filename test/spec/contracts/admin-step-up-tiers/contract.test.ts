@@ -45,6 +45,8 @@ strictOperations.push(
   'adminChangeMyVerifyPhone',
   'adminResetAdminTotp',
   'adminRegenerateAdminInitialPassword',
+  'adminDisableMyTwoFactor',
+  'adminDisableAdminTwoFactor',
 );
 const tiers = new Map<string, 'sudo' | 'strict'>([
   ...sudoOperations.map((id) => [id, 'sudo'] as const),

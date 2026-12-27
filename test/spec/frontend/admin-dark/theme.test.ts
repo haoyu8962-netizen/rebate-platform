@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createAntdTheme } from '../../../../apps/admin/src/theme.ts';
-import { antdOwn, color, emulateSystemDark, mapping } from './fixtures.ts';
+import { antdOwn, color, emulateSystemDark, mapping, selectedText } from './fixtures.ts';
 
 const moduleUrl = import.meta.url;
 // Vite's jsdom CSS handling can turn a .css?raw import into an empty module.
@@ -58,7 +58,8 @@ function check(mode: 'light' | 'dark', root: Element = document.documentElement)
   }
   for (const name of antdOwn) expect(result.token?.[name], name).toBeUndefined();
   expect(result.components?.Menu?.itemSelectedBg).toBeUndefined();
-  expect(result.components?.Menu?.itemSelectedColor).toBeUndefined();
+  expect(result.components?.Menu?.itemSelectedColor).toBe(selectedText[mode]);
+  expect(result.components?.Tabs?.itemSelectedColor).toBe(selectedText[mode]);
   expect(result.components?.Layout?.bodyBg).toBeUndefined();
   // The header is the same surface as antd's own containers.
   const own = theme.getDesignToken(mode === 'dark' ? { algorithm: theme.darkAlgorithm } : {});

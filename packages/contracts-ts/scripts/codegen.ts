@@ -23,7 +23,7 @@ import { parseYamlLite } from '../../../tools/lib/yaml-lite.ts';
 import { loadEnums, loadErrorCodes, renderEnums, renderErrorCodes } from './catalog.ts';
 import { checkAppStores } from './app-stores.ts';
 import { loadBridgeCatalog, renderBridge } from './bridge.ts';
-import { checkConformance } from './conformance.ts';
+import { checkConformance, checkRetryOperations } from './conformance.ts';
 import { checkEvents } from './events.ts';
 import { checkFundTermKeys } from './fund-term-keys.ts';
 import { checkLinkPatterns } from './link-patterns.ts';
@@ -114,6 +114,7 @@ try {
   const enumDefs = loadEnums();
   const problems = [
     ...checkConformance(enumDefs, errors.codes),
+    ...checkRetryOperations(errors.codes),
     ...checkLinkPatterns(enumDefs),
     ...checkEvents(enumDefs),
     ...checkTexts(errors.codes),
