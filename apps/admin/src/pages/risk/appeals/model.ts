@@ -94,12 +94,6 @@ const dictLabel = (kind: string, code: string): string => {
 };
 
 export const statusLabel = (code: string): string => dictLabel('appeal_status', code);
-/** The status tabs: the dictionary's name (BR-TEXT-25); only without one, the page's own word. */
-export function statusTabLabel(code: 'processing' | 'upheld' | 'revoked'): string {
-  const name = dictName('appeal_status', code);
-  if (name !== undefined && name !== '') return name;
-  return code === 'processing' ? t.tabs.processingFallback : code;
-}
 export const riskStateLabel = (code: string | null): string =>
   code === null ? t.dash : dictLabel('risk_state', code);
 export const rebateStatusLabel = (code: string): string => dictLabel('rebate_status', code);

@@ -126,3 +126,27 @@ it('[F1-10n-REVIEW-UNIT#5] 金额缺失：列表这一格显示占位、其余�
   await click(button('重试', drawer()));
   await waitFor(() => expect(drawer().textContent).toContain('¥19.90'));
 });
+
+it('[F1-10n-REVIEW-UNIT#15] 整页没有一个金额：列表说明加载失败，【重试】重新读取；空列表不算', async () => {
+  let rows: unknown[] = [
+    { ...REFUND, amount_fen: null },
+    { ...REFUND, pay_refund_id: 'r2', out_refund_no: 'TESTREFUND0002', amount_fen: undefined },
+  ];
+  const server = createServer({
+    [ORDERS]: ok(pageOf([])),
+    [REFUNDS]: () => envelope(0, { items: rows, page: 1, page_size: 20, total: rows.length }),
+  });
+  await mount(server, <PayOrdersPage access={accessOf('pay.view')} />, '/?tab=refund');
+  const panel = () => document.querySelector<HTMLElement>('.ant-tabs-tabpane-active')!;
+  await waitFor(() => expect(button('重试', panel())).toBeTruthy());
+  expect(panel().textContent).not.toContain('TESTREFUND0001');
+  rows = [REFUND];
+  await click(button('重试', panel()));
+  await waitFor(() => expect(panel().textContent).toContain('¥19.90'));
+  expect(server.reads(REFUNDS)).toHaveLength(2);
+  rows = [];
+  await click(button('查询', panel()));
+  await waitFor(() => expect(server.reads(REFUNDS)).toHaveLength(3));
+  await waitFor(() => expect(panel().textContent).not.toContain('¥19.90'));
+  expect(panel().querySelector('.ant-empty')).not.toBeNull();
+});
