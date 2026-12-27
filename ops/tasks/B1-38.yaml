@@ -46,13 +46,13 @@ modify_existing:
     reason: rule_change
     br: [BR-WATCH-22, BR-ATTR-29]
     ruling: '负责人 2026-12-27'
-    note: '期望清单在 watch 之后插入 campaign.collect.enabled.<platform>、campaign.open.enabled.<platform>、campaign.remind.enabled 三行，布尔、默认关、权限 ALL；原有各行不动。受影响的冻结用例（文件不改，期望随清单多三个样本）：switch-read/{registry,cache}.test.ts、kill-switches/{rules.test,update.int.test,list.int.test}.ts'
+    note: '期望清单在 growth.invite_bind.enabled 之前插入 campaign.collect.enabled.<platform>、campaign.open.enabled.<platform>、campaign.remind.enabled 三行，布尔、默认关、权限 ALL；原有各行不动。受影响的冻结用例（文件不改，期望随清单多三个样本）：switch-read/{registry,cache}.test.ts、kill-switches/{rules.test,update.int.test,list.int.test}.ts'
   - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
     scope: support
     reason: rule_change
     br: [BR-WATCH-22, BR-ATTR-29]
     ruling: '负责人 2026-12-27'
-    note: 'groups 末尾加两组平台开关（六个展开键）；#3、#4 的断言不变，期望随清单变'
+    note: 'groups 在 credit 与 watch 之间加两组平台开关（六个展开键）；#3、#4 的断言不变，期望随清单变'
   - file: 'test/spec/content/kill-switches-unset/list.int.test.ts'
     test: '[AC-F1-10kd-LIST#1] 无写入时列出 35 个未设置的具体开关，读取不产生配置或版本记录'
     retitle_to: '[AC-F1-10kd-LIST#1] 无写入时列出 41 个未设置的具体开关，读取不产生配置或版本记录'

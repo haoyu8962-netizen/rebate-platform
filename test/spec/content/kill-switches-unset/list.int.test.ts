@@ -63,9 +63,9 @@ const groups: readonly Group[] = [
     permission: 'switch.pay',
   },
   { prefix: 'credit.enabled', suffixes: platforms, default: false },
-  { prefix: 'watch.enabled', suffixes: platforms, default: false },
   { prefix: 'campaign.collect.enabled', suffixes: platforms, default: false },
   { prefix: 'campaign.open.enabled', suffixes: platforms, default: false },
+  { prefix: 'watch.enabled', suffixes: platforms, default: false },
 ];
 
 const expected: Row[] = groups.flatMap((group) =>
