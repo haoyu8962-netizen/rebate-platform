@@ -420,8 +420,8 @@ it('[AC-CT-24zzw#9] 错误码沿用现有码值并登记新取值', () => {
   const doc = contract();
   const catalog = list(yaml('contracts/error-codes.yaml')['codes']).map(object);
   const existingCodes = new Set(catalog.map((entry) => entry['code']));
-  // 任务分支基线的码值数量。
-  expect(existingCodes.size).toBe(111);
+  // 基线 111 个错误码，加上 B1-38 新增的 30149。
+  expect(existingCodes.size).toBe(112);
   expect(catalog).toHaveLength(existingCodes.size);
   const validationError = catalog.find((entry) => entry['code'] === 20001);
   const badInput = at(validationError, 'data');

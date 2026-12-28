@@ -37,6 +37,9 @@ export const ENUM_BINDINGS: Readonly<Record<string, string>> = {
   // IdempotencyAbandonAction (the four sensitive operations, withdraw included; B1-02zzzc,
   // D10-1665) has no enum in contracts/enums: it is pinned to SENSITIVE_OPERATIONS instead.
   PlatformSearchStatus: 'platform_search_status',
+  CampaignPhase: 'campaign_phase',
+  CampaignSource: 'campaign_source',
+  CampaignHiddenReason: 'campaign_hidden_reason',
   LinkPatternCategory: 'link_pattern_category',
   IdempotencyAbandonOutcome: 'idempotency_abandon_outcome',
   DeviceIdSource: 'device_id_source',
