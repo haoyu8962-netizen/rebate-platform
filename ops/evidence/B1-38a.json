@@ -1,0 +1,142 @@
+{
+  "task": "B1-38a",
+  "spec_ref": "40a07e0d75534a73923ef5229105a498d374560a",
+  "spec_commit": "61f135993868207f24e043ffe5a6e04ad44bd4e0",
+  "red_tests": [
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#1] 九个活动操作的方法、路径、标识和鉴权一致",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#2] 公开查询免认证，只有进会场同时要求签名与幂等",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#3] 用户写操作有版本门槛，各操作声明相应错误码",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#4] 进会场只收可选 installed，结果只有必填 jump",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#5] 活动结构在跳转方案之外不泄露上游标识、地址和返利金额",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#6] 活动与后台写入结构封闭且关键字段必填",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#7] 提醒列表上限为一百条，日历上限为四十二天",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#8] 活动枚举与接口一致并登记开场通知模板",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#9] 活动拒绝码为不可重试的 422 且只含七种原因",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#10] 状态冲突码允许活动资源",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#11] 活动转链失败只提示、不外跳且不给无返利购买入口",
+    "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#12] 活动错误与开场站内信文案齐全且不承诺收益",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#13] 三张普通表的列、类型与可空性符合约定",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#14] 三表主键和两组业务唯一键覆盖完整维度",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#15] 采集按应用去重，提醒按用户和活动去重",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#16] 结束严格晚于开始，标题允许一至一百字",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#17] 来源与隐藏原因受限且手工活动没有会场标识",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#18] 提醒引用活动主键且不设用户外键",
+    "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#19] 应用、只读和打款角色的三表权限严格分离"
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/contracts/settle-adjusted-template/kit.ts",
+      "scope": "support",
+      "reason": "rule_change",
+      "br": ["BR-WATCH-22"],
+      "before_sha256": "af4650ae1ede46868ca743ee2f344f8519089981db1801a90ff9dfdf9944ffd3",
+      "after_sha256": "db1a9943d235e14fd2bbdc5327d5809a8662d67d3c184b9d982ba56232330a72",
+      "reverse_red": [
+        "test/spec/contracts/settle-adjusted-template/fund-terms.test.ts > [AC-CT-26za#9] ordinary.notify_templates 不变且不含 SETTLE_ADJUSTED，每个模板编码只落一段"
+      ],
+      "note": "Reverse check on the test machine (verify-container --tests, run tests/2, tree a94d397d732b0d6fa70ff2608f3c35c07011be57): the head commit with only this file put back to the merge base; 1 of 16 tests fail, no load error."
+    },
+    {
+      "file": "test/spec/contracts/admin-commission-rules/operations.test.ts",
+      "test": "[AC-CT-24zzw#9] 错误码沿用现有码值并登记新取值",
+      "reason": "rule_change",
+      "br": ["BR-WATCH-22", "BR-ATTR-29"],
+      "before": "it('[AC-CT-24zzw#9] 错误码沿用现有码值并登记新取值', () => {\n  const doc = contract();\n  const catalog = list(yaml('contracts/error-codes.yaml')['codes']).map(object);\n  const existingCodes = new Set(catalog.map((entry) => entry['code']));\n  // 任务分支基线的码值数量。\n  expect(existingCodes.size).toBe(111);\n  expect(catalog).toHaveLength(existingCodes.size);\n  const validationError = catalog.find((entry) => entry['code'] === 20001);\n  const badInput = at(validationError, 'data');\n  expect(list(badInput['reason'])).toContain('commission_rule_invalid');\n  const conflictError = catalog.find((entry) => entry['code'] === 20902);\n  const conflict = at(conflictError, 'data');\n  expect(list(conflict['resource'])).toEqual(\n    expect.arrayContaining(['commission_rule_version', 'commission_rule_trial']),\n  );\n  expect(list(conflict['reason'])).toEqual(\n    expect.arrayContaining([\n      'base_version_changed',\n      'already_effective',\n      'trial_expired',\n      'trial_sample_changed',\n    ]),\n  );\n\n  const ruleErrorCodes: readonly unknown[] = [20001, 20902, 50001];\n  for (const [method, path, id, specificCodes] of routes) {\n    const declared = list(op(doc, path, method)['x-error-codes']);\n    expect(declared, id).toEqual(expect.arrayContaining([10403, ...specificCodes]));\n    const declaredRuleCodes = declared.filter((code) => ruleErrorCodes.includes(code));\n    expect(declaredRuleCodes.toSorted(), id).toEqual([...specificCodes].toSorted());\n    for (const code of declared) {\n      expect(existingCodes.has(code), `${id} ${String(code)}`).toBe(true);\n    }\n  }\n});",
+      "after": "it('[AC-CT-24zzw#9] 错误码沿用现有码值并登记新取值', () => {\n  const doc = contract();\n  const catalog = list(yaml('contracts/error-codes.yaml')['codes']).map(object);\n  const existingCodes = new Set(catalog.map((entry) => entry['code']));\n  // 基线 111 个错误码，加上 B1-38 新增的 30149。\n  expect(existingCodes.size).toBe(112);\n  expect(catalog).toHaveLength(existingCodes.size);\n  const validationError = catalog.find((entry) => entry['code'] === 20001);\n  const badInput = at(validationError, 'data');\n  expect(list(badInput['reason'])).toContain('commission_rule_invalid');\n  const conflictError = catalog.find((entry) => entry['code'] === 20902);\n  const conflict = at(conflictError, 'data');\n  expect(list(conflict['resource'])).toEqual(\n    expect.arrayContaining(['commission_rule_version', 'commission_rule_trial']),\n  );\n  expect(list(conflict['reason'])).toEqual(\n    expect.arrayContaining([\n      'base_version_changed',\n      'already_effective',\n      'trial_expired',\n      'trial_sample_changed',\n    ]),\n  );\n\n  const ruleErrorCodes: readonly unknown[] = [20001, 20902, 50001];\n  for (const [method, path, id, specificCodes] of routes) {\n    const declared = list(op(doc, path, method)['x-error-codes']);\n    expect(declared, id).toEqual(expect.arrayContaining([10403, ...specificCodes]));\n    const declaredRuleCodes = declared.filter((code) => ruleErrorCodes.includes(code));\n    expect(declaredRuleCodes.toSorted(), id).toEqual([...specificCodes].toSorted());\n    for (const code of declared) {\n      expect(existingCodes.has(code), `${id} ${String(code)}`).toBe(true);\n    }\n  }\n});",
+      "mutation": [
+        {
+          "mutant": "the head commit with error code 30149 removed from contracts/error-codes.yaml (111 codes, the state before the rule change): only this test fails (test machine, verify-container --tests, run tests/2, tree 25a4d23c0c869ae9476d10d253213aa88bcf1050, 1 of 11 tests)",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "risk_note": "Contract and schema ahead of B1-38 (BR-WATCH-22, BR-ATTR-29): nine operations marked x-implementation: planned, error code 30149, enums, default texts, generated files, and migration 0171 with three new tables (nothing existing is altered; SELECT / INSERT / UPDATE or DELETE as needed for couli_app, SELECT for couli_readonly). No route, service, switch, funds or attribution logic: the operations get their behaviour, and their behaviour tests, in B1-38. The contract draft was pushed before the rule tests; Codex wrote the tests in a copy of main without it, and spec_commit holds main plus the tests and the ledger, with the contract put back in the next commit.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "61f135993868207f24e043ffe5a6e04ad44bd4e0",
+      "tree": "18d9f1fa8e41ea854e7bc6af64c14487be93aed0",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-28T10:08:00Z",
+      "finished_at": "2026-12-28T10:09:44Z",
+      "red_tests": [
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#1] 九个活动操作的方法、路径、标识和鉴权一致",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#2] 公开查询免认证，只有进会场同时要求签名与幂等",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#3] 用户写操作有版本门槛，各操作声明相应错误码",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#4] 进会场只收可选 installed，结果只有必填 jump",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#5] 活动结构在跳转方案之外不泄露上游标识、地址和返利金额",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#6] 活动与后台写入结构封闭且关键字段必填",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#7] 提醒列表上限为一百条，日历上限为四十二天",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#8] 活动枚举与接口一致并登记开场通知模板",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#9] 活动拒绝码为不可重试的 422 且只含七种原因",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#10] 状态冲突码允许活动资源",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#11] 活动转链失败只提示、不外跳且不给无返利购买入口",
+        "test/spec/contracts/campaigns/contract.test.ts > [AC-B1-38a#12] 活动错误与开场站内信文案齐全且不承诺收益",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#13] 三张普通表的列、类型与可空性符合约定",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#14] 三表主键和两组业务唯一键覆盖完整维度",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#15] 采集按应用去重，提醒按用户和活动去重",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#16] 结束严格晚于开始，标题允许一至一百字",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#17] 来源与隐藏原因受限且手工活动没有会场标识",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#18] 提醒引用活动主键且不设用户外键",
+        "test/spec/db/campaigns/schema.int.test.ts > [AC-B1-38a#19] 应用、只读和打款角色的三表权限严格分离"
+      ],
+      "expected": [
+        "test/spec/contracts/campaigns/contract.test.ts",
+        "test/spec/db/campaigns/schema.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "c41c01b5f054655080d812c6d556f72e391b7725bcaae52f28907c357539b170"
+        },
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "ae5db937beec059e98b5dcb3df6b7f2cf6b3fd2fc5bbb7c724dd46fbdbb6377b"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "contract",
+      "round": 3,
+      "note": "Codex in new read-only sessions, reasoning effort low (the owner's instruction of 2026-12-27), base b53d4c03c. Round 1 at 56b5580e8: fail, two S1 (20902 did not list the resource campaign that adminCreateCampaign answers; the general action of 50303 offered the no-rebate purchase without an exception for a campaign venue). Round 2 at c5f1fada2: pass, both closed. Round 3 on the whole diff at aa2f85d1d (contract wording of 50303, the H5 operation lists, the rule tests): pass, no open S0 / S1 / S2. It read code only and ran nothing."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "claude-independent",
+    "engine": "claude-independent",
+    "model": "claude-opus-5-6",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "red_exempt_confirmed": true,
+    "note": "Rule tests by Codex (ledger tester codex, gpt-6.3-astra, low), 19 tests in a copy of main without the contract or the migration. Reviewed by an independent Claude subagent that wrote neither side, read only. Round 1 at 98968dc42: fail, two S1 (#12 red for a TypeError on main; #9 refused the rule's own wording) and four S2. Round 2 at bdb6445ca: fail, #9 half closed. Round 3: pass, no open S0 / S1; two S2 kept as they are (#5 checks a list of forbidden field names, #13 compares the whole column set). It confirmed the two frozen-test changes and that the ledger states them truthfully. The ledger declares no red exemption."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "a2208047216d374d1c065c590f903dc84b35b447",
+    "specs": "65af619dd9253d3c9a5f1f01d0c4a7c90ef578f0"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
