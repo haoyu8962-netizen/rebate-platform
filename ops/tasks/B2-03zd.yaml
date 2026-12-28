@@ -1,0 +1,41 @@
+id: B2-03zd
+repo: rebate-platform
+title: '分佣规则「发布后立即生效」：草稿的生效时间可以留空，发布时由服务端写成不早于发布时刻的首个整秒；契约、服务端与后台页面一起补'
+type: impl
+# 2026-12-28 负责人在「管理后台前端」会话定：分佣规则页（F1-08cj）先合，这一项另开任务补接口和页面。规则 2026-12-17 已定（BR-CALC-11、BR-CALC-22 细则；规划仓库 docs/changes/20261217-分佣上限改为百分之百与发布即生效.md §1.2），本单只落代码，不改规则。
+# 契约：AdminCommissionRuleDraftRequest.effective_from 与版本头的 effective_from 可为 null（已发布、已撤销的一律有值）；同步两处说明，重出生成物。
+# 服务端：起草收 null 并照存；校验与试算对留空的草稿按执行时刻判断；发布在取得版本锁之后取发布时刻，把不早于它的首个整秒写进 effective_from，同一事务改为已发布。不向下取整。仍须严格晚于所有已发布且未撤销的版本，不自动顺延。填了时间的草稿行为不变。
+# 数据库：草稿列已可为空。应用账号现在没有 effective_from 的 UPDATE 权限，新迁移补上（迁移号在落地时取下一个空号）；已发布行不可改由服务层与测试守住。
+# 页面：「指定时间 / 发布后立即生效」二选一；列表、详情、试算与发布确认里，留空的草稿写成「发布后立即生效」，不显示空白或报错。
+# 会碰到的冻结用例（写测前按当时的台账格式登记，只改这几处断言）：contracts/admin-commission-rules/operations.test.ts（版本头与起草请求的 effective_from 现断言为非空时间）；db/commission/rules/permissions.int.test.ts 的 [AC-B2-01d#13]、[AC-B2-01d#14]（现断言 effective_from 不可 UPDATE）。
+# 不在本单：比例上限 80% → 100%（同一份变更记录的另一半）；公式、舍入、按付款时间选版本。
+# 严格档：规则测试由看不到实现的 Codex 写，独立资金评审；验收对照规划/10 AC-S2-41。页面部分等 F1-08cj 合并后做，契约与服务端可以先做。
+refs: [BR-CALC-22, BR-CALC-11]
+refs_hash:
+  BR-CALC-22: ba2b83da6596
+  BR-CALC-11: 3da9b8caf808
+deps: [B2-03l, F1-08cj]
+paths:
+  - 'contracts/openapi.yaml'
+  - 'packages/contracts-ts/src/{openapi,planned-operations}.gen.ts'
+  - 'apps/api/src/modules/platform/validation/{route-schemas,signing-routes}.gen.ts'
+  - 'apps/api/src/modules/platform/http/auth-routes.gen.ts'
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts'
+  - 'db/migrations/*_commission-rule-version-*.sql'
+  - 'db/schema.sql'
+  - 'packages/domain/src/commission/{publish-validation,publish-validation.test}.ts'
+  - 'apps/api/src/modules/commission/application/{rule-publication,rule-publication.test}.ts'
+  - 'apps/api/src/modules/commission/infra/{rule-publication-store,rule-publication-store.test}.ts'
+  - 'apps/api/src/modules/commission/http/admin/**'
+  - 'apps/admin/src/pages/commission-rules/**'
+  - 'apps/admin/src/texts/commission-rules.ts'
+test_paths:
+  - 'test/spec/commission/publish-immediately/**' # 新目录
+  - 'test/spec/frontend/admin-commission-rules-immediate/**' # 新目录
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/commission/**'
+  - 'test/spec/frontend/admin-commission-rules-immediate/**'
+status: todo
