@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { nodeFixture, put, read } from './kit.ts';
 
-function drill(closed: boolean, difference = false) {
+function drill(closed: boolean, difference = false, broken = false) {
   const { root, stub, run, trace } = nodeFixture();
   const invariants = join(root, 'invariants');
   const scope = difference ? 'global' : 'none';
@@ -51,7 +51,10 @@ esac`,
     sql="$(cat)"
     case "$sql" in
       *pg_is_in_recovery*) echo t ;;
-      *date_probe*) echo "$sql" >> "$TRACE"; echo 'date_probe|3|${scope}' ;;
+      *date_probe*)
+        echo "$sql" >> "$TRACE"
+        if [[ "$BROKEN" == yes ]]; then echo 'relation does not exist'; exit 3; fi
+        echo 'date_probe|3|${scope}' ;;
       *app.daily_balances*)
         echo balances >> "$TRACE"
         "$NODE" --no-warnings "$HOME/balances.cjs" "$sql" ;;
@@ -65,10 +68,11 @@ esac`,
     COULI_INVARIANTS: invariants,
     NODE: process.execPath,
     CLOSED: closed ? 'yes' : 'no',
+    BROKEN: broken ? 'yes' : 'no',
   });
   const sql = read(trace);
   expect(sql).toMatch(/^restore\nbalances\n[\s\S]*date_probe/);
-  if (!difference) expect(status, output).toBe(0);
+  if (!difference && !broken) expect(status, output).toBe(0);
   return { sql, output, status };
 }
 
@@ -97,3 +101,9 @@ it.each([true, false])(
     expect(output.trim()).toMatch(/,invariants=1,failed$/);
   },
 );
+
+it('[AC-B1-26c#65] C15 an invariant that cannot run fails the drill', () => {
+  const { output, status } = drill(true, false, true);
+  expect(status).not.toBe(0);
+  expect(output).not.toMatch(/,passed\b/m);
+});

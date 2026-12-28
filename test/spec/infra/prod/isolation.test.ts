@@ -208,6 +208,20 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
   expect(rules).toContain('iifname "cprod-*" counter drop');
   expect(rules).toContain('oifname "cprod-*" counter drop');
   expect(rules).toContain('iifname "cprod-pay" jump from_payout');
+  const input = /chain input \{([\s\S]*?)\n\s*\}/.exec(rules);
+  expect(
+    string(input?.[1])
+      .trim()
+      .split(/\s*\n\s*/),
+  ).toEqual([
+    'type filter hook input priority filter - 10; policy accept;',
+    'iifname "cprod-*" ct state established,related accept',
+    'iifname "cprod-*" counter drop',
+  ]);
+  // Name resolution goes to single public resolvers, never to a range.
+  const dns = /set dns4 \{ type ipv4_addr; elements = \{([^}]*)\}; \}/.exec(rules);
+  const resolvers = string(dns?.[1]).split(',');
+  for (const address of resolvers) expect(isIPv4(address.trim()), address).toBe(true);
   const forward = /chain forward \{([\s\S]*?)\n\s*\}/.exec(rules);
   const forwardBody = string(forward?.[1]).trim();
   expect(forwardBody.split(/\s*\n\s*/)).toEqual([

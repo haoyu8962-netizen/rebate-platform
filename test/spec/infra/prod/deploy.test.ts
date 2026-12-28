@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { ENTRIES } from '../staging/kit.ts';
 import { marker, nodeFixture, prod, put, read } from './kit.ts';
@@ -15,16 +15,14 @@ const released = [...verified, 'record'];
 const image = 'sha256:' + 'a'.repeat(64);
 const replacement = 'sha256:' + 'b'.repeat(64);
 
-type Start = 'clean' | 'interrupted' | 'retained' | 'running' | 'swap' | 'recorded' | 'prod only';
+type Start = 'clean' | 'interrupted' | 'retained' | 'running' | 'swap' | 'prod only';
 
 function deploy(failure = '', previous = true, stateAtStart: Start = 'clean', service = 'api') {
   const { root, state, etc, bin, trace, stub, run } = nodeFixture();
-  const current = join(state, 'current');
+  const history = join(state, 'history');
   const switching = join(state, 'switching');
   const running = stateAtStart === 'running';
   const previousTag = running ? 'new' : previous ? 'old' : '';
-  const old = join(state, `releases/${previousTag}/compose.yaml`);
-  const next = join(state, 'releases/new');
   const compose = read(join(prod, 'compose.yaml'));
   const reused =
     stateAtStart === 'retained' ||
@@ -45,19 +43,21 @@ function deploy(failure = '', previous = true, stateAtStart: Start = 'clean', se
     put(join(root, 'compose.yaml'), (failure === 'defaults' ? defaults : '') + invalid);
   }
   if (stateAtStart === 'interrupted') put(switching, 'aborted\n');
-  if (stateAtStart === 'recorded') put(switching, 'old\n');
+  // One line per success; the file of a release is never written again.
+  const tags = previous ? ['older', ...(reused ? ['new'] : []), previousTag] : [];
+  const recorded = tags.map((tag, i) => `${i + 1} ${tag}\n`).join('');
+  const file = (n: number) => join(state, `releases/${n}.yaml`);
+  const old = file(tags.length);
+  const next = file(tags.length + 1);
   if (reused) {
-    put(join(next, 'succeeded'), '');
-    put(join(next, 'compose.yaml'), saved);
+    put(file(2), saved);
     put(join(root, 'expected.yaml'), saved);
   }
   put(join(etc, 'migrator.env'), `MIGRATOR_DATABASE_URL=${marker}\n`);
   if (previous) {
-    put(current, previousTag + '\n');
+    put(history, recorded);
     put(old, previousCompose);
     put(join(root, 'previous.yaml'), previousCompose);
-    if (stateAtStart !== 'recorded') put(join(state, 'releases', previousTag, 'succeeded'), '');
-    put(join(state, 'previous'), 'older\n');
   }
   const hook = `
 step() {
@@ -90,7 +90,7 @@ step preflight`,
   stub(
     'mv',
     `${hook}
-if [[ "\${!#}" != "$RECORD" ]]; then exec /usr/bin/mv "$@"; fi
+if [[ "\${!#}" != "$RECORD_FILE" ]]; then exec /usr/bin/mv "$@"; fi
 step record
 /usr/bin/mv "$@"
 if [[ "$FAIL" == "TERM after record" ]]; then
@@ -104,11 +104,7 @@ fi`,
     `${hook}
 [[ "$*" == new ]]
 [[ "$(cat "$STATE/switching")" == new ]]
-if [[ "$REUSED" == no ]]; then [[ ! -e "$STATE/releases/new/succeeded" ]]; fi
-[[ "$(cat "$STATE/current" 2>/dev/null || true)" == "$PREVIOUS" ]]
-if [[ "$PREVIOUS" == new ]]; then
-  cmp -s "$STATE/releases/new/compose.yaml" "$HOME/previous.yaml"
-fi
+[[ "$(cat "$STATE/history" 2>/dev/null || true)" == "$RECORDED" ]]
 if [[ "$FAIL" == TERM ]]; then
   grep -aq '/deploy.sh' "/proc/$PPID/cmdline"
   kill -TERM "$PPID"
@@ -132,9 +128,6 @@ case "$1" in
       couli-prod-api:old)
         [[ "$FAIL" != "inspect old" ]]
         echo "$REPLACEMENT" ;;
-      couli-api:old)
-        [[ "$START" == recorded ]]
-        echo "$IMAGE" ;;
       couli-api:new)
         [[ "$FAIL" != "not loaded" && "$START" != "prod only" ]]
         cat "$HOME/shared" ;;
@@ -166,7 +159,13 @@ case "$1" in
   compose)
     [[ "$2" == -f && -s "$3" ]]
     tag="$COULI_API_TAG"
-    if [[ "$tag" == "$PREVIOUS" && "$3" == "$STATE/releases/$PREVIOUS/compose.yaml" ]]; then
+    if [[ "$4" == config ]]; then
+      [[ "$*" == *"--format json" && "$tag" == new ]]
+      echo "$CANARY" >&2
+      exec "$NODE" "$HOME/config.mjs" "$3"
+    fi
+    if [[ "$3" == "$OLD" ]]; then
+      [[ "$tag" == "$PREVIOUS" ]]
       cmp -s "$3" "$HOME/previous.yaml"
       tag=old
     else
@@ -206,6 +205,16 @@ case "$1" in
   *) exit 97 ;;
 esac`,
   );
+  // Stands in for `docker compose config`: the parsed file, with the values of the env files in it.
+  const lite = resolve(prod, '../../tools/lib/yaml-lite.ts');
+  put(
+    join(root, 'config.mjs'),
+    `import { readFileSync } from 'node:fs';
+import { parseYamlLite } from ${JSON.stringify(lite)};
+const config = parseYamlLite(readFileSync(process.argv[2], 'utf8'));
+for (const service of Object.values(config.services)) service.environment.SECRET = '${marker}';
+console.log(JSON.stringify(config));`,
+  );
   put(join(root, 'shared'), (failure === 'reused tag' ? replacement : image) + '\n');
   const env = {
     COULI_PROD_PREFLIGHT: join(bin, 'preflight'),
@@ -218,63 +227,36 @@ esac`,
     START: stateAtStart,
     IMAGE: image,
     REPLACEMENT: replacement,
-    RECORD: running ? old : current,
+    RECORD_FILE: history,
+    RECORDED: recorded.trim(),
+    OLD: old,
+    NODE: process.execPath,
     FAIL: failure,
   };
   const { status } = run(script, ['new', '--production'], env);
   expect(existsSync(switching)).toBe(failure === 'rollback');
-  function expectConflict(tag: string) {
-    const inspected = join(root, 'inspected');
-    expect(existsSync(inspected)).toBe(true);
-    expect(read(inspected).split('\n')).toEqual(
-      expect.arrayContaining([`couli-api:${tag}`, `couli-prod-api:${tag}`]),
+  if (previous) expect(read(old)).toBe(previousCompose);
+  if (reused) expect(read(file(2))).toBe(saved);
+  if (failure === 'reused tag') {
+    expect(read(join(root, 'inspected')).split('\n')).toEqual(
+      expect.arrayContaining(['couli-api:new', 'couli-prod-api:new']),
     );
-    expect(existsSync(join(state, 'releases', tag, 'compose.candidate.yaml'))).toBe(false);
   }
-  if (failure === 'reused tag') expectConflict('new');
   if (stateAtStart === 'swap') expect(read(join(root, 'shared'))).toBe(replacement + '\n');
   if (failure && failure !== 'TERM after record') {
     expect(status).not.toBe(0);
-    expect(existsSync(join(next, 'succeeded'))).toBe(reused || running);
-    if (reused) expect(read(join(next, 'compose.yaml'))).toBe(saved);
-    if (reused || badEnv || ['inspect old', 'not loaded'].includes(failure)) {
-      expect(existsSync(join(next, 'compose.candidate.yaml'))).toBe(false);
-    }
-    expect(existsSync(current) ? read(current) : '').toBe(previous ? previousTag + '\n' : '');
-    if (previous) {
-      expect(read(old)).toBe(previousCompose);
-      expect(read(join(state, 'previous'))).toBe('older\n');
-    }
+    expect(existsSync(history) ? read(history) : '').toBe(recorded);
     if (failure === 'rollback') {
       expect(read(switching)).toBe('new\n');
       const nextRun = run(script, ['new', '--production'], { ...env, FAIL: '' });
       expect(nextRun.status).toBe(0);
       expect(existsSync(switching)).toBe(false);
-      expect(read(current)).toBe('new\n');
-      expect(existsSync(join(next, 'succeeded'))).toBe(true);
+      expect(read(history)).toBe(`${recorded}3 new\n`);
     }
   } else {
     if (!failure) expect(status, read(trace)).toBe(0);
-    expect(read(current)).toBe('new\n');
-    expect(existsSync(join(next, 'succeeded'))).toBe(true);
-    expect(read(join(next, 'compose.yaml'))).toBe(reused ? saved : compose);
-    if (previous) expect(read(join(state, 'previous'))).toBe(running ? 'older\n' : 'old\n');
-    if (stateAtStart === 'recorded') {
-      const mark = join(state, 'releases/old/succeeded');
-      expect(existsSync(mark)).toBe(true);
-      const conflict = run(script, ['old', '--production'], {
-        ...env,
-        PREVIOUS: 'new',
-        FAIL: 'reused tag',
-      });
-      expect(conflict.status).not.toBe(0);
-      expectConflict('old');
-      expect(existsSync(mark)).toBe(true);
-      expect(read(old)).toBe(previousCompose);
-      expect(read(current)).toBe('new\n');
-      expect(read(join(state, 'previous'))).toBe('old\n');
-      expect(existsSync(switching)).toBe(false);
-    }
+    expect(read(history)).toBe(`${recorded}${tags.length + 1} new\n`);
+    expect(read(next)).toBe(reused ? saved : compose);
   }
   return read(trace).trim().split('\n');
 }
@@ -335,11 +317,11 @@ it('[AC-B1-26c#32] C2 refuse a released tag now naming a different image', () =>
 });
 
 it('[AC-B1-26c#33] C4 one service missing APP_ENV blocks the shipped candidate', () => {
-  expect(deploy('missing env')).toEqual(['lock']);
+  expect(deploy('missing env')).toEqual(['lock', 'preflight']);
 });
 
 it('[AC-B1-26c#34] C4 validate the retained compose when returning to a released tag', () => {
-  expect(deploy('saved env', true, 'retained')).toEqual(['lock']);
+  expect(deploy('saved env', true, 'retained')).toEqual(['lock', 'preflight']);
 });
 
 it('[AC-B1-26c#38] C2 return to the retained image and compose without replacing either', () => {
@@ -349,7 +331,8 @@ it('[AC-B1-26c#38] C2 return to the retained image and compose without replacing
 it.each(['reused tag', 'not loaded', 'missing env'])(
   '[AC-B1-26c#41] C9 recover the last release before refusing the candidate for %s',
   (failure) => {
-    expect(deploy(failure, true, 'interrupted')).toEqual(['lock', ...restore]);
+    const checked = failure === 'missing env' ? ['preflight'] : [];
+    expect(deploy(failure, true, 'interrupted')).toEqual(['lock', ...restore, ...checked]);
   },
 );
 
@@ -387,26 +370,28 @@ it.each(['smoke', 'record'])(
 );
 
 it('[AC-B1-26c#47] C13 APP_ENV under x-defaults cannot replace a service setting', () => {
-  expect(deploy('defaults')).toEqual(['lock']);
+  expect(deploy('defaults')).toEqual(['lock', 'preflight']);
 });
 
 it('[AC-B1-26c#53] C2/C12 refuse a different image for the running tag before preflight', () => {
   expect(deploy('reused tag', true, 'running')).toEqual(['lock']);
 });
 
-it.each(ENTRIES)('[AC-B1-26c#54] C4 refuse APP_ENV staging on %s before preflight', (service) => {
-  expect(deploy('staging env', true, 'clean', service)).toEqual(['lock']);
+it.each(ENTRIES)('[AC-B1-26c#54] C4 refuse APP_ENV staging on %s before any change', (service) => {
+  expect(deploy('staging env', true, 'clean', service)).toEqual(['lock', 'preflight']);
 });
 
-it('[AC-B1-26c#55] C11/C2 repair the recorded tag and protect it after the next release', () => {
-  expect(deploy('', true, 'recorded')).toEqual([
-    'lock',
-    ...restore,
-    ...before.slice(1),
-    ...released,
-    'lock',
-  ]);
-});
+it.each(['', '3\n', 'new\n', '1 older\n2 old\ngarbage here now\n'])(
+  '[AC-B1-26c#55] C11 a damaged record (%j) is refused, never taken for a first release',
+  (text) => {
+    const { state, stub, run, trace } = nodeFixture();
+    put(join(state, 'history'), text);
+    stub('docker', 'echo "$*" >> "$TRACE"');
+    expect(run('deploy.sh', ['new', '--production']).status).toBe(2);
+    expect(read(trace)).toBe('');
+    expect(read(join(state, 'history'))).toBe(text);
+  },
+);
 
 it('[AC-B1-26c#56] C3 failed rollback keeps switching until the next run recovers', () => {
   expect(deploy('rollback')).toEqual([
@@ -426,8 +411,8 @@ it('[AC-B1-26c#57] C2 manual rollback uses the retained image without a shared t
 
 // The missing setting on api is covered by #33.
 it.each(ENTRIES.filter((name) => name !== 'api'))(
-  '[AC-B1-26c#62] C4 refuse missing APP_ENV on %s before preflight',
+  '[AC-B1-26c#62] C4 refuse missing APP_ENV on %s before any change',
   (service) => {
-    expect(deploy('missing env', true, 'clean', service)).toEqual(['lock']);
+    expect(deploy('missing env', true, 'clean', service)).toEqual(['lock', 'preflight']);
   },
 );

@@ -111,7 +111,15 @@ it('[AC-B1-26c#15] D3/D4/D6/D10 preflight admits the confirmed dry_run baseline'
   prepared().check(true);
 });
 
-it.each([masterFile, 'secrets-payout/master.key'])(
+// One file of every kind the check covers: a union key is placed by hand and has no other guard.
+const guarded = [
+  masterFile,
+  'secrets-payout/master.key',
+  'secrets-app/union/pdd/client-secret',
+  'keys/keyring.json',
+  'config-sign/es256.pem',
+];
+it.each([...guarded, 'app.env'])(
   '[AC-B1-26c#58] D1 preflight refuses world-readable %s',
   (name) => {
     const { file, check } = prepared();
@@ -120,16 +128,13 @@ it.each([masterFile, 'secrets-payout/master.key'])(
   },
 );
 
-it.each([masterFile, 'secrets-payout/master.key'])(
-  '[AC-B1-26c#59] D1 preflight refuses %s owned by the wrong user',
-  (name) => {
-    prepared(true, name).check(false);
-  },
-);
+it.each(guarded)('[AC-B1-26c#59] D1 preflight refuses %s owned by the wrong user', (name) => {
+  prepared(true, name).check(false);
+});
 
 it('[AC-B1-26c#40] C2 preflight checks the retained image for a successful tag', () => {
   const { state, check } = prepared();
-  put(join(state, 'releases/candidate/succeeded'), '');
+  put(join(state, 'history'), '1 candidate\n2 later\n');
   check(true, 'couli-prod-api:candidate');
 });
 
@@ -423,4 +428,26 @@ it('[AC-B1-26c#22] D1/D7/D10 init-node keeps application secrets out of payout a
     expect(values.length).toBeGreaterThan(0);
     for (const secret of values) expect(output.includes(secret)).toBe(false);
   }
+});
+
+it.each([
+  ['matches the record', '1 a\n2 b\n', 'couli-prod-api:b', 'couli-prod-api:a', ''],
+  ['runs another version', '1 a\n2 b\n', 'couli-prod-api:a', 'couli-prod-api:a', '发布记录是 b'],
+  ['lost the image to go back to', '1 a\n2 b\n3 b\n', 'couli-prod-api:b', '', '上一版本 a 的镜像'],
+])('[AC-B1-26c#64] C2 check.sh reports when production %s', (_, history, runs, kept, problem) => {
+  const { state, stub, run } = nodeFixture();
+  put(join(state, 'history'), history);
+  stub(
+    'docker',
+    `case "$*" in
+  *Config.Image*) echo "$RUNS" ;;
+  "image inspect "*) [[ "$3" == "$KEPT" ]] ;;
+  *) echo healthy ;;
+esac`,
+  );
+  const { output } = run('check.sh', [], { RUNS: runs, KEPT: kept });
+  for (const text of ['发布记录是', '上一版本']) {
+    expect(output.includes(text)).toBe(problem !== '' && problem.startsWith(text));
+  }
+  if (problem) expect(output).toContain(problem);
 });
