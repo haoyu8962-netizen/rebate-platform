@@ -8,6 +8,7 @@ type: contract
 # 规则测试由 Codex（gpt-6.3-astra，low）在没有这部分契约的主干副本上独立写成（19 条，未看契约稿与迁移稿），先红后接契约；九个操作的行为用例在 B1-38 的 test/spec/campaigns/**。
 # 冻结用例两处随契约变，登记见 modify_existing。
 # 契约稿先于规则测试推上分支，所以写测段那条提交的树是「主干 + 测试 + 台账」，契约在其后的提交里接回。
+# 2026-12-28 完成：PR #1411 合并（fa33d227f）。迁移 0171 已随 B1-38 在测试环境执行。
 refs: [BR-ATTR-29, BR-WATCH-22]
 refs_hash:
   BR-ATTR-29: 9932d2229de0
@@ -49,5 +50,5 @@ accept:
   - 'pnpm verify'
   - 'test/spec/contracts/campaigns/**'
   - 'test/spec/db/campaigns/**'
-status: todo
+status: done
 pr: 1411
