@@ -32,7 +32,8 @@ function deploy(failure = '', previous = true, stateAtStart: Start = 'clean', se
   const block = new RegExp(`^  ${service}:\\n(?:    .*\\n)*`, 'm');
   const invalid = compose.replace(block, (text) => text.replace(/^      APP_ENV: prod$/m, setting));
   const saved = '# retained release\n' + (failure === 'saved env' ? invalid : compose);
-  const previousCompose = '# previous release\n' + compose.replace('30s', '45s');
+  const previousCompose =
+    '# previous release\n' + (failure === 'previous env' ? invalid : compose).replace('30s', '45s');
   let script = 'deploy.sh';
   const badEnv = ['missing env', 'staging env', 'defaults'].includes(failure);
   if (badEnv) {
@@ -56,7 +57,7 @@ function deploy(failure = '', previous = true, stateAtStart: Start = 'clean', se
   put(join(etc, 'migrator.env'), `MIGRATOR_DATABASE_URL=${marker}\n`);
   if (previous) {
     put(history, recorded);
-    put(old, previousCompose);
+    if (failure !== 'previous file') put(old, previousCompose);
     put(join(root, 'previous.yaml'), previousCompose);
   }
   const hook = `
@@ -90,6 +91,10 @@ step preflight`,
   stub(
     'mv',
     `${hook}
+if [[ "$FAIL" == marker* && "\${!#}" == "$STATE/switching" ]]; then
+  [[ "$FAIL" == "marker not written" ]] || /usr/bin/mv "$@"
+  exit 23
+fi
 if [[ "\${!#}" != "$RECORD_FILE" ]]; then exec /usr/bin/mv "$@"; fi
 step record
 /usr/bin/mv "$@"
@@ -160,7 +165,8 @@ case "$1" in
     [[ "$2" == -f && -s "$3" ]]
     tag="$COULI_API_TAG"
     if [[ "$4" == config ]]; then
-      [[ "$*" == *"--format json" && "$tag" == new ]]
+      [[ "$*" == *"--format json" ]]
+      if [[ "$3" == "$OLD" ]]; then [[ "$tag" == "$PREVIOUS" ]]; else [[ "$tag" == new ]]; fi
       echo "$CANARY" >&2
       exec "$NODE" "$HOME/config.mjs" "$3"
     fi
@@ -235,7 +241,7 @@ console.log(JSON.stringify(config));`,
   };
   const { status } = run(script, ['new', '--production'], env);
   expect(existsSync(switching)).toBe(failure === 'rollback');
-  if (previous) expect(read(old)).toBe(previousCompose);
+  if (previous && failure !== 'previous file') expect(read(old)).toBe(previousCompose);
   if (reused) expect(read(file(2))).toBe(saved);
   if (failure === 'reused tag') {
     expect(read(join(root, 'inspected')).split('\n')).toEqual(
@@ -312,6 +318,21 @@ it('[AC-B1-26c#39] C2 missing previous production image blocks tagging and migra
   expect([['lock'], ['lock', 'preflight']]).toContainEqual(deploy('inspect old'));
 });
 
+it.each(['previous file', 'previous env'])(
+  '[AC-B1-26c#66] D9/C2 unusable %s of the running release blocks tagging and migration',
+  (failure) => {
+    expect(deploy(failure)).toEqual(['lock', 'preflight']);
+  },
+);
+
+it.each(['marker not written', 'marker not synced'])(
+  '[AC-B1-26c#67] D9 %s before the switch leaves the running processes alone',
+  (failure) => {
+    expect(deploy(failure)).toEqual(before);
+    expect(deploy(failure, false)).toEqual(before);
+  },
+);
+
 it('[AC-B1-26c#32] C2 refuse a released tag now naming a different image', () => {
   expect(deploy('reused tag', true, 'retained')).toEqual(['lock']);
 });
@@ -381,17 +402,41 @@ it.each(ENTRIES)('[AC-B1-26c#54] C4 refuse APP_ENV staging on %s before any chan
   expect(deploy('staging env', true, 'clean', service)).toEqual(['lock', 'preflight']);
 });
 
-it.each(['', '3\n', 'new\n', '1 older\n2 old\ngarbage here now\n'])(
+it.each([
+  '',
+  '3\n',
+  'new\n',
+  '1 older\n2 old\ngarbage here now\n',
+  '1 a\nx\n3 c\n',
+  '1 a\n\n3 c\n',
+  '1 a\n2 b\n1 c\n',
+  '1 a\n2 b\n2 c\n',
+  '1 a\n3 c\n',
+  '2 b\n3 c\n',
+])(
   '[AC-B1-26c#55] C11 a damaged record (%j) is refused, never taken for a first release',
   (text) => {
     const { state, stub, run, trace } = nodeFixture();
     put(join(state, 'history'), text);
+    const files = [1, 2, 3, 4].map((n) => join(state, `releases/${n}.yaml`));
+    for (const file of files) put(file, `kept ${file}`);
     stub('docker', 'echo "$*" >> "$TRACE"');
     expect(run('deploy.sh', ['new', '--production']).status).toBe(2);
     expect(read(trace)).toBe('');
     expect(read(join(state, 'history'))).toBe(text);
+    expect(files.map(read)).toEqual(files.map((file) => `kept ${file}`));
   },
 );
+
+it('[AC-B1-26c#68] C2/C12 tags that are equal as numbers are different releases', () => {
+  const { root, state, stub, run, bin } = nodeFixture();
+  put(join(state, 'history'), '1 01\n');
+  // Taken for the kept release 01, tag 1 would be refused for naming a different image.
+  stub('docker', 'case "${!#}" in couli-api:1) echo one ;; *) echo zero ;; esac');
+  stub('preflight', 'echo "$COULI_PROD_IMAGE" > "$HOME/image"; exit 1');
+  run('deploy.sh', ['1', '--production'], { COULI_PROD_PREFLIGHT: join(bin, 'preflight') });
+  expect(read(join(root, 'image'))).toBe('one\n');
+});
 
 it('[AC-B1-26c#56] C3 failed rollback keeps switching until the next run recovers', () => {
   expect(deploy('rollback')).toEqual([

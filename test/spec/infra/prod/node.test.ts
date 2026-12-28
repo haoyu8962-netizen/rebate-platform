@@ -434,6 +434,7 @@ it.each([
   ['matches the record', '1 a\n2 b\n', 'couli-prod-api:b', 'couli-prod-api:a', ''],
   ['runs another version', '1 a\n2 b\n', 'couli-prod-api:a', 'couli-prod-api:a', '发布记录是 b'],
   ['lost the image to go back to', '1 a\n2 b\n3 b\n', 'couli-prod-api:b', '', '上一版本 a 的镜像'],
+  ['lost the image of a like number', '1 01\n2 1\n', 'couli-prod-api:1', '', '上一版本 01 的镜像'],
 ])('[AC-B1-26c#64] C2 check.sh reports when production %s', (_, history, runs, kept, problem) => {
   const { state, stub, run } = nodeFixture();
   put(join(state, 'history'), history);
@@ -442,12 +443,17 @@ it.each([
     `case "$*" in
   *Config.Image*) echo "$RUNS" ;;
   "image inspect "*) [[ "$3" == "$KEPT" ]] ;;
+  *psql*) echo f ;;
+  *pgbackrest*) echo "[{\\"stop\\":$(date +%s)}]" ;;
   *) echo healthy ;;
 esac`,
   );
-  const { output } = run('check.sh', [], { RUNS: runs, KEPT: kept });
+  // Everything else is healthy, so the exit status is about the release alone.
+  stub('df', 'echo 10%');
+  const { status, output } = run('check.sh', [], { RUNS: runs, KEPT: kept });
   for (const text of ['发布记录是', '上一版本']) {
     expect(output.includes(text)).toBe(problem !== '' && problem.startsWith(text));
   }
   if (problem) expect(output).toContain(problem);
+  expect(status, output).toBe(problem ? 1 : 0);
 });

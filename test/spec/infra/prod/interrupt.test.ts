@@ -16,7 +16,7 @@ case "$1 $2" in
   "stop "*) echo none > "$HOME/running" ;;
   "compose -f")
     case "$4" in
-      config) printf '{"services":{"api":%s,"stream":%s,"worker":%s,"admin":%s,"payout":%s}}' "$E" "$E" "$E" "$E" "$E" ;;
+      config) [[ -s "$3" ]]; printf '{"services":{"api":%s,"stream":%s,"worker":%s,"admin":%s,"payout":%s}}' "$E" "$E" "$E" "$E" "$E" ;;
       up) echo "$COULI_API_TAG $(sum "$3")" > "$HOME/running" ;;
       ps) printf '%s\\n' a b c d e ;;
     esac ;;
@@ -104,7 +104,7 @@ async function stopAt(start: Start, signal: Signal, smoke: Smoke, stop: number) 
     return new Promise<number | null>((done) => child.on('close', (code) => done(code)));
   }
 
-  await run('new', {
+  const code = await run('new', {
     STOP: String(stop),
     SIG: signal,
     BASH_ENV: join(root, 'stopper'),
@@ -116,6 +116,10 @@ async function stopAt(start: Start, signal: Signal, smoke: Smoke, stop: number) 
   // The record is the old one or the new one, and no earlier release was touched.
   expect(smoke === 'ok' ? [before, after] : [before], at).toContain(record());
   if (!hit) expect(record(), at).toBe(smoke === 'ok' ? after : before);
+  // Whatever calls the script must not take a stopped release for a success.
+  if (hit && signal === 'KILL') expect(code, at).toBe(null);
+  else if (record() === before) expect(code, at).toBeGreaterThan(0);
+  else if (!hit) expect(code, at).toBe(0);
   expect(
     lines.map((_, i) => read(file(String(i + 1)))),
     at,

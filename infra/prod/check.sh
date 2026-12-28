@@ -30,7 +30,7 @@ last="$(docker exec -u postgres couli-prod-pg pgbackrest --stanza=couli --output
 # What runs is what was recorded, and the image to go back to is still there. During a release neither holds.
 if [[ ! -e "$STATE/switching" && -s "$STATE/history" ]]; then
   current="$(awk 'END { print $2 }' "$STATE/history")"
-  before="$(awk '$2 != tag { before = tag; tag = $2 } END { print before }' "$STATE/history")"
+  before="$(awk '$2 "" != tag "" { before = tag; tag = $2 } END { print before }' "$STATE/history")"
   for name in couli-prod-{api,stream,worker,admin,payout}-1; do
     image="$(docker inspect -f '{{.Config.Image}}' "$name" 2> /dev/null)"
     [[ -z "$image" || "$image" == "couli-prod-api:$current" ]] || PROBLEMS+=("容器 $name 跑的是 $image，发布记录是 $current")

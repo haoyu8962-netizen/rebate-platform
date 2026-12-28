@@ -29,11 +29,13 @@ if ! flock -n 9; then fail 'another production release is running'; exit 2; fi
 # `history` is the only record of what was released: one line "NUMBER TAG" per success, oldest first,
 # replaced as a whole. The last line is the current release and releases/NUMBER.yaml its compose file,
 # never written again. A file with a number that has no line is an attempt that did not pass.
+# Every line is checked, numbers counting up from 1: a number used twice would overwrite a kept file.
 HISTORY="$STATE/history"
 last() { tail -n 1 "$HISTORY" 2> /dev/null || true; }
-kept() { awk -v tag="$1" '$2 == tag { n = $1 } END { print n }' "$HISTORY" 2> /dev/null || true; } # TAG: its latest number
+# Tags are compared as text ("" appended): awk would take 1 and 01 for the same number.
+kept() { awk -v tag="$1" '$2 "" == tag "" { n = $1 } END { print n }' "$HISTORY" 2> /dev/null || true; } # TAG: its latest number
 RECORD="$(if [[ -e "$HISTORY" ]]; then cat "$HISTORY"; fi)"
-if [[ -e "$HISTORY" && ! "${RECORD##*$'\n'}" =~ ^[1-9][0-9]*\ [A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+if [[ -e "$HISTORY" ]] && ! awk '!/^[1-9][0-9]* [A-Za-z0-9][A-Za-z0-9._-]*$/ || $1 != NR { bad = 1 } END { exit bad || NR == 0 }' "$HISTORY"; then
   fail "$HISTORY is damaged; nothing was changed. Compare it with the running containers and releases/ first"
   exit 2
 fi
@@ -52,6 +54,15 @@ dc() { # TAG COMPOSE ARGS...
   local tag="$1" file="$2"
   shift 2
   COULI_API_TAG="$tag" docker compose -f "$file" "$@"
+}
+# What Docker makes of the file, not what it looks like. That output holds the values of the env files:
+# it goes into the pipe only, and messages, which may quote them, are dropped.
+usable() { # TAG COMPOSE: readable, and APP_ENV is prod for exactly the five processes
+  dc "$1" "$2" config --format json 2> /dev/null | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+sys.exit(sorted(services) != sorted(sys.argv[1:]) or any((s.get("environment") or {}).get("APP_ENV") != "prod" for s in services.values()))
+' "${SERVICES[@]}" 2> /dev/null
 }
 switch() { # TAG COMPOSE: recreate all five and require healthy, started once
   local counts
@@ -76,12 +87,15 @@ recover() { # back to the last successful release, or stop a first one: never le
 }
 # From the switch until the release is recorded, any way out (a failure, Ctrl-C, a lost session) goes
 # back. The marker covers a kill or a reboot: the next run recovers first, and check.sh reports it.
-SWITCHING=''
+SWITCHING='' # marker: only the marker is being written, nothing was switched yet; yes: from the switch on
 finish() { # STATUS. Signals call it too: a second Ctrl-C while it starts must not skip going back
   trap '' INT TERM HUP
   trap - EXIT
   local status="$1"
-  if [[ -n "$SWITCHING" && "$(last)" == "$ENTRY" ]]; then
+  if [[ "$SWITCHING" == marker ]]; then
+    rm -f "$STATE/switching" "$STATE/switching.partial"
+    fail 'stopped before the switch; the running release was not touched'
+  elif [[ -n "$SWITCHING" && "$(last)" == "$ENTRY" ]]; then
     rm -f "$STATE/switching"
     [[ "$status" == 0 ]] || log "couli-api:$TAG was already recorded as the running release"
   elif [[ -n "$SWITCHING" ]]; then
@@ -120,14 +134,12 @@ if [[ -n "$CURRENT" ]] && ! docker image inspect "couli-prod-api:$CURRENT" > /de
   fail "image couli-prod-api:$CURRENT is gone, so there would be no way back"
   exit 2
 fi
+if [[ -n "$CURRENT" ]] && ! usable "$CURRENT" "$CURRENT_FILE"; then
+  fail "$CURRENT_FILE of the running release is gone or damaged, so there would be no way back"
+  exit 2
+fi
 replace "$COMPOSE" < "$SOURCE"
-# What Docker makes of the file, not what it looks like. That output holds the values of the env files:
-# it goes into the pipe only, and messages, which may quote them, are dropped.
-if ! dc "$TAG" "$COMPOSE" config --format json 2> /dev/null | python3 -c '
-import json, sys
-services = json.load(sys.stdin)["services"]
-sys.exit(sorted(services) != sorted(sys.argv[1:]) or any((s.get("environment") or {}).get("APP_ENV") != "prod" for s in services.values()))
-' "${SERVICES[@]}" 2> /dev/null; then
+if ! usable "$TAG" "$COMPOSE"; then
   fail "$SOURCE cannot be read or does not set APP_ENV: prod for exactly the five processes"
   exit 2
 fi
@@ -150,8 +162,9 @@ if [[ -n "$MISSING" ]]; then
 fi
 
 log 'step 3/5: switch'
-SWITCHING=1
+SWITCHING=marker
 replace "$STATE/switching" <<< "$TAG"
+SWITCHING=yes
 switch "$TAG" "$COMPOSE"
 log 'step 4/5: smoke test'
 "${COULI_PROD_SMOKE:-$HERE/smoke.sh}" "$TAG"

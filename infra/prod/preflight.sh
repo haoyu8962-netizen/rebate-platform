@@ -14,7 +14,7 @@ problem() { printf '[preflight] PROBLEM: %s\n' "$*" >&2; PROBLEMS=$((PROBLEMS + 
 # deploy.sh passes the id of the image it is about to release. Alone: the kept image of a release that
 # once succeeded, else the loaded one.
 IMAGE="couli-api:$TAG"
-! awk -v tag="$TAG" '$2 == tag { found = 1 } END { exit !found }' "$ROOT/var/lib/couli-prod/history" 2> /dev/null || IMAGE="couli-prod-api:$TAG"
+! awk -v tag="$TAG" '$2 "" == tag "" { found = 1 } END { exit !found }' "$ROOT/var/lib/couli-prod/history" 2> /dev/null || IMAGE="couli-prod-api:$TAG"
 IMAGE="${COULI_PROD_IMAGE:-$IMAGE}"
 value() { sed -n "s/^$2=//p" "$1" 2> /dev/null | tail -n 1; }
 need() { [[ -n "$(value "$1" "$2")" ]] || problem "$2 is not set in $1"; }
