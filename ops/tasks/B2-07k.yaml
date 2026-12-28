@@ -16,7 +16,7 @@ type: impl
 refs: [BR-WDR-13, BR-WDR-23]
 refs_hash:
   BR-WDR-13: fb71b383dbfb
-  BR-WDR-23: 7e643fce9aca
+  BR-WDR-23: b1ccd03db795
 deps: [B2-06k]
 paths:
   - 'apps/api/src/modules/payout/jobs/recon-job{,.test}.ts'
