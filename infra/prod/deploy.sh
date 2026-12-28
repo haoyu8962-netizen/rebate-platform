@@ -27,8 +27,16 @@ exec 9> "$STATE/deploy.lock"
 if ! flock -n 9; then fail 'another production release is running'; exit 2; fi
 
 PREVIOUS="$(cat "$STATE/current" 2> /dev/null || true)"
-# `current` is the record. Whoever was killed right after writing it left the rest undone.
-[[ -z "$PREVIOUS" ]] || touch "$STATE/releases/$PREVIOUS/succeeded"
+# `current` is the record; the success mark and `previous` follow from it. Whoever was killed right after
+# writing it left them undone, so they are derived again here. `replaced` is written before the record.
+derive() { # TAG: the release that `current` names
+  touch "$STATE/releases/$1/succeeded"
+  if [[ -f "$STATE/releases/$1/replaced" ]]; then
+    cp "$STATE/releases/$1/replaced" "$STATE/previous.partial"
+    mv -f "$STATE/previous.partial" "$STATE/previous"
+  fi
+}
+[[ -z "$PREVIOUS" ]] || derive "$PREVIOUS"
 RELEASE="$STATE/releases/$TAG"
 
 dc() { # TAG COMPOSE ARGS...
@@ -62,9 +70,8 @@ recover() { # back to the last successful release, or stop a first one: never le
 SWITCHING=''
 COMMIT=''
 recorded() { # what follows the record; repeated by finish when a signal came in between
-  rm -f "$STATE/switching"
-  touch "$RELEASE/succeeded"
-  if [[ "$TAG" != "$PREVIOUS" ]]; then printf '%s\n' "$PREVIOUS" > "$STATE/previous"; fi
+  derive "$TAG"
+  rm -f "$STATE/switching" # last: until then check.sh reports it and the next run completes the record
 }
 finish() {
   local status=$?
@@ -103,8 +110,9 @@ if [[ "$TAG" == "$PREVIOUS" || -f "$RELEASE/succeeded" ]]; then
   IMAGE_ID="$KEPT"
 fi
 [[ -n "$IMAGE_ID" ]] || { fail "image couli-api:$TAG is not loaded"; exit 2; }
-# Each service must say so itself: a matching line elsewhere in the file does not count.
-PROD="$(awk '/^[^ #]/ { top = $1; service = ""; block = "" } top == "services:" && /^  [a-z]/ { service = $1; block = "" } top == "services:" && /^    [a-z]/ { block = $1 }
+# Each service must say so itself: a matching line elsewhere in the file does not count. Any key of an
+# outer level, however it is written, ends the block.
+PROD="$(awk '/^[^ #]/ { top = $1; service = ""; block = "" } top == "services:" && /^  [^ #]/ { service = $1; block = "" } top == "services:" && /^    [^ #]/ { block = $1 }
   block == "environment:" && /^      APP_ENV: prod$/ { print service }' "$SOURCE" | sort | tr -d '\n')"
 if [[ "$PROD" != admin:api:payout:stream:worker: ]]; then fail "$SOURCE does not set APP_ENV: prod for all five processes"; exit 2; fi
 
@@ -149,6 +157,7 @@ if [[ "$TAG" == "$PREVIOUS" ]]; then
   mv -f "$COMPOSE" "$RELEASE/compose.yaml"
 else
   mv -f "$COMPOSE" "$RELEASE/compose.yaml"
+  printf '%s\n' "$PREVIOUS" > "$RELEASE/replaced"
   printf '%s\n' "$TAG" > "$STATE/current.partial"
   COMMIT="$STATE/current.partial"
   mv -f "$STATE/current.partial" "$STATE/current"

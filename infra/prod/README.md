@@ -86,7 +86,7 @@
 
 - 恢复演练：先停 staging，再 `COULI_INVARIANTS=/opt/couli/invariants ./backup/restore-drill.sh [时间点]`。恢复到一次性容器，跑账务不变量并比对行数，最后一行记进私有库的演练记录。
 - 从备份恢复成正式库之前，先停掉 `payout` 和 `worker`（自动审核、入账都在 `worker` 里），并关掉 `payout.enabled` 和各平台 `credit.enabled`；这期间不要运行 `deploy.sh`，它会把五个进程都拉起来。用支付宝账单逐单核对 `PAYING`、`APPROVED`、`PENDING_REVIEW` 三类提现单，用联盟订单补齐缺的订单，账务不变量全过，才恢复进程，最后再开开关（ADR-0002 §3）。
-- 清磁盘：脚本不自动删镜像。手工删时，先看 `/var/lib/couli-prod/current`、`previous` 和 staging 正在用的版本。
+- 清磁盘：脚本不自动删镜像。手工删时，先看 `/var/lib/couli-prod/current`、`previous` 和 staging 正在用的版本。`switching` 还在就先不删，重新运行一次 `deploy.sh`，补全记录后再看。
 - 整机宕机时 `check.sh` 也停了，必须另配外部拨测。
 
 ## 7. 上线前核对
