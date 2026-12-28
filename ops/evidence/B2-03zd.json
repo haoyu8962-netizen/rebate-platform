@@ -84,7 +84,7 @@
       "checklist_complete": true,
       "review_type": "money",
       "round": 3,
-      "note": "Run by the task's main session through tools/agent/codex-run.sh review, read only, no test run by the reviewer; implementation by a Claude session. Round 1 at 520b6dfcb: pass, two S2 on the admin page (wording of the publishing second; the list kept the old version until a manual refresh), both fixed. Round 2 at b31de56fb: pass, one S2 (the success message said it cannot be revoked before it is in effect), fixed. Round 3 at 1a2f983d9: pass, no finding; only this evidence file changed after it."
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review, read only, no test run by the reviewer; implementation by a Claude session. Round 1 at 520b6dfcb: pass, two S2 on the admin page (wording of the publishing second; the list kept the old version until a manual refresh), both fixed. Round 2 at b31de56fb: pass, one S2 (the success message said it cannot be revoked before it is in effect), fixed. Round 3 at 1a2f983d9: pass, no finding. After it only contracts/oasdiff-accepted.txt, the paths of the ledger and this file changed, no code, contract, migration or test. A further read-only pass at 913459eee looked at that list: pass, no finding; it ran without a registered extra round (the three regular rounds were used up), so it is not counted as a round here."
     }
   ],
   "spec_test_review": {
