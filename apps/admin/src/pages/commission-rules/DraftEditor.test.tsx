@@ -685,7 +685,21 @@ it('[AC-B2-03zd-UNIT#7] 立即生效的草稿：试算与发布确认写明立�
   const server = createServer([v6, v2]);
   server.queued.validation.push(PASSES);
   server.queued.trials.push(() => ok(trialData()));
-  await mount(server, `commission-rules/${v6.rule_version_id}`);
+  // The server: v6 is in effect one second after the list is first read, however slow this run is.
+  let firstRead: number | undefined;
+  const fetch: Server['fetch'] = (input, init) => {
+    const [first] = server.state.versions;
+    if (first?.status === 'published' && (init?.method ?? 'GET') === 'GET') {
+      firstRead ??= performance.now();
+      const reached = performance.now() - firstRead >= 1_000;
+      server.state.versions = [
+        { ...first, in_effect: reached },
+        { ...v2, in_effect: !reached },
+      ];
+    }
+    return server.fetch(input, init);
+  };
+  await mount({ ...server, fetch }, `commission-rules/${v6.rule_version_id}`);
   await waitFor(() => button(main(), '校验'));
   await press(main(), '校验');
   await waitFor(() => expect(button(main(), '生成试算报告').disabled).toBe(false));
@@ -706,14 +720,9 @@ it('[AC-B2-03zd-UNIT#7] 立即生效的草稿：试算与发布确认写明立�
   await press(dialog(), '确认发布');
   await waitFor(() => expect(page()).toContain('已发布 v6，2026-03-24 00:00:05 起付款的订单'));
   expect(page()).not.toContain('生效前可以撤销');
-  // The list was read before that second came; the page reads it again by itself.
-  await waitFor(() => expect(page()).toContain('待生效'));
-  const [done] = server.state.versions;
-  server.state.versions = [
-    { ...done!, in_effect: true },
-    { ...v2, in_effect: false },
-  ];
-  await waitFor(() => expect(page()).not.toContain('待生效'));
+  // The first read came before that second; the page reads again by itself.
+  await waitFor(() => expect(page()).toContain('当前生效版本 v6'));
+  expect(page()).not.toContain('待生效');
   expect(screen.queryAllByRole('button', { name: '撤销' })).toEqual([]);
 });
 
