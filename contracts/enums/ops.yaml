@@ -25,7 +25,6 @@ enums:
       UNION_AUTH_EXPIRED: 站长授权已过期（短信）
       DATA_COPY_READY: 个人信息副本已生成（推送 + 站内信）
       DATA_COPY_CODE: 个人信息副本提取码（短信，发到绑定手机号）
-      CAMPAIGN_STARTING: 活动即将开始（只发站内信，用户自己订阅）
   notify_category:
     source: 规划/04 §2.5；拍板第二批 OPS-16；BR-WATCH-19
     description: 用户通知分类；交易与提现模板都归 service，MVP 只开放 service 开关，subscription、marketing 预埋不展示（待负责人确认）
@@ -103,20 +102,3 @@ enums:
       pending: 待发送
       suppressed: 已抑制
       sent: 已发送
-  campaign_phase:
-    source: 规划/04 §2.5；BR-WATCH-22
-    description: 营销活动所处阶段，由服务端时钟现算，不落库
-    values:
-      upcoming: 未开始
-      ongoing: 进行中
-      ended: 已结束
-  campaign_source:
-    source: 规划/04 §2.5；BR-WATCH-22
-    values:
-      api: 联盟接口采集
-      manual: 后台录入
-  campaign_hidden_reason:
-    source: 规划/04 §2.5；BR-WATCH-22
-    values:
-      text_blocked: 文字命中禁用词，采集时自动隐藏
-      admin: 后台隐藏

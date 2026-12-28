@@ -496,45 +496,6 @@ export interface Blocklist {
   violation_type: string;
 }
 
-export interface CampaignCollectStates {
-  app_id: string;
-  last_error_code: string | null;
-  last_item_count: number | null;
-  last_started_at: Timestamp | null;
-  last_success_at: Timestamp | null;
-  next_run_at: Timestamp;
-  platform: string;
-  updated_at: Generated<Timestamp>;
-}
-
-export interface CampaignReminders {
-  app_id: string;
-  campaign_id: string;
-  created_at: Generated<Timestamp>;
-  id: string;
-  user_id: string;
-}
-
-export interface Campaigns {
-  app_id: string;
-  cover_url: string | null;
-  created_at: Generated<Timestamp>;
-  curated: Generated<boolean>;
-  end_at: Timestamp;
-  hidden_reason: string | null;
-  id: string;
-  last_seen_at: Timestamp | null;
-  platform: string;
-  rules: string | null;
-  source: string;
-  source_ref: string;
-  start_at: Timestamp;
-  summary: string | null;
-  target_ref: string | null;
-  title: string;
-  updated_at: Generated<Timestamp>;
-}
-
 export interface CategoryBlocklist {
   app_id: string;
   category_id: string;
@@ -2566,9 +2527,6 @@ export interface DB {
   bad_debt_writeoffs: BadDebtWriteoffs;
   beneficiary_credits: BeneficiaryCredits;
   blocklist: Blocklist;
-  campaign_collect_states: CampaignCollectStates;
-  campaign_reminders: CampaignReminders;
-  campaigns: Campaigns;
   category_blocklist: CategoryBlocklist;
   claim_items: ClaimItems;
   claims: Claims;

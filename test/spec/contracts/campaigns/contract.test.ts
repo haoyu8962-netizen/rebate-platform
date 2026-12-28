@@ -109,6 +109,7 @@ it('[AC-B1-38a#3] 用户写操作有版本门槛，各操作声明相应错误�
   for (const id of ['openCampaign', 'setCampaignReminder', 'removeCampaignReminder'] as const) {
     const op = operation(id);
     expect(op['x-min-version-gate']).toBe(true);
+    expect(Array.isArray(op['x-error-codes'])).toBe(true);
     expect(op['x-error-codes']).toContain(10405);
   }
   expect(operation('openCampaign')['x-error-codes']).toEqual(
@@ -167,13 +168,14 @@ it('[AC-B1-38a#5] 活动结构在跳转方案之外不泄露上游标识、地�
   }
 });
 
-// 错实现：漏公开展示字段、后台创建允许缺少主标识、修改请求开放任意属性。
+// 错实现：漏公开展示字段、后台创建允许缺少主标识、修改请求缺少显隐开关或允许写入上游地址。
 it('[AC-B1-38a#6] 活动与后台写入结构封闭且关键字段必填', () => {
   const campaign = schema('Campaign');
   const create = request('adminCreateCampaign');
+  const update = request('adminUpdateCampaign');
   const common = ['campaign_id', 'platform', 'title', 'start_at', 'end_at'];
   const display = ['summary', 'rules', 'cover_url', 'phase', 'openable'];
-  for (const node of [campaign, create, request('adminUpdateCampaign')]) {
+  for (const node of [campaign, create, update]) {
     expect(node.additionalProperties).toBe(false);
   }
   for (const node of [campaign, create]) {
@@ -181,12 +183,16 @@ it('[AC-B1-38a#6] 活动与后台写入结构封闭且关键字段必填', () =>
     expect(node.required).toEqual(expect.arrayContaining(fields));
     expect(Object.keys(obj(node.properties))).toEqual(expect.arrayContaining(fields));
   }
+  const properties = obj(update.properties);
+  expect(properties).toHaveProperty('hidden');
+  expect(resolve(properties.hidden).type).toBe('boolean');
   for (const key of ['target_ref', 'venue_url', 'source_ref', 'url']) {
     expect(create.properties).not.toHaveProperty(key);
+    expect(properties).not.toHaveProperty(key);
   }
 });
 
-// 错实现：提醒无上限或日历超出六周。
+// BR-WATCH-22 规定提醒上限为 100 条；42 天是接口约定的工程默认值（六周月历），不是业务规则。
 it('[AC-B1-38a#7] 提醒列表上限为一百条，日历上限为四十二天', () => {
   const reminderList = success('listCampaignReminders');
   const calendar = success('getCampaignCalendar');
@@ -223,13 +229,19 @@ it('[AC-B1-38a#9] 活动拒绝码为不可重试的 422 且只含七种原因', 
     'remind_disabled',
     'reminder_limit',
   ]);
-  expect(entry.action).toMatch(/\S/);
-  expect(entry.action).not.toMatch(/无返利购买|仍去购买|继续购买/);
+  expect(typeof entry.action).toBe('string');
+  const action = String(entry.action);
+  expect(action).toMatch(/只提示|仅提示/);
+  expect(action).toContain('不外跳');
+  const remaining = action.replace(/不(?:给|提供|展示|显示)[^，。；,;\n]*?无返利购买/g, '');
+  expect(remaining).not.toMatch(/无返利购买|仍去购买|继续购买/);
 });
 
 // 错实现：创建活动发生冲突时只能使用其他业务资源名。
 it('[AC-B1-38a#10] 状态冲突码允许活动资源', () => {
-  expect(obj(error(20902).data).resource).toContain('campaign');
+  const resource = obj(error(20902).data).resource;
+  expect(Array.isArray(resource)).toBe(true);
+  expect(resource).toContain('campaign');
 });
 
 // 错实现：只为进店定义例外，活动转链失败仍给购买兜底。
@@ -254,6 +266,8 @@ it('[AC-B1-38a#12] 活动错误与开场站内信文案齐全且不承诺收益'
     'error.30149.already_started',
     'inbox.title.CAMPAIGN_STARTING',
   ]) {
+    expect(Object.keys(texts)).toContain(key);
+    expect(typeof texts[key], key).toBe('string');
     expect(texts[key], key).toMatch(/\S/);
     expect(texts[key], key).not.toMatch(/[¥￥]|\d+(?:\.\d+)?\s*[元角分%％]|金额|_fen/);
     expect(texts[key], key).not.toMatch(/必返|保证返|返利到账|可得返利|一定返|下单即返|必得返利/);
