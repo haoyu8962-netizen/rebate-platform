@@ -104,7 +104,7 @@ type Reply = (body: unknown) => Response | Promise<Response>;
 
 /** Reads answer from `versions`; every write and validation from what is queued for it. */
 function createServer(versions: readonly VersionDetail[]) {
-  const state = { versions };
+  const state = { versions, versionsOffline: false };
   const queued: Record<Action, Reply[]> = {
     save: [],
     validation: [],
@@ -128,6 +128,7 @@ function createServer(versions: readonly VersionDetail[]) {
       return queued[action].shift()?.(body) ?? failed(500, 50001);
     }
     if (url.pathname === LIST) {
+      if (state.versionsOffline) return OFFLINE();
       const status = url.searchParams.get('status');
       const items = state.versions.filter((row) => status === null || row.status === status);
       return ok({ items, page: 1, page_size: 200, total: items.length });
@@ -578,4 +579,64 @@ it('[F1-08ck-UNIT#30] 备注按字算满 40 个：多出的不进框，写明上
   expect(page()).toContain('备注最多 40 个字');
   await type('备注（选填）', '𠮷'.repeat(39));
   expect(field('备注（选填）').getAttribute('aria-invalid')).toBeNull();
+});
+
+it('[F1-08cj-REVIEW-UNIT#1] 打开草稿后别人撤销了待生效版本：试算报告按重读到的版本写现行是哪一版；读不出就不写版本号', async () => {
+  // v2 is in effect, v3 takes effect in a day, the draft is based on v7, the latest.
+  const v3 = detail(3, { effective_from: '2026-03-25T00:00:00+08:00' });
+  const draft = { ...v4, base_version_id: v7.rule_version_id };
+  const server = createServer([v7, draft, v3, v2]);
+  server.queued.validation.push(PASSES);
+  await mount(server, DRAFT);
+  await waitFor(() => button(main(), '校验'));
+  await press(main(), '校验');
+  await waitFor(() => expect(button(main(), '生成试算报告').disabled).toBe(false));
+  // Another tab revokes v3; the trial runs after v3 would have taken effect.
+  server.state.versions = [v7, draft, { ...v3, status: 'revoked', revoked_at: NOW }, v2];
+  clock.value = Date.parse('2026-03-26T00:00:00+08:00');
+  const later = trialData({
+    sample_from: '2026-03-19T00:00:00+08:00',
+    sample_to: '2026-03-26T00:00:00+08:00',
+    expires_at: '2026-03-26T00:10:00+08:00',
+  });
+  server.queued.trials.push(() => ok(later));
+  await press(main(), '生成试算报告');
+  await waitFor(() => expect(page()).toContain('草稿与现行 v2对比'));
+  expect(page()).toContain('试算报告 · 草稿 v4 对比 v2');
+  expect(page()).not.toContain('现行 v3');
+
+  server.queued.trials.push(() => ok(later));
+  server.state.versionsOffline = true;
+  await press(main(), '重新生成试算报告');
+  await waitFor(() => expect(page()).toContain('草稿与现行版本对比'));
+  expect(page()).not.toContain('现行 v2');
+  // The report itself still counts.
+  expect(button(main(), '发布').disabled).toBe(false);
+});
+
+it('[F1-08cj-REVIEW-UNIT#2] 间推关闭却存着非零间推比例的草稿：说明原因，不改别的也能保存成全 0', async () => {
+  const stray = { ...v4, rules: rulesOf(5500, 500) };
+  const server = createServer([stray, v2]);
+  await mount(server, DRAFT);
+  await waitFor(() => expect(page()).toContain('这份草稿存的间推比例不全是 0'));
+  expect(field('京东 自购 L2 间推 比例，百分比').value).toBe('0.00');
+  // Turning the switch on brings back what the draft holds, not the base version's zeros.
+  await act(async () => {
+    fireEvent.click(screen.getByRole('switch', { name: '间推（直推上级的上级）' }));
+  });
+  expect(field('京东 自购 L2 间推 比例，百分比').value).toBe('5.00');
+  expect(page()).not.toContain('这份草稿存的间推比例不全是 0');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('switch', { name: '间推（直推上级的上级）' }));
+  });
+  server.queued.save.push(saves(server));
+  server.queued.validation.push(PASSES);
+  expect(button(main(), '保存草稿').disabled).toBe(false);
+  await press(main(), '保存草稿');
+  await waitFor(() => expect(server.sent('save')).toHaveLength(1));
+  const body = server.sent('save')[0]!.body as VersionDetail;
+  expect(body.indirect_enabled).toBe(false);
+  expect(body.rules).toEqual(rulesOf(5500, 0));
+  await waitFor(() => expect(page()).toContain('v5'));
+  expect(page()).not.toContain('这份草稿存的间推比例不全是 0');
 });

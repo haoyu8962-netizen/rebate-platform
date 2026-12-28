@@ -47,6 +47,11 @@ export interface TrialRecord {
   readonly trial: Trial;
   /** When the answer came, by the page's clock. */
   readonly generatedAt: number;
+  /**
+   * The published versions as read after the report came: they name what 「现行」 is. Undefined
+   * until then, or when they cannot be read: 「现行」 stays without a number.
+   */
+  readonly publishedAfter: readonly Version[] | undefined;
 }
 export interface TrialState {
   readonly running: boolean;
@@ -70,7 +75,7 @@ export interface TrialCardProps {
   readonly state: TrialState;
   /** Why the report cannot be published with, the local clock's word included. */
   readonly lapse: CardLapse | undefined;
-  /** The version in effect when the trial ran: what 「现行」 is. */
+  /** The version in effect when the trial ran: what 「现行」 is. Undefined: none, or not known. */
   readonly current: Version | undefined;
   /** Why no trial can be run now; undefined: it can. */
   readonly blocked: string | undefined;

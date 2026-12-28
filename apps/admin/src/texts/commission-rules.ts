@@ -194,6 +194,8 @@ export const commissionRulesTexts = {
     unchanged: (base: string): string => `与 ${base} 相同`,
     indirectOn: '间推已开启',
     indirectOff: '间推关闭 · 间推列为 0',
+    indirectStray:
+      '间推已关闭，但这份草稿存的间推比例不全是 0。保存后会生成一份间推全部为 0 的新草稿；要保留这些比例，请先开启间推。',
   },
   percent: {
     negative: '不能小于 0',

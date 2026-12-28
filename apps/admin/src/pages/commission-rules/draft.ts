@@ -104,6 +104,10 @@ export const ruleOf = (contents: VersionContents, group: RuleGroup): Rule | unde
 export const reserveOf = (contents: VersionContents, platform: string): number | undefined =>
   contents.reserves.find((row) => row.platform === platform)?.reserve_bp;
 
+/** The switch is off, yet an indirect ratio is not 0: the validation refuses such a draft. */
+export const holdsStrayIndirect = (contents: VersionContents): boolean =>
+  !contents.indirect_enabled && contents.rules.some((rule) => rule.r_indirect_bp !== 0);
+
 /**
  * The indirect ratios a form starts with. A version with the switch off holds zeros, which say
  * nothing: turning the switch on then starts from the base version's.
@@ -114,7 +118,7 @@ const indirectTextOf = (
   base: VersionContents | undefined,
   group: RuleGroup,
 ): string => {
-  if (contents.indirect_enabled)
+  if (contents.indirect_enabled || holdsStrayIndirect(contents))
     return rule === undefined ? '' : percentInputOf(rule.r_indirect_bp);
   const baseRule = base === undefined ? undefined : ruleOf(base, group);
   return baseRule === undefined ? '' : percentInputOf(baseRule.r_indirect_bp);
