@@ -7444,6 +7444,400 @@ paths:
           $ref: '#/components/responses/ClientError'
         5XX:
           $ref: '#/components/responses/ServerError'
+  /v1/campaigns/calendar:
+    get:
+      operationId: getCampaignCalendar
+      tags:
+        - content
+      summary: Number of campaigns on each day of a date range
+      description: |
+        Marketing calendar (规划/01 F-H5-08, BR-WATCH-22): one entry for every +08:00 calendar day from
+        `date_from` to `date_to` (both included, days without a campaign too), with how many campaigns
+        are on that day in total and by platform. A campaign counts on every day its [start_at, end_at)
+        touches. Hidden campaigns are not counted. At most 42 days in one call, and only days from
+        60 days before to 60 days after today (+08:00): otherwise, or when date_to is before date_from →
+        20001 with data.fields=[date_from, date_to]. Readable anonymously. Cached up to 60 seconds.
+      x-auth: none
+      x-signed: false
+      x-idempotent: false
+      x-implementation: planned
+      x-error-codes:
+        - 20001
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - name: date_from
+          in: query
+          required: true
+          description: First day (+08:00), included.
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          required: true
+          description: Last day (+08:00), included.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: One entry per day, ascending.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignCalendarResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  days:
+                    - date: '2026-12-28'
+                      total: 2
+                      platforms:
+                        - platform: jd
+                          count: 1
+                        - platform: taobao
+                          count: 1
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /v1/campaigns:
+    get:
+      operationId: listCampaigns
+      tags:
+        - content
+      summary: Campaigns on one day
+      description: |
+        Campaigns whose [start_at, end_at) touches the +08:00 calendar day `date`, of every platform or
+        of one, ordered by start_at then campaign_id, page by page. `phase` and `openable` are judged on
+        the server clock when the page is read. The day window is the calendar's: a `date` more than 60
+        days from today → 20001 with data.fields=[date]; a cursor of another day or platform, or one that
+        cannot be read → 20001 with data.fields=[cursor]. Hidden campaigns are not returned. No upstream
+        address is ever returned: a venue is entered with POST /v1/campaigns/{campaign_id}/open only
+        (BR-ATTR-29). Readable anonymously. Cached up to 60 seconds.
+      x-auth: none
+      x-signed: false
+      x-idempotent: false
+      x-implementation: planned
+      x-error-codes:
+        - 20001
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - name: date
+          in: query
+          required: true
+          description: The day (+08:00).
+          schema:
+            type: string
+            format: date
+        - name: platform
+          in: query
+          required: false
+          description: Only this platform.
+          schema:
+            $ref: '#/components/schemas/PlatformCode'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of campaigns.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignListResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  items:
+                    - campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+                      platform: jd
+                      title: 年货节主会场
+                      summary: 跨店满减，部分商品可叠加优惠券
+                      rules: null
+                      cover_url: https://img.example.test/c/1.jpg
+                      start_at: '2026-12-28T20:00:00+08:00'
+                      end_at: '2027-01-05T23:59:59+08:00'
+                      phase: upcoming
+                      openable: false
+                  next_cursor: null
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /v1/campaigns/{campaign_id}/open:
+    post:
+      operationId: openCampaign
+      tags:
+        - trade
+      summary: Enter a campaign venue — convert the venue link at tap time
+      description: |
+        The only entry into a union campaign page (BR-ATTR-29). Identity requirements are those of a
+        purchase tap: not logged in → 10001; platform not authorized → 30101 / 30102 / 30111 / 30153 with
+        the same data as open (BR-ID-02, BR-ID-17, BR-ID-22); convert.enabled.<platform> off or no
+        promotion slot → 50301 as on open. The server takes the venue from its own campaign record, never
+        from the client, and converts it with the identity of BR-ATTR-05 (self_buy slot and the current
+        user's attribution parameters); each conversion registers a link_id (BR-ATTR-05). An unknown or
+        hidden campaign → 30701. Not enterable now → 30149 with data.reason: not_started, ended,
+        open_disabled (campaign.open.enabled.<platform> is off, or the campaign has no venue we can
+        convert) or not_convertible (the union refuses this venue). A conversion that fails otherwise →
+        50303; exception to the 50303 action for this endpoint: the client only shows a notice (text
+        error.30149), offers no 「仍去购买（无返利）」 button and does not jump out. The server never
+        answers with a venue address without attribution parameters, and no rebate amount is promised for
+        a venue (BR-PRICE-21). A request stopped by 30101, 30102 or 30111 and sent again after the user
+        authorized is a new request with a new Idempotency-Key. Version gate: applied.
+      x-auth: login
+      x-signed: true
+      x-idempotent: true
+      x-implementation: planned
+      x-min-version-gate: true
+      x-error-codes:
+        - 10001
+        - 30101
+        - 30102
+        - 30111
+        - 30149
+        - 30153
+        - 30701
+        - 50301
+        - 50303
+        - 20001
+        - 10405
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/Timestamp'
+        - $ref: '#/components/parameters/Nonce'
+        - $ref: '#/components/parameters/Sign'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CampaignIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignOpenRequest'
+            example:
+              installed: 'true'
+      responses:
+        '200':
+          description: Jump plan into the venue.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignOpenResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  jump:
+                    primary:
+                      type: universal_link
+                      value: https://venue.example.test/c/1001?promo=placeholder
+                    fallbacks: []
+                    expire_at: '2026-12-28T20:15:00+08:00'
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /v1/me/campaign-reminders:
+    get:
+      operationId: listCampaignReminders
+      tags:
+        - content
+      summary: My campaign reminders
+      description: |
+        The caller's reminders that have not fired yet, by start_at then campaign_id (BR-WATCH-23: the user
+        can see and remove them); at most 100, so there is no paging. A reminder is deleted when it fires.
+      x-auth: login
+      x-signed: false
+      x-idempotent: false
+      x-implementation: planned
+      x-error-codes: []
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Every pending reminder.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignReminderListResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  items:
+                    - remind_at: '2026-12-28T19:50:00+08:00'
+                      campaign:
+                        campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+                        platform: jd
+                        title: 年货节主会场
+                        summary: 跨店满减，部分商品可叠加优惠券
+                        rules: null
+                        cover_url: https://img.example.test/c/1.jpg
+                        start_at: '2026-12-28T20:00:00+08:00'
+                        end_at: '2027-01-05T23:59:59+08:00'
+                        phase: upcoming
+                        openable: false
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /v1/me/campaign-reminders/{campaign_id}:
+    put:
+      operationId: setCampaignReminder
+      tags:
+        - content
+      summary: Remind me when a campaign starts
+      description: |
+        Set only by the user's own tap (规划/01 F-H5-08: a reminder is never created automatically). One
+        per user and campaign; setting it again returns the one already recorded. The reminder is an
+        in-app message about 10 minutes before start_at, or at once when less is left; a changed start
+        time is followed. campaign.remind.enabled off, or 100 reminders already pending → 30149 with
+        data.reason=remind_disabled or reminder_limit. The campaign has started or ended → 30149 with
+        data.reason=already_started. Unknown or hidden campaign → 30701. Version gate: applied.
+      x-auth: login
+      x-signed: false
+      x-idempotent: false
+      x-implementation: planned
+      x-min-version-gate: true
+      x-error-codes:
+        - 30149
+        - 30701
+        - 10405
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/CampaignIdPath'
+      responses:
+        '200':
+          description: The reminder, new or the one already recorded.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CampaignReminderResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+                  remind_at: '2026-12-28T19:50:00+08:00'
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+    delete:
+      operationId: removeCampaignReminder
+      tags:
+        - content
+      summary: Cancel a campaign reminder
+      description: |
+        Physically deletes the caller's reminder; none recorded is success as well. Version gate: applied.
+      x-auth: login
+      x-signed: false
+      x-idempotent: false
+      x-implementation: planned
+      x-min-version-gate: true
+      x-error-codes:
+        - 10405
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppId'
+        - $ref: '#/components/parameters/Platform'
+        - $ref: '#/components/parameters/AppVersion'
+        - $ref: '#/components/parameters/Build'
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/CampaignIdPath'
+      responses:
+        '200':
+          description: No reminder any more.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+              example:
+                code: 0
+                msg: ''
+                data: {}
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
   /v1/links/convert:
     post:
       operationId: convertLink
@@ -20680,6 +21074,217 @@ paths:
                   $ref: '#/components/examples/AdminTokenExpired'
         5XX:
           $ref: '#/components/responses/ServerError'
+  /admin/v1/campaigns:
+    get:
+      operationId: adminListCampaigns
+      tags:
+        - admin-content
+      summary: Campaigns of the marketing calendar
+      description: |
+        Permission point `content.page`. Collected and hand-entered campaigns, hidden ones included,
+        newest start_at first, page by page.
+      x-auth: admin
+      x-implementation: planned
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - name: platform
+          in: query
+          required: false
+          description: Only this platform.
+          schema:
+            $ref: '#/components/schemas/PlatformCode'
+        - name: source
+          in: query
+          required: false
+          description: Only this source.
+          schema:
+            $ref: '#/components/schemas/CampaignSource'
+        - name: hidden
+          in: query
+          required: false
+          description: Only hidden (true) or only shown (false) campaigns.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/AdminPage'
+        - $ref: '#/components/parameters/AdminPageSize'
+      responses:
+        '200':
+          description: One page of campaigns.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCampaignListResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  items:
+                    - campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+                      platform: vip
+                      source: manual
+                      title: 唯品会年终特卖
+                      summary: null
+                      rules: null
+                      cover_url: null
+                      start_at: '2026-12-28T10:00:00+08:00'
+                      end_at: '2026-12-31T23:59:59+08:00'
+                      has_venue: false
+                      hidden_reason: null
+                      updated_at: '2026-12-27T10:00:00+08:00'
+                  page: 1
+                  page_size: 20
+                  total: 1
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+    post:
+      operationId: adminCreateCampaign
+      tags:
+        - admin-content
+      summary: Enter a campaign by hand
+      description: |
+        Permission point `content.page`. For platforms whose union has no campaign list (唯品会, 美团 and
+        others): shown in the calendar, never enterable (no venue address is taken here). `campaign_id` is
+        a client-generated UUIDv7 reused on every retry of the same create; an id that already exists →
+        20902 with data.resource=campaign and nothing is written. end_at not later than start_at, a
+        cover_url that is not https, or a text hitting the forbidden-word list → 20001 with data.fields.
+        Written to the audit log in the same transaction (action campaign_create).
+      x-auth: admin
+      x-implementation: planned
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+        - 20902
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCampaignCreateRequest'
+            example:
+              campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+              platform: vip
+              title: 唯品会年终特卖
+              start_at: '2026-12-28T10:00:00+08:00'
+              end_at: '2026-12-31T23:59:59+08:00'
+      responses:
+        '200':
+          description: The new campaign.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCampaignResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+                  platform: vip
+                  source: manual
+                  title: 唯品会年终特卖
+                  summary: null
+                  rules: null
+                  cover_url: null
+                  start_at: '2026-12-28T10:00:00+08:00'
+                  end_at: '2026-12-31T23:59:59+08:00'
+                  has_venue: false
+                  hidden_reason: null
+                  updated_at: '2026-12-27T10:00:00+08:00'
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
+  /admin/v1/campaigns/{campaign_id}:
+    patch:
+      operationId: adminUpdateCampaign
+      tags:
+        - admin-content
+      summary: Edit, hide or show a campaign
+      description: |
+        Permission point `content.page`. Target-value semantics: each field sent is set to the value
+        given, fields left out keep theirs; an empty body → 20001 data.fields=[body]. On a collected
+        campaign (source=api) start_at, end_at and cover_url follow the union and are refused → 20001
+        with data.fields. Title, summary, rules and hidden set here are kept: the next collection does not
+        overwrite them. The resulting texts are checked as on create (showing a campaign hidden for its
+        text again therefore needs a new text). Unknown campaign → 30701. Written to the audit log in the
+        same transaction (action campaign_update, before and after).
+      x-auth: admin
+      x-implementation: planned
+      x-error-codes:
+        - 10001
+        - 10403
+        - 20001
+        - 30701
+      security:
+        - adminBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TraceId'
+        - $ref: '#/components/parameters/CampaignIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCampaignUpdateRequest'
+            example:
+              hidden: true
+      responses:
+        '200':
+          description: The campaign as it is now.
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/TraceId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCampaignResponse'
+              example:
+                code: 0
+                msg: ''
+                data:
+                  campaign_id: 0199a3b4-5c6d-7000-8a0b-1c2d3e4f5a01
+                  platform: vip
+                  source: manual
+                  title: 唯品会年终特卖
+                  summary: null
+                  rules: null
+                  cover_url: null
+                  start_at: '2026-12-28T10:00:00+08:00'
+                  end_at: '2026-12-31T23:59:59+08:00'
+                  has_venue: false
+                  hidden_reason: null
+                  updated_at: '2026-12-27T10:00:00+08:00'
+                trace_id: 0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a6b
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+        5XX:
+          $ref: '#/components/responses/ServerError'
   /admin/v1/articles:
     get:
       operationId: adminListArticles
@@ -21706,8 +22311,8 @@ paths:
           (SMS may be turned on or off) and `sms_fixed` (SMS is always on and only its registration
           may be replaced: `SMS_CODE`, `UNION_AUTH_EXPIRING`, `UNION_AUTH_EXPIRED`,
           `DATA_COPY_CODE`). Codes 08 sends as inbox messages only (the three codes of BR-TEXT-23,
-          `BALANCE_ADJUSTED`, and `BALANCE_CORRECTED` by owner decision D10-2092 pending its
-          write-back to 08) have both switches false; codes outside the
+          `BALANCE_ADJUSTED`, `CAMPAIGN_STARTING` of BR-WATCH-22, and `BALANCE_CORRECTED` by owner
+          decision D10-2092 pending its write-back to 08) have both switches false; codes outside the
           service category never get SMS (subscription codes, BR-WATCH-15; marketing SMS is P1);
           codes without inbox (`SMS_CODE`, the station-owner alerts) cannot get push either.
           `sms_billing_confirm` is true for a service code whose default channels have no SMS:
@@ -33888,6 +34493,13 @@ components:
         type: integer
         format: int32
         minimum: 1
+    CampaignIdPath:
+      name: campaign_id
+      in: path
+      required: true
+      description: The campaign's id.
+      schema:
+        $ref: '#/components/schemas/Id'
     AdminArticleIdPath:
       name: article_id
       in: path
@@ -42714,6 +43326,473 @@ components:
         faq_rank:
           $ref: '#/components/schemas/ArticleFaqRank'
           description: Value of this version row; present only when category is help and the row has one set; absent otherwise (never null).
+    CampaignPhase:
+      type: string
+      description: Where a campaign stands on the server clock (contracts/enums/ops.yaml campaign_phase).
+      enum:
+        - upcoming
+        - ongoing
+        - ended
+    CampaignSource:
+      type: string
+      description: Where a campaign record comes from (contracts/enums/ops.yaml campaign_source).
+      enum:
+        - api
+        - manual
+    CampaignHiddenReason:
+      type: string
+      description: Why a campaign is not shown (contracts/enums/ops.yaml campaign_hidden_reason).
+      enum:
+        - text_blocked
+        - admin
+    Campaign:
+      type: object
+      additionalProperties: false
+      required:
+        - campaign_id
+        - platform
+        - title
+        - summary
+        - rules
+        - cover_url
+        - start_at
+        - end_at
+        - phase
+        - openable
+      properties:
+        campaign_id:
+          $ref: '#/components/schemas/Id'
+        platform:
+          $ref: '#/components/schemas/PlatformCode'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        summary:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+        rules:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2000
+        cover_url:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2048
+          format: uri
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        phase:
+          $ref: '#/components/schemas/CampaignPhase'
+        openable:
+          type: boolean
+          description: Whether POST /v1/campaigns/{campaign_id}/open can be offered now; false = show only.
+    CampaignCalendarPlatform:
+      type: object
+      additionalProperties: false
+      required:
+        - platform
+        - count
+      properties:
+        platform:
+          $ref: '#/components/schemas/PlatformCode'
+        count:
+          type: integer
+          format: int32
+          minimum: 0
+    CampaignCalendarDay:
+      type: object
+      additionalProperties: false
+      required:
+        - date
+        - total
+        - platforms
+      properties:
+        date:
+          type: string
+          format: date
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+        platforms:
+          type: array
+          items:
+            $ref: '#/components/schemas/CampaignCalendarPlatform'
+    CampaignCalendar:
+      type: object
+      additionalProperties: false
+      required:
+        - days
+      properties:
+        days:
+          type: array
+          maxItems: 42
+          items:
+            $ref: '#/components/schemas/CampaignCalendarDay'
+    CampaignCalendarResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/CampaignCalendar'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    CampaignList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Campaign'
+        next_cursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 512
+    CampaignListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/CampaignList'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    CampaignOpenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        installed:
+          $ref: '#/components/schemas/InstalledState'
+          description: Default unknown; H5 always sends unknown (BR-ATTR-27 ①).
+    CampaignOpenResult:
+      type: object
+      additionalProperties: false
+      required:
+        - jump
+      properties:
+        jump:
+          $ref: '#/components/schemas/JumpPlan'
+    CampaignOpenResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/CampaignOpenResult'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    CampaignReminder:
+      type: object
+      additionalProperties: false
+      required:
+        - campaign_id
+        - remind_at
+      properties:
+        campaign_id:
+          $ref: '#/components/schemas/Id'
+        remind_at:
+          type: string
+          format: date-time
+    CampaignReminderResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/CampaignReminder'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    CampaignReminderItem:
+      type: object
+      additionalProperties: false
+      required:
+        - remind_at
+        - campaign
+      properties:
+        remind_at:
+          type: string
+          format: date-time
+        campaign:
+          $ref: '#/components/schemas/Campaign'
+    CampaignReminderList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CampaignReminderItem'
+    CampaignReminderListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/CampaignReminderList'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    AdminCampaign:
+      type: object
+      additionalProperties: false
+      required:
+        - campaign_id
+        - platform
+        - source
+        - title
+        - summary
+        - rules
+        - cover_url
+        - start_at
+        - end_at
+        - has_venue
+        - hidden_reason
+        - updated_at
+      properties:
+        campaign_id:
+          $ref: '#/components/schemas/Id'
+        platform:
+          $ref: '#/components/schemas/PlatformCode'
+        source:
+          $ref: '#/components/schemas/CampaignSource'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        summary:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+        rules:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2000
+        cover_url:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2048
+          format: uri
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        has_venue:
+          type: boolean
+          description: Whether a venue the union can convert is known; hand-entered campaigns have none.
+        hidden_reason:
+          anyOf:
+            - $ref: '#/components/schemas/CampaignHiddenReason'
+            - type: 'null'
+        updated_at:
+          type: string
+          format: date-time
+    AdminCampaignResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/AdminCampaign'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    AdminCampaignList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCampaign'
+        page:
+          type: integer
+          format: int32
+          minimum: 1
+        page_size:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+    AdminCampaignListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - msg
+        - data
+        - trace_id
+      properties:
+        code:
+          $ref: '#/components/schemas/SuccessCode'
+        msg:
+          type: string
+        data:
+          $ref: '#/components/schemas/AdminCampaignList'
+        trace_id:
+          $ref: '#/components/schemas/TraceId'
+    AdminCampaignCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - campaign_id
+        - platform
+        - title
+        - start_at
+        - end_at
+      properties:
+        campaign_id:
+          $ref: '#/components/schemas/Id'
+        platform:
+          $ref: '#/components/schemas/PlatformCode'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        summary:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+        rules:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2000
+        cover_url:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2048
+          format: uri
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+    AdminCampaignUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        summary:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+        rules:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2000
+        cover_url:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 2048
+          format: uri
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        hidden:
+          type: boolean
     AdminArticle:
       type: object
       description: An article with every version row.
