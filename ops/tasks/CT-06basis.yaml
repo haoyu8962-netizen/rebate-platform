@@ -1,0 +1,27 @@
+id: CT-06basis
+repo: rebate-platform
+title: '纠正历史裁定时沿用旧号和依据，不再申请新编号'
+type: guard-change
+# 规划/11 §7.3 第 30 项，负责人 2026-12-28 确认。现有检查器也要读 CT-06direct 的测试变更记录，先让它能接收有旧号和依据的纠正记录。
+# 只改解析、诊断与相邻工具测试，不改冻结用例。CT-06direct 再更新旧用例及其他登记类型。
+refs: []
+refs_hash: {}
+deps: []
+paths:
+  - 'tools/lib/task-file.ts'
+  - 'tools/lib/task-file.test.ts'
+  - 'tools/guard/lib/red-check.ts'
+  - 'tools/guard/lib/red-check.test.ts'
+  - 'ops/approvals.yaml'
+protected_paths:
+  - 'tools/lib/task-file.ts'
+  - 'tools/lib/task-file.test.ts'
+  - 'tools/guard/lib/red-check.ts'
+  - 'tools/guard/lib/red-check.test.ts'
+  - 'ops/approvals.yaml'
+impl: claude
+tester: none
+accept:
+  - 'pnpm test:tools'
+  - 'pnpm verify:fast'
+status: done

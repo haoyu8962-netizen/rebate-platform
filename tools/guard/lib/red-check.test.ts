@@ -4529,6 +4529,52 @@ it('[CT-06zzzzzi] supportEntryNote: the file, scope: support, the reason with it
   expect(rc).toContain('D10-1500 → D10-1662; basis: 规划/02 §12.3');
 });
 
+it('[CT-06basis] a ruling_correction without ruling gets the same verdict; its notes name overturned and basis, with no undefined and no arrow', () => {
+  const declared: ModifyExistingDeclaration[] = [
+    {
+      file: MOD,
+      test: '[AC-2] late',
+      reason: 'ruling_correction',
+      overturned: 'D10-1488',
+      basis: RC_BASIS,
+      note: MOD_NOTE,
+    },
+  ];
+  const check = (list: ModifyExistingDeclaration[]) =>
+    checkRedReports(
+      [redReport(MOD, MOD_TESTS)],
+      [MOD],
+      ROOT,
+      modBaselines(MOD_HEAD, list),
+      [],
+      [],
+      list,
+    );
+  const result = check(declared);
+  const numbered = check(rulingCorrectionDeclared());
+  expect(result.ok).toBe(true);
+  expect({ ...result, notes: [] }).toEqual({ ...numbered, notes: [] });
+  const support = supportEntryNote({
+    file: MOD,
+    scope: 'support',
+    reason: 'ruling_correction',
+    overturned: 'D10-1488',
+    basis: RC_BASIS,
+    note: MOD_NOTE,
+  });
+  const notes = [
+    ...result.notes.filter((n) => n.includes(RC_GREEN_FLAG)),
+    ...rwExemptNotes(result.notes, '[AC-2] late'),
+    support,
+  ];
+  expect(notes).toHaveLength(3);
+  for (const note of notes) {
+    expect(note).toContain('overturns D10-1488');
+    expect(note).toContain(RC_BASIS);
+    expect(note).not.toMatch(/undefined|→|later ruling/);
+  }
+});
+
 // CT-06zzzzzr (D10-2120 ① / D10-2125; spec-test r1 S2 out of scope): red-check.ts (both modes)
 // and evidence-check.ts take the expected list from ruleTestsLeftOut, which runs
 // renamedOnlyFiles → outsideOnlyFiles → modifiedOnlyFiles → mixedOnlyFiles on what is left.

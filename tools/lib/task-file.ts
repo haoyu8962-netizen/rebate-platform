@@ -274,8 +274,12 @@ export type ModifyExistingBlockDeclaration = {
   /** The test's full name as the red reporter writes it (`describe > … > title`). */
   test: string;
   reason: (typeof MODIFY_EXISTING_REASONS)[number];
-  /** The orchestrator ruling that allowed it (RULING_PATTERN). */
-  ruling: string;
+  /**
+   * The orchestrator ruling that allowed it (RULING_PATTERN). Only a `ruling_correction` entry may
+   * leave it out (CT-06basis, 规划/11 §7.3 item 30: `overturned` and `basis` suffice); absent (no
+   * key) then.
+   */
+  ruling?: string;
   /** Why the test is changed (at least RED_EXEMPT_REASON_MIN characters). */
   note: string;
   /**
@@ -333,7 +337,7 @@ export type ModifyExistingSupportDeclaration = {
   file: string;
   scope: 'support';
   reason: (typeof MODIFY_EXISTING_REASONS)[number];
-  ruling: string;
+  ruling?: string;
   note: string;
   br?: string[];
   overturned?: string;
@@ -747,6 +751,9 @@ function redExemptOutsideList(value: unknown, problems: string[]): RedExemptOuts
  * basis judged exactly as for a block entry, and a money or attribution file
  * (isMoneyOrAttributionTest) takes rule_change only (flake_fix / tighten_only refused on .reason,
  * ruling_correction on .file as CT-06zzzzzh). Without `scope` an entry is read as before.
+ *
+ * CT-06basis (规划/11 §7.3 item 30): a ruling_correction entry, block or support, may leave out the
+ * `ruling` key; a written one is judged as before. Every other reason still requires it.
  */
 function modifyExistingList(
   value: unknown,
@@ -846,7 +853,11 @@ function modifyExistingList(
       problems.push(`${at}.reason: must be one of ${MODIFY_EXISTING_REASONS.join(' / ')}`);
       ok = false;
     }
-    if (typeof ruling !== 'string' || !RULING_PATTERN.test(ruling)) {
+    const hasRuling = Object.hasOwn(item, 'ruling');
+    if (
+      (hasRuling || reason !== 'ruling_correction') &&
+      (typeof ruling !== 'string' || !RULING_PATTERN.test(ruling))
+    ) {
       problems.push(`${at}.ruling: must be the orchestrator ruling id, D10-<number>`);
       ok = false;
     }
@@ -968,7 +979,7 @@ function modifyExistingList(
         file: file as string,
         scope: 'support',
         reason: reason as ModifyExistingSupportDeclaration['reason'],
-        ruling: ruling as string,
+        ...(hasRuling ? { ruling: ruling as string } : {}),
         note: note as string,
       };
       if (reason === 'rule_change') entry.br = [...(br as string[])];
@@ -990,7 +1001,7 @@ function modifyExistingList(
       file: file as string,
       test: test as string,
       reason: reason as ModifyExistingBlockDeclaration['reason'],
-      ruling: ruling as string,
+      ...(hasRuling ? { ruling: ruling as string } : {}),
       note: note as string,
     };
     if (hasRetitle) entry.retitle_to = retitle as string;
