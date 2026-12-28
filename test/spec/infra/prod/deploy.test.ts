@@ -40,6 +40,7 @@ function deploy(failure = '', previous = true, stateAtStart: Start = 'clean', se
     expect(invalid).not.toBe(compose);
     script = join(root, 'deploy.sh');
     put(script, read(join(prod, 'deploy.sh')));
+    put(join(root, 'pg.sh'), read(join(prod, 'pg.sh')));
     const defaults = 'x-defaults:\n  api:\n    environment:\n      APP_ENV: prod\n';
     put(join(root, 'compose.yaml'), (failure === 'defaults' ? defaults : '') + invalid);
   }
@@ -157,10 +158,6 @@ case "$1" in
     [[ "\${!#}" == "node packages/db/scripts/migrate.ts && node packages/db/scripts/seed.ts" ]]
     step migrate
     step seed ;;
-  exec)
-    [[ "$*" == *"psql"* ]]
-    step config
-    if [[ "$FAIL" == missing ]]; then echo h5_base_url; fi ;;
   compose)
     [[ "$2" == -f && -s "$3" ]]
     tag="$COULI_API_TAG"
@@ -210,6 +207,14 @@ case "$1" in
     done ;;
   *) exit 97 ;;
 esac`,
+  );
+  stub(
+    'runuser',
+    `${hook}
+[[ "$*" == "-u postgres -- /usr/pgsql/bin/psql "*" -d couli" ]]
+[[ "$(cat)" == *"config_items"* ]]
+step config
+if [[ "$FAIL" == missing ]]; then echo h5_base_url; fi`,
   );
   // Stands in for `docker compose config`: the parsed file, with the values of the env files in it.
   const lite = resolve(prod, '../../tools/lib/yaml-lite.ts');

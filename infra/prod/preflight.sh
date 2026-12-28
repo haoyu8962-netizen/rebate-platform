@@ -31,7 +31,10 @@ for f in app.env admin.env payout.env migrator.env; do owned "$ETC/$f" "$(id -u)
 for f in keys/keyring.json keys/prior-identity-keyring.json secrets-app/master.key secrets-app/union/{pdd/client-secret,taobao/app-secret,jd/app-secret,dataoke/app-secret} jwt/es256.pem jwt/key-id jwt-pub/es256.pub.pem jwt-pub/key-id config-sign/es256.pem; do owned "$ETC/$f" 20001; done
 for f in keys-payout/keyring.json keys-payout/prior-identity-keyring.json secrets-payout/master.key; do owned "$ETC/$f" 20002; done
 [[ -d "$ETC/agent-prompts" ]] || problem "$ETC/agent-prompts is missing (may be empty)"
-owned "$ETC/pgbackrest/pgbackrest.conf" 999
+# As installed: an encrypted bucket. A repository on this machine would be lost with it.
+for line in repo1-type=s3 repo1-cipher-type=aes-256-cbc; do
+  grep -qx "$line" "$ROOT/etc/pgbackrest/pgbackrest.conf" 2> /dev/null || problem "database backups: $line is not set in $ROOT/etc/pgbackrest/pgbackrest.conf"
+done
 # payout opens the field keyrings and needs nothing else; no transfer credential may lie on this host.
 [[ -z "$(find "$ETC/secrets-payout" -mindepth 1 ! -name master.key 2> /dev/null)" ]] || problem "$ETC/secrets-payout may hold master.key only (BR-WDR-13)"
 [[ ! -e "$ETC/secrets-app/payout" ]] || problem "$ETC/secrets-app must not hold payout credentials (BR-WDR-13)"
@@ -85,8 +88,11 @@ else
 fi
 
 # --- database, firewall, resources
-for c in couli-prod-pg couli-prod-redis; do
-  [[ "$(docker inspect -f '{{.State.Health.Status}}' "$c" 2> /dev/null)" == healthy ]] || problem "$c is not healthy"
+[[ "$(docker inspect -f '{{.State.Health.Status}}' couli-prod-redis 2> /dev/null)" == healthy ]] || problem 'couli-prod-redis is not healthy'
+# From where the processes will connect: also finds a host firewall that refuses the containers.
+for net in couli-prod-app couli-prod-payout; do
+  docker run --rm --pull never --network "$net" "$IMAGE" node -e 'require("node:net").connect(5432, "10.78.42.1").setTimeout(5000, () => process.exit(1)).on("error", () => process.exit(1)).on("connect", () => process.exit(0))' \
+    || problem "network $net cannot reach the database at 10.78.42.1:5432 (couli-prod-db-net, patroni, firewall; README section 4)"
 done
 if [[ -z "$ROOT" ]]; then
   nft list table inet couli_prod_iso > /dev/null 2>&1 || problem 'firewall table couli_prod_iso is not loaded (firewall/firewall.sh apply)'

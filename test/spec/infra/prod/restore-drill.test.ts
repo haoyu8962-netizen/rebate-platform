@@ -1,9 +1,11 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { nodeFixture, put, read } from './kit.ts';
 
 function drill(closed: boolean, difference = false, broken = false) {
-  const { root, stub, run, trace } = nodeFixture();
+  const { root, data, stub, run, trace } = nodeFixture();
+  const copy = join(data, 'restore-drill');
   const invariants = join(root, 'invariants');
   const scope = difference ? 'global' : 'none';
   put(join(invariants, 'probe.sql'), `SELECT 'date_probe', 3, '${scope}';\n`);
@@ -34,38 +36,51 @@ db.close();`,
   *) exit 97 ;;
 esac`,
   );
+  put(join(data, 'postgres/base'), '');
   stub(
-    'docker',
-    `case "$*" in
-  "container inspect couli-prod-drill"|"volume inspect couli-prod-drill") exit 1 ;;
-  "volume create couli-prod-drill"|"volume rm couli-prod-drill"|"rm -f couli-prod-drill") ;;
-  "info -f "*) echo "$HOME" ;;
-  "exec couli-prod-pg du -sm "*) echo 10 ;;
-  "run "*" install -d "*) ;;
-  "run "*" pgbackrest "*" restore"*) echo restore >> "$TRACE" ;;
-  "run "*" --name couli-prod-drill "*" -carchive_mode=off "*) ;;
-  "exec "*" couli-prod-pg psql "*)
-    [[ "$(cat)" == *"app.ledger_entries"* ]]
-    echo '2/1/3/1' ;;
-  "exec "*" couli-prod-drill psql "*)
-    sql="$(cat)"
-    case "$sql" in
-      *pg_is_in_recovery*) echo t ;;
-      *date_probe*)
-        echo "$sql" >> "$TRACE"
-        if [[ "$BROKEN" == yes ]]; then echo 'relation does not exist'; exit 3; fi
-        echo 'date_probe|3|${scope}' ;;
-      *app.daily_balances*)
-        echo balances >> "$TRACE"
-        "$NODE" --no-warnings "$HOME/balances.cjs" "$sql" ;;
-      *app.ledger_entries*) echo '2/1/3/1' ;;
-      *) exit 97 ;;
-    esac ;;
+    'systemctl',
+    'case "$1" in is-active) exit 3 ;; stop) echo "stop $2" >> "$HOME/stopped" ;; esac',
+  );
+  stub(
+    'install',
+    `[[ "$*" == "-d -m 700 -o postgres -g postgres $COPY_DIR" ]]
+mkdir "$COPY_DIR"`,
+  );
+  // Neither the restore nor the copy may write to the production repository or listen on a port.
+  stub(
+    'systemd-run',
+    `[[ "$*" == *" --slice=couliprod.slice -p User=postgres "* ]]
+case "$*" in
+  *" pgbackrest --stanza=couli-prod --pg1-path=$COPY_DIR --archive-mode=off "*" restore") echo restore >> "$TRACE" ;;
+  *" --unit=couli-prod-drill "*" -D $COPY_DIR "*" -c archive_mode=off -c logging_collector=off -c log_destination=stderr -c listen_addresses= -c unix_socket_directories=$COPY_DIR "*) ;;
+  *) exit 97 ;;
+esac`,
+  );
+  stub(
+    'runuser',
+    `[[ "$*" == "-u postgres -- /usr/pgsql/bin/psql "*" -d couli"* ]]
+sql="$(cat)"
+if [[ "$*" != *" -h $COPY_DIR" ]]; then
+  [[ "$sql" == *"app.ledger_entries"* ]]
+  echo '2/1/3/1'
+  exit
+fi
+case "$sql" in
+  *pg_is_in_recovery*) echo t ;;
+  *date_probe*)
+    echo "$sql" >> "$TRACE"
+    if [[ "$BROKEN" == yes ]]; then echo 'relation does not exist'; exit 3; fi
+    echo 'date_probe|3|${scope}' ;;
+  *app.daily_balances*)
+    echo balances >> "$TRACE"
+    "$NODE" --no-warnings "$HOME/balances.cjs" "$sql" ;;
+  *app.ledger_entries*) echo '2/1/3/1' ;;
   *) exit 97 ;;
 esac`,
   );
   const { status, output } = run('backup/restore-drill.sh', [], {
     COULI_INVARIANTS: invariants,
+    COPY_DIR: copy,
     NODE: process.execPath,
     CLOSED: closed ? 'yes' : 'no',
     BROKEN: broken ? 'yes' : 'no',
@@ -73,6 +88,8 @@ esac`,
   const sql = read(trace);
   expect(sql).toMatch(/^restore\nbalances\n[\s\S]*date_probe/);
   if (!difference && !broken) expect(status, output).toBe(0);
+  expect(existsSync(copy)).toBe(false);
+  expect(read(join(root, 'stopped'))).toBe('stop couli-prod-drill\n');
   return { sql, output, status };
 }
 
@@ -107,3 +124,21 @@ it('[AC-B1-26c#65] C15 an invariant that cannot run fails the drill', () => {
   expect(status).not.toBe(0);
   expect(output).not.toMatch(/,passed\b/m);
 });
+
+it.each(['directory', 'server'])(
+  '[AC-B1-26c#73] C15 the drill leaves an existing %s alone',
+  (what) => {
+    const { data, stub, run } = nodeFixture();
+    const file = join(data, 'restore-drill/PG_VERSION');
+    if (what === 'directory') put(file, '18\n');
+    stub(
+      'systemctl',
+      `[[ "$*" == "is-active -q couli-prod-drill" ]]; exit ${what === 'server' ? 0 : 3}`,
+    );
+    const invariants = join(data, 'invariants');
+    put(join(invariants, 'probe.sql'), 'SELECT 1;\n');
+    const { status } = run('backup/restore-drill.sh', [], { COULI_INVARIANTS: invariants });
+    expect(status).toBe(2);
+    if (what === 'directory') expect(read(file)).toBe('18\n');
+  },
+);

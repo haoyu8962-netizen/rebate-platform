@@ -20,6 +20,8 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 export COULI_PROD_ROOT="${COULI_PROD_ROOT:-}"
 ETC="$COULI_PROD_ROOT/etc/couli-prod"
 STATE="$COULI_PROD_ROOT/var/lib/couli-prod"
+# shellcheck source=pg.sh
+source "$HERE/pg.sh"
 SERVICES=(api stream worker admin payout)
 mkdir -p "$STATE/releases"
 
@@ -155,7 +157,7 @@ docker run --rm --pull never --network couli-prod-app --user 20001:20001 --cap-d
   sh -ec 'node packages/db/scripts/migrate.ts && node packages/db/scripts/seed.ts'
 
 # A new database has no client configuration, and /v1/config refuses to answer without it.
-MISSING="$(docker exec -i -u postgres couli-prod-pg psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d couli <<< "SELECT string_agg(k, ', ') FROM unnest(ARRAY['h5_base_url', 'h5_release.stable', 'kf', 'legal.privacy.version', 'legal.privacy.min_version', 'legal.agreement.version']) k WHERE NOT EXISTS (SELECT 1 FROM app.config_items c WHERE c.app_id = 'couli' AND c.key = k)")"
+MISSING="$(psql_su -At -d couli <<< "SELECT string_agg(k, ', ') FROM unnest(ARRAY['h5_base_url', 'h5_release.stable', 'kf', 'legal.privacy.version', 'legal.privacy.min_version', 'legal.agreement.version']) k WHERE NOT EXISTS (SELECT 1 FROM app.config_items c WHERE c.app_id = 'couli' AND c.key = k)")"
 if [[ -n "$MISSING" ]]; then
   fail "configuration missing: $MISSING. The database is migrated and nothing was switched; run sql/config-required.sql (README section 4) and start again"
   exit 1

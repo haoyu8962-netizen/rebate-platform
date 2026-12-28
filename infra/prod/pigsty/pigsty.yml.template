@@ -1,0 +1,114 @@
+# Pigsty v4.5.0 inventory of the production database (B1-26c, ADR-0002). install.sh writes the node's
+# copy, /etc/couli-prod/pigsty/pigsty.yml, with a fresh random value for every @SECRET@.
+# One node. 10.78.42.1 is an address of this host only (systemd/couli-prod-db-net.service); the
+# firewall lets the production containers reach its port 5432 and nothing else.
+all:
+  children:
+    etcd:
+      hosts:
+        10.78.42.1:
+          etcd_seq: 1
+      vars:
+        etcd_cluster: etcd
+    couli-prod:
+      hosts:
+        10.78.42.1:
+          pg_seq: 1
+          pg_role: primary
+      vars:
+        pg_cluster: couli-prod
+  vars:
+    ansible_connection: local
+    version: v4.5.0
+    admin_ip: 10.78.42.1
+    region: china
+    nodename_overwrite: false
+    node_admin_enabled: false
+    node_tune: none
+    dns_enabled: false
+    # Deleting the cluster or its backups needs these turned off by hand first.
+    pg_safeguard: true
+    etcd_safeguard: true
+    pg_rm_backup: false
+
+    node_data: @DATA@
+    etcd_data: @DATA@/etcd
+    pg_fs_main: @DATA@/postgres
+    pg_fs_backup: @DATA@/pg-backup
+
+    etcd_root_password: @SECRET@
+    pg_etcd_password: @SECRET@
+    pg_admin_password: @SECRET@
+    pg_monitor_password: @SECRET@
+    pg_replication_password: @SECRET@
+    patroni_password: @SECRET@
+
+    pg_version: 18
+    pg_packages: ['postgresql-18 postgresql-client-18 postgresql-18-pgvector patroni python3-etcd pgbackrest']
+    pg_extensions: []
+    pg_default_extensions:
+      - name: pg_stat_statements
+        schema: monitor
+    pg_locale: C.UTF-8
+    pg_lc_collate: C.UTF-8
+    pg_lc_ctype: C.UTF-8
+    pg_listen: '${ip}'
+    pg_dbsu_sudo: none
+    pg_dbsu_ssh_exchange: false
+    # Sizes for the 1 GiB the database has in couliprod.slice. archive_timeout: at most about one
+    # minute of writes is lost (ADR-0002 section 3).
+    pg_conf: tiny.yml
+    pg_max_conn: 100
+    pg_parameters:
+      shared_buffers: 256MB
+      effective_cache_size: 640MB
+      work_mem: 4MB
+      maintenance_work_mem: 64MB
+      archive_timeout: 60s
+      tcp_keepalives_idle: 60
+      tcp_keepalives_interval: 10
+      tcp_keepalives_count: 6
+    # The applications connect to PostgreSQL itself: a transaction pool would break session locks
+    # (ADR-0002 section 5), and behind HAProxy the rules below could not tell the networks apart.
+    pgbouncer_enabled: false
+    # Each role from its own container network, TLS and password. Whatever matches no line is refused.
+    pg_default_hba_rules:
+      - user: '${dbsu}'
+        db: all
+        addr: local
+        auth: ident
+        title: postgres on this host
+        order: 100
+      - user: couli_migrator
+        db: couli
+        addr: 10.78.40.0/24
+        auth: ssl
+        title: migrations
+        order: 200
+      - user: couli_app
+        db: couli
+        addr: 10.78.40.0/24
+        auth: ssl
+        title: application
+        order: 210
+      - user: couli_readonly
+        db: couli
+        addr: 10.78.40.0/24
+        auth: ssl
+        title: reports
+        order: 220
+      - user: couli_maint
+        db: couli
+        addr: 10.78.40.0/24
+        auth: ssl
+        title: partition upkeep
+        order: 230
+      - user: couli_payout
+        db: couli
+        addr: 10.78.41.0/24
+        auth: ssl
+        title: payout
+        order: 240
+
+    # The backup repository comes from repo.yml. The first release takes the first backup.
+    pgbackrest_init_backup: false

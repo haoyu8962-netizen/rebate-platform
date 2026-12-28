@@ -27,7 +27,8 @@
 | --- | --- | --- |
 | compose 项目 | `couli-staging`、`couli-data` | `couli-prod`、`couli-prod-data` |
 | 限额组 | `couli.slice` | `couliprod.slice`（名字里不能有短横线，否则会变成 staging 的下级） |
-| 网络 | 10.78.16.0/24 | 应用 10.78.40.0/24，打款 10.78.41.0/24 |
+| 网络 | 10.78.16.0/24 | 应用 10.78.40.0/24，打款 10.78.41.0/24，数据库 10.78.42.1 |
+| 数据库 | 容器 | 直接装在主机上，由 Pigsty 管（ADR-0002） |
 | 本机端口 | 3100–3102、9461–9463 | 3200–3202、9561–9563 |
 | 容器账号 | uid 1000 | 应用 20001，打款 20002（主机上不要建同号账号） |
 | 配置 | `/etc/couli*` | `/etc/couli-prod` |
@@ -35,28 +36,42 @@
 
 防火墙是单独的一张表 `couli_prod_iso`，不改 staging 那张。
 
+数据库的地址 10.78.42.1 只在本机存在，只有生产容器连得到；打款账号只能从打款网络登录，其余账号只能从应用网络登录，都要加密连接。数据库进程自己只能访问备份用的 OSS。
+
+**在这台机器上不要直接运行 Pigsty 的 `slim.yml`、`deploy.yml`、`node.yml`。** 它们会改整机设置，并覆盖 staging 正在用的 `/etc/pki/ca.crt`。只用 `pigsty/install.sh`。
+
 ## 3. 文件
 
 | 文件 | 作用 |
 | --- | --- |
-| `init-node.sh` | 首次准备：生成口令、证书、签名密钥，起数据库和 Redis，写配置文件 |
+| `pigsty/` | 用 Pigsty 4.5.0 装数据库：`install.sh`、清单模板、锁定的软件版本 |
+| `init-node.sh` | 首次准备：建网络、数据库账号和空库，起 Redis，生成签名密钥，写配置文件 |
 | `init-keys.sh` | 生成字段主密钥和两份密钥环，只能跑一次 |
 | `preflight.sh` | 发布前检查，只读 |
 | `deploy.sh` | 发布与回退 |
 | `smoke.sh` | 冒烟：健康检查，并核对 `/v1/config` 的签名 |
 | `backup/` | 数据库备份、恢复演练；`backup-keys.sh` 备份主密钥 |
 | `firewall/` | 容器出入站规则 |
-| `check.sh` | 每 2 分钟查容器、备份、磁盘、内存，可推企业微信 |
-| `caddy/`、`systemd/`、`data/`、`sql/` | 入口、定时任务、数据库、首次配置 |
+| `check.sh` | 每 2 分钟查容器、数据库、备份、磁盘、内存，可推企业微信 |
+| `caddy/`、`systemd/`、`data/`、`sql/` | 入口、定时任务、Redis、首次配置 |
 
 ## 4. 首次准备
 
 在服务器上以 root 执行。先把本仓库同一版本的 `infra/prod` 放到 `/opt/couli/prod`，`db/bootstrap` 放到 `/opt/couli/bootstrap`，`db/invariants/ledger` 放到 `/opt/couli/invariants`。
 
 1. 停掉 staging，腾出内存；挂好数据盘。
-2. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`。把 `systemd/` 里的文件放到 `/etc/systemd/system/`，`systemctl daemon-reload`，`systemctl start couliprod.slice`，`systemctl enable --now couli-prod-firewall.service`。**必须 enable**，否则机器重启后容器自己起来，防火墙不会。核对：`systemctl show -p Requires docker.service` 里有它。
-3. 数据库镜像：在开发机按 `data/Dockerfile` 构建，`docker save` 后在服务器 `docker load`。
-4. 备份：照 `backup/pgbackrest.conf.example` 写 `/etc/couli-prod/pgbackrest/pgbackrest.conf`。**加密口令另存一份离线的，丢了所有备份都打不开。**
+2. 把 `systemd/` 里的文件放到 `/etc/systemd/system/`，`systemctl daemon-reload`，`systemctl start couliprod.slice`，`systemctl enable --now couli-prod-db-net.service`（数据库的地址，**必须 enable**）。
+3. 数据库：
+   - 机器上不能已有别的 PostgreSQL、Patroni 或 etcd，有就先卸掉。装好 `ansible` 和 `python3-jmespath`。
+   - 把 `https://repo.pigsty.cc/src/pigsty-v4.5.0.tgz` 放到 `/etc/couli-prod/pigsty/`，脚本会核对它的校验值。
+   - 照 `pigsty/repo.yml.example` 写 `/etc/couli-prod/pigsty/repo.yml`（备份桶）。**加密口令另存一份离线的，丢了所有备份都打不开。**
+   - `./pigsty/install.sh --production`。如果会升级或删除机器上已有的软件包，它会拒绝并列出包名，先自己决定要不要更新。中途失败可以重跑，成功后不能再跑。
+4. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`，`systemctl enable --now couli-prod-firewall.service`。**必须 enable**，否则机器重启后容器自己起来，防火墙不会。核对：`systemctl show -p Requires docker.service` 里有它。主机开着 ufw 时还要放行容器到数据库，没放行 `preflight.sh` 会报：
+
+   ```bash
+   for b in cprod-app cprod-pay; do ufw allow in on $b to 10.78.42.1 port 5432 proto tcp; done
+   ```
+
 5. 初始化：`COULI_BOOTSTRAP=/opt/couli/bootstrap ./init-node.sh --production`。
 6. 密钥文件（属主照写，文件 400、目录 500）：
    - 字段主密钥和密钥环：`./init-keys.sh <版本> --production` 生成并放好（应用、打款各一份）。**只能做一次，重做会让已加密的数据打不开。**
@@ -68,12 +83,12 @@
 8. 第一次 `./deploy.sh <版本> --production` 会在迁移后停下，提示缺客户端配置。执行一次（填真实值）：
 
    ```bash
-   docker exec -i -u postgres couli-prod-pg psql -XqAt -U postgres -d couli -v h5_release=<H5 版本> -v kf_url=<客服链接> < sql/config-required.sql
+   runuser -u postgres -- /usr/pgsql/bin/psql -XqAt -h /var/run/postgresql -d couli -v h5_release=<H5 版本> -v kf_url=<客服链接> < sql/config-required.sql
    ```
 
    再运行同一条发布命令。
 9. 入口：静态文件放 `/srv/couli/{admin,h5,s,l}-prod`；`caddy/couli-prod.caddy` 用单独一行 import 接进 Caddyfile，先 `caddy validate` 再重启。**这个 Caddy 还服务别的系统，重启会一起断。**
-10. 对四个定时器（防火墙刷新、周全量、日增量、检查）各执行 `systemctl enable --now`，再做一次恢复演练。第一次上线后重启一次机器，核对防火墙和定时器都还在。
+10. 对四个定时器（防火墙刷新、周全量、日增量、检查）各执行 `systemctl enable --now`，再做一次恢复演练。第一次上线后重启一次机器，核对数据库、防火墙和定时器都还在。
 
 ## 5. 发布与回退
 
@@ -84,7 +99,8 @@
 
 ## 6. 日常
 
-- 恢复演练：先停 staging，再 `COULI_INVARIANTS=/opt/couli/invariants ./backup/restore-drill.sh [时间点]`。恢复到一次性容器，跑账务不变量并比对行数，最后一行记进私有库的演练记录。
+- 恢复演练：先停 staging，再 `COULI_INVARIANTS=/opt/couli/invariants ./backup/restore-drill.sh [时间点]`。恢复到 `/data/couli-prod/restore-drill` 里的一次性数据库（不监听端口、不写备份桶），磁盘要有库的两倍以上空闲；跑账务不变量并比对行数，最后一行记进私有库的演练记录。
+- 改数据库参数用 Patroni：`runuser -u postgres -- patronictl -c /etc/patroni/patroni.yml edit-config`，不要直接改 `postgresql.conf`。
 - 从备份恢复成正式库之前，先停掉 `payout` 和 `worker`（自动审核、入账都在 `worker` 里），并关掉 `payout.enabled` 和各平台 `credit.enabled`；这期间不要运行 `deploy.sh`，它会把五个进程都拉起来。用支付宝账单逐单核对 `PAYING`、`APPROVED`、`PENDING_REVIEW` 三类提现单，用联盟订单补齐缺的订单，账务不变量全过，才恢复进程，最后再开开关（ADR-0002 §3）。
 - 看版本：`/var/lib/couli-prod/history` 是唯一的发布记录，每行“序号 版本”，最后一行是当前版本，往上第一个不同的版本就是上一版本；`releases/<序号>.yaml` 是那次发布用的编排文件。不要手改。实际运行的版本和它不一致，或上一版本的镜像不在，`check.sh` 会报。
 - 清磁盘：脚本不自动删镜像。手工删时，留下当前版本、上一版本和 staging 正在用的版本；`switching` 还在就先不删，重新运行一次 `deploy.sh` 再看。
@@ -100,19 +116,26 @@
 | 最低版本要求没有挡住已上架的包 | 代理给值，负责人确认 | 用已上架的包打开一次 | 同上 |
 | 打款容器读不到联盟密钥，应用和打款的密钥目录互不可见 | 负责人 | 在两个容器里各列一次 `/run/couli-secrets` | 同上 |
 | 主密钥备份能打开 | 负责人 | `backup-keys.sh confirm` | 同上 |
-| staging 连不到生产库、打款连不到名单外地址 | 负责人 | 在对应容器里各试一次 | 同上 |
+| staging 和别的系统连不到生产库、打款连不到名单外地址 | 负责人 | 在对应容器里各试一次 | 同上 |
 | 恢复演练通过 | 负责人 | §6 | 私有库演练记录 |
 | 告警能收到 | 负责人 | 停一个容器，等 2–4 分钟 | 私有库上线清单 |
 
 ## 8. 试跑到哪一步
 
-2026-12-26 在内网测试机上跑过，不是生产：
+都在内网测试机上，不是生产。
 
-- 用真实后端镜像，但环境改成 staging、密钥用本地文件、备份放本地目录，跑通了初始化、缺配置时停下、发布、坏版本自动回退、恢复演练。演练时账务表是空的，只证明能恢复，没证明有账时不变量照样过。
-- 防火墙规则在隔离的网络环境里逐条发包核对过。
-- 密钥改用服务器文件后，又用 `APP_ENV=prod` 和假凭据走了一遍：初始化、生成密钥、没备份主密钥时被拦、备份与核对、发布、9 项冒烟，五个进程都健康。为了能启动，试跑镜像把三家联盟的地址换成了连不通的假地址，并切断了外部域名解析。
-- 同一次还核对了：打款容器只看得到主密钥；主密钥换成别的就起不来；`PAYOUT_MODE=live` 时发布前检查拒绝，绕过检查直接启动，进程也拒绝。
-- 发布出错的情况逐个试过：冒烟不过、冒烟中途被打断、被强杀后再次运行、检查途中镜像被换、同一版本号换了内容、重发当前版本时编排文件有改动。每次都回到上一个好版本，或在动手前拒绝。两个初始化密钥的命令同时跑，只有一个成功。
-- 发布记录改成一份 `history` 之后（2026-12-27）重新试过：正常升级和回到旧版本、冒烟不过、冒烟中连续两次中断、冒烟中强杀、记录刚写完就强杀、三种没有写对 `APP_ENV` 的编排文件；记录中间一行损坏、正在运行的版本丢了编排文件、切换标记写不成，这三种都在切换前停下，正在运行的容器没有重建。
+2026-12-28，数据库改由 Pigsty 管之后，在一个带 systemd 的隔离节点里照 §4 从头走了一遍（`APP_ENV=prod`、假凭据、当前分支构建的后端镜像；三家联盟换成连不通的假地址，外部域名解析切断；OSS 用一个 S3 兼容服务代替，走 TLS 和加密）：
+
+- 安装：会升级已有软件包时拒绝；中途失败后重跑能接着装完；装完已有软件包、系统参数、`/etc/pki/ca.crt` 都没变，口令没有进日志。
+- 登录：五个账号各从自己的网络能登录；换网络、不加密、口令不对、换数据库、用超级用户都被拒。别的容器、别的机器、机器上的普通用户连不到数据库；生产容器只连得到 5432 一个端口。ufw 没放行时发布前检查会报。
+- 发布：缺配置时停下、发布成功、冒烟不过自动回退。
+- 恢复演练：恢复到最新、恢复到指定时间点都对；时间点还没归档时立刻报错；不变量不过时报失败。账务表是空的，只证明能恢复，没证明有账时不变量照样过。
+- 故障：强杀 Patroni 或 etcd 会自动拉起；重启数据库后五个进程不用重启就恢复；备份桶断开时 `check.sh` 会报；整机重启后数据库、防火墙、定时器和进程都自己回来。
+
+2026-12-26 至 27，数据库还在容器里时试过、这次没有重跑的：
+
+- 密钥：没备份主密钥时被拦；打款容器只看得到主密钥；主密钥换成别的就起不来；`PAYOUT_MODE=live` 时检查拒绝，绕过检查直接启动，进程也拒绝；两个初始化命令同时跑只有一个成功。
+- 发布中断：冒烟中连续两次中断、强杀、记录刚写完就强杀、检查途中镜像被换、同一版本号换了内容、编排文件有改动、发布记录损坏。每次都回到上一个好版本，或在动手前拒绝。
 - 强杀发布脚本后，它启动的子进程可能还占着发布锁，这时重跑会提示有另一个发布在进行。等它结束再跑。
-- **没有试过**：真实的联盟、短信、OSS、生产域名证书、企业微信推送、`couliprod.slice` 限额、压测。
+
+**没有试过**：真实的 OSS、联盟、短信、生产域名证书、企业微信推送、`couliprod.slice` 限额打满、压测，以及在真正那台共用机器上安装。

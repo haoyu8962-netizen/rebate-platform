@@ -4,7 +4,9 @@
 set -euo pipefail
 TYPE="${1:-}"
 [[ "$TYPE" =~ ^(full|diff|incr)$ ]] || { echo 'usage: backup.sh full|diff|incr' >&2; exit 2; }
-pgb() { docker exec -u postgres couli-prod-pg pgbackrest --stanza=couli "$@"; }
+# shellcheck source=../pg.sh
+source "$(dirname "$0")/../pg.sh"
+pgb() { as_pg pgbackrest --stanza="$STANZA" --log-level-console=warn "$@"; }
 pgb stanza-create
 pgb check
 pgb --type="$TYPE" backup

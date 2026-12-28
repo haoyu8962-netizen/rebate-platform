@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host check every 2 minutes (B1-26c): containers, backup age, WAL archiving, disk, memory, firewall.
+# Host check every 2 minutes (B1-26c): containers, database, backup age, WAL archiving, disk, memory, firewall.
 # Exit 1 with one line per problem. When /etc/couli-prod/alert-webhook (a WeCom robot address, root,
 # 400) exists, a changed list of problems, or an unchanged one every 6 hours, is pushed there.
 # It runs on the same machine, so a dead machine stays silent: the outside probe covers that.
@@ -9,8 +9,10 @@ DATA="${COULI_PROD_DATA:-/data/couli-prod}"
 STATE="$ROOT/var/lib/couli-prod"
 WEBHOOK="$ROOT/etc/couli-prod/alert-webhook"
 PROBLEMS=()
+# shellcheck source=pg.sh
+source "$(dirname "$0")/pg.sh"
 
-for name in couli-prod-{pg,redis,api-1,stream-1,worker-1,admin-1,payout-1}; do
+for name in couli-prod-{redis,api-1,stream-1,worker-1,admin-1,payout-1}; do
   health="$(docker inspect -f '{{.State.Health.Status}}' "$name" 2> /dev/null || echo missing)"
   [[ "$health" == healthy ]] || PROBLEMS+=("容器 $name 状态：$health")
 done
@@ -21,11 +23,12 @@ done
 [[ "$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)" -ge 800 ]] || PROBLEMS+=('可用内存低于 800 MB')
 [[ -n "$ROOT" ]] || nft list table inet couli_prod_iso > /dev/null 2>&1 || PROBLEMS+=('防火墙规则没有加载')
 
+[[ "$(psql_su -At -d postgres -c 'SELECT NOT pg_is_in_recovery()' 2> /dev/null)" == t ]] || PROBLEMS+=('数据库连不上或不可写')
 # Archiving is failing when the last failure is newer than the last success.
-archive="$(docker exec -u postgres couli-prod-pg psql -XqAt -U postgres -c "SELECT coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) FROM pg_stat_archiver" 2> /dev/null)"
+archive="$(psql_su -At -d postgres -c "SELECT coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) FROM pg_stat_archiver" 2> /dev/null)"
 [[ "$archive" == f ]] || PROBLEMS+=('数据库日志归档失败或查不到')
-last="$(docker exec -u postgres couli-prod-pg pgbackrest --stanza=couli --output=json info 2> /dev/null | grep -oE '"stop":[0-9]+' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
-[[ -n "$last" && $(($(date +%s) - last)) -lt 93600 ]] || PROBLEMS+=('超过 26 小时没有成功的备份')
+last="$(as_pg pgbackrest --stanza="$STANZA" --output=json info 2> /dev/null | grep -oE '"stop":[0-9]+' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
+[[ -n "$last" && $(($(date +%s) - last)) -lt 93600 ]] || PROBLEMS+=('查不到备份，或超过 26 小时没有成功的备份')
 
 # What runs is what was recorded, and the image to go back to is still there. During a release neither holds.
 if [[ ! -e "$STATE/switching" && -s "$STATE/history" ]]; then

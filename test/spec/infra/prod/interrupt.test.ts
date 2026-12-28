@@ -63,10 +63,11 @@ async function stopAt(start: Start, signal: Signal, smoke: Smoke, stop: number) 
   if (before) put(history, before);
   put(join(root, 'images/couli-api:new'), 'id-new\n');
   const originals = lines.map((_, i) => read(file(String(i + 1))));
-  for (const name of ['compose.yaml', 'deploy.sh'])
+  for (const name of ['compose.yaml', 'deploy.sh', 'pg.sh'])
     copyFileSync(join(prod, name), join(root, name));
   put(join(root, 'stopper'), STOPPER);
   stub('docker', DOCKER);
+  stub('runuser', 'cat > /dev/null');
   stub('ok', 'exit 0');
   stub('bad', 'exit 1');
 

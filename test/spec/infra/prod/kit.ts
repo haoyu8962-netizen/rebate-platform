@@ -62,7 +62,7 @@ export function nodeFixture() {
     put(join(bin, name), `#!/bin/bash\nset -eu\n${body}\n`, 0o700);
   }
 
-  for (const name of ['docker', 'systemctl', 'nft', 'getent', 'curl']) {
+  for (const name of ['docker', 'systemctl', 'systemd-run', 'runuser', 'nft', 'getent', 'curl']) {
     stub(name, `echo 'unexpected ${name}' >&2; exit 97`);
   }
 
@@ -92,4 +92,55 @@ export function nodeFixture() {
   }
 
   return { root, bin, etc, state, data, trace, canaries, stub, run };
+}
+
+// A node where files belong to whoever runs the test.
+export function bootstrap() {
+  const node = nodeFixture();
+  node.stub('chown', 'echo "chown $*" >> "$TRACE"');
+  node.stub(
+    'install',
+    `echo "install $*" >> "$TRACE"
+args=()
+while (( $# )); do
+  case "$1" in
+    -o|-g) shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec /usr/bin/install "\${args[@]}"`,
+  );
+  return node;
+}
+
+// init-node.sh run to the end: what it told Docker and PostgreSQL.
+export function initialised() {
+  const node = bootstrap();
+  const { root, etc, stub, run } = node;
+  put(join(etc, 'pigsty/installed'), '2026-12-28\n');
+  put(join(root, 'pg/cert/ca.crt'), 'fixture authority\n');
+  stub(
+    'docker',
+    `case "$1 $2" in
+  "image inspect"|"compose -f") ;;
+  "network create") echo "$*" >> "$HOME/networks" ;;
+  *) exit 97 ;;
+esac`,
+  );
+  stub(
+    'runuser',
+    `[[ "$*" == "-u postgres -- /usr/pgsql/bin/psql "*" -d "* ]]
+cat >> "$HOME/sql"`,
+  );
+  const { status, output } = run('init-node.sh', ['--production']);
+  expect(status).toBe(0);
+  const networks = read(join(root, 'networks'))
+    .trim()
+    .split('\n')
+    .map((line) => ({
+      name: line.split(' ').at(-1) ?? '',
+      subnet: /--subnet (\S+)/.exec(line)?.[1] ?? '',
+      bridge: /bridge\.name=(\S+)/.exec(line)?.[1] ?? '',
+    }));
+  return { ...node, output, networks, sql: read(join(root, 'sql')) };
 }

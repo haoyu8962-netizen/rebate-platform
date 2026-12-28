@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Production container firewall (B1-26c): firewall.sh apply|refresh|render
-#   apply    load table couli_prod_iso (atomically), then refresh. Run before Docker starts.
+#   apply    load table couli_prod_iso (atomically), then refresh. Run before Docker starts, after
+#            pigsty/install.sh has created the database users.
 #   refresh  resolve the allowed host names into the address sets; every 5 minutes by timer.
 #   render   print the table, change nothing.
 # Until a name resolves its set is empty and the traffic is refused, never the reverse.
@@ -15,8 +16,10 @@ SELF_IPS="$(value SELF_IPS)"
 WEB_USER="$(value WEB_USER)"
 [[ "$WAN_IF" =~ ^[a-z0-9]+$ && "$WEB_USER" =~ ^[a-z0-9_-]+$ && "$SELF_IPS" =~ ^[0-9.]+(,[0-9.]+)*$ ]] || { echo '[firewall] WAN_IF, WEB_USER or SELF_IPS is missing or malformed' >&2; exit 2; }
 WEB_UID="$(id -u "$WEB_USER")"
+PG_UID="$(id -u postgres)"
+ETCD_UID="$(id -u etcd)"
 
-render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" "$HERE/couli-prod.nft.template"; }
+render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" -e "s/@PG_UID@/$PG_UID/g" -e "s/@ETCD_UID@/$ETCD_UID/g" "$HERE/couli-prod.nft.template"; }
 
 refresh() {
   local set allowed names name address status=0

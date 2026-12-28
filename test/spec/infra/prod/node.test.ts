@@ -2,11 +2,27 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { kmsNames, marker, master, nodeFixture, other, prod, put, read } from './kit.ts';
+import {
+  bootstrap,
+  initialised,
+  kmsNames,
+  marker,
+  master,
+  nodeFixture,
+  other,
+  prod,
+  put,
+  read,
+} from './kit.ts';
 
 const rings = ['keyring.json', 'prior-identity-keyring.json'];
 const masterFile = 'secrets-app/master.key';
 const receipt = 'keys-backup.sha256';
+const encrypted = `[global]
+repo1-type=s3
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=${marker}
+`;
 const adminOnly = ['ADMIN_TOKEN_SIGNING_KEY', 'ADMIN_IP_ALLOWLIST'];
 const appOnly = [
   'DATABASE_READ_URL',
@@ -27,7 +43,7 @@ const appOnly = [
 
 function prepared(confirmed = true, wrongOwner = '') {
   const node = nodeFixture();
-  const { etc, stub, run } = node;
+  const { root, etc, stub, run } = node;
   const file = (name: string) => join(etc, name);
   const common = `DATABASE_URL=${marker}
 AGENT_USER_HASH_KEY=${master}
@@ -45,7 +61,6 @@ KMS_SECRET_DIR=/run/couli-secrets
   put(file('migrator.env'), `MIGRATOR_DATABASE_URL=${url}`);
   mkdirSync(file('agent-prompts'));
   for (const path of [
-    'pgbackrest/pgbackrest.conf',
     'pki/ca.crt',
     'jwt/es256.pem',
     'jwt/key-id',
@@ -59,6 +74,7 @@ KMS_SECRET_DIR=/run/couli-secrets
   ]) {
     put(file(path), marker);
   }
+  put(join(root, 'etc/pgbackrest/pgbackrest.conf'), encrypted);
   for (const suffix of ['', '-payout']) {
     put(file(suffix ? 'secrets-payout/master.key' : masterFile), master + '\n');
     for (const ring of rings) put(file(`keys${suffix}/${ring}`), JSON.stringify({ marker, ring }));
@@ -79,7 +95,6 @@ KMS_SECRET_DIR=/run/couli-secrets
     `if [[ "$1 $2" == "-c %u" ]]; then
   case "$3" in
     "${file(wrongOwner)}") echo 65534 ;;
-    */pgbackrest/*) echo 999 ;;
     */keys-payout/*|*/secrets-payout/*) echo 20002 ;;
     *.env) exec /usr/bin/stat "$@" ;;
     *) echo 20001 ;;
@@ -93,22 +108,52 @@ fi`,
     'docker',
     `case "$1" in
   image) [[ "$*" == "image inspect $EXPECTED_IMAGE" ]]; echo inspected >> "$TRACE" ;;
-  run) [[ "$*" == *"--network none $EXPECTED_IMAGE "* ]]; echo ran >> "$TRACE" ;;
+  run)
+    [[ "$*" == *" $EXPECTED_IMAGE "* ]]
+    case "$*" in
+      *"--network none "*) echo ran >> "$TRACE" ;;
+      *"--network $CUT_OFF "*) exit 1 ;;
+      *"--network couli-prod-"*"connect(5432, \\"10.78.42.1\\")"*) echo reached >> "$TRACE" ;;
+      *) exit 97 ;;
+    esac ;;
   inspect) [[ "$3" == '{{.State.Health.Status}}' ]]; echo healthy ;;
   ps) [[ "$2" == --format ]]; echo couli-prod-api-1 ;;
   *) exit 97 ;;
 esac`,
   );
-  function check(ok: boolean, image = 'couli-api:candidate') {
-    const { output, status } = run('preflight.sh', ['candidate'], { EXPECTED_IMAGE: image });
+  function check(ok: boolean, image = 'couli-api:candidate', cutOff = '-') {
+    const { output, status } = run('preflight.sh', ['candidate'], {
+      EXPECTED_IMAGE: image,
+      CUT_OFF: cutOff,
+    });
     expect(status, output).toBe(ok ? 0 : 1);
     if (!ok) expect(output).toContain('[preflight] PROBLEM:');
+    return output;
   }
   return { ...node, file, check };
 }
 
 it('[AC-B1-26c#15] D3/D4/D6/D10 preflight admits the confirmed dry_run baseline', () => {
   prepared().check(true);
+});
+
+it.each(['couli-prod-app', 'couli-prod-payout'])(
+  '[AC-B1-26c#69] D10 preflight refuses when %s cannot reach the database',
+  (network) => {
+    const output = prepared().check(false, undefined, network);
+    expect(output).toContain(`network ${network} cannot reach`);
+    expect(output).toContain('[preflight] 1 problem(s)');
+  },
+);
+
+it.each([
+  ['a repository on this machine', encrypted.replace('=s3', '=posix')],
+  ['no encryption', encrypted.replace('=aes-256-cbc', '=none')],
+  ['a disabled line', encrypted.replace('repo1-cipher-type', '#repo1-cipher-type')],
+])('[AC-B1-26c#70] C8 preflight refuses database backups with %s', (_, text) => {
+  const { root, check } = prepared();
+  put(join(root, 'etc/pgbackrest/pgbackrest.conf'), text);
+  expect(check(false)).toContain('[preflight] 1 problem(s)');
 });
 
 // One file of every kind the check covers: a union key is placed by hand and has no other guard.
@@ -144,6 +189,7 @@ it('[AC-B1-26c#51] C10 preflight inspects and runs the supplied immutable image'
   const { status, output } = run('preflight.sh', ['candidate'], {
     COULI_PROD_IMAGE: id,
     EXPECTED_IMAGE: id,
+    CUT_OFF: '-',
   });
   expect(status, output).toBe(0);
   expect(read(trace).split('\n')).toEqual(expect.arrayContaining(['inspected', 'ran']));
@@ -273,24 +319,6 @@ it.each(['wrong passphrase', masterFile, ...rings.map((ring) => `keys/${ring}`)]
   },
 );
 
-function bootstrap() {
-  const node = nodeFixture();
-  node.stub('chown', 'echo "chown $*" >> "$TRACE"');
-  node.stub(
-    'install',
-    `echo "install $*" >> "$TRACE"
-args=()
-while (( $# )); do
-  case "$1" in
-    -o|-g) shift 2 ;;
-    *) args+=("$1"); shift ;;
-  esac
-done
-exec /usr/bin/install "\${args[@]}"`,
-  );
-  return node;
-}
-
 function keyFixture() {
   const node = bootstrap();
   const { etc, stub, run } = node;
@@ -393,11 +421,7 @@ it('[AC-B1-26c#21] D2/D5/D7 init-keys refuses a second run without changing eith
 });
 
 it('[AC-B1-26c#22] D1/D7/D10 init-node keeps application secrets out of payout and output', () => {
-  const { etc, stub, run } = bootstrap();
-  put(join(etc, 'pgbackrest/pgbackrest.conf'), marker);
-  stub('docker', 'case "$1" in image|compose|exec) exit 0 ;; *) exit 97 ;; esac');
-  const { status, output } = run('init-node.sh', ['--production']);
-  expect(status).toBe(0);
+  const { etc, output, sql, run } = initialised();
   const payout = read(join(etc, 'payout.env'));
   expect(payout).toContain('PAYOUT_MODE=dry_run');
   expect(payout).toContain('DATABASE_URL=postgres://couli_payout:');
@@ -428,6 +452,57 @@ it('[AC-B1-26c#22] D1/D7/D10 init-node keeps application secrets out of payout a
     expect(values.length).toBeGreaterThan(0);
     for (const secret of values) expect(output.includes(secret)).toBe(false);
   }
+  // The five roles, one password each, and the database every process is pointed at.
+  const passwords = Array.from(sql.matchAll(/ALTER ROLE couli_(\w+) PASSWORD '(\w+)'/g));
+  expect(passwords.map((match) => match[1])).toEqual([
+    'migrator',
+    'app',
+    'payout',
+    'readonly',
+    'maint',
+  ]);
+  expect(new Set(passwords.map((match) => match[2])).size).toBe(5);
+  const all = ['app.env', 'payout.env', 'migrator.env']
+    .map((name) => read(join(etc, name)))
+    .join('');
+  for (const [, role = '', password = ''] of passwords) {
+    expect(all).toContain(`postgres://couli_${role}:${password}@10.78.42.1:5432/couli?`);
+  }
+  expect(all.match(/sslmode=verify-ca&sslrootcert=\/etc\/pki\/ca\.crt/g)).toHaveLength(5);
+  expect(read(join(etc, 'pki/ca.crt'))).toBe('fixture authority\n');
+  expect(run('init-node.sh', ['--production']).status).toBe(2);
+});
+
+it('[AC-B1-26c#71] D10 init-node refuses before Pigsty has installed the database', () => {
+  const { etc, run, trace } = bootstrap();
+  expect(run('init-node.sh', ['--production']).status).toBe(2);
+  expect(read(trace)).toBe('');
+  expect(readdirSync(etc)).toEqual([]);
+});
+
+// The database as check.sh sees it: writable, archiving, backed up HOURS ago.
+function database(writable = 't', failing = 'f', hours = 0) {
+  return `case "$*" in
+  *"/psql "*pg_is_in_recovery*) echo ${writable} ;;
+  *"/psql "*pg_stat_archiver*) echo ${failing} ;;
+  *"pgbackrest --stanza=couli-prod "*" info") echo "[{\\"stop\\":$(( $(date +%s) - ${hours} * 3600 ))}]" ;;
+  *) exit 97 ;;
+esac`;
+}
+
+it.each([
+  ['数据库连不上或不可写', database('f')],
+  ['数据库日志归档失败', database('t', 't')],
+  ['超过 26 小时没有成功的备份', database('t', 'f', 27)],
+  ['数据库连不上或不可写', 'exit 2'],
+])('[AC-B1-26c#72] C8 check.sh reports %s', (problem, body) => {
+  const { stub, run } = nodeFixture();
+  stub('docker', 'echo healthy');
+  stub('df', 'echo 10%');
+  stub('runuser', body);
+  const { status, output } = run('check.sh', []);
+  expect(status).toBe(1);
+  expect(output).toContain(problem);
 });
 
 it.each([
@@ -443,11 +518,10 @@ it.each([
     `case "$*" in
   *Config.Image*) echo "$RUNS" ;;
   "image inspect "*) [[ "$3" == "$KEPT" ]] ;;
-  *psql*) echo f ;;
-  *pgbackrest*) echo "[{\\"stop\\":$(date +%s)}]" ;;
   *) echo healthy ;;
 esac`,
   );
+  stub('runuser', database());
   // Everything else is healthy, so the exit status is about the release alone.
   stub('df', 'echo 10%');
   const { status, output } = run('check.sh', [], { RUNS: runs, KEPT: kept });

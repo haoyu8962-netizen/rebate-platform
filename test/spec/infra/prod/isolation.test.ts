@@ -12,7 +12,7 @@ import {
   record,
   string,
 } from '../staging/kit.ts';
-import { marker, nodeFixture, put, read } from './kit.ts';
+import { initialised, marker, nodeFixture, put, read } from './kit.ts';
 
 type MapValue = Record<string, unknown>;
 
@@ -62,11 +62,10 @@ function range(cidr: string) {
   return { start, end: start + size };
 }
 
-function subnets(networks: MapValue, required = false) {
+function subnets(networks: MapValue) {
   return Object.values(networks).flatMap((network) => {
     const ipam = record(record(network).ipam ?? {});
     const config = list(ipam.config ?? []);
-    if (required) expect(config.length).toBeGreaterThan(0);
     return config.map((item) => string(record(item).subnet));
   });
 }
@@ -76,8 +75,13 @@ it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', (
   const app = compose('prod');
   const data = compose('prod/data');
   expect(app.project).not.toBe(data.project);
-  expect(app.networkNames.sort()).toEqual(data.networkNames.sort());
-  expect(new Set(app.networkNames).size).toBe(2);
+  // init-node.sh creates the networks; both projects only join them.
+  const { networks } = initialised();
+  expect(app.networkNames.sort()).toEqual(networks.map((network) => network.name).sort());
+  expect(data.networkNames).toEqual(['couli-prod-app']);
+  for (const network of Object.values({ ...app.networks, ...data.networks })) {
+    expect(record(network).external).toBe(true);
+  }
   const slices = staging.all.map((service) => String(service.cgroup_parent ?? 'couli.slice'));
   for (const stack of [app, data]) {
     expect([staging.project, 'couli-data']).not.toContain(stack.project);
@@ -102,7 +106,9 @@ it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', (
   }
   // Staging uses the host's default allocation (infra/prod/README.md §2).
   const stagingRanges = ['10.78.16.0/24', ...subnets(staging.networks)].map(range);
-  for (const subnet of [...subnets(data.networks, true), ...subnets(app.networks)]) {
+  const prodRanges = networks.map((network) => network.subnet);
+  expect(prodRanges).toEqual(['10.78.40.0/24', '10.78.41.0/24']);
+  for (const subnet of [...prodRanges, '10.78.42.1/32']) {
     expect(subnet).not.toBe('10.78.16.0/24');
     const prod = range(subnet);
     for (const stage of stagingRanges) {
@@ -151,7 +157,7 @@ it('[AC-B1-26c#24] C1/C2/D1/D2/D10 isolate secrets and use the retained prod ima
   }
 });
 
-it('[AC-B1-26c#25] D10 BR-WDR-13 one unpublished payout shares a bridge only with PG', () => {
+it('[AC-B1-26c#25] D10 BR-WDR-13 one unpublished payout is alone on its bridge', () => {
   const app = compose('prod');
   const data = compose('prod/data');
   const pay = record(app.services.payout);
@@ -162,16 +168,17 @@ it('[AC-B1-26c#25] D10 BR-WDR-13 one unpublished payout shares a bridge only wit
   const networks = record(pay.networks);
   expect(Object.keys(networks)).toEqual(['payout']);
   expect(record(networks.payout).ipv4_address).toBe('10.78.41.20');
-  const bridge = record(data.networks.payout);
-  expect(record(bridge.driver_opts)['com.docker.network.bridge.name']).toBe('cprod-pay');
-  expect(record(app.networks.payout).name).toBe(bridge.name);
+  expect(record(app.networks.payout).name).toBe('couli-prod-payout');
+  expect(initialised().networks.map(({ name, bridge }) => [name, bridge])).toEqual([
+    ['couli-prod-app', 'cprod-app'],
+    ['couli-prod-payout', 'cprod-pay'],
+  ]);
   for (const [key, value] of Object.entries({ ...app.services, ...data.services })) {
     const attached = record(value).networks;
     const names = Array.isArray(attached) ? attached : Object.keys(record(attached));
-    expect(names.includes('payout')).toBe(key === 'pg' || key === 'payout');
+    expect(names.includes('payout')).toBe(key === 'payout');
   }
-  expect(data.services.pg).toBeDefined();
-  expect(data.services.redis).toBeDefined();
+  expect(Object.keys(data.services)).toEqual(['redis']);
 });
 
 function firewall(gateway = '', kms = '', oss = '') {
@@ -186,7 +193,10 @@ OSS_HOSTS=${oss}
 PAYOUT_HOSTS=${gateway}
 `,
   );
-  stub('id', '[[ "$*" == "-u fixture" ]]; echo 900');
+  stub(
+    'id',
+    'case "$*" in "-u fixture") echo 900 ;; "-u postgres") echo 901 ;; "-u etcd") echo 902 ;; *) exit 97 ;; esac',
+  );
   stub(
     'getent',
     `[[ "$1" == ahostsv4 ]]
@@ -216,7 +226,24 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
   ).toEqual([
     'type filter hook input priority filter - 10; policy accept;',
     'iifname "cprod-*" ct state established,related accept',
+    'iifname { "cprod-app", "cprod-pay" } ip daddr 10.78.42.1 tcp dport 5432 accept',
     'iifname "cprod-*" counter drop',
+    'iifname != "lo" ip daddr 10.78.42.1 counter drop',
+  ]);
+  const local = /chain output \{([\s\S]*?)\n\s*\}/.exec(rules);
+  expect(
+    string(local?.[1])
+      .trim()
+      .split(/\s*\n\s*/),
+  ).toEqual([
+    'type filter hook output priority filter - 10; policy accept;',
+    'oifname "cprod-*" ct state established,related accept',
+    'oifname "cprod-*" meta skuid != 0 counter drop',
+    'oifname "lo" tcp dport { 3200, 3201, 3202 } meta skuid != { 0, 900 } counter drop',
+    'oifname "lo" tcp dport { 9561, 9562, 9563 } meta skuid != 0 counter drop',
+    'oifname "lo" tcp dport { 2379, 2380, 5432, 8008 } meta skuid != { 0, 901, 902 } counter drop',
+    'oifname "eth0" meta skuid 901 ip daddr @oss4 tcp dport 443 accept',
+    'oifname "eth0" meta skuid 901 counter drop',
   ]);
   // Name resolution goes to single public resolvers, never to a range.
   const dns = /set dns4 \{ type ipv4_addr; elements = \{([^}]*)\}; \}/.exec(rules);
@@ -333,6 +360,7 @@ it('[AC-B1-26c#30] D7 smoke and alert failures do not echo node credentials', ()
 esac`,
   );
   expect(run('smoke.sh', ['candidate']).status).toBe(19);
+  stub('runuser', 'exit 1');
   stub('curl', 'cat >/dev/null; exit 1');
   stub('df', 'echo "90%"');
   const check = run('check.sh', []);
