@@ -2,10 +2,11 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { nodeFixture, put, read } from './kit.ts';
 
-function drill(closed: boolean) {
+function drill(closed: boolean, difference = false) {
   const { root, stub, run, trace } = nodeFixture();
   const invariants = join(root, 'invariants');
-  put(join(invariants, 'probe.sql'), "SELECT 'date_probe', 3, 'none';\n");
+  const scope = difference ? 'global' : 'none';
+  put(join(invariants, 'probe.sql'), `SELECT 'date_probe', 3, '${scope}';\n`);
   // Evaluate the script's aggregation on in-memory rows. The global min and max
   // both differ from the last day closed by the slower app.
   put(
@@ -22,6 +23,17 @@ db.close();`,
   );
   stub('df', 'echo 10000');
   stub('sleep', 'exit 97');
+  // Freeze the host at noon UTC so the date in the SQL can be checked independently.
+  stub(
+    'date',
+    `case "$*" in
+  +%s) echo 946728000 ;;
+  +%F|+%Y-%m-%d) echo 2000-01-01 ;;
+  *yesterday*|*ago*) echo 1999-12-31 ;;
+  *tomorrow*) echo 2000-01-02 ;;
+  *) exit 97 ;;
+esac`,
+  );
   stub(
     'docker',
     `case "$*" in
@@ -39,7 +51,7 @@ db.close();`,
     sql="$(cat)"
     case "$sql" in
       *pg_is_in_recovery*) echo t ;;
-      *date_probe*) echo "$sql" >> "$TRACE"; echo 'date_probe|3|none' ;;
+      *date_probe*) echo "$sql" >> "$TRACE"; echo 'date_probe|3|${scope}' ;;
       *app.daily_balances*)
         echo balances >> "$TRACE"
         "$NODE" --no-warnings "$HOME/balances.cjs" "$sql" ;;
@@ -56,8 +68,8 @@ esac`,
   });
   const sql = read(trace);
   expect(sql).toMatch(/^restore\nbalances\n[\s\S]*date_probe/);
-  expect(status, output).toBe(0);
-  return { sql, output };
+  if (!difference) expect(status, output).toBe(0);
+  return { sql, output, status };
 }
 
 it('[AC-B1-26c#49] C15 invariants use the earliest per-app last close in the copy', () => {
@@ -67,8 +79,21 @@ it('[AC-B1-26c#49] C15 invariants use the earliest per-app last close in the cop
 });
 
 it('[AC-B1-26c#50] C15 no closed date prevents a plain pass even with ledger rows', () => {
-  const { output } = drill(false);
+  const { sql, output } = drill(false);
+  const date = /set_config\(\s*'couli\.check_date',\s*'(\d{4}-\d{2}-\d{2})'/.exec(sql);
+  expect(date).not.toBeNull();
+  expect(['1999-12-31', '2000-01-01', '2000-01-02']).not.toContain(date?.[1]);
   expect(output).toMatch(/daily balances cannot be verified/i);
   expect(output.trim()).toMatch(/,invariants=1,[^,\n]+$/);
   expect(output).not.toMatch(/,passed\s*$/m);
 });
+
+it.each([true, false])(
+  '[AC-B1-26c#61] C15 an invariant difference fails the drill with closed date = %s',
+  (closed) => {
+    const { output, status } = drill(closed, true);
+    expect(status).not.toBe(0);
+    expect(output).not.toMatch(/,passed\b/m);
+    expect(output.trim()).toMatch(/,invariants=1,failed$/);
+  },
+);

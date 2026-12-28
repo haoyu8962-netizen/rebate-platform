@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { kmsNames, marker, master, nodeFixture, other, prod, put, read } from './kit.ts';
@@ -25,7 +25,7 @@ const appOnly = [
   'SMS_TEMPLATE_VERIFY_CODE',
 ];
 
-function prepared(confirmed = true) {
+function prepared(confirmed = true, wrongOwner = '') {
   const node = nodeFixture();
   const { etc, stub, run } = node;
   const file = (name: string) => join(etc, name);
@@ -78,6 +78,7 @@ KMS_SECRET_DIR=/run/couli-secrets
     'stat',
     `if [[ "$1 $2" == "-c %u" ]]; then
   case "$3" in
+    "${file(wrongOwner)}") echo 65534 ;;
     */pgbackrest/*) echo 999 ;;
     */keys-payout/*|*/secrets-payout/*) echo 20002 ;;
     *.env) exec /usr/bin/stat "$@" ;;
@@ -109,6 +110,22 @@ esac`,
 it('[AC-B1-26c#15] D3/D4/D6/D10 preflight admits the confirmed dry_run baseline', () => {
   prepared().check(true);
 });
+
+it.each([masterFile, 'secrets-payout/master.key'])(
+  '[AC-B1-26c#58] D1 preflight refuses world-readable %s',
+  (name) => {
+    const { file, check } = prepared();
+    chmodSync(file(name), 0o644);
+    check(false);
+  },
+);
+
+it.each([masterFile, 'secrets-payout/master.key'])(
+  '[AC-B1-26c#59] D1 preflight refuses %s owned by the wrong user',
+  (name) => {
+    prepared(true, name).check(false);
+  },
+);
 
 it('[AC-B1-26c#40] C2 preflight checks the retained image for a successful tag', () => {
   const { state, check } = prepared();
@@ -314,6 +331,23 @@ it('[AC-B1-26c#35] C6 concurrent init-keys refuses the contender before generati
   expect(result.output.includes(value)).toBe(false);
   expect(read(join(etc, 'secrets-payout/master.key')).trim()).toBe(value);
 });
+
+const appRings = rings.map((ring) => `keys/${ring}`);
+it.each([masterFile, 'secrets-payout/master.key', ...appRings, ...payoutRings])(
+  '[AC-B1-26c#60] D5 init-keys changes nothing when only %s survives',
+  (name) => {
+    const { etc, dirs, init, trace } = keyFixture();
+    const path = join(etc, name);
+    const content = name.endsWith('.key') ? master + '\n' : JSON.stringify({ marker });
+    put(path, content, 0o400);
+    expect(init().status).toBe(2);
+    expect(read(trace)).toBe('');
+    const files = dirs.flatMap((dir) => readdirSync(join(etc, dir)).map((f) => `${dir}/${f}`));
+    expect(files).toEqual([name]);
+    expect(read(path) === content).toBe(true);
+    expect(statSync(path).mode & 0o777).toBe(0o400);
+  },
+);
 
 it('[AC-B1-26c#21] D2/D5/D7 init-keys refuses a second run without changing either copy', () => {
   const { etc, dirs, init, canaries, trace } = keyFixture();

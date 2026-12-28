@@ -1,3 +1,4 @@
+import { isIPv4 } from 'node:net';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseYamlLite } from '../../../../tools/lib/yaml-lite.ts';
@@ -51,6 +52,25 @@ function uid(service: MapValue) {
   return String(service.user ?? '1000').split(':')[0];
 }
 
+function range(cidr: string) {
+  const [address = '', prefix = ''] = cidr.split('/');
+  expect(isIPv4(address)).toBe(true);
+  expect(prefix).toMatch(/^(?:[0-9]|[12][0-9]|3[0-2])$/);
+  const ip = address.split('.').reduce((n, octet) => n * 256 + Number(octet), 0);
+  const size = 2 ** (32 - Number(prefix));
+  const start = Math.floor(ip / size) * size;
+  return { start, end: start + size };
+}
+
+function subnets(networks: MapValue, required = false) {
+  return Object.values(networks).flatMap((network) => {
+    const ipam = record(record(network).ipam ?? {});
+    const config = list(ipam.config ?? []);
+    if (required) expect(config.length).toBeGreaterThan(0);
+    return config.map((item) => string(record(item).subnet));
+  });
+}
+
 it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', () => {
   const staging = compose('staging');
   const app = compose('prod');
@@ -80,10 +100,13 @@ it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', (
       }
     }
   }
-  for (const network of Object.values(data.networks)) {
-    const ipam = record(record(network).ipam);
-    for (const item of list(ipam.config)) {
-      expect(record(item).subnet).not.toBe('10.78.16.0/24');
+  // Staging uses the host's default allocation (infra/prod/README.md §2).
+  const stagingRanges = ['10.78.16.0/24', ...subnets(staging.networks)].map(range);
+  for (const subnet of [...subnets(data.networks, true), ...subnets(app.networks)]) {
+    expect(subnet).not.toBe('10.78.16.0/24');
+    const prod = range(subnet);
+    for (const stage of stagingRanges) {
+      expect(prod.end <= stage.start || stage.end <= prod.start, subnet).toBe(true);
     }
   }
 });
@@ -185,6 +208,20 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
   expect(rules).toContain('iifname "cprod-*" counter drop');
   expect(rules).toContain('oifname "cprod-*" counter drop');
   expect(rules).toContain('iifname "cprod-pay" jump from_payout');
+  const forward = /chain forward \{([\s\S]*?)\n\s*\}/.exec(rules);
+  const forwardBody = string(forward?.[1]).trim();
+  expect(forwardBody.split(/\s*\n\s*/)).toEqual([
+    'type filter hook forward priority filter - 10; policy accept;',
+    'iifname "cprod-*" meta nfproto ipv6 counter drop',
+    'oifname "cprod-*" meta nfproto ipv6 counter drop',
+    'iifname "cprod-*" ct state established,related accept',
+    'oifname "cprod-*" ct state established,related accept',
+    'iifname "cprod-app" oifname "cprod-app" accept',
+    'iifname "cprod-pay" oifname "cprod-pay" accept',
+    'oifname "cprod-*" counter drop',
+    'iifname "cprod-app" jump from_app',
+    'iifname "cprod-pay" jump from_payout',
+  ]);
   const chain = /chain from_payout \{([\s\S]*?)\n\s*\}/.exec(rules);
   const body = string(chain?.[1]).trim();
   const lines = body.split(/\s*\n\s*/);
@@ -195,6 +232,13 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
     'ip saddr 10.78.41.20 ip daddr @dns4 meta l4proto { tcp, udp } th dport 53 accept',
     'counter drop',
   ]);
+});
+
+it.each(['payout4', 'kms4'])('[AC-B1-26c#52] D10 template starts %s empty', (name) => {
+  const template = asset('infra/prod/firewall/couli-prod.nft.template').replace(/#.*$/gm, '');
+  const sets = [...template.matchAll(new RegExp(`\\bset\\s+${name}\\s*\\{([^}]*)\\}`, 'g'))];
+  expect(sets).toHaveLength(1);
+  expect(string(sets[0]?.[1])).not.toMatch(/\belements\b/);
 });
 
 it('[AC-B1-26c#27] D10 no gateway by default, enabled gateway goes only into payout4', () => {
