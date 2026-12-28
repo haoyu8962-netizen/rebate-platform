@@ -1,6 +1,6 @@
 # 淘宝联盟映射
 
-本文件记淘宝适配器已定下的映射，依次是订单、商品、转链。订单、维权、违规都经大淘客开放平台取数（D10-486），商品详情与官方搜索走淘宝 TOP。录制只放在私有库，这里只写路径引用：订单字段形状见 `rebate-private/cap-tests/2026-10-31/dataoke/orders-shapes.json`。
+本文件记淘宝适配器已定下的映射，依次是订单、商品、转链、活动。订单、维权、违规都经大淘客开放平台取数（D10-486），商品详情与官方搜索走淘宝 TOP。录制只放在私有库，这里只写路径引用：订单字段形状见 `rebate-private/cap-tests/2026-10-31/dataoke/orders-shapes.json`。
 
 # 淘宝订单映射（B1-04f、B1-04zz、B1-04zzh）
 
@@ -127,3 +127,23 @@ N 是已扣技术服务费的推广者收入（BR-CALC-03、BR-CALC-18、D10-105
 - 淘口令（`taobao.tbk.tpwd.create`）与短链（`taobao.tbk.spread.get`）见 `links.ts`。
 
 转链与商品段的真实返回形状以私有库录制为准，本文件不重复；未录制核对的部分以源码 TODO 为准。
+
+# 淘宝活动（B1-38）
+
+依据 BR-WATCH-22、BR-ATTR-05、BR-ATTR-29。参数与映射在 `apps/api/src/modules/union/infra/taobao/activity.ts`，三平台共用的字段清洗在 `infra/activity-fields.ts`。
+
+## 列活动
+
+- 官方没有列活动的接口，用大淘客 `GET /api/category/get-tb-topic-list`（version v1.2.0），`pageSize` 20，`sort` 1，最多 5 页。
+- `data` 收数组与 `{data: […]}` 两种。第 1 页没有 `data` → `upstream_unavailable`，之后的页没有 `data` 当作到底。
+- `targetRef` 取 `promotionSceneId`（联盟官方活动 id，17 位，按原文取），没有则为 null（只展示，不能转链）。`activityId` 依次取 `activityId`、`id`、`promotionSceneId`（文档字段表只有最后一个，返回示例只有 `id`）；三个都没有的行跳过。
+- `activityLink` 带别人的推广位，不读取、不返回。
+
+## 会场转链
+
+- 接口官方 `taobao.tbk.activity.info.get`，参数 `activity_material_id`、`adzone_id`、`relation_id`；不经大淘客。
+- 身份没有 `relation_id` → `invalid_identity`，不发请求。
+- `sub_code` 含 `invalid-parameter-materialId` → `item_unavailable`，其余照 TOP 底座。
+- 结果取 `click_url`，没有才取 `short_click_url`；主机与店铺转链相同（只认 `s.click.taobao.com`），否则 `invalid_dto`。
+
+未录制核对：`promotionSceneId` 的类型与是否每行都有、`data` 的层级、饿了么会场的链接主机。

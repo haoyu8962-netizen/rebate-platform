@@ -1,0 +1,51 @@
+id: B1-38
+repo: rebate-platform
+title: '营销活动：各联盟活动自动采集、统一存储、日历查询接口、会场转链与返利归因、活动开始提醒（BR-WATCH-22、BR-ATTR-29）'
+type: impl
+# 2026-12-27 入账（负责人当日直接指派主会话：「继续推进开发这些功能……完成开发，并让 gpt 6.3 轻度来对抗 review 测试验收」）。
+# 接口以官方文档为准：京东 jd.union.open.activity.query 与 promotion.common.get；淘宝列活动用大淘客 get-tb-topic-list、转链用官方 tbk.activity.info.get；
+#   拼多多 ddk.tmc.activity.list 与 rp.prom.url.generate。唯品会、美团没有列活动的官方接口，只能后台录入并在日历展示，不能进入会场。
+# 契约、错误码与迁移 0171 三张表由前置单 B1-38a 合入。
+# 做：union 适配器 listActivities / convertActivity；catalog 采集、日历、后台录入与隐藏、提醒；linking 会场转链；notification 站内信模板；开关全部默认关。
+# 不做：活动分享、无返利进入会场、真实推送（推送通道未接）、客户端页面、正式环境放开（各平台须先用真实下单验证归因回传）。
+# 规则测试由 Codex（gpt-6.3-astra，low）先写；同一型号另开新会话对抗评审。
+# 负责人 2026-12-28 确认规划 #214。只给登录者本人转链，无有效归因不跳转。默认关闭，不真实下单。旧用例只改一处开关清单（见 modify_existing）。
+refs: [BR-ATTR-05, BR-ATTR-29, BR-WATCH-22]
+refs_hash:
+  BR-ATTR-05: a09a610dfef9
+  BR-ATTR-29: 9932d2229de0
+  BR-WATCH-22: 181aaacad028
+deps: [B1-38a]
+paths:
+  - 'apps/api/src/app.module.ts'
+  - 'apps/api/src/campaign-reachability.int.test.ts'
+  - 'apps/api/src/modules/union/**'
+  - 'apps/api/src/modules/catalog/**'
+  - 'apps/api/src/modules/linking/**'
+  - 'apps/api/src/modules/notification/**'
+  - 'apps/api/src/modules/content/domain/switch-registry{,.test}.ts'
+  - 'apps/api/src/modules/content/specs/*.gen.ts' # 生成物
+  - 'apps/api/src/modules/admin/domain/step-up.gen.ts' # 生成物
+  - 'apps/api/src/modules/admin/domain/audit-log-view.ts' # 登记两个审计动作
+  - 'apps/api/src/modules/platform/**/*.gen.ts' # 生成物
+  - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/admin/src/**'
+  - 'contracts/{openapi.yaml,texts.admin.default.json}' # 去掉九个操作的 planned 标记；后台文案
+  - 'packages/contracts-ts/**'
+  - 'specs/union/**'
+test_paths:
+  - 'test/spec/campaigns/**' # 新建
+  - 'test/spec/content/switch-read/kit.ts' # 只加三行，见 modify_existing
+modify_existing:
+  - file: 'test/spec/content/switch-read/kit.ts'
+    scope: support
+    reason: rule_change
+    br: [BR-WATCH-22, BR-ATTR-29]
+    note: '期望清单在 growth.invite_bind.enabled 之前插入 campaign.collect.enabled.<platform>、campaign.open.enabled.<platform>、campaign.remind.enabled 三行，布尔、默认关、权限 ALL；原有各行不动。受影响的冻结用例（文件不改，期望随清单多三个样本）：switch-read/{registry,cache}.test.ts、kill-switches/{rules.test,update.int.test,list.int.test}.ts'
+impl: claude
+tester: codex
+accept:
+  - 'pnpm verify'
+  - 'test/spec/campaigns/**'
+status: todo
+pr: 1403

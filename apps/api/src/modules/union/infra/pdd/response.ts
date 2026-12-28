@@ -51,6 +51,8 @@ const ENVELOPES: ReadonlyMap<string, string> = new Map([
   ['pdd.ddk.url.short.parse', 'url'],
   // B1-04h：转链的 probe 实测外层键（authority / rp 两个沿用上表 §3.4 的登记）。
   ['pdd.ddk.goods.promotion.url.generate', 'goods_promotion_url_generate_response'],
+  // B1-38：活动列表，外层键照官方文档，未实测。
+  ['pdd.ddk.tmc.activity.list', 'tmc_aty_list_response'],
 ]);
 
 const CLASSIFICATION: ReadonlyMap<string, UnionErrorCode> = new Map<string, UnionErrorCode>([

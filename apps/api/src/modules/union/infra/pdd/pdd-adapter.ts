@@ -3,10 +3,13 @@
 // 订单端口（listOrders 的 increment / pay_time、getPddOrderDetail）的参数与映射在 orders.ts（B1-04i）；
 // 商品端口（searchItems / getItem / resolveLink / materialFeed）的参数、游标与映射在 goods.ts（B1-04u），
 // 每次调用都带服务端注入的查询身份（D-u2；B1-04x 起提供者按调用上下文的 app 取查询推广位）；转链、备案查询、备案链接（B1-04h）的参数与映射在 promotion.ts，
-// 它们只用调用方传入的服务端身份（推广位 + custom_parameters），不用查询身份。
+// 它们只用调用方传入的服务端身份（推广位 + custom_parameters），不用查询身份；活动列表与会场转链（B1-38）在 activity.ts。
 // 不读 process.env、不读文件；client_secret 只在内存里参与签名。
 import type { Clock } from '../../../platform/index.ts';
 import {
+  type ActivityConvertReq,
+  type ActivityConvertResult,
+  type UnionActivity,
   UnionError,
   type CallCtx,
   type ConvertReq,
@@ -30,8 +33,19 @@ import {
   type UnionOrder,
   type UpstreamGate,
 } from '../../domain/types.ts';
+import { uniqueActivities } from '../activity-fields.ts';
 import { collectOrderRows } from '../order-row.ts';
 import type { ArchiveContext, UnionTransport, UnionTransportResponse } from '../replay.ts';
+import {
+  mapPddActivity,
+  mapPddVenueLink,
+  pddActivityParameters,
+  pddActivityRows,
+  pddVenueParameters,
+  PDD_ACTIVITY_MAX_PAGES,
+  type PddActivityPage,
+  PDD_TMC_ACTIVITY_LIST,
+} from './activity.ts';
 import { pddParameterText, signPddParameters, type PddParameters } from './sign.ts';
 import { pddEnvelopeKey, unwrapPddResponse, type PddWarning } from './response.ts';
 import {
@@ -126,7 +140,8 @@ type WireValue = string | number | boolean;
 
 /**
  * B1-04p：每次上游请求的归档用途（union_raw_payloads.kind）。订单类 = order，转链 = convert，
- * 备案查询与备案链接 = authority，其余（商品、短链展开、推广位等）= query。
+ * 备案查询与备案链接 = authority，其余（商品、短链展开、推广位、活动列表等）= query。会场转链与备案链接同一接口，
+ * 由 convertActivity 自己带 convert。
  */
 const ORDER_METHODS: ReadonlySet<string> = new Set([
   PDD_ORDER_INCREMENT,
@@ -521,6 +536,49 @@ export class PddUnionAdapter implements UnionAdapter {
       ctx,
     );
     return mapConvertResult(envelope);
+  }
+
+  /** B1-38 (BR-WATCH-22): the venues the union lists now. */
+  async listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
+    const now = this.#clock.now();
+    const rows: unknown[] = [];
+    for (let page = 1; page <= PDD_ACTIVITY_MAX_PAGES; page += 1) {
+      const found = await this.#activityPage(pddActivityParameters(now, page), page, ctx);
+      rows.push(...found.rows);
+      if (found.last) break;
+    }
+    return uniqueActivities(rows, mapPddActivity);
+  }
+
+  /** tmc.activity.list 的一页，经 ctx.gateUpstream 单独计量（同 #orderSender）。 */
+  #activityPage(parameters: PddParameters, page: number, ctx: CallCtx): Promise<PddActivityPage> {
+    const method = PDD_TMC_ACTIVITY_LIST;
+    const send = async (signal: AbortSignal | undefined): Promise<PddActivityPage> => {
+      const response = await this.#send(method, parameters, signal, archiveContext(method, ctx));
+      unwrapPddResponse(method, response, this.#warn);
+      return pddActivityRows(response.body, pddEnvelopeKey(method)!, page);
+    };
+    const gate = ctx?.gateUpstream;
+    return gate === undefined ? send(ctx?.signal) : gate(send);
+  }
+
+  /** B1-38 (BR-ATTR-05, BR-ATTR-29): one venue's promotion link of the server-built identity. */
+  async convertActivity(
+    req: ActivityConvertReq,
+    identity: UnionIdentity,
+    ctx: CallCtx,
+  ): Promise<ActivityConvertResult> {
+    const parameters = pddVenueParameters(req, identity);
+    const sent = pddIdentityParameters(identity, 'convertActivity');
+    const appId = ctx?.appId;
+    const envelope = await this.request(
+      PDD_RP_PROM_URL_GENERATE,
+      parameters,
+      ctx?.signal,
+      // 同一接口的备案链接归 authority（pddArchiveKind），这里是转链。
+      typeof appId === 'string' ? { appId, kind: 'convert' } : undefined,
+    );
+    return mapPddVenueLink(envelope, sent);
   }
 
   /** member.authority.query：pid = identity.promotionSlot（备案按推广位分开，D-u3）；bind 为整数 1 才算已备案。 */

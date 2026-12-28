@@ -19,6 +19,7 @@ export const homeConfigTexts = {
     gray: (n: number, percent: number): string => `v${n} 灰度 ${percent}%`,
   },
   actions: {
+    campaigns: '营销活动',
     history: '版本历史',
     preview: '草稿预览',
     handleGray: '去处理灰度',
