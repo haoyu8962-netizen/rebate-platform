@@ -4,9 +4,20 @@
 // and every navigation goes ahead at once, so a page or the sidebar also works on its own.
 import { createContext, useContext, useEffect } from 'react';
 
+/** The words of the question before leaving, for a page whose spec has its own. */
+export interface LeaveTexts {
+  readonly title: string;
+  readonly content: string;
+  readonly leave: string;
+  readonly stay: string;
+}
+
 export interface UnsavedRegister {
-  /** Reports unsaved input; the returned function withdraws this report (and no other). */
-  readonly register: () => () => void;
+  /**
+   * Reports unsaved input; the returned function withdraws this report (and no other). The question
+   * is asked in `texts` when given, else in the shell's own words.
+   */
+  readonly register: (texts?: LeaveTexts) => () => void;
   /** Whether anything is reported right now. */
   readonly hasUnsaved: () => boolean;
   /** Runs `proceed` at once when nothing is reported, else only after the operator chose to leave. */
@@ -22,9 +33,9 @@ const NOTHING_UNSAVED: UnsavedRegister = {
 export const UnsavedContext = createContext<UnsavedRegister>(NOTHING_UNSAVED);
 
 /** Reports unsaved input while `dirty`; withdrawn when it turns false or the page unmounts. */
-export function useUnsavedFlag(dirty: boolean): void {
+export function useUnsavedFlag(dirty: boolean, texts?: LeaveTexts): void {
   const { register } = useContext(UnsavedContext);
-  useEffect(() => (dirty ? register() : undefined), [dirty, register]);
+  useEffect(() => (dirty ? register(texts) : undefined), [dirty, register, texts]);
 }
 
 /** See UnsavedRegister.guard; a stable function. */
