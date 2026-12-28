@@ -15,7 +15,7 @@ refs_hash:
   BR-ID-33: c076ad3517fa
   BR-ID-34: 781dd24dcf8f
   BR-ID-36: 5673d7c75bb8
-deps: []
+deps: [B1-34y]
 paths:
   - 'apps/admin/src/**'
 test_paths:
