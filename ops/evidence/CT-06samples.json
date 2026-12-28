@@ -1,0 +1,85 @@
+{
+  "task": "CT-06samples",
+  "risk_note": "负责人 2026-12-28 准许单独验证后合入，批准记录 309。只允许已登记 scope: support、reason: rule_change 的普通清单，按原有格式插入新样例。旧行、标题、断言、资金、归属、权限、文件摘要、反向失败证据与独立复核保持原检查。Codex 独立写测，Claude Opus 5.6 实现。测试机旧版五组断言按预期失败，类型通过。初版在补充反例上另有三组失败。修正后按实际实现提交跑了 74 个文件、979 项测试，全部通过。另用营销活动副本核对三种真实清单，早检通过。完整远端结果见本单必过检查。",
+  "spec_commit": "d84c4f66fc106c294ed7b298a31338891c60deb6",
+  "spec_ref": "40a07e0d75534a73923ef5229105a498d374560a",
+  "red_tests": [
+    "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#1] 已登记的普通清单允许插入同形对象，保留 default 字段、全部旧行和断言",
+    "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#2] 只追加元组时保留原顺序，不接受动态表达式、展开、重复键或表外改动",
+    "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#3] 表内已有的样例构造器可沿用原参数布局，新增调用、换权限和嵌套执行都拒绝",
+    "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#4] 资金、归属、属性、回放和声明缺失的文件均不获得普通清单例外",
+    "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#5] 早检通过后仍须核对两个文件摘要和至少一项反向失败记录"
+  ],
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "d84c4f66fc106c294ed7b298a31338891c60deb6",
+      "tree": "05559f42f6b39e31638ff54d2527ecc4f29b054e",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-28T08:44:37Z",
+      "finished_at": "2026-12-28T08:46:53Z",
+      "red_tests": [
+        "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#1] 已登记的普通清单允许插入同形对象，保留 default 字段、全部旧行和断言",
+        "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#2] 只追加元组时保留原顺序，不接受动态表达式、展开、重复键或表外改动",
+        "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#3] 表内已有的样例构造器可沿用原参数布局，新增调用、换权限和嵌套执行都拒绝",
+        "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#4] 资金、归属、属性、回放和声明缺失的文件均不获得普通清单例外",
+        "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#5] 早检通过后仍须核对两个文件摘要和至少一项反向失败记录"
+      ],
+      "expected": [
+        "test/spec/ci/modify-existing-support/samples.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-unit.json",
+          "sha256": "4041af3a8361cef1fd04a9a4e01e83b8b3b6a0b1fe2dc60394b86c6fdc7a47a4"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "独立只读 Codex。首轮发现入账开关等敏感键、索引、非主键和有副作用的构造器问题。第二轮核对修复及追加登记，第三轮确认数组解构问题关闭。资金七项均未改变。核对评审快照与实现提交的整树一致。"
+    },
+    {
+      "reviewer": "claude",
+      "engine": "claude",
+      "model": "claude-opus-5-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "review_type": "spec-test",
+      "round": 7,
+      "commit": "d84c4f66fc106c294ed7b298a31338891c60deb6",
+      "note": "独立只读复核 Codex 规则测试。按内容分轮复核，最终确认资金与归属、前插的正反对照以及直接改写断言的限制。核对最终测试文件与测试提交逐字一致。一次中途复核读到更新前副本，未采用该次结论。"
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "7a49a96e178f3910ff7469d2e42ea5d5ee4f1ad3",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
