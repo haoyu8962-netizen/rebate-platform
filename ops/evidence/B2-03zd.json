@@ -83,8 +83,8 @@
       "open_s0_s1": 0,
       "checklist_complete": true,
       "review_type": "money",
-      "round": 2,
-      "note": "Run by the task's main session through tools/agent/codex-run.sh review, read only, no test run by the reviewer; implementation by a Claude session. Round 1 at 520b6dfcb: pass, two S2 on the admin page (wording of the publishing second; the list kept the old version until a manual refresh), both fixed. Round 2 at b31de56fb: pass, one S2 (the success message said it cannot be revoked before it is in effect), fixed after the round by one wording change; that change was not reviewed again."
+      "round": 3,
+      "note": "Run by the task's main session through tools/agent/codex-run.sh review, read only, no test run by the reviewer; implementation by a Claude session. Round 1 at 520b6dfcb: pass, two S2 on the admin page (wording of the publishing second; the list kept the old version until a manual refresh), both fixed. Round 2 at b31de56fb: pass, one S2 (the success message said it cannot be revoked before it is in effect), fixed. Round 3 at 1a2f983d9: pass, no finding; only this evidence file changed after it."
     }
   ],
   "spec_test_review": {
