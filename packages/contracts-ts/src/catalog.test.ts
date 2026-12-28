@@ -352,6 +352,8 @@ it('[AC-CT-01c#3] limits 20902 resources to active contracts (04 §7)', () => {
     // CT-24zzw: admin commission rule version publish / revoke and trial CAS (BR-CALC-22, BR-CALC-11).
     'commission_rule_version',
     'commission_rule_trial',
+    // B1-38a: retried create of a hand-entered campaign with other fields (04 §6.6, BR-WATCH-22).
+    'campaign',
   ]);
 });
 
