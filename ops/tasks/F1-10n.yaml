@@ -45,12 +45,12 @@ modify_existing:
   - file: 'test/spec/frontend/admin-dashboard/menu.test.ts'
     test: '[AC-F1-14a-MENU#3] 直接打开工作台但没有权限：落第一个获准业务菜单且不请求 dashboard'
     reason: rule_change
-    br: [BR-TEXT-10]
-    note: '占位断言随页面接入失效。内容管理已接入，不再是「尚未接入」占位：改核落到 /content 的真实页面，不请求 dashboard 照旧'
+    br: [BR-ID-34]
+    note: '占位断言随页面接入失效。内容管理（协议发布与普通文章，权限按 BR-ID-34 逐项授权）已接入，不再是「尚未接入」占位：改核落到 /content 的真实页面，不请求 dashboard 照旧'
   - file: 'test/spec/frontend/admin-dashboard/menu.test.ts'
     test: '[AC-F1-14a-MENU#4] 服务端 10403 权限已撤回，跳过工作台落首个获准菜单，不重试循环'
     reason: rule_change
-    br: [BR-TEXT-10]
+    br: [BR-ID-34]
     note: '占位断言随页面接入失效。同上，不重试循环照旧'
   - file: 'test/spec/frontend/admin-planned/pages.test.ts'
     test: '[AC-F1-06zu-PAGE#5] 风控规则清单页签依赖 adminListRiskRules 为 planned：菜单与页签照常，显示占位、不请求'
