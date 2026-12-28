@@ -172,7 +172,7 @@
 // list the head lines of the changes outside the tests (`L10-12, L33`; a removal is shown at the
 // lines around it) with the declared reason, for the rule-test reviewer, who confirms them with
 // the exemptions (spec_test_review.red_exempt_confirmed, also required when the ledger has
-// red_exempt_outside), and for the orchestrator. A file not listed is judged exactly as before.
+// red_exempt_outside), and for the task's main session. A file not listed is judged exactly as before.
 // A listed file whose every test is unchanged and declared (CT-06zzzd; orchestrator rulings
 // D10-629 / D10-630, after F1-02zzzb's config-etag/domain.int.test.ts, whose 22 tests are all
 // declared) is left out of the expected list, as a renamed-only file (outsideOnlyFiles): not run,
@@ -181,7 +181,7 @@
 // plain test with a static title, or an inline `.each([…])` array of literals whose titles are
 // formatted as Vitest does, directly in plain describes; Codex review r1 S1: never by a wildcard)
 // and the ledger declares exactly those names; the notes say which file, why, its changed lines and that the
-// reviewer and the orchestrator confirm it. Otherwise the file stays expected: a file whose every
+// reviewer confirms it and the main session checks it. Otherwise the file stays expected: a file whose every
 // test is declared still fails, listed or not.
 //
 // Declared kept rows (CT-06zzze; orchestrator ruling D10-657 ② after B1-05zc, whose frozen
@@ -231,17 +231,18 @@
 // frozen [AC-B2-09t#35] went from red by timeout to red by assertion, and FU-B209R-FLAKE, a flaky
 // frozen test): a task that only tightens a frozen test or fixes its flakiness keeps it green on
 // the old code, where a changed block must be red. The trusted ledger names each such test
-// (`modify_existing`: file, full name, reason flake_fix / tighten_only / rule_change, ruling
-// D10-<n>, note; a rule_change entry, CT-06zzzzw / D10-1299 ③, also names the BR ids it follows,
+// (`modify_existing`: file, full name, reason flake_fix / tighten_only / rule_change, note, and in
+// older entries ruling D10-<n>, optional since CT-06direct: the notes leave it out when absent; a
+// rule_change entry, CT-06zzzzw / D10-1299 ③, also names the BR ids it follows,
 // `br`, and is judged exactly as the other two — green on the old code accepted, red too — its
 // note naming the reason and br; green adds one more line of its own, CT-06zzzzzb / D10-1356 ④,
 // naming rule_change and br and asking to check that the rewrite really follows the changed rule,
 // the verdict unchanged; a ruling_correction entry, CT-06zzzzzh / D10-1580 / D10-1597, a frozen
 // test pinning an overturned orchestrator ruling, names `overturned` and `basis` instead of br and
 // is judged exactly as rule_change, its green line naming ruling_correction, overturned → ruling
-// and basis; a changed expectation of a money or attribution test still needs the
-// owner's own confirmation, approvals #24, which no tool here grants (parseTaskFile refuses a
-// ruling_correction entry on such a test);
+// (without a ruling id: overturns <overturned>) and basis; a changed expectation of a money or
+// attribution test still needs the owner's own confirmation, approvals #24, which no tool here
+// grants (parseTaskFile refuses a ruling_correction entry on such a test);
 // tools/lib/task-file.ts, tools/ops/task.ts). For a file it names, ruleTestBaselines asks
 // test-blocks.ts compareModifiedBlocks, against the same base the blocks were compared with,
 // which block each name is: exactly one block with a static title on each side. In
@@ -253,9 +254,10 @@
 // new ones must be red), a file judged as a whole (its code outside the tests changed, or it
 // could not be read: the entries then do not apply, fail-closed), a report not from the red
 // reporter. A file whose every changed test is declared still fails (nothing would be shown red).
-// red-check has no way to the owner's approval label (it runs in the verify container, offline):
-// evidence-check requires the label for any ledger with modify_existing, and the evidence record
-// of each block before and after (tools/ci/evidence-check.ts).
+// The ledger entry declares the change, no approval label is needed (owner decision 2026-12-25,
+// ops/approvals.yaml id 303). red-check reads no evidence: evidence-check requires the evidence
+// record of each block before and after (tools/ci/evidence-check.ts), and the independent
+// reviewer confirms every entry.
 // A renamed declared test (CT-06zzzzr; orchestrator ruling D10-1278 ②): an entry with `retitle_to`
 // is located by its `test` at the base and its `retitle_to` at the head (compareModifiedBlocks'
 // headNames); the red run runs the head, so the report is matched by `retitle_to`, and the note
@@ -384,7 +386,8 @@ export type RedExempt = {
   rows?: true;
   /**
    * CT-06zzzg (D10-701): the test is a changed frozen test the ledger declares in
-   * `modify_existing` (declared too); evidence-check requires the owner label and the record.
+   * `modify_existing` (declared too); evidence-check requires its record, and the independent
+   * reviewer confirms the entry.
    */
   modified?: true;
 };
@@ -728,7 +731,7 @@ export function outsideOnlyFiles(
 
 /** The note that says a file was left out by red_exempt_outside (CT-06zzzd, D10-630). */
 export function outsideOnlyNote(r: OutsideOnly): string {
-  return `${r.file}: all ${r.tests} tests unchanged and declared exempt; allowed because the file is declared in red_exempt_outside (D10-629 / D10-630; reason: ${r.reason}), left out of the expected list (not run, not judged): nothing in it is shown red; code outside the tests changed at ${r.lines} (head lines; a removal is shown at the lines around it); the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the orchestrator checks them one by one (#24)`;
+  return `${r.file}: all ${r.tests} tests unchanged and declared exempt; allowed because the file is declared in red_exempt_outside (D10-629 / D10-630; reason: ${r.reason}), left out of the expected list (not run, not judged): nothing in it is shown red; code outside the tests changed at ${r.lines} (head lines; a removal is shown at the lines around it); the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the task's main session checks them one by one (#24)`;
 }
 
 /**
@@ -794,41 +797,57 @@ export function modifiedOnlyFiles(
 }
 
 /**
+ * What a ruling_correction entry follows, for the notes: overturned → ruling and the basis; an
+ * entry without a ruling id (CT-06basis) reads `overturns <overturned>; basis: …`.
+ */
+function correctionLabel(d: ModifyExistingDeclaration): string {
+  const change =
+    d.ruling === undefined
+      ? `overturns ${d.overturned ?? ''}`
+      : `${d.overturned ?? ''} → ${d.ruling}`;
+  return `${change}; basis: ${d.basis ?? ''}`;
+}
+
+/**
  * The separate line for a declared rule_change test green on the old code (CT-06zzzzzb, D10-1356
  * ④): it follows a changed BR, so the old implementation should usually fail it; green is
  * accepted (the verdict does not change) but asks for a check of the rewrite. Written after the
  * test's exemption note, never for a red test or another reason; a ruling_correction test
- * (CT-06zzzzzh, D10-1580) gets the same kind of line, naming overturned → ruling and basis.
+ * (CT-06zzzzzh, D10-1580) gets the same kind of line, with correctionLabel instead of br.
  */
 function ruleChangeGreenNote(
   file: string,
   name: string,
   d: ModifyExistingBlockDeclaration,
 ): string {
-  // CT-06zzzzzh (D10-1580): a ruling_correction test follows the later ruling; the line names the
-  // overturned and the overturning ruling and the basis instead of br.
-  if (d.reason === 'ruling_correction')
-    return `${file} > ${name}: ATTENTION ruling_correction (${d.overturned ?? ''} → ${d.ruling}; basis: ${d.basis ?? ''}) is green on the old code: check that the rewrite really follows the later ruling (a test that follows an overturning ruling is usually red on the old implementation; the verdict is unchanged)`;
-  return `${file} > ${name}: ATTENTION rule_change (br: ${(d.br ?? []).join(', ')}; ${d.ruling}) is green on the old code: check that the rewrite really follows the changed rule (a test that follows a changed BR is usually red on the old implementation; the verdict is unchanged)`;
+  // CT-06zzzzzh (D10-1580): with a ruling id, a ruling_correction test is checked against that
+  // later ruling; without one (CT-06basis), against the basis.
+  if (d.reason === 'ruling_correction') {
+    const follows = d.ruling === undefined ? 'the basis' : 'the later ruling';
+    const usually = d.ruling === undefined ? 'a corrected basis' : 'an overturning ruling';
+    return `${file} > ${name}: ATTENTION ruling_correction (${correctionLabel(d)}) is green on the old code: check that the rewrite really follows ${follows} (a test that follows ${usually} is usually red on the old implementation; the verdict is unchanged)`;
+  }
+  return `${file} > ${name}: ATTENTION rule_change (br: ${(d.br ?? []).join(', ')}${d.ruling === undefined ? '' : `; ${d.ruling}`}) is green on the old code: check that the rewrite really follows the changed rule (a test that follows a changed BR is usually red on the old implementation; the verdict is unchanged)`;
 }
 
 /**
  * The note that lists a file-level support entry of modify_existing (CT-06zzzzzi, D10-1662 ⑤),
- * one line per entry, as red_exempt_outside files are listed: not a test of the red run.
+ * one line per entry, as red_exempt_outside files are listed: not a test of the red run. An entry
+ * without a ruling id (CT-06direct) is shown with its note, which holds the basis.
  */
 export function supportEntryNote(d: ModifyExistingSupportDeclaration): string {
   const why =
     d.reason === 'rule_change'
       ? `br: ${(d.br ?? []).join(', ')}`
       : d.reason === 'ruling_correction'
-        ? `${d.overturned ?? ''} → ${d.ruling}; basis: ${d.basis ?? ''}`
+        ? correctionLabel(d)
         : d.reason;
-  return `${d.file}: declared in modify_existing with scope: support (CT-06zzzzzi / D10-1662; reason ${d.reason}, ${why}; ${d.ruling}): a file-level support entry, not a test of the red run (not run, not judged, the red verdict is the other tests'); evidence-check lets its changes outside the test blocks through only with the owner's approval label, no assertion line among them, and the record of the file (before / after sha256, reverse_red)`;
+  return `${d.file}: declared in modify_existing with scope: support (CT-06zzzzzi / D10-1662; reason ${d.reason}, ${why}; ${d.ruling ?? `note: ${d.note}`}): a file-level support entry, not a test of the red run (not run, not judged, the red verdict is the other tests'); evidence-check lets its changes outside the test blocks through on this ledger entry only with no assertion line among them and the record of the file (before / after sha256, reverse_red), and the independent reviewer must confirm the entry`;
 }
 
 /** The note that says a file was left out by modify_existing (CT-06zzzg, D10-701). */
 export function modifiedOnlyNote(r: ModifiedOnly): string {
-  return `${r.file}: every change against the base lies in the ${r.tests.length} block(s) the ledger declares in modify_existing (D10-701: ${r.tests.join(' | ')}), left out of the expected list (not run, not judged): nothing in it is shown red; evidence-check requires the owner's approval label and the record of each block (evidence modify_existing)`;
+  return `${r.file}: every change against the base lies in the ${r.tests.length} block(s) the ledger declares in modify_existing (D10-701: ${r.tests.join(' | ')}), left out of the expected list (not run, not judged): nothing in it is shown red; evidence-check still requires the record of each block (evidence modify_existing), and the independent reviewer must confirm each entry`;
 }
 
 /**
@@ -944,7 +963,7 @@ export function mixedOnlyFiles(
 
 /** The note that says a file was left out by mixedOnlyFiles (CT-06zzzzzr, D10-2125). */
 export function mixedOnlyNote(r: MixedOnly): string {
-  return `${r.file}: every change against the base lies in the ${r.tests.length} block(s) the ledger declares in modify_existing (${r.tests.join(' | ')}) and in code outside the tests at ${r.lines} (head lines; covered by the file's red_exempt_outside or modify_existing scope: support entry), its other ${r.exempt} test(s) unchanged and declared exempt (CT-06zzzzzr, D10-2120 ① / D10-2125), left out of the expected list (not run, not judged): nothing in it is shown red; evidence-check still requires the rule-test reviewer's confirmation of the exemptions (spec_test_review.red_exempt_confirmed), the owner's approval label and the record of each block (evidence modify_existing)`;
+  return `${r.file}: every change against the base lies in the ${r.tests.length} block(s) the ledger declares in modify_existing (${r.tests.join(' | ')}) and in code outside the tests at ${r.lines} (head lines; covered by the file's red_exempt_outside or modify_existing scope: support entry), its other ${r.exempt} test(s) unchanged and declared exempt (CT-06zzzzzr, D10-2120 ① / D10-2125), left out of the expected list (not run, not judged): nothing in it is shown red; evidence-check still requires the rule-test reviewer's confirmation of the exemptions (spec_test_review.red_exempt_confirmed) and the record of each block (evidence modify_existing), and the independent reviewer must confirm each modify_existing entry`;
 }
 
 /**
@@ -1760,7 +1779,7 @@ export function checkRedReports(
   const rowsSeen = new Set<RedExemptRowDeclaration>();
   const modifiedSeen = new Set<ModifyExistingBlockDeclaration>();
   const modifiedConfirmation =
-    "evidence-check requires the owner's approval label on the PR head and the block before and after (evidence modify_existing)";
+    'evidence-check still requires the record of the block before and after (evidence modify_existing), and the independent reviewer must confirm the entry';
   const prefix = root.endsWith('/') ? root : `${root}/`;
   const seen = new Map<string, FileResult>();
   // Files reported by the trusted red reporter: only their full names are `describe > … > test`.
@@ -1873,7 +1892,7 @@ export function checkRedReports(
     if (listed !== undefined) {
       if (listed.lines !== undefined) {
         notes.push(
-          `${file}: code outside the tests changed at ${listed.lines} (head lines; a removal is shown at the lines around it), declared in red_exempt_outside (D10-623; reason: ${listed.reason}): the ledger's red_exempt declarations apply to its unchanged tests; the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the orchestrator checks them one by one`,
+          `${file}: code outside the tests changed at ${listed.lines} (head lines; a removal is shown at the lines around it), declared in red_exempt_outside (D10-623; reason: ${listed.reason}): the ledger's red_exempt declarations apply to its unchanged tests; the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the task's main session checks them one by one`,
         );
       } else {
         notes.push(
@@ -2050,7 +2069,7 @@ export function checkRedReports(
               : { file, test: name, status, declared: true, reason: declaration.reason };
       const exemptNote = (how: string): string =>
         modifiedEntry !== null
-          ? `${file} > ${name}: a changed frozen test declared in modify_existing (${modifiedEntry.reason}, ${modifiedEntry.ruling}; ${modifiedEntry.br === undefined ? '' : `follows ${modifiedEntry.br.join(', ')} (br); `}${modifiedEntry.overturned === undefined ? '' : `overturns ${modifiedEntry.overturned} (overturned), basis ${modifiedEntry.basis ?? ''}; `}${modifiedEntry.retitle_to === undefined ? '' : `renamed from "${modifiedEntry.test}" to "${modifiedEntry.retitle_to}" (retitle_to); `}${how}; note: ${modifiedEntry.note}), not held to the red rule; ${modifiedConfirmation}`
+          ? `${file} > ${name}: a changed frozen test declared in modify_existing (${modifiedEntry.reason}${modifiedEntry.ruling === undefined ? '' : `, ${modifiedEntry.ruling}`}; ${modifiedEntry.br === undefined ? '' : `follows ${modifiedEntry.br.join(', ')} (br); `}${modifiedEntry.overturned === undefined ? '' : `overturns ${modifiedEntry.overturned} (overturned), basis ${modifiedEntry.basis ?? ''}; `}${modifiedEntry.retitle_to === undefined ? '' : `renamed from "${modifiedEntry.test}" to "${modifiedEntry.retitle_to}" (retitle_to); `}${how}; note: ${modifiedEntry.note}), not held to the red rule; ${modifiedConfirmation}`
           : row !== null
             ? `${file} > ${name}: a kept row of an .each table whose title template, callback and rows are the base's (rows removed only), exempt by the task's red_exempt_rows declaration (${how}; reason: ${row.reason}); ${rowConfirmation}`
             : declaration === null

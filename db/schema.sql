@@ -2840,6 +2840,7 @@ CREATE TABLE app.admin_users (
     failed_login_count integer DEFAULT 0 NOT NULL,
     locked_until timestamp with time zone,
     display_name text,
+    login_2fa_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT admin_users_display_name_len_check CHECK (((display_name IS NULL) OR ((char_length(display_name) >= 1) AND (char_length(display_name) <= 32)))),
     CONSTRAINT admin_users_failed_login_count_check CHECK ((failed_login_count >= 0))
 );
@@ -14600,6 +14601,13 @@ GRANT UPDATE(locked_until) ON TABLE app.admin_users TO couli_app;
 
 GRANT UPDATE(display_name) ON TABLE app.admin_users TO couli_app;
 GRANT SELECT(display_name) ON TABLE app.admin_users TO couli_readonly;
+
+
+--
+-- Name: COLUMN admin_users.login_2fa_enabled; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT UPDATE(login_2fa_enabled) ON TABLE app.admin_users TO couli_app;
 
 
 --

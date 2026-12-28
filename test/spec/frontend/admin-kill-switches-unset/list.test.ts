@@ -27,8 +27,6 @@ const platformDefaults = [
   ['detail.coupon_end.enabled', false],
   ['credit.enabled', false],
   ['watch.enabled', false],
-  ['campaign.collect.enabled', false],
-  ['campaign.open.enabled', false],
 ] as const;
 
 function unset(key: string, fallback: SwitchRow['default'], patch: Partial<SwitchRow> = {}) {
@@ -127,7 +125,7 @@ it('[AC-F1-10kd-PAGE#2] 默认值也是 null 时，当前状态只标注没设�
 });
 
 it(
-  '[AC-F1-10kd-PAGE#3] 41 个展开的开关有中文名，未设置行可取消或使用版本 0 提交',
+  '[AC-F1-10kd-PAGE#3] 35 个展开的开关有中文名，未设置行可取消或使用版本 0 提交',
   async () => {
     const fixtures = expandedFixtures();
     const key = 'detail.sales.enabled.jd';
@@ -135,7 +133,7 @@ it(
     await mount(server);
     await loaded(key);
 
-    expect(fixtures).toHaveLength(41);
+    expect(fixtures).toHaveLength(35);
     for (const entry of fixtures) {
       const name = column(entry.key, '功能 / 开关键').textContent ?? '';
       expect(name, entry.key).toContain(entry.key);

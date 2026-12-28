@@ -32,10 +32,7 @@ import {
   type AdminPrincipal,
   type CheckedRequest,
 } from '../../../platform/index.ts';
-import type {
-  AdminAccountView,
-  AdminAccountsReader,
-} from '../../application/admin-accounts-read.ts';
+import type { AdminAccountsReader } from '../../application/admin-accounts-read.ts';
 import type {
   AccountAnswer,
   AdminAccountsWriter,
@@ -43,7 +40,6 @@ import type {
   CreatedAnswer,
 } from '../../application/admin-accounts-write.ts';
 import type { AdminStepUpGate } from '../../application/permission-guard.ts';
-import { adminStepUpTierOf } from '../../domain/step-up-catalog.ts';
 import { ADMIN_MESSAGES } from '../../application/admin-check.ts';
 import {
   ADMIN_ACCOUNTS_READ,
@@ -51,10 +47,10 @@ import {
   ADMIN_STEP_UP_GATE,
 } from '../../application/tokens.ts';
 import { ADMIN_PAGE_DEFAULT, ADMIN_PAGE_SIZE_DEFAULT } from '../../domain/admin-view.ts';
+import { runStepped, toAccount } from './admin-account.ts';
 
 type PageResponse = Schema<'AdminAccountPageResponse'>;
 type AccountResponse = Schema<'AdminAccountResponse'>;
-type Account = Schema<'AdminAccount'>;
 type CreatedResponse = Schema<'AdminCreatedAccountResponse'>;
 
 /** Fallback text of 20902 (clients show their dictionary text error.20902). */
@@ -79,24 +75,6 @@ function principalOf(request: AdminsRequest): AdminPrincipal {
   // Unreachable behind the admin token check; never answer 200 for an unchecked request.
   if (principal === undefined) throw new Error('admin: admins read without a verified admin_token');
   return principal;
-}
-
-/** Reads and writes carry row_version, the CAS value of adminSaveAdminPermissions. */
-function toAccount(view: AdminAccountView): Account {
-  return {
-    admin_id: view.adminId,
-    username: view.username,
-    // Omitted when never set (contract: clients then show username).
-    ...(view.displayName === null ? {} : { display_name: view.displayName }),
-    is_super: view.isSuper,
-    status: view.status as Account['status'],
-    totp_bound: view.totpBound,
-    verify_phone_masked: view.verifyPhoneMasked,
-    locked_until: view.lockedUntil === null ? null : view.lockedUntil.toISOString(),
-    permissions: view.permissions,
-    created_at: view.createdAt.toISOString(),
-    row_version: view.rowVersion,
-  };
 }
 
 function actorOf(request: AdminsRequest): AdminActor {
@@ -158,19 +136,7 @@ export class AdminAccountsController {
     operationId: string,
     write: () => Promise<T>,
   ): Promise<T> {
-    const tier = adminStepUpTierOf(operationId);
-    if (tier === null) return await write();
-    const principal = principalOf(request);
-    let response: T | undefined;
-    await this.gate.run(
-      { principal, tier, operationId, headers: request.headers, traceId: request.id },
-      async () => {
-        response = await write();
-        return { statusCode: 200, body: response };
-      },
-    );
-    if (response === undefined) throw new Error('admin: step-up gate returned without an answer');
-    return response;
+    return await runStepped(this.gate, request, () => principalOf(request), operationId, write);
   }
 
   private account(request: AdminsRequest, answer: AccountAnswer): AccountResponse {

@@ -1,0 +1,70 @@
+id: CT-06direct
+repo: rebate-platform
+title: '主会话直接接续，不再要求新裁定号，历史记录仍可核对'
+type: guard-change
+# 规划/11 §7.3 第 30 项，负责人 2026-12-28 确认，批准记录 308。CT-06basis 已兼容只有历史编号的纠正。
+# 工具由 Claude 实现。原有一条非资金工具用例由 Codex 更新，另经独立 Claude 逐条核对与反向验证。无新增业务用例。
+refs: []
+refs_hash: {}
+deps: [CT-06basis]
+paths:
+  - 'AGENTS.md'
+  - 'REVIEW.md'
+  - 'ops/evidence/README.md'
+  - 'test/spec/ci/modify-existing-support/parse.test.ts'
+  - 'tools/README.md'
+  - 'tools/agent/README.md'
+  - 'tools/agent/dispatch.sh'
+  - 'tools/agent/prompts/review-spec-test.md'
+  - 'tools/guard/lib/red-check.test.ts'
+  - 'tools/guard/lib/red-check.ts'
+  - 'tools/guard/red-check.ts'
+  - 'tools/lib/task-file.test.ts'
+  - 'tools/lib/task-file.ts'
+  - 'tools/ops/README.md'
+  - 'tools/ops/brief.test.ts'
+  - 'tools/ops/brief.ts'
+  - 'tools/ops/handoff.test.ts'
+  - 'tools/ops/handoff.ts'
+  - 'tools/ops/state.test.ts'
+  - 'tools/ops/state.ts'
+  - 'tools/ops/status.ts'
+  - 'tools/ops/task.ts'
+  - 'tools/ops/verify-container.sh'
+  - 'tools/ops/verify-container.test.ts'
+protected_paths:
+  - 'AGENTS.md'
+  - 'REVIEW.md'
+  - 'tools/README.md'
+  - 'tools/agent/README.md'
+  - 'tools/agent/dispatch.sh'
+  - 'tools/agent/prompts/review-spec-test.md'
+  - 'tools/guard/lib/red-check.test.ts'
+  - 'tools/guard/lib/red-check.ts'
+  - 'tools/guard/red-check.ts'
+  - 'tools/lib/task-file.test.ts'
+  - 'tools/lib/task-file.ts'
+  - 'tools/ops/README.md'
+  - 'tools/ops/brief.test.ts'
+  - 'tools/ops/brief.ts'
+  - 'tools/ops/handoff.test.ts'
+  - 'tools/ops/handoff.ts'
+  - 'tools/ops/state.test.ts'
+  - 'tools/ops/state.ts'
+  - 'tools/ops/status.ts'
+  - 'tools/ops/task.ts'
+  - 'tools/ops/verify-container.sh'
+  - 'tools/ops/verify-container.test.ts'
+impl: claude
+tester: none
+accept:
+  - 'pnpm test:tools'
+  - 'pnpm verify:fast'
+modify_existing:
+  - file: 'test/spec/ci/modify-existing-support/parse.test.ts'
+    test: '[CT-06zzzzzi#9] reason, br, ruling, note, overturned and basis of a support entry are checked as for a block entry'
+    reason: ruling_correction
+    overturned: D10-1662
+    basis: '规划/11 §7.3 第 30 项'
+    note: '负责人 2026-12-28 同意取消新裁定编号。省略字段可以通过，显式空值和非法编号仍拒绝，原有原因、规则依据和说明继续逐项核验。'
+status: done

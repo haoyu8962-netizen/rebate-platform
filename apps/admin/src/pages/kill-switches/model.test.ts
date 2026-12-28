@@ -126,22 +126,6 @@ it('[AC-F1-10kd-UNIT#7] 进店、销量、店铺评分、券结束时间与商�
   expect(groupOf('detail.jd_plus_note.enabled')).toBe(0);
 });
 
-it('[AC-B1-38-ADMIN-unit#7] 营销活动开关按平台有中文名与开关两向的说明，归「结算、找回与其他」', () => {
-  for (const [prefix, kind] of [
-    ['campaign.collect.enabled', 'campaignCollect'],
-    ['campaign.open.enabled', 'campaignOpen'],
-  ] as const) {
-    const key = `${prefix}.jd`;
-    const label = platformName('jd');
-    expect(nameOf(key)).toBe(t.patternNames[kind](label));
-    expect(changeImpact(row(key, true, false), false)).toBe(t.patternImpacts[kind](label));
-    expect(changeImpact(row(key, false, false), true)).toBe(t.startPatternImpacts[kind](label));
-    expect(groupOf(key)).toBe(3);
-  }
-  expect(nameOf('campaign.remind.enabled')).toBe(t.names['campaign.remind.enabled']);
-  expect(impactOf('campaign.remind.enabled')).toBe(t.impacts['campaign.remind.enabled']);
-});
-
 it('[AC-F1-08czg-UNIT#1] 收款渠道开关名嵌入字典全称，字典没有的渠道与平台显示编码', () => {
   const alipay = dictionary['admin_dict.pay_channel.alipay'];
   expect(alipay).toBeTruthy();

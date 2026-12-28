@@ -1,0 +1,88 @@
+{
+  "task": "B2-03zc",
+  "spec_ref": "7ba83995f4c8374b0729237294fbfff485012c38",
+  "spec_commit": "7627fc166dc15cae608543349bb8542a8a0a14dc",
+  "red_tests": [
+    "test/spec/commission/version-no-seeded/list.int.test.ts > [AC-B2-03zc#4] 全新库上后台分佣规则列表回 200、code 0，第一项是版本号 1 的占位版本",
+    "test/spec/commission/version-no-seeded/migration.int.test.ts > [AC-B2-03zc#3] 多个 App 的空号按各自最大号往后、按 created_at 顺序补上，已有的号不变",
+    "test/spec/commission/version-no-seeded/migration.int.test.ts > [AC-B2-03zc#3] 同一 App 里 created_at 相同的空号也各有各的号",
+    "test/spec/commission/version-no-seeded/migration.int.test.ts > [AC-B2-03zc#3] 补号只写 version_no：版本的其他列、比例与预留表一字不变",
+    "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#1] 全新库先迁移后种子：每个版本都有版本号，占位版本是 1",
+    "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#1] 种子重复执行，中间又有了新草稿，版本号与全部内容不变",
+    "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#2] couli 已有占用 1 的版本而没有占位版本：种子不报错、不丢占位版本、号不重复",
+    "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#2] couli 的号有空档且最大号属于已删草稿：占位版本接在最大号之后，不受别的 App 影响"
+  ],
+  "risk_note": "B2-03zc (BR-CALC-22, BR-CALC-11; assigned by the owner 2026-12-26). The placeholder commission rule version of a new database had no version_no and the admin list of rule versions answered 500. Seed 0002 names the number; migration 0170 numbers the rows already written, under the advisory lock drafting takes. Only version_no is written: no ratio, reserve, status or effective time, so no order is split differently. The branch was moved onto main 354e36340; the implementation and the rule tests are unchanged by the move. The commit before this file merges the previous head only to keep it as an ancestor (its tree is that of its first parent). Known, not blocking: seed 0002 run for the first time on a database without the placeholder version, while a draft is being created in the console, can take the same number and fail as a whole (S2 of the money review). Not done: no run against the test environment or production data.",
+  "runs": [
+    {
+      "mode": "container",
+      "script": "red",
+      "exit_code": 0,
+      "commit": "7627fc166dc15cae608543349bb8542a8a0a14dc",
+      "tree": "0debd9ccb2527b3ee654ca5adc6ba5c7abc883d7",
+      "prop_seed": 20261001,
+      "prop_runs": null,
+      "started_at": "2026-12-28T06:57:14Z",
+      "finished_at": "2026-12-28T06:59:03Z",
+      "red_tests": [
+        "test/spec/commission/version-no-seeded/list.int.test.ts > [AC-B2-03zc#4] 全新库上后台分佣规则列表回 200、code 0，第一项是版本号 1 的占位版本",
+        "test/spec/commission/version-no-seeded/migration.int.test.ts > [AC-B2-03zc#3] 多个 App 的空号按各自最大号往后、按 created_at 顺序补上，已有的号不变",
+        "test/spec/commission/version-no-seeded/migration.int.test.ts > [AC-B2-03zc#3] 同一 App 里 created_at 相同的空号也各有各的号",
+        "test/spec/commission/version-no-seeded/migration.int.test.ts > [AC-B2-03zc#3] 补号只写 version_no：版本的其他列、比例与预留表一字不变",
+        "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#1] 全新库先迁移后种子：每个版本都有版本号，占位版本是 1",
+        "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#1] 种子重复执行，中间又有了新草稿，版本号与全部内容不变",
+        "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#2] couli 已有占用 1 的版本而没有占位版本：种子不报错、不丢占位版本、号不重复",
+        "test/spec/commission/version-no-seeded/seeds.int.test.ts > [AC-B2-03zc#2] couli 的号有空档且最大号属于已删草稿：占位版本接在最大号之后，不受别的 App 影响"
+      ],
+      "expected": [
+        "test/spec/commission/version-no-seeded/list.int.test.ts",
+        "test/spec/commission/version-no-seeded/migration.int.test.ts",
+        "test/spec/commission/version-no-seeded/seeds.int.test.ts"
+      ],
+      "reports": [
+        {
+          "path": "out/spec-int.json",
+          "sha256": "34b3726bdf7883dc682b9972f10842e6dc543290e25e609c8bb14bbc2579cdff"
+        }
+      ],
+      "typecheck": {
+        "exit_code": 0,
+        "errors": []
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 1,
+      "note": "Run by the orchestrating session through tools/agent/codex-run.sh review at 637564d9a (CODEX_REVIEW_EFFORT=low, read only, no test run by the reviewer); implementation by a Claude session. Pass with one S2 (the seed's number race above). It reviewed the migration under its former number 0169; since then the file was renamed to 0170 without a change of content, and one comment of the seed and one path of the ledger follow the number."
+    }
+  ],
+  "spec_test_review": {
+    "reviewer": "codex",
+    "engine": "codex",
+    "model": "gpt-6.3-astra",
+    "rounds": 3,
+    "last_verdict": "pass",
+    "note": "Rule tests: first round by a Claude subagent sent by the implementing session without its conversation and told not to read the implementation patch, rounds 2 and 3 by tools/agent/claude-run.sh (claude-opus-5-6). Reviewed by Codex, run by the orchestrating session. Round 1 at 637564d9a: fail, two S1 (numbering must leave effective_from alone; the seed's two instants). Round 2 at 947d81c28: pass. Round 3 at 2f6207afa: pass, only the migration number 0169 to 0170 changed. The rule tests at the spec commit are byte for byte those of 2f6207afa. Open S2, tracked apart: a revoked row whose effective time differs from its creation time is not compared column by column."
+  },
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "47da461317139f01dff2e65dcd8d5be805ccd606",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}

@@ -231,11 +231,6 @@ export interface LinkOpenAuthorizationInput {
   readonly traceId: string;
   /** The open's transaction: a state issued here commits or rolls back with the open. */
   readonly executor: Kysely<DB>;
-  /**
-   * B1-38: owner.link is not registered (a campaign venue's entry registers its link only once it
-   * is let through), so a state issued here is bound to no link. Absent on every open.
-   */
-  readonly linkless?: true;
 }
 
 /** What admission is judged by: the link's app and platform, before a link is registered too. */

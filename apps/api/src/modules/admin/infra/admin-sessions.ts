@@ -21,7 +21,9 @@ export interface SessionRecord {
   /**
    * Last second-factor verification of this session (the login second step, or any successful
    * sudo / strict step-up), epoch milliseconds by the Clock: the start of the sudo window
-   * (BR-ID-34 「sudo 窗口」). Absent on a record written before it existed (no window).
+   * (BR-ID-34 「sudo 窗口」). 0: a password-only login, no second factor yet, so no window until a
+   * step-up passes. Absent only on a record written before the field existed; the gate then counts
+   * the window from the session's issuance, so a login must never leave it out.
    */
   readonly secondFactorAtMs?: number;
 }

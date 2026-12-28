@@ -55,7 +55,7 @@ function raw(data: unknown) {
     .replaceAll('"' + id + '"', id)
     .replaceAll('"' + material + '"', material);
 }
-function page(platform: Platform, items: Row[]) {
+function page(platform: Platform, items: Row[], total?: number) {
   if (platform === 'jd')
     return tb.response({
       jd_union_open_activity_query_responce: {
@@ -68,7 +68,7 @@ function page(platform: Platform, items: Row[]) {
       ? tb.envelope(items)
       : {
           tmc_aty_list_response: {
-            total: items.length === 50 ? 1000 : items.length,
+            total: total ?? (items.length === 50 ? 1000 : items.length),
             tmc_aty_vo_list: items,
           },
         };
@@ -282,10 +282,12 @@ it('[AC-B1-38#32] 满页后的短页仍收录新活动，标题去空白后截�
     const h = fixture(platform);
     const name = platform === 'taobao' ? 'activityName' : 'name';
     const tail = { ...numbered(platform, 101), [name]: '  ' + '甲'.repeat(101) };
+    const first = full(platform);
+    const total = first.length + 1;
     h.transport
       .mockResolvedValue(page(platform, []))
-      .mockResolvedValueOnce(page(platform, full(platform)))
-      .mockResolvedValueOnce(page(platform, [tail]));
+      .mockResolvedValueOnce(page(platform, first, total))
+      .mockResolvedValueOnce(page(platform, [tail], total));
     expect(await h.run()).toContainEqual(
       expect.objectContaining({ activityId: '101', title: '甲'.repeat(100) }),
     );
@@ -302,4 +304,14 @@ it('[AC-B1-38#33] 京东活动摘要和规则超长时分别保留前五百和�
       page('jd', [{ ...rows.jd, advantage: summary + '尾', content: rules + '尾' }]),
     );
   expect(await h.run()).toEqual([expect.objectContaining({ activityId: id, summary, rules })]);
+});
+
+// 首页缺少 data 时，不能将响应当作空列表。
+it('[AC-B1-38#35] 淘宝大淘客活动列表首页缺少数据字段时整次采集失败', async () => {
+  const h = fixture('taobao');
+  const missing = tb.envelope();
+  delete missing.data;
+  h.transport.mockResolvedValue(tb.response(missing));
+  await expect(h.run()).rejects.toBeInstanceOf(UnionError);
+  expect(h.transport).toHaveBeenCalledTimes(1);
 });

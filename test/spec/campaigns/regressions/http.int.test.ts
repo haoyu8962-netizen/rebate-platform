@@ -1,5 +1,6 @@
 import { createTestDatabase } from '@couli/db/testing';
 import { afterEach, expect, it, vi } from 'vitest';
+import { readCampaignStartingPlannedAt } from '../../../../apps/api/src/modules/notification/application/campaign-starting-message.ts';
 import * as reminders from '../../../../apps/api/src/modules/catalog/campaigns/reminders.ts';
 import { fixture as http } from '../../catalog/favorites-route/kit.ts';
 import { member } from '../../notification/balance-corrected/db-kit.ts';
@@ -21,7 +22,12 @@ afterEach(async () => {
 async function setup() {
   const f = await fixture(db());
   // Keep the HTTP kit's real guards and controller, supplying the real service on our test DB.
-  const service = reminders.createCampaignReminders({ db: db(), clock, config: f.config });
+  const service = reminders.createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db: db(),
+    clock,
+    config: f.config,
+  });
   vi.spyOn(reminders, 'createCampaignReminders').mockReturnValue(service);
   server = await http();
   const headers = { 'x-app-id': f.appId };

@@ -6,7 +6,10 @@ import {
   createCampaignReminderScan,
   type CampaignReminderScanOptions,
 } from '../../../../apps/api/src/modules/catalog/campaigns/reminders.ts';
-import { recordCampaignStartingMessage as record } from '../../../../apps/api/src/modules/notification/application/campaign-starting-message.ts';
+import {
+  recordCampaignStartingMessage as record,
+  readCampaignStartingPlannedAt,
+} from '../../../../apps/api/src/modules/notification/application/campaign-starting-message.ts';
 import { useDb } from '../catalog/kit.ts';
 import { fixture, at, clock, now } from '../reminders/kit.ts';
 
@@ -174,7 +177,12 @@ it('[AC-B1-38#314] 隐藏一条释放一个名额，再达一百条可见提醒�
     .set({ hidden_reason: 'admin' })
     .where('id', '=', ids[0]!)
     .execute();
-  const service = createCampaignReminders({ db: db(), clock, config: f.config });
+  const service = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db: db(),
+    clock,
+    config: f.config,
+  });
   const set = (id: string) => service.set(f.appId, f.userId, id);
   const next = await f.campaign();
   expect(await set(next)).toMatchObject({ campaign_id: next });
@@ -183,5 +191,23 @@ it('[AC-B1-38#314] 隐藏一条释放一个名额，再达一百条可见提醒�
     data: { reason: 'reminder_limit' },
   });
   expect((await service.list(f.appId, f.userId)).items).toHaveLength(100);
-  expect(await f.pending()).toHaveLength(101);
+  const pending = await f.pending();
+  expect(pending).toHaveLength(100);
+  expect(pending.map((r) => r.campaign_id).sort()).toEqual([...ids.slice(1), next].sort());
+});
+
+it('[AC-B1-38#220] 写错品牌的提醒不可出现在本人列表，也不得把其他品牌活动发给本人', async () => {
+  const f = await setup(1);
+  await db().deleteFrom('campaign_reminders').where('app_id', '=', f.appId).execute();
+  const wrong = await f.campaign(5, 'other_' + f.appId);
+  await f.seed([wrong]);
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db: db(),
+    clock,
+    config: f.config,
+  });
+  expect((await api.list(f.appId, f.userId)).items).toEqual([]);
+  await f.run();
+  expect((await f.messages()).inbox).toEqual([]);
 });

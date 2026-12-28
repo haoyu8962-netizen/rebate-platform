@@ -22,7 +22,7 @@ import type { TaskState } from './state.ts';
  * (ops/approvals.yaml id 300): every task is listed, a longer handoff only gets a notice.
  */
 export const ADVISED_HANDOFF_LINES = 40;
-const BLANK = '<由编排会话填写>';
+const BLANK = '<由主会话填写>';
 
 export type SpecPosition =
   { known: true; behind: number; onMain: boolean } | { known: false; reason: string };
@@ -179,7 +179,7 @@ function main(argv: string[]): number {
   const notice = handoffLengthNotice(res.text);
   if (notice !== null) console.error(notice);
   console.error(
-    '交接已生成；第 2、3、5、6 节与表里的空格由编排会话补写。写之前先落盘在途状态、写入批准记录、释放编排锁（模板开头三件事）。',
+    '交接已生成；第 2、3、5、6 节与表里的空格由负责该任务的主会话补写。写之前先落盘在途状态、写入批准记录、释放编排锁（模板开头三件事）。',
   );
   console.log(res.current);
   console.log(res.copy);

@@ -11,7 +11,6 @@
 // listOrders（B1-04zb）的时间窗、游标与映射在 orders.ts；每次调用取一页，每页都单独经配额治理。
 // searchItems / getItem / resolveLink（B1-04zc）的参数、游标、选券与映射在 goods.ts，经 request 走
 // goods.query；内层 code 按端口细分（201 空结果、202 分页上限，410、411 识别不了）。
-// listActivities / convertActivity（B1-38）的参数与映射在 activity.ts。
 import type { Clock } from '../../../platform/index.ts';
 import {
   type ActivityConvertReq,
@@ -35,24 +34,8 @@ import {
   type UnionItemDetail,
   type UnionOrder,
 } from '../../domain/types.ts';
-import { uniqueActivities } from '../activity-fields.ts';
 import { collectOrderRows } from '../order-row.ts';
 import type { ArchiveContext, UnionTransport, UnionTransportResponse } from '../replay.ts';
-import {
-  jdActivityDays,
-  jdActivityReq,
-  jdActivityRows,
-  jdVenueCodeReq,
-  JD_ACTIVITY_INNER_CODES,
-  JD_ACTIVITY_KEYS,
-  JD_ACTIVITY_MAX_PAGES_PER_DAY,
-  JD_ACTIVITY_PAGE_SIZE,
-  JD_ACTIVITY_QUERY,
-  JD_VENUE_INNER_CODES,
-  JD_VENUE_WARN_CODES,
-  mapJdActivity,
-  mapJdVenueLink,
-} from './activity.ts';
 import {
   JD_DETAIL_INNER_CODES,
   JD_GOODS_KEYS,
@@ -471,68 +454,21 @@ export class JdUnionAdapter implements UnionAdapter {
   }
 
   /** B1-38 (BR-WATCH-22): the venues the union lists now. */
-  async listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
-    const rows: unknown[] = [];
-    for (const day of jdActivityDays(this.#clock.now())) {
-      for (let page = 1; page <= JD_ACTIVITY_MAX_PAGES_PER_DAY; page += 1) {
-        const found = await this.#activityPage(day, page, ctx);
-        rows.push(...found);
-        if (found.length < JD_ACTIVITY_PAGE_SIZE) break;
-      }
-    }
-    return uniqueActivities(rows, mapJdActivity);
-  }
-
-  /** activity.query 的一页，经 ctx.gateUpstream 单独计量（同 #fetchOrders）。 */
-  #activityPage(day: string, page: number, ctx: CallCtx): Promise<readonly unknown[]> {
-    const appId = ctx?.appId;
-    const send = async (signal: AbortSignal | undefined): Promise<readonly unknown[]> => {
-      try {
-        return jdActivityRows(
-          await this.request(
-            JD_ACTIVITY_QUERY,
-            { activityReq: jdActivityReq(day, page) },
-            {
-              ...JD_ACTIVITY_KEYS,
-              innerCodes: JD_ACTIVITY_INNER_CODES,
-              ...(signal === undefined ? {} : { signal }),
-              ...(typeof appId === 'string' ? { archive: { appId, kind: 'query' } } : {}),
-            },
-          ),
-        );
-      } catch (error) {
-        // 只有 1002003（未查询到数据）映射成这个码。
-        if (error instanceof UnionError && error.code === 'item_unavailable') return [];
-        throw error;
-      }
-    };
-    const gate = ctx?.gateUpstream;
-    return gate === undefined ? send(ctx?.signal) : gate(send);
+  listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
+    void ctx;
+    throw new Error('NotImplemented');
   }
 
   /** B1-38 (BR-ATTR-05, BR-ATTR-29): one venue's promotion link of the server-built identity. */
-  async convertActivity(
+  convertActivity(
     req: ActivityConvertReq,
     identity: UnionIdentity,
     ctx: CallCtx,
   ): Promise<ActivityConvertResult> {
-    const siteId = this.#siteId;
-    if (typeof siteId !== 'string' || siteId.trim() === '') throw unimplemented('convertActivity');
-    const promotionCodeReq = jdVenueCodeReq(req, identity, siteId);
-    const appId = ctx?.appId;
-    const signal = ctx?.signal;
-    const inner = await this.request(
-      JD_PROMOTION_COMMON_GET,
-      { promotionCodeReq },
-      {
-        ...JD_PROMOTION_KEYS,
-        innerCodes: JD_VENUE_INNER_CODES,
-        warnCodes: JD_VENUE_WARN_CODES,
-        ...(signal === undefined ? {} : { signal }),
-        ...(typeof appId === 'string' ? { archive: { appId, kind: 'convert' } } : {}),
-      },
-    );
-    return mapJdVenueLink(inner);
+    void req;
+    void identity;
+    void ctx;
+    throw new Error('NotImplemented');
   }
 
   /**

@@ -64,7 +64,6 @@ import { canReadAdjustments, canReadWriteoffs } from './pages/adjustments/model.
 import { AdminsPage } from './pages/admins/index.ts';
 import { AgentTracesPage, overdueOf } from './pages/agent-traces/index.ts';
 import { APP_VERSIONS_MENU_ID, AppVersionsPage, editTargetOf } from './pages/app-versions/index.ts';
-import { CAMPAIGNS_PATH, CampaignsPage } from './pages/campaigns/index.ts';
 import { ClaimReviewPage, ClaimsPage } from './pages/claims/index.ts';
 import { AuditLogDetailPage, AuditLogsPage } from './pages/audit-logs/index.ts';
 import { ConfigCenterPage } from './pages/config-center/index.ts';
@@ -119,7 +118,6 @@ import {
 } from './resources/index.ts';
 import type { AdminShellOptions } from './shell-options.ts';
 import { appVersionsTexts } from './texts/app-versions.ts';
-import { campaignsTexts } from './texts/campaigns.ts';
 import { claimsTexts } from './texts/claims.ts';
 import { auditLogsTexts } from './texts/audit-logs.ts';
 import { exportsTexts } from './texts/exports.ts';
@@ -219,9 +217,6 @@ const UNIONS_MENU_ID = 'unions';
 const CONFIG_MENU_ID = 'config';
 /** 邀请奖励发放记录: no sidebar item; a subpage of 配置中心 (reached from its invite group). */
 const INVITE_REWARDS_ROUTE = 'invite-rewards';
-const PAGES_MENU_ID = 'pages';
-/** 营销活动: no sidebar item; a subpage of 首页配置 (reached from its header button). */
-const CAMPAIGNS_ROUTE = CAMPAIGNS_PATH.slice(1);
 /** 联盟 OAuth 回调页: no sidebar item; a subpage of 联盟账号与推广位 (the union redirects here). */
 const UNION_CALLBACK_ROUTE = 'unions/oauth-callback';
 
@@ -244,7 +239,6 @@ function menuIdOfPath(path: string): string {
   if (auditLogIdOf(path) !== undefined || path === EXPORTS_ROUTE) return AUDIT_LOGS_MENU_ID;
   if (path === UNION_CALLBACK_ROUTE) return UNIONS_MENU_ID;
   if (path === INVITE_REWARDS_ROUTE) return CONFIG_MENU_ID;
-  if (path === CAMPAIGNS_ROUTE) return PAGES_MENU_ID;
   if (path === AGENT_REPORTS_ROUTE) return AGENT_TRACES_MENU_ID;
   if (claimIdOf(path) !== undefined) return CLAIMS_MENU_ID;
   if (orderIdOf(path) !== undefined) return ORDERS_MENU_ID;
@@ -816,8 +810,6 @@ function ShellFrame({
   const unionCallback = path === UNION_CALLBACK_ROUTE;
   // 邀请奖励发放记录 (/invite-rewards) is a subpage of 配置中心 (sidebar, crumbs).
   const inviteRewardsRoute = path === INVITE_REWARDS_ROUTE;
-  // 营销活动 (/campaigns) is a subpage of 首页配置 (sidebar, crumbs).
-  const campaignsRoute = path === CAMPAIGNS_ROUTE;
   // The workbench card's /agent/reports belongs to AI 助手记录 (sidebar, crumbs).
   const agentReportsRoute = path === AGENT_REPORTS_ROUTE;
   const menuId =
@@ -851,7 +843,6 @@ function ShellFrame({
   if (match !== undefined && withdrawalId !== undefined) subpage = withdrawalsTexts.detail.crumb;
   if (match !== undefined && unionCallback) subpage = unionsTexts.callback.crumb;
   if (match !== undefined && inviteRewardsRoute) subpage = inviteRewardsTexts.crumb;
-  if (match !== undefined && campaignsRoute) subpage = campaignsTexts.title;
   if (match !== undefined && appVersionEdit) subpage = appVersionsTexts.editor.crumb;
   if (match !== undefined && settleBillId !== undefined) subpage = settleBillsTexts.detail.crumb;
   if (match !== undefined && payOrderId !== undefined) subpage = payOrdersTexts.detail.crumb;
@@ -951,8 +942,6 @@ function ShellFrame({
     } else if (match !== undefined && inviteRewardsRoute) {
       // Read only; fund.view reads, otherwise the page says so and sends nothing.
       content = <InviteRewardsPage access={access} />;
-    } else if (match !== undefined && campaignsRoute) {
-      content = <CampaignsPage access={access} />;
     } else if (match !== undefined && unionCallback) {
       // The union's OAuth redirect: posts state and code (or error) once, then shows the result.
       content = <UnionOAuthCallbackPage access={access} clock={options.clock} />;

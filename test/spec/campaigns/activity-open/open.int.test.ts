@@ -305,3 +305,40 @@ it('[AC-B1-38#30] 拼多多归因取本人自购参数和绑定账号推广位�
     else expect(identity).not.toHaveProperty('custom_parameters.lk');
   }
 });
+
+// 只按键或按设备复用幂等结果，会把甲的会场链接和返利归属交给乙。
+it('[AC-B1-38#34] 同设备换用户后同键进入同一会场，按乙的绑定重新转链并分别登记', async () => {
+  const f = await fixture();
+  await f.bind('active', f.a, 'rel-A');
+  await f.bind('active', f.b, 'rel-B', await f.addAccount());
+  const secondUrl = urls.taobao + '-b';
+  f.convert.mockResolvedValueOnce({ url: urls.taobao }).mockResolvedValueOnce({ url: secondUrl });
+  expect(await f.open()).toMatchObject({
+    status: 200,
+    envelope: { code: 0, data: { jump: { primary: { value: urls.taobao } } } },
+  });
+  f.opener(f.b);
+  const second = await f.open();
+  expect(second).toMatchObject({
+    status: 200,
+    envelope: { code: 0, data: { jump: { primary: { value: secondUrl } } } },
+  });
+  expect(f.convert).toHaveBeenCalledTimes(2);
+  expect(f.convert.mock.calls[1]![1].claims).toMatchObject({
+    userId: f.b,
+    relationId: 'rel-B',
+    promotionSlot: SECOND_PID.self_buy,
+  });
+  const links = await f.db
+    .selectFrom('links')
+    .select(['user_id', 'entry_source', 'sub_scene'])
+    .where('app_id', '=', f.appId)
+    .execute();
+  expect(links).toHaveLength(2);
+  for (const user_id of [f.a, f.b])
+    expect(links).toContainEqual({
+      user_id,
+      entry_source: 'campaign',
+      sub_scene: f.input.campaignId,
+    });
+});

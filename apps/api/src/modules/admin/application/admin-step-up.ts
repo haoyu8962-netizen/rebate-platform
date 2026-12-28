@@ -17,6 +17,8 @@
 //     issues a step_up_token bound to the account and the admin session (5 minutes; the method is
 //     stored as a record only — the token serves any sudo or strict operation) and restarts the
 //     session's sudo window (BR-ID-34 「sudo 窗口」).
+//     A caller whose step-up is waived (login second step off for the account) needs no token; a
+//     wrong code from it still counts towards the lock, as any other (BR-ID-34 「锁定照旧」).
 //   me: the account, its permission points (every point for a super admin) with their step-up
 //     annotation, and its verify phone masked (BR-ID-33) or null.
 //
@@ -69,6 +71,8 @@ export interface AdminCaller {
   readonly adminId: string;
   readonly sessionId: string;
   readonly ip: string | null;
+  /** The admin entry waived the step-up for this request (./admin-check.ts); absent: it did not. */
+  readonly stepUpWaived?: boolean;
 }
 
 export type SendStepUpSmsResult =
@@ -102,6 +106,10 @@ export interface AdminMe {
       readonly tier: AdminStepUpTier;
     }[];
   }[];
+  /** Only while the login second step is off for the account; never false. */
+  readonly two_factor_off?: true;
+  /** Only while sudo / strict operations of the account run without a token; never false. */
+  readonly step_up_waived?: true;
 }
 
 export type AdminMeResult = { readonly code: 0; readonly me: AdminMe } | { readonly code: 10001 };
@@ -153,7 +161,10 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
   const hashOf = (caller: AdminCaller, code: string): string =>
     crypto.blindIndex(code, codeContext(caller));
 
-  /** A wrong code: one more consecutive failure (F1-06k counter); still 20002 when it locks. */
+  /**
+   * A wrong code: one more consecutive failure (F1-06k counter); still 20002 when it locks. A
+   * caller whose step-up is waived is counted like any other (BR-ID-34 「锁定照旧」).
+   */
   const wrongCode = async (account: AdminAccount, caller: AdminCaller): Promise<StepUpResult> => {
     await accounts.recordFailure(account, (until) => ({
       action: ADMIN_AUTH_AUDIT.locked,
@@ -310,6 +321,10 @@ export function createAdminStepUpService(deps: AdminStepUpDeps): AdminStepUpServ
               item.tier === null ? [] : [{ operation: item.operation, tier: item.tier }],
             ),
           })),
+          // One policy result (loginSecondFactorOff) decides both.
+          ...(caller.stepUpWaived === true
+            ? { two_factor_off: true as const, step_up_waived: true as const }
+            : {}),
         },
       };
     },

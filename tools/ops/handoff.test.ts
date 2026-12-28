@@ -83,14 +83,14 @@ it('fills the computable parts and leaves the judgement sections blank', () => {
     `- \`SPEC_REF\`：${REF}（已是规划仓库 main 最新；按本地 origin/main，未 fetch）`,
     '## 1. 正在进行、无法从台账看出的事',
     '| 任务 | 做到哪一步 | 下一步 | 注意 |',
-    '| B2-01a | review（实现 2 次，规则测试评审 1 轮，代码评审 0 轮） | <由编排会话填写> | 上一轮失败输出：/runs/B2-01a/verify/2/log.txt；后台进程 4242 |',
-    '## 2. 未决判断\n\n<由编排会话填写>',
-    '## 3. 坑\n\n<由编排会话填写>',
+    '| B2-01a | review（实现 2 次，规则测试评审 1 轮，代码评审 0 轮） | <由主会话填写> | 上一轮失败输出：/runs/B2-01a/verify/2/log.txt；后台进程 4242 |',
+    '## 2. 未决判断\n\n<由主会话填写>',
+    '## 3. 坑\n\n<由主会话填写>',
     '## 4. 等负责人的事',
     '| 事项 | 类别（规划/11 §7.1） | 提出时间 | 被它卡住的任务 |',
-    '| <由编排会话填写> | <由编排会话填写> | 2026-10-01 10:00 | B2-03 |',
-    '## 5. 下一个会话先做什么\n\n<由编排会话填写>',
-    '## 6. 本次改了哪些规则类文件\n\n<由编排会话填写>',
+    '| <由主会话填写> | <由主会话填写> | 2026-10-01 10:00 | B2-03 |',
+    '## 5. 下一个会话先做什么\n\n<由主会话填写>',
+    '## 6. 本次改了哪些规则类文件\n\n<由主会话填写>',
   ];
   const positions = marks.map((m) => text.indexOf(m));
   expect(positions.filter((p) => p < 0)).toEqual([]);
@@ -118,8 +118,8 @@ it('describes the lock and a SPEC_REF that fell behind', () => {
     }),
   );
   expect(text).toContain('- 编排锁：由 pid 777（tick） 持有至 2026-10-02 12:20');
-  expect(text).toContain('落后规划仓库 main 3 个提交；按本地 origin/main，原因：<由编排会话填写>');
-  expect(text).toContain('| — | 没有在途任务 | <由编排会话填写> | — |');
+  expect(text).toContain('落后规划仓库 main 3 个提交；按本地 origin/main，原因：<由主会话填写>');
+  expect(text).toContain('| — | 没有在途任务 | <由主会话填写> | — |');
   expect(text).toContain('| — | — | — | 没有 ask 状态的任务 |');
   // 31 lines of frame plus one placeholder row per table.
   expect(lineCount(text)).toBe(33);

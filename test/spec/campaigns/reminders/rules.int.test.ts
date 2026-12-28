@@ -3,6 +3,7 @@ import { createDb, destroyDb, type DB } from '@couli/db';
 import { createTestDatabase, type TestDatabase } from '@couli/db/testing';
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { readCampaignStartingPlannedAt } from '../../../../apps/api/src/modules/notification/application/campaign-starting-message.ts';
 import {
   createCampaignReminders,
   deleteCampaignRemindersForUser,
@@ -28,6 +29,7 @@ it('[AC-B1-38#202] 缺配置、关闭、字符串真值或读取失败都先于�
   const id = await f.campaign();
   for (const value of [null, false, 'true', new Error('读取失败')]) {
     const api = createCampaignReminders({
+      sent: readCampaignStartingPlannedAt,
       db,
       clock,
       config: {
@@ -48,7 +50,12 @@ it('[AC-B1-38#202] 缺配置、关闭、字符串真值或读取失败都先于�
 
 it('[AC-B1-38#203] 满额时先判不存在、跨应用或隐藏，再判已开始，最后才拒绝新增', async () => {
   const f = await fixture(db);
-  const api = createCampaignReminders({ db, clock, config: f.config });
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: f.config,
+  });
   const set = (id: string) => api.set(f.appId, f.userId, id);
   const ids = await f.campaigns(100);
   await f.seed(ids);
@@ -77,7 +84,12 @@ it('[AC-B1-38#204] 不足十分钟立即提醒，满百后重复设置保留原�
   const f = await fixture(db);
   const id = await f.campaign(5);
   let instant = now;
-  const api = createCampaignReminders({ db, clock: { now: () => instant }, config: f.config });
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock: { now: () => instant },
+    config: f.config,
+  });
   const first = await api.set(f.appId, f.userId, id);
   expect(first.campaign_id).toBe(id);
   expect(new Date(first.remind_at)).toEqual(now);
@@ -91,7 +103,12 @@ it('[AC-B1-38#204] 不足十分钟立即提醒，满百后重复设置保留原�
 it('[AC-B1-38#205] 同一用户剩一个名额时并发设置不同活动仅一个成功', async () => {
   const f = await fixture(db);
   await f.seed(await f.campaigns(99));
-  const api = createCampaignReminders({ db, clock, config: f.config });
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: f.config,
+  });
   const results = await Promise.allSettled(
     (await f.campaigns(5)).map((id) => api.set(f.appId, f.userId, id)),
   );
@@ -117,7 +134,12 @@ it('[AC-B1-38#206] 关停后仍可按开始时间和活动编号列出本人可�
   const peer = await f.seed([early], randomUUID());
   const elsewhere = await f.seed([await f.campaign(20, other)], f.userId, other);
   const configValue = vi.fn(async () => null);
-  const api = createCampaignReminders({ db, clock, config: { configValue } });
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: { configValue },
+  });
   const { items } = await api.list(f.appId, f.userId);
   expect(items.map((i) => i.campaign.campaign_id)).toEqual([early, ...ids]);
   expect(items.map((i) => new Date(i.remind_at))).toEqual([at(10), at(20), at(20)]);
@@ -151,11 +173,46 @@ it('[AC-B1-38#216] 其他用户和其他应用满额不占本人名额，正常�
   await f.seed(await f.campaigns(100), randomUUID());
   await f.seed(await f.campaigns(100, 30, other), f.userId, other);
   const id = await f.campaign(30);
-  const api = createCampaignReminders({ db, clock, config: f.config });
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: f.config,
+  });
   const result = await api.set(f.appId, f.userId, id);
   expect(result.campaign_id).toBe(id);
   expect(new Date(result.remind_at)).toEqual(at(20));
   expect(
     (await f.pending()).filter((row) => row.user_id === f.userId).map((row) => row.campaign_id),
   ).toEqual([id]);
+});
+
+// 抓住按原始行数拒绝新增，或满额时误删有效提醒腾位的实现。
+it('[AC-B1-38#219] 百条有效提醒时拒绝新增，改期已结束的活动在扫描前就释放名额', async () => {
+  const f = await fixture(db);
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: f.config,
+  });
+  const ids = await f.campaigns(100);
+  await f.seed(ids);
+  const next = await f.campaign();
+  const before = await f.pending();
+  await expect(api.set(f.appId, f.userId, next)).rejects.toMatchObject({
+    code: 30149,
+    data: { reason: 'reminder_limit' },
+  });
+  expect(await f.pending()).toEqual(before);
+
+  await db
+    .updateTable('campaigns')
+    .set({ start_at: at(-60), end_at: at(-1) })
+    .where('id', '=', ids[0]!)
+    .execute();
+  expect((await api.set(f.appId, f.userId, next)).campaign_id).toBe(next);
+  expect((await f.pending()).map((row) => row.campaign_id).sort()).toEqual(
+    [...ids.slice(1), next].sort(),
+  );
 });

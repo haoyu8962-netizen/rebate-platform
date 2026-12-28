@@ -13,8 +13,6 @@ import {
   isRegisteredPlatform,
   isServerIdentity,
   UnionError,
-  type ActivityConvertReq,
-  type ActivityConvertResult,
   type BindReq,
   type BindResult,
   type CallCtx,
@@ -36,7 +34,6 @@ import {
   type ResolvedLink,
   type SearchQuery,
   type TimeWindow,
-  type UnionActivity,
   type UnionAdapter,
   type UnionEndpoint,
   type UnionEnvironment,
@@ -52,8 +49,6 @@ import {
   type TaobaoPromotion,
 } from '../../domain/taobao-price.ts';
 import { normalizeItemImages, type ItemImages } from '../../domain/item-images.ts';
-import { shiftInstant, wireInstant } from '../activity-fields.ts';
-import { taobaoTimestamp } from '../taobao/sign.ts';
 import { DemoOrderStream, type DemoOrderStreamOptions } from './demo-order-stream.ts';
 
 /** Internal demo scenarios in CallCtx.scenario; never vendor response codes or payloads.
@@ -154,10 +149,6 @@ const DEMO_CHANNEL_CATEGORIES: readonly ChannelRankingCategory[] = Object.freeze
     { categoryId: 'demo-cat-3', name: '演示类目 三' },
   ].map((category) => Object.freeze(category)),
 );
-/** B1-38: start days of the demo activities, relative to today (Beijing), and their length. */
-const DEMO_ACTIVITY_START_DAYS = [-1, 1, 3];
-const DEMO_ACTIVITY_DAYS = 3;
-const DEMO_ACTIVITY_TARGET = /^demo:(\d{4}-\d{2}-\d{2})$/;
 /** B1-22p: same page bound as the ranking port. */
 const DEMO_RANKING_MAX_PAGE_SIZE = 50;
 
@@ -436,58 +427,6 @@ export class DemoUnionAdapter implements UnionAdapter {
       claims.relationId ?? '',
     ]).slice(0, 20);
     return Object.freeze({ kind: 'url', url: `${this.#link(entry)}?ref=${tag}` });
-  }
-
-  /**
-   * B1-38: synthetic activities, one ongoing and two upcoming. The id is the start day, so an
-   * activity keeps its id and window while the days go by.
-   */
-  async listActivities(ctx: CallCtx): Promise<readonly UnionActivity[]> {
-    this.#scenario(ctx);
-    const now = this.#clock.now();
-    const day = (offset: number): string =>
-      taobaoTimestamp(shiftInstant(now, offset * DAY_MS)).slice(0, 10);
-    return Object.freeze(
-      DEMO_ACTIVITY_START_DAYS.map((offset) => {
-        const id = day(offset);
-        return Object.freeze({
-          activityId: id,
-          title: `演示活动 ${id}`,
-          summary: '合成数据，仅供开发联调',
-          rules: null,
-          coverUrl: null,
-          startAt: wireInstant(`${id} 10:00:00`)!,
-          endAt: wireInstant(`${day(offset + DEMO_ACTIVITY_DAYS)} 10:00:00`)!,
-          targetRef: `demo:${id}`,
-        });
-      }),
-    );
-  }
-
-  /** B1-38: an obvious demo address that varies with the identity without exposing it. */
-  async convertActivity(
-    req: ActivityConvertReq,
-    identity: UnionIdentity,
-    ctx: CallCtx,
-  ): Promise<ActivityConvertResult> {
-    const claims = this.#claims(identity, ctx);
-    const scenario = this.#scenario(ctx);
-    if (scenario === 'delisted') throw this.#delisted();
-    const day = DEMO_ACTIVITY_TARGET.exec(req?.targetRef ?? '')?.[1];
-    if (day === undefined) {
-      throw new UnionError('item_unavailable', 'Demo: not a demo activity', this.platform);
-    }
-    const tag = digest([
-      'demo-activity',
-      this.platform,
-      claims.appId,
-      claims.userId,
-      claims.promotionSlot,
-      claims.relationId ?? '',
-    ]).slice(0, 20);
-    return Object.freeze({
-      url: `https://${DEMO_HOST}/${this.platform}/activity/${day}?ref=${tag}`,
-    });
   }
 
   async bindPublisher(req: BindReq, ctx: CallCtx): Promise<BindResult> {

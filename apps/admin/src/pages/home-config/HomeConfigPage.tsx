@@ -10,13 +10,11 @@
 import { useDataProvider } from '@refinedev/core';
 import { Alert, Button, Card, Flex, Input, Modal, message, theme, type GetRef } from 'antd';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router';
 import { FirstLoad, Forbidden, ListFailed } from '../../components/list-state/index.ts';
 import { PageHeader } from '../../components/page-header/index.ts';
-import { useLeaveGuard, useUnsavedFlag } from '../../components/unsaved/index.ts';
+import { useUnsavedFlag } from '../../components/unsaved/index.ts';
 import type { AccessControl } from '../../providers/access-control/index.ts';
 import { homeConfigTexts as t } from '../../texts/home-config.ts';
-import { CAMPAIGNS_PATH } from '../campaigns/index.ts';
 import { EditorView } from './EditorView.tsx';
 import { HistoryView, type VersionDetailState, type VersionsState } from './HistoryView.tsx';
 import { ConfirmActionModal, GrayModal, PublishModal } from './Modals.tsx';
@@ -98,8 +96,6 @@ function summaryOf(version: PageVersion | null): VersionSummary | null {
 export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   const allowed = access.can('content.page');
   const getProvider = useDataProvider();
-  const navigate = useNavigate();
-  const guardLeave = useLeaveGuard();
   const [status, setStatus] = useState<Status>(allowed ? 'loading' : 'forbidden');
   const [pageKeys, setPageKeys] = useState<readonly string[]>([]);
   const [pageKey, setPageKey] = useState('');
@@ -508,9 +504,6 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
     );
   };
 
-  // 营销活动 is a subpage of this menu (same permission point); unsaved text is asked about first.
-  const openCampaigns = () => guardLeave(() => void navigate(CAMPAIGNS_PATH));
-
   const noticeNode =
     notice === undefined ? null : (
       <NoticeBar
@@ -534,10 +527,7 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
   if (status !== 'ready')
     return (
       <Flex vertical gap={16} aria-busy={status === 'loading'}>
-        <PageHeader
-          title={t.title}
-          extra={<Button onClick={openCampaigns}>{t.actions.campaigns}</Button>}
-        />
+        <PageHeader title={t.title} />
         <Card>
           {status === 'loading' ? (
             <FirstLoad rows={8} />
@@ -650,7 +640,6 @@ export function HomeConfigPage({ access }: HomeConfigPageProps): ReactElement {
           }}
           onClosePreview={() => setPreview(null)}
           onHistory={openHistory}
-          onCampaigns={openCampaigns}
         />
       ) : (
         <HistoryView

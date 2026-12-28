@@ -39,8 +39,10 @@
 // when its block is located on both sides by lib/test-blocks.ts compareModifiedBlocks and changed; a declared block that is the
 // base's, cannot be located (removed, renamed without the entry's `retitle_to`, ambiguous) or lies
 // in a file that is not expected is a problem. An entry with `retitle_to` (CT-06zzzzr, D10-1278 ②)
-// is located by its new name at the head and matched by it in the report (lib/red-check.ts). This check has no way to the owner's approval label (the container is offline):
-// evidence-check requires the label for such a ledger, and the record of each block.
+// is located by its new name at the head and matched by it in the report (lib/red-check.ts). The ledger entry
+// declares the change, no approval label is needed (ops/approvals.yaml id 303); this check reads
+// no evidence: evidence-check requires the record of each block, and the independent reviewer
+// confirms every entry.
 // A file whose every change against the base lies in its declared blocks is left out of the
 // expected list (D10-701 ②, modifiedOnlyFiles), here and with --print-expected, as a
 // renamed-only file; the notes, or stderr, say which.
@@ -291,7 +293,7 @@ runCli(
               ? `; ${rows} kept row(s) of split .each tables exempt by the ledger's red_exempt_rows: the rule-test reviewer must confirm them`
               : '') +
             (modified > 0
-              ? `; ${modified} changed frozen test(s) declared in modify_existing may stay green: evidence-check requires the owner label and their record`
+              ? `; ${modified} changed frozen test(s) declared in modify_existing may stay green: evidence-check requires their record, and the independent reviewer must confirm each entry`
               : '')
         : `FAIL red-check: ${result.problems.length} problem(s)`,
     );

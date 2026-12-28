@@ -5,10 +5,14 @@ import type { Kysely } from 'kysely';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import {
   createCampaignReminderScan,
+  createCampaignReminders,
   type CampaignReminderScanOptions,
 } from '../../../../apps/api/src/modules/catalog/campaigns/reminders.ts';
 import { createContentReader } from '../../../../apps/api/src/modules/content/index.ts';
-import { recordCampaignStartingMessage as record } from '../../../../apps/api/src/modules/notification/application/campaign-starting-message.ts';
+import {
+  recordCampaignStartingMessage as record,
+  readCampaignStartingPlannedAt,
+} from '../../../../apps/api/src/modules/notification/application/campaign-starting-message.ts';
 import { at, clock, fixture, key, now, title } from './kit.ts';
 let database: TestDatabase | undefined;
 let db: Kysely<DB>;
@@ -192,7 +196,7 @@ it('[AC-B1-38#215] 站内信使用本应用的模板覆盖标题和正文', asyn
       app_id: appId,
       code: 'CAMPAIGN_STARTING',
       variant: 'default',
-      category: 'service',
+      category: 'subscription',
       channels: ['inbox'],
       title_override: '合成标题',
       body_override: '合成正文',
@@ -204,4 +208,104 @@ it('[AC-B1-38#215] 站内信使用本应用的模板覆盖标题和正文', asyn
       record(trx, { appId, userId, reminderId: randomUUID(), title, startAt: at(10), now }),
     );
   expect((await messages()).inbox[0]).toMatchObject({ title: '合成标题', body: '合成正文' });
+});
+
+it('[AC-B1-38#217] 取用已隐藏活动腾出的最后一个名额后，恢复显示也只能提醒一百个活动', async () => {
+  const f = await setup();
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: f.config,
+  });
+  const ids = await f.campaigns(100, 5);
+  const hidden = ids[0]!;
+  await f.seed(ids);
+  await db
+    .updateTable('campaigns')
+    .set({ hidden_reason: 'admin' })
+    .where('id', '=', hidden)
+    .execute();
+  const replacement = await f.campaign(5);
+  await api.set(f.appId, f.userId, replacement);
+  await db.updateTable('campaigns').set({ hidden_reason: null }).where('id', '=', hidden).execute();
+  const { items } = await api.list(f.appId, f.userId);
+  expect(items).toHaveLength(100);
+  expect(items.map((i) => i.campaign.campaign_id).sort()).toEqual(
+    [...ids.slice(1), replacement].sort(),
+  );
+  await scan();
+  expect((await f.messages()).inbox).toHaveLength(100);
+  expect(await f.pending()).toEqual([]);
+});
+
+it('[AC-B1-38#218] 开场前提醒已发送，重试同一设置请求也不重复发信', async () => {
+  const f = await setup();
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock,
+    config: f.config,
+  });
+  const id = await f.campaign(5);
+  const set = () => api.set(f.appId, f.userId, id);
+  await set();
+  await scan();
+  expect((await f.messages()).inbox).toHaveLength(1);
+  expect(await f.pending()).toEqual([]);
+  await set();
+  await scan();
+  const { logs, inbox } = await f.messages();
+  expect(inbox).toHaveLength(1);
+  expect(logs).toHaveLength(1);
+  expect(await f.pending()).toEqual([]);
+});
+
+it('[AC-B1-38#221] 服务端已投递后重试返回原提醒，不重新上榜，仍能使用最后一个名额', async () => {
+  const f = await setup();
+  let instant = now;
+  const api = createCampaignReminders({
+    sent: readCampaignStartingPlannedAt,
+    db,
+    clock: { now: () => instant },
+    config: f.config,
+  });
+  const id = await f.campaign(5);
+  const set = () => api.set(f.appId, f.userId, id);
+  const original = await set();
+  instant = at(1);
+  await scan({ clock: { now: () => instant } });
+  expect((await f.messages()).inbox).toHaveLength(1);
+  expect(await f.pending()).toEqual([]);
+  await f.seed(await f.campaigns(99));
+  instant = at(2);
+  expect(await set()).toEqual(original);
+  const { items } = await api.list(f.appId, f.userId);
+  expect(items).toHaveLength(99);
+  expect(items.map((item) => item.campaign.campaign_id)).not.toContain(id);
+  const fresh = await f.campaign(20);
+  expect((await api.set(f.appId, f.userId, fresh)).campaign_id).toBe(fresh);
+  expect(await f.pending()).toHaveLength(100);
+  expect(await set()).toEqual(original);
+  expect((await f.messages()).inbox).toHaveLength(1);
+});
+
+it('[AC-B1-38#222] 等账号状态确认期间已结束的活动不再发信', async () => {
+  const f = await setup();
+  const id = await f.campaign(-5);
+  await db
+    .updateTable('campaigns')
+    .set({ end_at: at(1) })
+    .where('id', '=', id)
+    .execute();
+  await f.seed([id]);
+  let instant = new Date(at(1).getTime() - 1000);
+  const reachable = vi.fn(async () => {
+    instant = new Date(at(1).getTime() + 1000);
+    return true;
+  });
+  await scan({ clock: { now: () => instant }, reachable });
+  expect(reachable).toHaveBeenCalledTimes(1);
+  expect(await f.messages()).toEqual({ logs: [], inbox: [] });
+  expect(await f.pending()).toEqual([]);
 });

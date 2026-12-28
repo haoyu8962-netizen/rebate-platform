@@ -13,9 +13,12 @@ import * as pdd from '../../union/pdd-convert/kit.ts';
 
 const venue = 'https://pro.m.jd.com/synthetic';
 const material = '90071992547409937';
-const mobile = 'https://mobile.yangkeduo.com/synthetic';
 const custom = { app: 'n', uid: 'abcd1234', sc: 'self_buy' };
 const who = new pdd.TestIdentity(custom);
+const slot = '?pid=' + who.claims.promotionSlot;
+const signedIdentity = slot + '&custom_parameters=' + encodeURIComponent(JSON.stringify(custom));
+const mobile = 'https://mobile.yangkeduo.com/synthetic' + signedIdentity;
+const scheme = pdd.schema + signedIdentity;
 function convert(adapter: UnionAdapter, targetRef: string, identity: UnionIdentity, ctx: CallCtx) {
   expect(adapter.convertActivity).toBeTypeOf('function');
   return adapter.convertActivity!({ targetRef }, identity, ctx);
@@ -62,10 +65,10 @@ function decoded(value: unknown): unknown {
   return typeof value === 'string' ? JSON.parse(value) : value;
 }
 it('[AC-B1-38#10] 拼多多神券请求携带本人推广位与归因，返回移动链接和联盟协议地址', async () => {
-  const h = pdd.setup(pdd.authorityReply({ mobile_url: mobile, schema_url: pdd.schema }));
+  const h = pdd.setup(pdd.authorityReply({ mobile_url: mobile, schema_url: scheme }));
   expect(await convert(h.adapter, 'tmc:123456', who, pdd.ctx)).toMatchObject({
     url: mobile,
-    schemaUrl: pdd.schema,
+    schemaUrl: scheme,
   });
   const body = h.requests[0]!;
   expect(body).toMatchObject({
@@ -155,4 +158,80 @@ it('[AC-B1-38#16] 三平台转链遇网关故障均只请求一次', async () =>
   await expect(convert(p.adapter, 'tmc:123', who, pdd.ctx)).rejects.toBeInstanceOf(UnionError);
   for (const transport of [j.transport, t.taobaoTransport, p.transport])
     expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it('[AC-B1-38#350] 拼多多主链接只有普通网页或没有本人推广位时不得进入会场', async () => {
+  for (const url of [
+    'https://mobile.yangkeduo.com/index.html',
+    'https://mobile.yangkeduo.com/venue?pid=',
+    mobile + '&pid=other',
+  ]) {
+    const h = pdd.setup(pdd.authorityReply({ mobile_url: url, schema_url: scheme }));
+    await expect(convert(h.adapter, 'tmc:123', who, pdd.ctx)).rejects.toMatchObject({
+      code: 'invalid_dto',
+    });
+  }
+});
+
+it('[AC-B1-38#351] 拼多多协议地址归因冲突或不可核对时只保留已核对的本人移动链接', async () => {
+  for (const url of [
+    pdd.schema,
+    pdd.schema + '?pid=other',
+    scheme + '&pid=other',
+    'otherapp://venue?pid=' + who.claims.promotionSlot,
+  ]) {
+    const h = pdd.setup(pdd.authorityReply({ mobile_url: mobile, schema_url: url }));
+    const link = await convert(h.adapter, 'tmc:123', who, pdd.ctx);
+    expect(link.url).toBe(mobile);
+    expect(link.schemaUrl).toBeUndefined();
+  }
+});
+
+it('[AC-B1-38#352] 拼多多明文链接只含共用推广位，或归因指向他人时均不能跳转', async () => {
+  const stranger =
+    slot +
+    '&custom_parameters=' +
+    encodeURIComponent(JSON.stringify({ ...custom, uid: 'other123' }));
+  for (const query of [slot, stranger]) {
+    const bad = pdd.setup(
+      pdd.authorityReply({ mobile_url: 'https://mobile.yangkeduo.com/venue' + query }),
+    );
+    await expect(convert(bad.adapter, 'tmc:123', who, pdd.ctx)).rejects.toMatchObject({
+      code: 'invalid_dto',
+    });
+    const safe = pdd.setup(
+      pdd.authorityReply({ mobile_url: mobile, schema_url: pdd.schema + query }),
+    );
+    expect(await convert(safe.adapter, 'tmc:123', who, pdd.ctx)).toEqual({ url: mobile });
+  }
+});
+
+it('[AC-B1-38#353] 京东不能将会场输入地址原样回给用户，即使该地址属于推广域名', async () => {
+  const original = 'https://u.jd.com/venue';
+  const h = jd.wire(jd.reply(jd.success({ clickURL: original })));
+  await expect(convert(h.adapter, original, jd.identity, jd.ctx)).rejects.toMatchObject({
+    code: 'invalid_dto',
+  });
+});
+
+it('[AC-B1-38#355] 京东普通会场页不能冒充转链结果，给原地址加参数也不行', async () => {
+  for (const clickURL of ['https://pro.m.jd.com/other', venue + '?source=synthetic']) {
+    const h = jd.wire(jd.reply(jd.success({ clickURL })));
+    await expect(convert(h.adapter, venue, jd.identity, jd.ctx)).rejects.toMatchObject({
+      code: 'invalid_dto',
+    });
+  }
+});
+
+it('[AC-B1-38#356] 淘宝同平台普通页面不属于活动推广长链或短链', async () => {
+  const plain = 'https://pages.taobao.com/synthetic';
+  for (const data of [
+    { click_url: plain, short_click_url: tb.SHOP_LINK },
+    { short_click_url: plain },
+  ]) {
+    const h = official(data);
+    await expect(convert(h.adapter, material, tb.identity, tb.ctx)).rejects.toMatchObject({
+      code: 'invalid_dto',
+    });
+  }
 });

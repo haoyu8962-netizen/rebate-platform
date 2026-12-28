@@ -32,6 +32,11 @@ export interface AdminAccount {
   readonly failedLoginCount: number;
   readonly lockedUntil: Date | null;
   /**
+   * admin_users.login_2fa_enabled as read. Judged only through loginSecondFactorOff
+   * (../domain/login-policy.ts), where an absent value counts as switched on.
+   */
+  readonly login2faEnabled?: boolean;
+  /**
    * admin_users.row_version as read (B1-34h): every super admin write to the account moves it, so
    * login tickets carry it and the login writes are conditional on it (review r1 S1).
    */
@@ -100,6 +105,7 @@ const COLUMNS = [
   'password_must_change',
   'failed_login_count',
   'locked_until',
+  'login_2fa_enabled',
   'row_version',
 ] as const;
 
@@ -115,6 +121,7 @@ interface AccountRow {
   password_must_change: boolean;
   failed_login_count: number;
   locked_until: Date | null;
+  login_2fa_enabled: boolean;
   row_version: number;
 }
 
@@ -131,6 +138,7 @@ function toAccount(row: AccountRow): AdminAccount {
     passwordMustChange: row.password_must_change,
     failedLoginCount: row.failed_login_count,
     lockedUntil: row.locked_until,
+    login2faEnabled: row.login_2fa_enabled,
     rowVersion: row.row_version,
   };
 }

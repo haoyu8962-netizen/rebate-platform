@@ -25,7 +25,6 @@ import {
   parseTaobaoSdkAppRef,
   taobaoSdkAppRef,
 } from './infra/auth-apps.ts';
-import { ActivityOpenService } from './application/activity-open.ts';
 import { LinkConvertService } from './application/link-convert.ts';
 import { LinkOpenService } from './application/link-open.ts';
 import * as wiring from './application/link-open-wiring.ts';
@@ -245,7 +244,6 @@ it.each([
   // The open, Taobao's included: createTaobaoLinkOpen composes over createWiredLinkOpen.
   ['打开链接', LinkOpenService, () => vi.mocked(wiring.createWiredLinkOpen).mock.calls],
   ['links/convert', LinkConvertService, () => vi.mocked(wiring.createWiredConversion).mock.calls],
-  ['进入活动会场', ActivityOpenService, () => vi.mocked(wiring.createWiredConversion).mock.calls],
   ['生成分享', sharing.SharesService, () => vi.mocked(sharing.createShares).mock.calls],
 ] as const)(
   '[AC-B1-06zu-UNIT#5] 模块接线：%s把联盟适配器的预读传到下一层',
@@ -262,7 +260,6 @@ it.each([
       verifiedPaths: {},
       convert: { products: {}, itemRefs: {}, urlParser: {} },
       shares: { verifiedBirthDate: vi.fn() },
-      campaignOf: vi.fn(),
     } as unknown as LinkOpenPorts;
     const provider = LinkingModule.forRoot(() => ({ configValue: async () => null }))
       .providers!.map(

@@ -218,6 +218,10 @@
 //              file may carry block entries besides; each covers its block). Judged after
 //              spec_commit and from the merge base to the head on the file's record (round 2,
 //              review S1-1: changes in the rule-test commit too).
+//              One addition inside an array (CT-06samples, owner 2026-12-28): with reason
+//              rule_change, rows added to a read-only top-level list of an ordinary test/spec file
+//              in the form of its own rows, new keys only (guard/lib/sample-rows.ts); the record,
+//              its two sha256 and reverse_red are wanted as before.
 //              A file without a support entry is judged exactly as before. Its record
 //              is { file, scope: 'support', reason, before_sha256, after_sha256, reverse_red,
 //              br? / overturned? / basis? } (br / overturned / basis as a block record of the
@@ -293,6 +297,7 @@ import {
 } from '../guard/lib/test-blocks.ts';
 import type { ImportedModules, ModifiedComparison } from '../guard/lib/test-blocks.ts';
 import { removalOnlyProblems } from '../guard/lib/removal-only.ts';
+import { withoutAddedSamples } from '../guard/lib/sample-rows.ts';
 import {
   expectedRuleTests,
   expectedValuesHit,
@@ -791,7 +796,9 @@ function declaredHitProblem(
   // CT-06zzzzzr (D10-2125 (B), money-codex r1 S2): a table imported from a same-directory kit
   // is read from that side's kit, spec_commit's and the head's (as red-check reads them).
   const modules = sideModules(prDir, from, head, hit.path);
-  if (support !== undefined) return supportHitProblem(before, after, declared, modules, wholeAt);
+  if (support !== undefined) {
+    return supportHitProblem(before, after, support, declared, modules, wholeAt);
+  }
   // CT-06zzzzr (D10-1278 ②): a renamed entry's block is its retitle_to at the head.
   const compared = compareModifiedBlocks(
     before,
@@ -823,14 +830,19 @@ function declaredHitProblem(
  * assertion line keeps the round 2 wording). Judged twice
  * (round 2, review-claude-1 S1-1): spec_commit → head for the class 1 hit (modifiedHitProblem),
  * and merge base → head for the file's record (supportRecordProblems).
+ * CT-06samples (owner 2026-12-28): under reason rule_change, sample rows added to an ordinary list
+ * in the form of its own rows are taken out first (sample-rows.ts); the rest is judged as before.
  */
 function supportHitProblem(
   before: string,
-  after: string,
+  head: string,
+  entry: ModifyExistingSupportDeclaration,
   declared: readonly ModifyExistingBlockDeclaration[],
   modules?: ImportedModules,
   wholeAt?: readonly boolean[],
 ): string | null {
+  const after =
+    entry.reason === 'rule_change' ? withoutAddedSamples(entry.file, before, head) : head;
   const names = declared.map((e) => e.test);
   const retitles = declared.map((e) => e.retitle_to);
   // CT-06zzzzzzzc (money-codex r1 S1-3): the head index of each whole-block entry's located block.
@@ -966,6 +978,7 @@ function supportRecordProblems(
     const why = supportHitProblem(
       before,
       after,
+      entry,
       declared,
       sideModules(prDir, modify.base, head, entry.file),
     );
