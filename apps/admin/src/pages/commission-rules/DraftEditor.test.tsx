@@ -668,7 +668,7 @@ it('[AC-B2-03zd-UNIT#6] 改成发布后立即生效：不用填时间就能保�
   expect(typed).toBe('2026-06-01 00:00:00');
   await chooseMode('发布后立即生效');
   expect(screen.queryByLabelText('生效时间')).toBeNull();
-  expect(page()).toContain('发布成功后，新付款的订单就按这一版算。');
+  expect(page()).toContain('从发布后的第一个整秒起，付款的订单按这一版算。');
   await chooseMode('指定时间');
   expect(field('生效时间').value).toBe(typed);
   expect(button(main(), '保存草稿').disabled).toBe(true);
@@ -681,7 +681,7 @@ it('[AC-B2-03zd-UNIT#6] 改成发布后立即生效：不用填时间就能保�
   expect(button(main(), '保存草稿').disabled).toBe(true);
 });
 
-it('[AC-B2-03zd-UNIT#7] 立即生效的草稿：试算与发布确认写明立即生效、不能撤销，成功后也不说可以撤销', async () => {
+it('[AC-B2-03zd-UNIT#7] 立即生效的草稿：试算与发布确认写明立即生效、不能撤销，成功后也不说可以撤销；过了生效那一秒列表自己更新', async () => {
   const server = createServer([v6, v2]);
   server.queued.validation.push(PASSES);
   server.queued.trials.push(() => ok(trialData()));
@@ -704,8 +704,17 @@ it('[AC-B2-03zd-UNIT#7] 立即生效的草稿：试算与发布确认写明立�
     return ok(done);
   });
   await press(dialog(), '确认发布');
-  await waitFor(() => expect(page()).toContain('已发布 v6，立即生效。2026-03-24 00:00:05'));
+  await waitFor(() => expect(page()).toContain('已发布 v6，2026-03-24 00:00:05 起付款的订单'));
   expect(page()).not.toContain('生效前可以撤销');
+  // The list was read before that second came; the page reads it again by itself.
+  await waitFor(() => expect(page()).toContain('待生效'));
+  const [done] = server.state.versions;
+  server.state.versions = [
+    { ...done!, in_effect: true },
+    { ...v2, in_effect: false },
+  ];
+  await waitFor(() => expect(page()).not.toContain('待生效'));
+  expect(screen.queryAllByRole('button', { name: '撤销' })).toEqual([]);
 });
 
 it('[AC-B2-03zd-UNIT#8] 还有版本没到生效时间：说明怎么办，定位到生效方式；改成指定时间后不再标红', async () => {

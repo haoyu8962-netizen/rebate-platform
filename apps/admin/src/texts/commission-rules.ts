@@ -96,7 +96,7 @@ export const commissionRulesTexts = {
     published: (v: string, at: string): string =>
       `已发布 ${v}。${at} 起付款的订单按新比例算，生效前可以撤销。`,
     publishedNow: (v: string, at: string): string =>
-      `已发布 ${v}，立即生效。${at} 起付款的订单按新比例算。`,
+      `已发布 ${v}，${at} 起付款的订单按新比例算，不能撤销。`,
     revokedAfter: (v: string): string => `${v} 已经发布，之后又被撤销了。`,
     gone: (v: string): string => `${v} 不存在，可能已被删除。`,
   },
@@ -163,7 +163,7 @@ export const commissionRulesTexts = {
     effectiveFrom: '生效时间',
     effectiveMode: '生效方式',
     effectiveModes: { at: '指定时间', onPublish: '发布后立即生效' },
-    onPublishHint: '发布成功后，新付款的订单就按这一版算。',
+    onPublishHint: '从发布后的第一个整秒起，付款的订单按这一版算。',
     effectiveHint: '到秒，北京时间。这一刻起付款的订单按这一版算。',
     effectivePlaceholder: '选择日期和时间',
     effectiveRequired: '选「指定时间」时要填生效时间',
@@ -391,7 +391,7 @@ export const commissionRulesTexts = {
       `${at}（北京时间）起付款的订单，按这一版比例算；在这之前付款的订单不变，已经算好的返利也不会重算。`,
     whenRevoke: '到生效时间之前，可以在列表里撤销这一版。',
     whenOnPublish:
-      '发布后立即生效：发布成功后付款的订单，按这一版比例算；在这之前付款的订单不变，已经算好的返利也不会重算。',
+      '发布后立即生效：发布成功后付款的订单，按这一版比例算（从发布后的第一个整秒起，最多差 1 秒）；在这之前付款的订单不变，已经算好的返利也不会重算。',
     whenOnPublishRevoke: '发布后马上生效，不能撤销；要改回去，就再发一版新的。',
     fields: { base: '基准版本', trial: '试算样本', left: '试算报告剩余' },
     exampleTitle: '举个例子',
