@@ -60,16 +60,14 @@ modify_existing:
     reason: rule_change
     br: [BR-CALC-11, BR-CALC-22]
     note: '同上：couli_app 的可更新列清单加 effective_from。couli_readonly 的断言一句不动'
-  - file: 'test/spec/commission/publish/fixtures.ts'
-    scope: support
-    reason: rule_change
-    br: [BR-CALC-11, BR-CALC-22]
-    note: '起草入参的生效时间可为 null 后这个夹具编译不过：seedVersion 里换算时间之前插一句调用（函数在 publish-immediately/fixtures.ts），没给时间就报错，并收窄类型。只插 import 与这一句，写入的数据与各用例断言不变'
-# 页面夹具按精确路径声明，不走 modify_existing 的 scope: support：那一种只许插入，而 version() 的返回类型必须改写，
-# 否则契约放宽后 6 处冻结用例编译不过。只改三处，都与类型有关，数据、断言和用例一处不动：
+# 两个夹具按精确路径声明，不走 modify_existing 的 scope: support。改动都只与类型有关，数据、断言和用例一处不动：
+# test/spec/commission/publish/fixtures.ts：只插一行 import 与 seedVersion 里一句调用（函数在 publish-immediately/fixtures.ts，
+#   没给时间就报错，并收窄类型）。支撑条目要写「夹具改回基线后变红的用例」，而改回去只有 tsc 报错、运行时没有用例会红，写不出真实记录。
+# test/spec/frontend/admin-commission-rules/fixtures.ts：支撑条目只许插入，而 version() 的返回类型必须改写，否则 6 处冻结用例编译不过。
 #   ① 新增 type TimedVersion = Version & { effective_from: string }；② version() 的参数与返回类型从 Version 改为 TimedVersion；
 #   ③ 撤销分支 Date.parse(item.effective_from) → Date.parse(item.effective_from ?? '')（已发布的版本必有值，走不到兜底）。
 protected_paths:
+  - 'test/spec/commission/publish/fixtures.ts'
   - 'test/spec/frontend/admin-commission-rules/fixtures.ts'
 accept:
   - 'pnpm verify'
