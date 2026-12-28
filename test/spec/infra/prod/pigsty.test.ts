@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseYamlLite } from '../../../../tools/lib/yaml-lite.ts';
@@ -37,10 +45,17 @@ function installer(plan = fresh) {
     'sha256sum',
     `case "$1" in
   *.tgz) echo "$(cat "$HOME/checksum" 2> /dev/null || echo ${checksum})  $1" ;;
+  */pigsty.yml|*/pigsty.yml.partial) exec /usr/bin/sha256sum "$1" ;;
   */pigsty.yml.template) echo "$(cat "$HOME/other-manifest" 2> /dev/null || echo ${reviewed})  $1" ;;
   *) exit 97 ;;
 esac`,
   );
+  put(
+    join(etc, 'firewall.env'),
+    'WAN_IF=eth0\nWEB_USER=web\nSELF_IPS=192.0.2.1\nKMS_HOSTS=\nOSS_HOSTS=\nPAYOUT_HOSTS=\n',
+  );
+  stub('id', 'echo 900');
+  stub('nft', '[[ "$1" != list || ! -e "$HOME/no-firewall" ]]');
   stub('ip', '[[ -e "$HOME/no-$5" ]] || echo "9: cproddb0 inet $5/32"');
   stub(
     'systemctl',
@@ -49,6 +64,7 @@ esac`,
   "mask --quiet redis-server.service") touch "$HOME/redis-masked" ;;
   "mask --runtime --quiet etcd.service patroni.service haproxy.service") touch "$HOME/masked" ;;
   "unmask --runtime --quiet etcd.service patroni.service haproxy.service") rm "$HOME/masked" ;;
+  "enable --now --quiet couli-prod-firewall.service") echo firewall >> "$TRACE" ;;
   "enable --quiet haproxy.service redis-prod-1-6379.service") ;;
   "restart haproxy.service redis-prod-1-6379.service") echo started >> "$TRACE" ;;
   *) exit 97 ;;
@@ -106,7 +122,9 @@ fi`,
   const events = () =>
     read(trace)
       .split('\n')
-      .filter((line) => /^(groupadd|unpacked|packages|started|checked|play .*)$/.test(line));
+      .filter((line) =>
+        /^(groupadd|unpacked|packages|firewall|started|checked|play .*)$/.test(line),
+      );
   return { ...node, conf, units, events, install: () => run(script, ['--production']) };
 }
 
@@ -115,6 +133,7 @@ const order = [
   'groupadd',
   'play slim.yml -t id,pg_dbsu',
   'packages',
+  'firewall',
   'play slim.yml -t id,ca,etcd,pgsql --skip-tags pg_service',
   'play slim.yml -t id,haproxy_install,haproxy_config,pg_service_config --skip-tags haproxy_reload',
   'play redis.yml -t redis_dir,redis_config',
@@ -126,7 +145,8 @@ it('[AC-B1-26c#74] D8 install runs only the parts of Pigsty that are needed, ins
   const { root, conf, units, events, install } = installer();
   // A directory that is there already keeps its mode.
   const common = join(root, 'etc/postgresql-common');
-  mkdirSync(common, { mode: 0o750 });
+  mkdirSync(common);
+  chmodSync(common, 0o750);
   const { status, output } = install();
   expect(status, output).toBe(0);
   expect(events()).toEqual(order);
@@ -185,6 +205,24 @@ it('[AC-B1-26c#76] C8 a failed installation continues with the same passwords', 
   expect(events().filter((line) => line === 'groupadd')).toHaveLength(1);
 });
 
+it('[AC-B1-26c#88] P7 nothing listens when the firewall is not loaded', () => {
+  const { root, events, install } = installer();
+  put(join(root, 'no-firewall'), '');
+  expect(install().status).toBe(1);
+  expect(events().at(-1)).toBe('firewall');
+});
+
+it('[AC-B1-26c#89] P9 a retry refuses an inventory changed since it was written', () => {
+  const { root, conf, events, install } = installer();
+  put(join(root, 'no-bucket'), '');
+  expect(install().status).toBe(1);
+  const file = join(conf, 'pigsty.yml');
+  put(file, read(file) + '    redis_mem_policy: allkeys-lru\n');
+  const before = events();
+  expect(install().status).toBe(2);
+  expect(events()).toEqual(before);
+});
+
 it('[AC-B1-26c#87] C8 the installation is not finished before the bucket takes the log', () => {
   const { root, conf, install } = installer();
   put(join(root, 'no-bucket'), '');
@@ -231,6 +269,7 @@ const refusals: [string, (node: Node) => void][] = [
   ['a source directory', ({ root }) => put(join(root, 'opt/couli/pigsty/x'), '')],
   ['a database user', ({ root }) => put(join(root, 'etcd-user'), '')],
   ['a proxy user', ({ stub }) => stub('getent', '[[ "$*" == *haproxy* ]]; echo haproxy')],
+  ['no firewall settings', ({ etc }) => rmSync(join(etc, 'firewall.env'))],
   ['another inventory', ({ root }) => put(join(root, 'other-manifest'), 'f'.repeat(64))],
   ['another archive', ({ root }) => put(join(root, 'checksum'), 'f'.repeat(64))],
   ['no database address', ({ root }) => put(join(root, 'no-10.78.42.1'), '')],

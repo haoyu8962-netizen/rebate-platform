@@ -73,8 +73,9 @@
    - 把 `https://repo.pigsty.cc/src/pigsty-v4.5.0.tgz` 放到 `/etc/couli-prod/pigsty/`，脚本会核对它的校验值。
    - 把私有仓库的 `ops/pigsty/prod/pigsty.yml.template` 放到同一个目录，不用改，口令由脚本生成。
    - 照 `pigsty/repo.yml.example` 写 `/etc/couli-prod/pigsty/repo.yml`（备份桶）。**加密口令另存一份离线的，丢了所有备份都打不开。**
+   - 照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`。
    - `./pigsty/install.sh --production`。如果会升级或删除机器上已有的软件包，它会拒绝并列出包名，先自己决定要不要更新。最后会真的往备份桶写一段日志，桶名或密钥不对就算失败。中途失败可以改对后重跑，成功后不能再跑。
-4. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`，`systemctl enable --now couli-prod-firewall.service`。**必须 enable**，否则机器重启后容器自己起来，防火墙不会。核对：`systemctl show -p Requires docker.service patroni.service` 里都有它。以后改了规则用 `firewall/firewall.sh apply`，不要重启这个服务，那会连带重启 Docker 和数据库。主机开着 ufw 时还要放行容器到数据库和 Redis，没放行 `preflight.sh` 会报：
+4. 防火墙：上一步装完软件包就启用了 `couli-prod-firewall.service`，之后才启动数据库和 Redis。核对：`systemctl show -p Requires docker.service patroni.service` 里都有它。以后改了规则用 `firewall/firewall.sh apply`，不要重启这个服务，那会连带重启 Docker 和数据库。主机开着 ufw 时还要放行容器到数据库和 Redis，没放行 `preflight.sh` 会报：
 
    ```bash
    for p in 5433 5434 6379; do ufw allow in on cprod-app to 10.78.42.1 port $p proto tcp; done; ufw allow in on cprod-pay to 10.78.42.2 port 5433 proto tcp

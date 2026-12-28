@@ -40,6 +40,9 @@ if [[ "$(grep -v '^#' "$CONF/repo.yml")" == *'<'* ]]; then refuse 'repo.yml stil
 { command -v ansible-playbook && python3 -c 'import jmespath'; } > /dev/null 2>&1 || refuse 'ansible or python3-jmespath is not installed'
 [[ "$(sha256sum "$CONF/pigsty-v4.5.0.tgz" 2> /dev/null | cut -d' ' -f1)" == "$ARCHIVE_SHA256" ]] || refuse "$CONF/pigsty-v4.5.0.tgz is missing or not the reviewed one"
 [[ "$(sha256sum "$CONF/pigsty.yml.template" 2> /dev/null | cut -d' ' -f1)" == "$MANIFEST_SHA256" ]] || refuse "$CONF/pigsty.yml.template is missing or not the reviewed one"
+# Written once with its passwords. A retry after a failure takes it as it was written.
+[[ ! -e "$CONF/pigsty.yml" || "$(sha256sum "$CONF/pigsty.yml" | cut -d' ' -f1)" == "$(cat "$CONF/pigsty.yml.sha256" 2> /dev/null)" ]] || refuse "$CONF/pigsty.yml was changed after it was written"
+[[ -s "$ROOT/etc/couli-prod/firewall.env" ]] || refuse "$ROOT/etc/couli-prod/firewall.env is missing"
 for address in 10.78.42.1 10.78.42.2; do
   [[ -n "$(ip -o address show to "$address")" ]] || refuse "$address is not on this host (couli-prod-db-net.service)"
 done
@@ -74,6 +77,7 @@ if [[ ! -e "$CONF/pigsty.yml" ]]; then
   # Every line with a setting gets its own value. In the shell, so that none shows in the process list.
   while [[ "$TEXT" == *': @SECRET@'* ]]; do TEXT="${TEXT/': @SECRET@'/": $(openssl rand -hex 24)"}"; done
   printf '%s\n' "$TEXT" > "$CONF/pigsty.yml.partial"
+  sha256sum "$CONF/pigsty.yml.partial" | cut -d' ' -f1 > "$CONF/pigsty.yml.sha256"
   mv "$CONF/pigsty.yml.partial" "$CONF/pigsty.yml"
 fi
 # Before anything starts: inside the production limits, and not exempt from the out-of-memory killer
@@ -116,6 +120,13 @@ systemctl mask --runtime --quiet etcd.service patroni.service haproxy.service
 (umask 022 && apt_get -qq -y install --no-install-recommends "${PACKAGES[@]}") > "$CONF/packages.log" 2>&1 || { echo "[pigsty] FAILED: see $CONF/packages.log" >&2; exit 1; }
 systemctl unmask --runtime --quiet etcd.service patroni.service haproxy.service
 
+echo '[pigsty] firewall'
+# Before anything listens; the packages have just created the users its rules name. Never restarted:
+# Docker and the services depend on it. apply takes settings corrected since a failed run.
+systemctl enable --now --quiet couli-prod-firewall.service
+"$HERE/../firewall/firewall.sh" apply || true
+nft list table inet couli_prod_iso > /dev/null || { echo '[pigsty] FAILED: the firewall is not loaded' >&2; exit 1; }
+
 echo '[pigsty] certificate authority, etcd, PostgreSQL'
 play slim.yml -t id,ca,etcd,pgsql --skip-tags pg_service
 
@@ -138,4 +149,4 @@ rm -f "$ROOT"/etc/profile.d/{pgsql,pg-alias,etcdctl}.sh
 as_pg pgbackrest --stanza="$STANZA" check > "$CONF/backup.log" 2>&1 \
   || { echo "[pigsty] FAILED: the backup bucket does not take the database log, see $CONF/backup.log; correct repo.yml and run again" >&2; exit 1; }
 date +%F > "$CONF/installed"
-echo '[pigsty] done; next the firewall and init-node.sh (README section 4)'
+echo '[pigsty] done; next init-node.sh (README section 4)'
