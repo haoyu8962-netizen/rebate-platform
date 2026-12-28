@@ -569,6 +569,12 @@ export const FUND_TERM_KEYS = {
       "error.30144",
       "error.30145",
       "error.30146",
+      "error.30149",
+      "error.30149.already_started",
+      "error.30149.ended",
+      "error.30149.not_started",
+      "error.30149.remind_disabled",
+      "error.30149.reminder_limit",
       "error.30151.auth_manage",
       "error.30401",
       "error.30402",
@@ -1005,7 +1011,8 @@ export const FUND_TERM_KEYS = {
       "UNION_AUTH_EXPIRING",
       "UNION_AUTH_EXPIRED",
       "DATA_COPY_READY",
-      "DATA_COPY_CODE"
+      "DATA_COPY_CODE",
+      "CAMPAIGN_STARTING"
     ]
   },
   "exempt": [
