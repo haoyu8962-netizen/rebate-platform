@@ -337,14 +337,14 @@ set_script() {
   [ "$SCRIPT" = verify ] || die "give at most one of --fast, --red and --browser (or --related)"
   SCRIPT="$1"
 }
-# A --tests path: repository-relative, only [A-Za-z0-9_./@-] (checked byte by byte, whatever the
-# locale), no `..`, not starting with / or -.
+# A --tests path: repository-relative, only the ASCII bytes [A-Za-z0-9_./@-], no `..`, not starting
+# with / or -. The characters are spelled out: a range (A-Z) follows the locale's collation and may
+# take non-ASCII letters, a listed character is only itself in every locale. No subprocess: this
+# runs once per test file of the snapshot.
 tests_path_ok() {
-  [ -n "$1" ] && [[ "$1" =~ ^[A-Za-z0-9_./@-]+$ ]] && [[ "$1" != *..* ]] || return 1
+  [ -n "$1" ] && [[ "$1" != *..* ]] || return 1
   case "$1" in /* | -*) return 1 ;; esac
-  # Check the same ASCII byte set in the shell instead of launching tr for each name.
-  local LC_ALL=C
-  [[ "$1" != *[!A-Za-z0-9_./@-]* ]]
+  [[ "$1" =~ ^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./@-]+$ ]]
 }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -833,23 +833,25 @@ if [ "$SCRIPT" = tests ]; then
   tests_err="$RUNS/.tests-plan-err.$ID.$$"
   trap 'rm -f "$TESTS_FILES_TMP" "$TESTS_PLAN_TMP" "$tests_err"' EXIT
   TESTS_TREE="$(tree_of_worktree "$RUNS/.tests-index.$ID.$$")"
+  # An array: each name is appended, the names before it are not copied again.
   tests_found=()
   for p in ${TESTS_PATHS[@]+"${TESTS_PATHS[@]}"}; do
     # -z: names as they are (not C-quoted), so that an unusual test file name stops the run instead
     # of being left out.
     in_tree=0
-    found=0
+    has_tests=0
     while IFS= read -r -d '' f; do
       in_tree=1
       case "$f" in *.test.ts | *.test.tsx) ;; *) continue ;; esac
       tests_path_ok "$f" || die "--tests: unexpected test file name under $p in the snapshot tree: $(printf '%q' "$f")"
+      has_tests=1
       tests_found+=("$f")
-      found=1
     done < <(git -C "$WT" ls-tree -r -z --name-only "$TESTS_TREE" -- "$p")
     [ "$in_tree" = 1 ] || die "--tests: $p is not in the snapshot tree of $WT (tree $TESTS_TREE; git-ignored paths never are)"
-    [ "$found" = 1 ] || die "--tests: $p holds no *.test.ts / *.test.tsx file"
+    [ "$has_tests" = 1 ] || die "--tests: $p holds no *.test.ts / *.test.tsx file"
   done
   # printf is a shell builtin: the whole list reaches sort on its standard input, not as arguments.
+  # Never empty here: every path (at least one) added a file or stopped the run.
   printf '%s\n' "${tests_found[@]}" | LC_ALL=C sort -u >"$TESTS_FILES_TMP"
   tests_found=()
   tests_rc=0

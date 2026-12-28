@@ -1,22 +1,22 @@
 {
   "task": "CT-06pathlist",
-  "risk_note": "规划/11 §7.1 第 5 类、§7.3 第 11、30 项及批准记录 16。仅优化 --tests 清单收集和逐文件名的等价字节校验。#1405 和 #1409 合后均遇到原有 1400 个长文件名预演超过子进程 60 秒上限。保持参数限制、快照、文件集合、原断言和超时不变，不更改业务或权限。沿用主干原有用例，未新增或改动冻结测试。相同脚本在隔离环境两次通过原文件的 39 项测试。",
-  "spec_commit": "1d83fb569e0b8c9a5c7c9950de08ce21390f3c45",
+  "risk_note": "规划/11 §7.1 第 5 类、§7.3 第 11、30 项及批准记录 16。#1405 和 #1409 合后复现 1400 个长文件名预演超过原 60 秒上限。弃用分工不符的首版试验，Claude Opus 5.6 从 #1411 主干独立实现，另由 Codex 只读复核。仅优化 --tests 逐文件名校验和清单收集。保留入参限制、Git 快照、分组、排序去重、原测试、超时和权限，未改业务逻辑或冻结用例。隔离环境已通过 7 个文件的 233 项相关测试。",
+  "spec_commit": "fa33d227f9ae7258dea91e5482657af7d9db176f",
   "spec_ref": "2258d51fd3b8067e86cf714a086386c86fb911c4",
   "red_tests": [],
   "runs": [],
   "reviews": [
     {
-      "reviewer": "claude",
-      "engine": "claude",
-      "model": "claude-opus-5-6",
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6.3-astra",
       "verdict": "pass",
       "open_s0_s1": 0,
       "open_s2": 0,
       "checklist_complete": true,
       "review_type": "money",
       "round": 1,
-      "note": "独立只读评审核对了 ASCII 字节校验、逐参数拒绝、Bash 数组、重叠目录排序去重及大清单的参数传递。七项资金清单逐项确认不涉及业务修改。"
+      "note": "独立只读评审确认逐个文件名和参数校验、清单收集与排序去重，核对 Bash 3.2 语法和三种语言环境下的单字节校验。逐项复核七项资金清单，不涉及资金或订单归属逻辑。"
     }
   ],
   "trees": {
@@ -24,8 +24,8 @@
     "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
     "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
     "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
-    "test/spec": "bb14a78a7116f35653c0652a8d6b8858ef66bd3a",
-    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+    "test/spec": "121faa87f0c4f81ebfd6630acde9f29192897fdf",
+    "specs": "65af619dd9253d3c9a5f1f01d0c4a7c90ef578f0"
   },
   "longrun": {
     "mode": "required-check",
