@@ -173,11 +173,7 @@ function FeedbackList({ linkUser }: { readonly linkUser: boolean }): ReactElemen
       render: (_, row) => (
         <Flex vertical>
           {amount(t.price, <MoneyText fen={fenOrMissing(row.shown_final_price_fen)} />)}
-          {row.shown_rebate_fen === null ? (
-            <Typography.Text type="secondary">{t.noRebate}</Typography.Text>
-          ) : (
-            amount(t.rebate, <MoneyText fen={fenOrMissing(row.shown_rebate_fen)} />)
-          )}
+          {amount(t.rebate, <MoneyText fen={fenOrMissing(row.shown_rebate_fen)} />)}
         </Flex>
       ),
     },

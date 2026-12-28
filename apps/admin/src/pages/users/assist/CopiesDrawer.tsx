@@ -19,7 +19,14 @@ import {
 import { CopyDownloadDialog } from './CopyDownloadDialog.tsx';
 import type { AssistDrawerProps } from './DevicesDrawer.tsx';
 import { ListDrawer } from './ListDrawer.tsx';
-import { codeOf, commonFailure, reasonOf, refusal } from './model.ts';
+import {
+  codeOf,
+  commonFailure,
+  copyDeliveryName,
+  copyStatusName,
+  reasonOf,
+  refusal,
+} from './model.ts';
 import { usePagedList } from './usePagedList.ts';
 import { useReturnFocus } from './useReturnFocus.ts';
 import { useWrite } from './useWrite.ts';
@@ -31,13 +38,13 @@ type Copy = Schema<'AdminUserDataExport'>;
 type Payload = Schema<'AdminUserDataExportCreateRequest'>;
 
 const STATUS = {
-  pending: { label: t.status.pending, color: 'default' },
-  running: { label: t.status.running, color: 'processing' },
-  ready: { label: t.status.ready, color: 'warning' },
-  delivered: { label: t.status.delivered, color: 'success' },
-  failed: { label: t.status.failed, color: 'error' },
-  expired: { label: t.status.expired, color: 'default' },
-  cancelled: { label: t.status.cancelled, color: 'default' },
+  pending: { label: copyStatusName('pending'), color: 'default' },
+  running: { label: copyStatusName('running'), color: 'processing' },
+  ready: { label: copyStatusName('ready'), color: 'warning' },
+  delivered: { label: copyStatusName('delivered'), color: 'success' },
+  failed: { label: copyStatusName('failed'), color: 'error' },
+  expired: { label: copyStatusName('expired'), color: 'default' },
+  cancelled: { label: copyStatusName('cancelled'), color: 'default' },
 } satisfies StatusMapping;
 
 /** setTimeout 只收 32 位毫秒；更远的时刻到点前再排一次。 */
@@ -121,7 +128,7 @@ export function CopiesDrawer({
       key: 'delivery',
       title: t.columns.delivery,
       width: 108,
-      render: (_, row) => t.delivery[row.delivery] ?? row.delivery,
+      render: (_, row) => copyDeliveryName(row.delivery),
     },
     {
       key: 'status',

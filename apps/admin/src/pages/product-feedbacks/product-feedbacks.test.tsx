@@ -83,7 +83,7 @@ it('[F1-10m-OPS-UNIT#22] 有反馈权限才有页签，打开后显示原因、�
     fireEvent.click(screen.getByRole('tab', { name: agentTracesTexts.tabs.feedbacks }));
   });
   expect(await screen.findByText('实际更贵')).toBeTruthy();
-  for (const text of [t.reasons['price']!, t.guest, t.noRebate, '¥123.45'])
+  for (const text of [t.reasons['price']!, t.guest, '—', '¥123.45'])
     expect(screen.getByText(text)).toBeTruthy();
   expect(paths.filter((path) => path === '/admin/v1/product-feedbacks')).toHaveLength(1);
 });

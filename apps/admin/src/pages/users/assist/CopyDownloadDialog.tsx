@@ -11,7 +11,7 @@ import { AdminApiError } from '../../../providers/data/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { beijingTime, type UserDetail } from '../model.ts';
 import { Summary, fieldsOf, type WriteFailure } from '../relations/parts.tsx';
-import { codeOf, commonFailure, refusal } from './model.ts';
+import { codeOf, commonFailure, copyStatusName, refusal } from './model.ts';
 import { useReturnFocus } from './useReturnFocus.ts';
 import { useWrite } from './useWrite.ts';
 import { WriteDialog } from './WriteDialog.tsx';
@@ -29,8 +29,7 @@ function refusedStatus(cause: unknown): string {
   const data = cause instanceof AdminApiError ? cause.data : null;
   const status =
     typeof data === 'object' && data !== null && 'status' in data ? String(data.status) : '';
-  const names: Readonly<Record<string, string>> = t.status;
-  return Object.hasOwn(names, status) ? names[status]! : status;
+  return status === '' ? '' : copyStatusName(status);
 }
 
 export interface CopyDownloadDialogProps {
@@ -81,7 +80,7 @@ export function CopyDownloadDialog({
   const send = (payload: Schema<'AdminUserDataExportDownloadRequest'>) => {
     // 对话框开着时到期：不再发请求，说明已过期并重读列表。
     if (copy.expires_at === null || Date.parse(copy.expires_at) <= clock.now()) {
-      setFailure(refusal(d.gone(t.status.expired)));
+      setFailure(refusal(d.gone(copyStatusName('expired'))));
       onStale();
       return;
     }

@@ -12,6 +12,7 @@ import type { AgreementDetail } from './agreement.ts';
 import type { Article, ArticleVersion } from './article.ts';
 import { BodyView } from './BodyView.tsx';
 import { AgreementPage, ArticleEditorPage, ContentPage } from './index.ts';
+import { agreementName } from './model.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -308,7 +309,7 @@ it('[F1-10m-CONTENT-UNIT#13] 发布协议：确认框写明类型、版本、重
   const dialog = await fillIn();
   expect(writes(calls)).toEqual([]);
   for (const text of [
-    t.names.agreement.labor_agreement,
+    agreementName('labor_agreement'),
     '法务乙',
     '2026-12-25',
     '已核对第二版',
@@ -317,7 +318,7 @@ it('[F1-10m-CONTENT-UNIT#13] 发布协议：确认框写明类型、版本、重
   ])
     expect(dialog.getAllByText(text).length, text).toBeGreaterThan(0);
   await press(t.agreementConfirm.ok, dialog.getByRole);
-  await screen.findByText(t.agreement.published(t.names.agreement.labor_agreement, 2));
+  await screen.findByText(t.agreement.published(agreementName('labor_agreement'), 2));
   expect(writes(calls)).toHaveLength(1);
   expect(writes(calls)[0]?.body).toEqual({
     title: '劳务协议',

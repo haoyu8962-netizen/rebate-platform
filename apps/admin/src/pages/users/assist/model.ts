@@ -1,6 +1,7 @@
 // 客服代办各对话框共用的判断：手机号与昵称的本地检查、服务端拒绝原因的说明。
 import { AdminApiError } from '../../../providers/data/index.ts';
 import { writeOutcomeUnknown } from '../../../providers/data/write-outcome.ts';
+import { dictName } from '../../../providers/dict/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import { fieldsOf, type WriteFailure } from '../relations/parts.tsx';
 
@@ -11,6 +12,12 @@ export const REALNAME_PERMISSION = 'user.realname_fix';
 export const COPIES_PERMISSION = 'user.data_export';
 /** 下载副本还要求它：副本里有完整手机号。 */
 export const REVEAL_PERMISSION = 'pii.reveal_phone';
+
+/** 副本状态与交付方式的名字只从后台字典取，缺键显示编码（BR-TEXT-25）。 */
+export const copyStatusName = (status: string): string =>
+  dictName('personal_data_copy_status', status) ?? status;
+export const copyDeliveryName = (delivery: string): string =>
+  dictName('personal_data_copy_delivery', delivery) ?? delivery;
 
 const SEPARATORS = /[\s\u200B-\u200D\uFEFF\-\u2010-\u2015]/gu;
 const MAINLAND_MOBILE = /^(?:\+86|0086|86)?(1[3-9]\d{9})$/;

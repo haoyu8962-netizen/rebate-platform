@@ -17,7 +17,7 @@ import { createDataProvider } from '../../../providers/data/index.ts';
 import { usersTexts } from '../../../texts/users.ts';
 import type { UserDetail } from '../model.ts';
 import { AssistEntries } from './AssistEntries.tsx';
-import { maskMobile, mobileOf, nicknameLength } from './model.ts';
+import { copyStatusName, maskMobile, mobileOf, nicknameLength } from './model.ts';
 
 configure({ asyncUtilTimeout: 10_000 });
 vi.setConfig({ testTimeout: 30_000 });
@@ -336,8 +336,8 @@ it('[F1-10m-ACCOUNT-UNIT#7] 个人信息副本：显示状态、失败原因与�
   ];
   mount(['user.data_export'], false);
   press(t.entries.copies);
-  expect(await screen.findByText(t.copies.status.expired)).toBeTruthy();
-  expect(screen.getByText(t.copies.status.failed)).toBeTruthy();
+  expect(await screen.findByText(copyStatusName('expired'))).toBeTruthy();
+  expect(screen.getByText(copyStatusName('failed'))).toBeTruthy();
   expect(screen.getByText('文件未能生成')).toBeTruthy();
   expect(screen.getAllByText(t.copies.overdue)).toHaveLength(1);
   press(t.copies.register);
@@ -410,12 +410,12 @@ it('[F1-10m-ACCOUNT-UNIT#9] 下载入口只给企微交付、已生成且未过�
   const entries = () => screen.queryAllByRole('button', { name: /^下载 / });
   mount(['user.data_export'], false);
   press(t.entries.copies);
-  await screen.findByText(t.copies.status.running);
+  await screen.findByText(copyStatusName('running'));
   expect(entries()).toHaveLength(0);
   cleanup();
   mount(['user.data_export', 'pii.reveal_phone'], false);
   press(t.entries.copies);
-  await screen.findByText(t.copies.status.running);
+  await screen.findByText(copyStatusName('running'));
   expect(entries()).toHaveLength(1);
 });
 
@@ -452,7 +452,7 @@ it('[F1-10m-ACCOUNT-UNIT#10] 下载：首次给密码且只显示一次；之后
   expect(document.documentElement.outerHTML).not.toContain(FILE_PASSWORD);
   expect(document.documentElement.outerHTML).not.toContain(FILE_URL);
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(FILE_PASSWORD);
-  await screen.findByText(t.copies.status.delivered);
+  await screen.findByText(copyStatusName('delivered'));
   await open();
   press(d.again);
   expect(await screen.findByText(d.passwordKept)).toBeTruthy();
@@ -464,7 +464,7 @@ it('[F1-10m-ACCOUNT-UNIT#10] 下载：首次给密码且只显示一次；之后
   press(usersTexts.relations.close);
   await open();
   press(d.again);
-  expect(await screen.findByText(d.gone(t.copies.status.expired))).toBeTruthy();
+  expect(await screen.findByText(d.gone(copyStatusName('expired')))).toBeTruthy();
   expect(writes().map((call) => [call.path, call.body])).toEqual([
     [`${BASE}/data-exports/e1/download`, {}],
     [`${BASE}/data-exports/e1/download`, {}],
@@ -518,7 +518,7 @@ it('[F1-10n-REVIEW-UNIT#8] 下载对话框开着时到期：不发下载请求�
   fireEvent.click(await screen.findByRole('button', { name: /^下载 / }));
   now += 3_600_000;
   press(t.copies.download.first);
-  expect(await screen.findByText(t.copies.download.gone(t.copies.status.expired))).toBeTruthy();
+  expect(await screen.findByText(t.copies.download.gone(copyStatusName('expired')))).toBeTruthy();
   await waitFor(() => expect(calls).toHaveLength(2));
   expect(writes()).toEqual([]);
 });

@@ -33,5 +33,4 @@ export const productFeedbacksTexts = {
   },
   price: '到手价',
   rebate: '返利',
-  noRebate: '未显示返利',
 } as const;

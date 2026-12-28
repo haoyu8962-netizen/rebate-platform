@@ -34,7 +34,9 @@ const nameOf =
 
 export const categoryName = nameOf<ArticleCategory>('articles.category', t.names.category);
 export const helpSectionName = nameOf<HelpSection>('articles.help_section', t.names.helpSection);
-export const agreementName = nameOf<AgreementType>('agreements.type', t.names.agreement);
+/** The dictionary has these rows: a missing one shows its code (BR-TEXT-25). */
+export const agreementName = (type: AgreementType): string =>
+  dictName('agreements.type', type) ?? type;
 
 export const CATEGORIES = Object.keys(t.names.category) as readonly ArticleCategory[];
 export const HELP_SECTIONS = Object.keys(t.names.helpSection) as readonly HelpSection[];

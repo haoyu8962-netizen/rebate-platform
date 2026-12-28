@@ -15,13 +15,6 @@ export const contentTexts = {
       invite: '邀请好友',
       account_privacy: '账号与隐私',
     },
-    agreement: {
-      privacy: '隐私政策',
-      agreement: '用户协议',
-      labor_agreement: '劳务协议',
-      sdk_list: 'SDK 清单',
-      collect_list: '个人信息收集清单',
-    },
     status: { draft: '草稿', scheduled: '定时发布', published: '已发布', offline: '已下线' },
   },
   articles: {
