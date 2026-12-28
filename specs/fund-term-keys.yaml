@@ -654,6 +654,12 @@ ordinary:
     - error.30144
     - error.30145
     - error.30146
+    - error.30149
+    - error.30149.already_started
+    - error.30149.ended
+    - error.30149.not_started
+    - error.30149.remind_disabled
+    - error.30149.reminder_limit
     - error.30151.auth_manage
     - error.30401
     - error.30402
@@ -1097,6 +1103,8 @@ ordinary:
     # 个人信息副本交付通知（08 BR-TEXT-23 细则；编排裁定 D10-341：不涉及钱，归普通）。
     - DATA_COPY_READY
     - DATA_COPY_CODE
+    # 营销活动开始提醒（B1-38）：不涉及钱，归普通。
+    - CAMPAIGN_STARTING
 exempt:
   - key: real_name.consent.point.1
     reason: 实名同意弹层要点，只说收集姓名和身份证号用于提现前核验身份，不说金额、状态或有没有返利（08 表 C 原文，另归 content.agreement）

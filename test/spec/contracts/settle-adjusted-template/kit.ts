@@ -93,6 +93,8 @@ export const ordinaryTemplates = [
   'DATA_COPY_READY',
   'DATA_COPY_CODE',
 ];
+// B1-38 只扩展普通通知模板，原结算用例中的资金模板保持不变。
+ordinaryTemplates.push('CAMPAIGN_STARTING');
 
 export function read(path: string): string {
   const file = new URL(path, root);
