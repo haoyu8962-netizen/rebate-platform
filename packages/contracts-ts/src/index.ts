@@ -10,6 +10,12 @@ export * from './error-codes.gen.ts';
 export * as bridge from './bridge.gen.ts';
 /** operationIds still marked `x-implementation: planned` (no route yet; admin placeholders, D10-284). */
 export { plannedOperations } from './planned-operations.gen.ts';
+/** The labor agreement file the apps fetch and sign, rendered once for the server and the console. */
+export {
+  LABOR_AGREEMENT_TEXT_MAX_BYTES,
+  renderLaborAgreementText,
+  type LaborAgreementText,
+} from './labor-agreement-text.ts';
 
 /** Named schema from `components.schemas`, e.g. `Schema<'HealthzResponse'>`. */
 export type Schema<Name extends keyof components['schemas']> = components['schemas'][Name];

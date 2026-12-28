@@ -248,15 +248,19 @@ it.each([
   },
 );
 
-it('[AC-B1-22zb#16] 只对该键生效：现值 7 时降 agent.member_daily_quota 与 legal.labor_agreement.version 照常保存，降该键被拒', async () => {
+it('[AC-B1-22zb#16] 只对该键生效：现值 7 时降 agent.member_daily_quota 与 feedback.daily_limit_per_device 照常保存，降该键被拒', async () => {
+  void LABOR_VERSION; // 仍在块外声明（块外不改），本块不再用它
   const f = await setup(h);
   await putRow(h, f.appId, KEY, 7);
   await putRow(h, f.appId, QUOTA, 50);
-  await putRow(h, f.appId, LABOR_VERSION, 3);
+  // A config.business number (integer ≥ 1), another permission point than KEY and QUOTA. F1-08czf
+  // made the labor agreement version, the former example, read only in the configuration centre.
+  const limitKey = 'feedback.daily_limit_per_device';
+  await putRow(h, f.appId, limitKey, 3);
   const quota = await success<Item>(await put(f, QUOTA, 5, 1), 'update');
   expect(quota).toMatchObject({ key: QUOTA, value: 5, version: 2 });
-  const labor = await success<Item>(await put(f, LABOR_VERSION, 2, 1), 'update');
-  expect(labor).toMatchObject({ key: LABOR_VERSION, value: 2, version: 2 });
+  const limit = await success<Item>(await put(f, limitKey, 2, 1), 'update');
+  expect(limit).toMatchObject({ key: limitKey, value: 2, version: 2 });
   await refusedPut(f, 6, 1);
   expect(await current(h, f.appId, KEY)).toMatchObject({ value: 7, version: 1 });
 });

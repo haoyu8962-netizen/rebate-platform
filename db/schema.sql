@@ -3226,6 +3226,23 @@ COMMENT ON COLUMN app.agent_tool_calls.initiator IS 'BR-AI-01: model = the model
 
 
 --
+-- Name: agreement_texts; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.agreement_texts (
+    app_id text NOT NULL,
+    type text NOT NULL,
+    version integer NOT NULL,
+    sha256 text NOT NULL,
+    content bytea NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT agreement_texts_sha256_check CHECK ((sha256 = encode(sha256(content), 'hex'::text))),
+    CONSTRAINT agreement_texts_size_check CHECK (((octet_length(content) >= 1) AND (octet_length(content) <= 1048576))),
+    CONSTRAINT agreement_texts_type_check CHECK ((type = 'labor_agreement'::text))
+);
+
+
+--
 -- Name: agreements; Type: TABLE; Schema: app; Owner: -
 --
 
@@ -7950,6 +7967,14 @@ ALTER TABLE ONLY app.agent_tool_calls
 
 
 --
+-- Name: agreement_texts agreement_texts_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.agreement_texts
+    ADD CONSTRAINT agreement_texts_pkey PRIMARY KEY (app_id, type, version);
+
+
+--
 -- Name: agreements agreements_app_type_version_key; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -10140,6 +10165,13 @@ CREATE INDEX agent_tool_calls_created_idx ON app.agent_tool_calls USING btree (a
 
 
 --
+-- Name: agreement_texts_sha256_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX agreement_texts_sha256_idx ON app.agreement_texts USING btree (sha256);
+
+
+--
 -- Name: appeals_processing_deadline_idx; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -12294,6 +12326,14 @@ ALTER TABLE ONLY app.agent_sessions
 
 ALTER TABLE ONLY app.agent_tool_calls
     ADD CONSTRAINT agent_tool_calls_run_fkey FOREIGN KEY (app_id, run_id) REFERENCES app.agent_runs(app_id, id);
+
+
+--
+-- Name: agreement_texts agreement_texts_agreement_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.agreement_texts
+    ADD CONSTRAINT agreement_texts_agreement_fkey FOREIGN KEY (app_id, type, version) REFERENCES app.agreements(app_id, type, version);
 
 
 --
@@ -15362,6 +15402,14 @@ GRANT SELECT(created_at) ON TABLE app.agent_tool_calls TO couli_readonly;
 --
 
 GRANT SELECT(initiator) ON TABLE app.agent_tool_calls TO couli_readonly;
+
+
+--
+-- Name: TABLE agreement_texts; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE app.agreement_texts TO couli_app;
+GRANT SELECT ON TABLE app.agreement_texts TO couli_readonly;
 
 
 --

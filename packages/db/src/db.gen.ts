@@ -334,6 +334,15 @@ export interface Agreements {
   version: number;
 }
 
+export interface AgreementTexts {
+  app_id: string;
+  content: Buffer;
+  created_at: Timestamp;
+  sha256: string;
+  type: string;
+  version: number;
+}
+
 export interface AppealClaims {
   app_id: string;
   appeal_id: string;
@@ -2515,6 +2524,7 @@ export interface DB {
   agent_runs: AgentRuns;
   agent_sessions: AgentSessions;
   agent_tool_calls: AgentToolCalls;
+  agreement_texts: AgreementTexts;
   agreements: Agreements;
   app_versions: AppVersions;
   appeal_claims: AppealClaims;

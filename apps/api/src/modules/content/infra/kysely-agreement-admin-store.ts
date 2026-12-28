@@ -14,13 +14,20 @@ import type {
 } from '../application/agreement-admin.ts';
 import type { AgreementType } from '../domain/agreements/index.ts';
 
-const VERSION_KEY = 'agreements_app_type_version_key';
+/**
+ * agreements (app_id, type, version): another publish won. config_items: a legal.* key that did not
+ * exist yet, so there was no row to lock, was created meanwhile in the configuration center.
+ */
+const TAKEN_KEYS: ReadonlySet<unknown> = new Set([
+  'agreements_app_type_version_key',
+  'config_items_pkey',
+]);
 
-/** A unique violation of agreements (app_id, type, version): another publish won (→ 20902). */
+/** A unique violation that means somebody else wrote first (→ 20902; nothing is written). */
 export function isAgreementVersionTaken(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const pg = error as { code?: unknown; constraint?: unknown };
-  return pg.code === '23505' && pg.constraint === VERSION_KEY;
+  return pg.code === '23505' && TAKEN_KEYS.has(pg.constraint);
 }
 
 const VIEW_COLUMNS = [
@@ -87,9 +94,11 @@ function reads(db: Kysely<DB>): AgreementReads {
               .where('g.app_id', '=', appId);
             return type === undefined ? base : base.where('g.type', '=', type);
           };
-          const rows = await scoped()
-            .select(VIEW_COLUMNS)
-            .orderBy('g.published_at', 'desc')
+          // Within one type the version decides which is newest, also when a clock was set back.
+          const listed = scoped().select(VIEW_COLUMNS);
+          const rows = await (
+            type === undefined ? listed.orderBy('g.published_at', 'desc') : listed
+          )
             .orderBy('g.version', 'desc')
             .orderBy('g.type')
             .limit(limit)
@@ -164,6 +173,16 @@ function writeTx(trx: Kysely<DB>, audit: AuditPort): AgreementTx {
       return row === undefined ? undefined : { value: row.value as unknown, version: row.version };
     },
 
+    async configHistory(appId, key) {
+      const rows = await app
+        .selectFrom('config_item_versions')
+        .select('value')
+        .where('app_id', '=', appId)
+        .where('key', '=', key)
+        .execute();
+      return rows.map((row) => row.value as unknown);
+    },
+
     articleRevisions: (articleId) =>
       app
         .selectFrom('articles')
@@ -212,6 +231,20 @@ function writeTx(trx: Kysely<DB>, audit: AuditPort): AgreementTx {
           legal_confirm_note: row.legalConfirmNote,
           published_at: row.at,
           published_by: row.publishedBy,
+          created_at: row.at,
+        })
+        .execute();
+    },
+
+    async insertAgreementText(row) {
+      await app
+        .insertInto('agreement_texts')
+        .values({
+          app_id: row.appId,
+          type: row.type,
+          version: row.version,
+          sha256: row.sha256,
+          content: row.content,
           created_at: row.at,
         })
         .execute();

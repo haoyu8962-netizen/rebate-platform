@@ -8,13 +8,29 @@
 // when h5_base_url is missing or not https) → article row (category agreement, published, no state
 // machine) → agreements row → legal.<type>.* config with history (never backwards, 50001) →
 // audit. Versions are never changed or deleted (L2). The app and admin come from the guard's actor.
+// F1-08czf (owner decision 2026-12-22, replaces D10-465 for labor_agreement): a labor agreement
+// version also stores the plain-text file the apps fetch and sign, and moves the four
+// legal.labor_agreement.* keys to it in the same transaction, so version, address and digest are
+// always those of one file. The agreements row keeps its own url and digest (the article's).
 import type { Schema } from '@couli/contracts-ts';
 import type { Logger } from 'pino';
 import type { AuditInput, Clock, LinkPatternsSpec } from '../../platform/index.ts';
 import { agreementTextUrl } from '../domain/agreements/text-url.ts';
 import { validateAgreementPublish, type AgreementType } from '../domain/agreements/index.ts';
+import {
+  laborTextFile,
+  laborTextUrl,
+  type LaborTextFile,
+} from '../domain/agreements/labor-text-file.ts';
 import { textSha256 } from '../domain/article-body/index.ts';
 import { validateArticleSave } from '../domain/articles-admin/index.ts';
+import {
+  LABOR_RESIGN_FROM_VERSION_KEY,
+  LABOR_TEXT_SHA256_KEY,
+  LABOR_TEXT_URL_KEY,
+  LABOR_VERSION_KEY,
+  laborVersionValid,
+} from './labor-agreement-save-check.ts';
 
 export type AgreementView = Schema<'AdminAgreementVersion'>;
 export type AgreementDetailView = Schema<'AdminAgreementVersionDetail'>;
@@ -94,10 +110,18 @@ export interface NewAgreementRow {
   readonly at: Date;
 }
 
+/** The file of one labor agreement version (app.agreement_texts). */
+export interface NewAgreementText extends LaborTextFile {
+  readonly appId: string;
+  readonly type: 'labor_agreement';
+  readonly version: number;
+  readonly at: Date;
+}
+
 export interface LegalConfigWrite {
   readonly appId: string;
   readonly key: string;
-  readonly value: number;
+  readonly value: number | string;
   /** The row as locked, undefined = no row yet (inserted at version 1). */
   readonly existing: ConfigRow | undefined;
   readonly adminId: string;
@@ -113,10 +137,14 @@ export interface AgreementTx {
   configValue(appId: string, key: string): Promise<unknown>;
   /** config_items row FOR UPDATE (undefined = no row). */
   lockConfig(appId: string, key: string): Promise<ConfigRow | undefined>;
+  /** Every value the key has held, from config_item_versions (read under the key's row lock). */
+  configHistory(appId: string, key: string): Promise<readonly unknown[]>;
   /** Every stored revision of the article id, newest (largest version) first, any app. */
   articleRevisions(articleId: string): Promise<readonly ArticleRevision[]>;
   insertArticle(row: NewArticleRow): Promise<void>;
   insertAgreement(row: NewAgreementRow): Promise<void>;
+  /** The bytes the apps download, insert-only; after the agreements row it references. */
+  insertAgreementText(row: NewAgreementText): Promise<void>;
   /** Insert (version 1) or bump version / row_version by 1; returns the new version. */
   writeConfig(input: LegalConfigWrite): Promise<number>;
   /** One config_item_versions row (reason agreement_publish). */
@@ -134,6 +162,8 @@ export interface AgreementAdminOptions {
   readonly logger: Logger;
   /** MEDIA_PUBLIC_BASE_URL as configured (L27); undefined admits no image host. */
   readonly mediaPublicBaseUrl: string | undefined;
+  /** API_PUBLIC_BASE_URL: base of the labor agreement file's address; undefined = not configured. */
+  readonly laborTextBaseUrl: string | undefined;
   readonly linkPatterns: () => LinkPatternsSpec;
   readonly newId: (now: Date) => string;
   /** True for a unique violation of the (app_id, type, version) key: a concurrent publish. */
@@ -167,8 +197,8 @@ export class AgreementNotFoundError extends Error {
 const UNION_HOST_BLOCK = 'external_page.union_host_block';
 const H5_BASE_URL = 'h5_base_url';
 
-/** L24: the config keys a published version of the type moves (labor_agreement, sdk_list and
- * collect_list have none: they never move legal.*, D10-465). */
+/** L24: the version keys a published version of the type moves (sdk_list and collect_list have none,
+ * D10-465; labor_agreement moves its own four keys, see laborConfigOf). */
 export function legalKeysOf(
   type: AgreementType,
 ): readonly { readonly key: string; readonly field: 'version' | 'min_version' }[] {
@@ -185,6 +215,43 @@ export function legalKeysOf(
     ];
   }
   return [];
+}
+
+/**
+ * F1-08czf: the labor agreement's keys and values for a published version, in key order: the
+ * configuration center locks these rows in key order too (for its save check), so the two never
+ * deadlock.
+ */
+export function laborConfigOf(input: {
+  readonly version: number;
+  readonly minVersion: number;
+  readonly textUrl: string;
+  readonly textSha256: string;
+}): readonly { readonly key: string; readonly value: number | string }[] {
+  return [
+    // The oldest signed version still valid (domain resignFromVersion).
+    { key: LABOR_RESIGN_FROM_VERSION_KEY, value: input.minVersion },
+    { key: LABOR_TEXT_SHA256_KEY, value: input.textSha256 },
+    { key: LABOR_TEXT_URL_KEY, value: input.textUrl },
+    { key: LABOR_VERSION_KEY, value: input.version },
+  ];
+}
+
+/**
+ * The configured resign_from_version when it is a usable one (1 … the configured version). Before
+ * F1-08czf the configuration center could raise it to have older signatures redone; a publish must
+ * not lower it (BR-WDR-31). A broken value is replaced by the publish.
+ */
+function raisedResignFrom(locked: ReadonlyMap<string, ConfigRow | undefined>): number | undefined {
+  const from = locked.get(LABOR_RESIGN_FROM_VERSION_KEY)?.value;
+  const version = locked.get(LABOR_VERSION_KEY)?.value;
+  return typeof from === 'number' &&
+    typeof version === 'number' &&
+    Number.isInteger(from) &&
+    from >= 1 &&
+    from <= version
+    ? from
+    : undefined;
 }
 
 /** Host of MEDIA_PUBLIC_BASE_URL, [] when absent or unparsable (L27). */
@@ -300,14 +367,23 @@ export class AgreementAdmin {
         articleConfigKeys: [],
       },
     );
-    if (!agreement.ok || !article.ok) {
+    // The file only once the body itself is acceptable: an image, or no text at all, has none.
+    const text =
+      type === 'labor_agreement' && article.ok ? laborTextFile(body.title, body.body) : undefined;
+    const noText = text !== undefined && !text.ok ? text.paths : undefined;
+    if (!agreement.ok || !article.ok || noText !== undefined) {
       throw new AgreementFieldsError(
         mergeFields(
-          [agreement.ok ? [] : agreement.fields, article.ok ? [] : article.fields],
-          article.ok ? [] : article.paths,
+          [
+            agreement.ok ? [] : agreement.fields,
+            article.ok ? [] : article.fields,
+            noText === undefined ? [] : ['body'],
+          ],
+          article.ok ? (noText ?? []) : article.paths,
         ),
       );
     }
+    const file = text?.ok === true ? text.file : undefined;
 
     // L43: the stored url; a missing or non-https H5 base is a configuration fault (50001).
     const base = await tx.configValue(appId, H5_BASE_URL);
@@ -320,14 +396,36 @@ export class AgreementAdmin {
       throw new Error('agreement: h5_base_url missing or not https');
     }
 
+    const textUrl =
+      file === undefined ? null : laborTextUrl(this.#options.laborTextBaseUrl, file.sha256);
+    if (file !== undefined && textUrl === null) {
+      this.#options.logger.error(
+        { app_id: appId, agreement_type: type, key: 'API_PUBLIC_BASE_URL' },
+        'agreement_publish_text_base_url_missing',
+      );
+      throw new Error('agreement: API_PUBLIC_BASE_URL missing');
+    }
+
+    const moves: readonly { readonly key: string; readonly value: number | string }[] =
+      file !== undefined && textUrl !== null
+        ? laborConfigOf({
+            version,
+            minVersion: body.min_version,
+            textUrl,
+            textSha256: file.sha256,
+          })
+        : legalKeysOf(type).map(({ key, field }) => ({
+            key,
+            value: field === 'version' ? version : body.min_version,
+          }));
+
     // L44: a legal.<type>.version already at or past the new version is never overwritten.
-    const keys = legalKeysOf(type);
     const locked = new Map<string, ConfigRow | undefined>();
-    for (const { key, field } of keys) {
+    for (const { key } of moves) {
       const row = await tx.lockConfig(appId, key);
       locked.set(key, row);
       if (
-        field === 'version' &&
+        key === `legal.${type}.version` &&
         row !== undefined &&
         typeof row.value === 'number' &&
         Number.isInteger(row.value) &&
@@ -337,6 +435,26 @@ export class AgreementAdmin {
         this.#options.logger.warn(
           { app_id: appId, agreement_type: type, key, config_value: row.value, version },
           'agreement_publish_legal_version_ahead',
+        );
+        throw new AgreementConflictError();
+      }
+    }
+    if (file !== undefined) {
+      const raised = raisedResignFrom(locked);
+      if (raised !== undefined && raised > body.min_version) {
+        this.#options.logger.warn(
+          { app_id: appId, agreement_type: type, config_value: raised, version },
+          'agreement_publish_labor_resign_from_raised',
+        );
+        throw new AgreementFieldsError(['min_version']);
+      }
+      // A version number the configuration once held (set by hand, then put back) may have been
+      // signed with another text, and a signature is judged by its number alone: never reused.
+      const held = await tx.configHistory(appId, LABOR_VERSION_KEY);
+      if (held.some((value) => laborVersionValid(value) && value >= version)) {
+        this.#options.logger.warn(
+          { app_id: appId, agreement_type: type, key: LABOR_VERSION_KEY, version },
+          'agreement_publish_labor_version_held_before',
         );
         throw new AgreementConflictError();
       }
@@ -390,11 +508,15 @@ export class AgreementAdmin {
       at,
     });
 
-    for (const { key, field } of keys) {
+    if (file !== undefined) {
+      await tx.insertAgreementText({ ...file, appId, type: 'labor_agreement', version, at });
+    }
+
+    for (const { key, value } of moves) {
       const write: LegalConfigWrite = {
         appId,
         key,
-        value: field === 'version' ? version : body.min_version,
+        value,
         existing: locked.get(key),
         adminId: actor.adminId,
         loginName: actor.loginName,
@@ -425,6 +547,8 @@ export class AgreementAdmin {
         article_id: articleId,
         article_version: articleVersion,
         text_sha256: sha,
+        // What the apps download and users sign (legal.labor_agreement.text_sha256).
+        ...(file === undefined ? {} : { app_text_sha256: file.sha256 }),
         legal_confirmed_by: body.legal_confirmed_by,
         legal_confirmed_on: body.legal_confirmed_on,
       },
