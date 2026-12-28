@@ -93,8 +93,8 @@ step preflight`,
     'mv',
     `${hook}
 if [[ "$FAIL" == marker* && "\${!#}" == "$STATE/switching" ]]; then
-  [[ "$FAIL" == "marker not written" ]] || /usr/bin/mv "$@"
-  exit 23
+  if [[ "$FAIL" == "marker not written" ]]; then exit 23; fi
+  touch "$HOME/marker-renamed"
 fi
 if [[ "\${!#}" != "$RECORD_FILE" ]]; then exec /usr/bin/mv "$@"; fi
 step record
@@ -104,6 +104,12 @@ if [[ "$FAIL" == "TERM after record" ]]; then
   kill -TERM "$PPID"
   echo "sent TERM" >> "$TRACE"
 fi`,
+  );
+  // Only the sync of the directory that makes the rename last.
+  stub(
+    'sync',
+    `if [[ "$FAIL" == "marker not synced" && -e "$HOME/marker-renamed" && "$*" == "$STATE" ]]; then exit 23; fi
+exec /usr/bin/sync "$@"`,
   );
   stub(
     'smoke',

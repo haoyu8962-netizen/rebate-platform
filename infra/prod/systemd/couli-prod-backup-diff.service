@@ -3,6 +3,5 @@ Description=Couli production: daily backup
 
 [Service]
 Type=oneshot
-Slice=couliprod.slice
 Environment=COULI_PROD_DATA=/data/couli-prod
 ExecStart=/opt/couli/prod/backup/backup.sh diff

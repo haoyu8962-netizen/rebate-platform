@@ -66,7 +66,7 @@
    - 把 `https://repo.pigsty.cc/src/pigsty-v4.5.0.tgz` 放到 `/etc/couli-prod/pigsty/`，脚本会核对它的校验值。
    - 照 `pigsty/repo.yml.example` 写 `/etc/couli-prod/pigsty/repo.yml`（备份桶）。**加密口令另存一份离线的，丢了所有备份都打不开。**
    - `./pigsty/install.sh --production`。如果会升级或删除机器上已有的软件包，它会拒绝并列出包名，先自己决定要不要更新。中途失败可以重跑，成功后不能再跑。
-4. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`，`systemctl enable --now couli-prod-firewall.service`。**必须 enable**，否则机器重启后容器自己起来，防火墙不会。核对：`systemctl show -p Requires docker.service` 里有它。主机开着 ufw 时还要放行容器到数据库，没放行 `preflight.sh` 会报：
+4. 防火墙：照 `firewall/firewall.env.example` 写 `/etc/couli-prod/firewall.env`，`systemctl enable --now couli-prod-firewall.service`。**必须 enable**，否则机器重启后容器自己起来，防火墙不会。核对：`systemctl show -p Requires docker.service patroni.service` 里都有它。以后改了规则用 `firewall/firewall.sh apply`，不要重启这个服务，那会连带重启 Docker 和数据库。主机开着 ufw 时还要放行容器到数据库，没放行 `preflight.sh` 会报：
 
    ```bash
    for b in cprod-app cprod-pay; do ufw allow in on $b to 10.78.42.1 port 5432 proto tcp; done
@@ -126,11 +126,12 @@
 
 2026-12-28，数据库改由 Pigsty 管之后，在一个带 systemd 的隔离节点里照 §4 从头走了一遍（`APP_ENV=prod`、假凭据、当前分支构建的后端镜像；三家联盟换成连不通的假地址，外部域名解析切断；OSS 用一个 S3 兼容服务代替，走 TLS 和加密）：
 
-- 安装：会升级已有软件包时拒绝；中途失败后重跑能接着装完；装完已有软件包、系统参数、`/etc/pki/ca.crt` 都没变，口令没有进日志。
+- 安装：会升级已有软件包时拒绝；机器上已有同名文件时拒绝，不改它；装到一半失败或被强杀，重跑能接着装完（被强杀时要先按提示跑 `dpkg --configure -a`）；装完已有软件包、系统参数、`/etc/pki/ca.crt` 都没变，口令没有进日志。
 - 登录：五个账号各从自己的网络能登录；换网络、不加密、口令不对、换数据库、用超级用户都被拒。别的容器、别的机器、机器上的普通用户连不到数据库；生产容器只连得到 5432 一个端口。ufw 没放行时发布前检查会报。
 - 发布：缺配置时停下、发布成功、冒烟不过自动回退。
-- 恢复演练：恢复到最新、恢复到指定时间点都对；时间点还没归档时立刻报错；不变量不过时报失败。账务表是空的，只证明能恢复，没证明有账时不变量照样过。
-- 故障：强杀 Patroni 或 etcd 会自动拉起；重启数据库后五个进程不用重启就恢复；备份桶断开时 `check.sh` 会报；整机重启后数据库、防火墙、定时器和进程都自己回来。
+- 备份：数据库正在大量写入时也能完成，备份进程在 `couliprod.slice` 里。
+- 恢复演练：两次同时启动时后到的退出，不影响先到的；恢复到最新、恢复到指定时间点都对；时间点还没归档时立刻报错；不变量不过时报失败。账务表是空的，只证明能恢复，没证明有账时不变量照样过。
+- 故障：强杀 Patroni 或 etcd 会自动拉起；重启数据库后五个进程不用重启就恢复；备份桶断开时 `check.sh` 会报；整机重启后数据库、防火墙、定时器和进程都自己回来，防火墙先于数据库；防火墙加载不了时数据库和 Docker 都不启动。
 
 2026-12-26 至 27，数据库还在容器里时试过、这次没有重跑的：
 

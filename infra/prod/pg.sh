@@ -4,4 +4,7 @@
 PG_BIN=/usr/pgsql/bin
 STANZA=couli-prod
 as_pg() { (cd / && exec runuser -u postgres -- "$@"); }
+# For work that takes memory: inside the production limits, killed before anything else on the host,
+# and in the caller's hands (a scope, not a service), so that Ctrl-C reaches it.
+as_pg_limited() { (cd / && exec systemd-run --quiet --scope --collect --slice=couliprod.slice choom -n 900 -- runuser -u postgres -- "$@"); }
 psql_su() { as_pg "$PG_BIN/psql" -Xq -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5432 -U postgres "$@"; }

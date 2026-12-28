@@ -23,8 +23,11 @@ refuse() { echo "[pigsty] refused: $*" >&2; exit 2; }
 
 [[ ! -e "$CONF/installed" ]] || refuse 'the production database is already installed'
 if [[ ! -e "$CONF/pigsty.yml" ]]; then
-  for path in "$ROOT"/etc/{patroni,etcd} "$ROOT/pg" "$DATA/postgres" "$DATA/etcd"; do
-    [[ ! -e "$path" ]] || refuse "$path exists: another PostgreSQL or etcd is on this host"
+  # Everything this script and Pigsty write or remove outside /etc/couli-prod.
+  for path in "$ROOT"/etc/{patroni,etcd,pgbackrest,pgbackrest.conf,sudoers.d/postgres,postgresql-common/createcluster.conf} \
+    "$ROOT"/etc/profile.d/{pgsql,pg-alias,etcdctl}.sh "$UNITS"/{patroni,etcd,postgres}.service{,.d} \
+    "$ROOT/pg" "$SOURCE" "$DATA"/{postgres,etcd,pg-backup}; do
+    [[ ! -e "$path" && ! -L "$path" ]] || refuse "$path exists: another PostgreSQL or etcd is or was on this host"
   done
   [[ -z "$(getent passwd postgres etcd "$ETCD_UID")" ]] || refuse "a user postgres, etcd or with uid $ETCD_UID exists already"
 fi
@@ -98,13 +101,10 @@ play -t id,pg_dbsu
 install -d -m 755 "$ROOT/etc/postgresql-common"
 echo 'create_main_cluster = false' > "$ROOT/etc/postgresql-common/createcluster.conf"
 chmod 644 "$ROOT/etc/postgresql-common/createcluster.conf"
-POLICY="$ROOT/usr/sbin/policy-rc.d"
-if [[ ! -e "$POLICY" ]]; then
-  trap 'rm -f "$POLICY"' EXIT
-  printf '#!/bin/sh\nexit 101\n' > "$POLICY"
-  chmod 755 "$POLICY"
-fi
+# Only these two, and only until a reboot: a policy-rc.d would hold back every package on the host.
+systemctl mask --runtime --quiet etcd.service patroni.service
 (umask 022 && apt_get -qq -y install --no-install-recommends "${PACKAGES[@]}") > "$CONF/packages.log" 2>&1 || { echo "[pigsty] FAILED: see $CONF/packages.log" >&2; exit 1; }
+systemctl unmask --runtime --quiet etcd.service patroni.service
 
 echo '[pigsty] certificate authority, etcd, PostgreSQL'
 play -t id,ca,etcd,pgsql --skip-tags pg_service

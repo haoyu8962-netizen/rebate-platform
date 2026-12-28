@@ -149,6 +149,7 @@ it.each(['couli-prod-app', 'couli-prod-payout'])(
 it.each([
   ['a repository on this machine', encrypted.replace('=s3', '=posix')],
   ['no encryption', encrypted.replace('=aes-256-cbc', '=none')],
+  ['an override for the stanza', `${encrypted}[couli-prod]\nrepo1-type = posix\n`],
   ['a disabled line', encrypted.replace('repo1-cipher-type', '#repo1-cipher-type')],
 ])('[AC-B1-26c#70] C8 preflight refuses database backups with %s', (_, text) => {
   const { root, check } = prepared();
@@ -522,6 +523,8 @@ it.each([
 esac`,
   );
   stub('runuser', database());
+  // The memory of the machine that runs the tests is not under test.
+  stub('awk', 'if [[ "$*" == *MemAvailable* ]]; then echo 4096; else exec /usr/bin/awk "$@"; fi');
   // Everything else is healthy, so the exit status is about the release alone.
   stub('df', 'echo 10%');
   const { status, output } = run('check.sh', [], { RUNS: runs, KEPT: kept });

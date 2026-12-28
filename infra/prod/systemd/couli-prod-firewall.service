@@ -1,6 +1,6 @@
 [Unit]
 Description=Couli production container firewall (nft table inet couli_prod_iso)
-Before=docker.service
+Before=docker.service etcd.service patroni.service
 Wants=network-online.target
 After=network-online.target
 
@@ -12,4 +12,4 @@ ExecStart=/bin/sh -c '/opt/couli/prod/firewall/firewall.sh apply || nft list tab
 
 [Install]
 WantedBy=multi-user.target
-RequiredBy=docker.service
+RequiredBy=docker.service etcd.service patroni.service

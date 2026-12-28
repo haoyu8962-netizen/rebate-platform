@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readlinkSync, statSync } from 'node:fs';
+import { existsSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseYamlLite } from '../../../../tools/lib/yaml-lite.ts';
@@ -18,7 +18,6 @@ function installer(plan = fresh) {
   put(join(conf, 'repo.yml'), `# <comment>\npgbackrest_method: oss\ncipher: ${marker}\n`);
   put(join(conf, 'pigsty-v4.5.0.tgz'), 'archive');
   put(join(root, 'plan'), plan + '\n');
-  mkdirSync(join(root, 'usr/sbin'), { recursive: true });
   const units = join(root, 'etc/systemd/system');
   stub('getent', '[[ -e "$HOME/etcd-user" ]] || exit 2; echo etcd');
   stub('groupadd', '[[ "$*" == "-r -g 545 etcd" ]]; echo groupadd >> "$TRACE"');
@@ -27,7 +26,15 @@ function installer(plan = fresh) {
   stub('python3', '[[ "$*" == "-c import jmespath" ]]');
   stub('sha256sum', `echo "$(cat "$HOME/checksum" 2> /dev/null || echo ${checksum})  $1"`);
   stub('ip', 'echo "9: cproddb0 inet 10.78.42.1/32"');
-  stub('systemctl', '[[ "$*" == "is-active -q couliprod.slice" || "$*" == daemon-reload ]]');
+  stub(
+    'systemctl',
+    `case "$*" in
+  "is-active -q couliprod.slice"|daemon-reload) ;;
+  "mask --runtime --quiet etcd.service patroni.service") touch "$HOME/masked" ;;
+  "unmask --runtime --quiet etcd.service patroni.service") rm "$HOME/masked" ;;
+  *) exit 97 ;;
+esac`,
+  );
   stub('tar', 'mkdir -p "$4/files/pki"; echo unpacked >> "$TRACE"');
   stub(
     'apt-get',
@@ -38,7 +45,7 @@ case "$*" in
   *" -s install --no-install-recommends ${packages}") cat "$HOME/plan" ;;
   *" -qq -y install --no-install-recommends ${packages}")
     # Nothing the packages bring may start by itself, or outside the limits.
-    [[ -x "$HOME/usr/sbin/policy-rc.d" ]]
+    [[ -e "$HOME/masked" ]]
     [[ "$(cat "$HOME/etc/postgresql-common/createcluster.conf")" == "create_main_cluster = false" ]]
     grep -qx Slice=couliprod.slice "${units}/patroni.service.d/couli-prod.conf"
     grep -qx Slice=couliprod.slice "${units}/etcd.service.d/couli-prod.conf"
@@ -52,6 +59,7 @@ esac`,
 [[ "$*" == *" -i $HOME/etc/couli-prod/pigsty/pigsty.yml -e @$HOME/etc/couli-prod/pigsty/repo.yml "* ]]
 args="$*"
 echo "play \${args##*repo.yml }" >> "$TRACE"
+[[ ! -e "$HOME/masked" ]]
 if [[ "$*" == *pgsql* ]]; then
   mkdir -p "$HOME/etc/profile.d"
   touch "$HOME"/etc/profile.d/{pgsql,pg-alias,etcdctl,other}.sh
@@ -88,6 +96,7 @@ it('[AC-B1-26c#74] D8 install runs only the database parts of Pigsty, inside the
     expect(existsSync(join(root, `etc/profile.d/${name}.sh`))).toBe(false);
   }
   expect(existsSync(join(root, 'etc/profile.d/other.sh'))).toBe(true);
+  expect(existsSync(join(root, 'masked'))).toBe(false);
   expect(existsSync(join(root, 'usr/sbin/policy-rc.d'))).toBe(false);
   expect(readlinkSync(join(root, 'opt/couli/pigsty/files/pki'))).toBe(join(conf, 'pki'));
   // A finished installation is never run over again.
@@ -152,6 +161,17 @@ const refusals: [string, (node: Node) => void][] = [
   ['another etcd', ({ root }) => put(join(root, 'etc/etcd/etcd.conf'), '')],
   ['another database', ({ root }) => put(join(root, 'pg/data'), '')],
   ['earlier data', ({ data }) => put(join(data, 'postgres/PG_VERSION'), '18\n')],
+  ['earlier backups', ({ data }) => put(join(data, 'pg-backup/x'), '')],
+  ...[
+    'pgbackrest.conf',
+    'postgresql-common/createcluster.conf',
+    'profile.d/pgsql.sh',
+    'systemd/system/etcd.service',
+  ].map((name): [string, (node: Node) => void] => [
+    `an existing /etc/${name}`,
+    ({ root }) => put(join(root, 'etc', name), 'theirs\n'),
+  ]),
+  ['a source directory', ({ root }) => put(join(root, 'opt/couli/pigsty/x'), '')],
   ['a database user', ({ root }) => put(join(root, 'etcd-user'), '')],
   ['another archive', ({ root }) => put(join(root, 'checksum'), 'f'.repeat(64))],
   ['no address', ({ stub }) => stub('ip', 'exit 0')],
@@ -168,6 +188,34 @@ it.each(refusals)('[AC-B1-26c#78] D8 install changes nothing with %s', (_, prepa
   expect(node.events()).toEqual([]);
   expect(existsSync(join(node.conf, 'pigsty.yml'))).toBe(false);
 });
+
+it('[AC-B1-26c#81] D10 no database and no container starts without the firewall', () => {
+  const unit = asset('infra/prod/systemd/couli-prod-firewall.service');
+  for (const key of ['Before', 'RequiredBy']) {
+    const line = new RegExp(`^${key}=(.*)$`, 'm').exec(unit)?.[1] ?? '';
+    expect(line.split(' ').sort()).toEqual(['docker.service', 'etcd.service', 'patroni.service']);
+  }
+});
+
+it.each(['full', 'diff', 'incr'])(
+  '[AC-B1-26c#82] D8 a %s backup stays inside the limits',
+  (type) => {
+    const { stub, run, trace } = bootstrap();
+    stub(
+      'systemd-run',
+      `limits='--quiet --scope --collect --slice=couliprod.slice choom -n 900 -- runuser -u postgres -- '
+[[ "$*" == "$limits"* ]]
+args="$*"
+echo "\${args#"$limits"}" >> "$TRACE"`,
+    );
+    expect(run('backup/backup.sh', [type]).status).toBe(0);
+    const base = 'pgbackrest --stanza=couli-prod --log-level-console=warn';
+    expect(read(trace).trim().split('\n')).toEqual([
+      `${base} check`,
+      `${base} --type=${type} backup`,
+    ]);
+  },
+);
 
 function inventory() {
   const text = asset('infra/prod/pigsty/pigsty.yml.template').replaceAll('@', '');

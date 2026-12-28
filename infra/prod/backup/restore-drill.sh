@@ -24,8 +24,10 @@ NEED="$(($(du -sm "$DATA/postgres" | cut -f1) * 2 + 1024))"
 FREE="$(df -m --output=avail "$DATA" 2> /dev/null | tail -n 1 | tr -dc 0-9)"
 [[ -n "$FREE" && "$FREE" -gt "$NEED" ]] || { echo "[drill] needs ${NEED} MB of disk, ${FREE:-unknown} MB free" >&2; exit 2; }
 cleanup() { systemctl stop "$UNIT" > /dev/null 2>&1 || true; rm -rf "$COPY_DIR"; }
+# mkdir fails when another drill got here first; only then is the directory ours to remove.
+mkdir -m 700 "$COPY_DIR"
 trap cleanup EXIT
-install -d -m 700 -o postgres -g postgres "$COPY_DIR"
+chown postgres:postgres "$COPY_DIR"
 
 # archive_mode=off, twice: the copy must never push WAL into the production repository. Its log goes to
 # the journal, not into the directory of the production log.

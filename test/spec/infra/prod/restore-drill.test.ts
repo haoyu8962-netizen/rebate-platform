@@ -41,11 +41,7 @@ esac`,
     'systemctl',
     'case "$1" in is-active) exit 3 ;; stop) echo "stop $2" >> "$HOME/stopped" ;; esac',
   );
-  stub(
-    'install',
-    `[[ "$*" == "-d -m 700 -o postgres -g postgres $COPY_DIR" ]]
-mkdir "$COPY_DIR"`,
-  );
+  stub('chown', '[[ "$*" == "postgres:postgres $COPY_DIR" ]]');
   // Neither the restore nor the copy may write to the production repository or listen on a port.
   stub(
     'systemd-run',
@@ -142,3 +138,21 @@ it.each(['directory', 'server'])(
     if (what === 'directory') expect(read(file)).toBe('18\n');
   },
 );
+
+it('[AC-B1-26c#83] C15 a drill that loses the race leaves the winner alone', () => {
+  const { data, stub, run } = nodeFixture();
+  const file = join(data, 'restore-drill/PG_VERSION');
+  put(join(data, 'postgres/base'), '');
+  put(join(data, 'invariants/probe.sql'), 'SELECT 1;\n');
+  stub('systemctl', '[[ "$*" == "is-active -q couli-prod-drill" ]]; exit 3');
+  // The other drill starts between the check and the creation of the directory.
+  stub(
+    'df',
+    'mkdir "$COULI_PROD_DATA/restore-drill"; echo 18 > "$COULI_PROD_DATA/restore-drill/PG_VERSION"; echo 10000',
+  );
+  const { status } = run('backup/restore-drill.sh', [], {
+    COULI_INVARIANTS: join(data, 'invariants'),
+  });
+  expect(status).not.toBe(0);
+  expect(read(file)).toBe('18\n');
+});
