@@ -219,16 +219,38 @@ export async function press(
   await waitFor(() => expect(action(name, root).disabled).not.toBe(true));
   await click(action(name, root));
 }
+/** Waits until `find` gives exactly one element; one that never comes fails as an assertion. */
+export function only<T extends HTMLElement>(find: () => readonly T[], what: string): Promise<T> {
+  return waitFor(() => {
+    const found = find();
+    expect(found, `one ${what}`).toHaveLength(1);
+    return found[0]!;
+  });
+}
+/** The one field of that label, as it is now. */
+export function field(
+  root: HTMLElement,
+  label: string | RegExp,
+  selector = 'input, textarea',
+): HTMLInputElement {
+  const found = within(root).queryAllByLabelText<HTMLInputElement>(label, { selector });
+  expect(found, `one field ${String(label)}`).toHaveLength(1);
+  return found[0]!;
+}
 export async function type(root: HTMLElement, label: string | RegExp, value: string) {
-  const box = within(root).getByLabelText(label, { selector: 'input, textarea' });
+  const box = await waitFor(() => field(root, label));
   await act(async () => {
     fireEvent.mouseDown(box);
     fireEvent.change(box, { target: { value } });
   });
 }
 export async function choose(root: HTMLElement, label: string, option: string): Promise<void> {
+  const box = await only(
+    () => within(root).queryAllByRole('combobox', { name: label }),
+    `combobox ${label}`,
+  );
   await act(async () => {
-    fireEvent.mouseDown(within(root).getByRole('combobox', { name: label }));
+    fireEvent.mouseDown(box);
   });
   const item = await waitFor(() => {
     const found = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(
@@ -240,7 +262,7 @@ export async function choose(root: HTMLElement, label: string, option: string): 
   await click(item);
 }
 export async function tab(name: string): Promise<void> {
-  await click(await within(main()).findByRole('tab', { name }));
+  await click(await only(() => within(main()).queryAllByRole('tab', { name }), `tab ${name}`));
 }
 
 /** The open dialog or drawer that has this title. */

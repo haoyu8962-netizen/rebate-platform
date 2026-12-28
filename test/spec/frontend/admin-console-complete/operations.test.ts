@@ -9,8 +9,10 @@ import {
   closed,
   createServer,
   dialog,
+  field,
   main,
   ok,
+  only,
   open,
   pageOf,
   press,
@@ -56,8 +58,7 @@ it(
     );
     await open(server, `/content/articles/${ARTICLE_ID}`);
     await seen('返利规则正文', main());
-    const title = () =>
-      within(main()).getByLabelText<HTMLInputElement>('标题', { selector: 'input' });
+    const title = () => field(main(), '标题', 'input');
     await type(main(), '标题', '比价订单说明');
     const save = `PUT ${ARTICLE}/draft`;
     server.queue(save, refused(409, 20902, { resource: 'article' }));
@@ -172,11 +173,10 @@ it.each(['content.fund_terms', 'content.agreement'])(
     );
     await open(server, '/reports');
     const before = server.log.length;
-    await click(
-      within(document.querySelector<HTMLElement>('nav[aria-label="主导航"]')!).getByText(
-        '配置中心',
-      ),
-    );
+    const menu = () => document.querySelector<HTMLElement>('nav[aria-label="主导航"]')!;
+    const entries = () => within(menu()).queryAllByText('配置中心');
+    // First red: `only` expects one 「配置中心」 in the menu.
+    await click(await only(entries, 'menu item 配置中心'));
     await seen('已到账', main());
     await settle();
     expect([...new Set(server.log.slice(before).map(({ key }) => key))]).toEqual([`GET ${url}`]);

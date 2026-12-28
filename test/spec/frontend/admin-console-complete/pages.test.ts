@@ -13,6 +13,7 @@ import {
   createServer,
   dialog,
   dialogs,
+  field,
   lost,
   main,
   ok,
@@ -75,9 +76,7 @@ it(
     await settle();
     expect(server.sent(patch)).toHaveLength(1);
     expect(text(modal)).not.toMatch(SAYS_FAILED);
-    expect(
-      within(modal).getByLabelText<HTMLInputElement>('排序', { selector: 'input' }).disabled,
-    ).toBe(true);
+    expect(field(modal, '排序', 'input').disabled).toBe(true);
     await press('重试', modal);
     await closed('编辑商品');
     expect(server.writes().map(({ key }) => key)).toEqual([patch, patch]);
@@ -122,7 +121,7 @@ it(
     await seen('返利和页面上写的不一样', main());
     expect(
       within(main())
-        .getAllByRole('tab')
+        .queryAllByRole('tab')
         .map((node) => text(node)),
     ).toEqual(['商品反馈']);
     await settle();
@@ -165,6 +164,7 @@ it(
       },
     );
     await open(server, '/pay-orders');
+    // First red: `tab` expects one tab of that name.
     await tab('退款单');
     await seen('¥1,239.29', main());
     const writing = /退款$|重试|重新发起|撤销|处理|提交|确认|删除/;

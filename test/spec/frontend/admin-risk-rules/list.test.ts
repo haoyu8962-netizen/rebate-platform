@@ -171,12 +171,45 @@ it('[AC-F1-10fa-PERMISSION#1] 10403 显示无权限，不作空列表或发起�
 it.each(['risk.freeze', 'risk.ban', 'risk.blocklist', 'risk.appeal'])(
   '[AC-F1-10fa-PERMISSION#2] %s 可进风控但没有 config.risk 时不出现规则清单且不请求列表',
   async (permission) => {
+    const { APPEALS, APPEAL_PAGE, APPEAL_STATUS_NAMES, nameAppealStatuses } =
+      await import('../admin-console-complete/risk-stubs.ts');
+    const { ok } = await import('./fixtures.ts');
+    // This file's dictionary mock knows the rule names only; every row adds these, in any order.
+    nameAppealStatuses();
     // Prove the page renders before checking absence, so an unimplemented page cannot pass.
     await mount(createServer(), PERMITTED);
     await loaded();
     expect(within(mainElement()).queryByRole('table')).not.toBeNull();
     cleanup();
-    const { server } = await mount(createServer(), { isSuper: false, permissions: [permission] });
+    const target = createServer();
+    target.once('GET', APPEALS, () => ok(APPEAL_PAGE));
+    const { server } = await mount(target, { isSuper: false, permissions: [permission] });
+    if (permission === 'risk.appeal') {
+      // The appeals are this account's part of the page: read once, open ones first.
+      await waitFor(() => expect(mainElement().textContent).toContain('客服小林'));
+      await settled(server);
+      expect(within(mainElement()).queryByRole('table')).not.toBeNull();
+      // No tab of the page itself: the only tab bar is the status filter of the appeal list,
+      // known by the dictionary's name (a count may follow it), never by a name the page carries.
+      const openTab = (name: string) => name.startsWith(APPEAL_STATUS_NAMES.processing);
+      expect(
+        within(mainElement())
+          .queryAllByRole('tablist')
+          .filter((bar) => within(bar).queryByRole('tab', { name: openTab }) === null)
+          .flatMap((bar) => within(bar).queryAllByRole('tab'))
+          .map((node) => node.textContent),
+      ).toEqual([]);
+      expect(within(mainElement()).queryByRole('tab', { name: '规则清单' })).toBeNull();
+      expect(within(mainElement()).queryByText(TARGET, { exact: true })).toBeNull();
+      expect(server.log.map(({ method, path, query }) => ({ method, path, query }))).toEqual([
+        {
+          method: 'GET',
+          path: APPEALS,
+          query: { status: 'processing', page: '1', page_size: '20' },
+        },
+      ]);
+      return;
+    }
     await settled(server);
     expect(within(mainElement()).queryByRole('table')).toBeNull();
     expect(mainElement().textContent).toContain('当前账号没有权限');
@@ -190,7 +223,11 @@ it('[AC-F1-10fa-ROUTE#1] 默认 /risk 接入规则清单；risk.* 与 config.ris
     await mount(createServer(), snapshot, true);
     await loaded();
     expect(within(mainElement()).queryByRole('table')).not.toBeNull();
-    expect(within(mainElement()).queryAllByRole('tab')).toHaveLength(0);
+    const tabs = within(mainElement()).queryAllByRole('tab');
+    // Whoever also holds risk.appeal has the appeals next to the rules.
+    expect(tabs.map((node) => node.textContent)).toEqual(
+      snapshot === PERMITTED ? [] : ['规则清单', '申诉'],
+    );
     cleanup();
   }
   // Check the negative on the real route too, after a positive so this case stays initially red.

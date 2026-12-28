@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { expect, it } from 'vitest';
 import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
@@ -18,8 +18,10 @@ import {
   createServer,
   dialog,
   dialogs,
+  field,
   main,
   ok,
+  only,
   open,
   pageOf,
   press,
@@ -61,9 +63,11 @@ async function openAdmins(): Promise<Server> {
   await seen('cs.xiaoli', main());
   return server;
 }
-async function openAccount(): Promise<HTMLElement> {
-  await click(within(main()).getByRole('link', { name: 'cs.xiaoli' }));
-  return dialog('账号 cs.xiaoli');
+/** First red of ADMIN#2, #3 and #5: `only` expects one link of that name in the list. */
+async function openAccount(username = 'cs.xiaoli'): Promise<HTMLElement> {
+  const links = () => within(main()).queryAllByRole('link', { name: username });
+  await click(await only(links, `link ${username}`));
+  return dialog(`账号 ${username}`);
 }
 async function pick(name: string): Promise<void> {
   const item = await waitFor(() => {
@@ -186,10 +190,19 @@ it(
 it(
   '[AC-F1-10n-ADMIN#4] 普通账号进不了后台账号页：菜单里没有，直接打开地址也不请求、不显示账号',
   async () => {
+    const sidebar = () => within(document.querySelector<HTMLElement>('nav, aside')!);
+    // The same address for a super admin, so that what is absent below is known to exist.
+    await openAdmins();
+    expect(sidebar().queryAllByText('后台账号与权限').length).toBeGreaterThan(0);
+    expect(main().querySelector('table')).not.toBeNull();
+    // First red without the page: 【新建账号】 is not there yet.
+    await waitFor(() => expect(actions('新建账号', main())).toHaveLength(1));
+    await settle();
+    cleanup();
     const server = createServer({ permissions: ['content.pool', 'audit.view_all'] }, {});
     await open(server, '/admins');
     await settle();
-    const menu = within(document.querySelector<HTMLElement>('nav, aside')!);
+    const menu = sidebar();
     expect(menu.queryAllByText('商品池').length).toBeGreaterThan(0);
     expect(menu.queryAllByText('后台账号与权限')).toEqual([]);
     expect(actions('新建账号')).toEqual([]);
@@ -214,13 +227,11 @@ it(
     await seen('super.two', main());
     const entries = (drawer: HTMLElement) =>
       actions(/^(?!关闭|Close)./, drawer).map((node) => text(node));
-    await click(within(main()).getByRole('link', { name: 'ops-yi' }));
-    const own = await dialog('账号 ops-yi');
+    const own = await openAccount('ops-yi');
     expect(entries(own)).toEqual([]);
     await click(own.querySelector('.ant-drawer-close')!);
     await closed('账号 ops-yi');
-    await click(within(main()).getByRole('link', { name: 'super.two' }));
-    const drawer = await dialog('账号 super.two');
+    const drawer = await openAccount('super.two');
     expect(entries(drawer)).toEqual(['重置动态码']);
     await press('重置动态码', drawer);
     const modal = await dialog('重置动态码');
@@ -263,9 +274,7 @@ it(
     await press('获取验证码', modal);
     await waitFor(() => expect(server.sent(`POST ${url}/sms-codes`)).toHaveLength(1));
     expect(bodyOf(server.sent(`POST ${url}/sms-codes`)[0])).toEqual({ phone });
-    const code = within(modal).getByLabelText<HTMLInputElement>('短信验证码', {
-      selector: 'input',
-    });
+    const code = field(modal, '短信验证码', 'input');
     await waitFor(() => expect(code.disabled).toBe(false));
     await act(async () => {
       fireEvent.change(code, { target: { value: '246810' } });

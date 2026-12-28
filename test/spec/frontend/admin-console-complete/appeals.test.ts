@@ -71,8 +71,13 @@ async function openAppeal(first: Appeal, ...permissions: readonly string[]): Pro
   await seen('退款都是商家同意的，请核查。', main());
   return server;
 }
-const decision = (name: string) =>
-  within(main()).getByRole<HTMLInputElement>('radio', { name: new RegExp(`^${name}`) });
+function decision(name: string): HTMLInputElement {
+  const found = within(main()).queryAllByRole<HTMLInputElement>('radio', {
+    name: new RegExp(`^${name}`),
+  });
+  expect(found, `one decision ${name}`).toHaveLength(1);
+  return found[0]!;
+}
 /** 【提交结案】 and its confirmation. */
 async function submit(): Promise<void> {
   await press('提交结案', main());
