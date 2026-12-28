@@ -36,6 +36,15 @@ export function toChinaIso(instant: Date): string {
   return `${iso.slice(0, -1)}+08:00`;
 }
 
+/**
+ * BR-CALC-22: the first whole second not before `instant` — what a draft that takes effect on
+ * publishing gets. Never rounded down: an order paid earlier in the same second (paid_at is to the
+ * second) keeps the version before it.
+ */
+export function firstWholeSecond(instant: Date): Date {
+  return shiftMs(instant, Math.ceil(instant.getTime() / 1000) * 1000 - instant.getTime());
+}
+
 /** Whole UTC seconds (BR-CALC-11 compares to the second). */
 export function wholeSeconds(instant: Date): number {
   return Math.floor(instant.getTime() / 1000);

@@ -259,3 +259,13 @@ it('[AC-B2-03l-UNIT#19] 起草：生效时间不带 +08:00、基准不存在，�
     data: { fields: ['trial_id'] },
   });
 });
+
+it('[AC-B2-03zd-UNIT#5] 留空的草稿回 effective_from null；已发布、已撤销缺生效时间是数据问题；起草的 null 原样交给用例', async () => {
+  expect(versionJson(header({ effective_from: null })).effective_from).toBeNull();
+  for (const status of ['published', 'revoked']) {
+    expect(() => versionJson(header({ status, effective_from: null }))).toThrow(/effective_from/);
+  }
+  const f = fixture();
+  await f.controller.create(f.request, { ...draftBody, effective_from: null });
+  expect(f.seen[0]?.input).toMatchObject({ effectiveFrom: null });
+});

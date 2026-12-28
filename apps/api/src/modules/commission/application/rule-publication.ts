@@ -34,6 +34,7 @@ import type { AuditPort, Clock } from '../../platform/index.ts';
 import {
   TrialComputationError,
   buildTrialReport,
+  firstWholeSecond,
   isValidInstant,
   needsIndirectPerson,
   peopleOfSnapshot,
@@ -94,8 +95,11 @@ export interface RulePublicationContext {
 }
 
 export interface CreateRuleDraftInput extends RulePublicationContext {
-  /** ISO 8601 +08:00 解析后的时刻；建草稿时写定，比较精度到秒。 */
-  readonly effectiveFrom: Date;
+  /**
+   * ISO 8601 +08:00 解析后的时刻；建草稿时写定，比较精度到秒。null = 发布后立即生效（BR-CALC-22）：
+   * 照存 null，发布时才写成不早于发布时刻的首个整秒。
+   */
+  readonly effectiveFrom: Date | null;
   /**
    * B2-03l: the request's own text of effectiveFrom, when there is one. It, not the Date, is what
    * validateRuleVersion judges: without +08:00 → INVALID_EFFECTIVE_FROM (BR-CALC-11).
@@ -307,6 +311,15 @@ function liveEffectiveFroms(rows: readonly VersionRow[]): string[] {
   return rows.filter(isLive).map((row) => toChinaIso(effectiveOf(row)));
 }
 
+/**
+ * BR-CALC-22: when a draft takes effect if it is published at `publishAt`: its own effective_from,
+ * or, for one that takes effect on publishing (null), the first whole second not before publishAt.
+ * Validation and the trial judge such a draft with it as of their own moment; publishing stores it.
+ */
+function effectiveIfPublished(row: VersionRow, publishAt: Date): Date {
+  return row.effective_from ?? firstWholeSecond(publishAt);
+}
+
 /** validateRuleVersion input from a stored draft (bigint ratios, ISO +08:00 instants). */
 function validationInput(
   row: VersionRow,
@@ -315,11 +328,12 @@ function validationInput(
   publishAt: Date,
   versions: readonly VersionRow[],
 ): ValidateRuleVersionInput {
+  const effective = effectiveIfPublished(row, publishAt);
   return {
     draft: {
       indirect_enabled: row.indirect_enabled,
-      // A draft without effective_from fails validation as INVALID_EFFECTIVE_FROM.
-      effective_from: isValidInstant(row.effective_from) ? toChinaIso(row.effective_from) : '',
+      // An effective_from that is not an instant fails validation as INVALID_EFFECTIVE_FROM.
+      effective_from: isValidInstant(effective) ? toChinaIso(effective) : '',
       rules: content.rules.map((r): RuleVersionRow => ({
         platform: r.platform,
         level: r.level,
@@ -543,7 +557,7 @@ export async function createDraft(
   input: CreateRuleDraftInput,
   deps: RulePublicationDependencies,
 ): Promise<PublishedRuleVersion> {
-  if (!isValidInstant(input.effectiveFrom)) {
+  if (input.effectiveFrom !== null && !isValidInstant(input.effectiveFrom)) {
     throw new RulePublicationError('INVALID_EFFECTIVE_FROM', 'effectiveFrom is not a valid Date', [
       'effective_from',
     ]);
@@ -552,9 +566,12 @@ export async function createDraft(
   if (note !== null && [...note].length > NOTE_MAX_CHARS) {
     throw new RulePublicationError('NOTE_TOO_LONG', `note is longer than ${NOTE_MAX_CHARS}`);
   }
-  let effectiveIso: string;
+  // Null: takes effect on publishing (BR-CALC-22), nothing to judge at saving.
+  let effectiveIso: string | null = null;
   try {
-    effectiveIso = input.effectiveFromText ?? toChinaIso(input.effectiveFrom);
+    if (input.effectiveFrom !== null) {
+      effectiveIso = input.effectiveFromText ?? toChinaIso(input.effectiveFrom);
+    }
   } catch {
     throw new RulePublicationError('INVALID_EFFECTIVE_FROM', 'effectiveFrom is out of range', [
       'effective_from',
@@ -574,7 +591,7 @@ export async function createDraft(
   const checked = validateRuleVersion({
     draft: {
       indirect_enabled: input.indirectEnabled,
-      effective_from: effectiveIso,
+      effective_from: effectiveIso ?? toChinaIso(firstWholeSecond(now)),
       rules: input.rules,
       reserves: input.reserves,
     },
@@ -727,7 +744,7 @@ export async function runTrial(
     const currentContent = await readVersionContent(tx, input.appId, inEffect.rule_version_id);
     current = asRuleVersion(inEffect, currentContent, now);
   }
-  const draft = asRuleVersion(row, content, now);
+  const draft = asRuleVersion(row, content, effectiveIfPublished(row, now));
   const sampleFrom = shiftMs(now, -TRIAL_WINDOW_MS);
   const sampleTo = now;
 
@@ -797,7 +814,9 @@ export async function runTrial(
 
 /**
  * 同事务 FOR UPDATE 锁本 app 版本行，再重验状态、基准、规则、试算和生效时刻。
- * 生效时刻只读草稿 effective_from；仅更新 status、publisher_id、published_at。
+ * 草稿填了 effective_from 的照原值，仅更新 status、publisher_id、published_at；留空的（发布后立即
+ * 生效，BR-CALC-22）同一次更新里把 effective_from 写成不早于发布时刻的首个整秒。发布时刻在取得锁
+ * 之后才读；写入的就是刚校验过的那个时刻，不晚于其他已发布版本的一律拒绝，不顺延。
  * 试算年龄 <= 10 分钟且不得来自未来；经 PUBLISH；action=commission.rule.publish。
  */
 export async function publish(
@@ -848,6 +867,7 @@ export async function publish(
     status: step.to,
     publisherId: input.actor.adminUserId,
     publishedAt: now,
+    ...(row.effective_from === null ? { effectiveFrom: effectiveIfPublished(row, now) } : {}),
   });
   if (published === undefined) throw new RulePublicationError('ILLEGAL_TRANSITION');
   await deps.audit.append({
@@ -1007,8 +1027,11 @@ export interface RulePublicationRunnerOptions {
 
 /** B2-03l: a draft as the admin route receives it, effective_from still the request's text. */
 export interface CreateRuleDraftRequest extends Omit<CreateRuleDraftInput, 'effectiveFrom'> {
-  /** ISO 8601 date-time (route schema format date-time); not +08:00 → INVALID_EFFECTIVE_FROM. */
-  readonly effectiveFrom: string;
+  /**
+   * ISO 8601 date-time (route schema format date-time); not +08:00 → INVALID_EFFECTIVE_FROM.
+   * Null: the draft takes effect on publishing (BR-CALC-22).
+   */
+  readonly effectiveFrom: string | null;
 }
 
 /**
@@ -1067,11 +1090,15 @@ export function createRulePublicationRunner(
     detail: (input) => snapshot().execute((trx) => readVersion(trx, input, { clock })),
     create: (input) =>
       db.transaction().execute(async (trx) => {
-        const draft: CreateRuleDraftInput = {
-          ...input,
-          effectiveFrom: instantOf(input.effectiveFrom, clock),
-          effectiveFromText: input.effectiveFrom,
-        };
+        const { effectiveFrom, ...rest } = input;
+        const draft: CreateRuleDraftInput =
+          effectiveFrom === null
+            ? { ...rest, effectiveFrom }
+            : {
+                ...rest,
+                effectiveFrom: instantOf(effectiveFrom, clock),
+                effectiveFromText: effectiveFrom,
+              };
         const row = await createDraft(trx, draft, await full(trx, input.appId));
         return readVersion(trx, { appId: input.appId, versionId: row.rule_version_id }, { clock });
       }),
