@@ -20,6 +20,7 @@ paths:
   - 'apps/api/src/modules/admin/domain/step-up.gen.ts' # 生成物
   - 'apps/api/src/modules/platform/{http/auth-routes,validation/route-schemas,validation/signing-routes}.gen.ts' # 生成物
   - 'apps/api/src/modules/risk/application/min-version-routes.gen.ts' # 生成物
+  - 'apps/h5/vite.config.ts' # 构建时剔除 H5 不读的错误码 data，抵消新错误码的体积
   - 'db/migrations/0171_campaigns.sql'
   - 'db/schema.sql'
   - 'packages/db/src/db.gen.ts' # 生成物
