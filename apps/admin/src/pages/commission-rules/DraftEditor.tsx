@@ -22,6 +22,7 @@ import {
   editorPlatforms,
   formOf,
   groupsOf,
+  holdsStrayIndirect,
   ratioText,
   reserveText,
   savedFormOf,
@@ -165,7 +166,9 @@ export function DraftEditor({
     : 'baseChanged';
   const canTry = savedAsIs && passed && baseIsLatest;
   const canPublish = canTry && record !== undefined && lapse === undefined;
-  const canSave = dirty && !invalid && form.effectiveFrom !== '';
+  // The page shows 0 where the saved draft holds something else: saving is what puts it right.
+  const stray = saved !== undefined && !form.indirectEnabled && holdsStrayIndirect(saved);
+  const canSave = (dirty || stray) && !invalid && form.effectiveFrom !== '';
 
   let tryBlocked: string | undefined;
   if (!savedAsIs) tryBlocked = t.saveFirst;
@@ -174,7 +177,7 @@ export function DraftEditor({
   else if (!passed) tryBlocked = trialTexts.needsPassing;
   const publishBlocked = canPublish ? undefined : (tryBlocked ?? publishTexts.needsTrial);
   let step: 'save' | 'validate' | 'trial' | 'publish' = 'validate';
-  if (!savedAsIs) step = 'save';
+  if (!savedAsIs || stray) step = 'save';
   else if (canPublish) step = 'publish';
   else if (canTry) step = 'trial';
 
@@ -458,6 +461,9 @@ export function DraftEditor({
       >
         <Flex vertical gap={12}>
           <PartRefused text={partText('rules')} />
+          {stray && !over ? (
+            <Alert type="warning" showIcon message={matrixTexts.indirectStray} />
+          ) : null}
           {platforms.length === 0 ? (
             <Typography.Text type="secondary">{t.noPlatforms}</Typography.Text>
           ) : (
@@ -484,7 +490,11 @@ export function DraftEditor({
         draftText={v}
         state={trial}
         lapse={record === undefined ? undefined : lapse}
-        current={record === undefined ? undefined : versionAt(published, record.trial.sample_to)}
+        current={
+          record?.publishedAfter === undefined
+            ? undefined
+            : versionAt(record.publishedAfter, record.trial.sample_to)
+        }
         blocked={tryBlocked}
         disabled={actionsLocked}
         primary={step === 'trial'}

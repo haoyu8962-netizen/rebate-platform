@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import type { MarkerClock } from '../../components/unknown-marker/index.ts';
 import { useRulesApi } from './api.ts';
+import type { Trial } from './answers.ts';
 import type { Checks } from './ChecksCard.tsx';
 import {
   buildRequest,
@@ -186,14 +187,39 @@ export function useDraftFlow({
     if (alive.current) settle();
   };
 
+  /**
+   * Reads which versions are published once `report` is there: the ones read when the page was
+   * opened may have been revoked since. What was in effect at the report's sample_to no longer
+   * changes: such a version cannot be revoked, and one published later takes effect later.
+   */
+  const nameCurrent = (report: Trial): void => {
+    api.published().then(
+      (versions) => {
+        if (!alive.current) return;
+        setPublished(versions);
+        setTrial((shown) =>
+          shown.record?.trial === report
+            ? { ...shown, record: { ...shown.record, publishedAfter: versions } }
+            : shown,
+        );
+      },
+      () => undefined,
+    );
+  };
+
   const runTrial = async (): Promise<void> => {
     if (versionId === undefined || !begin('trial')) return;
     setTrial({ ...NO_TRIAL, running: true });
     let invalid = false;
     try {
       const report = await api.trial(versionId);
-      if (alive.current)
-        setTrial({ ...NO_TRIAL, record: { trial: report, generatedAt: clock.now() } });
+      if (alive.current) {
+        setTrial({
+          ...NO_TRIAL,
+          record: { trial: report, generatedAt: clock.now(), publishedAfter: undefined },
+        });
+        nameCurrent(report);
+      }
     } catch (cause) {
       if (!alive.current) return;
       const over = draftEndingOf(cause);
