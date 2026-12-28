@@ -11,6 +11,7 @@ import {
   STEP_UP,
   actions,
   bodyOf,
+  chooseStarting,
   click,
   createServer,
   field,
@@ -142,6 +143,8 @@ async function typeDay(editor: HTMLElement, value: string): Promise<void> {
   });
   await settle();
 }
+const chooseMinimum = (editor: HTMLElement, version: number): Promise<void> =>
+  chooseStarting(editor, /最低版本/, `第 ${version} 版`);
 async function fillLegal(editor: HTMLElement): Promise<void> {
   await type(editor, /确认人/, CONFIRMED.by);
   await type(editor, /确认说明/, CONFIRMED.note);
@@ -182,7 +185,7 @@ it.each([
     const { server } = createAgreements(['content.agreement']);
     const editor = await openEditor(server, kind);
     await type(editor, /标题/, `${NAMES[kind]}（新版）`);
-    await type(editor, /最低版本/, String(min));
+    await chooseMinimum(editor, min);
     await fillLegal(editor);
     await publish(editor);
     expect(server.writes()).toEqual([]);
@@ -217,7 +220,7 @@ it(
   async () => {
     const { server } = createAgreements(['content.agreement']);
     const editor = await openEditor(server, 'privacy');
-    await type(editor, /最低版本/, '2');
+    await chooseMinimum(editor, 2);
     await type(editor, /确认人/, CONFIRMED.by);
     await type(editor, /确认说明/, CONFIRMED.note);
     await tryToPublish(editor);
@@ -278,7 +281,7 @@ it(
     const key = publishKey('privacy');
     const editor = await openEditor(server, 'privacy');
     await type(editor, /标题/, '隐私政策（新版）');
-    await type(editor, /最低版本/, '2');
+    await chooseMinimum(editor, 2);
     await fillLegal(editor);
     server.queue(
       key,
@@ -297,10 +300,12 @@ it(
     const after = server.log.slice(server.log.indexOf(server.sent(key)[0]!) + 1);
     expect(after.some(({ key: read }) => read.startsWith(`GET ${AGREEMENTS}`))).toBe(true);
     expect(field(latest, /标题/).value).toBe('隐私政策（新版）');
-    expect(field(latest, /最低版本/).value).toBe('2');
+    expect(text(latest)).toContain(wordsOf('privacy', 2));
     expect(field(latest, /确认人/).value).toBe(CONFIRMED.by);
     expect(field(latest, /确认说明/).value).toBe(CONFIRMED.note);
     expect(field(latest, /确认日期/, 'input').value).toContain(CONFIRMED.on);
+    // Which versions stay valid is decided again, from what can be chosen now.
+    await chooseMinimum(latest, 2);
     await publish(latest);
     await press('确认发布');
     await waitFor(() => expect(server.sent(key)).toHaveLength(2));

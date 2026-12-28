@@ -292,6 +292,27 @@ export async function choose(root: HTMLElement, label: string, option: string): 
   });
   await click(item);
 }
+/** Picks the option that starts with `start` (spaces aside); an explanation may follow it. */
+export async function chooseStarting(
+  root: HTMLElement,
+  label: string | RegExp,
+  start: string,
+): Promise<void> {
+  const box = await waitFor(() => field(root, label, '[role="combobox"]'));
+  await act(async () => {
+    fireEvent.mouseDown(box);
+  });
+  const item = await waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].filter(
+      (node) =>
+        squash(text(node)).startsWith(squash(start)) &&
+        node.closest('.ant-select-dropdown-hidden') === null,
+    );
+    expect(found, `one option ${start}`).toHaveLength(1);
+    return found[0]!;
+  });
+  await click(item);
+}
 export async function tab(name: string): Promise<void> {
   await click(await only(() => within(main()).queryAllByRole('tab', { name }), `tab ${name}`));
 }
