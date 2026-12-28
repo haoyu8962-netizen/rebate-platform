@@ -94,7 +94,6 @@ it('every notify template code falls in exactly one segment', () => {
     [...notify_template_code].sort(),
   );
   expect([...ordinary.notify_templates].sort()).toEqual([
-    'CAMPAIGN_STARTING',
     'DATA_COPY_CODE',
     'DATA_COPY_READY',
     'SMS_CODE',

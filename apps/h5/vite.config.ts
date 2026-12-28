@@ -17,15 +17,15 @@ const pkgDir = (path: string): string => fileURLToPath(new URL(path, import.meta
 
 /**
  * Builds drop the descriptive fields of the generated error-code catalog (DSX-47a): `meaning`
- * (the back-office description), `sources` (rule references) and `data` (B1-38: the shape of a
- * response's data; pages read the data of the response itself) are never read by H5, which only
- * acts on `action`, yet they made up most of the catalog in the App entry bundle. Every catalog
- * entry carries exactly one line of each in the generated file; any other layout fails the build
- * instead of shipping a half-trimmed catalog. The dev server and Vitest keep the full catalog.
+ * (the back-office description) and `sources` (rule references) are never read by H5, which only
+ * acts on `action` and the other handling fields, yet they made up most of the catalog in the App
+ * entry bundle. Every catalog entry carries exactly one line of each in the generated file; any
+ * other layout fails the build instead of shipping a half-trimmed catalog. The dev server and
+ * Vitest keep the full catalog.
  */
 function trimErrorCodesPlugin(catalogFile: string): Plugin {
   const ENTRY = /^ {2}\d+: \{$/gm;
-  const DESCRIPTIVE = /^ {4}(?:meaning: ".*"|sources: \[.*\]|data: .*),\n/gm;
+  const DESCRIPTIVE = /^ {4}(?:meaning: ".*"|sources: \[.*\]),\n/gm;
   return {
     name: 'couli:h5-trim-error-codes',
     apply: 'build',
@@ -37,9 +37,9 @@ function trimErrorCodesPlugin(catalogFile: string): Plugin {
         if (id.split('?')[0] !== catalogFile) return undefined;
         const entries = code.match(ENTRY)?.length ?? 0;
         const dropped = code.match(DESCRIPTIVE)?.length ?? 0;
-        if (entries === 0 || dropped !== entries * 3) {
+        if (entries === 0 || dropped !== entries * 2) {
           this.error(
-            `apps/h5: unexpected layout of ${catalogFile} (${entries} codes, ${dropped} meaning / sources / data lines)`,
+            `apps/h5: unexpected layout of ${catalogFile} (${entries} codes, ${dropped} meaning / sources lines)`,
           );
         }
         return { code: code.replace(DESCRIPTIVE, ''), map: null };

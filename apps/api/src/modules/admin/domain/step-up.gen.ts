@@ -898,21 +898,6 @@ export const ADMIN_STEP_UP = {
     },
     {
       "method": "GET",
-      "path": "/admin/v1/campaigns",
-      "operation_id": "adminListCampaigns"
-    },
-    {
-      "method": "POST",
-      "path": "/admin/v1/campaigns",
-      "operation_id": "adminCreateCampaign"
-    },
-    {
-      "method": "PATCH",
-      "path": "/admin/v1/campaigns/:campaign_id",
-      "operation_id": "adminUpdateCampaign"
-    },
-    {
-      "method": "GET",
       "path": "/admin/v1/articles",
       "operation_id": "adminListArticles"
     },

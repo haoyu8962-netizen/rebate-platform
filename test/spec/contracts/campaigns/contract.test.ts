@@ -233,7 +233,10 @@ it('[AC-B1-38a#9] 活动拒绝码为不可重试的 422 且只含七种原因', 
   const action = String(entry.action);
   expect(action).toMatch(/只提示|仅提示/);
   expect(action).toContain('不外跳');
-  const remaining = action.replace(/不(?:给|提供|展示|显示)[^，。；,;\n]*?无返利购买/g, '');
+  const remaining = action.replace(
+    /不(?:给|提供|展示|显示)[^\p{P}\r\n但而]*?「?(?:无返利购买|仍去购买(?:（无返利）)?|继续购买)」?/gu,
+    '',
+  );
   expect(remaining).not.toMatch(/无返利购买|仍去购买|继续购买/);
 });
 

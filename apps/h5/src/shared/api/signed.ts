@@ -35,8 +35,6 @@ const SIGNED_OPERATIONS: readonly (readonly [method: string, path: string])[] = 
   // CT-15t: share material generation is native-only (signed).
   ['POST', '/v1/shares'],
   ['POST', '/v1/orders/claims'],
-  // B1-38: entering a campaign venue is native-only (signed), like links/{link_id}/open.
-  ['POST', '/v1/campaigns/{campaign_id}/open'],
   // CT-21c: pay order creation, return and cancel are native-only (BR-PAY-01 ②).
   ['POST', '/v1/pay/orders'],
   ['POST', '/v1/pay/orders/{pay_order_id}/returned'],

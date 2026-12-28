@@ -467,36 +467,6 @@ export const CONTRACT_AUTH_ROUTES = [
     "auth": "optional"
   },
   {
-    "method": "GET",
-    "path": "/v1/campaigns/calendar",
-    "auth": "none"
-  },
-  {
-    "method": "GET",
-    "path": "/v1/campaigns",
-    "auth": "none"
-  },
-  {
-    "method": "POST",
-    "path": "/v1/campaigns/:campaign_id/open",
-    "auth": "login"
-  },
-  {
-    "method": "GET",
-    "path": "/v1/me/campaign-reminders",
-    "auth": "login"
-  },
-  {
-    "method": "PUT",
-    "path": "/v1/me/campaign-reminders/:campaign_id",
-    "auth": "login"
-  },
-  {
-    "method": "DELETE",
-    "path": "/v1/me/campaign-reminders/:campaign_id",
-    "auth": "login"
-  },
-  {
     "method": "POST",
     "path": "/v1/links/convert",
     "auth": "login"
@@ -1134,21 +1104,6 @@ export const CONTRACT_AUTH_ROUTES = [
   {
     "method": "PATCH",
     "path": "/admin/v1/product-pools/:pool_id/items/:product_key",
-    "auth": "admin"
-  },
-  {
-    "method": "GET",
-    "path": "/admin/v1/campaigns",
-    "auth": "admin"
-  },
-  {
-    "method": "POST",
-    "path": "/admin/v1/campaigns",
-    "auth": "admin"
-  },
-  {
-    "method": "PATCH",
-    "path": "/admin/v1/campaigns/:campaign_id",
     "auth": "admin"
   },
   {
