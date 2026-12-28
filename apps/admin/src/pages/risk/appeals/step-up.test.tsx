@@ -12,7 +12,7 @@ import {
 import { Refine } from '@refinedev/core';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { StepUpPhoneContext } from '../../../components/step-up/index.ts';
+import { StepUpPhoneContext, StepUpTotpUnboundContext } from '../../../components/step-up/index.ts';
 import { createAccessControl } from '../../../providers/access-control/index.ts';
 import { createDataProvider } from '../../../providers/data/index.ts';
 import { appealsTexts as t } from '../../../texts/appeals.ts';
@@ -67,7 +67,11 @@ const answer = (code: number, data: unknown = null) =>
   Response.json({ code, msg: '', data, trace_id: 't' });
 
 /** The page of one appeal; `smsCodes` answers the SMS requests in turn (0 once used up). */
-function open(phone: string | null, smsCodes: number[] = []): (path: string) => Sent[] {
+function open(
+  phone: string | null,
+  smsCodes: number[] = [],
+  totpUnbound = false,
+): (path: string) => Sent[] {
   vi.stubGlobal('matchMedia', (media: string) => ({
     media,
     matches: false,
@@ -105,14 +109,16 @@ function open(phone: string | null, smsCodes: number[] = []): (path: string) => 
         options={{ disableTelemetry: true }}
       >
         <StepUpPhoneContext value={phone}>
-          <AppealDetailPage
-            access={createAccessControl({
-              isSuper: false,
-              permissions: ['risk.appeal', 'risk.freeze'],
-            })}
-            appealId={APPEAL.appeal_id}
-            clock={{ now: () => Date.parse('2026-11-03T10:00:00+08:00') }}
-          />
+          <StepUpTotpUnboundContext value={totpUnbound}>
+            <AppealDetailPage
+              access={createAccessControl({
+                isSuper: false,
+                permissions: ['risk.appeal', 'risk.freeze'],
+              })}
+              appealId={APPEAL.appeal_id}
+              clock={{ now: () => Date.parse('2026-11-03T10:00:00+08:00') }}
+            />
+          </StepUpTotpUnboundContext>
         </StepUpPhoneContext>
       </Refine>
     </MemoryRouter>,
@@ -132,12 +138,12 @@ async function fill(label: string, value: string): Promise<void> {
     fireEvent.change(field, { target: { value } });
   });
 }
-async function revoke(): Promise<void> {
+async function revoke(title: string = stepUpTexts.totp.title): Promise<void> {
   await press(new RegExp(`^${t.resolve.revoked}`), 'radio');
   await fill(t.resolve.note, '已核对订单');
   await press(t.resolve.submit);
   await press(t.resolve.confirm);
-  await screen.findByText(stepUpTexts.totp.title);
+  await screen.findByText(title);
 }
 const BODY = { decision: 'revoked', note: '已核对订单', expected_row_version: 3 };
 
@@ -187,4 +193,32 @@ it('[F1-10n-REVIEW-UNIT#14] 结案时短信没发出：留在动态码并说明�
   await press(stepUpTexts.submit);
   await waitFor(() => expect(sent(RESOLVE)).toHaveLength(2));
   expect(sent(STEP_UP).map(({ body }) => body)).toEqual([{ tier: 'sms', code: '654321' }]);
+});
+
+it('[F1-10n-REVIEW-UNIT#15] 没绑定验证器、只有短信：打开就发一次码，没有动态码的入口，用短信码结案', async () => {
+  const sent = open(PHONE, [], true);
+  await revoke(stepUpTexts.sms.title);
+  await waitFor(() => expect(document.body.textContent).toContain(stepUpTexts.smsSentTo + PHONE));
+  expect(sent(SMS)).toHaveLength(1);
+  expect(screen.queryByText(stepUpTexts.useTotp)).toBeNull();
+  expect(screen.queryByText(stepUpTexts.totp.title)).toBeNull();
+  expect(screen.queryByText(stepUpTexts.smsExplanation)).toBeNull();
+  await fill(stepUpTexts.sms.label, '654321');
+  await press(stepUpTexts.submit);
+  await waitFor(() => expect(sent(RESOLVE)).toHaveLength(2));
+  expect(sent(STEP_UP).map(({ body }) => body)).toEqual([{ tier: 'sms', code: '654321' }]);
+  expect(sent(SMS)).toHaveLength(1);
+});
+
+it('[F1-10n-REVIEW-UNIT#16] 只有短信时第一条没发出：说明原因，不说已发送，点重新发送后可以完成', async () => {
+  const sent = open(PHONE, [50001, 0], true);
+  await revoke(stepUpTexts.sms.title);
+  await screen.findByText(stepUpTexts.errors.generic);
+  expect(document.body.textContent).not.toContain(stepUpTexts.smsSentTo);
+  await press(stepUpTexts.resend);
+  await waitFor(() => expect(document.body.textContent).toContain(stepUpTexts.smsSentTo + PHONE));
+  expect(sent(SMS)).toHaveLength(2);
+  await fill(stepUpTexts.sms.label, '654321');
+  await press(stepUpTexts.submit);
+  await waitFor(() => expect(sent(RESOLVE)).toHaveLength(2));
 });

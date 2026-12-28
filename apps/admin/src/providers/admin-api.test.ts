@@ -179,6 +179,12 @@ it('loadPermissions reads /me/permissions every time and returns the account and
   expect(calls.filter((call) => call.path === '/admin/v1/me/permissions')).toHaveLength(2);
 });
 
+it('loadPermissions says totpUnbound only when the server sends it', async () => {
+  const { api } = setup({ me: { totp_unbound: true } });
+  await signIn(api);
+  await expect(api.loadPermissions()).resolves.toMatchObject({ totpUnbound: true });
+});
+
 const EXPORTS = { url: '/admin/v1/exports', method: 'get', query: { page: 1 } } as const;
 
 /** The data provider over a fetch that keeps each call's exact arguments. */

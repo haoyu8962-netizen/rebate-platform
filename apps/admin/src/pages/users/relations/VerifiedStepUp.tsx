@@ -1,7 +1,12 @@
 // useVerifiedWrite 的验证弹窗：动态码；本人登记了验证手机号时可当次改用短信，也可改回来（BR-ID-34）。
+// 本人没有绑定验证器时只有短信：打开即发码，没有改用动态码的入口。
 // 弹窗自己不发请求，发码、验证都由 useVerifiedWrite 做。
 import type { ReactElement } from 'react';
-import { StepUpModal, useStepUpPhone } from '../../../components/step-up/index.ts';
+import {
+  StepUpModal,
+  useStepUpPhone,
+  useStepUpSmsOnly,
+} from '../../../components/step-up/index.ts';
 import { stepUpTexts } from '../../../texts/step-up.ts';
 import type { VerifiedWrite } from './useVerifiedWrite.ts';
 
@@ -13,6 +18,7 @@ export interface VerifiedStepUpProps {
 
 export function VerifiedStepUp({ write, operation, details }: VerifiedStepUpProps): ReactElement {
   const phone = useStepUpPhone();
+  const smsOnly = useStepUpSmsOnly();
   const sms = write.tier === 'sms';
   return (
     <StepUpModal
@@ -24,9 +30,13 @@ export function VerifiedStepUp({ write, operation, details }: VerifiedStepUpProp
         ? {}
         : {
             maskedPhone: phone,
-            alternative: sms
-              ? { label: stepUpTexts.useTotp, onSelect: write.chooseTotp }
-              : { label: stepUpTexts.useSms, onSelect: write.chooseSms },
+            ...(smsOnly
+              ? { sendOnOpen: true }
+              : {
+                  alternative: sms
+                    ? { label: stepUpTexts.useTotp, onSelect: write.chooseTotp }
+                    : { label: stepUpTexts.useSms, onSelect: write.chooseSms },
+                }),
           })}
       onSubmit={write.verify}
       onResend={write.sendSms}

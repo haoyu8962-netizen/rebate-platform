@@ -16,6 +16,7 @@ export const stepUpTexts = {
   useSms: '改用短信验证码',
   useTotp: '改用动态码',
   smsSentTo: '验证码已发送至 ',
+  smsSendTo: '验证码发送至 ',
   resend: '重新发送',
   resendCountdown: (seconds: number): string => `重新发送（${seconds} 秒）`,
   close: '关闭',

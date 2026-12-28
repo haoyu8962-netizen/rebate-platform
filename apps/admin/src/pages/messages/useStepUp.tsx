@@ -1,11 +1,15 @@
 // The step-up shared by this page's writes (switch, save, test send, enable; discarding needs none)
 // and by closing an appeal. Every write asks again: a token goes to one write and is never kept.
 // The method (BR-ID-34): the dynamic code first; an account with a verified phone may use an SMS
-// code instead, sent when it is chosen.
+// code instead, sent when it is chosen; one without an authenticator has the SMS code only.
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { useCallback, useRef, useState, type ReactElement } from 'react';
-import type { StepUpResult, StepUpTier } from '../../components/step-up/index.ts';
+import {
+  useStepUpSmsOnly,
+  type StepUpResult,
+  type StepUpTier,
+} from '../../components/step-up/index.ts';
 import { AdminApiError } from '../../providers/data/index.ts';
 import { messagesTexts as t } from '../../texts/messages.ts';
 import { VerifiedStepUp } from '../users/relations/VerifiedStepUp.tsx';
@@ -42,18 +46,22 @@ function refusalOf(cause: unknown): Extract<StepUpResult, { ok: false }> {
 
 export function useStepUp(): StepUp {
   const getProvider = useDataProvider();
+  const smsOnly = useStepUpSmsOnly();
   const requestRef = useRef<StepUpRequest | undefined>(undefined);
   const [current, setCurrent] = useState<StepUpRequest>();
   const [tier, setTier] = useState<StepUpTier>('totp');
   /** An SMS code was sent for this request: it can still be typed when a resend is refused. */
   const smsSent = useRef(false);
 
-  const ask = useCallback((request: StepUpRequest) => {
-    requestRef.current = request;
-    smsSent.current = false;
-    setTier('totp');
-    setCurrent(request);
-  }, []);
+  const ask = useCallback(
+    (request: StepUpRequest) => {
+      requestRef.current = request;
+      smsSent.current = false;
+      setTier(smsOnly ? 'sms' : 'totp');
+      setCurrent(request);
+    },
+    [smsOnly],
+  );
 
   const verify = async (code: string): Promise<StepUpResult> => {
     const custom = getProvider().custom;

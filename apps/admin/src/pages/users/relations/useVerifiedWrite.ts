@@ -1,13 +1,15 @@
 // 调等级 / 改上级 / 后台账号等写入流程：二次验证（/admin/v1/auth/step-up）通过后，带 X-Step-Up-Token
 // 只发一次写请求；10003（凭证失效）回到验证，通过后用新凭证、原请求体再发；其余结果交回
 // 对话框。在途时不接受第二次提交；对话框卸载后迟到的回答被丢弃。
-// 验证方式（BR-ID-34）：默认动态码；登记了验证手机号的可当次改用短信（chooseSms 先发码再切换）。
+// 验证方式（BR-ID-34）：默认动态码；登记了验证手机号的可当次改用短信（chooseSms 先发码再切换）；
+// 没有绑定验证器的只用短信。
 // 服务端告知本账号免验证（step_up_waived，只在本地与测试环境）时直接提交、不带凭证；若仍回 10003，
 // 照常验证。
 import type { Schema } from '@couli/contracts-ts';
 import { useDataProvider } from '@refinedev/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  useStepUpSmsOnly,
   useStepUpWaived,
   type StepUpResult,
   type StepUpTier,
@@ -27,7 +29,7 @@ export interface VerifiedWriteState {
   readonly phase: WritePhase;
   /** 上一次写入因凭证失效（10003）被拒，正在重新验证。 */
   readonly again: boolean;
-  /** 这一次验证用的方式；每次重新验证都从动态码开始。 */
+  /** 这一次验证用的方式；每次重新验证都从动态码（只有短信的从短信）开始。 */
   readonly tier: StepUpTier;
 }
 
@@ -77,6 +79,7 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
 }: VerifiedWriteOptions<TResult>): VerifiedWrite<TPayload> {
   const getProvider = useDataProvider();
   const waived = useStepUpWaived();
+  const smsOnly = useStepUpSmsOnly();
   const [state, setStateValue] = useState<VerifiedWriteState>(IDLE);
   const stateRef = useRef<VerifiedWriteState>(IDLE);
   const payloadRef = useRef<TPayload | undefined>(undefined);
@@ -105,7 +108,7 @@ export function useVerifiedWrite<TPayload, TResult = UserDetail>({
 
   const ask = (again: boolean) => {
     smsSent.current = false;
-    setState({ phase: 'verify', again, tier: 'totp' });
+    setState({ phase: 'verify', again, tier: smsOnly ? 'sms' : 'totp' });
   };
 
   const start = (payload: TPayload) => {

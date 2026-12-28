@@ -38,7 +38,11 @@ import {
   type Path,
 } from 'react-router';
 import { ErrorBoundary, PageErrorBoundary } from './components/error-boundary/index.ts';
-import { StepUpPhoneContext, StepUpWaiverContext } from './components/step-up/index.ts';
+import {
+  StepUpPhoneContext,
+  StepUpTotpUnboundContext,
+  StepUpWaiverContext,
+} from './components/step-up/index.ts';
 import { PlannedOperationsContext } from './components/planned/index.ts';
 import {
   ExpiryLineRoom,
@@ -619,6 +623,8 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
   const [verifyPhone, setVerifyPhone] = useState<string | null | undefined>(undefined);
   // Own guard only: this account's step-up operations run without a code (local and test only).
   const [stepUpWaived, setStepUpWaived] = useState(false);
+  /** 本人没有绑定验证器：二次验证只用短信。 */
+  const [totpUnbound, setTotpUnbound] = useState(false);
   const latestRequest = useRef(0);
 
   // Guard: the shell shows only with a live session that finished the login steps here (the
@@ -649,6 +655,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
         setSignedInAs({ username, displayName });
         setVerifyPhone(me.verifyPhoneMasked);
         setStepUpWaived(me.stepUpWaived === true);
+        setTotpUnbound(me.totpUnbound === true);
         setAdminId(me.adminId);
       };
       return { snapshot, keep };
@@ -683,6 +690,7 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
       setSignedInAs(undefined);
       setVerifyPhone(undefined);
       setStepUpWaived(false);
+      setTotpUnbound(false);
       setAdminId(undefined);
       // 【退出】 before the landing was done: nothing to go back to any more.
       if (auth?.signedOutByUser?.() === true) setReturnAddress(undefined);
@@ -730,24 +738,26 @@ function AdminApp({ options }: { readonly options: AdminAppOptions }) {
                 <UnsavedProvider>
                   <StepUpWaiverContext value={stepUpWaived}>
                     <StepUpPhoneContext value={verifyPhone ?? null}>
-                      <ShellFrame
-                        options={options}
-                        account={account}
-                        adminId={adminId}
-                        verifyPhone={verifyPhone}
-                        onVerifyPhone={setVerifyPhone}
-                        state={state}
-                        access={access}
-                        groups={groups}
-                        landing={landing}
-                        returnAddress={returnAddress}
-                        onLanded={() => {
-                          setLanding(false);
-                          setReturnAddress(undefined);
-                        }}
-                        onRefresh={loadPermissions}
-                        onLogout={onLogout}
-                      />
+                      <StepUpTotpUnboundContext value={totpUnbound}>
+                        <ShellFrame
+                          options={options}
+                          account={account}
+                          adminId={adminId}
+                          verifyPhone={verifyPhone}
+                          onVerifyPhone={setVerifyPhone}
+                          state={state}
+                          access={access}
+                          groups={groups}
+                          landing={landing}
+                          returnAddress={returnAddress}
+                          onLanded={() => {
+                            setLanding(false);
+                            setReturnAddress(undefined);
+                          }}
+                          onRefresh={loadPermissions}
+                          onLogout={onLogout}
+                        />
+                      </StepUpTotpUnboundContext>
                     </StepUpPhoneContext>
                   </StepUpWaiverContext>
                 </UnsavedProvider>

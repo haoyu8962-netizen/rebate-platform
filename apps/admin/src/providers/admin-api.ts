@@ -39,6 +39,8 @@ export interface AdminApi {
     verifyPhoneMasked: string | null;
     /** The server runs this account's step-up operations without a code; left out otherwise. */
     stepUpWaived?: true;
+    /** The signed-in account has no authenticator bound; left out otherwise. */
+    totpUnbound?: true;
   }>;
 }
 
@@ -106,6 +108,7 @@ export function createAdminApi(options: AdminApiOptions): AdminApi {
         adminId: me.admin_id,
         verifyPhoneMasked: me.verify_phone_masked ?? null,
         ...(me.step_up_waived === true ? { stepUpWaived: true as const } : {}),
+        ...(me.totp_unbound === true ? { totpUnbound: true as const } : {}),
       };
     },
   };

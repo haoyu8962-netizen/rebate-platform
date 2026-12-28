@@ -22,8 +22,10 @@ export interface StepUpModalProps {
   /** Masked verification phone; required for the SMS tier. */
   maskedPhone?: string;
   onSubmit(code: string): Promise<StepUpResult>;
-  /** SMS tier: send a new code. Opening the dialog counts as the first send. */
+  /** SMS tier: send a new code. Opening the dialog counts as the first send, unless `sendOnOpen`. */
   onResend?(): Promise<StepUpResult>;
+  /** SMS tier: nothing was sent yet; the dialog asks `onResend` for the first code as it opens. */
+  sendOnOpen?: boolean;
   /** Offers the other method under the code; without it the dialog has the one tier. */
   alternative?: StepUpAlternative;
   onClose(): void;
