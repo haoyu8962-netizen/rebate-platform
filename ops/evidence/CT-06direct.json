@@ -1,0 +1,65 @@
+{
+  "task": "CT-06direct",
+  "risk_note": "规划/11 §7.3 第 30 项及批准记录 308。主会话自行协调，普通任务与额外轮次不索取新裁定号。已有编号必须有效，保留原因、依据、说明、资金及归属限制、次数上限和失败熔断。Claude Opus 5.6 实现，Codex 仅调整已登记的非资金冻结工具用例 #9，无新增规则测试，spec_commit 取主干。相同改动在测试机预演，带规划库的 10 项基础检查和 78 个文件的 1238 项专项测试通过。对照 #1405 版本，2042 份原任务及 892 条旧登记读取结果不变。 --tests 模式不挂载规划库，涉及真实规划的两项由带规划库的检查和 CI 核验，完整验证看本单必过检查。",
+  "spec_commit": "162b7aecd0e5c4c2fe5134e2bad6f0c974968474",
+  "spec_ref": "40a07e0d75534a73923ef5229105a498d374560a",
+  "red_tests": [],
+  "runs": [],
+  "reviews": [
+    {
+      "reviewer": "codex",
+      "engine": "codex",
+      "model": "gpt-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "checklist_complete": true,
+      "review_type": "money",
+      "round": 3,
+      "note": "独立只读评审。七项清单均不涉及业务修改。对无号轮次的理由长度、流程更正依据和测试机执行人三处建议已落实。第二轮复核实现及提示，末轮仅核两份说明。"
+    },
+    {
+      "reviewer": "claude",
+      "engine": "claude",
+      "model": "claude-opus-5-6",
+      "verdict": "pass",
+      "open_s0_s1": 0,
+      "open_s2": 0,
+      "review_type": "spec-test",
+      "round": 2,
+      "commit": "ec5e2187a0186ec3a1744c72ffca0be6846a4559",
+      "note": "Codex 改写的冻结工具用例 #9 由独立只读 Claude 复核。确认允许省略，拒绝显式非法值。工具测试另覆盖显式 null、无号资金 support 的两种禁用原因。按内容评审，合入前对照测试文件无差异。"
+    }
+  ],
+  "modify_existing": [
+    {
+      "file": "test/spec/ci/modify-existing-support/parse.test.ts",
+      "test": "[CT-06zzzzzi#9] reason, br, ruling, note, overturned and basis of a support entry are checked as for a block entry",
+      "reason": "ruling_correction",
+      "before": "it('[CT-06zzzzzi#9] reason, br, ruling, note, overturned and basis of a support entry are checked as for a block entry', () => {\n  expect(refusal(ledger([support(SUPPORT)]))).toBe('');\n  const rc = {\n    reason: 'ruling_correction',\n    br: undefined,\n    overturned: 'D10-1500',\n    basis: '规划/02 §12.3',\n  };\n  expect(refusal(ledger([support(SUPPORT_RC, rc)]))).toBe('');\n  const cases: [string, string, RegExp][] = [\n    [\n      'reason unknown',\n      ledger([support(SUPPORT, { reason: 'refactor' })]),\n      /modify_existing\\[0\\]\\.reason/,\n    ],\n    [\n      'rule_change without br',\n      ledger([support(SUPPORT, { br: undefined })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    ['br empty', ledger([support(SUPPORT, { br: [] })]), /modify_existing\\[0\\]\\.br/],\n    [\n      'br not a BR id',\n      ledger([support(SUPPORT, { br: ['BR-ID-8x1'] })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    ['br twice', ledger([support(SUPPORT, { br: [BR, BR] })]), /modify_existing\\[0\\]\\.br/],\n    [\n      'br outside refs',\n      ledger([support(SUPPORT, { br: [BR, 'BR-ID-09'] })]),\n      /modify_existing\\[0\\]\\.br: .*BR-ID-09/,\n    ],\n    [\n      'tighten_only with br',\n      ledger([support(SUPPORT, { reason: 'tighten_only' })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    [\n      'flake_fix with br',\n      ledger([support(SUPPORT, { reason: 'flake_fix' })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    [\n      'ruling not D10-<n>',\n      ledger([support(SUPPORT, { ruling: 'D10-x' })]),\n      /modify_existing\\[0\\]\\.ruling/,\n    ],\n    [\n      'ruling missing',\n      ledger([support(SUPPORT, { ruling: undefined })]),\n      /modify_existing\\[0\\]\\.ruling/,\n    ],\n    ['note too short', ledger([support(SUPPORT, { note: 'short' })]), /modify_existing\\[0\\]\\.note/],\n    ['note missing', ledger([support(SUPPORT, { note: undefined })]), /modify_existing\\[0\\]\\.note/],\n    [\n      'ruling_correction without overturned',\n      ledger([support(SUPPORT_RC, { ...rc, overturned: undefined })]),\n      /modify_existing\\[0\\]\\.overturned/,\n    ],\n    [\n      'overturned is the ruling',\n      ledger([support(SUPPORT_RC, { ...rc, overturned: RULING })]),\n      /modify_existing\\[0\\]\\.overturned/,\n    ],\n    [\n      'ruling_correction without basis',\n      ledger([support(SUPPORT_RC, { ...rc, basis: undefined })]),\n      /modify_existing\\[0\\]\\.basis/,\n    ],\n    [\n      'basis not 规划/ or docs/adr/',\n      ledger([support(SUPPORT_RC, { ...rc, basis: '08 BR-ID-08' })]),\n      /modify_existing\\[0\\]\\.basis/,\n    ],\n    [\n      'ruling_correction with br',\n      ledger([support(SUPPORT_RC, { ...rc, br: [BR] })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    [\n      'rule_change with overturned',\n      ledger([support(SUPPORT, { overturned: 'D10-1500' })]),\n      /modify_existing\\[0\\]\\.overturned/,\n    ],\n    [\n      'rule_change with basis',\n      ledger([support(SUPPORT, { basis: '规划/02 §12.3' })]),\n      /modify_existing\\[0\\]\\.basis/,\n    ],\n    [\n      'unknown field',\n      ledger([support(SUPPORT, { mutation: 'x' })]),\n      /modify_existing\\[0\\]\\.mutation/,\n    ],\n  ];\n  for (const [name, text, want] of cases) {\n    expect(refusal(text), name).toMatch(want);\n  }\n});",
+      "after": "it('[CT-06zzzzzi#9] reason, br, ruling, note, overturned and basis of a support entry are checked as for a block entry', () => {\n  expect(refusal(ledger([support(SUPPORT)]))).toBe('');\n  // Planning §7.3 item 30. A current entry needs no new id. A supplied id must still be valid.\n  const current = parse(ledger([support(SUPPORT, { ruling: undefined })]));\n  expect(current.modify_existing).toHaveLength(1);\n  expect(current.modify_existing[0]).not.toHaveProperty('ruling');\n  expect(current.modify_existing[0]).toMatchObject({ reason: 'rule_change', br: [BR], note: NOTE });\n  const rc = {\n    reason: 'ruling_correction',\n    br: undefined,\n    overturned: 'D10-1500',\n    basis: '规划/02 §12.3',\n  };\n  expect(refusal(ledger([support(SUPPORT_RC, rc)]))).toBe('');\n  const cases: [string, string, RegExp][] = [\n    [\n      'reason unknown',\n      ledger([support(SUPPORT, { reason: 'refactor' })]),\n      /modify_existing\\[0\\]\\.reason/,\n    ],\n    [\n      'rule_change without br',\n      ledger([support(SUPPORT, { br: undefined })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    ['br empty', ledger([support(SUPPORT, { br: [] })]), /modify_existing\\[0\\]\\.br/],\n    [\n      'br not a BR id',\n      ledger([support(SUPPORT, { br: ['BR-ID-8x1'] })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    ['br twice', ledger([support(SUPPORT, { br: [BR, BR] })]), /modify_existing\\[0\\]\\.br/],\n    [\n      'br outside refs',\n      ledger([support(SUPPORT, { br: [BR, 'BR-ID-09'] })]),\n      /modify_existing\\[0\\]\\.br: .*BR-ID-09/,\n    ],\n    [\n      'tighten_only with br',\n      ledger([support(SUPPORT, { reason: 'tighten_only' })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    [\n      'flake_fix with br',\n      ledger([support(SUPPORT, { reason: 'flake_fix' })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    [\n      'ruling not D10-<n>',\n      ledger([support(SUPPORT, { ruling: 'D10-x' })]),\n      /modify_existing\\[0\\]\\.ruling/,\n    ],\n    [\n      'explicitly empty ruling',\n      ledger([support(SUPPORT, { ruling: '' })]),\n      /modify_existing\\[0\\]\\.ruling/,\n    ],\n    ['note too short', ledger([support(SUPPORT, { note: 'short' })]), /modify_existing\\[0\\]\\.note/],\n    ['note missing', ledger([support(SUPPORT, { note: undefined })]), /modify_existing\\[0\\]\\.note/],\n    [\n      'ruling_correction without overturned',\n      ledger([support(SUPPORT_RC, { ...rc, overturned: undefined })]),\n      /modify_existing\\[0\\]\\.overturned/,\n    ],\n    [\n      'overturned is the ruling',\n      ledger([support(SUPPORT_RC, { ...rc, overturned: RULING })]),\n      /modify_existing\\[0\\]\\.overturned/,\n    ],\n    [\n      'ruling_correction without basis',\n      ledger([support(SUPPORT_RC, { ...rc, basis: undefined })]),\n      /modify_existing\\[0\\]\\.basis/,\n    ],\n    [\n      'basis not 规划/ or docs/adr/',\n      ledger([support(SUPPORT_RC, { ...rc, basis: '08 BR-ID-08' })]),\n      /modify_existing\\[0\\]\\.basis/,\n    ],\n    [\n      'ruling_correction with br',\n      ledger([support(SUPPORT_RC, { ...rc, br: [BR] })]),\n      /modify_existing\\[0\\]\\.br/,\n    ],\n    [\n      'rule_change with overturned',\n      ledger([support(SUPPORT, { overturned: 'D10-1500' })]),\n      /modify_existing\\[0\\]\\.overturned/,\n    ],\n    [\n      'rule_change with basis',\n      ledger([support(SUPPORT, { basis: '规划/02 §12.3' })]),\n      /modify_existing\\[0\\]\\.basis/,\n    ],\n    [\n      'unknown field',\n      ledger([support(SUPPORT, { mutation: 'x' })]),\n      /modify_existing\\[0\\]\\.mutation/,\n    ],\n  ];\n  for (const [name, text, want] of cases) {\n    expect(refusal(text), name).toMatch(want);\n  }\n});",
+      "overturned": "D10-1662",
+      "basis": "规划/11 §7.3 第 30 项",
+      "note": "负责人 2026-12-28 同意取消新裁定编号。省略字段可以通过，显式空值和非法编号仍拒绝，原有原因、规则依据和说明继续逐项核验。",
+      "mutation": [
+        {
+          "mutant": "在 354e36340 上只替换用例，仍要求 support 必填新编号。测试机 CT-06direct 第 1 次指定测试，#9 在省略编号时被 modify_existing[0].ruling 拒绝。",
+          "result": "killed"
+        }
+      ]
+    }
+  ],
+  "trees": {
+    "packages/money": "9a26998f5eaab2e97825473bbe644a2a367f81a8",
+    "packages/domain": "f7b6756cf698e52c7dc4393c4964d954a952230a",
+    "packages/testing": "a6df4094106120352a912260383f3bfbccdf4f4f",
+    "test/properties": "1ad666da72dd1b44a16bac9710d60068c9f8d794",
+    "test/spec": "a5e462f4137e79d218c0a3cf2d424fcc1f805a92",
+    "specs": "94ced2c1dbf43bd97dbe3743c48666dc0c247e5b"
+  },
+  "longrun": {
+    "mode": "required-check",
+    "check": "longrun-props",
+    "tree": "1ad666da72dd1b44a16bac9710d60068c9f8d794"
+  }
+}
