@@ -20,6 +20,7 @@ const masterFile = 'secrets-app/master.key';
 const receipt = 'keys-backup.sha256';
 const encrypted = `[global]
 repo1-type=s3
+repo1-s3-endpoint=oss-cn-shanghai-internal.aliyuncs.com
 repo1-cipher-type=aes-256-cbc
 repo1-cipher-pass=${marker}
 `;
@@ -150,6 +151,7 @@ it.each([
   ['a repository on this machine', encrypted.replace('=s3', '=posix')],
   ['no encryption', encrypted.replace('=aes-256-cbc', '=none')],
   ['an override for the stanza', `${encrypted}[couli-prod]\nrepo1-type = posix\n`],
+  ['a bucket on this machine', encrypted.replace(/endpoint=.*/, 'endpoint=127.0.0.1')],
   ['a disabled line', encrypted.replace('repo1-cipher-type', '#repo1-cipher-type')],
 ])('[AC-B1-26c#70] C8 preflight refuses database backups with %s', (_, text) => {
   const { root, check } = prepared();

@@ -98,7 +98,7 @@ getent group etcd > /dev/null || groupadd -r -g "$ETCD_UID" etcd
 getent passwd etcd > /dev/null || useradd -r -u "$ETCD_UID" -g etcd -d /var/lib/etcd -s /usr/sbin/nologin etcd
 play -t id,pg_dbsu
 # No default cluster, and no service starts before its settings are written.
-install -d -m 755 "$ROOT/etc/postgresql-common"
+[[ -d "$ROOT/etc/postgresql-common" ]] || install -d -m 755 "$ROOT/etc/postgresql-common"
 echo 'create_main_cluster = false' > "$ROOT/etc/postgresql-common/createcluster.conf"
 chmod 644 "$ROOT/etc/postgresql-common/createcluster.conf"
 # Only these two, and only until a reboot: a policy-rc.d would hold back every package on the host.

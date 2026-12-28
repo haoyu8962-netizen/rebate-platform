@@ -1,4 +1,4 @@
-import { existsSync, readlinkSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseYamlLite } from '../../../../tools/lib/yaml-lite.ts';
@@ -83,6 +83,9 @@ const order = [
 
 it('[AC-B1-26c#74] D8 install runs only the database parts of Pigsty, inside the limits', () => {
   const { root, conf, units, events, install } = installer();
+  // A directory that is there already keeps its mode.
+  const common = join(root, 'etc/postgresql-common');
+  mkdirSync(common, { mode: 0o750 });
   const { status, output } = install();
   expect(status, output).toBe(0);
   expect(events()).toEqual(order);
@@ -99,6 +102,7 @@ it('[AC-B1-26c#74] D8 install runs only the database parts of Pigsty, inside the
   expect(existsSync(join(root, 'masked'))).toBe(false);
   expect(existsSync(join(root, 'usr/sbin/policy-rc.d'))).toBe(false);
   expect(readlinkSync(join(root, 'opt/couli/pigsty/files/pki'))).toBe(join(conf, 'pki'));
+  expect(statSync(common).mode & 0o777).toBe(0o750);
   // A finished installation is never run over again.
   expect(install().status).toBe(2);
   expect(events()).toEqual(order);

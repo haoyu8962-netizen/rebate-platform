@@ -31,11 +31,11 @@ for f in app.env admin.env payout.env migrator.env; do owned "$ETC/$f" "$(id -u)
 for f in keys/keyring.json keys/prior-identity-keyring.json secrets-app/master.key secrets-app/union/{pdd/client-secret,taobao/app-secret,jd/app-secret,dataoke/app-secret} jwt/es256.pem jwt/key-id jwt-pub/es256.pub.pem jwt-pub/key-id config-sign/es256.pem; do owned "$ETC/$f" 20001; done
 for f in keys-payout/keyring.json keys-payout/prior-identity-keyring.json secrets-payout/master.key; do owned "$ETC/$f" 20002; done
 [[ -d "$ETC/agent-prompts" ]] || problem "$ETC/agent-prompts is missing (may be empty)"
-# As installed: one encrypted bucket. A repository on this machine would be lost with it. Every line
-# with the setting counts, so that a section for the stanza cannot override it.
-for line in repo1-type=s3 repo1-cipher-type=aes-256-cbc; do
-  [[ "$(grep -E "^[[:space:]]*${line%%=*}[[:space:]]*=" "$ROOT/etc/pgbackrest/pgbackrest.conf" 2> /dev/null)" == "$line" ]] \
-    || problem "database backups: $ROOT/etc/pgbackrest/pgbackrest.conf must say $line, once"
+# As installed: one encrypted bucket at OSS. A repository on this machine would be lost with it. Every
+# line with the setting counts, so that a section for the stanza cannot override it.
+for line in type=s3 cipher-type=aes-256-cbc 's3-endpoint=oss-[a-z0-9-]+\.aliyuncs\.com'; do
+  [[ "$(grep -E "^[[:space:]]*repo1-${line%%=*}[[:space:]]*=" "$ROOT/etc/pgbackrest/pgbackrest.conf" 2> /dev/null)" =~ ^repo1-$line$ ]] \
+    || problem "database backups: $ROOT/etc/pgbackrest/pgbackrest.conf must say repo1-$line, once"
 done
 # payout opens the field keyrings and needs nothing else; no transfer credential may lie on this host.
 [[ -z "$(find "$ETC/secrets-payout" -mindepth 1 ! -name master.key 2> /dev/null)" ]] || problem "$ETC/secrets-payout may hold master.key only (BR-WDR-13)"
