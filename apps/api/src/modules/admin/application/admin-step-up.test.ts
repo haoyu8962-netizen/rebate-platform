@@ -73,6 +73,7 @@ function memoryCodes(): MemoryCodes {
 function setup(
   options: {
     phone?: boolean;
+    totpUnbound?: true;
     isSuper?: boolean;
     ticked?: string[];
     sender?: AdminSmsSender;
@@ -102,6 +103,7 @@ function setup(
     isSuper: account.isSuper,
     status: 'active',
     verifyPhoneCipher: options.phone === false ? null : Buffer.from('cipher:13800135678'),
+    ...(options.totpUnbound === true ? { totpUnbound: true as const } : {}),
   };
   const failures = vi.fn();
   /** The order of the writes a step-up made (clear, token, sudo window). */
@@ -303,6 +305,17 @@ it('[AC-F1-06l#4] [AC-F1-06l#5] me: ticked points in enum order, masked phone or
   expect(await empty.service.me(empty.caller)).toMatchObject({
     code: 0,
     me: { verify_phone_masked: null, permissions: [] },
+  });
+});
+
+it('[AC-B1-34y-UNIT#1] me says totp_unbound only while no authenticator is bound', async () => {
+  const bound = setup();
+  const kept = await bound.service.me(bound.caller);
+  expect(kept.code === 0 && 'totp_unbound' in kept.me).toBe(false);
+  const smsOnly = setup({ totpUnbound: true });
+  expect(await smsOnly.service.me(smsOnly.caller)).toMatchObject({
+    code: 0,
+    me: { verify_phone_masked: '138****5678', totp_unbound: true },
   });
 });
 
