@@ -17,6 +17,15 @@ Package: pgbackrest
 Pin: version 2.60.2-1.pgdg24.04+1
 Pin-Priority: 1001
 
+# Redis 7.x (ADR-0002 section 2) and HAProxy as Ubuntu maintains them.
+Package: redis-server redis-tools
+Pin: version 5:7.0.*
+Pin-Priority: 1001
+
+Package: haproxy
+Pin: version 2.8.*
+Pin-Priority: 1001
+
 Package: etcd
 Pin: version 3.7.5-1PGSTY
 Pin-Priority: 1001

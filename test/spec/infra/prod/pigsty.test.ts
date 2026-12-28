@@ -1,14 +1,22 @@
-import { existsSync, mkdirSync, readlinkSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readlinkSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { parseYamlLite } from '../../../../tools/lib/yaml-lite.ts';
-import { asset, list, record, string } from '../staging/kit.ts';
-import { bootstrap, marker, put, read } from './kit.ts';
+import { asset, record, string } from '../staging/kit.ts';
+import { bootstrap, marker, prod, put, read } from './kit.ts';
 
 const script = 'pigsty/install.sh';
 const packages =
-  'etcd postgresql-18 postgresql-client-18 postgresql-18-pgvector patroni python3-etcd pgbackrest';
+  'etcd postgresql-18 postgresql-client-18 postgresql-18-pgvector patroni python3-etcd pgbackrest haproxy redis-server';
 const checksum = '64c272eb7bd125dadcac6ff453cd0d03e167974eaee94a52af19bd0988e3cbbc';
+const reviewed = /^MANIFEST_SHA256=([0-9a-f]{64})$/m.exec(asset(`infra/prod/${script}`))?.[1] ?? '';
+const secrets = ['patroni_password', 'pg_admin_password', 'redis_password'];
+// The real one is in the private repository; install.sh knows it by its checksum only.
+const manifest = `all:
+  vars:
+    node_data: @DATA@
+${secrets.map((name) => `    ${name}: @SECRET@`).join('\n')}
+`;
 const fresh = 'Inst etcd (3.7.5-1PGSTY)\nInst libllvm19 (1:19.1.1)\nConf etcd (3.7.5-1PGSTY)';
 
 function installer(plan = fresh) {
@@ -17,6 +25,7 @@ function installer(plan = fresh) {
   const conf = join(etc, 'pigsty');
   put(join(conf, 'repo.yml'), `# <comment>\npgbackrest_method: oss\ncipher: ${marker}\n`);
   put(join(conf, 'pigsty-v4.5.0.tgz'), 'archive');
+  put(join(conf, 'pigsty.yml.template'), manifest);
   put(join(root, 'plan'), plan + '\n');
   const units = join(root, 'etc/systemd/system');
   stub('getent', '[[ -e "$HOME/etcd-user" ]] || exit 2; echo etcd');
@@ -24,16 +33,32 @@ function installer(plan = fresh) {
   stub('useradd', '[[ "$*" == "-r -u 545 -g etcd "* ]]; touch "$HOME/etcd-user"');
   stub('ansible-playbook', 'exit 97');
   stub('python3', '[[ "$*" == "-c import jmespath" ]]');
-  stub('sha256sum', `echo "$(cat "$HOME/checksum" 2> /dev/null || echo ${checksum})  $1"`);
-  stub('ip', 'echo "9: cproddb0 inet 10.78.42.1/32"');
+  stub(
+    'sha256sum',
+    `case "$1" in
+  *.tgz) echo "$(cat "$HOME/checksum" 2> /dev/null || echo ${checksum})  $1" ;;
+  */pigsty.yml.template) echo "$(cat "$HOME/other-manifest" 2> /dev/null || echo ${reviewed})  $1" ;;
+  *) exit 97 ;;
+esac`,
+  );
+  stub('ip', '[[ -e "$HOME/no-$5" ]] || echo "9: cproddb0 inet $5/32"');
   stub(
     'systemctl',
     `case "$*" in
   "is-active -q couliprod.slice"|daemon-reload) ;;
-  "mask --runtime --quiet etcd.service patroni.service") touch "$HOME/masked" ;;
-  "unmask --runtime --quiet etcd.service patroni.service") rm "$HOME/masked" ;;
+  "mask --quiet redis-server.service") touch "$HOME/redis-masked" ;;
+  "mask --runtime --quiet etcd.service patroni.service haproxy.service") touch "$HOME/masked" ;;
+  "unmask --runtime --quiet etcd.service patroni.service haproxy.service") rm "$HOME/masked" ;;
+  "enable --quiet haproxy.service redis-prod-1-6379.service") ;;
+  "restart haproxy.service redis-prod-1-6379.service") echo started >> "$TRACE" ;;
   *) exit 97 ;;
 esac`,
+  );
+  stub(
+    'runuser',
+    `[[ "$*" == "-u postgres -- pgbackrest --stanza=couli-prod check" ]]
+echo checked >> "$TRACE"
+[[ ! -e "$HOME/no-bucket" ]] || { echo '${marker}'; exit 39; }`,
   );
   stub('tar', 'mkdir -p "$4/files/pki"; echo unpacked >> "$TRACE"');
   stub(
@@ -45,10 +70,11 @@ case "$*" in
   *" -s install --no-install-recommends ${packages}") cat "$HOME/plan" ;;
   *" -qq -y install --no-install-recommends ${packages}")
     # Nothing the packages bring may start by itself, or outside the limits.
-    [[ -e "$HOME/masked" ]]
+    [[ -e "$HOME/masked" && -e "$HOME/redis-masked" ]]
     [[ "$(cat "$HOME/etc/postgresql-common/createcluster.conf")" == "create_main_cluster = false" ]]
-    grep -qx Slice=couliprod.slice "${units}/patroni.service.d/couli-prod.conf"
-    grep -qx Slice=couliprod.slice "${units}/etcd.service.d/couli-prod.conf"
+    for unit in patroni etcd haproxy redis-prod-1-6379; do
+      grep -qx Slice=couliprod.slice "${units}/$unit.service.d/couli-prod.conf"
+    done
     echo packages >> "$TRACE" ;;
   *) exit 97 ;;
 esac`,
@@ -60,6 +86,17 @@ esac`,
 args="$*"
 echo "play \${args##*repo.yml }" >> "$TRACE"
 [[ ! -e "$HOME/masked" ]]
+unexpected="$(cat "$HOME/unexpected" 2> /dev/null || true)"
+case "$*" in
+  *haproxy_config*)
+    mkdir -p "$HOME/etc/haproxy"
+    [[ "$unexpected" == haproxy.cfg ]] || printf '    bind *:9101  # default port\n' > "$HOME/etc/haproxy/haproxy.cfg"
+    touch "$HOME/etc/haproxy/haproxy.cfg" ;;
+  *redis_config*)
+    mkdir -p "$HOME/etc/redis"
+    [[ "$unexpected" == redis.conf ]] || echo 'appendfsync everysec' > "$HOME/etc/redis/redis-prod-1-6379.conf"
+    touch "$HOME/etc/redis/redis-prod-1-6379.conf" ;;
+esac
 if [[ "$*" == *pgsql* ]]; then
   mkdir -p "$HOME/etc/profile.d"
   touch "$HOME"/etc/profile.d/{pgsql,pg-alias,etcdctl,other}.sh
@@ -69,7 +106,7 @@ fi`,
   const events = () =>
     read(trace)
       .split('\n')
-      .filter((line) => /^(groupadd|unpacked|packages|play .*)$/.test(line));
+      .filter((line) => /^(groupadd|unpacked|packages|started|checked|play .*)$/.test(line));
   return { ...node, conf, units, events, install: () => run(script, ['--production']) };
 }
 
@@ -79,9 +116,13 @@ const order = [
   'play slim.yml -t id,pg_dbsu',
   'packages',
   'play slim.yml -t id,ca,etcd,pgsql --skip-tags pg_service',
+  'play slim.yml -t id,haproxy_install,haproxy_config,pg_service_config --skip-tags haproxy_reload',
+  'play redis.yml -t redis_dir,redis_config',
+  'started',
+  'checked',
 ];
 
-it('[AC-B1-26c#74] D8 install runs only the database parts of Pigsty, inside the limits', () => {
+it('[AC-B1-26c#74] D8 install runs only the parts of Pigsty that are needed, inside the limits', () => {
   const { root, conf, units, events, install } = installer();
   // A directory that is there already keeps its mode.
   const common = join(root, 'etc/postgresql-common');
@@ -89,11 +130,15 @@ it('[AC-B1-26c#74] D8 install runs only the database parts of Pigsty, inside the
   const { status, output } = install();
   expect(status, output).toBe(0);
   expect(events()).toEqual(order);
-  for (const unit of ['patroni', 'etcd']) {
+  for (const unit of ['patroni', 'etcd', 'haproxy', 'redis-prod-1-6379']) {
     const limits = read(join(units, `${unit}.service.d/couli-prod.conf`));
     expect(limits).toMatch(/^OOMScoreAdjust=[1-9]\d*$/m);
     expect(limits).toMatch(/^MemoryMax=\d+M$/m);
   }
+  // The statistics page on this host only, and a confirmed Redis write survives a crash.
+  expect(read(join(root, 'etc/haproxy/haproxy.cfg'))).toMatch(/^ *bind 127\.0\.0\.1:9101 /m);
+  expect(read(join(root, 'etc/haproxy/haproxy.cfg'))).not.toContain('*:');
+  expect(read(join(root, 'etc/redis/redis-prod-1-6379.conf'))).toBe('appendfsync always\n');
   // Pigsty would point every login shell on the shared host at this database.
   for (const name of ['pgsql', 'pg-alias', 'etcdctl']) {
     expect(existsSync(join(root, `etc/profile.d/${name}.sh`))).toBe(false);
@@ -115,14 +160,7 @@ it('[AC-B1-26c#75] D7 every password in the inventory is random, private and nev
   expect(statSync(file).mode & 0o077).toBe(0);
   const vars = record(record(record(parseYamlLite(read(file))).all).vars);
   const names = Object.keys(vars).filter((name) => /password/.test(name));
-  expect(names.sort()).toEqual([
-    'etcd_root_password',
-    'patroni_password',
-    'pg_admin_password',
-    'pg_etcd_password',
-    'pg_monitor_password',
-    'pg_replication_password',
-  ]);
+  expect(names.sort()).toEqual(secrets);
   const values = names.map((name) => string(vars[name]));
   expect(new Set(values).size).toBe(names.length);
   for (const value of values) {
@@ -133,18 +171,30 @@ it('[AC-B1-26c#75] D7 every password in the inventory is random, private and nev
 });
 
 it('[AC-B1-26c#76] C8 a failed installation continues with the same passwords', () => {
-  const { root, conf, events, stub, install } = installer();
+  const { root, conf, events, install } = installer();
   put(join(root, 'fail'), '');
   expect(install().status).toBe(1);
   expect(existsSync(join(conf, 'installed'))).toBe(false);
   const inventory = read(join(conf, 'pigsty.yml'));
   // What the first run left behind is its own, not another database.
   put(join(root, 'etc/patroni/patroni.yml'), '');
-  stub('systemd-run', 'exit 0');
+  rmSync(join(root, 'fail'));
   const again = install();
   expect(again.status, again.output).toBe(0);
   expect(read(join(conf, 'pigsty.yml'))).toBe(inventory);
   expect(events().filter((line) => line === 'groupadd')).toHaveLength(1);
+});
+
+it('[AC-B1-26c#87] C8 the installation is not finished before the bucket takes the log', () => {
+  const { root, conf, install } = installer();
+  put(join(root, 'no-bucket'), '');
+  const { status, output } = install();
+  expect(status).toBe(1);
+  expect(output).toContain('repo.yml');
+  expect(existsSync(join(conf, 'installed'))).toBe(false);
+  rmSync(join(root, 'no-bucket'));
+  expect(install().status).toBe(0);
+  expect(existsSync(join(conf, 'installed'))).toBe(true);
 });
 
 it.each([
@@ -171,14 +221,20 @@ const refusals: [string, (node: Node) => void][] = [
     'postgresql-common/createcluster.conf',
     'profile.d/pgsql.sh',
     'systemd/system/etcd.service',
+    'haproxy/haproxy.cfg',
+    'redis/redis.conf',
+    'systemd/system/redis-server.service',
   ].map((name): [string, (node: Node) => void] => [
     `an existing /etc/${name}`,
     ({ root }) => put(join(root, 'etc', name), 'theirs\n'),
   ]),
   ['a source directory', ({ root }) => put(join(root, 'opt/couli/pigsty/x'), '')],
   ['a database user', ({ root }) => put(join(root, 'etcd-user'), '')],
+  ['a proxy user', ({ stub }) => stub('getent', '[[ "$*" == *haproxy* ]]; echo haproxy')],
+  ['another inventory', ({ root }) => put(join(root, 'other-manifest'), 'f'.repeat(64))],
   ['another archive', ({ root }) => put(join(root, 'checksum'), 'f'.repeat(64))],
-  ['no address', ({ stub }) => stub('ip', 'exit 0')],
+  ['no database address', ({ root }) => put(join(root, 'no-10.78.42.1'), '')],
+  ['no payout address', ({ root }) => put(join(root, 'no-10.78.42.2'), '')],
   ['no limits', ({ stub }) => stub('systemctl', 'exit 3')],
   [
     'an unfinished repository',
@@ -197,7 +253,13 @@ it('[AC-B1-26c#81] D10 no database and no container starts without the firewall'
   const unit = asset('infra/prod/systemd/couli-prod-firewall.service');
   for (const key of ['Before', 'RequiredBy']) {
     const line = new RegExp(`^${key}=(.*)$`, 'm').exec(unit)?.[1] ?? '';
-    expect(line.split(' ').sort()).toEqual(['docker.service', 'etcd.service', 'patroni.service']);
+    expect(line.split(' ').sort()).toEqual([
+      'docker.service',
+      'etcd.service',
+      'haproxy.service',
+      'patroni.service',
+      'redis-prod-1-6379.service',
+    ]);
   }
 });
 
@@ -221,40 +283,8 @@ echo "\${args#"$limits"}" >> "$TRACE"`,
   },
 );
 
-function inventory() {
-  const text = asset('infra/prod/pigsty/pigsty.yml.template').replaceAll('@', '');
-  const all = record(record(parseYamlLite(text)).all);
-  return { all, vars: record(all.vars) };
-}
-
-it('[AC-B1-26c#79] D10 BR-WDR-13 each role logs in from its own network only', () => {
-  const { vars } = inventory();
-  const rules = list(vars.pg_default_hba_rules).map((rule) => {
-    const { user, db, addr, auth } = record(rule);
-    return [user, db, addr, auth].join(' ');
-  });
-  expect(rules).toEqual([
-    '${dbsu} all local ident',
-    'couli_migrator couli 10.78.40.0/24 ssl',
-    'couli_app couli 10.78.40.0/24 ssl',
-    'couli_readonly couli 10.78.40.0/24 ssl',
-    'couli_maint couli 10.78.40.0/24 ssl',
-    'couli_payout couli 10.78.41.0/24 ssl',
-  ]);
-  // No second list of rules, and no pooler that would hide the source address.
-  expect(vars).not.toHaveProperty('pg_hba_rules');
-  expect(vars.pgbouncer_enabled).toBe(false);
-  expect(vars.pg_listen).toBe('${ip}');
-});
-
-it('[AC-B1-26c#80] C8 the cluster cannot be deleted by accident and its backups leave the host', () => {
-  const { all, vars } = inventory();
-  expect(vars.pg_safeguard).toBe(true);
-  expect(vars.etcd_safeguard).toBe(true);
-  expect(vars.pg_rm_backup).toBe(false);
-  expect(record(vars.pg_parameters).archive_timeout).toBe('60s');
-  // pg.sh, the backups and the drill name the stanza after the cluster.
-  expect(Object.keys(record(all.children)).sort()).toEqual(['couli-prod', 'etcd']);
+it('[AC-B1-26c#80] C8 the backups leave the host, encrypted', () => {
+  // pg.sh, the backups and the drill name the stanza after the cluster in the inventory.
   expect(asset('infra/prod/pg.sh')).toMatch(/^STANZA=couli-prod$/m);
   const repo = record(parseYamlLite(asset('infra/prod/pigsty/repo.yml.example')));
   expect(repo.pgbackrest_method).toBe('oss');
@@ -268,4 +298,24 @@ it('[AC-B1-26c#80] C8 the cluster cannot be deleted by accident and its backups 
   for (const name of ['s3_bucket', 's3_key', 's3_key_secret', 'cipher_pass']) {
     expect(oss[name]).toMatch(/^<.*>$/);
   }
+});
+
+it.each([
+  ['haproxy.cfg', 'the statistics page'],
+  ['redis.conf', 'lasting writes'],
+])('[AC-B1-26c#84] D10/C8 nothing starts when %s cannot be corrected for %s', (file) => {
+  const { root, conf, events, install } = installer();
+  put(join(root, 'unexpected'), file);
+  expect(install().status).toBe(1);
+  expect(events()).not.toContain('started');
+  expect(existsSync(join(conf, 'installed'))).toBe(false);
+});
+
+it('[AC-B1-26c#85] ADR-0002 the inventory is not in the public repository', () => {
+  expect(readdirSync(join(prod, 'pigsty')).sort()).toEqual([
+    'install.sh',
+    'keys',
+    'packages.pins',
+    'repo.yml.example',
+  ]);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Production database backup to the encrypted OSS bucket (B1-26c): backup.sh full|diff|incr
-# Pigsty created the stanza; doing it again would fail while WAL is being archived. pgBackRest itself
+# pigsty/install.sh made sure the stanza exists; creating it again would fail while WAL is being archived. pgBackRest itself
 # turns the first run into a full backup.
 set -euo pipefail
 TYPE="${1:-}"

@@ -24,6 +24,7 @@ repo1-s3-endpoint=oss-cn-shanghai-internal.aliyuncs.com
 repo1-cipher-type=aes-256-cbc
 repo1-cipher-pass=${marker}
 `;
+const payoutRule = 'hostssl couli couli_payout 10.78.42.2/32 scram-sha-256\n';
 const adminOnly = ['ADMIN_TOKEN_SIGNING_KEY', 'ADMIN_IP_ALLOWLIST'];
 const appOnly = [
   'DATABASE_READ_URL',
@@ -76,6 +77,7 @@ KMS_SECRET_DIR=/run/couli-secrets
     put(file(path), marker);
   }
   put(join(root, 'etc/pgbackrest/pgbackrest.conf'), encrypted);
+  put(join(root, 'pg/data/pg_hba.conf'), payoutRule);
   for (const suffix of ['', '-payout']) {
     put(file(suffix ? 'secrets-payout/master.key' : masterFile), master + '\n');
     for (const ring of rings) put(file(`keys${suffix}/${ring}`), JSON.stringify({ marker, ring }));
@@ -113,9 +115,11 @@ fi`,
     [[ "$*" == *" $EXPECTED_IMAGE "* ]]
     case "$*" in
       *"--network none "*) echo ran >> "$TRACE" ;;
-      *"--network $CUT_OFF "*) exit 1 ;;
-      *"--network couli-prod-"*"connect(5432, \\"10.78.42.1\\")"*) echo reached >> "$TRACE" ;;
-      *) exit 97 ;;
+      *)
+        # What the entries answer: NETWORK WANTED HOST PORT.
+        asked="$(sed -E 's/.*--network ([^ ]+) .* (open|closed) ([^ ]+) ([^ ]+)$/\\1 \\2 \\3 \\4/' <<< "$*")"
+        echo "asked $asked" >> "$TRACE"
+        [[ "$asked" != "$CUT_OFF" ]] ;;
     esac ;;
   inspect) [[ "$3" == '{{.State.Health.Status}}' ]]; echo healthy ;;
   ps) [[ "$2" == --format ]]; echo couli-prod-api-1 ;;
@@ -138,14 +142,39 @@ it('[AC-B1-26c#15] D3/D4/D6/D10 preflight admits the confirmed dry_run baseline'
   prepared().check(true);
 });
 
-it.each(['couli-prod-app', 'couli-prod-payout'])(
-  '[AC-B1-26c#69] D10 preflight refuses when %s cannot reach the database',
-  (network) => {
-    const output = prepared().check(false, undefined, network);
-    expect(output).toContain(`network ${network} cannot reach`);
-    expect(output).toContain('[preflight] 1 problem(s)');
-  },
-);
+const entries = [
+  'couli-prod-app open 10.78.42.1 5433',
+  'couli-prod-app open 10.78.42.1 5434',
+  'couli-prod-app open 10.78.42.1 6379',
+  'couli-prod-payout open 10.78.42.2 5433',
+  'couli-prod-payout closed 10.78.42.1 6379',
+  'couli-prod-payout closed 10.78.42.1 5433',
+  'couli-prod-app closed 10.78.42.2 5433',
+];
+it.each(entries)('[AC-B1-26c#69] D10 BR-WDR-13 preflight refuses unless %s', (entry) => {
+  const { check, trace } = prepared();
+  const [network = '', want = ''] = entry.split(' ');
+  const output = check(false, undefined, entry);
+  expect(output).toContain(`must be ${want} from network ${network} `);
+  expect(output).toContain('[preflight] 1 problem(s)');
+  const asked = read(trace).split('\n');
+  expect(asked.filter((line) => line.startsWith('asked ')).map((line) => line.slice(6))).toEqual(
+    entries,
+  );
+});
+
+it.each([
+  ['the entry of the applications', payoutRule.replace('42.2', '42.1')],
+  ['a second entry', `${payoutRule}hostssl couli couli_payout 0.0.0.0/0 scram-sha-256\n`],
+  ['no encryption', payoutRule.replace('hostssl', 'host')],
+  ['nowhere', '# hostssl couli couli_payout 10.78.42.2/32 scram-sha-256\n'],
+])('[AC-B1-26c#79] D10 BR-WDR-13 preflight refuses payout logging in from %s', (_, rules) => {
+  const { root, check } = prepared();
+  put(join(root, 'pg/data/pg_hba.conf'), rules);
+  const output = check(false);
+  expect(output).toContain('couli_payout must have exactly one line');
+  expect(output).toContain('[preflight] 1 problem(s)');
+});
 
 it.each([
   ['a repository on this machine', encrypted.replace('=s3', '=posix')],
@@ -469,7 +498,8 @@ it('[AC-B1-26c#22] D1/D7/D10 init-node keeps application secrets out of payout a
     .map((name) => read(join(etc, name)))
     .join('');
   for (const [, role = '', password = ''] of passwords) {
-    expect(all).toContain(`postgres://couli_${role}:${password}@10.78.42.1:5432/couli?`);
+    const entry = { payout: '2:5433', readonly: '1:5434' }[role] ?? '1:5433';
+    expect(all).toContain(`postgres://couli_${role}:${password}@10.78.42.${entry}/couli?`);
   }
   expect(all.match(/sslmode=verify-ca&sslrootcert=\/etc\/pki\/ca\.crt/g)).toHaveLength(5);
   expect(read(join(etc, 'pki/ca.crt'))).toBe('fixture authority\n');
@@ -493,16 +523,44 @@ function database(writable = 't', failing = 'f', hours = 0) {
 esac`;
 }
 
+// The entries and Redis as check.sh asks for them.
+function answering({ root, stub }: ReturnType<typeof nodeFixture>, refused = '-') {
+  put(join(root, 'etc/redis/redis-prod-1-6379.conf'), `requirepass ${marker}\n`);
+  stub(
+    'redis-cli',
+    `[[ "$*" == "-h 10.78.42.1 ping" && "$REDISCLI_AUTH" == "${marker}" && "${refused}" != redis ]]; echo PONG`,
+  );
+  stub('pg_isready', `[[ "$*" == "-q -t 5 -h "* && "$*" != *" -h ${refused}" ]]`);
+}
+
+it.each([
+  ['Redis 连不上', 'redis'],
+  ['数据库入口 10.78.42.1:5433 连不上', '10.78.42.1 -p 5433'],
+  ['数据库入口 10.78.42.2:5433 连不上', '10.78.42.2 -p 5433'],
+])('[AC-B1-26c#86] C8 check.sh reports %s', (problem, refused) => {
+  const node = nodeFixture();
+  node.stub('docker', 'echo healthy');
+  node.stub('df', 'echo 10%');
+  node.stub('awk', 'echo 4096');
+  node.stub('runuser', database());
+  answering(node, refused);
+  const { status, output } = node.run('check.sh', []);
+  expect(status).toBe(1);
+  expect(output.trim()).toBe(problem);
+});
+
 it.each([
   ['数据库连不上或不可写', database('f')],
   ['数据库日志归档失败', database('t', 't')],
   ['超过 26 小时没有成功的备份', database('t', 'f', 27)],
   ['数据库连不上或不可写', 'exit 2'],
 ])('[AC-B1-26c#72] C8 check.sh reports %s', (problem, body) => {
-  const { stub, run } = nodeFixture();
+  const node = nodeFixture();
+  const { stub, run } = node;
   stub('docker', 'echo healthy');
   stub('df', 'echo 10%');
   stub('runuser', body);
+  answering(node);
   const { status, output } = run('check.sh', []);
   expect(status).toBe(1);
   expect(output).toContain(problem);
@@ -514,7 +572,8 @@ it.each([
   ['lost the image to go back to', '1 a\n2 b\n3 b\n', 'couli-prod-api:b', '', '上一版本 a 的镜像'],
   ['lost the image of a like number', '1 01\n2 1\n', 'couli-prod-api:1', '', '上一版本 01 的镜像'],
 ])('[AC-B1-26c#64] C2 check.sh reports when production %s', (_, history, runs, kept, problem) => {
-  const { state, stub, run } = nodeFixture();
+  const node = nodeFixture();
+  const { state, stub, run } = node;
   put(join(state, 'history'), history);
   stub(
     'docker',
@@ -525,6 +584,7 @@ it.each([
 esac`,
   );
   stub('runuser', database());
+  answering(node);
   // The memory of the machine that runs the tests is not under test.
   stub('awk', 'if [[ "$*" == *MemAvailable* ]]; then echo 4096; else exec /usr/bin/awk "$@"; fi');
   // Everything else is healthy, so the exit status is about the release alone.

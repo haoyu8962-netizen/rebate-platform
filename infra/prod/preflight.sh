@@ -90,12 +90,22 @@ else
 fi
 
 # --- database, firewall, resources
-[[ "$(docker inspect -f '{{.State.Health.Status}}' couli-prod-redis 2> /dev/null)" == healthy ]] || problem 'couli-prod-redis is not healthy'
-# From where the processes will connect: also finds a host firewall that refuses the containers.
-for net in couli-prod-app couli-prod-payout; do
-  docker run --rm --pull never --network "$net" "$IMAGE" node -e 'require("node:net").connect(5432, "10.78.42.1").setTimeout(5000, () => process.exit(1)).on("error", () => process.exit(1)).on("connect", () => process.exit(0))' \
-    || problem "network $net cannot reach the database at 10.78.42.1:5432 (couli-prod-db-net, patroni, firewall; README section 4)"
-done
+# From where the processes will connect: also finds a host firewall that refuses the containers, and
+# an entry open to the wrong network. HAProxy accepts and hangs up at once while the database is down.
+reach() { # NETWORK open|closed HOST PORT WHAT
+  docker run --rm --pull never --network "$1" "$IMAGE" node -e 'const [want, host, port] = process.argv.slice(1); const end = (got) => process.exit(got === want ? 0 : 1); require("node:net").connect(Number(port), host).on("error", () => end("closed")).on("close", () => end("closed")).on("connect", () => setTimeout(end, 1000, "open")); setTimeout(end, 4000, "closed")' "$2" "$3" "$4" \
+    || problem "$5 at $3:$4 must be $2 from network $1 (couli-prod-db-net, haproxy, patroni, redis, firewall; README section 4)"
+}
+reach couli-prod-app open 10.78.42.1 5433 'the database'
+reach couli-prod-app open 10.78.42.1 5434 'the read-only entry of the database'
+reach couli-prod-app open 10.78.42.1 6379 Redis
+reach couli-prod-payout open 10.78.42.2 5433 'the database'
+reach couli-prod-payout closed 10.78.42.1 6379 Redis
+reach couli-prod-payout closed 10.78.42.1 5433 'the entry of the applications'
+reach couli-prod-app closed 10.78.42.2 5433 'the entry of payout'
+# Behind these entries pg_hba.conf must still tell payout from the applications.
+[[ "$(awk '!/^[[:space:]]*#/ && /couli_payout/ { print $1, $2, $3, $4 }' "$ROOT/pg/data/pg_hba.conf" 2> /dev/null)" == 'hostssl couli couli_payout 10.78.42.2/32' ]] \
+  || problem "couli_payout must have exactly one line in $ROOT/pg/data/pg_hba.conf, from 10.78.42.2/32"
 if [[ -z "$ROOT" ]]; then
   nft list table inet couli_prod_iso > /dev/null 2>&1 || problem 'firewall table couli_prod_iso is not loaded (firewall/firewall.sh apply)'
   systemctl is-active -q couliprod.slice || problem 'couliprod.slice is not active, so the group limits are missing'

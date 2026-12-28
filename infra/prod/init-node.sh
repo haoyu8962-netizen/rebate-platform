@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # One-time preparation of the node for production (B1-26c). Run by the owner, as root: init-node.sh --production
 # Creates the two networks, roles and the empty database in the PostgreSQL that pigsty/install.sh has
-# set up, starts Redis, generates passwords and signing keys, and writes the env files with
-# everything the owner must fill in left empty (preflight.sh lists what is still missing). Refuses
-# to run twice; never touches staging or the other systems on the host. Prints no value.
+# set up, generates passwords and signing keys, and writes the env files with everything the owner
+# must fill in left empty (preflight.sh lists what is still missing). Refuses to run twice; never touches staging or the other systems on the host. Prints no value.
 set -Eeuo pipefail
 umask 077
 [[ "${1:-}" == --production && $# == 1 ]] || { echo 'usage: init-node.sh --production' >&2; exit 2; }
@@ -13,12 +12,12 @@ export COULI_PROD_DATA="${COULI_PROD_DATA:-/data/couli-prod}"
 ETC="$COULI_PROD_ROOT/etc/couli-prod"
 BOOTSTRAP="${COULI_BOOTSTRAP:-$HERE/../../db/bootstrap}"
 refuse() { echo "[init] refused: $*" >&2; exit 2; }
-[[ ! -e "$ETC/app.env" && ! -e "$ETC/redis" ]] || refuse "$ETC is already initialised"
-[[ ! -e "$COULI_PROD_DATA/redis" ]] || refuse "$COULI_PROD_DATA already holds data"
+[[ ! -e "$ETC/app.env" && ! -e "$ETC/pki" ]] || refuse "$ETC is already initialised"
 [[ -d "$COULI_PROD_DATA" ]] || refuse "$COULI_PROD_DATA does not exist (mount the data disk there)"
 [[ -e "$ETC/pigsty/installed" ]] || refuse 'the database is not installed (pigsty/install.sh)'
 [[ -s "$BOOTSTRAP/roles.sql" && -s "$BOOTSTRAP/extensions.sql" ]] || refuse "$BOOTSTRAP is incomplete"
-docker image inspect redis:7.4.11-alpine > /dev/null 2>&1 || refuse 'the redis image is not loaded'
+REDIS_PASSWORD="$(sed -n 's/^ *redis_password: *//p' "$ETC/pigsty/pigsty.yml")"
+[[ "$REDIS_PASSWORD" =~ ^[0-9a-f]{48}$ ]] || refuse 'the inventory has no Redis password'
 if [[ -z "$COULI_PROD_ROOT" ]]; then nft list table inet couli_prod_iso > /dev/null 2>&1 || refuse 'the firewall is not loaded'; fi
 
 # shellcheck source=pg.sh
@@ -26,21 +25,14 @@ source "$HERE/pg.sh"
 secret() { openssl rand -hex 24; }
 own() { chown -R "$1" "$2"; find "$2" -type f -exec chmod 400 {} +; find "$2" -type d -exec chmod 500 {} +; }
 
-echo '[init] networks and redis'
+echo '[init] networks'
 # Subnets outside the node's Docker address pool. The bridge names are what the firewall matches.
 network() { docker network create --subnet "10.78.$3.0/24" --gateway "10.78.$3.1" --opt "com.docker.network.bridge.name=$2" "$1" > /dev/null; }
 network couli-prod-app cprod-app 40
 network couli-prod-payout cprod-pay 41
 install -d -m 755 "$ETC" "$ETC/pki"
-install -d -m 700 "$ETC/redis"
 # The authority Pigsty signed the database certificate with. Not the host's /etc/pki: that is staging's.
 install -m 644 "$COULI_PROD_ROOT/pg/cert/ca.crt" "$ETC/pki/ca.crt"
-REDIS_PASSWORD="$(secret)"
-{ cat "$HERE/data/redis.conf"; printf 'requirepass %s\n' "$REDIS_PASSWORD"; } > "$ETC/redis/redis.conf"
-own 999:1000 "$ETC/redis"
-install -d -m 700 -o 999 -g 1000 "$COULI_PROD_DATA/redis"
-
-docker compose -f "$HERE/data/compose.yaml" up -d --wait --wait-timeout 180
 
 echo '[init] roles and database'
 psql_su -d postgres < "$BOOTSTRAP/roles.sql"
@@ -61,7 +53,7 @@ openssl pkey -in "$ETC/jwt/es256.pem" -pubout -out "$ETC/jwt-pub/es256.pub.pem"
 date +prod-%Y-%m | tee "$ETC/jwt/key-id" > "$ETC/jwt-pub/key-id"
 own 20001:20001 "$ETC/jwt"
 own 20001:20001 "$ETC/jwt-pub"
-url() { printf 'postgres://couli_%s:%s@10.78.42.1:5432/couli?sslmode=verify-ca&sslrootcert=/etc/pki/ca.crt' "$1" "${PASSWORD[$1]}"; }
+url() { printf 'postgres://couli_%s:%s@10.78.42.%s/couli?sslmode=verify-ca&sslrootcert=/etc/pki/ca.crt' "$1" "${PASSWORD[$1]}" "${2:-1:5433}"; }
 key_settings() { cat << 'KEYS'
 FIELD_KEY_PROVIDER=kms
 FIELD_KEYRING_FILE=/run/couli-keys/keyring.json
@@ -74,9 +66,9 @@ KEYS
 HASH_KEY="$(openssl rand -hex 32)"
 {
   echo "DATABASE_URL=$(url app)"
-  echo "DATABASE_READ_URL=$(url readonly)"
+  echo "DATABASE_READ_URL=$(url readonly 1:5434)"
   echo "DATABASE_MAINT_URL=$(url maint)"
-  echo "REDIS_URL=redis://:$REDIS_PASSWORD@couli-prod-redis:6379"
+  echo "REDIS_URL=redis://:$REDIS_PASSWORD@10.78.42.1:6379"
   key_settings
   echo "AGENT_USER_HASH_KEY=$HASH_KEY"
   cat << 'APP'
@@ -100,6 +92,6 @@ APP
   echo ADMIN_IP_ALLOWLIST=
   echo ADMIN_CORS_ORIGIN=https://admin.couliapp.com
 } > "$ETC/admin.env"
-{ echo "DATABASE_URL=$(url payout)"; key_settings; echo "AGENT_USER_HASH_KEY=$HASH_KEY"; echo 'PAYOUT_MODE=dry_run'; } > "$ETC/payout.env"
+{ echo "DATABASE_URL=$(url payout 2:5433)"; key_settings; echo "AGENT_USER_HASH_KEY=$HASH_KEY"; echo 'PAYOUT_MODE=dry_run'; } > "$ETC/payout.env"
 echo "MIGRATOR_DATABASE_URL=$(url migrator)&uselibpqcompat=true" > "$ETC/migrator.env"
 echo '[init] done; next init-keys.sh, then preflight.sh lists what is still to be filled in'

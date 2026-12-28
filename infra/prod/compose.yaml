@@ -1,5 +1,5 @@
-# Production processes (B1-26c). Started only by infra/prod/deploy.sh. Database and Redis are a
-# separate project (data/compose.yaml), so a release never touches them.
+# Production processes (B1-26c). Started only by infra/prod/deploy.sh. Database and Redis
+# run on the host (pigsty/), so a release never touches them.
 # Shares the host with staging: own project, slice, networks, ports, uids, node files. Nothing here
 # may reuse a staging value (README section 2). COULI_PROD_ROOT is empty on the node; only the
 # trial run (README section 8) sets it.

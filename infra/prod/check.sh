@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host check every 2 minutes (B1-26c): containers, database, backup age, WAL archiving, disk, memory, firewall.
+# Host check every 2 minutes (B1-26c): containers, database, Redis, backup age, WAL archiving, disk, memory, firewall.
 # Exit 1 with one line per problem. When /etc/couli-prod/alert-webhook (a WeCom robot address, root,
 # 400) exists, a changed list of problems, or an unchanged one every 6 hours, is pushed there.
 # It runs on the same machine, so a dead machine stays silent: the outside probe covers that.
@@ -12,7 +12,7 @@ PROBLEMS=()
 # shellcheck source=pg.sh
 source "$(dirname "$0")/pg.sh"
 
-for name in couli-prod-{redis,api-1,stream-1,worker-1,admin-1,payout-1}; do
+for name in couli-prod-{api-1,stream-1,worker-1,admin-1,payout-1}; do
   health="$(docker inspect -f '{{.State.Health.Status}}' "$name" 2> /dev/null || echo missing)"
   [[ "$health" == healthy ]] || PROBLEMS+=("容器 $name 状态：$health")
 done
@@ -23,6 +23,12 @@ done
 [[ "$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)" -ge 800 ]] || PROBLEMS+=('可用内存低于 800 MB')
 [[ -n "$ROOT" ]] || nft list table inet couli_prod_iso > /dev/null 2>&1 || PROBLEMS+=('防火墙规则没有加载')
 
+# Through the entries the processes use.
+for entry in 10.78.42.1:5433 10.78.42.1:5434 10.78.42.2:5433; do
+  pg_isready -q -t 5 -h "${entry%:*}" -p "${entry#*:}" || PROBLEMS+=("数据库入口 $entry 连不上")
+done
+# The password goes in through the environment so that it never shows in the process list.
+[[ "$(REDISCLI_AUTH="$(sed -n 's/^requirepass //p' "$ROOT/etc/redis/redis-prod-1-6379.conf" 2> /dev/null)" timeout 5 redis-cli -h 10.78.42.1 ping 2> /dev/null)" == PONG ]] || PROBLEMS+=('Redis 连不上')
 [[ "$(psql_su -At -d postgres -c 'SELECT NOT pg_is_in_recovery()' 2> /dev/null)" == t ]] || PROBLEMS+=('数据库连不上或不可写')
 # Archiving is failing when the last failure is newer than the last success.
 archive="$(psql_su -At -d postgres -c "SELECT coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) FROM pg_stat_archiver" 2> /dev/null)"

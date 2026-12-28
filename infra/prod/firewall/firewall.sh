@@ -18,8 +18,10 @@ WEB_USER="$(value WEB_USER)"
 WEB_UID="$(id -u "$WEB_USER")"
 PG_UID="$(id -u postgres)"
 ETCD_UID="$(id -u etcd)"
+HAPROXY_UID="$(id -u haproxy)"
+REDIS_UID="$(id -u redis)"
 
-render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" -e "s/@PG_UID@/$PG_UID/g" -e "s/@ETCD_UID@/$ETCD_UID/g" "$HERE/couli-prod.nft.template"; }
+render() { sed -e "s/@WAN_IF@/$WAN_IF/g" -e "s/@SELF_IPS@/$SELF_IPS/g" -e "s/@WEB_UID@/$WEB_UID/g" -e "s/@PG_UID@/$PG_UID/g" -e "s/@ETCD_UID@/$ETCD_UID/g" -e "s/@HAPROXY_UID@/$HAPROXY_UID/g" -e "s/@REDIS_UID@/$REDIS_UID/g" "$HERE/couli-prod.nft.template"; }
 
 refresh() {
   local set allowed names name address status=0

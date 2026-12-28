@@ -119,10 +119,10 @@ export function initialised() {
   const { root, etc, stub, run } = node;
   put(join(etc, 'pigsty/installed'), '2026-12-28\n');
   put(join(root, 'pg/cert/ca.crt'), 'fixture authority\n');
+  put(join(etc, 'pigsty/pigsty.yml'), `        redis_password: ${'5'.repeat(48)}\n`);
   stub(
     'docker',
     `case "$1 $2" in
-  "image inspect"|"compose -f") ;;
   "network create") echo "$*" >> "$HOME/networks" ;;
   *) exit 97 ;;
 esac`,

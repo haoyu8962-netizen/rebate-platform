@@ -35,8 +35,7 @@ function compose(name: string) {
     const env = service.env_file ? envFiles(service.env_file) : [];
     const sources = list(service.volumes ?? []).map((mount) => {
       if (typeof mount !== 'string') return string(record(mount).source);
-      const full = mount.replace(/\$\{COULI_PROD_DATA:[^}]*\}/, '/data/couli-prod');
-      return string(full.split(':/')[0]);
+      return string(mount.split(':/')[0]);
     });
     return [...env, ...sources].map(nodePath);
   });
@@ -73,17 +72,14 @@ function subnets(networks: MapValue) {
 it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', () => {
   const staging = compose('staging');
   const app = compose('prod');
-  const data = compose('prod/data');
-  expect(app.project).not.toBe(data.project);
-  // init-node.sh creates the networks; both projects only join them.
+  // init-node.sh creates the networks; the project only joins them.
   const { networks } = initialised();
   expect(app.networkNames.sort()).toEqual(networks.map((network) => network.name).sort());
-  expect(data.networkNames).toEqual(['couli-prod-app']);
-  for (const network of Object.values({ ...app.networks, ...data.networks })) {
+  for (const network of Object.values(app.networks)) {
     expect(record(network).external).toBe(true);
   }
   const slices = staging.all.map((service) => String(service.cgroup_parent ?? 'couli.slice'));
-  for (const stack of [app, data]) {
+  for (const stack of [app]) {
     expect([staging.project, 'couli-data']).not.toContain(stack.project);
     for (const network of stack.networkNames) expect(staging.networkNames).not.toContain(network);
     for (const port of stack.ports) {
@@ -98,17 +94,15 @@ it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', (
       const slice = string(service.cgroup_parent);
       expect(slices).not.toContain(slice);
       expect(slice).not.toMatch(/^couli-/);
-      if (stack === app || service.user !== undefined) {
-        expect(uid(service)).toMatch(/^[1-9]\d*$/);
-        expect(staging.all.map(uid)).not.toContain(uid(service));
-      }
+      expect(uid(service)).toMatch(/^[1-9]\d*$/);
+      expect(staging.all.map(uid)).not.toContain(uid(service));
     }
   }
   // Staging uses the host's default allocation (infra/prod/README.md §2).
   const stagingRanges = ['10.78.16.0/24', ...subnets(staging.networks)].map(range);
   const prodRanges = networks.map((network) => network.subnet);
   expect(prodRanges).toEqual(['10.78.40.0/24', '10.78.41.0/24']);
-  for (const subnet of [...prodRanges, '10.78.42.1/32']) {
+  for (const subnet of [...prodRanges, '10.78.42.1/32', '10.78.42.2/32']) {
     expect(subnet).not.toBe('10.78.16.0/24');
     const prod = range(subnet);
     for (const stage of stagingRanges) {
@@ -120,7 +114,6 @@ it('[AC-B1-26c#23] D8 both prod projects isolate host resources from staging', (
 it('[AC-B1-26c#24] C1/C2/D1/D2/D10 isolate secrets and use the retained prod image', () => {
   const { services } = compose('prod');
   noInlineCredentials(asset('infra/prod/compose.yaml'));
-  noInlineCredentials(asset('infra/prod/data/compose.yaml'));
   expect(Object.keys(services).sort()).toEqual([...ENTRIES].sort());
   const payoutUid = uid(record(services.payout));
   for (const name of ENTRIES) {
@@ -159,7 +152,6 @@ it('[AC-B1-26c#24] C1/C2/D1/D2/D10 isolate secrets and use the retained prod ima
 
 it('[AC-B1-26c#25] D10 BR-WDR-13 one unpublished payout is alone on its bridge', () => {
   const app = compose('prod');
-  const data = compose('prod/data');
   const pay = record(app.services.payout);
   expect(pay.ports ?? []).toEqual([]);
   expect(pay.network_mode).toBeUndefined();
@@ -173,12 +165,11 @@ it('[AC-B1-26c#25] D10 BR-WDR-13 one unpublished payout is alone on its bridge',
     ['couli-prod-app', 'cprod-app'],
     ['couli-prod-payout', 'cprod-pay'],
   ]);
-  for (const [key, value] of Object.entries({ ...app.services, ...data.services })) {
+  for (const [key, value] of Object.entries(app.services)) {
     const attached = record(value).networks;
     const names = Array.isArray(attached) ? attached : Object.keys(record(attached));
     expect(names.includes('payout')).toBe(key === 'payout');
   }
-  expect(Object.keys(data.services)).toEqual(['redis']);
 });
 
 function firewall(gateway = '', kms = '', oss = '') {
@@ -195,7 +186,7 @@ PAYOUT_HOSTS=${gateway}
   );
   stub(
     'id',
-    'case "$*" in "-u fixture") echo 900 ;; "-u postgres") echo 901 ;; "-u etcd") echo 902 ;; *) exit 97 ;; esac',
+    'case "$*" in "-u fixture") echo 900 ;; "-u postgres") echo 901 ;; "-u etcd") echo 902 ;; "-u haproxy") echo 903 ;; "-u redis") echo 904 ;; *) exit 97 ;; esac',
   );
   stub(
     'getent',
@@ -226,9 +217,10 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
   ).toEqual([
     'type filter hook input priority filter - 10; policy accept;',
     'iifname "cprod-*" ct state established,related accept',
-    'iifname { "cprod-app", "cprod-pay" } ip daddr 10.78.42.1 tcp dport 5432 accept',
+    'iifname "cprod-app" ip daddr 10.78.42.1 tcp dport { 5433, 5434, 6379 } accept',
+    'iifname "cprod-pay" ip daddr 10.78.42.2 tcp dport 5433 accept',
     'iifname "cprod-*" counter drop',
-    'iifname != "lo" ip daddr 10.78.42.1 counter drop',
+    'iifname != "lo" ip daddr { 10.78.42.1, 10.78.42.2 } counter drop',
   ]);
   const local = /chain output \{([\s\S]*?)\n\s*\}/.exec(rules);
   expect(
@@ -241,7 +233,10 @@ it('[AC-B1-26c#26] D10 rendered firewall limits payout to gateway, KMS and DNS t
     'oifname "cprod-*" meta skuid != 0 counter drop',
     'oifname "lo" tcp dport { 3200, 3201, 3202 } meta skuid != { 0, 900 } counter drop',
     'oifname "lo" tcp dport { 9561, 9562, 9563 } meta skuid != 0 counter drop',
-    'oifname "lo" tcp dport { 2379, 2380, 5432, 8008 } meta skuid != { 0, 901, 902 } counter drop',
+    'oifname "lo" tcp dport { 2379, 2380, 5432, 8008 } meta skuid != { 0, 901, 902, 903 } counter drop',
+    'oifname "lo" ip daddr { 10.78.42.1, 10.78.42.2 } tcp dport { 5433, 5434, 6379 } meta skuid != 0 counter drop',
+    'oifname "lo" tcp dport 9101 meta skuid != 0 counter drop',
+    'oifname "eth0" meta skuid { 903, 904 } counter drop',
     'oifname "eth0" meta skuid 901 ip daddr @oss4 tcp dport 443 accept',
     'oifname "eth0" meta skuid 901 counter drop',
   ]);
