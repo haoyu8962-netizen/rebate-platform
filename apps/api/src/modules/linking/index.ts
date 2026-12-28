@@ -92,10 +92,6 @@ export type {
   ShopOpenOptions,
   ShopOpenShops,
 } from './application/shop-open.ts';
-// Task B1-38: the campaign venue entry (POST /v1/campaigns/{campaign_id}/open). Rule tests:
-// test/spec/campaigns/**.
-export { ActivityOpenService, createActivityOpen } from './application/activity-open.ts';
-export type { ActivityOpenInput, ActivityOpenOptions } from './application/activity-open.ts';
 export { openScopedConfig } from './application/link-open-reads.ts';
 export { inOpenReads, openScopedReader } from './application/link-open-reads.ts';
 export type { LinkOpenReadPlan } from './application/link-open-reads.ts';

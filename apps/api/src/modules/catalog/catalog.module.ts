@@ -19,9 +19,6 @@ import {
 } from '../platform/index.ts';
 import { createUnionPidService, type UnionPidService } from '../union/index.ts';
 import { createCatalogCardEntry } from './application/card-entry.ts';
-import { createCampaignReads, type CampaignReads } from './campaigns/calendar.ts';
-import { createCampaignReminders, type CampaignReminders } from './campaigns/reminders.ts';
-import type { SentCampaignReminder } from './campaigns/types.ts';
 import { createCatalog } from './application/catalog.ts';
 import { CatalogDetailService } from './application/detail-service.ts';
 import { CatalogHotRankService } from './application/hot-rank-service.ts';
@@ -42,11 +39,6 @@ import {
   FavoritesController,
   type FavoritesRoutePorts,
 } from './http/public/favorites.controller.ts';
-import {
-  CAMPAIGN_REMINDERS,
-  CampaignRemindersController,
-} from './http/public/campaign-reminders.controller.ts';
-import { CAMPAIGN_READS, CampaignsController } from './http/public/campaigns.controller.ts';
 import { HotWordsController } from './http/public/hot-words.controller.ts';
 import { ProductController } from './http/public/product.controller.ts';
 import { HotRankController } from './http/public/hot-rank.controller.ts';
@@ -150,7 +142,6 @@ const UNAVAILABLE_CONFIG: CatalogConfigReader = { configValue: unavailable };
 const UNAVAILABLE_PIDS: PidReader = { getActivePid: unavailable };
 const UNAVAILABLE_PRICE_TREND: PriceTrendStore = { keyStability: unavailable, rows: unavailable };
 const UNAVAILABLE_SECTION_PAGES: SectionItemsPages = { section: unavailable };
-const UNAVAILABLE_CAMPAIGN_READS: CampaignReads = { calendar: unavailable, list: unavailable };
 const UNAVAILABLE_FEED_REGISTRAR: LinkRegistrar = { register: unavailable };
 
 /** The query-PID reader of searchProducts over the entry's handle; absent, reads fail closed. */
@@ -223,11 +214,6 @@ export interface CatalogPorts {
   readonly sectionPages?: CatalogPortProvider<SectionItemsPages>;
   /** B1-05o: linking's registration in the feed scene (BR-ATTR-08); absent, it fails closed. */
   readonly feedLinkRegistrar?: CatalogPortProvider<LinkRegistrar>;
-  /**
-   * B1-38: notification's read of a reminder already sent; absent, there is no reminder service and
-   * its routes fail closed.
-   */
-  readonly sentCampaignReminder?: SentCampaignReminder;
 }
 
 const GUEST_VIEWER: FactoryProvider<ViewerContext> = {
@@ -353,8 +339,6 @@ function detailReparser(
  * B1-05r: both use cases read the product pools through POOL_READER (the section's product_pool
  * source and the union fall-backs of the feed and the detail); without a DB handle there is no
  * reader and neither is served. Search has no such port: it never reads a pool (BR-PROD-07).
- * B1-38: GET /v1/campaigns/calendar and GET /v1/campaigns (CampaignsController →
- * createCampaignReads over the table and the configuration reader; anonymous, no device id).
  */
 @Module({})
 export class CatalogModule {
@@ -363,7 +347,6 @@ export class CatalogModule {
       ports?.viewerContext === undefined
         ? GUEST_VIEWER
         : { ...ports.viewerContext, provide: ViewerContext };
-    const sentCampaignReminder = ports?.sentCampaignReminder;
     return {
       module: CatalogModule,
       controllers: [
@@ -374,8 +357,6 @@ export class CatalogModule {
         HotRankController,
         HotWordsController,
         SectionItemsController,
-        CampaignsController,
-        CampaignRemindersController,
       ],
       providers: [
         {
@@ -433,30 +414,6 @@ export class CatalogModule {
             config: CatalogConfigReader,
           ): PoolReader | undefined =>
             db === undefined ? undefined : createKyselyPoolReader({ db, clock, config }),
-        },
-        {
-          provide: CAMPAIGN_REMINDERS,
-          inject: [{ token: DB, optional: true }, CLOCK, CatalogConfigReader],
-          useFactory: (
-            db: Kysely<Database> | undefined,
-            clock: Clock,
-            config: CatalogConfigReader,
-          ): CampaignReminders | null =>
-            db === undefined || sentCampaignReminder === undefined
-              ? null
-              : createCampaignReminders({ db, clock, config, sent: sentCampaignReminder }),
-        },
-        {
-          provide: CAMPAIGN_READS,
-          inject: [{ token: DB, optional: true }, CLOCK, CatalogConfigReader],
-          useFactory: (
-            db: Kysely<Database> | undefined,
-            clock: Clock,
-            config: CatalogConfigReader,
-          ): CampaignReads =>
-            db === undefined
-              ? UNAVAILABLE_CAMPAIGN_READS
-              : createCampaignReads({ db, clock, config }),
         },
         {
           provide: PRICE_TREND,

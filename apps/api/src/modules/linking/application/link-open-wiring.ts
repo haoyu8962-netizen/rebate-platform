@@ -67,9 +67,6 @@ export type WiredLinkOpenOptions = Omit<LinkOpenRequoteOptions, 'conversion'> &
     readonly unionReads?: UnionCallReads;
   };
 
-/** What composing the conversion takes: no re-quote (B1-38: a campaign venue has no price). */
-export type WiredConversionOptions = Omit<WiredLinkOpenOptions, 'catalog' | 'prices' | 'flights'>;
-
 const CLIENTS: readonly Client[] = ['ios', 'android', 'harmony', 'h5', 'web'];
 
 function isClient(value: string | undefined): value is Client {
@@ -154,7 +151,7 @@ export interface WiredConversion {
  * The wired conversion of jd / pdd (B1-06w admission of fresh, cached and fallback jump paths),
  * shared by createWiredLinkOpen and the Taobao composition (link-open-taobao.ts, B1-06f).
  */
-export function createWiredConversion(options: WiredConversionOptions): WiredConversion {
+export function createWiredConversion(options: WiredLinkOpenOptions): WiredConversion {
   const { environment, cache, quoteReads, unionReads } = options;
   const admission = createJumpAdmission(environment);
   const base = createLinkOpenConversion({ ...options, apps: environment.apps });

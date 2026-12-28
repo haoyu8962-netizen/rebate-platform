@@ -94,8 +94,6 @@ const CATALOG: Readonly<Record<string, TemplateCodeDefinition>> = {
   BALANCE_ADJUSTED: { defaultChannels: INBOX, inboxOnly: true, variables: {} },
   // B2-02z: a balance recalculation's correction notice (D10-2092 ⑤): inbox only, no SMS variables.
   BALANCE_CORRECTED: { defaultChannels: INBOX, inboxOnly: true, variables: {} },
-  // B1-38: "remind me when it starts" of a marketing campaign: inbox only, no SMS variables.
-  CAMPAIGN_STARTING: { defaultChannels: INBOX, inboxOnly: true, variables: {} },
   DATA_COPY_READY: { defaultChannels: PUSH_INBOX, variables: { default: ['expires_at'] } },
   DATA_COPY_CODE: {
     defaultChannels: SMS,
