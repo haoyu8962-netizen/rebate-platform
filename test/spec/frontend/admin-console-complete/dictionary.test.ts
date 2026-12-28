@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent } from '@testing-library/react';
+import { fireEvent, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
+import { detail } from '../admin-users/fixtures.ts';
 import {
   APPEALS,
   APPEAL_ID,
@@ -19,10 +20,12 @@ import {
   ADMIN_ID,
   FLOW_TIMEOUT,
   actions,
+  click,
   createServer,
   dialog,
   main,
   ok,
+  only,
   open,
   pageOf,
   press,
@@ -44,9 +47,36 @@ const dictionary = vi.hoisted(() => ({
     'appeal_status',
     'risk_state',
     'rebate_status',
+    'agreements.type',
+    'personal_data_copy_status',
+    'personal_data_copy_delivery',
+  ],
+  /** Keys of BR-TEXT-25 that the real file may not have yet: given a name here all the same. */
+  added: [
+    'agreements.type.privacy',
+    'agreements.type.agreement',
+    'agreements.type.labor_agreement',
+    'agreements.type.sdk_list',
+    'agreements.type.collect_list',
+    'personal_data_copy_status.pending',
+    'personal_data_copy_status.running',
+    'personal_data_copy_status.ready',
+    'personal_data_copy_status.delivered',
+    'personal_data_copy_status.failed',
+    'personal_data_copy_status.expired',
+    'personal_data_copy_status.cancelled',
+    'personal_data_copy_delivery.in_app_sms',
+    'personal_data_copy_delivery.wecom_session',
   ],
   /** Taken out, so that the page has only the code to show. */
-  missing: ['pay_refund_status.FAILED', 'platform.pdd', 'appeal_status.revoked'],
+  missing: [
+    'pay_refund_status.FAILED',
+    'platform.pdd',
+    'appeal_status.revoked',
+    'agreements.type.sdk_list',
+    'personal_data_copy_status.cancelled',
+    'personal_data_copy_delivery.in_app_sms',
+  ],
   /** The names of the real file. */
   real: {} as Record<string, string>,
   /** The names the pages are given instead. */
@@ -54,11 +84,14 @@ const dictionary = vi.hoisted(() => ({
 }));
 vi.mock('../../../../contracts/texts.admin.default.json', async (importOriginal) => {
   const actual = await importOriginal<{ default: { texts: Record<string, string> } }>();
-  const texts = { ...actual.default.texts };
-  for (const [full, name] of Object.entries(actual.default.texts)) {
+  const file = actual.default.texts;
+  const texts = { ...file };
+  const added = dictionary.added.map((key) => `admin_dict.${key}`);
+  for (const full of new Set([...Object.keys(file), ...added])) {
     const key = full.replace(/^admin_dict\./, '');
     if (!dictionary.groups.some((group) => key.startsWith(`${group}.`))) continue;
-    dictionary.real[key] = name;
+    const name = file[full];
+    if (name !== undefined) dictionary.real[key] = name;
     if (dictionary.missing.includes(key)) {
       delete texts[full];
       continue;
@@ -77,20 +110,26 @@ function pieces(root: Element): string[] {
   while (walker.nextNode() !== null) found.push((walker.currentNode.nodeValue ?? '').trim());
   return found.filter((piece) => piece !== '');
 }
-const codeOf = (key: string): string => key.slice(key.indexOf('.') + 1);
+/** `agreements.type.privacy` is the code `privacy`: a group may have a dot of its own. */
+const codeOf = (key: string): string => key.slice(key.lastIndexOf('.') + 1);
+/** What a page has to show for `key`. */
+const labelOf = (key: string): string => dictionary.names[key] ?? codeOf(key);
 /** The code by itself: not a part of a longer word nor the head of a key like `pdd:123`. */
 const asCode = (key: string) => new RegExp(`(?<![\\w.:-])${codeOf(key)}(?![\\w.:-])`);
 /** `root` shows the name the dictionary gives `key`, or its code where it gives none. */
 function expectNamed(root: Element, key: string): void {
   const given = dictionary.names[key];
   const shown = pieces(root);
-  expect(dictionary.real[key], `${key} is a key of the real file`).toBeDefined();
+  const real = dictionary.real[key];
+  if (!dictionary.added.includes(key)) {
+    expect(real, `${key} is a key of the real file`).toBeDefined();
+  }
   if (given === undefined) expect(shown.join(' '), key).toMatch(asCode(key));
   else expect(shown.join(' '), key).toContain(given);
-  expect(shown, `${key} by a name of the page's own`).not.toContain(dictionary.real[key]);
+  if (real !== undefined) expect(shown, `${key} by a name of the page's own`).not.toContain(real);
 }
-function rowWith(words: string): Element {
-  const found = [...main().querySelectorAll('tbody tr')].filter((row) => text(row).includes(words));
+function rowWith(words: string, root: Element = main()): Element {
+  const found = [...root.querySelectorAll('tbody tr')].filter((row) => text(row).includes(words));
   expect(found, `row ${words}`).toHaveLength(1);
   return found[0]!;
 }
@@ -328,7 +367,7 @@ it.each([
 );
 
 it(
-  '[AC-F1-10n-NAMES#7] 代登记时查到的订单：平台与返利状态不写页面自带的名字，也不把有名字的编码直接摆出来',
+  '[AC-F1-10n-NAMES#7] 代登记时查到的订单：返利状态显示字典里的名字；平台与返利状态不写页面自带的名字，也不把有名字的编码直接摆出来',
   async () => {
     const server = createServer(
       { permissions: ['risk.appeal', 'order.view'] },
@@ -339,10 +378,176 @@ it(
     await type(form, /订单号/, SUB_ORDER_ID);
     await press('查找', form);
     await seen('降噪蓝牙耳机', form);
+    expectNamed(form, `rebate_status.${ORDER.rebate_status}`);
     const shown = pieces(form).join(' ');
     for (const key of [`platform.${ORDER.platform}`, `rebate_status.${ORDER.rebate_status}`]) {
       expect(shown, key).not.toContain(dictionary.real[key]);
       expect(shown, key).not.toMatch(asCode(key));
+    }
+  },
+  FLOW_TIMEOUT,
+);
+
+// ---- 协议 ----
+const AGREEMENTS = '/admin/v1/agreements';
+const AGREEMENT_TYPES = [
+  'privacy',
+  'agreement',
+  'labor_agreement',
+  'sdk_list',
+  'collect_list',
+] as const satisfies readonly Schema<'AgreementType'>[];
+/** The first version of a type. No text of it has the name or the code of the type. */
+const agreement = (
+  kind: Schema<'AgreementType'>,
+  serial: number,
+): Schema<'AdminAgreementVersion'> => ({
+  type: kind,
+  version: 1,
+  min_version: 1,
+  requires_resign: kind === 'labor_agreement',
+  article_id: `0199a3b4-0000-7000-8000-00000000000${serial}`,
+  article_version: 1,
+  text_sha256: '0'.repeat(64),
+  url: `https://cdn.example.test/legal/${serial}.html`,
+  legal_confirmed_by: 'legal-zhang',
+  legal_confirm_note: '已核对全文',
+  published_at: `2026-10-0${serial}T09:00:00+08:00`,
+  published_by: ADMIN_ID,
+});
+async function openAgreements(): Promise<void> {
+  const rows = AGREEMENT_TYPES.map((kind, index) => agreement(kind, index + 1));
+  const body = JSON.stringify({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: '第一版正文' }] }],
+  });
+  const server = createServer(
+    { permissions: ['content.agreement'] },
+    {
+      [`GET ${AGREEMENTS}`]: (request) => {
+        const { type: wanted } = request.query;
+        const found = rows.filter((row) => (wanted ?? row.type) === row.type);
+        return ok(pageOf(...found.toReversed()))(request);
+      },
+      ...Object.fromEntries(
+        rows.map((row) => [
+          `GET ${AGREEMENTS}/${row.type}/versions/1`,
+          ok({ ...row, title: '条款标题', body }),
+        ]),
+      ),
+    },
+  );
+  await open(server, '/content');
+  // An account that may only publish agreements can land on the list itself.
+  const tabs = () => within(main()).queryAllByRole('tab', { name: '协议' });
+  const entries = () => actions(/^查看/, main());
+  await waitFor(() => expect(tabs().length + entries().length, '「协议」').toBeGreaterThan(0));
+  if (entries().length === 0) await click(tabs()[0]!);
+  await waitFor(() => expect(entries().length, 'agreements listed').toBeGreaterThan(0));
+}
+
+it(
+  '[AC-F1-10n-NAMES#8] 协议列表：五类协议都显示字典里的名字，字典没有的显示编码',
+  async () => {
+    await openAgreements();
+    for (const kind of AGREEMENT_TYPES) {
+      const key = `agreements.type.${kind}`;
+      const entry = await only(() => actions(`查看 ${labelOf(key)}`, main()), `entry of ${kind}`);
+      const row = entry.closest('tr');
+      expect(row, `row of ${kind}`).not.toBeNull();
+      expectNamed(row!, key);
+    }
+  },
+  FLOW_TIMEOUT,
+);
+
+it.each(['privacy', 'sdk_list'] as const)(
+  '[AC-F1-10n-NAMES#9] 打开 %s 协议、再发布新版本：页面与编辑页标题用字典里的名字，字典没有的用编码',
+  async (kind) => {
+    const key = `agreements.type.${kind}`;
+    await openAgreements();
+    await press(`查看 ${labelOf(key)}`, main());
+    await waitFor(() => expect(actions(/发布新版本/)).toHaveLength(1));
+    expectNamed(document.body, key);
+    await press(/发布新版本/);
+    const title = `发布${labelOf(key)}第2版`;
+    await waitFor(() => expect(text().replace(/\s/g, '')).toContain(title));
+  },
+  FLOW_TIMEOUT,
+);
+
+// ---- 个人信息副本 ----
+type Copy = Schema<'AdminUserDataExport'>;
+const USER = detail();
+/** One request; no two are registered in the same minute, which is what a row is found by. */
+const copy = (serial: number, over: Partial<Copy>): Copy => ({
+  export_id: `0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5d3${serial}`,
+  user_id: USER.user_id,
+  delivery: 'wecom_session',
+  status: 'pending',
+  requested_by: ADMIN_ID,
+  requested_by_name: '运营小狸',
+  created_at: `2026-11-05T10:0${serial}:00+08:00`,
+  due_at: '2026-11-26T00:00:00+08:00',
+  retry_of: null,
+  generated_at: null,
+  delivered_at: null,
+  expires_at: null,
+  failure_reason: null,
+  ...over,
+});
+const GENERATED = {
+  generated_at: '2026-11-05T11:30:00+08:00',
+  expires_at: '2026-11-06T11:30:00+08:00',
+};
+
+// A user has at most one unfinished request, so each unfinished status has a list of its own.
+it.each([
+  { status: 'pending', over: {} },
+  { status: 'running', over: {} },
+  { status: 'ready', over: GENERATED },
+] as const)(
+  '[AC-F1-10n-NAMES#10] 个人信息副本列表（最新一条 $status）：状态与交付方式两列显示字典里的名字，字典没有的显示编码',
+  async ({ status, over }) => {
+    const rows = [
+      copy(5, { status, ...over }),
+      copy(4, {
+        status: 'delivered',
+        delivery: 'in_app_sms',
+        ...GENERATED,
+        delivered_at: '2026-11-05T11:31:00+08:00',
+      }),
+      copy(3, { status: 'failed', failure_reason: '文件没有生成' }),
+      copy(2, {
+        status: 'expired',
+        created_at: '2026-11-03T10:02:00+08:00',
+        generated_at: '2026-11-03T11:30:00+08:00',
+        expires_at: '2026-11-04T11:30:00+08:00',
+      }),
+      copy(1, {
+        status: 'cancelled',
+        delivery: 'in_app_sms',
+        created_at: '2026-11-03T10:01:00+08:00',
+      }),
+    ];
+    const one = `GET /admin/v1/users/${USER.user_id}`;
+    const server = createServer(
+      { permissions: ['user.list', 'user.lookup', 'user.data_export'] },
+      {
+        'GET /admin/v1/users': ok(pageOf()),
+        [one]: ok(USER),
+        [`${one}/data-exports`]: ok(pageOf(...rows)),
+      },
+    );
+    await open(server, `/users?user_id=${USER.user_id}`);
+    await press('个人信息副本');
+    const drawer = await dialog('个人信息副本');
+    const shownAt = (row: Copy) => row.created_at.slice(0, 16).replace('T', ' ');
+    await seen(shownAt(rows.at(-1)!), drawer);
+    for (const row of rows) {
+      const line = rowWith(shownAt(row), drawer);
+      expectNamed(line, `personal_data_copy_status.${row.status}`);
+      expectNamed(line, `personal_data_copy_delivery.${row.delivery}`);
     }
   },
   FLOW_TIMEOUT,

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import { expect, it } from 'vitest';
+import dictionary from '../../../../contracts/texts.admin.default.json' with { type: 'json' };
 import type { Schema } from '../../../../packages/contracts-ts/src/index.ts';
 import {
   ADMIN_ID,
@@ -34,12 +35,15 @@ import {
 type AgreementType = Schema<'AgreementType'>;
 type Version = Schema<'AdminAgreementVersionDetail'>;
 const AGREEMENTS = '/admin/v1/agreements';
+const texts: Readonly<Record<string, string>> = dictionary.texts;
+/** The name the console dictionary gives the type, or its code while it has none (BR-TEXT-25). */
+const nameOf = (kind: string): string => texts[`admin_dict.agreements.type.${kind}`] ?? kind;
 const NAMES: Record<AgreementType, string> = {
-  privacy: '隐私政策',
-  agreement: '用户协议',
-  labor_agreement: '劳务协议',
-  sdk_list: 'SDK 清单',
-  collect_list: '个人信息收集清单',
+  privacy: nameOf('privacy'),
+  agreement: nameOf('agreement'),
+  labor_agreement: nameOf('labor_agreement'),
+  sdk_list: nameOf('sdk_list'),
+  collect_list: nameOf('collect_list'),
 };
 const TYPES = Object.keys(NAMES) as AgreementType[];
 const docOf = (words: string) => ({
@@ -265,7 +269,7 @@ it(
       expect(within(main()).queryAllByRole('tab', { name: '协议' })).toEqual([]);
       expect(actions(/发布新版本|发布第\s*1\s*版/)).toEqual([]);
       expect(TYPES.flatMap((kind) => actions(`查看 ${NAMES[kind]}`))).toEqual([]);
-      expect(squashed()).not.toContain('发布隐私政策');
+      expect(squashed()).not.toContain(`发布${NAMES.privacy}`.replace(/\s/g, ''));
       cleanup();
     }
     expect(server.log.filter(({ path }) => path.startsWith(AGREEMENTS))).toEqual([]);

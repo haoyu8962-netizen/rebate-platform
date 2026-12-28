@@ -359,7 +359,60 @@ it(
 );
 
 it(
-  '[AC-F1-10n-REGISTER#9] 没有 risk.appeal（只有封禁与冻结权限）：没有代登记入口，不读申诉与被拦截的请求',
+  '[AC-F1-10n-REGISTER#10] 没有手机号的注册拦截（第三方首次登录）：按拦截编号查到，手机号与金额显示 —；登记只带这个编号、不带用户，登记后打开这条新申诉',
+  async () => {
+    const request = blockedRequest({
+      request_type: 'register',
+      phone_masked: null,
+      cause: 'rule',
+      blocklist_dimension: null,
+      amount_fen: null,
+    });
+    // Nobody has an account here: the appeal has no user and no risk state either.
+    const created = registered({
+      ...blockedAppeal('rule'),
+      user: null,
+      risk_state: null,
+      request_type: 'register',
+      blocked_request: { ...request, processing_appeal_id: NEW_ID },
+    });
+    const server = createDesk(['risk.appeal'], {
+      [BLOCKED]: ok(pageOf(request)),
+      [REGISTER]: ok(created),
+      [`GET ${APPEALS}/${NEW_ID}`]: ok(created),
+    });
+    const form = await openForm(server);
+    await pickOption(form, '查找方式', '拦截编号');
+    const dashes = () => text(form).split('—').length - 1;
+    const before = dashes();
+    await lookUp(form, BLOCKED_ID);
+    const found = await only(choice(form, BLOCKED_ID), 'found request');
+    expect(server.sent(BLOCKED).map(filtersOf)).toEqual([{ blocked_request_id: BLOCKED_ID }]);
+    for (const part of ['注册', '风控规则', '2026-10-13', '20:10']) {
+      expect(text(form)).toContain(part);
+    }
+    // One for the phone number and one for the amount.
+    expect(dashes() - before).toBeGreaterThanOrEqual(2);
+    expect(text(form)).not.toMatch(/¥|\*{3}|null|undefined/);
+    await click(found);
+    await writeTexts(form);
+    expect(server.writes()).toEqual([]);
+    await press('登记', form);
+    await showsAppeal(NEW_ID);
+    expect(server.writes().map(({ key }) => key)).toEqual([REGISTER]);
+    // Exactly these: any `user_id` is refused for a request of this type.
+    expect(bodyOf(server.sent(REGISTER)[0])).toEqual({
+      target_type: 'blocked_request',
+      target_id: BLOCKED_ID,
+      content: STATEMENT,
+      reason: REASON,
+    });
+  },
+  FLOW_TIMEOUT,
+);
+
+it(
+  '[AC-F1-10n-REGISTER#9]没有 risk.appeal（只有封禁与冻结权限）：没有代登记入口，不读申诉与被拦截的请求',
   async () => {
     // The same address for an account that may, so that what is absent below is known to exist.
     await openForm(createDesk(['risk.appeal']));
