@@ -1973,3 +1973,47 @@ it('[CT-06zzzzzi] without scope an entry is a block entry exactly as before: no 
   expect(parsed.map(isSupportEntry)).toEqual([false]);
   expect(Object.keys(parsed[0] ?? {})).not.toContain('scope');
 });
+
+// CT-06basis (规划/11 §7.3 item 30): a ruling_correction entry, block or support, may leave out
+// `ruling`; a written one is judged as before, and every other reason still requires it.
+const RC_SHAPES: Record<string, string>[] = [{}, { scope: 'support', test: '' }];
+
+it('[CT-06basis] ruling_correction without ruling is accepted as a block and as a support entry, with no ruling key; a written ruling is kept', () => {
+  for (const shape of RC_SHAPES) {
+    const parse = (fields: Record<string, string>) =>
+      parseTaskFile(rcDeclared(rcEntry(RC_TEST, { ...shape, ...fields })), 'B2-02a.yaml')
+        .modify_existing[0];
+    const without = parse({ ruling: '' });
+    expect(without).toMatchObject({ overturned: 'D10-1488', basis: '规划/02 §12.3' });
+    expect(Object.hasOwn(without ?? {}, 'ruling')).toBe(false);
+    expect(parse({})?.ruling).toBe('D10-1519');
+  }
+});
+
+it('[CT-06basis] without ruling the other ruling_correction checks stay; an empty or malformed ruling, and a missing one under another reason, are refused', () => {
+  const cases: [Record<string, string>, string][] = [
+    [{ ruling: '', overturned: '' }, 'overturned'],
+    [{ ruling: '', basis: '' }, 'basis'],
+    [{ ruling: '', note: '' }, 'note'],
+    [{ ruling: '', file: 'test/spec/db/ledger/x.int.test.ts' }, 'file'],
+    [{ ruling: "''" }, 'ruling'],
+    [{ ruling: 'null' }, 'ruling'],
+    [{ ruling: 'D9-701' }, 'ruling'],
+    [{ ruling: 'D10-1488' }, 'overturned'],
+  ];
+  const other = { ruling: '', overturned: '', basis: '' };
+  cases.push(
+    [{ ...other, reason: 'flake_fix' }, 'ruling'],
+    [{ ...other, reason: 'tighten_only' }, 'ruling'],
+    [{ ...other, reason: 'rule_change', br: '[BR-FUND-13]' }, 'ruling'],
+  );
+  for (const shape of RC_SHAPES) {
+    for (const [fields, field] of cases) {
+      const entry = { ...shape, ...fields };
+      const message = messageOf(rcDeclared(rcEntry(RC_TEST, entry)), 'B2-02a.yaml');
+      const name = JSON.stringify(entry);
+      expect(rcLines(message, 0, field), name).toHaveLength(1);
+      expect(message.match(/modify_existing\[0\]/g), name).toHaveLength(1);
+    }
+  }
+});

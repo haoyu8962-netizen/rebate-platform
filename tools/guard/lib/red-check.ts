@@ -793,6 +793,14 @@ export function modifiedOnlyFiles(
   return out;
 }
 
+/** What a ruling_correction entry corrects; without a new ruling (CT-06basis) no arrow is written. */
+function correctionSource(
+  d: Pick<ModifyExistingBlockDeclaration, 'overturned' | 'ruling' | 'basis'>,
+): string {
+  const old = d.overturned ?? '';
+  return `${d.ruling === undefined ? `overturns ${old}` : `${old} → ${d.ruling}`}; basis: ${d.basis ?? ''}`;
+}
+
 /**
  * The separate line for a declared rule_change test green on the old code (CT-06zzzzzb, D10-1356
  * ④): it follows a changed BR, so the old implementation should usually fail it; green is
@@ -808,8 +816,8 @@ function ruleChangeGreenNote(
   // CT-06zzzzzh (D10-1580): a ruling_correction test follows the later ruling; the line names the
   // overturned and the overturning ruling and the basis instead of br.
   if (d.reason === 'ruling_correction')
-    return `${file} > ${name}: ATTENTION ruling_correction (${d.overturned ?? ''} → ${d.ruling}; basis: ${d.basis ?? ''}) is green on the old code: check that the rewrite really follows the later ruling (a test that follows an overturning ruling is usually red on the old implementation; the verdict is unchanged)`;
-  return `${file} > ${name}: ATTENTION rule_change (br: ${(d.br ?? []).join(', ')}; ${d.ruling}) is green on the old code: check that the rewrite really follows the changed rule (a test that follows a changed BR is usually red on the old implementation; the verdict is unchanged)`;
+    return `${file} > ${name}: ATTENTION ruling_correction (${correctionSource(d)}) is green on the old code: check that the rewrite really follows the ${d.ruling === undefined ? 'basis' : 'later ruling'} (a test that follows ${d.ruling === undefined ? 'a corrected basis' : 'an overturning ruling'} is usually red on the old implementation; the verdict is unchanged)`;
+  return `${file} > ${name}: ATTENTION rule_change (br: ${(d.br ?? []).join(', ')}; ${d.ruling ?? ''}) is green on the old code: check that the rewrite really follows the changed rule (a test that follows a changed BR is usually red on the old implementation; the verdict is unchanged)`;
 }
 
 /**
@@ -821,9 +829,9 @@ export function supportEntryNote(d: ModifyExistingSupportDeclaration): string {
     d.reason === 'rule_change'
       ? `br: ${(d.br ?? []).join(', ')}`
       : d.reason === 'ruling_correction'
-        ? `${d.overturned ?? ''} → ${d.ruling}; basis: ${d.basis ?? ''}`
+        ? correctionSource(d)
         : d.reason;
-  return `${d.file}: declared in modify_existing with scope: support (CT-06zzzzzi / D10-1662; reason ${d.reason}, ${why}; ${d.ruling}): a file-level support entry, not a test of the red run (not run, not judged, the red verdict is the other tests'); evidence-check lets its changes outside the test blocks through only with the owner's approval label, no assertion line among them, and the record of the file (before / after sha256, reverse_red)`;
+  return `${d.file}: declared in modify_existing with scope: support (CT-06zzzzzi / D10-1662; reason ${d.reason}, ${why}${d.ruling === undefined ? '' : `; ${d.ruling}`}): a file-level support entry, not a test of the red run (not run, not judged, the red verdict is the other tests'); evidence-check lets its changes outside the test blocks through only with the owner's approval label, no assertion line among them, and the record of the file (before / after sha256, reverse_red)`;
 }
 
 /** The note that says a file was left out by modify_existing (CT-06zzzg, D10-701). */
@@ -2050,7 +2058,7 @@ export function checkRedReports(
               : { file, test: name, status, declared: true, reason: declaration.reason };
       const exemptNote = (how: string): string =>
         modifiedEntry !== null
-          ? `${file} > ${name}: a changed frozen test declared in modify_existing (${modifiedEntry.reason}, ${modifiedEntry.ruling}; ${modifiedEntry.br === undefined ? '' : `follows ${modifiedEntry.br.join(', ')} (br); `}${modifiedEntry.overturned === undefined ? '' : `overturns ${modifiedEntry.overturned} (overturned), basis ${modifiedEntry.basis ?? ''}; `}${modifiedEntry.retitle_to === undefined ? '' : `renamed from "${modifiedEntry.test}" to "${modifiedEntry.retitle_to}" (retitle_to); `}${how}; note: ${modifiedEntry.note}), not held to the red rule; ${modifiedConfirmation}`
+          ? `${file} > ${name}: a changed frozen test declared in modify_existing (${modifiedEntry.reason}${modifiedEntry.ruling === undefined ? '' : `, ${modifiedEntry.ruling}`}; ${modifiedEntry.br === undefined ? '' : `follows ${modifiedEntry.br.join(', ')} (br); `}${modifiedEntry.overturned === undefined ? '' : `overturns ${modifiedEntry.overturned} (overturned), basis ${modifiedEntry.basis ?? ''}; `}${modifiedEntry.retitle_to === undefined ? '' : `renamed from "${modifiedEntry.test}" to "${modifiedEntry.retitle_to}" (retitle_to); `}${how}; note: ${modifiedEntry.note}), not held to the red rule; ${modifiedConfirmation}`
           : row !== null
             ? `${file} > ${name}: a kept row of an .each table whose title template, callback and rows are the base's (rows removed only), exempt by the task's red_exempt_rows declaration (${how}; reason: ${row.reason}); ${rowConfirmation}`
             : declaration === null
