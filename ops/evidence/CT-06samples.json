@@ -28,9 +28,7 @@
         "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#4] 资金、归属、属性、回放和声明缺失的文件均不获得普通清单例外",
         "test/spec/ci/modify-existing-support/samples.test.ts > [AC-CT-06samples#5] 早检通过后仍须核对两个文件摘要和至少一项反向失败记录"
       ],
-      "expected": [
-        "test/spec/ci/modify-existing-support/samples.test.ts"
-      ],
+      "expected": ["test/spec/ci/modify-existing-support/samples.test.ts"],
       "reports": [
         {
           "path": "out/spec-unit.json",
