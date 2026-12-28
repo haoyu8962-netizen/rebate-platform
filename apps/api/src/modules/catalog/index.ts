@@ -173,3 +173,6 @@ export * from './hot-words/index.ts';
 /** A list of pool tags normalized (CT-07e rules), in input order; null when the value is refused. */
 export type PoolTagsNormalizer = (input: readonly string[]) => readonly string[] | null;
 export { normalizePoolTags } from './domain/pool-tags.ts';
+// Task B1-38: marketing campaigns (BR-WATCH-22): collection, calendar, console and reminders;
+// linking reads one campaign through CampaignOf. Rule tests test/spec/campaigns/**.
+export * from './campaigns/index.ts';

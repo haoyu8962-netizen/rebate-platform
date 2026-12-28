@@ -95,7 +95,11 @@ import type {
   LinkOpenConversionPort,
   LinkOpenSlotReport,
 } from './link-open-requote.ts';
-import { createWiredLinkOpen, type WiredLinkOpenOptions } from './link-open-wiring.ts';
+import {
+  createWiredLinkOpen,
+  type WiredConversionOptions,
+  type WiredLinkOpenOptions,
+} from './link-open-wiring.ts';
 import {
   PDD,
   activatePddBinding,
@@ -120,6 +124,7 @@ import {
 import { pddAuthJump, type UnionAuthUrlOptions } from './union-auth-url.ts';
 
 export type PddAuthLinkOpenOptions = WiredLinkOpenOptions & Pick<UnionAuthUrlOptions, 'appEnv'>;
+type PddAuthorizationOptions = WiredConversionOptions & Pick<UnionAuthUrlOptions, 'appEnv'>;
 
 type PidScene = Parameters<WiredLinkOpenOptions['pids']['getActivePid']>[0]['pidScene'];
 
@@ -166,7 +171,7 @@ export function pddCacheTag(
 }
 
 /** The Pinduoduo filing check as conversion-port hooks; other platforms pass through. */
-export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
+export function createPddAuthorization(options: PddAuthorizationOptions) {
   const { clock, logger, registry, appEnv, environment } = options;
   // Inside the open's transaction these answer only from the pre-reads (link-open-reads.ts).
   const pids = openScopedPids(options.pids);
@@ -339,7 +344,7 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
       deviceId: caller.deviceId,
       platform: PLATFORM,
       client,
-      linkId: owner.link.link_id,
+      linkId: input.linkless === true ? null : owner.link.link_id,
       now,
       expireAt,
       methods: null,
@@ -543,7 +548,9 @@ export function createPddAuthorization(options: PddAuthLinkOpenOptions) {
   }
 
   /** B1-19d: the conversion input with this open's account in use (Pinduoduo opens only). */
-  function scoped<T extends LinkOpenConversionInput>(input: T): T {
+  function scoped<T extends Pick<LinkOpenConversionInput, 'owner' | 'unionAccountId'>>(
+    input: T,
+  ): T {
     if (input.owner.link.platform !== PLATFORM) return input;
     const unionAccountId = accounts.get(input.owner);
     if (unionAccountId === undefined) {

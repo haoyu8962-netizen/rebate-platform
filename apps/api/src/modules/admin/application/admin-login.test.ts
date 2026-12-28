@@ -3,7 +3,7 @@
 // test/spec/admin/auth against PG and Redis. No database, no network, no port.
 import { randomBytes } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import {
   FixedClock,
   RequestRejection,
@@ -170,7 +170,7 @@ function codeOf(secret: string, clock: FixedClock): string {
   return hotp(decodeBase32(secret), totpTimeStep(clock.now()), 6);
 }
 
-function setup(patch: Partial<AdminAccount> = {}) {
+function setup(patch: Partial<AdminAccount> = {}, appEnv?: string) {
   const clock = new FixedClock(NOW);
   const secret = encodeBase32(randomBytes(20));
   const context = `admin_users.totp_secret:couli:${ID}`;
@@ -216,6 +216,7 @@ function setup(patch: Partial<AdminAccount> = {}) {
     crypto,
     issuer: 'Couli Admin test',
     revocations,
+    ...(appEnv === undefined ? {} : { appEnv }),
   });
   const check = createAdminRequestCheck({
     clock,
@@ -223,8 +224,9 @@ function setup(patch: Partial<AdminAccount> = {}) {
     tokens,
     sessions: () => sessions,
     accounts: () => store.accounts,
+    ...(appEnv === undefined ? {} : { appEnv }),
   });
-  return { clock, secret, store, redis, service, check, revocations, replay };
+  return { clock, secret, store, redis, service, check, revocations, replay, sessions };
 }
 
 const request = (token: string, url = '/admin/v1/me/permissions'): RequestCheckInput => ({
@@ -666,4 +668,139 @@ it('[AC-F1-06zz] first binding: a replayed code is 20003 totp_used, binds nothin
   expect(await service.bindTotp({ ticket, code: codeOf(secret, clock), ip: null })).toMatchObject({
     code: 0,
   });
+}, 30_000);
+
+// ---- login second step switched off (admin_users.login_2fa_enabled = false) -----------------
+
+type Fixture = ReturnType<typeof setup>;
+
+/** The ticket of a login that must continue at `next`. */
+async function ticketFor(fixture: Fixture, next: string, password = INITIAL): Promise<string> {
+  const step = await fixture.service.login({ username: 'ops-yi', password, ip: null });
+  expect(step).toMatchObject({ code: 0, next });
+  if (step.code !== 0 || !('ticket' in step)) throw new Error('no ticket');
+  return step.ticket;
+}
+
+/** The only session record in Redis. */
+async function onlySession(fixture: Fixture) {
+  const keys = fixture.redis.keys().filter((key) => key.startsWith('session:'));
+  expect(keys).toHaveLength(1);
+  return await fixture.sessions.read(keys[0]!.slice('session:'.length));
+}
+
+const UNBOUND = { totpBoundAt: null, totpSecretCipher: null, login2faEnabled: false } as const;
+
+it('[AC-B1-34x-UNIT#2] second step off: the password ticket is exchanged once for a session without a second-factor instant', async () => {
+  for (const patch of [{ login2faEnabled: false }, UNBOUND]) {
+    const fixture = setup({ ...patch, failedLoginCount: 4 }, 'staging');
+    const ticket = await ticketFor(fixture, 'session');
+    expect(await fixture.service.verifyTotp({ ticket, code: '000000', ip: null })).toEqual({
+      code: 10001,
+    });
+    const complete = vi.spyOn(fixture.store.accounts, 'completeLogin');
+    const opened = await fixture.service.openSession({ ticket, ip: null });
+    if (opened.code !== 0) throw new Error('no session');
+    expect(await onlySession(fixture)).toMatchObject({ adminId: ID, secondFactorAtMs: 0 });
+    expect(fixture.store.row()).toMatchObject({ failedLoginCount: 0, lockedUntil: null });
+    expect(complete.mock.calls.map(([, audits]) => audits)).toEqual([
+      [expect.objectContaining({ action: ADMIN_AUTH_AUDIT.login, after: { via: 'password' } })],
+    ]);
+    expect(await fixture.service.openSession({ ticket, ip: null })).toEqual({ code: 10001 });
+    const checked = request(opened.token);
+    await fixture.check(checked);
+    expect(checked.adminPrincipal).toMatchObject({ adminId: ID, stepUpWaived: true });
+  }
+}, 60_000);
+
+it('[AC-B1-34x-UNIT#3] in prod, an unknown or a missing environment the switch changes nothing', async () => {
+  for (const env of ['prod', 'preview', undefined]) {
+    await ticketFor(setup({ login2faEnabled: false }, env), 'totp');
+    await ticketFor(setup(UNBOUND, env), 'bind_totp');
+    // A new account goes on to the binding after its password change, never to the session.
+    const fresh = setup({ ...UNBOUND, passwordMustChange: true }, env);
+    expect(
+      await fresh.service.changeInitialPassword({
+        ticket: await ticketFor(fresh, 'change_password'),
+        newPassword: 'a-new-password',
+        ip: null,
+      }),
+    ).toMatchObject({ code: 0, next: 'bind_totp' });
+  }
+  const bound = setup({ login2faEnabled: false }, 'prod');
+  const token = await signedIn(bound);
+  expect(await onlySession(bound)).toMatchObject({
+    secondFactorAtMs: bound.clock.now().getTime(),
+  });
+  const checked = request(token);
+  await bound.check(checked);
+  expect(checked.adminPrincipal).not.toHaveProperty('stepUpWaived');
+}, 60_000);
+
+it('[AC-B1-34x-UNIT#4] a new account with the second step off goes initial password → new password → session, without a binding', async () => {
+  const fixture = setup({ ...UNBOUND, passwordMustChange: true }, 'local');
+  const first = await ticketFor(fixture, 'change_password');
+  expect(await fixture.service.openSession({ ticket: first, ip: null })).toEqual({ code: 10001 });
+  const next = await fixture.service.changeInitialPassword({
+    ticket: first,
+    newPassword: 'a-new-password',
+    ip: null,
+  });
+  expect(next).toMatchObject({ code: 0, next: 'session' });
+  if (next.code !== 0 || !('ticket' in next)) throw new Error('no ticket');
+  expect(await fixture.service.openSession({ ticket: next.ticket, ip: null })).toMatchObject({
+    code: 0,
+  });
+  expect(fixture.store.row().totpBoundAt).toBeNull();
+}, 60_000);
+
+it('[AC-B1-34x-UNIT#5] the exchange judges the account as it is now: switched on, reset, disabled or voided since is 10001, locked is 10009', async () => {
+  // The switch read as on without a moved row_version (defence of the policy itself).
+  const on = setup({ login2faEnabled: false }, 'test');
+  const ticket = await ticketFor(on, 'session');
+  const real = on.store.accounts.byId;
+  on.store.accounts.byId = async (app, id) => ({
+    ...(await real(app, id))!,
+    login2faEnabled: true,
+  });
+  expect(await on.service.openSession({ ticket, ip: null })).toEqual({ code: 10001 });
+  expect(on.store.audits).toEqual([]);
+
+  for (const patch of [{ login2faEnabled: true }, { status: 'disabled' }, {}]) {
+    const moved = setup({ login2faEnabled: false }, 'test');
+    // Commits right after the exchange read the account: only the conditional write notices.
+    const late = await ticketFor(moved, 'session');
+    moved.store.commitAfterNextRead(patch);
+    expect(await moved.service.openSession({ ticket: late, ip: null })).toEqual({ code: 10001 });
+    expect(moved.redis.keys().filter((key) => key.startsWith('session:'))).toEqual([]);
+  }
+
+  const voided = setup({ login2faEnabled: false }, 'test');
+  const old = await ticketFor(voided, 'session');
+  voided.clock.advanceMs(1);
+  await voided.revocations.voidBefore(
+    { appId: 'couli', adminId: ID },
+    voided.clock.now().getTime(),
+  );
+  expect(await voided.service.openSession({ ticket: old, ip: null })).toEqual({ code: 10001 });
+
+  const locked = setup({ login2faEnabled: false, failedLoginCount: 4 }, 'test');
+  const kept = await ticketFor(locked, 'session');
+  expect(
+    await locked.service.login({ username: 'ops-yi', password: 'wrong-password', ip: null }),
+  ).toMatchObject({ code: 10009 });
+  expect(await locked.service.openSession({ ticket: kept, ip: null })).toMatchObject({
+    code: 10009,
+  });
+}, 90_000);
+
+it('[AC-B1-34x-UNIT#6] a password-only session is refused once the switch is on again, also when no voiding instant caught it', async () => {
+  const fixture = setup({ login2faEnabled: false }, 'staging');
+  const ticket = await ticketFor(fixture, 'session');
+  const opened = await fixture.service.openSession({ ticket, ip: null });
+  if (opened.code !== 0) throw new Error('no session');
+  await fixture.check(request(opened.token));
+  fixture.store.commitAfterNextRead({ login2faEnabled: true });
+  await fixture.check(request(opened.token));
+  await expect(fixture.check(request(opened.token))).rejects.toMatchObject({ code: 10001 });
 }, 30_000);

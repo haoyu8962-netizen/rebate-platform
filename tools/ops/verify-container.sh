@@ -26,8 +26,8 @@
 #              image with Playwright's browser: without playwright in the lockfile the run stops.
 #              Before anything runs, the trusted test-guard checks the worktree against the same
 #              base (CT-06zzzzt): a static finding stops the run (exit 2, guard-git fails on it in
-#              CI whatever the owner label); add-only findings (changed frozen test assets) are
-#              noted on stderr and the run goes on.
+#              CI whatever the ledger declares); add-only findings (changed frozen test assets) are
+#              noted on stderr and the run goes on (CI needs them declared in the task's ledger).
 #              After red-check (CT-06zzzzzz, D10-2341) the trusted tools/ci/evidence-check.ts
 #              --early checks the shape of the frozen-test changes (merge-base(base, S) → S
 #              against the ledger's modify_existing at S, S the commit of the snapshot tree the
@@ -337,12 +337,14 @@ set_script() {
   [ "$SCRIPT" = verify ] || die "give at most one of --fast, --red and --browser (or --related)"
   SCRIPT="$1"
 }
-# A --tests path: repository-relative, only [A-Za-z0-9_./@-] (checked byte by byte, whatever the
-# locale), no `..`, not starting with / or -.
+# A --tests path: repository-relative, only the ASCII bytes [A-Za-z0-9_./@-], no `..`, not starting
+# with / or -. The characters are spelled out: a range (A-Z) follows the locale's collation and may
+# take non-ASCII letters, a listed character is only itself in every locale. No subprocess: this
+# runs once per test file of the snapshot.
 tests_path_ok() {
-  [ -n "$1" ] && [[ "$1" =~ ^[A-Za-z0-9_./@-]+$ ]] && [[ "$1" != *..* ]] || return 1
+  [ -n "$1" ] && [[ "$1" != *..* ]] || return 1
   case "$1" in /* | -*) return 1 ;; esac
-  [ -z "$(printf '%s' "$1" | LC_ALL=C tr -d 'A-Za-z0-9_./@-')" ]
+  [[ "$1" =~ ^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./@-]+$ ]]
 }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -664,9 +666,11 @@ if [ "$SCRIPT" = red ]; then
   done <<<"$RED_FILES"
   # CT-06zzzzt (FU-RED-RUNS-TEST-GUARD, D10-1235): the trusted test-guard against the same base,
   # as guard-git runs it in CI, before the plan, the run directory and any docker call. Its static
-  # findings fail guard-git whatever the owner label says: they stop the run. Add-only violations
-  # (changed frozen test assets) pass CI only with the owner approval label: noted, the run goes
-  # on. test-guard exits 1 on any finding and still prints its JSON; no JSON = it did not run.
+  # findings fail guard-git whatever the ledger declares: they stop the run. Add-only violations
+  # (changed frozen test assets) pass CI only when the main session declares them in this task's
+  # ledger (modify_existing / protected_paths) with the applicable evidence (ops/approvals.yaml
+  # ids 303 and 304; no approval label any more): noted, the run goes on.
+  # test-guard exits 1 on any finding and still prints its JSON; no JSON = it did not run.
   mkdir -p "$RUNS"
   tg_err="$RUNS/.test-guard-err.$ID.$$"
   tg_rc=0
@@ -691,11 +695,11 @@ $tg_stderr"
   TG_FINDINGS="$(printf '%s\n' "$tg_report" | head -n 1 | cut -d' ' -f1)"
   TG_ADD_ONLY="$(printf '%s\n' "$tg_report" | head -n 1 | cut -d' ' -f2)"
   if [ "$TG_FINDINGS" != 0 ]; then
-    die "test-guard (trusted, against $BASE_ARG): $TG_FINDINGS finding(s); CI's guard-git fails on them and the owner label cannot let them through: fix them first, then run red again
+    die "test-guard (trusted, against $BASE_ARG): $TG_FINDINGS finding(s); CI's guard-git fails on them and no ledger declaration can let them through: fix them first, then run red again
 $(printf '%s\n' "$tg_report" | sed '1d')"
   fi
   if [ "$TG_ADD_ONLY" != 0 ]; then
-    log "verify-container: test-guard: $TG_ADD_ONLY add-only finding(s) (changed frozen test assets): CI lets them through only with the owner approval label"
+    log "verify-container: test-guard: $TG_ADD_ONLY add-only finding(s) (changed frozen test assets): CI lets them through only when the main session declares them truthfully in this task's ledger (modify_existing / protected_paths) and provides the applicable evidence"
   fi
   # Which trusted Vitest project runs each file (CR2-04); a file without one stops the run.
   red_list="$RUNS/.red-expected.$ID.$$"
@@ -829,27 +833,27 @@ if [ "$SCRIPT" = tests ]; then
   tests_err="$RUNS/.tests-plan-err.$ID.$$"
   trap 'rm -f "$TESTS_FILES_TMP" "$TESTS_PLAN_TMP" "$tests_err"' EXIT
   TESTS_TREE="$(tree_of_worktree "$RUNS/.tests-index.$ID.$$")"
-  tests_found=''
+  # An array: each name is appended, the names before it are not copied again.
+  tests_found=()
   for p in ${TESTS_PATHS[@]+"${TESTS_PATHS[@]}"}; do
     # -z: names as they are (not C-quoted), so that an unusual test file name stops the run instead
     # of being left out.
     in_tree=0
-    found=''
+    has_tests=0
     while IFS= read -r -d '' f; do
       in_tree=1
       case "$f" in *.test.ts | *.test.tsx) ;; *) continue ;; esac
       tests_path_ok "$f" || die "--tests: unexpected test file name under $p in the snapshot tree: $(printf '%q' "$f")"
-      found="${found:+$found
-}$f"
+      has_tests=1
+      tests_found+=("$f")
     done < <(git -C "$WT" ls-tree -r -z --name-only "$TESTS_TREE" -- "$p")
     [ "$in_tree" = 1 ] || die "--tests: $p is not in the snapshot tree of $WT (tree $TESTS_TREE; git-ignored paths never are)"
-    [ -n "$found" ] || die "--tests: $p holds no *.test.ts / *.test.tsx file"
-    tests_found="${tests_found:+$tests_found
-}$found"
+    [ "$has_tests" = 1 ] || die "--tests: $p holds no *.test.ts / *.test.tsx file"
   done
   # printf is a shell builtin: the whole list reaches sort on its standard input, not as arguments.
-  printf '%s\n' "$tests_found" | LC_ALL=C sort -u >"$TESTS_FILES_TMP"
-  tests_found=''
+  # Never empty here: every path (at least one) added a file or stopped the run.
+  printf '%s\n' "${tests_found[@]}" | LC_ALL=C sort -u >"$TESTS_FILES_TMP"
+  tests_found=()
   tests_rc=0
   (cd "$TRUSTED" && node tools/ops/red-plan.ts --expected "$TESTS_FILES_TMP" \
     --projects "$TRUSTED/tools/ops/verify-image/tests-projects.json") >"$TESTS_PLAN_TMP" 2>"$tests_err" || tests_rc=$?

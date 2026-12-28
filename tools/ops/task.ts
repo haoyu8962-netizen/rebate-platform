@@ -72,8 +72,9 @@ export function countedLines(text: string): number {
     // CT-06zzzc (D10-623): and the `red_exempt_outside` section (RED_EXEMPT_MAX entries of file /
     // reason); CT-06zzze (D10-657): and the `red_exempt_rows` section (RED_EXEMPT_MAX entries of
     // file / test / reason, as red_exempt); CT-06zzzg (D10-701): and the `modify_existing` section
-    // (RED_EXEMPT_MAX entries together with red_exempt, of file / test / reason / ruling / note,
-    // CT-06zzzzr / CT-06zzzzw: and the optional retitle_to / br).
+    // (RED_EXEMPT_MAX entries together with red_exempt, of file / test / reason / note and the
+    // optional or reason-specific fields of tools/lib/task-file.ts modifyExistingList: ruling,
+    // retitle_to, br, …).
     if (
       /^(red_exempt|red_exempt_outside|red_exempt_rows|modify_existing|renames|expected_values):/.test(
         line,

@@ -10,6 +10,11 @@
 //     returns a new ticket for the next step (bind_totp for a new account).
 //   bindingSecret(ticket) → the pending secret and its otpauth URI (the ticket stays).
 //   bindTotp(ticket, code) / verifyTotp(ticket, code) → the admin_token (login complete).
+//   openSession(ticket) → the admin_token without a code, only while the account's login second
+//     step is switched off and the environment honours that (loginSecondFactorOff; never in
+//     production). login and changeInitialPassword then return the step `session` instead of
+//     totp / bind_totp; the policy is judged again here on the account as it is now. Such a session
+//     carries no second-factor instant (no sudo window).
 //   logout(principal) → revokes the session.
 // Failures: unknown account and wrong password are one answer (10008, a password hash is compared
 // for an unknown account too); wrong password, wrong login code and wrong binding code share the
@@ -47,6 +52,7 @@ import {
   ADMIN_TICKET_TTL_MS,
   isLocked,
   later,
+  loginSecondFactorOff,
   newPasswordShapeOk,
   nextLoginStep,
   type AdminLoginStep,
@@ -132,6 +138,11 @@ export interface AdminAuthService {
     code: string;
     ip: string | null;
   }): Promise<SessionResult | AdminAuthFailure>;
+  /** Exchanges a `session` ticket for the session (login second step switched off). */
+  openSession(input: {
+    ticket: string;
+    ip: string | null;
+  }): Promise<SessionResult | AdminAuthFailure>;
   logout(input: {
     adminId: string;
     appId: string;
@@ -158,12 +169,20 @@ export interface AdminAuthDeps {
    * passes it; absent (unit tests of the login flow alone) no ticket is voided this way.
    */
   readonly revocations?: AdminRevocations;
+  /**
+   * APP_ENV, for loginSecondFactorOff. Absent: the second step is always required, whatever the
+   * account's switch says.
+   */
+  readonly appEnv?: string;
 }
 
 const EXPIRED: AdminAuthFailure = Object.freeze({ code: 10001 });
 const WRONG_PASSWORD: AdminAuthFailure = Object.freeze({ code: 10008 });
 const REJECTED_PASSWORD: AdminAuthFailure = Object.freeze({ code: 20001 });
 const locked = (lockedUntil: Date): AdminAuthFailure => ({ code: 10009, lockedUntil });
+
+/** SessionRecord.secondFactorAtMs of a login that asked for no second factor. */
+const NO_SECOND_FACTOR = 0;
 
 const target = (account: AdminAccount): string => `admin_users:${account.id}`;
 
@@ -192,6 +211,14 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
     after: { via },
     ip,
   });
+
+  /** The next step of an account as just read (the policy is judged on that same read). */
+  const stepAfter = (account: AdminAccount, passwordMustChange: boolean): AdminLoginStep =>
+    nextLoginStep({
+      passwordMustChange,
+      totpBound: account.totpBoundAt !== null && account.totpSecretCipher !== null,
+      secondFactorOff: loginSecondFactorOff(deps.appEnv, account.login2faEnabled),
+    });
 
   /** A failure that counts towards the lock; null when it only counted. */
   const countFailure = async (
@@ -245,10 +272,12 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
    * login write was conditional on) may have committed just after that write: the session is then
    * revoked again and the step answers 10001 (B1-34h review r1 S1). A void written after this
    * check is later than the token's iat, so the request check refuses the token itself.
+   * `secondFactorPassed` has no default: false (a password-only login) stores NO_SECOND_FACTOR.
    */
   const issueSession = async (
     account: AdminAccount,
     openedAtMs: number,
+    secondFactorPassed: boolean,
   ): Promise<SessionResult | AdminAuthFailure> => {
     const { token, claims } = await tokens.issue({ adminId: account.id, appId: account.appId });
     const now = clock.now();
@@ -259,7 +288,7 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
       expiresAtMs: expiresAt.getTime(),
       lastSeenMs: now.getTime(),
       // The login second step is a second-factor verification: the sudo window opens here.
-      secondFactorAtMs: now.getTime(),
+      secondFactorAtMs: secondFactorPassed ? now.getTime() : NO_SECOND_FACTOR,
     });
     if (await voidedSince(account, openedAtMs)) {
       await sessions.revoke(claims.sessionId);
@@ -363,14 +392,7 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
       const matches = await verifyAdminPassword(password, account.passwordHash);
       if (account.status !== ADMIN_ACTIVE_STATUS) return WRONG_PASSWORD;
       if (!matches) return (await countFailure(account, ip)) ?? WRONG_PASSWORD;
-      return await issueStep(
-        account,
-        nextLoginStep({
-          passwordMustChange: account.passwordMustChange,
-          totpBound: account.totpBoundAt !== null && account.totpSecretCipher !== null,
-        }),
-        readAtMs,
-      );
+      return await issueStep(account, stepAfter(account, account.passwordMustChange), readAtMs);
     },
 
     async changeInitialPassword({ ticket, newPassword, ip }) {
@@ -396,10 +418,7 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
       if (outcome.kind !== 'written') return await notWritten(taken, outcome);
       return await issueStep(
         account,
-        nextLoginStep({
-          passwordMustChange: false,
-          totpBound: account.totpBoundAt !== null && account.totpSecretCipher !== null,
-        }),
+        stepAfter(account, false),
         // The password change does not move row_version: the next ticket stands on the same read.
         openedAtMs,
       );
@@ -465,7 +484,7 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
         loginAudit(account, ip, 'bind_totp'),
       ]);
       if (outcome.kind !== 'written') return await notWritten(taken, outcome);
-      return await issueSession(account, openedAtMs);
+      return await issueSession(account, openedAtMs, true);
     },
 
     async verifyTotp({ ticket, code, ip }) {
@@ -484,7 +503,26 @@ export function createAdminAuthService(deps: AdminAuthDeps): AdminAuthService {
       if (checked !== 'ok') return await wrongCode(taken, account, ip, 'totp_invalid');
       const outcome = await accounts.completeLogin(account, [loginAudit(account, ip, 'totp')]);
       if (outcome.kind !== 'written') return await notWritten(taken, outcome);
-      return await issueSession(account, openedAtMs);
+      return await issueSession(account, openedAtMs, true);
+    },
+
+    async openSession({ ticket, ip }) {
+      const opened = await open('session', ticket);
+      if ('code' in opened) return opened;
+      const { taken, account, openedAtMs } = opened;
+      // The ticket's step is not enough: the policy must hold for the account as it is now.
+      if (
+        account.passwordMustChange ||
+        !loginSecondFactorOff(deps.appEnv, account.login2faEnabled)
+      ) {
+        return EXPIRED;
+      }
+      // Conditional on row_version, which every change of the switch moves. Clears the failure
+      // counter like every completed login (BR-ID-34 「连续」): harmless while such an account is
+      // asked for no step-up code; to be reconsidered before the switch works where one is.
+      const outcome = await accounts.completeLogin(account, [loginAudit(account, ip, 'password')]);
+      if (outcome.kind !== 'written') return await notWritten(taken, outcome);
+      return await issueSession(account, openedAtMs, false);
     },
 
     async logout({ adminId, appId, sessionId, ip }) {

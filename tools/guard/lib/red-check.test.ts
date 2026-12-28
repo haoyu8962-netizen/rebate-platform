@@ -2379,7 +2379,7 @@ it('[CT-06zzzc] listed: the declared unchanged tests may pass, the changed and n
     })),
   );
   expect(result.notes.slice(0, 2)).toEqual([
-    `${CFG}: code outside the tests changed at ${CFG_LINES} (head lines; a removal is shown at the lines around it), declared in red_exempt_outside (D10-623; reason: ${CFG_REASON}): the ledger's red_exempt declarations apply to its unchanged tests; the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the orchestrator checks them one by one`,
+    `${CFG}: code outside the tests changed at ${CFG_LINES} (head lines; a removal is shown at the lines around it), declared in red_exempt_outside (D10-623; reason: ${CFG_REASON}): the ledger's red_exempt declarations apply to its unchanged tests; the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the task's main session checks them one by one`,
     `${CFG}: existed at the base, judged as a whole except the tests the ledger declares exempt (every other test must be red): its code outside the tests changed at ${CFG_LINES} (declared in red_exempt_outside, D10-623)`,
   ]);
   // A changed or a new test green on the skeleton has no teeth, declared or not.
@@ -2663,7 +2663,7 @@ it('[CT-06zzzd] listed, every test unchanged and declared: left out of the expec
   const left = outsideOnlyFiles([ETAG], etagRead(), [], [], ETAG_OUTSIDE, etagDeclared());
   expect(left).toEqual([{ file: ETAG, lines: 'L3, L5', reason: ETAG_REASON, tests: 4 }]);
   expect(outsideOnlyNote(left[0] as (typeof left)[number])).toBe(
-    `${ETAG}: all 4 tests unchanged and declared exempt; allowed because the file is declared in red_exempt_outside (D10-629 / D10-630; reason: ${ETAG_REASON}), left out of the expected list (not run, not judged): nothing in it is shown red; code outside the tests changed at L3, L5 (head lines; a removal is shown at the lines around it); the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the orchestrator checks them one by one (#24)`,
+    `${ETAG}: all 4 tests unchanged and declared exempt; allowed because the file is declared in red_exempt_outside (D10-629 / D10-630; reason: ${ETAG_REASON}), left out of the expected list (not run, not judged): nothing in it is shown red; code outside the tests changed at L3, L5 (head lines; a removal is shown at the lines around it); the rule-test reviewer confirms these changes with the exemptions (evidence spec_test_review.red_exempt_confirmed) and the task's main session checks them one by one (#24)`,
   );
   // Without the listing nothing is left out.
   expect(outsideOnlyFiles([ETAG], etagRead(), [], [], [], etagDeclared())).toEqual([]);
@@ -3396,8 +3396,10 @@ it('[CT-06zzzg] a declared changed frozen test may pass green, listed with modif
     modified: true,
   });
   expect(result.notes.join('\n')).toContain(
-    `${MOD} > [AC-2] late: a changed frozen test declared in modify_existing (tighten_only, D10-701; green; note: ${MOD_NOTE}), not held to the red rule; evidence-check requires the owner's approval label`,
+    `${MOD} > [AC-2] late: a changed frozen test declared in modify_existing (tighten_only, D10-701; green; note: ${MOD_NOTE}), not held to the red rule; evidence-check still requires the record of the block before and after (evidence modify_existing), and the independent reviewer must confirm the entry`,
   );
+  // No label is asked for (owner decision 2026-12-25, ops/approvals.yaml id 303).
+  expect(result.notes.join('\n')).not.toMatch(/approval label/);
   // The new test green: no teeth, as before.
   const green = checkRedReports(
     [
@@ -4527,6 +4529,123 @@ it('[CT-06zzzzzi] supportEntryNote: the file, scope: support, the reason with it
     note: 'the shared helper takes the summary; no assertion changes',
   });
   expect(rc).toContain('D10-1500 → D10-1662; basis: 规划/02 §12.3');
+});
+
+// CT-06direct: a modify_existing entry may have no ruling id. The verdict is the one with an id;
+// the notes name the entry's own basis (br, note), never `undefined`. A ruling_correction block
+// without an id is the [CT-06basis] test below.
+const withoutRuling = (list: readonly ModifyExistingDeclaration[]): ModifyExistingDeclaration[] =>
+  list.map((d) => {
+    const copy = { ...d };
+    delete copy.ruling;
+    return copy;
+  });
+
+it('[CT-06direct] tighten_only and rule_change blocks without a ruling are judged as with one; the notes name the br and the note, never undefined', () => {
+  const judge = (declared: ModifyExistingDeclaration[]) =>
+    checkRedReports(
+      [redReport(MOD, MOD_TESTS)],
+      [MOD],
+      ROOT,
+      modBaselines(MOD_HEAD, declared),
+      [],
+      [],
+      declared,
+    );
+  const cases: [string, ModifyExistingDeclaration[], string, string | null][] = [
+    ['tighten_only', modDeclared(), '(tighten_only; green; ', null],
+    [
+      'rule_change',
+      rwDeclared(),
+      '(rule_change; follows BR-PAY-09, BR-PAY-11a (br); green; ',
+      'ATTENTION rule_change (br: BR-PAY-09, BR-PAY-11a) is green on the old code',
+    ],
+  ];
+  for (const [name, declared, exemptPart, attention] of cases) {
+    const old = judge(declared);
+    const now = judge(withoutRuling(declared));
+    expect(now.ok, name).toBe(true);
+    expect(now.problems, name).toEqual(old.problems);
+    expect(now.red, name).toEqual(old.red);
+    expect(now.exempt, name).toEqual(old.exempt);
+    expect(now.notes, name).toHaveLength(old.notes.length);
+    expect(now.notes.join('\n'), name).not.toMatch(/undefined|null/);
+    const [note] = rwExemptNotes(now.notes, '[AC-2] late');
+    expect(note, name).toContain(exemptPart);
+    expect(note, name).toContain(`note: ${MOD_NOTE}`);
+    const flagged = now.notes.filter((n) => n.includes('ATTENTION'));
+    expect(flagged, name).toHaveLength(attention === null ? 0 : 1);
+    if (attention !== null) expect(flagged[0], name).toContain(attention);
+  }
+});
+
+it('[CT-06direct] supportEntryNote without a ruling names the br or the overturned ruling and basis, and the note', () => {
+  type Support = Extract<ModifyExistingDeclaration, { scope: 'support' }>;
+  const [entry] = withoutRuling(supportDeclared()) as Support[];
+  const note = 'the shared helper takes the summary; no assertion changes';
+  expect(supportEntryNote(entry as Support)).toContain(
+    `reason rule_change, br: BR-ID-08; note: ${note})`,
+  );
+  const rc: Support = {
+    file: 'test/spec/identity/reverify/kit.ts',
+    scope: 'support',
+    reason: 'ruling_correction',
+    overturned: 'D10-1500',
+    basis: RC_BASIS,
+    note,
+  };
+  expect(supportEntryNote(rc)).toContain(
+    `reason ruling_correction, overturns D10-1500; basis: ${RC_BASIS}; note: ${note})`,
+  );
+  for (const d of [entry as Support, rc]) {
+    expect(supportEntryNote(d)).not.toMatch(/undefined|approval label/);
+  }
+});
+
+it('[CT-06basis] a ruling_correction without ruling gets the same verdict; its notes name overturned and basis, with no undefined and no arrow', () => {
+  const declared: ModifyExistingDeclaration[] = [
+    {
+      file: MOD,
+      test: '[AC-2] late',
+      reason: 'ruling_correction',
+      overturned: 'D10-1488',
+      basis: RC_BASIS,
+      note: MOD_NOTE,
+    },
+  ];
+  const check = (list: ModifyExistingDeclaration[]) =>
+    checkRedReports(
+      [redReport(MOD, MOD_TESTS)],
+      [MOD],
+      ROOT,
+      modBaselines(MOD_HEAD, list),
+      [],
+      [],
+      list,
+    );
+  const result = check(declared);
+  const numbered = check(rulingCorrectionDeclared());
+  expect(result.ok).toBe(true);
+  expect({ ...result, notes: [] }).toEqual({ ...numbered, notes: [] });
+  const support = supportEntryNote({
+    file: MOD,
+    scope: 'support',
+    reason: 'ruling_correction',
+    overturned: 'D10-1488',
+    basis: RC_BASIS,
+    note: MOD_NOTE,
+  });
+  const notes = [
+    ...result.notes.filter((n) => n.includes(RC_GREEN_FLAG)),
+    ...rwExemptNotes(result.notes, '[AC-2] late'),
+    support,
+  ];
+  expect(notes).toHaveLength(3);
+  for (const note of notes) {
+    expect(note).toContain('overturns D10-1488');
+    expect(note).toContain(RC_BASIS);
+    expect(note).not.toMatch(/undefined|→|later ruling/);
+  }
 });
 
 // CT-06zzzzzr (D10-2120 ① / D10-2125; spec-test r1 S2 out of scope): red-check.ts (both modes)

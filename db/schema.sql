@@ -2840,6 +2840,7 @@ CREATE TABLE app.admin_users (
     failed_login_count integer DEFAULT 0 NOT NULL,
     locked_until timestamp with time zone,
     display_name text,
+    login_2fa_enabled boolean DEFAULT true NOT NULL,
     CONSTRAINT admin_users_display_name_len_check CHECK (((display_name IS NULL) OR ((char_length(display_name) >= 1) AND (char_length(display_name) <= 32)))),
     CONSTRAINT admin_users_failed_login_count_check CHECK ((failed_login_count >= 0))
 );
@@ -3557,6 +3558,65 @@ CASE
     ELSE ((value_hmac IS NOT NULL) AND (value IS NULL))
 END),
     CONSTRAINT blocklist_violation_type_check CHECK ((violation_type = ANY (ARRAY['malicious_rights'::text, 'fraud_invite'::text, 'other'::text])))
+);
+
+
+--
+-- Name: campaign_collect_states; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.campaign_collect_states (
+    app_id text NOT NULL,
+    platform text NOT NULL,
+    next_run_at timestamp with time zone NOT NULL,
+    last_started_at timestamp with time zone,
+    last_success_at timestamp with time zone,
+    last_error_code text,
+    last_item_count integer,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: campaign_reminders; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.campaign_reminders (
+    id uuid NOT NULL,
+    app_id text NOT NULL,
+    user_id uuid NOT NULL,
+    campaign_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: campaigns; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.campaigns (
+    id uuid NOT NULL,
+    app_id text NOT NULL,
+    platform text NOT NULL,
+    source text NOT NULL,
+    source_ref text NOT NULL,
+    title text NOT NULL,
+    summary text,
+    rules text,
+    cover_url text,
+    start_at timestamp with time zone NOT NULL,
+    end_at timestamp with time zone NOT NULL,
+    target_ref text,
+    hidden_reason text,
+    curated boolean DEFAULT false NOT NULL,
+    last_seen_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT campaigns_hidden_reason_check CHECK ((hidden_reason = ANY (ARRAY['text_blocked'::text, 'admin'::text]))),
+    CONSTRAINT campaigns_source_check CHECK ((source = ANY (ARRAY['api'::text, 'manual'::text]))),
+    CONSTRAINT campaigns_target_ref_check CHECK (((source = 'api'::text) OR (target_ref IS NULL))),
+    CONSTRAINT campaigns_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 100))),
+    CONSTRAINT campaigns_window_check CHECK ((end_at > start_at))
 );
 
 
@@ -8094,6 +8154,46 @@ ALTER TABLE ONLY app.blocklist
 
 
 --
+-- Name: campaign_collect_states campaign_collect_states_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_collect_states
+    ADD CONSTRAINT campaign_collect_states_pkey PRIMARY KEY (app_id, platform);
+
+
+--
+-- Name: campaign_reminders campaign_reminders_app_id_user_id_campaign_id_key; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_reminders
+    ADD CONSTRAINT campaign_reminders_app_id_user_id_campaign_id_key UNIQUE (app_id, user_id, campaign_id);
+
+
+--
+-- Name: campaign_reminders campaign_reminders_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_reminders
+    ADD CONSTRAINT campaign_reminders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: campaigns campaigns_app_id_platform_source_source_ref_key; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaigns
+    ADD CONSTRAINT campaigns_app_id_platform_source_source_ref_key UNIQUE (app_id, platform, source, source_ref);
+
+
+--
+-- Name: campaigns campaigns_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaigns
+    ADD CONSTRAINT campaigns_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: category_blocklist category_blocklist_entry_key; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -10252,6 +10352,20 @@ CREATE INDEX blocklist_value_idx ON app.blocklist USING btree (app_id, dimension
 
 
 --
+-- Name: campaign_reminders_campaign_id_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX campaign_reminders_campaign_id_idx ON app.campaign_reminders USING btree (campaign_id);
+
+
+--
+-- Name: campaigns_app_id_end_at_start_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX campaigns_app_id_end_at_start_at_idx ON app.campaigns USING btree (app_id, end_at, start_at);
+
+
+--
 -- Name: claim_items_claim_idx; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -12401,6 +12515,14 @@ ALTER TABLE ONLY app.beneficiary_credits
 
 
 --
+-- Name: campaign_reminders campaign_reminders_campaign_id_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.campaign_reminders
+    ADD CONSTRAINT campaign_reminders_campaign_id_fkey FOREIGN KEY (campaign_id) REFERENCES app.campaigns(id);
+
+
+--
 -- Name: category_blocklist category_blocklist_platform_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -14482,6 +14604,13 @@ GRANT SELECT(display_name) ON TABLE app.admin_users TO couli_readonly;
 
 
 --
+-- Name: COLUMN admin_users.login_2fa_enabled; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT UPDATE(login_2fa_enabled) ON TABLE app.admin_users TO couli_app;
+
+
+--
 -- Name: TABLE agent_budget_days; Type: ACL; Schema: app; Owner: -
 --
 
@@ -15674,6 +15803,30 @@ GRANT UPDATE(row_version) ON TABLE app.blocklist TO couli_app;
 --
 
 GRANT UPDATE(updated_at) ON TABLE app.blocklist TO couli_app;
+
+
+--
+-- Name: TABLE campaign_collect_states; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE app.campaign_collect_states TO couli_app;
+GRANT SELECT ON TABLE app.campaign_collect_states TO couli_readonly;
+
+
+--
+-- Name: TABLE campaign_reminders; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE ON TABLE app.campaign_reminders TO couli_app;
+GRANT SELECT ON TABLE app.campaign_reminders TO couli_readonly;
+
+
+--
+-- Name: TABLE campaigns; Type: ACL; Schema: app; Owner: -
+--
+
+GRANT SELECT,INSERT,UPDATE ON TABLE app.campaigns TO couli_app;
+GRANT SELECT ON TABLE app.campaigns TO couli_readonly;
 
 
 --

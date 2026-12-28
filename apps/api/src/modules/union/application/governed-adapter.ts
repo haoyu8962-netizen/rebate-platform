@@ -26,6 +26,7 @@
 // B1-04z: the same per-request metering for listRefunds / listPunishments of an adapter that
 // declares `listRefundsMetering` / `listPunishmentsMetering: 'per_request'` (the Taobao adapter
 // over 大淘客). Their third argument (cursor, Taobao timeBasis) is passed through as given.
+// B1-38: listActivities is metered per request too, and waits for the next token (see pacedCtx).
 // B1-14d: the online governor takes its whole policy (timeout, retries, breaker) from the public
 // resilience registry row `union.search` (规划/02 §14; default `unionPolicy('online')`), read once
 // when the adapter is assembled. The registry has no offline row, so the offline governor keeps
@@ -35,6 +36,7 @@
 import {
   createGovernor,
   createResilienceRegistry,
+  GovernanceError,
   unionPolicy,
   type CallKind,
   type Governor,
@@ -47,12 +49,17 @@ import {
   isServerIdentity,
   UnionError,
   type CallCtx,
+  type ActivityConvertReq,
   type ShopConvertReq,
   type UnionAdapter,
   type UnionEndpoint,
   type UnionIdentity,
   type UpstreamGate,
 } from '../domain/types.ts';
+
+/** B1-38: the wait for the next token of an activity traversal, and how often in a row. */
+const ACTIVITY_TOKEN_WAIT_MS = 1_100;
+const ACTIVITY_TOKEN_WAITS = 3;
 
 export interface GovernedAdapterOptions {
   readonly endpoint: UnionEndpoint;
@@ -158,6 +165,34 @@ export function governAdapter(
     return { ...baseCtx(ctx), gateUpstream };
   };
 
+  /**
+   * B1-38: per-request metering that waits for tokens. pool_refresh holds 10 tokens and refills one
+   * a second, while jd's activity list is at least 16 requests, so without the wait it would run
+   * dry halfway every time. Only a traversal that already got a token waits; a refusal of its first
+   * request (bucket empty, or Redis down) ends it at once as elsewhere.
+   */
+  const pacedCtx = (ctx: CallCtx): CallCtx => {
+    const gated = perRequestCtx(ctx);
+    const gate = gated.gateUpstream!;
+    let started = false;
+    const gateUpstream: UpstreamGate = async <T>(
+      request: (signal: AbortSignal) => Promise<T>,
+    ): Promise<T> => {
+      for (let waits = 0; ; waits += 1) {
+        try {
+          const result = await gate(request);
+          started = true;
+          return result;
+        } catch (error) {
+          const refused = error instanceof GovernanceError && error.code === 'quota_exceeded';
+          if (!refused || !started || waits >= ACTIVITY_TOKEN_WAITS) throw error;
+        }
+        await scheduler.sleep(ACTIVITY_TOKEN_WAIT_MS, ctx.signal);
+      }
+    };
+    return { ...gated, gateUpstream };
+  };
+
   const {
     bindPublisher,
     listRefunds,
@@ -172,6 +207,8 @@ export function governAdapter(
     taobaoShareCode,
     shortenTaobaoUrl,
     convertShop,
+    listActivities,
+    convertActivity,
   } = adapter;
   // B1-04zzt: the adapter's configured shop convert source, read once here.
   const shopConvertSources = adapter.shopConvertSources;
@@ -227,6 +264,22 @@ export function governAdapter(
           },
         }),
     ...(shopConvertSources === undefined ? {} : { shopConvertSources }),
+    // B1-38: the activity list is a traversal of idempotent reads, one token per upstream request.
+    ...(listActivities === undefined
+      ? {}
+      : { listActivities: (ctx: CallCtx) => listActivities.call(adapter, pacedCtx(ctx)) }),
+    // B1-38: a venue promotion link is governed as the shop's: server-built identity, online, no retry.
+    ...(convertActivity === undefined
+      ? {}
+      : {
+          async convertActivity(req: ActivityConvertReq, identity: UnionIdentity, ctx: CallCtx) {
+            assertIdentity(identity, ctx, 'convertActivity');
+            const online: CallCtx = { ...ctx, purpose: 'online' };
+            return await run('write', online, (c) =>
+              convertActivity.call(adapter, req, identity, c),
+            );
+          },
+        }),
     ...(bindPublisher === undefined
       ? {}
       : {

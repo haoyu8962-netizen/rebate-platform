@@ -75,15 +75,21 @@ export function nameOf(key: string): string | null {
   return null;
 }
 
-type DetailKind = 'shopEntry' | 'sales' | 'shopScores' | 'couponEnd';
+type DetailKind =
+  'shopEntry' | 'sales' | 'shopScores' | 'couponEnd' | 'campaignCollect' | 'campaignOpen';
 const DETAIL_PREFIXES: Readonly<Record<string, DetailKind>> = {
   'shop.entry.enabled': 'shopEntry',
   'detail.sales.enabled': 'sales',
   'detail.shop_scores.enabled': 'shopScores',
   'detail.coupon_end.enabled': 'couponEnd',
+  'campaign.collect.enabled': 'campaignCollect',
+  'campaign.open.enabled': 'campaignOpen',
 };
 
-/** F1-10kd: the product detail switch `<prefix>.<platform>` with the platform's name, or null. */
+/**
+ * F1-10kd: the product detail switch (B1-38: or campaign switch) `<prefix>.<platform>` with the
+ * platform's name, or null.
+ */
 function detailPattern(key: string): { kind: DetailKind; platform: string } | null {
   const cut = key.lastIndexOf('.');
   const prefix = key.slice(0, cut);

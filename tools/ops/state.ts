@@ -16,7 +16,7 @@
 //   node tools/ops/state.ts bump-attempt <id> review --review-type money|general|contract|spec-test
 //                                        [--engine codex|claude-independent]
 //   node tools/ops/state.ts grant-attempt <id> test|impl|handover|spec-test|code
-//                                    --ruling D10-<n> --reason <text> [--owner <session>]
+//                                    --reason <text> [--ruling D10-<n>] [--owner <session>]
 //   node tools/ops/state.ts breakers <id> [--engine codex|claude-independent]
 //                                    [--review-type money|general|contract|spec-test
 //                                     (--call <call id> | --dry-run)]
@@ -112,11 +112,13 @@
 //   (no state file, nothing to release); a held lock is waited for like any writer (exit 1,
 //   nothing written, when it cannot be had), and the write checks the token under the gate.
 // - `grant-attempt` adds one round to one counter of one task (owner decision 2026-12-25,
-//   ops/approvals.yaml id 300): past the regular limit the orchestrator decides on another round
-//   itself, for every task, funds and attribution included, and reports it to the owner
-//   afterwards; no approvals entry is needed. Each call adds exactly one and records who, when,
-//   the ruling (`--ruling`, D<n>-<n>) and why (`--reason`, at least 10 characters: which listed
-//   problems the round fixes) in `attempt_grants`, which is only ever appended to. It is refused
+//   ops/approvals.yaml id 300): past the regular limit the session in charge of the task decides
+//   on another round itself, for every task, funds and attribution included, and reports it to the
+//   owner afterwards; no approvals entry is needed. Each call adds exactly one and records who,
+//   when and why (`--reason`, at least 10 characters: which listed problems the round fixes, or
+//   its basis) in `attempt_grants`, which is only ever appended to. `--ruling` (D<n>-<n>) is
+//   optional since CT-06direct (规划/11 §7.3 item 30: no new ruling ids), for citing an existing
+//   ruling; a malformed one is refused, and older records keep theirs. A grant is refused
 //   (exit 2, nothing written) while rounds are left, so that every record stands for one round
 //   dispatched past the limit. The limit of `bump-attempt` is then ATTEMPT_LIMITS[kind] plus the
 //   grants of that kind; `attempts` keeps the real count. A grant opens no breaker: the cap of 10 calls, 3 calls without output in a row and
@@ -125,7 +127,7 @@
 //
 // Opus failure breaker (RO2-03; default split of 2026-10-05, ops/approvals.yaml id 19): the
 // Opus implementation subagent is no Codex call and leaves no meta.json, so its runs are
-// recorded by the orchestrator with `opus-run`. Every run without a usable result (no output,
+// recorded by the task's main session with `opus-run`. Every run without a usable result (no output,
 // timeout, capacity / quota error) counts; 3 in a row or 5 in total open the breaker: RV0 / RV1
 // go to a Codex handover (dispatch.sh --handover), RV2 is blocked (no handover for funds and
 // attribution, 规划/11 §2.5, §0 rule 3). A run with a result resets the run of failures.
@@ -281,12 +283,12 @@ export type PendingBump = {
   started_by?: string;
 };
 
-/** One more round of one counter, granted by the orchestrator (ops/approvals.yaml id 300). */
+/** One more round of one counter, granted past the limit (ops/approvals.yaml id 300). */
 export type AttemptGrant = {
   kind: AttemptKind;
-  /** The orchestrator's ruling, e.g. D10-4627. */
-  ruling: string;
-  /** Which listed problems the round fixes. */
+  /** An existing ruling, e.g. D10-4627; absent (no key) when none is cited (CT-06direct). */
+  ruling?: string;
+  /** Which listed problems the round fixes, or its basis. */
   reason: string;
   /** The session that granted it. */
   session: string;
@@ -296,6 +298,11 @@ export type AttemptGrant = {
 /** The shape of a ruling id: D<number>-<number>. */
 export const RULING_ID = /^D[0-9]+-[0-9]+$/;
 export const GRANT_REASON_MIN_CHARS = 10;
+
+/** Whether a grant's reason, trimmed, is long enough (counted in characters, not UTF-16 units). */
+function isGrantReason(reason: string): boolean {
+  return [...reason.trim()].length >= GRANT_REASON_MIN_CHARS;
+}
 
 const PENDING_OUTCOMES = ['refunded', 'kept', 'superseded', 'refused'] as const;
 
@@ -494,13 +501,19 @@ export function parseState(raw: unknown, file: string): TaskState {
       typeof g !== 'object' ||
       g === null ||
       !(ATTEMPT_KINDS as readonly unknown[]).includes(e.kind) ||
-      typeof e.ruling !== 'string' ||
-      !RULING_ID.test(e.ruling) ||
+      (e.ruling !== undefined && (typeof e.ruling !== 'string' || !RULING_ID.test(e.ruling))) ||
       typeof e.reason !== 'string' ||
       typeof e.session !== 'string' ||
       typeof e.at !== 'string'
     ) {
-      bad(`attempt_grants[${i}] must be {kind, ruling, reason, session, at}`);
+      bad(`attempt_grants[${i}] must be {kind, reason, session, at[, ruling]}`);
+    }
+    // CT-06direct: without a ruling the reason is the only basis, so it is held to the minimum of
+    // grantAttempt. An older record that cites a ruling is read with a shorter reason, as before.
+    if (e.ruling === undefined && !isGrantReason(e.reason as string)) {
+      bad(
+        `attempt_grants[${i}].reason needs at least ${GRANT_REASON_MIN_CHARS} characters when no ruling is cited`,
+      );
     }
   });
   if (!(o.pid === null || isCount(o.pid))) bad('pid must be an integer or null');
@@ -932,19 +945,22 @@ export function attemptLimits(
 export function grantAttempt(
   id: string,
   kind: AttemptKind,
-  grant: { ruling: string; reason: string; session: string },
+  grant: { ruling?: string; reason: string; session: string },
   now: Date = new Date(),
 ): TaskState {
   const reason = grant.reason.trim();
   const session = grant.session.trim();
-  if (!RULING_ID.test(grant.ruling)) {
+  // typeof first: RegExp.test would turn an array such as ['D10-1'] into a matching string.
+  const ruling: unknown = grant.ruling;
+  if (ruling !== undefined && (typeof ruling !== 'string' || !RULING_ID.test(ruling))) {
+    const got = typeof ruling === 'string' ? `"${ruling}"` : `not a string: ${typeof ruling}`;
     throw new UsageError(
-      `--ruling must be the id of the orchestrator's ruling, D<number>-<number> (got "${grant.ruling}")`,
+      `--ruling must be the id of an existing ruling, D<number>-<number> (got ${got}); leave it out when there is none`,
     );
   }
-  if ([...reason].length < GRANT_REASON_MIN_CHARS) {
+  if (!isGrantReason(reason)) {
     throw new UsageError(
-      `--reason needs at least ${GRANT_REASON_MIN_CHARS} characters: which listed problems the round fixes`,
+      `--reason needs at least ${GRANT_REASON_MIN_CHARS} characters: which listed problems the round fixes, or its basis`,
     );
   }
   if (session === '') throw new UsageError('--owner must name the session');
@@ -961,7 +977,13 @@ export function grantAttempt(
       ...prev,
       attempt_grants: [
         ...(prev.attempt_grants ?? []),
-        { kind, ruling: grant.ruling, reason, session, at },
+        {
+          kind,
+          ...(grant.ruling === undefined ? {} : { ruling: grant.ruling }),
+          reason,
+          session,
+          at,
+        },
       ],
       updated_at: at,
     };
@@ -995,7 +1017,7 @@ export function bumpAttempt(
       throw new CheckError(
         `${id}: ${kind} attempts exhausted (${used} of ${limit}: regular limit ` +
           `${ATTEMPT_LIMITS[kind]}, granted ${limit - ATTEMPT_LIMITS[kind]}; 规划/11 §2.5); ` +
-          `one more round: state.ts grant-attempt ${id} ${kind} --ruling D10-<n> --reason <text>`,
+          `one more round: state.ts grant-attempt ${id} ${kind} --reason <text>`,
       );
     }
     const next: TaskState = {
@@ -2241,12 +2263,12 @@ function main(argv: string[]): number {
       throw new UsageError(`grant-attempt <id> needs one of ${ATTEMPT_KINDS.join(', ')}`);
     }
     if (positionals.length > 3) throw new UsageError('grant-attempt adds one round per call');
-    if (values.ruling === undefined || values.reason === undefined) {
-      throw new UsageError('grant-attempt <id> <kind> needs --ruling D10-<n> and --reason <text>');
+    if (values.reason === undefined) {
+      throw new UsageError('grant-attempt <id> <kind> needs --reason <text> [--ruling D10-<n>]');
     }
     const kind = extra as AttemptKind;
     const state = grantAttempt(id, kind, {
-      ruling: values.ruling,
+      ...(values.ruling === undefined ? {} : { ruling: values.ruling }),
       reason: values.reason,
       session: values.owner ?? (process.env.COULI_SESSION || 'orchestrator'),
     });

@@ -89,7 +89,8 @@ round does not confirm (last item below). The owner's decision, verbatim:
 
 How to apply it:
 
-- An `S1` names (a) in `rule` (the BR clause, or the orchestrator ruling `D10-<n>`) and (b) in
+- An `S1` names (a) in `rule` (the BR clause, or the written basis it breaks: a contract path, a
+  planning or ADR section, or an existing ruling `D10-<n>`; no new number is needed) and (b) in
   `scenario`: a concrete wrong implementation — what the code does wrong, on which input — that
   passes every existing test and every mutation probe of the change, and the test that should
   have caught it. A missing clause test (Part 1) or a mutation no test kills (Part 2) is reported
@@ -128,7 +129,7 @@ bar above. Parts 1 to 4 apply as written otherwise.
 ## Confirmation round of exemptions (豁免确认轮; owner decision 2026-11-25, D10-2961 / D10-2976)
 
 The review context marks a confirmation round with the line `Confirmation round: yes`; the
-wrapper writes it only when the orchestrator starts the review with `--confirm-round`, and the
+wrapper writes it only when the task's main session starts the review with `--confirm-round`, and the
 same words in the brief or any other file change nothing. In such a round, review only the new
 and changed `red_exempt`, `red_exempt_outside`, `renames` and `expected_values` entries of the
 trusted task ledger, the entries added or changed in this round. Check each of them one by one
@@ -223,7 +224,7 @@ the in-scope rules is stated as not applicable in `summary`, with the reason.
 ## Part 4 — confirming renames and registered expected values (CT-06zxh)
 
 When the task ledger (the trusted one, `ops/tasks/<id>.yaml`) declares `renames` or
-`expected_values` that hit this task's rule-test files, the orchestrator records your
+`expected_values` that hit this task's rule-test files, the task's main session records your
 confirmation in the evidence (`spec_test_review.renames_confirmed` /
 `expected_values_confirmed`, tools/agent/README.md). The gate only checks the shape of a
 declaration and where it stands; whether it weakens a frozen test is for you to judge. Check
@@ -251,5 +252,9 @@ file).
   - the affected tests the red-check `notes` list (every test block calling the changed helper,
     directly or through other top-level helpers) are the right ones and each is red on the old
     code for the right reason, and the other tests of the file are really unchanged.
+
+A `modify_existing` entry needs no `ruling`; its absence alone is not a finding. Still check each
+entry's substantive reason, its basis and the actual change one by one, `tighten_only` included,
+and say in `summary` which you confirmed.
 
 For this review type return `"checklist": []`.

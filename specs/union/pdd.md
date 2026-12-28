@@ -1,6 +1,6 @@
 # 拼多多联盟映射
 
-本文件记拼多多适配器已定下的映射，依次是订单、商品、转链。平台字段资料见私有库 `docs-mirror/pdd/api/<接口名>.md`；录制只放在私有库，这里只写路径引用：`rebate-private/cap-tests/2026-10-15/pdd/`。
+本文件记拼多多适配器已定下的映射，依次是订单、商品、转链、活动。平台字段资料见私有库 `docs-mirror/pdd/api/<接口名>.md`；录制只放在私有库，这里只写路径引用：`rebate-private/cap-tests/2026-10-15/pdd/`。
 
 # 拼多多订单映射（B1-04i、B1-04w、B1-08e、B1-08p、B1-08zh）
 
@@ -123,3 +123,24 @@
 - 三个接口都用 linking 在服务端构造的身份：推广位取 `identity.promotionSlot`（备案按推广位分开，D-u3），custom_parameters 按原对象序列化，不重排、不补键、不删键，也不从 userId 重建。
 - 转链是写操作：治理层不重试，适配器也不重试；`multi_group` 为 false（BR-PRICE-02 细则 G-48），请求 scheme 与短链。未备案 50001 / 60001 → `upstream_rejected`。
 - 只读字段清单里的出参字段，清单外字段（如小程序信息、微信短链）一律不映射。scheme 与短链同时请求未实测。
+
+# 拼多多活动（B1-38）
+
+依据 BR-WATCH-22、BR-ATTR-05、BR-ATTR-29。参数与映射在 `apps/api/src/modules/union/infra/pdd/activity.ts`，三平台共用的字段清洗在 `infra/activity-fields.ts`。
+
+## 列活动
+
+- 接口 `pdd.ddk.tmc.activity.list`（千万神券），开始时间窗为前 6 天到后 7 天，`page_size` 50，最多 5 页。
+- 没有 `tmc_aty_vo_list` 或为 null：`total` 不超过前面各页的容量时是空页，否则是残缺响应 → `upstream_unavailable`，整次采集失败重来。不是数组同样失败；`total` 超过前面各页的容量而本页是空数组，也同样失败。
+- `id` 从响应原文取，不经过 number；`targetRef` 为 `tmc:<id>`。接口不给简介、规则、封面，三项为 null。
+
+## 会场转链
+
+- 接口 `pdd.ddk.rp.prom.url.generate`，`channel_type` 34，`tmcc_param` 为 `{"tmc_config_id":<id>}`；推广位与 `custom_parameters` 取自服务端身份，不重建。
+- `custom_parameters` 没有 `uid` → `invalid_identity`；`targetRef` 不是 `tmc:<id>` → `item_unavailable`。两种都不发请求。
+- 结果只取 `mobile_url`，限 yangkeduo.com 与 pinduoduo.com 及其子域，否则 `invalid_dto`。
+- `mobile_url` 的查询串必须有 `pid`，且每一个都等于本次请求的推广位；缺失、为空或有别的值 → `invalid_dto`。
+- `mobile_url` 的查询串还必须有 `custom_parameters`，且每一个都与本次发出的键值完全一致（不计键序）；缺失、为空、不一致或解析不了 → `invalid_dto`，不跳转。推广位是共用的，只有 `pid` 核对不出是不是本人。
+- `schema_url` 须是 `pinduoduo://`，并过同样的 `pid` 与 `custom_parameters` 核对，才带 `schemaUrl`；否则丢掉它，只返回主链接。
+
+未录制核对：起止时间的格式、转链出参的字段、`mobile_url` 与 `schema_url` 是否在查询串里带 `pid`、是否及如何回显 `custom_parameters`。拼多多会场默认关闭，真实报文核对之前不得开启；真实地址若不同时带 `pid` 与 `custom_parameters`（例如短链或加密参数），会场会一律拒绝，须先按录制改口径，不猜格式。

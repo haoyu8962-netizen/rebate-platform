@@ -17,6 +17,9 @@
 //      super anywhere», insert the bound super, consume the confirming step through the durable
 //      replay store (admin_users.totp_last_step), append the audit row, commit. A second process
 //      waiting on the lock sees the committed super on its re-check and refuses.
+// With `withoutTwoFactor` (the CLI takes it only where loginSecondFactorOff honours it) steps 4
+// and 5 and the replay claim are skipped: the super is inserted unbound with its login second step
+// switched off (admin_users.login_2fa_enabled = false), and the audit row says totp_bound: false.
 // No permissions, tokens or sessions are created. Nothing is printed except through the ports.
 //
 // Pure module (no decorators, erasable syntax, only type imports from the platform barrel):
@@ -79,6 +82,12 @@ export interface BootstrapDeps {
 export interface BootstrapRequest {
   readonly appId: string;
   readonly loginName: string;
+  /**
+   * True: create the super without an authenticator and with its login second step switched off, so
+   * that it signs in with the password alone where loginSecondFactorOff honours that (never in
+   * production, where such an account binds an authenticator at its first login). Absent: bind.
+   */
+  readonly withoutTwoFactor?: boolean;
 }
 
 export interface BootstrapResult {
@@ -185,71 +194,15 @@ export function createAdminBootstrap(deps: BootstrapDeps): AdminBootstrap {
     return row !== undefined;
   }
 
-  async function attempt(request: BootstrapRequest): Promise<BootstrapResult> {
-    const { appId, loginName } = request;
-    if (typeof appId !== 'string' || !APP_ID.test(appId)) {
-      return refuse(BOOTSTRAP_EXIT.invalid, 'invalid_app_id', 'app_id 不合法。');
-    }
-    if (typeof loginName !== 'string' || !LOGIN_NAME.test(loginName)) {
-      return refuse(
-        BOOTSTRAP_EXIT.invalid,
-        'invalid_login_name',
-        '登录名只能用字母、数字和 . _ @ -，以字母或数字开头，最长 64 位。',
-      );
-    }
-    if (terminal.isTTY !== true) {
-      return refuse(BOOTSTRAP_EXIT.invalid, 'not_a_terminal', '只能在交互终端里运行。');
-    }
-    if (await superExists(db)) {
-      return refuse(
-        BOOTSTRAP_EXIT.superExists,
-        'super_exists',
-        '已有超级管理员，引导命令不再可用。',
-      );
-    }
-    if (await loginTaken(db, loginName)) {
-      return refuse(BOOTSTRAP_EXIT.loginTaken, 'login_taken', '该登录名已被占用。');
-    }
-    if (terminal.readConfirmation !== undefined) {
-      const answer = await terminal.readConfirmation(
-        `将为 app_id「${appId}」创建首个超级管理员，登录名「${loginName}」。确认无误请输入 yes：`,
-      );
-      if (typeof answer !== 'string' || answer.trim() !== 'yes') {
-        return refuse(
-          BOOTSTRAP_EXIT.invalid,
-          'target_not_confirmed',
-          '未确认 app_id 与登录名，已退出，未写入任何数据。',
-        );
-      }
-    }
-
-    const password = await terminal.readPassword();
-    if (password === null) {
-      return refuse(BOOTSTRAP_EXIT.invalid, 'password_missing', '未输入密码，已退出。');
-    }
-    if (
-      typeof password !== 'string' ||
-      password.length < MIN_PASSWORD_LENGTH ||
-      password.length > MAX_PASSWORD_LENGTH
-    ) {
-      return refuse(
-        BOOTSTRAP_EXIT.invalid,
-        'password_length',
-        `密码长度须为 ${String(MIN_PASSWORD_LENGTH)}–${String(MAX_PASSWORD_LENGTH)} 位。`,
-      );
-    }
-    const passwordHash = await deps.hashPassword(password);
-
-    const generated = deps.generateTotpSecret();
-    if (!(generated instanceof Uint8Array) || generated.byteLength < MIN_TOTP_SECRET_BYTES) {
-      return refuse(BOOTSTRAP_EXIT.failed, 'weak_secret', '身份验证器密钥生成失败，已退出。');
-    }
-    const rawId = deps.newAdminId();
-    if (typeof rawId !== 'string' || !UUID.test(rawId)) {
-      throw new Error('newAdminId must return a UUID');
-    }
-    const adminId = rawId.toLowerCase();
-    const account: TotpAccount = { appId, adminId };
+  /**
+   * Steps 4 and 5: discloses the secret once and waits for its code. The encrypted secret and the
+   * confirming step, or the refusal the run ends with.
+   */
+  async function confirmBinding(
+    account: TotpAccount,
+    loginName: string,
+    generated: Uint8Array,
+  ): Promise<{ readonly cipher: Buffer; readonly step: bigint } | BootstrapResult> {
     const secret = Buffer.from(generated);
     let secretText: string;
     try {
@@ -288,7 +241,82 @@ export function createAdminBootstrap(deps: BootstrapDeps): AdminBootstrap {
         terminal.write('动态码不正确或已过期，请输入身份验证器上当前显示的 6 位数字。');
       }
     }
-    const step = matched;
+    return { cipher, step: matched };
+  }
+
+  async function attempt(request: BootstrapRequest): Promise<BootstrapResult> {
+    const { appId, loginName } = request;
+    const withoutTwoFactor = request.withoutTwoFactor === true;
+    if (typeof appId !== 'string' || !APP_ID.test(appId)) {
+      return refuse(BOOTSTRAP_EXIT.invalid, 'invalid_app_id', 'app_id 不合法。');
+    }
+    if (typeof loginName !== 'string' || !LOGIN_NAME.test(loginName)) {
+      return refuse(
+        BOOTSTRAP_EXIT.invalid,
+        'invalid_login_name',
+        '登录名只能用字母、数字和 . _ @ -，以字母或数字开头，最长 64 位。',
+      );
+    }
+    if (terminal.isTTY !== true) {
+      return refuse(BOOTSTRAP_EXIT.invalid, 'not_a_terminal', '只能在交互终端里运行。');
+    }
+    if (await superExists(db)) {
+      return refuse(
+        BOOTSTRAP_EXIT.superExists,
+        'super_exists',
+        '已有超级管理员，引导命令不再可用。',
+      );
+    }
+    if (await loginTaken(db, loginName)) {
+      return refuse(BOOTSTRAP_EXIT.loginTaken, 'login_taken', '该登录名已被占用。');
+    }
+    if (terminal.readConfirmation !== undefined) {
+      const answer = await terminal.readConfirmation(
+        withoutTwoFactor
+          ? `将为 app_id「${appId}」创建首个超级管理员，登录名「${loginName}」，不绑定身份验证器，登录只用密码。确认无误请输入 yes：`
+          : `将为 app_id「${appId}」创建首个超级管理员，登录名「${loginName}」。确认无误请输入 yes：`,
+      );
+      if (typeof answer !== 'string' || answer.trim() !== 'yes') {
+        return refuse(
+          BOOTSTRAP_EXIT.invalid,
+          'target_not_confirmed',
+          '未确认 app_id 与登录名，已退出，未写入任何数据。',
+        );
+      }
+    }
+
+    const password = await terminal.readPassword();
+    if (password === null) {
+      return refuse(BOOTSTRAP_EXIT.invalid, 'password_missing', '未输入密码，已退出。');
+    }
+    if (
+      typeof password !== 'string' ||
+      password.length < MIN_PASSWORD_LENGTH ||
+      password.length > MAX_PASSWORD_LENGTH
+    ) {
+      return refuse(
+        BOOTSTRAP_EXIT.invalid,
+        'password_length',
+        `密码长度须为 ${String(MIN_PASSWORD_LENGTH)}–${String(MAX_PASSWORD_LENGTH)} 位。`,
+      );
+    }
+    const passwordHash = await deps.hashPassword(password);
+
+    const generated = withoutTwoFactor ? null : deps.generateTotpSecret();
+    if (
+      generated !== null &&
+      (!(generated instanceof Uint8Array) || generated.byteLength < MIN_TOTP_SECRET_BYTES)
+    ) {
+      return refuse(BOOTSTRAP_EXIT.failed, 'weak_secret', '身份验证器密钥生成失败，已退出。');
+    }
+    const rawId = deps.newAdminId();
+    if (typeof rawId !== 'string' || !UUID.test(rawId)) {
+      throw new Error('newAdminId must return a UUID');
+    }
+    const adminId = rawId.toLowerCase();
+    const account: TotpAccount = { appId, adminId };
+    const binding = generated === null ? null : await confirmBinding(account, loginName, generated);
+    if (binding !== null && 'exitCode' in binding) return binding;
 
     try {
       await db.transaction().execute(async (trx) => {
@@ -306,20 +334,23 @@ export function createAdminBootstrap(deps: BootstrapDeps): AdminBootstrap {
             app_id: appId,
             login_name: loginName,
             password_hash: passwordHash,
-            totp_secret_cipher: cipher,
-            totp_bound_at: now,
+            totp_secret_cipher: binding === null ? null : binding.cipher,
+            totp_bound_at: binding === null ? null : now,
+            ...(binding === null ? { login_2fa_enabled: false } : {}),
             is_super: true,
             status: deps.activeStatus,
             created_at: now,
             updated_at: now,
           })
           .execute();
-        // Durable replay protection: the confirming code cannot be used again after commit.
-        const consumed = await createPgTotpReplayStore({ db: trx }).consume({
-          ...account,
-          timeStep: step,
-        });
-        if (!consumed) throw new Error('confirming code could not be consumed');
+        if (binding !== null) {
+          // Durable replay protection: the confirming code cannot be used again after commit.
+          const consumed = await createPgTotpReplayStore({ db: trx }).consume({
+            ...account,
+            timeStep: binding.step,
+          });
+          if (!consumed) throw new Error('confirming code could not be consumed');
+        }
         await deps.audit(trx).append({
           appId,
           actor: adminId,
@@ -330,7 +361,8 @@ export function createAdminBootstrap(deps: BootstrapDeps): AdminBootstrap {
             login_name: loginName,
             is_super: true,
             status: deps.activeStatus,
-            totp_bound: true,
+            totp_bound: binding !== null,
+            ...(binding === null ? { login_2fa_enabled: false } : {}),
           },
           ip: null,
         });
@@ -345,7 +377,11 @@ export function createAdminBootstrap(deps: BootstrapDeps): AdminBootstrap {
       throw error;
     }
     logger.info({ event: 'admin_bootstrap_done', appId, adminId }, 'first super admin created');
-    terminal.write(`超级管理员 ${loginName} 已创建并绑定身份验证器。`);
+    terminal.write(
+      binding === null
+        ? `超级管理员 ${loginName} 已创建，两步验证已关闭，登录只用密码。`
+        : `超级管理员 ${loginName} 已创建并绑定身份验证器。`,
+    );
     return { exitCode: BOOTSTRAP_EXIT.ok };
   }
 

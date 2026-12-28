@@ -52,11 +52,13 @@ import { createEarningsReads } from './agent-earnings-reads.ts';
 import {
   CatalogAdminModule,
   CatalogModule,
+  CampaignWorkerModule,
   CatalogWorkerModule,
   GovernedUnion,
   POOL_EXTRA_JOBS,
   type PoolExtraJobs,
   PRODUCT_CACHE_NAMESPACE,
+  createCampaignOf,
   createShopOf,
   LinkRegistrar,
   RebateQuoter,
@@ -67,6 +69,7 @@ import {
   createUnionDetailUpstream,
   createUnionSearchUpstream,
   createDemoRebateQuoter,
+  deleteCampaignRemindersForUser,
   deleteFavoritesForUser,
   createItemRefService,
   processItemRefCipher,
@@ -405,6 +408,8 @@ import {
   type TemplateSmsSender,
   type VerifyCodeSmsSender,
   recordBalanceAdjustedMessage,
+  readCampaignStartingPlannedAt,
+  recordCampaignStartingMessage,
 } from './modules/notification/index.ts';
 import {
   createSelfPurchaseOrderReader,
@@ -864,12 +869,52 @@ const deletionCleanupPorts = {
     notification: deletePushTokensForUser,
     // B3-09j (BR-AI-22): agent's purge under AGENT_USER_HASH_KEY; unavailable while it is unset.
     agent: agentDeletionCleanup(config, logger, database),
-    // B1-28f: every favorite of the user in the app (BR-ID-28).
-    catalog: deleteFavoritesForUser,
+    // B1-28f, B1-38: every favorite and pending campaign reminder of the user (BR-ID-28).
+    catalog: async (trx, input) => {
+      await deleteFavoritesForUser(trx, input);
+      await deleteCampaignRemindersForUser(trx, input);
+    },
     // B1-28p: the user's product feedback records in the app; guest records stay (BR-ID-28).
     feedback: deleteFeedbackForUser,
   }),
 };
+
+/**
+ * catalog's worker timers over one set of governed adapters (one circuit state per process):
+ * the pool refresh, and B1-38's campaign collection and start reminders. A reminder goes only to an
+ * account outside the deletion process (identity's deletion stage: neither cooling nor later).
+ */
+function catalogWorkerModules(ports: DynamicModule): DynamicModule[] {
+  const config = (db: Kysely<Database>, clock: Clock): CatalogConfigReader =>
+    createContentReader({ db, clock });
+  return [
+    CatalogWorkerModule.forWorker({ ports, config }),
+    CampaignWorkerModule.forWorker({
+      ports,
+      config,
+      record: recordCampaignStartingMessage,
+      reachable: campaignReminderReachable,
+    }),
+  ];
+}
+
+/**
+ * The users row is locked first, with the lock a deletion request takes: the stage read after it is
+ * the committed one, and no request can start before the message is committed.
+ */
+export async function campaignReminderReachable(
+  trx: Transaction<Database>,
+  appId: string,
+  userId: string,
+): Promise<boolean> {
+  const locked = await lockUsersForUpdate(trx, { appId, userIds: [userId] });
+  if (!locked.has(userId)) return false;
+  const stages = await createDeletionStageReader({ db: trx }).read(trx, {
+    appId,
+    userIds: [userId],
+  });
+  return stages.get(userId) === 'none';
+}
 
 /**
  * B1-28p: feedback's link check through linking's read of app.links (the landing's lookup by app
@@ -3394,6 +3439,8 @@ function catalogPorts(
                     }),
                   },
                 }),
+            // B1-38: the venue entry reads its campaign here; absent, every entry answers 50301.
+            ...(db === undefined ? {} : { campaignOf: createCampaignOf(db) }),
           };
         },
       },
@@ -5920,12 +5967,7 @@ export class AppModule {
         // timer, worker entry only, on this entry's own governed adapters (shared quota bucket).
         // Its handler also works the promotion link prefetch jobs (B1-06zd).
         ...(options.entry === 'worker' && union !== undefined
-          ? [
-              CatalogWorkerModule.forWorker({
-                ports: catalogWorkerPorts(union, unionQuotaSource),
-                config: (db, clock) => createContentReader({ db, clock }),
-              }),
-            ]
+          ? catalogWorkerModules(catalogWorkerPorts(union, unionQuotaSource))
           : []),
         // B3-03j: the Agent's business ports (union / catalog / linking / parsing) and its
         // production assembly; B3-03m: input check and sentence review over the Aliyun content
@@ -5953,6 +5995,7 @@ export class AppModule {
                 viewerContext: identityViewer,
                 sectionPages,
                 feedLinkRegistrar,
+                sentCampaignReminder: readCampaignStartingPlannedAt,
               }),
               linking,
               parsingPorts(),

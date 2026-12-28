@@ -516,3 +516,26 @@ it('[AC-F1-06zy] wrong, replayed, gone or phone-less codes and an inactive accou
   expect(phoneless.clears).not.toHaveBeenCalled();
   expect(inactive.clears).not.toHaveBeenCalled();
 });
+
+it('[AC-B1-34x-UNIT#12] a wrong code of a waived caller is counted like any other, bound or not', async () => {
+  const s = setup();
+  const waived = { ...s.caller, stepUpWaived: true };
+  expect(await s.service.stepUp(waived, 'totp', 'totp-bad')).toEqual({ code: 20002 });
+  expect((await s.service.sendSms(waived)).code).toBe(0);
+  const wrong = s.outbox.at(-1)!.code === '000001' ? '000002' : '000001';
+  expect(await s.service.stepUp(waived, 'sms', wrong)).toEqual({ code: 20002 });
+  Object.assign(s.account, { totpBoundAt: null, totpSecretCipher: null });
+  expect(await s.service.stepUp(waived, 'totp', 'totp-ok')).toEqual({ code: 20002 });
+  expect(s.failures).toHaveBeenCalledTimes(3);
+  expect(s.steps).toEqual([]);
+});
+
+it('[AC-B1-34x-UNIT#13] me carries two_factor_off and step_up_waived only for a waived caller; the tiers stay', async () => {
+  const s = setup({ ticked: ['withdraw.review'] });
+  const plain = await s.service.me(s.caller);
+  const waived = await s.service.me({ ...s.caller, stepUpWaived: true });
+  if (plain.code !== 0 || waived.code !== 0) throw new Error('no account');
+  expect(plain.me).not.toHaveProperty('two_factor_off');
+  expect(plain.me).not.toHaveProperty('step_up_waived');
+  expect(waived.me).toEqual({ ...plain.me, two_factor_off: true, step_up_waived: true });
+});

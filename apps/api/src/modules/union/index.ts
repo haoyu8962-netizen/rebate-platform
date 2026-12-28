@@ -37,6 +37,9 @@ export {
   isRegisteredPlatform,
 } from './domain/types.ts';
 export type {
+  ActivityConvertReq,
+  ActivityConvertResult,
+  UnionActivity,
   BindReq,
   BindResult,
   CallCtx,

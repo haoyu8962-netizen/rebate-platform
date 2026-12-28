@@ -144,6 +144,11 @@ it('[CT-06zzzzzi#8] a file has at most one support entry', () => {
 
 it('[CT-06zzzzzi#9] reason, br, ruling, note, overturned and basis of a support entry are checked as for a block entry', () => {
   expect(refusal(ledger([support(SUPPORT)]))).toBe('');
+  // Planning §7.3 item 30. A current entry needs no new id. A supplied id must still be valid.
+  const current = parse(ledger([support(SUPPORT, { ruling: undefined })]));
+  expect(current.modify_existing).toHaveLength(1);
+  expect(current.modify_existing[0]).not.toHaveProperty('ruling');
+  expect(current.modify_existing[0]).toMatchObject({ reason: 'rule_change', br: [BR], note: NOTE });
   const rc = {
     reason: 'ruling_correction',
     br: undefined,
@@ -190,8 +195,8 @@ it('[CT-06zzzzzi#9] reason, br, ruling, note, overturned and basis of a support 
       /modify_existing\[0\]\.ruling/,
     ],
     [
-      'ruling missing',
-      ledger([support(SUPPORT, { ruling: undefined })]),
+      'explicitly empty ruling',
+      ledger([support(SUPPORT, { ruling: '' })]),
       /modify_existing\[0\]\.ruling/,
     ],
     ['note too short', ledger([support(SUPPORT, { note: 'short' })]), /modify_existing\[0\]\.note/],
